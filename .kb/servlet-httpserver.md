@@ -953,10 +953,13 @@ observed).
   `register-default-servlet`, the listeners of `@ServletComponentScan`
   (`addListener(String)` reaches `Instances`), `server.servlet.encoding.mapping`. MIME
   mappings stay the container's.
-- **Its reachability metadata** names `Jdk14Logger`'s constructor and
-  `java.util.logging.LogManager`: what Commons Logging and Spring Boot's
-  `JavaLoggingSystem.Factory` look up by a computed name, entries a native image needs too
-  (`.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/README.md`, `ForNameProbe`).
+- **Its reachability metadata** names `Jdk14Logger`'s constructor,
+  `java.util.logging.LogManager` and the constructor of Spring Boot's
+  `org.springframework.boot.logging.java.SimpleFormatter`: what Commons Logging, Spring
+  Boot's `JavaLoggingSystem.Factory` and the `logging.properties` Spring Boot gives the log
+  manager look up by a computed name, entries a native image needs too
+  (`.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/README.md`, `ForNameProbe`,
+  `ReadConfigNi`: without the formatter's the lines are `SimpleFormatter`'s two, silently).
 - **Pinned by** `ServletHttpServerWebServerFactoryTest`:
   `anApplicationAnswersAsItDoesOnTomcat` (one application on this server and on Tomcat in
   one JVM, Tomcat by `spring.autoconfigure.exclude`: status, type and body of a
@@ -978,7 +981,22 @@ observed).
   where it shares it. The component, 19,231,998 B, answers under `wasmtime serve` because
   the server starts last: started where it is made, a bean made by a reflective call took a
   turn once the server's thread could go on, and was refused (`.kb/java-frontend.md`,
-  "Threads").
+  "Threads"). With no class of Spring Boot shadowed and no entry written by the probe (the
+  same day, later): 6,040,047 B / 2,180,379, the first request 404-447 ms at load 5.6.
+- **What an application leaves out, measured** (2026-12-13, the same probe with one
+  exclusion taken out at a time, on the interpreter): **SnakeYAML is not needed out** -- the
+  application answers, and the Worker is 6,192,802 B / 2,239,970, 152,755 B / 59,591 more
+  (code 90.9 KB, data 58.8 KB) -- **and reads no YAML yet**: an `application.yaml` fails
+  the start at SnakeYAML's `UnicodeReader` (`new InputStreamReader(InputStream,
+  CharsetDecoder)`, not in the library); **Jackson** stops the
+  compile at `CoreXMLDeserializers` (`javax.xml.datatype.DatatypeFactory`), the first of an
+  unknown count; **logback** at `RollingCalendar` (`GregorianCalendar(TimeZone, Locale)`,
+  told as `cannot reference this before supertype constructor has been called` at the line
+  after the `super` call); **Tomcat** kept beside the module: the AOT processing freezes the
+  module's factory and Tomcat's customizer beans, whose `TomcatServletWebServerFactory`
+  cannot be read (`javax.management.MBeanRegistration`). A pom of a starter's own can carry
+  the exclusions, the application naming it in the place of `spring-boot-starter-webmvc`
+  (not made).
 
 ## Tests
 

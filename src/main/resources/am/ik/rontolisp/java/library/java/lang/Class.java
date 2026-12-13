@@ -895,6 +895,13 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the unnamed module of that loader, java.base for none
     public native Module getModule();
 
+    // one domain for every class, with no code source: a JDK's answer for a class of its
+    // own, where a class of the program has the directory or the archive it was loaded
+    // from, which no target has
+    public java.security.ProtectionDomain getProtectionDomain() {
+        return ClassLoader.domain();
+    }
+
     // the binary name of the class a resource is found beside -- an array's element
     // class --, or null for a primitive type
     static String located(Class<?> type) {

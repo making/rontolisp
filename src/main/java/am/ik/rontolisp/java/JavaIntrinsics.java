@@ -705,14 +705,16 @@ final class JavaIntrinsics {
 	 * zoned date-time of a calendar of its own written where it can give a formatter a
 	 * zone, a method's text where it makes a method in full, a thread's own context
 	 * loader where it can set one, a DecimalFormat's reading as a BigDecimal where it can
-	 * ask for one.
+	 * ask for one, the properties of a logging configuration where it can give the log
+	 * manager one to read.
 	 */
 	private static final Map<String, String> REACHES = Map.of("java.time.format.DateTimeFormatter.decimals()",
 			FORMATTER + ".withDecimalStyle", "java.time.format.Parsed.filtered()", FORMATTER + ".withResolverFields",
 			"java.time.format.Parsed.lenients()", FORMATTER + ".anyStyle", "java.time.format.DateTimeFormatter.zones()",
 			FORMATTER + ".withZone", "java.lang.reflect.Method.full0()", "java.lang.reflect.Method.found",
 			"java.lang.Thread.contextSet()", "java.lang.Thread.setContextClassLoader",
-			"java.text.DecimalFormat.bigDecimals()", "java.text.DecimalFormat.setParseBigDecimal");
+			"java.text.DecimalFormat.bigDecimals()", "java.text.DecimalFormat.setParseBigDecimal",
+			"java.util.logging.LogManager.reads()", "java.util.logging.Configuration.read");
 
 	/** The class a program that registers something for its end ends through. */
 	static final String SHUTDOWN = "rontolisp.internal.Shutdown";

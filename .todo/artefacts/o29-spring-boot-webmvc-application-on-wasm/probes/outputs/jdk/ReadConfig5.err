@@ -1,0 +1,38 @@
+Can't load log handler "ReadConfig5$Plain"
+java.lang.ClassCastException: class ReadConfig5$Plain cannot be cast to class java.util.logging.Handler (ReadConfig5$Plain is in unnamed module of loader 'app'; java.util.logging.Handler is in module java.logging of loader 'bootstrap')
+java.lang.ClassCastException: class ReadConfig5$Plain cannot be cast to class java.util.logging.Handler (ReadConfig5$Plain is in unnamed module of loader 'app'; java.util.logging.Handler is in module java.logging of loader 'bootstrap')
+	at ReadConfig5.lambda$main$0(ReadConfig5.java:149)
+	at ReadConfig5.tell(ReadConfig5.java:128)
+	at ReadConfig5.main(ReadConfig5.java:149)
+Can't load log handler "ReadConfig5$Kept"
+java.lang.ClassCastException: class ReadConfig5$Kept cannot be cast to class java.util.logging.Handler (ReadConfig5$Kept is in unnamed module of loader 'app'; java.util.logging.Handler is in module java.logging of loader 'bootstrap')
+java.lang.ClassCastException: class ReadConfig5$Kept cannot be cast to class java.util.logging.Handler (ReadConfig5$Kept is in unnamed module of loader 'app'; java.util.logging.Handler is in module java.logging of loader 'bootstrap')
+	at ReadConfig5.lambda$main$0(ReadConfig5.java:149)
+	at ReadConfig5.tell(ReadConfig5.java:128)
+	at ReadConfig5.main(ReadConfig5.java:149)
+Can't load log handler "Unseen"
+java.lang.IllegalAccessException: class java.util.logging.LogManager (in module java.logging) cannot access a member of class Unseen with modifiers "public"
+java.lang.IllegalAccessException: class java.util.logging.LogManager (in module java.logging) cannot access a member of class Unseen with modifiers "public"
+	at ReadConfig5.lambda$main$2(ReadConfig5.java:157)
+	at ReadConfig5.tell(ReadConfig5.java:128)
+	at ReadConfig5.main(ReadConfig5.java:157)
+Can't load log handler "ReadConfig5$Failing"
+java.lang.IllegalStateException: no handler today
+java.lang.IllegalStateException: no handler today
+	at ReadConfig5$Failing.<init>(ReadConfig5.java:68)
+	at ReadConfig5.lambda$main$2(ReadConfig5.java:157)
+	at ReadConfig5.tell(ReadConfig5.java:128)
+	at ReadConfig5.main(ReadConfig5.java:157)
+Can't load log handler "ReadConfig5$Failing"
+java.lang.IllegalStateException: no handler today
+java.lang.IllegalStateException: no handler today
+	at ReadConfig5$Failing.<init>(ReadConfig5.java:68)
+	at ReadConfig5.lambda$main$3(ReadConfig5.java:158)
+	at ReadConfig5.tell(ReadConfig5.java:128)
+	at ReadConfig5.main(ReadConfig5.java:158)
+Can't load log handler "no.such.Handler"
+java.lang.ClassNotFoundException: no.such.Handler
+java.lang.ClassNotFoundException: no.such.Handler
+	at ReadConfig5.lambda$main$3(ReadConfig5.java:158)
+	at ReadConfig5.tell(ReadConfig5.java:128)
+	at ReadConfig5.main(ReadConfig5.java:158)

@@ -1,0 +1,18 @@
+1 read: []
+1 getLogger: [made, made]
+1 getLevel: [made, made]
+1 getHandlers: [made, made] 2
+1 the root's: [made, made, made, made] 2
+1 a true null
+1 b true null
+1 c true null
+1 d false null
+1 f true null
+1 g true WARNING
+1 h true SEVERE
+1 i true 801
+1 StreamHandler/SEVERE/SimpleFormatter/ISO-8859-1 | StreamHandler/SEVERE/Plain/ISO-8859-1 | ConsoleHandler/INFO/SimpleFormatter/null
+2 java.io.IOException: Malformed \uxxxx encoding. / java.lang.IllegalArgumentException: Malformed \uxxxx encoding.
+2 null null 0
+3 true FINE false 1 [made]
+4 FINE null WARNING

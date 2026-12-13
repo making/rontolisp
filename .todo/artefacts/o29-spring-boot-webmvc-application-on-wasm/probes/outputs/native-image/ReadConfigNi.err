@@ -1,0 +1,19 @@
+Can't load log handler "ReadConfigNi$Listed"
+java.lang.ClassNotFoundException: ReadConfigNi$Listed
+java.lang.ClassNotFoundException: ReadConfigNi$Listed
+	at ReadConfigNi.main(ReadConfigNi.java:89)
+Exception in thread "main" org.graalvm.nativeimage.MissingReflectionRegistrationError: Cannot reflectively invoke constructor 'public ReadConfigNi$Bare()'. To allow this operation, add the following to the 'reflection' section of 'reachability-metadata.json' and rebuild the native image:
+
+  {
+    "type": "ReadConfigNi$Bare",
+    "methods": [
+      {
+        "name": "<init>",
+        "parameterTypes": []
+      }
+    ]
+  }
+
+The 'reachability-metadata.json' file should be located in 'META-INF/native-image/<group-id>/<artifact-id>/' of your project. For further help, see https://www.graalvm.org/latest/reference-manual/native-image/metadata/#reflection
+	at ReadConfigNi$Console.<init>(ReadConfigNi.java:70)
+	at ReadConfigNi.main(ReadConfigNi.java:95)

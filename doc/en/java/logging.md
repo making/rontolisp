@@ -19,7 +19,8 @@ on the four targets and on a JDK.
 
 The loggers, levels, handlers, formatters and records are a JDK's, with no configuration
 file: the root logger at `INFO` with its handler, and a program that wants another level, a
-formatter or a handler of its own sets it as it would under a JDK
+formatter or a handler of its own sets it as it would under a JDK, or gives the manager a
+configuration to read (`LogManager.readConfiguration(InputStream)`)
 ([The JDK classes](classes.md), [What differs](deviations.md#logging)).
 
 ```java
@@ -107,7 +108,9 @@ $ rontolisp App.java --java-source-dep commons-logging:commons-logging:1.3.6 --j
 logger's name as the context, and its text as the message -- `formatMessage`, and what was
 thrown as `printStackTrace` writes it, or what a formatter given to the handler makes, one
 line's end at its end left off. The handler passes `INFO` and above, as the console does, so
-the flag changes where the records go and not which.
+the flag changes where the records go and not which. A configuration the program reads
+that lists `java.util.logging.ConsoleHandler` among the root's handlers gets the host's
+handler in its place, at the level it gives the console's.
 
 | `java.util.logging` | `wasi:logging` |
 | --- | --- |

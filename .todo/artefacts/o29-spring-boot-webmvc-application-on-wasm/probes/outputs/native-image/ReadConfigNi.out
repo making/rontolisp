@@ -1,0 +1,2 @@
+root: java.util.logging.ConsoleHandler/FINE/java.util.logging.SimpleFormatter ReadConfigNi$ListedRegistered/ALL/null 
+stream: java.util.logging.StreamHandler/INFO/ReadConfigNi$Registered

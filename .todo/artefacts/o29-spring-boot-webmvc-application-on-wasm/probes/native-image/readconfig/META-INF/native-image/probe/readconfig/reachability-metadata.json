@@ -1,0 +1,7 @@
+{
+  "reflection": [
+    { "type": "ReadConfigNi$Registered", "methods": [ { "name": "<init>", "parameterTypes": [] } ] },
+    { "type": "ReadConfigNi$ListedRegistered", "methods": [ { "name": "<init>", "parameterTypes": [] } ] },
+    { "type": "ReadConfigNi$Bare" }
+  ]
+}

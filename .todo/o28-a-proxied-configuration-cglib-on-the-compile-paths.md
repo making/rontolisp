@@ -5,7 +5,10 @@ Difficulty: High
 Filed 2026-12-12. A `@Configuration` with `@Bean` methods and the default
 `proxyBeanMethods = true` -- what most Spring applications write -- fails on the compile paths
 with Spring's `Could not enhance configuration class`: CGLIB defines a subclass where the
-program runs, `Class.getProtectionDomain()` is refused, and a compiled program defines no
+program runs, which it refuses in an image by itself (`CGLIB runtime enhancement not
+supported on native image. Make sure to enable Spring AOT processing to pre-generate
+'<class>$$SpringCGLIB$$0' at build time`, measured 2026-12-13 once
+`Class.getProtectionDomain()` answered), and a compiled program defines no
 class (`.kb/webmvc-fn-lite.md`, "What stays outside"). Today the user must write
 `proxyBeanMethods = false` and pass beans as parameters.
 

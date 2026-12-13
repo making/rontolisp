@@ -53,9 +53,10 @@ with no code of its own:
   path nothing maps (the error page as JSON and as HTML), a handler that throws, a method
   not allowed, a session, and what a servlet loaded on startup saw of the application's
   start.
-- The module's reachability metadata names the two classes Commons Logging and Spring
-  Boot's logging over `java.util.logging` look up by a name: what an application compiled
-  ahead of time with that logging needs.
+- The module's reachability metadata names the three classes Commons Logging, Spring
+  Boot's logging over `java.util.logging` and the `logging.properties` it reads look up by
+  a name (`Jdk14Logger`, `LogManager`, Spring Boot's `SimpleFormatter`): what an
+  application compiled ahead of time with that logging needs.
 - The package is `@NullMarked` (JSpecify), as the server's; the annotations are a
   `provided` dependency, which nothing needs where the classes run.
 

@@ -74,13 +74,18 @@ HTTP/2, compression and the rest its `README.md` lists), a starter that leaves T
 by itself. The module's SNAPSHOT is deployed by its workflow once the branch reaches
 `develop`: until then nothing resolves it but a local repository.
 
-The probe still stands on what the next steps remove:
+The probe writes no metadata and shadows no class (2026-12-13: the proxies of 21, the
+configuration read of 16 and the protection domain of 19; the module's metadata holds the
+three entries of 6, 11 and Spring Boot's log formatter). What it still stands on is the
+pom's four exclusions, each measured 2026-12-13 by taking it out (the interpreter; the
+artefacts' `README.md` has the lines):
 
-- five entries written by hand, the proxies of five annotation interfaces (21); the two of
-  6 and 11 are the module's;
-- two classes of Spring Boot shadowed by one line each: `JavaLoggingSystem` (16),
-  `ApplicationHome` (19);
-- logback, Jackson and SnakeYAML excluded in the pom (3).
+| Kept | What came |
+|---|---|
+| SnakeYAML | it answers; the Worker is 6,192,802 B / 2,239,970, 152,755 B / 59,591 more. With an `application.yaml` the start fails: `new InputStreamReader(PushbackInputStream,CharsetDecoder) is not supported` (SnakeYAML's `UnicodeReader`). So the exclusion is for the size, and YAML is not read yet |
+| Jackson | the compile stops at `CoreXMLDeserializers` (`javax.xml.datatype.DatatypeFactory`), the first stop of an unknown count. Without it no handler answers an object as JSON and the error page's body is empty |
+| logback | the compile stops at `RollingCalendar` (3) |
+| Tomcat | the AOT processing freezes the module's factory (its auto-configuration is sorted first by name) and Tomcat's customizer beans, which need `TomcatServletWebServerFactory`: `javax.management.MBeanRegistration` |
 
 On the compile paths (measured 2026-12-13 on the same probe, load 5-13; raw / gzip -9; the
 commands in the artefacts' `README.md`). The rows of the module are the probe as it is now;
@@ -93,6 +98,7 @@ server (the Worker with its image 13,524 B smaller with it):
 | the same with `-Drontolisp.startup-image=true` (the start-up run where it is compiled, 26) | 6,005,615 B / 2,163,885 | 203 s, 4.0 GB; the native compiler 248 s, 2.5 GB (the same code section; the data differs in the times the start-up's log lines hold) | the same answers; the first request 547-584 ms (load 3): the instance 21 ms, `_initialize` 150-172 ms, the request itself some 380 ms; the first `/hello/Spring` 22 ms |
 | the same with `spring.mvc.servlet.load-on-startup=1` in `application.properties` | 6,016,583 B / 2,169,225 | 202 s, 3.9 GB | the `DispatcherServlet` is initialized in the image: the first request 454-490 ms (`_initialize` 150-169 ms, the request some 290 ms), the first `/hello/Spring` 81-98 ms |
 | the Worker with its image, the module | 6,020,206 B / 2,170,523 | 237 s, 3.9 GB (beside the corpus and another compile) | the four answers are the JDK's, the 404 Spring Boot's own through the error page (an empty body with no Jackson). At load 4-5, the same module with the `DispatcherServlet` left to the first request (6,019,139 B) beside it: `GET /` first 430-442 ms against 507-526 (379-395 against 483-495 with a `Request` made before the timing), then `/hello/Spring` 80-82 ms against 19-21; `/hello/Spring` first 497-507 ms against 531-541; under `node --no-wasm-lazy-compilation` (the module compiled in 0.17 s ahead) `GET /` first 282 ms against 321. `/nope` 26-31 ms, a later `/` 2 ms |
+| the same, no class of Spring Boot shadowed and no entry written by the probe (later the same day) | 6,040,047 B / 2,180,379 | 215 s, 3.9 GB (the corpus beside it) | the four answers are the JDK's; `GET /` first 404-447 ms at load 5.6 (`_initialize` 162-179 ms), `/hello/Spring` after it 82-84 ms, `/nope` 29-30 ms |
 | `--component`, the module | 19,231,998 B / 4,228,787 | 239 s, 4.1 GB (beside the corpus and another compile) | under `wasmtime serve` the five answers are the JDK's (the transport's headers apart): `GET /` in 5.1 s, the start-up, then 27, 4, 28 (`/nope`) and 3 ms from the same instance |
 | `--component`, the factory before, which started the server where it was made | 19,194,510 B / 4,220,266 | 222 s, 4.1 GB | the context is initialized (4.6 s), then every request is a 500 (stop 25) |
 | `--component --optimize=closed` (what `size` emits there) | 12,578,428 B / 3,349,361 | 211 s, 4.9 GB | not run again since stop 25's first cause was fixed |
@@ -117,11 +123,11 @@ Where the interpreter stopped, in the order met:
 | 11 | `Class.forName("java.util.logging.LogManager")` | needs an entry, as on a native image (probe `ForNameProbe`); the module's metadata holds it |
 | 12 | the interfaces a class's initialization initializes | fixed (JLS 12.4.1) |
 | 13 | `Thread.getThreadGroup()` | open; on Boot's failure path alone (probe `Groups`) |
-| 16 | `LogManager.readConfiguration(InputStream)` | open (probe `ReadConfig`); the probe shadows `JavaLoggingSystem` |
+| 16 | `LogManager.readConfiguration(InputStream)` | made (`.kb/java-frontend.md`, "A configuration read"; probes `ReadConfig` to `ReadConfig7`, `ReadConfigNi`): Spring Boot's `logging.properties` is read, its formatter by the module's metadata entry |
 | 17 | a class of `java.lang.reflect` metadata names | fixed |
 | 18, 20 | `getClass()` of a lambda (`SpringApplication.applyInitializers`; a lambda bean read as an `Object`) | fixed: `.kb/java-frontend.md`, "A class as a value" |
-| 19 | `Class.getProtectionDomain()` (`ApplicationHome.findSource`, which catches `Exception`, not the refusal's `NoSuchMethodError`) | open. Design: a `ProtectionDomain(CodeSource, PermissionCollection)` with `getCodeSource()`, a `CodeSource` with `getLocation()`, one domain of no code source for every class (a JDK's answer for a class of its own; a native image names its executable: probe `Domain`). Measure the Spring modules first: CGLIB's class definition asks the domain too. The probe shadows `ApplicationHome` |
-| 21 | the proxy of an annotation interface (`ConfigurationProperties`, `RequestMapping`, `PathVariable`, `RequestParam`, `ExceptionHandler`) | open, o27's item 1; the probe writes the five entries |
+| 19 | `Class.getProtectionDomain()` (`ApplicationHome.findSource`, which catches `Exception`, not the refusal's `NoSuchMethodError`) | made: one domain of no code source for every class (`.kb/java-frontend.md`, "Resources"; probe `Domain`) |
+| 21 | the proxy of an annotation interface (`ConfigurationProperties`, `RequestMapping`, `PathVariable`, `RequestParam`, `ExceptionHandler`) | fixed: no entry (`.kb/java-frontend.md`, "Proxies") |
 | 22, 23, 24 | the members and the generic types of a class the program does not keep: `getMethods()` of an interface above `Class` (`ReflectionUtils.findMethod`), the generic interfaces of a `LinkedHashMap.values()`'s class, a computed name looked up in `NullBean` | fixed: such a class answers as a type no metadata registers does in an image (`.kb/java-frontend.md`, "Reflection from reachability metadata") |
 | 25 | a component (threads taking turns): `a thread waiting inside a method the run time calls` once the context is initialized | two causes. Fixed: a lambda naming a class had lost what the lowering knew of it, so the generator of a bean's instance supplier was a lambda the run time calls (`.kb/java-frontend.md`, "Threads", the trap). Avoided: the next refusal was under `BeanInstanceSupplier.instantiate` -> `Method.invoke` of a `@Bean` method, which takes a turn once the server's thread can go on -- a reflective call awaits nothing (o32); the module's server starts last, after the beans are made, and the component answers |
 | 26 | the Worker's start-up was not run where it is compiled: Spring Boot registers a shutdown hook (the entry form is `%java-thread-ending`), asks 74 times whether a file is there (`application.yaml`, `.yml`, `.xml`, `.properties` under each configuration location) and 17 times for the working directory, and resolving a `java.net.URI` kept `*default-pathname-defaults*` through a variable of `uri.lisp` named as a prelude function | fixed: `.kb/startup-image.md`, "The run" (the ending entry, the two answers of a `--no-wasi` module, the trap of the name) |

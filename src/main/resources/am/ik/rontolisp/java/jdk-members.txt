@@ -5817,6 +5817,16 @@ m 1 implies boolean java.security.Permission -
 m 1 newPermissionCollection java.security.PermissionCollection - -
 k 1 java.lang.String -
 k 1 java.lang.String,java.lang.String -
+C java.security.CodeSource 1 java.base java.lang.Object java.io.Serializable
+m 1 equals boolean java.lang.Object -
+m 17 getCertificates [Ljava.security.cert.Certificate; - -
+m 17 getCodeSigners [Ljava.security.CodeSigner; - -
+m 17 getLocation java.net.URL - -
+m 1 hashCode int - -
+m 1 implies boolean java.security.CodeSource -
+m 1 toString java.lang.String - -
+k 1 java.net.URL,[Ljava.security.CodeSigner; -
+k 1 java.net.URL,[Ljava.security.cert.Certificate; -
 C java.security.DigestException 1 java.base java.security.GeneralSecurityException -
 k 1 - -
 k 1 java.lang.String -
@@ -16751,8 +16761,9 @@ N java.nio.file.attribute.UserPrincipalLookupService 1025 java.base
 N java.nio.file.spi.FileSystemProvider 1025 java.base
 N java.security.AccessControlContext 17 java.base
 N java.security.AccessControlException 1 java.base
-N java.security.CodeSource 1 java.base
+N java.security.CodeSigner 17 java.base
 N java.security.SecureRandomSpi 1025 java.base
+N java.security.cert.Certificate 1025 java.base
 N java.text.AttributedCharacterIterator 1537 java.base
 N java.text.NumberFormat$Style 16409 java.base
 N java.util.Locale$FilteringMode 16409 java.base

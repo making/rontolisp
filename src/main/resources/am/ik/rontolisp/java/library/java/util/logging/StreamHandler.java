@@ -11,7 +11,9 @@ import java.util.Objects;
 
 // The records reach the stream through a writer, so they wait in its buffer until a
 // flush, a close or a full buffer; the formatter's head goes ahead of the first, its tail
-// is written at the close. What fails is the error manager's, with the step's code.
+// is written at the close. What fails is the error manager's, with the step's code. Its
+// level, filter, formatter and encoding are the ones a configuration read has under the
+// name of its class (Configuration.configure); a handler given a formatter keeps that one.
 public class StreamHandler extends Handler {
 
     private OutputStream output;
@@ -23,11 +25,17 @@ public class StreamHandler extends Handler {
     public StreamHandler() {
         setLevel(Level.INFO);
         setFormatter(new SimpleFormatter());
+        if (LogManager.reads()) {
+            Configuration.configure(this, true);
+        }
     }
 
     public StreamHandler(OutputStream out, Formatter formatter) {
         setLevel(Level.INFO);
         setFormatter(formatter);
+        if (LogManager.reads()) {
+            Configuration.configure(this, false);
+        }
         setOutputStream(out);
     }
 

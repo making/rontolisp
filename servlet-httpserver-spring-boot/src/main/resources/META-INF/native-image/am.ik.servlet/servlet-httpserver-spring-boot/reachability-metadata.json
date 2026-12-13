@@ -13,6 +13,15 @@
     },
     {
       "type": "java.util.logging.LogManager"
+    },
+    {
+      "type": "org.springframework.boot.logging.java.SimpleFormatter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
     }
   ]
 }

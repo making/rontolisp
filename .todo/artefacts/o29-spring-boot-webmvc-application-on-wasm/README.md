@@ -21,7 +21,14 @@ but what the probe's directory holds.
 | `NoConsole` | `System.console()` with no terminal on the input | `null` |
 | `Asks` (with `META-INF`) | lookups by name on `Class` and `Method` where reachability metadata names the types | a registered type answers; a name nobody declares is `NoSuchMethodException` |
 | `Groups` | `Thread.getThreadGroup()`, a group's name, parent, maximum priority and text, a thread made in a group, the uncaught exception of a thread | not made yet: Spring Boot's failure path asks `getThreadGroup()` |
-| `ReadConfig` | `LogManager.readConfiguration(InputStream)`: levels, the root's handlers, a handler's level, formatter, filter and encoding, a bad level, a handler class that is missing, a second read, `reset` | not made yet: Spring Boot's `JavaLoggingSystem` calls it |
+| `ReadConfig` | `LogManager.readConfiguration(InputStream)`: levels, the root's handlers, a handler's level, formatter, filter and encoding, a bad level, a handler class that is missing, a second read, `reset` | made as asked here and below (Spring Boot's `JavaLoggingSystem` calls it): the rules are in `.kb/java-frontend.md`, "java.util.logging" |
+| `ReadConfig2` | a logger there when the configuration is read (its `handlers`, `useParentHandlers`); a class under `ConsoleHandler` and under `StreamHandler` (whose name its properties are under); when the root's handlers are made; a value that is no level, a class of another kind, an empty value | an existing logger takes its level alone; a handler reads under its own class's name; the root's handlers are made where first asked for |
+| `ReadConfig3` | when a logger's own handlers are made; the words `useParentHandlers` takes; `new StreamHandler(out, formatter)`; a class listed twice; a stream that is no properties file | where the logger is added; `false` in any case and `0`; level and encoding and not the formatter; made twice; an `IOException` of the `IllegalArgumentException`'s message |
+| `ReadConfig4` | which properties the manager gives a handler of a list whose class reads none | `<class>.level` alone |
+| `ReadConfig5` | spaces around a handler's own properties; which classes are instantiated where they are of another kind; a class that is not public; a constructor that throws; whether the stream is closed | level and encoding are trimmed, a class's name is not; instantiated, then refused; `IllegalAccessException`; the constructor's own exception; not closed |
+| `ReadConfig6` | what a read that fails leaves; a logger of a class of the program added with a level of its own; a listed handler's level with a space after it; the separators of a list; the order the bad levels are told in | the properties read so far and no handler; its own level stays; `Can't set level for`; commas and whitespace, not `;`; the order of `Properties.propertyNames()` |
+| `ReadConfig7` | what a read failing at a later line leaves of the lines before it; a class with no constructor of no parameter; an abstract class | those lines; `InstantiationException` of the name, caused by `NoSuchMethodException`; `InstantiationException` |
+| `ReadConfigNi` (`native-image/readconfig`) | the classes a configuration names, in an image: unregistered, registered with its constructor, registered without it; as a handler of a list and as a handler's formatter | below |
 | `LamMembers` | of a lambda's class: its names read under the interface and as an `Object`, the lambda's text, the members the class lists, its package, loader, `isSynthetic()` and array type | one class for the lambdas of an interface, named `<interface>$$Lambda`, of the program's loader, its array type what an array of the interface is; its members refused where a JDK lists the lambda's method, a constructor and `Object`'s public methods (`deviations.md`) |
 | `Listing` (`native-image/listing`) | the six member lists of `Class`, the interfaces above it, `Object`, `String` and a class and an interface of the program; a method searched as a framework searches one, through the declared methods and the interfaces' public ones | a class whose members the program does not keep declares none, as an image lists none of a type no metadata registers |
 | `Unkept` (`native-image/unkept`) | of the class of a map's `values()` and `keySet()`, of `List.of(..)`, of an unmodifiable list, of `ArrayList`, of a generic class and a record of the program: generic superclass, interfaces and type parameters, annotations, member classes, record components | member classes: none of an unregistered type; record components stay refused; generic types: see below |
@@ -52,7 +59,15 @@ but what the probe's directory holds.
   an array type, `int` and a lambda's class is never null and the same object each time;
   on a JDK the program's classes share a domain whose code source is their directory, and a
   class of the JDK has a domain of no code source; in an image every class's code source
-  is the executable. Not made yet (the item's file, stop 19).
+  is the executable. The subset: one domain for every class, of no code source, no class
+  loader and no principal (`deviations.md`); `CodeSource` is the type alone.
+- `ReadConfigNi`: a handler class nothing registers is `Can't load log handler` with a
+  `ClassNotFoundException`; a formatter class nothing registers leaves the handler its
+  default, silently; a class registered with its constructor is made; one registered
+  without it is the image's `MissingReflectionRegistrationError`, uncaught.
+  `java.util.logging.ConsoleHandler` and `SimpleFormatter` are made by their names with no
+  entry. The subset does the same but for the last error: a class registered without its
+  constructor is a handler told as one that cannot be made, a formatter left the default.
 - `LambdaClass2` (`lam/`): the same of a lambda in a package, a method reference, a capturing
   lambda and casts to an intersection, on both. The name holds `$$Lambda` and a `/`, the
   simple name is the name after the package, there is no canonical name, the modifiers are
@@ -134,10 +149,11 @@ How it was run (2026-12-13; nothing is installed into the shared local repositor
    run in AOT mode (`-Dspring.aot.enabled=true`).
 3. The interpreter: `HelloApplication.java` with `--java-parameters` and a source path of
    the probe's resources, `<out>/sources`, `<out>/resources`, the trees of `servlet-httpserver`
-   and of the module (its sources and its resources, for the metadata) and the sources jars;
-   ahead of them a directory shadowing two of Spring Boot's classes by one line each:
-   `JavaLoggingSystem.loadConfiguration` sets the root logger's level instead of
-   `LogManager.readConfiguration(..)`, and `ApplicationHome.findSource` returns `null` first.
+   and of the module (its sources and its resources, for the metadata) and the sources jars.
+   No class of Spring Boot is shadowed since 2026-12-13 (until then a directory ahead of
+   them replaced one line each of `JavaLoggingSystem.loadConfiguration`, which gives the
+   log manager Spring Boot's `logging.properties` to read, and of
+   `ApplicationHome.findSource`, which asks the main class's protection domain).
 4. `SERVER_PORT` a free port; ready at the log's `Started `; then `GET /`,
    `/hello/Spring`, `/hello/Spring?greeting=Hi`, `/nope`.
 
@@ -188,3 +204,13 @@ each timed with `/usr/bin/time` and the module deflated with `gzip -9 -n`:
   `-Drontolisp.wasm.debug-func-sizes=true`, which prints each function's final index and
   name and changes no byte). The module's server starts once the context is refreshed;
 - the JVM: `-o boot.jar`.
+
+What each exclusion of the probe's pom is for (2026-12-13, the interpreter, steps 1 to 4
+with one exclusion taken out of the pom at a time, the tree's compiler):
+
+| Kept | What came |
+|---|---|
+| SnakeYAML (`org.yaml:snakeyaml`) | the four answers, nothing refused; with an `application.yaml` of `spring.main.banner-mode: "off"` beside it, `Application run failed`: `java.lang.NoSuchMethodError: new InputStreamReader(PushbackInputStream,CharsetDecoder) is not supported by the experimental Java subset yet` |
+| Jackson (`spring-boot-starter-jackson`: `jackson-databind` 3.1.8) | no start: `tools/jackson/databind/ext/CoreXMLDeserializers.java:29:32: cannot find symbol: variable DatatypeFactory` (`javax.xml.datatype`) |
+| logback (`spring-boot-starter-logging`: `logback-classic` 1.6.6) | no start: `ch/qos/logback/core/rolling/helper/RollingCalendar.java:61:32: cannot reference this before supertype constructor has been called` -- the line after `super(tz, locale)`, a constructor `GregorianCalendar` does not have here |
+| Tomcat (`spring-boot-starter-tomcat`) | the AOT processing keeps the module's factory (its auto-configuration is sorted first) and Tomcat's customizers beside it; the start fails making `tomcatServletWebServerFactoryCustomizer`: `TomcatServletWebServerFactory cannot be read: org/apache/catalina/JmxEnabled.java:27:37: the class javax.management.MBeanRegistration is not supported` |

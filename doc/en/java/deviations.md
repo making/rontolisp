@@ -782,6 +782,14 @@ A `Control`'s time to live keeps a bundle for good unless it is `TTL_DONT_CACHE`
 JDK's `InvalidPropertiesFormatException` has, but with no cause. The line of the date
 `Properties.store` writes is a `java.util.Date`'s text (above).
 
+**Every class has one protection domain, with no code source.**
+`Class.getProtectionDomain()` answers the same domain for every class: no code source, no
+class loader, no principal. A JDK answers so for a class of its own, and gives a class of
+the program a domain whose code source is the directory or the archive it was loaded from,
+which no target has; `native-image` names its executable there. `CodeSource` is the type
+alone: no value is of it. A JDK's constructors of a domain and its permissions are not
+there.
+
 **A stream runs in order on the thread that asks for its result.** `parallel()` and
 `parallelStream()` are kept (`isParallel()` answers `true`) and change nothing else: the
 elements go through one at a time in the source's order, and a collector's `combiner` and
@@ -1511,14 +1519,30 @@ that configuration. `SimpleFormatter` writes its default format. A build with
 the host's log ([The host's log](logging.md#the-hosts-log)); `getProperty("handlers")` names
 it.
 
+**A configuration read finds its classes through reachability metadata.**
+`LogManager.readConfiguration(InputStream)` does with each key what a JDK 25 does: a
+logger's level (`<logger>.level`, `.level` for the root), `handlers` and
+`<logger>.handlers`, `<logger>.useParentHandlers`, and the `level`, `filter`, `formatter`
+and `encoding` a `ConsoleHandler` or a `StreamHandler` reads under its class's name.
+`java.util.logging.ConsoleHandler`, `StreamHandler` and `SimpleFormatter` are made by their
+names. Any other class a key names is one
+[reachability metadata](index.md#reflection-from-reachability-metadata) registers with its
+constructor of no parameter, as in a native image; without the entry it is a class not
+found, where a JDK loads it: a handler's is told on the standard error, a formatter's and a
+filter's leave the handler its default, as a JDK treats a name it does not find. The text
+of the exception told with a handler that cannot be made is the subset's own. The `config`
+key is not read. A build with `--wasi-logging` makes the host's handler where `handlers`
+lists `java.util.logging.ConsoleHandler`, with the level the configuration gives the
+console's.
+
 **A logger is kept.** A JDK may collect a logger nothing holds, and the level set on it with
 it; here a logger of a name lives as long as the program. `LogRecord.getLongThreadID` is the
 thread's `threadId()`, a number of rontolisp's own ([Threads](#threads)).
 
 **Not there**, refused by name: resource bundles (`Logger.getLogger(String, String)`,
 `logrb`, `setResourceBundle`; a `Logger` subclass given a bundle's name throws
-`UnsupportedOperationException`), `readConfiguration(InputStream)`, `updateConfiguration`,
-`FileHandler`, `SocketHandler`, `MemoryHandler`, `XMLFormatter`, `LoggingPermission`. A
+`UnsupportedOperationException`), `updateConfiguration`, `FileHandler`, `SocketHandler`,
+`MemoryHandler`, `XMLFormatter`, `LoggingPermission`. A
 message parameter with a format type is formatted by `MessageFormat`: `{0,number}` and
 `{0,choice,...}` as a JDK formats them, a type `MessageFormat` does not have yet
 (`{0,date}`) with an `UnsupportedOperationException`, which a handler reports through its

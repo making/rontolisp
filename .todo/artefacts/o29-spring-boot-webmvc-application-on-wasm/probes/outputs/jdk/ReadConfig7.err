@@ -1,0 +1,18 @@
+Can't load log handler "ReadConfig7$Argued"
+java.lang.InstantiationException: ReadConfig7$Argued
+java.lang.InstantiationException: ReadConfig7$Argued
+	at ReadConfig7.main(ReadConfig7.java:47)
+Caused by: java.lang.NoSuchMethodException: ReadConfig7$Argued.<init>()
+	... 6 more
+Can't load log handler "ReadConfig7$Abstract"
+java.lang.InstantiationException
+java.lang.InstantiationException
+	at ReadConfig7.main(ReadConfig7.java:47)
+Can't load log handler "java.util.logging.Handler"
+java.lang.InstantiationException
+java.lang.InstantiationException
+	at ReadConfig7.main(ReadConfig7.java:47)
+Can't load log handler "java.util.logging.Formatter"
+java.lang.InstantiationException
+java.lang.InstantiationException
+	at ReadConfig7.main(ReadConfig7.java:47)

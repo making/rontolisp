@@ -397,7 +397,8 @@ public class Logger {
             synchronized (this) {
                 if (defaults) {
                     defaults = false;
-                    handlers = new Handler[] { LogManager.defaultHandler() };
+                    handlers = LogManager.reads() ? Configuration.rootHandlers()
+                            : new Handler[] { LogManager.defaultHandler() };
                 }
             }
         }

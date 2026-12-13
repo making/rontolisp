@@ -782,6 +782,14 @@ JDK のクラスは、JDK 自身のものも含めてリソースを見つけま
 `InvalidPropertiesFormatException` と同じ文言で文書を拒否しますが、原因の例外を持ちません。
 `Properties.store` が書く日付の行は `java.util.Date` のテキストです（前述）。
 
+**どのクラスの保護ドメインも同じ 1 つで、コードソースを持ちません。**
+`Class.getProtectionDomain()` は、どのクラスにも同じドメインを返します。このドメインには、
+コードソースも、クラスローダーも、プリンシパルもありません。JDK は、JDK 自身のクラスには同じ
+内容のドメインを返します。プログラムのクラスには、読み込み元のディレクトリまたはアーカイブを
+コードソースとするドメインを返しますが、読み込み元にあたる場所はどのターゲットにもありません。
+`native-image` は、そこに実行ファイルを返します。`CodeSource` は型だけで、その値はありません。
+JDK にあるドメインのコンストラクタと、パーミッションはありません。
+
 **ストリームは、結果を求めたスレッドで順に実行されます。** `parallel()` と
 `parallelStream()` は記録されるだけです（`isParallel()` は `true` を返します）。要素は
 ソースの順に 1 つずつ流れ、コレクターの `combiner` と、`collect`、`reduce` の第 3 引数は
@@ -1541,6 +1549,22 @@ SLF4J を呼んだフレームが入ります。JDK では、`java.util.logging`
 レコードをホストのログへ渡します（[ホストのログ](logging.md#the-hosts-log)）。
 `getProperty("handlers")` はこのハンドラーの名前を返します。
 
+**読み込んだ設定が名前で指すクラスは、到達可能性メタデータから見つけます。**
+`LogManager.readConfiguration(InputStream)` は、各キーを JDK 25 と同じに扱います。扱うキーは、
+ロガーのレベル（`<logger>.level`、ルートは `.level`）、`handlers` と `<logger>.handlers`、
+`<logger>.useParentHandlers`、そして `ConsoleHandler` と `StreamHandler` が自身のクラス名の
+下で読む `level`、`filter`、`formatter`、`encoding` です。
+`java.util.logging.ConsoleHandler`、`StreamHandler`、`SimpleFormatter` は名前から作ります。
+キーが指すそれ以外のクラスは、
+[到達可能性メタデータ](index.md#reflection-from-reachability-metadata)が引数なしの
+コンストラクターとともに登録している場合に作ります。これはネイティブイメージと同じです。
+登録がなければ、JDK なら読み込めるクラスも、見つからないクラスとして扱います。ハンドラーの
+場合は標準エラーに報告し、フォーマッターとフィルターの場合はハンドラーの既定のままにします。
+これは、JDK が見つからない名前を扱うときと同じです。作れなかったハンドラーとともに報告する
+例外の文言は、サブセット独自のものです。`config` キーは読みません。`--wasi-logging` を
+付けたビルドでは、`handlers` が `java.util.logging.ConsoleHandler` を挙げた位置にホストの
+ハンドラーを作り、設定がコンソールのハンドラーに与えるレベルを設定します。
+
 **ロガーは保持されます。** JDK は、どこからも参照されないロガーを、設定したレベルごと回収する
 ことがあります。サブセットでは、名前を持つロガーはプログラムの終わりまで残ります。
 `LogRecord.getLongThreadID` はスレッドの `threadId()` で、rontolisp 独自の番号です
@@ -1549,8 +1573,8 @@ SLF4J を呼んだフレームが入ります。JDK では、`java.util.logging`
 **次のものはありません。** 名前を示して拒否します。リソースバンドル
 （`Logger.getLogger(String, String)`、`logrb`、`setResourceBundle`。バンドル名を渡した
 `Logger` のサブクラスは `UnsupportedOperationException` を投げます）、
-`readConfiguration(InputStream)`、`updateConfiguration`、`FileHandler`、`SocketHandler`、
-`MemoryHandler`、`XMLFormatter`、`LoggingPermission` です。書式の型を持つメッセージの
+`updateConfiguration`、`FileHandler`、`SocketHandler`、`MemoryHandler`、`XMLFormatter`、
+`LoggingPermission` です。書式の型を持つメッセージの
 パラメータは `MessageFormat` が書きます。`{0,number}` と `{0,choice,...}` は JDK と同じに
 書き、`MessageFormat` にまだない型（`{0,date}`）は `UnsupportedOperationException` を投げ、
 ハンドラーはそれを `ErrorManager` で報告します。

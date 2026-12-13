@@ -1,0 +1,6 @@
+root: java.util.logging.ConsoleHandler/FINE/ReadConfigNi$Plain ReadConfigNi$Listed/ALL/null ReadConfigNi$ListedRegistered/ALL/null 
+stream: java.util.logging.StreamHandler/INFO/ReadConfigNi$Registered
+console of the program: ReadConfigNi$Console/INFO/ReadConfigNi$Bare
+a: FINE
+root: java.util.logging.ConsoleHandler/INFO/java.util.logging.SimpleFormatter
+default: java.util.logging.ConsoleHandler/INFO/java.util.logging.SimpleFormatter java.util.logging.ConsoleHandler

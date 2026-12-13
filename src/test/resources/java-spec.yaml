@@ -20586,23 +20586,72 @@ standalone:
   # manager, a privileged action run as it is, ThreadDeath, NoSuchMethodError, a loader's
   # class not found, a resource's connection. Built with --wasi-logging, the root's handler
   # is the host's: each record its level, its logger's name and its text, the console's
-  # formatter of the program not given to it (hostLog).
+  # formatter of the program not given to it (hostLog). Then a configuration the program
+  # gives the manager to read: the levels of the loggers there are and of one made later,
+  # the root's handlers made at the first record -- the console's with the level and the
+  # formatter under its name, the host's in its place under --wasi-logging, a handler of
+  # a library, which the metadata declares as a JDK finds it on its class path, a class
+  # nobody has --, a logger's own handlers made with it, what is no level, a second read
+  # that closes what the first made, a read that fails.
   - name: a-program-logs-through-slf4j-and-commons-logging-and-the-build-says-where-the-records-go
     file: Facade.java
     dependencies:
       - org.slf4j:slf4j-jdk14:2.0.20
       - commons-logging:commons-logging:1.3.6
+    library:
+      conf/Brief.java: |
+        package conf;
+
+        import java.util.logging.Formatter;
+        import java.util.logging.LogRecord;
+
+        // what a configuration names: public, with a public constructor of no parameter
+        public class Brief extends Formatter {
+            public String format(LogRecord r) {
+                return "brief " + r.getLevel() + " '" + r.getLoggerName() + "': " + formatMessage(r) + "\n";
+            }
+        }
+      conf/Counted.java: |
+        package conf;
+
+        import java.util.logging.Handler;
+        import java.util.logging.LogRecord;
+
+        public class Counted extends Handler {
+            public static int made;
+
+            public Counted() {
+                made++;
+            }
+
+            public void publish(LogRecord r) {
+                if (isLoggable(r)) {
+                    System.out.println("counted " + r.getLevel() + " '" + r.getLoggerName() + "': " + r.getMessage());
+                }
+            }
+
+            public void flush() {
+            }
+
+            public void close() {
+                System.out.println("a counted handler is closed");
+            }
+        }
     files:
       app.properties: |
         greeting=hello
       META-INF/native-image/facade/facade/reachability-metadata.json: |
         { "reflection": [ { "type": "org.apache.commons.logging.impl.Jdk14Logger",
-          "methods": [ { "name": "<init>", "parameterTypes": [ "java.lang.String" ] } ] } ] }
+          "methods": [ { "name": "<init>", "parameterTypes": [ "java.lang.String" ] } ] },
+          { "type": "conf.Brief", "methods": [ { "name": "<init>", "parameterTypes": [] } ] },
+          { "type": "conf.Counted", "methods": [ { "name": "<init>", "parameterTypes": [] } ] } ] }
     source: |
+      import java.io.ByteArrayInputStream;
       import java.io.IOException;
       import java.io.InputStream;
       import java.net.URL;
       import java.net.URLConnection;
+      import java.nio.charset.StandardCharsets;
       import java.security.AccessController;
       import java.security.PrivilegedAction;
       import java.security.PrivilegedActionException;
@@ -20611,7 +20660,10 @@ standalone:
       import java.util.logging.ConsoleHandler;
       import java.util.logging.Formatter;
       import java.util.logging.Handler;
+      import java.util.logging.LogManager;
       import java.util.logging.LogRecord;
+      import java.util.logging.StreamHandler;
+      import conf.Counted;
       import org.apache.commons.logging.Log;
       import org.apache.commons.logging.LogFactory;
       import org.apache.commons.logging.impl.LogFactoryImpl;
@@ -20637,6 +20689,53 @@ standalone:
 
           Facade() {
               log.info("made");
+          }
+
+          static void read(String text) throws IOException {
+              LogManager.getLogManager().readConfiguration(new ByteArrayInputStream(text.getBytes(StandardCharsets.ISO_8859_1)));
+          }
+
+          static void configured() throws Exception {
+              LogManager manager = LogManager.getLogManager();
+              java.util.logging.Logger root = java.util.logging.Logger.getLogger("");
+              java.util.logging.Logger there = java.util.logging.Logger.getLogger("conf.there");
+              read("handlers = java.util.logging.ConsoleHandler, conf.Counted no.such.Handler\n" + ".level = WARNING\n"
+                      + "java.util.logging.ConsoleHandler.level = FINE\n"
+                      + "java.util.logging.ConsoleHandler.formatter = conf.Brief\n" + "conf.Counted.level = SEVERE\n"
+                      + "conf.there.level = FINE\n" + "conf.there.handlers = conf.Counted\n"
+                      + "conf.there.useParentHandlers = false\n" + "conf.later.level =  FINEST  \n"
+                      + "conf.later.handlers = conf.Counted\n" + "conf.later.useParentHandlers = 0\n"
+                      + "conf.bad.level = loud\n" + "conf.worse.level = \n" + "own : kept \n");
+              System.out.println("read: made " + Counted.made + ", root " + root.getLevel() + ", there " + there.getLevel() + " "
+                      + there.getHandlers().length + " " + there.getUseParentHandlers() + ", own '" + manager.getProperty("own")
+                      + "' " + manager.getProperty(".level") + " " + manager.getProperty("none"));
+              there.fine("fine of there");
+              System.out.println("after a record: made " + Counted.made + ", the root's " + root.getHandlers().length);
+              java.util.logging.Logger later = java.util.logging.Logger.getLogger("conf.later");
+              System.out.println("later " + later.getLevel() + " " + later.getUseParentHandlers() + " "
+                      + later.getHandlers()[0].getLevel() + ", made " + Counted.made + ", bad "
+                      + java.util.logging.Logger.getLogger("conf.bad").getLevel());
+              later.severe("severe of later");
+              later.finest("finest of later");
+              root.severe("severe of the root");
+              root.info("below the root's level");
+              Handler console = new ConsoleHandler();
+              Handler stream = new StreamHandler();
+              System.out.println("a console handler " + console.getLevel() + " " + console.getFormatter().getClass().getName()
+                      + ", a stream handler " + stream.getLevel() + " " + stream.getFormatter().getClass().getName());
+              read("conf.there.level = nope\n" + "handlers = \n");
+              System.out.println("second: root " + root.getLevel() + " " + root.getHandlers().length + ", there "
+                      + there.getLevel() + ", later " + later.getLevel() + " " + later.getHandlers().length + " "
+                      + later.getUseParentHandlers() + ", '" + manager.getProperty("handlers") + "' " + manager.getProperty("own"));
+              try {
+                  read("kept = yes\n" + "a = \\u00zz\n");
+              }
+              catch (IOException e) {
+                  System.out.println(e.getMessage() + " | " + e.getCause() + " | " + manager.getProperty("kept"));
+              }
+              manager.readConfiguration();
+              System.out.println("default: " + root.getHandlers().length + " " + manager.getProperty(".level") + " "
+                      + manager.getProperty("kept"));
           }
 
           // what SLF4J and Commons Logging reach of the JDK's security and loading
@@ -20744,6 +20843,7 @@ standalone:
                   }
               }
               reached();
+              configured();
           }
       }
     stdout: |
@@ -20761,6 +20861,17 @@ standalone:
       caches true true
       read hello false
       Already connected
+      read: made 0, root WARNING, there FINE 0 true, own 'kept ' WARNING null
+      after a record: made 1, the root's 2
+      later FINEST false SEVERE, made 2, bad null
+      counted SEVERE 'conf.later': severe of later
+      counted SEVERE '': severe of the root
+      a console handler FINE conf.Brief, a stream handler INFO java.util.logging.SimpleFormatter
+      a counted handler is closed
+      a counted handler is closed
+      second: root INFO 0, there null, later null 0 false, '' null
+      Malformed \uxxxx encoding. | java.lang.IllegalArgumentException: Malformed \uxxxx encoding. | yes
+      default: 1 INFO null
     stderr: |
       [INFO] Facade Facade main: hello world
       [INFO] Facade Facade main: two 1 2
@@ -20781,6 +20892,14 @@ standalone:
       [INFO] jcl jcl main: through jul
       [SEVERE] jcl jcl main: jul thrown (java.lang.RuntimeException: x)
       [INFO] jcl jcl lambda$main$1: jul in a lambda
+      Bad level value for property: conf.bad.level
+      Bad level value for property: conf.worse.level
+      Can't load log handler "no.such.Handler"
+      java.lang.ClassNotFoundException: no.such.Handler
+      java.lang.ClassNotFoundException: no.such.Handler
+      brief FINE 'conf.there': fine of there
+      brief SEVERE '': severe of the root
+      Bad level value for property: conf.there.level
     hostLog: |
       [info] Facade: hello world
       [info] Facade: two 1 2
@@ -20803,6 +20922,14 @@ standalone:
       [error] jcl: jul thrown
       java.lang.RuntimeException: x
       [info] jcl: jul in a lambda
+      Bad level value for property: conf.bad.level
+      Bad level value for property: conf.worse.level
+      Can't load log handler "no.such.Handler"
+      java.lang.ClassNotFoundException: no.such.Handler
+      java.lang.ClassNotFoundException: no.such.Handler
+      [debug] conf.there: fine of there
+      [error] : severe of the root
+      Bad level value for property: conf.there.level
   # Across languages, a Common Lisp program (no JDK leg): it loads a Java file with no
   # main, which defines its classes and runs nothing, and calls their static methods by
   # their Lisp names, which carry the signature; a Java object is a structure it hands back,
@@ -28399,6 +28526,13 @@ standalone:
                       + String.class.getClassLoader() + " " + int.class.getClassLoader() + " "
                       + (Notes.class.getClassLoader() == ClassLoader.getSystemClassLoader()) + " "
                       + (Notes.class.getClassLoader() == loader));
+              // a JDK class's domain has no code source; a class of the program has its
+              // directory there under a JDK and none here
+              java.security.ProtectionDomain domain = String.class.getProtectionDomain();
+              java.security.CodeSource source = Main.class.getProtectionDomain().getCodeSource();
+              System.out.println("domain " + domain.getCodeSource() + " " + domain.getClassLoader() + " "
+                      + domain.getPrincipals().length + " " + (domain == String.class.getProtectionDomain()) + " "
+                      + (source == null || source.getLocation().getProtocol().equals("file")));
               byte[] octets = Main.class.getResourceAsStream("unicode.txt").readAllBytes();
               System.out.println(octets.length + " " + Arrays.toString(octets) + " "
                       + new String(octets, StandardCharsets.UTF_8).strip());
@@ -29884,6 +30018,7 @@ standalone:
       data none library-note data
       library-note program-note library-note tree-note
       data none library-note tree-note none true null null true false
+      domain null null 0 true true
       12 [-61, -87, 32, -30, -120, -111, 32, -16, -97, -104, -128, 10] é ∑ 😀
       100 data 4
       data.txt: data none none none none data

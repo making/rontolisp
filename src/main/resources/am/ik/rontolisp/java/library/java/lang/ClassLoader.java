@@ -118,6 +118,18 @@ public abstract class ClassLoader {
 
     public static native Enumeration<URL> getSystemResources(String name) throws IOException;
 
+    // the domain of every class (Class.getProtectionDomain())
+    static java.security.ProtectionDomain domain() {
+        return Domain.SHARED;
+    }
+
+    // made where a program first asks for a class's domain
+    private static final class Domain {
+
+        static final java.security.ProtectionDomain SHARED = new java.security.ProtectionDomain();
+
+    }
+
     private static final class Application extends ClassLoader {
 
         Application(int reach, ClassLoader parent) {

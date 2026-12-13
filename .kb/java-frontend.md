@@ -680,6 +680,26 @@ top, whose directory rule then answers (`../top.txt` found).
   `Class` it answered `java.base` for a program class, `byClass` telling a
   `getClassLoader()` in a body of `Class` over the type variable (not looked into).
   `getBundle` of `java.base` refuses (probed).
+- **`Class.getProtectionDomain()`** (2026-12-13) answers one domain for every class
+  (`ClassLoader.Domain`, made at the first ask): no code source, no class loader, no
+  principal -- a JDK's answer for a class of its own; a class of the program has its
+  directory or archive there on a JDK and the executable in an image (probe `Domain` of
+  `.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm`), which no target has.
+  `CodeSource` is the type alone. Asked by Spring Boot's `ApplicationHome` (which catches
+  `Exception`, not a refusal's `NoSuchMethodError`) and by CGLIB's `ReflectUtils`
+  initializer. **Trap: `ProtectionDomain` names no `PermissionCollection`**: the type in a
+  constructor's signature was read with `Class` and reordered the structures of 19 of the
+  28 programs of the size corpus (the shop example +14 B); a JDK's constructors are left
+  out, and the constructor of no parameter is the library's own. Sizes, raw / gzip -9: the
+  23 programs without Spring byte-identical; spring-di 3,720,671 / 1,306,400 -> 3,720,601
+  / 1,306,312, at `--optimize=size` 1,846,844 / 914,847 -> 1,846,828 / 914,774 (the
+  refusal was longer than the answer); the Workers pay for the rest of `ReflectUtils`'
+  initializer, which was cut at the refusal (312 B of code): hello-mvcfn-spring 2,968,962
+  / 1,122,790 -> 2,969,217 / 1,122,814, rest-controller 3,238,827 / 1,229,761 ->
+  3,239,158 / 1,229,553, its WebMvcApplication 4,005,949 / 1,500,041 -> 4,007,080 /
+  1,500,877, where the fold of the start-up image, no longer
+  cutting what follows the refusal, reaches two more functions and keeps two more globals
+  (2,003 -> 2,005), one of them ASM's `MethodWriter.STACK_SIZE_DELTA` (808 B of data).
 - **`Properties.storeToXML` / `loadFromXML`**: the API documentation, XML 1.0 and the
   properties DTD, every answer a JDK's (98 probe lines; the corpus's `properties()`): no
   `<comment>` for an EMPTY one, the entries in the table's order (not sorted, as `store`'s),
@@ -900,9 +920,11 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   takes the image's way: Spring's `NativeDetector` (no `SerializableTypeWrapper` proxy, no
   module-path scan), `AotDetector.useGeneratedArtifacts()` true (Spring "AOT is automatically
   enabled when running within a native image": no `spring.aot.enabled`). A proxied
-  `@Configuration` fails as before, in CGLIB's `ReflectUtils` initializer
-  (`Class.getProtectionDomain()`) ahead of CGLIB's own native-image refusal: `Could not enhance
-  configuration class` either way. A computed key and `getProperties()` stay
+  `@Configuration` ends in CGLIB's own native-image refusal (`CGLIB runtime enhancement not
+  supported on native image. Make sure to enable Spring AOT processing to pre-generate
+  '<class>$$SpringCGLIB$$0' at build time`; in CGLIB's `ReflectUtils` initializer until
+  `Class.getProtectionDomain()` answered, 2026-12-13): `Could not enhance configuration
+  class` either way. A computed key and `getProperties()` stay
   `null` (as `user.dir`): a program not naming the key is byte-identical (hello-java, shop,
   reflection, logging, guestbook and httpbin components, mustache). Raw / gzip -9 against the
   tree before: rest-controller's Worker 3,487,416 / 1,288,278 -> 3,482,867 / 1,287,401 with
@@ -5186,7 +5208,7 @@ prose.
   `SimpleBeanInfo`, `IntrospectionException`, `Introspector` (no `getBeanInfo`),
   `ConstructorProperties`; beside them `java.util.Currency`, `HexFormat`,
   `TooManyListenersException`, `org.xml.sax.InputSource` and `java.security.ProtectionDomain`
-  (the type alone), which Spring's default editors and property filter name.
+  (what it answers: "Resources"), which Spring's default editors and property filter name.
 - **Spring 7.1 needs no `Introspector.getBeanInfo`**: `SimpleBeanInfoFactory` /
   `PropertyDescriptorUtils` make the descriptors. What it relies on: `PropertyDescriptor(String,
   Method, Method)` calls the overridable `setReadMethod`/`setWriteMethod`
@@ -6047,8 +6069,9 @@ four backends); provenance: the l78 entry of `java-frontend-provenance.md`.
   `NullPointerException`'s words.
 - **Decided, not made**: a configuration file (`java.util.logging.config.file` /
   `config.class`: no target has a system property a program can set, l20's reading of
-  `jdbc.drivers`) and `readConfiguration(InputStream)`: a program sets levels, handlers and
-  formatters itself, as under a JDK; `SimpleFormatter`'s format property (a computed control
+  `jdbc.drivers`): a program sets levels, handlers and formatters itself, as under a JDK,
+  or gives a stream to read ("A configuration read" below; decided against until
+  2026-12-13, when Spring Boot's `JavaLoggingSystem` asked); `SimpleFormatter`'s format property (a computed control
   would make every logging program carry every conversion of `Formatter`); resource bundles
   (a subclass's bundle name refused at run time); `FileHandler`, `SocketHandler`,
   `MemoryHandler`, `XMLFormatter`, which no consumer asks for (pgjdbc, JUnit, SLF4J's and
@@ -6131,6 +6154,80 @@ Provenance: the m14 entry of `java-frontend-provenance.md`.
   `testsupport/wasi-logging-host`, a WAT host, `JavaSpecE2eTest.hostLogged`; CI's `test-e2e`
   installs wasm-tools 1.263.0), `JavaReactorTest` (the Worker route under node),
   `RontoLispCliTest` (the refusals).
+
+### A configuration read (`LogManager.readConfiguration(InputStream)`, 2026-12-13)
+
+**Invariant: a configuration a program gives the log manager is applied as JDK 25.0.5.1
+applied it, key by key; a class a key names is one reachability metadata registers with its
+constructor of no parameter, as in a native image (the library's `ConsoleHandler`,
+`StreamHandler` and `SimpleFormatter` by their names); a program reaching no
+`readConfiguration(InputStream)` is byte-identical.** The API documentation names the keys
+and not when each is applied: every rule is a probe's answer (`ReadConfig`, `ReadConfig2`
+to `ReadConfig7` and `ReadConfigNi` of
+`.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm`, whose `README.md` says what
+each asked). User-facing: `doc/*/java/deviations.md`, "Logging".
+
+- **The read**: a reset, then the load. A null stream is a `NullPointerException` after
+  the reset, a stream's `IOException` thrown as it is, a malformed escape an `IOException`
+  of the `IllegalArgumentException`'s message with it as the cause. The lines ahead of a
+  failure are the properties, with no level applied and no handler for the root. The
+  stream is not closed.
+- **Levels**: each key ending in `.level` is parsed trimmed, in the order of
+  `Properties.propertyNames()` (`Bad level value for property: <key>` on the standard
+  error), and set on the logger there is. A logger added later takes its level where it has
+  none, its `handlers` made at once (a class listed twice is made twice), and
+  `useParentHandlers` off only for `false` in any case or `0`, untrimmed. A logger there
+  at the read takes the level alone.
+- **Handlers**: the root's are made where first asked for. A list is cut at commas and
+  whitespace, not at `;`. The manager gives a listed handler `<class>.level` alone,
+  UNTRIMMED (`Can't set level for <class>`, the handler kept). A `ConsoleHandler` or a
+  `StreamHandler` reads `level` (trimmed), `filter`, `formatter` and `encoding` (trimmed)
+  under its own class's name, the class names untrimmed, the filter made before the
+  formatter; `new StreamHandler(out, formatter)` takes level and encoding and makes no
+  formatter. A class of another kind is made, then refused (`Can't load log handler
+  "<name>"`, the exception and its trace; a formatter or a filter leaves the default,
+  silently). A class or a constructor that is not public is `IllegalAccessException`; no
+  constructor of no parameter, `InstantiationException` of the name caused by
+  `NoSuchMethodException`; what a constructor throws is told as it is.
+- **In an image** (`ReadConfigNi`): a handler class nothing registers is `Can't load log
+  handler` with `ClassNotFoundException`, a formatter's leaves the default, a class
+  registered with its constructor is made. Spring Boot's `logging.properties` names
+  `org.springframework.boot.logging.java.SimpleFormatter`, which no hint of Spring's
+  registers: `servlet-httpserver-spring-boot`'s metadata holds the entry.
+- **`Configuration`** (package-private; no JDK has it) keeps the properties and the
+  rules. `LogManager.reads()` is the question "does the program reach
+  `Configuration.read`" (`JavaIntrinsics.REACHES`), and the library writes
+  `Configuration`'s name only behind it. The instance of a named class is made in
+  `LogManager` (`instance`): the library's reflection words an `IllegalAccessException`
+  with the class holding the call, a JDK's with `java.util.logging.LogManager`.
+  **Trap: a type in a member's signature is read with the class, as an import is**: the
+  rules as members of `LogManager` (one taking a `StreamHandler`) moved `StreamHandler`'s
+  structure in a program that logs and gives no configuration -- the same size, other
+  bytes; `readConfiguration`'s `InputStream` is written in full for the same reason.
+  **Trap: `Class.newInstance()` marks the constructor of no parameter of every class value
+  as called** (5,596 class objects in the Spring Boot probe): the instance is
+  `Class.forName(name).getDeclaredConstructor().newInstance()`, the reflected classes
+  alone.
+- **Under `--wasi-logging`** a list naming `java.util.logging.ConsoleHandler` gets the
+  `HostHandler`, at the level the configuration gives the console's.
+- **Not matched**: the frames; the words of `IllegalAccessException` and
+  `ClassCastException` (no module, no loader); `java.util.logging.Handler` or `Formatter`
+  named as the class to make is `ClassNotFoundException` with no metadata (a JDK:
+  `InstantiationException`); a class registered without its constructor is told as one
+  that cannot be made (an image: `MissingReflectionRegistrationError`, uncaught); the
+  `config` key is not read.
+- **Sizes** (2026-12-13, Preview 1): `Logger.getLogger("app").info("started")` 262,876 B,
+  byte-identical; a two-line configuration read ahead of it 315,598 B, 107,690 with
+  `gzip -9` (code +47.4 KB; its 41.5 KB of data is left unpacked, the pack's saving just
+  under `WasmDataPack.MIN_SAVING`: the build with `instance` in `Configuration` was over
+  it, 299,238 / 107,472 packed). The 23 programs of the size corpus without Spring are
+  byte-identical.
+- **Pinned by** java-spec
+  `a-program-logs-through-slf4j-and-commons-logging-and-the-build-says-where-the-records-go`
+  (the block of `configured()`, the `hostLog` leg too; its handler and its formatter are a
+  `library:` of the case, since a JDK finds a configuration's classes on its class path
+  and not in the source launcher's memory) and `a-program-logs-through-java-util-logging`
+  (no configuration: `reads()` is false).
 
 ## java.io (2026-11-17, j79)
 

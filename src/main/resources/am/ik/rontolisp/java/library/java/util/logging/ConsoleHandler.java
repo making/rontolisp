@@ -4,11 +4,15 @@
 package java.util.logging;
 
 // The standard error as it is when the handler is made, flushed after every record and
-// never closed.
+// never closed. Its level, filter, formatter and encoding are the ones a configuration
+// read has under the name of its class (Configuration.configure).
 public class ConsoleHandler extends StreamHandler {
 
     public ConsoleHandler() {
         super(System.err, new SimpleFormatter());
+        if (LogManager.reads()) {
+            Configuration.format(this);
+        }
     }
 
     public void publish(LogRecord record) {

@@ -1,0 +1,16 @@
+Bad level value for property: m.level
+Bad level value for property: f.level
+Bad level value for property: l.level
+Can't load log handler "ReadConfig2$Hidden"
+java.lang.IllegalAccessException: class java.util.logging.LogManager (in module java.logging) cannot access a member of class ReadConfig2$Hidden with modifiers "private"
+java.lang.IllegalAccessException: class java.util.logging.LogManager (in module java.logging) cannot access a member of class ReadConfig2$Hidden with modifiers "private"
+	at ReadConfig2.told(ReadConfig2.java:90)
+	at ReadConfig2.main(ReadConfig2.java:148)
+Can't load log handler "ReadConfig2$Plain"
+java.lang.ClassCastException: class ReadConfig2$Plain cannot be cast to class java.util.logging.Handler (ReadConfig2$Plain is in unnamed module of loader 'app'; java.util.logging.Handler is in module java.logging of loader 'bootstrap')
+java.lang.ClassCastException: class ReadConfig2$Plain cannot be cast to class java.util.logging.Handler (ReadConfig2$Plain is in unnamed module of loader 'app'; java.util.logging.Handler is in module java.logging of loader 'bootstrap')
+	at ReadConfig2.told(ReadConfig2.java:90)
+	at ReadConfig2.main(ReadConfig2.java:148)
+Bad level value for property: java.util.logging.ConsoleHandler.level
+Bad level value for property: .level
+Can't set level for java.util.logging.ConsoleHandler

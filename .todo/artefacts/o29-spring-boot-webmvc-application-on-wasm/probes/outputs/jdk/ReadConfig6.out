@@ -1,0 +1,12 @@
+0 handlers=ReadConfig6$Listed kept=yes a=FINE root=WARNING/1
+1 java.lang.NullPointerException: inStream parameter is null
+1 handlers=null kept=null a=null root=INFO/0
+2 java.io.IOException: the stream fails / null
+2 handlers=null kept=null a=null root=INFO/0
+3 true SEVERE false | true SEVERE false | true SEVERE true
+4 2 [Listed, Listed] ALL
+5 []
+6 stringPropertyNames: [f.level, l.level, m.level, n.level, zz.top.level, global.level, a.level, e.level, .level, k.level]
+6 propertyNames: [k.level, .level, zz.top.level, m.level, global.level, f.level, a.level, l.level, n.level, e.level]
+6 keySet: [f.level, l.level, m.level, n.level, zz.top.level, global.level, a.level, e.level, .level, k.level]
+6 read:

@@ -339,7 +339,8 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     and 15 classes Spring asks for by name alone. `Application`'s Worker is byte-identical
     with them (the source path aside).
   - **What stays outside**: component scanning (class files; through the AOT engine since
-    2026-12-12, below); a proxied `@Configuration` with a `@Bean` method -- CGLIB, `Class.getProtectionDomain()` refused, Spring's `Could not
+    2026-12-12, below); a proxied `@Configuration` with a `@Bean` method -- CGLIB's own refusal in an image (`CGLIB
+    runtime enhancement not supported on native image`, 2026-12-13), Spring's `Could not
     enhance configuration class` where a JDK answers `WebConfig$$SpringCGLIB$$0` (a full
     configuration without `@Bean` methods is not enhanced, on both). Differs from the JDK
     without effect: a package-level `@NullMarked` of a library root's `package-info` is not

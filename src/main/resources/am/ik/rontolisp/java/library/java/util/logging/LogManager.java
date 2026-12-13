@@ -16,7 +16,8 @@ import java.util.concurrent.ConcurrentHashMap;
 // at INFO with a ConsoleHandler, made where the root's handlers are first asked for, or
 // the handler of the host's log where the build hands the records to it (HostHandler).
 // No file is read -- no target has java.util.logging.config.file --: a program sets its
-// levels and handlers itself.
+// levels and handlers itself, or gives a configuration to read
+// (readConfiguration(InputStream)), which Configuration keeps and applies.
 public class LogManager {
 
     private static final LogManager manager = new LogManager();
@@ -77,6 +78,53 @@ public class LogManager {
     // where the program is compiled, so the handler not made is in no program
     private static native boolean toHost();
 
+    /**
+     * An instance of the class a configuration names (Configuration's lists and a
+     * handler's properties), made here so that a constructor this class may not call is
+     * refused in its name, as a JDK's. The library's own by their names: the console's
+     * handler -- the host's log's where the build hands the records to it --, the
+     * stream's, the simple formatter. Any other is the class Class.forName finds, one
+     * reachability metadata registers, as in a native image, made by its constructor of
+     * no parameter; what the constructor throws is thrown as it is. The types of
+     * java.lang.reflect are written in full: an import would read them with every
+     * program that names a logger.
+     */
+    static Object instance(String name) throws Exception {
+        if (name.equals("java.util.logging.ConsoleHandler")) {
+            return defaultHandler();
+        }
+        if (name.equals("java.util.logging.StreamHandler")) {
+            return new StreamHandler();
+        }
+        if (name.equals("java.util.logging.SimpleFormatter")) {
+            return new SimpleFormatter();
+        }
+        java.lang.reflect.Constructor<?> constructor;
+        try {
+            constructor = Class.forName(name).getDeclaredConstructor();
+        }
+        catch (NoSuchMethodException none) {
+            InstantiationException refused = new InstantiationException(name);
+            refused.initCause(none);
+            throw refused;
+        }
+        try {
+            return constructor.newInstance();
+        }
+        catch (java.lang.reflect.InvocationTargetException thrown) {
+            if (thrown.getCause() instanceof Error error) {
+                throw error;
+            }
+            throw (Exception) thrown.getCause();
+        }
+    }
+
+    // whether the program can give a configuration to read (it reaches
+    // Configuration.read): answered where the program is compiled, so one that gives none
+    // asks no property where a logger or a handler is made and reads nothing of
+    // Configuration, whose names are written only behind this question
+    static native boolean reads();
+
     /** The logger of a name, made where there is none. */
     synchronized Logger demandLogger(String name) {
         Logger found = named.get(Objects.requireNonNull(name));
@@ -117,6 +165,9 @@ public class LogManager {
             }
         }
         below(node, logger);
+        if (reads()) {
+            Configuration.added(logger, name);
+        }
         return true;
     }
 
@@ -143,6 +194,11 @@ public class LogManager {
     /** The property of the default configuration, or null. */
     public String getProperty(String name) {
         Objects.requireNonNull(name);
+        if (reads()) {
+            if (Configuration.given != null) {
+                return Configuration.given.getProperty(name);
+            }
+        }
         if (!configured) {
             return null;
         }
@@ -162,6 +218,9 @@ public class LogManager {
         ArrayList<Logger> loggers;
         synchronized (this) {
             configured = false;
+            if (reads()) {
+                Configuration.given = null;
+            }
             loggers = new ArrayList<>(named.values());
         }
         for (Logger logger : loggers) {
@@ -184,6 +243,21 @@ public class LogManager {
             configured = true;
             root.defaults = true;
         }
+    }
+
+    /**
+     * The configuration of a stream in the format of java.util.Properties, which is not
+     * closed: after a reset, each key ending in .level is the level of the logger named
+     * before it -- set on the one there is, kept for one added later --, and the root's
+     * handlers are made of the handlers key where they are first asked for. Where the
+     * read fails the lines before the failure are the properties, and nothing of them is
+     * applied. The type is written in full: an import would read it with every program
+     * that names a logger.
+     */
+    public void readConfiguration(java.io.InputStream ins) throws IOException {
+        reset();
+        Configuration.read(this, ins);
+        root.defaults = true;
     }
 
 }

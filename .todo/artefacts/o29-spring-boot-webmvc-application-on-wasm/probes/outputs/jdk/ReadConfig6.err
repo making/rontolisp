@@ -1,0 +1,17 @@
+Bad level value for property: own.three.level
+Can't set level for ReadConfig6$Listed
+Can't set level for ReadConfig6$Listed
+Can't load log handler "ReadConfig6$Listed;ReadConfig6$Listed"
+java.lang.ClassNotFoundException: ReadConfig6$Listed;ReadConfig6$Listed
+java.lang.ClassNotFoundException: ReadConfig6$Listed;ReadConfig6$Listed
+	at ReadConfig6.main(ReadConfig6.java:120)
+Bad level value for property: k.level
+Bad level value for property: .level
+Bad level value for property: zz.top.level
+Bad level value for property: m.level
+Bad level value for property: global.level
+Bad level value for property: f.level
+Bad level value for property: a.level
+Bad level value for property: l.level
+Bad level value for property: n.level
+Bad level value for property: e.level

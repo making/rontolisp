@@ -1,0 +1,21 @@
+1 read: []
+1 'e' level=FINE parentHandlers=true handlers=[] | 'f' level=null parentHandlers=false handlers=[]
+1 after told: []
+1 after a record: [made, x.y:a record]
+1 after e: [made, x.y:a record, e:fine of e]
+1 'g' level=null parentHandlers=false handlers=[]
+1 'h' level=null parentHandlers=false handlers=[]
+1 'i' level=null parentHandlers=true handlers=[]
+1 'j' level=null parentHandlers=true handlers=[]
+1 'k' level=INFO parentHandlers=true handlers=[]
+1 'l' level=null parentHandlers=true handlers=[]
+1 'm' level=null parentHandlers=true handlers=[]
+2 read: [closed]
+2 'e' level=null parentHandlers=true handlers=[] | '' level=INFO parentHandlers=true handlers=[]
+2 after told: [closed]
+3 '' level=INFO parentHandlers=true handlers=[ReadConfig2$Mine/WARNING/ReadConfig2$Other/null/null ReadConfig2$Streamed/CONFIG/java.util.logging.SimpleFormatter/null/null java.util.logging.StreamHandler/SEVERE/ReadConfig2$Plain/null/null ]
+3 own: ConsoleHandler/FINE/Plain/null | Mine/WARNING/Other/null | StreamHandler/SEVERE/Plain/null | Streamed/CONFIG/SimpleFormatter/null
+4 '' level=INFO parentHandlers=true handlers=[java.util.logging.ConsoleHandler/INFO/java.util.logging.SimpleFormatter/null/null ]
+5 '' level=FINE parentHandlers=true handlers=[] ConsoleHandler/FINEST/SimpleFormatter/null null
+6 'two' 'three four' 'null' 'null' ''
+6 java.lang.NullPointerException
