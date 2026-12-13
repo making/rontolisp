@@ -1,0 +1,2 @@
+Exception in thread "failing" java.lang.IllegalStateException: boom
+	at Groups.lambda$main$6(Groups.java:54)

@@ -1,0 +1,6 @@
+{
+  "reflection": [
+    { "type": "java.lang.Class" },
+    { "type": "java.lang.reflect.Method" }
+  ]
+}

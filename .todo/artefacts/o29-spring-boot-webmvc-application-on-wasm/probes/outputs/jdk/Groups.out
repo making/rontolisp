@@ -1,0 +1,20 @@
+console null
+main parent=system max=10 daemon=false text=java.lang.ThreadGroup[name=main,maxpri=10]
+system parent=null max=10 daemon=false text=java.lang.ThreadGroup[name=system,maxpri=10]
+true true false false
+true true true
+true null null
+VirtualThreads parent=system max=10 daemon=false text=java.lang.ThreadGroup[name=VirtualThreads,maxpri=10]
+VirtualThreads null
+own parent=main max=10 daemon=false text=java.lang.ThreadGroup[name=own,maxpri=10]
+under parent=own max=10 daemon=false text=java.lang.ThreadGroup[name=under,maxpri=10]
+under parent=own max=10 daemon=false text=java.lang.ThreadGroup[name=under,maxpri=10] Thread[#46,grouped,5,under]
+under parent=own max=10 daemon=false text=java.lang.ThreadGroup[name=under,maxpri=10]
+Thread[#3,main,5,main] | Thread[#42,made,5,] | VirtualThread[#44]/terminated
+java.lang.NullPointerException: null
+null parent=main max=10 daemon=false text=java.lang.ThreadGroup[name=null,maxpri=10]
+3 3 3
+3 Thread[#49,low,3,own]
+3
+default handler handled bang
+default handler main direct

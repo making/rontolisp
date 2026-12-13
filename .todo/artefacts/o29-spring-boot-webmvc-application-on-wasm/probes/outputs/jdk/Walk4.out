@@ -1,0 +1,16 @@
+[RETAIN_CLASS_REFERENCE, DROP_METHOD_INFO, SHOW_REFLECT_FRAMES, SHOW_HIDDEN_FRAMES]
+all [Walk4.main(Walk4.java:29)]
+class Walk4 class Walk4 main
+where Walk4.java true true false
+type (String[])void ([Ljava/lang/String;)V
+element Walk4 main
+bare java.lang.UnsupportedOperationException: No access to RETAIN_CLASS_REFERENCE | java.lang.UnsupportedOperationException: No access to RETAIN_CLASS_REFERENCE | java.lang.UnsupportedOperationException: No access to RETAIN_CLASS_REFERENCE | main
+dropped java.lang.UnsupportedOperationException: null
+dropping [Walk4, Walk4, Walk4] | [Walk4, Walk4, Walk4] | java.lang.UnsupportedOperationException: null | java.lang.UnsupportedOperationException: null | java.lang.UnsupportedOperationException: null | java.lang.UnsupportedOperationException: null | java.lang.UnsupportedOperationException: null | java.lang.UnsupportedOperationException: null | Walk4 
+nulls java.lang.NullPointerException: null | java.lang.NullPointerException: null | java.lang.IllegalArgumentException: estimateDepth must be > 0 | java.lang.IllegalArgumentException: estimateDepth must be > 0 | true | java.lang.NullPointerException: null | java.lang.NullPointerException: null
+leaked java.lang.IllegalStateException: This stack stream is not valid for walking.
+nothing null
+same true false
+each true
+thread Optional.empty
+string java.lang.StackWalker@6acbcfc0 false true

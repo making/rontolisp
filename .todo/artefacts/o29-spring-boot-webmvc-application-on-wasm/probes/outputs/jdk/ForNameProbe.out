@@ -1,0 +1,10 @@
+java.util.logging.LogManager -> java.util.logging.LogManager
+java.util.logging.Logger -> java.util.logging.Logger
+java.util.logging.FileHandler -> java.util.logging.FileHandler
+java.util.ArrayList -> java.util.ArrayList
+java.lang.String -> java.lang.String
+java.sql.Driver -> java.sql.Driver
+javax.naming.InitialContext -> javax.naming.InitialContext
+ForNameProbe -> ForNameProbe
+ForNameProbe$Unused -> ForNameProbe$Unused
+no.such.Type -> java.lang.ClassNotFoundException: no.such.Type

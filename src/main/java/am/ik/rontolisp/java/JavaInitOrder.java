@@ -125,6 +125,9 @@ final class JavaInitOrder {
 	/**
 	 * Decides from a pass's records.
 	 * @param inits what each class's static initialization does itself
+	 * @param above the interfaces a class's initialization initializes after its
+	 * superclass's: the ones declaring a default method (JLS 12.4.1). A class with no
+	 * initializer of its own has no initialization to decide: a use of it runs theirs
 	 * @param reached what an initialization does with everything it can call, its sets in
 	 * any order ({@link Closures}), which the pass asks again of the lazy classes
 	 * @param walked the same in the order of a walk ({@link #reached}): the classes a
@@ -132,9 +135,12 @@ final class JavaInitOrder {
 	 * @param immutable whether nothing can change a value of a type
 	 * @return whether the lazy classes are other ones than the pass was lowered with
 	 */
-	boolean decide(Map<JavaClass, Effects> inits, Function<Effects, Effects> reached, Function<Effects, Effects> walked,
-			Predicate<JavaType> immutable) {
+	boolean decide(Map<JavaClass, Effects> inits, Function<JavaClass, List<JavaClass>> above,
+			Function<Effects, Effects> reached, Function<Effects, Effects> walked, Predicate<JavaType> immutable) {
 		Map<JavaClass, Set<JavaClass>> needs = new LinkedHashMap<>();
+		// the interfaces each initialization initializes and reads nothing of: they
+		// make it lazy as what it needs does, and stand in no order before it
+		Map<JavaClass, Set<JavaClass>> starts = new HashMap<>();
 		Set<JavaClass> lazy = new LinkedHashSet<>();
 		for (Map.Entry<JavaClass, Effects> init : inits.entrySet()) {
 			JavaClass declaration = init.getKey();
@@ -150,6 +156,7 @@ final class JavaInitOrder {
 				lazy.add(declaration);
 			}
 			Set<JavaClass> first = new LinkedHashSet<>();
+			Set<JavaClass> started = new LinkedHashSet<>();
 			Set<JavaClass> used = new LinkedHashSet<>(shows ? all.uses : walked.apply(init.getValue()).uses);
 			if (declaration.superclass != null) {
 				used.add(declaration.superclass);
@@ -159,11 +166,27 @@ final class JavaInitOrder {
 					if (type != declaration && inits.containsKey(type)) {
 						first.add(type);
 					}
+					// a use of a class runs theirs, as the class's own initialization
+					// does
+					for (JavaClass implemented : above.apply(type)) {
+						if (implemented != declaration && inits.containsKey(implemented)) {
+							started.add(implemented);
+						}
+					}
+				}
+			}
+			for (JavaClass implemented : above.apply(declaration)) {
+				if (inits.containsKey(implemented)) {
+					started.add(implemented);
 				}
 			}
 			needs.put(declaration, first);
+			if (!started.isEmpty()) {
+				starts.put(declaration, started);
+			}
 		}
-		// a class needing a lazy one is lazy; so are classes needing each other
+		// a class needing a lazy one is lazy, as is one initializing a lazy interface; so
+		// are classes needing each other
 		boolean moved = true;
 		while (moved) {
 			moved = false;
@@ -171,8 +194,9 @@ final class JavaInitOrder {
 				if (lazy.contains(declaration)) {
 					continue;
 				}
-				boolean waits = needs.getOrDefault(declaration, Set.of()).stream().anyMatch(lazy::contains);
-				if (waits || needsItself(declaration, needs)) {
+				boolean waits = needs.getOrDefault(declaration, Set.of()).stream().anyMatch(lazy::contains)
+						|| starts.getOrDefault(declaration, Set.of()).stream().anyMatch(lazy::contains);
+				if (waits || needsItself(declaration, needs, starts)) {
 					lazy.add(declaration);
 					moved = true;
 				}
@@ -200,9 +224,11 @@ final class JavaInitOrder {
 		into.add(declaration);
 	}
 
-	private static boolean needsItself(JavaClass declaration, Map<JavaClass, Set<JavaClass>> needs) {
+	private static boolean needsItself(JavaClass declaration, Map<JavaClass, Set<JavaClass>> needs,
+			Map<JavaClass, Set<JavaClass>> starts) {
 		Set<JavaClass> seen = new HashSet<>();
 		Deque<JavaClass> pending = new ArrayDeque<>(needs.getOrDefault(declaration, Set.of()));
+		pending.addAll(starts.getOrDefault(declaration, Set.of()));
 		while (!pending.isEmpty()) {
 			JavaClass next = pending.pop();
 			if (next == declaration) {
@@ -210,6 +236,7 @@ final class JavaInitOrder {
 			}
 			if (seen.add(next)) {
 				pending.addAll(needs.getOrDefault(next, Set.of()));
+				pending.addAll(starts.getOrDefault(next, Set.of()));
 			}
 		}
 		return false;

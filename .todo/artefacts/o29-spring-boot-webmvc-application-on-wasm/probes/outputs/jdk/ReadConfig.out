@@ -1,0 +1,19 @@
+before: '' level=SEVERE parentHandlers=true handlers=[java.util.logging.ConsoleHandler/INFO/java.util.logging.SimpleFormatter/null/null ]
+java.util.logging.ConsoleHandler | INFO | INFO | null
+read: [made, closed]
+'a' level=null parentHandlers=true handlers=[]
+'a.b' level=WARNING parentHandlers=true handlers=[]
+props: java.util.logging.ConsoleHandler | INFO | ALL | null | 'own value ' | 'SEVERE   '
+'' level=INFO parentHandlers=true handlers=[java.util.logging.ConsoleHandler/ALL/ReadConfig$Plain/null/null ]
+'c' level=FINE parentHandlers=true handlers=[] | 'c.d' level=null parentHandlers=true handlers=[] | 'bad' level=null parentHandlers=true handlers=[] | 'spaced' level=SEVERE parentHandlers=true handlers=[]
+[, a, a.b, bad, c, c.d, global, spaced]
+second: [made, closed]
+'c' level=OFF parentHandlers=true handlers=[] | 'a' level=null parentHandlers=true handlers=[] | 'a.b' level=null parentHandlers=true handlers=[]
+'' level=WARNING parentHandlers=true handlers=[ReadConfig$Listed/ALL/null/null/null java.util.logging.ConsoleHandler/FINE/java.util.logging.SimpleFormatter/ReadConfig$Kept/ISO-8859-1 ]
+'e' level=ALL parentHandlers=false handlers=[ReadConfig$Listed/ALL/null/null/null ]
+after: [made, closed, made, made, e:fine of e, :drop this, :keep this]
+reset: [made, closed, made, made, e:fine of e, :drop this, :keep this, closed, closed] '' level=INFO parentHandlers=true handlers=[] 'e' level=null parentHandlers=false handlers=[] null
+java.io.IOException
+java.lang.NullPointerException
+empty: '' level=INFO parentHandlers=true handlers=[] null
+default: '' level=INFO parentHandlers=true handlers=[java.util.logging.ConsoleHandler/INFO/java.util.logging.SimpleFormatter/null/null ] java.util.logging.ConsoleHandler

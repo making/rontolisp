@@ -1,0 +1,12 @@
+Bad level value for property: bad.level
+plain INFO : to the root
+plain FINE c: fine of c
+plain FINE c.d: fine of c.d
+plain WARNING a.b: warning of a.b
+Can't load log handler "no.such.Handler"
+java.lang.ClassNotFoundException: no.such.Handler
+java.lang.ClassNotFoundException: no.such.Handler
+	at ReadConfig.told(ReadConfig.java:62)
+	at ReadConfig.main(ReadConfig.java:131)
+<date> ReadConfig main
+WARNING: keep this

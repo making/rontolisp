@@ -521,6 +521,25 @@ final class JavaClasses {
 	boolean testsByClass;
 
 	/**
+	 * Whether the program sets or clears a system property: only then is a property read
+	 * from what it set ({@code rontolisp.internal.SystemProperties}), by any key a target
+	 * does not answer itself.
+	 */
+	boolean setsProperties;
+
+	/**
+	 * The keys of the system properties the program sets or clears by a constant: none of
+	 * them is answered where the program is compiled.
+	 */
+	final Set<String> propertiesSet = new HashSet<>();
+
+	/**
+	 * Whether the program sets or clears a system property by a key it computes, which
+	 * may be any: then no key is answered where the program is compiled.
+	 */
+	boolean setsAnyProperty;
+
+	/**
 	 * Whether the program reaches {@code Class.getEnumConstants()}: what holds an enum's
 	 * class object then initializes the enum as a call of its {@code values()} does. Set
 	 * too by a set or a map of enum constants made over an enum no call names.
@@ -1251,7 +1270,7 @@ final class JavaClasses {
 		if (typeName.isEmpty()) {
 			throw error(unit.source(), at, "cannot find symbol: class " + name);
 		}
-		JavaClass type = find(typeName, null, unit, at);
+		JavaClass type = staticallyImported(typeName, unit, at);
 		if (type == null) {
 			String junit = junitMissing(typeName, unit);
 			throw error(unit.source(), at, junit != null ? junit
@@ -1277,6 +1296,27 @@ final class JavaClasses {
 		}
 		else {
 			this.waiting.add(check);
+		}
+	}
+
+	/**
+	 * The class a static import names, or {@code null}. In a library's file, or one
+	 * generated for a class of it, a class that could not be read or linked is a name, as
+	 * where it is required ({@link #require}): a lookup asks it only for what it may
+	 * declare.
+	 */
+	private @Nullable JavaClass staticallyImported(String typeName, Unit unit, int at) {
+		try {
+			return find(typeName, null, unit, at);
+		}
+		catch (LispReadException ex) {
+			String refusedName = this.refusedNames.get(ex);
+			JavaClass refused = refusedName == null || !unit.source().dependency() ? null
+					: this.absent.get(refusedName);
+			if (refused == null) {
+				throw ex;
+			}
+			return refused;
 		}
 	}
 
@@ -2334,12 +2374,29 @@ final class JavaClasses {
 			supertypesRead(declaration);
 		}
 		if (found == null && declaration.superclass != null) {
-			found = member(declaration.superclass, name, seen);
+			found = inherited(declaration, member(declaration.superclass, name, seen));
 		}
 		for (int i = 0; found == null && i < declaration.interfaces.size(); i++) {
-			found = member(declaration.interfaces.get(i), name, seen);
+			found = inherited(declaration, member(declaration.interfaces.get(i), name, seen));
 		}
 		return found;
+	}
+
+	/**
+	 * A member type of a class above, where a class inherits it (JLS 8.5): no private
+	 * one, and none with no access modifier of a class of another package -- {@code Node}
+	 * in a class under the library's {@code IdentityHashMap} is the program's own. The
+	 * library's own source inherits every one, trusting itself.
+	 */
+	private @Nullable JavaClass inherited(JavaClass into, @Nullable JavaClass member) {
+		JavaClass owner = member == null ? null : member.outer;
+		if (member == null || owner == null || member.declaration == null || isLibrarySource(into) || owner.isInterface
+				|| member.declaration.modifiers().contains("public")
+				|| member.declaration.modifiers().contains("protected")) {
+			return member;
+		}
+		return !member.declaration.modifiers().contains("private")
+				&& java.util.Objects.equals(packageOf(owner), packageOf(into)) ? member : null;
 	}
 
 	/**
@@ -2364,7 +2421,19 @@ final class JavaClasses {
 			// the longest prefix that is a class, then member types
 			for (int end = name.lastIndexOf('.'); end > 0; end = name.lastIndexOf('.', end - 1)) {
 				String prefix = name.substring(0, end);
-				JavaClass outer = prefix.indexOf('.') < 0 ? find(prefix, context, unit, pos) : qualified(prefix);
+				JavaClass outer;
+				try {
+					outer = prefix.indexOf('.') < 0 ? find(prefix, context, unit, pos) : qualified(prefix);
+				}
+				catch (LispReadException ex) {
+					// a class a JVM loads and refuses to link: the classes declared in
+					// it are classes of their own, which a name through it still means
+					String refusedName = this.refusedNames.get(ex);
+					if (refusedName == null || !unlinked(refusedName)) {
+						throw ex;
+					}
+					outer = this.absent.get(refusedName);
+				}
 				if (outer == null) {
 					continue;
 				}

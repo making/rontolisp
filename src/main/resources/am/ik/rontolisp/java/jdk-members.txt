@@ -470,6 +470,22 @@ k 1 - -
 k 1 java.lang.String -
 C java.io.Closeable 1537 java.base - java.lang.AutoCloseable
 m 1025 close void - java.io.IOException
+C java.io.Console 1 java.base java.lang.Object java.io.Flushable
+m 1 charset java.nio.charset.Charset - -
+m 1 flush void - -
+m 129 format java.io.Console java.lang.String,[Ljava.lang.Object; -
+m 129 format java.io.Console java.util.Locale,java.lang.String,[Ljava.lang.Object; -
+m 1 isTerminal boolean - -
+m 129 printf java.io.Console java.lang.String,[Ljava.lang.Object; -
+m 129 printf java.io.Console java.util.Locale,java.lang.String,[Ljava.lang.Object; -
+m 1 readLine java.lang.String - -
+m 129 readLine java.lang.String java.lang.String,[Ljava.lang.Object; -
+m 129 readLine java.lang.String java.util.Locale,java.lang.String,[Ljava.lang.Object; -
+m 1 readPassword [C - -
+m 129 readPassword [C java.lang.String,[Ljava.lang.Object; -
+m 129 readPassword [C java.util.Locale,java.lang.String,[Ljava.lang.Object; -
+m 1 reader java.io.Reader - -
+m 1 writer java.io.PrintWriter - -
 C java.io.DataInput 1537 java.base - -
 m 1025 readBoolean boolean - java.io.IOException
 m 1025 readByte byte - java.io.IOException
@@ -2433,6 +2449,42 @@ m 1 isNativeMethod boolean - -
 m 1 toString java.lang.String - -
 k 1 java.lang.String,java.lang.String,java.lang.String,int -
 k 1 java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,int -
+C java.lang.StackWalker 17 java.base java.lang.Object -
+m 1 forEach void java.util.function.Consumer -
+g (Ljava/util/function/Consumer<-Ljava/lang/StackWalker$StackFrame;>;)V
+A @jdk.internal.reflect.CallerSensitive()
+m 1 getCallerClass java.lang.Class - -
+g ()Ljava/lang/Class<*>;
+A @jdk.internal.reflect.CallerSensitive()
+m 9 getInstance java.lang.StackWalker - -
+m 9 getInstance java.lang.StackWalker java.lang.StackWalker$Option -
+m 9 getInstance java.lang.StackWalker java.util.Set -
+g (Ljava/util/Set<Ljava/lang/StackWalker$Option;>;)Ljava/lang/StackWalker;
+m 9 getInstance java.lang.StackWalker java.util.Set,int -
+g (Ljava/util/Set<Ljava/lang/StackWalker$Option;>;I)Ljava/lang/StackWalker;
+m 1 walk java.lang.Object java.util.function.Function -
+g <T:Ljava/lang/Object;>(Ljava/util/function/Function<-Ljava/util/stream/Stream<Ljava/lang/StackWalker$StackFrame;>;+TT;>;)TT;
+A @jdk.internal.reflect.CallerSensitive()
+C java.lang.StackWalker$Option 16409 java.base java.lang.Enum -
+G Ljava/lang/Enum<Ljava/lang/StackWalker$Option;>;
+m 9 valueOf java.lang.StackWalker$Option java.lang.String -
+m 9 values [Ljava.lang.StackWalker$Option; - -
+f 16409 DROP_METHOD_INFO java.lang.StackWalker$Option
+f 16409 RETAIN_CLASS_REFERENCE java.lang.StackWalker$Option
+f 16409 SHOW_HIDDEN_FRAMES java.lang.StackWalker$Option
+f 16409 SHOW_REFLECT_FRAMES java.lang.StackWalker$Option
+C java.lang.StackWalker$StackFrame 1545 java.base - -
+m 1025 getByteCodeIndex int - -
+m 1025 getClassName java.lang.String - -
+m 1025 getDeclaringClass java.lang.Class - -
+g ()Ljava/lang/Class<*>;
+m 1 getDescriptor java.lang.String - -
+m 1025 getFileName java.lang.String - -
+m 1025 getLineNumber int - -
+m 1025 getMethodName java.lang.String - -
+m 1 getMethodType java.lang.invoke.MethodType - -
+m 1025 isNativeMethod boolean - -
+m 1025 toStackTraceElement java.lang.StackTraceElement - -
 C java.lang.StrictMath 17 java.base java.lang.Object -
 m 9 IEEEremainder double double,double -
 m 9 abs double double -
@@ -16643,7 +16695,6 @@ N java.awt.Component 1025 java.desktop
 N java.awt.Graphics 1025 java.desktop
 N java.awt.Image 1025 java.desktop
 N java.awt.Rectangle 1 java.desktop
-N java.io.Console 1 java.base
 N java.io.FileDescriptor 17 java.base
 N java.io.InvalidObjectException 1 java.base
 N java.lang.ClassFormatError 1 java.base

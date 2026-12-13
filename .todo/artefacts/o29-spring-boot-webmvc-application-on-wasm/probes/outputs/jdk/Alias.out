@@ -1,0 +1,9 @@
+derived 0: java.lang.ExceptionInInitializerError | java.lang.IllegalStateException: no base
+derived 1: java.lang.NoClassDefFoundError: Could not initialize class Alias$Derived | java.lang.ExceptionInInitializerError: Exception java.lang.ExceptionInInitializerError [in thread "main"]
+impl 0: java.lang.ExceptionInInitializerError | java.lang.IllegalStateException: no mark
+impl 1: java.lang.NoClassDefFoundError: Could not initialize class Alias$Impl | java.lang.ExceptionInInitializerError: Exception java.lang.ExceptionInInitializerError [in thread "main"]
+before a field
+init Loud
+a field above 2
+init Shown
+a field under an interface 3

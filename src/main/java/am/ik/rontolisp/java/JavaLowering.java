@@ -603,6 +603,12 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private final Map<JavaClass, Effects> initEffects = new LinkedHashMap<>();
 
+	/** The interfaces each class's initialization initializes ({@link #defaulting}). */
+	private final Map<JavaClass, List<JavaClass>> defaulting = new HashMap<>();
+
+	/** The same of the class a lambda made for an interface is an instance of. */
+	private final Map<JavaClass, List<JavaClass>> lambdaInterfaces = new HashMap<>();
+
 	/** What the flow of the classes lowered reads ({@link JavaFlow}). */
 	private final JavaFlow.Facts facts = new JavaFlow.Facts();
 
@@ -2744,18 +2750,117 @@ final class JavaLowering implements JavaEmitter.Context {
 		return inner.get(0);
 	}
 
-	/** The call running a lazy class's static initialization, or {@code null}. */
-	private @Nullable LispVal initializationOf(JavaClass declaration) {
-		for (JavaClass type = declaration; type != null; type = type.superclass) {
-			if (this.launched != null && this.launched.isSubclassOf(type)) {
-				// initialized where the program starts
-				return null;
-			}
-			if (this.order.isLazy(type)) {
-				return list(JavaNames.initializer(type));
+	/**
+	 * The interfaces a class's initialization initializes after its superclass's (JLS
+	 * 12.4.1, 12.4.2): those above it that declare a default method, each after the ones
+	 * above itself, in the order the class names them -- here the ones with an
+	 * initializer to run, and not the ones above its superclass, which that class's
+	 * initialization initializes. An interface's initialization initializes none. Being
+	 * one of these is no use of an interface: a library's that nothing else uses has no
+	 * initializer lowered, and so none to run.
+	 */
+	private List<JavaClass> defaulting(JavaClass declaration) {
+		if (declaration.isInterface || declaration.interfaces.isEmpty()) {
+			return List.of();
+		}
+		List<JavaClass> known = this.defaulting.get(declaration);
+		if (known != null) {
+			return known;
+		}
+		Set<JavaClass> seen = new HashSet<>();
+		for (JavaClass above = declaration.superclass; above != null; above = above.superclass) {
+			for (JavaClass implemented : above.interfaces) {
+				defaulting(implemented, seen, null);
 			}
 		}
-		return null;
+		List<JavaClass> found = new ArrayList<>();
+		for (JavaClass implemented : declaration.interfaces) {
+			defaulting(implemented, seen, found);
+		}
+		this.defaulting.put(declaration, found);
+		return found;
+	}
+
+	private void defaulting(JavaClass implemented, Set<JavaClass> seen, @Nullable List<JavaClass> into) {
+		if (!seen.add(implemented)) {
+			return;
+		}
+		for (JavaClass above : implemented.interfaces) {
+			defaulting(above, seen, into);
+		}
+		if (into != null && initializedBelow(implemented)) {
+			into.add(implemented);
+		}
+	}
+
+	/**
+	 * Whether an interface is one the initialization of a class under it initializes, and
+	 * has something to run: it declares a default method, and a static field of it has an
+	 * initializer that is no constant.
+	 */
+	private boolean initializedBelow(JavaClass implemented) {
+		boolean declares = false;
+		for (Method method : implemented.methods) {
+			declares |= method.owner == implemented && method.isDefault();
+		}
+		if (!declares) {
+			return false;
+		}
+		for (Field field : implemented.fields) {
+			if (field.isStatic && field.accessor == null && field.initializer != null && constantOf(field) == null) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * The interfaces making a lambda for an interface initializes: the class the lambda
+	 * is an instance of implements the interface, and is initialized where its instance
+	 * is made (JLS 15.27.4).
+	 */
+	private List<JavaClass> lambdaInterfaces(JavaClass target) {
+		return this.lambdaInterfaces.computeIfAbsent(target, made -> {
+			List<JavaClass> found = new ArrayList<>();
+			defaulting(made, new HashSet<>(), found);
+			return found;
+		});
+	}
+
+	/**
+	 * The calls a use of a class runs first, or {@code null} for none: the static
+	 * initialization of the nearest lazy class from it up, which runs those of all above
+	 * itself, then those of the lazy interfaces each class under that one initializes
+	 * ({@link #defaulting}). Such a class has no initialization of its own to run or to
+	 * wait for, so it keeps no state: where the initialization of an interface above it
+	 * ended with an exception, a later use is refused in the interface's name.
+	 */
+	private @Nullable LispVal initializationOf(JavaClass declaration) {
+		return initializationOf(declaration, this.launched);
+	}
+
+	/**
+	 * @param started the class the program starts at, which with all above it is
+	 * initialized before anything else runs, or {@code null}
+	 */
+	private @Nullable LispVal initializationOf(JavaClass declaration, @Nullable JavaClass started) {
+		List<LispVal> calls = new ArrayList<>();
+		for (JavaClass type = declaration; type != null; type = type.superclass) {
+			if (started != null && started.isSubclassOf(type)) {
+				break;
+			}
+			if (this.order.isLazy(type)) {
+				calls.add(0, list(JavaNames.initializer(type)));
+				break;
+			}
+			List<JavaClass> above = defaulting(type);
+			for (int i = above.size() - 1; i >= 0; i--) {
+				if (this.order.isLazy(above.get(i))) {
+					calls.add(0, list(JavaNames.initializer(above.get(i))));
+				}
+			}
+		}
+		return calls.isEmpty() ? null : calls.size() == 1 ? calls.get(0) : progn(calls);
 	}
 
 	private void method(Method method) {
@@ -3298,14 +3403,16 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		LispVal start = located(form(JavaNames.function(main), arguments),
 				Objects.requireNonNull(main.declaration).pos());
-		// the class the program starts at is initialized before anything of it runs
-		for (JavaClass type = launched; type != null; type = type.superclass) {
-			if (this.order.isLazy(type)) {
-				start = call("progn", list(JavaNames.initializer(type)), start);
-				break;
-			}
+		if (this.walksStack && this.suite == null) {
+			// the one frame a walk knows, from here on: a static initializer of the
+			// class runs before main is called and walks none
+			start = call("progn",
+					call("setq", LAUNCHED, call("cons", list(JavaForms.runtime("self")), classValue(raw(started)))),
+					start);
 		}
-		return start;
+		// the class the program starts at is initialized before anything of it runs
+		LispVal initialization = initializationOf(launched, null);
+		return initialization == null ? start : call("progn", initialization, start);
 	}
 
 	/**
@@ -4143,7 +4250,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				crossed = scope.boundary;
 			}
 			if (scope.boundary != null && type != null) {
-				Field field = field(type, name);
+				Field field = lacks(type, name) ? null : field(type, name);
 				if (field != null && inherits(type, field.owner, field.isPrivate, field.declaration)) {
 					return new FieldRef(field, field.isStatic ? null : path, type);
 				}
@@ -4156,7 +4263,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		while (type != null) {
-			Field field = field(type, name);
+			Field field = lacks(type, name) ? null : field(type, name);
 			if (field != null && inherits(type, field.owner, field.isPrivate, field.declaration)) {
 				return new FieldRef(field, field.isStatic ? null : path, type);
 			}
@@ -4216,8 +4323,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * demand.
 	 */
 	private List<JavaClass> imported(String name, java.util.function.Predicate<JavaClass> has) {
-		List<JavaClass> found = this.unit.statics().getOrDefault(name, List.of()).stream().filter(has).toList();
-		return !found.isEmpty() ? found : this.unit.staticOnDemand().stream().filter(has).toList();
+		// a class that could not be read brings no member it does not declare: the
+		// classes around a declaration are imported so into what is generated for it
+		java.util.function.Predicate<JavaClass> brings = owner -> !lacks(owner, name) && has.test(owner);
+		List<JavaClass> found = this.unit.statics().getOrDefault(name, List.of()).stream().filter(brings).toList();
+		return !found.isEmpty() ? found : this.unit.staticOnDemand().stream().filter(brings).toList();
 	}
 
 	/** The instance of a class around the one the lowering stands in, or {@code null}. */
@@ -4256,6 +4366,38 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	// ---- the class table
+
+	/**
+	 * Whether a class that could not be read or linked has no member of a name, as far as
+	 * its declaration and those above it tell: a name the code of a class it holds writes
+	 * is then of a class further out, and nothing is asked of it -- a JVM links a class
+	 * where a member of it is reached, not where a class nested in it names another's.
+	 */
+	private static boolean lacks(JavaClass around, String name) {
+		return around.absent != null && !mayDeclare(around, name, new HashSet<>());
+	}
+
+	private static boolean mayDeclare(JavaClass type, String name, Set<JavaClass> seen) {
+		if (!seen.add(type)) {
+			return false;
+		}
+		if (type.declaration == null && !type.intrinsic) {
+			// a class nobody has: what it declares is not known
+			return true;
+		}
+		if (type.fields.stream().anyMatch(field -> field.name.equals(name))
+				|| type.methods.stream().anyMatch(method -> method.name.equals(name))) {
+			return true;
+		}
+		List<JavaClass> above = new ArrayList<>(type.interfaces);
+		if (type.superclass != null) {
+			above.add(type.superclass);
+		}
+		if (type.intrinsicSuperclass != null) {
+			above.add(type.intrinsicSuperclass);
+		}
+		return above.stream().anyMatch(each -> mayDeclare(each, name, seen));
+	}
 
 	/**
 	 * The field of a name a class has: its own, one of a superclass, a constant of an
@@ -6006,8 +6148,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (asked instanceof Call property && property.name().equals("getProperty")
 					&& property.arguments().size() == 1 && property.arguments().get(0) instanceof StringLiteral key
 					&& !key.value().isEmpty() && !JavaIntrinsics.PROPERTIES.contains(key.value())
-					&& !key.value().equals(JavaIntrinsics.WORKING_DIRECTORY) && property.target() != null
-					&& classNamed(property.target()) instanceof JavaClass system
+					&& !propertySet(key.value()) && !key.value().equals(JavaIntrinsics.WORKING_DIRECTORY)
+					&& property.target() != null && classNamed(property.target()) instanceof JavaClass system
 					&& system.name.equals("java.lang.System")) {
 				return compared.operator().equals("==") != key.value().equals(JavaIntrinsics.IMAGE_CODE);
 			}
@@ -6086,6 +6228,47 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		this.testChecked = true;
 		return TEST_CHECKS;
+	}
+
+	/**
+	 * What a walk of the stack reads: the record of the thread the program's {@code main}
+	 * runs on and the class object of the class declaring it, set where {@code main} is
+	 * called ({@link #entry}); {@code NIL} before, and in a program nothing launches by a
+	 * {@code main}.
+	 */
+	private static final LispSymbol LAUNCHED = new LispSymbol("%launched");
+
+	/** Whether the program walks its stack: only then is {@link #LAUNCHED} defined. */
+	private boolean walksStack;
+
+	@Override
+	public void setsProperty(@Nullable String key) {
+		boolean more = key == null ? !this.classes.setsAnyProperty : this.classes.propertiesSet.add(key);
+		this.classes.setsAnyProperty |= key == null;
+		if (more || !this.classes.setsProperties) {
+			// what read a property the program is now known to set is lowered again
+			this.classes.setsProperties = true;
+			this.classes.changed();
+		}
+	}
+
+	@Override
+	public boolean propertySet(@Nullable String key) {
+		return key == null ? this.classes.setsProperties
+				: this.classes.setsAnyProperty || this.classes.propertiesSet.contains(key);
+	}
+
+	@Override
+	public LispVal launchedMain() {
+		if (!this.walksStack) {
+			this.walksStack = true;
+			this.variables.add(list(cl("defvar"), LAUNCHED, NIL));
+		}
+		LispSymbol held = new LispSymbol("%l");
+		return JavaForms.let(held, LAUNCHED,
+				List.of(call("if",
+						call("if", held, call("eq", call("car", held), list(JavaForms.runtime("self"))), NIL),
+						call("cdr", held), NIL)));
 	}
 
 	@Override
@@ -6206,12 +6389,23 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * @param declaration the member as written, or {@code null}
 	 */
 	private void checkAccess(boolean isPrivate, @Nullable Object declaration, JavaClass owner, String what, int pos) {
+		String refusal = accessRefusal(isPrivate, declaration, owner);
+		if (refusal != null) {
+			throw error(pos, what + refusal);
+		}
+	}
+
+	/**
+	 * Why a member is not reached from where the lowering stands, as a compiler says it
+	 * after the member's name, or {@code null} where it is ({@link #checkAccess}).
+	 */
+	private @Nullable String accessRefusal(boolean isPrivate, @Nullable Object declaration, JavaClass owner) {
 		if (this.classes.isGenerated(this.currentClass.topLevel())) {
 			// what the front end writes for a class reaches what the class reaches
-			return;
+			return null;
 		}
 		if (isPrivate && owner.topLevel() != this.currentClass.topLevel()) {
-			throw error(pos, what + " has private access in " + owner.simpleName());
+			return " has private access in " + owner.simpleName();
 		}
 		Set<String> modifiers = switch (declaration) {
 			case JavaSyntax.Method method -> method.modifiers();
@@ -6220,18 +6414,33 @@ final class JavaLowering implements JavaEmitter.Context {
 		};
 		if (isPrivate || owner.intrinsic || isLibrary(owner) || owner.isInterface || modifiers.contains("public")
 				|| Objects.equals(this.classes.packageOf(owner), this.unit.packageName())) {
-			return;
+			return null;
 		}
 		if (!modifiers.contains("protected")) {
-			throw error(pos,
-					what + " is not public in " + owner.simpleName() + "; cannot be accessed from outside package");
+			return " is not public in " + owner.simpleName() + "; cannot be accessed from outside package";
 		}
 		for (JavaClass around = this.currentClass; around != null; around = around.outer) {
 			if (around.isSubclassOf(owner)) {
-				return;
+				return null;
 			}
 		}
-		throw error(pos, what + " has protected access in " + owner.simpleName());
+		return " has protected access in " + owner.simpleName();
+	}
+
+	/**
+	 * The methods a call may mean among those of its name: the ones reached from where
+	 * the call is written (JLS 15.12.2.1), so that a private method of another class is
+	 * no overload beside a public one -- and all of them where none is, the refusal of
+	 * the one picked telling why. A constructor's: {@link #reachable}.
+	 */
+	private List<Method> accessible(List<Method> candidates) {
+		List<Method> reached = new ArrayList<>();
+		for (Method candidate : candidates) {
+			if (accessRefusal(candidate.isPrivate, candidate.declaration, candidate.owner) == null) {
+				reached.add(candidate);
+			}
+		}
+		return reached.isEmpty() || reached.size() == candidates.size() ? candidates : reached;
 	}
 
 	/**
@@ -6879,8 +7088,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		LispVal global = JavaNames.global(field);
 		LispVal read = isVolatile(field) ? ordered(global) : global;
-		if (lazilyRead(field)) {
-			return new Typed(call("progn", list(JavaNames.initializer(field.owner)), read), field.type);
+		LispVal first = initializationFor(field);
+		if (first != null) {
+			return new Typed(call("progn", first, read), field.type);
 		}
 		// a static's variable is no local, which a declaration would cover
 		LispVal asserted = JavaForms.asserted(field.type, read);
@@ -6891,10 +7101,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * Whether a read or a write of a static field runs its class's initialization first.
+	 * The calls a read or a write of a static field runs first, its class's
+	 * initialization ({@link #initializationOf}), or {@code null} where there is none or
+	 * the code runs after it.
 	 */
-	private boolean lazilyRead(Field field) {
-		return this.order.isLazy(field.owner) && !initialized(field.owner);
+	private @Nullable LispVal initializationFor(Field field) {
+		return initialized(field.owner) ? null : initializationOf(field.owner);
 	}
 
 	private static boolean isVolatile(Field field) {
@@ -7197,7 +7409,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.effects.writes.add(field);
 			LispVal global = JavaNames.global(field);
 			// the value first, then the class's initialization, then the store
-			LispVal given = lazilyRead(field) ? call("prog1", value, list(JavaNames.initializer(field.owner))) : value;
+			LispVal first = initializationFor(field);
+			LispVal given = first != null ? call("prog1", value, first) : value;
 			if (isVolatile(field)) {
 				List<LispVal> held = new ArrayList<>();
 				LispVal stored = stabilized(given, true, held);
@@ -8386,7 +8599,22 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * when the program can tell which interface a lambda was made for.
 	 */
 	private LispVal lambdaValue(JavaClass target, LispVal function) {
-		return this.classes.taggedLambdas.contains(target) ? list(lambdaMaker(target), function) : function;
+		LispVal value = this.classes.taggedLambdas.contains(target) ? list(lambdaMaker(target), function) : function;
+		// an instance of a class implementing the interface is made: the interfaces
+		// that class's initialization initializes are initialized first
+		List<LispVal> first = new ArrayList<>();
+		for (JavaClass above : lambdaInterfaces(target)) {
+			// what makes the lambda needs it first, and is no use of it
+			this.effects.uses.add(above);
+			if (this.order.isLazy(above) && !initialized(above)) {
+				first.add(list(JavaNames.initializer(above)));
+			}
+		}
+		if (first.isEmpty()) {
+			return value;
+		}
+		first.add(value);
+		return progn(first);
 	}
 
 	/**
@@ -9085,26 +9313,76 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * Whether a method reference naming a class can be a function of so many parameters:
-	 * a static method or a constructor taking them, or an instance method taking all but
-	 * the first. One through an expression is not asked, its type being unknown here.
+	 * Whether a method reference can be a function of so many parameters (JLS 15.12.2.1):
+	 * one naming a class, by a static method or a constructor taking them or an instance
+	 * method taking all but the first; one through an expression or {@code super}, by an
+	 * instance method taking them. One whose class is not known here, or has no method of
+	 * the name, is not asked: what is wrong with it is said where it is lowered.
 	 */
 	private boolean takes(JavaSyntax.MethodReference reference, int count) {
 		Expression written = reference.target();
 		JavaClass named = written == null || reference.onSuper() ? null : classNamed(written);
-		if (named == null) {
+		JavaClass through = named != null || reference.name().equals("new") ? null : searched(reference);
+		if (named == null && through == null) {
 			return true;
 		}
-		List<Method> candidates = reference.name().equals("new") ? constructors(named)
-				: methods(named, reference.name());
+		List<Method> candidates = named == null ? methods(Objects.requireNonNull(through), reference.name())
+				: reference.name().equals("new") ? constructors(named) : methods(named, reference.name());
 		for (Method candidate : candidates) {
+			if (named == null && candidate.isStatic) {
+				continue;
+			}
 			int declared = candidate.parameters.size() - candidate.hidden;
-			int given = candidate.isStatic || candidate.isConstructor() ? count : count - 1;
+			int given = named == null || candidate.isStatic || candidate.isConstructor() ? count : count - 1;
 			if (given >= 0 && (given == declared || (candidate.varargs && given >= declared - 1))) {
 				return true;
 			}
 		}
-		return false;
+		return named == null && candidates.isEmpty();
+	}
+
+	/**
+	 * The class whose methods a method reference through an expression or through
+	 * {@code super} names (JLS 15.13.1), or {@code null} where it is not known here. The
+	 * expression is lowered once to find its type, as a lambda's body is
+	 * ({@link #givesNothing}), and what that lowering made is dropped: the reference's
+	 * own lowering reaches what it reached.
+	 */
+	private @Nullable JavaClass searched(JavaSyntax.MethodReference reference) {
+		Expression written = reference.target();
+		if (reference.onSuper()) {
+			JavaClass named = written == null ? null : classNamed(written);
+			if (named == null ? written != null : named.isInterface) {
+				return named;
+			}
+			JavaClass self = named != null ? named : this.currentClass;
+			JavaClass superclass = self.superclass != null ? self.superclass : self.intrinsicSuperclass;
+			return superclass != null ? superclass : this.objectType.declaration();
+		}
+		if (written == null) {
+			return null;
+		}
+		// a stream of the process written to directly is not made a value for this
+		Typed direct = directReceiver(written, reference.name(), true);
+		JavaType type = direct == null ? null : direct.type();
+		if (direct == null) {
+			Standing standing = standing();
+			List<JavaType> around = this.referenced;
+			this.patternVariables = new ArrayList<>();
+			this.initializing = null;
+			this.referenced = null;
+			try {
+				type = expression(written, null).type();
+			}
+			catch (LispReadException ex) {
+				// what is wrong with it is said where the reference is lowered
+			}
+			finally {
+				this.referenced = around;
+				restore(standing);
+			}
+		}
+		return type instanceof ClassType || type instanceof Variable ? this.types.site(type).declaration() : null;
 	}
 
 	/**
@@ -14792,7 +15070,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				JavaClass declaration = named.declaration();
 				LispVal test = call("eq", RECEIVER, object.getValue());
 				JavaClass outer = declaration.outer;
-				if (outer != null && !declaration.isLocal) {
+				// a class around that could not be read has no class object: none is
+				// told,
+				// as getEnclosingClass() tells none
+				if (outer != null && !declaration.isLocal && outer.absent == null) {
 					owners.add(list(test, classObject(raw(outer), making)));
 					if (declaration.hasOuterInstance()) {
 						inners.add(test);
@@ -16450,6 +16731,12 @@ final class JavaLowering implements JavaEmitter.Context {
 				continue;
 			}
 			JavaJdkMembers.Type row = jdkRow(named.declaration());
+			if (row == null && isReflection(named.declaration())) {
+				// one of reflection's own, which answers no member: its names, as
+				// any class above one that answers
+				JavaJdkMembers.Type own = JavaJdkMembers.shipped().of(named.declaration().binaryName);
+				row = own != null && own.listed ? own : null;
+			}
 			if (row == null) {
 				continue;
 			}
@@ -17202,7 +17489,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	private JavaJdkMembers.@Nullable Type jdkRow(JavaClass declaration) {
 		if (programClass(declaration) || (declaration.source != null && declaration.source.dependency())
 				|| (isReflection(declaration) && !this.classes.proxies.declaring.contains(declaration)
-						&& !(declaration.name.equals(PROXY) && !this.classes.proxies.membered.isEmpty()))) {
+						&& !(declaration.name.equals(PROXY) && !this.classes.proxies.membered.isEmpty())
+						&& !this.classes.declared.containsKey(declaration.binaryName))) {
 			return null;
 		}
 		JavaJdkMembers.Type row = JavaJdkMembers.shipped().of(declaration.binaryName);
@@ -18484,7 +18772,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal stored = argument(call("car", given), field.type);
 		if (field.isStatic) {
 			Object constant = constantOf(field);
-			LispVal initialized = this.order.isLazy(field.owner) ? list(JavaNames.initializer(field.owner)) : null;
+			LispVal initialized = initializationOf(field.owner);
 			if (constant != null) {
 				read = (constant instanceof String text ? constantString(text) : constant(constant)).form();
 				// a constant is final: no write reaches here
@@ -19019,8 +19307,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			// 15.12.1): the call is that method's, not one of a class further out
 			JavaClass type = this.currentClass;
 			LispVal instance = path;
-			while (type != null && inherited(type, call.name()).isEmpty()
-					&& jdkDeclaring(type, call.name(), call.arguments().size()) == null) {
+			while (type != null && (lacks(type, call.name()) || (inherited(type, call.name()).isEmpty()
+					&& jdkDeclaring(type, call.name(), call.arguments().size()) == null))) {
 				instance = type.hasOuterInstance() && instance != null
 						? list(slotAccessor(type, outerSlot(type)), instance) : null;
 				type = type.outer;
@@ -19061,8 +19349,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 		}
-		Resolved resolved = resolve(candidates, site, explicit, call.arguments(), expected, "method " + call.name(), in,
-				pos);
+		Resolved resolved = resolve(accessible(candidates), site, explicit, call.arguments(), expected,
+				"method " + call.name(), in, pos);
 		Method method = resolved.method();
 		if (method.isStatic && method.name.equals("forName") && method.owner.name.equals(CLASS)
 				&& resolved.arguments().get(0).constant() instanceof String named) {
@@ -21721,7 +22009,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		Map<Effects, Effects> reachedOnce = new IdentityHashMap<>();
 		JavaInitOrder.Closures closures = new JavaInitOrder.Closures(this.methodEffects);
 		Function<Effects, Effects> reached = effects -> reachedOnce.computeIfAbsent(effects, closures::of);
-		if (this.order.decide(this.initEffects, reached, from -> JavaInitOrder.reached(from, this.methodEffects),
+		if (this.order.decide(this.initEffects, this::defaulting, reached,
+				from -> JavaInitOrder.reached(from, this.methodEffects),
 				type -> known.computeIfAbsent(type, asked -> immutable(asked, new HashSet<>())))) {
 			this.classes.changed();
 		}
@@ -21816,6 +22105,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			LispVal above = declaration.superclass == null ? null : initializationOf(declaration.superclass);
 			if (above != null) {
 				body.add(above);
+			}
+			for (JavaClass implemented : defaulting(declaration)) {
+				if (this.order.isLazy(implemented)) {
+					body.add(list(JavaNames.initializer(implemented)));
+				}
 			}
 			body.addAll(Objects.requireNonNull(this.staticInits.get(declaration)));
 			lazies.add(new Lazy(declaration, done, body, body.stream().allMatch(JavaLowering::endsNormally)));
@@ -21926,7 +22220,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * Whether a class's initialization runs the initialization of one of some classes.
 	 */
-	private static boolean initializes(JavaClass declaration, Effects reached, Set<JavaClass> some) {
+	private boolean initializes(JavaClass declaration, Effects reached, Set<JavaClass> some) {
 		Set<JavaClass> needed = new LinkedHashSet<>(reached.uses);
 		if (declaration.superclass != null) {
 			needed.add(declaration.superclass);
@@ -21936,6 +22230,17 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (type != declaration && some.contains(type)) {
 					return true;
 				}
+				// a use of a class runs theirs, as the class's own initialization does
+				for (JavaClass implemented : defaulting(type)) {
+					if (implemented != declaration && some.contains(implemented)) {
+						return true;
+					}
+				}
+			}
+		}
+		for (JavaClass implemented : defaulting(declaration)) {
+			if (some.contains(implemented)) {
+				return true;
 			}
 		}
 		return false;

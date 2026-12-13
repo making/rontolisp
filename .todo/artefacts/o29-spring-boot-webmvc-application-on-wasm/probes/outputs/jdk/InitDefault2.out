@@ -1,0 +1,23 @@
+name
+init Fn
+lambda made
+Fn
+init Ref
+reference made
+Ref
+init Anon
+anonymous made
+Anon
+init OfEnum
+enum read
+OfEnum
+init OfRecord
+record made
+OfRecord
+init Proxied
+proxy made
+called Proxied
+init Counted
+8
+static called
+static written 3

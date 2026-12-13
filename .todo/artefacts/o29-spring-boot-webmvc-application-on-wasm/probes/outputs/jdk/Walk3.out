@@ -1,0 +1,7 @@
+initializer []
+empty true false
+twice true true
+closed java.lang.IllegalStateException: stream has already been operated upon or closed
+inner true true
+copied Walk3
+skip Optional[main]

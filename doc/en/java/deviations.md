@@ -95,7 +95,9 @@ initializes a class when it is first used, and so does rontolisp for a class who
 initialization prints, throws, writes a static field of another class, or reads from
 another class anything but a `final` field holding a value nothing can change. Every other
 class is initialized before `main`: nothing it does can be told from an initialization at
-first use.
+first use. An interface of a library on the source path is not initialized with a class
+implementing it where nothing the program reaches reads a static field or calls a static
+method of that interface: its initializers do not run.
 
 ```java
 class Config {
@@ -141,7 +143,10 @@ outside an array, does the same, with one difference in a program that has no `c
 taking such an error and starts no thread: where a `finally` that ends abruptly, by a
 `return` or an exception, takes the error's place, the `NoClassDefFoundError` of a later use
 of the class names no cause. Inside an initialization that runs before `main`, an error of
-the run time is raised before `main` starts, as itself.
+the run time is raised before `main` starts, as itself. A class with no static initializer
+of its own keeps no state of its own: once the initialization of a class or an interface
+above it failed, a later use of it throws that one's `NoClassDefFoundError`, where a JDK's
+names the class used.
 
 ```java
 class Table {
@@ -204,7 +209,12 @@ so what a `toString()` called for them writes comes before them; a JDK writes ea
 soon as it is made. An exception keeps no frames:
 `getStackTrace()` answers an empty array, after `setStackTrace` too, and so does a
 thread's. In a run of tests ([Testing a Java program](testing.md)) it answers one frame,
-the test's own where the exception was made.
+the test's own where the exception was made. A `StackWalker` walks one frame, the `main`
+the program was launched by, on the thread running it and once it is called: the name of
+the class declaring it, the method's name and, to a walker made with
+`RETAIN_CLASS_REFERENCE`, that class; it names no file, line or bytecode index. Any other
+thread, a run of tests and a program no `main` launches walk no frame. A library finds
+the class a program started at so (Spring Boot's `SpringApplication`).
 
 ```java
 public class Uncaught {
@@ -574,8 +584,15 @@ JDK, where it reads the class path ([A Servlet application](servlet.md#annotatio
 A system property the subset does not have (`java.class.path`) is `null`, and what a
 library does under `if (System.getProperty(..) != null)` is not compiled.
 `System.getProperties()` holds the properties `getProperty` answers, one object at every
-call; a property a program sets in it is not one `getProperty` answers, where a JDK's
-`getProperty` reads that object.
+call. A program that calls `System.setProperty` or `clearProperty` reads every property from
+that object, as a JDK does (`getProperty`, `Boolean.getBoolean`, `Integer.getInteger`,
+`Long.getLong`), and no key it may set is answered where it is compiled: the keys it sets by
+constants, or every key where it sets one by a name it computes. In a program calling
+neither, a property set through that object is not one `getProperty` answers, where a JDK's
+`getProperty` reads the object. Two keys read by a constant keep their answer whatever the
+program sets: `user.dir`, the host's working directory, and
+`org.graalvm.nativeimage.imagecode`. `System.console()` is `null` on every target, as a
+JDK's is where the standard input is no terminal.
 
 **A class object says what a class is, and answers the members of the program's classes and
 of the JDK's.** A `Class` answers its names, its modifiers, the class above it, the interfaces it
@@ -611,7 +628,9 @@ engine's walk over the interfaces of a value's class finds no default method the
 `{{stream}}` of a list). A name it declares no method or field of is `NoSuchMethodException` or
 `NoSuchFieldException`, so `getMethod(name)` and `getField(name)` walk past it (`Serializable`). A class object the program holds only as the type
 of a member reflection found answers no members, nor do `Class` and the classes of
-`java.lang.reflect`, nor a class of a library on the source path that no reachability metadata
+`java.lang.reflect` that no reachability metadata names (an entry of the type alone has one
+answer its members by a name, as `native-image` answers a type it registers), nor a class of a
+library on the source path that no reachability metadata
 declares, nor a class of the subset's own under a JDK's package (a `List.of(..)`'s): asking is
 refused where the program runs (`UnsupportedOperationException`); `getDeclaredMethods` of a
 library's class answers its methods by name, and `getDeclaredConstructor()` its constructor of no

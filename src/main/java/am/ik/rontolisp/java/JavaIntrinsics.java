@@ -56,6 +56,11 @@ final class JavaIntrinsics {
 	 */
 	static final String WORKING_DIRECTORY = "user.dir";
 
+	/** The class holding the system properties of a program that sets one. */
+	private static final String SYSTEM_PROPERTIES = "rontolisp.internal.SystemProperties";
+
+	private static final String CONSOLE = "java.io.Console";
+
 	/**
 	 * The key GraalVM's native image answers {@code runtime} to in the image it built
 	 * ({@code org.graalvm.nativeimage.ImageInfo}'s documented property): a program here
@@ -868,6 +873,9 @@ final class JavaIntrinsics {
 		if (intrinsic.equals(SYSTEM) && member.equals("getProperties")) {
 			return List.of(PROPERTIES_CLASS);
 		}
+		if (intrinsic.equals(SYSTEM) && member.equals("console")) {
+			return List.of(CONSOLE);
+		}
 		boolean formats = member.equals("format") || member.equals("printf");
 		if ((intrinsic.equals(STRING)
 				&& (member.equals("format") || member.equals("toUpperCase") || member.equals("toLowerCase")))
@@ -929,7 +937,12 @@ final class JavaIntrinsics {
 			// the keys getProperty answers, in one Properties
 			intrinsic.methods
 				.add(new JavaClass.Method(intrinsic, "getProperties", List.of(), new ClassType(named, List.of()), true,
-						false, null, library("rontolisp.internal.SystemProperties", "properties"), false));
+						false, null, library(SYSTEM_PROPERTIES, "properties"), false));
+		}
+		if (named.name.equals(CONSOLE) && intrinsic.name.equals(SYSTEM)) {
+			// no target has a console, as a JDK has none where its input is no terminal
+			intrinsic.methods.add(new JavaClass.Method(intrinsic, "console", List.of(), new ClassType(named, List.of()),
+					true, false, null, (lowering, call) -> JavaForms.NIL, false));
 		}
 		if (named.name.equals(CHARSET) && text) {
 			ClassType charset = new ClassType(named, List.of());
@@ -1040,8 +1053,9 @@ final class JavaIntrinsics {
 		return (lowering, call) -> {
 			LispVal otherwise = call.arguments().size() < 2 ? JavaForms.NIL
 					: boxing == null ? call.argument(1) : call("cons", call.argument(1), boxing);
-			return call.arguments().get(0).constant() instanceof String ? otherwise
-					: lowering.library(SUPPORT, function, List.of(call.argument(0), otherwise));
+			return call.arguments().get(0).constant() instanceof String key && !lowering.propertySet(key) ? otherwise
+					: lowering.library(lowering.propertySet(null) ? SYSTEM_PROPERTIES : SUPPORT, function,
+							List.of(call.argument(0), otherwise));
 		};
 	}
 
@@ -1580,8 +1594,23 @@ final class JavaIntrinsics {
 									? JavaForms.form(JavaForms.runtime("file-working-directory"), List.of())
 									: IMAGE_CODE.equals(call.arguments().get(0).constant())
 											? JavaForms.string(IMAGE_CODE_RUNTIME)
-											: lowering.library(SUPPORT, "property", operands(call)),
+											: lowering.propertySet(null)
+													? lowering.library(SYSTEM_PROPERTIES, "get", operands(call))
+													: lowering.library(SUPPORT, "property", operands(call)),
 							classes.libraryType(STRING))
+					.nullable()
+					// a property a program sets is read back by every key no target
+					// answers
+					// itself: the first set or clear has the reads lowered again
+					.statik("setProperty", classes.libraryType(STRING), (lowering, call) -> {
+						lowering.setsProperty(call.arguments().get(0).constant() instanceof String key ? key : null);
+						return lowering.library(SYSTEM_PROPERTIES, "set", operands(call));
+					}, classes.libraryType(STRING), classes.libraryType(STRING))
+					.nullable()
+					.statik("clearProperty", classes.libraryType(STRING), (lowering, call) -> {
+						lowering.setsProperty(call.arguments().get(0).constant() instanceof String key ? key : null);
+						return lowering.library(SYSTEM_PROPERTIES, "clear", operands(call));
+					}, classes.libraryType(STRING))
 					.nullable()
 					// the host's variable, null where it has none: the function every
 					// front end reads the environment through
@@ -1597,7 +1626,9 @@ final class JavaIntrinsics {
 									? lowering.library(DISK, "workingDirectoryOr", List.of(call.argument(1)))
 									: IMAGE_CODE.equals(call.arguments().get(0).constant())
 											? call("progn", call.argument(1), JavaForms.string(IMAGE_CODE_RUNTIME))
-											: lowering.library(SUPPORT, "propertyOr", operands(call)),
+											: lowering.propertySet(null)
+													? lowering.library(SYSTEM_PROPERTIES, "getOr", operands(call))
+													: lowering.library(SUPPORT, "propertyOr", operands(call)),
 							classes.libraryType(STRING), classes.libraryType(STRING))
 					.nullable()
 					// no target installs a security manager, as a JDK since 24 installs
@@ -2317,8 +2348,12 @@ final class JavaIntrinsics {
 			// whether a system property is "true": none a target has is
 			// (Support.property), so a name written as a constant is answered here
 			.statik("getBoolean", b,
-					(lowering, call) -> call.arguments().get(0).constant() instanceof String ? JavaForms.NIL
-							: lowering.library(SUPPORT, "flag", operands(call)),
+					(lowering,
+							call) -> call.arguments().get(0).constant() instanceof String key
+									&& !lowering.propertySet(key)
+											? JavaForms.NIL
+											: lowering.library(lowering.propertySet(null) ? SYSTEM_PROPERTIES : SUPPORT,
+													"flag", operands(call)),
 					string)
 			.statik("valueOf", self, (lowering, call) -> call.argument(0), b)
 			.statik("valueOf", self,
@@ -2638,6 +2673,7 @@ final class JavaIntrinsics {
 						? call("setf", list(JavaLowering.THROWN_MARK, call.argument(0)), call.argument(1))
 						: call("progn", call.argument(0), call.argument(1), JavaForms.NIL));
 		natives.put(where + "checks()", (lowering, call) -> lowering.testChecks());
+		natives.put("java.lang.StackWalker.launched0()", (lowering, call) -> lowering.launchedMain());
 		natives.put("java.lang.Throwable.frames0(Throwable)",
 				(lowering, call) -> lowering.testRun()
 						? lowering.library("rontolisp.internal.Where", "frames", List.of(call.argument(0)))

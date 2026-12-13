@@ -3187,9 +3187,112 @@ cases:
           static List<String> all() { return ALL; }
       }
 
+      // a class's initialization does initialize, after the class above it, the interfaces
+      // above it that declare a default method, each after those above itself (InitLater
+      // of InitBase; InitAbove and InitMarked of InitImpl) and not one declaring none
+      // (InitPlain, InitSub); so does what makes an instance of a class implementing one --
+      // a lambda, a method reference, an anonymous class, an enum's and a record's
+      // initialization -- and a static method or a static field of a class with no
+      // initializer of its own, which initializes the class above it too (InitHeld)
+      interface InitMarked {
+          Object MARK = StaticInit.shown("Marked");
+
+          default Object mark() { return MARK; }
+      }
+
+      interface InitPlain {
+          Object MARK = StaticInit.shown("Plain");
+
+          void run();
+      }
+
+      interface InitAbove {
+          Object MARK = StaticInit.shown("Above");
+
+          default Object above() { return MARK; }
+      }
+
+      interface InitSub extends InitAbove, InitMarked { Object MARK = StaticInit.shown("Sub"); }
+
+      interface InitLater extends InitPlain {
+          Object MARK = StaticInit.shown("Later");
+
+          default Object later() { return MARK; }
+      }
+
+      class InitBase implements InitLater {
+          static final Object MARK = StaticInit.shown("Base");
+
+          public void run() { }
+      }
+
+      class InitImpl extends InitBase implements InitSub, InitPlain { static final Object MARK = StaticInit.shown("Impl"); }
+
+      interface InitFn {
+          Object MARK = StaticInit.shown("Fn");
+
+          void run();
+
+          default Object mark() { return MARK; }
+      }
+
+      interface InitRef {
+          Object MARK = StaticInit.shown("Ref");
+
+          void run();
+
+          default Object mark() { return MARK; }
+      }
+
+      interface InitAnon {
+          Object MARK = StaticInit.shown("Anon");
+
+          default Object mark() { return MARK; }
+      }
+
+      interface InitOfEnum {
+          Object MARK = StaticInit.shown("OfEnum");
+
+          default Object mark() { return MARK; }
+      }
+
+      enum InitKind implements InitOfEnum { ONE }
+
+      interface InitOfRecord {
+          Object MARK = StaticInit.shown("OfRecord");
+
+          default Object mark() { return MARK; }
+      }
+
+      record InitPoint(int x) implements InitOfRecord { }
+
+      interface InitCounted {
+          Object MARK = StaticInit.shown("Counted");
+
+          default Object mark() { return MARK; }
+      }
+
+      class InitStepper implements InitCounted {
+          static int next() { return 8; }
+      }
+
+      interface InitFielded {
+          Object MARK = StaticInit.shown("Fielded");
+
+          default Object mark() { return MARK; }
+      }
+
+      class InitHeldAbove { static { System.out.println("init HeldAbove"); } }
+
+      class InitHeld extends InitHeldAbove implements InitFielded { static int count; }
+
       class StaticInit {
           static int counter = 1;
           static { System.out.println("the class of main first"); }
+
+          static Object shown(String name) { System.out.println("init " + name); return name; }
+
+          static void nothing() { }
 
           public static void main(String[] args) {
               System.out.println("main starts");
@@ -3202,6 +3305,23 @@ cases:
               System.out.println(InitTable.CODES.get("b") + " " + InitTable.NAMES.get(0) + " " + InitTable.SQUARES[3] + " " + InitTable.SIZE + " " + InitTable.DEFAULT.n + " " + InitUses.FROM + InitUses.FIRST);
               System.out.println(InitForward.a + " " + InitForward.b + InitForward.s + InitForward.early + InitForward.late);
               System.out.println(InitShowing.all());
+              InitImpl impl = new InitImpl();
+              System.out.println("made " + impl.mark() + " " + impl.above() + " " + impl.later());
+              System.out.println(InitSub.MARK + " " + InitPlain.MARK);
+              InitFn fn = () -> { };
+              System.out.println("a lambda " + fn.mark());
+              InitRef ref = StaticInit::nothing;
+              System.out.println("a reference " + ref.mark());
+              InitAnon anon = new InitAnon() { };
+              System.out.println("an anonymous class " + anon.mark());
+              InitKind kind = InitKind.ONE;
+              System.out.println("an enum " + kind.mark());
+              InitPoint point = new InitPoint(1);
+              System.out.println("a record " + point.mark());
+              int next = InitStepper.next();
+              System.out.println("a static method " + next);
+              InitHeld.count = 4;
+              System.out.println("a static field " + InitHeld.count);
           }
       }
     expected: |
@@ -3224,10 +3344,35 @@ cases:
       the class
       the interface
       [all]
+      init Later
+      init Base
+      init Above
+      init Marked
+      init Impl
+      made Marked Above Later
+      init Sub
+      init Plain
+      Sub Plain
+      init Fn
+      a lambda Fn
+      init Ref
+      a reference Ref
+      init Anon
+      an anonymous class Anon
+      init OfEnum
+      an enum OfEnum
+      init OfRecord
+      a record OfRecord
+      init Counted
+      a static method 8
+      init HeldAbove
+      init Fielded
+      a static field 4
   # A static initialization that throws ends as the language ends it: an exception that
   # is no Error is the cause of an ExceptionInInitializerError, an Error passes as it
   # is, and every later use of the class -- and of a class whose own initialization
-  # needed it -- throws NoClassDefFoundError, whose cause says what was thrown and in
+  # needed it, also through an instance of a class under an interface that failed
+  # (FailHolder) -- throws NoClassDefFoundError, whose cause says what was thrown and in
   # which thread. A class whose initialization can throw and does not is initialized.
   # An error of the run time there -- an index outside an array, a division by zero --
   # ends it the same way, in a program whose catch clauses take such errors: the
@@ -3282,7 +3427,19 @@ cases:
           static { System.out.println("ratio"); value = 10 / base; }
       }
 
+      interface FailMarked {
+          Object MARK = FailingInit.none("no mark");
+
+          default Object mark() { return MARK; }
+      }
+
+      class FailImpl implements FailMarked { }
+
+      class FailHolder { static final Object MADE = new FailImpl(); }
+
       class FailingInit {
+          static Object none(String message) { throw new IllegalStateException(message); }
+
           static void show(String what, Throwable t) {
               System.out.println(what + ": " + t + " | cause " + t.getCause() + (t.getCause() != null ? " | " + t.getCause().getCause() : ""));
               if (t instanceof ExceptionInInitializerError e) System.out.println("  getException " + e.getException() + " " + e.getMessage());
@@ -3324,6 +3481,9 @@ cases:
                       try { System.out.println(FailRatio.value); } catch (RuntimeException e) { show("never", e); }
                   } catch (Error e) { show("ratio " + i, e); }
               }
+              for (int i = 0; i < 2; i++) {
+                  try { System.out.println(FailHolder.MADE); } catch (Throwable t) { show("holder " + i, t); }
+              }
               ExceptionInInitializerError none = new ExceptionInInitializerError(), text = new ExceptionInInitializerError("text");
               System.out.println(none + " " + none.getException() + " " + refused(none) + " | " + text + " " + refused(text) + " | " + refused(new ExceptionInInitializerError(new Error("e")))
                       + " | " + new NoClassDefFoundError() + " " + refused(new NoClassDefFoundError("n")) + " | " + new LinkageError() + " " + new LinkageError("l", new Error("e")).getCause() + " " + ((Object) text instanceof Exception));
@@ -3358,6 +3518,9 @@ cases:
       ratio 0: java.lang.ExceptionInInitializerError | cause java.lang.ArithmeticException: / by zero | null
         getException java.lang.ArithmeticException: / by zero null
       ratio 1: java.lang.NoClassDefFoundError: Could not initialize class FailRatio | cause java.lang.ExceptionInInitializerError: Exception java.lang.ArithmeticException: / by zero [in thread "main"] | null
+      holder 0: java.lang.ExceptionInInitializerError | cause java.lang.IllegalStateException: no mark | null
+        getException java.lang.IllegalStateException: no mark null
+      holder 1: java.lang.NoClassDefFoundError: Could not initialize class FailHolder | cause java.lang.ExceptionInInitializerError: Exception java.lang.ExceptionInInitializerError [in thread "main"] | null
       java.lang.ExceptionInInitializerError null refused | java.lang.ExceptionInInitializerError: text refused | refused | java.lang.NoClassDefFoundError set | java.lang.LinkageError java.lang.Error: e false
   # The instance initializers and the initializer blocks run in the order written, after
   # the superclass's constructor; statements may stand ahead of this(..) and super(..),
@@ -4652,8 +4815,9 @@ cases:
       marked ran
       true false task SHOUT40 job:10 named:hello ed false
   # Type::name is a static method of the parameters or a method of the first on the rest;
-  # expression::name evaluates its expression once, where it stands; Type::new makes an
-  # instance or an array, Type::<T>new passes the constructor its type arguments.
+  # expression::name evaluates its expression once, where it stands, and takes what its
+  # method takes, by which an overload is chosen; Type::new makes an instance or an array,
+  # Type::<T>new passes the constructor its type arguments.
   - name: a-method-reference-is-the-lambda-calling-the-method
     main: MethodRefs
     source: |
@@ -4729,6 +4893,55 @@ cases:
               return new Person("p" + counter[0]);
           }
 
+          // an overload is chosen by how many arguments the method takes that a reference
+          // through an expression names: this, super, a local, a field, a creation
+          interface One {
+              boolean accept(String file);
+          }
+
+          interface Two {
+              boolean accept(String dir, String name);
+          }
+
+          static String pick(One one) {
+              return "one";
+          }
+
+          static String pick(Two two) {
+              return "two";
+          }
+
+          static class Above {
+              boolean above(String dir, String name) {
+                  return true;
+              }
+          }
+
+          static class Helper extends Above {
+              boolean single(String file) {
+                  return file.isEmpty();
+              }
+
+              boolean pair(String dir, String name) {
+                  return dir.equals(name);
+              }
+
+              static boolean fixed(String dir, String name) {
+                  return false;
+              }
+
+              String own() {
+                  return pick(this::single) + " " + pick(this::pair) + " " + pick(super::above);
+              }
+          }
+
+          final Helper helper = new Helper();
+
+          String picked() {
+              Helper local = new Helper();
+              return pick(local::single) + " " + pick(local::pair) + " " + pick(this.helper::single) + " " + pick(helper::pair) + " " + pick(new Helper()::single) + " " + local.own() + " " + pick(Helper::fixed);
+          }
+
           public static void main(String[] args) {
               Function<String, Person> maker = Person::new;
               Function<String, Person> factory = Person::of;
@@ -4758,6 +4971,7 @@ cases:
               // a constructor's own type arguments; a method that is not generic ignores them
               Function<Integer, Tagged> tag = Tagged::<Integer>new;
               System.out.println(size.apply(made) + " " + (get.apply(Map.of("k", 3), "k") + 1) + " " + single.apply("one").get(0).length() + " " + tag.apply(7).text + " " + new <String>Tagged("s").text + " " + MethodRefs.<String>twice(4));
+              System.out.println(new MethodRefs().picked());
           }
 
           static class Tagged {
@@ -4780,6 +4994,7 @@ cases:
       p1p1 1
       printed
       1 4 3 tagged 7 tagged s 8
+      one two one two one one two two two
   # java.util.function and Comparator are Java source lowered with the program: generic
   # interfaces whose default methods return lambdas.
   - name: the-functional-interfaces-of-the-library-are-source-in-the-subset
@@ -6954,9 +7169,10 @@ cases:
               runtime.gc();
               System.gc();
               System.out.println(sorted + " " + points.get(0)[1] + " " + System.getProperty("line.separator").length() + " " + System.getProperty("no.such.property") + " " + System.getProperty("no.such.property", "fallback") + " " + System.getProperty("file.separator") + System.getProperty("path.separator") + " " + System.getProperty("stdout.encoding") + " " + (runtime.availableProcessors() > 0) + " " + (runtime == Runtime.getRuntime()));
-              // the system's properties in one object, the same at every call
+              // the system's properties in one object, the same at every call; no console
+              // where the standard input is no terminal
               java.util.Properties properties = System.getProperties();
-              System.out.println((properties == System.getProperties()) + " " + properties.getProperty("line.separator").length() + " " + properties.getProperty("file.separator") + properties.getProperty("path.separator") + " " + properties.getProperty("file.encoding") + " " + properties.getProperty("no.such.property"));
+              System.out.println((properties == System.getProperties()) + " " + properties.getProperty("line.separator").length() + " " + properties.getProperty("file.separator") + properties.getProperty("path.separator") + " " + properties.getProperty("file.encoding") + " " + properties.getProperty("no.such.property") + " " + System.console());
               // a property read as a flag or a number: none of these is either
               String asked = sorted.length() > 0 ? "file.encoding" : null;
               System.out.println(Boolean.getBoolean("no.such.flag") + " " + Boolean.getBoolean(asked) + Boolean.getBoolean(null) + Boolean.getBoolean("") + " " + Integer.getInteger("no.such.number") + " " + Integer.getInteger("no.such.number", 7) + " " + Integer.getInteger(asked, Integer.valueOf(8)) + " " + Long.getLong("no.such.number") + " " + Long.getLong(asked, 30000) + " " + Long.getLong(asked, (Long) null) + " " + (Long.getLong("no.such.number", 9) instanceof Long));
@@ -7314,7 +7530,7 @@ cases:
       true false false true false false -480553787 -479630266 0 true true false
       k=1 1 k=5 110 false true k1 null=null false
       [1.0, -1.0][1.0, 2.5][1.0, NaN][2.0, 0.25][2.0, 0.5] -1.0 1 null fallback /: UTF-8 true true
-      true 1 /: UTF-8 null
+      true 1 /: UTF-8 null null
       false falsefalsefalse null 7 8 null 30000 null true
       OptionalLong[42] OptionalLong.empty truefalsetrue 42 7 8 42 truefalse 420 42+none null
       true null false unset UnsupportedOperationException UnsupportedOperationException UnsupportedOperationException NullPointerException NullPointerException ClassCastException java.util
@@ -18082,11 +18298,14 @@ standalone:
       kept public static RUNTIME
   # The launch protocol: the first class of the file when it has a main, else the class
   # named as the file; main(String[]) before main(), an instance main on an instance
-  # made with no argument.
+  # made with no argument. A walk of the stack hands the frame of that main, of the class
+  # declaring it, on the thread it runs on; its class to a walker made to retain it; and
+  # nothing once the walk is over.
   - name: the-class-named-as-the-file-starts-when-the-first-has-no-main
     file: Launch.java
     source: |
       import java.util.ArrayList;
+      import java.util.stream.Stream;
 
       interface Greeter {
           String greet(String name);
@@ -18096,11 +18315,36 @@ standalone:
           static String twice(String s) {
               return s + s;
           }
+
+          static String launched(StackWalker walker) {
+              try {
+                  return walker.walk(frames -> frames.filter(frame -> frame.getMethodName().equals("main"))
+                      .findFirst()
+                      .map(frame -> frame.getClassName() + "." + frame.toStackTraceElement().getMethodName() + " of "
+                              + frame.getDeclaringClass())
+                      .orElse("none"));
+              }
+              catch (RuntimeException e) {
+                  return e.toString();
+              }
+          }
       }
 
       class Parent {
-          void main() {
+          void main() throws InterruptedException {
               System.out.println("an inherited instance main of " + getClass().getName() + " " + made);
+              StackWalker walker = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+              System.out.println(Helper.launched(walker) + ", " + Helper.launched(StackWalker.getInstance()));
+              Thread other = new Thread(() -> System.out.println("on another thread " + Helper.launched(walker)));
+              other.start();
+              other.join();
+              Stream<StackWalker.StackFrame> kept = walker.walk(frames -> frames);
+              try {
+                  System.out.println(kept.count());
+              }
+              catch (IllegalStateException e) {
+                  System.out.println(e.getMessage());
+              }
           }
 
           static int made = 0;
@@ -18114,8 +18358,16 @@ standalone:
       }
     stdout: |
       an inherited instance main of Parent 1
+      Parent.main of class Parent, java.lang.UnsupportedOperationException: No access to RETAIN_CLASS_REFERENCE
+      on another thread none
+      This stack stream is not valid for walking.
   # main(String[]) is chosen over main() of the same class; its array holds the
-  # program's command-line arguments, without the program's name.
+  # program's command-line arguments, without the program's name. A system property the
+  # program sets -- by a key it computes, by a constant, through the properties object --
+  # is what it reads from then on, as a text, a flag and a number, until it clears it; a
+  # property a target answers itself keeps its answer where the language reads it
+  # (System.lineSeparator()); the refusals of a key that is null or empty and of a value
+  # that is null or no text.
   - name: a-main-with-arguments-is-chosen-over-one-without
     file: Chosen.java
     arguments: [alpha, "two words", ""]
@@ -18125,6 +18377,16 @@ standalone:
               System.out.println("no arguments");
           }
 
+          static String refused(Runnable asked) {
+              try {
+                  asked.run();
+                  return "taken";
+              }
+              catch (RuntimeException e) {
+                  return e.getClass().getSimpleName() + (e instanceof ClassCastException ? "" : " " + e.getMessage());
+              }
+          }
+
           void main(String[] args) {
               System.out.println("an instance main with " + args.length + " arguments");
               for (String arg : args) {
@@ -18132,6 +18394,20 @@ standalone:
               }
               args[0] = "changed";
               System.out.println(String.join(",", args));
+              String key = args[1];
+              System.out.println("unset " + System.getProperty(key) + " " + System.getProperty("probe.key") + " " + System.getProperty(key, "d") + " " + Boolean.getBoolean(key) + " " + Integer.getInteger(key) + " " + Long.getLong(key, 7L));
+              System.out.println("set " + System.setProperty(key, "12") + " " + System.setProperty("probe.key", "34") + " " + System.setProperty(key, "56") + " " + System.getProperty(key) + " " + System.getProperty("probe.key") + " " + System.getProperty(key, "d") + " " + Integer.getInteger(key) + " " + Long.getLong("probe.key", 7L) + " " + System.getProperties().getProperty(key));
+              System.setProperty("probe.flag", "TRUE");
+              System.out.println("flag " + Boolean.getBoolean("probe.flag") + " " + Boolean.getBoolean(key));
+              System.out.println("through " + System.getProperties().setProperty("probe.other", "o") + " " + System.getProperty("probe.other") + " " + System.getProperties().containsKey(key));
+              System.out.println("clear " + System.clearProperty(key) + " " + System.clearProperty(key) + " " + System.getProperty(key) + " " + System.getProperties().containsKey(key));
+              System.out.println("fixed " + System.setProperty("line.separator", "|").length() + " " + System.lineSeparator().length() + " " + System.getProperty("line.separator"));
+              System.out.println("refused " + refused(() -> System.setProperty(null, "v")) + " | " + refused(() -> System.setProperty("", "v")) + " | " + refused(() -> System.setProperty("k", null)) + " | " + refused(() -> System.clearProperty(null)) + " | " + refused(() -> System.clearProperty("")) + " | " + refused(() -> System.getProperty("")) + " | " + refused(() -> System.getProperty(null)));
+              System.getProperties().put("probe.number", 42);
+              System.out.println("number " + System.getProperty("probe.number") + " " + System.getProperty("probe.number", "d") + " " + refused(() -> System.clearProperty("probe.number")));
+              // a key the program computes may be any: one it sets by no constant
+              System.setProperty("probe." + args.length, "TRUE");
+              System.out.println("computed " + System.getProperty("probe.3") + " " + Boolean.getBoolean("probe.3") + (System.getProperty("probe.3") != null ? " set" : " unset"));
           }
       }
     stdout: |
@@ -18140,6 +18416,15 @@ standalone:
       [two words] 9
       [] 0
       changed,two words,
+      unset null null d false null 7
+      set null null 12 56 34 56 56 34 56
+      flag true false
+      through null o true
+      clear 56 null null false
+      fixed 1 1 |
+      refused NullPointerException key can't be null | IllegalArgumentException key can't be empty | NullPointerException null | NullPointerException key can't be null | IllegalArgumentException key can't be empty | IllegalArgumentException key can't be empty | NullPointerException key can't be null
+      number null d ClassCastException
+      computed TRUE true set
   # An EnumSet or an EnumMap whose enum its call names -- by a reference, a call, a
   # creation, a class under the map -- takes that enum's constants from its class object,
   # in a program that never reaches getEnumConstants, so no other enum's class object
@@ -18214,7 +18499,9 @@ standalone:
   # the tree names, the one maker of a Supplier the program has. A nested class extends a
   # member type inherited through a class whose file is still being declared
   # (Pool.Typed.Arr's Generic, inherited from Desc through Desc.Base, while Desc.Lazy reads
-  # Pool.java).
+  # Pool.java). A member type a class does not inherit -- one of another package's class
+  # with no access modifier, a private one -- is the name of the class around; a private
+  # method is no candidate of a call from another class.
   - name: a-program-of-several-files-finds-its-classes-by-package
     file: app/Main.java
     source: |
@@ -18245,6 +18532,7 @@ standalone:
                   }
               };
               System.out.println(anonymous.name());
+              System.out.println(new Under().kind() + ", " + new Below().kind() + ", " + Circle.told("text"));
               System.out.println(util.Registry.size());
               System.out.println(util.Registry.size());
               kinds.Desc.Generic made = new kinds.Pool.Typed.Arr();
@@ -18258,6 +18546,38 @@ standalone:
                       + strings.getAnnotation(util.Note.class).value() + " " + strings.isAnnotationPresent(util.Note.class) + " "
                       + Main.class.getPackage().getName() + " " + Main.class.getPackage().getAnnotations().length + " "
                       + (strings == util.Registry.class.getPackage()) + " " + strings.getImplementationVersion());
+          }
+
+          static class Kind {
+              String name() {
+                  return "the program's";
+              }
+          }
+
+          static class Hidden {
+              private static class Kind {
+                  String name() {
+                      return "a private one's";
+                  }
+              }
+          }
+
+          // a member type a class does not inherit is no name in its body: one with no
+          // access modifier of a class of another package, a private one
+          static class Under extends Circle {
+              Under() {
+                  super(1);
+              }
+
+              String kind() {
+                  return new Kind().name();
+              }
+          }
+
+          static class Below extends Hidden {
+              String kind() {
+                  return new Kind().name();
+              }
           }
       }
     files:
@@ -18392,6 +18712,21 @@ standalone:
             public double area() {
                 return Math.PI * r * r;
             }
+
+            static class Kind {
+                public String name() {
+                    return "the package's";
+                }
+            }
+
+            // no candidate of a call from another class, which means the public one
+            private static String told(String text) {
+                return "private " + text;
+            }
+
+            public static String told(Object value) {
+                return "public " + value;
+            }
         }
       shapes/Square.java: |
         package shapes;
@@ -18427,6 +18762,7 @@ standalone:
       square of 4 4.0
       2 Pair[key=a, value=1]
       anonymous of 2.0
+      the program's, the program's, public text
       registry ready
       1
       1
@@ -28221,6 +28557,10 @@ standalone:
                       + geo.Folded.class.getDeclaredField("value").get(null));
               System.out.println(Class.forName(named("java.util.LinkedList")).getDeclaredConstructor().newInstance() + " "
                       + String.class.getMethod(named("isBlank")).invoke("  "));
+              // one of reflection's own classes an entry names answers its members too; a
+              // name it has none of is none of the interfaces above it either
+              System.out.println(Class.class.getMethod(named("isRecord")) + " "
+                      + tried(() -> Class.class.getMethod(named("isRecorded"))));
               // a library's class no metadata names: its own generic signature, a type token's
               System.out.println(Arrays.toString(geo.Sized.class.getTypeParameters()) + " "
                       + Arrays.toString(geo.Sized.class.getTypeParameters()[0].getBounds()) + " "
@@ -28239,6 +28579,10 @@ standalone:
           }
 
           interface Counter {
+              // initialized where the first proxy instance is made: it declares a default
+              // method, and the proxy class implements it
+              Object MADE = made("Counter");
+
               int count(String text, int... more) throws IOException;
 
               default String twice(String text) {
@@ -28294,6 +28638,11 @@ standalone:
           // a list of interfaces the program computes
           static Class<?>[] listed(Class<?>... types) {
               return Arrays.copyOf(types, types.length);
+          }
+
+          static Object made(String name) {
+              System.out.println(name + " initialized");
+              return name;
           }
 
           // what a proxy's calls reach its handler with and what the handler's answers and
@@ -28704,6 +29053,7 @@ standalone:
             },
             { "type": "java.util.LinkedList", "methods": [ { "name": "<init>", "parameterTypes": [] } ] },
             { "type": "java.lang.String", "methods": [ { "name": "isBlank", "parameterTypes": [] } ] },
+            { "type": "java.lang.Class" },
             { "type": { "proxy": [ "geo.Greeter", "tables.Main$Counter" ] } },
             { "type": { "proxy": [ "java.lang.Runnable", "java.lang.Comparable" ] } },
             {
@@ -29399,10 +29749,12 @@ standalone:
       maybe public default java.lang.String geo.Labelled.labelled()
       legacy hello gated run Folded folded run 5
       [] true
+      public boolean java.lang.Class.isRecord() NoSuchMethodException: java.lang.Class.isRecorded()
       [T] [interface java.lang.CharSequence] [java.util.function.Supplier<java.util.List<T>>] class java.lang.Object java.util.List<java.lang.Integer>
       NoSuchMethodException: geo.Rect.close() NoSuchMethodException: geo.Rect.shutdown()
       4 area
       hi hi proxy! 7 true false true [Greeter.greet[you], Greeter.greet[all], Object.toString, Object.hashCode, Object.equals/1, Object.equals/1, Object.equals/1] true true public java.lang.String java.lang.Object.toString()
+      Counter initialized
       6 twice? twice? fixed [Counter.count[a, [1, 2]], Counter.count[b, []], Counter.twice[c], Greeter.greet[d]]
       java.lang.IllegalStateException true | IllegalStateException | java.io.FileNotFoundException true | UndeclaredThrowableException | java.lang.reflect.UndeclaredThrowableException false true true null | UndeclaredThrowableException | java.lang.Error true | Error | 
       NullPointerException ClassCastException ClassCastException null null
@@ -29439,7 +29791,9 @@ standalone:
   # it -- is refused where it is first linked, every call of it throwing, and so is a
   # class under it; one naming such a class with no loading conversion (as Object, the
   # same type, a type test) is not. A class of org.xml.sax is a JDK's the subset lacks, not
-  # one missing where the program runs: a value taken as one links. Where the program is
+  # one missing where the program runs: a value taken as one links. A class declared in a
+  # class a JVM refuses to link is a class of its own, named through that class and by the
+  # names its code and its annotations write past it. Where the program is
   # compiled each such statement is a warning (its words: JavaLoweringTest).
   - name: a-class-object-among-hundreds-of-classes-finds-a-resource-as-a-url-and-as-a-stream
     file: many/Main.java
@@ -29596,6 +29950,21 @@ standalone:
               }
               // a value taken as an interface of a JDK's org.xml.sax, which the subset lacks
               System.out.println(geo.Entities.name());
+              // a class declared in a class a JVM refuses to link is a class of its own:
+              // named through it, made, its annotations and its method's read, its code
+              // run until it reaches the class around it
+              Class<?> made = Guard.Made.class;
+              Tag onClass = made.getAnnotation(Tag.class);
+              Tag onMethod = Guard.Made.class.getMethod("get").getAnnotation(Tag.class);
+              System.out.println(Holder.maker().get() + " " + java.util.Arrays.toString(onClass.counts()) + " "
+                      + onClass.type().getName() + " " + onMethod.value() + " " + made.getSimpleName() + " "
+                      + Tagged.class.getAnnotatedSuperclass().getType().getTypeName());
+              try {
+                  System.out.println(Holder.outside());
+              }
+              catch (NoClassDefFoundError error) {
+                  System.out.println(error.getClass().getName() + " outside");
+              }
           }
       }
     library:
@@ -29683,6 +30052,8 @@ standalone:
       geo/Guard.java: |
         package geo;
 
+        import java.util.function.Supplier;
+
         import org.marks.Fault;
 
         public class Guard {
@@ -29698,6 +30069,23 @@ standalone:
                 }
                 catch (Fault fault) {
                     return "fault";
+                }
+            }
+
+            // its code names a class of its package past the class around it, and so do
+            // its annotations
+            @Tag(type = Made.class, counts = Holder.LOW - 1)
+            public static class Made implements Supplier<String> {
+
+                private static final String HELD = Holder.name();
+
+                @Tag(type = String.class, value = "made")
+                public String get() {
+                    return "made by " + HELD;
+                }
+
+                public String outside() {
+                    return name();
                 }
             }
         }
@@ -29808,8 +30196,18 @@ standalone:
 
         public final class Holder {
 
+            public static final int LOW = 7;
+
             public static String name() {
                 return "holder";
+            }
+
+            public static java.util.function.Supplier<String> maker() {
+                return new Guard.Made();
+            }
+
+            public static String outside() {
+                return new Guard.Made().outside();
             }
 
             static Object held(Gone gone) {
@@ -29852,6 +30250,8 @@ standalone:
       java.lang.NoClassDefFoundError guard
       java.lang.NoClassDefFoundError watch
       entities
+      made by holder [6] geo.Guard$Made made Made java.lang.Object
+      java.lang.NoClassDefFoundError outside
   # java.math: a BigInteger is the host's integer held in a field, a BigDecimal one of
   # those and a scale. The arithmetic of both, the bits, the digits in a radix and the
   # bytes; a sum of money rounded, a list sorted and summed, equals against compareTo;

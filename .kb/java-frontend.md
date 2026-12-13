@@ -197,10 +197,18 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   outside its package and subclasses are javac's errors
   (`X is not public in p; cannot be accessed from outside package`,
   `m() has protected access in C`). Not checked: the receiver rule of a `protected` instance
-  member, a `protected` constructor reached by `new` from a subclass (`deviations.md`). javac
-  drops an inaccessible candidate from the overloads
-  (`no suitable constructor found for A(no arguments)`); ours is chosen, then refused by its
+  member, a `protected` constructor reached by `new` from a subclass (`deviations.md`).
+  **A method the call cannot reach is no candidate where another of its name is**
+  (`accessible`, JLS 15.12.2.1; a constructor's: `reachable`), in a library's code too: a
+  private `told(String)` of the class above took a call meant for a public `told(Object)`
+  (Spring Boot 4.2.0, 2026-12-13). Where none is reachable the one picked is refused by its
   access.
+- **A member type is inherited as JLS 8.5 says** (`JavaClasses.inherited`, 2026-12-13): no
+  private one -- inside one top-level class neither (JDK 25, probe `members`) --, none of package
+  access from another package; so a simple name means the class further out or imported, as
+  javac reads it. Not asked of the subset's own library, whose classes trust each other.
+  Pinned with the candidates: java-spec `a-program-of-several-files-finds-its-classes-by-package`
+  (`Under`, `Below`).
 
 ## A library from the source path (2026-11-19, k24)
 
@@ -423,6 +431,18 @@ the program's own files refused where written.** Asked for YAVI
   `Class.forName` of its name throws (`classNamedFunction`'s arm). Words: `the class X cannot
   be linked: <where its code needs it>: <why that class is missing>`; under it, `the class Y
   cannot be linked: the class X cannot be linked: ..`.
+  - **The classes declared in a refused class are classes of their own** (JDK 25, probe
+    `unlinked`;
+    2026-12-13): they link, and run until they touch the class around them. A name in one is
+    asked of the class around first, which may declare it (`lacks`, `mayDeclare`: not taken
+    from further out, nor from an import); a qualified name through the refused class means
+    them (`JavaClasses.find`); the holder generated for an annotation on one imports
+    statically through it (`staticallyImported`), and only an absent class has no annotated
+    function (`classAnnotatedFunction`). Spring Boot's `Log4J2LoggingSystem.Factory` and
+    `LogbackLoggingSystem.Factory`, services of classes that cannot be linked without their
+    logging library. Pinned: java-spec
+    `a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs` (`Guard.Made`,
+    `Holder`).
   - **Read as far as the declarations type it**: a lambda's body against its function's type
     and what a method of a gone class returns are not read (the probe's `LambdaReturn`,
     `InstanceFieldInitializer`: JDK refuses, the subset links); a local is taken as stored as
@@ -1338,7 +1358,16 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   `soft-assertions-collect-what-fails-and-the-chain-goes-on`). `Class`
   and `java.lang.reflect`'s classes answer none (`isReflection`): their members' types are the
   annotations and generic types the subset lacks, and describing them (some 120 methods of no
-  parameter, a fifth of those described) cost mustache 16 KB. Refused: the library's own classes
+  parameter, a fifth of those described) cost mustache 16 KB. **One reachability metadata
+  names answers** (`jdkRow`, 2026-12-13; an entry of the type alone, as `native-image`
+  answers a registered type's lookups: probe `Asks`, Spring Boot asks `Class`'s methods by
+  name), and **one above an answering class has its names-only line as any class has**:
+  before, `getMethod(name)` on a class of the program under `AnnotatedElement` or
+  `InvocationHandler` was refused there instead of walking past. Two lines in every Spring
+  module: spring-di +22 B, the Spring Workers +47..52 B raw (the only growth of the corpus,
+  2026-12-13). Pinned: java-spec
+  `a-program-uses-a-library-read-as-source-from-its-source-path` (`isRecord`,
+  `isRecorded`). Refused: the library's own classes
   under a JDK's package that no JDK has public (`ImmutableCollections.ListN`); a library's class:
   m03 (below).
 - **What runs (measured, decided): a member runs where the compiled program holds what it runs**
@@ -3819,6 +3848,12 @@ upper, else OPEN.
   `this::name` is exact in a generic class too, its receiver bound (else
   `PropertyView.of(this::write, ..)` in YAVI's `ObjectInputValidator.Reversible<X>` erases
   `X` to `Object`), one inherited from a generic superclass not.
+- **A reference through an expression or `super` takes a count of parameters only where a
+  method of that name does** (`takes`, `searched`; 2026-12-13): the expression is lowered once
+  for its type and what that made is dropped (as `givesNothing` lowers a lambda's body).
+  Before, every count passed, so `pick(Supplier)` beside `pick(Function)` was ambiguous for
+  `helper::one`. Pinned: java-spec `a-method-reference-is-the-lambda-calling-the-method`
+  (`picked`).
 - **A call that is an argument and fails without a target waits** (`mayNeedTarget`,
   `Late`) for its parameter's type after the inference: with several candidates, tried
   against each, the most specific by subtyping; for a variable arity parameter, against the
@@ -4102,6 +4137,31 @@ measured programs.
   (2026-11-29): the same answers and exception classes; the class name
   (`Collections$UnmodifiableMap` there) and the NPE / UOE messages differ. Pinned by
   java-spec `a-deque-an-optional-the-utilities-and-the-older-classes`.
+- **A program that sets a system property reads every property from the one object**
+  (2026-12-13; `System.setProperty` / `clearProperty` -> `rontolisp.internal.SystemProperties`,
+  `Context.setsProperty` / `propertySet`): `getProperty`, `Boolean.getBoolean`,
+  `Integer.getInteger`, `Long.getLong` go through it, and no key the program may set is
+  answered where it is compiled -- the constant keys it sets (`propertiesSet`), or every key
+  where it sets one by a computed name (`setsAnyProperty`: `setProperty("probe." + n, ..)`
+  then `Boolean.getBoolean("probe.3")` folded `false`). The first set lowers the reads again
+  (`classes.changed()`). **A program calling neither is byte-identical and keeps the folds**:
+  `getProperties().setProperty(..)` alone switches nothing (a JDK's `getProperty` would read
+  it; `deviations.md`) -- every Spring module holds `System.getProperties()`, and reading
+  through it would undo the `== null` folds of `answered`. `user.dir` and the image's key by a
+  constant keep the target's answer whatever is set. JDK 25's refusals (a null or empty key,
+  a null value) from probe `Props`. Spring Boot sets `java.awt.headless` and reads it back.
+  Pinned: java-spec `a-main-with-arguments-is-chosen-over-one-without`.
+- **`StackWalker` walks the one frame known** (2026-12-13): the `main` the program was
+  launched by, on its thread, once it is called -- no frame is kept where a program runs. The
+  entry form sets `%launched` (the thread and the class) only in a program naming the class
+  (`walksStack`, `launchedMain`), so no other program changes; a suite, another thread and a
+  static initializer of the main class walk none. Spring Boot's
+  `deduceMainApplicationClass` asks exactly that frame. A walker without
+  `RETAIN_CLASS_REFERENCE` refuses `getDeclaringClass` with a JDK's words; a stream kept past
+  its walk throws a JDK's `IllegalStateException` (probe `Walk4`). Pinned: java-spec
+  `the-class-named-as-the-file-starts-when-the-first-has-no-main`.
+- **`System.console()` is `null`** on every target, as a JDK's with no terminal on its input
+  (the JDK leg of the tests): `java.io.Console` is there to be named, and nothing makes one.
 - **`java.time.Duration`** (`java.time` is `java.base`'s, so in `LIBRARY_PACKAGES`), from the
   API documentation and a JDK 25's answers
   (a grid of 3,321 lines, a JDK 25's on the four backends). `hashCode` is
@@ -7965,6 +8025,36 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   `null` where no other code had read it first (a request with no `Accept` field made a
   no-route 404 a 500). Pinned: java-spec `static-initialization-runs-at-first-use-..`
   (`InitShown`).
+- **A class's initialization initializes the interfaces above it that declare a default
+  method** (JLS 12.4.1, 12.4.2; 2026-12-13; `defaulting`): after its superclass's, each after
+  those above itself, in the order named -- here those with an initializer to run. So does
+  what makes an instance of a class implementing one: a lambda or a method reference
+  (`lambdaInterfaces`; JDK 25, probe `InitDefault`), an anonymous class, an enum, a record,
+  a proxy. Before, Spring Boot's `Binder` met a `null` there: binding
+  `spring.config.on-not-found` threw `NullPointerException`.
+  - **A class with no initializer of its own keeps no state** (`initializationOf`): a use of
+    it -- a maker, a static method, a static field read or written from outside
+    (`initializationFor`; such a field ran nothing of the class above either) -- runs the
+    nearest lazy class's `<clinit>` from it up, then the lazy interfaces of each class under
+    that one, inline. A flagged `<clinit>` a class cost `examples/java/spring-di` +2,215 B
+    (three classes under `AnnotationFilter`, some 700 B each in the shared-steps shape);
+    inline +17 B, the two names-only lines of "Reflection over the JDK's classes"
+    included. Not the language's: after a failed initialization above, a later use names
+    the class above (`deviations.md`; probe `Alias`).
+  - **In `JavaInitOrder.decide` the interfaces a use initializes make a class lazy and stand
+    in no order before it** (`starts`, beside `needs`): as `needs` they moved eager
+    initializations (`HandlerMapping`'s to the front of the Spring Worker's
+    `%initialization`) for nothing a program can tell. A cycle through them is lazy
+    (`needsItself`).
+  - **A library's interface nothing else uses is not initialized so**: being initialized
+    below is no `use`. Marking it used lowered initializers nothing reads (micrometer's
+    `ObservationDocumentation.EMPTY`, `ObservationConvention.EMPTY`): +469 / +318 / +480 B
+    raw on the Workers of hello-mvcfn (`--optimize=closed`, Spring), rest-controller and its
+    WebMvc variant. Lost: such an initializer's side effect where no reached code reads a
+    field or calls a static method of the interface (`deviations.md`).
+  - Pinned: java-spec `static-initialization-runs-at-first-use-..` (`InitImpl` ..
+    `InitHeld`), `a-static-initialization-that-throws-..` (`FailHolder`), the proxy in
+    `a-program-uses-a-library-read-as-source-from-its-source-path` (`Counter initialized`).
 - Every static field is `(defvar |C.f| <default>)` (JLS 12.4), as is each `%done` flag, class
   object and interned string: a special without a value costs every read a test of the UNBOUND
   marker ([dynamic-special-variables.md](dynamic-special-variables.md), "A read of a special

@@ -134,6 +134,26 @@ interface JavaEmitter {
 		LispVal testChecks();
 
 		/**
+		 * Records that the program sets or clears a system property, by a constant key or
+		 * ({@code null}) a computed one: what read a property before is lowered again.
+		 */
+		void setsProperty(@Nullable String key);
+
+		/**
+		 * Whether a read of a system property is of what the program set: by a computed
+		 * key ({@code null}) where it sets any, by a constant one where it sets that key
+		 * by a constant or any by a key it computes.
+		 */
+		boolean propertySet(@Nullable String key);
+
+		/**
+		 * The class object of the class declaring the {@code main} the program was
+		 * launched by, where that {@code main} is running on the thread asking;
+		 * {@code NIL} anywhere else: the one frame a walk of the stack knows.
+		 */
+		LispVal launchedMain();
+
+		/**
 		 * A value Common Lisp hands the program where it takes a value of a type: a Lisp
 		 * list or hash table as a view of it where the type takes one, the value as it is
 		 * elsewhere.

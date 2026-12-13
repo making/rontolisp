@@ -1,0 +1,9 @@
+unset null null d false null 7
+set null 12 34 34 34 34 34 34
+flag true false
+through null o true
+clear 34 null null false
+fixed 
+false true |
+refused java.lang.NullPointerException: key can't be null | java.lang.IllegalArgumentException: key can't be empty | java.lang.NullPointerException: null | java.lang.NullPointerException: key can't be null | java.lang.IllegalArgumentException: key can't be empty | java.lang.IllegalArgumentException: key can't be empty | java.lang.NullPointerException: key can't be null
+number null d java.lang.ClassCastException: class java.lang.Integer cannot be cast to class java.lang.String (java.lang.Integer and java.lang.String are in module java.base of loader 'bootstrap')

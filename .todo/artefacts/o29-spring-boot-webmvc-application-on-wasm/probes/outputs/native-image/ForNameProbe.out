@@ -1,0 +1,10 @@
+java.util.logging.LogManager -> java.lang.ClassNotFoundException: java.util.logging.LogManager
+java.util.logging.Logger -> java.util.logging.Logger
+java.util.logging.FileHandler -> java.lang.ClassNotFoundException: java.util.logging.FileHandler
+java.util.ArrayList -> java.util.ArrayList
+java.lang.String -> java.lang.String
+java.sql.Driver -> java.lang.ClassNotFoundException: java.sql.Driver
+javax.naming.InitialContext -> java.lang.ClassNotFoundException: javax.naming.InitialContext
+ForNameProbe -> java.lang.ClassNotFoundException: ForNameProbe
+ForNameProbe$Unused -> java.lang.ClassNotFoundException: ForNameProbe$Unused
+no.such.Type -> java.lang.ClassNotFoundException: no.such.Type
