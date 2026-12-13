@@ -6,10 +6,6 @@
         { "name": "<init>", "parameterTypes": [ "java.lang.String" ] }
       ]
     },
-    { "type": { "proxy": [ "org.springframework.web.bind.annotation.RequestMapping" ] } },
-    { "type": { "proxy": [ "org.springframework.web.bind.annotation.PathVariable" ] } },
-    { "type": { "proxy": [ "org.springframework.web.bind.annotation.RequestParam" ] } },
-    { "type": { "proxy": [ "org.springframework.web.bind.annotation.ExceptionHandler" ] } },
     {
       "condition": { "typeReached": "com.example.Application" },
       "type": "org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver"

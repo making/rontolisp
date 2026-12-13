@@ -25,6 +25,7 @@ but what the probe's directory holds.
 | `LamMembers` | of a lambda's class: its names read under the interface and as an `Object`, the lambda's text, the members the class lists, its package, loader, `isSynthetic()` and array type | one class for the lambdas of an interface, named `<interface>$$Lambda`, of the program's loader, its array type what an array of the interface is; its members refused where a JDK lists the lambda's method, a constructor and `Object`'s public methods (`deviations.md`) |
 | `Listing` (`native-image/listing`) | the six member lists of `Class`, the interfaces above it, `Object`, `String` and a class and an interface of the program; a method searched as a framework searches one, through the declared methods and the interfaces' public ones | a class whose members the program does not keep declares none, as an image lists none of a type no metadata registers |
 | `Unkept` (`native-image/unkept`) | of the class of a map's `values()` and `keySet()`, of `List.of(..)`, of an unmodifiable list, of `ArrayList`, of a generic class and a record of the program: generic superclass, interfaces and type parameters, annotations, member classes, record components | member classes: none of an unregistered type; record components stay refused; generic types: see below |
+| `AnnoProxy`, `AnnoProxy2` (`native-image/annoproxy`) | `Proxy.newProxyInstance` of a list the program computes of one annotation interface, by where an annotation of it is written; of an interface that is no annotation; of two interfaces | the list of an annotation interface a file writes has a proxy class with no entry; any other computed list needs one (below) |
 | `Inherited` (`native-image/inherited`, a library `held/`) | the public members of a class no metadata names under a class or an interface that is named: the lists, and lookups by a computed name | the public methods of the classes above that answer theirs, the public fields of the classes and interfaces above (`deviations.md`) |
 
 ## `native-image` (probes under `probes/native-image`)
@@ -63,6 +64,24 @@ but what the probe's directory holds.
   out of the kept output) and declares nothing. The subset's class: one for the lambdas of
   an interface, with what both agree on and no annotation.
 
+- `AnnoProxy`, `AnnoProxy2`: with no metadata, a JDK makes every proxy asked. The image
+  makes the proxy of a computed list of ONE annotation interface of runtime retention where
+  an annotation of it is on a class the image holds (one whose annotations nothing reads,
+  an interface it implements and the class above it too), on an annotation interface, in
+  an element of such an annotation, or is the JDK's own (`Retention`, `Deprecated`,
+  `FunctionalInterface`), and where a member looked up by constants carries it (the method,
+  its parameter, a field). It throws `MissingReflectionRegistrationError` for an annotation
+  interface nothing carries, one only a class nothing names carries, one of class-file
+  retention, one only members nothing reflects over carry (a method called or not, its
+  parameter, a field, a constructor, a nested class nothing names, an interface's abstract
+  method, a record component, an enum constant, a use of a type), for an interface that is
+  no annotation, and for a list of two interfaces, annotation interfaces or not.
+  `Proxy.isProxyClass` of an annotation's class holds on both. The subset: the list of an
+  annotation interface of runtime retention whose class object the program has and that
+  some file of the program writes has a proxy class, where the program gives
+  `newProxyInstance` or `getProxyClass` a list it computes; it does not ask which element
+  carries it, so it makes some an image refuses, and refuses of those an image makes only
+  the JDK's own where no file of the program writes one.
 - `Listing`: with no metadata `getDeclaredMethods`, `getDeclaredFields`,
   `getDeclaredConstructors`, `getFields` and `getConstructors` of every type asked are
   empty (`outputs/native-image/Listing.none.out`; `Object` alone answers, registered by the
@@ -95,8 +114,9 @@ but what the probe's directory holds.
 
 `boot-probe/`: `spring-boot-starter-webmvc` 4.2.0 without Tomcat, logback, Jackson and
 SnakeYAML, the repository's `servlet-httpserver-spring-boot` for the web server, and a
-`@SpringBootApplication` class with one `@RestController`. Its metadata holds the entries
-the item's file lists as written by hand. Until the module was made the probe carried a
+`@SpringBootApplication` class with one `@RestController`. It has no metadata of its own
+since 2026-12-13 (five `proxy` entries of annotation interfaces until then; the Worker's
+size with and without them is in `.kb/java-frontend.md`, "Proxies"). Until the module was made the probe carried a
 factory of its own, which only started the server where it was made: the numbers below
 that say so were measured with it.
 

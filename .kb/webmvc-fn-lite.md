@@ -284,8 +284,8 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
      the annotation types or the controller is needed. Leaving the handler mapping to
      `DispatcherServlet.properties` needs `BeanNameUrlHandlerMapping`, `RequestMappingHandlerMapping`
      and `RouterFunctionMapping` declared too.
-  2. (fixed 2026-12-10 by five `proxy` entries: [java-frontend.md](java-frontend.md),
-     "Proxies") `Proxy.newProxyInstance`: Spring synthesizes every annotation with `@AliasFor`
+  2. (fixed 2026-12-10 by five `proxy` entries; the annotations' four need none since
+     2026-12-13: [java-frontend.md](java-frontend.md), "Proxies") `Proxy.newProxyInstance`: Spring synthesizes every annotation with `@AliasFor`
      attributes (`@RequestMapping` behind `@GetMapping`, `@PathVariable`, `@RequestParam`,
      `@ExceptionHandler`) as a JDK proxy, and wraps a generic parameter or return type
      (`Map<String, Object>`, `ResponseEntity<String>`) in a proxy of `ParameterizedType`,
@@ -372,9 +372,8 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
   native-image branch (java-frontend.md, "The native image's property").
   - **Still declared by hand** (2026-12-12, after the lookups through a helper and of a
     constant name in a computed class, java-frontend.md, "Reflection from reachability
-    metadata"): `Jdk14Logger`
-    and the 4 annotation proxies (both mains; native-image needs no entry for the proxy of an
-    annotation a kept element carries, probe niprobe3), and `Application`'s own: the 11
+    metadata"): `Jdk14Logger` (the 4 annotation proxies of both mains until 2026-12-13:
+    java-frontend.md, "Proxies"), and `Application`'s own: the 11
     classes of `DispatcherServlet.properties` and the 2 resources, under `typeReached`
     `com.example.Application` (Spring MVC's configuration makes the strategies as beans).
     Gone: the 18 classes conditioned on `WebMvcConfigurationSupport` and the 7 bean classes

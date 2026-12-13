@@ -112,6 +112,12 @@ final class JavaProxies {
 	/** What each list asked for so far has; none where no class can be written for it. */
 	private final Map<List<JavaClass>, Optional<Made>> made = new HashMap<>();
 
+	/**
+	 * What each annotation interface asked for so far has as the class of the list it
+	 * alone is ({@link #ofAnnotation}).
+	 */
+	private final Map<JavaClass, Optional<Made>> annotations = new HashMap<>();
+
 	/** The proxy classes written. */
 	private final Set<JavaClass> written = new HashSet<>();
 
@@ -140,6 +146,20 @@ final class JavaProxies {
 	 * constructor either.
 	 */
 	final Set<JavaClass> membered = new HashSet<>();
+
+	/**
+	 * Whether a call of {@code newProxyInstance} or {@code getProxyClass} gives a list
+	 * that is not written as class literals: one computed where the program runs, which
+	 * can be the list of an annotation interface ({@link #ofAnnotation}).
+	 */
+	boolean computed;
+
+	/**
+	 * Whether a program giving a computed list holds the class object of an annotation
+	 * interface whose list has a proxy class with no entry: found once the class objects
+	 * are made, so the lowering asks for the proxy classes again.
+	 */
+	boolean annotated;
 
 	JavaProxies(JavaClasses classes) {
 		this.classes = classes;
@@ -172,13 +192,39 @@ final class JavaProxies {
 			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
 		Optional<Made> known = this.made.get(interfaces);
 		if (known == null) {
-			known = Optional.ofNullable(write(List.copyOf(interfaces), types, reflected));
+			known = Optional.ofNullable(write(List.copyOf(interfaces), false, types, reflected));
 			this.made.put(List.copyOf(interfaces), known);
 		}
 		return known.orElse(null);
 	}
 
-	private @Nullable Made write(List<JavaClass> interfaces, JavaTypes types,
+	/**
+	 * The proxy class of the list an annotation interface alone is, where the program
+	 * neither writes the list nor declares it: the class a framework synthesizing an
+	 * annotation asks for by a list it computes, which GraalVM's native image has of an
+	 * annotation it keeps with no entry (measured). A program has one for each annotation
+	 * interface it could give, so the class is written to cost as little as it can: it
+	 * holds no {@code Method} of its own, each of its methods -- an element's and
+	 * {@code annotationType()}, none taking anything or letting a checked exception
+	 * through -- asking the library for the handler's answer by the interface and the
+	 * name ({@code Proxy.asked}, {@code askedString} where it answers a {@code String},
+	 * whose cast is then the library's), and it answers no member of its own for the
+	 * program asking {@code getProxyClass}.
+	 */
+	@Nullable Made ofAnnotation(JavaClass type, JavaTypes types, Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
+		Optional<Made> known = this.annotations.get(type);
+		if (known == null) {
+			known = Optional.ofNullable(write(List.of(type), true, types, reflected));
+			this.annotations.put(type, known);
+		}
+		return known.orElse(null);
+	}
+
+	/**
+	 * @param asking whether the class's methods ask the library by a name
+	 * ({@link #ofAnnotation})
+	 */
+	private @Nullable Made write(List<JavaClass> interfaces, boolean asking, JavaTypes types,
 			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
 		// what a JDK refuses of each interface, in the list's order
 		for (int index = 0; index < interfaces.size(); index++) {
@@ -252,7 +298,13 @@ final class JavaProxies {
 		String packageName = hidden == null ? PACKAGE : this.classes.packageOf(hidden);
 		String simple = "$Proxy" + this.files.size();
 		String name = packageName == null ? simple : packageName + "." + simple;
-		String text = text(packageName, simple, hidden == null, interfaces, methods, returned, defaults, types);
+		// a method taking something or letting a checked exception through, which no
+		// annotation interface a compiler accepts has, is handed as any other class's
+		boolean byName = asking && defaults.isEmpty()
+				&& methods.values()
+					.stream()
+					.allMatch(handed -> handed.parameters.isEmpty() && passed(handed.thrown, types).isEmpty());
+		String text = text(packageName, simple, hidden == null, interfaces, methods, returned, defaults, byName, types);
 		this.files.add(name.replace('.', '/') + ".java");
 		try {
 			this.classes.declareGenerated(name, simple, text);
@@ -480,8 +532,13 @@ final class JavaProxies {
 		return kept;
 	}
 
+	/**
+	 * @param byName whether each method asks the library for the handler's answer by its
+	 * interface and name, the class holding no {@code Method} ({@link #ofAnnotation})
+	 */
 	private String text(@Nullable String packageName, String simple, boolean isPublic, List<JavaClass> interfaces,
-			Map<String, Handed> methods, Map<Handed, JavaType> returned, List<Defaulted> defaults, JavaTypes types) {
+			Map<String, Handed> methods, Map<Handed, JavaType> returned, List<Defaulted> defaults, boolean byName,
+			JavaTypes types) {
 		// a class of no package is named from another one by an import alone
 		Set<String> unpackaged = new LinkedHashSet<>();
 		StringBuilder found = new StringBuilder();
@@ -492,7 +549,9 @@ final class JavaProxies {
 		ClassType error = new ClassType(this.classes.library("java.lang.Error"), List.of());
 		for (Handed handed : methods.values()) {
 			JavaClass.Method first = handed.first;
-			lookup(found, first.owner, first.name, handed.found, unpackaged);
+			if (!byName) {
+				lookup(found, first.owner, first.name, handed.found, unpackaged);
+			}
 			JavaType returns = Objects.requireNonNull(returned.get(handed));
 			List<JavaType> passed = passed(handed.thrown, types);
 			members.append("    public final ")
@@ -522,7 +581,19 @@ final class JavaProxies {
 							+ (returns instanceof Primitive primitive ? boxed(primitive) : name(returns, unpackaged))
 							+ ") ");
 			members.append(" {\n");
-			if (passed.isEmpty()) {
+			if (byName) {
+				boolean text = returns instanceof ClassType named
+						&& named.declaration().name.equals("java.lang.String");
+				members.append("        ")
+					.append(text ? "return " : answer)
+					.append(PROXY)
+					.append(text ? ".askedString(this, " : ".asked(this, ")
+					.append(name(new ClassType(first.owner, List.of()), unpackaged))
+					.append(".class, \"")
+					.append(first.name)
+					.append("\");\n");
+			}
+			else if (passed.isEmpty()) {
 				members.append("        ").append(answer).append(PROXY).append(".handed").append(call).append(";\n");
 			}
 			else {

@@ -28852,7 +28852,8 @@ standalone:
           // throws become: of a list written as constants, which needs no metadata; of lists
           // the program computes, as reachability metadata declares them -- the tree's, the
           // library's under a condition the program reaches --; of the JDK's interfaces; of an
-          // annotation interface, read as a framework reads one it synthesized; of a generic
+          // annotation interface some class carries, read as a framework reads one it
+          // synthesized, a list the program computes and no metadata declares; of a generic
           // type's interface, standing for the type as a framework wraps one
           static void proxies() throws Exception {
               List<String> seen = new java.util.ArrayList<>();
@@ -28944,7 +28945,8 @@ standalone:
                   System.out.println(ex.getMessage());
               }
               seen.clear();
-              // the JDK's interfaces
+              // the JDK's interfaces, a list the library's metadata declares under a condition
+              geo.Gate.open();
               Object jdk = java.lang.reflect.Proxy.newProxyInstance(loader, listed(Runnable.class, Comparable.class), handler);
               answer[0] = 4;
               ((Runnable) jdk).run();
@@ -28953,7 +28955,8 @@ standalone:
               // a lookup by constants reaches every body a call of the method can run
               System.out.println(compared.compareTo("x") + " " + seen + " "
                       + java.util.Collection.class.getMethod("isEmpty").invoke(seen));
-              // an annotation interface's proxy, read as a framework reads one it synthesized
+              // an annotation interface's proxy, read as a framework reads one it synthesized:
+              // its list is no entry's
               Mark written = Found.class.getAnnotation(Mark.class);
               java.lang.reflect.InvocationHandler synthesized = (proxy, method, arguments) -> switch (method.getName()) {
                   case "annotationType" -> Mark.class;
@@ -28963,7 +28966,6 @@ standalone:
                   case "toString" -> "@Mark(synthesized)";
                   default -> method.invoke(written, arguments);
               };
-              geo.Gate.open();
               Mark mark = (Mark) java.lang.reflect.Proxy.newProxyInstance(Mark.class.getClassLoader(), listed(Mark.class),
                       synthesized);
               java.util.TreeMap<String, Object> elements = new java.util.TreeMap<>();
@@ -29258,7 +29260,6 @@ standalone:
             { "type": "java.lang.String", "methods": [ { "name": "isBlank", "parameterTypes": [] } ] },
             { "type": "java.lang.Class" },
             { "type": { "proxy": [ "geo.Greeter", "tables.Main$Counter" ] } },
-            { "type": { "proxy": [ "java.lang.Runnable", "java.lang.Comparable" ] } },
             {
               "type": {
                 "proxy": [ "java.lang.reflect.ParameterizedType", "tables.Main$Provided", "java.io.Serializable" ]
@@ -29792,7 +29793,10 @@ standalone:
         {
           "reflection": [
             { "condition": { "typeReached": "geo.Gate" }, "type": "geo.Gated", "allPublicMethods": true },
-            { "condition": { "typeReached": "geo.Gate" }, "type": { "proxy": [ "geo.Mark" ] } },
+            {
+              "condition": { "typeReached": "geo.Gate" },
+              "type": { "proxy": [ "java.lang.Runnable", "java.lang.Comparable" ] }
+            },
             { "condition": { "typeReached": "geo.Never" }, "type": { "proxy": [ "geo.Greeter", "java.lang.Runnable" ] } }
           ]
         }

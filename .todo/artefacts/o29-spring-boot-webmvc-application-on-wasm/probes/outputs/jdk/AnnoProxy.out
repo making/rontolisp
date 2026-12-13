@@ -1,0 +1,20 @@
+read: 3 1 1 1 2 0
+an annotation's class is a proxy class: true
+on a class: a proxy of [OnClass] annotation instance
+on a method: a proxy of [OnMethod] annotation instance
+on a parameter: a proxy of [OnParameter] annotation instance
+on a field: a proxy of [OnField] annotation instance
+on an annotation interface: a proxy of [Meta] annotation instance
+composed: a proxy of [Composed] annotation instance
+an element's type: a proxy of [Nested] annotation instance
+its annotation: a proxy of [Nesting] annotation instance
+carried by nothing: a proxy of [Unused] annotation instance
+on a class never named: a proxy of [OnUnreached] annotation instance
+on a class never read: a proxy of [NeverRead] annotation instance
+kept in the class file: a proxy of [InClassFile] annotation instance
+the JDK's Retention: a proxy of [Retention] annotation instance
+the JDK's Deprecated: a proxy of [Deprecated] annotation instance
+the JDK's FunctionalInterface: a proxy of [FunctionalInterface] annotation instance
+an interface that is no annotation: a proxy of [Plain] instance
+an annotation and another: a proxy of [OnClass, Serializable] annotation
+two annotations: a proxy of [OnClass, OnMethod] annotation

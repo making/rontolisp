@@ -33,12 +33,11 @@ What a JDK answers on `mvn exec:exec` in `java/rest-controller`.
 ## What it needs
 
 What [`../hello-mvcfn-spring`](../hello-mvcfn-spring/README.md#what-it-needs-that-the-lite-one-does-not)
-needs, and two more: `--java-parameters`, as the project's javac has `-parameters`, since
-Spring reads the name of a parameter its annotation names none of; and the entries of the
-project's
+needs, and one more: `--java-parameters`, as the project's javac has `-parameters`, since
+Spring reads the name of a parameter its annotation names none of. The project's
 [reachability metadata](../../java/rest-controller/src/main/resources/META-INF/native-image/com.example/rest-controller/reachability-metadata.json)
-for annotated controllers: three handlers Spring's handler mapping finds a method of by name,
-and the JDK proxies of the annotations Spring synthesizes
+declares what `hello-mvcfn-spring`'s does and nothing for the annotated controller: the JDK
+proxies of the annotations Spring synthesizes need no entry
 ([Annotated controllers on Spring Framework](../../../doc/en/java/spring-mvc.md)).
 
 ## Size and start-up

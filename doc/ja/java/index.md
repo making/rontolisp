@@ -489,7 +489,12 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
   プロキシと同じです（メソッドが `throws` で宣言していないチェック例外は
   `UndeclaredThrowableException` に包まれます）。呼び出しがクラスリテラルで書いた並び
   （`new Class<?>[] { Greeter.class }`。呼び出しの引数でも、ローカル変数の初期値でも
-  かまいません）には項目が要りません。`native-image` も項目を求めない書き方です。それ以外の
+  かまいません）には項目が要りません。`native-image` も項目を求めない書き方です。
+  プログラムが計算した並びでも、実行時まで保持されるアノテーションインタフェース一つだけの並びには
+  項目が要りません。条件は、プログラムかライブラリのどこかのファイルがそのアノテーションを書いている
+  ことです。フレームワークがアノテーションを合成するときに作るプロキシがこれに当たります（Spring は
+  `@AliasFor` の属性を持つアノテーションを合成します）。`native-image` も、イメージに残る
+  アノテーションについてはこのクラスを持ちます。それ以外の
   並びを渡した呼び出しは、実行時に拒否されます（宣言すべき項目を示す
   `UnsupportedOperationException`）。JDK はどの並びからもクラスを作り、`native-image` は
   `MissingReflectionRegistrationError` で失敗します（[相違点](deviations.md#what-differs)）。

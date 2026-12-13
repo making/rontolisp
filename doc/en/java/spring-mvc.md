@@ -66,10 +66,7 @@ package that a compiled program has none of, goes through Spring's AOT engine
   in the annotation (`@PathVariable("name")`).
 - **Reachability metadata** ([Reflection from reachability
   metadata](index.md#reflection-from-reachability-metadata)), what `native-image` needs too:
-  - Commons Logging's `java.util.logging` logger and a `proxy` of each annotation with
-    `@AliasFor` attributes the controller uses, which Spring synthesizes as a JDK proxy:
-    `RequestMapping` (behind `@GetMapping` and the like), `PathVariable`, `RequestParam`,
-    `ExceptionHandler`;
+  - Commons Logging's `java.util.logging` logger;
   - with this bootstrap, which leaves `DispatcherServlet` its default strategies, the classes
     `DispatcherServlet.properties` lists and the two resources Spring reads by computed
     names, as [WebMvc.fn on Spring Framework](webmvc-fn.md#on-spring-framework-itself)
@@ -82,9 +79,12 @@ package that a compiled program has none of, goes through Spring's AOT engine
   `NoSuchMethodException` where the class has no such method).
 
   Spring wraps no generic type in a proxy, as in a native image
-  ([Deviations](deviations.md#what-differs): `org.graalvm.nativeimage.imagecode`).
+  ([Deviations](deviations.md#what-differs): `org.graalvm.nativeimage.imagecode`). The
+  annotations Spring synthesizes as JDK proxies, those with `@AliasFor` attributes
+  (`RequestMapping` behind `@GetMapping` and the like, `PathVariable`, `RequestParam`,
+  `ExceptionHandler`), need no entry either: the list of an annotation interface the
+  program writes has its proxy class.
 
-  `native-image`'s tracing agent lists the proxies of a run on a JDK.
   [`examples/java/rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller/src/main/resources)
   keeps the metadata in its `src/main/resources`, what only `Application` needs under the
   condition `"typeReached": "com.example.Application"`.

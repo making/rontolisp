@@ -1,0 +1,15 @@
+called 1 face 0 3 RED
+on a method called: a proxy annotation
+on its parameter: a proxy annotation
+on a method never called: a proxy annotation
+on its parameter: a proxy annotation
+on a field read: a proxy annotation
+on a field never read: a proxy annotation
+on a constructor called: a proxy annotation
+on a nested class nothing names: a proxy annotation
+on an interface implemented: a proxy annotation
+on its abstract method: a proxy annotation
+on the class above: a proxy annotation
+on a record component: a proxy annotation
+on an enum constant: a proxy annotation
+on a type use: a proxy annotation

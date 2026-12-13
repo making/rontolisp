@@ -11566,22 +11566,28 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<Expression> elements = written instanceof JavaSyntax.NewArray made && made.initializer() != null
 				? made.initializer().elements()
 				: written instanceof JavaSyntax.ArrayInitializer initializer ? initializer.elements() : null;
-		if (elements != null) {
-			literalList(elements);
-		}
+		literalList(elements);
 	}
 
-	/** A list of interfaces written as class literals, or none where one is not. */
-	private void literalList(List<Expression> elements) {
+	/**
+	 * A list of interfaces written as class literals; one that is not -- {@code null}
+	 * where no elements are written at all -- is computed where the program runs
+	 * ({@link JavaProxies#computed}).
+	 */
+	private void literalList(@Nullable List<Expression> elements) {
 		List<JavaClass> list = new ArrayList<>();
-		for (Expression element : elements) {
-			if (!(element instanceof JavaSyntax.ClassLiteral literal) || literal.type().dimensions() != 0) {
-				return;
+		for (Expression element : elements == null ? List.<Expression>of() : elements) {
+			if (element instanceof JavaSyntax.ClassLiteral literal && literal.type().dimensions() == 0
+					&& literalType(literal) instanceof ClassType type) {
+				list.add(type.declaration());
 			}
-			if (!(literalType(literal) instanceof ClassType type)) {
-				return;
+		}
+		if (elements == null || list.size() != elements.size()) {
+			if (!this.classes.proxies.computed) {
+				this.classes.proxies.computed = true;
+				this.classes.changed();
 			}
-			list.add(type.declaration());
+			return;
 		}
 		if (this.classes.proxies.literal.add(List.copyOf(list))) {
 			this.classes.changed();
@@ -12096,6 +12102,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		while (made.size() != before);
+		if (this.classes.proxies.computed && !this.classes.proxies.annotated
+				&& made.keySet()
+					.stream()
+					.anyMatch(each -> each instanceof ClassType held && annotationProxied(held.declaration()))) {
+			this.classes.proxies.annotated = true;
+			this.classes.changed();
+		}
 		if (this.session != null) {
 			this.jdkArms.keep(this.session.jdkArms);
 		}
@@ -14005,7 +14018,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			case 53:
 				// no list has a class in a program that writes none and declares none
-				if (this.classes.proxies.literal.isEmpty() && this.classes.metadataProxies().isEmpty()) {
+				if (this.classes.proxies.literal.isEmpty() && this.classes.metadataProxies().isEmpty()
+						&& !this.classes.proxies.annotated) {
 					return NIL;
 				}
 				asks("proxy0");
@@ -15645,6 +15659,16 @@ final class JavaLowering implements JavaEmitter.Context {
 				lists.add(list);
 			}
 		}
+		// the lists a call's class literals or an entry give; after them the list each
+		// annotation interface alone is, which a call computing its list can give
+		Set<List<JavaClass>> given = Set.copyOf(lists);
+		if (this.classes.proxies.computed) {
+			for (JavaType type : List.copyOf(making.made().keySet())) {
+				if (type instanceof ClassType held && annotationProxied(held.declaration())) {
+					lists.add(List.of(held.declaration()));
+				}
+			}
+		}
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		for (List<JavaClass> list : lists) {
 			List<LispVal> test = new ArrayList<>(List.of(cl("and"), call("eql", count, integer(list.size()))));
@@ -15654,8 +15678,9 @@ final class JavaLowering implements JavaEmitter.Context {
 					test.add(call("eq", givenArgument(RECEIVER, at), object));
 				}
 			}
-			JavaProxies.Made made = test.size() == list.size() + 2
-					? this.classes.proxies.of(list, this.types, this::reflectedBy) : null;
+			JavaProxies.Made made = test.size() != list.size() + 2 ? null
+					: given.contains(list) ? this.classes.proxies.of(list, this.types, this::reflectedBy)
+							: this.classes.proxies.ofAnnotation(list.get(0), this.types, this::reflectedBy);
 			if (made == null) {
 				continue;
 			}
@@ -15671,7 +15696,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			for (JavaClass each : list) {
 				names.add(each.binaryName);
 			}
-			if ((reachedMember(PROXY, "getProxyClass") || membered.contains(names))
+			if (((reachedMember(PROXY, "getProxyClass") && given.contains(list)) || membered.contains(names))
 					&& this.classes.proxies.membered.add(declaration)) {
 				this.classes.changed();
 			}
@@ -15685,6 +15710,20 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		arms.add(list(T, NIL));
 		return list(cl("defun"), CLASS_PROXY, list(RECEIVER, handler, count), list(arms));
+	}
+
+	/**
+	 * Whether the list of one interface has a proxy class with no entry and no class
+	 * literal: an annotation interface kept where the program runs that some file of a
+	 * class the program has writes ({@link JavaClasses#written}), so an element may carry
+	 * it. A framework synthesizing an annotation asks for the proxy of the list it
+	 * computes of the annotation's type; GraalVM's native image has that class of every
+	 * annotation it keeps for an element reflection answers, and of no other
+	 * ({@code .kb/java-frontend.md}, "Proxies").
+	 */
+	private boolean annotationProxied(JavaClass declaration) {
+		return declaration.isAnnotation && declaration.absent == null && this.classes.isRuntime(declaration)
+				&& this.classes.written(declaration);
 	}
 
 	/**
@@ -19738,6 +19777,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (method.isStatic && method.name.equals("getProxyClass") && method.owner.name.equals(PROXY)) {
 			literalProxyClass(call.arguments().subList(1, call.arguments().size()));
+		}
+		if (method.isStatic && method.owner.name.equals(PROXY) && method.name.startsWith("asked")
+				&& call.arguments().get(1) instanceof JavaSyntax.ClassLiteral literal
+				&& call.arguments().get(2) instanceof JavaSyntax.StringLiteral named) {
+			// the method the proxy class of an annotation interface hands its handler,
+			// which the library looks up by what the class gives it: the program holds it
+			// as it holds one a lookup written with those constants names
+			literalLookup(literal, "getDeclaredMethod", named.value(), List.of());
 		}
 		enumUniverse(method, resolved.returnType());
 		int caret = callCaret(pos, call.name());

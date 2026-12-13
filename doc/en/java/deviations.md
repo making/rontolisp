@@ -703,8 +703,10 @@ JDK lists none: asking is refused where the program runs.
 here.
 
 **A proxy class is written when the program is compiled**, one for a list of interfaces: a
-list a `Proxy.newProxyInstance` call writes as class literals, or one reachability metadata
-declares ([Reflection from reachability metadata](index.md#reflection-from-reachability-metadata)).
+list a `Proxy.newProxyInstance` call writes as class literals, one reachability metadata
+declares ([Reflection from reachability metadata](index.md#reflection-from-reachability-metadata)),
+or the list of one annotation interface of runtime retention that a file of the program or
+of its libraries writes an annotation of, where a call computes its list.
 Any other list is refused where the program runs (`UnsupportedOperationException` naming the
 entry to declare), after what a JDK refuses of a list: a class that is no interface, a
 sealed interface, an interface twice. A list holding a local interface is refused too
@@ -737,7 +739,13 @@ a JDK names after a class that is no box given for a primitive parameter, and th
 a `null` given for one (none here). An annotation the program reads is
 an object of a class of its own, where a JDK's is an instance of a proxy class:
 `Proxy.isProxyClass` of its class is `false` and `Proxy.getInvocationHandler` of it throws
-an `IllegalArgumentException`.
+an `IllegalArgumentException`. The proxy class of an annotation interface's list that no
+call writes and no entry declares hands its handler a `Method` it looks up at each call,
+equal to the one of the call before and not the same object, where a JDK's hands the same
+one; its own members are not answered by reflection, `Proxy.getProxyClass` called or not.
+`native-image` has that class of an annotation an element it keeps carries and of the
+JDK's own annotations; here every annotation interface a file writes has it, and one of
+the JDK's that no file writes has none.
 
 **A method handle is a member the class objects answer, used as its type says.** A lookup
 (`MethodHandles.lookup()`, with the access of the class calling it, or `publicLookup()`) finds a

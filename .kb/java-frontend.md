@@ -1712,12 +1712,13 @@ Nobody read GraalVM's or OpenJDK's sources
 ## Proxies (`java.lang.reflect.Proxy`)
 
 **Invariant: `Proxy.newProxyInstance` answers an instance of a class written where the program
-is compiled, one a list of interfaces -- a list the call writes as class literals, or one a
-`proxy` entry of the reachability metadata declares, in its order --, each method of which is
-the handler's `invoke(proxy, Method, args)`; any other list is refused by name where it runs
-(`UnsupportedOperationException` naming the entry to declare); a program reaching no
-`newProxyInstance` is byte-identical, and one reaching it with no list holds the refusal
-alone.** Written from the API specification of `Proxy`, `InvocationHandler` and
+is compiled, one a list of interfaces -- a list the call writes as class literals, one a
+`proxy` entry of the reachability metadata declares, in its order, or the list of one
+annotation interface a file writes where a call computes its list ("Decided 2026-12-13",
+below) --, each method of which is the handler's `invoke(proxy, Method, args)`; any other list
+is refused by name where it runs (`UnsupportedOperationException` naming the entry to
+declare); a program reaching no `newProxyInstance` is byte-identical, and one reaching it with
+no list holds the refusal alone.** Written from the API specification of `Proxy`, `InvocationHandler` and
 `UndeclaredThrowableException`, GraalVM's Reachability Metadata page (the entry's form) and
 the answers of JDK 25.0.5.1 and Oracle GraalVM `native-image` 25.0.5.1 to probes
 (`.todo/artefacts/o15-java-lang-reflect-proxy-from-reachability-metadata`, whose `README.md`
@@ -1780,16 +1781,44 @@ is compiled".
     before.
   - `proxy0`, `proxied0` and `handler0` fold to `NIL` in a program with no list or no proxy
     class: one asking `isProxyClass` and `getInvocationHandler` alone grew 42 B.
-- **Decided: no proxy class of an annotation interface without an entry.** Spring synthesizes
-  an annotation with `@AliasFor` attributes as a proxy of its interface; `native-image` needs
-  the entry too (Spring's AOT or the tracing agent writes it). Measured 2026-12-10 on
-  spring-di (wasm, raw / gzip -9): the first proxy class of a program +30,793 / +10,343 (every
-  handler's `invoke` becomes reachable), each further annotation interface +1,075..+3,210 /
-  +163..+771; spring-di holds 26 Spring annotation interfaces as class objects, so a class each
-  would be about 55 KB beside the first's cost in a program that makes no proxy. On a
-  `@RestController` program's closed Worker ([webmvc-fn-lite.md](webmvc-fn-lite.md),
-  "Annotated controllers"): the first +20,842 / +7,223, three more annotation interfaces
-  +9,200 / +62 together.
+- **Decided 2026-12-13 (reverses 2026-12-10): the list of one annotation interface has a proxy
+  class with no entry**, where a call of `newProxyInstance` / `getProxyClass` gives a list that
+  is not class literals (`JavaProxies.computed`, noted by `literalList`): of every annotation
+  interface of runtime retention whose class object is made and that a file writes
+  (`JavaClasses.written`), appended after the given lists in `classProxyFunction`
+  (`annotationProxied`; `JavaProxies.annotated` re-lowers a program that had no list). Spring
+  synthesizes an annotation with `@AliasFor` attributes so; a Spring program wrote one entry
+  an annotation by hand.
+  - `native-image` (probes `AnnoProxy`, `AnnoProxy2` of
+    `.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm`): the proxy of a computed
+    `[A]` needs no entry where an annotation of `A` is on a class the image holds, on an
+    annotation interface, in an element of one, on a member looked up by constants, or `A` is
+    the JDK's own; `MissingReflectionRegistrationError` for an `A` nothing carries, one only
+    members nothing reflects over carry, an interface that is no annotation, any list of two.
+    The 2026-12-10 note that it needs the entry too was wrong for these. The subset does not
+    ask which element carries `A` (spring-di: 15 of its 16 are carried the image's way), and
+    refuses one of the JDK's own that no file writes.
+  - **The class is lean** (`JavaProxies.ofAnnotation`): no `Method` field, no static
+    initializer; each method is `Proxy.asked(this, A.class, "name")` -- `askedString` for a
+    `String`, whose inlined cast is 220 B a method --, the call noted as the constant lookup it
+    stands for (`literalLookup` at a call of `asked*`), and it is never `membered`. Deviations:
+    a `Method` equal, not the same, at each call; no member by reflection. A list an entry or a
+    literal gives keeps the other class.
+  - **Cost** (wasm raw / gzip -9, against integration dd6cedc2b, the hand-written entries
+    removed): about 240 B a class in a closed Worker (136 B of it the start-up image's data).
+    The Spring Boot probe's Worker (71 classes, 5 entries before) 6,020,232 / 2,170,719 ->
+    6,031,029 / 2,174,981; `rest-controller`'s (26, 4 entries before) 3,235,690 / 1,227,658 ->
+    3,238,827 / 1,229,761; `WebMvcApplication`'s (37) 4,001,924 / 1,499,113 -> 4,005,949 /
+    1,500,041. A Spring program that had no proxy pays the first one's price, every handler's
+    `invoke` and what `isProxyClass` guards becoming reachable: spring-di 3,687,113 /
+    1,295,284 -> 3,720,671 / 1,306,400 (+33,558: Spring's synthesizing handler 11.0 KB, its
+    AOP proxy's `invoke` 6.7 KB, other handlers and guarded code 6.7 KB, `Proxy` 3.2 KB, the
+    16 classes 2.9 KB), `--optimize=size` 1,830,847 / 907,693 -> 1,846,844 / 914,847,
+    hello-mvcfn-spring's Worker (17) 2,956,273 / 1,118,120 -> 2,968,962 / 1,122,790. The
+    other 23 programs of the corpus (the Java examples and their Workers) are byte-identical.
+    Written as the other classes (a `Method` array found once, members answered where
+    `getProxyClass` is reached, which Spring reaches) the same rule cost spring-di +73,698 /
+    +17,634 and `WebMvcApplication`'s Worker +63,212 / +17,846.
 - **Spring's type wrapper** (`ParameterizedType`, `SerializableTypeWrapper$SerializableTypeProxy`,
   `Serializable`) made no proxy since 2026-12-12: `NativeDetector`'s property is answered
   (Spring "The native image's property", above). Before, it worked by its entry: +31,454 /
@@ -1804,12 +1833,13 @@ is compiled".
   hello-mvcfn (component and Worker), jdbc, the shiori, `no-wasi/Calc`.
 - **Pinned by** java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
   (`proxies()`: a literal list, lists the tree's and the library's metadata declare -- one
-  under a condition reached --, an annotation interface's and the type wrapper's shapes, what
-  a handler's answers and throws become, `getProxyClass` and the members it opens,
+  under a condition reached --, an annotation interface's with no entry and the type
+  wrapper's shapes, what a handler's answers and throws become, `getProxyClass` and the members it opens,
   `invokeDefault` of the program's and the JDK's interfaces and its refusals, on the JDK and
   four backends); `JavaClassPathCliTest#aJavaProgramCompilesItsLibrariesFromTheSourcePath`
-  (`proxy-config.json` in both forms, a list no entry declares refused by name, members an
-  entry declares, a local interface's list refused).
+  (`proxy-config.json` in both forms, a list no entry declares refused by name -- an
+  annotation interface nothing writes among them --, members an entry declares, a local
+  interface's list refused).
 - **A proxy class's own members by reflection: where the metadata entry of its list declares
   members, or the program reaches `Proxy.getProxyClass`** (`JavaProxies.membered`); then the
   constructor taking the handler and the public methods answer as a JDK's, and `Proxy`'s row

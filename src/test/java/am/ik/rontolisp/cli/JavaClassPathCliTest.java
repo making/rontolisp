@@ -445,9 +445,14 @@ class JavaClassPathCliTest {
 		// declares -- the older proxy-config.json's too, but for its entry under a
 		// condition --, any other refused naming the entry to add; the members of a proxy
 		// class an entry declares members of answer by reflection; a list holding a local
-		// interface, which no source names, is refused as such
+		// interface, which no source names, is refused as such. The list of an annotation
+		// interface needs no entry where a file writes the annotation (java-spec.yaml);
+		// of one nothing writes it is refused as any other, as native image refuses it
 		Files.writeString(root.resolve("local").resolve("Speaker.java"),
 				"package local; public interface Speaker { String speak(); }");
+		Files.writeString(root.resolve("local").resolve("Tag.java"),
+				"package local; @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)"
+						+ " public @interface Tag { }");
 		Files.writeString(
 				Files.createDirectories(root.resolve("META-INF/native-image/local/local")).resolve("proxy-config.json"),
 				"[ [ \"local.Speaker\" ] ]");
@@ -503,7 +508,7 @@ class JavaClassPathCliTest {
 				        java.lang.reflect.InvocationHandler handler = (proxy, method, arguments) -> method.getName();
 				        for (Class<?>[] list : new Class<?>[][] { { local.Speaker.class },
 				                { Comparable.class, local.Speaker.class }, { Runnable.class },
-				                { local.Speaker.class, Comparable.class } }) {
+				                { local.Speaker.class, Comparable.class }, { local.Tag.class } }) {
 				            System.out.println(tried(() -> ((local.Speaker) java.lang.reflect.Proxy
 				                .newProxyInstance(null, list, handler)).speak()));
 				        }
@@ -535,7 +540,8 @@ class JavaClassPathCliTest {
 				+ " reachability metadata declares ({\"type\": {\"proxy\": [%1$s]}} in a reflection section), is not"
 				+ " supported by the experimental Java subset";
 		String[] proxies = { "speak", "speak", undeclared.formatted("\"java.lang.Runnable\""),
-				undeclared.formatted("\"local.Speaker\", \"java.lang.Comparable\""), "speak",
+				undeclared.formatted("\"local.Speaker\", \"java.lang.Comparable\""),
+				undeclared.formatted("\"local.Tag\""), "speak",
 				"UnsupportedOperationException: a proxy class of the interfaces [\"Declared$1Shout\"], one of them local,"
 						+ " is not supported by the experimental Java subset yet" };
 		ByteArrayOutputStream told = new ByteArrayOutputStream();

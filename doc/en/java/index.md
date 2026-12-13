@@ -484,7 +484,11 @@ the metadata says).
   what the handler throws comes out as from a JDK's proxy (a checked exception no method
   declares inside an `UndeclaredThrowableException`). A list the call writes as class
   literals (`new Class<?>[] { Greeter.class }`, there or in a local variable) needs no
-  entry, as `native-image` needs none. Any other list is refused where the program asks for
+  entry, as `native-image` needs none. Nor does a list the program computes of one
+  annotation interface of runtime retention, where some file of the program or of its
+  libraries writes an annotation of it: the proxy a framework synthesizes an annotation as
+  (Spring, of an annotation with `@AliasFor` attributes), which `native-image` has of an
+  annotation it keeps. Any other list is refused where the program asks for
   it (`UnsupportedOperationException` naming the entry to declare), where a JDK makes a
   class of any list and `native-image` fails with a `MissingReflectionRegistrationError`
   ([Deviations](deviations.md#what-differs)). `native-image`'s tracing agent writes these

@@ -1,0 +1,15 @@
+called 1 face 0 3 RED
+on a method called: MissingReflectionRegistrationError
+on its parameter: MissingReflectionRegistrationError
+on a method never called: MissingReflectionRegistrationError
+on its parameter: MissingReflectionRegistrationError
+on a field read: MissingReflectionRegistrationError
+on a field never read: MissingReflectionRegistrationError
+on a constructor called: MissingReflectionRegistrationError
+on a nested class nothing names: MissingReflectionRegistrationError
+on an interface implemented: a proxy annotation
+on its abstract method: MissingReflectionRegistrationError
+on the class above: a proxy annotation
+on a record component: MissingReflectionRegistrationError
+on an enum constant: MissingReflectionRegistrationError
+on a type use: MissingReflectionRegistrationError

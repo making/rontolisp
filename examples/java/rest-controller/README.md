@@ -30,9 +30,9 @@ with javac's `-parameters` (`maven.compiler.parameters`), and the plugin with
 `--java-parameters`. What Spring finds by a name it computes where the program runs is
 declared by the reachability metadata in
 [`src/main/resources`](src/main/resources/META-INF/native-image/com.example/rest-controller/reachability-metadata.json):
-`hello-mvcfn`'s classes and resources, three handlers of Spring's handler mapping, and the JDK
-proxies of the annotations Spring synthesizes
-([Annotated controllers on Spring Framework](../../../doc/en/java/spring-mvc.md)).
+`hello-mvcfn`'s classes and resources
+([Annotated controllers on Spring Framework](../../../doc/en/java/spring-mvc.md)). The JDK
+proxies of the annotations Spring synthesizes need no entry.
 
 It is a Maven project ([`examples/java/`](../README.md)) and listens on the port of the `PORT`
 environment variable, 8080 without one:

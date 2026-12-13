@@ -27,15 +27,15 @@ which native-image needs too) under `typeReached` `com.example.Application`; `We
 reads 5 entries and no resource. Closed Worker `WebMvcApplication` 4,309,856 / 1,572,815
 (raw / gzip -9).
 
-Left: the 5 entries `WebMvcApplication` reads, then its size.
+Done (2026-12-13, `.kb/java-frontend.md` "Proxies"): the list of one annotation interface a
+file writes has a proxy class with no entry where the program computes a list; the example's
+four `proxy` entries are gone.
 
-1. **Annotation proxies** (4 entries, both mains): native-image makes the proxy of an
-   annotation a kept element carries with no entry (probe niprobe3). Rule: a proxy list of one
-   annotation interface the program's kept elements carry is prepared as a literal list is.
-   Measure what preparing every such interface costs first.
-2. **Commons Logging's `Jdk14Logger`** (1 entry): the shared repository's commons-logging
+Left: the 1 entry `WebMvcApplication` reads, then its size.
+
+1. **Commons Logging's `Jdk14Logger`** (1 entry): the shared repository's commons-logging
    entry, without its `latest` answer for an untested Spring version (+349 KB raw).
-3. **The census's cost** (+2.6 KB raw on a Spring program that never infers a destroy
+2. **The census's cost** (+2.6 KB raw on a Spring program that never infers a destroy
    method): `VfsUtils`' nine names come from `loader.loadClass(constant)` locals, a class named
    by a constant, not computed; leaving such a lookup out of the census removes most of the
    declaring classes' arms.

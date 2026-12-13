@@ -65,9 +65,7 @@ bean はすべてプログラムが登録します。コンポーネントスキ
   アノテーションに名前を書く方法もあります（`@PathVariable("name")`）。
 - **到達可能性メタデータ**（[到達可能性メタデータによるリフレクション](index.md#reflection-from-reachability-metadata)）。
   `native-image` も必要とするものです。
-  - Commons Logging の `java.util.logging` のロガーと、コントローラーが使う、`@AliasFor` の属性を持つ
-    アノテーションそれぞれの `proxy`。Spring はこれを JDK のプロキシとして合成します。`RequestMapping`
-    （`@GetMapping` などの裏にあるもの）、`PathVariable`、`RequestParam`、`ExceptionHandler` です。
+  - Commons Logging の `java.util.logging` のロガー。
   - この起動のコードでは `DispatcherServlet` が既定の戦略を使うため、`DispatcherServlet.properties` が
     挙げるクラスと、Spring が計算した名前で読む 2 つのリソース。
     [Spring Framework の上の WebMvc.fn](webmvc-fn.md#on-spring-framework-itself) と同じ宣言です。
@@ -80,8 +78,11 @@ bean はすべてプログラムが登録します。コンポーネントスキ
 
   Spring はネイティブイメージの中と同じく、総称型をプロキシで包みません
   （[言語との差異](deviations.md#what-differs)の `org.graalvm.nativeimage.imagecode`）。
+  Spring が JDK のプロキシとして合成するアノテーション（`@AliasFor` の属性を持つもの。`@GetMapping`
+  などの裏にある `RequestMapping`、`PathVariable`、`RequestParam`、`ExceptionHandler`）にも項目は
+  要りません。プログラムが書いているアノテーションインタフェースの並びには、プロキシクラスが
+  用意されるためです。
 
-  JDK での実行を `native-image` のトレースエージェントにかけると、プロキシが列挙されます。
   [`examples/java/rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller/src/main/resources)
   はメタデータを `src/main/resources` に置き、`Application` だけが必要とするものには
   `"typeReached": "com.example.Application"` の条件を付けています。

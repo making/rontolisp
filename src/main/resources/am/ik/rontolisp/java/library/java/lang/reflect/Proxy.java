@@ -190,6 +190,27 @@ public class Proxy implements java.io.Serializable {
         }
     }
 
+    // What a method of the proxy class of an annotation interface answers where the list is
+    // one a call computes: the handler's answer for the interface's method of the name,
+    // which takes nothing and is looked up where it is asked for. Such a class holds no
+    // Method, a program having one for each annotation interface it could give.
+    static Object asked(Proxy proxy, Class<?> type, String name) {
+        Method method;
+        try {
+            method = type.getDeclaredMethod(name);
+        }
+        catch (NoSuchMethodException missing) {
+            throw new IllegalStateException(missing);
+        }
+        return handed(proxy, method, null);
+    }
+
+    // asked, of a method answering a String: the cast, which a compiled program writes out
+    // in full, once for every such method
+    static String askedString(Proxy proxy, Class<?> type, String name) {
+        return (String) asked(proxy, type, name);
+    }
+
     // The handler's answer and what it throws as they are: a method of a proxy class that
     // lets checked exceptions through tells them from the others itself.
     static Object passed(Proxy proxy, Method method, Object[] args) throws Throwable {
