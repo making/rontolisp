@@ -76,7 +76,7 @@
       (char-code (char (svref ps 0) k))
       0))
 
-(defun rontolisp::%regex-p-flag (ps bit) (/= 0 (logand (svref ps 2) bit)))
+(defun rontolisp::%regex-p-flag (ps flag) (/= 0 (logand (svref ps 2) flag)))
 
 (defun rontolisp::%regex-line-end-code-p (c unix)
   "Whether the code is a line terminator: a newline alone under UNIX_LINES."
@@ -499,10 +499,10 @@
   (let ((flags (svref ps 2)) (on t))
     (loop
       (let* ((c (rontolisp::%regex-p-read ps))
-             (bit (rontolisp::%regex-flag-bit c)))
+             (flag (rontolisp::%regex-flag-bit c)))
         (cond
-         (bit
-          (setq flags (if on (logior flags bit) (logand flags (- 511 bit)))))
+         (flag
+          (setq flags (if on (logior flags flag) (logand flags (- 511 flag)))))
          ((and (= c 45) on) (setq on nil))
          ((= c 58)
           (setf (svref ps 2) flags)

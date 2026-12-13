@@ -466,11 +466,12 @@ time read after it, where the module runs, is later; and two compilations of suc
 program are not one module byte for byte.
 
 The start-up has there what a `--no-wasi` module has as it starts -- no environment
-variable, no argument -- and nothing else of a host. One that asks for more is left to the
-module, where it runs as at `size`: one that draws entropy (`Math.random()`, a
-`SecureRandom`'s draw, `UUID.randomUUID()`, a `Random` made with no seed: every instance
-would draw the same), reads a file, a socket or standard input, calls `System.exit` or a
-function of an imported WIT interface. So is one that has not ended within a minute, and
+variable, no argument, no working directory, and no file where it asks whether one is
+there, whatever the compiling machine has -- and nothing else of a host. One that asks for
+more is left to the module, where it runs as at `size`: one that draws entropy
+(`Math.random()`, a `SecureRandom`'s draw, `UUID.randomUUID()`, a `Random` made with no
+seed: every instance would draw the same), opens a file, reads a socket or standard input,
+calls `System.exit` or a function of an imported WIT interface. So is one that has not ended within a minute, and
 one that leaves an object a module cannot begin with (an open stream).
 
 The objects a start-up left are bytes of the module too, so the compiler compiles such a

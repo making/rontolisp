@@ -75,7 +75,9 @@ commands in the artefacts' `README.md`):
 
 | Compiled as | Module | Compile (wall, max RSS) | What it does |
 |---|---|---|---|
-| a Worker: `--no-wasi --host-output --optimize=closed --emit-worker-entry` | 5,772,396 B / 1,984,281 | 159 s, 3.4 GB | under node 24 the four answers are the JDK's; the instance's first request takes 1,758 ms (the whole start-up runs in the module: stop 26), the next ones 2-15 ms |
+| a Worker: `--no-wasi --host-output --optimize=closed --emit-worker-entry` | 5,772,396 B / 1,984,281 | 159 s, 3.4 GB | under node 24 the four answers are the JDK's; the instance's first request takes 1,758 ms (the whole start-up runs in the module, the one the size rule keeps), the next ones 2-15 ms |
+| the same with `-Drontolisp.startup-image=true` (the start-up run where it is compiled, 26) | 6,005,615 B / 2,163,885 | 203 s, 4.0 GB | the same answers; the first request 547-584 ms (load 3): the instance 21 ms, `_initialize` 150-172 ms, the request itself some 380 ms; the first `/hello/Spring` 22 ms |
+| the same with `spring.mvc.servlet.load-on-startup=1` in `application.properties` | 6,016,583 B / 2,169,225 | 202 s, 3.9 GB | the `DispatcherServlet` is initialized in the image: the first request 454-490 ms (`_initialize` 150-169 ms, the request some 290 ms), the first `/hello/Spring` 81-98 ms |
 | `--component` | 19,199,285 B / 4,224,604 | 232 s, 4.1 GB | under `wasmtime serve` the context is initialized (6.0 s), then every request is a 500 (stop 25) |
 | `--component --optimize=closed` (what `size` emits there) | 12,578,428 B / 3,349,361 | 211 s, 4.9 GB | the same stop |
 | a Preview 1 module | 17,786,158 B / 4,293,217 | 192 s, 4.0 GB | not run |
@@ -105,16 +107,19 @@ Where the interpreter stopped, in the order met:
 | 21 | the proxy of an annotation interface (`ConfigurationProperties`, `RequestMapping`, `PathVariable`, `RequestParam`, `ExceptionHandler`) | open, o27's item 1; the probe writes the five entries |
 | 22, 23, 24 | the members and the generic types of a class the program does not keep: `getMethods()` of an interface above `Class` (`ReflectionUtils.findMethod`), the generic interfaces of a `LinkedHashMap.values()`'s class, a computed name looked up in `NullBean` | fixed: such a class answers as a type no metadata registers does in an image (`.kb/java-frontend.md`, "Reflection from reachability metadata") |
 | 25 | a component (threads taking turns): `a thread waiting inside a method the run time calls` once the context is initialized, under `DefaultSingletonBeanRegistry.getSingleton` -> `createBean` -> `obtainFromSupplier` -> `BeanInstanceSupplier.get` -> `ThrowingBiFunction.apply` (the frames named with `-Drontolisp.wasm.debug-func-sizes=true`) | open: which bean and which wait is not found yet |
-| 26 | the Worker's start-up is not run where it is compiled: Spring Boot registers a shutdown hook, so the entry form is `%java-thread-ending`, which `StartupImage.isJavaEntry` does not take (`declined: no Java entry form`). Measured with a scratch overlay of `StartupImage` that takes the ending entry and lets the host answer: the program names `*default-pathname-defaults*`, and the start-up calls two built-ins not on the list, `%file-stat` 74 times (`application.yaml`, `.yml`, `.xml`, `.properties` under each configuration location) and `%host-getcwd` 17 times; nothing else, and the image is made (18 s of start-up on the interpreter, 2,511 functions dropped, 667,833 B of image) | open: the two built-ins answered as a `--no-wasi` module answers them (`.kb/wasm-export-no-wasi.md`: `path_open` is `ENOENT`) |
+| 26 | the Worker's start-up was not run where it is compiled: Spring Boot registers a shutdown hook (the entry form is `%java-thread-ending`), asks 74 times whether a file is there (`application.yaml`, `.yml`, `.xml`, `.properties` under each configuration location) and 17 times for the working directory, and resolving a `java.net.URI` kept `*default-pathname-defaults*` through a variable of `uri.lisp` named as a prelude function | fixed: `.kb/startup-image.md`, "The run" (the ending entry, the two answers of a `--no-wasi` module, the trap of the name) |
 | 27 | the JVM: `method _top$21: method code exceeds the JVM's 65535-byte limit: 78214`, which form is not looked up yet (`.kb/jvm-method-size-limits.md`: one call of thousands of small arguments is what no cut reaches, and the class objects' vector was 50.5 KB in `rest-controller`'s `WebMvcApplication`) | open |
 
 Next, in this order (each measured first):
 
-1. The Worker's start-up run where it is compiled (26): the first request is where a user
-   of the Worker waits, 1.8 s against the 0.25 s of a Spring Worker with no Spring Boot.
-   The ending entry first (`.kb/startup-image.md`), then each thing the start-up asks its
-   host, in the order `-Drontolisp.startup-image.debug=true` names them. Then the
-   component's wait (25) and the JVM's form (27).
+1. The Worker's first request, 0.55 s with the start-up run where it is compiled against
+   the 0.25 s of a Spring Worker with no Spring Boot: a profile by function of the 0.16 s
+   of `_initialize` (65,840 objects of the image, 667 KB) and of the 0.38 s of the request
+   itself (the `DispatcherServlet`'s initialization is 0.1 s of it: step 2's factory may
+   initialize its servlets where it starts, whatever `loadOnStartup` says -- the servlet
+   specification leaves a negative value to the container -- so that the image holds it
+   with no property of the user's). Then the component's wait (25) and the JVM's form
+   (27).
 2. The annotation proxies with no entry (21; o27's item 1 has the rule and the probe): the
    five entries go, and the four of `examples/java/rest-controller`.
 3. Step 2: the factory and its auto-configuration as a module beside `servlet-httpserver`

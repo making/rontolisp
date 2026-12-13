@@ -131,7 +131,12 @@ each timed with `/usr/bin/time` and the module deflated with `gzip -9 -n`:
   to the `worker` function the generated `worker.js` exports and calls its `fetch` with one
   `Request` a path, timing each: `GET /` 200 `Hello World!` in 1,758 ms, `/hello/Spring`
   15 ms, `/hello/Spring?greeting=Hi` 3 ms, `/nope` 404 7 ms, `/` again 2 ms. Status and
-  body are the JDK's;
+  body are the JDK's. With `-Drontolisp.startup-image=true` the module is the one whose
+  start-up ran where it was compiled (the larger one, which the size rule does not keep):
+  `GET /` in 547-584 ms over five runs, of which the script tells the instance's creation
+  (21 ms) and its `_initialize` (150-172 ms) by wrapping `WebAssembly.Instance`; with
+  `spring.mvc.servlet.load-on-startup=1` added to the probe's `application.properties`,
+  454-490 ms and the first `/hello/Spring` 81-98 ms against 22;
 - the component: `--component -o boot.component.wasm`, also with `--optimize=closed`;
   served with `wasmtime serve --addr 127.0.0.1:<free port> -S cli=y -W
   gc=y,exceptions=y,function-references=y`, and its stop's frames named from a compile with

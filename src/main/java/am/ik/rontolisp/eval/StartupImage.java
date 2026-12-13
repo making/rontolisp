@@ -325,9 +325,17 @@ public final class StartupImage {
 
 	// --- the forms ---------------------------------------------------------------------
 
+	/**
+	 * Whether a form is the entry of a lowered Java program that starts threads or
+	 * serves: {@code %java-thread-main}, or {@code %java-thread-ending} where the program
+	 * registered something for its end -- which the run time calls there unless the
+	 * program serves, so the hooks of a server run where it is compiled no more than they
+	 * do in its module.
+	 */
 	private static boolean isJavaEntry(LispVal form) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
-				&& (RONTOLISP + "%JAVA-THREAD-MAIN").equals(head.name());
+				&& ((RONTOLISP + "%JAVA-THREAD-MAIN").equals(head.name())
+						|| (RONTOLISP + "%JAVA-THREAD-ENDING").equals(head.name()));
 	}
 
 	private static String head(LispVal form) {
@@ -455,6 +463,11 @@ public final class StartupImage {
 			answer(LispNames.HOST_GETENV, LispNil.INSTANCE);
 			answer(LispNames.HOST_ENVIRON, LispNil.INSTANCE);
 			answer(LispNames.HOST_ARGV, LispNil.INSTANCE);
+			// Nor a file system: no working directory, and nothing is there where a path
+			// is asked for, whatever the machine compiling has there -- the module's own
+			// bodies (WasmLispCompiler: nil, and the fixnum of nothing there).
+			answer(LispNames.HOST_GETCWD, LispNil.INSTANCE);
+			answer(LispNames.FILE_STAT_INTERNAL, new LispInteger(1));
 			// Its clock is the epoch nanoseconds its host set before the start-up, which
 			// moves only when the host moves it: here the build machine's, at one reading
 			// for the whole run, and a later reading where the module runs is later.

@@ -1,12 +1,30 @@
 // first-request.mjs DIR [PATH...]: the Worker of DIR (worker.wasm, worker.js) in this node
 // process: the module compiled, then each path fetched once and "/" again, with the time
-// each took. The first fetch makes the instance, as the first request of an isolate does.
+// each took. The first fetch makes the instance, as the first request of an isolate does:
+// the time of the instance's creation and of its _initialize are told apart from it.
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
 const dir = path.resolve(process.argv[2]);
 const paths = process.argv.length > 3 ? process.argv.slice(3) : ['/', '/hello/Spring', '/hello/Spring?greeting=Hi', '/nope', '/'];
+const Instance = WebAssembly.Instance;
+WebAssembly.Instance = function (module, imports) {
+  const s = performance.now();
+  const instance = new Instance(module, imports);
+  console.log(`instance in ${(performance.now() - s).toFixed(1)} ms`);
+  const initialize = instance.exports._initialize;
+  return {
+    exports: {
+      ...instance.exports,
+      _initialize: () => {
+        const t = performance.now();
+        initialize();
+        console.log(`_initialize in ${(performance.now() - t).toFixed(1)} ms`);
+      },
+    },
+  };
+};
 const { worker } = await import(pathToFileURL(path.join(dir, 'worker.js')).href);
 const bytes = await readFile(path.join(dir, 'worker.wasm'));
 const c0 = performance.now();

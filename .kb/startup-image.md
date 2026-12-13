@@ -1,6 +1,7 @@
 # A Java program's start-up run where it is compiled (`eval/StartupImage`, 2026-12-10)
 
-**Invariant: a lowered Java program with a `%java-thread-main` entry, compiled to a `--no-wasi`
+**Invariant: a lowered Java program with a `%java-thread-main` entry (or the
+`%java-thread-ending` one of a program registering something for its end), compiled to a `--no-wasi`
 core module at `--optimize=closed` (`Features.ONE_THREAD`), has its top-level forms, static
 initialization and `main` run in the interpreter at the end of `CompileFrontend.expand` (after the
 pruner, before the exit splice), and the module starts from the heap they left: the definitions,
@@ -22,8 +23,17 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   the two differ: `mutex-acquire`/`mutex-release` are nothing (both wasm backends compile them
   so; the interpreter's own refuse a release on another Java thread); `%host-getenv`,
   `%host-environ` and `%host-argv` answer nothing (a `--no-wasi` module's `environ_sizes_get`
-  and `args_sizes_get` stubs report none). Output goes to two recorders
-  (`Environment.recordProcessError` for handle 2).
+  and `args_sizes_get` stubs report none); `%host-getcwd` answers nil and `%file-stat` the
+  fixnum 1, "nothing is there", whatever the compiling machine has (the module's bodies:
+  `WasmEmitHelper.buildNilBody`, `WasmIoRuntimeBuilder.buildNothingThereBody`) -- Spring Boot's
+  start-up asks 74 times whether a file is there (its configuration's locations) and 17 times
+  for the working directory, and nothing else of a host (2026-12-13). Opening a file still ends
+  the run. Output goes to two recorders (`Environment.recordProcessError` for handle 2).
+- **What a program registered for its end runs as in its module**: the entry form of a program
+  with a shutdown hook is `%java-thread-ending`, whose end the run time calls unless the program
+  serves (java.lisp, one thread), so a server's hooks run neither here nor in its module and
+  another program's run here, their output replayed. Spring Boot registers one in every
+  application. Test: `StartupImageTest`, the clock's test.
 - **The built-ins are an allowlist, fail-closed (`StartupBuiltins.SAME`)**: of the interpreter's
   718 built-in functions the run may call 320 (and the `%CHECK-KEYWORDS-` checks); every other is
   replaced before the run by one that ends it. A built-in is on the list when it reads its
@@ -46,7 +56,12 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `StartupBuiltins.NATIVE`), and has globals of its own a program may read without a call
   (`*default-pathname-defaults*`, `*random-state*`, ..). A program naming one of the first, or a
   global the interpreter bound before the run that is not in `StartupBuiltins.VARIABLES`, is
-  declined before it runs.
+  declined before it runs. **Trap**: the prelude keeps a function a program names in any
+  position, so a variable of a Lisp library named as one keeps it and the globals it reads:
+  `uri.lisp`'s local `directory` kept the pathname functions and `*default-pathname-defaults*`
+  in every program resolving a `java.net.URI`, which declined each such start-up (and cost
+  http-client 181 B). `JavaLoweringTest#theLoweringTable` reads the bound names of `java.lisp`
+  and of the libraries it calls (`uri`, `regex`, `unicode-normalization`, `localtime`).
 - **The clock is the build machine's (decided by the user, 2026-12-08)**: `%nano-time` and
   `%unix-nano-time` answer one reading of its epoch clock for the whole run -- the `--no-wasi`
   clock is the epoch nanoseconds its host set before the call and does not move inside

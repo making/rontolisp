@@ -168,18 +168,18 @@
    a/b). A .. with no segment of its own before it stays where it is
    (/a/../../g is /../g, where the RFC answers /g). The result ends in a slash
    when the input's last step was one, a ., or a .. that removed a segment."
-  (let ((kept nil) (directory nil) (from 0) (n (length path)))
+  (let ((kept nil) (trailing nil) (from 0) (n (length path)))
     (loop
       (let* ((slash (or (position #\/ path :start from) n))
              (segment (subseq path from slash)))
         (cond
-         ((or (string= segment "") (string= segment ".")) (setq directory t))
+         ((or (string= segment "") (string= segment ".")) (setq trailing t))
          ((and (string= segment "..") kept (not (string= (car kept) "..")))
           (setq kept (cdr kept))
-          (setq directory t))
+          (setq trailing t))
          (t
           (setq kept (cons segment kept))
-          (setq directory nil)))
+          (setq trailing nil)))
         (if (>= slash n) (return nil))
         (setq from (+ slash 1))))
     (let ((out (make-string-output-stream)))
@@ -189,7 +189,7 @@
         (if (null kept) (return nil))
         (write-string (car kept) out)
         (setq kept (cdr kept))
-        (if (or kept directory) (write-char #\/ out)))
+        (if (or kept trailing) (write-char #\/ out)))
       (get-output-stream-string out))))
 
 (defun rontolisp::%uri-resolve (base location)

@@ -378,6 +378,24 @@ class StartupImageTest {
 		assertThat(made.evaluate(outcome.program(), outcome.program().size() - 1)).isNull();
 		assertThat(made.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
 				seconds -> assertThat(seconds.value()).isBetween(before, after));
+		// a start-up registering something for the program's end has another entry form,
+		// and what it registered does not run while the program serves; one asking
+		// whether a file is there, or for the working directory, is answered what its
+		// module answers -- nothing is there, no directory -- whatever the machine
+		// compiling it has (the pom.xml of the directory this test runs in)
+		CompileFrontendAccess.Program ending = closedReactor(dir, "Ending",
+				HEAP.replace("class Heap", "class Ending")
+					.replace("identity = System.identityHashCode(KEYS[0]);",
+							"Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println(\"ended\")));"
+									+ " identity = (new java.io.File(\"pom.xml\").exists() ? 1 : 2)"
+									+ " + (System.getProperty(\"user.dir\") == null ? 10 : 20);"));
+		StartupImage.Outcome hooked = StartupImage.apply(ending.forms(), ending.features());
+		assertThat(hooked.declined()).isNull();
+		StartupImage.Run ended = new StartupImage.Run(ending.features());
+		assertThat(ended.evaluate(hooked.program(), hooked.program().size() - 1)).isNull();
+		assertThat(ended.valueOf(new LispSymbol("Ending.identity"))).isInstanceOfSatisfying(LispInteger.class,
+				answered -> assertThat(answered.value()).isEqualTo(12));
+		assertThat(ended.written()).doesNotContain("ended");
 		CompileFrontendAccess.Program entropy = closedReactor(dir, "Entropy",
 				HEAP.replace("class Heap", "class Entropy")
 					.replace("identity = System.identityHashCode(KEYS[0]);", "identity = (int) (Math.random() * 8);"));

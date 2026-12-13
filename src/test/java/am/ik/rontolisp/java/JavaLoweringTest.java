@@ -21,6 +21,10 @@ import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.eval.ExitLibrary;
 import am.ik.rontolisp.eval.JavaLibrary;
 import am.ik.rontolisp.eval.LispPreludeLibrary;
+import am.ik.rontolisp.eval.LocalTimeLibrary;
+import am.ik.rontolisp.eval.RegexLibrary;
+import am.ik.rontolisp.eval.UnicodeNormalizationLibrary;
+import am.ik.rontolisp.eval.UriLibrary;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReadException;
 import org.jspecify.annotations.Nullable;
@@ -372,12 +376,20 @@ class JavaLoweringTest {
 		assertThat(runtimeLibrary()).as("java.lisp's %java-unicode-digit").contains("\"" + decimalZeros() + "\"");
 		// the prelude keeps a function a program names in any position, so a variable or
 		// a slot of java.lisp named as one keeps it in every program reaching the
-		// definition: `describe` kept 10 KB of wasm in each program that throws
-		List<String> bound = new ArrayList<>();
-		for (LispVal form : JavaLibrary.everyVariantForms()) {
-			bound(form, bound);
-		}
-		assertThat(bound).isNotEmpty().noneMatch(LispPreludeLibrary::isPreludeFunction);
+		// definition: `describe` kept 10 KB of wasm in each program that throws. So of
+		// the libraries java.lisp calls for a class of java.net, java.util.regex,
+		// java.text or java.time: a `directory` of the URIs' kept the pathname functions,
+		// and with them the default pathname, in every program resolving a URI
+		Map<String, List<LispVal>> libraries = Map.of("java.lisp", JavaLibrary.everyVariantForms(), "uri.lisp",
+				UriLibrary.forms(), "regex.lisp", RegexLibrary.forms(), "unicode-normalization.lisp",
+				UnicodeNormalizationLibrary.forms(), "localtime.lisp", LocalTimeLibrary.forms());
+		libraries.forEach((library, forms) -> {
+			List<String> bound = new ArrayList<>();
+			for (LispVal form : forms) {
+				bound(form, bound);
+			}
+			assertThat(bound).as(library).isNotEmpty().noneMatch(LispPreludeLibrary::isPreludeFunction);
+		});
 		// no time passes within a reactor's call: its variant alone names no sleep -- but
 		// where its host waits for it (--host-timer), whose timer the sleep is and where
 		// a request's call idles, the next request's to ring, and what the threads have
