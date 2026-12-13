@@ -1029,6 +1029,13 @@ observed).
     configuration class`: `process-aot` writes its CGLIB subclass as a class file alone.
     Spring Boot's handling of the failure then stops at `Thread.getThreadGroup()`, so the
     last line names that and not the cause, which is logged above it.
+  - The other two targets, by hand (no test runs them). The JVM backend's output: 6:02 min,
+    7-9 GB, 42,156,170 B of classes in 38 files; ready in 4.1-4.3 s, the nine answers the
+    JDK's (the table of its 5,686 class objects is past a method: `.kb/jvm-method-size-limits.md`).
+    A plain Preview 1 module (18,301,599 B, gzip -9 4,354,660; 3:35 min) initializes the
+    context, then the server's start fails as every served program's does there (`a
+    Preview 1 .wasm cannot listen`), under Spring Boot's `Failed to start bean
+    'webServerStartStop'`.
 
 ## Tests
 
