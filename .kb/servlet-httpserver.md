@@ -1002,7 +1002,8 @@ observed).
   534 s): Spring Boot's own `process-aot`, whose `generatedSources` the `wasm` goal reads
   (`ProcessAotMojo.generated`; the metadata and the classes that goal copies into
   `target/classes` itself), then two `wasm` executions. 7:02 min, 6.0 GB (the component
-  3:32, the Worker 3:26; load 4-6).
+  3:32, the Worker 3:26; load 4-6); with Maven's JVM held to a hosted runner's
+  (`MAVEN_OPTS="-Xmx4g -XX:ActiveProcessorCount=4"`) 8:23 min, 4.0 GB.
   - **Trap: `process-aot` writes every file again on every build, each byte for byte as it
     was** (69 of the 72 files of `target/classes`, the 50 sources). By their times a build
     that changed nothing compiled both modules again; `WasmProgram` compares a digest of

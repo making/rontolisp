@@ -636,6 +636,14 @@ top, whose directory rule then answers (`../top.txt` found).
     URI `URI is not absolute`. The checks are ASCII: `Character.isLetter` /
     `toLowerCase` pull the Unicode tables, 56 KB of wasm for a program asking one
     resource's URL.
+  - **Trap: a module's bytes name where it was compiled** (measured 2026-12-13, o38): the
+    table's places, the files a constant name finds and the messages of the statements
+    that throw where they run hold the roots' absolute paths -- the Spring Boot example's
+    Worker 64 of them (5,413 B of directories), `rest-controller`'s `WebMvcApplication`
+    Worker 27 (1,978 B). The example built again with 37 of the Worker's paths 14
+    characters longer (the jars found in another local repository): the Worker +342 B,
+    the component +848 B. A size compared across machines or local repositories differs
+    by that much before anything else does.
 - **A member class as a bundle** (`app.Outer$Texts`), probed: a public static one with a
   public constructor of no parameters; a non-public or inner one skipped, `app.Outer.Texts`
   none.
