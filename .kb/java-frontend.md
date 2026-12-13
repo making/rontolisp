@@ -636,7 +636,7 @@ top, whose directory rule then answers (`../top.txt` found).
     URI `URI is not absolute`. The checks are ASCII: `Character.isLetter` /
     `toLowerCase` pull the Unicode tables, 56 KB of wasm for a program asking one
     resource's URL.
-  - **Trap: a module's bytes name where it was compiled** (measured 2026-12-13, o38): the
+  - **Trap: a module's bytes name where it was compiled** (measured 2026-12-13, o13): the
     table's places, the files a constant name finds and the messages of the statements
     that throw where they run hold the roots' absolute paths -- the Spring Boot example's
     Worker 64 of them (5,413 B of directories), `rest-controller`'s `WebMvcApplication`
