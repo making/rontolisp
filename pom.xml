@@ -34,6 +34,11 @@
 		     pair older than its sources is rebuilt under the defaults too. -->
 		<rontolisp.native.build>false</rontolisp.native.build>
 		<rontolisp.native.required>false</rontolisp.native.required>
+		<!-- The native binary's collector and the share of the machine's memory its heap may
+		     grow to: the serial collector's 80% where G1 is not built (macOS); the
+		     native-g1 profile below (.kb/startup-image.md, Cost). -->
+		<rontolisp.native.gc>serial</rontolisp.native.gc>
+		<rontolisp.native.heap>MaximumHeapSizePercent=80</rontolisp.native.heap>
 		<!-- Publish target. The publish-via-kagami profile overrides these when
 		     KAGAMI_URL is set, so CI publishes through Kagami and waits for the
 		     actual publish there. -->
@@ -615,11 +620,30 @@ gitBranch=${git.branch}
 									 fetched through this flag: without it the image refuses the
 									 construction. The web profile's Web Image takes none. -->
 								<buildArg>--enable-url-protocols=http,https,jar</buildArg>
+								<buildArg>--gc=${rontolisp.native.gc}</buildArg>
+								<buildArg>-R:${rontolisp.native.heap}</buildArg>
 							</buildArgs>
 						</configuration>
 					</plugin>
 				</plugins>
 			</build>
+		</profile>
+		<!-- The native binary's collector on Linux, where the Oracle GraalVM -Pnative needs
+		     builds G1: a Spring compile a quarter shorter than under the serial collector,
+		     the binary 51 MB larger, an allocating interpreted loop's RSS about twice. Its
+		     heap may grow to 80% of the memory, as the serial collector's
+		     (.kb/startup-image.md, Cost). -P!native-g1 builds the serial collector's. -->
+		<profile>
+			<id>native-g1</id>
+			<activation>
+				<os>
+					<name>Linux</name>
+				</os>
+			</activation>
+			<properties>
+				<rontolisp.native.gc>G1</rontolisp.native.gc>
+				<rontolisp.native.heap>MaxRAMPercentage=80</rontolisp.native.heap>
+			</properties>
 		</profile>
 		<!--
 			Build the browser playground: compile src/web/java (RontoPlayground)

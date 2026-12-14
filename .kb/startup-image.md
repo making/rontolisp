@@ -235,14 +235,26 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     29 -> 24 (27). The binary's other runs: hello 45 MB and an allocating interpreted loop
     11.5 s at 94 MB both, an interpreted server 104 -> 105 MB after 3,000 requests, a compile
     of hello to wasm 0.33 s at 129 MB -> 0.30 s at 206, a Java hello closed 0.76 s at 175 MB
-    -> 0.63 s at 307. Not taken: G1 (`--gc=G1`, Oracle GraalVM on Linux only;
-    `@EnableWebMvc` 146 s at 9.6 GB, the binary 245 MB against 194, every other run's RSS
-    up: hello 45 -> 61 MB, the loop 94 -> 350, the server 104 -> 191); `-O3` (277 MB, 177 s
-    against 174 at the floor); `--pgo-instrument` does not build (GraalVM 25.0.5.1:
-    `GraalError: mismatched definition`).
-    **`@EnableWebMvc` keeps the program as it came** (4,313,863 B against 4,367,223 with the
-    start-up run here): its start-up run, fold and second backend are spent for nothing, and
-    a fold past its budget leaves its bytes as they are.
+    -> 0.63 s at 307.
+    **The binary collects with G1 on Linux** (`--gc=G1`, Oracle GraalVM, Linux only: the
+    `native-g1` profile, its heap up to 80% of the memory as the serial collector's,
+    `-R:MaxRAMPercentage=80`). Measured 2026-12-14 (64 cores; the modules the same bytes):
+    `@EnableWebMvc` 151 -> 114 s side by side (three at once, load 8-20); five at once (three
+    binaries and two JVMs) 152-156 s at load 10-19 -> 123-125 s at load 6-14; at
+    `-XX:MaxRAM=` 8 and 16 GB 115-116 s at 2.5-3.1 GB RSS (the serial collector at 8 GB 161
+    s). The floor is the serial collector's: G1 127 s with it, 122 without; serial 192 s
+    without. Costs: the binary 245 MB against 194; hello 0.02 -> 0.03 s, 45 -> 60 MB; an
+    allocating interpreted loop 25 s either, 94 -> 185 MB at 16 GB (347 MB at 251 GB: G1's
+    first heap is 0.2% of the memory); hello to wasm 0.32 -> 0.35 s; a Java hello closed
+    0.81 -> 0.89 s. It overturns the 2026-12-11 measurement (146 s at 9.6 GB, no gain).
+    Not taken: `-O3` (141 against 151 s side by side, the binary 278 MB);
+    `--pgo-instrument` does not build (GraalVM 25.0.5.1: `GraalError: mismatched
+    definition`); `-XX:MaxHeapFree=` 1 and 4 GB and `-Xmn4g -Xms6g` (138-147 s either side).
+    **`@EnableWebMvc` keeps the start-up run here** (2026-12-14: 3,993,074 B, 1,495,182
+    deflated, against 4,023,164 and 1,466,573 as it came), as `rest-controller` does
+    (3,208,071 against 3,285,308): the backend of the program as it came is the one spent for
+    nothing, beside the other -- not run (`-Drontolisp.startup-image=true`) the JVM's compile
+    is 150 s against 148 at load 18-27, 545 CPU seconds against 661.
     **The Java front end is seven lowerings of the whole program** on `@EnableWebMvc` (2-9 s
     each on a JVM, 40 s): a lowering runs again while one declares a class or finds one made
     (1,191, 1,843, 2,715, 306, 131, 15 and 0 such changes); the last three find 146 in 15 s.

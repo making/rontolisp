@@ -81,9 +81,12 @@ Build a native executable yourself using GraalVM:
 ```
 
 This produces `target/rontolisp`, a standalone native binary with instant startup.
+On Linux its heap is collected by G1, elsewhere by the serial collector; either lets the
+heap grow to 80% of the machine's memory. `'-P!native-g1'` builds the serial one on Linux
+too.
 
 **Requirements:**
-- GraalVM 25+ (with `native-image` tool)
+- Oracle GraalVM 25+ (with `native-image` tool)
 - For [`--native`](../compiling/native.md): Rust 1.97+ (`cargo` on `PATH` or in
   `~/.cargo/bin`), and on Linux the Rust target `<arch>-unknown-linux-musl`, which
   the build adds through `rustup` when it is missing. The build compiles the

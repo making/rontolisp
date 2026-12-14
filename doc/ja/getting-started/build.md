@@ -81,9 +81,12 @@ GraalVM を使ってネイティブ実行ファイルを自分でビルドしま
 ```
 
 これにより、即座に起動するスタンドアロンのネイティブバイナリ `target/rontolisp` が生成されます。
+そのヒープを回収するのは Linux では G1、それ以外ではシリアルコレクタで、どちらもヒープは
+マシンのメモリの 80% まで伸びます。Linux でもシリアルのものを作るには `'-P!native-g1'` を
+付けます。
 
 **要件:**
-- GraalVM 25 以降（`native-image` ツールを含む）
+- Oracle GraalVM 25 以降（`native-image` ツールを含む）
 - [`--native`](../compiling/native.md) には Rust 1.97 以降(`PATH` 上か `~/.cargo/bin` の
   `cargo`)と、Linux では Rust のターゲット `<arch>-unknown-linux-musl`(なければビルドが
   `rustup` で追加します)。ビルドがプリコンパイラをバイナリに組み込みます。
