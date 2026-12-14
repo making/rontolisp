@@ -1063,7 +1063,14 @@ observed).
   (`ProcessAotMojo.generated`; the metadata and the classes that goal copies into
   `target/classes` itself), then two `wasm` executions. 7:02 min, 6.0 GB (the component
   3:32, the Worker 3:26; load 4-6); with Maven's JVM held to a hosted runner's
-  (`MAVEN_OPTS="-Xmx4g -XX:ActiveProcessorCount=4"`) 8:23 min, 4.0 GB.
+  (`MAVEN_OPTS="-Xmx4g -XX:ActiveProcessorCount=4"`) 8:23 min, 4.0 GB. With Jackson and
+  logback (2026-12-14, 64 cores, load 4): 11:33 min, 6.8 GB RSS (`process-aot` 4 s, the
+  component 5:55, the Worker 5:29; the heap after a GC at most 3.6 / 3.2 GB). Of the Worker's,
+  the Java front end 142 s (ten lowering passes, the kept one 11 s:
+  [java-frontend.md](java-frontend.md), "The lowering's passes"), the expansion 116 s (the
+  start-up image 83), the backend two attempts of 55 and 78 s (the member table
+  `%class-members%placed%rest%2` over the 256 KiB bound, outlined by the second); the
+  component's alike. Parsing is 3 s (5,798 files).
   - **Trap: `process-aot` writes every file again on every build, each byte for byte as it
     was** (69 of the 72 files of `target/classes`, the 50 sources). By their times a build
     that changed nothing compiled both modules again; `WasmProgram` compares a digest of

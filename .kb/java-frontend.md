@@ -3939,6 +3939,31 @@ JDK in the front end's semantics, the library and the host.
   (`early`) but for a field's store and the instance around. A `final` local with a
   constant initializer is a constant variable (`while (DONE)`, a `case` label).
 
+## The lowering's passes (2026-12-15)
+
+**Invariant: a pass's forms are kept only when the class table did not change during it**
+(`JavaLowering.lower`, `JavaClasses.version()`); any other pass is lowered again from the start
+with what the earlier ones learned: a class registered from the source path, a class of the
+library made (`makes`: the bodies a call can run), a lambda's target or placement, a capture.
+
+- **Measured** (the Spring Boot example, `mvn package`, 64 cores): the component and the
+  Worker each take ten passes, 138-139 of the Java front end's 142 s; the kept pass is
+  11-12 s. Methods lowered by pass: 2,757, 21,158, 31,768, 38,536, 39,427, 39,747, 42,629,
+  43,549, 43,736, 43,746. What changed, by count: pass 1 5,052 classes registered and 518
+  made; pass 2 2,846 made, 2,283 registered; pass 3 1,391 / 1,252; pass 4 530 / 410; then
+  tens, lambda placements last. Each pass's time, the code unchanged: JFR's method tracing,
+  `-XX:StartFlightRecording:method-trace=am.ik.rontolisp.java.JavaLowering::program` in
+  `MAVEN_OPTS`; what changed, by site: a local counter in `JavaClasses.changed()` and its
+  `version++`, by caller.
+- **Why the reach grows by passes**: a call over a supertype reaches the bodies of the classes
+  made so far (`bodies`); a class made later in the pass is reached at that call by the next
+  pass. The lever, not measured: when a class is made, reach what it implements for the calls
+  the pass already dispatched (rapid type analysis inside the pass).
+- **Trap: the kept pass's output follows the history of the passes**: it lowers
+  `classes.reached` and walks the class table in the order they were first met over all
+  passes, so fewer passes reorder the output of every program lowered more than once; only
+  a program of one pass keeps its bytes.
+
 ## The flow (2026-11-17, j77)
 
 **What a compiler decides from the flow is decided after the lowering, per class, over the
