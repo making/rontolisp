@@ -292,14 +292,14 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 
 | | Size | gzip -9 | Start |
 | --- | --- | --- | --- |
-| the component, under `wasmtime serve` | 28,866,115 B | 6,240,789 | its first request in 4.4-5.0 s, as the instance starts |
-| the same at `<optimize>size</optimize>` | 18,593,863 B | 4,898,433 | 7.7-8.8 s |
-| the Worker, `startupImage` | 8,380,022 B | 3,012,396 | its first request under node 24 in 484-515 ms |
-| the Worker with its start-up left to the module | 8,132,477 B | 2,822,459 | 2,106-2,237 ms |
+| the component, under `wasmtime serve` | 28,721,983 B | 5,690,039 | its first request in 4.5-5.1 s, as the instance starts |
+| the same at `<optimize>size</optimize>` | 18,424,733 B | 4,676,667 | 8.3-9.3 s |
+| the Worker, `startupImage` | 8,342,669 B | 2,862,635 | its first request under node 24 in 402-450 ms |
+| the Worker with its start-up left to the module | 8,092,436 B | 2,654,392 | 1,914-2,121 ms |
 
 Jackson makes the Worker's module 1.8 MB larger, 0.6 MB with gzip, and logback 0.54 MB,
 0.2 MB with gzip; it is within the 3 MiB of gzip a Worker of Cloudflare's free plan may be,
-133 KB short of it. `mvn package` takes some 13 minutes for the two modules and 6.8 GB of
+283 KB short of it. `mvn package` takes some 13 minutes for the two modules and 6.8 GB of
 memory; a build that changes nothing compiles nothing again.
 The Worker of the controller with a bootstrap written by hand, [the example](#the-example)
 below, is 3.2 MB.

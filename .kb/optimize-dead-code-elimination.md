@@ -372,7 +372,9 @@ same); 30 builds of the Java examples -178,444 B, gzip -1,085,404 (spring-di 1,3
 1,089,308); size-report's 21 Workers -191,609, gzip -681,528, zlib 146,469 -> 144,839, 49,396
 -> 39,402. Nothing grew; a module with few temporaries (hello world, the `--no-gc` Worker) is the
 same.
-The pass: 0.5 s warm (1.8 cold) over the Boot module, 0.15 over `rest-controller`'s.
+The pass: 0.5 s warm (1.8 cold) over the Boot module, 0.15 over `rest-controller`'s. Under
+`wasmtime serve` the Boot component's first request is the same (`=size`, six each in turn:
+8.2-8.8 s without it, 8.4-9.0 with it).
 
 - **An exception reaches a handler from every call and throw inside a `try_table`**: an edge to
   each catch label (resolved outside it) and to the next `try_table` out, as `WasmCarriedLocals`;
