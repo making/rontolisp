@@ -1099,8 +1099,9 @@ observed).
     on the example as `process-aot` runs it, then the README's twelve requests on the JDK,
     the JDK in AOT mode, the interpreter (started in 21 s), the JVM backend, the component,
     the reactor and the Worker (`closed`, its start-up image): every answer the JDK's, the
-    error page's `timestamp` masked. 85 tests in 559 s, legs at once
-    ([test-execution.md](test-execution.md), "One served program of the HTTP server corpus").
+    error page's `timestamp` masked; with the native binary, its native executable too. 85
+    tests in 559 s, legs at once ([test-execution.md](test-execution.md), "One served program
+    of the HTTP server corpus").
   - The JVM backend's output (2026-12-13, without Jackson): 6:02 min, 7-9 GB, 42,156,170 B
     of classes in 38 files; ready in 4.1-4.3 s (the table of its 5,686 class objects is
     past a method: `.kb/jvm-method-size-limits.md`). By hand, no test running it:

@@ -42,7 +42,7 @@ AOT mode.
   periodic run's `-Drontolisp.fetch-spec.profiles=spring`): Spring Boot's AOT processor, then
   the README's twelve requests on the JDK, the JDK in AOT mode, the interpreter, the JVM
   backend, the component, the reactor and the Worker, each answering as the JDK (85 tests,
-  559 s, 2026-12-15).
+  559 s, 2026-12-15); with `-Drontolisp.binary` the native executable too (96, 584 s).
 - **What stopped the way**: each stop met is fixed or answered by the module's metadata (the
   probes and their record: `.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/`),
   but `Thread.getThreadGroup()`, the last line of every start that fails (o36).

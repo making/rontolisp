@@ -483,7 +483,9 @@ failure is one failing test of its own. An example whose pom runs `spring-boot-m
 `process-aot` gets Spring Boot's `SpringApplicationAotProcessor` instead, with the arguments
 that goal gives it (`ExampleProject.springBoot`): `spring-boot-webmvc`, 85 tests (12
 requests x seven legs, native skipped without a binary) in 559 s, legs at once on 64 cores
-(2026-12-15); its JVM leg's compile is the longest, some 8 min, hence its `compileSeconds`.
+(2026-12-15); with `-Drontolisp.binary`, every leg compiled by the binary and its native
+executable served too, 96 in 584 s. Its JVM leg's compile is the longest, some 8 min, hence
+its `compileSeconds`.
 `ExampleProject` reads a pom as Maven does -- its parent's `pluginManagement` (the compiler
 plugin's `parameters`), each dependency's exclusions down the tree -- and refuses
 `coordinates()` for a library declared with exclusions, which `--java-source-dep` cannot
