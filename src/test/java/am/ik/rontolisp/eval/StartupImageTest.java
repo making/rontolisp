@@ -501,8 +501,10 @@ class StartupImageTest {
 		CompileFrontendAccess.Program endless = closedReactor(dir, "Endless",
 				HEAP.replace("class Heap", "class Endless")
 					.replace("identity = System.identityHashCode(KEYS[0]);", "while (identity == 0) { }"));
-		StartupImage.Outcome stopped = StartupImage.apply(endless.forms(), endless.features(), 300);
-		assertThat(stopped.declined()).contains("300 ms");
+		// a budget of calls and loop steps, which a loaded machine spends as a quiet one
+		// does
+		StartupImage.Outcome stopped = StartupImage.apply(endless.forms(), endless.features(), 100_000);
+		assertThat(stopped.declined()).contains("within 100000 calls and loop steps");
 		assertThat(stopped.program()).isSameAs(endless.forms());
 	}
 

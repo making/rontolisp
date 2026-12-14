@@ -337,6 +337,15 @@ public final class LispEvaluator {
 	private final java.util.concurrent.atomic.AtomicInteger pendingInterrupts = new java.util.concurrent.atomic.AtomicInteger();
 
 	/**
+	 * The function calls and loop steps an evaluation may still take
+	 * ({@link #limitSteps}), or 0 where it may take any.
+	 */
+	private long stepsLeft;
+
+	/** Whether an evaluation {@link #limitSteps} limited stopped at its limit. */
+	private boolean stepsSpent;
+
+	/**
 	 * The threads an interrupt is pending for, looked up without a lock: a thread that
 	 * never takes a step again (blocked where no interrupt wakes it) slows no other.
 	 */
@@ -9246,11 +9255,39 @@ public final class LispEvaluator {
 		}
 	}
 
-	/** Stops the calling thread's evaluation where an interrupt is pending for it. */
+	/**
+	 * Stops the calling thread's evaluation where an interrupt is pending for it, or
+	 * where it has taken the steps {@link #limitSteps} allowed.
+	 */
 	void pollInterrupt() {
 		if (this.pendingInterrupts.get() != 0) {
 			stopIfInterrupted();
 		}
+		if (this.stepsLeft != 0 && --this.stepsLeft == 0) {
+			this.stepsSpent = true;
+			throw new LispInterruptSignal();
+		}
+	}
+
+	/**
+	 * Limits the function calls and loop steps the evaluations that follow may take: at
+	 * the one past them the evaluation stops as an interrupted one does
+	 * ({@link LispInterruptSignal}), once, its cleanups then free to take steps. A count
+	 * rather than a time, so that a loaded machine stops where a quiet one does. For an
+	 * evaluator one thread runs: the threads of one share the count.
+	 * @param steps how many, or 0 for any
+	 */
+	void limitSteps(long steps) {
+		this.stepsLeft = steps;
+		this.stepsSpent = false;
+	}
+
+	/**
+	 * Whether an evaluation stopped at the limit {@link #limitSteps} set.
+	 * @return whether one did since the limit was set
+	 */
+	boolean stepsSpent() {
+		return this.stepsSpent;
 	}
 
 	private void stopIfInterrupted() {

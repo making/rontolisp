@@ -474,8 +474,10 @@ there, whatever the compiling machine has -- and nothing else of a host. One tha
 more is left to the module, where it runs as at `size`: one that draws entropy
 (`Math.random()`, a `SecureRandom`'s draw, `UUID.randomUUID()`, a `Random` made with no
 seed: every instance would draw the same), opens a file, reads a socket or standard input,
-calls `System.exit` or a function of an imported WIT interface. So is one that has not ended within a minute, and
-one that leaves an object a module cannot begin with (an open stream).
+calls `System.exit` or a function of an imported WIT interface. So is one that has not ended
+within 60 million function calls and loop steps -- about a minute's run, counted rather than
+timed, so that a busy machine compiles the module an idle one does --, and one that leaves an
+object a module cannot begin with (an open stream).
 
 The objects a start-up left are bytes of the module too, so the compiler compiles such a
 program both ways, at once on two threads -- less time than one after the other, the memory

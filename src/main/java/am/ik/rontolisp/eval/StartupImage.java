@@ -118,11 +118,13 @@ public final class StartupImage {
 	private static final boolean DEBUG = Boolean.getBoolean("rontolisp.startup-image.debug");
 
 	/**
-	 * How long a start-up may run where it is compiled
-	 * ({@code -Drontolisp.startup-image.run.budget-ms}): one that has not ended by then
-	 * is left to run where the module starts.
+	 * How many function calls and loop steps a start-up may take where it is compiled
+	 * ({@code -Drontolisp.startup-image.run.budget-steps}): one that has not ended by
+	 * then is left to run where the module starts. A count rather than a time, so that a
+	 * loaded machine compiles what a quiet one does; about a minute's run on a JVM
+	 * ({@code .kb/startup-image.md}, "The run").
 	 */
-	private static final long RUN_BUDGET_MILLIS = Long.getLong("rontolisp.startup-image.run.budget-ms", 60_000L);
+	private static final long RUN_BUDGET_STEPS = Long.getLong("rontolisp.startup-image.run.budget-steps", 60_000_000L);
 
 	private static final String RONTOLISP = "RONTOLISP::";
 
@@ -240,18 +242,18 @@ public final class StartupImage {
 	 * @return the outcome
 	 */
 	public static Outcome apply(List<LispVal> program, Features features) {
-		return apply(program, features, RUN_BUDGET_MILLIS);
+		return apply(program, features, RUN_BUDGET_STEPS);
 	}
 
 	/**
 	 * Runs a program's start-up within a budget.
 	 * @param program the program
 	 * @param features the target's reader features
-	 * @param budgetMillis how long the run may take
+	 * @param budgetSteps how many function calls and loop steps the run may take
 	 * @return the outcome
 	 */
-	static Outcome apply(List<LispVal> program, Features features, long budgetMillis) {
-		Outcome outcome = attempt(program, features, budgetMillis);
+	static Outcome apply(List<LispVal> program, Features features, long budgetSteps) {
+		Outcome outcome = attempt(program, features, budgetSteps);
 		if (outcome.declined() != null) {
 			said(() -> "declined: " + outcome.declined());
 		}
@@ -269,7 +271,7 @@ public final class StartupImage {
 		}
 	}
 
-	private static Outcome attempt(List<LispVal> program, Features features, long budgetMillis) {
+	private static Outcome attempt(List<LispVal> program, Features features, long budgetSteps) {
 		int entry = -1;
 		for (int i = program.size() - 1; i >= 0; i--) {
 			if (isJavaEntry(program.get(i))) {
@@ -302,7 +304,7 @@ public final class StartupImage {
 		}
 		Run run = new Run(features);
 		long started = System.nanoTime();
-		String stopped = run.evaluate(program, entry, budgetMillis);
+		String stopped = run.evaluate(program, entry, budgetSteps);
 		if (stopped != null) {
 			return new Outcome(program, stopped);
 		}
@@ -452,9 +454,6 @@ public final class StartupImage {
 		final Environment global;
 
 		@Nullable String barrier;
-
-		/** Why the run was stopped from outside: it had not ended within its budget. */
-		private volatile @Nullable String overran;
 
 		/** The values of the interpreter's own globals before the program ran. */
 		final Map<String, LispVal> before = new HashMap<>();
@@ -651,57 +650,19 @@ public final class StartupImage {
 		}
 
 		/**
-		 * Evaluates the forms up to and with the entry, for no longer than a budget: past
-		 * it the evaluation is interrupted at its next call or loop step.
+		 * Evaluates the forms up to and with the entry, in no more calls and loop steps
+		 * than a budget: past it the evaluation stops at its next one.
 		 * @return why the run stopped, or {@code null}
 		 */
-		@Nullable String evaluate(List<LispVal> program, int entry, long budgetMillis) {
-			Thread runner = Thread.currentThread();
-			Object ended = new Object();
-			boolean[] over = { false };
-			Thread watch = new Thread(() -> {
-				long deadline = System.nanoTime() + budgetMillis * 1_000_000L;
-				synchronized (ended) {
-					while (!over[0]) {
-						long left = deadline - System.nanoTime();
-						if (left <= 0) {
-							this.overran = "the start-up had not ended within " + budgetMillis
-									+ " ms where it is compiled";
-							this.evaluator.interrupt(runner);
-							return;
-						}
-						try {
-							ended.wait(left / 1_000_000L + 1);
-						}
-						catch (InterruptedException ex) {
-							return;
-						}
-					}
-				}
-			}, "rontolisp-startup-budget");
-			watch.setDaemon(true);
-			watch.start();
+		@Nullable String evaluate(List<LispVal> program, int entry, long budgetSteps) {
+			this.evaluator.limitSteps(budgetSteps);
 			try {
-				return evaluate(program, entry);
+				String stopped = evaluate(program, entry);
+				return this.evaluator.stepsSpent() ? "the start-up had not ended within " + budgetSteps
+						+ " calls and loop steps where it is compiled" : stopped;
 			}
 			finally {
-				synchronized (ended) {
-					over[0] = true;
-					ended.notifyAll();
-				}
-				// the watch has ended before an interrupt it sent is dropped: none comes
-				// later
-				boolean joined = false;
-				while (!joined) {
-					try {
-						watch.join();
-						joined = true;
-					}
-					catch (InterruptedException ex) {
-						// its own interrupt of this thread: taken here
-					}
-				}
-				this.evaluator.clearInterrupt();
+				this.evaluator.limitSteps(0);
 			}
 		}
 
@@ -745,7 +706,7 @@ public final class StartupImage {
 					return barrier.getMessage();
 				}
 				catch (RuntimeException | StackOverflowError ex) {
-					String stopped = this.barrier != null ? this.barrier : this.overran;
+					String stopped = this.barrier;
 					return stopped != null ? stopped : "the start-up signalled: "
 							+ String.valueOf(ex.getMessage()).lines().findFirst().orElse("");
 				}

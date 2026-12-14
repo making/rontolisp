@@ -92,10 +92,16 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   every byte from `%random-byte`, so MAKING one at start-up is frozen and its draws in a handler
   are the host's. A user subclass of `Random` is not excepted: it may keep the clock's seed.
   Rejected: seeding `SecureRandom` with `super(0L)` -- it changed outputs that are not closed.
-- **Budgets are wall clock**: the run 60 s (`rontolisp.startup-image.run.budget-ms`), the fold
-  60 s (`.fold.budget-ms`); past either the program compiles as it came (an image without its
-  fold is the larger module). **Trap**: on a loaded machine a build may decline that a quiet one
-  does not (Spring's hello world: the run 3.6-4.9 s, the fold 13-21 s at load 20).
+- **Budgets are counts, not times** (2026-12-14), so that a loaded machine builds the module a
+  quiet one does: the run 60,000,000 function calls and loop steps
+  (`rontolisp.startup-image.run.budget-steps`, `LispEvaluator.limitSteps`: a run asks no host,
+  so it cannot block), the fold 200,000,000 joins (`.fold.budget-joins`: `join` and `widened`
+  are most of its time); past either the program compiles as it came (an image without its
+  fold is the larger module). Each about a minute on a JVM here: `@EnableWebMvc`'s run
+  3,868,757 steps in 6.6 s (some 3 s of it the definitions), `rest-controller`'s 1,001,408 in
+  4.1 s; their folds 76,951,778 joins in 21.6 s (625,613 walks; the G1 binary 22.1 s) and
+  58,604,811 in 16.8 s. A start-up that never ends is declined after 13 s of compile where the
+  clock took 68. Pinned in `StartupImageTest` (the endless start-up).
 - Java's identity hashes are program state (`%java-identities`, an `eq` table, and its LCG
   count): frozen as they are. So are a weak or soft reference (the library's `Reference`: no
   collector of any target clears one) and a `ThreadLocal`'s values. A Lisp `eq` table is made
@@ -211,8 +217,8 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     212 s; the main thread allocates 42 GB on `rest-controller`, a young collection every
     ~45 MB): `-Xms2g` makes it 39 and 9, 16 s, the compile 162 s at 3.3 GB; `-Xms4g` 15 and 8
     at 5.7 GB; `-Xmn1g` leaves `rest-controller`'s at 599 and 32, 38 s. Its fold, 56 s there
-    against 36 on a JVM, passes the 60 s budget at load 18-20 (259 s: the program as it
-    came, compiled once after a minute of fold thrown away).
+    against 36 on a JVM, passed a 60 s clock at load 18-20 (259 s: the program as it came,
+    compiled once after a minute of fold thrown away), why the budgets are counts ("The run").
     **So a compile's heap has a floor in the binary** (`cli/CompileHeap`): a compile (`-o`
     before any `--`) on Linux runs the binary again with `-XX:MinHeapSize=` 1 GiB (a quarter
     of the most its heap may grow to where that is less), the process image replaced

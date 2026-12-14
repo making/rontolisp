@@ -1189,11 +1189,17 @@ final class StartupFold {
 
 	private boolean globalsUnknown;
 
-	/** The time the analysis may take before it gives up deciding anything. */
-	private static final long BUDGET_NANOS = Long.getLong("rontolisp.startup-image.fold.budget-ms", 60_000L)
-			* 1_000_000L;
+	/**
+	 * How many values the analysis may join before it gives up deciding anything
+	 * ({@code -Drontolisp.startup-image.fold.budget-joins}): what its time goes to, and a
+	 * count rather than a time, so that a loaded machine decides what a quiet one does;
+	 * about a minute's fold on a JVM ({@code .kb/startup-image.md}, "The run").
+	 */
+	private static final long BUDGET_JOINS = Long.getLong("rontolisp.startup-image.fold.budget-joins", 200_000_000L);
 
 	private long walks;
+
+	private long joins;
 
 	/** Whether the analysis ran past its budget: then it decides nothing. */
 	private boolean abandoned;
@@ -2258,6 +2264,7 @@ final class StartupFold {
 	}
 
 	private Value join(Value a, Value b) {
+		this.joins++;
 		if (a == b || !b.top && b.els.length == 0) {
 			return a;
 		}
@@ -2933,7 +2940,6 @@ final class StartupFold {
 		for (LispVal form : this.alwaysRun) {
 			enqueue(newItem(new Root(form), null, Ctx.EMPTY));
 		}
-		this.deadline = System.nanoTime() + BUDGET_NANOS;
 		while (!this.queue.isEmpty()) {
 			if (this.abandoned) {
 				// past its budget the analysis decides nothing: the program compiles as
@@ -3005,8 +3011,6 @@ final class StartupFold {
 
 	/** How many walks are under way, one inside another. */
 	private int depth;
-
-	private long deadline;
 
 	/** How deep one walk may start another; past it the other waits its turn. */
 	private static final int NEST = 200;
@@ -3131,7 +3135,8 @@ final class StartupFold {
 		item.walks++;
 		item.queued = false;
 		item.walking = true;
-		if ((++this.walks & 255) == 0 && System.nanoTime() > this.deadline) {
+		this.walks++;
+		if (this.joins > BUDGET_JOINS) {
 			this.abandoned = true;
 		}
 		Code code = item.code;
