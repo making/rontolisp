@@ -69,7 +69,7 @@ $ rontolisp App.java --java-source-dep org.slf4j:slf4j-jdk14:2.0.20 -o app.wasm 
 
 Commons Logging 1.3 も、SLF4J と同じくソース jar からコンパイルします(`--java-source-dep commons-logging:commons-logging:1.3.6`)。実装の選び方は JDK と同じです。SLF4J があれば SLF4J を通して書き、なければ自前の `Jdk14Logger`(`java.util.logging` のロガー)で書きます。レコードには、JDK でスタックから求めるのと同じく、Commons Logging を呼んだメソッドが入ります。
 
-Commons Logging は `Jdk14Logger` を保持しているクラス名から探します。コンパイルしたプログラムがその名前でクラスを見つけるには、到達可能性メタデータでの宣言が要ります([到達可能性メタデータによるリフレクション](index.md#reflection-from-reachability-metadata))。プログラム自身のメタデータか、`--java-metadata-repository` で読む共有リポジトリのものです。宣言がなければ、`LogFactory.getLog` は `LogConfigurationException: No suitable Log implementation` を投げます。
+Commons Logging は `Jdk14Logger` を保持しているクラス名から探します。コンパイルしたプログラムがその名前でクラスを見つけるには、到達可能性メタデータでの宣言が要ります([到達可能性メタデータによるリフレクション](index.md#reflection-from-reachability-metadata))。プログラム自身のメタデータか、`--java-metadata-repository` で読む共有リポジトリのものです。宣言がなければ、`LogFactory.getLog` は `LogConfigurationException: No suitable Log implementation` を投げます。Spring のプログラムはこの 1 項目を実行時ヒントとして Java で書きます([`runtime-hints`](../compiling/maven-plugin.md#runtime-hints))。共有リポジトリの Commons Logging の項目を使うと、`examples/java/spring-di` のモジュールは 33 KB 増えます。
 
 ```json
 { "reflection": [ { "type": "org.apache.commons.logging.impl.Jdk14Logger",

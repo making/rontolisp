@@ -427,6 +427,8 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
 各ルートの `META-INF/native-image/` の下から深さを問わず読みます（慣例では
 `META-INF/native-image/<groupId>/<artifactId>/`）。ライブラリの jar や sources jar は自身の
 メタデータを含み、Maven プロジェクトではプログラムのメタデータを `src/main/resources` に置きます。
+Spring のプログラムは、代わりに Spring の実行時ヒントとして Java で宣言し、Maven プラグインがそれを
+メタデータとして書き出します（[`runtime-hints`](../compiling/maven-plugin.md#runtime-hints)）。
 `reachability-metadata.json` からは `reflection` セクションの項目（クラスの項目と、プロキシの
 インタフェースの並びの項目）と、`glob` を持つ `resources` の項目（[リソース](#resources)）を、
 旧形式の `reflect-config.json` と `proxy-config.json` からはその項目を読みます。ほかの

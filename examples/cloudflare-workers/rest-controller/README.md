@@ -35,17 +35,19 @@ What a JDK answers on `mvn exec:exec` in `java/rest-controller`.
 What [`../hello-mvcfn-spring`](../hello-mvcfn-spring/README.md#what-it-needs-that-the-lite-one-does-not)
 needs, and one more: `--java-parameters`, as the project's javac has `-parameters`, since
 Spring reads the name of a parameter its annotation names none of. The project's
-[reachability metadata](../../java/rest-controller/src/main/resources/META-INF/native-image/com.example/rest-controller/reachability-metadata.json)
-declares what `hello-mvcfn-spring`'s does and nothing for the annotated controller: the JDK
-proxies of the annotations Spring synthesizes need no entry
+[`ApplicationRuntimeHints`](../../java/rest-controller/src/main/java/com/example/ApplicationRuntimeHints.java),
+whose hints its `mvn prepare-package` writes as the metadata `build.sh` compiles with,
+declares what `hello-mvcfn-spring`'s does, but the handler adapters its context has a bean in
+the place of, and nothing for the annotated controller: the JDK proxies of the annotations
+Spring synthesizes need no entry
 ([Annotated controllers on Spring Framework](../../../doc/en/java/spring-mvc.md)).
 
 ## Size and start-up
 
-The module is some 3.2 MB, 1.2 MB with `gzip -9` (`wrangler deploy`: 1,217 KiB gzip),
+The module is some 3.2 MB, 1.2 MB with `gzip -9` (`wrangler deploy`: 1,210 KiB gzip),
 compiled `--optimize=closed` as `hello-mvcfn-spring`'s (3.0 MB, 1.1 MB): the controller's
 part of Spring MVC (the handler mapping and adapter, the argument resolvers, the
-annotations' synthesis) is some 0.28 MB of it, 0.11 MB with gzip -- more than it adds where
+annotations' synthesis) is some 0.25 MB of it, 0.10 MB with gzip -- more than it adds where
 the start-up runs in the module (0.09 MB), since less of it is decided by what the start-up
 left. For the same reason the module is only 0.09 MB smaller than the one its start-up is
 left to (3.3 MB), and hardly smaller compressed; `build.sh` starts the compiler with

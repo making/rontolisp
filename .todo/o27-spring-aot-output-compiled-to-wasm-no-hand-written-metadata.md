@@ -4,7 +4,8 @@ Difficulty: High
 
 Spring's native-image route is the reference for this item: `.kb/spring-native-lessons.md`.
 
-Filed 2026-12-12; rewritten 2026-12-12 after the first half landed.
+Filed 2026-12-12; rewritten 2026-12-12 after the first half landed, and 2026-12-14 after the
+Spring examples' metadata.
 
 Done (2026-12-12, `.kb/webmvc-fn-lite.md` "Component scanning through Spring's AOT
 engine", `.kb/java-frontend.md` "The native image's property"):
@@ -31,31 +32,34 @@ Done (2026-12-13, `.kb/java-frontend.md` "Proxies"): the list of one annotation 
 file writes has a proxy class with no entry where the program computes a list; the example's
 four `proxy` entries are gone.
 
-Left: the 1 entry `WebMvcApplication` reads, the Spring examples' JSON, then the size.
+Done (2026-12-14, `.kb/java-frontend.md` "A class a local holds that a constant names"): a
+local initialized with `Class.forName` / `loadClass` of a constant and never assigned is that
+class, so `VfsUtils`' lookups leave the census: spring-di -552 B (Preview 1), every other Java
+example byte-identical.
 
-1. **Commons Logging's `Jdk14Logger`** (1 entry): the shared repository's commons-logging
-   entry, without its `latest` answer for an untested Spring version (+349 KB raw).
-2. **The census's cost** (+2.6 KB raw on a Spring program that never infers a destroy
-   method): `VfsUtils`' nine names come from `loader.loadClass(constant)` locals, a class named
-   by a constant, not computed; leaving such a lookup out of the census removes most of the
-   declaring classes' arms.
-3. **The Spring examples' JSON gone, or Java where one must stay** (user, 2026-12-14: a hint
-   written in Java is easier to maintain than JSON; none at all is better still). The files:
-   `rest-controller` (64 lines), `hello-mvcfn` and `mvcfn` (25 each), `spring-di` (17); all
-   four are the same few things: `Jdk14Logger` (step 1), `DispatcherServlet`'s default
-   strategies (`DispatcherServlet.getDefaultStrategies`: a properties resource of a constant
-   name in the jar, whose values are the class names instantiated) and resources Spring reads
-   by a constant name (`META-INF/spring.factories`, `spring.properties` and the like).
-   Constants where the program is compiled, the case of the constant-name lookups above one
-   level further (the names come out of a resource, not a literal). Measure first what the
-   lowering sees of each; the goal is each example with no `reachability-metadata.json`, as
-   the Spring Boot example.
-   What must stay is written as Spring's Java API (`RuntimeHintsRegistrar` with
-   `@ImportRuntimeHints`), not JSON. The AOT engine reads it, so a main with no AOT run
-   (`rest-controller`'s `Application`, the MVC.fn examples) needs the compile path to read the
-   registrar where the program is compiled (the plugin runs on a JDK, as `process-aot` does);
-   measure that against making those mains AOT ones. `examples/java/reflection` keeps its JSON:
-   the format is what that example shows.
+Done (2026-12-14, `.kb/spring-native-lessons.md` "The program's own hints without the
+engine"): no Spring example has a `reachability-metadata.json`. Each declares what stays in a
+`RuntimeHintsRegistrar` its `META-INF/spring/aot.factories` lists (`Jdk14Logger` among it: the
+shared repository's Commons Logging entries +33 KB, its Spring answer +349 KB); the plugin's
+`runtime-hints` writes the hints for a main the AOT engine does not process and skips where a
+`process-aot` runs. `@ImportRuntimeHints` (+15 KB) and AOT mains (+93 KB) measured and not
+taken. rest-controller's Worker 3,224,823 / 1,225,501 -> 3,209,856 / 1,220,925 (raw / gzip -9:
+the 4 handler adapters, which its context has a bean in the place of, no longer declared); the
+growth elsewhere (+53 .. +764 B) is the directory listings Spring's hint API registers with
+each resource.
+
+Left:
+
+1. **`servlet-httpserver-spring-boot`'s JSON** (3 entries: `Jdk14Logger`,
+   `java.util.logging.LogManager`, Spring Boot's `SimpleFormatter`): a library's, read by
+   `examples/java/spring-boot-webmvc`. Spring's way is a registrar in the library's
+   `META-INF/spring/aot.factories`, which Spring Boot's `process-aot` reads; measure first what
+   Spring Boot's own logging hints already declare, then the Worker (`rontolisp-spring-boot`).
+2. **What stays declared** is computed where a JDK runs: Commons Logging's names in a
+   `private static final String[]`, the values of `DispatcherServlet.properties`,
+   `META-INF/spring.factories` through a parameter chain (`SpringFactoriesLoader`). No entry at
+   all needs them evaluated where the program is compiled (o06's evaluation of pure functions).
+3. **The size**, below.
 
 Size, against the register route's 4,226,512: the `else` branch of the bootstrap and Spring's
 binding hints (+111 KB raw: `HttpHeaders`' 91 methods and the like). Measured 2026-12-12: the

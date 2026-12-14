@@ -34,15 +34,16 @@ What a JDK answers on `mvn -Pspring exec:exec` in `java/hello-mvcfn`.
 `DispatcherServlet.properties` lists, and Commons Logging finds its
 `java.util.logging` logger by a name it holds. A compiled program finds a class by
 a name computed where it runs only where reachability metadata declares it, as
-`native-image` does: the project's own,
-[`../../java/hello-mvcfn/src/main/resources/META-INF/native-image/com.example/hello-mvcfn/reachability-metadata.json`](../../java/hello-mvcfn/src/main/resources/META-INF/native-image/com.example/hello-mvcfn/reachability-metadata.json)
-(what its `mvn -Pspring package` compiles with), names those twelve classes. Without it
-the servlet's initialization fails with
-`Could not find DispatcherServlet's default strategy class`. Spring reads
-`DispatcherServlet.properties` and `META-INF/spring.factories` by names it computes too;
-the metadata's `resources` section names them, so the module carries those two files and
-not every file of Spring's and the Servlet API's jars (2.2 MB of XSDs, TLDs and the like),
-as `native-image` would.
+`native-image` does. The project declares those twelve classes in Java, as Spring's runtime
+hints:
+[`HelloMvcfnRuntimeHints`](../../java/hello-mvcfn/src/spring/java/HelloMvcfnRuntimeHints.java),
+whose hints the project's `mvn -Pspring prepare-package` writes as the metadata `build.sh`
+compiles with, as its `mvn -Pspring package` does. Without it the servlet's initialization
+fails with `Could not find DispatcherServlet's default strategy class`.
+Spring reads `DispatcherServlet.properties` and `META-INF/spring.factories` by names it
+computes too; the hints declare them, so the module carries those two files and not every
+file of Spring's and the Servlet API's jars (2.2 MB of XSDs, TLDs and the like), as
+`native-image` would.
 
 ## Size and start-up
 

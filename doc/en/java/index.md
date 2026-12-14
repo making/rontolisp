@@ -422,6 +422,8 @@ file serves both compilers. They are read when the program is compiled, from
 `META-INF/native-image/` of the source tree and of each root of the source path, at any
 depth (`META-INF/native-image/<groupId>/<artifactId>/` by convention): a library's jar or
 sources jar brings its own, and a Maven project's `src/main/resources` holds the program's.
+A Spring program declares it in Java instead, as Spring's runtime hints, which the Maven
+plugin writes as the metadata ([`runtime-hints`](../compiling/maven-plugin.md#runtime-hints)).
 Of each file `reachability-metadata.json`, its `reflection` entries -- of a class, or of a
 proxy's interfaces -- and its `resources` entries giving a `glob` ([Resources](#resources))
 are read, and of the older `reflect-config.json` and `proxy-config.json` their entries; the

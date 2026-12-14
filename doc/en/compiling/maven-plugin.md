@@ -14,6 +14,7 @@ project without its source tree.
 | `testCompile` | `process-test-sources` | The same for `src/test/lisp` into `target/test-classes` |
 | `test` | `test` | Runs the rove suite of `src/test/lisp` with `rontolisp test`, or with no such tree the JUnit Jupiter tests of `src/test/java` |
 | `process-aot` | `prepare-package` | Runs Spring Framework's AOT engine on the main class, whose output `wasm` compiles with the program |
+| `runtime-hints` | `prepare-package` | Writes the hints of the program's own `RuntimeHintsRegistrar`s as reachability metadata, which `wasm` compiles with the program |
 | `wasm` | `package` | Compiles the program in `src/main/java` to a `.wasm` module, a WASI 0.3 component or a native executable |
 
 Every goal stops at `-Drontolisp.skip=true`. The goal prefix is `rontolisp`
@@ -334,7 +335,8 @@ One execution per output; two build a Preview 1 module and a component:
   of `<javaSourcePath>` and the dependencies, the class path's order.
   [Reachability metadata](../java/index.md#reflection-from-reachability-metadata) is read
   from there (`src/main/resources/META-INF/native-image/`) and from the dependencies'
-  jars, as GraalVM's `native-image` reads it from the class path.
+  jars, as GraalVM's `native-image` reads it from the class path, and from what
+  [`process-aot`](#process-aot) or [`runtime-hints`](#runtime-hints) wrote.
 - When every file of the tree and of the source path's directories, the resources among
   them, has the content the last build read, no jar is newer than that build, none was
   added or removed, the parameters and the source path are the same and the output exists,
@@ -527,4 +529,49 @@ copies it ([A Spring Boot application](../java/spring-mvc.md#a-spring-boot-appli
 | `generatedResources` | | `${project.build.directory}/spring-aot/main/resources` | The generated reachability metadata |
 | `generatedClasses` | | `${project.build.directory}/spring-aot/main/classes` | The generated class files, copied into `classesDirectory` |
 | `classesDirectory` | | `${project.build.outputDirectory}` | Where the generated sources are compiled to |
+| `skip` | `rontolisp.skip` | `false` | Skips the goal |
+
+### `runtime-hints`
+
+Writes the runtime hints a Spring program declares in Java when Spring's AOT engine does not
+process its main class. They are the hints of the `RuntimeHintsRegistrar`s that
+`META-INF/spring/aot.factories` of `classesDirectory` lists under
+`org.springframework.aot.hint.RuntimeHintsRegistrar`, as Spring Framework's jars list their
+own, and of those an `@ImportRuntimeHints` names on a class of the program or on one of its
+methods. The registrars run in a JVM of their own on the project's class path, and Spring's
+own writer writes what they register as reachability metadata under
+`target/spring-aot/main/resources`, which the `wasm` goal of the same build reads after
+`classesDirectory`. The jars' registrars are not run: they declare what everything in their
+jar needs, which the AOT engine gives where it processes an application. A build that runs a
+`process-aot`, this plugin's or Spring Boot's, skips the goal: its engine reads the same
+registrars.
+
+```java
+// src/main/java/com/example/ApplicationRuntimeHints.java
+class ApplicationRuntimeHints implements RuntimeHintsRegistrar {
+    @Override
+    public void registerHints(RuntimeHints hints, ClassLoader classLoader) {
+        // Commons Logging's java.util.logging logger, which it finds by a name it holds
+        hints.reflection().registerType(Jdk14Logger.class,
+                type -> type.withConstructor(TypeReference.listOf(String.class), ExecutableMode.INVOKE));
+    }
+}
+```
+
+```properties
+# src/main/resources/META-INF/spring/aot.factories
+org.springframework.aot.hint.RuntimeHintsRegistrar=com.example.ApplicationRuntimeHints
+```
+
+A registrar `aot.factories` lists adds nothing to the module, which never names it. An
+`@ImportRuntimeHints` is an annotation of the program, which Spring reads where it runs, so
+the module carries it, the registrar and the hint API the registrar calls (some 15 KB on
+[`examples/java/spring-di`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-di)).
+Spring's hint API registers each resource's directories with it, whose listings the module
+carries as `native-image` does (50 to 800 bytes on the examples).
+
+| Parameter | User property | Default | |
+| --- | --- | --- | --- |
+| `classesDirectory` | | `${project.build.outputDirectory}` | Where the registrars and `META-INF/spring/aot.factories` are |
+| `generatedResources` | | `${project.build.directory}/spring-aot/main/resources` | The reachability metadata written |
 | `skip` | `rontolisp.skip` | `false` | Skips the goal |

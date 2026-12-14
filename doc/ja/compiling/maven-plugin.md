@@ -14,6 +14,7 @@
 | `testCompile` | `process-test-sources` | 同じことを `src/test/lisp` から `target/test-classes` へ行います |
 | `test` | `test` | `src/test/lisp` の rove スイートを `rontolisp test` で実行します。そのツリーがなければ `src/test/java` の JUnit Jupiter のテストを実行します |
 | `process-aot` | `prepare-package` | メインクラスに Spring Framework の AOT エンジンを実行します。その出力を `wasm` がプログラムと一緒にコンパイルします |
+| `runtime-hints` | `prepare-package` | プログラム自身の `RuntimeHintsRegistrar` のヒントを到達可能性メタデータとして書き出します。それを `wasm` がプログラムと一緒にコンパイルします |
 | `wasm` | `package` | `src/main/java` のプログラムを `.wasm` モジュール、WASI 0.3 コンポーネント、ネイティブ実行ファイルのいずれかにコンパイルします |
 
 どのゴールも `-Drontolisp.skip=true` で止まります。ゴールのプレフィックスは `rontolisp` です
@@ -339,7 +340,8 @@ Hello World!
   ものです。クラスパスと同じ順で、`<javaSourcePath>` と依存より先に探します。
   [到達可能性メタデータ](../java/index.md#reflection-from-reachability-metadata)は、
   ここ（`src/main/resources/META-INF/native-image/`）と依存の jar から読みます。GraalVM の
-  `native-image` がクラスパスから読むのと同じです。
+  `native-image` がクラスパスから読むのと同じです。[`process-aot`](#process-aot) や
+  [`runtime-hints`](#runtime-hints) が書き出したものも読みます。
 - ツリーとソースパスのディレクトリのファイル（リソースを含む）の内容がどれも前回のビルドで読んだ
   ものと同じで、前回のビルドより新しい jar がなく、追加も削除もなく、パラメータとソースパスが同じで
   出力が存在するときは、何もコンパイルしません。そうでないとき、またはプラグインの rontolisp が
@@ -532,4 +534,48 @@ Spring Boot のアプリケーションでは、代わりに Spring Boot 自身�
 | `generatedResources` | | `${project.build.directory}/spring-aot/main/resources` | 生成した到達可能性メタデータ |
 | `generatedClasses` | | `${project.build.directory}/spring-aot/main/classes` | 生成したクラスファイル。`classesDirectory` にコピーする |
 | `classesDirectory` | | `${project.build.outputDirectory}` | 生成したソースのコンパイル先 |
+| `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |
+
+### `runtime-hints`
+
+メインクラスを Spring の AOT エンジンが処理しないとき、Spring のプログラムが Java で宣言した実行時
+ヒントを書き出します。対象は、`classesDirectory` の `META-INF/spring/aot.factories` が
+`org.springframework.aot.hint.RuntimeHintsRegistrar` のキーで列挙する `RuntimeHintsRegistrar`
+（Spring Framework の jar が自身のレジストラを列挙するのと同じ形）と、プログラムのクラスかその
+メソッドに付いた `@ImportRuntimeHints` が名指すレジストラのヒントです。レジストラはプロジェクトの
+クラスパスの上の別の JVM で動き、登録されたヒントは Spring 自身のライターが到達可能性メタデータとして
+`target/spring-aot/main/resources` に書き出します。同じビルドの `wasm` ゴールは `classesDirectory` の
+次にそれを読みます。jar のレジストラは実行しません。jar のレジストラは jar に含まれるすべてのものの
+ためのヒントを宣言するもので、それを与えるのはアプリケーションを処理する AOT エンジンだからです。
+`process-aot`（このプラグインのものか Spring Boot のもの）を実行するビルドでは、このゴールを飛ばします。
+そのエンジンが同じレジストラを読むからです。
+
+```java
+// src/main/java/com/example/ApplicationRuntimeHints.java
+class ApplicationRuntimeHints implements RuntimeHintsRegistrar {
+    @Override
+    public void registerHints(RuntimeHints hints, ClassLoader classLoader) {
+        // Commons Logging's java.util.logging logger, which it finds by a name it holds
+        hints.reflection().registerType(Jdk14Logger.class,
+                type -> type.withConstructor(TypeReference.listOf(String.class), ExecutableMode.INVOKE));
+    }
+}
+```
+
+```properties
+# src/main/resources/META-INF/spring/aot.factories
+org.springframework.aot.hint.RuntimeHintsRegistrar=com.example.ApplicationRuntimeHints
+```
+
+`aot.factories` に列挙したレジストラは、モジュールに何も加えません。プログラムがそれを名指さないからです。
+`@ImportRuntimeHints` はプログラムのアノテーションで、実行時に Spring が読むため、モジュールには
+そのアノテーションとレジストラと、レジストラが呼ぶヒントの API が入ります
+（[`examples/java/spring-di`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-di)
+で約 15 KB）。Spring のヒントの API は、各リソースのディレクトリも一緒に登録します。モジュールは
+`native-image` と同じくそれらの一覧を持ちます（例で 50〜800 バイト）。
+
+| パラメータ | ユーザープロパティ | 既定値 | |
+| --- | --- | --- | --- |
+| `classesDirectory` | | `${project.build.outputDirectory}` | レジストラと `META-INF/spring/aot.factories` のある場所 |
+| `generatedResources` | | `${project.build.directory}/spring-aot/main/resources` | 書き出す到達可能性メタデータ |
 | `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |

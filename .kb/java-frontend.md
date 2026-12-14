@@ -961,7 +961,8 @@ of `.todo/artefacts/l22-pgjdbc-on-rontolisp/`, `examples/java/shop` and `Ladder`
 `@Configuration(proxyBeanMethods = false)` class of two `@Bean` methods, spring-context 7.1.0
 from its sources jars, prints JDK 25's `Hello, Spring!` on the interpreter, the JVM, Preview
 1, the component and `--native`.** Commons Logging's `Jdk14Logger` is declared by the
-project's metadata ("The host's log, and SLF4J and Commons Logging through it").
+project's `RuntimeHintsRegistrar`, written as metadata by the plugin's `runtime-hints`
+(2026-12-14, spring-native-lessons.md; "The host's log, and SLF4J and Commons Logging through it").
 
 - **The native image's property** (2026-12-12): `System.getProperty` of the constant
   `org.graalvm.nativeimage.imagecode` is `runtime` (`JavaIntrinsics.IMAGE_CODE`; `!= null`

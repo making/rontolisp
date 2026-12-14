@@ -65,12 +65,15 @@ bean はすべてプログラムが登録します。コンポーネントスキ
   [`--java-parameters`](index.md#parameter-names---java-parameters) でコンパイルしてください。
   アノテーションに名前を書く方法もあります（`@PathVariable("name")`）。
 - **到達可能性メタデータ**（[到達可能性メタデータによるリフレクション](index.md#reflection-from-reachability-metadata)）。
-  `native-image` も必要とするものです。
+  `native-image` も必要とするものです。Spring の実行時ヒントとして Java で書きます。
+  `META-INF/spring/aot.factories` が列挙する `RuntimeHintsRegistrar` で、そのヒントを Maven プラグインの
+  [`runtime-hints`](../compiling/maven-plugin.md#runtime-hints) ゴールがメタデータとして書き出します
+  （[コンポーネントスキャン](#component-scanning-through-springs-aot-engine)では AOT エンジンが書き出します）。
   - Commons Logging の `java.util.logging` のロガー。
   - この起動のコードでは `DispatcherServlet` が既定の戦略を使うため、`DispatcherServlet.properties` が
-    挙げるクラスと、Spring が計算した名前で読む 2 つのリソース。
+    挙げるクラスのうちコンテキストに bean のない戦略のものと、Spring が計算した名前で読む 2 つのリソース。
     [Spring Framework の上の WebMvc.fn](webmvc-fn.md#on-spring-framework-itself) と同じ宣言です。
-    [コンポーネントスキャン](#component-scanning-through-springs-aot-engine)ではどれも要りません。
+    コンポーネントスキャンではどれも要りません。
 
   Spring が定数で検索するメンバーには、JDK と同じく項目は要りません。クラスリテラルと定数の名前で
   検索するもの（ヘルパーを通すものも含みます。`ClassUtils.getMethod(EmptyHandler.class, "handle")`）と、
@@ -84,9 +87,10 @@ bean はすべてプログラムが登録します。コンポーネントスキ
   要りません。プログラムが書いているアノテーションインタフェースの並びには、プロキシクラスが
   用意されるためです。
 
-  [`examples/java/rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller/src/main/resources)
-  はメタデータを `src/main/resources` に置き、`Application` だけが必要とするものには
-  `"typeReached": "com.example.Application"` の条件を付けています。
+  [`examples/java/rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller/src/main/java/com/example/ApplicationRuntimeHints.java)
+  はこれを `ApplicationRuntimeHints` で宣言し、`Application` だけが必要とするものには
+  `onReachableType(Application.class)` の条件を付けています。そのコンテキストはハンドラーマッピングと
+  ハンドラーアダプターを持つので、既定の戦略はそれ以外のものです。
 
 単純な型のパラメーター（`@RequestParam int a`）は、Spring の既定のプロパティエディター（`java.beans`、
 [使える JDK のクラス](classes.md)）が変換します。`int` でない値はそこで `NumberFormatException` になり、
@@ -151,9 +155,9 @@ Java のソース（`ApplicationContextInitializer` と、リフレクション�
 は true です（[言語との差異](deviations.md#what-differs)の `org.graalvm.nativeimage.imagecode`）。JDK では
 同じ jar がクラスをスキャンし、`-Dspring.aot.enabled=true` のときは生成されたクラスから起動します。
 
-到達可能性メタデータには、エンジンのものに加えて、[宣言するもの](#what-to-declare)のロガーとプロキシを
-宣言します。戦略は Spring MVC の構成が作ります。Spring が `@Bean` ごとに推論する破棄メソッド（名前で探す
-`close` メソッドか `shutdown` メソッド）には項目は要りません。
+エンジンはプログラムの `RuntimeHintsRegistrar` も読みます。[宣言するもの](#what-to-declare)のロガーは
+エンジンのメタデータに含まれます。戦略は Spring MVC の構成が作ります。Spring が `@Bean` ごとに推論する
+破棄メソッド（名前で探す `close` メソッドか `shutdown` メソッド）には項目は要りません。
 
 次のものは扱いません。**プロキシされる `@Configuration`** です。Spring は `@Bean` メソッドを持つ構成クラスの
 サブクラスを CGLIB で作ります。CGLIB はプログラムの実行時にクラスを定義するため、Spring 自身のメッセージ

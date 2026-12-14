@@ -399,9 +399,14 @@ class MavenBuildE2eTest {
 	}
 
 	/**
-	 * The {@code process-aot} goal: a Spring application whose main class is the
-	 * configuration, its {@code @ComponentScan} finding a component, gets Spring
-	 * Framework's AOT engine at {@code prepare-package}, and the {@code wasm} goal
+	 * The {@code runtime-hints} and {@code process-aot} goals. A Spring program whose
+	 * main class makes its context with no AOT run gets the hints of the
+	 * {@code RuntimeHintsRegistrar} its {@code META-INF/spring/aot.factories} lists
+	 * (Commons Logging's logger) as reachability metadata at {@code prepare-package},
+	 * which the {@code wasm} goal compiles with the program: the module prints what the
+	 * JDK prints. Under the {@code aot} profile the main class is the configuration, its
+	 * {@code @ComponentScan} finding a component: Spring Framework's AOT engine runs,
+	 * reading the same registrar, {@code runtime-hints} skips, and the {@code wasm} goal
 	 * compiles what the engine generated with the program, which starts from it as a
 	 * native image does: the module prints what the jar prints under
 	 * {@code -Dspring.aot.enabled=true}, and the jar without the flag scans its classes.
@@ -414,20 +419,30 @@ class MavenBuildE2eTest {
 				"wasmtime is not on PATH");
 		writeSpringProject(ready.version(), ready.lifecyclePlugins());
 		run(this.project, ready.maven("-q", "-nsu", "package"));
+		assertThat(this.project
+			.resolve("target/spring-aot/main/resources/META-INF/native-image/app/springapp/reachability-metadata.json"))
+			.content()
+			.contains("org.apache.commons.logging.impl.Jdk14Logger");
+		String classPath = this.project.resolve("target/classes") + File.pathSeparator
+				+ this.project.resolve("target/dependency") + File.separator + "*";
+		assertThat(run(this.project, List.of("wasmtime", "run", "target/springapp-1.0.0.wasm")))
+			.isEqualTo(run(this.project, List.of(javaExecutable().toString(), "-cp", classPath, "app.Plain")))
+			.isEqualTo("Hello, Spring!\n");
+
+		assertThat(run(this.project, ready.maven("-nsu", "-Paot", "package")))
+			.contains("Skipping the runtime hints: the build's process-aot reads the registrars");
 
 		assertThat(this.project.resolve("target/spring-aot/main/sources/app/App__ApplicationContextInitializer.java"))
 			.exists();
 		assertThat(entries(this.project.resolve("target/springapp-1.0.0.jar")))
 			.contains("app/App__ApplicationContextInitializer.class", "app/Greeter__BeanDefinitions.class");
-		String classPath = this.project.resolve("target/classes") + File.pathSeparator
-				+ this.project.resolve("target/dependency") + File.separator + "*";
 		assertThat(run(this.project, List.of(javaExecutable().toString(), "-cp", classPath, "app.App")))
 			.isEqualTo("Hello, Spring! (generated: false)\n");
 		String generated = run(this.project,
 				List.of(javaExecutable().toString(), "-Dspring.aot.enabled=true", "-cp", classPath, "app.App"));
 		assertThat(generated).isEqualTo("Hello, Spring! (generated: true)\n");
 		assertThat(run(this.project, List.of("wasmtime", "run", "target/springapp-1.0.0.wasm"))).isEqualTo(generated);
-		assertThat(run(this.project, ready.maven("-o", "package")))
+		assertThat(run(this.project, ready.maven("-o", "-Paot", "package")))
 			.contains("target/springapp-1.0.0.wasm is up to date");
 	}
 
@@ -476,20 +491,42 @@ class MavenBuildE2eTest {
 				    }
 				}
 				""");
+		Files.writeString(app.resolveSibling("Plain.java"),
+				"""
+						package app;
+
+						import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+
+						public class Plain {
+						    public static void main(String[] args) {
+						        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(Greeter.class)) {
+						            System.out.println(context.getBean(Greeter.class).greet("Spring"));
+						        }
+						    }
+						}
+						""");
 		// Commons Logging's logger, which it finds by a name it computes
-		Path metadata = this.project
-			.resolve("src/main/resources/META-INF/native-image/app/springapp/reachability-metadata.json");
-		Files.createDirectories(metadata.getParent());
-		Files.writeString(metadata, """
-				{
-				  "reflection": [
-				    {
-				      "type": "org.apache.commons.logging.impl.Jdk14Logger",
-				      "methods": [ { "name": "<init>", "parameterTypes": [ "java.lang.String" ] } ]
-				    }
-				  ]
-				}
-				""");
+		Files.writeString(app.resolveSibling("AppRuntimeHints.java"),
+				"""
+						package app;
+
+						import org.apache.commons.logging.impl.Jdk14Logger;
+						import org.springframework.aot.hint.ExecutableMode;
+						import org.springframework.aot.hint.RuntimeHints;
+						import org.springframework.aot.hint.RuntimeHintsRegistrar;
+						import org.springframework.aot.hint.TypeReference;
+
+						class AppRuntimeHints implements RuntimeHintsRegistrar {
+						    @Override
+						    public void registerHints(RuntimeHints hints, ClassLoader classLoader) {
+						        hints.reflection().registerType(Jdk14Logger.class,
+						                type -> type.withConstructor(TypeReference.listOf(String.class), ExecutableMode.INVOKE));
+						    }
+						}
+						""");
+		Path factories = this.project.resolve("src/main/resources/META-INF/spring/aot.factories");
+		Files.createDirectories(factories.getParent());
+		Files.writeString(factories, "org.springframework.aot.hint.RuntimeHintsRegistrar=app.AppRuntimeHints\n");
 		// Spring Framework's version is the checkout's examples'
 		Files.writeString(this.project.resolve("pom.xml"),
 				"""
@@ -501,6 +538,7 @@ class MavenBuildE2eTest {
 						  <properties>
 						    <maven.compiler.release>%d</maven.compiler.release>
 						    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+						    <rontolisp.mainClass>app.Plain</rontolisp.mainClass>
 						  </properties>
 						  <dependencies>
 						    <dependency>
@@ -546,13 +584,10 @@ class MavenBuildE2eTest {
 						        <groupId>am.ik.rontolisp</groupId>
 						        <artifactId>rontolisp-maven-plugin</artifactId>
 						        <version>%s</version>
-						        <configuration>
-						          <mainClass>app.App</mainClass>
-						        </configuration>
 						        <executions>
 						          <execution>
 						            <goals>
-						              <goal>process-aot</goal>
+						              <goal>runtime-hints</goal>
 						              <goal>wasm</goal>
 						            </goals>
 						          </execution>
@@ -560,6 +595,30 @@ class MavenBuildE2eTest {
 						      </plugin>
 						    </plugins>
 						  </build>
+						  <profiles>
+						    <profile>
+						      <id>aot</id>
+						      <properties>
+						        <rontolisp.mainClass>app.App</rontolisp.mainClass>
+						      </properties>
+						      <build>
+						        <plugins>
+						          <plugin>
+						            <groupId>am.ik.rontolisp</groupId>
+						            <artifactId>rontolisp-maven-plugin</artifactId>
+						            <executions>
+						              <execution>
+						                <id>aot</id>
+						                <goals>
+						                  <goal>process-aot</goal>
+						                </goals>
+						              </execution>
+						            </executions>
+						          </plugin>
+						        </plugins>
+						      </build>
+						    </profile>
+						  </profiles>
 						</project>
 						""".formatted(Runtime.version().feature(), plugins.get("maven-resources-plugin"),
 						plugins.get("maven-jar-plugin"), plugins.get("maven-surefire-plugin"),

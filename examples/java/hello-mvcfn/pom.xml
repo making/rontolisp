@@ -118,9 +118,10 @@
 	<profiles>
 		<!--
 			`mvn -Pspring package` (or `-Dspring`): the same source on Spring Framework's own
-			spring-webmvc, compiled to wasm with it from its sources jars; the reachability
-			metadata in src/main/resources declares what Spring finds by a name it computes.
-			`mvn -Pspring exec:exec` runs it on the JDK.
+			spring-webmvc, compiled to wasm with it from its sources jars. src/spring holds what
+			the profile adds: the RuntimeHintsRegistrar declaring what Spring finds by a name it
+			computes, which META-INF/spring/aot.factories lists and the runtime-hints goal
+			writes as reachability metadata. `mvn -Pspring exec:exec` runs it on the JDK.
 		-->
 		<profile>
 			<id>spring</id>
@@ -134,6 +135,47 @@
 				<webmvc.artifactId>spring-webmvc</webmvc.artifactId>
 				<webmvc.version>7.1.0</webmvc.version>
 			</properties>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.codehaus.mojo</groupId>
+						<artifactId>build-helper-maven-plugin</artifactId>
+						<version>3.6.1</version>
+						<executions>
+							<execution>
+								<id>spring</id>
+								<goals>
+									<goal>add-source</goal>
+									<goal>add-resource</goal>
+								</goals>
+								<configuration>
+									<sources>
+										<source>src/spring/java</source>
+									</sources>
+									<resources>
+										<resource>
+											<directory>src/spring/resources</directory>
+										</resource>
+									</resources>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+					<plugin>
+						<groupId>am.ik.rontolisp</groupId>
+						<artifactId>rontolisp-maven-plugin</artifactId>
+						<version>${rontolisp.version}</version>
+						<executions>
+							<execution>
+								<id>runtime-hints</id>
+								<goals>
+									<goal>runtime-hints</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
 		</profile>
 	</profiles>
 </project>

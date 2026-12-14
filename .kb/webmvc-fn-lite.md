@@ -61,11 +61,24 @@ implementor reads it, `URI.toASCIIString`.
   (`DispatcherServlet.properties`, `META-INF/spring.factories`, what `native-image-agent`
   traced a JDK run reading) make the module carry those two files, not every file of the
   14 places ([java-frontend.md](java-frontend.md), "Resources": -2.28 MB, -297 KB gzip).
-  **It is each example's `src/main/resources`** (2026-12-08): `mvn -Pspring package` (or
-  `-Dspring`, the profile's activation, which `ExampleProject` sets) compiles the component
-  on `spring-webmvc`; the Worker's `build.sh` reads hello-mvcfn's. On `webmvc-fn-lite` none
-  of the classes and resources it names exists: a lite compile is the same, but for one root
-  more in the resource table (+5 B) where a test's source path gains the directory.
+  **It is a `RuntimeHintsRegistrar` in each example's `src/spring`** (2026-12-14; a JSON in
+  `src/main/resources` from 2026-12-08), the directories the `spring` profile adds
+  (build-helper), whose hints `runtime-hints` writes ([spring-native-lessons.md](spring-native-lessons.md),
+  "The program's own hints without the engine"): `mvn -Pspring package` (or `-Dspring`, the
+  profile's activation, which `ExampleProject` sets) compiles the component on
+  `spring-webmvc`; the Worker's `build.sh` runs hello-mvcfn's `mvn -Pspring prepare-package`
+  and reads what it wrote. The lite build reads none: byte-identical.
+- **The defaults an MVC.fn program pays for** (2026-12-14; mvcfn on Spring, closed Worker
+  with rest-controller's `build.sh` flags, raw / gzip -9): the 11 defaults declared
+  3,001,225 / 1,137,801; `HandlerFunctionAdapter`, `ResponseStatusExceptionResolver` and
+  `DefaultHandlerExceptionResolver` registered as beans and the 7 handler adapters and
+  exception resolvers not declared 2,761,836 / 1,065,668 (-239,389 / -72,133):
+  `RequestMappingHandlerAdapter` and `ExceptionHandlerExceptionResolver` declared by name
+  reach Spring MVC's annotation half. A registrar declares per program, so a program
+  registering its own strategies pays for none it replaces. Not the examples' shape: their
+  source is shared with `webmvc-fn-lite`, which has none of the five types (nor the locale
+  resolver's, view resolver's, flash map manager's and view name translator's the rest
+  would take). The answers of the bean form not yet verified.
 - **Sizes** (hello-mvcfn; raw / `gzip -9`): the Worker module (`--no-wasi --host-output
   --optimize=size`) 14,527,293 / 2,943,586 (`wrangler deploy`: 2,910.04 KiB gzip, within the
   Free plan's 3 MiB), its glue 11,090; 18,413,359 / 3,376,880 (3,351.51 KiB) before the
@@ -377,6 +390,9 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     java-frontend.md, "Proxies"), and `Application`'s own: the 11
     classes of `DispatcherServlet.properties` and the 2 resources, under `typeReached`
     `com.example.Application` (Spring MVC's configuration makes the strategies as beans).
+    Since 2026-12-14 in Java (`ApplicationRuntimeHints`, `onReachableType(Application.class)`)
+    and 7 classes: the 4 handler adapters are not asked, `Application`'s context having one
+    (the Worker -14,967 / -4,576 B, spring-native-lessons.md).
     Gone: the 18 classes conditioned on `WebMvcConfigurationSupport` and the 7 bean classes
     among the shared ones (the AOT output keeps `setDestroyMethodNames("(inferred)")`: each
     `@Bean`'s class gets `getMethod("close")`, `"shutdown"`), the 3 handlers

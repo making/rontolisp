@@ -28,9 +28,12 @@ bound by reflection.
 The parameters are named by their declarations (`@PathVariable String name`): the pom compiles
 with javac's `-parameters` (`maven.compiler.parameters`), and the plugin with
 `--java-parameters`. What Spring finds by a name it computes where the program runs is
-declared by the reachability metadata in
-[`src/main/resources`](src/main/resources/META-INF/native-image/com.example/rest-controller/reachability-metadata.json):
-`hello-mvcfn`'s classes and resources
+declared in Java by
+[`ApplicationRuntimeHints`](src/main/java/com/example/ApplicationRuntimeHints.java), the
+`RuntimeHintsRegistrar` that `src/main/resources/META-INF/spring/aot.factories` lists, whose
+hints the plugin's `runtime-hints` goal writes as reachability metadata: Commons Logging's
+logger, and on the condition that `Application` is reached `hello-mvcfn`'s classes and
+resources, but the handler adapters, which its context has a bean in the place of
 ([Annotated controllers on Spring Framework](../../../doc/en/java/spring-mvc.md)). The JDK
 proxies of the annotations Spring synthesizes need no entry.
 
@@ -63,8 +66,8 @@ it before the `wasm` goal (the plugin's `process-aot`): the component starts fro
 initializer and the bean definitions it generated in `target/spring-aot/main`, as a native
 image does. On a JDK, `mvn -Pwebmvc exec:exec` scans the classes, and
 `mvn -Pwebmvc prepare-package exec:exec -Dspring.aot.enabled=true` starts from the generated
-ones. The metadata's entries conditioned on `WebMvcConfigurationSupport` are what it needs
-beside the engine's ([Component scanning through Spring's AOT
+ones. The engine reads `ApplicationRuntimeHints` too, so `runtime-hints` skips under the
+profile ([Component scanning through Spring's AOT
 engine](../../../doc/en/java/spring-mvc.md#component-scanning-through-springs-aot-engine)).
 
 [`cloudflare-workers/rest-controller/`](../../cloudflare-workers/rest-controller) compiles it
