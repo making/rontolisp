@@ -52,7 +52,7 @@ java -Drontolisp.startup-image=true -jar "$jar" "$project/src/main/java/com/exam
   --java-source-path "$source_path:$repo_root/servlet-httpserver/src/main/java" \
   --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 \
   --java-source-dep org.springframework:spring-webmvc:7.1.0 \
-  --java-source-dep am.ik.json:tiny-json:0.4.1 \
+  --java-source-dep am.ik.json:tiny-json:0.5.0 \
   --java-parameters \
   -o "$here/src/worker.wasm" --no-wasi --host-output --optimize=closed --emit-worker-entry
 

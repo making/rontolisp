@@ -19,7 +19,7 @@
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
 		<rontolisp.mainClass>httpbin.Httpbin</rontolisp.mainClass>
-		<tiny-json.version>0.4.1</tiny-json.version>
+		<tiny-json.version>0.5.0</tiny-json.version>
 	</properties>
 
 	<dependencies>

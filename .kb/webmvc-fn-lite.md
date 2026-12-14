@@ -435,7 +435,7 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
   `ConversionService`, names by `-parameters` alone. A Spring-only pom (no lite profile).
   Answers, 15 requests: the interpreter byte for byte the JDK's; the closed Worker module under
   node 24 and `wrangler dev`, status, content type and body.
-  - **The `Map` bridge is the example's converter, not tiny-json's**: tiny-json reads a number
+  - **The `Map` bridge is tiny-json's `am.ik.json.spring.TinyJsonHttpMessageConverter`** (0.5.0; the example had it as its own class before): tiny-json reads a number
     losing no digit (`BigDecimal` for a fraction), the `Map` wants Jackson's untyped binding
     (`Integer`, `Long`, `BigInteger`, `Double`); the `Double` is parsed from `JsonNode.toString()`
     (the canonical text), so that path calls no `java.math`. **What `java.math` costs here:
@@ -570,12 +570,21 @@ and `DispatcherServlet.service` down to the handler.
   tables (~11 KB of code and data); 0.2.2 on lexes with ASCII tests.
 - On tiny-json 0.4.1, component / `--native`: httpbin 664,911 / 9,469,112; mvcfn
   1,212,254 / 14,388,024; the guestbook 1,218,217 / 14,693,168.
+- **tiny-json 0.5.0, whose own `TinyJsonHttpMessageConverter` the examples use** (2026-12-14,
+  component raw / gzip -9; the sources jar also holds `am.ik.json.yavi`, which no compile of
+  these examples reaches -- the warnings are the same): httpbin 483,490 / 158,516, the
+  guestbook 844,575 / 266,351, shiori 2,492,654 / 721,969 (all three byte-for-byte the size
+  they had); the rest-controller Worker 3,226,346 / 1,226,891 -> 3,225,943 / 1,226,049;
+  mvcfn 745,972 / 234,955 -> 753,622 / 239,270 (+7,650 / +4,315) and its spring variant
+  11,658,764 / 2,781,170 -> 11,664,847 / 2,782,684. The mvcfn growth is the library
+  converter's `Map`/`List` reading and writing and its non-finite check: `mapAndList=false`
+  is a run-time flag, so the code stays.
 
 ## The example and its tests
 
 `examples/java/mvcfn/`: `com.example.Routing`, `com.example.Application` (registers the
 `DispatcherServlet` with servlet-httpserver's builder, no discovery) and
-`com.example.TinyJsonHttpMessageConverter`, over a task list. **The package starts in the
+tiny-json's `TinyJsonHttpMessageConverter(false)` (no `Map`/`List`), over a task list. **The package starts in the
 example's own directory**: under a shared source tree the guestbook's annotated servlets
 were found by discovery and answered `GET /` -- what a JDK does with two applications in
 one classes directory, so no switch narrows discovery

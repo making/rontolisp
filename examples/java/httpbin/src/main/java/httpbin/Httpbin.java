@@ -25,7 +25,7 @@
 //
 // and on the command line, from the repository's root:
 //
-//   LIBS="--java-source-dep am.ik.json:tiny-json:0.4.1"
+//   LIBS="--java-source-dep am.ik.json:tiny-json:0.5.0"
 //   APP=examples/java/httpbin/src/main/java/httpbin/Httpbin.java
 //   java -jar $JAR $APP $LIBS                                    # interpreter
 //   java -jar $JAR $APP $LIBS -o Httpbin.class && java Httpbin   # JVM

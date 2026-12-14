@@ -4,6 +4,8 @@
 // (proxyBeanMethods = false): a proxy's class is defined where the program runs.
 package com.example;
 
+import am.ik.json.spring.TinyJsonHttpMessageConverter;
+
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.converter.HttpMessageConverters;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;

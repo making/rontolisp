@@ -80,7 +80,7 @@ the JVM:
 ```bash
 JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
 APP=examples/java/shiori/src/main/java/com/example/shiori/Shiori.java
-LIBS="--java-source-path examples/java/shiori/src/main/resources --java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-source-dep am.ik.spring:webmvc-fn-lite:0.1.0-SNAPSHOT --java-source-dep am.ik.jdbc:jdbc-postgresql:0.1.0-SNAPSHOT --java-source-dep am.ik.json:tiny-json:0.4.1 --java-source-dep com.samskivert:jmustache:1.16 --java-source-dep am.ik.yavi:yavi:0.18.1 --java-snapshots"
+LIBS="--java-source-path examples/java/shiori/src/main/resources --java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-source-dep am.ik.spring:webmvc-fn-lite:0.1.0-SNAPSHOT --java-source-dep am.ik.jdbc:jdbc-postgresql:0.1.0-SNAPSHOT --java-source-dep am.ik.json:tiny-json:0.5.0 --java-source-dep com.samskivert:jmustache:1.16 --java-source-dep am.ik.yavi:yavi:0.18.1 --java-snapshots"
 java -jar $JAR $APP $LIBS                                     # interpreter
 java -jar $JAR $APP $LIBS -o Shiori.class && java Shiori      # JVM
 ```

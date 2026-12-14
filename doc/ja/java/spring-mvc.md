@@ -95,8 +95,10 @@ bean はすべてプログラムが登録します。コンポーネントスキ
 ## JSON
 
 ボディは、アダプターに渡したコンバーターが読み書きします。例のコンバーターは
-[tiny-json](https://github.com/making/tiny-json) のものです。`JsonObject`、`JsonArray`、`JsonNode` と、
-単純な値の `Map` や `List` を扱います。数値は、Jackson が `Object` に束縛するときと同じ型
+[tiny-json](https://github.com/making/tiny-json) の `am.ik.json.spring.TinyJsonHttpMessageConverter`
+です（`spring-web` は tiny-json の optional な依存です）。`JsonObject`、`JsonArray`、`JsonNode` と、
+単純な値の `Map` や `List` を扱います（`new TinyJsonHttpMessageConverter(false)` なら、`Map` と `List` は
+ほかのコンバーターに任せます）。数値は、Jackson が `Object` に束縛するときと同じ型
 （`Integer`、`Long`、`BigInteger`、`Double`）になります。ほかのクラスは引き受けないので、
 プログラムのクラスがリフレクションで束縛されることはありません。Spring Boot のアプリケーションでは、
 スターターが入れる Jackson のコンバーターが使われます（[Spring Boot のアプリケーション](#a-spring-boot-application)）。

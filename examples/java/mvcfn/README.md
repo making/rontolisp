@@ -18,10 +18,8 @@ The routes nest under `path("/tasks", ..)`, read a path variable, a query parame
 JSON body (`request.body(JsonObject.class)`), answer JSON, and have a filter that prints
 each request with its status and an error handler that turns an `IllegalArgumentException`
 into a 400. The JSON is [tiny-json](https://github.com/making/tiny-json)'s `JsonObject` and
-`JsonArray`, read and written by a converter of the example's own,
-[`TinyJsonHttpMessageConverter`](src/main/java/com/example/TinyJsonHttpMessageConverter.java) (an
-`AbstractHttpMessageConverter`). The tasks are kept in memory: records in a
-`ConcurrentHashMap`, replaced by `computeIfPresent`, by ids an `AtomicInteger` hands out, so
+`JsonArray`, read and written by tiny-json's own `am.ik.json.spring.TinyJsonHttpMessageConverter`.
+The tasks are kept in memory: records in a `ConcurrentHashMap`, replaced by `computeIfPresent`, by ids an `AtomicInteger` hands out, so
 the requests share them with no lock.
 
 The classes of `org.springframework` are those of
@@ -45,7 +43,7 @@ the JVM:
 ```bash
 JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
 APP=examples/java/mvcfn/src/main/java/com/example/Application.java
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-source-dep am.ik.spring:webmvc-fn-lite:0.1.0-SNAPSHOT --java-source-dep am.ik.json:tiny-json:0.4.1 --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-source-dep am.ik.spring:webmvc-fn-lite:0.1.0-SNAPSHOT --java-source-dep am.ik.json:tiny-json:0.5.0 --java-snapshots"
 java -jar $JAR $APP $LIBS                                   # interpreter
 java -jar $JAR $APP $LIBS -o Mvcfn.class && java Mvcfn      # JVM
 ```

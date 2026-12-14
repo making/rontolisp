@@ -22,7 +22,7 @@
 		<webmvc.groupId>am.ik.spring</webmvc.groupId>
 		<webmvc.artifactId>webmvc-fn-lite</webmvc.artifactId>
 		<webmvc.version>0.1.0-SNAPSHOT</webmvc.version>
-		<tiny-json.version>0.4.1</tiny-json.version>
+		<tiny-json.version>0.5.0</tiny-json.version>
 	</properties>
 
 	<dependencies>

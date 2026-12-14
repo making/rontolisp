@@ -24,7 +24,7 @@
 		<servlet-httpserver.version>0.1.0-SNAPSHOT</servlet-httpserver.version>
 		<webmvc-fn-lite.version>0.1.0-SNAPSHOT</webmvc-fn-lite.version>
 		<jdbc-postgresql.version>0.1.0-SNAPSHOT</jdbc-postgresql.version>
-		<tiny-json.version>0.4.1</tiny-json.version>
+		<tiny-json.version>0.5.0</tiny-json.version>
 		<jmustache.version>1.16</jmustache.version>
 		<yavi.version>0.18.1</yavi.version>
 	</properties>

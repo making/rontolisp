@@ -126,7 +126,7 @@ shows it in a Maven project: `mvn -Pspring exec:exec` runs the same source on
 is a small JSON API written this way -- a nested path, path variables, a query parameter, a
 request body, a filter and an error handler -- with how to run it on the four targets and
 on a JDK. Its JSON is [tiny-json](https://github.com/making/tiny-json)'s, read and written by
-a converter of the example's own (an `AbstractHttpMessageConverter`) in the place of
+tiny-json's own `am.ik.json.spring.TinyJsonHttpMessageConverter` in the place of
 `JacksonJsonHttpMessageConverter`.
 [`examples/java/shiori/`](https://github.com/making/rontolisp/tree/develop/examples/java/shiori)
 is a web application of HTML pages written this way: its handlers answer the text of

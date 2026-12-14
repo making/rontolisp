@@ -43,7 +43,7 @@ the JVM:
 ```bash
 JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
 APP=examples/java/guestbook/src/main/java/guestbook/Guestbook.java
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-source-dep am.ik.json:tiny-json:0.4.1 --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT --java-source-dep am.ik.json:tiny-json:0.5.0 --java-snapshots"
 java -jar $JAR $APP $LIBS                                        # interpreter
 java -jar $JAR $APP $LIBS -o Guestbook.class && java Guestbook   # JVM
 ```
@@ -81,7 +81,7 @@ which runs each request in an instance of its own, the entries are gone at the n
 request and the name is still there, after a restart of the host too:
 
 ```bash
-LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:0.1.0-SNAPSHOT --java-source-dep am.ik.json:tiny-json:0.4.1 --java-snapshots"
+LIBS="--java-source-dep am.ik.servlet:servlet-httpserver-keyvalue:0.1.0-SNAPSHOT --java-source-dep am.ik.json:tiny-json:0.5.0 --java-snapshots"
 java -jar $JAR $APP $LIBS -o guestbook.wasm --component
 sluice-wicket-runtime-wasi --listen 127.0.0.1:8080 --keyvalue-file keyvalue.db \
     --wasm 'guestbook.local=guestbook.wasm?wasi=keyvalue'

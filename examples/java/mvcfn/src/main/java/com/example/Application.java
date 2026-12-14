@@ -7,6 +7,7 @@ package com.example;
 import java.util.List;
 import java.util.Optional;
 
+import am.ik.json.spring.TinyJsonHttpMessageConverter;
 import am.ik.servlet.httpserver.ServletHttpServer;
 
 import org.springframework.http.converter.ByteArrayHttpMessageConverter;
@@ -35,7 +36,7 @@ public class Application {
         applicationContext.registerBean(DispatcherServlet.HANDLER_MAPPING_BEAN_NAME, HandlerMapping.class, () -> {
             RouterFunctionMapping mapping = new RouterFunctionMapping(routes);
             mapping.setMessageConverters(List.of(new StringHttpMessageConverter(),
-                    new ByteArrayHttpMessageConverter(), new TinyJsonHttpMessageConverter()));
+                    new ByteArrayHttpMessageConverter(), new TinyJsonHttpMessageConverter(false)));
             return mapping;
         });
         return applicationContext;

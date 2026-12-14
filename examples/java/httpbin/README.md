@@ -26,7 +26,7 @@ the JVM:
 ```bash
 JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
 APP=examples/java/httpbin/src/main/java/httpbin/Httpbin.java
-LIBS="--java-source-dep am.ik.json:tiny-json:0.4.1"
+LIBS="--java-source-dep am.ik.json:tiny-json:0.5.0"
 java -jar $JAR $APP $LIBS                                    # interpreter
 java -jar $JAR $APP $LIBS -o Httpbin.class && java Httpbin   # JVM
 ```

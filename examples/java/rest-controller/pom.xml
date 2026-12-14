@@ -25,7 +25,7 @@
 		<spring-framework.version>7.1.0</spring-framework.version>
 		<!-- `mvn -Pwebmvc prepare-package exec:exec -Dspring.aot.enabled=true`: from the AOT output -->
 		<spring.aot.enabled>false</spring.aot.enabled>
-		<tiny-json.version>0.4.1</tiny-json.version>
+		<tiny-json.version>0.5.0</tiny-json.version>
 	</properties>
 
 	<dependencies>

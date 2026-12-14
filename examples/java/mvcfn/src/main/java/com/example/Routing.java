@@ -1,7 +1,7 @@
 // The routes of a small task list, written against Spring MVC's functional endpoints
 // (WebMvc.fn): a greeting, and a JSON API under /tasks with a nested path, path
 // variables, a query parameter, a request body, a filter and an error handler. The JSON
-// is tiny-json's (TinyJsonHttpMessageConverter).
+// is tiny-json's (am.ik.json.spring.TinyJsonHttpMessageConverter).
 package com.example;
 
 import java.net.URI;

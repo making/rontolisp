@@ -99,9 +99,11 @@ fails there with a `NumberFormatException`, which the controller's `@ExceptionHa
 ## JSON
 
 A body is read and written by the converters the adapter is given. The example's is
-[tiny-json](https://github.com/making/tiny-json)'s: its `JsonObject`, `JsonArray` and
+[tiny-json](https://github.com/making/tiny-json)'s `am.ik.json.spring.TinyJsonHttpMessageConverter`
+(`spring-web` is an optional dependency of tiny-json): its `JsonObject`, `JsonArray` and
 `JsonNode`, and a `Map` or a `List` of plain values, whose numbers are what Jackson binds to
-an `Object` (`Integer`, `Long`, `BigInteger`, `Double`). It claims no other class, so no class
+an `Object` (`Integer`, `Long`, `BigInteger`, `Double`); `new TinyJsonHttpMessageConverter(false)`
+leaves the `Map` and the `List` to another converter. It claims no other class, so no class
 of the program is bound by reflection. A Spring Boot application has Jackson's converters
 from its starter ([A Spring Boot application](#a-spring-boot-application)).
 

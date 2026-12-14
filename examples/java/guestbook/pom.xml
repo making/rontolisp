@@ -22,7 +22,7 @@
 		<rontolisp.mainClass>guestbook.Guestbook</rontolisp.mainClass>
 		<jakarta.servlet-api.version>6.1.0</jakarta.servlet-api.version>
 		<servlet-httpserver.version>0.1.0-SNAPSHOT</servlet-httpserver.version>
-		<tiny-json.version>0.4.1</tiny-json.version>
+		<tiny-json.version>0.5.0</tiny-json.version>
 	</properties>
 
 	<dependencies>

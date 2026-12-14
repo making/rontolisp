@@ -19,8 +19,8 @@ jars. No Spring Boot and no `@EnableWebMvc`: the context holds the controller, a
 | `POST /map` | a JSON object as a `Map<String, Object>`, answered with the class of each member |
 
 A body of another type than `application/json` is a 415, a path no method maps a 404. The
-JSON is [tiny-json](https://github.com/making/tiny-json)'s, read and written by the example's
-[`TinyJsonHttpMessageConverter`](src/main/java/com/example/TinyJsonHttpMessageConverter.java):
+JSON is [tiny-json](https://github.com/making/tiny-json)'s, read and written by its
+`am.ik.json.spring.TinyJsonHttpMessageConverter`:
 tiny-json's values, and a `Map` or a `List` of plain values, its numbers as Jackson binds them
 to an `Object` (`Integer`, `Long`, `BigInteger`, `Double`). No class of the application is
 bound by reflection.

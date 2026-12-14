@@ -131,8 +131,8 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 は、この書き方の小さな JSON API です。入れ子のパス、パス変数、クエリーパラメーター、
 リクエストボディ、フィルター、エラーハンドラーを使っています。4 つのターゲットと JDK で
 動かす手順も、そこにあります。JSON は [tiny-json](https://github.com/making/tiny-json) の値で、
-`JacksonJsonHttpMessageConverter` の代わりに、この例自身のコンバーター
-（`AbstractHttpMessageConverter` のサブクラス）が読み書きします。
+`JacksonJsonHttpMessageConverter` の代わりに、tiny-json 自身の
+`am.ik.json.spring.TinyJsonHttpMessageConverter` が読み書きします。
 [`examples/java/shiori/`](https://github.com/making/rontolisp/tree/develop/examples/java/shiori)
 は、この書き方で HTML のページを返す Web アプリケーションです。ハンドラーは jmustache の
 テンプレートで作った文字列を返し、フォームは `params()` から YAVI のスキーマで読みます。
