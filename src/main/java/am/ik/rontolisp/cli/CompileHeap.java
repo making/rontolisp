@@ -13,15 +13,17 @@ import org.jspecify.annotations.Nullable;
  * A compile's heap in the native binary: a floor under the serial collector's.
  *
  * <p>
- * The binary's collector keeps its heap a little above what is live, so a compile that
+ * The serial collector keeps its heap a little above what is live, so a compile that
  * allocates tens of gigabytes over a live set of hundreds of megabytes collects the whole
- * heap every few seconds: a quarter to a third of a Spring compile. A floor is an option
- * of the binary's start only ({@code -XX:MinHeapSize}), so a compile ({@code -o}) runs
- * the binary again with one -- the process image replaced, the same process with the
- * arguments and the environment it had. Only on Linux, where {@code /proc/self/cmdline}
- * holds the argument vector the start read its options from, and not where the command
- * line sizes the heap itself. A run of a program, the REPL and a JVM keep the heap they
- * had ({@code .kb/startup-image.md}, Cost).
+ * heap every few seconds: a quarter to a third of a Spring compile. Under G1, the Linux
+ * binary's collector but where it is built {@code -P!native-g1}, the floor was measured
+ * to gain nothing. A floor is an option of the binary's start only
+ * ({@code -XX:MinHeapSize}), so a compile ({@code -o}) runs the binary again with one --
+ * the process image replaced, the same process with the arguments and the environment it
+ * had. Only on Linux, where {@code /proc/self/cmdline} holds the argument vector the
+ * start read its options from, and not where the command line sizes the heap itself. A
+ * run of a program, the REPL and a JVM keep the heap they had
+ * ({@code .kb/startup-image.md}, Cost).
  */
 final class CompileHeap {
 
