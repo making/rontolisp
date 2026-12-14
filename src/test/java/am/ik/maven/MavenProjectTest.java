@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
@@ -152,9 +153,12 @@ class MavenProjectTest {
 		pom("pb", """
 				<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>pb</artifactId>
 				<version>1</version><packaging>pom</packaging>
-				<build><pluginManagement><plugins><plugin>%s<executions><execution><id>m</id>
+				<build><pluginManagement><plugins><plugin>%s<configuration><x>managed</x></configuration>
+				<executions><execution><id>m</id>
 				<goals><goal>add-source</goal></goals><configuration><sources><source>m1</source></sources>
-				</configuration></execution></executions></plugin></plugins></pluginManagement></build></project>
+				</configuration></execution></executions></plugin>
+				<plugin><artifactId>maven-compiler-plugin</artifactId><configuration><parameters>true</parameters>
+				</configuration></plugin></plugins></pluginManagement></build></project>
 				""".formatted(HELPER));
 		Path managed = pom("pb/managed",
 				child("pb", "managed", "<build><plugins><plugin>%s</plugin></plugins></build>".formatted(HELPER)));
@@ -180,8 +184,23 @@ class MavenProjectTest {
 								"""
 							.formatted(HELPER)));
 
-		assertThat(executions(resolver().project(managed, TOOLS_DEPS).plugins().get(0)))
-			.containsExactly("m [add-source] sources=[m1]");
+		MavenProject management = resolver().project(managed, TOOLS_DEPS);
+		assertThat(executions(management.plugins().get(0))).containsExactly("m [add-source] sources=[m1]");
+		// the plugin-level configuration, managed; and what configures a plugin the
+		// lifecycle binds and the POM does not name
+		assertThat(Objects.requireNonNull(management.plugins().get(0).configuration()).child("x"))
+			.extracting(ConfigurationNode::value)
+			.isEqualTo("managed");
+		assertThat(management.plugins()).hasSize(1);
+		// the parent's management, the super POM's beside it
+		MavenProject.Plugin compiler = management.pluginManagement()
+			.stream()
+			.filter(plugin -> "maven-compiler-plugin".equals(plugin.artifactId()))
+			.findFirst()
+			.orElseThrow();
+		assertThat(Objects.requireNonNull(compiler.configuration()).child("parameters"))
+			.extracting(ConfigurationNode::value)
+			.isEqualTo("true");
 		MavenProject profile = resolver().project(profiled, TOOLS_DEPS);
 		assertThat(profile.sourceDirectory()).isEqualTo("main-src");
 		assertThat(profile.resourceDirectories()).containsExactly("r-main", "r-profile");

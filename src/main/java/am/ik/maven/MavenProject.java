@@ -17,9 +17,12 @@ import org.jspecify.annotations.Nullable;
  * @param resourceDirectories the resources' directories, in order (a resource without a
  * directory is left out)
  * @param plugins the build's plugins in Maven's order, the plugin management merged in
+ * @param pluginManagement the plugin management's plugins, the parents' merged in: what
+ * configures a plugin the packaging's lifecycle binds and {@code plugins} does not name
+ * ({@code maven-compiler-plugin} under a parent that manages it)
  */
 public record MavenProject(List<Dependency> dependencies, @Nullable String sourceDirectory,
-		List<String> resourceDirectories, List<Plugin> plugins) {
+		List<String> resourceDirectories, List<Plugin> plugins, List<Plugin> pluginManagement) {
 
 	/**
 	 * Copies the lists.
@@ -27,11 +30,13 @@ public record MavenProject(List<Dependency> dependencies, @Nullable String sourc
 	 * @param sourceDirectory the source directory
 	 * @param resourceDirectories the resources' directories
 	 * @param plugins the plugins
+	 * @param pluginManagement the managed plugins
 	 */
 	public MavenProject {
 		dependencies = List.copyOf(dependencies);
 		resourceDirectories = List.copyOf(resourceDirectories);
 		plugins = List.copyOf(plugins);
+		pluginManagement = List.copyOf(pluginManagement);
 	}
 
 	/**
@@ -39,14 +44,17 @@ public record MavenProject(List<Dependency> dependencies, @Nullable String sourc
 	 *
 	 * @param groupId the group id ({@code org.apache.maven.plugins} unless written)
 	 * @param artifactId the artifact id
+	 * @param configuration the plugin-level configuration, or {@code null} without one
 	 * @param executions the executions, in Maven's order
 	 */
-	public record Plugin(@Nullable String groupId, @Nullable String artifactId, List<Execution> executions) {
+	public record Plugin(@Nullable String groupId, @Nullable String artifactId,
+			@Nullable ConfigurationNode configuration, List<Execution> executions) {
 
 		/**
 		 * Copies the list.
 		 * @param groupId the group id
 		 * @param artifactId the artifact id
+		 * @param configuration the plugin-level configuration
 		 * @param executions the executions
 		 */
 		public Plugin {

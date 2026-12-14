@@ -31,9 +31,10 @@
 #
 # A program may be an example instead of a source (`example`, a path under examples/;
 # the other .java files of its directory are written beside it),
-# which binds the port of its PORT environment variable, says it on the line
-# `listening` matches, and is ended once asked when it is `endless`; `unshown` are the
-# lines of a body left out, by pattern. `sourcePath` (directories of the repository) and
+# which binds the port of its PORT environment variable (SERVER_PORT too, Spring Boot's
+# server.port), says it on the line `listening` matches, and is ended once asked when it
+# is `endless`; `unshown` are the lines of a body left out, by pattern, and `masked`
+# patterns of one group each, whose text a line shows as `...` (a time). `sourcePath` (directories of the repository) and
 # `sourceDep` (Maven coordinates) are the libraries a program uses: read as source on every
 # leg, the coordinates' sources jars; compiled by javac onto the JDK leg's class path, beside
 # the coordinates' jars. An example in a Maven project's src/main/java declares neither:
@@ -60,7 +61,13 @@
 # `spring` compiles Spring Framework from its sources jars on each leg (.kb/webmvc-fn-lite.md,
 # "Spring Framework itself, compiled"). An example whose pom compiles with -parameters
 # (maven.compiler.parameters) keeps the parameters' names on every leg: --java-parameters,
-# and javac's -parameters on the JDK leg, which compiles it.
+# and javac's -parameters on the JDK leg, which compiles it. A main in `aotMains` gets
+# Spring's AOT engine first (the plugin's driver), an example whose pom runs Spring Boot's
+# process-aot Spring Boot's (SpringApplicationAotProcessor): every compiled leg reads what
+# it generated, and a `jdk-aot` leg runs the JDK in AOT mode. `startupImage` compiles the
+# `closed` leg with its start-up run where it is compiled, as the example's Worker is
+# (-Drontolisp.startup-image=true, by a process of its own); `compileSeconds` and
+# `startSeconds` raise a leg's 300 s for its compile and 120 s to say where it listens.
 programs:
   - name: server
     file: Server.java
@@ -2298,6 +2305,93 @@ programs:
           415
           accept: application/json
           <!doctype html><html><head><title>415 Unsupported Media Type</title></head><body><h1>415 Unsupported Media Type</h1><p>Content-Type 'text/plain' is not supported.</p></body></html>
+  # A Spring Boot application as Spring Initializr writes it, on the starter that serves it
+  # with servlet-httpserver: its pom runs Spring Boot's process-aot, so the test runs Spring
+  # Boot's AOT processing first, every compiled leg starts from what it generated, and
+  # jdk-aot is the JDK in AOT mode. The closed leg is the example's Worker, its start-up run
+  # where it is compiled. An error page's time is masked. Served only under `spring`; the
+  # JVM leg's compile takes some 8 minutes, the interpreter's start 21 s.
+  - name: spring-boot-webmvc
+    file: com/example/Application.java
+    example: java/spring-boot-webmvc/src/main/java/com/example/Application.java
+    profile: spring
+    startupImage: true
+    compileSeconds: 1200
+    startSeconds: 600
+    endless: true
+    listening: "servlet-httpserver started on port (\\d+) "
+    masked: ['"timestamp":"([^"]+)"']
+    requests:
+      - name: a-property-s-greeting
+        request: GET /
+        show: [content-type]
+        expected: |
+          200
+          content-type: text/plain;charset=UTF-8
+          Hello World!
+      - name: a-path-variable
+        request: GET /hello/Spring
+        expected: |
+          200
+          Hello, Spring!
+      - name: a-parameter
+        request: GET /hello/Spring?greeting=Hi
+        expected: |
+          200
+          Hi, Spring!
+      - name: two-ints
+        request: GET /add?a=2&b=3
+        expected: |
+          200
+          5
+      - name: an-int-s-default
+        request: GET /add?a=2
+        expected: |
+          200
+          3
+      - name: a-required-parameter-absent-is-the-error-page
+        request: GET /add
+        show: [content-type]
+        expected: |
+          400
+          content-type: application/json
+          {"timestamp":"...","status":400,"error":"Bad Request","path":"/add"}
+      - name: a-conversion-that-fails-is-the-exception-handler-s
+        request: GET /add?a=x
+        expected: |
+          400
+          error: For input string: "x"
+      - name: a-record-as-json
+        request: GET /greeting/Spring
+        show: [content-type]
+        expected: |
+          200
+          content-type: application/json
+          {"name":"Spring","message":"Hello, Spring!"}
+      - name: a-record-read-from-json
+        request: POST /greeting
+        headers: {Content-Type: application/json}
+        body: '{"name":"json","message":"Hi"}'
+        expected: |
+          200
+          {"name":"JSON","message":"Hi"}
+      - name: a-body-that-is-no-json-is-the-error-page
+        request: POST /greeting
+        headers: {Content-Type: application/json}
+        body: '{"name":'
+        expected: |
+          400
+          {"timestamp":"...","status":400,"error":"Bad Request","path":"/greeting"}
+      - name: an-exception-is-the-exception-handler-s
+        request: GET /fail
+        expected: |
+          400
+          error: bad input
+      - name: no-handler-is-the-error-page
+        request: GET /nope
+        expected: |
+          404
+          {"timestamp":"...","status":404,"error":"Not Found","path":"/nope"}
   # Work a handler hands to a pool and waits for: java.net.http's sendAsync, a task of the
   # common pool, one of a pool of its own and one of a pool the requests share, whose
   # worker idles between them -- on the closed leg it rests, and the next request finds the

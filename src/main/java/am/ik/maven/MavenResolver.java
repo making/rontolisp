@@ -165,6 +165,7 @@ public final class MavenResolver {
 		PomModel.Build build = model.build();
 		List<String> resources = new ArrayList<>();
 		List<MavenProject.Plugin> plugins = new ArrayList<>();
+		List<MavenProject.Plugin> management = new ArrayList<>();
 		if (build != null) {
 			for (PomModel.Resource resource : build.resources()) {
 				if (resource.directory() != null) {
@@ -172,16 +173,23 @@ public final class MavenResolver {
 				}
 			}
 			for (PomModel.Plugin plugin : build.plugins()) {
-				List<MavenProject.Execution> executions = new ArrayList<>();
-				for (PomModel.Execution execution : plugin.executions()) {
-					executions
-						.add(new MavenProject.Execution(execution.id(), execution.goals(), execution.configuration()));
-				}
-				plugins.add(new MavenProject.Plugin(plugin.groupId(), plugin.artifactId(), executions));
+				plugins.add(projectPlugin(plugin));
+			}
+			for (PomModel.Plugin plugin : Objects.requireNonNullElse(build.pluginManagement(),
+					List.<PomModel.Plugin>of())) {
+				management.add(projectPlugin(plugin));
 			}
 		}
 		return new MavenProject(modelDependencies(model), build == null ? null : build.sourceDirectory(), resources,
-				plugins);
+				plugins, management);
+	}
+
+	private static MavenProject.Plugin projectPlugin(PomModel.Plugin plugin) {
+		List<MavenProject.Execution> executions = new ArrayList<>();
+		for (PomModel.Execution execution : plugin.executions()) {
+			executions.add(new MavenProject.Execution(execution.id(), execution.goals(), execution.configuration()));
+		}
+		return new MavenProject.Plugin(plugin.groupId(), plugin.artifactId(), plugin.configuration(), executions);
 	}
 
 	/**

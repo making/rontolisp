@@ -340,10 +340,14 @@ class FetchSpecE2eTest {
 	private static final boolean REQUIRED = Boolean.getBoolean("rontolisp.native.required");
 
 	/**
-	 * The one served program to run ({@code -Drontolisp.fetch-spec.only=<name>}), or
-	 * {@code null} for all of them: what a change to one program is iterated with.
+	 * The served programs to run ({@code -Drontolisp.fetch-spec.only=<name>}, a comma
+	 * between two), or {@code null} for all of them: what a change to one program is
+	 * iterated with.
 	 */
-	private static final @Nullable String ONLY = System.getProperty("rontolisp.fetch-spec.only");
+	private static final @Nullable Set<String> ONLY = Optional
+		.ofNullable(System.getProperty("rontolisp.fetch-spec.only"))
+		.map(names -> Set.of(names.split(",")))
+		.orElse(null);
 
 	/**
 	 * The profiles of an example's pom a served program is also run under
@@ -484,7 +488,14 @@ class FetchSpecE2eTest {
 	 * example's classes as the plugin's {@code process-aot} goal runs it ({@link Aot}),
 	 * the JDK leg runs the program as written and the {@code jdk-aot} leg from the
 	 * generated classes, and every other leg compiles the generated sources and metadata
-	 * with it.
+	 * with it. An example whose pom runs Spring Boot's {@code process-aot} gets Spring
+	 * Boot's AOT processing the same way, by its own. {@code masked} are patterns of one
+	 * group each, whose text a response's lines show as {@code ...}: what changes from
+	 * one answer to the next (a time). {@code startupImage} compiles the closed leg with
+	 * the start-up run where it is compiled ({@code -Drontolisp.startup-image=true}), as
+	 * the example's Worker is, in a process of its own. {@code compileSeconds} and
+	 * {@code startSeconds} are how long a leg's compile and its start until it listens
+	 * may take, where a program needs more than the corpus's 300 and 120.
 	 */
 	record Served(String name, String file, @Nullable String source, @Nullable String example, @Nullable String log,
 			@Nullable Map<String, String> logDeviates, @Nullable List<String> reactorReports, @Nullable Boolean endless,
@@ -493,14 +504,16 @@ class FetchSpecE2eTest {
 			@Nullable Boolean keyvalue, @Nullable Boolean blobstore, @Nullable Boolean tcp, @Nullable Boolean hostTimer,
 			@Nullable Boolean fetches, @Nullable List<String> profiles, @Nullable String profile,
 			@Nullable Map<String, String> mains, @Nullable List<String> aotMains, @Nullable Boolean aot,
-			List<Asked> requests) {
+			@Nullable List<String> masked, @Nullable Boolean startupImage, @Nullable Integer compileSeconds,
+			@Nullable Integer startSeconds, List<Asked> requests) {
 
 		/** The program under a profile of its example's pom: {@code <name>-<profile>}. */
 		Served under(String profile) {
 			return new Served(this.name + "-" + profile, this.file, this.source, this.example, this.log,
 					this.logDeviates, this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath,
 					this.sourceDep, this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer,
-					this.fetches, null, profile, null, null, this.aot, this.requests);
+					this.fetches, null, profile, null, null, this.aot, this.masked, this.startupImage,
+					this.compileSeconds, this.startSeconds, this.requests);
 		}
 
 		/**
@@ -514,7 +527,7 @@ class FetchSpecE2eTest {
 					this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath, this.sourceDep,
 					this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer, this.fetches,
 					this.profiles, this.profile, null, null, this.aotMains != null && this.aotMains.contains(suffix),
-					this.requests);
+					this.masked, this.startupImage, this.compileSeconds, this.startSeconds, this.requests);
 		}
 
 		String text() throws IOException {
@@ -524,6 +537,16 @@ class FetchSpecE2eTest {
 
 		boolean ends() {
 			return !Boolean.TRUE.equals(this.endless);
+		}
+
+		/** How long a leg's compile may take. */
+		int compileLimit() {
+			return Objects.requireNonNullElse(this.compileSeconds, 300);
+		}
+
+		/** How long a leg may take to say where it listens. */
+		int startLimit() {
+			return Objects.requireNonNullElse(this.startSeconds, 120);
 		}
 
 	}
@@ -539,23 +562,27 @@ class FetchSpecE2eTest {
 	 * {@code provided} dependencies) is a jar of the JDK leg alone, whose javac compiles
 	 * the module's sources. {@code parameters}: the pom compiles with javac's
 	 * {@code -parameters}, so every leg keeps the parameters' names
-	 * ({@code --java-parameters}, javac's on the JDK leg's).
+	 * ({@code --java-parameters}, javac's on the JDK leg's). {@code springBoot} is the
+	 * {@code groupId:artifactId} of an example whose build runs Spring Boot's
+	 * {@code process-aot}, else {@code null}.
 	 */
-	record Libraries(List<String> options, List<Path> jars, List<Path> sourcePath, boolean parameters) {
+	record Libraries(List<String> options, List<Path> jars, List<Path> sourcePath, boolean parameters,
+			@Nullable String springBoot) {
 
 		static Libraries of(Served program) throws am.ik.maven.MavenResolutionException {
 			List<Path> sourcePath = new ArrayList<>();
-			List<String> coordinates = new ArrayList<>();
+			List<am.ik.maven.Dependency> dependencies = new ArrayList<>();
 			List<String> provided = new ArrayList<>();
 			Optional<ExampleProject> project = (program.example() != null)
 					? ExampleProject.containing(Path.of("examples", program.example()), program.profile())
 					: Optional.empty();
 			project.ifPresent(pom -> {
 				sourcePath.addAll(pom.sourcePath());
-				coordinates.addAll(pom.coordinates());
+				dependencies.addAll(pom.libraries());
 				provided.addAll(pom.provided());
 			});
 			boolean parameters = project.map(ExampleProject::parameters).orElse(false);
+			String springBoot = project.map(ExampleProject::springBoot).orElse(null);
 			if (program.sourcePath() != null) {
 				for (String directory : program.sourcePath()) {
 					sourcePath.add(Path.of(directory).toAbsolutePath());
@@ -563,16 +590,14 @@ class FetchSpecE2eTest {
 				}
 			}
 			if (program.sourceDep() != null) {
-				coordinates.addAll(program.sourceDep());
+				for (String coordinate : program.sourceDep()) {
+					dependencies.add(am.ik.maven.Dependency.of(am.ik.maven.Artifact.parse(coordinate)));
+				}
 			}
 			List<String> roots = new ArrayList<>(sourcePath.stream().map(Path::toString).toList());
 			List<Path> jars = new ArrayList<>();
-			if (!coordinates.isEmpty() || !provided.isEmpty()) {
+			if (!dependencies.isEmpty() || !provided.isEmpty()) {
 				am.ik.maven.MavenResolver maven = ExamplesE2eTest.mavenResolver();
-				List<am.ik.maven.Dependency> dependencies = new ArrayList<>();
-				for (String coordinate : coordinates) {
-					dependencies.add(am.ik.maven.Dependency.of(am.ik.maven.Artifact.parse(coordinate)));
-				}
 				// the coordinates and what they depend on, as Maven makes a project's
 				// class
 				// path: each a jar of the JDK leg's, and its sources jar on the source
@@ -606,7 +631,7 @@ class FetchSpecE2eTest {
 			if (parameters) {
 				options.add("--java-parameters");
 			}
-			return new Libraries(List.copyOf(options), jars, sourcePath, parameters);
+			return new Libraries(List.copyOf(options), jars, sourcePath, parameters, springBoot);
 		}
 
 		/**
@@ -647,9 +672,11 @@ class FetchSpecE2eTest {
 	/**
 	 * What Spring's AOT engine generated for a served program, as the plugin's
 	 * {@code process-aot} goal generates it: the plugin's driver run on the example's
-	 * classes as javac compiles them, against its libraries. The generated sources and
-	 * resources go on a rontolisp leg's source path; the classes javac makes of the
-	 * sources, and those the engine made, ahead of the {@code jdk-aot} leg's class path.
+	 * classes as javac compiles them, against its libraries -- or, for a Spring Boot
+	 * application, Spring Boot's own processor, as {@code spring-boot-maven-plugin}'s
+	 * {@code process-aot} runs it. The generated sources and resources go on a rontolisp
+	 * leg's source path; the classes javac makes of the sources, and those the engine
+	 * made, ahead of the {@code jdk-aot} leg's class path.
 	 */
 	record Aot(Path sources, Path resources, Path classes, Path generatedClasses) {
 
@@ -657,9 +684,11 @@ class FetchSpecE2eTest {
 		static final Path DRIVER = Path.of("rontolisp-maven-plugin", "src", "main", "resources", "am", "ik",
 				"rontolisp", "maven", "SpringAot.java");
 
+		/** What {@code spring-boot-maven-plugin}'s {@code process-aot} runs. */
+		static final String SPRING_BOOT_PROCESSOR = "org.springframework.boot.SpringApplicationAotProcessor";
+
 		static Aot generate(Served program, Libraries libraries) throws Exception {
-			String name = Path.of(program.file()).getFileName().toString();
-			Path dir = Files.createDirectories(workDir.resolve(name.substring(0, name.lastIndexOf('.')) + "-aot"));
+			Path dir = Files.createDirectories(workDir.resolve(program.name() + "-aot"));
 			String libraryPath = libraries.classPath(dir);
 			String javac = Path.of(System.getProperty("java.home"), "bin", "javac").toString();
 			Path programClasses = Files.createDirectories(dir.resolve("program-classes"));
@@ -680,12 +709,25 @@ class FetchSpecE2eTest {
 			String classPath = programClasses + ((libraryPath != null) ? java.io.File.pathSeparator + libraryPath : "");
 			Aot aot = new Aot(dir.resolve("sources"), dir.resolve("resources"),
 					Files.createDirectories(dir.resolve("classes")), dir.resolve("generated-classes"));
-			exec(dir,
-					List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp", classPath,
-							DRIVER.toAbsolutePath().toString(),
-							program.file().substring(0, program.file().lastIndexOf('.')).replace('/', '.'),
-							aot.sources().toString(), aot.resources().toString(), aot.generatedClasses().toString(),
-							"served", program.name()));
+			String main = program.file().substring(0, program.file().lastIndexOf('.')).replace('/', '.');
+			String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+			String springBoot = libraries.springBoot();
+			if (springBoot != null) {
+				// the arguments spring-boot-maven-plugin gives it: the main class, the
+				// three
+				// outputs, the project's group and artifact
+				exec(dir,
+						List.of(java, "-cp", classPath, SPRING_BOOT_PROCESSOR, main, aot.sources().toString(),
+								aot.resources().toString(), aot.generatedClasses().toString(),
+								springBoot.substring(0, springBoot.indexOf(':')),
+								springBoot.substring(springBoot.indexOf(':') + 1)));
+			}
+			else {
+				exec(dir,
+						List.of(java, "-cp", classPath, DRIVER.toAbsolutePath().toString(), main,
+								aot.sources().toString(), aot.resources().toString(), aot.generatedClasses().toString(),
+								"served", program.name()));
+			}
 			List<String> generated = new ArrayList<>(
 					List.of(javac, "-d", aot.classes().toString(), "-cp", classPath, "-proc:none"));
 			try (Stream<Path> files = Files.walk(aot.sources())) {
@@ -1292,7 +1334,7 @@ class FetchSpecE2eTest {
 		}
 		List<DynamicNode> programs = new ArrayList<>();
 		for (Served program : served) {
-			if (ONLY != null && !program.name().equals(ONLY)) {
+			if (ONLY != null && !ONLY.contains(program.name())) {
 				continue;
 			}
 			if (program.profile() != null && !PROFILES.contains(program.profile())) {
@@ -1314,7 +1356,7 @@ class FetchSpecE2eTest {
 				continue;
 			}
 			Aot aot = null;
-			if (Boolean.TRUE.equals(program.aot())) {
+			if (Boolean.TRUE.equals(program.aot()) || libraries.springBoot() != null) {
 				try {
 					aot = Aot.generate(program, libraries);
 				}
@@ -1443,12 +1485,15 @@ class FetchSpecE2eTest {
 			throws Exception {
 		String name = Path.of(program.file()).getFileName().toString();
 		String stem = name.substring(0, name.lastIndexOf('.'));
-		Path dir = Files.createDirectories(workDir.resolve(stem + "-served-" + leg));
+		// by the program's name: two examples' mains are com/example/Application.java,
+		// and the files of one would be compiled with the other's
+		Path dir = Files.createDirectories(workDir.resolve(program.name() + "-served-" + leg));
 		boolean component = leg.equals(Leg.COMPONENT.key());
 		boolean reactor = reactorKind(leg);
 		boolean nativeLeg = leg.equals(Leg.NATIVE.key());
-		// what a profile brings is compiled by a JVM of its own, legs at once
-		boolean apart = program.profile() != null;
+		// what a profile brings is compiled by a JVM of its own, legs at once, and so is
+		// a compile with system properties of its own
+		Compile apart = Compile.of(program, leg);
 		// every leg that binds a port tells the one it got
 		int reserved = 0;
 		Path source = dir.resolve(program.file());
@@ -1606,12 +1651,14 @@ class FetchSpecE2eTest {
 			.redirectInput(ProcessBuilder.Redirect.from(Path.of("/dev/null").toFile()))
 			.redirectOutput(stdout.toFile())
 			.redirectError(stderr.toFile());
-		// an example's port is its environment's
+		// an example's port is its environment's: PORT, and SERVER_PORT, whose
+		// server.port a Spring Boot application binds
 		builder.environment().put("PORT", Integer.toString(reserved));
+		builder.environment().put("SERVER_PORT", Integer.toString(reserved));
 		Process process = start(builder);
 		try {
 			// the reactor's host says its port, ahead of what the program prints
-			int port = servedPort(process, stdout, stderr,
+			int port = servedPort(process, stdout, stderr, program.startLimit(),
 					reactor ? Pattern.compile("^listening (\\d+)$", Pattern.MULTILINE) : !component
 							? Pattern.compile(Objects.requireNonNullElse(program.listening(), "^listening (\\d+)$"),
 									Pattern.MULTILINE)
@@ -1660,20 +1707,43 @@ class FetchSpecE2eTest {
 		return all.toArray(String[]::new);
 	}
 
-	// A response without the lines the program leaves unshown.
+	// A response without the lines the program leaves unshown, each group of a mask
+	// shown as "...".
 	private static List<String> shownOf(Served program, List<String> response) {
-		List<String> unshown = program.unshown();
-		if (unshown == null) {
-			return response;
+		List<Pattern> unshown = Objects.requireNonNullElse(program.unshown(), List.<String>of())
+			.stream()
+			.map(Pattern::compile)
+			.toList();
+		List<Pattern> masks = Objects.requireNonNullElse(program.masked(), List.<String>of())
+			.stream()
+			.map(Pattern::compile)
+			.toList();
+		List<String> shown = new ArrayList<>();
+		for (String line : response) {
+			if (unshown.stream().anyMatch(p -> p.matcher(line).find())) {
+				continue;
+			}
+			String masked = line;
+			for (Pattern mask : masks) {
+				Matcher matcher = mask.matcher(masked);
+				StringBuilder out = new StringBuilder();
+				int from = 0;
+				while (matcher.find()) {
+					out.append(masked, from, matcher.start(1)).append("...");
+					from = matcher.end(1);
+				}
+				masked = out.append(masked.substring(from)).toString();
+			}
+			shown.add(masked);
 		}
-		List<Pattern> patterns = unshown.stream().map(Pattern::compile).toList();
-		return response.stream().filter(line -> patterns.stream().noneMatch(p -> p.matcher(line).find())).toList();
+		return shown;
 	}
 
 	// The port a served program says it listens on: the line is waited for while the
 	// program runs.
-	private static int servedPort(Process process, Path stdout, Path stderr, Pattern line) throws Exception {
-		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120);
+	private static int servedPort(Process process, Path stdout, Path stderr, int seconds, Pattern line)
+			throws Exception {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
 		while (System.nanoTime() < deadline) {
 			// wasmtime serve says it on its standard error
 			Matcher said = line.matcher(Files.readString(stdout, StandardCharsets.UTF_8)
@@ -1979,30 +2049,53 @@ class FetchSpecE2eTest {
 	}
 
 	private static void compile(Path source, Path output, String... flags) throws Exception {
-		compile(source, output, false, flags);
+		compile(source, output, Compile.IN_PROCESS, flags);
 	}
 
-	// apart: by a process of its own where no binary is named, a JVM with its own heap
-	private static void compile(Path source, Path output, boolean apart, String... flags) throws Exception {
+	/**
+	 * How a leg compiles: {@code apart}, by a process of its own where no binary is
+	 * named, a JVM with its own heap; within {@code seconds}; with the system properties
+	 * {@code properties} ({@code -Dname=value}), which only a process of its own takes.
+	 */
+	private record Compile(boolean apart, int seconds, List<String> properties) {
+
+		static final Compile IN_PROCESS = new Compile(false, 300, List.of());
+
+		static Compile of(Served program, String leg) {
+			List<String> properties = (leg.equals(CLOSED) && Boolean.TRUE.equals(program.startupImage()))
+					? List.of("-Drontolisp.startup-image=true") : List.of();
+			return new Compile(program.profile() != null || !properties.isEmpty(), program.compileLimit(), properties);
+		}
+
+	}
+
+	private static void compile(Path source, Path output, Compile how, String... flags) throws Exception {
 		List<String> args = new ArrayList<>(List.of(source.toString(), "-o", output.toString()));
 		args.addAll(List.of(flags));
-		if (BINARY == null && !apart) {
+		if (BINARY == null && !how.apart()) {
 			new RontoLispCli(new ByteArrayInputStream(new byte[0]),
 					new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8))
 				.run(args.toArray(String[]::new));
 			return;
 		}
-		args.addAll(0,
-				(BINARY != null) ? List.of(Path.of(BINARY).toAbsolutePath().toString())
-						: List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
-								System.getProperty("java.class.path"), "am.ik.rontolisp.cli.RontoLispCli"));
+		List<String> launch = new ArrayList<>();
+		if (BINARY != null) {
+			launch.add(Path.of(BINARY).toAbsolutePath().toString());
+			launch.addAll(how.properties());
+		}
+		else {
+			launch.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+			launch.addAll(how.properties());
+			launch.addAll(List.of("-cp", System.getProperty("java.class.path"), "am.ik.rontolisp.cli.RontoLispCli"));
+		}
+		args.addAll(0, launch);
 		Path dir = Objects.requireNonNull(source.getParent());
 		Process process = new ProcessBuilder(args).directory(dir.toFile())
 			.redirectInput(ProcessBuilder.Redirect.from(Path.of("/dev/null").toFile()))
 			.redirectOutput(dir.resolve("compile.out").toFile())
 			.redirectError(dir.resolve("compile.err").toFile())
 			.start();
-		if (!process.waitFor(300, TimeUnit.SECONDS)) {
+		if (!process.waitFor(how.seconds(), TimeUnit.SECONDS)) {
 			process.destroyForcibly().waitFor();
 			throw new IllegalStateException("compile timed out: " + String.join(" ", args));
 		}

@@ -38,27 +38,26 @@ AOT mode.
   module 8,092,436 / 2,654,392, 1,914-2,121 ms.
 - **Pinned**: `MavenBuildE2eTest#aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage`
   (the plugin's CI job): the JDK's jar and the component, three requests; the Worker's files
-  exist. Nothing runs the interpreter, the JVM backend or the Worker.
+  exist. `FetchSpecE2eTest#javaHttpServer`'s `spring-boot-webmvc` (`profile: spring`, the
+  periodic run's `-Drontolisp.fetch-spec.profiles=spring`): Spring Boot's AOT processor, then
+  the README's twelve requests on the JDK, the JDK in AOT mode, the interpreter, the JVM
+  backend, the component, the reactor and the Worker, each answering as the JDK (85 tests,
+  559 s, 2026-12-15).
 - **What stopped the way**: each stop met is fixed or answered by the module's metadata (the
   probes and their record: `.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/`),
   but `Thread.getThreadGroup()`, the last line of every start that fails (o36).
 
 ## Left, in this order (each measured first)
 
-1. **The four backends in one test.** The example as an entry of `java-http-server-spec.yaml`
-   (`FetchSpecE2eTest#javaHttpServer`, the `spring` profile): the interpreter, the JVM, the
-   component and the Worker (`closed`) against the JDK in AOT mode. `ExampleProject` reads a
-   pom with no parent and drops exclusions; the harness's AOT step is the plugin's driver,
-   and this application needs Spring Boot's (`SpringApplicationAotProcessor`).
-2. **The build.** `mvn package` takes some 13 minutes and 6.8 GB for the two executions,
+1. **The build.** `mvn package` takes some 13 minutes and 6.8 GB for the two executions,
    each lowering the whole program again; an application's edit pays both. Each execution
    prints 745 lines of library statements that throw where they run (o37).
-3. **The server's stop in two steps** -- stop accepting and wait, then destroy -- for Spring
+2. **The server's stop in two steps** -- stop accepting and wait, then destroy -- for Spring
    Boot's graceful shutdown (its default: today an immediate one) and a start after a stop
    (refused today). Its bytes in the Worker measured.
-4. **A row of the size report**: `size-report/measure.sh` compiles each Worker from its
+3. **A row of the size report**: `size-report/measure.sh` compiles each Worker from its
    sources and flags; this one needs `process-aot` first.
-5. **The first request**: the Worker's 402-450 ms against `rest-controller`'s 177-186
+4. **The first request**: the Worker's 402-450 ms against `rest-controller`'s 177-186
    (`.kb/startup-image.md`, "The first request"; the tables' compile is o33), the
    component's 4.5-5.1 s start under `wasmtime serve` and 8.3-9.3 s at `optimize` `size`.
 

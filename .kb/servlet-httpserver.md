@@ -1087,10 +1087,17 @@ observed).
     configuration class`: `process-aot` writes its CGLIB subclass as a class file alone.
     Spring Boot's handling of the failure then stops at `Thread.getThreadGroup()`, so the
     last line names that and not the cause, which is logged above it.
-  - The other two targets, by hand (no test runs them). The JVM backend's output: 6:02 min,
-    7-9 GB, 42,156,170 B of classes in 38 files; ready in 4.1-4.3 s, the nine answers the
-    JDK's (the table of its 5,686 class objects is past a method: `.kb/jvm-method-size-limits.md`).
-    A plain Preview 1 module (18,301,599 B, gzip -9 4,354,660; 3:35 min) initializes the
+  - **Every backend, one test** (2026-12-15): `FetchSpecE2eTest#javaHttpServer`'s
+    `spring-boot-webmvc` (`profile: spring`): Spring Boot's `SpringApplicationAotProcessor`
+    on the example as `process-aot` runs it, then the README's twelve requests on the JDK,
+    the JDK in AOT mode, the interpreter (started in 21 s), the JVM backend, the component,
+    the reactor and the Worker (`closed`, its start-up image): every answer the JDK's, the
+    error page's `timestamp` masked. 85 tests in 559 s, legs at once
+    ([test-execution.md](test-execution.md), "One served program of the HTTP server corpus").
+  - The JVM backend's output (2026-12-13, without Jackson): 6:02 min, 7-9 GB, 42,156,170 B
+    of classes in 38 files; ready in 4.1-4.3 s (the table of its 5,686 class objects is
+    past a method: `.kb/jvm-method-size-limits.md`). By hand, no test running it:
+    a plain Preview 1 module (18,301,599 B, gzip -9 4,354,660; 3:35 min) initializes the
     context, then the server's start fails as every served program's does there (`a
     Preview 1 .wasm cannot listen`), under Spring Boot's `Failed to start bean
     'webServerStartStop'`.

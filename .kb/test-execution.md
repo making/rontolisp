@@ -461,8 +461,11 @@ dropped is the culprit.
 ## One served program of the HTTP server corpus
 
 `FetchSpecE2eTest#javaHttpServer` runs every program of `java-http-server-spec.yaml` on six
-legs; `-Drontolisp.fetch-spec.only=<name>` runs one (`peers`: 12 s against the whole
-factory's minutes). No other factory of the class reads it.
+legs; `-Drontolisp.fetch-spec.only=<name>` runs one, names with a comma between them several
+(`peers`: 12 s against the whole factory's minutes). No other factory of the class reads it.
+A program's directories are named by the program: four mains of the corpus are
+`com/example/Application.java`, and with one directory a file name an example's other files
+were compiled with the next one's (`spring-boot-webmvc` after `mvcfn-spring`, 2026-12-15).
 
 **A program's `profiles` run only where `-Drontolisp.fetch-spec.profiles` names them**
 (2026-12-08): `hello-mvcfn-spring` and `mvcfn-spring`, the two on Spring Framework, whose
@@ -476,7 +479,15 @@ the Java front end makes of a library.
 program, runs the plugin's `SpringAot.java` driver on it, adds the generated sources and
 resources to every compiled leg's source path, and serves a `jdk-aot` leg beside the JDK's
 (`-Dspring.aot.enabled=true`, the generated classes first on the class path). An engine
-failure is one failing test of its own.
+failure is one failing test of its own. An example whose pom runs `spring-boot-maven-plugin`'s
+`process-aot` gets Spring Boot's `SpringApplicationAotProcessor` instead, with the arguments
+that goal gives it (`ExampleProject.springBoot`): `spring-boot-webmvc`, 85 tests (12
+requests x seven legs, native skipped without a binary) in 559 s, legs at once on 64 cores
+(2026-12-15); its JVM leg's compile is the longest, some 8 min, hence its `compileSeconds`.
+`ExampleProject` reads a pom as Maven does -- its parent's `pluginManagement` (the compiler
+plugin's `parameters`), each dependency's exclusions down the tree -- and refuses
+`coordinates()` for a library declared with exclusions, which `--java-source-dep` cannot
+carry; the harness resolves `libraries()` itself.
 
 A request that got no response says why in its failure: the client's exception
 (`ConnectException`, which a JDK's client gives no message: nothing took the connection where

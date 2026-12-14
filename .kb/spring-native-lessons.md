@@ -66,4 +66,5 @@ compile's time on the served corpus -- the difference is recorded in the topic's
 - **Pinned by** `MavenBuildE2eTest#aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage`
   (spring-boot-runtime-hints: the metadata `process-aot` wrote, the JDK's answers and the
   component's), `FetchSpecE2eTest#javaHttpServer` (`spring`: hello-mvcfn, mvcfn,
-  rest-controller), `ExamplesE2eTest` (spring-di).
+  rest-controller, and spring-boot-webmvc through Spring Boot's own
+  `SpringApplicationAotProcessor`), `ExamplesE2eTest` (spring-di).
