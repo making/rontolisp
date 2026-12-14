@@ -6,12 +6,20 @@ place, plus two variants that exist only for the comparison: the two
 tiny-routes Workers rebuilt against the full `tiny-routes` system instead of
 `tiny-routes/lite`, which is what makes the price of the regex engine visible.
 
-The last four rows are Java server programs, compiled by the experimental subset
+The next four rows are Java server programs, compiled by the experimental subset
 of the Java language: `examples/java/http/Server.java` on the JDK's own
 `com.sun.net.httpserver`, and the three files the `hello-servlet-one-source`,
 `hello-mvcfn-one-source` and `hello-session-one-source` Workers deploy, with the
 libraries their `build.sh` names (the last keeps its sessions in Workers KV
 through `wasi:keyvalue`).
+
+The last row is a Spring Boot application:
+[`examples/java/spring-boot-webmvc`](../../examples/java/spring-boot-webmvc),
+built by Maven as its README builds it -- Spring Boot's `process-aot`, then the
+pom's `worker` execution, whose flags the row shows and whose start-up runs where
+it is compiled (`startupImage`). It is the Worker
+[`examples/cloudflare-workers/spring-boot-webmvc`](../../examples/cloudflare-workers/spring-boot-webmvc)
+deploys, so its gzip column is the one to watch against the free plan's 3 MB.
 
 ## Reading the numbers
 

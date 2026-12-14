@@ -3,10 +3,11 @@ name: Size report
 # Re-measure every artifact size-report/ tracks and commit the result, so the
 # numbers age with the compiler instead of with whoever last edited a README.
 #
-# Daily rather than per-push: the run compiles ~20 modules and ql:quickloads
-# clack / lack / tiny-routes / ningle, which is minutes, so a size that moved is
-# worth seeing as one daily diff rather than as noise on every commit. A day
-# whose numbers did not move commits nothing (see the commit step below).
+# Daily rather than per-push: the run compiles ~20 modules, ql:quickloads
+# clack / lack / tiny-routes / ningle and builds the Spring Boot example's Worker
+# with Maven, which is minutes, so a size that moved is worth seeing as one daily
+# diff rather than as noise on every commit. A day whose numbers did not move
+# commits nothing (see the commit step below).
 # Trigger it by hand after a change that is expected to move the numbers.
 on:
   schedule:
@@ -86,8 +87,16 @@ jobs:
         </settings>
         EOF
         echo "MVNW_REPOURL=${KAGAMI_URL%/}/artifacts/central" >> "$GITHUB_ENV"
+    # Installed: the Spring Boot example's Worker is a Maven build of this checkout's
+    # compiler, plugin and servlet-httpserver modules.
     - name: Build the compiler
-      run: ./mvnw -V --no-transfer-progress -DskipTests clean package
+      run: ./mvnw -V --no-transfer-progress -DskipTests clean install
+    - name: Install the plugin and the Spring Boot example's modules
+      run: |
+        ./mvnw -V --no-transfer-progress -f rontolisp-maven-plugin/pom.xml install -DskipTests
+        ./mvnw -V --no-transfer-progress -f servlet-httpserver/pom.xml install -DskipTests
+        ./mvnw -V --no-transfer-progress -f servlet-httpserver-spring-boot/pom.xml install -DskipTests
+        ./mvnw -V --no-transfer-progress -f servlet-httpserver-spring-boot-starter-webmvc/pom.xml install -DskipTests
     - name: Measure
       run: ./size-report/measure.sh
     - name: Commit the refreshed results

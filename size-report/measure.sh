@@ -378,6 +378,28 @@ measure_workers_family() {
     i=$((i + 1))
   done
 
+  # The Spring Boot example's Worker, built in place as its README builds it: Spring
+  # Boot's process-aot, then the pom's `worker` execution (the flags below, its
+  # start-up run where it is compiled). A Maven build: this checkout's compiler, plugin
+  # and servlet-httpserver modules come from the local repository, installed as
+  # size-report.yaml installs them, the rest from Maven Central; MAVEN_ARGS reaches it.
+  # The heap is a Spring compile's (3.6 GB live), past Maven's default on a 16 GB runner.
+  local boot="$repo_root/examples/java/spring-boot-webmvc"
+  local boot_flags="--no-wasi --host-output --optimize=closed --emit-worker-entry"
+  printf '%-40s %s\n' "spring-boot-webmvc (mvn package)" "$boot_flags"
+  if MAVEN_OPTS="${MAVEN_OPTS:-} -Xmx10g" "$repo_root/mvnw" -B -f "$boot/pom.xml" \
+    compile spring-boot:process-aot@process-aot rontolisp:wasm@worker </dev/null >"$out/spring-boot-webmvc.log" 2>&1; then
+    names[i]="spring-boot-webmvc (mvn package, start-up image)"
+    slugs[i]="spring-boot-webmvc"
+    flagsv[i]="$boot_flags"
+    raws[i]="$(bytes_of "$boot/target/worker/worker.wasm")"
+    gzips[i]="$(gzip_of "$boot/target/worker/worker.wasm")"
+    json_rows+=("{\"family\":\"workers\",\"name\":\"${names[i]}\",\"flags\":\"$boot_flags\",\"bytes\":${raws[i]},\"gzip\":${gzips[i]}}")
+    i=$((i + 1))
+  else
+    echo "NOTE: the Spring Boot example did not build (its log: $out/spring-boot-webmvc.log) -- no row for it."
+  fi
+
   # The jco-transpiled glue, when npx is available: the component row's real
   # cost on a Worker is the core module PLUS the generated JavaScript. The row
   # is found by its FLAGS, not by its position -- a new Worker appended to the
