@@ -128,14 +128,17 @@ class WasmTreeShakerCorpusTest {
 			assertThat(withMove.length)
 				.as("the single-call-site move must not grow the shaken module (noWasi=%s)", noWasi)
 				.isLessThanOrEqualTo(withoutMove.length);
-			// The local renumbering, last, over the shaken module as the compile path
-			// runs
-			// it: a permutation of each function's own locals, so it may never grow the
-			// module, and every body it touches goes through the validator and the
-			// round-trip oracle.
-			byte[] ordered = WasmLocalOrder.reorder(withMove);
+			// The locals' coalescing, then their renumbering, last, over the shaken
+			// module as the compile path runs them: the first takes slots and copies
+			// away, the second is a permutation of each function's own locals, so
+			// neither may grow the module, and every body they touch goes through the
+			// validator and the round-trip oracle.
+			byte[] coalesced = WasmLocalCoalesce.coalesce(withMove);
+			assertThat(coalesced.length).as("the locals' coalescing must shrink the module (noWasi=%s)", noWasi)
+				.isLessThan(withMove.length);
+			byte[] ordered = WasmLocalOrder.reorder(coalesced);
 			assertThat(ordered.length).as("the local renumbering must not grow the module (noWasi=%s)", noWasi)
-				.isLessThanOrEqualTo(withMove.length);
+				.isLessThanOrEqualTo(coalesced.length);
 			// The functions and globals renumbered by use, the compile path's last step:
 			// a
 			// permutation too, so it may never grow the module either.

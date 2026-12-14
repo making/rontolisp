@@ -2128,6 +2128,9 @@ is compiled".
   backends. Left, by body: `%class-annotation`'s 210 arms (9.3 KB, a test of the kind and
   of the type asked each), `%class-constructor%placed%make`'s 503 (11.8 KB, a body a
   class): tests a backend's `br_table` by the place would cut, not a text.
+- **Left on the Spring Boot Worker** (2026-12-14): 6,272 kind tests as `or` chains of `if`s,
+  some 15 B each (94 KB), 4,821 of them in `%class-generic%placed%2`; and a table compiles
+  whole at its first call ([[startup-image]], "The first request").
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (the segments, a text of names and of records, a table's arms by a text, a JDK class's
   line of annotations) and

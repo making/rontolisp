@@ -350,6 +350,47 @@ and the interpreter) and the corpus guard.
 `WasmCallForwarding`): the matching functions are already UNREFERENCED when the pass runs, so the
 shaker collects them anyway, and the population is a fixed set of runtime helpers.
 
+### The locals, coalesced
+
+`am.ik.wasm.WasmLocalCoalesce.coalesce` runs in front of `WasmLocalOrder` on both wasm backends at
+every `eliminatesDeadCode()` level: two locals of one type whose values are never needed at once
+share a slot (liveness over the basic blocks, an interference at each write, greedy colours in
+the order the body first names the locals, a copy's partner's colour first), and a copy between
+two that share goes. A colour takes the slot of the first local declared with it, so no index
+grows and the declaration vector gets no more runs: raw cannot grow.
+
+**It pays twice** (2026-12-14, against the same tree without it): V8's baseline compiler takes a
+time of the locals times the blocks open (a chain of 512 `if` arms: 33 ms with a fresh local an
+arm, 2 with one shared; 256: 10 / 1), and `Ctx.allocTemp` never recycles one, so a reflection
+table had some 500 ([[startup-image]], "The first request"). And a temporary's own index made
+every site of a shape different bytes: gzip loses four to six times the bytes raw does. The Spring
+Boot Worker 8,379,641 -> 8,342,669 B, gzip -9 3,012,670 -> 2,862,637 (its locals 100,518 ->
+45,449, the widest frame 42); `rest-controller`'s 3,208,814 -> 3,192,718, 1,220,761 ->
+1,149,229; the ci-spec corpus 13,225,811 -> 12,973,213, 3,254,371 -> 2,101,964 (`=size`
+5,871,103 -> 5,659,865, 2,122,476 -> 1,595,629; its output on both wasm legs x `--simd` the
+same); 30 builds of the Java examples -178,444 B, gzip -1,085,404 (spring-di 1,303,366 ->
+1,089,308); size-report's 21 Workers -191,609, gzip -681,528, zlib 146,469 -> 144,839, 49,396
+-> 39,402. Nothing grew; a module with few temporaries (hello world, the `--no-gc` Worker) is the
+same.
+The pass: 0.5 s warm (1.8 cold) over the Boot module, 0.15 over `rest-controller`'s.
+
+- **An exception reaches a handler from every call and throw inside a `try_table`**: an edge to
+  each catch label (resolved outside it) and to the next `try_table` out, as `WasmCarriedLocals`;
+  a tail call's callee throws past the frame.
+- **Every local holds its type's default where the function starts**: one read before any write
+  is live from the entry, and two such hold one value until a write.
+- **Parameters keep their slots and take no local's**: a written parameter makes
+  `WasmI31Arguments` skip its callee.
+- **The flow follows exactly `WasmCodeModel`'s subset**: the decoder throws on the rest
+  (`call_indirect`, `call_ref`, `br_on_null`, the legacy `try`) and the body stays as it is. A
+  decoder that learns a branch or a call has to teach this flow and `WasmCarriedLocals`' too.
+- A body whose solution would take more than 2^27 bits (candidates x flow nodes, candidates
+  squared) stays as it is.
+
+Pins: `WasmLocalCoalesceTest` (a shared slot and its copy gone; a local live at the other's write
+by a later read, its default, a loop's turn, a catch after a call) and `WasmTreeShakerCorpusTest`
+(must shrink, validate and round-trip over the corpus).
+
 ### The local renumbering
 
 `am.ik.wasm.WasmLocalOrder.reorder` runs last on both wasm backends, over the shaken module (on
@@ -359,7 +400,7 @@ recycled). The pass gives the one-byte indices to the most-used locals (ties kee
 order), groups the hot and the cold set by type so the declaration vector stays a few runs, keeps
 every parameter in place, and asks no liveness. A frame that fits in one byte is left
 byte-identical. It is a permutation, so gzip follows raw (a percent or two on the real programs).
-Recycling temporaries in the emitter would shrink FRAMES, not bytes, and was not built. Pins:
+Sharing slots is the coalescing's, in front of it (above). Pins:
 `WasmLocalOrderTest` (the hot local, the regrouped vector, the frame left alone) and
 `WasmTreeShakerCorpusTest` (must not grow, must validate and round-trip over the corpus).
 

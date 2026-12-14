@@ -11450,10 +11450,12 @@ public final class WasmLispCompiler implements LispCompiler {
 					: runtime.test(f);
 			emittedOrHeld = emitted + members.length;
 		}
-		// Last, over the shaken bodies, the local renumbering: a function with more than
-		// 128 locals (Ctx.allocTemp never recycles one) gets its one-byte indices for
-		// the locals it uses most. A permutation inside each function, so it can follow
-		// everything that reads function indices or moves bodies between them.
+		// Last, over the shaken bodies, the locals: the ones of a type never live at once
+		// share a slot (Ctx.allocTemp never recycles one, and V8's baseline compiler
+		// takes a time of the locals times the blocks open; .kb/startup-image.md, "The
+		// first request"), then a function with more than 128 locals gets its one-byte
+		// indices for the locals it uses most. Both inside each function, so they can
+		// follow everything that reads function indices or moves bodies between them.
 		am.ik.wasm.WasmTreeShaker.ShakeResult res = am.ik.wasm.WasmTreeShaker.shakeWithRemap(coreModule,
 				caseFoldSegments, stringRanges, hostCellHooks);
 		// At the size level, over the shaken bodies, a helper call under the operator
@@ -11462,8 +11464,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// wrappers are (.kb/optimize-dead-code-elimination.md, "A call under the operator
 		// register"): a frame more on a generic call, so not at the speed level. It
 		// appends functions and renumbers none.
-		byte[] shaken = am.ik.wasm.WasmLocalOrder
-			.reorder(prefersSize ? am.ik.wasm.WasmBracketedCalls.outline(res.module()) : res.module());
+		byte[] shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce
+			.coalesce(prefersSize ? am.ik.wasm.WasmBracketedCalls.outline(res.module()) : res.module()));
 		// Then the start function's literals as a table, over the finished module: the
 		// shake has taken the dead ones whole (.kb/wasm-gc-strings.md, "A literal is one
 		// object").

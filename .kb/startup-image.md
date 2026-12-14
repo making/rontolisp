@@ -347,9 +347,24 @@ five fresh node processes each, instantiation and `GET /`, wall / process CPU:
 66,000 objects), the request some 210, of which the engine's compilation of functions at their first
 call is the largest part: 3,761 functions, 1.05 MB of bodies into 9.0 MB of machine code
 (`--trace-wasm-compilation-times`), 93 ms of it the two functions of `%class-members` a first
-`Class.getDeclaredMethods()` reaches (o33) -- a sampling profile shows that time as the
+`Class.getDeclaredMethods()` reaches -- a sampling profile shows that time as the
 caller's own. Compiled ahead (`--no-wasm-lazy-compilation`, 0.17 s on the engine's threads)
-the same fetch is 282 ms. **Traps of the measure**: node loads its fetch classes at the first
+the same fetch is 282 ms.
+
+**Those 93 ms were the tables' locals, not their arms**: an arm's `case` temporary a local of
+its own, some 500 a function, and Liftoff's time is the locals times the blocks open. With the
+locals coalesced ([[optimize-dead-code-elimination]], "The locals, coalesced"; 2026-12-14,
+node 24, load 2-5, five fresh processes each, `examples/java/spring-boot-webmvc`'s Worker of
+8.34 MB, `GET /` then `/hello/Spring` then `/greeting/Spring`): 472-556 -> 402-450 ms, 116-122
+-> 26-28, 30-33 -> 27-29; the compile `GET /` waits for 84 -> 25 ms (whole milliseconds),
+`%class-members%placed%rest` 50 -> 9, `%string` 12 -> 3. `rest-controller`'s `GET /` 193-207
+-> 177-186 ms. What a table still costs at its first call is its size, compiled whole:
+`%class-members%placed%rest` 9 ms (86 KB of body, 13,344 calls, four locals),
+`%class-generic%placed` 6 ms at the first `@PathVariable`, its `%2` 2 ms at the first JSON body.
+6,272 kind tests are still `or` chains of `if`s there (some 15 B each, 94 KB), 4,821 of them
+in `%class-generic%placed%2`. An arm a function of its own, which compiles only where a class
+is asked, is some 15 B an arm (the call passing the parameters, the function's entry and
+header). **Traps of the measure**: node loads its fetch classes at the first
 `Request`, 35-45 ms inside whatever is timed first (`rest-controller` 184-192 ms with a
 `Request` made before the timing, 221-241 without); and what a servlet's initialization
 costs moves to the first request that shares its functions once the image holds it (the
