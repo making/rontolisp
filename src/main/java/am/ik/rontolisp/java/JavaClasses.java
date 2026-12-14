@@ -496,8 +496,11 @@ final class JavaClasses {
 	 */
 	final Map<JavaClass.Method, Map<Integer, Set<JavaEmitter.Naming>>> namingParameters = new IdentityHashMap<>();
 
-	/** The parameters some body assigns, by their declarations. */
-	final Set<Object> assignedParameters = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+	/**
+	 * The parameters some body assigns, and the locals holding a class a constant names
+	 * ({@code JavaLowering.heldName}) some body assigns, by their declarations.
+	 */
+	final Set<Object> assignedVariables = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
 	/**
 	 * The methods of the library some pass reached that a question of the library is
@@ -4314,7 +4317,7 @@ final class JavaClasses {
 	 * @param types the parameter of variable arity giving the types, or -1 where the
 	 * lookup gives none
 	 * @param keys what declares each parameter it reads, which an assignment to one makes
-	 * it no longer what a call passes ({@link #assignedParameters})
+	 * it no longer what a call passes ({@link #assignedVariables})
 	 */
 	record Forwarded(String lookup, int type, int name, @Nullable String named, int types, List<Object> keys) {
 	}

@@ -1729,8 +1729,17 @@ Nobody read GraalVM's or OpenJDK's sources
   no entry. Cost: webmvc-fn-lite.md, "Component scanning through Spring's AOT engine".
   Rejected: a `!` line per class in the JDK's text, each class a `%jdk-types` place (+41-48 KB
   raw: 32 KB of text, 8.9 KB of image, the places forcing the class objects into it).
-  Not here: a name looked up in a local holding `loadClass` of a constant (`VfsUtils`' nine)
-  counts as computed.
+- **A class a local holds that a constant names** (2026-12-14, `heldName`, `heldLookup`): a
+  local initialized with `Class.forName` or `ClassLoader.loadClass` of a constant and assigned
+  nowhere (`JavaClasses.assignedVariables`; an assignment lowered later lowers the program
+  again) is that class, or the call threw. A member lookup in it is the one written with the
+  class literal (`literalLookup`), none where the program has no class of the name, and the
+  census leaves it out. `VfsUtils`' nine names (no JBoss VFS), raw / gzip -9: hello-mvcfn-spring's
+  Worker 2,957,069 / 1,119,416 -> 2,955,994 / 1,119,492, rest-controller's 3,225,943 /
+  1,226,033 -> 3,224,823 / 1,225,501, spring-di (Preview 1) -552 raw; the other Java examples
+  byte-identical. The census's cost left there is `DisposableBeanAdapter`'s `close` /
+  `shutdown`, of a computed class. Pinned by java-spec
+  `a-program-uses-a-library-read-as-source-from-its-source-path` (`geo.Loaded`, `geo.Absent`).
 - **A class whose members the program does not keep answers as a type no metadata registers
   in an image** (2026-12-13; before, every question of it was refused where the program ran):
   a library's class no entry names, the library's own under a JDK's package that is no public

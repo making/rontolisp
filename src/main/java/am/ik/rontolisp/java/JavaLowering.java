@@ -5915,7 +5915,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		Method method = parameter == null ? null : parameter.parameterOf;
 		if (parameter == null || method == null || this.unit.source().library() || this.classes.session
 				|| !(method.isStatic || method.isPrivate) || method.isConstructor()
-				|| this.classes.assignedParameters.contains(parameter.key)) {
+				|| this.classes.assignedVariables.contains(parameter.key)) {
 			naming.name(this, null);
 			return;
 		}
@@ -7305,8 +7305,11 @@ final class JavaLowering implements JavaEmitter.Context {
 						if (local.isFinal) {
 							throw error(name.pos(), "cannot assign a value to final variable " + name.identifier());
 						}
-						if (local.parameterOf != null && this.classes.assignedParameters.add(local.key)) {
-							// a text read from it is no longer what the calls pass
+						if ((local.parameterOf != null || local.key instanceof JavaSyntax.Declarator declarator
+								&& this.namingCalls.containsKey(declarator.initializer()))
+								&& this.classes.assignedVariables.add(local.key)) {
+							// a text read from it is no longer what the calls pass,
+							// a class object no longer the one a constant names
 							this.classes.changed();
 						}
 						return call("setq", local.symbol(), value);
@@ -11515,20 +11518,28 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private void literalLookup(JavaSyntax.ClassLiteral literal, String lookup, @Nullable String name,
 			List<Expression> typeArguments) {
+		if (MEMBER_LOOKUPS.contains(lookup) && literalType(literal) instanceof ClassType named) {
+			literalLookup(named.declaration(), lookup, name, typeArguments);
+		}
+	}
+
+	/**
+	 * {@link #literalLookup} in a class: the one a class literal names, or the one a
+	 * local holds that a constant names ({@link #heldLookup}).
+	 */
+	private void literalLookup(JavaClass declaration, String lookup, @Nullable String name,
+			List<Expression> typeArguments) {
 		boolean constructor = lookup.equals("getConstructor") || lookup.equals("getDeclaredConstructor");
 		boolean field = lookup.equals("getField") || lookup.equals("getDeclaredField");
-		if (!constructor && !field && !lookup.equals("getMethod") && !lookup.equals("getDeclaredMethod")) {
+		if (!MEMBER_LOOKUPS.contains(lookup)) {
 			return;
 		}
-		if (!(literalType(literal) instanceof ClassType named)) {
-			return;
-		}
-		JavaJdkMembers.Type row = jdkRow(named.declaration());
+		JavaJdkMembers.Type row = jdkRow(declaration);
 		if (name == null) {
 			return;
 		}
 		if (row == null) {
-			libraryLookup(named.declaration(), name, typeArguments, field);
+			libraryLookup(declaration, name, typeArguments, field);
 			return;
 		}
 		List<String> types = new ArrayList<>();
@@ -11690,7 +11701,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * @param arguments the call's arguments, one at each parameter
 	 */
 	private void passesLookup(Method method, JavaClasses.Forwarded lookup, Call call, List<Typed> arguments) {
-		if (lookup.keys().stream().anyMatch(this.classes.assignedParameters::contains)
+		if (lookup.keys().stream().anyMatch(this.classes.assignedVariables::contains)
 				|| arguments.size() != method.parameters.size()) {
 			return;
 		}
@@ -11751,10 +11762,64 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private @Nullable Local unassignedParameter(@Nullable Expression expression) {
 		if (expression instanceof Name held && variable(held.identifier(), held.pos(), true) instanceof LocalRef ref
-				&& ref.local().parameterOf != null && !this.classes.assignedParameters.contains(ref.local().key)) {
+				&& ref.local().parameterOf != null && !this.classes.assignedVariables.contains(ref.local().key)) {
 			return ref.local();
 		}
 		return null;
+	}
+
+	/**
+	 * The calls of {@code Class.forName} and {@code ClassLoader.loadClass} of a constant
+	 * name this pass lowered, each with the name ({@link #heldName}).
+	 */
+	private final Map<Call, String> namingCalls = new IdentityHashMap<>();
+
+	/**
+	 * Whether a method is {@code Class.forName} or {@code ClassLoader.loadClass}, which
+	 * answer the class of the name they are given.
+	 */
+	private static boolean namesClass(Method method) {
+		return method.isStatic ? method.name.equals("forName") && method.owner.name.equals(CLASS)
+				: method.name.equals("loadClass") && method.owner.name.equals(CLASS_LOADER)
+						&& method.parameters.size() == 1;
+	}
+
+	/**
+	 * The binary name of the class a local variable an expression names alone holds,
+	 * where the local is initialized with what {@code Class.forName} or
+	 * {@code ClassLoader.loadClass} of a constant answers and no assignment to it was
+	 * lowered; {@code null} for any other expression. Such a local is that class or the
+	 * call threw: a class a constant names, not a computed one.
+	 */
+	private @Nullable String heldName(@Nullable Expression expression) {
+		if (expression instanceof Name held && variable(held.identifier(), held.pos(), true) instanceof LocalRef ref
+				&& ref.local().key instanceof JavaSyntax.Declarator declarator
+				&& !this.classes.assignedVariables.contains(declarator)) {
+			return this.namingCalls.get(declarator.initializer());
+		}
+		return null;
+	}
+
+	/**
+	 * A lookup of a member in the class a local holds that a constant names
+	 * ({@link #heldName}): the lookup written with its class literal, of the constant
+	 * name the call gives and the types it writes as class literals; none where the
+	 * program has no class of the name, whose call throws before (VfsUtils' lookups of
+	 * JBoss VFS's methods).
+	 * @param given the call's arguments, one at each parameter
+	 */
+	private void heldLookup(Call call, String lookup, List<Typed> given) {
+		String held = heldName(call.target());
+		JavaClass declaration = held == null ? null : this.classes.metadataClass(held);
+		if (declaration == null) {
+			return;
+		}
+		boolean constructor = lookup.endsWith("Constructor");
+		String name = constructor ? "<init>"
+				: !given.isEmpty() && given.get(0).constant() instanceof String constant ? constant : null;
+		List<Expression> arguments = call.arguments();
+		literalLookup(declaration, lookup, name,
+				name == null ? List.of() : arguments.subList(constructor ? 0 : 1, arguments.size()));
 	}
 
 	/**
@@ -19789,12 +19854,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		Resolved resolved = resolve(accessible(candidates), site, explicit, call.arguments(), expected,
 				"method " + call.name(), in, pos);
 		Method method = resolved.method();
-		if (method.isStatic && method.name.equals("forName") && method.owner.name.equals(CLASS)
-				&& resolved.arguments().get(0).constant() instanceof String named) {
-			literalForName(named);
+		if (namesClass(method) && resolved.arguments().get(0).constant() instanceof String named) {
+			if (method.isStatic) {
+				literalForName(named);
+			}
+			this.namingCalls.put(call, named);
 		}
 		if (!method.isStatic && method.owner.name.equals(CLASS) && MEMBER_LOOKUPS.contains(method.name)) {
 			forwardsLookup(call, resolved.arguments());
+			heldLookup(call, method.name, resolved.arguments());
 		}
 		Set<JavaClasses.Forwarded> forwarded = this.classes.forwardedLookups.get(method);
 		if (forwarded != null) {
@@ -19805,8 +19873,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!method.isStatic && method.owner.name.equals(CLASS)
 				&& (method.name.equals("getMethod") || method.name.equals("getDeclaredMethod"))
 				&& call.arguments().size() == 1 && !(call.target() instanceof JavaSyntax.ClassLiteral)
-				&& resolved.arguments().get(0).constant() instanceof String named && javaIdentifier(named)
-				&& this.classes.askedNames.add(named) && this.generationOver) {
+				&& heldName(call.target()) == null && resolved.arguments().get(0).constant() instanceof String named
+				&& javaIdentifier(named) && this.classes.askedNames.add(named) && this.generationOver) {
 			// a constant name looked up in a computed class, which the functions over the
 			// class objects answer ({@link #classMemberFunctions})
 			this.classes.changed();

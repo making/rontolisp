@@ -28940,6 +28940,15 @@ standalone:
               Object shape = new Rect(1, 2);
               System.out.println(tried(() -> shape.getClass().getMethod(CLOSE)) + " "
                       + tried(() -> shape.getClass().getDeclaredMethod("shutdown")));
+              // ... and in the class a local holds that Class.forName or ClassLoader.loadClass of
+              // a constant answered: the lookup written with its literal, the member declared;
+              // one the program has no class of is never looked in (the call throws first)
+              Class<?> loaded = Class.forName("geo.Loaded");
+              ClassLoader loader = Main.class.getClassLoader();
+              System.out.println(loaded.getMethod("run").invoke(null) + " " + tried(() -> {
+                  Class<?> absent = loader.loadClass("geo.Absent");
+                  return absent.getMethod("getName");
+              }));
               // a lookup a library's method makes of what its parameters give, called with a
               // class literal and a constant name: the lookup written with them
               System.out.println(geo.Formats.method(Rect.class, "corners").invoke(shape) + " "
@@ -29939,6 +29948,15 @@ standalone:
                 return "gated run";
             }
         }
+      geo/Loaded.java: |
+        package geo;
+
+        public class Loaded {
+
+            public static String run() {
+                return "loaded run";
+            }
+        }
       geo/Folded.java: |
         package geo;
 
@@ -30142,6 +30160,7 @@ standalone:
       public boolean java.lang.Class.isRecord() NoSuchMethodException: java.lang.Class.isRecorded()
       [T] [interface java.lang.CharSequence] [java.util.function.Supplier<java.util.List<T>>] class java.lang.Object java.util.List<java.lang.Integer>
       NoSuchMethodException: geo.Rect.close() NoSuchMethodException: geo.Rect.shutdown()
+      loaded run ClassNotFoundException: geo.Absent
       4 area
       hi hi proxy! 7 true false true [Greeter.greet[you], Greeter.greet[all], Object.toString, Object.hashCode, Object.equals/1, Object.equals/1, Object.equals/1] true true public java.lang.String java.lang.Object.toString()
       Counter initialized
