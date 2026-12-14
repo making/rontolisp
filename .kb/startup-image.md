@@ -292,6 +292,20 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     pairs at once, load 11-12): `@EnableWebMvc` 146 against 148 s, RSS 2.4 against 1.9 GB;
     `rest-controller` 103 against 101 s, 1.8 against 1.3 GB; hello to wasm 0.33 s at 206 MB
     and a Java hello closed 0.8 s at 367 MB at either floor or none.
+    **On a JVM the JIT is most of the CPU** (2026-12-14, `@EnableWebMvc` on GraalVM 25's JVM,
+    whose top tier is Graal through JVMCI, 18 compiler threads): `-XX:+CITime` 371 s of
+    compilation in a 137 s compile of 598 CPU seconds, 109 s of it on-stack replacement (979
+    methods); the collector paused 2.0 s of 146. Side by side at load 5-9: 144 s (619 CPU s),
+    C2 (`-XX:-UseJVMCICompiler`) 132 s (500), C1 alone 203 s (333). Six at once, three JVMs
+    and three G1 binaries, load 11-17: 138-150 s and 127-129 s; `rest-controller` 113 s on a
+    JVM, 86 s by the binary. The main thread (JFR, 146 s): the Java lowering to 42 s
+    (`lowerReached` 19, the class objects 14), the libraries and the pruner to 70
+    (`rootSynthesized` 1.7 and 1.6 s in two rounds, the prelude's surface checks 1.8), the
+    start-up run 6.4, the fold 17 (`join` and `widened` most of it; the dispatch's sets and
+    maps 1 s, `Readers`' `HashSet` 1.2), the started program's backend 37 and its shake 21
+    (the outliner 4.2, the ref-type fold 3.9); the other backend, 60 s, beside it. No lever:
+    the class objects made only where nothing changed since the last ones (2 of 24, 0.9 s,
+    and their forms differ).
     **Trap**: what the compile path keeps per thread is lost on the second thread unless it
     is forked to it: the source positions (`SourceProvenance.fork`; a failure there is
     placed for the compile boundary by `adoptFailure`), the test of which warnings count
