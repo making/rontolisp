@@ -300,8 +300,9 @@ public final class Support {
         return sign + "0x1." + fraction(mantissa, 6) + "p" + (exponent - 127);
     }
 
-    // System.getProperty: what every target can answer -- the separators and the
-    // encodings; any other key has no value. The lowering knows the keys too
+    // System.getProperty: what every target can answer -- the separators, the
+    // encodings and the Java SE release the subset's API follows; any other key has no
+    // value. The lowering knows the keys too
     // (JavaIntrinsics.PROPERTIES): a library asking whether another is null is answered
     // where the program is compiled. user.dir named by a constant is the host's working
     // directory (Disk.workingDirectory). java.io.tmpdir has none: a library reads that as
@@ -325,6 +326,9 @@ public final class Support {
         if (key.equals("file.encoding") || key.equals("native.encoding") || key.equals("stdin.encoding")
                 || key.equals("stdout.encoding") || key.equals("stderr.encoding")) {
             return "UTF-8";
+        }
+        if (key.equals("java.version") || key.equals("java.specification.version")) {
+            return "25";
         }
         return null;
     }

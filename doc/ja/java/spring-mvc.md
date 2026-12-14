@@ -239,42 +239,28 @@ public class Application {
 </execution>
 ```
 
-依存は Spring Initializr のものと 2 点で違います。Web サーバーを置き換え、2 つのライブラリを外します。
+依存は Spring Initializr のものと 1 点だけ違います。`spring-boot-starter-webmvc` の代わりに、
+そのスターターが入れるものを別の Web サーバーで入れるスターターを使います。
 
 ```xml
 <dependency>
-	<groupId>org.springframework.boot</groupId>
-	<artifactId>spring-boot-starter-webmvc</artifactId>
-	<exclusions>
-		<exclusion>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-tomcat</artifactId>
-		</exclusion>
-		<exclusion>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-logging</artifactId>
-		</exclusion>
-		<exclusion>
-			<groupId>org.yaml</groupId>
-			<artifactId>snakeyaml</artifactId>
-		</exclusion>
-	</exclusions>
-</dependency>
-<dependency>
 	<groupId>am.ik.servlet</groupId>
-	<artifactId>servlet-httpserver-spring-boot</artifactId>
+	<artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
 	<version>0.1.0-SNAPSHOT</version>
 </dependency>
 ```
 
-| 外すもの | 理由 | 代わりにアプリケーションが使うもの |
+| `spring-boot-starter-webmvc` から外すもの | 理由 | 代わりにアプリケーションが使うもの |
 | --- | --- | --- |
 | `spring-boot-starter-tomcat` | Tomcat はコンパイルできない | [`servlet-httpserver-spring-boot`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-spring-boot)。その自動構成が `servlet-httpserver` を Web サーバーにする。JDK でも同じ |
-| `spring-boot-starter-logging` | logback はコンパイルできない | `java.util.logging` の上の Spring Boot のロギング。書式は Spring Boot のもの |
-| `org.yaml:snakeyaml` | Worker のモジュールが 0.15 MB 大きくなる | `application.properties`。`application.yaml` は読めない |
+| `org.yaml:snakeyaml` | Spring Initializr が書かないファイルのために Worker のモジュールが 0.15 MB（gzip 後で 57 KB）大きくなる | `application.properties`。`application.yaml` を使うアプリケーションは `org.yaml:snakeyaml` を自分で依存に加える |
 
-このロギングが名前で探すものは `servlet-httpserver-spring-boot` の到達可能性メタデータが宣言し、bean の項目は
-`process-aot` が書き出します。アプリケーションが書くメタデータはありません。
+ロギングはスターターのままです。`spring-boot-starter-logging` の logback が、どのターゲットでも
+JDK でも Spring Boot の書式でログを書きます。SnakeYAML を依存に加えると、インタープリター、
+コンポーネント、Worker は `application.yaml` を読みます。ただし Worker では、コンパイル時の起動処理の
+実行がその起動処理を断るため、起動処理はモジュールの中で走り、最初のリクエストに約 2 秒かかります。
+JVM バックエンドは logback と SnakeYAML の両方を含むアプリケーションを断ります。プログラムの
+フィールドが 1 つのクラスの定数プールに収まらないためです。
 
 Jackson は、Spring Boot の依存管理が選ぶ 3.1 を、Spring と同じくソース jar からコンパイルします。
 ハンドラーが返すレコードやマップを書き、`@RequestBody` のレコードを読みます。Spring Boot のエラーページも
@@ -283,14 +269,11 @@ Jackson がリフレクションで束縛するクラスは、`process-aot` が�
 つまりハンドラーメソッドの引数と戻り値の型です。
 
 JDK との違いはログにあり、レスポンスにはありません。Spring Boot は、`Starting` と `Started` の行から、
-プログラムに値がないもの（プロセス ID、Java のバージョン、ユーザー、プロセスの稼働時間）を省きます。
+プログラムに値がないもの（プロセス ID、ユーザー、プロセスの稼働時間）を省きます。
 プロセス ID はどの行でも `???` になります。最初の行は、ネイティブイメージと同じく
-`Starting AOT-processed Application` です。JDK の側では、再パッケージした jar を `java -jar` で動かすと、
-ログは `java.util.logging` 自身の 2 行の書式になります。`java.util.logging` はシステムクラスパスにある
-フォーマッターしか見つけられず、Spring Boot のフォーマッターを使えないからです。`mvn spring-boot:run` の
-ログは Spring Boot の書式です。
+`Starting AOT-processed Application` です。Java のバージョンは、サブセットが従うリリースの `25` です。
 
-logback と YAML のほかに扱わないものは、[上](#component-scanning-through-springs-aot-engine)と同じ
+扱わないものは、[上](#component-scanning-through-springs-aot-engine)と同じ
 **プロキシされる `@Configuration`** です。`process-aot` はその CGLIB のサブクラスをクラスファイルとして
 書き出しますが、クラスファイルはコンパイルの対象ではないため、起動は Spring 自身のメッセージ
 （`Could not enhance configuration class`）で失敗します。`proxyBeanMethods = false` と書いてください。
@@ -303,14 +286,14 @@ logback と YAML のほかに扱わないものは、[上](#component-scanning-t
 
 | | サイズ | gzip -9 | 起動 |
 | --- | --- | --- | --- |
-| コンポーネント（`wasmtime serve`） | 26,767,806 B | 5,788,559 | 最初のリクエストは 4.7〜4.8 秒。このときインスタンスが起動する |
-| 同じものを `<optimize>size</optimize>` で | 17,156,080 B | 4,527,281 | 8.2〜8.4 秒 |
-| Worker（`startupImage`） | 7,838,265 B | 2,813,242 | node 24 での最初のリクエストは 505〜521 ms |
-| 起動処理をモジュールに残した Worker | 7,525,351 B | 2,606,223 | 2,149〜2,197 ms |
+| コンポーネント（`wasmtime serve`） | 28,866,115 B | 6,240,789 | 最初のリクエストは 4.4〜5.0 秒。このときインスタンスが起動する |
+| 同じものを `<optimize>size</optimize>` で | 18,593,863 B | 4,898,433 | 7.7〜8.8 秒 |
+| Worker（`startupImage`） | 8,380,022 B | 3,012,396 | node 24 での最初のリクエストは 484〜515 ms |
+| 起動処理をモジュールに残した Worker | 8,132,477 B | 2,822,459 | 2,106〜2,237 ms |
 
-Jackson によって Worker のモジュールは 1.8 MB（gzip 後で 0.6 MB）大きくなりますが、Cloudflare の無料
-プランの Worker に許される gzip 後 3 MiB に収まります。`mvn package` は、2 つのモジュールに約 11 分かかり、
-メモリを約 6.4 GB 使います。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
+Jackson によって Worker のモジュールは 1.8 MB（gzip 後で 0.6 MB）、logback によって 0.54 MB（gzip 後で
+0.2 MB）大きくなりますが、Cloudflare の無料プランの Worker に許される gzip 後 3 MiB に収まります。
+残りは 133 KB です。`mvn package` は、2 つのモジュールに約 13 分かかり、メモリを約 6.8 GB 使います。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
 コントローラーの Worker（下の[例](#the-example)）は 3.2 MB です。
 
 ## 例

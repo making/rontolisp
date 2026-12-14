@@ -494,6 +494,9 @@ public final class StartupImage {
 			// bodies (WasmLispCompiler: nil, and the fixnum of nothing there).
 			answer(LispNames.HOST_GETCWD, LispNil.INSTANCE);
 			answer(LispNames.FILE_STAT_INTERNAL, new LispInteger(1));
+			// and no link: the module's %read-link is nil (java.time asks /etc/localtime
+			// for the host's zone).
+			answer(LispNames.READ_LINK_INTERNAL, LispNil.INSTANCE);
 			// Its clock is the epoch nanoseconds its host set before the start-up, which
 			// moves only when the host moves it: here the build machine's, at one reading
 			// for the whole run, and a later reading where the module runs is later --

@@ -834,7 +834,8 @@ own, not `s`.
 **What a program asks of its host has fixed answers.** `Runtime.availableProcessors()` is
 1. `System.getProperty` answers `line.separator`, `file.separator`, `path.separator` and
 the encodings (`file.encoding`, `native.encoding`, `stdin.encoding`, `stdout.encoding`,
-`stderr.encoding`, each `UTF-8`); `user.dir` named by a constant is the working directory
+`stderr.encoding`, each `UTF-8`), `java.version` and `java.specification.version` (`25`, the
+release the subset's API follows); `user.dir` named by a constant is the working directory
 ([Files](#files)); `org.graalvm.nativeimage.imagecode` named by a constant is `runtime`, as in
 an image GraalVM's `native-image` built, where a JDK has none: a program is compiled ahead of
 time and reads no class file, as such an image, and a library asking it takes the way it takes

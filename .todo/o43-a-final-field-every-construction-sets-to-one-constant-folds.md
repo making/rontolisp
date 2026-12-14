@@ -19,3 +19,9 @@ and a `List` behind `private final boolean mapAndList`. The program constructs i
    `new` the program reaches only by reflection. Find how the compile path already decides
    reachability and constants (`.kb/java-frontend.md`) and extend that, not a new pass.
 3. Sizes of every example module before and after; none may grow.
+
+A second case (2026-12-14): `InputStreamReader`'s `decoding` is null in every constructor but
+`(InputStream, CharsetDecoder)`, which only SnakeYAML's `UnicodeReader` calls. A program
+reading through the other constructors keeps the null test and a `Decoding.fill` dispatcher
+with no arm: +328 B of wasm (+308 at `--optimize=closed`, +168 B of jar) on a probe reading a
+`BufferedReader` over a byte stream. Folded, it is byte-identical to the reader without it.

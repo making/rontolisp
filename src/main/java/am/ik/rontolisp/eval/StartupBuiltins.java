@@ -57,6 +57,12 @@ final class StartupBuiltins {
 			// a value's text
 			"PRIN1-TO-STRING", "PRINC-TO-STRING", "%PC-CLOSE", "%PC-OPEN", "%PC-RADIXED", "%PRIN1-PIECE",
 			"%PRIN1-TO-STRING", "%PRINC-PIECE", "%PRINC-TO-STRING",
+			// the printer's fast path: the package a symbol is read under, the heap's as
+			// the module's form reads it (LispMacroExpander.expandPrintPackageRawP), and
+			// the raw text, the readable half's defun here and the module's where the
+			// program can print readably, prin1's conversion where it cannot
+			// (expandPrintReadableLeaf), which is that defun's with *print-readably* nil
+			"%PRINT-PACKAGE-RAW-P", "%PC-RAW",
 			// arrays
 			"ADJUST-ARRAY", "ADJUSTABLE-ARRAY-P", "AREF", "ARRAY-DIMENSIONS", "ARRAY-ELEMENT-TYPE",
 			"ARRAY-HAS-FILL-POINTER-P", "FILL-POINTER", "MAKE-ARRAY", "ROW-MAJOR-AREF", "VECTOR-POP", "VECTOR-PUSH",

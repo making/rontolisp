@@ -2478,6 +2478,11 @@ class JavaLoweringTest {
 				{ "void main() { var s = new StringBuilder(); s.codePointAt(0); }",
 						"1:46: StringBuilder.codePointAt(int)" },
 				{ "void main() { IO.println(Runtime.getRuntime().totalMemory()); }", "1:47: Runtime.totalMemory()" },
+				// a constructor a subclass calls is named as a `new` of it, not as a use
+				// of
+				// this before the supertype's constructor
+				{ "class M extends java.util.ArrayList<String> { M() { super(\"a\", \"b\"); } } void main() { }",
+						"1:53: new ArrayList(String,String)" },
 				// an unqualified call names the innermost class around of which a
 				// method of its name is a member: the loader's, inherited from a JDK
 				// class, not the outer class's (JLS 15.12.1)

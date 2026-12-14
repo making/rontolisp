@@ -679,9 +679,10 @@ class MavenBuildE2eTest {
 	 * auto-configuration, and the {@code wasm} goal compiles what it generated with the
 	 * program -- to a component, which {@code wasmtime serve} serves answering as the jar
 	 * does on a JDK, text and the JSON Jackson writes and reads, and to a Cloudflare
-	 * Worker's module with its glue and its entry. The two modules of this repository it
-	 * depends on are installed from the checkout first. A second build compiles nothing:
-	 * {@code process-aot} writes every file again, each as it was.
+	 * Worker's module with its glue and its entry. The starter of this repository it
+	 * depends on, and the two modules under it, are installed from the checkout first. A
+	 * second build compiles nothing: {@code process-aot} writes every file again, each as
+	 * it was.
 	 */
 	@Test
 	void aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage() throws Exception {
@@ -690,7 +691,8 @@ class MavenBuildE2eTest {
 				"wasmtime is not on PATH");
 		String checkout = System.getProperty("rontolisp.plugin.e2e.checkout");
 		assumeTrue(checkout != null, "rontolisp.plugin.e2e.checkout is unset");
-		for (String module : List.of("servlet-httpserver", "servlet-httpserver-spring-boot")) {
+		for (String module : List.of("servlet-httpserver", "servlet-httpserver-spring-boot",
+				"servlet-httpserver-spring-boot-starter-webmvc")) {
 			run(copyTree(Path.of(checkout, module), this.project.resolve(module)),
 					ready.maven("-q", "install", "-DskipTests", "-Dmaven.javadoc.skip=true"));
 		}

@@ -250,43 +250,28 @@ directory, which `wrangler.jsonc` names as the Worker's `main`:
 </execution>
 ```
 
-The dependencies are Spring Initializr's with the web server replaced and two libraries
-left out:
+The dependencies are Spring Initializr's but one: a starter in the place of
+`spring-boot-starter-webmvc`, which brings what that starter brings with another web server.
 
 ```xml
 <dependency>
-	<groupId>org.springframework.boot</groupId>
-	<artifactId>spring-boot-starter-webmvc</artifactId>
-	<exclusions>
-		<exclusion>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-tomcat</artifactId>
-		</exclusion>
-		<exclusion>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-logging</artifactId>
-		</exclusion>
-		<exclusion>
-			<groupId>org.yaml</groupId>
-			<artifactId>snakeyaml</artifactId>
-		</exclusion>
-	</exclusions>
-</dependency>
-<dependency>
 	<groupId>am.ik.servlet</groupId>
-	<artifactId>servlet-httpserver-spring-boot</artifactId>
+	<artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
 	<version>0.1.0-SNAPSHOT</version>
 </dependency>
 ```
 
-| Left out | Why | What the application has instead |
+| Left out of `spring-boot-starter-webmvc` | Why | What the application has instead |
 | --- | --- | --- |
 | `spring-boot-starter-tomcat` | Tomcat is not compiled | [`servlet-httpserver-spring-boot`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-spring-boot): its auto-configuration makes `servlet-httpserver` the web server, on a JDK too |
-| `spring-boot-starter-logging` | logback is not compiled | Spring Boot's logging over `java.util.logging`, in Spring Boot's format |
-| `org.yaml:snakeyaml` | 0.15 MB of the Worker's module | `application.properties`; an `application.yaml` is not read |
+| `org.yaml:snakeyaml` | 0.15 MB of the Worker's module (57 KB with gzip) for a file Spring Initializr does not write | `application.properties`; an application with an `application.yaml` names `org.yaml:snakeyaml` itself |
 
-`servlet-httpserver-spring-boot`'s reachability metadata declares what that logging finds by
-a name, and `process-aot` writes the entries of the beans: the application writes none.
+Logging is the starter's: logback, through `spring-boot-starter-logging`, in Spring Boot's
+format on every target and on the JDK. With SnakeYAML a dependency, `application.yaml` is
+read by the interpreter, the component and the Worker -- whose start-up then runs in the
+module (the start-up run where it is compiled declines it), its first request taking some
+2 s -- while the JVM backend refuses logback and SnakeYAML together (one class's constant pool
+cannot hold the program's fields).
 
 Jackson 3.1, the version Spring Boot's dependency management picks, is compiled from its
 sources jars as Spring is. It writes the record or the map a handler answers and reads the
@@ -297,12 +282,10 @@ parameter and return types.
 
 What differs from a JDK is in the log, not in an answer. Spring Boot leaves out of its
 `Starting` and `Started` lines what the program has no value for -- no process id (`???` in
-every line), no Java version, no user, no uptime of the process -- and says `Starting
-AOT-processed Application`, as in a native image. On a JDK, the repackaged jar under
-`java -jar` logs in `java.util.logging`'s own two-line format, since that finds Spring
-Boot's formatter only on the system class path; `mvn spring-boot:run` logs in Spring Boot's.
+every line), no user, no uptime of the process -- and says `Starting AOT-processed
+Application`, as in a native image; the Java version is `25`, the release the subset follows.
 
-Not covered, beside logback and YAML: **a proxied `@Configuration`**, as
+Not covered: **a proxied `@Configuration`**, as
 [above](#component-scanning-through-springs-aot-engine). `process-aot` writes its CGLIB
 subclass as a class file, which is not compiled, and the start fails with Spring's own
 message (`Could not enhance configuration class`): write `proxyBeanMethods = false`.
@@ -314,14 +297,15 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 
 | | Size | gzip -9 | Start |
 | --- | --- | --- | --- |
-| the component, under `wasmtime serve` | 26,767,806 B | 5,788,559 | its first request in 4.7-4.8 s, as the instance starts |
-| the same at `<optimize>size</optimize>` | 17,156,080 B | 4,527,281 | 8.2-8.4 s |
-| the Worker, `startupImage` | 7,838,265 B | 2,813,242 | its first request under node 24 in 505-521 ms |
-| the Worker with its start-up left to the module | 7,525,351 B | 2,606,223 | 2,149-2,197 ms |
+| the component, under `wasmtime serve` | 28,866,115 B | 6,240,789 | its first request in 4.4-5.0 s, as the instance starts |
+| the same at `<optimize>size</optimize>` | 18,593,863 B | 4,898,433 | 7.7-8.8 s |
+| the Worker, `startupImage` | 8,380,022 B | 3,012,396 | its first request under node 24 in 484-515 ms |
+| the Worker with its start-up left to the module | 8,132,477 B | 2,822,459 | 2,106-2,237 ms |
 
-Jackson makes the Worker's module 1.8 MB larger, 0.6 MB with gzip; it is within the 3 MiB of
-gzip a Worker of Cloudflare's free plan may be. `mvn package` takes some 11 minutes for
-the two modules and 6.4 GB of memory; a build that changes nothing compiles nothing again.
+Jackson makes the Worker's module 1.8 MB larger, 0.6 MB with gzip, and logback 0.54 MB,
+0.2 MB with gzip; it is within the 3 MiB of gzip a Worker of Cloudflare's free plan may be,
+133 KB short of it. `mvn package` takes some 13 minutes for the two modules and 6.8 GB of
+memory; a build that changes nothing compiles nothing again.
 The Worker of the controller with a bootstrap written by hand, [the example](#the-example)
 below, is 3.2 MB.
 

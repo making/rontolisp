@@ -15,6 +15,7 @@ rontolisp-native/build.sh --test               # Cargo workspace (rustc >= 1.97)
 ./mvnw -f servlet-httpserver-keyvalue/pom.xml test  # sessions in wasi:keyvalue (.kb/servlet-httpserver.md): servlet-httpserver, rontolisp-java-wit and rontolisp-java-wasi-keyvalue installed first
 ./mvnw -f servlet-httpserver-blobstore/pom.xml test  # Part.write in wasi:blobstore (.kb/servlet-httpserver.md): the same with rontolisp-java-wasi-blobstore
 ./mvnw -f servlet-httpserver-spring-boot/pom.xml test  # Spring Boot's web server (.kb/servlet-httpserver.md): servlet-httpserver installed first
+./mvnw -f servlet-httpserver-spring-boot-starter-webmvc/pom.xml verify  # its starter, no classes: the two above installed first
 ./mvnw -f jdbc-spin-postgres/pom.xml test      # the JDBC driver over Spin's connection (.kb/jdbc-spin-postgres.md): rontolisp-java-wit and jdbc-postgresql installed first, needs Docker
 ./mvnw -f webmvc-fn-lite/pom.xml test          # WebMvc.fn on the Servlet API (.kb/webmvc-fn-lite.md): no rontolisp at all, beside Spring Framework
 (cd examples/java/<name> && ../../../mvnw package)  # a Java example that uses a library (standalone, no parent), through the plugin's wasm goal: the deployed SNAPSHOTs
@@ -90,7 +91,7 @@ snapshot is no longer deployed) has the same job, copied from
 2026-11-22), so a new group under `am.ik` needs nothing set up. `jdbc-spin-postgres` (`am.ik.jdbc`, m24, 2026-11-25) has the
 keyvalue module's job, its two dependencies installed from the checkout, and so has
 `servlet-httpserver-blobstore` (2026-11-29; its first deploy not yet observed) and
-`servlet-httpserver-spring-boot` (2026-12-13, `servlet-httpserver` installed from the checkout; not yet observed either). Chosen over steps in `ci.yaml` `deploy:` because a
+`servlet-httpserver-spring-boot` (2026-12-13, `servlet-httpserver` installed from the checkout; not yet observed either), and `servlet-httpserver-spring-boot-starter-webmvc` (2026-12-14, both installed; `verify` in the place of the tests). Chosen over steps in `ci.yaml` `deploy:` because a
 change to one module runs only its workflow, each deploys after its own tests, and the move to
 repositories of their own (`.todo/l07`) takes the workflow file whole; the Vault, JDK and settings
 steps are repeated four times for that. The pom does the rest: the sources and javadoc jars are

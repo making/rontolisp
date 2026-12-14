@@ -15,7 +15,8 @@ CLI; `.kb/servlet-httpserver.md`, "Jackson on the compile paths"):
 | the example without Jackson | 6,048,134 | 2,197,027 |
 | Jackson's share | +1,790,131 | +616,215 |
 
-The free plan's 3 MiB of gzip leaves 332,486 B. Of the growth: code +1,150,726 -- Jackson's
+The free plan's 3 MiB of gzip left 332,486 B; with logback, the starter's logging since
+2026-12-14, the Worker is 8,380,022 / 3,012,396 and leaves 133,332 B. Of the growth: code +1,150,726 -- Jackson's
 own functions +601,832 (`tools.jackson.databind` 404,596 in 4,156 functions,
 `tools.jackson.core` 196,933 in 1,263), the reflection tables (`%class-*`) +193,618, the
 top-level chunks that make the start-up's heap +169,921, dispatch pages and `%v` dispatchers

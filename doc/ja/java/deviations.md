@@ -832,7 +832,8 @@ JDK にあるドメインのコンストラクタと、パーミッションは�
 **ホストへの問い合わせには決まった値を返します。** `Runtime.availableProcessors()` は 1 です。
 `System.getProperty` は `line.separator`、`file.separator`、`path.separator` と、エンコーディング
 （`file.encoding`、`native.encoding`、`stdin.encoding`、`stdout.encoding`、`stderr.encoding`。
-どれも `UTF-8`）に答えます。定数で指定した `user.dir` は作業ディレクトリです（[ファイル](#files)）。
+どれも `UTF-8`）、`java.version` と `java.specification.version`（サブセットの API が従うリリースの
+`25`）に答えます。定数で指定した `user.dir` は作業ディレクトリです（[ファイル](#files)）。
 定数で指定した `org.graalvm.nativeimage.imagecode` は `runtime` です。GraalVM の `native-image`
 が作ったイメージと同じ値で、JDK にはこのプロパティがありません。プログラムはそのイメージと同じく
 事前にコンパイルされ、クラスファイルを読まないため、このプロパティを見るライブラリはイメージの中と

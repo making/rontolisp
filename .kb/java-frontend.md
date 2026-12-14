@@ -4299,8 +4299,10 @@ measured programs.
   vector), 18.6 -> 34.8 s on the interpreter; a program calling none holds none. Not on the
   table: `isWhitespace`, `toUpperCase` / `toLowerCase` (the host's fold is uniform); `digit`:
   "A raw argument, `Stream.toList()`, the digits and the members met".
-- **`System.getProperty` and `Runtime` answer what every target can**: the separators and the
-  encodings, `null` for any other key; one processor; `gc` is nothing; `totalMemory` and its
+- **`System.getProperty` and `Runtime` answer what every target can**: the separators, the
+  encodings and `java.version` / `java.specification.version` (`25`, the release the API
+  follows: log4j-api's `Constants` splits `java.version` in a static initializer, an NPE
+  without it; 2026-12-14), `null` for any other key; one processor; `gc` is nothing; `totalMemory` and its
   kind refused. `System.getenv` is `%host-getenv`: the host's variable on every backend, a
   `.wasm`'s those its host hands it. `System.getenv()` is `rontolisp.internal.Environment`
   over `%host-environ`, read once: an `AbstractMap` whose `get` / `containsKey` /
@@ -6345,6 +6347,16 @@ it.** The classes: `doc/en/java/classes.md`; files: "Files" below.
   (`%java-readln`; `Reader.hasLines`, answered only by an `InputStreamReader` over
   `StandardInput`, so a program with none holds none of it): 200,000 lines summed, wasm 1.28
   -> 1.06 s (`IO.readln` 0.89), the JVM 0.62 -> 0.44 s, for 143,022 -> 147,639 B of wasm.
+- **`new InputStreamReader(in, CharsetDecoder)` decodes through the decoder** (SnakeYAML's
+  `UnicodeReader`; 2026-12-14): bytes it reports stay, so the next read reports them again,
+  and characters decoded before them in the same read are not handed over (JDK 25 measured
+  at read sizes 1/3/8, mid-stream and at the end: java-spec
+  `a-byte-stream-reads-and-writes-bytes-and-a-string-is-its-bytes`). Not pinned: a JDK
+  throws `IllegalStateException` on a read after an error at the end. The decoding is a
+  nested class only that constructor makes, so other programs hold no `CharBuffer` of it:
+  a probe reading a `BufferedReader` over a byte stream grew 90,093 -> 101,168 B of wasm with
+  it in the reader, 90,421 B out of it (the null test and an armless dispatcher; o43 folds
+  them).
 - **A charset is its codec, and a program holds the ones it names** (j98): the UTF-16 ones
   are objects of a subclass, `rontolisp.internal.Utf16`, only in a program making one;
   `StandardCharsets`' fields are read through static methods, so `UTF_8` initializes nothing

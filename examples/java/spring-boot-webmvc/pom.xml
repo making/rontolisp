@@ -30,32 +30,12 @@
 
 	<dependencies>
 		<!--
-			Without what is not compiled to WebAssembly: Tomcat (the module below serves) and
-			logback (Spring Boot logs through java.util.logging); SnakeYAML is left out for
-			its size, the configuration being application.properties.
+			Spring Initializr's spring-boot-starter-webmvc with servlet-httpserver as the web
+			server in the place of Tomcat, which is not compiled to WebAssembly.
 		-->
 		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-webmvc</artifactId>
-			<exclusions>
-				<exclusion>
-					<groupId>org.springframework.boot</groupId>
-					<artifactId>spring-boot-starter-tomcat</artifactId>
-				</exclusion>
-				<exclusion>
-					<groupId>org.springframework.boot</groupId>
-					<artifactId>spring-boot-starter-logging</artifactId>
-				</exclusion>
-				<exclusion>
-					<groupId>org.yaml</groupId>
-					<artifactId>snakeyaml</artifactId>
-				</exclusion>
-			</exclusions>
-		</dependency>
-		<!-- servlet-httpserver as Spring Boot's web server, auto-configured -->
-		<dependency>
 			<groupId>am.ik.servlet</groupId>
-			<artifactId>servlet-httpserver-spring-boot</artifactId>
+			<artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
 			<version>${servlet-httpserver.version}</version>
 		</dependency>
 	</dependencies>

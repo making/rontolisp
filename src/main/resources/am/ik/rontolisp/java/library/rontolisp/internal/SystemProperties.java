@@ -21,7 +21,8 @@ public final class SystemProperties {
         if (made == null) {
             Properties properties = new Properties();
             for (String key : new String[] { "line.separator", "file.separator", "path.separator", "file.encoding",
-                    "native.encoding", "stdin.encoding", "stdout.encoding", "stderr.encoding" }) {
+                    "native.encoding", "stdin.encoding", "stdout.encoding", "stderr.encoding", "java.version",
+                    "java.specification.version" }) {
                 properties.setProperty(key, Support.property(key));
             }
             made = properties;

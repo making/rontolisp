@@ -46,9 +46,12 @@ final class JavaIntrinsics {
 	 * {@code property}): any other key is {@code null} where a program is compiled.
 	 * {@code user.dir} is the working directory, asked of the host where a constant key
 	 * names it ({@link #WORKING_DIRECTORY}) and {@code null} where the host names none.
+	 * The two versions are the Java SE release the subset's API follows, keys the
+	 * specification of {@code System.getProperties} says are always there.
 	 */
 	static final Set<String> PROPERTIES = Set.of("line.separator", "file.separator", "path.separator", "file.encoding",
-			"native.encoding", "stdin.encoding", "stdout.encoding", "stderr.encoding");
+			"native.encoding", "stdin.encoding", "stdout.encoding", "stderr.encoding", "java.version",
+			"java.specification.version");
 
 	/**
 	 * The key of the working directory: asked of the host only where a call names it by a

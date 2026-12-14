@@ -46,13 +46,13 @@ Hello, Spring!
 
 ## What the pom adds to Spring Initializr's
 
-- **The web server.** `spring-boot-starter-tomcat` is excluded, and
-  [`servlet-httpserver-spring-boot`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-spring-boot)
-  is a dependency: its auto-configuration makes `servlet-httpserver` the application's
-  `ServletWebServerFactory`, on a JDK too.
-- **Two more exclusions**: `spring-boot-starter-logging` (logback is not compiled; Spring
-  Boot then logs through `java.util.logging`, in its own format) and `org.yaml:snakeyaml`
-  (for the module's size: the configuration is `application.properties`).
+- **The web server.** The dependency is
+  [`servlet-httpserver-spring-boot-starter-webmvc`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-spring-boot-starter-webmvc)
+  in the place of `spring-boot-starter-webmvc`: the same starter without Tomcat, with
+  `servlet-httpserver-spring-boot`, whose auto-configuration makes `servlet-httpserver` the
+  application's `ServletWebServerFactory`, on a JDK too. Logging is logback's, as the
+  starter's; SnakeYAML is left out for the module's size, the configuration being
+  `application.properties`.
 - **`process-aot` of `spring-boot-maven-plugin`**, the goal that prepares a GraalVM native
   image: the auto-configuration and its conditions are evaluated where the application is
   built, on the JDK, and written as Java source under `target/spring-aot/main`, with the
@@ -67,13 +67,14 @@ The plugin's repository and the two `-SNAPSHOT` versions are the other examples'
 ## What differs from the JDK
 
 The answers are the same. The log's first and last lines say less: Spring Boot leaves out what
-the program has no value for -- no process id (`???` in every line), no Java version, no
-user -- and says `Starting AOT-processed Application`, as in a native image.
+the program has no value for -- no process id (`???` in every line), no user -- and says
+`Starting AOT-processed Application`, as in a native image, `using Java 25`, the release the
+subset follows.
 
 ```
-[2026-12-13 18:33:48.736] - ??? INFO [main] --- com.example.Application: Starting AOT-processed Application
-[2026-12-13 18:33:51.577] - ??? INFO [main] --- am.ik.servlet.httpserver.springboot.ServletHttpServerWebServer: servlet-httpserver started on port 8080 (http) with context path '/'
-[2026-12-13 18:33:51.608] - ??? INFO [main] --- com.example.Application: Started Application in 3.184 seconds
+2026-12-14T13:05:40.242Z  INFO ??? --- [spring-boot-webmvc] [           main] com.example.Application                  : Starting AOT-processed Application using Java 25
+2026-12-14T13:05:43.946Z  INFO ??? --- [spring-boot-webmvc] [           main] a.i.s.h.s.ServletHttpServerWebServer     : servlet-httpserver started on port 8080 (http) with context path '/'
+2026-12-14T13:05:44.043Z  INFO ??? --- [spring-boot-webmvc] [           main] com.example.Application                  : Started Application in 4.898 seconds
 ```
 
 The Worker's start-up runs where the module is compiled

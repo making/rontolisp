@@ -2347,6 +2347,10 @@ k 1 java.lang.String -
 k 1 java.lang.String,java.lang.Throwable -
 k 4 java.lang.String,java.lang.Throwable,boolean,boolean -
 k 1 java.lang.Throwable -
+C java.lang.RuntimePermission 17 java.base java.security.BasicPermission -
+A @java.lang.Deprecated(forRemoval=true, since="25")
+k 1 java.lang.String -
+k 1 java.lang.String,java.lang.String -
 C java.lang.SafeVarargs 9729 java.base - java.lang.annotation.Annotation
 A @java.lang.annotation.Documented()
 A @java.lang.annotation.Retention(RUNTIME)

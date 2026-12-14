@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+		 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+		 xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<!--
+		Spring Boot's spring-boot-starter-webmvc with servlet-httpserver as its web server in
+		the place of Tomcat: the one dependency of an application in the place of the
+		starter Spring Initializr writes. A jar with no classes, as Spring Boot's starters
+		are. Outside the root reactor; servlet-httpserver and servlet-httpserver-spring-boot
+		are SNAPSHOTs of this repository, installed first:
+
+		  ../mvnw -f servlet-httpserver/pom.xml install -DskipTests
+		  ../mvnw -f servlet-httpserver-spring-boot/pom.xml install -DskipTests
+		  ../mvnw -f servlet-httpserver-spring-boot-starter-webmvc/pom.xml install
+	-->
+
+	<groupId>am.ik.servlet</groupId>
+	<artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
+	<version>0.1.0-SNAPSHOT</version>
+	<packaging>jar</packaging>
+	<name>servlet-httpserver-spring-boot-starter-webmvc</name>
+	<description>Spring Boot's Spring MVC starter on servlet-httpserver in the place of Tomcat</description>
+	<url>https://github.com/making/rontolisp</url>
+
+	<licenses>
+		<license>
+			<name>Apache License, Version 2.0</name>
+			<url>http://www.apache.org/licenses/LICENSE-2.0.txt</url>
+			<distribution>repo</distribution>
+		</license>
+	</licenses>
+	<scm>
+		<url>https://github.com/making/rontolisp</url>
+		<connection>scm:git:git@github.com:making/rontolisp.git</connection>
+		<developerConnection>scm:git:git@github.com:making/rontolisp.git</developerConnection>
+	</scm>
+	<developers>
+		<developer>
+			<id>making</id>
+			<name>Toshiaki Maki</name>
+			<email>makingx@gmail.com</email>
+			<url>https://ik.am</url>
+		</developer>
+	</developers>
+
+	<properties>
+		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+		<spring-boot.version>4.2.0</spring-boot.version>
+		<servlet-httpserver.version>0.1.0-SNAPSHOT</servlet-httpserver.version>
+		<!-- Publish target. The publish-via-kagami profile overrides these when
+		     KAGAMI_URL is set, so CI publishes through Kagami and waits for the
+		     actual publish there. -->
+		<central.publish.url>https://central.sonatype.com</central.publish.url>
+		<central.publish.server-id>sonatype-central</central.publish.server-id>
+		<central.publish.wait-until>published</central.publish.wait-until>
+		<central.publish.wait-max-time>1800</central.publish.wait-max-time>
+		<central.publish.snapshots-url>https://central.sonatype.com/repository/maven-snapshots/</central.publish.snapshots-url>
+	</properties>
+
+	<!-- Spring Boot's versions; an application's own dependency management (its
+	     spring-boot-starter-parent) takes precedence over them. -->
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>org.springframework.boot</groupId>
+				<artifactId>spring-boot-dependencies</artifactId>
+				<version>${spring-boot.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
+
+	<dependencies>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-webmvc</artifactId>
+			<exclusions>
+				<exclusion>
+					<groupId>org.springframework.boot</groupId>
+					<artifactId>spring-boot-starter-tomcat</artifactId>
+				</exclusion>
+				<!-- application.properties is the configuration Spring Initializr writes; an
+				     application reading application.yaml names SnakeYAML itself -->
+				<exclusion>
+					<groupId>org.yaml</groupId>
+					<artifactId>snakeyaml</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>am.ik.servlet</groupId>
+			<artifactId>servlet-httpserver-spring-boot</artifactId>
+			<version>${servlet-httpserver.version}</version>
+		</dependency>
+	</dependencies>
+
+	<build>
+		<plugins>
+			<!-- The jar has no classes; Maven Central requires a sources and a javadoc jar
+			     beside it all the same, so both are made of this module's README. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<version>3.4.2</version>
+				<executions>
+					<execution>
+						<id>empty-sources</id>
+						<phase>package</phase>
+						<goals>
+							<goal>jar</goal>
+						</goals>
+						<configuration>
+							<classifier>sources</classifier>
+							<classesDirectory>${project.basedir}</classesDirectory>
+							<includes>
+								<include>README.md</include>
+							</includes>
+						</configuration>
+					</execution>
+					<execution>
+						<id>empty-javadoc</id>
+						<phase>package</phase>
+						<goals>
+							<goal>jar</goal>
+						</goals>
+						<configuration>
+							<classifier>javadoc</classifier>
+							<classesDirectory>${project.basedir}</classesDirectory>
+							<includes>
+								<include>README.md</include>
+							</includes>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<!-- `deploy` publishes to Maven Central: a SNAPSHOT to its snapshot repository, any
+			     other version as a release. The server id is the one the workflow's settings
+			     carry the Portal credentials under (.kb/session-workflow.md, "The deploy job"). -->
+			<plugin>
+				<groupId>org.sonatype.central</groupId>
+				<artifactId>central-publishing-maven-plugin</artifactId>
+				<version>0.11.0</version>
+				<extensions>true</extensions>
+				<configuration>
+					<publishingServerId>${central.publish.server-id}</publishingServerId>
+					<centralBaseUrl>${central.publish.url}</centralBaseUrl>
+					<centralSnapshotsUrl>${central.publish.snapshots-url}</centralSnapshotsUrl>
+					<autoPublish>true</autoPublish>
+					<waitUntil>${central.publish.wait-until}</waitUntil>
+					<waitMaxTime>${central.publish.wait-max-time}</waitMaxTime>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
+
+	<profiles>
+		<!-- The signatures Maven Central requires, made by the workflow's deploy job with the
+		     key it imports: -Psign deploy -Dgpg.passphrase=... -->
+		<profile>
+			<id>sign</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-gpg-plugin</artifactId>
+						<version>3.0.1</version>
+						<executions>
+							<execution>
+								<id>sign-artifacts</id>
+								<phase>verify</phase>
+								<goals>
+									<goal>sign</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+		<profile>
+			<!-- Publish through Kagami when KAGAMI_URL is set. The build still
+			     waits until the deployment is published, but Kagami absorbs the Central
+			     throttling asynchronously, so allow a much longer wait than the default. -->
+			<id>publish-via-kagami</id>
+			<activation>
+				<property>
+					<name>env.KAGAMI_URL</name>
+				</property>
+			</activation>
+			<properties>
+				<central.publish.url>${env.KAGAMI_URL}</central.publish.url>
+				<central.publish.server-id>kagami</central.publish.server-id>
+				<central.publish.wait-until>published</central.publish.wait-until>
+				<central.publish.wait-max-time>10800</central.publish.wait-max-time>
+				<central.publish.snapshots-url>${env.KAGAMI_URL}/api/v1/publisher/snapshots</central.publish.snapshots-url>
+			</properties>
+		</profile>
+	</profiles>
+</project>

@@ -413,22 +413,31 @@ class StartupImageTest {
 			.hasMessage("SOURCE_DATE_EPOCH is no count of seconds since the epoch: -1");
 		// a start-up registering something for the program's end has another entry form,
 		// and what it registered does not run while the program serves; one asking
-		// whether a file is there, or for the working directory, is answered what its
-		// module answers -- nothing is there, no directory -- whatever the machine
-		// compiling it has (the pom.xml of the directory this test runs in)
-		CompileFrontendAccess.Program ending = closedReactor(dir, "Ending",
-				HEAP.replace("class Heap", "class Ending")
-					.replace("identity = System.identityHashCode(KEYS[0]);",
-							"Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println(\"ended\")));"
-									+ " identity = (new java.io.File(\"pom.xml\").exists() ? 1 : 2)"
-									+ " + (System.getProperty(\"user.dir\") == null ? 10 : 20);"));
+		// whether a file is there, for the working directory, or for the host's zone (a
+		// link of its files, which the zone a program holding a region asks), is answered
+		// what its module answers -- nothing is there, no directory, no link: UTC --
+		// whatever the machine compiling it has (the pom.xml of the directory this test
+		// runs in)
+		CompileFrontendAccess.Program ending = closedReactor(dir, "Ending", HEAP.replace("class Heap", "class Ending")
+			.replace("identity = System.identityHashCode(KEYS[0]);",
+					"Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println(\"ended\")));"
+							+ " identity = (new java.io.File(\"pom.xml\").exists() ? 1 : 2)"
+							+ " + (System.getProperty(\"user.dir\") == null ? 10 : 20)"
+							+ " + (java.time.ZoneId.systemDefault().equals(java.time.ZoneId.of(\"Europe/Paris\")) ? 200"
+							+ " : java.time.ZoneId.systemDefault().getId().equals(\"Z\") ? 100 : 300);"));
 		StartupImage.Outcome hooked = StartupImage.apply(ending.forms(), ending.features());
 		assertThat(hooked.declined()).isNull();
 		StartupImage.Run ended = new StartupImage.Run(ending.features());
 		assertThat(ended.evaluate(hooked.program(), hooked.program().size() - 1)).isNull();
 		assertThat(ended.valueOf(new LispSymbol("Ending.identity"))).isInstanceOfSatisfying(LispInteger.class,
-				answered -> assertThat(answered.value()).isEqualTo(12));
+				answered -> assertThat(answered.value()).isEqualTo(112));
 		assertThat(ended.written()).doesNotContain("ended");
+		// the printer's fast path asks the package a symbol is read under, and writes
+		// the raw text: both read the heap alone, as the module's lowering of them does
+		List<LispVal> printing = new ArrayList<>(ending.forms());
+		printing.addAll(0, LispReader
+			.readAllFromString("(defvar *printed* (if (%print-package-raw-p) (%pc-raw \"text\") \"none\"))"));
+		assertThat(StartupImage.apply(printing, ending.features()).declined()).isNull();
 		CompileFrontendAccess.Program entropy = closedReactor(dir, "Entropy",
 				HEAP.replace("class Heap", "class Entropy")
 					.replace("identity = System.identityHashCode(KEYS[0]);", "identity = (int) (Math.random() * 8);"));

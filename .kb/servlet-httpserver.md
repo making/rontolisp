@@ -984,19 +984,41 @@ observed).
   turn once the server's thread could go on, and was refused (`.kb/java-frontend.md`,
   "Threads"). With no class of Spring Boot shadowed and no entry written by the probe (the
   same day, later): 6,040,047 B / 2,180,379, the first request 404-447 ms at load 5.6.
-- **What an application leaves out, measured** (2026-12-13, the same probe with one
-  exclusion taken out at a time, on the interpreter): **SnakeYAML is not needed out** -- the
-  application answers, and the Worker is 6,192,802 B / 2,239,970, 152,755 B / 59,591 more
-  (code 90.9 KB, data 58.8 KB) -- **and reads no YAML yet**: an `application.yaml` fails
-  the start at SnakeYAML's `UnicodeReader` (`new InputStreamReader(InputStream,
-  CharsetDecoder)`, not in the library); **Jackson** compiles (below); **logback** stopped
-  at `RollingCalendar` (`GregorianCalendar(TimeZone, Locale)`, then `this` after a `super`
-  call that throws: both gone with Jackson's, logback not measured again); **Tomcat** kept
-  beside the module: the AOT processing freezes the
-  module's factory and Tomcat's customizer beans, whose `TomcatServletWebServerFactory`
-  cannot be read (`javax.management.MBeanRegistration`). A pom of a starter's own can carry
-  the exclusions, the application naming it in the place of `spring-boot-starter-webmvc`
-  (not made).
+- **The starter, `servlet-httpserver-spring-boot-starter-webmvc/`** (2026-12-14): a jar with no
+  classes, `spring-boot-starter-webmvc` without `spring-boot-starter-tomcat` and
+  `org.yaml:snakeyaml`, and the module -- the example's one dependency in the place of
+  Initializr's starter. Its workflow verifies and deploys as the module's; its sources and
+  javadoc jars are its README (Central asks for both beside a jar; `maven-source-plugin` and
+  `maven-javadoc-plugin` make none of a project with no source). **Tomcat** stays out: the AOT
+  processing freezes Tomcat's customizer beans beside the module's factory, and
+  `TomcatServletWebServerFactory` cannot be read (`javax.management.MBeanRegistration`).
+- **Logging and YAML, decided by the Worker's size** (2026-12-14; the example by the CLI with
+  `-Drontolisp.startup-image=true`, raw / gzip -9; the free plan's 3 MiB is 3,145,728):
+
+  | the example with | Worker | left of 3 MiB |
+  | --- | --- | --- |
+  | `java.util.logging`, no SnakeYAML (until then) | 7,840,464 / 2,814,405 | 331,323 |
+  | logback | 8,379,943 / 3,012,930 | 132,798 |
+  | logback, SnakeYAML, `application.properties` | 8,528,465 / 3,070,332 | 75,396 |
+  | logback, SnakeYAML, `application.yaml` (no image: declined) | 8,279,495 / 2,875,547 | |
+  | the example on the starter, `mvn package` of the final compiler | 8,380,022 / 3,012,396 | 133,332 |
+
+  **logback kept**: it compiles, answers on the four targets, logs in Spring Boot's format on
+  the JDK's `java -jar` too, and the first request under node 24 is the same (477-521 ms
+  against 480-512 at load 9). **SnakeYAML left out**: 57 KB of gzip, 43% of what logback
+  leaves, for a file Initializr does not write; an application with `application.yaml` names
+  it (a direct dependency wins over the starter's exclusion). With `application.yaml` it is
+  read on the interpreter, the component and the Worker; the Worker's image is declined (`a
+  closure's variable is assigned where it is captured`: the regex engine's closures of
+  SnakeYAML's `Resolver`), so its first request takes 2.3 s; the JVM backend's output of
+  logback with SnakeYAML is refused (`the class's fixed part ... needs 61722 constant pool
+  entries`, `.kb/jvm-method-size-limits.md`). What logback needed: `RuntimePermission`
+  (log4j-api's `LoaderUtil`, initialized by Commons Logging's check for `log4j-to-slf4j`),
+  `java.version` (log4j-api's `Constants`), and for the image `%read-link` answered nil
+  (logback's dates ask the host's zone; [startup-image.md](startup-image.md)). What SnakeYAML
+  needed: `new InputStreamReader(InputStream, CharsetDecoder)` (its `UnicodeReader`). A
+  missing constructor a subclass's `super(..)` calls is named as its `new`, not as `this`
+  before the supertype's constructor (`JavaLoweringTest`, the refusals' table).
 - **Jackson on the compile paths** (2026-12-14, o34; Jackson 3.1.8, the BOM's): the example
   keeps the starter's default and answers a record, reads one through `@RequestBody` and
   has its error page in JSON, as on the JDK, on the interpreter, the component, the Worker
@@ -1012,7 +1034,8 @@ observed).
   Worker, `ArrayIterator.iterator()` taken for a type test by the fold (500 on each JSON
   answer, [startup-image.md](startup-image.md)). Remaining differences: none in the answers;
   the log's, as without Jackson.
-  - **Sizes** (`mvn package` of the example): the Worker 7,838,265 B, gzip -9 2,813,242:
+  - **Sizes** (`mvn package` of the example on `java.util.logging`; on the starter's logback:
+    "Logging and YAML, decided by the Worker's size"): the Worker 7,838,265 B, gzip -9 2,813,242:
     the free plan's 3 MiB of gzip leaves 332,486 B, the paid plan's 10 MiB 7.67 MB. The
     example without Jackson, by the same compiler, 6,048,134 / 2,197,027: +1,790,131 /
     +616,215. The component 26,767,806 B (5,788,559; 19,725,878 without). By the CLI from
@@ -1055,11 +1078,8 @@ observed).
     takes 1,692-1,774 ms, and compiles both in 3:46. The example asks for the image, as the
     two Spring Workers' `build.sh` do: 259 KB for 1.3 s of every instance's first request.
   - What differs from a JDK is the log: `???` for the process id, `Starting AOT-processed
-    Application` with no Java version, process id, path or user, `Started` with no uptime
-    of the process (Spring Boot leaves out what has no value). On the JDK itself the
-    repackaged jar under `java -jar` logs in `java.util.logging`'s own two lines -- the log
-    manager finds a formatter on the system class path only, a limitation Spring Boot's
-    reference names -- and `spring-boot:run` in Spring Boot's format.
+    Application using Java 25` with no process id, path or user, `Started` with no uptime
+    of the process (Spring Boot leaves out what has no value).
   - Each `wasm` execution prints 100 of the 549 statements of Spring's that throw where they
     run, each with the methods it is reached through (some 750 lines), and the count of
     the rest.

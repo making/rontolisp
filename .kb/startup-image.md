@@ -28,11 +28,12 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   the two differ: `mutex-acquire`/`mutex-release` are nothing (both wasm backends compile them
   so; the interpreter's own refuse a release on another Java thread); `%host-getenv`,
   `%host-environ` and `%host-argv` answer nothing (a `--no-wasi` module's `environ_sizes_get`
-  and `args_sizes_get` stubs report none); `%host-getcwd` answers nil and `%file-stat` the
-  fixnum 1, "nothing is there", whatever the compiling machine has (the module's bodies:
-  `WasmEmitHelper.buildNilBody`, `WasmIoRuntimeBuilder.buildNothingThereBody`) -- Spring Boot's
-  start-up asks 74 times whether a file is there (its configuration's locations) and 17 times
-  for the working directory, and nothing else of a host (2026-12-13). Opening a file still ends
+  and `args_sizes_get` stubs report none); `%host-getcwd` and `%read-link` answer nil and
+  `%file-stat` the fixnum 1, "nothing is there", whatever the compiling machine has (the
+  module's bodies: `WasmEmitHelper.buildNilBody`, `WasmIoRuntimeBuilder.buildNothingThereBody`)
+  -- Spring Boot's start-up asks 74 times whether a file is there (its configuration's
+  locations) and 17 times for the working directory (2026-12-13); with logback, `java.time`
+  asks `/etc/localtime`'s link for the host's zone, which is UTC in the module (2026-12-14). Opening a file still ends
   the run. Output goes to two recorders (`Environment.recordProcessError` for handle 2).
 - **What a program registered for its end runs as in its module**: the entry form of a program
   with a shutdown hook is `%java-thread-ending`, whose end the run time calls unless the program
@@ -50,6 +51,12 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `ReadBeforeStore.hostFunctions` reads: `hello-config`'s `Config$Wit.get%raw`) and at an
   undefined function. Ended, a run is a `Barrier` (an `Error`) and a sticky `Run.barrier`, so a
   program's `handler-case` or `catch (Throwable)` cannot swallow it and go on to an image.
+- **The printer's fast path is listed** (2026-12-14, SnakeYAML's start-up writing a number in a
+  radix): `%print-package-raw-p` (the module reads the heap's package,
+  `LispMacroExpander.expandPrintPackageRawP`) and `%pc-raw` (the interpreter's runs the
+  readable half's `%print-readable-raw`; the module's is that defun where the program prints
+  readably, else `%prin1-to-string`, the same text with `*print-readably*` nil). Test:
+  `StartupImageTest`, the clock's test.
 - **`type-of` is not a start-up's to call**: its `%home-spelling` answers on the interpreter
   another spelling than a module's (only `intern` of it is the same), and `%class-designator`
   is the interpreter's own dispatch. The Java library reached it from `Object.toString()` of a

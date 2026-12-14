@@ -7278,11 +7278,11 @@ cases:
               Runtime runtime = Runtime.getRuntime();
               runtime.gc();
               System.gc();
-              System.out.println(sorted + " " + points.get(0)[1] + " " + System.getProperty("line.separator").length() + " " + System.getProperty("no.such.property") + " " + System.getProperty("no.such.property", "fallback") + " " + System.getProperty("file.separator") + System.getProperty("path.separator") + " " + System.getProperty("stdout.encoding") + " " + (runtime.availableProcessors() > 0) + " " + (runtime == Runtime.getRuntime()));
+              System.out.println(sorted + " " + points.get(0)[1] + " " + System.getProperty("line.separator").length() + " " + System.getProperty("no.such.property") + " " + System.getProperty("no.such.property", "fallback") + " " + System.getProperty("file.separator") + System.getProperty("path.separator") + " " + System.getProperty("stdout.encoding") + " " + (runtime.availableProcessors() > 0) + " " + (runtime == Runtime.getRuntime()) + " " + System.getProperty("java.version").split("[.+-]")[0] + " " + System.getProperty("java.specification.version"));
               // the system's properties in one object, the same at every call; no console
               // where the standard input is no terminal
               java.util.Properties properties = System.getProperties();
-              System.out.println((properties == System.getProperties()) + " " + properties.getProperty("line.separator").length() + " " + properties.getProperty("file.separator") + properties.getProperty("path.separator") + " " + properties.getProperty("file.encoding") + " " + properties.getProperty("no.such.property") + " " + System.console());
+              System.out.println((properties == System.getProperties()) + " " + properties.getProperty("line.separator").length() + " " + properties.getProperty("file.separator") + properties.getProperty("path.separator") + " " + properties.getProperty("file.encoding") + " " + properties.getProperty("no.such.property") + " " + properties.getProperty("java.specification.version") + " " + System.console());
               // a property read as a flag or a number: none of these is either
               String asked = sorted.length() > 0 ? "file.encoding" : null;
               System.out.println(Boolean.getBoolean("no.such.flag") + " " + Boolean.getBoolean(asked) + Boolean.getBoolean(null) + Boolean.getBoolean("") + " " + Integer.getInteger("no.such.number") + " " + Integer.getInteger("no.such.number", 7) + " " + Integer.getInteger(asked, Integer.valueOf(8)) + " " + Long.getLong("no.such.number") + " " + Long.getLong(asked, 30000) + " " + Long.getLong(asked, (Long) null) + " " + (Long.getLong("no.such.number", 9) instanceof Long));
@@ -7639,8 +7639,8 @@ cases:
       3zzz [x, yy, zzz] [0, 1, 4, 9, 16][1, 1048576, 1099511627776][0.0, 0.5, 1.0][s0, s1, s2] 32536864 -66030497 -494497 4066 40359 990 943719361 0
       true false false true false false -480553787 -479630266 0 true true false
       k=1 1 k=5 110 false true k1 null=null false
-      [1.0, -1.0][1.0, 2.5][1.0, NaN][2.0, 0.25][2.0, 0.5] -1.0 1 null fallback /: UTF-8 true true
-      true 1 /: UTF-8 null null
+      [1.0, -1.0][1.0, 2.5][1.0, NaN][2.0, 0.25][2.0, 0.5] -1.0 1 null fallback /: UTF-8 true true 25 25
+      true 1 /: UTF-8 null 25 null
       false falsefalsefalse null 7 8 null 30000 null true
       OptionalLong[42] OptionalLong.empty truefalsetrue 42 7 8 42 truefalse 420 42+none null
       true null false unset UnsupportedOperationException UnsupportedOperationException UnsupportedOperationException NullPointerException NullPointerException ClassCastException java.util
@@ -14960,6 +14960,44 @@ cases:
                   throw new UncheckedIOException(e);
               }
               wide();
+              decoders();
+          }
+
+          // a reader given a decoder: its actions decide what malformed bytes are; a read
+          // reports them before the characters decoded beside them, and again after
+          static void decoders() {
+              byte[][] inputs = { {104, 106, (byte) 0xff, 105}, {104, (byte) 0xc3, (byte) 0xa9, (byte) 0xe2, (byte) 0x82} };
+              for (byte[] input : inputs) {
+                  for (int size : new int[] {1, 3, 8}) {
+                      InputStreamReader decoded = new InputStreamReader(new ByteArrayInputStream(input), StandardCharsets.UTF_8.newDecoder());
+                      StringBuilder through = new StringBuilder(decoded.getEncoding() + " " + size + " ");
+                      char[] got = new char[size];
+                      try {
+                          for (int n = decoded.read(got, 0, size); n >= 0; n = decoded.read(got, 0, size)) {
+                              through.append(new String(got, 0, n)).append('|');
+                          }
+                      } catch (IOException e) {
+                          through.append(' ').append(e);
+                      }
+                      if (input.length == 4) {
+                          try {
+                              through.append(" then ").append(decoded.read());
+                          } catch (IOException e) {
+                              through.append(e);
+                          }
+                      }
+                      System.out.println(through);
+                  }
+              }
+              try {
+                  Reader replaced = new InputStreamReader(new ByteArrayInputStream(new byte[] {(byte) 0xff, 105, (byte) 0xf0, (byte) 0x9f, (byte) 0x98, (byte) 0x80}), StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPLACE));
+                  char[] got = new char[8];
+                  int n = replaced.read(got, 0, 8);
+                  System.out.println(n + " " + (int) got[0] + " " + got[1] + " " + (int) got[2] + " " + (int) got[3] + " " + replaced.read());
+                  new InputStreamReader(new ByteArrayInputStream(new byte[0]), (CharsetDecoder) null);
+              } catch (IOException | NullPointerException e) {
+                  System.out.println(e.getClass().getName());
+              }
           }
 
           static void run() throws IOException {
@@ -15151,6 +15189,14 @@ cases:
       61003dd800de6200fdff6300fdff 610062000a00 3 ab 68006900 UTF-16LE
       UTF-16 UTF-16BE UTF-16LE true false true true 68c3a968e9 hih hi UTF8 US-ASCII
       java.nio.charset.UnsupportedCharsetException: UTF-12x
+      UTF8 1  java.nio.charset.MalformedInputException: Input length = 1 then java.nio.charset.MalformedInputException: Input length = 1
+      UTF8 3  java.nio.charset.MalformedInputException: Input length = 1 then java.nio.charset.MalformedInputException: Input length = 1
+      UTF8 8  java.nio.charset.MalformedInputException: Input length = 1 then java.nio.charset.MalformedInputException: Input length = 1
+      UTF8 1 h|é| java.nio.charset.MalformedInputException: Input length = 2
+      UTF8 3 hé| java.nio.charset.MalformedInputException: Input length = 2
+      UTF8 8 hé| java.nio.charset.MalformedInputException: Input length = 2
+      4 65533 i 55357 56832 -1
+      java.lang.NullPointerException
   # A PrintStream a program makes encodes into the stream under it at once and keeps an
   # IOException for checkError; System.out is one as a value, and the host's stream as
   # the receiver of a print. An OutputStreamWriter holds its bytes until flush (8192 at a
@@ -18888,7 +18934,7 @@ standalone:
   # frames left out); the refusals of a url no driver takes, of none, of a driver. A
   # user-defined type through SQLData and a stream of the program's, the defaults of
   # SQLInput and SQLOutput; SQLPermission's names and wildcards and the collection it makes
-  # (its order a JDK's, past the growth of its table); a data source that is Referenceable
+  # (its order a JDK's, past the growth of its table), RuntimePermission's; a data source that is Referenceable
   # and the ObjectFactory making it back from its Reference; NamingException's root cause,
   # which its trace shows as its cause.
   - name: a-driver-of-the-program-s-own-answers-rows-through-driver-manager
@@ -19160,6 +19206,8 @@ standalone:
                   System.out.println(implied);
               }
               System.out.println("of another class " + new SQLPermission("*").implies(new Grant("x")) + " " + new Grant("*").implies(new Grant("x")) + " " + setLog.implies(null));
+              RuntimePermission exit = new RuntimePermission("exitVM.*", null);
+              System.out.println(new RuntimePermission("getClassLoader") + " " + exit.implies(new RuntimePermission("exitVM.1")) + " " + exit.implies(new SQLPermission("exitVM.1")) + " " + exit.equals(new RuntimePermission("exitVM.*")) + " [" + exit.getActions() + "]");
               try {
                   setLog.checkGuard(null);
               } catch (SecurityException e) {
@@ -20227,6 +20275,7 @@ standalone:
       a* implies a*
       ** implies **
       of another class false true false
+      ("java.lang.RuntimePermission" "getClassLoader") true false true []
       checkGuard: checking permissions is not supported
       empty false false java.security.BasicPermissionCollection@ (
       )
