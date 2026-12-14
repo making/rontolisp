@@ -333,7 +333,8 @@ component under `wasmtime serve` and a Cloudflare Worker
 ([`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller))
 it answers as a JDK does. The Worker's module is some 3.2 MB, 1.2 MB with gzip
 ([`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed));
-WebMvc.fn's hello world on Spring Framework is 3.0 MB, 1.1 MB with gzip. Its `webmvc`
+WebMvc.fn's hello world on Spring Framework is 2.7 MB, 1.0 MB with gzip
+([MVC.fn or annotated controllers](webmvc-fn.md#mvcfn-or-annotated-controllers)). Its `webmvc`
 profile (`mvn -Pwebmvc`, `./build.sh WebMvcApplication` for the Worker) serves the same
 controller through the component scan and Spring's AOT engine: a Worker of some 4.0 MB,
 1.5 MB with gzip, whose first request under node takes 0.3 s. Each module is smaller for its

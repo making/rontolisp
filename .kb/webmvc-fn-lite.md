@@ -68,17 +68,35 @@ implementor reads it, `URI.toASCIIString`.
   profile's activation, which `ExampleProject` sets) compiles the component on
   `spring-webmvc`; the Worker's `build.sh` runs hello-mvcfn's `mvn -Pspring prepare-package`
   and reads what it wrote. The lite build reads none: byte-identical.
-- **The defaults an MVC.fn program pays for** (2026-12-14; mvcfn on Spring, closed Worker
-  with rest-controller's `build.sh` flags, raw / gzip -9): the 11 defaults declared
-  3,001,225 / 1,137,801; `HandlerFunctionAdapter`, `ResponseStatusExceptionResolver` and
-  `DefaultHandlerExceptionResolver` registered as beans and the 7 handler adapters and
-  exception resolvers not declared 2,761,836 / 1,065,668 (-239,389 / -72,133):
-  `RequestMappingHandlerAdapter` and `ExceptionHandlerExceptionResolver` declared by name
-  reach Spring MVC's annotation half. A registrar declares per program, so a program
-  registering its own strategies pays for none it replaces. Not the examples' shape: their
-  source is shared with `webmvc-fn-lite`, which has none of the five types (nor the locale
-  resolver's, view resolver's, flash map manager's and view name translator's the rest
-  would take). The answers of the bean form not yet verified.
+- **An MVC.fn program registers the handler functions' strategies** (2026-12-14, decided):
+  `HandlerFunctionAdapter`, `ResponseStatusExceptionResolver`, `DefaultHandlerExceptionResolver`
+  as beans beside the mapping (hello-mvcfn, mvcfn, the doc's bootstrap). `DispatcherServlet`
+  makes the default of each strategy its context has no bean of, so without them it makes
+  `RequestMappingHandlerAdapter` and `ExceptionHandlerExceptionResolver` too, which a program
+  of handler functions never answers with (EHER: no `@ControllerAdvice` bean, no handler
+  method) but the module carries, live in the start-up image. The hints then name 4 defaults,
+  not 11. Rejected: dropping the defaults in the compiler
+  (they are made and asked `supports(..)` on every request; only an evaluation of branches
+  over the frozen heap could tell), sources split from the lite build (one source on both is
+  the point). Closed Worker, rest-controller's `build.sh` flags, raw / gzip -9:
+  - mvcfn 3,001,225 / 1,137,801 -> 2,761,797 / 1,065,625 (-239,428 / -72,176); hello-mvcfn
+    (its own flags) 2,956,757 / 1,119,606 -> 2,686,273 / 1,033,628 (-270,484 / -85,978);
+    rest-controller 3,209,856 / 1,220,925 (unchanged): mvcfn -14.0% raw, -12.7% gzip.
+    hello-mvcfn-spring redeployed (`wrangler deploy` 2,629.06 KiB / gzip 1,023.26 KiB): `/`
+    200 `Hello World!`, `/nope` the 404.
+  - What else a handler-function program holds and never runs: the locale resolver, view
+    resolver, view name translator and flash map manager as beans of its own, -32,874 more
+    (not taken: four beans more); DHER alone in place of both resolvers -3,800 (not taken:
+    RSER answers a `ResponseStatusException` that is a cause). `loadOnStartup(1)` on mvcfn
+    +23,390 (the start-up image holds more than the code it drops). `DispatcherServlet`'s
+    own `ModelAndView`/`render` path and multipart check stay: no bean takes them out.
+  - webmvc-fn-lite grew the seams to honor these beans (`HandlerAdapter`,
+    `HandlerExceptionResolver`, the three classes; defaults when the context has none):
+    the lite Workers hello-mvcfn 310,693 / 126,548 -> 312,891 / 127,597, mvcfn 353,975 ->
+    356,390 (+1,826 of it with the bootstrap unchanged: code +666 B, the rest the three
+    default objects and their classes in the start-up heap). Pinned by `ConformanceTest`
+    (`named`: the beans, `/ctx`: the defaults, errors on both) and
+    `FetchSpecE2eTest#javaHttpServer`'s mvcfn, hello-mvcfn and their `-spring`.
 - **Sizes** (hello-mvcfn; raw / `gzip -9`): the Worker module (`--no-wasi --host-output
   --optimize=size`) 14,527,293 / 2,943,586 (`wrangler deploy`: 2,910.04 KiB gzip, within the
   Free plan's 3 MiB), its glue 11,090; 18,413,359 / 3,376,880 (3,351.51 KiB) before the
@@ -517,8 +535,11 @@ The surface is the module's `README.md`. Behind it:
   WebMvc.fn has none), else `HttpMediaTypeNotAcceptableException`.
   `ServletServerHttpResponse`'s flush is no flush, so a body inside the container's buffer
   goes with its length (Spring 7.1: `spring.http.response.flush.enabled` off).
-- **`DispatcherServlet`** maps the exceptions to statuses as Spring does; the default
-  converters are `byte[]` and `String` (Spring's form converter is not there).
+- **`DispatcherServlet`** maps the exceptions to statuses as Spring does, through the
+  context's `HandlerExceptionResolver`s (else `ResponseStatusExceptionResolver` then
+  `DefaultHandlerExceptionResolver`) and runs a handler through its `HandlerAdapter`s (else
+  `HandlerFunctionAdapter`); the default converters are `byte[]` and `String` (Spring's form
+  converter is not there).
 - **`JacksonJsonHttpMessageConverter` is no Jackson**: measured against Jackson 3.1 for
   escapes, numbers, `null`, enums, map keys, the narrowest of `Integer`/`Long`/`Double`
   read. An integer past a `long` is refused where Jackson reads a `BigInteger` (it would
@@ -637,7 +658,7 @@ jspecify is `provided`.
 
 ## Provenance
 
-The module's 45 files carry the header rule 5 of
+The module's 50 files carry the header rule 5 of
 [java-frontend-provenance.md](java-frontend-provenance.md) asks of a port and are listed
 under "Spring Framework" in `THIRD-PARTY-NOTICES.txt` (`ThirdPartyNoticesTest`): names,
 signatures and behaviour are Spring Framework's, the text is not. Its jar carries

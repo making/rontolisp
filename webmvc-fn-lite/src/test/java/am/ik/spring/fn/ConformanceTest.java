@@ -95,7 +95,9 @@ class ConformanceTest {
 				"/filtered", "/filtered?after=wrap", "/throws/state", "/throws/argument", "/throws/status",
 				"/throws/status/bare", "/throws/status/wrapped", "/throws/checked", "/unwritable",
 				"/unwritable/handled", "/null", "/nowhere", "/ctx/sub/", "/ctx/sub/request?q=1", "/ctx/sub/api/items/3",
-				"/ctx/sub/json/list", "/ctx/sub", "/ctx/other", "/own")) {
+				"/ctx/sub/json/list", "/ctx/sub", "/ctx/other", "/own", "/ctx/sub/throws/status",
+				"/ctx/sub/throws/status/wrapped", "/ctx/sub/throws/checked", "/ctx/sub/unwritable",
+				"/ctx/sub/nowhere")) {
 			asked.add(Asked.get(path));
 		}
 		asked
@@ -137,6 +139,9 @@ class ConformanceTest {
 		asked.add(Asked.of("POST", "/echo/json", "{\"a\":1}", "Content-Type", "application/json;charset=UTF-8"));
 		asked.add(Asked.of("POST", "/echo/json", "{\"a\":1}", "Content-Type", "application/vnd.x+json"));
 		asked.add(Asked.of("POST", "/echo/json", "{\"a\":1}", "Content-Type", "text/plain"));
+		// the same errors where DispatcherServlet makes its defaults (/ctx)
+		asked.add(Asked.of("POST", "/ctx/sub/echo/json", "{", "Content-Type", JSON));
+		asked.add(Asked.of("POST", "/ctx/sub/echo/json", "{\"a\":1}", "Content-Type", "text/plain"));
 		asked.add(Asked.of("POST", "/echo/json", "{\"a\":1}"));
 		asked.add(Asked.of("POST", "/echo/list", "[1,\"a\",null,2.5,{\"k\":[true]}]", "Content-Type", JSON));
 		asked.add(Asked.of("POST", "/echo/list", "{}", "Content-Type", JSON));

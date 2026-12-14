@@ -10,14 +10,20 @@ import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.web.context.support.StaticWebApplicationContext;
 import org.springframework.web.servlet.DispatcherServlet;
+import org.springframework.web.servlet.HandlerAdapter;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.springframework.web.servlet.function.support.HandlerFunctionAdapter;
 import org.springframework.web.servlet.function.support.RouterFunctionMapping;
+import org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver;
+import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver;
 
 /**
- * The application on embedded Tomcat: at the root with every converter named, and at
- * /ctx under a path prefix with a context that holds the routes alone. The same source
+ * The application on embedded Tomcat: at the root with every converter, the handler
+ * adapter and the exception resolvers named, and at /ctx under a path prefix with a
+ * context that holds the routes alone, where DispatcherServlet makes its defaults. The same source
  * is compiled against Spring Framework and against this module.
  */
 public class Main {
@@ -44,6 +50,12 @@ public class Main {
 					new JacksonJsonHttpMessageConverter(), new OwnConverter()));
 			return mapping;
 		});
+		applicationContext.registerBean(DispatcherServlet.HANDLER_ADAPTER_BEAN_NAME, HandlerAdapter.class,
+				HandlerFunctionAdapter::new);
+		applicationContext.registerBean("responseStatusExceptionResolver", HandlerExceptionResolver.class,
+				ResponseStatusExceptionResolver::new);
+		applicationContext.registerBean("defaultHandlerExceptionResolver", HandlerExceptionResolver.class,
+				DefaultHandlerExceptionResolver::new);
 		return applicationContext;
 	}
 

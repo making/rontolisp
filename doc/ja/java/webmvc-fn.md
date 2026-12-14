@@ -57,6 +57,12 @@ public class Application {
                     new ByteArrayHttpMessageConverter(), new JacksonJsonHttpMessageConverter()));
             return mapping;
         });
+        applicationContext.registerBean(DispatcherServlet.HANDLER_ADAPTER_BEAN_NAME, HandlerAdapter.class,
+                HandlerFunctionAdapter::new);
+        applicationContext.registerBean("responseStatusExceptionResolver", HandlerExceptionResolver.class,
+                ResponseStatusExceptionResolver::new);
+        applicationContext.registerBean("defaultHandlerExceptionResolver", HandlerExceptionResolver.class,
+                DefaultHandlerExceptionResolver::new);
         return applicationContext;
     }
 
@@ -64,8 +70,15 @@ public class Application {
 ```
 
 （import するのは Spring Framework のパッケージ `org.springframework.web.servlet.function`、
-`org.springframework.web.servlet`、`org.springframework.web.context.support`、
-`org.springframework.http.converter` のクラスと、`am.ik.servlet.httpserver.ServletHttpServer` です）
+`org.springframework.web.servlet.function.support`、`org.springframework.web.servlet`、
+`org.springframework.web.servlet.mvc.annotation`、`org.springframework.web.servlet.mvc.support`、
+`org.springframework.web.context.support`、`org.springframework.http.converter` のクラスと、
+`am.ik.servlet.httpserver.ServletHttpServer` です）
+
+ハンドラーアダプターと 2 つの例外リゾルバーは、ハンドラー関数のために `DispatcherServlet` が
+どのみち作るものです。Spring Framework の上では、これらを持つコンテキストにすると、
+`DispatcherServlet` はアノテーションのコントローラー向けの既定も作らなくなり、プログラムが小さく
+なります（[後述](#mvcfn-or-annotated-controllers)）。これらのないコンテキストでも同じように動きます。
 
 モジュールのソース jar は、コンテナのものと並べてプログラムの
 [ソースパス](index.md#using-a-third-party-library)に加わります。どちらも Central の snapshot
@@ -106,7 +119,10 @@ $ curl 'localhost:8080/hello/Ann?shout'
   レコードや Bean など、プログラムが定義したクラスのオブジェクトは、クラス名を示して拒否します。
   オブジェクトと JSON の対応付けにはリフレクションが要るからです。
 - **`DispatcherServlet`** が呼び出すのはハンドラー関数だけです。コントローラーもビューも
-  ありません。
+  ありません。ハンドラー関数はコンテキストの `HandlerAdapter` で呼び出し、例外はコンテキストの
+  `HandlerExceptionResolver` で応答します。コンテキストにそれらがなければ、Spring Framework が
+  ハンドラー関数に対してするのと同じく、`HandlerFunctionAdapter`、`ResponseStatusExceptionResolver`、
+  `DefaultHandlerExceptionResolver` を使います。
 - **`StaticWebApplicationContext`** は、渡されたオブジェクトを名前で保持するだけです。
   インジェクションはしません。
 
@@ -157,7 +173,7 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 この上でも JDK と同じレスポンスを、インタプリタ、JVM、コンポーネント、Cloudflare Worker で返します
 （[`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)）。
 
-代わりにサイズが大きくなります。hello world の Worker モジュールは約 3.0 MB、gzip で 1.1 MB です。
+代わりにサイズが大きくなります。hello world の Worker モジュールは約 2.7 MB、gzip で 1.0 MB です。
 `webmvc-fn-lite` では 0.3 MB です。このモジュールは
 [`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed) でコンパイルします。
 `--optimize=size` では 7.2 MB、gzip で 2.1 MB になり、差の大半は、スレッドが中断されうる
@@ -166,3 +182,26 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 
 Spring MVC のアノテーションのコントローラー（`@RestController`）を Spring Framework の上で動かす方法は
 [Spring のアノテーションのコントローラー](spring-mvc.md)にあります。
+
+### MVC.fn かアノテーションのコントローラーか
+
+Spring Framework の上では、MVC.fn のほうが小さくなります。`DispatcherServlet` は、コンテキストに
+bean のない種類のストラテジーごとに、`DispatcherServlet.properties` が挙げるクラスから既定を作ります。
+ハンドラーアダプターと例外リゾルバーでは、ハンドラー関数のものに加えてアノテーションの
+コントローラーのもの（`RequestMappingHandlerAdapter`、`ExceptionHandlerExceptionResolver`）も作り、
+それらを作るプログラムはそれらを抱えます。上の起動クラスのように `HandlerFunctionAdapter`、
+`ResponseStatusExceptionResolver`、`DefaultHandlerExceptionResolver` を持つコンテキストでは、
+ハンドラー関数のものだけになり、応答は変わりません。`@ControllerAdvice` の bean がなければ、
+`ExceptionHandlerExceptionResolver` はどの例外にも応答しないからです。実行時ヒントが挙げる既定も
+11 から 4 になります。Cloudflare Worker のモジュール（`--optimize=closed`）は次のとおりです。
+
+| プログラム | Worker モジュール | gzip -9 |
+| --- | --- | --- |
+| [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn)、MVC.fn | 2.69 MB | 1.03 MB |
+| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn)、MVC.fn | 2.76 MB | 1.07 MB |
+| 3 つの bean のない `mvcfn` | 3.00 MB | 1.14 MB |
+| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller)、`@RestController`（[アノテーションのコントローラー](spring-mvc.md)） | 3.21 MB | 1.22 MB |
+
+`mvcfn` は `rest-controller` より 14% 小さくなります（gzip では 13%）。ほかの既定（ロケールリゾルバー、
+ビューリゾルバー、ビュー名トランスレーター、フラッシュマップマネージャー）は合わせて約 0.03 MB で、
+プログラム側で bean を 4 つ足すほどの差ではありません。

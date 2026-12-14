@@ -75,7 +75,10 @@ needs where the classes run.
   `MultiValueMap`, `LinkedMultiValueMap`, `ResponseStatusException`.
 - **The servlet**: `DispatcherServlet` over a `StaticWebApplicationContext`
   (`registerBean(name, type, supplier)`) holding a `RouterFunctionMapping`, or
-  `RouterFunction`s alone. No handler is a 404 (`No endpoint GET /x.`); a
+  `RouterFunction`s alone; `HandlerAdapter`s and `HandlerExceptionResolver`s of its own, else
+  `HandlerFunctionAdapter`, `ResponseStatusExceptionResolver` and
+  `DefaultHandlerExceptionResolver`, as Spring Framework makes for handler functions. No
+  handler is a 404 (`No endpoint GET /x.`); a
   `ResponseStatusException` its status and reason; an unsupported `Content-Type` 415, a
   body no converter writes 406, a body that cannot be read 400; any other exception is
   the container's 500.

@@ -8,14 +8,7 @@ import org.springframework.aot.hint.ExecutableMode;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.RuntimeHintsRegistrar;
 import org.springframework.aot.hint.TypeReference;
-import org.springframework.web.servlet.function.support.HandlerFunctionAdapter;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
-import org.springframework.web.servlet.mvc.HttpRequestHandlerAdapter;
-import org.springframework.web.servlet.mvc.SimpleControllerHandlerAdapter;
-import org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver;
-import org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver;
-import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
-import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver;
 import org.springframework.web.servlet.support.SessionFlashMapManager;
 import org.springframework.web.servlet.view.DefaultRequestToViewNameTranslator;
 import org.springframework.web.servlet.view.InternalResourceViewResolver;
@@ -34,14 +27,11 @@ class ApplicationRuntimeHints implements RuntimeHintsRegistrar {
 			.registerType(Jdk14Logger.class,
 					type -> type.withConstructor(TypeReference.listOf(String.class), ExecutableMode.INVOKE));
 		// DispatcherServlet makes the defaults its DispatcherServlet.properties names of each
-		// strategy the context has no bean of, all but the handler mapping; and Spring reads
-		// the factories of META-INF/spring.factories.
-		for (Class<?> strategy : List.of(AcceptHeaderLocaleResolver.class, HttpRequestHandlerAdapter.class,
-				SimpleControllerHandlerAdapter.class, RequestMappingHandlerAdapter.class,
-				HandlerFunctionAdapter.class, ExceptionHandlerExceptionResolver.class,
-				ResponseStatusExceptionResolver.class, DefaultHandlerExceptionResolver.class,
-				DefaultRequestToViewNameTranslator.class, InternalResourceViewResolver.class,
-				SessionFlashMapManager.class)) {
+		// strategy the context has no bean of: all but the handler mapping, the handler
+		// adapter and the exception resolvers; and Spring reads the factories of
+		// META-INF/spring.factories.
+		for (Class<?> strategy : List.of(AcceptHeaderLocaleResolver.class, DefaultRequestToViewNameTranslator.class,
+				InternalResourceViewResolver.class, SessionFlashMapManager.class)) {
 			hints.reflection().registerType(strategy);
 		}
 		hints.resources()

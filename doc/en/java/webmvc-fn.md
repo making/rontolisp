@@ -55,6 +55,12 @@ public class Application {
                     new ByteArrayHttpMessageConverter(), new JacksonJsonHttpMessageConverter()));
             return mapping;
         });
+        applicationContext.registerBean(DispatcherServlet.HANDLER_ADAPTER_BEAN_NAME, HandlerAdapter.class,
+                HandlerFunctionAdapter::new);
+        applicationContext.registerBean("responseStatusExceptionResolver", HandlerExceptionResolver.class,
+                ResponseStatusExceptionResolver::new);
+        applicationContext.registerBean("defaultHandlerExceptionResolver", HandlerExceptionResolver.class,
+                DefaultHandlerExceptionResolver::new);
         return applicationContext;
     }
 
@@ -62,8 +68,15 @@ public class Application {
 ```
 
 (the imports are Spring Framework's: `org.springframework.web.servlet.function`,
-`org.springframework.web.servlet`, `org.springframework.web.context.support`,
-`org.springframework.http.converter`; and `am.ik.servlet.httpserver.ServletHttpServer`)
+`org.springframework.web.servlet.function.support`, `org.springframework.web.servlet`,
+`org.springframework.web.servlet.mvc.annotation`, `org.springframework.web.servlet.mvc.support`,
+`org.springframework.web.context.support`, `org.springframework.http.converter`; and
+`am.ik.servlet.httpserver.ServletHttpServer`)
+
+The handler adapter and the two exception resolvers are what `DispatcherServlet` would make
+for handler functions anyway; on Spring Framework, a context holding them keeps it from
+making its defaults for annotated controllers too, and the program is smaller
+([below](#mvcfn-or-annotated-controllers)). A context without them works the same.
 
 The module's sources jar joins the program's
 [source path](index.md#using-a-third-party-library) beside the container's. Both are
@@ -103,6 +116,10 @@ Three classes have Spring Framework's names and less behind them:
   object of a class of the program's own -- a record, a bean -- is refused by its name:
   mapping one needs reflection.
 - **`DispatcherServlet`** dispatches to handler functions alone: no controllers, no views.
+  It runs them through the context's `HandlerAdapter`s and answers an exception through its
+  `HandlerExceptionResolver`s; where the context has none, through a `HandlerFunctionAdapter`,
+  a `ResponseStatusExceptionResolver` and a `DefaultHandlerExceptionResolver`, as Spring
+  Framework does for a handler function.
 - **`StaticWebApplicationContext`** holds the objects it is handed by name; it injects
   nothing.
 
@@ -153,7 +170,7 @@ On `webmvc-fn-lite` none is needed. `mvn -Pspring package` compiles either on
 and a Cloudflare Worker
 ([`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)).
 
-The price is size: the hello world's Worker module is some 3.0 MB, 1.1 MB with gzip, where
+The price is size: the hello world's Worker module is some 2.7 MB, 1.0 MB with gzip, where
 `webmvc-fn-lite`'s is 0.3 MB. It is compiled
 [`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed): at
 `--optimize=size` it is 7.2 MB, 2.1 MB with gzip, most of the difference the second form
@@ -163,3 +180,28 @@ function has one.
 
 Controllers of Spring MVC's annotations (`@RestController`) on Spring Framework are
 [Annotated controllers on Spring Framework](spring-mvc.md).
+
+### MVC.fn or annotated controllers
+
+On Spring Framework, MVC.fn is the smaller of the two. `DispatcherServlet` makes the default
+of each kind of strategy its context holds no bean of, from the classes
+`DispatcherServlet.properties` lists: for the handler adapters and the exception resolvers,
+those of annotated controllers (`RequestMappingHandlerAdapter`,
+`ExceptionHandlerExceptionResolver`) beside those of handler functions, and a program that
+makes them carries them. A context holding a `HandlerFunctionAdapter`, a
+`ResponseStatusExceptionResolver` and a `DefaultHandlerExceptionResolver`, as the bootstrap
+above does, gets the handler functions' alone and answers the same: without a
+`@ControllerAdvice` bean, `ExceptionHandlerExceptionResolver` answers no exception. Its
+runtime hints then name four defaults, not eleven. The Cloudflare Worker modules
+(`--optimize=closed`):
+
+| Program | Worker module | gzip -9 |
+| --- | --- | --- |
+| [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn), MVC.fn | 2.69 MB | 1.03 MB |
+| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn), MVC.fn | 2.76 MB | 1.07 MB |
+| `mvcfn` without the three beans | 3.00 MB | 1.14 MB |
+| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller), `@RestController` ([Annotated controllers](spring-mvc.md)) | 3.21 MB | 1.22 MB |
+
+So `mvcfn` is 14% smaller than `rest-controller` (13% with gzip). The other defaults (the
+locale resolver, the view resolver, the view name translator, the flash map manager) are
+some 0.03 MB more, not worth four beans of the program's own.

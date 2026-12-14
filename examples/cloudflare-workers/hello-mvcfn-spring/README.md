@@ -30,12 +30,16 @@ What a JDK answers on `mvn -Pspring exec:exec` in `java/hello-mvcfn`.
 
 ## What it needs that the lite one does not
 
-`DispatcherServlet` makes its default strategies from the class names
-`DispatcherServlet.properties` lists, and Commons Logging finds its
+`DispatcherServlet` makes the default strategies its context holds no bean of from the class
+names `DispatcherServlet.properties` lists, and Commons Logging finds its
 `java.util.logging` logger by a name it holds. A compiled program finds a class by
 a name computed where it runs only where reachability metadata declares it, as
-`native-image` does. The project declares those twelve classes in Java, as Spring's runtime
-hints:
+`native-image` does. `HelloMvcfn.java` registers the handler adapter and the exception
+resolvers of handler functions, so the defaults left are four (the locale resolver, the view
+resolver, the view name translator, the flash map manager), not the eleven that would bring
+those of annotated controllers too
+([MVC.fn or annotated controllers](../../../doc/en/java/webmvc-fn.md#mvcfn-or-annotated-controllers)).
+The project declares those five classes in Java, as Spring's runtime hints:
 [`HelloMvcfnRuntimeHints`](../../java/hello-mvcfn/src/spring/java/HelloMvcfnRuntimeHints.java),
 whose hints the project's `mvn -Pspring prepare-package` writes as the metadata `build.sh`
 compiles with, as its `mvn -Pspring package` does. Without it the servlet's initialization
@@ -47,7 +51,7 @@ file of Spring's and the Servlet API's jars (2.2 MB of XSDs, TLDs and the like),
 
 ## Size and start-up
 
-The module is some 3.0 MB, 1.1 MB with `gzip -9` (`wrangler deploy`: 1,112 KiB gzip); the
+The module is some 2.7 MB, 1.0 MB with `gzip -9` (`wrangler deploy`: 1,023 KiB gzip); the
 lite Worker's module is 0.3 MB.
 `build.sh` compiles it with `--optimize=closed`, which runs the program on one thread: a
 request's thread runs to its end on the host's call, so no function is compiled a second

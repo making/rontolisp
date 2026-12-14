@@ -45,9 +45,9 @@ Spring synthesizes need no entry
 ## Size and start-up
 
 The module is some 3.2 MB, 1.2 MB with `gzip -9` (`wrangler deploy`: 1,210 KiB gzip),
-compiled `--optimize=closed` as `hello-mvcfn-spring`'s (3.0 MB, 1.1 MB): the controller's
+compiled `--optimize=closed` as `hello-mvcfn-spring`'s (2.7 MB, 1.0 MB): the controller's
 part of Spring MVC (the handler mapping and adapter, the argument resolvers, the
-annotations' synthesis) is some 0.25 MB of it, 0.10 MB with gzip -- more than it adds where
+annotations' synthesis) is some 0.5 MB of it, 0.19 MB with gzip -- more than it adds where
 the start-up runs in the module (0.09 MB), since less of it is decided by what the start-up
 left. For the same reason the module is only 0.09 MB smaller than the one its start-up is
 left to (3.3 MB), and hardly smaller compressed; `build.sh` starts the compiler with

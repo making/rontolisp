@@ -601,6 +601,8 @@ Files:
   webmvc-fn-lite/src/main/java/org/springframework/web/context/support/StaticWebApplicationContext.java
   webmvc-fn-lite/src/main/java/org/springframework/web/server/ResponseStatusException.java
   webmvc-fn-lite/src/main/java/org/springframework/web/servlet/DispatcherServlet.java
+  webmvc-fn-lite/src/main/java/org/springframework/web/servlet/HandlerAdapter.java
+  webmvc-fn-lite/src/main/java/org/springframework/web/servlet/HandlerExceptionResolver.java
   webmvc-fn-lite/src/main/java/org/springframework/web/servlet/HandlerExecutionChain.java
   webmvc-fn-lite/src/main/java/org/springframework/web/servlet/HandlerMapping.java
   webmvc-fn-lite/src/main/java/org/springframework/web/servlet/ModelAndView.java
@@ -617,7 +619,10 @@ Files:
   webmvc-fn-lite/src/main/java/org/springframework/web/servlet/function/RouterFunctions.java
   webmvc-fn-lite/src/main/java/org/springframework/web/servlet/function/ServerRequest.java
   webmvc-fn-lite/src/main/java/org/springframework/web/servlet/function/ServerResponse.java
+  webmvc-fn-lite/src/main/java/org/springframework/web/servlet/function/support/HandlerFunctionAdapter.java
   webmvc-fn-lite/src/main/java/org/springframework/web/servlet/function/support/RouterFunctionMapping.java
+  webmvc-fn-lite/src/main/java/org/springframework/web/servlet/mvc/annotation/ResponseStatusExceptionResolver.java
+  webmvc-fn-lite/src/main/java/org/springframework/web/servlet/mvc/support/DefaultHandlerExceptionResolver.java
 Use: webmvc-fn-lite/ is a part of Spring MVC's functional endpoints (WebMvc.fn) under the names
   and the signatures of Spring Framework's classes, so that an application written against it
   compiles against Spring Framework unchanged. The classes were written here, from the API and
