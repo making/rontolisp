@@ -5,7 +5,7 @@ Difficulty: High
 Spring's native-image route is the reference for this item: `.kb/spring-native-lessons.md`.
 
 Filed 2026-12-12; rewritten 2026-12-12 after the first half landed, and 2026-12-14 after the
-Spring examples' metadata.
+Spring examples' metadata went back to JSON.
 
 Done (2026-12-12, `.kb/webmvc-fn-lite.md` "Component scanning through Spring's AOT
 engine", `.kb/java-frontend.md` "The native image's property"):
@@ -37,24 +37,21 @@ local initialized with `Class.forName` / `loadClass` of a constant and never ass
 class, so `VfsUtils`' lookups leave the census: spring-di -552 B (Preview 1), every other Java
 example byte-identical.
 
-Done (2026-12-14, `.kb/spring-native-lessons.md` "The program's own hints without the
-engine"): no Spring example has a `reachability-metadata.json`. Each declares what stays in a
-`RuntimeHintsRegistrar` its `META-INF/spring/aot.factories` lists (`Jdk14Logger` among it: the
-shared repository's Commons Logging entries +33 KB, its Spring answer +349 KB); the plugin's
-`runtime-hints` writes the hints for a main the AOT engine does not process and skips where a
-`process-aot` runs. `@ImportRuntimeHints` (+15 KB) and AOT mains (+93 KB) measured and not
-taken. rest-controller's Worker 3,224,823 / 1,225,501 -> 3,209,856 / 1,220,925 (raw / gzip -9:
-the 4 handler adapters, which its context has a bean in the place of, no longer declared); the
-growth elsewhere (+53 .. +764 B) is the directory listings Spring's hint API registers with
-each resource.
+Decided (2026-12-14, `.kb/spring-native-lessons.md` "A program's hints: JSON, or a registrar
+where an AOT engine runs"): a Spring example whose main no AOT engine processes (spring-di,
+rest-controller, hello-mvcfn, mvcfn) keeps its `reachability-metadata.json`; writing it as
+`RuntimeHintsRegistrar`s took more files, code and build steps than it saved. A registrar is
+the way where `process-aot` runs: `examples/java/spring-boot-runtime-hints`.
 
 Left:
 
 1. **`servlet-httpserver-spring-boot`'s JSON** (3 entries: `Jdk14Logger`,
    `java.util.logging.LogManager`, Spring Boot's `SimpleFormatter`): a library's, read by
    `examples/java/spring-boot-webmvc`. Spring's way is a registrar in the library's
-   `META-INF/spring/aot.factories`, which Spring Boot's `process-aot` reads; measure first what
-   Spring Boot's own logging hints already declare, then the Worker (`rontolisp-spring-boot`).
+   `META-INF/spring/aot.factories`, which Spring Boot's `process-aot` reads and writes into
+   the application's `target/classes` as `spring-boot-runtime-hints`' own registrar is
+   written; measure first what Spring Boot's own logging hints already declare, then the
+   Worker (`rontolisp-spring-boot`).
 2. **What stays declared** is computed where a JDK runs: Commons Logging's names in a
    `private static final String[]`, the values of `DispatcherServlet.properties`,
    `META-INF/spring.factories` through a parameter chain (`SpringFactoriesLoader`). No entry at

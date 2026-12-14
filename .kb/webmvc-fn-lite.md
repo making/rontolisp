@@ -55,26 +55,24 @@ signature, `ConcurrentHashMap(int, float, int)`, an interface initialized where 
 implementor reads it, `URI.toASCIIString`.
 
 - **Metadata, no source change**: `DispatcherServlet` makes its default strategies by the
-  names `DispatcherServlet.properties` lists, and Commons Logging its logger by name: twelve
-  `reflection` entries. Without them: `Could not find DispatcherServlet's default strategy
-  class`, `No suitable Log implementation`. Two `resources` entries
+  names `DispatcherServlet.properties` lists, and Commons Logging its logger by name: five
+  `reflection` entries (twelve for a context without the beans below). Without them: `Could
+  not find DispatcherServlet's default strategy class`, `No suitable Log implementation`. Two `resources` entries
   (`DispatcherServlet.properties`, `META-INF/spring.factories`, what `native-image-agent`
   traced a JDK run reading) make the module carry those two files, not every file of the
   14 places ([java-frontend.md](java-frontend.md), "Resources": -2.28 MB, -297 KB gzip).
-  **It is a `RuntimeHintsRegistrar` in each example's `src/spring`** (2026-12-14; a JSON in
-  `src/main/resources` from 2026-12-08), the directories the `spring` profile adds
-  (build-helper), whose hints `runtime-hints` writes ([spring-native-lessons.md](spring-native-lessons.md),
-  "The program's own hints without the engine"): `mvn -Pspring package` (or `-Dspring`, the
-  profile's activation, which `ExampleProject` sets) compiles the component on
-  `spring-webmvc`; the Worker's `build.sh` runs hello-mvcfn's `mvn -Pspring prepare-package`
-  and reads what it wrote. The lite build reads none: byte-identical.
+  **It is each example's `src/main/resources`** (2026-12-08): `mvn -Pspring package` (or
+  `-Dspring`, the profile's activation, which `ExampleProject` sets) compiles the component
+  on `spring-webmvc`; the Worker's `build.sh` reads hello-mvcfn's. On `webmvc-fn-lite` none
+  of the classes and resources it names exists: a lite compile is the same, but for one root
+  more in the resource table (+5 B) where a test's source path gains the directory.
 - **An MVC.fn program registers the handler functions' strategies** (2026-12-14, decided):
   `HandlerFunctionAdapter`, `ResponseStatusExceptionResolver`, `DefaultHandlerExceptionResolver`
   as beans beside the mapping (hello-mvcfn, mvcfn, the doc's bootstrap). `DispatcherServlet`
   makes the default of each strategy its context has no bean of, so without them it makes
   `RequestMappingHandlerAdapter` and `ExceptionHandlerExceptionResolver` too, which a program
   of handler functions never answers with (EHER: no `@ControllerAdvice` bean, no handler
-  method) but the module carries, live in the start-up image. The hints then name 4 defaults,
+  method) but the module carries, live in the start-up image. The metadata then names 4 defaults,
   not 11. Rejected: dropping the defaults in the compiler
   (they are made and asked `supports(..)` on every request; only an evaluation of branches
   over the frozen heap could tell), sources split from the lite build (one source on both is
@@ -408,9 +406,8 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     java-frontend.md, "Proxies"), and `Application`'s own: the 11
     classes of `DispatcherServlet.properties` and the 2 resources, under `typeReached`
     `com.example.Application` (Spring MVC's configuration makes the strategies as beans).
-    Since 2026-12-14 in Java (`ApplicationRuntimeHints`, `onReachableType(Application.class)`)
-    and 7 classes: the 4 handler adapters are not asked, `Application`'s context having one
-    (the Worker -14,967 / -4,576 B, spring-native-lessons.md).
+    Since 2026-12-14 7 classes: the 4 handler adapters are not declared, `Application`'s
+    context having one (the Worker -14,967 / -4,576 B).
     Gone: the 18 classes conditioned on `WebMvcConfigurationSupport` and the 7 bean classes
     among the shared ones (the AOT output keeps `setDestroyMethodNames("(inferred)")`: each
     `@Bean`'s class gets `getMethod("close")`, `"shutdown"`), the 3 handlers

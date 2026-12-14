@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+		 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+		 xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>4.2.0</version>
+		<relativePath/>
+	</parent>
+
+	<groupId>com.example</groupId>
+	<artifactId>spring-boot-runtime-hints</artifactId>
+	<version>1.0.0-SNAPSHOT</version>
+
+	<!--
+		A Spring Boot application that looks a class up by a name it computes and declares it
+		in a RuntimeHintsRegistrar: `mvn spring-boot:run` on a JDK, and from `mvn package`
+		target/spring-boot-runtime-hints.wasm for `wasmtime serve`.
+	-->
+
+	<properties>
+		<java.version>25</java.version>
+		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.mainClass>com.example.Application</rontolisp.mainClass>
+		<servlet-httpserver.version>0.1.0-SNAPSHOT</servlet-httpserver.version>
+	</properties>
+
+	<dependencies>
+		<!--
+			Spring Initializr's spring-boot-starter-webmvc with servlet-httpserver as the web
+			server in the place of Tomcat, which is not compiled to WebAssembly.
+		-->
+		<dependency>
+			<groupId>am.ik.servlet</groupId>
+			<artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
+			<version>${servlet-httpserver.version}</version>
+		</dependency>
+	</dependencies>
+
+	<!-- The SNAPSHOTs: the plugin, the rontolisp it embeds and this repository's modules. -->
+	<repositories>
+		<repository>
+			<id>central-snapshots</id>
+			<url>https://central.sonatype.com/repository/maven-snapshots/</url>
+			<releases>
+				<enabled>false</enabled>
+			</releases>
+			<snapshots>
+				<enabled>true</enabled>
+			</snapshots>
+		</repository>
+	</repositories>
+	<pluginRepositories>
+		<pluginRepository>
+			<id>central-snapshots</id>
+			<url>https://central.sonatype.com/repository/maven-snapshots/</url>
+			<releases>
+				<enabled>false</enabled>
+			</releases>
+			<snapshots>
+				<enabled>true</enabled>
+			</snapshots>
+		</pluginRepository>
+	</pluginRepositories>
+
+	<build>
+		<!-- target/spring-boot-runtime-hints.jar, target/spring-boot-runtime-hints.wasm -->
+		<finalName>${project.artifactId}</finalName>
+		<plugins>
+			<!--
+				Spring Boot's AOT processing, as for a GraalVM native image: the
+				auto-configuration and its conditions are evaluated here, on the JDK, and
+				written as Java source under target/spring-aot/main; the hints of the
+				application's RuntimeHintsRegistrar written as reachability metadata.
+			-->
+			<plugin>
+				<groupId>org.springframework.boot</groupId>
+				<artifactId>spring-boot-maven-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>process-aot</id>
+						<goals>
+							<goal>process-aot</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+			<!-- The program and what process-aot generated, compiled to WebAssembly. -->
+			<plugin>
+				<groupId>am.ik.rontolisp</groupId>
+				<artifactId>rontolisp-maven-plugin</artifactId>
+				<version>${rontolisp.version}</version>
+				<executions>
+					<execution>
+						<id>component</id>
+						<goals>
+							<goal>wasm</goal>
+						</goals>
+						<configuration>
+							<component>true</component>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+		</plugins>
+	</build>
+</project>

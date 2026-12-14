@@ -22,6 +22,7 @@ subset, as described in the [Java section](../../doc/en/java/index.md). Each is 
 - [`mustache/`](mustache/README.md): templates with jmustache
 - [`spring-di/`](spring-di/README.md): beans made by Spring Framework's `AnnotationConfigApplicationContext`
 - [`reflection/`](reflection/README.md): classes chosen by name through reflection, as GraalVM reachability metadata declares them
+- [`spring-boot-runtime-hints/`](spring-boot-runtime-hints/README.md): a Spring Boot application that finds a class by a computed name, declared in Java by a `RuntimeHintsRegistrar`
 - [`logging/`](logging/README.md): `java.util.logging`, SLF4J and Commons Logging through it, and the same records in the host's `wasi:logging`
 - [`shiori/`](shiori/README.md): a web application on PostgreSQL, `db/shiori` in Java
 - [`spin-postgres/`](spin-postgres/README.md): JDBC through Spin's connection, TLS included: a servlet whose driver runs on `spin:postgres/postgres`
@@ -48,10 +49,11 @@ profile, and `hello-java` builds the Preview 1 module only. `rust-calls-java/` h
 main class either: it is a component exporting a WIT world, and its test calls the
 exported function under a JDK and on rontolisp's interpreter (the plugin's `test` goal).
 
-`spring-boot-webmvc/` is a Maven project too, with the parent Spring Initializr gives it,
-`spring-boot-starter-parent`: `mvn spring-boot:run` runs it on the JDK, and `mvn package`
-builds a component and a Cloudflare Worker. It is checked by the Maven plugin's build test
-(`MavenBuildE2eTest`), not by `examples.yaml`.
+`spring-boot-webmvc/` and `spring-boot-runtime-hints/` are Maven projects too, with the
+parent Spring Initializr gives them, `spring-boot-starter-parent`: `mvn spring-boot:run` runs
+one on the JDK, and `mvn package` builds a component (and `spring-boot-webmvc/`'s Cloudflare
+Worker). They are checked by the Maven plugin's build test (`MavenBuildE2eTest`), not by
+`examples.yaml`.
 
 A server is a component for
 `wasmtime serve` (`spin-postgres`'s is for Spin alone, and its `exec:exec` runs over a socket; `hello-session`'s for a host with

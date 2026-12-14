@@ -159,15 +159,12 @@ needs it: the classes `DispatcherServlet.properties` lists, which `DispatcherSer
 when the context holds no bean of their kinds, Commons Logging's `java.util.logging`
 logger, and the two resources Spring reads by computed names, `DispatcherServlet.properties`
 and `META-INF/spring.factories`, so the output carries those and not every file of the jars
-([Resources](index.md#resources)). `examples/java/hello-mvcfn` and `examples/java/mvcfn`
-declare it in Java, as Spring's runtime hints: a `RuntimeHintsRegistrar` in `src/spring`, the
-directories the `spring` profile adds, listed by the `META-INF/spring/aot.factories` there;
-the Maven plugin's [`runtime-hints`](../compiling/maven-plugin.md#runtime-hints) goal writes
-its hints as the metadata
-([`hello-mvcfn`'s](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn/src/spring/java/HelloMvcfnRuntimeHints.java)).
-On `webmvc-fn-lite` none is needed. `mvn -Pspring package` compiles either on
-`spring-webmvc`. Both answer as a JDK does on it, on the interpreter, the JVM, a component
-and a Cloudflare Worker
+([Resources](index.md#resources)). `examples/java/hello-mvcfn` and `examples/java/mvcfn` keep
+it in their `src/main/resources`
+([`hello-mvcfn`'s](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn/src/main/resources)):
+on `webmvc-fn-lite` none of the classes and resources it names is there, and nothing of it
+is used. `mvn -Pspring package` compiles either on `spring-webmvc`. Both answer as a JDK
+does on it, on the interpreter, the JVM, a component and a Cloudflare Worker
 ([`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)).
 
 The price is size: the hello world's Worker module is some 2.7 MB, 1.0 MB with gzip, where

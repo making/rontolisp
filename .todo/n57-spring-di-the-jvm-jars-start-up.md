@@ -31,5 +31,4 @@ class file's bytes by part (`cfsize.py`), a jar's frames and code bytes (`frames
 instructions (`Insns.java`) and the counter's medians (`perfc.sh`) in
 `.todo/artefacts/n57-spring-di-the-jvm-jars-start-up/probes/`; ptrace samples of the program's
 thread in `.todo/artefacts/n50-spring-di-what-the-wasm-and-the-compile-are-made-of/probes/`.
-The jar, after `mvn prepare-package` in `examples/java/spring-di` wrote the metadata of its
-`RuntimeHintsRegistrar`: `java -jar target/rontolisp-*-exec.jar examples/java/spring-di/src/main/java/com/example/spring/Application.java --java-source-path examples/java/spring-di/target/spring-aot/main/resources --java-source-dep org.springframework:spring-context:7.1.0 -o App.jar`.
+The jar: `java -jar target/rontolisp-*-exec.jar examples/java/spring-di/src/main/java/com/example/spring/Application.java --java-source-path examples/java/spring-di/src/main/resources --java-source-dep org.springframework:spring-context:7.1.0 -o App.jar`.

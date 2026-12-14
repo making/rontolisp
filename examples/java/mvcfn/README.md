@@ -73,8 +73,6 @@ Framework's `ServletContainerInitializer` kept from `servlet-httpserver`, which 
 initializer that asks for classes; on embedded Tomcat only `main` differs). `-Pspring` (or
 `-Dspring`) makes that swap: `mvn -Pspring exec:exec` runs them on the JDK, and
 `mvn -Pspring package` compiles them with Spring Framework's sources to `target/mvcfn.wasm`,
-what Spring finds by a name it computes declared in Java by
-[`ApplicationRuntimeHints`](src/spring/java/com/example/ApplicationRuntimeHints.java), the
-`RuntimeHintsRegistrar` of the directories the profile adds (`src/spring`), whose hints the
-plugin's `runtime-hints` goal writes as reachability metadata
+what Spring finds by a name it computes declared by the reachability metadata in
+[`src/main/resources`](src/main/resources/META-INF/native-image/com.example/mvcfn/reachability-metadata.json)
 ([On Spring Framework itself](../../../doc/en/java/webmvc-fn.md#on-spring-framework-itself)).

@@ -91,9 +91,8 @@ finds only where reachability metadata declares it
 ([Reflection from reachability metadata](index.md#reflection-from-reachability-metadata)):
 the program's own, or the shared repository's with `--java-metadata-repository`. Without
 it, `LogFactory.getLog` throws `LogConfigurationException: No suitable Log implementation`.
-A Spring program writes that one entry in Java, as a runtime hint
-([`runtime-hints`](../compiling/maven-plugin.md#runtime-hints)); the shared repository's
-entries for Commons Logging add 33 KB to `examples/java/spring-di`'s module.
+The shared repository's entries for Commons Logging add 33 KB to `examples/java/spring-di`'s
+module against the one entry below.
 
 ```json
 { "reflection": [ { "type": "org.apache.commons.logging.impl.Jdk14Logger",

@@ -25,11 +25,10 @@ The same file, unchanged, is a Cloudflare Worker:
 `webmvc-fn-lite` has the names and the signatures of the part of Spring MVC it covers, so the
 source is the same. It is not Spring Framework. `-Pspring` (or `-Dspring`) swaps the dependency
 for Spring Framework's own `spring-webmvc` (7.1.0), which the wasm goal then compiles with the
-program from its sources jars. What Spring finds by a name it computes is declared in Java by
-[`HelloMvcfnRuntimeHints`](src/spring/java/HelloMvcfnRuntimeHints.java), a
-`RuntimeHintsRegistrar` in the directories the profile adds (`src/spring`), which its
-`META-INF/spring/aot.factories` lists and whose hints the plugin's `runtime-hints` goal
-writes as reachability metadata; the lite build needs none
+program from its sources jars. What Spring finds by a name it computes is declared by the
+reachability metadata in
+[`src/main/resources`](src/main/resources/META-INF/native-image/com.example/hello-mvcfn/reachability-metadata.json),
+of which the lite build uses nothing: none of the classes and resources it names is there
 ([On Spring Framework itself](../../../doc/en/java/webmvc-fn.md#on-spring-framework-itself)):
 
 ```bash
@@ -38,5 +37,5 @@ mvn -Pspring exec:exec    # the same source on spring-webmvc, on the JDK
 curl http://localhost:8080/
 ```
 
-`Hello World!` comes back from both. The same hints build the Worker of
+`Hello World!` comes back from both. The same metadata builds the Worker of
 [`cloudflare-workers/hello-mvcfn-spring`](../../cloudflare-workers/hello-mvcfn-spring).

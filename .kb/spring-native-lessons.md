@@ -11,7 +11,7 @@ Spring sources (Apache-2.0). No GraalVM or JDK source is read
 | Spring's answer for a native image | Where it applies here |
 |---|---|
 | AOT processing refreshes the context at build time on a JDK; scanning, conditions and profiles are decided then and generated `__BeanDefinitions` / an `ApplicationContextInitializer` replace them (`spring.aot.enabled`) | the plugin's `process-aot`, compiled with the program by `wasm` (2026-12-12, [webmvc-fn-lite.md](webmvc-fn-lite.md), "Component scanning through Spring's AOT engine"): component scanning without class files, no reflective bean creation, a shorter first request |
-| `RuntimeHints` (`RuntimeHintsRegistrar`, `aot.factories`, `@ImportRuntimeHints`, `@Reflective`, `@RegisterReflectionForBinding`) written as reachability metadata; the shared `graalvm-reachability-metadata` repository for third-party libraries | no hand-written metadata: a Spring example's is a registrar, written by `process-aot` or, for a main the engine does not process, by `runtime-hints` (2026-12-14, below); and the closed world's reach: what no hint names is not reflectively reachable, so the size passes may drop it |
+| `RuntimeHints` (`RuntimeHintsRegistrar`, `aot.factories`, `@ImportRuntimeHints`, `@Reflective`, `@RegisterReflectionForBinding`) written as reachability metadata; the shared `graalvm-reachability-metadata` repository for third-party libraries | no hand-written metadata where `process-aot` runs: a registrar is read by it and written into `target/classes` (below); a main no engine processes keeps JSON (below); and the closed world's reach: what no hint names is not reflectively reachable, so the size passes may drop it |
 | CGLIB proxies (a proxied `@Configuration`, `@Lazy`) generated at build time | a proxied configuration (deferred) |
 | build-time initialization: work done once where the image is built, its heap in the image | the start-up run where the program is compiled ([startup-image.md](startup-image.md)) |
 | the documented limits: class path fixed at build time, beans and their conditions fixed, no class defined at run time | the restrictions to inherit and document, not to work around |
@@ -23,34 +23,47 @@ Where wasm differs from a native image -- no thread unless asked, a Worker servi
 request at a time, no file system on a Worker, the module's size and its gzip limit, the
 compile's time on the served corpus -- the difference is recorded in the topic's own file.
 
-## The program's own hints without the engine (2026-12-14)
+## A program's hints: JSON, or a registrar where an AOT engine runs (2026-12-14)
 
-- **Decided**: a Spring example declares what Spring finds by a computed name in a
-  `RuntimeHintsRegistrar` its `META-INF/spring/aot.factories` lists; no `reachability-metadata.json`
-  but `examples/java/reflection`'s (not Spring). For a main the AOT engine does not process, the
-  plugin's `runtime-hints` (`RuntimeHintsMojo`, `SpringHints.java` by the source launcher on the
-  project's class path) runs the registrars `aot.factories` of `classesDirectory` lists and those
-  an `@ImportRuntimeHints` names on a class or method there; Spring's `FileNativeConfigurationWriter`
-  writes `target/spring-aot/main/resources`, which `wasm` reads (`ProcessAotMojo.GENERATED`).
-  A jar's registrars are not run (the hints of all the jar holds). A build running a
-  `process-aot`, the plugin's or Spring Boot's, skips the goal (`ProcessAotMojo.runs`): the engine
-  reads the same registrars (rest-controller `-Pwebmvc`: 104 reflection / 21 resource entries
-  with it, 96 / 13 without; the sources identical). The goal 1.1-1.4 s, `process-aot` 1.6-1.7 s.
-- **Measured, not taken** (raw): `@ImportRuntimeHints` on the main class in place of
-  `aot.factories` +15 KB (spring-di: the annotation is read where the program runs, so the module
-  carries it, the registrar and the hint API; a registrar `aot.factories` lists is never named,
-  ~0); the shared repository's Commons Logging entries in place of the one `Jdk14Logger` hint
-  +33 KB (spring-di), its `latest` answer for Spring Framework 7.1.0 +349 KB; a main made AOT
-  (`AotDetector` if/else) +93 KB (rest-controller's `Application`) and a harder example.
-- **Sizes** against the JSON replaced (raw / gzip -9): rest-controller's Worker 3,224,823 /
-  1,225,501 -> 3,209,856 / 1,220,925 (its context has a handler mapping and adapter: 7 of
-  `DispatcherServlet.properties`' 14 classes, the JSON had 11), `WebMvcApplication`'s -8 / +53,
-  hello-mvcfn-spring +764 / +118, mvcfn on Spring (component) +602, spring-di (Preview 1) +53;
-  the lite builds byte-identical. The growth: `ResourcePatternHints.Builder.includes` registers
-  each pattern's directories ("/", `META-INF`, `org/springframework/web/servlet` ..), whose
-  listings the module carries as `native-image` does. Redeployed: rest-controller's
-  (`wrangler deploy` 3,140.37 KiB / gzip 1,210.12 KiB), the 15 requests as the spec writes them.
-- **Pinned by** `MavenBuildE2eTest#aSpringProgramBuildsFromWhatTheAotEngineGenerated` (the goal
-  for a plain main, skipped under `-Paot`), `ExamplesE2eTest` (`ExampleProject.runtimeHints`:
-  the project compiled and the driver run), `FetchSpecE2eTest` (`spring`: hello-mvcfn,
-  mvcfn, rest-controller).
+- **Decided (user)**: a Spring program whose main no AOT engine processes (spring-di,
+  rest-controller's `Application`, hello-mvcfn and mvcfn on Spring) keeps its entries in a
+  `reachability-metadata.json` of `src/main/resources`. Measured against `RuntimeHintsRegistrar`s
+  run by a plugin goal of their own on a JDK at `prepare-package`: 131 lines of JSON became 178 of
+  Java and 4 of `aot.factories`, the poms +121 lines, the Worker scripts a Maven step, the plugin
+  ~300 lines and the test harness ~170; the one gain, class names javac checks, takes no entry
+  away. No entry at all is o27's Left 2 (the names evaluated where the program is compiled).
+- **A registrar where `process-aot` runs**: `examples/java/spring-boot-runtime-hints`
+  (`@ImportRuntimeHints` on its controller; Spring Boot's `process-aot` writes the hints into
+  `target/classes/META-INF/native-image/<groupId>/<artifactId>/`, which `wasm` reads first). The
+  JDK, the interpreter, the JVM backend's jar, the component and a closed Worker (node 24) give
+  the same three answers; with no entry the module finds no greeter (404 each) where the JDK
+  greets. Component (`mvn package`, raw / gzip -9): `@ImportRuntimeHints` 28,780,257 / 6,238,199;
+  the same 2 entries as JSON 28,764,809 / 6,232,145 (the annotation keeps the registrar and the
+  hint API it calls: +15,448 / +6,054); the registrar listed in the application's
+  `META-INF/spring/aot.factories` instead 28,764,817 / 6,232,024 (+8 B on the JSON: nothing names
+  it where the program runs). The Worker (`-Drontolisp.startup-image=true`)
+  8,356,412 / 3,007,324. Compile, this machine at load 4-8: `mvn package` 5:56 min, 6.4 GB; the
+  Worker 5:44, 5.8 GB; the JVM jar 9:06, 13.8 GB; the interpreter's start and three answers 2:25.
+- **Sizes, the registrars against the JSON that replaced them** (one compiler, raw / gzip -9):
+
+  | output | registrar | JSON |
+  | --- | --- | --- |
+  | rest-controller, closed Worker | 3,210,099 / 1,221,000 | 3,208,814 / 1,220,773 |
+  | rest-controller `WebMvcApplication`, closed Worker | 3,993,295 / 1,498,607 | 3,993,263 / 1,498,813 |
+  | hello-mvcfn-spring, closed Worker | 2,686,474 / 1,033,695 | 2,685,983 / 1,033,622 |
+  | mvcfn on Spring, closed Worker | 2,761,451 / 1,065,536 | 2,760,884 / 1,065,873 |
+  | spring-di, Preview 1 | 3,715,077 / 1,303,472 | 3,714,998 / 1,303,381 |
+  | components: rest-controller, hello-mvcfn, mvcfn, spring-di | 11,937,831; 10,019,655; 10,354,990; 3,727,473 | 11,937,253; 10,019,115; 10,354,438; 3,727,406 |
+
+  Every raw size is smaller with the JSON: Spring's hint API registers each resource pattern's
+  directories ("/", `META-INF` ..), whose listings the module carries. Redeployed, both below the
+  deployed raw size: rest-controller (`wrangler deploy` 3,139.35 KiB / gzip 1,210.06 KiB) and
+  hello-mvcfn-spring (2,628.78 / 1,023.31), each answering `/` and `/nope` as the JDK.
+- **Measured, not taken** (raw, spring-di unless named): the shared repository's Commons Logging
+  entries in place of the one `Jdk14Logger` entry +33 KB, its `latest` answer for Spring
+  Framework 7.1.0 +349 KB; a main made AOT (`AotDetector` if/else) +93 KB (rest-controller's
+  `Application`).
+- **Pinned by** `MavenBuildE2eTest#aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage`
+  (spring-boot-runtime-hints: the metadata `process-aot` wrote, the JDK's answers and the
+  component's), `FetchSpecE2eTest#javaHttpServer` (`spring`: hello-mvcfn, mvcfn,
+  rest-controller), `ExamplesE2eTest` (spring-di).

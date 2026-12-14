@@ -67,18 +67,13 @@ package that a compiled program has none of, goes through Spring's AOT engine
   compile with [`--java-parameters`](index.md#parameter-names---java-parameters). Or name it
   in the annotation (`@PathVariable("name")`).
 - **Reachability metadata** ([Reflection from reachability
-  metadata](index.md#reflection-from-reachability-metadata)), what `native-image` needs too,
-  written in Java as Spring's runtime hints: a `RuntimeHintsRegistrar` that
-  `META-INF/spring/aot.factories` lists, whose hints the Maven plugin's
-  [`runtime-hints`](../compiling/maven-plugin.md#runtime-hints) goal writes as the metadata
-  (and the AOT engine, under a [component
-  scan](#component-scanning-through-springs-aot-engine)):
+  metadata](index.md#reflection-from-reachability-metadata)), what `native-image` needs too:
   - Commons Logging's `java.util.logging` logger;
   - with this bootstrap, which leaves `DispatcherServlet` its default strategies, the classes
     `DispatcherServlet.properties` lists of the strategies the context has no bean of and
     the two resources Spring reads by computed names, as [WebMvc.fn on Spring
-    Framework](webmvc-fn.md#on-spring-framework-itself) declares them. A component scan
-    needs none of them.
+    Framework](webmvc-fn.md#on-spring-framework-itself) declares them. A [component
+    scan](#component-scanning-through-springs-aot-engine) needs none of them.
 
   Spring's lookups by constants need no entry, as on a JDK: a class literal and a constant
   name, also through a helper (`ClassUtils.getMethod(EmptyHandler.class, "handle")`), and a
@@ -92,10 +87,10 @@ package that a compiled program has none of, goes through Spring's AOT engine
   `ExceptionHandler`), need no entry either: the list of an annotation interface the
   program writes has its proxy class.
 
-  [`examples/java/rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller/src/main/java/com/example/ApplicationRuntimeHints.java)
-  declares them in `ApplicationRuntimeHints`, what only `Application` needs on the condition
-  `onReachableType(Application.class)`: its context has a handler mapping and a handler
-  adapter, so the defaults are those of the other strategies.
+  [`examples/java/rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller/src/main/resources)
+  keeps the metadata in its `src/main/resources`, what only `Application` needs under the
+  condition `"typeReached": "com.example.Application"`: its context has a handler mapping and
+  a handler adapter, so the defaults are those of the other strategies.
 
 A parameter of a simple type (`@RequestParam int a`) is converted by Spring's default
 property editors, `java.beans` ([The JDK classes](classes.md)). A value that is no `int`
@@ -164,10 +159,10 @@ is true ([Deviations](deviations.md#what-differs): `org.graalvm.nativeimage.imag
 JDK the same jar scans its classes, and starts from the generated ones under
 `-Dspring.aot.enabled=true`.
 
-The engine reads the program's `RuntimeHintsRegistrar`s too: the logger of [What to
-declare](#what-to-declare) comes with its metadata. Spring MVC's configuration makes the
-strategies, and the destroy method Spring infers of each `@Bean` (a `close` or `shutdown`
-method it looks up by name) needs no entry.
+The program's reachability metadata declares, beside the engine's, the logger of [What to
+declare](#what-to-declare): Spring MVC's configuration makes the strategies, and the destroy
+method Spring infers of each `@Bean` (a `close` or `shutdown` method it looks up by name)
+needs no entry.
 
 Not covered: **a proxied `@Configuration`**. Spring makes a subclass of a configuration with
 `@Bean` methods by CGLIB, which defines a class where the program runs; it fails with

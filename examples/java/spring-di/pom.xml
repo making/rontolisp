@@ -73,16 +73,6 @@
 				<artifactId>rontolisp-maven-plugin</artifactId>
 				<version>${rontolisp.version}</version>
 				<executions>
-					<!--
-						The hints of ApplicationRuntimeHints, which META-INF/spring/aot.factories
-						lists, written as the reachability metadata the wasm goal reads.
-					-->
-					<execution>
-						<id>runtime-hints</id>
-						<goals>
-							<goal>runtime-hints</goal>
-						</goals>
-					</execution>
 					<execution>
 						<id>spring-di</id>
 						<goals>

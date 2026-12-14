@@ -422,8 +422,6 @@ file serves both compilers. They are read when the program is compiled, from
 `META-INF/native-image/` of the source tree and of each root of the source path, at any
 depth (`META-INF/native-image/<groupId>/<artifactId>/` by convention): a library's jar or
 sources jar brings its own, and a Maven project's `src/main/resources` holds the program's.
-A Spring program declares it in Java instead, as Spring's runtime hints, which the Maven
-plugin writes as the metadata ([`runtime-hints`](../compiling/maven-plugin.md#runtime-hints)).
 Of each file `reachability-metadata.json`, its `reflection` entries -- of a class, or of a
 proxy's interfaces -- and its `resources` entries giving a `glob` ([Resources](#resources))
 are read, and of the older `reflect-config.json` and `proxy-config.json` their entries; the
@@ -524,6 +522,37 @@ $ rontolisp app/Main.java --java-source-dep org.example:geo:1.2.0 --java-metadat
 finds its classes by the names a resource lists and calls them by reflection, and asks
 YAVI's `ViolationDetail` for its properties by name; it prints the same lines on the JDK,
 under `native-image` and on every backend.
+
+A Spring application declares the same in Java, as Spring's runtime hints: a
+`RuntimeHintsRegistrar` that `@ImportRuntimeHints` names on a bean, or that
+`META-INF/spring/aot.factories` lists. Spring's AOT engine runs it where the application is
+built -- Spring Boot's `process-aot` ([A Spring Boot application](spring-mvc.md#a-spring-boot-application))
+or the Maven plugin's [`process-aot`](../compiling/maven-plugin.md#process-aot) -- and writes
+its hints as reachability metadata, which the `wasm` goal compiles with the program, as
+`native-image` reads it.
+
+```
+@RestController
+@ImportRuntimeHints(GreeterRuntimeHints.class)
+public class GreetingController { /* Class.forName("com.example.greeters." + language) */ }
+
+class GreeterRuntimeHints implements RuntimeHintsRegistrar {
+    @Override
+    public void registerHints(RuntimeHints hints, ClassLoader classLoader) {
+        hints.reflection().registerType(English.class, MemberCategory.INVOKE_DECLARED_CONSTRUCTORS);
+    }
+}
+```
+
+[`examples/java/spring-boot-runtime-hints`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-runtime-hints)
+is such a Spring Boot application: it greets with a class it finds by a name computed from
+the request, and answers as the JDK does on the interpreter, the JVM and the component.
+`@ImportRuntimeHints` is an annotation the program keeps, so the module carries the registrar
+and the hint API it calls: 15 KB of that example's component. A registrar
+`META-INF/spring/aot.factories` lists instead
+(`org.springframework.aot.hint.RuntimeHintsRegistrar=com.example.GreeterRuntimeHints`) adds
+nothing to the module, which never names it. A program no AOT engine processes, a main that
+makes its context itself, keeps its metadata in a `reachability-metadata.json`.
 
 ### Parameter names (`--java-parameters`)
 

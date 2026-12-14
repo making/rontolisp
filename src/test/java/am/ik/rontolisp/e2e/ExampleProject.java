@@ -1,11 +1,8 @@
 package am.ik.rontolisp.e2e;
 
 import java.io.File;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -15,12 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Stream;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
-import am.ik.maven.Artifact;
-import am.ik.maven.ConfigurationNode;
 import am.ik.maven.Dependency;
 import am.ik.maven.MavenProject;
 import am.ik.maven.MavenResolutionException;
@@ -40,14 +34,9 @@ import org.w3c.dom.Node;
  * {@code src/main/java} and {@code src/main/resources}: develop's sources, not the last
  * deployed SNAPSHOT, and no network. Its own compile dependencies follow it, as Maven
  * brings them. Every other dependency of scope {@code compile}, {@code provided} or
- * {@code system} is a coordinate for {@code --java-source-dep}. The project's resources
- * go first on the source path, as the plugin puts {@code target/classes} first: its pom's
- * resource directories and those {@code build-helper-maven-plugin}'s {@code add-resource}
- * adds, as {@code add-source} adds source directories -- a profile's, a profile on.
- * <p>
- * A build that runs the plugin's {@code runtime-hints} goal has its reachability metadata
- * made as the goal makes it ({@link #runtimeHints(List, Path)}), the plugin's own program
- * run on the project's classes.
+ * {@code system} is a coordinate for {@code --java-source-dep}. The project's
+ * {@code src/main/resources} goes first on the source path, as the plugin puts
+ * {@code target/classes} first.
  * <p>
  * A module's own {@code provided} dependencies (the nullness annotations) are what javac
  * needs to compile its sources -- a JDK leg does -- and on no source path: the front end
@@ -55,9 +44,6 @@ import org.w3c.dom.Node;
  * and a project depending on the module's jar compiles without them.
  *
  * @param sources the project's {@code src/main/java}
- * @param sourceRoots the project's source directories: {@code sources}, then those
- * {@code add-source} adds
- * @param resources the project's resource directories that exist
  * @param sourcePath the source path's directories, in order: the project's resources,
  * then each module's sources and resources
  * @param coordinates the other libraries, {@code groupId:artifactId:version}
@@ -66,17 +52,11 @@ import org.w3c.dom.Node;
  * @param parameters whether the pom's {@code maven.compiler.parameters} property is
  * {@code true}: javac's {@code -parameters}, which the plugin passes on as
  * {@code --java-parameters}
- * @param artifact the project's {@code groupId:artifactId:version}
- * @param runtimeHints whether the build runs the plugin's {@code runtime-hints} goal
  */
-record ExampleProject(Path sources, List<Path> sourceRoots, List<Path> resources, List<Path> sourcePath,
-		List<String> coordinates, List<String> provided, boolean parameters, String artifact, boolean runtimeHints) {
+record ExampleProject(Path sources, List<Path> sourcePath, List<String> coordinates, List<String> provided,
+		boolean parameters) {
 
 	private static final Path ROOT = Path.of("").toAbsolutePath();
-
-	/** The program of the plugin's {@code runtime-hints} goal, in this checkout. */
-	static final Path HINTS_DRIVER = ROOT.resolve(Path.of("rontolisp-maven-plugin", "src", "main", "resources", "am",
-			"ik", "rontolisp", "maven", "SpringHints.java"));
 
 	private static final Set<String> DIRECT_SCOPES = Set.of("compile", "provided", "system");
 
@@ -121,31 +101,12 @@ record ExampleProject(Path sources, List<Path> sourceRoots, List<Path> resources
 	private static ExampleProject read(Path directory, @Nullable String profile) {
 		Path project = directory.toAbsolutePath();
 		MavenResolver maven = ExamplesE2eTest.mavenResolver();
-		MavenProject pom = model(maven, project, profile);
-		List<Path> sourceRoots = new ArrayList<>(List.of(project.resolve("src/main/java")));
-		List<Path> resources = new ArrayList<>();
-		for (String resource : pom.resourceDirectories()) {
-			resources.addAll(existing(project.resolve(resource)));
-		}
-		boolean runtimeHints = false;
-		for (MavenProject.Plugin plugin : pom.plugins()) {
-			for (MavenProject.Execution execution : plugin.executions()) {
-				if ("build-helper-maven-plugin".equals(plugin.artifactId())) {
-					added(execution, "add-source", "sources", null)
-						.forEach(source -> sourceRoots.addAll(existing(project.resolve(source))));
-					added(execution, "add-resource", "resources", "directory")
-						.forEach(resource -> resources.addAll(existing(project.resolve(resource))));
-				}
-				runtimeHints |= "rontolisp-maven-plugin".equals(plugin.artifactId())
-						&& execution.goals().contains("runtime-hints");
-			}
-		}
-		List<Path> sourcePath = new ArrayList<>(resources);
+		List<Path> sourcePath = new ArrayList<>(existing(project.resolve("src/main/resources")));
 		List<String> coordinates = new ArrayList<>();
 		List<String> provided = new ArrayList<>();
 		Set<String> seen = new HashSet<>();
 		Deque<List<Dependency>> pending = new ArrayDeque<>();
-		pending.add(pom.dependencies());
+		pending.add(model(maven, project, profile).dependencies());
 		boolean direct = true;
 		while (!pending.isEmpty()) {
 			for (Dependency dependency : pending.removeFirst()) {
@@ -178,118 +139,9 @@ record ExampleProject(Path sources, List<Path> sourceRoots, List<Path> resources
 			}
 			direct = false;
 		}
-		return new ExampleProject(project.resolve("src/main/java"), List.copyOf(sourceRoots), List.copyOf(resources),
-				sourcePath, List.copyOf(coordinates), List.copyOf(provided),
-				property(project.resolve("pom.xml"), "maven.compiler.parameters").equals("true"),
-				coordinatesOf(project.resolve("pom.xml")), runtimeHints);
-	}
-
-	/**
-	 * The directories an execution of {@code build-helper-maven-plugin} adds by a goal:
-	 * each child of its configuration's list, or that child's own child of a name.
-	 */
-	private static List<String> added(MavenProject.Execution execution, String goal, String list,
-			@Nullable String child) {
-		ConfigurationNode configuration = execution.configuration();
-		ConfigurationNode items = (configuration != null) ? configuration.child(list) : null;
-		if (!execution.goals().contains(goal) || items == null) {
-			return List.of();
-		}
-		List<String> added = new ArrayList<>();
-		for (ConfigurationNode item : items.children()) {
-			ConfigurationNode named = (child != null) ? item.child(child) : item;
-			if (named != null && named.value() != null) {
-				added.add(named.value());
-			}
-		}
-		return added;
-	}
-
-	/**
-	 * The jars of the project's libraries: what its coordinates bring at run time, and
-	 * what the modules compile against.
-	 * @return the jars' paths
-	 * @throws MavenResolutionException when one cannot be had
-	 */
-	List<String> jars() throws MavenResolutionException {
-		MavenResolver maven = ExamplesE2eTest.mavenResolver();
-		List<Dependency> dependencies = new ArrayList<>();
-		for (String coordinate : this.coordinates) {
-			dependencies.add(Dependency.of(Artifact.parse(coordinate)));
-		}
-		List<String> jars = new ArrayList<>();
-		for (Artifact artifact : maven.resolve(dependencies, List.of()).runtimeClassPath()) {
-			jars.add(maven.artifact(artifact).toString());
-		}
-		for (String coordinate : this.provided) {
-			jars.add(maven.artifact(Artifact.parse(coordinate)).toString());
-		}
-		return jars;
-	}
-
-	/**
-	 * The reachability metadata the plugin's {@code runtime-hints} goal writes for the
-	 * project, made as the goal makes it: the project's resources copied and its sources
-	 * compiled by javac into a classes directory -- a module's sources from the source
-	 * path, as javac finds them --, and the goal's program run on it.
-	 * @param libraries the class path's entries the project compiles and runs against
-	 * @param work a directory of the caller's, which gets {@code classes} and
-	 * {@code runtime-hints}
-	 * @return the directory of the metadata, an entry of the source path after the
-	 * project's resources
-	 * @throws IOException when javac or the program fails
-	 */
-	Path runtimeHints(List<String> libraries, Path work) throws IOException {
-		Path classes = Files.createDirectories(work.resolve("classes"));
-		for (Path resources : this.resources) {
-			try (Stream<Path> files = Files.walk(resources)) {
-				for (Path file : files.filter(Files::isRegularFile).toList()) {
-					Path to = classes.resolve(resources.relativize(file).toString());
-					Files.createDirectories(to.getParent());
-					Files.copy(file, to, StandardCopyOption.REPLACE_EXISTING);
-				}
-			}
-		}
-		String classPath = String.join(File.pathSeparator, libraries);
-		List<String> javac = new ArrayList<>(
-				List.of(Path.of(System.getProperty("java.home"), "bin", "javac").toString(), "-d", classes.toString(),
-						"-proc:none", "-encoding", "UTF-8", "-cp", classPath, "-sourcepath",
-						String.join(File.pathSeparator, this.sourcePath.stream().map(Path::toString).toList())));
-		if (this.parameters) {
-			javac.add("-parameters");
-		}
-		for (Path root : this.sourceRoots) {
-			try (Stream<Path> files = Files.walk(root)) {
-				files.filter(file -> file.toString().endsWith(".java"))
-					.sorted()
-					.forEach(file -> javac.add(file.toString()));
-			}
-		}
-		run(javac);
-		String[] artifact = this.artifact.split(":");
-		Path hints = work.resolve("runtime-hints");
-		run(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
-				classes + File.pathSeparator + classPath, HINTS_DRIVER.toString(), classes.toString(), hints.toString(),
-				artifact[0], artifact[1]));
-		return hints;
-	}
-
-	/** Runs a command to its end, failing with what it printed where it fails. */
-	private static void run(List<String> command) throws IOException {
-		Process process = new ProcessBuilder(command).redirectErrorStream(true)
-			.redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")))
-			.start();
-		String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-		try {
-			if (process.waitFor() != 0) {
-				throw new IOException(String.join(" ", command) + " failed:\n" + output);
-			}
-		}
-		catch (InterruptedException ex) {
-			process.destroyForcibly();
-			Thread.currentThread().interrupt();
-			throw new IOException("interrupted", ex);
-		}
+		return new ExampleProject(project.resolve("src/main/java"), sourcePath, List.copyOf(coordinates),
+				List.copyOf(provided),
+				property(project.resolve("pom.xml"), "maven.compiler.parameters").equals("true"));
 	}
 
 	/**

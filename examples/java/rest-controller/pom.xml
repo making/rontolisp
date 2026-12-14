@@ -101,17 +101,6 @@
 				<artifactId>rontolisp-maven-plugin</artifactId>
 				<version>${rontolisp.version}</version>
 				<executions>
-					<!--
-						The hints of ApplicationRuntimeHints, which META-INF/spring/aot.factories
-						lists, written as the reachability metadata the wasm goal reads; skipped
-						under the webmvc profile, whose process-aot reads them.
-					-->
-					<execution>
-						<id>runtime-hints</id>
-						<goals>
-							<goal>runtime-hints</goal>
-						</goals>
-					</execution>
 					<execution>
 						<id>component</id>
 						<goals>
@@ -151,8 +140,8 @@
 			`mvn -Pwebmvc package` (or `-Dwebmvc`), `mvn -Pwebmvc exec:exec`: the same
 			controller under @EnableWebMvc's configuration, found by the component scan of
 			WebMvcApplication. process-aot runs Spring's AOT engine on it before the wasm goal,
-			which compiles what it generated with the program: the runtime hints among it,
-			ApplicationRuntimeHints' too.
+			which compiles what it generated with the program, and the reachability metadata's
+			entries but Commons Logging's are conditioned on Application, which it does not reach.
 		-->
 		<profile>
 			<id>webmvc</id>

@@ -539,11 +539,9 @@ class FetchSpecE2eTest {
 	 * {@code provided} dependencies) is a jar of the JDK leg alone, whose javac compiles
 	 * the module's sources. {@code parameters}: the pom compiles with javac's
 	 * {@code -parameters}, so every leg keeps the parameters' names
-	 * ({@code --java-parameters}, javac's on the JDK leg's). {@code project}: the
-	 * example's Maven project, if it is one.
+	 * ({@code --java-parameters}, javac's on the JDK leg's).
 	 */
-	record Libraries(List<String> options, List<Path> jars, List<Path> sourcePath, boolean parameters,
-			@Nullable ExampleProject project) {
+	record Libraries(List<String> options, List<Path> jars, List<Path> sourcePath, boolean parameters) {
 
 		static Libraries of(Served program) throws am.ik.maven.MavenResolutionException {
 			List<Path> sourcePath = new ArrayList<>();
@@ -608,7 +606,7 @@ class FetchSpecE2eTest {
 			if (parameters) {
 				options.add("--java-parameters");
 			}
-			return new Libraries(List.copyOf(options), jars, sourcePath, parameters, project.orElse(null));
+			return new Libraries(List.copyOf(options), jars, sourcePath, parameters);
 		}
 
 		/**
@@ -704,7 +702,16 @@ class FetchSpecE2eTest {
 		 * path.
 		 */
 		List<String> options(List<String> options) {
-			return withSourcePath(options, this.sources + java.io.File.pathSeparator + this.resources);
+			String roots = this.sources + java.io.File.pathSeparator + this.resources;
+			List<String> with = new ArrayList<>(options);
+			int at = with.indexOf("--java-source-path");
+			if (at < 0) {
+				with.addAll(List.of("--java-source-path", roots));
+			}
+			else {
+				with.set(at + 1, with.get(at + 1) + java.io.File.pathSeparator + roots);
+			}
+			return with;
 		}
 
 		/** The {@code jdk-aot} leg's class path ahead of the program's classes. */
@@ -712,31 +719,6 @@ class FetchSpecE2eTest {
 			return this.classes + java.io.File.pathSeparator + this.generatedClasses;
 		}
 
-	}
-
-	/** A rontolisp leg's options, with directories after those of its source path. */
-	static List<String> withSourcePath(List<String> options, String roots) {
-		List<String> with = new ArrayList<>(options);
-		int at = with.indexOf("--java-source-path");
-		if (at < 0) {
-			with.addAll(List.of("--java-source-path", roots));
-		}
-		else {
-			with.set(at + 1, with.get(at + 1) + java.io.File.pathSeparator + roots);
-		}
-		return with;
-	}
-
-	/**
-	 * The reachability metadata the plugin's {@code runtime-hints} goal writes for a
-	 * served program's project ({@link ExampleProject#runtimeHints}), its libraries the
-	 * JDK leg's.
-	 */
-	static Path runtimeHints(Served program, Libraries libraries) throws Exception {
-		Path dir = Files.createDirectories(workDir.resolve(program.name() + "-hints"));
-		String classPath = libraries.classPath(dir);
-		return Objects.requireNonNull(libraries.project())
-			.runtimeHints((classPath != null) ? List.of(classPath) : List.of(), dir);
 	}
 
 	/**
@@ -1342,19 +1324,7 @@ class FetchSpecE2eTest {
 					continue;
 				}
 			}
-			Path hints = null;
-			if (aot == null && libraries.project() != null && libraries.project().runtimeHints()) {
-				try {
-					hints = runtimeHints(program, libraries);
-				}
-				catch (Exception ex) {
-					programs.add(dynamicContainer(program.name(), Stream.of(dynamicTest("(runtime hints)",
-							() -> fail(program.name() + ": the runtime hints: " + ex, ex)))));
-					continue;
-				}
-			}
 			Aot generated = aot;
-			Path generatedHints = hints;
 			List<String> programLegs = new ArrayList<>(legs);
 			if (generated != null) {
 				programLegs.add(programLegs.indexOf(JDK) + 1, JDK_AOT);
@@ -1370,7 +1340,7 @@ class FetchSpecE2eTest {
 				runs.put(leg, (skip != null) ? () -> {
 					throw new Skipped(skip);
 				} : started(program.name() + "-served-" + leg,
-						() -> serve(leg, program, libraries, generated, generatedHints, originUrl)));
+						() -> serve(leg, program, libraries, generated, originUrl)));
 			}
 			List<DynamicNode> ran = new ArrayList<>();
 			runs.forEach((leg, run) -> ran.add(servedLeg(leg, program, run)));
@@ -1469,8 +1439,8 @@ class FetchSpecE2eTest {
 	// Starts a program as a server on one leg, asks it the requests in turn and ends
 	// it: the last request stops a program that can stop; the host's is destroyed. A
 	// file in a package is under its directories.
-	private static Answers serve(String leg, Served program, Libraries libraries, @Nullable Aot aot,
-			@Nullable Path hints, String originUrl) throws Exception {
+	private static Answers serve(String leg, Served program, Libraries libraries, @Nullable Aot aot, String originUrl)
+			throws Exception {
 		String name = Path.of(program.file()).getFileName().toString();
 		String stem = name.substring(0, name.lastIndexOf('.'));
 		Path dir = Files.createDirectories(workDir.resolve(stem + "-served-" + leg));
@@ -1504,8 +1474,7 @@ class FetchSpecE2eTest {
 		}
 		String launcher = Path.of(System.getProperty("java.home"), "bin", "java").toString();
 		List<String> command = new ArrayList<>();
-		List<String> options = (aot != null) ? aot.options(libraries.options())
-				: (hints != null) ? withSourcePath(libraries.options(), hints.toString()) : libraries.options();
+		List<String> options = (aot != null) ? aot.options(libraries.options()) : libraries.options();
 		if (leg.equals(JDK) || leg.equals(JDK_AOT)) {
 			command.add(launcher);
 			if (leg.equals(JDK_AOT)) {

@@ -39,15 +39,14 @@ resolvers of handler functions, so the defaults left are four (the locale resolv
 resolver, the view name translator, the flash map manager), not the eleven that would bring
 those of annotated controllers too
 ([MVC.fn or annotated controllers](../../../doc/en/java/webmvc-fn.md#mvcfn-or-annotated-controllers)).
-The project declares those five classes in Java, as Spring's runtime hints:
-[`HelloMvcfnRuntimeHints`](../../java/hello-mvcfn/src/spring/java/HelloMvcfnRuntimeHints.java),
-whose hints the project's `mvn -Pspring prepare-package` writes as the metadata `build.sh`
-compiles with, as its `mvn -Pspring package` does. Without it the servlet's initialization
-fails with `Could not find DispatcherServlet's default strategy class`.
+The project's own
+[`../../java/hello-mvcfn/src/main/resources/META-INF/native-image/com.example/hello-mvcfn/reachability-metadata.json`](../../java/hello-mvcfn/src/main/resources/META-INF/native-image/com.example/hello-mvcfn/reachability-metadata.json)
+(what its `mvn -Pspring package` compiles with) names those five classes. Without it the
+servlet's initialization fails with `Could not find DispatcherServlet's default strategy class`.
 Spring reads `DispatcherServlet.properties` and `META-INF/spring.factories` by names it
-computes too; the hints declare them, so the module carries those two files and not every
-file of Spring's and the Servlet API's jars (2.2 MB of XSDs, TLDs and the like), as
-`native-image` would.
+computes too; the metadata's `resources` section names them, so the module carries those two
+files and not every file of Spring's and the Servlet API's jars (2.2 MB of XSDs, TLDs and the
+like), as `native-image` would.
 
 ## Size and start-up
 

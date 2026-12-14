@@ -4,13 +4,12 @@
 # spring-webmvc 7.1.0 from its sources jar and those of what it depends on, from the local
 # Maven repository or Maven Central -- what that project's `mvn package` compiles.
 #
-# ../../java/rest-controller/target/spring-aot/main/resources: the reachability metadata
-#   naming what Spring finds by a name it computes where the program runs -- Commons
-#   Logging's java.util.logging logger, and Application's alone: the classes
+# ../../java/rest-controller/src/main/resources: the reachability metadata naming what
+#   Spring finds by a name it computes where the program runs -- Commons Logging's
+#   java.util.logging logger, and Application's alone: the classes
 #   DispatcherServlet.properties lists that its context has no bean in the place of and the
 #   two resources Spring reads --, read where the program is compiled, as native-image
-#   reads it. The project's `mvn prepare-package` writes it first: the plugin's
-#   runtime-hints goal runs the project's RuntimeHintsRegistrar, ApplicationRuntimeHints.
+#   reads it.
 # --java-parameters: javac's -parameters, the pom's maven.compiler.parameters: Spring reads
 #   the name of a parameter (`@PathVariable String name`) where the annotation names none.
 # The other flags are ../hello-mvcfn-spring's (its build.sh says what each does): one
@@ -23,9 +22,9 @@
 # ./build.sh WebMvcApplication compiles the same controller under @EnableWebMvc's
 # configuration instead, found by WebMvcApplication's component scan (the project's
 # `webmvc` profile): the project's `mvn -Pwebmvc prepare-package` runs Spring's AOT engine
-# on it (the plugin's process-aot goal), which reads ApplicationRuntimeHints too, and the
-# sources and the metadata it generated under target/spring-aot/main are compiled with the
-# program, which starts from them as a native image does.
+# on it first (the plugin's process-aot goal), and the sources and the metadata it
+# generated under target/spring-aot/main are compiled with the program, which starts
+# from them as a native image does.
 set -euo pipefail
 
 main="${1:-Application}"
@@ -41,14 +40,11 @@ if [[ ! -f "$jar" ]]; then
   exit 1
 fi
 
-source_path="$project/target/spring-aot/main/resources"
+source_path="$project/src/main/resources"
 if [[ "$main" == WebMvcApplication ]]; then
   echo "running Spring's AOT engine on com.example.WebMvcApplication -> ../../java/rest-controller/target/spring-aot/main"
   "$repo_root/mvnw" -q -f "$project/pom.xml" -Pwebmvc prepare-package
-  source_path="$project/target/spring-aot/main/sources:$source_path"
-else
-  echo "writing the runtime hints of ../../java/rest-controller -> ../../java/rest-controller/target/spring-aot/main/resources"
-  "$repo_root/mvnw" -q -f "$project/pom.xml" prepare-package
+  source_path="$source_path:$project/target/spring-aot/main/sources:$project/target/spring-aot/main/resources"
 fi
 
 echo "compiling ../../java/rest-controller's $main on spring-webmvc 7.1.0 -> src/worker.wasm + src/worker.js + src/index.js"

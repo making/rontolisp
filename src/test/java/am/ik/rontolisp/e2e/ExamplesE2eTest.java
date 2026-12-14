@@ -39,7 +39,6 @@ import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.condition.OS;
-import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
@@ -216,16 +215,6 @@ class ExamplesE2eTest {
 
 	/** Per example, why its {@code javaSourceDep} cannot be had: resolved once a run. */
 	private static final Map<String, Optional<String>> SOURCE_DEPENDENCIES = new ConcurrentHashMap<>();
-
-	/**
-	 * Per example, the entry its legs compile with ({@link #withRuntimeHints}): made once
-	 * a run.
-	 */
-	private static final Map<String, Example> RUNTIME_HINTS = new ConcurrentHashMap<>();
-
-	/** Where the projects' runtime hints are made. */
-	@TempDir
-	static Path hintsDir;
 
 	private static final YAMLMapper MAPPER = YAMLMapper.builder()
 		.enable(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY)
@@ -793,10 +782,9 @@ class ExamplesE2eTest {
 					abort(example.path() + " compiles a library from its sources jar, and " + unresolved);
 				}
 				assertThat(Files.isRegularFile(source)).as("example source is missing: %s", source).isTrue();
-				Example compiled = RUNTIME_HINTS.computeIfAbsent(example.path(), path -> withRuntimeHints(example));
 				Path work = Files.createTempDirectory("rontolisp-example-");
 				try {
-					verify(backend, compiled, source, driver, work);
+					verify(backend, example, source, driver, work);
 				}
 				finally {
 					deleteRecursively(work);
@@ -1355,34 +1343,6 @@ class ExamplesE2eTest {
 							Objects.requireNonNullElse(example.javaSourcePath(), List.of())),
 					concat(project.coordinates(), Objects.requireNonNullElse(example.javaSourceDep(), List.of()))))
 			.orElse(example);
-	}
-
-	/**
-	 * An example of a project whose build runs the plugin's {@code runtime-hints} goal,
-	 * with the reachability metadata the goal writes after the project's resources on its
-	 * source path ({@link ExampleProject#runtimeHints}); any other as it is.
-	 * @param example the manifest entry, its project's libraries in it
-	 * @return the entry the legs compile with
-	 */
-	static Example withRuntimeHints(Example example) {
-		Optional<ExampleProject> project = ExampleProject.containing(EXAMPLES_DIR.resolve(example.path()))
-			.filter(ExampleProject::runtimeHints);
-		if (project.isEmpty()) {
-			return example;
-		}
-		try {
-			Path hints = project.get()
-				.runtimeHints(project.get().jars(),
-						Files.createDirectories(hintsDir.resolve(example.path().replace('/', '_'))));
-			List<String> sourcePath = new ArrayList<>(Objects.requireNonNullElse(example.javaSourcePath(), List.of()));
-			sourcePath.add(project.get().resources().size(), hints.toString());
-			return example.withJavaLibraries(sourcePath,
-					Objects.requireNonNullElse(example.javaSourceDep(), List.of()));
-		}
-		catch (IOException ex) {
-			throw new IllegalStateException(example.path() + ": the runtime hints of its project: " + ex.getMessage(),
-					ex);
-		}
 	}
 
 	private static List<String> concat(List<String> a, List<String> b) {

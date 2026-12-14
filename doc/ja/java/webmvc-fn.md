@@ -163,12 +163,9 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 `DispatcherServlet` が作るもの）、Commons Logging の `java.util.logging` のロガー、そして Spring が
 計算した名前で読む 2 つのリソース `DispatcherServlet.properties` と `META-INF/spring.factories` です。
 出力に含めるのはこの 2 つで、jar のすべてのファイルではありません（[リソース](index.md#resources)）。
-`examples/java/hello-mvcfn` と `examples/java/mvcfn` は、これを Spring の実行時ヒントとして Java で
-宣言しています。`spring` プロファイルが加えるディレクトリ `src/spring` にある `RuntimeHintsRegistrar`
-で、その `META-INF/spring/aot.factories` がこれを列挙し、Maven プラグインの
-[`runtime-hints`](../compiling/maven-plugin.md#runtime-hints) ゴールがそのヒントをメタデータとして
-書き出します（[`hello-mvcfn` のもの](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn/src/spring/java/HelloMvcfnRuntimeHints.java)）。
-`webmvc-fn-lite` の上では何も要りません。
+`examples/java/hello-mvcfn` と `examples/java/mvcfn` は、このメタデータをそれぞれの
+`src/main/resources` に置いています（[`hello-mvcfn` のもの](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn/src/main/resources)）。
+`webmvc-fn-lite` の上では、メタデータが挙げるクラスとリソースはどれもないので、何も使われません。
 `mvn -Pspring package` は、どちらも `spring-webmvc` の上でコンパイルします。どちらも、
 この上でも JDK と同じレスポンスを、インタプリタ、JVM、コンポーネント、Cloudflare Worker で返します
 （[`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)）。

@@ -427,8 +427,6 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
 各ルートの `META-INF/native-image/` の下から深さを問わず読みます（慣例では
 `META-INF/native-image/<groupId>/<artifactId>/`）。ライブラリの jar や sources jar は自身の
 メタデータを含み、Maven プロジェクトではプログラムのメタデータを `src/main/resources` に置きます。
-Spring のプログラムは、代わりに Spring の実行時ヒントとして Java で宣言し、Maven プラグインがそれを
-メタデータとして書き出します（[`runtime-hints`](../compiling/maven-plugin.md#runtime-hints)）。
 `reachability-metadata.json` からは `reflection` セクションの項目（クラスの項目と、プロキシの
 インタフェースの並びの項目）と、`glob` を持つ `resources` の項目（[リソース](#resources)）を、
 旧形式の `reflect-config.json` と `proxy-config.json` からはその項目を読みます。ほかの
@@ -530,6 +528,35 @@ $ rontolisp app/Main.java --java-source-dep org.example:geo:1.2.0 --java-metadat
 [`examples/java/reflection`](https://github.com/making/rontolisp/tree/develop/examples/java/reflection)
 は、リソースが挙げる名前でクラスを探してリフレクションで呼び出し、YAVI の `ViolationDetail` の
 プロパティを名前で取得します。JDK、`native-image`、すべてのバックエンドで同じ行を出力します。
+
+Spring のアプリケーションは、同じものを Spring の実行時ヒントとして Java で宣言できます。bean に付けた
+`@ImportRuntimeHints` が名指すか、`META-INF/spring/aot.factories` が列挙する `RuntimeHintsRegistrar` です。
+アプリケーションをビルドするときに Spring の AOT エンジン（Spring Boot の `process-aot`
+（[Spring Boot のアプリケーション](spring-mvc.md#a-spring-boot-application)）か、Maven プラグインの
+[`process-aot`](../compiling/maven-plugin.md#process-aot)）がそれを実行し、ヒントを到達可能性メタデータとして
+書き出します。`wasm` ゴールは、`native-image` と同じくそれを読んで、プログラムと一緒にコンパイルします。
+
+```
+@RestController
+@ImportRuntimeHints(GreeterRuntimeHints.class)
+public class GreetingController { /* Class.forName("com.example.greeters." + language) */ }
+
+class GreeterRuntimeHints implements RuntimeHintsRegistrar {
+    @Override
+    public void registerHints(RuntimeHints hints, ClassLoader classLoader) {
+        hints.reflection().registerType(English.class, MemberCategory.INVOKE_DECLARED_CONSTRUCTORS);
+    }
+}
+```
+
+[`examples/java/spring-boot-runtime-hints`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-runtime-hints)
+はそのような Spring Boot のアプリケーションです。リクエストから計算した名前でクラスを探して挨拶し、
+インタプリタ、JVM、コンポーネントで JDK と同じ応答を返します。`@ImportRuntimeHints` はプログラムが保持する
+アノテーションなので、モジュールにはレジストラと、レジストラが呼ぶヒントの API が入ります（この例のコンポーネントで
+15 KB）。代わりに `META-INF/spring/aot.factories` でレジストラを列挙すると
+（`org.springframework.aot.hint.RuntimeHintsRegistrar=com.example.GreeterRuntimeHints`）、モジュールには何も
+加わりません。プログラムがそれを名指さないからです。AOT エンジンが処理しないプログラム（コンテキストを自分で作る
+main）は、メタデータを `reachability-metadata.json` に置きます。
 
 ### パラメータの名前（`--java-parameters`）
 
