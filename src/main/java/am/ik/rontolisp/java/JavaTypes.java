@@ -359,16 +359,21 @@ final class JavaTypes implements JavaClasses.Relations {
 	 * The wildcard a capture stands for where it is a type argument again. An unbounded
 	 * one that took a bound from the parameter it is the argument of keeps it --
 	 * {@code Box<?>} of {@code Box<T extends Shape>} gives a {@code Shape} through the
-	 * type its member answers, as through the capture --, unless that bound names the
-	 * capture itself ({@code Enum<?>}).
+	 * type its member answers, as through the capture --; where that bound names the
+	 * capture itself, with an unbounded wildcard in its place: the element of an
+	 * {@code EnumSet<?>} ({@code E extends Enum<E>}) is an {@code Enum<?>}, whose members
+	 * a compiler finds and which a method taking an {@code Enum<?>} takes.
 	 */
 	private JavaType uncaptured(TypeParameter capture, int depth) {
 		Wildcard wildcard = java.util.Objects.requireNonNull(capture.captured);
-		if (wildcard.upper() != null || wildcard.lower() != null || capture.bounds.isEmpty() || depth > 4
-				|| mentions(capture.bounds.get(0), Set.of(capture))) {
+		if (wildcard.upper() != null || wildcard.lower() != null || capture.bounds.isEmpty() || depth > 4) {
 			return wildcard;
 		}
-		JavaType bound = upward(capture.bounds.get(0), depth + 1);
+		JavaType declared = capture.bounds.get(0);
+		if (mentions(declared, Set.of(capture))) {
+			declared = substitute(declared, Map.of(capture, new Wildcard(null, null)));
+		}
+		JavaType bound = upward(declared, depth + 1);
 		return bound.equals(this.object) ? wildcard : new Wildcard(bound, null);
 	}
 

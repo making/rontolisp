@@ -98,7 +98,8 @@ bean はすべてプログラムが登録します。コンポーネントスキ
 [tiny-json](https://github.com/making/tiny-json) のものです。`JsonObject`、`JsonArray`、`JsonNode` と、
 単純な値の `Map` や `List` を扱います。数値は、Jackson が `Object` に束縛するときと同じ型
 （`Integer`、`Long`、`BigInteger`、`Double`）になります。ほかのクラスは引き受けないので、
-プログラムのクラスがリフレクションで束縛されることはありません。
+プログラムのクラスがリフレクションで束縛されることはありません。Spring Boot のアプリケーションでは、
+スターターが入れる Jackson のコンバーターが使われます（[Spring Boot のアプリケーション](#a-spring-boot-application)）。
 
 ## Spring の AOT エンジンによるコンポーネントスキャン
 
@@ -161,8 +162,9 @@ Java のソース（`ApplicationContextInitializer` と、リフレクション�
 
 Spring Boot 4.2.0 のアプリケーションは、Spring Initializr が書く形のままコンパイルできます。
 `@SpringBootApplication` と `SpringApplication.run`、スターターの自動構成、コンポーネントスキャン、
-`application.properties`、`@Value` が使えます。起動のコードも、構成クラスも、アプリケーション自身の
-到達可能性メタデータも要りません。レスポンスは JDK と同じです。
+`application.properties`、`@Value`、スターターが既定で入れる Jackson による JSON が使えます。
+起動のコードも、構成クラスも、コンバーターも、アプリケーション自身の到達可能性メタデータも要りません。
+レスポンスは JDK と同じです。
 
 ```console
 @SpringBootApplication
@@ -231,7 +233,7 @@ public class Application {
 </execution>
 ```
 
-依存は Spring Initializr のものと 2 点で違います。Web サーバーを置き換え、3 つのライブラリを外します。
+依存は Spring Initializr のものと 2 点で違います。Web サーバーを置き換え、2 つのライブラリを外します。
 
 ```xml
 <dependency>
@@ -245,10 +247,6 @@ public class Application {
 		<exclusion>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-logging</artifactId>
-		</exclusion>
-		<exclusion>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-jackson</artifactId>
 		</exclusion>
 		<exclusion>
 			<groupId>org.yaml</groupId>
@@ -267,11 +265,16 @@ public class Application {
 | --- | --- | --- |
 | `spring-boot-starter-tomcat` | Tomcat はコンパイルできない | [`servlet-httpserver-spring-boot`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-spring-boot)。その自動構成が `servlet-httpserver` を Web サーバーにする。JDK でも同じ |
 | `spring-boot-starter-logging` | logback はコンパイルできない | `java.util.logging` の上の Spring Boot のロギング。書式は Spring Boot のもの |
-| `spring-boot-starter-jackson` | Jackson はコンパイルできない | アプリケーションが用意するコンバーター（[JSON](#json)）。なければコントローラーはテキストを返す |
 | `org.yaml:snakeyaml` | Worker のモジュールが 0.15 MB 大きくなる | `application.properties`。`application.yaml` は読めない |
 
 このロギングが名前で探すものは `servlet-httpserver-spring-boot` の到達可能性メタデータが宣言し、bean の項目は
 `process-aot` が書き出します。アプリケーションが書くメタデータはありません。
+
+Jackson は、Spring Boot の依存管理が選ぶ 3.1 を、Spring と同じくソース jar からコンパイルします。
+ハンドラーが返すレコードやマップを書き、`@RequestBody` のレコードを読みます。Spring Boot のエラーページも
+その JSON です（`{"timestamp":"..","status":404,"error":"Not Found","path":"/nope"}`）。
+Jackson がリフレクションで束縛するクラスは、`process-aot` がネイティブイメージのために登録するもの、
+つまりハンドラーメソッドの引数と戻り値の型です。
 
 JDK との違いはログにあり、レスポンスにはありません。Spring Boot は、`Starting` と `Started` の行から、
 プログラムに値がないもの（プロセス ID、Java のバージョン、ユーザー、プロセスの稼働時間）を省きます。
@@ -281,7 +284,7 @@ JDK との違いはログにあり、レスポンスにはありません。Spri
 フォーマッターしか見つけられず、Spring Boot のフォーマッターを使えないからです。`mvn spring-boot:run` の
 ログは Spring Boot の書式です。
 
-Jackson、logback、YAML のほかに扱わないものは、[上](#component-scanning-through-springs-aot-engine)と同じ
+logback と YAML のほかに扱わないものは、[上](#component-scanning-through-springs-aot-engine)と同じ
 **プロキシされる `@Configuration`** です。`process-aot` はその CGLIB のサブクラスをクラスファイルとして
 書き出しますが、クラスファイルはコンパイルの対象ではないため、起動は Spring 自身のメッセージ
 （`Could not enhance configuration class`）で失敗します。`proxyBeanMethods = false` と書いてください。
@@ -294,14 +297,15 @@ Jackson、logback、YAML のほかに扱わないものは、[上](#component-sc
 
 | | サイズ | gzip -9 | 起動 |
 | --- | --- | --- | --- |
-| コンポーネント（`wasmtime serve`） | 19,725,878 B | 4,280,116 | 最初のリクエストは 3.3〜3.8 秒。このときインスタンスが起動する |
-| 同じものを `<optimize>size</optimize>` で | 12,971,956 B | 3,403,470 | 8.5〜9.4 秒 |
-| Worker（`startupImage`） | 6,128,790 B | 2,208,099 | node 24 での最初のリクエストは 418〜479 ms |
-| 起動処理をモジュールに残した Worker | 5,869,710 B | 2,012,158 | 1,692〜1,774 ms |
+| コンポーネント（`wasmtime serve`） | 26,767,806 B | 5,788,559 | 最初のリクエストは 4.7〜4.8 秒。このときインスタンスが起動する |
+| 同じものを `<optimize>size</optimize>` で | 17,156,080 B | 4,527,281 | 8.2〜8.4 秒 |
+| Worker（`startupImage`） | 7,838,265 B | 2,813,242 | node 24 での最初のリクエストは 505〜521 ms |
+| 起動処理をモジュールに残した Worker | 7,525,351 B | 2,606,223 | 2,149〜2,197 ms |
 
-`mvn package` は、2 つのモジュールに約 7 分かかり、メモリを約 6 GB 使います。何も変えないビルドは何も
-再コンパイルしません。起動のコードを手で書いた同じ種類のコントローラーの Worker（下の[例](#the-example)）は
-3.2 MB です。
+Jackson によって Worker のモジュールは 1.8 MB（gzip 後で 0.6 MB）大きくなりますが、Cloudflare の無料
+プランの Worker に許される gzip 後 3 MiB に収まります。`mvn package` は、2 つのモジュールに約 11 分かかり、
+メモリを約 6.4 GB 使います。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
+コントローラーの Worker（下の[例](#the-example)）は 3.2 MB です。
 
 ## 例
 

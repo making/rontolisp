@@ -13,6 +13,7 @@
 package java.util;
 
 import java.io.Serializable;
+import java.time.temporal.WeekFields;
 
 public abstract class Calendar implements Serializable, Cloneable, Comparable<Calendar> {
 
@@ -162,17 +163,43 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
      * first week is the one holding its first day.
      */
     Calendar(TimeZone zone) {
+        this(zone, SUNDAY, 1);
+    }
+
+    /** A calendar in a zone, of a locale's week pair: java.time's WeekFields of the locale. */
+    Calendar(TimeZone zone, Locale locale) {
+        this(zone, weekOf(locale));
+    }
+
+    private Calendar(TimeZone zone, WeekFields week) {
+        this(zone, week.getFirstDayOfWeek().getValue() % 7 + 1, week.getMinimalDaysInFirstWeek());
+    }
+
+    private Calendar(TimeZone zone, int firstDayOfWeek, int minimalDaysInFirstWeek) {
         fields = new int[FIELD_COUNT];
         isSet = new boolean[FIELD_COUNT];
         order = new int[FIELD_COUNT];
         nextOrder = 2;
         this.zone = zone;
-        firstDayOfWeek = SUNDAY;
-        minimalDaysInFirstWeek = 1;
+        this.firstDayOfWeek = firstDayOfWeek;
+        this.minimalDaysInFirstWeek = minimalDaysInFirstWeek;
+    }
+
+    // a null locale is refused as a JDK refuses it, before the zone, with no message: a
+    // JDK's helpful one names its own code
+    private static WeekFields weekOf(Locale locale) {
+        if (locale == null) {
+            throw new NullPointerException();
+        }
+        return WeekFields.of(locale);
     }
 
     public static Calendar getInstance() {
         return new GregorianCalendar();
+    }
+
+    public static Calendar getInstance(TimeZone zone) {
+        return new GregorianCalendar(zone);
     }
 
     public final Date getTime() {
@@ -291,6 +318,14 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
 
     public boolean isLenient() {
         return true;
+    }
+
+    /** Only leniency: the library computes no other. */
+    public void setLenient(boolean lenient) {
+        if (!lenient) {
+            throw new UnsupportedOperationException(
+                    "a calendar that is not lenient is not supported by the experimental Java subset yet");
+        }
     }
 
     public int getFirstDayOfWeek() {

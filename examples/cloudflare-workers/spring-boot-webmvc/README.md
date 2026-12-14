@@ -17,6 +17,11 @@ HTTP/1.1 200 OK
 Content-Type: text/plain;charset=UTF-8
 
 Hello, Spring!
+$ curl -i -H 'Content-Type: application/json' -d '{"name":"json","message":"Hi"}' http://localhost:8787/greeting
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"name":"JSON","message":"Hi"}
 $ curl -i 'http://localhost:8787/add?a=x'
 HTTP/1.1 400 Bad Request
 Content-Type: text/plain;charset=UTF-8
@@ -38,18 +43,19 @@ image, and the module starts from what it generated
 
 ## Size and start-up
 
-The module is 6.1 MB, 2.2 MB with `gzip -9`:
-[`../rest-controller`](../rest-controller)'s, the same kind of controller with a bootstrap
-written by hand, is 3.2 MB (1.2 MB). The difference is Spring Boot -- `SpringApplication`,
-the environment and its property sources, the binder, the auto-configurations' beans.
+The module is 7.8 MB, 2.8 MB with `gzip -9`, within the 3 MiB of gzip a Worker of the free
+plan may be: [`../rest-controller`](../rest-controller)'s, the same kind of controller with a
+bootstrap written by hand and a converter over tiny-json, is 3.2 MB (1.2 MB). The difference
+is Spring Boot -- `SpringApplication`, the environment and its property sources, the binder,
+the auto-configurations' beans -- and Jackson, which makes the module 1.8 MB (0.6 MB) larger.
 
 `startupImage` keeps the start-up run where the program is compiled
 ([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
 `SpringApplication.run` has run when the module is written, the banner and the log lines of
-the start are the build's, and an instance's first request takes 0.42-0.48 s under node 24,
+the start are the build's, and an instance's first request takes 0.51-0.52 s under node 24,
 every later one a few milliseconds. Without the parameter the compiler keeps the smaller
-module of the two, here the one its start-up is left to: 5.9 MB (2.0 MB), whose first request
-takes 1.7 s.
+module of the two, here the one its start-up is left to: 7.5 MB (2.6 MB), whose first request
+takes 2.2 s.
 
 The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the generated glue,
 and

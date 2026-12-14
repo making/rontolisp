@@ -1,0 +1,117 @@
+List.of(a): java.util.ImmutableCollections$List12
+  modifiers: static final 0x18
+  superclass: class java.util.ImmutableCollections$AbstractImmutableList
+  interfaces: [interface java.io.Serializable]
+  generic superclass: java.util.ImmutableCollections$AbstractImmutableList<E>
+  generic interfaces: [interface java.io.Serializable]
+  type parameters: [E]
+  enclosing: class java.util.ImmutableCollections
+  declaring: class java.util.ImmutableCollections
+  declared annotations: 1
+  annotations: 1
+  member class: true
+  record: false
+List.of(a,b,c): java.util.ImmutableCollections$ListN
+  modifiers: static final 0x18
+  superclass: class java.util.ImmutableCollections$AbstractImmutableList
+  interfaces: [interface java.io.Serializable]
+  generic superclass: java.util.ImmutableCollections$AbstractImmutableList<E>
+  generic interfaces: [interface java.io.Serializable]
+  type parameters: [E]
+  enclosing: class java.util.ImmutableCollections
+  declaring: class java.util.ImmutableCollections
+  declared annotations: 1
+  annotations: 1
+  member class: true
+  record: false
+Map.of(k,v): java.util.ImmutableCollections$Map1
+  modifiers: static final 0x18
+  superclass: class java.util.ImmutableCollections$AbstractImmutableMap
+  interfaces: [interface java.io.Serializable]
+  generic superclass: java.util.ImmutableCollections$AbstractImmutableMap<K, V>
+  generic interfaces: [interface java.io.Serializable]
+  type parameters: [K, V]
+  enclosing: class java.util.ImmutableCollections
+  declaring: class java.util.ImmutableCollections
+  declared annotations: 0
+  annotations: 0
+  member class: true
+  record: false
+Set.of(a): java.util.ImmutableCollections$Set12
+  modifiers: static final 0x18
+  superclass: class java.util.ImmutableCollections$AbstractImmutableSet
+  interfaces: [interface java.io.Serializable]
+  generic superclass: java.util.ImmutableCollections$AbstractImmutableSet<E>
+  generic interfaces: [interface java.io.Serializable]
+  type parameters: [E]
+  enclosing: class java.util.ImmutableCollections
+  declaring: class java.util.ImmutableCollections
+  declared annotations: 1
+  annotations: 1
+  member class: true
+  record: false
+emptyList: java.util.Collections$EmptyList
+  modifiers: private static 0xa
+  superclass: class java.util.AbstractList
+  interfaces: [interface java.util.RandomAccess, interface java.io.Serializable]
+  generic superclass: java.util.AbstractList<E>
+  generic interfaces: [interface java.util.RandomAccess, interface java.io.Serializable]
+  type parameters: [E]
+  enclosing: class java.util.Collections
+  declaring: class java.util.Collections
+  declared annotations: 0
+  annotations: 0
+  member class: true
+  record: false
+unmodifiableList: java.util.Collections$UnmodifiableRandomAccessList
+  modifiers: static 0x8
+  superclass: class java.util.Collections$UnmodifiableList
+  interfaces: [interface java.util.RandomAccess]
+  generic superclass: java.util.Collections$UnmodifiableList<E>
+  generic interfaces: [interface java.util.RandomAccess]
+  type parameters: [E]
+  enclosing: class java.util.Collections
+  declaring: class java.util.Collections
+  declared annotations: 0
+  annotations: 0
+  member class: true
+  record: false
+asList: java.util.Arrays$ArrayList
+  modifiers: private static 0xa
+  superclass: class java.util.AbstractList
+  interfaces: [interface java.util.RandomAccess, interface java.io.Serializable]
+  generic superclass: java.util.AbstractList<E>
+  generic interfaces: [interface java.util.RandomAccess, interface java.io.Serializable]
+  type parameters: [E]
+  enclosing: class java.util.Arrays
+  declaring: class java.util.Arrays
+  declared annotations: 0
+  annotations: 0
+  member class: true
+  record: false
+keySet: java.util.HashMap$KeySet
+  modifiers: final 0x10
+  superclass: class java.util.AbstractSet
+  interfaces: []
+  generic superclass: java.util.AbstractSet<K>
+  generic interfaces: []
+  type parameters: []
+  enclosing: class java.util.HashMap
+  declaring: class java.util.HashMap
+  declared annotations: 0
+  annotations: 0
+  member class: true
+  record: false
+values: java.util.LinkedHashMap$LinkedValues
+  modifiers: final 0x10
+  superclass: class java.util.AbstractCollection
+  interfaces: [interface java.util.SequencedCollection]
+  generic superclass: java.util.AbstractCollection<V>
+  generic interfaces: [java.util.SequencedCollection<V>]
+  type parameters: []
+  enclosing: class java.util.LinkedHashMap
+  declaring: class java.util.LinkedHashMap
+  declared annotations: 0
+  annotations: 0
+  member class: true
+  record: false

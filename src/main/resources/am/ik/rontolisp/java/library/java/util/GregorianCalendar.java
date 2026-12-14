@@ -32,6 +32,19 @@ public class GregorianCalendar extends Calendar {
         setTimeInMillis(System.currentTimeMillis());
     }
 
+    public GregorianCalendar(Locale aLocale) {
+        this(TimeZone.getDefault(), aLocale);
+    }
+
+    /** The week pair is the locale's, the calendar always this one. */
+    public GregorianCalendar(TimeZone zone, Locale aLocale) {
+        super(zone, aLocale);
+        if (zone == null) {
+            throw new NullPointerException();
+        }
+        setTimeInMillis(System.currentTimeMillis());
+    }
+
     // ---- the fields of the instant
 
     protected void computeFields() {

@@ -863,9 +863,9 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     // the modifiers a class's declaration writes and the language gives it, as Modifier
-    // decodes them (and an enum's bit, 0x4000); a class of the JDK's, an array type's and a
-    // primitive type's as a JDK answers them. A class of a library the program uses is
-    // refused where the program runs
+    // decodes them (and an enum's bit, 0x4000): a class of the program, of a library it uses
+    // and the library's own that is no public class of the JDK; a class of the JDK's, an
+    // array type's and a primitive type's as a JDK answers them
     public native int getModifiers();
 
     // an instance made by the constructor of no parameter, as the class calling may make one:
@@ -873,8 +873,8 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     @Deprecated(since = "9")
     public native T newInstance() throws InstantiationException, IllegalAccessException;
 
-    // the modifiers of a class of a library the program uses, or of the library's own that
-    // is no public class of the JDK
+    // the modifiers of a class none of those is: no declaration the lowering reads, no row
+    // of the JDK's table
     static int unknownModifiers(Class<?> type) {
         throw new UnsupportedOperationException("getModifiers() of " + type.name
                 + ", no class of the program or of the JDK, is not supported by the experimental Java subset yet");

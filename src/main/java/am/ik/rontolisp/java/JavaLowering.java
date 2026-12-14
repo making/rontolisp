@@ -3363,11 +3363,19 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<Local> savedPatterns = this.patternVariables;
 		this.patternVariables = new ArrayList<>();
 		this.scopes.push(new Scope(null));
-		List<LispVal> forms = sequence(body.statements(), 0, true);
-		this.scopes.pop();
-		this.patternVariables = savedPatterns;
-		this.targets.addAll(savedTargets);
-		this.frames.pop();
+		List<LispVal> forms;
+		try {
+			forms = sequence(body.statements(), 0, true);
+			this.scopes.pop();
+		}
+		finally {
+			// a refusal thrown out of the body leaves the statement around it to go on
+			// (a library's statement deferred, a census's left out), in its own loops
+			this.patternVariables = savedPatterns;
+			this.targets.clear();
+			this.targets.addAll(savedTargets);
+			this.frames.pop();
+		}
 		return frame.exits ? form(cl("block"), prepend(FUNCTION_BLOCK, forms)) : progn(forms);
 	}
 
@@ -8747,7 +8755,10 @@ final class JavaLowering implements JavaEmitter.Context {
 					}
 					lowered = located(thrown, written.pos());
 				}
-				this.targets.addAll(savedTargets);
+				finally {
+					this.targets.clear();
+					this.targets.addAll(savedTargets);
+				}
 				return lowered;
 			});
 		}
@@ -13701,7 +13712,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * a local or an anonymous class none but {@code final}, {@code abstract} and
 	 * {@code static} --; an array type's {@code public abstract final}, with its
 	 * element's access, and a primitive type's {@code public abstract final}; a class of
-	 * the JDK's as its table has them, a class of a library the program uses as a
+	 * the JDK's as its table has them, a class of a library the program uses and the
+	 * library's own that is no public class of the JDK's (a {@code List.of(..)}'s) as a
 	 * program's.
 	 */
 	private LispVal classModifiersFunction(Map<JavaType, LispVal> made) {
@@ -13738,7 +13750,11 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!programClass(declaration) && (declaration.source == null || !declaration.source.dependency())) {
 			// a class of the JDK's, as its table has it
 			JavaJdkMembers.Type row = JavaJdkMembers.shipped().of(declaration.binaryName);
-			return row == null ? null : row.modifiers;
+			if (row != null || declaration.declaration == null) {
+				return row == null ? null : row.modifiers;
+			}
+			// the library's own that is no public class of the JDK's, as the class it is:
+			// its name and the classes above it are its own too
 		}
 		if (declaration.declaration == null) {
 			return null;
@@ -14915,9 +14931,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * and what is asked -- 0 its own annotations, 1 a class's with those of an inherited
 	 * type a class above carries, ahead of its own, as a JDK lists them, 2 each declared
 	 * parameter's, 3 a record component's -- a new vector of new annotations, {@code NIL}
-	 * where there is none. The annotations of the declarations in a class's body are a
-	 * class of the program's (or one reachability metadata declares, {@link #reflected})
-	 * alone, as its members are. Any other class is refused where the program runs.
+	 * where there is none; the library's own class that is no public class of the JDK's
+	 * as its declaration writes them, as its modifiers ({@link #classModifiers}). The
+	 * annotations of the declarations in a class's body are a class of the program's (or
+	 * one reachability metadata declares, {@link #reflected}) alone, as its members are.
+	 * Any other class is refused where the program runs. Where a class of the library's
+	 * own is made, the classes refused are the ones tested and the last arm answers none:
+	 * the library's own are many (each implementation of a collection, of an iterator)
+	 * and those refused few (the reflection's).
 	 */
 	private List<LispVal> classAnnotationsFunctions(Making making) {
 		LispSymbol member = new LispSymbol("%m");
@@ -14925,25 +14946,37 @@ final class JavaLowering implements JavaEmitter.Context {
 		Map<String, Integer> numbers = new LinkedHashMap<>();
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		List<LispVal> none = new ArrayList<>(List.of(cl("or")));
+		List<LispVal> refused = new ArrayList<>(List.of(cl("or")));
+		boolean own = false;
 		for (Map.Entry<JavaType, LispVal> object : List.copyOf(making.made().entrySet())) {
 			if (!(object.getKey() instanceof ClassType named)) {
 				continue;
 			}
 			JavaClass declaration = named.declaration();
+			LispVal test = call("eq", RECEIVER, object.getValue());
 			LispVal answer;
 			if (declaration.intrinsic || declaration.declaration == null || declaration.source == null
 					|| declaration.source.library()) {
 				JavaJdkMembers.Type row = jdkRow(declaration);
-				if (row == null) {
-					// any other class is the last arm's
+				if (row == null && declaration.source != null && declaration.source.library()
+						&& declaration.declaration != null && !declaration.intrinsic
+						&& JavaJdkMembers.shipped().of(declaration.binaryName) == null) {
+					// the library's own that is no public class of the JDK's
+					answer = declaredAnnotations(declaration, member, what);
+					own |= answer == NIL;
+				}
+				else if (row == null) {
+					// any other class is refused by the last arms
+					refused.add(test);
 					continue;
 				}
-				answer = jdkAnnotations(declaration, row, member, what, numbers);
+				else {
+					answer = jdkAnnotations(declaration, row, member, what, numbers);
+				}
 			}
 			else {
 				answer = declaredAnnotations(declaration, member, what);
 			}
-			LispVal test = call("eq", RECEIVER, object.getValue());
 			if (answer == NIL) {
 				none.add(test);
 			}
@@ -14951,9 +14984,16 @@ final class JavaLowering implements JavaEmitter.Context {
 				arms.add(list(test, answer));
 			}
 		}
-		groupedArms(arms, none, NIL);
-		// a lambdas' class carries none
-		arms.add(list(T, ofLambdas(NIL, library(TYPES, "unknownAnnotations", List.of(RECEIVER)))));
+		LispVal unknown = library(TYPES, "unknownAnnotations", List.of(RECEIVER));
+		if (own) {
+			groupedArms(arms, refused, unknown);
+			arms.add(list(T, NIL));
+		}
+		else {
+			groupedArms(arms, none, NIL);
+			// a lambdas' class carries none
+			arms.add(list(T, ofLambdas(NIL, unknown)));
+		}
 		List<LispVal> functions = new ArrayList<>();
 		functions.add(list(cl("defun"), CLASS_ANNOTATIONS, list(RECEIVER, member, what), list(arms)));
 		if (!numbers.isEmpty()) {
@@ -20892,6 +20932,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.introduced = Map.of();
 			List<LispVal> lowered;
 			boolean rest = false;
+			boolean throwing = false;
 			if (tail && !last && hoisted == null && statement instanceof If branch && branch.otherwise() == null
 					&& exits(branch.then())) {
 				Flow flow;
@@ -20936,12 +20977,21 @@ final class JavaLowering implements JavaEmitter.Context {
 						this.scopes.pop();
 					}
 					lowered = thrown == null ? List.of() : List.of(located(thrown, statement.pos()));
+					throwing = thrown != null && hoisted == null;
 				}
 			}
 			List<Local> variables = this.patternVariables;
 			this.patternVariables = saved;
 			Map<String, Local> left = this.introduced;
 			this.introduced = Map.of();
+			if (throwing) {
+				// what follows a statement that throws where it runs never runs and is
+				// not lowered: after a super(..) that throws, a constructor's body read
+				// this as before that call (logback's RollingCalendar, Jackson's
+				// DOMSerializer)
+				forms.addAll(lowered);
+				return forms;
+			}
 			if (rest) {
 				forms.add(variables.isEmpty() ? lowered.get(0) : declared(variables, lowered));
 				return forms;

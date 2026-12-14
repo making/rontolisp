@@ -4,9 +4,10 @@ A Spring Boot 4.2.0 application as Spring Initializr writes one:
 [`Application`](src/main/java/com/example/Application.java) is `@SpringBootApplication` and
 `SpringApplication.run`, [`HelloController`](src/main/java/com/example/HelloController.java) a
 controller of Spring MVC's annotations that the component scan finds, its greeting a property
-of [`application.properties`](src/main/resources/application.properties). Nothing in
-`src/` is written for WebAssembly -- no bootstrap, no configuration class, no reachability
-metadata. `mvn package` compiles it, with Spring Boot and Spring Framework from their sources
+of [`application.properties`](src/main/resources/application.properties), its record written
+and read as JSON by Jackson, the starter's default. Nothing in `src/` is written for
+WebAssembly -- no bootstrap, no configuration class, no reachability metadata, no converter.
+`mvn package` compiles it, with Spring Boot, Spring Framework and Jackson from their sources
 jars, to a component for `wasmtime serve` and to a Cloudflare Worker, which answer as the jar
 does on a JDK.
 
@@ -15,7 +16,13 @@ does on a JDK.
 | `GET /` | `Hello World!` |
 | `GET /hello/Spring` | `Hello, Spring!`; `?greeting=Hi` for `Hi, Spring!` |
 | `GET /add?a=2&b=3` | `5`; `b` is 1 when absent, no `a` is a 400, `a=x` the exception handler's 400 |
+| `GET /greeting/Spring` | `{"name":"Spring","message":"Hello, Spring!"}` |
+| `POST /greeting` of `{"name":"json","message":"Hi"}` | `{"name":"JSON","message":"Hi"}`; a body that is no such JSON is a 400 |
 | `GET /fail` | the exception handler's 400 |
+| any other path | a 404 |
+
+A 400 or a 404 has Spring Boot's error page as its body:
+`{"timestamp":"...","status":404,"error":"Not Found","path":"/nope"}`.
 
 ```bash
 cd examples/java/spring-boot-webmvc
@@ -26,10 +33,12 @@ wasmtime serve --addr 127.0.0.1:8080 target/spring-boot-webmvc.wasm
 
 ```bash
 curl http://localhost:8080/hello/Spring
+curl -H 'Content-Type: application/json' -d '{"name":"json","message":"Hi"}' http://localhost:8080/greeting
 ```
 
 ```
 Hello, Spring!
+{"name":"JSON","message":"Hi"}
 ```
 
 [`cloudflare-workers/spring-boot-webmvc/`](../../cloudflare-workers/spring-boot-webmvc) runs
@@ -41,15 +50,13 @@ Hello, Spring!
   [`servlet-httpserver-spring-boot`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-spring-boot)
   is a dependency: its auto-configuration makes `servlet-httpserver` the application's
   `ServletWebServerFactory`, on a JDK too.
-- **Three more exclusions**: `spring-boot-starter-logging` (logback is not compiled; Spring
-  Boot then logs through `java.util.logging`, in its own format),
-  `spring-boot-starter-jackson` (Jackson is not compiled: a controller answers text, or JSON
-  through a converter of the application's, as
-  [`rest-controller/`](../rest-controller/README.md)'s) and `org.yaml:snakeyaml` (for the
-  module's size: the configuration is `application.properties`).
+- **Two more exclusions**: `spring-boot-starter-logging` (logback is not compiled; Spring
+  Boot then logs through `java.util.logging`, in its own format) and `org.yaml:snakeyaml`
+  (for the module's size: the configuration is `application.properties`).
 - **`process-aot` of `spring-boot-maven-plugin`**, the goal that prepares a GraalVM native
   image: the auto-configuration and its conditions are evaluated where the application is
-  built, on the JDK, and written as Java source under `target/spring-aot/main`.
+  built, on the JDK, and written as Java source under `target/spring-aot/main`, with the
+  reachability metadata of the classes Jackson binds (the record).
 - **`rontolisp-maven-plugin`'s `wasm` goal**, twice: the component, and the Worker's module
   with its glue and its entry in `target/worker/`. It compiles the application's sources,
   what `process-aot` generated and, from their sources jars, what they reach of Spring.

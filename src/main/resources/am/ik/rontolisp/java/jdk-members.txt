@@ -7488,6 +7488,61 @@ m 1 toPattern java.lang.String - -
 m 1 toString java.lang.String - -
 k 1 [D,[Ljava.lang.String; -
 k 1 java.lang.String -
+C java.text.DateFormat 1025 java.base java.text.Format -
+m 1 clone java.lang.Object - -
+m 1 equals boolean java.lang.Object -
+m 17 format java.lang.StringBuffer java.lang.Object,java.lang.StringBuffer,java.text.FieldPosition -
+m 17 format java.lang.String java.util.Date -
+m 1025 format java.lang.StringBuffer java.util.Date,java.lang.StringBuffer,java.text.FieldPosition -
+m 9 getAvailableLocales [Ljava.util.Locale; - -
+m 1 getCalendar java.util.Calendar - -
+m 25 getDateInstance java.text.DateFormat - -
+m 25 getDateInstance java.text.DateFormat int -
+m 25 getDateInstance java.text.DateFormat int,java.util.Locale -
+m 25 getDateTimeInstance java.text.DateFormat - -
+m 25 getDateTimeInstance java.text.DateFormat int,int -
+m 25 getDateTimeInstance java.text.DateFormat int,int,java.util.Locale -
+m 25 getInstance java.text.DateFormat - -
+m 1 getNumberFormat java.text.NumberFormat - -
+m 25 getTimeInstance java.text.DateFormat - -
+m 25 getTimeInstance java.text.DateFormat int -
+m 25 getTimeInstance java.text.DateFormat int,java.util.Locale -
+m 1 getTimeZone java.util.TimeZone - -
+m 1 hashCode int - -
+m 1 isLenient boolean - -
+m 1 parse java.util.Date java.lang.String java.text.ParseException
+m 1025 parse java.util.Date java.lang.String,java.text.ParsePosition -
+m 1 parseObject java.lang.Object java.lang.String,java.text.ParsePosition -
+m 1 setCalendar void java.util.Calendar -
+m 1 setLenient void boolean -
+m 1 setNumberFormat void java.text.NumberFormat -
+m 1 setTimeZone void java.util.TimeZone -
+f 25 AM_PM_FIELD int
+f 25 DATE_FIELD int
+f 25 DAY_OF_WEEK_FIELD int
+f 25 DAY_OF_WEEK_IN_MONTH_FIELD int
+f 25 DAY_OF_YEAR_FIELD int
+f 25 DEFAULT int
+f 25 ERA_FIELD int
+f 25 FULL int
+f 25 HOUR0_FIELD int
+f 25 HOUR1_FIELD int
+f 25 HOUR_OF_DAY0_FIELD int
+f 25 HOUR_OF_DAY1_FIELD int
+f 25 LONG int
+f 25 MEDIUM int
+f 25 MILLISECOND_FIELD int
+f 25 MINUTE_FIELD int
+f 25 MONTH_FIELD int
+f 25 SECOND_FIELD int
+f 25 SHORT int
+f 25 TIMEZONE_FIELD int
+f 25 WEEK_OF_MONTH_FIELD int
+f 25 WEEK_OF_YEAR_FIELD int
+f 25 YEAR_FIELD int
+f 4 calendar java.util.Calendar
+f 4 numberFormat java.text.NumberFormat
+k 4 - -
 C java.text.DecimalFormat 1 java.base java.text.NumberFormat -
 m 1 applyLocalizedPattern void java.lang.String -
 m 1 applyPattern void java.lang.String -
@@ -16685,6 +16740,94 @@ C javax.xml.transform.Source 1537 java.xml - -
 m 1025 getSystemId java.lang.String - -
 m 1 isEmpty boolean - -
 m 1025 setSystemId void java.lang.String -
+C org.w3c.dom.Document 1537 java.xml - org.w3c.dom.Node
+m 1025 adoptNode org.w3c.dom.Node org.w3c.dom.Node org.w3c.dom.DOMException
+m 1025 createAttribute org.w3c.dom.Attr java.lang.String org.w3c.dom.DOMException
+m 1025 createAttributeNS org.w3c.dom.Attr java.lang.String,java.lang.String org.w3c.dom.DOMException
+m 1025 createCDATASection org.w3c.dom.CDATASection java.lang.String org.w3c.dom.DOMException
+m 1025 createComment org.w3c.dom.Comment java.lang.String -
+m 1025 createDocumentFragment org.w3c.dom.DocumentFragment - -
+m 1025 createElement org.w3c.dom.Element java.lang.String org.w3c.dom.DOMException
+m 1025 createElementNS org.w3c.dom.Element java.lang.String,java.lang.String org.w3c.dom.DOMException
+m 1025 createEntityReference org.w3c.dom.EntityReference java.lang.String org.w3c.dom.DOMException
+m 1025 createProcessingInstruction org.w3c.dom.ProcessingInstruction java.lang.String,java.lang.String org.w3c.dom.DOMException
+m 1025 createTextNode org.w3c.dom.Text java.lang.String -
+m 1025 getDoctype org.w3c.dom.DocumentType - -
+m 1025 getDocumentElement org.w3c.dom.Element - -
+m 1025 getDocumentURI java.lang.String - -
+m 1025 getDomConfig org.w3c.dom.DOMConfiguration - -
+m 1025 getElementById org.w3c.dom.Element java.lang.String -
+m 1025 getElementsByTagName org.w3c.dom.NodeList java.lang.String -
+m 1025 getElementsByTagNameNS org.w3c.dom.NodeList java.lang.String,java.lang.String -
+m 1025 getImplementation org.w3c.dom.DOMImplementation - -
+m 1025 getInputEncoding java.lang.String - -
+m 1025 getStrictErrorChecking boolean - -
+m 1025 getXmlEncoding java.lang.String - -
+m 1025 getXmlStandalone boolean - -
+m 1025 getXmlVersion java.lang.String - -
+m 1025 importNode org.w3c.dom.Node org.w3c.dom.Node,boolean org.w3c.dom.DOMException
+m 1025 normalizeDocument void - -
+m 1025 renameNode org.w3c.dom.Node org.w3c.dom.Node,java.lang.String,java.lang.String org.w3c.dom.DOMException
+m 1025 setDocumentURI void java.lang.String -
+m 1025 setStrictErrorChecking void boolean -
+m 1025 setXmlStandalone void boolean org.w3c.dom.DOMException
+m 1025 setXmlVersion void java.lang.String org.w3c.dom.DOMException
+C org.w3c.dom.Node 1537 java.xml - -
+m 1025 appendChild org.w3c.dom.Node org.w3c.dom.Node org.w3c.dom.DOMException
+m 1025 cloneNode org.w3c.dom.Node boolean -
+m 1025 compareDocumentPosition short org.w3c.dom.Node org.w3c.dom.DOMException
+m 1025 getAttributes org.w3c.dom.NamedNodeMap - -
+m 1025 getBaseURI java.lang.String - -
+m 1025 getChildNodes org.w3c.dom.NodeList - -
+m 1025 getFeature java.lang.Object java.lang.String,java.lang.String -
+m 1025 getFirstChild org.w3c.dom.Node - -
+m 1025 getLastChild org.w3c.dom.Node - -
+m 1025 getLocalName java.lang.String - -
+m 1025 getNamespaceURI java.lang.String - -
+m 1025 getNextSibling org.w3c.dom.Node - -
+m 1025 getNodeName java.lang.String - -
+m 1025 getNodeType short - -
+m 1025 getNodeValue java.lang.String - org.w3c.dom.DOMException
+m 1025 getOwnerDocument org.w3c.dom.Document - -
+m 1025 getParentNode org.w3c.dom.Node - -
+m 1025 getPrefix java.lang.String - -
+m 1025 getPreviousSibling org.w3c.dom.Node - -
+m 1025 getTextContent java.lang.String - org.w3c.dom.DOMException
+m 1025 getUserData java.lang.Object java.lang.String -
+m 1025 hasAttributes boolean - -
+m 1025 hasChildNodes boolean - -
+m 1025 insertBefore org.w3c.dom.Node org.w3c.dom.Node,org.w3c.dom.Node org.w3c.dom.DOMException
+m 1025 isDefaultNamespace boolean java.lang.String -
+m 1025 isEqualNode boolean org.w3c.dom.Node -
+m 1025 isSameNode boolean org.w3c.dom.Node -
+m 1025 isSupported boolean java.lang.String,java.lang.String -
+m 1025 lookupNamespaceURI java.lang.String java.lang.String -
+m 1025 lookupPrefix java.lang.String java.lang.String -
+m 1025 normalize void - -
+m 1025 removeChild org.w3c.dom.Node org.w3c.dom.Node org.w3c.dom.DOMException
+m 1025 replaceChild org.w3c.dom.Node org.w3c.dom.Node,org.w3c.dom.Node org.w3c.dom.DOMException
+m 1025 setNodeValue void java.lang.String org.w3c.dom.DOMException
+m 1025 setPrefix void java.lang.String org.w3c.dom.DOMException
+m 1025 setTextContent void java.lang.String org.w3c.dom.DOMException
+m 1025 setUserData java.lang.Object java.lang.String,java.lang.Object,org.w3c.dom.UserDataHandler -
+f 25 ATTRIBUTE_NODE short
+f 25 CDATA_SECTION_NODE short
+f 25 COMMENT_NODE short
+f 25 DOCUMENT_FRAGMENT_NODE short
+f 25 DOCUMENT_NODE short
+f 25 DOCUMENT_POSITION_CONTAINED_BY short
+f 25 DOCUMENT_POSITION_CONTAINS short
+f 25 DOCUMENT_POSITION_DISCONNECTED short
+f 25 DOCUMENT_POSITION_FOLLOWING short
+f 25 DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC short
+f 25 DOCUMENT_POSITION_PRECEDING short
+f 25 DOCUMENT_TYPE_NODE short
+f 25 ELEMENT_NODE short
+f 25 ENTITY_NODE short
+f 25 ENTITY_REFERENCE_NODE short
+f 25 NOTATION_NODE short
+f 25 PROCESSING_INSTRUCTION_NODE short
+f 25 TEXT_NODE short
 C org.xml.sax.InputSource 1 java.xml java.lang.Object -
 m 1 getByteStream java.io.InputStream - -
 m 1 getCharacterStream java.io.Reader - -
@@ -16786,3 +16929,18 @@ N jdk.internal.reflect.CallerSensitive 9729 java.base
 N jdk.internal.vm.annotation.ForceInline 9729 java.base
 N jdk.internal.vm.annotation.IntrinsicCandidate 9729 java.base
 N jdk.internal.vm.annotation.ReservedStackAccess 9729 java.base
+N org.w3c.dom.Attr 1537 java.xml
+N org.w3c.dom.CDATASection 1537 java.xml
+N org.w3c.dom.Comment 1537 java.xml
+N org.w3c.dom.DOMConfiguration 1537 java.xml
+N org.w3c.dom.DOMException 1 java.xml
+N org.w3c.dom.DOMImplementation 1537 java.xml
+N org.w3c.dom.DocumentFragment 1537 java.xml
+N org.w3c.dom.DocumentType 1537 java.xml
+N org.w3c.dom.Element 1537 java.xml
+N org.w3c.dom.EntityReference 1537 java.xml
+N org.w3c.dom.NamedNodeMap 1537 java.xml
+N org.w3c.dom.NodeList 1537 java.xml
+N org.w3c.dom.ProcessingInstruction 1537 java.xml
+N org.w3c.dom.Text 1537 java.xml
+N org.w3c.dom.UserDataHandler 1537 java.xml

@@ -619,10 +619,10 @@ class MavenBuildE2eTest {
 	 * its README says: Spring Boot's own {@code process-aot} evaluates the
 	 * auto-configuration, and the {@code wasm} goal compiles what it generated with the
 	 * program -- to a component, which {@code wasmtime serve} serves answering as the jar
-	 * does on a JDK, and to a Cloudflare Worker's module with its glue and its entry. The
-	 * two modules of this repository it depends on are installed from the checkout first.
-	 * A second build compiles nothing: {@code process-aot} writes every file again, each
-	 * as it was.
+	 * does on a JDK, text and the JSON Jackson writes and reads, and to a Cloudflare
+	 * Worker's module with its glue and its entry. The two modules of this repository it
+	 * depends on are installed from the checkout first. A second build compiles nothing:
+	 * {@code process-aot} writes every file again, each as it was.
 	 */
 	@Test
 	void aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage() throws Exception {
@@ -643,11 +643,16 @@ class MavenBuildE2eTest {
 		for (String file : List.of("worker.wasm", "worker.js", "index.js")) {
 			assertThat(application.resolve("target/worker").resolve(file)).isNotEmptyFile();
 		}
-		String path = "/hello/Spring?greeting=Hi";
+		String[] asked = { "/hello/Spring?greeting=Hi", "/greeting/Spring",
+				"POST /greeting {\"name\":\"json\",\"message\":\"Hi\"}" };
 		String onJdk = answered(application,
-				List.of(javaExecutable().toString(), "-jar", "target/spring-boot-webmvc.jar", "--server.port=0"), path);
-		assertThat(onJdk).isEqualTo("Hi, Spring!");
-		assertThat(answered(application, wasmtimeServe("target/spring-boot-webmvc.wasm"), path)).isEqualTo(onJdk);
+				List.of(javaExecutable().toString(), "-jar", "target/spring-boot-webmvc.jar", "--server.port=0"),
+				asked);
+		assertThat(onJdk).isEqualTo("""
+				Hi, Spring!
+				{"name":"Spring","message":"Hello, Spring!"}
+				{"name":"JSON","message":"Hi"}""");
+		assertThat(answered(application, wasmtimeServe("target/spring-boot-webmvc.wasm"), asked)).isEqualTo(onJdk);
 		assertThat(run(application, build)).contains("target/spring-boot-webmvc.wasm is up to date")
 			.contains("target/worker/worker.wasm is up to date");
 	}
@@ -728,7 +733,11 @@ class MavenBuildE2eTest {
 	 * Boot application's {@code started on port} --, and the server stopped once it has
 	 * answered.
 	 */
-	private static String answered(Path directory, List<String> command, String path) throws Exception {
+	/**
+	 * The bodies a served program answers, a line each: a request is a path to get, or
+	 * {@code POST <path> <json>}.
+	 */
+	private static String answered(Path directory, List<String> command, String... requests) throws Exception {
 		Process served = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).start();
 		try {
 			BufferedReader output = served.inputReader(StandardCharsets.UTF_8);
@@ -741,7 +750,11 @@ class MavenBuildE2eTest {
 						: Integer.valueOf((serving.group(1) != null) ? serving.group(1) : serving.group(2));
 			}
 			assertThat(port).as("the port " + command + " says").isNotNull();
-			return get(Objects.requireNonNull(port), path);
+			List<String> bodies = new ArrayList<>();
+			for (String request : requests) {
+				bodies.add(get(Objects.requireNonNull(port), request));
+			}
+			return String.join("\n", bodies);
 		}
 		finally {
 			served.destroy();
@@ -749,10 +762,15 @@ class MavenBuildE2eTest {
 		}
 	}
 
-	private static String get(int port, String path) throws Exception {
+	private static String get(int port, String request) throws Exception {
+		String[] post = request.startsWith("POST ") ? request.substring(5).split(" ", 2) : null;
+		HttpRequest.Builder builder = HttpRequest
+			.newBuilder(URI.create("http://127.0.0.1:" + port + ((post != null) ? post[0] : request)));
+		if (post != null) {
+			builder.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(post[1]));
+		}
 		HttpResponse<String> response = HttpClient.newHttpClient()
-			.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
-					HttpResponse.BodyHandlers.ofString());
+			.send(builder.build(), HttpResponse.BodyHandlers.ofString());
 		assertThat(response.statusCode()).isEqualTo(200);
 		return response.body();
 	}

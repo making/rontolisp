@@ -1,0 +1,19 @@
+lenient differs: false
+first day differs: false
+minimal days differ: false
+gregorian change differs: true
+a field set: true
+UTC and GMT: false
+locale UK calendar: false
+number format copy: true
+another subclass: false
+subclass the other way: false
+hash of another subclass: true
+japanese calendar: true
+null calendar here: java.lang.NullPointerException: Cannot invoke "java.util.Calendar.getFirstDayOfWeek()" because "this.calendar" is null
+null calendar there: java.lang.NullPointerException: Cannot invoke "java.util.Calendar.getFirstDayOfWeek()" because "other.calendar" is null
+null number format there: false
+null number format here: java.lang.NullPointerException: Cannot invoke "java.text.NumberFormat.equals(Object)" because "this.numberFormat" is null
+another number format, null calendar there: java.lang.NullPointerException: Cannot invoke "java.util.Calendar.getFirstDayOfWeek()" because "other.calendar" is null
+equals(null): false
+no fields, equals(null): false

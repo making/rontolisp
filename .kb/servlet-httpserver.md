@@ -989,17 +989,53 @@ observed).
   application answers, and the Worker is 6,192,802 B / 2,239,970, 152,755 B / 59,591 more
   (code 90.9 KB, data 58.8 KB) -- **and reads no YAML yet**: an `application.yaml` fails
   the start at SnakeYAML's `UnicodeReader` (`new InputStreamReader(InputStream,
-  CharsetDecoder)`, not in the library); **Jackson** stops the
-  compile at `CoreXMLDeserializers` (`javax.xml.datatype.DatatypeFactory`), the first of an
-  unknown count; **logback** at `RollingCalendar` (`GregorianCalendar(TimeZone, Locale)`,
-  told as `cannot reference this before supertype constructor has been called` at the line
-  after the `super` call); **Tomcat** kept beside the module: the AOT processing freezes the
+  CharsetDecoder)`, not in the library); **Jackson** compiles (below); **logback** stopped
+  at `RollingCalendar` (`GregorianCalendar(TimeZone, Locale)`, then `this` after a `super`
+  call that throws: both gone with Jackson's, logback not measured again); **Tomcat** kept
+  beside the module: the AOT processing freezes the
   module's factory and Tomcat's customizer beans, whose `TomcatServletWebServerFactory`
   cannot be read (`javax.management.MBeanRegistration`). A pom of a starter's own can carry
   the exclusions, the application naming it in the place of `spring-boot-starter-webmvc`
   (not made).
-- **From one `mvn package`** (2026-12-13, `examples/java/spring-boot-webmvc`; pinned by the
-  plugin's `MavenBuildE2eTest`, `aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage`,
+- **Jackson on the compile paths** (2026-12-14, o34; Jackson 3.1.8, the BOM's): the example
+  keeps the starter's default and answers a record, reads one through `@RequestBody` and
+  has its error page in JSON, as on the JDK, on the interpreter, the component, the Worker
+  under node and `wrangler dev`. The binding needs no entry written: `process-aot` registers
+  the handler methods' types (`allDeclaredFields`, `allDeclaredConstructors`, accessors).
+  What stood in the way, in the order met: `CoreXMLDeserializers` names `DatatypeFactory`
+  through `import javax.xml.datatype.*` (deferred: `JavaClasses.platformMissing`);
+  `DOMSerializer` reads `this` after a `super(..)` that throws (nothing after such a
+  statement is lowered); `StdDateFormat` extends `java.text.DateFormat` and makes a
+  `GregorianCalendar(TimeZone, Locale)`; `ClassUtil.findEnumType` reads an `EnumSet<?>`'s
+  element (`JavaTypes.uncaptured`); `org.w3c.dom.Node` and `Document` as types; where it
+  runs, the modifiers and annotations of `List.of(..)`'s class (refused before); on the
+  Worker, `ArrayIterator.iterator()` taken for a type test by the fold (500 on each JSON
+  answer, [startup-image.md](startup-image.md)). Remaining differences: none in the answers;
+  the log's, as without Jackson.
+  - **Sizes** (`mvn package` of the example): the Worker 7,838,265 B, gzip -9 2,813,242:
+    the free plan's 3 MiB of gzip leaves 332,486 B, the paid plan's 10 MiB 7.67 MB. The
+    example without Jackson, by the same compiler, 6,048,134 / 2,197,027: +1,790,131 /
+    +616,215. The component 26,767,806 B (5,788,559; 19,725,878 without). By the CLI from
+    the same inputs: the component at `optimize=size` 17,156,080 (4,527,281), the Worker
+    with its start-up left to the module 7,525,351 (2,606,223), a Preview 1 module
+    25,035,709 (5,869,053: starts the context, then `cannot listen`, as without), the JVM
+    backend's jar 12,207,214 (84 files, 60,369,854 B unpacked; 7:45 min, 11 GB). `mvn
+    package` 11:20 min, 6.4 GB (7:02, 6.0 GB without).
+  - **Where Jackson's bytes go** (the two Workers' sections and
+    `-Drontolisp.wasm.debug-func-sizes`): code +1,150,726 B, data (the start-up's heap)
+    +612,545. Of the code: Jackson's own functions +601,832 (`tools.jackson.databind`
+    404,596 in 4,156, `tools.jackson.core` 196,933 in 1,263), the tables of reflection
+    (`%class-*`) +193,618 (541,963 -> 735,581: the classes Jackson asks), the top-level
+    chunks that make the heap +169,921, dispatch pages and `%v` dispatchers +52,321, the
+    rest +123,866.
+  - **Start**: the Worker's first request under node 24 505-521 ms (without its image
+    2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
+    0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`
+    4.7-4.8 s (at `optimize=size` 8.2-8.4 s), its first JSON answer 32-48 ms; the JVM
+    backend's jar ready in 5.6 s. Measured under the load of other compiles.
+- **From one `mvn package`** (2026-12-13, without Jackson,
+  `examples/java/spring-boot-webmvc`; pinned by the plugin's `MavenBuildE2eTest`,
+  `aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage`,
   534 s): Spring Boot's own `process-aot`, whose `generatedSources` the `wasm` goal reads
   (`ProcessAotMojo.generated`; the metadata and the classes that goal copies into
   `target/classes` itself), then two `wasm` executions. 7:02 min, 6.0 GB (the component

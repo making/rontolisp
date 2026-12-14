@@ -29,6 +29,7 @@ import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReadException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -86,9 +87,11 @@ class JavaLoweringTest {
 		// getDeclaredConstructor's constructors (a nested class's top-level class the
 		// length of its name's head), getDeclaredMethods' names, and Array.newInstance's
 		// names of an array of each class, the object's own names read off it and its
-		// supertypes' arrays by their places. A table testing many kinds for a few
-		// bodies -- the classes of no annotation -- reads each place's arm off a text,
-		// and a class of the JDK's annotations are a line of numbers. getClass() read as
+		// supertypes' arrays by their places. The table of the annotations tests the
+		// classes that carry some (a class of the JDK's, a line of numbers) and those
+		// refused, and answers none past them: the program makes the library's own
+		// classes (an annotation's), which carry none, and the classes of no annotation
+		// are no test of it. getClass() read as
 		// an Object, or as a class of more than one class under it, finds the class
 		// object by the tag of the object's structure. A class and the classes under it
 		// are structures one after another, and a test of a class with classes under it,
@@ -167,11 +170,10 @@ class JavaLoweringTest {
 					+ "((RONTOLISP::%JAVA-CLASS-OF-TAG (%OBJ-TAG |%o|) |%classes-by-tag|)) "))
 			.anyMatch(form -> form.startsWith("(SETQ |%classes-by-tag| (RONTOLISP::%JAVA-CLASSES-BY-TAG (VECTOR |")
 					&& form.contains(" |Main.C599%class|") && form.endsWith(") #'|Class.name| NIL))"))
-			.anyMatch(form -> form
-				.startsWith("(DEFUN |%class-annotations%placed| (|%o| |%m| |%w| |%kind|) "
-						+ "(LET ((|%arm| (RONTOLISP::%JAVA-TEXT-PLACED \"")
+			.anyMatch(form -> form.startsWith("(DEFUN |%class-annotations%placed| (|%o| |%m| |%w| |%kind|) (COND ")
 					&& form.contains("(RONTOLISP::%JAVA-JDK-ANNOTATIONS \";_=0;-1=1;")
-					&& !form.contains("(EQL |%kind| "))
+					&& form.endsWith(" (|java.lang.reflect.Types.unknownAnnotations(Class)| |%o|)) (T NIL)))")
+					&& form.split("\\(EQL \\|%kind\\| ", -1).length - 1 < 64)
 			.anyMatch(form -> form.startsWith("(DEFUN |%jdk-annotation| (|%n|) (COND ((EQL |%n| 0) ")
 					&& form.contains("\"@jdk.internal.ValueBased()\""));
 		List<String> asked = Java.read(source.toString(), "Main.java", JavaFiles.NONE, null, true)
@@ -2705,7 +2707,7 @@ class JavaLoweringTest {
 	}
 
 	@Test
-	void aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches() {
+	void aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches(@TempDir Path dir) throws IOException {
 		// The roots of the source path: a library, some of whose declarations name
 		// classes nobody has.
 		Map<String, String> library = Map.of("lib/Lists.java", """
@@ -2777,6 +2779,20 @@ class JavaLoweringTest {
 						    }
 						    static final class Loader extends ClassLoader {
 						        Class<String> linked(Class<String> type) { resolveClass(type); return type; }
+						    }
+						}
+						""",
+				// a lambda a census refuses, in a loop
+				"lib/Census.java", """
+						package lib;
+						public final class Census {
+						    public static int count(java.util.List<String> names) {
+						        int n = 0;
+						        for (String name : names) {
+						            java.util.function.Supplier<Object> made = () -> new java.util.SplittableRandom();
+						            n++;
+						        }
+						        return n;
 						    }
 						}
 						""");
@@ -2909,6 +2925,22 @@ class JavaLoweringTest {
 			}
 		}
 		assertThat(reported).containsExactlyElementsOf(java.util.Arrays.stream(errors).map(error -> error[1]).toList());
+		// a census lists each refusal the program reaches and goes on past it: past a
+		// lambda's, the loop around it still ends
+		Path census = dir.resolve("census.txt");
+		System.setProperty("rontolisp.java.census", census.toString());
+		try {
+			assertThatThrownBy(() -> Java.read(
+					"package app; public class Main { public static void main(String[] a) {\n"
+							+ "        IO.println(lib.Census.count(java.util.List.of(\"a\"))); } }",
+					"app/Main.java", files))
+				.hasMessageContaining("1 refusals reached");
+		}
+		finally {
+			System.clearProperty("rontolisp.java.census");
+		}
+		assertThat(java.nio.file.Files.readString(census)).contains("the class java.util.SplittableRandom is not"
+				+ " supported by the experimental Java subset yet\n  in lib.Census.count(java.util.List)\n");
 	}
 
 	@Test

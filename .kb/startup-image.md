@@ -410,6 +410,15 @@ reach, never a build -- a run entering one traps).
   trap): `%obj-which` answers the index of the first of SEVERAL tag lists, not a test of one;
   a BOA constructor's arguments are slot writes, and a slot's default is its initform, not
   nil; a `return-from` in a lambda exits the block of the code that made it.
+- **A function that may answer its parameter is no type test** (2026-12-14): `isTypeTest`
+  took any body of tests and the parameter for one, so a call of `iterator() { return this;
+  }` answered `{nil, t}` and what the iterator reached was cut: Jackson's `ArrayIterator`
+  (an `Iterator` and its own `Iterable`) trapped on every JSON answer. `typeTestForm` tells
+  where the value is the answer (an `if`'s arms, `and`'s last, `or`'s each, a local bound to
+  an answer) from a test. Spring Boot's hello world had eleven such methods (`self()`,
+  `normalized()`, `asMap()`, `%http-reactor-source`): -42 B; the other Spring Workers'
+  IR the same but the clock their start-up read. Pinned:
+  `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`Once`).
 - **A write through the container standing for a place is a write into each** (2026-12-12).
   The container of a place with no receivers behind it stands for every container of the
   place: a value of more than eight of one place holds it, and a walk for a class makes it.

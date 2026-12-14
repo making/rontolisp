@@ -102,7 +102,8 @@ A body is read and written by the converters the adapter is given. The example's
 [tiny-json](https://github.com/making/tiny-json)'s: its `JsonObject`, `JsonArray` and
 `JsonNode`, and a `Map` or a `List` of plain values, whose numbers are what Jackson binds to
 an `Object` (`Integer`, `Long`, `BigInteger`, `Double`). It claims no other class, so no class
-of the program is bound by reflection.
+of the program is bound by reflection. A Spring Boot application has Jackson's converters
+from its starter ([A Spring Boot application](#a-spring-boot-application)).
 
 ## Component scanning through Spring's AOT engine
 
@@ -169,8 +170,9 @@ Spring's own message (`Could not enhance configuration class`). Write
 
 A Spring Boot 4.2.0 application is compiled as Spring Initializr writes it:
 `@SpringBootApplication` and `SpringApplication.run`, the starter's auto-configuration, the
-component scan, `application.properties` and `@Value`. It has no bootstrap, no configuration
-class and no reachability metadata of its own, and answers as on a JDK.
+component scan, `application.properties`, `@Value` and JSON through Jackson, the starter's
+default. It has no bootstrap, no configuration class, no converter and no reachability
+metadata of its own, and answers as on a JDK.
 
 ```console
 @SpringBootApplication
@@ -240,7 +242,7 @@ directory, which `wrangler.jsonc` names as the Worker's `main`:
 </execution>
 ```
 
-The dependencies are Spring Initializr's with the web server replaced and three libraries
+The dependencies are Spring Initializr's with the web server replaced and two libraries
 left out:
 
 ```xml
@@ -255,10 +257,6 @@ left out:
 		<exclusion>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-logging</artifactId>
-		</exclusion>
-		<exclusion>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-jackson</artifactId>
 		</exclusion>
 		<exclusion>
 			<groupId>org.yaml</groupId>
@@ -277,11 +275,17 @@ left out:
 | --- | --- | --- |
 | `spring-boot-starter-tomcat` | Tomcat is not compiled | [`servlet-httpserver-spring-boot`](https://github.com/making/rontolisp/tree/develop/servlet-httpserver-spring-boot): its auto-configuration makes `servlet-httpserver` the web server, on a JDK too |
 | `spring-boot-starter-logging` | logback is not compiled | Spring Boot's logging over `java.util.logging`, in Spring Boot's format |
-| `spring-boot-starter-jackson` | Jackson is not compiled | a converter of the application's ([JSON](#json)); with none a controller answers text |
 | `org.yaml:snakeyaml` | 0.15 MB of the Worker's module | `application.properties`; an `application.yaml` is not read |
 
 `servlet-httpserver-spring-boot`'s reachability metadata declares what that logging finds by
 a name, and `process-aot` writes the entries of the beans: the application writes none.
+
+Jackson 3.1, the version Spring Boot's dependency management picks, is compiled from its
+sources jars as Spring is. It writes the record or the map a handler answers and reads the
+record of a `@RequestBody`, and Spring Boot's error page is its JSON
+(`{"timestamp":"..","status":404,"error":"Not Found","path":"/nope"}`). The classes it binds
+by reflection are the ones `process-aot` registers for a native image, the handler methods'
+parameter and return types.
 
 What differs from a JDK is in the log, not in an answer. Spring Boot leaves out of its
 `Starting` and `Started` lines what the program has no value for -- no process id (`???` in
@@ -290,7 +294,7 @@ AOT-processed Application`, as in a native image. On a JDK, the repackaged jar u
 `java -jar` logs in `java.util.logging`'s own two-line format, since that finds Spring
 Boot's formatter only on the system class path; `mvn spring-boot:run` logs in Spring Boot's.
 
-Not covered, beside Jackson, logback and YAML: **a proxied `@Configuration`**, as
+Not covered, beside logback and YAML: **a proxied `@Configuration`**, as
 [above](#component-scanning-through-springs-aot-engine). `process-aot` writes its CGLIB
 subclass as a class file, which is not compiled, and the start fails with Spring's own
 message (`Could not enhance configuration class`): write `proxyBeanMethods = false`.
@@ -302,14 +306,16 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 
 | | Size | gzip -9 | Start |
 | --- | --- | --- | --- |
-| the component, under `wasmtime serve` | 19,725,878 B | 4,280,116 | its first request in 3.3-3.8 s, as the instance starts |
-| the same at `<optimize>size</optimize>` | 12,971,956 B | 3,403,470 | 8.5-9.4 s |
-| the Worker, `startupImage` | 6,128,790 B | 2,208,099 | its first request under node 24 in 418-479 ms |
-| the Worker with its start-up left to the module | 5,869,710 B | 2,012,158 | 1,692-1,774 ms |
+| the component, under `wasmtime serve` | 26,767,806 B | 5,788,559 | its first request in 4.7-4.8 s, as the instance starts |
+| the same at `<optimize>size</optimize>` | 17,156,080 B | 4,527,281 | 8.2-8.4 s |
+| the Worker, `startupImage` | 7,838,265 B | 2,813,242 | its first request under node 24 in 505-521 ms |
+| the Worker with its start-up left to the module | 7,525,351 B | 2,606,223 | 2,149-2,197 ms |
 
-`mvn package` takes some 7 minutes for the two modules and 6 GB of memory; a build that
-changes nothing compiles nothing again. The Worker of the controller with a bootstrap written
-by hand, [the example](#the-example) below, is 3.2 MB.
+Jackson makes the Worker's module 1.8 MB larger, 0.6 MB with gzip; it is within the 3 MiB of
+gzip a Worker of Cloudflare's free plan may be. `mvn package` takes some 11 minutes for
+the two modules and 6.4 GB of memory; a build that changes nothing compiles nothing again.
+The Worker of the controller with a bootstrap written by hand, [the example](#the-example)
+below, is 3.2 MB.
 
 ## The example
 

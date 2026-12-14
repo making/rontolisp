@@ -4538,7 +4538,9 @@ cases:
   # members erased; a type pattern naming no argument binds the raw type; a call applying
   # by an unchecked conversion -- of a raw argument, or of a type found within its bound
   # only through a raw type -- gives the erasure, which converts to a parameterized type
-  # unchecked. A private constructor of another top-level class is no candidate.
+  # unchecked. A private constructor of another top-level class is no candidate. A capture
+  # whose bound names itself (an EnumSet<?>'s element) is of that bound, the capture a
+  # wildcard in it.
   - name: a-wildcard-is-captured-where-a-member-is-read-through-it
     main: Wildcards
     source: |
@@ -4665,6 +4667,20 @@ cases:
               }
           }
 
+          static String kind(Enum<?> constant) {
+              return "constant " + constant.name();
+          }
+
+          static String kind(Object value) {
+              return "object";
+          }
+
+          // the element of an EnumSet<?> is an Enum<?>: its bound names the capture itself
+          static String element(EnumSet<?> set) {
+              var first = set.iterator().next();
+              return kind(set.iterator().next()) + " " + first.ordinal();
+          }
+
           @SuppressWarnings({ "rawtypes", "unchecked" })
           static int raw(List xs, Holder holder) {
               xs.add("raw");
@@ -4697,12 +4713,14 @@ cases:
               Collection<Color> none = approximate(List.of(), Color.class);
               none.add(Color.RED);
               System.out.println(colors + " " + sorted + " " + none + " " + store(new ArrayList<>(List.of("x")), "v") + " " + store(new ArrayDeque<>(List.of("q")), null) + " " + compare("a", "b") + " " + streamed(Stream.of(1, 2)).toList() + streamed("s").toList() + " " + WildcardsOther.fail().getMessage());
+              System.out.println(element(EnumSet.of(Color.GREEN)));
           }
       }
     expected: |
       18.0 [9, 1, 2, x] 104 0
       [x, 2, 1, 9] 2 18.0 <set> <1> set 5 <x>
       [GREEN] [b, a] [RED] [v, v] 3 first q -1 [1, 2][s] circular[]
+      constant GREEN 1
   # A lambda is a function. Where instanceof, a cast or a default method tells which
   # interface a lambda was made for, the lambdas of that interface are structures
   # holding the function, each tested by its own predicate. One cast to an intersection
@@ -21684,6 +21702,11 @@ standalone:
               // a box's TYPE is its primitive type's class object
               System.out.println((Base.class.getInterfaces() != Base.class.getInterfaces()) + " "
                       + (Integer.TYPE == int.class) + " " + Character.TYPE + " " + Boolean.TYPE.isPrimitive());
+              // an interface of the JDK the subset has as a type alone: its constants, the
+              // interfaces it extends, no value an instance of it
+              System.out.println(org.w3c.dom.Node.ELEMENT_NODE + " " + org.w3c.dom.Node.DOCUMENT_POSITION_CONTAINED_BY + " "
+                      + List.of(org.w3c.dom.Document.class.getInterfaces()) + " " + org.w3c.dom.Node.class.isInstance("text") + " "
+                      + org.w3c.dom.Node.class.isAssignableFrom(org.w3c.dom.Document.class));
               Runnable lambda = () -> {
               };
               for (Object value : new Object[] { new int[0], new String[1], "text", lambda, derived, null }) {
@@ -22824,7 +22847,8 @@ standalone:
           // a name, where a JDK lists and finds those of its own class: a name no class declares
           // is found in neither, by a walk over the lists or by a lookup, whose name is computed
           // here; and such a class names no generic type, so the type argument a walk over the
-          // declarations resolves is settled by neither
+          // declarations resolves is settled by neither. It answers its modifiers and its
+          // annotations, the subset's own class as its declaration has them
           static void unkept() {
               Runnable lambda = () -> { };
               Map<String, Integer> counts = new LinkedHashMap<>(Map.of("one", 1));
@@ -22837,15 +22861,21 @@ standalone:
               types.put("a class of the program", Numbered.class);
               for (Map.Entry<String, Class<?>> each : types.entrySet()) {
                   Class<?> type = each.getValue();
-                  // Class's own signature is a JDK's, which the program does not read
+                  // Class's own signature and annotations are a JDK's, which the program does not
+                  // read
                   String settled = type == Class.class ? ""
                           : " " + argument(type, java.util.Collection.class) + " " + argument(type, Comparable.class);
+                  String annotated = type == Class.class ? ""
+                          : " " + absent(() -> Arrays.stream(type.getDeclaredAnnotations())
+                                  .filter(annotation -> annotation instanceof Deprecated)
+                                  .count());
                   System.out.println(each.getKey() + ": " + sought(type, "nothing") + " " + sought(type, computed) + " "
                           + absent(() -> type.getDeclaredMethod(computed)) + " " + absent(() -> type.getMethod(computed)) + " "
                           + absent(() -> type.getDeclaredMethod("nothing", String.class)) + " "
                           + absent(() -> type.getMethod("nothing", String.class)) + " "
                           + absent(() -> type.getDeclaredField(computed)) + " " + absent(() -> type.getField(computed))
-                          + settled);
+                          + settled + " " + absent(() -> java.lang.reflect.Modifier.isPublic(type.getModifiers()))
+                          + annotated);
               }
           }
 
@@ -23074,6 +23104,7 @@ standalone:
       field on another class: java.lang.IllegalArgumentException: Can not get int field Classes$Base.count on java.lang.String
       equal: true true true (String)
       Base[interface Classes$Named] Derived[] Named[] Book[] Shape[] int[] int[][interface java.lang.Cloneable, interface java.io.Serializable] true true char true
+      1 16 [interface org.w3c.dom.Node] false true
       isArray: true (Boolean)
       isArray: true (Boolean)
       isArray: false (Boolean)
@@ -23336,11 +23367,11 @@ standalone:
       getInvocationHandler: java.lang.IllegalArgumentException: not a proxy instance
       true true true true false
       find(null): java.lang.NullPointerException
-      Class: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException
-      a list: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException unsettled null
-      a map's values: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException unsettled null
-      a lambda: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException null null
-      a class of the program: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException null Numbered
+      Class: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException true
+      a list: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException unsettled null false 0
+      a map's values: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException unsettled null false 0
+      a lambda: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException null null false 0
+      a class of the program: none none NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchMethodException NoSuchFieldException NoSuchFieldException null Numbered false 0
   # A method of a class of the JDK the program calls, invoked by reflection where no
   # call of the program gives a method arguments: the object is tested, then the
   # arguments counted, as a JDK does. A file of its own: a call giving arguments
@@ -30312,6 +30343,10 @@ standalone:
               }
               // a value taken as an interface of a JDK's org.xml.sax, which the subset lacks
               System.out.println(geo.Entities.name());
+              // classes of JDK packages a library's file imports on demand that the subset
+              // lacks, read as a value and as a type, and a constructor of the JDK's it lacks
+              // called by super(..), where nothing runs them
+              System.out.println(geo.Dated.dated(0));
               // a class declared in a class a JVM refuses to link is a class of its own:
               // named through it, made, its annotations and its method's read, its code
               // run until it reaches the class around it
@@ -30614,6 +30649,47 @@ standalone:
                 return value instanceof Trust;
             }
         }
+      geo/Dated.java: |
+        package geo;
+
+        import java.util.*;
+        import javax.xml.datatype.*;
+
+        public class Dated extends Date {
+
+            private final String made;
+
+            // a constructor of the class above that the subset lacks, after which the body
+            // reads this
+            @SuppressWarnings("deprecation")
+            Dated() {
+                super(99, 0, 1);
+                this.made = "made".trim();
+                describe();
+            }
+
+            void describe() {
+            }
+
+            public static String dated(int asked) {
+                if (asked == 1) {
+                    try {
+                        return String.valueOf(DatatypeFactory.newInstance());
+                    }
+                    catch (DatatypeConfigurationException ex) {
+                        return "none";
+                    }
+                }
+                if (asked == 2) {
+                    return XMLGregorianCalendar.class.getName();
+                }
+                if (asked == 3) {
+                    return new Dated().made;
+                }
+                List<String> names = new ArrayList<>(List.of("dated"));
+                return names.get(0);
+            }
+        }
     provided:
       org/marks/Gone.java: |
         package org.marks;
@@ -30642,6 +30718,7 @@ standalone:
       java.lang.NoClassDefFoundError guard
       java.lang.NoClassDefFoundError watch
       entities
+      dated
       made by holder [6] geo.Guard$Made made Made java.lang.Object
       java.lang.NoClassDefFoundError outside
       no method, none of a type, no field
@@ -31345,12 +31422,14 @@ standalone:
   # both calendars and at the long's ends, which fields decide a set and how values past
   # their range carry, add and roll, the regions as a TimeZone reads them (before 1900, to
   # 2100, after; a local time skipped or shown twice; the offset fields set), the ids and the
-  # three-letter one's warning, a schedule, the objects, a zone and a calendar of the
-  # program's own. A file of its own: the default zone makes it hold every region. Its lines
-  # are a JDK's in any zone: nothing printed depends on the host's.
+  # three-letter one's warning, a schedule, the objects, a locale's week, a zone, a calendar
+  # and a date format of the program's own. A file of its own: the default zone makes it
+  # hold every region. Its lines are a JDK's in any zone: nothing printed depends on the
+  # host's.
   - name: a-calendar-reads-sets-and-moves-the-fields-of-an-instant-in-a-zone
     file: Calendars.java
     source: |
+      import java.text.*;
       import java.time.ZoneId;
       import java.time.ZoneOffset;
       import java.util.*;
@@ -31710,6 +31789,14 @@ standalone:
               weeks += " " + w.get(Calendar.WEEK_OF_YEAR) + "/" + w.get(Calendar.WEEK_OF_MONTH);
               w.setMinimalDaysInFirstWeek(4);
               System.out.println("weeks: " + weeks + " " + w.get(Calendar.WEEK_OF_YEAR) + "/" + w.get(Calendar.WEEK_OF_MONTH));
+              // a locale's week, java.time's WeekFields of it, in a Gregorian calendar
+              GregorianCalendar uk = new GregorianCalendar(UTC, Locale.UK), us = new GregorianCalendar(Locale.US);
+              uk.setLenient(true);
+              System.out.println("a locale's week: " + uk.getFirstDayOfWeek() + "/" + uk.getMinimalDaysInFirstWeek() + " " + us.getFirstDayOfWeek() + "/"
+                      + us.getMinimalDaysInFirstWeek() + " " + us.getTimeZone().equals(TimeZone.getDefault()) + " " + uk.isLenient() + " "
+                      + (Math.abs(uk.getTimeInMillis() - System.currentTimeMillis()) < 60000) + " "
+                      + attempt(() -> new GregorianCalendar(UTC, null)).startsWith("NullPointerException") + " "
+                      + attempt(() -> new GregorianCalendar(null, Locale.UK)).startsWith("NullPointerException"));
           }
 
           // a zone and a calendar of the program's own
@@ -31766,6 +31853,28 @@ standalone:
               }
           }
 
+          // a date format of the program's own, which formats and reads the instant alone
+          static class Stamp extends DateFormat {
+              Stamp(Calendar calendar) {
+                  this.calendar = calendar;
+                  this.numberFormat = NumberFormat.getIntegerInstance(Locale.US);
+              }
+
+              public StringBuffer format(Date date, StringBuffer toAppendTo, FieldPosition fieldPosition) {
+                  fieldPosition.setBeginIndex(1);
+                  return toAppendTo.append('@').append(date.getTime());
+              }
+
+              public Date parse(String source, ParsePosition pos) {
+                  if (source.startsWith("@", pos.getIndex())) {
+                      pos.setIndex(source.length());
+                      return new Date(Long.parseLong(source.substring(1)));
+                  }
+                  pos.setErrorIndex(pos.getIndex());
+                  return null;
+              }
+          }
+
           static void own() {
               Own zone = new Own();
               System.out.println(zone.getID() + " " + zone.getOffset(0L) + " " + zone.getOffset(Own.START) + " " + zone.getDSTSavings() + " "
@@ -31778,6 +31887,27 @@ standalone:
               Mine mine = new Mine();
               System.out.println(date(c) + " " + mine.getTimeZone().equals(TimeZone.getDefault()) + " " + mine.isLenient() + " " + mine.getFirstDayOfWeek() + "/"
                       + mine.getMinimalDaysInFirstWeek());
+              // what DateFormat itself answers: a number written as a date, a text read or
+              // refused, the calendar's zone and leniency, equality by the week, the zone and
+              // the number format, a copy of both
+              Stamp stamp = new Stamp(at(UTC, 0)), later = new Stamp(at(UTC, 1000)), tokyo = new Stamp(at(TimeZone.getTimeZone("Asia/Tokyo"), 0));
+              FieldPosition field = new FieldPosition(DateFormat.YEAR_FIELD);
+              StringBuffer into = stamp.format((Object) 7L, new StringBuffer("<"), field);
+              String parsed;
+              try {
+                  parsed = stamp.parse("@8").getTime() + " " + stamp.parse("x");
+              }
+              catch (ParseException e) {
+                  parsed = e.getMessage() + " at " + e.getErrorOffset();
+              }
+              System.out.println(stamp.format(new Date(5)) + " " + into + " " + field.getBeginIndex() + " " + parsed + " " + attempt(() -> stamp.format("x"))
+                      + " " + ((Date) stamp.parseObject("@9", new ParsePosition(0))).getTime());
+              DateFormat copy = (DateFormat) stamp.clone();
+              System.out.println(stamp.equals(later) + " " + stamp.equals(tokyo) + " " + (stamp.hashCode() == stamp.getNumberFormat().hashCode()) + " "
+                      + copy.equals(stamp) + " " + (copy.getCalendar() == stamp.getCalendar()) + " " + (copy.getNumberFormat() == stamp.getNumberFormat()));
+              stamp.setTimeZone(TimeZone.getTimeZone("Asia/Tokyo"));
+              System.out.println(stamp.getTimeZone().getID() + " " + stamp.getCalendar().getTimeZone().getID() + " " + stamp.isLenient() + " "
+                      + stamp.equals(tokyo) + " " + DateFormat.ERA_FIELD + " " + DateFormat.TIMEZONE_FIELD + " " + DateFormat.DEFAULT + " " + DateFormat.SHORT);
           }
 
           public static void main(String[] args) {
@@ -32044,9 +32174,13 @@ standalone:
       false true IllegalArgumentException: Invalid era IllegalArgumentException: Invalid era
       clone: 1999-1-1 0:0:0.0 (0+0) / 1999-3-1 0:0:0.0 (0+0) true false
       weeks: 1/5 1/6 1/5
+      a locale's week: 2/4 1/1 true true true true true
       null 7200000 10800000 3600000 true false true
       own 2024-3-31 2:59:59.999 (120+0) 2024-3-31 4:0:0.0 (120+60) 2024-3-31 2:30:0.0 (120+0) 2024-10-27 2:30:0.0 (120+60)
       2024-4-1 2:0:0.0 (120+60) true true 1/1
+      @5 <@7 1 Unparseable date: "x" at 0 IllegalArgumentException: Cannot format given Object as a Date 9
+      true false true true false false
+      Asia/Tokyo Asia/Tokyo true true 0 17 2 3
     stderr: |
       WARNING: Use of the three-letter time zone ID "PST" is deprecated and it will be removed in a future release
   # A formatter writes a value through the parts a pattern or a builder names and reads

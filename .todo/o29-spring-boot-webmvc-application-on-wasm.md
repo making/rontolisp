@@ -210,6 +210,6 @@ o33, the member tables of every class compiled by the first reflective call of a
 (93 ms of this Worker's first fetch). o34, Jackson on the compile paths. o35, a starter that
 carries the pom's exclusions, and the logging decision. o36, thread groups, for Spring
 Boot's report of a start that fails. o37, the hundreds of lines a Spring build prints of
-library statements that throw where they run. o38, the build machine's directories in a
+library statements that throw where they run. o13, the build machine's directories in a
 module: the sizes above are those with the libraries' jars in the home directory's
 repository (the same sources with 37 of them elsewhere: the Worker +342 B).

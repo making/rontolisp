@@ -650,8 +650,10 @@ interfaces it declares, where `native-image` answers a default method of an inte
 registers; a lookup of a method of no parameter finds one. A lookup
 the compiler can tell a JDK answers from the class itself is refused where the program runs
 (`UnsupportedOperationException`) rather than answered wrongly: a method of no parameter by a
-constant name the class declares, and a member of a class of the JDK by a name it declares. So is
-asking a class of the subset's own under a JDK's package its modifiers or its annotations. In a
+constant name the class declares, and a member of a class of the JDK by a name it declares. A
+class of the subset's own under a JDK's package answers the modifiers and the annotations its
+declaration in the subset writes, not a JDK's: a `List.of(..)`'s is `static` with no
+annotation, a JDK's `static final` with one. In a
 program asking no more of a method than its name and its class, `getDeclaredMethods` of a
 library's class answers its methods by name; `getDeclaredConstructor()` answers a library's
 class's constructor of no parameter. A library's class the metadata declares answers its members as a class of the program
@@ -1475,7 +1477,7 @@ and end come in another order from one year to the next).
 **A calendar's and a zone's `toString` is `Object`'s**, and their hash codes are numbers of
 their own, equal for equal objects.
 
-**Not there**, refused by name: the calendar that is not lenient (`setLenient`),
+**Not there**, refused by name: the calendar that is not lenient (`setLenient(false)`),
 `getActualMaximum` and the other limits, `getDisplayName` and `getDisplayNames`, week years,
 `setGregorianChange`, `isSet`, `clear(int)`, the other `getInstance`s, `toInstant`,
 `toZonedDateTime`; `TimeZone.getAvailableIDs`, `setDefault`, `toZoneId`, `getDisplayName`.

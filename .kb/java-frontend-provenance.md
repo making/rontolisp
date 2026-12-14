@@ -565,6 +565,12 @@ own" is a number of our own, not a JDK's.
   25's answers alone, another the code from them and thirteen probes of its own for what the
   rules left open (rules 54-66). `rules.md` maps each rule to the members answering it
   and lists what is refused for want of a rule.
+- **o34 `java.text.DateFormat`, a calendar of a locale, `org.w3c.dom`'s `Node` and
+  `Document`**: the week of a locale's calendar is `WeekFields.of(locale)`'s, measured in
+  fourteen locales; `DateFormat.equals`' order of questions and every refusal's words JDK
+  25's answers; the DOM interfaces' constants and shapes what a JDK 25 answers through
+  `java.lang.reflect`. Probes and outputs in
+  `.todo/artefacts/o34-jackson-on-the-compile-paths/`.
 - **l78 `java.util.logging`**:
   the names of the methods javac makes of lambdas were read off `javap -p` and the sources a
   logger reported over probe programs, not off javac's source.

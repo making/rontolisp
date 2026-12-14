@@ -364,13 +364,25 @@ the program's own files refused where written.** Asked for YAVI
     it and the `Absent` escaped as `<last unit>:1:1`); the class of an array of such a class
     where the program asks arrays' classes (`presentElement` in `classValue` and
     `arrayClass`; escaped the same way from `classObjects`).
+  - **also deferred** (2026-12-14, o34; an error before): a simple name of a library's file
+    that nothing declares or imports by name, where every package the file imports on demand
+    is a JDK's or one a root holds (`JavaClasses.platformMissing`): a JDK class the library
+    was compiled against. Jackson's `CoreXMLDeserializers` imports `java.util.*` and
+    `javax.xml.datatype.*`: `the class DatatypeFactory of java.util or javax.xml.datatype`
+    (one JDK package: its qualified name). A package no root holds, or a module, imported on
+    demand keeps the error: the name may be there where the program runs.
+  - **Nothing after a statement that throws where it runs is lowered** (`statements`, as the
+    `if` and local paths did): logback's `RollingCalendar` and Jackson's `DOMSerializer` call
+    a `super(..)` the subset lacks, then read `this`, which was refused as before the
+    supertype's constructor. Spring programs shrink with it (2026-12-14: spring-di -2,983 B,
+    `rest-controller`'s Worker -10,643 B).
   Pinned: java-spec `a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs`
   (a JDK class the subset lacks in a type test, a pattern, a cast and a catch clause; a class
   the library was compiled against, absent where the program runs, thrown as under the JDK:
   `JavaSpecE2eTest` compiles a case's `provided:` apart, off the JDK leg's class path; a method
   the subset lacks never run), `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`
   (the warning's words, the throwing function, the class withdrawn under another; `geo.Kinds`
-  and `lib.Kinds` the n47 kinds).
+  and `lib.Kinds` the n47 kinds; `geo.Dated` the o34 ones).
 - **Missing where the program runs (`JavaClass.gone`) vs lacking from the subset**
   (2026-11-30): a class no root has and no JDK package holds (`JavaClasses.NotFound`), or one
   under such a class, is GONE -- a JVM cannot load it either. A JDK class the subset lacks, or
@@ -464,7 +476,10 @@ the program's own files refused where written.** Asked for YAVI
   reference** naming a class counts in applicability by what its method returns (JLS 15.12.2.2,
   `JavaLowering.gives`: `Book::title` picks `constraint(ToCharSequence, ..)` among fifty overloads
   taking a function; an implicit lambda there is ambiguous under javac too); a **capture turned
-  back into a wildcard keeps the bound it took from its parameter** (`JavaTypes.uncaptured`); a
+  back into a wildcard keeps the bound it took from its parameter** (`JavaTypes.uncaptured`),
+  a bound naming the capture itself with a wildcard in its place (JLS 4.10.5: an `EnumSet<?>`'s
+  element is an `Enum<?>`, Jackson's `ClassUtil.findEnumType`; before, the capture had no
+  member; java-spec `a-wildcard-is-captured-where-a-member-is-read-through-it`); a
   **permitted class in a file of its own** read during its `permits` clause is checked once the
   clause is whole; a simple name that is an imported class of a JDK's packages says
   `the class java.text.Normalizer`, not `cannot find symbol: variable Normalizer`. Found by
@@ -1257,6 +1272,10 @@ outputs are byte-identical.
   those: "Spring Framework's spring-context" below).
 - **Reflection over a member naming a class nobody has** (`describedAbsent`) is counted and
   goes on, as the program does; it used to end the census.
+- **Trap: a refusal thrown out of a function's or a lambda's body left `targets` empty**
+  (`NoSuchElementException` at the next loop around it); `functionBody` and the lambda's
+  expression body restore it in a `finally`. Pinned:
+  `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches` (`lib.Census`).
 - **`-Drontolisp.java.census.go=true`** compiles what is left, for a lower bound of a size;
   such an output is not the program (its refused statements are gone).
 
@@ -1731,10 +1750,22 @@ Nobody read GraalVM's or OpenJDK's sources
   `.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/README.md`.
   **Still refused, each a question a JDK answers from the class itself and the lowering can
   tell**: a constant name of no parameter the class declares (`Method.declares`), a name of a
-  JDK class's names-only line, `getRecordComponents`, the modifiers and the annotations of the
-  library's own classes under a JDK's package, the generic questions of `Class`,
+  JDK class's names-only line, `getRecordComponents`, the generic questions of `Class`,
   `Constructor` and `TypeVariable` with no entry (`unread`, an arm only where the program asks
   a class its own signature: a JDK declares the three with type parameters).
+  **The library's own classes under a JDK's package answer the modifiers and the annotations
+  their declarations write** (2026-12-14, o34; refused before): Jackson asks both of a
+  value's class (`ClassUtil.isNonStaticInnerClass`, `AnnotatedClassResolver`) to write a
+  `List.of(..)`. A documented deviation, measured on JDK 25: `List.of(..)`'s is `static final`
+  (0x18) with one annotation there, `static` with none here; `emptyList()`'s `private static`
+  (0xa); `HashMap.keySet()`'s `final` (0x10), not static. **`%class-annotations` tests the
+  refused classes where such a class is made** (the reflection's: few), its last arm none
+  (lambdas too); else the classes answering none, as before: the library's own are each
+  collection's and iterator's implementation. Spring Boot's Worker 82,294 -> 12,213 B of that
+  function (the whole module -69,750 B, gzip -8,900); a JDK annotation's class is such a class
+  (`rontolisp.internal.JdkAnnotations`), so a program asking a JDK class's annotations takes
+  that table too (`JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`,
+  its 600 classes of none no test: 240,863 -> 240,696 B, 2026-12-14).
   **Differs from the image, measured**: a method the class overrides is the class above's
   (the image: none of the name; its call runs the override); `getMethods` and a typed
   `getMethod` leave out a registered interface's default method. The walk that does both as
@@ -3215,10 +3246,10 @@ JDK in the front end's semantics, the library and the host.
     (Byte Buddy's class file version of the running VM: `Java version property is not set`,
     `System.getProperty` answering `null`; 2026-12-01), and Byte Buddy could not make a class
     where the program runs anyway (it was refused at compile time until the inference read a
-    bound on the type called on, 2026-11-29); a `Date` written reaches `java.text.DateFormat`
-    (`.todo/k87`). `JavaTests`' code for the soft extension and `JavaLowering.softCheck` are
-    written for the library's part (the extension with the program's own AssertJ: not
-    measured).
+    bound on the type called on, 2026-11-29); a `Date` written reaches
+    `java.text.SimpleDateFormat` (`.todo/k87`). `JavaTests`' code for the soft extension and
+    `JavaLowering.softCheck` are written for the library's part (the extension with the
+    program's own AssertJ: not measured).
 - **Where the API is.** JUnit Jupiter (l93; the user's decision on the licences:
   [java-frontend-provenance.md](java-frontend-provenance.md), "A test API under its own
   names") is read from the source path as any library ("A library from the source path"):
@@ -6066,6 +6097,11 @@ rule to the member answering it.
   (`SimpleReach.out`: 0 of 334,215 misses outside), the four week rolls about 1582-1583 and
   of another year's week, a time field rolled into a skipped time from after that change, `DAY_OF_WEEK_IN_MONTH` below -306783378, a week pair outside 1 to 7. `toString` is
   `Object`'s.
+- **A locale's calendar** (2026-12-14, o34: Jackson's `StdDateFormat` makes one): `new
+  GregorianCalendar(Locale)` / `(TimeZone, Locale)` and `Calendar(TimeZone, Locale)` take
+  `WeekFields.of(locale)`'s week, in fourteen locales a JDK's; a null locale is refused
+  before the zone, a plain `NullPointerException`. `setLenient(false)` is refused (no rule).
+  `java.text.DateFormat` is the abstract class alone (`SimpleDateFormat` is `.todo/k87`'s).
 - **Left**: `ResultSet.getDate(int, Calendar)` of `jdbc-postgresql/` reads
   `calendar.getTimeZone().toZoneId()`, which the subset lacks (`.todo/l23`).
 - Pins: java-spec `a-calendar-reads-sets-and-moves-the-fields-of-an-instant-in-a-zone`

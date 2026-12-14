@@ -30,9 +30,9 @@
 
 	<dependencies>
 		<!--
-			Without what is not compiled to WebAssembly: Tomcat (the module below serves),
-			logback (Spring Boot logs through java.util.logging) and Jackson; SnakeYAML is
-			left out for its size, the configuration being application.properties.
+			Without what is not compiled to WebAssembly: Tomcat (the module below serves) and
+			logback (Spring Boot logs through java.util.logging); SnakeYAML is left out for
+			its size, the configuration being application.properties.
 		-->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -45,10 +45,6 @@
 				<exclusion>
 					<groupId>org.springframework.boot</groupId>
 					<artifactId>spring-boot-starter-logging</artifactId>
-				</exclusion>
-				<exclusion>
-					<groupId>org.springframework.boot</groupId>
-					<artifactId>spring-boot-starter-jackson</artifactId>
 				</exclusion>
 				<exclusion>
 					<groupId>org.yaml</groupId>

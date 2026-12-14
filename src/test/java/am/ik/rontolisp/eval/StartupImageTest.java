@@ -56,7 +56,8 @@ class StartupImageTest {
 	// of a map; it makes another of the class of an object it reads, a class object no
 	// start-up asked for; it writes through one of more arrays of one place than a value
 	// keeps apart, and reads the first. It holds an instance of each of more classes than
-	// one function making instances tells apart.
+	// one function making instances tells apart. It iterates an object it makes that is
+	// its own iterator, whose iterator() answers itself.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -134,6 +135,25 @@ class StartupImageTest {
 			    }
 
 			    static final Object[] LENT = { new Lent() };
+
+			    static final class Once implements Iterable<String>, java.util.Iterator<String> {
+
+			        boolean done;
+
+			        public java.util.Iterator<String> iterator() {
+			            return this;
+			        }
+
+			        public boolean hasNext() {
+			            return !done;
+			        }
+
+			        public String next() {
+			            done = true;
+			            return "once";
+			        }
+
+			    }
 
 			    static final class Box {
 
@@ -259,6 +279,9 @@ class StartupImageTest {
 			                    b9.kept };
 			            boxes[exchange.getRequestURI().getPath().length() - 1][0] = "put";
 			            out.append(b1.kept[0] != null ? through() : "");
+			            for (String each : new Once()) {
+			                out.append(each);
+			            }
 			            out.append(COUNTS).append(BY_IDENTITY.get(KEYS[0])).append(MADE.get(0).get())
 			                .append(TWICE.apply(21)).append(BUFFER).append(INTS[0]).append(LONGS[0]).append(FLAGS[0])
 			                .append(DOUBLES[0]).append(FLOATS[0]).append(BYTES[0]).append(CHARS[0])
@@ -312,11 +335,14 @@ class StartupImageTest {
 		// and a class object a run makes where the handler first asks for it is known
 		// before, so the constructor asked of it is that class's and the kept mark's is
 		// not called. A write through the one container that stands for all of a place
-		// may be into each: what reading it back from the first leads to is kept
+		// may be into each: what reading it back from the first leads to is kept. A
+		// method answering its object is no type test: the iterator it answers is
+		// iterated
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.through()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Once.next()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Gate.shut()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.held()|"))

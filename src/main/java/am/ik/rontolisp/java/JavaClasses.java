@@ -158,6 +158,43 @@ final class JavaClasses {
 	}
 
 	/**
+	 * A simple name of a library's file that nothing declares, imports by name or has in
+	 * a package the file imports on demand, where each package the file imports on demand
+	 * is a JDK's or one the source path holds: the library was compiled against a JDK and
+	 * the source path, so the name is a class of a JDK's package the library lacks,
+	 * refused as one ({@link #missing}, not {@link JavaClass#gone}). Named by its package
+	 * where the file imports one of a JDK's; by the packages it may be of where it
+	 * imports several (which holds it the library cannot tell; {@code java.lang}'s
+	 * classes are known, {@link #JAVA_LANG}). {@code null} where the file imports on
+	 * demand a package no root holds or a module, which may hold the name or not where
+	 * the program runs.
+	 */
+	private @Nullable LispReadException platformMissing(String name, int pos, Unit unit) {
+		if (!unit.source().dependency() || name.indexOf('.') >= 0 || !unit.modules().isEmpty()) {
+			return null;
+		}
+		List<String> packages = new ArrayList<>();
+		for (String onDemand : unit.onDemand()) {
+			if (!isPlatform(onDemand + "." + name)) {
+				if (this.declaredIn.computeIfAbsent(onDemand.replace('.', '/') + "/", this::declaredNames).isEmpty()) {
+					return null;
+				}
+			}
+			else if (!onDemand.equals("java.lang")) {
+				packages.add(onDemand);
+			}
+		}
+		if (packages.isEmpty()) {
+			return null;
+		}
+		if (packages.size() == 1) {
+			String qualified = packages.get(0) + "." + name;
+			return missing(unit.source(), pos, "the class " + qualified, qualified);
+		}
+		return missing(unit.source(), pos, "the class " + name + " of " + String.join(" or ", packages), name);
+	}
+
+	/**
 	 * The public classes of a JDK 25's {@code java.lang}, by simple name (asked of its
 	 * run-time image): such a name no class has is one the library lacks, refused by
 	 * name, as every file imports the package.
@@ -2767,6 +2804,10 @@ final class JavaClasses {
 		if (isPlatform(qualified)) {
 			throw missing(unit.source(), pos, "the class " + qualified, qualified);
 		}
+		LispReadException platform = unit.imports().get(name) == null ? platformMissing(name, pos, unit) : null;
+		if (platform != null) {
+			throw platform;
+		}
 		String junit = junitMissing(qualified, unit);
 		throw new NotFound(junit != null ? junit : "cannot find symbol: class " + name,
 				SourceLocation.at(unit.source().file(), pos, unit.source().text()));
@@ -2789,8 +2830,9 @@ final class JavaClasses {
 
 	/**
 	 * What is said of a simple name read as a value that is no variable: a compiler's
-	 * words, or, where the file imports a class of a JDK's packages under the name, that
-	 * the library does not have the class.
+	 * words, or, where the file imports a class of a JDK's packages under the name -- by
+	 * name, or on demand in a library's file ({@link #platformMissing}) --, that the
+	 * library does not have the class.
 	 */
 	LispReadException unknown(String name, int pos, Unit unit) {
 		Import imported = unit.imports().get(name);
@@ -2799,6 +2841,10 @@ final class JavaClasses {
 		}
 		if (imported == null && JAVA_LANG.contains(name)) {
 			return missing(unit.source(), pos, "the class java.lang." + name, "java.lang." + name);
+		}
+		LispReadException platform = imported == null ? platformMissing(name, pos, unit) : null;
+		if (platform != null) {
+			return platform;
 		}
 		String junit = imported == null ? null : junitMissing(imported.name(), unit);
 		if (junit == null && imported != null && unit.source().dependency()) {

@@ -1,0 +1,19 @@
+lenient differs: false
+first day differs: false
+minimal days differ: false
+gregorian change differs: true
+a field set: true
+UTC and GMT: false
+locale UK calendar: false
+number format copy: true
+another subclass: false
+subclass the other way: false
+hash of another subclass: true
+japanese calendar: true
+null calendar here: java.lang.NullPointerException
+null calendar there: java.lang.NullPointerException
+null number format there: false
+null number format here: java.lang.NullPointerException
+another number format, null calendar there: java.lang.NullPointerException
+equals(null): false
+no fields, equals(null): false

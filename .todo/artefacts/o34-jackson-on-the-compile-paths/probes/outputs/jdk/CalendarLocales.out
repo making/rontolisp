@@ -1,0 +1,26 @@
+en-US: made 1/1, WeekFields 1/1, getInstance java.util.GregorianCalendar 1/1 gregory
+en-GB: made 2/4, WeekFields 2/4, getInstance java.util.GregorianCalendar 2/4 gregory
+de-DE: made 2/4, WeekFields 2/4, getInstance java.util.GregorianCalendar 2/4 gregory
+fr-FR: made 2/4, WeekFields 2/4, getInstance java.util.GregorianCalendar 2/4 gregory
+ja-JP: made 1/1, WeekFields 1/1, getInstance java.util.GregorianCalendar 1/1 gregory
+und: made 1/1, WeekFields 1/1, getInstance java.util.GregorianCalendar 1/1 gregory
+en: made 1/1, WeekFields 1/1, getInstance java.util.GregorianCalendar 1/1 gregory
+en-CA: made 1/1, WeekFields 1/1, getInstance java.util.GregorianCalendar 1/1 gregory
+ar-SA: made 1/1, WeekFields 1/1, getInstance java.util.GregorianCalendar 1/1 gregory
+en-001: made 2/1, WeekFields 2/1, getInstance java.util.GregorianCalendar 2/1 gregory
+ja-JP-u-ca-japanese: made 1/1, WeekFields 1/1, getInstance java.util.JapaneseImperialCalendar 1/1 japanese
+th-TH: made 1/1, WeekFields 1/1, getInstance sun.util.BuddhistCalendar 1/1 buddhist
+en-US-u-fw-mon: made 2/1, WeekFields 2/1, getInstance java.util.GregorianCalendar 2/1 gregory
+en-US-u-rg-gbzzzz: made 2/4, WeekFields 2/4, getInstance java.util.GregorianCalendar 2/4 gregory
+zone only: 1/1 default en-US format en-US
+getInstance(zone): java.util.GregorianCalendar 1/1 UTC
+getInstance(locale): java.util.GregorianCalendar 2/4 true
+made(null zone): java.lang.NullPointerException
+made(null locale): java.lang.NullPointerException
+getInstance(null zone): java.lang.NullPointerException
+getInstance(null locale): java.lang.NullPointerException
+getInstance(null, null): java.lang.NullPointerException
+made(locale) only: 2/4
+now: true
+equals across week: false
+equals once the week is set: true

@@ -635,8 +635,9 @@ private のメンバーとパッケージのメンバーは、どのプログラ
 コンパイラが判定できる検索は、誤った答えを返す
 代わりに実行時に拒否します（`UnsupportedOperationException`）。クラスが宣言する引数なしのメソッドを
 定数の名前で探す検索と、JDK のクラスが宣言する名前でメンバーを探す検索がこれにあたります。JDK の
-パッケージにあるこのサブセット独自のクラスに修飾子やアノテーションを問い合わせた場合も、実行時に
-拒否します。プログラムが `getInterfaces` を通してだけ届くインターフェースは、
+パッケージにあるこのサブセット独自のクラスは、サブセットでの宣言に書かれた修飾子とアノテーションを
+返し、JDK のものとは異なります。`List.of(..)` のクラスは `static` でアノテーションを持たず、JDK の
+ものは `static final` でアノテーションを 1 つ持ちます。プログラムが `getInterfaces` を通してだけ届くインターフェースは、
 プログラム自身がそのクラスオブジェクトを持たないので、宣言している名前の検索（`getDeclaredMethod(name)`、
 `getDeclaredField(name)`）を拒否します。そのため、値のクラスのインターフェースをたどる
 テンプレートエンジンは、そこにある default メソッドを見つけません（jmustache でリストの
@@ -1503,7 +1504,7 @@ tz データベースのすべての地域を持ちます。`.wasm` では一つ
 **暦とゾーンの `toString` は `Object` のものです。** ハッシュコードは独自の数値で、等しい
 オブジェクトどうしで等しくなります。
 
-**次のものはありません。** 名前を示して拒否します。寛容でない暦（`setLenient`）、
+**次のものはありません。** 名前を示して拒否します。寛容でない暦（`setLenient(false)`）、
 `getActualMaximum` などの限界値、`getDisplayName` と `getDisplayNames`、週の年、
 `setGregorianChange`、`isSet`、`clear(int)`、ほかの `getInstance`、`toInstant`、
 `toZonedDateTime`。`TimeZone.getAvailableIDs`、`setDefault`、`toZoneId`、`getDisplayName`。

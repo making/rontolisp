@@ -109,7 +109,7 @@ rontolisp test --assertj-from-source-path --java-source-path src/main/java \
 例外のもの) にはフレームがありません。AssertJ が実行時に Byte Buddy のプロキシで作る
 ソフトアサーションは、実行した位置で `NoClassDefFoundError` を投げ、コンパイルはその警告を
 出します。`Date` を書く検査は
-`NoClassDefFoundError` (`java.text.DateFormat`) を投げます。
+`NoClassDefFoundError` (`java.text.SimpleDateFormat`) を投げます。
 
 終了ステータスは、全テストが通れば **0**、1 つでも失敗したとき・コンパイルが拒否されたとき・
 テストが 1 つも実行されなかったときは **1**、コマンドラインが誤っていれば **2** です。

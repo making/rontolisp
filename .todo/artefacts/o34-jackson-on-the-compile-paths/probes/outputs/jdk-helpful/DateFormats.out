@@ -1,0 +1,73 @@
+protected java.util.Calendar calendar: -
+protected java.text.NumberFormat numberFormat: -
+public static final int ERA_FIELD: 0
+public static final int YEAR_FIELD: 1
+public static final int MONTH_FIELD: 2
+public static final int DATE_FIELD: 3
+public static final int HOUR_OF_DAY1_FIELD: 4
+public static final int HOUR_OF_DAY0_FIELD: 5
+public static final int MINUTE_FIELD: 6
+public static final int SECOND_FIELD: 7
+public static final int MILLISECOND_FIELD: 8
+public static final int DAY_OF_WEEK_FIELD: 9
+public static final int DAY_OF_YEAR_FIELD: 10
+public static final int DAY_OF_WEEK_IN_MONTH_FIELD: 11
+public static final int WEEK_OF_YEAR_FIELD: 12
+public static final int WEEK_OF_MONTH_FIELD: 13
+public static final int AM_PM_FIELD: 14
+public static final int HOUR1_FIELD: 15
+public static final int HOUR0_FIELD: 16
+public static final int TIMEZONE_FIELD: 17
+public static final int FULL: 0
+public static final int LONG: 1
+public static final int MEDIUM: 2
+public static final int SHORT: 3
+public static final int DEFAULT: 2
+calendar: null
+numberFormat: null
+format(Date): D5
+format(Long): D5
+format(Integer): D6
+format(Double): D6
+format(String): java.lang.IllegalArgumentException: Cannot format given Object as a Date
+format(null): java.lang.IllegalArgumentException: Cannot format given Object as a Date
+format(Object,..): <D8 1
+parse(ok): 7
+parse(bad): java.text.ParseException: Unparseable date: "bad" offset 1
+parse(null): java.lang.NullPointerException: Cannot invoke "String.startsWith(String, int)" because "<parameter1>" is null
+parseObject(xok): 7 java.text.ParsePosition[index=3,errorIndex=-1]
+parseObject(String bad): java.text.ParseException: Format.parseObject(String) failed offset 1
+getTimeZone no calendar: java.lang.NullPointerException: Cannot invoke "java.util.Calendar.getTimeZone()" because "this.calendar" is null
+isLenient no calendar: java.lang.NullPointerException: Cannot invoke "java.util.Calendar.isLenient()" because "this.calendar" is null
+hashCode no number format: java.lang.NullPointerException: Cannot invoke "java.text.NumberFormat.hashCode()" because "this.numberFormat" is null
+equals self no fields: true
+equals other no fields: java.lang.NullPointerException: Cannot invoke "java.util.Calendar.getFirstDayOfWeek()" because "this.calendar" is null
+clone no fields: java.lang.NullPointerException: Cannot invoke "java.util.Calendar.clone()" because "this.calendar" is null
+hashCode == numberFormat's: true
+hashCode: 423132
+equals self: true
+equals same fields: true
+equals copies of the fields: true
+equals another instant: true
+equals another zone: false
+equals another number format: false
+equals a String: false
+clone class: DateFormats$Fmt
+clone calendar same: false
+clone calendar equal: true
+clone number format same: false
+clone number format equal: true
+clone equal: true
+setTimeZone, calendar's: Asia/Tokyo
+getTimeZone: Asia/Tokyo
+isLenient: true
+setLenient(false), calendar's: false
+isLenient: false
+setCalendar: true
+setCalendar(null): null
+setNumberFormat(null): null
+setTimeZone(null): null
+Exception in thread "main" java.lang.NullPointerException: Cannot invoke "java.text.NumberFormat.hashCode()" because "this.numberFormat" is null
+	at java.base/java.text.DateFormat.hashCode(DateFormat.java:835)
+	at java.base/java.lang.Object.toString(Object.java:269)
+	at DateFormats.main(DateFormats.java:140)

@@ -1937,17 +1937,26 @@ final class StartupFold {
 
 	/**
 	 * Whether a function's body tests its one parameter's type and nothing else
-	 * ({@code C%is} and its kin): a call of it is decided element by element.
+	 * ({@code C%is} and its kin): a call of it is decided element by element, a test's
+	 * answer. A body whose answer may be the parameter itself is none: a method answering
+	 * its object (an iterator's {@code iterator()} that is its own iterable) decided as a
+	 * boolean would cut what the object it answers reaches.
 	 */
 	private boolean isTypeTest(Defun defun) {
 		if (defun.params.count() != 1 || defun.params.required.size() != 1 || defun.params.rest != null
 				|| !(defun.body instanceof LispCons body) || !(body.cdr() instanceof LispNil)) {
 			return false;
 		}
-		return typeTestForm(body.car(), Set.of(defun.params.required.get(0)), 0);
+		return typeTestForm(body.car(), Set.of(defun.params.required.get(0)), Set.of(), true, 0);
 	}
 
-	private boolean typeTestForm(LispVal form, Set<String> vars, int depth) {
+	/**
+	 * Whether a form tests no more than the type of what {@code subjects} hold: the forms
+	 * {@link #isTypeTest} takes. Where its value is the answer ({@code answer}) a subject
+	 * is not one, a local bound to an answer ({@code answers}) is: {@code or}'s value is
+	 * an argument's, {@code and}'s its last's, {@code if}'s an arm's.
+	 */
+	private boolean typeTestForm(LispVal form, Set<String> subjects, Set<String> answers, boolean answer, int depth) {
 		if (depth > 64) {
 			return false;
 		}
@@ -1955,7 +1964,7 @@ final class StartupFold {
 			return true;
 		}
 		if (form instanceof LispSymbol symbol) {
-			return vars.contains(symbol.name());
+			return answers.contains(symbol.name()) || !answer && subjects.contains(symbol.name());
 		}
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)) {
 			return false;
@@ -1963,26 +1972,50 @@ final class StartupFold {
 		List<LispVal> args = cons.cdr() instanceof LispCons a ? a.toList() : List.of();
 		String op = head.name();
 		return switch (op) {
-			case "IF", "OR", "AND", "NOT", "NULL" -> args.stream().allMatch(arg -> typeTestForm(arg, vars, depth + 1));
+			case "NOT", "NULL" -> args.stream().allMatch(arg -> typeTestForm(arg, subjects, answers, false, depth + 1));
+			case "OR" -> args.stream().allMatch(arg -> typeTestForm(arg, subjects, answers, answer, depth + 1));
+			case "IF", "AND" -> {
+				for (int i = 0; i < args.size(); i++) {
+					boolean answered = answer && ("IF".equals(op) ? i > 0 : i == args.size() - 1);
+					if (!typeTestForm(args.get(i), subjects, answers, answered, depth + 1)) {
+						yield false;
+					}
+				}
+				yield true;
+			}
 			case "LET" -> {
 				if (args.size() != 2 || !(args.get(0) instanceof LispCons bindings)) {
 					yield false;
 				}
-				Set<String> inner = new HashSet<>(vars);
+				Set<String> innerSubjects = new HashSet<>(subjects);
+				Set<String> innerAnswers = new HashSet<>(answers);
 				for (LispVal b : bindings.toList()) {
 					if (!(b instanceof LispCons pair) || !(pair.car() instanceof LispSymbol v)
-							|| !(pair.cdr() instanceof LispCons init) || !typeTestForm(init.car(), vars, depth + 1)) {
+							|| !(pair.cdr() instanceof LispCons init)) {
 						yield false;
 					}
-					inner.add(v.name());
+					if (typeTestForm(init.car(), subjects, answers, true, depth + 1)) {
+						innerAnswers.add(v.name());
+						innerSubjects.remove(v.name());
+					}
+					else if (typeTestForm(init.car(), subjects, answers, false, depth + 1)) {
+						innerSubjects.add(v.name());
+						innerAnswers.remove(v.name());
+					}
+					else {
+						yield false;
+					}
 				}
-				yield typeTestForm(args.get(1), inner, depth + 1);
+				yield typeTestForm(args.get(1), innerSubjects, innerAnswers, answer, depth + 1);
 			}
-			case "%OBJ-WHICH", "%OBJ-IS" ->
-				args.size() >= 2 && args.get(0) instanceof LispSymbol s && vars.contains(s.name())
+			case "%OBJ-WHICH",
+					"%OBJ-IS" ->
+				args.size() >= 2 && args.get(0) instanceof LispSymbol s
+						&& (subjects.contains(s.name()) || answers.contains(s.name()))
 						&& args.subList(1, args.size()).stream().allMatch(LispCons.class::isInstance);
 			default -> (this.predicates.containsKey(op) || TYPE_PREDICATES.contains(op)) && args.size() == 1
-					&& args.get(0) instanceof LispSymbol s && vars.contains(s.name());
+					&& args.get(0) instanceof LispSymbol s
+					&& (subjects.contains(s.name()) || answers.contains(s.name()));
 		};
 	}
 

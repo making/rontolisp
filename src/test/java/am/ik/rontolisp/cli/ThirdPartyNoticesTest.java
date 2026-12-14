@@ -67,7 +67,7 @@ class ThirdPartyNoticesTest {
 			"library");
 
 	private static final List<String> JDK_AND_OWN_PACKAGES = List.of("java/", "javax/", "com/sun/net/httpserver/",
-			"org/xml/sax/", "rontolisp/");
+			"org/w3c/dom/", "org/xml/sax/", "rontolisp/");
 
 	@Test
 	void everyListedFileCarriesItsHeaderAndEveryHeaderIsListed() throws IOException {
