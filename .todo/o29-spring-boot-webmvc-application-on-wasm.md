@@ -46,18 +46,19 @@ AOT mode.
 - **What stopped the way**: each stop met is fixed or answered by the module's metadata (the
   probes and their record: `.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/`),
   but `Thread.getThreadGroup()`, the last line of every start that fails (o36).
+- **The build** (2026-12-14): `mvn package` 11:33 min, 6.8 GB; the work each execution
+  repeats (ten lowering passes, a second attempt of the backend) is o49.
+- **The size report**: the Worker's row, built by Maven as the README builds it
+  (`size-report/measure.sh`, daily).
 
 ## Left, in this order (each measured first)
 
-1. **The build.** `mvn package` takes some 13 minutes and 6.8 GB for the two executions,
-   each lowering the whole program again; an application's edit pays both. Each execution
-   prints 745 lines of library statements that throw where they run (o37).
-2. **The server's stop in two steps** -- stop accepting and wait, then destroy -- for Spring
-   Boot's graceful shutdown (its default: today an immediate one) and a start after a stop
-   (refused today). Its bytes in the Worker measured.
-3. **A row of the size report**: `size-report/measure.sh` compiles each Worker from its
-   sources and flags; this one needs `process-aot` first.
-4. **The first request**: the Worker's 402-450 ms against `rest-controller`'s 177-186
+1. **The server's stop in two steps** -- stop accepting and wait, then destroy -- for Spring
+   Boot's graceful shutdown (today `WebServer`'s default: an immediate one) and a start after
+   a stop (refused today). Worth it on a JDK only: a Worker or `wasmtime serve` never stops
+   the application, so measure first what a graceful stop adds to the Worker's bytes (no bean
+   definition of `process-aot`'s output names a shutdown, 2026-12-15).
+2. **The first request**: the Worker's 402-450 ms against `rest-controller`'s 177-186
    (`.kb/startup-image.md`, "The first request"; the tables' compile is o33), the
    component's 4.5-5.1 s start under `wasmtime serve` and 8.3-9.3 s at `optimize` `size`.
 
@@ -65,4 +66,5 @@ Beside this item: o28 (a proxied `@Configuration`), o31 (what reflection answere
 nothing registers), o32 (a method invoked reflectively that waits where threads take turns),
 o33 (the member tables at their first call), o36 (thread groups), o37 (the build's warnings),
 o40 (Jackson's bytes in the Worker), o46 (`application.yaml`'s Worker without its image), o47
-(the JVM backend with logback and SnakeYAML), o48 (`@ImportRuntimeHints` keeps its registrar).
+(the JVM backend with logback and SnakeYAML), o48 (`@ImportRuntimeHints` keeps its registrar),
+o49 (the build's repeated work).
