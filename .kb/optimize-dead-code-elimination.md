@@ -374,7 +374,9 @@ same); 30 builds of the Java examples -178,444 B, gzip -1,085,404 (spring-di 1,3
 same.
 The pass: 0.5 s warm (1.8 cold) over the Boot module, 0.15 over `rest-controller`'s. Under
 `wasmtime serve` the Boot component's first request is the same (`=size`, six each in turn:
-8.2-8.8 s without it, 8.4-9.0 with it).
+8.2-8.8 s without it, 8.4-9.0 with it). Deployed (`wrangler deploy`, KiB): `rest-controller`
+3,123.64 / gzip 1,139.01, hello-mvcfn-spring 2,614.57 / 961.70, the Spring Boot Worker 8,153.00
+/ 2,832.08; each public address answers as the JDK.
 
 - **An exception reaches a handler from every call and throw inside a `try_table`**: an edge to
   each catch label (resolved outside it) and to the next `try_table` out, as `WasmCarriedLocals`;
