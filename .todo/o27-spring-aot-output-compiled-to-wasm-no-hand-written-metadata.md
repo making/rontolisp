@@ -31,7 +31,7 @@ Done (2026-12-13, `.kb/java-frontend.md` "Proxies"): the list of one annotation 
 file writes has a proxy class with no entry where the program computes a list; the example's
 four `proxy` entries are gone.
 
-Left: the 1 entry `WebMvcApplication` reads, then its size.
+Left: the 1 entry `WebMvcApplication` reads, `Application`'s 13, then the size.
 
 1. **Commons Logging's `Jdk14Logger`** (1 entry): the shared repository's commons-logging
    entry, without its `latest` answer for an untested Spring version (+349 KB raw).
@@ -39,6 +39,15 @@ Left: the 1 entry `WebMvcApplication` reads, then its size.
    method): `VfsUtils`' nine names come from `loader.loadClass(constant)` locals, a class named
    by a constant, not computed; leaving such a lookup out of the census removes most of the
    declaring classes' arms.
+3. **The example's file gone** (user's question, 2026-12-14: can the metadata be Java API?):
+   `RuntimeHintsRegistrar` / `@ImportRuntimeHints` are read by the AOT engine only, and the
+   13 entries under `typeReached` `com.example.Application` belong to the main no AOT run
+   reaches, so the answer is no file, not a Java form of it. They are
+   `DispatcherServlet.getDefaultStrategies`: a properties resource of a constant name in the
+   jar, whose values are the class names instantiated. Both are constants where the program
+   is compiled, the case of the constant-name lookups above one level further (the names come
+   out of a resource, not a literal). Measure first what the lowering sees of that path; the
+   goal is the example with no `reachability-metadata.json`, as the Spring Boot example.
 
 Size, against the register route's 4,226,512: the `else` branch of the bootstrap and Spring's
 binding hints (+111 KB raw: `HttpHeaders`' 91 methods and the like). Measured 2026-12-12: the
