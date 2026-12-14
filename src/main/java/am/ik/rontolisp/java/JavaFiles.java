@@ -208,15 +208,6 @@ public interface JavaFiles {
 	}
 
 	/**
-	 * Where a root of the source path is, for the URL of a resource found under it.
-	 * @param root the root's index, in the source path's order
-	 * @return the root's absolute path, a directory's or a jar's
-	 */
-	default String libraryTop(int root) {
-		return "";
-	}
-
-	/**
 	 * A resource's name below the top of a directory, as a class loader reads it there:
 	 * its {@code .} and empty segments dropped and a {@code ..} taking the segment before
 	 * it away. A name with no {@code ..} is resolved by the file system, where a last

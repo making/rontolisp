@@ -1,6 +1,6 @@
 {
   // https://developers.cloudflare.com/workers/wrangler/configuration/
-  "name": "rontolisp-spring-boot-webmvc",
+  "name": "rontolisp-spring-boot",
   // Written by `mvn package` in ../../java/spring-boot-webmvc: the entry, the glue
   // (worker.js) and the module (worker.wasm) it imports.
   "main": "../../java/spring-boot-webmvc/target/worker/index.js",

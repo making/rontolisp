@@ -392,12 +392,18 @@ class JavaClassPathCliTest {
 				                + (loader.getResource(args.length > 9 ? "" : "local/.") != null) + " "
 				                + (loader.getResource(args.length > 9 ? "" : "fixture/app/Dsl.kt") != null) + " "
 				                + (loader.getResource(args.length > 9 ? "" : "fixture/app/kept.txt") != null));
+				        local.Words.gone(args.length > 9);
 				    }
 				}
 				""");
 		Path root = this.tempDir.resolve("src-root");
+		// a class no JVM loads, which a library's code names: its refusal the program
+		// carries to where it runs
 		Files.writeString(Files.createDirectories(root.resolve("local")).resolve("Words.java"),
-				"package local; public class Words { public static String twice(String s) { return s + s; } }");
+				"package local; public class Words { public static String twice(String s) { return s + s; }"
+						+ " public static Object gone(boolean made) { if (made) { return new Gone(); } return null; } }");
+		Files.writeString(root.resolve("local").resolve("Gone.java"),
+				"package local; public class Gone extends nowhere.Base { }");
 		Files.writeString(root.resolve("local").resolve("note.txt"), "note");
 		// fixture-app's sources jar is read; what it depends on ships none and is told,
 		// since nothing of it is reached
@@ -435,6 +441,30 @@ class JavaClassPathCliTest {
 		}
 		assertThat(module).isNotEmptyFile();
 		assertThat(this.tempDir.resolve("greets-lib")).doesNotExist();
+		// nor does it name a directory of the machine compiling it -- not where the
+		// places of its resources are (a URL is a native image's), not where a library's
+		// file is (its root's file name, its path below a directory) --, so the same
+		// sources in two places compile to the same bytes
+		Path[] modules = new Path[2];
+		String[] places = { "here", "checked-out/somewhere/else" };
+		for (int i = 0; i < places.length; i++) {
+			Path place = Files.createDirectories(this.tempDir.resolve(places[i]));
+			Files.writeString(place.resolve("Greets.java"), Files.readString(program));
+			Path local = Files.createDirectories(place.resolve("src-root/local"));
+			for (String file : List.of("Words.java", "note.txt", "Gone.java")) {
+				Files.copy(root.resolve("local").resolve(file), local.resolve(file));
+			}
+			modules[i] = place.resolve("greets.wasm");
+			try (ThreadStdio.Scope _ = ThreadStdio.err(warned)) {
+				runCli(resolver, place.resolve("Greets.java").toString(), "-o", modules[i].toString(),
+						"--java-source-path", place.resolve("src-root").toString(), "--java-source-dep",
+						"test.fixture:fixture-app:1.0");
+			}
+		}
+		String carried = Files.readString(modules[0], StandardCharsets.ISO_8859_1);
+		assertThat(carried.contains("local/Gone.java:1:")).as("the refusal's place").isTrue();
+		assertThat(carried.contains(this.tempDir.toString())).as("a directory of the machine").isFalse();
+		assertThat(modules[1]).hasSameBinaryContentAs(modules[0]);
 		assertThat(run("-jar", jar.toString())).isEqualTo("app aa false true true true false true false true\n");
 		// reflection over a library's classes is what reachability metadata declares: the
 		// root's own (META-INF/native-image), and with --java-metadata-repository the

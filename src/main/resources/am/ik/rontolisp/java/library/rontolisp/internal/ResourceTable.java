@@ -14,13 +14,14 @@ import java.util.Enumeration;
 // program's loader looks in first, a name as it is written, and those of each root of its
 // source path in order, a directory's by the name with its '.' and '..' resolved, a jar's
 // by the name as it is. The lowering writes them as one text, the tree first: for each
-// place a letter (T the tree, D a directory, J a jar), its count of files, a ';', the
-// length of its path where the program was compiled, a ';' and the path, then for each
-// file the length of its name, a ';', the name, its count of octets, a ';' and the
-// octets, one character an octet. A directory is a file whose name ends in '/' (a
-// directory's top is the empty name), its octets what it answers as a resource. A lookup walks the text: what a program carries is read
-// where it is asked, and no table is made of it. A loader's reach is how far it looks:
-// 0 nowhere, 1 the roots, 2 the tree and then the roots.
+// place holding a file a letter (T the tree, D a directory, J a jar), its count of files
+// and a ';', then for each file the length of its name, a ';', the name, its count of
+// octets, a ';' and the octets, one character an octet. Where a place is on the machine
+// that compiled the program is not written: a resource's URL is a native image's. A
+// directory is a file whose name ends in '/' (a directory's top is the empty name), its
+// octets what it answers as a resource. A lookup walks the text: what a program carries
+// is read where it is asked, and no table is made of it. A loader's reach is how far it
+// looks: 0 nowhere, 1 the roots, 2 the tree and then the roots.
 public final class ResourceTable {
 
     private static final String TABLE = table0();
@@ -52,8 +53,6 @@ public final class ResourceTable {
             int end = TABLE.indexOf(';', at + 1);
             int count = number(at + 1, end);
             at = end + 1;
-            end = TABLE.indexOf(';', at);
-            at = end + 1 + number(at, end);
             String key = name;
             if (kind == 'D') {
                 if (!resolved) {
@@ -81,7 +80,7 @@ public final class ResourceTable {
 
     public static URL findUrl(int reach, String name) {
         int[] found = new int[4];
-        return search(reach, name, 0, found) < 0 ? null : located(found, name);
+        return search(reach, name, 0, found) < 0 ? null : located(found, name, 0);
     }
 
     // the URL of every place holding the name, in the table's order
@@ -89,19 +88,16 @@ public final class ResourceTable {
         ArrayList<URL> every = new ArrayList<>();
         int[] found = new int[4];
         for (int at = search(reach, name, 0, found); at >= 0; at = search(reach, name, at, found)) {
-            every.add(located(found, name));
+            every.add(located(found, name, every.size()));
         }
         return Collections.enumeration(every);
     }
 
-    // the URL of a file found: its place's kind and path, the name as the place reads it;
-    // a directory of the tree named with its slash, a name below a directory with the
-    // slash it ends in or that a last '.' or '..' leaves
-    private static URL located(int[] found, String name) {
+    // the URL of a file found, the ordinal-th place holding the name: the name as the
+    // place reads it, a directory of the tree named with its slash, a name below a
+    // directory with the slash it ends in or that a last '.' or '..' leaves
+    private static URL located(int[] found, String name, int ordinal) {
         char kind = TABLE.charAt(found[0]);
-        int end = TABLE.indexOf(';', found[0] + 1);
-        int length = TABLE.indexOf(';', end + 1);
-        String place = TABLE.substring(length + 1, length + 1 + number(end + 1, length));
         String named = name;
         if (kind == 'D') {
             named = below(name);
@@ -115,7 +111,7 @@ public final class ResourceTable {
         else if (kind == 'T' && found[3] == 1 && !name.endsWith("/")) {
             named = name + "/";
         }
-        return located0(kind == 'T' ? 0 : kind == 'D' ? 1 : 2, place, named, TABLE.substring(found[1], found[2]));
+        return located0(named, ordinal, found[3] == 1, TABLE.substring(found[1], found[2]));
     }
 
     // whether a name of the table is the one asked: the name itself, or a directory's,
@@ -141,8 +137,6 @@ public final class ResourceTable {
             int end = TABLE.indexOf(';', at + 1);
             int count = number(at + 1, end);
             at = end + 1;
-            end = TABLE.indexOf(';', at);
-            at = end + 1 + number(at, end);
             String key = name;
             if (kind == 'D') {
                 if (!resolved) {
@@ -220,5 +214,5 @@ public final class ResourceTable {
     private static native String table0();
 
     // java.net.URL's maker of a resource's URL
-    private static native URL located0(int kind, String place, String name, String octets);
+    private static native URL located0(String name, int ordinal, boolean directory, String octets);
 }

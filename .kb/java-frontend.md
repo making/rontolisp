@@ -618,32 +618,60 @@ top, whose directory rule then answers (`../top.txt` found).
 - **The JDK leg's default locale is `en_US`**: `JavaSpecE2eTest.runOnJdk` passes
   `-Duser.language=en -Duser.country=US`, the subset's `Locale.getDefault()`, so a line
   reaching the default locale (a bundle's fallback) is not the host's.
-- **URLs**, read off JDK 25.0.5's launcher: the
-  authority `""` (printed `file:/..`), a jar's `null`, the port -1. The escapes differ by
-  place (every ASCII character probed): the tree escapes space `" # % < > ? [ \ ] ^ `` ` ``
-  `{ | }` and past ASCII its UTF-8, in capitals; a class path root `;` and `=` too, in small
-  letters, and past U+FFFF each surrogate's three octets (U+1F600 `%ed%a0%bd%ed%b8%80`).
-  Not carried over: a class path root finds no name holding `:`, the subset's does.
+- **A resource's URL is a native image's** (decided 2026-12-14): `resource:/` and the path the
+  launcher's URL ends with (below the tree's or a directory root's top, a jar's entry; a tree
+  directory with its slash, a directory root's name resolved), not escaped; host and
+  authority `null`, the port -1; `getResources`' i-th place after the first `#i`; a
+  connection's length the octets, -1 for a directory. Read off native-image 25.0.5.1 against
+  JDK 25.0.5.1's `java -cp` (probes and their output:
+  `.todo/artefacts/o13-a-module-carries-no-path-of-the-build-machine/probes/native-image/`).
+  **Why**: the launcher's `file:` / `jar:file:` name where the file is on the compiling
+  machine, which a module carries wherever it runs -- the user's home and name in a deployed
+  Worker, and other bytes from another checkout or local repository. A native image is the
+  Java built in one place and run in another, and Spring runs there: what it does with a URL
+  that is no `file:` is the connection's length, then the stream
+  (`AbstractFileResolvingResource.exists` / `isReadable`, spring-core 7.1.0), never a file.
+  Rejected: the launcher's form with a path made up, which no JDK answers; a prefix map,
+  whose URL still names a directory no machine has. The JDK leg's lines differ (`image:` of
+  `a-program-uses-a-library-read-as-source-from-its-source-path`). Not carried over: a
+  native image reads a URL made again from its text (here nothing, below), its `toURI` of a
+  name with a space answers (here `URISyntaxException`), and it does not find a name
+  holding `#`. native-image 25.0.5.1 stops its build on a resource name past U+FFFF.
   - **The URL carries the octets** (`URL.located`); any other URL reads nothing, one made
     again from a resource's text included -- a table of URLs to octets would carry every
-    constant read twice for a round trip a program rarely makes. The places' paths and the
-    URLs' walk come only with a URL of a computed name (one walk for both: a program
-    reading a computed name 47,499 -> 50,600 B).
+    constant read twice for a round trip a program rarely makes. The URLs' walk comes only
+    with a URL of a computed name.
   - **`java.net.URL`**: the API documentation and 98 probe lines (corpus
     `a-url-is-cut-into-its-parts-as-a-jdk-cuts-it`) -- a JDK 25's protocols (`file ftp http
-    https jar jmod jrt mailto`), refusals and parts; `equals` / `sameFile` compare the
+    https jar jmod jrt mailto`) and a native image's `resource`, refusals and parts; `equals` / `sameFile` compare the
     host's text ignoring case, not the user; `hashCode` our own; `URI.toURL` of a relative
     URI `URI is not absolute`. The checks are ASCII: `Character.isLetter` /
     `toLowerCase` pull the Unicode tables, 56 KB of wasm for a program asking one
     resource's URL.
-  - **Trap: a module's bytes name where it was compiled** (measured 2026-12-13, o13): the
-    table's places, the files a constant name finds and the messages of the statements
-    that throw where they run hold the roots' absolute paths -- the Spring Boot example's
-    Worker 64 of them (5,413 B of directories), `rest-controller`'s `WebMvcApplication`
-    Worker 27 (1,978 B). The example built again with 37 of the Worker's paths 14
-    characters longer (the jars found in another local repository): the Worker +342 B,
-    the component +848 B. A size compared across machines or local repositories differs
-    by that much before anything else does.
+  - **A module names no directory of the machine compiling it** (2026-12-14): no place's
+    path in the table (the run time's `ResourceTable` walks kinds and files alone; a place
+    holding none is not written), none in a URL, and a library's file is named in a
+    position by its path below its directory root or after its jar's file name and `!/`
+    (`SourceLanguage.javaFiles`), so a deferred refusal's message (`<jar>!/<entry>:<line>:<col>`)
+    names none either. Before, the Spring Boot example's Worker held 56 absolute paths
+    (10,857 B with what followed them), its component 86, `rest-controller`'s
+    `WebMvcApplication` Worker 22, `rest-controller`'s 15, `hello-mvcfn-spring`'s 12; after,
+    none, and two checkouts in two directories, with their SNAPSHOTs in two local
+    repositories and `SOURCE_DATE_EPOCH` set, compile every Java Worker below and the Spring
+    Boot example's Worker and component byte-identical. Raw / gzip -9, before -> after:
+    Spring Boot Worker 6,128,889 / 2,209,294 -> 6,118,723 / 2,206,164, its component
+    19,726,022 / 4,280,198 -> 19,714,620 / 4,279,033, `WebMvcApplication` 4,006,310 /
+    1,500,754 -> 4,003,250 / 1,499,380, `rest-controller` 3,239,163 / 1,229,580 -> 3,236,993
+    / 1,228,856, `hello-mvcfn-spring` 2,969,216 / 1,122,841 -> 2,966,279 / 1,121,508,
+    `uploads-one-source` 374,375 / 155,657 -> 374,233 / 155,610, `hello-mvcfn-one-source`
+    310,750 / 126,610 -> 310,693 / 126,564, `hello-servlet-one-source` 255,407 / 106,310 ->
+    255,358 / 106,296 (the URL's escapes gone), `hello-java` the same bytes;
+    `hello-session-one-source` 300,374 / 124,726 -> 300,297 / 124,840, raw smaller, gzip
+    +114. Pinned by `JavaClassPathCliTest#aJavaProgramCompilesItsLibrariesFromTheSourcePath`
+    (two places, one module, no directory of the test's in it). Trap: `examples/java/shop`
+    reaches no `URL` (no string of it in the module), yet `URL.java`'s change alone (bisected)
+    reorders one function's dispatch, 208 B in place, same size and output; a Lisp program,
+    `hello-java` and `http/Server.java` the same bytes.
 - **A member class as a bundle** (`app.Outer$Texts`), probed: a public static one with a
   public constructor of no parameters; a non-public or inner one skipped, `app.Outer.Texts`
   none.

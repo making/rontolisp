@@ -3030,15 +3030,14 @@ final class JavaClasses {
 	}
 
 	/**
-	 * A resource found, with where it was found, for its URL.
+	 * A resource found, with its name in the place found, for its URL.
 	 *
-	 * @param kind 0 the source tree, 1 a directory of the source path, 2 a jar
-	 * @param place the absolute path of the tree's top or of the root
-	 * @param name the name below it: as asked in the tree and a jar, resolved in a
-	 * directory
+	 * @param name the name below the place's top: as asked in the tree and a jar,
+	 * resolved in a directory
+	 * @param directory whether it is a directory, whose octets are its listing
 	 * @param octets its octets
 	 */
-	record Located(int kind, String place, String name, byte[] octets) {
+	record Located(String name, boolean directory, byte[] octets) {
 	}
 
 	/** Where the top of the program's source tree is, or the empty string for none. */
@@ -3107,13 +3106,14 @@ final class JavaClasses {
 		byte[] own = tree ? treeResource(name) : null;
 		if (own != null) {
 			// the tree's directory is named with its slash
-			found.add(new Located(0, treeTop(),
-					this.treeDirectories.contains(name) && !name.endsWith("/") ? name + "/" : name, own));
+			boolean directory = this.treeDirectories.contains(name);
+			found.add(new Located(directory && !name.endsWith("/") ? name + "/" : name, directory || name.endsWith("/"),
+					own));
 		}
 		// after a place's own file, the index of its annotated classes
 		Indexed index = indexed(name);
 		if (tree && index != null && !index.tree().isEmpty()) {
-			found.add(new Located(0, treeTop(), name, index(index.tree())));
+			found.add(new Located(name, false, index(index.tree())));
 		}
 		for (int root = 0; root < this.files.libraryRoots() && !(first && !found.isEmpty()); root++) {
 			Located located = this.files.libraryArchive(root) ? inArchive(root, name) : inDirectory(root, name);
@@ -3121,8 +3121,7 @@ final class JavaClasses {
 				found.add(located);
 			}
 			if (index != null && !index.roots().get(root).isEmpty()) {
-				found.add(new Located(this.files.libraryArchive(root) ? 2 : 1, this.files.libraryTop(root), name,
-						index(index.roots().get(root))));
+				found.add(new Located(name, false, index(index.roots().get(root))));
 			}
 		}
 		return List.copyOf(first && found.size() > 1 ? found.subList(0, 1) : found);
@@ -3137,10 +3136,11 @@ final class JavaClasses {
 			return null;
 		}
 		byte[] octets = name.endsWith("/") ? null : this.files.libraryResource(root, name);
-		if (octets == null && this.files.libraryEntry(root, name.endsWith("/") ? name : name + "/")) {
-			octets = new byte[0];
+		if (octets != null) {
+			return new Located(name, false, octets);
 		}
-		return octets == null ? null : new Located(2, this.files.libraryTop(root), name, octets);
+		return this.files.libraryEntry(root, name.endsWith("/") ? name : name + "/")
+				? new Located(name, true, new byte[0]) : null;
 	}
 
 	/**
@@ -3163,11 +3163,11 @@ final class JavaClasses {
 		String named = !key.isEmpty() && (name.endsWith("/") || name.endsWith("/.") || name.endsWith("/..")) ? key + "/"
 				: key;
 		byte[] octets = key.isEmpty() || directory ? null : this.files.libraryResource(root, key);
-		if (octets == null) {
-			List<String> entries = this.files.libraryListing(root, key.isEmpty() ? "" : key + "/");
-			octets = entries == null ? null : listing(entries);
+		if (octets != null) {
+			return new Located(named, false, octets);
 		}
-		return octets == null ? null : new Located(1, this.files.libraryTop(root), named, octets);
+		List<String> entries = this.files.libraryListing(root, key.isEmpty() ? "" : key + "/");
+		return entries == null ? null : new Located(named, true, listing(entries));
 	}
 
 	/** The resources looked for, by name: a pass lowered again asks again. */
@@ -3289,16 +3289,16 @@ final class JavaClasses {
 				JavaResourceTable.Directories answers = !directories ? null : archive
 						? (path, entries) -> !path.isEmpty() && this.files.libraryEntry(root, path) ? new byte[0] : null
 						: (path, entries) -> listing(entries);
-				this.carried.select(root, archive ? 'J' : 'D', this.files.libraryTop(root),
-						path -> this.files.libraryListing(root, path), path -> this.files.libraryResource(root, path),
-						archive ? written : resolved, answers, "the source path");
+				this.carried.select(root, archive ? 'J' : 'D', path -> this.files.libraryListing(root, path),
+						path -> this.files.libraryResource(root, path), archive ? written : resolved, answers,
+						"the source path");
 			}
 			this.selections.add("R " + selection);
 			changed();
 		}
 		if (tree && !this.selections.contains("T " + selection)) {
 			String entry = this.entry;
-			this.carried.select(-1, 'T', treeTop(),
+			this.carried.select(-1, 'T',
 					path -> entry == null ? this.files.treeListing(path)
 							: this.files.findListing(entry, this.root + path),
 					this::treeResource, written,
@@ -3309,22 +3309,9 @@ final class JavaClasses {
 		}
 	}
 
-	/**
-	 * Notes a URL asked of a name computed where the program runs: the table then names
-	 * where each place is, which a program reading only streams does without.
-	 */
-	void carryPlaces() {
-		if (!this.placesCarried) {
-			this.placesCarried = true;
-			changed();
-		}
-	}
-
-	private boolean placesCarried;
-
 	/** The table of what is carried, as the library reads it: empty when nothing is. */
 	String carriedTable() {
-		return this.carried.text(this.placesCarried);
+		return this.carried.text();
 	}
 
 	/**

@@ -14,9 +14,9 @@ import rontolisp.internal.Resources;
 // A locator: a protocol of the ones a JDK 25 knows, an authority (its user, host and
 // port), a path, a query and a fragment, read and refused as a JDK's answers show
 // (.kb/java-frontend.md, "Resources"). A URL a class or a loader answers for a
-// resource names the file where the program was compiled -- file: for the source tree
-// and a directory of the source path, jar:file: for a jar -- and holds the octets the
-// program carries, which openStream reads; any other URL has nothing to read here.
+// resource is a native image's, resource:/ and its name, which says nothing of the
+// machine that compiled the program, and holds the octets the program carries, which
+// openStream reads; any other URL has nothing to read here.
 public final class URL implements java.io.Serializable {
 
     private final String protocol;
@@ -37,6 +37,9 @@ public final class URL implements java.io.Serializable {
 
     // the resource's octets, one character an octet, or null for a URL naming none
     private final String octets;
+
+    // whether the resource is a directory, whose octets are its listing
+    private final boolean directory;
 
     public URL(String spec) throws MalformedURLException {
         if (spec == null) {
@@ -154,6 +157,7 @@ public final class URL implements java.io.Serializable {
         this.query = question < 0 ? null : rest.substring(question + 1);
         this.ref = fragment;
         this.octets = null;
+        this.directory = false;
     }
 
     public URL(String protocol, String host, int port, String file) throws MalformedURLException {
@@ -175,22 +179,24 @@ public final class URL implements java.io.Serializable {
         this.query = question < 0 ? null : rest.substring(question + 1);
         this.ref = hash < 0 ? null : file.substring(hash + 1);
         this.octets = null;
+        this.directory = false;
     }
 
     public URL(String protocol, String host, String file) throws MalformedURLException {
         this(protocol, host, -1, file);
     }
 
-    private URL(String protocol, String authority, String path, String octets) {
-        this.protocol = protocol;
-        this.host = "";
+    private URL(String path, String ref, boolean directory, String octets) {
+        this.protocol = "resource";
+        this.host = null;
         this.port = -1;
-        this.authority = authority;
+        this.authority = null;
         this.userInfo = null;
         this.path = path;
         this.query = null;
-        this.ref = null;
+        this.ref = ref;
         this.octets = octets;
+        this.directory = directory;
     }
 
     // a protocol's name: a letter, then letters, digits, '+', '-' and '.'
@@ -220,10 +226,10 @@ public final class URL implements java.io.Serializable {
         return out.toString();
     }
 
-    // the protocols a JDK 25 has a handler for
+    // the protocols a JDK 25 has a handler for, and a native image's of its resources
     private static void known(String protocol) throws MalformedURLException {
         switch (protocol) {
-            case "file", "ftp", "http", "https", "jar", "jmod", "jrt", "mailto" -> {
+            case "file", "ftp", "http", "https", "jar", "jmod", "jrt", "mailto", "resource" -> {
             }
             default -> throw new MalformedURLException("unknown protocol: " + protocol);
         }
@@ -263,12 +269,11 @@ public final class URL implements java.io.Serializable {
         return new MalformedURLException("Error at index " + index + " in: \"" + text + "\"");
     }
 
-    // what the lowering makes of a resource found: a URL of where it was compiled, in
-    // the source tree (kind 0), a directory of the source path (1) or a jar (2), its
-    // path written as a source launcher's loaders write it, and its octets
-    static URL located(int kind, String place, String name, String octets) {
-        return kind == 2 ? new URL("jar", null, "file:" + escaped(place, true) + "!/" + escaped(name, true), octets)
-                : new URL("file", "", escaped(place + "/" + name, kind == 1), octets);
+    // what the lowering makes of a resource found: a native image's URL, resource:/ and
+    // the name as the launcher's URL ends with it, not escaped; where more places than
+    // one hold the name, the ordinal-th after the first is told by the fragment
+    static URL located(String name, int ordinal, boolean directory, String octets) {
+        return new URL("/" + name, ordinal == 0 ? null : String.valueOf(ordinal), directory, octets);
     }
 
     // the URLs of a resource every place holds, for getResources
@@ -283,54 +288,6 @@ public final class URL implements java.io.Serializable {
 
     static Enumeration<URL> listed(ArrayList<URL> urls) {
         return Collections.enumeration(urls);
-    }
-
-    // a path with the characters a URL cannot hold escaped: the source tree's in
-    // capitals, by each character's UTF-8; a class path's in small letters, ';' and '='
-    // too, and a character past the first 65536 as its two surrogates' three octets each
-    private static String escaped(String path, boolean classPath) {
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < path.length(); i++) {
-            int c = path.charAt(i);
-            if (c < 0x80) {
-                if (c <= ' ' || c == 0x7f || "\"#%<>?[\\]^`{|}".indexOf(c) >= 0
-                        || (classPath && (c == ';' || c == '='))) {
-                    octet(out, c, classPath);
-                }
-                else {
-                    out.append((char) c);
-                }
-            }
-            else if (classPath && c > 0xffff) {
-                utf8(out, 0xd800 + ((c - 0x10000) >> 10), true);
-                utf8(out, 0xdc00 + ((c - 0x10000) & 0x3ff), true);
-            }
-            else {
-                utf8(out, c, classPath);
-            }
-        }
-        return out.toString();
-    }
-
-    private static void utf8(StringBuilder out, int c, boolean small) {
-        if (c < 0x800) {
-            octet(out, 0xc0 | (c >> 6), small);
-        }
-        else if (c < 0x10000) {
-            octet(out, 0xe0 | (c >> 12), small);
-            octet(out, 0x80 | ((c >> 6) & 0x3f), small);
-        }
-        else {
-            octet(out, 0xf0 | (c >> 18), small);
-            octet(out, 0x80 | ((c >> 12) & 0x3f), small);
-            octet(out, 0x80 | ((c >> 6) & 0x3f), small);
-        }
-        octet(out, 0x80 | (c & 0x3f), small);
-    }
-
-    private static void octet(StringBuilder out, int octet, boolean small) {
-        String digits = small ? "0123456789abcdef" : "0123456789ABCDEF";
-        out.append('%').append(digits.charAt(octet >> 4)).append(digits.charAt(octet & 0xf));
     }
 
     public String getProtocol() {
@@ -393,6 +350,12 @@ public final class URL implements java.io.Serializable {
     // a connection reading what openStream reads
     public URLConnection openConnection() throws IOException {
         return new URLConnection.Carried(this);
+    }
+
+    // the count of octets a connection reads: -1 for a directory, as a native image's, and
+    // for a URL naming no resource
+    long length() {
+        return octets == null || directory ? -1 : octets.length();
     }
 
     public boolean sameFile(URL other) {

@@ -463,7 +463,10 @@ against 358,934 B (143,990).
 The program sees one thing of it: **the clock its start-up reads is the compiling
 machine's**, at one reading. A time the start-up kept or logged is the compilation's, a
 time read after it, where the module runs, is later; and two compilations of such a
-program are not one module byte for byte.
+program are not one module byte for byte -- unless `SOURCE_DATE_EPOCH` is set, the
+[reproducible builds](https://reproducible-builds.org/specs/source-date-epoch/) convention:
+a count of seconds since the epoch, which the start-up then reads as its clock (a value that
+is no such count fails the compilation).
 
 The start-up has there what a `--no-wasi` module has as it starts -- no environment
 variable, no argument, no working directory, and no file where it asks whether one is

@@ -400,12 +400,20 @@ public enum SourceLanguage {
 		};
 	}
 
+	/** A jar's file name: its path's last segment. */
+	private static String archiveName(String archive) {
+		return archive.substring(Math.max(archive.lastIndexOf('/'), archive.lastIndexOf('\\')) + 1);
+	}
+
 	/**
 	 * The files of a Java program, through a loader: those of its source tree by a path
 	 * relative to the starting file's directory ({@link SourceLoader#resolve}), or below
 	 * the tree the standards name for a program read from no file, and those of the
 	 * libraries it uses under the roots of its source path, a directory or a jar each,
-	 * the first root that has the file. A jar's entries are listed once a read.
+	 * the first root that has the file. A jar's entries are listed once a read. A file of
+	 * a root is known by its path below the root, a jar's after the jar's file name and
+	 * {@code !/} ({@code geo-sources.jar!/geo/Table.java}): what names a library's file
+	 * in a compiled program's messages names no directory of the machine compiling it.
 	 * @param loader the loader, or {@code null} for none
 	 * @param standards the roots of the program's source path, in order, and the tree of
 	 * a program read from no file
@@ -448,10 +456,9 @@ public enum SourceLanguage {
 			public JavaFiles.@Nullable Source library(String path) {
 				for (String root : sourcePath) {
 					if (loader.isDirectory(root)) {
-						String resolved = SourceLoader.resolve(root, path);
-						String text = text(loader, resolved);
+						String text = text(loader, SourceLoader.resolve(root, path));
 						if (text != null) {
-							return new JavaFiles.Source(resolved, text);
+							return new JavaFiles.Source(path, text);
 						}
 						continue;
 					}
@@ -464,7 +471,7 @@ public enum SourceLanguage {
 								text = loader.loadArchiveEntry(root, path);
 								texts.put(path, text);
 							}
-							return new JavaFiles.Source(root + "!/" + path, text);
+							return new JavaFiles.Source(archiveName(root) + "!/" + path, text);
 						}
 						catch (IOException ex) {
 							// an entry that cannot be read is no file of the root
@@ -483,10 +490,9 @@ public enum SourceLanguage {
 						for (String name : listed == null ? List.<String>of() : listed) {
 							String path = directory + name;
 							if (name.endsWith(".java") && !files.containsKey(path)) {
-								String resolved = SourceLoader.resolve(root, path);
-								String text = text(loader, resolved);
+								String text = text(loader, SourceLoader.resolve(root, path));
 								if (text != null) {
-									files.put(path, new JavaFiles.Source(resolved, text));
+									files.put(path, new JavaFiles.Source(path, text));
 								}
 							}
 						}
@@ -508,7 +514,7 @@ public enum SourceLanguage {
 					for (String path : paths) {
 						String text = texts.get(path);
 						if (text != null) {
-							files.put(path, new JavaFiles.Source(root + "!/" + path, text));
+							files.put(path, new JavaFiles.Source(archiveName(root) + "!/" + path, text));
 						}
 					}
 				}
@@ -646,11 +652,6 @@ public enum SourceLanguage {
 				String top = from == null ? sourceTree
 						: SourceLoader.resolve(SourceLoader.parentDir(from), root.isEmpty() ? "." : root);
 				return top == null ? null : absolute(top);
-			}
-
-			@Override
-			public String libraryTop(int root) {
-				return absolute(sourcePath.get(root));
 			}
 
 			@Override

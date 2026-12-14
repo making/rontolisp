@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 /**
@@ -378,6 +379,12 @@ class StartupImageTest {
 		assertThat(made.evaluate(outcome.program(), outcome.program().size() - 1)).isNull();
 		assertThat(made.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
 				seconds -> assertThat(seconds.value()).isBetween(before, after));
+		// SOURCE_DATE_EPOCH, where it is set, is the build's clock, so two builds are one
+		// module; a value that is no count of seconds fails the build
+		assertThat(StartupImage.buildClockMillis("1700000000", 5)).isEqualTo(1_700_000_000_000L);
+		assertThat(StartupImage.buildClockMillis(null, 5)).isEqualTo(5);
+		assertThatThrownBy(() -> StartupImage.buildClockMillis("-1", 5)).isInstanceOf(IllegalArgumentException.class)
+			.hasMessage("SOURCE_DATE_EPOCH is no count of seconds since the epoch: -1");
 		// a start-up registering something for the program's end has another entry form,
 		// and what it registered does not run while the program serves; one asking
 		// whether a file is there, or for the working directory, is answered what its

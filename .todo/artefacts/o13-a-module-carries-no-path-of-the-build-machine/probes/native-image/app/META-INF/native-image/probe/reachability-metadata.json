@@ -1,0 +1,10 @@
+{
+  "resources": [
+    { "glob": "data.txt" },
+    { "glob": "sub/**" },
+    { "glob": "sub" },
+    { "glob": "geo/**" },
+    { "glob": "geo" },
+    { "glob": "META-INF/MANIFEST.MF" }
+  ]
+}

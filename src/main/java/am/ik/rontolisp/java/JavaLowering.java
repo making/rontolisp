@@ -10822,9 +10822,6 @@ final class JavaLowering implements JavaEmitter.Context {
 				new Affixes(prefix.isEmpty() ? "" : prefix.startsWith("/") ? prefix.substring(1) : directory + prefix,
 						bound.suffix()),
 				pos);
-		if (url) {
-			this.classes.carryPlaces();
-		}
 		return new Answer((url ? "url beside " : "stream beside ") + (program ? "program " : "system ") + directory,
 				library(RESOURCE_TABLE, url ? "besideUrl" : "beside",
 						List.of(integer(program ? 2 : 1), string(directory), name)));
@@ -11260,12 +11257,16 @@ final class JavaLowering implements JavaEmitter.Context {
 			return NIL;
 		}
 		List<JavaClasses.Located> found = this.classes.located(name, program, true);
-		return found.isEmpty() ? NIL : url(found.get(0));
+		return found.isEmpty() ? NIL : url(found.get(0), 0);
 	}
 
-	/** A new URL of a resource found, which holds its octets. */
-	private LispVal url(JavaClasses.Located found) {
-		return library(URL, "located", List.of(integer(found.kind()), string(found.place()), string(found.name()),
+	/**
+	 * A new URL of a resource found, which holds its octets: a native image's, which
+	 * names no place of the machine compiling the program.
+	 * @param ordinal how many places holding the name come before it
+	 */
+	private LispVal url(JavaClasses.Located found, int ordinal) {
+		return library(URL, "located", List.of(string(found.name()), integer(ordinal), found.directory() ? T : NIL,
 				string(octets(found.octets()))));
 	}
 
@@ -11276,8 +11277,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	private LispVal urls(String name, boolean program) {
 		LispVal list = library(URL, "none", List.of());
 		if (!name.startsWith("/")) {
-			for (JavaClasses.Located found : this.classes.located(name, program, false)) {
-				list = library(URL, "more", List.of(list, url(found)));
+			List<JavaClasses.Located> found = this.classes.located(name, program, false);
+			for (int i = 0; i < found.size(); i++) {
+				list = library(URL, "more", List.of(list, url(found.get(i), i)));
 			}
 		}
 		return list;
@@ -11423,9 +11425,6 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!(argument.constant() instanceof String name)) {
 			LispVal named = dereferenced(argument.form());
 			carries(call.receiver() != null, affixes(argument), call.pos());
-			if (kind != 0) {
-				this.classes.carryPlaces();
-			}
 			return library(RESOURCE_TABLE, kind == 0 ? "find" : kind == 1 ? "findUrl" : "findAll",
 					List.of(call.receiver() == null ? integer(1) : library(CLASS_LOADER, "reach", List.of(call.self())),
 							named));

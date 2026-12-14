@@ -1,0 +1,6 @@
+{
+  "resources": [
+    { "glob": "esc/**" },
+    { "glob": "esc" }
+  ]
+}

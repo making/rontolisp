@@ -417,6 +417,31 @@ public final class StartupImage {
 	private record Pair(LispVal source, LispVal resolved) {
 	}
 
+	/**
+	 * The clock of the build, in epoch milliseconds: the time {@code SOURCE_DATE_EPOCH}
+	 * names, the convention of reproducible builds (a count of seconds since the epoch,
+	 * {@code https://reproducible-builds.org/specs/source-date-epoch/}), where it is set,
+	 * else the machine's.
+	 * @param epoch the variable's value, or {@code null} where it is not set
+	 * @param machine the machine's clock
+	 * @return the milliseconds
+	 * @throws IllegalArgumentException where the value is no count of seconds, which the
+	 * convention asks a build to fail on
+	 */
+	static long buildClockMillis(@Nullable String epoch, long machine) {
+		if (epoch == null || epoch.isEmpty()) {
+			return machine;
+		}
+		boolean digits = epoch.length() <= 15;
+		for (int i = 0; digits && i < epoch.length(); i++) {
+			digits = epoch.charAt(i) >= '0' && epoch.charAt(i) <= '9';
+		}
+		if (!digits) {
+			throw new IllegalArgumentException("SOURCE_DATE_EPOCH is no count of seconds since the epoch: " + epoch);
+		}
+		return Long.parseLong(epoch) * 1000L;
+	}
+
 	/** The interpreter running the start-up, with the module's answers. */
 	static final class Run {
 
@@ -471,8 +496,10 @@ public final class StartupImage {
 			answer(LispNames.FILE_STAT_INTERNAL, new LispInteger(1));
 			// Its clock is the epoch nanoseconds its host set before the start-up, which
 			// moves only when the host moves it: here the build machine's, at one reading
-			// for the whole run, and a later reading where the module runs is later.
-			LispInteger now = new LispInteger(System.currentTimeMillis() * 1_000_000L);
+			// for the whole run, and a later reading where the module runs is later --
+			// or the time SOURCE_DATE_EPOCH names, which makes two builds one module.
+			LispInteger now = new LispInteger(
+					buildClockMillis(System.getenv("SOURCE_DATE_EPOCH"), System.currentTimeMillis()) * 1_000_000L);
 			answer(LispNames.NANO_TIME, now);
 			answer(LispNames.UNIX_NANO_TIME, now);
 			for (String name : this.global.boundNames()) {

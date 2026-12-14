@@ -52,6 +52,15 @@ public abstract class URLConnection {
         defaultUseCaches = defaultusecaches;
     }
 
+    public long getContentLengthLong() {
+        return -1;
+    }
+
+    public int getContentLength() {
+        long length = getContentLengthLong();
+        return length > Integer.MAX_VALUE ? -1 : (int) length;
+    }
+
     public String toString() {
         return getClass().getName() + ":" + url;
     }
@@ -70,6 +79,10 @@ public abstract class URLConnection {
         public InputStream getInputStream() throws IOException {
             connect();
             return url.openStream();
+        }
+
+        public long getContentLengthLong() {
+            return url.length();
         }
     }
 }

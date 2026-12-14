@@ -71,7 +71,10 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `%unix-nano-time` answer one reading of its epoch clock for the whole run -- the `--no-wasi`
   clock is the epoch nanoseconds its host set before the call and does not move inside
   `_initialize` -- so a later reading where the module runs is later. **Trap**: the image holds
-  that time (the start-up's log lines), so two builds of one program are not one module.
+  that time (the start-up's log lines), so two builds of one program are not one module --
+  unless `SOURCE_DATE_EPOCH` is set (the reproducible-builds convention, whole seconds; any
+  other value fails the build: `StartupImage.buildClockMillis`, pinned in `StartupImageTest`'s
+  clock test), which is then the reading.
 - **Entropy ends the run for good** (every instance would draw one sequence): `random`,
   `make-random-state`, `%random-byte` are not listed. **An unseeded `java.util.Random` ends it
   too** though it reads only the clock (`java/util/Random.java` seeds from it): the run wraps

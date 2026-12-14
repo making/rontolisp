@@ -1,0 +1,52 @@
+== JDK
+data.txt: jar:file:<W>/app.jar!/data.txt | protocol=jar host=[] authority=[null] port=-1 path=file:<W>/app.jar!/data.txt file=file:<W>/app.jar!/data.txt ref=null query=null uri=jar:file:<W>/app.jar!/data.txt uriPath=null opaque=true read=data\n conn=sun.net.www.protocol.jar.JarURLConnection len=5
+sub/deep.txt: jar:file:<W>/app.jar!/sub/deep.txt | protocol=jar host=[] authority=[null] port=-1 path=file:<W>/app.jar!/sub/deep.txt file=file:<W>/app.jar!/sub/deep.txt ref=null query=null uri=jar:file:<W>/app.jar!/sub/deep.txt uriPath=null opaque=true read=deep\n conn=sun.net.www.protocol.jar.JarURLConnection len=5
+sub: jar:file:<W>/app.jar!/sub | protocol=jar host=[] authority=[null] port=-1 path=file:<W>/app.jar!/sub file=file:<W>/app.jar!/sub ref=null query=null uri=jar:file:<W>/app.jar!/sub uriPath=null opaque=true read= conn=sun.net.www.protocol.jar.JarURLConnection len=0
+sub/: jar:file:<W>/app.jar!/sub/ | protocol=jar host=[] authority=[null] port=-1 path=file:<W>/app.jar!/sub/ file=file:<W>/app.jar!/sub/ ref=null query=null uri=jar:file:<W>/app.jar!/sub/ uriPath=null opaque=true read= conn=sun.net.www.protocol.jar.JarURLConnection len=0
+geo/note.txt: jar:file:<W>/lib.jar!/geo/note.txt | protocol=jar host=[] authority=[null] port=-1 path=file:<W>/lib.jar!/geo/note.txt file=file:<W>/lib.jar!/geo/note.txt ref=null query=null uri=jar:file:<W>/lib.jar!/geo/note.txt uriPath=null opaque=true read=note\n conn=sun.net.www.protocol.jar.JarURLConnection len=5
+geo: jar:file:<W>/lib.jar!/geo | protocol=jar host=[] authority=[null] port=-1 path=file:<W>/lib.jar!/geo file=file:<W>/lib.jar!/geo ref=null query=null uri=jar:file:<W>/lib.jar!/geo uriPath=null opaque=true read= conn=sun.net.www.protocol.jar.JarURLConnection len=0
+geo/: jar:file:<W>/lib.jar!/geo/ | protocol=jar host=[] authority=[null] port=-1 path=file:<W>/lib.jar!/geo/ file=file:<W>/lib.jar!/geo/ ref=null query=null uri=jar:file:<W>/lib.jar!/geo/ uriPath=null opaque=true read= conn=sun.net.www.protocol.jar.JarURLConnection len=0
+META-INF/MANIFEST.MF: jar:file:<W>/app.jar!/META-INF/MANIFEST.MF | protocol=jar host=[] authority=[null] port=-1 path=file:<W>/app.jar!/META-INF/MANIFEST.MF file=file:<W>/app.jar!/META-INF/MANIFEST.MF ref=null query=null uri=jar:file:<W>/app.jar!/META-INF/MANIFEST.MF uriPath=null opaque=true read=Manifest-Version: 1.0\nCreated-By: 25.0.5.1 (Oracle Corporation)\n\n conn=sun.net.www.protocol.jar.JarURLConnection len=68
+missing.txt: null
+class data.txt: jar:file:<W>/app.jar!/data.txt | protocol=jar host=[] authority=[null] port=-1 path=file:<W>/app.jar!/data.txt file=file:<W>/app.jar!/data.txt ref=null query=null uri=jar:file:<W>/app.jar!/data.txt uriPath=null opaque=true read=data\n conn=sun.net.www.protocol.jar.JarURLConnection len=5
+class /geo/note.txt: jar:file:<W>/lib.jar!/geo/note.txt | protocol=jar host=[] authority=[null] port=-1 path=file:<W>/lib.jar!/geo/note.txt file=file:<W>/lib.jar!/geo/note.txt ref=null query=null uri=jar:file:<W>/lib.jar!/geo/note.txt uriPath=null opaque=true read=note\n conn=sun.net.www.protocol.jar.JarURLConnection len=5
+class '': null
+every geo/note.txt: 1 [jar:file:<W>/lib.jar!/geo/note.txt]
+every META-INF/MANIFEST.MF: 2 [jar:file:<W>/app.jar!/META-INF/MANIFEST.MF, jar:file:<W>/lib.jar!/META-INF/MANIFEST.MF]
+every data.txt: 1 [jar:file:<W>/app.jar!/data.txt]
+equal again: true made again: note\n relative: note\n
+esc/a b.txt: escapes.jar!/esc/a%20b.txt uri=escapes.jar!/esc/a%20b.txt path=escapes.jar!/esc/a%20b.txt ref=null length=8 long=8 type=text/plain modified=nonzero date=0 read=a b.txt\n every=1
+esc/é.txt: escapes.jar!/esc/%c3%a9.txt uri=escapes.jar!/esc/%c3%a9.txt path=escapes.jar!/esc/%c3%a9.txt ref=null length=7 long=7 type=text/plain modified=nonzero date=0 read=é.txt\n every=1
+esc/h#x.txt: escapes.jar!/esc/h%23x.txt uri=escapes.jar!/esc/h%23x.txt path=escapes.jar!/esc/h%23x.txt ref=null length=8 long=8 type=text/plain modified=nonzero date=0 read=h#x.txt\n every=1
+esc/p%y.txt: escapes.jar!/esc/p%25y.txt uri=escapes.jar!/esc/p%25y.txt path=escapes.jar!/esc/p%25y.txt ref=null length=8 long=8 type=text/plain modified=nonzero date=0 read=p%y.txt\n every=1
+esc/s;e=q.txt: escapes.jar!/esc/s%3be%3dq.txt uri=escapes.jar!/esc/s%3be%3dq.txt path=escapes.jar!/esc/s%3be%3dq.txt ref=null length=10 long=10 type=text/plain modified=nonzero date=0 read=s;e=q.txt\n every=1
+esc/q[1].txt: escapes.jar!/esc/q%5b1%5d.txt uri=escapes.jar!/esc/q%5b1%5d.txt path=escapes.jar!/esc/q%5b1%5d.txt ref=null length=9 long=9 type=text/plain modified=nonzero date=0 read=q[1].txt\n every=1
+esc/c:d.txt: escapes.jar!/esc/c:d.txt uri=escapes.jar!/esc/c:d.txt path=escapes.jar!/esc/c:d.txt ref=null length=8 long=8 type=text/plain modified=nonzero date=0 read=c:d.txt\n every=1
+esc: escapes.jar!/esc uri=escapes.jar!/esc path=escapes.jar!/esc ref=null length=0 long=0 type=content/unknown modified=nonzero date=0 read= every=1
+esc/: escapes.jar!/esc/ uri=escapes.jar!/esc/ path=escapes.jar!/esc/ ref=null length=0 long=0 type=content/unknown modified=nonzero date=0 read= every=1
+== native image
+data.txt: resource:/data.txt | protocol=resource host=[null] authority=[null] port=-1 path=/data.txt file=/data.txt ref=null query=null uri=resource:/data.txt uriPath=/data.txt opaque=false read=data\n conn=com.oracle.svm.core.jdk.resources.ResourceURLConnection len=5
+sub/deep.txt: resource:/sub/deep.txt | protocol=resource host=[null] authority=[null] port=-1 path=/sub/deep.txt file=/sub/deep.txt ref=null query=null uri=resource:/sub/deep.txt uriPath=/sub/deep.txt opaque=false read=deep\n conn=com.oracle.svm.core.jdk.resources.ResourceURLConnection len=5
+sub: resource:/sub | protocol=resource host=[null] authority=[null] port=-1 path=/sub file=/sub ref=null query=null uri=resource:/sub uriPath=/sub opaque=false read=deep.txt conn=com.oracle.svm.core.jdk.resources.ResourceURLConnection len=-1
+sub/: resource:/sub/ | protocol=resource host=[null] authority=[null] port=-1 path=/sub/ file=/sub/ ref=null query=null uri=resource:/sub/ uriPath=/sub/ opaque=false read=deep.txt conn=com.oracle.svm.core.jdk.resources.ResourceURLConnection len=-1
+geo/note.txt: resource:/geo/note.txt | protocol=resource host=[null] authority=[null] port=-1 path=/geo/note.txt file=/geo/note.txt ref=null query=null uri=resource:/geo/note.txt uriPath=/geo/note.txt opaque=false read=note\n conn=com.oracle.svm.core.jdk.resources.ResourceURLConnection len=5
+geo: resource:/geo | protocol=resource host=[null] authority=[null] port=-1 path=/geo file=/geo ref=null query=null uri=resource:/geo uriPath=/geo opaque=false read=note.txt conn=com.oracle.svm.core.jdk.resources.ResourceURLConnection len=-1
+geo/: resource:/geo/ | protocol=resource host=[null] authority=[null] port=-1 path=/geo/ file=/geo/ ref=null query=null uri=resource:/geo/ uriPath=/geo/ opaque=false read=note.txt conn=com.oracle.svm.core.jdk.resources.ResourceURLConnection len=-1
+META-INF/MANIFEST.MF: resource:/META-INF/MANIFEST.MF | protocol=resource host=[null] authority=[null] port=-1 path=/META-INF/MANIFEST.MF file=/META-INF/MANIFEST.MF ref=null query=null uri=resource:/META-INF/MANIFEST.MF uriPath=/META-INF/MANIFEST.MF opaque=false read=Manifest-Version: 1.0\nCreated-By: 25.0.5.1 (Oracle Corporation)\n\n conn=com.oracle.svm.core.jdk.resources.ResourceURLConnection len=68
+missing.txt: null
+class data.txt: resource:/data.txt | protocol=resource host=[null] authority=[null] port=-1 path=/data.txt file=/data.txt ref=null query=null uri=resource:/data.txt uriPath=/data.txt opaque=false read=data\n conn=com.oracle.svm.core.jdk.resources.ResourceURLConnection len=5
+class /geo/note.txt: resource:/geo/note.txt | protocol=resource host=[null] authority=[null] port=-1 path=/geo/note.txt file=/geo/note.txt ref=null query=null uri=resource:/geo/note.txt uriPath=/geo/note.txt opaque=false read=note\n conn=com.oracle.svm.core.jdk.resources.ResourceURLConnection len=5
+class '': null
+every geo/note.txt: 1 [resource:/geo/note.txt]
+every META-INF/MANIFEST.MF: 12 [resource:/META-INF/MANIFEST.MF, resource:/META-INF/MANIFEST.MF#1, resource:/META-INF/MANIFEST.MF#2, resource:/META-INF/MANIFEST.MF#3, resource:/META-INF/MANIFEST.MF#4, resource:/META-INF/MANIFEST.MF#5, resource:/META-INF/MANIFEST.MF#6, resource:/META-INF/MANIFEST.MF#7, resource:/META-INF/MANIFEST.MF#8, resource:/META-INF/MANIFEST.MF#9, resource:/META-INF/MANIFEST.MF#10, resource:/META-INF/MANIFEST.MF#11]
+every data.txt: 1 [resource:/data.txt]
+equal again: true made again: note\n relative: note\n
+esc/a b.txt: esc/a b.txt uri=esc/a b.txt path=esc/a b.txt ref=null length=8 long=8 type=text/plain modified=nonzero date=0 read=a b.txt\n every=1
+esc/é.txt: esc/é.txt uri=esc/é.txt path=esc/é.txt ref=null length=7 long=7 type=text/plain modified=nonzero date=0 read=é.txt\n every=1
+esc/h#x.txt: esc/h#x.txt java.io.FileNotFoundException: resource:/esc/h#x.txt
+esc/p%y.txt: esc/p%y.txt uri=escape pair at index 15: resource:/esc/p%y.txt path=esc/p%y.txt ref=null length=8 long=8 type=text/plain modified=nonzero date=0 read=p%y.txt\n every=1
+esc/s;e=q.txt: esc/s;e=q.txt uri=esc/s;e=q.txt path=esc/s;e=q.txt ref=null length=10 long=10 type=text/plain modified=nonzero date=0 read=s;e=q.txt\n every=1
+esc/q[1].txt: esc/q[1].txt uri=esc/q[1].txt path=esc/q[1].txt ref=null length=9 long=9 type=text/plain modified=nonzero date=0 read=q[1].txt\n every=1
+esc/c:d.txt: esc/c:d.txt uri=esc/c:d.txt path=esc/c:d.txt ref=null length=8 long=8 type=text/plain modified=nonzero date=0 read=c:d.txt\n every=1
+esc: esc uri=esc path=esc ref=null length=-1 long=-1 type=text/plain modified=0 date=0 read=a b.txt\nc:d.txt\nh#x.txt\np%y.txt\nq[1].txt\ns;e=q.txt\né.txt every=1
+esc/: esc/ uri=esc/ path=esc/ ref=null length=-1 long=-1 type=text/plain modified=0 date=0 read=a b.txt\nc:d.txt\nh#x.txt\np%y.txt\nq[1].txt\ns;e=q.txt\né.txt every=1

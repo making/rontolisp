@@ -772,9 +772,14 @@ launcher finds any file; a constant name still finds its file, where `native-ima
 only a class literal's and finds it by a computed name too. The names a directory's stream reads are in the order of
 their characters, where the launcher sorts them as the host's default locale does. The stream is a
 `ByteArrayInputStream`. A JDK class finds no resource, not even the JDK's own, and the
-platform loader none. A resource's URL names the file at the compile and reads the bytes
-compiled into the output; any other `URL` has nothing to read: `openStream` throws a
-`FileNotFoundException`, a URL made again from a resource's text included. A service a
+platform loader none. A resource's URL is a native image's, `resource:/` and the
+resource's path (`resource:/app/data.txt`), where the launcher's is `file:` or `jar:file:`
+and where the file is on the machine: the output names no directory of the machine that
+compiled it. It reads the bytes compiled into the output; any other `URL` has nothing to
+read: `openStream` throws a `FileNotFoundException`, a URL made again from a resource's text
+included, which a native image reads. A library's file is named in a message by its path
+below its directory of the source path, or after its jar's file name
+(`geo-sources.jar!/geo/Table.java`), not by where it is on the machine. A service a
 `Class<?>` names is one whose class the program has. A bundle class `ResourceBundle.getBundle`
 finds by a constant base name is a class of its own file or a member of it.
 A `Control`'s time to live keeps a bundle for good unless it is `TTL_DONT_CACHE`:
@@ -1145,9 +1150,10 @@ brackets, of which only the characters are checked. `hashCode` is not a JDK's nu
 `relativize` and `toASCIIString` are not there.
 
 **A `URL`** is cut and refused as a JDK cuts one, with its messages, of the protocols a JDK
-has a handler for. `equals` compares the host's text, where a JDK first asks for its
-address. `hashCode` is not a JDK's number. `URL.of`, the constructor of a context and a
-text, `openConnection` and `getContent` are not there.
+has a handler for, and `resource`, a native image's. `equals` compares the host's text,
+where a JDK first asks for its address. `hashCode` is not a JDK's number. `URL.of`, the
+constructor of a context and a text, and `getContent` are not there; `openConnection`
+reads what `openStream` reads, its length a native image's (-1 for a directory).
 
 ## The HTTP server
 

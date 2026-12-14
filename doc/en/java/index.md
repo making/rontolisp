@@ -367,17 +367,18 @@ exactly. The program's loader's parent is the system loader, whose parent is the
 loader (`ClassLoader.getPlatformClassLoader()`), which finds none of them. The playground's
 uploaded files are its program's source tree.
 
-A resource's URL names the file where the program was compiled: `file:` and its absolute
-path in the source tree or a directory of the source path, `jar:file:` and the jar's path,
-`!/` and the entry in a jar, written as the launcher writes them. `openStream` reads the
-bytes compiled into the output, so the URL reads on a machine that has no such file.
-`getResources` answers the URL of every place holding the name, the source tree first.
-A directory is a resource too, as the launcher has it: its URL ends in `/` in the source tree,
-and its stream reads the names of its entries, one a line. In a jar a directory is found only
-where the jar holds an entry of it.
+A resource's URL is the one a GraalVM native image answers, which names no place on the
+machine that compiled the program: `resource:/` and the resource's path in its place -- below
+the top of the source tree or of a directory of the source path, the entry in a jar -- as it
+is, not escaped. `openStream` reads the bytes compiled into the output, so the URL reads on a
+machine that has no such file. `getResources` answers the URL of every place holding the
+name, the source tree first; the second is told from the first by `#1`, the third by `#2`,
+and so on, as a native image tells them. A directory is a resource too, as the launcher has
+it: its URL ends in `/` in the source tree, and its stream reads the names of its entries,
+one a line. In a jar a directory is found only where the jar holds an entry of it.
 
 ```
-URL url = Main.class.getResource("data.txt");   // file:/home/me/app/data.txt
+URL url = Main.class.getResource("data.txt");   // resource:/app/data.txt
 String text = new String(url.openStream().readAllBytes());
 ```
 

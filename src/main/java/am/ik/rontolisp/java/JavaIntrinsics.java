@@ -3521,7 +3521,7 @@ final class JavaIntrinsics {
 			natives.put(loader + "Resources(String)", (lowering, call) -> lowering.loaderResource(call, 2));
 		}
 		natives.put("rontolisp.internal.ResourceTable.table0()", (lowering, call) -> lowering.resourceTable());
-		natives.put("rontolisp.internal.ResourceTable.located0(int,String,String,String)",
+		natives.put("rontolisp.internal.ResourceTable.located0(String,int,boolean,String)",
 				library("java.net.URL", "located"));
 		JavaEmitter bundle = (lowering, call) -> lowering.bundle(call);
 		natives.put("java.util.ResourceBundle.getBundle(String)", bundle);
