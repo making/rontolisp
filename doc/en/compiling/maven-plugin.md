@@ -343,7 +343,10 @@ One execution per output; two build a Preview 1 module and a component:
   added or removed, the parameters and the source path are the same and the output exists,
   nothing is compiled. Otherwise, or when the plugin's rontolisp changed, the whole program
   is. A file written again as it was compiles nothing: a generator that runs on every
-  build, as Spring Boot's `process-aot` does, costs no second compilation.
+  build, as Spring Boot's `process-aot` does, costs no second compilation. Nor does a CGLIB
+  `FastClass` Spring's AOT engine writes with its method indexes in another order, as it does
+  on every run: a class file is compared as the program reads it, the indexes in the order
+  of the methods' signatures.
 - An [HTTP](../java/index.md#http) server built with `component` runs from `target/` under
   `wasmtime serve`.
 
@@ -519,7 +522,9 @@ classes its method proxies index -- are copied there beside them, and the `wasm`
 class no source declares from its class file
 ([Using a third-party library](../java/index.md#using-a-third-party-library)).
 A file the engine writes as it was keeps its time, so a build that changes nothing compiles
-nothing again.
+nothing again. The engine numbers a `FastClass`'s methods in the order reflection lists them,
+which changes from run to run; the goal writes the class with the indexes in the order of the
+methods' signatures, so one source gives one class file, one jar and one module.
 
 A Spring Boot application runs Spring Boot's own goal instead, `process-aot` of
 `spring-boot-maven-plugin`, which starts the engine through `SpringApplication` and so

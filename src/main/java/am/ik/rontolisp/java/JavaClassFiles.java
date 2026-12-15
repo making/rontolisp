@@ -179,7 +179,8 @@ final class JavaClassFiles {
 	static String source(byte[] bytes, Classes classes) {
 		ClassModel model;
 		try {
-			model = ClassFile.of().parse(bytes);
+			// a FastClass's indexes in one order, whichever its generator wrote
+			model = ClassFile.of().parse(JavaFastClassFiles.canonical(bytes));
 		}
 		catch (IllegalArgumentException ex) {
 			throw new Refused("it is no class file a JVM reads: " + ex.getMessage());

@@ -436,8 +436,13 @@ class MavenBuildE2eTest {
 				List.of(javaExecutable().toString(), "-Dspring.aot.enabled=true", "-cp", classPath, "app.App"));
 		assertThat(generated).isEqualTo("Hello, Spring! (generated: true, one journal: true)\n");
 		assertThat(run(this.project, List.of("wasmtime", "run", "target/springapp-1.0.0.wasm"))).isEqualTo(generated);
+		// the engine numbers the subclass's FastClass in a new order on every run: the
+		// goal writes it in one, and the wasm goal reads it so
+		Path fastClass = this.project.resolve("target/classes/app/App$$SpringCGLIB$$FastClass$$1.class");
+		byte[] first = Files.readAllBytes(fastClass);
 		assertThat(run(this.project, ready.maven("-o", "package")))
 			.contains("target/springapp-1.0.0.wasm is up to date");
+		assertThat(fastClass).hasBinaryContent(first);
 	}
 
 	private void writeSpringProject(String version, Map<String, String> plugins) throws Exception {

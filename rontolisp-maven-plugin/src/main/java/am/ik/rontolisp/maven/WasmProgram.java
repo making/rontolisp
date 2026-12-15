@@ -20,6 +20,7 @@ import java.util.stream.Stream;
 
 import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.CompileWarnings;
+import am.ik.rontolisp.java.JavaFastClassFiles;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -39,7 +40,8 @@ import org.jspecify.annotations.Nullable;
  * one is added or removed, when the configuration changed, or when the output is gone. A
  * file is compared by a digest of its content and not by its time: a generator that runs
  * on every build writes the same files again (Spring Boot's {@code process-aot}, the
- * sources it generates and the classes it compiles them to), and they rebuild nothing.
+ * sources it generates and the classes it compiles them to), and they rebuild nothing --
+ * a CGLIB {@code FastClass} it writes with its indexes in another order included.
  */
 public final class WasmProgram {
 
@@ -234,10 +236,19 @@ public final class WasmProgram {
 		return true;
 	}
 
-	/** A file's content as the status says it: its SHA-256, in hexadecimal. */
+	/**
+	 * A file's content as the status says it: its SHA-256, in hexadecimal. A class file
+	 * is digested as the compile reads it: a CGLIB {@code FastClass}'s indexes in one
+	 * order ({@link JavaFastClassFiles}), which its generator writes in another on every
+	 * run.
+	 */
 	private static String digest(Path file) throws IOException {
+		byte[] bytes = Files.readAllBytes(file);
+		if (file.getFileName().toString().endsWith(".class")) {
+			bytes = JavaFastClassFiles.canonical(bytes);
+		}
 		try {
-			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
+			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
 		}
 		catch (NoSuchAlgorithmException ex) {
 			throw new IllegalStateException(ex);

@@ -224,7 +224,8 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
   do not share one) and holds the configuration line (the compiler's version and git commit
   included, so a new SNAPSHOT rebuilds) plus the sorted source list and each source-path root
   (`sourcePath <absolute>`, a directory's `.java` files under it); every listed file and jar is
-  stamped against it, stamped before the work. A missing `<javaSourcePath>` entry fails as
+  stamped against it, stamped before the work. A `.class` is digested as the compile reads it,
+  a CGLIB `FastClass` renumbered (`java-frontend.md`, "A `FastClass` is numbered again"). A missing `<javaSourcePath>` entry fails as
   `--java-source-path`'s does.
 - Any `RuntimeException` (a front-end refusal with `file:line:column`, a flag conflict,
   `WarningsAsErrorsException`) is a `MojoFailureException` with the message verbatim. A class of

@@ -2119,6 +2119,23 @@ bytecode" ("A library from the source path") stands: a class with a source is re
     entries of such classes found nothing.
   - Reading a class file asks the table about classes, which may be the one being read: answered
     without a lookup (`readingClassFiles`), or the lookup reads the class file again, unbounded.
+  - **A `FastClass` is numbered again before it is read** (`JavaFastClassFiles`, 2026-12-15):
+    CGLIB numbers its methods in `getDeclaredMethods` order (unspecified), and on JDK 25 the
+    order of the subclass the engine just defined changes per run -- six runs of the plugin's
+    `SpringAot` driver on one project, four different `App$$SpringCGLIB$$FastClass$$1` files
+    (`$$0`, of the configuration itself, and the subclass stayed the same), and three builds
+    three modules. Indexes are renumbered by the rank of the signature in `getIndex(Signature)`'s
+    table, `invoke`'s case blocks laid out in that order, the pool written anew
+    (`NEW_POOL`), the stack maps computed again: the six files give one, idempotent, which
+    `-Xverify:all` runs (`one journal: true`). Any other shape is left as it is. The same
+    function digests a `.class` in `maven/WasmProgram` (else the build is never up to date) and
+    is applied by `ProcessAotMojo` to what it writes (one jar per source). A Spring Boot build's
+    jar still differs per run (its `process-aot`); its module does not. rest-controller's
+    `WebConfig`: six driver runs, `FastClass$$1` in three variants, canonical one; two
+    `mvn -Pwebmvc package` in two directories, one component, Worker (3,936,473; 3,935,507 by
+    whichever order the engine gave before) and jar, and the second build up to date.
+    `MavenBuildE2eTest#aSpringProgramBuildsFromWhatTheAotEngineGenerated` pins it (the
+    `FastClass` bytes and the up-to-date line across two builds; it failed on the plugin before).
   - Spring's and the plugin's `process-aot` compile the generated sources with the generated
     classes on javac's class path (`WebConfig__BeanDefinitions` names `WebConfig$$SpringCGLIB$$0::new`):
     the plugin's lacked it until now; the classes then join `target/classes`, the `wasm` goal's

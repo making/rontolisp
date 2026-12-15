@@ -18,6 +18,7 @@ import java.util.stream.Stream;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
+import am.ik.rontolisp.java.JavaFastClassFiles;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
@@ -275,9 +276,17 @@ public class ProcessAotMojo extends AbstractMojo {
 		}
 	}
 
-	/** Writes {@code file}'s bytes to {@code to} where they differ; whether it did. */
+	/**
+	 * Writes {@code file}'s bytes to {@code to} where they differ; whether it did. A
+	 * CGLIB {@code FastClass} is written with its indexes in one order
+	 * ({@link JavaFastClassFiles}), which the engine writes in another on every run, so
+	 * one source gives one class file.
+	 */
 	private static boolean write(Path file, Path to) throws IOException {
 		byte[] bytes = Files.readAllBytes(file);
+		if (file.getFileName().toString().endsWith(".class")) {
+			bytes = JavaFastClassFiles.canonical(bytes);
+		}
 		if (Files.isRegularFile(to) && Arrays.equals(Files.readAllBytes(to), bytes)) {
 			return false;
 		}
