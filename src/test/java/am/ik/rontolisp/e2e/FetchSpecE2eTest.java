@@ -744,6 +744,10 @@ class FetchSpecE2eTest {
 								aot.sources().toString(), aot.resources().toString(), aot.generatedClasses().toString(),
 								"served", program.name()));
 			}
+			// the engine deletes its outputs first and writes no class where the program
+			// proxies no configuration: the directory is a root of the source path all
+			// the same
+			Files.createDirectories(aot.generatedClasses());
 			// the sources name the classes the engine wrote (CGLIB's of a proxied
 			// configuration)
 			List<String> generated = new ArrayList<>(List.of(javac, "-d", aot.classes().toString(), "-cp",
