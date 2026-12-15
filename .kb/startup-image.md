@@ -540,32 +540,46 @@ reach, never a build -- a run entering one traps).
   `ConcurrentReferenceHashMap.Segment`, `AtomicInteger`, `ReferenceQueue`),
   `%java-array-class` 194, `Class.isAssignableFrom(Class)` 192 and `%class-object` 94 (class
   objects), `ConcurrentHashMap.Walk.advance` 146 (nodes), `ArrayList.add(Object)` 137.
-- **The bound, and what holds the reach** (2026-12-12): 31 functions a run of the served
-  requests never enters, held unreached by hand (`.fold.held`), leave 6,583 reached (7,003 on
-  2026-12-11: with the 767 functions between them and the rest trapped too the module was
-  2,241,856 / 800,361, -32%, and the functions ten requests enter 1,563,134 / 553,512). Each
-  opened alone, the other 30 held (the hello world, of 19,694; the third column before the
-  class objects a run makes later were known):
+- **The bound, and what holds the reach** (re-measured 2026-12-15, the hello world of 16,071
+  functions, 13,671 reached): 31 functions a run of the served requests never enters, held
+  unreached by hand (`.fold.held`), leave 5,637 reached. Each opened alone, the other 30 held:
+  25 add at most 169; six flood, each to `main` or `createBean`:
 
-  | opened | reached | before | what reaches the rest (`.fold.edges`) |
-  | --- | --- | --- | --- |
-  | none | 6,583 | 6,747 | |
-  | `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)` | 6,583 | 6,747 | stopped: an element read is its container's |
-  | `AbstractHandlerMapping.initLookupPath` | 6,653 | 6,821 | stopped: `loadClass` of WebSphere's class, a name no class has, throws |
-  | `%jdk-methods` | 8,645 | 8,653 | its arms (`%jdk-methods%2` ... `%8`): the class and the name asked are not known |
-  | `AttributeMethods.canLoad` | 13,375 | 13,371 | `AnnotationUtils.invokeAnnotationMethod` -> `Method.invoked` -> a closure of `%class-members%placed%rest`, any member of any class: `main` |
-  | `MergedAnnotationFinder.process` | 13,526 | 13,477 | `AnnotationTypeMappings.forAnnotationType` -> `getCache` -> `ConcurrentHashMap.computeIfAbsent` -> `Function.apply(Object)%v` of every function handed out |
-  | `%class-constructor%placed%make` | 14,101 | 14,117 | every arm: walked for `any java.lang.Class` (below: who asks) |
-  | all | 15,476 | 15,477 | |
+  | opened | reached | what reaches the rest (`.fold.edges`) |
+  | --- | --- | --- |
+  | none | 5,637 | |
+  | `%jdk-methods` | 7,419 | `LogFactory.createFactory` -> `Constructor.made` -> `Constructor.jdkAll`: the class asked is not known (below: who asks) |
+  | `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)` | 11,881 | the bean name is handed out: every iteration of a `LinkedHashMap` answers handed out (below) |
+  | `AttributeMethods.canLoad` | 11,890 | `AnnotationUtils.invokeAnnotationMethod` -> `Method.invoked` -> a closure of `%class-members%placed%rest`, any member of any class: `main` |
+  | `AggregatesCollector.doWithAnnotations` | 12,020 | a closure of `%class-members%placed%rest`: `main` |
+  | `MergedAnnotationFinder.process` | 12,029 | `AnnotationTypeMappings.getCache` -> `ConcurrentHashMap.computeIfAbsent` -> `Function.apply(Object)%v` of every function handed out |
+  | `%class-constructor%placed%make` | 12,405 | `LogFactory.newFactory` -> `createFactory` -> `Class.forName(name)` of any name (below: who asks) |
 
-  No fact about the heap decides the four left -- a run skips each for a reason the walk does
-  not hold (a cache hit, a value set before). What would hold them: a name the walk holds
-  where a class is asked by name, `Class`, `Method` and `Constructor` values kept apart past
-  24 of a class, and the body of an unreached function kept code still names a trap (97
-  functions, 16 KB; with the 31 held 4,629 functions dropped against 10,984). An entry opened
-  reaches `main` or `createBean`, so its count moves by tens with which values pass a limit
-  (`process` +49 above): only the count with none opened, and an entry's equal to it, say
-  anything.
+  The bound (2026-12-15; raw / gzip -9 against 2,671,438 / 972,128): every function unreached
+  with the 31 held dropped, named or not, 1,578,380 / 583,077 (-41% / -40%); with only the six
+  held (6,474 reached) 1,815,954 / 665,425 (-32%). `StartupImage.Image.fold` keeps an
+  unreached function kept code names whole: at today's reach dropping those too is -1,284 B.
+  So the module moves only when all six are stopped, and then only with that rule changed (a
+  trap for such a body where the program builds no symbol from a text; the Spring Workers
+  call `intern`). An entry opened reaches `main` or `createBean`, so its count moves by tens
+  with which values pass a limit: only the count with none opened, and an entry's equal to
+  it, say anything.
+- **Why every iteration of a `LinkedHashMap` answers handed out** (2026-12-15). `%hash`,
+  `%equals` and `%string` are walked for more receivers than one function keeps apart (124,
+  123 and 162 of 64), so `LinkedHashMap$Order` is walked for its class. That `any Order`
+  joins a place already handed out, and is handed out with it, the class whole
+  (`handOutClass`): the keys of the run time's identity table (`%java-identity-number`: one
+  key handed out, then every key put after it is), and the object parameter of
+  `%java-identity-string`, walked once for every name since its first argument is a text.
+  `Iterator.next()%v`, walked with anything, then calls `Order.next()` for any `Order`, whose
+  write of `ahead` is every `Order`'s: each iteration answers every key. Measured, not landed:
+  a heap table's keys no walk reads kept apart until one reads them (`keysOf`, or the table
+  handed out) and `%java-identity-string` taking its object first -- all held 5,610,
+  `supportsEvent` opened 5,610 (stopped), the other five within 12, none held 13,671 (the
+  bytes do not move). No small program reproducing it was found: the heap test's handler
+  given a handed-out value (the first request header's entry) reaches its kept mark by the
+  reflective constructor instead. The tables `%java-monitor` and `%java-record-array` keep
+  are keyed the same way.
 - **A class object a run makes later is known before** (2026-12-12). A Java program of 64
   class objects or more makes each where it first asks (`JavaLowering.lazyObjects`:
   `%class-object`, `Class.made`), all by one place of the code, so the walk held one made
@@ -614,7 +628,8 @@ reach, never a build -- a run entering one traps).
   for any class fills an `ArrayList` instance at 264 made and the class at 512. Asking for the
   known instance first: the reach the same, the hello world -9 B (gzip +9), `rest-controller`
   -12 (+88), `mvcfn` -21 (+15), the lite one the same bytes.
-- **Who asks the constructor table of any class with the 31 held** (2026-12-12):
+- **Who asks the constructor table of any class with the 31 held** (2026-12-12; the same
+  chain asks `%jdk-methods`, 2026-12-15):
   `LogFactory.getFactory()` -> `newFactory(name, ..)` -> `Class.forName(name)` ->
   `getConstructor()` -> `newInstance`, the name any string: the entry of
   `commons-logging.properties`, a resource no place holds. The walk cannot tell that:
