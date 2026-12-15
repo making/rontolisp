@@ -5,7 +5,7 @@ the prose below it is [`../notes/wasm-flags.md`](../notes/wasm-flags.md).
 How the report is built and run: [../README.md](../README.md).
 
 - measured: 2026-12-15
-- rontolisp: 0.1.0-SNAPSHOT (`f945700`)
+- rontolisp: 0.1.0-SNAPSHOT (`9e10695`)
 - validated on: wasmtime 51.0.0 (32656dc48 2026-11-20)
 
 | Program | Flags | Module | WASI | Size (bytes) |
@@ -16,16 +16,16 @@ How the report is built and run: [../README.md](../README.md).
 | hello_world | `--component --optimize=size` | component (command) | Preview 3 | 1,639 |
 | hello_world (nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 166 |
 | pi_approx | `--optimize=off` | core (command) | Preview 1 | 291,862 |
-| pi_approx | `--optimize` | core (command) | Preview 1 | 3,565 |
-| pi_approx | `--optimize=size` | core (command) | Preview 1 | 3,374 |
-| pi_approx | `--component --optimize=size` | component (command) | Preview 3 | 4,469 |
-| pi_approx (nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 3,254 |
+| pi_approx | `--optimize` | core (command) | Preview 1 | 3,557 |
+| pi_approx | `--optimize=size` | core (command) | Preview 1 | 3,366 |
+| pi_approx | `--component --optimize=size` | component (command) | Preview 3 | 4,461 |
+| pi_approx (nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 3,244 |
 | zlib | `--optimize=off` | core (command) | Preview 1 | 626,664 |
-| zlib | `--optimize` | core (command) | Preview 1 | 146,469 |
-| zlib | `--optimize=size` | core (command) | Preview 1 | 82,357 |
-| zlib | `--component --optimize=size` | component (command) | Preview 3 | 84,419 |
+| zlib | `--optimize` | core (command) | Preview 1 | 144,839 |
+| zlib | `--optimize=size` | core (command) | Preview 1 | 81,473 |
+| zlib | `--component --optimize=size` | component (command) | Preview 3 | 83,535 |
 | dom_reactor | `--no-wasi --optimize=off` | core (reactor) | none | 293,105 |
-| dom_reactor | `--no-wasi --optimize` | core (reactor) | none | 3,442 |
+| dom_reactor | `--no-wasi --optimize` | core (reactor) | none | 3,438 |
 | dom_reactor | `--no-wasi --optimize=size` | core (reactor) | none | 2,657 |
 | dom_reactor | `--no-gc --no-wasi --optimize=size` | core (reactor) | none | 847 |
 
