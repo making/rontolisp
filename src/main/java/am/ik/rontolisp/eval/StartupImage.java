@@ -242,7 +242,22 @@ public final class StartupImage {
 	 * @return the outcome
 	 */
 	public static Outcome apply(List<LispVal> program, Features features) {
-		return apply(program, features, RUN_BUDGET_STEPS);
+		return apply(program, features, (String) null);
+	}
+
+	/**
+	 * Runs a lowered Java program's start-up, as {@link #apply(List, Features)}, with the
+	 * clock of a build the caller names.
+	 * @param program the expanded, spliced and pruned top-level forms of a program a
+	 * {@code --no-wasi} module at {@code --optimize=closed} runs
+	 * @param features the target's reader features
+	 * @param sourceDateEpoch the build's clock as {@code SOURCE_DATE_EPOCH} writes it, a
+	 * count of seconds since the epoch ({@link #buildClockMillis}), or {@code null} for
+	 * the variable of the environment, and the machine's clock where it is not set
+	 * @return the outcome
+	 */
+	public static Outcome apply(List<LispVal> program, Features features, @Nullable String sourceDateEpoch) {
+		return apply(program, features, RUN_BUDGET_STEPS, sourceDateEpoch);
 	}
 
 	/**
@@ -253,7 +268,12 @@ public final class StartupImage {
 	 * @return the outcome
 	 */
 	static Outcome apply(List<LispVal> program, Features features, long budgetSteps) {
-		Outcome outcome = attempt(program, features, budgetSteps);
+		return apply(program, features, budgetSteps, null);
+	}
+
+	private static Outcome apply(List<LispVal> program, Features features, long budgetSteps,
+			@Nullable String sourceDateEpoch) {
+		Outcome outcome = attempt(program, features, budgetSteps, sourceDateEpoch);
 		if (outcome.declined() != null) {
 			said(() -> "declined: " + outcome.declined());
 		}
@@ -271,7 +291,8 @@ public final class StartupImage {
 		}
 	}
 
-	private static Outcome attempt(List<LispVal> program, Features features, long budgetSteps) {
+	private static Outcome attempt(List<LispVal> program, Features features, long budgetSteps,
+			@Nullable String sourceDateEpoch) {
 		int entry = -1;
 		for (int i = program.size() - 1; i >= 0; i--) {
 			if (isJavaEntry(program.get(i))) {
@@ -302,7 +323,7 @@ public final class StartupImage {
 				return new Outcome(program, "a top-level form defines inside it: " + head(form));
 			}
 		}
-		Run run = new Run(features);
+		Run run = new Run(features, sourceDateEpoch != null ? sourceDateEpoch : System.getenv("SOURCE_DATE_EPOCH"));
 		long started = System.nanoTime();
 		String stopped = run.evaluate(program, entry, budgetSteps);
 		if (stopped != null) {
@@ -465,6 +486,10 @@ public final class StartupImage {
 		final Map<Integer, Pair> resolved = new HashMap<>();
 
 		Run(Features features) {
+			this(features, System.getenv("SOURCE_DATE_EPOCH"));
+		}
+
+		Run(Features features, @Nullable String sourceDateEpoch) {
 			this.evaluator = new LispEvaluator(new PrintStream(recording(false), true, StandardCharsets.UTF_8),
 					InputStream.nullInputStream());
 			this.global = this.evaluator.globalEnvironment();
@@ -501,7 +526,7 @@ public final class StartupImage {
 			// for the whole run, and a later reading where the module runs is later --
 			// or the time SOURCE_DATE_EPOCH names, which makes two builds one module.
 			LispInteger now = new LispInteger(
-					buildClockMillis(System.getenv("SOURCE_DATE_EPOCH"), System.currentTimeMillis()) * 1_000_000L);
+					buildClockMillis(sourceDateEpoch, System.currentTimeMillis()) * 1_000_000L);
 			answer(LispNames.NANO_TIME, now);
 			answer(LispNames.UNIX_NANO_TIME, now);
 			for (String name : this.global.boundNames()) {

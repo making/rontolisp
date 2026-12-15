@@ -405,6 +405,11 @@ class JavaClassPathCliTest {
 		Files.writeString(root.resolve("local").resolve("Gone.java"),
 				"package local; public class Gone extends nowhere.Base { }");
 		Files.writeString(root.resolve("local").resolve("note.txt"), "note");
+		// what a build left: Maven's record of a jar and a directory javac wrote classes
+		// in
+		Files.writeString(Files.createDirectories(root.resolve("META-INF/maven/local/local")).resolve("pom.properties"),
+				"artifactId=local");
+		Files.write(Files.createDirectories(root.resolve("classes/pkg")).resolve("Gen.class"), new byte[] { 1 });
 		// fixture-app's sources jar is read; what it depends on ships none and is told,
 		// since nothing of it is reached
 		String[] sourcePath = { "--java-source-path", root.toString(), "--java-source-dep",
@@ -454,6 +459,10 @@ class JavaClassPathCliTest {
 			for (String file : List.of("Words.java", "note.txt", "Gone.java")) {
 				Files.copy(root.resolve("local").resolve(file), local.resolve(file));
 			}
+			for (String file : List.of("META-INF/maven/local/local/pom.properties", "classes/pkg/Gen.class")) {
+				Files.createDirectories(place.resolve("src-root").resolve(file).getParent());
+				Files.copy(root.resolve(file), place.resolve("src-root").resolve(file));
+			}
 			modules[i] = place.resolve("greets.wasm");
 			try (ThreadStdio.Scope _ = ThreadStdio.err(warned)) {
 				runCli(resolver, place.resolve("Greets.java").toString(), "-o", modules[i].toString(),
@@ -465,6 +474,33 @@ class JavaClassPathCliTest {
 		assertThat(carried.contains("local/Gone.java:1:")).as("the refusal's place").isTrue();
 		assertThat(carried.contains(this.tempDir.toString())).as("a directory of the machine").isFalse();
 		assertThat(modules[1]).hasSameBinaryContentAs(modules[0]);
+		// a name computed where it runs carries every file of the roots, but not what a
+		// build left (Maven's pom.properties, a class directory) unless a constant of the
+		// program names it: here by its start and by its whole (a --no-wasi module's
+		// data is not packed, so it holds the table as text)
+		Path naming = program("Naming.java",
+				"""
+						public class Naming {
+						    public static void main(String[] args) {
+						        System.out.println(Naming.class.getClassLoader().getResource(args.length > 9 ? "" : "local/note.txt/.") != null);
+						        System.out.println("META-INF/maven/local/" + args.length + "classes/pkg");
+						    }
+						}
+						""");
+		Path unnamed = this.tempDir.resolve("unnamed.wasm");
+		Path named = this.tempDir.resolve("naming.wasm");
+		try (ThreadStdio.Scope _ = ThreadStdio.err(warned)) {
+			runCli(resolver,
+					concat(new String[] { program.toString(), "-o", unnamed.toString(), "--no-wasi" }, sourcePath));
+			runCli(resolver,
+					concat(new String[] { naming.toString(), "-o", named.toString(), "--no-wasi" }, sourcePath));
+		}
+		assertThat(Files.readString(unnamed, StandardCharsets.ISO_8859_1)).contains("local/note.txt")
+			.doesNotContain("META-INF/maven/local/local/pom.properties")
+			.doesNotContain("classes/pkg/");
+		assertThat(Files.readString(named, StandardCharsets.ISO_8859_1))
+			.contains("META-INF/maven/local/local/pom.properties")
+			.contains("classes/pkg/");
 		assertThat(run("-jar", jar.toString())).isEqualTo("app aa false true true true false true false true\n");
 		// reflection over a library's classes is what reachability metadata declares: the
 		// root's own (META-INF/native-image), and with --java-metadata-repository the

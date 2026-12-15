@@ -109,6 +109,8 @@ public final class WasmSourceCompiler {
 
 	private @Nullable Boolean startupImage;
 
+	private @Nullable String sourceDateEpoch;
+
 	private long stackBytes = SizedThread.WORKER_STACK_BYTES;
 
 	/**
@@ -395,6 +397,17 @@ public final class WasmSourceCompiler {
 	}
 
 	/**
+	 * @param sourceDateEpoch the clock a Java program's start-up reads where it runs at
+	 * compile time, as {@code SOURCE_DATE_EPOCH} writes it (seconds since the epoch), so
+	 * that two compiles of one program are one module; {@code null} for the environment's
+	 * variable, and the machine's clock where it is not set
+	 */
+	public WasmSourceCompiler sourceDateEpoch(@Nullable String sourceDateEpoch) {
+		this.sourceDateEpoch = sourceDateEpoch;
+		return this;
+	}
+
+	/**
 	 * @param stackBytes the stack a compile runs on, {@link #compile}'s and that of a
 	 * program's second compile on a thread of its own (the {@code --stack} the command
 	 * line's thread has)
@@ -474,7 +487,8 @@ public final class WasmSourceCompiler {
 			// objc: program (.kb/objc.md, "--native").
 			.nativePlatform(this.nativeTarget != null ? this.nativeTarget.platform() : null)
 			.oneThread(this.optimize.assumesOneThread())
-			.startupImage(this.startupImage);
+			.startupImage(this.startupImage)
+			.sourceDateEpoch(this.sourceDateEpoch);
 	}
 
 	/**

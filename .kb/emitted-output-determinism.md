@@ -99,7 +99,11 @@ at every commit.
 **A module holding a start-up image holds the time of its compile**
 ([startup-image.md](startup-image.md), "The run"): two compiles of one closed Spring Worker
 by one compiler differ in 11-12 bytes of one size, an `i64` and the time in the log's text
-twice (measured 2026-12-13, hello-mvcfn-spring's Worker). Compare such modules by size.
+twice (measured 2026-12-13, hello-mvcfn-spring's Worker). With `SOURCE_DATE_EPOCH` set, or
+`project.build.outputTimestamp` under the Maven plugin, they are one module: two `mvn clean
+package` of hello-mvcfn `-Pspring` and of rest-controller are byte-identical (module and
+component, 2026-12-15), and equal the CLI's from the source directories under the same clock.
+Without either, compare such modules by size.
 
 **Through the e2e suites** (a `-Drontolisp.binary` driver keeping each build's outputs):
 `FetchSpecE2eTest` writes each program into a temp dir with its origin's and its peers' ports,

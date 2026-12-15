@@ -188,6 +188,17 @@ public class WasmMojo extends AbstractMojo {
 	private @Nullable Boolean startupImage;
 
 	/**
+	 * The build's clock, {@code project.build.outputTimestamp}: what a Java program's
+	 * start-up that runs where the program is compiled ({@link #startupImage}) reads as
+	 * the time, as {@code SOURCE_DATE_EPOCH} sets it for the command line, so that two
+	 * builds of one source are one module. Unset (or one character, Maven's "not
+	 * reproducible"), the environment's {@code SOURCE_DATE_EPOCH}, and the machine's
+	 * clock where that is not set either.
+	 */
+	@Parameter(defaultValue = "${project.build.outputTimestamp}")
+	private @Nullable String outputTimestamp;
+
+	/**
 	 * {@code --native}: a native executable, the module precompiled into a runner.
 	 * {@code <native>}: the field cannot carry a keyword's name.
 	 */
@@ -400,6 +411,7 @@ public class WasmMojo extends AbstractMojo {
 			.emitJsGlue(this.emitJsGlue)
 			.emitWorkerEntry(this.emitWorkerEntry)
 			.startupImage(this.startupImage)
+			.sourceDateEpoch(OutputTimestamp.epochSeconds(this.outputTimestamp))
 			.notices(getLog()::info)
 			.dynamic(this.dynamic)
 			.noPrune(this.noPrune)
@@ -428,9 +440,9 @@ public class WasmMojo extends AbstractMojo {
 				"hostTimer=" + this.hostTimer, "wasiLogging=" + this.wasiLogging, "reentrant=" + this.reentrant,
 				"hostBoundary=" + this.hostBoundary, "reportLocations=" + this.reportLocations,
 				"emitWit=" + this.emitWit, "emitJsGlue=" + this.emitJsGlue, "emitWorkerEntry=" + this.emitWorkerEntry,
-				"startupImage=" + this.startupImage, "native=" + this.nativeExecutable,
-				"nativeTarget=" + this.nativeTarget, "nativeCpu=" + this.nativeCpu, "dynamic=" + this.dynamic,
-				"noPrune=" + this.noPrune, "warningsAsErrors=" + this.warningsAsErrors,
+				"startupImage=" + this.startupImage, "outputTimestamp=" + this.outputTimestamp,
+				"native=" + this.nativeExecutable, "nativeTarget=" + this.nativeTarget, "nativeCpu=" + this.nativeCpu,
+				"dynamic=" + this.dynamic, "noPrune=" + this.noPrune, "warningsAsErrors=" + this.warningsAsErrors,
 				"metadataRepository=" + this.metadataRepository, "javaParameters=" + javaParameters()));
 	}
 

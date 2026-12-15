@@ -81,7 +81,11 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   that time (the start-up's log lines), so two builds of one program are not one module --
   unless `SOURCE_DATE_EPOCH` is set (the reproducible-builds convention, whole seconds; any
   other value fails the build: `StartupImage.buildClockMillis`, pinned in `StartupImageTest`'s
-  clock test), which is then the reading.
+  clock test), which is then the reading. The Maven plugin's `wasm` goal passes
+  `project.build.outputTimestamp` (ISO 8601 with an offset, or seconds; unset or one
+  character: not given) through `WasmSourceCompiler.sourceDateEpoch` / `Options.sourceDateEpoch`,
+  ahead of the variable (`OutputTimestampTest`; the clock test's `apply(.., "1700000000")`
+  leg); the Java examples that compile a start-up image set it to 2026-01-01T00:00:00Z.
 - **Entropy ends the run for good** (every instance would draw one sequence): `random`,
   `make-random-state`, `%random-byte` are not listed. **An unseeded `java.util.Random` ends it
   too** though it reads only the clock (`java/util/Random.java` seeds from it): the run wraps

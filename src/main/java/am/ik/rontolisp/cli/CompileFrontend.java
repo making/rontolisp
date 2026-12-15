@@ -302,6 +302,10 @@ final class CompileFrontend {
 	 * {@code -Drontolisp.startup-image} says otherwise), {@code true} for one run there
 	 * and kept whatever its module's size, {@code false} for none, which a caller that
 	 * wants the program as its start-up finds it says
+	 * @param sourceDateEpoch the clock a Java program's start-up reads where it runs
+	 * here, as {@code SOURCE_DATE_EPOCH} writes it (seconds since the epoch):
+	 * {@code null} for that variable of the environment, and the machine's clock where it
+	 * is not set
 	 * @param loader where the pipeline reads the files a program names (a WIT world): the
 	 * filesystem, or the browser playground's uploaded files
 	 */
@@ -309,7 +313,7 @@ final class CompileFrontend {
 			boolean noWasi, boolean noGc, boolean hostFetch, boolean hostSockets, boolean hostTimer,
 			boolean wasiLogging, HostBoundary hostBoundary, boolean reentrant, boolean noPrune,
 			@Nullable String nativePlatform, boolean pageHosted, boolean oneThread, @Nullable Boolean startupImage,
-			SourceLoader loader) {
+			@Nullable String sourceDateEpoch, SourceLoader loader) {
 
 		/**
 		 * Whether the module is a native executable's -- the WASI command module a runner
@@ -382,6 +386,8 @@ final class CompileFrontend {
 			private boolean oneThread;
 
 			private @Nullable Boolean startupImage;
+
+			private @Nullable String sourceDateEpoch;
 
 			private @Nullable SourceLoader loader;
 
@@ -507,6 +513,18 @@ final class CompileFrontend {
 			}
 
 			/**
+			 * Sets the clock a Java program's start-up reads where it runs here.
+			 * @param sourceDateEpoch seconds since the epoch, as
+			 * {@code SOURCE_DATE_EPOCH} writes them, or {@code null} for the
+			 * environment's
+			 * @return this builder
+			 */
+			Builder sourceDateEpoch(@Nullable String sourceDateEpoch) {
+				this.sourceDateEpoch = sourceDateEpoch;
+				return this;
+			}
+
+			/**
 			 * Sets where the pipeline reads the files a program names.
 			 * @param loader the loader; the filesystem when never set
 			 * @return this builder
@@ -521,7 +539,7 @@ final class CompileFrontend {
 						this.noGc, this.hostFetch, this.hostSockets, this.hostTimer, this.wasiLogging,
 						this.hostBoundary != null ? this.hostBoundary : HostBoundary.ENVELOPE, this.reentrant,
 						this.noPrune, this.nativePlatform, this.pageHosted, this.oneThread, this.startupImage,
-						this.loader != null ? this.loader : SourceLoader.fileSystem());
+						this.sourceDateEpoch, this.loader != null ? this.loader : SourceLoader.fileSystem());
 			}
 
 		}
@@ -1157,7 +1175,7 @@ final class CompileFrontend {
 		@Nullable Boolean startupAsked = options.startupImage();
 		if (((startupAsked != null) ? startupAsked : StartupImage.REQUESTED) && noWasi && !component
 				&& features.contains(Features.ONE_THREAD) && JavaLibrary.runs(program)) {
-			StartupImage.Outcome outcome = StartupImage.apply(program, features);
+			StartupImage.Outcome outcome = StartupImage.apply(program, features, options.sourceDateEpoch());
 			if (outcome.declined() == null && startupAsked == null && StartupImage.SIZED) {
 				startupLeft = program;
 			}

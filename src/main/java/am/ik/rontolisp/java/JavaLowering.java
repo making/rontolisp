@@ -6578,6 +6578,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				case CharLiteral literal:
 					return constant((char) literal.value());
 				case StringLiteral literal:
+					this.classes.literal(literal.value());
 					return constantString(literal.value());
 				case BooleanLiteral literal:
 					return constant(literal.value());

@@ -470,7 +470,8 @@ time read after it, where the module runs, is later; and two compilations of suc
 program are not one module byte for byte -- unless `SOURCE_DATE_EPOCH` is set, the
 [reproducible builds](https://reproducible-builds.org/specs/source-date-epoch/) convention:
 a count of seconds since the epoch, which the start-up then reads as its clock (a value that
-is no such count fails the compilation).
+is no such count fails the compilation). The [Maven plugin](maven-plugin.md#wasm) reads the
+project's `project.build.outputTimestamp` in its place.
 
 The start-up has there what a `--no-wasi` module has as it starts -- no environment
 variable, no argument, no working directory, and no file where it asks whether one is

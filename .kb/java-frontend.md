@@ -586,6 +586,26 @@ top, whose directory rule then answers (`../top.txt` found).
     carried 89,488 octets of `.kt` in 17 files (`BeanDefinitionDsl.kt` 54,848): spring-di
     -90,580 B of Preview 1. Pinned by
     `JavaClassPathCliTest#aJavaProgramCompilesItsLibrariesFromTheSourcePath` (`Dsl.kt`).
+  - **What a build left is carried only where the program names it** (2026-12-15): the files
+    under `META-INF/maven/` (a jar's `pom.properties`, which a computed `getBundle` or name
+    selected in every Worker) and the directories holding a `.class` file at any depth (where
+    javac wrote the AOT sources' classes under `target/classes`) are withheld from the table
+    unless a string constant of the lowered code names them
+    (`JavaClasses.literal`, recorded in `JavaLowering.expression`'s `StringLiteral` arm;
+    `JavaResourceTable.optional` / `text`): the constant contains the path (a pattern, a
+    start), names a directory whole (`"org/app/"`, `"classpath*:org/app/**"`; not a word of it:
+    `"org"` is in Spring's text), or is a directory the path is below (`"META-INF/"`). A
+    package spelled with dots is no name: the constants are full of class names, and with
+    that clause, or with "contains" for a directory, every class directory of the Boot
+    Worker stayed (measured 2026-12-15). The sources of Spring 7.1, Boot 4.2,
+    jakarta.servlet 6.1, Commons Logging and tiny-json write no such constant. A name read at run time from a file or a message has none of
+    it and finds none of these; a session's table holds them all (a later buffer may name
+    any). The listing of a kept directory still lists them. **Measured, not taken**:
+    `META-INF/native-image/**` (`native-image.properties`) as a third kind: hello-mvcfn
+    -spring's Worker grew +467 B with only those two dropped (+252 with both), -289 with the
+    maven records alone; the module is not monotone in the table, so the kind is not
+    withheld. Pinned by `JavaClassPathCliTest#aJavaProgramCompilesItsLibrariesFromTheSourcePath`
+    (a `--no-wasi` module: the default one packs its data, which breaks the text).
   - **A constant prefix and suffix bound it** (`affixes`: the constant text every value of a
     concatenation starts and ends with, however it nests); `concat`, a parameter or a local
     holding the concatenation bound nothing, and an empty prefix bounds no prefix (the name

@@ -3343,6 +3343,7 @@ final class JavaClasses {
 						"the source path");
 			}
 			this.selections.add("R " + selection);
+			this.optional = null;
 			changed();
 		}
 		if (tree && !this.selections.contains("T " + selection)) {
@@ -3354,13 +3355,95 @@ final class JavaClasses {
 					directories ? (path, entries) -> path.isEmpty() ? null : listing(entries) : null,
 					"the source tree");
 			this.selections.add("T " + selection);
+			this.optional = null;
 			changed();
 		}
 	}
 
-	/** The table of what is carried, as the library reads it: empty when nothing is. */
+	/**
+	 * The table of what is carried, as the library reads it: empty when nothing is. A
+	 * file a build left and a directory a compiler wrote classes in
+	 * ({@link JavaResourceTable#optional()}) are in it where a string constant of the
+	 * program names it ({@link #literal}); a session's table is read once, and a later
+	 * buffer may name any, so it holds them all.
+	 */
 	String carriedTable() {
-		return this.carried.text();
+		return this.carried.text(this.session ? path -> true : this::named);
+	}
+
+	/** The string constants of the program's code that is lowered, each once. */
+	private final Set<String> literals = new java.util.HashSet<>();
+
+	/**
+	 * What a constant may name of the table ({@link #literal}); {@code null} where stale.
+	 */
+	private @Nullable Set<String> optional;
+
+	/**
+	 * Notes a string constant of the program's code, which may name a resource: the files
+	 * it names are carried ({@link #named}), and a pass made before is made again where
+	 * it names one that was not.
+	 * @param value the constant
+	 */
+	void literal(String value) {
+		if (value.length() < 2 || !this.literals.add(value) || this.session) {
+			return;
+		}
+		Set<String> optional = this.optional;
+		if (optional == null) {
+			optional = this.carried.optional();
+			this.optional = optional;
+		}
+		for (String path : optional) {
+			if (names(value, path)) {
+				changed();
+				return;
+			}
+		}
+	}
+
+	/**
+	 * Whether a string constant of the program names a file or a directory of the table:
+	 * it has the path in it ({@code "META-INF/maven/" + x} has its start, a pattern
+	 * {@code "classpath*:org/x/**"} its whole), or is a directory the path is below
+	 * ({@code "META-INF/"}). A package spelled with dots is no such name: the program's
+	 * constants are full of class names, and the classes of a class directory are not
+	 * there to scan. The program may compute the rest of a name; a name it reads from a
+	 * file or a message has none of it, and finds none of these.
+	 */
+	private boolean named(String path) {
+		for (String value : this.literals) {
+			if (names(value, path)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static final java.util.regex.Pattern SCHEME = java.util.regex.Pattern.compile("[a-z*]+");
+
+	private static boolean names(String value, String path) {
+		// a directory below the one a constant ends with
+		if (value.endsWith("/") && (path.startsWith(value) || path.contains("/" + value))) {
+			return true;
+		}
+		if (!path.endsWith("/")) {
+			return value.contains(path);
+		}
+		// a directory is named whole: past a scheme ("classpath*:") and a leading "/", up
+		// to a wildcard, by its path with its end ("org/app/", "classpath*:org/app/**"),
+		// or
+		// its path alone where that has a slash in it; "org" is a word of any text
+		String named = value;
+		int colon = named.indexOf(':');
+		if (colon > 0 && SCHEME.matcher(named.substring(0, colon)).matches()) {
+			named = named.substring(colon + 1);
+		}
+		named = named.startsWith("/") ? named.substring(1) : named;
+		int wildcard = named.indexOf('*');
+		named = wildcard < 0 ? named : named.substring(0, wildcard);
+		return named.equals(path)
+				|| path.indexOf('/') < path.length() - 1 && named.equals(path.substring(0, path.length() - 1));
 	}
 
 	/**

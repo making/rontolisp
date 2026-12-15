@@ -17,6 +17,8 @@
 		<java.version>25</java.version>
 		<maven.compiler.release>${java.version}</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+		<!-- the clock the start-up run at compile time reads: two builds of one source are one module -->
+		<project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
 		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
 		<rontolisp.mainClass>com.example.Application</rontolisp.mainClass>
 		<servlet-httpserver.version>0.1.0-SNAPSHOT</servlet-httpserver.version>

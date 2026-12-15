@@ -405,6 +405,14 @@ class StartupImageTest {
 		assertThat(made.evaluate(outcome.program(), outcome.program().size() - 1)).isNull();
 		assertThat(made.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
 				seconds -> assertThat(seconds.value()).isBetween(before, after));
+		// a compile told the clock (the Maven plugin's project.build.outputTimestamp)
+		// reads
+		// that, whatever the environment's
+		StartupImage.Outcome dated = StartupImage.apply(clock.forms(), clock.features(), "1700000000");
+		StartupImage.Run datedRun = new StartupImage.Run(clock.features());
+		assertThat(datedRun.evaluate(dated.program(), dated.program().size() - 1)).isNull();
+		assertThat(datedRun.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
+				seconds -> assertThat(seconds.value()).isEqualTo(1_700_000_000L));
 		// SOURCE_DATE_EPOCH, where it is set, is the build's clock, so two builds are one
 		// module; a value that is no count of seconds fails the build
 		assertThat(StartupImage.buildClockMillis("1700000000", 5)).isEqualTo(1_700_000_000_000L);

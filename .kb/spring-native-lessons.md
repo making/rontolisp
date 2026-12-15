@@ -60,23 +60,33 @@ compile's time on the served corpus -- the difference is recorded in the topic's
   deployed raw size: rest-controller (`wrangler deploy` 3,139.35 KiB / gzip 1,210.06 KiB) and
   hello-mvcfn-spring (2,628.78 / 1,023.31), each answering `/` and `/nope` as the JDK.
 - **The Workers from `mvn package`** (2026-12-15, one compiler; raw / gzip -9): the module is
-  the CLI's with the same flags but for two kinds of root, so a source path change, not a
-  compile difference: servlet-httpserver comes from its sources jar, which carries
-  `META-INF/maven/am.ik.servlet/servlet-httpserver/pom.properties` (the removed `build.sh`
-  read `servlet-httpserver/src/main/java`), and under `-Pwebmvc` the resource table lists the
-  directories of `target/classes` where javac wrote the AOT sources' classes
-  (`org/springframework/{context,web/servlet}`, +54 B). With the sources jar on the CLI's
-  source path the modules differ in 9 bytes, the image's compile time.
+  the CLI's from the source directories, byte for byte, under one clock (`SOURCE_DATE_EPOCH` =
+  the pom's `project.build.outputTimestamp`, 2026-01-01T00:00:00Z): hello-mvcfn `-Pspring` and
+  rest-controller `Application`, checked by `cmp`. What `mvn package` once added to the CLI's
+  module was not the program: a jar's `META-INF/maven/**/pom.properties` (the sources jars of
+  servlet-httpserver, jakarta.servlet, Commons Logging, tiny-json: 4 in the Java Workers, 15 in
+  Boot's), the
+  listing of `target/classes`' directories where javac wrote the AOT classes, and the start-up
+  image's compile time. The table withholds the first two unless a string constant of the
+  program names them (`.kb/java-frontend.md`, "Resources"), the plugin passes the third from
+  `project.build.outputTimestamp`, and two `mvn clean package` of each are one module (hello-mvcfn,
+  rest-controller: module and component byte-identical).
 
-  | Worker | the CLI, as `build.sh` | `mvn package` |
-  | --- | --- | --- |
-  | hello-mvcfn-spring (`-Pspring`) | 2,671,438 / 972,128 | 2,671,625 / 972,211 |
-  | rest-controller `Application` | 3,192,717 / 1,149,238 | 3,192,852 / 1,149,243 |
-  | rest-controller `WebMvcApplication` (`-Pwebmvc`) | 3,974,999 / 1,416,970 | 3,975,255 / 1,417,024 |
+  | Worker | the CLI, as `build.sh` (machine clock) | `mvn package` before | after |
+  | --- | --- | --- | --- |
+  | hello-mvcfn-spring (`-Pspring`) | 2,671,487 / 972,128 | 2,671,674 / 972,245 | 2,671,203 / 972,117 |
+  | rest-controller `Application` | 3,192,764 / 1,149,238 | 3,192,899 / 1,149,245 | 3,192,389 / 1,149,156 |
+  | rest-controller `WebMvcApplication` (`-Pwebmvc`) | 3,974,999 / 1,416,970 | 3,975,309 / 1,416,724 | 3,974,738 / 1,416,604 |
+  | spring-boot-webmvc | | 8,343,132 / 2,863,434 | 8,340,626 / 2,862,504 |
 
-  `mvn package` takes 3:00 (hello-mvcfn, 5.8 GB), 3:21 and 4:32 (rest-controller, 4.9 / 4.6 GB)
-  for the component and the Worker. Redeployed (`wrangler deploy`): hello-mvcfn-spring
-  2,614.85 / gzip 961.79 KiB, rest-controller 3,123.88 / 1,139.06 KiB, each answering as the JDK.
+  The two kinds drop 389 to 571 B of raw, 12 to 130 of gzip, in the Java Workers, 2,506 in
+  Boot's. **Measured, not taken**: `META-INF/native-image/**` as a third kind
+  (`.kb/java-frontend.md`). A directory named by a word of a constant (`"org"`) or by a
+  package spelled with dots kept every class directory of Boot's Worker: both are no name.
+  `mvn package` takes 3:00 (hello-mvcfn, 5.8 GB), 3:21 and 4:32 (rest-controller, 4.9 / 4.6 GB),
+  12 min (Boot) for the component and the Worker. Redeployed (`wrangler deploy`):
+  hello-mvcfn-spring 2,614.44 / gzip 961.63 KiB, rest-controller 3,123.42 / 1,138.91, spring-boot
+  8,151.01 / 2,831.70, each answering `/` 200 `Hello World!` and `/nope` 404.
 - **Measured, not taken** (raw, spring-di unless named): the shared repository's Commons Logging
   entries in place of the one `Jdk14Logger` entry +33 KB, its `latest` answer for Spring
   Framework 7.1.0 +349 KB; a main made AOT (`AotDetector` if/else) +93 KB (rest-controller's

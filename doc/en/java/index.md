@@ -329,7 +329,11 @@ may find: in the source tree and in a jar those whose path starts with the const
 ends with the constant end, and under a directory of the source path, which resolves a `..`
 the computed part may hold, those whose name ends with the constant end. Source files (`.java`), class files (`.class`) and files
 and directories whose names start with a dot are not brought, nor a jar's Kotlin sources
-(`.kt`), which the library's own jar holds as class files. More than 10,000 files or
+(`.kt`), which the library's own jar holds as class files. What a build leaves is brought only where a
+string constant of the program names it: a library's `META-INF/maven/` files, which Maven wrote
+into its jar, and the directories that hold a class file, where a compiler wrote its classes. A constant names a file if it contains the path (`"META-INF/maven/"`),
+a directory if it is that directory whole (`"org/app/"`, `"classpath*:org/app/**"`), and either
+if it is a directory the path is below; a package spelled with dots (a class name) names none. More than 10,000 files or
 16 MiB to bring, or more than 100,000 entries to look at, is refused when the program is
 compiled: a program in a large directory, such as the home directory, keeps those resources
 in a directory of their own on the source path.

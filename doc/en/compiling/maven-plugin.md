@@ -426,6 +426,7 @@ command line's name in camel case: `--warnings-as-errors` is `warningsAsErrors`.
 | `testOutputDirectory` (`testCompile`) | | `${project.build.testOutputDirectory}` | Where the test classes go |
 | `noMain` | `rontolisp.noMain` | `true` | `--no-main`: only files with a `rontolisp:jvm-export` compile |
 | `servlet` | `rontolisp.servlet` | `false` | Servlet mode (`-o app.war`'s); needs `war` packaging |
+| `outputTimestamp` | `project.build.outputTimestamp` | the project's | the time a Java program's start-up run where the program is compiled reads (an ISO 8601 date and time with an offset, or seconds since the epoch), as [`SOURCE_DATE_EPOCH`](wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed) does for the command line: with it set, two builds of one source are one module; unset, the environment's `SOURCE_DATE_EPOCH`, else the machine's clock |
 | `simd` | `rontolisp.simd` | `false` | [`--simd`](../guides/simd-acceleration.md): the Vector API kernels |
 | `blas` | `rontolisp.blas` | `false` | [`--blas`](../guides/blas-acceleration.md) |
 | `gpu` | `rontolisp.gpu` | `false` | [`--gpu`](../guides/gpu-acceleration.md) |

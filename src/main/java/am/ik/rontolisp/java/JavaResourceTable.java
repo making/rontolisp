@@ -3,7 +3,9 @@ package am.ik.rontolisp.java;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -20,9 +22,11 @@ import org.jspecify.annotations.Nullable;
  * those it may name; {@code ResourceBundle.getBundle} the {@code .properties} files of
  * the bundles it may name. An entry whose name starts with a dot is left out, and the
  * entries of a directory are taken in the order of their names, so that what is carried
- * does not depend on the host. More than {@link #FILES} files or {@link #OCTETS} octets
- * to carry, or more than {@link #VISITS} entries to look at, are refused: a tree whose
- * top is a home directory is not carried.
+ * does not depend on the host. What a build left -- Maven's {@code META-INF/maven/}
+ * files, the directories holding a class file -- is in the table only where the program
+ * names it ({@link #optional()}, {@link #text}). More than {@link #FILES} files or
+ * {@link #OCTETS} octets to carry, or more than {@link #VISITS} entries to look at, are
+ * refused: a tree whose top is a home directory is not carried.
  * <p>
  * The table is a text the run time reads once ({@code rontolisp.internal.ResourceTable}):
  * for each place holding a file a letter ({@code T} the tree, {@code D} a directory of
@@ -54,8 +58,11 @@ final class JavaResourceTable {
 
 	private int visits;
 
-	/** A place the files are found in, and the files found there, by name. */
-	private record Place(char kind, Map<String, byte[]> files) {
+	/**
+	 * A place the files are found in, and the files found there, by name; the directories
+	 * of it that hold a class file below them ({@code classDirectories}).
+	 */
+	private record Place(char kind, Map<String, byte[]> files, Set<String> classDirectories) {
 	}
 
 	/**
@@ -88,7 +95,7 @@ final class JavaResourceTable {
 	void select(int index, char kind, Function<String, @Nullable List<String>> listing,
 			Function<String, byte @Nullable []> reading, Selection selection, @Nullable Directories directories,
 			String named) throws Bounded {
-		Place place = this.places.computeIfAbsent(index, key -> new Place(kind, new TreeMap<>()));
+		Place place = this.places.computeIfAbsent(index, key -> new Place(kind, new TreeMap<>(), new TreeSet<>()));
 		walk(place, selection.directory(), listing, reading, selection, directories, named);
 	}
 
@@ -130,6 +137,9 @@ final class JavaResourceTable {
 		}
 		if (directories != null && selection.wanted().test(directory) && !place.files().containsKey(directory)) {
 			carry(place, directory, directories.octets(directory, entries), named);
+			if (!directory.isEmpty() && place.files().containsKey(directory) && holdsClass(directory, listing)) {
+				place.classDirectories().add(directory);
+			}
 		}
 		List<String> sorted = new ArrayList<>(entries);
 		sorted.sort(null);
@@ -154,6 +164,35 @@ final class JavaResourceTable {
 		}
 	}
 
+	/**
+	 * Whether a directory holds a class file at any depth: where a compiler wrote its
+	 * output, which no program reads as a resource. Looked at within {@link #VISITS}
+	 * entries, past which it is taken not to.
+	 */
+	private static boolean holdsClass(String directory, Function<String, @Nullable List<String>> listing) {
+		int[] left = { VISITS };
+		return holdsClass(directory, listing, left);
+	}
+
+	private static boolean holdsClass(String directory, Function<String, @Nullable List<String>> listing, int[] left) {
+		List<String> entries = listing.apply(directory);
+		if (entries == null) {
+			return false;
+		}
+		for (String entry : entries) {
+			if (--left[0] < 0) {
+				return false;
+			}
+			if (entry.endsWith(".class")) {
+				return true;
+			}
+			if (entry.endsWith("/") && !entry.startsWith(".") && holdsClass(directory + entry, listing, left)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private void carry(Place place, String path, byte @Nullable [] read, String named) throws Bounded {
 		if (read == null) {
 			return;
@@ -173,15 +212,53 @@ final class JavaResourceTable {
 		return !name.endsWith(".java") && !name.endsWith(".class");
 	}
 
-	/** The table as the run time reads it. */
-	String text() {
+	/**
+	 * Whether a name is that of what a build left: Maven's record of how it made a jar
+	 * ({@code META-INF/maven/}), at the top of a place or below one of its directories.
+	 * No program reads it unless it writes the name.
+	 * @param path a file's path, or a directory's ending in {@code /}
+	 */
+	static boolean buildRecord(String path) {
+		return path.startsWith("META-INF/maven/") || path.contains("/META-INF/maven/");
+	}
+
+	/**
+	 * The names of the table which only a constant of the program that names them brings:
+	 * what a build left ({@link #buildRecord}) and the directories a compiler wrote
+	 * classes in.
+	 * @return the paths, a directory's ending in {@code /}
+	 */
+	Set<String> optional() {
+		Set<String> names = new TreeSet<>();
+		for (Place place : this.places.values()) {
+			for (String path : place.files().keySet()) {
+				if (buildRecord(path) || place.classDirectories().contains(path)) {
+					names.add(path);
+				}
+			}
+		}
+		return names;
+	}
+
+	/**
+	 * The table as the run time reads it.
+	 * @param named whether the program names an optional file or directory
+	 * ({@link #optional()}), by its path
+	 */
+	String text(Predicate<String> named) {
 		StringBuilder text = new StringBuilder();
 		for (Place place : this.places.values()) {
-			if (place.files().isEmpty()) {
+			Map<String, byte[]> kept = new TreeMap<>();
+			place.files().forEach((name, read) -> {
+				if (!(buildRecord(name) || place.classDirectories().contains(name)) || named.test(name)) {
+					kept.put(name, read);
+				}
+			});
+			if (kept.isEmpty()) {
 				continue;
 			}
-			text.append(place.kind()).append(place.files().size()).append(';');
-			place.files().forEach((name, read) -> {
+			text.append(place.kind()).append(kept.size()).append(';');
+			kept.forEach((name, read) -> {
 				text.append(name.length()).append(';').append(name).append(read.length).append(';');
 				for (byte octet : read) {
 					text.append((char) (octet & 0xff));

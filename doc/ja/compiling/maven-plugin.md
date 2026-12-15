@@ -434,6 +434,7 @@ $ mvn test
 | `testOutputDirectory`（`testCompile`） | | `${project.build.testOutputDirectory}` | テストのクラスの出力先 |
 | `noMain` | `rontolisp.noMain` | `true` | `--no-main`: `rontolisp:jvm-export` を持つファイルだけをコンパイルする |
 | `servlet` | `rontolisp.servlet` | `false` | Servlet モード（`-o app.war` のモード）。`war` パッケージングが必要 |
+| `outputTimestamp` | `project.build.outputTimestamp` | プロジェクトの値 | コンパイル時に実行する Java プログラムの起動処理が読む時刻（オフセット付きの ISO 8601 の日時、またはエポックからの秒数）。コマンドラインの [`SOURCE_DATE_EPOCH`](wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed) と同じ働きで、設定すると同じソースの 2 回のビルドは同じモジュールになります。未設定なら環境の `SOURCE_DATE_EPOCH`、それもなければマシンの時計 |
 | `simd` | `rontolisp.simd` | `false` | [`--simd`](../guides/simd-acceleration.md): Vector API のカーネル |
 | `blas` | `rontolisp.blas` | `false` | [`--blas`](../guides/blas-acceleration.md) |
 | `gpu` | `rontolisp.gpu` | `false` | [`--gpu`](../guides/gpu-acceleration.md) |

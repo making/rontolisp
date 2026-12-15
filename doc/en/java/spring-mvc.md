@@ -294,7 +294,7 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 | --- | --- | --- | --- |
 | the component, under `wasmtime serve` | 28,721,983 B | 5,690,039 | its first request in 4.5-5.1 s, as the instance starts |
 | the same at `<optimize>size</optimize>` | 18,424,733 B | 4,676,667 | 8.3-9.3 s |
-| the Worker, `startupImage` | 8,342,669 B | 2,862,635 | its first request under node 24 in 402-450 ms |
+| the Worker, `startupImage` | 8,340,626 B | 2,862,504 | its first request under node 24 in 402-450 ms |
 | the Worker with its start-up left to the module | 8,092,436 B | 2,654,392 | 1,914-2,121 ms |
 
 Jackson makes the Worker's module 1.8 MB larger, 0.6 MB with gzip, and logback 0.54 MB,
