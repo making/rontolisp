@@ -4112,7 +4112,9 @@ JDK in the front end's semantics, the library and the host.
 (`JavaLowering.lower`, `JavaClasses.version()`); any other pass is lowered again from the start
 with what the earlier ones learned: a class registered from the source path, a class of the
 library made (`makes`: the bodies a call can run), a lambda's target or placement, a capture.
-How many a program took: `JavaLowering.lowered(..).passes()`.
+How many a program took: `JavaLowering.lowered(..).passes()`; pinned at two for a chain of four
+classes and a lookup passed on twice by
+`JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`.
 
 - **A class made reaches its bodies for the calls the pass already dispatched** (`reachMade`,
   rapid type analysis inside the pass): each call over a type -- `target`, an intrinsic's
@@ -4139,6 +4141,14 @@ How many a program took: `JavaLowering.lowered(..).passes()`.
   | before | 10 | 5.8, 17.6, 18.6, 18.1, 12.9, 10.0, 14.0, 11.4, 11.1, 11.8 | 134 | 53 + 76 | 6:19 |
   | after | 3 | 39.4, 13.0, 9.9 | 65 | 89 | 4:36 |
 
+  `mvn package` of the example, both executions, measured the same way: 12:30 -> 8:18 min, 7.2 ->
+  6.1 GB RSS. The component's `Java.read` 190 -> 108 s (its passes 136 -> 62; the rest is the
+  resumable rewrite of the kept pass), its backend 64 + 99 -> 104 s; the Worker's `Java.read`
+  121 -> 51 s, its backend 49 + 73 -> 90 s (the member table's cut, "Keeping a defun bounded" of
+  [wasm-function-body-size.md](wasm-function-body-size.md)). The component 28,719,368 ->
+  28,700,685 B (gzip -9 5,689,128 -> 5,663,985), the Worker 8,340,626 -> 8,335,643 (2,862,492 ->
+  2,847,545).
+
   Methods lowered by pass, after: 43,613, 43,747, 43,747 (before: 2,757 .. 43,746). Of pass 1's
   39 s, the functions over the class objects take 15.6 (`generatedFunctions`, eight rounds:
   each reaches bodies, 24,143 in the second, that ask for more class objects); the kept pass
@@ -4157,6 +4167,16 @@ How many a program took: `JavaLowering.lowered(..).passes()`.
   makes by its own walk from the program's classes: the bodies of one call are taken in the
   table's order of the classes made under it, so such a walk inherits the order it starts
   from; a canonical order (by name) reorders every program, one pass or not.
+- **The reordering, measured as a size lever** (2026-12-15: the Java examples' `mvn package`
+  and the size report's Java Workers, before and after the in-pass reach): the Spring outputs
+  smaller -- `spring-boot-webmvc`'s component -18,683 B raw / -25,143 gzip -9, its Worker
+  -4,983 / -14,947, `spring-boot-runtime-hints` -20,386 / -23,399, `rest-controller` -1,086 /
+  -5,887 (its Worker -3,116 raw, +371 gzip), `spring-di` -130 / -6,636 (the component -241 /
+  -7,671); every other output within 60 B raw and 1 KB gzip either way. Larger raw:
+  `reflection` +25 / +41, `jdbc` +14, `mvcfn` +2, `hello-servlet-one-source` +28,
+  `hello-session-one-source` +36; larger gzip: `shiori` +777, `logging` +115 to +171,
+  `mustache` +35 / +41, `java-http-server` +30, `shop` +4 / +15, `java-calls-rust` +6. The
+  definitions are the same (`reflection`'s IR, 1,701 each): their order is the difference.
 - **Trap: a call lowered before a class it names was taken out** (`withdrawn`: a class a JVM
   refuses to link, found where its code is first lowered) is a statement the next pass lowers
   as throwing, yet `reachMade` reached the body of a class made after it for that call: the
