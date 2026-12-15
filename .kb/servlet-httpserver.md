@@ -1044,13 +1044,24 @@ observed).
     25,035,709 (5,869,053: starts the context, then `cannot listen`, as without), the JVM
     backend's jar 12,207,214 (84 files, 60,369,854 B unpacked; 7:45 min, 11 GB). `mvn
     package` 11:20 min, 6.4 GB (7:02, 6.0 GB without).
-  - **Where Jackson's bytes go** (the two Workers' sections and
-    `-Drontolisp.wasm.debug-func-sizes`): code +1,150,726 B, data (the start-up's heap)
-    +612,545. Of the code: Jackson's own functions +601,832 (`tools.jackson.databind`
-    404,596 in 4,156, `tools.jackson.core` 196,933 in 1,263), the tables of reflection
-    (`%class-*`) +193,618 (541,963 -> 735,581: the classes Jackson asks), the top-level
-    chunks that make the heap +169,921, dispatch pages and `%v` dispatchers +52,321, the
-    rest +123,866.
+  - **Where Jackson's bytes go** (2026-12-16, o51's tree; the example's Worker against the
+    same with `spring-boot-starter-jackson` excluded, both by `mvn package`): 8,006,868 /
+    2,730,013 against 6,216,834 / 2,136,016, +1,790,034 / +593,997. Code +1,093,309: Jackson's
+    own functions +546,699 (`tools.jackson.databind` 359,435 in 3,740, `core` 180,173 in
+    1,109, annotations 7,091 in 206), top-level chunks +201,673, the reflection tables
+    (`%class-*`) +144,295, `%v` dispatchers +76,322, dispatch pages +24,221. Data +669,815:
+    the image 731,606 -> 894,968 B, its literal strings 2,547 -> 12,308. Most of the last
+    two were the 11,399 constants one reference comparison of strings interns
+    ([java-frontend.md](java-frontend.md), "`==` of two strings is `eq`"). The fold
+    reaches 46,239 of 53,532 functions: a request's JSON type is any type
+    (`DeserializationContextExt.readRootValue` -> `ValueDeserializer.deserialize%v` reaches
+    every deserializer's, `java.time`'s and `InetAddressValidator`'s included), and the
+    reflection tables hold the members of `JsonMapper`, `JsonMapper.Builder`, `JsonFactory`
+    and the classes above them (`MapperBuilder`, `ObjectMapper`, `TokenStreamFactory`: some
+    250,000 characters of their arms' IR), which `process-aot` registers as bean types.
+    Then, by the defvars of nil no longer stored ([dynamic-special-variables.md](dynamic-special-variables.md)),
+    the image's unspelled literals as pieces of one text and `intern()`'s table weak
+    ([startup-image.md](startup-image.md)): 7,682,129 / 2,619,357 (-324,739 / -110,656).
   - **Start**: the Worker's first request under node 24 505-521 ms (without its image
     2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
     0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`
