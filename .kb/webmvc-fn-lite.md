@@ -431,8 +431,9 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     asked or not). First request (node 24): 303 ms against 536. Compile 124-130 s / 3.4-4.7 GB
     against 138-139 s / 5.1 GB; `mvn -Pwebmvc package` (component, default) 2 min 24 s, the
     next build 4.7 s, nothing compiled. Where the bytes are (probes on the tree before the
-    property, raw): the `else` branch, compiled and never run, +198 KB (a `static final`
-    answer folds no branch); Spring's binding hints of the controller's types (`HttpHeaders`'
+    property, raw): the `else` branch, compiled and never run, +198 KB (not compiled since
+    `AotDetector.useGeneratedArtifacts()` is decided: java-frontend.md, "A `static final` the
+    property decides"); Spring's binding hints of the controller's types (`HttpHeaders`'
     91 methods, `ProblemDetail`, `MediaType`, all their fields and constructors) +111 KB; the
     shared repository's metadata for Spring 7.1.0, an untested version answered by `latest`,
     +349 KB (not used).

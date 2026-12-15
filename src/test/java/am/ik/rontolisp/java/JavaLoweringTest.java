@@ -2727,46 +2727,71 @@ class JavaLoweringTest {
 	void aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches(@TempDir Path dir) throws IOException {
 		// The roots of the source path: a library, some of whose declarations name
 		// classes nobody has.
-		Map<String, String> library = Map.of("lib/Lists.java", """
-				package lib;
-				import java.util.SplittableRandom;
-				import org.marks.Checked;
-				public class Lists {
-				    @Checked public static int twice(int x) { return 2 * x; }
-				    public static int unused(int x) { return Hidden.three() * x; }
-				    public static SplittableRandom today() {
-				        return new SplittableRandom();
-				    }
-				    public static SplittableRandom none() { return null; }
-				    public static String describe(SplittableRandom money, Clocked clocked) { return "a day"; }
-				    public static int deep() { return today() == null ? 0 : 1; }
-				}
-				""", "lib/Extra.java", """
-				package lib;
-				public class Extra {
-				    public interface Link { Link next(); }
-				    static final class A implements Link { public Link next() { return new B(); } }
-				    static final class B implements Link { public Link next() { return new C(); } }
-				    static final class C implements Link { public Link next() { return new D(); } }
-				    static final class D implements Link { public Link next() { return null; } }
-				    public static int links() {
-				        int n = 0;
-				        for (Link at = new A(); at != null; at = at.next()) { n++; }
-				        return n;
-				    }
-				    private static java.lang.reflect.Method method(Class<?> type, String name) throws Exception {
-				        return type.getMethod(name);
-				    }
-				    private static java.lang.reflect.Method named(Class<?> type, String name) throws Exception {
-				        return method(type, name);
-				    }
-				    public static String found() throws Exception { return named(Extra.class, "links").getName(); }
-				}
-				class Hidden { static int three() { return 3; } }
-				""", "lib/Clocked.java", """
-				package lib;
-				public class Clocked implements java.util.Observer { }
-				""", "lib/Mark.java",
+		Map<String, String> library = Map.of("lib/Lists.java",
+				"""
+						package lib;
+						import java.util.SplittableRandom;
+						import org.marks.Checked;
+						public class Lists {
+						    @Checked public static int twice(int x) { return 2 * x; }
+						    public static int unused(int x) { return Hidden.three() * x; }
+						    public static SplittableRandom today() {
+						        return new SplittableRandom();
+						    }
+						    public static SplittableRandom none() { return null; }
+						    public static String describe(SplittableRandom money, Clocked clocked) { return "a day"; }
+						    public static int deep() { return today() == null ? 0 : 1; }
+						    // what a native image is told, kept as Spring's NativeDetector and CGLIB keep it
+						    private static final String code = System.getProperty("org.graalvm.nativeimage.imagecode");
+						    private static final boolean inImage = (code != null);
+						    private static final boolean built;
+						    static {
+						        String asked = System.getProperty("org.graalvm.nativeimage.imagecode");
+						        built = "buildtime".equals(asked) || "runtime".equals(asked);
+						    }
+						    public static boolean inImage() { return inImage; }
+						    // and as Spring's AotDetector asks it
+						    enum Context { RUN("runtime"), BUILD("buildtime"); final String key; Context(String key) { this.key = key; } }
+						    public static boolean inImage(Context... contexts) {
+						        for (Context context : contexts) { if (context.key.equals(code)) { return true; } }
+						        return false;
+						    }
+						    private static final boolean aot = inImage(Context.RUN, Context.BUILD);
+						    public static boolean generated() { return aot || Boolean.getBoolean("aot"); }
+						    public static int imaged() {
+						        if (!inImage() || !built || !generated()) { return Hidden.three(); }
+						        return built ? 1 : Hidden.three();
+						    }
+						}
+						""",
+				"lib/Extra.java",
+				"""
+						package lib;
+						public class Extra {
+						    public interface Link { Link next(); }
+						    static final class A implements Link { public Link next() { return new B(); } }
+						    static final class B implements Link { public Link next() { return new C(); } }
+						    static final class C implements Link { public Link next() { return new D(); } }
+						    static final class D implements Link { public Link next() { return null; } }
+						    public static int links() {
+						        int n = 0;
+						        for (Link at = new A(); at != null; at = at.next()) { n++; }
+						        return n;
+						    }
+						    private static java.lang.reflect.Method method(Class<?> type, String name) throws Exception {
+						        return type.getMethod(name);
+						    }
+						    private static java.lang.reflect.Method named(Class<?> type, String name) throws Exception {
+						        return method(type, name);
+						    }
+						    public static String found() throws Exception { return named(Extra.class, "links").getName(); }
+						}
+						class Hidden { static int three() { return 3; } }
+						""",
+				"lib/Clocked.java", """
+						package lib;
+						public class Clocked implements java.util.Observer { }
+						""", "lib/Mark.java",
 				"package lib; public @interface Mark { String value() default \"\"; int[] at() default { 1 }; }",
 				// a file refused once its members named a class under its own, which is
 				// taken out with it
@@ -2856,14 +2881,16 @@ class JavaLoweringTest {
 		};
 		// Only what is reached is lowered: the method called, not the one beside it; a
 		// method whose parameters name classes nobody has is called while nothing asks
-		// what they are. An annotation of the library's own type is dropped.
+		// what they are. An annotation of the library's own type is dropped. A static
+		// final field a native image's property decides is decided where the program is
+		// compiled, what the other answer runs not lowered.
 		List<String> forms = Java.read("""
 				package app;
 				import lib.Lists;
 				import lib.Mark;
 				@Mark(value = "m", at = { 1, 2 })
 				public class Main { public static void main(String[] a) {
-				    IO.println(Lists.twice(4) + Lists.describe(null, null)); } }
+				    IO.println(Lists.twice(4) + Lists.describe(null, null) + Lists.imaged()); } }
 				""", "app/Main.java", files).stream().map(LispVal::print).toList();
 		assertThat(forms)
 			.contains("(DEFUN |lib.Lists.twice(int)| (|x|) (DECLARE (TYPE (SIGNED-BYTE 32) |x|)) (%MASK-SIGNED-FIELD "

@@ -855,7 +855,13 @@ release the subset's API follows); `user.dir` named by a constant is the working
 an image GraalVM's `native-image` built, where a JDK has none: a program is compiled ahead of
 time and reads no class file, as such an image, and a library asking it takes the way it takes
 in one (Spring runs from its AOT engine's output, wraps no generic type in a proxy and
-generates no class where it runs); any other key is `null`, `java.io.tmpdir` too.
+generates no class where it runs); any other key is `null`, `java.io.tmpdir` too. A `static
+final` `boolean` or `String` field set from constants, from that key, from other such fields
+and from static methods computing one of them alone (Spring's `NativeDetector.inNativeImage`,
+`AotDetector`'s, CGLIB's) is decided where the program is compiled, as Spring's native-image
+support computes those fields where the image is built: what a condition on it does not take is
+not compiled, and it holds its value even where its class's initialization reads it before
+assigning it, where a JDK reads `false` or `null`.
 `System.gc()` does nothing.
 `System.getenv(name)` answers the host's variable -- a `.wasm` has those its host hands it
 (`wasmtime run --env NAME=value`). `getenv()` is every variable, read once: one map,

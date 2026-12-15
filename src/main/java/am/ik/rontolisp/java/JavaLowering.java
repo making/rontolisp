@@ -413,6 +413,9 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private static final Object NOT_CONSTANT = new Object();
 
+	/** A {@code null} the lowering decides ({@link #decided(Expression, Map)}). */
+	private static final Object DECIDED_NULL = new Object();
+
 	private final JavaClasses classes;
 
 	private final Source program;
@@ -503,6 +506,9 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private final Map<Field, Object> constants = new HashMap<>();
 
+	/** The values of the fields the lowering decides ({@link #decidedOf}). */
+	private final Map<Field, Object> decided = new HashMap<>();
+
 	/** The string forms known to be no {@code null}. */
 	private final Set<LispVal> nonNull = Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -584,7 +590,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		Initializing running = this.initializing;
 		return running != null && field.owner == running.owner()
 				&& (field.pos > running.pos() || field == running.field()) && field.form == null
-				&& field.initializer != null && constantOf(field) == null;
+				&& field.initializer != null && constantOf(field) == null && decidedOf(field) == null;
 	}
 
 	private Deque<Scope> scopes = new ArrayDeque<>();
@@ -2769,7 +2775,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			// with no
 			// value would be a special without one, every read of it a test for unbound
 			this.variables.add(list(cl("defvar"), JavaNames.global(field), defaultValue(field.type)));
-			if (field.initializer != null && constantOf(field) == null) {
+			if (field.initializer != null && constantOf(field) == null && decidedOf(field) == null) {
 				items.add(new Item(field.pos, field, null));
 			}
 		}
@@ -3077,7 +3083,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			return false;
 		}
 		for (Field field : implemented.fields) {
-			if (field.isStatic && field.accessor == null && field.initializer != null && constantOf(field) == null) {
+			if (field.isStatic && field.accessor == null && field.initializer != null && constantOf(field) == null
+					&& decidedOf(field) == null) {
 				return true;
 			}
 		}
@@ -6474,6 +6481,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			return (classObject ? this.classes.carried(type.declaration()) : this.classes.written(type.declaration()))
 					? null : Boolean.FALSE;
 		}
+		Boolean decided = decidedCondition(condition);
+		if (decided != null) {
+			return decided;
+		}
 		if (!(condition instanceof Call call) || !call.arguments().isEmpty() || !this.unit.source().library()) {
 			return null;
 		}
@@ -7364,6 +7375,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (constant != null) {
 			return constant instanceof String text ? constantString(text) : constant(constant);
 		}
+		Object decided = initializationFor(field) == null ? decidedOf(field) : null;
+		if (decided != null) {
+			return new Typed(decidedForm(decided), field.type);
+		}
 		this.effects.reads.add(field);
 		noteWanted(field);
 		uses(field.owner);
@@ -7522,6 +7537,474 @@ final class JavaLowering implements JavaEmitter.Context {
 			case Cast cast -> constantShape(cast.operand());
 			default -> false;
 		};
+	}
+
+	/**
+	 * The value of a {@code static final} field of type {@code boolean} or {@code String}
+	 * that is no constant variable but has one value wherever the program runs, which the
+	 * lowering decides where the program is compiled: its initializer, or the one
+	 * statement of a static block assigning it, is a function of constants, of other such
+	 * fields and methods, and of the native image's property, which every target answers
+	 * alike ({@link JavaIntrinsics#IMAGE_CODE}). A read of it where its class is
+	 * initialized is its value, and what a condition it decides does not take is not
+	 * lowered; it holds its value from the start of the program, as a constant variable
+	 * does (JLS 12.4.2), and so does a field a native image computes where it is built.
+	 * {@code Boolean.TRUE}, {@code Boolean.FALSE}, a string or {@link #DECIDED_NULL};
+	 * {@code null} for any other field.
+	 */
+	private @Nullable Object decidedOf(Field field) {
+		if (!field.isStatic || !field.isFinal || field.declaration == null || field.accessor != null
+				|| field.form != null || !(field.type == Primitive.BOOLEAN || field.type.equals(this.stringType))
+				|| field.owner.declaration == null) {
+			return null;
+		}
+		Object known = this.decided.get(field);
+		if (known == null) {
+			if (constantOf(field) != null) {
+				known = NOT_CONSTANT;
+			}
+			else {
+				// a field its own value reads is not decided
+				this.decided.put(field, NOT_CONSTANT);
+				known = inContext(field.owner, true, () -> decidedValue(field));
+			}
+			this.decided.put(field, known);
+		}
+		return known == NOT_CONSTANT ? null : known;
+	}
+
+	/**
+	 * What {@link #decidedOf} decides a field to be, in the context of its class:
+	 * {@link #NOT_CONSTANT} when it is not decided.
+	 */
+	private Object decidedValue(Field field) {
+		Expression initializer = field.initializer;
+		if (initializer != null) {
+			return decidedOfType(decided(initializer, Map.of()), field.type);
+		}
+		// a blank final: the statement assigning it at the top of a static block, after
+		// locals of decided values; a final field is assigned once (JLS 16), so no other
+		// statement does
+		for (JavaSyntax.Initializer block : Objects.requireNonNull(field.owner.declaration).initializers()) {
+			if (!block.isStatic()) {
+				continue;
+			}
+			Map<String, Object> locals = new HashMap<>();
+			for (Statement statement : block.body().statements()) {
+				if (statement instanceof LocalVariable variable) {
+					for (Declarator declarator : variable.declarators()) {
+						locals.put(declarator.name(), declarator.initializer() == null ? NOT_CONSTANT
+								: decided(declarator.initializer(), locals));
+					}
+				}
+				else if (statement instanceof ExpressionStatement written && written.expression() instanceof Assign set
+						&& set.operator().equals("=") && set.target() instanceof Name name
+						&& name.identifier().equals(field.name) && !locals.containsKey(field.name)) {
+					return decidedOfType(decided(set.value(), locals), field.type);
+				}
+				else {
+					// what another statement does to a local is not followed
+					locals.replaceAll((name, value) -> NOT_CONSTANT);
+				}
+			}
+		}
+		return NOT_CONSTANT;
+	}
+
+	/** The form of a value {@link #decidedOf} decides. */
+	private static LispVal decidedForm(Object value) {
+		return value instanceof Boolean truth ? (truth ? T : NIL)
+				: value instanceof String text ? JavaForms.string(text) : NIL;
+	}
+
+	/** A decided value as a field of a type holds it, or {@link #NOT_CONSTANT}. */
+	private Object decidedOfType(Object value, JavaType type) {
+		boolean fits = type == Primitive.BOOLEAN ? value instanceof Boolean
+				: type.equals(this.stringType) && (value instanceof String || value == DECIDED_NULL);
+		return fits ? value : NOT_CONSTANT;
+	}
+
+	/**
+	 * The value of an expression the lowering decides ({@link #decidedOf}), in the
+	 * current class with the locals given: {@code Boolean}, a string,
+	 * {@link #DECIDED_NULL}, or {@link #NOT_CONSTANT} for one it does not decide. It is
+	 * read, not lowered, and asks nothing with an effect.
+	 */
+	private Object decided(Expression expression, Map<String, Object> locals) {
+		try {
+			return switch (expression) {
+				case BooleanLiteral literal -> literal.value();
+				case StringLiteral literal -> literal.value();
+				case NullLiteral literal -> DECIDED_NULL;
+				case Name name -> locals.containsKey(name.identifier()) ? locals.get(name.identifier())
+						: variable(name.identifier(), 0, true) instanceof FieldRef read ? fieldValue(read.field())
+								: NOT_CONSTANT;
+				case Select select -> selected(select, locals);
+				case Unary not when not.operator().equals("!") ->
+					decided(not.operand(), locals) instanceof Boolean truth ? !truth : NOT_CONSTANT;
+				case Binary both when both.operator().equals("&&") || both.operator().equals("||") -> {
+					// the operand the first leaves untaken is never evaluated
+					Object first = decided(both.left(), locals);
+					boolean and = both.operator().equals("&&");
+					yield !(first instanceof Boolean truth) ? NOT_CONSTANT : truth != and ? truth
+							: decided(both.right(), locals) instanceof Boolean second ? second : NOT_CONSTANT;
+				}
+				case Binary compared when compared.operator().equals("==") || compared.operator().equals("!=") -> {
+					Object left = decided(compared.left(), locals);
+					Object right = decided(compared.right(), locals);
+					// two strings are the same object or not as the program made them
+					Boolean same = left == NOT_CONSTANT || right == NOT_CONSTANT ? null
+							: left == DECIDED_NULL || right == DECIDED_NULL || left instanceof DecidedEnum
+									|| right instanceof DecidedEnum ? left.equals(right)
+											: left instanceof Boolean && right instanceof Boolean ? left.equals(right)
+													: null;
+					yield same == null ? NOT_CONSTANT : same == compared.operator().equals("==");
+				}
+				case Conditional conditional -> decided(conditional.condition(), locals) instanceof Boolean truth
+						? decided(truth ? conditional.whenTrue() : conditional.whenFalse(), locals) : NOT_CONSTANT;
+				case Call call -> decidedCall(call, locals);
+				default -> NOT_CONSTANT;
+			};
+		}
+		catch (LispReadException | JavaClass.Absent ex) {
+			return NOT_CONSTANT;
+		}
+	}
+
+	/**
+	 * An enum constant {@link #decided(Expression, Map)} reads.
+	 *
+	 * @param constant its field
+	 */
+	private record DecidedEnum(Field constant) {
+	}
+
+	/**
+	 * The array a variable arity parameter is given, of decided values.
+	 *
+	 * @param elements its elements
+	 */
+	private record DecidedArray(List<Object> elements) {
+	}
+
+	/** What {@link #executed} answers of statements that complete normally. */
+	private static final Object DECIDED_NEXT = new Object();
+
+	/** How deep the calls {@link #decidedInvoke} follows nest. */
+	private static final int DECIDED_DEPTH = 8;
+
+	private int decidedDepth;
+
+	/**
+	 * What each call {@link #decidedInvoke} followed answered, by method and arguments.
+	 */
+	private final Map<List<Object>, Object> decidedCalls = new HashMap<>();
+
+	/**
+	 * Whether reading or calling a static member of a class, where a decided value is
+	 * computed, runs nothing: the class is initialized there, or its initialization is
+	 * none a program can tell from the start of the program (eager).
+	 */
+	private boolean decidedTouches(JavaClass owner) {
+		return initialized(owner) || initializationOf(owner) == null;
+	}
+
+	/** A field selected as {@link #decided(Expression, Map)} reads it. */
+	private Object selected(Select select, Map<String, Object> locals) {
+		if (select.target() instanceof Name name && locals.containsKey(name.identifier())) {
+			return locals.get(name.identifier()) instanceof DecidedEnum constant ? enumField(constant, select.name())
+					: NOT_CONSTANT;
+		}
+		return classNamed(select.target()) instanceof JavaClass owner
+				&& field(owner, select.name()) instanceof Field read ? fieldValue(read) : NOT_CONSTANT;
+	}
+
+	/** A static field's value as {@link #decided(Expression, Map)} reads it. */
+	private Object fieldValue(Field field) {
+		if (!field.isStatic) {
+			return NOT_CONSTANT;
+		}
+		Object constant = constantOf(field);
+		if (constant instanceof Boolean || constant instanceof String) {
+			return constant;
+		}
+		if (constant != null || !decidedTouches(field.owner)) {
+			return NOT_CONSTANT;
+		}
+		if (field.isConstant) {
+			return new DecidedEnum(field);
+		}
+		Object value = decidedOf(field);
+		return value == null ? NOT_CONSTANT : value;
+	}
+
+	/**
+	 * A final instance field of an enum constant: its initializer's value, or what the
+	 * one constructor of the constant's arguments assigns it first, by {@code this.name}
+	 * or its name, after no other statement but assignments of fields.
+	 */
+	private Object enumField(DecidedEnum value, String name) {
+		JavaClass type = value.constant().owner;
+		Field read = field(type, name);
+		if (read == null || read.isStatic || !read.isFinal || read.owner != type || read.declaration == null
+				|| !(read.type == Primitive.BOOLEAN || read.type.equals(this.stringType)) || type.declaration == null) {
+			return NOT_CONSTANT;
+		}
+		return inContext(type, false, () -> {
+			if (read.initializer != null) {
+				return decidedOfType(decided(read.initializer, Map.of()), read.type);
+			}
+			JavaSyntax.EnumConstant written = null;
+			for (JavaSyntax.EnumConstant constant : Objects.requireNonNull(type.declaration).constants()) {
+				written = constant.name().equals(value.constant().name) ? constant : written;
+			}
+			JavaSyntax.Method constructor = null;
+			int count = 0;
+			for (Method method : type.methods) {
+				JavaSyntax.Method declared = method.declaration;
+				if (method.isConstructor() && method.owner == type && declared != null && written != null
+						&& declared.parameters().size() == written.arguments().size() && !method.varargs) {
+					constructor = declared;
+					count++;
+				}
+			}
+			if (count != 1 || constructor == null || constructor.body() == null) {
+				return NOT_CONSTANT;
+			}
+			Map<String, Object> parameters = new HashMap<>();
+			for (int i = 0; i < constructor.parameters().size(); i++) {
+				Object argument = decided(Objects.requireNonNull(written).arguments().get(i), Map.of());
+				if (argument == NOT_CONSTANT) {
+					return NOT_CONSTANT;
+				}
+				parameters.put(constructor.parameters().get(i).name(), argument);
+			}
+			for (Statement statement : Objects.requireNonNull(constructor.body()).statements()) {
+				if (!(statement instanceof ExpressionStatement assignment
+						&& assignment.expression() instanceof Assign set && set.operator().equals("="))) {
+					return NOT_CONSTANT;
+				}
+				String assigned = set.target() instanceof Select field && field.target() instanceof This ? field.name()
+						: set.target() instanceof Name simple && !parameters.containsKey(simple.identifier())
+								? simple.identifier() : null;
+				if (assigned == null) {
+					return NOT_CONSTANT;
+				}
+				if (assigned.equals(name)) {
+					return decidedOfType(decided(set.value(), parameters), read.type);
+				}
+			}
+			return NOT_CONSTANT;
+		});
+	}
+
+	/**
+	 * A call {@link #decided(Expression, Map)} decides: {@code System.getProperty} of the
+	 * native image's key, as the intrinsic answers it; {@code equals} of two strings; a
+	 * static method of the program whose arguments are decided, and whose body decides
+	 * what it returns ({@link #decidedInvoke}).
+	 */
+	private Object decidedCall(Call call, Map<String, Object> locals) {
+		List<Expression> arguments = call.arguments();
+		if (call.name().equals("getProperty") && !arguments.isEmpty() && arguments.size() <= 2 && call.target() != null
+				&& classNamed(call.target()) instanceof JavaClass system && system.name.equals("java.lang.System")) {
+			boolean image = JavaIntrinsics.IMAGE_CODE.equals(decided(arguments.get(0), locals));
+			return image && (arguments.size() == 1 || decided(arguments.get(1), locals) != NOT_CONSTANT)
+					? JavaIntrinsics.IMAGE_CODE_RUNTIME : NOT_CONSTANT;
+		}
+		if (call.name().equals("equals") && arguments.size() == 1 && call.target() != null) {
+			Object argument;
+			return decided(call.target(), locals) instanceof String text
+					&& ((argument = decided(arguments.get(0), locals)) instanceof String || argument == DECIDED_NULL)
+							? text.equals(argument) : NOT_CONSTANT;
+		}
+		Method method = staticMethod(call);
+		if (method == null || !decidedTouches(method.owner)) {
+			return NOT_CONSTANT;
+		}
+		List<Object> values = new ArrayList<>();
+		for (Expression argument : arguments) {
+			Object value = decided(argument, locals);
+			if (value == NOT_CONSTANT) {
+				return NOT_CONSTANT;
+			}
+			values.add(value);
+		}
+		if (method.varargs) {
+			int fixed = method.parameters.size() - 1;
+			if (values.size() == method.parameters.size() && values.get(fixed) == DECIDED_NULL) {
+				return NOT_CONSTANT;
+			}
+			if (values.size() != method.parameters.size() || !(values.get(fixed) instanceof DecidedArray)) {
+				List<Object> packed = List.copyOf(values.subList(fixed, values.size()));
+				values = new ArrayList<>(values.subList(0, fixed));
+				values.add(new DecidedArray(packed));
+			}
+		}
+		return decidedInvoke(method, values);
+	}
+
+	/**
+	 * The static method of the program a call names, when the number of its arguments
+	 * picks one: of the class the target names, or of the innermost class around the call
+	 * declaring a method of the name (JLS 15.12.1), the one of that many parameters, or
+	 * with none such the one of variable arity; {@code null} otherwise.
+	 */
+	private @Nullable Method staticMethod(Call call) {
+		if (call.onSuper() || !call.typeArguments().isEmpty()) {
+			return null;
+		}
+		JavaClass owner = null;
+		if (call.target() != null) {
+			owner = classNamed(call.target());
+		}
+		else {
+			for (JavaClass at = this.currentClass; at != null && owner == null; at = at.outer) {
+				for (Method method : at.methods) {
+					if (method.name.equals(call.name())) {
+						owner = at;
+						break;
+					}
+				}
+			}
+		}
+		if (owner == null) {
+			return null;
+		}
+		int count = call.arguments().size();
+		Method fixed = null;
+		Method variable = null;
+		int fixedCount = 0;
+		int variableCount = 0;
+		for (Method method : owner.methods) {
+			if (!method.name.equals(call.name()) || method.isConstructor()) {
+				continue;
+			}
+			if (!method.varargs && method.parameters.size() == count) {
+				fixed = method;
+				fixedCount++;
+			}
+			else if (method.varargs && method.parameters.size() - 1 <= count) {
+				variable = method;
+				variableCount++;
+			}
+		}
+		// of one number of arguments, which one the types pick is not asked
+		Method found = fixedCount == 1 && (variableCount == 0 || count == 0) ? fixed
+				: fixedCount == 0 && variableCount == 1 ? variable : null;
+		return found != null && found.isStatic && found.owner == owner && found.declaration != null
+				&& found.declaration.body() != null ? found : null;
+	}
+
+	/**
+	 * What a static method answers of decided arguments, when its body decides it: locals
+	 * of decided values, {@code if}s of decided conditions, {@code for} over a decided
+	 * array, and a {@code return} of a decided {@code boolean} or string. Every
+	 * expression it evaluates is decided, so the call has no effect;
+	 * {@link #NOT_CONSTANT} for any other.
+	 */
+	private Object decidedInvoke(Method method, List<Object> arguments) {
+		List<Object> key = new ArrayList<>();
+		key.add(method);
+		key.addAll(arguments);
+		Object known = this.decidedCalls.get(key);
+		if (known != null) {
+			return known;
+		}
+		if (this.decidedDepth >= DECIDED_DEPTH) {
+			return NOT_CONSTANT;
+		}
+		// a call its own answer asks is not decided
+		this.decidedCalls.put(key, NOT_CONSTANT);
+		JavaSyntax.Method written = Objects.requireNonNull(method.declaration);
+		Map<String, Object> locals = new HashMap<>();
+		for (int i = 0; i < arguments.size(); i++) {
+			locals.put(written.parameters().get(i).name(), arguments.get(i));
+		}
+		this.decidedDepth++;
+		try {
+			known = inContext(method.owner, true,
+					() -> decidedOfType(executed(Objects.requireNonNull(written.body()).statements(), locals),
+							method.returnType));
+		}
+		finally {
+			this.decidedDepth--;
+		}
+		this.decidedCalls.put(key, known);
+		return known;
+	}
+
+	/**
+	 * What statements {@link #decidedInvoke} follows answer: a returned value,
+	 * {@link #DECIDED_NEXT} when they complete normally, {@link #NOT_CONSTANT} when one
+	 * is not decided.
+	 */
+	private Object executed(List<Statement> statements, Map<String, Object> locals) {
+		for (Statement statement : statements) {
+			Object done = switch (statement) {
+				case LocalVariable variable -> {
+					Object value = DECIDED_NEXT;
+					for (Declarator declarator : variable.declarators()) {
+						Object initial = declarator.initializer() == null ? NOT_CONSTANT
+								: decided(declarator.initializer(), locals);
+						locals.put(declarator.name(), initial);
+						value = initial == NOT_CONSTANT ? NOT_CONSTANT : value;
+					}
+					yield value;
+				}
+				case Return answer -> answer.value() == null ? NOT_CONSTANT : decided(answer.value(), locals);
+				case If branch -> !(decided(branch.condition(), locals) instanceof Boolean truth) ? NOT_CONSTANT
+						: truth ? executed(List.of(branch.then()), locals) : branch.otherwise() == null ? DECIDED_NEXT
+								: executed(List.of(Objects.requireNonNull(branch.otherwise())), locals);
+				case Block block -> executed(block.statements(), new HashMap<>(locals));
+				case ForEach loop -> {
+					if (!(decided(loop.iterable(), locals) instanceof DecidedArray array)) {
+						yield NOT_CONSTANT;
+					}
+					Object result = DECIDED_NEXT;
+					for (Object element : array.elements()) {
+						Map<String, Object> inside = new HashMap<>(locals);
+						inside.put(loop.name(), element);
+						result = executed(List.of(loop.body()), inside);
+						if (result != DECIDED_NEXT) {
+							break;
+						}
+					}
+					yield result;
+				}
+				case Empty empty -> DECIDED_NEXT;
+				default -> NOT_CONSTANT;
+			};
+			if (done != DECIDED_NEXT) {
+				return done;
+			}
+		}
+		return DECIDED_NEXT;
+	}
+
+	/**
+	 * A condition the lowering decides where its class needs no initialization run first:
+	 * a decided field's read, or a call of a static method answering one
+	 * ({@link #decidedOf}); {@code null} for any other.
+	 */
+	private @Nullable Boolean decidedCondition(Expression condition) {
+		try {
+			if (condition instanceof Call call) {
+				Method method = staticMethod(call);
+				return method != null && decided(call, Map.of()) instanceof Boolean answer ? answer : null;
+			}
+			Field read = condition instanceof Name name
+					&& variable(name.identifier(), 0, true) instanceof FieldRef field
+							? field.field()
+							: condition instanceof Select select
+									&& classNamed(select.target()) instanceof JavaClass owner
+											? field(owner, select.name()) : null;
+			return read != null && read.isStatic && initializationFor(read) == null
+					&& decidedOf(read) instanceof Boolean answer ? answer : null;
+		}
+		catch (LispReadException | JavaClass.Absent ex) {
+			return null;
+		}
 	}
 
 	private Typed select(Select select) {
@@ -22878,9 +23361,14 @@ final class JavaLowering implements JavaEmitter.Context {
 					continue;
 				}
 				Object constant = constantOf(field);
+				Object decided = this.decided.get(field);
 				if (constant != null) {
 					settings.add(call("setq", JavaNames.global(field),
 							constant instanceof String text ? constantString(text).form() : constant(constant).form()));
+				}
+				else if (decided != null && decided != NOT_CONSTANT) {
+					// a decided field holds its value from the start, as a constant does
+					settings.add(call("setq", JavaNames.global(field), decidedForm(decided)));
 				}
 				else if (fresh && this.session != null && (field.initializer == null || this.order.isLazy(declaration)
 						|| called.reads.contains(field))) {

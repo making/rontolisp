@@ -29614,11 +29614,53 @@ standalone:
             public static String image() {
                 String code = System.getProperty("org.graalvm.nativeimage.imagecode");
                 if (System.getProperty("org.graalvm.nativeimage.imagecode") == null) {
-                    return "image code: " + code + " " + System.getProperty("org.graalvm.nativeimage.imagecode", "none");
+                    return "image code: " + code + " " + System.getProperty("org.graalvm.nativeimage.imagecode", "none")
+                            + (inImage() ? " kept" : " not kept") + " " + imaged + " " + aot;
                 }
                 return "image code: " + code + " " + System.getProperty("org.graalvm.nativeimage.imagecode", "none")
-                        + " in an image";
+                        + " in an image" + (inImage() ? " kept" : " not kept") + " " + imaged + " " + aot;
             }
+
+            // the answer kept in static final fields, as NativeDetector and CGLIB keep it:
+            // decided where the program is compiled
+            private static final String imageCode = System.getProperty("org.graalvm.nativeimage.imagecode");
+
+            private static final boolean inImage = (imageCode != null);
+
+            private static final boolean imaged;
+
+            static {
+                String code = System.getProperty("org.graalvm.nativeimage.imagecode");
+                imaged = "buildtime".equals(code) || "runtime".equals(code);
+            }
+
+            public static boolean inImage() {
+                return inImage;
+            }
+
+            // and as AotDetector asks it, of an enum's constants
+            enum Context {
+
+                RUN("runtime"), BUILD("buildtime");
+
+                private final String key;
+
+                Context(String key) {
+                    this.key = key;
+                }
+
+            }
+
+            public static boolean inImage(Context... contexts) {
+                for (Context context : contexts) {
+                    if (context.key.equals(imageCode)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            private static final boolean aot = inImage(Context.RUN, Context.BUILD);
 
             public static String maybe(java.lang.reflect.AnnotatedType type) {
                 if (type.isAnnotationPresent(Maybe.class)) {
@@ -30197,7 +30239,7 @@ standalone:
       java.lang.NoSuchMethodException: tables.Main$Face.<init>()
       true
       null tables.Main$Below no path true
-      image code: null none
+      image code: null none not kept false false
       made Tagged
       wrong number of arguments: 0 expected: 1
       object of type java.lang.String is not an instance of tables.Main$Below
@@ -30231,7 +30273,7 @@ standalone:
       tables.Main$Words_en [en] member en member x
       tables.Main$Words [] member root member x
     image:
-      image code: runtime runtime in an image
+      image code: runtime runtime in an image kept true true
       url: resource [null] [null] -1 true true data true data true null null
       tables/a b é.txt: a b é.txt spaced true 1 true 0 none
       geo/l é.txt: l é.txt library spaced true 1 true 1 library spaced

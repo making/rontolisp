@@ -1036,12 +1036,42 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   tree before: rest-controller's Worker 3,487,416 / 1,288,278 -> 3,482,867 / 1,287,401 with
   the type wrapper's entry dropped, WebMvcApplication's 4,229,485 / 1,506,560 -> 4,226,512 /
   1,504,738, hello-mvcfn-spring 3,197,515 / 1,176,478 -> 3,197,334 / 1,176,464, spring-di
-  (size) 1,881,889 / 952,876 -> 1,881,446 / 952,660. Not folded where the answer is kept in a
-  `static final` field (`NativeDetector.inNativeImage`, CGLIB's `inNativeImage`): no
-  constant reaches the branches, so CGLIB's generator and an `AotDetector` bootstrap's other
-  branch stay compiled (measured with `line.separator`: a `static final` boolean of it kept
-  both branches). Pinned by java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
-  (`image`: every leg but the JDK's).
+  (size) 1,881,889 / 952,876 -> 1,881,446 / 952,660. Pinned by java-spec
+  `a-program-uses-a-library-read-as-source-from-its-source-path` (`image`: every leg but the
+  JDK's).
+- **A `static final` the property decides** (2026-12-15, `JavaLowering.decidedOf`): a
+  `static final` `boolean` / `String` field, no constant variable, whose initializer or one
+  top-level statement of a static block (after locals of decided values) is decided -- literals,
+  `!` `&&` `||` `?:`, `==`/`!=` against `null` or of booleans or enum constants, `String.equals`,
+  `System.getProperty` of the image key, other decided fields, and calls of the program's static
+  methods (picked by argument count alone) whose body is decided: locals, `if`, `for` over a
+  variable-arity array, `return`; an enum constant's final field from its one constructor's
+  `this.f = ..`. Covers `NativeDetector.inNativeImage` and `()`, CGLIB's static-block field, and
+  `AotDetector.inNativeImage = NativeDetector.inNativeImage(Context.RUN, Context.BUILD)` so
+  `useGeneratedArtifacts()` (`inNativeImage || ..`) folds. Used by `answered` (the untaken
+  side not lowered) and `fieldRead`; the initializer is not run, the value set ahead with the
+  constants ("settings").
+  - Invariants: a decided evaluation reads or calls only classes initialized there or eager
+    (`decidedTouches`), and a fold at a site only where the owner needs no initialization run
+    (`initializationFor` / `initializationOf` null), so no initialization effect is dropped.
+    Every expression a decided call evaluates is decided: an undecided local aborts it. Two
+    strings are never compared by `==`. The deviation: the field holds its value before its
+    class's initialization assigns it (JDK: default), as a constant variable does
+    (`doc/*/java/deviations.md`) -- and as Spring's `PreComputeFieldFeature` makes a native image
+    hold these very fields (`NativeDetector`, `AbstractClassGenerator`, `AotDetector#inNativeImage`).
+  - Measured (raw / gzip -9, base -> after): hello-mvcfn-spring Worker 2,670,873 / 968,962 ->
+    2,533,639 / 919,458; rest-controller Worker 3,189,273 / 1,149,527 -> 3,052,840 / 1,096,048,
+    `-Pwebmvc` 3,936,473 / 1,393,685 -> 3,892,501 / 1,376,283; spring-boot-webmvc Worker
+    8,335,643 / 2,847,557 -> 8,006,868 / 2,730,025 (component 28,700,685 -> 27,676,992);
+    spring-boot-runtime-hints 28,613,521 -> 27,589,029; spring-di 3,691,045 / 1,082,749 ->
+    3,670,073 / 1,074,066. The fields and getters alone (no method of arguments) gave the first
+    two Workers all of it but the Boot one -105,629 and `-Pwebmvc` -8,669: the rest is
+    `AotDetector`. Byte-identical: every other Java example's `.wasm` (hello-java, hello-servlet,
+    hello-session, hello-mvcfn, guestbook, httpbin, jdbc, mustache, reflection, logging, mvcfn, yavi,
+    shiori) and the size report's 39 modules, compiled from one directory (the size report embeds
+    source paths: from two directories they differ).
+  - Pinned: `JavaLoweringTest.aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`
+    (`lib.Hidden` not lowered behind the three shapes), java-spec `image` (`kept true true`).
 - **What the JDK runs, measured**: `-Xlog:class+load` (636 Spring classes loaded) and JFR's
   `jdk.MethodTiming` over the 547 loaded classes of the libraries (`jfr configure
   method-timing=<class>;..`): 1,433 methods invoked. The census's refusals and `NAMED`
@@ -2080,8 +2110,9 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   than the unproxied program because the start-up run initializes CGLIB's
   `AbstractClassGenerator` (`inNativeImage` true in the heap the module starts from) and the
   fold drops the class generator behind its `throw` -- ASM's writer and CGLIB's emitters: code
-  2,195,764 -> 2,132,736 B, 19,001 -> 18,436 functions. A program that initializes no CGLIB class
-  where it is compiled keeps that generator (`.todo/o51`).
+  2,195,764 -> 2,132,736 B, 19,001 -> 18,436 functions. Every program drops it since
+  CGLIB's `inNativeImage` is decided where it is compiled ("A `static final` the property
+  decides").
 - **What is read**: loop-free code (every jump forward) of the instructions CGLIB's `Enhancer`,
   `MethodInterceptorGenerator` and `FastClassEmitter` and javac's straight code use -- the
   stack ones (`dup2`, `dup_x1`, `swap` ..), `new` across a branch to its constructor, `tableswitch`
