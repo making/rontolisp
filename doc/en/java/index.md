@@ -233,7 +233,12 @@ $ rontolisp app/Main.java --java-source-dep org.example:geo:1.2.0 -o main.wasm
 ```
 
 - `--java-source-path` takes directories and jars, separated as a class path is. A class
-  `geo.Table` is `geo/Table.java` under the first root that has it.
+  `geo.Table` is `geo/Table.java` under the first root that has it. A class no root has the
+  source of is read from its class file, `geo/Table.class` under the first root that has it,
+  as a class generator writes one where the program is built: Spring's AOT engine writes the
+  CGLIB subclass of a proxied `@Configuration` so
+  ([Component scanning through Spring's AOT engine](spring-mvc.md#component-scanning-through-springs-aot-engine)).
+  What its code can be is narrower than a source's ([Deviations](deviations.md#what-differs)).
 - `--java-source-dep` takes Maven coordinates and may be repeated: the sources jar of the
   library (`geo-1.2.0-sources.jar`) and of what it depends on at run time join the source
   path, from Maven Central through `~/.m2/repository`; `--java-repository` adds a

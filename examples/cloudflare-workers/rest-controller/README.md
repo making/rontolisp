@@ -18,7 +18,8 @@ npx wrangler dev                            # http://localhost:8787
 `mvn -f ../../java/rest-controller -Pwebmvc package` compiles the same controller under
 `@EnableWebMvc`'s configuration instead, found by a component scan, which answers the same:
 the plugin's `process-aot` runs Spring's AOT engine on it first, and the program starts from
-what the engine generated, as a native image does
+what the engine generated -- the CGLIB subclass of its proxied `WebConfig` among it --, as a
+native image does
 ([Component scanning through Spring's AOT engine](../../../doc/en/java/spring-mvc.md#component-scanning-through-springs-aot-engine)).
 
 ```console

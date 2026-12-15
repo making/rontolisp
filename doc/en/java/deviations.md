@@ -749,6 +749,21 @@ one; its own members are not answered by reflection, `Proxy.getProxyClass` calle
 JDK's own annotations; here every annotation interface a file writes has it, and one of
 the JDK's that no file writes has none.
 
+**A class read from its class file** ([Using a third-party library](index.md#using-a-third-party-library))
+is the class its instructions say, written as source, and what source cannot say is said
+otherwise. A static field it writes outside its static initializer (CGLIB's do) is not
+`final`, where a JDK's reflection answers `final`. A bridge method to a narrower return type
+is no member: the method it stands for is the class's one method of its parameters. Its
+parameters are named `arg0`, `arg1` and on, as reflection names those of a class file that
+keeps no names. Its generic signatures and annotations are not read: its members are erased.
+A call of a method no class above declares is the `NoSuchMethodError` a JVM throws where it
+runs the call. A class file whose code holds a loop, `invokedynamic` (a lambda or a string
+concatenation of javac's), a monitor, a subroutine or ranges of handlers that overlap, that has
+a synchronized or native method, or that declares an interface, an enum, a record or a nested
+class, is not read: the class is one no root has, refused where the
+program's own code names it and a `NoClassDefFoundError` where a library's code naming it
+runs, the warning saying what the class file holds.
+
 **A method handle is a member the class objects answer, used as its type says.** A lookup
 (`MethodHandles.lookup()`, with the access of the class calling it, or `publicLookup()`) finds a
 method by its name, parameter types and return type in the class, the classes above it and its

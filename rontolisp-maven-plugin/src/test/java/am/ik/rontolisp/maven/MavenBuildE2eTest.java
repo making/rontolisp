@@ -425,15 +425,16 @@ class MavenBuildE2eTest {
 
 		assertThat(this.project.resolve("target/spring-aot/main/sources/app/App__ApplicationContextInitializer.java"))
 			.exists();
-		assertThat(entries(this.project.resolve("target/springapp-1.0.0.jar")))
-			.contains("app/App__ApplicationContextInitializer.class", "app/Greeter__BeanDefinitions.class");
+		assertThat(entries(this.project.resolve("target/springapp-1.0.0.jar"))).contains(
+				"app/App__ApplicationContextInitializer.class", "app/Greeter__BeanDefinitions.class",
+				"app/App$$SpringCGLIB$$0.class");
 		String classPath = this.project.resolve("target/classes") + File.pathSeparator
 				+ this.project.resolve("target/dependency") + File.separator + "*";
 		assertThat(run(this.project, List.of(javaExecutable().toString(), "-cp", classPath, "app.App")))
-			.isEqualTo("Hello, Spring! (generated: false)\n");
+			.isEqualTo("Hello, Spring! (generated: false, one journal: true)\n");
 		String generated = run(this.project,
 				List.of(javaExecutable().toString(), "-Dspring.aot.enabled=true", "-cp", classPath, "app.App"));
-		assertThat(generated).isEqualTo("Hello, Spring! (generated: true)\n");
+		assertThat(generated).isEqualTo("Hello, Spring! (generated: true, one journal: true)\n");
 		assertThat(run(this.project, List.of("wasmtime", "run", "target/springapp-1.0.0.wasm"))).isEqualTo(generated);
 		assertThat(run(this.project, ready.maven("-o", "package")))
 			.contains("target/springapp-1.0.0.wasm is up to date");
@@ -447,14 +448,22 @@ class MavenBuildE2eTest {
 
 				import org.springframework.aot.AotDetector;
 				import org.springframework.context.annotation.AnnotatedBeanDefinitionReader;
+				import org.springframework.context.annotation.Bean;
 				import org.springframework.context.annotation.ComponentScan;
 				import org.springframework.context.annotation.Configuration;
 				import org.springframework.context.aot.AotApplicationContextInitializer;
 				import org.springframework.context.support.GenericApplicationContext;
 
-				@Configuration(proxyBeanMethods = false)
+				// proxied: the @Bean method called again answers the bean, through the CGLIB
+				// subclass the AOT engine writes as class files
+				@Configuration
 				@ComponentScan
 				public class App {
+				    @Bean
+				    public StringBuilder journal() {
+				        return new StringBuilder();
+				    }
+
 				    public static void main(String[] args) {
 				        GenericApplicationContext context = new GenericApplicationContext();
 				        if (AotDetector.useGeneratedArtifacts()) {
@@ -466,8 +475,9 @@ class MavenBuildE2eTest {
 				            new AnnotatedBeanDefinitionReader(context).register(App.class);
 				        }
 				        context.refresh();
+				        boolean one = context.getBean(App.class).journal() == context.getBean(StringBuilder.class);
 				        System.out.println(context.getBean(Greeter.class).greet("Spring") + " (generated: "
-				                + AotDetector.useGeneratedArtifacts() + ")");
+				                + AotDetector.useGeneratedArtifacts() + ", one journal: " + one + ")");
 				        context.close();
 				    }
 				}

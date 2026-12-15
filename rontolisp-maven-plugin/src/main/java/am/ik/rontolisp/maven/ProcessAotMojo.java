@@ -122,7 +122,12 @@ public class ProcessAotMojo extends AbstractMojo {
 			sync(work.resolve("staging").resolve("resources"), resources);
 			sync(work.resolve("staging").resolve("classes"), path(this.generatedClasses));
 			if (changed || !compiled(sources, classes)) {
-				compile(sources, classPath, classes, project.getProperties().getProperty("maven.compiler.release"));
+				// the sources name the classes the engine wrote (CGLIB's of a proxied
+				// configuration), which join the classes directory after them
+				List<String> compileClassPath = new ArrayList<>(List.of(path(this.generatedClasses).toString()));
+				compileClassPath.addAll(classPath);
+				compile(sources, compileClassPath, classes,
+						project.getProperties().getProperty("maven.compiler.release"));
 			}
 			copy(path(this.generatedClasses), classes);
 			getLog().info("Spring's AOT engine generated " + initializer + " in " + sources);

@@ -430,12 +430,14 @@ class FetchSpecE2eTest {
 	 * {@code unanswered} is for how many seconds a leg waits for an answer it is not to
 	 * give. {@code meanwhile} is a request asked while this one is in hand: once
 	 * {@code first} was read of its reply where a leg sends a chunk as it is written, so
-	 * that its handler is waiting by then, and beside it elsewhere.
+	 * that its handler is waiting by then, and beside it elsewhere. {@code main} is the
+	 * suffix of the one main of the program's {@code mains} it is asked of, or
+	 * {@code null} for every one.
 	 */
 	record Asked(String name, String request, @Nullable Map<String, String> headers, @Nullable String body,
 			@Nullable String hex, @Nullable List<String> show, @Nullable Integer times, @Nullable String first,
 			@Nullable String meanwhile, @Nullable Integer unanswered, String expected,
-			@Nullable Map<String, String> deviates, @Nullable Map<String, String> skip) {
+			@Nullable Map<String, String> deviates, @Nullable Map<String, String> skip, @Nullable String main) {
 
 		boolean sentOn(String leg) {
 			return onLeg(this.skip, leg) == null;
@@ -518,7 +520,7 @@ class FetchSpecE2eTest {
 
 		/**
 		 * Another main class of the example's source tree, its file as {@code file} names
-		 * one: {@code <name>-<suffix>}.
+		 * one: {@code <name>-<suffix>}, asked the requests of every main and its own.
 		 */
 		Served main(String suffix, String main) {
 			String example = Objects.requireNonNull(this.example);
@@ -527,7 +529,20 @@ class FetchSpecE2eTest {
 					this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath, this.sourceDep,
 					this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer, this.fetches,
 					this.profiles, this.profile, null, null, this.aotMains != null && this.aotMains.contains(suffix),
-					this.masked, this.startupImage, this.compileSeconds, this.startSeconds, this.requests);
+					this.masked, this.startupImage, this.compileSeconds, this.startSeconds,
+					this.requests.stream()
+						.filter(asked -> asked.main() == null || asked.main().equals(suffix))
+						.toList());
+		}
+
+		/** The program as its own main serves it: the requests of every main alone. */
+		Served alone() {
+			return new Served(this.name, this.file, this.source, this.example, this.log, this.logDeviates,
+					this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath, this.sourceDep,
+					this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer, this.fetches,
+					this.profiles, this.profile, this.mains, this.aotMains, this.aot, this.masked, this.startupImage,
+					this.compileSeconds, this.startSeconds,
+					this.requests.stream().filter(asked -> asked.main() == null).toList());
 		}
 
 		String text() throws IOException {
@@ -674,9 +689,10 @@ class FetchSpecE2eTest {
 	 * {@code process-aot} goal generates it: the plugin's driver run on the example's
 	 * classes as javac compiles them, against its libraries -- or, for a Spring Boot
 	 * application, Spring Boot's own processor, as {@code spring-boot-maven-plugin}'s
-	 * {@code process-aot} runs it. The generated sources and resources go on a rontolisp
-	 * leg's source path; the classes javac makes of the sources, and those the engine
-	 * made, ahead of the {@code jdk-aot} leg's class path.
+	 * {@code process-aot} runs it. The generated sources, resources and classes (CGLIB's
+	 * of a proxied configuration, which no source declares) go on a rontolisp leg's
+	 * source path; the classes javac makes of the sources, and those the engine made,
+	 * ahead of the {@code jdk-aot} leg's class path.
 	 */
 	record Aot(Path sources, Path resources, Path classes, Path generatedClasses) {
 
@@ -728,8 +744,10 @@ class FetchSpecE2eTest {
 								aot.sources().toString(), aot.resources().toString(), aot.generatedClasses().toString(),
 								"served", program.name()));
 			}
-			List<String> generated = new ArrayList<>(
-					List.of(javac, "-d", aot.classes().toString(), "-cp", classPath, "-proc:none"));
+			// the sources name the classes the engine wrote (CGLIB's of a proxied
+			// configuration)
+			List<String> generated = new ArrayList<>(List.of(javac, "-d", aot.classes().toString(), "-cp",
+					aot.generatedClasses() + System.getProperty("path.separator") + classPath, "-proc:none"));
 			try (Stream<Path> files = Files.walk(aot.sources())) {
 				files.filter(file -> file.toString().endsWith(".java"))
 					.sorted()
@@ -740,11 +758,12 @@ class FetchSpecE2eTest {
 		}
 
 		/**
-		 * A rontolisp leg's options: the generated sources and metadata on its source
-		 * path.
+		 * A rontolisp leg's options: the generated sources, metadata and classes on its
+		 * source path.
 		 */
 		List<String> options(List<String> options) {
-			String roots = this.sources + java.io.File.pathSeparator + this.resources;
+			String roots = this.sources + java.io.File.pathSeparator + this.resources + java.io.File.pathSeparator
+					+ this.generatedClasses;
 			List<String> with = new ArrayList<>(options);
 			int at = with.indexOf("--java-source-path");
 			if (at < 0) {
@@ -1322,7 +1341,7 @@ class FetchSpecE2eTest {
 		legs.add(CLOSED);
 		List<Served> served = new ArrayList<>();
 		for (Served corpus : spec.programs()) {
-			List<Served> mains = new ArrayList<>(List.of(corpus));
+			List<Served> mains = new ArrayList<>(List.of(corpus.alone()));
 			Objects.requireNonNullElse(corpus.mains(), Map.<String, String>of())
 				.forEach((suffix, main) -> mains.add(corpus.main(suffix, main)));
 			for (Served program : mains) {

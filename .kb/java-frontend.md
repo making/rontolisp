@@ -250,7 +250,8 @@ the program's own files refused where written.** Asked for YAVI
   computes it, `invokedynamic` lambdas and concatenation, synthetic bridges), a second leg for
   every corpus case, and a jar calls the JDK by descriptor where the library here is found by
   source name and static type; it would add only jars shipping no sources (YAVI and jspecify both
-  publish one).
+  publish one). A class with no source at all -- one a generator wrote where the program is
+  built -- is read from its class file ("A class no source declares: its class file").
 - **Surface**: `--java-source-path DIRS-AND-JARS`, `--java-source-dep G:A:V` (`cli/JavaSourcePath`).
   **Not `--java-dep`**, class files for the host's class loader, refused with a `.wasm` output and
   copied beside a compiled jar: a source-path library is compiled INTO every output, and one flag
@@ -1028,7 +1029,8 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   supported on native image. Make sure to enable Spring AOT processing to pre-generate
   '<class>$$SpringCGLIB$$0' at build time`; in CGLIB's `ReflectUtils` initializer until
   `Class.getProtectionDomain()` answered, 2026-12-13): `Could not enhance configuration
-  class` either way. A computed key and `getProperties()` stay
+  class` either way, where the AOT engine's class files are not on the source path ("A class no
+  source declares: its class file"). A computed key and `getProperties()` stay
   `null` (as `user.dir`): a program not naming the key is byte-identical (hello-java, shop,
   reflection, logging, guestbook and httpbin components, mustache). Raw / gzip -9 against the
   tree before: rest-controller's Worker 3,487,416 / 1,288,278 -> 3,482,867 / 1,287,401 with
@@ -1295,7 +1297,9 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   Wasm's own run is 23 ms of the 0.23 s (guest profile, 100 us: UTF-8 character indexing
   `FUNC_STR_BUILD` 16 %, `FUNC_STR_CHAR_BYTE_OFFSET` 14, `FUNC_STR_CHAR_COUNT` 13); without
   wasmtime's cache the start-up is Cranelift's, its largest functions first.
-- **Left**: what CGLIB would need (`proxyBeanMethods = true`), XML configuration.
+- **Left**: XML configuration. A proxied configuration runs from what Spring's AOT engine writes
+  ("A class no source declares: its class file"); a program starting from no AOT output fails as
+  a native image does.
 
 ## A census of a library (2026-11-22, l01)
 
@@ -2043,6 +2047,116 @@ is compiled".
   include a JDK class the program does not hold (`Serializable` above `Proxy`), is refused
   where a JDK answers `NoSuchMethodException` -- a program's class implementing
   `Serializable` alike (`.todo/o22`).
+
+## A class no source declares: its class file (2026-12-15)
+
+**Invariant: a class the program names that no file of the tree or the source path declares is
+read from its class file where a root of the source path holds one (`a/B.class`, the first root
+that has it), written as Java source of the same name, members and behaviour
+(`JavaClassFiles`) and declared as a library's file is (`JavaClasses.classFile`); a class file
+holding what the translation does not read is the class's refusal, as a library's file the
+subset refuses is. A program whose source path holds no class file of a class it names is
+byte-identical.** Written from the JVM specification (chapter 4, the class file and its
+`StackMapTable`; chapter 6, each instruction) and the `java.lang.classfile` API documentation;
+what CGLIB and Spring do from their sources (Apache-2.0) and JDK runs. It is for the classes a
+generator writes where the program is built: Spring's AOT engine writes a proxied
+`@Configuration`'s CGLIB subclass and the two `FastClass`es its `MethodProxy`s load by name, as
+class files beside the generated sources, which native-image compiles as any class. "Source, not
+bytecode" ("A library from the source path") stands: a class with a source is read from it.
+
+- **Decided by measurement (2026-12-15)**, A (AOT's class files read) against B (the compiler
+  writing the subclass from the configuration's source): B has to be CGLIB's class as Spring's
+  run time calls it -- `CGLIB$SET_STATIC_CALLBACKS` by reflection, a `MethodProxy` a `@Bean`
+  method whose `invokeSuper` indexes a `FastClass` loaded by `SpringNamingPolicy`'s name, the
+  callbacks `ConditionalCallbackFilter` picks, Spring's `$$beanFactory` field --, so B is Spring
+  7.1's and CGLIB's generators again in the Java front end; A reads what they wrote. Sizes,
+  the closed Worker of rest-controller's `WebMvcApplication` (`WebConfig` with one `@Bean`
+  called by `configureMessageConverters`; raw / gzip -9): A 3,931,340 / 1,393,308, B written by
+  hand at its least (`FastClass`es of the one `@Bean` method, no `CGLIB$findMethodProxy`)
+  3,919,681 / 1,392,321 (A +11,659 / +987: the two `FastClass`es' `getIndex` and `invoke` over
+  the class's 34 methods, 7.5 KB of code, and their member rows); the same configuration with
+  `proxyBeanMethods = false` 3,985,595 / 1,420,625, the example before it (no `@Bean`)
+  3,974,704 / 1,416,479. Every one answers the corpus's requests as the JDK. A is the smaller
+  than the unproxied program because the start-up run initializes CGLIB's
+  `AbstractClassGenerator` (`inNativeImage` true in the heap the module starts from) and the
+  fold drops the class generator behind its `throw` -- ASM's writer and CGLIB's emitters: code
+  2,195,764 -> 2,132,736 B, 19,001 -> 18,436 functions. A program that initializes no CGLIB class
+  where it is compiled keeps that generator (`.todo/o51`).
+- **What is read**: loop-free code (every jump forward) of the instructions CGLIB's `Enhancer`,
+  `MethodInterceptorGenerator` and `FastClassEmitter` and javac's straight code use -- the
+  stack ones (`dup2`, `dup_x1`, `swap` ..), `new` across a branch to its constructor, `tableswitch`
+  and `lookupswitch`, exception ranges -- of a class that is no interface, enum, record, module
+  or nested class. Refused, the class absent with the reason: a loop, `invokedynamic`, a monitor,
+  `jsr`/`ret`, a jump into the range of a handler, ranges that overlap.
+- **How**: a value of the operand stack is an expression until a statement could change what
+  it answers (every value not a constant or a variable's read is held in a variable first, the
+  deepest first, so evaluation keeps the instructions' order); a value the stack carries into
+  another block is a variable of the depth and of the type the `StackMapTable`'s frame there
+  gives; a slot is a variable of its kind, declared as the join of every type it holds, which
+  the code is read twice for (the first reading finds the types); a jump is a `break` out of a
+  labelled block ending where it lands, each block started at the first block jumping to it and
+  moved out over the spans it overlaps; a range of handlers is a `try`, each handler a `catch`
+  writing the exception to the handler's stack variable; an object `new` made is a token until
+  its constructor's call, which makes the `new` expression.
+- **What source cannot say** (`doc/*/java/deviations.md`): a static field written outside
+  `<clinit>` (CGLIB's `CGLIB$STATICHOOK1`) is not `final`; `return` in a static initializer is a
+  `break` out of the block its body is; a bridge to a method of the same parameters (a narrower
+  return) is left out, the method overriding as source writes it -- a bridge of other parameters
+  (a generic interface's) stays a method of its own; parameters are `arg0` .. (reflection's names
+  of a class file keeping none); generic signatures and annotations are not read; a call of a
+  method the class above declares nowhere (CGLIB's `CGLIB$setBeanFactory$N` calls
+  `super.setBeanFactory`, which a configuration not `BeanFactoryAware` lacks) is
+  `throw new NoSuchMethodError(..)`, as a JVM throws where it runs it -- decided only where every
+  class above is the program's or a library's own (`resolves`), a JDK class's member left to the
+  lowering's own refusal; the access of the names it uses is not checked
+  (`ConfigurationClassEnhancer.EnhancedConfiguration` is a public interface of a class that is
+  not), as a JVM checks a class's own flags.
+- **Traps**:
+  - A range no instruction of which throws is dropped: javac's handler of a `finally` covers its
+    own first `astore` (`[42, 44) -> 42 any`), which would read as a loop.
+  - A top-level class's own name may hold a `$` (`WebConfig$$SpringCGLIB$$0`): `binaryNamed` tries
+    the qualified name one `$` further where member classes spell none -- before, the metadata's
+    entries of such classes found nothing.
+  - Reading a class file asks the table about classes, which may be the one being read: answered
+    without a lookup (`readingClassFiles`), or the lookup reads the class file again, unbounded.
+  - Spring's and the plugin's `process-aot` compile the generated sources with the generated
+    classes on javac's class path (`WebConfig__BeanDefinitions` names `WebConfig$$SpringCGLIB$$0::new`):
+    the plugin's lacked it until now; the classes then join `target/classes`, the `wasm` goal's
+    first root, so neither goal needs more.
+- **The example** (2026-12-15, `examples/java/rest-controller`'s `WebConfig` proxied, its
+  converter a `@Bean` that `configureMessageConverters` calls, `ConverterController` showing the
+  call answers the bean): the closed Worker of `WebMvcApplication` 3,974,704 / 1,416,479 ->
+  3,935,491 / 1,395,805 (raw / gzip -9; the start-up run's fold, above), from
+  `mvn -Pwebmvc package` 3,935,507 / 1,395,847 (its component 14,462,239 / 3,035,754), whose
+  `GET /converter` answers `true` under node 24; `Application`'s 3,192,389, byte-identical. Of the Worker's code, ASM 89,027 B in 404 functions -> 32,909 in
+  131, CGLIB 36,093 in 385 -> 11,076 in 129 (against the configuration with
+  `proxyBeanMethods = false`), the three classes read from class files 8,586 in 18. The probe of
+  a `GenericApplicationContext` (three `@Bean` methods, one prototype, two calls of another):
+  Preview 1 3,773,349 B against B's 3,768,428, the JDK's seven lines on the interpreter, the
+  JVM, Preview 1 and the component.
+- **Byte-identical** (2026-12-15, the commit before against this one, the same sources): the
+  rest-controller `WebMvcApplication` Worker with `proxyBeanMethods = false` from its AOT output
+  (3,974,704), and 26 modules -- the size report's programs (`hello_world` x4, `pi_approx`,
+  `zlib`, `dom_reactor`) and Workers (`hello`, `hello-java`, `hello-clack`, `httpbin`,
+  `dog-fetcher`, the Java http server, `hello-servlet`, `hello-mvcfn`), the Java examples
+  (`hello-java`, `shop`, both YAVI ones, `reflection`, `mustache`, `logging`, `httpbin`'s
+  component, spring-di's Preview 1 and component) and the rest-controller `Application` Worker.
+- **`Class.isSynthetic()`, decided again: still out.** A JDK answers `true` for a lambda's
+  class alone (probe: three lambdas `true`; an anonymous, a member, an array, a primitive class
+  and an interface `false`), which the lambdas' kind bit gives (`(kind & 1 << 29) != 0`).
+  Measured with it (raw / gzip -9): the proxied `WebMvcApplication` Worker +6,276 / +3,557
+  (`ObjenesisCglibAopProxy` and what it reaches, CGLIB's `Enhancer` being reached already),
+  spring-di's Preview 1 +334, `Application`'s Worker byte-identical. No program here runs a
+  class-based AOP proxy, which would also need the proxy class the AOT engine writes and
+  Objenesis's fallback to a constructor, neither tried: the method waits for that program
+  (`.todo/o52`).
+- **Pinned by** java-spec `a-class-no-source-declares-is-read-from-its-class-file` (`classFiles`:
+  a library javac compiled, its class files on every leg but the JDK's: values across branches,
+  a constructor computing its superclass's argument, a string switch, a `finally`, both kinds of
+  bridge, a static final set by a branch, a slot read before `iinc` writes it, `dup2_x1`),
+  `FetchSpecE2eTest#javaHttpServer`'s
+  `rest-controller-webmvc` (`GET /converter`, `main: webmvc`: the `@Bean` method called again
+  answers the bean).
 
 ## The tables over the class objects are segmented (2026-11-28)
 
@@ -8230,7 +8344,8 @@ object.**
   table from the structure's tag made at the first read (`%java-places-by-tag`).
   **Left out, measured**: `Class.isSynthetic()` -- with it Spring's
   `DefaultAopProxyFactory.createAopProxy` goes past `ClassUtils.isLambdaClass` to the CGLIB
-  proxy, the webmvc controller Worker +22,318 B instead of +2,457; the member lists
+  proxy, the webmvc controller Worker +22,318 B instead of +2,457 (decided again 2026-12-15,
+  "A class no source declares: its class file": still out); the member lists
   (none declared and `Object`'s public methods, as of any class not kept: a JDK lists 1
   method, 10 public ones, 1 constructor, a native image none and `Object`'s nine).
   Measured against the commit before (Preview 1 or the Worker module, raw / gzip -9, B; 17

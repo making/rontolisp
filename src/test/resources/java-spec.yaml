@@ -30790,6 +30790,251 @@ standalone:
       made by holder [6] geo.Guard$Made made Made java.lang.Object
       java.lang.NoClassDefFoundError outside
       no method, none of a type, no field
+  # A library no source declares, read from the class files javac wrote: the subset writes
+  # each as Java source, as it does a class Spring's AOT engine generates (a proxied
+  # @Configuration's CGLIB class), and the JDK runs the same class files. Values the
+  # operand stack carries across a branch, into a constructor's call of its superclass's,
+  # a string switch's two switches, a try with a finally (javac's ranges, one a handler
+  # starts in), bridges to a narrower answer and to a generic parameter, a static final
+  # set by a branch, a slot read before it is incremented, the long, double and array
+  # instructions.
+  - name: a-class-no-source-declares-is-read-from-its-class-file
+    file: app/Main.java
+    classFiles: true
+    source: |
+      package app;
+
+      import java.util.ArrayList;
+      import java.util.List;
+      import java.util.function.Supplier;
+
+      import gen.Made;
+
+      public class Main {
+
+          public static void main(String[] args) {
+              Made small = Made.of(false);
+              Made big = Made.of(true);
+              System.out.println(small.describe() + " | " + big.describe() + " | " + small.get() + " " + big.initial());
+              System.out.println(big.kind("x") + ", " + big.kind(7) + ", " + big.kind(2) + ", " + big.kind(null) + ", "
+                      + big.kind(2.5));
+              System.out.println(big.day("mon") + " " + big.day("tue") + " " + big.day("wed"));
+              System.out.println(big.grade(100) + big.grade(95) + big.grade(81) + big.grade(42) + big.grade(-5));
+              System.out.println(big.add(5) + " " + big.add(7) + " " + big.addAll(1) + " " + big.bump(0) + " " + big.bump(2) + " "
+                      + big.bump(1) + " " + Made.after(5));
+              System.out.println(big.doubled("21") + " " + big.doubled("x") + " " + big.total());
+              System.out.println(big.ratio(1.0, 4.0) + " " + big.ratio(9.0, 3.0) + " " + Made.clamp(-4) + " "
+                      + Made.clamp(400) + " " + Made.clamp(42) + " " + Made.thrice(2) + " " + Made.LIMIT);
+              System.out.println(big.compareTo(small) + " " + small.compareTo(big) + " " + big.longer(small) + " "
+                      + big.longer(big));
+              Object[][] grid = big.grid(2);
+              System.out.println(grid.length + " " + grid[1].length + " " + (grid[0][1] == big));
+              Runnable runnable = big;
+              runnable.run();
+              Supplier<?> supplier = small;
+              List<Made> sorted = new ArrayList<>(List.of(big, small));
+              sorted.sort(null);
+              System.out.println(big.ran() + " " + small.ran() + " " + supplier.get() + " " + sorted.get(0).get());
+              try {
+                  small.fail(false);
+                  small.fail(true);
+              }
+              catch (IllegalStateException ex) {
+                  System.out.println(ex.getMessage());
+              }
+          }
+      }
+    library:
+      gen/Base.java: |
+        package gen;
+
+        public class Base {
+
+            protected final String label;
+
+            public Base(String label) {
+                this.label = label;
+            }
+
+            public String describe() {
+                return "base ".concat(this.label);
+            }
+
+        }
+      gen/Made.java: |
+        package gen;
+
+        import java.util.function.Supplier;
+
+        // javac's code of no loop, lambda or string concatenation: what the class-file reading
+        // of the subset takes (a generator's shapes), each a value across a branch, a constructor
+        // computing its superclass's argument, a string switch, a try with a finally, bridges
+        public class Made extends Base implements Supplier<String>, Comparable<Made>, Runnable {
+
+            public static final int LIMIT = 3;
+
+            private static final String MODE;
+
+            static {
+                MODE = Boolean.getBoolean("gen.never.set") ? "set" : "unset";
+            }
+
+            private long total;
+
+            private final int[] counts = new int[2];
+
+            private final int size;
+
+            private boolean ran;
+
+            public Made(int size) {
+                super(size > 0 ? "positive" : "other");
+                this.size = size;
+            }
+
+            public static Made of(boolean big) {
+                return new Made(big ? 10 : -1);
+            }
+
+            public static long clamp(long value) {
+                return value < 0L ? 0L : value > 100L ? 100L : value;
+            }
+
+            public static int thrice(int n) {
+                n += 3;
+                n++;
+                return n * 3;
+            }
+
+            // the value read before the slot is incremented
+            public static int after(int n) {
+                return n++ + n;
+            }
+
+            @Override
+            public String describe() {
+                return super.describe().concat("/").concat(MODE);
+            }
+
+            @Override
+            public String get() {
+                return this.label;
+            }
+
+            @Override
+            public int compareTo(Made other) {
+                return Integer.compare(this.size, other.size);
+            }
+
+            @Override
+            public void run() {
+                this.ran = true;
+            }
+
+            public boolean ran() {
+                return this.ran;
+            }
+
+            public String kind(Object value) {
+                if (value instanceof String text) {
+                    return "string ".concat(text);
+                }
+                if (value instanceof Integer number) {
+                    return number > LIMIT ? "big" : "small";
+                }
+                return value == null ? "null" : value.getClass().getSimpleName();
+            }
+
+            public int day(String name) {
+                switch (name) {
+                    case "mon":
+                        return 1;
+                    case "tue":
+                        return 2;
+                    default:
+                        return -1;
+                }
+            }
+
+            public String grade(int score) {
+                switch (score / 10) {
+                    case 10:
+                    case 9:
+                        return "A";
+                    case 8:
+                        return "B";
+                    default:
+                        return score < 0 ? "?" : "F";
+                }
+            }
+
+            public long add(long amount) {
+                this.total += amount;
+                return this.total;
+            }
+
+            // a long kept on the stack under the field's owner (dup2_x1)
+            public long addAll(long amount) {
+                return this.total += amount;
+            }
+
+            public int bump(int index) {
+                return this.counts[index & 1]++;
+            }
+
+            public String doubled(String text) {
+                try {
+                    return Integer.toString(Integer.parseInt(text) * 2);
+                }
+                catch (NumberFormatException ex) {
+                    return "nan";
+                }
+                finally {
+                    this.total += 100;
+                }
+            }
+
+            public double ratio(double a, double b) {
+                return a > b ? a / b : b / a;
+            }
+
+            public long total() {
+                return this.total;
+            }
+
+            public Object[][] grid(int rows) {
+                Object[][] grid = new Object[rows][2];
+                grid[0][1] = this;
+                return grid;
+            }
+
+            public char initial() {
+                return this.label.charAt(0);
+            }
+
+            public boolean longer(Made other) {
+                return this.label.length() > other.label.length() && other != this;
+            }
+
+            public void fail(boolean really) {
+                if (really) {
+                    throw new IllegalStateException("failed ".concat(this.label));
+                }
+            }
+
+        }
+    stdout: |
+      base other/unset | base positive/unset | other p
+      string x, big, small, null, Double
+      1 2 -1
+      AABF?
+      5 12 13 0 1 0 11
+      42 nan 213
+      4.0 3.0 0 100 42 18 3
+      1 -1 true false
+      2 2 true
+      true false other other
+      failed other
   # java.math: a BigInteger is the host's integer held in a field, a BigDecimal one of
   # those and a scale. The arithmetic of both, the bits, the digits in a radix and the
   # bytes; a sum of money rounded, a list sorted and summed, equals against compareTo;
