@@ -1062,6 +1062,8 @@ observed).
     Then, by the defvars of nil no longer stored ([dynamic-special-variables.md](dynamic-special-variables.md)),
     the image's unspelled literals as pieces of one text and `intern()`'s table weak
     ([startup-image.md](startup-image.md)): 7,682,129 / 2,619,357 (-324,739 / -110,656).
+    Deployed so (2026-12-16, wrangler 4.173.1: 7,507.94 KiB, gzip 2,594.01 KiB, 477 KiB
+    under the free plan's 3 MiB): `/` 200, `/nope` 404 from the public address.
   - **Start**: the Worker's first request under node 24 505-521 ms (without its image
     2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
     0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`
