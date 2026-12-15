@@ -7984,12 +7984,13 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/**
 	 * A condition the lowering decides where its class needs no initialization run first:
-	 * a decided field's read, or a call of a static method answering one
+	 * a decided field's read, or a call of no argument of a static method answering one
 	 * ({@link #decidedOf}); {@code null} for any other.
 	 */
 	private @Nullable Boolean decidedCondition(Expression condition) {
 		try {
-			if (condition instanceof Call call) {
+			// a call of arguments is left to the start-up run's fold
+			if (condition instanceof Call call && call.arguments().isEmpty()) {
 				Method method = staticMethod(call);
 				return method != null && decided(call, Map.of()) instanceof Boolean answer ? answer : null;
 			}

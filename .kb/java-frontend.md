@@ -1049,7 +1049,9 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   `this.f = ..`. Covers `NativeDetector.inNativeImage` and `()`, CGLIB's static-block field, and
   `AotDetector.inNativeImage = NativeDetector.inNativeImage(Context.RUN, Context.BUILD)` so
   `useGeneratedArtifacts()` (`inNativeImage || ..`) folds. Used by `answered` (the untaken
-  side not lowered) and `fieldRead`; the initializer is not run, the value set ahead with the
+  side not lowered: a decided field, or a call of no argument whose body is decided; a call
+  of arguments at a condition, `StartupImageTest`'s `named("open")`, is the start-up fold's) and
+  `fieldRead`; the initializer is not run, the value set ahead with the
   constants ("settings").
   - Invariants: a decided evaluation reads or calls only classes initialized there or eager
     (`decidedTouches`), and a fold at a site only where the owner needs no initialization run
