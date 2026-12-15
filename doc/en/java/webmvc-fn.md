@@ -165,7 +165,8 @@ it in their `src/main/resources`
 on `webmvc-fn-lite` none of the classes and resources it names is there, and nothing of it
 is used. `mvn -Pspring package` compiles either on `spring-webmvc`. Both answer as a JDK
 does on it, on the interpreter, the JVM, a component and a Cloudflare Worker
-([`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)).
+([`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)),
+which `hello-mvcfn`'s `mvn -Pspring package` writes in `target/worker/`.
 
 The price is size: the hello world's Worker module is some 2.7 MB, 1.0 MB with gzip, where
 `webmvc-fn-lite`'s is 0.3 MB. It is compiled

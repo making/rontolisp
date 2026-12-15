@@ -63,7 +63,7 @@ implementor reads it, `URI.toASCIIString`.
   14 places ([java-frontend.md](java-frontend.md), "Resources": -2.28 MB, -297 KB gzip).
   **It is each example's `src/main/resources`** (2026-12-08): `mvn -Pspring package` (or
   `-Dspring`, the profile's activation, which `ExampleProject` sets) compiles the component
-  on `spring-webmvc`; the Worker's `build.sh` reads hello-mvcfn's. On `webmvc-fn-lite` none
+  on `spring-webmvc`, and the Worker beside it (`target/worker/`). On `webmvc-fn-lite` none
   of the classes and resources it names exists: a lite compile is the same, but for one root
   more in the resource table (+5 B) where a test's source path gains the directory.
 - **An MVC.fn program registers the handler functions' strategies** (2026-12-14, decided):

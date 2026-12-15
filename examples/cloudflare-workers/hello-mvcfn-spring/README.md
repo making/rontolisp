@@ -1,6 +1,6 @@
 # hello-mvcfn-spring — WebMvc.fn on Spring Framework itself, as a Worker
 
-There is **no Java in this directory**. The program is
+There is **no Java in this directory**, and no build script. The program is
 [`java/hello-mvcfn`](../../java/hello-mvcfn)'s
 [`HelloMvcfn.java`](../../java/hello-mvcfn/src/main/java/HelloMvcfn.java), the file
 [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source) compiles, here over Spring
@@ -9,11 +9,14 @@ Framework's own `spring-webmvc` 7.1.0 in the place of
 its sources jar and those of what it depends on (`spring-web`, `spring-context`,
 `spring-beans`, `spring-core`, `spring-aop`, `spring-expression`, Commons Logging,
 Micrometer's observation API) are compiled with the program by rontolisp's
-**experimental** subset of the Java language, as far as the program reaches them.
+**experimental** subset of the Java language, as far as the program reaches them. The
+project's `mvn -Pspring package` writes the Worker beside its component -- the module, its
+glue and its entry in `target/worker/`, which [`wrangler.jsonc`](wrangler.jsonc) names as the
+Worker's `main`.
 
 ```bash
-./build.sh          # ../../java/hello-mvcfn/src/main/java/HelloMvcfn.java -> src/worker.wasm + src/worker.js + src/index.js
-npx wrangler dev    # http://localhost:8787
+mvn -f ../../java/hello-mvcfn -Pspring package   # target/worker/: worker.wasm + worker.js + index.js
+npx wrangler dev                                 # http://localhost:8787
 ```
 
 ```console
@@ -27,6 +30,14 @@ HTTP/1.1 404 Not Found
 ```
 
 What a JDK answers on `mvn -Pspring exec:exec` in `java/hello-mvcfn`.
+
+## What builds it
+
+The project's pom, and nothing here: its `spring` profile's dependencies are the ones javac
+compiles against, read from their sources jars, and the Worker is one execution of the
+[Maven plugin](../../../doc/en/compiling/maven-plugin.md)'s `wasm` goal -- `noWasi`,
+`hostOutput` (the log is the Worker's), `optimize` `closed` (one thread) and
+`emitWorkerEntry`.
 
 ## What it needs that the lite one does not
 
@@ -50,9 +61,9 @@ like), as `native-image` would.
 
 ## Size and start-up
 
-The module is some 2.7 MB, 1.0 MB with `gzip -9` (`wrangler deploy`: 1,023 KiB gzip); the
+The module is some 2.7 MB, 1.0 MB with `gzip -9` (`wrangler deploy`: 962 KiB gzip); the
 lite Worker's module is 0.3 MB.
-`build.sh` compiles it with `--optimize=closed`, which runs the program on one thread: a
+It is compiled `--optimize=closed`, which runs the program on one thread: a
 request's thread runs to its end on the host's call, so no function is compiled a second
 time to be suspended and resumed. At `--optimize=size` the module is 7.2 MB, 2.1 MB with
 `gzip -9`, most of the difference that second form, which Spring's synchronized regions
@@ -67,13 +78,6 @@ the first request of an isolate makes those objects again and answers, 0.10-0.25
 time as the platform reports it (`wrangler tail`: 96-245 ms, half of them 96-122), every
 later one a few milliseconds.
 
-The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the other flags of
-`build.sh`, the generated glue, and
+The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the generated glue,
+and
 [what a Worker does not give a Java program](../hello-servlet-one-source/README.md#what-a-worker-does-not-give-a-java-program).
-
-## Rebuilding
-
-```bash
-./mvnw clean package -DskipTests   # from the repository root
-examples/cloudflare-workers/hello-mvcfn-spring/build.sh
-```

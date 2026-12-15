@@ -1,7 +1,9 @@
 {
   // https://developers.cloudflare.com/workers/wrangler/configuration/
   "name": "rontolisp-rest-controller",
-  "main": "src/index.js",
+  // Written by `mvn package` in ../../java/rest-controller: the entry, the glue
+  // (worker.js) and the module (worker.wasm) it imports.
+  "main": "../../java/rest-controller/target/worker/index.js",
   "compatibility_date": "2026-01-01",
 
   // `import module from "./worker.wasm"` needs no configuration: .wasm is a

@@ -181,7 +181,7 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     where an image is nearly the code it replaces -- zlib -9 makes 0.49-0.51 of an image's bytes
     (order-0 entropy 5.9 bits) and a third of code: `rest-controller` is 4,222,981 / 1,387,351
     run here against 4,317,647 / 1,381,343 (-2.2% raw, +0.43% gzip), kept; under "smaller in
-    both" it was left and its Worker's `build.sh` asked for it by hand. Bound: an image just
+    both" it was left and its Worker's execution asks for it (`startupImage`). Bound: an image just
     under the code it replaces costs up to 0.17 of that code compressed (`@EnableWebMvc`'s on
     2026-12-10, before the code shrank: -2.8% raw, +2.4% gzip). For a module at its host's
     compressed limit: `=false`.

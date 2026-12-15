@@ -16,7 +16,7 @@ Spring sources (Apache-2.0). No GraalVM or JDK source is read
 | build-time initialization: work done once where the image is built, its heap in the image | the start-up run where the program is compiled ([startup-image.md](startup-image.md)) |
 | the documented limits: class path fixed at build time, beans and their conditions fixed, no class defined at run time | the restrictions to inherit and document, not to work around |
 | the application and its tests run in AOT mode on the JVM before the slow native compile | the fast check before a wasm compile: AOT mode on a JDK and the interpreter |
-| the build tool runs AOT (`spring-boot:process-aot`) as one step of `package` | `mvn package`: `process-aot` at `prepare-package`, then `wasm`; for a Spring Boot application Spring Boot's own goal, whose sources `wasm` reads (`ProcessAotMojo.generated`, 2026-12-13), and a Worker from a second `wasm` execution with `startupImage` (`examples/java/spring-boot-webmvc`; the two older Spring Workers still by `build.sh`) |
+| the build tool runs AOT (`spring-boot:process-aot`) as one step of `package` | `mvn package`: `process-aot` at `prepare-package`, then `wasm`; for a Spring Boot application Spring Boot's own goal, whose sources `wasm` reads (`ProcessAotMojo.generated`, 2026-12-13), and a Worker from a second `wasm` execution writing `target/worker/`, which the Worker directory's `wrangler.jsonc` names as `main` (`spring-boot-webmvc`, `rest-controller`, `hello-mvcfn`'s `spring` profile; no `build.sh`, "The Workers from `mvn package`" below) |
 | `NativeDetector` (`org.graalvm.nativeimage.imagecode`): in an image AOT is on, no type proxy, no class generated where it runs | answered `runtime` by a constant key (2026-12-12, [java-frontend.md](java-frontend.md), "The native image's property") |
 
 Where wasm differs from a native image -- no thread unless asked, a Worker serving one
@@ -59,6 +59,24 @@ compile's time on the served corpus -- the difference is recorded in the topic's
   directories ("/", `META-INF` ..), whose listings the module carries. Redeployed, both below the
   deployed raw size: rest-controller (`wrangler deploy` 3,139.35 KiB / gzip 1,210.06 KiB) and
   hello-mvcfn-spring (2,628.78 / 1,023.31), each answering `/` and `/nope` as the JDK.
+- **The Workers from `mvn package`** (2026-12-15, one compiler; raw / gzip -9): the module is
+  the CLI's with the same flags but for two kinds of root, so a source path change, not a
+  compile difference: servlet-httpserver comes from its sources jar, which carries
+  `META-INF/maven/am.ik.servlet/servlet-httpserver/pom.properties` (the removed `build.sh`
+  read `servlet-httpserver/src/main/java`), and under `-Pwebmvc` the resource table lists the
+  directories of `target/classes` where javac wrote the AOT sources' classes
+  (`org/springframework/{context,web/servlet}`, +54 B). With the sources jar on the CLI's
+  source path the modules differ in 9 bytes, the image's compile time.
+
+  | Worker | the CLI, as `build.sh` | `mvn package` |
+  | --- | --- | --- |
+  | hello-mvcfn-spring (`-Pspring`) | 2,671,438 / 972,128 | 2,671,625 / 972,211 |
+  | rest-controller `Application` | 3,192,717 / 1,149,238 | 3,192,852 / 1,149,243 |
+  | rest-controller `WebMvcApplication` (`-Pwebmvc`) | 3,974,999 / 1,416,970 | 3,975,255 / 1,417,024 |
+
+  `mvn package` takes 3:00 (hello-mvcfn, 5.8 GB), 3:21 and 4:32 (rest-controller, 4.9 / 4.6 GB)
+  for the component and the Worker. Redeployed (`wrangler deploy`): hello-mvcfn-spring
+  2,614.85 / gzip 961.79 KiB, rest-controller 3,123.88 / 1,139.06 KiB, each answering as the JDK.
 - **Measured, not taken** (raw, spring-di unless named): the shared repository's Commons Logging
   entries in place of the one `Jdk14Logger` entry +33 KB, its `latest` answer for Spring
   Framework 7.1.0 +349 KB; a main made AOT (`AotDetector` if/else) +93 KB (rest-controller's

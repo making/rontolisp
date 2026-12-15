@@ -310,14 +310,15 @@ below, is 3.2 MB.
 is the controller and the bootstrap above in a Maven project; on the interpreter, the JVM, a
 component under `wasmtime serve` and a Cloudflare Worker
 ([`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller))
-it answers as a JDK does. The Worker's module is some 3.2 MB, 1.2 MB with gzip
+it answers as a JDK does. The Worker's module is some 3.2 MB, 1.1 MB with gzip
 ([`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed));
 WebMvc.fn's hello world on Spring Framework is 2.7 MB, 1.0 MB with gzip
-([MVC.fn or annotated controllers](webmvc-fn.md#mvcfn-or-annotated-controllers)). Its `webmvc`
-profile (`mvn -Pwebmvc`, `./build.sh WebMvcApplication` for the Worker) serves the same
-controller through the component scan and Spring's AOT engine: a Worker of some 4.0 MB,
-1.5 MB with gzip, whose first request under node takes 0.3 s. Each module is smaller for its
-start-up run where the program is compiled, and an instance's first request shorter;
-`build.sh` asks for that outright (`-Drontolisp.startup-image=true`), which compiles the
-program once
+([MVC.fn or annotated controllers](webmvc-fn.md#mvcfn-or-annotated-controllers)). Its
+`mvn package` writes the Worker in `target/worker/`, from a second execution of the `wasm`
+goal, as [A Spring Boot application](#a-spring-boot-application)'s does. Its `webmvc`
+profile (`mvn -Pwebmvc package`) serves the same controller through the component scan and
+Spring's AOT engine: a Worker of some 4.0 MB, 1.4 MB with gzip, whose first request under
+node takes 0.3 s. Each module is smaller for its start-up run where the program is compiled,
+and an instance's first request shorter; the Worker's execution asks for that outright
+(`startupImage`), which compiles the program once
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).

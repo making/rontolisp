@@ -41,7 +41,7 @@ environment variable, 8080 without one:
 
 ```bash
 cd examples/java/rest-controller
-mvn package               # target/rest-controller.wasm, a component
+mvn package               # target/rest-controller.wasm, a component, and target/worker/
 mvn exec:exec             # JDK
 wasmtime serve --addr 127.0.0.1:8080 target/rest-controller.wasm
 ```
@@ -69,5 +69,7 @@ ones. Of the metadata, the engine's hints need only Commons Logging's logger bes
 rest is conditioned on `Application`, which this main does not reach ([Component scanning through Spring's AOT
 engine](../../../doc/en/java/spring-mvc.md#component-scanning-through-springs-aot-engine)).
 
-[`cloudflare-workers/rest-controller/`](../../cloudflare-workers/rest-controller) compiles it
-as a Cloudflare Worker.
+`mvn package` writes the Cloudflare Worker of
+[`cloudflare-workers/rest-controller/`](../../cloudflare-workers/rest-controller) too, in
+`target/worker/`, from a second execution of the `wasm` goal; under `-Pwebmvc`, the one of
+`WebMvcApplication`.

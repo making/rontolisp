@@ -169,6 +169,7 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 `mvn -Pspring package` は、どちらも `spring-webmvc` の上でコンパイルします。どちらも、
 この上でも JDK と同じレスポンスを、インタプリタ、JVM、コンポーネント、Cloudflare Worker で返します
 （[`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)）。
+この Worker は `hello-mvcfn` の `mvn -Pspring package` が `target/worker/` に書き出します。
 
 代わりにサイズが大きくなります。hello world の Worker モジュールは約 2.7 MB、gzip で 1.0 MB です。
 `webmvc-fn-lite` では 0.3 MB です。このモジュールは

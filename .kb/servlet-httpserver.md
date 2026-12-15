@@ -1082,8 +1082,8 @@ observed).
   - The Worker with `startupImage`: 6,128,790 B (2,208,099), the first request under node 24
     in 418-479 ms (`_initialize` 162-185 ms), 0.42 s under `wrangler dev` 4.173. Under the
     size rule the compiler keeps the other, 5,869,710 B (2,012,158), whose first request
-    takes 1,692-1,774 ms, and compiles both in 3:46. The example asks for the image, as the
-    two Spring Workers' `build.sh` do: 259 KB for 1.3 s of every instance's first request.
+    takes 1,692-1,774 ms, and compiles both in 3:46. The example asks for the image, as
+    rest-controller's Worker execution does: 259 KB for 1.3 s of every instance's first request.
   - What differs from a JDK is the log: `???` for the process id, `Starting AOT-processed
     Application using Java 25` with no process id, path or user, `Started` with no uptime
     of the process (Spring Boot leaves out what has no value).

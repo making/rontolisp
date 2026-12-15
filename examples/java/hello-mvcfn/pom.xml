@@ -120,7 +120,8 @@
 			`mvn -Pspring package` (or `-Dspring`): the same source on Spring Framework's own
 			spring-webmvc, compiled to wasm with it from its sources jars; the reachability
 			metadata in src/main/resources declares what Spring finds by a name it computes.
-			`mvn -Pspring exec:exec` runs it on the JDK.
+			`mvn -Pspring exec:exec` runs it on the JDK. It writes the Cloudflare Worker of
+			../../cloudflare-workers/hello-mvcfn-spring too, in target/worker.
 		-->
 		<profile>
 			<id>spring</id>
@@ -134,6 +135,34 @@
 				<webmvc.artifactId>spring-webmvc</webmvc.artifactId>
 				<webmvc.version>7.1.0</webmvc.version>
 			</properties>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>am.ik.rontolisp</groupId>
+						<artifactId>rontolisp-maven-plugin</artifactId>
+						<version>${rontolisp.version}</version>
+						<executions>
+							<!--
+								The Cloudflare Worker: the module, its glue (worker.js) and its
+								entry (index.js) in target/worker, compiled on one thread.
+							-->
+							<execution>
+								<id>worker</id>
+								<goals>
+									<goal>wasm</goal>
+								</goals>
+								<configuration>
+									<outputFile>${project.build.directory}/worker/worker.wasm</outputFile>
+									<noWasi>true</noWasi>
+									<hostOutput>true</hostOutput>
+									<optimize>closed</optimize>
+									<emitWorkerEntry>true</emitWorkerEntry>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
 		</profile>
 	</profiles>
 </project>

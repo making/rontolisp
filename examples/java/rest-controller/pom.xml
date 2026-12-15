@@ -110,6 +110,25 @@
 							<component>true</component>
 						</configuration>
 					</execution>
+					<!--
+						The Cloudflare Worker of ../../cloudflare-workers/rest-controller: the
+						module, its glue (worker.js) and its entry (index.js) in target/worker,
+						compiled on one thread, the start-up run where it is compiled.
+					-->
+					<execution>
+						<id>worker</id>
+						<goals>
+							<goal>wasm</goal>
+						</goals>
+						<configuration>
+							<outputFile>${project.build.directory}/worker/worker.wasm</outputFile>
+							<noWasi>true</noWasi>
+							<hostOutput>true</hostOutput>
+							<optimize>closed</optimize>
+							<emitWorkerEntry>true</emitWorkerEntry>
+							<startupImage>true</startupImage>
+						</configuration>
+					</execution>
 				</executions>
 			</plugin>
 			<!--

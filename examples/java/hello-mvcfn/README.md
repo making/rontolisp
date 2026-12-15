@@ -32,10 +32,11 @@ of which the lite build uses nothing: none of the classes and resources it names
 ([On Spring Framework itself](../../../doc/en/java/webmvc-fn.md#on-spring-framework-itself)):
 
 ```bash
-mvn -Pspring package      # target/hello-mvcfn.wasm on spring-webmvc, some 13 MB
+mvn -Pspring package      # target/hello-mvcfn.wasm on spring-webmvc, some 10 MB, and target/worker/
 mvn -Pspring exec:exec    # the same source on spring-webmvc, on the JDK
 curl http://localhost:8080/
 ```
 
-`Hello World!` comes back from both. The same metadata builds the Worker of
-[`cloudflare-workers/hello-mvcfn-spring`](../../cloudflare-workers/hello-mvcfn-spring).
+`Hello World!` comes back from both. The profile writes the Worker of
+[`cloudflare-workers/hello-mvcfn-spring`](../../cloudflare-workers/hello-mvcfn-spring) too, in
+`target/worker/`, from a second execution of the `wasm` goal.
