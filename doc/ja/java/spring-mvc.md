@@ -111,13 +111,18 @@ Spring Boot を使わない Spring MVC のアプリケーションの多くが�
 アダプターなどの戦略は Spring MVC 自身の構成が作り、`WebMvcConfigurer` がそれをカスタマイズします。
 
 ```console
-@Configuration(proxyBeanMethods = false)
+@Configuration
 @EnableWebMvc
 public class WebConfig implements WebMvcConfigurer {
 
+    @Bean
+    public TinyJsonHttpMessageConverter jsonConverter() {
+        return new TinyJsonHttpMessageConverter();
+    }
+
     @Override
     public void configureMessageConverters(HttpMessageConverters.ServerBuilder builder) {
-        builder.addCustomConverter(new TinyJsonHttpMessageConverter());
+        builder.addCustomConverter(jsonConverter());
     }
 }
 ```
@@ -156,10 +161,17 @@ Java のソース（`ApplicationContextInitializer` と、リフレクション�
 宣言します。戦略は Spring MVC の構成が作ります。Spring が `@Bean` ごとに推論する破棄メソッド（名前で探す
 `close` メソッドか `shutdown` メソッド）には項目は要りません。
 
-次のものは扱いません。**プロキシされる `@Configuration`** です。Spring は `@Bean` メソッドを持つ構成クラスの
-サブクラスを CGLIB で作ります。CGLIB はプログラムの実行時にクラスを定義するため、Spring 自身のメッセージ
-（`Could not enhance configuration class`）で失敗します。`proxyBeanMethods = false` と書き、
-別の `@Bean` メソッドが必要とする bean はパラメーターで受け取ってください。
+`WebConfig` は**プロキシされる `@Configuration`** です。`proxyBeanMethods = false` と書かない構成クラスは
+そうなります。`configureMessageConverters` は `@Bean` メソッドを呼び、その呼び出しは 2 つ目のコンバーターを
+作らず、コンバーターの bean を返します。Spring はこのような構成クラスのサブクラスを CGLIB で作ります。
+プログラムの実行時にはクラスを定義できないので、ネイティブイメージと同じく、AOT エンジンがプログラムを
+ビルドする場所でサブクラスをクラスファイル（サブクラスと、そのメソッドプロキシが引く 2 つの `FastClass`）
+として書き出し、`process-aot` がプログラムのクラスの横に置きます。サブセットはソースが宣言しないクラスを
+クラスファイルから読む（[サードパーティのライブラリを使う](index.md#using-a-third-party-library)）ので、
+これらのクラスはプログラムと一緒にコンパイルされ、もう一度呼ばれた `@Bean` メソッドはどのバックエンドでも
+bean を返します。AOT エンジンの生成物から起動しないプログラムは、ネイティブイメージと同じく、Spring 自身の
+メッセージ（`Could not enhance configuration class`）で失敗します。そこでは `proxyBeanMethods = false` と書き、
+別の `@Bean` メソッドが必要とする bean はパラメーターで受け取れば、生成物は要りません。
 
 ## Spring Boot のアプリケーション
 
@@ -270,10 +282,10 @@ JDK との違いはログにあり、レスポンスにはありません。Spri
 プロセス ID はどの行でも `???` になります。最初の行は、ネイティブイメージと同じく
 `Starting AOT-processed Application` です。Java のバージョンは、サブセットが従うリリースの `25` です。
 
-扱わないものは、[上](#component-scanning-through-springs-aot-engine)と同じ
-**プロキシされる `@Configuration`** です。`process-aot` はその CGLIB のサブクラスをクラスファイルとして
-書き出しますが、クラスファイルはコンパイルの対象ではないため、起動は Spring 自身のメッセージ
-（`Could not enhance configuration class`）で失敗します。`proxyBeanMethods = false` と書いてください。
+**プロキシされる `@Configuration`**（`@Bean` メソッドを持つアプリケーションクラスや、ほかの構成クラス）は、
+[上](#component-scanning-through-springs-aot-engine)と同じく動きます。Spring Boot の `process-aot` は
+その CGLIB のサブクラスをクラスファイルとして書き出してプログラムのクラスの横にコピーし、`wasm` ゴールが
+それを読みます。
 
 [`examples/java/spring-boot-webmvc/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-webmvc)
 がこの形のアプリケーションで、

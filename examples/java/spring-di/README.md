@@ -19,7 +19,10 @@ and for a library's annotation types.
 
 `@Configuration(proxyBeanMethods = false)`: Spring calls the `@Bean` methods as they are. With
 the default, it would make a subclass of `AppConfig` with CGLIB, defining a class where the
-program runs, which a compiled program cannot do: the statements doing it throw there.
+program runs, which a compiled program cannot do: the statements doing it throw there. A program
+that starts from what Spring's AOT engine generated has that subclass as class files written
+where it was built, which are compiled with it
+([Component scanning through Spring's AOT engine](../../../doc/en/java/spring-mvc.md#component-scanning-through-springs-aot-engine)).
 
 Commons Logging, which Spring logs through, finds its `java.util.logging` logger by a class name
 it holds, which a compiled program finds where reachability metadata declares it:

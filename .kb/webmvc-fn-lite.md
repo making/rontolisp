@@ -368,10 +368,13 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     and 15 classes Spring asks for by name alone. `Application`'s Worker is byte-identical
     with them (the source path aside).
   - **What stays outside**: component scanning (class files; through the AOT engine since
-    2026-12-12, below); a proxied `@Configuration` with a `@Bean` method -- CGLIB's own refusal in an image (`CGLIB
-    runtime enhancement not supported on native image`, 2026-12-13), Spring's `Could not
-    enhance configuration class` where a JDK answers `WebConfig$$SpringCGLIB$$0` (a full
-    configuration without `@Bean` methods is not enhanced, on both). Differs from the JDK
+    2026-12-12, below); a proxied `@Configuration` with a `@Bean` method where no AOT output is
+    on the source path -- CGLIB's own refusal in an image (`CGLIB runtime enhancement not
+    supported on native image`, 2026-12-13), Spring's `Could not enhance configuration class`
+    where a JDK answers `WebConfig$$SpringCGLIB$$0` (a full configuration without `@Bean`
+    methods is not enhanced, on both). From the engine's class files it runs (2026-12-15,
+    [java-frontend.md](java-frontend.md), "A class no source declares: its class file"):
+    `WebConfig` is proxied since. Differs from the JDK
     without effect: a package-level `@NullMarked` of a library root's `package-info` is not
     read, so `Nullness.forMethodParameter` answers `UNSPECIFIED` where a JDK answers
     `NON_NULL`; Spring compares only with `NULLABLE`.

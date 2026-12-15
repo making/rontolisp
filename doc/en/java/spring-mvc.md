@@ -116,13 +116,18 @@ main class is the configuration, whose `@ComponentScan` finds the controller and
 adapter and the other strategies, and a `WebMvcConfigurer` customizes them.
 
 ```console
-@Configuration(proxyBeanMethods = false)
+@Configuration
 @EnableWebMvc
 public class WebConfig implements WebMvcConfigurer {
 
+    @Bean
+    public TinyJsonHttpMessageConverter jsonConverter() {
+        return new TinyJsonHttpMessageConverter();
+    }
+
     @Override
     public void configureMessageConverters(HttpMessageConverters.ServerBuilder builder) {
-        builder.addCustomConverter(new TinyJsonHttpMessageConverter());
+        builder.addCustomConverter(jsonConverter());
     }
 }
 ```
@@ -164,10 +169,19 @@ declare](#what-to-declare): Spring MVC's configuration makes the strategies, and
 method Spring infers of each `@Bean` (a `close` or `shutdown` method it looks up by name)
 needs no entry.
 
-Not covered: **a proxied `@Configuration`**. Spring makes a subclass of a configuration with
-`@Bean` methods by CGLIB, which defines a class where the program runs; it fails with
-Spring's own message (`Could not enhance configuration class`). Write
-`proxyBeanMethods = false`, and pass a bean another `@Bean` method needs as its parameter.
+`WebConfig` is a **proxied `@Configuration`**, as a configuration is unless it writes
+`proxyBeanMethods = false`: `configureMessageConverters` calls the `@Bean` method, and the call
+answers the converter bean, not a second converter. Spring makes such a configuration's
+subclass by CGLIB. Where the program runs nothing can define a class, so, as for a native image,
+the AOT engine writes the subclass where the program is built, as class files (the subclass and
+the two `FastClass`es its method proxies index), which `process-aot` puts beside the program's
+classes. The subset reads a class no source declares from its class file
+([Using a third-party library](index.md#using-a-third-party-library)), so those classes are
+compiled with the program and a `@Bean` method called again answers the bean, on every backend.
+A program that starts from no AOT engine's output still fails with Spring's own message
+(`Could not enhance configuration class`), as a native image does: there,
+`proxyBeanMethods = false`, with a bean another `@Bean` method needs taken as its parameter,
+needs none.
 
 ## A Spring Boot application
 
@@ -280,10 +294,10 @@ What differs from a JDK is in the log, not in an answer. Spring Boot leaves out 
 every line), no user, no uptime of the process -- and says `Starting AOT-processed
 Application`, as in a native image; the Java version is `25`, the release the subset follows.
 
-Not covered: **a proxied `@Configuration`**, as
-[above](#component-scanning-through-springs-aot-engine). `process-aot` writes its CGLIB
-subclass as a class file, which is not compiled, and the start fails with Spring's own
-message (`Could not enhance configuration class`): write `proxyBeanMethods = false`.
+**A proxied `@Configuration`** -- the application class with a `@Bean` method, or another
+configuration -- runs as [above](#component-scanning-through-springs-aot-engine): Spring Boot's
+`process-aot` writes its CGLIB subclass as class files and copies them beside the program's
+classes, where the `wasm` goal reads them.
 
 [`examples/java/spring-boot-webmvc/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-webmvc)
 is such an application, and

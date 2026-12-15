@@ -4,8 +4,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -1413,6 +1415,10 @@ final class JavaClasses {
 	void accessible(JavaClass type, Unit from, int pos) {
 		if (this.proxies.wrote(from.source().file())) {
 			// a proxy class names its interfaces' types as a JVM links them, by no access
+			return;
+		}
+		if (this.classFiles.contains(from.source().file())) {
+			// a class file names a class as a JVM links it: by the class's own access
 			return;
 		}
 		for (JavaClass around = type; around != null && !around.isLocal; around = around.outer) {
@@ -2954,7 +2960,7 @@ final class JavaClasses {
 			found = declaring(name);
 		}
 		if (found == null) {
-			return null;
+			return classFile(name);
 		}
 		int dot = name.lastIndexOf('.');
 		String simpleName = name.substring(dot + 1);
@@ -5140,6 +5146,176 @@ final class JavaClasses {
 		}
 	}
 
+	/** The files of the classes read from class files ({@link #classFile}). */
+	private final Set<String> classFiles = new HashSet<>();
+
+	/** The classes whose class files are being read, one inside the other. */
+	private final Set<String> readingClassFiles = new HashSet<>();
+
+	/**
+	 * The class of a qualified name read from its class file, or {@code null} where no
+	 * root of the source path holds one: a class no source declares, which a class
+	 * generator wrote where the program was built, written as Java source
+	 * ({@link JavaClassFiles}) and declared as a file of a library is. A class file
+	 * holding what the translation does not read is the class's refusal, as a library's
+	 * file the subset refuses is.
+	 */
+	private @Nullable JavaClass classFile(String name) {
+		String path = name.replace('.', '/') + ".class";
+		for (int root = 0; root < this.files.libraryRoots(); root++) {
+			byte[] bytes = this.files.libraryResource(root, path);
+			if (bytes == null) {
+				continue;
+			}
+			String simpleName = name.substring(name.lastIndexOf('.') + 1);
+			Source source;
+			this.readingClassFiles.add(name);
+			try {
+				String text = JavaClassFiles.source(bytes, new ClassFileClasses());
+				source = new Source(path, text, JavaClass.Origin.DEPENDENCY);
+			}
+			catch (JavaClassFiles.Refused ex) {
+				Missing reason = new Missing("the class file " + path + " is not read: " + ex.getMessage(),
+						SourceLocation.at(path, 0, ""), NO_CLASS, name);
+				this.refused.put(name, reason);
+				this.refusedNames.put(reason, name);
+				throw reason;
+			}
+			finally {
+				this.readingClassFiles.remove(name);
+			}
+			this.classFiles.add(path);
+			this.generated.add(name);
+			Function<String, @Nullable JavaClass> scope = this.localScope;
+			List<TypeParameter> parameters = this.methodParameters;
+			this.localScope = null;
+			this.methodParameters = List.of();
+			this.declaringLibrary++;
+			try {
+				declare(JavaParser.parse(source.text(), path, simpleName), source);
+			}
+			catch (LispReadException | JavaClass.Absent ex) {
+				LispReadException refusal = ex instanceof JavaClass.Absent absent
+						? java.util.Objects.requireNonNull(absent.named.absent) : (LispReadException) ex;
+				Missing reason = new Missing(refusal.reason(), refusal.location(), NO_CLASS, name);
+				withdraw(source, name, reason);
+				throw reason;
+			}
+			finally {
+				this.declaringLibrary--;
+				this.localScope = scope;
+				this.methodParameters = parameters;
+			}
+			return this.classes.get(name);
+		}
+		return null;
+	}
+
+	/** The members of {@code Object}, by name and descriptor (JLS 4.3.2). */
+	private static final Set<String> OBJECT_METHODS = Set.of("getClass()Ljava/lang/Class;", "hashCode()I",
+			"equals(Ljava/lang/Object;)Z", "clone()Ljava/lang/Object;", "toString()Ljava/lang/String;", "notify()V",
+			"notifyAll()V", "wait()V", "wait(J)V", "wait(JI)V", "finalize()V");
+
+	/** What reading a class file asks of the classes of the table. */
+	private final class ClassFileClasses implements JavaClassFiles.Classes {
+
+		@Override
+		public @Nullable String sourceName(String binaryName) {
+			if (JavaClasses.this.readingClassFiles.contains(binaryName)) {
+				// a class file read now declares a top-level class
+				return binaryName;
+			}
+			JavaClass found = metadataClass(binaryName);
+			return found == null || found.absent != null ? null : found.name;
+		}
+
+		@Override
+		public boolean isAssignable(String from, String to) {
+			if (JavaClasses.this.readingClassFiles.contains(from) || JavaClasses.this.readingClassFiles.contains(to)) {
+				// a class file read now names a class whose place is not known yet
+				return false;
+			}
+			JavaClass value = metadataClass(from);
+			JavaClass type = metadataClass(to);
+			if (value == null || type == null) {
+				return false;
+			}
+			try {
+				return value.isSubclassOf(type);
+			}
+			catch (JavaClass.Absent ex) {
+				return false;
+			}
+		}
+
+		@Override
+		public boolean resolves(String owner, String name, String descriptor) {
+			if (JavaClasses.this.readingClassFiles.contains(owner)) {
+				return true;
+			}
+			JavaClass type = metadataClass(owner);
+			if (type == null || type.absent != null) {
+				return true;
+			}
+			Deque<JavaClass> pending = new ArrayDeque<>(List.of(type));
+			Set<JavaClass> seen = new HashSet<>();
+			while (!pending.isEmpty()) {
+				JavaClass each = pending.pop();
+				if (!seen.add(each) || each.name.equals("java.lang.Object")) {
+					continue;
+				}
+				if (each.intrinsic || each.source == null || each.source.library() || each.absent != null) {
+					// a class of the JDK's: what the subset lacks of it is told where the
+					// call is lowered
+					return true;
+				}
+				supertypesRead(each);
+				for (JavaClass.Method method : each.methods) {
+					if (method.name.equals(name) && descriptor(method).equals(descriptor)) {
+						return true;
+					}
+				}
+				if (each.superclass != null) {
+					pending.add(each.superclass);
+				}
+				pending.addAll(each.interfaces);
+			}
+			return OBJECT_METHODS.contains(name + descriptor);
+		}
+
+	}
+
+	/** A method's descriptor: its parameters and what it returns, erased. */
+	private static String descriptor(JavaClass.Method method) {
+		StringBuilder out = new StringBuilder("(");
+		for (int i = method.hidden; i < method.parameters.size(); i++) {
+			out.append(descriptor(method.parameters.get(i)));
+		}
+		return out.append(')').append(descriptor(method.returnType)).toString();
+	}
+
+	/** The descriptor of a type's erasure (JLS 4.6, JVMS 4.3.2). */
+	private static String descriptor(JavaType type) {
+		return switch (type) {
+			case Primitive primitive -> switch (primitive) {
+				case BOOLEAN -> "Z";
+				case BYTE -> "B";
+				case SHORT -> "S";
+				case CHAR -> "C";
+				case INT -> "I";
+				case LONG -> "J";
+				case FLOAT -> "F";
+				case DOUBLE -> "D";
+				case VOID -> "V";
+			};
+			case ClassType named -> "L" + named.declaration().binaryName.replace('.', '/') + ";";
+			case ArrayType array -> "[" + descriptor(array.element());
+			case Variable variable -> variable.parameter().bounds.isEmpty() ? "Ljava/lang/Object;"
+					: descriptor(variable.parameter().bounds.get(0));
+			default -> "Ljava/lang/Object;";
+		};
+	}
+
 	/** The directories below one, it included, whose names start with no dot. */
 	private static void directories(Function<String, @Nullable List<String>> listing, String directory,
 			Set<String> into) {
@@ -5198,15 +5374,31 @@ final class JavaClasses {
 
 	/**
 	 * The class of a binary name ({@code app.Main$Mine}), or {@code null}: a qualified
-	 * name, then the member classes the names after each {@code $} spell.
+	 * name, then the member classes the names after each {@code $} spell. A top-level
+	 * class's own name may hold a {@code $} ({@code app.Main$$Generated}, as a class
+	 * generator names one), so where the member classes spell none, the qualified name is
+	 * taken one {@code $} further each time.
 	 */
 	@Nullable JavaClass binaryNamed(String name) {
 		String[] parts = name.split("\\$", -1);
-		JavaClass found = parts[0].isEmpty() || parts[0].endsWith(".") ? null : qualified(parts[0]);
-		for (int i = 1; found != null && i < parts.length; i++) {
-			found = member(found, parts[i], new HashSet<>());
+		StringBuilder topLevel = new StringBuilder();
+		for (int top = 1; top <= parts.length; top++) {
+			if (top > 1) {
+				topLevel.append('$');
+			}
+			topLevel.append(parts[top - 1]);
+			if (parts[top - 1].isEmpty() || topLevel.charAt(topLevel.length() - 1) == '.') {
+				continue;
+			}
+			JavaClass found = qualified(topLevel.toString());
+			for (int i = top; found != null && i < parts.length; i++) {
+				found = member(found, parts[i], new HashSet<>());
+			}
+			if (found != null) {
+				return found;
+			}
 		}
-		return found;
+		return null;
 	}
 
 	/**

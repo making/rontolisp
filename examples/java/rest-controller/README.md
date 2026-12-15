@@ -60,10 +60,14 @@ Hello, Spring!
 controller under `@EnableWebMvc`, as an application without Spring Boot is written: it is the
 configuration, whose `@ComponentScan` finds the controller and
 [`WebConfig`](src/main/java/com/example/WebConfig.java), whose `WebMvcConfigurer` adds the
-converter. `mvn -Pwebmvc package` takes it as the main class and runs Spring's AOT engine on
-it before the `wasm` goal (the plugin's `process-aot`): the component starts from the
-initializer and the bean definitions it generated in `target/spring-aot/main`, as a native
-image does. On a JDK, `mvn -Pwebmvc exec:exec` scans the classes, and
+converter. `WebConfig` is a proxied `@Configuration`: the converter is a bean, and the call of
+its `@Bean` method in `configureMessageConverters` answers that bean, which
+[`ConverterController`](src/main/java/com/example/ConverterController.java), found by the scan
+too, shows (`GET /converter` answers `true`). `mvn -Pwebmvc package` takes it as the main class
+and runs Spring's AOT engine on it before the `wasm` goal (the plugin's `process-aot`): the
+component starts from the initializer and the bean definitions it generated in
+`target/spring-aot/main`, and compiles the configuration's CGLIB subclass from the class files
+the engine wrote, as a native image does. On a JDK, `mvn -Pwebmvc exec:exec` scans the classes, and
 `mvn -Pwebmvc prepare-package exec:exec -Dspring.aot.enabled=true` starts from the generated
 ones. Of the metadata, the engine's hints need only Commons Logging's logger beside them: the
 rest is conditioned on `Application`, which this main does not reach ([Component scanning through Spring's AOT

@@ -511,6 +511,10 @@ both, after `classesDirectory`, and the program starts from them as it would in 
 image ([Component scanning through Spring's AOT
 engine](../java/spring-mvc.md#component-scanning-through-springs-aot-engine)). The sources are
 compiled into `target/classes` too, where a JDK runs them under `-Dspring.aot.enabled=true`.
+The class files the engine writes -- the CGLIB subclass of a proxied `@Configuration` and the
+classes its method proxies index -- are copied there beside them, and the `wasm` goal reads a
+class no source declares from its class file
+([Using a third-party library](../java/index.md#using-a-third-party-library)).
 A file the engine writes as it was keeps its time, so a build that changes nothing compiles
 nothing again.
 

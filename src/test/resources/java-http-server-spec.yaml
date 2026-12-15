@@ -2199,7 +2199,9 @@ programs:
   # profile): served only under `spring`, its pom's parameters kept (-parameters); and the
   # same controller under @EnableWebMvc's configuration, found by a component scan
   # (rest-controller-webmvc): it starts from what Spring's AOT engine generates, on a JDK
-  # too under spring.aot.enabled (jdk-aot).
+  # too under spring.aot.enabled (jdk-aot). Its WebConfig is a proxied @Configuration whose
+  # @Bean method answers the one converter bean however often it is called: on the compiled
+  # legs through the CGLIB class the engine wrote as a class file.
   - name: rest-controller
     file: com/example/Application.java
     example: java/rest-controller/src/main/java/com/example/Application.java
@@ -2305,6 +2307,12 @@ programs:
           415
           accept: application/json
           <!doctype html><html><head><title>415 Unsupported Media Type</title></head><body><h1>415 Unsupported Media Type</h1><p>Content-Type 'text/plain' is not supported.</p></body></html>
+      - name: a-proxied-configuration-s-bean-method-answers-the-bean
+        main: webmvc
+        request: GET /converter
+        expected: |
+          200
+          true
   # A Spring Boot application as Spring Initializr writes it, on the starter that serves it
   # with servlet-httpserver: its pom runs Spring Boot's process-aot, so the test runs Spring
   # Boot's AOT processing first, every compiled leg starts from what it generated, and

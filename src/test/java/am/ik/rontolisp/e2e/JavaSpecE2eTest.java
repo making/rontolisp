@@ -155,6 +155,9 @@ class JavaSpecE2eTest {
 	 * @param image what the lines of {@code stdout} that begin with each label and a
 	 * colon print after it on every leg but the JDK's, where the subset answers as
 	 * GraalVM's native image does ({@code doc/en/java/deviations.md}), or {@code null}
+	 * @param classFiles whether {@code library} reaches every leg but the JDK's as the
+	 * class files the JDK leg runs, which no source declares: the directory javac wrote
+	 * them to on the source path, in the place of the sources jar
 	 */
 	record Standalone(String name, String file, String source, String stdout, @Nullable String error,
 			@Nullable String stderr, @Nullable String at, @Nullable Map<String, String> files, @Nullable String stdin,
@@ -163,7 +166,7 @@ class JavaSpecE2eTest {
 			@Nullable List<String> tests, @Nullable Integer status, @Nullable List<String> arguments,
 			@Nullable List<String> dependencies, @Nullable String hostLog, @Nullable Map<String, Boolean> exists,
 			@Nullable Map<String, String> wasi, @Nullable Boolean closed, @Nullable Boolean parameters,
-			@Nullable Map<String, String> image) {
+			@Nullable Map<String, String> image, @Nullable Boolean classFiles) {
 
 		/**
 		 * What the case prints on a leg: {@code stdout}, each line {@code image} labels
@@ -202,8 +205,8 @@ class JavaSpecE2eTest {
 
 		/**
 		 * The program's source path on a leg: the library's sources jar, written beside
-		 * the leg's directory, the sources of its dependencies, and for a run of tests
-		 * JUnit Jupiter's sources.
+		 * the leg's directory (its class files where {@code classFiles} says so), the
+		 * sources of its dependencies, and for a run of tests JUnit Jupiter's sources.
 		 */
 		List<String> sourcePath(String leg) throws IOException {
 			List<String> roots = new ArrayList<>(this.tests == null ? List.of() : junitSources());
@@ -211,6 +214,18 @@ class JavaSpecE2eTest {
 				roots.addAll(resolved(this.dependencies, true));
 			}
 			if (this.library == null) {
+				return roots;
+			}
+			if (Boolean.TRUE.equals(this.classFiles)) {
+				try {
+					roots.add(0, java.util.Objects.requireNonNull(classes(leg)).toString());
+				}
+				catch (IOException | RuntimeException ex) {
+					throw ex;
+				}
+				catch (Exception ex) {
+					throw new IOException("javac of the library of " + this.name, ex);
+				}
 				return roots;
 			}
 			Path jar = workDir.resolve(leg + "-library").resolve(SOURCES_JAR);

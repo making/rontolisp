@@ -150,7 +150,10 @@ final class CliOptionTable {
 				directories and jars of the libraries it uses, as SOURCE. A
 				class the program names and its own source tree lacks is read
 				from here and compiled with it as far as it is reached, on
-				every backend (a .wasm too); nothing is carried beside the output"""),
+				every backend (a .wasm too); nothing is carried beside the
+				output. A class no root has the source of is read from its
+				class file here, as a class generator writes one (the CGLIB
+				classes of Spring's AOT engine)"""),
 		repeatable(value("--java-source-dep", "G:A:V", List.of(JAVA), """
 				Repeatable. Such a library by Maven coordinates: its sources jar
 				(G:A:jar:sources:V) and those of what it depends on join the

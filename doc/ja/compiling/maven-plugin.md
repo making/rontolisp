@@ -517,6 +517,9 @@ Spring のアプリケーションのメインクラス（`@Configuration`、`@C
 ゴールは `classesDirectory` の次にこの 2 つを読み、プログラムはネイティブイメージの中と同じくそこから
 起動します（[Spring の AOT エンジンによるコンポーネントスキャン](../java/spring-mvc.md#component-scanning-through-springs-aot-engine)）。
 ソースは `target/classes` にもコンパイルされ、JDK は `-Dspring.aot.enabled=true` のときにそれを使います。
+エンジンが書き出すクラスファイル（プロキシされる `@Configuration` の CGLIB のサブクラスと、そのメソッド
+プロキシが引くクラス）もそこにコピーされ、`wasm` ゴールはソースが宣言しないクラスをクラスファイルから
+読みます（[サードパーティのライブラリを使う](../java/index.md#using-a-third-party-library)）。
 エンジンが前と同じ内容で書いたファイルは時刻が変わらないため、何も変えないビルドは何も再コンパイルしません。
 
 Spring Boot のアプリケーションでは、代わりに Spring Boot 自身のゴール（`spring-boot-maven-plugin` の

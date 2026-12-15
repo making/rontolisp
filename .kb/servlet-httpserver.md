@@ -1090,10 +1090,15 @@ observed).
   - Each `wasm` execution prints 100 of the 549 statements of Spring's that throw where they
     run, each with the methods it is reached through (some 750 lines), and the count of
     the rest.
-  - A proxied `@Configuration` fails the start with Spring's `Could not enhance
-    configuration class`: `process-aot` writes its CGLIB subclass as a class file alone.
-    Spring Boot's handling of the failure then stops at `Thread.getThreadGroup()`, so the
-    last line names that and not the cause, which is logged above it.
+  - A proxied `@Configuration` runs (2026-12-15, [java-frontend.md](java-frontend.md), "A class no
+    source declares: its class file"): Spring Boot's `process-aot` copies the CGLIB classes it
+    writes into `target/classes`, the `wasm` goal's first root. Measured with a probe of the
+    example (a `@Bean` on `Application`, a controller asking the class of the `Application` bean
+    and the `@Bean` method again): the JDK's `true true` on every leg of `spring-boot-webmvc`.
+    Where no AOT output is there, the start fails with Spring's `Could not enhance
+    configuration class`, and Spring Boot's handling of the failure stops at
+    `Thread.getThreadGroup()`, so the last line names that and not the cause, which is logged
+    above it.
   - **Every backend, one test** (2026-12-15): `FetchSpecE2eTest#javaHttpServer`'s
     `spring-boot-webmvc` (`profile: spring`): Spring Boot's `SpringApplicationAotProcessor`
     on the example as `process-aot` runs it, then the README's twelve requests on the JDK,
