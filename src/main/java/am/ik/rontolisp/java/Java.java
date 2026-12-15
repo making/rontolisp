@@ -33,6 +33,35 @@ public final class Java {
 	}
 
 	/**
+	 * A sink told a compile's warnings: {@link #accept} what it prints by default and
+	 * {@link #full} the complete list of its warnings -- every statement of a library the
+	 * program uses that throws where it runs, uncapped -- and how many of those the
+	 * default text counts and leaves out. A plain {@link Consumer} is told the default
+	 * text alone.
+	 */
+	public interface WarningSink extends Consumer<String> {
+
+		/**
+		 * The warnings a compiler prints by default: the program's own, and the library
+		 * statements its classes reach in one step, then the count of the library
+		 * statements left out of the default text.
+		 * @param text the lines, each ended
+		 */
+		@Override
+		void accept(String text);
+
+		/**
+		 * The complete list of the warnings.
+		 * @param text the lines, each ended
+		 * @param omittedStatements how many library statements the default text leaves
+		 * out
+		 */
+		default void full(String text, int omittedStatements) {
+		}
+
+	}
+
+	/**
 	 * Reads the Java program a file starts and lowers it to Common Lisp core forms: the
 	 * file's classes and every class they name from the other files of its source tree,
 	 * lowered together.

@@ -34,6 +34,13 @@ none). User doc: `doc/*/compiling/warnings.md`. Pinned by `CompileWarningsTest`,
   before any write -- depends on the option. It throws `cli/WarningsAsErrorsException`, which
   `CompileDiagnostics.locate` leaves undecorated (it is about the compile, not a form).
 
+- **Java warnings**: `Java.WarningSink` gives the default text and the complete list; a plain
+  `Consumer<String>` gets the default text. `CompileWarnings.output(sink)` redirects printed
+  lines (the plugin's Maven `[WARNING]` lines), `CompileWarnings.fullWarnings(sink)` reports
+  the full Java list (CLI `--warnings-file FILE`, the plugin's warnings file).
+  Pinned by `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches` and
+  `JavaClassPathCliTest#aWarningFileHoldsEveryLibraryStatementLikeTheDefaultSays`.
+
 ## What counts: the program's own source
 - **Program source = a unit the seam read.** `SourceLanguage.read` runs inside
   `SourceProvenance.readingProgramSource`; the readers get their unit from

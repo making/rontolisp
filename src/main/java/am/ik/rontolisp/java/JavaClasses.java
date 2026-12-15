@@ -394,6 +394,12 @@ final class JavaClasses {
 	 */
 	final Map<JavaClass.Method, JavaClass.Method> reachedFrom = new IdentityHashMap<>();
 
+	/**
+	 * The methods of a library the program's own classes reach in one step: a call
+	 * lowered while lowering the program's own Java source.
+	 */
+	final Set<JavaClass.Method> directlyReached = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
 	/** The classes of the library's Java source a pass makes an instance of. */
 	final Set<JavaClass> made = new java.util.LinkedHashSet<>();
 

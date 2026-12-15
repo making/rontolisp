@@ -2885,11 +2885,13 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |lib.Extra.D.next()|"));
 		// a statement of a body that is reached naming what the subset lacks throws
 		// where it runs, as a JVM links code where it first runs; the compilation says
-		// where, what, and how the program comes there
-		List<String> warned = new java.util.ArrayList<>();
+		// where, what, and how the program comes there. By default a statement of a
+		// library is said in full only when the program's own classes reach it in one
+		// step (the method they call); the rest are counted and listed in full text.
+		Captured warned = new Captured();
 		String today = Java
 			.read("package app; public class Main { public static void main(String[] a) {\n"
-					+ "        IO.println(lib.Lists.deep()); } }", "app/Main.java", files, warned::add)
+					+ "        IO.println(lib.Lists.deep()); } }", "app/Main.java", files, warned)
 			.stream()
 			.map(LispVal::print)
 			.filter(form -> form.startsWith("(DEFUN |lib.Lists.today()|"))
@@ -2903,7 +2905,9 @@ class JavaLoweringTest {
 		assertThat(today).isEqualTo("(DEFUN |lib.Lists.today()| NIL (RONTOLISP::%JAVA-THROW"
 				+ " (|NoClassDefFoundError.new(String)| \"the class java.util.SplittableRandom is not supported by the"
 				+ " experimental Java subset yet\") #'|Throwable.toString()|))");
-		assertThat(warned)
+		assertThat(warned.texts)
+			.containsExactly("warning: 1 statements of the libraries the program uses throw where they run\n");
+		assertThat(warned.full)
 			.containsExactly("warning: lib.jar!/lib/Lists.java:8:16: the class java.util.SplittableRandom is"
 					+ " not supported by the experimental Java subset yet; where it runs, it throws"
 					+ " java.lang.NoClassDefFoundError\n  reached through lib.Lists.today()\n  reached through"
@@ -2911,21 +2915,28 @@ class JavaLoweringTest {
 		// a class a JVM refuses to link is taken out where it is first linked: a call of
 		// it, the program's own too, throws where it runs, and says where its code loads
 		// the class nobody has
-		warned.clear();
+		warned.texts.clear();
+		warned.full.clear();
+		warned.omitted.clear();
 		Java.read("package app; public class Main { public static void main(String[] a) {\n"
-				+ "        IO.println(lib.Linker.one()); } }", "app/Main.java", files, warned::add);
-		assertThat(warned).containsExactly("warning: app/Main.java:2:9: the class lib.Linker cannot be linked:"
+				+ "        IO.println(lib.Linker.one()); } }", "app/Main.java", files, warned);
+		// the program's own file: in full by default, and no library statement omitted
+		String linker = "warning: app/Main.java:2:9: the class lib.Linker cannot be linked:"
 				+ " lib.jar!/lib/Linker.java:4:33: the class org.marks.Trust cannot be read: cannot find symbol: class"
-				+ " Trust; where it runs, it throws java.lang.NoClassDefFoundError\n");
-		warned.clear();
+				+ " Trust; where it runs, it throws java.lang.NoClassDefFoundError\n";
+		assertThat(warned.texts).containsExactly(linker);
+		assertThat(warned.full).containsExactly(linker);
+		warned.texts.clear();
+		warned.full.clear();
+		warned.omitted.clear();
 		Java.read("package app; public class Main { public static void main(String[] a) {\n"
 				+ "        Object held = a; IO.println(lib.Kinds.reached(false) + (held instanceof String[])); } }",
-				"app/Main.java", files, warned::add);
+				"app/Main.java", files, warned);
 		String through = "\n  reached through lib.Kinds.reached(boolean)\n";
 		// one text of the warnings, each once: the last statement's string of the
 		// lambda's
 		// value names Flow.Publisher again
-		assertThat(warned).containsExactly("warning: lib.jar!/lib/Kinds.java:6:62: StandardCharsets.UTF_32 is not"
+		String direct = "warning: lib.jar!/lib/Kinds.java:6:62: StandardCharsets.UTF_32 is not"
 				+ " supported by the experimental Java subset yet; where it runs, it throws java.lang.NoSuchFieldError"
 				+ through
 				+ "warning: lib.jar!/lib/Kinds.java:7:64: the class java.util.concurrent.Flow.Publisher is not supported"
@@ -2937,10 +2948,15 @@ class JavaLoweringTest {
 				+ "warning: lib.jar!/lib/Kinds.java:9:47: Currency.getInstance(Locale) is not supported by the"
 				+ " experimental Java subset yet; where it runs, it throws java.lang.NoSuchMethodError" + through
 				+ "warning: lib.jar!/lib/Kinds.java:10:13: the class java.awt.Point is not supported by the experimental"
-				+ " Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError" + through
-				+ "warning: lib.jar!/lib/Kinds.java:16:52: ClassLoader.resolveClass(Class<String>) is not supported by"
-				+ " the experimental Java subset yet; where it runs, it throws java.lang.NoSuchMethodError"
-				+ "\n  reached through lib.Kinds.Loader.linked(Class)" + through);
+				+ " Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError" + through;
+		String linked = "warning: lib.jar!/lib/Kinds.java:16:52: ClassLoader.resolveClass(Class<String>) is not"
+				+ " supported by the experimental Java subset yet; where it runs, it throws"
+				+ " java.lang.NoSuchMethodError\n  reached through lib.Kinds.Loader.linked(Class)" + through;
+		// reached in one step: the statements in the method the program calls
+		assertThat(warned.texts)
+			.containsExactly(direct + "warning: 1 statements of the libraries the program uses throw where they run\n");
+		assertThat(warned.full).containsExactly(direct + linked);
+		assertThat(warned.omitted).containsExactly(1);
 		String[][] errors = {
 				// a type test of a class whose file was refused is false, no value being
 				// one; the class read under it meanwhile is taken out with it, which no
@@ -3101,6 +3117,28 @@ class JavaLoweringTest {
 			}
 		}
 		assertThat(reported).containsExactlyElementsOf(java.util.Arrays.stream(errors).map(error -> error[2]).toList());
+	}
+
+	/** A sink keeping what a compile says by default and its complete list. */
+	private static final class Captured implements Java.WarningSink {
+
+		final List<String> texts = new ArrayList<>();
+
+		final List<String> full = new ArrayList<>();
+
+		final List<Integer> omitted = new ArrayList<>();
+
+		@Override
+		public void accept(String text) {
+			this.texts.add(text);
+		}
+
+		@Override
+		public void full(String text, int libraryStatements) {
+			this.full.add(text);
+			this.omitted.add(libraryStatements);
+		}
+
 	}
 
 }

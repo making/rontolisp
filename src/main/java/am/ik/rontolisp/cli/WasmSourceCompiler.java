@@ -83,6 +83,10 @@ public final class WasmSourceCompiler {
 
 	private Consumer<String> notices = message -> System.err.println("rontolisp: " + message);
 
+	private @Nullable Consumer<String> warnings;
+
+	private @Nullable Consumer<CompileWarnings.FullWarningList> fullWarnings;
+
 	private @Nullable NativeTarget nativeTarget;
 
 	private boolean noPrune;
@@ -276,6 +280,26 @@ public final class WasmSourceCompiler {
 	}
 
 	/**
+	 * Where the compile's warnings go instead of standard error: each line as
+	 * {@link CompileWarnings} emits it (one warning may be several lines).
+	 * @param warnings what each warning text is told
+	 */
+	public WasmSourceCompiler warnings(Consumer<String> warnings) {
+		this.warnings = warnings;
+		return this;
+	}
+
+	/**
+	 * Where the complete list of the compile's warnings goes.
+	 * @param fullWarnings what is told the full list and how many library statements the
+	 * default text left out
+	 */
+	public WasmSourceCompiler fullWarnings(Consumer<CompileWarnings.FullWarningList> fullWarnings) {
+		this.fullWarnings = fullWarnings;
+		return this;
+	}
+
+	/**
 	 * {@code --native}: precompile the module into a native executable.
 	 * @param platform {@code --native-target}, or {@code null} for the host
 	 * @param cpu {@code --native-cpu}, or {@code null} for the baseline
@@ -435,30 +459,36 @@ public final class WasmSourceCompiler {
 		}
 		return SizedThread.call("rontolisp-compile", this.stackBytes, () -> {
 			DistClient dists = DistClient.createDefault(this.dists);
-			return CompileDiagnostics.recording(dists, () -> {
-				try (JavaClassPath classPath = JavaClassPath.of(List.of())) {
-					// A compile failing on a literal form compiled ahead runs again with
-					// it left to the compiled eval (CompiledAheadForms).
-					Result compiled = CompiledAheadForms
-						.compiling(() -> compileProgram(CompileFrontend.run(CompileFrontend.Request.builder()
-							.source(source)
-							.entryFile(entryFile)
-							.sourceLanguage(this.sourceLanguage)
-							.standards(SourceStandards.DEFAULT.withJavaSourcePath(this.javaSourcePath)
-								.withJavaMetadataRepository(this.javaMetadataRepository, this.javaDependencies)
-								.withJavaParameters(this.javaParameters))
-							.systemPath(this.systemPath)
-							.dists(dists)
-							.declaredFeatures(this.features)
-							.javaClassLoader(classPath.classLoader())
-							.javaClassLookup(classPath.classFiles())
-							.javaClassPath(classPath::add)
-							.options(frontendOptions(this.baseDir).build())
-							.build())));
-					CompileDiagnostics.failOnWarnings(this.warningsAsErrors);
-					return compiled;
-				}
-			});
+			try (CompileWarnings.RedirectedOutput output = this.warnings == null ? null
+					: CompileWarnings.output(this.warnings);
+					CompileWarnings.CollectingFullWarnings full = this.fullWarnings == null ? null
+							: CompileWarnings.fullWarnings(this.fullWarnings)) {
+				return CompileDiagnostics.recording(dists, () -> {
+					try (JavaClassPath classPath = JavaClassPath.of(List.of())) {
+						// A compile failing on a literal form compiled ahead runs again
+						// with
+						// it left to the compiled eval (CompiledAheadForms).
+						Result compiled = CompiledAheadForms
+							.compiling(() -> compileProgram(CompileFrontend.run(CompileFrontend.Request.builder()
+								.source(source)
+								.entryFile(entryFile)
+								.sourceLanguage(this.sourceLanguage)
+								.standards(SourceStandards.DEFAULT.withJavaSourcePath(this.javaSourcePath)
+									.withJavaMetadataRepository(this.javaMetadataRepository, this.javaDependencies)
+									.withJavaParameters(this.javaParameters))
+								.systemPath(this.systemPath)
+								.dists(dists)
+								.declaredFeatures(this.features)
+								.javaClassLoader(classPath.classLoader())
+								.javaClassLookup(classPath.classFiles())
+								.javaClassPath(classPath::add)
+								.options(frontendOptions(this.baseDir).build())
+								.build())));
+						CompileDiagnostics.failOnWarnings(this.warningsAsErrors);
+						return compiled;
+					}
+				});
+			}
 		});
 	}
 

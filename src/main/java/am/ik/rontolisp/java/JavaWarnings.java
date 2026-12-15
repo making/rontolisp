@@ -3,6 +3,7 @@ package am.ik.rontolisp.java;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -115,20 +116,50 @@ final class JavaWarnings {
 	}
 
 	/**
+	 * A statement of a library the program uses that throws where it runs, with whether
+	 * the program's own classes reach the statement in one step (its method is one they
+	 * call), and the file it is in.
+	 */
+	private record Deferred(Source source, String text, boolean direct) {
+	}
+
+	/**
 	 * The statements of the libraries the program uses that throw where they run, in the
 	 * order found: what the subset lacks that each names, where, and how the program
 	 * comes there ({@code JavaLowering.deferred}); each is said once. No compiler says
 	 * these: a class file links to what it names where it runs.
 	 */
-	private final List<String> deferred = new ArrayList<>();
+	private final List<Deferred> deferred = new ArrayList<>();
 
 	/**
 	 * A statement of a library the program uses that throws where it runs.
+	 * @param source the file the statement is in
 	 * @param text its place, what it names that the subset lacks, the error, and the
 	 * lines naming the methods the program reaches it through
+	 * @param direct whether the program's own classes reach the statement in one step
 	 */
-	void deferred(String text) {
-		this.deferred.add(text);
+	void deferred(Source source, String text, boolean direct) {
+		this.deferred.add(new Deferred(source, text, direct));
+	}
+
+	/** The statements, each text once, in the order first found. */
+	private List<Deferred> distinctDeferred() {
+		Map<String, Deferred> distinct = new LinkedHashMap<>();
+		for (Deferred statement : this.deferred) {
+			distinct.putIfAbsent(statement.text(), statement);
+		}
+		return List.copyOf(distinct.values());
+	}
+
+	/** How many library statements the default text counts and leaves out. */
+	int omittedStatements() {
+		int omitted = 0;
+		for (Deferred statement : distinctDeferred()) {
+			if (statement.source().dependency() && !statement.direct()) {
+				omitted++;
+			}
+		}
+		return omitted;
 	}
 
 	/**
@@ -136,20 +167,57 @@ final class JavaWarnings {
 	 * own file first, then the others in the order a warning was first found in them;
 	 * each file's in the order of their places, one about a converted value after those
 	 * of the value's expression. Then the statements of the libraries the program uses
-	 * that throw where they run, at most as many.
+	 * that throw where they run that the program's own classes reach in one step (a
+	 * statement of the program's own files among them first), and the count of the
+	 * library statements left out.
 	 * @param program the file the program starts at
 	 * @return the text, each line ended
 	 */
 	String text(Source program) {
 		StringBuilder out = new StringBuilder(compiled(program));
-		List<String> distinct = List.copyOf(new LinkedHashSet<>(this.deferred));
-		for (String text : distinct.subList(0, Math.min(SHOWN, distinct.size()))) {
-			out.append("warning: ").append(text).append('\n');
+		List<Deferred> own = new ArrayList<>();
+		List<Deferred> direct = new ArrayList<>();
+		int omitted = 0;
+		for (Deferred statement : distinctDeferred()) {
+			if (!statement.source().dependency()) {
+				own.add(statement);
+			}
+			else if (statement.direct()) {
+				direct.add(statement);
+			}
+			else {
+				omitted++;
+			}
 		}
-		if (distinct.size() > SHOWN) {
+		List<Deferred> printed = new ArrayList<>(own);
+		printed.addAll(direct);
+		for (Deferred statement : printed.subList(0, Math.min(SHOWN, printed.size()))) {
+			out.append("warning: ").append(statement.text()).append('\n');
+		}
+		if (printed.size() > SHOWN) {
 			out.append("warning: ")
-				.append(distinct.size() - SHOWN)
+				.append(printed.size() - SHOWN)
 				.append(" more statements of the libraries the program uses throw where they run\n");
+		}
+		if (omitted > 0) {
+			out.append("warning: ")
+				.append(omitted)
+				.append(" statements of the libraries the program uses throw where they run\n");
+		}
+		return out.toString();
+	}
+
+	/**
+	 * The complete list of the warnings: what {@link #text} prints before the count, and
+	 * then every statement of the libraries the program uses that throws where it runs,
+	 * uncapped.
+	 * @param program the file the program starts at
+	 * @return the text, each line ended
+	 */
+	String fullText(Source program) {
+		StringBuilder out = new StringBuilder(compiled(program));
+		for (Deferred statement : distinctDeferred()) {
+			out.append("warning: ").append(statement.text()).append('\n');
 		}
 		return out.toString();
 	}

@@ -998,10 +998,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					session.regions.addAll(classes.regions);
 					session.everyRegion = classes.everyRegion;
 				}
-				String warned = lowering.warnings.text(program);
-				if (warnings != null && !warned.isEmpty()) {
-					warnings.accept(warned);
-				}
+				lowering.reportWarnings(program, warnings);
 				return new Lowered(forms, passes);
 			}
 		}
@@ -1011,6 +1008,38 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** The warnings a compiler gives of the program. */
 	private final JavaWarnings warnings = new JavaWarnings();
+
+	/**
+	 * Tells the warnings: the default text, and to a {@link Java.WarningSink} the full
+	 * list.
+	 */
+	private void reportWarnings(Source program, java.util.function.@Nullable Consumer<String> sink) {
+		if (sink == null) {
+			return;
+		}
+		String text = this.warnings.text(program);
+		if (sink instanceof Java.WarningSink warnings) {
+			if (!text.isEmpty()) {
+				warnings.accept(text);
+			}
+			String full = this.warnings.fullText(program);
+			if (!full.isEmpty()) {
+				warnings.full(full, this.warnings.omittedStatements());
+			}
+		}
+		else if (!text.isEmpty()) {
+			sink.accept(text);
+		}
+	}
+
+	/**
+	 * Whether the statement being lowered is in the program's own files, or in the body
+	 * of a library method one of the program's own classes reaches in one step.
+	 */
+	private boolean directlyReached() {
+		return this.unit.source().origin() == JavaClass.Origin.PROGRAM
+				|| this.reaching != null && this.classes.directlyReached.contains(this.reaching);
+	}
 
 	/** An unchecked warning, said where the caret goes. */
 	private void unchecked(int caret, String message, List<String> details, List<JavaType> mentioned) {
@@ -1860,6 +1889,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	private void reach(Method method) {
+		if (isPartial(method.owner) && this.unit.source().origin() == JavaClass.Origin.PROGRAM) {
+			this.classes.directlyReached.add(method);
+		}
 		if (method.emitter == null && isPartial(method.owner)) {
 			if (this.classes.reach(method) && this.reaching != null) {
 				this.classes.reachedFrom.put(method, this.reaching);
@@ -2180,8 +2212,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		SourceLocation place = at != null && Objects.equals(at.file(), file) ? at
 				: SourceLocation.at(file, pos, this.unit.source().text());
 		Method in = this.reaching;
-		LispVal thrown = throwsWhereItRuns(why, error, named, place,
-				in == null ? "" : reachedThrough(in, new LispReadException("")).reason());
+		LispVal thrown = throwsWhereItRuns(this.unit.source(), why, error, named, place,
+				in == null ? "" : reachedThrough(in, new LispReadException("")).reason(), directlyReached());
 		// what throws is seen: a static initialization that may is run at its class's
 		// first use
 		this.effects.visible = true;
@@ -2192,8 +2224,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * What {@link #deferred} makes of a refusal: the form throwing the error, saying what
 	 * the subset lacks, and the compilation's warning of it at its place.
 	 */
-	private LispVal throwsWhereItRuns(LispReadException why, String error, @Nullable String named, SourceLocation place,
-			String way) {
+	private LispVal throwsWhereItRuns(Source source, LispReadException why, String error, @Nullable String named,
+			SourceLocation place, String way, boolean direct) {
 		// a class whose own file was refused is told with the refusal and its place, a
 		// class a JVM refuses to link with what its verification cannot load
 		String reason = named != null && this.classes.unlinked(named)
@@ -2204,7 +2236,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			// a class no root of the source path has
 			reason = "the class " + named + " cannot be read: " + reason;
 		}
-		this.warnings.deferred(place.prefix() + reason + "; where it runs, it throws " + error + way);
+		this.warnings.deferred(source, place.prefix() + reason + "; where it runs, it throws " + error + way, direct);
 		return raise(list(creator(error), string(reason)));
 	}
 
@@ -2228,8 +2260,10 @@ final class JavaLowering implements JavaEmitter.Context {
 					new LispReadException(Objects.requireNonNull(absent.named.absent).reason(), place),
 					declaration.name + ", its members described");
 		}
-		return throwsWhereItRuns(Objects.requireNonNull(absent.named.absent), JavaClasses.NO_CLASS, absent.named.name,
-				place, "");
+		// the program asks reflection for the member by name: the warning is at the
+		// member, in full by default
+		return throwsWhereItRuns(source, Objects.requireNonNull(absent.named.absent), JavaClasses.NO_CLASS,
+				absent.named.name, place, "", true);
 	}
 
 	/**

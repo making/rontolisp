@@ -280,6 +280,13 @@ warning: geo-sources.jar!/geo/Table.java:42:54: the class java.util.SplittableRa
   reached through geo.Table.column(String,geo.Table.ToMoney)
 ```
 
+The compiler prints by default the warnings in the program's own files and the library
+statements the program's classes reach in one step -- a statement in a method they call --
+then one line counting the other library statements. `--warnings-file FILE` writes the
+complete list, every library statement with the methods it is reached through; the Maven
+plugin writes it to `target/rontolisp/<output>.warnings`
+([Maven plugin](../compiling/maven-plugin.md)).
+
 No value is of such a class: a type test of it is `false`, a cast to it lets `null` alone
 through, and a `catch` clause of it takes nothing. In the program's own files, what the
 subset lacks is an error where it is written.

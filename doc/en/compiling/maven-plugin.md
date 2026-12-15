@@ -329,6 +329,9 @@ One execution per output; two build a Preview 1 module and a component:
   project's repositories and joins the source path after `<javaSourcePath>`. A dependency
   with no sources jar is a warning; a class of it the program names fails the goal with its
   name and position: `.../app/Main.java:7:9: cannot find symbol: class Nullable`.
+- The compiler's warnings are Maven `[WARNING]` lines, the program's own first. Library
+  statements the program's classes do not reach in one step are counted; the complete
+  list is written to `target/rontolisp/<output>.warnings`.
 - The project's [resources](../java/index.md#resources) are those of `target/classes`
   (`classesDirectory`), where `process-resources` copied and filtered them, searched ahead
   of `<javaSourcePath>` and the dependencies, the class path's order.

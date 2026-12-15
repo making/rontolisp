@@ -368,8 +368,16 @@ the program's own files refused where written.** Asked for YAVI
     path, initialized before `main` and threw, where a JDK never loads the class;
   - **the compilation warns of each statement** (`JavaWarnings.deferred`): `warning: <file>:
     <line>:<col>: <refusal>; where it runs, it throws java.lang.NoClassDefFoundError` and the
-    `reached through` lines, after javac's warnings, each once, at most 100; a lowering that
-    is dropped takes its own back (`Standing.deferred`);
+    `reached through` lines, after javac's warnings, each once; a lowering that is dropped
+    takes its own back (`Standing.deferred`). The default text prints the program's own
+    files and the library statements its classes reach in one step (a method they call, and
+    a member reflection describes), then `warning: N statements of the libraries the program
+    uses throw where they run` for the rest (2026-12-15: spring-boot-webmvc 584 statements,
+    20 detailed + 564 counted per `wasm` execution, 100 maven lines instead of 1450;
+    spring-di CLI 154, 3 detailed + 151 counted, 5 stderr lines instead of 1650; yavi none).
+    The uncapped list is `Java.WarningSink#full`, CLI `--warnings-file FILE`, the plugin's
+    `target/rontolisp/<output>.warnings`; the plugin sends lines to Maven `[WARNING]`
+    through `WasmSourceCompiler.warnings`;
   - **reflection over a member whose types name such a class** (a method listed or looked up
     by name, a field, a constructor: `JavaLowering.describedAbsent`) throws
     `NoClassDefFoundError` where the program asks for it, as a JDK's `getDeclaredMethods`

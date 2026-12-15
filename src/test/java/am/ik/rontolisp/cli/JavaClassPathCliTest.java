@@ -350,6 +350,50 @@ class JavaClassPathCliTest {
 	}
 
 	@Test
+	void aWarningFileHoldsEveryLibraryStatementLikeTheDefaultSays() throws Exception {
+		Path root = Files.createDirectories(this.tempDir.resolve("src-root"));
+		Files.writeString(Files.createDirectories(root.resolve("lib")).resolve("Geo.java"), """
+				package lib;
+				public class Geo {
+				    public static String direct() { return new java.util.SplittableRandom().toString(); }
+				    public static String deep() { return today(); }
+				    public static String today() { return new java.util.SplittableRandom().toString(); }
+				}
+				""");
+		Path program = program("Main.java", """
+				import lib.Geo;
+				public class Main {
+				    public static void main(String[] args) {
+				        System.out.println(Geo.direct() == null ? "n" : "y");
+				        if (args.length > 99) {
+				            System.out.println(Geo.deep());
+				        }
+				    }
+				}
+				""");
+		Path warningsFile = this.tempDir.resolve("out/warnings.txt");
+		ByteArrayOutputStream warned = new ByteArrayOutputStream();
+		try (ThreadStdio.Scope _ = ThreadStdio.err(warned)) {
+			runCli(program.toString(), "-o", this.tempDir.resolve("out/Main.class").toString(), "--java-source-path",
+					root.toString(), "--warnings-file", warningsFile.toString());
+		}
+		String errors = warned.toString(StandardCharsets.UTF_8);
+		String direct = "warning: lib/Geo.java:3:";
+		assertThat(errors).contains(direct)
+			.contains("reached through lib.Geo.direct()\n")
+			.contains("warning: 1 statements of the libraries the program uses throw where they run\n")
+			.doesNotContain("lib/Geo.java:5:")
+			.contains("warning: the full list is in " + warningsFile + "\n");
+		assertThat(Files.readString(warningsFile)).contains(direct)
+			.contains("lib/Geo.java:5:")
+			.contains("reached through lib.Geo.today()")
+			.contains("reached through lib.Geo.deep()");
+		assertThatThrownBy(() -> runCli(program.toString(), "--warnings-file", "w.txt"))
+			.isInstanceOf(UnsupportedOperationException.class)
+			.hasMessageContaining("needs -o <file>");
+	}
+
+	@Test
 	void theClassPathNeedsAJvmOutputWhenCompiling() throws Exception {
 		Path jar = JavaLibraryJar.build(this.tempDir);
 		Path program = program("prog.lisp", "(print 1)\n");
