@@ -38,9 +38,9 @@ import am.ik.jvm.MethodCode;
  *
  * <p>
  * A needle is searched for as UTF-16 units ({@code String.indexOf} for its first unit,
- * {@code regionMatches} for the rest), which finds exactly the code point matches when
- * the needle neither begins with a low surrogate nor ends with a high one; one that does
- * declines.
+ * {@code regionMatches} for the rest), a match that begins or ends inside a surrogate
+ * pair passed over: what is left are exactly the code point matches, a needle of a lone
+ * surrogate's too.
  *
  * <p>
  * The sort reads each key once into a 64-bit word that orders, unsigned, as the key does
@@ -103,10 +103,6 @@ final class JvmBulkRuntimeBuilder {
 	private static final String LENGTH = "_bulkLen";
 
 	private static final String LENGTH_DESC = "([" + OBJECT + ")I";
-
-	private static final String WHOLE = "_bulkWhole";
-
-	private static final String WHOLE_DESC = "(" + STRING + "II)Z";
 
 	private static final String FIND = "_strFind";
 
@@ -171,8 +167,6 @@ final class JvmBulkRuntimeBuilder {
 
 	private final MethodRefEntry length;
 
-	private final MethodRefEntry whole;
-
 	private final MethodRefEntry find;
 
 	private final LongEntry nilSentinel;
@@ -210,7 +204,6 @@ final class JvmBulkRuntimeBuilder {
 		this.framed = cp.methodRef(selfClass, FRAMED, FRAMED_DESC);
 		this.vector = cp.methodRef(selfClass, VECTOR, VECTOR_DESC);
 		this.length = cp.methodRef(selfClass, LENGTH, LENGTH_DESC);
-		this.whole = cp.methodRef(selfClass, WHOLE, WHOLE_DESC);
 		this.find = cp.methodRef(selfClass, FIND, FIND_DESC);
 		this.nilSentinel = cp.entries().longEntry(JvmArrayRuntimeBuilder.NIL_SENTINEL);
 	}
@@ -229,7 +222,6 @@ final class JvmBulkRuntimeBuilder {
 		methods.add(b.method(FRAMED, FRAMED_DESC, b.buildFramed()));
 		methods.add(b.method(VECTOR, VECTOR_DESC, b.buildVector()));
 		methods.add(b.method(LENGTH, LENGTH_DESC, b.buildLength()));
-		methods.add(b.method(WHOLE, WHOLE_DESC, b.buildWhole()));
 		methods.add(b.method(FIND, FIND_DESC, b.buildFind()));
 		methods.add(b.method(SEARCH, SEARCH_DESC, b.buildSearch()));
 		methods.add(b.method(COUNT, COUNT_DESC, b.buildCount()));
@@ -311,24 +303,11 @@ final class JvmBulkRuntimeBuilder {
 		return a;
 	}
 
-	// _bulkWhole(needle, from, m): whether the m units of needle from FROM begin and end
-	// at a character: the first is no low surrogate and the last no high one. A match
-	// of such units is a match of code points.
-	private MethodCode buildWhole() {
-		MethodCode a = new MethodCode();
-		MethodCode.Label no = a.newLabel();
-		a.aload(0).iload(1).invokevirtual(this.charAt);
-		a.loadConstant(this.cp, 0xFC00).iand().loadConstant(this.cp, 0xDC00).if_icmpeq(no);
-		a.aload(0).iload(1).iload(2).iadd().loadConstant(1).isub().invokevirtual(this.charAt);
-		a.loadConstant(this.cp, 0xFC00).iand().loadConstant(this.cp, 0xD800).if_icmpeq(no);
-		a.loadConstant(1).ireturn();
-		a.labelBinding(no);
-		a.loadConstant(0).ireturn();
-		return a;
-	}
-
 	// _strFind(s, lo, hi, needle, from, m): the least unit offset r of s, lo <= r and
-	// r + m <= hi, where the m units of needle from FROM stand, or -1. m is positive.
+	// r + m <= hi, where the m units of needle from FROM stand and begin and end at a
+	// character -- s[r] no low surrogate after a high one, s[r + m - 1] no high
+	// surrogate before a low one --, or -1. m is positive; s is framed, so s[r - 1] and
+	// s[r + m] are in it.
 	private MethodCode buildFind() {
 		// Slots: 0 = s, 1 = lo, 2 = hi, 3 = needle, 4 = from, 5 = m, 6 = the first
 		// unit, 7 = the last offset a match may start at, 8 = r.
@@ -337,6 +316,8 @@ final class JvmBulkRuntimeBuilder {
 		MethodCode a = new MethodCode();
 		MethodCode.Label loop = a.newLabel();
 		MethodCode.Label found = a.newLabel();
+		MethodCode.Label end = a.newLabel();
+		MethodCode.Label next = a.newLabel();
 		MethodCode.Label none = a.newLabel();
 		a.aload(3).iload(4).invokevirtual(this.charAt).istore(6);
 		a.iload(2).iload(5).isub().istore(7);
@@ -348,13 +329,35 @@ final class JvmBulkRuntimeBuilder {
 		a.iload(8).iload(7).if_icmpgt(none);
 		a.aload(0).iload(8).loadConstant(1).iadd().aload(3).iload(4).loadConstant(1).iadd();
 		a.iload(5).loadConstant(1).isub().invokevirtual(regionMatches).ifne(found);
+		a.labelBinding(next);
 		a.iinc(8, 1);
 		a.goto_(loop);
+		// a match whose first unit is a low surrogate after a high one begins inside a
+		// pair, one whose last is a high surrogate before a low one ends inside one
 		a.labelBinding(found);
+		MethodCode.Label accept = a.newLabel();
+		a.aload(0).iload(8).invokevirtual(this.charAt);
+		emitHalfTest(a, 0xDC00, end);
+		a.aload(0).iload(8).loadConstant(1).isub().invokevirtual(this.charAt);
+		emitHalfTest(a, 0xD800, end);
+		a.goto_(next);
+		a.labelBinding(end);
+		a.aload(0).iload(8).iload(5).iadd().loadConstant(1).isub().invokevirtual(this.charAt);
+		emitHalfTest(a, 0xD800, accept);
+		a.aload(0).iload(8).iload(5).iadd().invokevirtual(this.charAt);
+		emitHalfTest(a, 0xDC00, accept);
+		a.goto_(next);
+		a.labelBinding(accept);
 		a.iload(8).ireturn();
 		a.labelBinding(none);
 		a.loadConstant(-1).ireturn();
 		return a;
+	}
+
+	// Jumps to OTHER unless the unit on the stack is the surrogate half HALF (0xD800 the
+	// high, 0xDC00 the low), taking it off the stack.
+	private void emitHalfTest(MethodCode a, int half, MethodCode.Label other) {
+		a.loadConstant(this.cp, 0xFC00).iand().loadConstant(this.cp, half).if_icmpne(other);
 	}
 
 	// Stores the int of the Long in local FROM into local TO.
@@ -393,7 +396,6 @@ final class JvmBulkRuntimeBuilder {
 		a.iload(10).iload(11).if_icmpgt(miss);
 		a.aload(4).areturn();
 		a.labelBinding(nonEmpty);
-		a.aload(6).iload(8).iload(12).invokestatic(this.whole).ifeq(nil);
 		a.aload(7).iload(10).iload(11).aload(6).iload(8).iload(12).invokestatic(this.find).istore(13);
 		a.iload(13).iflt(miss);
 		a.iload(14).aload(7).iload(10).iload(13).invokevirtual(codePointCount).iadd().i2l();
@@ -440,7 +442,6 @@ final class JvmBulkRuntimeBuilder {
 		a.aload(3).instanceOf(this.longClass).ifeq(nil);
 		a.aload(4).invokevirtual(this.stringLength).loadConstant(2).isub().istore(6);
 		a.iload(6).ifeq(nil);
-		a.aload(4).loadConstant(1).iload(6).invokestatic(this.whole).ifeq(nil);
 		emitUnbox(a, 2, 7);
 		a.aload(5).iload(7).invokestatic(this.codePointOffset).istore(7);
 		emitUnbox(a, 3, 8);
@@ -486,7 +487,6 @@ final class JvmBulkRuntimeBuilder {
 		a.aload(2).instanceOf(this.longClass).ifeq(nil);
 		a.aload(4).invokevirtual(this.stringLength).loadConstant(2).isub().istore(5);
 		a.iload(5).ifeq(nil);
-		a.aload(4).loadConstant(1).iload(5).invokestatic(this.whole).ifeq(nil);
 		a.aload(2).checkcast(this.longClass).invokevirtual(this.longLongValue).lstore(6);
 		a.aload(3).invokevirtual(this.stringLength).loadConstant(1).isub().istore(8);
 		a.aload(3).invokevirtual(toCharArray).checkcast(charArrayClass).astore(9);

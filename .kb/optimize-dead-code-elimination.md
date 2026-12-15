@@ -724,9 +724,10 @@ places pay for the calls, the body, a type and the indices (`Selection.saving`, 
 - **The price is a call wherever a run stood** (a few ns in Liftoff): a warm request of
   rest-controller 1.21-1.23 -> 1.42-1.44 ms (+17 %, +15 % after 4,000 requests); wasmtime 51
   at size, best of five: ironclad-demo 5.22 -> 5.50 s, mlp 4.72 -> 5.83 s, nn-vec 0.68 ->
-  0.82 s. The made calls gather under the generic arithmetic: half of the first request's 2.9 M
-  are `%POSITION-RUNTIME`'s under `String.indexOf(char)`, a quarter of a warm request's 47 K
-  `%JAVA-STRING-HASH`'s. The pass itself takes 4 to 9 s on a 4 MB module.
+  0.82 s. The made calls gathered under the generic arithmetic: half of the first request's 2.9 M
+  were `%POSITION-RUNTIME`'s under `String.indexOf(char)`, a quarter of a warm request's 47 K
+  `%JAVA-STRING-HASH`'s (neither since 2026-12-15: [java-frontend.md](java-frontend.md), "The
+  string model"). The pass itself takes 4 to 9 s on a 4 MB module.
 - **Rejected, each measured on rest-controller** (saving 651,253 B with the decoder outlined):
   no run calling a whole function 381,432; none calling a `WasmBracketedCalls` function 558,680
   (the first request's made calls 6.0 M -> 3.3 M); none calling a function an earlier round

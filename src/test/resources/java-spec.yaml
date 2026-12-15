@@ -14239,7 +14239,7 @@ cases:
                   }
               }
               String range = "abcabc";
-              System.out.println(range.codePointCount(1, 4) + " " + range.offsetByCodePoints(1, 3) + " " + range.offsetByCodePoints(6, -6) + " " + range.indexOf('c', 3, 5) + " " + range.indexOf('c', 3, 6) + " " + range.indexOf("bc", 2, 5) + " " + range.indexOf("bc", 2, 6) + " " + range.indexOf("", 6, 6));
+              System.out.println(range.codePointCount(1, 4) + " " + range.offsetByCodePoints(1, 3) + " " + range.offsetByCodePoints(6, -6) + " " + range.indexOf('c', 3, 5) + " " + range.indexOf('c', 3, 6) + " " + range.indexOf("bc", 2, 5) + " " + range.indexOf("bc", 2, 6) + " " + range.indexOf("", 6, 6) + " " + range.indexOf(-1) + range.indexOf(0x110000, 2) + range.indexOf(-1, 0, 6) + range.lastIndexOf(-1) + range.lastIndexOf(0x110000, 3) + " " + "\uFFFF\uFFFF\uFFFF\uFFFF\uFFFF\uFFFF\uFFFF".hashCode());
               Runnable[] outside = {() -> range.codePointCount(4, 1), () -> range.offsetByCodePoints(1, 6), () -> range.indexOf('c', 2, 7), () -> range.indexOf("c", -1, 2)};
               for (Runnable each : outside) {
                   try {
@@ -14310,7 +14310,7 @@ cases:
       java.lang.StringIndexOutOfBoundsException: Range [0, 2) out of bounds for length 1
       java.lang.StringIndexOutOfBoundsException: Range [3, 2) out of bounds for length 5
       java.lang.IndexOutOfBoundsException: Range [0, 5) out of bounds for length 3
-      3 4 0 -1 5 -1 4 6
+      3 4 0 -1 5 -1 4 6 -1-1-1-1-1 1828150367
       java.lang.IndexOutOfBoundsException: Range [4, 1) out of bounds for length 6
       java.lang.IndexOutOfBoundsException
       java.lang.StringIndexOutOfBoundsException: Range [2, 7) out of bounds for length 6

@@ -151,6 +151,31 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
 - **The string model: a string's elements are code points** (the host CHARACTER); `hashCode` is
   the specified number over the UTF-16 form. The host's `princ` of a double IS the language's text
   but for the exponent letter (measured 2026-11-17: 628 doubles, four backends).
+- **`indexOf(int)` and `hashCode` call no generic helper a character** (2026-12-15). `indexOf(int)`
+  asks `%string-search` for the character's one-character string; a code outside 0..0x10FFFF is -1,
+  as `lastIndexOf(int)`'s (both raised `CODE-CHAR`'s type error). wasm decides every two strings
+  between bounds inside the hay; the JVM declines a character vector (a string a program built) and
+  the interpreter anything but two `LispString`s, so a `position` answers there
+  (`#-rontolisp-wasm`). **Trap**: a decline taken as -1 lost 12 matches of the java-spec corpus's
+  190 declines on the JVM, and `JavaBeansDescriptorCase` failed with an NPE. `hashCode` is a loop
+  of `%string-code` over `h` declared `(signed-byte 32)` and wrapped by `%mask-signed-field`, which
+  both compilers keep raw. Measured on `rest-controller`'s Worker (`--optimize=closed`, node 24,
+  10-12 fresh processes each, medians, load 6-30): first request 183-190 -> 176-186 ms, the next
+  10.5 -> 9.8-10.0, a warm one 1.21-1.28 -> 1.14-1.20; wasmtime, 20,000 `hashCode`s of 280
+  characters 0.32 -> 0.19 s, 60,000 `indexOf(char)`s 0.45 -> 0.07 s;
+  `FetchSpecE2eTest#javaHttpServer` (`spring`, `rest-controller` only) 146.0 -> 137.2 s. Sizes: no
+  wasm module of a Java example grows (Preview 1, component, `--no-wasi`: 0-1,653 B smaller);
+  `.class` 0-1,216 smaller but for `wit/sockets` +616 (it carries `_strSearch` and the fallback's
+  `position`) and the main class of `shiori` +229 and `spring-di` +244 (their parts -1,076);
+  `--no-gc` `indexOf(int, int)` +34 B and `lastIndexOf(int)` +41 (the range test), `hashCode` -22.
+  The closed Workers grow by the range tests: `rest-controller` 3,192,853 -> 3,192,899 B (the tests
+  alone 3,192,893), `hello-mvcfn-spring` 2,671,620 -> 2,671,674 (2,671,659). size-report's Java
+  Workers (`--optimize=size`) grow +56 to +69 B, the range tests +35 to +52 of it: there the
+  search's call is +13 to +19 against the `position` they keep, the hash -10 to +13; its Lisp
+  modules are unchanged. **Rejected**: `search` in place of the primitive (the Workers +731 and
+  +582 B); a `position` after it on wasm too (+87, +95); the hash through `(char-code (char s i))`
+  (the closed Worker 16 B smaller and its first request 5-19 ms shorter, but every other module 18
+  B larger and the loop 0.27 s against 0.14).
 - **Where a program starts** (measured against a JDK 25 source launcher): the file's first type
   when it has a `main`, else the class named as the file and no other; `main(String[])` before
   `main()`, declared or inherited, not private; an instance `main` runs on an instance of the

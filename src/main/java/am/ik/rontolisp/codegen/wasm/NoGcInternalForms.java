@@ -187,12 +187,18 @@ final class NoGcInternalForms {
 	}
 
 	// (%string-search needle hay 0 nil start2 end2), the whole needle searched for in the
-	// hay as a library's helper asks (a Java report's text, a double's exponent): the
-	// backend's search, whose nil (none) is the -1 the primitive answers
+	// hay as a library's helper asks (a Java report's text, a double's exponent, a
+	// character's one-character string): the backend's search, whose nil (none) is the
+	// -1 the primitive answers. A needle made in place by string is given back around
+	// the search, as a character's position's is.
 	private static LispVal stringSearch(List<LispVal> parts) {
 		LispSymbol at = new LispSymbol("__string-search-at");
 		LispVal search = list(new LispSymbol(STRING_SEARCH), parts.get(1), parts.get(2), parts.get(5), parts.get(6),
 				LispNil.INSTANCE);
+		if (parts.get(1) instanceof LispCons needle && needle.car() instanceof LispSymbol made
+				&& LispNames.STRING.equals(made.name())) {
+			search = list(new LispSymbol(LispNames.WITH_ARENA_QUALIFIED), LispNil.INSTANCE, search);
+		}
 		return list(new LispSymbol(LispNames.LET), list(list(at, search)),
 				list(new LispSymbol(LispNames.IF), at, at, new LispInteger(-1)));
 	}

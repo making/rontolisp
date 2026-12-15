@@ -2532,6 +2532,9 @@ cases:
         (print (search (string (code-char 232)) (string (code-char 233))))
         (print (search (string (code-char 12353)) (string (code-char 12354))))
         (print (search (string (code-char 128513)) ss-plain)))
+      ;; a lone half of a pair is no match inside the pair
+      (print (list (search (string (code-char 56832)) "a😀b") (search (string (code-char 55357)) "a😀b")
+                   (search "😀" "a😀b😀" :start2 2)))
       (print (list (search "aab" "aaab") (search "abc" "ab") (search "abc" "abc") (search "" "") (search "a" "")
                    (search "" "abc" :start2 3) (search "c" "abc" :start2 3) (search "bc" "abc" :end2 2)
                    (search "ab" "xxab") (search "ab" "abab" :start2 1)))
@@ -2554,6 +2557,7 @@ cases:
       NIL
       NIL
       NIL
+      (NIL NIL 3)
       (1 NIL 0 0 NIL 3 NIL NIL 2 2)
       (1 1 1 NIL 1)
       1

@@ -4020,18 +4020,31 @@ public final class Environment implements Scope {
 			return new LispInteger(
 					System.identityHashCode(x instanceof am.ik.rontolisp.LispJavaObject host ? host.ref() : x));
 		}));
-		// search's string arm decides nothing here for a bounded search:
-		// SequenceScanFast answered what it could before the prelude body ran
-		// (.kb/string-search-runtime.md). Two whole strings are decided, as on the
-		// compiled backends, for a caller that asks the primitive itself.
+		// search's string arm is reached here only for what SequenceScanFast declined
+		// before the prelude body ran (.kb/string-search-runtime.md). A whole string
+		// searched for in a string between two bounds is decided by code points, as on
+		// the compiled backends, for a caller that asks the primitive itself; a bound
+		// outside the string is left to the caller's loop.
 		env.defineFunction(LispNames.STRING_SEARCH, new LispFunction(LispNames.STRING_SEARCH, args -> {
 			if (args.size() == 6 && args.get(0) instanceof LispString part && args.get(1) instanceof LispString whole
 					&& args.get(2) instanceof LispInteger from1 && from1.value() == 0
 					&& args.get(3) == am.ik.rontolisp.LispNil.INSTANCE && args.get(4) instanceof LispInteger from2
-					&& from2.value() == 0 && args.get(5) == am.ik.rontolisp.LispNil.INSTANCE) {
-				String text = whole.value();
-				int at = text.indexOf(part.value());
-				return new LispInteger(at < 0 ? -1 : text.codePointCount(0, at));
+					&& (args.get(5) == am.ik.rontolisp.LispNil.INSTANCE || args.get(5) instanceof LispInteger)) {
+				int m = part.length();
+				long start = from2.value();
+				long end = args.get(5) instanceof LispInteger to ? to.value() : whole.length();
+				if (start >= 0 && start <= end && end <= whole.length()) {
+					for (int at = (int) start; at + m <= end; at++) {
+						int j = 0;
+						while (j < m && whole.codePointAt(at + j) == part.codePointAt(j)) {
+							j++;
+						}
+						if (j == m) {
+							return new LispInteger(at);
+						}
+					}
+					return new LispInteger(-1);
+				}
 			}
 			requireCallShape(LispNames.STRING_SEARCH, args);
 			return am.ik.rontolisp.LispNil.INSTANCE;

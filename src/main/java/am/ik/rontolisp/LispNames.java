@@ -4521,13 +4521,14 @@ public final class LispNames {
 	public static final String REPLACE_BULK = "%REPLACE-BULK";
 
 	/**
-	 * The {@code %string-search} internal primitive, called only by the prelude's
-	 * {@link #SEARCH}: {@code (%string-search seq1 seq2 start1 end1 start2 end2)} over
-	 * checked bounds answers the leftmost match when the backend can scan two strings
-	 * without an element loop (WASM: no allocation at all), -1 when there is none, and
-	 * nil -- nothing decided -- for anything else, in which case {@code search}'s loop
-	 * runs. The interpreter compiles it to constant nil; the JVM scans two immutable
-	 * strings ({@code _strSearch}). See {@code .kb/string-search-runtime.md}.
+	 * The {@code %string-search} internal primitive, called by the prelude's
+	 * {@link #SEARCH} and by libraries' helpers: {@code (%string-search seq1 seq2 start1
+	 * end1 start2 end2)} over checked bounds answers the leftmost match when the backend
+	 * can scan two strings without an element loop (WASM: no allocation at all), -1 when
+	 * there is none, and nil -- nothing decided -- for anything else, which the caller's
+	 * loop answers. The interpreter decides a whole first string by code points; the JVM
+	 * scans two immutable strings ({@code _strSearch}). See
+	 * {@code .kb/string-search-runtime.md}.
 	 */
 	public static final String STRING_SEARCH = "%STRING-SEARCH";
 

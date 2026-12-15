@@ -1061,18 +1061,24 @@ Caused by: " (%substring line 27 (length line)))
         (t (eq a b))))
 
 ;; String.hashCode as the API specifies it, s[0]*31^(n-1) + .. + s[n-1] in int
-;; arithmetic, over the UTF-16 form: a character outside the BMP is its two surrogates.
+;; arithmetic, over the UTF-16 form: a character outside the BMP is its two surrogates,
+;; 55232 + (code >> 10) and 56320 + (code & 1023), one step of 31 * 31. Declared and
+;; wrapped as the lowering's int is, so the compilers compute it raw.
 (defun rontolisp::%java-string-hash (s)
   (let ((h 0) (i 0) (n (length s)))
+    (declare (type (signed-byte 32) h) (type fixnum i n))
     (while (< i n)
-      (let ((code (char-code (char s i))))
+      (let ((code (%string-code s i)))
+        (declare (type (integer -1 1114111) code))
         (if (< code 65536)
-            (setq h (logand (+ (* 31 h) code) 4294967295))
-            (let ((v (- code 65536)))
-              (setq h (logand (+ (* 31 h) 55296 (ash v -10)) 4294967295))
-              (setq h (logand (+ (* 31 h) 56320 (logand v 1023)) 4294967295)))))
+            (setq h (%mask-signed-field 32 (+ (* 31 h) code)))
+            (setq h
+                  (%mask-signed-field 32
+                                      (+ (* 961 h)
+                                         (* 31 (+ 55232 (ash code -10))) 56320
+                                         (logand code 1023))))))
       (setq i (+ i 1)))
-    (if (>= h 2147483648) (- h 4294967296) h)))
+    h))
 
 (defun rontolisp::%java-long-hash (x)
   (let ((bits (logand x 18446744073709551615)))
@@ -1846,16 +1852,27 @@ Caused by: " (%substring line 27 (length line)))
   (let ((start (cond ((< from 0) 0) ((> from (length s)) (length s)) (t from))))
     (let ((found (search text s :start2 start))) (if found found -1))))
 
+;; String.indexOf(int, int): where the character CODE first is in S at FROM or after
+;; it, -1 where it is nowhere -- a CODE no character has too. The backend's search of
+;; the character's one-character string, which wasm decides for every two strings
+;; between bounds inside the hay; the interpreter and the JVM decline some (a
+;; character vector), which a position answers.
 (defun rontolisp::%java-index-of-char (s code from)
-  (let ((start (cond ((< from 0) 0) ((> from (length s)) (length s)) (t from))))
-    (let ((found (position (code-char code) s :start start)))
-      (if found found -1))))
+  (if (or (< code 0) (> code 1114111) (>= from (length s)))
+      -1
+      (or (%string-search (string (code-char code)) s 0 nil
+                          (if (< from 0) 0 from) nil)
+          #-rontolisp-wasm
+          (position (code-char code) s :start (if (< from 0) 0 from)) -1)))
 
 (defun rontolisp::%java-last-index-of (s text)
   (let ((found (search text s :from-end t))) (if found found -1)))
 
 (defun rontolisp::%java-last-index-of-char (s code)
-  (let ((found (position (code-char code) s :from-end t))) (if found found -1)))
+  (if (or (< code 0) (> code 1114111))
+      -1
+      (let ((found (position (code-char code) s :from-end t)))
+        (if found found -1))))
 
 ;; lastIndexOf from an index: the last occurrence starting at FROM or before it.
 (defun rontolisp::%java-last-index-of-from (s text from)
@@ -1868,7 +1885,7 @@ Caused by: " (%substring line 27 (length line)))
         (if found found -1))))
 
 (defun rontolisp::%java-last-index-of-char-from (s code from)
-  (if (< from 0)
+  (if (or (< from 0) (< code 0) (> code 1114111))
       -1
       (let ((found
              (position (code-char code) s

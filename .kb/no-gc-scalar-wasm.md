@@ -386,7 +386,8 @@ pointer" tests, exact under zero-is-false since a pointer is never 0), so the di
   characters do (a needle starts at a lead byte), the index is the lead bytes before the match,
   a bound outside the hay traps once `__strlen_cp` has counted it. `position` of a character is
   the search of its one-character string, given back by a `with-arena` around it: O(n), where a
-  `char` loop is O(n^2) here. `digit-char-p` is an ASCII digit's weight below the radix, as
+  `char` loop is O(n^2) here; so is a library's `%string-search` of a needle `string` makes in
+  place (`String.indexOf(int)`). `digit-char-p` is an ASCII digit's weight below the radix, as
   wasm-GC reads it (`.todo/269`); a radix no literal in 2..36 is checked. Arguments bind in the
   order written; `:test`, `:key` and the rest are refused by name.
 - **Measured 2026-11-26**: every older module byte-identical -- the 37 modules the 15 programs

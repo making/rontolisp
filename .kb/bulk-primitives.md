@@ -73,9 +73,10 @@ so a program outside the array gate may carry them.
   `.kb/adjustable-arrays.md`), of one dimension. A view, a character vector, another
   rank, a host `ArrayList` decline. `out` must be a header of length 3.
 - **A needle is found as UTF-16 units** (`_strFind`: `indexOf` of its first unit,
-  `regionMatches` of the rest, nothing allocated): a match of units is a match of code
-  points when the needle neither begins with a low surrogate nor ends with a high one
-  (`_bulkWhole`); one that does declines. A bound is `_cpoff` of its character index.
+  `regionMatches` of the rest, nothing allocated), a match that begins or ends inside a
+  surrogate pair passed over: what is left are the code point matches, a lone surrogate's
+  too (the string is framed, so the units around a match are in it). A bound is `_cpoff` of
+  its character index.
 - **`_strSplit`** cuts each piece from one `char[]` of the string, the framing quotes
   written over the unit before the piece and the one behind it (the opening quote or a
   separator's last unit; a separator's first or the closing quote -- none read again),

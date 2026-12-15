@@ -25,20 +25,23 @@ match, or nil for "not decided", which runs the loop. Same shape as `%replace-bu
 - **A character vector on either side compares code points through `_str_char_ref`.** Rendering it
   would be one scan's cost per bounded call, quadratic in a tokenizer's loop over a buffer
   (`.kb/string-index-cost.md`).
-- **The interpreter decides two whole strings** (no bound but the defaults: 2026-11-17, for a
-  caller asking the primitive itself -- the Java front end's reading of a report,
-  `.kb/java-frontend.md`, "Exceptions") and answers nil for any other call: `SequenceScanFast`
-  has already served `search` (`.kb/seq-coerce-runtime.md`). `--no-gc` refuses `search` for its
-  `&key`.
+- **The interpreter decides two strings between bounds inside the hay** by code points, for a
+  caller asking the primitive itself (a Java report's text, `String.indexOf(int)`); a bound
+  outside answers nil: `SequenceScanFast` has already served `search`
+  (`.kb/seq-coerce-runtime.md`). `--no-gc` refuses `search` for its `&key`.
 - **The JVM scans two immutable strings as UTF-16 units** (`_strSearch`,
   `JvmBulkRuntimeBuilder`, 2026-11-16; `.kb/bulk-primitives.md`, "JVM"): the bounds through
   `_cpoff`, the needle's first unit by `String.indexOf` and the rest by `regionMatches`, the answer
   `start2` plus `codePointCount` of the units passed, which a Latin-1 string answers without a
-  walk. A needle that begins with a low surrogate or ends with a high one, a character vector and
-  a bound that is no fixnum decline. The loop was the prelude's `elt` pair a position: a Starlark
+  walk. A match that begins or ends inside a surrogate pair is passed over (`_strFind`), so a
+  needle of a lone surrogate is decided too (2026-12-15; it declined). A character vector and a
+  bound that is no fixnum decline. The loop was the prelude's `elt` pair a position: a Starlark
   `split` was 28% of `methods.star` there and `%starlark-search` 19% (JFR, 1 ms samples).
 - Not served, so still the loop: `:test`, `:test-not`, `:key`, `:from-end`, a list or general vector
   on either side. `mismatch` keeps the same loop with the same boxes.
+- **A caller of the primitive answers its nil itself**: only wasm-GC decides every two strings
+  between bounds inside the hay. `String.indexOf(int)` (`java.lisp`) falls back to `position`
+  under `#-rontolisp-wasm` ([java-frontend.md](java-frontend.md), "The string model").
 
 ## What it answered
 sluice-client interprets a plugin with Endive and counts what a call allocates against `max-memory`
@@ -96,8 +99,9 @@ that never searches is unchanged. `http_body` at `--optimize=size`: 58,948 -> 59
 ## Pinning tests
 - ci-spec `search-over-strings-answers-characters-in-either-representation` (all four backends, its
   rows checked against sbcl): every pair of representations, multi-byte characters so a byte offset
-  and a character index differ, each bound, an empty needle, a near miss sharing a lead byte, views,
-  a fill pointer, a first-class `search`, a declined keyword.
+  and a character index differ, each bound, an empty needle, a near miss sharing a lead byte, a
+  lone half of a pair against the pair, views, a fill pointer, a first-class `search`, a declined
+  keyword.
 - `WasmLispCompilerIntegrationTest.searchAndMismatchAnswerTheSameAsTheInterpretersNativeArm`: fuel
   over 65,536 characters, 23.1 M to build them, 23.9 M with the immutable search, 38.9 M with the
   character vector, 65.4 M through the loop. No pin counts allocations: the loop is the only thing
