@@ -8,6 +8,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.DefvarGuards;
+import am.ik.rontolisp.compiler.StreamDesignators;
 import am.ik.wasm.Instruction;
 
 /**
@@ -48,7 +49,11 @@ final class WasmDefvarCompiler {
 			// A top-level global: store into its module-level wasm global. defvar binds
 			// only if not already bound (idempotent); defparameter/defconstant (force)
 			// always rebind. definedGlobals tracks compile-time "already bound".
-			if (parts.size() > 2 && (force || !ctx.definedGlobals.contains(name.name()))) {
+			if (!force && parts.size() > 2 && parts.get(2) instanceof LispNil
+					&& !ctx.definedGlobals.contains(name.name()) && holdsNilOrItsValue(name.name(), ctx)) {
+				ctx.definedGlobals.add(name.name());
+			}
+			else if (parts.size() > 2 && (force || !ctx.definedGlobals.contains(name.name()))) {
 				// state-machine mode: the init is a spine child (empty stack)
 				WasmAsyncEmit.spine(parts.get(2), ctx);
 				// The tee stages the value for the eval mirror to read back, so it is
@@ -89,6 +94,26 @@ final class WasmDefvarCompiler {
 			WasmExprCompiler
 				.compileExpr(new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(name, LispNil.INSTANCE)), ctx);
 		}
+	}
+
+	/**
+	 * Whether the first top-level {@code (defvar name nil)} of a name has nothing to
+	 * store: its module global holds the {@code ref.null} -- nil -- it is declared with,
+	 * or a value a {@code defvar} keeps. A {@code defvar} {@code compiler.DefvarGuards}
+	 * leaves to the compile-time decision runs where nothing but the straight-line
+	 * top-level definers can have stored the name, and those mark it defined; so here the
+	 * name holds its start: the declared nil, or what {@code _start} seeded -- kept, as a
+	 * bound variable's value is. Not where the start is the UNBOUND marker
+	 * ({@link WasmLispCompiler.Ctx#unboundGlobals}: the guarded names, the valueless
+	 * ones, the ones a {@code progv} can unbind), nor a standard stream variable, nor a
+	 * name the eval runtime's mirror holds too. A Java program defines every static
+	 * field, flag, class object and constant string so, and a start-up image every global
+	 * it then sets: a {@code ref.null; global.set} each.
+	 */
+	private static boolean holdsNilOrItsValue(String name, WasmLispCompiler.Ctx ctx) {
+		return !ctx.unbindsSpecials && !ctx.unboundGlobals.contains(name)
+				&& !StreamDesignators.standardStreamDefaults().containsKey(name)
+				&& !WasmSetqCompiler.mirrorsGlobal(name, ctx);
 	}
 
 }

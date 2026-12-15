@@ -418,6 +418,15 @@ each time it runs, wherever it stands (function body, conditional, loop, a `let`
 - Interpreter (`evalDefvar`): test and store reach the active dynamic binding.
 - Not revisited: hoisted class-allocated cells (`.kb/clos.md`, "A class defined below the top level")
   stay top-level `defvar`s.
+- **wasm: the first top-level `defvar` of nil stores nothing** (2026-12-16,
+  `WasmDefvarCompiler.holdsNilOrItsValue`): a name the compile-time decision answers holds,
+  where that `defvar` runs, the `ref.null` (nil) its module global is declared with, or a
+  value `_start` seeded, which a `defvar` keeps. Not a name starting as the UNBOUND marker
+  (`Ctx.unboundGlobals`), a standard stream variable, one the eval mirror holds too. A Java
+  program's static fields, flags, class objects and interned constants are all such, and
+  so is every global a start-up image sets: `spring-boot-webmvc`'s Worker, 9,986
+  `ref.null; global.set` pairs, 8,006,868 / 2,730,013 -> 7,956,018 / 2,712,596 B. Pinned by
+  `WasmLispCompilerTest#aTopLevelDefinerBuildsNeitherTheNameItReturnsNorTheNilItsGlobalHolds`.
 - Pins: `DefvarGuardsTest`, `SpecialVarCollectorTest#aLocalSpecialDeclarationIsNoProclamation`,
   `GlobalVarCollectorTest#aLiteralProbeOfAGlobalWithoutAValueIsReadOffItsVariable`, ci-spec
   `defvar-below-the-top-level-binds-only-while-unbound`.

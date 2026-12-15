@@ -1635,7 +1635,7 @@ class WasmLispCompilerTest {
 	}
 
 	@Test
-	void aTopLevelDefinerDoesNotBuildTheNameSymbolItReturns() {
+	void aTopLevelDefinerBuildsNeitherTheNameItReturnsNorTheNilItsGlobalHolds() {
 		// defvar/defparameter/defconstant bind, then return the name -- which _start
 		// drops, so at top level the name is not built at all
 		// (compiler/ToplevelStatements,
@@ -1650,6 +1650,11 @@ class WasmLispCompilerTest {
 		assertThat(compileForSize(longName).length).isEqualTo(compileForSize(shortName).length);
 		assertThat(new String(compileForSize(longName), java.nio.charset.StandardCharsets.ISO_8859_1))
 			.doesNotContain("A-PARAMETER-NAME-LONG-ENOUGH");
+		// The first defvar of nil stores nothing: the global starts as nil
+		// (WasmDefvarCompiler.holdsNilOrItsValue). A defparameter, which assigns
+		// whatever the variable holds, stores it.
+		String nil = "(defvar *n* nil)\n(defun n () *n*)\n(print (n))\n";
+		assertThat(compileForSize(nil).length).isLessThan(compileForSize(nil.replace("defvar", "defparameter")).length);
 	}
 
 	@Test

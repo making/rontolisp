@@ -70,7 +70,7 @@ from the `rontolisp test` subcommand ([[asdf]]).
 
 ## Tests
 `ToplevelStatementsTest`; `WasmLispCompilerTest.aTopLevelFormThatIsNothingButAConstantEmitsNothing`,
-`.aTopLevelDefinerDoesNotBuildTheNameSymbolItReturns`;
+`.aTopLevelDefinerBuildsNeitherTheNameItReturnsNorTheNilItsGlobalHolds`;
 `JvmLispCompilerTest.aDefinerWhoseValueIsReadStillYieldsTheNameSymbol`,
 `.aStatementPositionLiteralLeavesNoTraceInTheClass`.
 
