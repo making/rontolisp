@@ -29,6 +29,7 @@ import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.RenderCycleGuard;
 import am.ik.rontolisp.Version;
 import am.ik.rontolisp.codegen.wasm.WasmReportLocations;
+import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.HostGlueEmitter;
 import am.ik.rontolisp.compiler.OptimizeLevel;
@@ -480,7 +481,7 @@ public final class RontoLispCli {
 					options.contains("--report-locations")
 							? WasmReportLocations.parse(options.get("--report-locations")) : null,
 					JvmArtifactOptions.from(options), javaResolution, options.contains("--warnings-as-errors"),
-					inputFile, sourceLanguage, standards, dumpIr);
+					inputFile, sourceLanguage, standards, dumpIr, options.get("--warnings-file"));
 		}
 		else {
 			// A side-artifact flag names a file to write BESIDE the output, so without
@@ -520,6 +521,10 @@ public final class RontoLispCli {
 			// or an undefined function is only its call-time condition there.
 			if (options.contains("--warnings-as-errors")) {
 				throw new UnsupportedOperationException("--warnings-as-errors fails a COMPILE on its warnings, so it"
+						+ " needs -o <file>; the interpreter warns about nothing before it runs");
+			}
+			if (options.contains("--warnings-file")) {
+				throw new UnsupportedOperationException("--warnings-file writes the warnings of a COMPILE, so it"
 						+ " needs -o <file>; the interpreter warns about nothing before it runs");
 			}
 			if (options.contains("--no-main")) {
@@ -851,7 +856,7 @@ public final class RontoLispCli {
 					options.contains("--report-locations")
 							? WasmReportLocations.parse(options.get("--report-locations")) : null,
 					JvmArtifactOptions.from(options), javaResolution, options.contains("--warnings-as-errors"), null,
-					null, standards, false);
+					null, standards, false, options.get("--warnings-file"));
 		};
 	}
 
@@ -1234,15 +1239,41 @@ public final class RontoLispCli {
 			boolean hostTimer, boolean wasiLogging, boolean reentrant, @Nullable HostBoundary hostBoundary,
 			@Nullable WasmReportLocations reportLocations, JvmArtifactOptions jvmArtifact,
 			JavaResolutionOptions javaResolution, boolean warningsAsErrors, @Nullable String entryFile,
-			@Nullable String sourceLanguage, SourceStandards standards, boolean dumpIr) {
-		CompileDiagnostics.recording(dists, () -> {
-			compileRecorded(source, baseDir, systemPath, dists, declaredFeatures, outputFile, dynamic, component,
-					noWasi, optimize, noGc, nativeTarget, simd, blas, gpu, parallel, noPrune, noMain, wit, jsGlue,
-					workerEntry, hostRandom, hostOutput, hostFetch, hostSockets, hostTimer, wasiLogging, reentrant,
-					hostBoundary, reportLocations, jvmArtifact, javaResolution, warningsAsErrors, entryFile,
-					sourceLanguage, standards, dumpIr);
-			return null;
-		});
+			@Nullable String sourceLanguage, SourceStandards standards, boolean dumpIr, @Nullable String warningsFile) {
+		CompileWarnings.FullWarningList[] collected = new CompileWarnings.FullWarningList[1];
+		try (CompileWarnings.CollectingFullWarnings ignored = CompileWarnings
+			.fullWarnings(report -> collected[0] = report)) {
+			CompileDiagnostics.recording(dists, () -> {
+				compileRecorded(source, baseDir, systemPath, dists, declaredFeatures, outputFile, dynamic, component,
+						noWasi, optimize, noGc, nativeTarget, simd, blas, gpu, parallel, noPrune, noMain, wit, jsGlue,
+						workerEntry, hostRandom, hostOutput, hostFetch, hostSockets, hostTimer, wasiLogging, reentrant,
+						hostBoundary, reportLocations, jvmArtifact, javaResolution, warningsAsErrors, entryFile,
+						sourceLanguage, standards, dumpIr);
+				return null;
+			});
+		}
+		Path written = null;
+		if (warningsFile != null) {
+			written = Path.of(warningsFile);
+			try {
+				Path parent = written.getParent();
+				if (parent != null) {
+					Files.createDirectories(parent);
+				}
+				Files.writeString(written, collected[0] == null ? "" : collected[0].text(), StandardCharsets.UTF_8);
+			}
+			catch (IOException ex) {
+				throw new UncheckedIOException(ex);
+			}
+		}
+		if (collected[0] != null && collected[0].omittedStatements() > 0) {
+			if (written != null) {
+				CompileWarnings.note("warning: the full list is in " + written);
+			}
+			else {
+				CompileWarnings.note("warning: pass --warnings-file FILE to write the full list");
+			}
+		}
 	}
 
 	private void compileRecorded(String source, @Nullable String baseDir, List<String> systemPath, DistClient dists,

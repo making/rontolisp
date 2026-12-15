@@ -13,11 +13,13 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.cli.WasmSourceCompiler;
+import am.ik.rontolisp.compiler.CompileWarnings;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -60,6 +62,14 @@ public final class WasmProgram {
 	private final String configuration;
 
 	private final Consumer<WasmSourceCompiler> configure;
+
+	/**
+	 * Where this build wrote the full warning list, or {@code null} where it left none.
+	 */
+	private @Nullable Path warnings;
+
+	/** How many library statements the last compile's default warnings left out. */
+	private int omittedStatements;
 
 	/**
 	 * @param sourceDirectory the root of the source tree
@@ -126,6 +136,8 @@ public final class WasmProgram {
 		Path parent = entry.toAbsolutePath().getParent();
 		compiler.baseDir(parent == null ? null : parent.toString());
 		compiler.javaSourcePath(roots);
+		CompileWarnings.FullWarningList[] full = new CompileWarnings.FullWarningList[1];
+		compiler.fullWarnings(report -> full[0] = report);
 		this.configure.accept(compiler);
 		try {
 			compiler.compile(Files.readString(entry, StandardCharsets.UTF_8), entry.toString()).write(this.output);
@@ -139,7 +151,35 @@ public final class WasmProgram {
 		}
 		Files.write(this.statusFile, status, StandardCharsets.UTF_8);
 		Files.setLastModifiedTime(this.statusFile, FileTime.fromMillis(started));
+		Path warningsFile = warningsFile(this.statusFile);
+		this.omittedStatements = full[0] == null ? 0 : full[0].omittedStatements();
+		if (this.omittedStatements > 0) {
+			if (statusParent != null) {
+				Files.createDirectories(statusParent);
+			}
+			Files.writeString(warningsFile, Objects.requireNonNull(full[0]).text(), StandardCharsets.UTF_8);
+			this.warnings = warningsFile;
+		}
+		else {
+			Files.deleteIfExists(warningsFile);
+			this.warnings = null;
+		}
 		return true;
+	}
+
+	/**
+	 * @return where the last compile wrote the complete warning list, or {@code null}
+	 * when it was up to date or left no library statement out
+	 */
+	public @Nullable Path warningsFile() {
+		return this.warnings;
+	}
+
+	/**
+	 * @return how many library statements the last compile's default warnings left out
+	 */
+	public int omittedStatements() {
+		return this.omittedStatements;
 	}
 
 	/**
@@ -202,6 +242,13 @@ public final class WasmProgram {
 		catch (NoSuchAlgorithmException ex) {
 			throw new IllegalStateException(ex);
 		}
+	}
+
+	/** The warnings file beside the status file: {@code <output>.warnings}. */
+	private static Path warningsFile(Path statusFile) {
+		String name = statusFile.getFileName().toString();
+		String base = name.endsWith(".status") ? name.substring(0, name.length() - ".status".length()) : name;
+		return statusFile.resolveSibling(base + ".warnings");
 	}
 
 	private static String relative(Path directory, Path source) {

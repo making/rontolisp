@@ -331,6 +331,15 @@ final class CliOptionTable {
 				argument count, an undefined function, ...). Every warning
 				is still printed; a spliced library's or a dist-installed
 				system's warnings never count"""),
+		value("--warnings-file", "FILE", COMPILED, """
+				With -o: write the complete list of the compiler's warnings to
+				FILE, UTF-8 -- every statement of the libraries the program
+				uses that throws where it runs, with the methods the program
+				reaches it through, not just the ones the default output
+				names. The warnings about the program's own files and the
+				library statements its classes reach in one step are printed
+				as well; the other library statements are counted on standard
+				error."""),
 		value("--class-name", "NAME", List.of(JVM), """
 				With a .class, .jar or .war output: the fully qualified name of
 				the emitted class (com.example.Kernels). REQUIRED for a

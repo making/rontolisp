@@ -413,7 +413,15 @@ class MavenBuildE2eTest {
 		assumeTrue(runAllowingFailure(this.project, List.of("wasmtime", "--version")).status() == 0,
 				"wasmtime is not on PATH");
 		writeSpringProject(ready.version(), ready.lifecyclePlugins());
-		run(this.project, ready.maven("-q", "-nsu", "package"));
+		String built = run(this.project, ready.maven("-nsu", "package"));
+		// the libraries' statements are counted, and the full list is in the status
+		// directory; the program's own warnings come as Maven's [WARNING] lines
+		Path libraryWarnings = this.project.resolve("target/rontolisp/springapp-1.0.0.wasm.warnings");
+		assertThat(built).contains("[WARNING] warning: ")
+			.contains("statements of the libraries the program uses throw where they run")
+			.contains("[WARNING] the full list is in target/rontolisp/springapp-1.0.0.wasm.warnings");
+		assertThat(libraryWarnings).exists();
+		assertThat(Files.readString(libraryWarnings)).contains("reached through");
 
 		assertThat(this.project.resolve("target/spring-aot/main/sources/app/App__ApplicationContextInitializer.java"))
 			.exists();

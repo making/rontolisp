@@ -282,6 +282,13 @@ warning: geo-sources.jar!/geo/Table.java:42:54: the class java.util.SplittableRa
   reached through geo.Table.column(String,geo.Table.ToMoney)
 ```
 
+コンパイラが既定で表示するのは、プログラム自身のファイルの警告と、プログラムのクラスが
+1 ステップで（そのクラスが呼ぶメソッドの中で）到達するライブラリの文で、それ以外の
+ライブラリの文は件数 1 行にまとめます。完全な一覧は `--warnings-file FILE` が書き出し、
+文とそこへ至るメソッドをすべて含みます。Maven プラグインは
+`target/rontolisp/<output>.warnings` に書き出します
+（[Maven プラグイン](../compiling/maven-plugin.md)）。
+
 そのようなクラスの値は存在しません。そのクラスへの型検査は `false`、キャストは `null` だけを
 通し、そのクラスの `catch` 節は何も捕まえません。プログラム自身のファイルでは、サブセットに
 無いものは書かれた位置のエラーです。

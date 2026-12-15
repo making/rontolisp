@@ -3,6 +3,7 @@ package am.ik.rontolisp.compiler;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.ClosRegistry;
@@ -75,6 +76,109 @@ public final class CompileWarnings {
 
 	/** What this thread's compiles would print, held ({@link #hold}), or {@code null}. */
 	private static final ThreadLocal<@Nullable Held> HELD = new ThreadLocal<>();
+
+	/**
+	 * Where this thread's compile writes its warnings instead of stderr, or {@code null}.
+	 */
+	private static final ThreadLocal<@Nullable Consumer<String>> OUTPUT = new ThreadLocal<>();
+
+	/**
+	 * Where this thread's compile reports the complete list of its warnings
+	 * ({@link #fullWarnings(String, int)}), or {@code null}.
+	 */
+	private static final ThreadLocal<@Nullable Consumer<FullWarningList>> FULL = new ThreadLocal<>();
+
+	/**
+	 * The complete list of a compile's warnings, and how many library statements its
+	 * default text counts and leaves out.
+	 *
+	 * @param text the lines, each ended
+	 * @param omittedStatements how many library statements the default text leaves out
+	 */
+	public record FullWarningList(String text, int omittedStatements) {
+	}
+
+	/**
+	 * Sends what this thread's compile prints to a sink rather than standard error, until
+	 * closed: the plugin's Maven log. Counting is unchanged.
+	 */
+	public static final class RedirectedOutput implements AutoCloseable {
+
+		private final @Nullable Consumer<String> previous;
+
+		private RedirectedOutput(@Nullable Consumer<String> previous) {
+			this.previous = previous;
+		}
+
+		@Override
+		public void close() {
+			if (this.previous == null) {
+				OUTPUT.remove();
+			}
+			else {
+				OUTPUT.set(this.previous);
+			}
+		}
+
+	}
+
+	/**
+	 * Reports the complete warning list of this thread's compile to a sink, until closed.
+	 */
+	public static final class CollectingFullWarnings implements AutoCloseable {
+
+		private final @Nullable Consumer<FullWarningList> previous;
+
+		private CollectingFullWarnings(@Nullable Consumer<FullWarningList> previous) {
+			this.previous = previous;
+		}
+
+		@Override
+		public void close() {
+			if (this.previous == null) {
+				FULL.remove();
+			}
+			else {
+				FULL.set(this.previous);
+			}
+		}
+
+	}
+
+	/**
+	 * Sends what this thread's compile prints to a sink rather than standard error.
+	 * @param sink what each line is told
+	 * @return the scope to close
+	 */
+	public static RedirectedOutput output(Consumer<String> sink) {
+		RedirectedOutput scope = new RedirectedOutput(OUTPUT.get());
+		OUTPUT.set(sink);
+		return scope;
+	}
+
+	/**
+	 * Reports the complete warning list of this thread's compile to a sink.
+	 * @param sink what each complete list is told
+	 * @return the scope to close
+	 */
+	public static CollectingFullWarnings fullWarnings(Consumer<FullWarningList> sink) {
+		CollectingFullWarnings scope = new CollectingFullWarnings(FULL.get());
+		FULL.set(sink);
+		return scope;
+	}
+
+	/**
+	 * Reports the complete warning list of the compile in flight on this thread, where
+	 * one collects it.
+	 * @param text the complete list, each line ended
+	 * @param omittedStatements how many library statements the default text leaves out
+	 */
+	public static void fullWarnings(String text, int omittedStatements) {
+		Consumer<FullWarningList> sink = FULL.get();
+		if (sink != null) {
+			sink.accept(new FullWarningList(text, omittedStatements));
+		}
+	}
 
 	/**
 	 * The lines of a compile whose output may yet be thrown away whole: a caller that
@@ -264,7 +368,13 @@ public final class CompileWarnings {
 		if (reruns != null && !reruns.printed.add(line) && reruns.again) {
 			return;
 		}
-		System.err.println(line);
+		Consumer<String> output = OUTPUT.get();
+		if (output != null) {
+			output.accept(line);
+		}
+		else {
+			System.err.println(line);
+		}
 		Counter counter = COUNTER.get();
 		if (counts && counter != null) {
 			counter.count++;

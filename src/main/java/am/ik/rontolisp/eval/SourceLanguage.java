@@ -173,8 +173,8 @@ public enum SourceLanguage {
 			return readUntilError(source, features, file, standards, loader);
 		}
 		try {
-			return new LispReader.ReadPrefix(Java.load(source, file, javaFiles(loader, standards),
-					SourceLanguage::warned, oneStack(features), javaBoundary(loader, features, file)), null);
+			return new LispReader.ReadPrefix(Java.load(source, file, javaFiles(loader, standards), WARNINGS,
+					oneStack(features), javaBoundary(loader, features, file)), null);
 		}
 		catch (LispReadException ex) {
 			return new LispReader.ReadPrefix(List.of(), ex);
@@ -255,9 +255,10 @@ public enum SourceLanguage {
 						Starlark.read(source, file, standards.starlark(), starlarkFiles(loader)), null);
 			}
 			if (this == JAVA) {
-				return new LispReader.ReadPrefix(Java.read(source, file, javaFiles(loader, standards),
-						SourceLanguage::warned, oneStack(features), javaBoundary(loader, features, file),
-						standards.javaTests(), standards.javaTestFiles()), null);
+				return new LispReader.ReadPrefix(
+						Java.read(source, file, javaFiles(loader, standards), WARNINGS, oneStack(features),
+								javaBoundary(loader, features, file), standards.javaTests(), standards.javaTestFiles()),
+						null);
 			}
 			return new LispReader.ReadPrefix(clojure(source, features, file, standards, loader, false, null).forms(),
 					null);
@@ -292,6 +293,24 @@ public enum SourceLanguage {
 	 * line of the build, never counted as a warning about a form
 	 * ({@link CompileWarnings#note}).
 	 */
+	/**
+	 * A Java compile's warnings: the default text printed, and the complete list
+	 * reported.
+	 */
+	private static final Java.WarningSink WARNINGS = new Java.WarningSink() {
+
+		@Override
+		public void accept(String text) {
+			warned(text);
+		}
+
+		@Override
+		public void full(String text, int omittedStatements) {
+			CompileWarnings.fullWarnings(text, omittedStatements);
+		}
+
+	};
+
 	private static void warned(String text) {
 		CompileWarnings.note(text.substring(0, text.length() - 1));
 	}

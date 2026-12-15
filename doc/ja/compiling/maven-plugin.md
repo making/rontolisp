@@ -334,6 +334,9 @@ Hello World!
   プロジェクトのリポジトリから取得し、`<javaSourcePath>` の後に続けてソースパスに加えます。
   sources jar のない依存は警告になり、プログラムがそのクラスを名指しすると、ゴールはその名前と
   位置を示して失敗します: `.../app/Main.java:7:9: cannot find symbol: class Nullable`。
+- コンパイラの警告は Maven の `[WARNING]` 行になり、プログラム自身の警告が先です。プログラムの
+  クラスが 1 ステップで到達しないライブラリの文は件数にまとめ、完全な一覧は
+  `target/rontolisp/<output>.warnings` に書き出します。
 - プロジェクトの[リソース](../java/index.md#resources)は `target/classes`
   （`classesDirectory`）のもので、`process-resources` がコピー（フィルタ処理を含む）した
   ものです。クラスパスと同じ順で、`<javaSourcePath>` と依存より先に探します。

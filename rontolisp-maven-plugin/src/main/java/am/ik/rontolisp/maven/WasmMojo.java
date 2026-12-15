@@ -304,6 +304,9 @@ public class WasmMojo extends AbstractMojo {
 		getLog().info(compiled ? "Compiled "
 				+ (this.mainClass == null ? "the @WitExport classes of " + this.sourceDirectory : this.mainClass)
 				+ " to " + output : "Nothing to compile - " + output + " is up to date");
+		if (compiled && program.omittedStatements() > 0 && program.warningsFile() != null) {
+			getLog().warn("the full list is in " + shown(program.warningsFile()));
+		}
 	}
 
 	/**
@@ -413,6 +416,7 @@ public class WasmMojo extends AbstractMojo {
 			.startupImage(this.startupImage)
 			.sourceDateEpoch(OutputTimestamp.epochSeconds(this.outputTimestamp))
 			.notices(getLog()::info)
+			.warnings(this::logWarning)
 			.dynamic(this.dynamic)
 			.noPrune(this.noPrune)
 			.warningsAsErrors(this.warningsAsErrors)
@@ -420,6 +424,27 @@ public class WasmMojo extends AbstractMojo {
 		if (this.nativeExecutable) {
 			compiler.nativeExecutable(this.nativeTarget, this.nativeCpu);
 		}
+	}
+
+	/** A compile warning as Maven's {@code [WARNING]} lines, one per line of its text. */
+	private void logWarning(String text) {
+		for (String line : text.split("\n", -1)) {
+			if (!line.isEmpty()) {
+				getLog().warn(line);
+			}
+		}
+	}
+
+	/** A path below the project as the build words it, or as it is elsewhere. */
+	private String shown(Path path) {
+		if (this.project != null && this.project.getBasedir() != null) {
+			Path base = this.project.getBasedir().toPath().toAbsolutePath().normalize();
+			Path absolute = path.toAbsolutePath().normalize();
+			if (absolute.startsWith(base)) {
+				return base.relativize(absolute).toString().replace(File.separatorChar, '/');
+			}
+		}
+		return path.toString();
 	}
 
 	/** {@link #javaParameters}, or what the compiler plugin says. */
