@@ -4518,7 +4518,13 @@ measured programs.
 - **`==` of two strings is `eq`**; in a program making one, two constants of a text are one
   object (`%java-intern`), the one `intern()` answers. Each is set by a top-level form: the
   corpus's 2,296 inside the initialization form took its JVM method to 65,740 B, past the
-  65,535 a method holds ([jvm-method-size-limits.md](jvm-method-size-limits.md)).
+  65,535 a method holds ([jvm-method-size-limits.md](jvm-method-size-limits.md)). One such
+  comparison anywhere the lowering reaches makes every constant a global: Jackson 3.1.8's
+  five (`HashedMatcherBase.matchName` twice, `PropertyName.internSimpleName`,
+  `FromStringDeserializer`, `EnumDeserializer._fromString`) made 11,399 of
+  `spring-boot-webmvc`, the Worker 8,006,868 B where the same build with none is 7,713,920
+  (measured 2026-12-16, not a valid build). A start-up image keeps of them in `intern()`'s
+  table only what something else holds ([startup-image.md](startup-image.md)).
   `new Object()` is `(make-array 0 :fill-pointer 0)`: no other value is a non-string vector
   with a fill pointer.
 - **`String.format`** is `%java-format` over the program's `%string` ("java.util.Formatter and

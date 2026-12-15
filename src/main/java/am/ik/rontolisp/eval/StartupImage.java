@@ -130,6 +130,9 @@ public final class StartupImage {
 
 	private static final String CLOSURE_PREFIX = RONTOLISP + "%STARTUP-CLOSURE-";
 
+	/** The global of the table {@code String.intern()} answers from (java.lisp). */
+	private static final String INTERNED = RONTOLISP + "%JAVA-INTERNED";
+
 	// The kinds of object the decoder makes (startup-image.lisp, %startup-make).
 	private static final int CONS = 0;
 
@@ -164,6 +167,14 @@ public final class StartupImage {
 
 	/** A string a run made: characters of the text the image holds of its own. */
 	private static final int SLICE = 13;
+
+	/**
+	 * A string the program's literal of its text is, where no code of the module spells
+	 * the text: the characters of the pieces' text after the piece made before, by its
+	 * length -- a number of the bytes where a literal of the vector is some ten bytes of
+	 * code that build it.
+	 */
+	private static final int PIECE = 14;
 
 	/** The longest head several computed strings are looked up as beginning with. */
 	private static final int PIECE_HEAD_LIMIT = 96;
@@ -892,6 +903,23 @@ public final class StartupImage {
 		/** How many characters the image holds of its own. */
 		private int ownText;
 
+		/**
+		 * The texts of the {@link #PIECE} strings, one after the other, or null for none.
+		 */
+		private @Nullable String pieceText;
+
+		/**
+		 * The table {@code String.intern()} answers from ({@code %java-interned}), whose
+		 * entries {@link #reach} leaves to {@link #keepPooled}, or null.
+		 */
+		private @Nullable LispHashTable pool;
+
+		/** The entries of {@link #pool} the image holds. */
+		private List<LispHashTable.Entry> pooled = List.of();
+
+		/** How many of the literal strings are {@link #PIECE}s. */
+		private int pieceCount;
+
 		private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 
 		/**
@@ -1032,11 +1060,12 @@ public final class StartupImage {
 				}
 			}
 			return (this.foldSummary != null ? "fold: " + this.foldSummary + "; " : "") + this.objects.size()
-					+ " objects (" + closures + " closures, " + this.literals.size() + " literal strings, " + computed
-					+ " computed ones of " + this.ownText + " characters), " + this.atoms.size() + " atoms, "
-					+ this.makers.size() + " makers, " + this.closureDefuns.size() + " closure functions, "
-					+ this.globals.size() + " globals, " + this.bytes.size() + " bytes, " + this.run.written.size()
-					+ " writes";
+					+ " objects (" + closures + " closures, " + this.literals.size() + " literal strings and "
+					+ this.pieceCount + " pieces of " + (this.pieceText == null ? 0 : this.pieceText.length())
+					+ " characters, " + computed + " computed ones of " + this.ownText + " characters), "
+					+ this.atoms.size() + " atoms, " + this.makers.size() + " makers, " + this.closureDefuns.size()
+					+ " closure functions, " + this.globals.size() + " globals, " + this.bytes.size() + " bytes, "
+					+ this.run.written.size() + " writes";
 		}
 
 		/** The program that starts from the heap. */
@@ -1070,9 +1099,12 @@ public final class StartupImage {
 				objectGlobals.add(symbol);
 				values.add(value);
 			}
+			this.pool = this.globals.get(INTERNED) instanceof LispSymbol interned
+					&& this.run.valueOf(interned) instanceof LispHashTable table ? table : null;
 			for (LispVal value : values) {
 				reach(value);
 			}
+			keepPooled();
 			cutStrings();
 			order();
 			// The bytes: every object made but the literals, then filled, the tables'
@@ -1088,7 +1120,7 @@ public final class StartupImage {
 			for (Made made : this.objects) {
 				if (made.kind() == HASH_TABLE) {
 					LispHashTable table = (LispHashTable) made.object();
-					List<LispHashTable.Entry> entries = table.entries();
+					List<LispHashTable.Entry> entries = table == this.pool ? this.pooled : table.entries();
 					number(entries.size());
 					for (LispHashTable.Entry entry : entries) {
 						value(entry.key());
@@ -1585,15 +1617,46 @@ public final class StartupImage {
 						}
 					}
 					case LispHashTable table -> {
-						for (LispHashTable.Entry entry : table.entries()) {
-							work.add(entry.key());
-							work.add(entry.value());
+						if (table != this.pool) {
+							for (LispHashTable.Entry entry : table.entries()) {
+								work.add(entry.key());
+								work.add(entry.value());
+							}
 						}
 					}
 					case LispLambda closure -> work.addAll(capture(closure).values());
 					default -> {
 					}
 				}
+			}
+		}
+
+		/**
+		 * The entries of {@code String.intern()}'s table whose string the image holds
+		 * otherwise too: a constant kept code reads (its global), a string of the heap.
+		 * The others -- a constant of code no run after the start-up takes, a string the
+		 * start-up interned and let go -- are left out, as native-image leaves out a
+		 * literal only an initialization at build time used: {@code intern()} of its text
+		 * answers the text itself there, the literal on a JDK. The fold reads no entry of
+		 * a heap table as certain (a {@code gethash} answers nil too), so none it read is
+		 * missed.
+		 */
+		private void keepPooled() {
+			LispHashTable table = this.pool;
+			if (table == null || !this.index.containsKey(table)) {
+				return;
+			}
+			List<LispHashTable.Entry> kept = new ArrayList<>();
+			for (LispHashTable.Entry entry : table.entries()) {
+				LispVal value = entry.value();
+				if (!isObject(value) || this.index.containsKey(value) || this.aliases.containsKey(value)) {
+					kept.add(entry);
+				}
+			}
+			this.pooled = kept;
+			for (LispHashTable.Entry entry : kept) {
+				reach(entry.key());
+				reach(entry.value());
 			}
 		}
 
@@ -2162,10 +2225,27 @@ public final class StartupImage {
 					default -> plain.add(object);
 				}
 			}
+			// A literal no code spells, of one byte a character, is a piece of one text.
+			Set<String> spelled = spelledTexts();
+			List<Made> ordered = new ArrayList<>();
+			List<Made> pieces = new ArrayList<>();
+			StringBuilder text = new StringBuilder();
 			for (Made object : literal) {
-				this.literals.add((LispString) object.object());
+				LispString string = (LispString) object.object();
+				if (isOneByte(string.value()) && !spelled.contains(string.value())) {
+					pieces.add(new Made(string, PIECE));
+					text.append(string.value());
+				}
+				else {
+					this.literals.add(string);
+					ordered.add(object);
+				}
 			}
-			List<Made> ordered = new ArrayList<>(literal);
+			ordered.addAll(pieces);
+			if (!pieces.isEmpty()) {
+				this.pieceText = text.toString();
+				this.pieceCount = pieces.size();
+			}
 			placeStrings(made, ordered);
 			ordered.addAll(plain);
 			IdentityHashMap<LispVal, Integer> state = new IdentityHashMap<>();
@@ -2178,6 +2258,48 @@ public final class StartupImage {
 			for (int i = 0; i < this.objects.size(); i++) {
 				this.index.put(this.objects.get(i).object(), i);
 			}
+		}
+
+		/**
+		 * The texts of the string literals the module's code spells besides the image:
+		 * the kept definitions (their dead arms too), the closures' functions, what the
+		 * start-up wrote. A literal of the heap of such a text stays one of the literals'
+		 * vector, which reads the text the module holds for that code; any other is a
+		 * {@link #PIECE}.
+		 */
+		private Set<String> spelledTexts() {
+			List<LispVal> forms = new ArrayList<>();
+			for (int i = 0; i < this.program.size(); i++) {
+				LispVal form = this.program.get(i);
+				if ((i > this.entry || i < this.entry && isDefinition(form)) && !this.deadDefuns.contains(form)) {
+					forms.add(form);
+				}
+			}
+			forms.addAll(this.closureDefuns);
+			Set<String> texts = new HashSet<>();
+			for (Written written : this.run.written) {
+				texts.add(decode(written.bytes()));
+			}
+			Set<LispVal> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+			ArrayDeque<LispVal> work = new ArrayDeque<>(forms);
+			while (!work.isEmpty()) {
+				LispVal next = work.pop();
+				if (next instanceof LispString string) {
+					texts.add(string.value());
+				}
+				else if (next instanceof LispCons cons && seen.add(cons)) {
+					work.push(cons.cdr());
+					work.push(cons.car());
+				}
+				else if (next instanceof LispArray array && seen.add(array)) {
+					for (LispVal element : array.data()) {
+						if (element != null) {
+							work.push(element);
+						}
+					}
+				}
+			}
+			return texts;
 		}
 
 		/**
@@ -2269,6 +2391,7 @@ public final class StartupImage {
 					number(characters[1]);
 				}
 				case INSTANCE -> number(layoutMaker(((LispInstance) made.object()).layout().tag()));
+				case PIECE -> number(((LispString) made.object()).value().length());
 				case CLOSURE -> {
 					if (made.object() instanceof LispFunction function) {
 						maker(functionMaker(function, function.name()));
@@ -2584,6 +2707,10 @@ public final class StartupImage {
 			LispSymbol data = new LispSymbol(RONTOLISP + "%STARTUP-DATA");
 			forms.add(list(new LispSymbol(LispNames.DEFUN), data, LispNil.INSTANCE,
 					LispIntVector.wrapOctets(this.bytes.toByteArray())));
+			if (this.pieceText != null) {
+				forms.add(list(new LispSymbol(LispNames.SETQ), new LispSymbol(RONTOLISP + "%STARTUP-TEXT"),
+						LispString.literal(this.pieceText)));
+			}
 			forms.add(list(new LispSymbol(RONTOLISP + "%STARTUP-IMAGE"), list(data), quoted(atomVector),
 					toList(literalVector), toList(chunks), new LispInteger(this.objects.size())));
 			for (LispSymbol global : objectGlobals) {

@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Objects;
 
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
@@ -21,6 +22,7 @@ import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.LispReader;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -57,7 +59,8 @@ class StartupImageTest {
 	// start-up asked for; it writes through one of more arrays of one place than a value
 	// keeps apart, and reads the first. It holds an instance of each of more classes than
 	// one function making instances tells apart. It iterates an object it makes that is
-	// its own iterator, whose iterator() answers itself.
+	// its own iterator, whose iterator() answers itself. It compares two strings by
+	// reference, and the path of a request interned with a constant.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -286,6 +289,7 @@ class StartupImageTest {
 			                .append(TWICE.apply(21)).append(BUFFER).append(INTS[0]).append(LONGS[0]).append(FLAGS[0])
 			                .append(DOUBLES[0]).append(FLOATS[0]).append(BYTES[0]).append(CHARS[0])
 			                .append(HOLDERS[0] == HOLDERS[1]).append(NAMES[1])
+			                .append(exchange.getRequestURI().getPath().intern() == "/")
 			                .append(identity).append(KINDS.length);
 			            byte[] body = out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
 			            exchange.sendResponseHeaders(200, body.length);
@@ -349,8 +353,13 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.unnamed()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"));
 		// a text the start-up made is in the image once: the strings beginning with it,
-		// and the one that is another and a tail, are made of it
+		// and the one that is another and a tail, are made of it; a literal string of
+		// the heap no code spells is a piece of one text, the decoder's, and not one of
+		// the literals' vector
 		assertThat(forms).filteredOn(form -> form.startsWith("(RONTOLISP::%STARTUP-IMAGE "))
+			.singleElement(STRING)
+			.doesNotContain("of.a.package.that.is.long.Name");
+		assertThat(forms).filteredOn(form -> form.startsWith("(SETQ RONTOLISP::%STARTUP-TEXT "))
 			.singleElement(STRING)
 			.containsOnlyOnce("of.a.package.that.is.long.Name");
 		// the decoder is the one of this heap: it makes the kinds the heap holds, no
@@ -374,6 +383,17 @@ class StartupImageTest {
 		}
 		IdentityHashMap<LispVal, LispVal> pairs = new IdentityHashMap<>();
 		List<String> leftOut = new ArrayList<>();
+		// The program compares two strings by reference, so its constants are interned
+		// where it starts: the table intern() answers from holds of them what something
+		// else holds -- a constant the handler reads --, not the one of a function the
+		// fold dropped
+		String interned = "RONTOLISP::%JAVA-INTERNED";
+		List<String> pool = texts(started.valueOf(new LispSymbol(interned)));
+		List<String> kept = texts(made.valueOf(new LispSymbol(interned)));
+		assertThat(pool).contains("open", "rare");
+		assertThat(kept).contains("open").doesNotContain("rare");
+		assertThat(pool).containsAll(kept);
+		globals.remove(interned);
 		for (String name : globals) {
 			LispVal was = started.valueOf(new LispSymbol(name));
 			LispVal is = made.valueOf(new LispSymbol(name));
@@ -545,6 +565,15 @@ class StartupImageTest {
 			return sameCode(a.car(), b.car()) && sameCode(a.cdr(), b.cdr());
 		}
 		return was.print().equals(is.print());
+	}
+
+	/** The texts of a table's keys, strings each. */
+	private static List<String> texts(@Nullable LispVal table) {
+		assertThat(table).isInstanceOf(LispHashTable.class);
+		return ((LispHashTable) Objects.requireNonNull(table)).entries()
+			.stream()
+			.map(entry -> ((LispString) entry.key()).value())
+			.toList();
 	}
 
 	/**

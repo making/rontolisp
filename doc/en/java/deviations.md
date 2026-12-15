@@ -1050,7 +1050,10 @@ objects they left
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
 a time they read is the compilation's, where a JDK reads it as each process starts. A
 start-up that asks its host for anything else -- entropy, a file, a socket -- runs where
-the module starts, as under the other levels.
+the module starts, as under the other levels. `String.intern()` answers a string constant
+only where code the module can still run uses it or an object the start-up left holds it:
+a string made of the text of any other interns to itself, as in a native image, where a
+JDK answers the constant.
 
 **In a browser a program that starts threads runs as a `.wasm`.** **Run** on these pages
 and the playground run a program on the interpreter, which in a browser has one stack and

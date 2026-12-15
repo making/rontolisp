@@ -146,6 +146,29 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   with the image (+86 KB). Now 4 new texts, the own text 35,296 characters for 8,345 strings.
   **Trap**: a joined string is immutable on wasm, a copy or a part a character vector; a Java
   `char[]` is a packed vector, so the heap's strings are Java `String`s or the runtime's.
+- **A literal string no kept form spells is a piece** (2026-12-16, kind 14, `PIECE`): built
+  from its own literal it cost some ten bytes of `_str_build(off, len)` in a top-level chunk
+  and the literal's quotes in the string table; now, one byte a character and its text spelt
+  by no kept definition, closure function or start-up output (`spelledTexts`), it is the next
+  characters of `%startup-text` -- the texts of such strings one after the other -- by its
+  length (`%substring`: immutable, as the literal was). A spelt one stays in the literals'
+  vector, which reads the text that code's literal holds. `spring-boot-webmvc`'s Worker:
+  10,731 of 12,308 literal strings, 564,014 characters; 7,956,018 / 2,712,596 -> 7,809,362 /
+  2,644,806 B.
+- **The table `String.intern()` answers from holds what something else holds** (2026-12-16,
+  `keepPooled`): a program comparing two strings by reference interns every constant where
+  it starts ([java-frontend.md](java-frontend.md), "`==` of two strings is `eq`"), so
+  `%java-interned` held the constants of each function the fold drops and of code only the
+  start-up ran. An entry whose string no kept global, closure or object of the heap holds is
+  left out, as native-image leaves out a literal only an initialization at build time used.
+  Measured (2026-12-16, JDK 25.0.5.1 and native-image 25.0.5.1, the o40 artefacts'
+  `PoolNi`): a computed string of such a literal's text interns to itself in the image and
+  to the literal on a JDK; a literal the image's heap holds or code run after start uses,
+  and one no code runs, answer alike on both. Sound against the fold: its `gethash` of a heap
+  table answers nil too, so no test it decided rests on an entry. `spring-boot-webmvc`'s
+  Worker: 2,477 of those pieces (115,989 characters) out, 7,809,362 / 2,644,806 -> 7,682,129
+  / 2,619,357. Pinned by `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
+  (`"rare"`, the constant of a function the fold drops).
 - **Kinds**: cons, simple vector, vector with a fill pointer, literal / copied / joined / part
   string, string with a fill pointer or adjustable, instance of a `defstruct` (`%startup-new`
   makes the K-th tag's with `(%obj-new 'tag)`, an `if` over halves ending in
@@ -777,7 +800,8 @@ program kept to itself calls dropped, what a function asked two literal names an
 neither dropped, no entry of a map compared, the constructor asked of a class object the
 handler alone asks for that class's alone, what reading back a write through one of nine
 arrays of one place leads to kept; the lowest long and the text of an object of a
-class with no `toString` among what the heap holds; a start-up reading the clock frozen with the build's time; declined:
+class with no `toString` among what the heap holds; a literal no code spells a piece of the
+decoder's text; `intern()`'s table without the constant of a function the fold drops; a start-up reading the clock frozen with the build's time; declined:
 one drawing entropy, one making an unseeded `Random`, one that does not end; the module of a
 program whose heap outweighs its code byte for byte the one of its start-up left, the first
 program's smaller than that, and the smaller stored kept whatever it deflates to.

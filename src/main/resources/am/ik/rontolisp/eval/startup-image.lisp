@@ -7,9 +7,11 @@
 ;;;; object, by how far its index is from the object named before (zigzag), 1 an integer
 ;;;; (zigzag), 2 the atom of that index, 3 nil, t or a standard stream. The objects begin
 ;;;; with LITERALS, the program's literal strings; the rest are made in their order --
-;;;; every one empty, the strings a run made first, each of strings before it (a copy,
-;;;; two joined, characters of the one text the image holds of its own, which is a
-;;;; literal), the closures last, from the makers given what they capture -- then filled
+;;;; every one empty, first the literal strings of texts no code spells, each the next
+;;;; characters of %STARTUP-TEXT by its length, then the strings a run made, each of
+;;;; strings before it (a copy, two joined, characters of the one text the image holds of
+;;;; its own, which is a literal), the closures last, from the makers given what they
+;;;; capture -- then filled
 ;;;; in that order, the hash tables' entries last of all; the globals' values follow, one
 ;;;; %startup-value each, and %startup-end lets the decoder's state go.
 ;;;;
@@ -38,6 +40,12 @@
 (defvar rontolisp::%startup-atoms nil)
 
 (defvar rontolisp::%startup-last 0)
+
+;; The texts of the literal strings no code spells, one after the other, and where the
+;; next of them starts.
+(defvar rontolisp::%startup-text nil)
+
+(defvar rontolisp::%startup-cut 0)
 
 (defun rontolisp::%startup-next ()
   (let ((bytes rontolisp::%startup-bytes) (at rontolisp::%startup-at))
@@ -158,6 +166,9 @@
     (13 (let* ((text (rontolisp::%startup-value))
                (start (rontolisp::%startup-next)))
           (subseq text start (+ start (rontolisp::%startup-next)))))
+    (14 (let ((start rontolisp::%startup-cut))
+          (setq rontolisp::%startup-cut (+ start (rontolisp::%startup-next)))
+          (%substring rontolisp::%startup-text start rontolisp::%startup-cut)))
     ((4 5 6 7 8 9 10) (rontolisp::%startup-make-rare kind makers))))
 
 (defun rontolisp::%startup-fill (kind object)
@@ -215,6 +226,7 @@
 
 (defun rontolisp::%startup-end ()
   (setq rontolisp::%startup-bytes nil)
+  (setq rontolisp::%startup-text nil)
   (setq rontolisp::%startup-objects nil)
   (setq rontolisp::%startup-atoms nil)
   nil)

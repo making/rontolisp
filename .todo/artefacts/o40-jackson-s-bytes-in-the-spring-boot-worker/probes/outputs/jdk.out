@@ -1,0 +1,6 @@
+initialized: true 1
+ran: pool-literal-run-first
+initializer's literal pooled: true
+kept literal pooled: true true
+never-run literal pooled: false
+run literal pooled: true true
