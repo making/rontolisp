@@ -4104,24 +4104,57 @@ JDK in the front end's semantics, the library and the host.
 (`JavaLowering.lower`, `JavaClasses.version()`); any other pass is lowered again from the start
 with what the earlier ones learned: a class registered from the source path, a class of the
 library made (`makes`: the bodies a call can run), a lambda's target or placement, a capture.
+How many a program took: `JavaLowering.lowered(..).passes()`.
 
-- **Measured** (the Spring Boot example, `mvn package`, 64 cores): the component and the
-  Worker each take ten passes, 138-139 of the Java front end's 142 s; the kept pass is
-  11-12 s. Methods lowered by pass: 2,757, 21,158, 31,768, 38,536, 39,427, 39,747, 42,629,
-  43,549, 43,736, 43,746. What changed, by count: pass 1 5,052 classes registered and 518
-  made; pass 2 2,846 made, 2,283 registered; pass 3 1,391 / 1,252; pass 4 530 / 410; then
-  tens, lambda placements last. Each pass's time, the code unchanged: JFR's method tracing,
-  `-XX:StartFlightRecording:method-trace=am.ik.rontolisp.java.JavaLowering::program` in
-  `MAVEN_OPTS`; what changed, by site: a local counter in `JavaClasses.changed()` and its
-  `version++`, by caller.
-- **Why the reach grows by passes**: a call over a supertype reaches the bodies of the classes
-  made so far (`bodies`); a class made later in the pass is reached at that call by the next
-  pass. The lever, not measured: when a class is made, reach what it implements for the calls
-  the pass already dispatched (rapid type analysis inside the pass).
+- **A class made reaches its bodies for the calls the pass already dispatched** (`reachMade`,
+  rapid type analysis inside the pass): each call over a type -- `target`, an intrinsic's
+  dispatcher, a reflective call -- is noted by the type (`dispatches`); a class made, or an
+  interface a lambda is made for, reaches what it runs for each noted call over a type above
+  it, so the next pass starts from every body. Otherwise a call reached the body of a class
+  made after it by the next pass, and the passes were the depth of the chains of classes each
+  made by the body before. Left out: the arms of `%jdk-methods` (`heldCalls`), which a JDK
+  method joins only where the program holds every body a call of it runs (`inProgram`): noted,
+  they reached bodies reflection alone calls (`CharBuffer.rewind()`, `COWArrayList.listIterator`,
+  nine functions of the Spring Boot example).
+- **A body a fact found later changes is lowered again in the same pass** (`lowerAgain`:
+  taken out of `loweredMethods`, so `lowerReached` lowers it once more): the callers of a
+  method found to look a member up by its parameters (`forwardsLookup`, `passesLookup`; a
+  caller passing its own parameters on was a pass a link), and the methods asking for a proxy
+  class while no list had one (`proxiesAsked`; `proxies.annotated` is found at the end of a
+  pass). Only a pass whose table changed lowers a body twice: the kept pass lowers each once.
+- **Measured** (the Spring Boot example's Worker, compiled by the CLI as the pom's `worker`
+  execution, byte-identical to the plugin's; 64 cores, load 5-10; JFR's method tracing,
+  `-XX:StartFlightRecording:method-trace=am.ik.rontolisp.java.JavaLowering::program;...`):
+
+  | | passes | the passes s | `Java.read` s | backend s | compile |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | before | 10 | 5.8, 17.6, 18.6, 18.1, 12.9, 10.0, 14.0, 11.4, 11.1, 11.8 | 134 | 53 + 76 | 6:19 |
+  | after | 3 | 39.4, 13.0, 9.9 | 65 | 89 | 4:36 |
+
+  Methods lowered by pass, after: 43,613, 43,747, 43,747 (before: 2,757 .. 43,746). Of pass 1's
+  39 s, the functions over the class objects take 15.6 (`generatedFunctions`, eight rounds:
+  each reaches bodies, 24,143 in the second, that ask for more class objects); the kept pass
+  makes them twice, 2.0 s. `JavaClasses.written` read every file of the table for each
+  annotation interface on every round, an eighth of those functions: it reads each file once.
+- **What pass 2 still finds** (21 changes: 457 methods, 10 classes made, 6 registered): the
+  argument classes of a format's conversions (`Conversions.Millis`, `BigInteger.digits()`),
+  `InheritableThreadLocal.of`, annotation holders `declareGenerated` makes, a proxy class --
+  each a question a body asked before its answer changed later in pass 1. Found by a trace of
+  `JavaClasses.changed()` and its `version++` by caller (`StackWalker`) and of the methods each
+  pass reached first (`reachedFrom`).
 - **Trap: the kept pass's output follows the history of the passes**: it lowers
   `classes.reached` and walks the class table in the order they were first met over all
-  passes, so fewer passes reorder the output of every program lowered more than once; only
-  a program of one pass keeps its bytes.
+  passes, so a change to what a pass finds reorders the output of every program lowered more
+  than once; only a program of one pass keeps its bytes. Rejected: an order the kept pass
+  makes by its own walk from the program's classes: the bodies of one call are taken in the
+  table's order of the classes made under it, so such a walk inherits the order it starts
+  from; a canonical order (by name) reorders every program, one pass or not.
+- **Trap: a call lowered before a class it names was taken out** (`withdrawn`: a class a JVM
+  refuses to link, found where its code is first lowered) is a statement the next pass lowers
+  as throwing, yet `reachMade` reached the body of a class made after it for that call: the
+  Spring Boot example holds `AspectJAnnotation.getPointcutExpression()`, which no pass reached
+  before. Rejected: leaving out the calls noted before a withdrawal: five passes again (pass 1
+  takes classes out all along), and other such bodies still.
 
 ## The flow (2026-11-17, j77)
 

@@ -146,6 +146,18 @@ class JavaLoweringTest {
 			.orElseThrow();
 		assertThat(table.split("\\(EQL \\|%kind\\| ", -1).length - 1).isBetween(2, 257);
 		assertThat(table).doesNotContain("(EQ |%o| ");
+		// a run of arms ends sooner where it passes the nodes a function's body holds,
+		// which a backend would cut by compiling the whole program again: of large arms
+		// (16,002 nodes) a few, of small ones as many as a segment holds
+		LispVal large = JavaForms.list(java.util.Collections.nCopies(4_000, (LispVal) new LispSymbol("x")));
+		LispVal small = JavaForms.list(new LispSymbol("x"));
+		assertThat(JavaLowering.segments(java.util.Collections.nCopies(60, JavaForms.list(large, large))))
+			.extracting(List::size)
+			.containsOnly(6)
+			.hasSize(10);
+		assertThat(JavaLowering.segments(java.util.Collections.nCopies(600, JavaForms.list(small, small))))
+			.extracting(List::size)
+			.containsExactly(256, 256, 88);
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |%class-constructor%placed%make%2| "))
 			.anyMatch(form -> form
 				.startsWith("(DEFUN |%class-constructor%placed| (|%o| |%kind|) (LET ((|%line| "
@@ -2731,7 +2743,25 @@ class JavaLoweringTest {
 				}
 				""", "lib/Extra.java", """
 				package lib;
-				public class Extra { }
+				public class Extra {
+				    public interface Link { Link next(); }
+				    static final class A implements Link { public Link next() { return new B(); } }
+				    static final class B implements Link { public Link next() { return new C(); } }
+				    static final class C implements Link { public Link next() { return new D(); } }
+				    static final class D implements Link { public Link next() { return null; } }
+				    public static int links() {
+				        int n = 0;
+				        for (Link at = new A(); at != null; at = at.next()) { n++; }
+				        return n;
+				    }
+				    private static java.lang.reflect.Method method(Class<?> type, String name) throws Exception {
+				        return type.getMethod(name);
+				    }
+				    private static java.lang.reflect.Method named(Class<?> type, String name) throws Exception {
+				        return method(type, name);
+				    }
+				    public static String found() throws Exception { return named(Extra.class, "links").getName(); }
+				}
 				class Hidden { static int three() { return 3; } }
 				""", "lib/Clocked.java", """
 				package lib;
@@ -2839,6 +2869,20 @@ class JavaLoweringTest {
 			.contains("(DEFUN |lib.Lists.twice(int)| (|x|) (DECLARE (TYPE (SIGNED-BYTE 32) |x|)) (%MASK-SIGNED-FIELD "
 					+ "32 (* 2 |x|)))");
 		assertThat(String.join("\n", forms)).doesNotContain("lib.Lists.unused", "lib.Hidden", "lib.Lists.today");
+		// what the program reaches is found in one pass, which the next confirms: the
+		// body each class implements a call over its interface with, the class made by
+		// the body before it; a lookup by the names a method's parameters give, which its
+		// callers pass on, the last a constant's -- each a pass of its own otherwise
+		String chained = """
+				package app;
+				public class Main { public static void main(String[] a) throws Exception {
+				    IO.println(lib.Extra.links() + lib.Extra.found()); } }
+				""";
+		JavaLowering.Lowered lowered = JavaLowering.lowered(JavaParser.parse(chained, "app/Main.java", "Main"), chained,
+				"app/Main.java", files);
+		assertThat(lowered.passes()).isEqualTo(2);
+		assertThat(lowered.forms()).map(LispVal::print)
+			.anyMatch(form -> form.startsWith("(DEFUN |lib.Extra.D.next()|"));
 		// a statement of a body that is reached naming what the subset lacks throws
 		// where it runs, as a JVM links code where it first runs; the compilation says
 		// where, what, and how the program comes there

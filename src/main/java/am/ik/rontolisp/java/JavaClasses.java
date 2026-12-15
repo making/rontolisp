@@ -1660,6 +1660,7 @@ final class JavaClasses {
 		made.isFinal = modifiers.contains("final") || made.isRecord
 				|| (made.isEnum && declaration.constants().stream().noneMatch(constant -> constant.body() != null));
 		this.units.put(made, unit);
+		this.unitsRead.add(unit);
 		this.supertypesUnread.put(made, unit);
 		register(made);
 		all.add(made);
@@ -3750,8 +3751,23 @@ final class JavaClasses {
 
 	private final Map<JavaClass, List<Carried>> carriedAnnotations = new IdentityHashMap<>();
 
-	/** The last words of the annotations' names each file writes ({@link #written}). */
-	private final Map<CompilationUnit, Set<String>> writtenNames = new IdentityHashMap<>();
+	/**
+	 * The files read, a file each class it declares, in the order the classes were added:
+	 * {@link #written} reads those it has not read yet.
+	 */
+	private final List<Unit> unitsRead = new ArrayList<>();
+
+	/** How many of {@link #unitsRead} {@link #written} has read. */
+	private int unitsWritten;
+
+	/** The files {@link #written} has read. */
+	private final Set<CompilationUnit> treesWritten = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
+	 * The last words of the names of the annotations the files {@link #written} has read
+	 * write.
+	 */
+	private final Set<String> annotationsWritten = new HashSet<>();
 
 	/**
 	 * The annotations a class of the program or of its libraries carries where the
@@ -3874,30 +3890,21 @@ final class JavaClasses {
 	 * program reads. The table grows while a program is lowered, as {@link #carried}'s.
 	 */
 	boolean written(JavaClass type) {
-		String simple = type.simpleName();
-		Set<CompilationUnit> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-		for (Unit unit : List.copyOf(this.units.values())) {
-			if (unit.source().library() || !seen.add(unit.tree())) {
-				continue;
+		// the files read since the last question join the names: a walk of every file a
+		// question was an eighth of the functions over the class objects of the Spring
+		// Boot example, asked of each annotation interface on every round of them
+		for (; this.unitsWritten < this.unitsRead.size(); this.unitsWritten++) {
+			Unit unit = this.unitsRead.get(this.unitsWritten);
+			if (!unit.source().library() && this.treesWritten.add(unit.tree())) {
+				for (JavaSyntax.Annotation annotation : unit.tree().annotations()) {
+					this.annotationsWritten.add(annotation.name().substring(annotation.name().lastIndexOf('.') + 1));
+				}
+				for (JavaSyntax.Annotation annotation : unit.tree().packageAnnotations()) {
+					this.annotationsWritten.add(annotation.name().substring(annotation.name().lastIndexOf('.') + 1));
+				}
 			}
-			Set<String> names = this.writtenNames.computeIfAbsent(unit.tree(), JavaClasses::annotationNames);
-			if (names.contains(simple)) {
-				return true;
-			}
 		}
-		return false;
-	}
-
-	/** The last word of the name of each annotation a file writes. */
-	private static Set<String> annotationNames(CompilationUnit tree) {
-		Set<String> names = new HashSet<>();
-		for (JavaSyntax.Annotation annotation : tree.annotations()) {
-			names.add(annotation.name().substring(annotation.name().lastIndexOf('.') + 1));
-		}
-		for (JavaSyntax.Annotation annotation : tree.packageAnnotations()) {
-			names.add(annotation.name().substring(annotation.name().lastIndexOf('.') + 1));
-		}
-		return names;
+		return this.annotationsWritten.contains(type.simpleName());
 	}
 
 	/** The annotation type an annotation of a class names, or {@code null}. */

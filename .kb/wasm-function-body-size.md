@@ -59,6 +59,14 @@ a defun that is one long RUN of statements stays whole. Pins
 `WasmToplevelChunkingTest#aDecisionTreeDefunIsNotEmittedAsOneFunctionBody`,
 `WasmLispCompilerIntegrationTest#anOutlinedDecisionTreeDefunStillAnswers`.
 
+**A Java table never asks for that compile** (2026-12-15): the front end cuts a table's
+`cond` at 256 arms or 100,000 nodes, whichever comes first (`JavaLowering.segments`,
+`TABLE_SEGMENT_NODES`). The arms measured were 0.8-2.1 B of wasm a node; 256 arms of the Spring
+Boot example's members (`%class-members%placed%rest%2`, 166,980 nodes) were 310,496 B, and the
+Worker's backend took 53 s for the attempt it threw away and 76 s for the next, 89 s for the
+one compile now. A program whose tables stay under the nodes keeps its bytes. Pinned by
+`JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`.
+
 ## Keeping the top level bounded
 `WasmToplevelEmit.emit` (Pass 2b) closes a chunk once its body passes
 `CHUNK_TARGET_BYTES` (48 KiB) and calls it from `_start`; each chunk is an arity-0

@@ -696,6 +696,29 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * A program's forms and how many passes lowered it: every pass but the last found
+	 * something the ones before it had not.
+	 *
+	 * @param forms the top-level forms
+	 * @param passes the passes
+	 */
+	record Lowered(List<LispVal> forms, int passes) {
+	}
+
+	/**
+	 * {@link #lower(CompilationUnit, String, String, JavaFiles)}, telling the passes it
+	 * took.
+	 * @param tree the program's file
+	 * @param source its text
+	 * @param file the origin file
+	 * @param files where the other files are read
+	 * @return the forms and the passes
+	 */
+	static Lowered lowered(CompilationUnit tree, String source, @Nullable String file, JavaFiles files) {
+		return lowered(tree, source, file, files, null, false, null, false, null, JavaBoundary.NONE, null, List.of());
+	}
+
+	/**
 	 * What a session's buffer asks of the lowering ({@link JavaSession}) and what the
 	 * lowering tells it back. A session's program is lowered whole for every buffer, so a
 	 * call and a dispatch see every class and method declared so far; what must not run
@@ -859,6 +882,15 @@ final class JavaLowering implements JavaEmitter.Context {
 			@Nullable Session session, boolean loaded, java.util.function.@Nullable Consumer<String> warnings,
 			boolean suspended, java.util.function.@Nullable Consumer<JavaResumable.Census> counted,
 			JavaBoundary boundary, @Nullable String tests, List<String> testFiles) {
+		return lowered(tree, source, file, files, session, loaded, warnings, suspended, counted, boundary, tests,
+				testFiles)
+			.forms();
+	}
+
+	private static Lowered lowered(CompilationUnit tree, String source, @Nullable String file, JavaFiles files,
+			@Nullable Session session, boolean loaded, java.util.function.@Nullable Consumer<String> warnings,
+			boolean suspended, java.util.function.@Nullable Consumer<JavaResumable.Census> counted,
+			JavaBoundary boundary, @Nullable String tests, List<String> testFiles) {
 		Source program = new Source(file, source, JavaClass.Origin.PROGRAM);
 		if (tree.classes().isEmpty()) {
 			throw JavaClasses.error(program, 0, "the file declares no class");
@@ -912,7 +944,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		Map<Source, SourceProvenance.@Nullable Unit> provenance = new IdentityHashMap<>();
 		JavaInitOrder order = new JavaInitOrder();
 		order.allLazy = session != null;
+		int passes = 0;
 		while (true) {
+			passes++;
 			int version = classes.version();
 			JavaLowering lowering = new JavaLowering(classes, declared, program, order);
 			lowering.provenance = provenance;
@@ -968,7 +1002,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (warnings != null && !warned.isEmpty()) {
 					warnings.accept(warned);
 				}
-				return forms;
+				return new Lowered(forms, passes);
 			}
 		}
 	}
@@ -1296,14 +1330,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		// the library's Java source: what the program reaches of it, and what that
 		// reaches
 		List<LispVal> generated;
-		int reached;
+		int lowered;
 		do {
-			reached = this.loweredMethods.size() + this.loweredInits.size();
+			lowered = this.lowerings;
 			lowerReached();
 			generated = generatedFunctions();
 			lowerReached();
 		}
-		while (reached != this.loweredMethods.size() + this.loweredInits.size());
+		while (lowered != this.lowerings);
 		this.generationOver = true;
 		boolean runs = this.session == null && !(this.loaded && mainOf(launched()) == null)
 				&& !this.classes.exports.entries && this.classes.reactor.entry == null;
@@ -1464,11 +1498,23 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final int TABLE_SEGMENT = 256;
 
 	/**
+	 * The most nodes of a table function's {@code cond} -- conses and atoms, the arms'
+	 * tests and answers -- before the rest moves to a function of its own: a segment of
+	 * {@link #TABLE_SEGMENT} large arms is cut sooner. A function's body of wasm past 256
+	 * KiB is cut by the backend, which compiles the whole program again to do it
+	 * (.kb/wasm-function-body-size.md, "Keeping a defun bounded"); the arms of the tables
+	 * measured were 0.8 to 2.1 B of wasm a node (the Spring Boot example's
+	 * {@code %class-members%placed%rest%2}: 166,980 nodes, 310,496 B).
+	 */
+	private static final long TABLE_SEGMENT_NODES = 100_000;
+
+	/**
 	 * The forms with each function whose body is one {@code cond} of more than
-	 * {@link #TABLE_SEGMENT} clauses cut into functions of that many, each ending in a
-	 * call of the next: the tables over the program's class objects are one clause a
-	 * class, and the compile passes recurse once per clause of a chain, so the depth of a
-	 * compile's stack would grow with the program.
+	 * {@link #TABLE_SEGMENT} clauses or {@link #TABLE_SEGMENT_NODES} nodes cut into
+	 * functions of no more, each ending in a call of the next: the tables over the
+	 * program's class objects are one clause a class, and the compile passes recurse once
+	 * per clause of a chain, so the depth of a compile's stack would grow with the
+	 * program.
 	 */
 	private static List<LispVal> segmented(List<LispVal> forms) {
 		List<LispVal> out = new ArrayList<>(forms.size());
@@ -1477,26 +1523,61 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (defun.size() != 4 || !defun.get(0).equals(DEFUN_OP) || !(defun.get(1) instanceof LispSymbol name)
 					|| !(defun.get(2) instanceof LispCons parameters) || !parameters.isProperList()
 					|| !(defun.get(3) instanceof LispCons body) || !body.isProperList() || !body.car().equals(COND_OP)
-					|| body.toList().size() - 1 <= TABLE_SEGMENT || !plain(parameters.toList())) {
+					|| !plain(parameters.toList())) {
 				out.add(form);
 				continue;
 			}
 			List<LispVal> clauses = body.toList().subList(1, body.toList().size());
+			List<List<LispVal>> segments = segments(clauses);
+			if (segments.size() == 1) {
+				out.add(form);
+				continue;
+			}
 			List<LispVal> passed = parameters.toList();
-			int segments = (clauses.size() + TABLE_SEGMENT - 1) / TABLE_SEGMENT;
-			List<LispVal> made = new ArrayList<>();
-			for (int k = 0; k < segments; k++) {
+			for (int k = 0; k < segments.size(); k++) {
 				List<LispVal> cond = new ArrayList<>(List.of(cl("cond")));
-				cond.addAll(clauses.subList(k * TABLE_SEGMENT, Math.min(clauses.size(), (k + 1) * TABLE_SEGMENT)));
-				if (k + 1 < segments) {
+				cond.addAll(segments.get(k));
+				if (k + 1 < segments.size()) {
 					cond.add(list(T, form(new LispSymbol(name.name() + "%" + (k + 2)), passed)));
 				}
-				made.add(list(cl("defun"), k == 0 ? name : new LispSymbol(name.name() + "%" + (k + 1)), parameters,
+				out.add(list(cl("defun"), k == 0 ? name : new LispSymbol(name.name() + "%" + (k + 1)), parameters,
 						list(cond)));
 			}
-			out.addAll(made);
 		}
 		return out;
+	}
+
+	/**
+	 * A {@code cond}'s clauses cut into runs of no more than {@link #TABLE_SEGMENT}
+	 * clauses and {@link #TABLE_SEGMENT_NODES} nodes, the first runs full; a clause past
+	 * the nodes alone is a run of its own.
+	 */
+	static List<List<LispVal>> segments(List<LispVal> clauses) {
+		List<List<LispVal>> segments = new ArrayList<>();
+		int from = 0;
+		long nodes = 0;
+		for (int at = 0; at < clauses.size(); at++) {
+			long size = nodes(clauses.get(at), TABLE_SEGMENT_NODES + 1);
+			if (at - from == TABLE_SEGMENT || (at > from && nodes + size > TABLE_SEGMENT_NODES)) {
+				segments.add(clauses.subList(from, at));
+				from = at;
+				nodes = 0;
+			}
+			nodes += size;
+		}
+		segments.add(clauses.subList(from, clauses.size()));
+		return segments;
+	}
+
+	/** The conses and atoms of a form, counted up to a bound. */
+	private static long nodes(LispVal form, long bound) {
+		long counted = 0;
+		LispVal rest = form;
+		while (rest instanceof LispCons cons && counted < bound) {
+			counted += 1 + (cons.car() instanceof LispCons ? nodes(cons.car(), bound - counted) : 1);
+			rest = cons.cdr();
+		}
+		return counted;
 	}
 
 	private static boolean plain(List<LispVal> parameters) {
@@ -1570,6 +1651,32 @@ final class JavaLowering implements JavaEmitter.Context {
 	private final Set<Method> loweredMethods = new LinkedHashSet<>();
 
 	private final Set<JavaClass> loweredInits = new LinkedHashSet<>();
+
+	/**
+	 * How many bodies this pass lowered of the library's source, each lowering counted:
+	 * one lowered again ({@link #lowerAgain}) counts again.
+	 */
+	private int lowerings;
+
+	/**
+	 * The methods of a library whose bodies this pass lowered calling each static or
+	 * private method, by the method ({@link #lowerAgain}).
+	 */
+	private final Map<Method, Set<Method>> callersLowered = new HashMap<>();
+
+	/**
+	 * Lowers again in this pass bodies of the library's source it lowered already, which
+	 * a fact found since lowers otherwise: they find what follows from it in the same
+	 * pass, where a chain of such facts -- a method found to look a member up by its
+	 * parameters, which each caller passes on in turn -- was a pass a link. Only a pass
+	 * whose table changed finds a fact: the kept pass lowers each body once.
+	 * @param bodies the methods
+	 */
+	private void lowerAgain(@Nullable Collection<Method> bodies) {
+		if (bodies != null) {
+			this.loweredMethods.removeAll(bodies);
+		}
+	}
 
 	/** Whether a class is Java source of the library, and no class of the program. */
 	private boolean isLibrary(JavaClass declaration) {
@@ -1823,6 +1930,120 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.classes.monitors = true;
 			}
 			this.classes.changed();
+			reachMade(declaration, false);
+		}
+	}
+
+	/**
+	 * A call over a type this pass dispatched ({@link #dispatched}).
+	 *
+	 * @param from the method whose body made the first such call, or {@code null} for the
+	 * program's own code
+	 * @param unit the file of that call, which {@link #reach} asks
+	 * @param lambdas whether a lambda the program makes for an interface under the type
+	 * runs the interface's default for it: a call {@link #target} chose
+	 */
+	private record Dispatched(@Nullable Method from, JavaClasses.Unit unit, boolean lambdas) {
+	}
+
+	/**
+	 * The calls over a type this pass dispatched, by the type, each to the bodies of the
+	 * classes made so far under it. A class made later reaches its body for each where it
+	 * is made ({@link #reachMade}), as a call lowered after it does: a pass reaches every
+	 * made class's bodies for every call -- rapid type analysis -- and the next pass
+	 * starts from all of them. A call reaching only the classes made before it, the
+	 * passes were as many as the links of the chains of classes each made by the body the
+	 * one before runs (.kb/java-frontend.md, "The lowering's passes").
+	 */
+	private final Map<JavaClass, Map<Method, Dispatched>> dispatched = new HashMap<>();
+
+	/**
+	 * Whether the call being lowered is an arm of the table reflection calls the JDK's
+	 * methods through, which a method joins only where the program holds every body a
+	 * call of it can run ({@link #inProgram}): a class made later reaches nothing through
+	 * it, as reflection adds nothing to what the program holds.
+	 */
+	private boolean heldCalls;
+
+	/** Records a call over a type dispatched to the bodies of the classes under it. */
+	private void dispatches(JavaClass receiver, Method method, boolean lambdas) {
+		if (this.heldCalls) {
+			return;
+		}
+		Map<Method, Dispatched> methods = this.dispatched.computeIfAbsent(receiver, type -> new LinkedHashMap<>());
+		Dispatched known = methods.get(method);
+		if (known == null) {
+			methods.put(method, new Dispatched(this.reaching, this.unit, lambdas));
+		}
+		else if (lambdas && !known.lambdas()) {
+			methods.put(method, new Dispatched(known.from(), known.unit(), true));
+		}
+	}
+
+	/**
+	 * Reaches what a class made, or an interface a lambda is made for, runs for each call
+	 * this pass dispatched over a type above it, as those calls reach the bodies of the
+	 * classes made before them: the body a class implements the method with; a lambda's
+	 * interface's default, for a call {@link #target} chose. A class with a class nobody
+	 * has above it, and a body that cannot be told, are left to the call in the next
+	 * pass.
+	 * @param made the class, or the interface
+	 * @param lambda whether a lambda is made for it
+	 */
+	private void reachMade(JavaClass made, boolean lambda) {
+		if (this.dispatched.isEmpty() || (!lambda && (made.isAbstract || made.isInterface))
+				|| (lambda && functionalMethod(made) == null)) {
+			return;
+		}
+		Set<JavaClass> above = new LinkedHashSet<>();
+		Deque<JavaClass> pending = new ArrayDeque<>();
+		pending.push(made);
+		while (!pending.isEmpty()) {
+			JavaClass type = pending.pop();
+			if (!above.add(type)) {
+				continue;
+			}
+			if (type.absent != null) {
+				return;
+			}
+			if (type.superclass != null) {
+				pending.push(type.superclass);
+			}
+			if (type.intrinsicSuperclass != null) {
+				pending.push(type.intrinsicSuperclass);
+			}
+			pending.addAll(type.interfaces);
+		}
+		Method around = this.reaching;
+		JavaClasses.Unit file = this.unit;
+		try {
+			for (JavaClass type : above) {
+				Map<Method, Dispatched> methods = this.dispatched.get(type);
+				if (methods == null) {
+					continue;
+				}
+				for (Map.Entry<Method, Dispatched> call : List.copyOf(methods.entrySet())) {
+					if (lambda && !call.getValue().lambdas()) {
+						continue;
+					}
+					Method body;
+					try {
+						body = lambda ? lambdaBody(made, call.getKey()) : implementation(made, call.getKey());
+					}
+					catch (LispReadException | JavaClass.Absent ex) {
+						continue;
+					}
+					if (body != null) {
+						this.reaching = call.getValue().from();
+						this.unit = call.getValue().unit();
+						reach(body);
+					}
+				}
+			}
+		}
+		finally {
+			this.reaching = around;
+			this.unit = file;
 		}
 	}
 
@@ -1842,6 +2063,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					continue;
 				}
 				more = true;
+				this.lowerings++;
 				this.currentClass = method.owner;
 				this.unit = this.classes.unit(method.owner);
 				this.reaching = method;
@@ -1873,6 +2095,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					continue;
 				}
 				more = true;
+				this.lowerings++;
 				this.currentClass = declaration;
 				this.unit = this.classes.unit(declaration);
 				Effects saved = this.effects;
@@ -8614,6 +8837,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaClass target = this.madeFor.getOrDefault(written, function.target().declaration());
 		if (this.classes.lambdaTargets.add(target)) {
 			this.classes.changed();
+			reachMade(target, true);
 		}
 		if (!this.unit.source().library() && this.classes.programLambdas.add(target)) {
 			this.classes.changed();
@@ -11008,6 +11232,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaClass supplier = this.classes.library("java.util.function.Supplier");
 		if (this.classes.lambdaTargets.add(supplier)) {
 			this.classes.changed();
+			reachMade(supplier, true);
 		}
 		if (this.session != null) {
 			tag(List.of(supplier));
@@ -11613,6 +11838,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (this.classes.proxies.literal.add(List.copyOf(list))) {
 			this.classes.changed();
+			lowerAgain(this.proxiesAsked);
 		}
 	}
 
@@ -11691,6 +11917,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (this.classes.forwardedLookups.computeIfAbsent(in, key -> new LinkedHashSet<>()).add(lookup)) {
 			// the calls lowered so far looked nothing up through it
 			this.classes.changed();
+			lowerAgain(this.callersLowered.get(in));
 		}
 	}
 
@@ -11754,6 +11981,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				List.copyOf(keys));
 		if (this.classes.forwardedLookups.computeIfAbsent(in, key -> new LinkedHashSet<>()).add(outer)) {
 			this.classes.changed();
+			lowerAgain(this.callersLowered.get(in));
 		}
 	}
 
@@ -12184,6 +12412,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					.anyMatch(each -> each instanceof ClassType held && annotationProxied(held.declaration()))) {
 			this.classes.proxies.annotated = true;
 			this.classes.changed();
+			lowerAgain(this.proxiesAsked);
 		}
 		if (this.session != null) {
 			this.jdkArms.keep(this.session.jdkArms);
@@ -13901,6 +14130,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					uses(method.owner);
 					if (!method.isStatic && !method.isPrivate) {
 						bodies(method.owner, method).forEach(body -> called(body.method()));
+						dispatches(method.owner, method, false);
 					}
 				}
 			}
@@ -14101,6 +14331,9 @@ final class JavaLowering implements JavaEmitter.Context {
 				// no list has a class in a program that writes none and declares none
 				if (this.classes.proxies.literal.isEmpty() && this.classes.metadataProxies().isEmpty()
 						&& !this.classes.proxies.annotated) {
+					if (this.reaching != null) {
+						this.proxiesAsked.add(this.reaching);
+					}
 					return NIL;
 				}
 				asks("proxy0");
@@ -14153,6 +14386,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * Notes a native member of {@code Class} the program calls
 	 * ({@link JavaClasses#nativeReflection}).
 	 */
+	/**
+	 * The methods of a library whose bodies this pass lowered asking for the proxy class
+	 * of a list while no list had one ({@link #lowerAgain}).
+	 */
+	private final Set<Method> proxiesAsked = new LinkedHashSet<>();
+
 	private void asks(String member) {
 		if (this.classes.nativeReflection.add(member)) {
 			this.classes.changed();
@@ -18326,17 +18565,24 @@ final class JavaLowering implements JavaEmitter.Context {
 			forms.add(taking.form());
 		}
 		LispVal answer;
-		if (implementation.emitter != null) {
-			answer = intrinsicCall(implementation, new Invocation(
-					implementation.isStatic ? null : new Typed(value, raw(declaration)), given, false, 0));
+		boolean held = this.heldCalls;
+		this.heldCalls = true;
+		try {
+			if (implementation.emitter != null) {
+				answer = intrinsicCall(implementation, new Invocation(
+						implementation.isStatic ? null : new Typed(value, raw(declaration)), given, false, 0));
+			}
+			else if (implementation.isStatic) {
+				called(implementation);
+				uses(implementation.owner);
+				answer = form(JavaNames.function(implementation), forms);
+			}
+			else {
+				answer = virtual(declaration, implementation, value, forms);
+			}
 		}
-		else if (implementation.isStatic) {
-			called(implementation);
-			uses(implementation.owner);
-			answer = form(JavaNames.function(implementation), forms);
-		}
-		else {
-			answer = virtual(declaration, implementation, value, forms);
+		finally {
+			this.heldCalls = held;
 		}
 		JavaType returned = this.types.erased(implementation.returnType);
 		if (returned == Primitive.VOID) {
@@ -19865,6 +20111,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			forwardsLookup(call, resolved.arguments());
 			heldLookup(call, method.name, resolved.arguments());
 		}
+		if (this.reaching != null && (method.isStatic || method.isPrivate)) {
+			this.callersLowered.computeIfAbsent(method, key -> new LinkedHashSet<>()).add(this.reaching);
+		}
 		Set<JavaClasses.Forwarded> forwarded = this.classes.forwardedLookups.get(method);
 		if (forwarded != null) {
 			for (JavaClasses.Forwarded lookup : List.copyOf(forwarded)) {
@@ -20347,6 +20596,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			return JavaNames.function(method);
 		}
 		List<Body> bodies = bodies(receiver, method);
+		dispatches(receiver, method, true);
 		for (Body body : bodies) {
 			called(body.method());
 		}
@@ -20535,8 +20785,11 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaClass through = method.isProtected && call.receiver() != null
 				&& (call.receiver().type() instanceof ClassType || call.receiver().type() instanceof Variable)
 						? this.types.site(call.receiver().type()).declaration() : owner;
-		List<Body> bodies = method.isStatic || method.isConstructor() || (through == owner && !isExtended(owner))
-				? List.of() : bodies(through, method);
+		boolean dispatching = !method.isStatic && !method.isConstructor() && (through != owner || isExtended(owner));
+		List<Body> bodies = dispatching ? bodies(through, method) : List.of();
+		if (dispatching) {
+			dispatches(through, method, false);
+		}
 		if (bodies.isEmpty()) {
 			return emitter.emit(this, call);
 		}
