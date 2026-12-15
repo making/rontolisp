@@ -1,7 +1,7 @@
 {
   "generated": "2026-12-15",
   "rontolisp": "0.1.0-SNAPSHOT",
-  "commit": "9e10695",
+  "commit": "a3c795a",
   "wasmtime": "wasmtime 51.0.0 (32656dc48 2026-11-20)",
   "artifacts": [
     {"family":"wasm","name":"hello_world_plain","flags":"--optimize=off","module":"core (command)","wasi":"Preview 1","bytes":291470},
@@ -39,11 +39,11 @@
     {"family":"workers","name":"btc-ticker","flags":"--no-wasi --host-fetch --optimize=size","bytes":1351405,"gzip":359691},
     {"family":"workers","name":"btc-ticker (streaming boundary)","flags":"--no-wasi --host-fetch --host-boundary=streaming --optimize=size","bytes":1354329,"gzip":360772},
     {"family":"workers","name":"httpbin-component (core module)","flags":"--component --no-wasi --optimize=size","bytes":163048,"gzip":60851},
-    {"family":"workers","name":"java http server (no container)","flags":"--no-wasi --optimize=size","bytes":222111,"gzip":86289},
-    {"family":"workers","name":"hello-servlet-one-source","flags":"--no-wasi --optimize=size","bytes":295655,"gzip":114223},
-    {"family":"workers","name":"hello-mvcfn-one-source","flags":"--no-wasi --optimize=size","bytes":364200,"gzip":138882},
-    {"family":"workers","name":"hello-session-one-source","flags":"--no-wasi --host-random --optimize=size","bytes":338415,"gzip":130371},
-    {"family":"workers","name":"spring-boot-webmvc (mvn package, start-up image)","flags":"--no-wasi --host-output --optimize=closed --emit-worker-entry","bytes":8340626,"gzip":2862492},
+    {"family":"workers","name":"java http server (no container)","flags":"--no-wasi --optimize=size","bytes":222111,"gzip":86319},
+    {"family":"workers","name":"hello-servlet-one-source","flags":"--no-wasi --optimize=size","bytes":295683,"gzip":114185},
+    {"family":"workers","name":"hello-mvcfn-one-source","flags":"--no-wasi --optimize=size","bytes":364102,"gzip":138774},
+    {"family":"workers","name":"hello-session-one-source","flags":"--no-wasi --host-random --optimize=size","bytes":338451,"gzip":130317},
+    {"family":"workers","name":"spring-boot-webmvc (mvn package, start-up image)","flags":"--no-wasi --host-output --optimize=closed --emit-worker-entry","bytes":8335643,"gzip":2847545},
     {"family":"workers","name":"httpbin-component (jco glue, .js)","flags":"jco transpile","bytes":100441}
   ]
 }

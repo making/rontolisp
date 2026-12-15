@@ -6,7 +6,7 @@ What each Worker is: [examples/cloudflare-workers/](../../examples/cloudflare-wo
 How the report is built and run: [../README.md](../README.md).
 
 - measured: 2026-12-15
-- rontolisp: 0.1.0-SNAPSHOT (`9e10695`)
+- rontolisp: 0.1.0-SNAPSHOT (`a3c795a`)
 - gzip: `gzip -9 -n` (what Cloudflare counts against the 3 MB compressed bundle limit)
 
 | Worker | Flags | raw (B) | gzip (B) | % of the 3 MB limit |
@@ -28,11 +28,11 @@ How the report is built and run: [../README.md](../README.md).
 | btc-ticker | `--no-wasi --host-fetch --optimize=size` | 1,351,405 | 359,691 | 11.4% |
 | btc-ticker (streaming boundary) | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 1,354,329 | 360,772 | 11.5% |
 | httpbin-component (core module) | `--component --no-wasi --optimize=size` | 163,048 | 60,851 | 1.9% |
-| java http server (no container) | `--no-wasi --optimize=size` | 222,111 | 86,289 | 2.7% |
-| hello-servlet-one-source | `--no-wasi --optimize=size` | 295,655 | 114,223 | 3.6% |
-| hello-mvcfn-one-source | `--no-wasi --optimize=size` | 364,200 | 138,882 | 4.4% |
-| hello-session-one-source | `--no-wasi --host-random --optimize=size` | 338,415 | 130,371 | 4.1% |
-| spring-boot-webmvc (mvn package, start-up image) | `--no-wasi --host-output --optimize=closed --emit-worker-entry` | 8,340,626 | 2,862,492 | 91.0% |
+| java http server (no container) | `--no-wasi --optimize=size` | 222,111 | 86,319 | 2.7% |
+| hello-servlet-one-source | `--no-wasi --optimize=size` | 295,683 | 114,185 | 3.6% |
+| hello-mvcfn-one-source | `--no-wasi --optimize=size` | 364,102 | 138,774 | 4.4% |
+| hello-session-one-source | `--no-wasi --host-random --optimize=size` | 338,451 | 130,317 | 4.1% |
+| spring-boot-webmvc (mvn package, start-up image) | `--no-wasi --host-output --optimize=closed --emit-worker-entry` | 8,335,643 | 2,847,545 | 90.5% |
 
 The component row is the core module alone. Reached through `jco transpile`
 a Worker also imports the generated JavaScript: **100,441 B** of it.
