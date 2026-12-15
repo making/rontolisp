@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       id-token: write
-      contents: read
+      contents: write
     steps:
     - uses: actions/checkout@v7
     - name: Set up GraalVM 25
@@ -124,7 +124,7 @@ jobs:
         backend: [wasm, jvm]
     permissions:
       id-token: write
-      contents: read
+      contents: write
     steps:
     - uses: actions/checkout@v7
     - name: Set up GraalVM 25

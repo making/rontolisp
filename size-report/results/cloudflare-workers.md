@@ -5,33 +5,33 @@ the prose below it is [`../notes/cloudflare-workers.md`](../notes/cloudflare-wor
 What each Worker is: [examples/cloudflare-workers/](../../examples/cloudflare-workers/).
 How the report is built and run: [../README.md](../README.md).
 
-- measured: 2026-12-10
-- rontolisp: 0.1.0-SNAPSHOT (`18efa33`)
+- measured: 2026-12-15
+- rontolisp: 0.1.0-SNAPSHOT (`f945700`)
 - gzip: `gzip -9 -n` (what Cloudflare counts against the 3 MB compressed bundle limit)
 
 | Worker | Flags | raw (B) | gzip (B) | % of the 3 MB limit |
 | --- | --- | ---: | ---: | ---: |
 | hello | `--no-gc --optimize` | 465 | 379 | 0.0% |
-| hello-java | `--no-wasi --optimize=size` | 2,864 | 1,649 | 0.1% |
-| hello-clack | `--no-wasi --optimize=size` | 1,798,501 | 438,831 | 14.0% |
-| hello-tiny-routes | `--no-wasi --optimize=size` | 2,041,262 | 467,343 | 14.9% |
-| hello-tiny-routes (full tiny-routes) | `--no-wasi --optimize=size` | 2,566,304 | 578,956 | 18.4% |
-| hello-ningle | `--no-wasi --optimize=size` | 4,342,926 | 883,507 | 28.1% |
-| httpbin | `--no-wasi --host-boundary=streaming --optimize=size` | 207,939 | 72,701 | 2.3% |
-| httpbin-clack | `--no-wasi --host-boundary=streaming --optimize=size` | 1,827,230 | 445,249 | 14.2% |
-| httpbin-clack-one-source | `--no-wasi --host-boundary=streaming --optimize=size` | 1,813,467 | 445,503 | 14.2% |
-| httpbin-tiny-routes | `--no-wasi --host-boundary=streaming --optimize=size` | 2,069,814 | 473,711 | 15.1% |
-| httpbin-tiny-routes (full tiny-routes) | `--no-wasi --host-boundary=streaming --optimize=size` | 2,598,509 | 585,308 | 18.6% |
-| httpbin-ningle | `--no-wasi --host-boundary=streaming --optimize=size` | 4,379,264 | 889,549 | 28.3% |
-| dog-fetcher | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 2,060,390 | 470,788 | 15.0% |
-| dog-relay | `--no-wasi --host-fetch --host-boundary=streaming --reentrant --optimize=size` | 2,062,984 | 471,618 | 15.0% |
-| btc-ticker | `--no-wasi --host-fetch --optimize=size` | 1,809,667 | 444,856 | 14.1% |
-| btc-ticker (streaming boundary) | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 1,812,632 | 445,659 | 14.2% |
-| httpbin-component (core module) | `--component --no-wasi --optimize=size` | 206,354 | 72,284 | 2.3% |
-| java http server (no container) | `--no-wasi --optimize=size` | 301,851 | 105,333 | 3.3% |
-| hello-servlet-one-source | `--no-wasi --optimize=size` | 437,771 | 148,832 | 4.7% |
-| hello-mvcfn-one-source | `--no-wasi --optimize=size` | 539,403 | 178,299 | 5.7% |
-| hello-session-one-source | `--no-wasi --host-random --optimize=size` | 509,431 | 170,808 | 5.4% |
+| hello-java | `--no-wasi --optimize=size` | 2,858 | 1,652 | 0.1% |
+| hello-clack | `--no-wasi --optimize=size` | 1,367,905 | 391,774 | 12.5% |
+| hello-tiny-routes | `--no-wasi --optimize=size` | 1,590,031 | 419,635 | 13.3% |
+| hello-tiny-routes (full tiny-routes) | `--no-wasi --optimize=size` | 1,949,392 | 516,432 | 16.4% |
+| hello-ningle | `--no-wasi --optimize=size` | 3,309,795 | 771,360 | 24.5% |
+| httpbin | `--no-wasi --host-boundary=streaming --optimize=size` | 165,468 | 67,902 | 2.2% |
+| httpbin-clack | `--no-wasi --host-boundary=streaming --optimize=size` | 1,379,788 | 397,211 | 12.6% |
+| httpbin-clack-one-source | `--no-wasi --host-boundary=streaming --optimize=size` | 1,366,057 | 397,413 | 12.6% |
+| httpbin-tiny-routes | `--no-wasi --host-boundary=streaming --optimize=size` | 1,602,206 | 425,698 | 13.5% |
+| httpbin-tiny-routes (full tiny-routes) | `--no-wasi --host-boundary=streaming --optimize=size` | 1,963,198 | 522,100 | 16.6% |
+| httpbin-ningle | `--no-wasi --host-boundary=streaming --optimize=size` | 3,321,669 | 775,283 | 24.6% |
+| dog-fetcher | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 1,588,595 | 421,014 | 13.4% |
+| dog-relay | `--no-wasi --host-fetch --host-boundary=streaming --reentrant --optimize=size` | 1,587,541 | 421,996 | 13.4% |
+| btc-ticker | `--no-wasi --host-fetch --optimize=size` | 1,362,224 | 396,284 | 12.6% |
+| btc-ticker (streaming boundary) | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 1,365,165 | 397,479 | 12.6% |
+| httpbin-component (core module) | `--component --no-wasi --optimize=size` | 164,320 | 66,724 | 2.1% |
+| java http server (no container) | `--no-wasi --optimize=size` | 224,122 | 93,610 | 3.0% |
+| hello-servlet-one-source | `--no-wasi --optimize=size` | 298,101 | 123,515 | 3.9% |
+| hello-mvcfn-one-source | `--no-wasi --optimize=size` | 366,898 | 148,897 | 4.7% |
+| hello-session-one-source | `--no-wasi --host-random --optimize=size` | 341,072 | 140,678 | 4.5% |
 
 The component row is the core module alone. Reached through `jco transpile`
 a Worker also imports the generated JavaScript: **100,441 B** of it.
