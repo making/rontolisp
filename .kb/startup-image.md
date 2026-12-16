@@ -200,7 +200,10 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   3,045,749 / 1,092,816 -> 3,001,883 / 1,068,066, `hello-mvcfn-spring` 2,527,943 / 914,777
   -> 2,492,016 / 896,065, the five of the servlet container (hello-servlet, hello-session,
   hello-mvcfn and uploads one-source, hello-blobstore) 4 to 1,068 B smaller by the trimmed
-  instances and the structures left out, neither part of the decoder paying there.
+  instances and the structures left out, neither part of the decoder paying there. Deployed
+  (2026-12-16, `mvn package` of each pom, wrangler 4.173.1): `rest-controller` 2,937.41 KiB
+  / gzip 1,060.16, `hello-mvcfn-spring` 2,439.48 / 886.74, `/` 200 and `/nope` 404 from
+  the public addresses.
 - **A structure of the Java program no kept form names is left out**
   (`withoutUnnamedStructures`, 2026-12-16): no form spells its tag, name, constructor,
   predicate or an accessor, and no kept structure includes it, so no instance of it can be
