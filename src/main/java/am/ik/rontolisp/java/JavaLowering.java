@@ -13192,7 +13192,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			boolean methods = reached.contains("getDeclaredMethod") || reached.contains("getMethod");
 			boolean fields = reached.contains("getDeclaredField") || reached.contains("getField");
 			if (methods || fields) {
-				classMemberFunctions(methods, fields, asked, reached, made, inits, generated);
+				classMemberFunctions(methods, fields, tables, asked, reached, made, inits, generated);
 			}
 			if (tables != 0) {
 				classMembersFunction(tables, asked, reached, made, inits, generated);
@@ -13877,8 +13877,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * library lacks, and its constructors' text ({@link #jdkConstructorsText}) or whether
 	 * it has constructors --, read by one arm of {@code NAME%placed} for every class of
 	 * the JDK; the other arms, and the constructors of each such class not in its text
-	 * (functions making them), are {@code NAME%placed%rest}'s. {@code null} where the
-	 * table is not of that form or of few such arms.
+	 * (functions making them), are {@code NAME%placed%rest}'s. A library's class none of
+	 * whose members runs is a line too ({@link #ownMembers}), which the readers of either
+	 * kind of line read ({@code Method.linedAll}). {@code null} where the table is not of
+	 * that form or of few such arms.
 	 */
 	private @Nullable List<LispVal> jdkMembersText(LispVal body, Texts texts, Map<String, Long> kinds, LispSymbol inner,
 			List<LispVal> parameters) {
@@ -13888,6 +13890,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		Map<Long, String> lines = new HashMap<>();
 		List<LispVal> rest = new ArrayList<>(List.of(cl("cond")));
 		JdkMembers shape = null;
+		// whether a line is a library's class's, which the JDK's readers do not read
+		boolean owns = false;
 		for (LispVal each : cond.toList().subList(1, cond.toList().size())) {
 			List<LispVal> clause = each instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
 			LispVal object = clause.size() == 2 && clause.get(0) instanceof LispCons test
@@ -13900,6 +13904,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			lines.put(Objects.requireNonNull(texts.places.get(((LispSymbol) Objects.requireNonNull(object)).name())),
 					line);
+			owns |= owned(members);
 			shape = members;
 			if (members.constructorText() == null && members.constructors() != null
 					&& members.constructors().size() > 1) {
@@ -13919,20 +13924,22 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal flags = runtimeCall("line-number", LINE, integer(1), integer(JDK_PUBLIC));
 		LispVal test = runtimeCall("line-number", LINE, integer(2), integer(-1));
 		List<LispVal> answer = new ArrayList<>(List.of(cl("case"), kind));
+		// a library's class's line is read by the readers of either kind of line
+		String all = owns ? "linedAll" : "jdkAll";
 		if (shape.methods() != null) {
 			LispVal methods = runtimeCall("line-field", LINE, integer(3), string(""));
-			answer.add(list(integer(0),
-					library(METHOD, "jdkAll", List.of(RECEIVER, methods, JDK_TYPES, module, flags, test))));
+			answer.add(
+					list(integer(0), library(METHOD, all, List.of(RECEIVER, methods, JDK_TYPES, module, flags, test))));
 		}
 		if (shape.fields() != null) {
 			LispVal fields = runtimeCall("line-field", LINE, integer(4), string(""));
-			answer.add(list(integer(1),
-					library(FIELD, "jdkAll", List.of(RECEIVER, fields, JDK_TYPES, module, flags, test))));
+			answer
+				.add(list(integer(1), library(FIELD, all, List.of(RECEIVER, fields, JDK_TYPES, module, flags, test))));
 		}
 		if (shape.constructorText() != null) {
 			LispVal constructors = runtimeCall("line-field", LINE, integer(8), string(""));
 			answer.add(list(integer(2),
-					library(CONSTRUCTOR, "jdkAll", List.of(RECEIVER, constructors, JDK_TYPES, module, flags))));
+					library(CONSTRUCTOR, all, List.of(RECEIVER, constructors, JDK_TYPES, module, flags))));
 		}
 		else if (shape.constructors() != null) {
 			answer.add(list(integer(2), call("vector")));
@@ -14090,9 +14097,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			outside = gathered.outside == null ? "" : gathered.outside;
 		}
-		// a module, flags and test most classes have are left out, as is what is empty
+		// a module, flags and test most classes have are left out, as is what is empty; a
+		// library's class's flags are its visibility alone
+		int flags = owned(members) && members.flags() == MEMBER_VISIBLE ? JDK_PUBLIC : members.flags();
 		List<String> fields = List.of(members.module().equals(JDK_MODULE) ? "" : members.module(),
-				members.flags() == JDK_PUBLIC ? "" : String.valueOf(members.flags()),
+				flags == JDK_PUBLIC ? "" : String.valueOf(flags),
 				members.test() == -1 ? "" : String.valueOf(members.test()),
 				members.methods() == null ? "" : members.methods(), members.fields() == null ? "" : members.fields(),
 				lists.toString(), picks.toString(), outside,
@@ -15590,9 +15599,11 @@ final class JavaLowering implements JavaEmitter.Context {
 					continue;
 				}
 				// a library's class no metadata names answers its own signature, not its
-				// members': what native-image answers with no metadata
+				// members': what native-image answers with no metadata. One whose
+				// members are a line of the text of the classes' members answers theirs
+				// from its line of the text of the signatures too
 				LispVal answer;
-				boolean own = !members;
+				boolean own = !members || this.classes.ownLined.contains(declaration.binaryName);
 				try {
 					answer = declaredGenerics(declaration, member, what, asking, generics, making, members);
 				}
@@ -15610,7 +15621,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean text = !this.jdkGenericLines.isEmpty();
 		for (GenericArm arm : answers) {
 			JavaClass own = arm.own();
-			String line = (text && own != null) ? ownGenericLine(own, generics, making) : null;
+			String line = (text && own != null) ? ownGenericLine(own, generics, making, reflected(own)) : null;
 			if (line != null) {
 				this.jdkGenericLines.put(jdkPlace(raw(Objects.requireNonNull(own)), making), line);
 			}
@@ -15635,21 +15646,22 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * What {@code %class-generic} answers of a class object, in the order the objects are
 	 * made ({@link #classGenericFunction}): the test, the answer, and the library's class
-	 * answering its own signature alone, or {@code null}.
+	 * answering its own signature alone or its members' from a line, or {@code null}.
 	 */
 	private record GenericArm(@Nullable JavaClass own, LispVal test, LispVal answer) {
 	}
 
 	/**
 	 * A library's class's line of the text of the JDK's generic signatures, what
-	 * {@link #declaredGenerics} answers of its own with no members -- its type
-	 * parameters, its superclass ({@code _} where it answers none) and its interfaces,
-	 * each as {@link #jdkGenericLine} writes a JDK class's --, or {@code null} where it
-	 * names a type variable the text does not write: one of a method (around a local
-	 * class) or of another class (around an inner one). An arm of forms answering the
-	 * same was 200 B of wasm a class in the Spring WebMvc Worker, the line some 30.
+	 * {@link #declaredGenerics} answers of its own -- its type parameters, its superclass
+	 * ({@code _} where it answers none) and its interfaces, each as
+	 * {@link #jdkGenericLine} writes a JDK class's -- and, where it answers its members
+	 * ({@link #ownMembersGenerics}), theirs; or {@code null} where it names a type
+	 * variable the text does not write: one of another method (around a local class) or
+	 * of another class (around an inner one). An arm of forms answering the class's own
+	 * was 200 B of wasm a class in the Spring WebMvc Worker, the line some 30.
 	 */
-	private @Nullable String ownGenericLine(JavaClass declaration, Generics generics, Making making) {
+	private @Nullable String ownGenericLine(JavaClass declaration, Generics generics, Making making, boolean members) {
 		IntPredicate asked = generics.ofClass();
 		JavaType superclass = null;
 		List<JavaType> interfaces = List.of();
@@ -15680,7 +15692,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				: List.<TypeParameter>of()) {
 			written.addAll(parameter.bounds);
 		}
-		if (!written.stream().allMatch(type -> ownWritable(type, declaration))) {
+		if (!written.stream().allMatch(type -> ownWritable(type, declaration, null))) {
 			return null;
 		}
 		StringBuilder line = new StringBuilder();
@@ -15694,47 +15706,164 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				for (JavaType bound : parameter.bounds.isEmpty() ? List.of(this.objectType) : parameter.bounds) {
 					line.append(':');
-					ownWritten(line, bound, declaration, making);
+					ownWritten(line, bound, declaration, null, making);
 				}
 			}
 			line.append('>');
 		}
 		if (superclass != null) {
-			ownWritten(line, superclass, declaration, making);
+			ownWritten(line, superclass, declaration, null, making);
 		}
 		else {
 			line.append('_');
 		}
 		for (JavaType each : interfaces) {
-			ownWritten(line, each, declaration, making);
+			ownWritten(line, each, declaration, null, making);
 		}
-		return line.toString();
+		return members && !ownMembersGenerics(line, declaration, generics, making) ? null : line.toString();
 	}
 
 	/**
-	 * Whether a type a library's class's own signature names is one its line writes
-	 * ({@link #ownGenericLine}): every type variable in it the class's own, or of no
-	 * declaration.
+	 * The entries of a library's class's members in its line of the text of the generic
+	 * signatures ({@link #ownGenericLine}), what {@link #declaredGenerics} answers of
+	 * them, as {@link #jdkGenericLine} writes a JDK class's: a field naming a generic
+	 * type, a constructor a compiler keeps a signature of ({@link #keepsSignature}), a
+	 * method answering any of what the program can ask. {@code false} where one names a
+	 * type variable the text does not write.
 	 */
-	private static boolean ownWritable(JavaType type, JavaClass holder) {
+	private boolean ownMembersGenerics(StringBuilder line, JavaClass declaration, Generics generics, Making making) {
+		for (Field field : generics.ofFields() ? reflectedFields(declaration) : List.<Field>of()) {
+			if (generic(field.type)) {
+				if (!ownWritable(field.type, declaration, null)) {
+					return false;
+				}
+				line.append('|').append(field.name).append(' ');
+				ownWritten(line, field.type, declaration, null, making);
+			}
+		}
+		if (!declaration.isInterface) {
+			List<Method> declared = constructors(declaration);
+			for (int index = 0; index < declared.size(); index++) {
+				Method constructor = declared.get(index);
+				if ((generics.constructorsOfParameters() || constructor.parameters.size() == constructor.hidden)
+						&& keepsSignature(declaration, constructor) && !ownWrittenExecutable(line, -1 - index,
+								declaration, constructor, generics.ofConstructor(), making)) {
+					return false;
+				}
+			}
+		}
+		List<Method> listed = declaredMethodList(declaration);
+		for (int index = 0; index < listed.size(); index++) {
+			Method method = listed.get(index);
+			if ((generics.methodsOfParameters() || method.parameters.size() == method.hidden)
+					&& !ownWrittenExecutable(line, index, declaration, method, generics.ofMethod(), making)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * A method's or a constructor's entry of a library's class's line
+	 * ({@link #ownMembersGenerics}), as {@link #jdkWrittenExecutable} writes a JDK
+	 * class's, where it answers any of what the program can ask
+	 * ({@link #executableAnswers}): its type parameters, a method's return type,
+	 * parameters' and thrown types where they name a generic type, a constructor's
+	 * declared parameters and thrown types. {@code false} where it names a type variable
+	 * the text does not write.
+	 */
+	private boolean ownWrittenExecutable(StringBuilder line, int place, JavaClass declaration, Method executable,
+			IntPredicate asked, Making making) {
+		boolean constructor = executable.isConstructor();
+		List<JavaType> parameters = executable.parameters.subList(executable.hidden, executable.parameters.size());
+		boolean variables = (asked.test(0) || asked.test(10)) && !executable.typeParameters.isEmpty();
+		boolean returns = asked.test(1) && !constructor && generic(executable.returnType);
+		boolean takes = asked.test(2) && (constructor || parameters.stream().anyMatch(JavaLowering::generic));
+		boolean throwing = asked.test(3) && ((constructor && !executable.thrown.isEmpty())
+				|| executable.thrown.stream().anyMatch(JavaLowering::generic));
+		if (!variables && !returns && !takes && !throwing) {
+			return true;
+		}
+		List<JavaType> written = new ArrayList<>(takes ? parameters : List.of());
+		if (returns) {
+			written.add(executable.returnType);
+		}
+		if (throwing) {
+			written.addAll(executable.thrown);
+		}
+		for (TypeParameter parameter : variables && asked.test(10) ? executable.typeParameters
+				: List.<TypeParameter>of()) {
+			written.addAll(parameter.bounds);
+		}
+		if (!written.stream().allMatch(type -> ownWritable(type, declaration, executable))) {
+			return false;
+		}
+		line.append('|').append(place).append(' ');
+		if (variables) {
+			line.append('<');
+			for (TypeParameter parameter : executable.typeParameters) {
+				line.append(parameter.name);
+				if (!asked.test(10)) {
+					line.append(":_");
+					continue;
+				}
+				for (JavaType bound : parameter.bounds.isEmpty() ? List.of(this.objectType) : parameter.bounds) {
+					line.append(':');
+					ownWritten(line, bound, declaration, executable, making);
+				}
+			}
+			line.append('>');
+		}
+		line.append('(');
+		for (JavaType each : takes ? parameters : List.<JavaType>of()) {
+			ownWritten(line, each, declaration, executable, making);
+		}
+		line.append(')');
+		if (returns) {
+			ownWritten(line, executable.returnType, declaration, executable, making);
+		}
+		else {
+			line.append('_');
+		}
+		if (throwing) {
+			line.append('(');
+			for (JavaType each : executable.thrown) {
+				ownWritten(line, each, declaration, executable, making);
+			}
+			line.append(')');
+		}
+		return true;
+	}
+
+	/**
+	 * Whether a type a library's class's signature names is one its line writes
+	 * ({@link #ownGenericLine}): every type variable in it the class's own, the method's
+	 * or the constructor's whose signature it is, or of no declaration.
+	 * @param of the method or the constructor, {@code null} for the class's own
+	 */
+	private static boolean ownWritable(JavaType type, JavaClass holder, @Nullable Method of) {
 		return switch (type) {
 			case Variable variable -> variable.parameter().method == null
-					&& (variable.parameter().owner == null || variable.parameter().owner == holder);
-			case Wildcard wildcard -> (wildcard.upper() == null || ownWritable(wildcard.upper(), holder))
-					&& (wildcard.lower() == null || ownWritable(wildcard.lower(), holder));
-			case ClassType named -> named.arguments().stream().allMatch(argument -> ownWritable(argument, holder));
-			case ArrayType array -> ownWritable(array.element(), holder);
+					? variable.parameter().owner == null || variable.parameter().owner == holder
+					: variable.parameter().method == of;
+			case Wildcard wildcard -> (wildcard.upper() == null || ownWritable(wildcard.upper(), holder, of))
+					&& (wildcard.lower() == null || ownWritable(wildcard.lower(), holder, of));
+			case ClassType named -> named.arguments().stream().allMatch(argument -> ownWritable(argument, holder, of));
+			case ArrayType array -> ownWritable(array.element(), holder, of);
 			default -> true;
 		};
 	}
 
 	/**
-	 * A type of a library's class's own signature as its line writes it
+	 * A type of a library's class's signature as its line writes it
 	 * ({@link #ownGenericLine}), what {@link #genericType} makes of it: as
 	 * {@link #jdkWritten} writes a type of a JDK class's signature, a type variable of
-	 * the class {@code t}, its place and its name.
+	 * the method or the constructor {@code T} and of the class {@code t}, its place and
+	 * its name.
+	 * @param of the method or the constructor whose signature names it, {@code null} for
+	 * the class's own
 	 */
-	private void ownWritten(StringBuilder line, JavaType type, JavaClass holder, Making making) {
+	private void ownWritten(StringBuilder line, JavaType type, JavaClass holder, @Nullable Method of, Making making) {
 		if (!generic(type)) {
 			line.append(jdkPlace(type, making)).append(';');
 			return;
@@ -15742,16 +15871,16 @@ final class JavaLowering implements JavaEmitter.Context {
 		switch (type) {
 			case ArrayType array -> {
 				line.append('[');
-				ownWritten(line, array.element(), holder, making);
+				ownWritten(line, array.element(), holder, of, making);
 			}
 			case Wildcard wildcard -> {
 				if (wildcard.lower() != null) {
 					line.append('-');
-					ownWritten(line, Objects.requireNonNull(wildcard.lower()), holder, making);
+					ownWritten(line, Objects.requireNonNull(wildcard.lower()), holder, of, making);
 				}
 				else if (wildcard.upper() != null) {
 					line.append('+');
-					ownWritten(line, Objects.requireNonNull(wildcard.upper()), holder, making);
+					ownWritten(line, Objects.requireNonNull(wildcard.upper()), holder, of, making);
 				}
 				else {
 					line.append('*');
@@ -15759,7 +15888,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			case Variable variable -> {
 				TypeParameter parameter = variable.parameter();
-				if (parameter.owner == null) {
+				if (parameter.method != null) {
+					line.append('T')
+						.append(indexOf(Objects.requireNonNull(of).typeParameters, parameter))
+						.append(parameter.name)
+						.append(';');
+				}
+				else if (parameter.owner == null) {
 					line.append(jdkPlace(variable, making)).append(';');
 				}
 				else {
@@ -15779,7 +15914,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (outer != null && !declaration.isLocal) {
 					line.append('.');
 					if (arguments.size() > own) {
-						ownWritten(line, new ClassType(outer, arguments.subList(own, arguments.size())), holder,
+						ownWritten(line, new ClassType(outer, arguments.subList(own, arguments.size())), holder, of,
 								making);
 					}
 					else {
@@ -15789,7 +15924,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (own > 0) {
 					line.append('<');
 					for (JavaType argument : arguments.subList(0, own)) {
-						ownWritten(line, argument, holder, making);
+						ownWritten(line, argument, holder, of, making);
 					}
 					line.append('>');
 				}
@@ -17869,9 +18004,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * name is computed where the program runs, so every such member of a class whose
 	 * object the program has is kept. The types a member answers are values too, so
 	 * making their objects can make another whose members are answered, until none is
-	 * left: of a class of the program, not of the JDK's.
+	 * left: of a class of the program, not of the JDK's. A library's class answering its
+	 * members by a line of the text of the classes' members ({@link #ownMembers}) finds
+	 * one in the list its line makes ({@code Method.named}), where the program lists that
+	 * kind.
+	 * @param kinds the kinds of members {@code %class-members} answers
+	 * ({@link #memberKinds})
 	 */
-	private void classMemberFunctions(boolean methods, boolean fields, Asked asked, Set<String> reached,
+	private void classMemberFunctions(boolean methods, boolean fields, int kinds, Asked asked, Set<String> reached,
 			Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
 		LispSymbol name = new LispSymbol("%n");
 		List<LispVal> methodArms = new ArrayList<>(List.of(cl("cond")));
@@ -17903,7 +18043,12 @@ final class JavaLowering implements JavaEmitter.Context {
 					continue;
 				}
 				answering.add(declaration);
-				if (methods) {
+				boolean lined = this.classes.ownLined.contains(declaration.binaryName);
+				if (methods && lined && (kinds & 1) != 0) {
+					methodArms.add(list(test,
+							library(METHOD, "named", List.of(name, list(CLASS_MEMBERS, RECEIVER, integer(0))))));
+				}
+				else if (methods) {
 					List<LispVal> byName = new ArrayList<>(List.of(cl("cond")));
 					List<Method> listed = declaredMethodList(declaration);
 					Set<String> taken = new HashSet<>();
@@ -17917,7 +18062,11 @@ final class JavaLowering implements JavaEmitter.Context {
 					// a class declaring none answers none
 					methodArms.add(list(test, list(byName)));
 				}
-				if (fields) {
+				if (fields && lined && (kinds & 1 << 1) != 0) {
+					fieldArms.add(list(test,
+							library(FIELD, "named", List.of(name, list(CLASS_MEMBERS, RECEIVER, integer(1))))));
+				}
+				else if (fields) {
 					List<LispVal> byName = new ArrayList<>(List.of(cl("cond")));
 					for (Field field : reflectedFields(declaration)) {
 						byName.add(list(call("equal", name, string(field.name)),
@@ -18186,6 +18335,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		// asked, and how many of the classes have any
 		Map<Integer, JavaClass> constructing = new LinkedHashMap<>();
 		int constructed = 0;
+		// the library's classes whose arms may be lines of the text
+		List<Owned> owned = new ArrayList<>();
 		Set<JavaType> answered = new HashSet<>();
 		boolean more = true;
 		while (more) {
@@ -18252,8 +18403,9 @@ final class JavaLowering implements JavaEmitter.Context {
 					}
 					answer.add(list(integer(1), list(fields)));
 				}
+				List<LispVal> constructors = null;
 				if ((kinds & 1 << 2) != 0) {
-					List<LispVal> constructors = new ArrayList<>(List.of(cl("vector")));
+					constructors = new ArrayList<>(List.of(cl("vector")));
 					if (!declaration.isInterface) {
 						List<Method> declared = constructors(declaration);
 						for (int index = 0; index < declared.size(); index++) {
@@ -18263,8 +18415,13 @@ final class JavaLowering implements JavaEmitter.Context {
 					}
 					answer.add(list(integer(2), list(constructors)));
 				}
+				Gathered gathered = null;
 				if ((kinds & 1 << 3) != 0) {
-					answer.add(list(integer(3), publicMethods(declaration, asked, reached, made, inits, forms)));
+					gathered = publicMethods(declaration, asked, reached, made, inits, forms);
+					answer.add(list(integer(3), gathered.form()));
+				}
+				if (ownLineable(declaration, kinds)) {
+					owned.add(new Owned(declaration, object.getValue(), constructors, gathered));
 				}
 				arms.add(
 						list(test, tests
@@ -18281,8 +18438,253 @@ final class JavaLowering implements JavaEmitter.Context {
 			constructing.forEach((at, declaration) -> arms.set(at,
 					jdkConstructorsText((LispCons) arms.get(at), declaration, asked, reached, made, inits, forms)));
 		}
+		if (owned.size() >= OWN_LINES && this.jdkMembers.size() + owned.size() >= TEXT_TABLE) {
+			// where the arms are lines of one text, a library's class none of whose
+			// members runs is a line of it too, as a class of the JDK is
+			for (Owned each : owned) {
+				JdkMembers members = ownMembers(each, kinds, constructed >= TEXT_TABLE, asked, reached, made, inits,
+						forms);
+				if (members != null) {
+					this.jdkMembers.put(((LispSymbol) each.object()).name(), members);
+					if (this.classes.ownLined.add(each.declaration().binaryName)) {
+						// its lookups by a name are lowered again
+						this.classes.changed();
+					}
+				}
+			}
+		}
 		arms.add(list(T, NIL));
 		forms.add(list(cl("defun"), CLASS_MEMBERS, list(RECEIVER, kind), list(arms)));
+	}
+
+	/**
+	 * Whether a line of the text of the classes' members is a library's class's
+	 * ({@link #ownWhere}), which the readers of a JDK class's line do not read
+	 * ({@code AccessibleObject.owned}).
+	 */
+	private static boolean owned(JdkMembers members) {
+		return members.module().startsWith("~");
+	}
+
+	/**
+	 * The fewest library's classes that are lines of the text of the classes' members
+	 * ({@link #ownMembers}): below, the readers of their lines ({@code Method.linedAll},
+	 * {@code Field.linedAll}, {@code Constructor.linedAll}: 3.8 KB of wasm unoptimized,
+	 * 0.9 KB at {@code --optimize=closed}) cost more than their arms (some 370 B a class
+	 * unoptimized, measured on {@code examples/java/spring-di}'s six, 2026-12-16).
+	 */
+	private static final int OWN_LINES = 16;
+
+	/**
+	 * A library's class whose arm of {@code %class-members} may be a line of the text of
+	 * the classes' members ({@link #jdkMembersText}), as a class of the JDK's is: its
+	 * object, and what its arm answers of its constructors (the vector making them) and
+	 * of its public methods, each {@code null} where the program asks no such member.
+	 */
+	private record Owned(JavaClass declaration, LispVal object, @Nullable List<LispVal> constructors,
+			@Nullable Gathered gathered) {
+	}
+
+	/**
+	 * Whether a class's arm of {@code %class-members} may be a line of the text of the
+	 * classes' members: a class of a library that reachability metadata declares (or one
+	 * above such a class), none of whose methods and fields reflection runs -- each
+	 * {@code Method} and {@code Field} it answers holds no function calling it, the
+	 * absence the line's letters write --, whose methods the front end has every one of,
+	 * and whose package and top-level class its name tells ({@link #ownWhere}). Its
+	 * constructors may run: a line makes an instance through the use of an arm of
+	 * {@code %jdk-methods}, as a class of the JDK's does. Not where a session's tables
+	 * stay arms.
+	 */
+	private boolean ownLineable(JavaClass declaration, int kinds) {
+		if (this.session != null || programClass(declaration) || this.classes.proxies.membered.contains(declaration)
+				|| declaredLibraryClass(declaration) == null || ownWhere(declaration) == null) {
+			return false;
+		}
+		if ((kinds & 1) != 0) {
+			for (Method method : declaredMethodList(declaration)) {
+				if (method == null || runs(declaration, method)) {
+					return false;
+				}
+			}
+		}
+		if ((kinds & 1 << 1) != 0) {
+			for (Field field : reflectedFields(declaration)) {
+				if (runs(declaration, field)) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Where a library's class's members stand, as its line of the text of the classes'
+	 * members writes it in the place of a class of the JDK's module
+	 * ({@code AccessibleObject.ownPackage}): {@code ~}, then the length of the head of
+	 * the class's name that is its top-level class, where that is not the class itself;
+	 * its package the class's name up to its last '.'. {@code null} where its package or
+	 * its top-level class is not so told by its name.
+	 */
+	private @Nullable String ownWhere(JavaClass declaration) {
+		String name = declaration.binaryName;
+		int dot = name.lastIndexOf('.');
+		String packaged = dot < 0 ? "" : name.substring(0, dot);
+		if (!Objects.requireNonNullElse(this.classes.packageOf(declaration), "").equals(packaged)) {
+			return null;
+		}
+		String topLevel = declaration.topLevel().binaryName;
+		if (topLevel.equals(name)) {
+			return "~";
+		}
+		return name.startsWith(topLevel) && topLevel.length() > dot ? "~" + topLevel.length() : null;
+	}
+
+	/**
+	 * What a library's class answers of its members by a kind, as a class of the JDK's
+	 * line of the text of the classes' members holds it ({@link #jdkMembersLine}): its
+	 * methods' and fields' texts as {@code Method.linedAll} and {@code Field.linedAll}
+	 * read them, each member's absence a letter; its constructors' text where those of
+	 * the JDK's classes are texts ({@code Constructor.linedAll}), else the vector its arm
+	 * makes; the public methods its arm gathers; where it stands ({@link #ownWhere}) in
+	 * the place of the module, and its flags without the JDK's bit. {@code null} where a
+	 * type of a member names a class nobody has: its arm describes that.
+	 */
+	private @Nullable JdkMembers ownMembers(Owned owned, int kinds, boolean constructorsText, Asked asked,
+			Set<String> reached, Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
+		JavaClass declaration = owned.declaration();
+		String where = Objects.requireNonNull(ownWhere(declaration));
+		try {
+			String methods = (kinds & 1) != 0 ? ownMethods(declaration, asked, reached, made, inits, forms) : null;
+			String fields = (kinds & 1 << 1) != 0 ? ownFields(declaration, reached, made, inits, forms) : null;
+			String constructorText = (kinds & 1 << 2) != 0 && constructorsText
+					? ownConstructors(declaration, asked, reached, made, inits, forms) : null;
+			return new JdkMembers(methods, fields, where, visibleClass(declaration) ? MEMBER_VISIBLE : 0, -1,
+					constructorText == null ? owned.constructors() : null, constructorText, owned.gathered());
+		}
+		catch (JavaClass.Absent ex) {
+			return null;
+		}
+	}
+
+	/**
+	 * The text of the methods a library's class declares, as {@code Method.linedAll}
+	 * reads it: an entry each, by where it stands among those
+	 * {@code getDeclaredMethods()} lists, {@code name flags returned parameters
+	 * exceptions} as {@link #jdkMethods} writes a JDK class's -- the flags its modifiers
+	 * and its variable arity, {@code d} an interface's default; reflection runs none,
+	 * which the reader adds --, the types by their places as the program asks them.
+	 */
+	private String ownMethods(JavaClass declaration, Asked asked, Set<String> reached, Map<JavaType, LispVal> made,
+			List<LispVal> inits, List<LispVal> forms) {
+		StringBuilder text = new StringBuilder();
+		for (Method method : declaredMethodList(declaration)) {
+			text.append(text.isEmpty() ? "" : ";")
+				.append(method.name)
+				.append(' ')
+				.append(methodModifiers(declaration, method) | (method.varargs ? 0x80 : 0))
+				.append(method.isDefault() ? "d " : " ")
+				.append(asked.returns() ? jdkPlace(
+						method.returnType == Primitive.VOID ? Primitive.VOID : this.types.erased(method.returnType),
+						reached, made, inits, forms) : -1)
+				.append(' ')
+				.append(ownPlaces(method.parameters.subList(method.hidden, method.parameters.size()), asked.types(),
+						reached, made, inits, forms));
+			if (asked.exceptions() && !method.thrown.isEmpty()) {
+				text.append(' ').append(ownPlaces(method.thrown, true, reached, made, inits, forms));
+			}
+		}
+		return text.toString();
+	}
+
+	/**
+	 * The text of the fields a library's class declares, as {@code Field.linedAll} reads
+	 * it: an entry each, {@code name flags type}, the flags its modifiers; reflection
+	 * reads none, which the reader adds.
+	 */
+	private String ownFields(JavaClass declaration, Set<String> reached, Map<JavaType, LispVal> made,
+			List<LispVal> inits, List<LispVal> forms) {
+		StringBuilder text = new StringBuilder();
+		for (Field field : reflectedFields(declaration)) {
+			text.append(text.isEmpty() ? "" : ";")
+				.append(field.name)
+				.append(' ')
+				.append(fieldModifiers(declaration, field))
+				.append(' ')
+				.append(jdkPlace(this.types.erased(field.type), reached, made, inits, forms));
+		}
+		return text.toString();
+	}
+
+	/**
+	 * The text of the constructors a library's class declares, as
+	 * {@code Constructor.linedAll} reads it: an entry each, {@code flags parameters
+	 * exceptions} as {@link #jdkConstructors} writes a JDK class's -- the flags its
+	 * modifiers, its variable arity and its class's kind ({@link #describedConstructor}),
+	 * {@code a} where reflection runs none, the use of the arm of {@code %jdk-methods}
+	 * making an instance where its arm's makes one --, an inner class's instance around
+	 * it first among the types it takes. The types are placed before any use is made.
+	 */
+	private String ownConstructors(JavaClass declaration, Asked asked, Set<String> reached, Map<JavaType, LispVal> made,
+			List<LispVal> inits, List<LispVal> forms) {
+		if (declaration.isInterface) {
+			return "";
+		}
+		List<Method> declared = constructors(declaration);
+		List<String> typed = new ArrayList<>();
+		for (Method constructor : declared) {
+			List<JavaType> parameters = new ArrayList<>();
+			if (declaration.hasOuterInstance()) {
+				parameters.add(raw(Objects.requireNonNull(declaration.outer)));
+			}
+			parameters.addAll(constructor.parameters);
+			String places = ownPlaces(parameters, true, reached, made, inits, forms);
+			if (asked.exceptions() && !constructor.thrown.isEmpty()) {
+				places += " " + ownPlaces(constructor.thrown, true, reached, made, inits, forms);
+			}
+			typed.add(places);
+		}
+		int kind = (declaration.isAbstract ? 1 : 0) | (declaration.isEnum ? 2 : 0)
+				| (declaration.hasOuterInstance() ? 4 : 0);
+		StringBuilder text = new StringBuilder();
+		for (int index = 0; index < declared.size(); index++) {
+			Method constructor = declared.get(index);
+			boolean runs = runs(declaration, constructor);
+			int count = constructor.parameters.size() + (declaration.hasOuterInstance() ? 1 : 0);
+			String use = "";
+			if (runs && (kind & 3) == 0 && !declaration.isLocal && (count == 0 || asked.arguments())) {
+				LispVal maker = maker(declaration, constructor);
+				this.jdkArms.used = true;
+				use = "u" + this.jdkArms.number("m" + declaration.binaryName + ".<init>" + index, this.jdkArms.calls,
+						((LispCons) maker).toList().get(2));
+			}
+			text.append(text.isEmpty() ? "" : ";")
+				.append(constructorModifiers(declaration, constructor) | (constructor.varargs ? 0x80 : 0)
+						| ((kind & 1) != 0 ? CONSTRUCTOR_ABSTRACT : 0) | ((kind & 2) != 0 ? CONSTRUCTOR_ENUM : 0)
+						| ((kind & 4) != 0 ? CONSTRUCTOR_INNER : 0))
+				.append(runs ? "" : "a")
+				.append(use)
+				.append(' ')
+				.append(typed.get(index));
+		}
+		return text.toString();
+	}
+
+	/**
+	 * The places of types ({@link #jdkPlace}), each erased, joined by commas, {@code -}
+	 * for none; {@code -1} each unasked.
+	 */
+	private String ownPlaces(List<JavaType> types, boolean asked, Set<String> reached, Map<JavaType, LispVal> made,
+			List<LispVal> inits, List<LispVal> forms) {
+		if (types.isEmpty()) {
+			return "-";
+		}
+		StringBuilder places = new StringBuilder();
+		for (JavaType type : types) {
+			places.append(places.isEmpty() ? "" : ",")
+				.append(asked ? jdkPlace(this.types.erased(type), reached, made, inits, forms) : -1);
+		}
+		return places.toString();
 	}
 
 	/**
@@ -18400,7 +18802,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * flags and test, its constructors (the vector making them, or their text where
 	 * {@link #jdkConstructorsText}) and the public methods it gathers, each {@code null}
 	 * where the program asks no member of the kind. Where many classes are the JDK's, the
-	 * arms are lines of one text ({@link #jdkMembersText}).
+	 * arms are lines of one text ({@link #jdkMembersText}), a library's class's among
+	 * them ({@link #ownMembers}: where it stands in the place of the module).
 	 */
 	private record JdkMembers(@Nullable String methods, @Nullable String fields, String module, int flags, int test,
 			@Nullable List<LispVal> constructors, @Nullable String constructorText, @Nullable Gathered gathered) {
@@ -18553,16 +18956,17 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * The function answering the public members of a class of the program
-	 * ({@code getMethods()}): of the union of its public methods, those of the classes
-	 * above it and the methods of its interfaces that are not static, of each signature
-	 * the most specific -- one a class declares before an interface's, one below before
-	 * one above --, a method that another of the union overrides or implements as the
-	 * language decides it being of the same signature. A class of the JDK above it gives
-	 * the public methods the JDK's table gathers ({@link #jdkStandIn}); one the library
-	 * does not have names the vector's last element, the program's methods before it.
+	 * The public members of a class of the program ({@code getMethods()}), as the picks
+	 * of the lists of the classes declaring them ({@link Gathered#form}): of the union of
+	 * its public methods, those of the classes above it and the methods of its interfaces
+	 * that are not static, of each signature the most specific -- one a class declares
+	 * before an interface's, one below before one above --, a method that another of the
+	 * union overrides or implements as the language decides it being of the same
+	 * signature. A class of the JDK above it gives the public methods the JDK's table
+	 * gathers ({@link #jdkStandIn}); one the library does not have names the vector's
+	 * last element, the program's methods before it.
 	 */
-	private LispVal publicMethods(JavaClass declaration, Asked asked, Set<String> reached, Map<JavaType, LispVal> made,
+	private Gathered publicMethods(JavaClass declaration, Asked asked, Set<String> reached, Map<JavaType, LispVal> made,
 			List<LispVal> inits, List<LispVal> forms) {
 		List<Method> union = new ArrayList<>();
 		gather(declaration, true, union, new HashSet<>());
@@ -18605,7 +19009,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			gathered.pick(place, declaredMethodList(owner).indexOf(method));
 		}
-		return gathered.form();
+		return gathered;
 	}
 
 	/**

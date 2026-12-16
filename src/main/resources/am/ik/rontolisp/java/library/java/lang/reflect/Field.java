@@ -82,10 +82,44 @@ public final class Field extends AccessibleObject implements Member {
         return null;
     }
 
+    // the field of a name a class declares, from the fields it lists (Class's members0); null
+    // where it declares none
+    static Field named(String name, Object[] declared) {
+        for (Object each : declared) {
+            Field field = (Field) each;
+            if (field.name.equals(name)) {
+                return field;
+            }
+        }
+        return null;
+    }
+
     private static Field jdk(Class<?> declaring, String[] words, Object[] types, String module, int classFlags,
             int test) {
         return new Field(declaring, words[0], type(types, words[2]), flags(words[1], classFlags), "", module,
                 reads0(test, use(words[1])));
+    }
+
+    // the fields of a class on its line of the lowering's text of the classes' members: of a
+    // class of the JDK as jdkAll reads them; of a library's class (AccessibleObject.owned),
+    // none of which the compiled program reads by reflection, each with the package and the
+    // top-level class its line tells and no function reading it
+    static Object[] linedAll(Class<?> declaring, String text, Object[] types, String module, int classFlags,
+            int test) {
+        if (!owned(module)) {
+            return jdkAll(declaring, text, types, module, classFlags, test);
+        }
+        String packageName = ownPackage(declaring);
+        String topLevel = ownTopLevel(declaring, module);
+        int absent = (classFlags & VISIBLE) | ABSENT;
+        String[] entries = text.isEmpty() ? new String[0] : text.split(";");
+        Object[] made = new Object[entries.length];
+        for (int index = 0; index < made.length; index++) {
+            String[] words = entries[index].split(" ");
+            made[index] = new Field(declaring, words[0], type(types, words[2]), flags(words[1], absent), packageName,
+                    topLevel, null);
+        }
+        return made;
     }
 
     // a field the lowering can tell a class declares, of a class whose members are not

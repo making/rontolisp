@@ -648,6 +648,14 @@ final class JavaClasses {
 	int memberKinds;
 
 	/**
+	 * The binary names of the library's classes, none of whose members runs, that answer
+	 * their members by a line of the text of the classes' members
+	 * ({@code JavaLowering.ownMembers}): a lookup of a member of one by a name reads the
+	 * list its line makes. Only added to, so that a pass lowered again for it keeps it.
+	 */
+	final Set<String> ownLined = new HashSet<>();
+
+	/**
 	 * The members of {@code Class} that are natives lowered where the program calls them
 	 * ({@code getModifiers}, {@code newInstance}), which no method body reaches: the
 	 * functions over the class objects they ask are made as for a member reached.

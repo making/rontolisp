@@ -1802,11 +1802,9 @@ Nobody read GraalVM's or OpenJDK's sources
   2,567,829 (-203,367 / -55,923: the reflection tables -122,099 of code, data -59,382), the
   README's twelve requests answered as before; Jackson's entries alone (`JsonMapper`, its
   `Builder`, `JsonFactory` and the classes above them, `ObjectMapper` and `MapperBuilder`
-  some 50,000 characters of IR each) -94,446 / -27,831. Of `%class-members`' 609 arms of a
-  library's class, 253 answer members none of which runs (681,161 of its 2,465,328
-  characters of IR), each an arm of code where a JDK class's is a line of a text; of those
-  no entry names, the public methods are 53%. What would take them, each with its cost:
-  `.todo/o40-jackson-s-bytes-in-the-spring-boot-worker.md`.
+  some 50,000 characters of IR each) -94,446 / -27,831. Those answering members none of
+  which runs are lines of the texts since: "A library's class none of whose members runs is
+  a line too" below.
 - **Lookups through a helper** (2026-12-12, `forwardsLookup`, `passesLookup`,
   `JavaClasses.forwardedLookups`): a static or private method whose member lookup takes the
   class, the name and the types from its parameters, none assigned
@@ -2317,6 +2315,35 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   four backends: 70 private and 70 package-private nested classes made by
   `getDeclaredConstructor().newInstance()` from their nest and from another top-level class
   of the package.
+- **A library's class none of whose members runs is a line too** (`ownLineable`,
+  `ownMembers`; `Method.linedAll`, `Field.linedAll`, `Constructor.linedAll`,
+  `AccessibleObject.owned`): a class reachability metadata declares, or one above such a
+  class, whose every method and field is absent (no entry declares it) and whose methods the
+  front end has every one of answers `%class-members` by a line of the members text, where
+  16 such classes or more (`OWN_LINES`) and 64 lines in all are made. The JDK's line, but: in
+  the module's place `~` and, where its top-level class is not itself, the length of the head
+  of its name that is (its package the name up to its last '.'); in the flags' its visibility
+  alone, empty or `0`; its members' absence unwritten (the reader adds `ABSENT`); its
+  constructor of no parameter made through a number of `%jdk-methods` where the JDK's
+  constructors are texts. Each `Method`, `Field` and `Constructor` is its arm's, the invoker
+  `null` as before. Its lookups by a name read the list its line makes (`Method.named`,
+  `Field.named`; `JavaClasses.ownLined`, only added to, so that the pass lowered again for it
+  keeps it), and its generic signature, its members' included, is its line of the generic text
+  (`ownGenericLine`; a method's type variable `T`, one of another declaration keeps the arm).
+  Its annotations are still arms. Below 16 the three readers (3.8 KB of wasm unoptimized, 0.9
+  KB at `--optimize=closed`) cost more than the arms (some 370 B a class unoptimized):
+  `examples/java/spring-di`'s six stayed arms, the module byte-identical. Measured 2026-12-16:
+  the Spring Boot Worker 7,454,444 / 2,506,836 -> 7,190,915 / 2,450,550 (395 classes; the
+  tables' code 825 -> 479 KB, `%class-generic` 152 -> 17 KB; the members text +121 KB, 55 KB
+  of it names), `rest-controller`'s 2,982,780 / 1,062,254 -> 2,962,196 / 1,057,773,
+  `hello-mvcfn-spring`'s 2,477,733 / 892,668 -> 2,464,638 / 888,328; every other Java example
+  and Worker byte-identical but where the refusal's words above moved it (`guestbook` +25 B,
+  `logging` +49, `mustache` +51, `reflection` +41, the shiori +43, spring-di +7, the uploads
+  Worker -29). Pinned by
+  `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (L17's `lib.Shelf`)
+  and java-spec `a-program-uses-a-library-read-as-source-from-its-source-path` (`geo.Shelf`,
+  `geo.Stand`, `geo.Shelf$Slot`: the members, their generic signatures, the lookups, a nest's
+  private constructor, a package-private one refused; the five legs pass with `OWN_LINES` 1).
 - **A table's arms of one body are one arm** (2026-12-02, `JavaLowering.merged`): in a
   table of 64 arms or more, each but the last testing kinds, an arm answering what the
   table answers past its arms is left out, and the arms of one body of 24 characters or

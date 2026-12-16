@@ -247,6 +247,28 @@ public class AccessibleObject implements AnnotatedElement {
         return JDK | (line.charAt(0) == '+' ? VISIBLE : 0);
     }
 
+    // whether a class's line of the lowering's text of the classes' members is a library's
+    // class's, not one of the JDK's: in the place of a module (which begins with no '~'),
+    // "~", then, where its top-level class is not the class itself, the length of the head
+    // of the class's name that is (ownTopLevel); its package is the class's name up to its
+    // last '.' (ownPackage). Its flags are VISIBLE alone, where its class can be named
+    // outside its package (the JDK's public class's where they are left out); none of its
+    // methods and fields runs, which ABSENT, left out of their entries, says
+    static boolean owned(String module) {
+        return module.charAt(0) == '~';
+    }
+
+    static String ownPackage(Class<?> declaring) {
+        String name = declaring.getName();
+        int dot = name.lastIndexOf('.');
+        return dot < 0 ? "" : name.substring(0, dot);
+    }
+
+    static String ownTopLevel(Class<?> declaring, String where) {
+        String name = declaring.getName();
+        return where.length() == 1 ? name : name.substring(0, Integer.parseInt(where.substring(1)));
+    }
+
     static String[] entries(String line) {
         String members = line.substring(line.indexOf('|') + 1);
         return members.isEmpty() ? new String[0] : members.split(";");

@@ -105,6 +105,28 @@ public final class Method extends Executable {
         return made;
     }
 
+    // the methods of a class on its line of the lowering's text of the classes' members: of
+    // a class of the JDK as jdkAll reads them; of a library's class (AccessibleObject.owned),
+    // none of which the compiled program calls by reflection, each with the package and the
+    // top-level class its line tells and no function calling it
+    static Object[] linedAll(Class<?> declaring, String text, Object[] types, String module, int classFlags,
+            int test) {
+        if (!owned(module)) {
+            return jdkAll(declaring, text, types, module, classFlags, test);
+        }
+        String packageName = ownPackage(declaring);
+        String topLevel = ownTopLevel(declaring, module);
+        int absent = (classFlags & VISIBLE) | ABSENT;
+        String[] entries = text.isEmpty() ? new String[0] : text.split(";");
+        Object[] made = new Object[entries.length];
+        for (int index = 0; index < made.length; index++) {
+            String[] words = entries[index].split(" ");
+            made[index] = found(declaring, words[0], index, type(types, words[2]), types(types, words[3]),
+                    types(types, word(words, 4)), flags(words[1], absent), packageName, topLevel, null);
+        }
+        return made;
+    }
+
     // the method of no parameter of a name a class of the JDK declares, from its line of the
     // lowering's text of the methods of none (AccessibleObject.described), an entry each:
     // "name flags returned place [exceptions]"; null where it declares none of the name. A
@@ -124,6 +146,19 @@ public final class Method extends Executable {
                 int index = Integer.parseInt(words[3]);
                 return found(declaring, name, index, type(types, words[2]), null, types(types, word(words, 4)),
                         flags(words[1], classFlags(line)), "", module(line), calls0(test(line), use(words[1])));
+            }
+        }
+        return null;
+    }
+
+    // the method of no parameter of a name a class declares, from the methods it lists
+    // (Class's members0): the first of the name, as the lowering's arms of a class's names
+    // find it; null where it declares none
+    static Method named(String name, Object[] declared) {
+        for (Object each : declared) {
+            Method method = (Method) each;
+            if (method.name.equals(name) && method.found.parameterTypes.length == 0) {
+                return method;
             }
         }
         return null;
