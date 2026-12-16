@@ -31192,7 +31192,8 @@ standalone:
   # a string switch's two switches, a try with a finally (javac's ranges, one a handler
   # starts in), bridges to a narrower answer and to a generic parameter, a static final
   # set by a branch, a slot read before it is incremented, the long, double and array
-  # instructions.
+  # instructions. A class whose name holds a member class's, a $ further (CGLIB's proxy of
+  # a nested class), is found by its name beside the member's class file.
   - name: a-class-no-source-declares-is-read-from-its-class-file
     file: app/Main.java
     classFiles: true
@@ -31237,9 +31238,26 @@ standalone:
               catch (IllegalStateException ex) {
                   System.out.println(ex.getMessage());
               }
+              try {
+                  System.out.println(Class.forName("gen.Made$Part$$Proxy").getDeclaredConstructor().newInstance());
+              }
+              catch (ReflectiveOperationException ex) {
+                  System.out.println(ex);
+              }
           }
       }
     library:
+      gen/Made$Part$$Proxy.java: |
+        package gen;
+
+        public class Made$Part$$Proxy {
+
+            @Override
+            public String toString() {
+                return "a class beside a member's";
+            }
+
+        }
       gen/Base.java: |
         package gen;
 
@@ -31265,6 +31283,10 @@ standalone:
         // of the subset takes (a generator's shapes), each a value across a branch, a constructor
         // computing its superclass's argument, a string switch, a try with a finally, bridges
         public class Made extends Base implements Supplier<String>, Comparable<Made>, Runnable {
+
+            // gen/Made$Part.class, beside gen/Made$Part$$Proxy.class
+            public static class Part {
+            }
 
             public static final int LIMIT = 3;
 
@@ -31430,6 +31452,7 @@ standalone:
       2 2 true
       true false other other
       failed other
+      a class beside a member's
   # java.math: a BigInteger is the host's integer held in a field, a BigDecimal one of
   # those and a scale. The arithmetic of both, the bits, the digits in a radix and the
   # bytes; a sum of money rounded, a list sorted and summed, equals against compareTo;

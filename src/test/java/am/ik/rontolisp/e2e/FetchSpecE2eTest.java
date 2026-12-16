@@ -691,10 +691,12 @@ class FetchSpecE2eTest {
 	 * application, Spring Boot's own processor, as {@code spring-boot-maven-plugin}'s
 	 * {@code process-aot} runs it. The generated sources, resources and classes (CGLIB's
 	 * of a proxied configuration, which no source declares) go on a rontolisp leg's
-	 * source path; the classes javac makes of the sources, and those the engine made,
-	 * ahead of the {@code jdk-aot} leg's class path.
+	 * source path, and so do the program's classes, as the plugin's
+	 * {@code target/classes} holds them (a member class's file beside a generated class
+	 * named after it a {@code $} further); the classes javac makes of the sources, and
+	 * those the engine made, ahead of the {@code jdk-aot} leg's class path.
 	 */
-	record Aot(Path sources, Path resources, Path classes, Path generatedClasses) {
+	record Aot(Path sources, Path resources, Path classes, Path generatedClasses, Path programClasses) {
 
 		/** The program of the plugin's {@code process-aot} goal, in this checkout. */
 		static final Path DRIVER = Path.of("rontolisp-maven-plugin", "src", "main", "resources", "am", "ik",
@@ -724,7 +726,7 @@ class FetchSpecE2eTest {
 			exec(dir, compile);
 			String classPath = programClasses + ((libraryPath != null) ? java.io.File.pathSeparator + libraryPath : "");
 			Aot aot = new Aot(dir.resolve("sources"), dir.resolve("resources"),
-					Files.createDirectories(dir.resolve("classes")), dir.resolve("generated-classes"));
+					Files.createDirectories(dir.resolve("classes")), dir.resolve("generated-classes"), programClasses);
 			String main = program.file().substring(0, program.file().lastIndexOf('.')).replace('/', '.');
 			String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
 			String springBoot = libraries.springBoot();
@@ -762,12 +764,12 @@ class FetchSpecE2eTest {
 		}
 
 		/**
-		 * A rontolisp leg's options: the generated sources, metadata and classes on its
-		 * source path.
+		 * A rontolisp leg's options: the program's classes, the generated sources,
+		 * metadata and classes on its source path.
 		 */
 		List<String> options(List<String> options) {
-			String roots = this.sources + java.io.File.pathSeparator + this.resources + java.io.File.pathSeparator
-					+ this.generatedClasses;
+			String roots = this.programClasses + java.io.File.pathSeparator + this.sources + java.io.File.pathSeparator
+					+ this.resources + java.io.File.pathSeparator + this.generatedClasses;
 			List<String> with = new ArrayList<>(options);
 			int at = with.indexOf("--java-source-path");
 			if (at < 0) {

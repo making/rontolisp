@@ -1,6 +1,6 @@
-// Found by WebMvcApplication's component scan alone (Application's context names its beans
-// one by one): whether WebConfig's @Bean method, called again, answers the converter bean
-// Spring MVC was given -- what the proxy of a @Configuration is for.
+// Found by Application's component scan: whether WebConfig's @Bean method, called again,
+// answers the converter bean Spring MVC was given -- what the proxy of a @Configuration is
+// for.
 package com.example;
 
 import am.ik.json.spring.TinyJsonHttpMessageConverter;

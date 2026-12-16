@@ -1,4 +1,4 @@
-// Found by WebMvcApplication's component scan: one endpoint calling each of
+// Found by Application's component scan: one endpoint calling each of
 // WebConfig's class-based AOP proxies -- a scoped proxy, a @Lazy injection and an
 // advised ProxyFactoryBean -- whose answers show the proxy rather than its target.
 package com.example;
