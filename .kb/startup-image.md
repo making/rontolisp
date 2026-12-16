@@ -169,6 +169,51 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   Worker: 2,477 of those pieces (115,989 characters) out, 7,809,362 / 2,644,806 -> 7,682,129
   / 2,619,357. Pinned by `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
   (`"rare"`, the constant of a function the fold drops).
+- **A value names a string from the string named before, and the objects named most by
+  their places** (2026-12-16, `writeBytes`, `%startup-far`). The strings are made ahead of
+  every other object (`order`), so with one cursor a string named between two objects was
+  two jumps back and forth, three bytes each past 2,047 objects: of
+  `spring-boot-webmvc`'s 209,353 references (421,969 B), 105,311 name a string. A
+  TAG_CONSTANT number past the five constants is one of up to 16 hot objects (their
+  indices head the bytes), past those a string by a cursor of its own. The bytes are
+  written once without, counting the references, then for 0, 4, 8, 12 and 16 hot objects,
+  the smallest kept (16 there: the own text of the slices alone was named 6,630 times).
+  With it, an instance's cells are written up to the last that is not nil (`%obj-new` left
+  the rest nil: 25,792 nils), and a simple vector ending in two nils or more is kind 15, its
+  elements up to the last that is not nil by their count (a map's table of empty buckets:
+  25,996 nils in 1,628 vectors). Measured first by re-encoding the decoded image (a script,
+  not kept): the cursor alone -26,458 B, the hot objects alone -53,556, both
+  -79,919; reordering the objects breadth first with the strings among them -8,399 and
+  worse with the cursor, not taken. `spring-boot-webmvc`'s image 908,797 -> 778,798 B; with
+  the structures below its Worker 7,691,044 / 2,623,752 -> 7,551,159 / 2,538,009, its
+  twelve README requests answering as before.
+  **Trap: what reads them is code of every module that has them** (there: the far part
+  461 B -- `%startup-far` 198, the hot indices read 228 --, kind 15's clauses 450, the value
+  reader inlined into each loop): written always, three small Workers grew (hello-blobstore
+  +780 B, hello-servlet +475, hello-session +11). So each is the writer's choice against
+  what its part of the decoder costs (`FAR_DECODER`, `SHORT_VECTOR_DECODER`, 480 B): kind
+  15 where the vectors' nils past their counts are more, the far codes where their bytes
+  are smaller by more. A `(case far ..)` of the decoder is no case where the module runs:
+  `held` puts the forms of the clause chosen in its place, or none (a top-level
+  `defvar` and `defun` among them), so a module without the far codes holds the decoder's
+  forms it held before. The other Workers of an image, raw / gzip -9: `rest-controller`
+  3,045,749 / 1,092,816 -> 3,001,883 / 1,068,066, `hello-mvcfn-spring` 2,527,943 / 914,777
+  -> 2,492,016 / 896,065, the five of the servlet container (hello-servlet, hello-session,
+  hello-mvcfn and uploads one-source, hello-blobstore) 4 to 1,068 B smaller by the trimmed
+  instances and the structures left out, neither part of the decoder paying there. Deployed
+  (2026-12-16, `mvn package` of each pom, wrangler 4.173.1): `rest-controller` 2,937.41 KiB
+  / gzip 1,060.16, `hello-mvcfn-spring` 2,439.48 / 886.74, `/` 200 and `/nope` 404 from
+  the public addresses.
+- **A structure of the Java program no kept form names is left out**
+  (`withoutUnnamedStructures`, 2026-12-16): no form spells its tag, name, constructor,
+  predicate or an accessor, and no kept structure includes it, so no instance of it can be
+  made or tested (the makers spell the tags of those the heap holds; a wasm `%obj-new`
+  takes a quoted tag only). A wasm module lays out every structure its program defines,
+  named or not (instance-syntax.md, "Bake-ALL"): some 125 B of data each, its tag's and
+  slots' names among them. `spring-boot-webmvc` 85 of 6,057 (Spring's ASM writer, the
+  objenesis instantiators of other platforms): -10,799 / -5,573 B. The 410 that no image
+  holds and no kept code makes are still named by the tests and dispatches over their
+  classes, which a rewrite of those would have to drop first (some 50 KB).
 - **Kinds**: cons, simple vector, vector with a fill pointer, literal / copied / joined / part
   string, string with a fill pointer or adjustable, instance of a `defstruct` (`%startup-new`
   makes the K-th tag's with `(%obj-new 'tag)`, an `if` over halves ending in
@@ -817,7 +862,10 @@ neither dropped, no entry of a map compared, the constructor asked of a class ob
 handler alone asks for that class's alone, what reading back a write through one of nine
 arrays of one place leads to kept; the lowest long and the text of an object of a
 class with no `toString` among what the heap holds; a literal no code spells a piece of the
-decoder's text; `intern()`'s table without the constant of a function the fold drops; a start-up reading the clock frozen with the build's time; declined:
+decoder's text; `intern()`'s table without the constant of a function the fold drops; the
+bytes naming hot objects (an array of one gate in each element), a map's table as kind 15, the
+structure of a class only a dropped function makes left out; a start-up reading the clock
+frozen with the build's time; declined:
 one drawing entropy, one making an unseeded `Random`, one that does not end; the module of a
 program whose heap outweighs its code byte for byte the one of its start-up left, the first
 program's smaller than that, and the smaller stored kept whatever it deflates to.

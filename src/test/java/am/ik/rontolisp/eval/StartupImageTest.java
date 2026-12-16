@@ -116,6 +116,16 @@ class StartupImageTest {
 
 			    static final Gate SHUT = new Gate(false);
 
+			    static final Object[] PAIRS = new Object[600];
+
+			    static final Map<Integer, String> SPARSE = new HashMap<>(1024);
+
+			    static final class Spare {
+
+			        final String name = "spare";
+
+			    }
+
 			    interface Mark {
 
 			        String name();
@@ -226,7 +236,7 @@ class StartupImageTest {
 			    }
 
 			    static String unnamed() {
-			        return "unnamed";
+			        return new Spare().name;
 			    }
 
 			    static String through() {
@@ -248,6 +258,12 @@ class StartupImageTest {
 			        Point point = new Point(3, 4);
 			        MADE.add(() -> greeting + " " + point + " " + Shade.DARK.code);
 			        identity = System.identityHashCode(KEYS[0]);
+			        for (int i = 0; i < PAIRS.length; i += 2) {
+			            PAIRS[i] = "pair" + i;
+			            PAIRS[i + 1] = i % 4 == 0 ? OPEN : SHUT;
+			        }
+			        SPARSE.put(1, "one");
+			        SPARSE.put(2, "two");
 			        BUFFER.append('!');
 			        started = true;
 			        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -263,7 +279,7 @@ class StartupImageTest {
 			            catch (IllegalStateException e) {
 			                risk = rare();
 			            }
-			            out.append(OPEN.pass()).append(risk);
+			            out.append(OPEN.pass()).append(PAIRS[598]).append(SPARSE.get(2)).append(risk);
 			            out.append(named("open") ? "named" : unnamed()).append(named("shut") ? unnamed() : "");
 			            Object[] copy = LENT.clone();
 			            out.append(((Mark) copy[0]).name());
@@ -372,6 +388,16 @@ class StartupImageTest {
 			.singleElement(STRING)
 			.contains("'BIT", "'SINGLE-FLOAT")
 			.doesNotContain("DOUBLE-FLOAT");
+		// an array of strings between gates names the strings by a cursor of their own
+		// and the gates as hot objects, worth the decoder's part reading them; a map's
+		// table of empty buckets at its end is filled up to its last entry; the structure
+		// of a class only a dropped function makes is not laid out, a kept one's is
+		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%STARTUP-FAR "));
+		assertThat(forms).filteredOn(form -> form.startsWith("(DEFUN RONTOLISP::%STARTUP-FILL "))
+			.singleElement(STRING)
+			.contains("(15 (DOTIMES");
+		assertThat(forms).anyMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Gate|"))
+			.noneMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Spare|"));
 		StartupImage.Run started = new StartupImage.Run(program.features());
 		assertThat(started.evaluate(program.forms(), entry(program.forms()))).isNull();
 		StartupImage.Run made = new StartupImage.Run(program.features());
