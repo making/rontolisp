@@ -2341,7 +2341,8 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   2,477,733 / 892,732 -> 2,477,782 / 892,747, rest-controller Worker 2,982,780 / 1,062,324 ->
   2,982,829 / 1,062,331, spring-boot-webmvc Worker 7,440,995 / 2,504,693 -> 7,452,858 /
   2,508,309 (+11,863 / +3,616: the reachable auto-proxy infrastructure lowers the AOP proxy
-  factories past the two checks). Other programs measured byte-identical.
+  factories past the two checks; what keeps them reached: [startup-image.md](startup-image.md),
+  "What keeps the AOP proxy factories reached"). Other programs measured byte-identical.
 - **Pinned by** java-spec `a-class-no-source-declares-is-read-from-its-class-file` (`classFiles`:
   a library javac compiled, its class files on every leg but the JDK's: values across branches,
   a constructor computing its superclass's argument, a string switch, a `finally`, both kinds of
