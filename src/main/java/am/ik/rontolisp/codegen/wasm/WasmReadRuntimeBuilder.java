@@ -346,11 +346,13 @@ final class WasmReadRuntimeBuilder {
 	}
 
 	private static void br(WasmWriter w, int depth) {
-		w.write(Instruction.BR, depth);
+		w.write(Instruction.BR);
+		w.writeUnsignedLeb128(depth);
 	}
 
 	private static void brIf(WasmWriter w, int depth) {
-		w.write(Instruction.BR_IF, depth);
+		w.write(Instruction.BR_IF);
+		w.writeUnsignedLeb128(depth);
 	}
 
 	private static void call(WasmWriter w, int func) {

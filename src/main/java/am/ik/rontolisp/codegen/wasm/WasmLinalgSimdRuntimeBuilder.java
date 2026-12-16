@@ -3542,7 +3542,8 @@ final class WasmLinalgSimdRuntimeBuilder {
 		farrayRank(w, idxLocal);
 		i32Const(w, 1);
 		w.write(Instruction.I32_NE);
-		w.write(Instruction.BR_IF, declineDepth);
+		w.write(Instruction.BR_IF);
+		w.writeUnsignedLeb128(declineDepth);
 		farrayCount(w, idxLocal);
 		set(w, m);
 		farrayField(w, idxLocal, 1);
@@ -4635,7 +4636,8 @@ final class WasmLinalgSimdRuntimeBuilder {
 		i32Const(w, 1);
 		w.write(Instruction.I32_NE);
 		w.write(Instruction.I32_AND);
-		w.write(Instruction.BR_IF, declineDepth); // incompatible -> the declined exit
+		w.write(Instruction.BR_IF);
+		w.writeUnsignedLeb128(declineDepth); // incompatible -> the declined exit
 		get(w, dxaLocal);
 		get(w, dxbLocal);
 		get(w, dxaLocal);
@@ -4653,7 +4655,8 @@ final class WasmLinalgSimdRuntimeBuilder {
 		w.write(Instruction.F64_CONST);
 		w.writeF64(2147483000.0);
 		w.write(Instruction.F64_GT);
-		w.write(Instruction.BR_IF, declineDepth); // output too large -> decline
+		w.write(Instruction.BR_IF);
+		w.writeUnsignedLeb128(declineDepth); // output too large -> decline
 		closeCountLoop(w, kLocal);
 	}
 
@@ -4844,7 +4847,8 @@ final class WasmLinalgSimdRuntimeBuilder {
 	/** {@code if (!cond) br depth} -- the declined exit. */
 	private static void brIfFalse(WasmWriter w, int depth) {
 		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.BR_IF, depth);
+		w.write(Instruction.BR_IF);
+		w.writeUnsignedLeb128(depth);
 	}
 
 	/** Pushes the rank (the length of the dims bucket array). */

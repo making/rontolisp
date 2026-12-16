@@ -203,7 +203,8 @@ final class WasmNlxCompiler {
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // try_table
 		// Normal completion: the body value is on the stack; deliver it to $done.
-		ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - doneDepth);
+		ctx.writer.write(Instruction.BR);
+		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // block $h -- the payload cons is on the stack
 		ctx.writer.write(Instruction.SET_LOCAL);
@@ -246,7 +247,8 @@ final class WasmNlxCompiler {
 		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		ctx.wasmCtrlDepth++;
 		emitConsField(ctx, payloadSlot, 1);
-		ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - doneDepth);
+		ctx.writer.write(Instruction.BR);
+		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // if
 		if (eqTags) {

@@ -3095,11 +3095,13 @@ final class WasmBigIntRuntimeBuilder {
 		}
 
 		void brIf(int depth) {
-			this.w.write(Instruction.BR_IF, depth);
+			this.w.write(Instruction.BR_IF);
+			this.w.writeUnsignedLeb128(depth);
 		}
 
 		void br(int depth) {
-			this.w.write(Instruction.BR, depth);
+			this.w.write(Instruction.BR);
+			this.w.writeUnsignedLeb128(depth);
 		}
 
 		void ifVoid() {

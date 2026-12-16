@@ -3665,6 +3665,9 @@ class WasmLispCompilerIntegrationTest {
 				""";
 		assertThat(compileNoGcAndInvoke(OptimizeLevel.NONE, fact, "fact", "5")).isEqualTo("120");
 		assertThat(compileNoGcAndInvoke(OptimizeLevel.NONE, fact, "fact", "10")).isEqualTo("3628800");
+		// an exit crossing more than 127 labels (namedBlockReturnFrom)
+		String deep = deepExits(70, false) + "(rontolisp:wasm-export 'deep :params '(:long) :returns :long)";
+		assertThat(compileNoGcAndInvoke(OptimizeLevel.NONE, deep, "deep", "68")).isEqualTo("68");
 	}
 
 	@Test
@@ -9476,6 +9479,37 @@ class WasmLispCompilerIntegrationTest {
 				(print (block nil (return 7) 9))
 				(print (block direct (return-from direct 42) 9))
 				""")).isEqualTo("400\n7\n42");
+		// An exit crossing more than 127 labels: its label is a LEB128 of two bytes. As
+		// one byte, the label read the instruction after it as its continuation. An
+		// await's statement adds its resume guard's block, so an async function passes
+		// 127 at fewer blocks: a CGLIB FastClass's invoke, 47 cases in a try, did.
+		String deep = deepExits(70, false) + "(print (list (deep 0) (deep 35) (deep 68) (deep 69)))";
+		assertThat(compileAndRun(deep)).isEqualTo("(0 35 68 -1)");
+		assertThat(compileAndRunComponent(deep + deepExits(70, true) + """
+				(print (list (rontolisp:await (deep-async 0)) (rontolisp:await (deep-async 46))
+				             (rontolisp:await (deep-async 69))))
+				""")).isEqualTo("(0 35 68 -1)\n(0 46 -1)");
+	}
+
+	/**
+	 * {@code deep}, whose {@code if} chain exits each of {@code blocks} nested blocks,
+	 * each block's continuation answering its index (-1 past the last); {@code async}:
+	 * {@code deep-async}, the same in a {@code handler-case} of an async function whose
+	 * every continuation awaits.
+	 */
+	private static String deepExits(int blocks, boolean async) {
+		StringBuilder chain = new StringBuilder("(return-from b" + (blocks - 1) + " nil)");
+		for (int k = blocks - 2; k >= 0; k--) {
+			chain.insert(0, "(if (= i " + k + ") (return-from b" + k + " nil) ").append(')');
+		}
+		String body = "(block b0 " + chain + ")";
+		for (int k = 1; k < blocks; k++) {
+			body = "(block b" + k + " " + body
+					+ (async ? " (return-from deep-async (rontolisp:await (echo " + (k - 1) + "))))"
+							: " (return-from out " + (k - 1) + "))");
+		}
+		return async ? "(rontolisp:async-defun echo (x) x)\n(rontolisp:async-defun deep-async (i) (handler-case " + body
+				+ " (error (e) e)) -1)\n" : "(defun deep (i) (block out " + body + " -1))\n";
 	}
 
 	@Test

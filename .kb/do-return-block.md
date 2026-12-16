@@ -16,6 +16,20 @@ requires it, so a `return` mid-expression **discards** the abandoned expression'
 `Ctx.wasmCtrlDepth - marker` (bumped only by `if` +1, `while` +2), which discards excess
 operands for free.
 
+**A branch's label is a LEB128 u32** (one byte below 128, two below 16,384), written by
+`writeUnsignedLeb128` after the opcode on every wasm backend, `--no-gc`'s included.
+`WasmWriter.write(Object...)` writes an `Integer` as its low byte, so `write(Instruction.BR,
+depth)` was right below 128 only: an exit crossing 128 open labels or more left a byte the
+decoder read with the next instruction as one LEB (`WasmCodeModel: unterminated block`, a
+branch past the stack, a carried-locals claim off; `--no-gc` wrote a module wasmtime refuses).
+An async resume reaches 128 sooner -- each statement holding an await adds its guard's
+`block` -- so a CGLIB `FastClass`'s `invoke`, 47 cases in a `try`, did (2026-12-16). Fixed at
+every site (29); a module whose labels stay below 128 is the same bytes (the ci-spec corpus
+on Preview 1, component and `size`, the size report's 18 rows). Pinned by
+`WasmLispCompilerIntegrationTest#namedBlockReturnFrom` (70 nested blocks: Preview 1, and an
+async `handler-case` on the component) and
+`#noGcModuleRunsWithoutWasmGcAndMatchesTheInterpreter`.
+
 ## `block`/`return-from` on the INTERPRETER is LEXICAL, like the compile path
 - A block body runs in its own `Environment` marked with the block name
   (`Environment.installBlock(name, owner)`); **the scope's OWNER is the block's identity**:

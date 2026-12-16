@@ -5035,7 +5035,8 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.I32_AND);
 		i32(w, 0x80);
 		w.write(Instruction.I32_NE);
-		w.write(Instruction.BR_IF, depth);
+		w.write(Instruction.BR_IF);
+		w.writeUnsignedLeb128(depth);
 		w.write(Instruction.END);
 	}
 

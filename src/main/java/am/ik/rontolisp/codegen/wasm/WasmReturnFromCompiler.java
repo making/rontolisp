@@ -105,12 +105,14 @@ final class WasmReturnFromCompiler {
 				selector(targetDepth, ctx);
 				ctx.writer.write(Instruction.SET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(scope.selectorSlot());
-				ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - scope.namedTrampolineDepth());
+				ctx.writer.write(Instruction.BR);
+				ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - scope.namedTrampolineDepth());
 				return;
 			}
 			WasmUnwindProtectCompiler.compileCleanups(scope.cleanupForms(), ctx);
 		}
-		ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - target.depth());
+		ctx.writer.write(Instruction.BR);
+		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - target.depth());
 	}
 
 	/**

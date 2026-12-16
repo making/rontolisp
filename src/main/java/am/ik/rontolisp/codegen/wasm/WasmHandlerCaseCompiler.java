@@ -177,7 +177,8 @@ final class WasmHandlerCaseCompiler {
 		}
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(resultSlot);
-		ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - doneDepth);
+		ctx.writer.write(Instruction.BR);
+		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // block $h
 		// Landing pad: the payload cons is on the stack. Stash it, pop the kept locals
@@ -200,7 +201,8 @@ final class WasmHandlerCaseCompiler {
 				compileClauseBody(errorClauses.get(0), condSlot, resultSlot, ctx);
 				ctx.writer.write(Instruction.GET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(resultSlot);
-				ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - doneDepth);
+				ctx.writer.write(Instruction.BR);
+				ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 			}
 			closeLanding(ctx, blockExitDepth >= 0, needTrampoline, depthDecForm, continueDepth);
 			return;
@@ -238,7 +240,8 @@ final class WasmHandlerCaseCompiler {
 				compileClauseBody(clauseParts, condSlot, resultSlot, ctx);
 				ctx.writer.write(Instruction.GET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(resultSlot);
-				ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - doneDepth);
+				ctx.writer.write(Instruction.BR);
+				ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 				ctx.wasmCtrlDepth--;
 				ctx.writer.write(Instruction.END);
 			}
@@ -276,7 +279,8 @@ final class WasmHandlerCaseCompiler {
 			// Return landing: the escaped return's value is on the stack; restore the
 			// handler depth and continue the exit toward the target %block.
 			WasmUnwindProtectCompiler.compileCleanups(List.of(depthDecForm), ctx);
-			ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - continueDepth);
+			ctx.writer.write(Instruction.BR);
+			ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - continueDepth);
 		}
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // block $done
@@ -338,7 +342,8 @@ final class WasmHandlerCaseCompiler {
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // try_table
 		// Normal completion: the body's value is on the stack.
-		ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - doneDepth);
+		ctx.writer.write(Instruction.BR);
+		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // block $h
 		// Landing pad: stash the payload, pop the kept locals back, pass on a payload

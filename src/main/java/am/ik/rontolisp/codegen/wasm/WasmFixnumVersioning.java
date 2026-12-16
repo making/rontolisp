@@ -302,7 +302,8 @@ final class WasmFixnumVersioning {
 			w.write(Instruction.BR_IF, 1);
 		}
 		compileArm(plan.thenForm(), ctx, position);
-		w.write(Instruction.BR, test != null ? 2 : 1);
+		w.write(Instruction.BR);
+		w.writeUnsignedLeb128(test != null ? 2 : 1);
 		ctx.locals = savedLocals;
 		ctx.rawLocals = savedRawLocals;
 		ctx.declaredArrays = savedDeclaredArrays;
