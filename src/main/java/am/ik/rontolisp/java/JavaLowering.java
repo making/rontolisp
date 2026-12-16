@@ -1879,7 +1879,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * the library, or of a library the program uses from its source path.
 	 */
 	private boolean isPartial(JavaClass declaration) {
-		return !declaration.intrinsic && declaration.source != null && declaration.source.partial();
+		return !declaration.intrinsic
+				&& (declaration.annotationValueOnly || declaration.source != null && declaration.source.partial());
 	}
 
 	/**
@@ -7260,6 +7261,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaClass found = this.classes.find(name, this.currentClass, this.unit, expression.pos());
 		if (found != null) {
 			this.classes.accessible(found, this.unit, expression.pos());
+			this.classes.used(found);
 		}
 		else if (this.classes.namesPlatformClass(name, this.currentClass, this.unit, expression.pos())) {
 			throw JavaClasses.missing(this.unit.source(), expression.pos(), "the class " + name, name);
@@ -13382,7 +13384,20 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** {@code Name.class} as a value. */
 	private Typed classLiteral(JavaSyntax.ClassLiteral literal) {
-		JavaType named = literalType(literal);
+		boolean annotationValue = this.classes.annotationValueSource(this.currentClass.topLevel())
+				&& (this.reaching == null || !this.reaching.name.equals("annotationType"));
+		if (annotationValue) {
+			this.classes.annotationValueLiteral(true);
+		}
+		JavaType named;
+		try {
+			named = literalType(literal);
+		}
+		finally {
+			if (annotationValue) {
+				this.classes.annotationValueLiteral(false);
+			}
+		}
 		return new Typed(classValue(named), classType(boxOf(named)));
 	}
 
@@ -20793,8 +20808,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * the metadata declares them ({@link #runs}).
 	 */
 	private boolean reflected(JavaClass declaration) {
-		return programClass(declaration) || this.classes.proxies.membered.contains(declaration)
-				|| this.classes.fromClassFile(declaration) || declaredLibraryClass(declaration) != null;
+		return !declaration.annotationValueOnly
+				&& (programClass(declaration) || this.classes.proxies.membered.contains(declaration)
+						|| this.classes.fromClassFile(declaration) || declaredLibraryClass(declaration) != null);
 	}
 
 	/**
@@ -20823,6 +20839,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * compiled program only as the program calls it, which reflection does not add to.
 	 */
 	private boolean runs(JavaClass declaration, Method member) {
+		if (declaration.annotationValueOnly) {
+			return false;
+		}
 		JavaReachabilityMetadata.Declared declared = declaredLibraryClass(declaration);
 		if (declared == null || this.classes.fromClassFile(declaration)) {
 			return true;
@@ -20853,6 +20872,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * Whether reflection reads and writes a field of a class whose members it answers.
 	 */
 	private boolean runs(JavaClass declaration, Field field) {
+		if (declaration.annotationValueOnly) {
+			return false;
+		}
 		JavaReachabilityMetadata.Declared declared = declaredLibraryClass(declaration);
 		return declared == null || this.classes.fromClassFile(declaration)
 				|| declared.declaresField(field.name, (fieldModifiers(declaration, field) & 1) != 0);
@@ -21227,8 +21249,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		if ((reached.contains("isInstance") || reached.contains("cast"))
 				&& !(testsByClass() && type instanceof ClassType named && structuresOnly(named))) {
 			// a primitive type and a class holding no value have no instance
-			boolean held = type instanceof ArrayType
-					|| type instanceof ClassType named && (!named.declaration().intrinsic
+			boolean held = type instanceof ArrayType || type instanceof ClassType named
+					&& !named.declaration().annotationValueOnly && (!named.declaration().intrinsic
 							|| named.equals(this.objectType) || JavaIntrinsics.predicate(named.declaration()) != null);
 			test = list(cl("lambda"), list(RECEIVER),
 					held ? instanceTest(RECEIVER, this.objectType, type, 0, "instanceof") : NIL);

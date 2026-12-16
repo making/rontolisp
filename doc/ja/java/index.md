@@ -572,8 +572,9 @@ class GreeterRuntimeHints implements RuntimeHintsRegistrar {
 [`examples/java/spring-boot-runtime-hints`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-runtime-hints)
 はそのような Spring Boot のアプリケーションです。リクエストから計算した名前でクラスを探して挨拶し、
 インタプリタ、JVM、コンポーネントで JDK と同じ応答を返します。`@ImportRuntimeHints` はプログラムが保持する
-アノテーションなので、モジュールにはレジストラと、レジストラが呼ぶヒントの API が入ります（この例のコンポーネントで
-15 KB）。代わりに `META-INF/spring/aot.factories` でレジストラを列挙すると
+アノテーションで、プログラムのコードはそこに書かれたレジストラをほかに名指しません。モジュールが持つのはその
+レジストラのクラスオブジェクトだけで、レジストラのメンバーや、それが呼ぶヒントの API は入りません。代わりに
+`META-INF/spring/aot.factories` でレジストラを列挙すると
 （`org.springframework.aot.hint.RuntimeHintsRegistrar=com.example.GreeterRuntimeHints`）、モジュールには何も
 加わりません。プログラムがそれを名指さないからです。AOT エンジンが処理しないプログラム（コンテキストを自分で作る
 main）は、メタデータを `reachability-metadata.json` に置きます。

@@ -1180,6 +1180,7 @@ final class JavaClasses {
 				String name = packageName + "." + simple;
 				declareGenerated(name, simple, JavaAnnotations.header(unit, List.of()) + "public final class " + simple
 						+ " {\n" + members + "}\n");
+				this.annotationValueSources.add(name);
 				found.put(packageName, new PackageAnnotations(name, count));
 			}
 		});
@@ -2881,6 +2882,7 @@ final class JavaClasses {
 		JavaClass found = find(name, context, unit, pos);
 		if (found != null) {
 			accessible(found, unit, pos);
+			used(found);
 			return found;
 		}
 		String qualified = unit.imports().get(name) == null && JAVA_LANG.contains(name) ? "java.lang." + name
@@ -3050,6 +3052,9 @@ final class JavaClasses {
 			// has
 			this.declaringLibrary++;
 		}
+		boolean annotationValue = !dependency && this.annotationValueDepth > 0;
+		int depth = this.annotationValueDepth;
+		this.annotationValueDepth = 0;
 		try {
 			CompilationUnit tree = JavaParser.parse(found.text(), found.path(), simpleName);
 			if (!java.util.Objects.equals(tree.packageName(), dot < 0 ? null : name.substring(0, dot))
@@ -3075,8 +3080,17 @@ final class JavaClasses {
 			}
 			this.localScope = scope;
 			this.methodParameters = parameters;
+			this.annotationValueDepth = depth;
 		}
-		return this.classes.get(name);
+		JavaClass loaded = this.classes.get(name);
+		if (annotationValue) {
+			for (JavaClass declared : all()) {
+				if (declared.source == source) {
+					declared.annotationValueOnly = true;
+				}
+			}
+		}
+		return loaded;
 	}
 
 	/**
@@ -4661,6 +4675,53 @@ final class JavaClasses {
 	private final Map<JavaClass, String> fullAnnotationClasses = new IdentityHashMap<>();
 
 	/**
+	 * The generated classes holding annotation element expressions (the annotations of a
+	 * declaration, their defaults, a package's): a class one of them names as a class
+	 * literal is named by an annotation value.
+	 */
+	private final Set<String> annotationValueSources = new HashSet<>();
+
+	/**
+	 * How many annotation element class literals are being resolved
+	 * ({@link JavaLowering}).
+	 */
+	private int annotationValueDepth;
+
+	/**
+	 * Whether a top-level class is generated source holding annotation element
+	 * expressions.
+	 */
+	boolean annotationValueSource(JavaClass topLevel) {
+		return this.annotationValueSources.contains(topLevel.name);
+	}
+
+	/** Enters or leaves the lowering of an annotation element's class literal. */
+	void annotationValueLiteral(boolean entering) {
+		this.annotationValueDepth += entering ? 1 : -1;
+	}
+
+	/**
+	 * Notes that the program names a class where it runs (not as an annotation value's
+	 * class literal): a class named only by an annotation value until now is lowered
+	 * whole from the next pass.
+	 */
+	void used(JavaClass declaration) {
+		if (this.annotationValueDepth > 0) {
+			return;
+		}
+		boolean changed = false;
+		for (JavaClass type = declaration; type != null; type = type.outer) {
+			if (type.annotationValueOnly) {
+				type.annotationValueOnly = false;
+				changed = true;
+			}
+		}
+		if (changed) {
+			changed();
+		}
+	}
+
+	/**
 	 * Whether the program's own code reads an annotation of a class by its type
 	 * ({@code getAnnotation}, {@code getDeclaredAnnotation}): what an annotation answers
 	 * of {@code equals}, {@code hashCode} and {@code toString} is then made in full.
@@ -4724,6 +4785,7 @@ final class JavaClasses {
 		}
 		declareGenerated(name, simple, JavaAnnotations.header(unit, enclosing(declaration.outer))
 				+ "public final class " + simple + " {\n" + members + "}\n");
+		this.annotationValueSources.add(name);
 		return name;
 	}
 
@@ -4776,6 +4838,7 @@ final class JavaClasses {
 		}
 		declareGenerated(name, simple, JavaAnnotations.header(unit, enclosing(declaration)) + "public final class "
 				+ simple + " {\n" + members + "}\n");
+		this.annotationValueSources.add(name);
 		return name;
 	}
 
@@ -5037,6 +5100,7 @@ final class JavaClasses {
 		// a default is written in the type's body, where its members are in scope
 		declareGenerated(name, simple, JavaAnnotations.header(unit, enclosing(type)) + "public final class " + simple
 				+ " {\n" + members + "}\n");
+		this.annotationValueSources.add(name);
 		return name;
 	}
 
@@ -5070,6 +5134,7 @@ final class JavaClasses {
 				JavaAnnotations.textOrder(defaulted, List.of()), full);
 		declareGenerated(name, simple, JavaAnnotations.header(unit, enclosing(type)) + "public final"
 				+ implementation.substring(implementation.indexOf(" class ")));
+		this.annotationValueSources.add(name);
 		return name;
 	}
 

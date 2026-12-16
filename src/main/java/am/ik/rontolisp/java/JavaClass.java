@@ -471,6 +471,13 @@ final class JavaClass {
 	 */
 	boolean held;
 
+	/**
+	 * Whether nothing of the program names the class but an annotation element's class
+	 * literal ({@code JavaClasses#annotationValueOnly}): its class object is made for the
+	 * annotation, but its members are lowered only if something else reaches it.
+	 */
+	boolean annotationValueOnly;
+
 	/** The type parameters it declares. */
 	final List<TypeParameter> typeParameters = new ArrayList<>();
 

@@ -565,8 +565,9 @@ class GreeterRuntimeHints implements RuntimeHintsRegistrar {
 [`examples/java/spring-boot-runtime-hints`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-runtime-hints)
 is such a Spring Boot application: it greets with a class it finds by a name computed from
 the request, and answers as the JDK does on the interpreter, the JVM and the component.
-`@ImportRuntimeHints` is an annotation the program keeps, so the module carries the registrar
-and the hint API it calls: 15 KB of that example's component. A registrar
+`@ImportRuntimeHints` is an annotation the program keeps, and no code of the program names
+the registrar it carries anywhere else: the module keeps the registrar's class object, not
+its members or the hint API it calls. A registrar
 `META-INF/spring/aot.factories` lists instead
 (`org.springframework.aot.hint.RuntimeHintsRegistrar=com.example.GreeterRuntimeHints`) adds
 nothing to the module, which never names it. A program no AOT engine processes, a main that
