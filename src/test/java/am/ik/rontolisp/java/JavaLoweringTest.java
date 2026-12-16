@@ -1959,8 +1959,8 @@ class JavaLoweringTest {
 			JavaLowering.lower(JavaParser.parse(source, file, name), source, file, beside, null, false, null, true,
 					census -> found.put(name, census));
 		}
-		assertThat(found.keySet()).containsExactly("Dies", "Groups", "Handing", "Hooks", "IdleWorkers", "Launch",
-				"MainDies", "Monitors", "Sharing", "Timed", "Turns", "Waits");
+		assertThat(found.keySet()).containsExactly("Dies", "Groups", "Handing", "Hooks", "IdleWorkers", "Initialized",
+				"Launch", "Made", "MainDies", "Monitors", "Reflected", "Sharing", "Timed", "Turns", "Waits");
 		found.forEach((name, census) -> {
 			assertThat(census.resumable().size() * 4).as(name).isLessThan(census.functions());
 			if (name.equals("Turns")) {

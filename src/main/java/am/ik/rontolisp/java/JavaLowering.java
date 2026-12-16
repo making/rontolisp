@@ -6410,6 +6410,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public LispVal memberCall(LispVal funcall) {
+		this.resumable.members.add(funcall);
+		return funcall;
+	}
+
+	@Override
 	public LispVal holding(Invocation call, JavaEmitter member) {
 		Typed receiver = Objects.requireNonNull(call.receiver());
 		if (!this.classes.monitors) {
@@ -15584,7 +15590,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				// a constructor made of arguments: no function takes any where no call
 				// gives them
 				return reflectsArguments() || this.session != null
-						? madeCall(call("funcall", call.argument(0), call.argument(1))) : NIL;
+						? memberCall(call("funcall", call.argument(0), call.argument(1))) : NIL;
 			case 40:
 				asks("generic0");
 				return list(CLASS_GENERIC, call.argument(0), call.argument(1), call.argument(2), call.argument(3));

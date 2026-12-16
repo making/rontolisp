@@ -44804,6 +44804,144 @@ standalone:
       false true
       true
       false true
+  # A method, a constructor and a field read the run time calls by reflection wait
+  # as the methods they are called through do: a thread suspended there is resumed, and
+  # a test of whether a value is one the member can be used on answers at once.
+  - name: a-method-invoked-reflectively-waits-where-threads-take-turns
+    file: Reflected.java
+    source: |
+      import java.lang.reflect.Method;
+
+      public class Reflected {
+
+          static final Object LOCK = new Object();
+
+          public static String waited(String s) throws InterruptedException {
+              synchronized (LOCK) {
+                  LOCK.wait(1);
+              }
+              return s;
+          }
+
+          public static void main(String[] args) throws Exception {
+              Thread other = new Thread(() -> {
+              });
+              other.start();
+              Method method = Reflected.class.getMethod("waited", String.class);
+              System.out.println(method.invoke(null, "waited"));
+              other.join();
+              Method wait = Object.class.getMethod("wait", long.class);
+              synchronized (LOCK) {
+                  wait.invoke(LOCK, 1L);
+              }
+              System.out.println("object awaited");
+          }
+
+      }
+    stdout: |
+      waited
+      object awaited
+  - name: a-constructor-called-reflectively-waits-where-threads-take-turns
+    file: Made.java
+    source: |
+      import java.lang.reflect.Constructor;
+
+      public class Made {
+
+          static final Object LOCK = new Object();
+
+          final String name;
+
+          public Made() throws InterruptedException {
+              synchronized (LOCK) {
+                  LOCK.wait(1);
+              }
+              this.name = "none";
+          }
+
+          public Made(String name) throws InterruptedException {
+              synchronized (LOCK) {
+                  LOCK.wait(1);
+              }
+              this.name = name;
+          }
+
+          public static void main(String[] args) throws Exception {
+              Thread other = new Thread(() -> {
+              });
+              other.start();
+              Constructor<Made> none = Made.class.getConstructor();
+              Constructor<Made> named = Made.class.getConstructor(String.class);
+              System.out.println(none.newInstance().name + " " + named.newInstance("made").name);
+              other.join();
+          }
+
+      }
+    stdout: |
+      none made
+  - name: a-field-read-reflectively-waits-for-a-class-another-thread-initializes
+    file: Initialized.java
+    source: |
+      import java.lang.reflect.Field;
+
+      public class Initialized {
+
+          static final Object LOCK = new Object();
+
+          static volatile boolean entered;
+          static volatile boolean itIsRead;
+          static volatile boolean go;
+
+          static class Holder {
+              static String value;
+              static {
+                  entered = true;
+                  while (!go) {
+                      try {
+                          Thread.sleep(1);
+                      }
+                      catch (InterruptedException e) {
+                      }
+                  }
+                  value = "ready";
+              }
+          }
+
+          static class Starter implements Runnable {
+              public void run() {
+                  System.out.println("other " + Holder.value);
+              }
+          }
+
+          public static void main(String[] args) throws Exception {
+              Field field = Holder.class.getDeclaredField("value");
+              Thread other = new Thread(new Starter());
+              other.start();
+              while (!entered) {
+                  Thread.sleep(1);
+              }
+              Thread signaller = new Thread(() -> {
+                  while (!itIsRead) {
+                      try {
+                          Thread.sleep(1);
+                      }
+                      catch (InterruptedException e) {
+                      }
+                  }
+                  go = true;
+              });
+              signaller.start();
+              itIsRead = true;
+              String value = (String) field.get(null);
+              other.join();
+              signaller.join();
+              System.out.println("field " + value);
+          }
+
+      }
+    stdout: |
+      other ready
+      field ready
 refused:
   scaffold: |
     class Refused {

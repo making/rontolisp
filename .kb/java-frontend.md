@@ -9316,6 +9316,19 @@ all wait is refused by name with the status 1, never gone on from.**
   `JavaSpecE2eTest#aProgramWhoseThreadsAllWaitIsRefusedWhereThreadsTakeTurns` (the two wasm
   legs), `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the host's forms,
   then the resumable ones) and `#theThreadsOfTheCorpusHoldNoMonitorWhileTheyAreSuspended`.
+- **A member's function called reflectively runs where it awaits** (2026-12-16, o32): the
+  `funcall` of `AccessibleObject.use0`, `write0`, `Constructor.make0`, `make1` reaches the
+  member functions the lowering wrote (`%v`, `%a`; `%a` or none for a maker; `%bv`, `%ba`
+  for a member of the JDK's) and awaits a resumable one, which is then an `async-lambda`;
+  `test0` stays a made call and answers at once. They are known by their parameters, not by
+  identity: `placed()`'s `byKind` copies the class-object tables after the lowering, making
+  those lambdas anew. `Method.invoked` therefore becomes resumable in any program that
+  reflects and takes turns (its call of `%jdk-methods` may suspend): the shiori Preview 1
+  1,849,874 -> 1,865,089 B raw, 523,799 -> 526,282 gzip -9; the guestbook, mvcfn, yavi
+  (both), spring-di and the closed Workers (one thread, no `JavaResumable`) unchanged.
+  Pinned by standalone java-spec `a-method-invoked-reflectively-waits-where-threads-take-turns`,
+  `a-constructor-called-reflectively-waits-where-threads-take-turns` and
+  `a-field-read-reflectively-waits-for-a-class-another-thread-initializes`.
 - **Trap: what the lowering tells the analysis of a form is keyed by the form's identity**
   (`JavaResumable.Facts`: a lambda's interface, the interface a `funcall` goes through, a
   lock), so a rewrite of the lowered forms that runs before `JavaResumable.rewrite` tells the

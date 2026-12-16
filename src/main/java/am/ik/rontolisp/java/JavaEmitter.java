@@ -195,10 +195,17 @@ interface JavaEmitter {
 
 		/**
 		 * A {@code funcall} of a function the lowering made for the run time -- a class
-		 * object's test, its constants, a constructor, a reflected member --, told so: it
-		 * reaches none of the program's lambdas.
+		 * object's test, its constants --, told so: it reaches none of the program's
+		 * lambdas.
 		 */
 		LispVal madeCall(LispVal funcall);
+
+		/**
+		 * A {@code funcall} of a member's function the lowering wrote (an invoker, a
+		 * reader, a maker): told so, it reaches the member functions handed to it where
+		 * one is resumable.
+		 */
+		LispVal memberCall(LispVal funcall);
 
 		/**
 		 * A member's form run holding its receiver's monitor, the receiver and the

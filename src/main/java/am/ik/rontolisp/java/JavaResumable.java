@@ -110,6 +110,12 @@ final class JavaResumable {
 		 */
 		final Set<LispVal> made = Collections.newSetFromMap(new IdentityHashMap<>());
 
+		/**
+		 * The {@code funcall}s of a member's function the lowering wrote (an invoker, a
+		 * reader, a maker): they reach the member functions the lowering made for them.
+		 */
+		final Set<LispVal> members = Collections.newSetFromMap(new IdentityHashMap<>());
+
 		/** A monitor's entry to what is known of its lock. */
 		final Map<LispVal, Lock> locks = new IdentityHashMap<>();
 
@@ -173,6 +179,13 @@ final class JavaResumable {
 				if (anew != null) {
 					this.made.remove(call);
 					this.made.add(anew);
+				}
+			}
+			for (LispVal call : List.copyOf(this.members)) {
+				LispVal anew = rewritten.get(call);
+				if (anew != null) {
+					this.members.remove(call);
+					this.members.add(anew);
 				}
 			}
 		}
@@ -2103,6 +2116,33 @@ final class JavaResumable {
 	}
 
 	/**
+	 * Whether a function the lowering wrote for the run time is a member's function (an
+	 * invoker, a reader, a maker): it takes the arguments the funcall gives, named as the
+	 * lowering writes them ({@code %v} and {@code %a}, the {@code %bv} and {@code %ba} of
+	 * a member of the JDK's). A member's function is known by its parameters since the
+	 * tables over the class objects are rewritten after the lowering, making its form
+	 * anew.
+	 */
+	private static boolean memberFunction(Node node, LispVal funcall) {
+		int given = elements(funcall).size() - 2;
+		if (node.parameters.size() != given) {
+			return false;
+		}
+		if (given == 0) {
+			return true;
+		}
+		if (given == 1) {
+			return node.parameters.get(0).equals("%a");
+		}
+		if (given == 2) {
+			String first = node.parameters.get(0);
+			String second = node.parameters.get(1);
+			return first.equals("%v") && second.equals("%a") || first.equals("%bv") && second.equals("%ba");
+		}
+		return false;
+	}
+
+	/**
 	 * The lambdas a call through a function value reaches: of the ones the value may be,
 	 * the ones made for the interface it is called through.
 	 */
@@ -2110,10 +2150,20 @@ final class JavaResumable {
 		if (this.facts.made.contains(funcall)) {
 			return List.of();
 		}
+		boolean member = this.facts.members.contains(funcall);
 		Called through = this.facts.calls.get(funcall);
 		List<Node> reached = new ArrayList<>();
 		for (Node node : value.any ? this.nodes : value.lambdas) {
-			if (!node.lambda || node.target == null) {
+			if (!node.lambda) {
+				continue;
+			}
+			if (node.target == null) {
+				// a function the lowering wrote for the run time: reached only by a
+				// member's funcall, and awaited there
+				if (member && memberFunction(node, funcall)) {
+					node.awaited = true;
+					reached.add(node);
+				}
 				continue;
 			}
 			if (through == null || (through.exact() ? node.target == through.receiver()
