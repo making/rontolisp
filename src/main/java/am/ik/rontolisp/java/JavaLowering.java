@@ -8651,7 +8651,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * other condition.
 	 */
 	private @Nullable Boolean instanceCondition(Expression condition) {
+		if (!mentionsInstanceField(condition)) {
+			return null;
+		}
 		return instanceConditionOperand(condition) instanceof Boolean answer ? answer : null;
+	}
+
+	/** Whether a condition reads an instance field through {@code this}. */
+	private boolean mentionsInstanceField(Expression expression) {
+		if (this.staticContext) {
+			return false;
+		}
+		return switch (expression) {
+			case Name name -> variable(name.identifier(), 0, true) instanceof FieldRef read && !read.field().isStatic
+					&& THIS.equals(read.object());
+			case Select select when select.target() instanceof This ->
+				field(this.currentClass, select.name()) instanceof Field read && !read.isStatic;
+			case Unary unary -> mentionsInstanceField(unary.operand());
+			case Binary binary -> mentionsInstanceField(binary.left()) || mentionsInstanceField(binary.right());
+			default -> false;
+		};
 	}
 
 	private Object instanceConditionOperand(Expression expression) {
