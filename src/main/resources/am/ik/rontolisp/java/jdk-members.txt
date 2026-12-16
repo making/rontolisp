@@ -3098,6 +3098,34 @@ m 1025 uncaughtException void java.lang.Thread,java.lang.Throwable -
 C java.lang.ThreadDeath 1 java.base java.lang.Error -
 A @java.lang.Deprecated(forRemoval=true, since="20")
 k 1 - -
+C java.lang.ThreadGroup 1 java.base java.lang.Object java.lang.Thread$UncaughtExceptionHandler
+m 1 activeCount int - -
+m 1 activeGroupCount int - -
+m 17 checkAccess void - -
+A @java.lang.Deprecated(forRemoval=true, since="17")
+m 17 destroy void - -
+A @java.lang.Deprecated(forRemoval=true, since="16")
+m 1 enumerate int [Ljava.lang.Thread; -
+m 1 enumerate int [Ljava.lang.Thread;,boolean -
+m 1 enumerate int [Ljava.lang.ThreadGroup; -
+m 1 enumerate int [Ljava.lang.ThreadGroup;,boolean -
+m 17 getMaxPriority int - -
+m 17 getName java.lang.String - -
+m 17 getParent java.lang.ThreadGroup - -
+m 17 interrupt void - -
+m 17 isDaemon boolean - -
+A @java.lang.Deprecated(forRemoval=true, since="16")
+m 1 isDestroyed boolean - -
+A @java.lang.Deprecated(forRemoval=true, since="16")
+m 1 list void - -
+m 17 parentOf boolean java.lang.ThreadGroup -
+m 17 setDaemon void boolean -
+A @java.lang.Deprecated(forRemoval=true, since="16")
+m 17 setMaxPriority void int -
+m 1 toString java.lang.String - -
+m 1 uncaughtException void java.lang.Thread,java.lang.Throwable -
+k 1 java.lang.String -
+k 1 java.lang.ThreadGroup,java.lang.String -
 C java.lang.ThreadLocal 1 java.base java.lang.Object -
 G <T:Ljava/lang/Object;>Ljava/lang/Object;
 m 1 get java.lang.Object - -
@@ -16860,7 +16888,6 @@ N java.lang.ModuleLayer 17 java.base
 N java.lang.Process 1025 java.base
 N java.lang.Runtime$Version 25 java.base
 N java.lang.System$Logger 1545 java.base
-N java.lang.ThreadGroup 1 java.base
 N java.lang.TypeNotPresentException 1 java.base
 N java.lang.constant.ClassDesc 1537 java.base
 N java.lang.constant.DynamicConstantDesc 1025 java.base

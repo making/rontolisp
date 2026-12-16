@@ -276,11 +276,26 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The same in a program that throws objects: one is reported by its toString(), which
 ;; is its condition's report.
+#-rontolisp-java-groups
 (defun rontolisp::%java-uncaught-thrown-line (condition text)
   (if (and condition (typep condition 'rontolisp::%java-throwable))
       (progn
         (finish-output)
         (%string-concat "Exception in thread \"main\" " text))
+      (rontolisp::%java-uncaught-line condition text)))
+
+;; Where the program names a thread's group, a handler the main thread has takes what it
+;; left uncaught instead: nothing is written here, and a JDK's status 1 follows.
+#+rontolisp-java-groups
+(defun rontolisp::%java-uncaught-thrown-line (condition text)
+  (if (and condition (typep condition 'rontolisp::%java-throwable))
+      (progn
+        (finish-output)
+        (if (rontolisp::%java-dispatch-main condition)
+            (progn
+              (finish-output *error-output*)
+              (%host-exit 1))
+            (%string-concat "Exception in thread \"main\" " text)))
       (rontolisp::%java-uncaught-line condition text)))
 
 ;; What a session's step left uncaught, signalled again as one line naming the
@@ -3695,6 +3710,45 @@ Caused by: " (%substring line 27 (length line)))
 
 (defvar rontolisp::%java-guard (rontolisp:make-mutex))
 
+#+rontolisp-java-groups
+(progn
+  ;; The group of a thread, by its carrier: a Java ThreadGroup object, an eq table read
+  ;; and written one at a time as %java-monitors is. A program that names no group has
+  ;; none.
+  (defvar rontolisp::%java-thread-groups nil)
+
+  (defun rontolisp::%java-thread-group (carrier)
+    (rontolisp:mutex-acquire rontolisp::%java-guard)
+    (let ((group
+           (if rontolisp::%java-thread-groups
+               (gethash carrier rontolisp::%java-thread-groups)
+               nil)))
+      (rontolisp:mutex-release rontolisp::%java-guard)
+      group))
+
+  (defun rontolisp::%java-thread-group-set (carrier group)
+    (rontolisp:mutex-acquire rontolisp::%java-guard)
+    (if (null rontolisp::%java-thread-groups)
+        (setq rontolisp::%java-thread-groups (make-hash-table :test 'eq)))
+    (setf (gethash carrier rontolisp::%java-thread-groups) group)
+    (rontolisp:mutex-release rontolisp::%java-guard)
+    nil)
+
+  ;; What the main thread hands a thrown object it left uncaught to: a function a program
+  ;; that names a thread's group registers (Thread.registerDispatch0), calling the main
+  ;; thread's handler or its group's (.kb/java-frontend.md, "Threads").
+  (defvar rontolisp::%java-main-dispatcher nil)
+
+  (defun rontolisp::%java-register-dispatcher (dispatcher)
+    (setq rontolisp::%java-main-dispatcher dispatcher)
+    nil)
+
+  ;; Whether a handler took what the main thread left uncaught.
+  (defun rontolisp::%java-dispatch-main (condition)
+    (let ((thrown (rontolisp::%java-thrown condition))
+          (dispatcher rontolisp::%java-main-dispatcher))
+      (if (and thrown dispatcher) (funcall dispatcher thrown) nil))))
+
 ;; The status System.exit was given on some thread, and the carrier of the thread the
 ;; program started on. Where the host ends the process at the call nothing reads them;
 ;; the interpreter's exit ends the thread it is called on, so the thread the program
@@ -4703,6 +4757,16 @@ Caused by: " (%substring line 27 (length line)))
         (funcall trace thrown)
         (rontolisp::%java-thrown-text condition))))
 
+;; What the main thread left uncaught: a handler or group that takes it writes it; only
+;; a condition no handler took is written here, as a JDK writes it but the frames.
+#+rontolisp-java-groups
+(defun rontolisp::%java-report-main (condition trace)
+  (if (rontolisp::%java-dispatch-main condition)
+      nil
+      (%warn
+       (%string-concat "Exception in thread \"main\" "
+                       (rontolisp::%java-traced-text condition trace)))))
+
 ;; The entry of a program that starts threads: what MAIN leaves uncaught is what a JDK
 ;; writes of it but the frames (TRACE), the thread the program started on ends (FINISH,
 ;; on its Thread object when the program asked for one), the threads that are no
@@ -4714,6 +4778,8 @@ Caused by: " (%substring line 27 (length line)))
     (handler-case (funcall main)
       (error (condition)
         (finish-output)
+        #+rontolisp-java-groups (rontolisp::%java-report-main condition trace)
+        #-rontolisp-java-groups
         (%warn
          (%string-concat "Exception in thread \"main\" "
                          (rontolisp::%java-traced-text condition trace)))
@@ -4736,6 +4802,8 @@ Caused by: " (%substring line 27 (length line)))
     (handler-case (funcall main)
       (error (condition)
         (finish-output)
+        #+rontolisp-java-groups (rontolisp::%java-report-main condition trace)
+        #-rontolisp-java-groups
         (%warn
          (%string-concat "Exception in thread \"main\" "
                          (rontolisp::%java-traced-text condition trace)))
@@ -4760,6 +4828,9 @@ Caused by: " (%substring line 27 (length line)))
                     (handler-case (rontolisp:await (funcall main))
                       (error (condition)
                         (finish-output)
+                        #+rontolisp-java-groups
+                        (rontolisp::%java-report-main condition trace)
+                        #-rontolisp-java-groups
                         (%warn
                          (%string-concat "Exception in thread \"main\" "
                           (rontolisp::%java-traced-text condition trace)))
@@ -4791,6 +4862,8 @@ Caused by: " (%substring line 27 (length line)))
     (handler-case (funcall main)
       (error (condition)
         (finish-output)
+        #+rontolisp-java-groups (rontolisp::%java-report-main condition trace)
+        #-rontolisp-java-groups
         (%warn
          (%string-concat "Exception in thread \"main\" "
                          (rontolisp::%java-traced-text condition trace)))

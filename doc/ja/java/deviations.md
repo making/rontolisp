@@ -1093,8 +1093,7 @@ JDK のイテレータは返した要素そのものを取り除きます。
 **`wait` で通知を受けたスレッドの状態は、`WAITING` のままの場合があります。** ほかのスレッドが
 保持しているモニターに入るのを待っているスレッドに対して、`getState` は `BLOCKED` を返します。
 一方、`wait` で通知を受けてモニターを取り直そうとしているスレッドに対しては、モニターを
-取り直すまで `WAITING` または `TIMED_WAITING` を返すことがあります。未捕捉例外ハンドラーが呼ばれるのはプログラムが開始したスレッドだけで、
-`main` のスレッドでは呼ばれません。
+取り直すまで `WAITING` または `TIMED_WAITING` を返すことがあります。
 
 **フィールドアップデーターは、クラスリテラルと定数の名前から作ります。**
 `AtomicIntegerFieldUpdater.newUpdater(Node.class, "next")` は書かれた場所で読まれるので、
@@ -1644,8 +1643,7 @@ SLF4J を呼んだフレームが入ります。JDK では、`java.util.logging`
   [JDK のクラス](classes.md)にないもの（`VarHandle`、`MethodHandles` のコンビネーター、
   `findGetter` などフィールドのハンドル、`Lookup.in`）。
 - `long`、`float`、`double`、`boolean` に対する `switch`。
-- `java.util.concurrent` のうち、[使える JDK のクラス](classes.md)の表にないもの。スレッドグループも
-  拒否されます。
+- `java.util.concurrent` のうち、[使える JDK のクラス](classes.md)の表にないもの。
 - [使える JDK のクラス](classes.md)の表にない JDK のクラスとメンバー。リフレクション、
   [ファイル](#files)と[暦とタイムゾーン](#calendars-and-time-zones)に挙げたものなどです。
   `java.net` では、`URI`、`URL`、アドレス、[ソケット](#sockets)、

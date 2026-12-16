@@ -121,6 +121,36 @@ public class Thread implements Runnable {
         this(target, named(name), false, false);
     }
 
+    public Thread(ThreadGroup group, Runnable target) {
+        this(target);
+        if (groups()) {
+            this.joinGroup(group);
+        }
+    }
+
+    public Thread(ThreadGroup group, String name) {
+        this(name);
+        if (groups()) {
+            this.joinGroup(group);
+        }
+    }
+
+    public Thread(ThreadGroup group, Runnable target, String name) {
+        this(target, name);
+        if (groups()) {
+            this.joinGroup(group);
+        }
+    }
+
+    private void joinGroup(ThreadGroup group) {
+        if (group != null) {
+            groupSet0(this.carrier, group);
+            if (!this.virtual) {
+                this.priority = Math.min(this.priority, group.getMaxPriority());
+            }
+        }
+    }
+
     /**
      * A thread made by a program -- its name the next number's when none is given, a
      * daemon when the thread making it is one -- or the thread the program started on.
@@ -145,6 +175,20 @@ public class Thread implements Runnable {
             if (maker.inherited != null) {
                 this.inherited = maker.inherited.child();
             }
+        }
+        if (groups()) {
+            if (starting) {
+                groupSet0(this.carrier, ThreadGroup.mainGroup());
+            }
+            else if (virtual) {
+                groupSet0(this.carrier, ThreadGroup.virtualGroup());
+            }
+            else {
+                ThreadGroup inherited = currentThread().getThreadGroup();
+                groupSet0(this.carrier, inherited);
+                this.priority = Math.min(this.priority, inherited.getMaxPriority());
+            }
+            registerDispatch0();
         }
     }
 
@@ -212,6 +256,10 @@ public class Thread implements Runnable {
 
     /** What a started thread runs: called by the run time on the thread itself. */
     private static void body(Thread thread) {
+        if (groups()) {
+            groupedBody(thread);
+            return;
+        }
         Guarding guard = guarding;
         if (guard != null && (thread.handler != null || defaultHandler != null)) {
             guard.run(thread);
@@ -221,7 +269,59 @@ public class Thread implements Runnable {
         }
     }
 
+    /** A thread's end with groups: its handler, or its group's, takes what it threw. */
+    private static void groupedBody(Thread thread) {
+        try {
+            thread.run();
+        }
+        catch (Throwable thrown) {
+            UncaughtExceptionHandler handler = thread.getUncaughtExceptionHandler();
+            try {
+                if (handler != null) {
+                    handler.uncaughtException(thread, thrown);
+                }
+            }
+            catch (Throwable dropped) {
+                System.err.println();
+                System.err.println("Exception: " + dropped.getClass().getName()
+                        + " thrown from the UncaughtExceptionHandler in thread \"" + thread.name + "\"");
+            }
+        }
+    }
+
+    /** What the thread the program started on left uncaught, to its handler or group. */
+    private static boolean dispatchMain(Throwable thrown) {
+        Thread thread = currentThread();
+        UncaughtExceptionHandler handler = thread.getUncaughtExceptionHandler();
+        if (handler == null) {
+            return false;
+        }
+        try {
+            handler.uncaughtException(thread, thrown);
+        }
+        catch (Throwable dropped) {
+            System.err.println();
+            System.err.println("Exception: " + dropped.getClass().getName()
+                    + " thrown from the UncaughtExceptionHandler in thread \"" + thread.name + "\"");
+        }
+        return true;
+    }
+
+    public final ThreadGroup getThreadGroup() {
+        if (groups()) {
+            if (this.started && !this.alive) {
+                return null;
+            }
+            return groupOf0(this.carrier);
+        }
+        return null;
+    }
+
     public UncaughtExceptionHandler getUncaughtExceptionHandler() {
+        if (groups()) {
+            UncaughtExceptionHandler own = this.handler;
+            return own != null ? own : getThreadGroup();
+        }
         return this.handler;
     }
 
@@ -237,6 +337,9 @@ public class Thread implements Runnable {
     public static void setDefaultUncaughtExceptionHandler(UncaughtExceptionHandler handler) {
         defaultHandler = handler;
         guarding = new Guard();
+        if (groups()) {
+            registerDispatch0();
+        }
     }
 
     public State getState() {
@@ -442,7 +545,13 @@ public class Thread implements Runnable {
             throw new IllegalArgumentException();
         }
         if (!this.virtual) {
-            this.priority = priority;
+            if (groups()) {
+                ThreadGroup group = getThreadGroup();
+                this.priority = group == null ? priority : Math.min(priority, group.getMaxPriority());
+            }
+            else {
+                this.priority = priority;
+            }
         }
     }
 
@@ -455,6 +564,16 @@ public class Thread implements Runnable {
     }
 
     public String toString() {
+        if (groups()) {
+            if (this.virtual) {
+                String state = !this.started ? "/new" : !this.alive ? "/terminated" : "/runnable";
+                return "VirtualThread[#" + this.identifier + (this.name.isEmpty() ? "" : "," + this.name) + "]"
+                        + state;
+            }
+            ThreadGroup group = getThreadGroup();
+            return "Thread[#" + this.identifier + "," + this.name + "," + this.priority + ","
+                    + (group == null ? "" : group.getName()) + "]";
+        }
         return this.virtual ? "VirtualThread[#" + this.identifier + "," + this.name + "]"
                 : "Thread[#" + this.identifier + "," + this.name + "," + this.priority + ",main]";
     }
@@ -493,6 +612,15 @@ public class Thread implements Runnable {
     private static native Object carrier0(Thread thread);
 
     private static native Object adopt0(Thread thread);
+
+    /** Whether the program uses thread groups, answered where it is lowered. */
+    private static native boolean groups();
+
+    private static native ThreadGroup groupOf0(Object carrier);
+
+    private static native void groupSet0(Object carrier, ThreadGroup group);
+
+    private static native void registerDispatch0();
 
     private static native Thread current0();
 

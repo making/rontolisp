@@ -8977,6 +8977,50 @@ and a body suspended and resumed where the target has one stack (wasm, both targ
 the lowering makes the functions a thread can wait in resumable, and a program whose threads
 all wait is refused by name with the status 1, never gone on from.**
 
+- **Thread groups** (2026-12-16, probe `Groups` of o29): `java.lang.ThreadGroup` is library Java
+  source (constructors of a name or a parent and a name; `getName`, `getParent`,
+  `getMaxPriority`, `isDaemon`, `setDaemon`, `parentOf`, `setMaxPriority`, `uncaughtException`,
+  `toString`) over the run time's eq table `%java-thread-groups` keyed by carrier, so no
+  Thread field is added. Roots: `system` (parent null, max 10) <- `main`; `VirtualThreads` under
+  `system` for virtual threads; a child takes its parent's daemon flag and max priority; a
+  terminated thread's group is null (`Thread.toString` then ends `,<priority>,]`). Measured:
+  `new ThreadGroup(null, name)` is `NullPointerException: Cannot read field "maxPriority"
+  because "parent" is null` and `new ThreadGroup(null)` has name null; `setMaxPriority` outside
+  1..10 changes nothing, otherwise caps the group and every subgroup (raising a lower one too)
+  and threads made after take `min(maker priority, group max)`; `setPriority` caps likewise;
+  `ThreadGroup.uncaughtException` hands to the parent and a root's to the default handler else
+  writes the banner and trace.
+- **A thread's handler chain**: `Thread.getUncaughtExceptionHandler` is its own handler else
+  its group (null when dead). A started thread's body (`Thread.groupedBody`) gives a throw to
+  that handler; the main thread's throw is dispatched by `Thread.dispatchMain` (registered by
+  `Thread.registerDispatch0` as `%java-main-dispatcher`) so Spring Boot's
+  `SpringBootExceptionHandler` logs the failure once and exits 1, with no banner. On the
+  `%reporting-uncaught` path `%java-uncaught-thrown-line` dispatches and exits 1 itself.
+  The whole group mechanism is guarded by the `Thread.groups()` answered question
+  (`JavaIntrinsics.groups`: reached `Thread.getThreadGroup`, `get/setUncaughtExceptionHandler`,
+  `setDefaultUncaughtExceptionHandler`, or any `ThreadGroup` member) and java.lisp's group block
+  by the reader feature `rontolisp-java-groups`, which `JavaLibrary.process` adds only when the
+  IR names `%JAVA-REGISTER-DISPATCHER`: a program naming no group is byte-identical (trap:
+  calling `%java-report-main` from `%java-thread-main` unconditionally grew every thread program
+  61 B, yavi +131 B). Pins: standalone java-spec `thread-groups-are-queried-made-and-reported-through`
+  and `a-main-thread-s-handler-takes-what-it-leaves-uncaught`; `JavaLoweringTest` census list.
+  Sizes (2026-12-16, exec jar, old -> new): `examples/java/yavi/src/main/java/yavi/Member.java` 543,113 ->
+  543,113 (byte-identical), `T.java` (a thread started and joined) 85,978 -> 85,978;
+  `examples/java/spring-di` 3,664,287 -> 3,664,205 (-82: `jdk-members.txt` gained
+  `ThreadGroup`); Spring Boot example Worker (`--no-wasi --optimize=closed
+  --emit-worker-entry --startup-image`, o51 ex-base inputs) 7,682,189 -> 7,691,188 raw
+  (+8,999), 2,619,378 -> 2,623,982 gzip -9 (+4,604): Spring Boot's `SpringApplication` and
+  Spring's `CustomizableThreadCreator` name `ThreadGroup`, so the module carries the class,
+  the group runtime and the handler dispatch (warnings 532 -> 529). `examples/java/mvcfn`
+  622,240 -> 622,240 (identical); `examples/java/rest-controller` 11,004,149 ->
+  11,005,082 (+933): Spring's `SimpleAsyncTaskExecutor` reaches `CustomizableThreadCreator`
+  in its dependency source, whose `createThread` was a `NoSuchMethodError` stub and now
+  calls the new `Thread(ThreadGroup, Runnable, String)`, and the `ThreadGroup` class object
+  gains its members from `jdk-members.txt` (no group runtime is in the module). Spring Boot
+  failure with a port in use on the interpreter: old final line `NoSuchMethodError:
+  Thread.getThreadGroup() is not supported`, new: failure logged once, last stdout line the
+  JDK's `Action`, status 1.
+
 - **Where it sits.** `Thread` is Java source over `native` members, `java.lisp`'s "threads"
   section in three variants under the same names: the host's threads (`#-rontolisp-wasm`;
   `interrupt` a flag and a notify, no host interrupt), one stack with the program's own loop

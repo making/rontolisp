@@ -608,6 +608,19 @@ final class JavaIntrinsics {
 	 */
 	private static final String RUN_OVERRIDDEN = THREAD + ".overridden()";
 
+	/**
+	 * Whether the program uses a thread's group: it asks for one, or names a handler or a
+	 * method of {@code ThreadGroup}. What a thread is of its group -- its constructor,
+	 * its text, its priority's cap, the handler that takes what it left -- is lowered
+	 * only then ({@code .kb/java-frontend.md}, "Threads").
+	 */
+	private static final String GROUPS = THREAD + ".groups()";
+
+	/** The Thread members whose reach makes the answer to {@link #GROUPS} yes. */
+	private static final List<String> GROUP_ASKING = List.of(THREAD + ".getThreadGroup",
+			THREAD + ".getUncaughtExceptionHandler", THREAD + ".setUncaughtExceptionHandler",
+			THREAD + ".setDefaultUncaughtExceptionHandler");
+
 	private static final String ZONE_WANTED = ZONE_ID + ".wanted()";
 
 	private static final String LOCALE_WANTED = "java.util.Locale.wanted()";
@@ -739,7 +752,8 @@ final class JavaIntrinsics {
 	 */
 	static boolean watched(String member) {
 		return REACHES.containsValue(member) || member.equals(LOCALE_MADE) || ENDING.contains(member)
-				|| member.equals(ANNOTATIONS_LISTED) || member.equals(REST);
+				|| member.equals(ANNOTATIONS_LISTED) || member.equals(REST) || GROUP_ASKING.contains(member)
+				|| member.startsWith("java.lang.ThreadGroup.");
 	}
 
 	/**
@@ -758,6 +772,29 @@ final class JavaIntrinsics {
 	 */
 	private static boolean foreignLocales(JavaEmitter.Context lowering) {
 		return lowering.reaches(LOCALE_MADE) || lowering.reachesOutside(LOCALE_CONSTRUCTED);
+	}
+
+	/**
+	 * Whether the program uses a thread's group ({@link #GROUPS}).
+	 */
+	private static boolean groups(JavaEmitter.Context lowering) {
+		if (lowering.reaches("java.lang.ThreadGroup.<init>") || lowering.reaches("java.lang.ThreadGroup.getName")
+				|| lowering.reaches("java.lang.ThreadGroup.getParent")
+				|| lowering.reaches("java.lang.ThreadGroup.getMaxPriority")
+				|| lowering.reaches("java.lang.ThreadGroup.setMaxPriority")
+				|| lowering.reaches("java.lang.ThreadGroup.parentOf")
+				|| lowering.reaches("java.lang.ThreadGroup.isDaemon")
+				|| lowering.reaches("java.lang.ThreadGroup.setDaemon")
+				|| lowering.reaches("java.lang.ThreadGroup.uncaughtException")
+				|| lowering.reaches("java.lang.ThreadGroup.toString")) {
+			return true;
+		}
+		for (String member : GROUP_ASKING) {
+			if (lowering.reaches(member)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static final String ZONED = "java.time.ZonedDateTime";
@@ -790,6 +827,9 @@ final class JavaIntrinsics {
 		}
 		if (member.equals(RUN_OVERRIDDEN)) {
 			return lowering.declaresBelow(THREAD, Set.of("run"));
+		}
+		if (member.equals(GROUPS)) {
+			return groups(lowering);
 		}
 		return switch (member) {
 			case REGIONAL, STEP_REGIONAL, UTIL_REGIONAL -> lowering.holdsRegions();
@@ -2958,6 +2998,19 @@ final class JavaIntrinsics {
 				(lowering, call) -> lowering.oneThread() && lowering.reaches(REST) ? JavaForms.T : JavaForms.NIL);
 		natives.put(RUN_OVERRIDDEN,
 				(lowering, call) -> lowering.declaresBelow(THREAD, Set.of("run")) ? JavaForms.T : JavaForms.NIL);
+		natives.put(thread + "groups()", (lowering, call) -> groups(lowering) ? JavaForms.T : JavaForms.NIL);
+		natives.put(thread + "groupOf0(Object)", runtime("thread-group"));
+		natives.put(thread + "groupSet0(Object,ThreadGroup)", runtime("thread-group-set"));
+		// a program's threads that names a group: the main thread's throw goes to its
+		// handler, or its group's, as a JDK's does
+		natives.put(thread + "registerDispatch0()", (lowering, call) -> {
+			LispSymbol thrown = new LispSymbol("%e");
+			LispVal dispatch = list(cl("lambda"), list(thrown),
+					lowering.library(THREAD, "dispatchMain", List.of(thrown)));
+			return runtimeCall("register-dispatcher", dispatch);
+		});
+		natives.put("java.lang.ThreadGroup.traced(Throwable)",
+				(lowering, call) -> lowering.library(THROWABLE, "trace", List.of(call.argument(0))));
 		// afterExecute is handed what a pool's task threw: the catch of every exception
 		// around a task is made only in a program one of whose classes declares a hook
 		natives.put(POOL + ".hooks()",

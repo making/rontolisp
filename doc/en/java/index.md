@@ -953,6 +953,12 @@ same on every backend; what the turns change for any other is in
 **Run** on these pages, and the playground, run a program that starts threads as such a
 `.wasm`, compiled in the page ([Deviations](deviations.md#threads)).
 
+A thread belongs to a `ThreadGroup`: the main thread's is `main` under `system`, a thread
+made takes its maker's, a virtual thread's is `VirtualThreads`, and a thread that ended has
+none. A group's name, parent, daemon flag, maximum priority and text are read;
+`setMaxPriority` caps its subgroups and the threads made under it; what a thread leaves
+uncaught goes to its own handler, else its group's, else the default handler.
+
 `java.util.concurrent` has locks, latches, barriers, queues, a concurrent map, executors
 -- a pool of a program's own, a scheduled one, a fork/join pool -- and `CompletableFuture`,
 and `java.util` a `Timer`, all written over the same monitors. `Vector`, `Hashtable`, `StringBuffer`

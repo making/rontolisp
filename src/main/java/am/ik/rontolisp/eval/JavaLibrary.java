@@ -100,7 +100,9 @@ public final class JavaLibrary {
 
 		private final Features features;
 
-		@Nullable private volatile List<LispVal> forms;
+		@Nullable private volatile List<LispVal> plain;
+
+		@Nullable private volatile List<LispVal> grouped;
 
 		Variant(Features features) {
 			this.features = features;
@@ -125,14 +127,26 @@ public final class JavaLibrary {
 			return target.contains(Features.NATIVE) ? NATIVE : ONE_STACK;
 		}
 
-		List<LispVal> forms() {
-			List<LispVal> cached = this.forms;
+		/**
+		 * The feature a program that names a thread's group reads java.lisp with: the run
+		 * time's group table and the main thread's dispatcher are lowered only then.
+		 */
+		private static final String GROUPS_FEATURE = "rontolisp-java-groups";
+
+		List<LispVal> forms(boolean groups) {
+			List<LispVal> cached = groups ? this.grouped : this.plain;
 			if (cached == null) {
 				synchronized (this) {
-					cached = this.forms;
+					cached = groups ? this.grouped : this.plain;
 					if (cached == null) {
-						cached = List.copyOf(LispReader.readAllFromString(readSource(), this.features));
-						this.forms = cached;
+						Features read = groups ? this.features.with(List.of(GROUPS_FEATURE)) : this.features;
+						cached = List.copyOf(LispReader.readAllFromString(readSource(), read));
+						if (groups) {
+							this.grouped = cached;
+						}
+						else {
+							this.plain = cached;
+						}
 					}
 				}
 			}
@@ -155,7 +169,7 @@ public final class JavaLibrary {
 	 * @see #forms(Features)
 	 */
 	public static List<LispVal> forms() {
-		return Variant.HOST.forms();
+		return Variant.HOST.forms(true);
 	}
 
 	/**
@@ -170,7 +184,7 @@ public final class JavaLibrary {
 	 * @return the library forms
 	 */
 	public static List<LispVal> forms(Features target) {
-		return Variant.of(target).forms();
+		return Variant.of(target).forms(false);
 	}
 
 	/**
@@ -180,7 +194,8 @@ public final class JavaLibrary {
 	public static List<LispVal> everyVariantForms() {
 		List<LispVal> all = new ArrayList<>();
 		for (Variant variant : Variant.values()) {
-			all.addAll(variant.forms());
+			all.addAll(variant.forms(false));
+			all.addAll(variant.forms(true));
 		}
 		return all;
 	}
@@ -247,14 +262,31 @@ public final class JavaLibrary {
 	 * @return the program with the library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program, Features target) {
+		boolean groups = usesGroups(program);
 		for (LispVal form : program) {
 			if (references(form)) {
-				List<LispVal> out = new ArrayList<>(forms(target));
+				List<LispVal> out = new ArrayList<>(Variant.of(target).forms(groups));
 				out.addAll(program);
 				return out;
 			}
 		}
 		return program;
+	}
+
+	/**
+	 * What the lowering of a program that names a thread's group calls to register its
+	 * dispatch.
+	 */
+	private static final String REGISTER_DISPATCH = "RONTOLISP::%JAVA-REGISTER-DISPATCHER";
+
+	/** Whether the lowered program names a thread's group. */
+	private static boolean usesGroups(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (names(form, Set.of(REGISTER_DISPATCH))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

@@ -1094,9 +1094,7 @@ first equal one (walking back, the last), where a JDK's takes the one it gave.
 
 **A thread notified in `wait` may still be `WAITING`.** `getState` answers `BLOCKED` for a
 thread waiting to enter a monitor another thread holds; one that was notified and waits
-to take its monitor again may answer `WAITING` or `TIMED_WAITING` until it has it. An
-uncaught-exception handler is asked for the threads a program starts, not for the thread
-of `main`.
+to take its monitor again may answer `WAITING` or `TIMED_WAITING` until it has it.
 
 **A field updater is made of class literals and a constant name.**
 `AtomicIntegerFieldUpdater.newUpdater(Node.class, "next")` is read where it is written, so
@@ -1616,7 +1614,7 @@ throws where it runs ([Using a third-party library](index.md#using-a-third-party
 - Reflection: of `java.lang.invoke`, what [The JDK classes](classes.md) does not list (`VarHandle`, the
   combinators of `MethodHandles`, the handles of a field such as `findGetter`, `Lookup.in`).
 - A `switch` over a `long`, a `float`, a `double` or a `boolean`.
-- Of `java.util.concurrent`, what [The JDK classes](classes.md) does not list. Thread groups.
+- Of `java.util.concurrent`, what [The JDK classes](classes.md) does not list.
 - Any JDK class or member [The JDK classes](classes.md) does not list: reflection, what
   [Files](#files) and [Calendars and time zones](#calendars-and-time-zones) name. Of `java.net`, everything but `URI`, `URL`, the
   addresses, [sockets](#sockets) and the [HTTP client](#the-http-client): `HttpURLConnection`,
