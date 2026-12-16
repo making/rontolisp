@@ -25,7 +25,8 @@ branch past the stack, a carried-locals claim off; `--no-gc` wrote a module wasm
 An async resume reaches 128 sooner -- each statement holding an await adds its guard's
 `block` -- so a CGLIB `FastClass`'s `invoke`, 47 cases in a `try`, did (2026-12-16). Fixed at
 every site (29); a module whose labels stay below 128 is the same bytes (the ci-spec corpus
-on Preview 1, component and `size`, the size report's 18 rows). Pinned by
+on Preview 1, component and `size`, the size report's 18 rows, 165 modules of the examples'
+Lisp programs on Preview 1 and the component). Pinned by
 `WasmLispCompilerIntegrationTest#namedBlockReturnFrom` (70 nested blocks: Preview 1, and an
 async `handler-case` on the component) and
 `#noGcModuleRunsWithoutWasmGcAndMatchesTheInterpreter`.
