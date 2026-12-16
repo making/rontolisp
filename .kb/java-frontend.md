@@ -9086,8 +9086,12 @@ all wait is refused by name with the status 1, never gone on from.**
   by the reader feature `rontolisp-java-groups`, which `JavaLibrary.process` adds only when the
   IR names `%JAVA-REGISTER-DISPATCHER`: a program naming no group is byte-identical (trap:
   calling `%java-report-main` from `%java-thread-main` unconditionally grew every thread program
-  61 B, yavi +131 B). Pins: standalone java-spec `thread-groups-are-queried-made-and-reported-through`
-  and `a-main-thread-s-handler-takes-what-it-leaves-uncaught`; `JavaLoweringTest` census list.
+  61 B, yavi +131 B). Where `groups()` is false, `JavaIntrinsics.groupConstructorRefused`
+  refuses a `Thread` constructor taking a `ThreadGroup` (`JavaLowering` creation and explicit
+  constructor call): a library body's call stays a deferred throw, and the program reaches
+  neither the constructor nor `createThread`'s resumable bodies. Pins: standalone java-spec
+  `thread-groups-are-queried-made-and-reported-through` and
+  `a-main-thread-s-handler-takes-what-it-leaves-uncaught`; `JavaLoweringTest` census list.
   Sizes (2026-12-16, exec jar, old -> new): `examples/java/yavi/src/main/java/yavi/Member.java` 543,113 ->
   543,113 (byte-identical), `T.java` (a thread started and joined) 85,978 -> 85,978;
   `examples/java/spring-di` 3,664,287 -> 3,664,205 (-82: `jdk-members.txt` gained
@@ -9097,10 +9101,10 @@ all wait is refused by name with the status 1, never gone on from.**
   Spring's `CustomizableThreadCreator` name `ThreadGroup`, so the module carries the class,
   the group runtime and the handler dispatch (warnings 532 -> 529). `examples/java/mvcfn`
   622,240 -> 622,240 (identical); `examples/java/rest-controller` 11,004,149 ->
-  11,005,082 (+933): Spring's `SimpleAsyncTaskExecutor` reaches `CustomizableThreadCreator`
-  in its dependency source, whose `createThread` was a `NoSuchMethodError` stub and now
-  calls the new `Thread(ThreadGroup, Runnable, String)`, and the `ThreadGroup` class object
-  gains its members from `jdk-members.txt` (no group runtime is in the module). Spring Boot
+  11,005,082 (+933), now 11,004,582: with `groups()` false the group constructors are
+  refused and `createThread` stays a throw stub (11,005,485 -> 11,004,582, -903 B); the
+  remaining +433 over pre-groups is later `o54` (+403 B measured on the o36 jar) and ~30 B
+  of `ThreadGroup`'s class object listing `UncaughtExceptionHandler`. Spring Boot
   failure with a port in use on the interpreter: old final line `NoSuchMethodError:
   Thread.getThreadGroup() is not supported`, new: failure logged once, last stdout line the
   JDK's `Action`, status 1.

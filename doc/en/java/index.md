@@ -957,7 +957,9 @@ A thread belongs to a `ThreadGroup`: the main thread's is `main` under `system`,
 made takes its maker's, a virtual thread's is `VirtualThreads`, and a thread that ended has
 none. A group's name, parent, daemon flag, maximum priority and text are read;
 `setMaxPriority` caps its subgroups and the threads made under it; what a thread leaves
-uncaught goes to its own handler, else its group's, else the default handler.
+uncaught goes to its own handler, else its group's, else the default handler. A program
+that uses no thread group does not carry the group-taking `Thread` constructors: a call of
+one is refused as before thread groups existed.
 
 `java.util.concurrent` has locks, latches, barriers, queues, a concurrent map, executors
 -- a pool of a program's own, a scheduled one, a fork/join pool -- and `CompletableFuture`,

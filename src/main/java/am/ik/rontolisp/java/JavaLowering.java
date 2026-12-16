@@ -3888,6 +3888,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		ClassType site = target == this.currentClass ? target.self() : this.currentClass.supertype(target);
 		Resolved resolved = resolve(constructors(target), site, List.of(), arguments, null,
 				"constructor " + target.simpleName(), target, pos);
+		if (JavaIntrinsics.groupConstructorRefused(resolved.method(), this)) {
+			throw JavaClasses.missing(this.unit.source(), pos,
+					"new " + target.simpleName() + constructorParameters(resolved.method()), null);
+		}
 		enumUniverse(resolved.method(), site);
 		raises(node, caret, resolved.thrown(), null);
 		checkAccess(resolved.method().isPrivate, resolved.method().declaration, resolved.method().owner,
@@ -3897,6 +3901,18 @@ final class JavaLowering implements JavaEmitter.Context {
 			return NIL;
 		}
 		return located(form(JavaNames.function(resolved.method()), prepend(THIS, resolved.forms())), pos);
+	}
+
+	/**
+	 * A constructor's parameter types as a message names them:
+	 * {@code (ThreadGroup,Runnable,String)}.
+	 */
+	private static String constructorParameters(JavaClass.Method method) {
+		StringBuilder written = new StringBuilder("(");
+		for (int i = 0; i < method.parameters.size(); i++) {
+			written.append(i > 0 ? "," : "").append(method.parameters.get(i));
+		}
+		return written.append(')').toString();
 	}
 
 	private LispVal functionBody(Block body) {
@@ -21890,6 +21906,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			resolved = resolve(reachable(constructors(made)), type, explicit, creation.arguments(), null,
 					"constructor " + made.simpleName(), made, pos);
 			uncheckedCall(resolved.method(), type, callCaret(pos, null));
+		}
+		if (JavaIntrinsics.groupConstructorRefused(resolved.method(), this)) {
+			throw JavaClasses.missing(this.unit.source(), pos,
+					"new " + made.simpleName() + constructorParameters(resolved.method()), null);
 		}
 		raises(creation, pos, resolved.thrown(), null);
 		enumUniverse(resolved.method(), type);
