@@ -192,9 +192,9 @@ final class CliOptionTable {
 				members the program does not keep (a library class no reachability
 				metadata declares): the class and the question, once each, on the
 				standard error where the program runs, as each is answered as an
-				unregistered type. Off in a compiled output unless given (it costs
-				bytes); the interpreter always reports. Declare the class in
-				reachability metadata to have the question answered as a JDK does"""),
+				unregistered type. Off unless given (a compiled output without it
+				costs no bytes). Declare the class in reachability metadata to have
+				the question answered as a JDK does"""),
 		flag("--wasi-logging", List.of(JAVA, WASM, COMPONENT), """
 				With --component or --no-wasi: a Java program's log records
 				(java.util.logging, and SLF4J through it) go to the host's

@@ -110,8 +110,7 @@ public interface JavaFiles {
 
 	/**
 	 * Whether the program reports each reflection question it asks of a class whose
-	 * members it does not keep ({@code --java-reflection-report}, always on the
-	 * interpreter).
+	 * members it does not keep ({@code --java-reflection-report}).
 	 * @return {@code true} to report them
 	 */
 	default boolean reflectionReport() {

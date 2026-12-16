@@ -586,9 +586,8 @@ runs on with the empty answer, or fails where nothing names the class to registe
 that of an unregistered type, once per class and question, on the standard error: a
 reflection question of a class whose members it does not keep (`getDeclaredMethods()`,
 `getMethod("close")`, `getDeclaredConstructor(..)`, ...), or the name `Class.forName`
-found no class for. The interpreter always reports; a compiled output reports only with
-the flag, and a module compiled without it is byte-identical to one compiled with no
-report.
+found no class for. Every target reports only with the flag, and a module compiled without
+it is byte-identical to one compiled with no report.
 
 ```console
 $ rontolisp app/Main.java --java-reflection-report -o app.wasm

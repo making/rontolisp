@@ -591,8 +591,8 @@ main）は、メタデータを `reachability-metadata.json` に置きます。
 とき、クラスと質問を標準エラーに出力します。クラスと質問の組ごとに一度だけです。対象は、メンバーを
 保持しないクラスのリフレクションの質問（`getDeclaredMethods()`、`getMethod("close")`、
 `getDeclaredConstructor(..)` など）と、`Class.forName` がクラスを見つけられなかった名前です。
-インタープリタはフラグなしで常に報告します。コンパイルした出力はフラグを付けたときだけ報告し、
-フラグなしでコンパイルしたモジュールは、この報告がないときとバイト単位で同じになります。
+すべてのターゲットがフラグを付けたときだけ報告します。フラグなしでコンパイルしたモジュールは、
+この報告がないときとバイト単位で同じになります。
 
 ```console
 $ rontolisp app/Main.java --java-reflection-report -o app.wasm

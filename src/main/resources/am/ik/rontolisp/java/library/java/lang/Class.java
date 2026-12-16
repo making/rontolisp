@@ -1008,7 +1008,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // reports a reflection question (an id, and the member's name where it is looked up
     // by one; 0 its members, 1 its generic signature) of a class whose members the
     // program does not keep, where the program asked for the report
-    // (--java-reflection-report, the interpreter), once per class and question; the
+    // (--java-reflection-report), once per class and question; the
     // lowering drops the call where the program did not ask, and the question answers as
     // an unregistered type
     private static native void unregistered(Class<?> type, String name, int question, int what, String asked);

@@ -55,8 +55,7 @@ import am.ik.rontolisp.starlark.StarlarkStandard;
  * source, keep their parameters' names as javac's {@code -parameters} keeps them
  * ({@code --java-parameters}), which {@code Parameter.getName()} then answers
  * @param javaReflectionReport whether a Java program reports each reflection question it
- * asks of a class whose members it does not keep ({@code --java-report-unregistered} in a
- * compile, always on the interpreter)
+ * asks of a class whose members it does not keep ({@code --java-reflection-report})
  */
 public record SourceStandards(SchemeStandard scheme, @Nullable String clojureConfigDir, List<String> clojureAliases,
 		@Nullable ClojureRepositories clojureRepositories, StarlarkStandard starlark, List<String> javaSourcePath,

@@ -1938,7 +1938,7 @@ Nobody read GraalVM's or OpenJDK's sources
   for -- `<question> of <class>, whose members the program does not keep, answers as
   unregistered: declare the class in reachability metadata`, `Class.forName("<name>") found no
   class: declare the class in reachability metadata` -- once per class and question; the
-  interpreter (CLI and its REPL evaluator) always reports, a compiled output only with the
+  interpreter (CLI and its REPL evaluator) and a compiled output report only with the
   flag. Questions hooked in the library `Class` through natives `unregistered(Class,String,int,int,String)`
   and `unregisteredName(String,int)` (`JavaIntrinsics`), the question an id and the member's name
   where looked up by one (the texts live in `java.lisp`, pruned when unreachable, so the
@@ -1967,8 +1967,8 @@ Nobody read GraalVM's or OpenJDK's sources
   `Class.forName`), so neither the class nor the question is named. Measured on
   `examples/java/rest-controller` with the Jdk14Logger entry removed, on the interpreter:
   before the report the run fails at `LogConfigurationException: No suitable Log
-  implementation`, naming no class; with the report it prints five `Class.forName` lines
-  before that failure (WeakHashtable, SLF4JProvider, Slf4jLogFactory, Jdk14Logger,
+  implementation`, naming no class; with `--java-reflection-report` it prints five
+  `Class.forName` lines before that failure (WeakHashtable, SLF4JProvider, Slf4jLogFactory, Jdk14Logger,
   SimpleLog -- a name probing does not have is reported too, where `native-image` has no
   class to report; Jdk14Logger is the class to register). Pinned by
   `JavaClassPathCliTest#aJavaProgramReportsReflectionOnUnkeptClassesOnceEach` (interpreter,

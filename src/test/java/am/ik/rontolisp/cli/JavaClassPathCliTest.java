@@ -789,10 +789,17 @@ class JavaClassPathCliTest {
 				"warning: getDeclaredFields() of local.Hidden, whose members the program does not keep, answers as unregistered: declare the class in reachability metadata",
 				"warning: getDeclaredConstructor(..) of local.Hidden, whose members the program does not keep, answers as unregistered: declare the class in reachability metadata",
 				"warning: Class.forName(\"local.Hidden\") found no class: declare the class in reachability metadata");
-		// the interpreter reports without a flag, once per class and question
+		// the interpreter reports only with --java-reflection-report, once per class and
+		// question, as the JDK writes nothing there
+		ByteArrayOutputStream silent = new ByteArrayOutputStream();
+		try (ThreadStdio.Scope _ = ThreadStdio.err(silent)) {
+			assertThat(runCli(concat(new String[] { program.toString() }, sourcePath))).isEqualTo(expected);
+		}
+		assertThat(silent.toString(StandardCharsets.UTF_8)).isEmpty();
 		ByteArrayOutputStream reported = new ByteArrayOutputStream();
 		try (ThreadStdio.Scope _ = ThreadStdio.err(reported)) {
-			assertThat(runCli(concat(new String[] { program.toString() }, sourcePath))).isEqualTo(expected);
+			assertThat(runCli(concat(new String[] { program.toString(), "--java-reflection-report" }, sourcePath)))
+				.isEqualTo(expected);
 		}
 		assertThat(lines(reported.toString(StandardCharsets.UTF_8))).containsExactlyElementsOf(warnings);
 		// a compiled output reports only with --java-reflection-report
