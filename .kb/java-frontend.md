@@ -2402,11 +2402,24 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   constructors are texts. Each `Method`, `Field` and `Constructor` is its arm's, the invoker
   `null` as before. Its lookups by a name read the list its line makes (`Method.named`,
   `Field.named`; `JavaClasses.ownLined`, only added to, so that the pass lowered again for it
-  keeps it), and its generic signature, its members' included, is its line of the generic text
-  (`ownGenericLine`; a method's type variable `T`, one of another declaration keeps the arm).
+  keeps it) in the last arm of `%class-method` and `%class-field`, which asks `%class-members`
+  kind 4 (`OWN_LINED`: a line beginning `~`, or `(4 t)` in the arm of an `ownLined` class that
+  stayed one) where an arm tested each such class's kind: the Spring Boot Worker 7,201,562 /
+  2,453,306 -> 7,190,622 / 2,450,202 (2026-12-16, each table 5.2 KB of wasm less, 395 tests),
+  its twelve answers the same; programs with no such line byte-identical by construction (the
+  arm and the kind are made only with one). Trap: the kind is no member's, so an array's arm
+  (`(vector)` for any kind but 3) answers it truthy -- the lookups never ask an array or a
+  primitive type (`Class`'s `kind & 6` tests). And its generic signature, its members'
+  included, is its line of the generic text (`ownGenericLine`; a method's type variable `T`,
+  one of another declaration keeps the arm).
   Its annotations are still arms. Below 16 the three readers (3.8 KB of wasm unoptimized, 0.9
   KB at `--optimize=closed`) cost more than the arms (some 370 B a class unoptimized):
-  `examples/java/spring-di`'s six stayed arms, the module byte-identical. Measured 2026-12-16:
+  `examples/java/spring-di`'s six stayed arms, the module byte-identical. The threshold,
+  measured 2026-12-16 on spring-di with `OWN_LINES` 1 (its six as lines) against 16: Preview 1
+  3,663,968 / 1,070,173 -> 3,665,946 / 1,071,142 (+1,978 / +969), the component +1,969 /
+  +873, `--optimize=size` 1,810,297 / 840,599 -> 1,808,863 / 840,966 (-1,434 / +367),
+  `--optimize=closed` -1,459 / +152: the example's two outputs grow, the optimized levels
+  trade raw for gzip, so no level's own threshold. Measured 2026-12-16:
   the Spring Boot Worker 7,454,444 / 2,506,836 -> 7,190,915 / 2,450,550 (395 classes; the
   tables' code 825 -> 479 KB, `%class-generic` 152 -> 17 KB; the members text +121 KB, 55 KB
   of it names), `rest-controller`'s 2,982,780 / 1,062,254 -> 2,962,196 / 1,057,773,
@@ -2418,8 +2431,13 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   Worker -29). Pinned by
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (L17's `lib.Shelf`)
   and java-spec `a-program-uses-a-library-read-as-source-from-its-source-path` (`geo.Shelf`,
-  `geo.Stand`, `geo.Shelf$Slot`: the members, their generic signatures, the lookups, a nest's
-  private constructor, a package-private one refused; the five legs pass with `OWN_LINES` 1).
+  `geo.Stand`, `geo.Shelf$Slot` and the fourteen of `geo.Racks`: past `OWN_LINES`, so lines on
+  every run of the five legs -- the members, their generic signatures (a method's own type
+  variable, an outer class's), the lookups by a name and by types, an interface's constant and
+  its default method through a class, an inner class's constructor, a nest's private
+  constructor made, the refusals by access: package, `protected`, `private`). `Racks.Box.Lid`
+  reads no instance around it: a JDK then lists `this$0`, which the subset does not (a member
+  its compiler adds, `deviations.md`).
 - **A table's arms of one body are one arm** (2026-12-02, `JavaLowering.merged`): in a
   table of 64 arms or more, each but the last testing kinds, an arm answering what the
   table answers past its arms is left out, and the arms of one body of 24 characters or
