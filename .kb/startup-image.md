@@ -243,7 +243,9 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   -4,747, data -7,718), `rest-controller` -8,714 / -3,426, `hello-mvcfn-spring` -5,553 /
   -1,012, the five of the servlet container 120 to 2,161 B smaller (gzip 98 to 745), the
   answers the same. Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
-  (`peek`).
+  (`peek`). Deployed so (2026-12-16, `mvn package` of each pom, wrangler 4.173.1):
+  `rest-controller` 2,889.54 KiB / gzip 1,044.89, `hello-mvcfn-spring` 2,406.35 / 878.54; `/`
+  200 and `/nope` 404 from the public addresses.
 - **Kinds**: cons, simple vector, vector with a fill pointer, literal / copied / joined / part
   string, string with a fill pointer or adjustable, instance of a `defstruct` (`%startup-new`
   makes the K-th tag's with `(%obj-new 'tag)`, an `if` over halves ending in
