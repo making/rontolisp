@@ -404,6 +404,52 @@ final class JavaClasses {
 	final Set<JavaClass> made = new java.util.LinkedHashSet<>();
 
 	/**
+	 * The {@code new} sites of each class a pass lowered, by the site's node: the
+	 * constructor it picks and the constants of its arguments ({@link #CONSTANT_NULL} and
+	 * {@link #CONSTANT_UNKNOWN} where an argument is null or not one).
+	 */
+	final Map<JavaClass, Map<Object, Construction>> constructions = new LinkedHashMap<>();
+
+	/**
+	 * For each constructor, the {@code this(..)} its body hands its arguments to, as
+	 * written.
+	 */
+	final Map<JavaClass.Method, ThisCall> thisCalls = new IdentityHashMap<>();
+
+	/**
+	 * Whether the program writes a field by reflection ({@code Field.set}, a typed set).
+	 */
+	boolean reflectsFieldWrites;
+
+	/** Whether the program makes an instance by reflection ({@code newInstance}). */
+	boolean reflectiveConstructions;
+
+	/** An argument that is {@code null}. */
+	static final Object CONSTANT_NULL = new Object();
+
+	/** An argument that is not a constant. */
+	static final Object CONSTANT_UNKNOWN = new Object();
+
+	/**
+	 * One {@code new} site.
+	 *
+	 * @param constructor the constructor it picks
+	 * @param arguments each argument's constant, {@link #CONSTANT_NULL} or
+	 * {@link #CONSTANT_UNKNOWN}
+	 */
+	record Construction(JavaClass.Method constructor, List<Object> arguments) {
+	}
+
+	/**
+	 * One constructor's {@code this(..)}.
+	 *
+	 * @param target the constructor it hands its arguments to
+	 * @param arguments the arguments as written
+	 */
+	record ThisCall(JavaClass.Method target, List<JavaSyntax.Expression> arguments) {
+	}
+
+	/**
 	 * Whether the program can tell a monitor that is held from one that is not: it
 	 * reaches {@code Thread}, which is where a thread is started and where {@code wait},
 	 * {@code notify} and {@code holdsLock} are written, or it makes a server, whose

@@ -1074,6 +1074,36 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
     source paths: from two directories they differ).
   - Pinned: `JavaLoweringTest.aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`
     (`lib.Hidden` not lowered behind the three shapes), java-spec `image` (`kept true true`).
+- **A final instance field every construction sets to one constant folds** (2026-12-16,
+  `JavaLowering.instanceConstant`): a `final` instance `boolean` / `String` / reference
+  (null) field read through `this` (a receiver expression still lowers, its null check kept)
+  is its constant where the program is compiled: its initializer's constant, or every `new`
+  site's constructor (its `this(..)` chain and constant `new` arguments) as
+  `instanceAssigned` decides (top-level statements, locals of decided values; any other
+  statement aborts a parameter-dependent value). `JavaClasses.constructions` and `thisCalls`
+  record sites and chains; adding or changing one forgets the cached constants it can change
+  (`forgetInstanceConstants`) and re-lowers only where a constant a body lowered may have
+  changed. Used by `fieldRead` and `instanceCondition` (conditions `answered` decides: the
+  untaken `if` or `?:` branch is not lowered). Kept where the premise breaks: a class under
+  the field's is instantiated (`new Sub()`), the program writes a field by reflection
+  (`Field.set*`: `reflectsFieldWrites`), or makes an instance by reflection (`newInstance`:
+  `reflectiveConstructions`) -- both program-wide and conservative; a session folds none.
+  - Measured (raw / gzip -9, base -> after): InputStreamReader probe reading a
+    `BufferedReader` over a byte stream 86,215 / 25,337 -> 86,057 / 25,276 (closed
+    50,083 / 20,055 -> 49,971 / 19,995, component 88,148 / 26,348 -> 88,035 / 26,329);
+    `examples/java/mvcfn` component 749,766 / 201,023 -> 748,410 / 200,752; `yavi` booking
+    722,552 / 206,219 -> 721,177 / 205,955 (component 725,117 / 207,312 -> 723,742 /
+    207,132), member 543,230 / 160,175 -> 541,871 / 159,885 (component 545,566 / 161,564 ->
+    544,207 / 161,103). Unchanged: spring-di (both), rest-controller (component and Worker),
+    hello-mvcfn-spring (both), spring-boot-webmvc (both) -- their libraries use reflection.
+    No module grew. `&&`/`||` do not short-circuit on a folded read: skipping the right
+    operand in partial sources changed lambda/interface-test forms and cost +359 B raw
+    (750,125 / 199,753 against 748,410 / 200,752), so the dead side stays in the IR
+    (`supports` keeps its `IF NIL` branch).
+  - Pinned: `JavaLoweringTest#aFinalInstanceFieldOneConstantFoldsAndWhatBreaksThePremiseKeepsIt`
+    (also `InputStreamReader`'s `Decoding` not lowered); java-spec
+    `a-final-instance-field-one-constant-folds` (a subclass's constructor, a final field
+    written after `setAccessible(true)`, a new by reflection).
 - **What the JDK runs, measured**: `-Xlog:class+load` (636 Spring classes loaded) and JFR's
   `jdk.MethodTiming` over the 547 loaded classes of the libraries (`jfr configure
   method-timing=<class>;..`): 1,433 methods invoked. The census's refusals and `NAMED`
