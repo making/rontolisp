@@ -1096,7 +1096,9 @@ observed).
     Then, by the library's classes none of whose members runs as lines of the texts
     ([java-frontend.md](java-frontend.md), "A library's class none of whose members runs is a
     line too"): 7,190,915 / 2,450,550 (-263,529 / -56,286), the README's twelve requests
-    answered as before.
+    answered as before. Deployed so, by `mvn package` (2026-12-16, wrangler 4.173.1:
+    7,028.24 KiB, gzip 2,427.63 KiB): `/` 200, `/nope` 404, `GET /greeting/Spring` and the
+    JSON `POST /greeting` answered from the public address.
   - **Start**: the Worker's first request under node 24 505-521 ms (without its image
     2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
     0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`

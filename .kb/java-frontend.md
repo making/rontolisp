@@ -2366,7 +2366,9 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   the Spring Boot Worker 7,454,444 / 2,506,836 -> 7,190,915 / 2,450,550 (395 classes; the
   tables' code 825 -> 479 KB, `%class-generic` 152 -> 17 KB; the members text +121 KB, 55 KB
   of it names), `rest-controller`'s 2,982,780 / 1,062,254 -> 2,962,196 / 1,057,773,
-  `hello-mvcfn-spring`'s 2,477,733 / 892,668 -> 2,464,638 / 888,328; every other Java example
+  `hello-mvcfn-spring`'s 2,477,733 / 892,668 -> 2,464,638 / 888,328 (each by `mvn package`
+  too, deployed so with wrangler 4.173.1: 2,898.63 KiB / gzip 1,048.05 and 2,412.72 / 880.28,
+  `/` 200 and `/nope` 404 from each public address); every other Java example
   and Worker byte-identical but where the refusal's words above moved it (`guestbook` +25 B,
   `logging` +49, `mustache` +51, `reflection` +41, the shiori +43, spring-di +7, the uploads
   Worker -29). Pinned by
