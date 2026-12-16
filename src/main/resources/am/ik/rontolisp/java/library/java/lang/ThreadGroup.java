@@ -24,19 +24,18 @@ public class ThreadGroup implements Thread.UncaughtExceptionHandler {
 
     private boolean daemon;
 
-    private ThreadGroup firstChild;
+    /** The group made just before this one, and the last one made: setMaxPriority walks them. */
+    private ThreadGroup earlier;
 
-    private ThreadGroup nextSibling;
+    private static ThreadGroup latest;
 
     private ThreadGroup(String name, ThreadGroup parent, int maxPriority, boolean daemon) {
         this.name = name;
         this.parent = parent;
         this.maxPriority = maxPriority;
         this.daemon = daemon;
-        if (parent != null) {
-            this.nextSibling = parent.firstChild;
-            parent.firstChild = this;
-        }
+        this.earlier = latest;
+        latest = this;
     }
 
     static synchronized ThreadGroup systemGroup() {
@@ -114,16 +113,10 @@ public class ThreadGroup implements Thread.UncaughtExceptionHandler {
         if (this.parent != null && this.parent.maxPriority < allowed) {
             allowed = this.parent.maxPriority;
         }
-        this.maxPriority = allowed;
-        this.capChildren(allowed);
-    }
-
-    private void capChildren(int priority) {
-        ThreadGroup child = this.firstChild;
-        while (child != null) {
-            child.maxPriority = priority;
-            child.capChildren(priority);
-            child = child.nextSibling;
+        for (ThreadGroup each = latest; each != null; each = each.earlier) {
+            if (this.parentOf(each)) {
+                each.maxPriority = allowed;
+            }
         }
     }
 

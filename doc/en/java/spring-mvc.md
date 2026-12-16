@@ -292,6 +292,16 @@ What differs from a JDK is in the log, not in an answer. Spring Boot leaves out 
 every line), no user, no uptime of the process -- and says `Starting AOT-processed
 Application`, as in a native image; the Java version is `25`, the release the subset follows.
 
+**A start-up failure** -- a port in use, or an invalid property -- ends as on a JDK on the
+interpreter, the JVM backend and Preview 1 wasm: the failure analysis, its `Action` line last,
+status 1. A Preview 1 module cannot listen (`HttpServer` fails with `an HttpServer needs a
+transport: ...`), so only an invalid configuration is exercised there. A component under
+`wasmtime serve` logs the same last line and traps with the i32 exit status 1, which wasmtime
+reports as `Exited with i32 exit status 1` while it keeps serving and answers 500. A Worker
+logs the same last line on its first request and traps: the glue answers 500, and a Worker
+has no exit status. A Worker whose compile-time start-up throws keeps its start-up in the
+module.
+
 **A proxied `@Configuration`** -- the application class with a `@Bean` method, or another
 configuration -- runs as [above](#component-scanning-through-springs-aot-engine): Spring Boot's
 `process-aot` writes its CGLIB subclass as class files and copies them beside the program's

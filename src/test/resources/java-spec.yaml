@@ -44434,7 +44434,8 @@ standalone:
   # A thread's group: the main thread's, its parent, the group a thread made inherits,
   # a virtual thread's, a terminated thread's (null), the constructors' refusals, the
   # maximum priority a subgroup and a thread made after it take, the group as a thread's
-  # handler, and uncaughtException handing an exception up to the default handler.
+  # handler, uncaughtException handing an exception up to the default handler, and the
+  # line a thread writes when its handler throws, for a started thread and for main.
   - name: thread-groups-are-queried-made-and-reported-through
     file: Groups.java
     source: |
@@ -44502,11 +44503,17 @@ standalone:
               Thread failing = new Thread(under, () -> { throw new IllegalStateException("boom"); }, "failing");
               failing.start();
               failing.join();
+              Thread throwing = new Thread(under, () -> { throw new IllegalStateException("body"); }, "throwing");
+              throwing.setUncaughtExceptionHandler((thread, thrown) -> { throw new IllegalArgumentException("handler " + thread.getName()); });
+              throwing.start();
+              throwing.join();
               Thread.setDefaultUncaughtExceptionHandler((thread, thrown) -> System.out.println("default handler " + thread.getName() + " " + thrown.getMessage()));
               Thread handled = new Thread(under, () -> { throw new IllegalStateException("bang"); }, "handled");
               handled.start();
               handled.join();
               under.uncaughtException(main, new IllegalArgumentException("direct"));
+              Thread.currentThread().setUncaughtExceptionHandler((thread, thrown) -> { throw new IllegalStateException("main handler"); });
+              throw new IllegalStateException("main");
           }
       }
     stdout: |
@@ -44533,6 +44540,11 @@ standalone:
       default handler main direct
     stderr: |
       Exception in thread "failing" java.lang.IllegalStateException: boom
+
+      Exception: java.lang.IllegalArgumentException thrown from the UncaughtExceptionHandler in thread "throwing"
+
+      Exception: java.lang.IllegalStateException thrown from the UncaughtExceptionHandler in thread "main"
+    status: 1
   # What the main thread leaves uncaught goes to the handler it has, not to standard
   # error, and the status is still 1.
   - name: a-main-thread-s-handler-takes-what-it-leaves-uncaught

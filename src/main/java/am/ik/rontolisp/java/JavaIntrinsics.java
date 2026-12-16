@@ -797,6 +797,18 @@ final class JavaIntrinsics {
 		return false;
 	}
 
+	/**
+	 * Whether a constructor of {@code Thread} taking a {@code ThreadGroup} is refused
+	 * where the program uses no thread group: as before groups existed, its lowering
+	 * stays a throw in a library's body, so a program naming no group carries neither the
+	 * constructor nor the resumable bodies and nextThreadName's calls it would reach.
+	 */
+	static boolean groupConstructorRefused(JavaClass.Method method, JavaEmitter.Context lowering) {
+		return method.owner.name.equals(THREAD) && method.name.equals("<init>") && !method.parameters.isEmpty()
+				&& method.parameters.get(0) instanceof ClassType first
+				&& first.declaration().name.equals("java.lang.ThreadGroup") && !groups(lowering);
+	}
+
 	private static final String ZONED = "java.time.ZonedDateTime";
 
 	private static final String ZONE_RULES_PROVIDER = "java.time.zone.ZoneRulesProvider";

@@ -9068,21 +9068,34 @@ all wait is refused by name with the status 1, never gone on from.**
   1..10 changes nothing, otherwise caps the group and every subgroup (raising a lower one too)
   and threads made after take `min(maker priority, group max)`; `setPriority` caps likewise;
   `ThreadGroup.uncaughtException` hands to the parent and a root's to the default handler else
-  writes the banner and trace.
+  writes the banner and trace. Subgroups are found through a flat chain of every group made
+  (`earlier` links the previous one, `latest` the last; `setMaxPriority` caps every group this
+  one is `parentOf`), not a parent's child list: on `GSmall` (a group made, `setMaxPriority`)
+  64,653 -> 64,498 (-155 B; an array registry was +1,684 B and pulled the array runtime);
+  Spring Boot component raw 27,615,376 -> 27,615,217, gzip -9 5,426,678 -> 5,426,809
+  (+131, the moved bytes compress worse).
 - **A thread's handler chain**: `Thread.getUncaughtExceptionHandler` is its own handler else
   its group (null when dead). A started thread's body (`Thread.groupedBody`) gives a throw to
   that handler; the main thread's throw is dispatched by `Thread.dispatchMain` (registered by
   `Thread.registerDispatch0` as `%java-main-dispatcher`) so Spring Boot's
   `SpringBootExceptionHandler` logs the failure once and exits 1, with no banner. On the
   `%reporting-uncaught` path `%java-uncaught-thrown-line` dispatches and exits 1 itself.
+  A handler that itself throws writes an empty line then `Exception: <class> thrown from the
+  UncaughtExceptionHandler in thread "<name>"` (JDK 25 probe `Thrower`/`Thrower2`, 2026-12-16);
+  for a started thread and for main (`status` 1) pinned by
+  `thread-groups-are-queried-made-and-reported-through`.
   The whole group mechanism is guarded by the `Thread.groups()` answered question
   (`JavaIntrinsics.groups`: reached `Thread.getThreadGroup`, `get/setUncaughtExceptionHandler`,
   `setDefaultUncaughtExceptionHandler`, or any `ThreadGroup` member) and java.lisp's group block
   by the reader feature `rontolisp-java-groups`, which `JavaLibrary.process` adds only when the
   IR names `%JAVA-REGISTER-DISPATCHER`: a program naming no group is byte-identical (trap:
   calling `%java-report-main` from `%java-thread-main` unconditionally grew every thread program
-  61 B, yavi +131 B). Pins: standalone java-spec `thread-groups-are-queried-made-and-reported-through`
-  and `a-main-thread-s-handler-takes-what-it-leaves-uncaught`; `JavaLoweringTest` census list.
+  61 B, yavi +131 B). Where `groups()` is false, `JavaIntrinsics.groupConstructorRefused`
+  refuses a `Thread` constructor taking a `ThreadGroup` (`JavaLowering` creation and explicit
+  constructor call): a library body's call stays a deferred throw, and the program reaches
+  neither the constructor nor `createThread`'s resumable bodies. Pins: standalone java-spec
+  `thread-groups-are-queried-made-and-reported-through` and
+  `a-main-thread-s-handler-takes-what-it-leaves-uncaught`; `JavaLoweringTest` census list.
   Sizes (2026-12-16, exec jar, old -> new): `examples/java/yavi/src/main/java/yavi/Member.java` 543,113 ->
   543,113 (byte-identical), `T.java` (a thread started and joined) 85,978 -> 85,978;
   `examples/java/spring-di` 3,664,287 -> 3,664,205 (-82: `jdk-members.txt` gained
@@ -9092,13 +9105,24 @@ all wait is refused by name with the status 1, never gone on from.**
   Spring's `CustomizableThreadCreator` name `ThreadGroup`, so the module carries the class,
   the group runtime and the handler dispatch (warnings 532 -> 529). `examples/java/mvcfn`
   622,240 -> 622,240 (identical); `examples/java/rest-controller` 11,004,149 ->
-  11,005,082 (+933): Spring's `SimpleAsyncTaskExecutor` reaches `CustomizableThreadCreator`
-  in its dependency source, whose `createThread` was a `NoSuchMethodError` stub and now
-  calls the new `Thread(ThreadGroup, Runnable, String)`, and the `ThreadGroup` class object
-  gains its members from `jdk-members.txt` (no group runtime is in the module). Spring Boot
+  11,005,082 (+933), now 11,004,582: with `groups()` false the group constructors are
+  refused and `createThread` stays a throw stub (11,005,485 -> 11,004,582, -903 B); the
+  remaining +433 over pre-groups is later `o54` (+403 B measured on the o36 jar) and ~30 B
+  of `ThreadGroup`'s class object listing `UncaughtExceptionHandler`. Spring Boot
   failure with a port in use on the interpreter: old final line `NoSuchMethodError:
   Thread.getThreadGroup() is not supported`, new: failure logged once, last stdout line the
   JDK's `Action`, status 1.
+  **Start-up failure of `examples/java/spring-boot-webmvc` across backends** (2026-12-16):
+  occupied port (`SERVER_PORT=P`) on JDK, interpreter and JVM jar
+  (`-o app.jar`, 6:38 / 11.6 GB RSS) gives the JDK's `Identify and stop ...` last line and
+  status 1; invalid configuration (`spring.main.lazy-initialization=maybe`) gives `Update
+  your application's configuration` and status 1 on JDK, interpreter, JVM jar and Preview 1
+  wasm. Preview 1 cannot listen (`HttpServer` throws `an HttpServer needs a transport ...`),
+  so port-in-use is not exercised there. The component logs the same last line and traps
+  with i32 status 1 (`Exited with i32 exit status 1`; `wasmtime serve` stays up, HTTP 500);
+  the Worker (start-up image: an invalid configuration leaves the start-up in the module)
+  logs the same last line on its first request, then traps (glue answers 500, node exit 0;
+  no process exit status).
 
 - **Where it sits.** `Thread` is Java source over `native` members, `java.lisp`'s "threads"
   section in three variants under the same names: the host's threads (`#-rontolisp-wasm`;
