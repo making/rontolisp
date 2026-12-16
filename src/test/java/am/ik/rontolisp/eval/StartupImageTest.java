@@ -70,6 +70,7 @@ class StartupImageTest {
 			import java.util.Map;
 			import java.util.function.Function;
 			import java.util.function.Supplier;
+			import java.util.regex.Pattern;
 
 			public class Heap {
 
@@ -185,6 +186,9 @@ class StartupImageTest {
 			    static final List<Supplier<String>> MADE = new ArrayList<>();
 
 			    static final Function<Integer, Integer> TWICE = x -> x * 2;
+
+			    // a pattern whose loop over alternatives the regex engine ties with a cell
+			    static final Pattern LOOP = Pattern.compile("(?:[a-z]|ab)+c");
 
 			    static final StringBuilder BUFFER = new StringBuilder("started");
 
@@ -306,7 +310,7 @@ class StartupImageTest {
 			                .append(DOUBLES[0]).append(FLOATS[0]).append(BYTES[0]).append(CHARS[0])
 			                .append(HOLDERS[0] == HOLDERS[1]).append(NAMES[1])
 			                .append(exchange.getRequestURI().getPath().intern() == "/")
-			                .append(identity).append(KINDS.length);
+			                .append(LOOP.matcher("abc").matches()).append(identity).append(KINDS.length);
 			            byte[] body = out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
 			            exchange.sendResponseHeaders(200, body.length);
 			            exchange.getResponseBody().write(body);

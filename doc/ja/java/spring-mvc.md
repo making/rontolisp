@@ -266,10 +266,9 @@ public class Application {
 
 ロギングはスターターのままです。`spring-boot-starter-logging` の logback が、どのターゲットでも
 JDK でも Spring Boot の書式でログを書きます。SnakeYAML を依存に加えると、インタープリター、
-コンポーネント、Worker は `application.yaml` を読みます。ただし Worker では、コンパイル時の起動処理の
-実行がその起動処理を断るため、起動処理はモジュールの中で走り、最初のリクエストに約 2 秒かかります。
-JVM バックエンドは logback と SnakeYAML の両方を含むアプリケーションを断ります。プログラムの
-フィールドが 1 つのクラスの定数プールに収まらないためです。
+コンポーネント、Worker は `application.yaml` を読みます。Worker の起動処理も、ほかの Java プログラムと
+同じくコンパイル時に実行されます。JVM バックエンドは logback と SnakeYAML の両方を含むアプリケーションを
+断ります。プログラムのフィールドが 1 つのクラスの定数プールに収まらないためです。
 
 Jackson は、Spring Boot の依存管理が選ぶ 3.1 を、Spring と同じくソース jar からコンパイルします。
 ハンドラーが返すレコードやマップを書き、`@RequestBody` のレコードを読みます。Spring Boot のエラーページも
