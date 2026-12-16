@@ -2270,6 +2270,17 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   - A top-level class's own name may hold a `$` (`WebConfig$$SpringCGLIB$$0`): `binaryNamed` tries
     the qualified name one `$` further where member classes spell none -- before, the metadata's
     entries of such classes found nothing.
+  - **A member class's class file is no class of its name** (2026-12-16): the plugin's first root
+    is `target/classes`, where javac's `WebConfig$Greeter.class` lies beside the engine's
+    `WebConfig$Greeter$$SpringCGLIB$$0.class`; `binaryNamed` of the proxy tried
+    `WebConfig$Greeter` as a top-level name, the reader refused that file as a nested class's,
+    and the refusal ended the search: the class-based AOP proxies of `mvn package` were never
+    read, and the module answered `CGLIB runtime enhancement not supported` where a JDK answers
+    (the test's AOT legs kept the program's class files off the source path, so only `mvn
+    package` met it; they hold them now, as `target/classes` does). `JavaClassFiles.source`
+    answers `null` for a member's file, and `classFile` no class. Pinned by java-spec
+    `a-class-no-source-declares-is-read-from-its-class-file` (`gen.Made$Part$$Proxy` beside
+    `gen/Made$Part.class`) and `FetchSpecE2eTest`'s `spring-proxies`.
   - Reading a class file asks the table about classes, which may be the one being read: answered
     without a lookup (`readingClassFiles`), or the lookup reads the class file again, unbounded.
   - **A `FastClass` is numbered again before it is read** (`JavaFastClassFiles`, 2026-12-15):
@@ -2305,7 +2316,11 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   `proxyBeanMethods = false`), the three classes read from class files 8,586 in 18. The probe of
   a `GenericApplicationContext` (three `@Bean` methods, one prototype, two calls of another):
   Preview 1 3,773,349 B against B's 3,768,428, the JDK's seven lines on the interpreter, the
-  JVM, Preview 1 and the component.
+  JVM, Preview 1 and the component. After the move (2026-12-16, `mvn package`):
+  `rest-controller`'s component 11,781,518 / 2,505,302 -> 11,775,515 / 2,503,753 and Worker
+  2,962,245 / 1,057,796 -> 2,952,894 / 1,054,748, the deployed bytes (its `Application`
+  reaches no `WebConfig`: the commits between account for both); `spring-proxies`' component
+  14,285,884 / 2,974,718 and Worker 3,897,631 / 1,366,483, each answering as the JDK.
 - **Byte-identical** (2026-12-15, the commit before against this one, the same sources): the
   rest-controller `WebMvcApplication` Worker with `proxyBeanMethods = false` from its AOT output
   (3,974,704), and 26 modules -- the size report's programs (`hello_world` x4, `pi_approx`,
@@ -2333,19 +2348,17 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   bridge, a static final set by a branch, a slot read before `iinc` writes it, `dup2_x1`),
   `FetchSpecE2eTest#javaHttpServer`'s `spring-proxies` (`GET /converter`: the `@Bean` method
   called again answers the bean; `GET /proxy`: a scoped proxy, a `@Lazy` injection and an
-  advised `ProxyFactoryBean` answer `hello lazy advised:hello`),
-  `FetchSpecE2eTest` skips `component`, `reactor` and `closed` of `spring-proxies`: measured
-  2026-12-16 at integration `93bf5400e` (and with the exec jar of `fe4e408cb`, so preceding
-  o40's lowering), compiling `WebConfig$$SpringCGLIB$$FastClass$$1.invoke` (an async resume
-  body whose protected form is a 44-level `if` chain) fails `WasmCarriedLocals: Carry[...] is
-  not a carry` -- `ctx.wasmCtrlDepth` one less than the emitted block depth after a `%break`
-  block inside the protected form -- and the closed Worker's start-up image answers 500
-  `the program took a branch its start-up image found no run takes`. `jdk`, `jdk-aot`,
-  `interpreter` and `jvm` pass. Spring's AOT bean definition of a `@Bean` `ProxyFactoryBean`
-  has an instance supplier and the generic `FactoryBean<Object>`, so `getType` answers
-  `Object` and an injection of the proxy's type finds no bean (JDK, native): a separate
-  `@Primary` `@Bean Speaker speaker(ProxyFactoryBean)` answers the product. `.todo/o58`.
-  and java-spec `a-pattern-binds-where-its-test-holds` (`Class.isSealed()`).
+  advised `ProxyFactoryBean` answer `hello lazy advised:hello`) on every leg, and java-spec
+  `a-pattern-binds-where-its-test-holds` (`Class.isSealed()`). What kept the wasm legs from
+  it (2026-12-16): `WebConfig$$SpringCGLIB$$FastClass$$1.invoke`, 47 cases in a `try` in an
+  async resume, branched past 128 labels ([do-return-block.md](do-return-block.md), "A
+  branch's label is a LEB128"), the closed Worker's fold dropped a `Match` joined with
+  anything ([startup-image.md](startup-image.md), "What anything stands for is handed out"),
+  and `mvn package` read no AOP proxy class ("A member class's class file", above). Spring's
+  AOT bean definition of a `@Bean` `ProxyFactoryBean` has an instance supplier and the
+  generic `FactoryBean<Object>`, so `getType` answers `Object` and an injection of the
+  proxy's type finds no bean (JDK, native): a separate `@Primary` `@Bean Speaker
+  speaker(ProxyFactoryBean)` answers the product.
 
 ## The tables over the class objects are segmented (2026-11-28)
 

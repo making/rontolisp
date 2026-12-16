@@ -75,8 +75,9 @@ import org.jspecify.annotations.Nullable;
  * type of each at the start of a block is the {@code StackMapTable}'s, a jump is a
  * {@code break} out of a labelled block ending where it lands and a range of an exception
  * handler a {@code try}. A class file holding what this does not read -- a loop,
- * {@code invokedynamic}, a monitor, a subroutine, an interface, a class nested in another
- * -- is refused by what it holds.
+ * {@code invokedynamic}, a monitor, a subroutine, an interface -- is refused by what it
+ * holds; one of a class nested in another is no class of its name, the other's source
+ * declaring it.
  * <p>
  * What source cannot say a class file can is said otherwise: a static field written
  * outside the class's initializer is not {@code final}; a bridge to a method of the same
@@ -173,10 +174,11 @@ final class JavaClassFiles {
 	 * The Java source of the class a class file holds.
 	 * @param bytes the class file
 	 * @param classes the classes it names
-	 * @return a compilation unit declaring the class
+	 * @return a compilation unit declaring the class; {@code null} for a class nested in
+	 * another, whose source is the other's: no top-level class has its name
 	 * @throws Refused where the class file holds what is not read
 	 */
-	static String source(byte[] bytes, Classes classes) {
+	static @Nullable String source(byte[] bytes, Classes classes) {
 		ClassModel model;
 		try {
 			// a FastClass's indexes in one order, whichever its generator wrote
@@ -188,16 +190,16 @@ final class JavaClassFiles {
 		return new JavaClassFiles(model, classes).source();
 	}
 
-	private String source() {
+	private @Nullable String source() {
+		if (this.spelled.containsKey(this.self)) {
+			return null;
+		}
 		int flags = this.model.flags().flagsMask();
 		if ((flags
 				& (ClassFile.ACC_INTERFACE | ClassFile.ACC_ANNOTATION | ClassFile.ACC_ENUM | ClassFile.ACC_MODULE)) != 0
 				|| this.model.findAttribute(Attributes.record()).isPresent()) {
 			throw new Refused("it declares an interface, an enum, a record or a module, which no class generator "
 					+ "this reads writes");
-		}
-		if (this.spelled.containsKey(this.self)) {
-			throw new Refused("it declares a class nested in another, whose source is the other's");
 		}
 		for (MethodModel method : this.model.methods()) {
 			String name = method.methodName().stringValue();

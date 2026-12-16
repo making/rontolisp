@@ -220,7 +220,8 @@ final class WasmUnwindProtectCompiler {
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(resultSlot);
 		}
-		ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - doneDepth);
+		ctx.writer.write(Instruction.BR);
+		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 		if (catching) {
 			ctx.wasmCtrlDepth--;
 			ctx.writer.write(Instruction.END); // block $u -- the payload is on the stack
@@ -235,7 +236,8 @@ final class WasmUnwindProtectCompiler {
 			if (twoTags) {
 				ctx.writer.write(Instruction.I32_CONST);
 				ctx.writer.writeSignedLeb128(0);
-				ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - rethrowDepth);
+				ctx.writer.write(Instruction.BR);
+				ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - rethrowDepth);
 				ctx.wasmCtrlDepth--;
 				ctx.writer.write(Instruction.END); // block $bx -- the payload is on the
 													// stack
@@ -285,7 +287,8 @@ final class WasmUnwindProtectCompiler {
 			// cleanups and continue the exit toward the target %block, through the
 			// next escaped scope's trampoline when one encloses this one.
 			compileCleanups(cleanups, ctx);
-			ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - continueDepth);
+			ctx.writer.write(Instruction.BR);
+			ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - continueDepth);
 		}
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // block $done

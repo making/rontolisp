@@ -934,7 +934,8 @@ final class WasmFutureRuntimeBuilder {
 		getLocal(w, RESULT);
 		getLocal(w, FRAME);
 		w.write(Instruction.REF_EQ);
-		w.write(Instruction.BR_IF, next); // -> $next (continue)
+		w.write(Instruction.BR_IF);
+		w.writeUnsignedLeb128(next); // -> $next (continue)
 		// Completed: settle the frame's future with the result (cascades).
 		getLocal(w, FRAME);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -944,7 +945,8 @@ final class WasmFutureRuntimeBuilder {
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(base + OFF_SETTLE);
 		w.write(Instruction.DROP);
-		w.write(Instruction.BR, next); // -> $next
+		w.write(Instruction.BR);
+		w.writeUnsignedLeb128(next); // -> $next
 		w.write(Instruction.END); // block $caught; payload on stack
 		setLocal(w, PAYLOAD);
 		restoreResumers.run();
@@ -956,7 +958,8 @@ final class WasmFutureRuntimeBuilder {
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(base + OFF_REJECT);
 		w.write(Instruction.DROP);
-		w.write(Instruction.BR, next - 1); // -> $next
+		w.write(Instruction.BR);
+		w.writeUnsignedLeb128(next - 1); // -> $next
 		if (blockExitTag) {
 			w.write(Instruction.END); // block $exit; the exit's payload on stack
 			setLocal(w, PAYLOAD);

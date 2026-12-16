@@ -2318,10 +2318,6 @@ programs:
     aot: true
     endless: true
     listening: "^Listening on http://localhost:(\\d+)/$"
-    skip:
-      component: "the wasm EH backend's async resume codegen fails on the FastClass's invoke"
-      reactor: "the wasm EH backend's async resume codegen fails on the FastClass's invoke"
-      closed: "its start-up image takes a branch no run takes"
     requests:
       - name: a-proxied-configuration-s-bean-method-answers-the-bean
         request: GET /converter

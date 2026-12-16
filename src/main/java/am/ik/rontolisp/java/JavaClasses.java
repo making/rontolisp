@@ -5315,11 +5315,11 @@ final class JavaClasses {
 
 	/**
 	 * The class of a qualified name read from its class file, or {@code null} where no
-	 * root of the source path holds one: a class no source declares, which a class
-	 * generator wrote where the program was built, written as Java source
-	 * ({@link JavaClassFiles}) and declared as a file of a library is. A class file
-	 * holding what the translation does not read is the class's refusal, as a library's
-	 * file the subset refuses is.
+	 * root of the source path holds one, or the first holds a member class's, whose name
+	 * is no top-level class's: a class no source declares, which a class generator wrote
+	 * where the program was built, written as Java source ({@link JavaClassFiles}) and
+	 * declared as a file of a library is. A class file holding what the translation does
+	 * not read is the class's refusal, as a library's file the subset refuses is.
 	 */
 	private @Nullable JavaClass classFile(String name) {
 		String path = name.replace('.', '/') + ".class";
@@ -5333,6 +5333,11 @@ final class JavaClasses {
 			this.readingClassFiles.add(name);
 			try {
 				String text = JavaClassFiles.source(bytes, new ClassFileClasses());
+				if (text == null) {
+					// a member's, which javac writes beside a class a generator names
+					// after it a $ further (binaryNamed)
+					return null;
+				}
 				source = new Source(path, text, JavaClass.Origin.DEPENDENCY);
 			}
 			catch (JavaClassFiles.Refused ex) {

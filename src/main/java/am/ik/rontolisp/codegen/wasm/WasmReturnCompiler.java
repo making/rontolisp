@@ -57,10 +57,12 @@ final class WasmReturnCompiler {
 			// handler-case, or a special let's binding restores): run its cleanups
 			// through the trampoline; the trampolines cascade to the block, innermost
 			// first.
-			ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - escaped.trampolineDepth());
+			ctx.writer.write(Instruction.BR);
+			ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - escaped.trampolineDepth());
 			return;
 		}
-		ctx.writer.write(Instruction.BR, ctx.wasmCtrlDepth - marker.depth());
+		ctx.writer.write(Instruction.BR);
+		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - marker.depth());
 	}
 
 	/**

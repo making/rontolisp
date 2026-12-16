@@ -6746,7 +6746,8 @@ public final class NoGcWasmCompiler implements LispCompiler {
 		else {
 			coerce(fn, Ty.VOID, block.result());
 		}
-		fn.writer.write(Instruction.BR, fn.ctrlDepth - block.depth());
+		fn.writer.write(Instruction.BR);
+		fn.writer.writeUnsignedLeb128(fn.ctrlDepth - block.depth());
 		// Control does not come back: a nil-or-integer block's dead continuation reads
 		// as nothing rather than as a converted value.
 		return block.result() == Ty.NINT ? Ty.NEVER : block.result();

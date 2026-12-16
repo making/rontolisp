@@ -55,8 +55,6 @@ is Commons Logging's logger alone; what the engine's hints need is generated bes
 sources.
 
 `mvn package` writes a closed Cloudflare Worker module, its glue (`worker.js`) and its entry
-(`index.js`) in `target/worker/` from a second execution of the `wasm` goal.
-
-The JDK legs work; the wasm goal does not compile this application yet (the compiler
-fails on the CGLIB `FastClass` Spring's AOT output holds), so its module sizes are not
-measured yet.
+(`index.js`) in `target/worker/` from a second execution of the `wasm` goal. The Worker is
+some 3.9 MB, 1.4 MB with `gzip -9` (3,897,631 and 1,366,483 bytes), the component 14.3 MB,
+3.0 MB (14,285,884 and 2,974,718); each answers what a JDK answers.

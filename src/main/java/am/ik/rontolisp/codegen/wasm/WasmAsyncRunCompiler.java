@@ -88,7 +88,8 @@ final class WasmAsyncRunCompiler {
 		settle.run();
 		ctx.wasmCtrlDepth--;
 		w.write(Instruction.END); // try_table
-		w.write(Instruction.BR, ctx.wasmCtrlDepth - doneDepth);
+		w.write(Instruction.BR);
+		w.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 		ctx.wasmCtrlDepth--;
 		w.write(Instruction.END); // block $h
 		w.write(Instruction.SET_LOCAL);
