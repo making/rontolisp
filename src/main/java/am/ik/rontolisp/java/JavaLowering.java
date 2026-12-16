@@ -293,12 +293,17 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * @param type what a read of it is
 	 * @param stored what a value written to it must be: a field read through a wildcard
 	 * is read as the wildcard's bound and takes only a value of the wildcard's capture
+	 * @param constant the constant a read is, or {@code null}
 	 */
 	private record Place(JavaType type, LispVal read, Function<LispVal, LispVal> write, List<LispVal> bindings,
-			JavaType stored) {
+			JavaType stored, @Nullable Object constant) {
 
 		Place(JavaType type, LispVal read, Function<LispVal, LispVal> write, List<LispVal> bindings) {
-			this(type, read, write, bindings, type);
+			this(type, read, write, bindings, type, null);
+		}
+
+		Place(JavaType type, LispVal read, Function<LispVal, LispVal> write, List<LispVal> bindings, JavaType stored) {
+			this(type, read, write, bindings, stored, null);
 		}
 
 	}
@@ -659,6 +664,22 @@ final class JavaLowering implements JavaEmitter.Context {
 	private @Nullable JavaClass constructing;
 
 	private boolean constructingStatic;
+
+	/** The constructor whose body is being lowered, or {@code null}. */
+	private @Nullable Method currentConstructor;
+
+	/** The instance final fields whose constant is being found now, against recursion. */
+	private final Set<Field> instanceDeciding = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** The instance final field constants found in this pass, by the table's version. */
+	private final Map<Field, Instanced> instanceConstants = new IdentityHashMap<>();
+
+	/**
+	 * A found instance field constant at a version of the class table ({@code null}
+	 * none).
+	 */
+	private record Instanced(int version, @Nullable Object value) {
+	}
 
 	/** Whether an enum constant's own instance creation is being lowered. */
 	private boolean makingConstant;
@@ -2208,6 +2229,90 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * Records a {@code new} site: the constructor it picks, the constants of its
+	 * arguments, and whether any class it makes or a class above it declares an instance
+	 * final field (the table has changed, so the program is lowered again where so).
+	 */
+	private void recordConstruction(JavaClass owner, Object site, Method constructor, List<Expression> written,
+			@Nullable List<Typed> lowered) {
+		int count = written == null || constructor.declaration == null ? constructor.parameters.size()
+				: constructor.declaration.parameters().size();
+		List<Object> arguments = new ArrayList<>();
+		boolean known = written != null && !constructor.varargs && constructor.declaration != null
+				&& constructor.hidden == 0 && written.size() == count && (lowered == null || lowered.size() == count);
+		for (int i = 0; i < count; i++) {
+			if (!known) {
+				arguments.add(JavaClasses.CONSTANT_UNKNOWN);
+				continue;
+			}
+			Expression argument = written.get(i);
+			Typed typed = lowered != null ? lowered.get(i) : null;
+			Object value;
+			if (argument instanceof NullLiteral) {
+				value = JavaClasses.CONSTANT_NULL;
+			}
+			else if (typed != null && typed.constant() != null) {
+				value = typed.constant();
+			}
+			else {
+				Object decided = decided(argument, Map.of());
+				value = decided == NOT_CONSTANT ? JavaClasses.CONSTANT_UNKNOWN
+						: decided == DECIDED_NULL ? JavaClasses.CONSTANT_NULL : decided;
+			}
+			arguments.add(value);
+		}
+		Map<Object, JavaClasses.Construction> sites = this.classes.constructions.computeIfAbsent(owner,
+				each -> new IdentityHashMap<>());
+		JavaClasses.Construction next = new JavaClasses.Construction(constructor, List.copyOf(arguments));
+		JavaClasses.Construction previous = sites.put(site, next);
+		if (!next.equals(previous) && forgetInstanceConstants(owner)) {
+			this.classes.changed();
+		}
+	}
+
+	/** Records a constructor's {@code this(..)}. */
+	private void recordThisCall(Method ctor, Method target, List<Expression> arguments) {
+		JavaClasses.ThisCall next = new JavaClasses.ThisCall(target, List.copyOf(arguments));
+		JavaClasses.ThisCall previous = this.classes.thisCalls.put(ctor, next);
+		if (!next.equals(previous) && forgetInstanceConstants(ctor.owner)) {
+			this.classes.changed();
+		}
+	}
+
+	/**
+	 * Forgets the instance field constants a changed construction or {@code this(..)} of
+	 * a class can change, and answers whether one of them was a constant a body lowered
+	 * already may have folded (the table has changed then, so it is lowered again).
+	 */
+	private boolean forgetInstanceConstants(JavaClass owner) {
+		boolean folded = false;
+		for (java.util.Iterator<Map.Entry<Field, Instanced>> each = this.instanceConstants.entrySet().iterator(); each
+			.hasNext();) {
+			Map.Entry<Field, Instanced> entry = each.next();
+			boolean affected;
+			try {
+				affected = entry.getKey().owner == owner || owner.isSubclassOf(entry.getKey().owner);
+			}
+			catch (JavaClass.Absent ex) {
+				affected = true;
+			}
+			if (affected) {
+				folded |= entry.getValue().value() != null;
+				each.remove();
+			}
+		}
+		return folded;
+	}
+
+	/** Records that the program makes an instance by reflection. */
+	private void reflectivelyConstructs() {
+		if (!this.classes.reflectiveConstructions) {
+			this.classes.reflectiveConstructions = true;
+			this.classes.changed();
+		}
+	}
+
+	/**
 	 * A call over a type this pass dispatched ({@link #dispatched}).
 	 *
 	 * @param from the method whose body made the first such call, or {@code null} for the
@@ -3733,43 +3838,51 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.constructingStatic = false;
 		ConstructorCall explicitlyCalled = explicit;
 		List<LispVal> forms = new ArrayList<>();
-		LispVal body = framed(() -> {
-			if (explicitlyCalled == null) {
-				if (constructor.passesTo != null) {
-					// an anonymous class's constructor hands its arguments to its
-					// superclass's
-					called(constructor.passesTo);
-					if (!isTrivial(constructor.passesTo)) {
-						forms.add(
-								form(JavaNames.function(constructor.passesTo), prepend(THIS, List.copyOf(parameters))));
-					}
-				}
-				else if (owner.superclass != null) {
-					List<Expression> arguments = new ArrayList<>();
-					if (owner.isEnum) {
-						for (String name : ENUM_PARAMETERS) {
-							arguments.add(new JavaSyntax.Name(pos, name));
+		Method savedConstructor = this.currentConstructor;
+		this.currentConstructor = constructor;
+		LispVal body;
+		try {
+			body = framed(() -> {
+				if (explicitlyCalled == null) {
+					if (constructor.passesTo != null) {
+						// an anonymous class's constructor hands its arguments to its
+						// superclass's
+						called(constructor.passesTo);
+						if (!isTrivial(constructor.passesTo)) {
+							forms.add(form(JavaNames.function(constructor.passesTo),
+									prepend(THIS, List.copyOf(parameters))));
 						}
 					}
-					// a compiler speaks of a super() not written at the body's brace,
-					// of a default constructor's at its class
-					forms.add(constructorCall(owner.superclass, arguments, pos,
-							written != null ? written : Objects.requireNonNull(owner.declaration),
-							written != null ? Objects.requireNonNull(written.body()).pos() : keyword(owner)));
+					else if (owner.superclass != null) {
+						List<Expression> arguments = new ArrayList<>();
+						if (owner.isEnum) {
+							for (String name : ENUM_PARAMETERS) {
+								arguments.add(new JavaSyntax.Name(pos, name));
+							}
+						}
+						// a compiler speaks of a super() not written at the body's brace,
+						// of a default constructor's at its class
+						forms.add(constructorCall(owner.superclass, arguments, pos,
+								written != null ? written : Objects.requireNonNull(owner.declaration),
+								written != null ? Objects.requireNonNull(written.body()).pos() : keyword(owner)));
+					}
+					forms.removeIf(form -> form == NIL);
+					forms.addAll(instanceInitializers(owner));
+					forms.addAll(sequence(statements, 0, false));
 				}
-				forms.removeIf(form -> form == NIL);
-				forms.addAll(instanceInitializers(owner));
-				forms.addAll(sequence(statements, 0, false));
-			}
-			else {
-				this.early = true;
-				this.explicitCall = explicitlyCalled;
-				forms.addAll(sequence(statements, 0, false));
-				this.explicitCall = null;
-				this.early = false;
-			}
-			return frame.exits ? form(cl("block"), prepend(FUNCTION_BLOCK, forms)) : progn(forms);
-		});
+				else {
+					this.early = true;
+					this.explicitCall = explicitlyCalled;
+					forms.addAll(sequence(statements, 0, false));
+					this.explicitCall = null;
+					this.early = false;
+				}
+				return frame.exits ? form(cl("block"), prepend(FUNCTION_BLOCK, forms)) : progn(forms);
+			});
+		}
+		finally {
+			this.currentConstructor = savedConstructor;
+		}
 		this.targets.addAll(savedTargets);
 		this.frames.pop();
 		this.scopes.pop();
@@ -3888,6 +4001,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		ClassType site = target == this.currentClass ? target.self() : this.currentClass.supertype(target);
 		Resolved resolved = resolve(constructors(target), site, List.of(), arguments, null,
 				"constructor " + target.simpleName(), target, pos);
+		if (this.currentConstructor != null && target == this.currentConstructor.owner
+				&& resolved.method().owner == this.currentConstructor.owner) {
+			recordThisCall(this.currentConstructor, resolved.method(), arguments);
+		}
 		if (JavaIntrinsics.groupConstructorRefused(resolved.method(), this)) {
 			throw JavaClasses.missing(this.unit.source(), pos,
 					"new " + target.simpleName() + constructorParameters(resolved.method()), null);
@@ -3975,6 +4092,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				.findFirst()
 				.orElseThrow(() -> JavaClasses.error(this.program, at,
 						"an instance main needs a constructor of no argument in " + started.simpleName()));
+			recordConstruction(started, started, constructor, List.of(), List.of());
 			arguments.add(list(JavaNames.creator(constructor)));
 		}
 		if (!main.parameters.isEmpty()) {
@@ -6767,7 +6885,6 @@ final class JavaLowering implements JavaEmitter.Context {
 					&& (name.value().startsWith("/") || this.classes.located(name.value(), true, false).isEmpty())) {
 				return compared.operator().equals("==");
 			}
-			return null;
 		}
 		if (condition instanceof Call present && present.name().equals("isAnnotationPresent")
 				&& present.arguments().size() == 1
@@ -7669,6 +7786,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * field's class their arguments, or {@code null} for a static field
 	 */
 	private Typed fieldRead(Field field, @Nullable LispVal object, int pos, @Nullable JavaType site) {
+		return fieldRead(field, object, pos, site, true);
+	}
+
+	/**
+	 * A field read, folding an instance final field every construction sets to one
+	 * constant where {@code fold} and the instance is {@code this}.
+	 */
+	private Typed fieldRead(Field field, @Nullable LispVal object, int pos, @Nullable JavaType site, boolean fold) {
 		if (field.accessor != null) {
 			return new Typed(library(field.accessor.className(), field.accessor.method(), List.of()), field.type);
 		}
@@ -7680,6 +7805,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		checkAccess(field.isPrivate, field.declaration, field.owner, field.name, pos);
 		if (!field.isStatic) {
+			if (fold && THIS.equals(object)) {
+				Object constant = instanceConstant(field);
+				if (constant != null) {
+					return instanceConstantTyped(constant, field.type);
+				}
+			}
 			LispVal read = list(JavaNames.accessor(field), Objects.requireNonNull(object));
 			if (isVolatile(field)) {
 				// the object first: only the read itself is ordered among the threads
@@ -7858,6 +7989,168 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * The constant an instance final field holds wherever the program runs: every
+	 * {@code new} site of its class reaches a constructor setting it to the same constant
+	 * and no instance of a subclass is made, or its initializer is that constant;
+	 * {@code null} where it is no such field or no constant, and {@link #DECIDED_NULL}
+	 * for a field that holds {@code null}.
+	 */
+	private @Nullable Object instanceConstant(Field field) {
+		if (this.classes.session || this.classes.reflectsFieldWrites || this.classes.reflectiveConstructions) {
+			return null;
+		}
+		if (field.isStatic || !field.isFinal || field.declaration == null || field.accessor != null
+				|| field.form != null || field.owner.intrinsic || field.owner.source == null || field.owner.isEnum
+				|| field.owner.isRecord || !foldableInstanceType(field.type)) {
+			return null;
+		}
+		Instanced known = this.instanceConstants.get(field);
+		int version = this.classes.version();
+		if (known != null && known.version() == version) {
+			return known.value();
+		}
+		if (!this.instanceDeciding.add(field)) {
+			return null;
+		}
+		Object value;
+		try {
+			value = inContext(field.owner, false, () -> computeInstanceConstant(field));
+		}
+		catch (LispReadException | JavaClass.Absent ex) {
+			value = null;
+		}
+		finally {
+			this.instanceDeciding.remove(field);
+		}
+		this.instanceConstants.put(field, new Instanced(version, value));
+		return value;
+	}
+
+	/** Whether an instance final field's type holds a constant the lowering folds. */
+	private boolean foldableInstanceType(JavaType type) {
+		return type == Primitive.BOOLEAN || type.equals(this.stringType) || type.isReference();
+	}
+
+	/**
+	 * A decided value as an instance field of the type holds it, or
+	 * {@link #NOT_CONSTANT}.
+	 */
+	private Object decidedOfInstanceType(Object value, JavaType type) {
+		if (type == Primitive.BOOLEAN) {
+			return value instanceof Boolean ? value : NOT_CONSTANT;
+		}
+		if (type.equals(this.stringType)) {
+			return value instanceof String || value == DECIDED_NULL ? value : NOT_CONSTANT;
+		}
+		return type.isReference() && value == DECIDED_NULL ? value : NOT_CONSTANT;
+	}
+
+	private @Nullable Object computeInstanceConstant(Field field) {
+		if (field.initializer != null) {
+			Object value = decidedOfInstanceType(decided(field.initializer, Map.of()), field.type);
+			return value == NOT_CONSTANT ? null : value;
+		}
+		Map<Object, JavaClasses.Construction> sites = this.classes.constructions.get(field.owner);
+		if (sites == null || sites.isEmpty()) {
+			return null;
+		}
+		for (JavaClass made : this.classes.constructions.keySet()) {
+			if (made != field.owner && made.isSubclassOf(field.owner)) {
+				return null;
+			}
+		}
+		Object value = null;
+		boolean found = false;
+		for (JavaClasses.Construction site : sites.values()) {
+			Object assigned = instanceAssigned(field, site.constructor(), site.arguments(), 0);
+			if (assigned == NOT_CONSTANT) {
+				return null;
+			}
+			if (!found) {
+				value = assigned;
+				found = true;
+			}
+			else if (!Objects.equals(value, assigned)) {
+				return null;
+			}
+		}
+		return found ? value : null;
+	}
+
+	/**
+	 * What the constructor {@code ctor}, given the constants of its arguments, assigns
+	 * the instance final field {@code field}, or {@link #NOT_CONSTANT}.
+	 */
+	private Object instanceAssigned(Field field, Method ctor, List<Object> arguments, int depth) {
+		if (depth > 16 || ctor.owner != field.owner || ctor.varargs) {
+			return NOT_CONSTANT;
+		}
+		JavaSyntax.Method written = ctor.declaration;
+		if (written == null || written.body() == null) {
+			return NOT_CONSTANT;
+		}
+		List<Parameter> parameters = written.parameters();
+		if (parameters.size() != arguments.size()) {
+			return NOT_CONSTANT;
+		}
+		Map<String, Object> bindings = new HashMap<>();
+		for (int i = 0; i < parameters.size(); i++) {
+			Object argument = arguments.get(i);
+			bindings.put(parameters.get(i).name(), argument == JavaClasses.CONSTANT_UNKNOWN ? NOT_CONSTANT
+					: argument == JavaClasses.CONSTANT_NULL ? DECIDED_NULL : argument);
+		}
+		for (Statement statement : written.body().statements()) {
+			if (statement instanceof ExpressionStatement expression
+					&& expression.expression() instanceof ConstructorCall call) {
+				if (call.onSuper()) {
+					continue;
+				}
+				JavaClasses.ThisCall edge = this.classes.thisCalls.get(ctor);
+				if (edge == null || edge.target().owner != field.owner) {
+					return NOT_CONSTANT;
+				}
+				List<Object> next = new ArrayList<>();
+				for (Expression argument : edge.arguments()) {
+					next.add(decided(argument, bindings));
+				}
+				return instanceAssigned(field, edge.target(), next, depth + 1);
+			}
+			if (statement instanceof LocalVariable variable) {
+				for (Declarator declarator : variable.declarators()) {
+					Object value = declarator.initializer() == null ? NOT_CONSTANT
+							: decided(declarator.initializer(), bindings);
+					bindings.put(declarator.name(), value);
+				}
+				continue;
+			}
+			if (statement instanceof ExpressionStatement expression && expression.expression() instanceof Assign set) {
+				Expression target = set.target();
+				boolean assignedField = target instanceof Select select && select.target() instanceof This
+						&& select.name().equals(field.name)
+						|| target instanceof Name name && name.identifier().equals(field.name)
+								&& !bindings.containsKey(field.name);
+				if (assignedField && set.operator().equals("=")) {
+					return decidedOfInstanceType(decided(set.value(), bindings), field.type);
+				}
+				if (target instanceof Name name && bindings.containsKey(name.identifier()) && !assignedField) {
+					bindings.put(name.identifier(),
+							set.operator().equals("=") ? decided(set.value(), bindings) : NOT_CONSTANT);
+				}
+				continue;
+			}
+			// any other statement may change what a local holds or assign the field
+			bindings.replaceAll((name, value) -> NOT_CONSTANT);
+		}
+		return NOT_CONSTANT;
+	}
+
+	/** A decided instance field constant as a typed read of its type. */
+	private static Typed instanceConstantTyped(Object constant, JavaType type) {
+		LispVal form = constant == DECIDED_NULL ? NIL : decidedForm(constant);
+		return new Typed(form, type, constant instanceof Boolean || constant instanceof String ? constant : null);
+	}
+
+	/**
 	 * The value of a {@code static final} field of type {@code boolean} or {@code String}
 	 * that is no constant variable but has one value wherever the program runs, which the
 	 * lowering decides where the program is compiled: its initializer, or the one
@@ -7954,9 +8247,15 @@ final class JavaLowering implements JavaEmitter.Context {
 				case BooleanLiteral literal -> literal.value();
 				case StringLiteral literal -> literal.value();
 				case NullLiteral literal -> DECIDED_NULL;
-				case Name name -> locals.containsKey(name.identifier()) ? locals.get(name.identifier())
-						: variable(name.identifier(), 0, true) instanceof FieldRef read ? fieldValue(read.field())
-								: NOT_CONSTANT;
+				case Name name ->
+					locals.containsKey(
+							name.identifier())
+									? locals.get(name.identifier())
+									: variable(name.identifier(), 0, true) instanceof FieldRef read
+											? (read.field().isStatic ? fieldValue(read.field())
+													: !this.staticContext && THIS.equals(read.object())
+															? instanceDecided(read.field()) : NOT_CONSTANT)
+											: NOT_CONSTANT;
 				case Select select -> selected(select, locals);
 				case Unary not when not.operator().equals("!") ->
 					decided(not.operand(), locals) instanceof Boolean truth ? !truth : NOT_CONSTANT;
@@ -8033,8 +8332,23 @@ final class JavaLowering implements JavaEmitter.Context {
 			return locals.get(name.identifier()) instanceof DecidedEnum constant ? enumField(constant, select.name())
 					: NOT_CONSTANT;
 		}
+		if (select.target() instanceof This && !this.staticContext) {
+			Field read = field(this.currentClass, select.name());
+			if (read != null && !read.isStatic) {
+				return instanceDecided(read);
+			}
+		}
 		return classNamed(select.target()) instanceof JavaClass owner
 				&& field(owner, select.name()) instanceof Field read ? fieldValue(read) : NOT_CONSTANT;
+	}
+
+	/**
+	 * An instance field read's decided value as {@link #decided(Expression, Map)} knows
+	 * it.
+	 */
+	private Object instanceDecided(Field field) {
+		Object value = instanceConstant(field);
+		return value == null ? NOT_CONSTANT : value;
 	}
 
 	/** A static field's value as {@link #decided(Expression, Map)} reads it. */
@@ -8307,6 +8621,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private @Nullable Boolean decidedCondition(Expression condition) {
 		try {
+			Boolean instance = instanceCondition(condition);
+			if (instance != null) {
+				return instance;
+			}
 			// a call of arguments is left to the start-up run's fold
 			if (condition instanceof Call call && call.arguments().isEmpty()) {
 				Method method = staticMethod(call);
@@ -8324,6 +8642,75 @@ final class JavaLowering implements JavaEmitter.Context {
 		catch (LispReadException | JavaClass.Absent ex) {
 			return null;
 		}
+	}
+
+	/**
+	 * A condition an instance final field decides, as far as literals, {@code !},
+	 * {@code &&}, {@code ||} and {@code ==}/{@code !=} against {@code null} reach: the
+	 * field's constant where every construction sets it to one; {@code null} for any
+	 * other condition.
+	 */
+	private @Nullable Boolean instanceCondition(Expression condition) {
+		if (!mentionsInstanceField(condition)) {
+			return null;
+		}
+		return instanceConditionOperand(condition) instanceof Boolean answer ? answer : null;
+	}
+
+	/** Whether a condition reads an instance field through {@code this}. */
+	private boolean mentionsInstanceField(Expression expression) {
+		if (this.staticContext) {
+			return false;
+		}
+		return switch (expression) {
+			case Name name -> variable(name.identifier(), 0, true) instanceof FieldRef read && !read.field().isStatic
+					&& THIS.equals(read.object());
+			case Select select when select.target() instanceof This ->
+				field(this.currentClass, select.name()) instanceof Field read && !read.isStatic;
+			case Unary unary -> mentionsInstanceField(unary.operand());
+			case Binary binary -> mentionsInstanceField(binary.left()) || mentionsInstanceField(binary.right());
+			default -> false;
+		};
+	}
+
+	private Object instanceConditionOperand(Expression expression) {
+		return switch (expression) {
+			case BooleanLiteral literal -> literal.value();
+			case StringLiteral literal -> literal.value();
+			case NullLiteral literal -> DECIDED_NULL;
+			case Name name -> variable(name.identifier(), 0, true) instanceof FieldRef read && !read.field().isStatic
+					&& !this.staticContext && THIS.equals(read.object()) ? instanceDecided(read.field()) : NOT_CONSTANT;
+			case Select select when select.target() instanceof This && !this.staticContext -> {
+				Field read = field(this.currentClass, select.name());
+				yield read != null && !read.isStatic ? instanceDecided(read) : NOT_CONSTANT;
+			}
+			case Unary not when not.operator().equals("!") -> {
+				Object inner = instanceConditionOperand(not.operand());
+				yield inner instanceof Boolean truth ? !truth : NOT_CONSTANT;
+			}
+			case Binary both when both.operator().equals("&&") || both.operator().equals("||") -> {
+				boolean and = both.operator().equals("&&");
+				Object left = instanceConditionOperand(both.left());
+				if (!(left instanceof Boolean truth)) {
+					yield NOT_CONSTANT;
+				}
+				if (truth != and) {
+					yield truth;
+				}
+				yield instanceConditionOperand(both.right());
+			}
+			case Binary compared when compared.operator().equals("==") || compared.operator().equals("!=") -> {
+				Object left = instanceConditionOperand(compared.left());
+				Object right = instanceConditionOperand(compared.right());
+				if (left == NOT_CONSTANT || right == NOT_CONSTANT) {
+					yield NOT_CONSTANT;
+				}
+				Boolean same = left == DECIDED_NULL || right == DECIDED_NULL ? left.equals(right)
+						: left instanceof Boolean a && right instanceof Boolean b ? a.equals(b) : null;
+				yield same == null ? NOT_CONSTANT : same == compared.operator().equals("==");
+			}
+			default -> NOT_CONSTANT;
+		};
 	}
 
 	private Typed select(Select select) {
@@ -8345,7 +8732,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			return fieldRead(field, null, select.pos(), null);
 		}
 		Place place = place(select, false, false);
-		return new Typed(place.read(), place.type());
+		return new Typed(place.read(), place.type(), place.constant());
 	}
 
 	/**
@@ -8389,7 +8776,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (!field.isStatic && !(assigning && this.early && found.object() == THIS)) {
 					requireInstance(field, found.object(), name.pos());
 				}
-				return fieldPlace(field, found.object(), name.pos(), bindings, found.through().self());
+				return fieldPlace(field, found.object(), name.pos(), bindings, found.through().self(),
+						!stable && !assigning);
 			}
 			case Select select: {
 				JavaClass named = classNamed(select.target());
@@ -8399,7 +8787,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						throw error(select.pos(), "cannot find symbol: static variable " + select.name() + " in class "
 								+ named.simpleName());
 					}
-					return fieldPlace(field, null, select.pos(), bindings, null);
+					return fieldPlace(field, null, select.pos(), bindings, null, false);
 				}
 				// a field may be given its value ahead of this(..) or super(..)
 				Typed object = assigning && this.early && select.target() instanceof This
@@ -8444,7 +8832,7 @@ final class JavaLowering implements JavaEmitter.Context {
 							List.of(), List.of());
 				}
 				return fieldPlace(field, field.isStatic ? null : stabilized(object.form(), stable, bindings),
-						select.pos(), bindings, type);
+						select.pos(), bindings, type, !stable && !assigning);
 			}
 			case Index index: {
 				Typed array = expression(index.array(), null);
@@ -8476,8 +8864,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	private Place fieldPlace(Field field, @Nullable LispVal object, int pos, List<LispVal> bindings,
-			@Nullable JavaType site) {
-		Typed read = fieldRead(field, object, pos, site);
+			@Nullable JavaType site, boolean fold) {
+		Typed read = fieldRead(field, object, pos, site, fold);
 		Function<LispVal, LispVal> write = value -> {
 			// a final field is given its value once, where its class is constructed
 			boolean constructed = this.constructing == field.owner && this.constructingStatic == field.isStatic
@@ -8509,7 +8897,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		};
 		JavaType stored = field.isStatic || field.form != null ? read.type()
 				: this.types.memberType(field.type, site, field.owner);
-		return new Place(read.type(), read.form(), write, bindings, stored);
+		return new Place(read.type(), read.form(), write, bindings, stored, read.constant());
 	}
 
 	private static LispVal bound(List<LispVal> bindings, LispVal body) {
@@ -15051,6 +15439,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** What making an instance by reflection with arguments can run: any constructor. */
 	private void reflectiveConstructions() {
+		reflectivelyConstructs();
 		noted(this.lateQuestions, "class objects", this::classObjectsAsked);
 		for (JavaType held : List.copyOf(this.classes.classValues)) {
 			if (held instanceof ClassType named && reflected(named.declaration()) && !named.declaration().isAbstract
@@ -15082,6 +15471,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			reflectiveCalls();
 			return library(METHOD, "handled", List.of(call.argument(0), call.argument(1), call.argument(2)));
 		}
+		reflectivelyConstructs();
 		reflectiveConstructions();
 		return library(CONSTRUCTOR, "handled", List.of(call.argument(0), call.argument(1)));
 	}
@@ -15113,6 +15503,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				// who may call a constructor is decided by the class calling; with
 				// arguments one of parameters can make any instance a class object
 				// answers one of
+				reflectivelyConstructs();
 				if (this.classes.reflectsArguments) {
 					reflectiveConstructions();
 				}
@@ -15159,6 +15550,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				return list(CLASS_MODIFIERS, call.self());
 			case 15:
 				asks("newInstance");
+				reflectivelyConstructs();
 				// Class.newInstance(): the constructor of no parameter, as the class
 				// calling may call it, what it throws thrown as it is
 				noted(this.lateQuestions, "class objects", this::classObjectsAsked);
@@ -15381,6 +15773,10 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** A write by a Field can write any static field a class object answers. */
 	private void written() {
+		if (!this.classes.reflectsFieldWrites) {
+			this.classes.reflectsFieldWrites = true;
+			this.classes.changed();
+		}
 		noted(this.lateQuestions, "class objects", this::classObjectsAsked);
 		for (JavaType held : List.copyOf(this.classes.classValues)) {
 			if (held instanceof ClassType named && reflected(named.declaration())) {
@@ -22330,6 +22726,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		called(resolved.method());
 		uses(made);
 		makes(made);
+		recordConstruction(made, creation, resolved.method(), creation.arguments(), resolved.arguments());
 		return new Typed(located(form(JavaNames.creator(resolved.method()),
 				instanceArguments(made, creation.outer(), resolved.forms(), pos)), pos), type);
 	}
@@ -22427,6 +22824,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		called(constructor);
 		uses(made);
 		makes(made);
+		recordConstruction(made, creation, constructor, creation.arguments(), null);
 		return new Typed(
 				located(form(JavaNames.creator(constructor), instanceArguments(made, creation.outer(), arguments, pos)),
 						pos),

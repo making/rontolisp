@@ -3223,6 +3223,111 @@ class JavaLoweringTest {
 		assertThat(reported).containsExactlyElementsOf(java.util.Arrays.stream(errors).map(error -> error[2]).toList());
 	}
 
+	@Test
+	void aFinalInstanceFieldOneConstantFoldsAndWhatBreaksThePremiseKeepsIt() {
+		List<String> folded = lower("""
+				class Main {
+				    static class Fixed {
+				        final boolean flag;
+				        final String label;
+				        final Object none;
+				        Fixed() { this(false); }
+				        Fixed(boolean flag) { this.flag = flag; this.label = "x"; this.none = null; }
+				        boolean flag() { return flag; }
+				        static void dead() { IO.println("dead"); }
+				        static void reached() { IO.println("reached"); }
+				        void ask() {
+				            if (flag) { dead(); } else { reached(); }
+				            if (label == null) { dead(); }
+				            if (none != null) { dead(); }
+				        }
+				    }
+				    static class Base {
+				        final boolean flag;
+				        Base(boolean flag) { this.flag = flag; }
+				        boolean flag() { return flag; }
+				    }
+				    static class Sub extends Base {
+				        Sub() { super(true); }
+				    }
+				    public static void main(String[] args) {
+				        new Fixed().ask();
+				        IO.println(new Base(false).flag() + " " + new Sub().flag());
+				    }
+				}
+				""", "Main.java");
+		String ask = folded.stream()
+			.filter(form -> form.startsWith("(DEFUN |Main.Fixed.ask()|"))
+			.findFirst()
+			.orElseThrow();
+		assertThat(ask).doesNotContain("dead", "|Main.Fixed.flag|", "|Main.Fixed.label|", "|Main.Fixed.none|")
+			.contains("Main.Fixed.reached()");
+		String baseFlag = folded.stream()
+			.filter(form -> form.startsWith("(DEFUN |Main.Base.flag()|"))
+			.findFirst()
+			.orElseThrow();
+		// a subclass's constructor breaks the premise: the field stays
+		assertThat(baseFlag).contains("|Main.Base.flag|");
+
+		List<String> written = lower("""
+				class Main {
+				    static class Written {
+				        final boolean flag;
+				        Written() { flag = false; }
+				        boolean flag() { return flag; }
+				    }
+				    public static void main(String[] args) throws Exception {
+				        Written w = new Written();
+				        java.lang.reflect.Field f = Written.class.getDeclaredField("flag");
+				        f.setAccessible(true);
+				        f.setBoolean(w, true);
+				        IO.println(w.flag());
+				    }
+				}
+				""", "Main.java");
+		String writtenFlag = written.stream()
+			.filter(form -> form.startsWith("(DEFUN |Main.Written.flag()|"))
+			.findFirst()
+			.orElseThrow();
+		// reflection writing a final field keeps it
+		assertThat(writtenFlag).contains("|Main.Written.flag|");
+
+		List<String> reflected = lower("""
+				class Main {
+				    static class Made {
+				        final boolean flag;
+				        Made(boolean flag) { this.flag = flag; }
+				        boolean flag() { return flag; }
+				    }
+				    public static void main(String[] args) throws Exception {
+				        Made a = new Made(false);
+				        Made b = Made.class.getDeclaredConstructor(boolean.class).newInstance(true);
+				        IO.println(a.flag() + " " + b.flag());
+				    }
+				}
+				""", "Main.java");
+		String madeFlag = reflected.stream()
+			.filter(form -> form.startsWith("(DEFUN |Main.Made.flag()|"))
+			.findFirst()
+			.orElseThrow();
+		// an instance a new by reflection can make keeps it
+		assertThat(madeFlag).contains("|Main.Made.flag|");
+
+		List<String> reader = lower("""
+				import java.io.*;
+				class Main {
+				    public static void main(String[] args) throws Exception {
+				        BufferedReader reader = new BufferedReader(new InputStreamReader(
+				                new ByteArrayInputStream(new byte[] { 104, 105 })));
+				        IO.println(reader.readLine());
+				    }
+				}
+				""", "Main.java");
+		// InputStreamReader's decoding is null in every constructor the program
+		// reaches: the decoder's code is not lowered
+		assertThat(String.join("\n", reader)).doesNotContain("Decoding");
+	}
+
 	/** A sink keeping what a compile says by default and its complete list. */
 	private static final class Captured implements Java.WarningSink {
 

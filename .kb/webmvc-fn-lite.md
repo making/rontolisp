@@ -614,9 +614,13 @@ and `DispatcherServlet.service` down to the handler.
   guestbook 844,575 / 266,351, shiori 2,492,654 / 721,969 (all three byte-for-byte the size
   they had); the rest-controller Worker 3,226,346 / 1,226,891 -> 3,225,943 / 1,226,049;
   mvcfn 745,972 / 234,955 -> 753,622 / 239,270 (+7,650 / +4,315) and its spring variant
-  11,658,764 / 2,781,170 -> 11,664,847 / 2,782,684. The mvcfn growth is the library
-  converter's `Map`/`List` reading and writing and its non-finite check: `mapAndList=false`
-  is a run-time flag, so the code stays.
+  11,658,764 / 2,781,170 -> 11,664,847 / 2,782,684. Measuring `mapAndList` (2026-12-16,
+  component raw / gzip -9, compiler before the instance-field fold): a copy of the converter
+  whose reads are replaced by `false` was 749,513 / 200,961 against 749,766 / 201,023 (the
+  field's branches are 253 / 62 B), and deleting the `Map`/`List` branches of `supports` and
+  `canRead` outright was 751,215 / 199,981 (raw grew as data packing changed): the growth
+  was not the field's branches -- `plain` and `node` read a `Map` or `List` whatever the
+  flag. With the fold mvcfn is 748,410 / 200,752 (-1,356 / -271).
 
 ## The example and its tests
 

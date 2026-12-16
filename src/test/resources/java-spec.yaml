@@ -44703,6 +44703,99 @@ standalone:
     stdout: |
       own main boom
     status: 1
+  # A final instance field every construction of the program sets to one constant
+  # folds; a subclass's constructor, a final field written after setAccessible(true),
+  # and an instance a new by reflection makes keep the field.
+  - name: a-final-instance-field-one-constant-folds
+    file: FinalFields.java
+    source: |
+      import java.lang.reflect.Field;
+
+      public class FinalFields {
+          static class Fixed {
+              final boolean flag;
+              final String label;
+              final Object none;
+
+              Fixed() {
+                  this(false);
+              }
+
+              Fixed(boolean flag) {
+                  this.flag = flag;
+                  this.label = "fixed";
+                  this.none = null;
+              }
+
+              boolean flag() {
+                  return flag;
+              }
+
+              String ask() {
+                  return (flag ? "dead" : "kept") + " " + (label == null ? "dead" : "kept") + " " + (none != null ? "dead" : "kept");
+              }
+          }
+
+          static class Base {
+              final boolean flag;
+
+              Base(boolean flag) {
+                  this.flag = flag;
+              }
+
+              boolean flag() {
+                  return flag;
+              }
+          }
+
+          static class Sub extends Base {
+              Sub() {
+                  super(true);
+              }
+          }
+
+          static class Written {
+              final boolean flag;
+
+              Written() {
+                  flag = false;
+              }
+
+              boolean flag() {
+                  return flag;
+              }
+          }
+
+          static class Reflected {
+              final boolean flag;
+
+              Reflected(boolean flag) {
+                  this.flag = flag;
+              }
+
+              boolean flag() {
+                  return flag;
+              }
+          }
+
+          public static void main(String[] args) throws Exception {
+              System.out.println(new Fixed().ask());
+              System.out.println(new Base(false).flag() + " " + new Sub().flag());
+              Written written = new Written();
+              Field field = Written.class.getDeclaredField("flag");
+              field.setAccessible(true);
+              field.setBoolean(written, true);
+              System.out.println(written.flag());
+              Reflected direct = new Reflected(false);
+              Reflected made = Reflected.class.getDeclaredConstructor(boolean.class).newInstance(true);
+              System.out.println(direct.flag() + " " + made.flag());
+          }
+      }
+    stdout: |
+      kept kept kept
+      false true
+      true
+      false true
 refused:
   scaffold: |
     class Refused {
