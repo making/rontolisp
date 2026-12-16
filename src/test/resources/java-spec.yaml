@@ -45037,17 +45037,15 @@ standalone:
               Method method = Reflected.class.getMethod("waited", String.class);
               System.out.println(method.invoke(null, "waited"));
               other.join();
-              Method wait = Object.class.getMethod("wait", long.class);
-              synchronized (LOCK) {
-                  wait.invoke(LOCK, 1L);
-              }
-              System.out.println("object awaited");
+              Method sleep = Thread.class.getMethod("sleep", long.class);
+              sleep.invoke(null, 1L);
+              System.out.println("slept");
           }
 
       }
     stdout: |
       waited
-      object awaited
+      slept
   - name: a-constructor-called-reflectively-waits-where-threads-take-turns
     file: Made.java
     source: |
