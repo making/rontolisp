@@ -9068,8 +9068,12 @@ all wait is refused by name with the status 1, never gone on from.**
   1..10 changes nothing, otherwise caps the group and every subgroup (raising a lower one too)
   and threads made after take `min(maker priority, group max)`; `setPriority` caps likewise;
   `ThreadGroup.uncaughtException` hands to the parent and a root's to the default handler else
-  writes the banner and trace. Subgroups are found through a static registry of every group
-  made (`remember`; `setMaxPriority` caps every group this one is `parentOf`), not a child list.
+  writes the banner and trace. Subgroups are found through a flat chain of every group made
+  (`earlier` links the previous one, `latest` the last; `setMaxPriority` caps every group this
+  one is `parentOf`), not a parent's child list: on `GSmall` (a group made, `setMaxPriority`)
+  64,653 -> 64,498 (-155 B; an array registry was +1,684 B and pulled the array runtime);
+  Spring Boot component raw 27,615,376 -> 27,615,217, gzip -9 5,426,678 -> 5,426,809
+  (+131, the moved bytes compress worse).
 - **A thread's handler chain**: `Thread.getUncaughtExceptionHandler` is its own handler else
   its group (null when dead). A started thread's body (`Thread.groupedBody`) gives a throw to
   that handler; the main thread's throw is dispatched by `Thread.dispatchMain` (registered by
