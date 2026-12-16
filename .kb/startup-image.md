@@ -211,9 +211,24 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   takes a quoted tag only). A wasm module lays out every structure its program defines,
   named or not (instance-syntax.md, "Bake-ALL"): some 125 B of data each, its tag's and
   slots' names among them. `spring-boot-webmvc` 85 of 6,057 (Spring's ASM writer, the
-  objenesis instantiators of other platforms): -10,799 / -5,573 B. The 410 that no image
-  holds and no kept code makes are still named by the tests and dispatches over their
-  classes, which a rewrite of those would have to drop first (some 50 KB).
+  objenesis instantiators of other platforms): -10,799 / -5,573 B.
+- **Nor one no run can make that kept code only tests, or makes where no run goes**
+  (`StartupImage.Image.Unmade`, 2026-12-16): of the structures `StartupFold.unmadeStructures`
+  answers -- no instance of one, or of one including it, in the heap or made by reached code
+  --, the tags leave the tag lists of `%obj-which` and `%obj-is`, a call of the predicate is
+  nil, a call of a maker (in a function kept whole that no run calls) the trap. A test of a
+  tag no instance can carry is false; then no form names the structure and the rule above
+  leaves it out. One kept code names otherwise -- an accessor, a quoted name -- keeps its
+  tags, so whatever makes one is still told by them; what a kept one includes is kept too (a
+  fixpoint). `spring-boot-webmvc` 270 structures (5,972 -> 5,702 of the Java program's):
+  7,496,358 / 2,521,796 -> 7,454,537 / 2,506,995 (code -8,639, data -33,097: the layout
+  records), the answers the same; `rest-controller` -13,949 / -4,832, `hello-mvcfn-spring`
+  -13,322 / -2,860, the five of the servlet container 512 to 3,165 B smaller (gzip 169 to
+  1,442). **Left: 77 there named by an accessor of reached code** applied to what is never
+  their instance (an `equals(Object)` reading the other's fields): on `null` that call is the
+  `NullPointerException` the host's type error becomes (java-frontend.md, "Exceptions"), so
+  it is no trap -- what would drop them is the call as that exception, resting on the
+  lowering never applying an accessor to another class's instance.
 - **Kinds**: cons, simple vector, vector with a fill pointer, literal / copied / joined / part
   string, string with a fill pointer or adjustable, instance of a `defstruct` (`%startup-new`
   makes the K-th tag's with `(%obj-new 'tag)`, an `if` over halves ending in
@@ -466,7 +481,9 @@ same Worker's first request 326-330 ms, the next with a `@PathVariable` 62-74, t
 **Invariant: what the module runs after its start-up is analyzed over the frozen heap, and its
 mistakes cannot change an answer: an `if` arm no run takes becomes
 `(rontolisp::%startup-unreached)` -- an error by name --, so does the rest of a body after a form
-that never returns and the body of a function no run calls; a function of the Java program no
+that never returns and the body of a function no run calls; a call of a function no run makes
+(an argument never returns) is the arguments a run may evaluate, then the trap, and an `if`
+whose test never returns its test, then the trap; a function of the Java program no
 reached code calls is dropped where no kept form names it (`StartupImage.Image.fold`: a
 syntactic fixpoint from every kept form, quoted data included, and the strings' texts where the
 program builds symbols); a global no kept form or kept closure names is left out of the image,
@@ -547,6 +564,22 @@ reach, never a build -- a run entering one traps).
 - **What the end of the run cuts does not depend on the last walk**: the bodies of the heap's
   closures no walk called were cut under the last walk's `opaque`, so not at all after a walk
   of opaque code (`hello-blobstore`: the server's turn kept its body, 458 B).
+- **A call no run makes names nothing** (2026-12-16, `StartupFold.deadCalls`, `BOTH_ARMS`): a
+  call of a function (a defun, a local function, an accessor, a type test) one of whose
+  arguments never returns in any walk, and an `if`, `when`/`unless` or `case` whose test never
+  does, kept the callee's name and the forms after the argument, so a function only they named
+  was kept whole (an unreached function kept code names is: "The bound, and what holds the
+  reach") -- 315 functions, 41,071 B of code in `spring-boot-webmvc`'s Worker
+  (`MessageFormatter.deeplyAppendParameter` behind an element of an array no run fills,
+  `BuilderBasedDeserializer`'s unwrapped and external-type paths). The call is its evaluated
+  arguments, then the trap; the `if` its test, then the trap; the others' bodies are cut. A
+  program cell several copies of which were walked is decided by all of them (`deadArms`
+  merges their arms). 499 calls and 141 `if`s there: 7,551,177 / 2,537,127 -> 7,496,358 /
+  2,521,796, the answers the same; `rest-controller` 3,001,910 / 1,068,051 -> 2,996,632 /
+  1,066,686, `hello-mvcfn-spring` 2,492,043 / 896,090 -> 2,490,847 / 895,647,
+  `hello-mvcfn-one-source` 308,470 / 118,568 -> 308,362 / 118,506, the other four Workers the
+  same bytes. Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
+  (`joined`, `guarded`).
 - **Soundness traps found on the Spring Worker** (each a request answering 500 through a
   trap): `%obj-which` answers the index of the first of SEVERAL tag lists, not a test of one;
   a BOA constructor's arguments are slot writes, and a slot's default is its initform, not
@@ -860,7 +893,9 @@ object read back from an array's copy calls kept, what the same method of an ins
 program kept to itself calls dropped, what a function asked two literal names answers for
 neither dropped, no entry of a map compared, the constructor asked of a class object the
 handler alone asks for that class's alone, what reading back a write through one of nine
-arrays of one place leads to kept; the lowest long and the text of an object of a
+arrays of one place leads to kept, what only a call no run makes (an argument never
+returning) or an `if` whose test never returns names dropped, the structure of a class only a
+start-up given arguments makes left out where the handler tests for it; the lowest long and the text of an object of a
 class with no `toString` among what the heap holds; a literal no code spells a piece of the
 decoder's text; `intern()`'s table without the constant of a function the fold drops; the
 bytes naming hot objects (an array of one gate in each element), a map's table as kind 15, the

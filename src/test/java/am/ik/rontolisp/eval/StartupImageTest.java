@@ -15,6 +15,7 @@ import am.ik.rontolisp.LispIntVector;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispLambda;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
@@ -60,7 +61,9 @@ class StartupImageTest {
 	// keeps apart, and reads the first. It holds an instance of each of more classes than
 	// one function making instances tells apart. It iterates an object it makes that is
 	// its own iterator, whose iterator() answers itself. It compares two strings by
-	// reference, and the path of a request interned with a constant.
+	// reference, and the path of a request interned with a constant. On a long path it
+	// calls a function with an argument that never returns, and tests what never returns.
+	// It tests whether an object is of a class only a start-up given arguments makes.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -149,6 +152,18 @@ class StartupImageTest {
 			    }
 
 			    static final Object[] LENT = { new Lent() };
+
+			    static final class Seldom implements Mark {
+
+			        public String name() {
+			            return "seldom";
+			        }
+
+			    }
+
+			    static String seldom() {
+			        return new Seldom().name();
+			    }
 
 			    static final class Once implements Iterable<String>, java.util.Iterator<String> {
 
@@ -243,6 +258,24 @@ class StartupImageTest {
 			        return "through";
 			    }
 
+			    static String failing() {
+			        throw new UnsupportedOperationException("failing");
+			    }
+
+			    static String joined(int n, String s) {
+			        return n + s;
+			    }
+
+			    static String guarded() {
+			        return "guarded";
+			    }
+
+			    static void longer(StringBuilder out, int length) {
+			        if (length > 5) {
+			            out.append(joined(INTS[0], failing()));
+			        }
+			    }
+
 			    public static void main(String[] args) throws Exception {
 			        for (String word : "the quick the end".split(" ")) {
 			            COUNTS.merge(word, 1, Integer::sum);
@@ -264,6 +297,9 @@ class StartupImageTest {
 			        }
 			        SPARSE.put(1, "one");
 			        SPARSE.put(2, "two");
+			        if (args.length > 5) {
+			            BUFFER.append(seldom());
+			        }
 			        BUFFER.append('!');
 			        started = true;
 			        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -282,7 +318,7 @@ class StartupImageTest {
 			            out.append(OPEN.pass()).append(PAIRS[598]).append(SPARSE.get(2)).append(risk);
 			            out.append(named("open") ? "named" : unnamed()).append(named("shut") ? unnamed() : "");
 			            Object[] copy = LENT.clone();
-			            out.append(((Mark) copy[0]).name());
+			            out.append(((Mark) copy[0]).name()).append(copy[0] instanceof Seldom ? "seldom" : "");
 			            try {
 			                out.append(((Mark) copy[0].getClass().getDeclaredConstructor().newInstance()).name());
 			            }
@@ -304,6 +340,13 @@ class StartupImageTest {
 			            out.append(b1.kept[0] != null ? through() : "");
 			            for (String each : new Once()) {
 			                out.append(each);
+			            }
+			            int length = exchange.getRequestURI().getPath().length();
+			            longer(out, length);
+			            if (length > 6) {
+			                if (failing().isEmpty()) {
+			                    out.append(guarded());
+			                }
 			            }
 			            out.append(COUNTS).append(BY_IDENTITY.get(KEYS[0])).append(MADE.get(0).get())
 			                .append(TWICE.apply(21)).append(BUFFER).append(INTS[0]).append(LONGS[0]).append(FLAGS[0])
@@ -361,7 +404,9 @@ class StartupImageTest {
 		// not called. A write through the one container that stands for all of a place
 		// may be into each: what reading it back from the first leads to is kept. A
 		// method answering its object is no type test: the iterator it answers is
-		// iterated
+		// iterated. A call one of whose arguments never returns is made by no run, and
+		// an if whose test never returns takes neither arm: what only they name is
+		// dropped too
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -371,6 +416,8 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.held()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.unnamed()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.joined(int,String)|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.guarded()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"));
 		// a text the start-up made is in the image once: the strings beginning with it,
 		// and the one that is another and a tail, are made of it; a literal string of
@@ -391,13 +438,15 @@ class StartupImageTest {
 		// an array of strings between gates names the strings by a cursor of their own
 		// and the gates as hot objects, worth the decoder's part reading them; a map's
 		// table of empty buckets at its end is filled up to its last entry; the structure
-		// of a class only a dropped function makes is not laid out, a kept one's is
+		// of a class only a dropped function makes is not laid out, a kept one's is, nor
+		// that of one only the start-up could have made, which the handler tests for
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%STARTUP-FAR "));
 		assertThat(forms).filteredOn(form -> form.startsWith("(DEFUN RONTOLISP::%STARTUP-FILL "))
 			.singleElement(STRING)
 			.contains("(15 (DOTIMES");
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Gate|"))
-			.noneMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Spare|"));
+			.noneMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Spare|"))
+			.noneMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Seldom|"));
 		StartupImage.Run started = new StartupImage.Run(program.features());
 		assertThat(started.evaluate(program.forms(), entry(program.forms()))).isNull();
 		StartupImage.Run made = new StartupImage.Run(program.features());
@@ -584,17 +633,62 @@ class StartupImageTest {
 
 	/**
 	 * Whether made code is the code it was made of, but where a form the fold found no
-	 * run reaches is the trap.
+	 * run reaches is the trap, a call no run makes or an if whose test never returns is
+	 * what a run evaluates of it, then the trap, and a test of a structure no run makes
+	 * is nil or tests the other tags.
 	 */
 	private static boolean sameCode(LispVal was, LispVal is) {
-		if (is instanceof LispCons trap && trap.car() instanceof LispSymbol head
-				&& "RONTOLISP::%STARTUP-UNREACHED".equals(head.name())) {
+		if (isTrap(is)) {
 			return true;
 		}
 		if (was instanceof LispCons a && is instanceof LispCons b) {
+			if (b.car() instanceof LispSymbol head && LispNames.PROGN.equals(head.name())
+					&& !(a.car() instanceof LispSymbol same && LispNames.PROGN.equals(same.name()))) {
+				List<LispVal> evaluated = b.toList();
+				List<LispVal> arguments = a.toList();
+				if (evaluated.size() == 3 && evaluated.getLast() instanceof LispNil) {
+					// a test no instance passes: its operand, then nil
+					return sameCode(arguments.get(1), evaluated.get(1));
+				}
+				if (!isTrap(evaluated.getLast()) || evaluated.size() - 2 > arguments.size() - 1) {
+					return false;
+				}
+				for (int i = 1; i < evaluated.size() - 1; i++) {
+					if (!sameCode(arguments.get(i), evaluated.get(i))) {
+						return false;
+					}
+				}
+				return true;
+			}
+			if (a.car() instanceof LispSymbol head && b.car() == head
+					&& ("%OBJ-WHICH".equals(head.name()) || "%OBJ-IS".equals(head.name()))) {
+				// the tags of what no run makes left out of the lists
+				List<LispVal> lists = a.toList();
+				List<LispVal> left = b.toList();
+				return sameCode(lists.get(1), left.get(1))
+						&& tagsIn(lists.subList(2, lists.size())).containsAll(tagsIn(left.subList(2, left.size())));
+			}
 			return sameCode(a.car(), b.car()) && sameCode(a.cdr(), b.cdr());
 		}
 		return was.print().equals(is.print());
+	}
+
+	/** The tags of quoted tags and lists of them. */
+	private static List<String> tagsIn(List<LispVal> quoted) {
+		List<String> tags = new ArrayList<>();
+		for (LispVal each : quoted) {
+			LispVal datum = ((LispCons) ((LispCons) each).cdr()).car();
+			for (LispVal tag = datum instanceof LispSymbol ? new LispCons(datum, LispNil.INSTANCE)
+					: datum; tag instanceof LispCons t; tag = t.cdr()) {
+				tags.add(t.car().print());
+			}
+		}
+		return tags;
+	}
+
+	private static boolean isTrap(LispVal form) {
+		return form instanceof LispCons trap && trap.car() instanceof LispSymbol head
+				&& "RONTOLISP::%STARTUP-UNREACHED".equals(head.name());
 	}
 
 	/** The texts of a table's keys, strings each. */
