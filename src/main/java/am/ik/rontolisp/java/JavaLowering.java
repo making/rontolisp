@@ -15539,6 +15539,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			case 14:
 				asks("getModifiers");
 				return list(CLASS_MODIFIERS, call.self());
+			case 58:
+				asks("sealed0");
+				return list(CLASS_SEALED, call.self());
 			case 15:
 				asks("newInstance");
 				reflectivelyConstructs();
@@ -17418,7 +17421,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * JDK refuses first.
 	 */
 	private LispVal classSealedFunction(Making making) {
-		return classSetFunction(CLASS_SEALED, making, declaration -> declaration.isInterface && declaration.isSealed);
+		return classSetFunction(CLASS_SEALED, making, declaration -> declaration.isSealed);
 	}
 
 	/**
@@ -20346,7 +20349,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private boolean reflected(JavaClass declaration) {
 		return programClass(declaration) || this.classes.proxies.membered.contains(declaration)
-				|| declaredLibraryClass(declaration) != null;
+				|| this.classes.fromClassFile(declaration) || declaredLibraryClass(declaration) != null;
 	}
 
 	/**
@@ -20376,7 +20379,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private boolean runs(JavaClass declaration, Method member) {
 		JavaReachabilityMetadata.Declared declared = declaredLibraryClass(declaration);
-		if (declared == null) {
+		if (declared == null || this.classes.fromClassFile(declaration)) {
 			return true;
 		}
 		List<JavaType> parameters = new ArrayList<>();
@@ -20406,7 +20409,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private boolean runs(JavaClass declaration, Field field) {
 		JavaReachabilityMetadata.Declared declared = declaredLibraryClass(declaration);
-		return declared == null || declared.declaresField(field.name, (fieldModifiers(declaration, field) & 1) != 0);
+		return declared == null || this.classes.fromClassFile(declaration)
+				|| declared.declaresField(field.name, (fieldModifiers(declaration, field) & 1) != 0);
 	}
 
 	/**

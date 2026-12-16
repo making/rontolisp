@@ -1040,7 +1040,10 @@ final class JavaClassFiles {
 
 			/** A read of a variable declared of one type holding a value of another. */
 			Value read(String variable, String declared, String holds) {
-				if (holds.equals(NULL) || holds.equals(declared) || isAssignable(declared, holds)) {
+				if (holds.equals(NULL) || holds.equals(declared) || isAssignable(declared, holds)
+						|| (!isReference(declared) && !isReference(holds) && kind(declared).equals(kind(holds)))) {
+					// the StackMapTable writes a boolean, byte, char or short local as an
+					// int: its declared type stays what the slot holds
 					return Value.read(variable, declared);
 				}
 				return new Value("((" + type(holds) + ") " + variable + ")", holds, true, false, variable, -1);

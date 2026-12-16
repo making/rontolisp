@@ -3087,6 +3087,9 @@ cases:
               while (!(o instanceof String text)) { o = "done"; }
               System.out.println(text + " " + size + " " + both + " " + (o instanceof Object any ? any : "null") + " " + (o instanceof PatternShape));
               try { area(null); } catch (RuntimeException e) { System.out.println("a pattern switch over null throws"); }
+              System.out.println(PatternShape.class.isSealed() + " " + PatternNode.class.isSealed() + " "
+                      + PatternCircle.class.isSealed() + " " + String[].class.isSealed() + " "
+                      + int.class.isSealed() + " " + Object.class.isSealed());
           }
       }
     expected: |
@@ -3095,6 +3098,7 @@ cases:
       null!, big 42, int 7, str s, diag 3, pt 3, shape, ?
       empty text leaf4 other x<y 1 2 done point 1 true done false
       a pattern switch over null throws
+      true true false false false false
   # A class whose static initialization prints, or reads what another class can change,
   # is initialized at its first use, its superclass first and a cycle as the language
   # runs it; any other is initialized before main, where nothing tells the difference.
@@ -4787,10 +4791,9 @@ cases:
               }
           }
 
-          // what a framework asks of a class to tell a lambda's (Spring's ClassUtils.isLambdaClass,
-          // which reads the synthetic modifier off isSynthetic())
+          // what a framework asks of a class to tell a lambda's (Spring's ClassUtils.isLambdaClass)
           static boolean lambdaClass(Class<?> type) {
-              return (type.getModifiers() & 0x1000) != 0 && type.getSuperclass() == Object.class
+              return type.isSynthetic() && type.getSuperclass() == Object.class
                       && type.getInterfaces().length > 0 && type.getName().contains("$$Lambda");
           }
 
@@ -4899,6 +4902,10 @@ cases:
               starting.initialize("context");
               initializer.initialize("again");
               System.out.println(seen);
+              Object anonymous = new Object() { };
+              System.out.println(plain.getClass().isSynthetic() + " " + marked.getClass().isSynthetic() + " "
+                      + anonymous.getClass().isSynthetic() + " " + LambdaKinds.class.isSynthetic() + " "
+                      + String[].class.isSynthetic() + " " + int.class.isSynthetic() + " " + Named.class.isSynthetic());
           }
       }
     expected: |
@@ -4924,6 +4931,7 @@ cases:
       false falsefalsetruetruetruefalsetrue
       false falsefalsefalsefalsetruefalsetrue
       [started context, started again]
+      true true false false false false false
   # Type::name is a static method of the parameters or a method of the first on the rest;
   # expression::name evaluates its expression once, where it stands, and takes what its
   # method takes, by which an overload is chosen; Type::new makes an instance or an array,

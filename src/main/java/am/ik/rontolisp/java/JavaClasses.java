@@ -5226,6 +5226,16 @@ final class JavaClasses {
 	private final Set<String> readingClassFiles = new HashSet<>();
 
 	/**
+	 * Whether a class was read from a class file ({@link #classFile}): one no source
+	 * declares, a generator wrote where the program was built, whose members reflection
+	 * runs whole as a JDK's does.
+	 */
+	boolean fromClassFile(JavaClass declaration) {
+		return declaration.source != null && declaration.source.file() != null
+				&& this.classFiles.contains(declaration.source.file());
+	}
+
+	/**
 	 * The class of a qualified name read from its class file, or {@code null} where no
 	 * root of the source path holds one: a class no source declares, which a class
 	 * generator wrote where the program was built, written as Java source

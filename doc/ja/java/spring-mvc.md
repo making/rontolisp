@@ -173,6 +173,13 @@ bean を返します。AOT エンジンの生成物から起動しないプロ�
 メッセージ（`Could not enhance configuration class`）で失敗します。そこでは `proxyBeanMethods = false` と書き、
 別の `@Bean` メソッドが必要とする bean はパラメーターで受け取れば、生成物は要りません。
 
+Spring AOP のクラスベースのプロキシも同じように動きます。`@Scope(proxyMode = ScopedProxyMode.TARGET_CLASS)`
+を付けた `@Bean`、クラス型の `@Lazy` パラメーター、インターフェースを持たないクラスを助言する
+`ProxyFactoryBean` は、いずれも `DefaultAopProxyFactory.createAopProxy` を通り、`Class.isSynthetic()` と
+`Class.isSealed()` を問い合わせます。AOT エンジンはそれぞれの CGLIB プロキシクラス（自分のコールバックを
+持つ `Factory`）もクラスファイルとして書き出し、サブセットは構成クラスのサブクラスと同じくそれを読むので、
+プロキシは JDK と同じように答えます。`Class.isSynthetic()` が `true` を返すのはラムダのクラスだけです。
+
 ## Spring Boot のアプリケーション
 
 Spring Boot 4.2.0 のアプリケーションは、Spring Initializr が書く形のままコンパイルできます。
