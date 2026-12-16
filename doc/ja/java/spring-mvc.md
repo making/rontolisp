@@ -280,6 +280,14 @@ JDK との違いはログにあり、レスポンスにはありません。Spri
 プロセス ID はどの行でも `???` になります。最初の行は、ネイティブイメージと同じく
 `Starting AOT-processed Application` です。Java のバージョンは、サブセットが従うリリースの `25` です。
 
+**起動の失敗**（ポート使用中、不正な設定）は、インタプリタ、JVM バックエンド、Preview 1 wasm では JDK と同じく
+失敗の解析と末尾の `Action` 行を出し、ステータス 1 で終わります。Preview 1 のモジュールは待ち受けできず
+（`HttpServer` が `an HttpServer needs a transport: ...` で失敗します）、そこでは不正な設定だけを比べられます。
+`wasmtime serve` のコンポーネントは同じ最終行をログに出し、i32 の終了ステータス 1 でトラップします。wasmtime は
+`Exited with i32 exit status 1` と報告し、配信は続けたまま 500 を返します。Worker は最初のリクエストで同じ最終行を
+ログに出してトラップします。グルーは 500 を返し、Worker にプロセスの終了ステータスはありません。コンパイル時の
+起動処理が例外を投げた Worker は、起動処理をモジュールに残します。
+
 **プロキシされる `@Configuration`**（`@Bean` メソッドを持つアプリケーションクラスや、ほかの構成クラス）は、
 [上](#component-scanning-through-springs-aot-engine)と同じく動きます。Spring Boot の `process-aot` は
 その CGLIB のサブクラスをクラスファイルとして書き出してプログラムのクラスの横にコピーし、`wasm` ゴールが

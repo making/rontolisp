@@ -9108,6 +9108,17 @@ all wait is refused by name with the status 1, never gone on from.**
   failure with a port in use on the interpreter: old final line `NoSuchMethodError:
   Thread.getThreadGroup() is not supported`, new: failure logged once, last stdout line the
   JDK's `Action`, status 1.
+  **Start-up failure of `examples/java/spring-boot-webmvc` across backends** (2026-12-16):
+  occupied port (`SERVER_PORT=P`) on JDK, interpreter and JVM jar
+  (`-o app.jar`, 6:38 / 11.6 GB RSS) gives the JDK's `Identify and stop ...` last line and
+  status 1; invalid configuration (`spring.main.lazy-initialization=maybe`) gives `Update
+  your application's configuration` and status 1 on JDK, interpreter, JVM jar and Preview 1
+  wasm. Preview 1 cannot listen (`HttpServer` throws `an HttpServer needs a transport ...`),
+  so port-in-use is not exercised there. The component logs the same last line and traps
+  with i32 status 1 (`Exited with i32 exit status 1`; `wasmtime serve` stays up, HTTP 500);
+  the Worker (start-up image: an invalid configuration leaves the start-up in the module)
+  logs the same last line on its first request, then traps (glue answers 500, node exit 0;
+  no process exit status).
 
 - **Where it sits.** `Thread` is Java source over `native` members, `java.lisp`'s "threads"
   section in three variants under the same names: the host's threads (`#-rontolisp-wasm`;
