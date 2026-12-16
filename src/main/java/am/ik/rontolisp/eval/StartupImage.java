@@ -997,9 +997,21 @@ public final class StartupImage {
 
 		/**
 		 * Of each {@code if} the fold decided, its arm no run takes: 1 the consequent, 2
-		 * the alternative.
+		 * the alternative, {@link StartupFold#BOTH_ARMS} both, its test never returning.
 		 */
 		private final IdentityHashMap<LispCons, Integer> deadArms = new IdentityHashMap<>();
+
+		/**
+		 * The calls of a function no run makes, each with how many of its arguments a run
+		 * may evaluate: the call is those, then the trap.
+		 */
+		private final IdentityHashMap<LispCons, Integer> deadCalls = new IdentityHashMap<>();
+
+		/**
+		 * The structures no instance of which, nor of one including them, the heap holds
+		 * or a run makes ({@link StartupFold#unmadeStructures}).
+		 */
+		private Set<String> unmade = Set.of();
 
 		private final IdentityHashMap<LispCons, LispVal> tailCauses = new IdentityHashMap<>();
 
@@ -1213,7 +1225,7 @@ public final class StartupImage {
 					out.add(replaced(form));
 				}
 			}
-			return withoutUnnamedStructures(out);
+			return withoutUnnamedStructures(new Unmade(out, this.unmade).program());
 		}
 
 		/**
@@ -1305,6 +1317,344 @@ public final class StartupImage {
 			}
 		}
 
+		/**
+		 * The program without the structures of the Java program no run can make
+		 * ({@link StartupFold#unmadeStructures}) where kept code names them only to test
+		 * them or to make one where no run goes: their tags out of the tag lists of
+		 * {@code %obj-which} and {@code %obj-is}, a call of one's predicate nil, a call
+		 * making one the trap. A test of a tag no instance can carry is false; with no
+		 * form naming a structure, {@link #withoutUnnamedStructures} leaves it out. One
+		 * kept code names otherwise -- an accessor, a quoted name -- keeps its tags, so
+		 * whatever makes one is still told by them.
+		 */
+		private static final class Unmade {
+
+			private final List<LispVal> out;
+
+			/** The candidates' definitions, by form. */
+			private final IdentityHashMap<LispVal, String> definitions = new IdentityHashMap<>();
+
+			/**
+			 * Every name of each candidate: its tag, the names it defines, its accessors.
+			 */
+			private final Map<String, Set<String>> names = new HashMap<>();
+
+			/**
+			 * Of each candidate: its tag and name in a tag list, its predicate, its
+			 * makers.
+			 */
+			private final Map<String, String> tags = new HashMap<>();
+
+			private final Map<String, String> predicates = new HashMap<>();
+
+			private final Map<String, String> makers = new HashMap<>();
+
+			Unmade(List<LispVal> out, Set<String> unmade) {
+				this.out = out;
+				if (unmade.isEmpty()) {
+					return;
+				}
+				Map<String, String> includes = new HashMap<>();
+				Map<String, List<String>> slots = new HashMap<>();
+				List<LispMacroExpander.StructDefinedNames> candidates = new ArrayList<>();
+				for (LispVal form : out) {
+					LispMacroExpander.StructDefinedNames defined = LispMacroExpander.defstructDefinedNames(form);
+					if (defined == null) {
+						continue;
+					}
+					slots.put(defined.structName(), defined.ownSlotBases());
+					if (defined.includeParent() != null) {
+						includes.put(defined.structName(), defined.includeParent());
+					}
+					if (isJavaName(defined.structName()) && unmade.contains(defined.structName())) {
+						candidates.add(defined);
+						this.definitions.put(form, defined.structName());
+						index(defined.structName(), (LispCons) form);
+					}
+				}
+				for (LispMacroExpander.StructDefinedNames defined : candidates) {
+					Set<String> all = new HashSet<>(defined.definedNames());
+					all.add(LispLayout.STRUCT_TAG_PREFIX + defined.structName());
+					// its accessors, of the slots it includes too
+					for (String at = defined.structName(); at != null; at = includes.get(at)) {
+						for (String slot : slots.getOrDefault(at, List.of())) {
+							all.addAll(defined.accessorSpellings(slot));
+						}
+					}
+					this.names.put(defined.structName(), all);
+				}
+			}
+
+			/**
+			 * A candidate's tag, predicate and makers, read off its definition's options.
+			 */
+			private void index(String name, LispCons form) {
+				this.tags.put(LispLayout.STRUCT_TAG_PREFIX + name, name);
+				this.tags.put(name, name);
+				String predicate = name + "-P";
+				String copier = "COPY-" + name;
+				boolean constructed = false;
+				if (form.cdr() instanceof LispCons rest && rest.car() instanceof LispCons header) {
+					for (LispVal option = header.cdr(); option instanceof LispCons o; option = o.cdr()) {
+						if (!(o.car() instanceof LispCons opt) || !(opt.car() instanceof LispSymbol key)) {
+							continue;
+						}
+						LispVal arg = opt.cdr() instanceof LispCons a ? a.car() : LispNil.INSTANCE;
+						String given = arg instanceof LispSymbol s && !(arg instanceof LispNil) ? s.name() : null;
+						switch (key.name()) {
+							case ":CONSTRUCTOR" -> {
+								constructed = true;
+								if (given != null) {
+									this.makers.put(given, name);
+								}
+							}
+							case ":PREDICATE" -> predicate = given;
+							case ":COPIER" -> copier = given;
+							default -> {
+							}
+						}
+					}
+				}
+				if (!constructed) {
+					this.makers.put("MAKE-" + name, name);
+				}
+				if (predicate != null) {
+					this.predicates.put(predicate, name);
+				}
+				if (copier != null) {
+					this.makers.put(copier, name);
+				}
+			}
+
+			/**
+			 * The program, the candidates' tests and makers rewritten where no kept code
+			 * names them otherwise: each named otherwise, and what it includes, is no
+			 * candidate, until none is.
+			 */
+			List<LispVal> program() {
+				if (this.names.isEmpty()) {
+					return this.out;
+				}
+				// what kept code spells where it neither tests nor makes a candidate;
+				// once
+				// one is named so, what its definition names -- what it includes -- too
+				Set<String> named = new HashSet<>();
+				Map<String, LispVal> definitionOf = new HashMap<>();
+				for (LispVal form : this.out) {
+					String defined = this.definitions.get(form);
+					if (defined == null) {
+						spelled(form, named);
+					}
+					else {
+						definitionOf.put(defined, form);
+					}
+				}
+				while (true) {
+					List<String> kept = new ArrayList<>();
+					for (Map.Entry<String, Set<String>> candidate : this.names.entrySet()) {
+						if (!java.util.Collections.disjoint(candidate.getValue(), named)) {
+							kept.add(candidate.getKey());
+						}
+					}
+					if (kept.isEmpty()) {
+						break;
+					}
+					for (String name : kept) {
+						this.names.remove(name);
+						spelled(Objects.requireNonNull(definitionOf.get(name)), named);
+					}
+					this.tags.values().removeIf(kept::contains);
+					this.predicates.values().removeIf(kept::contains);
+					this.makers.values().removeIf(kept::contains);
+				}
+				if (this.names.isEmpty()) {
+					return this.out;
+				}
+				List<LispVal> rewritten = new ArrayList<>(this.out.size());
+				for (LispVal form : this.out) {
+					rewritten.add(this.definitions.containsKey(form) ? form : rewritten(form));
+				}
+				return rewritten;
+			}
+
+			/**
+			 * The names a form spells but a candidate's tag in a tag list, the predicate
+			 * of a call of a candidate's and the maker of a call making one.
+			 */
+			private void spelled(LispVal form, Set<String> named) {
+				ArrayDeque<LispVal> work = new ArrayDeque<>();
+				work.push(form);
+				while (!work.isEmpty()) {
+					switch (work.pop()) {
+						case LispCons cons -> {
+							String head = cons.car() instanceof LispSymbol s ? s.name() : null;
+							if (LispNames.QUOTE.equals(head)) {
+								namesIn(cons, named);
+								continue;
+							}
+							LispVal operands = rewrites(head) ? operands(cons, head, named) : null;
+							if (operands == null) {
+								// no test or maker of a candidate: every element
+								LispVal rest = cons;
+								for (; rest instanceof LispCons cell; rest = cell.cdr()) {
+									work.push(cell.car());
+								}
+								work.push(rest);
+							}
+							else {
+								for (LispVal rest = operands; rest instanceof LispCons cell; rest = cell.cdr()) {
+									work.push(cell.car());
+								}
+							}
+						}
+						case LispSymbol symbol -> named.add(symbol.name());
+						case LispArray array -> namesIn(array, named);
+						default -> {
+						}
+					}
+				}
+			}
+
+			/**
+			 * Of a test or a maker of a candidate: the operands evaluated in it, its tags
+			 * left out (the other tags of its lists into {@code named}); else null.
+			 */
+			private @Nullable LispVal operands(LispCons cons, @Nullable String head, Set<String> named) {
+				if (head == null) {
+					return null;
+				}
+				if (this.makers.containsKey(head)) {
+					// of no operand too: (%make-x)
+					return cons.cdr();
+				}
+				if (!(cons.cdr() instanceof LispCons first)) {
+					return null;
+				}
+				if (OBJ_WHICH.equals(head) || OBJ_IS.equals(head)) {
+					for (LispVal rest = first.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+						LispVal datum = quotedDatum(cell.car());
+						if (datum == null) {
+							return null;
+						}
+						for (LispVal tag = datum instanceof LispSymbol ? new LispCons(datum, LispNil.INSTANCE)
+								: datum; tag instanceof LispCons t; tag = t.cdr()) {
+							if (t.car() instanceof LispSymbol symbol && !this.tags.containsKey(symbol.name())) {
+								named.add(symbol.name());
+							}
+						}
+					}
+					return new LispCons(first.car(), LispNil.INSTANCE);
+				}
+				if (this.predicates.containsKey(head) && first.cdr() instanceof LispNil) {
+					return first;
+				}
+				if (OBJ_NEW.equals(head) && quotedDatum(first.car()) instanceof LispSymbol tag
+						&& this.tags.containsKey(tag.name())) {
+					return first.cdr();
+				}
+				return null;
+			}
+
+			/** Whether a form of the head may test or make a candidate. */
+			private boolean rewrites(@Nullable String head) {
+				return head != null && (OBJ_WHICH.equals(head) || OBJ_IS.equals(head) || OBJ_NEW.equals(head)
+						|| this.predicates.containsKey(head) || this.makers.containsKey(head));
+			}
+
+			/** A form with the candidates' tests and makers rewritten. */
+			private LispVal rewritten(LispVal form) {
+				if (!(form instanceof LispCons cons)) {
+					return form;
+				}
+				String head = cons.car() instanceof LispSymbol s ? s.name() : null;
+				if (LispNames.QUOTE.equals(head)) {
+					return cons;
+				}
+				if (rewrites(head) && operands(cons, head, new HashSet<>()) != null) {
+					return rewrittenTest(cons, head);
+				}
+				List<LispVal> items = new ArrayList<>();
+				LispVal rest = cons;
+				for (; rest instanceof LispCons cell; rest = cell.cdr()) {
+					items.add(rewritten(cell.car()));
+				}
+				if (!(rest instanceof LispNil)) {
+					// a dotted list: as it is
+					return cons;
+				}
+				return LispCons.rebuiltList(cons, items);
+			}
+
+			private LispVal rewrittenTest(LispCons cons, @Nullable String head) {
+				if (this.makers.containsKey(head) || OBJ_NEW.equals(head)) {
+					// a maker of what no run makes: its operands, then the trap
+					List<LispVal> items = new ArrayList<>();
+					items.add(new LispSymbol(LispNames.PROGN));
+					LispVal operands = cons.cdr();
+					if (OBJ_NEW.equals(head) && operands instanceof LispCons tag) {
+						operands = tag.cdr();
+					}
+					for (LispVal rest = operands; rest instanceof LispCons cell; rest = cell.cdr()) {
+						items.add(rewritten(cell.car()));
+					}
+					items.add(trap("a maker of a structure no run makes"));
+					return LispCons.rebuiltList(cons, items);
+				}
+				LispCons first = (LispCons) cons.cdr();
+				if (OBJ_WHICH.equals(head) || OBJ_IS.equals(head)) {
+					boolean which = OBJ_WHICH.equals(head);
+					List<LispVal> items = new ArrayList<>();
+					items.add(cons.car());
+					items.add(rewritten(first.car()));
+					boolean any = false;
+					for (LispVal rest = first.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+						LispVal datum = quotedDatum(cell.car());
+						if (datum == null) {
+							// no quoted tags: as it is (operands found none such)
+							items.add(cell.car());
+							any = true;
+							continue;
+						}
+						List<LispVal> left = new ArrayList<>();
+						boolean single = datum instanceof LispSymbol;
+						for (LispVal tag = single ? new LispCons(datum, LispNil.INSTANCE)
+								: datum; tag instanceof LispCons t; tag = t.cdr()) {
+							if (!(t.car() instanceof LispSymbol symbol && this.tags.containsKey(symbol.name()))) {
+								left.add(t.car());
+							}
+						}
+						any |= !left.isEmpty();
+						if (single && left.size() == 1) {
+							items.add(cell.car());
+						}
+						else if (!single && (which || !left.isEmpty())) {
+							// a list keeps its place: which answers the index of a list
+							items.add(list(new LispSymbol(LispNames.QUOTE), toList(left)));
+						}
+					}
+					if (!any) {
+						return list(new LispSymbol(LispNames.PROGN), items.get(1), LispNil.INSTANCE);
+					}
+					return LispCons.rebuiltList(cons, items);
+				}
+				// a predicate no instance passes: nil, its operand evaluated
+				return list(new LispSymbol(LispNames.PROGN), rewritten(first.car()), LispNil.INSTANCE);
+			}
+
+			private static @Nullable LispVal quotedDatum(LispVal form) {
+				return form instanceof LispCons quoted && quoted.car() instanceof LispSymbol q
+						&& LispNames.QUOTE.equals(q.name()) && quoted.cdr() instanceof LispCons datum ? datum.car()
+								: null;
+			}
+
+			private static final String OBJ_WHICH = "%OBJ-WHICH";
+
+			private static final String OBJ_IS = "%OBJ-IS";
+
+			private static final String OBJ_NEW = "%OBJ-NEW";
+
+		}
+
 		// --- the fold ----------------------------------------------------------------
 
 		/**
@@ -1322,7 +1672,9 @@ public final class StartupImage {
 				throw new Declined("the fold of the start-up's heap had not ended within its budget");
 			}
 			this.deadArms.putAll(analysis.deadArms());
+			this.deadCalls.putAll(analysis.deadCalls());
 			this.deadTails.addAll(analysis.deadTails());
+			this.unmade = analysis.unmadeStructures();
 			this.tailCauses.putAll(analysis.tailCauses());
 			// The functions of the Java program no run calls, by the names kept code may
 			// spell them with.
@@ -1566,17 +1918,20 @@ public final class StartupImage {
 						}
 					}
 					case LispCons cons -> {
-						// a form: its elements, but a decided if's dead arm
+						// a form: its elements, but a decided if's dead arm, and of a
+						// call no run makes, the arguments a run may evaluate alone
 						Integer dead = this.deadArms.get(cons);
+						Integer call = this.deadCalls.get(cons);
 						int at = 0;
 						LispVal rest = cons;
 						for (; rest instanceof LispCons cell
 								&& (at == 0 || !this.deadTails.contains(cell)); rest = cell.cdr(), at++) {
-							if (dead == null || at != 1 + dead) {
+							if (call != null ? at >= 1 && at <= call
+									: dead == null || (dead == StartupFold.BOTH_ARMS ? at <= 1 : at != 1 + dead)) {
 								work.push(cell.car());
 							}
 						}
-						if (!(rest instanceof LispCons)) {
+						if (!(rest instanceof LispCons) && call == null) {
 							work.push(rest);
 						}
 					}
@@ -1599,12 +1954,16 @@ public final class StartupImage {
 		 * that takes one is no run the build saw, and fails by name.
 		 */
 		private LispVal folded(LispVal form) {
-			if (this.deadArms.isEmpty() || !(form instanceof LispCons cons)) {
+			if (this.deadArms.isEmpty() && this.deadCalls.isEmpty() || !(form instanceof LispCons cons)) {
 				return form;
 			}
 			Integer dead = this.deadArms.get(cons);
 			if (dead != null) {
 				return foldedIf(cons, dead, this::folded);
+			}
+			Integer call = this.deadCalls.get(cons);
+			if (call != null) {
+				return deadCall(cons, call, this::folded);
 			}
 			if (isQuote(cons)) {
 				return cons;
@@ -1616,11 +1975,33 @@ public final class StartupImage {
 		}
 
 		private LispVal foldedIf(LispCons cons, int dead, java.util.function.UnaryOperator<LispVal> inner) {
+			if (dead == StartupFold.BOTH_ARMS) {
+				// the test never returns: it, then the trap
+				LispVal test = cons.cdr() instanceof LispCons rest ? rest.car() : LispNil.INSTANCE;
+				return LispCons.rebuiltList(cons,
+						List.of(new LispSymbol(LispNames.PROGN), inner.apply(test), trap(cons)));
+			}
 			List<LispVal> items = new ArrayList<>(cons.toList());
 			for (int i = 1; i < items.size(); i++) {
 				LispVal item = items.get(i);
 				items.set(i, i == 1 + dead && item instanceof LispCons ? trap(cons) : inner.apply(item));
 			}
+			return LispCons.rebuiltList(cons, items);
+		}
+
+		/**
+		 * A call no run makes: the arguments a run may evaluate, the last of which never
+		 * returns, then the trap -- so the function, and the arguments no run evaluates,
+		 * are named no more.
+		 */
+		private static LispVal deadCall(LispCons cons, int evaluated, java.util.function.UnaryOperator<LispVal> inner) {
+			List<LispVal> items = new ArrayList<>();
+			items.add(new LispSymbol(LispNames.PROGN));
+			int at = 0;
+			for (LispVal rest = cons.cdr(); rest instanceof LispCons cell && at < evaluated; rest = cell.cdr(), at++) {
+				items.add(inner.apply(cell.car()));
+			}
+			items.add(TRACE ? trap("the call " + cons.print()) : trap(""));
 			return LispCons.rebuiltList(cons, items);
 		}
 
@@ -3035,6 +3416,10 @@ public final class StartupImage {
 			Integer dead = this.deadArms.get(cons);
 			if (dead != null) {
 				return foldedIf(cons, dead, this::replaced);
+			}
+			Integer call = this.deadCalls.get(cons);
+			if (call != null) {
+				return deadCall(cons, call, this::replaced);
 			}
 			if (isQuote(cons)) {
 				return cons;

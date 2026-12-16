@@ -1085,6 +1085,14 @@ observed).
     7,551,159 / 2,538,009 (-139,885 / -85,743); by `mvn package` after the regex loop's cell
     7,551,177 / 2,537,127. Deployed so (2026-12-16, wrangler 4.173.1: 7,380.06 KiB, gzip
     2,513.67 KiB): `/` 200, `/nope` 404 and a JSON answer from the public address.
+    Then, by the calls no run makes and the structures no run makes
+    ([startup-image.md](startup-image.md), "The fold", "The image"): 7,454,537 / 2,506,995
+    (-96,640 / -30,132; Jackson's own code 547,019 -> 521,221 B), the README's twelve
+    requests answered as before. The fold's reach is the same (46,334 of 53,593 functions,
+    8,629 of Jackson's 10,715). By `mvn package` after thread groups' constructors refused:
+    7,454,444 / 2,506,836. Deployed so (2026-12-16, wrangler 4.173.1: 7,285.59 KiB, gzip
+    2,485.44 KiB): `/` 200, `/nope` 404, `GET /greeting/Spring` and the JSON `POST
+    /greeting` answered from the public address.
   - **Start**: the Worker's first request under node 24 505-521 ms (without its image
     2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
     0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`

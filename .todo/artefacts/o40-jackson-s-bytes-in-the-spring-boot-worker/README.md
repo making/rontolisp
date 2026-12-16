@@ -12,3 +12,18 @@ GraalVM `native-image` 25.0.5.1 (`native-image --initialize-at-build-time='PoolN
 The two answer alike but for the literal only a build-time initialization used: a JDK
 initializes the class where `main` first touches it, and pools the literal; the image never
 runs that code, and a string made of the text interns to itself.
+
+## The tools (2026-12-16)
+
+Read off the module's own diagnostics, not off any JDK's or GraalVM's sources. The Worker is
+compiled by the CLI of the pom's `worker` execution with `-Drontolisp.startup-image.fold.stats=true`,
+`.fold.reached=reached.txt`, `.fold.edges=edges.txt` and `-Drontolisp.wasm.debug-func-sizes=true`
+(its standard error, `build.err`), and once more with `--dump-ir` (`ir.lisp`).
+
+| Script | Reads | Answers |
+| --- | --- | --- |
+| `tools/dominated.py EDGES BUILD.ERR NAME...` | the calls the fold found, the functions' sizes | what only NAME reaches, held unreached alone and all together: functions and bytes of code (the todo's bound of the four dispatchers) |
+| `tools/exist.py IR REACHED` | the program the image hands on, the reached functions | the Java structures no instance of which the image holds or reached code makes (`IR.none.txt`, `F` where none of a structure including them either) |
+| `tools/keepers.py IR REACHED` | the same, after `exist.py` | the names that still keep each of those: an accessor, a predicate, a maker, and in which function |
+
+`tools/sexp.py` reads the dumped program, a form at a time.

@@ -66,7 +66,10 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * Its mistakes cannot change an answer: an arm it finds no run takes becomes a trap
- * ({@code %startup-unreached}), and so does the body of a function it finds no run calls.
+ * ({@code %startup-unreached}), and so does the body of a function it finds no run calls;
+ * a call it finds no run makes, an argument never returning, is the arguments a run may
+ * evaluate and then the trap, and an {@code if} whose test never returns its test and
+ * then the trap.
  */
 final class StartupFold {
 
@@ -1182,8 +1185,17 @@ final class StartupFold {
 	 */
 	private final Set<LispCons> cutTails = Collections.newSetFromMap(new IdentityHashMap<>());
 
-	/** Of each {@code if} walked: 1 its consequent taken, 2 its alternative. */
+	/**
+	 * Of each {@code if} walked: 1 its consequent taken, 2 its alternative; 0 where its
+	 * test never returned.
+	 */
 	private final IdentityHashMap<LispCons, int[]> arms = new IdentityHashMap<>();
+
+	/**
+	 * Of each call of a function walked: the most arguments a walk evaluated where one
+	 * never returned, and 1 where a walk made the call.
+	 */
+	private final IdentityHashMap<LispCons, int[]> calls = new IdentityHashMap<>();
 
 	private final LinkedHashMap<String, Defun> reached = new LinkedHashMap<>();
 
@@ -3698,6 +3710,7 @@ final class StartupFold {
 				}
 				Value t = eval(test.car(), scope);
 				if (t.isBottom() && this.opaque == 0) {
+					cut(test.cdr(), test.car());
 					return Value.BOTTOM;
 				}
 				boolean when = "WHEN".equals(op);
@@ -4083,6 +4096,11 @@ final class StartupFold {
 		}
 		Value key = eval(keyForm.car(), scope);
 		if (key.isBottom() && this.opaque == 0) {
+			for (LispVal item = keyForm.cdr(); item instanceof LispCons c; item = c.cdr()) {
+				if (c.car() instanceof LispCons clause) {
+					cut(clause.cdr(), keyForm.car());
+				}
+			}
 			return Value.BOTTOM;
 		}
 		boolean known = !key.top && this.opaque == 0;
@@ -4337,6 +4355,8 @@ final class StartupFold {
 		Value t = eval(test.car(), scope);
 		boolean both = this.opaque > 0;
 		if (t.isBottom() && !both) {
+			// neither arm: dead both where no walk's test returns
+			this.arms.computeIfAbsent(cons, key -> new int[1]);
 			return Value.BOTTOM;
 		}
 		int[] taken = both ? null : this.arms.computeIfAbsent(cons, key -> new int[1]);
@@ -4744,6 +4764,23 @@ final class StartupFold {
 			out.add(v);
 		}
 		return out;
+	}
+
+	/**
+	 * The arguments of a call of a function, recorded: the call is dead where no walk
+	 * makes it -- one of its arguments never returns --, and what no walk evaluated of it
+	 * with it ({@link #deadCalls}).
+	 */
+	private List<Value> argumentsOf(LispCons site, LispVal args, @Nullable Scope scope) {
+		List<Value> values = values(args, scope);
+		int[] seen = this.calls.computeIfAbsent(site, key -> new int[2]);
+		if (blocked(values)) {
+			seen[0] = Math.max(seen[0], values.size());
+		}
+		else {
+			seen[1] = 1;
+		}
+		return values;
 	}
 
 	/** Whether an argument never has a value: the call is none any run makes. */
@@ -6286,7 +6323,7 @@ final class StartupFold {
 	private Value call(LispCons site, String name, LispVal args, @Nullable Scope scope) {
 		Item local = Scope.fn(scope, name);
 		if (local != null) {
-			List<Value> values = values(args, scope);
+			List<Value> values = argumentsOf(site, args, scope);
 			return blocked(values) ? Value.BOTTOM : enter(local, values);
 		}
 		if (this.predicates.containsKey(name)) {
@@ -6294,7 +6331,7 @@ final class StartupFold {
 		}
 		Accessor slot = this.accessors.get(name);
 		if (slot != null) {
-			List<Value> values = values(args, scope);
+			List<Value> values = argumentsOf(site, args, scope);
 			return blocked(values) ? Value.BOTTOM : values.isEmpty() ? Value.TOP : slot(values.get(0), slot);
 		}
 		Defun defun = this.defuns.get(name);
@@ -6302,7 +6339,7 @@ final class StartupFold {
 			reach(defun);
 			return typeTest(site, scope);
 		}
-		List<Value> values = values(args, scope);
+		List<Value> values = argumentsOf(site, args, scope);
 		if (blocked(values)) {
 			return Value.BOTTOM;
 		}
@@ -7616,7 +7653,7 @@ final class StartupFold {
 
 	/** The value of a test of a value's type, decided element by element. */
 	private Value typeTest(LispCons test, @Nullable Scope scope) {
-		List<Value> args = values(test.cdr(), scope);
+		List<Value> args = argumentsOf(test, test.cdr(), scope);
 		if (blocked(args)) {
 			return Value.BOTTOM;
 		}
@@ -8163,16 +8200,50 @@ final class StartupFold {
 		if (this.abandoned) {
 			return dead;
 		}
+		// the arms taken of each of the program's if, by every copy of it walked
+		IdentityHashMap<LispCons, Integer> taken = new IdentityHashMap<>();
 		for (Map.Entry<LispCons, int[]> entry : this.arms.entrySet()) {
-			int taken = entry.getValue()[0];
-			if (taken == 3 || taken == 0) {
-				continue;
-			}
 			LispCons source = this.sources.get(entry.getKey());
 			if (source != null) {
-				dead.put(source, taken == 1 ? 2 : 1);
+				taken.merge(source, entry.getValue()[0], (a, b) -> a | b);
 			}
 		}
+		for (Map.Entry<LispCons, Integer> entry : taken.entrySet()) {
+			int arms = entry.getValue();
+			if (arms != 3) {
+				dead.put(entry.getKey(), arms == 1 ? 2 : arms == 2 ? 1 : BOTH_ARMS);
+			}
+		}
+		return dead;
+	}
+
+	/** Of {@link #deadArms}: neither arm, the test of the {@code if} never returning. */
+	static final int BOTH_ARMS = 3;
+
+	/**
+	 * The calls of a function no run makes, by the program's cell, each with how many of
+	 * its arguments a run may evaluate: one of those never returns
+	 * ({@code .kb/startup-image.md}, "The fold").
+	 */
+	IdentityHashMap<LispCons, Integer> deadCalls() {
+		IdentityHashMap<LispCons, Integer> dead = new IdentityHashMap<>();
+		if (this.abandoned) {
+			return dead;
+		}
+		Set<LispCons> made = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (Map.Entry<LispCons, int[]> entry : this.calls.entrySet()) {
+			LispCons source = this.sources.get(entry.getKey());
+			if (source == null) {
+				continue;
+			}
+			if (entry.getValue()[1] != 0) {
+				made.add(source);
+			}
+			else {
+				dead.merge(source, entry.getValue()[0], Math::max);
+			}
+		}
+		dead.keySet().removeAll(made);
 		return dead;
 	}
 
@@ -8209,6 +8280,28 @@ final class StartupFold {
 		return causes;
 	}
 
+	/**
+	 * The structures no instance of which, nor of a structure including one, the heap
+	 * holds or reached code makes: a test of their tags is false wherever a run takes it.
+	 * None where the analysis ran past its budget.
+	 */
+	Set<String> unmadeStructures() {
+		Set<String> unmade = new HashSet<>();
+		if (this.abandoned) {
+			return unmade;
+		}
+		for (Struct struct : this.structs.values()) {
+			boolean made = false;
+			for (Struct member : struct.family) {
+				made |= member.exists();
+			}
+			if (!made) {
+				unmade.add(struct.name);
+			}
+		}
+		return unmade;
+	}
+
 	/** Whether the analysis ran past its budget, and so decided nothing. */
 	boolean abandoned() {
 		return this.abandoned;
@@ -8239,9 +8332,13 @@ final class StartupFold {
 
 	String summary() {
 		int folded = 0;
+		int neither = 0;
 		for (int[] taken : this.arms.values()) {
 			if (taken[0] == 1 || taken[0] == 2) {
 				folded++;
+			}
+			else if (taken[0] == 0) {
+				neither++;
 			}
 		}
 		int made = 0;
@@ -8261,7 +8358,8 @@ final class StartupFold {
 		}
 		return (this.abandoned ? "ABANDONED past its budget, " : "") + this.walks + " walks of " + this.itemCount
 				+ " contexts, " + this.reached.size() + " of " + this.defuns.size() + " functions reached, " + folded
-				+ " of " + this.arms.size() + " tests decided, " + tails + " tails cut, " + made
+				+ " of " + this.arms.size() + " tests decided (" + neither + " never returning), " + tails
+				+ " tails cut, " + (this.abandoned ? 0 : deadCalls().size()) + " calls no run makes, " + made
 				+ " structures made after the start-up"
 				+ (this.filled != null ? ", " + this.filledLate.cardinality() + " objects known before a run makes them"
 						: "")
