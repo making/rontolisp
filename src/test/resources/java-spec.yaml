@@ -18537,6 +18537,10 @@ standalone:
     arguments: [alpha, "two words", ""]
     source: |
       class Chosen {
+          static class LateCode {
+              static final String code = System.getProperty("org.graalvm.nativeimage.imagecode");
+          }
+
           static void main() {
               System.out.println("no arguments");
           }
@@ -18572,6 +18576,11 @@ standalone:
               // a key the program computes may be any: one it sets by no constant
               System.setProperty("probe." + args.length, "TRUE");
               System.out.println("computed " + System.getProperty("probe.3") + " " + Boolean.getBoolean("probe.3") + (System.getProperty("probe.3") != null ? " set" : " unset"));
+              // the native image's property set by a name the program computes: a field
+              // the property would decide is read where it runs
+              String imageKey = "org.graalvm.nativeimage." + (args.length >= 0 ? "imagecode" : "none");
+              System.setProperty(imageKey, "agent");
+              System.out.println("image computed " + LateCode.code);
           }
       }
     stdout: |
@@ -18589,6 +18598,7 @@ standalone:
       refused NullPointerException key can't be null | IllegalArgumentException key can't be empty | NullPointerException null | NullPointerException key can't be null | IllegalArgumentException key can't be empty | IllegalArgumentException key can't be empty | NullPointerException key can't be null
       number null d ClassCastException
       computed TRUE true set
+      image computed agent
   # An EnumSet or an EnumMap whose enum its call names -- by a reference, a call, a
   # creation, a class under the map -- takes that enum's constants from its class object,
   # in a program that never reaches getEnumConstants, so no other enum's class object
@@ -28908,6 +28918,7 @@ standalone:
               System.out.println(String.class.getAnnotation(Mark.class) + " " + Below.class.asSubclass(Tagged.class).getName()
                       + " " + geo.Marked.asked(Below.class));
               System.out.println(geo.Marked.image());
+              System.out.println("rewritten: " + geo.Marked.rewritten());
               // a method of a parameter no call of the program gives an argument: its object
               // is tested before the count
               java.lang.reflect.Method twice = Below.class.getDeclaredMethods()[0];
@@ -29754,6 +29765,33 @@ standalone:
 
             private static final boolean aot = inImage(Context.RUN, Context.BUILD);
 
+            // a program that rewrites the native image's property: its answer is the
+            // program's from then on, as in an image, and no static final field a
+            // property decides is decided where the program is compiled
+            static class Late {
+
+                static final String code = System.getProperty("org.graalvm.nativeimage.imagecode");
+
+                static final boolean inImage = code != null;
+
+                static {
+                    System.out.println("mark late");
+                }
+
+            }
+
+            public static String rewritten() {
+                String before = System.getProperty("org.graalvm.nativeimage.imagecode");
+                String set = System.setProperty("org.graalvm.nativeimage.imagecode", "buildtime");
+                String after = System.getProperty("org.graalvm.nativeimage.imagecode") + " "
+                        + System.getProperty("org.graalvm.nativeimage.imagecode", "none");
+                String late = Late.code + " " + Late.inImage;
+                String cleared = System.clearProperty("org.graalvm.nativeimage.imagecode");
+                return "before " + before + " set " + set + " after " + after + " late " + late + " cleared "
+                        + cleared + " " + System.getProperty("org.graalvm.nativeimage.imagecode") + " "
+                        + System.getProperty("org.graalvm.nativeimage.imagecode", "none");
+            }
+
             public static String maybe(java.lang.reflect.AnnotatedType type) {
                 if (type.isAnnotationPresent(Maybe.class)) {
                     return "maybe";
@@ -30572,6 +30610,8 @@ standalone:
       true
       null tables.Main$Below no path true
       image code: null none not kept false false
+      mark late
+      rewritten: before null set null after buildtime buildtime late buildtime true cleared buildtime null none
       made Tagged
       wrong number of arguments: 0 expected: 1
       object of type java.lang.String is not an instance of tables.Main$Below
@@ -30627,6 +30667,7 @@ standalone:
       tables.Main$Words [] member root member x
     image:
       image code: runtime runtime in an image kept true true
+      rewritten: before runtime set runtime after buildtime buildtime late buildtime true cleared buildtime null none
       url: resource [null] [null] -1 true true data true data true null null
       tables/a b é.txt: a b é.txt spaced true 1 true 0 none
       geo/l é.txt: l é.txt library spaced true 1 true 1 library spaced

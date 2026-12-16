@@ -596,10 +596,10 @@ that object, as a JDK does (`getProperty`, `Boolean.getBoolean`, `Integer.getInt
 `Long.getLong`), and no key it may set is answered where it is compiled: the keys it sets by
 constants, or every key where it sets one by a name it computes. In a program calling
 neither, a property set through that object is not one `getProperty` answers, where a JDK's
-`getProperty` reads the object. Two keys read by a constant keep their answer whatever the
-program sets: `user.dir`, the host's working directory, and
-`org.graalvm.nativeimage.imagecode`. `System.console()` is `null` on every target, as a
-JDK's is where the standard input is no terminal.
+`getProperty` reads the object. `user.dir` read by a constant keeps its answer whatever the
+program sets: the host's working directory. `System.console()` is `null` on every target, as a
+JDK's is where the standard input is no terminal. `System.getProperties()` does not hold
+`org.graalvm.nativeimage.imagecode`.
 
 **A class object says what a class is, and answers the members of the program's classes and
 of the JDK's.** A `Class` answers its names, its modifiers, the class above it, the interfaces it
@@ -858,13 +858,18 @@ release the subset's API follows); `user.dir` named by a constant is the working
 an image GraalVM's `native-image` built, where a JDK has none: a program is compiled ahead of
 time and reads no class file, as such an image, and a library asking it takes the way it takes
 in one (Spring runs from its AOT engine's output, wraps no generic type in a proxy and
-generates no class where it runs); any other key is `null`, `java.io.tmpdir` too. A `static
-final` `boolean` or `String` field set from constants, from that key, from other such fields
-and from static methods computing one of them alone (Spring's `NativeDetector.inNativeImage`,
-`AotDetector`'s, CGLIB's) is decided where the program is compiled, as Spring's native-image
-support computes those fields where the image is built: what a condition on it does not take is
-not compiled, and it holds its value even where its class's initialization reads it before
-assigning it, where a JDK reads `false` or `null`.
+generates no class where it runs); any other key is `null`, `java.io.tmpdir` too. A program
+that calls `System.setProperty` or `clearProperty` on that key reads what it gave from then
+on, as in an image (GraalVM's `native-image` answers its initial value `runtime` to
+`setProperty`, then the new one). A `static final` `boolean` or `String` field set from
+constants, from that key, from other such fields and from static methods computing one of
+them alone (Spring's `NativeDetector.inNativeImage`, `AotDetector`'s, CGLIB's) is decided
+where the program is compiled, as Spring's native-image support computes those fields where
+the image is built: what a condition on it does not take is not compiled, and it holds its
+value even where its class's initialization reads it before assigning it, where a JDK reads
+`false` or `null`. Where the program sets or clears that key (by its name, or by a name the
+program's own source computes), no field a property decides is decided where the program is
+compiled: the field is assigned when its class is initialized, as under a JDK.
 `System.gc()` does nothing.
 `System.getenv(name)` answers the host's variable -- a `.wasm` has those its host hands it
 (`wasmtime run --env NAME=value`). `getenv()` is every variable, read once: one map,

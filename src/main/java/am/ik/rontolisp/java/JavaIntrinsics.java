@@ -62,6 +62,9 @@ final class JavaIntrinsics {
 	/** The class holding the system properties of a program that sets one. */
 	private static final String SYSTEM_PROPERTIES = "rontolisp.internal.SystemProperties";
 
+	/** The class holding the native image's property of a program that sets it. */
+	private static final String NATIVE_IMAGE_PROPERTY = "rontolisp.internal.NativeImageProperty";
+
 	private static final String CONSOLE = "java.io.Console";
 
 	/**
@@ -1646,27 +1649,34 @@ final class JavaIntrinsics {
 							arrayKind(call.arguments().get(0).type()), arrayKind(call.arguments().get(2).type())),
 							object, Primitive.INT, object, Primitive.INT, Primitive.INT)
 					.statik("identityHashCode", Primitive.INT, runtime("identity-hash-code"), object)
-					.statik("getProperty", classes.libraryType(STRING),
-							(lowering, call) -> WORKING_DIRECTORY.equals(call.arguments().get(0).constant())
-									? JavaForms.form(JavaForms.runtime("file-working-directory"), List.of())
-									: IMAGE_CODE.equals(call.arguments().get(0).constant())
-											? JavaForms.string(IMAGE_CODE_RUNTIME)
-											: lowering.propertySet(null)
-													? lowering.library(SYSTEM_PROPERTIES, "get", operands(call))
-													: lowering.library(SUPPORT, "property", operands(call)),
-							classes.libraryType(STRING))
+					.statik("getProperty", classes.libraryType(STRING), (lowering, call) -> {
+						if (WORKING_DIRECTORY.equals(call.arguments().get(0).constant())) {
+							return JavaForms.form(JavaForms.runtime("file-working-directory"), List.of());
+						}
+						if (IMAGE_CODE.equals(call.arguments().get(0).constant())) {
+							return lowering.setsImageCode() ? lowering.library(NATIVE_IMAGE_PROPERTY, "get", List.of())
+									: JavaForms.string(IMAGE_CODE_RUNTIME);
+						}
+						return lowering.propertySet(null) ? lowering.library(SYSTEM_PROPERTIES, "get", operands(call))
+								: lowering.library(SUPPORT, "property", operands(call));
+					}, classes.libraryType(STRING))
 					.nullable()
 					// a property a program sets is read back by every key no target
 					// answers
 					// itself: the first set or clear has the reads lowered again
 					.statik("setProperty", classes.libraryType(STRING), (lowering, call) -> {
-						lowering.setsProperty(call.arguments().get(0).constant() instanceof String key ? key : null);
-						return lowering.library(SYSTEM_PROPERTIES, "set", operands(call));
+						Object key = call.arguments().get(0).constant();
+						lowering.setsProperty(key instanceof String text ? text : null);
+						return IMAGE_CODE.equals(key)
+								? lowering.library(NATIVE_IMAGE_PROPERTY, "set", List.of(call.argument(1)))
+								: lowering.library(SYSTEM_PROPERTIES, "set", operands(call));
 					}, classes.libraryType(STRING), classes.libraryType(STRING))
 					.nullable()
 					.statik("clearProperty", classes.libraryType(STRING), (lowering, call) -> {
-						lowering.setsProperty(call.arguments().get(0).constant() instanceof String key ? key : null);
-						return lowering.library(SYSTEM_PROPERTIES, "clear", operands(call));
+						Object key = call.arguments().get(0).constant();
+						lowering.setsProperty(key instanceof String text ? text : null);
+						return IMAGE_CODE.equals(key) ? lowering.library(NATIVE_IMAGE_PROPERTY, "clear", operands(call))
+								: lowering.library(SYSTEM_PROPERTIES, "clear", operands(call));
 					}, classes.libraryType(STRING))
 					.nullable()
 					// the host's variable, null where it has none: the function every
@@ -1678,15 +1688,18 @@ final class JavaIntrinsics {
 							new ClassType(classes.library("java.util.Map"),
 									List.of(classes.libraryType(STRING), classes.libraryType(STRING))),
 							library("rontolisp.internal.Environment", "variables"))
-					.statik("getProperty", classes.libraryType(STRING),
-							(lowering, call) -> WORKING_DIRECTORY.equals(call.arguments().get(0).constant())
-									? lowering.library(DISK, "workingDirectoryOr", List.of(call.argument(1)))
-									: IMAGE_CODE.equals(call.arguments().get(0).constant())
-											? call("progn", call.argument(1), JavaForms.string(IMAGE_CODE_RUNTIME))
-											: lowering.propertySet(null)
-													? lowering.library(SYSTEM_PROPERTIES, "getOr", operands(call))
-													: lowering.library(SUPPORT, "propertyOr", operands(call)),
-							classes.libraryType(STRING), classes.libraryType(STRING))
+					.statik("getProperty", classes.libraryType(STRING), (lowering, call) -> {
+						if (WORKING_DIRECTORY.equals(call.arguments().get(0).constant())) {
+							return lowering.library(DISK, "workingDirectoryOr", List.of(call.argument(1)));
+						}
+						if (IMAGE_CODE.equals(call.arguments().get(0).constant())) {
+							return lowering.setsImageCode()
+									? lowering.library(NATIVE_IMAGE_PROPERTY, "getOr", operands(call))
+									: call("progn", call.argument(1), JavaForms.string(IMAGE_CODE_RUNTIME));
+						}
+						return lowering.propertySet(null) ? lowering.library(SYSTEM_PROPERTIES, "getOr", operands(call))
+								: lowering.library(SUPPORT, "propertyOr", operands(call));
+					}, classes.libraryType(STRING), classes.libraryType(STRING))
 					.nullable()
 					// no target installs a security manager, as a JDK since 24 installs
 					// none

@@ -43,28 +43,40 @@ rest-controller, hello-mvcfn, mvcfn) keeps its `reachability-metadata.json`; wri
 `RuntimeHintsRegistrar`s took more files, code and build steps than it saved. A registrar is
 the way where `process-aot` runs: `examples/java/spring-boot-runtime-hints`.
 
+Done (2026-12-17, `.kb/java-frontend.md` "The native image's property", "A program that sets
+or clears the key"): measured on integration first -- the `else` branch of `WebMvcApplication`
+is already not lowered (o53, 2026-12-15: `grep AnnotatedBeanDefinitionReader` on the IR of
+`main` 0; removing the else by hand from a scratch copy leaves the IR of `main` identical;
+closed Worker 3,508,397 / 1,232,888 both). A program that sets or clears
+`org.graalvm.nativeimage.imagecode` at runtime (by its name, or by a name a file of the
+program computes; a dependency's computed name, Spring Boot's logging, does not count:
+with it breaking the premise, the spring-boot-webmvc Worker grew 7,178,073 -> 7,507,800 raw)
+now reads the value it gave, as the native-image probe `ImageCode` answers (`setProperty`
+returns the old `runtime`, `clearProperty` leaves `null`), through
+`rontolisp.internal.NativeImageProperty`, and no `static final` field the property decides is
+folded then. Pinned by java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
+(`rewritten`, `Late`) and `a-main-with-arguments-is-chosen-over-one-without` (`LateCode`; all
+legs). No other program changed: the examples' Workers and components byte-identical
+(spring-boot-webmvc 7,178,073 / 2,444,251; rest-controller `Application` 2,952,894 /
+1,054,760, `WebMvcApplication` 3,508,397 / 1,232,888; hello-mvcfn-spring 2,458,121 / 887,260;
+yavi 541,871 / 159,897, 544,207 / 161,125, 721,177 / 205,968, 723,742 / 207,155; spring-di
+3,664,263 / 1,070,228, 3,676,512 / 1,078,033; mvcfn 748,410 / 200,763); spring-proxies
+differs by the AOT engine's own CGLIB class bytes (3,897,631 -> 3,897,621, gzip 1,366,409 ->
+1,366,437), the generated `WebConfig$$SpringCGLIB$$*.class` differing between any two builds.
+
 Left:
 
 1. **`servlet-httpserver-spring-boot`'s JSON** (3 entries: `Jdk14Logger`,
-   `java.util.logging.LogManager`, Spring Boot's `SimpleFormatter`): a library's, read by
-   `examples/java/spring-boot-webmvc`. Spring's way is a registrar in the library's
-   `META-INF/spring/aot.factories`, which Spring Boot's `process-aot` reads and writes into
-   the application's `target/classes` as `spring-boot-runtime-hints`' own registrar is
-   written; measure first what Spring Boot's own logging hints already declare, then the
-   Worker (`rontolisp-spring-boot`).
+   `java.util.logging.LogManager`, Spring Boot's `SimpleFormatter`): not done (user decision
+   2026-12-17): `RuntimeHintsRegistrar` is not added beyond
+   `examples/java/spring-boot-runtime-hints`; the 3 entries stay in JSON.
 2. **What stays declared** is computed where a JDK runs: Commons Logging's names in a
    `private static final String[]`, the values of `DispatcherServlet.properties`,
    `META-INF/spring.factories` through a parameter chain (`SpringFactoriesLoader`). No entry at
    all needs them evaluated where the program is compiled (o06's evaluation of pure functions).
-3. **The size**, below.
-
-Size, against the register route's 4,226,512: the `else` branch of the bootstrap and Spring's
-binding hints (+111 KB raw: `HttpHeaders`' 91 methods and the like). Measured 2026-12-12: the
-branch removed by hand, 4,345,409 -> 4,142,817 (-202,592 raw); the start-up image's fold finds
-it dead but the tables over the class objects keep its code. Next: `AotDetector`'s answer
-decided where the program is compiled (`NativeDetector`'s `static final` fields of the answered
-property, a pure method of constant arguments: o06's evaluation of pure functions), so the
-branch is never lowered.
+3. **The size**: Spring's binding hints (+111 KB raw measured 2026-12-12: `HttpHeaders`' 91
+   methods and the like) are still lowered: `WebMvcApplication` 3,508,397 / 1,232,888 against
+   `Application` 2,952,894 / 1,054,760 (+555,503 raw, 2026-12-17).
 
 Provenance: Spring Framework is Apache-2.0 and used as a library at build time; no GraalVM
 or JDK internals are read (`.kb` provenance rules).

@@ -6979,11 +6979,21 @@ final class JavaLowering implements JavaEmitter.Context {
 	public void setsProperty(@Nullable String key) {
 		boolean more = key == null ? !this.classes.setsAnyProperty : this.classes.propertiesSet.add(key);
 		this.classes.setsAnyProperty |= key == null;
+		if (key == null && this.unit.source().origin() == JavaClass.Origin.PROGRAM
+				&& !this.classes.setsProgramAnyProperty) {
+			this.classes.setsProgramAnyProperty = true;
+			more = true;
+		}
 		if (more || !this.classes.setsProperties) {
 			// what read a property the program is now known to set is lowered again
 			this.classes.setsProperties = true;
 			this.classes.changed();
 		}
+	}
+
+	@Override
+	public boolean setsImageCode() {
+		return this.classes.propertiesSet.contains(JavaIntrinsics.IMAGE_CODE) || this.classes.setsProgramAnyProperty;
 	}
 
 	@Override
@@ -8448,6 +8458,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<Expression> arguments = call.arguments();
 		if (call.name().equals("getProperty") && !arguments.isEmpty() && arguments.size() <= 2 && call.target() != null
 				&& classNamed(call.target()) instanceof JavaClass system && system.name.equals("java.lang.System")) {
+			// a program that sets the key reads at run time the value it gave
+			if (setsImageCode()) {
+				return NOT_CONSTANT;
+			}
 			boolean image = JavaIntrinsics.IMAGE_CODE.equals(decided(arguments.get(0), locals));
 			return image && (arguments.size() == 1 || decided(arguments.get(1), locals) != NOT_CONSTANT)
 					? JavaIntrinsics.IMAGE_CODE_RUNTIME : NOT_CONSTANT;

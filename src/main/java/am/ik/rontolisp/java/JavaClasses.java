@@ -651,6 +651,14 @@ final class JavaClasses {
 	boolean setsAnyProperty;
 
 	/**
+	 * Whether a file of the program sets or clears a system property by a key it
+	 * computes, which may be the native image's property: then that property is not
+	 * decided where the program is compiled. A dependency's computed key (Spring Boot's
+	 * logging) is no name of the program's.
+	 */
+	boolean setsProgramAnyProperty;
+
+	/**
 	 * Whether the program reaches {@code Class.getEnumConstants()}: what holds an enum's
 	 * class object then initializes the enum as a call of its {@code values()} does. Set
 	 * too by a set or a map of enum constants made over an enum no call names.

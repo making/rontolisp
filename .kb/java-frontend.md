@@ -1030,8 +1030,8 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   '<class>$$SpringCGLIB$$0' at build time`; in CGLIB's `ReflectUtils` initializer until
   `Class.getProtectionDomain()` answered, 2026-12-13): `Could not enhance configuration
   class` either way, where the AOT engine's class files are not on the source path ("A class no
-  source declares: its class file"). A computed key and `getProperties()` stay
-  `null` (as `user.dir`): a program not naming the key is byte-identical (hello-java, shop,
+  source declares: its class file"). A computed key and `getProperties()` stay `null`
+  (as `user.dir`): a program not naming the key is byte-identical (hello-java, shop,
   reflection, logging, guestbook and httpbin components, mustache). Raw / gzip -9 against the
   tree before: rest-controller's Worker 3,487,416 / 1,288,278 -> 3,482,867 / 1,287,401 with
   the type wrapper's entry dropped, WebMvcApplication's 4,229,485 / 1,506,560 -> 4,226,512 /
@@ -1039,6 +1039,21 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   (size) 1,881,889 / 952,876 -> 1,881,446 / 952,660. Pinned by java-spec
   `a-program-uses-a-library-read-as-source-from-its-source-path` (`image`: every leg but the
   JDK's).
+  - **A program that sets or clears the key** (2026-12-17): `setsImageCode()` holds when
+    `propertiesSet` holds the key, or `setsProgramAnyProperty` (a file of the program -- not
+    a dependency read from its source path -- sets a property by a computed name; with a
+    dependency's computed key breaking the premise, Spring Boot's logging
+    `System.setProperty(name, value)`, spring-boot-webmvc's Worker grew 7,178,073 ->
+    7,507,800 raw, +329,727). Then `getProperty`
+    of the key (one and two arguments), `setProperty` and `clearProperty` of it lower to
+    `rontolisp.internal.NativeImageProperty`, which keeps the key in `SystemProperties`'
+    object (the class is reached only then): `runtime` until set, then what the program gave,
+    `null` after `clearProperty`; `setProperty` and `clearProperty` answer the old value, as
+    the native probe `ImageCode` does. `decidedCall` decides no `getProperty` of the key then,
+    so no `static final` field decided from it folds: it is assigned at its class's
+    initialization. `getProperties()` does not hold the key. Pinned by java-spec
+    `a-program-uses-a-library-read-as-source-from-its-source-path` (`rewritten`, `Late`;
+    both legs).
 - **A `static final` the property decides** (2026-12-15, `JavaLowering.decidedOf`): a
   `static final` `boolean` / `String` field, no constant variable, whose initializer or one
   top-level statement of a static block (after locals of decided values) is decided -- literals,

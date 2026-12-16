@@ -147,6 +147,14 @@ interface JavaEmitter {
 		boolean propertySet(@Nullable String key);
 
 		/**
+		 * Whether the program sets or clears the native image's property
+		 * ({@link JavaIntrinsics#IMAGE_CODE}): by a constant key, or by a key a file of
+		 * the program computes; what that property decides is then read where the program
+		 * runs, not decided where it is compiled.
+		 */
+		boolean setsImageCode();
+
+		/**
 		 * The class object of the class declaring the {@code main} the program was
 		 * launched by, where that {@code main} is running on the thread asking;
 		 * {@code NIL} anywhere else: the one frame a walk of the stack knows.
