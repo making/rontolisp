@@ -508,6 +508,7 @@ $ mvn test
 | `javaSourcePath` | | | `--java-source-path`: 依存の sources jar より先に探すディレクトリと sources jar |
 | `metadataRepository` | `rontolisp.metadataRepository` | | [`--java-metadata-repository`](../java/index.md#reflection-from-reachability-metadata): 依存について読む GraalVM の到達可能性メタデータの共有リポジトリ。`org.graalvm.buildtools:graalvm-reachability-metadata` のバージョン（プロジェクトのリポジトリから取得）か、そのディレクトリか zip |
 | `javaParameters` | `rontolisp.javaParameters` | `maven-compiler-plugin` が `src/main/java` をコンパイルする設定 | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): パラメータの名前を残す。コンパイラプラグインの `<parameters>` が `true` か、`<compilerArgs>` に `-parameters` があれば有効（Spring Boot の親 POM の設定） |
+| `reflectionReport` | `rontolisp.reflectionReport` | `false` | [`--java-reflection-report`](../java/index.md#reporting-unregistered-reflection---java-reflection-report): メンバーを保持しないクラスへのリフレクションの質問と、`Class.forName` がクラスを見つけられなかった計算された名前を、実行時に標準エラーへそれぞれ一度だけ報告する |
 | `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |
 
 ### `process-aot`

@@ -579,6 +579,29 @@ class GreeterRuntimeHints implements RuntimeHintsRegistrar {
 加わりません。プログラムがそれを名指さないからです。AOT エンジンが処理しないプログラム（コンテキストを自分で作る
 main）は、メタデータを `reachability-metadata.json` に置きます。
 
+### 未登録として答えたリフレクションを報告する（`--java-reflection-report`）
+
+プログラムがメンバーを保持しないクラスは、ネイティブイメージの未登録の型と同じようにリフレクションに
+答えます。リストは空になり、実行時に計算した名前による検索は `NoSuchMethodException` か
+`NoSuchFieldException` を投げ、総称型も名乗りません（[相違点](deviations.md#what-differs)）。
+メタデータが宣言しないクラスを `Class.forName` が実行時に計算した名前で探しても見つかりません。
+項目が欠けたプログラムは、そのまま空の答えで動き続けるか、登録すべきクラスを名乗らない場所で失敗します。
+
+`--java-reflection-report` を指定すると、プログラムの実行中に、未登録の型の答えになる質問をした
+とき、クラスと質問を標準エラーに出力します。クラスと質問の組ごとに一度だけです。対象は、メンバーを
+保持しないクラスのリフレクションの質問（`getDeclaredMethods()`、`getMethod("close")`、
+`getDeclaredConstructor(..)` など）と、`Class.forName` がクラスを見つけられなかった名前です。
+インタープリタはフラグなしで常に報告します。コンパイルした出力はフラグを付けたときだけ報告し、
+フラグなしでコンパイルしたモジュールは、この報告がないときとバイト単位で同じになります。
+
+```console
+$ rontolisp app/Main.java --java-reflection-report -o app.wasm
+warning: getConstructor(..) of org.apache.commons.logging.impl.Jdk14Logger, whose members the program does not keep, answers as unregistered: declare the class in reachability metadata
+```
+
+この報告は欠けた項目を見つけるための診断です。クラスを到達可能性メタデータ（Spring アプリケーション
+ならランタイムヒント）に宣言すれば、その質問は JDK が答えるとおりに答えます。
+
 ### パラメータの名前（`--java-parameters`）
 
 `--java-parameters` を指定すると、javac の `-parameters` と同じく、各パラメータの名前を残します。

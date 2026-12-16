@@ -236,6 +236,14 @@ public class WasmMojo extends AbstractMojo {
 	private @Nullable Boolean javaParameters;
 
 	/**
+	 * {@code --java-reflection-report}: a Java program reports each reflection question
+	 * it asks of a class whose members it does not keep, once per class and question, on
+	 * the standard error where the program runs.
+	 */
+	@Parameter(property = "rontolisp.reflectionReport", defaultValue = "false")
+	private boolean reflectionReport;
+
+	/**
 	 * {@code --java-source-path}: directories and sources jars the program's libraries
 	 * are read from, searched before the dependencies' sources jars.
 	 */
@@ -420,7 +428,8 @@ public class WasmMojo extends AbstractMojo {
 			.dynamic(this.dynamic)
 			.noPrune(this.noPrune)
 			.warningsAsErrors(this.warningsAsErrors)
-			.javaParameters(javaParameters());
+			.javaParameters(javaParameters())
+			.javaReflectionReport(this.reflectionReport);
 		if (this.nativeExecutable) {
 			compiler.nativeExecutable(this.nativeTarget, this.nativeCpu);
 		}
@@ -468,7 +477,8 @@ public class WasmMojo extends AbstractMojo {
 				"startupImage=" + this.startupImage, "outputTimestamp=" + this.outputTimestamp,
 				"native=" + this.nativeExecutable, "nativeTarget=" + this.nativeTarget, "nativeCpu=" + this.nativeCpu,
 				"dynamic=" + this.dynamic, "noPrune=" + this.noPrune, "warningsAsErrors=" + this.warningsAsErrors,
-				"metadataRepository=" + this.metadataRepository, "javaParameters=" + javaParameters()));
+				"metadataRepository=" + this.metadataRepository, "javaParameters=" + javaParameters(),
+				"reflectionReport=" + this.reflectionReport));
 	}
 
 	private static <T> T required(@Nullable T value, String name) {

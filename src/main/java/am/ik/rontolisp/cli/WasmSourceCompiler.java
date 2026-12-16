@@ -105,6 +105,8 @@ public final class WasmSourceCompiler {
 
 	private boolean javaParameters;
 
+	private boolean javaReflectionReport;
+
 	private @Nullable String javaMetadataRepository;
 
 	private List<String> javaDependencies = List.of();
@@ -400,6 +402,15 @@ public final class WasmSourceCompiler {
 	}
 
 	/**
+	 * @param report whether a Java program reports each reflection question it asks of a
+	 * class whose members it does not keep ({@code --java-reflection-report})
+	 */
+	public WasmSourceCompiler javaReflectionReport(boolean report) {
+		this.javaReflectionReport = report;
+		return this;
+	}
+
+	/**
 	 * @param warningsAsErrors {@code --warnings-as-errors}: a compile that warns about
 	 * the program's own source fails with a {@link WarningsAsErrorsException}
 	 */
@@ -475,7 +486,8 @@ public final class WasmSourceCompiler {
 								.sourceLanguage(this.sourceLanguage)
 								.standards(SourceStandards.DEFAULT.withJavaSourcePath(this.javaSourcePath)
 									.withJavaMetadataRepository(this.javaMetadataRepository, this.javaDependencies)
-									.withJavaParameters(this.javaParameters))
+									.withJavaParameters(this.javaParameters)
+									.withJavaReflectionReport(this.javaReflectionReport))
 								.systemPath(this.systemPath)
 								.dists(dists)
 								.declaredFeatures(this.features)

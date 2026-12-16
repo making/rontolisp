@@ -745,6 +745,109 @@ class JavaClassPathCliTest {
 			.hasMessageContaining(missing.toString());
 	}
 
+	@Test
+	void aJavaProgramReportsReflectionOnUnkeptClassesOnceEach() throws Exception {
+		Path root = Files.createDirectories(this.tempDir.resolve("lib-root"));
+		Files.writeString(Files.createDirectories(root.resolve("local")).resolve("Hidden.java"),
+				"package local; public class Hidden { public Hidden() { } public String greet() { return \"hi\"; } }");
+		Path program = program("Report.java", """
+				public class Report {
+				    static String named(String name) {
+				        StringBuilder built = new StringBuilder();
+				        for (char c : name.toCharArray()) {
+				            built.append(c);
+				        }
+				        return built.toString();
+				    }
+
+				    public static void main(String[] args) throws Exception {
+				        Class<?> type = local.Hidden.class;
+				        // a library's class whose members are not kept answers its constructor of
+				        // no parameter, which is no unregistered answer
+				        System.out.println(type.getDeclaredMethods().length + " "
+				                + (type.getDeclaredConstructor() != null));
+				        System.out.println(type.getDeclaredFields().length + " " + type.getDeclaredFields().length);
+				        try {
+				            type.getDeclaredConstructor(String.class);
+				        }
+				        catch (NoSuchMethodException ex) {
+				            System.out.println("none");
+				        }
+				        try {
+				            Class.forName(named("local.Hidden"));
+				        }
+				        catch (ClassNotFoundException ex) {
+				            System.out.println("absent");
+				        }
+				    }
+				}
+				""");
+		String[] sourcePath = { "--java-source-path", root.toString() };
+		String expected = "0 true\n0 0\nnone\nabsent\n";
+		List<String> warnings = List.of(
+				"warning: getDeclaredMethods() of local.Hidden, whose members the program does not keep, answers as unregistered: declare the class in reachability metadata",
+				"warning: getDeclaredFields() of local.Hidden, whose members the program does not keep, answers as unregistered: declare the class in reachability metadata",
+				"warning: getDeclaredConstructor(..) of local.Hidden, whose members the program does not keep, answers as unregistered: declare the class in reachability metadata",
+				"warning: Class.forName(\"local.Hidden\") found no class: declare the class in reachability metadata");
+		// the interpreter reports without a flag, once per class and question
+		ByteArrayOutputStream reported = new ByteArrayOutputStream();
+		try (ThreadStdio.Scope _ = ThreadStdio.err(reported)) {
+			assertThat(runCli(concat(new String[] { program.toString() }, sourcePath))).isEqualTo(expected);
+		}
+		assertThat(lines(reported.toString(StandardCharsets.UTF_8))).containsExactlyElementsOf(warnings);
+		// a compiled output reports only with --java-reflection-report
+		Path plainDir = Files.createDirectories(this.tempDir.resolve("plain"));
+		Path flaggedDir = Files.createDirectories(this.tempDir.resolve("flagged"));
+		Path plain = plainDir.resolve("Report.class");
+		Path flagged = flaggedDir.resolve("Report.class");
+		try (ThreadStdio.Scope _ = ThreadStdio.err(new ByteArrayOutputStream())) {
+			runCli(concat(new String[] { program.toString(), "-o", plain.toString() }, sourcePath));
+			runCli(concat(new String[] { program.toString(), "-o", flagged.toString(), "--java-reflection-report" },
+					sourcePath));
+		}
+		String[] quiet = runWithError(plainDir, "Report");
+		assertThat(quiet[0]).isEqualTo(expected);
+		assertThat(quiet[1]).isEmpty();
+		String[] loud = runWithError(flaggedDir, "Report");
+		assertThat(loud[0]).isEqualTo(expected);
+		assertThat(lines(loud[1])).containsExactlyElementsOf(warnings);
+		// both WASM backends report the same with the flag
+		if (HostWasmtime.isAvailable()) {
+			Path module = this.tempDir.resolve("report.wasm");
+			Path component = this.tempDir.resolve("report-component.wasm");
+			try (ThreadStdio.Scope _ = ThreadStdio.err(new ByteArrayOutputStream())) {
+				runCli(concat(new String[] { program.toString(), "-o", module.toString(), "--java-reflection-report" },
+						sourcePath));
+				runCli(concat(new String[] { program.toString(), "-o", component.toString(), "--component",
+						"--java-reflection-report" }, sourcePath));
+			}
+			for (Path built : List.of(module, component)) {
+				HostWasmtime.ExecResult ran = HostWasmtime.INSTANCE.execInContainer("wasmtime", "run",
+						built.toString());
+				assertThat(ran.exitCode()).as("wasmtime: %s", ran.stderr()).isZero();
+				assertThat(ran.stdout()).isEqualTo(expected);
+				assertThat(lines(ran.stderr())).containsExactlyElementsOf(warnings);
+			}
+		}
+	}
+
+	private static List<String> lines(String text) {
+		return text.lines().toList();
+	}
+
+	/** Runs a compiled class in the JVM and answers its standard output and error. */
+	private static String[] runWithError(Path dir, String className) throws Exception {
+		Path err = Files.createTempFile(dir, "stderr", ".txt");
+		Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+				dir.toString(), className)
+			.directory(dir.toFile())
+			.redirectError(err.toFile())
+			.start();
+		String out = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+		assertThat(process.waitFor()).describedAs("%s", Files.readString(err)).isZero();
+		return new String[] { out, Files.readString(err) };
+	}
+
 	private static String[] concat(String[] first, String[] second) {
 		String[] all = java.util.Arrays.copyOf(first, first.length + second.length);
 		System.arraycopy(second, 0, all, first.length, second.length);

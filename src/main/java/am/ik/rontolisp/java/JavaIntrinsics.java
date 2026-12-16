@@ -2830,6 +2830,10 @@ final class JavaIntrinsics {
 		natives.put("java.lang.Class.constants0(Object)",
 				(lowering, call) -> lowering.madeCall(call("funcall", call.argument(0))));
 		natives.put("java.lang.Class.methods0(Class)", (lowering, call) -> lowering.classReflection(call, 57));
+		natives.put("java.lang.Class.unregistered(Class,String,int,int,String)",
+				(lowering, call) -> lowering.classUnregistered(call));
+		natives.put("java.lang.Class.unregisteredName(String,int)",
+				(lowering, call) -> lowering.classUnregisteredName(call));
 		natives.put("java.lang.Class.method0(Class,String,int)",
 				(lowering, call) -> lowering.library("java.lang.reflect.Method", "declared",
 						List.of(call.argument(0), call.argument(1), call.argument(2))));

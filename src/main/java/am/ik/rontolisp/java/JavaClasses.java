@@ -829,6 +829,11 @@ final class JavaClasses {
 	/** Where the files of the program's source tree are read. */
 	private final JavaFiles files;
 
+	/** Whether the program reports its reflection questions on unkept classes. */
+	boolean reflectionReport() {
+		return this.files.reflectionReport();
+	}
+
 	/** The file the program starts at, or {@code null}: no other file is read. */
 	private final @Nullable String entry;
 

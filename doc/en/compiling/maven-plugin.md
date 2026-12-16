@@ -501,6 +501,7 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `javaSourcePath` | | | `--java-source-path`: directories and sources jars searched before the dependencies' sources jars |
 | `metadataRepository` | `rontolisp.metadataRepository` | | [`--java-metadata-repository`](../java/index.md#reflection-from-reachability-metadata): the shared repository of GraalVM reachability metadata, read for the dependencies -- a version of `org.graalvm.buildtools:graalvm-reachability-metadata`, resolved from the project's repositories, or a directory or zip of it |
 | `javaParameters` | `rontolisp.javaParameters` | what `maven-compiler-plugin` compiles `src/main/java` with | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): parameters keep their names; on where the compiler plugin's `<parameters>` is `true` or `-parameters` is among its `<compilerArgs>`, as Spring Boot's parent POM sets |
+| `reflectionReport` | `rontolisp.reflectionReport` | `false` | [`--java-reflection-report`](../java/index.md#reporting-unregistered-reflection---java-reflection-report): a Java program reports each reflection question it asks of a class whose members it does not keep, and each computed name `Class.forName` finds no class for, once each on the standard error where it runs |
 | `skip` | `rontolisp.skip` | `false` | Skips the goal |
 
 ### `process-aot`

@@ -6466,3 +6466,61 @@ Caused by: " (%substring line 27 (length line)))
   nil)
 
 #+rontolisp-wasm (defun rontolisp::%java-http-wait () nil)
+
+;; Report a reflection question a class whose members the program does not keep answers as
+;; an unregistered type (--java-reflection-report, always on the interpreter), and a
+;; Class.forName of a name no class of the program has: the class and the question, once
+;; each. The lowering emits the calls only where the report is asked for; the question
+;; ids are those of the library Class natives unregistered and unregisteredName.
+(defvar rontolisp::%java-unregistered nil)
+
+(defun rontolisp::%java-unregistered-question (question asked)
+  (cond ((= question 0) "getDeclaredMethods()")
+   ((= question 1)
+    (%string-concat (%string-concat "getDeclaredMethod(\"" asked) "\")"))
+   ((= question 2) (%string-concat (%string-concat "getMethod(\"" asked) "\")"))
+   ((= question 3) "getMethods()")
+   ((= question 4)
+    (%string-concat (%string-concat "getDeclaredField(\"" asked) "\")"))
+   ((= question 5) (%string-concat (%string-concat "getField(\"" asked) "\")"))
+   ((= question 6) "getDeclaredFields()")
+   ((= question 7) "getFields()")
+   ((= question 8) "getTypeParameters()")
+   ((= question 9) "getGenericSuperclass()")
+   ((= question 10) "getGenericInterfaces()")
+   ((= question 11) "getDeclaredClasses()")
+   ((= question 12) "getDeclaredConstructor(..)")
+   ((= question 13) "getConstructor(..)")
+   ((= question 14) "getDeclaredConstructors()")
+   (t "Class.forName")))
+
+(defun rontolisp::%java-unregistered-report (name question asked)
+  (unless rontolisp::%java-unregistered
+    (setq rontolisp::%java-unregistered (make-hash-table :test 'equal)))
+  (let ((key (format nil "~A ~A ~A" name question asked)))
+    (unless (gethash key rontolisp::%java-unregistered)
+      (setf (gethash key rontolisp::%java-unregistered) t)
+      (write-string "warning: " *error-output*)
+      (write-string (rontolisp::%java-unregistered-question question asked)
+                    *error-output*)
+      (write-string " of " *error-output*)
+      (write-string name *error-output*)
+      (write-string
+       ", whose members the program does not keep, answers as unregistered: "
+       *error-output*)
+      (write-string "declare the class in reachability metadata
+" *error-output*)
+      (finish-output *error-output*))))
+
+(defun rontolisp::%java-unregistered-name-report (name question)
+  (unless rontolisp::%java-unregistered
+    (setq rontolisp::%java-unregistered (make-hash-table :test 'equal)))
+  (let ((key (format nil "~A ~A" question name)))
+    (unless (gethash key rontolisp::%java-unregistered)
+      (setf (gethash key rontolisp::%java-unregistered) t)
+      (write-string "warning: " *error-output*)
+      (write-string "Class.forName(\"" *error-output*)
+      (write-string name *error-output*)
+      (write-string "\") found no class: declare the class in reachability metadata
+" *error-output*)
+      (finish-output *error-output*))))

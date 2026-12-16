@@ -317,6 +317,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         }
         String names = methods0(this);
         if (names == null) {
+            unregistered(this, name, 0, 0, null);
             return new Method[0];
         }
         int count = names.isEmpty() ? 0 : 1;
@@ -355,6 +356,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         if (name == null) {
             throw new NullPointerException();
         }
+        unregistered(this, this.name, 1, 0, name);
         if (parameterTypes != null && parameterTypes.length != 0) {
             // by its types, where a call of the program names some
             return methodsTyped0() ? declaredTyped(name, parameterTypes) : null;
@@ -385,6 +387,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         if (name == null) {
             throw new NullPointerException();
         }
+        unregistered(this, this.name, 2, 0, name);
         if (parameterTypes != null && parameterTypes.length != 0) {
             // by its types, where a call of the program names some
             return methodsTyped0() ? publicTyped(name, parameterTypes) : null;
@@ -418,6 +421,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // (a class of the JDK above, which only the JDK's classes reach) is refused where the
     // program runs
     public Method[] getMethods() {
+        unregistered(this, name, 3, 0, null);
         Object[] listed = publicListed();
         if (listed[listed.length - 1] != null) {
             throw new UnsupportedOperationException("getMethods() of " + name + ", under " + listed[listed.length - 1]
@@ -515,6 +519,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         if (name == null) {
             throw new NullPointerException();
         }
+        unregistered(this, this.name, 4, 0, name);
         Field found = (kind & 6) != 0 ? null : declaredField0(this, name);
         if (found == null) {
             throw new NoSuchFieldException(name);
@@ -528,6 +533,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         if (name == null) {
             throw new NullPointerException();
         }
+        unregistered(this, this.name, 5, 0, name);
         Field found = (kind & 6) != 0 ? null : publicField(name);
         if (found == null) {
             throw new NoSuchFieldException(name);
@@ -553,6 +559,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the fields the class declares, whatever their access (of a class of the JDK, the
     // public and protected ones); none of an array or a primitive type
     public Field[] getDeclaredFields() {
+        unregistered(this, name, 6, 0, null);
         Object[] declared = (kind & 6) != 0 ? null : members0(this, 1);
         Field[] taken = new Field[declared == null ? 0 : declared.length];
         for (int index = 0; index < taken.length; index++) {
@@ -564,6 +571,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the public fields of the class, of the interfaces above it and of the classes above
     // it
     public Field[] getFields() {
+        unregistered(this, name, 7, 0, null);
         return publicFields(new Field[0]);
     }
 
@@ -607,6 +615,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         }
         Class<?> found = named0(name);
         if (found == null) {
+            unregisteredName(name, 0);
             throw new ClassNotFoundException(name);
         }
         if (initialize) {
@@ -676,6 +685,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // primitive type
     @SuppressWarnings("unchecked")
     public TypeVariable<Class<T>>[] getTypeParameters() {
+        unregistered(this, name, 8, 1, null);
         Object[] made = (kind & 6) != 0 ? null : (Object[]) generic0(this, null, 0, this);
         TypeVariable<Class<T>>[] taken = new TypeVariable[made == null ? 0 : made.length];
         for (int index = 0; index < taken.length; index++) {
@@ -690,12 +700,14 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         if ((kind & 5) != 0) {
             return null;
         }
+        unregistered(this, name, 9, 1, null);
         Object made = (kind & 2) != 0 ? null : generic0(this, null, 1, this);
         return made != null ? (Type) made : getSuperclass();
     }
 
     // the interfaces it implements or extends as its declaration writes them
     public Type[] getGenericInterfaces() {
+        unregistered(this, name, 10, 1, null);
         Object made = (kind & 6) != 0 ? null : generic0(this, null, 2, this);
         Object[] all = made != null ? (Object[]) made : getInterfaces();
         Type[] taken = new Type[all.length];
@@ -772,6 +784,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the member classes the class declares -- not its local or anonymous ones --, a new
     // array each time; none of an array or a primitive type
     public Class<?>[] getDeclaredClasses() {
+        unregistered(this, name, 11, 0, null);
         if ((kind & 6) != 0) {
             return new Class<?>[0];
         }
@@ -816,10 +829,12 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     public Constructor<T> getDeclaredConstructor(Class<?>... parameterTypes) throws NoSuchMethodException {
         if (parameterTypes != null && parameterTypes.length != 0) {
             // by its types, where a call of the program names some
+            unregistered(this, name, 12, 0, null);
             return constructorsTyped0() ? (Constructor<T>) constructorTyped(parameterTypes, false) : null;
         }
         Object found = (kind & 7) != 0 ? null : constructor0(this);
         if (found == null) {
+            unregistered(this, name, 12, 0, null);
             throw new NoSuchMethodException(name + ".<init>()");
         }
         return (Constructor<T>) found;
@@ -829,10 +844,12 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     @SuppressWarnings("unchecked")
     public Constructor<T> getConstructor(Class<?>... parameterTypes) throws NoSuchMethodException {
         if (parameterTypes != null && parameterTypes.length != 0) {
+            unregistered(this, name, 13, 0, null);
             return constructorsTyped0() ? (Constructor<T>) constructorTyped(parameterTypes, true) : null;
         }
         Object found = (kind & 7) != 0 ? null : constructor0(this);
         if (found == null || (((Constructor<T>) found).getModifiers() & 1) == 0) {
+            unregistered(this, name, 13, 0, null);
             throw new NoSuchMethodException(name + ".<init>()");
         }
         return (Constructor<T>) found;
@@ -853,6 +870,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the constructors the class declares: of a class of the program's; none of an
     // interface, an array or a primitive type
     public Constructor<?>[] getDeclaredConstructors() {
+        unregistered(this, name, 14, 0, null);
         Object[] declared = (kind & 7) != 0 ? null : members0(this, 2);
         Constructor<?>[] taken = new Constructor<?>[declared == null ? 0 : declared.length];
         for (int index = 0; index < taken.length; index++) {
@@ -987,6 +1005,18 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the names of the methods the class declares, a space between two; null for a class
     // whose methods are not known
+    // reports a reflection question (an id, and the member's name where it is looked up
+    // by one; 0 its members, 1 its generic signature) of a class whose members the
+    // program does not keep, where the program asked for the report
+    // (--java-reflection-report, the interpreter), once per class and question; the
+    // lowering drops the call where the program did not ask, and the question answers as
+    // an unregistered type
+    private static native void unregistered(Class<?> type, String name, int question, int what, String asked);
+
+    // reports a class no reachability metadata declares that Class.forName finds no class
+    // for: its name and a question id, once each; as unregistered does
+    private static native void unregisteredName(String name, int question);
+
     private static native String methods0(Class<?> type);
 
     // a new object standing for the method of the class at that place among them

@@ -277,7 +277,8 @@ public final class RontoLispCli {
 				this.javaDependencyResolver, System.err);
 		standards = standards.withJavaSourcePath(libraries.roots())
 			.withJavaMetadataRepository(libraries.metadataRepository(), libraries.coordinates())
-			.withJavaParameters(options.contains("--java-parameters"));
+			.withJavaParameters(options.contains("--java-parameters"))
+			.withJavaReflectionReport(options.contains("--java-reflection-report"));
 
 		// What compiles an image the program dumps (uiop:dump-image, asdf:make of a
 		// program-op system), installed on every evaluator this run creates: the run's
@@ -724,8 +725,8 @@ public final class RontoLispCli {
 				parallel, commandLine, standards, warnJavaReflection, javaClassPath);
 		LispEvaluator evaluator = interactive.evaluator();
 		// The REPL has no file to pick a language from: the override, else the default.
-		SourceSession session = new SourceSession(SourceLanguage.forFile(null, sourceLanguage), standards,
-				interactive.files());
+		SourceSession session = new SourceSession(SourceLanguage.forFile(null, sourceLanguage),
+				standards.withJavaReflectionReport(true), interactive.files());
 		boolean systemTerminal = this.in == System.in && System.console() != null && System.console().isTerminal();
 		boolean terminal = this.assumedTerminal != null ? this.assumedTerminal : systemTerminal;
 		ReplBuffer repl = new ReplBuffer(session, evaluator, new ReplBuffer.Channels(this.out, System.err, terminal));
@@ -798,7 +799,7 @@ public final class RontoLispCli {
 		if (parallel) {
 			evaluator.setParallel(true);
 		}
-		evaluator.setSourceStandards(standards);
+		evaluator.setSourceStandards(standards.withJavaReflectionReport(true));
 		serveSwankFromPrograms(evaluator);
 		dumpImagesFromPrograms(evaluator);
 		return new Interactive(evaluator, files);
@@ -1176,7 +1177,9 @@ public final class RontoLispCli {
 		// same timing the runtime loadFile uses. Both the read and the #. question
 		// are the source-language seam's, in the entry file's language.
 		SourceLanguage language = SourceLanguage.forFile(entryFile, sourceLanguage);
-		evaluator.setSourceStandards(standards);
+		// the interpreter reports each reflection question on an unkept class, no flag
+		SourceStandards reported = standards.withJavaReflectionReport(true);
+		evaluator.setSourceStandards(reported);
 		serveSwankFromPrograms(evaluator);
 		dumpImagesFromPrograms(evaluator);
 		InterruptSignal.listenFor(evaluator);
@@ -1185,10 +1188,10 @@ public final class RontoLispCli {
 		// A Common Lisp program is read form at a time as it runs (evalSource), so a form
 		// is read with the readtable the forms before it left (.kb/readtables.md).
 		List<LispVal> exprs = language == SourceLanguage.CLOJURE
-				? evaluator.clojureProgram(language.readClojure(source, evaluator.features(), entryFile, standards,
+				? evaluator.clojureProgram(language.readClojure(source, evaluator.features(), entryFile, reported,
 						evaluator.sourceLoader()))
 				: language == SourceLanguage.COMMON_LISP ? List.of()
-						: language.read(source, evaluator.features(), entryFile, standards, evaluator.sourceLoader());
+						: language.read(source, evaluator.features(), entryFile, reported, evaluator.sourceLoader());
 		boolean markers = SourceLanguage.usesReadEvalMarkers(source);
 		// A Common Lisp entry file is the file being loaded: its forms -- and its #.
 		// data, resolved just before each form runs -- see *load-pathname* (the path as

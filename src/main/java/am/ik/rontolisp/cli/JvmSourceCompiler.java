@@ -281,12 +281,22 @@ public final class JvmSourceCompiler {
 		return this;
 	}
 
+	/**
+	 * @param report whether a Java program reports each reflection question it asks of a
+	 * class whose members it does not keep ({@code --java-reflection-report})
+	 */
+	public JvmSourceCompiler javaReflectionReport(boolean report) {
+		this.standards = this.standards.withJavaReflectionReport(report);
+		return this;
+	}
+
 	/** Standards parsed again, with what the Java settings said before. */
 	private SourceStandards kept(SourceStandards parsed) {
 		SourceStandards kept = parsed.withJavaSourcePath(this.standards.javaSourcePath())
 			.withJavaMetadataRepository(this.standards.javaMetadataRepository(), this.standards.javaDependencies())
 			.withJavaOwnAssertj(this.standards.javaOwnAssertj())
-			.withJavaParameters(this.standards.javaParameters());
+			.withJavaParameters(this.standards.javaParameters())
+			.withJavaReflectionReport(this.standards.javaReflectionReport());
 		String tests = this.standards.javaTests();
 		return tests == null ? kept : kept.withJavaTests(tests, this.standards.javaTestFiles());
 	}

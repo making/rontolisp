@@ -573,6 +573,32 @@ its members or the hint API it calls. A registrar
 nothing to the module, which never names it. A program no AOT engine processes, a main that
 makes its context itself, keeps its metadata in a `reachability-metadata.json`.
 
+### Reporting unregistered reflection (`--java-reflection-report`)
+
+A class whose members the program does not keep answers reflection as an unregistered type
+of a native image: its lists are empty, a lookup by a computed name throws
+`NoSuchMethodException` or `NoSuchFieldException`, and it names no generic type
+([Deviations](deviations.md#what-differs)). A class no metadata declares that
+`Class.forName` looks up by a computed name is not found. A program missing an entry then
+runs on with the empty answer, or fails where nothing names the class to register.
+
+`--java-reflection-report` prints, where the program runs, each question whose answer is
+that of an unregistered type, once per class and question, on the standard error: a
+reflection question of a class whose members it does not keep (`getDeclaredMethods()`,
+`getMethod("close")`, `getDeclaredConstructor(..)`, ...), or the name `Class.forName`
+found no class for. The interpreter always reports; a compiled output reports only with
+the flag, and a module compiled without it is byte-identical to one compiled with no
+report.
+
+```console
+$ rontolisp app/Main.java --java-reflection-report -o app.wasm
+warning: getConstructor(..) of org.apache.commons.logging.impl.Jdk14Logger, whose members the program does not keep, answers as unregistered: declare the class in reachability metadata
+```
+
+The report is a diagnostic for a missing entry: declare the class in the reachability
+metadata (or, for a Spring application, in its runtime hints) and the question is answered
+as a JDK answers it.
+
 ### Parameter names (`--java-parameters`)
 
 `--java-parameters` keeps each parameter's name as javac's `-parameters` keeps it, for the

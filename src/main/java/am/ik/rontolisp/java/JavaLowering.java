@@ -13649,6 +13649,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (reached.contains("sealed0")) {
 				generated.add(classSealedFunction(making));
 			}
+			if (this.classes.reflectionReport()) {
+				generated.add(classUnregisteredFunction(made));
+			}
 		}
 		while (made.size() != before);
 		if (this.classes.proxies.computed && !this.classes.proxies.annotated
@@ -15509,6 +15512,34 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.classes.arraysOfClasses = true;
 			this.classes.changed();
 		}
+	}
+
+	/**
+	 * The native {@code Class.unregistered}: the report of a reflection question a class
+	 * whose members the program does not keep answers as an unregistered type, where the
+	 * program asked for it ({@link JavaClasses#reflectionReport()}); {@code NIL} where it
+	 * did not, so the call adds nothing to the program.
+	 */
+	public LispVal classUnregistered(Invocation call) {
+		if (!this.classes.reflectionReport()) {
+			this.reportDropped = true;
+			return NIL;
+		}
+		return call("if", list(CLASS_UNREGISTERED, call.argument(0), call.argument(3)),
+				runtimeCall("unregistered-report", call.argument(1), call.argument(2), call.argument(4)), NIL);
+	}
+
+	/**
+	 * The native {@code Class.unregisteredName}: the report of a computed class name
+	 * {@code Class.forName} finds no class for, where the program asked for it
+	 * ({@link JavaClasses#reflectionReport()}); {@code NIL} where it did not.
+	 */
+	public LispVal classUnregisteredName(Invocation call) {
+		if (!this.classes.reflectionReport()) {
+			this.reportDropped = true;
+			return NIL;
+		}
+		return runtimeCall("unregistered-name-report", call.argument(0), call.argument(1));
 	}
 
 	@Override
@@ -18919,6 +18950,58 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private static boolean owned(JdkMembers members) {
 		return members.module().startsWith("~");
+	}
+
+	private static final LispSymbol CLASS_UNREGISTERED = new LispSymbol("%class-unregistered");
+
+	/**
+	 * The function {@code %java-unregistered-report} asks ({@link #classUnregistered}):
+	 * for each class object made of a class whose members the program does not keep, by
+	 * {@code %w} what was asked -- 0 its members, 1 its generic signature -- {@code T}
+	 * where the answer is an unregistered type's, {@code NIL} for any other class: one
+	 * whose members reflection answers (the program's, a library's reachability metadata
+	 * declares, a class of the JDK whose members it answers), an array type, a primitive
+	 * type. A class of the JDK's members that answers none others is kept: its generic
+	 * signature is answered.
+	 */
+	private LispVal classUnregisteredFunction(Map<JavaType, LispVal> made) {
+		LispSymbol what = new LispSymbol("%w");
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (Map.Entry<JavaType, LispVal> object : made.entrySet()) {
+			if (!(object.getKey() instanceof ClassType named)) {
+				continue;
+			}
+			JavaClass declaration = named.declaration();
+			if (membersKept(declaration)) {
+				continue;
+			}
+			boolean generic = !Boolean.FALSE.equals(loader(declaration));
+			LispVal answer = generic ? T : JavaForms.form(cl("if"), List.of(call("eql", what, integer(1)), NIL, T));
+			arms.add(list(call("eq", RECEIVER, object.getValue()), answer));
+		}
+		// the class of an interface's lambdas (JavaLowering.LAMBDAS_KIND), not one made
+		// here: it declares no member and names no generic type
+		arms.add(list(
+				list(cl("not"),
+						call("=", integer(0), call("logand",
+								list(slotAccessor(this.classes.library(CLASS), "kind"), RECEIVER), integer(1 << 29)))),
+				T));
+		arms.add(list(T, NIL));
+		return list(cl("defun"), CLASS_UNREGISTERED, list(RECEIVER, what), list(arms));
+	}
+
+	/**
+	 * Whether reflection answers the members of a class: the program's, one a proxy class
+	 * answers, one read from its class file, a library's reachability metadata declares,
+	 * or a class of the JDK whose members the tables answer.
+	 */
+	private boolean membersKept(JavaClass declaration) {
+		if (reflected(declaration)) {
+			return true;
+		}
+		JavaJdkMembers.Type row = jdkRow(declaration);
+		return row != null && (this.held.contains(declaration) || this.jdkTabled.contains(declaration)
+				|| this.named.contains(declaration));
 	}
 
 	/**
@@ -23198,7 +23281,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 	}
 
-	private LispVal expressionStatement(Expression expression) {
+	/**
+	 * Whether the expression statement just lowered is a report call the program did not
+	 * ask for ({@link #classUnregistered}), which leaves no form.
+	 */
+	private boolean reportDropped;
+
+	private @Nullable LispVal expressionStatement(Expression expression) {
 		boolean allowed = expression instanceof Assign || expression instanceof Call || expression instanceof New
 				|| expression instanceof JavaSyntax.Lowered || (expression instanceof Unary unary
 						&& (unary.operator().equals("++") || unary.operator().equals("--")));
@@ -23207,8 +23296,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		Expression saved = this.statementExpression;
 		this.statementExpression = expression;
+		this.reportDropped = false;
 		try {
-			return located(expression(expression, null, true).form(), expression.pos());
+			LispVal form = expression(expression, null, true).form();
+			if (this.reportDropped) {
+				this.reportDropped = false;
+				return null;
+			}
+			return located(form, expression.pos());
 		}
 		finally {
 			this.statementExpression = saved;
@@ -23308,7 +23403,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (expression.expression() instanceof ConstructorCall call) {
 					return constructorCallStatement(call);
 				}
-				return List.of(expressionStatement(expression.expression()));
+				LispVal emitted = expressionStatement(expression.expression());
+				return emitted == null ? List.of() : List.of(emitted);
 			case Block block:
 				return scoped(block, tail);
 			case Empty empty:
@@ -23402,7 +23498,10 @@ final class JavaLowering implements JavaEmitter.Context {
 						}
 					}
 					else {
-						before.add(expressionStatement(((ExpressionStatement) initializer).expression()));
+						LispVal initial = expressionStatement(((ExpressionStatement) initializer).expression());
+						if (initial != null) {
+							before.add(initial);
+						}
 					}
 				}
 				Flow flow = loop.condition() == null ? new Flow(constant(true), Map.of(), Map.of())
@@ -23411,7 +23510,10 @@ final class JavaLowering implements JavaEmitter.Context {
 						() -> within(flow.whenTrue(), () -> {
 							List<LispVal> forms = again(loop.pos());
 							for (Expression update : loop.updates()) {
-								forms.add(expressionStatement(update));
+								LispVal form = expressionStatement(update);
+								if (form != null) {
+									forms.add(form);
+								}
 							}
 							return forms;
 						}), target));
@@ -24250,8 +24352,11 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (block.arrow()) {
 			form = list(selection.clauses(arm -> within(arm.bindings(), () -> {
 				JavaSyntax.SwitchCase written = arm.written();
-				return written.value() != null ? List.of(expressionStatement(written.value()))
-						: scoped(written.body().get(0), tail);
+				if (written.value() == null) {
+					return scoped(written.body().get(0), tail);
+				}
+				LispVal arrowed = expressionStatement(written.value());
+				return arrowed == null ? List.of() : List.of(arrowed);
 			}), null));
 		}
 		else if (separate(selection.arms())) {

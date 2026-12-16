@@ -447,6 +447,10 @@ interface JavaEmitter {
 		 */
 		LispVal classReflection(Invocation call, int kind);
 
+		LispVal classUnregistered(Invocation call);
+
+		LispVal classUnregisteredName(Invocation call);
+
 		/**
 		 * A native of {@code java.lang.reflect.Array} or of {@code Class} over the arrays
 		 * made of a class object, by its kind: 0 an array's kind, which the class the run

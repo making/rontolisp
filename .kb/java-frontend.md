@@ -1932,6 +1932,47 @@ Nobody read GraalVM's or OpenJDK's sources
 - **Pinned by** java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
   (`reflection()`: `geo.Rect`'s `close`/`shutdown`, `geo.Formats.method` through
   `found`), four backends and the JDK.
+- **Reporting what was answered as unregistered** (2026-12-16, o31): `--java-reflection-report`
+  prints, on the standard error where the program runs, each reflection question of a class
+  whose members it does not keep and each computed `Class.forName` name it found no class
+  for -- `<question> of <class>, whose members the program does not keep, answers as
+  unregistered: declare the class in reachability metadata`, `Class.forName("<name>") found no
+  class: declare the class in reachability metadata` -- once per class and question; the
+  interpreter (CLI and its REPL evaluator) always reports, a compiled output only with the
+  flag. Questions hooked in the library `Class` through natives `unregistered(Class,String,int,int,String)`
+  and `unregisteredName(String,int)` (`JavaIntrinsics`), the question an id and the member's name
+  where looked up by one (the texts live in `java.lisp`, pruned when unreachable, so the
+  library source holds no new string literal and the unflagged IR is identical): getDeclaredMethods, getDeclaredMethod,
+  getMethod, getMethods, getDeclaredField, getField, getDeclaredFields, getFields,
+  getDeclaredClasses, getDeclaredConstructor, getConstructor, getDeclaredConstructors (which
+  getConstructors reaches), getTypeParameters, getGenericSuperclass, getGenericInterfaces
+  (generic ones only for a class whose generic signature is unregistered: a dependency class
+  answers its own) and `Class.forName` misses. With the report off the intrinsic emits a
+  dropped statement (`JavaLowering.expressionStatement`, `reportDropped`), so no form and no
+  byte: rest-controller's and spring-boot-webmvc's `--dump-ir` are byte-identical to the
+  tree before, and the six examples' 13 wasm outputs rebuilt with both jars (`mvn package`;
+  base 8bf5bd18b against this branch) are sha256-identical: hello-mvcfn 9,881,184 /
+  worker 2,458,121 B, rest-controller 11,775,515 / worker 2,952,894, spring-boot-webmvc
+  27,172,419 / worker 7,178,073, yavi 4 outputs, spring-di 2, mvcfn 1. **Trap: a question
+  string written in `Class.java` is interned to a `%stringNNNN` global even where its
+  report statement is dropped** (spring-boot-webmvc +156 code / +315 data B); the hooks
+  pass question ids and the texts live in `java.lisp`. The predicate is generated per program as
+  `%class-unregistered`: unkept = `ClassType` not `reflected`, not a JDK class the tables
+  answer (`held`/`named`/`jdkTabled`), arrays and primitives excluded; the synthetic
+  lambda class (kind bit 29) is unkept for both member and generic questions. **Decided
+  against a compile-time report of the classes whose class objects the program holds and
+  keeps no members of**: measured on rest-controller, that report lists 2,313 classes (2,315
+  with the Jdk14Logger entry removed; 20,835 distinct names over the passes), and with the
+  entry removed the Jdk14Logger class object is not made at all (its reference is a computed
+  `Class.forName`), so neither the class nor the question is named. Measured on
+  `examples/java/rest-controller` with the Jdk14Logger entry removed, on the interpreter:
+  before the report the run fails at `LogConfigurationException: No suitable Log
+  implementation`, naming no class; with the report it prints five `Class.forName` lines
+  before that failure (WeakHashtable, SLF4JProvider, Slf4jLogFactory, Jdk14Logger,
+  SimpleLog -- a name probing does not have is reported too, where `native-image` has no
+  class to report; Jdk14Logger is the class to register). Pinned by
+  `JavaClassPathCliTest#aJavaProgramReportsReflectionOnUnkeptClassesOnceEach` (interpreter,
+  JVM, wasm, component).
 - **Not here**: `Class.forName` of an array type (`[Ljava.lang.String;`); a library's class
   above a class of the program is not declared by it (`getMethods()` of `WebMvcConfigurer` an
   `@EnableWebMvc` configuration implements needs its entry, which the agent writes); record

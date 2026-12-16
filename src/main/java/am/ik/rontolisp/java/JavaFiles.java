@@ -109,6 +109,16 @@ public interface JavaFiles {
 	}
 
 	/**
+	 * Whether the program reports each reflection question it asks of a class whose
+	 * members it does not keep ({@code --java-reflection-report}, always on the
+	 * interpreter).
+	 * @return {@code true} to report them
+	 */
+	default boolean reflectionReport() {
+		return false;
+	}
+
+	/**
 	 * The path the host reads a file or directory of the program's source tree by, named
 	 * relative to the file it starts at, as {@link #find} names one.
 	 * @param from the file whose directory {@code path} is relative to

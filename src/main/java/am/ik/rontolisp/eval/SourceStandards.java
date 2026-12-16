@@ -54,19 +54,22 @@ import am.ik.rontolisp.starlark.StarlarkStandard;
  * @param javaParameters whether a Java program's classes, and its libraries' read as
  * source, keep their parameters' names as javac's {@code -parameters} keeps them
  * ({@code --java-parameters}), which {@code Parameter.getName()} then answers
+ * @param javaReflectionReport whether a Java program reports each reflection question it
+ * asks of a class whose members it does not keep ({@code --java-report-unregistered} in a
+ * compile, always on the interpreter)
  */
 public record SourceStandards(SchemeStandard scheme, @Nullable String clojureConfigDir, List<String> clojureAliases,
 		@Nullable ClojureRepositories clojureRepositories, StarlarkStandard starlark, List<String> javaSourcePath,
 		@Nullable String javaSourceTree, @Nullable String javaTests, List<String> javaTestFiles,
 		@Nullable String javaMetadataRepository, List<String> javaDependencies, boolean javaOwnAssertj,
-		boolean javaParameters) {
+		boolean javaParameters, boolean javaReflectionReport) {
 
 	/**
 	 * Every language's default: {@code --scheme-standard rontolisp},
 	 * {@code --starlark-standard rontolisp}, no user config.
 	 */
 	public static final SourceStandards DEFAULT = new SourceStandards(SchemeStandard.RONTOLISP, null, List.of(), null,
-			StarlarkStandard.RONTOLISP, List.of(), null, null, List.of(), null, List.of(), false, false);
+			StarlarkStandard.RONTOLISP, List.of(), null, null, List.of(), null, List.of(), false, false, false);
 
 	/**
 	 * The standards.
@@ -115,7 +118,7 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public static SourceStandards parse(@Nullable String scheme, @Nullable String starlark) {
 		return new SourceStandards(scheme == null ? SchemeStandard.RONTOLISP : SchemeStandard.parse(scheme), null,
 				List.of(), null, starlark == null ? StarlarkStandard.RONTOLISP : StarlarkStandard.parse(starlark),
-				List.of(), null, null, List.of(), null, List.of(), false, false);
+				List.of(), null, null, List.of(), null, List.of(), false, false, false);
 	}
 
 	/**
@@ -126,7 +129,8 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withClojureConfigDir(@Nullable String dir) {
 		return new SourceStandards(this.scheme, dir, this.clojureAliases, this.clojureRepositories, this.starlark,
 				this.javaSourcePath, this.javaSourceTree, this.javaTests, this.javaTestFiles,
-				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, this.javaParameters);
+				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, this.javaParameters,
+				this.javaReflectionReport);
 	}
 
 	/**
@@ -137,7 +141,8 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withClojureAliases(List<String> aliases) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, aliases, this.clojureRepositories, this.starlark,
 				this.javaSourcePath, this.javaSourceTree, this.javaTests, this.javaTestFiles,
-				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, this.javaParameters);
+				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, this.javaParameters,
+				this.javaReflectionReport);
 	}
 
 	/**
@@ -149,7 +154,8 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withClojureRepositories(@Nullable ClojureRepositories repositories) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, repositories, this.starlark,
 				this.javaSourcePath, this.javaSourceTree, this.javaTests, this.javaTestFiles,
-				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, this.javaParameters);
+				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, this.javaParameters,
+				this.javaReflectionReport);
 	}
 
 	/**
@@ -161,7 +167,8 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withJavaSourcePath(List<String> roots) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, this.clojureRepositories,
 				this.starlark, roots, this.javaSourceTree, this.javaTests, this.javaTestFiles,
-				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, this.javaParameters);
+				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, this.javaParameters,
+				this.javaReflectionReport);
 	}
 
 	/**
@@ -172,7 +179,8 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withJavaSourceTree(String tree) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, this.clojureRepositories,
 				this.starlark, this.javaSourcePath, tree, this.javaTests, this.javaTestFiles,
-				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, this.javaParameters);
+				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, this.javaParameters,
+				this.javaReflectionReport);
 	}
 
 	/**
@@ -194,7 +202,7 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withJavaTests(String target, List<String> files) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, this.clojureRepositories,
 				this.starlark, this.javaSourcePath, this.javaSourceTree, target, files, this.javaMetadataRepository,
-				this.javaDependencies, this.javaOwnAssertj, this.javaParameters);
+				this.javaDependencies, this.javaOwnAssertj, this.javaParameters, this.javaReflectionReport);
 	}
 
 	/**
@@ -206,7 +214,8 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withJavaOwnAssertj(boolean own) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, this.clojureRepositories,
 				this.starlark, this.javaSourcePath, this.javaSourceTree, this.javaTests, this.javaTestFiles,
-				this.javaMetadataRepository, this.javaDependencies, own, this.javaParameters);
+				this.javaMetadataRepository, this.javaDependencies, own, this.javaParameters,
+				this.javaReflectionReport);
 	}
 
 	/**
@@ -218,7 +227,20 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withJavaParameters(boolean parameters) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, this.clojureRepositories,
 				this.starlark, this.javaSourcePath, this.javaSourceTree, this.javaTests, this.javaTestFiles,
-				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, parameters);
+				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, parameters,
+				this.javaReflectionReport);
+	}
+
+	/**
+	 * These standards with whether a Java program reports each reflection question it
+	 * asks of a class whose members it does not keep.
+	 * @param report whether it reports them
+	 * @return the standards
+	 */
+	public SourceStandards withJavaReflectionReport(boolean report) {
+		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, this.clojureRepositories,
+				this.starlark, this.javaSourcePath, this.javaSourceTree, this.javaTests, this.javaTestFiles,
+				this.javaMetadataRepository, this.javaDependencies, this.javaOwnAssertj, this.javaParameters, report);
 	}
 
 	/**
@@ -233,7 +255,8 @@ public record SourceStandards(SchemeStandard scheme, @Nullable String clojureCon
 	public SourceStandards withJavaMetadataRepository(@Nullable String repository, List<String> dependencies) {
 		return new SourceStandards(this.scheme, this.clojureConfigDir, this.clojureAliases, this.clojureRepositories,
 				this.starlark, this.javaSourcePath, this.javaSourceTree, this.javaTests, this.javaTestFiles, repository,
-				repository == null ? List.of() : dependencies, this.javaOwnAssertj, this.javaParameters);
+				repository == null ? List.of() : dependencies, this.javaOwnAssertj, this.javaParameters,
+				this.javaReflectionReport);
 	}
 
 	/**
