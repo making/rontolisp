@@ -24,18 +24,30 @@ public class ThreadGroup implements Thread.UncaughtExceptionHandler {
 
     private boolean daemon;
 
-    private ThreadGroup firstChild;
+    /** Every group made, in the order made: what setMaxPriority caps is found by parentOf. */
+    private static ThreadGroup[] made = new ThreadGroup[4];
 
-    private ThreadGroup nextSibling;
+    private static int madeCount;
 
     private ThreadGroup(String name, ThreadGroup parent, int maxPriority, boolean daemon) {
         this.name = name;
         this.parent = parent;
         this.maxPriority = maxPriority;
         this.daemon = daemon;
-        if (parent != null) {
-            this.nextSibling = parent.firstChild;
-            parent.firstChild = this;
+        remember(this);
+    }
+
+    private static void remember(ThreadGroup group) {
+        synchronized (ThreadGroup.class) {
+            if (madeCount == made.length) {
+                ThreadGroup[] wider = new ThreadGroup[madeCount * 2];
+                for (int i = 0; i < madeCount; i++) {
+                    wider[i] = made[i];
+                }
+                made = wider;
+            }
+            made[madeCount] = group;
+            madeCount++;
         }
     }
 
@@ -114,16 +126,13 @@ public class ThreadGroup implements Thread.UncaughtExceptionHandler {
         if (this.parent != null && this.parent.maxPriority < allowed) {
             allowed = this.parent.maxPriority;
         }
-        this.maxPriority = allowed;
-        this.capChildren(allowed);
-    }
-
-    private void capChildren(int priority) {
-        ThreadGroup child = this.firstChild;
-        while (child != null) {
-            child.maxPriority = priority;
-            child.capChildren(priority);
-            child = child.nextSibling;
+        synchronized (ThreadGroup.class) {
+            for (int i = 0; i < madeCount; i++) {
+                ThreadGroup each = made[i];
+                if (this.parentOf(each)) {
+                    each.maxPriority = allowed;
+                }
+            }
         }
     }
 

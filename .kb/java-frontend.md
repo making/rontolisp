@@ -9055,13 +9055,18 @@ all wait is refused by name with the status 1, never gone on from.**
   1..10 changes nothing, otherwise caps the group and every subgroup (raising a lower one too)
   and threads made after take `min(maker priority, group max)`; `setPriority` caps likewise;
   `ThreadGroup.uncaughtException` hands to the parent and a root's to the default handler else
-  writes the banner and trace.
+  writes the banner and trace. Subgroups are found through a static registry of every group
+  made (`remember`; `setMaxPriority` caps every group this one is `parentOf`), not a child list.
 - **A thread's handler chain**: `Thread.getUncaughtExceptionHandler` is its own handler else
   its group (null when dead). A started thread's body (`Thread.groupedBody`) gives a throw to
   that handler; the main thread's throw is dispatched by `Thread.dispatchMain` (registered by
   `Thread.registerDispatch0` as `%java-main-dispatcher`) so Spring Boot's
   `SpringBootExceptionHandler` logs the failure once and exits 1, with no banner. On the
   `%reporting-uncaught` path `%java-uncaught-thrown-line` dispatches and exits 1 itself.
+  A handler that itself throws writes an empty line then `Exception: <class> thrown from the
+  UncaughtExceptionHandler in thread "<name>"` (JDK 25 probe `Thrower`/`Thrower2`, 2026-12-16);
+  for a started thread and for main (`status` 1) pinned by
+  `thread-groups-are-queried-made-and-reported-through`.
   The whole group mechanism is guarded by the `Thread.groups()` answered question
   (`JavaIntrinsics.groups`: reached `Thread.getThreadGroup`, `get/setUncaughtExceptionHandler`,
   `setDefaultUncaughtExceptionHandler`, or any `ThreadGroup` member) and java.lisp's group block
