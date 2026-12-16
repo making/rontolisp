@@ -29007,9 +29007,17 @@ standalone:
               // generic signature too, found by a name; none of them run but the
               // constructor of no parameter, which the class itself may make of a private
               // one of the class nested in it; one a class of another package may not use
-              // is refused first
+              // is refused first. With the fourteen classes of geo.Racks they are enough
+              // such classes for each to be a line of the lowering's text of the classes'
+              // members, as a large library's are
               Class<?> shelf = Class.forName(named("geo.Shelf"));
-              for (Class<?> type : new Class<?>[] { shelf, shelf.getSuperclass(), Class.forName(named("geo.Shelf$Slot")) }) {
+              List<Class<?>> racked = new java.util.ArrayList<>(
+                      List.of(shelf, shelf.getSuperclass(), Class.forName(named("geo.Shelf$Slot"))));
+              for (String rack : new String[] { "", "$Held", "$Frame", "$Box", "$Box$Lid", "$Drawer", "$Wide", "$Low",
+                      "$Hidden", "$Outer", "$Outer$Deep", "$Varied", "$Empty", "$Typed" }) {
+                  racked.add(Class.forName(named("geo.Racks" + rack)));
+              }
+              for (Class<?> type : racked) {
                   java.util.TreeSet<String> listed = new java.util.TreeSet<>();
                   for (java.lang.reflect.Method method : type.getDeclaredMethods()) {
                       listed.add(method.toString() + " / " + method.toGenericString());
@@ -29040,6 +29048,28 @@ standalone:
                                   : new Object[] { "a", 1 })));
               }
               System.out.println(shelved + " " + geo.Shelf.slot());
+              // geo.Racks's by a name and by types: an interface's constant and its default
+              // method through a class implementing it, a method of variable arity, an inner
+              // class's constructor, generic signatures; a class's constructor of no
+              // parameter made, or refused by its access
+              Class<?> held = racked.get(4);
+              Class<?> box = racked.get(6);
+              Class<?> varied = racked.get(14);
+              System.out.println(held.getField(named("LIMIT")) + " " + box.getMethod(named("empty")) + " "
+                      + held.getDeclaredMethod(named("held")).getGenericReturnType() + " "
+                      + box.getMethod(named("map"), java.util.function.Function.class).toGenericString() + " "
+                      + racked.get(13).getDeclaredField(named("MARK")).getGenericType() + " "
+                      + varied.getDeclaredMethod(named("sum"), int[].class).isVarArgs() + " "
+                      + racked.get(8).getDeclaredConstructor(racked.get(3), String.class) + " "
+                      + Arrays.toString(racked.get(16).getTypeParameters()[0].getBounds()) + " "
+                      + Arrays.toString(racked.get(5).getGenericInterfaces()) + " "
+                      + tried(() -> held.getDeclaredMethod(named("full"))) + " "
+                      + tried(() -> varied.getDeclaredField(named("none"))));
+              java.util.List<String> instances = new java.util.ArrayList<>();
+              for (Class<?> type : racked.subList(9, racked.size())) {
+                  instances.add(tried(() -> type.getDeclaredConstructor().newInstance().getClass().getSimpleName()));
+              }
+              System.out.println(instances);
           }
 
           interface Counter {
@@ -29522,6 +29552,20 @@ standalone:
             { "type": "java.lang.Class" },
             { "type": "geo.Shelf" },
             { "type": "geo.Shelf$Slot" },
+            { "type": "geo.Racks" },
+            { "type": "geo.Racks$Held" },
+            { "type": "geo.Racks$Frame" },
+            { "type": "geo.Racks$Box" },
+            { "type": "geo.Racks$Box$Lid" },
+            { "type": "geo.Racks$Drawer" },
+            { "type": "geo.Racks$Wide" },
+            { "type": "geo.Racks$Low" },
+            { "type": "geo.Racks$Hidden" },
+            { "type": "geo.Racks$Outer" },
+            { "type": "geo.Racks$Outer$Deep" },
+            { "type": "geo.Racks$Varied" },
+            { "type": "geo.Racks$Empty" },
+            { "type": "geo.Racks$Typed" },
             { "type": { "proxy": [ "geo.Greeter", "tables.Main$Counter" ] } },
             {
               "type": {
@@ -30130,6 +30174,153 @@ standalone:
                 return found;
             }
         }
+      geo/Racks.java: |
+        package geo;
+
+        import java.util.List;
+        import java.util.Map;
+        import java.util.function.Function;
+
+        // classes an entry names with no member: an interface, an abstract class and
+        // generic ones, an inner class (of a generic class too), a class of each access,
+        // classes nested two deep
+        public final class Racks {
+
+            public static final int COUNT = 14;
+
+            private Racks() {
+            }
+
+            public static String count() {
+                return COUNT + " racks";
+            }
+
+            public interface Held<T> {
+
+                int LIMIT = 3;
+
+                T held();
+
+                default boolean empty() {
+                    return held() == null;
+                }
+
+                static <T> T orElse(Held<T> held, T other) {
+                    return held.empty() ? other : held.held();
+                }
+            }
+
+            public abstract static class Frame<K extends Comparable<K>, V> implements Held<V> {
+
+                protected Map<K, V> slots;
+
+                protected Frame(Map<K, V> slots) {
+                    this.slots = slots;
+                }
+
+                public abstract List<K> keys();
+            }
+
+            public static class Box<T> implements Held<T> {
+
+                private final T value;
+
+                public Box(T value) {
+                    this.value = value;
+                }
+
+                public T held() {
+                    return value;
+                }
+
+                public <R> Box<R> map(Function<? super T, ? extends R> mapper) {
+                    return new Box<>(mapper.apply(value));
+                }
+
+                public class Lid {
+
+                    public T inside() {
+                        return null;
+                    }
+                }
+            }
+
+            public class Drawer {
+
+                final String label;
+
+                public Drawer(String label) {
+                    this.label = label;
+                }
+            }
+
+            protected static class Wide {
+
+                protected Wide() {
+                }
+
+                protected long width() {
+                    return 2L;
+                }
+            }
+
+            static class Low {
+
+                static int depth;
+
+                int level() {
+                    return depth;
+                }
+            }
+
+            private static class Hidden {
+
+                private String secret = "hidden";
+            }
+
+            public static class Outer {
+
+                public static class Deep {
+
+                    public static final char MARK = 'd';
+
+                    public int depth() {
+                        return 2;
+                    }
+                }
+            }
+
+            public static class Varied {
+
+                public static int sum(int... values) {
+                    int sum = 0;
+                    for (int value : values) {
+                        sum += value;
+                    }
+                    return sum;
+                }
+
+                public <E extends Exception> void fail(E error) throws E {
+                    throw error;
+                }
+
+                public static String[][] grid(Object[] cells, List<? super Integer> into) {
+                    return new String[cells.length][];
+                }
+            }
+
+            public static final class Empty {
+            }
+
+            public abstract static class Typed<T extends Number & Comparable<T>> extends Frame<String, T> {
+
+                protected Typed() {
+                    super(null);
+                }
+
+                public abstract T top();
+            }
+        }
       geo/Labelled.java: |
         package geo;
 
@@ -30389,8 +30580,24 @@ standalone:
       public geo.Shelf [] geo.Stand<java.lang.String> [geo.Shelf(java.lang.String,int) throws java.io.IOException / geo.Shelf(java.lang.String,int) throws java.io.IOException, geo.Shelf(java.util.List) / geo.Shelf(java.util.List<java.lang.String>), java.lang.String geo.Shelf.name / java.lang.String geo.Shelf.name, private void geo.Shelf.hidden() throws java.lang.IllegalStateException / private void geo.Shelf.hidden() throws java.lang.IllegalStateException, protected int geo.Shelf.count / protected int geo.Shelf.count, protected static int geo.Shelf.sum(int[]) / protected static int geo.Shelf.sum(int...), public geo.Shelf() / public geo.Shelf(), public java.lang.String geo.Shelf.name() / public java.lang.String geo.Shelf.name(), public static final java.lang.String geo.Shelf.KIND / public static final java.lang.String geo.Shelf.KIND, public static java.lang.Object geo.Shelf.slot() throws java.lang.Exception / public static java.lang.Object geo.Shelf.slot() throws java.lang.Exception]
       public abstract geo.Stand [S] class java.lang.Object [protected geo.Stand() / protected geo.Stand(), protected java.util.List geo.Stand.labels / protected java.util.List<S> geo.Stand.labels, public abstract java.lang.String geo.Stand.name() / public abstract java.lang.String geo.Stand.name(), public java.lang.Comparable geo.Stand.first(java.util.Collection) throws java.lang.IllegalStateException / public <T extends java.lang.Comparable<? super T>> T geo.Stand.first(java.util.Collection<? extends T>) throws java.lang.IllegalStateException, public java.lang.String geo.Stand.toString() / public java.lang.String geo.Stand.toString(), static java.lang.String geo.Stand.kind(java.lang.Object) / static java.lang.String geo.Stand.kind(java.lang.Object)]
       static final geo.Shelf$Slot [] class java.lang.Object [private final int geo.Shelf$Slot.at / private final int geo.Shelf$Slot.at, private geo.Shelf$Slot() / private geo.Shelf$Slot(), private geo.Shelf$Slot(int) / private geo.Shelf$Slot(int), public java.lang.String geo.Shelf$Slot.toString() / public java.lang.String geo.Shelf$Slot.toString()]
+      public final geo.Racks [] class java.lang.Object [private geo.Racks() / private geo.Racks(), public static final int geo.Racks.COUNT / public static final int geo.Racks.COUNT, public static java.lang.String geo.Racks.count() / public static java.lang.String geo.Racks.count()]
+      public abstract static interface geo.Racks$Held [T] null [public abstract java.lang.Object geo.Racks$Held.held() / public abstract T geo.Racks$Held.held(), public default boolean geo.Racks$Held.empty() / public default boolean geo.Racks$Held.empty(), public static final int geo.Racks$Held.LIMIT / public static final int geo.Racks$Held.LIMIT, public static java.lang.Object geo.Racks$Held.orElse(geo.Racks$Held,java.lang.Object) / public static <T> T geo.Racks$Held.orElse(geo.Racks$Held<T>,T)]
+      public abstract static geo.Racks$Frame [K, V] class java.lang.Object [protected geo.Racks$Frame(java.util.Map) / protected geo.Racks$Frame(java.util.Map<K, V>), protected java.util.Map geo.Racks$Frame.slots / protected java.util.Map<K, V> geo.Racks$Frame.slots, public abstract java.util.List geo.Racks$Frame.keys() / public abstract java.util.List<K> geo.Racks$Frame.keys()]
+      public static geo.Racks$Box [T] class java.lang.Object [private final java.lang.Object geo.Racks$Box.value / private final T geo.Racks$Box.value, public geo.Racks$Box geo.Racks$Box.map(java.util.function.Function) / public <R> geo.Racks$Box<R> geo.Racks$Box.map(java.util.function.Function<? super T, ? extends R>), public geo.Racks$Box(java.lang.Object) / public geo.Racks$Box(T), public java.lang.Object geo.Racks$Box.held() / public T geo.Racks$Box.held()]
+      public geo.Racks$Box$Lid [] class java.lang.Object [public geo.Racks$Box$Lid(geo.Racks$Box) / public geo.Racks$Box$Lid(geo.Racks$Box), public java.lang.Object geo.Racks$Box$Lid.inside() / public T geo.Racks$Box$Lid.inside()]
+      public geo.Racks$Drawer [] class java.lang.Object [final java.lang.String geo.Racks$Drawer.label / final java.lang.String geo.Racks$Drawer.label, public geo.Racks$Drawer(geo.Racks,java.lang.String) / public geo.Racks$Drawer(geo.Racks,java.lang.String)]
+      protected static geo.Racks$Wide [] class java.lang.Object [protected geo.Racks$Wide() / protected geo.Racks$Wide(), protected long geo.Racks$Wide.width() / protected long geo.Racks$Wide.width()]
+      static geo.Racks$Low [] class java.lang.Object [geo.Racks$Low() / geo.Racks$Low(), int geo.Racks$Low.level() / int geo.Racks$Low.level(), static int geo.Racks$Low.depth / static int geo.Racks$Low.depth]
+      private static geo.Racks$Hidden [] class java.lang.Object [private geo.Racks$Hidden() / private geo.Racks$Hidden(), private java.lang.String geo.Racks$Hidden.secret / private java.lang.String geo.Racks$Hidden.secret]
+      public static geo.Racks$Outer [] class java.lang.Object [public geo.Racks$Outer() / public geo.Racks$Outer()]
+      public static geo.Racks$Outer$Deep [] class java.lang.Object [public geo.Racks$Outer$Deep() / public geo.Racks$Outer$Deep(), public int geo.Racks$Outer$Deep.depth() / public int geo.Racks$Outer$Deep.depth(), public static final char geo.Racks$Outer$Deep.MARK / public static final char geo.Racks$Outer$Deep.MARK]
+      public static geo.Racks$Varied [] class java.lang.Object [public geo.Racks$Varied() / public geo.Racks$Varied(), public static int geo.Racks$Varied.sum(int[]) / public static int geo.Racks$Varied.sum(int...), public static java.lang.String[][] geo.Racks$Varied.grid(java.lang.Object[],java.util.List) / public static java.lang.String[][] geo.Racks$Varied.grid(java.lang.Object[],java.util.List<? super java.lang.Integer>), public void geo.Racks$Varied.fail(java.lang.Exception) throws java.lang.Exception / public <E extends java.lang.Exception> void geo.Racks$Varied.fail(E) throws E]
+      public static final geo.Racks$Empty [] class java.lang.Object [public geo.Racks$Empty() / public geo.Racks$Empty()]
+      public abstract static geo.Racks$Typed [T] geo.Racks$Frame<java.lang.String, T> [protected geo.Racks$Typed() / protected geo.Racks$Typed(), public abstract java.lang.Number geo.Racks$Typed.top() / public abstract T geo.Racks$Typed.top()]
       public java.lang.String geo.Shelf.name() public static final java.lang.String geo.Shelf.KIND public abstract java.lang.String geo.Stand.name() java.util.List<S> NoSuchMethodException: geo.Shelf.sum() NoSuchFieldException: none
       [0 Stand shelf, 1 IllegalAccessException: class tables.Main cannot access a member of class geo.Shelf with package access, 2 IllegalAccessException: class tables.Main cannot access a member of class geo.Shelf with package access, public java.lang.Comparable geo.Stand.first(java.util.Collection) throws java.lang.IllegalStateException, public java.lang.String geo.Shelf.name(), public java.lang.String geo.Stand.toString(), public static java.lang.Object geo.Shelf.slot() throws java.lang.Exception] Slot 1
+      public static final int geo.Racks$Held.LIMIT public default boolean geo.Racks$Held.empty() T public <R> geo.Racks$Box<R> geo.Racks$Box.map(java.util.function.Function<? super T, ? extends R>) char true public geo.Racks$Drawer(geo.Racks,java.lang.String) [class java.lang.Number, java.lang.Comparable<T>] [geo.Racks$Held<V>] NoSuchMethodException: geo.Racks$Held.full() NoSuchFieldException: none
+      [IllegalAccessException: class tables.Main cannot access a member of class geo.Racks$Wide with modifiers "protected", IllegalAccessException: class tables.Main cannot access a member of class geo.Racks$Low with package access, IllegalAccessException: class tables.Main cannot access a member of class geo.Racks$Hidden with modifiers "private", Outer, Deep, Varied, Empty, IllegalAccessException: class tables.Main cannot access a member of class geo.Racks$Typed with modifiers "protected"]
       hi hi proxy! 7 true false true [Greeter.greet[you], Greeter.greet[all], Object.toString, Object.hashCode, Object.equals/1, Object.equals/1, Object.equals/1] true true public java.lang.String java.lang.Object.toString()
       Counter initialized
       6 twice? twice? fixed [Counter.count[a, [1, 2]], Counter.count[b, []], Counter.twice[c], Greeter.greet[d]]
