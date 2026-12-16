@@ -601,6 +601,33 @@ reach, never a build -- a run entering one traps).
   trap): `%obj-which` answers the index of the first of SEVERAL tag lists, not a test of one;
   a BOA constructor's arguments are slot writes, and a slot's default is its initform, not
   nil; a `return-from` in a lambda exits the block of the code that made it.
+- **What anything stands for is handed out** (2026-12-16). A join with anything answered
+  anything and left the other side unmarked, where a join with what was handed out hands it
+  out. Anything still goes where only what was handed out comes back from -- an element
+  written to a container handed out (`writeElement` hands the value out: nothing, for
+  anything), code the walk does not see --, so a read there answered "handed out" without an
+  instance that had been joined into anything. Found on `spring-proxies`' closed Worker, 500
+  on every request an annotated controller maps: `addMatchingMappings` puts `new Match(..)`
+  in an `ArrayList` known by its class, whose `add(Object)` other callers hand anything;
+  `lookupHandlerMethod`'s `matches.get(0)` answered "handed out" without the `Match`,
+  `Match.getHandlerMethod()` was walked for nil alone, and its call of
+  `MappingRegistration.getHandlerMethod()` became a call no run makes (the argument never
+  returning). Now `join` hands out what meets anything, and so does each place that made
+  anything of known values: a variable a loop keeps adding to, the arguments of a call of
+  anything or of an object the walk cannot call, a slot read by a computed place or by a name
+  an element lacks (each slot's value), a part of a part of a heap list, a heap list past
+  100,000 conses, `%obj-new` of a tag no structure has. **Scope of the old error**: a closed
+  program whose start-up image was kept, where a value made after the start-up met anything
+  (reflection's answers, a computed slot, a call of anything) and was read back from a
+  container handed out or from code the walk does not see; a run took the trap only on such
+  a path. Measured: the seven one-source Java Workers (servlet, session, mvcfn, uploads,
+  blobstore, config, hello-java) the same bytes; by `mvn package`, `rest-controller` (Worker
+  2,952,894 / 1,054,748, component 11,775,515 / 2,503,753), `hello-mvcfn-spring` (2,458,121 /
+  887,248) and `spring-boot-webmvc` (7,178,073 / 2,444,239) the same bytes, the Workers the
+  deployed ones; `spring-proxies`' closed leg of the corpus 3,883,228 /
+  1,360,442 -> 3,897,976 / 1,367,378 (22,819 -> 22,944 of 25,497 functions reached, 222 -> 201
+  calls no run makes): the code the requests run. Pinned by `FetchSpecE2eTest`'s
+  `spring-proxies` (`closed`).
 - **A function that may answer its parameter is no type test** (2026-12-14): `isTypeTest`
   took any body of tests and the parameter for one, so a call of `iterator() { return this;
   }` answered `{nil, t}` and what the iterator reached was cut: Jackson's `ArrayIterator`
@@ -927,5 +954,6 @@ placed and counted where released), `SourceProvenanceTest#theInnermostFrameToNot
 `LispMacroExpanderTest#fletDropsAnUnreferencedLocal` (its names those of the forking thread).
 `FetchSpecE2eTest#javaHttpServer`'s
 `closed` leg serves every program of the corpus from its image under node, and under
-`-Drontolisp.fetch-spec.profiles=spring` Spring's four (`hello-mvcfn-spring`, `mvcfn-spring`,
-`rest-controller`, and `rest-controller-webmvc`, whose start-up is left to the module).
+`-Drontolisp.fetch-spec.profiles=spring` Spring's six (`hello-mvcfn-spring`, `mvcfn-spring`,
+`rest-controller`, `rest-controller-webmvc`, whose start-up is left to the module,
+`spring-proxies` and `spring-boot-webmvc`).

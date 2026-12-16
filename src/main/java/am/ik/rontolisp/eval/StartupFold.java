@@ -2284,12 +2284,12 @@ final class StartupFold {
 			return b;
 		}
 		if (a.top || b.top) {
-			if (a == Value.TOP || b == Value.TOP) {
-				return Value.TOP;
-			}
-			// with what was handed out, a value is handed out
+			// with what was handed out, a value is handed out; with anything too: that
+			// may go where only what was handed out comes back from -- a container
+			// handed out, code the walk does not see -- and what it stands for must be
+			// there to be read
 			handOut(a.top ? b : a);
-			return Value.ESCAPED;
+			return a == Value.TOP || b == Value.TOP ? Value.TOP : Value.ESCAPED;
 		}
 		El[] x = a.els;
 		El[] y = b.els;
@@ -3389,8 +3389,8 @@ final class StartupFold {
 					}
 					note("a loop past its rounds");
 					// the integers a loop keeps making are a number; what else it keeps
-					// making, anything
-					joined = hasInteger(joined) ? join(joined, OTHER) : Value.TOP;
+					// making, anything, which what it made is handed out with (join)
+					joined = join(joined, hasInteger(joined) ? OTHER : Value.TOP);
 				}
 			}
 		}
@@ -4940,6 +4940,9 @@ final class StartupFold {
 						write(this.synonymReaders, arg(args, 2));
 					}
 					note("%obj-new of a tag no structure has");
+					for (int i = 1; i < args.size(); i++) {
+						handOut(args.get(i));
+					}
 					return Value.TOP;
 				}
 				Value held = NIL;
@@ -5004,7 +5007,12 @@ final class StartupFold {
 					// a part of what was handed out is handed out
 					return Value.ESCAPED;
 				}
-				return args.isEmpty() || args.get(0).top || hasRef(args.get(0)) ? Value.TOP
+				if (args.isEmpty() || args.get(0).top) {
+					return Value.TOP;
+				}
+				// a part of a part of a list of the heap is anything, which the list is
+				// handed out with
+				return hasRef(args.get(0)) ? join(args.get(0), Value.TOP)
 						: join(items(args.get(0)), join(tails(args.get(0)), NIL));
 			}
 			case "CDDR", "LAST", "BUTLAST" -> {
@@ -5919,7 +5927,11 @@ final class StartupFold {
 			return Value.ESCAPED;
 		}
 		if (fn.top) {
+			// every function, walked as called with what was handed out: so are these
 			callsAnything(site == null ? "a call of anything" : site.print());
+			for (Value arg : args) {
+				handOut(arg);
+			}
 			raise(read(this.thrownAnywhere));
 			return Value.TOP;
 		}
@@ -5940,7 +5952,9 @@ final class StartupFold {
 					}
 					else {
 						note("a closure of the heap whose code is not the program's");
-						called(args);
+						for (Value arg : args) {
+							escape(arg);
+						}
 						result = Value.TOP;
 					}
 				}
@@ -5983,7 +5997,9 @@ final class StartupFold {
 					}
 					else {
 						note("a call of an object");
-						called(args);
+						for (Value arg : args) {
+							escape(arg);
+						}
 						result = Value.TOP;
 					}
 				}
@@ -6724,36 +6740,40 @@ final class StartupFold {
 			return Value.TOP;
 		}
 		Value result = this.slotsUnknown ? read(this.anySlot) : Value.BOTTOM;
+		boolean unknown = false;
 		for (El el : object.els) {
 			Struct struct = classOf(el);
 			Integer index = struct == null ? null : struct.slotIndex.get(slot);
 			if (struct != null && index != null) {
 				result = join(result, slotOf(el, struct, index));
 			}
-			else if (el != NIL_EL) {
-				return Value.TOP;
+			else {
+				unknown |= el != NIL_EL;
 			}
 		}
-		return result;
+		// what the others hold is anything, which the slots read are handed out with
+		return unknown ? join(result, Value.TOP) : result;
 	}
 
 	private Value slotByIndex(Value object, Value index) {
 		LispVal at = constant(index);
 		if (object.top || !(at instanceof LispInteger i)) {
 			note("a slot read by a computed place");
-			return Value.TOP;
+			// anything, which what any slot of each instance holds is handed out with
+			return join(everySlot(object), Value.TOP);
 		}
 		Value result = this.slotsUnknown ? read(this.anySlot) : Value.BOTTOM;
+		boolean unknown = false;
 		for (El el : object.els) {
 			Struct struct = classOf(el);
 			if (struct != null && i.value() >= 0 && i.value() < struct.slots.length) {
 				result = join(result, slotOf(el, struct, (int) i.value()));
 			}
-			else if (el != NIL_EL) {
-				return Value.TOP;
+			else {
+				unknown |= el != NIL_EL;
 			}
 		}
-		return result;
+		return unknown ? join(result, Value.TOP) : result;
 	}
 
 	private void writeSlotByIndex(Value object, Value index, Value value) {
@@ -7052,7 +7072,7 @@ final class StartupFold {
 					known = join(known, valueOf(c.car()));
 				}
 				if (at instanceof LispCons) {
-					known = Value.TOP;
+					known = join(known, Value.TOP);
 				}
 			}
 			default -> known = Value.TOP;
