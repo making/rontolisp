@@ -2219,8 +2219,8 @@ bytecode" ("A library from the source path") stands: a class with a source is re
     (`%class-sealed`, the sealed declarations the program and its libraries write): JDK 25
     probe: `sealed interface` and `sealed class` true, their permitted subtypes, array,
     primitive, void and other classes false.
-  - Pinned by `FetchSpecE2eTest`'s `rest-controller` (`GET /proxy` on the AOT-processed
-    `WebMvcApplication`: `hello lazy advised:hello`, all legs) and java-spec
+  - Pinned by `FetchSpecE2eTest`'s `spring-proxies` (`GET /proxy` on the AOT-processed
+    `Application`: `hello lazy advised:hello`, on the legs the compiler reaches) and java-spec
     `a-lambda-is-a-function-until-the-program-can-tell-its-interface` and
     `a-pattern-binds-where-its-test-holds`.
 - **Traps**:
@@ -2242,17 +2242,19 @@ bytecode" ("A library from the source path") stands: a class with a source is re
     `-Xverify:all` runs (`one journal: true`). Any other shape is left as it is. The same
     function digests a `.class` in `maven/WasmProgram` (else the build is never up to date) and
     is applied by `ProcessAotMojo` to what it writes (one jar per source). A Spring Boot build's
-    jar still differs per run (its `process-aot`); its module does not. rest-controller's
-    `WebConfig`: six driver runs, `FastClass$$1` in three variants, canonical one; two
-    `mvn -Pwebmvc package` in two directories, one component, Worker (3,936,473; 3,935,507 by
-    whichever order the engine gave before) and jar, and the second build up to date.
+    jar still differs per run (its `process-aot`); its module does not. `spring-proxies`'s
+    `WebConfig` (measured as `rest-controller`'s before the move): six driver runs,
+    `FastClass$$1` in three variants, canonical one; two `mvn package` in two directories,
+    one component, Worker (3,936,473; 3,935,507 by whichever order the engine gave before)
+    and jar, and the second build up to date.
     `MavenBuildE2eTest#aSpringProgramBuildsFromWhatTheAotEngineGenerated` pins it (the
     `FastClass` bytes and the up-to-date line across two builds; it failed on the plugin before).
   - Spring's and the plugin's `process-aot` compile the generated sources with the generated
     classes on javac's class path (`WebConfig__BeanDefinitions` names `WebConfig$$SpringCGLIB$$0::new`):
     the plugin's lacked it until now; the classes then join `target/classes`, the `wasm` goal's
     first root, so neither goal needs more.
-- **The example** (2026-12-15, `examples/java/rest-controller`'s `WebConfig` proxied, its
+- **The example** (2026-12-15, measured on `rest-controller`'s `WebMvcApplication` before
+  the move to `examples/java/spring-proxies`: its `WebConfig` proxied, its
   converter a `@Bean` that `configureMessageConverters` calls, `ConverterController` showing the
   call answers the bean): the closed Worker of `WebMvcApplication` 3,974,704 / 1,416,479 ->
   3,935,491 / 1,395,805 (raw / gzip -9; the start-up run's fold, above), from
@@ -2288,9 +2290,20 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   a library javac compiled, its class files on every leg but the JDK's: values across branches,
   a constructor computing its superclass's argument, a string switch, a `finally`, both kinds of
   bridge, a static final set by a branch, a slot read before `iinc` writes it, `dup2_x1`),
-  `FetchSpecE2eTest#javaHttpServer`'s `rest-controller-webmvc` (`GET /converter`, `main: webmvc`:
-  the `@Bean` method called again answers the bean; `GET /proxy`: a scoped proxy, a `@Lazy`
-  injection and an advised `ProxyFactoryBean` answer `hello lazy advised:hello` on every leg),
+  `FetchSpecE2eTest#javaHttpServer`'s `spring-proxies` (`GET /converter`: the `@Bean` method
+  called again answers the bean; `GET /proxy`: a scoped proxy, a `@Lazy` injection and an
+  advised `ProxyFactoryBean` answer `hello lazy advised:hello`),
+  `FetchSpecE2eTest` skips `component`, `reactor` and `closed` of `spring-proxies`: measured
+  2026-12-16 at integration `93bf5400e` (and with the exec jar of `fe4e408cb`, so preceding
+  o40's lowering), compiling `WebConfig$$SpringCGLIB$$FastClass$$1.invoke` (an async resume
+  body whose protected form is a 44-level `if` chain) fails `WasmCarriedLocals: Carry[...] is
+  not a carry` -- `ctx.wasmCtrlDepth` one less than the emitted block depth after a `%break`
+  block inside the protected form -- and the closed Worker's start-up image answers 500
+  `the program took a branch its start-up image found no run takes`. `jdk`, `jdk-aot`,
+  `interpreter` and `jvm` pass. Spring's AOT bean definition of a `@Bean` `ProxyFactoryBean`
+  has an instance supplier and the generic `FactoryBean<Object>`, so `getType` answers
+  `Object` and an injection of the proxy's type finds no bean (JDK, native): a separate
+  `@Primary` `@Bean Speaker speaker(ProxyFactoryBean)` answers the product. `.todo/o58`.
   and java-spec `a-pattern-binds-where-its-test-holds` (`Class.isSealed()`).
 
 ## The tables over the class objects are segmented (2026-11-28)

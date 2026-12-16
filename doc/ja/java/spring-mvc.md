@@ -111,18 +111,13 @@ Spring Boot を使わない Spring MVC のアプリケーションの多くが�
 アダプターなどの戦略は Spring MVC 自身の構成が作り、`WebMvcConfigurer` がそれをカスタマイズします。
 
 ```console
-@Configuration
+@Configuration(proxyBeanMethods = false)
 @EnableWebMvc
 public class WebConfig implements WebMvcConfigurer {
 
-    @Bean
-    public TinyJsonHttpMessageConverter jsonConverter() {
-        return new TinyJsonHttpMessageConverter();
-    }
-
     @Override
     public void configureMessageConverters(HttpMessageConverters.ServerBuilder builder) {
-        builder.addCustomConverter(jsonConverter());
+        builder.addCustomConverter(new TinyJsonHttpMessageConverter());
     }
 }
 ```
@@ -161,14 +156,15 @@ Java のソース（`ApplicationContextInitializer` と、リフレクション�
 宣言します。戦略は Spring MVC の構成が作ります。Spring が `@Bean` ごとに推論する破棄メソッド（名前で探す
 `close` メソッドか `shutdown` メソッド）には項目は要りません。
 
-`WebConfig` は**プロキシされる `@Configuration`** です。`proxyBeanMethods = false` と書かない構成クラスは
-そうなります。`configureMessageConverters` は `@Bean` メソッドを呼び、その呼び出しは 2 つ目のコンバーターを
-作らず、コンバーターの bean を返します。Spring はこのような構成クラスのサブクラスを CGLIB で作ります。
-プログラムの実行時にはクラスを定義できないので、ネイティブイメージと同じく、AOT エンジンがプログラムを
-ビルドする場所でサブクラスをクラスファイル（サブクラスと、そのメソッドプロキシが引く 2 つの `FastClass`）
-として書き出し、`process-aot` がプログラムのクラスの横に置きます。サブセットはソースが宣言しないクラスを
-クラスファイルから読む（[サードパーティのライブラリを使う](index.md#using-a-third-party-library)）ので、
-これらのクラスはプログラムと一緒にコンパイルされ、もう一度呼ばれた `@Bean` メソッドはどのバックエンドでも
+### プロキシされる構成クラスと AOP プロキシ
+
+`proxyBeanMethods = false` を書かない `@Configuration` は**プロキシされます**。その `@Bean` メソッドを
+ほかのメソッドや Spring が呼ぶと、2 つ目のインスタンスではなく bean が返ります。Spring はこのような
+構成クラスのサブクラスを CGLIB で作ります。プログラムの実行時にはクラスを定義できないので、ネイティブイメージと
+同じく、AOT エンジンがプログラムをビルドする場所でサブクラスをクラスファイル（サブクラスと、そのメソッドプロキシが
+引く 2 つの `FastClass`）として書き出し、`process-aot` がプログラムのクラスの横に置きます。サブセットは
+ソースが宣言しないクラスをクラスファイルから読む（[サードパーティのライブラリを使う](index.md#using-a-third-party-library)）
+ので、これらのクラスはプログラムと一緒にコンパイルされ、もう一度呼ばれた `@Bean` メソッドはどのバックエンドでも
 bean を返します。AOT エンジンの生成物から起動しないプログラムは、ネイティブイメージと同じく、Spring 自身の
 メッセージ（`Could not enhance configuration class`）で失敗します。そこでは `proxyBeanMethods = false` と書き、
 別の `@Bean` メソッドが必要とする bean はパラメーターで受け取れば、生成物は要りません。
@@ -179,6 +175,11 @@ Spring AOP のクラスベースのプロキシも同じように動きます。
 `Class.isSealed()` を問い合わせます。AOT エンジンはそれぞれの CGLIB プロキシクラス（自分のコールバックを
 持つ `Factory`）もクラスファイルとして書き出し、サブセットは構成クラスのサブクラスと同じくそれを読むので、
 プロキシは JDK と同じように答えます。`Class.isSynthetic()` が `true` を返すのはラムダのクラスだけです。
+
+[`examples/java/spring-proxies`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-proxies)
+が両方を示します。プロキシされる `WebConfig` の `@Bean` メソッドを `configureMessageConverters` が呼び
+（`GET /converter` は `true` と答えます）、スコープ付きプロキシ、`@Lazy` の注入、助言付き `ProxyFactoryBean` が
+あります（`GET /proxy` は `hello lazy advised:hello` と答えます）。
 
 ## Spring Boot のアプリケーション
 
@@ -335,3 +336,8 @@ gzip で 1.4 MB で、node での最初のリクエストは 0.3 秒です。ど
 実行すると小さくなり、インスタンスの最初のリクエストも短くなります。Worker の実行は `startupImage` で
 これを明示的に指定しており、コンパイルは 1 回で済みます
 （[起動処理をコンパイル時に実行する](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。
+
+[`examples/java/spring-proxies/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-proxies)
+は、そのようなアプリケーションで Spring のプロキシ（プロキシされる `@Configuration` とクラスベースの AOP
+プロキシ）を示します。プロファイルなしで `process-aot` と `wasm` ゴールがビルドし、JDK と同じように答えます
+（[プロキシされる構成クラスと AOP プロキシ](#proxied-configurations-and-aop-proxies)）。

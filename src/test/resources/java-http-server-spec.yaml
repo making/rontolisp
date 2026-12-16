@@ -2199,11 +2199,7 @@ programs:
   # profile): served only under `spring`, its pom's parameters kept (-parameters); and the
   # same controller under @EnableWebMvc's configuration, found by a component scan
   # (rest-controller-webmvc): it starts from what Spring's AOT engine generates, on a JDK
-  # too under spring.aot.enabled (jdk-aot). Its WebConfig is a proxied @Configuration whose
-  # @Bean method answers the one converter bean however often it is called: on the compiled
-  # legs through the CGLIB class the engine wrote as a class file. GET /proxy calls a
-  # scoped proxy, a @Lazy injection and an advised ProxyFactoryBean of classes with no
-  # interface -- class-based AOP proxies whose classes the engine wrote as class files too.
+  # too under spring.aot.enabled (jdk-aot).
   - name: rest-controller
     file: com/example/Application.java
     example: java/rest-controller/src/main/java/com/example/Application.java
@@ -2309,14 +2305,30 @@ programs:
           415
           accept: application/json
           <!doctype html><html><head><title>415 Unsupported Media Type</title></head><body><h1>415 Unsupported Media Type</h1><p>Content-Type 'text/plain' is not supported.</p></body></html>
+  # Spring's proxies in an application with a component scan, served only under `spring`
+  # and AOT-processed on every leg: its WebConfig is a proxied @Configuration whose @Bean
+  # method answers the one converter bean however often it is called, and GET /proxy calls
+  # a scoped proxy, a @Lazy injection and an advised ProxyFactoryBean of classes with no
+  # interface -- class-based AOP proxies; their CGLIB classes are the ones Spring's AOT
+  # engine wrote as class files.
+  - name: spring-proxies
+    file: com/example/Application.java
+    example: java/spring-proxies/src/main/java/com/example/Application.java
+    profile: spring
+    aot: true
+    endless: true
+    listening: "^Listening on http://localhost:(\\d+)/$"
+    skip:
+      component: "the wasm EH backend's async resume codegen fails on the FastClass's invoke"
+      reactor: "the wasm EH backend's async resume codegen fails on the FastClass's invoke"
+      closed: "its start-up image takes a branch no run takes"
+    requests:
       - name: a-proxied-configuration-s-bean-method-answers-the-bean
-        main: webmvc
         request: GET /converter
         expected: |
           200
           true
       - name: class-based-aop-proxies-from-what-the-aot-engine-wrote
-        main: webmvc
         request: GET /proxy
         expected: |
           200

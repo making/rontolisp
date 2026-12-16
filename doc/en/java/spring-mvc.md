@@ -116,18 +116,13 @@ main class is the configuration, whose `@ComponentScan` finds the controller and
 adapter and the other strategies, and a `WebMvcConfigurer` customizes them.
 
 ```console
-@Configuration
+@Configuration(proxyBeanMethods = false)
 @EnableWebMvc
 public class WebConfig implements WebMvcConfigurer {
 
-    @Bean
-    public TinyJsonHttpMessageConverter jsonConverter() {
-        return new TinyJsonHttpMessageConverter();
-    }
-
     @Override
     public void configureMessageConverters(HttpMessageConverters.ServerBuilder builder) {
-        builder.addCustomConverter(jsonConverter());
+        builder.addCustomConverter(new TinyJsonHttpMessageConverter());
     }
 }
 ```
@@ -169,17 +164,18 @@ declare](#what-to-declare): Spring MVC's configuration makes the strategies, and
 method Spring infers of each `@Bean` (a `close` or `shutdown` method it looks up by name)
 needs no entry.
 
-`WebConfig` is a **proxied `@Configuration`**, as a configuration is unless it writes
-`proxyBeanMethods = false`: `configureMessageConverters` calls the `@Bean` method, and the call
-answers the converter bean, not a second converter. Spring makes such a configuration's
-subclass by CGLIB. Where the program runs nothing can define a class, so, as for a native image,
-the AOT engine writes the subclass where the program is built, as class files (the subclass and
-the two `FastClass`es its method proxies index), which `process-aot` puts beside the program's
-classes. The subset reads a class no source declares from its class file
-([Using a third-party library](index.md#using-a-third-party-library)), so those classes are
-compiled with the program and a `@Bean` method called again answers the bean, on every backend.
-A program that starts from no AOT engine's output still fails with Spring's own message
-(`Could not enhance configuration class`), as a native image does: there,
+### Proxied configurations and AOP proxies
+
+A `@Configuration` that writes no `proxyBeanMethods = false` is **proxied**: a call of its
+`@Bean` method, another method's or Spring's, answers the bean, not a second one. Spring makes
+such a configuration's subclass by CGLIB. Where the program runs nothing can define a class,
+so, as for a native image, the AOT engine writes the subclass where the program is built, as
+class files (the subclass and the two `FastClass`es its method proxies index), which
+`process-aot` puts beside the program's classes. The subset reads a class no source declares
+from its class file ([Using a third-party library](index.md#using-a-third-party-library)), so
+those classes are compiled with the program and a `@Bean` method called again answers the bean,
+on every backend. A program that starts from no AOT engine's output still fails with Spring's
+own message (`Could not enhance configuration class`), as a native image does: there,
 `proxyBeanMethods = false`, with a bean another `@Bean` method needs taken as its parameter,
 needs none.
 
@@ -191,6 +187,11 @@ advised `ProxyFactoryBean` of a class with no interface each go through
 `Factory` of its own callbacks); the subset reads it as it reads the configuration's
 subclass, and the proxies answer as on a JDK. `Class.isSynthetic()` answers `true` for a
 lambda's class alone.
+
+[`examples/java/spring-proxies`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-proxies)
+shows both: a proxied `WebConfig` whose `@Bean` method `configureMessageConverters` calls
+(`GET /converter` answers `true`), and a scoped proxy, a `@Lazy` injection and an advised
+`ProxyFactoryBean` (`GET /proxy` answers `hello lazy advised:hello`).
 
 ## A Spring Boot application
 
@@ -353,3 +354,8 @@ node takes 0.3 s. Each module is smaller for its start-up run where the program 
 and an instance's first request shorter; the Worker's execution asks for that outright
 (`startupImage`), which compiles the program once
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
+
+[`examples/java/spring-proxies/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-proxies)
+shows Spring's proxies in such an application -- a proxied `@Configuration` and class-based AOP
+proxies -- built by `process-aot` and the `wasm` goal with no profile, answering what a JDK
+answers ([Proxied configurations and AOP proxies](#proxied-configurations-and-aop-proxies)).

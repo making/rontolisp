@@ -16,6 +16,7 @@ subset, as described in the [Java section](../../doc/en/java/index.md). Each is 
 - [`uploads/`](uploads/README.md): uploads through a form, kept with `Part.write`: a file on Tomcat, `wasi:blobstore` on servlet-httpserver
 - [`mvcfn/`](mvcfn/README.md): routes in the style of Spring MVC's WebMvc.fn
 - [`rest-controller/`](rest-controller/README.md): a controller of Spring MVC's annotations on Spring Framework itself
+- [`spring-proxies/`](spring-proxies/README.md): Spring's proxies on Spring Framework itself: a proxied `@Configuration` and class-based AOP proxies, from the class files Spring's AOT engine wrote
 - [`spring-boot-webmvc/`](spring-boot-webmvc/README.md): a Spring Boot application as Spring Initializr writes one, and its Cloudflare Worker from the same `mvn package`
 - [`jdbc/`](jdbc/README.md): JDBC on PostgreSQL
 - [`yavi/`](yavi/README.md): validation with YAVI
@@ -31,7 +32,7 @@ subset, as described in the [Java section](../../doc/en/java/index.md). Each is 
 
 ## The applications that use a library
 
-`hello-java/`, `hello-servlet/`, `hello-session/`, `hello-mvcfn/`, `httpbin/`, `guestbook/`, `uploads/`, `mvcfn/`, `rest-controller/`, `jdbc/`,
+`hello-java/`, `hello-servlet/`, `hello-session/`, `hello-mvcfn/`, `httpbin/`, `guestbook/`, `uploads/`, `mvcfn/`, `rest-controller/`, `spring-proxies/`, `jdbc/`,
 `yavi/`, `mustache/`, `spring-di/`, `reflection/`, `logging/`, `shiori/`, `spin-postgres/`, `java-calls-rust/` and `rust-calls-java/` are Maven projects: the sources in `src/main/java`, the
 resources in `src/main/resources`, and a standalone `pom.xml` with no parent: it holds the versions it uses and declares Central's
 snapshot repository, where the plugin, rontolisp and this repository's modules are
@@ -44,7 +45,7 @@ mvn exec:exec             # the main class on the JDK running Maven
 mvn -Pnative package      # also target/<name>, a native executable
 ```
 
-The four `hello-*` projects, `uploads/`, `rest-controller/`, `spin-postgres/`, `java-calls-rust/` and `rust-calls-java/` have no `-Pnative`
+The four `hello-*` projects, `uploads/`, `rest-controller/`, `spring-proxies/`, `spin-postgres/`, `java-calls-rust/` and `rust-calls-java/` have no `-Pnative`
 profile, and `hello-java` builds the Preview 1 module only. `rust-calls-java/` has no
 main class either: it is a component exporting a WIT world, and its test calls the
 exported function under a JDK and on rontolisp's interpreter (the plugin's `test` goal).
