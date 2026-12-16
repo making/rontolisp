@@ -277,9 +277,8 @@ The dependencies are Spring Initializr's but one: a starter in the place of
 
 Logging is the starter's: logback, through `spring-boot-starter-logging`, in Spring Boot's
 format on every target and on the JDK. With SnakeYAML a dependency, `application.yaml` is
-read by the interpreter, the component and the Worker, whose start-up runs where it is
-compiled as every Java program's does -- while the JVM backend refuses logback and SnakeYAML
-together (one class's constant pool cannot hold the program's fields).
+read by the interpreter, the JVM backend, the component and the Worker, whose start-up runs
+where it is compiled as every Java program's does.
 
 Jackson 3.1, the version Spring Boot's dependency management picks, is compiled from its
 sources jars as Spring is. It writes the record or the map a handler answers and reads the
