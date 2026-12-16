@@ -1344,6 +1344,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	// ---- the program
 
 	private List<LispVal> program() {
+		this.startVersion = this.classes.version();
 		this.launched = launched();
 		exportEntries();
 		if (this.suite != null) {
@@ -1353,33 +1354,60 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (this.loaded) {
 			markLispEntries();
 		}
-		for (JavaClass declaration : List.copyOf(this.classes.all())) {
-			if (lowered(declaration) && (declaration.outer == null || !lowered(declaration.outer))) {
-				lowerTree(declaration);
-				flow(declaration);
-			}
-		}
+		lowerTrees();
 		if (this.loaded) {
 			lispEntries();
 		}
 		// the library's Java source: what the program reaches of it, and what that
 		// reaches
 		List<LispVal> generated;
-		int lowered;
-		do {
+		boolean runs;
+		boolean reportsExports;
+		LispVal entry;
+		List<LispVal> initialization;
+		LispVal started;
+		while (true) {
+			int lowered;
+			do {
+				lowered = this.lowerings;
+				lowerReached();
+				if (reasked(this.lateQuestions)) {
+					lowerReached();
+				}
+				generated = generatedFunctions();
+				lowerReached();
+			}
+			while (lowered != this.lowerings);
+			this.generationOver = true;
+			runs = this.session == null && !(this.loaded && mainOf(launched()) == null) && !this.classes.exports.entries
+					&& this.classes.reactor.entry == null;
+			reportsExports = this.classes.exports.entries && this.classes.wit.boundary.reportsUncaught();
+			this.reportsUncaught = runs || reportsExports;
+			int version = this.classes.version();
 			lowered = this.lowerings;
+			JavaClass generatedIn = this.currentClass;
+			JavaClasses.Unit generatedUnit = this.unit;
+			entry = runs ? entry() : NIL;
+			initialization = initialization();
+			// the static initializers that run before main are a function of their own,
+			// made below
+			List<LispVal> starting = runs && !initialization.isEmpty() ? List.of(list(INITIALIZATION)) : initialization;
+			started = runs ? uncaught(starting, entry) : reportsExports ? reportingExports(starting) : progn(starting);
+			// in a pass whose table changed, what the entry, the static
+			// initializations and the report of what nothing caught reach is lowered,
+			// and what that reaches found, in the pass, not in the next one
+			if (this.classes.version() == this.startVersion) {
+				break;
+			}
+			// the functions made again are made where they were: not in the entry's file
+			this.currentClass = generatedIn;
+			this.unit = generatedUnit;
 			lowerReached();
-			generated = generatedFunctions();
-			lowerReached();
+			if (this.lowerings == lowered && this.classes.version() == version) {
+				break;
+			}
+			this.generationOver = false;
 		}
-		while (lowered != this.lowerings);
-		this.generationOver = true;
-		boolean runs = this.session == null && !(this.loaded && mainOf(launched()) == null)
-				&& !this.classes.exports.entries && this.classes.reactor.entry == null;
-		boolean reportsExports = this.classes.exports.entries && this.classes.wit.boundary.reportsUncaught();
-		this.reportsUncaught = runs || reportsExports;
-		LispVal entry = runs ? entry() : NIL;
-		List<LispVal> initialization = initialization();
 		if (this.suite != null) {
 			// a run of tests: the mark where its own files run, 0 outside them, and the
 			// frame each mark names
@@ -1399,7 +1427,6 @@ final class JavaLowering implements JavaEmitter.Context {
 			// the static initializers that run before main are a function of their own:
 			// a form is one method of a JVM class, and a form with an exit is not cut
 			this.functions.add(list(cl("defun"), INITIALIZATION, NIL, progn(initialization)));
-			initialization = List.of(list(INITIALIZATION));
 		}
 		List<LispVal> made = new ArrayList<>();
 		made.addAll(this.variables);
@@ -1410,8 +1437,6 @@ final class JavaLowering implements JavaEmitter.Context {
 		made.addAll(generated);
 		made.addAll(this.internings);
 		made.addAll(this.settings);
-		LispVal started = runs ? uncaught(initialization, entry)
-				: reportsExports ? reportingExports(initialization) : progn(initialization);
 		if (this.reporter != null) {
 			made.add(this.reporter);
 		}
@@ -1694,10 +1719,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	private int lowerings;
 
 	/**
-	 * The methods of a library whose bodies this pass lowered calling each static or
-	 * private method, by the method ({@link #lowerAgain}).
+	 * The bodies of a library this pass lowered calling each static or private method --
+	 * a method, or a class whose static initialization it is --, by the method
+	 * ({@link #lowerAgain}).
 	 */
-	private final Map<Method, Set<Method>> callersLowered = new HashMap<>();
+	private final Map<Method, Set<Object>> callersLowered = new HashMap<>();
 
 	/**
 	 * Lowers again in this pass bodies of the library's source it lowered already, which
@@ -1705,12 +1731,121 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * pass, where a chain of such facts -- a method found to look a member up by its
 	 * parameters, which each caller passes on in turn -- was a pass a link. Only a pass
 	 * whose table changed finds a fact: the kept pass lowers each body once.
-	 * @param bodies the methods
+	 * @param bodies the methods, and the classes whose static initializations they are
 	 */
-	private void lowerAgain(@Nullable Collection<Method> bodies) {
-		if (bodies != null) {
-			this.loweredMethods.removeAll(bodies);
+	private void lowerAgain(@Nullable Collection<?> bodies) {
+		if (bodies == null) {
+			return;
 		}
+		for (Object body : bodies) {
+			if (body instanceof Method method) {
+				this.loweredMethods.remove(method);
+			}
+			else {
+				this.loweredInits.remove((JavaClass) body);
+			}
+		}
+	}
+
+	/**
+	 * The body of the library's source {@link #lowerReached} is lowering: a method, or a
+	 * class whose static initialization it is; {@code null} elsewhere.
+	 */
+	private @Nullable Object lowering() {
+		return this.reaching != null ? this.reaching : this.initializingReached;
+	}
+
+	/**
+	 * A question of the program a body of the library's source asked while this pass
+	 * lowered it ({@link #asked}), and the answer each body got.
+	 *
+	 * @param question the question, asked again where the table changed
+	 * @param askers the bodies -- a method, or a class whose static initialization it is
+	 * --, each with the answer it got first
+	 */
+	private record Question(Supplier<Object> question, Map<Object, Object> askers) {
+	}
+
+	/** The questions this pass's bodies asked, by what each asks. */
+	private final Map<String, Question> questions = new HashMap<>();
+
+	/**
+	 * The questions asked again only where a round over the class objects starts
+	 * ({@link #program}): what the class objects are, which grows at nearly every body,
+	 * asked by the bodies of reflection over all of them, whose lowering walks them all.
+	 */
+	private final Map<String, Question> lateQuestions = new HashMap<>();
+
+	/** The table's version where this pass's program started ({@link #program}). */
+	private int startVersion;
+
+	/**
+	 * The table's version and the class objects asked for when {@link #reasked} last
+	 * asked each set of questions again.
+	 */
+	private final Map<Map<String, Question>, Long> reaskedAt = new IdentityHashMap<>();
+
+	/**
+	 * The class of the library whose static initialization {@link #lowerReached} lowers,
+	 * else {@code null}.
+	 */
+	private @Nullable JavaClass initializingReached;
+
+	/**
+	 * The answer to a question of the program -- a format's conversion named, a class
+	 * made under one, a member reached --, noted for the body being lowered: where a fact
+	 * found later in the pass answers it otherwise, the body is lowered again in the pass
+	 * ({@link #reasked}), and what the other answer reaches is found by this pass, not by
+	 * the next.
+	 * @param key what is asked
+	 * @param question the question
+	 * @return the answer
+	 */
+	private boolean asked(String key, java.util.function.BooleanSupplier question) {
+		return (Boolean) noted(key, question::getAsBoolean);
+	}
+
+	/**
+	 * {@link #asked} of a question whose answer is a value: one the fact it asks grows
+	 * changes.
+	 */
+	private Object noted(String key, Supplier<Object> question) {
+		return noted(this.questions, key, question);
+	}
+
+	private Object noted(Map<String, Question> questions, String key, Supplier<Object> question) {
+		Object answer = question.get();
+		Object asker = lowering();
+		if (asker != null) {
+			questions.computeIfAbsent(key, any -> new Question(question, new HashMap<>()))
+				.askers()
+				.putIfAbsent(asker, answer);
+		}
+		return answer;
+	}
+
+	/**
+	 * Lowers again the bodies whose questions are answered otherwise now
+	 * ({@link #asked}): only in a pass whose table changed since it started, so the kept
+	 * pass lowers each body once, and only where the table or the class objects asked for
+	 * moved since the questions were last asked, the facts that answer them otherwise.
+	 * @param questions {@link #questions} or {@link #lateQuestions}
+	 * @return whether a body is lowered again
+	 */
+	private boolean reasked(Map<String, Question> questions) {
+		int version = this.classes.version();
+		long at = (long) version << 32 | this.classes.classValues.size();
+		if (version == this.startVersion || at == this.reaskedAt.getOrDefault(questions, -1L)) {
+			return false;
+		}
+		this.reaskedAt.put(questions, at);
+		List<Object> again = new ArrayList<>();
+		for (Question asked : List.copyOf(questions.values())) {
+			Object answer = asked.question().get();
+			asked.askers().entrySet().removeIf(each -> !each.getValue().equals(answer) && again.add(each.getKey()));
+		}
+		lowerAgain(again);
+		return !again.isEmpty();
 	}
 
 	/** Whether a class is Java source of the library, and no class of the program. */
@@ -1762,11 +1897,111 @@ final class JavaLowering implements JavaEmitter.Context {
 	private int madeUnderVersion = -1;
 
 	private @Nullable Map<JavaClass, List<JavaClass>> madeUnder() {
-		if (this.madeUnderVersion != this.classes.version()) {
-			this.madeUnderVersion = this.classes.version();
-			this.madeUnder = madeUnderFound();
+		if (this.madeUnderVersion == this.classes.version()) {
+			return this.madeUnder;
 		}
+		this.madeUnderVersion = this.classes.version();
+		Collection<JavaClass> all = this.classes.all();
+		Map<JavaClass, List<JavaClass>> under = this.madeUnder;
+		int hierarchy = this.classes.hierarchy();
+		if (under == null || hierarchy < 0 || hierarchy != this.madeUnderHierarchy || all.size() < this.madeUnderTable
+				|| this.classes.made.size() < this.madeUnderMade) {
+			this.madeUnder = madeUnderFound();
+			this.tableOrder.clear();
+			for (JavaClass declaration : all) {
+				this.tableOrder.put(declaration, this.tableOrder.size());
+			}
+		}
+		else {
+			// the classes registered since are the table's last; each made is added where
+			// the table holds it, as the walk of the whole table adds it
+			List<JavaClass> added = new ArrayList<>();
+			int at = 0;
+			for (JavaClass declaration : all) {
+				if (at++ >= this.madeUnderTable) {
+					this.tableOrder.put(declaration, this.tableOrder.size());
+					if (isMade(declaration) && !this.classes.made.contains(declaration)) {
+						added.add(declaration);
+					}
+				}
+			}
+			at = 0;
+			for (JavaClass made : this.classes.made) {
+				if (at++ >= this.madeUnderMade && isMade(made)) {
+					added.add(made);
+				}
+			}
+			for (JavaClass made : added) {
+				if (!madeUnderAdd(under, made)) {
+					this.madeUnder = null;
+					break;
+				}
+			}
+		}
+		this.madeUnderTable = all.size();
+		this.madeUnderMade = this.classes.made.size();
+		this.madeUnderHierarchy = hierarchy;
 		return this.madeUnder;
+	}
+
+	/**
+	 * What {@link #madeUnder} was last made of: the size of the table, the classes made,
+	 * and the changes of the supertypes of the classes the table holds
+	 * ({@link JavaClasses#hierarchy}). Where only classes were registered and made since,
+	 * each made is added to the lists of the classes above it ({@link #madeUnderAdd}): a
+	 * walk of the whole table at each version of it was a seventh of a pass that makes
+	 * 5,000 classes (the Spring Boot example's first).
+	 */
+	private int madeUnderTable = -1;
+
+	private int madeUnderMade = -1;
+
+	private int madeUnderHierarchy = -1;
+
+	/** Each class of the table by its place in it, as {@link #madeUnder} last saw it. */
+	private final Map<JavaClass, Integer> tableOrder = new IdentityHashMap<>();
+
+	/**
+	 * Adds a class made to the list of each class above it, where the table's order puts
+	 * it; {@code false} where a class nobody has is above it, where the map is no answer.
+	 */
+	private boolean madeUnderAdd(Map<JavaClass, List<JavaClass>> under, JavaClass made) {
+		Set<JavaClass> above = new LinkedHashSet<>();
+		Deque<JavaClass> pending = new ArrayDeque<>();
+		pending.push(made);
+		while (!pending.isEmpty()) {
+			JavaClass type = pending.pop();
+			if (!above.add(type)) {
+				continue;
+			}
+			if (type.absent != null) {
+				return false;
+			}
+			if (type.superclass != null) {
+				pending.push(type.superclass);
+			}
+			if (type.intrinsicSuperclass != null) {
+				pending.push(type.intrinsicSuperclass);
+			}
+			pending.addAll(type.interfaces);
+		}
+		int place = Objects.requireNonNull(this.tableOrder.get(made));
+		for (JavaClass type : above) {
+			List<JavaClass> listed = under.computeIfAbsent(type, key -> new ArrayList<>());
+			int low = 0;
+			int high = listed.size();
+			while (low < high) {
+				int middle = (low + high) >>> 1;
+				if (Objects.requireNonNull(this.tableOrder.get(listed.get(middle))) < place) {
+					low = middle + 1;
+				}
+				else {
+					high = middle;
+				}
+			}
+			listed.add(low, made);
+		}
+		return true;
 	}
 
 	private @Nullable Map<JavaClass, List<JavaClass>> madeUnderFound() {
@@ -2003,11 +2238,22 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private boolean heldCalls;
 
+	/**
+	 * The effects of the bodies that made each call {@link #dispatched}, by the type and
+	 * the method: what a class made later runs for the call is a call of each
+	 * ({@link #reachMade}), as it is of a body lowered after the class was made, so that
+	 * what an initialization reaches does not depend on when the classes were made.
+	 */
+	private final Map<JavaClass, Map<Method, Set<Effects>>> dispatching = new HashMap<>();
+
 	/** Records a call over a type dispatched to the bodies of the classes under it. */
 	private void dispatches(JavaClass receiver, Method method, boolean lambdas) {
 		if (this.heldCalls) {
 			return;
 		}
+		this.dispatching.computeIfAbsent(receiver, type -> new HashMap<>())
+			.computeIfAbsent(method, call -> Collections.newSetFromMap(new IdentityHashMap<>()))
+			.add(this.effects);
 		Map<Method, Dispatched> methods = this.dispatched.computeIfAbsent(receiver, type -> new LinkedHashMap<>());
 		Dispatched known = methods.get(method);
 		if (known == null) {
@@ -2060,6 +2306,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (methods == null) {
 					continue;
 				}
+				Map<Method, Set<Effects>> callers = this.dispatching.getOrDefault(type, Map.of());
 				for (Map.Entry<Method, Dispatched> call : List.copyOf(methods.entrySet())) {
 					if (lambda && !call.getValue().lambdas()) {
 						continue;
@@ -2075,6 +2322,9 @@ final class JavaLowering implements JavaEmitter.Context {
 						this.reaching = call.getValue().from();
 						this.unit = call.getValue().unit();
 						reach(body);
+						for (Effects caller : callers.getOrDefault(call.getKey(), Set.of())) {
+							caller.calls.add(body);
+						}
 					}
 				}
 			}
@@ -2139,6 +2389,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				Effects saved = this.effects;
 				Deque<Scope> around = this.scopes;
 				int depth = around.size();
+				this.initializingReached = declaration;
 				try {
 					staticInitialization(declaration);
 				}
@@ -2147,6 +2398,12 @@ final class JavaLowering implements JavaEmitter.Context {
 						throw ex;
 					}
 				}
+				finally {
+					this.initializingReached = null;
+				}
+			}
+			if (!more) {
+				more = lowerTrees() || reasked(this.questions);
 			}
 		}
 	}
@@ -2725,6 +2982,29 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public LispVal toLisp(LispVal value, JavaType type) {
 		return crossesToLisp(type) ? library(LISP_VALUES, "out", List.of(value)) : value;
+	}
+
+	/** The program's classes this pass lowered ({@link #lowerTrees}). */
+	private final Set<JavaClass> loweredTrees = new HashSet<>();
+
+	/**
+	 * Lowers each class of the program's own not lowered yet with the classes declared in
+	 * it: where the pass starts, and again where it lowered the library reached so far --
+	 * a class of the program the library names, a controller that Spring's AOT sources
+	 * register, is registered as the pass goes and lowered in it, not in the next one.
+	 * @return whether one was
+	 */
+	private boolean lowerTrees() {
+		boolean any = false;
+		for (JavaClass declaration : List.copyOf(this.classes.all())) {
+			if (lowered(declaration) && (declaration.outer == null || !lowered(declaration.outer))
+					&& this.loweredTrees.add(declaration)) {
+				lowerTree(declaration);
+				flow(declaration);
+				any = true;
+			}
+		}
+		return any;
 	}
 
 	/** A class and its member classes, each typed before the flow of any is asked. */
@@ -5952,33 +6232,36 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public boolean formatsMillis() {
-		return this.classes.session || this.classes.formatsMillis;
+		return asked("formatsMillis", () -> this.classes.session || this.classes.formatsMillis);
 	}
 
 	@Override
 	public boolean namesConversion(char conversion) {
-		return this.classes.session || this.classes.everyFormat || this.classes.formatConversions.contains(conversion);
+		return asked("namesConversion " + conversion, () -> this.classes.session || this.classes.everyFormat
+				|| this.classes.formatConversions.contains(conversion));
 	}
 
 	@Override
 	public boolean checksFormats() {
-		return this.classes.session || this.classes.everyFormat || this.classes.unseenFormat
-				|| this.classes.refusedFormat;
+		return asked("checksFormats", () -> this.classes.session || this.classes.everyFormat
+				|| this.classes.unseenFormat || this.classes.refusedFormat);
 	}
 
 	@Override
 	public boolean makesUnder(String name) {
-		if (this.classes.session) {
-			// a later buffer may make one
-			return true;
-		}
-		JavaClass above = null;
-		for (JavaClass declaration : this.classes.all()) {
-			if (declaration.name.equals(name)) {
-				above = declaration;
+		return asked("makesUnder " + name, () -> {
+			if (this.classes.session) {
+				// a later buffer may make one
+				return true;
 			}
-		}
-		return above != null && isLive(above);
+			JavaClass above = null;
+			for (JavaClass declaration : this.classes.all()) {
+				if (declaration.name.equals(name)) {
+					above = declaration;
+				}
+			}
+			return above != null && isLive(above);
+		});
 	}
 
 	@Override
@@ -6056,7 +6339,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public boolean holdsRegions() {
-		return this.classes.everyRegion || !this.classes.regions.isEmpty();
+		return asked("holdsRegions", () -> this.classes.everyRegion || !this.classes.regions.isEmpty());
 	}
 
 	@Override
@@ -6071,24 +6354,26 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public boolean foreignTemporals() {
-		if (this.classes.session) {
-			// a later buffer may declare one
-			return true;
-		}
-		JavaClass accessor = this.classes.library(TEMPORAL_ACCESSOR);
-		for (JavaClass candidate : this.classes.all()) {
-			String name = candidate.name;
-			boolean ours = name.startsWith("java.time.") && name.indexOf('.', "java.time.".length()) < 0;
-			if (!ours && isMade(candidate) && candidate.isSubclassOf(accessor)) {
+		return asked("foreignTemporals", () -> {
+			if (this.classes.session) {
+				// a later buffer may declare one
 				return true;
 			}
-		}
-		return false;
+			JavaClass accessor = this.classes.library(TEMPORAL_ACCESSOR);
+			for (JavaClass candidate : this.classes.all()) {
+				String name = candidate.name;
+				boolean ours = name.startsWith("java.time.") && name.indexOf('.', "java.time.".length()) < 0;
+				if (!ours && isMade(candidate) && candidate.isSubclassOf(accessor)) {
+					return true;
+				}
+			}
+			return false;
+		});
 	}
 
 	@Override
 	public boolean asksCalendars() {
-		return this.classes.session || this.classes.calendars;
+		return asked("asksCalendars", () -> this.classes.session || this.classes.calendars);
 	}
 
 	@Override
@@ -6306,80 +6591,93 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public boolean messageTyped() {
-		return this.classes.session || this.classes.messageTyped;
+		return asked("messageTyped", () -> this.classes.session || this.classes.messageTyped);
 	}
 
 	@Override
 	public boolean namesLetter(String letters) {
-		if (this.classes.session || this.classes.everyLetter) {
-			return true;
-		}
-		for (int i = 0; i < letters.length(); i++) {
-			if (this.classes.patternLetters.contains(letters.charAt(i))) {
+		return asked("namesLetter " + letters, () -> {
+			if (this.classes.session || this.classes.everyLetter) {
 				return true;
 			}
-		}
-		return false;
+			for (int i = 0; i < letters.length(); i++) {
+				if (this.classes.patternLetters.contains(letters.charAt(i))) {
+					return true;
+				}
+			}
+			return false;
+		});
 	}
 
 	@Override
 	public boolean makesClass(String name) {
-		for (JavaClass candidate : this.classes.all()) {
-			if (candidate.name.equals(name) && isMade(candidate)) {
-				return true;
+		return asked("makesClass " + name, () -> {
+			for (JavaClass candidate : this.classes.all()) {
+				if (candidate.name.equals(name) && isMade(candidate)) {
+					return true;
+				}
 			}
-		}
-		return false;
+			return false;
+		});
 	}
 
 	@Override
 	public boolean makesOther(String supertype, String except) {
-		if (this.classes.session) {
-			// a later buffer may make one
-			return true;
-		}
-		JavaClass above = this.classes.library(supertype);
-		for (JavaClass candidate : this.classes.all()) {
-			if (!candidate.name.equals(except) && isMade(candidate) && candidate.isSubclassOf(above)) {
+		return asked("makesOther " + supertype + " " + except, () -> {
+			if (this.classes.session) {
+				// a later buffer may make one
 				return true;
 			}
-		}
-		return false;
+			JavaClass above = this.classes.library(supertype);
+			for (JavaClass candidate : this.classes.all()) {
+				if (!candidate.name.equals(except) && isMade(candidate) && candidate.isSubclassOf(above)) {
+					return true;
+				}
+			}
+			return false;
+		});
 	}
 
 	@Override
 	public boolean makesOwn(String supertype) {
-		if (this.classes.session) {
-			return true;
-		}
-		JavaClass above = this.classes.library(supertype);
-		for (JavaClass candidate : this.classes.all()) {
-			if (!isLibrary(candidate) && isMade(candidate) && candidate.isSubclassOf(above)) {
+		return asked("makesOwn " + supertype, () -> {
+			if (this.classes.session) {
 				return true;
 			}
-		}
-		for (JavaClass target : this.classes.programLambdas) {
-			if (target.isSubclassOf(above)) {
-				return true;
+			JavaClass above = this.classes.library(supertype);
+			for (JavaClass candidate : this.classes.all()) {
+				if (!isLibrary(candidate) && isMade(candidate) && candidate.isSubclassOf(above)) {
+					return true;
+				}
 			}
-		}
-		return false;
+			for (JavaClass target : this.classes.programLambdas) {
+				if (target.isSubclassOf(above)) {
+					return true;
+				}
+			}
+			return false;
+		});
 	}
 
 	@Override
 	public boolean reaches(String member) {
-		return this.classes.session || this.classes.reachedMembers.contains(member);
+		return asked("reaches " + member, () -> this.classes.session || this.classes.reachedMembers.contains(member));
 	}
 
 	@Override
 	public boolean reachesOutside(String member) {
-		return this.classes.session || this.classes.reachedOutside.contains(member);
+		return asked("reachesOutside " + member,
+				() -> this.classes.session || this.classes.reachedOutside.contains(member));
 	}
 
 	@Override
 	public boolean wantedField() {
 		Initializing at = this.initializing;
-		return this.classes.session || (at != null && at.field() != null && this.classes.wanted.contains(at.field()));
+		Field field = at == null ? null : at.field();
+		if (this.classes.session || field == null) {
+			return this.classes.session;
+		}
+		return asked("wantedField " + field.owner.name + "." + field.name, () -> this.classes.wanted.contains(field));
 	}
 
 	/**
@@ -6478,8 +6776,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			JavaType asked = receiver instanceof LocalRef local ? local.local().type()
 					: receiver instanceof FieldRef field ? field.field().type : null;
 			boolean classObject = asked instanceof ClassType holder && holder.declaration().name.equals(CLASS);
-			return (classObject ? this.classes.carried(type.declaration()) : this.classes.written(type.declaration()))
-					? null : Boolean.FALSE;
+			JavaClass annotation = type.declaration();
+			return (classObject ? asked("carried " + annotation.name, () -> this.classes.carried(annotation))
+					: asked("written " + annotation.name, () -> this.classes.written(annotation))) ? null
+							: Boolean.FALSE;
 		}
 		Boolean decided = decidedCondition(condition);
 		if (decided != null) {
@@ -6548,8 +6848,8 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public boolean propertySet(@Nullable String key) {
-		return key == null ? this.classes.setsProperties
-				: this.classes.setsAnyProperty || this.classes.propertiesSet.contains(key);
+		return asked("propertySet " + key, () -> key == null ? this.classes.setsProperties
+				: this.classes.setsAnyProperty || this.classes.propertiesSet.contains(key));
 	}
 
 	@Override
@@ -6580,14 +6880,16 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public boolean declaresBelow(String className, Set<String> names) {
-		JavaClass above = this.classes.library(className);
-		for (JavaClass declaration : List.copyOf(this.classes.all())) {
-			if (declaration != above && declaration.isSubclassOf(above) && declaration.methods.stream()
-				.anyMatch(method -> !method.isStatic && names.contains(method.name))) {
-				return true;
+		return asked("declaresBelow " + className + " " + names, () -> {
+			JavaClass above = this.classes.library(className);
+			for (JavaClass declaration : List.copyOf(this.classes.all())) {
+				if (declaration != above && declaration.isSubclassOf(above) && declaration.methods.stream()
+					.anyMatch(method -> !method.isStatic && names.contains(method.name))) {
+					return true;
+				}
 			}
-		}
-		return false;
+			return false;
+		});
 	}
 
 	/**
@@ -13028,6 +13330,39 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.classInits = inits;
 	}
 
+	/**
+	 * Whether a call found by reflection is given arguments, as a body asks it
+	 * ({@link #asked}): a fact a later body or class object finds.
+	 */
+	private boolean reflectsArguments() {
+		return asked("reflectsArguments", () -> this.classes.reflectsArguments);
+	}
+
+	/** Whether a method is looked up by its parameters' types, as a body asks it. */
+	private boolean reflectsMethodTypes() {
+		return asked("reflectsMethodTypes", () -> this.classes.reflectsMethodTypes);
+	}
+
+	/** Whether a constructor is looked up by its parameters' types, as a body asks it. */
+	private boolean reflectsConstructorTypes() {
+		return asked("reflectsConstructorTypes", () -> this.classes.reflectsConstructorTypes);
+	}
+
+	/** {@link JavaClasses#testsByClass}, as a body asks it ({@link #asked}). */
+	private boolean testsByClass() {
+		return asked("testsByClass", () -> this.classes.testsByClass);
+	}
+
+	/** Whether a lambda has a class object, as a body asks it ({@link #asked}). */
+	private boolean lambdasClassed() {
+		return asked("classedLambdas", () -> !this.classes.classedLambdas.isEmpty());
+	}
+
+	/** Whether the program has a proxy class, as a body asks it ({@link #asked}). */
+	private boolean proxied() {
+		return asked("proxied", () -> this.classes.proxies.any());
+	}
+
 	/** What a table over the class objects is told a class object's kind by. */
 	private static final LispSymbol KIND = new LispSymbol("%kind");
 
@@ -13119,15 +13454,21 @@ final class JavaLowering implements JavaEmitter.Context {
 					? jdkMembersText(defun.get(3), texts, kinds, inner, innerParameters)
 					: name.equals(CLASS_CONSTRUCTOR)
 							? constructorLines(defun.get(3), texts, kinds, inner, innerParameters) : null;
+			// a pass whose table changed is lowered again, and the forms of its tables
+			// are
+			// not kept: what they find is, which the texts made of their arms do not
+			// change
+			boolean kept = this.classes.version() == this.startVersion;
 			if (lined != null) {
 				for (LispVal each : lined) {
-					rewritten.add(dispatched(each, places.size()));
+					rewritten.add(kept ? dispatched(each, places.size()) : each);
 				}
 				continue;
 			}
 			LispVal text = name.equals(ARRAY_OF) ? arrayOfText(defun.get(3), texts) : null;
-			rewritten.add(list(cl("defun"), inner, list(innerParameters), text != null ? text
-					: dispatched(textual(merged(byKind(kindTold(defun.get(3), kind), kinds)), texts), places.size())));
+			rewritten.add(list(cl("defun"), inner, list(innerParameters), text != null ? text : kept
+					? dispatched(textual(merged(byKind(kindTold(defun.get(3), kind), kinds)), texts), places.size())
+					: defun.get(3)));
 		}
 		forms.clear();
 		forms.addAll(rewritten);
@@ -14637,6 +14978,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * parameter, or any where calls give arguments.
 	 */
 	private void reflectiveCalls() {
+		noted(this.lateQuestions, "class objects", this::classObjectsAsked);
 		for (JavaType held : List.copyOf(this.classes.classValues)) {
 			if (held instanceof ClassType named && reflected(named.declaration())) {
 				for (Method method : declaredMethodList(named.declaration())) {
@@ -14655,8 +14997,36 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 	}
 
+	/**
+	 * What decides the members a call found by reflection can run, as a body making one
+	 * asks it ({@link #noted}): the class objects, those of the classes reflection
+	 * answers, which the pass finds more of after the body, and whether a call gives
+	 * arguments.
+	 */
+	private Object classObjectsAsked() {
+		long at = (long) this.classes.version() << 32 | this.classes.classValues.size();
+		if (at != this.classObjectsAskedAt) {
+			int reflected = 0;
+			for (JavaType held : this.classes.classValues) {
+				if (held instanceof ClassType named && reflected(named.declaration())) {
+					reflected++;
+				}
+			}
+			this.classObjectsAskedAt = at;
+			this.classObjectsAnswer = List.of(this.classes.classValues.size(), reflected,
+					this.classes.reflectsArguments);
+		}
+		return this.classObjectsAnswer;
+	}
+
+	/** The table's version and class objects {@link #classObjectsAnswer} is of. */
+	private long classObjectsAskedAt = -1;
+
+	private Object classObjectsAnswer = List.of();
+
 	/** What making an instance by reflection with arguments can run: any constructor. */
 	private void reflectiveConstructions() {
+		noted(this.lateQuestions, "class objects", this::classObjectsAsked);
 		for (JavaType held : List.copyOf(this.classes.classValues)) {
 			if (held instanceof ClassType named && reflected(named.declaration()) && !named.declaration().isAbstract
 					&& !named.declaration().isEnum && !named.declaration().isLocal
@@ -14706,7 +15076,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			case 0:
 				return list(CLASS_NAMED, call.argument(0));
 			case 1:
-				// what it finds is initialized here
+				// what it finds is initialized here: what it is found to find later in
+				// the
+				// pass too
+				noted(this.lateQuestions, "findable", () -> this.classes.findable.size());
 				this.classes.findable.stream().filter(found -> found.absent == null).forEach(this::uses);
 				return list(CLASS_INITIALIZE, call.argument(0));
 			case 2:
@@ -14733,6 +15106,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						callerPackage(), callerTopLevel(), caller(), under()));
 			case 8:
 				// a read by a Field can read any static field a class object answers
+				noted(this.lateQuestions, "class objects", this::classObjectsAsked);
 				for (JavaType held : List.copyOf(this.classes.classValues)) {
 					if (held instanceof ClassType named && reflected(named.declaration())) {
 						for (Field field : reflectedFields(named.declaration())) {
@@ -14762,6 +15136,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				asks("newInstance");
 				// Class.newInstance(): the constructor of no parameter, as the class
 				// calling may call it, what it throws thrown as it is
+				noted(this.lateQuestions, "class objects", this::classObjectsAsked);
 				for (JavaType held : List.copyOf(this.classes.classValues)) {
 					Method constructor = held instanceof ClassType named ? nullaryConstructor(named.declaration())
 							: null;
@@ -14775,20 +15150,20 @@ final class JavaLowering implements JavaEmitter.Context {
 			case 16:
 				return raise(call.argument(0));
 			case 18:
-				return this.classes.reflectsMethodTypes || this.session != null ? T : NIL;
+				return reflectsMethodTypes() || this.session != null ? T : NIL;
 			case 12:
-				return this.classes.reflectsConstructorTypes || this.session != null ? T : NIL;
+				return reflectsConstructorTypes() || this.session != null ? T : NIL;
 			case 17:
 				// the arguments a call of a member found by reflection gives: converted
 				// where a call gives any, which no call of a program giving none does (a
 				// session's later buffer may)
-				return this.classes.reflectsArguments || this.session != null
+				return reflectsArguments() || this.session != null
 						? library(EXECUTABLE, "converted", List.of(call.argument(0), call.argument(1)))
 						: call.argument(1);
 			case 19:
 				// a constructor made of arguments: no function takes any where no call
 				// gives them
-				return this.classes.reflectsArguments || this.session != null
+				return reflectsArguments() || this.session != null
 						? madeCall(call("funcall", call.argument(0), call.argument(1))) : NIL;
 			case 40:
 				asks("generic0");
@@ -14826,7 +15201,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			case 51: {
 				// a class object's test of an instance: its function, else (testsByClass)
 				// the classes above the class of the value's structure
-				if (!this.classes.testsByClass && this.classes.classedLambdas.isEmpty()) {
+				if (!testsByClass() && !lambdasClassed()) {
 					return call("if", madeCall(call("funcall", call.argument(0), call.argument(1))), T, NIL);
 				}
 				// a lambdas' class has no function: a lambda of the class is its
@@ -14835,22 +15210,22 @@ final class JavaLowering implements JavaEmitter.Context {
 				LispSymbol test = temporary();
 				return JavaForms.let(test, call.argument(0),
 						List.of(call("if", test, call("if", madeCall(call("funcall", test, call.argument(1))), T, NIL),
-								this.classes.testsByClass
+								testsByClass()
 										? library(CLASS, "structureUnder", List.of(call.argument(2), call.argument(1)))
 										: call("eq", list(LAMBDA_CLASS_OF, call.argument(1)), call.argument(2)))));
 			}
 			case 52: {
 				LispVal found = runtimeCall("class-of-tag", list(cl("%obj-tag"), call.argument(0)), CLASSES_BY_TAG);
 				// a lambda's structure is of its class
-				return this.classes.classedLambdas.isEmpty() ? found
-						: call("or", found, list(LAMBDA_CLASS_OF, call.argument(0)));
+				return !lambdasClassed() ? found : call("or", found, list(LAMBDA_CLASS_OF, call.argument(0)));
 			}
 			case 53:
 				// no list has a class in a program that writes none and declares none
 				if (this.classes.proxies.literal.isEmpty() && this.classes.metadataProxies().isEmpty()
 						&& !this.classes.proxies.annotated) {
-					if (this.reaching != null) {
-						this.proxiesAsked.add(this.reaching);
+					Object asker = lowering();
+					if (asker != null) {
+						this.proxiesAsked.add(asker);
 					}
 					return NIL;
 				}
@@ -14858,7 +15233,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				return list(CLASS_PROXY, call.argument(0), call.argument(1), call.argument(2));
 			case 54:
 				// no class is one in a program that has no proxy class
-				if (!this.classes.proxies.any()) {
+				if (!proxied()) {
 					return NIL;
 				}
 				asks("proxied0");
@@ -14868,7 +15243,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				return list(CLASS_SEALED, call.argument(0));
 			case 56:
 				// no object is a proxy in a program that has no proxy class
-				return this.classes.proxies.any() ? library(PROXY, "handlerOf", List.of(call.argument(0))) : NIL;
+				return proxied() ? library(PROXY, "handlerOf", List.of(call.argument(0))) : NIL;
 			case 3:
 				break;
 			default:
@@ -14890,6 +15265,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				break;
 		}
 		// 3: what makes an instance by a class object can make any it has one of
+		noted(this.lateQuestions, "class objects", this::classObjectsAsked);
 		for (JavaType held : List.copyOf(this.classes.classValues)) {
 			Method constructor = held instanceof ClassType named ? nullaryConstructor(named.declaration()) : null;
 			if (constructor != null) {
@@ -14905,10 +15281,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * ({@link JavaClasses#nativeReflection}).
 	 */
 	/**
-	 * The methods of a library whose bodies this pass lowered asking for the proxy class
-	 * of a list while no list had one ({@link #lowerAgain}).
+	 * The bodies of a library this pass lowered asking for the proxy class of a list
+	 * while no list had one ({@link #lowerAgain}).
 	 */
-	private final Set<Method> proxiesAsked = new LinkedHashSet<>();
+	private final Set<Object> proxiesAsked = new LinkedHashSet<>();
 
 	private void asks(String member) {
 		if (this.classes.nativeReflection.add(member)) {
@@ -14960,6 +15336,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** A read by a Field can read any static field a class object answers. */
 	private void reads() {
+		noted(this.lateQuestions, "class objects", this::classObjectsAsked);
 		for (JavaType held : List.copyOf(this.classes.classValues)) {
 			if (held instanceof ClassType named && reflected(named.declaration())) {
 				for (Field field : reflectedFields(named.declaration())) {
@@ -14979,6 +15356,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** A write by a Field can write any static field a class object answers. */
 	private void written() {
+		noted(this.lateQuestions, "class objects", this::classObjectsAsked);
 		for (JavaType held : List.copyOf(this.classes.classValues)) {
 			if (held instanceof ClassType named && reflected(named.declaration())) {
 				for (Field field : reflectedFields(named.declaration())) {
@@ -19986,7 +20364,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		LispVal test = NIL;
 		if ((reached.contains("isInstance") || reached.contains("cast"))
-				&& !(this.classes.testsByClass && type instanceof ClassType named && structuresOnly(named))) {
+				&& !(testsByClass() && type instanceof ClassType named && structuresOnly(named))) {
 			// a primitive type and a class holding no value have no instance
 			boolean held = type instanceof ArrayType
 					|| type instanceof ClassType named && (!named.declaration().intrinsic
@@ -20629,8 +21007,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			forwardsLookup(call, resolved.arguments());
 			heldLookup(call, method.name, resolved.arguments());
 		}
-		if (this.reaching != null && (method.isStatic || method.isPrivate)) {
-			this.callersLowered.computeIfAbsent(method, key -> new LinkedHashSet<>()).add(this.reaching);
+		Object caller = lowering();
+		if (caller != null && (method.isStatic || method.isPrivate)) {
+			this.callersLowered.computeIfAbsent(method, key -> new LinkedHashSet<>()).add(caller);
 		}
 		Set<JavaClasses.Forwarded> forwarded = this.classes.forwardedLookups.get(method);
 		if (forwarded != null) {
@@ -23137,8 +23516,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass above = declaration; above != null; above = above.superclass) {
 			holders.add(above);
 		}
-		for (JavaClass candidate : this.classes.all()) {
-			if (!candidate.intrinsic && candidate.isSubclassOf(declaration)) {
+		// the classes under it, from the table's index where it has one: an interface
+		// under
+		// it holds no field of an instance, and a walk of the table for each type asked
+		// was
+		// most of the order's decision
+		Map<JavaClass, List<JavaClass>> under = classesUnder();
+		for (JavaClass candidate : under != null ? under.getOrDefault(declaration, List.of()) : this.classes.all()) {
+			if (!candidate.intrinsic && (under != null || candidate.isSubclassOf(declaration))) {
 				for (JavaClass above = candidate; above != null; above = above.superclass) {
 					holders.add(above);
 				}

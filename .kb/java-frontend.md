@@ -4163,7 +4163,8 @@ JDK in the front end's semantics, the library and the host.
 with what the earlier ones learned: a class registered from the source path, a class of the
 library made (`makes`: the bodies a call can run), a lambda's target or placement, a capture.
 How many a program took: `JavaLowering.lowered(..).passes()`; pinned at two for a chain of four
-classes and a lookup passed on twice by
+classes, a lookup passed on twice, a formatter's `ISO_INSTANT` read by the chain's last class
+and the report of what nothing caught (four passes before 2026-12-16) by
 `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`.
 
 - **A class made reaches its bodies for the calls the pass already dispatched** (`reachMade`,
@@ -4175,13 +4176,45 @@ classes and a lookup passed on twice by
   made by the body before. Left out: the arms of `%jdk-methods` (`heldCalls`), which a JDK
   method joins only where the program holds every body a call of it runs (`inProgram`): noted,
   they reached bodies reflection alone calls (`CharBuffer.rewind()`, `COWArrayList.listIterator`,
-  nine functions of the Spring Boot example).
-- **A body a fact found later changes is lowered again in the same pass** (`lowerAgain`:
-  taken out of `loweredMethods`, so `lowerReached` lowers it once more): the callers of a
-  method found to look a member up by its parameters (`forwardsLookup`, `passesLookup`; a
-  caller passing its own parameters on was a pass a link), and the methods asking for a proxy
-  class while no list had one (`proxiesAsked`; `proxies.annotated` is found at the end of a
-  pass). Only a pass whose table changed lowers a body twice: the kept pass lowers each once.
+  nine functions of the Spring Boot example). What it reaches is a call of each body that
+  dispatched the call (`dispatching`, their `Effects`): the order of the static
+  initializations is decided by those effects (`JavaInitOrder.decide`), and the next pass,
+  lowering every body with every class made, decided four classes lazy more (`AutowireUtils`,
+  Jackson's `NumberDeserializers`, ...) -- a change of the table, so a pass more.
+- **A body lowered under an answer a fact found later changes is lowered again in the same
+  pass** (`lowerAgain`, `asked`, `noted`, `reasked`; 2026-12-16): every question a body of the
+  library asks of the program -- the emitters' (`JavaEmitter.Context`: a format's conversion
+  named, a class made under one, a member reached, a field wanted, a property set, ...), the
+  natives of reflection (`reflectsArguments`, `testsByClass`, a lambda's class, a proxy class),
+  whether a class object can carry an annotation -- is noted with its answer and the body
+  asking it, a method or a class's static initialization. Where a sweep of `lowerReached` ends
+  in a pass whose table changed since it started, the questions are asked again and each body
+  answered otherwise is lowered again; so are the callers of a method found to look a member
+  up by its parameters (`forwardsLookup`, `passesLookup`; a static initialization among them)
+  and the bodies asking for a proxy class while no list had one (`proxiesAsked`). What the
+  class objects are -- what reflection's calls over all of them run (`reflectiveCalls`,
+  `reads`, `newInstance`, ...), what `Class.forName` initializes -- is asked again only where
+  a round over the class objects starts (`lateQuestions`): it changes at nearly every body,
+  and each such body walks every class object (asked again per sweep: 2.3 s of the Spring Boot
+  example's first pass). Only a pass whose table changed lowers a body twice: the kept pass
+  lowers each once.
+- **Trap: a fact can change without the version**: a class object asked for before the
+  generation is over moves none, so `reasked` asks again where the version or the count of
+  the class objects moved.
+- **The program's classes a pass registers are lowered in it** (`lowerTrees`, where a sweep
+  ends): the Spring Boot example's controller is registered by its AOT sources; lowered by the
+  next pass only, what it reached (`ResponseEntity.badRequest()`) was that pass's.
+- **What the entry, the static initializations and the report of what nothing caught reach is
+  lowered in the pass** (the loop of `program`): `ExceptionInInitializerError.of`,
+  `Throwable.trace`; where that lowered a body or moved the version, the rounds over the class
+  objects run again. `%initialization` is added after the test run's functions, as before.
+- **In a pass whose table changed, `placed` leaves the tables' arms as they are**: their texts
+  (`dispatched`, `merged`, `textual`) are forms only, a fifth of a round.
+- **`madeUnder` follows the classes made and registered** (`madeUnderAdd`, in the table's order
+  by `tableOrder`), walked again only where a class's supertypes changed or one was taken out
+  (`JavaClasses.hierarchy()`): walked again at each version, it was a seventh of the Spring
+  Boot example's first pass. `immutable` (the order's question of a field's type) reads the
+  table's index of the classes under a type (`classesUnder`) where it walked the table.
 - **Measured** (the Spring Boot example's Worker, compiled by the CLI as the pom's `worker`
   execution, byte-identical to the plugin's; 64 cores, load 5-10; JFR's method tracing,
   `-XX:StartFlightRecording:method-trace=am.ik.rontolisp.java.JavaLowering::program;...`):
@@ -4204,12 +4237,45 @@ classes and a lookup passed on twice by
   each reaches bodies, 24,143 in the second, that ask for more class objects); the kept pass
   makes them twice, 2.0 s. `JavaClasses.written` read every file of the table for each
   annotation interface on every round, an eighth of those functions: it reads each file once.
-- **What pass 2 still finds** (21 changes: 457 methods, 10 classes made, 6 registered): the
-  argument classes of a format's conversions (`Conversions.Millis`, `BigInteger.digits()`),
-  `InheritableThreadLocal.of`, annotation holders `declareGenerated` makes, a proxy class --
-  each a question a body asked before its answer changed later in pass 1. Found by a trace of
-  `JavaClasses.changed()` and its `version++` by caller (`StackWalker`) and of the methods each
-  pass reached first (`reachedFrom`).
+- **What the second pass found** (2026-12-15: 21 changes) the first finds (2026-12-16), each
+  traced by `JavaClasses.changed()`'s caller and the body being lowered (`StackWalker`), the
+  bodies and static initializations each pass lowered first, and the facts each pass added
+  (class objects, declared classes, forwarded lookups): a format's argument classes
+  (`Conversions.more`'s questions), the controller (`lowerTrees`), a formatter's ISO forms
+  (`wantedField`), `Proxy.isProxyClass` (a proxy class), jspecify's `NonNull` through
+  `Nullness` (an annotation a class object can carry), what `AnsiOutput.detectIfAnsiCapable()`'s
+  `Method.invoke` runs over the class objects found later, `Class.forName`'s initialization of
+  what it finds (85 interfaces' static initializations), `ExceptionInInitializerError.of` from
+  the initialization, the order of the static initializations (`dispatching`), and
+  `annotationsRead` set by the functions over the class objects made after the entry, in the
+  entry's file (the unit is put back).
+- **Measured** (2026-12-16; the Worker by the CLI, `--dump-ir`, the start-up image off; JFR
+  method tracing, back to back under one load, 7-9):
+
+  | | passes | the passes s | `Java.read` s |
+  | --- | ---: | ---: | ---: |
+  | before | 3 | 38.6, 12.8, 9.7 | 64 |
+  | after | 2 | 40.1, 10.2 | 53 |
+
+  What the first pass costs more: the rounds over the class objects run again after the entry
+  (2 or 3, 13-16 s in all), the order of the initializations is decided twice (1.4 s each), the
+  reflective bodies are lowered again as the class objects grow (1.8 s), 1,300 bodies are
+  lowered twice; `madeUnder` kept up to date takes 2.6 s less. `mvn package` of the example
+  (both executions, JFR as above): 8:04 and 9:03 min (6.0 and 6.1 GB RSS) before, 8:10 after
+  (5.3 GB), under loads of 4 to 37 -- the machine's load moves it more than the lowering's 4 to
+  11 s an output: the Worker's `Java.read` 50 and 52 s before, 49 after (its passes 48.6 and
+  51.0 s, 47.8); the component's 108 and 143 s, 104 (its passes 61.5 and 87.0, 56.0).
+  The outputs (raw / gzip -9; the corpus of `examples/java` and the size report's Java Workers by
+  the CLI, 31 modules): 22 the same bytes; smaller `spring-di` -415 / -1,427 (at
+  `optimize=size` -405 / -889), `rest-controller`'s Worker -742 / -1,404, `mvcfn` -14 / -54,
+  `logging` -5 / -382, the HTTP client -1 / -78; larger raw `shiori` +78 (gzip -51) and
+  `hello-mvcfn`'s Worker on Spring Framework +32 / +1,812. By `mvn package` the Spring Boot
+  example's Worker 7,682,129 / 2,619,357 -> 7,681,929 / 2,617,868, its component 27,600,809 /
+  5,431,392 -> 27,601,160 / 5,425,134, `spring-boot-runtime-hints`' component 27,512,018 /
+  5,425,817 -> 27,512,619 / 5,419,355. The definitions are the same (`hello-mvcfn` on Spring:
+  13,375 defuns, 18,975 forms each); the first pass finding more, the kept pass's order and the
+  numbers of the JDK's members it uses are another ("Trap: the kept pass's output follows the
+  history of the passes" below).
 - **Trap: the kept pass's output follows the history of the passes**: it lowers
   `classes.reached` and walks the class table in the order they were first met over all
   passes, so a change to what a pass finds reorders the output of every program lowered more
