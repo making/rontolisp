@@ -2914,6 +2914,7 @@ final class JavaIntrinsics {
 		natives.put("java.lang.reflect.Executable.converted0(Class[],Object[])",
 				(lowering, call) -> lowering.classReflection(call, 17));
 		natives.put("java.lang.Class.getModifiers()", (lowering, call) -> lowering.classReflection(call, 14));
+		natives.put("java.lang.Class.isSealed()", (lowering, call) -> lowering.classReflection(call, 58));
 		natives.put("java.lang.Class.newInstance()", (lowering, call) -> lowering.classReflection(call, 15));
 		// the generic signatures, the annotations of a class and of its members, a
 		// record's

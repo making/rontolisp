@@ -225,6 +225,16 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return canonical != null && canonical.isEmpty() && simpleName.isEmpty();
     }
 
+    // the class of a lambda's values is the one synthetic class a program holds: the
+    // lowering sets a bit above every place in its kind, and a Java source declares none
+    public boolean isSynthetic() {
+        return (kind & (1 << 29)) != 0;
+    }
+
+    // whether the class's declaration is sealed, a class's or an interface's: the lowering
+    // knows of the sealed types the program and its libraries write; none else
+    public native boolean isSealed();
+
     @SuppressWarnings("unchecked")
     public Class<? super T> getSuperclass() {
         return (Class<? super T>) superclass;

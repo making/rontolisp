@@ -2201,7 +2201,9 @@ programs:
   # (rest-controller-webmvc): it starts from what Spring's AOT engine generates, on a JDK
   # too under spring.aot.enabled (jdk-aot). Its WebConfig is a proxied @Configuration whose
   # @Bean method answers the one converter bean however often it is called: on the compiled
-  # legs through the CGLIB class the engine wrote as a class file.
+  # legs through the CGLIB class the engine wrote as a class file. GET /proxy calls a
+  # scoped proxy, a @Lazy injection and an advised ProxyFactoryBean of classes with no
+  # interface -- class-based AOP proxies whose classes the engine wrote as class files too.
   - name: rest-controller
     file: com/example/Application.java
     example: java/rest-controller/src/main/java/com/example/Application.java
@@ -2313,6 +2315,12 @@ programs:
         expected: |
           200
           true
+      - name: class-based-aop-proxies-from-what-the-aot-engine-wrote
+        main: webmvc
+        request: GET /proxy
+        expected: |
+          200
+          hello lazy advised:hello
   # A Spring Boot application as Spring Initializr writes it, on the starter that serves it
   # with servlet-httpserver: its pom runs Spring Boot's process-aot, so the test runs Spring
   # Boot's AOT processing first, every compiled leg starts from what it generated, and

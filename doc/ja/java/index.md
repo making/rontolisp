@@ -240,8 +240,10 @@ $ rontolisp app/Main.java --java-source-dep org.example:geo:1.2.0 -o main.wasm
   `geo.Table` は、最初にそれを持つルートの下の `geo/Table.java` です。どのルートにもソースが
   ないクラスは、クラスファイル（最初にそれを持つルートの下の `geo/Table.class`）から読みます。
   プログラムをビルドする場所でクラス生成器が書くクラスです。Spring の AOT エンジンは、
-  プロキシされる `@Configuration` の CGLIB のサブクラスをこの形で書き出します
+  プロキシされる `@Configuration` の CGLIB のサブクラスと、`@Lazy`、スコープ付き、助言付きの
+  bean のクラスベースの AOP プロキシをこの形で書き出します
   （[Spring の AOT エンジンによるコンポーネントスキャン](spring-mvc.md#component-scanning-through-springs-aot-engine)）。
+  そのようなクラスに対するリフレクションは、JDK と同じくすべてのメンバーを実行できます。
   そのコードとして読めるものはソースより狭い範囲です（[言語との差異](deviations.md#what-differs)）。
 - `--java-source-dep` には Maven 座標を指定します。繰り返し指定できます。そのライブラリの
   ソース jar（`geo-1.2.0-sources.jar`）と、それが実行時に依存するもののソース jar が、

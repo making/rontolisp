@@ -1723,7 +1723,9 @@ Nobody opened OpenJDK's source ([java-frontend-provenance.md](java-frontend-prov
 what GraalVM reachability metadata declares, read where the program is compiled from
 `META-INF/native-image/` of the source tree and of each root (a library's jar or sources jar
 brings its own); a declared library class answers its members as a program's class does and runs
-the declared ones; a program reflecting over no class an entry names is byte-identical.** The
+the declared ones; a program reflecting over no class an entry names is byte-identical. A class
+read from a class file (`JavaClasses.fromClassFile`) is no library's: reflection answers its
+members whole and runs them, as a JDK's.** The
 user's choice (2026-11-24) over k89's tables for a library's class. Written from GraalVM's
 published documentation of the format (its Reachability Metadata page) and the answers of JDK
 25.0.5.1 and Oracle GraalVM `native-image` 25.0.5.1 to probes.
@@ -2185,6 +2187,42 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   lowering's own refusal; the access of the names it uses is not checked
   (`ConfigurationClassEnhancer.EnhancedConfiguration` is a public interface of a class that is
   not), as a JVM checks a class's own flags.
+- **Class-based AOP proxies** (2026-12-16 probes): Spring's AOT engine writes one CGLIB
+  subclass per case -- `@Lazy` on a class-typed injection point (bean type the target,
+  metadata `allDeclaredConstructors` alone), a scoped proxy `proxyMode = TARGET_CLASS`
+  (`ScopedProxyFactoryBean`; adds `ScopedObject`, `Serializable`, `AopInfrastructureBean`
+  and `removeFromScope`/`getTargetObject`) and an advised `ProxyFactoryBean` of a class with
+  no interface (metadata also `allDeclaredFields`/`allDeclaredMethods`, from
+  `ClassHintUtils.registerProxyIfNecessary`). Unlike a configuration's proxy
+  (`Enhancer.setUseFactory(false)`), each implements `Factory` (`newInstance*`,
+  `getCallback`, `setCallback`, `getCallbacks`, `setCallbacks`) and uses `tableswitch`,
+  `checkcast` to `Callback[]`; `Enhancer.wrapCachedClass` sets `CGLIB$FACTORY_DATA` and
+  `CGLIB$CALLBACK_FILTER` by reflection and `getCallbacksSetter` reads
+  `CGLIB$SET_THREAD_CALLBACKS`. A `@Lazy` proxy's metadata names no fields, so
+  native-image 25.0.5.1 refuses the reflection at `CGLIB$FACTORY_DATA`; the subset's
+  `fromClassFile` rule above runs it from what the engine wrote.
+  - `SpringObjenesis` on a JDK 25 probe: `isWorthTrying()` true, `ReflectionFactory` makes
+    the instance. On native-image 25.0.5.1: Substrate VM picks `UnsafeFactoryInstantiator`;
+    `Unsafe.allocateInstance` of an unregistered type throws `IllegalArgumentException` (not
+    `ObjenesisException`), `isWorthTrying()` stays true, `ObjenesisCglibAopProxy` catches
+    `Throwable` and falls back to the default constructor; a type the AOT metadata names
+    even emptily allocates without constructor. The subset has no `java.vm.name` (null),
+    `PlatformDescription.isThisJVM` throws NPE, caught the same way; the proxy's
+    constructor runs.
+  - Trap: a StackMapTable frame writes a boolean, byte, char or short local as `INTEGER`;
+    `JavaClassFiles`' `Body.read` keeps the variable's declared type for the same non-reference
+    kind (`iload` of a boolean parameter became `(int) arg0` otherwise, which Spring's
+    `AopProxyUtils` proxies hit).
+  - `Class.isSynthetic()` answers the lambdas' kind bit (`1 << 29`): JDK 25 probe: lambda
+    and method reference true; anonymous, local, member, program class, array, primitive,
+    void, interface, enum, record, annotation, dynamic proxy false. `Class.isSealed()`
+    (`%class-sealed`, the sealed declarations the program and its libraries write): JDK 25
+    probe: `sealed interface` and `sealed class` true, their permitted subtypes, array,
+    primitive, void and other classes false.
+  - Pinned by `FetchSpecE2eTest`'s `rest-controller` (`GET /proxy` on the AOT-processed
+    `WebMvcApplication`: `hello lazy advised:hello`, all legs) and java-spec
+    `a-lambda-is-a-function-until-the-program-can-tell-its-interface` and
+    `a-pattern-binds-where-its-test-holds`.
 - **Traps**:
   - A range no instruction of which throws is dropped: javac's handler of a `finally` covers its
     own first `astore` (`[42, 44) -> 42 any`), which would read as a loop.
@@ -2232,22 +2270,28 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   `dog-fetcher`, the Java http server, `hello-servlet`, `hello-mvcfn`), the Java examples
   (`hello-java`, `shop`, both YAVI ones, `reflection`, `mustache`, `logging`, `httpbin`'s
   component, spring-di's Preview 1 and component) and the rest-controller `Application` Worker.
-- **`Class.isSynthetic()`, decided again: still out.** A JDK answers `true` for a lambda's
-  class alone (probe: three lambdas `true`; an anonymous, a member, an array, a primitive class
-  and an interface `false`), which the lambdas' kind bit gives (`(kind & 1 << 29) != 0`).
-  Measured with it (raw / gzip -9): the proxied `WebMvcApplication` Worker +6,276 / +3,557
-  (`ObjenesisCglibAopProxy` and what it reaches, CGLIB's `Enhancer` being reached already),
-  spring-di's Preview 1 +334, `Application`'s Worker byte-identical. No program here runs a
-  class-based AOP proxy, which would also need the proxy class the AOT engine writes and
-  Objenesis's fallback to a constructor, neither tried: the method waits for that program
-  (`.todo/o52`).
+- **`Class.isSynthetic()` and `Class.isSealed()`** (2026-12-16): a class-based AOP proxy of
+  Spring AOP (`@Lazy` on a class-typed injection point, a scoped proxy `proxyMode =
+  TARGET_CLASS`, an advised `ProxyFactoryBean` of a class with no interface) goes through
+  `DefaultAopProxyFactory.createAopProxy`, which asks `ClassUtils.isLambdaClass` ->
+  `Class.isSynthetic()`, and `AopProxyUtils.completeProxiedInterfaces` ->
+  `Class.isSealed()`. Measured (raw / gzip -9, base -> after): yavi's four modules and
+  mvcfn's component byte-identical; spring-di Preview 1 3,663,961 / 1,070,187 -> 3,664,250 /
+  1,070,267, component 3,676,145 / 1,077,950 -> 3,676,462 / 1,078,014 (reachable
+  `ClassUtils.isLambdaClass` now lowers calling `isSynthetic`, 35 -> 225 B,
+  `Class.isSynthetic()` 91 B and `%class-sealed` 75 B, net +289); hello-mvcfn-spring Worker
+  2,477,733 / 892,732 -> 2,477,782 / 892,747, rest-controller Worker 2,982,780 / 1,062,324 ->
+  2,982,829 / 1,062,331, spring-boot-webmvc Worker 7,440,995 / 2,504,693 -> 7,452,858 /
+  2,508,309 (+11,863 / +3,616: the reachable auto-proxy infrastructure lowers the AOP proxy
+  factories past the two checks). Other programs measured byte-identical.
 - **Pinned by** java-spec `a-class-no-source-declares-is-read-from-its-class-file` (`classFiles`:
   a library javac compiled, its class files on every leg but the JDK's: values across branches,
   a constructor computing its superclass's argument, a string switch, a `finally`, both kinds of
   bridge, a static final set by a branch, a slot read before `iinc` writes it, `dup2_x1`),
-  `FetchSpecE2eTest#javaHttpServer`'s
-  `rest-controller-webmvc` (`GET /converter`, `main: webmvc`: the `@Bean` method called again
-  answers the bean).
+  `FetchSpecE2eTest#javaHttpServer`'s `rest-controller-webmvc` (`GET /converter`, `main: webmvc`:
+  the `@Bean` method called again answers the bean; `GET /proxy`: a scoped proxy, a `@Lazy`
+  injection and an advised `ProxyFactoryBean` answer `hello lazy advised:hello` on every leg),
+  and java-spec `a-pattern-binds-where-its-test-holds` (`Class.isSealed()`).
 
 ## The tables over the class objects are segmented (2026-11-28)
 
@@ -8602,10 +8646,9 @@ object.**
   the name functions, the class loader (`byClass`) and `%array-of`'s last arm answer for
   the classed. An arm an interface below 8 of them (`LAMBDAS_TAGGED`), from 8 an `equal`
   table from the structure's tag made at the first read (`%java-places-by-tag`).
-  **Left out, measured**: `Class.isSynthetic()` -- with it Spring's
-  `DefaultAopProxyFactory.createAopProxy` goes past `ClassUtils.isLambdaClass` to the CGLIB
-  proxy, the webmvc controller Worker +22,318 B instead of +2,457 (decided again 2026-12-15,
-  "A class no source declares: its class file": still out); the member lists
+  **`Class.isSynthetic()` is in** (2026-12-16, "A class no source declares: its class file"):
+  `ClassUtils.isLambdaClass` lowers calling it and Spring's `DefaultAopProxyFactory.createAopProxy`
+  goes past it to the CGLIB proxy; sizes there. **Left out, measured**: the member lists
   (none declared and `Object`'s public methods, as of any class not kept: a JDK lists 1
   method, 10 public ones, 1 constructor, a native image none and `Object`'s nine).
   Measured against the commit before (Preview 1 or the Worker module, raw / gzip -9, B; 17

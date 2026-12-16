@@ -183,6 +183,15 @@ A program that starts from no AOT engine's output still fails with Spring's own 
 `proxyBeanMethods = false`, with a bean another `@Bean` method needs taken as its parameter,
 needs none.
 
+Class-based AOP proxies of Spring AOP work the same way: a `@Bean` with
+`@Scope(proxyMode = ScopedProxyMode.TARGET_CLASS)`, a class-typed `@Lazy` parameter and an
+advised `ProxyFactoryBean` of a class with no interface each go through
+`DefaultAopProxyFactory.createAopProxy`, which asks `Class.isSynthetic()` and
+`Class.isSealed()`. The AOT engine writes each CGLIB proxy class as a class file too (a
+`Factory` of its own callbacks); the subset reads it as it reads the configuration's
+subclass, and the proxies answer as on a JDK. `Class.isSynthetic()` answers `true` for a
+lambda's class alone.
+
 ## A Spring Boot application
 
 A Spring Boot 4.2.0 application is compiled as Spring Initializr writes it:
