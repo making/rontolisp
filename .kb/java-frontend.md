@@ -4271,7 +4271,8 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   `logging` -5 / -382, the HTTP client -1 / -78; larger raw `shiori` +78 (gzip -51) and
   `hello-mvcfn`'s Worker on Spring Framework +32 / +1,812. By `mvn package` the Spring Boot
   example's Worker 7,682,129 / 2,619,357 -> 7,681,929 / 2,617,868, its component 27,600,809 /
-  5,431,392 -> 27,601,160 / 5,425,134. The definitions are the same (`hello-mvcfn` on Spring:
+  5,431,392 -> 27,601,160 / 5,425,134, `spring-boot-runtime-hints`' component 27,512,018 /
+  5,425,817 -> 27,512,619 / 5,419,355. The definitions are the same (`hello-mvcfn` on Spring:
   13,375 defuns, 18,975 forms each); the first pass finding more, the kept pass's order and the
   numbers of the JDK's members it uses are another ("Trap: the kept pass's output follows the
   history of the passes" below).
