@@ -224,15 +224,26 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   7,496,358 / 2,521,796 -> 7,454,537 / 2,506,995 (code -8,639, data -33,097: the layout
   records), the answers the same; `rest-controller` -13,949 / -4,832, `hello-mvcfn-spring`
   -13,322 / -2,860, the five of the servlet container 512 to 3,165 B smaller (gzip 169 to
-  1,442). **Left: 77 there named by an accessor of reached code** applied to what is never
-  their instance (an `equals(Object)` reading the other's fields): on `null` that call is the
-  `NullPointerException` the host's type error becomes (java-frontend.md, "Exceptions"), so
-  it is no trap -- what would drop them is the call as that exception, resting on the
-  lowering never applying an accessor to another class's instance. Deployed with the calls
-  no run makes (2026-12-16, `mvn package` of each pom after thread groups' constructors
-  refused, wrangler 4.173.1): `rest-controller` 2,982,780 / 1,062,254 B, 2,918.73 KiB / gzip
-  1,052.00; `hello-mvcfn-spring` 2,477,733 / 892,668 B, 2,425.50 / 882.72; `/` 200 and
-  `/nope` 404 from the public addresses.
+  1,442). Deployed with the calls no run makes (2026-12-16, `mvn package` of each pom after
+  thread groups' constructors refused, wrangler 4.173.1): `rest-controller` 2,982,780 /
+  1,062,254 B, 2,918.73 KiB / gzip 1,052.00; `hello-mvcfn-spring` 2,477,733 / 892,668 B,
+  2,425.50 / 882.72; `/` 200 and `/nope` 404 from the public addresses.
+- **A read or a write of a field of one is its object, then `NullPointerException`**
+  (`Unmade.accessors`, 2026-12-16): 77 more in `spring-boot-webmvc` were named by an accessor
+  of reached code applied to what is never their instance (`X.hashCode()` through `%hash`
+  for any receiver, a static method given null). `(X.f o)` is `(progn o (%java-npe))`,
+  `(setf (X.f o) v)` `(progn o v (%java-npe))`: what a read through null throws (the
+  accessor's `%struct-miss`, a `type-error` of datum nil, is that exception:
+  java-frontend.md, "Exceptions"). **It rests on the lowering applying an accessor to an
+  object of its class or to null alone**, which a program polluting a generic type's heap
+  breaks: another class's object an unchecked cast let through reports `RuntimeException:
+  slot: ..` there, NPE here. An accessor kept as a function, or in a place no plain `setf`
+  writes (`incf`, `push`, `check-type`, ..), keeps the structure; so does a program defining
+  no `%java-npe`. `spring-boot-webmvc` 7,190,622 / 2,450,202 -> 7,178,073 / 2,444,239 (code
+  -4,747, data -7,718), `rest-controller` -8,714 / -3,426, `hello-mvcfn-spring` -5,553 /
+  -1,012, the five of the servlet container 120 to 2,161 B smaller (gzip 98 to 745), the
+  answers the same. Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
+  (`peek`).
 - **Kinds**: cons, simple vector, vector with a fill pointer, literal / copied / joined / part
   string, string with a fill pointer or adjustable, instance of a `defstruct` (`%startup-new`
   makes the K-th tag's with `(%obj-new 'tag)`, an `if` over halves ending in

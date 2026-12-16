@@ -1323,9 +1323,14 @@ public final class StartupImage {
 		 * them or to make one where no run goes: their tags out of the tag lists of
 		 * {@code %obj-which} and {@code %obj-is}, a call of one's predicate nil, a call
 		 * making one the trap. A test of a tag no instance can carry is false; with no
-		 * form naming a structure, {@link #withoutUnnamedStructures} leaves it out. One
-		 * kept code names otherwise -- an accessor, a quoted name -- keeps its tags, so
-		 * whatever makes one is still told by them.
+		 * form naming a structure, {@link #withoutUnnamedStructures} leaves it out. A
+		 * read or a write of one's field is its object, then {@code NullPointerException}
+		 * ({@code %java-npe}), the value written evaluated between: the lowering applies
+		 * an accessor to an object of its class or to null alone (where the program does
+		 * not pollute a generic type's heap), and no run makes an object of the class, so
+		 * the read throws what a read through null does. One kept code names otherwise --
+		 * an accessor as a function or a place no plain {@code setf} writes, a quoted
+		 * name -- keeps its tags, so whatever makes one is still told by them.
 		 */
 		private static final class Unmade {
 
@@ -1349,10 +1354,23 @@ public final class StartupImage {
 
 			private final Map<String, String> makers = new HashMap<>();
 
+			/**
+			 * Of each candidate: its accessors, its included slots' among them; none
+			 * where the program has no {@code %java-npe} to throw what reading through
+			 * null does.
+			 */
+			private final Map<String, String> accessors = new HashMap<>();
+
 			Unmade(List<LispVal> out, Set<String> unmade) {
 				this.out = out;
 				if (unmade.isEmpty()) {
 					return;
+				}
+				boolean throwsNull = false;
+				for (LispVal form : out) {
+					throwsNull |= form instanceof LispCons defun && defun.car() instanceof LispSymbol head
+							&& LispNames.DEFUN.equals(head.name()) && defun.cdr() instanceof LispCons named
+							&& named.car() instanceof LispSymbol name && JAVA_NPE.equals(name.name());
 				}
 				Map<String, String> includes = new HashMap<>();
 				Map<String, List<String>> slots = new HashMap<>();
@@ -1378,7 +1396,12 @@ public final class StartupImage {
 					// its accessors, of the slots it includes too
 					for (String at = defined.structName(); at != null; at = includes.get(at)) {
 						for (String slot : slots.getOrDefault(at, List.of())) {
-							all.addAll(defined.accessorSpellings(slot));
+							for (String accessor : defined.accessorSpellings(slot)) {
+								all.add(accessor);
+								if (throwsNull) {
+									this.accessors.put(accessor, defined.structName());
+								}
+							}
 						}
 					}
 					this.names.put(defined.structName(), all);
@@ -1466,6 +1489,7 @@ public final class StartupImage {
 					this.tags.values().removeIf(kept::contains);
 					this.predicates.values().removeIf(kept::contains);
 					this.makers.values().removeIf(kept::contains);
+					this.accessors.values().removeIf(kept::contains);
 				}
 				if (this.names.isEmpty()) {
 					return this.out;
@@ -1493,6 +1517,15 @@ public final class StartupImage {
 								continue;
 							}
 							LispVal operands = rewrites(head) ? operands(cons, head, named) : null;
+							if (operands == null && head != null && PLACES.contains(head)) {
+								// a place no plain setf writes: the accessor stays
+								for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+									if (cell.car() instanceof LispCons place && place.car() instanceof LispSymbol read
+											&& this.accessors.containsKey(read.name())) {
+										named.add(read.name());
+									}
+								}
+							}
 							if (operands == null) {
 								// no test or maker of a candidate: every element
 								LispVal rest = cons;
@@ -1552,13 +1585,36 @@ public final class StartupImage {
 						&& this.tags.containsKey(tag.name())) {
 					return first.cdr();
 				}
+				if (this.accessors.containsKey(head) && first.cdr() instanceof LispNil) {
+					return first;
+				}
+				if (LispNames.SETF.equals(head) && read(first.car()) != null && first.cdr() instanceof LispCons value
+						&& value.cdr() instanceof LispNil) {
+					// the object, then the value
+					return new LispCons(Objects.requireNonNull(read(first.car())), value);
+				}
 				return null;
 			}
 
-			/** Whether a form of the head may test or make a candidate. */
+			/**
+			 * The object of a read of a candidate's field, {@code (accessor object)};
+			 * else null.
+			 */
+			private @Nullable LispVal read(LispVal form) {
+				return form instanceof LispCons call && call.car() instanceof LispSymbol head
+						&& this.accessors.containsKey(head.name()) && call.cdr() instanceof LispCons object
+						&& object.cdr() instanceof LispNil ? object.car() : null;
+			}
+
+			/**
+			 * Whether a form of the head may test, make or read a candidate, or write its
+			 * field.
+			 */
 			private boolean rewrites(@Nullable String head) {
 				return head != null && (OBJ_WHICH.equals(head) || OBJ_IS.equals(head) || OBJ_NEW.equals(head)
-						|| this.predicates.containsKey(head) || this.makers.containsKey(head));
+						|| this.predicates.containsKey(head) || this.makers.containsKey(head)
+						|| this.accessors.containsKey(head)
+						|| LispNames.SETF.equals(head) && !this.accessors.isEmpty());
 			}
 
 			/** A form with the candidates' tests and makers rewritten. */
@@ -1601,6 +1657,20 @@ public final class StartupImage {
 					return LispCons.rebuiltList(cons, items);
 				}
 				LispCons first = (LispCons) cons.cdr();
+				if (this.accessors.containsKey(head) || LispNames.SETF.equals(head)) {
+					// a read or a write of a field of what no run makes: the object, the
+					// value written, then what a read through null throws
+					List<LispVal> items = new ArrayList<>();
+					items.add(new LispSymbol(LispNames.PROGN));
+					LispVal object = LispNames.SETF.equals(head) ? Objects.requireNonNull(read(first.car()))
+							: first.car();
+					items.add(rewritten(object));
+					if (LispNames.SETF.equals(head)) {
+						items.add(rewritten(((LispCons) first.cdr()).car()));
+					}
+					items.add(list(new LispSymbol(JAVA_NPE)));
+					return LispCons.rebuiltList(cons, items);
+				}
 				if (OBJ_WHICH.equals(head) || OBJ_IS.equals(head)) {
 					boolean which = OBJ_WHICH.equals(head);
 					List<LispVal> items = new ArrayList<>();
@@ -1652,6 +1722,16 @@ public final class StartupImage {
 			private static final String OBJ_IS = "%OBJ-IS";
 
 			private static final String OBJ_NEW = "%OBJ-NEW";
+
+			/** What a read through null throws in a Java program. */
+			private static final String JAVA_NPE = "RONTOLISP::%JAVA-NPE";
+
+			/**
+			 * The operators modifying a place, whose accessor a write but a plain
+			 * {@code setf}'s keeps.
+			 */
+			private static final Set<String> PLACES = Set.of(LispNames.SETF, "PSETF", "SHIFTF", "ROTATEF", "INCF",
+					"DECF", "PUSH", "PUSHNEW", "POP", "REMF", "GETF", "CHECK-TYPE", "CCASE", "CTYPECASE", "ASSERT");
 
 		}
 

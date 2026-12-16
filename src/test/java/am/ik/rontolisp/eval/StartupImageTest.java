@@ -63,7 +63,8 @@ class StartupImageTest {
 	// its own iterator, whose iterator() answers itself. It compares two strings by
 	// reference, and the path of a request interned with a constant. On a long path it
 	// calls a function with an argument that never returns, and tests what never returns.
-	// It tests whether an object is of a class only a start-up given arguments makes.
+	// It tests whether an object is of a class only a start-up given arguments makes. It
+	// reads a field of a class no run makes through null.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -163,6 +164,22 @@ class StartupImageTest {
 
 			    static String seldom() {
 			        return new Seldom().name();
+			    }
+
+			    static final class Unseen {
+
+			        final String name;
+
+			        Unseen(String name) {
+			            this.name = name;
+			        }
+
+			    }
+
+			    static Unseen nobody;
+
+			    static String peek(Unseen unseen) {
+			        return unseen.name;
 			    }
 
 			    static final class Once implements Iterable<String>, java.util.Iterator<String> {
@@ -342,6 +359,12 @@ class StartupImageTest {
 			                out.append(each);
 			            }
 			            int length = exchange.getRequestURI().getPath().length();
+			            try {
+			                out.append(peek(nobody));
+			            }
+			            catch (NullPointerException e) {
+			                out.append("none");
+			            }
 			            longer(out, length);
 			            if (length > 6) {
 			                if (failing().isEmpty()) {
@@ -439,14 +462,19 @@ class StartupImageTest {
 		// and the gates as hot objects, worth the decoder's part reading them; a map's
 		// table of empty buckets at its end is filled up to its last entry; the structure
 		// of a class only a dropped function makes is not laid out, a kept one's is, nor
-		// that of one only the start-up could have made, which the handler tests for
+		// that of one only the start-up could have made, which the handler tests for, nor
+		// that of one no run makes whose field kept code reads: a read of null, the
+		// exception a JDK throws
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%STARTUP-FAR "));
 		assertThat(forms).filteredOn(form -> form.startsWith("(DEFUN RONTOLISP::%STARTUP-FILL "))
 			.singleElement(STRING)
 			.contains("(15 (DOTIMES");
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Gate|"))
 			.noneMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Spare|"))
-			.noneMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Seldom|"));
+			.noneMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Seldom|"))
+			.noneMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Unseen|"));
+		assertThat(forms).anyMatch(form -> form
+			.equals("(DEFUN |Heap.peek(Heap.Unseen)| (|unseen|) " + "(PROGN |unseen| (RONTOLISP::%JAVA-NPE)))"));
 		StartupImage.Run started = new StartupImage.Run(program.features());
 		assertThat(started.evaluate(program.forms(), entry(program.forms()))).isNull();
 		StartupImage.Run made = new StartupImage.Run(program.features());
@@ -634,8 +662,9 @@ class StartupImageTest {
 	/**
 	 * Whether made code is the code it was made of, but where a form the fold found no
 	 * run reaches is the trap, a call no run makes or an if whose test never returns is
-	 * what a run evaluates of it, then the trap, and a test of a structure no run makes
-	 * is nil or tests the other tags.
+	 * what a run evaluates of it, then the trap, a test of a structure no run makes is
+	 * nil or tests the other tags, and a read or a write of its field is the object and
+	 * the value, then {@code %java-npe}.
 	 */
 	private static boolean sameCode(LispVal was, LispVal is) {
 		if (isTrap(is)) {
@@ -649,6 +678,24 @@ class StartupImageTest {
 				if (evaluated.size() == 3 && evaluated.getLast() instanceof LispNil) {
 					// a test no instance passes: its operand, then nil
 					return sameCode(arguments.get(1), evaluated.get(1));
+				}
+				if (evaluated.getLast() instanceof LispCons thrown && thrown.car() instanceof LispSymbol npe
+						&& "RONTOLISP::%JAVA-NPE".equals(npe.name())) {
+					// a read of a field of what no run makes, or a write: the object, the
+					// value, then what a read through null throws
+					List<LispVal> read = arguments.getFirst() instanceof LispSymbol setf
+							&& LispNames.SETF.equals(setf.name())
+									? List.of(((LispCons) arguments.get(1)).toList().get(1), arguments.get(2))
+									: arguments.subList(1, arguments.size());
+					if (read.size() != evaluated.size() - 2) {
+						return false;
+					}
+					for (int i = 0; i < read.size(); i++) {
+						if (!sameCode(read.get(i), evaluated.get(i + 1))) {
+							return false;
+						}
+					}
+					return true;
 				}
 				if (!isTrap(evaluated.getLast()) || evaluated.size() - 2 > arguments.size() - 1) {
 					return false;
