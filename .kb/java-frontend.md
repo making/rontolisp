@@ -1444,7 +1444,10 @@ asks for one.** Written from the API documentation (the members of `Class` and
   the arguments; a constructor's enum, abstract class, count, arguments, inner class's `null`
   instance; a typed field access's type first) and in its words, e.g. `Can not set final int
   field X.f to java.lang.String` (naming the object's class), an `InvocationTargetException` of
-  the `NullPointerException` an inner class's compiler checks. A final field is set after
+  the `NullPointerException` an inner class's compiler checks; a member another package may not
+  use, of no access modifier `with package access` whatever its other modifiers, any other `with
+  modifiers "private volatile"` and the like (probe `Refused`, o40's artefacts, 2026-12-16; java-spec
+  `a-program-uses-a-library-read-as-source-from-its-source-path`). A final field is set after
   `setAccessible(true)`, never a static one nor a record's. A method of a variable arity has
   `TRANSIENT`'s bit (128); no `strictfp` (no class file of today's has it). `Class.newInstance()`
   throws what the constructor throws as it is.

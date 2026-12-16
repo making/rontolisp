@@ -29002,6 +29002,44 @@ standalone:
               // class literal and a constant name: the lookup written with them
               System.out.println(geo.Formats.method(Rect.class, "corners").invoke(shape) + " "
                       + geo.Formats.method(Rect.class, "area").getName());
+              // a library's class an entry names with no member, the class above it and a
+              // class nested in it: each member listed whole, as a JDK lists it, its
+              // generic signature too, found by a name; none of them run but the
+              // constructor of no parameter, which the class itself may make of a private
+              // one of the class nested in it; one a class of another package may not use
+              // is refused first
+              Class<?> shelf = Class.forName(named("geo.Shelf"));
+              for (Class<?> type : new Class<?>[] { shelf, shelf.getSuperclass(), Class.forName(named("geo.Shelf$Slot")) }) {
+                  java.util.TreeSet<String> listed = new java.util.TreeSet<>();
+                  for (java.lang.reflect.Method method : type.getDeclaredMethods()) {
+                      listed.add(method.toString() + " / " + method.toGenericString());
+                  }
+                  for (java.lang.reflect.Field field : type.getDeclaredFields()) {
+                      listed.add(field.toString() + " / " + field.toGenericString());
+                  }
+                  for (java.lang.reflect.Constructor<?> constructor : type.getDeclaredConstructors()) {
+                      listed.add(constructor.toString() + " / " + constructor.toGenericString());
+                  }
+                  System.out.println(java.lang.reflect.Modifier.toString(type.getModifiers()) + " " + type.getName() + " "
+                          + Arrays.toString(type.getTypeParameters()) + " " + type.getGenericSuperclass() + " " + listed);
+              }
+              System.out.println(shelf.getDeclaredMethod(named("name")) + " " + shelf.getDeclaredField(named("KIND")) + " "
+                      + shelf.getSuperclass().getDeclaredMethod(named("name")) + " "
+                      + shelf.getSuperclass().getDeclaredField(named("labels")).getGenericType() + " "
+                      + tried(() -> shelf.getDeclaredMethod(named("sum"))) + " "
+                      + tried(() -> shelf.getDeclaredField(named("none"))));
+              java.util.TreeSet<String> shelved = new java.util.TreeSet<>();
+              for (java.lang.reflect.Method method : shelf.getMethods()) {
+                  if (method.getDeclaringClass() != Object.class) {
+                      shelved.add(method.toString());
+                  }
+              }
+              for (java.lang.reflect.Constructor<?> constructor : shelf.getDeclaredConstructors()) {
+                  shelved.add(constructor.getParameterCount() + " "
+                          + tried(() -> constructor.newInstance(constructor.getParameterCount() == 0 ? new Object[0]
+                                  : new Object[] { "a", 1 })));
+              }
+              System.out.println(shelved + " " + geo.Shelf.slot());
           }
 
           interface Counter {
@@ -29482,6 +29520,8 @@ standalone:
             { "type": "java.util.LinkedList", "methods": [ { "name": "<init>", "parameterTypes": [] } ] },
             { "type": "java.lang.String", "methods": [ { "name": "isBlank", "parameterTypes": [] } ] },
             { "type": "java.lang.Class" },
+            { "type": "geo.Shelf" },
+            { "type": "geo.Shelf$Slot" },
             { "type": { "proxy": [ "geo.Greeter", "tables.Main$Counter" ] } },
             {
               "type": {
@@ -29997,6 +30037,99 @@ standalone:
                 return "Plugin " + label;
             }
         }
+      geo/Shelf.java: |
+        package geo;
+
+        public class Shelf extends Stand<String> {
+
+            public static final String KIND = "shelf";
+
+            protected int count;
+
+            String name = "shelf";
+
+            public Shelf() {
+            }
+
+            Shelf(String name, int count) throws java.io.IOException {
+                this.name = name;
+                this.count = count;
+            }
+
+            Shelf(java.util.List<String> names) {
+                this.name = names.get(0);
+            }
+
+            public String name() {
+                return name;
+            }
+
+            protected static int sum(int... counts) {
+                int sum = 0;
+                for (int each : counts) {
+                    sum += each;
+                }
+                return sum;
+            }
+
+            private void hidden() throws IllegalStateException {
+            }
+
+            public static Object slot() throws Exception {
+                for (java.lang.reflect.Constructor<?> constructor : Slot.class.getDeclaredConstructors()) {
+                    if (constructor.getParameterCount() == 0) {
+                        return constructor.newInstance();
+                    }
+                }
+                return null;
+            }
+
+            static final class Slot {
+
+                private final int at;
+
+                private Slot() {
+                    this(1);
+                }
+
+                private Slot(int at) {
+                    this.at = at;
+                }
+
+                public String toString() {
+                    return "Slot " + at;
+                }
+            }
+        }
+      geo/Stand.java: |
+        package geo;
+
+        public abstract class Stand<S extends CharSequence> {
+
+            protected java.util.List<S> labels;
+
+            protected Stand() {
+            }
+
+            public abstract String name();
+
+            public String toString() {
+                return "Stand " + name();
+            }
+
+            static String kind(Object stand) {
+                return stand.getClass().getSimpleName();
+            }
+
+            public <T extends Comparable<? super T>> T first(java.util.Collection<? extends T> items)
+                    throws IllegalStateException {
+                T found = null;
+                for (T each : items) {
+                    found = found == null || each.compareTo(found) < 0 ? each : found;
+                }
+                return found;
+            }
+        }
       geo/Labelled.java: |
         package geo;
 
@@ -30253,6 +30386,11 @@ standalone:
       NoSuchMethodException: geo.Rect.close() NoSuchMethodException: geo.Rect.shutdown()
       loaded run ClassNotFoundException: geo.Absent
       4 area
+      public geo.Shelf [] geo.Stand<java.lang.String> [geo.Shelf(java.lang.String,int) throws java.io.IOException / geo.Shelf(java.lang.String,int) throws java.io.IOException, geo.Shelf(java.util.List) / geo.Shelf(java.util.List<java.lang.String>), java.lang.String geo.Shelf.name / java.lang.String geo.Shelf.name, private void geo.Shelf.hidden() throws java.lang.IllegalStateException / private void geo.Shelf.hidden() throws java.lang.IllegalStateException, protected int geo.Shelf.count / protected int geo.Shelf.count, protected static int geo.Shelf.sum(int[]) / protected static int geo.Shelf.sum(int...), public geo.Shelf() / public geo.Shelf(), public java.lang.String geo.Shelf.name() / public java.lang.String geo.Shelf.name(), public static final java.lang.String geo.Shelf.KIND / public static final java.lang.String geo.Shelf.KIND, public static java.lang.Object geo.Shelf.slot() throws java.lang.Exception / public static java.lang.Object geo.Shelf.slot() throws java.lang.Exception]
+      public abstract geo.Stand [S] class java.lang.Object [protected geo.Stand() / protected geo.Stand(), protected java.util.List geo.Stand.labels / protected java.util.List<S> geo.Stand.labels, public abstract java.lang.String geo.Stand.name() / public abstract java.lang.String geo.Stand.name(), public java.lang.Comparable geo.Stand.first(java.util.Collection) throws java.lang.IllegalStateException / public <T extends java.lang.Comparable<? super T>> T geo.Stand.first(java.util.Collection<? extends T>) throws java.lang.IllegalStateException, public java.lang.String geo.Stand.toString() / public java.lang.String geo.Stand.toString(), static java.lang.String geo.Stand.kind(java.lang.Object) / static java.lang.String geo.Stand.kind(java.lang.Object)]
+      static final geo.Shelf$Slot [] class java.lang.Object [private final int geo.Shelf$Slot.at / private final int geo.Shelf$Slot.at, private geo.Shelf$Slot() / private geo.Shelf$Slot(), private geo.Shelf$Slot(int) / private geo.Shelf$Slot(int), public java.lang.String geo.Shelf$Slot.toString() / public java.lang.String geo.Shelf$Slot.toString()]
+      public java.lang.String geo.Shelf.name() public static final java.lang.String geo.Shelf.KIND public abstract java.lang.String geo.Stand.name() java.util.List<S> NoSuchMethodException: geo.Shelf.sum() NoSuchFieldException: none
+      [0 Stand shelf, 1 IllegalAccessException: class tables.Main cannot access a member of class geo.Shelf with package access, 2 IllegalAccessException: class tables.Main cannot access a member of class geo.Shelf with package access, public java.lang.Comparable geo.Stand.first(java.util.Collection) throws java.lang.IllegalStateException, public java.lang.String geo.Shelf.name(), public java.lang.String geo.Stand.toString(), public static java.lang.Object geo.Shelf.slot() throws java.lang.Exception] Slot 1
       hi hi proxy! 7 true false true [Greeter.greet[you], Greeter.greet[all], Object.toString, Object.hashCode, Object.equals/1, Object.equals/1, Object.equals/1] true true public java.lang.String java.lang.Object.toString()
       Counter initialized
       6 twice? twice? fixed [Counter.count[a, [1, 2]], Counter.count[b, []], Counter.twice[c], Greeter.greet[d]]

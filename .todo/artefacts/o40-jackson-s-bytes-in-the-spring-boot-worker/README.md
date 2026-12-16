@@ -8,6 +8,7 @@ GraalVM `native-image` 25.0.5.1 (`native-image --initialize-at-build-time='PoolN
 | Probe | Asks | Decided |
 | --- | --- | --- |
 | `PoolNi` | whether `intern()` of a string made of a literal's text answers the literal, by where the literal's code ran: a class initialized at build time that uses its literal only there, one that keeps its literal in a field, a method no run calls, a method `main` calls first | the image's start-up holds in `String.intern()`'s table only the strings something else holds (`.kb/startup-image.md`, "The table `String.intern()` answers from holds what something else holds") |
+| `Refused` (`refused/Holder.java`; `outputs/refused.jdk.out`, JDK 25.0.5.1 alone, 2026-12-16) | the words reflection refuses a member of another package's class with, by its access: methods, fields and constructors of no access modifier (static, final, volatile among them), a private and a protected method | a member of no access modifier is refused "with package access", any other "with modifiers" and its modifiers (`AccessibleObject.checkAccess`) |
 
 The two answer alike but for the literal only a build-time initialization used: a JDK
 initializes the class where `main` first touches it, and pools the literal; the image never

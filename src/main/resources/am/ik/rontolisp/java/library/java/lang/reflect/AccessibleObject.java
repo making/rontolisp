@@ -138,11 +138,13 @@ public class AccessibleObject implements AnnotatedElement {
             allowed = samePackage;
         }
         if (!allowed) {
+            // a member of no access modifier is told by its access alone
             int space = caller.indexOf(' ');
             throw new IllegalAccessException("class " + (space < 0 ? caller : caller.substring(0, space))
                     + " cannot access a member of class " + declaring.getName()
-                    + (jdk ? " (in module " + topLevel + ")" : "") + " with modifiers \""
-                    + Modifier.toString(modifiers) + "\"");
+                    + (jdk ? " (in module " + topLevel + ")" : "")
+                    + ((modifiers & 7) == 0 ? " with package access"
+                            : " with modifiers \"" + Modifier.toString(modifiers) + "\""));
         }
     }
 
