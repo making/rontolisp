@@ -1064,6 +1064,21 @@ observed).
     ([startup-image.md](startup-image.md)): 7,682,129 / 2,619,357 (-324,739 / -110,656).
     Deployed so (2026-12-16, wrangler 4.173.1: 7,507.94 KiB, gzip 2,594.01 KiB, 477 KiB
     under the free plan's 3 MiB): `/` 200, `/nope` 404 from the public address.
+    Again on the same day's later tree (thread groups and the lowering in two passes; the
+    CLI of the `worker` execution, the bytes `mvn package` gives): 7,691,044 / 2,623,752
+    against 6,212,831 / 2,134,585 without Jackson, +1,478,213 / +489,167. Code +948,184:
+    Jackson's own +547,047, the reflection tables +145,192, `%v` dispatchers +77,050,
+    top-level chunks +58,355, the rest of the run time +53,181, dispatch pages +23,271;
+    data +503,138 (the image 732,141 -> 908,797 B); the global section +19,291. The fold
+    reaches 46,334 of 53,593 functions. What each lead is worth, each switched off alone in
+    a build that is no valid one: no constant interned +13,355 / +24,108 (the interned
+    constants cost less now than literals: [java-frontend.md](java-frontend.md), "`==` of
+    two strings is `eq`"); the library classes above a declared one not declared -203,367
+    / -55,923, the metadata's entries of `tools.jackson` alone -94,446 / -27,831
+    ([java-frontend.md](java-frontend.md), "The classes and interfaces of a library above a
+    declared one"), both answering the README's twelve requests as before. Then, by the
+    image's encoding and its unnamed structures ([startup-image.md](startup-image.md)):
+    7,551,159 / 2,538,009 (-139,885 / -85,743).
   - **Start**: the Worker's first request under node 24 505-521 ms (without its image
     2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
     0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`

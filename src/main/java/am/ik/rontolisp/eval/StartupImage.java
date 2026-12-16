@@ -37,6 +37,7 @@ import am.ik.rontolisp.LispInstance;
 import am.ik.rontolisp.LispIntVector;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispLambda;
+import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSingleFloatArray;
@@ -176,6 +177,13 @@ public final class StartupImage {
 	 */
 	private static final int PIECE = 14;
 
+	/**
+	 * A simple vector ending in two nils or more, made as {@link #VECTOR} and filled with
+	 * its elements up to the last that is not nil, by their count: a Java map's table is
+	 * mostly empty buckets.
+	 */
+	private static final int SHORT_VECTOR = 15;
+
 	/** The longest head several computed strings are looked up as beginning with. */
 	private static final int PIECE_HEAD_LIMIT = 96;
 
@@ -204,6 +212,35 @@ public final class StartupImage {
 	private static final int CONSTANT_ERROR_OUTPUT = 3;
 
 	private static final int CONSTANT_STANDARD_INPUT = 4;
+
+	/**
+	 * The first TAG_CONSTANT number past the constants: one of the hot objects by its
+	 * place among them, then a string by how far it is from the string named before
+	 * (zigzag), past the hot ones.
+	 */
+	private static final int FAR = 5;
+
+	/**
+	 * The counts of hot objects tried, the smallest bytes kept: a string's number is past
+	 * them, and one byte holds a TAG_CONSTANT number below 32, so each hot object leaves
+	 * the strings one distance fewer that one byte names (spring-boot-webmvc's image is
+	 * smallest at 16).
+	 */
+	private static final int[] HOT_COUNTS = { 0, 4, 8, 12, 16 };
+
+	/**
+	 * What the decoder's part reading values far costs a module, in bytes of wasm: the
+	 * function, the test before it, the hot objects' indices read and two globals
+	 * (measured on spring-boot-webmvc's Worker, 2026-12-16: 461 B).
+	 */
+	private static final int FAR_DECODER = 480;
+
+	/**
+	 * What the decoder's clauses of a {@link #SHORT_VECTOR} cost a module, in bytes of
+	 * wasm (measured on spring-boot-webmvc's Worker, 2026-12-16: 450 B, its loop reading
+	 * values the inlined value reader).
+	 */
+	private static final int SHORT_VECTOR_DECODER = 480;
 
 	// The makers of one VECTOR form: the decoder reads (svref (svref makers (ash m -8))
 	// (logand m 255)).
@@ -931,8 +968,32 @@ public final class StartupImage {
 		 */
 		private final Map<String, Set<Integer>> held = new HashMap<>();
 
-		/** The index of the object a value named last. */
+		/** The index of the object a value named last, of those no string. */
 		private int lastObject;
+
+		/** The index of the string a value named last. */
+		private int lastString;
+
+		/**
+		 * Whether the values name the strings and the hot objects past the constants
+		 * ({@link #FAR}), the decoder's {@code (case far ..)} chosen so.
+		 */
+		private boolean far;
+
+		/** Whether a simple vector ending in nils is a {@link #SHORT_VECTOR}. */
+		private boolean shortVectors;
+
+		/**
+		 * The objects named by their places among the hot ones ({@link #FAR}), by their
+		 * indices: the ones most often named, written once at the head of the bytes.
+		 */
+		private Map<Integer, Integer> hot = Map.of();
+
+		/**
+		 * How many times the values name each object, counted where the bytes are written
+		 * the first time, or null where they are not counted.
+		 */
+		private int @Nullable [] named;
 
 		/**
 		 * Of each {@code if} the fold decided, its arm no run takes: 1 the consequent, 2
@@ -1064,7 +1125,9 @@ public final class StartupImage {
 					+ this.pieceCount + " pieces of " + (this.pieceText == null ? 0 : this.pieceText.length())
 					+ " characters, " + computed + " computed ones of " + this.ownText + " characters), "
 					+ this.atoms.size() + " atoms, " + this.makers.size() + " makers, " + this.closureDefuns.size()
-					+ " closure functions, " + this.globals.size() + " globals, " + this.bytes.size() + " bytes, "
+					+ " closure functions, " + this.globals.size() + " globals, " + this.bytes.size() + " bytes"
+					+ (this.far ? " (" + this.hot.size() + " hot objects, the strings by a cursor of their own)" : "")
+					+ (this.shortVectors ? " (vectors ending in nils filled up to them)" : "") + ", "
 					+ this.run.written.size() + " writes";
 		}
 
@@ -1107,30 +1170,7 @@ public final class StartupImage {
 			keepPooled();
 			cutStrings();
 			order();
-			// The bytes: every object made but the literals, then filled, the tables'
-			// entries, the globals.
-			for (Made made : this.objects) {
-				if (made.kind() != LITERAL) {
-					make(made);
-				}
-			}
-			for (Made made : this.objects) {
-				fill(made);
-			}
-			for (Made made : this.objects) {
-				if (made.kind() == HASH_TABLE) {
-					LispHashTable table = (LispHashTable) made.object();
-					List<LispHashTable.Entry> entries = table == this.pool ? this.pooled : table.entries();
-					number(entries.size());
-					for (LispHashTable.Entry entry : entries) {
-						value(entry.key());
-						value(entry.value());
-					}
-				}
-			}
-			for (LispVal value : values) {
-				value(value);
-			}
+			writeBytes(values);
 			// The program: the definitions, the globals' definitions with their values,
 			// the closures' functions and the decoder, the heap's globals set, what the
 			// start-up wrote, the definitions after the entry.
@@ -1157,7 +1197,10 @@ public final class StartupImage {
 			}
 			out.addAll(instanceMakers());
 			for (LispVal form : LispReader.readAllFromString(StartupImageSource.TEXT)) {
-				out.add(held(form));
+				LispVal made = held(form);
+				if (made != null) {
+					out.add(made);
+				}
 			}
 			out.addAll(globalsSet(objectGlobals));
 			for (Written written : this.run.written) {
@@ -1170,7 +1213,96 @@ public final class StartupImage {
 					out.add(replaced(form));
 				}
 			}
-			return out;
+			return withoutUnnamedStructures(out);
+		}
+
+		/**
+		 * The program without the structures of the Java program no other form names --
+		 * by its tag, its name, a constructor, its predicate or an accessor -- and no
+		 * kept structure includes: no instance of one can be made or tested, and the
+		 * image holds none (the makers name the tags of those it holds). A wasm module
+		 * lays out every structure its program defines (some 130 B of data each, its
+		 * tag's and its slots' names among them), named or not.
+		 */
+		private static List<LispVal> withoutUnnamedStructures(List<LispVal> out) {
+			Set<String> named = new HashSet<>();
+			IdentityHashMap<LispVal, LispMacroExpander.StructDefinedNames> structures = new IdentityHashMap<>();
+			for (LispVal form : out) {
+				LispMacroExpander.StructDefinedNames names = LispMacroExpander.defstructDefinedNames(form);
+				if (names != null && isJavaName(names.structName())) {
+					structures.put(form, names);
+				}
+				else {
+					namesIn(form, named);
+				}
+			}
+			Set<LispVal> kept = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+			boolean more = true;
+			while (more) {
+				more = false;
+				for (Map.Entry<LispVal, LispMacroExpander.StructDefinedNames> structure : structures.entrySet()) {
+					if (!kept.contains(structure.getKey()) && isNamed(structure.getValue(), named)) {
+						kept.add(structure.getKey());
+						// what it includes, and what its slots' initial values name
+						namesIn(((LispCons) structure.getKey()).cdr(), named);
+						more = true;
+					}
+				}
+			}
+			if (kept.size() == structures.size()) {
+				return out;
+			}
+			List<LispVal> left = new ArrayList<>();
+			for (LispVal form : out) {
+				if (!structures.containsKey(form) || kept.contains(form)) {
+					left.add(form);
+				}
+			}
+			return left;
+		}
+
+		private static boolean isNamed(LispMacroExpander.StructDefinedNames structure, Set<String> named) {
+			if (named.contains(LispLayout.STRUCT_TAG_PREFIX + structure.structName())
+					|| named.contains(structure.structName())) {
+				return true;
+			}
+			for (String name : structure.definedNames()) {
+				if (named.contains(name)) {
+					return true;
+				}
+			}
+			for (String slot : structure.ownSlotBases()) {
+				for (String accessor : structure.accessorSpellings(slot)) {
+					if (named.contains(accessor)) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		/** The names of the symbols a form holds, in a quoted vector too. */
+		private static void namesIn(LispVal form, Set<String> into) {
+			ArrayDeque<LispVal> work = new ArrayDeque<>();
+			work.push(form);
+			while (!work.isEmpty()) {
+				switch (work.pop()) {
+					case LispCons cons -> {
+						work.push(cons.car());
+						work.push(cons.cdr());
+					}
+					case LispSymbol symbol -> into.add(symbol.name());
+					case LispArray array -> {
+						for (LispVal element : array.data()) {
+							if (element != null) {
+								work.push(element);
+							}
+						}
+					}
+					default -> {
+					}
+				}
+			}
 		}
 
 		// --- the fold ----------------------------------------------------------------
@@ -2361,6 +2493,103 @@ public final class StartupImage {
 		// --- the digits
 		// -----------------------------------------------------------------
 
+		/**
+		 * The bytes, the smallest with the decoder each needs: a vector ending in nils is
+		 * {@link #SHORT_VECTOR} where its nils are more bytes than the decoder's clauses
+		 * of that kind; the values name the strings by a cursor of their own and the
+		 * objects named most often by their places among them ({@link #FAR}) where that
+		 * is more than the decoder's part reading them. Written once with neither,
+		 * counting what the values name, then once for each count of {@link #HOT_COUNTS}.
+		 */
+		private void writeBytes(List<LispVal> values) {
+			long nils = 0;
+			for (Made made : this.objects) {
+				if (made.kind() == VECTOR) {
+					int written = written((LispArray) made.object());
+					if (written < 0) {
+						// the nils past the count
+						nils += ((LispArray) made.object()).data().length + written;
+					}
+				}
+			}
+			this.shortVectors = nils > SHORT_VECTOR_DECODER;
+			this.named = new int[this.objects.size()];
+			this.far = false;
+			writeOnce(values, Map.of());
+			int[] counts = this.named;
+			this.named = null;
+			byte[] smallest = this.bytes.toByteArray();
+			List<Integer> often = new ArrayList<>();
+			for (int i = 0; i < counts.length; i++) {
+				if (counts[i] > 1) {
+					often.add(i);
+				}
+			}
+			often.sort((a, b) -> counts[a] != counts[b] ? counts[b] - counts[a] : a - b);
+			Map<Integer, Integer> chosen = Map.of();
+			boolean farther = false;
+			this.far = true;
+			for (int count : HOT_COUNTS) {
+				if (count > often.size()) {
+					break;
+				}
+				Map<Integer, Integer> places = new LinkedHashMap<>();
+				for (int place = 0; place < count; place++) {
+					places.put(often.get(place), place);
+				}
+				writeOnce(values, places);
+				if (this.bytes.size() + (farther ? 0 : FAR_DECODER) < smallest.length) {
+					smallest = this.bytes.toByteArray();
+					chosen = places;
+					farther = true;
+				}
+			}
+			this.far = farther;
+			this.hot = chosen;
+			this.bytes.reset();
+			this.bytes.writeBytes(smallest);
+		}
+
+		/**
+		 * The hot objects' indices where the values name objects far, then every object
+		 * made but the literals, then filled, the tables' entries, the globals.
+		 */
+		private void writeOnce(List<LispVal> values, Map<Integer, Integer> places) {
+			this.bytes.reset();
+			this.lastObject = 0;
+			this.lastString = 0;
+			this.lastMaker = 0;
+			this.hot = places;
+			if (this.far) {
+				number(places.size());
+				for (int at : places.keySet()) {
+					number(at);
+				}
+			}
+			for (Made made : this.objects) {
+				if (made.kind() != LITERAL) {
+					make(made);
+				}
+			}
+			for (Made made : this.objects) {
+				fill(made);
+			}
+			for (Made made : this.objects) {
+				if (made.kind() == HASH_TABLE) {
+					LispHashTable table = (LispHashTable) made.object();
+					List<LispHashTable.Entry> entries = table == this.pool ? this.pooled : table.entries();
+					number(entries.size());
+					for (LispHashTable.Entry entry : entries) {
+						value(entry.key());
+						value(entry.value());
+					}
+				}
+			}
+			for (LispVal value : values) {
+				value(value);
+			}
+		}
+
 		/** Writes a number the decoder tells by a {@code case} of a variable. */
 		private void told(String variable, int n) {
 			this.held.computeIfAbsent(variable, key -> new HashSet<>()).add(n);
@@ -2368,7 +2597,8 @@ public final class StartupImage {
 		}
 
 		private void make(Made made) {
-			told("KIND", made.kind());
+			told("KIND", made.kind() == VECTOR && this.shortVectors && written((LispArray) made.object()) < 0
+					? SHORT_VECTOR : made.kind());
 			switch (made.kind()) {
 				case CONS, HASH_TABLE -> {
 					if (made.object() instanceof LispHashTable table) {
@@ -2468,15 +2698,29 @@ public final class StartupImage {
 						}
 					}
 					else {
-						for (LispVal element : ((LispArray) made.object()).data()) {
-							value(element == null ? LispNil.INSTANCE : element);
+						LispVal[] elements = ((LispArray) made.object()).data();
+						int count = made.kind() == VECTOR && this.shortVectors ? written((LispArray) made.object())
+								: elements.length;
+						if (count < 0) {
+							count = -count - 1;
+							number(count);
+						}
+						for (int i = 0; i < count; i++) {
+							value(elements[i] == null ? LispNil.INSTANCE : elements[i]);
 						}
 					}
 				}
 				case INSTANCE -> {
 					LispInstance instance = (LispInstance) made.object();
-					number(instance.cellCount());
-					for (int i = 0; i < instance.cellCount(); i++) {
+					// the cells up to the last that is not nil: %obj-new left the others
+					// nil
+					int cells = instance.cellCount();
+					while (cells > 0
+							&& (instance.slot(cells - 1) == null || instance.slot(cells - 1) == LispNil.INSTANCE)) {
+						cells--;
+					}
+					number(cells);
+					for (int i = 0; i < cells; i++) {
 						LispVal slot = instance.slot(i);
 						value(slot == null ? LispNil.INSTANCE : slot);
 					}
@@ -2569,6 +2813,23 @@ public final class StartupImage {
 						if (at == null) {
 							throw new IllegalStateException("an object not reached: " + value.print());
 						}
+						if (this.named != null) {
+							this.named[at]++;
+						}
+						Integer place = this.hot.get(at);
+						if (place != null) {
+							tagged(TAG_CONSTANT, FAR + place);
+							return;
+						}
+						if (this.far && isString(this.objects.get(at).kind())) {
+							// From the string named before: the strings are made ahead
+							// of the objects that hold them, so a string named between
+							// two objects is far from both.
+							long delta = at - this.lastString;
+							this.lastString = at;
+							tagged(TAG_CONSTANT, FAR + this.hot.size() + (delta >= 0 ? 2 * delta : -2 * delta - 1));
+							return;
+						}
 						// From the object named before: an object's parts mostly follow
 						// it.
 						long delta = at - this.lastObject;
@@ -2579,6 +2840,26 @@ public final class StartupImage {
 					tagged(TAG_ATOM, atom(value));
 				}
 			}
+		}
+
+		/**
+		 * Of a simple vector, its length where it ends in fewer than two nils, else
+		 * {@code -1 - n} for the {@code n} elements before them ({@link #SHORT_VECTOR}).
+		 */
+		private static int written(LispArray vector) {
+			LispVal[] elements = vector.data();
+			int count = elements.length;
+			while (count > 0 && (elements[count - 1] == null || elements[count - 1] == LispNil.INSTANCE)) {
+				count--;
+			}
+			return elements.length - count >= 2 ? -1 - count : elements.length;
+		}
+
+		/**
+		 * Whether a kind is one of the strings {@link #order} puts ahead of the objects.
+		 */
+		private static boolean isString(int kind) {
+			return kind == LITERAL || kind == PIECE || kind == COPY || kind == CONCAT || kind == SLICE;
 		}
 
 		private int atom(LispVal value) {
@@ -2635,11 +2916,30 @@ public final class StartupImage {
 		 * bytes' numbers are told by, the clauses of the numbers they hold, so that the
 		 * module carries nothing for a kind of object its heap has none of.
 		 */
-		private LispVal held(LispVal form) {
+		private @Nullable LispVal held(LispVal form) {
 			if (!(form instanceof LispCons cons) || isQuote(cons) || !cons.isProperList()) {
 				return form;
 			}
 			List<LispVal> items = cons.toList();
+			if (LispNames.CASE.equals(member(cons)) && items.size() > 1 && items.get(1) instanceof LispSymbol subject
+					&& subject.name().equals("FAR")) {
+				// what the bytes are written as, decided here: the forms of that clause,
+				// none where it has none
+				for (LispVal item : items.subList(2, items.size())) {
+					LispCons clause = (LispCons) item;
+					if (((LispInteger) clause.car()).value() == (this.far ? 1 : 0)) {
+						List<LispVal> body = new ArrayList<>(List.of(new LispSymbol(LispNames.PROGN)));
+						for (LispVal each : ((LispCons) clause.cdr()).toList()) {
+							LispVal kept = held(each);
+							if (kept != null) {
+								body.add(kept);
+							}
+						}
+						return body.size() == 2 ? body.get(1) : toList(body);
+					}
+				}
+				return null;
+			}
 			Set<Integer> numbers = LispNames.CASE.equals(member(cons)) && items.size() > 1
 					&& items.get(1) instanceof LispSymbol subject ? heldBy(subject) : null;
 			List<LispVal> kept = new ArrayList<>();
@@ -2652,7 +2952,10 @@ public final class StartupImage {
 					}
 					item = new LispCons(keys, clause.cdr());
 				}
-				kept.add(held(item));
+				LispVal made = held(item);
+				if (made != null) {
+					kept.add(made);
+				}
 			}
 			return toList(kept);
 		}

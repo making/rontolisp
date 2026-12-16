@@ -4,16 +4,20 @@
 ;;;;
 ;;;; BYTES spells numbers seven bits a byte, the low ones first, a byte of 128 or more
 ;;;; followed by another. A value is a number whose two low bits say what it is: 0 an
-;;;; object, by how far its index is from the object named before (zigzag), 1 an integer
-;;;; (zigzag), 2 the atom of that index, 3 nil, t or a standard stream. The objects begin
-;;;; with LITERALS, the program's literal strings; the rest are made in their order --
-;;;; every one empty, first the literal strings of texts no code spells, each the next
-;;;; characters of %STARTUP-TEXT by its length, then the strings a run made, each of
-;;;; strings before it (a copy, two joined, characters of the one text the image holds of
-;;;; its own, which is a literal), the closures last, from the makers given what they
-;;;; capture -- then filled
-;;;; in that order, the hash tables' entries last of all; the globals' values follow, one
-;;;; %startup-value each, and %startup-end lets the decoder's state go.
+;;;; object that is no string, by how far its index is from the one named before
+;;;; (zigzag), 1 an integer (zigzag), 2 the atom of that index, 3 nil, t or a standard
+;;;; stream, past them one of the hot objects by its place among them, past those a
+;;;; string by how far its index is from the string named before (zigzag). The bytes
+;;;; begin with the indices of the hot objects, the ones the values name most. The
+;;;; objects begin with LITERALS, the program's literal strings; the rest are made in
+;;;; their order -- every one empty, first the literal strings of texts no code spells,
+;;;; each the next characters of %STARTUP-TEXT by its length, then the strings a run
+;;;; made, each of strings before it (a copy, two joined, characters of the one text the
+;;;; image holds of its own, which is a literal), the closures last, from the makers given
+;;;; what they capture -- then filled in that order: an instance's cells up to its last
+;;;; that is not nil, by their count, and so a vector of kind 15's elements; the hash
+;;;; tables' entries last of all. The globals' values follow, one %startup-value each,
+;;;; and %startup-end lets the decoder's state go.
 ;;;;
 ;;;; Spliced after the program's own macros were expanded: what it uses is core forms and
 ;;;; the built-in macros every backend lowers itself.
@@ -29,7 +33,10 @@
 ;;;; ADJUSTABLE, FILLED or CODE, StartupImage leaves out the clauses of the numbers the
 ;;;; image has none of, and with them what only they would have the module carry -- an
 ;;;; equalp table's hashing, a float vector's printing. Every such clause names its
-;;;; numbers; none is an otherwise.
+;;;; numbers; none is an otherwise. A CASE over FAR is no case where the module runs: it
+;;;; is the forms of its clause the image's writer chose -- 1 where the values name
+;;;; strings and hot objects past the constants, which is the smaller module only where
+;;;; that saves more than this part of the decoder costs -- or none.
 
 (defvar rontolisp::%startup-bytes nil)
 
@@ -40,6 +47,11 @@
 (defvar rontolisp::%startup-atoms nil)
 
 (defvar rontolisp::%startup-last 0)
+
+(case far (1 (defvar rontolisp::%startup-last-string 0)))
+
+;; The indices of the objects a value names by their places among them.
+(case far (1 (defvar rontolisp::%startup-hot nil)))
 
 ;; The texts of the literal strings no code spells, one after the other, and where the
 ;; next of them starts.
@@ -78,12 +90,35 @@
        (svref rontolisp::%startup-objects rontolisp::%startup-last))
       (1 (if (= (logand k 1) 0) (ash k -1) (- -1 (ash k -1))))
       (2 (svref rontolisp::%startup-atoms k))
-      (t (case k
-           (0 nil)
-           (1 t)
-           (2 *standard-output*)
-           (3 *error-output*)
-           (t *standard-input*))))))
+      (t (case far
+           (0 (case k
+                (0 nil)
+                (1 t)
+                (2 *standard-output*)
+                (3 *error-output*)
+                (t *standard-input*)))
+           (1 (if (< k 5)
+                  (case k
+                    (0 nil)
+                    (1 t)
+                    (2 *standard-output*)
+                    (3 *error-output*)
+                    (t *standard-input*))
+                  (rontolisp::%startup-far (- k 5)))))))))
+
+;; One of the hot objects by its place among them, or past them a string by how far it
+;; is from the string named before (zigzag).
+(case far
+  (1 (defun rontolisp::%startup-far (k)
+       (let ((hot rontolisp::%startup-hot))
+         (if (< k (length hot))
+             (svref rontolisp::%startup-objects (svref hot k))
+             (let ((d (- k (length hot))))
+               (setq rontolisp::%startup-last-string
+                     (+ rontolisp::%startup-last-string
+                        (if (= (logand d 1) 0) (ash d -1) (- -1 (ash d -1)))))
+               (svref rontolisp::%startup-objects
+                      rontolisp::%startup-last-string)))))))
 
 (defvar rontolisp::%startup-last-maker 0)
 
@@ -159,6 +194,7 @@
   (case kind
     (0 (cons nil nil))
     (1 (make-array (rontolisp::%startup-next) :initial-element nil))
+    (15 (make-array (rontolisp::%startup-next) :initial-element nil))
     (3 (rontolisp::%startup-new (rontolisp::%startup-next)))
     (11 (copy-seq (rontolisp::%startup-value)))
     (12 (let ((head (rontolisp::%startup-value)))
@@ -180,6 +216,8 @@
          (%obj-set object j (rontolisp::%startup-value))))
     (1 (dotimes (j (length object))
          (setf (svref object j) (rontolisp::%startup-value))))
+    (15 (dotimes (j (rontolisp::%startup-next))
+          (setf (svref object j) (rontolisp::%startup-value))))
     (6 (dotimes (j (length object))
          (setf (aref object j) (rontolisp::%startup-next))))
     ((7 9 10)
@@ -218,6 +256,13 @@
     (setq rontolisp::%startup-last-maker 0)
     (setq rontolisp::%startup-objects objects)
     (setq rontolisp::%startup-atoms atoms)
+    (case far
+      (1
+       (setq rontolisp::%startup-last-string 0)
+       (let ((hot (make-array (rontolisp::%startup-next) :initial-element 0)))
+         (dotimes (i (length hot))
+           (setf (svref hot i) (rontolisp::%startup-next)))
+         (setq rontolisp::%startup-hot hot))))
     (dotimes (i first) (setf (svref objects i) (svref literals i)))
     (rontolisp::%startup-make-all objects kinds first count makers)
     (rontolisp::%startup-fill-all objects kinds first count)
@@ -229,6 +274,7 @@
   (setq rontolisp::%startup-text nil)
   (setq rontolisp::%startup-objects nil)
   (setq rontolisp::%startup-atoms nil)
+  (case far (1 (setq rontolisp::%startup-hot nil)))
   nil)
 
 ;; Where the fold found that no run takes an arm: a run that does is none the build saw.

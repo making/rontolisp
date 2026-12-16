@@ -1794,6 +1794,16 @@ Nobody read GraalVM's or OpenJDK's sources
   1,544,260 -> 5,320,800 / 1,561,461 (the members of `UrlBasedViewResolver`,
   `WebContentGenerator` .. above `DispatcherServlet`'s default strategies, most of it the
   classes of their JSpecify `@Nullable`s); rest-controller's alike.
+  **Measured again on the Spring Boot Worker** (2026-12-16, `spring-boot-webmvc`, the rule
+  switched off in a build that is no valid one): 7,691,044 / 2,623,752 -> 7,487,677 /
+  2,567,829 (-203,367 / -55,923: the reflection tables -122,099 of code, data -59,382), the
+  README's twelve requests answered as before; Jackson's entries alone (`JsonMapper`, its
+  `Builder`, `JsonFactory` and the classes above them, `ObjectMapper` and `MapperBuilder`
+  some 50,000 characters of IR each) -94,446 / -27,831. Of `%class-members`' 609 arms of a
+  library's class, 253 answer members none of which runs (681,161 of its 2,465,328
+  characters of IR), each an arm of code where a JDK class's is a line of a text; of those
+  no entry names, the public methods are 53%. What would take them, each with its cost:
+  `.todo/o40-jackson-s-bytes-in-the-spring-boot-worker.md`.
 - **Lookups through a helper** (2026-12-12, `forwardsLookup`, `passesLookup`,
   `JavaClasses.forwardedLookups`): a static or private method whose member lookup takes the
   class, the name and the types from its parameters, none assigned
@@ -4589,7 +4599,10 @@ measured programs.
   five (`HashedMatcherBase.matchName` twice, `PropertyName.internSimpleName`,
   `FromStringDeserializer`, `EnumDeserializer._fromString`) made 11,399 of
   `spring-boot-webmvc`, the Worker 8,006,868 B where the same build with none is 7,713,920
-  (measured 2026-12-16, not a valid build). A start-up image keeps of them in `intern()`'s
+  (measured 2026-12-16, not a valid build; on the later tree with a start-up image's three
+  levers, none interned is the larger, 7,704,399 / 2,647,860 against 7,691,044 / 2,623,752:
+  a literal global costs its `_lit_init` store where a constant costs its `%startup-value`
+  one, so a literal per text would gain nothing on wasm). A start-up image keeps of them in `intern()`'s
   table only what something else holds ([startup-image.md](startup-image.md)).
   `new Object()` is `(make-array 0 :fill-pointer 0)`: no other value is a non-string vector
   with a fill pointer.
