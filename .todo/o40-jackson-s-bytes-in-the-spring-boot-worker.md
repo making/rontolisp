@@ -37,14 +37,22 @@ Left, measured 2026-12-16 (items 1 and 3 on the last row's tree):
    constructor of any class). Of Jackson's 8,629 reached functions the first reacher is
    Jackson's own for 5,370, a `%v` dispatcher for 1,710, the reflection tables for 569
    (`%class-annotations` 295, `%class-constructor` 274), `%string`, `%equals` or `%hash` of
-   any object for 533, a closure of `%class-method%placed` (a reflective call) for 105. What
-   would cut it is the fact `.kb/startup-image.md`, "The bound, and what holds the reach",
-   names -- what a heap container holds exactly while no reached code writes THAT container,
-   a lookup by a known key -- with the heap's `HandlerMethod`s and their `MethodParameter`s
-   known through the mapping registry's lookup, and `getClass()` of an instance answering
-   its class's object (it does where the instance is known; `%obj-tag` of what was handed
-   out is any tag). `-Drontolisp.startup-image.fold.stats=true` with `.fold.reached` and
-   `.fold.edges` writes the chains.
+   any object for 533, a closure of `%class-method%placed` (a reflective call) for 105. On
+   the call graph `.fold.edges` writes (2026-12-16, the 7,551,177 tree), what only one
+   dispatcher reaches, held unreached: `ValueDeserializer.deserialize%v` 1,351 functions,
+   165,183 B of code; `ValueSerializer.serialize%v` 588, 77,102 B; the two
+   `createContextual%v` 257 and 183, 12,690 and 13,317 B; the four 2,460, 272,064 B -- a
+   bound of what knowing the deserializers and serializers that exist would take, the rest
+   of the walk as it was. What would cut it is the fact `.kb/startup-image.md`, "The bound,
+   and what holds the reach", names -- what a heap container holds exactly while no reached
+   code writes THAT container, a lookup by a known key -- with the heap's `HandlerMethod`s
+   and their `MethodParameter`s known through the mapping registry's lookup, and
+   `getClass()` of an instance answering its class's object (it does where the instance is
+   known; `%obj-tag` of what was handed out is any tag).
+   `-Drontolisp.startup-image.fold.stats=true` with `.fold.reached` and `.fold.edges` writes
+   the chains, and the scripts of
+   `.todo/artefacts/o40-jackson-s-bytes-in-the-spring-boot-worker/tools/` read them (the
+   bound: `dominated.py`; item 3's structures: `exist.py`, `keepers.py`).
 2. **The library classes above a declared one, described whole** (`JavaLowering.declare`):
    -203,367 / -55,923 B switched off on the 7,691,044 tree, Spring's included; the
    metadata's `tools.jackson` entries with the classes above them -94,446 / -27,831. They
