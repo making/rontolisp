@@ -114,7 +114,20 @@ public final class UncaughtReport {
 	 * @return the line, without its newline
 	 */
 	public static String atLine(String file, int line, @Nullable String function) {
-		return AT_PREFIX + file + ":" + line + (function == null ? "" : IN_FUNCTION + function);
+		return AT_PREFIX + fileName(file) + ":" + line + (function == null ? "" : IN_FUNCTION + function);
+	}
+
+	/**
+	 * The file a location line names: its simple name, as a JDK stack trace names a
+	 * class's {@code SourceFile} -- never the path the compile was given, so an output's
+	 * location lines depend on neither the checkout's directory nor the working
+	 * directory.
+	 * @param file the form's origin file, or a path
+	 * @return the part after the last path separator
+	 */
+	public static String fileName(String file) {
+		int slash = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));
+		return file.substring(slash + 1);
 	}
 
 	/**
@@ -126,7 +139,7 @@ public final class UncaughtReport {
 	 * @return the line, without its newline
 	 */
 	public static String asyncLine(@Nullable String function, @Nullable String file, int line) {
-		return ASYNC_PREFIX + asyncHead(function) + (file == null ? "" : AWAITED_AT + file + ":" + line);
+		return ASYNC_PREFIX + asyncHead(function) + (file == null ? "" : AWAITED_AT + fileName(file) + ":" + line);
 	}
 
 	/**

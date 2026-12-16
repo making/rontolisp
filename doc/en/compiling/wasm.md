@@ -533,10 +533,10 @@ default. A program without a catching form (`handler-case`, `ignore-errors`,
 the option gives it the `Unhandled condition:` line as well, and with it the
 exception-handling proposal a catching form needs (wasmtime 37+), except under
 `--no-wasi`, whose standard error goes nowhere. It adds nothing to a program
-given with `-e`, which has no file to point into. The file names are the paths
-the compiler read, stored in the module. Tail calls into the program's own
-functions, directly or through a function value, run in constant stack under
-the option as well.
+given with `-e`, which has no file to point into. Each file is named by its simple
+name (no directory), as a JDK stack trace names a source file, so the module does not
+depend on where the sources live. Tail calls into the program's own functions, directly
+or through a function value, run in constant stack under the option as well.
 
 Every function read from a file catches the condition on its way out, and
 under `line` every form that starts a new line records it:

@@ -59,7 +59,7 @@ class UncaughtReportParityTest {
 
 				(f 1)
 				""");
-		assertSameReport(program, "Unhandled condition: helper 1", "  at " + program + ":3 in F");
+		assertSameReport(program, "Unhandled condition: helper 1", "  at " + named(program) + ":3 in F");
 	}
 
 	@Test
@@ -74,7 +74,7 @@ class UncaughtReportParityTest {
 
 				(count-down 3)
 				""");
-		assertSameReport(program, "Unhandled condition: bottom reached", "  at " + program + ":4 in COUNT-DOWN");
+		assertSameReport(program, "Unhandled condition: bottom reached", "  at " + named(program) + ":4 in COUNT-DOWN");
 	}
 
 	@Test
@@ -87,7 +87,7 @@ class UncaughtReportParityTest {
 
 				(f)
 				""");
-		assertSameReport(inline, "Unhandled condition: inline 7", "  at " + inline + ":3 in F");
+		assertSameReport(inline, "Unhandled condition: inline 7", "  at " + named(inline) + ":3 in F");
 		// RUN-CALLBACK calls it, in tail position -- a frame a wasm-GC tail call leaves
 		// --
 		// but it is written in MAIN.
@@ -102,7 +102,7 @@ class UncaughtReportParityTest {
 
 				(main)
 				""");
-		assertSameReport(callback, "Unhandled condition: callback failed", "  at " + callback + ":6 in MAIN");
+		assertSameReport(callback, "Unhandled condition: callback failed", "  at " + named(callback) + ":6 in MAIN");
 		// Written at the top level, it is no function's code, whoever called it.
 		Path topLevel = write("top-level-callback.lisp", """
 				(defvar *cb* (lambda ()
@@ -113,7 +113,7 @@ class UncaughtReportParityTest {
 
 				(run-callback *cb*)
 				""");
-		assertSameReport(topLevel, "Unhandled condition: callback failed", "  at " + topLevel + ":2");
+		assertSameReport(topLevel, "Unhandled condition: callback failed", "  at " + named(topLevel) + ":2");
 	}
 
 	@Test
@@ -130,7 +130,7 @@ class UncaughtReportParityTest {
 				(funcall #'(setf rpt-w) 1 2)
 				""");
 		assertSameReport(program, "Unhandled condition: CAR: The value 1 is not of type LIST",
-				"  at " + program + ":3 in (SETF RPT-W)");
+				"  at " + named(program) + ":3 in (SETF RPT-W)");
 		Path method = write("setf-method.lisp", """
 				(defgeneric (setf rpt-g) (v x))
 				(defmethod (setf rpt-g) (v (x cons))
@@ -138,7 +138,7 @@ class UncaughtReportParityTest {
 
 				(setf (rpt-g (list 1)) 2)
 				""");
-		assertSameReport(method, "Unhandled condition: no slot 2", "  at " + method + ":3 in (SETF RPT-G)");
+		assertSameReport(method, "Unhandled condition: no slot 2", "  at " + named(method) + ":3 in (SETF RPT-G)");
 		Path java = write("Rpt.java", """
 				import java.util.List;
 
@@ -153,7 +153,7 @@ class UncaughtReportParityTest {
 				""");
 		Path loads = write("loads-java.lisp", "(load \"" + java + "\")\n(|Rpt.first(java.util.List)| nil)\n");
 		assertSameReport(loads, "Unhandled condition: java.lang.IllegalStateException: empty",
-				"  at " + java + ":6 in Rpt.first(java.util.List)");
+				"  at " + named(java) + ":6 in Rpt.first(java.util.List)");
 	}
 
 	@Test
@@ -172,7 +172,7 @@ class UncaughtReportParityTest {
 				(peek)
 				""");
 		assertSameReport(program, "Unhandled condition: The variable *VALUELESS* is unbound",
-				"  at " + program + ":4 in PEEK");
+				"  at " + named(program) + ":4 in PEEK");
 	}
 
 	@Test
@@ -190,14 +190,14 @@ class UncaughtReportParityTest {
 				(norm 42)
 				""");
 		assertSameReport(program, "Unhandled condition: POINT-X: The value 42 is not of type POINT",
-				"  at " + program + ":4 in NORM");
+				"  at " + named(program) + ":4 in NORM");
 		Path store = write("struct-store.lisp", """
 				(defstruct point x y)
 
 				(setf (point-y (list 1 2)) 0)
 				""");
 		assertSameReport(store, "Unhandled condition: (SETF POINT-Y): The value (1 2) is not of type POINT",
-				"  at " + store + ":3");
+				"  at " + named(store) + ":3");
 		// Nothing routes the report, so the JVM throws the signal's message: the
 		// rendered text, not its text control, whose every tilde is doubled.
 		Path tilde = write("struct-tilde.lisp", """
@@ -206,7 +206,7 @@ class UncaughtReportParityTest {
 				(point-x "a~b")
 				""");
 		assertSameReport(tilde, "Unhandled condition: POINT-X: The value \"a~b\" is not of type POINT",
-				"  at " + tilde + ":3");
+				"  at " + named(tilde) + ":3");
 	}
 
 	@Test
@@ -220,7 +220,7 @@ class UncaughtReportParityTest {
 
 				(check nil)
 				""");
-		assertSameReport(local, "Unhandled condition: must failed", "  at " + local + ":5 in CHECK");
+		assertSameReport(local, "Unhandled condition: must failed", "  at " + named(local) + ":5 in CHECK");
 		writeLibrary();
 		Path loaded = write("use.lisp", """
 				(load "lib/util.lisp")
@@ -231,7 +231,7 @@ class UncaughtReportParityTest {
 
 				(use nil)
 				""");
-		assertSameReport(loaded, "Unhandled condition: with-checked: X is nil", "  at " + loaded + ":4 in USE");
+		assertSameReport(loaded, "Unhandled condition: with-checked: X is nil", "  at " + named(loaded) + ":4 in USE");
 	}
 
 	@Test
@@ -248,7 +248,30 @@ class UncaughtReportParityTest {
 		Report interpreted = interpret(program);
 		assertThat(compileAndRun(program)).isEqualTo(interpreted);
 		assertThat(interpreted.err()).hasSize(2);
-		assertThat(interpreted.err().get(1)).startsWith("  at ").endsWith("lib/util.lisp:5 in LIB-PARSE");
+		assertThat(interpreted.err().get(1)).isEqualTo("  at util.lisp:5 in LIB-PARSE");
+	}
+
+	@Test
+	void aLocationLineNamesAFileByItsSimpleNameNotThePathItWasGiven() throws Exception {
+		// A class names a location line by the file's simple name, as a JDK stack trace
+		// names a class's SourceFile: not the path the compile was given, so two
+		// checkouts compile one class (.kb/source-positions.md Phase 5).
+		Path java = write("Fails.java", """
+				public class Fails {
+				    static void boom() {
+				        throw new RuntimeException("boom");
+				    }
+				}
+				""");
+		Path loads = write("loads-fails.lisp", "(load \"" + java + "\")\n(|Fails.boom()|)\n");
+		assertSameReport(loads, "Unhandled condition: java.lang.RuntimeException: boom",
+				"  at Fails.java:3 in Fails.boom()");
+		Path lisp = write("fails.lisp", """
+				(defun f ()
+				  (error "boom"))
+				(f)
+				""");
+		assertSameReport(lisp, "Unhandled condition: boom", "  at fails.lisp:2 in F");
 	}
 
 	@Test
@@ -264,7 +287,7 @@ class UncaughtReportParityTest {
 
 				(k)
 				""");
-		assertSameReport(handler, "Unhandled condition: handler failed", "  at " + handler + ":4 in K");
+		assertSameReport(handler, "Unhandled condition: handler failed", "  at " + named(handler) + ":4 in K");
 		// sort's predicate runs under %sort-runtime on the JVM backend and a Java
 		// built-in in the interpreter; the two report lines differ (a Java cast failure
 		// against the interpreter's type check), the location does not.
@@ -275,7 +298,7 @@ class UncaughtReportParityTest {
 
 				(print (f (list 1 2 3)))
 				""");
-		assertSameLocation(sort, "  at " + sort + ":3 in F");
+		assertSameLocation(sort, "  at " + named(sort) + ":3 in F");
 	}
 
 	@Test
@@ -290,7 +313,7 @@ class UncaughtReportParityTest {
 
 				(print (area (make-instance 'circle)))
 				""");
-		assertSameReport(program, "Unhandled condition: no area for circle", "  at " + program + ":6 in AREA");
+		assertSameReport(program, "Unhandled condition: no area for circle", "  at " + named(program) + ":6 in AREA");
 	}
 
 	@Test
@@ -303,7 +326,7 @@ class UncaughtReportParityTest {
 				(make-it)
 				(made 3)
 				""");
-		assertSameReport(program, "Unhandled condition: made 3", "  at " + program + ":3 in MADE");
+		assertSameReport(program, "Unhandled condition: made 3", "  at " + named(program) + ":3 in MADE");
 	}
 
 	@Test
@@ -318,7 +341,7 @@ class UncaughtReportParityTest {
 
 				(f)
 				""");
-		assertSameReport(let, "Unhandled condition: in init", "  at " + let + ":4 in F");
+		assertSameReport(let, "Unhandled condition: in init", "  at " + named(let) + ":4 in F");
 		Path key = write("key.lisp", """
 				(defun f (&key (x (error "x is required")))
 				  x)
@@ -328,7 +351,7 @@ class UncaughtReportParityTest {
 
 				(g)
 				""");
-		assertSameReport(key, "Unhandled condition: x is required", "  at " + key + ":1 in F");
+		assertSameReport(key, "Unhandled condition: x is required", "  at " + named(key) + ":1 in F");
 	}
 
 	@Test
@@ -345,17 +368,18 @@ class UncaughtReportParityTest {
 
 				(print (rontolisp:await (a3)))
 				""");
-		assertSameReport(chain, "Unhandled condition: deepest", "  at " + chain + ":2",
-				"  in A1 (async), awaited at " + chain + ":5", "  in A2 (async), awaited at " + chain + ":8",
-				"  in A3 (async), awaited at " + chain + ":10");
+		assertSameReport(chain, "Unhandled condition: deepest", "  at " + named(chain) + ":2",
+				"  in A1 (async), awaited at " + named(chain) + ":5",
+				"  in A2 (async), awaited at " + named(chain) + ":8",
+				"  in A3 (async), awaited at " + named(chain) + ":10");
 		Path lambda = write("async-lambda.lisp", """
 				(defvar *job* (rontolisp:async-lambda ()
 				               (error "lambda job failed")))
 
 				(print (rontolisp:await (funcall *job*)))
 				""");
-		assertSameReport(lambda, "Unhandled condition: lambda job failed", "  at " + lambda + ":2",
-				"  in an async lambda, awaited at " + lambda + ":4");
+		assertSameReport(lambda, "Unhandled condition: lambda job failed", "  at " + named(lambda) + ":2",
+				"  in an async lambda, awaited at " + named(lambda) + ":4");
 	}
 
 	@Test
@@ -371,8 +395,8 @@ class UncaughtReportParityTest {
 				    (error () (print :caught)))
 				  (rontolisp:await f))
 				""");
-		assertSameReport(program, "Unhandled condition: job failed", "  at " + program + ":2",
-				"  in JOB (async), awaited at " + program + ":7");
+		assertSameReport(program, "Unhandled condition: job failed", "  at " + named(program) + ":2",
+				"  in JOB (async), awaited at " + named(program) + ":7");
 	}
 
 	@Test
@@ -391,8 +415,8 @@ class UncaughtReportParityTest {
 				    (error () (print :caught)))
 				  (rontolisp:await f))
 				""");
-		assertSameReport(direct, "Unhandled condition: job failed", "  at " + direct + ":2",
-				"  in JOB (async), awaited at " + direct + ":10");
+		assertSameReport(direct, "Unhandled condition: job failed", "  at " + named(direct) + ":2",
+				"  in JOB (async), awaited at " + named(direct) + ":10");
 		Path relayed = write("direct-then-relay.lisp", """
 				(rontolisp:async-defun job ()
 				  (error "job failed"))
@@ -405,8 +429,9 @@ class UncaughtReportParityTest {
 				    (error () (print :caught)))
 				  (rontolisp:await (relay f)))
 				""");
-		assertSameReport(relayed, "Unhandled condition: job failed", "  at " + relayed + ":2",
-				"  in JOB (async), awaited at " + relayed + ":5", "  in RELAY (async), awaited at " + relayed + ":10");
+		assertSameReport(relayed, "Unhandled condition: job failed", "  at " + named(relayed) + ":2",
+				"  in JOB (async), awaited at " + named(relayed) + ":5",
+				"  in RELAY (async), awaited at " + named(relayed) + ":10");
 	}
 
 	@Test
@@ -427,7 +452,7 @@ class UncaughtReportParityTest {
 				(print (f "s"))
 				""");
 		assertSameReport(inlined, "Unhandled condition: *: The value \"s\" is not of type NUMBER",
-				"  at " + inlined + ":2 in SQ");
+				"  at " + named(inlined) + ":2 in SQ");
 		Path multiline = write("fused-lines.lisp", """
 				(defun f (a b)
 				  (+ (* a 2)
@@ -438,7 +463,7 @@ class UncaughtReportParityTest {
 				(print (f 1 "x"))
 				""");
 		assertSameReport(multiline, "Unhandled condition: *: The value \"x\" is not of type NUMBER",
-				"  at " + multiline + ":3 in F");
+				"  at " + named(multiline) + ":3 in F");
 		// A random draw is the prologue's, not an operation's: a limit _random rejects
 		// still reports the random form.
 		Path random = write("fused-random.lisp", """
@@ -450,7 +475,7 @@ class UncaughtReportParityTest {
 				(draw 0 2 3)
 				""");
 		assertSameReport(random, "Unhandled condition: RANDOM: The value 0 is not of type REAL",
-				"  at " + random + ":3 in DRAW");
+				"  at " + named(random) + ":3 in DRAW");
 	}
 
 	@Test
@@ -472,7 +497,7 @@ class UncaughtReportParityTest {
 
 				(count-down 3)
 				""");
-		assertSameReport(program, "Unhandled condition: bottom", "  at " + program + ":8 in count-down");
+		assertSameReport(program, "Unhandled condition: bottom", "  at " + named(program) + ":8 in count-down");
 		Path starlark = write("starlark.star", """
 				def parse(s):
 				    return int(s)
@@ -486,7 +511,7 @@ class UncaughtReportParityTest {
 				run(["2"])
 				""");
 		assertSameReport(starlark, "Unhandled condition: unknown binary op: int + string",
-				"  at " + starlark + ":6 in run");
+				"  at " + named(starlark) + ":6 in run");
 	}
 
 	@Test
@@ -505,7 +530,7 @@ class UncaughtReportParityTest {
 
 				(print (sum-arr (make-array 3 :element-type 'double-float :initial-element 1d0) 5))
 				""");
-		assertSameLocation(program, "  at " + program + ":5 in SUM-ARR");
+		assertSameLocation(program, "  at " + named(program) + ":5 in SUM-ARR");
 	}
 
 	@Test
@@ -523,7 +548,7 @@ class UncaughtReportParityTest {
 		Path program = write("big.lisp", source.toString());
 		int failingLine = 3 + statements;
 		Report compiled = assertSameReport(program, "Unhandled condition: late: " + (statements * (statements - 1) / 2),
-				"  at " + program + ":" + failingLine + " in BIG");
+				"  at " + named(program) + ":" + failingLine + " in BIG");
 		assertThat(compiled.exitCode()).isEqualTo(1);
 		assertThat(methodNames(compiledClass(program))).anyMatch(name -> name.startsWith("_k$"));
 	}
@@ -537,19 +562,21 @@ class UncaughtReportParityTest {
 				(defgeneric rpt-g (x) (:method ((x integer)) 1))
 				(rpt-g "s")
 				""");
-		assertSameReport(string, "Unhandled condition: No applicable method: RPT-G on STRING", "  at " + string + ":2");
+		assertSameReport(string, "Unhandled condition: No applicable method: RPT-G on STRING",
+				"  at " + named(string) + ":2");
 		Path struct = write("no-applicable-struct.lisp", """
 				(defstruct rpt-st a)
 				(defgeneric rpt-g (x) (:method ((x integer)) 1))
 				(rpt-g (make-rpt-st :a 1))
 				""");
-		assertSameReport(struct, "Unhandled condition: No applicable method: RPT-G on RPT-ST", "  at " + struct + ":3");
+		assertSameReport(struct, "Unhandled condition: No applicable method: RPT-G on RPT-ST",
+				"  at " + named(struct) + ":3");
 		Path slot = write("unbound-slot.lisp", """
 				(defclass rpt-kl () ((a :initarg :a)))
 				(slot-value (make-instance 'rpt-kl) 'a)
 				""");
 		assertSameReport(slot, "Unhandled condition: The slot A is unbound in #<RPT-KL :A #<%UNBOUND%>>",
-				"  at " + slot + ":2");
+				"  at " + named(slot) + ":2");
 	}
 
 	@Test
@@ -601,6 +628,11 @@ class UncaughtReportParityTest {
 		Report compiled = compileAndRun(program);
 		assertThat(interpreted.err().subList(1, interpreted.err().size())).containsExactly(expectedLocationLines);
 		assertThat(compiled.err().subList(1, compiled.err().size())).containsExactly(expectedLocationLines);
+	}
+
+	/** A file as a location line names it: its simple name, not the path it was given. */
+	private static String named(Path file) {
+		return file.getFileName().toString();
 	}
 
 	private Path write(String name, String source) throws Exception {

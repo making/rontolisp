@@ -244,7 +244,7 @@ class RontoLispCliStreamsTest {
 		String[] result = runReporting(program.toString());
 		assertThat(result[0]).isEqualTo("1");
 		assertThat(result[1]).isEqualTo("\"before\"\n");
-		assertThat(result[2].lines()).containsExactly("Unhandled condition: boom: 42", "  at " + program + ":2");
+		assertThat(result[2].lines()).containsExactly("Unhandled condition: boom: 42", "  at " + named(program) + ":2");
 		assertCompiledRunsReport(program, result[2]);
 	}
 
@@ -273,7 +273,7 @@ class RontoLispCliStreamsTest {
 		String[] result = runReporting(program.toString());
 		assertThat(result[0]).isEqualTo("1");
 		assertThat(result[2].lines()).containsExactly("Unhandled condition: parse-integer: junk in string \"x\"",
-				"  at " + program + ":5 in APP::PARSE");
+				"  at " + named(program) + ":5 in APP::PARSE");
 		assertCompiledRunsReport(program, result[2]);
 	}
 
@@ -305,7 +305,7 @@ class RontoLispCliStreamsTest {
 		assertThat(result[0]).isEqualTo("1");
 		assertThat(result[1]).isEqualTo("1");
 		assertThat(result[2].lines()).containsExactly("Unhandled condition: not a number",
-				"  at " + program + ":8 in parse");
+				"  at " + named(program) + ":8 in parse");
 	}
 
 	@Test
@@ -327,7 +327,7 @@ class RontoLispCliStreamsTest {
 		List<String> lines = result[2].lines().toList();
 		assertThat(lines).hasSize(2);
 		assertThat(lines.get(0)).isEqualTo("Unhandled condition: twice: bad argument N");
-		assertThat(lines.get(1)).startsWith("  at ").endsWith("lib.lisp:2 in TWICE");
+		assertThat(lines.get(1)).isEqualTo("  at lib.lisp:2 in TWICE");
 		// A run-time error while the loaded file's top-level forms run: the handler-bind
 		// seam re-raises a condition-less error as a replacement carrying the instance,
 		// and the replacement keeps where the original had been.
@@ -340,7 +340,7 @@ class RontoLispCliStreamsTest {
 		Files.writeString(main, "(print 0)\n(load \"run.lisp\")\n");
 		assertThat(runReporting(main.toString())[2].lines()).containsExactly(
 				"Unhandled condition: The function NO-SUCH-FN is undefined",
-				"  at " + this.tempDir.resolve("run.lisp") + ":2 in G");
+				"  at " + named(this.tempDir.resolve("run.lisp")) + ":2 in G");
 	}
 
 	@Test
@@ -362,9 +362,9 @@ class RontoLispCliStreamsTest {
 				""");
 		String[] result = runReporting(program.toString());
 		assertThat(result[0]).isEqualTo("1");
-		assertThat(result[2].lines()).containsExactly("Unhandled condition: no price for ABC", "  at " + program + ":3",
-				"  in CURRENT-PRICE (async), awaited at " + program + ":7",
-				"  in PORTFOLIO (async), awaited at " + program + ":9");
+		assertThat(result[2].lines()).containsExactly("Unhandled condition: no price for ABC",
+				"  at " + named(program) + ":3", "  in CURRENT-PRICE (async), awaited at " + named(program) + ":7",
+				"  in PORTFOLIO (async), awaited at " + named(program) + ":9");
 		assertCompiledRunsReport(program, result[2]);
 	}
 
@@ -537,7 +537,7 @@ class RontoLispCliStreamsTest {
 		assertThat(file[0]).isEqualTo("1");
 		assertThat(file[1]).isEqualTo("before");
 		assertThat(file[2].lines()).containsExactly("Unhandled condition: The object is not applicable: 3",
-				"  at " + program + ":3");
+				"  at " + named(program) + ":3");
 	}
 
 	@Test
@@ -693,8 +693,9 @@ class RontoLispCliStreamsTest {
 		// The interpreter reads the file when the load runs, so the refusal is a
 		// condition that load signals; the compile path splices the file and refuses it
 		// as a compile error.
-		assertThat(runReporting(program.toString(), "--scheme-standard", "r7rs")[2].trim()).isEqualTo(
-				UncaughtReport.line(message) + System.lineSeparator() + UncaughtReport.AT_PREFIX + program + ":1");
+		assertThat(runReporting(program.toString(), "--scheme-standard", "r7rs")[2].trim())
+			.isEqualTo(UncaughtReport.line(message) + System.lineSeparator() + UncaughtReport.AT_PREFIX + named(program)
+					+ ":1");
 		assertThat(runReporting(program.toString(), "--scheme-standard", "r7rs", "-o",
 				this.tempDir.resolve("Mixed.class").toString())[2]
 			.trim()).isEqualTo("error: " + message);
@@ -1040,7 +1041,7 @@ class RontoLispCliStreamsTest {
 		assertThat(result[0]).isEqualTo("1");
 		assertThat(result[1]).isEmpty();
 		assertThat(result[2].lines()).containsExactly("Unhandled condition: bad thing: sym \"str\" 42 (1 #f)",
-				"  at " + program + ":1 in f");
+				"  at " + named(program) + ":1 in f");
 	}
 
 	@Test
@@ -1185,7 +1186,7 @@ class RontoLispCliStreamsTest {
 				""");
 		assertThat(runReporting(file.toString())[2].lines()).containsExactly(
 				UncaughtReport.line("The function REPORT-NOCL::CAR is undefined"),
-				UncaughtReport.AT_PREFIX + file + ":3", "  (use CL:CAR)");
+				UncaughtReport.AT_PREFIX + named(file) + ":3", "  (use CL:CAR)");
 		// The REPL's, and an unbound variable's.
 		String[] session = runSession(false, "(in-package :rontolisp)\ncadr\n(cl:princ 1)\n");
 		assertThat(session[2].lines()).contains("Error: The variable RONTOLISP::CADR is unbound", "  (use CL:CADR)");
@@ -1328,6 +1329,11 @@ class RontoLispCliStreamsTest {
 		}
 		throw new AssertionError(
 				"no depth up to " + DEEP_PROGRAM_MAX_DEPTH + " overflowed a " + LAUNCHER_STACK_BYTES + "-byte stack");
+	}
+
+	/** A file as a location line names it: its simple name, not the path it was given. */
+	private static String named(Path file) {
+		return file.getFileName().toString();
 	}
 
 }

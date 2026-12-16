@@ -323,17 +323,22 @@ final class WasmUncaughtLocations {
 			return this.files.size() > 1;
 		}
 
-		/** The file's id, 0 when the table is sealed or full without it. */
+		/**
+		 * The file's id, 0 when the table is sealed or full without it. The table names
+		 * the file by its simple name, as the interpreter's location lines do
+		 * ({@link UncaughtReport#fileName}).
+		 */
 		int fileId(String file) {
-			Integer id = this.fileIds.get(file);
+			String name = UncaughtReport.fileName(file);
+			Integer id = this.fileIds.get(name);
 			if (id != null) {
 				return id;
 			}
 			if (this.sealed || this.files.size() >= MAX_FILES) {
 				return 0;
 			}
-			this.fileIds.put(file, this.files.size());
-			this.files.add(file);
+			this.fileIds.put(name, this.files.size());
+			this.files.add(name);
 			return this.files.size() - 1;
 		}
 

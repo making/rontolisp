@@ -200,7 +200,8 @@ their modules and class loaders. A stack overflow is no `StackOverflowError` a p
 writes but the frames: `Exception in thread "main"` and the exception's `toString()`, then
 the exceptions it suppressed and its causes, and the program exits with the status 1. One
 line stands for the frames, after the causes: the file and the line of the statement the
-exception was raised in, and the method that statement is written in. The interpreter and
+exception was raised in, and the method that statement is written in. The file is named
+by its simple name, as a JDK stack trace names a class's source file. The interpreter and
 a JVM output write it; a `.wasm` output writes it when compiled with
 [`--report-locations`](../compiling/wasm.md#uncaught-condition-locations---report-locations).
 `printStackTrace()` writes the same lines but that one, to standard error or to the

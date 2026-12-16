@@ -152,14 +152,18 @@ class RontoLispCliTest {
 	/** The library the jar tests below compile: an export of each interesting shape. */
 	private Path kernelsLibrary() throws Exception {
 		Path program = this.tempDir.resolve("kernels.lisp");
-		Files.writeString(program, """
+		Files.writeString(program, kernelsLibrarySource());
+		return program;
+	}
+
+	private static String kernelsLibrarySource() {
+		return """
 				(defvar *scale* 2.0)
 				(defun scaled-sum (a b) (* *scale* (+ a b)))
 				(defun norm2 (x) (sqrt (vec:dot x x)))
 				(rontolisp:jvm-export 'scaled-sum :params '(:float :float) :returns :float)
 				(rontolisp:jvm-export 'norm2 :params '(:float-vector) :returns :float)
-				""");
-		return program;
+				""";
 	}
 
 	/**
@@ -527,17 +531,42 @@ class RontoLispCliTest {
 	}
 
 	@Test
-	void twoCompilesOfOneProgramProduceByteIdenticalJars() throws Exception {
+	void twoCheckoutsCompilingOneProgramProduceByteIdenticalClassesAndJars() throws Exception {
 		// The jar is emitted output like every other artifact: one fixed entry timestamp
-		// and a fixed entry order (.kb/emitted-output-determinism.md).
-		Path program = kernelsLibrary();
-		Path first = this.tempDir.resolve("a.jar");
-		Path second = this.tempDir.resolve("b.jar");
-		for (Path jar : List.of(first, second)) {
+		// and a fixed entry order (.kb/emitted-output-determinism.md). And a class names
+		// its source only by its simple name, so the directory a compile was given does
+		// not reach its bytes (.kb/source-positions.md Phase 5).
+		String source = kernelsLibrarySource();
+		String java = """
+				public class Fails {
+				    public static void main(String[] args) {
+				        throw new RuntimeException("boom");
+				    }
+				}
+				""";
+		List<byte[]> classes = new ArrayList<>();
+		List<byte[]> jars = new ArrayList<>();
+		List<byte[]> javaClasses = new ArrayList<>();
+		for (String checkout : List.of("checkout-a", "checkout-b")) {
+			Path dir = Files.createDirectories(this.tempDir.resolve(checkout));
+			Path program = dir.resolve("kernels.lisp");
+			Files.writeString(program, source);
+			Path classFile = dir.resolve("classes/com/acme/Kernels.class");
+			runCli("", program.toString(), "-o", classFile.toString(), "--class-name", "com.acme.Kernels", "--no-main");
+			classes.add(Files.readAllBytes(classFile));
+			Path jar = dir.resolve("kernels.jar");
 			runCli("", program.toString(), "-o", jar.toString(), "--class-name", "com.acme.Kernels",
 					"--maven-coordinates", "com.acme:kernels:1.0.0", "--no-main");
+			jars.add(Files.readAllBytes(jar));
+			Path javaProgram = dir.resolve("Fails.java");
+			Files.writeString(javaProgram, java);
+			Path javaClass = dir.resolve("out/Fails.class");
+			runCli("", javaProgram.toString(), "-o", javaClass.toString());
+			javaClasses.add(Files.readAllBytes(javaClass));
 		}
-		assertThat(Files.readAllBytes(first)).isEqualTo(Files.readAllBytes(second));
+		assertThat(classes.get(0)).isEqualTo(classes.get(1));
+		assertThat(jars.get(0)).isEqualTo(jars.get(1));
+		assertThat(javaClasses.get(0)).isEqualTo(javaClasses.get(1));
 	}
 
 	/** The serving program the war tests below compile. */

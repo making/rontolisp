@@ -52,7 +52,7 @@ class WasmReportLocationsTest {
 				(run)
 				""");
 		List<String> expected = List.of("Unhandled condition: parse-integer: junk in string \"x\"",
-				"  at " + program + ":5 in APP::PARSE");
+				"  at " + named(program) + ":5 in APP::PARSE");
 		assertThat(interpreterReport(program)).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=line")).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=line", "--component")).isEqualTo(expected);
@@ -70,9 +70,10 @@ class WasmReportLocationsTest {
 				(print (ignore-errors (funcall #'(setf rpt-w) 0 0)))
 				(funcall #'(setf rpt-w) 1 2)
 				""");
-		assertSameLines(program, "Unhandled condition: cannot store 1", "  at " + program + ":3 in (SETF RPT-W)");
+		assertSameLines(program, "Unhandled condition: cannot store 1",
+				"  at " + named(program) + ":3 in (SETF RPT-W)");
 		List<String> expected = List.of("Unhandled condition: cannot store 1",
-				"  at " + program + ":1 in (SETF RPT-W)");
+				"  at " + named(program) + ":1 in (SETF RPT-W)");
 		assertThat(wasmReport(program, "--report-locations=function")).isEqualTo(expected);
 	}
 
@@ -104,7 +105,7 @@ class WasmReportLocationsTest {
 				(parse "x")
 				""");
 		List<String> expected = List.of("Unhandled condition: parse-integer: junk in string \"x\"",
-				"  at " + program + ":1 in PARSE");
+				"  at " + named(program) + ":1 in PARSE");
 		assertThat(wasmReport(program, "--report-locations=function")).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=function", "--component")).isEqualTo(expected);
 	}
@@ -126,9 +127,9 @@ class WasmReportLocationsTest {
 
 				(print (rontolisp:await (portfolio)))
 				""");
-		List<String> expected = List.of("Unhandled condition: no price for ABC", "  at " + program + ":4",
-				"  in CURRENT-PRICE (async), awaited at " + program + ":8",
-				"  in PORTFOLIO (async), awaited at " + program + ":10");
+		List<String> expected = List.of("Unhandled condition: no price for ABC", "  at " + named(program) + ":4",
+				"  in CURRENT-PRICE (async), awaited at " + named(program) + ":8",
+				"  in PORTFOLIO (async), awaited at " + named(program) + ":10");
 		assertThat(interpreterReport(program)).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=line")).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=line", "--component")).isEqualTo(expected);
@@ -151,8 +152,8 @@ class WasmReportLocationsTest {
 				  (rontolisp:await f))
 				""");
 		assertThat(wasmReport(direct, "--report-locations=line", "--component"))
-			.isEqualTo(List.of("Unhandled condition: job failed", "  at " + direct + ":2",
-					"  in JOB (async), awaited at " + direct + ":10"))
+			.isEqualTo(List.of("Unhandled condition: job failed", "  at " + named(direct) + ":2",
+					"  in JOB (async), awaited at " + named(direct) + ":10"))
 			.isEqualTo(interpreterReport(direct))
 			.isEqualTo(wasmReport(direct, "--report-locations=line"));
 		Path relayed = write("direct-then-relay.lisp", """
@@ -171,9 +172,9 @@ class WasmReportLocationsTest {
 				  (rontolisp:await (relay f)))
 				""");
 		assertThat(wasmReport(relayed, "--report-locations=line", "--component"))
-			.isEqualTo(List.of("Unhandled condition: job failed", "  at " + relayed + ":3",
-					"  in JOB (async), awaited at " + relayed + ":6",
-					"  in RELAY (async), awaited at " + relayed + ":13"))
+			.isEqualTo(List.of("Unhandled condition: job failed", "  at " + named(relayed) + ":3",
+					"  in JOB (async), awaited at " + named(relayed) + ":6",
+					"  in RELAY (async), awaited at " + named(relayed) + ":13"))
 			.isEqualTo(interpreterReport(relayed));
 	}
 
@@ -200,7 +201,7 @@ class WasmReportLocationsTest {
 				  (raise 'oops))
 				(run)
 				""");
-		List<String> expected = List.of("Unhandled condition: not a number", "  at " + program + ":8 in parse");
+		List<String> expected = List.of("Unhandled condition: not a number", "  at " + named(program) + ":8 in parse");
 		assertThat(interpreterReport(program)).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=line")).isEqualTo(expected);
 		Path starlark = write("app.star", """
@@ -216,7 +217,7 @@ class WasmReportLocationsTest {
 				run(["2"])
 				""");
 		List<String> located = List.of("Unhandled condition: unknown binary op: int + string",
-				"  at " + starlark + ":6 in run");
+				"  at " + named(starlark) + ":6 in run");
 		assertThat(interpreterReport(starlark)).isEqualTo(located);
 		assertThat(wasmReport(starlark, "--report-locations=line")).isEqualTo(located);
 		assertThat(wasmReport(starlark, "--report-locations=line", "--component")).isEqualTo(located);
@@ -240,7 +241,7 @@ class WasmReportLocationsTest {
 				(print (ignore-errors (area '(1))))
 				(area '(1 2))
 				""");
-		List<String> expected = List.of("Unhandled condition: no area for 3", "  at " + program + ":5 in AREA");
+		List<String> expected = List.of("Unhandled condition: no area for 3", "  at " + named(program) + ":5 in AREA");
 		assertThat(interpreterReport(program)).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=line")).isEqualTo(expected);
 	}
@@ -263,7 +264,8 @@ class WasmReportLocationsTest {
 				(print (ignore-errors (error "caught")))
 				(main)
 				""");
-		List<String> expected = List.of("Unhandled condition: callback failed", "  at " + program + ":6 in MAIN");
+		List<String> expected = List.of("Unhandled condition: callback failed",
+				"  at " + named(program) + ":6 in MAIN");
 		assertThat(interpreterReport(program)).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=line")).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=line", "--component")).isEqualTo(expected);
@@ -281,7 +283,7 @@ class WasmReportLocationsTest {
 				(make-it)
 				(made 3)
 				""");
-		List<String> expected = List.of("Unhandled condition: made 3", "  at " + program + ":3 in MADE");
+		List<String> expected = List.of("Unhandled condition: made 3", "  at " + named(program) + ":3 in MADE");
 		assertThat(interpreterReport(program)).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=line")).isEqualTo(expected);
 	}
@@ -300,7 +302,7 @@ class WasmReportLocationsTest {
 				(print (handler-case (deep 0) (error () :caught)))
 				(error "later")
 				""");
-		List<String> expected = List.of("Unhandled condition: later", "  at " + program + ":7");
+		List<String> expected = List.of("Unhandled condition: later", "  at " + named(program) + ":7");
 		assertThat(interpreterReport(program)).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=line")).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=function")).isEqualTo(expected);
@@ -329,7 +331,7 @@ class WasmReportLocationsTest {
 			assertThat(run.stdout()).as(granularity).isEqualTo("NIL\n1000000\n:WALKED\n");
 			assertThat(report(run.stderr())).as(granularity)
 				.containsExactly("Unhandled condition: fails with 42",
-						"  at " + program + ":" + (granularity.equals("line") ? 9 : 8) + " in FAILS");
+						"  at " + named(program) + ":" + (granularity.equals("line") ? 9 : 8) + " in FAILS");
 		}
 	}
 
@@ -350,7 +352,7 @@ class WasmReportLocationsTest {
 				(print (ignore-errors (also "b")))
 				(use "a")
 				""");
-		List<String> expected = List.of("Unhandled condition: not a number: a", "  at " + program + ":5 in USE");
+		List<String> expected = List.of("Unhandled condition: not a number: a", "  at " + named(program) + ":5 in USE");
 		assertThat(interpreterReport(program)).isEqualTo(expected);
 		assertThat(wasmReport(program, "--report-locations=line")).isEqualTo(expected);
 	}
@@ -381,9 +383,9 @@ class WasmReportLocationsTest {
 				(run #'parse-integer "x")
 				""");
 		assertSameLines(funcall, "Unhandled condition: parse-integer: junk in string \"x\"",
-				"  at " + funcall + ":2 in RUN");
+				"  at " + named(funcall) + ":2 in RUN");
 		assertSameLines(apply, "Unhandled condition: parse-integer: junk in string \"x\"",
-				"  at " + apply + ":3 in RUN");
+				"  at " + named(apply) + ":3 in RUN");
 		assertThat(compileAndRun(apply, "--report-locations=line").stdout()).isEqualTo("NIL\n100000\n");
 	}
 
@@ -420,10 +422,10 @@ class WasmReportLocationsTest {
 				(print (ignore-errors nil))
 				(k)
 				""");
-		assertSameLines(lambda, "Unhandled condition: handler failed", "  at " + lambda + ":4 in K");
-		assertSameLines(named, "Unhandled condition: handler failed", "  at " + named + ":3 in H");
+		assertSameLines(lambda, "Unhandled condition: handler failed", "  at " + named(lambda) + ":4 in K");
+		assertSameLines(named, "Unhandled condition: handler failed", "  at " + named(named) + ":3 in H");
 		assertSameLines(declined, "Unhandled condition: parse-integer: junk in string \"x\"",
-				"  at " + declined + ":3 in K");
+				"  at " + named(declined) + ":3 in K");
 	}
 
 	@Test
@@ -459,9 +461,9 @@ class WasmReportLocationsTest {
 				(f "zz")
 				""");
 		String report = "Unhandled condition: parse-integer: junk in string \"zz\"";
-		assertSameLines(cleanup, report, "  at " + cleanup + ":3 in F");
-		assertSameLines(special, report, "  at " + special + ":4 in F");
-		assertSameLines(unmatched, report, "  at " + unmatched + ":3 in F");
+		assertSameLines(cleanup, report, "  at " + named(cleanup) + ":3 in F");
+		assertSameLines(special, report, "  at " + named(special) + ":4 in F");
+		assertSameLines(unmatched, report, "  at " + named(unmatched) + ":3 in F");
 	}
 
 	@Test
@@ -501,13 +503,13 @@ class WasmReportLocationsTest {
 				(print (f "s"))
 				""");
 		String report = "Unhandled condition: *: The value \"x\" is not of type NUMBER";
-		assertSameLines(lines, report, "  at " + lines + ":3 in F");
+		assertSameLines(lines, report, "  at " + named(lines) + ":3 in F");
 		assertSameLines(step, "Unhandled condition: +: The value \"x\" is not of type NUMBER",
-				"  at " + step + ":5 in F");
+				"  at " + named(step) + ":5 in F");
 		assertSameLines(inlined, "Unhandled condition: *: The value \"s\" is not of type NUMBER",
-				"  at " + inlined + ":2 in SQ");
+				"  at " + named(inlined) + ":2 in SQ");
 		assertThat(wasmReport(inlined, "--report-locations=function")).containsExactly(
-				"Unhandled condition: *: The value \"s\" is not of type NUMBER", "  at " + inlined + ":1 in SQ");
+				"Unhandled condition: *: The value \"s\" is not of type NUMBER", "  at " + named(inlined) + ":1 in SQ");
 	}
 
 	@Test
@@ -539,13 +541,13 @@ class WasmReportLocationsTest {
 				(print (rontolisp:await (rontolisp:catch (job 5) (lambda (e) (format nil "handled ~a" e)))))
 				(rontolisp:await (rontolisp:then (job 7) (lambda (v) v)))
 				""");
-		assertSameLines(between, "Unhandled condition: job failed", "  at " + between + ":2",
-				"  in JOB (async), awaited at " + between + ":6");
+		assertSameLines(between, "Unhandled condition: job failed", "  at " + named(between) + ":2",
+				"  in JOB (async), awaited at " + named(between) + ":6");
 		assertThat(compileAndRun(between, "--report-locations=line").stdout()).isEqualTo("NIL\n:BETWEEN\n");
-		assertSameLines(tail, "Unhandled condition: helper 1", "  at " + tail + ":2 in HELPER",
-				"  in JOB (async), awaited at " + tail + ":5");
-		assertSameLines(then, "Unhandled condition: too big 7", "  at " + then + ":2", "  in JOB (async)",
-				"  in an async lambda, awaited at " + then + ":5");
+		assertSameLines(tail, "Unhandled condition: helper 1", "  at " + named(tail) + ":2 in HELPER",
+				"  in JOB (async), awaited at " + named(tail) + ":5");
+		assertSameLines(then, "Unhandled condition: too big 7", "  at " + named(then) + ":2", "  in JOB (async)",
+				"  in an async lambda, awaited at " + named(then) + ":5");
 		assertThat(compileAndRun(then, "--report-locations=line").stdout()).isEqualTo("NIL\n\"handled too big 5\"\n");
 	}
 
@@ -561,12 +563,12 @@ class WasmReportLocationsTest {
 				(print (parse "x"))
 				""");
 		List<String> expected = List.of("Unhandled condition: parse-integer: junk in string \"x\"",
-				"  at " + program + ":2 in PARSE");
+				"  at " + named(program) + ":2 in PARSE");
 		assertThat(interpreterReport(program)).isEqualTo(expected);
 		assertThat(wasmReport(program)).isEmpty();
 		for (String granularity : List.of("line", "function")) {
 			List<String> located = granularity.equals("line") ? expected
-					: List.of(expected.get(0), "  at " + program + ":1 in PARSE");
+					: List.of(expected.get(0), "  at " + named(program) + ":1 in PARSE");
 			assertThat(wasmReport(program, "--report-locations=" + granularity)).as(granularity).isEqualTo(located);
 			assertThat(wasmReport(program, "--report-locations=" + granularity, "--component")).as(granularity)
 				.isEqualTo(located);
@@ -660,7 +662,7 @@ class WasmReportLocationsTest {
 			.start();
 		assertThat(process.waitFor(120, TimeUnit.SECONDS)).isTrue();
 		assertThat(report(Files.readString(err))).containsExactly("Unhandled condition: too big: 200",
-				"  at " + program + ":33 in TWICE");
+				"  at " + named(program) + ":33 in TWICE");
 	}
 
 	@Test
@@ -689,6 +691,11 @@ class WasmReportLocationsTest {
 		assertThat(wasmReport(program, "--report-locations=line")).as("Preview 1").containsExactly(expected);
 		assertThat(wasmReport(program, "--report-locations=line", "--component")).as("--component")
 			.containsExactly(expected);
+	}
+
+	/** A file as a location line names it: its simple name, not the path it was given. */
+	private static String named(Path file) {
+		return file.getFileName().toString();
 	}
 
 	private Path write(String name, String source) throws IOException {
