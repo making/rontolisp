@@ -2481,7 +2481,11 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   class): tests a backend's `br_table` by the place would cut, not a text.
 - **Left on the Spring Boot Worker** (2026-12-14): 6,272 kind tests as `or` chains of `if`s,
   some 15 B each (94 KB), 4,821 of them in `%class-generic%placed%2`; and a table compiles
-  whole at its first call ([[startup-image]], "The first request").
+  whole at its first call ([[startup-image]], "The first request"). Counted again 2026-12-16
+  off the IR of the 7,190,915 tree: 7,500 kind tests in the tables' functions, some 100 KB at
+  13 B each; a `br_table` over each function's range of places, estimated at 2 B a place and
+  5 B an arm and taken only where smaller, some 90 KB -- the places a function tests are
+  spread over the 7,430 (`%class-method`'s 698 over 1-7,296), so not built.
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (the segments, a text of names and of records, a table's arms by a text, a JDK class's
   line of annotations) and

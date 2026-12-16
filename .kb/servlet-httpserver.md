@@ -1099,6 +1099,12 @@ observed).
     answered as before. Deployed so, by `mvn package` (2026-12-16, wrangler 4.173.1:
     7,028.24 KiB, gzip 2,427.63 KiB): `/` 200, `/nope` 404, `GET /greeting/Spring` and the
     JSON `POST /greeting` answered from the public address.
+    With the class-based AOP proxies read from the AOT output
+    ([java-frontend.md](java-frontend.md)): 7,201,562 / 2,453,306. Then, by a lookup by a
+    name of such a class in the tables' last arm ([java-frontend.md](java-frontend.md), the
+    same passage): 7,190,622 / 2,450,202; by a read of a field of a structure no run makes as
+    null ([startup-image.md](startup-image.md), "A read or a write of a field of one"):
+    7,178,073 / 2,444,239, the twelve answers the same.
   - **Start**: the Worker's first request under node 24 505-521 ms (without its image
     2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
     0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`
