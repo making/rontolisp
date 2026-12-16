@@ -728,6 +728,29 @@ reach, never a build -- a run entering one traps).
   call `intern`). An entry opened reaches `main` or `createBean`, so its count moves by tens
   with which values pass a limit: only the count with none opened, and an entry's equal to
   it, say anything.
+- **What keeps the AOP proxy factories reached where no bean is proxied** (2026-12-17,
+  `spring-boot-webmvc`'s Worker by `mvn package`, 7,178,073 / 2,444,251 B, 46,434 functions
+  reached). `Class.isSynthetic()` and `isSealed()` taken out (a measurement build: calls of
+  them the `NoSuchMethodError` stub): 7,162,282 / 2,440,621, 97 functions fewer -- the CGLIB
+  branch of `DefaultAopProxyFactory.createAopProxy` (`ObjenesisCglibAopProxy`, `CglibAopProxy`'s
+  callbacks, `SpringObjenesis` and its instantiators, `PlatformDescription`). Two callers reach
+  `ProxyFactory.getProxy(ClassLoader)`, and held by hand (`.fold.held`) only both free it:
+  `AbstractAutoProxyCreator.createProxy` and `ContextAnnotationAutowireCandidateResolver.
+  buildLazyResolutionProxy(..,boolean)` 7,162,143 / 2,438,973 (219 fewer), the first alone
+  -1,151 B (25), the second alone -590 B (12). Neither is a decision the walk can make:
+  - `findEligibleAdvisors` is walked for any instance of the three creator classes (the
+    reflective constructor of any class makes them), and `findAdvisorBeans` of the heap's
+    helper, whose `cachedAdvisorBeanNames` is the start-up's empty array, answers any
+    `ArrayList` (whose `isEmpty()` is `{nil, t}`): `length` of a heap array is any number,
+    so the loop adding each advisor is walked.
+  - `isLazy` is walked for nil and descriptors of seven classes, most handed out, and
+    answers `{nil, t}`; a `Lazy` can be made (`@Lazy` on `WebMvcConfigurationSupport.
+    mvcPreFlightRequestHandler` and on Boot's task executor bean, and `Lazy`'s annotation
+    proxy class).
+  With the six entries of the table above held: 6,642,801 / 2,263,407, 39,643 reached, both
+  callers still reached (`createBean` from `DispatcherServlet.createDefaultStrategy`, the same
+  two answers); with both callers held too: 6,623,410 / 2,256,294 (-19,391 / -7,113, 220
+  functions).
 - **Why every iteration of a `LinkedHashMap` answers handed out** (2026-12-15). `%hash`,
   `%equals` and `%string` are walked for more receivers than one function keeps apart (124,
   123 and 162 of 64), so `LinkedHashMap$Order` is walked for its class. That `any Order`
