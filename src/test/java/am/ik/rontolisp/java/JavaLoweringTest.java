@@ -2772,9 +2772,13 @@ class JavaLoweringTest {
 						    static final class A implements Link { public Link next() { return new B(); } }
 						    static final class B implements Link { public Link next() { return new C(); } }
 						    static final class C implements Link { public Link next() { return new D(); } }
-						    static final class D implements Link { public Link next() { return null; } }
+						    static final class D implements Link {
+						        public Link next() {
+						            return java.time.format.DateTimeFormatter.ISO_INSTANT == null ? this : null;
+						        }
+						    }
 						    public static int links() {
-						        int n = 0;
+						        int n = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE.hashCode() > 0 ? 0 : 1;
 						        for (Link at = new A(); at != null; at = at.next()) { n++; }
 						        return n;
 						    }
@@ -2899,7 +2903,10 @@ class JavaLoweringTest {
 		// what the program reaches is found in one pass, which the next confirms: the
 		// body each class implements a call over its interface with, the class made by
 		// the body before it; a lookup by the names a method's parameters give, which its
-		// callers pass on, the last a constant's -- each a pass of its own otherwise
+		// callers pass on, the last a constant's; a body lowered before its question was
+		// answered otherwise (the formatter's initialization making its ISO_INSTANT once
+		// the last class reads it); what the report of what nothing caught reaches --
+		// each a pass of its own otherwise
 		String chained = """
 				package app;
 				public class Main { public static void main(String[] a) throws Exception {

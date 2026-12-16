@@ -1086,7 +1086,10 @@ observed).
   component's alike. Parsing is 3 s (5,798 files). With the lowering in three passes and the
   member table cut by its nodes (2026-12-15): 8:18 min, 6.1 GB; the Worker's front end 51 s,
   its backend one attempt of 90 s ([java-frontend.md](java-frontend.md), "The lowering's
-  passes").
+  passes"). In two passes (2026-12-16): 8:10 min, 5.3 GB, at loads where the three passes took
+  8:04 and 9:03 min; per execution, the Worker's: the front end 49 s, the expansion 103 (the
+  start-up image 74), the backend 79; the component's: the front end 104 (its resumable rewrite
+  46, two analyses of the program), the expansion 34, the backend 108.
   - **Trap: `process-aot` writes every file again on every build, each byte for byte as it
     was** (69 of the 72 files of `target/classes`, the 50 sources). By their times a build
     that changed nothing compiled both modules again; `WasmProgram` compares a digest of

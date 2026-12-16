@@ -894,6 +894,19 @@ final class JavaClasses {
 		this.version++;
 	}
 
+	/**
+	 * How many times the supertypes of a class the table holds changed, or a class was
+	 * taken out of it, while no class's supertypes are left to read ({@code -1} where
+	 * one's are): what the lowering knows of the classes under each, it walks again where
+	 * this changed.
+	 */
+	private int hierarchy;
+
+	int hierarchy() {
+		// a class whose supertypes are not read yet has them read later: no count holds
+		return this.supertypesUnread.isEmpty() ? this.hierarchy : -1;
+	}
+
 	Unit unit(JavaClass declaration) {
 		Unit unit = this.units.get(declaration);
 		if (unit == null) {
@@ -957,6 +970,7 @@ final class JavaClasses {
 			return;
 		}
 		declaration.interfaces.add(implemented);
+		this.hierarchy++;
 		if (!implemented.typeParameters.isEmpty()) {
 			declaration.parameterized.put(implemented, new ClassType(implemented, List.of(enumeration
 					? new Variable(declaration.typeParameters.get(0)) : new ClassType(declaration, List.of()))));
@@ -5605,6 +5619,7 @@ final class JavaClasses {
 
 	/** Takes one class out of the table and out of what the program was found to hold. */
 	private void withdrawn(JavaClass declared, LispReadException reason) {
+		this.hierarchy++;
 		this.classes.remove(declared.name);
 		this.lispNames.remove(declared.lispName(), declared);
 		declared.absent = reason;
