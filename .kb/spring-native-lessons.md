@@ -44,6 +44,20 @@ compile's time on the served corpus -- the difference is recorded in the topic's
   it where the program runs). The Worker (`-Drontolisp.startup-image=true`)
   8,356,412 / 3,007,324. Compile, this machine at load 4-8: `mvn package` 5:56 min, 6.4 GB; the
   Worker 5:44, 5.8 GB; the JVM jar 9:06, 13.8 GB; the interpreter's start and three answers 2:25.
+- **`@ImportRuntimeHints`' registrar kept only by the annotation's class value (2026-12-17, o48)**:
+  Spring's `AttributeMethods.canLoad` invokes `ImportRuntimeHints.value()` through `Method.invoke`;
+  the generated annotation instance's `value()` is lowered, its class literal loads
+  `GreeterRuntimeHints` as a whole program class (all members, reflected too), and
+  `registerHints` pulls Spring's aot hint API. A program class named only by an annotation
+  element's class literal (no other code of the program names it: `JavaClass.annotationValueOnly`,
+  `JavaClasses.annotationValueLiteral`/`used`) is lowered as partial: its class object is kept
+  for the annotation's value, its members are not lowered or reflected unless other code names
+  it. Component (raw / gzip -9): baseline 27,086,899 / 5,357,497; `registerHints` body empty
+  27,082,696 / 5,356,850 (-4,203 / -647); annotation removed 27,076,083 / 5,355,856
+  (-10,816 / -1,641); after 27,077,554 / 5,356,374 (-9,345 / -1,123: the registrar's members
+  and hint API gone; 1,471 / 518 of the annotation removed difference is the annotation's
+  instance and the registrar's class object). Pinned by `JavaLoweringTest`
+  `aProgramOfSeveralFilesIsReadFromItsSourceTree`, `doc/*/java/deviations.md`.
 - **Sizes, the registrars against the JSON that replaced them** (one compiler, raw / gzip -9):
 
   | output | registrar | JSON |

@@ -3153,7 +3153,8 @@ class JavaLoweringTest {
 				"package c; public interface Base { Holder held(); }", "c/Holder.java",
 				"package c; public class Holder implements Chrono<Impl> { }", "c/Impl.java",
 				"package c; public class Impl implements Base { public Holder held() { return null; } }", "c/Bad.java",
-				"package c; public class Bad implements Chrono<String> { }");
+				"package c; public class Bad implements Chrono<String> { }", "app/Hinted.java",
+				"package app; class Hinted { static String kept() { return \"kept\"; } }");
 		JavaFiles files = new JavaFiles() {
 			@Override
 			public JavaFiles.@Nullable Source find(String from, String path) {
@@ -3184,6 +3185,28 @@ class JavaLoweringTest {
 				""", "app/Main.java", files).stream().map(LispVal::print).toList())
 			.contains("(DEFUN |app.Helper.twice(int)| (|x|) (DECLARE (TYPE (SIGNED-BYTE 32) |x|)) (%MASK-SIGNED-FIELD "
 					+ "32 (* 2 |x|)))", "(DEFUN |p.U.yes()| NIL 1)");
+		// a class named only by an annotation element's class literal, which nothing of
+		// the program instantiates: the annotation keeps its class object, not its
+		// members
+		List<String> annotated = Java.read("""
+				package app;
+				import java.lang.annotation.*;
+				@Retention(RetentionPolicy.RUNTIME) @interface Mark { Class<?> value(); }
+				@Mark(Hinted.class)
+				public class Main { public static void main(String[] a) {
+				    IO.println(Main.class.getAnnotation(Mark.class).value().getName()); } }
+				""", "app/Main.java", files).stream().map(LispVal::print).toList();
+		assertThat(String.join("\n", annotated)).doesNotContain("app.Hinted.kept");
+		assertThat(annotated).anyMatch(form -> form.contains("app.Hinted"));
+		assertThat(Java.read("""
+				package app;
+				import java.lang.annotation.*;
+				@Retention(RetentionPolicy.RUNTIME) @interface Mark { Class<?> value(); }
+				@Mark(Hinted.class)
+				public class Main { public static void main(String[] a) {
+				    IO.println(Hinted.kept() + Main.class.getAnnotation(Mark.class).value().getName()); } }
+				""", "app/Main.java", files).stream().map(LispVal::print).toList())
+			.anyMatch(form -> form.startsWith("(DEFUN |app.Hinted.kept()|"));
 		String[][] errors = {
 				{ "x/Main.java", "package app; class Main { }",
 						"x/Main.java:1:1: end of path to source file does not match its package name app" },

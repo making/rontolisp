@@ -638,7 +638,9 @@ other class: not of a class object it holds only as the type of a member reflect
 of `Class` and the classes of `java.lang.reflect` that no reachability metadata names (an entry
 of the type alone has one answer its members, as `native-image` answers a type it registers),
 nor of a class of a library on the source path that no reachability metadata declares, nor of a
-class of the subset's own under a JDK's package (a `List.of(..)`'s). Such a class answers as
+class of the subset's own under a JDK's package (a `List.of(..)`'s), nor of a class of the program
+that no code of the program names except as an annotation element's class literal (the annotation
+answers its class object). Such a class answers as
 `native-image` answers a type no metadata registers, where a JDK lists and finds its members. It
 declares none: `getDeclaredMethods`, `getDeclaredFields`, `getDeclaredConstructors` and
 `getDeclaredClasses` are empty, and a lookup by a name and types is `NoSuchMethodException` or

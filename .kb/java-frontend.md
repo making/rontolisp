@@ -2904,6 +2904,15 @@ and the annotations of members" above.
   attribute check (`RequestMethod[]` expected) refused it. Pinned by `Route` in the
   `a-class-is-a-value` case of `java-spec.yaml` (JDK + four backends); a program asking no array
   class records nothing, so its output is unchanged.
+- **A class named only by an annotation element's class literal**
+  (`JavaClass.annotationValueOnly`, `JavaClasses.annotationValueLiteral`/`used`,
+  `JavaLowering.classLiteral`): a class literal in generated annotation source (not
+  `annotationType()`) loads a program class with its class object alone, lowered as partial;
+  other code of the program naming the class (type resolution, `classNamed`) clears it and
+  the next pass lowers it whole. Its members answer none unless so lowered. Measured
+  (`spring-native-lessons.md`, 2026-12-17): an `@ImportRuntimeHints(Foo.class)` registrar's
+  members and the hint API its `registerHints` calls leave the module. Pinned by
+  `JavaLoweringTest` `aProgramOfSeveralFilesIsReadFromItsSourceTree`.
 - **A class by a computed name: the classes an index lists** (`%class-named`; else
   `ClassNotFoundException`, but see "Reflection from reachability metadata"): a compiled program
   has no class file to look in, so it finds by name what it was told to look for -- the index
