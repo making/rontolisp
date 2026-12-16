@@ -887,23 +887,23 @@ once the table of the names each class declares had left them (`.kb/java-fronten
 global by global with one object for each (closures' code but the fold's traps), the writes in
 order, the globals no handler code reads left out, a text the start-up made held once, the
 decoder holding the kinds of this heap only; a static regex `Pattern` whose loop of
-alternatives ties its step to the body with a cell; the flag the start-up set deciding the handler's
-test into a trap, the body of a heap closure no run calls a trap; what a method called on an
-object read back from an array's copy calls kept, what the same method of an instance the
-program kept to itself calls dropped, what a function asked two literal names answers for
-neither dropped, no entry of a map compared, the constructor asked of a class object the
-handler alone asks for that class's alone, what reading back a write through one of nine
-arrays of one place leads to kept, what only a call no run makes (an argument never
+alternatives ties its step to the body with a cell; the flag the start-up set deciding the
+handler's test into a trap, the body of a heap closure no run calls a trap; what a method
+called on an object read back from an array's copy calls kept, what the same method of an
+instance the program kept to itself calls dropped, what a function asked two literal names
+answers for neither dropped, no entry of a map compared, the constructor asked of a class
+object the handler alone asks for that class's alone, what reading back a write through one of
+nine arrays of one place leads to kept, what only a call no run makes (an argument never
 returning) or an `if` whose test never returns names dropped, the structure of a class only a
-start-up given arguments makes left out where the handler tests for it; the lowest long and the text of an object of a
-class with no `toString` among what the heap holds; a literal no code spells a piece of the
-decoder's text; `intern()`'s table without the constant of a function the fold drops; the
-bytes naming hot objects (an array of one gate in each element), a map's table as kind 15, the
-structure of a class only a dropped function makes left out; a start-up reading the clock
-frozen with the build's time; declined:
-one drawing entropy, one making an unseeded `Random`, one that does not end; the module of a
-program whose heap outweighs its code byte for byte the one of its start-up left, the first
-program's smaller than that, and the smaller stored kept whatever it deflates to.
+start-up given arguments makes left out where the handler tests for it; the lowest long and the
+text of an object of a class with no `toString` among what the heap holds; a literal no code
+spells a piece of the decoder's text; `intern()`'s table without the constant of a function the
+fold drops; the bytes naming hot objects (an array of one gate in each element), a map's table
+as kind 15, the structure of a class only a dropped function makes left out; a start-up reading
+the clock frozen with the build's time; declined: one drawing entropy, one making an unseeded
+`Random`, one that does not end; the module of a program whose heap outweighs its code byte for
+byte the one of its start-up left, the first program's smaller than that, and the smaller
+stored kept whatever it deflates to.
 What the second thread's compile is given: `CompileWarningsTest` (its warnings held there,
 placed and counted where released), `SourceProvenanceTest#theInnermostFrameToNoteALocationWins`
 (a rewrite's position its own, a failure placed where adopted),
