@@ -2402,8 +2402,16 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   constructors are texts. Each `Method`, `Field` and `Constructor` is its arm's, the invoker
   `null` as before. Its lookups by a name read the list its line makes (`Method.named`,
   `Field.named`; `JavaClasses.ownLined`, only added to, so that the pass lowered again for it
-  keeps it), and its generic signature, its members' included, is its line of the generic text
-  (`ownGenericLine`; a method's type variable `T`, one of another declaration keeps the arm).
+  keeps it) in the last arm of `%class-method` and `%class-field`, which asks `%class-members`
+  kind 4 (`OWN_LINED`: a line beginning `~`, or `(4 t)` in the arm of an `ownLined` class that
+  stayed one) where an arm tested each such class's kind: the Spring Boot Worker 7,201,562 /
+  2,453,306 -> 7,190,622 / 2,450,202 (2026-12-16, each table 5.2 KB of wasm less, 395 tests),
+  its twelve answers the same; programs with no such line byte-identical by construction (the
+  arm and the kind are made only with one). Trap: the kind is no member's, so an array's arm
+  (`(vector)` for any kind but 3) answers it truthy -- the lookups never ask an array or a
+  primitive type (`Class`'s `kind & 6` tests). And its generic signature, its members'
+  included, is its line of the generic text (`ownGenericLine`; a method's type variable `T`,
+  one of another declaration keeps the arm).
   Its annotations are still arms. Below 16 the three readers (3.8 KB of wasm unoptimized, 0.9
   KB at `--optimize=closed`) cost more than the arms (some 370 B a class unoptimized):
   `examples/java/spring-di`'s six stayed arms, the module byte-identical. The threshold,

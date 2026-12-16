@@ -14332,6 +14332,11 @@ final class JavaLowering implements JavaEmitter.Context {
 		else if (shape.constructors() != null) {
 			answer.add(list(integer(2), call("vector")));
 		}
+		if (owns) {
+			// whether the line is a library's class's, whose lookups by a name read it
+			answer.add(list(integer(OWN_LINED),
+					call("eql", call("char-code", call("char", LINE, integer(0))), integer('~'))));
+		}
 		if (shape.gathered() != null) {
 			// the lists of the classes it gathers from, by their places, then the picks
 			texts.objectsNamed = true;
@@ -18406,7 +18411,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * left: of a class of the program, not of the JDK's. A library's class answering its
 	 * members by a line of the text of the classes' members ({@link #ownMembers}) finds
 	 * one in the list its line makes ({@code Method.named}), where the program lists that
-	 * kind.
+	 * kind: by the last arm, which asks {@code %class-members} whether the class is one
+	 * ({@link #OWN_LINED}), where an arm testing each such class's kind (395 in the
+	 * Spring Boot Worker, some 5 KB of wasm a table) was.
 	 * @param kinds the kinds of members {@code %class-members} answers
 	 * ({@link #memberKinds})
 	 */
@@ -18418,6 +18425,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.jdkNamedLines.clear();
 		Set<JavaType> answered = new HashSet<>();
 		Set<JavaClass> answering = new HashSet<>();
+		// whether a library's class answering by a line finds its methods, its fields
+		boolean ownMethods = false;
+		boolean ownFields = false;
 		boolean more = true;
 		while (more) {
 			more = false;
@@ -18444,8 +18454,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				answering.add(declaration);
 				boolean lined = this.classes.ownLined.contains(declaration.binaryName);
 				if (methods && lined && (kinds & 1) != 0) {
-					methodArms.add(list(test,
-							library(METHOD, "named", List.of(name, list(CLASS_MEMBERS, RECEIVER, integer(0))))));
+					ownMethods = true;
 				}
 				else if (methods) {
 					List<LispVal> byName = new ArrayList<>(List.of(cl("cond")));
@@ -18462,8 +18471,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					methodArms.add(list(test, list(byName)));
 				}
 				if (fields && lined && (kinds & 1 << 1) != 0) {
-					fieldArms.add(list(test,
-							library(FIELD, "named", List.of(name, list(CLASS_MEMBERS, RECEIVER, integer(1))))));
+					ownFields = true;
 				}
 				else if (fields) {
 					List<LispVal> byName = new ArrayList<>(List.of(cl("cond")));
@@ -18485,14 +18493,37 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (methods) {
 			LispVal last = described
 					? library(METHOD, "jdkNamed", List.of(RECEIVER, name, JDK_NAMED_METHODS, JDK_TYPES)) : NIL;
-			forms.add(list(cl("defun"), CLASS_METHOD, list(RECEIVER, name), lastArm(methodArms, last)));
+			forms.add(list(cl("defun"), CLASS_METHOD, list(RECEIVER, name),
+					lastArm(methodArms, ownLast(ownMethods, METHOD, name, 0, last))));
 		}
 		if (fields) {
 			LispVal last = described ? library(FIELD, "jdkNamed", List.of(RECEIVER, name, JDK_NAMED_FIELDS, JDK_TYPES))
 					: NIL;
-			forms.add(list(cl("defun"), CLASS_FIELD, list(RECEIVER, name), lastArm(fieldArms, last)));
+			forms.add(list(cl("defun"), CLASS_FIELD, list(RECEIVER, name),
+					lastArm(fieldArms, ownLast(ownFields, FIELD, name, 1, last))));
 		}
 	}
+
+	/**
+	 * The last arm of a lookup by a name ({@link #classMemberFunctions}): where a
+	 * library's class answers its members by a line, the member of the name in the list
+	 * its line makes ({@code Method.named}, {@code Field.named}) for a class
+	 * {@code %class-members} tells is one ({@link #OWN_LINED}), else {@code last}.
+	 */
+	private LispVal ownLast(boolean owns, String library, LispSymbol name, int kind, LispVal last) {
+		return owns
+				? call("if", list(CLASS_MEMBERS, RECEIVER, integer(OWN_LINED)),
+						library(library, "named", List.of(name, list(CLASS_MEMBERS, RECEIVER, integer(kind)))), last)
+				: last;
+	}
+
+	/**
+	 * The kind {@code %class-members} answers whether a class is a library's class whose
+	 * methods and fields its line of the text of the classes' members lists
+	 * ({@link #ownMembers}) -- true -- or one {@link JavaClasses#ownLined} names whose
+	 * arm answers them this pass: {@code nil} for any other.
+	 */
+	private static final int OWN_LINED = 4;
 
 	/**
 	 * The arms refusing the names a lookup of a method of no parameter gives as constants
@@ -18821,6 +18852,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				if (ownLineable(declaration, kinds)) {
 					owned.add(new Owned(declaration, object.getValue(), constructors, gathered));
+				}
+				if (this.classes.ownLined.contains(declaration.binaryName)) {
+					// a lookup by a name reads the list of one whose arm stays
+					answer.add(list(integer(OWN_LINED), T));
 				}
 				arms.add(
 						list(test, tests

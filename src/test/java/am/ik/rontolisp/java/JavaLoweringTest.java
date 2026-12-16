@@ -1523,7 +1523,8 @@ class JavaLoweringTest {
 		// holds made by a number of %jdk-methods). The arms of one body, each array
 		// type's (Object's public methods), are one arm testing their kinds
 		StringBuilder many = new StringBuilder(
-				"class L17 {\n    public static void main(String[] args) {\n" + "        Class<?>[] all = { ");
+				"class L17 {\n    public static void main(String[] args) throws Exception {\n"
+						+ "        Class<?>[] all = { ");
 		for (String name : List.of("String", "Integer", "Long", "Double", "Float", "Short", "Byte", "Boolean",
 				"Character", "Object", "StringBuilder", "StringBuffer", "Math", "Number", "Thread", "Runnable",
 				"Iterable", "Comparable", "CharSequence", "Enum", "Record", "Throwable", "Exception",
@@ -1551,7 +1552,9 @@ class JavaLoweringTest {
 		// top-level class where that is not itself) and its visibility (empty public, 0
 		// not) in the place of the module and the flags, its members' absence left out;
 		// its constructor of no parameter made through a number of %jdk-methods. The
-		// JDK's lines and its are read by readers of either
+		// JDK's lines and its are read by readers of either. A lookup by a name finds its
+		// member in the list its line makes by the last arm, which asks %class-members
+		// whether the line is such a class's, where an arm tested the kind of each
 		Map<String, String> shelves = new java.util.HashMap<>(Map.of("lib/Shelf.java", """
 				package lib;
 				public class Shelf {
@@ -1575,7 +1578,9 @@ class JavaLoweringTest {
 				"{ \"reflection\": [ " + entries + " ] }");
 		many.append(
 				"};\n        for (Class<?> type : all) {\n            System.out.println(type.getMethods().length + "
-						+ "\" \" + type.getDeclaredFields().length + \" \" + type.getConstructors().length);\n        }\n    }\n}\n");
+						+ "\" \" + type.getDeclaredFields().length + \" \" + type.getConstructors().length + \" \"\n"
+						+ "                    + type.getDeclaredMethod(args[0]) + type.getDeclaredField(args[1]));\n"
+						+ "        }\n    }\n}\n");
 		JavaFiles shelved = new JavaFiles() {
 			@Override
 			public JavaFiles.@Nullable Source find(String from, String path) {
@@ -1630,6 +1635,20 @@ class JavaLoweringTest {
 					&& !form.contains("|java.lang.reflect.Method.found(")
 					&& form.contains(" (LET ((|%arm| (RONTOLISP::%JAVA-TEXT-PLACED \"")
 					&& !form.contains("(EQL |%kind| "));
+		String own = "(EQL (CHAR-CODE (CHAR |%line| 0)) 126)";
+		assertThat(lined)
+			.anyMatch(form -> form.startsWith("(DEFUN |%class-members%placed| ") && form.contains("(4 " + own + ")"));
+		for (String[] kind : new String[][] { { "method", "Method", "0" }, { "field", "Field", "1" } }) {
+			String found = "(|java.lang.reflect." + kind[1] + ".named(String,Object[])| |%n| (|%class-members| |%o| "
+					+ kind[2] + "))";
+			assertThat(String.join("\n",
+					lined.stream()
+						.filter(form -> form.startsWith("(DEFUN |%class-" + kind[0] + "%")
+								|| form.startsWith("(DEFUN |%class-" + kind[0] + "| "))
+						.toList()))
+				.contains("(IF (|%class-members| |%o| 4) " + found + " ")
+				.containsOnlyOnce(found);
+		}
 	}
 
 	/**
