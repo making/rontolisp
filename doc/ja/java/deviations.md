@@ -198,7 +198,9 @@ java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2 [in
 書く内容からフレームの行を除いたものを書きます。`Exception in thread "main"` と例外の
 `toString()`、続いてその例外が抑制した例外と原因です。そのあと終了ステータス 1 で終了します。
 フレームの代わりに、原因の行のあとに 1 行だけ書きます。例外が発生した文のファイルと行、
-その文が書かれているメソッドです。インタプリタと JVM 出力はこの行を書きます。`.wasm` 出力は
+その文が書かれているメソッドです。ファイルは単純な名前(ディレクトリなし)で示します。
+JDK のスタックトレースがクラスのソースファイルを示すのと同じです。インタプリタと JVM 出力は
+この行を書きます。`.wasm` 出力は
 [`--report-locations`](../compiling/wasm.md#uncaught-condition-locations---report-locations)
 を付けてコンパイルしたときに書きます。`printStackTrace()` は、この 1 行を除いた同じ行を、標準エラー出力か、
 渡された `PrintStream` または `PrintWriter` に書きます。

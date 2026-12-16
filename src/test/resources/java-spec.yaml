@@ -30278,7 +30278,7 @@ standalone:
       tables/a b é.txt: a b é.txt spaced true 1 true 0 none
       geo/l é.txt: l é.txt library spaced true 1 true 1 library spaced
     error: "java.lang.IllegalArgumentException: no value for name | corners | area"
-    at: "library-sources.jar!/geo/Table.java:52 in geo.Table.row(Object)"
+    at: "Table.java:52 in geo.Table.row(Object)"
   # A library's code naming what the subset lacks is no error until it runs, as a JVM
   # links a class's code where that code first runs. A class of a JDK's the subset lacks
   # has no instance: a type test of it is false, a cast lets null through, a catch clause

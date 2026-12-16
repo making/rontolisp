@@ -42,6 +42,11 @@ import org.jspecify.annotations.Nullable;
  * line numbers, no table and no report code: the bytes it always had.
  *
  * <p>
+ * <b>A site names its file by its simple name</b> ({@link UncaughtReport#fileName}), as a
+ * JDK stack trace names a class's {@code SourceFile}: the class holds no directory of the
+ * machine that compiled it.
+ *
+ * <p>
  * <b>A site's function is the one its form is WRITTEN in</b> -- a lambda's forms belong
  * to the function around the lambda, whatever calls it -- and only a function whose body
  * was read from a named file ({@link #sourced}) owns sites: the rule the interpreter's
@@ -144,7 +149,7 @@ final class JvmSourceSites {
 		if (file == null || location.line() > MAX_LINE) {
 			return 0;
 		}
-		return this.id(new Site(this.nameIndex(file), location.line(), owner));
+		return this.id(new Site(this.nameIndex(UncaughtReport.fileName(file)), location.line(), owner));
 	}
 
 	/**

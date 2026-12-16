@@ -95,8 +95,8 @@ class NativeOutputE2eTest {
 		Run run = nativeOutput(source, List.of("--report-locations=line"));
 		Path src = this.tempDir.resolve("native").resolve("prog.lisp");
 		assertThat(run.exit()).as("stderr: %s", run.stderr()).isNotZero();
-		assertThat(run.stderr().lines().filter(line -> !line.startsWith("Error: ")).limit(2))
-			.containsExactly("Unhandled condition: parse-integer: junk in string \"x\"", "  at " + src + ":2 in PARSE");
+		assertThat(run.stderr().lines().filter(line -> !line.startsWith("Error: ")).limit(2)).containsExactly(
+				"Unhandled condition: parse-integer: junk in string \"x\"", "  at " + named(src) + ":2 in PARSE");
 	}
 
 	@Test
@@ -386,6 +386,11 @@ class NativeOutputE2eTest {
 	}
 
 	private record Run(String stdout, String stderr, int exit) {
+	}
+
+	/** A file as a location line names it: its simple name, not the path it was given. */
+	private static String named(Path file) {
+		return file.getFileName().toString();
 	}
 
 }

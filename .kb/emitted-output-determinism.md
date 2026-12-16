@@ -85,7 +85,9 @@ Parameters that genuinely carry emission order are all typed `SequencedSet`:
 reproducible even when the JVM build is not; `CiSpecE2eTest` runs the native binary and `./mvnw
 test` compares behavior, not bytes. Check it the way the bugs were found: compile the same program
 N times with `java -jar` and compare bytes, to a FIXED output path (the emitted class name derives
-from the `-o` path) from a FIXED source path (a module embeds its source file's path as a string).
+from the `-o` path) from a FIXED source path (a module embeds its source file's path as a string; since
+2026-12-16 location lines name only the simple file name, so a class does not vary with the
+source path -- `.kb/source-positions.md` Phase 5).
 
 **Comparing two BUILDS (a refactor that must not change output) has one more variable: the build
 itself.** `am/ik/rontolisp/version.properties` carries the build timestamp and git commit, and a

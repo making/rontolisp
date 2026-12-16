@@ -140,6 +140,20 @@ instructions to site ids, which the uncaught report reads back off the stack tra
 ([error-handling.md](error-handling.md), "JVM -- read off the stack trace"). Only a position
 with a FILE counts, so the forms located are exactly the interpreter's `LocatedCons` ones. A
 class in which nothing was located is byte-identical to one compiled without a recording scope.
+**A location line names its file by its simple name** (`UncaughtReport.fileName`: after the
+last `/` or `\`), on the interpreter, the JVM and wasm `--report-locations` alike -- as a JDK
+stack trace names a class's `SourceFile`: `JvmSourceSites.site` and the wasm module's file
+table store the simple name, and `UncaughtReport.atLine`/`asyncLine` apply it. Measured
+2026-12-16: `javac -g` of a `Fails.java` (throws at line 5) from two checkouts at different
+directories gave byte-identical classes whose `SourceFile` is `Fails.java`, and `java` printed
+`at demo.Fails.main(Fails.java:5)`; rontolisp given the absolute path printed the path in the
+class. After: two checkouts give identical `Fails.class` (58,791 -> 58,727 B, the absolute path
+74 chars) and `FailsLisp.class` from `fails.lisp` (3,270 -> 3,215 B, path 65 chars); neither
+holds a directory. Rejected: cwd-relative (depends on where the compile runs) and
+source-tree-relative (no tree for Lisp `--load`ed / ASDF files outside one; differs from the
+JDK). Consequence: two loaded files with one basename print the same name, as a JDK's
+`SourceFile` does. Pinned by `UncaughtReportParityTest#aLocationLineNamesAFileByItsSimpleNameNotThePathItWasGiven`
+and `RontoLispCliTest#twoCheckoutsCompilingOneProgramProduceByteIdenticalClassesAndJars`.
 
 ## Not these: where a run of Java tests says a failure was made
 `rontolisp test FILE.java` names a CAUGHT failure's line, which none of the above reaches on

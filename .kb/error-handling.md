@@ -463,7 +463,8 @@ condition cost every program ~38 KB of wasm (`Fib.wasm` 41,656 -> 2,868 B). Pinn
 
 **Under it, location lines** (`UncaughtReport.atLine` / `asyncLine`):
 `  at FILE:LINE in FUNCTION` -- the innermost form read from a named file that the condition passed
-through and the PROGRAM'S named function that form is written in -- then one
+through and the PROGRAM'S named function that form is written in; FILE is the file's simple
+name (`UncaughtReport.fileName`, `.kb/source-positions.md` Phase 5) -- then one
 `  in NAME (async), awaited at FILE:LINE` per async boundary crossed. Nothing known (`-e`, only
 macro-built forms) prints none. **The interpreter and the JVM backend print the same lines, for
 Scheme and Starlark source too** (`cli/UncaughtReportParityTest`); wasm-GC only under
