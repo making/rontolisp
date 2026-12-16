@@ -2,9 +2,9 @@
 
 Suite: `ca06bd919661af162c67407c9d994e881870bdb3`
 
-**19,433 / 21,893 tests pass (88.8%)** -- 1,249 fail, 1,211 signal an error.
+**19,431 / 21,892 tests pass (88.8%)** -- 1,250 fail, 1,211 signal an error.
 
-0 top-level forms could not be read, 19 could not be evaluated, 2 did not terminate; every test those forms would have defined is missing from the counts above.
+0 top-level forms could not be read, 19 could not be evaluated, 3 did not terminate; every test those forms would have defined is missing from the counts above.
 
 A further 7 forms of the auxiliary files every chapter loads were lost; each chapter meets the same ones, so they are counted once, in their own row and table.
 
@@ -25,7 +25,7 @@ A further 7 forms of the auxiliary files every chapter loads were lost; each cha
 | objects | 846 | 617 | 122 | 107 | 72.9% | 11 |
 | packages | 500 | 444 | 32 | 24 | 88.8% | 0 |
 | pathnames | 215 | 144 | 27 | 44 | 67.0% | 0 |
-| printer | 2,438 | 1,927 | 345 | 166 | 79.0% | 3 |
+| printer | 2,438 | 1,926 | 346 | 166 | 79.0% | 3 |
 | rctest | 0 | 0 | 0 | 0 | 0.0% | 0 |
 | reader | 670 | 581 | 48 | 41 | 86.7% | 1 |
 | sequences | 3,287 | 3,187 | 36 | 64 | 97.0% | 0 |
@@ -34,9 +34,9 @@ A further 7 forms of the auxiliary files every chapter loads were lost; each cha
 | structures | 1,394 | 1,140 | 57 | 197 | 81.8% | 0 |
 | symbols | 1,145 | 1,102 | 20 | 23 | 96.2% | 0 |
 | system-construction | 77 | 31 | 0 | 46 | 40.3% | 0 |
-| types-and-classes | 626 | 472 | 137 | 17 | 75.4% | 0 |
+| types-and-classes | 625 | 471 | 137 | 17 | 75.4% | 1 |
 | shared auxiliary files | | | | | | 7 |
-| **total** | **21,893** | **19,433** | **1,249** | **1,211** | **88.8%** | **28** |
+| **total** | **21,892** | **19,431** | **1,250** | **1,211** | **88.8%** | **29** |
 
 ## Most frequent failure reasons
 

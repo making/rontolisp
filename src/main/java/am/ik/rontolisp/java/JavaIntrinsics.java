@@ -2841,7 +2841,7 @@ final class JavaIntrinsics {
 				(lowering, call) -> lowering.classReflection(call, 2));
 		natives.put("java.lang.Class.constructor0(Class)", (lowering, call) -> lowering.classReflection(call, 3));
 		natives.put("java.lang.reflect.Constructor.make0(Object)",
-				(lowering, call) -> lowering.madeCall(call("funcall", call.argument(0))));
+				(lowering, call) -> lowering.memberCall(call("funcall", call.argument(0))));
 		// a constructor of a class of the JDK: the lowering's function of a number, told
 		// the constructor's use and the count of its parameters
 		natives.put("java.lang.reflect.Constructor.makes0(int,int)", (lowering, call) -> {
@@ -2888,9 +2888,10 @@ final class JavaIntrinsics {
 		natives.put("java.lang.reflect.AccessibleObject.test0(Object,Object)", (lowering, call) -> lowering
 			.madeCall(call("funcall", call.argument(0), call.argument(1), JavaForms.NIL)));
 		natives.put("java.lang.reflect.AccessibleObject.use0(Object,Object,Object[])", (lowering, call) -> lowering
-			.madeCall(call("funcall", call.argument(0), call.argument(1), call("or", call.argument(2), JavaForms.T))));
+			.memberCall(
+					call("funcall", call.argument(0), call.argument(1), call("or", call.argument(2), JavaForms.T))));
 		natives.put("java.lang.reflect.AccessibleObject.write0(Object,Object,Object)", (lowering, call) -> lowering
-			.madeCall(call("funcall", call.argument(0), call.argument(1), call("list", call.argument(2)))));
+			.memberCall(call("funcall", call.argument(0), call.argument(1), call("list", call.argument(2)))));
 		// a member of a class of the JDK: the lowering's functions of a number, told its
 		// class's test and its use
 		for (String kind : List.of("calls0", "reads0")) {
