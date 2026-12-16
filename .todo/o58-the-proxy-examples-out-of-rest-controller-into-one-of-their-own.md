@@ -38,13 +38,18 @@ supplier and the generic `FactoryBean<Object>`, so `getType` answers `Object`; i
 `Speaker` finds no bean on JDK, `jdk-aot`, interpreter and JVM. `WebConfig` now has
 `@Primary @Bean Speaker speaker(ProxyFactoryBean speakerProxy)` returning its product.
 
-Remaining:
+Done (2026-12-16, second round):
 
-1. Fix the wasm EH async-resume codegen (block-depth accounting in the protected form of
-   `FastClass.invoke`, the `WasmCarriedLocals` claim) and the closed start-up image's branch
-   fold; then drop the `skip:` map of `spring-proxies` in `java-http-server-spec.yaml` and
-   verify `component`, `reactor` and `closed` answer as the JDK does.
-2. Sizes (raw / gzip -9): `rest-controller` default `mvn package` at `93bf5400e` before the
-   change: component 11,781,518 / 2,505,302, Worker 2,962,245 / 1,057,796; after not
-   measured (the `Application` main does not reach `WebConfig`); `spring-proxies`'s modules
-   not measurable until 1 is fixed. The doc/README of `spring-proxies` carries no size yet.
+1. The wasm legs: a branch's label was written as one byte, so `FastClass$$1.invoke` (47
+   cases in a `try` of an async resume) branched past 128 labels into garbage -- not an
+   uncounted block (`.kb/do-return-block.md`, "A branch's label is a LEB128"). The closed
+   Worker's 500: the start-up fold's join with anything dropped a `Match` read back from an
+   `ArrayList` (`.kb/startup-image.md`, "What anything stands for is handed out"). `mvn
+   package` read no AOP proxy class: a member class's class file ended `binaryNamed`'s search
+   (`.kb/java-frontend.md`, "A member class's class file is no class of its name"). The
+   `skip:` map is gone; `FetchSpecE2eTest#javaHttpServer` (`-Drontolisp.fetch-spec.profiles=spring`)
+   1280 run, 0 failures: `component`, `reactor` and `closed` answer as the JDK.
+2. Sizes by `mvn package` (raw / gzip -9): `rest-controller` component 11,781,518 / 2,505,302
+   -> 11,775,515 / 2,503,753, Worker 2,962,245 / 1,057,796 -> 2,952,894 / 1,054,748 (the
+   deployed bytes); `spring-proxies` component 14,285,884 / 2,974,718, Worker 3,897,631 /
+   1,366,483, in its README.
