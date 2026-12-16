@@ -15,8 +15,9 @@ package` gives), each lead switched off alone in a build that is no valid one
 | Jackson's share | +1,478,213 | +489,167 |
 | the Worker after the image's encoding and its unnamed structures | 7,551,177 | 2,537,127 |
 | after the calls and the structures no run makes (2026-12-16) | 7,454,537 | 2,506,995 |
+| after the library's classes none of whose members runs as lines (2026-12-16) | 7,190,915 | 2,450,550 |
 
-Left, measured 2026-12-16 (items 1 and 3 on the last row's tree):
+Left, measured 2026-12-16 (items 1 and 3 on the 7,454,537 tree, item 2 on the last row's):
 
 1. **The fold's reach of Jackson** (46,334 of 53,593 functions, Jackson's 8,629 of 10,715;
    Jackson's own 521,221 B of code, `%v` dispatchers 307,729 in all). A request's JSON type
@@ -53,18 +54,18 @@ Left, measured 2026-12-16 (items 1 and 3 on the last row's tree):
    the chains, and the scripts of
    `.todo/artefacts/o40-jackson-s-bytes-in-the-spring-boot-worker/tools/` read them (the
    bound: `dominated.py`; item 3's structures: `exist.py`, `keepers.py`).
-2. **The library classes above a declared one, described whole** (`JavaLowering.declare`):
-   -203,367 / -55,923 B switched off on the 7,691,044 tree, Spring's included; the
-   metadata's `tools.jackson` entries with the classes above them -94,446 / -27,831. They
-   make `getMethods()` of a declared class the JDK's list. Decided (2026-12-16): the same
-   answers, cheaper -- an arm whose class answers members none of which runs (253 of
-   `%class-members`' 609 library arms, 681,161 of its 2,465,328 characters of IR) as a line
-   of one text, as the JDK's classes' are (`jdkMembersText`, `Method.jdkAll`), the generic,
-   annotation and lookup tables keyed by the same members alike. Not `native-image`'s way (a
-   class above answering as one no entry names, a declared class listing only the public
-   methods above it that the program calls): `getMethods()` would then differ from the JDK's
-   where it lists a method nothing calls (the java-spec `labelled` case), against the aim of
-   the JDK's output.
+2. **The library classes above a declared one, described whole**: their members, lookups by
+   a name and generic signatures are lines of the texts (`.kb/java-frontend.md`, "A library's
+   class none of whose members runs is a line too"; 395 classes, -263,529 / -56,286). Left
+   of those classes, in IR characters of the 7,190,915 tree: their arms of
+   `%class-annotations` (84,122) and `%class-annotation` (29,932) -- an annotation is made by
+   a holder's method, so a line would name a number of a function making it, as a JDK
+   class's `;place=n` entries name `%jdk-annotation`'s --; the one arm of `%class-method` and
+   of `%class-field` answering all of them (`Method.named`) still tests their 395 kinds
+   (21,708 each, some 5 KB of wasm each: a `~` line of the named texts would hand them to the
+   last arm, the dispatch by a text costing more there: 7,430 places); their arms of
+   `%class-constructor` (15,589), `%class-declared-classes` (4,848), `%class-components`
+   (3,562) and `%class-parameters` (3,543). Each with the same answers, the JDK's.
 3. **Structures no run can make, named by an accessor** (77 of 5,702, some 125 B of layout
    each): reached code applies their accessors to what is never their instance (an
    `equals(Object)` reading the other's fields), and on `null` that call is the
