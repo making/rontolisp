@@ -78,6 +78,30 @@ public final class Constructor<T> extends Executable {
         return made;
     }
 
+    // the constructors of a class on its line of the lowering's text of the classes'
+    // members: of a class of the JDK as jdkAll reads them; of a library's class
+    // (AccessibleObject.owned) the same, each with the package and the top-level class its
+    // line tells
+    static Object[] linedAll(Class<?> declaring, String text, Object[] types, String module, int classFlags) {
+        if (!owned(module)) {
+            return jdkAll(declaring, text, types, module, classFlags);
+        }
+        String packageName = ownPackage(declaring);
+        String topLevel = ownTopLevel(declaring, module);
+        int visible = classFlags & VISIBLE;
+        String[] entries = text.isEmpty() ? new String[0] : text.split(";");
+        Object[] made = new Object[entries.length];
+        for (int index = 0; index < made.length; index++) {
+            String[] words = entries[index].split(" ");
+            int use = use(words[0]);
+            Class<?>[] parameterTypes = types(types, words[1]);
+            made[index] = found(declaring, index, parameterTypes, types(types, word(words, 2)),
+                    flags(words[0], visible), packageName, topLevel,
+                    use < 0 ? null : makes0(use, parameterTypes == null ? 0 : parameterTypes.length));
+        }
+        return made;
+    }
+
     // the function of the arguments (of none where the constructor takes none) making an
     // instance through the lowering's function of a member's use
     static native Object makes0(int use, int count);

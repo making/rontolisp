@@ -1545,19 +1545,89 @@ class JavaLoweringTest {
 				"java.io.UncheckedIOException")) {
 			many.append(name).append(".class, ").append(name).append("[].class, ");
 		}
+		// ... and so is the arm of a library's class an entry of reachability metadata
+		// names, none of whose methods and fields runs, where 16 such classes or more are
+		// lines: where it stands (~, the length of the head of its name that is its
+		// top-level class where that is not itself) and its visibility (empty public, 0
+		// not) in the place of the module and the flags, its members' absence left out;
+		// its constructor of no parameter made through a number of %jdk-methods. The
+		// JDK's lines and its are read by readers of either
+		Map<String, String> shelves = new java.util.HashMap<>(Map.of("lib/Shelf.java", """
+				package lib;
+				public class Shelf {
+				    public static final String KIND = "shelf";
+				    public Shelf() { }
+				    public String name() { return KIND; }
+				    protected static int sum(int... counts) throws java.io.IOException { return counts.length; }
+				    public static Class<?> slot() { return Slot.class; }
+				    static final class Slot { private Slot() { } }
+				}
+				"""));
+		StringBuilder entries = new StringBuilder("{ \"type\": \"lib.Shelf\" }, { \"type\": \"lib.Shelf$Slot\" }");
+		many.append("lib.Shelf.class, lib.Shelf.slot(), ");
+		for (int box = 0; box < 14; box++) {
+			shelves.put("lib/Box" + box + ".java",
+					"package lib; public class Box" + box + " { public int size() { return " + box + "; } }");
+			entries.append(", { \"type\": \"lib.Box").append(box).append("\" }");
+			many.append("lib.Box").append(box).append(".class, ");
+		}
+		shelves.put("META-INF/native-image/lib/lib/reachability-metadata.json",
+				"{ \"reflection\": [ " + entries + " ] }");
 		many.append(
 				"};\n        for (Class<?> type : all) {\n            System.out.println(type.getMethods().length + "
 						+ "\" \" + type.getDeclaredFields().length + \" \" + type.getConstructors().length);\n        }\n    }\n}\n");
-		List<String> lined = lower(many.toString(), "L17.java");
+		JavaFiles shelved = new JavaFiles() {
+			@Override
+			public JavaFiles.@Nullable Source find(String from, String path) {
+				return null;
+			}
+
+			@Override
+			public JavaFiles.@Nullable Source library(String path) {
+				String text = shelves.get(path);
+				return text == null ? null : new JavaFiles.Source("lib.jar!/" + path, text);
+			}
+
+			@Override
+			public int libraryRoots() {
+				return 1;
+			}
+
+			@Override
+			public boolean libraryArchive(int root) {
+				return true;
+			}
+
+			@Override
+			public @Nullable List<String> libraryListing(int root, String path) {
+				return switch (path) {
+					case "META-INF/native-image/" -> List.of("lib/");
+					case "META-INF/native-image/lib/" -> List.of("lib/");
+					case "META-INF/native-image/lib/lib/" -> List.of("reachability-metadata.json");
+					default -> null;
+				};
+			}
+
+			@Override
+			public byte @Nullable [] libraryResource(int root, String path) {
+				String text = shelves.get(path);
+				return text == null ? null : text.getBytes(StandardCharsets.UTF_8);
+			}
+		};
+		List<String> lined = Java.read(many.toString(), "L17.java", shelved).stream().map(LispVal::print).toList();
 		assertThat(lined)
 			.anyMatch(form -> form
 				.startsWith("(DEFUN |%class-members%placed| (|%o| |%k| |%kind|) "
 						+ "(LET ((|%line| (RONTOLISP::%JAVA-TEXT-LINE \"")
 					&& form.contains("|charAt 1") && form.contains("(|%class-members%placed%rest| |%o| |%k| |%kind|)")
-					&& form.contains("(2 (|java.lang.reflect.Constructor.jdkAll(Class,String,Object[],String,int)| "
-							+ "|%o| (RONTOLISP::%JAVA-LINE-FIELD |%line| 8 \"\") "))
+					&& form.contains("(2 (|java.lang.reflect.Constructor.linedAll(Class,String,Object[],String,int)| "
+							+ "|%o| (RONTOLISP::%JAVA-LINE-FIELD |%line| 8 \"\") ")
+					&& form.matches("(?s).*~\\|\\|\\|name 1 -?\\d+ -;sum 140 -?\\d+ -?\\d+( \\d+)?;slot 9 -?\\d+ -"
+							+ "\\|KIND 25 \\d+\\|.*\\|1u\\d+ -.*")
+					&& form.matches("(?s).*~9\\|0\\|\\|\\|\\|.*\\|2u\\d+ -.*"))
 			.anyMatch(form -> form.startsWith("(DEFUN |%class-members%placed%rest| ")
 					&& !form.contains("|java.lang.reflect.Constructor.found(") && !form.contains("jdkAll(")
+					&& !form.contains("|java.lang.reflect.Method.found(")
 					&& form.contains(" (LET ((|%arm| (RONTOLISP::%JAVA-TEXT-PLACED \"")
 					&& !form.contains("(EQL |%kind| "));
 	}

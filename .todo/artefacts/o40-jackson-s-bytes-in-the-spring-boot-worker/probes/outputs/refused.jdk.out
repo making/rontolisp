@@ -1,0 +1,9 @@
+static method: java.lang.IllegalAccessException: class Refused cannot access a member of class refused.Holder with package access
+method: java.lang.IllegalAccessException: class Refused cannot access a member of class refused.Holder with package access
+final method: java.lang.IllegalAccessException: class Refused cannot access a member of class refused.Holder with package access
+static final field: java.lang.IllegalAccessException: class Refused cannot access a member of class refused.Holder with package access
+volatile field: java.lang.IllegalAccessException: class Refused cannot access a member of class refused.Holder with package access
+constructor: java.lang.IllegalAccessException: class Refused cannot access a member of class refused.Holder with package access
+constructor of a parameter: java.lang.IllegalAccessException: class Refused cannot access a member of class refused.Holder with package access
+private method: java.lang.IllegalAccessException: class Refused cannot access a member of class refused.Holder with modifiers "private"
+protected method: java.lang.IllegalAccessException: class Refused cannot access a member of class refused.Holder with modifiers "protected"
