@@ -265,10 +265,9 @@ public class Application {
 | `org.yaml:snakeyaml` | Spring Initializr が書かないファイルのために Worker のモジュールが 0.15 MB（gzip 後で 57 KB）大きくなる | `application.properties`。`application.yaml` を使うアプリケーションは `org.yaml:snakeyaml` を自分で依存に加える |
 
 ロギングはスターターのままです。`spring-boot-starter-logging` の logback が、どのターゲットでも
-JDK でも Spring Boot の書式でログを書きます。SnakeYAML を依存に加えると、インタープリター、
+JDK でも Spring Boot の書式でログを書きます。SnakeYAML を依存に加えると、インタープリター、JVM バックエンド、
 コンポーネント、Worker は `application.yaml` を読みます。Worker の起動処理も、ほかの Java プログラムと
-同じくコンパイル時に実行されます。JVM バックエンドは logback と SnakeYAML の両方を含むアプリケーションを
-断ります。プログラムのフィールドが 1 つのクラスの定数プールに収まらないためです。
+同じくコンパイル時に実行されます。
 
 Jackson は、Spring Boot の依存管理が選ぶ 3.1 を、Spring と同じくソース jar からコンパイルします。
 ハンドラーが返すレコードやマップを書き、`@RequestBody` のレコードを読みます。Spring Boot のエラーページも

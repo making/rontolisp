@@ -1013,9 +1013,10 @@ observed).
   2,585,815 B with it left to the module, which the size rule keeps where the pom's
   `startupImage` is not true; `_initialize` 232-246 ms and the first request 454-495 ms
   against 1,506-1,735 and 1,563-1,802 ms at load 8-10, [startup-image.md](startup-image.md));
-  the JVM backend's output of
-  logback with SnakeYAML is refused (`the class's fixed part ... needs 61722 constant pool
-  entries`, `.kb/jvm-method-size-limits.md`). What logback needed: `RuntimePermission`
+  the JVM backend's jar of
+  logback with SnakeYAML compiles (2026-12-16: 13,160,140 B, fixed part 59,948 of 61,438;
+  reads `application.yaml` and answers as the JDK; `.kb/jvm-method-size-limits.md`). What
+  logback needed: `RuntimePermission`
   (log4j-api's `LoaderUtil`, initialized by Commons Logging's check for `log4j-to-slf4j`),
   `java.version` (log4j-api's `Constants`), and for the image `%read-link` answered nil
   (logback's dates ask the host's zone; [startup-image.md](startup-image.md)). What SnakeYAML

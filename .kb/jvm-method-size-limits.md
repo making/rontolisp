@@ -85,18 +85,29 @@ since 2026-09-27 (`.kb/quoted-data.md`, "The JVM table"): by arithmetic, not re-
   the class while it has room for the method's entries and its String constants, then into parts
   (a part takes its first method whatever its strings); budget `MAX_INDEX - RESERVED_ENTRIES`
   (4096: the frames' Class entries, the parts' own).
-- **Re-pointing**: a `Methodref` to a method that went to a part is re-minted naming that part
-  as the call is written (a per-master-index map, resolved in `CodeReplay`'s operand function);
-  members lose `ACC_PRIVATE` (one package). Fields stay in the class, so a `Fieldref` never
-  changes.
+- **Re-pointing**: a `Methodref` or `Fieldref` to a moved member is re-minted naming its part
+  as the call or access is written (a per-master-index map, resolved in `CodeReplay`'s operand
+  function); members lose `ACC_PRIVATE` (one package). Fields stay in the class while the
+  fixed part fits, so a common program's `Fieldref` never changes; past it the static
+  non-final fields no fixed method references move to parts of fields. Instance fields and
+  static final fields stay.
 - **Where they go**: parts join `runtimeClassFiles()` (`path/Name$PartN.class`), which every
   output shape already writes beside the class (`.kb/jvm-export.md`, "What travels").
 - **Placement parity** (mito probe, default `--optimize`, the writer below): the record writer
   places entries as the byte writer did, writing `ldc` where the byte writer wrote `ldc_w`.
-- **Still bounded**: all fields stay in the class, so fields plus the kept methods must fit one
-  pool (`the class's fixed part ... needs N`); one method's own references must fit one pool
-  (`_funName`'s name table grows with the program, 2 entries per nameable function, but is cut
-  into `_funName$k` segments, so no one method holds them all).
+- **Still bounded**: instance fields and static final fields plus the fixed methods must fit
+  one pool (`the class's fixed part ... needs N`, with the movable static fields already
+  moved); one method's own references must fit one pool (`_funName`'s name table grows with
+  the program, 2 entries per nameable function, but is cut into `_funName$k` segments, so no
+  one method holds them all).
+- **Fields measured** (2026-12-16, the Spring Boot webmvc example with logback and SnakeYAML
+  2.7, `-o app.jar` by the CLI): 59,287 kept fields at `--optimize=default` (26,497 `Object`,
+  26,495 `ThreadLocal`, 6,282 arrays, 13 other; 9 instance, 3 static final, 59,275 static
+  other), 59,257 pool entries for them, 18 fixed methods with 680 entries and 11 header:
+  59,948 of the 61,438 budget; `--optimize=off` 59,289 fields, 20 fixed methods, 59,959
+  entries. The earlier 61,722 refusal does not reproduce; the 13,160,140 B jar reads
+  `application.yaml` and answers as the JDK. Pin:
+  `JvmClassSplitterTest#staticFieldsMoveToPartsWhenTheFixedPartOutgrowsOneClass`.
 - **Test instrument** (a system property, also a `Builder` method):
   `-Drontolisp.jvm.class-pool-limit=N` forces the split onto small programs;
   `JvmLispCompilerTest`'s programs behave the same in classes of 1,200. Its sibling
@@ -488,8 +499,8 @@ is never reused.
   `-0.0`, the Utf8 cap, one entry per content through every facade), and
   `JoseTestSuiteE2eTest` (the real 57,909-byte method)
 - The split: `am.ik.jvm.JvmClassSplitterTest` (parts run, held to a pool or to a String limit,
-  a method past the String limit alone, what cannot move stays, entries past
-  65535 re-minted, the shake, unresolved own calls), `JvmLispCompilerSplitTest` (`SplitPrograms` past one
+  a method past the String limit alone, what cannot move stays, static fields moved past a
+  fixed part, entries past 65535 re-minted, the shake, unresolved own calls), `JvmLispCompilerSplitTest` (`SplitPrograms` past one
   class for real, its 35,000 strings at most 2,000 a class, forced splits at both optimize
   levels, an export library),
   `RontoLispCliTest#aProgramPastOneClassesPoolTravelsWithItsPartsInEveryOutputShape`, and the

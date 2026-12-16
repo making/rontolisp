@@ -163,6 +163,67 @@ class JvmClassSplitterTest {
 			.hasSizeLessThan(20);
 	}
 
+	// A program whose fixed part -- its fields and the methods it must keep -- outgrows
+	// one class: a static field no kept method accesses stays in the main class, an
+	// instance or static final one with it (the JVM's own rules), and the rest move to
+	// parts, every read and write following its field.
+	@Test
+	void staticFieldsMoveToPartsWhenTheFixedPartOutgrowsOneClass() throws Exception {
+		ConstantPool cp = new ConstantPool();
+		Builder b = new Builder(cp);
+		int fields = 200;
+		Utf8Entry intDesc = cp.utf8Entry("I");
+		List<FieldRefEntry> refs = new ArrayList<>();
+		for (int i = 0; i < fields; i++) {
+			Utf8Entry name = cp.utf8Entry("g" + i);
+			b.definition.addField(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, name, intDesc);
+			refs.add(cp.fieldRef(b.thisClass, name, intDesc));
+		}
+		Utf8Entry finalName = cp.utf8Entry("kept");
+		b.definition.addField(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC | AccessFlag.ACC_FINAL, finalName,
+				intDesc);
+		FieldRefEntry kept = cp.fieldRef(b.thisClass, finalName, intDesc);
+		Utf8Entry instanceName = cp.utf8Entry("instance");
+		b.definition.addField(AccessFlag.ACC_PRIVATE, instanceName, intDesc);
+		b.method(AccessFlag.ACC_PUBLIC | AccessFlag.ACC_STATIC, "main", "([Ljava/lang/String;)V",
+				new MethodCode().invokestatic(b.ref("set0", "()V")).return_());
+		b.method(AccessFlag.ACC_PUBLIC | AccessFlag.ACC_STATIC, "result", "()I", new MethodCode().iconst_1().ireturn());
+		b.method(AccessFlag.ACC_PUBLIC | AccessFlag.ACC_STATIC, "readKept", "()I",
+				new MethodCode().getstatic(kept).ireturn());
+		for (int i = 0; i < fields; i++) {
+			MethodCode set = new MethodCode().getstatic(refs.get(i)).iconst_1().iadd().putstatic(refs.get(i));
+			if (i + 1 < fields) {
+				set.invokestatic(b.ref("set" + (i + 1), "()V"));
+			}
+			b.method(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, "set" + i, "()V", set.return_());
+		}
+		JvmClassSplitter.Split split = split(b.build(), null,
+				method -> method.name().equalsString("main") || method.name().equalsString("result"), 200);
+		assertThat(split.parts()).isNotEmpty();
+		Map<String, byte[]> classes = classes(split);
+		Loader loader = new Loader(classes);
+		Class<?> main = loader.loadClass("SplitMe");
+		main.getMethod("main", String[].class).invoke(null, (Object) new String[0]);
+		assertThat(main.getMethod("result").invoke(null)).isEqualTo(1);
+		List<String> mainFields = new ArrayList<>();
+		for (FieldModel field : ClassFile.of().parse(split.mainClass()).fields()) {
+			mainFields.add(field.fieldName().stringValue());
+		}
+		assertThat(mainFields).contains("kept", "instance").doesNotContain("g0", "g199");
+		int found = 0;
+		for (String name : classes.keySet()) {
+			Class<?> clazz = loader.loadClass(name.replace('/', '.'));
+			for (var field : clazz.getDeclaredFields()) {
+				if (field.getName().startsWith("g")) {
+					field.setAccessible(true);
+					assertThat(field.getInt(null)).as(field.getName()).isEqualTo(1);
+					found++;
+				}
+			}
+		}
+		assertThat(found).isEqualTo(fields);
+	}
+
 	// Asked to shake, the writer drops what the roots do not reach -- the method, and the
 	// constants only it referenced -- and a definition that then fits one class is
 	// written as one, every kept instruction as it was.

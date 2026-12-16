@@ -15,6 +15,7 @@ import java.lang.classfile.constantpool.Utf8Entry;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,10 +51,12 @@ import org.jspecify.annotations.Nullable;
  * String constants (a table) into parts of its kind ({@link #TABLE_STRINGS}). A method
  * lands wherever it fits and every call to it follows it: a {@code Methodref} naming the
  * definition's own class and a method that went to a part is re-pointed to that part as
- * the call is written. Fields stay in the main class, so a {@code Fieldref} never
- * changes. The classes lose {@code ACC_PRIVATE} on every member once there is more than
- * one, since a part calls the main class's helpers and reads its fields: they share one
- * package, and package access is what that needs.
+ * the call is written. Fields stay in the main class while the fixed part fits; past it
+ * the static non-final fields no fixed method references move to parts of their own and
+ * every read and write follows them, while instance fields and static final fields stay
+ * with the class. The classes lose {@code ACC_PRIVATE} on every member once there is more
+ * than one, since a part calls the main class's helpers and reads its fields: they share
+ * one package, and package access is what that needs.
  * <p>
  * The same walk answers {@link #unresolvedSelfMethods} and, when asked, tree-shakes the
  * definition before placing anything, by its own-call graph ({@code OwnCallGraph}): a
@@ -286,15 +289,18 @@ public final class JvmClassSplitter {
 				main.methods.add(m);
 			}
 		}
-		return new Placement(scan, List.of(main), new int[scan.methods.size()], keptMethod, keptField);
+		return new Placement(scan, List.of(main), new int[scan.methods.size()], new int[scan.fields.size()], keptMethod,
+				keptField);
 	}
 
 	/**
-	 * Places the kept methods: the main class's fixed part first, then every other method
-	 * in declaration order, into the last class of its kind while it has room for the
-	 * method's entries and its String constants. A method of {@link #TABLE_STRINGS}
-	 * String constants or more is a table and fills the parts of tables; every other
-	 * method is code and fills the main class and then the parts of code.
+	 * Places the kept members: the main class's fixed part first (its header, its fixed
+	 * methods and, when they fit, its fields; else the static non-final fields no fixed
+	 * method references move to parts of fields), then every other method in declaration
+	 * order, into the last class of its kind while it has room for the method's entries
+	 * and its String constants. A method of {@link #TABLE_STRINGS} String constants or
+	 * more is a table and fills the parts of tables; every other method is code and fills
+	 * the main class and then the parts of code.
 	 */
 	private static Placement place(Scan scan, boolean[] keptMethod, boolean[] keptField,
 			Predicate<ClassDefinition.Method> pinned, int budget, int stringLimit) {
@@ -308,17 +314,60 @@ public final class JvmClassSplitter {
 		}
 		for (int f = 0; f < scan.fields.size(); f++) {
 			if (keptField[f]) {
-				main.include(scan.closure(scan.fields.get(f).name()));
-				main.include(scan.closure(scan.fields.get(f).descriptor()));
+				includeField(main, scan, f);
 			}
 		}
 		int[] owner = new int[scan.methods.size()];
+		boolean[] fixedMethod = new boolean[scan.methods.size()];
 		int fixedMethods = 0;
 		for (int m = 0; m < scan.methods.size(); m++) {
 			if (keptMethod[m] && (pinned.test(scan.methods.get(m)) || scan.staysInMain(m))) {
 				main.include(scan.methodClosure(m));
+				fixedMethod[m] = true;
 				fixedMethods++;
 			}
+		}
+		boolean[] movedField = new boolean[scan.fields.size()];
+		// A program whose fields and kept methods outgrow one class may move the static
+		// fields no kept method references to parts of their own: instance fields belong
+		// to the object, and a static final one stays where its initialization writes it.
+		if (main.size() > budget) {
+			Set<OwnCallGraph.Member> fixedFieldRefs = new HashSet<>();
+			for (int m = 0; m < scan.methods.size(); m++) {
+				if (!fixedMethod[m]) {
+					continue;
+				}
+				for (PoolEntry entry : scan.sites.get(m)) {
+					OwnCallGraph.Member field = scan.ownField(entry);
+					if (field != null) {
+						fixedFieldRefs.add(field);
+					}
+				}
+			}
+			for (int f = 0; f < scan.fields.size(); f++) {
+				ClassDefinition.Field field = scan.fields.get(f);
+				boolean movable = keptField[f] && (field.access() & AccessFlag.ACC_STATIC) != 0
+						&& (field.access() & AccessFlag.ACC_FINAL) == 0
+						&& !fixedFieldRefs.contains(member(field.name(), field.descriptor()));
+				movedField[f] = movable;
+			}
+			main = new Part(scan, scan.thisName);
+			main.include(scan.closure(definition.thisClass()));
+			for (ClassEntry iface : definition.interfaces()) {
+				main.include(scan.closure(iface));
+			}
+			for (int f = 0; f < scan.fields.size(); f++) {
+				if (keptField[f] && !movedField[f]) {
+					includeField(main, scan, f);
+				}
+			}
+			for (int m = 0; m < scan.methods.size(); m++) {
+				if (fixedMethod[m]) {
+					main.include(scan.methodClosure(m));
+				}
+			}
+			parts = new ArrayList<>();
+			parts.add(main);
 		}
 		if (main.size() > budget) {
 			throw new IllegalStateException("the class's fixed part -- its fields and the " + fixedMethods
@@ -361,19 +410,47 @@ public final class JvmClassSplitter {
 				parts.get(owner[m]).methods.add(m);
 			}
 		}
-		return new Placement(scan, parts, owner, keptMethod, keptField);
+		int[] fieldOwner = new int[scan.fields.size()];
+		int lastFields = -1;
+		for (int f = 0; f < scan.fields.size(); f++) {
+			if (!keptField[f] || !movedField[f]) {
+				continue;
+			}
+			BitSet closure = new BitSet();
+			scan.close(scan.fields.get(f).name(), closure);
+			scan.close(scan.fields.get(f).descriptor(), closure);
+			if (lastFields < 0 || !parts.get(lastFields).takes(closure, budget, stringLimit)) {
+				Part part = new Part(scan, main.name + "$Part" + parts.size());
+				if (part.sizeWith(closure) > budget) {
+					throw new IllegalStateException("field " + scan.fields.get(f).name().stringValue() + " alone needs "
+							+ part.sizeWith(closure) + " constant pool entries, past the limit of one class");
+				}
+				lastFields = parts.size();
+				parts.add(part);
+			}
+			parts.get(lastFields).include(closure);
+			parts.get(lastFields).fields.add(f);
+			fieldOwner[f] = lastFields;
+		}
+		return new Placement(scan, parts, owner, fieldOwner, keptMethod, keptField);
+	}
+
+	private static void includeField(Part part, Scan scan, int f) {
+		part.include(scan.closure(scan.fields.get(f).name()));
+		part.include(scan.closure(scan.fields.get(f).descriptor()));
 	}
 
 	/**
 	 * Where every kept member went: the classes in part order (the main class first) and
 	 * each method's class.
 	 */
-	private record Placement(Scan scan, List<Part> parts, int[] owner, boolean[] keptMethod, boolean[] keptField) {
+	private record Placement(Scan scan, List<Part> parts, int[] owner, int[] fieldOwner, boolean[] keptMethod,
+			boolean[] keptField) {
 
 		Split write(ClassDefinition definition, Target target, boolean packageAccess) {
 			boolean split = this.parts.size() > 1;
-			// Per Methodref of the definition naming a moved own method, the part (1..)
-			// that declares it; 0 for every other entry.
+			// Per Methodref or Fieldref of the definition naming a moved own member, the
+			// part (1..) that declares it; 0 for every other entry.
 			int[] movedTo = new int[definition.cp().size() + 1];
 			if (split) {
 				Map<OwnCallGraph.Member, Integer> ownerByMember = new HashMap<>();
@@ -383,9 +460,18 @@ public final class JvmClassSplitter {
 						ownerByMember.put(member(method.name(), method.descriptor()), this.owner[m]);
 					}
 				}
+				for (int f = 0; f < this.scan.fields.size(); f++) {
+					if (this.keptField[f] && this.fieldOwner[f] > 0) {
+						ClassDefinition.Field field = this.scan.fields.get(f);
+						ownerByMember.put(member(field.name(), field.descriptor()), this.fieldOwner[f]);
+					}
+				}
 				for (int m = 0; m < this.scan.methods.size(); m++) {
 					for (PoolEntry entry : this.scan.sites.get(m)) {
 						OwnCallGraph.Member call = this.scan.ownMethod(entry);
+						if (call == null) {
+							call = this.scan.ownField(entry);
+						}
 						Integer part = call == null ? null : ownerByMember.get(call);
 						if (part != null) {
 							movedTo[entry.index()] = part;
@@ -425,9 +511,15 @@ public final class JvmClassSplitter {
 					owner = pool.classEntry(pool.utf8Entry(this.parts.get(moved).name));
 					partClasses[moved] = owner;
 				}
+				if (entry instanceof FieldRefEntry field) {
+					return pool.fieldRefEntry(owner, field.nameAndType());
+				}
 				if (entry instanceof MethodHandleEntry handle) {
-					return pool.methodHandleEntry(handle.kind(),
-							pool.methodRefEntry(owner, handle.reference().nameAndType()));
+					MemberRefEntry reference = handle.reference();
+					if (reference instanceof FieldRefEntry field) {
+						return pool.methodHandleEntry(handle.kind(), pool.fieldRefEntry(owner, field.nameAndType()));
+					}
+					return pool.methodHandleEntry(handle.kind(), pool.methodRefEntry(owner, reference.nameAndType()));
 				}
 				return pool.methodRefEntry(owner, ((MethodRefEntry) entry).nameAndType());
 			};
@@ -440,6 +532,10 @@ public final class JvmClassSplitter {
 					else {
 						clb.withFlags(AccessFlag.ACC_SUPER | AccessFlag.ACC_FINAL | AccessFlag.ACC_SYNTHETIC);
 						clb.withSuperclass(definition.superClass());
+						for (int f : part.fields) {
+							ClassDefinition.Field field = this.scan.fields.get(f);
+							clb.withField(field.name(), field.descriptor(), field.access() & ~AccessFlag.ACC_PRIVATE);
+						}
 					}
 					for (int m : part.methods) {
 						ClassDefinition.Method method = this.scan.methods.get(m);
@@ -478,7 +574,7 @@ public final class JvmClassSplitter {
 			clb.withSuperclass(definition.superClass());
 			clb.withInterfaces(definition.interfaces());
 			for (int f = 0; f < definition.fields().size(); f++) {
-				if (!this.keptField[f]) {
+				if (!this.keptField[f] || this.fieldOwner[f] > 0) {
 					continue;
 				}
 				ClassDefinition.Field field = definition.fields().get(f);
@@ -581,6 +677,9 @@ public final class JvmClassSplitter {
 		}
 
 		OwnCallGraph.@Nullable Member ownField(PoolEntry entry) {
+			if (entry instanceof MethodHandleEntry handle && handle.reference() instanceof FieldRefEntry ref) {
+				return this.isThisClass(ref.owner()) ? member(ref.name(), ref.type()) : null;
+			}
 			if (entry instanceof FieldRefEntry ref && this.isThisClass(ref.owner())) {
 				return member(ref.name(), ref.type());
 			}
@@ -764,6 +863,8 @@ public final class JvmClassSplitter {
 		boolean holdsMethods;
 
 		final List<Integer> methods = new ArrayList<>();
+
+		final List<Integer> fields = new ArrayList<>();
 
 		Part(Scan scan, String name) {
 			this.scan = scan;
