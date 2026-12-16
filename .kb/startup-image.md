@@ -188,6 +188,21 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   moves into the makers. Declined: a captured variable assigned in its top-level form, an exit to
   a block or tag outside the form, a call of a local function outside it, two closures of one
   closed dropped form.
+- **A closure tying a loop to itself captures a cell** (2026-12-16): `regex.lisp`'s
+  `%regex-emit-loop` binds `inner` to `(list nil)` and writes its car, where it assigned the
+  captured variable, so a static `Pattern` of SnakeYAML's `Resolver` builds an image (the cell
+  is a heap cons filled before the closures are made; `StartupImageTest`'s heap holds
+  `(?:[a-z]|ab)+c`). Chosen over the image boxing a captured, assigned variable, which would
+  rewrite every access to it (kept code, closures and the fold) for knots regex-like code
+  alone has. Measured 2026-12-16 (`RegexBench`, general loops, 30,000 rounds, 7 alternating
+  runs, user+sys medians, load 6.6-8.6): wasmtime 1.14 -> 1.18 s (+3.5%), interpreter 31.99
+  -> 32.77 s (+2.4%), JVM class 2.40 -> 2.36 s (noise); `RegexCases` the JDK's 136 lines on
+  all four backends; the regex-only module 192,853 -> 192,969 B. The example with
+  `application.yaml`: declined before (7,917,336 / 2,585,757 B, `_initialize` 1,506-1,735 ms
+  and first request 1,563-1,802 ms under node 24), image after (7,942,560 / 2,711,611 B,
+  232-246 and 454-495 ms; the image left to the module 7,917,517 / 2,585,815 B). Modules
+  grow by the cell reads: `spring-boot-webmvc` +18 / +290 B, `rest-controller` +27 / +235,
+  `yavi` +117 / +16, `spring-di` +117 / -56, `mvcfn` identical.
 - **Trap**: `LispHashTable`'s test codes are EQUAL 0, EQUALP 1, EQL 2, EQ 3 -- the decoder's are
   eq 0, eql 1, equal 2, equalp 3; read as the same, `%classes-by-tag` came back an `eq` table and
   every `getClass()` of a request refused.
@@ -793,7 +808,8 @@ once the table of the names each class declares had left them (`.kb/java-fronten
 `StartupImageTest`: the heap a start-up left made again from the image on the interpreter,
 global by global with one object for each (closures' code but the fold's traps), the writes in
 order, the globals no handler code reads left out, a text the start-up made held once, the
-decoder holding the kinds of this heap only; the flag the start-up set deciding the handler's
+decoder holding the kinds of this heap only; a static regex `Pattern` whose loop of
+alternatives ties its step to the body with a cell; the flag the start-up set deciding the handler's
 test into a trap, the body of a heap closure no run calls a trap; what a method called on an
 object read back from an array's copy calls kept, what the same method of an instance the
 program kept to itself calls dropped, what a function asked two literal names answers for

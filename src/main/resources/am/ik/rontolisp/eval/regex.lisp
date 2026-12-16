@@ -1842,7 +1842,10 @@
                    (not (svref cx 3)))
               (rontolisp::%regex-slot cx)
               nil))
-         (inner nil)
+         ;; the body's matcher, made after the step that calls it: a cell ties the
+         ;; knot without assigning a variable the step captures (the start-up image
+         ;; captures a closure's variables by value)
+         (inner (list nil))
          (step
           (if lazy
               (lambda (st i)
@@ -1850,19 +1853,19 @@
                   (cond
                    ((< n min)
                     (let ((p (rontolisp::%regex-loop-begin st i cnt ipos n)))
-                      (or (funcall inner st i)
+                      (or (funcall (car inner) st i)
                           (rontolisp::%regex-loop-undo st cnt ipos n p))))
                    ((funcall next st i) t)
                    ((or (= i (svref st ipos)) (and (>= max 0) (>= n max))) nil)
                    (t (let ((p (rontolisp::%regex-loop-begin st i cnt ipos n)))
-                        (or (funcall inner st i)
+                        (or (funcall (car inner) st i)
                             (rontolisp::%regex-loop-undo st cnt ipos n p)))))))
               (lambda (st i)
                 (let ((n (svref st cnt)))
                   (cond ((< n min)
                          (let ((p
                                 (rontolisp::%regex-loop-begin st i cnt ipos n)))
-                           (or (funcall inner st i)
+                           (or (funcall (car inner) st i)
                                (rontolisp::%regex-loop-undo st cnt ipos n p))))
                         ((or (= i (svref st ipos)) (and (>= max 0) (>= n max)))
                          (funcall next st i))
@@ -1872,14 +1875,14 @@
                          nil)
                         ((let ((p
                                 (rontolisp::%regex-loop-begin st i cnt ipos n)))
-                           (or (funcall inner st i)
+                           (or (funcall (car inner) st i)
                                (rontolisp::%regex-loop-undo st cnt ipos n p)))
                          t)
                         ((funcall next st i) t)
                         (memo (rontolisp::%regex-loop-remember st memo i))
                         (t nil)))))))
     (setf (svref cx 2) (+ (svref cx 2) 1))
-    (setq inner (rontolisp::%regex-emit body step cx))
+    (setf (car inner) (rontolisp::%regex-emit body step cx))
     (setf (svref cx 2) (- (svref cx 2) 1))
     (lambda (st i)
       (let ((n0 (svref st cnt)) (p0 (svref st ipos)))

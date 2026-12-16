@@ -1000,7 +1000,7 @@ observed).
   | `java.util.logging`, no SnakeYAML (until then) | 7,840,464 / 2,814,405 | 331,323 |
   | logback | 8,379,943 / 3,012,930 | 132,798 |
   | logback, SnakeYAML, `application.properties` | 8,528,465 / 3,070,332 | 75,396 |
-  | logback, SnakeYAML, `application.yaml` (no image: declined) | 8,279,495 / 2,875,547 | |
+  | logback, SnakeYAML, `application.yaml` (2026-12-14, image declined) | 8,279,495 / 2,875,547 | |
   | the example on the starter, `mvn package` of the final compiler | 8,380,022 / 3,012,396 | 133,332 |
 
   **logback kept**: it compiles, answers on the four targets, logs in Spring Boot's format on
@@ -1008,9 +1008,12 @@ observed).
   against 480-512 at load 9). **SnakeYAML left out**: 57 KB of gzip, 43% of what logback
   leaves, for a file Initializr does not write; an application with `application.yaml` names
   it (a direct dependency wins over the starter's exclusion). With `application.yaml` it is
-  read on the interpreter, the component and the Worker; the Worker's image is declined (`a
-  closure's variable is assigned where it is captured`: the regex engine's closures of
-  SnakeYAML's `Resolver`), so its first request takes 2.3 s; the JVM backend's output of
+  read on the interpreter, the component and the Worker; the Worker's start-up runs where it
+  is compiled (2026-12-16: 7,942,560 / 2,711,611 B with the image against 7,917,517 /
+  2,585,815 B with it left to the module, which the size rule keeps where the pom's
+  `startupImage` is not true; `_initialize` 232-246 ms and the first request 454-495 ms
+  against 1,506-1,735 and 1,563-1,802 ms at load 8-10, [startup-image.md](startup-image.md));
+  the JVM backend's output of
   logback with SnakeYAML is refused (`the class's fixed part ... needs 61722 constant pool
   entries`, `.kb/jvm-method-size-limits.md`). What logback needed: `RuntimePermission`
   (log4j-api's `LoaderUtil`, initialized by Commons Logging's check for `log4j-to-slf4j`),
