@@ -68,7 +68,9 @@ class StartupImageTest {
 	// it makes, which hands the array out, of the object the array holds, and of a mark
 	// it
 	// keeps to itself, each taking an identity hash, and asks whether that object is a
-	// mark.
+	// mark. It asks the class of an array of a mark it makes; it copies another mark with
+	// a helper it also has copy what that object may be; and it holds one of more
+	// instances of a class than a value keeps apart, or that object.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -223,6 +225,38 @@ class StartupImageTest {
 
 			    static final Mark HELD = new Held();
 
+			    static final class Typed implements Mark {
+
+			        public String name() {
+			            return typed();
+			        }
+
+			    }
+
+			    static final class Pinned implements Mark {
+
+			        public String name() {
+			            return pinned();
+			        }
+
+			    }
+
+			    static final class Spread implements Mark {
+
+			        public String name() {
+			            return spread();
+			        }
+
+			    }
+
+			    static final Object[] SPREADS = new Object[30];
+
+			    static Object[] firstOf(Object[] from) {
+			        Object[] to = new Object[1];
+			        to[0] = from[0];
+			        return to;
+			    }
+
 			    static final Map<String, Integer> COUNTS = new HashMap<>();
 
 			    static final Map<Object, String> BY_IDENTITY = new HashMap<>();
@@ -305,6 +339,18 @@ class StartupImageTest {
 			        return "guarded";
 			    }
 
+			    static String typed() {
+			        return "typed";
+			    }
+
+			    static String pinned() {
+			        return "pinned";
+			    }
+
+			    static String spread() {
+			        return "spread";
+			    }
+
 			    static void longer(StringBuilder out, int length) {
 			        if (length > 5) {
 			            out.append(joined(INTS[0], failing()));
@@ -331,6 +377,9 @@ class StartupImageTest {
 			            PAIRS[i + 1] = i % 4 == 0 ? OPEN : SHUT;
 			        }
 			        SPARSE.put(1, "one");
+			        for (int i = 0; i < SPREADS.length; i++) {
+			            SPREADS[i] = new Spread();
+			        }
 			        SPARSE.put(2, "two");
 			        if (args.length > 5) {
 			            BUFFER.append(seldom());
@@ -356,6 +405,20 @@ class StartupImageTest {
 			            out.append(((Mark) copy[0]).name()).append(copy[0] instanceof Seldom ? "seldom" : "");
 			            Object[] lone = { new Object() };
 			            out.append(lone).append(lone[0]).append(KEPT);
+			            ArrayList<Object> typedOnes = new ArrayList<>();
+			            typedOnes.add(new Typed());
+			            Object typedArray = typedOnes.toArray();
+			            out.append(typedArray.getClass().getName());
+			            out.append(firstOf(new Object[] { new Pinned() }).length);
+			            try {
+			                out.append(firstOf((Object[]) lone[0]).length);
+			            }
+			            catch (ClassCastException e) {
+			                out.append("no array");
+			            }
+			            Object either = exchange.getRequestURI().getPath().length() > 3
+			                    ? SPREADS[exchange.getRequestURI().getPath().length() % SPREADS.length] : lone[0];
+			            out.append(either == null);
 			            if (lone[0] instanceof Mark mark) {
 			                out.append(mark.name());
 			            }
@@ -456,7 +519,12 @@ class StartupImageTest {
 		// identity hash are taken beside one handed out is not handed out with it -- the
 		// function writing the text is walked for each object, and the run time's table
 		// of identities is keyed by both, its keys read nowhere --, so the mark that
-		// object may be is none of its class
+		// object may be is none of its class. Nor is it the mark of an array whose class
+		// was asked (what an array may hold is no element of it), the one a helper
+		// copies where another call of it copies what was handed out (what a container
+		// of a place is given joins what another was given only where a walk reads them
+		// all), or an instance of the class of the one a value holds beside it (that
+		// class stays apart beside what was handed out)
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -469,6 +537,9 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.unnamed()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.joined(int,String)|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.guarded()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.typed()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.pinned()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.spread()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"));
 		// a text the start-up made is in the image once: the strings beginning with it,
 		// and the one that is another and a tail, are made of it; a literal string of
