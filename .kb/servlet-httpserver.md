@@ -1107,6 +1107,9 @@ observed).
     7,178,073 / 2,444,239, the twelve answers the same. Deployed so, by `mvn package`
     (2026-12-16, wrangler 4.173.1: 7,015.70 KiB, gzip 2,423.26 KiB): `/` 200, `/nope` 404,
     `GET /greeting/Spring` and the JSON `POST /greeting` answered from the public address.
+    With a heap table's unread keys kept apart by the fold ([startup-image.md](startup-image.md),
+    "Why every iteration of a `LinkedHashMap` answered handed out"): 7,177,494 / 2,443,566,
+    deployed so (2026-12-17, 7,015.09 KiB, gzip 2,422.78 KiB), the same answers.
   - **Start**: the Worker's first request under node 24 505-521 ms (without its image
     2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
     0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`
