@@ -857,6 +857,20 @@ budget's unit.
     `%java-arraycopy`'s place, written while handed out).
   - Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`typed`, `pinned`,
     `spread`, each failing without its lever).
+- **What `process` floods through, with the three** (2026-12-17, the hello world, the other 30
+  held: `process` opened 11,051, all held 5,345). One path: held by hand as well,
+  `AnnotationUtils.invokeAnnotationMethod` leaves 5,702 and `Method.invoked` 5,719, `main` and
+  `createBean` unreached either way (the `computeIfAbsent` and JDK-proxy paths named before are
+  past it). `invokeAnnotationMethod` is walked for what was handed out as its `Method`
+  (`.fold.why`), so `Method.invoked` reads every handed-out `Method`'s `found` and calls each
+  invoker of `%class-members%placed%rest`. The `Method`s are handed out one by one
+  (`.fold.why-handed`) where a heap `ConcurrentReferenceHashMap$Segment`'s `findInChain(..)`
+  joins them, as its key, with a key handed out (some 2,700 calls from `doTask` and
+  `getReference` of heap segments; the keys come through `Map.get(Object)%v`, `put` and
+  `computeIfAbsent`): an instance known apart joined with what was handed out is handed out.
+  Unfound: which lookups hand the keys out -- class objects, handed out whole through
+  `Class.interfaces` (with all 31 held, `.fold.why-handed`), looked up in a cache keyed by
+  `AnnotatedElement` beside the `Method`s is the guess, unmeasured.
 - **A class object a run makes later is known before** (2026-12-12). A Java program of 64
   class objects or more makes each where it first asks (`JavaLowering.lazyObjects`:
   `%class-object`, `Class.made`), all by one place of the code, so the walk held one made
