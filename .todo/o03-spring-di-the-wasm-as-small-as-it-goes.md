@@ -44,9 +44,20 @@ Left, each sized on today's modules:
    JDK run of this program calls them, all reached through values decided where it runs
    (`ConfigurationClassParser` reads `AppConfig.class` through ASM for the `@Bean` order and
    falls back to reflection where no class file is a resource, as in a compiled program).
-4. **The literal globals' start**: 8,364 `call; global.set` in one start function (41 KB).
-5. **The empty passive segments** the pack leaves ahead of the literal table's (2 B each,
-   ~3 KB): renumbering the data index `array.new_data` names instead.
+4. **The literal globals' start** (measured 2026-12-17): spring-di `--optimize=size` 5,501
+   literal globals: start `call N; global.set g` 27,402 B, table 6,343 B, declarations 27,505 B
+   (5 B each), reads 29,367 B over 10,609 sites (4,107 literals read once, 16 never);
+   hello-mvcfn-spring's Worker 4,652 (6,001 eqref globals): 23,173 / 5,208 / 23,260 / 23,797 B
+   over 8,616 sites (3,481 once, 35 never). One `$buckets` array element per literal (o06 Left 3)
+   removes declarations and stores but makes a read `global.get` 2 + `i32.const` 2-3 +
+   `array.get` 3-4 B against 2-3 B, counted +20,478 B on spring-di and +14,878 B on the
+   Worker (a 128-field struct adds 2 B of field type each: still a loss). Left: the per-literal
+   `call; global.set` pair has no smaller encoding (one call builds one value, each set names a
+   distinct global); the table's 6,343 B is ~1.15 B an entry.
+5. **The empty passive segments** (done 2026-12-17, `.kb/optimize-dead-code-elimination.md`):
+   142 in spring-di (284 B) / 53 yavi / 79 mvcfn; dropped with the data indices renumbered:
+   spring-di -288/-296 B raw (Preview 1 / component), yavi Member -106/-102, Booking -100/-96,
+   mvcfn -158; Workers (`--no-wasi`) byte-identical.
 6. **gzip**: the packed memory costs +38 KB gzip; its sequences compress worse than the text.
 
 Every change: the four backends' output the same, spring-di's `Hello, Spring!` on Preview 1,
