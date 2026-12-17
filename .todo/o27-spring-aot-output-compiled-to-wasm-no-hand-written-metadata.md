@@ -5,7 +5,8 @@ Difficulty: High
 Spring's native-image route is the reference for this item: `.kb/spring-native-lessons.md`.
 
 Filed 2026-12-12; rewritten 2026-12-12 after the first half landed, and 2026-12-14 after the
-Spring examples' metadata went back to JSON.
+Spring examples' metadata went back to JSON, and 2026-12-17 after the Left 2 and Left 3
+measurements.
 
 Done (2026-12-12, `.kb/webmvc-fn-lite.md` "Component scanning through Spring's AOT
 engine", `.kb/java-frontend.md` "The native image's property"):
@@ -65,19 +66,44 @@ differs only by the AOT engine's own CGLIB class bytes (3,897,631 -> 3,897,621, 
 1,366,409 -> 1,366,437): two `mvn prepare-package` runs wrote different hashes for
 `WebConfig$$SpringCGLIB$$0.class` and `WebConfig$$SpringCGLIB$$FastClass$$1.class`.
 
-Left:
+Left (measured 2026-12-17 on integration; closed Worker, raw / gzip -9, from scratch builds
+of the examples with the tree's plugin and rontolisp jar):
 
 1. **`servlet-httpserver-spring-boot`'s JSON** (3 entries: `Jdk14Logger`,
    `java.util.logging.LogManager`, Spring Boot's `SimpleFormatter`): not done (user decision
    2026-12-17): `RuntimeHintsRegistrar` is not added beyond
    `examples/java/spring-boot-runtime-hints`; the 3 entries stay in JSON.
-2. **What stays declared** is computed where a JDK runs: Commons Logging's names in a
-   `private static final String[]`, the values of `DispatcherServlet.properties`,
-   `META-INF/spring.factories` through a parameter chain (`SpringFactoriesLoader`). No entry at
-   all needs them evaluated where the program is compiled (o06's evaluation of pure functions).
-3. **The size**: Spring's binding hints (+111 KB raw measured 2026-12-12: `HttpHeaders`' 91
-   methods and the like) are still lowered: `WebMvcApplication` 3,508,397 / 1,232,888 against
-   `Application` 2,952,894 / 1,054,760 (+555,503 raw, 2026-12-17).
+2. **What stays declared** is computed where a JDK runs; the entries now: rest-controller
+   (`Application` and `WebMvcApplication` metadata) 8 reflection = `Jdk14Logger` (Commons
+   Logging's `LogFactoryImpl.classesToDiscover` `{ LOGGING_IMPL_JDK14_LOGGER,
+   LOGGING_IMPL_SIMPLE_LOGGER }`, a `private static final String[]` read in a loop and passed
+   through `createLogFromClass` to `Class.forName` + `getConstructor(logConstructorSignature)`,
+   the instance array `{ String.class }`) + the 7 classes of `DispatcherServlet.properties`,
+   2 resources (`DispatcherServlet.properties`, `META-INF/spring.factories`); hello-mvcfn and
+   mvcfn 5 reflection = `Jdk14Logger` + 4 of those 7 (`AcceptHeaderLocaleResolver`,
+   `DefaultRequestToViewNameTranslator`, `InternalResourceViewResolver`,
+   `SessionFlashMapManager`), 2 resources; spring-di 1 reflection (`Jdk14Logger`), 5 resources;
+   spring-proxies 1 (`Jdk14Logger`), 0 resources; spring-boot-webmvc's Spring Boot AOT
+   metadata has `InternalResourceViewResolver` and `META-INF/spring.factories` among its 430
+   reflection / 28 resource entries (no `Jdk14Logger`), plus 16 controller-binding entries
+   (3 below). Not implemented: needs evaluating dependency pure functions over constants
+   (the resource's `Properties` and `Class.forName` of its values; `SpringFactoriesLoader`'s
+   parameter chain; the array element through the Commons Logging helper), the direction of
+   o06's Left 1.2.
+3. **The size**: binding hints measured 2026-12-17: removing the 17 controller-binding entries
+   (`allDeclaredFields` / `allDeclaredConstructors` + method lists of
+   `ControllerMappingReflectiveProcessor`) from the AOT metadata of `WebMvcApplication`
+   shrinks its closed Worker 3,508,397 / 1,232,888 -> 3,390,657 / 1,204,048 (-117,740 /
+   -28,840; 21% of the +555,503 raw against `Application` 2,952,894 / 1,054,760);
+   `spring-boot-webmvc`'s Worker 7,178,073 / 2,444,251 -> 7,061,262 / 2,415,002 (-116,811 /
+   -29,249) with its 16 binding entries removed: the same share. The `X.class.isAssignableFrom`
+   literals are not the cost: a lowering that makes no class object of such a literal (calling
+   `Class.assignableFromName`, walking the argument's supertypes by name) gave 3,509,009 /
+   1,232,221 (+612 raw, -667 gzip) and was reverted. The cost is `declare()` adding every
+   active metadata entry to `findable` when the program calls `Class.forName`, each becoming
+   a class value (`classValue(raw(found))`) whose declared methods `reflectiveCalls` keeps;
+   no lever without proving the computed `Class.forName` names cannot be those classes
+   (Left 2's evaluation).
 
 Provenance: Spring Framework is Apache-2.0 and used as a library at build time; no GraalVM
 or JDK internals are read (`.kb` provenance rules).

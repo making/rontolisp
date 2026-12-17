@@ -434,7 +434,11 @@ servlet-httpserver, compiled as hello-mvcfn-spring is (`--no-wasi --host-output
     property, raw): the `else` branch, compiled and never run, +198 KB (not compiled since
     `AotDetector.useGeneratedArtifacts()` is decided: java-frontend.md, "A `static final` the
     property decides"); Spring's binding hints of the controller's types (`HttpHeaders`'
-    91 methods, `ProblemDetail`, `MediaType`, all their fields and constructors) +111 KB; the
+    91 methods, `ProblemDetail`, `MediaType`, all their fields and constructors) +111 KB
+    (measured again 2026-12-17, the 17 entries removed from the AOT metadata: closed Worker
+    3,508,397 / 1,232,888 -> 3,390,657 / 1,204,048; `spring-boot-webmvc`'s Worker
+    7,178,073 / 2,444,251 -> 7,061,262 / 2,415,002 with its 16: the same share; java-frontend.md,
+    "Reflection from reachability metadata"); the
     shared repository's metadata for Spring 7.1.0, an untested version answered by `latest`,
     +349 KB (not used).
   - **The alternative, not taken**: the compiler running `aot.factories` registrars and

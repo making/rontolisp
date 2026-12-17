@@ -1852,6 +1852,20 @@ Nobody read GraalVM's or OpenJDK's sources
   some 50,000 characters of IR each) -94,446 / -27,831. Those answering members none of
   which runs are lines of the texts since: "A library's class none of whose members runs is
   a line too" below.
+- **Binding hints of Spring's AOT output: what they cost** (2026-12-17, measured on
+  integration; closed Worker, raw / gzip -9): removing the 17 controller-binding entries
+  (`allDeclaredFields` / `allDeclaredConstructors` + method lists, written by
+  `ControllerMappingReflectiveProcessor`) from the AOT metadata of rest-controller's
+  `WebMvcApplication` shrinks it 3,508,397 / 1,232,888 -> 3,390,657 / 1,204,048 (-117,740 /
+  -28,840; 21% of its +555,503 raw against `Application` 2,952,894 / 1,054,760);
+  `spring-boot-webmvc`'s Worker 7,178,073 / 2,444,251 -> 7,061,262 / 2,415,002 (-116,811 /
+  -29,249) with its 16 binding entries removed: the same share. The cause is not
+  `X.class.isAssignableFrom` literals: a lowering that makes no class object of such a
+  literal (calling `Class.assignableFromName`, asking the classes above the argument by name)
+  gave 3,509,009 / 1,232,221 (+612 raw, -667 gzip) and was reverted. It is `declare()` adding
+  every active metadata entry to `findable` when the program calls `Class.forName`, each
+  becoming a class value (`classValue(raw(found))`) whose declared methods `reflectiveCalls`
+  keeps. No lever without proving the computed `Class.forName` names cannot be those classes.
 - **Lookups through a helper** (2026-12-12, `forwardsLookup`, `passesLookup`,
   `JavaClasses.forwardedLookups`): a static or private method whose member lookup takes the
   class, the name and the types from its parameters, none assigned
