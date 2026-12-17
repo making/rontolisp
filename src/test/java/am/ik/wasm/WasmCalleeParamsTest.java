@@ -55,8 +55,9 @@ class WasmCalleeParamsTest {
 		assertThat(code(out, 1)).isEqualTo(code(module, 1));
 		assertThat(code(out, 6)).containsExactly("41 5", "10 0", "41 7", "d2 4", "10 7", "6a", "41 9", "d2 5", "10 7",
 				"6a", "0b");
-		assertThat(code(out, 7)).containsExactly("20 0", "20 1", "14 0", "41 1", "6a", "41 3", "6c", "41 7", "6a",
-				"41 2", "6c", "41 5", "6a", "0b");
+		assertThat(code(out, 7)).containsExactly("20 0", "20 1", "14 0", "21 2", "20 2", "41 1", "6a", "21 2", "20 2",
+				"41 3", "6c", "21 2", "20 2", "41 7", "6a", "21 2", "20 2", "41 2", "6c", "21 2", "20 2", "41 0", "6a",
+				"21 2", "20 2", "41 0", "6a", "21 2", "20 2", "41 0", "6a", "21 2", "20 2", "41 5", "6a", "0b");
 		// The declarative element segment names the callees the ref.funcs name.
 		assertThat(elementFunctions(out)).containsExactly(3, 4, 5);
 		byte[] minimal = WasmIndexOrder.reorder(out).module();
@@ -90,13 +91,68 @@ class WasmCalleeParamsTest {
 		validate(out);
 		assertThat(code(out, 6)).containsExactly("41 5", "d2 3", "10 7", "41 7", "d2 4", "10 7", "6a", "41 9", "d2 5",
 				"10 7", "6a", "0b");
-		assertThat(code(out, 7)).containsExactly("20 0", "41 3", "6c", "41 5", "6a", "41 2", "6c", "41 7", "6a", "20 1",
-				"15 0", "0b");
+		assertThat(code(out, 7)).containsExactly("20 0", "41 3", "6c", "21 2", "20 2", "41 5", "6a", "21 2", "20 2",
+				"41 2", "6c", "21 2", "20 2", "41 7", "6a", "21 2", "20 2", "41 0", "6a", "21 2", "20 2", "41 0", "6a",
+				"21 2", "20 2", "41 0", "6a", "21 2", "20 2", "20 1", "15 0", "0b");
 		assertThat(invoke(WasmIndexOrder.reorder(out).module(), "run")).isEqualTo("237");
 	}
 
-	// f(x) = ((callee(x) + 1) * 3 + 7) * 2 + 5.
+	@Test
+	void bodiesTheOutlinerWouldShareStayApart() throws Exception {
+		// The same three members without the local writes: the outliner shares most of
+		// their bodies, so the merge would win only bytes the strainer would recover.
+		byte[] module = module(
+				new int[] { 0, 0, 0, 0, 0, 0, 1 }, List.of(addOneForTheOutliner(3), addOneForTheOutliner(4),
+						addOneForTheOutliner(5), add(10), add(20), add(30), sumThreeCalls()),
+				Map.of("f0", 0, "run", 6));
+		assertThat(WasmOutliner.savingByFunction(module, f -> true)[1]).isPositive();
+		WasmCalleeParams.Merged merged = WasmCalleeParams.merge(module, f -> false);
+		assertThat(merged.members()).isEmpty();
+		assertThat(merged.module()).isSameAs(module);
+	}
+
+	// f(x) = ((callee(x) + 1) * 3 + 7) * 2 + 5. Each step's answer is written to a
+	// local: a window the outliner could share is never six bytes long.
 	private static byte[] addOne(int callee) {
+		return body(1, w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.CALL, callee);
+			op(w, Instruction.SET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 1);
+			constant(w, 1);
+			w.write(Instruction.I32_ADD);
+			op(w, Instruction.SET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 1);
+			constant(w, 3);
+			w.write(Instruction.I32_MUL);
+			op(w, Instruction.SET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 1);
+			constant(w, 7);
+			w.write(Instruction.I32_ADD);
+			op(w, Instruction.SET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 1);
+			constant(w, 2);
+			w.write(Instruction.I32_MUL);
+			op(w, Instruction.SET_LOCAL, 1);
+			addZero(w);
+			addZero(w);
+			addZero(w);
+			op(w, Instruction.GET_LOCAL, 1);
+			constant(w, 5);
+			w.write(Instruction.I32_ADD);
+		});
+	}
+
+	// local[1] += 0, a step that changes no answer but lengthens the body.
+	private static void addZero(WasmWriter w) {
+		op(w, Instruction.GET_LOCAL, 1);
+		constant(w, 0);
+		w.write(Instruction.I32_ADD);
+		op(w, Instruction.SET_LOCAL, 1);
+	}
+
+	// The same without the local writes: a body the outliner would share.
+	private static byte[] addOneForTheOutliner(int callee) {
 		return body(0, w -> {
 			op(w, Instruction.GET_LOCAL, 0);
 			op(w, Instruction.CALL, callee);
@@ -122,18 +178,29 @@ class WasmCalleeParamsTest {
 		});
 	}
 
-	// f(x) = return_call callee((x * 3 + 5) * 2 + 7).
+	// f(x) = return_call callee((x * 3 + 5) * 2 + 7), each step written to a local.
 	private static byte[] forward(int callee) {
-		return body(0, w -> {
+		return body(1, w -> {
 			op(w, Instruction.GET_LOCAL, 0);
 			constant(w, 3);
 			w.write(Instruction.I32_MUL);
+			op(w, Instruction.SET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 1);
 			constant(w, 5);
 			w.write(Instruction.I32_ADD);
+			op(w, Instruction.SET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 1);
 			constant(w, 2);
 			w.write(Instruction.I32_MUL);
+			op(w, Instruction.SET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 1);
 			constant(w, 7);
 			w.write(Instruction.I32_ADD);
+			op(w, Instruction.SET_LOCAL, 1);
+			addZero(w);
+			addZero(w);
+			addZero(w);
+			op(w, Instruction.GET_LOCAL, 1);
 			op(w, Instruction.RETURN_CALL, callee);
 		});
 	}
