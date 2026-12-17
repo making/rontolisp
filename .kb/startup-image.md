@@ -712,12 +712,12 @@ reach, never a build -- a run entering one traps).
   | opened | reached | what reaches the rest (`.fold.edges`) |
   | --- | --- | --- |
   | none | 5,637 | |
-  | `%jdk-methods` | 7,419 | `LogFactory.createFactory` -> `Constructor.made` -> `Constructor.jdkAll`: the class asked is not known (below: who asks) |
+  | `%jdk-methods` | 7,419 | `LogFactory.createFactory` -> `Constructor.made` -> `Constructor.jdkAll`: the class asked is not known; 6,772 of 5,398 on 2026-12-17, the use numbers of the findable classes' constructors (below: what the constructor tables are reached through) |
   | `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)` | 11,881 | the bean name is handed out: every iteration of a `LinkedHashMap` answers handed out (below; stopped 2026-12-17) |
   | `AttributeMethods.canLoad` | 11,890 | `AnnotationUtils.invokeAnnotationMethod` -> `Method.invoked` -> a closure of `%class-members%placed%rest`, any member of any class: `main` |
   | `AggregatesCollector.doWithAnnotations` | 12,020 | a closure of `%class-members%placed%rest`: `main` |
   | `MergedAnnotationFinder.process` | 12,029 | `AnnotationTypeMappings.getCache` -> `ConcurrentHashMap.computeIfAbsent` -> `Function.apply(Object)%v` of every function handed out |
-  | `%class-constructor%placed%make` | 12,405 | `LogFactory.newFactory` -> `createFactory` -> `Class.forName(name)` of any name (below: who asks) |
+  | `%class-constructor%placed%make` | 12,405 | `LogFactory.newFactory` -> `createFactory` -> `Class.forName(name)` of any name; 5,453 of 5,398 on 2026-12-17: no flood (below) |
 
   The bound (2026-12-15; raw / gzip -9 against 2,671,438 / 972,128): every function unreached
   with the 31 held dropped, named or not, 1,578,380 / 583,077 (-41% / -40%); with only the six
@@ -853,14 +853,52 @@ reach, never a build -- a run entering one traps).
   for any class fills an `ArrayList` instance at 264 made and the class at 512. Asking for the
   known instance first: the reach the same, the hello world -9 B (gzip +9), `rest-controller`
   -12 (+88), `mvcfn` -21 (+15), the lite one the same bytes.
-- **Who asks the constructor table of any class with the 31 held** (2026-12-12; the same
-  chain asks `%jdk-methods`, 2026-12-15):
-  `LogFactory.getFactory()` -> `newFactory(name, ..)` -> `Class.forName(name)` ->
-  `getConstructor()` -> `newInstance`, the name any string: the entry of
-  `commons-logging.properties`, a resource no place holds. The walk cannot tell that:
-  `ResourceTable` walks one text for a name, and `search` answers a number the walk does not
-  hold. The system property of the same name is decided (`Support.property` is a chain of
-  `equals`, walked for each text).
+- **What the constructor tables are reached through** (re-measured 2026-12-17, the hello
+  world, the other 30 of the 31 held: all held 5,398). `%class-constructor%placed%make`
+  opened alone 5,453: no flood. `LogFactory.getFactory()` still walks `newFactory` with any
+  name (`ResourceTable.search` answers a number the walk does not hold, so
+  `commons-logging.properties` may be there and its entry any string), but
+  `Class.forName` of any name answers the 7 classes the metadata makes findable
+  (`%class-named`'s chain), so only their constructors' arms are walked, with
+  `LogFactoryImpl.discoverLogImplementation` (20): the cache hit `getFactory` takes in a run
+  is no fact of the walk's. `%jdk-methods` opened alone 6,772 (1,087 of it its own tables):
+  `Constructor.linedAll` of those 7 classes reads their entries off
+  `%class-members%placed`'s text (`%java-text-line`, `%java-line-field`), which the walk
+  answers `{nil, other}`, so `owned(module)` is undecided and every use number any. At full
+  reach (12,890) neither is that: both are walked for `any java.lang.Class` (bean creation
+  reached from step 3's floods: `ConstructorResolver`, `BeanUtils.instantiateClass`, SpEL's
+  `ReflectiveConstructorResolver`), so neither moves a module before those stop. Held
+  together at full reach: 11,293.
+- **Measured, not kept: a call of constants evaluated where the program is compiled**
+  (2026-12-17; the diff:
+  `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/evaluated-calls.diff`).
+  A call of a defun every argument of which is an immediate or a text (16 combinations at
+  most) is evaluated by the start-up's interpreter (`Run.evaluates`, a step budget), its
+  answer the walk's -- an immediate, a simple string as its text, a vector or a list made at
+  the call -- and the callee walked all the same for what it reaches. Evaluable: the
+  function and all it may call assign only their own variables, write only a container they
+  made, read a global only where its cell is one immediate (read through the cell, so a
+  write walks the caller again), compare by identity only with an immediate literal, and
+  call a listed pure built-in. Traps it found:
+  - **A signalling call's arguments run before it signals**: the scan first let any
+    argument of `error` / `%java-throw` through (no run reaches it where the evaluation
+    answered); an evaluation that then signalled had filled `%lambdas-by-tag` (the lambda
+    classes' table, made at its first use) in the interpreter's heap, and the image held it
+    (the hello world's image +1,403 characters, `mvcfn`'s +1,529). Every path is scanned
+    now, and an evaluation that changes a global's binding answers nothing, the binding
+    restored.
+  - A string with a fill pointer (`%java-sb-new`'s buffer) is no text: answered as one, the
+    caller's `vector-push-extend` wrote it.
+  - The program's own `search` (the compile path's `CL:SEARCH`: `funcall` of `:key` /
+    `:test`, `do`, `eql` of two elements) is not evaluable, so neither is
+    `%java-split-text`, and `linedAll`'s use numbers stay any number: `%jdk-methods` opened
+    alone 6,772 -> 6,763.
+  At full reach (`SOURCE_DATE_EPOCH` set, raw / gzip -9): the hello world 2,458,083 / 887,260
+  -> 2,457,312 / 886,868 (12,890 -> 12,857 reached), `rest-controller` 2,952,891 / 1,054,763
+  -> 2,952,449 / 1,054,686, `mvcfn` 2,537,312 / 913,354 -> 2,537,913 / 913,932: the exact
+  member lines keep more `WeekFields$Computed` instances apart, past what a value keeps, so
+  `getFrom` is walked for any of them (its week-of-year arm kept); no single function
+  evaluated alone does it. Not kept: a module grows.
 - **The data does not follow the reach** (2026-12-11): 1,545,762 B of the hello world's
   3,267,789, 1,339,480 of the bound's module (60%), 1,120,564 of the ten requests' (72%).
   Whatever is reached, the texts of the tables over the class objects stay whole

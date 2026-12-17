@@ -57,8 +57,9 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
 1. **The fold's reach** (re-measured 2026-12-15, `.kb/startup-image.md`, "The fold": the
    table per entry, the bound, why `supportsEvent` flooded): 13,671 of 16,071 functions
    reached; the 31 held leave 5,637. Six entries flood, each to `main` or `createBean`; on
-   2026-12-17 12,890 of 16,012, the 31 held leave 5,398, and five flood (`supportsEvent`
-   stopped). The bound (-41% raw, -40% gzip) needs all of them stopped and then the rule
+   2026-12-17 12,890 of 16,012, the 31 held leave 5,398, and four flood (`supportsEvent`
+   stopped, `%class-constructor%placed%make` 5,453 opened alone). The bound (-41% raw, -40%
+   gzip) needs all of them stopped and then the rule
    that keeps an unreached function kept code names whole changed (step 4). **Decided
    2026-12-11: the fold is made more exact; reflection is not closed over what the start-up
    asked, and no contract changes** (Spring reflects on new classes in a request).
@@ -86,18 +87,28 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      1. `supportsEvent`: stopped 2026-12-17 (`.kb/startup-image.md`, "Why every iteration of
         a `LinkedHashMap` answered handed out"): the hello world, the 31 held, 10,904 ->
         5,398 = all held.
-     2. `%class-constructor%placed%make` (12,405) and `%jdk-methods` (7,419), one chain:
-        `LogFactory.getFactory()` -> `newFactory(name, ..)` -> `createFactory` ->
-        `Class.forName(name)` -> `Constructor.made`, the name
-        `props.getProperty("org.apache.commons.logging.LogFactory")` of
-        `commons-logging.properties`, a resource no place holds. `ResourceTable.findAll`
-        walks one text for the name and `search` answers a number the walk does not hold. To
-        decide it: a function that writes nothing but its own variables, called with
-        constants, run where the program is compiled (the interpreter is at hand) -- its
-        answer an immediate, its walk kept for what it reaches, the fold redone without it
-        where a global it reads is written --, and `ResourceTable`'s search split so that the
-        part answering where a name is writes no array (today `search(reach, name, from,
-        int[] found)` writes `found`). The same decides `key.isEmpty()` of a text.
+     2. `%class-constructor%placed%make` and `%jdk-methods`: re-measured 2026-12-17, 5,453
+        and 6,772 opened alone (`.kb/startup-image.md`, "What the constructor tables are
+        reached through"). The LogFactory chain floods no more: `Class.forName` of any name
+        answers the 7 classes the metadata makes findable. Left of each: the
+        `commons-logging.properties` lookup (`ResourceTable.search` answers a number the walk
+        does not hold, so `newFactory` is walked with any name: those 7 constructors, +55),
+        and the use numbers `Constructor.linedAll` parses out of `%class-members%placed`'s
+        text for them (+1,374). At full reach both are walked for `any java.lang.Class`
+        from step 3's floods: **this step moves no module before step 3** -- take step 3
+        first, then measure this again. The evaluation the plan named was built and measured
+        (`.kb/startup-image.md`, "Measured, not kept: a call of constants evaluated where
+        the program is compiled"; `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/evaluated-calls.diff`):
+        it decides the member lines, their fields and `owned(module)`, not
+        `%java-split-text` (the program's `search`: `funcall` of `:key` / `:test`, `do`,
+        `eql` of two elements), and `mvcfn` grew (+601 / +578 B: more `WeekFields$Computed`
+        instances kept apart than a value keeps; the hello world -771 / -392,
+        `rest-controller` -442 / -77). To take it up again: an `eql` of two values allowed
+        where neither may be a string an evaluation was handed (its identity is the run's,
+        not the interpreter's), the constructors of exceptions evaluable (a `<init>` writing
+        the fresh `this` its maker made) so that `use(String)`'s `parseInt` is, then
+        `ResourceTable`'s search split so that the part answering where a name is writes no
+        array (the `props` half, unmeasured), each lever measured against `mvcfn`'s limit.
      3. `AttributeMethods.canLoad` (10,920 on 2026-12-17), `AggregatesCollector.
         doWithAnnotations` (11,041) and `MergedAnnotationFinder.process` (11,043), all held
         5,398: one cause now, not two (`.kb/startup-image.md`, "What `canLoad`,
@@ -129,8 +140,9 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      `.todo/o27-spring-aot-output-compiled-to-wasm-no-hand-written-metadata.md`, Left 2)
      wants step 2's evaluation in the lowering, not in the fold: the metadata is read where
      the program is lowered and its classes are found by the start-up's own run
-     (`Jdk14Logger` among them), so no fold step removes an entry. Not measured: no step
-     landed.
+     (`Jdk14Logger` among them), so no fold step removes an entry. Seen 2026-12-17 with the
+     fold's evaluation built: it runs on the lowered program, whose `%class-named` the
+     metadata already decided.
 2. **The image's bytes** (117 KB on hello 2026-12-15; 164,487 for 17,341 objects on hello,
    199,486 on `rest-controller` on 2026-12-11, whose gzip is only -0.6%, 345,280 on
    `@EnableWebMvc`'s, whose gzip grows: zlib -9 makes half
@@ -146,8 +158,9 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      a symbol's name begins with a double quote. Unverified: read `_intern`'s callers first
      (`type-of`'s `intern` is gone from a Java module since 2026-12-10; `%java-structure-name`
      reads `symbol-name` of a tag).
-   - The literals (`WasmLiteralTable`): 10,869 `(mut eqref)` globals, 7,450 read once; those as
-     elements of one `$buckets` array, some -22 KB.
+   - The literals (`WasmLiteralTable`): measured 2026-12-17 in `.kb/wasm-gc-strings.md`
+     ("Where the bytes are, and why one array does not pay": this Worker 6,001 `eqref`
+     globals, 3,481 read once); one `$buckets` array was counted +14,878 B and rejected.
    - **The data does not follow the reach** (2026-12-11, `.kb/startup-image.md`, "The fold"):
      1,545,762 B of the hello world's 3,267,789 today, 1,339,480 of the bound's 2,241,856
      (60%), 1,120,564 of the 1,563,134 ten requests enter (72%). What stays whatever is

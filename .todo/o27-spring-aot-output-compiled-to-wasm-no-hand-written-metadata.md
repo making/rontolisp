@@ -89,7 +89,11 @@ of the examples with the tree's plugin and rontolisp jar):
    (3 below). Not implemented: needs evaluating dependency pure functions over constants
    (the resource's `Properties` and `Class.forName` of its values; `SpringFactoriesLoader`'s
    parameter chain; the array element through the Commons Logging helper), the direction of
-   o06's Left 1.2.
+   o06's Left 1.2, at lowering time: the fold's evaluation of calls of constants (o06,
+   2026-12-17, measured and not kept, `.kb/startup-image.md`) runs on the program lowered
+   after the metadata decided what `Class.forName` finds, so it removes no entry, and the
+   start-up run itself needs `Jdk14Logger` and `DispatcherServlet.properties`' classes
+   findable. Left 3 is the same: no fold step changes `findable`.
 3. **The size**: binding hints measured 2026-12-17: removing the 17 controller-binding entries
    (`allDeclaredFields` / `allDeclaredConstructors` + method lists of
    `ControllerMappingReflectiveProcessor`) from the AOT metadata of `WebMvcApplication`
