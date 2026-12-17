@@ -921,6 +921,35 @@ budget's unit.
     each set of parameters handed what was handed out 5,091 / 11,060 (full reach 12,844, 139.3 M
     joins). Alone, receivers naming an instance 3: 5,382 / 11,095. None moves `process`: its
     flood is the wild walks, not a join.
+- **The objects of lambdas of one place as one, before their class** (kept 2026-12-18,
+  `StartupFold.Place`). Past `OBJECTS` instances, a value holds for each place that made two
+  or more of them, whose structure is one slot holding a function (a Java lambda's object), the
+  one standing for every instance of that place (`Ctx.PLACE`), then widens to classes as
+  before; an instance of a place whose standing one the value holds is left out of it (else a
+  cell changes back and forth and the fold does not end). A read through it is what any
+  instance of the place holds (`PlaceCell`: what each is given is the place's too, once a walk
+  reads that), a write through it is a write to each and to each made later (`through`), and
+  handed out, so is each, and each made later; it is handed out where it meets what was handed
+  out, as an instance is. Why: the class of a lambda's objects is every lambda of its
+  interface, and a call through it calls each (the four arms above). Rejected (Boot's fold
+  177.0 M joins, 187.7 M with the overflow walk, of 200 M): every place, not only a lambda's
+  -- with the overflow walk the hello world 2,414,443 / 875,467, `mvcfn` 2,517,401 / 912,589,
+  Boot 202.0 M (past its budget: image declined, the Worker 7,378,560 B), 1.6 M of it writes
+  through the standing one into each instance; kept apart beside what was handed out, as a class -- the values handed out gather
+  standing ones, `mvcfn` 87.2 M joins for 77.5; widened to its class where it meets what was
+  handed out -- Boot 219.7 M, +23 B. Measured (`SOURCE_DATE_EPOCH` set; raw / gzip -9 and
+  the fold's joins; the CLI's Worker build, Boot the pom's):
+
+  | module | before | the lambdas of a place | with the overflow walk |
+  | --- | --- | --- | --- |
+  | `hello-mvcfn-spring` | 2,419,231 / 876,838, 111.2 M | 2,414,250 / 875,351, 110.9 M | 2,414,250 / 875,351, 111.7 M |
+  | `rest-controller` | 2,930,516 / 1,055,543, 133.0 M | 2,926,424 / 1,053,277, 132.8 M | 2,926,424 / 1,053,277, 132.7 M |
+  | `mvcfn` | 2,520,984 / 913,872, 75.1 M | 2,517,536 / 911,570, 77.3 M | 2,517,536 / 911,566, 78.1 M |
+  | `spring-boot-webmvc` | 7,083,991 / 2,443,156, 177.0 M | 7,083,971 / 2,443,024, 175.7 M | 7,083,950 / 2,442,871, 192.3 M |
+
+  The eight other Java Workers and `spring-di` the same bytes. Pinned:
+  `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`unsupplied`), failing
+  without it.
 - **A class object a run makes later is known before** (2026-12-12). A Java program of 64
   class objects or more makes each where it first asks (`JavaLowering.lazyObjects`:
   `%class-object`, `Class.made`), all by one place of the code, so the walk held one made

@@ -56,13 +56,14 @@ import org.jspecify.annotations.Nullable;
  * method's receiver says its class, is the instances of the classes the heap holds or
  * reached code makes. A Java exception is a value of the walk that throws it, of every
  * walk that calls that one, until a {@code handler-case} clause its class passes takes
- * it. A value of more objects than it keeps is widened to their classes, then handed out.
- * What the walk does not model -- a built-in it does not know -- is handed its arguments:
- * a function among them is walked as called with what was handed out, a container holds
- * it, and its answer is that too, data of any kind or something handed out before.
- * Anything, apart from it, is what no rule of the walk says: a function called on it is
- * every function. It runs on a resolved copy of the program, each {@code if} found again
- * in the program by the copy's shape.
+ * it. A value of more objects than it keeps is widened to the one standing for each
+ * object holding a function of a place that made several of them, then to their classes,
+ * then handed out. What the walk does not model -- a built-in it does not know -- is
+ * handed its arguments: a function among them is walked as called with what was handed
+ * out, a container holds it, and its answer is that too, data of any kind or something
+ * handed out before. Anything, apart from it, is what no rule of the walk says: a
+ * function called on it is every function. It runs on a resolved copy of the program,
+ * each {@code if} found again in the program by the copy's shape.
  *
  * <p>
  * Its mistakes cannot change an answer: an arm it finds no run takes becomes a trap
@@ -275,12 +276,65 @@ final class StartupFold {
 		/** Whether it was handed out: a value handed out may be it. */
 		boolean handed;
 
+		/** The instances of its structure its place makes, which it is one of. */
+		@Nullable Place place;
+
 		New(int id, Struct struct, LispCons site, Ctx ctx) {
 			super(id);
 			this.struct = struct;
 			this.site = site;
 			this.ctx = ctx;
 			this.cells = new Cell[struct.slots.length];
+		}
+
+	}
+
+	/**
+	 * The instances of one structure a place makes after the start-up, and the one that
+	 * stands for every one of them ({@link Ctx#PLACE}): a value of more instances than it
+	 * keeps holds that one in place of those of a place holding a function it holds
+	 * several of, before it is widened to their classes ({@code .kb/startup-image.md},
+	 * "The fold": the instances of one place as one). A read through it is what any of
+	 * them holds, a write through it is a write to each, made yet or not, and handed out
+	 * each is.
+	 */
+	private static final class Place {
+
+		/** Each made there, the one standing for them aside. */
+		final List<New> each = new ArrayList<>();
+
+		@Nullable New standing;
+
+		/**
+		 * What was written through the one standing for each, by slot: each made later
+		 * holds it.
+		 */
+		Value @Nullable [] through;
+
+		/** Whether the one standing for each was handed out: so is each made later. */
+		boolean handed;
+
+		/**
+		 * By slot, what any of them holds, once a walk reads it through the one standing
+		 * for each: each one's writes are its too from then on ({@link PlaceCell}).
+		 */
+		Cell @Nullable [] all;
+
+	}
+
+	/**
+	 * A slot of an instance a place makes: what is written to it is written to what any
+	 * of them holds, once a walk reads that.
+	 */
+	private static final class PlaceCell extends Cell {
+
+		final Place place;
+
+		final int index;
+
+		PlaceCell(Place place, int index) {
+			this.place = place;
+			this.index = index;
 		}
 
 	}
@@ -560,7 +614,7 @@ final class StartupFold {
 	}
 
 	/** Something reached code reads and writes: every value written to it. */
-	private static final class Cell {
+	private static class Cell {
 
 		Value value = Value.BOTTOM;
 
@@ -581,6 +635,12 @@ final class StartupFold {
 		 * its place, never the one standing for every container of it ({@link #EMPTY}).
 		 */
 		static final Ctx WILD = new Ctx(new Object[] { new Object() });
+
+		/**
+		 * Of the instance standing for every instance of a structure its place makes
+		 * ({@link Place}): never one a walk makes.
+		 */
+		static final Ctx PLACE = new Ctx(new Object[] { new Object() });
 
 		final Object[] atoms;
 
@@ -1154,6 +1214,9 @@ final class StartupFold {
 	private final IdentityHashMap<LispVal, Ref> refs = new IdentityHashMap<>();
 
 	private final IdentityHashMap<LispCons, HashMap<NewKey, New>> news = new IdentityHashMap<>();
+
+	/** The instances each place makes, by structure. */
+	private final IdentityHashMap<LispCons, HashMap<Struct, Place>> places = new IdentityHashMap<>();
 
 	private final IdentityHashMap<LispCons, LinkedHashMap<Ctx, Made>> mades = new IdentityHashMap<>();
 
@@ -2299,8 +2362,59 @@ final class StartupFold {
 			known = new New(this.nextId++, struct, site, ctx);
 			at.put(key, known);
 			struct.made++;
+			Place place = this.places.computeIfAbsent(site, key2 -> new HashMap<>())
+				.computeIfAbsent(struct, key2 -> new Place());
+			known.place = place;
+			place.each.add(known);
+			if (place.standing != null) {
+				// the one standing for every instance of the place may be this one: what
+				// was written through it is this one's, and so is its being handed out
+				Value[] through = place.through;
+				if (through != null) {
+					for (int i = 0; i < through.length; i++) {
+						if (!through[i].isBottom()) {
+							writeOwn(cell(known, i), known.handed, struct, i, through[i]);
+						}
+					}
+				}
+				if (place.handed) {
+					handOutInstance(known, struct);
+				}
+			}
 		}
 		return known;
+	}
+
+	/**
+	 * Whether an instance holds what calling through it calls: a structure of one slot,
+	 * which holds a function -- a lambda's object of a Java program.
+	 */
+	private static boolean holdsCode(New made) {
+		Cell held = made.struct.slots.length == 1 ? made.cells[0] : null;
+		if (held == null) {
+			return false;
+		}
+		for (El el : held.value.els) {
+			if (el instanceof Lam || el instanceof Fn || el instanceof Ref ref && ref.isFunction()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * The instance standing for every instance of a structure the place of this one
+	 * makes.
+	 */
+	private New standing(New made) {
+		Place place = Objects.requireNonNull(made.place);
+		New standing = place.standing;
+		if (standing == null) {
+			standing = new New(this.nextId++, made.struct, made.site, Ctx.PLACE);
+			standing.place = place;
+			place.standing = standing;
+		}
+		return standing;
 	}
 
 	private Made madeAt(LispCons site, Ctx ctx, int kind) {
@@ -2492,7 +2606,8 @@ final class StartupFold {
 
 	/**
 	 * A set of elements as a value: with what another of them already stands for left
-	 * out, and past what it keeps, the instances of a class as the class, the closures of
+	 * out, and past what it keeps, the instances of one place holding a function as the
+	 * one standing for each, then the instances of a class as the class, the closures of
 	 * a form and the containers of a place as one, the integers as a number -- then
 	 * anything.
 	 */
@@ -2509,7 +2624,11 @@ final class StartupFold {
 		boolean data = false;
 		boolean wilds = false;
 		boolean handeds = false;
+		int standings = 0;
 		for (El el : els) {
+			if (el instanceof New made && made.ctx == Ctx.PLACE) {
+				standings++;
+			}
 			switch (el) {
 				case Ref ref -> {
 					if (ref.struct != null) {
@@ -2569,7 +2688,8 @@ final class StartupFold {
 		}
 		if (!(classes && (instances > 0 || handeds)) && !(other && (integers > 0 || data)) && instances <= OBJECTS
 				&& integers <= INTEGERS && texts <= TEXTS && lams <= PER_SITE && mades <= PER_SITE
-				&& functions <= FUNCTIONS && rest <= ELEMENTS && !(wilds && (lams > 1 || mades > 1))) {
+				&& functions <= FUNCTIONS && rest <= ELEMENTS && !(wilds && (lams > 1 || mades > 1))
+				&& !(standings > 0 && instances > standings)) {
 			return new Value(els, false);
 		}
 		List<El> kept = new ArrayList<>(Arrays.asList(els));
@@ -2608,6 +2728,37 @@ final class StartupFold {
 			kept.replaceAll(
 					el -> el instanceof Made made && made.ctx != Ctx.EMPTY && counts.getOrDefault(made.site, 0) > 1
 							? madeAt(made.site, Ctx.EMPTY, made.kind) : el);
+		}
+		if (instances > OBJECTS) {
+			// the instances of one place that hold a function as the one standing for
+			// each, before their class: calling through their class calls what any of
+			// its instances holds
+			IdentityHashMap<Place, Integer> perPlace = new IdentityHashMap<>();
+			for (El el : kept) {
+				if (el instanceof New made && made.ctx != Ctx.PLACE && holdsCode(made)) {
+					perPlace.merge(Objects.requireNonNull(made.place), 1, Integer::sum);
+				}
+			}
+			kept.replaceAll(
+					el -> el instanceof New made && made.ctx != Ctx.PLACE && perPlace.getOrDefault(made.place, 0) > 1
+							? standing(made) : el);
+		}
+		if (standings > 0 || instances > OBJECTS) {
+			// an instance of a place whose standing one is beside it is that one
+			Set<Place> standing = Collections.newSetFromMap(new IdentityHashMap<>());
+			for (El el : kept) {
+				if (el instanceof New made && made.ctx == Ctx.PLACE) {
+					standing.add(made.place);
+				}
+			}
+			kept.removeIf(el -> el instanceof New made && made.ctx != Ctx.PLACE && standing.contains(made.place));
+			kept = new ArrayList<>(new LinkedHashSet<>(kept));
+			instances = 0;
+			for (El el : kept) {
+				if (el instanceof New || el instanceof Ref ref && ref.struct != null) {
+					instances++;
+				}
+			}
 		}
 		if (instances > OBJECTS) {
 			LinkedHashMap<Struct, Integer> counts = new LinkedHashMap<>();
@@ -2745,6 +2896,12 @@ final class StartupFold {
 		}
 		cell.value = joined;
 		wake(cell.readers);
+		if (cell instanceof PlaceCell slot && slot.place.all != null) {
+			Cell all = slot.place.all[slot.index];
+			if (all != null) {
+				write(all, value);
+			}
+		}
 		return true;
 	}
 
@@ -2860,6 +3017,14 @@ final class StartupFold {
 				return;
 			}
 			made.handed = true;
+			if (made.ctx == Ctx.PLACE) {
+				// the one standing for every instance of its place may be any of them
+				Place place = Objects.requireNonNull(made.place);
+				place.handed = true;
+				for (int k = 0; k < place.each.size(); k++) {
+					handOutInstance(place.each.get(k), struct);
+				}
+			}
 		}
 		struct.handedList.add(el);
 		if (WHY_HANDED != null && struct.handedList.size() <= 3) {
@@ -6815,8 +6980,33 @@ final class StartupFold {
 	private static Cell cell(New made, int index) {
 		Cell cell = made.cells[index];
 		if (cell == null) {
-			cell = new Cell();
+			Place place = made.ctx == Ctx.PLACE ? null : made.place;
+			cell = place == null ? new Cell() : new PlaceCell(place, index);
 			made.cells[index] = cell;
+		}
+		return cell;
+	}
+
+	/**
+	 * What a slot of any instance of a place holds: what each held when a walk first
+	 * reads it, and what is written to any of them from then on.
+	 */
+	private Cell placeAll(Place place, Struct struct, int index) {
+		Cell[] cells = place.all;
+		if (cells == null) {
+			cells = new Cell[struct.slots.length];
+			place.all = cells;
+		}
+		Cell cell = cells[index];
+		if (cell == null) {
+			cell = new Cell();
+			cells[index] = cell;
+			for (int k = 0; k < place.each.size(); k++) {
+				Cell own = place.each.get(k).cells[index];
+				if (own != null) {
+					cell.value = join(cell.value, own.value);
+				}
+			}
 		}
 		return cell;
 	}
@@ -6892,6 +7082,7 @@ final class StartupFold {
 	private Value slotOf(El el, Struct struct, int index) {
 		return switch (el) {
 			case Ref ref -> join(read(cell(ref, index)), read(byClass(struct, index)));
+			case New made when made.ctx == Ctx.PLACE -> readPlace(made, struct, index);
 			case New made -> join(read(cell(made, index)), read(byClass(struct, index)));
 			case AnyOf any when any.handed -> readHanded(struct, index);
 			default -> readAll(struct, index);
@@ -6954,11 +7145,42 @@ final class StartupFold {
 		}
 		switch (el) {
 			case Ref ref -> writeOwn(cell(ref, index), ref.handed, struct, index, value);
+			case New made when made.ctx == Ctx.PLACE -> writePlace(made, struct, index, value);
 			case New made -> writeOwn(cell(made, index), made.handed, struct, index, value);
 			case AnyOf any when any.handed -> writeHanded(struct, index, value);
 			default -> write(byClass(struct, index), value);
 		}
 		write(all(struct, index), value);
+	}
+
+	/**
+	 * A slot read through the instance standing for every instance of its place: what any
+	 * of them holds.
+	 */
+	private Value readPlace(New standing, Struct struct, int index) {
+		Place place = Objects.requireNonNull(standing.place);
+		return join(join(read(cell(standing, index)), read(byClass(struct, index))),
+				read(placeAll(place, struct, index)));
+	}
+
+	/**
+	 * A write through the instance standing for every instance of its place: into each,
+	 * and into each made later.
+	 */
+	private void writePlace(New standing, Struct struct, int index, Value value) {
+		writeOwn(cell(standing, index), standing.handed, struct, index, value);
+		Place place = Objects.requireNonNull(standing.place);
+		Value[] through = place.through;
+		if (through == null) {
+			through = new Value[struct.slots.length];
+			Arrays.fill(through, Value.BOTTOM);
+			place.through = through;
+		}
+		through[index] = join(through[index], value);
+		for (int k = 0; k < place.each.size(); k++) {
+			New each = place.each.get(k);
+			writeOwn(cell(each, index), each.handed, struct, index, value);
+		}
 	}
 
 	/**
@@ -8928,7 +9150,7 @@ final class StartupFold {
 			case Imm imm -> imm.key.length() > 80 ? imm.key.substring(0, 80) + ".." : imm.key;
 			case Ref ref -> ref.struct != null ? "heap " + ref.struct.name + "#" + ref.id
 					: ref.object.getClass().getSimpleName() + "#" + ref.id;
-			case New made -> "new " + made.struct.name + "#" + made.id;
+			case New made -> (made.ctx == Ctx.PLACE ? "each new " : "new ") + made.struct.name + "#" + made.id;
 			case AnyOf any -> (any.handed ? "handed " : "any ") + any.struct.name;
 			case Fn fn -> "#'" + fn.defun.name;
 			case Lam lam -> "lambda#" + lam.id;

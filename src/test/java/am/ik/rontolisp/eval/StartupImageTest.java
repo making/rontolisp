@@ -70,7 +70,9 @@ class StartupImageTest {
 	// keeps to itself, each taking an identity hash, and asks whether that object is a
 	// mark. It asks the class of an array of a mark it makes; it copies another mark with
 	// a helper it also has copy what that object may be; and it holds one of more
-	// instances of a class than a value keeps apart, or that object.
+	// instances of a class than a value keeps apart, or that object. It calls one of more
+	// suppliers than a value keeps apart, each made by one place for a call of its own,
+	// beside one the start-up made.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -225,6 +227,12 @@ class StartupImageTest {
 
 			    static final Mark HELD = new Held();
 
+			    static final Supplier<String> UNSUPPLIED = () -> unsupplied();
+
+			    static Supplier<String> supplied(int n) {
+			        return () -> "supplied";
+			    }
+
 			    static final class Typed implements Mark {
 
 			        public String name() {
@@ -339,6 +347,10 @@ class StartupImageTest {
 			        return "guarded";
 			    }
 
+			    static String unsupplied() {
+			        return "unsupplied";
+			    }
+
 			    static String typed() {
 			        return "typed";
 			    }
@@ -422,6 +434,7 @@ class StartupImageTest {
 			            if (lone[0] instanceof Mark mark) {
 			                out.append(mark.name());
 			            }
+			            // supplied
 			            try {
 			                out.append(((Mark) copy[0].getClass().getDeclaredConstructor().newInstance()).name());
 			            }
@@ -474,7 +487,19 @@ class StartupImageTest {
 			    }
 
 			}
-			""".replace("// kinds", kinds(40));
+			""".replace("// kinds", kinds(40)).replace("// supplied", supplied(30));
+
+	// COUNT suppliers, each made by a call of one maker with an argument of its own, and
+	// what one supplies
+	private static String supplied(int count) {
+		StringBuilder supplied = new StringBuilder("Object[] supplied = {");
+		for (int i = 0; i < count; i++) {
+			supplied.append(i == 0 ? " " : ", ").append("supplied(").append(i).append(')');
+		}
+		return supplied.append(" };\nout.append(((Supplier<?>) supplied[exchange.getRequestURI().getPath().length()")
+			.append(" % supplied.length]).get());\n")
+			.toString();
+	}
 
 	private static String kinds(int count) {
 		StringBuilder classes = new StringBuilder();
@@ -524,12 +549,16 @@ class StartupImageTest {
 		// copies where another call of it copies what was handed out (what a container
 		// of a place is given joins what another was given only where a walk reads them
 		// all), or an instance of the class of the one a value holds beside it (that
-		// class stays apart beside what was handed out)
+		// class stays apart beside what was handed out). The objects of lambdas of one
+		// place, more than a value keeps, are the one standing for each before they are
+		// any
+		// of their class: what the one the start-up made calls is dropped
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.through()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Once.next()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.supplied(int)|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Gate.shut()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.held()|"))
@@ -540,6 +569,7 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.typed()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.pinned()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.spread()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.unsupplied()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"));
 		// a text the start-up made is in the image once: the strings beginning with it,
 		// and the one that is another and a tail, are made of it; a literal string of
