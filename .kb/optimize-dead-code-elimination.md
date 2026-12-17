@@ -959,6 +959,8 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
   +1,741), spring-proxies 4,629,298 / 1,131,340 -> 4,619,556 / 1,134,831 (-9,742,
   +3,491), spring-di at size 1,799,875 / 838,842 -> 1,788,572 / 841,670 (-11,303,
   +2,828), its component 1,810,590 / 844,711 -> 1,799,360 / 846,923 (-11,230, +2,212);
+  the spring-boot-webmvc Worker (`mvn package`, 2026-12-17) 7,158,931 / 2,444,686 ->
+  7,081,148 / 2,452,317 (-77,783 raw, +7,631 gzip);
   the default level is byte-identical. The Java examples at size: 21 smaller, 9 the
   same, 1 larger -- `cloudflare-workers/hello-blobstore/Uploads.java` 254,107 -> 254,121
   (+14 raw, +205 gzip) -- because the outliner had been sharing runs inside the two
