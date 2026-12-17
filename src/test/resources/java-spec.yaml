@@ -44990,6 +44990,723 @@ standalone:
   # maximum priority a subgroup and a thread made after it take, the group as a thread's
   # handler, uncaughtException handing an exception up to the default handler, and the
   # line a thread writes when its handler throws, for a started thread and for main.
+  # A library read as source whose own-lined classes (none of whose members runs) are
+  # many enough that the declared classes, record components and kept parameters of each
+  # are a field of its line of the members text: %class-declared-classes,
+  # %class-components and %class-parameters read them, as a JDK answers them.
+  - name: a-program-uses-a-library-whose-own-lined-members-are-fields-of-its-lines
+    file: main/Main.java
+    library:
+      rec/R0.java: |
+        package rec;
+
+        public record R0(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R1.java: |
+        package rec;
+
+        public record R1(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R2.java: |
+        package rec;
+
+        public record R2(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R3.java: |
+        package rec;
+
+        public record R3(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R4.java: |
+        package rec;
+
+        public record R4(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R5.java: |
+        package rec;
+
+        public record R5(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R6.java: |
+        package rec;
+
+        public record R6(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R7.java: |
+        package rec;
+
+        public record R7(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R8.java: |
+        package rec;
+
+        public record R8(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R9.java: |
+        package rec;
+
+        public record R9(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R10.java: |
+        package rec;
+
+        public record R10(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R11.java: |
+        package rec;
+
+        public record R11(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R12.java: |
+        package rec;
+
+        public record R12(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R13.java: |
+        package rec;
+
+        public record R13(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R14.java: |
+        package rec;
+
+        public record R14(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R15.java: |
+        package rec;
+
+        public record R15(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R16.java: |
+        package rec;
+
+        public record R16(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R17.java: |
+        package rec;
+
+        public record R17(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R18.java: |
+        package rec;
+
+        public record R18(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R19.java: |
+        package rec;
+
+        public record R19(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R20.java: |
+        package rec;
+
+        public record R20(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R21.java: |
+        package rec;
+
+        public record R21(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R22.java: |
+        package rec;
+
+        public record R22(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R23.java: |
+        package rec;
+
+        public record R23(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R24.java: |
+        package rec;
+
+        public record R24(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R25.java: |
+        package rec;
+
+        public record R25(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R26.java: |
+        package rec;
+
+        public record R26(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R27.java: |
+        package rec;
+
+        public record R27(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R28.java: |
+        package rec;
+
+        public record R28(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R29.java: |
+        package rec;
+
+        public record R29(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R30.java: |
+        package rec;
+
+        public record R30(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R31.java: |
+        package rec;
+
+        public record R31(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R32.java: |
+        package rec;
+
+        public record R32(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R33.java: |
+        package rec;
+
+        public record R33(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R34.java: |
+        package rec;
+
+        public record R34(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R35.java: |
+        package rec;
+
+        public record R35(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R36.java: |
+        package rec;
+
+        public record R36(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R37.java: |
+        package rec;
+
+        public record R37(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R38.java: |
+        package rec;
+
+        public record R38(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R39.java: |
+        package rec;
+
+        public record R39(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R40.java: |
+        package rec;
+
+        public record R40(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R41.java: |
+        package rec;
+
+        public record R41(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R42.java: |
+        package rec;
+
+        public record R42(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R43.java: |
+        package rec;
+
+        public record R43(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R44.java: |
+        package rec;
+
+        public record R44(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R45.java: |
+        package rec;
+
+        public record R45(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R46.java: |
+        package rec;
+
+        public record R46(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R47.java: |
+        package rec;
+
+        public record R47(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R48.java: |
+        package rec;
+
+        public record R48(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R49.java: |
+        package rec;
+
+        public record R49(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R50.java: |
+        package rec;
+
+        public record R50(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R51.java: |
+        package rec;
+
+        public record R51(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R52.java: |
+        package rec;
+
+        public record R52(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R53.java: |
+        package rec;
+
+        public record R53(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R54.java: |
+        package rec;
+
+        public record R54(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R55.java: |
+        package rec;
+
+        public record R55(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R56.java: |
+        package rec;
+
+        public record R56(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R57.java: |
+        package rec;
+
+        public record R57(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R58.java: |
+        package rec;
+
+        public record R58(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R59.java: |
+        package rec;
+
+        public record R59(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R60.java: |
+        package rec;
+
+        public record R60(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R61.java: |
+        package rec;
+
+        public record R61(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R62.java: |
+        package rec;
+
+        public record R62(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/R63.java: |
+        package rec;
+
+        public record R63(int x, String y, java.util.List<String> tags) {
+            public static class M {}
+            public static class N {}
+        }
+      rec/E0.java: |
+        package rec;
+
+        public record E0() {
+            public static class M {}
+        }
+      META-INF/native-image/rec/rec/reachability-metadata.json: |
+        {
+          "reflection": [
+            { "type": "rec.R0" },
+            { "type": "rec.R0$M" },
+            { "type": "rec.R0$N" },
+            { "type": "rec.R1" },
+            { "type": "rec.R1$M" },
+            { "type": "rec.R1$N" },
+            { "type": "rec.R2" },
+            { "type": "rec.R2$M" },
+            { "type": "rec.R2$N" },
+            { "type": "rec.R3" },
+            { "type": "rec.R3$M" },
+            { "type": "rec.R3$N" },
+            { "type": "rec.R4" },
+            { "type": "rec.R4$M" },
+            { "type": "rec.R4$N" },
+            { "type": "rec.R5" },
+            { "type": "rec.R5$M" },
+            { "type": "rec.R5$N" },
+            { "type": "rec.R6" },
+            { "type": "rec.R6$M" },
+            { "type": "rec.R6$N" },
+            { "type": "rec.R7" },
+            { "type": "rec.R7$M" },
+            { "type": "rec.R7$N" },
+            { "type": "rec.R8" },
+            { "type": "rec.R8$M" },
+            { "type": "rec.R8$N" },
+            { "type": "rec.R9" },
+            { "type": "rec.R9$M" },
+            { "type": "rec.R9$N" },
+            { "type": "rec.R10" },
+            { "type": "rec.R10$M" },
+            { "type": "rec.R10$N" },
+            { "type": "rec.R11" },
+            { "type": "rec.R11$M" },
+            { "type": "rec.R11$N" },
+            { "type": "rec.R12" },
+            { "type": "rec.R12$M" },
+            { "type": "rec.R12$N" },
+            { "type": "rec.R13" },
+            { "type": "rec.R13$M" },
+            { "type": "rec.R13$N" },
+            { "type": "rec.R14" },
+            { "type": "rec.R14$M" },
+            { "type": "rec.R14$N" },
+            { "type": "rec.R15" },
+            { "type": "rec.R15$M" },
+            { "type": "rec.R15$N" },
+            { "type": "rec.R16" },
+            { "type": "rec.R16$M" },
+            { "type": "rec.R16$N" },
+            { "type": "rec.R17" },
+            { "type": "rec.R17$M" },
+            { "type": "rec.R17$N" },
+            { "type": "rec.R18" },
+            { "type": "rec.R18$M" },
+            { "type": "rec.R18$N" },
+            { "type": "rec.R19" },
+            { "type": "rec.R19$M" },
+            { "type": "rec.R19$N" },
+            { "type": "rec.R20" },
+            { "type": "rec.R20$M" },
+            { "type": "rec.R20$N" },
+            { "type": "rec.R21" },
+            { "type": "rec.R21$M" },
+            { "type": "rec.R21$N" },
+            { "type": "rec.R22" },
+            { "type": "rec.R22$M" },
+            { "type": "rec.R22$N" },
+            { "type": "rec.R23" },
+            { "type": "rec.R23$M" },
+            { "type": "rec.R23$N" },
+            { "type": "rec.R24" },
+            { "type": "rec.R24$M" },
+            { "type": "rec.R24$N" },
+            { "type": "rec.R25" },
+            { "type": "rec.R25$M" },
+            { "type": "rec.R25$N" },
+            { "type": "rec.R26" },
+            { "type": "rec.R26$M" },
+            { "type": "rec.R26$N" },
+            { "type": "rec.R27" },
+            { "type": "rec.R27$M" },
+            { "type": "rec.R27$N" },
+            { "type": "rec.R28" },
+            { "type": "rec.R28$M" },
+            { "type": "rec.R28$N" },
+            { "type": "rec.R29" },
+            { "type": "rec.R29$M" },
+            { "type": "rec.R29$N" },
+            { "type": "rec.R30" },
+            { "type": "rec.R30$M" },
+            { "type": "rec.R30$N" },
+            { "type": "rec.R31" },
+            { "type": "rec.R31$M" },
+            { "type": "rec.R31$N" },
+            { "type": "rec.R32" },
+            { "type": "rec.R32$M" },
+            { "type": "rec.R32$N" },
+            { "type": "rec.R33" },
+            { "type": "rec.R33$M" },
+            { "type": "rec.R33$N" },
+            { "type": "rec.R34" },
+            { "type": "rec.R34$M" },
+            { "type": "rec.R34$N" },
+            { "type": "rec.R35" },
+            { "type": "rec.R35$M" },
+            { "type": "rec.R35$N" },
+            { "type": "rec.R36" },
+            { "type": "rec.R36$M" },
+            { "type": "rec.R36$N" },
+            { "type": "rec.R37" },
+            { "type": "rec.R37$M" },
+            { "type": "rec.R37$N" },
+            { "type": "rec.R38" },
+            { "type": "rec.R38$M" },
+            { "type": "rec.R38$N" },
+            { "type": "rec.R39" },
+            { "type": "rec.R39$M" },
+            { "type": "rec.R39$N" },
+            { "type": "rec.R40" },
+            { "type": "rec.R40$M" },
+            { "type": "rec.R40$N" },
+            { "type": "rec.R41" },
+            { "type": "rec.R41$M" },
+            { "type": "rec.R41$N" },
+            { "type": "rec.R42" },
+            { "type": "rec.R42$M" },
+            { "type": "rec.R42$N" },
+            { "type": "rec.R43" },
+            { "type": "rec.R43$M" },
+            { "type": "rec.R43$N" },
+            { "type": "rec.R44" },
+            { "type": "rec.R44$M" },
+            { "type": "rec.R44$N" },
+            { "type": "rec.R45" },
+            { "type": "rec.R45$M" },
+            { "type": "rec.R45$N" },
+            { "type": "rec.R46" },
+            { "type": "rec.R46$M" },
+            { "type": "rec.R46$N" },
+            { "type": "rec.R47" },
+            { "type": "rec.R47$M" },
+            { "type": "rec.R47$N" },
+            { "type": "rec.R48" },
+            { "type": "rec.R48$M" },
+            { "type": "rec.R48$N" },
+            { "type": "rec.R49" },
+            { "type": "rec.R49$M" },
+            { "type": "rec.R49$N" },
+            { "type": "rec.R50" },
+            { "type": "rec.R50$M" },
+            { "type": "rec.R50$N" },
+            { "type": "rec.R51" },
+            { "type": "rec.R51$M" },
+            { "type": "rec.R51$N" },
+            { "type": "rec.R52" },
+            { "type": "rec.R52$M" },
+            { "type": "rec.R52$N" },
+            { "type": "rec.R53" },
+            { "type": "rec.R53$M" },
+            { "type": "rec.R53$N" },
+            { "type": "rec.R54" },
+            { "type": "rec.R54$M" },
+            { "type": "rec.R54$N" },
+            { "type": "rec.R55" },
+            { "type": "rec.R55$M" },
+            { "type": "rec.R55$N" },
+            { "type": "rec.R56" },
+            { "type": "rec.R56$M" },
+            { "type": "rec.R56$N" },
+            { "type": "rec.R57" },
+            { "type": "rec.R57$M" },
+            { "type": "rec.R57$N" },
+            { "type": "rec.R58" },
+            { "type": "rec.R58$M" },
+            { "type": "rec.R58$N" },
+            { "type": "rec.R59" },
+            { "type": "rec.R59$M" },
+            { "type": "rec.R59$N" },
+            { "type": "rec.R60" },
+            { "type": "rec.R60$M" },
+            { "type": "rec.R60$N" },
+            { "type": "rec.R61" },
+            { "type": "rec.R61$M" },
+            { "type": "rec.R61$N" },
+            { "type": "rec.R62" },
+            { "type": "rec.R62$M" },
+            { "type": "rec.R62$N" },
+            { "type": "rec.R63" },
+            { "type": "rec.R63$M" },
+            { "type": "rec.R63$N" },
+            { "type": "rec.E0" },
+            { "type": "rec.E0$M" }
+          ]
+        }
+    source: |
+      import java.lang.reflect.Parameter;
+      import java.lang.reflect.RecordComponent;
+      import java.util.Arrays;
+      import rec.*;
+
+      public class Main {
+          static String declared(Class<?> type) throws Exception {
+              Class<?>[] classes = type.getDeclaredClasses();
+              String[] names = new String[classes.length];
+              for (int index = 0; index < classes.length; index++) {
+                  names[index] = classes[index].getSimpleName();
+              }
+              Arrays.sort(names);
+              return names.length + " " + Arrays.toString(names) + " " + (classes.length > 0 && classes == type.getDeclaredClasses());
+          }
+
+          static final Class<?>[] ALL = { R0.class, R1.class, R2.class, R3.class, R4.class, R5.class, R6.class, R7.class, R8.class, R9.class, R10.class, R11.class, R12.class, R13.class, R14.class, R15.class, R16.class, R17.class, R18.class, R19.class, R20.class, R21.class, R22.class, R23.class, R24.class, R25.class, R26.class, R27.class, R28.class, R29.class, R30.class, R31.class, R32.class, R33.class, R34.class, R35.class, R36.class, R37.class, R38.class, R39.class, R40.class, R41.class, R42.class, R43.class, R44.class, R45.class, R46.class, R47.class, R48.class, R49.class, R50.class, R51.class, R52.class, R53.class, R54.class, R55.class, R56.class, R57.class, R58.class, R59.class, R60.class, R61.class, R62.class, R63.class };
+
+          public static void main(String[] args) throws Exception {
+              System.out.println(ALL.length);
+              System.out.println(R0.class.getDeclaredMethods().length + " " + R0.class.getDeclaredFields().length
+                      + " " + R0.class.getMethods().length + " " + R0.class.getDeclaredConstructors().length);
+              System.out.println(declared(R0.class));
+              System.out.println(declared(R63.class));
+              System.out.println(declared(E0.class));
+              System.out.println(declared(R0.M.class));
+              for (RecordComponent component : R5.class.getRecordComponents()) {
+                  System.out.println(component.getName() + " " + component.getType().getName() + " "
+                          + component.getGenericSignature() + " " + component.getGenericType() + " "
+                          + component.getDeclaringRecord().getName());
+              }
+              RecordComponent[] first = R0.class.getRecordComponents();
+              System.out.println(first.length + " " + (first != R0.class.getRecordComponents()));
+              System.out.println(E0.class.getRecordComponents().length);
+              System.out.println(R0.class.getConstructors()[0]);
+              for (Parameter parameter : R0.class.getDeclaredConstructors()[0].getParameters()) {
+                  System.out.println(parameter.getName() + " " + parameter.getModifiers() + " " + parameter.getType().getName());
+              }
+          }
+      }
+    stdout: |
+      64
+      6 3 12 1
+      2 [M, N] false
+      2 [M, N] false
+      1 [M] false
+      0 [] false
+      x int null int rec.R5
+      y java.lang.String null class java.lang.String rec.R5
+      tags java.util.List Ljava/util/List<Ljava/lang/String;>; java.util.List<java.lang.String> rec.R5
+      3 true
+      0
+      public rec.R0(int,java.lang.String,java.util.List)
+      x 0 int
+      y 0 java.lang.String
+      tags 0 java.util.List
   - name: thread-groups-are-queried-made-and-reported-through
     file: Groups.java
     source: |

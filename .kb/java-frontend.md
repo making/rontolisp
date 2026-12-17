@@ -2569,6 +2569,35 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   constructor made, the refusals by access: package, `protected`, `private`). `Racks.Box.Lid`
   reads no instance around it: a JDK then lists `this$0`, which the subset does not (a member
   its compiler adds, `deviations.md`).
+- **Own-lined classes' declared classes and kept parameters are fields of their lines**
+  (2026-12-18): field 10 of the members line is the declared classes' places
+  (`numbersText`), answered by `%class-members` kind 6 and made by `%java-placed-objects`
+  (`#'%class-object` where objects are made where first asked for, else a lambda over
+  `%class-objects`, whose places `placed()` adds the member class objects to and whose
+  `texts.objectsNamed` makes it emitted); `%class-declared-classes%placed` drops the
+  own-lined arms and their empty-vector arms (they equalled the old default, not the
+  reader). Enabled at `OWN_DECLARED_LINES` 32 such arms (68 in the Spring Boot Worker):
+  7,083,991 / 2,443,156 -> 7,083,055 / 2,442,893 (-936 / -263). Field 11 is the parameters
+  text (`%java-own-parameters`, `ownParametersLine`: entries `key:name,mods,name,mods`,
+  `-` for nil), answered by kind 7; enabled at `OWN_PARAMETERS_LINES` 64 such classes
+  (214 in the Spring Boot Worker): with it the Worker is 7,080,371 / 2,442,430 (-3,620 /
+  -726 from base; code -6,537, data +2,856; its twelve answers the same). The old merged
+  arms keep shared bodies, so the line repeats names, but the kind tests and case bodies
+  save more. Traps: `%java-line-field` for an index past a line's last separator returns
+  its last non-empty field, so when these fields are on every line without parameters
+  ends with `|` (without it `%java-own-parameters` read the declared classes' text and
+  trapped in the Spring Boot app compiled without the startup image); and the non-lazy
+  path's lambda over `%class-objects` needs `texts.objectsNamed`. Pinned by java-spec
+  `a-program-uses-a-library-whose-own-lined-members-are-fields-of-its-lines` (64
+  own-lined records with nested classes, generic and empty records; its five legs pass
+  2026-12-18; JavaSpecE2eTest 986 tests 0 failures, JavaLoweringTest 16; FetchSpecE2eTest
+  javaHttpServer profiles=spring only=spring-boot-webmvc 85 tests 0 failures 1 skipped).
+  rest-controller, hello-mvcfn-spring and spring-proxies Workers, the 31 Java examples at
+  default and size and size-report's 39 rows byte-identical (2026-12-18). Record
+  components as a line field (kind 8, 8 arms of `%class-components%placed`) were rejected
+  2026-12-18: on a 64-record program it saved 947 B of wasm, but on the Spring Boot
+  Worker the module grew 7,079,731 / 2,442,383 -> 7,084,178 / 2,442,864 (+4,447 / +481)
+  and the cause was not found; the code was removed.
 - **A table's arms of one body are one arm** (2026-12-02, `JavaLowering.merged`): in a
   table of 64 arms or more, each but the last testing kinds, an arm answering what the
   table answers past its arms is left out, and the arms of one body of 24 characters or

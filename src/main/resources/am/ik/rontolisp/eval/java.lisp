@@ -938,6 +938,63 @@ Caused by: " (%substring line 27 (length line)))
     (if (< start stop) (setq made (cons (funcall make value) made)))
     (coerce (nreverse made) 'simple-vector)))
 
+;; The elements of a simple vector from the flat NAME MODIFIERS pairs of TEXT between
+;; START and STOP, each name a string or #\- for none, added before MADE.
+(defun rontolisp::%java-own-parameter-list (text start stop made)
+  (declare (type (signed-byte 32) start stop))
+  (let ((at start))
+    (declare (type (signed-byte 32) at))
+    (while (< at stop)
+      (if (and (= (char-code (char text at)) 45)
+               (or (= (+ at 1) stop) (= (char-code (char text (+ at 1))) 44)))
+          (progn
+            (setq made (cons nil made))
+            (setq at (+ at 1)))
+          (let ((start2 at))
+            (while (and (< at stop) (/= (char-code (char text at)) 44))
+              (setq at (+ at 1)))
+            (setq made (cons (subseq text start2 at) made))))
+      (setq at (+ at 1))
+      (let ((value 0))
+        (declare (type (signed-byte 32) value))
+        (while (and (< at stop) (/= (char-code (char text at)) 44))
+          (setq value (+ (* value 10) (- (char-code (char text at)) 48)))
+          (setq at (+ at 1)))
+        (setq made (cons value made)))
+      (setq at (+ at 1))))
+  made)
+
+;; The kept parameters of MEMBER from a library class's parameters text
+;; (JavaLowering.ownParametersLine): entries after #\;, a member's place then #\: and its
+;; names (#\- none) and modifiers between #\,; a new vector, or NIL where none.
+(defun rontolisp::%java-own-parameters (text member)
+  (declare (type (signed-byte 32) member))
+  (let ((at 0) (end (length text)) (key 0) (sign 1) (found nil) (made nil))
+    (declare (type (signed-byte 32) at end key sign))
+    (while (and (< at end) (not found))
+      (setq sign 1)
+      (if (= (char-code (char text at)) 45)
+          (progn
+            (setq sign -1)
+            (setq at (+ at 1))))
+      (setq key 0)
+      (while (and (< at end) (/= (char-code (char text at)) 58) (/= (char-code (char text at)) 59))
+        (setq key (+ (* key 10) (- (char-code (char text at)) 48)))
+        (setq at (+ at 1)))
+      (if (and (< at end) (= (char-code (char text at)) 58) (= (* sign key) member))
+          (progn
+            (setq found t)
+            (setq at (+ at 1))
+            (let ((start at))
+              (while (and (< at end) (/= (char-code (char text at)) 59))
+                (setq at (+ at 1)))
+              (setq made (rontolisp::%java-own-parameter-list text start at made))))
+          (progn
+            (while (and (< at end) (/= (char-code (char text at)) 59))
+              (setq at (+ at 1)))
+            (setq at (+ at 1)))))
+    (if found (coerce (nreverse made) 'simple-vector) nil)))
+
 ;; A new array of LENGTH elements of the class CLASS, each its element type's default:
 ;; the vector of an element type that has one, recorded where it does not tell the class
 ;; (of long, of short, of references but Object).

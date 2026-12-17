@@ -13612,6 +13612,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.jdkArms.clear(this.session != null ? this.session.jdkNumbers : this.jdkNumbers,
 					this.session != null ? this.session.jdkArms : null);
 
+			this.ownDeclaredClasses.clear();
+			this.ownParameters.clear();
 			boolean methods = reached.contains("getDeclaredMethod") || reached.contains("getMethod");
 			boolean fields = reached.contains("getDeclaredField") || reached.contains("getField");
 			if (methods || fields) {
@@ -13839,6 +13841,14 @@ final class JavaLowering implements JavaEmitter.Context {
 				testedObjects(((LispCons) form).toList().get(3), objects, tested);
 			}
 		}
+		if (!this.ownDeclaredClasses.isEmpty()) {
+			// the declared classes of a library's class its line of the members text
+			// names
+			// by their places
+			for (List<String> members : this.ownDeclaredClasses.values()) {
+				tested.addAll(members);
+			}
+		}
 		boolean lazy = this.suspended && made.size() >= OBJECTS_LAZY;
 		if (tested.isEmpty() && !lazy) {
 			return;
@@ -13875,6 +13885,8 @@ final class JavaLowering implements JavaEmitter.Context {
 					"a class object a table tests is not made by its setq: " + kinds.size() + " of " + places.size());
 		}
 		Texts texts = new Texts(places, named, creations);
+		this.declaredClassesLined = false;
+		this.parametersLined = false;
 		List<LispVal> rewritten = new ArrayList<>(forms.subList(0, first));
 		LispVal kind = list(slotAccessor(this.classes.library(CLASS), "kind"), RECEIVER);
 		for (LispVal form : forms.subList(first, forms.size())) {
@@ -13899,7 +13911,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<LispVal> lined = name.equals(CLASS_MEMBERS)
 					? jdkMembersText(defun.get(3), texts, kinds, inner, innerParameters)
 					: name.equals(CLASS_CONSTRUCTOR)
-							? constructorLines(defun.get(3), texts, kinds, inner, innerParameters) : null;
+							? constructorLines(defun.get(3), texts, kinds, inner, innerParameters)
+							: name.equals(CLASS_DECLARED_CLASSES) && this.declaredClassesLined
+									? declaredClassesLines(defun.get(3), texts, kinds, inner, innerParameters)
+									: name.equals(CLASS_PARAMETERS) && this.parametersLined
+											? parametersLines(defun.get(3), texts, kinds, inner, innerParameters)
+											: null;
 			// a pass whose table changed is lowered again, and the forms of its tables
 			// are
 			// not kept: what they find is, which the texts made of their arms do not
@@ -14319,6 +14336,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		Map<Long, String> lines = new HashMap<>();
 		Map<Long, String> annotations = new HashMap<>();
+		Map<Long, String> declared = new HashMap<>();
+		Map<Long, String> parametersLines = new HashMap<>();
 		List<LispVal> rest = new ArrayList<>(List.of(cl("cond")));
 		JdkMembers shape = null;
 		// whether a line is a library's class's, which the JDK's readers do not read
@@ -14333,10 +14352,30 @@ final class JavaLowering implements JavaEmitter.Context {
 				rest.add(each);
 				continue;
 			}
-			lines.put(Objects.requireNonNull(texts.places.get(((LispSymbol) Objects.requireNonNull(object)).name())),
-					line);
+			String variable = ((LispSymbol) Objects.requireNonNull(object)).name();
+			Long place = Objects.requireNonNull(texts.places.get(variable));
+			lines.put(place, line);
 			if (members.annotations() != null) {
-				annotations.put(texts.places.get(((LispSymbol) object).name()), members.annotations());
+				annotations.put(place, members.annotations());
+			}
+			List<String> own = this.ownDeclaredClasses.get(variable);
+			if (own != null) {
+				// the places of its declared classes, where each is made where first
+				// asked for
+				List<Integer> places = new ArrayList<>();
+				for (String member : own) {
+					Long at = texts.places.get(member);
+					if (at != null) {
+						places.add(at.intValue());
+					}
+				}
+				if (places.size() == own.size()) {
+					declared.put(place, numbersText(places));
+				}
+			}
+			String ownParameters = this.ownParameters.get(variable);
+			if (ownParameters != null) {
+				parametersLines.put(place, ownParameters);
 			}
 			owns |= owned(members);
 			shape = members;
@@ -14350,11 +14389,50 @@ final class JavaLowering implements JavaEmitter.Context {
 			return null;
 		}
 		boolean annotated = !annotations.isEmpty();
+		boolean declares = !declared.isEmpty();
+		boolean params = !parametersLines.isEmpty();
 		if (annotated) {
 			// a line's annotations after its other fields, empty where it has none
 			for (Map.Entry<Long, String> each : lines.entrySet()) {
 				each.setValue(each.getValue() + "|" + annotations.getOrDefault(each.getKey(), ""));
 			}
+		}
+		if (declares || params) {
+			// after the annotations: the declared classes' places, then the parameters'
+			// text, each line holding what it has; a line with none of them ends with
+			// '|',
+			// so that %java-line-field answers NIL for a field past its last one rather
+			// than its last non-empty field
+			for (Map.Entry<Long, String> each : lines.entrySet()) {
+				Long place = each.getKey();
+				String declaredText = declared.getOrDefault(place, "");
+				String parametersText = parametersLines.getOrDefault(place, "");
+				int top = !parametersText.isEmpty() ? 11 : !declaredText.isEmpty() ? 10 : -1;
+				StringBuilder line = new StringBuilder(each.getValue());
+				if (top < 0) {
+					line.append(annotated ? "|" : "||");
+					each.setValue(line.toString());
+					continue;
+				}
+				if (!annotated) {
+					// the annotations field stays empty
+					line.append('|');
+				}
+				line.append('|').append(declaredText);
+				if (top >= 11) {
+					line.append('|').append(parametersText);
+				}
+				else {
+					line.append('|');
+				}
+				each.setValue(line.toString());
+			}
+		}
+		if (declares) {
+			this.declaredClassesLined = true;
+		}
+		if (params) {
+			this.parametersLined = true;
 		}
 		List<String> placed = new ArrayList<>();
 		for (long place = 1; place <= texts.places.size(); place++) {
@@ -14392,6 +14470,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (annotated) {
 			answer.add(list(integer(OWN_ANNOTATIONS), runtimeCall("line-field", LINE, integer(9), NIL)));
+		}
+		if (declares) {
+			answer.add(list(integer(OWN_DECLARED_CLASSES), runtimeCall("line-field", LINE, integer(10), NIL)));
+		}
+		if (params) {
+			answer.add(list(integer(OWN_PARAMETERS), runtimeCall("line-field", LINE, integer(11), NIL)));
 		}
 		if (shape.gathered() != null) {
 			// the lists of the classes it gathers from, by their places, then the picks
@@ -17467,7 +17551,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * class lists none.
 	 */
 	private LispVal classDeclaredClassesFunction(Making making) {
+		this.ownDeclaredClasses.clear();
+		record OwnedArm(LispSymbol variable, List<String> members) {
+		}
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		List<OwnedArm> owned = new ArrayList<>();
 		Set<JavaType> answered = new HashSet<>();
 		boolean more = true;
 		while (more) {
@@ -17487,15 +17575,74 @@ final class JavaLowering implements JavaEmitter.Context {
 					}
 				}
 				List<LispVal> made = new ArrayList<>(List.of(cl("vector")));
+				List<String> names = new ArrayList<>();
 				for (JavaClass member : members) {
-					made.add(classObject(raw(member), making));
+					LispVal value = classObject(raw(member), making);
+					made.add(value);
+					names.add(((LispSymbol) value).name());
 				}
-				arms.add(list(call("eq", RECEIVER, object.getValue()), list(made)));
+				LispVal arm = list(call("eq", RECEIVER, object.getValue()), list(made));
+				arms.add(arm);
+				// an own-lined class's declared classes: a field of its line of the
+				// members
+				// text where enough own-lined classes declare any ({@link
+				// #OWN_DECLARED_LINES})
+				if (!names.isEmpty() && this.classes.ownLined.contains(named.declaration().binaryName)) {
+					owned.add(new OwnedArm((LispSymbol) object.getValue(), names));
+				}
+			}
+		}
+		if (owned.size() >= OWN_DECLARED_LINES) {
+			for (OwnedArm each : owned) {
+				this.ownDeclaredClasses.put(each.variable().name(), each.members());
 			}
 		}
 		// a class whose members are not kept lists none; a lambdas' class declares none
 		arms.add(list(T, list(cl("vector"))));
 		return list(cl("defun"), CLASS_DECLARED_CLASSES, list(RECEIVER), list(arms));
+	}
+
+	/**
+	 * The fewest own-lined library classes declaring member classes that are a field of
+	 * their lines of the members text ({@link #declaredClassesLines}).
+	 */
+	private static final int OWN_DECLARED_LINES = 32;
+
+	/**
+	 * {@code %class-declared-classes}'s arms of own-lined library classes as a field of
+	 * their lines of the members text ({@link #ownDeclaredClasses},
+	 * {@link #jdkMembersText}): the other arms stay, and the last arm answers any class
+	 * {@code %class-members} kind {@link #OWN_DECLARED_CLASSES} gives a text for with the
+	 * class objects {@code %java-placed-objects} makes of its places, else none.
+	 */
+	private List<LispVal> declaredClassesLines(LispVal body, Texts texts, Map<String, Long> kinds, LispSymbol inner,
+			List<LispVal> parameters) {
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (LispVal each : ((LispCons) body).toList().subList(1, ((LispCons) body).toList().size())) {
+			List<LispVal> clause = each instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
+			LispVal object = clause.size() == 2 && clause.get(0) instanceof LispCons test
+					? testedObject(test, kinds.keySet()) : null;
+			if (object == null
+					|| object instanceof LispSymbol variable && this.ownDeclaredClasses.containsKey(variable.name())
+					|| clause.size() == 2 && clause.get(1) instanceof LispCons made && made.isProperList()
+							&& made.toList().size() == 1 && made.car().equals(cl("vector"))) {
+				// a class declaring none, which the last arm answers
+				continue;
+			}
+			arms.add(each);
+		}
+		LispSymbol text = new LispSymbol("%t");
+		LispSymbol place = new LispSymbol("%p");
+		if (!this.objectsAsked) {
+			texts.objectsNamed = true;
+		}
+		LispVal object = this.objectsAsked ? function(CLASS_OBJECT)
+				: list(cl("lambda"), list(place), placedObject(place));
+		LispVal read = JavaForms.let(text, list(CLASS_MEMBERS, RECEIVER, integer(OWN_DECLARED_CLASSES)),
+				List.of(call("if", text, runtimeCall("placed-objects", text, object), call("vector"))));
+		arms.add(list(T, call("if", call("eql", integer(0), call("logand", KIND, integer(6))), read, call("vector"))));
+		LispVal transformed = dispatched(textual(merged(byKind(list(arms), kinds)), texts), texts.places.size());
+		return List.of(list(cl("defun"), inner, list(parameters), transformed));
 	}
 
 	private static final LispSymbol CLASS_ENCLOSING = new LispSymbol("%class-enclosing");
@@ -17866,7 +18013,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	private LispVal classParametersFunction(Making making) {
 		boolean named = this.classes.parameterNames();
 		LispSymbol member = new LispSymbol("%m");
+		this.ownParameters.clear();
+		record Lined(String variable, String text) {
+		}
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		List<Lined> lined = new ArrayList<>();
 		for (Map.Entry<JavaType, LispVal> object : List.copyOf(making.made().entrySet())) {
 			if (!(object.getKey() instanceof ClassType classType) || !reflected(classType.declaration())) {
 				continue;
@@ -17894,9 +18045,82 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			if (places.size() > 2) {
 				arms.add(list(call("eq", RECEIVER, object.getValue()), list(places)));
+				// an own-lined class's parameters: a field of its line of the members
+				// text
+				// where enough own-lined classes are ({@link #OWN_PARAMETERS_LINES})
+				if (this.classes.ownLined.contains(declaration.binaryName)) {
+					lined.add(new Lined(((LispSymbol) object.getValue()).name(), ownParametersLine(places)));
+				}
+			}
+		}
+		if (lined.size() >= OWN_PARAMETERS_LINES) {
+			for (Lined each : lined) {
+				this.ownParameters.put(each.variable(), each.text());
 			}
 		}
 		return list(cl("defun"), CLASS_PARAMETERS, list(RECEIVER, member), list(arms));
+	}
+
+	/**
+	 * {@code %class-parameters}'s arms of own-lined library classes as a field of their
+	 * lines of the members text ({@link #ownParameters}, {@link #jdkMembersText}): the
+	 * other arms stay, and the last arm answers any class {@code %class-members} kind
+	 * {@link #OWN_PARAMETERS} gives a text for with the parameters
+	 * {@code %java-own-parameters} reads for the member asked, else {@code nil}.
+	 */
+	private List<LispVal> parametersLines(LispVal body, Texts texts, Map<String, Long> kinds, LispSymbol inner,
+			List<LispVal> parameters) {
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (LispVal each : ((LispCons) body).toList().subList(1, ((LispCons) body).toList().size())) {
+			List<LispVal> clause = each instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
+			LispVal object = clause.size() == 2 && clause.get(0) instanceof LispCons test
+					? testedObject(test, kinds.keySet()) : null;
+			if (object == null
+					|| object instanceof LispSymbol variable && this.ownParameters.containsKey(variable.name())) {
+				continue;
+			}
+			arms.add(each);
+		}
+		LispSymbol member = (LispSymbol) parameters.get(1);
+		LispSymbol text = new LispSymbol("%t");
+		LispVal read = JavaForms.let(text, list(CLASS_MEMBERS, RECEIVER, integer(OWN_PARAMETERS)),
+				List.of(call("if", text, runtimeCall("own-parameters", text, member), NIL)));
+		arms.add(list(T, call("if", call("eql", integer(0), call("logand", KIND, integer(6))), read, NIL)));
+		LispVal transformed = dispatched(textual(merged(byKind(list(arms), kinds)), texts), texts.places.size());
+		return List.of(list(cl("defun"), inner, list(parameters), transformed));
+	}
+
+	/**
+	 * The fewest own-lined library classes whose members' parameters are a field of their
+	 * lines of the members text ({@link #ownParametersLine}).
+	 */
+	private static final int OWN_PARAMETERS_LINES = 64;
+
+	/**
+	 * A library class's parameters text from the {@code case} form answering them
+	 * ({@link #classParametersFunction}; {@code %java-own-parameters}): entries after
+	 * {@code ;}, a member's place then {@code :} and its names ({@code -} where
+	 * {@code NIL}) and modifiers between {@code ,}.
+	 */
+	private String ownParametersLine(List<LispVal> places) {
+		StringBuilder text = new StringBuilder();
+		for (int each = 2; each < places.size(); each++) {
+			List<LispVal> entry = ((LispCons) places.get(each)).toList();
+			List<LispVal> kept = ((LispCons) entry.get(1)).toList();
+			if (text.length() > 0) {
+				text.append(';');
+			}
+			text.append(((LispInteger) entry.get(0)).value()).append(':');
+			for (int at = 1; at < kept.size(); at += 2) {
+				if (at > 1) {
+					text.append(',');
+				}
+				LispVal name = kept.get(at);
+				text.append(name == NIL ? "-" : ((LispString) name).value());
+				text.append(',').append(((LispInteger) kept.get(at + 1)).value());
+			}
+		}
+		return text.toString();
 	}
 
 	/** {@code Parameter}'s bits: {@code final}, synthetic, implicit. */
@@ -18692,6 +18916,19 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * {@code nil} for any class with none.
 	 */
 	private static final int OWN_ANNOTATIONS = 5;
+
+	/**
+	 * The kind {@code %class-members} answers a library's class's declared classes line
+	 * ({@link #declaredClassesLines}), the text of their places, or {@code nil} for any
+	 * class with none.
+	 */
+	private static final int OWN_DECLARED_CLASSES = 6;
+
+	/**
+	 * The kind {@code %class-members} answers a library class's parameters line
+	 * ({@link #ownParametersLine}), or {@code nil} for any class with none.
+	 */
+	private static final int OWN_PARAMETERS = 7;
 
 	/**
 	 * The function making a new annotation of a library's class by its number in a line.
@@ -19708,8 +19945,35 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private final Map<String, Integer> ownAnnotationNumbers = new LinkedHashMap<>();
 
+	/**
+	 * The own-lined library classes whose members' parameters are a field of their lines
+	 * of the members text ({@link #ownParametersLine}): each class object's variable and
+	 * the text.
+	 */
+	private final Map<String, String> ownParameters = new HashMap<>();
+
 	/** The library classes whose annotations a line of the members text answers. */
 	private final Set<JavaClass> linedAnnotations = new HashSet<>();
+
+	/**
+	 * The own-lined library classes whose declared classes are a field of their lines of
+	 * the members text ({@link #classDeclaredClassesFunction}): each class object's
+	 * variable, and its declared classes' class objects' variables.
+	 */
+	private final Map<String, List<String>> ownDeclaredClasses = new HashMap<>();
+
+	/**
+	 * Whether {@code %class-members}'s lines carry declared classes
+	 * ({@link #jdkMembersText}) and {@code %class-declared-classes} reads them
+	 * ({@link #declaredClassesLines}).
+	 */
+	private boolean declaredClassesLined;
+
+	/**
+	 * Whether {@code %class-members}'s lines carry parameters ({@link #jdkMembersText})
+	 * and {@code %class-parameters} reads them ({@link #parametersLines}).
+	 */
+	private boolean parametersLined;
 
 	/**
 	 * Whether {@code %class-constructor}'s own-lined classes' makers are a use number in

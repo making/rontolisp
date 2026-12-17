@@ -28,5 +28,6 @@ compiled by the CLI of the pom's `worker` execution with `-Drontolisp.startup-im
 | `tools/keepers.py IR REACHED` | the same, after `exist.py` | the names that still keep each of those: an accessor, a predicate, a maker, and in which function |
 | `tools/owned.py IR` | the program dumped (`--dump-ir`) | the places whose line of `%class-members`' text is a library's class's (`IR.owned`), and each table's kind tests of them |
 | `tools/arms.py IR OWNED FUNC...` | the same, and `owned.py`'s places | each table's top-level arms split by whether they test those places alone: the characters of each kind |
+| `tools/kept_whole.py IR REACHED FUNCSIZES` | the program dumped, the reach, the build log's `[func-size]` lines | the functions the reach calls unreached that the module holds, their code bytes and whether a reached defun's form (code / quoted data), an unreached defun or no form at all names each (`IR.namers.txt`) |
 
 `tools/sexp.py` reads the dumped program, a form at a time.
