@@ -11449,6 +11449,36 @@ public final class WasmLispCompiler implements LispCompiler {
 			runtimeOrHeld = f -> f + importShift >= emitted ? runtimeHeld.get(f + importShift - emitted)
 					: runtime.test(f);
 			emittedOrHeld = emitted + members.length;
+			// Then the functions the same but for the functions they call, one body
+			// taking
+			// those callees as funcref parameters through call_ref
+			// (.kb/optimize-dead-code-elimination.md, "Functions the same but for their
+			// callees, one body"): a declarative element segment declares what ref.func
+			// names, and the shake drops the ones no call names any more.
+			am.ik.wasm.WasmCalleeParams.Merged calleeMerged = am.ik.wasm.WasmCalleeParams.merge(coreModule,
+					f -> f == build || f == counted || pinnedSet.contains(f), hostCellHooks);
+			int[][] calleeMembers = calleeMerged.members();
+			if (calleeMembers.length > 0) {
+				coreModule = calleeMerged.module();
+				int base = emittedOrHeld;
+				java.util.function.IntPredicate before = runtimeOrHeld;
+				java.util.BitSet calleeRuntime = new java.util.BitSet();
+				for (int i = 0; i < calleeMembers.length; i++) {
+					for (int m : calleeMembers[i]) {
+						if (before.test(m - importShift)) {
+							calleeRuntime.set(i);
+						}
+					}
+					if (funcNames != null) {
+						int first = calleeMembers[i][0] - importShift;
+						funcNames.put(base + i - importShift,
+								funcNames.getOrDefault(first, "_func_" + first) + "%callees");
+					}
+				}
+				runtimeOrHeld = f -> f + importShift >= base ? calleeRuntime.get(f + importShift - base)
+						: before.test(f);
+				emittedOrHeld = base + calleeMembers.length;
+			}
 		}
 		// Last, over the shaken bodies, the locals: the ones of a type never live at once
 		// share a slot (Ctx.allocTemp never recycles one, and V8's baseline compiler

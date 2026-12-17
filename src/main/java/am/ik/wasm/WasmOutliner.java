@@ -127,7 +127,7 @@ public final class WasmOutliner {
 	 */
 	public static Outlined outline(byte[] module, IntPredicate whole) {
 		for (Section s : WasmSections.parseSections(module)) {
-			if (s.id() == SEC_TABLE || s.id() == SEC_ELEMENT) {
+			if (s.id() == SEC_TABLE) {
 				return new Outlined(module, null);
 			}
 		}
@@ -353,6 +353,17 @@ public final class WasmOutliner {
 			this.lowest = Math.min(this.lowest, this.height);
 		}
 
+		// The reference type of a function: a ref to the type it is declared with.
+		private ValType funcRefType(int f) {
+			FuncType ft = this.cx.funcTypes()[f];
+			for (int t = 0; t < this.cx.types().count(); t++) {
+				if (ft.equals(this.cx.types().types().get(t))) {
+					return new ValType(0x64, t, false);
+				}
+			}
+			return UNKNOWN;
+		}
+
 		private ValType popType() {
 			Node node = this.top;
 			if (node == null) {
@@ -399,7 +410,8 @@ public final class WasmOutliner {
 			}
 			switch (op) {
 				case Instruction.UNREACHABLE, Instruction.BR, Instruction.RETURN -> this.dead = true;
-				case Instruction.THROW, Instruction.THROW_REF, Instruction.BR_TABLE, Instruction.RETURN_CALL ->
+				case Instruction.THROW, Instruction.THROW_REF, Instruction.BR_TABLE, Instruction.RETURN_CALL,
+						Instruction.RETURN_CALL_REF ->
 					this.dead = true;
 				case Instruction.NOP -> {
 				}
@@ -413,6 +425,13 @@ public final class WasmOutliner {
 					pop(ft.params().size());
 					pushAll(ft.results());
 				}
+				case Instruction.CALL_REF -> {
+					FuncType ft = this.cx.types().func((int) in.a);
+					pop(1); // the function reference, on top of the arguments
+					pop(ft.params().size());
+					pushAll(ft.results());
+				}
+				case Instruction.REF_FUNC -> push(funcRefType((int) in.a));
 				case Instruction.SELECT -> {
 					pop(1);
 					ValType second = popType();

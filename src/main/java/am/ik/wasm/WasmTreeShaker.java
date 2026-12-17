@@ -402,15 +402,18 @@ public final class WasmTreeShaker {
 		@Nullable Section dataSec = WasmSections.find(sections, SEC_DATA);
 		@Nullable Section exportSec = WasmSections.find(sections, SEC_EXPORT);
 		@Nullable Section startSec = WasmSections.find(sections, SEC_START);
-		// A table or element section would carry reference types and function indices
-		// this pass does not renumber. The backend emits neither (first-class calls go
-		// through dispatch functions), so their presence means the module is not the
-		// shape this pass verifies by construction.
+		// A table would carry function references this pass does not follow; the
+		// backend emits none. A declarative element segment is the list of functions
+		// `ref.func` may name: its entries are rewritten with the functions they name
+		// (and an entry whose function dies is dropped -- nothing executes them).
 		for (Section s : sections) {
-			if (s.id() == SEC_TABLE || s.id() == SEC_ELEMENT) {
+			if (s.id() == SEC_TABLE) {
 				throw new IllegalStateException("WasmTreeShaker: unhandled section id " + s.id());
 			}
 		}
+		@Nullable Section elementSec = WasmSections.find(sections, SEC_ELEMENT);
+		int[] declaredFuncs = elementSec == null ? new int[0]
+				: WasmSections.scanDeclarativeElementSection(elementSec.payload());
 
 		// Imports: record each entry's raw span and, for function imports, their order.
 		List<ImportEntry> imports = importSec == null ? List.of() : WasmSections.parseImports(importSec.payload());
@@ -598,6 +601,8 @@ public final class WasmTreeShaker {
 						numImportedFuncs, reachable, funcRemap, typeRemap, globalRemap));
 				case SEC_EXPORT -> addVector(rebuilt, SEC_EXPORT,
 						WasmSections.rebuildExportSection(s.payload(), funcRemap, globalRemap, droppedExports));
+				case SEC_ELEMENT -> addVector(rebuilt, SEC_ELEMENT,
+						WasmSections.rebuildDeclarativeElementSection(declaredFuncs, funcRemap));
 				case SEC_START -> {
 					if (!emptyStart) {
 						rebuilt.add(new Section(SEC_START, WasmSections.rebuildStartSection(s.payload(), funcRemap)));
@@ -1129,6 +1134,12 @@ public final class WasmTreeShaker {
 	 * @return one flag per code entry
 	 */
 	static boolean[] reachableBodies(List<Section> sections, List<byte[]> bodies) {
+		return reachableBodies(sections, bodies, List.of());
+	}
+
+	// As reachableBodies, with the host-cell hooks a pass in front of the shake must
+	// account for: an export naming a hook nothing else reads is no root.
+	static boolean[] reachableBodies(List<Section> sections, List<byte[]> bodies, List<HostCellHook> hostCellHooks) {
 		@Nullable Section importSec = WasmSections.find(sections, SEC_IMPORT);
 		int numImportedFuncs = 0;
 		if (importSec != null) {
@@ -1139,32 +1150,57 @@ public final class WasmTreeShaker {
 			}
 		}
 		int totalFuncs = numImportedFuncs + bodies.size();
-		boolean[] reachable = new boolean[totalFuncs];
-		Deque<Integer> work = new ArrayDeque<>();
-		for (int root : exportFuncRoots(WasmSections.find(sections, SEC_EXPORT))) {
-			if (root >= 0 && root < totalFuncs && !reachable[root]) {
-				reachable[root] = true;
-				work.push(root);
-			}
-		}
+		@Nullable Section exportSec = WasmSections.find(sections, SEC_EXPORT);
 		@Nullable Section startSec = WasmSections.find(sections, SEC_START);
-		if (startSec != null) {
-			int root = WasmSections.readU(startSec.payload(), new int[] { 0 });
-			if (root >= 0 && root < totalFuncs && !reachable[root]) {
-				reachable[root] = true;
-				work.push(root);
-			}
+		List<List<Ref>> bodyRefs = new ArrayList<>(bodies.size());
+		List<@Nullable IntList> bodyConstants = new ArrayList<>(bodies.size());
+		boolean needConstants = !hostCellHooks.isEmpty();
+		for (byte[] body : bodies) {
+			@Nullable IntList constants = needConstants ? new IntList() : null;
+			bodyRefs.add(WasmSections.scanBody(body, constants));
+			bodyConstants.add(constants);
 		}
-		while (!work.isEmpty()) {
-			int defIndex = work.pop() - numImportedFuncs;
-			if (defIndex < 0) {
-				continue;
-			}
-			for (Ref r : WasmSections.scanBody(bodies.get(defIndex))) {
-				if (r.kind() == RefKind.FUNC && r.index() >= 0 && r.index() < totalFuncs && !reachable[r.index()]) {
-					reachable[r.index()] = true;
-					work.push(r.index());
+		int[] hookFuncs = hookFunctions(hostCellHooks, exportSec);
+		boolean[] hookLive = new boolean[hostCellHooks.size()];
+		boolean[] reachable;
+		while (true) {
+			reachable = new boolean[totalFuncs];
+			Deque<Integer> work = new ArrayDeque<>();
+			for (int root : exportFuncRoots(exportSec)) {
+				if (root >= 0 && root < totalFuncs && !reachable[root] && !suppressedHook(root, hookFuncs, hookLive)) {
+					reachable[root] = true;
+					work.push(root);
 				}
+			}
+			if (startSec != null) {
+				int root = WasmSections.readU(startSec.payload(), new int[] { 0 });
+				if (root >= 0 && root < totalFuncs && !reachable[root]) {
+					reachable[root] = true;
+					work.push(root);
+				}
+			}
+			while (!work.isEmpty()) {
+				int defIndex = work.pop() - numImportedFuncs;
+				if (defIndex < 0) {
+					continue;
+				}
+				for (Ref r : bodyRefs.get(defIndex)) {
+					if (r.kind() == RefKind.FUNC && r.index() >= 0 && r.index() < totalFuncs && !reachable[r.index()]) {
+						reachable[r.index()] = true;
+						work.push(r.index());
+					}
+				}
+			}
+			boolean grew = false;
+			for (int i = 0; i < hostCellHooks.size(); i++) {
+				if (!hookLive[i] && hookFuncs[i] >= 0 && cellRead(hostCellHooks.get(i).cellAddress(), hookFuncs[i],
+						reachable, numImportedFuncs, bodyConstants)) {
+					hookLive[i] = true;
+					grew = true;
+				}
+			}
+			if (!grew) {
+				break;
 			}
 		}
 		return Arrays.copyOfRange(reachable, numImportedFuncs, totalFuncs);

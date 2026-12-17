@@ -555,6 +555,71 @@ public final class WasmSections {
 		return body.toByteArray();
 	}
 
+	// The element-section form the passes that declare a function reference emit: one
+	// declarative segment of function indices (flags 3, elemkind 0x00, vec(funcidx)).
+	// Other element forms name things (tables, offsets, constant expressions) no pass
+	// here rewrites, and throw rather than be copied past a renumbering.
+	static int[] scanDeclarativeElementSection(byte[] payload) {
+		int[] p = { 0 };
+		int segments = readU(payload, p);
+		List<Integer> funcs = new ArrayList<>();
+		for (int s = 0; s < segments; s++) {
+			int flags = readU(payload, p);
+			if (flags != 3) {
+				throw new IllegalStateException("WasmSections: unhandled element segment flags " + flags);
+			}
+			int elemKind = payload[p[0]++] & 0xff;
+			if (elemKind != 0x00) {
+				throw new IllegalStateException("WasmSections: unhandled element kind " + elemKind);
+			}
+			int n = readU(payload, p);
+			for (int i = 0; i < n; i++) {
+				funcs.add(readU(payload, p));
+			}
+		}
+		int[] result = new int[funcs.size()];
+		for (int i = 0; i < result.length; i++) {
+			result[i] = funcs.get(i);
+		}
+		return result;
+	}
+
+	// A declarative element section naming these functions, in the one-segment form
+	// above; an empty payload when there is none.
+	static byte[] declarativeElementPayload(int[] funcs) {
+		if (funcs.length == 0) {
+			return new byte[] { 0 };
+		}
+		ByteArrayOutputStream body = new UnsynchronizedByteArrayOutputStream();
+		writeU(body, 1); // one segment
+		writeU(body, 3); // declarative, elemkind + funcidx vector
+		body.write(0x00); // elemkind: funcref
+		writeU(body, funcs.length);
+		for (int f : funcs) {
+			writeU(body, f);
+		}
+		return body.toByteArray();
+	}
+
+	// The declarative segment with every function remapped; an entry whose remap is
+	// negative is dropped, and a segment left with none is the empty payload.
+	static byte[] rebuildDeclarativeElementSection(int[] funcs, int[] funcRemap) {
+		int kept = 0;
+		for (int f : funcs) {
+			if (funcRemap[f] >= 0) {
+				kept++;
+			}
+		}
+		int[] remapped = new int[kept];
+		int n = 0;
+		for (int f : funcs) {
+			if (funcRemap[f] >= 0) {
+				remapped[n++] = funcRemap[f];
+			}
+		}
+		return declarativeElementPayload(remapped);
+	}
+
 	// Walks one code entry (locals + body) and returns every function and type reference,
 	// optionally collecting the i32.const immediates on the way (a droppable data range
 	// survives when one of them addresses it).
@@ -687,6 +752,8 @@ public final class WasmSections {
 				}
 			}
 			case 0x10, 0x12 -> recordFuncRef(buf, p, refs); // call, return_call
+			// call_ref / return_call_ref: a type index, as call_indirect's is.
+			case 0x14, 0x15 -> recordTypeIdx(buf, p, refs);
 			case 0x11, 0x13 -> { // call_indirect, return_call_indirect
 				recordTypeIdx(buf, p, refs);
 				skipLeb(buf, p); // tableidx

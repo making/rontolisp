@@ -502,8 +502,10 @@ final class WasmCodeModel {
 					i.catches = catches;
 					yield i;
 				}
-				// return_call (0x12) carries a function index exactly as call does.
-				case 0x08, 0x0C, 0x0D, 0x10, 0x12, 0x20, 0x21, 0x22, 0x23, 0x24 -> {
+				// return_call (0x12) carries a function index exactly as call does;
+				// ref.func (0xD2) names its function, call_ref / return_call_ref (0x14 /
+				// 0x15) their type.
+				case 0x08, 0x0C, 0x0D, 0x10, 0x12, 0x14, 0x15, 0x20, 0x21, 0x22, 0x23, 0x24, 0xD2 -> {
 					Instr i = new Instr(op, -1, start);
 					i.a = WasmSections.readU(buf, p);
 					yield i;
@@ -571,8 +573,7 @@ final class WasmCodeModel {
 					yield new Instr(op, sub, start);
 				}
 				case 0xFD -> decodeSimd(buf, p, start);
-				// call_indirect (0x11) and ref.func (0xD2) name things this model cannot
-				// follow (a table; a function reachable other than by a direct call).
+				// call_indirect (0x11) names a table this model cannot follow.
 				default -> throw new IllegalStateException(String.format("WasmCodeModel: unhandled opcode 0x%02X", op));
 			};
 		}

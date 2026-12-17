@@ -111,10 +111,11 @@ final class WasmBodyFolder {
 		WasmSections.@Nullable Section typeSec = null;
 		WasmSections.@Nullable Section functionSec = null;
 		WasmSections.@Nullable Section codeSec = null;
+		WasmSections.@Nullable Section elementSec = null;
 		for (WasmSections.Section s : sections) {
-			// A table or element section holds function references this pass does not
-			// rewrite (same guard, same reason as the tree shaker's).
-			if (s.id() == SEC_TABLE || s.id() == SEC_ELEMENT) {
+			// A table holds function references this pass does not rewrite; a
+			// declarative element segment is rewritten with the functions it names.
+			if (s.id() == SEC_TABLE) {
 				throw new IllegalStateException("WasmBodyFolder: unhandled section id " + s.id());
 			}
 			if (s.id() == SEC_TYPE) {
@@ -125,6 +126,9 @@ final class WasmBodyFolder {
 			}
 			else if (s.id() == SEC_CODE) {
 				codeSec = s;
+			}
+			else if (s.id() == SEC_ELEMENT) {
+				elementSec = s;
 			}
 		}
 		if (typeSec == null || functionSec == null || codeSec == null) {
@@ -163,6 +167,8 @@ final class WasmBodyFolder {
 				remap[numImports + i] = remap[numImports + survivor[i]];
 			}
 		}
+		int[] declaredFuncs = elementSec == null ? new int[0]
+				: WasmSections.scanDeclarativeElementSection(elementSec.payload());
 		List<WasmSections.Section> rebuilt = new ArrayList<>(sections.size());
 		for (WasmSections.Section s : sections) {
 			switch (s.id()) {
@@ -174,6 +180,8 @@ final class WasmBodyFolder {
 					.add(new WasmSections.Section(SEC_EXPORT, WasmSections.rebuildExportSection(s.payload(), remap)));
 				case SEC_START -> rebuilt
 					.add(new WasmSections.Section(SEC_START, WasmSections.rebuildStartSection(s.payload(), remap)));
+				case SEC_ELEMENT -> rebuilt.add(new WasmSections.Section(SEC_ELEMENT,
+						WasmSections.rebuildDeclarativeElementSection(declaredFuncs, remap)));
 				case SEC_GLOBAL -> rebuilt.add(new WasmSections.Section(SEC_GLOBAL,
 						redirectFuncRefs(s.payload(), WasmSections.scanGlobalSection(s.payload()), remap)));
 				case SEC_CUSTOM -> {

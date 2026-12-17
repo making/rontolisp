@@ -63,7 +63,7 @@ public final class WasmIndexOrder {
 	public static Reordered reorder(byte[] module) {
 		List<Section> sections = WasmSections.parseSections(module);
 		for (Section s : sections) {
-			if (s.id() == SEC_TABLE || s.id() == SEC_ELEMENT) {
+			if (s.id() == SEC_TABLE) {
 				return new Reordered(module, null);
 			}
 		}
@@ -122,6 +122,9 @@ public final class WasmIndexOrder {
 		if (identity(funcRemap) && identity(globalRemap)) {
 			return new Reordered(module, null);
 		}
+		@Nullable Section elementSec = WasmSections.find(sections, SEC_ELEMENT);
+		int[] declaredFuncs = elementSec == null ? new int[0]
+				: WasmSections.scanDeclarativeElementSection(elementSec.payload());
 		int[] defOf = inverse(funcRemap, importedFuncs);
 		ByteArrayOutputStream functions = new UnsynchronizedByteArrayOutputStream();
 		ByteArrayOutputStream code = new UnsynchronizedByteArrayOutputStream();
@@ -154,6 +157,8 @@ public final class WasmIndexOrder {
 						WasmSections.rebuildExportSection(s.payload(), funcRemap, globalRemap, Set.of())));
 				case SEC_START ->
 					rebuilt.add(new Section(SEC_START, WasmSections.rebuildStartSection(s.payload(), funcRemap)));
+				case SEC_ELEMENT -> rebuilt.add(new Section(SEC_ELEMENT,
+						WasmSections.rebuildDeclarativeElementSection(declaredFuncs, funcRemap)));
 				default -> rebuilt.add(s);
 			}
 		}

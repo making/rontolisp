@@ -92,6 +92,15 @@ public interface Instruction {
 	 */
 	int RETURN_CALL = 0X12;
 
+	/**
+	 * {@code CALL_REF} (0x14): a call through a function reference, the reference the
+	 * last operand. Its immediate is a type index, not a function index.
+	 */
+	int CALL_REF = 0x14;
+
+	/** {@code RETURN_CALL_REF} (0x15): the tail-call form of {@link #CALL_REF}. */
+	int RETURN_CALL_REF = 0x15;
+
 	/** {@code DROP} (0x1A). */
 	int DROP = 0X1A;
 
@@ -623,6 +632,12 @@ public interface Instruction {
 
 	/** {@code REF_IS_NULL} (0xD1). */
 	int REF_IS_NULL = 0xD1;
+
+	/**
+	 * {@code REF_FUNC} (0xD2): the function's own reference. Its immediate is a function
+	 * index the module must declare in an element segment.
+	 */
+	int REF_FUNC = 0xD2;
 
 	/** {@code REF_EQ} (0xD3). */
 	int REF_EQ = 0xD3;

@@ -42,8 +42,9 @@ both switched by `WasmIntFusionCompiler.speedTradesEnabled(ctx)`; the smaller in
 copy, `_hash`) each test `prefersSizeOverSpeed()` -- grep that name for the list; and four
 module passes in `shakeCore` (`prefersSize`) call one function where sites repeated a shape: the
 operator register's, a null test's, a trusted read's and, last, any run of instructions (below);
-a fifth makes functions the same but for their constants one, and a sixth lets the calls that box
-a last argument pass the `i32` (below).
+a fifth makes functions the same but for their constants one, a sixth lets the calls that box
+a last argument pass the `i32` (below), and a seventh makes functions the same but for their
+callees one body taking those callees as `funcref` parameters (below).
 **JVM**: typed numeric loops (`.kb/jvm-typed-loops.md`), integer fusion + unboxed locals
 (`.kb/jvm-int-fusion.md`) -- `Ctx.typedLoops`, `Ctx.intFusion` -- and the value tails' dispatcher
 copy `_vtcd<n>` (`.kb/jvm-tail-bounce.md`). **`--no-gc`** accepts the level and emits byte-identical
@@ -897,6 +898,84 @@ its image 3,503,086 / 1,289,800 -> 3,492,248 / 1,289,824, `WebMvcApplication` 4,
 No module is larger raw; gzip is larger for most (the two bytes deflate had folded, the copies
 new bytes): the Java examples +1 to +246 B, `size-report`'s rows +1 to +184 B.
 Pins: `WasmI31ArgumentsTest`, `WasmTreeShakerCorpusTest`.
+
+### Functions the same but for their callees, one body (`--optimize=size`)
+`am.ik.wasm.WasmCalleeParams.merge`, at the size level, in front of the shake, after
+`WasmConstantParams`: two or more defined functions of one type whose code entries differ
+only in the callee immediates of some `call`/`return_call` instructions share an appended
+function taking one extra `(ref null $calleeType)` parameter per varying call site, behind
+the function's own parameters; the shared body pushes the parameter and uses `call_ref` /
+`return_call_ref` (the type index the callees canonically share, checked with
+`WasmBodyFolder.typeEquivalenceKeys`; callees of different signatures decline the group). A
+member is a stub (`local.get` its parameters, `ref.func` its callees, `return_call` the
+shared function) or gone, every call of it pushing its callees' `ref.func`s and calling the
+shared function, only where nothing but a call names it. Members with the same callees are
+one set to the duplicate-body fold (counted, stubbed or dropped as one).
+
+- **A declarative element segment is required**: every function `ref.func` names must be
+  declared in an element segment. The pass appends one (`flags 3`, elemkind `0x00`,
+  `vec(funcidx)`) naming each varying callee of every accepted plan, sorted and unique;
+  imported functions may be declared (validated: `elem declare func $imp`; an exported
+  function needs none, but the pass declares uniformly). The shake rebuilds the segment
+  with the surviving function remap and drops entries whose function dies (nothing executes
+  them); the segment is not a root. Every pass after the merge reads the form:
+  `WasmCodeModel`/`WasmSections` decode `0x14`/`0x15` (`call_ref`/`return_call_ref`,
+  typeidx), `0xD2` (`ref.func`, funcidx); `WasmOutliner`'s stack walk gives `ref.func` its
+  `(ref $type)` and `call_ref`/`return_call_ref` their pop/push (without it its windows
+  declined every rewritten body: +62 KB on rest-controller); `WasmI31Arguments` treats
+  only a table as `tables` (a declarative element holds no indirect target; `ref.func`
+  sites mark their targets named so an in-place rebox never changes a referenced
+  signature); `WasmLiteralTable` no longer bails on an element section (it counts
+  `ref.func` sites, not the declaration); `WasmLocalCoalesce` gives `call_ref` the
+  throwing edge of a call.
+- **A function a call does not name is not gone when a `ref.func` names it**: the shake
+  follows `ref.func` as an edge; `WasmCalleeParams` marks any function named by anything
+  but a call as named (no drop, stub only), and a function that appears as a varying
+  callee of an accepted plan stays (a stub, or untouched when not a member) -- a call of a
+  dropped member pushes `ref.func` of its callees, which must name live functions; the
+  plans are re-planned with those funcs named until fixed. `WasmInliner` counts only
+  `call`/`return_call` as call sites and blocks `ref.func`-named callees from being moved
+  or treated as unreferenced.
+- **Roots are the shake's, not `reachableBodies`' alone**: a function reachable only from
+  an unread host-cell hook export is dropped by the shake; merging it would count bytes
+  already free and its `ref.func`s could keep it alive. `WasmTreeShaker.reachableBodies`
+  has an overload taking `hostCellHooks`; the compiler passes the same list.
+- Limits: `MIN_SAVING` 8 B; `MAX_PARAMS` 1,000; one round; a table section declines the
+  pass (no table is emitted). Costs count stub bytes (`sizeU(shared)`), or calls times
+  pushed `ref.func` bytes plus any growth of the call's index operand, and the
+  declarative segment each newly named callee adds (`1 + sizeU(callee)`, 4 B header for
+  the first): without the segment, a module of 7-byte forwarders grew 14 B
+  (`wit/shapes/Shapes.java`), and charging it declines both of its plans (back to
+  109,158 B).
+- Group counts on the 2026-12-17 integration (raw modules, all defined functions; groups
+  with no mixed callee signatures in parentheses): rest-controller `Application` 532
+  groups / 2,549 functions / 61,314 body B (491 / 2,061 / 55,398), hello-mvcfn-spring 449
+  / 1,962 / 43,895 (416 / 1,561 / 39,173). On `Application` the pass accepted 268 plans
+  (1,912 members: 1,608 dropped, 304 stubbed) and declared 1,999 functions.
+- Measured 2026-12-17 (CLI Worker, raw / gzip -9, the 23cecfe9a tree): rest-controller
+  `Application` 2,941,070 / 1,054,218 -> 2,927,239 / 1,057,085 (-13,831 raw, +2,867
+  gzip), `WebMvcApplication` 2,397,488 / 843,329 -> 2,387,746 / 847,111 (-9,742,
+  +3,782), hello-mvcfn-spring 2,448,269 / 887,626 -> 2,440,744 / 889,367 (-7,525,
+  +1,741), spring-proxies 4,629,298 / 1,131,340 -> 4,619,556 / 1,134,831 (-9,742,
+  +3,491), spring-di at size 1,799,875 / 838,842 -> 1,788,572 / 841,670 (-11,303,
+  +2,828), its component 1,810,590 / 844,711 -> 1,799,360 / 846,923 (-11,230, +2,212);
+  the default level is byte-identical. The Java examples at size: 21 smaller, 9 the
+  same, 1 larger -- `cloudflare-workers/hello-blobstore/Uploads.java` 254,107 -> 254,121
+  (+14 raw, +205 gzip) -- because the outliner had been sharing runs inside the two
+  near-identical member bodies the merge replaces (the pass saved 666 B at the shake,
+  the outliner then saved 678 B less); the raw total -34,696, gzip +10,666. The ci-spec
+  corpus at size: wasi 5,646,658 / 1,596,266 -> 5,641,261 / 1,596,710 (-5,397, +444),
+  nowasi 7,366,161 / 1,533,753 -> 7,360,741 / 1,535,547 (-5,420, +1,794); its default
+  modules differ only in the embedded version string of the jar rebuilt for the
+  measurement. `size-report`'s 39 rows: 22 smaller, 17 the same, 0 larger (raw -26,031,
+  gzip +7,686). The raw win is smaller than the pass's own estimate (49 KB on
+  `Application`, whose 268 plans dropped 1,608 members and stubbed 304): the index of
+  an appended shared body is a three-byte LEB before the index order, the cost counts
+  neither that nor the calls' operand growth, and the outliner overlap is not priced;
+  the gzip loss is the repetition lost by the pushed `ref.func`s and the shared bodies.
+- Pins: `WasmCalleeParamsTest` (a `call` group and a `return_call` group: stub, pushes,
+  declarative segment, validate, wasmtime answer, and shake/index-order round trips),
+  `WasmTreeShakerCorpusTest` (the corpus at size validates, no module grows).
 
 ### Code no path reaches, and blocks no branch names (every level)
 `am.ik.wasm.WasmUntargetedBlocks.unwrap`, the last step of `WasmLispCompiler.shakeCore` at

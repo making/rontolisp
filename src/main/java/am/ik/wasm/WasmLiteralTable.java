@@ -54,8 +54,6 @@ public final class WasmLiteralTable {
 
 	private static final int SEC_START = 8;
 
-	private static final int SEC_ELEMENT = 9;
-
 	private static final int SEC_CODE = 10;
 
 	private static final int SEC_DATA = 11;
@@ -365,14 +363,11 @@ public final class WasmLiteralTable {
 
 	/**
 	 * How many times each function is named: by a call, a {@code ref.func}, an export,
-	 * the start section. An element section names every function more than once.
+	 * the start section. A declarative element segment only declares what
+	 * {@code ref.func} may name; the {@code ref.func} sites themselves are counted.
 	 */
 	private static int[] references(List<Section> sections, int imported, List<byte[]> entries) {
 		int[] counts = new int[imported + entries.size()];
-		if (WasmSections.find(sections, SEC_ELEMENT) != null) {
-			java.util.Arrays.fill(counts, 2);
-			return counts;
-		}
 		for (byte[] entry : entries) {
 			for (Ref r : WasmSections.scanBody(entry)) {
 				if (r.kind() == RefKind.FUNC) {

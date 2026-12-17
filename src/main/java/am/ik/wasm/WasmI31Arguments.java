@@ -85,8 +85,10 @@ public final class WasmI31Arguments {
 				case SEC_START -> startSec = s;
 				case SEC_EXPORT -> exportSec = s;
 				case SEC_GLOBAL -> globalSec = s;
-				// A function a table holds is called with the table's signature.
-				case SEC_TABLE, SEC_ELEMENT -> tables = true;
+				// A function a table holds is called with the table's signature. A
+				// declarative element segment holds no table; the functions its
+				// ref.func sites name are marked named below, so their signatures stay.
+				case SEC_TABLE -> tables = true;
 				default -> {
 				}
 			}

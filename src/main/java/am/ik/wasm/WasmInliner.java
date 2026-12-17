@@ -181,21 +181,36 @@ public final class WasmInliner {
 		}
 
 		// One call-site census over the untouched module: how many `call f` the whole
-		// module holds, and -- when that is one -- which defined function holds it.
+		// module holds, and -- when that is one -- which defined function holds it. A
+		// function a `ref.func` names is not gone when no call names it: it keeps its
+		// body, and a direct call site that is not there is nothing to move into.
 		int[] callCount = new int[total];
 		int[] callerOf = new int[total];
 		java.util.Arrays.fill(callerOf, -1);
+		boolean[] refFuncNamed = new boolean[total];
 		for (int d = 0; d < entries.size(); d++) {
-			for (Ref r : WasmSections.scanBody(entries.get(d))) {
+			byte[] entry = entries.get(d);
+			for (Ref r : WasmSections.scanBody(entry)) {
 				if (r.kind() != RefKind.FUNC || r.index() < 0 || r.index() >= total) {
 					continue;
 				}
-				callCount[r.index()]++;
-				callerOf[r.index()] = numImports + d;
+				int op = entry[r.start() - 1] & 0xff;
+				if (op == OP_CALL || op == OP_RETURN_CALL) {
+					callCount[r.index()]++;
+					callerOf[r.index()] = numImports + d;
+				}
+				else {
+					refFuncNamed[r.index()] = true;
+				}
 			}
 		}
 
 		boolean[] blocked = new boolean[total];
+		for (int f = 0; f < total; f++) {
+			if (refFuncNamed[f]) {
+				blocked[f] = true;
+			}
+		}
 		for (int root : exportedFunctions(exportSec)) {
 			if (root >= 0 && root < total) {
 				blocked[root] = true;

@@ -322,12 +322,13 @@ public final class WasmLocalCoalesce {
 					}
 					// A tail call leaves the frame, so its callee's exception finds no
 					// handler here; counting one anyway can only keep a local.
-					case Instruction.THROW, Instruction.THROW_REF, Instruction.RETURN_CALL -> {
+					case Instruction.THROW, Instruction.THROW_REF, Instruction.RETURN_CALL,
+							Instruction.RETURN_CALL_REF -> {
 						if (tryNodes.size() > 0) {
 							edge(from, to, b, tryNodes.last());
 						}
 					}
-					case Instruction.CALL -> {
+					case Instruction.CALL, Instruction.CALL_REF -> {
 						if (last) {
 							edge(from, to, b, blockOf[i + 1]);
 						}
