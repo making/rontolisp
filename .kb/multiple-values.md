@@ -239,8 +239,8 @@ built-ins (a Java program: `java.lisp`'s `integer-decode-float` consumers), all 
   dead store becomes a `local.set`, so the sink takes the value with it. Miss any of the three and
   the channel is live in two thirds of the functions (spring-di: 15,071 of 37,157 stores dead
   before them, 35,924 of 35,926 after).
-- Not reached: a value held in a heap frame across a suspension (`struct.set` of the channel,
-  6,219 of the Spring Worker's 6,665 reads) is a read; the JVM keeps its clears.
+- **A struct field can be a save slot too** (2026-12-17): a field every `struct.set` of which is fed by `global.get G` and every `struct.get`/`get_s`/`get_u` of which feeds `global.set G` is a save slot in the heap; a read that goes anywhere else fouls it. Its restores' liveness is module-wide (`Program.heapLive`: live if any live restore reads the field), and one restore live keeps every save reading the channel. A dead save deletes its `global.get` and turns its `struct.set` into the `drop` of its reference; a dead restore turns its `global.set` into `drop` (the `struct.get` stays). The JVM keeps its clears.
+  - Measured 2026-12-17: the closed Spring Workers (`--optimize=closed`, one thread) have no async frames and no channel global at all: 0 `struct.set` / 0 reads (hello-mvcfn 2,458,083, rest-controller 2,952,891, spring-boot-webmvc 7,177,494 B). The size-level hello-mvcfn Worker (`--no-wasi --optimize=size`, 6,039,721 / gzip 1,707,510 B) holds 4 `struct.set(73,3)` of its 1,509 channel reads, not the 6,219 / 6,665 of 2026-12-08, and its one restore is live (an await caller reads the channel), so its bytes do not move. mvcfn Preview 1 620,732 -> 610,556 (182,545 -> 181,008 gzip), its component 748,410 the same. Pinned by `WasmDeadGlobalStoresTest#aHeapSaveSlotIsDeferredLikeALocalOneAndGoesWhereItsRestoreIsDead`.
 - **A body no entry reaches reads nothing** (`WasmTreeShaker.reachableBodies`; 2026-12-10): the
   pass runs in front of the shake, and an `async-defun`'s wrapper reads the channel behind its
   body, which it calls through the funcall dispatcher. One such wrapper the shake was about to

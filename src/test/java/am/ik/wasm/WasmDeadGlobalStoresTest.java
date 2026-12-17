@@ -57,6 +57,72 @@ class WasmDeadGlobalStoresTest {
 		return out.toByteArray();
 	}
 
+	// Global 0 is the channel (eqref), global 1 another eqref; type 1 is a struct
+	// {mut eqref, mut i32}.
+	private static byte[] heapModule(List<byte[]> bodies, int exported) {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		new WasmWriter(out).write("\0asm")
+			.writeLittleEndian4(1)
+			.writeTypeSection(types -> types.addFunc(new Type[] {}, new Type[] {})
+				.addRecGroup(rec -> rec.addSubFinalStruct(fields -> {
+					fields.addField(true, w -> w.writeRefType(true, Type.EQ.code()));
+					fields.addField(true, w -> w.write(Type.I32));
+				})))
+			.writeFunction(functions -> {
+				for (int i = 0; i < bodies.size(); i++) {
+					functions.addFunction(0);
+				}
+			})
+			.writeGlobal(globals -> {
+				for (int g = 0; g < 2; g++) {
+					globals.add(w -> {
+						w.writeRefType(true, Type.EQ.code());
+						w.write(Mutability.VAR.code());
+						w.write(Instruction.REF_NULL);
+						w.writeHeapType(Type.EQ.code());
+						w.write(Instruction.END);
+					});
+				}
+			})
+			.writeExport(exports -> exports.addExport("main", ExternalKind.FUNCTION, exported))
+			.writeCode(code -> {
+				for (byte[] body : bodies) {
+					code.addFunction(body);
+				}
+			});
+		return out.toByteArray();
+	}
+
+	private static void refNullEq(WasmWriter w) {
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ.code());
+	}
+
+	private static void structNew(WasmWriter w, int type) {
+		refNullEq(w);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(0);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
+		w.writeUnsignedLeb128(type);
+	}
+
+	private static void structSet(WasmWriter w, int type, int field) {
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
+		w.writeUnsignedLeb128(type);
+		w.writeUnsignedLeb128(field);
+	}
+
+	private static void castStruct(WasmWriter w, int type) {
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(type);
+	}
+
+	private static void structGet(WasmWriter w, int type, int field) {
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(type);
+		w.writeUnsignedLeb128(field);
+	}
+
 	private static byte[] body(int i32Locals, Consumer<WasmWriter> instructions) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(out);
@@ -90,8 +156,13 @@ class WasmDeadGlobalStoresTest {
 			.get(definedIndex);
 		List<String> out = new ArrayList<>();
 		for (Instr in : WasmCodeModel.decodeStructure(entry).code()) {
-			out.add(in.op == Instruction.END || in.op == Instruction.DROP ? String.format("%02x", in.op)
-					: String.format("%02x %d", in.op, in.a));
+			if (in.op == Instruction.GC_PREFIX) {
+				out.add(String.format("%02x:%02x %d %d", in.op, in.sub, in.a, in.b));
+			}
+			else {
+				out.add(in.op == Instruction.END || in.op == Instruction.DROP ? String.format("%02x", in.op)
+						: String.format("%02x %d", in.op, in.a));
+			}
 		}
 		return out;
 	}
@@ -217,6 +288,102 @@ class WasmDeadGlobalStoresTest {
 		validate(unread);
 		assertThat(code(unread, 1)).containsExactly("0b");
 		assertThat(code(unread, 2)).isEqualTo(code(unreached, 2));
+	}
+
+	@Test
+	void aHeapSaveSlotIsDeferredLikeALocalOneAndGoesWhereItsRestoreIsDead() {
+		// A struct field every save fills from the channel and every read empties back
+		// into it is a save slot in the heap: dead where no restore is live.
+		byte[] dead = body(0, w -> {
+			refNullEq(w);
+			op(w, Instruction.SET_GLOBAL, 0);
+			structNew(w, 1);
+			op(w, Instruction.GET_GLOBAL, 0);
+			structSet(w, 1, 0);
+		});
+		byte[] dropped = WasmDeadGlobalStores.drop(heapModule(List.of(dead), 0), 0);
+		validate(dropped);
+		assertThat(code(dropped, 0)).containsExactly("d0 -19", "41 0", "fb:00 1 0", "1a", "0b");
+		// A restore nothing reads afterwards is dead too: its struct.get stays, its store
+		// becomes a drop, and the clear and the save go with it.
+		byte[] deadRestore = body(0, w -> {
+			refNullEq(w);
+			op(w, Instruction.SET_GLOBAL, 0);
+			structNew(w, 1);
+			op(w, Instruction.SET_GLOBAL, 1);
+			op(w, Instruction.GET_GLOBAL, 1);
+			castStruct(w, 1);
+			op(w, Instruction.GET_GLOBAL, 0);
+			structSet(w, 1, 0);
+			op(w, Instruction.GET_GLOBAL, 1);
+			castStruct(w, 1);
+			structGet(w, 1, 0);
+			op(w, Instruction.SET_GLOBAL, 0);
+		});
+		byte[] restored = WasmDeadGlobalStores.drop(heapModule(List.of(deadRestore), 0), 0);
+		validate(restored);
+		assertThat(code(restored, 0)).containsExactly("d0 -19", "41 0", "fb:00 1 0", "24 1", "23 1", "fb:16 1 0", "1a",
+				"23 1", "fb:16 1 0", "fb:02 1 0", "1a", "0b");
+		// Read after the restore, both the save and what it saved stay.
+		byte[] reading = body(0, w -> {
+			refNullEq(w);
+			op(w, Instruction.SET_GLOBAL, 0);
+			structNew(w, 1);
+			op(w, Instruction.SET_GLOBAL, 1);
+			op(w, Instruction.GET_GLOBAL, 1);
+			castStruct(w, 1);
+			op(w, Instruction.GET_GLOBAL, 0);
+			structSet(w, 1, 0);
+			op(w, Instruction.GET_GLOBAL, 1);
+			castStruct(w, 1);
+			structGet(w, 1, 0);
+			op(w, Instruction.SET_GLOBAL, 0);
+			op(w, Instruction.GET_GLOBAL, 0);
+			w.write(Instruction.DROP);
+		});
+		byte[] live = heapModule(List.of(reading), 0);
+		byte[] kept = WasmDeadGlobalStores.drop(live, 0);
+		validate(kept);
+		assertThat(code(kept, 0)).isEqualTo(code(live, 0));
+		// A restore in another function keeps the save alive: the slot is shared across
+		// the module.
+		byte[] saver = body(0, w -> {
+			refNullEq(w);
+			op(w, Instruction.SET_GLOBAL, 0);
+			structNew(w, 1);
+			op(w, Instruction.SET_GLOBAL, 1);
+			op(w, Instruction.GET_GLOBAL, 1);
+			castStruct(w, 1);
+			op(w, Instruction.GET_GLOBAL, 0);
+			structSet(w, 1, 0);
+			op(w, Instruction.CALL, 1);
+		});
+		byte[] restorer = body(0, w -> {
+			op(w, Instruction.GET_GLOBAL, 1);
+			castStruct(w, 1);
+			structGet(w, 1, 0);
+			op(w, Instruction.SET_GLOBAL, 0);
+			op(w, Instruction.GET_GLOBAL, 0);
+			w.write(Instruction.DROP);
+		});
+		byte[] shared = heapModule(List.of(saver, restorer), 0);
+		byte[] sharedKept = WasmDeadGlobalStores.drop(shared, 0);
+		validate(sharedKept);
+		assertThat(sharedKept).isEqualTo(shared);
+		// A read that does not feed the channel back fouls the field: the save is a read
+		// of the channel, leaving the module as it is.
+		byte[] fouled = body(0, w -> {
+			refNullEq(w);
+			op(w, Instruction.SET_GLOBAL, 0);
+			structNew(w, 1);
+			op(w, Instruction.GET_GLOBAL, 0);
+			structSet(w, 1, 0);
+			structNew(w, 1);
+			structGet(w, 1, 0);
+			w.write(Instruction.DROP);
+		});
+		byte[] fouledModule = heapModule(List.of(fouled), 0);
+		assertThat(WasmDeadGlobalStores.drop(fouledModule, 0)).isEqualTo(fouledModule);
 	}
 
 }

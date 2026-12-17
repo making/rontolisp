@@ -5,7 +5,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import am.ik.wasm.WasmCodeModel.Catch;
 import am.ik.wasm.WasmCodeModel.Instr;
@@ -138,20 +142,23 @@ public final class WasmDeadGlobalStores {
 		int total = importedFuncs + entries.size();
 		// A body no entry reaches never runs: it reads nothing, and stays as it is.
 		boolean[] reachable = WasmTreeShaker.reachableBodies(sections, entries);
-		Fn[] fns = new Fn[entries.size()];
+		List<List<Instr>> codes = new ArrayList<>(entries.size());
 		for (int d = 0; d < entries.size(); d++) {
 			if (!reachable[d]) {
-				fns[d] = new Fn(List.of(), global, importedFuncs);
+				codes.add(List.of());
 				continue;
 			}
-			List<Instr> code;
 			try {
-				code = WasmCodeModel.decodeStructure(entries.get(d)).code();
+				codes.add(WasmCodeModel.decodeStructure(entries.get(d)).code());
 			}
 			catch (RuntimeException ex) {
 				return module;
 			}
-			fns[d] = new Fn(code, global, importedFuncs);
+		}
+		Map<Long, Integer> heapSlots = heapSaveSlots(codes, global);
+		Fn[] fns = new Fn[entries.size()];
+		for (int d = 0; d < entries.size(); d++) {
+			fns[d] = new Fn(codes.get(d), global, importedFuncs, heapSlots);
 		}
 		int[] defTypes = WasmSections.parseFunctionSection(functionSec.payload());
 		if (defTypes.length != entries.size()) {
@@ -164,12 +171,12 @@ public final class WasmDeadGlobalStores {
 				}
 			}
 		}
-		Program program = new Program(fns, importedFuncs, total, roots);
+		Program program = new Program(fns, importedFuncs, total, roots, heapSlots.size());
 		program.solve();
 		List<byte[]> rewritten = new ArrayList<>(entries.size());
 		boolean changed = false;
 		for (int d = 0; d < fns.length; d++) {
-			byte[] entry = fns[d].rewrite(entries.get(d), program.liveOut(importedFuncs + d));
+			byte[] entry = fns[d].rewrite(entries.get(d), program.liveOut(importedFuncs + d), program);
 			changed |= entry != entries.get(d);
 			rewritten.add(entry);
 		}
@@ -187,6 +194,50 @@ public final class WasmDeadGlobalStores {
 			rebuilt.add(s.id() == SEC_CODE ? new Section(SEC_CODE, code.toByteArray()) : s);
 		}
 		return WasmSections.assemble(rebuilt);
+	}
+
+	// The struct fields that are save slots in the heap: every read of the field writes
+	// the global back (`struct.get T f; global.set G`), and the field has a save
+	// (`global.get G; struct.set T f`). A restore writes the global like any other
+	// store, and a save reads it only where a restore of the field is live, so the
+	// field carries the channel's value across a call or a suspension without keeping
+	// the global live everywhere.
+	private static Map<Long, Integer> heapSaveSlots(List<List<Instr>> codes, int global) {
+		Set<Long> saves = new HashSet<>();
+		Set<Long> fouled = new HashSet<>();
+		for (List<Instr> code : codes) {
+			int n = code.size();
+			for (int i = 0; i < n; i++) {
+				Instr in = code.get(i);
+				if (in.op != Instruction.GC_PREFIX) {
+					continue;
+				}
+				if (in.sub == Instruction.STRUCT_GET || in.sub == 0x03 || in.sub == 0x04) {
+					Instr next = i + 1 < n ? code.get(i + 1) : null;
+					if (next == null || next.op != Instruction.SET_GLOBAL || next.a != global) {
+						fouled.add(heapKey(in.a, in.b));
+					}
+				}
+				else if (in.sub == Instruction.STRUCT_SET) {
+					Instr prev = i > 0 ? code.get(i - 1) : null;
+					if (prev != null && prev.op == Instruction.GET_GLOBAL && prev.a == global) {
+						saves.add(heapKey(in.a, in.b));
+					}
+				}
+			}
+		}
+		List<Long> keys = new ArrayList<>(saves);
+		keys.removeAll(fouled);
+		keys.sort(Long::compare);
+		Map<Long, Integer> slots = new HashMap<>();
+		for (int i = 0; i < keys.size(); i++) {
+			slots.put(keys.get(i), i);
+		}
+		return slots;
+	}
+
+	private static long heapKey(long type, long field) {
+		return (type << 32) | (field & 0xffffffffL);
 	}
 
 	/** The whole module's facts: each function's three, and what follows its calls. */
@@ -218,7 +269,13 @@ public final class WasmDeadGlobalStores {
 		/** Per function: the defined functions calling it. */
 		private final List<List<Integer>> callers;
 
-		Program(Fn[] fns, int imported, int total, List<Integer> roots) {
+		/** The heap save slots some live restore reads, across every function. */
+		private final BitSet heapLive;
+
+		/** Whether the last round marked a heap slot. */
+		private boolean heapGrew;
+
+		Program(Fn[] fns, int imported, int total, List<Integer> roots, int heapSlotCount) {
 			this.fns = fns;
 			this.imported = imported;
 			this.total = total;
@@ -229,6 +286,7 @@ public final class WasmDeadGlobalStores {
 			this.liveOut = new boolean[total];
 			this.liveThrown = new boolean[total];
 			this.callers = new ArrayList<>(total);
+			this.heapLive = new BitSet(heapSlotCount);
 			for (int f = 0; f < total; f++) {
 				this.callers.add(new ArrayList<>(0));
 			}
@@ -256,6 +314,7 @@ public final class WasmDeadGlobalStores {
 				summarize(dirty);
 				propagate();
 				Arrays.fill(dirty, false);
+				this.heapGrew = false;
 				boolean grew = false;
 				for (int d = 0; d < this.fns.length; d++) {
 					if (this.fns[d].markLiveRestores(this, this.imported + d)) {
@@ -265,6 +324,10 @@ public final class WasmDeadGlobalStores {
 				}
 				if (!grew) {
 					return;
+				}
+				if (this.heapGrew) {
+					// Every function with a save of the slot reads the global now.
+					Arrays.fill(dirty, true);
 				}
 			}
 		}
@@ -427,7 +490,11 @@ public final class WasmDeadGlobalStores {
 		/** Per instruction: a store of G writing back the value G held. */
 		private final boolean[] same;
 
-		Fn(List<Instr> code, int global, int imported) {
+		/** The module's heap save slots: (type, field) to its id. */
+		private final Map<Long, Integer> heapSlots;
+
+		Fn(List<Instr> code, int global, int imported, Map<Long, Integer> heapSlots) {
+			this.heapSlots = heapSlots;
 			int n = code.size();
 			this.n = n;
 			this.op = new int[n];
@@ -601,17 +668,30 @@ public final class WasmDeadGlobalStores {
 								}
 							}
 							else {
-								this.kind[i] = USE;
+								int heap = next != null && next.op == Instruction.GC_PREFIX
+										&& next.sub == Instruction.STRUCT_SET ? heapSlot(next.a, next.b) : -1;
+								if (heap >= 0) {
+									this.kind[i] = SAVE;
+									this.arg[i] = -1 - heap;
+								}
+								else {
+									this.kind[i] = USE;
+								}
 							}
 						}
 					}
 					case Instruction.SET_GLOBAL -> {
 						targets.add(i + 1);
 						if (in.a == global && !this.same[i]) {
-							boolean restore = i > 0 && code.get(i - 1).op == Instruction.GET_LOCAL
-									&& this.slots.get((int) code.get(i - 1).a);
-							this.kind[i] = restore ? RESTORE : DEF;
-							this.arg[i] = restore ? (int) code.get(i - 1).a : 0;
+							Instr prev = i > 0 ? code.get(i - 1) : null;
+							boolean restore = prev != null && prev.op == Instruction.GET_LOCAL
+									&& this.slots.get((int) prev.a);
+							int restoreLocal = restore ? (int) java.util.Objects.requireNonNull(prev).a : 0;
+							int heap = !restore && prev != null && prev.op == Instruction.GC_PREFIX
+									&& (prev.sub == Instruction.STRUCT_GET || prev.sub == 0x03 || prev.sub == 0x04)
+											? heapSlot(prev.a, prev.b) : -1;
+							this.kind[i] = restore || heap >= 0 ? RESTORE : DEF;
+							this.arg[i] = restore ? restoreLocal : heap >= 0 ? -1 - heap : 0;
 						}
 					}
 					default -> {
@@ -639,6 +719,16 @@ public final class WasmDeadGlobalStores {
 
 		private static boolean isGlobal(Instr in, int op, int global) {
 			return in.op == op && in.a == global;
+		}
+
+		private int heapSlot(long type, long field) {
+			Integer id = this.heapSlots.get(heapKey(type, field));
+			return id == null ? -1 : id;
+		}
+
+		// Whether the save or restore slot numbered `slot` holds a value something reads.
+		private boolean slotLive(Program p, int slot) {
+			return slot >= 0 ? this.readSlots.get(slot) : p.heapLive.get(-slot - 1);
 		}
 
 		// The instruction a branch to `label` continues at.
@@ -744,7 +834,7 @@ public final class WasmDeadGlobalStores {
 				boolean exceptional = false;
 				switch (this.kind[v]) {
 					case USE -> facts[0] = true;
-					case SAVE -> facts[0] |= this.readSlots.get(this.arg[v]);
+					case SAVE -> facts[0] |= slotLive(p, this.arg[v]);
 					case DEF, RESTORE, STOP -> normal = false;
 					case CALL -> {
 						int g = this.arg[v];
@@ -841,7 +931,7 @@ public final class WasmDeadGlobalStores {
 			}
 			return switch (this.kind[v]) {
 				case USE -> true;
-				case SAVE -> this.readSlots.get(this.arg[v]) || normalAfter(v, out);
+				case SAVE -> slotLive(p, this.arg[v]) || normalAfter(v, out);
 				case DEF, RESTORE, STOP -> false;
 				case CALL -> {
 					int g = this.arg[v];
@@ -879,8 +969,15 @@ public final class WasmDeadGlobalStores {
 		boolean markLiveRestores(Program p, int self) {
 			boolean grew = false;
 			for (int i = 0; i < this.n; i++) {
-				if (this.kind[i] == RESTORE && !this.readSlots.get(this.arg[i]) && normalAfter(i, p.liveOut[self])) {
-					this.readSlots.set(this.arg[i]);
+				if (this.kind[i] == RESTORE && !slotLive(p, this.arg[i]) && normalAfter(i, p.liveOut[self])) {
+					int slot = this.arg[i];
+					if (slot >= 0) {
+						this.readSlots.set(slot);
+					}
+					else {
+						p.heapLive.set(-slot - 1);
+						p.heapGrew = true;
+					}
 					grew = true;
 				}
 			}
@@ -891,7 +988,7 @@ public final class WasmDeadGlobalStores {
 		 * The body without its dead stores, or the entry itself when it has none; read
 		 * off the liveness the program's solution left.
 		 */
-		byte[] rewrite(byte[] entry, boolean out) {
+		byte[] rewrite(byte[] entry, boolean out, Program p) {
 			boolean[] gone = new boolean[this.n];
 			boolean[] dropped = new boolean[this.n];
 			boolean[] teeToSet = new boolean[this.n];
@@ -902,8 +999,14 @@ public final class WasmDeadGlobalStores {
 					continue;
 				}
 				if (k == RESTORE) {
-					gone[i - 1] = true;
-					gone[i] = true;
+					if (this.arg[i] >= 0) {
+						gone[i - 1] = true;
+						gone[i] = true;
+					}
+					else {
+						// The field's load stays, its store becomes a drop.
+						dropped[i] = true;
+					}
 					any = true;
 				}
 				else if (k == DEF) {
@@ -939,10 +1042,16 @@ public final class WasmDeadGlobalStores {
 				}
 			}
 			for (int i = 0; i < this.n; i++) {
-				if (this.kind[i] == SAVE && !this.readSlots.get(this.arg[i])) {
+				if (this.kind[i] == SAVE && !slotLive(p, this.arg[i])) {
 					gone[i] = true;
-					gone[i + 1] = true;
-					teeToSet[i + 1] = false;
+					if (this.arg[i] >= 0) {
+						gone[i + 1] = true;
+						teeToSet[i + 1] = false;
+					}
+					else {
+						// The field's store stays as the drop of its reference.
+						dropped[i + 1] = true;
+					}
 					any = true;
 				}
 			}

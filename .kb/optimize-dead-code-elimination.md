@@ -497,7 +497,9 @@ resumes through its arms). Pinned by
 `am.ik.wasm.WasmDeadGlobalStores.drop`, behind the peepholes and in front of the move (GC
 backend, the `%mv-spill` global's index from the compiler): an interprocedural liveness of one
 global, every store no read can see deleted -- [multiple-values.md](multiple-values.md), "A
-store no consumer reads", for the rules, the traps and the numbers.
+store no consumer reads", for the rules, the traps and the numbers. A struct field whose
+every write is fed by the channel and every read feeds it back is a save slot in the heap
+(2026-12-17); its liveness is module-wide, and the 2026-12-17 measurements are there.
 
 ### The single-call-site move
 `am.ik.wasm.WasmInliner.inline` runs between `WasmPeephole.rewrite` and `WasmTreeShaker.shake` on
