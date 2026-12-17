@@ -26,11 +26,11 @@ import org.jspecify.annotations.Nullable;
  * literal a byte at a time and a match with {@code memory.copy}, doubling the copied span
  * while a match overlaps itself.
  * <p>
- * Every other segment keeps its index: an active segment ahead of a passive one becomes
- * an empty passive segment (the compressed one taking the first of their places), so an
- * instruction naming a passive segment is left as it is. A module whose memory the
- * decoder would make smaller by less than {@link #MIN_SAVING} bytes comes back as it was.
- * It runs last, over a finished module.
+ * The active segments inside the span are dropped and the passive ones keep their order,
+ * compacted to the front with every data index a body names renumbered, the packed
+ * segment last; no empty placeholder segment is left. A module whose memory the decoder
+ * would make smaller by less than {@link #MIN_SAVING} bytes comes back as it was. It runs
+ * last, over a finished module.
  */
 public final class WasmDataPack {
 
@@ -83,12 +83,6 @@ public final class WasmDataPack {
 		if (segments == null) {
 			return module;
 		}
-		int lastPassive = -1;
-		for (int i = 0; i < segments.size(); i++) {
-			if (!segments.get(i).active()) {
-				lastPassive = i;
-			}
-		}
 		int[] span = cluster(segments);
 		if (span == null) {
 			return module;
@@ -103,33 +97,26 @@ public final class WasmDataPack {
 		}
 		byte[] packed = compress(image);
 
-		// A segment ahead of the last passive one keeps its place (as an empty passive
-		// segment, or the packed one in the first such place); every later active one
-		// goes, and the packed one then follows the rest.
+		// The passive segments keep their order, compacted to the front: the packed one
+		// follows the kept active segments at the end. Every data index a body names is
+		// renumbered with them.
 		List<byte[]> kept = new ArrayList<>();
-		int blob = -1;
+		int[] remap = new int[segments.size()];
+		Arrays.fill(remap, -1);
 		for (int i = 0; i < segments.size(); i++) {
 			Segment s = segments.get(i);
 			if (!s.active()) {
+				remap[i] = kept.size();
 				kept.add(passive(s.bytes()));
 			}
-			else if (!inside(s, lo, hi)) {
+		}
+		for (Segment s : segments) {
+			if (s.active() && !inside(s, lo, hi)) {
 				kept.add(active(s));
 			}
-			else if (i < lastPassive) {
-				if (blob < 0) {
-					blob = kept.size();
-					kept.add(passive(packed));
-				}
-				else {
-					kept.add(passive(new byte[0]));
-				}
-			}
 		}
-		if (blob < 0) {
-			blob = kept.size();
-			kept.add(passive(packed));
-		}
+		int blob = kept.size();
+		kept.add(passive(packed));
 		ByteArrayOutputStream data = new UnsynchronizedByteArrayOutputStream();
 		WasmSections.writeU(data, kept.size());
 		for (byte[] k : kept) {
@@ -180,8 +167,13 @@ public final class WasmDataPack {
 		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
 		WasmSections.writeU(code, entries.size() + 1);
 		for (byte[] entry : entries) {
-			WasmSections.writeU(code, entry.length);
-			WasmSections.writeRaw(code, entry);
+			byte @Nullable [] rewritten = remapData(entry, remap);
+			if (rewritten == null) {
+				return module;
+			}
+			byte[] out = rewritten;
+			WasmSections.writeU(code, out.length);
+			WasmSections.writeRaw(code, out);
 		}
 		WasmSections.writeU(code, body.length);
 		WasmSections.writeRaw(code, body);
@@ -303,6 +295,37 @@ public final class WasmDataPack {
 			p[0] += len;
 		}
 		return segments;
+	}
+
+	// One code entry with every data index it names rewritten; the entry itself when it
+	// names none, null when one names something outside the remapped passive segments.
+	private static byte @Nullable [] remapData(byte[] entry, int[] remap) {
+		List<WasmSections.Ref> refs = WasmSections.scanFinishedBody(entry);
+		boolean any = false;
+		for (WasmSections.Ref r : refs) {
+			if (r.kind() != WasmSections.RefKind.DATA) {
+				continue;
+			}
+			if (r.index() < 0 || r.index() >= remap.length || remap[r.index()] < 0) {
+				return null;
+			}
+			any = true;
+		}
+		if (!any) {
+			return entry;
+		}
+		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream(entry.length);
+		int copied = 0;
+		for (WasmSections.Ref r : refs) {
+			if (r.kind() != WasmSections.RefKind.DATA) {
+				continue;
+			}
+			WasmSections.writeRaw(out, WasmSections.slice(entry, copied, r.start()));
+			WasmSections.writeU(out, remap[r.index()]);
+			copied = r.end();
+		}
+		WasmSections.writeRaw(out, WasmSections.slice(entry, copied, entry.length));
+		return out.toByteArray();
 	}
 
 	private static byte[] passive(byte[] bytes) {

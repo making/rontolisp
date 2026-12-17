@@ -57,7 +57,13 @@ public final class WasmSections {
 		 * A global index (unsigned LEB): a {@code global.get} / {@code global.set}
 		 * operand, in a function body or in another global's initializer.
 		 */
-		GLOBAL
+		GLOBAL,
+		/**
+		 * A data segment index (unsigned LEB): the {@code array.new_data} /
+		 * {@code array.init_data} / {@code memory.init} / {@code data.drop} operand of a
+		 * finished module's body.
+		 */
+		DATA
 
 	}
 
@@ -561,10 +567,9 @@ public final class WasmSections {
 	}
 
 	/**
-	 * Every function, type and global reference of one code entry of a finished module:
-	 * as {@link #scanBody(byte[])}, and an {@code array.new_data},
-	 * {@code array.init_data}, {@code memory.init} or {@code data.drop} too, whose data
-	 * index such a pass leaves as it is.
+	 * Every function, type, global and data segment reference of one code entry of a
+	 * finished module: as {@link #scanBody(byte[])}, and the {@code array.new_data} /
+	 * {@code array.init_data} / {@code memory.init} / {@code data.drop} data index too.
 	 * @param entry a code section entry (locals + body)
 	 * @return the references in body order
 	 */
@@ -704,21 +709,20 @@ public final class WasmSections {
 				switch (sub) {
 					case 0x0A -> p[0] += 2;
 					case 0x0B -> p[0]++;
-					// memory.init (dataidx, memidx) and data.drop (dataidx), read only in
-					// a
-					// finished module, whose data indices stay.
+					// memory.init (dataidx, memidx) and data.drop (dataidx): only a
+					// finished module's body has them.
 					case 0x08 -> {
 						if (!dataIndices) {
 							throw new IllegalStateException("WasmSections: unhandled misc opcode 0xFC 0x08");
 						}
-						skipLeb(buf, p);
+						recordDataRef(buf, p, refs);
 						p[0]++;
 					}
 					case 0x09 -> {
 						if (!dataIndices) {
 							throw new IllegalStateException("WasmSections: unhandled misc opcode 0xFC 0x09");
 						}
-						skipLeb(buf, p);
+						recordDataRef(buf, p, refs);
 					}
 					default -> {
 						if (sub > 0x07) {
@@ -750,6 +754,15 @@ public final class WasmSections {
 		}
 	}
 
+	// An unsigned-LEB dataidx immediate.
+	private static void recordDataRef(byte[] buf, int[] p, @Nullable List<Ref> refs) {
+		int start = p[0];
+		int index = readU(buf, p);
+		if (refs != null) {
+			refs.add(new Ref(start, p[0], index, RefKind.DATA));
+		}
+	}
+
 	// An unsigned-LEB typeidx immediate.
 	private static void recordTypeIdx(byte[] buf, int[] p, @Nullable List<Ref> refs) {
 		int start = p[0];
@@ -773,9 +786,9 @@ public final class WasmSections {
 	private static void scanGc(byte[] buf, int[] p, @Nullable List<Ref> refs, boolean dataIndices) {
 		int sub = readU(buf, p);
 		if (dataIndices && (sub == 0x09 || sub == 0x12)) {
-			// array.new_data / array.init_data: typeidx + dataidx, the data index kept.
+			// array.new_data / array.init_data: typeidx + dataidx.
 			recordTypeIdx(buf, p, refs);
-			skipLeb(buf, p);
+			recordDataRef(buf, p, refs);
 			return;
 		}
 		switch (sub) {

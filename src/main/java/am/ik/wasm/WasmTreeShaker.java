@@ -663,6 +663,7 @@ public final class WasmTreeShaker {
 				case FUNC -> funcRemap;
 				case TYPE_U, TYPE_S -> typeRemap;
 				case GLOBAL -> globalRemap;
+				case DATA -> throw new IllegalStateException("WasmTreeShaker: a data segment reference to renumber");
 			};
 			// A kept site naming a dropped definition means the reachability walk missed
 			// an edge; -1 would encode as a five-byte index and validate as nothing.

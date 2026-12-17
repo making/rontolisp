@@ -123,6 +123,18 @@ global"). Measured first on the module edited as text, as the item asked: 1.67 -
   zlib `--optimize` 147,826 -> 147,041; `targets.star` 215,752 -> 215,102; `gateway.lisp`
   `--no-wasi --optimize=size` 71,728 -> 71,529. The bench-report programs, `hello_world`,
   `pi_approx` and `dom_reactor` byte-identical.
+- **Where the bytes are, and why one array does not pay (2026-12-17)**: spring-di `--optimize=size`
+  holds 5,501 literal globals -- start `call N; global.set g` 27,402 B (call 2 + `global.set` 2-3),
+  table 6,343 B, global declarations 27,505 B (5 B each: eqref, mut, `ref.null eq`, `end`), reads
+  29,367 B over 10,609 sites (4,107 literals read once, 16 never read); the hello-mvcfn-spring
+  Worker (`--no-wasi`, 2,458,121 / 887,260) 4,652 (6,001 eqref globals, 3,481 read once, 35 never):
+  23,173 B start, 5,208 table, 23,260 declarations, 23,797 reads over 8,616 sites. Moving them into
+  one `$buckets` array element per literal removes the declarations and the stores (27,505 + 16,392
+  B / 23,260 + 13,869 B) but a read becomes `global.get` 2 + `i32.const` 2-3 + `array.get` 3-4
+  (7-9 B; the appended array type's index is two bytes) against 2-3 B: counted +20,478 B on
+  spring-di and +14,878 B on the Worker (worse, not built; a 128-field struct per bucket keeps the
+  type index in a byte but adds 2 B of field type each: still a loss). A loop filling the array is
+  worse still; `array.new_fixed` over thousands of values is an operand stack no host promises.
 - Pin: `WasmLiteralTableTest` (a run across two functions, an overlapping literal, the gate);
   `WasmTreeShakerCorpusTest` (the corpus module carries it and validates).
 - Pin: `WasmLispCompilerIntegrationTest.aLiteralIsOneObjectAndAPieceOfAStringIsNoByteLoop` (fuel over

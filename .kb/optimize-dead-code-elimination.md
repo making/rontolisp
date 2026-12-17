@@ -620,10 +620,12 @@ doubling while a match overlaps itself), drops the segment and calls the start f
 had. **It writes only the run of segments no gap of 64 KiB interrupts holding the most bytes**,
 the gaps inside it as the zeros they were: a component's core imports its memory, and the pages
 below its data (`0x60000` on) are the adapter's, where the low cells' two segments stay active.
-An active segment ahead of a passive one becomes an empty passive segment (2 B) so an
-instruction naming a passive segment by index stays as it is (`WasmLiteralTable`'s). Not for
-`--no-wasi` (a Worker's platform limit counts the compressed bytes) nor a served component
-(decoded per instance); not where it saves under `MIN_SAVING` (16 KiB).
+The passive segments keep their order, compacted to the front, the kept active segments after
+them and the packed one last; every `array.new_data`/`array.init_data`/`memory.init`/`data.drop`
+data index is renumbered (`WasmSections.RefKind.DATA`, recorded by `scanFinishedBody`), so no
+empty placeholder segment is left. Not for `--no-wasi` (a Worker's platform limit counts the
+compressed bytes) nor a served component (decoded per instance); not where it saves under
+`MIN_SAVING` (16 KiB).
 
 Measured 2026-12-07: spring-di Preview 1 5,770,038 -> 4,685,025 B (gzip 1,540,235 -> 1,578,234),
 `--optimize=size` 4,652,683 -> 3,567,557 (gzip 1,233,161 -> 1,270,928), the component 5,749,697 ->
@@ -632,8 +634,19 @@ Measured 2026-12-07: spring-di Preview 1 5,770,038 -> 4,685,025 B (gzip 1,540,23
 saving). Start-up the same within noise (median of 7, cached 0.237 -> 0.226 s, uncached 1.476 ->
 1.486 s): decoding 1.86 MB of image is a few milliseconds. Gzip grows because sequences compress
 worse than the text; raw bytes are what this minimizes ([size-measurement.md](size-measurement.md)).
-Pins: `WasmDataPackTest` (the memory read back, a far segment left active, the passive index
-kept, the module left alone under the saving), `WasmTreeShakerCorpusTest`, `JavaSpecE2eTest`.
+
+**Dropping the empty placeholder segments (2026-12-17)** -- 2 B each, the active segments the
+pack swallowed: spring-di (142 of them) Preview 1 3,664,263 -> 3,663,975 B (gzip -9 1,068,324 ->
+1,068,819), size 1,810,329 -> 1,810,041 (838,325 -> 837,535), component 3,676,512 -> 3,676,216
+(1,073,992 -> 1,074,492), at size 1,821,182 -> 1,820,886 (842,557 -> 842,711); yavi Member
+541,871 -> 541,765 / 544,207 -> 544,105 (component), gzip 159,535 -> 159,405 / 160,636 ->
+160,578; Booking 721,177 -> 721,077 / 723,742 -> 723,646 (205,932 -> 205,893 / 207,303 ->
+207,131); mvcfn 620,890 -> 620,732 (182,899 -> 182,830; component byte-identical: a served
+component packs nothing). The gzip move is alignment noise (-790 to +500 B). A Worker
+(`--no-wasi`) is byte-identical. Pins: `WasmDataPackTest` (the passive segments compacted and
+their data indices renumbered, the decoder's own index, the memory read back, a far segment
+left active, the module left alone under the saving), `WasmTreeShakerCorpusTest`,
+`JavaSpecE2eTest`.
 
 ### A call under the operator register (`--optimize=size`)
 `am.ik.wasm.WasmBracketedCalls.outline`, at the size level, over the shaken module in front of

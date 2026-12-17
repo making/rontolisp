@@ -30,26 +30,29 @@ class WasmDataPackTest {
 	private static final int FAR_AT = 200_000;
 
 	@Test
-	void theStartFunctionWritesTheMemoryBackAndAPassiveSegmentKeepsItsIndex() throws Exception {
+	void theStartFunctionWritesTheMemoryBackAndThePassiveSegmentsAreRenumbered() throws Exception {
 		byte[] text = "(defun f (x) (* x 2)) ".repeat(1200).getBytes(StandardCharsets.US_ASCII);
 		byte[] noise = new byte[END - NOISE_AT];
 		new Random(7).nextBytes(noise);
 		byte[] module = module(List.of(active(TEXT_AT, text), active(NOISE_AT, noise),
 				active(TEXT_AT + 36, "PATCHED".getBytes(StandardCharsets.US_ASCII)),
 				active(FAR_AT, "FAR".getBytes(StandardCharsets.US_ASCII)),
-				passive("kept".getBytes(StandardCharsets.US_ASCII))));
+				passive("kept".getBytes(StandardCharsets.US_ASCII)),
+				passive("tail".getBytes(StandardCharsets.US_ASCII))));
 
 		byte[] packed = WasmDataPack.pack(module);
 
 		assertThat(packed.length).isLessThan(module.length - WasmDataPack.MIN_SAVING);
 		validate(packed);
-		// The run packed, the far segment still active, the passive segment the start
-		// function drops by index 4 still the fifth.
+		// The passive segments first and compacted, the far segment still active, the
+		// packed one last, no empty placeholder left; the start function's drops of the
+		// old indices 4 and 5 are renumbered to 0 and 1.
 		List<String> segments = segments(packed);
-		assertThat(segments).hasSize(5);
-		assertThat(segments.subList(0, 3)).containsOnly("passive ");
-		assertThat(segments.get(3)).isEqualTo("active FAR");
-		assertThat(segments.get(4)).isEqualTo("passive kept");
+		assertThat(segments).hasSize(4);
+		assertThat(segments.get(0)).isEqualTo("passive kept");
+		assertThat(segments.get(1)).isEqualTo("passive tail");
+		assertThat(segments.get(2)).isEqualTo("active FAR");
+		assertThat(segments.get(3)).startsWith("passive ");
 		// What a function reads once the start function ran: the same hash of the span.
 		assertThat(invoke(packed)).isEqualTo(invoke(module)).isNotEmpty();
 		// Less to gain than the decoder costs: the module as it was.
@@ -57,14 +60,14 @@ class WasmDataPackTest {
 		assertThat(WasmDataPack.pack(small)).isSameAs(small);
 	}
 
-	// Type 0 () -> (), type 1 () -> i32; function 0 the start function (data.drop of the
-	// last),
-	// function 1 the export "sum", a hash of the bytes from the text to the end of the
-	// noise.
+	// Type 0 () -> (), type 1 () -> i32, type 2 (array i8); function 0 the start function
+	// (data.drop of the last two segments), function 1 the export "sum", a hash of the
+	// bytes from the text to the end of the noise; function 2 an array.new_data of the
+	// last segment, so both data-segment instructions are renumbered.
 	private static byte[] module(List<byte[]> segments) {
 		List<WasmSections.Section> sections = new ArrayList<>();
-		sections.add(section(1, new byte[] { 2, 0x60, 0, 0, 0x60, 0, 1, 0x7F }));
-		sections.add(section(3, new byte[] { 2, 0, 1 }));
+		sections.add(section(1, new byte[] { 3, 0x60, 0, 0, 0x60, 0, 1, 0x7F, 0x5E, 0x78, 0x00 }));
+		sections.add(section(3, new byte[] { 3, 0, 1, 0 }));
 		sections.add(section(5, new byte[] { 1, 0, 4 }));
 		ByteArrayOutputStream export = new ByteArrayOutputStream();
 		WasmSections.writeU(export, 1);
@@ -76,13 +79,18 @@ class WasmDataPackTest {
 		sections.add(section(8, new byte[] { 0 }));
 		sections.add(section(12, new byte[] { (byte) segments.size() }));
 		ByteArrayOutputStream code = new ByteArrayOutputStream();
-		WasmSections.writeU(code, 2);
-		byte[] start = { 0, (byte) 0xFC, 0x09, (byte) (segments.size() - 1), 0x0B };
+		WasmSections.writeU(code, 3);
+		byte[] start = { 0, (byte) 0xFC, 0x09, (byte) (segments.size() - 2), (byte) 0xFC, 0x09,
+				(byte) (segments.size() - 1), 0x0B };
 		WasmSections.writeU(code, start.length);
 		WasmSections.writeRaw(code, start);
 		byte[] sum = sumBody();
 		WasmSections.writeU(code, sum.length);
 		WasmSections.writeRaw(code, sum);
+		byte[] newData = { 0, (byte) 0x41, 0, (byte) 0x41, 0, (byte) 0xFB, 0x09, 2, (byte) (segments.size() - 1), 0x1A,
+				0x0B };
+		WasmSections.writeU(code, newData.length);
+		WasmSections.writeRaw(code, newData);
 		sections.add(section(10, code.toByteArray()));
 		ByteArrayOutputStream data = new ByteArrayOutputStream();
 		WasmSections.writeU(data, segments.size());
@@ -160,7 +168,7 @@ class WasmDataPackTest {
 			}
 			int len = WasmSections.readU(payload, p);
 			String text = new String(WasmSections.slice(payload, p[0], p[0] + len), StandardCharsets.ISO_8859_1);
-			out.add((flags == 0 ? "active " : "passive ") + (i == 0 && flags == 1 ? "" : text));
+			out.add((flags == 0 ? "active " : "passive ") + text);
 			p[0] += len;
 		}
 		return out;
