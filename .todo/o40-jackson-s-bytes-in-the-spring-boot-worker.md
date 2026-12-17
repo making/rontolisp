@@ -58,9 +58,13 @@ tree's IR and module):
      inheriting an annotation it does not override keep their arms; enabled only at 160
      annotations counted before any holder is made. Spring Boot Worker 7,098,004 / 2,445,352
      -> 7,088,694 / 2,444,821 (-9,310 / -531), its twelve answers the same; rest-controller,
-     hello-mvcfn-spring and spring-di Workers byte-identical. Not yet re-measured for this
-     lever: FetchSpecE2eTest's closed lane, spring-proxies, the 31 Java examples and
-     size-report; the annotations of the other tables' arms untouched.
+     hello-mvcfn-spring and spring-di Workers byte-identical. Confirmed 2026-12-18 on
+     23eafaa77 against its own tree with this commit's source reverted (o06's fold merges
+     included in both): `FetchSpecE2eTest#javaHttpServer` with
+     `-Drontolisp.fetch-spec.profiles=spring` 1,280 tests, 0 failures, 26 skipped, 1,235 s;
+     `JavaSpecE2eTest` 981 tests, 0 failures, 0 skipped; spring-proxies Worker (CLI, closed,
+     start-up image) 3,845,071 / 1,362,697 both trees; the 31 Java examples at default and
+     size all byte-identical; size-report's 39 rows all byte-identical. Raw grew nowhere.
    - Left: `%class-constructor%placed%make`'s 157 arms of theirs (some 2.5 KB), each making
      what the use number its line's constructors text holds makes through `%jdk-methods`
      already; `%class-declared-classes` (68 arms, some 1.5 KB), `%class-parameters` (26, some

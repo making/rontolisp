@@ -2526,7 +2526,11 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   and hello-mvcfn-spring's +21 even with the lines unused). Pinned by java-spec
   `a-program-uses-a-library-read-as-source-from-its-source-path` (the racked classes'
   annotations: class, field, method, constructor, parameter, an inherited one kept, an
-  overridden one, `@Deprecated`, `@FunctionalInterface`). Below 16 the three readers (3.8 KB of wasm unoptimized, 0.9
+  overridden one, `@Deprecated`, `@FunctionalInterface`). Confirmed 2026-12-18 on 23eafaa77
+  against the same tree with its source reverted: FetchSpecE2eTest#javaHttpServer with
+  profiles=spring 1,280 tests (26 skipped, 0 failures), JavaSpecE2eTest 981 tests (0
+  skipped, 0 failures), the 31 Java examples at default and size and size-report's 39 rows
+  and the spring-proxies Worker (3,845,071 / 1,362,697) all byte-identical. Below 16 the three readers (3.8 KB of wasm unoptimized, 0.9
   KB at `--optimize=closed`) cost more than the arms (some 370 B a class unoptimized):
   `examples/java/spring-di`'s six stayed arms, the module byte-identical. The threshold,
   measured 2026-12-16 on spring-di with `OWN_LINES` 1 (its six as lines) against 16: Preview 1
