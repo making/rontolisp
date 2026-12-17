@@ -28509,6 +28509,7 @@ standalone:
       import geo.Rect;
       import geo.Shape;
       import geo.Table;
+      import geo.Tag;
       import geo.Unkept;
 
       public class Main {
@@ -28929,6 +28930,52 @@ standalone:
                   catch (IllegalArgumentException ex) {
                       System.out.println(ex.getMessage());
                   }
+              }
+          }
+
+          static String annotationsOf(java.lang.annotation.Annotation[] all) {
+              java.util.TreeSet<String> sorted = new java.util.TreeSet<>();
+              for (java.lang.annotation.Annotation each : all) {
+                  sorted.add(each.toString());
+              }
+              return sorted.toString();
+          }
+
+          // annotations of a library class none of whose members runs, answered by its
+          // line of the lowering's text of the classes' members
+          static void lineAnnotations() throws Exception {
+              Class<?>[] types = { Class.forName(named("geo.Racks$Held")), Class.forName(named("geo.Racks$Frame")),
+                      Class.forName(named("geo.Racks$Box")), Class.forName(named("geo.Racks$Drawer")),
+                      Class.forName(named("geo.Racks$Empty")), Class.forName(named("geo.Racks$Varied")),
+                      Class.forName(named("geo.Racks$Outer$Deep")), Class.forName(named("geo.Racks$KeptChild")),
+                      Class.forName(named("geo.Racks$OverChild")) };
+              for (Class<?> type : types) {
+                  System.out.println(type.getSimpleName() + " " + annotationsOf(type.getDeclaredAnnotations()) + " | "
+                          + annotationsOf(type.getAnnotations()) + " | tag " + type.getAnnotation(Tag.class) + " "
+                          + type.getDeclaredAnnotation(Tag.class) + " | kept " + type.getAnnotation(Kept.class) + " "
+                          + type.getDeclaredAnnotation(Kept.class) + " | mark " + type.getAnnotation(Mark.class) + " "
+                          + type.getAnnotation(Deprecated.class));
+                  java.util.TreeSet<String> members = new java.util.TreeSet<>();
+                  for (java.lang.reflect.Field field : type.getDeclaredFields()) {
+                      members.add("f " + field.getName() + " " + annotationsOf(field.getDeclaredAnnotations()));
+                  }
+                  for (java.lang.reflect.Method method : type.getDeclaredMethods()) {
+                      StringBuilder params = new StringBuilder();
+                      for (java.lang.annotation.Annotation[] each : method.getParameterAnnotations()) {
+                          params.append('<').append(annotationsOf(each)).append('>');
+                      }
+                      members.add("m " + method.getName() + "/" + method.getParameterCount() + " "
+                              + annotationsOf(method.getDeclaredAnnotations()) + params);
+                  }
+                  for (java.lang.reflect.Constructor<?> constructor : type.getDeclaredConstructors()) {
+                      StringBuilder params = new StringBuilder();
+                      for (java.lang.annotation.Annotation[] each : constructor.getParameterAnnotations()) {
+                          params.append('<').append(annotationsOf(each)).append('>');
+                      }
+                      members.add("c/" + constructor.getParameterCount() + " "
+                              + annotationsOf(constructor.getDeclaredAnnotations()) + params);
+                  }
+                  System.out.println("  " + members);
               }
           }
 
@@ -29452,6 +29499,7 @@ standalone:
                   System.out.println(words.getClass().getName() + " [" + words.getLocale() + "] " + words.getString("w") + " "
                           + words.getString("x"));
               }
+              lineAnnotations();
               System.out.println(table.row(null));
           }
       }
@@ -29585,6 +29633,8 @@ standalone:
             { "type": "geo.Racks$Varied" },
             { "type": "geo.Racks$Empty" },
             { "type": "geo.Racks$Typed" },
+            { "type": "geo.Racks$KeptChild" },
+            { "type": "geo.Racks$OverChild" },
             { "type": { "proxy": [ "geo.Greeter", "tables.Main$Counter" ] } },
             {
               "type": {
@@ -30220,6 +30270,23 @@ standalone:
                 return found;
             }
         }
+      geo/Tag.java: |
+        package geo;
+
+        import java.lang.annotation.ElementType;
+        import java.lang.annotation.Retention;
+        import java.lang.annotation.RetentionPolicy;
+        import java.lang.annotation.Target;
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Target({ ElementType.TYPE, ElementType.FIELD, ElementType.METHOD, ElementType.CONSTRUCTOR,
+                ElementType.PARAMETER })
+        public @interface Tag {
+
+            String value() default "t";
+
+            int count() default 1 + 1;
+        }
       geo/Racks.java: |
         package geo;
 
@@ -30241,6 +30308,8 @@ standalone:
                 return COUNT + " racks";
             }
 
+            @Tag("held")
+            @FunctionalInterface
             public interface Held<T> {
 
                 int LIMIT = 3;
@@ -30256,6 +30325,8 @@ standalone:
                 }
             }
 
+            @Kept("frame")
+            @Tag("frame")
             public abstract static class Frame<K extends Comparable<K>, V> implements Held<V> {
 
                 protected Map<K, V> slots;
@@ -30267,19 +30338,24 @@ standalone:
                 public abstract List<K> keys();
             }
 
+            @Tag(value = "box", count = 7)
             public static class Box<T> implements Held<T> {
 
+                @Tag("field")
                 private final T value;
 
-                public Box(T value) {
+                @Tag("ctor")
+                public Box(@Tag("ctorParam") T value) {
                     this.value = value;
                 }
 
+                @Tag("method")
                 public T held() {
                     return value;
                 }
 
-                public <R> Box<R> map(Function<? super T, ? extends R> mapper) {
+                @Tag("map")
+                public <R> Box<R> map(@Tag("mapper") Function<? super T, ? extends R> mapper) {
                     return new Box<>(mapper.apply(value));
                 }
 
@@ -30291,11 +30367,13 @@ standalone:
                 }
             }
 
+            @Tag("drawer")
             public class Drawer {
 
                 final String label;
 
-                public Drawer(String label) {
+                @Tag("drawerCtor")
+                public Drawer(@Tag("drawerParam") String label) {
                     this.label = label;
                 }
             }
@@ -30326,6 +30404,7 @@ standalone:
 
             public static class Outer {
 
+                @Tag("deep")
                 public static class Deep {
 
                     public static final char MARK = 'd';
@@ -30336,9 +30415,11 @@ standalone:
                 }
             }
 
+            @Tag("varied")
             public static class Varied {
 
-                public static int sum(int... values) {
+                @Tag("sum")
+                public static int sum(@Tag("values") int... values) {
                     int sum = 0;
                     for (int value : values) {
                         sum += value;
@@ -30346,7 +30427,8 @@ standalone:
                     return sum;
                 }
 
-                public <E extends Exception> void fail(E error) throws E {
+                @Tag("fail")
+                public <E extends Exception> void fail(@Tag("error") E error) throws E {
                     throw error;
                 }
 
@@ -30355,7 +30437,44 @@ standalone:
                 }
             }
 
+            @Deprecated
+            @Tag("empty")
             public static final class Empty {
+            }
+
+            // a class inheriting an annotation of its superclass it does not carry: its
+            // annotations stay its arm
+            public static class KeptChild extends Frame<String, String> {
+
+                public KeptChild() {
+                    super(null);
+                }
+
+                public List<String> keys() {
+                    return null;
+                }
+
+                public String held() {
+                    return "kept";
+                }
+            }
+
+            // a class overriding the annotation it would inherit: its line answers both
+            @Kept("over")
+            @Tag("over")
+            public static class OverChild extends Frame<String, String> {
+
+                public OverChild() {
+                    super(null);
+                }
+
+                public List<String> keys() {
+                    return null;
+                }
+
+                public String held() {
+                    return "over";
+                }
             }
 
             public abstract static class Typed<T extends Number & Comparable<T>> extends Frame<String, T> {
@@ -30665,6 +30784,24 @@ standalone:
       java.util.PropertyResourceBundle [en_GB] member file en_GB member x
       tables.Main$Words_en [en] member en member x
       tables.Main$Words [] member root member x
+      Held [@geo.Tag(count=2, value="held"), @java.lang.FunctionalInterface()] | [@geo.Tag(count=2, value="held"), @java.lang.FunctionalInterface()] | tag @geo.Tag(count=2, value="held") @geo.Tag(count=2, value="held") | kept null null | mark null null
+        [f LIMIT [], m empty/0 [], m held/0 [], m orElse/2 []<[]><[]>]
+      Frame [@geo.Kept("frame"), @geo.Tag(count=2, value="frame")] | [@geo.Kept("frame"), @geo.Tag(count=2, value="frame")] | tag @geo.Tag(count=2, value="frame") @geo.Tag(count=2, value="frame") | kept @geo.Kept("frame") @geo.Kept("frame") | mark null null
+        [c/1 []<[]>, f slots [], m keys/0 []]
+      Box [@geo.Tag(count=7, value="box")] | [@geo.Tag(count=7, value="box")] | tag @geo.Tag(count=7, value="box") @geo.Tag(count=7, value="box") | kept null null | mark null null
+        [c/1 [@geo.Tag(count=2, value="ctor")]<[@geo.Tag(count=2, value="ctorParam")]>, f value [@geo.Tag(count=2, value="field")], m held/0 [@geo.Tag(count=2, value="method")], m map/1 [@geo.Tag(count=2, value="map")]<[@geo.Tag(count=2, value="mapper")]>]
+      Drawer [@geo.Tag(count=2, value="drawer")] | [@geo.Tag(count=2, value="drawer")] | tag @geo.Tag(count=2, value="drawer") @geo.Tag(count=2, value="drawer") | kept null null | mark null null
+        [c/2 [@geo.Tag(count=2, value="drawerCtor")]<[]><[@geo.Tag(count=2, value="drawerParam")]>, f label []]
+      Empty [@geo.Tag(count=2, value="empty"), @java.lang.Deprecated(forRemoval=false, since="")] | [@geo.Tag(count=2, value="empty"), @java.lang.Deprecated(forRemoval=false, since="")] | tag @geo.Tag(count=2, value="empty") @geo.Tag(count=2, value="empty") | kept null null | mark null @java.lang.Deprecated(forRemoval=false, since="")
+        [c/0 []]
+      Varied [@geo.Tag(count=2, value="varied")] | [@geo.Tag(count=2, value="varied")] | tag @geo.Tag(count=2, value="varied") @geo.Tag(count=2, value="varied") | kept null null | mark null null
+        [c/0 [], m fail/1 [@geo.Tag(count=2, value="fail")]<[@geo.Tag(count=2, value="error")]>, m grid/2 []<[]><[]>, m sum/1 [@geo.Tag(count=2, value="sum")]<[@geo.Tag(count=2, value="values")]>]
+      Deep [@geo.Tag(count=2, value="deep")] | [@geo.Tag(count=2, value="deep")] | tag @geo.Tag(count=2, value="deep") @geo.Tag(count=2, value="deep") | kept null null | mark null null
+        [c/0 [], f MARK [], m depth/0 []]
+      KeptChild [] | [@geo.Kept("frame")] | tag null null | kept @geo.Kept("frame") null | mark null null
+        [c/0 [], m held/0 [], m keys/0 []]
+      OverChild [@geo.Kept("over"), @geo.Tag(count=2, value="over")] | [@geo.Kept("over"), @geo.Tag(count=2, value="over")] | tag @geo.Tag(count=2, value="over") @geo.Tag(count=2, value="over") | kept @geo.Kept("over") @geo.Kept("over") | mark null null
+        [c/0 [], m held/0 [], m keys/0 []]
     image:
       image code: runtime runtime in an image kept true true
       rewritten: before runtime set runtime after buildtime buildtime late buildtime true cleared buildtime null none

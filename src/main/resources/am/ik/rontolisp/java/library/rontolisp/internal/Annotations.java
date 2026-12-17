@@ -29,6 +29,22 @@ public final class Annotations {
         return taken;
     }
 
+    // the first of the annotations the lowering made that is of the asked type, or null
+    // for none: what Class.getAnnotation answers of them
+    public static Object ofType(Object made, Class<?> type) {
+        if (made == null) {
+            return null;
+        }
+        Object[] all = (Object[]) made;
+        for (int index = 0; index < all.length; index++) {
+            Annotation each = (Annotation) all[index];
+            if (each.annotationType() == type) {
+                return each;
+            }
+        }
+        return null;
+    }
+
     // an annotation holding the annotations of a repeatable type: its value()
     public interface Container {
 

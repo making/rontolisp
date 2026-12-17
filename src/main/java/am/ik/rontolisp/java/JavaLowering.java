@@ -13642,6 +13642,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (reached.contains("enclosing0")) {
 				generated.add(classEnclosingFunction(making));
 			}
+			if (reached.contains("annotations0") || reached.contains("getAnnotation")
+					|| reached.contains("getDeclaredAnnotation")) {
+				ownAnnotationLines(making, generated);
+			}
 			if (reached.contains("annotations0")) {
 				generated.addAll(classAnnotationsFunctions(making));
 			}
@@ -14314,6 +14318,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			return null;
 		}
 		Map<Long, String> lines = new HashMap<>();
+		Map<Long, String> annotations = new HashMap<>();
 		List<LispVal> rest = new ArrayList<>(List.of(cl("cond")));
 		JdkMembers shape = null;
 		// whether a line is a library's class's, which the JDK's readers do not read
@@ -14330,6 +14335,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			lines.put(Objects.requireNonNull(texts.places.get(((LispSymbol) Objects.requireNonNull(object)).name())),
 					line);
+			if (members.annotations() != null) {
+				annotations.put(texts.places.get(((LispSymbol) object).name()), members.annotations());
+			}
 			owns |= owned(members);
 			shape = members;
 			if (members.constructorText() == null && members.constructors() != null
@@ -14340,6 +14348,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (lines.size() < TEXT_TABLE || shape == null) {
 			return null;
+		}
+		boolean annotated = !annotations.isEmpty();
+		if (annotated) {
+			// a line's annotations after its other fields, empty where it has none
+			for (Map.Entry<Long, String> each : lines.entrySet()) {
+				each.setValue(each.getValue() + "|" + annotations.getOrDefault(each.getKey(), ""));
+			}
 		}
 		List<String> placed = new ArrayList<>();
 		for (long place = 1; place <= texts.places.size(); place++) {
@@ -14374,6 +14389,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			// whether the line is a library's class's, whose lookups by a name read it
 			answer.add(list(integer(OWN_LINED),
 					call("eql", call("char-code", call("char", LINE, integer(0))), integer('~'))));
+		}
+		if (annotated) {
+			answer.add(list(integer(OWN_ANNOTATIONS), runtimeCall("line-field", LINE, integer(9), NIL)));
 		}
 		if (shape.gathered() != null) {
 			// the lists of the classes it gathers from, by their places, then the picks
@@ -15914,8 +15932,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispSymbol asked = new LispSymbol("%a0");
 		LispSymbol declared = new LispSymbol("%a1");
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		boolean lined = false;
 		for (Map.Entry<JavaType, LispVal> object : List.copyOf(made.entrySet())) {
 			if (!(object.getKey() instanceof ClassType named)) {
+				continue;
+			}
+			if (this.linedAnnotations.contains(named.declaration())) {
+				// answered by its line of the members text, the last arm
+				lined = true;
 				continue;
 			}
 			JavaJdkMembers.Type row = jdkRow(named.declaration());
@@ -15958,7 +15982,42 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 		}
+		if (lined) {
+			arms.add(list(T, ownAnnotationOfType(asked)));
+		}
 		return list(cl("defun"), CLASS_ANNOTATION, list(RECEIVER, asked, declared), list(arms));
+	}
+
+	/**
+	 * The last arm of {@code %class-annotations} or {@code %class-annotation} answering a
+	 * library's class whose annotations its line of the members text holds
+	 * ({@link #ownAnnotationLineable}): {@code last} for any class with no such line.
+	 */
+	private LispVal ownAnnotationsArm(LispVal last, LispSymbol member, LispSymbol what) {
+		LispSymbol line = new LispSymbol("%l");
+		return JavaForms.let(line, ownAnnotationLine(), List
+			.of(call("if", line, runtimeCall("jdk-annotations", line, member, what, function(OWN_ANNOTATION)), last)));
+	}
+
+	/**
+	 * The last arm of {@code %class-annotation}: the annotation of a type in a library
+	 * class's line, or {@code nil}.
+	 */
+	private LispVal ownAnnotationOfType(LispSymbol asked) {
+		LispSymbol line = new LispSymbol("%l");
+		LispVal made = runtimeCall("jdk-annotations", line, NIL, integer(0), function(OWN_ANNOTATION));
+		return JavaForms.let(line, ownAnnotationLine(), List
+			.of(call("if", line, library("rontolisp.internal.Annotations", "ofType", List.of(made, asked)), NIL)));
+	}
+
+	/**
+	 * A library class's annotations line ({@link #ownAnnotationsLine}) from
+	 * {@code %class-members}, or {@code nil} where none (a class with no line, an array
+	 * or a primitive type).
+	 */
+	private LispVal ownAnnotationLine() {
+		LispVal kind = call("logand", list(slotAccessor(this.classes.library(CLASS), "kind"), RECEIVER), integer(6));
+		return call("if", call("eql", integer(0), kind), list(CLASS_MEMBERS, RECEIVER, integer(OWN_ANNOTATIONS)), NIL);
 	}
 
 	// ---- generic signatures, a record's components and the annotations of members
@@ -16770,11 +16829,17 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> none = new ArrayList<>(List.of(cl("or")));
 		List<LispVal> refused = new ArrayList<>(List.of(cl("or")));
 		boolean own = false;
+		boolean lined = false;
 		for (Map.Entry<JavaType, LispVal> object : List.copyOf(making.made().entrySet())) {
 			if (!(object.getKey() instanceof ClassType named)) {
 				continue;
 			}
 			JavaClass declaration = named.declaration();
+			if (this.linedAnnotations.contains(declaration)) {
+				// its annotations are answered by its line of the members text
+				lined = true;
+				continue;
+			}
 			LispVal test = call("eq", RECEIVER, object.getValue());
 			LispVal answer;
 			if (declaration.intrinsic || declaration.declaration == null || declaration.source == null
@@ -16807,14 +16872,16 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		LispVal unknown = library(TYPES, "unknownAnnotations", List.of(RECEIVER));
+		LispVal last = lined ? ownAnnotationsArm(own ? NIL : ofLambdas(NIL, unknown), member, what)
+				: own ? NIL : ofLambdas(NIL, unknown);
 		if (own) {
 			groupedArms(arms, refused, unknown);
-			arms.add(list(T, NIL));
+			arms.add(list(T, last));
 		}
 		else {
 			groupedArms(arms, none, NIL);
 			// a lambdas' class carries none
-			arms.add(list(T, ofLambdas(NIL, unknown)));
+			arms.add(list(T, last));
 		}
 		List<LispVal> functions = new ArrayList<>();
 		functions.add(list(cl("defun"), CLASS_ANNOTATIONS, list(RECEIVER, member, what), list(arms)));
@@ -18592,6 +18659,18 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final int OWN_LINED = 4;
 
 	/**
+	 * The kind {@code %class-members} answers a library's class's annotations line
+	 * ({@link #ownAnnotationsLine}), in the form {@link #jdkAnnotations} reads, or
+	 * {@code nil} for any class with none.
+	 */
+	private static final int OWN_ANNOTATIONS = 5;
+
+	/**
+	 * The function making a new annotation of a library's class by its number in a line.
+	 */
+	private static final LispSymbol OWN_ANNOTATION = new LispSymbol("%own-annotation");
+
+	/**
 	 * The arms refusing the names a lookup of a method of no parameter gives as constants
 	 * in a class it computes ({@link JavaClasses#askedNames}), of the classes whose
 	 * members are not kept, that have no line of the JDK's and that declare some of them
@@ -19112,11 +19191,237 @@ final class JavaLowering implements JavaEmitter.Context {
 			String constructorText = (kinds & 1 << 2) != 0 && constructorsText
 					? ownConstructors(declaration, asked, reached, made, inits, forms) : null;
 			return new JdkMembers(methods, fields, where, visibleClass(declaration) ? MEMBER_VISIBLE : 0, -1,
-					constructorText == null ? owned.constructors() : null, constructorText, owned.gathered());
+					constructorText == null ? owned.constructors() : null, constructorText, owned.gathered(), null);
 		}
 		catch (JavaClass.Absent ex) {
 			return null;
 		}
+	}
+
+	/**
+	 * Whether a library class's annotations are answered by a line of its members' line
+	 * ({@link #ownAnnotationsLine}): own-lined ({@link #ownLineable}), no record (whose
+	 * accessors and canonical constructor answer their components' annotations) and no
+	 * annotation its superclasses carry that it inherits and does not override.
+	 */
+	private boolean ownAnnotationLineable(JavaClass declaration) {
+		if (!this.classes.ownLined.contains(declaration.binaryName) || declaration.isRecord) {
+			return false;
+		}
+		if (declaration.isInterface) {
+			return true;
+		}
+		Set<JavaClass> own = new HashSet<>();
+		for (JavaClasses.Carried carried : this.classes.annotations(declaration)) {
+			own.add(carried.type());
+		}
+		for (JavaClass above = declaration.superclass; above != null; above = above.superclass) {
+			for (JavaClasses.Carried carried : this.classes.annotations(above)) {
+				if (this.classes.isInherited(carried.type()) && !own.contains(carried.type())) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Gives each library class answered by a line ({@link #ownAnnotationLineable}) its
+	 * annotations in its line of the members text ({@link #linedAnnotations}), and adds
+	 * {@link #ownAnnotationFunction}, where the holder calls the lines name
+	 * ({@link #ownAnnotationNumbers}) are {@link #OWN_ANNOTATION_LINES} or more: below,
+	 * the arms they replace cost less than the lines' last arm, the readers and the
+	 * maker.
+	 */
+	private void ownAnnotationLines(Making making, List<LispVal> generated) {
+		this.ownAnnotationNumbers.clear();
+		this.linedAnnotations.clear();
+		// count the annotations first: a line makes the holder classes its annotations
+		// need, which a program the lines are not for makes none of
+		int count = 0;
+		for (Map.Entry<JavaType, LispVal> object : List.copyOf(making.made().entrySet())) {
+			if (object.getKey() instanceof ClassType named && ownAnnotationLineable(named.declaration())
+					&& this.jdkMembers.containsKey(((LispSymbol) object.getValue()).name())) {
+				count += ownAnnotationCount(named.declaration());
+			}
+		}
+		if (count < OWN_ANNOTATION_LINES) {
+			return;
+		}
+		Map<String, JdkMembers> answered = new LinkedHashMap<>();
+		Set<JavaClass> lines = new HashSet<>();
+		for (Map.Entry<JavaType, LispVal> object : List.copyOf(making.made().entrySet())) {
+			if (!(object.getKey() instanceof ClassType named) || !ownAnnotationLineable(named.declaration())) {
+				continue;
+			}
+			String variable = ((LispSymbol) object.getValue()).name();
+			JdkMembers members = this.jdkMembers.get(variable);
+			if (members == null) {
+				continue;
+			}
+			String line = ownAnnotationsLine(named.declaration());
+			if (line.isEmpty()) {
+				continue;
+			}
+			lines.add(named.declaration());
+			answered.put(variable,
+					new JdkMembers(members.methods(), members.fields(), members.module(), members.flags(),
+							members.test(), members.constructors(), members.constructorText(), members.gathered(),
+							line));
+		}
+		if (this.ownAnnotationNumbers.size() < OWN_ANNOTATION_LINES) {
+			this.ownAnnotationNumbers.clear();
+			return;
+		}
+		this.linedAnnotations.addAll(lines);
+		this.jdkMembers.putAll(answered);
+		generated.add(ownAnnotationFunction());
+	}
+
+	/**
+	 * How many annotations {@link #ownAnnotationsLine} writes for a library class,
+	 * without making the holder classes it names: the count its line's holder numbers
+	 * are.
+	 */
+	private int ownAnnotationCount(JavaClass declaration) {
+		int count = this.classes.annotations(declaration).size();
+		for (Field field : reflectedFields(declaration)) {
+			count += this.classes.carriedAt(declaration, field.pos, field.isConstant ? "ENUM_CONSTANT" : "FIELD")
+				.size();
+		}
+		List<Method> all = new ArrayList<>();
+		if (!declaration.isInterface) {
+			all.addAll(constructors(declaration));
+		}
+		for (Method method : declaredMethodList(declaration)) {
+			if (method != null) {
+				all.add(method);
+			}
+		}
+		JavaSyntax.ClassDeclaration source = Objects.requireNonNull(declaration.declaration);
+		for (Method executable : all) {
+			JavaSyntax.Method written = executable.declaration;
+			if (written == null || source.methods().stream().noneMatch(method -> method == written)) {
+				continue;
+			}
+			count += this.classes
+				.carriedAt(declaration, written.pos(), executable.isConstructor() ? "CONSTRUCTOR" : "METHOD")
+				.size();
+			for (JavaSyntax.Parameter parameter : written.parameters()) {
+				count += this.classes.carriedAt(declaration, parameter.pos(), "PARAMETER").size();
+			}
+		}
+		return count;
+	}
+
+	/**
+	 * The fewest annotations of library classes none of whose members runs
+	 * ({@link #ownAnnotationLines}) that are lines of the members text: the Spring Boot
+	 * Worker's 386 (2026-12-17, 9,310 B of wasm less); the smaller rest-controller and
+	 * hello-mvcfn-spring Workers' counts are below it and keep their arms, their modules
+	 * byte-identical.
+	 */
+	private static final int OWN_ANNOTATION_LINES = 160;
+
+	/**
+	 * The function making a new annotation of a library's class from the number of its
+	 * holder call.
+	 */
+	private LispVal ownAnnotationFunction() {
+		LispSymbol number = new LispSymbol("%n");
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (Map.Entry<String, Integer> each : this.ownAnnotationNumbers.entrySet()) {
+			String function = each.getKey();
+			int at = function.lastIndexOf('.');
+			String holder = function.substring(0, at);
+			String method = function.substring(at + 1, function.length() - "()".length());
+			arms.add(list(call("eql", number, integer(each.getValue())), library(holder, method, List.of())));
+		}
+		return list(cl("defun"), OWN_ANNOTATION, list(number), list(arms));
+	}
+
+	/**
+	 * The annotations of a library class answered by its line of the members text, in the
+	 * form {@link #jdkAnnotations} writes: its own under {@code _}, each field's under
+	 * its name, each method's and constructor's by its place (a constructor's -1 less its
+	 * place) and each parameter's after a colon, each the numbers of its holder calls
+	 * ({@link #ownAnnotationNumbers}).
+	 */
+	private String ownAnnotationsLine(JavaClass declaration) {
+		StringBuilder line = new StringBuilder();
+		List<JavaClasses.Carried> own = this.classes.annotations(declaration);
+		if (!own.isEmpty()) {
+			line.append(";_=").append(ownAnnotationNumbers(declaration, false, own));
+		}
+		for (Field field : reflectedFields(declaration)) {
+			List<JavaClasses.Carried> on = this.classes.carriedAt(declaration, field.pos,
+					field.isConstant ? "ENUM_CONSTANT" : "FIELD");
+			if (!on.isEmpty()) {
+				line.append(";.").append(field.name).append('=').append(ownAnnotationNumbers(declaration, true, on));
+			}
+		}
+		if (!declaration.isInterface) {
+			List<Method> declared = constructors(declaration);
+			for (int index = 0; index < declared.size(); index++) {
+				ownExecutableAnnotations(line, declaration, declared.get(index), -1 - index, "CONSTRUCTOR");
+			}
+		}
+		List<Method> listed = declaredMethodList(declaration);
+		for (int index = 0; index < listed.size(); index++) {
+			Method method = listed.get(index);
+			if (method != null) {
+				ownExecutableAnnotations(line, declaration, method, index, "METHOD");
+			}
+		}
+		return line.toString();
+	}
+
+	/**
+	 * One method's or constructor's entries of a library class's annotations line
+	 * ({@link #ownAnnotationsLine}): those its source declares (another carries none).
+	 */
+	private void ownExecutableAnnotations(StringBuilder line, JavaClass declaration, Method executable, int place,
+			String context) {
+		JavaSyntax.Method written = executable.declaration;
+		JavaSyntax.ClassDeclaration source = Objects.requireNonNull(declaration.declaration);
+		if (written == null || source.methods().stream().noneMatch(method -> method == written)) {
+			return;
+		}
+		List<JavaClasses.Carried> on = this.classes.carriedAt(declaration, written.pos(), context);
+		if (!on.isEmpty()) {
+			line.append(';').append(place).append('=').append(ownAnnotationNumbers(declaration, true, on));
+		}
+		List<String> groups = new ArrayList<>();
+		boolean any = false;
+		for (JavaSyntax.Parameter parameter : written.parameters()) {
+			List<JavaClasses.Carried> each = this.classes.carriedAt(declaration, parameter.pos(), "PARAMETER");
+			any |= !each.isEmpty();
+			groups.add(each.isEmpty() ? "" : ownAnnotationNumbers(declaration, true, each));
+		}
+		if (any) {
+			line.append(';').append(place).append(':').append(String.join("/", groups));
+		}
+	}
+
+	/**
+	 * The numbers of the holder calls making a list of annotations, in a line
+	 * ({@link #ownAnnotationNumbers}).
+	 */
+	private String ownAnnotationNumbers(JavaClass declaration, boolean members, List<JavaClasses.Carried> carried) {
+		String holder = members ? this.classes.memberAnnotationHolder(declaration)
+				: this.classes.annotationHolder(declaration);
+		StringBuilder numbers = new StringBuilder();
+		for (JavaClasses.Carried each : carried) {
+			String method = members ? JavaClasses.holderMethod(each) : "a" + each.index();
+			String function = holder + "." + method + "()";
+			Integer number = this.ownAnnotationNumbers.get(function);
+			if (number == null) {
+				number = this.ownAnnotationNumbers.size();
+				this.ownAnnotationNumbers.put(function, number);
+			}
+			numbers.append(numbers.isEmpty() ? "" : ",").append(number);
+		}
+		return numbers.toString();
 	}
 
 	/**
@@ -19284,7 +19589,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			answer.add(list(integer(3), gathered.form()));
 		}
 		this.jdkMembers.put(((LispSymbol) object).name(),
-				new JdkMembers(methods, fields, row.module, jdkFlags(row), test, constructors, null, gathered));
+				new JdkMembers(methods, fields, row.module, jdkFlags(row), test, constructors, null, gathered, null));
 		return list(answer);
 	}
 
@@ -19311,7 +19616,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		String variable = ((LispSymbol) object).name();
 		JdkMembers members = Objects.requireNonNull(this.jdkMembers.get(variable));
 		this.jdkMembers.put(variable, new JdkMembers(members.methods(), members.fields(), members.module(),
-				members.flags(), members.test(), null, text, members.gathered()));
+				members.flags(), members.test(), null, text, members.gathered(), members.annotations()));
 		return list(arm.car(), list(answer));
 	}
 
@@ -19358,7 +19663,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * them ({@link #ownMembers}: where it stands in the place of the module).
 	 */
 	private record JdkMembers(@Nullable String methods, @Nullable String fields, String module, int flags, int test,
-			@Nullable List<LispVal> constructors, @Nullable String constructorText, @Nullable Gathered gathered) {
+			@Nullable List<LispVal> constructors, @Nullable String constructorText, @Nullable Gathered gathered,
+			@Nullable String annotations) {
 	}
 
 	/**
@@ -19366,6 +19672,16 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * variable of its class object.
 	 */
 	private final Map<String, JdkMembers> jdkMembers = new HashMap<>();
+
+	/**
+	 * The numbers of {@link #ownAnnotationFunction}'s arms: the function of each holder
+	 * making an annotation ({@code X$Annotations.a0()}, {@code X$Members.p1()}), in the
+	 * order added.
+	 */
+	private final Map<String, Integer> ownAnnotationNumbers = new LinkedHashMap<>();
+
+	/** The library classes whose annotations a line of the members text answers. */
+	private final Set<JavaClass> linedAnnotations = new HashSet<>();
 
 	/**
 	 * A new vector of the public methods a class of the JDK has, as the JDK's table
