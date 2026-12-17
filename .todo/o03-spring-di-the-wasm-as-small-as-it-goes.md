@@ -36,10 +36,18 @@ Left, each sized on today's modules:
    `WasmCodeModel` and every pass that follows branches would need it), the operator register
    around a generic helper (5,375 sites, 44 KB; as a function, +7 % on a generic float loop),
    the trusted 32-bit unbox's inline i31 test.
-2. **The Worker's channel**: its async frames hold `%mv-spill` across a suspension (6,219
-   `struct.set` of the channel of its 6,665 reads), which the dead-store analysis counts as
-   reads, so its tail clears stay (-25 KB where spring-di lost 143 KB). A frame field written
-   only from the channel and read only back into it is a save slot in the heap.
+2. **The Worker's channel** (done 2026-12-17, `.kb/multiple-values.md`): the premise of
+   the 2026-12-08 numbers no longer holds. The three closed Spring Workers
+   (`--optimize=closed`, one thread) have no async frames and no `%mv-spill` global: 0
+   `struct.set` / 0 reads (hello-mvcfn 2,458,083, rest-controller 2,952,891,
+   spring-boot-webmvc 7,177,494 B). The size-level hello-mvcfn Worker (`--no-wasi
+   --optimize=size`, 6,039,721 / 1,707,510 B) holds 4 `struct.set(73,3)` of its 1,509
+   channel reads, and its one restore is live (an await caller reads the channel), so
+   making a struct field a heap save slot removes nothing there. The pass still takes
+   mvcfn Preview 1 620,732 -> 610,556 B (182,545 -> 181,008 gzip); closed Workers,
+   spring-di, yavi and mvcfn component unchanged. Left: nothing of the old -25 KB
+   prediction; a resume whose tail settled one value still clears then stores nil, which
+   would need a way to store nil without the clear (not sized).
 3. **What the program reaches**: SpEL, ASM, CGLIB (some 400 KB of code at the size level), no
    JDK run of this program calls them, all reached through values decided where it runs
    (`ConfigurationClassParser` reads `AppConfig.class` through ASM for the `@Bean` order and
