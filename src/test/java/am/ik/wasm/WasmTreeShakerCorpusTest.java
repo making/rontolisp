@@ -128,14 +128,24 @@ class WasmTreeShakerCorpusTest {
 			assertThat(withMove.length)
 				.as("the single-call-site move must not grow the shaken module (noWasi=%s)", noWasi)
 				.isLessThanOrEqualTo(withoutMove.length);
+			// The boxed fixnum constants the shaken module repeats, one immutable global
+			// each, as the compile path runs it before the locals' passes.
+			byte[] hoisted = WasmI31Constants.hoist(withMove);
+			assertThat(hoisted.length).as("the boxed constants hoisted must not grow the module (noWasi=%s)", noWasi)
+				.isLessThanOrEqualTo(withMove.length);
+			// The top-level local copies the reads absorb, as the compile path runs it
+			// after the boxed constants.
+			byte[] copied = WasmLocalCopies.eliminate(hoisted);
+			assertThat(copied.length).as("the local copies eliminated must not grow the module (noWasi=%s)", noWasi)
+				.isLessThanOrEqualTo(hoisted.length);
 			// The locals' coalescing, then their renumbering, last, over the shaken
 			// module as the compile path runs them: the first takes slots and copies
 			// away, the second is a permutation of each function's own locals, so
 			// neither may grow the module, and every body they touch goes through the
 			// validator and the round-trip oracle.
-			byte[] coalesced = WasmLocalCoalesce.coalesce(withMove);
+			byte[] coalesced = WasmLocalCoalesce.coalesce(copied);
 			assertThat(coalesced.length).as("the locals' coalescing must shrink the module (noWasi=%s)", noWasi)
-				.isLessThan(withMove.length);
+				.isLessThan(copied.length);
 			byte[] ordered = WasmLocalOrder.reorder(coalesced);
 			assertThat(ordered.length).as("the local renumbering must not grow the module (noWasi=%s)", noWasi)
 				.isLessThanOrEqualTo(coalesced.length);
@@ -161,6 +171,8 @@ class WasmTreeShakerCorpusTest {
 			if (tools) {
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(withoutMove, "peepholed-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(withMove, "inlined-" + mode))));
+				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(hoisted, "hoisted-" + mode))));
+				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(copied, "copied-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(ordered, "ordered-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(indexed, "indexed-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(outlined, "outlined-" + mode))));

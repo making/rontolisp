@@ -11464,8 +11464,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		// wrappers are (.kb/optimize-dead-code-elimination.md, "A call under the operator
 		// register"): a frame more on a generic call, so not at the speed level. It
 		// appends functions and renumbers none.
+		// Then the boxed fixnum constants the shaken module builds over and over, each an
+		// immutable global of the module, in front of the index order that gives them
+		// their one-byte indices (.kb/optimize-dead-code-elimination.md, "A boxed
+		// constant once").
+		byte[] hoisted = am.ik.wasm.WasmI31Constants.hoist(res.module());
+		// Then the top-level copies a local's reads need not keep
+		// (.kb/optimize-dead-code-elimination.md, "A copy the forward propagation
+		// takes").
+		byte[] copied = am.ik.wasm.WasmLocalCopies.eliminate(hoisted);
 		byte[] shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce
-			.coalesce(prefersSize ? am.ik.wasm.WasmBracketedCalls.outline(res.module()) : res.module()));
+			.coalesce(prefersSize ? am.ik.wasm.WasmBracketedCalls.outline(copied) : copied));
 		// Then the start function's literals as a table, over the finished module: the
 		// shake has taken the dead ones whole (.kb/wasm-gc-strings.md, "A literal is one
 		// object").

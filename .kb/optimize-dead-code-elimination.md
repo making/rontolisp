@@ -691,6 +691,50 @@ trusted 32-bit read and its two traps are one function a reader and width
 miss takes the value its cast failed on (`am.ik.wasm.WasmCastMisses`, behind `WasmUnusedParams`:
 [defstruct.md](defstruct.md), "A call of a predicate or a reader is the primitive").
 
+### A boxed constant once (every level)
+`am.ik.wasm.WasmI31Constants.hoist`, in `WasmLispCompiler.shakeCore` over the shaken module
+at every optimizing level, before the local passes and `WasmIndexOrder`: an adjacent
+`i32.const K; ref.i31` pair whose constant pays for an immutable `(ref i31)` global --
+initialized with the same two instructions -- becomes a `global.get` of it. A `ref.i31` has
+no identity (`ref.eq` compares the value it holds), so one box per constant changes nothing
+a program sees; `ref.i31` is a legal constant expression (wasm GC; `wasm-tools validate`,
+wasmtime 51 and node 24 accept it, 2026-12-17).
+
+- **What pays**: `uses * (signedLeb(K) + 2 - sizeU(globalIndex)) > signedLeb(K) + 7` -- the
+  pair is `signedLeb(K) + 3` bytes, `global.get` `1 + sizeU(index)`, the global entry
+  `signedLeb(K) + 7` -- with the index and the globals it displaces read off `WasmIndexOrder`'s
+  tiering: the top 128 globals by use take one-byte indices, so a constant in that tier saves
+  two bytes a use and one outside it saves one. The selection drops constants until stable,
+  then refuses the module where the estimate (the sites, the existing globals' operands, the
+  new entries and the global section's size field) does not shrink.
+- **A box directly before a `call` or `return_call` of a callee with parameters stays for
+  `WasmI31Arguments`**: it unboxes that box for the same two bytes a use and lets the callee
+  take the `i32` or a copy. Hoisting it too made rest-controller's `Application` 105 B larger
+  (2,944,271 against 2,943,216).
+- Rejected, measured: without the one-byte tier (new globals at indices past 7,000,
+  `global.get` three bytes against the pair's four) only 101 constants pay on `Application`,
+  some 275 B.
+
+Measured 2026-12-17 (raw / gzip -9), the CLI's Worker builds: rest-controller `Application`
+2,952,891 / 1,054,754 -> 2,943,216 / 1,054,316 (573 globals), hello-mvcfn-spring 2,458,084 /
+887,263 -> 2,450,182 / 887,565 (387 globals). Pins: `WasmI31ConstantsTest`,
+`WasmTreeShakerCorpusTest` (must not grow, validates, round-trips).
+
+### A copy the forward propagation takes (every level)
+`am.ik.wasm.WasmLocalCopies.eliminate`, in `shakeCore` right after the boxed constants, at
+every level: a `local.get A; local.set B` adjacent at the function's own block depth, nothing
+writing A anywhere in the function, nothing else writing B (a `tee` is a write) and no read of
+B before it -- each read of B takes A and the two instructions go. A depth-0 copy is reached
+by every path that reaches a later read (no branch enters the middle of a function, and a
+block or `if` falls through); a copy inside a block, read before it, written twice, or with A
+written later stays.
+
+Measured 2026-12-17: of the 4,328 `local.get; local.set` copies on `Application`, 121 are this
+subset (484 B); the dominance-based full subset is 255 (1,020 B). Sizes behind the boxed
+constants: rest-controller `Application` 2,943,216 / 1,054,316 -> 2,941,070 / 1,054,218,
+hello-mvcfn-spring 2,450,182 / 887,565 -> 2,448,269 / 887,626. Pin: `WasmLocalCopiesTest`,
+`WasmTreeShakerCorpusTest`.
+
 ### The indices by use
 `am.ik.wasm.WasmIndexOrder.reorder`, the last step of `shakeCore` (behind `WasmDataPack`): an
 index is a LEB128 wherever it is named -- one byte below 128, two below 16,384 -- so the defined
