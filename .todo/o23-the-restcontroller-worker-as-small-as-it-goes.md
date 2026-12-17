@@ -81,6 +81,10 @@ recorded in `.kb`:
      the pass saved 666 B at the shake, the outliner then saved 678 B less); see the .kb
      section for the full range (Spring Workers, spring-proxies, spring-di, examples,
      corpus, size-report).
+   - Left 2026-12-17: the number of `call_ref` executed in the first request (the calls
+     of the merged functions), not yet counted for the callee merge above; also the
+     served corpus closed lane (`FetchSpecE2eTest#javaHttpServer`, spring profile) and
+     node 24 were not run for it (wasmtime reads the ci-spec corpus the same output).
    - a run that writes a local, a run with two results, a run of 5 body bytes (13.9 KB for
      1.0 M calls more in the first request).
 3. The annotated controller's own: the proxies and what of
