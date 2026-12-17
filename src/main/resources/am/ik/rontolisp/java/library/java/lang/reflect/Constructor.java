@@ -143,6 +143,43 @@ public final class Constructor<T> extends Executable {
                 start == 0 ? maker : null);
     }
 
+    // as lined reads a class's line; a 'u' and a number after the flags (an own-lined
+    // class's constructor) make the instance through the lowering's function of that use,
+    // in the place of the maker given
+    static <T> Constructor<T> linedOwned(Class<T> declaring, String line, Object maker) {
+        String name = declaring.getName();
+        int dot = name.lastIndexOf('.');
+        String packageName = dot < 0 ? "" : name.substring(0, dot);
+        String topLevel = name;
+        int index = 0;
+        int start = line.charAt(0) == '-' ? 1 : 0;
+        int bar = line.indexOf('|');
+        String headed = bar < 0 ? line.substring(start) : line.substring(start, bar);
+        int u = headed.indexOf('u');
+        int flags = Integer.parseInt(u < 0 ? headed : headed.substring(0, u));
+        int use = u < 0 ? -1 : Integer.parseInt(headed.substring(u + 1));
+        if (bar >= 0) {
+            int next = line.indexOf('|', bar + 1);
+            String written = next < 0 ? line.substring(bar + 1) : line.substring(bar + 1, next);
+            index = written.isEmpty() ? 0 : Integer.parseInt(written);
+            if (next >= 0) {
+                bar = next;
+                next = line.indexOf('|', bar + 1);
+                written = next < 0 ? line.substring(bar + 1) : line.substring(bar + 1, next);
+                if (!written.equals("~")) {
+                    packageName = written;
+                }
+                if (next >= 0) {
+                    written = line.substring(next + 1);
+                    char first = written.isEmpty() ? '.' : written.charAt(0);
+                    topLevel = first >= '0' && first <= '9' ? name.substring(0, Integer.parseInt(written)) : written;
+                }
+            }
+        }
+        return new Constructor<>(declaring, index, null, null, flags, packageName, topLevel,
+                start == 0 ? (use < 0 ? maker : makes0(use, 0)) : null);
+    }
+
     // a class whose members are not kept: one of a library the program uses, the
     // library's own that is no public class of the JDK, or one of the JDK the program holds
     // only as the type of a member reflection found

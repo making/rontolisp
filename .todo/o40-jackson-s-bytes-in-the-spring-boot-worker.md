@@ -49,18 +49,32 @@ tree's IR and module):
    tried.
 2. **What is left of the library's classes as lines** (395 classes;
    `.kb/java-frontend.md`, "A library's class none of whose members runs is a line too"),
-   by their IR's share of each function's wasm (`tools/owned.py`, `tools/arms.py`): their
-   arms of `%class-annotations` (120 classes, some 11 KB) and `%class-annotation` (212 arms,
-   some 3.5 KB) -- a line of the JDK class's form
-   (`;_=n,m;.field=n;N=n;N:a/b`, read by `%java-jdk-annotations`) in the members text, one
-   last arm reading it through `%class-members` (as the lookups by a name do, kind 4) and
-   `%class-annotation` making them all to find one of a type, would need a maker arm a
-   holder call (some 400, ~14 B each): some 5 KB net, a class whose inherited annotations
-   differ from its own (`what` 1) or carrying a record component's keeping its arm;
-   `%class-constructor%placed%make`'s 157 arms of theirs (some 2.5 KB), each making what the
-   use number its line's constructors text holds makes through `%jdk-methods` already;
-   `%class-declared-classes` (68 arms, some 1.5 KB), `%class-parameters` (26, some 1 KB),
-   `%class-components` (8, some 0.5 KB). Each with the same answers, the JDK's.
+   re-measured 2026-12-17 on integration 2dbc738f7 (`tools/owned.py`, `tools/arms.py` of the
+   artefacts; the Spring Boot Worker 7,098,004 / 2,445,352 before this item's work):
+   - Done 2026-12-17: the annotations of `%class-annotations` (120 classes) and
+     `%class-annotation` (212 arms) are a line (field 9 of the members line, read by
+     `%java-jdk-annotations` with `%own-annotation`: 386 holder calls), `%class-members` kind 5,
+     `%class-annotation`'s last arm through `Annotations.ofType`; records and a class
+     inheriting an annotation it does not override keep their arms; enabled only at 160
+     annotations counted before any holder is made. Spring Boot Worker 7,098,004 / 2,445,352
+     -> 7,088,694 / 2,444,821 (-9,310 / -531), its twelve answers the same; rest-controller,
+     hello-mvcfn-spring and spring-di Workers byte-identical. Confirmed 2026-12-18 on
+     23eafaa77 against its own tree with this commit's source reverted (o06's fold merges
+     included in both): `FetchSpecE2eTest#javaHttpServer` with
+     `-Drontolisp.fetch-spec.profiles=spring` 1,280 tests, 0 failures, 26 skipped, 1,235 s;
+     `JavaSpecE2eTest` 981 tests, 0 failures, 0 skipped; spring-proxies Worker (CLI, closed,
+     start-up image) 3,845,071 / 1,362,697 both trees; the 31 Java examples at default and
+     size all byte-identical; size-report's 39 rows all byte-identical. Raw grew nowhere.
+   - Done 2026-12-18: `%class-constructor%placed%make`'s 157 arms of theirs are a use
+     number (`uN`) in the constructor line, made by `Constructor.linedOwned` through
+     `%jdk-methods`; on only at 64 such constructors. Spring Boot Worker 7,084,548 /
+     2,443,937 -> 7,083,991 / 2,443,156 (-557 / -781), its twelve answers the same;
+     rest-controller, hello-mvcfn-spring and spring-proxies Workers, the 31 Java examples
+     at default and size and size-report's 39 rows byte-identical. The estimate of some
+     2.5 KB was of IR characters, not wasm: an arm saves its kind test (~5 B) against the
+     line's `uN` (~4 B), the creator call stays its `%jdk-methods` arm.
+   - Left: `%class-declared-classes` (68 arms, some 1.5 KB), `%class-parameters` (26, some
+     1 KB), `%class-components` (8, some 0.5 KB). Each with the same answers, the JDK's.
 3. **Functions no run calls kept whole** (40, 9,540 B of code on the 7,454,537 tree, not
    measured since): named by quoted data of reached code and by the run time's functions.
    The structures no run makes that an accessor named are left out now

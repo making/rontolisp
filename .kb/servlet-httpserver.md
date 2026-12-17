@@ -1119,7 +1119,11 @@ observed).
     but for their callees, one body", "String blob: droppable ranges") and classes kept apart by
     the fold ([startup-image.md](startup-image.md), "The fold"): 7,095,424 / 2,443,099 by `mvn
     package` on integration 8c05e5e98, deployed so (2026-12-17, wrangler 4.173.1: 6,934.99 KiB,
-    gzip 2,421.55 KiB), the same answers.
+    gzip 2,421.55 KiB), the same answers. By the library classes' annotations as lines
+    ([java-frontend.md](java-frontend.md), "A library's class none of whose members runs is a
+    line too"), measured by the CLI on integration 2dbc738f7, 2026-12-17: 7,098,004 / 2,445,352
+    -> 7,088,694 / 2,444,821 (-9,310 / -531), the twelve answers the same; rest-controller's
+    and hello-mvcfn-spring's Workers and spring-di's byte-identical.
   - **Start**: the Worker's first request under node 24 505-521 ms (without its image
     2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
     0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`
