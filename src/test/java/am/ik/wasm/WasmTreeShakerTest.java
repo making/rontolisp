@@ -94,11 +94,14 @@ class WasmTreeShakerTest {
 	}
 
 	@Test
-	void aReaderDecidedRangeIgnoresAnUnrelatedConstantEqualToItsBase() {
+	void whatAnUnrelatedConstantEqualToABlobsBaseKeeps() {
 		// A blob whose readers cite its BASE word was probed on that word, so any live
 		// constant equal to the address pinned it -- chipz's `2048` held ~990 dead bytes
 		// of fdlibm tables the day a string shift moved their base there. The
-		// reader-decided form keys the range on the reader's reachability instead.
+		// reader-decided form keys the range on the reader's reachability instead. A
+		// constant boxed at once (ref.i31) is a value, no address: it pins nothing even
+		// under observation -- a dispatch's fixnum held the 808 dead bytes of a packed
+		// literal of `mvcfn`'s Worker the day its strings moved 32 bytes.
 		byte[] unrelated = bodyCiting(100); // live, and equal to the blob's base by
 											// chance
 		byte[] reader = bodyCiting(100);
@@ -106,11 +109,15 @@ class WasmTreeShakerTest {
 		byte[] liveReader = module(unrelated, reader, true);
 		List<WasmTreeShaker.DroppableDataRange> readBy = List
 			.of(WasmTreeShaker.DroppableDataRange.readBy(0, 0, 12, new int[] { 1 }, false));
+		List<WasmTreeShaker.DroppableDataRange> observed = List
+			.of(new WasmTreeShaker.DroppableDataRange(0, 0, 12, 0, 4));
 
-		assertThat(dataSectionText(WasmTreeShaker.shake(deadReader, List.of(),
-				List.of(new WasmTreeShaker.DroppableDataRange(0, 0, 12, 0, 4)))))
+		assertThat(dataSectionText(WasmTreeShaker.shake(deadReader, List.of(), observed)))
 			.as("observation: the unrelated constant pins the blob")
 			.contains("ABCDEFGHIJKL");
+		assertThat(dataSectionText(WasmTreeShaker.shake(module(bodyBoxing(100), reader, false), List.of(), observed)))
+			.as("observation: the same constant boxed as a fixnum pins nothing")
+			.doesNotContain("ABCD");
 		assertThat(dataSectionText(WasmTreeShaker.shake(deadReader, List.of(), readBy)))
 			.as("the reader died, so the blob goes whatever else holds its address")
 			.doesNotContain("ABCD");
@@ -128,6 +135,18 @@ class WasmTreeShakerTest {
 		w.write(0); // no locals
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(address);
+		w.write(Instruction.DROP);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	private static byte[] bodyBoxing(int value) {
+		ByteArrayOutputStream body = new ByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		w.write(0); // no locals
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(value);
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		w.write(Instruction.DROP);
 		w.write(Instruction.END);
 		return body.toByteArray();

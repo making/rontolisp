@@ -177,6 +177,26 @@ segment as one active segment per surviving run, **each at the address it alread
   `WasmLiteralPrint`'s `framed.offset() + 1`, interior) and a closed interval pinned every range
   whose end abutted a LIVE neighbour's start. An unrelated constant landing in a range only KEEPS
   bytes.
+- **A constant `ref.i31` boxes at once is no citation** (2026-12-17, `WasmSections.scanInstr`): it
+  is a value -- a fixnum, an id --, and no emitter boxes an address it reads through (a string's
+  id is compared as a bare `i32.const`, `emitStringIdTest`). Counted, a dispatch's fixnum pinned
+  whatever dead range it landed in, at an address that moves with every string before it:
+  `%class-annotations%placed`'s place code 538,624 held `mvcfn`'s 808 B packed literal of
+  `MethodWriter.STACK_SIZE_DELTA` (in `%initialization`, which the start-up image drops) the day
+  its strings moved 32 bytes; Spring's hello world kept a 22,973 B literal of
+  `unicode-normalization-tables.lisp` and the same 808 B. Measured (raw / gzip -9, the Workers'
+  CLI build, `SOURCE_DATE_EPOCH` set; Boot by its pom's `worker` execution): `hello-mvcfn-spring`
+  2,448,268 / 887,611 -> 2,424,367 / 876,487, `rest-controller` 2,941,070 / 1,054,210 ->
+  2,940,060 / 1,054,052, `mvcfn` 2,527,035 / 913,897 -> 2,526,826 / 913,805, `spring-boot-webmvc`
+  7,159,013 / 2,444,695 -> 7,157,037 / 2,442,909, `hello-blobstore` 222,283 -> 222,232,
+  `spring-di` at size 1,799,875 -> 1,799,615, the size report's `zlib` -32 (optimize and size),
+  `httpbin` -55, `httpbin-component` -47; the other Java Workers, the size report's other rows
+  and the ci-spec corpus as one program (optimize, size) the same bytes. Pinned:
+  `WasmTreeShakerTest#whatAnUnrelatedConstantEqualToABlobsBaseKeeps`. **Left**: a cut splits its
+  segment whatever its length, so a dead run shorter than the new segment's header (flags,
+  address, length: 6-8 B) costs bytes -- the fix took the hello world's segments 85 -> 93, three
+  of them 1-12 B; keeping such a run (never a row probed elsewhere, whose reader takes it as
+  zeros) changes what the tests asserting a short string's absence mean.
 - **A closure's funcId is such a constant** (the `TYPE_CLOSURE` field is i32): on Preview 1 /
   `--no-wasi` the funcIds (~330 on a small program) fall inside the blob that starts at 256, so each
   live one keeps the string it lands in. Exact size equality across a funcId shift holds only under
@@ -212,7 +232,7 @@ segment as one active segment per surviving run, **each at the address it alread
   `shakeCore` pins each reader against `WasmInliner`, which would otherwise move a small reader
   into its caller and leave the claim naming a function the shake kills. Pins:
   `anIntegerLiteralEqualToARuntimeTableAddressDoesNotKeepTheTable`,
-  `WasmTreeShakerTest.aReaderDecidedRangeIgnoresAnUnrelatedConstantEqualToItsBase`.
+  `WasmTreeShakerTest.whatAnUnrelatedConstantEqualToABlobsBaseKeeps`.
 - **The runtime intern table**: each candidate's row in `buildInternBlob` (a pair, or a packed word
   or two: `internRowStarts`) is a droppable range OF ITS OWN, probed on the STRING's interval (the
   five-argument `DroppableDataRange`; its only reader must tolerate cut bytes reading as zeros).
