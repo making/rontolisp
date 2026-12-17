@@ -1,15 +1,32 @@
-diff --git a/src/main/java/am/ik/rontolisp/eval/StartupFold.java b/src/main/java/am/ik/rontolisp/eval/StartupFold.java
-index ebf234b42..107b1f6a3 100644
 --- a/src/main/java/am/ik/rontolisp/eval/StartupFold.java
 +++ b/src/main/java/am/ik/rontolisp/eval/StartupFold.java
-@@ -381,33 +381,48 @@ final class StartupFold {
+@@ -360,6 +360,18 @@
+ 		 */
+ 		Value @Nullable [] through;
+ 
++		/**
++		 * Of the one standing for every container of its place, by part: 2 where anything
++		 * was put in it, 1 what was handed out, while no walk has read the part
++		 * ({@link StartupFold#toPlace}).
++		 */
++		final int[] unread = new int[3];
++
++		/**
++		 * Of the one standing for every container of its place: the parts a walk read.
++		 */
++		final boolean[] read = new boolean[3];
++
+ 		Made(int id, LispCons site, Ctx ctx, int kind) {
+ 			super(id);
+ 			this.site = site;
+@@ -405,33 +417,50 @@
  	private static final int KIND_SEQUENCE = 3;
  
  	/**
 -	 * An abstract value: nothing, a set of elements in the order of their ids, or
 -	 * anything.
 +	 * An abstract value: nothing, a set of elements in the order of their ids, anything,
-+	 * or what was handed out -- alone, or with instances kept apart beside it.
++	 * or what was handed out -- alone, or with classes kept apart beside it.
  	 */
  	static final class Value {
  
@@ -27,23 +44,25 @@ index ebf234b42..107b1f6a3 100644
  		 * anything, a container whose elements are handed out with it, an instance marked
 -		 * as handed out. A value joined with it is handed out: no read may end early on
 -		 * it and leave what it would have joined unmarked.
-+		 * as handed out. What else a value joined with it holds is handed out, but an
-+		 * instance: that stays apart beside it ({@link #handedOr}).
++		 * as handed out. What else a value joined with it holds is handed out, but any
++		 * instance of a class none of whose instances was: that stays apart beside it
++		 * ({@link #handedOr}).
  		 */
 -		static final Value ESCAPED = new Value(NONE, true);
 +		static final Value ESCAPED = new Value(NONE, true, true);
  
 +		/**
-+		 * Of a value that is top: the elements it holds besides, each an instance not
-+		 * handed out -- what a read of it may be as well.
++		 * Of a value that is top: the elements it holds besides, each any instance of a
++		 * class none of whose instances was handed out -- what a read of it may be as
++		 * well.
 +		 */
  		final El[] els;
  
  		final boolean top;
  
 +		/**
-+		 * Whether it is what was handed out ({@link #ESCAPED}), alone or with the
-+		 * instances of {@link #els}, and not anything.
++		 * Whether it is what was handed out ({@link #ESCAPED}), alone or with the classes
++		 * of {@link #els}, and not anything.
 +		 */
 +		final boolean handed;
 +
@@ -58,22 +77,23 @@ index ebf234b42..107b1f6a3 100644
  		}
  
  		static Value of(El element) {
-@@ -419,6 +434,14 @@ final class StartupFold {
+@@ -443,6 +472,15 @@
  			return single;
  		}
  
 +		/**
-+		 * What was handed out, or one of these instances, which were not: a read of it
-+		 * may be any of them, so none needs handing out to be found by who reads it.
++		 * What was handed out, or an instance of one of these classes, none of whose
++		 * instances was: a read of it may be any of them, so none needs handing out to be
++		 * found by who reads it.
 +		 */
-+		static Value handedOr(El[] instances) {
-+			return instances.length == 0 ? ESCAPED : new Value(instances, true, true);
++		static Value handedOr(El[] classes) {
++			return classes.length == 0 ? ESCAPED : new Value(classes, true, true);
 +		}
 +
  		boolean isBottom() {
  			return !this.top && this.els.length == 0;
  		}
-@@ -447,7 +470,8 @@ final class StartupFold {
+@@ -471,7 +509,8 @@
  		}
  
  		boolean same(Value other) {
@@ -83,7 +103,38 @@ index ebf234b42..107b1f6a3 100644
  		}
  
  		@Nullable El only() {
-@@ -2245,6 +2269,11 @@ final class StartupFold {
+@@ -537,6 +576,12 @@
+ 
+ 		static final Ctx EMPTY = new Ctx(new Object[0]);
+ 
++		/**
++		 * Behind what a walk for no receiver in particular makes: one more container of
++		 * its place, never the one standing for every container of it ({@link #EMPTY}).
++		 */
++		static final Ctx WILD = new Ctx(new Object[] { new Object() });
++
+ 		final Object[] atoms;
+ 
+ 		private final int hash;
+@@ -1110,7 +1155,7 @@
+ 
+ 	private final IdentityHashMap<LispCons, HashMap<NewKey, New>> news = new IdentityHashMap<>();
+ 
+-	private final IdentityHashMap<LispCons, HashMap<Ctx, Made>> mades = new IdentityHashMap<>();
++	private final IdentityHashMap<LispCons, LinkedHashMap<Ctx, Made>> mades = new IdentityHashMap<>();
+ 
+ 	private final HashMap<Ctx, Ctx> ctxs = new HashMap<>();
+ 
+@@ -2259,7 +2304,7 @@
+ 	}
+ 
+ 	private Made madeAt(LispCons site, Ctx ctx, int kind) {
+-		HashMap<Ctx, Made> at = this.mades.computeIfAbsent(site, key -> new HashMap<>());
++		LinkedHashMap<Ctx, Made> at = this.mades.computeIfAbsent(site, key -> new LinkedHashMap<>());
+ 		Made known = at.get(ctx);
+ 		if (known == null) {
+ 			known = new Made(this.nextId++, site, ctx, kind);
+@@ -2269,11 +2314,24 @@
  				known.keys.value = wide.through[1];
  				known.tails.value = wide.through[2];
  			}
@@ -95,7 +146,20 @@ index ebf234b42..107b1f6a3 100644
  			at.put(ctx, known);
  		}
  		return known;
-@@ -2277,25 +2306,44 @@ final class StartupFold {
+ 	}
+ 
++	/**
++	 * The receivers behind a container the walk under way makes: a walk for no receiver
++	 * in particular makes one more container of the place, not the one standing for each.
++	 */
++	private Ctx makingCtx() {
++		return this.current.ctx == Ctx.EMPTY ? Ctx.WILD : this.current.ctx;
++	}
++
+ 	private static boolean isNil(Value value) {
+ 		return !value.top && value.els.length == 1 && value.els[0] == NIL_EL;
+ 	}
+@@ -2301,25 +2359,44 @@
  
  	private Value join(Value a, Value b) {
  		this.joins++;
@@ -114,7 +178,7 @@ index ebf234b42..107b1f6a3 100644
 -			// there to be read
 -			handOut(a.top ? b : a);
 -			return a == Value.TOP || b == Value.TOP ? Value.TOP : Value.ESCAPED;
-+			if (!LAZY_EXPERIMENT || a == Value.TOP || b == Value.TOP || this.listing > 0) {
++			if (a == Value.TOP || b == Value.TOP || this.listing > 0) {
 +				// with anything, a value is handed out: that may go where only what was
 +				// handed out comes back from -- a container handed out, code the walk
 +				// does not see -- and what it stands for must be there to be read; a
@@ -148,7 +212,7 @@ index ebf234b42..107b1f6a3 100644
  		El[] out = new El[x.length + y.length];
  		int i = 0;
  		int j = 0;
-@@ -2321,12 +2369,114 @@ final class StartupFold {
+@@ -2345,12 +2422,72 @@
  			out[n++] = y[j++];
  		}
  		if (n == x.length) {
@@ -163,12 +227,13 @@ index ebf234b42..107b1f6a3 100644
 +
 +	/**
 +	 * A join with what was handed out ({@code .kb/startup-image.md}, "What is handed
-+	 * out"): an instance either side holds that was not handed out stays apart beside it,
-+	 * so that who reads the value finds it without its being marked -- what a write
-+	 * through the value reaches, what a method called on it runs, are that instance's
-+	 * own; the rest is handed out, as before. Code the walk does not see finds such an
-+	 * instance only where it is handed to it: a container handed out hands out what is
-+	 * put in it ({@link #writeMade}, {@link #writeElement}), so does a call of it.
++	 * out"): any instance of a class either side holds, of which none was handed out,
++	 * stays apart beside it, so that who reads the value finds the class without its
++	 * being handed out whole -- what a write through the value reaches, what a method
++	 * called on it runs, are those instances' own; the rest is handed out, as before.
++	 * Code the walk does not see finds such an instance only where it is handed to it: a
++	 * container handed out hands out what is put in it ({@link #writeMade},
++	 * {@link #writeElement}), so does a call of it.
 +	 */
 +	private Value handedJoin(Value a, Value b) {
 +		El[] all = union(a.els, b.els);
@@ -185,38 +250,9 @@ index ebf234b42..107b1f6a3 100644
 +		if (n == 0) {
 +			return Value.ESCAPED;
 +		}
-+		El[] instances = n == all.length ? all : Arrays.copyOf(kept, n);
-+		int single = 0;
-+		for (El el : instances) {
-+			if (!(el instanceof AnyOf)) {
-+				single++;
-+			}
-+		}
-+		if (single > APART) {
-+			// past the instances kept apart one by one, each is known by its class
-+			El[] classes = new El[instances.length];
-+			for (int i = 0; i < instances.length; i++) {
-+				El el = instances[i];
-+				classes[i] = el instanceof AnyOf ? el : anyOf(Objects.requireNonNull(classOf(el)));
-+			}
-+			Arrays.sort(classes, (p, q) -> p.id - q.id);
-+			int m = 0;
-+			for (El el : classes) {
-+				if (m == 0 || classes[m - 1] != el) {
-+					classes[m++] = el;
-+				}
-+			}
-+			instances = Arrays.copyOf(classes, m);
-+		}
-+		Value wide = widened(instances);
++		Value wide = widened(n == all.length ? all : Arrays.copyOf(kept, n));
 +		if (wide.top) {
 +			// past what a value keeps: widened has handed them out
-+			return Value.ESCAPED;
-+		}
-+		if (wide.els.length > APART_CLASSES) {
-+			for (El el : wide.els) {
-+				handOut(el);
-+			}
 +			return Value.ESCAPED;
 +		}
 +		if (a.top && Arrays.equals(wide.els, a.els)) {
@@ -230,31 +266,17 @@ index ebf234b42..107b1f6a3 100644
 +	}
 +
 +	/**
-+	 * How many instances a value handed out keeps apart one by one; past them, each is
-+	 * known by its class.
-+	 */
-+	private static final int APART = Integer.getInteger("rontolisp.startup-image.fold.apart", OBJECTS);
-+
-+	private static final int APART_CLASSES = Integer.getInteger("rontolisp.startup-image.fold.apart-classes", 1000);
-+
-+	private static final boolean LAZY_EXPERIMENT = !"false"
-+		.equals(System.getProperty("rontolisp.startup-image.fold.lazy"));
-+
-+	/**
-+	 * Whether an element joined with what was handed out stays apart beside it: an
-+	 * instance, or an instance of a class, none of which was handed out yet.
++	 * Whether an element joined with what was handed out stays apart beside it: any
++	 * instance of a class none of which was handed out. An instance known apart is handed
++	 * out ({@code .kb/startup-image.md}, "What is kept apart beside what was handed out":
++	 * kept apart one by one, the walks churn past the budget).
 +	 */
 +	private static boolean apart(El el) {
-+		return switch (el) {
-+			case Ref ref -> APART >= 0 && ref.struct != null && !ref.handed && !ref.struct.allHanded;
-+			case New made -> APART >= 0 && !made.handed && !made.struct.allHanded;
-+			case AnyOf any -> !any.handed && !any.struct.allHanded;
-+			default -> false;
-+		};
++		return el instanceof AnyOf any && !any.handed && !any.struct.allHanded;
 +	}
 +
 +	/**
-+	 * The instances a value handed out keeps apart, as a value of their own; a value that
++	 * The classes a value handed out keeps apart, as a value of their own; a value that
 +	 * is not top as it is.
 +	 */
 +	private static Value apart(Value value) {
@@ -265,7 +287,7 @@ index ebf234b42..107b1f6a3 100644
  	}
  
  	/**
-@@ -3229,11 +3379,7 @@ final class StartupFold {
+@@ -3285,11 +3422,7 @@
  		for (String name : params.required) {
  			Value value = item.params[index].value;
  			if (index == 0 && value.top && code instanceof Defun defun && defun.owner != null) {
@@ -278,7 +300,7 @@ index ebf234b42..107b1f6a3 100644
  			}
  			inner = bound(inner, name, value, params, shared, item);
  			index++;
-@@ -5003,8 +5149,9 @@ final class StartupFold {
+@@ -5059,8 +5192,9 @@
  				return join(items(arg(args, 1)), NIL);
  			}
  			case "CADR", "SECOND", "THIRD", "FOURTH", "FIFTH", "SIXTH", "CADDR", "CAAR", "CDAR", "CADAR" -> {
@@ -290,7 +312,38 @@ index ebf234b42..107b1f6a3 100644
  					return Value.ESCAPED;
  				}
  				if (args.isEmpty() || args.get(0).top) {
-@@ -5629,7 +5776,7 @@ final class StartupFold {
+@@ -5147,7 +5281,7 @@
+ 				for (int i = "MAKE-LIST".equals(op) ? 1 : 0; i < cars; i++) {
+ 					held = join(held, args.get(i));
+ 				}
+-				Made made = madeAt(site, this.current.ctx, KIND_CONS);
++				Made made = madeAt(site, makingCtx(), KIND_CONS);
+ 				hold(made, "MAKE-LIST".equals(op) ? join(held, NIL) : held);
+ 				tail(made, join(Value.of(made), "LIST*".equals(op) ? args.get(args.size() - 1) : NIL));
+ 				return "MAKE-LIST".equals(op) ? join(Value.of(made), NIL) : Value.of(made);
+@@ -5191,6 +5325,12 @@
+ 			case "IDENTITY" -> {
+ 				return arg(args, 0);
+ 			}
++			case "ARRAY-ELEMENT-TYPE" -> {
++				// reads what the array may hold, none of its elements: a symbol, or a
++				// list
++				// of a symbol and integers, which nothing the walk keeps is
++				return Value.ESCAPED;
++			}
+ 			case "RONTOLISP::%JAVA-THROWABLE-DESCRIBE" -> {
+ 				return read(this.describers);
+ 			}
+@@ -5359,7 +5499,7 @@
+ 				called(args);
+ 			}
+ 		}
+-		Made made = madeAt(site, this.current.ctx, KIND_SEQUENCE);
++		Made made = madeAt(site, makingCtx(), KIND_SEQUENCE);
+ 		hold(made, held);
+ 		Value tail = join(Value.of(made), NIL);
+ 		if ("APPEND".equals(op) || "NCONC".equals(op) || "REVAPPEND".equals(op) || "NRECONC".equals(op)) {
+@@ -5685,7 +5825,7 @@
  		Struct struct = type instanceof LispSymbol named ? this.structs.get(named.name()) : null;
  		if (struct != null) {
  			return testValue(args.get(0), el -> passesStruct(struct, el),
@@ -299,7 +352,7 @@ index ebf234b42..107b1f6a3 100644
  		}
  		return BOOL;
  	}
-@@ -5918,8 +6065,9 @@ final class StartupFold {
+@@ -5974,8 +6114,9 @@
  
  	/** A call of a function value: of each function it may be. */
  	private Value funcall(Value fn, List<Value> args, boolean spread, @Nullable LispCons site) {
@@ -311,7 +364,7 @@ index ebf234b42..107b1f6a3 100644
  			for (Value arg : args) {
  				handOut(arg);
  			}
-@@ -6101,9 +6249,18 @@ final class StartupFold {
+@@ -6157,9 +6298,18 @@
  	/** What may be the receiver of a method of a structure: its instances, and nil. */
  	private Value owned(Struct owner, Value receiver) {
  		if (receiver.top) {
@@ -332,7 +385,7 @@ index ebf234b42..107b1f6a3 100644
  		}
  		boolean all = true;
  		for (El el : receiver.els) {
-@@ -6201,8 +6358,8 @@ final class StartupFold {
+@@ -6257,8 +6407,8 @@
  		}
  		reach(defun);
  		if (defun.typeTest) {
@@ -343,7 +396,7 @@ index ebf234b42..107b1f6a3 100644
  		}
  		if (STREAM_TARGET.equals(defun.name)) {
  			return streamTarget(arg(args, 0));
-@@ -6230,12 +6387,25 @@ final class StartupFold {
+@@ -6286,12 +6436,25 @@
  			first = owned(defun.owner, first);
  		}
  		boolean[] texts = defun.texts;
@@ -371,7 +424,7 @@ index ebf234b42..107b1f6a3 100644
  		for (El el : first.els) {
  			@Nullable Imm[] key = texts == null ? null : textsOf(texts, args, el);
  			Item item = key == null ? itemFor(defun, el) : textItem(defun, el, key);
-@@ -6374,9 +6544,7 @@ final class StartupFold {
+@@ -6430,9 +6593,7 @@
  	 * its functions are called with anything, what they throw is thrown here.
  	 */
  	private void escape(Value value) {
@@ -382,7 +435,7 @@ index ebf234b42..107b1f6a3 100644
  		for (El el : value.els) {
  			Item item = handOut(el);
  			if (item != null) {
-@@ -6386,11 +6554,11 @@ final class StartupFold {
+@@ -6442,11 +6603,11 @@
  		}
  	}
  
@@ -398,7 +451,7 @@ index ebf234b42..107b1f6a3 100644
  		for (El el : value.els) {
  			handOut(el);
  		}
-@@ -6435,13 +6603,30 @@ final class StartupFold {
+@@ -6491,13 +6652,30 @@
  			}
  			case Made made -> {
  				if (!made.escaped) {
@@ -429,7 +482,7 @@ index ebf234b42..107b1f6a3 100644
  				LispCons cell = cons;
  				for (Ref at = ref; !at.escaped;) {
  					at.escaped = true;
-@@ -6456,7 +6641,11 @@ final class StartupFold {
+@@ -6512,7 +6690,11 @@
  			}
  			case Ref ref when ref.object instanceof LispArray || ref.object instanceof LispHashTable -> {
  				if (!ref.escaped) {
@@ -437,11 +490,11 @@ index ebf234b42..107b1f6a3 100644
 +					// there from now on (writeElement, puthash)
  					ref.escaped = true;
 +					handOut(written(ref).value);
-+					handOut(keys(ref).value);
++					handOut(keysRead(ref).value);
  					write(written(ref), Value.ESCAPED);
  					write(writtenAnywhere(ref), Value.ESCAPED);
- 					write(keys(ref), Value.ESCAPED);
-@@ -6618,7 +6807,7 @@ final class StartupFold {
+ 					write(keysRead(ref), Value.ESCAPED);
+@@ -6674,7 +6856,7 @@
  			return Value.BOTTOM;
  		}
  		Value result = this.slotsUnknown ? read(this.anySlot) : Value.BOTTOM;
@@ -450,7 +503,7 @@ index ebf234b42..107b1f6a3 100644
  			Struct declared = accessor.struct;
  			read(declared.handing);
  			for (Struct struct : declared.family) {
-@@ -6627,9 +6816,9 @@ final class StartupFold {
+@@ -6683,9 +6865,9 @@
  					result = join(result, readHanded(struct, index));
  				}
  			}
@@ -462,7 +515,7 @@ index ebf234b42..107b1f6a3 100644
  			Struct declared = accessor.struct;
  			read(declared.existing);
  			for (Struct struct : declared.family) {
-@@ -6664,7 +6853,7 @@ final class StartupFold {
+@@ -6720,7 +6902,7 @@
  		if (object.isBottom() || value.isBottom()) {
  			return;
  		}
@@ -471,7 +524,7 @@ index ebf234b42..107b1f6a3 100644
  			Struct declared = accessor.struct;
  			HashMap<String, Value> unknown = declared.unknownHandedWrites;
  			if (unknown == null) {
-@@ -6678,9 +6867,9 @@ final class StartupFold {
+@@ -6734,9 +6916,9 @@
  					writeHanded(struct, index, value);
  				}
  			}
@@ -483,38 +536,47 @@ index ebf234b42..107b1f6a3 100644
  			Struct declared = accessor.struct;
  			HashMap<String, Value> unknown = declared.unknownWrites;
  			if (unknown == null) {
-@@ -6940,26 +7129,39 @@ final class StartupFold {
+@@ -6996,26 +7178,81 @@
  	private final Cell consWritten = new Cell();
  
  	private void hold(Made made, Value value) {
 -		write(made.held, value);
-+		writeMade(made, made.held, value);
- 		if (made.ctx != Ctx.EMPTY) {
+-		if (made.ctx != Ctx.EMPTY) {
 -			write(madeAt(made.site, Ctx.EMPTY, made.kind).held, value);
-+			Made wild = madeAt(made.site, Ctx.EMPTY, made.kind);
-+			writeMade(wild, wild.held, value);
++		if (made.ctx == Ctx.EMPTY) {
++			toPlace(made, 0, value);
++			return;
  		}
++		writeMade(made, made.held, value);
++		toPlace(madeAt(made.site, Ctx.EMPTY, made.kind), 0, value);
  	}
  
  	private void tail(Made made, Value value) {
 -		write(made.tails, value);
-+		writeMade(made, made.tails, value);
- 		if (made.ctx != Ctx.EMPTY) {
- 			Made wild = madeAt(made.site, Ctx.EMPTY, made.kind);
+-		if (made.ctx != Ctx.EMPTY) {
+-			Made wild = madeAt(made.site, Ctx.EMPTY, made.kind);
 -			write(wild.tails, value);
-+			writeMade(wild, wild.tails, value);
- 			write(wild.tails, Value.of(wild));
+-			write(wild.tails, Value.of(wild));
++		if (made.ctx == Ctx.EMPTY) {
++			toPlace(made, 2, value);
++			return;
  		}
++		writeMade(made, made.tails, value);
++		Made wild = madeAt(made.site, Ctx.EMPTY, made.kind);
++		toPlace(wild, 2, value);
++		toPlace(wild, 2, Value.of(wild));
  	}
  
  	private void key(Made made, Value value) {
 -		write(made.keys, value);
-+		writeMade(made, made.keys, value);
- 		if (made.ctx != Ctx.EMPTY) {
+-		if (made.ctx != Ctx.EMPTY) {
 -			write(madeAt(made.site, Ctx.EMPTY, made.kind).keys, value);
-+			Made wild = madeAt(made.site, Ctx.EMPTY, made.kind);
-+			writeMade(wild, wild.keys, value);
++		if (made.ctx == Ctx.EMPTY) {
++			toPlace(made, 1, value);
++			return;
 +		}
++		writeMade(made, made.keys, value);
++		toPlace(madeAt(made.site, Ctx.EMPTY, made.kind), 1, value);
 +	}
 +
 +	/**
@@ -524,12 +586,59 @@ index ebf234b42..107b1f6a3 100644
 +	private void writeMade(Made made, Cell part, Value value) {
 +		if (made.escaped) {
 +			handOut(value);
- 		}
++		}
 +		write(part, value);
++	}
++
++	/**
++	 * A part of the container standing for every container of its place takes what one of
++	 * them is given. What was handed out, or anything, is joined into it only once a walk
++	 * reads the part ({@link #partOf}): joined at once, what every other container of the
++	 * place holds would be handed out with it -- a walk for no receiver in particular
++	 * copying what was handed out would hand out what every other walk copies there.
++	 */
++	private void toPlace(Made place, int part, Value value) {
++		Cell cell = part == 0 ? place.held : part == 1 ? place.keys : place.tails;
++		if (place.escaped) {
++			handOut(value);
+ 		}
++		if (!place.read[part] && value.top) {
++			place.unread[part] = Math.max(place.unread[part], value == Value.TOP ? 2 : 1);
++			if (value.els.length > 0) {
++				write(cell, new Value(value.els, false));
++			}
++			return;
++		}
++		write(cell, value);
++	}
++
++	/**
++	 * What a part of a container made after the start-up holds -- 0 what it holds, 1 its
++	 * keys, 2 what follows a cons --, read by the walk under way.
++	 */
++	private Value partOf(Made made, int part) {
++		Cell cell = part == 0 ? made.held : part == 1 ? made.keys : made.tails;
++		if (made.ctx == Ctx.EMPTY && !made.read[part]) {
++			made.read[part] = true;
++			int unread = made.unread[part];
++			if (unread > 0) {
++				write(cell, unread == 2 ? Value.TOP : Value.ESCAPED);
++			}
++		}
++		return read(cell);
  	}
  
  	/**
-@@ -6987,7 +7189,7 @@ final class StartupFold {
+@@ -7031,7 +7268,7 @@
+ 			case 1 -> key(made, value);
+ 			default -> tail(made, value);
+ 		}
+-		HashMap<Ctx, Made> at = made.ctx == Ctx.EMPTY ? this.mades.get(made.site) : null;
++		LinkedHashMap<Ctx, Made> at = made.ctx == Ctx.EMPTY ? this.mades.get(made.site) : null;
+ 		if (at == null || at.get(Ctx.EMPTY) != made) {
+ 			return;
+ 		}
+@@ -7043,14 +7280,14 @@
  		through[part] = join(through[part], value);
  		for (Made each : List.copyOf(at.values())) {
  			if (each != made) {
@@ -538,7 +647,35 @@ index ebf234b42..107b1f6a3 100644
  			}
  		}
  	}
-@@ -7087,8 +7289,9 @@ final class StartupFold {
+ 
+ 	/** A container made where the walk is, holding what it is made with. */
+ 	private Value madeWith(LispCons site, int kind, Value held, Value tails) {
+-		Made made = madeAt(site, this.current.ctx, kind);
++		Made made = madeAt(site, makingCtx(), kind);
+ 		hold(made, held);
+ 		tail(made, tails);
+ 		return Value.of(made);
+@@ -7058,7 +7295,7 @@
+ 
+ 	/** A list made where the walk is, of these. */
+ 	private Value listOf(LispCons site, Value held) {
+-		Made made = madeAt(site, this.current.ctx, KIND_CONS);
++		Made made = madeAt(site, makingCtx(), KIND_CONS);
+ 		hold(made, held);
+ 		tail(made, join(Value.of(made), NIL));
+ 		return Value.of(made);
+@@ -7114,7 +7351,9 @@
+ 		}
+ 		if (key.top) {
+ 			ref.keysApartTop = Math.max(ref.keysApartTop, key == Value.TOP ? 2 : 1);
+-			return;
++			if (key.els.length == 0) {
++				return;
++			}
+ 		}
+ 		LinkedHashSet<El> apart = ref.keysApart;
+ 		if (apart == null) {
+@@ -7191,14 +7430,15 @@
  			return Value.BOTTOM;
  		}
  		if (container.top) {
@@ -550,7 +687,14 @@ index ebf234b42..107b1f6a3 100644
  		}
  		Value result = read(this.writtenSomewhere);
  		LispVal at = index == null ? null : constant(index);
-@@ -7150,7 +7353,7 @@ final class StartupFold {
+ 		for (El el : container.els) {
+ 			switch (el) {
+-				case Made made -> result = join(result, read(made.held));
++				case Made made -> result = join(result, partOf(made, 0));
+ 				case Ref ref when ref.object instanceof LispArray array -> {
+ 					if (at instanceof LispInteger i && i.value() >= 0 && i.value() < array.data().length) {
+ 						LispVal held = array.data()[(int) i.value()];
+@@ -7254,12 +7494,12 @@
  
  	private Value keysOf(Value table) {
  		if (table.top) {
@@ -559,15 +703,20 @@ index ebf234b42..107b1f6a3 100644
  		}
  		Value result = Value.BOTTOM;
  		for (El el : table.els) {
-@@ -7175,12 +7378,17 @@ final class StartupFold {
+ 			if (el instanceof Made made) {
+-				result = join(result, read(made.keys));
++				result = join(result, partOf(made, 1));
+ 			}
+ 			else if (el instanceof Ref ref && ref.object instanceof LispHashTable frozen) {
+ 				for (LispHashTable.Entry entry : frozen.entries()) {
+@@ -7279,12 +7519,16 @@
  		if (container.isBottom() || value.isBottom()) {
  			return;
  		}
 -		if (container == Value.ESCAPED) {
 +		if (container.handed) {
 +			// a container handed out: what is put in it is handed out with it (an
-+			// instance
-+			// kept apart beside it is no container)
++			// instance kept apart beside it is no container)
  			handOut(value);
  			return;
  		}
@@ -578,7 +727,7 @@ index ebf234b42..107b1f6a3 100644
  			write(this.writtenSomewhere, value);
  			return;
  		}
-@@ -7192,6 +7400,9 @@ final class StartupFold {
+@@ -7296,6 +7540,9 @@
  					// the write of the function filling it: of what the place holds here
  				}
  				case Ref ref when ref.object instanceof LispArray -> {
@@ -588,7 +737,7 @@ index ebf234b42..107b1f6a3 100644
  					if (at instanceof LispInteger i) {
  						write(writtenAt(ref, i.value()), value);
  					}
-@@ -7200,8 +7411,18 @@ final class StartupFold {
+@@ -7304,8 +7551,18 @@
  					}
  					write(written(ref), value);
  				}
@@ -609,7 +758,7 @@ index ebf234b42..107b1f6a3 100644
  				case Imm imm -> {
  				}
  				case Sort sort -> {
-@@ -7220,7 +7441,9 @@ final class StartupFold {
+@@ -7324,12 +7581,14 @@
  			return Value.BOTTOM;
  		}
  		if (container.top) {
@@ -620,7 +769,13 @@ index ebf234b42..107b1f6a3 100644
  		}
  		Value result = Value.BOTTOM;
  		for (El el : container.els) {
-@@ -7254,7 +7477,7 @@ final class StartupFold {
+ 			switch (el) {
+-				case Made made -> result = join(result, read(car ? made.held : made.tails));
++				case Made made -> result = join(result, partOf(made, car ? 0 : 2));
+ 				case Ref ref when ref.object instanceof LispCons cons -> {
+ 					result = join(result, join(valueOf(car ? cons.car() : cons.cdr()), read(this.consWritten)));
+ 					if (ref.escaped) {
+@@ -7358,12 +7617,12 @@
  	/** The rests of a list: the list itself, what follows each of its conses, nil. */
  	private Value tails(Value list) {
  		if (list.top) {
@@ -629,7 +784,13 @@ index ebf234b42..107b1f6a3 100644
  		}
  		Value result = NIL;
  		for (El el : list.els) {
-@@ -7272,12 +7495,13 @@ final class StartupFold {
+ 			if (el instanceof Made made) {
+-				result = join(result, join(Value.of(made), read(made.tails)));
++				result = join(result, join(Value.of(made), partOf(made, 2)));
+ 			}
+ 			else if (el == OTHER_EL) {
+ 				result = join(result, OTHER);
+@@ -7376,12 +7635,13 @@
  	}
  
  	private void writeCons(Value container, boolean car, Value value) {
@@ -644,7 +805,7 @@ index ebf234b42..107b1f6a3 100644
  			write(this.writtenSomewhere, value);
  			return;
  		}
-@@ -7286,6 +7510,9 @@ final class StartupFold {
+@@ -7390,6 +7650,9 @@
  				stored(made, car ? 0 : 2, value);
  			}
  			else if (el instanceof Ref ref && ref.object instanceof LispCons) {
@@ -654,7 +815,7 @@ index ebf234b42..107b1f6a3 100644
  				write(this.consWritten, value);
  			}
  			// no cons: writing a part of it signals, as reading one answers nothing
-@@ -7323,7 +7550,7 @@ final class StartupFold {
+@@ -7427,12 +7690,12 @@
  			return Value.BOTTOM;
  		}
  		if (table.top) {
@@ -663,7 +824,13 @@ index ebf234b42..107b1f6a3 100644
  		}
  		Value result = join(read(this.writtenSomewhere), NIL);
  		for (El el : table.els) {
-@@ -7359,13 +7586,15 @@ final class StartupFold {
+ 			if (el instanceof Made made) {
+-				result = join(result, read(made.held));
++				result = join(result, partOf(made, 0));
+ 			}
+ 			else if (el instanceof Ref ref && ref.object instanceof LispHashTable frozen) {
+ 				Value written = read(written(ref));
+@@ -7463,13 +7726,15 @@
  	}
  
  	private void puthash(Value key, Value table, Value value) {
@@ -680,7 +847,7 @@ index ebf234b42..107b1f6a3 100644
  			write(this.writtenSomewhere, value);
  			return;
  		}
-@@ -7375,6 +7604,12 @@ final class StartupFold {
+@@ -7479,6 +7744,12 @@
  				stored(made, 1, key);
  			}
  			else if (el instanceof Ref ref && ref.object instanceof LispHashTable) {
@@ -691,9 +858,9 @@ index ebf234b42..107b1f6a3 100644
 +				// a key no walk reads stays apart from what was handed out (join): one a
 +				// walk reads (keysOf) is found by it there
  				write(written(ref), value);
- 				write(keys(ref), key);
+ 				putKey(ref, key);
  			}
-@@ -7525,18 +7760,17 @@ final class StartupFold {
+@@ -7629,18 +7900,17 @@
  				note("a place written: " + op);
  				escape(value);
  				for (Value arg : args) {
@@ -721,7 +888,7 @@ index ebf234b42..107b1f6a3 100644
  						// of what was handed out, the place is read where the value
  						// handed out above is known as such
  						write(this.writtenSomewhere, value);
-@@ -7648,11 +7882,12 @@ final class StartupFold {
+@@ -7752,11 +8022,12 @@
  		if (which.unknown) {
  			return Value.TOP;
  		}
@@ -737,7 +904,7 @@ index ebf234b42..107b1f6a3 100644
  		for (El el : object.els) {
  			Struct struct = classOf(el);
  			Integer index = struct == null ? null : which.index.get(struct);
-@@ -7681,10 +7916,7 @@ final class StartupFold {
+@@ -7785,10 +8056,7 @@
  			return BOOL;
  		}
  		Value value = args.get(0);
@@ -749,7 +916,7 @@ index ebf234b42..107b1f6a3 100644
  	}
  
  	private Value testValue(Value value, Function<El, @Nullable Boolean> test,
-@@ -7692,11 +7924,16 @@ final class StartupFold {
+@@ -7796,11 +8064,16 @@
  		if (value.isBottom()) {
  			return Value.BOTTOM;
  		}
@@ -769,7 +936,7 @@ index ebf234b42..107b1f6a3 100644
  		for (El el : value.els) {
  			Boolean passes = test.apply(el);
  			if (passes == null) {
-@@ -7968,12 +8205,22 @@ final class StartupFold {
+@@ -8072,12 +8345,22 @@
  	/** The elements of a value that pass a type test, or that do not. */
  	private Value refine(Value value, LispCons test, boolean passing) {
  		if (value.top) {
@@ -795,7 +962,7 @@ index ebf234b42..107b1f6a3 100644
  		}
  		int kept = 0;
  		El[] out = null;
-@@ -8166,6 +8413,10 @@ final class StartupFold {
+@@ -8270,6 +8553,10 @@
  				if (value.top) {
  					failed = failed == null ? new ArrayList<>() : new ArrayList<>(failed);
  					failed.add(Objects.requireNonNull(test));
@@ -806,22 +973,7 @@ index ebf234b42..107b1f6a3 100644
  				}
  				else {
  					refined = refine(value, Objects.requireNonNull(test), false);
-@@ -8377,10 +8628,10 @@ final class StartupFold {
- 			statistics();
- 		}
- 		return (this.abandoned ? "ABANDONED past its budget, " : "") + this.walks + " walks of " + this.itemCount
--				+ " contexts, " + this.reached.size() + " of " + this.defuns.size() + " functions reached, " + folded
--				+ " of " + this.arms.size() + " tests decided (" + neither + " never returning), " + tails
--				+ " tails cut, " + (this.abandoned ? 0 : deadCalls().size()) + " calls no run makes, " + made
--				+ " structures made after the start-up"
-+				+ " contexts (" + this.joins + " joins), " + this.reached.size() + " of " + this.defuns.size()
-+				+ " functions reached, " + folded + " of " + this.arms.size() + " tests decided (" + neither
-+				+ " never returning), " + tails + " tails cut, " + (this.abandoned ? 0 : deadCalls().size())
-+				+ " calls no run makes, " + made + " structures made after the start-up"
- 				+ (this.filled != null ? ", " + this.filledLate.cardinality() + " objects known before a run makes them"
- 						: "")
- 				+ (this.anythingCalled ? ", a call of anything" : "")
-@@ -8522,10 +8773,10 @@ final class StartupFold {
+@@ -8626,10 +8913,10 @@
  	}
  
  	private String describe(Value value) {
@@ -835,3 +987,129 @@ index ebf234b42..107b1f6a3 100644
  		for (int i = 0; i < value.els.length && i < 12; i++) {
  			out.append(i == 0 ? "" : ", ").append(describe(value.els[i]));
  		}
+--- a/src/test/java/am/ik/rontolisp/eval/StartupImageTest.java
++++ b/src/test/java/am/ik/rontolisp/eval/StartupImageTest.java
+@@ -68,7 +68,9 @@
+ 	// it makes, which hands the array out, of the object the array holds, and of a mark
+ 	// it
+ 	// keeps to itself, each taking an identity hash, and asks whether that object is a
+-	// mark.
++	// mark. It asks the class of an array of a mark it makes; it copies another mark with
++	// a helper it also has copy what that object may be; and it holds one of more
++	// instances of a class than a value keeps apart, or that object.
+ 	private static final String HEAP = """
+ 			import com.sun.net.httpserver.HttpServer;
+ 			import java.net.InetSocketAddress;
+@@ -223,6 +225,38 @@
+ 
+ 			    static final Mark HELD = new Held();
+ 
++			    static final class Typed implements Mark {
++
++			        public String name() {
++			            return typed();
++			        }
++
++			    }
++
++			    static final class Pinned implements Mark {
++
++			        public String name() {
++			            return pinned();
++			        }
++
++			    }
++
++			    static final class Spread implements Mark {
++
++			        public String name() {
++			            return spread();
++			        }
++
++			    }
++
++			    static final Object[] SPREADS = new Object[30];
++
++			    static Object[] firstOf(Object[] from) {
++			        Object[] to = new Object[1];
++			        to[0] = from[0];
++			        return to;
++			    }
++
+ 			    static final Map<String, Integer> COUNTS = new HashMap<>();
+ 
+ 			    static final Map<Object, String> BY_IDENTITY = new HashMap<>();
+@@ -305,6 +339,18 @@
+ 			        return "guarded";
+ 			    }
+ 
++			    static String typed() {
++			        return "typed";
++			    }
++
++			    static String pinned() {
++			        return "pinned";
++			    }
++
++			    static String spread() {
++			        return "spread";
++			    }
++
+ 			    static void longer(StringBuilder out, int length) {
+ 			        if (length > 5) {
+ 			            out.append(joined(INTS[0], failing()));
+@@ -331,6 +377,9 @@
+ 			            PAIRS[i + 1] = i % 4 == 0 ? OPEN : SHUT;
+ 			        }
+ 			        SPARSE.put(1, "one");
++			        for (int i = 0; i < SPREADS.length; i++) {
++			            SPREADS[i] = new Spread();
++			        }
+ 			        SPARSE.put(2, "two");
+ 			        if (args.length > 5) {
+ 			            BUFFER.append(seldom());
+@@ -356,6 +405,20 @@
+ 			            out.append(((Mark) copy[0]).name()).append(copy[0] instanceof Seldom ? "seldom" : "");
+ 			            Object[] lone = { new Object() };
+ 			            out.append(lone).append(lone[0]).append(KEPT);
++			            ArrayList<Object> typedOnes = new ArrayList<>();
++			            typedOnes.add(new Typed());
++			            Object typedArray = typedOnes.toArray();
++			            out.append(typedArray.getClass().getName());
++			            out.append(firstOf(new Object[] { new Pinned() }).length);
++			            try {
++			                out.append(firstOf((Object[]) lone[0]).length);
++			            }
++			            catch (ClassCastException e) {
++			                out.append("no array");
++			            }
++			            Object either = exchange.getRequestURI().getPath().length() > 3
++			                    ? SPREADS[exchange.getRequestURI().getPath().length() % SPREADS.length] : lone[0];
++			            out.append(either == null);
+ 			            if (lone[0] instanceof Mark mark) {
+ 			                out.append(mark.name());
+ 			            }
+@@ -456,7 +519,12 @@
+ 		// identity hash are taken beside one handed out is not handed out with it -- the
+ 		// function writing the text is walked for each object, and the run time's table
+ 		// of identities is keyed by both, its keys read nowhere --, so the mark that
+-		// object may be is none of its class
++		// object may be is none of its class. Nor is it the mark of an array whose class
++		// was asked (what an array may hold is no element of it), the one a helper copies
++		// where another call of it copies what was handed out (what a container of a place
++		// is given joins what another was given only where a walk reads them all), or an
++		// instance of the class of the one a value holds beside it (that class stays
++		// apart beside what was handed out)
+ 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
+ 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
+ 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
+@@ -469,6 +537,9 @@
+ 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.unnamed()|"))
+ 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.joined(int,String)|"))
+ 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.guarded()|"))
++			.noneMatch(form -> form.startsWith("(DEFUN |Heap.typed()|"))
++			.noneMatch(form -> form.startsWith("(DEFUN |Heap.pinned()|"))
++			.noneMatch(form -> form.startsWith("(DEFUN |Heap.spread()|"))
+ 			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"));
+ 		// a text the start-up made is in the image once: the strings beginning with it,
+ 		// and the one that is another and a tail, are made of it; a literal string of

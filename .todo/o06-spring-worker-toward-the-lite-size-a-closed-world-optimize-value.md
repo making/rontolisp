@@ -66,7 +66,9 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    - **Protocol.** One entry opened, the other 30 held: `-Drontolisp.startup-image=true`,
      `-Drontolisp.startup-image.fold.held=FILE` (the names, a line each), `.fold.reached=FILE`
      and `.fold.edges=FILE`; `.fold.why=NAME;NAME` with `.fold.stats=true` prints a
-     function's walks. An entry is stopped when its count is the one with all held. A lever
+     function's walks, `.fold.why-handed=NAME;NAME` where a structure is handed out whole,
+     and the debug summary the joins. An entry is stopped when its count is the one with all
+     held. A lever
      is kept when no module grows (the three Spring Workers, `mvcfn` -- the canary of a fold
      past its budget --, the eight Java Workers, `spring-di`), the served corpus's closed leg
      answers as before (`-Drontolisp.fetch-spec.profiles=spring`, the native binary too), and
@@ -109,29 +111,40 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         the fresh `this` its maker made) so that `use(String)`'s `parseInt` is, then
         `ResourceTable`'s search split so that the part answering where a name is writes no
         array (the `props` half, unmeasured), each lever measured against `mvcfn`'s limit.
-     3. `AttributeMethods.canLoad` (10,920 on 2026-12-17), `AggregatesCollector.
-        doWithAnnotations` (11,041) and `MergedAnnotationFinder.process` (11,043), all held
-        5,398: one cause now, not two (`.kb/startup-image.md`, "What `canLoad`,
-        `doWithAnnotations` and `process` flood through"): the methods of every class
-        object, which three joins with what was handed out hand out whole. The general fix
-        -- every instance kept apart beside what was handed out -- was measured too costly
-        (`.kb/startup-image.md`, "Rejected: every instance joined with what was handed out
-        kept apart beside it": Boot's fold past its budget). What is left to try, measuring
-        Boot's joins first (161.2 M of 200 M as it is): the instances kept apart in the
-        cells of containers and slots alone, a parameter or a variable joining as now (the
-        churn measured was a parameter's: `HashMap.put` 1,169 -> 10,415 walks of its 218
-        contexts); or a class known by its class alone (`AnyOf`) kept apart and nothing
-        else, which costs 116.7 M joins on the hello world (67.8 M as it is) -- with the
-        class object fed to a parameter (the `.kb` list's (c)) then still to stop. The "walked for its function too" plan of `process` is moot:
-        what floods there is the methods, not `computeIfAbsent`'s function.
+     3. `AttributeMethods.canLoad`, `AggregatesCollector.doWithAnnotations` and
+        `MergedAnnotationFinder.process` (10,920, 11,041, 11,043; all held 5,398). Measured
+        2026-12-17 (`.kb/startup-image.md`, "What `canLoad`, `doWithAnnotations` and `process`
+        flood through" and "Measured 2026-12-17, not kept yet"): **the plan's two options both
+        fit Boot's budget (cells and slots apart 168.0 M joins, classes apart 159.4 M; 163.3 M
+        as it is) and neither stops anything**: with the 31 held, `java.lang.Class` and
+        `java.lang.reflect.Method` stay handed out whole under either. What stops `canLoad`
+        (5,449) and `doWithAnnotations` (5,352, all held 5,345) is three levers together:
+        classes apart, the place summary and `ARRAY-ELEMENT-TYPE` a reader
+        (`.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/handed-or.diff`,
+        with a test probe for each). Not kept: `mvcfn` +231 B raw with the three
+        (`ARRAY-ELEMENT-TYPE` alone +666: a u32 copy of `MethodWriter.STACK_SIZE_DELTA` in the
+        data), `rest-controller` +1,685 with the place summary alone (17 `clear()` of
+        collection views); the others shrink (`uploads` -5,963, `hello-session` -1,421, the
+        hello world -959, Boot -957). Next, in order:
+        1. Why `ARRAY-ELEMENT-TYPE` a reader puts `STACK_SIZE_DELTA` in `mvcfn`'s data
+           (`-Drontolisp.wasm.debug-func-sizes`, the modules' data segments compared), and
+           which value passes a limit for `rest-controller`'s `clear()`s; then keep the three
+           where no module grows, and run the served corpus's closed leg
+           (`-Drontolisp.fetch-spec.profiles=spring`).
+        2. The fold's cost: the hello world's joins at full reach 65.8 M -> 111.2 M with the
+           three (classes apart alone 106.8 M) -- a value of classes kept apart churns as it
+           grows; `mvcfn` 75.1 M, Boot 169.7 M of 200 M.
+        3. `process` (11,051 with the three): `main` through `Function.apply(Object)%v` of a
+           closure `main` made (`AnnotationTypeMappings.getCache` -> `computeIfAbsent`), and
+           `createBean` through `invokeAnnotationMethod` -> a JDK proxy's
+           `ObjectFactoryDelegatingInvocationHandler`.
+        4. `Class` stays whole with the 31 held through `%array-of%placed`'s `Class.interfaces`:
+           2,818 frozen arrays of one slot pass what a value keeps and hand out what reached
+           code wrote there -- the frozen containers of one slot want a value of their own.
+        Step 2 is measured again only once these stop.
      4. `StartupImage.Image.fold` keeps an unreached function kept code names whole: a trap
         for its body where the program builds no symbol from a text; measure where it does
         (the Spring Workers call `intern`). Alone today: -1,284 B.
-   - **Behind step 3: a value "handed out, or one of these"**: measured 2026-12-17 and
-     rejected in its general form (step 3 has the numbers and what is left to try). Its
-     diff, every use of `Value.ESCAPED` and `.top` gone through (a value handed out with
-     the instances it keeps apart, `handedJoin`, a container handed out handing out what is
-     put in it): `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/handed-or.diff`.
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the
      same request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`). These
