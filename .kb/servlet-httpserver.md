@@ -1109,7 +1109,11 @@ observed).
     `GET /greeting/Spring` and the JSON `POST /greeting` answered from the public address.
     With a heap table's unread keys kept apart by the fold ([startup-image.md](startup-image.md),
     "Why every iteration of a `LinkedHashMap` answered handed out"): 7,177,494 / 2,443,566,
-    deployed so (2026-12-17, 7,015.09 KiB, gzip 2,422.78 KiB), the same answers.
+    deployed so (2026-12-17, 7,015.09 KiB, gzip 2,422.78 KiB), the same answers. With the
+    boxed constants once and the local copies absorbed
+    ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A boxed constant
+    once"): 7,159,013 / 2,444,695 by `mvn package` on integration 4f042c60f, deployed so
+    (2026-12-17, wrangler 4.173.1: 6,997.09 KiB, gzip 2,422.59 KiB), the same answers.
   - **Start**: the Worker's first request under node 24 505-521 ms (without its image
     2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
     0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`

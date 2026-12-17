@@ -778,8 +778,12 @@ budget's unit.
   hands it out, then its element's text and identity and those of a mark the program keeps
   to itself are taken). Deployed so (2026-12-17, `mvn package` of each pom, wrangler
   4.173.1): `rest-controller` 2,889.51 KiB / gzip 1,044.88, `hello-mvcfn-spring` 2,406.28 /
-  878.54; `/` 200 and `/nope` 404 from the public addresses. The tables `%java-monitor` and
-  `%java-record-array` keep are keyed the same way.
+  878.54; `/` 200 and `/nope` 404 from the public addresses. With the boxed constants once
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A boxed constant
+  once"; `mvn package` on integration 4f042c60f): `rest-controller` 2,941,070 / 1,054,210,
+  `hello-mvcfn-spring` 2,448,268 / 887,611, deployed so (2026-12-17, wrangler 4.173.1:
+  2,877.99 KiB / gzip 1,045.79, 2,396.73 / 878.14; the same answers). The tables
+  `%java-monitor` and `%java-record-array` keep are keyed the same way.
 - **What `canLoad`, `doWithAnnotations` and `process` flood through** (2026-12-17, the
   hello world with `supportsEvent` stopped: 10,920, 11,041 and 11,043 functions opened alone,
   5,398 all held). Each reaches `main` and `createBean` through `Method.invoked` of a method
