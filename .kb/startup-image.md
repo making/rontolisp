@@ -681,7 +681,10 @@ budget's unit.
   to `HashSet.isEmpty()` of every set, the heap's included (a count is a number; a write through
   a receiver known by its class is a write to every instance of the class). What would cut it is
   a fact of another kind: what a heap container holds exactly while no reached code writes THAT
-  container -- its count, a lookup by a known key.
+  container -- its count, a lookup by a known key. **Overturned for the floods (2026-12-18)**:
+  at full reach a raised limit hides behind the other floods, but with the 31 held
+  `BODY_BUDGET` 65,536 -> 131,072 alone stops `process` (11,051 -> 5,788) -- the wild walk
+  past a function's walks ("What floods is the walk past a function's walks", below).
 - `java.beans`, `CachedIntrospectionResults`, `PropertyEditorRegistrySupport`, the property
   editors and `BeanWrapperImpl` (62 of 68, 16 of 16, 22 of 31, 115 of 123, 26 of 28 functions
   reached) are bean creation's.
@@ -874,6 +877,50 @@ budget's unit.
   `StandardRepeatableContainers.getRepeatedAnnotationsMethod` for a class handed out (2
   `computeIfAbsent` each): `java.lang.Class` is handed out whole through `Class.interfaces`
   with all 31 held (`.fold.why-handed`).
+- **What floods is the walk past a function's walks, not `Class` whole** (2026-12-18, the hello
+  world on e4d29a7e4, the other 30 held; all held 5,345 / 9.3 M joins, `process` opened 11,051 /
+  67.3 M, full reach 12,883 / 111.2 M). A function walked for more things than its cap
+  (`max(64, 65,536 / its size)`) walks an instance past it for its class and anything else in
+  its wild walk -- the one the calls handing it what was handed out share --, where a container
+  meets what was handed out and is handed out with what it holds. The hub is
+  `RONTOLISP::%JAVA-ARRAYCOPY` (cap 461, 8,296 calls past it with `process` opened): its cap
+  alone doubled, `process` 5,784; `BODY_BUDGET` x2 5,788; `CONTEXTS` 512 or `ALL_CONTEXTS`
+  4,000,000 alone 11,048 and 11,051.
+  - **Measured, not kept: the containers past a function's walks walked apart** (`overflow`: a
+    made container or one of the heap -- not a function, not an immediate -- in a walk of their
+    own; the diff, with the `StartupImageTest` case failing without it:
+    `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/overflow-walk.diff`).
+    All held 5,343, `process` 5,687 (22.9 M joins), `canLoad` 5,447, `doWithAnnotations` 5,350,
+    the four of steps 1 and 3 opened together 5,699 -- every flood of `.todo/o06` step 3
+    stopped --, but full reach 12,883 either way: the constructor tables flood together
+    (`%jdk-methods` and `%class-constructor%placed%make` opened, the other 29 held: 12,529;
+    alone 6,810 and 5,400, as without it). The Workers (`SOURCE_DATE_EPOCH` set, the CLI's
+    Worker build, raw / gzip -9): the hello world 2,419,231 / 876,838 and `rest-controller`
+    2,930,516 / 1,055,543 the same bytes, `mvcfn` 2,520,984 / 913,872 -> 2,521,024 / 913,698:
+    four arms the base traps are kept (two `%java-null-unbox` of `DefaultLifecycleProcessor`'s
+    `LifecycleGroup.new` phase, a `%java-npe` of a `BeanExpressionContext`, a
+    `%java-no-receiver` of `HandedAttributesServerRequestWrapper.attribute(String)`): a module
+    grows. The Java Workers, `spring-di` and Boot unmeasured. Every key past the cap so
+    (immediates and functions too): full reach 12,850 (110.0 M joins), the hello world -1,500 /
+    -194 B, `mvcfn` +69 B (`AbstractRefreshableWebApplicationContext.getResourceByPath(String)`
+    reached for the two `XmlWebApplicationContext`s `FrameworkServlet` makes). **Neither growth
+    is explained**: a walk with less handed out finding more is either the base's trap unsound
+    there or the limits moving.
+  - `Class` whole was not it: with `java.lang.Class` and `Method` never handed out whole (a
+    measurement build, unsound), `process` 11,105.
+  - Measured, not kept (all held / `process`): the heap's vectors one slot of a class holds past
+    what a value keeps as one container (`Class.interfaces` 2,273,
+    `ConcurrentReferenceHashMap$Segment.references` 352; written into each, each into it;
+    `vectors-as-one.diff` beside the other) 5,256 / 11,063, full reach 12,889 -- the heap maps'
+    lookups answer what they hold (162 walks of `Segment.getReference`, `findInChain` and the
+    like answering handed out, then none), and `Class` is whole through `ArrayList.toArray()`'s
+    container standing for its place, met with what was handed out in `%equals`'s wild walk.
+    With it, kept apart beside what was handed out: instances 5,107 / 10,962 (full reach past
+    the budget), the places of containers too 5,107 / 10,956 (42.2 M joins all held), functions
+    too 5,107 / 10,969, and nil walked apart per caller 5,072 / 10,965; a callee walked apart for
+    each set of parameters handed what was handed out 5,091 / 11,060 (full reach 12,844, 139.3 M
+    joins). Alone, receivers naming an instance 3: 5,382 / 11,095. None moves `process`: its
+    flood is the wild walks, not a join.
 - **A class object a run makes later is known before** (2026-12-12). A Java program of 64
   class objects or more makes each where it first asks (`JavaLowering.lazyObjects`:
   `%class-object`, `Class.made`), all by one place of the code, so the walk held one made

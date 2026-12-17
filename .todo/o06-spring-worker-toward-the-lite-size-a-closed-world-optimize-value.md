@@ -64,9 +64,11 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    2026-12-17 12,890 of 16,012, the 31 held leave 5,398, and four flood (`supportsEvent`
    stopped, `%class-constructor%placed%make` 5,453 opened alone); with classes kept apart
    (step 3) 12,883, the 31 held 5,345, one floods (`process` 11,051), `%jdk-methods` opened
-   alone 6,810 (its tables, step 2) and `%class-constructor%placed%make` 5,400. The bound (-41% raw, -40%
-   gzip) needs all of them stopped and then the rule
-   that keeps an unreached function kept code names whole changed (step 4). **Decided
+   alone 6,810 (its tables, step 2) and `%class-constructor%placed%make` 5,400; on 2026-12-18,
+   with the containers past a function's walks walked apart (step 3, not kept), none of step
+   3 floods and the two of step 2 flood together (12,529), full reach 12,883. The bound (-41%
+   raw, -40% gzip) needs all of them stopped and then the rule that keeps an unreached
+   function kept code names whole changed (step 4). **Decided
    2026-12-11: the fold is made more exact; reflection is not closed over what the start-up
    asked, and no contract changes** (Spring reflects on new classes in a request).
    - **Protocol.** One entry opened, the other 30 held: `-Drontolisp.startup-image=true`,
@@ -103,8 +105,14 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         does not hold, so `newFactory` is walked with any name: those 7 constructors, +55),
         and the use numbers `Constructor.linedAll` parses out of `%class-members%placed`'s
         text for them (+1,374). At full reach both are walked for `any java.lang.Class`
-        from step 3's floods: **this step moves no module before step 3** -- take step 3
-        first, then measure this again. The evaluation the plan named was built and measured
+        from step 3's floods: **this step moves no module before step 3**. Re-measured
+        2026-12-18 with step 3's floods stopped (the overflow walk of step 3, the other 29
+        held): the two opened together 12,529 -- the one flood left --, alone 6,810 and 5,400
+        as before; together they reach `HelloMvcfn.main()` through `LogFactoryImpl.newInstance`
+        -> `Method.invoked` (`LogFactory.newStandardFactory` -> `Constructor.made`), and
+        `%jdk-methods`' own tables 2,205 (through `Constructor.jdkAll`'s closures). Take it
+        with step 3's lever: a module moves only when both are in. The evaluation the plan
+        named was built and measured
         (`.kb/startup-image.md`, "Measured, not kept: a call of constants evaluated where
         the program is compiled"; `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/evaluated-calls.diff`):
         it decides the member lines, their fields and `owned(module)`, not
@@ -123,27 +131,29 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         and `ARRAY-ELEMENT-TYPE` a reader, kept together (`.kb/startup-image.md`, "What is kept
         apart beside what was handed out": the two growths of a lever alone explained, one of
         them the shaker's -- `.kb/optimize-dead-code-elimination.md`, "A constant `ref.i31`
-        boxes at once is no citation"). Next, in order:
-        1. `process` (11,051): one path (`.kb/startup-image.md`, "What `process` floods
-           through, with the three"): `invokeAnnotationMethod` walked for a `Method` handed out
-           -> `Method.invoked` -> every invoker of the `Method`s handed out; held by hand
-           5,702. The `Method`s are handed out where a heap `ConcurrentReferenceHashMap`
-           segment's `findInChain` joins them, as its key, with a key handed out: the
-           `declaredAnnotationCache` that `AnnotationsScanner.getDeclaredAnnotations` asks of
-           an element handed out (and of the `Method`s) -- a class object, as `java.lang.Class`
-           is handed out whole (3), is the likely element, unmeasured. So 3 first, then this
-           measured again. Else the lever is in the join: a
-           callee walked apart for the calls handing it what was handed out, so the known
-           instances of the others stay apart -- measured against Boot's budget.
-        2. The fold's cost (2026-12-17, the three kept): joins at full reach the hello world
+        boxes at once is no citation"). **`process` (11,051) stops with the containers past a
+        function's walks walked apart from its wild walk** (measured 2026-12-18,
+        `.kb/startup-image.md`, "What floods is the walk past a function's walks": 5,687, the
+        four of steps 1 and 3 opened together 5,699; the hub `%java-arraycopy`), not kept:
+        `mvcfn` +40 B raw (-174 gzip), four arms the base traps kept; the hello world and
+        `rest-controller` the same bytes. The plan's premise was wrong twice: `Class` whole is
+        not what floods `process` (never whole, a measurement build: 11,105), and the frozen
+        containers of one slot as one container stop nothing (5,256 all held, `Class` whole by
+        another path, `vectors-as-one.diff`); no join kept apart moves it either (instances,
+        places, functions, parameters, callers: the same section). Next, in order:
+        1. Land the overflow walk (`.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/overflow-walk.diff`,
+           its `StartupImageTest` case failing without it): find why `mvcfn` keeps the four
+           arms (diff the two `--dump-ir`: two `%java-null-unbox` of `DefaultLifecycleProcessor`'s
+           `LifecycleGroup.new` phase, a `%java-npe` of a `BeanExpressionContext`, a
+           `%java-no-receiver` of `HandedAttributesServerRequestWrapper.attribute(String)`) --
+           the base's trap unsound there (then it lands as a fix) or a limit moving (then
+           make it not); then measure the eight Java Workers, `spring-di`, Boot's joins and the
+           served corpus's closed legs (the spring profile, the native binary too).
+        2. Then step 2, together with it.
+        3. The fold's cost (2026-12-17, the three kept): joins at full reach the hello world
            65.8 M -> 111.2 M, `rest-controller` 53.0 M -> 133.0 M, `mvcfn` 60.3 M -> 75.1 M,
-           Boot 163.3 M -> 169.7 M of 200 M -- a value of classes kept apart churns as it
-           grows; the next lever is measured against what is left.
-        3. `Class` stays whole with the 31 held through `%array-of%placed`'s `Class.interfaces`:
-           2,818 frozen arrays of one slot pass what a value keeps and hand out what reached
-           code wrote there -- the frozen containers of one slot want a value of their own
-           (rejected 2026-12-12 before classes were kept apart: measure it again with them).
-        Step 2 is measured again only once these stop.
+           Boot 163.3 M -> 169.7 M of 200 M; with the overflow walk 112.0 M, 132.7 M, 77.5 M,
+           Boot unmeasured.
      4. `StartupImage.Image.fold` keeps an unreached function kept code names whole: a trap
         for its body where the program builds no symbol from a text; measure where it does
         (the Spring Workers call `intern`). Alone today: -1,284 B.
