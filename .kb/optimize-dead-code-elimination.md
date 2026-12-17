@@ -940,44 +940,78 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
   an unread host-cell hook export is dropped by the shake; merging it would count bytes
   already free and its `ref.func`s could keep it alive. `WasmTreeShaker.reachableBodies`
   has an overload taking `hostCellHooks`; the compiler passes the same list.
-- Limits: `MIN_SAVING` 8 B; `MAX_PARAMS` 1,000; one round; a table section declines the
-  pass (no table is emitted). Costs count stub bytes (`sizeU(shared)`), or calls times
-  pushed `ref.func` bytes plus any growth of the call's index operand, and the
-  declarative segment each newly named callee adds (`1 + sizeU(callee)`, 4 B header for
-  the first): without the segment, a module of 7-byte forwarders grew 14 B
+- **The outliner's runs are charged, and a group must count 64 B**: the outliner runs
+  after the shake over the bodies the merge replaces, so the runs it would share across
+  them are bytes this pass does not win; its later rounds share the calls of the
+  functions it made over the same bodies. `WasmOutliner.savingByFunction(module, only)`
+  runs the outliner's window selection over the candidate bodies alone and gives each
+  function its share of a run's saving; a group is charged twice the sum over its paying
+  members. `MIN_SAVING` is 64 B (was 8): below it the passes after the merge (the index
+  order's operands, the outliner's greedy runs) can turn a counted saving into a loss --
+  a group counted at 41 B made `hello-config/Greeting.java` 12 B larger than unmerged
+  (242,958 -> 242,970); at 64 B it stays 242,958, and `Uploads.java` returns to its
+  unmerged 254,107 from 254,121.
+- Limits: `MAX_PARAMS` 1,000; one round; a table section declines the pass (no table is
+  emitted). Costs count stub bytes (`sizeU(shared)`), or calls times pushed `ref.func`
+  bytes plus any growth of the call's index operand, the declarative segment each newly
+  named callee adds (`1 + sizeU(callee)`, 4 B header for the first), and the outliner's
+  share above: without the segment, a module of 7-byte forwarders grew 14 B
   (`wit/shapes/Shapes.java`), and charging it declines both of its plans (back to
   109,158 B).
 - Group counts on the 2026-12-17 integration (raw modules, all defined functions; groups
   with no mixed callee signatures in parentheses): rest-controller `Application` 532
   groups / 2,549 functions / 61,314 body B (491 / 2,061 / 55,398), hello-mvcfn-spring 449
-  / 1,962 / 43,895 (416 / 1,561 / 39,173). On `Application` the pass accepted 268 plans
-  (1,912 members: 1,608 dropped, 304 stubbed) and declared 1,999 functions.
-- Measured 2026-12-17 (CLI Worker, raw / gzip -9, the 23cecfe9a tree): rest-controller
-  `Application` 2,941,070 / 1,054,218 -> 2,927,239 / 1,057,085 (-13,831 raw, +2,867
-  gzip), `WebMvcApplication` 2,397,488 / 843,329 -> 2,387,746 / 847,111 (-9,742,
-  +3,782), hello-mvcfn-spring 2,448,269 / 887,626 -> 2,440,744 / 889,367 (-7,525,
-  +1,741), spring-proxies 4,629,298 / 1,131,340 -> 4,619,556 / 1,134,831 (-9,742,
-  +3,491), spring-di at size 1,799,875 / 838,842 -> 1,788,572 / 841,670 (-11,303,
-  +2,828), its component 1,810,590 / 844,711 -> 1,799,360 / 846,923 (-11,230, +2,212);
-  the spring-boot-webmvc Worker (`mvn package`, 2026-12-17) 7,158,931 / 2,444,686 ->
-  7,081,148 / 2,452,317 (-77,783 raw, +7,631 gzip);
-  the default level is byte-identical. The Java examples at size: 21 smaller, 9 the
-  same, 1 larger -- `cloudflare-workers/hello-blobstore/Uploads.java` 254,107 -> 254,121
-  (+14 raw, +205 gzip) -- because the outliner had been sharing runs inside the two
-  near-identical member bodies the merge replaces (the pass saved 666 B at the shake,
-  the outliner then saved 678 B less); the raw total -34,696, gzip +10,666. The ci-spec
-  corpus at size: wasi 5,646,658 / 1,596,266 -> 5,641,261 / 1,596,710 (-5,397, +444),
-  nowasi 7,366,161 / 1,533,753 -> 7,360,741 / 1,535,547 (-5,420, +1,794); its default
-  modules differ only in the embedded version string of the jar rebuilt for the
-  measurement. `size-report`'s 39 rows: 22 smaller, 17 the same, 0 larger (raw -26,031,
-  gzip +7,686). The raw win is smaller than the pass's own estimate (49 KB on
-  `Application`, whose 268 plans dropped 1,608 members and stubbed 304): the index of
-  an appended shared body is a three-byte LEB before the index order, the cost counts
-  neither that nor the calls' operand growth, and the outliner overlap is not priced;
-  the gzip loss is the repetition lost by the pushed `ref.func`s and the shared bodies.
-- Pins: `WasmCalleeParamsTest` (a `call` group and a `return_call` group: stub, pushes,
-  declarative segment, validate, wasmtime answer, and shake/index-order round trips),
-  `WasmTreeShakerCorpusTest` (the corpus at size validates, no module grows).
+  / 1,962 / 43,895 (416 / 1,561 / 39,173). Uncharged, `Application` accepted 268 plans
+  (1,912 members: 1,608 dropped, 304 stubbed) and declared 1,999 functions; with the
+  outliner priced and the 64 B floor it accepts fewer and the module is 2,931,796 B.
+- Measured 2026-12-17 (CLI, raw / gzip -9 -n; unmerged -> priced; the uncharged merge in
+  parentheses where it differs): rest-controller `Application` 2,941,070 / 1,054,206 ->
+  2,931,796 / 1,055,822 (uncharged 2,927,239 / 1,057,067), `WebMvcApplication` 2,397,488
+  / 843,317 -> 2,392,285 / 843,565 (uncharged 2,387,746 / 847,099), hello-mvcfn-spring
+  2,448,269 / 887,614 -> 2,443,264 / 888,281 (uncharged 2,440,745 / 889,365), mvcfn-spring
+  2,527,617 / 914,047 -> 2,522,355 / 913,746 (uncharged 2,518,876 / 915,855),
+  spring-proxies 4,629,298 / 1,131,328 -> 4,624,095 / 1,131,519 (uncharged 4,619,556 /
+  1,134,819), spring-di at size 1,799,875 / 838,830 -> 1,793,076 / 839,856 (uncharged
+  1,788,572 / 841,658), its component 1,810,590 / 844,699 -> 1,803,793 / 844,762
+  (uncharged 1,799,360 / 846,911), the lite Worker 303,526 / 117,423 unchanged, the
+  spring-boot-webmvc Worker (`mvn package`) 7,158,931 / 2,444,686 -> 7,097,922 /
+  2,445,374 (uncharged 7,081,148 / 2,452,280); the default level is unchanged. The Java
+  examples at size: priced 17 smaller, 14 the same, 0 larger (raw -21,267, gzip +2,796),
+  uncharged 21 smaller, 9 the same, 1 larger (`Uploads.java` 254,107 -> 254,121, raw
+  -34,696, gzip +13,926). The ci-spec corpus at size: wasi 5,646,637 / 1,593,714 ->
+  5,644,228 / 1,593,599, nowasi 7,366,127 / 1,532,614 -> 7,363,564 / 1,531,639 (uncharged
+  wasi -5,397, nowasi -5,420); default modules differ only in the embedded build
+  timestamp; wasmtime output identical. `size-report`'s 39 rows: priced 15 smaller, 24 the
+  same, 0 larger (raw -6,542, gzip +1,454); uncharged 22 smaller, 17 the same, 0 larger
+  (raw -26,035, gzip +7,921). The raw win is smaller than the pass's own estimate: the
+  index of an appended shared body is a three-byte LEB before the index order, the cost
+  counts neither that nor the calls' operand growth, the outliner's later rounds and
+  greedy choices move, and the floor declines marginal groups. The gzip loss is the
+  repetition the shared bodies no longer carry: on `Application` the code section is
+  10,705 B smaller raw and its own gzip 498 B smaller, while the declarative element
+  segment adds 1,210 raw / 828 gzip and the file's gzip grows 1,616 B; gzip is not the
+  minimized number.
+- First-request `call_ref` counts (node 24.22.3, `--emit-js-glue`, GET `/`, counters added
+  by instrumentation): 207 merged bodies in `Application` (423 static
+  `call_ref`/`return_call_ref` sites) execute 19,424 instructions in 9,427 shared-body
+  invocations, 49 bodies called (top 2,802 `Reflective$Plain.toString`, 1,674
+  `Hashtable.forEach`, 1,211 `TypeMappedAnnotations.get`, 632, 619, 542, 357, 305, 255,
+  208); hello-mvcfn-spring 343 bodies / 280 sites expose 559 instructions in 348
+  invocations, 32 bodies called (top 78 `HashMap.containsKey`, 66 `Hashtable.get`, 39
+  `Properties.forEach`). None reaches 10,000 in the first request; no group is unmerged
+  on call count.
+- Served corpus closed lane (`FetchSpecE2eTest#javaHttpServer
+  -Drontolisp.fetch-spec.profiles=spring`, 2026-12-17, uncharged merge): 1,280 tests, 0
+  failures, 0 errors, 26 skipped (16 native legs without a linux-x86_64 precompile shim,
+  3 closed legs kept as size where host-timer/sockets keep the scheduler, 2 no-wasi
+  filesystem, 2 WIT-native, 1 keyvalue, 1 serve file, 1 blobstore). Reactor and closed
+  legs ran on node v24.22.3 (the closed Workers carry `call_ref`/`return_call_ref` and
+  the declarative element segment); component legs ran on wasmtime 51.0.0.
+- Pins: `WasmCalleeParamsTest` (a `call` group and a `return_call` group whose bodies
+  write a local each step so the outliner cannot share them: stub, pushes, declarative
+  segment, validate, wasmtime answer, shake/index-order round trips; and shareable bodies
+  stay apart with `WasmOutliner.savingByFunction` positive), `WasmTreeShakerCorpusTest`
+  (the corpus at size validates, no module grows).
 
 ### Code no path reaches, and blocks no branch names (every level)
 `am.ik.wasm.WasmUntargetedBlocks.unwrap`, the last step of `WasmLispCompiler.shakeCore` at
