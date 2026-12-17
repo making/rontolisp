@@ -782,7 +782,11 @@ budget's unit.
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A boxed constant
   once"; `mvn package` on integration 4f042c60f): `rest-controller` 2,941,070 / 1,054,210,
   `hello-mvcfn-spring` 2,448,268 / 887,611, deployed so (2026-12-17, wrangler 4.173.1:
-  2,877.99 KiB / gzip 1,045.79, 2,396.73 / 878.14; the same answers). The tables
+  2,877.99 KiB / gzip 1,045.79, 2,396.73 / 878.14; the same answers). With the callee merge, a
+  boxed constant no citation and classes kept apart (below; `mvn package` on integration
+  8c05e5e98): `rest-controller` 2,930,516 / 1,055,543 (gzip +1,333), `hello-mvcfn-spring`
+  2,419,231 / 876,838, deployed so (2026-12-17, wrangler 4.173.1: 2,867.58 KiB / gzip
+  1,045.98, 2,368.26 / 870.27; the same answers). The tables
   `%java-monitor` and `%java-record-array` keep are keyed the same way.
 - **What `canLoad`, `doWithAnnotations` and `process` flood through** (2026-12-17, the
   hello world with `supportsEvent` stopped: 10,920, 11,041 and 11,043 functions opened alone,
@@ -801,40 +805,75 @@ budget's unit.
     caller and `any Method` from another.
   - `HelloMvcfn`'s own class object fed to a parameter holding what was handed out
     (`DisposableBeanAdapter.inferDestroyMethodsIfNecessary`): not with all 31 held.
-- **Measured 2026-12-17, not kept yet: classes kept apart beside what was handed out, the place
-  summary, `array-element-type` a reader** (the three together:
-  `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/handed-or.diff`).
-  - Classes kept apart: a value "handed out, or any instance of these classes" (`AnyOf`; an
-    instance known apart is handed out as before; a container handed out hands out what is put
-    in it). The place summary: a walk for no receiver in particular (`Ctx.EMPTY`) makes one
-    more container of its place (`Ctx.WILD`), not the container standing for every container
-    of it, and that one takes what was handed out only once a walk reads the part (`toPlace`,
-    `partOf`): a summary no walk reads hands nothing out. `ARRAY-ELEMENT-TYPE`: what was handed
-    out, its array not handed out (748 calls in the hello world).
-  - Together, the hello world (31 held 5,345): `canLoad` 5,449, `doWithAnnotations` 5,352,
+- **What is kept apart beside what was handed out** (kept 2026-12-17 with the place summary and
+  `ARRAY-ELEMENT-TYPE` a reader: the three together stop `canLoad` and `doWithAnnotations`, any
+  two of them neither).
+  - Classes kept apart: a value is "handed out, or any instance of these classes"
+    (`Value.handedOr`: an `AnyOf` of a class none of whose instances was handed out). An
+    instance known apart is handed out as before (rejected below). Rules it rests on, each a
+    trap: a container handed out hands out what is put in it from then on (`writeMade`,
+    `writeElement`, `puthash`, a heap cons), as code the walk does not see must still find what
+    a join no longer hands out; an element, a part, a call of a value handed out is what was
+    handed out alone (an instance kept apart beside it is no container, no list, no function);
+    `owned`, `refine` and `testValue` take the instances kept apart one by one.
+  - The place summary: a walk for no receiver in particular (`Ctx.EMPTY`) makes one more
+    container of its place (`Ctx.WILD`), not the one standing for every container of it, and
+    that one takes what was handed out or anything only once a walk reads the part (`toPlace`,
+    `partOf`): a summary no walk reads hands nothing out.
+  - `ARRAY-ELEMENT-TYPE`: what was handed out, its array not handed out (748 calls in the
+    hello world).
+  - The hello world, the 31 held 5,345: `canLoad` 5,449, `doWithAnnotations` 5,352 (stopped),
     `process` 11,051 (`main` through `Function.apply(Object)%v` of a closure `main` made,
     `AnnotationTypeMappings.getCache` -> `computeIfAbsent`; `createBean` through
     `invokeAnnotationMethod` -> a JDK proxy's `ObjectFactoryDelegatingInvocationHandler`).
-    Any two of the three stop neither (without `ARRAY-ELEMENT-TYPE` 10,891 and 11,040).
-  - Joins: the hello world at full reach 65.8 M -> 111.2 M (classes apart alone 106.8 M, the
-    place summary alone 65.6 M), `mvcfn` 60.3 M -> 75.1 M, Spring Boot 163.3 M -> 169.7 M of
-    200 M (classes apart alone 159.4 M).
-  - Modules (`SOURCE_DATE_EPOCH` set, raw / gzip -9), the three: the hello world -959 / +81,
-    `rest-controller` -393 / -186, `hello-session` -1,421 / -572, `uploads` -5,963 / -1,852,
-    Boot -957 / +567, the other Java Workers and `spring-di` the same bytes -- and `mvcfn`
-    +231 / -30. The place summary alone: `uploads` -3,133 / -962, `hello-session` -1,421 /
-    -572, `mvcfn` -6 / +5, `rest-controller` +1,685 / +91 (17 functions more: the `clear()`
-    of collection views a consumer walked with anything dispatches to -- which values pass a
-    limit moves, as in "Keeping more objects apart" below). `ARRAY-ELEMENT-TYPE` alone:
-    `mvcfn` +666 raw; the fold drops three `RecordComponent` functions and adds seven traps,
-    and the module's data gains a u32 copy of `MethodWriter.STACK_SIZE_DELTA` (808 B; the
-    image holds it as bytes either way): why, unfound.
+    Without `ARRAY-ELEMENT-TYPE` 10,891 and 11,040.
+  - Joins at full reach: the hello world 65.8 M -> 111.2 M (classes apart alone 106.8 M, the
+    place summary alone 65.6 M), `rest-controller` 53.0 M -> 133.0 M, `mvcfn` 60.3 M -> 75.1 M,
+    Spring Boot 163.3 M -> 169.7 M of 200 M (classes apart alone 159.4 M).
+  - Modules (`SOURCE_DATE_EPOCH` set, raw / gzip -9, on the tree with a boxed constant no
+    citation): the hello world 2,424,367 / 876,487 -> 2,423,365 / 876,245, `rest-controller`
+    2,940,060 / 1,054,052 -> 2,939,790 / 1,053,998, `mvcfn` 2,526,826 / 913,805 -> 2,526,246 /
+    913,705, Spring Boot 7,157,037 / 2,442,909 -> 7,156,079 / 2,443,725 (gzip +816),
+    `hello-session` 291,938 / 113,641 -> 290,517 / 113,069, `uploads` 362,845 / 141,167 ->
+    356,882 / 139,315; the other Java Workers and `spring-di` the same bytes. The hello world's
+    first request against the tree before both (node 24, five fresh processes each, in turn):
+    process CPU 0.41-0.48 -> 0.43-0.51 s, `GET /` 112-184 -> 112-132 ms, the spread of either.
+  - **Two growths of a lever alone, found**: `ARRAY-ELEMENT-TYPE` alone grew `mvcfn` 666 B --
+    the shaker counted a boxed fixnum as a citation of a dead literal
+    ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A constant
+    `ref.i31` boxes at once is no citation"); since, -108 B. The place summary alone grew
+    `rest-controller` 1,685 B, 17 `clear()`s: one more `Consumer$$Lambda` instance made a value
+    of them in `ImmutableCollections.ListN.get(int)` pass what a value keeps, widened to the
+    class, and joined with what was handed out it handed the class out whole
+    (`.fold.why-handed`), so the walk of `Consumer.accept(Object)%v` for what was handed out
+    called every consumer with what was handed out -- `DefaultListableBeanFactory.
+    destroySingletons()`'s `Set::clear` among them, then `Set.clear()%v`. Classes kept apart
+    keep that class beside what was handed out: the three go in together.
   - Rejected forms: every instance kept apart one by one (390,532 -> 1,045,492 walks, the
     fold's time twice; Spring Boot past its budget, its image declined, the Worker 7,178,073 ->
     7,478,740 B); kept apart in the cells of containers and slots only, a parameter or a
     variable joining as before (Boot 168.0 M joins): `Class` and `Method` stay whole with the
     31 held, like the classes alone without the place summary (`Method` through
     `%java-arraycopy`'s place, written while handed out).
+  - Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`typed`, `pinned`,
+    `spread`, each failing without its lever).
+- **What `process` floods through, with the three** (2026-12-17, the hello world, the other 30
+  held: `process` opened 11,051, all held 5,345). One path: held by hand as well,
+  `AnnotationUtils.invokeAnnotationMethod` leaves 5,702 and `Method.invoked` 5,719, `main` and
+  `createBean` unreached either way (the `computeIfAbsent` and JDK-proxy paths named before are
+  past it). `invokeAnnotationMethod` is walked for what was handed out as its `Method`
+  (`.fold.why`), so `Method.invoked` reads every handed-out `Method`'s `found` and calls each
+  invoker of `%class-members%placed%rest`. The `Method`s are handed out one by one
+  (`.fold.why-handed`) where a heap `ConcurrentReferenceHashMap$Segment`'s `findInChain(..)`
+  joins them, as its key, with a key handed out (some 2,700 calls from `doTask` and
+  `getReference` of heap segments; the keys come through `Map.get(Object)%v`, `put` and
+  `computeIfAbsent`): an instance known apart joined with what was handed out is handed out.
+  The keys handed out are `AnnotationsScanner.getDeclaredAnnotations(AnnotatedElement,boolean)`'s,
+  walked for an element handed out (41 `get` and 41 `put` of the heap `declaredAnnotationCache`,
+  which the `Method`s are asked of too), and `AttributeMethods.forAnnotationType` and
+  `StandardRepeatableContainers.getRepeatedAnnotationsMethod` for a class handed out (2
+  `computeIfAbsent` each): `java.lang.Class` is handed out whole through `Class.interfaces`
+  with all 31 held (`.fold.why-handed`).
 - **A class object a run makes later is known before** (2026-12-12). A Java program of 64
   class objects or more makes each where it first asks (`JavaLowering.lazyObjects`:
   `%class-object`, `Class.made`), all by one place of the code, so the walk held one made

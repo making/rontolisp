@@ -740,7 +740,11 @@ public final class WasmSections {
 			case 0x23, 0x24 -> recordGlobalRef(buf, p, refs);
 			case 0x41 -> { // i32.const: also a candidate linear-memory address
 				int value = readS(buf, p);
-				if (i32Constants != null) {
+				// but not one boxed at once (ref.i31): a value, a fixnum or an id; no
+				// emitter boxes an address it reads through, and counted, one only
+				// pinned a dead range it happened to land in
+				boolean boxed = p[0] + 1 < buf.length && (buf[p[0]] & 0xff) == 0xFB && buf[p[0] + 1] == 0x1C;
+				if (i32Constants != null && !boxed) {
 					i32Constants.add(value);
 				}
 			}

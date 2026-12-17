@@ -52,13 +52,19 @@ this one, not the hello world: 1 and 2 below are what the goal needs.
 1,149,237; `mvcfn` 2,745,743 / 999,477; `spring-di` at `size` 1,829,846 / 849,576. The deployed
 Workers (`mvn package`, o30): 2,671,625 and 3,192,852.
 
+**Measured 2026-12-17** (`mvn package` on integration 8c05e5e98, deployed so): `hello-mvcfn-spring`
+2,419,231 / 876,838, `rest-controller` 2,930,516 / 1,055,543, `spring-boot-webmvc` 7,095,424 /
+2,443,099.
+
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
 1. **The fold's reach** (re-measured 2026-12-15, `.kb/startup-image.md`, "The fold": the
    table per entry, the bound, why `supportsEvent` flooded): 13,671 of 16,071 functions
    reached; the 31 held leave 5,637. Six entries flood, each to `main` or `createBean`; on
    2026-12-17 12,890 of 16,012, the 31 held leave 5,398, and four flood (`supportsEvent`
-   stopped, `%class-constructor%placed%make` 5,453 opened alone). The bound (-41% raw, -40%
+   stopped, `%class-constructor%placed%make` 5,453 opened alone); with classes kept apart
+   (step 3) 12,883, the 31 held 5,345, one floods (`process` 11,051), `%jdk-methods` opened
+   alone 6,810 (its tables, step 2) and `%class-constructor%placed%make` 5,400. The bound (-41% raw, -40%
    gzip) needs all of them stopped and then the rule
    that keeps an unreached function kept code names whole changed (step 4). **Decided
    2026-12-11: the fold is made more exact; reflection is not closed over what the start-up
@@ -112,35 +118,31 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         `ResourceTable`'s search split so that the part answering where a name is writes no
         array (the `props` half, unmeasured), each lever measured against `mvcfn`'s limit.
      3. `AttributeMethods.canLoad`, `AggregatesCollector.doWithAnnotations` and
-        `MergedAnnotationFinder.process` (10,920, 11,041, 11,043; all held 5,398). Measured
-        2026-12-17 (`.kb/startup-image.md`, "What `canLoad`, `doWithAnnotations` and `process`
-        flood through" and "Measured 2026-12-17, not kept yet"): **the plan's two options both
-        fit Boot's budget (cells and slots apart 168.0 M joins, classes apart 159.4 M; 163.3 M
-        as it is) and neither stops anything**: with the 31 held, `java.lang.Class` and
-        `java.lang.reflect.Method` stay handed out whole under either. What stops `canLoad`
-        (5,449) and `doWithAnnotations` (5,352, all held 5,345) is three levers together:
-        classes apart, the place summary and `ARRAY-ELEMENT-TYPE` a reader
-        (`.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/handed-or.diff`,
-        with a test probe for each). Not kept: `mvcfn` +231 B raw with the three
-        (`ARRAY-ELEMENT-TYPE` alone +666: a u32 copy of `MethodWriter.STACK_SIZE_DELTA` in the
-        data), `rest-controller` +1,685 with the place summary alone (17 `clear()` of
-        collection views); the others shrink (`uploads` -5,963, `hello-session` -1,421, the
-        hello world -959, Boot -957). Next, in order:
-        1. Why `ARRAY-ELEMENT-TYPE` a reader puts `STACK_SIZE_DELTA` in `mvcfn`'s data
-           (`-Drontolisp.wasm.debug-func-sizes`, the modules' data segments compared), and
-           which value passes a limit for `rest-controller`'s `clear()`s; then keep the three
-           where no module grows, and run the served corpus's closed leg
-           (`-Drontolisp.fetch-spec.profiles=spring`).
-        2. The fold's cost: the hello world's joins at full reach 65.8 M -> 111.2 M with the
-           three (classes apart alone 106.8 M) -- a value of classes kept apart churns as it
-           grows; `mvcfn` 75.1 M, Boot 169.7 M of 200 M.
-        3. `process` (11,051 with the three): `main` through `Function.apply(Object)%v` of a
-           closure `main` made (`AnnotationTypeMappings.getCache` -> `computeIfAbsent`), and
-           `createBean` through `invokeAnnotationMethod` -> a JDK proxy's
-           `ObjectFactoryDelegatingInvocationHandler`.
-        4. `Class` stays whole with the 31 held through `%array-of%placed`'s `Class.interfaces`:
+        `MergedAnnotationFinder.process`: **`canLoad` and `doWithAnnotations` stopped
+        2026-12-17** (5,449 and 5,352, all held 5,345) by classes kept apart, the place summary
+        and `ARRAY-ELEMENT-TYPE` a reader, kept together (`.kb/startup-image.md`, "What is kept
+        apart beside what was handed out": the two growths of a lever alone explained, one of
+        them the shaker's -- `.kb/optimize-dead-code-elimination.md`, "A constant `ref.i31`
+        boxes at once is no citation"). Next, in order:
+        1. `process` (11,051): one path (`.kb/startup-image.md`, "What `process` floods
+           through, with the three"): `invokeAnnotationMethod` walked for a `Method` handed out
+           -> `Method.invoked` -> every invoker of the `Method`s handed out; held by hand
+           5,702. The `Method`s are handed out where a heap `ConcurrentReferenceHashMap`
+           segment's `findInChain` joins them, as its key, with a key handed out: the
+           `declaredAnnotationCache` that `AnnotationsScanner.getDeclaredAnnotations` asks of
+           an element handed out (and of the `Method`s) -- a class object, as `java.lang.Class`
+           is handed out whole (3), is the likely element, unmeasured. So 3 first, then this
+           measured again. Else the lever is in the join: a
+           callee walked apart for the calls handing it what was handed out, so the known
+           instances of the others stay apart -- measured against Boot's budget.
+        2. The fold's cost (2026-12-17, the three kept): joins at full reach the hello world
+           65.8 M -> 111.2 M, `rest-controller` 53.0 M -> 133.0 M, `mvcfn` 60.3 M -> 75.1 M,
+           Boot 163.3 M -> 169.7 M of 200 M -- a value of classes kept apart churns as it
+           grows; the next lever is measured against what is left.
+        3. `Class` stays whole with the 31 held through `%array-of%placed`'s `Class.interfaces`:
            2,818 frozen arrays of one slot pass what a value keeps and hand out what reached
-           code wrote there -- the frozen containers of one slot want a value of their own.
+           code wrote there -- the frozen containers of one slot want a value of their own
+           (rejected 2026-12-12 before classes were kept apart: measure it again with them).
         Step 2 is measured again only once these stop.
      4. `StartupImage.Image.fold` keeps an unreached function kept code names whole: a trap
         for its body where the program builds no symbol from a text; measure where it does
