@@ -151,8 +151,9 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         two held): `retrieveApplicationListeners` -> `getType(String)` -> `predictBeanType`
         -> `resolveBeanClass` -> `evaluateBeanDefinitionString` -> SpEL (1,494), and
         `createBean`, once the first twelve of the 25 small entries of the held list
-        (`getBean(String,Class)%v` .. `SmartHttpMessageConverter.write(Object,MediaType,
-        HttpOutputMessage)`, in the list's order) are open with the four of steps 1 and 3:
+        (`.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/held-31.txt`:
+        `getBean(String,Class)%v` .. `SmartHttpMessageConverter.write(Object,MediaType,
+        HttpOutputMessage)`) are open with the four of steps 1 and 3:
         either half of the twelve floods (11,181, 11,153), the last thirteen do not (5,997);
         the six held 6,169. First: which value of the bean name or the listener reaches
         `getType` (`.fold.why` on `supportsEvent` and `retrieveApplicationListeners`).

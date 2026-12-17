@@ -12,3 +12,8 @@ bisections), `.fold.debug-evaluated=NAME` (each call of NAME, and why it was not
 `vectors-as-one.diff` (against e4d29a7e4, 2026-12-18): the heap's vectors one slot of a class
 holds past what a value keeps as one made container (`vectorsAsOne`, `Ref.ones`,
 `Made.stands`, `Made.thru`). Measured and not kept: no module moves (same section).
+
+`held-31.txt`: the 31 functions a run of the served requests never enters, a name a line,
+sorted, for `-Drontolisp.startup-image.fold.held=FILE` (`.kb/startup-image.md`, "The bound, and
+what holds the reach"). The 25 small ones are those the plan's steps 1-3 do not name; step 5
+floods with the first twelve of them in this order open.
