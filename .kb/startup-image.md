@@ -868,9 +868,12 @@ budget's unit.
   joins them, as its key, with a key handed out (some 2,700 calls from `doTask` and
   `getReference` of heap segments; the keys come through `Map.get(Object)%v`, `put` and
   `computeIfAbsent`): an instance known apart joined with what was handed out is handed out.
-  Unfound: which lookups hand the keys out -- class objects, handed out whole through
-  `Class.interfaces` (with all 31 held, `.fold.why-handed`), looked up in a cache keyed by
-  `AnnotatedElement` beside the `Method`s is the guess, unmeasured.
+  The keys handed out are `AnnotationsScanner.getDeclaredAnnotations(AnnotatedElement,boolean)`'s,
+  walked for an element handed out (41 `get` and 41 `put` of the heap `declaredAnnotationCache`,
+  which the `Method`s are asked of too), and `AttributeMethods.forAnnotationType` and
+  `StandardRepeatableContainers.getRepeatedAnnotationsMethod` for a class handed out (2
+  `computeIfAbsent` each): `java.lang.Class` is handed out whole through `Class.interfaces`
+  with all 31 held (`.fold.why-handed`).
 - **A class object a run makes later is known before** (2026-12-12). A Java program of 64
   class objects or more makes each where it first asks (`JavaLowering.lazyObjects`:
   `%class-object`, `Class.made`), all by one place of the code, so the walk held one made

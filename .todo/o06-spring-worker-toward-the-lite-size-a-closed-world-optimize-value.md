@@ -128,12 +128,13 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
            through, with the three"): `invokeAnnotationMethod` walked for a `Method` handed out
            -> `Method.invoked` -> every invoker of the `Method`s handed out; held by hand
            5,702. The `Method`s are handed out where a heap `ConcurrentReferenceHashMap`
-           segment's `findInChain` joins them, as its key, with a key handed out. First find
-           which lookups hand those keys out (the callers of `Map.get(Object)%v`, `put` and
-           `computeIfAbsent` with a heap `ConcurrentReferenceHashMap` receiver and a key
-           handed out); if they are 4's class objects, 4 comes first. Else the lever is in the
-           join: a callee walked apart for the calls handing it what was handed out, so the
-           known instances of the others stay apart -- measured against Boot's budget.
+           segment's `findInChain` joins them, as its key, with a key handed out: the
+           `declaredAnnotationCache` that `AnnotationsScanner.getDeclaredAnnotations` asks of
+           an element handed out (and of the `Method`s) -- a class object, as `java.lang.Class`
+           is handed out whole (3), is the likely element, unmeasured. So 3 first, then this
+           measured again. Else the lever is in the join: a
+           callee walked apart for the calls handing it what was handed out, so the known
+           instances of the others stay apart -- measured against Boot's budget.
         2. The fold's cost (2026-12-17, the three kept): joins at full reach the hello world
            65.8 M -> 111.2 M, `rest-controller` 53.0 M -> 133.0 M, `mvcfn` 60.3 M -> 75.1 M,
            Boot 163.3 M -> 169.7 M of 200 M -- a value of classes kept apart churns as it
