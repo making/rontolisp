@@ -449,7 +449,11 @@ Caused by: " (%substring line 27 (length line)))
         (%substring name 2 (length name))
         name)))
 
-(defun rontolisp::%java-identity-string (name object)
+;; OBJECT's class NAME, "@" and its identity hash in hex. The object first: the fold of a
+;; start-up image walks a function once for each value of its first argument, so each
+;; object is walked for itself and none is joined with another (.kb/startup-image.md,
+;; "The fold").
+(defun rontolisp::%java-identity-string (object name)
   (%string-concat (%string-concat name "@")
    (rontolisp::%java-hex (rontolisp::%java-identity-hash object))))
 
@@ -466,14 +470,14 @@ Caused by: " (%substring line 27 (length line)))
         ((eq x t) "true")
         ((eq x :false) "false")
         ((characterp x) (%normalize-string (%string x)))
-        ((functionp x) (rontolisp::%java-identity-string "Lambda" x))
+        ((functionp x) (rontolisp::%java-identity-string x "Lambda"))
         ((vectorp x)
          (if (array-has-fill-pointer-p x)
-             (rontolisp::%java-identity-string "java.lang.Object" x)
-             (rontolisp::%java-identity-string
-              (car (cdr (rontolisp::%java-array-class x nil))) x)))
-        (t (rontolisp::%java-identity-string (rontolisp::%java-structure-name x)
-                                             x))))
+             (rontolisp::%java-identity-string x "java.lang.Object")
+             (rontolisp::%java-identity-string x
+              (car (cdr (rontolisp::%java-array-class x nil))))))
+        (t (rontolisp::%java-identity-string x
+            (rontolisp::%java-structure-name x)))))
 
 ;; The class name of a value no class of the program answers for.
 (defun rontolisp::%java-class-name (x qualified)

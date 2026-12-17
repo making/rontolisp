@@ -214,8 +214,20 @@ final class StartupFold {
 		/** What reached code puts at each index it names. */
 		@Nullable HashMap<Long, Cell> writtenAt;
 
-		/** The keys reached code puts in it, a table. */
+		/** The keys reached code puts in it, a table, once a walk reads them. */
 		@Nullable Cell keys;
+
+		/**
+		 * The keys reached code puts in it, a table, while no walk reads them nor was it
+		 * handed out: kept apart ({@link StartupFold#putKey}).
+		 */
+		@Nullable LinkedHashSet<El> keysApart;
+
+		/** With them: 1 where a key put was what was handed out, 2 anything. */
+		int keysApartTop;
+
+		/** Whether a walk read its keys, or it was handed out: they are {@link #keys}. */
+		boolean keysRead;
 
 		/** Everything the start-up left in it, a container. */
 		@Nullable Value frozen;
@@ -6459,7 +6471,7 @@ final class StartupFold {
 					ref.escaped = true;
 					write(written(ref), Value.ESCAPED);
 					write(writtenAnywhere(ref), Value.ESCAPED);
-					write(keys(ref), Value.ESCAPED);
+					write(keysRead(ref), Value.ESCAPED);
 					handOut(frozen(ref));
 					if (ref.object instanceof LispHashTable table) {
 						for (LispHashTable.Entry entry : table.entries()) {
@@ -7045,6 +7057,54 @@ final class StartupFold {
 	}
 
 	/**
+	 * A key put in a table of the heap. One no walk reads is kept apart until one does
+	 * ({@link #keysRead}): joined with a key that was handed out, it would be handed out
+	 * with it, and so would its class where it is an instance known by it -- the run
+	 * time's identity table is keyed by every object whose identity hash a run takes
+	 * ({@code %java-identity-number}), and reads its keys nowhere.
+	 */
+	private void putKey(Ref ref, Value key) {
+		if (ref.keysRead) {
+			write(keys(ref), key);
+			return;
+		}
+		if (key.top) {
+			ref.keysApartTop = Math.max(ref.keysApartTop, key == Value.TOP ? 2 : 1);
+			return;
+		}
+		LinkedHashSet<El> apart = ref.keysApart;
+		if (apart == null) {
+			apart = new LinkedHashSet<>();
+			ref.keysApart = apart;
+		}
+		Collections.addAll(apart, key.els);
+	}
+
+	/**
+	 * The keys of a table of the heap as a walk reads them, or code the walk does not
+	 * see: those kept apart joined in them first ({@link #putKey}).
+	 */
+	private Cell keysRead(Ref ref) {
+		Cell cell = keys(ref);
+		if (!ref.keysRead) {
+			ref.keysRead = true;
+			LinkedHashSet<El> apart = ref.keysApart;
+			ref.keysApart = null;
+			if (apart != null) {
+				Value all = Value.BOTTOM;
+				for (El el : apart) {
+					all = join(all, Value.of(el));
+				}
+				write(cell, all);
+			}
+			if (ref.keysApartTop > 0) {
+				write(cell, ref.keysApartTop == 2 ? Value.TOP : Value.ESCAPED);
+			}
+		}
+		return cell;
+	}
+
+	/**
 	 * Everything the start-up left in a container of the heap: a table's values, a list's
 	 * items.
 	 */
@@ -7161,7 +7221,7 @@ final class StartupFold {
 				for (LispHashTable.Entry entry : frozen.entries()) {
 					result = join(result, valueOf(entry.key()));
 				}
-				result = join(result, read(keys(ref)));
+				result = join(result, read(keysRead(ref)));
 			}
 			else if (el == OTHER_EL) {
 				// a table that holds no object of the program: its keys are data
@@ -7376,7 +7436,7 @@ final class StartupFold {
 			}
 			else if (el instanceof Ref ref && ref.object instanceof LispHashTable) {
 				write(written(ref), value);
-				write(keys(ref), key);
+				putKey(ref, key);
 			}
 			else if (el != NIL_EL) {
 				write(this.writtenSomewhere, value);

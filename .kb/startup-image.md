@@ -713,7 +713,7 @@ reach, never a build -- a run entering one traps).
   | --- | --- | --- |
   | none | 5,637 | |
   | `%jdk-methods` | 7,419 | `LogFactory.createFactory` -> `Constructor.made` -> `Constructor.jdkAll`: the class asked is not known (below: who asks) |
-  | `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)` | 11,881 | the bean name is handed out: every iteration of a `LinkedHashMap` answers handed out (below) |
+  | `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)` | 11,881 | the bean name is handed out: every iteration of a `LinkedHashMap` answers handed out (below; stopped 2026-12-17) |
   | `AttributeMethods.canLoad` | 11,890 | `AnnotationUtils.invokeAnnotationMethod` -> `Method.invoked` -> a closure of `%class-members%placed%rest`, any member of any class: `main` |
   | `AggregatesCollector.doWithAnnotations` | 12,020 | a closure of `%class-members%placed%rest`: `main` |
   | `MergedAnnotationFinder.process` | 12,029 | `AnnotationTypeMappings.getCache` -> `ConcurrentHashMap.computeIfAbsent` -> `Function.apply(Object)%v` of every function handed out |
@@ -751,22 +751,42 @@ reach, never a build -- a run entering one traps).
   callers still reached (`createBean` from `DispatcherServlet.createDefaultStrategy`, the same
   two answers); with both callers held too: 6,623,410 / 2,256,294 (-19,391 / -7,113, 220
   functions).
-- **Why every iteration of a `LinkedHashMap` answers handed out** (2026-12-15). `%hash`,
-  `%equals` and `%string` are walked for more receivers than one function keeps apart (124,
-  123 and 162 of 64), so `LinkedHashMap$Order` is walked for its class. That `any Order`
-  joins a place already handed out, and is handed out with it, the class whole
-  (`handOutClass`): the keys of the run time's identity table (`%java-identity-number`: one
-  key handed out, then every key put after it is), and the object parameter of
-  `%java-identity-string`, walked once for every name since its first argument is a text.
-  `Iterator.next()%v`, walked with anything, then calls `Order.next()` for any `Order`, whose
-  write of `ahead` is every `Order`'s: each iteration answers every key. Measured, not landed:
-  a heap table's keys no walk reads kept apart until one reads them (`keysOf`, or the table
-  handed out) and `%java-identity-string` taking its object first -- all held 5,610,
-  `supportsEvent` opened 5,610 (stopped), the other five within 12, none held 13,671 (the
-  bytes do not move). No small program reproducing it was found: the heap test's handler
-  given a handed-out value (the first request header's entry) reaches its kept mark by the
-  reflective constructor instead. The tables `%java-monitor` and `%java-record-array` keep
-  are keyed the same way.
+- **Why every iteration of a `LinkedHashMap` answered handed out** (2026-12-15; stopped
+  2026-12-17). `%hash`, `%equals` and `%string` are walked for more receivers than one
+  function keeps apart (124, 123 and 162 of 64), so `LinkedHashMap$Order` is walked for its
+  class. That `any Order` joined a place already handed out, and was handed out with it,
+  the class whole (`handOutClass`): the keys of the run time's identity table
+  (`%java-identity-number`: one key handed out, then every key put after it was), and the
+  object parameter of `%java-identity-string`, walked once for every name while its first
+  argument was the name. `Iterator.next()%v`, walked with anything, then called
+  `Order.next()` for any `Order`, whose write of `ahead` is every `Order`'s: each iteration
+  answered every key. Now a key put in a table of the heap stays apart until a walk reads
+  the table's keys (`maphash`) or the table is handed out (`StartupFold.putKey`,
+  `keysRead`), and `%java-identity-string` takes its object first; either alone leaves it
+  flooding. The hello world, the 31 held: all held 5,425 -> 5,398 functions,
+  `supportsEvent` opened 10,904 -> 5,398 (stopped), `canLoad`, `doWithAnnotations` and
+  `process` within 60 of before; at full reach (`SOURCE_DATE_EPOCH` set) the hello world
+  2,458,121 / 887,260 -> 2,458,083 / 887,260, `rest-controller` 2,952,894 / 1,054,760 ->
+  2,952,891 / 1,054,763, `mvcfn` 2,537,319 / 913,926 -> 2,537,312 / 913,354,
+  `spring-boot-webmvc` (`mvn package`'s Worker) 7,178,073 / 2,444,251 -> 7,177,494 /
+  2,443,566, the other Java Workers the same raw bytes or fewer (gzip -33 to +6: the
+  argument order). Pinned:
+  `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`kept`: an array's text
+  hands it out, then its element's text and identity and those of a mark the program keeps
+  to itself are taken). The tables `%java-monitor` and `%java-record-array` keep are keyed
+  the same way.
+- **Rejected: every instance joined with what was handed out kept apart beside it**
+  (measured 2026-12-17). `join` hands out what meets a value handed out (2,097 of the 2,624
+  instances handed out with the 31 held, 2026-12-11). Kept apart instead -- a value
+  "handed out, or one of these instances", a container handed out handing out what is put
+  in it --, the hello world's `supportsEvent` and `doWithAnnotations` stop, `canLoad` and
+  `process` flood still, and the walks churn as each value's instances grow: 390,532 walks,
+  67.8 M joins, 16.1 s of fold -> 1,045,492 walks and 34.2 s (instances one by one), 593,789
+  / 124.5 M / 21.0 s (each instance by its class; at most 8 classes 92.4 M, at most 2 87.3
+  M; classes alone, instances handed out as before, 116.7 M), 12,890 -> 12,736-12,857
+  functions reached, 2,458,121 -> 2,446,510-2,449,486 B. Spring Boot's fold takes 161.2 M of
+  its 200 M joins as it is (1,235,707 walks, 56 s): kept apart, past the budget, its image
+  was declined and the Worker grew 7,178,073 -> 7,478,740 B.
 - **A class object a run makes later is known before** (2026-12-12). A Java program of 64
   class objects or more makes each where it first asks (`JavaLowering.lazyObjects`:
   `%class-object`, `Class.made`), all by one place of the code, so the walk held one made

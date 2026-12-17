@@ -64,7 +64,11 @@ class StartupImageTest {
 	// reference, and the path of a request interned with a constant. On a long path it
 	// calls a function with an argument that never returns, and tests what never returns.
 	// It tests whether an object is of a class only a start-up given arguments makes. It
-	// reads a field of a class no run makes through null.
+	// reads a field of a class no run makes through null. It writes the text of an array
+	// it makes, which hands the array out, of the object the array holds, and of a mark
+	// it
+	// keeps to itself, each taking an identity hash, and asks whether that object is a
+	// mark.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -166,6 +170,16 @@ class StartupImageTest {
 			        return new Seldom().name();
 			    }
 
+			    static final class Kept implements Mark {
+
+			        public String name() {
+			            return kept();
+			        }
+
+			    }
+
+			    static final Mark KEPT = new Kept();
+
 			    static final class Unseen {
 
 			        final String name;
@@ -263,6 +277,10 @@ class StartupImageTest {
 			        return "held";
 			    }
 
+			    static String kept() {
+			        return "kept";
+			    }
+
 			    static boolean named(String name) {
 			        return name.equals("open");
 			    }
@@ -336,6 +354,11 @@ class StartupImageTest {
 			            out.append(named("open") ? "named" : unnamed()).append(named("shut") ? unnamed() : "");
 			            Object[] copy = LENT.clone();
 			            out.append(((Mark) copy[0]).name()).append(copy[0] instanceof Seldom ? "seldom" : "");
+			            Object[] lone = { new Object() };
+			            out.append(lone).append(lone[0]).append(KEPT);
+			            if (lone[0] instanceof Mark mark) {
+			                out.append(mark.name());
+			            }
 			            try {
 			                out.append(((Mark) copy[0].getClass().getDeclaredConstructor().newInstance()).name());
 			            }
@@ -429,7 +452,11 @@ class StartupImageTest {
 		// method answering its object is no type test: the iterator it answers is
 		// iterated. A call one of whose arguments never returns is made by no run, and
 		// an if whose test never returns takes neither arm: what only they name is
-		// dropped too
+		// dropped too. An object of a class the program keeps to itself whose text and
+		// identity hash are taken beside one handed out is not handed out with it -- the
+		// function writing the text is walked for each object, and the run time's table
+		// of identities is keyed by both, its keys read nowhere --, so the mark that
+		// object may be is none of its class
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -438,6 +465,7 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Gate.shut()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.held()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.kept()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.unnamed()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.joined(int,String)|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.guarded()|"))
