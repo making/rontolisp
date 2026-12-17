@@ -761,16 +761,23 @@ sites on `Application` of the 697 before it (167 of 618 on hello-mvcfn-spring).
 
 ### A copy the forward propagation takes (every level)
 `am.ik.wasm.WasmLocalCopies.eliminate`, in `shakeCore` right after the boxed constants, at
-every level: a `local.get A; local.set B` adjacent at the function's own block depth, nothing
-writing A anywhere in the function, nothing else writing B (a `tee` is a write) and no read of
-B before it -- each read of B takes A and the two instructions go. A depth-0 copy is reached
-by every path that reaches a later read (no branch enters the middle of a function, and a
-block or `if` falls through); a copy inside a block, read before it, written twice, or with A
-written later stays.
+every level: a `local.get A; local.set B` adjacent at any block depth, nothing writing A
+anywhere in the function, nothing else writing B (a `tee` is a write), and the copy dominates
+every read of B over the function's flow graph (Cooper-Harvey-Kennedy immediate dominators;
+an `if` to its arms, a branch to its label's target -- a loop's opener, else after its end --,
+terminators nowhere, a `try_table` body's calls and throws to its catch labels resolved
+without the try_table's own label): each read of B takes A and the two instructions go. A read
+before the copy, in another arm, before a loop's copy or reached by an exception thrown before
+it, a second write or a write of A leaves it.
 
-Measured 2026-12-17: of the 4,328 `local.get; local.set` copies on `Application`, 121 are this
-subset (484 B); the dominance-based full subset is 255 (1,020 B). Sizes behind the boxed
-constants: rest-controller `Application` 2,943,216 / 1,054,316 -> 2,941,070 / 1,054,218,
+Measured 2026-12-18 (before fc6df91bd, raw / gzip -9): rest-controller Worker 2,930,516 /
+1,055,543 -> 2,927,042 / 1,052,799 (-3,474 / -2,744), hello-mvcfn-spring Worker 2,419,231 /
+876,838 -> 2,415,996 / 875,364 (-3,235 / -1,474), spring-proxies Worker 3,845,071 / 1,362,697
+-> 3,840,010 / 1,359,908 (-5,061 / -2,789), spring-boot-webmvc Worker the same bytes
+(7,080,371 / 2,442,430); the 31 Java examples at default and size all the same or smaller
+(spring-di default -4,299 / -2,949, size -3,305 / -1,570); size-report's 39 rows 23 smaller,
+16 same, 0 grew. At depth 0 only (2026-12-17): 121 of 4,328 copies on `Application` (484 B),
+sizes rest-controller `Application` 2,943,216 / 1,054,316 -> 2,941,070 / 1,054,218,
 hello-mvcfn-spring 2,450,182 / 887,565 -> 2,448,269 / 887,626. Pin: `WasmLocalCopiesTest`,
 `WasmTreeShakerCorpusTest`.
 

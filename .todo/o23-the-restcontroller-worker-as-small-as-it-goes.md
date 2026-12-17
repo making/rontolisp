@@ -130,6 +130,17 @@ recorded in `.kb`:
      2,943,216 / 1,054,316 -> 2,941,070 / 1,054,218, hello-mvcfn-spring 2,450,182 / 887,565
      -> 2,448,269 / 887,626. Copies inside a block need a dominance walk: 255 copies /
      1,020 B on `Application`, 220 / 880 B on hello-mvcfn-spring at most.
+   - Done 2026-12-18: the dominance walk over a function's flow graph in `WasmLocalCopies`
+     (a copy at any depth whose every read of B it dominates, a `try_table` body's calls
+     and throws to its catch labels; `WasmLocalCopiesTest` 3 tests, wasmtime 51.0.0 and
+     wasm-tools 1.263.0 validate, `WasmTreeShakerCorpusTest` 2 tests): rest-controller
+     Worker 2,930,516 / 1,055,543 -> 2,927,042 / 1,052,799 (-3,474 / -2,744),
+     hello-mvcfn-spring Worker 2,419,231 / 876,838 -> 2,415,996 / 875,364 (-3,235 /
+     -1,474), spring-proxies Worker 3,845,071 / 1,362,697 -> 3,840,010 / 1,359,908 (-5,061
+     / -2,789), spring-boot-webmvc Worker the same bytes (7,080,371 / 2,442,430); the 31
+     Java examples at default and size 0 grew (spring-di default -4,299 / -2,949, size
+     -3,305 / -1,570); size-report's 39 rows 23 smaller, 16 same, 0 grew. The saving past
+     the 1,020 B counted ahead (the copies of the earlier count) has its cause unmeasured.
    - Remaining `ref.i31; call` sites: 697 on `Application` before the hoist (912 on
      2026-12-12), 181 after it (167 hello-mvcfn-spring); the rest are callees called with
      both boxed and unboxed last arguments or runtime callees, where a copy does not pay
