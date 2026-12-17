@@ -773,8 +773,10 @@ reach, never a build -- a run entering one traps).
   argument order). Pinned:
   `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`kept`: an array's text
   hands it out, then its element's text and identity and those of a mark the program keeps
-  to itself are taken). The tables `%java-monitor` and `%java-record-array` keep are keyed
-  the same way.
+  to itself are taken). Deployed so (2026-12-17, `mvn package` of each pom, wrangler
+  4.173.1): `rest-controller` 2,889.51 KiB / gzip 1,044.88, `hello-mvcfn-spring` 2,406.28 /
+  878.54; `/` 200 and `/nope` 404 from the public addresses. The tables `%java-monitor` and
+  `%java-record-array` keep are keyed the same way.
 - **What `canLoad`, `doWithAnnotations` and `process` flood through** (2026-12-17, the
   hello world with `supportsEvent` stopped: 10,920, 11,041 and 11,043 functions opened alone,
   5,398 all held). Each reaches `main` and `createBean` through `Method.invoked` of a method
