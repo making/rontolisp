@@ -775,6 +775,22 @@ reach, never a build -- a run entering one traps).
   hands it out, then its element's text and identity and those of a mark the program keeps
   to itself are taken). The tables `%java-monitor` and `%java-record-array` keep are keyed
   the same way.
+- **What `canLoad`, `doWithAnnotations` and `process` flood through** (2026-12-17, the
+  hello world with `supportsEvent` stopped: 10,920, 11,041 and 11,043 functions opened alone,
+  5,398 all held). Each reaches `main` and `createBean` through `Method.invoked` of a method
+  handed out (`AnnotationUtils.invokeAnnotationMethod`, `ReflectionUtils.invokeMethod`) -> a
+  closure of `%class-members%placed%rest`: with all 31 held, `java.lang.Class` and
+  `java.lang.reflect.Method` are handed out WHOLE already. Found with a build printing where
+  a class object or one of those classes is handed out (not kept): (a) `%array-of%placed`,
+  walked for any `Class`, reads a slot whose frozen values pass what a value keeps, so
+  `readAll`'s join hands out what reached code wrote there, a container made after the
+  start-up; handing that out writes `ESCAPED` into the container standing for its place
+  (`hold`), and that join hands out what every container of the place holds -- `any
+  java.lang.Class`; (b) `%java-arraycopy` (`sequence` -> `hold`) puts `any Method` in a
+  container holding what was handed out, and `ObjectToObjectConverter.getValidatedExecutable`
+  feeds it to a parameter holding it; (c) `HelloMvcfn`'s own class object is fed to a
+  parameter of `DisposableBeanAdapter.inferDestroyMethodsIfNecessary` holding what was
+  handed out. All three are the join that hands out what meets a value handed out (below).
 - **Rejected: every instance joined with what was handed out kept apart beside it**
   (measured 2026-12-17). `join` hands out what meets a value handed out (2,097 of the 2,624
   instances handed out with the 31 held, 2026-12-11). Kept apart instead -- a value

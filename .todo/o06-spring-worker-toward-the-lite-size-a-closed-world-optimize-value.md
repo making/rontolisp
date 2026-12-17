@@ -55,10 +55,11 @@ Workers (`mvn package`, o30): 2,671,625 and 3,192,852.
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
 1. **The fold's reach** (re-measured 2026-12-15, `.kb/startup-image.md`, "The fold": the
-   table per entry, the bound, why `supportsEvent` floods again): 13,671 of 16,071 functions
-   reached; the 31 held leave 5,637. Six entries flood, each to `main` or `createBean`. All
-   or nothing: the bound (-41% raw, -40% gzip) needs all six stopped and then the rule that
-   keeps an unreached function kept code names whole changed (step 5). **Decided
+   table per entry, the bound, why `supportsEvent` flooded): 13,671 of 16,071 functions
+   reached; the 31 held leave 5,637. Six entries flood, each to `main` or `createBean`; on
+   2026-12-17 12,890 of 16,012, the 31 held leave 5,398, and five flood (`supportsEvent`
+   stopped). The bound (-41% raw, -40% gzip) needs all of them stopped and then the rule
+   that keeps an unreached function kept code names whole changed (step 4). **Decided
    2026-12-11: the fold is made more exact; reflection is not closed over what the start-up
    asked, and no contract changes** (Spring reflects on new classes in a request).
    - **Protocol.** One entry opened, the other 30 held: `-Drontolisp.startup-image=true`,
@@ -69,17 +70,22 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      past its budget --, the eight Java Workers, `spring-di`), the served corpus's closed leg
      answers as before (`-Drontolisp.fetch-spec.profiles=spring`, the native binary too), and
      the first request is no slower.
+   - **What each half is worth** (measured 2026-12-17, raw / gzip -9 and functions reached,
+     the entries held by hand at full reach): the two of step 2 against the four of steps 1
+     and 3.
+
+     | Worker | none held | the four held | the two held | the six held |
+     | --- | --- | --- | --- | --- |
+     | `hello-mvcfn-spring` | 2,458,121 / 887,253 (12,890) | 2,431,620 / 878,836 (12,676) | 2,374,341 / 857,941 (11,290) | 1,979,902 / 723,503 (6,253) |
+     | `rest-controller` | 2,952,894 / 1,054,760 (17,404) | 2,949,487 / 1,053,857 (17,362) | 2,874,481 / 1,029,574 (15,861) | 2,870,193 / 1,027,148 (15,784) |
+     | `spring-boot-webmvc` | 7,178,073 / 2,444,251 (46,434) | 7,158,559 / 2,436,587 (46,246) | 6,662,785 / 2,271,998 (39,861) | 6,642,801 / 2,263,407 (39,643) |
+
+     Step 2 alone is most of `rest-controller`'s and the Boot Worker's; the hello world needs
+     both halves (-478 KB together, -84 and -27 KB apart).
    - **Left, in the order to take them** (reached with the entry opened alone):
-     1. `supportsEvent` (11,881; stopped 2026-12-12, flooding again since the hello world
-        registers its four beans): every `LinkedHashMap` iteration answers handed out
-        (`.kb`). Measured with an overlay: a heap table's keys no walk reads kept apart until
-        one does (`StartupFold.puthash` -> `keys(ref)`; flushed in `keysOf` and where the
-        table is handed out) and `%java-identity-string` taking its object first (java.lisp,
-        three callers) -> all held 5,610, `supportsEvent` 5,610, the bytes unchanged. To
-        land: a program that reproduces it first (none found yet: it takes the walks past
-        the limits; in the heap test a handed-out value -- the first request header's entry
-        -- reaches the kept mark by the reflective constructor instead), then the verify
-        above plus four backends for the identity strings.
+     1. `supportsEvent`: stopped 2026-12-17 (`.kb/startup-image.md`, "Why every iteration of
+        a `LinkedHashMap` answered handed out"): the hello world, the 31 held, 10,904 ->
+        5,398 = all held.
      2. `%class-constructor%placed%make` (12,405) and `%jdk-methods` (7,419), one chain:
         `LogFactory.getFactory()` -> `newFactory(name, ..)` -> `createFactory` ->
         `Class.forName(name)` -> `Constructor.made`, the name
@@ -92,23 +98,29 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         where a global it reads is written --, and `ResourceTable`'s search split so that the
         part answering where a name is writes no array (today `search(reach, name, from,
         int[] found)` writes `found`). The same decides `key.isEmpty()` of a text.
-     3. `AttributeMethods.canLoad` (11,890) and `AggregatesCollector.doWithAnnotations`
-        (12,020): a closure of `%class-members%placed%rest`, any member of any class,
-        `main` among them (`AnnotationUtils.invokeAnnotationMethod` -> `Method.invoked`).
-        `Method` and `Constructor` values kept apart past 24 of a class (a set of the heap's
-        own objects, never the class), and the member's closure read off the `Method`.
-     4. `MergedAnnotationFinder.process` (12,029): `AnnotationTypeMappings.getCache` ->
-        `ConcurrentHashMap.computeIfAbsent` -> `Function.apply(Object)%v` of every function
-        handed out: `computeIfAbsent` walked for its function too.
-     5. `StartupImage.Image.fold` keeps an unreached function kept code names whole: a trap
+     3. `AttributeMethods.canLoad` (10,920 on 2026-12-17), `AggregatesCollector.
+        doWithAnnotations` (11,041) and `MergedAnnotationFinder.process` (11,043), all held
+        5,398: one cause now, not two (`.kb/startup-image.md`, "What `canLoad`,
+        `doWithAnnotations` and `process` flood through"): the methods of every class
+        object, which three joins with what was handed out hand out whole. The general fix
+        -- every instance kept apart beside what was handed out -- was measured too costly
+        (`.kb/startup-image.md`, "Rejected: every instance joined with what was handed out
+        kept apart beside it": Boot's fold past its budget). What is left to try, measuring
+        Boot's joins first (161.2 M of 200 M as it is): the instances kept apart in the
+        cells of containers and slots alone, a parameter or a variable joining as now (the
+        churn measured was a parameter's: `HashMap.put` 1,169 -> 10,415 walks of its 218
+        contexts); or a class known by its class alone (`AnyOf`) kept apart and nothing
+        else, which costs 116.7 M joins on the hello world (67.8 M as it is) -- with the
+        class object fed to a parameter (the `.kb` list's (c)) then still to stop. The "walked for its function too" plan of `process` is moot:
+        what floods there is the methods, not `computeIfAbsent`'s function.
+     4. `StartupImage.Image.fold` keeps an unreached function kept code names whole: a trap
         for its body where the program builds no symbol from a text; measure where it does
         (the Spring Workers call `intern`). Alone today: -1,284 B.
-   - **Behind several of them: a value "handed out, or one of these"** (`.kb`, "What is
-     handed out"): a known value joined into a place already handed out is handed out with
-     it (`StartupFold.join` -> `handOut`), 2,097 of the 2,624 instances handed out with the
-     31 held (2026-12-11). Keeping the value apart would remove the cause of step 1 and of
-     the classes handed out whole; it touches every use of `Value.ESCAPED` and `.top` in
-     `StartupFold` (39 and 79).
+   - **Behind step 3: a value "handed out, or one of these"**: measured 2026-12-17 and
+     rejected in its general form (step 3 has the numbers and what is left to try). Its
+     diff, every use of `Value.ESCAPED` and `.top` gone through (a value handed out with
+     the instances it keeps apart, `handedJoin`, a container handed out handing out what is
+     put in it): `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/handed-or.diff`.
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the
      same request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`). These
