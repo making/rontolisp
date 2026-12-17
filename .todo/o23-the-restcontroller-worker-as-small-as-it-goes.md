@@ -32,6 +32,17 @@ failing, JSON bodies, 404, 405, 415) answer as the local module, which `FetchSpe
 holds to the JDK's; hello-mvcfn-spring's Worker 3,128.32 / 1,164.96 KiB (from 3,183.01 /
 1,167.87).
 
+2026-12-17 after the callee merge priced for the outliner and with its floor at 64 B (raw /
+gzip -9 -n, unmerged -> priced): `Application` 2,941,070 / 1,054,206 -> 2,931,796 /
+1,055,822, `WebMvcApplication` 2,397,488 / 843,317 -> 2,392,285 / 843,565,
+hello-mvcfn-spring 2,448,269 / 887,614 -> 2,443,264 / 888,281, mvcfn-spring 2,527,617 /
+914,047 -> 2,522,355 / 913,746, spring-proxies 4,629,298 / 1,131,328 -> 4,624,095 /
+1,131,519, spring-di at size 1,799,875 / 838,830 -> 1,793,076 / 839,856, its component
+1,810,590 / 844,699 -> 1,803,793 / 844,762, spring-boot-webmvc Worker 7,158,931 /
+2,444,686 -> 7,097,922 / 2,445,374; Java examples 17 smaller / 14 same / 0 larger, raw
+-21,267, size-report 39 rows 15 smaller / 24 same / 0 larger, raw -6,542; ci-spec corpus
+size wasi 5,646,637 -> 5,644,228, nowasi 7,366,127 -> 7,363,564, outputs identical.
+
 Done, each with its numbers in `.kb`: a Java structure's accessors name nothing where they
 fail, an instance's slots made in the fewer bytes, a place's store and a constant's read one
 function each at the size levels (`.kb/defstruct.md`, `.kb/quoted-data.md`), the static
@@ -81,10 +92,18 @@ recorded in `.kb`:
      the pass saved 666 B at the shake, the outliner then saved 678 B less); see the .kb
      section for the full range (Spring Workers, spring-proxies, spring-di, examples,
      corpus, size-report).
-   - Left 2026-12-17: the number of `call_ref` executed in the first request (the calls
-     of the merged functions), not yet counted for the callee merge above; also the
-     served corpus closed lane (`FetchSpecE2eTest#javaHttpServer`, spring profile) and
-     node 24 were not run for it (wasmtime reads the ci-spec corpus the same output).
+   - Done 2026-12-17 (third round): the outliner's runs over the member bodies are priced
+     (`WasmOutliner.savingByFunction`, charged twice) and `MIN_SAVING` is 64 B; `Uploads.java`
+     is back to 254,107 from 254,121 and `Greeting.java` stays 242,958; Java examples 17
+     smaller / 14 same / 0 larger, size-report 15 smaller / 24 same / 0 larger. The served
+     corpus closed lane (`FetchSpecE2eTest#javaHttpServer`, spring profile) ran on node
+     v24.22.3 and wasmtime 51.0.0: 1,280 tests, 0 failures/errors, 26 skipped (native
+     precompile shim absent on linux-x86_64 and the corpus's own skips). First-request
+     `call_ref` counts: `Application` 19,424 instructions in 9,427 merged-body invocations
+     (207 bodies, 423 static sites; top group 2,802), hello-mvcfn-spring 559 in 348 (343
+     bodies, 280 sites; top 78); none reaches 10,000, so no group is unmerged on call
+     count. Gzip loss recorded (declarative element and DEFLATE stream matches; raw is
+     the minimized number). See `.kb/optimize-dead-code-elimination.md` for the numbers.
    - a run that writes a local, a run with two results, a run of 5 body bytes (13.9 KB for
      1.0 M calls more in the first request).
 3. The annotated controller's own: the proxies and what of
