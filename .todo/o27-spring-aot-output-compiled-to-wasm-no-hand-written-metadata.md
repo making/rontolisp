@@ -61,8 +61,9 @@ legs). No other program changed: the examples' Workers and components byte-ident
 1,054,760, `WebMvcApplication` 3,508,397 / 1,232,888; hello-mvcfn-spring 2,458,121 / 887,260;
 yavi 541,871 / 159,897, 544,207 / 161,125, 721,177 / 205,968, 723,742 / 207,155; spring-di
 3,664,263 / 1,070,228, 3,676,512 / 1,078,033; mvcfn 748,410 / 200,763); spring-proxies
-differs by the AOT engine's own CGLIB class bytes (3,897,631 -> 3,897,621, gzip 1,366,409 ->
-1,366,437), the generated `WebConfig$$SpringCGLIB$$*.class` differing between any two builds.
+differs only by the AOT engine's own CGLIB class bytes (3,897,631 -> 3,897,621, gzip
+1,366,409 -> 1,366,437): two `mvn prepare-package` runs wrote different hashes for
+`WebConfig$$SpringCGLIB$$0.class` and `WebConfig$$SpringCGLIB$$FastClass$$1.class`.
 
 Left:
 
