@@ -58,7 +58,9 @@ tree's IR and module):
      inheriting an annotation it does not override keep their arms; enabled only at 160
      annotations counted before any holder is made. Spring Boot Worker 7,098,004 / 2,445,352
      -> 7,088,694 / 2,444,821 (-9,310 / -531), its twelve answers the same; rest-controller,
-     hello-mvcfn-spring and spring-di Workers byte-identical.
+     hello-mvcfn-spring and spring-di Workers byte-identical. Not yet re-measured for this
+     lever: FetchSpecE2eTest's closed lane, spring-proxies, the 31 Java examples and
+     size-report; the annotations of the other tables' arms untouched.
    - Left: `%class-constructor%placed%make`'s 157 arms of theirs (some 2.5 KB), each making
      what the use number its line's constructors text holds makes through `%jdk-methods`
      already; `%class-declared-classes` (68 arms, some 1.5 KB), `%class-parameters` (26, some
