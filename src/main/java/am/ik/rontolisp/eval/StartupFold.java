@@ -131,6 +131,18 @@ final class StartupFold {
 	/** The file the calls the walk found are written to, a caller and a callee a line. */
 	private static final @Nullable String EDGES = System.getProperty("rontolisp.startup-image.fold.edges");
 
+	/**
+	 * The structures whose handing out is printed on standard error
+	 * ({@code -Drontolisp.startup-image.fold.why-handed=NAME;NAME}, {@code *} for each):
+	 * where one is handed out whole, and its first three instances handed out.
+	 */
+	private static final @Nullable Set<String> WHY_HANDED = whyHanded();
+
+	private static @Nullable Set<String> whyHanded() {
+		String names = System.getProperty("rontolisp.startup-image.fold.why-handed");
+		return names == null ? null : Set.of(names.split(";"));
+	}
+
 	// --- values
 	// ----------------------------------------------------------------------------
 
@@ -2713,6 +2725,9 @@ final class StartupFold {
 			made.handed = true;
 		}
 		struct.handedList.add(el);
+		if (WHY_HANDED != null && struct.handedList.size() <= 3) {
+			whyHanded("an instance " + describe(el), struct);
+		}
 		if (struct.allHanded) {
 			return;
 		}
@@ -2730,6 +2745,32 @@ final class StartupFold {
 	}
 
 	/**
+	 * Under {@code -Drontolisp.startup-image.fold.why-handed}: a structure handed out,
+	 * the walk under way and the fold's own calls that hand it out -- which join, read or
+	 * write, the line numbers of this build.
+	 */
+	private void whyHanded(String what, Struct struct) {
+		Set<String> names = Objects.requireNonNull(WHY_HANDED);
+		if (!names.contains("*") && !names.contains(struct.name)) {
+			return;
+		}
+		StringBuilder line = new StringBuilder("  handed out: ").append(struct.name)
+			.append(' ')
+			.append(what)
+			.append(" in ")
+			.append(nameOf(this.current.code))
+			.append(" for ")
+			.append(this.current.key == null ? "any" : describe(this.current.key));
+		int frames = 0;
+		for (StackTraceElement frame : new Throwable().getStackTrace()) {
+			if (frame.getClassName().startsWith(StartupFold.class.getName()) && frames++ < 24) {
+				line.append(" <- ").append(frame.getMethodName()).append(':').append(frame.getLineNumber());
+			}
+		}
+		System.err.println(line);
+	}
+
+	/**
 	 * An instance known by its class alone is handed out: every instance of the class is.
 	 */
 	private void handOutClass(Struct struct) {
@@ -2737,6 +2778,9 @@ final class StartupFold {
 			return;
 		}
 		struct.allHanded = true;
+		if (WHY_HANDED != null) {
+			whyHanded("whole", struct);
+		}
 		if (struct.handedWrites != null) {
 			for (int i = 0; i < struct.slots.length; i++) {
 				Cell written = struct.handedWrites[i];
@@ -8437,10 +8481,10 @@ final class StartupFold {
 			statistics();
 		}
 		return (this.abandoned ? "ABANDONED past its budget, " : "") + this.walks + " walks of " + this.itemCount
-				+ " contexts, " + this.reached.size() + " of " + this.defuns.size() + " functions reached, " + folded
-				+ " of " + this.arms.size() + " tests decided (" + neither + " never returning), " + tails
-				+ " tails cut, " + (this.abandoned ? 0 : deadCalls().size()) + " calls no run makes, " + made
-				+ " structures made after the start-up"
+				+ " contexts (" + this.joins + " joins), " + this.reached.size() + " of " + this.defuns.size()
+				+ " functions reached, " + folded + " of " + this.arms.size() + " tests decided (" + neither
+				+ " never returning), " + tails + " tails cut, " + (this.abandoned ? 0 : deadCalls().size())
+				+ " calls no run makes, " + made + " structures made after the start-up"
 				+ (this.filled != null ? ", " + this.filledLate.cardinality() + " objects known before a run makes them"
 						: "")
 				+ (this.anythingCalled ? ", a call of anything" : "")
