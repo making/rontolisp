@@ -1113,7 +1113,13 @@ observed).
     boxed constants once and the local copies absorbed
     ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A boxed constant
     once"): 7,159,013 / 2,444,695 by `mvn package` on integration 4f042c60f, deployed so
-    (2026-12-17, wrangler 4.173.1: 6,997.09 KiB, gzip 2,422.59 KiB), the same answers.
+    (2026-12-17, wrangler 4.173.1: 6,997.09 KiB, gzip 2,422.59 KiB), the same answers. With the
+    callee merge and a boxed constant no citation
+    ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "Functions the same
+    but for their callees, one body", "String blob: droppable ranges") and classes kept apart by
+    the fold ([startup-image.md](startup-image.md), "The fold"): 7,095,424 / 2,443,099 by `mvn
+    package` on integration 8c05e5e98, deployed so (2026-12-17, wrangler 4.173.1: 6,934.99 KiB,
+    gzip 2,421.55 KiB), the same answers.
   - **Start**: the Worker's first request under node 24 505-521 ms (without its image
     2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
     0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`
