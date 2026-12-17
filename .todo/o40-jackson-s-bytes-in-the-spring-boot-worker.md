@@ -65,9 +65,15 @@ tree's IR and module):
      `JavaSpecE2eTest` 981 tests, 0 failures, 0 skipped; spring-proxies Worker (CLI, closed,
      start-up image) 3,845,071 / 1,362,697 both trees; the 31 Java examples at default and
      size all byte-identical; size-report's 39 rows all byte-identical. Raw grew nowhere.
-   - Left: `%class-constructor%placed%make`'s 157 arms of theirs (some 2.5 KB), each making
-     what the use number its line's constructors text holds makes through `%jdk-methods`
-     already; `%class-declared-classes` (68 arms, some 1.5 KB), `%class-parameters` (26, some
+   - Done 2026-12-18: `%class-constructor%placed%make`'s 157 arms of theirs are a use
+     number (`uN`) in the constructor line, made by `Constructor.linedOwned` through
+     `%jdk-methods`; on only at 64 such constructors. Spring Boot Worker 7,084,548 /
+     2,443,937 -> 7,083,991 / 2,443,156 (-557 / -781), its twelve answers the same;
+     rest-controller, hello-mvcfn-spring and spring-proxies Workers, the 31 Java examples
+     at default and size and size-report's 39 rows byte-identical. The estimate of some
+     2.5 KB was of IR characters, not wasm: an arm saves its kind test (~5 B) against the
+     line's `uN` (~4 B), the creator call stays its `%jdk-methods` arm.
+   - Left: `%class-declared-classes` (68 arms, some 1.5 KB), `%class-parameters` (26, some
      1 KB), `%class-components` (8, some 0.5 KB). Each with the same answers, the JDK's.
 3. **Functions no run calls kept whole** (40, 9,540 B of code on the 7,454,537 tree, not
    measured since): named by quoted data of reached code and by the run time's functions.

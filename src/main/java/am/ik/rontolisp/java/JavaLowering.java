@@ -14434,9 +14434,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * a '-' first where no instance is made: the package '~' where it is the class's own,
 	 * the top-level class the length of the head of the class's name it is, where either
 	 * is shorter (a nested class wrote its package twice); the instance an arm of
-	 * {@code NAME%placed%make} by the kind. The other arms are
-	 * {@code NAME%placed%rest}'s. {@code null} where the table is not of that form or of
-	 * few such arms.
+	 * {@code NAME%placed%make} by the kind -- save an own-lined class's, whose flags
+	 * carry the {@code u} of a use of {@code %jdk-methods} the class's constructors text
+	 * holds too, the instance it makes. The other arms are {@code NAME%placed%rest}'s.
+	 * {@code null} where the table is not of that form or of few such arms.
 	 */
 	private @Nullable List<LispVal> constructorLines(LispVal body, Texts texts, Map<String, Long> kinds,
 			LispSymbol inner, List<LispVal> parameters) {
@@ -14473,7 +14474,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			int dot = name.value().lastIndexOf('.');
 			String packaged = dot < 0 ? "" : name.value().substring(0, dot);
+			Integer use = making && this.ownConstructorMakes && this.classes.ownLined.contains(name.value())
+					? this.jdkArms.numbers.get("m" + name.value() + ".<init>" + index.value()) : null;
 			StringBuilder line = new StringBuilder().append(making ? "" : "-").append(flags.value());
+			if (use != null) {
+				line.append('u').append(use);
+			}
 			boolean top = !topLevel.value().equals(name.value());
 			boolean packages = top || !packageName.value().equals(packaged);
 			if (packages || index.value() != 0) {
@@ -14490,7 +14496,7 @@ final class JavaLowering implements JavaEmitter.Context {
 							? head : topLevel.value());
 			}
 			lines.put(Objects.requireNonNull(texts.places.get(variable)), line.toString());
-			if (making) {
+			if (making && use == null) {
 				makes.add(list(clause.get(0), maker.get(2)));
 			}
 		}
@@ -14507,8 +14513,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal text = runtimeCall("text-line", string(linesText(placed)), call("ash", KIND, integer(-8)),
 				integer(placed.size()));
 		LispVal maker = list(cl("lambda"), NIL, list(makeName, KIND));
-		LispVal lined = JavaForms.let(LINE, text,
-				List.of(call("if", LINE, library(CONSTRUCTOR, "lined", List.of(RECEIVER, LINE, maker)), others)));
+		LispVal lined = JavaForms.let(LINE, text, List.of(call("if", LINE,
+				library(CONSTRUCTOR, this.ownConstructorMakes ? "linedOwned" : "lined", List.of(RECEIVER, LINE, maker)),
+				others)));
 		return List.of(list(cl("defun"), inner, list(parameters), lined),
 				list(cl("defun"), makeName, list(KIND), merged(byKind(list(makes), kinds))),
 				list(cl("defun"), restName, list(parameters), textual(merged(byKind(list(rest), kinds)), texts)));
@@ -18390,6 +18397,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	private LispVal classConstructorFunction(Asked asked, Set<String> reached, Map<JavaType, LispVal> made,
 			List<LispVal> inits, List<LispVal> forms) {
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		// an own-lined class's constructor of no parameter whose maker its line names by
+		// a number of %jdk-methods ({@link #constructorLines}): the arms stay, the maker
+		// leaves %class-constructor%placed%make
+		record LinedConstructor(JavaClass declaration, Method constructor, int index) {
+		}
+		List<LinedConstructor> lined = new ArrayList<>();
+		this.ownConstructorMakes = false;
 		for (Map.Entry<JavaType, LispVal> object : List.copyOf(made.entrySet())) {
 			if (!(object.getKey() instanceof ClassType named)) {
 				continue;
@@ -18418,8 +18432,22 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (constructor == null) {
 				continue;
 			}
-			arms.add(list(test, constructorObject(declaration, constructor,
-					constructors(declaration).indexOf(constructor), RECEIVER, asked, reached, made, inits, forms)));
+			int index = constructors(declaration).indexOf(constructor);
+			arms.add(list(test,
+					constructorObject(declaration, constructor, index, RECEIVER, asked, reached, made, inits, forms)));
+			if (this.classes.ownLined.contains(declaration.binaryName) && !declaration.isAbstract
+					&& runs(declaration, constructor) && (!asked.exceptions() || constructor.thrown.isEmpty())) {
+				lined.add(new LinedConstructor(declaration, constructor, index));
+			}
+		}
+		if (lined.size() >= TEXT_TABLE) {
+			this.ownConstructorMakes = true;
+			for (LinedConstructor each : lined) {
+				LispVal maker = maker(each.declaration(), each.constructor());
+				this.jdkArms.used = true;
+				this.jdkArms.number("m" + each.declaration().binaryName + ".<init>" + each.index(), this.jdkArms.calls,
+						((LispCons) maker).toList().get(2));
+			}
 		}
 		return list(cl("defun"), CLASS_CONSTRUCTOR, list(RECEIVER), list(arms));
 	}
@@ -19682,6 +19710,13 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** The library classes whose annotations a line of the members text answers. */
 	private final Set<JavaClass> linedAnnotations = new HashSet<>();
+
+	/**
+	 * Whether {@code %class-constructor}'s own-lined classes' makers are a use number in
+	 * their lines ({@link #constructorLines}): {@link #TEXT_TABLE} such constructors or
+	 * more.
+	 */
+	private boolean ownConstructorMakes;
 
 	/**
 	 * A new vector of the public methods a class of the JDK has, as the JDK's table

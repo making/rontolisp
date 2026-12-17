@@ -2530,7 +2530,20 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   against the same tree with its source reverted: FetchSpecE2eTest#javaHttpServer with
   profiles=spring 1,280 tests (26 skipped, 0 failures), JavaSpecE2eTest 981 tests (0
   skipped, 0 failures), the 31 Java examples at default and size and size-report's 39 rows
-  and the spring-proxies Worker (3,845,071 / 1,362,697) all byte-identical. Below 16 the three readers (3.8 KB of wasm unoptimized, 0.9
+  and the spring-proxies Worker (3,845,071 / 1,362,697) all byte-identical. The constructor
+  makers of such classes (`%class-constructor%placed%make`) are a use number too: the
+  line's flags carry `uN`, the use `ownConstructors` numbers for the same constructor, and
+  `Constructor.linedOwned` makes the instance through `%jdk-methods` (its arm holds the
+  creator call already); `%class-constructor%placed` calls `linedOwned` only where the lever
+  is on. Enabled only at `TEXT_TABLE` 64 such constructors (rest-controller's 8 stay off):
+  2026-12-18, Spring Boot Worker 7,084,548 / 2,443,937 -> 7,083,991 / 2,443,156 (-557 /
+  -781, 157 arms, its twelve answers the same); rest-controller, hello-mvcfn-spring,
+  spring-proxies and the 31 Java examples at default and size and size-report's 39 rows
+  byte-identical. Per arm it saves the kind test (some 5 B) against the `uN` (3-4 B): the
+  creator call stays its `%jdk-methods` arm. Trap: reading the `u` in `Constructor.lined`
+  itself grew rest-controller +851 / +117 (its `lined` code changes in every program that
+  has constructor lines); hence the separate `linedOwned`, called only where the lever is
+  on. Below 16 the three readers (3.8 KB of wasm unoptimized, 0.9
   KB at `--optimize=closed`) cost more than the arms (some 370 B a class unoptimized):
   `examples/java/spring-di`'s six stayed arms, the module byte-identical. The threshold,
   measured 2026-12-16 on spring-di with `OWN_LINES` 1 (its six as lines) against 16: Preview 1
