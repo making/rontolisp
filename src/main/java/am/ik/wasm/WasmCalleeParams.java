@@ -41,7 +41,9 @@ import org.jspecify.annotations.Nullable;
  * references, which must name live functions. Members with the same callees are one
  * function to the duplicate-body fold behind this pass ({@link WasmBodyFolder}), so they
  * are counted, stubbed or dropped as one. A group is merged with the members that pay,
- * where they save more than the shared body and its type cost.
+ * where they save more than the shared body, its type cost and the runs the outliner
+ * would share over those bodies (charged twice: its later rounds share the calls of the
+ * functions it made).
  * <p>
  * Sound as folding identical bodies is: a direct call and a {@code call_ref} of a
  * {@code ref.func} of the same callee run the same function, and a parameter holds the
@@ -74,10 +76,12 @@ public final class WasmCalleeParams {
 	private static final int SEC_DATA_COUNT = 12;
 
 	/**
-	 * The fewest bytes a group is counted to save to be merged: below it the counts are
-	 * within what the indices' lengths after this pass move them by.
+	 * The fewest bytes a group is counted to save to be merged: below it the changes
+	 * after this pass (the index order's operands, the outliner's greedy runs) can turn
+	 * the saving into a loss -- a group of 41 B made `hello-config/Greeting.java` 12 B
+	 * larger.
 	 */
-	private static final int MIN_SAVING = 8;
+	private static final int MIN_SAVING = 64;
 
 	/**
 	 * The most parameters a shared body takes: node 24 and wasmtime refuse a function
@@ -262,6 +266,21 @@ public final class WasmCalleeParams {
 				.add(new Candidate(f, d, entry, type, defTypes[d], callStart, callEnd, callOp, callees));
 		}
 
+		// What the outliner would save over the candidate bodies the merge replaces,
+		// the outliner running after the shake: the runs it would share across them are
+		// bytes this pass does not win. Its later rounds share the calls of the functions
+		// it made over the same bodies, so a group pays twice that estimate.
+		BitSet candidateFunctions = new BitSet(total);
+		boolean anyGroup = false;
+		for (List<Candidate> group : shapes.values()) {
+			anyGroup |= group.size() >= 2;
+			for (Candidate c : group) {
+				candidateFunctions.set(c.function());
+			}
+		}
+		int[] outlinerSaving = anyGroup
+				? WasmOutliner.savingByFunction(module, f -> f >= 0 && f < total && candidateFunctions.get(f))
+				: new int[total];
 		// The plans, with every function a plan's callees name kept (it must exist for
 		// the ref.func the plan emits to name it).
 		List<Plan> plans = new ArrayList<>();
@@ -281,7 +300,7 @@ public final class WasmCalleeParams {
 					continue;
 				}
 				@Nullable Plan plan = plan(group.getValue(), types, typeIndex, appendedTypes, defTypes, imported, importTypes,
-						typeKeys, named, calls, total + plans.size(), declaredSoFar, anyDeclared);
+						typeKeys, named, calls, total + plans.size(), declaredSoFar, anyDeclared, outlinerSaving);
 				if (plan != null) {
 					if (plan.newType != null) {
 						typeIndex.put(plan.sharedType, plan.sharedTypeIndex);
@@ -499,7 +518,8 @@ public final class WasmCalleeParams {
 
 	private static @Nullable Plan plan(List<Candidate> group, TypeSection types, Map<FuncType, Integer> typeIndex,
 			List<byte[]> appendedTypes, int[] defTypes, int imported, int[] importTypes, String[] typeKeys,
-			boolean[] named, int[] calls, int shared, Set<Integer> declaredSoFar, boolean anyDeclared) {
+			boolean[] named, int[] calls, int shared, Set<Integer> declaredSoFar, boolean anyDeclared,
+			int[] outlinerSaving) {
 		Map<ByteBuffer, List<Candidate>> setsMap = new LinkedHashMap<>();
 		for (Candidate c : group) {
 			setsMap.computeIfAbsent(ByteBuffer.wrap(c.entry()), e -> new ArrayList<>()).add(c);
@@ -615,7 +635,13 @@ public final class WasmCalleeParams {
 				sets = paying;
 				continue;
 			}
-			if (saved - sharedCost < MIN_SAVING) {
+			int sharedWithOutliner = 0;
+			for (List<Candidate> set : sets) {
+				for (Candidate m : set) {
+					sharedWithOutliner += outlinerSaving[m.function()];
+				}
+			}
+			if ((long) saved - sharedCost - 2L * sharedWithOutliner < MIN_SAVING) {
 				return null;
 			}
 			List<Candidate> members = new ArrayList<>();

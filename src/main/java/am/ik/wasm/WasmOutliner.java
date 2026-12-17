@@ -165,6 +165,168 @@ public final class WasmOutliner {
 		return new Outlined(current, remap);
 	}
 
+	/**
+	 * What outlining would save were ONLY the functions the predicate names the ones it
+	 * read, as each function's share: a run's saving divided over the functions that hold
+	 * its places. Another pass that rewrites those bodies uses it to price the bytes the
+	 * outliner would otherwise share.
+	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @param only whether a function, by its index, is one of the bodies read
+	 * @return each function's share of the saving, by its index; zeros for none, or where
+	 * the module holds a table and the pass declines it
+	 */
+	static int[] savingByFunction(byte[] module, IntPredicate only) {
+		List<Section> sections = WasmSections.parseSections(module);
+		for (Section s : sections) {
+			if (s.id() == SEC_TABLE) {
+				return new int[WasmSections.functionCount(module)];
+			}
+		}
+		@Nullable Section typeSec = WasmSections.find(sections, SEC_TYPE);
+		@Nullable Section functionSec = WasmSections.find(sections, SEC_FUNCTION);
+		@Nullable Section codeSec = WasmSections.find(sections, SEC_CODE);
+		int total0 = WasmSections.functionCount(module);
+		if (typeSec == null || functionSec == null || codeSec == null) {
+			return new int[total0];
+		}
+		TypeSection types = WasmCodeModel.parseTypeSection(typeSec.payload());
+		int[] defTypes = WasmSections.parseFunctionSection(functionSec.payload());
+		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
+		if (entries.size() != defTypes.length) {
+			return new int[total0];
+		}
+		List<FuncType> funcTypes = new ArrayList<>();
+		List<ValType> globalTypes = new ArrayList<>();
+		@Nullable Section importSec = WasmSections.find(sections, SEC_IMPORT);
+		if (importSec != null) {
+			for (ImportEntry e : WasmSections.parseImports(importSec.payload())) {
+				int[] p = { 0 };
+				WasmSections.skipName(e.raw(), p);
+				WasmSections.skipName(e.raw(), p);
+				p[0]++;
+				if (e.kind() == WasmSections.KIND_FUNC) {
+					funcTypes.add(types.func(WasmSections.readU(e.raw(), p)));
+				}
+				else if (e.kind() == WasmSections.KIND_GLOBAL) {
+					globalTypes.add(WasmCodeModel.readValType(e.raw(), p));
+				}
+			}
+		}
+		int imported = funcTypes.size();
+		for (int t : defTypes) {
+			funcTypes.add(types.func(t));
+		}
+		int total = funcTypes.size();
+		long[] uses = new long[total];
+		@Nullable Section globalSec = WasmSections.find(sections, SEC_GLOBAL);
+		if (globalSec != null) {
+			byte[] payload = globalSec.payload();
+			for (WasmSections.GlobalEntry e : WasmSections.scanGlobalEntries(payload)) {
+				globalTypes.add(WasmCodeModel.readValType(payload, new int[] { e.start() }));
+				count(e.refs(), uses);
+			}
+		}
+		Context cx = new Context(types, funcTypes.toArray(new FuncType[0]), globalTypes.toArray(new ValType[0]));
+		@Nullable Fn[] fns = new Fn[entries.size()];
+		int[][] callees = new int[total][];
+		Arrays.fill(callees, new int[0]);
+		for (int d = 0; d < entries.size(); d++) {
+			List<Ref> refs = WasmSections.scanFinishedBody(entries.get(d));
+			count(refs, uses);
+			int n = 0;
+			int[] named = new int[refs.size()];
+			for (Ref r : refs) {
+				if (r.kind() == RefKind.FUNC) {
+					named[n++] = r.index();
+				}
+			}
+			callees[imported + d] = Arrays.copyOf(named, n);
+			if (only.test(imported + d)) {
+				fns[d] = analyze(entries.get(d), cx.funcTypes()[imported + d], cx);
+			}
+		}
+		int[] component = components(callees);
+		Counts counts = new Counts();
+		for (int d = 0; d < fns.length; d++) {
+			Fn fn = fns[d];
+			if (fn != null) {
+				windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
+					long key = signed(g, start, end, hash, inputs, results);
+					if (key != 0) {
+						counts.add(key);
+					}
+				});
+			}
+		}
+		Map<Long, Places> found = new HashMap<>();
+		for (int d = 0; d < fns.length; d++) {
+			Fn fn = fns[d];
+			if (fn != null) {
+				int f = d;
+				windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
+					long key = signed(g, start, end, hash, inputs, results);
+					if (key != 0 && counts.get(key) >= 2
+							&& (long) counts.get(key) * (body - 2) - (body + 2 * inputs + 4) >= MIN_RUN_SAVING) {
+						found.computeIfAbsent(key, k -> new Places()).add(place(f, start, end));
+					}
+				});
+			}
+		}
+		int[] share = new int[total];
+		if (found.isEmpty()) {
+			return share;
+		}
+		Map<FuncType, Integer> typeIndex = new HashMap<>();
+		for (int t = types.count() - 1; t >= 0; t--) {
+			if (types.types().get(t) instanceof FuncType f && types.groupSize()[types.groupOf()[t]] == 1) {
+				typeIndex.put(f, t);
+			}
+		}
+		Selection selection = new Selection(fns, typeIndex, new Indices(imported, uses));
+		PriorityQueue<Candidate> queue = new PriorityQueue<>((a, b) -> a.saving != b.saving
+				? Integer.compare(b.saving, a.saving) : Long.compare(a.places[0], b.places[0]));
+		for (Places places : found.values()) {
+			Candidate c = new Candidate(places.toArray());
+			c.saving = selection.saving(c, null);
+			if (c.saving >= MIN_RUN_SAVING) {
+				queue.add(c);
+			}
+		}
+		while (!queue.isEmpty()) {
+			Candidate c = queue.poll();
+			List<Long> places = new ArrayList<>();
+			int saving = selection.saving(c, places);
+			if (saving < MIN_RUN_SAVING) {
+				continue;
+			}
+			Candidate next = queue.peek();
+			if (next != null && saving < next.saving) {
+				c.saving = saving;
+				queue.add(c);
+				continue;
+			}
+			selection.take(places);
+			if (saving > 0 && !places.isEmpty()) {
+				Map<Integer, Integer> perFunction = new HashMap<>();
+				for (long place : places) {
+					perFunction.merge(placeFunction(place), 1, Integer::sum);
+				}
+				int each = saving / places.size();
+				int rest = saving - each * places.size();
+				boolean first = true;
+				for (Map.Entry<Integer, Integer> e : perFunction.entrySet()) {
+					int value = each * e.getValue() + (first ? rest : 0);
+					first = false;
+					int f = imported + e.getKey();
+					if (f >= 0 && f < share.length) {
+						share[f] += value;
+					}
+				}
+			}
+		}
+		return share;
+	}
+
 	// --- The module as the pass reads it ---
 
 	/** One value on the operand stack, and what is below it. */
