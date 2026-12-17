@@ -720,6 +720,24 @@ Measured 2026-12-17 (raw / gzip -9), the CLI's Worker builds: rest-controller `A
 887,263 -> 2,450,182 / 887,565 (387 globals). Pins: `WasmI31ConstantsTest`,
 `WasmTreeShakerCorpusTest` (must not grow, validates, round-trips).
 
+### The boxed constants' and copies' 2026-12-17 sizes (raw / gzip -9)
+The CLI builds at closed (the two rest-controller mains and spring-proxies with the start-up
+image; spring-di Preview 1 and component, default and size; the Java examples at default and
+size; the ci-spec corpus), both passes in: rest-controller `Application` 2,952,891 /
+1,054,754 -> 2,941,070 / 1,054,218, `WebMvcApplication` 2,409,418 / 845,711 -> 2,397,488 /
+843,329, hello-mvcfn-spring 2,458,084 / 887,263 -> 2,448,269 / 887,626, spring-proxies
+4,641,228 / 1,133,437 -> 4,629,298 / 1,131,340, spring-di default 3,663,975 / 1,070,304 ->
+3,635,393 / 1,070,942 and at size 1,810,041 / 840,305 -> 1,799,875 / 838,842, its component
+3,676,216 / 1,077,857 -> 3,647,619 / 1,075,970 and at size 1,820,886 / 845,432 -> 1,810,590 /
+844,711; the 31 Java examples at default and size none larger raw (3 unchanged; gzip from
+-480 to +574 B at default, -1,391 to +353 B at size); the ci-spec corpus default wasi
+12,973,424 / 2,104,183 -> 12,838,526 / 2,100,246, size wasi 5,659,944 / 1,597,689 ->
+5,646,658 / 1,596,266, default nowasi 14,361,026 / 2,009,780 -> 14,233,928 / 2,006,572,
+size nowasi 7,378,064 / 1,536,547 -> 7,366,161 / 1,533,753, its wasmtime output the same.
+mvcfn-spring 2,537,889 / 914,362 -> 2,527,617 / 914,059. The `size-report` rows (39): none larger
+raw (16 unchanged), gzip -347 to +263 B. The boxed-constant pass leaves 181 `ref.i31; call`
+sites on `Application` of the 697 before it (167 of 618 on hello-mvcfn-spring).
+
 ### A copy the forward propagation takes (every level)
 `am.ik.wasm.WasmLocalCopies.eliminate`, in `shakeCore` right after the boxed constants, at
 every level: a `local.get A; local.set B` adjacent at the function's own block depth, nothing
