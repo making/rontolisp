@@ -64,11 +64,23 @@ recorded in `.kb`:
    `.todo/o06`'s).
 2. What a run cannot be yet, each by its bytes against the calls a request makes (2.9 M in
    the first request, 47 K in a warm one):
-   - functions the same but for their callees (2026-12-12): 100 groups of 321 functions,
-     24,622 B, some 9.5 KB less as one body taking the callees as `funcref` parameters (10.2
-     KB letting constants differ too). It needs `call_ref` over `ref.func` and a declarative
-     element segment: the module has no table, element segment or `ref.func`, and
-     `WasmConstantParams` and the inliner take a function no call names as gone;
+   - Done 2026-12-17: functions the same but for their callees
+     (`am.ik.wasm.WasmCalleeParams`, `.kb/optimize-dead-code-elimination.md`, "Functions
+     the same but for their callees, one body"): one body taking each varying callee as a
+     `(ref null $type)` parameter through `call_ref` / `return_call_ref`, a declarative
+     element segment naming the `ref.func`s, each member a stub or gone, and the shake /
+     index order / body folder / outliner / I31 arguments / literal table taught the
+     element and `call_ref`; `WasmInliner` counts only calls, not `ref.func`. Remeasured
+     first on the 2026-12-17 integration: rest-controller `Application` 532 groups / 2,549
+     functions / 61,314 body B (491 / 2,061 / 55,398 with no mixed callee signatures),
+     hello-mvcfn-spring 449 / 1,962 / 43,895 (416 / 1,561 / 39,173) -- not the 2026-12-12's
+     100 / 321 / 24,622 B. Measured (CLI Worker, raw / gzip -9): `Application`
+     2,941,070 / 1,054,218 -> 2,927,239 / 1,057,085; hello-mvcfn-spring 2,448,269 /
+     887,626 -> 2,440,744 / 889,367 (raw smaller, gzip larger on both); no
+     module larger raw except `hello-blobstore/Uploads.java` +14 B (outliner overlap:
+     the pass saved 666 B at the shake, the outliner then saved 678 B less); see the .kb
+     section for the full range (Spring Workers, spring-proxies, spring-di, examples,
+     corpus, size-report).
    - a run that writes a local, a run with two results, a run of 5 body bytes (13.9 KB for
      1.0 M calls more in the first request).
 3. The annotated controller's own: the proxies and what of
