@@ -75,11 +75,30 @@ recorded in `.kb`:
    `RequestMappingHandlerAdapter`'s resolvers and handlers no request can reach (`java.beans`
    is 3,547 B now). `Application` over hello-mvcfn-spring (2026-12-12): 103,319 / 33,210 with
    both start-ups in the module, 289,901 / 111,800 with both images.
-4. Instruction patterns (2026-12-12): a fixnum constant boxed for `ref.eq` (4,353 sites in 328
-   functions, 3,557 of them in `.todo/o06`'s tables; a chain of them over one value is a
-   `br_table`), a `local.get A; local.set B` copy a forward propagation takes (714 of 8,164,
-   2.9 KB), the 912 `ref.i31; call` sites left where neither the callee's own change, a copy
-   nor a stub pays (a stub in front of the runtime's functions costs the first request).
+4. Instruction patterns (measured 2026-12-17, rest-controller `Application` 2,952,891 B /
+   hello-mvcfn-spring 2,458,084 B, the tree after 2026-12-15/17's levers):
+   - a fixnum constant boxed for `ref.eq`: 4,567 sites (`i32.const K; ref.i31; ref.eq`) in
+     156 functions, 4,336 sites in 119 functions of o06's `%jdk-*`/`%class-*` tables and
+     231 in 37 others (`Response.reason`, spel, time formatters, tiny-json). The tables'
+     constants are mostly distinct per arm (sparse over thousands), so a `br_table` over
+     one value does not pay there and they are o06's; the non-table chains (`(or (eql x
+     K)...)`) are small (the largest 38 sites).
+   - Done 2026-12-17: a repeated `i32.const K; ref.i31` pair is one immutable `(ref i31)`
+     global and `global.get`s (`am.ik.wasm.WasmI31Constants`, `.kb/optimize-dead-code-
+     elimination.md`, "A boxed constant once"): `Application` 2,952,891 / 1,054,754 ->
+     2,943,216 / 1,054,316 (573 globals), hello-mvcfn-spring 2,458,084 / 887,263 ->
+     2,450,182 / 887,565 (387 globals). A box directly before a `call` of a callee with
+     parameters is left to `WasmI31Arguments` (hoisting it too: +105 B).
+   - Done 2026-12-17: the top-level `local.get A; local.set B` copies (`am.ik.wasm.
+     WasmLocalCopies`, same file, "A copy the forward propagation takes"): of 4,328 copies,
+     121 qualify (484 B) on `Application`, 109 (436 B) on hello-mvcfn-spring; `Application`
+     2,943,216 / 1,054,316 -> 2,941,070 / 1,054,218, hello-mvcfn-spring 2,450,182 / 887,565
+     -> 2,448,269 / 887,626. Copies inside a block need a dominance walk: 255 copies /
+     1,020 B on `Application`, 220 / 880 B on hello-mvcfn-spring at most.
+   - Remaining `ref.i31; call` sites: 697 on `Application` before the hoist (912 on
+     2026-12-12), 181 after it (167 hello-mvcfn-spring); the rest are callees called with
+     both boxed and unboxed last arguments or runtime callees, where a copy does not pay
+     and a stub before the runtime costs the first request.
 5. The largest of what the function sizes name outside Spring, and why a request of this
    program reaches it: `java.time` 69,165 B in 640 functions (2026-12-11; 2026-12-12 84% of
    it never called), `java.text.DecimalFormat` 19,748, the regex engine 39,682,

@@ -24,8 +24,8 @@ import org.jspecify.annotations.Nullable;
  * the value it holds), so sharing one box per constant changes nothing a program sees;
  * the pass runs at every optimizing level, over the shaken module, in front of
  * {@link WasmIndexOrder} whose renumbering gives the most-used constants a one-byte
- * index. Measured on the Spring Workers:
- * {@code .kb/optimize-dead-code-elimination.md}, "A boxed constant once".
+ * index. Measured on the Spring Workers: {@code .kb/optimize-dead-code-elimination.md},
+ * "A boxed constant once".
  */
 public final class WasmI31Constants {
 
