@@ -56,6 +56,13 @@ Workers (`mvn package`, o30): 2,671,625 and 3,192,852.
 2,419,231 / 876,838, `rest-controller` 2,930,516 / 1,055,543, `spring-boot-webmvc` 7,095,424 /
 2,443,099.
 
+**Measured 2026-12-18** (the CLI's Worker build, Boot by its pom; with the objects of lambdas
+of one place as one and the overflow walk, `.kb/startup-image.md`): `hello-mvcfn-spring`
+2,414,250 / 875,351 (12,849 of 16,012 reached), `rest-controller` 2,926,424 / 1,053,277,
+`mvcfn` 2,517,536 / 911,566, `spring-boot-webmvc` 7,083,950 / 2,442,871. **Boot's fold is
+192.3 M joins of its 200 M budget**: a lever that adds joins there needs one that removes them
+(the budget is not raised: `.todo/o26-the-spring-workers-closed-compile-in-half-the-served-corpus-limit.md`).
+
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
 1. **The fold's reach** (re-measured 2026-12-15, `.kb/startup-image.md`, "The fold": the
@@ -65,10 +72,13 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    stopped, `%class-constructor%placed%make` 5,453 opened alone); with classes kept apart
    (step 3) 12,883, the 31 held 5,345, one floods (`process` 11,051), `%jdk-methods` opened
    alone 6,810 (its tables, step 2) and `%class-constructor%placed%make` 5,400; on 2026-12-18,
-   with the containers past a function's walks walked apart (step 3, not kept), none of step
-   3 floods and the two of step 2 flood together (12,529), full reach 12,883. The bound (-41%
-   raw, -40% gzip) needs all of them stopped and then the rule that keeps an unreached
-   function kept code names whole changed (step 4). **Decided
+   with the containers past a function's walks walked apart (step 3, kept), none of step 3
+   floods while the others are held and the two of step 2 flood together (12,529), full reach
+   12,849. **The bound needs more than step 2** (2026-12-18): step 2's two held, the other 29
+   open, 11,323 (2,361,172 / 858,145 B): `supportsEvent` floods again to `getType(String)`,
+   SpEL and `createBean` once the first twelve of the other 25 entries are open (step 5
+   below). The bound (-41% raw, -40% gzip) needs all of them stopped and then the rule that
+   keeps an unreached function kept code names whole changed (step 4). **Decided
    2026-12-11: the fold is made more exact; reflection is not closed over what the start-up
    asked, and no contract changes** (Spring reflects on new classes in a request).
    - **Protocol.** One entry opened, the other 30 held: `-Drontolisp.startup-image=true`,
@@ -110,8 +120,9 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         held): the two opened together 12,529 -- the one flood left --, alone 6,810 and 5,400
         as before; together they reach `HelloMvcfn.main()` through `LogFactoryImpl.newInstance`
         -> `Method.invoked` (`LogFactory.newStandardFactory` -> `Constructor.made`), and
-        `%jdk-methods`' own tables 2,205 (through `Constructor.jdkAll`'s closures). Take it
-        with step 3's lever: a module moves only when both are in. The evaluation the plan
+        `%jdk-methods`' own tables 2,205 (through `Constructor.jdkAll`'s closures). Step 3's
+        lever is in; held by hand at full reach the two leave 11,323 (step 5 floods).
+        Re-measure both alone on the tree with o40's use numbers (68d1eab40). The evaluation the plan
         named was built and measured
         (`.kb/startup-image.md`, "Measured, not kept: a call of constants evaluated where
         the program is compiled"; `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/evaluated-calls.diff`):
@@ -126,37 +137,25 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         `ResourceTable`'s search split so that the part answering where a name is writes no
         array (the `props` half, unmeasured), each lever measured against `mvcfn`'s limit.
      3. `AttributeMethods.canLoad`, `AggregatesCollector.doWithAnnotations` and
-        `MergedAnnotationFinder.process`: **`canLoad` and `doWithAnnotations` stopped
-        2026-12-17** (5,449 and 5,352, all held 5,345) by classes kept apart, the place summary
-        and `ARRAY-ELEMENT-TYPE` a reader, kept together (`.kb/startup-image.md`, "What is kept
-        apart beside what was handed out": the two growths of a lever alone explained, one of
-        them the shaker's -- `.kb/optimize-dead-code-elimination.md`, "A constant `ref.i31`
-        boxes at once is no citation"). **`process` (11,051) stops with the containers past a
-        function's walks walked apart from its wild walk** (measured 2026-12-18,
-        `.kb/startup-image.md`, "What floods is the walk past a function's walks": 5,687, the
-        four of steps 1 and 3 opened together 5,699; the hub `%java-arraycopy`), not kept:
-        `mvcfn` +40 B raw (-174 gzip), four arms the base traps kept; the hello world and
-        `rest-controller` the same bytes. The plan's premise was wrong twice: `Class` whole is
-        not what floods `process` (never whole, a measurement build: 11,105), and the frozen
-        containers of one slot as one container stop nothing (5,256 all held, `Class` whole by
-        another path, `vectors-as-one.diff`); no join kept apart moves it either (instances,
-        places, functions, parameters, callers: the same section). Next, in order:
-        1. Land the overflow walk (`.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/overflow-walk.diff`,
-           its `StartupImageTest` case failing without it): find why `mvcfn` keeps the four
-           arms (diff the two `--dump-ir`: two `%java-null-unbox` of `DefaultLifecycleProcessor`'s
-           `LifecycleGroup.new` phase, a `%java-npe` of a `BeanExpressionContext`, a
-           `%java-no-receiver` of `HandedAttributesServerRequestWrapper.attribute(String)`) --
-           the base's trap unsound there (then it lands as a fix) or a limit moving (then
-           make it not); then measure the eight Java Workers, `spring-di`, Boot's joins and the
-           served corpus's closed legs (the spring profile, the native binary too).
-        2. Then step 2, together with it.
-        3. The fold's cost (2026-12-17, the three kept): joins at full reach the hello world
-           65.8 M -> 111.2 M, `rest-controller` 53.0 M -> 133.0 M, `mvcfn` 60.3 M -> 75.1 M,
-           Boot 163.3 M -> 169.7 M of 200 M; with the overflow walk 112.0 M, 132.7 M, 77.5 M,
-           Boot unmeasured.
+        `MergedAnnotationFinder.process`: **stopped 2026-12-18** (the other entries held) by
+        the containers past a function's walks walked apart, landed with the objects of
+        lambdas of one place as one, which takes back the growth it made alone (`mvcfn` +40 B:
+        a limit moving, not a trap unsound; `.kb/startup-image.md`, "What floods is the walk
+        past a function's walks" and "The objects of lambdas of one place as one"). The
+        fold's joins at full reach: the hello world 111.7 M, `rest-controller` 132.7 M,
+        `mvcfn` 78.1 M, Boot 192.3 M of 200 M (the overflow walk 16.6 M of it).
      4. `StartupImage.Image.fold` keeps an unreached function kept code names whole: a trap
         for its body where the program builds no symbol from a text; measure where it does
         (the Spring Workers call `intern`). Alone today: -1,284 B.
+     5. `supportsEvent` again, with the overflow walk (2026-12-18, the hello world, step 2's
+        two held): `retrieveApplicationListeners` -> `getType(String)` -> `predictBeanType`
+        -> `resolveBeanClass` -> `evaluateBeanDefinitionString` -> SpEL (1,494), and
+        `createBean`, once the first twelve of the 25 small entries of the held list
+        (`getBean(String,Class)%v` .. `SmartHttpMessageConverter.write(Object,MediaType,
+        HttpOutputMessage)`, in the list's order) are open with the four of steps 1 and 3:
+        either half of the twelve floods (11,181, 11,153), the last thirteen do not (5,997);
+        the six held 6,169. First: which value of the bean name or the listener reaches
+        `getType` (`.fold.why` on `supportsEvent` and `retrieveApplicationListeners`).
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the
      same request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`). These

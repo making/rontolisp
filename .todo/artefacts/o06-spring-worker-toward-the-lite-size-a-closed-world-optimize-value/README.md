@@ -9,12 +9,6 @@ any string), `.fold.evaluate-only=FILE` (the functions evaluated, a name a line:
 bisections), `.fold.debug-evaluated=NAME` (each call of NAME, and why it was not evaluated),
 `.fold.evaluated-shown=N` (with `.fold.stats=true`, the functions evaluated and refused).
 
-`overflow-walk.diff` (against e4d29a7e4, 2026-12-18): the containers past a function's walks
-walked apart from its wild walk (`StartupFold.overflow`), with the
-`StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` case pinning it (`Hidden.secret()`
-dropped: fails without the lever). Measured and not kept: `mvcfn` +40 B
-(`.kb/startup-image.md`, "What floods is the walk past a function's walks").
-
 `vectors-as-one.diff` (against e4d29a7e4, 2026-12-18): the heap's vectors one slot of a class
 holds past what a value keeps as one made container (`vectorsAsOne`, `Ref.ones`,
 `Made.stands`, `Made.thru`). Measured and not kept: no module moves (same section).

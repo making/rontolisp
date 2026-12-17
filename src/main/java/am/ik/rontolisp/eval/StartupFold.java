@@ -840,6 +840,9 @@ final class StartupFold {
 		/** The walk of it for what no other is of. */
 		@Nullable Item wild;
 
+		/** The walk of it for the known things past those its walks keep apart. */
+		@Nullable Item overflow;
+
 		/**
 		 * The names the closures made in its body may read or write, or null for none.
 		 */
@@ -6549,10 +6552,26 @@ final class StartupFold {
 					return classItem(code, struct);
 				}
 				note("walks of one function past what is kept apart");
-				return wild(code);
+				return key instanceof Made || key instanceof Ref ref && !ref.isFunction() ? overflow(code) : wild(code);
 			}
 			item = newItem(code, key, ctxOf(key));
 			code.items.put(key, item);
+		}
+		return item;
+	}
+
+	/**
+	 * The walk of some code for the containers its first argument may be past those it
+	 * keeps apart: one of their own, not the wild one ({@link #wild}) -- the calls
+	 * handing it what was handed out share that, and a container joined there would be
+	 * handed out with what it holds ({@code .kb/startup-image.md}, "The fold": past a
+	 * function's walks).
+	 */
+	private Item overflow(Code code) {
+		Item item = code.overflow;
+		if (item == null) {
+			item = newItem(code, null, Ctx.EMPTY);
+			code.overflow = item;
 		}
 		return item;
 	}
@@ -9064,6 +9083,9 @@ final class StartupFold {
 				if (defun.wild != null) {
 					items.add(0, defun.wild);
 				}
+				if (defun.overflow != null) {
+					items.add(0, defun.overflow);
+				}
 				HashMap<Item, TextKey> texts = new HashMap<>();
 				if (defun.textItems != null) {
 					defun.textItems.forEach((key, item) -> texts.put(item, key));
@@ -9071,7 +9093,8 @@ final class StartupFold {
 				}
 				for (Item item : items) {
 					out.append("\n    ")
-						.append(item.key == null ? texts.containsKey(item) ? "any" : "wild" : describe(item.key))
+						.append(item.key != null ? describe(item.key)
+								: texts.containsKey(item) ? "any" : item == defun.overflow ? "past its walks" : "wild")
 						.append(texts.containsKey(item) ? " of a text" : "")
 						.append(": walks ")
 						.append(item.walks)
@@ -9102,7 +9125,8 @@ final class StartupFold {
 			try {
 				List<String> lines = new ArrayList<>();
 				for (Defun defun : this.defuns.values()) {
-					long walked = defun.wild == null ? 0 : defun.wild.walks;
+					long walked = (defun.wild == null ? 0 : defun.wild.walks)
+							+ (defun.overflow == null ? 0 : defun.overflow.walks);
 					for (Item item : defun.items.values()) {
 						walked += item.walks;
 					}
