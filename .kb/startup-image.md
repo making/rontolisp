@@ -895,26 +895,28 @@ budget's unit.
   `RONTOLISP::%JAVA-ARRAYCOPY` (cap 461, 8,296 calls past it with `process` opened): its cap
   alone doubled, `process` 5,784; `BODY_BUDGET` x2 5,788; `CONTEXTS` 512 or `ALL_CONTEXTS`
   4,000,000 alone 11,048 and 11,051.
-  - **Measured, not kept: the containers past a function's walks walked apart** (`overflow`: a
-    made container or one of the heap -- not a function, not an immediate -- in a walk of their
-    own; the diff, with the `StartupImageTest` case failing without it:
-    `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/overflow-walk.diff`).
-    All held 5,343, `process` 5,687 (22.9 M joins), `canLoad` 5,447, `doWithAnnotations` 5,350,
-    the four of steps 1 and 3 opened together 5,699 -- every flood of `.todo/o06` step 3
-    stopped --, but full reach 12,883 either way: the constructor tables flood together
-    (`%jdk-methods` and `%class-constructor%placed%make` opened, the other 29 held: 12,529;
-    alone 6,810 and 5,400, as without it). The Workers (`SOURCE_DATE_EPOCH` set, the CLI's
-    Worker build, raw / gzip -9): the hello world 2,419,231 / 876,838 and `rest-controller`
-    2,930,516 / 1,055,543 the same bytes, `mvcfn` 2,520,984 / 913,872 -> 2,521,024 / 913,698:
-    four arms the base traps are kept (two `%java-null-unbox` of `DefaultLifecycleProcessor`'s
-    `LifecycleGroup.new` phase, a `%java-npe` of a `BeanExpressionContext`, a
-    `%java-no-receiver` of `HandedAttributesServerRequestWrapper.attribute(String)`): a module
-    grows. The Java Workers, `spring-di` and Boot unmeasured. Every key past the cap so
-    (immediates and functions too): full reach 12,850 (110.0 M joins), the hello world -1,500 /
-    -194 B, `mvcfn` +69 B (`AbstractRefreshableWebApplicationContext.getResourceByPath(String)`
-    reached for the two `XmlWebApplicationContext`s `FrameworkServlet` makes). **Neither growth
-    is explained**: a walk with less handed out finding more is either the base's trap unsound
-    there or the limits moving.
+  - **Kept 2026-12-18: the containers past a function's walks walked apart**
+    (`StartupFold.overflow`: a made container or one of the heap -- not a function, not an
+    immediate -- past the cap in a walk of their own), with the instances of one place as one
+    (below). All held 5,343, `process` 5,687 (22.9 M joins), `canLoad` 5,447,
+    `doWithAnnotations` 5,350, the four of steps 1 and 3 opened together 5,699 -- every flood
+    of `.todo/o06` step 3 stopped while the other entries are held --, full reach 12,883
+    either way. Alone it grew `mvcfn` 2,520,984 -> 2,521,024 B: four arms the base trapped
+    were kept (two `%java-null-unbox` of the phase lambdas of `DefaultLifecycleProcessor`'s
+    `startBeans` / `stopBeans`, a `%java-npe` of `evaluate`'s `computeIfAbsent(bec, ..)`
+    lambda, the no-receiver arm of `ServerRequest.attribute(String)%v`). **A limit moving,
+    not a trap unsound**: `main`, reached through `Method.invoked`, is walked for what
+    reflection hands it, which kept two more classes apart where the base handed them out
+    (`any ResolvableType`, `any Constructor`): 11 walks for 9, each making its own `Routing`
+    and lambdas; the mapper of `Optional.map` walked for the `Optional` that
+    `Optional.ofNullable`'s wild walk makes then holds 25 `Function` lambdas for 21, past
+    `OBJECTS`, and their class -- every `Function` lambda -- is applied to what was handed
+    out. Each arm stays unreached by a run: the phase is a boxed `int` map key, `bec` a key
+    the map refuses null for. Found by tracing where a class is widened (the walk, the
+    parameter fed, each instance's place and receivers; a measurement build). Every key past
+    the cap so (immediates and functions too): full reach 12,850 (110.0 M joins), the hello
+    world -1,500 / -194 B, `mvcfn` +69 B (`getResourceByPath(String)` reached for the two
+    `XmlWebApplicationContext`s `FrameworkServlet` makes), unexplained.
   - `Class` whole was not it: with `java.lang.Class` and `Method` never handed out whole (a
     measurement build, unsound), `process` 11,105.
   - Measured, not kept (all held / `process`): the heap's vectors one slot of a class holds past
@@ -930,6 +932,45 @@ budget's unit.
     each set of parameters handed what was handed out 5,091 / 11,060 (full reach 12,844, 139.3 M
     joins). Alone, receivers naming an instance 3: 5,382 / 11,095. None moves `process`: its
     flood is the wild walks, not a join.
+- **The objects of lambdas of one place as one, before their class** (kept 2026-12-18,
+  `StartupFold.Place`). Past `OBJECTS` instances, a value holds for each place that made two
+  or more of them, whose structure is one slot holding a function (a Java lambda's object), the
+  one standing for every instance of that place (`Ctx.PLACE`), then widens to classes as
+  before; an instance of a place whose standing one the value holds is left out of it (else a
+  cell changes back and forth and the fold does not end). A read through it is what any
+  instance of the place holds (`PlaceCell`: what each is given is the place's too, once a walk
+  reads that), a write through it is a write to each and to each made later (`through`), and
+  handed out, so is each, and each made later; it is handed out where it meets what was handed
+  out, as an instance is. Why: the class of a lambda's objects is every lambda of its
+  interface, and a call through it calls each (the four arms above). Rejected (Boot's fold
+  177.0 M joins, 187.7 M with the overflow walk, of 200 M): every place, not only a lambda's
+  -- with the overflow walk the hello world 2,414,443 / 875,467, `mvcfn` 2,517,401 / 912,589,
+  Boot 202.0 M (past its budget: image declined, the Worker 7,378,560 B), 1.6 M of it writes
+  through the standing one into each instance; kept apart beside what was handed out, as a class -- the values handed out gather
+  standing ones, `mvcfn` 87.2 M joins for 77.5; widened to its class where it meets what was
+  handed out -- Boot 219.7 M, +23 B. Measured (`SOURCE_DATE_EPOCH` set; raw / gzip -9 and
+  the fold's joins; the CLI's Worker build, Boot the pom's):
+
+  | module | before | the lambdas of a place | with the overflow walk |
+  | --- | --- | --- | --- |
+  | `hello-mvcfn-spring` | 2,419,231 / 876,838, 111.2 M | 2,414,250 / 875,351, 110.9 M | 2,414,250 / 875,351, 111.7 M |
+  | `rest-controller` | 2,930,516 / 1,055,543, 133.0 M | 2,926,424 / 1,053,277, 132.8 M | 2,926,424 / 1,053,277, 132.7 M |
+  | `mvcfn` | 2,520,984 / 913,872, 75.1 M | 2,517,536 / 911,570, 77.3 M | 2,517,536 / 911,566, 78.1 M |
+  | `spring-boot-webmvc` | 7,083,991 / 2,443,156, 177.0 M | 7,083,971 / 2,443,024, 175.7 M | 7,083,950 / 2,442,871, 192.3 M |
+
+  The eight other Java Workers and `spring-di` the same bytes. **The overflow walk costs Boot
+  16.6 M joins: 7.7 M of its budget left.** Pinned:
+  `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`unsupplied` for this one,
+  `Hidden.secret()` for the overflow walk), each failing without its lever.
+- **The bound needs more than step 2** (2026-12-18, the overflow walk, the hello world): step
+  2's two held, the other 29 open, 11,323 of 16,012 reached, 2,361,172 / 858,145 B
+  (`rest-controller` 2,829,409 / 1,017,926, `mvcfn` 2,463,551 / 892,830); the six held 6,169.
+  With the four of steps 1 and 3 open, `supportsEvent` floods again
+  (`retrieveApplicationListeners` -> `getType(String)` -> `predictBeanType` ->
+  `resolveBeanClass` -> `evaluateBeanDefinitionString` -> SpEL, and `createBean`) when the
+  first twelve of the other 25 entries (`getBean(String,Class)%v` ..
+  `SmartHttpMessageConverter.write(..)`, in `.fold.held` order) are open, either half of them
+  (11,181 and 11,153); the last thirteen open 5,997.
 - **A class object a run makes later is known before** (2026-12-12). A Java program of 64
   class objects or more makes each where it first asks (`JavaLowering.lazyObjects`:
   `%class-object`, `Class.made`), all by one place of the code, so the walk held one made
@@ -1162,8 +1203,11 @@ instance the program kept to itself calls dropped, what a function asked two lit
 answers for neither dropped, no entry of a map compared, the constructor asked of a class
 object the handler alone asks for that class's alone, what reading back a write through one of
 nine arrays of one place leads to kept, what only a call no run makes (an argument never
-returning) or an `if` whose test never returns names dropped, the structure of a class only a
-start-up given arguments makes left out where the handler tests for it; the lowest long and the
+returning) or an `if` whose test never returns names dropped, what the objects in more arrays
+than a function's walks keep apart lead to kept and none of them handed out (`Hidden`), what a
+lambda the start-up made calls dropped beside more lambdas of one place than a value keeps
+(`unsupplied`), the structure of a class only a start-up given arguments makes left out where
+the handler tests for it; the lowest long and the
 text of an object of a class with no `toString` among what the heap holds; a literal no code
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the
 fold drops; the bytes naming hot objects (an array of one gate in each element), a map's table
