@@ -600,6 +600,15 @@ budget's unit.
   `hello-mvcfn-one-source` 308,470 / 118,568 -> 308,362 / 118,506, the other four Workers the
   same bytes. Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
   (`joined`, `guarded`).
+- **Unreached functions kept whole** (measured 2026-12-18, Spring Boot Worker 7,080,371 /
+  2,442,430): of 8,688 functions `.fold.reached` calls unreached, 40 are in the module, 9,471
+  B of code (the artefact `tools/kept_whole.py`): 20, 2,919 B reached code names (the builtins
+  SEARCH, INTEGER-DECODE-FLOAT, DIGIT-CHAR, LIST-LENGTH, LOGCOUNT, BIT; the
+  `%JAVA-MONITOR-*`/`%JAVA-CARRIER-*` accessors; two `%v` dispatchers) and they run, though
+  the fold models those names in place and does not mark them reached; 20, 6,552 B no reached
+  form names -- 6, 936 B by function values of the heap alone (no form spells them), 14, 5,616
+  B by unreached run-time defuns only (the `%PC-*` printer cluster). `fold`'s `names()` scans
+  quoted data and every kept form, `heap()` every kept global's function values (o06 step 4).
 - **Soundness traps found on the Spring Worker** (each a request answering 500 through a
   trap): `%obj-which` answers the index of the first of SEVERAL tag lists, not a test of one;
   a BOA constructor's arguments are slot writes, and a slot's default is its initform, not
