@@ -84,12 +84,13 @@ Worker's data packed, which makes gzip grow): 1,842,514 / 909,959 -> 1,829,440 /
 2,229,512 / 1,089,084 -> 2,218,271 / 1,080,863, 1,929,129 / 946,379 -> 1,918,694 / 940,265,
 5,252,178 / 2,513,986 -> 5,245,570 / 2,514,611.
 
-**Deployed 2026-12-18** by `mvn package` on integration c1130b572 (with o23's zone tables
-packed and one `annotationType()`; raw below the deployed, gzip above, o23's): the served
-corpus's closed leg passing there, `hello-mvcfn-spring` 2,346,618 / 886,648 (wrangler 4.173.1:
-2,297.35 KiB, gzip 877.14), `rest-controller` 2,852,545 / 1,059,920 (2,791.43, gzip
-1,049.54), `spring-boot-webmvc` 7,048,481 / 2,457,756 (6,889.15, gzip 2,435.42); `/` 200 and
-`/nope` 404 from each public address, the Boot Worker's README requests as written.
+**Deployed 2026-12-18** by `mvn package` on integration 15ab53d5f (the Worker's data packed,
+a86bc258c, and this round's two levers; raw below the deployed, gzip above: the pack's): the
+served corpus's three programs passing there (208 tests), `hello-mvcfn-spring` 1,829,440 /
+902,595 (wrangler 4.173.1: 1,792.30 KiB, gzip 889.81), `rest-controller` 2,218,271 / 1,080,863
+(2,172.03, gzip 1,069.65), `spring-boot-webmvc` 5,245,570 / 2,514,611 (5,128.49, gzip
+2,479.39); `/` 200 and `/nope` 404 from each public address, the Boot Worker's README
+requests as written.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
