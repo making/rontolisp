@@ -998,6 +998,14 @@ final class JavaLowering implements JavaEmitter.Context {
 					throw JavaClasses.error(lowering.unit.source(), 0, Objects.requireNonNull(ex.getMessage()));
 				}
 				if (classes.version() == version) {
+					if (!base && session == null && classes.annotationClassesMade >= JavaClasses.ANNOTATIONS_BASE) {
+						// the program has many annotation classes: lowered again, each
+						// extending Annotations.Base (one body, no dispatcher over them),
+						// before the resumable rewrite, whose analysis is a pass's length
+						rebuild = true;
+						totalPasses += passes;
+						break;
+					}
 					forms = lowering.resumed(forms);
 					// every @WitImport interface is checked against its WIT, used or not;
 					// the
@@ -1024,14 +1032,6 @@ final class JavaLowering implements JavaEmitter.Context {
 						List<LispVal> all = new ArrayList<>(forms);
 						all.addAll(classes.reactor.directives());
 						forms = all;
-					}
-					if (!base && session == null && classes.annotationClassesMade >= JavaClasses.ANNOTATIONS_BASE) {
-						// the program has many annotation classes: lowered again, each
-						// extending
-						// Annotations.Base (one body, no dispatcher over them)
-						rebuild = true;
-						totalPasses += passes;
-						break;
 					}
 					if (classes.census != null) {
 						classes.census.written(program, lowering.loweredMethods, lowering.loweredInits);
