@@ -2797,8 +2797,9 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   1,074,067, spring-di Preview 1 3,583,728 / 1,048,600 -> 3,582,717 / 1,049,518, size
   1,674,444 / 806,308 -> 1,670,407 / 807,294, component 3,596,086 / 1,054,658 -> 3,595,131 /
   1,055,700, size component 1,685,672 / 811,775 -> 1,681,274 / 812,534, its JVM jar 2,739,676
-  -> 2,741,396; the lite hello-mvcfn, the other 30 Java examples at default and size and 37 of
-  size-report's 39 rows byte-identical (the tiny-routes Workers -10 and -22 B);
+  -> 2,741,396; the lite hello-mvcfn, the other 30 Java examples at default and size and
+  size-report's 39 rows byte-identical (its two full tiny-routes Workers 10 and 22 B apart in
+  one run, alike when built again with each jar);
   `GET /` compiles 3,225 functions, 527,313 B of body, against 3,202 and 673,306 (9 arms of
   `%class-members%placed%rest`'s 238). Left at `GET /`: `%class-annotations%placed` and its
   `%2`, 7.8 and 7.5 KB of tests and calls (511 arms, more than `armText` takes), and
