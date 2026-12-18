@@ -911,6 +911,16 @@ cases:
           }
       }
 
+      // a conditional whose condition is known where the program is compiled is still of
+      // the type its two operands give it
+      class OverloadsKnown {
+          static final boolean KNOWN = known();
+
+          static boolean known() { return true; }
+
+          static float half() { return 2.5f; }
+      }
+
       class Overloads {
           static String f(int x) { return "int"; }
           static String f(long x) { return "long"; }
@@ -952,6 +962,19 @@ cases:
               OverloadsBox<Object> boxed2 = new OverloadsBox<>("s");
               System.out.println(OverloadsBox.EMPTY.said + " " + new OverloadsBox<>(shape).said + " " + boxed2.said + " " + new OverloadsBox<>(o).said);
               System.out.println(OverloadsDecided.TAKEN + " " + OverloadsDecided.TOLD + " " + OverloadsAround.Within.NAMED + " " + OverloadsBelow.taken(true) + " " + OverloadsBelow.told("s"));
+              Object wide = OverloadsKnown.KNOWN ? 1 : 2L;
+              Integer none = null;
+              System.out.println(f(OverloadsKnown.KNOWN ? "s" : o) + " " + f(OverloadsKnown.KNOWN ? 1 : 2.0) + " " + (OverloadsKnown.KNOWN ? 1 : 2.0) + " " + wide.getClass().getSimpleName() + " " + f(OverloadsKnown.KNOWN ? none : "s") + " " + (OverloadsKnown.KNOWN ? 'a' : 0) + " " + (OverloadsKnown.KNOWN ? 'a' : o));
+              int exact = 16777217;
+              double held = OverloadsKnown.KNOWN ? exact : OverloadsKnown.half();
+              int most = Integer.MAX_VALUE;
+              most += OverloadsKnown.KNOWN ? 1 : 2.5;
+              String joined = "s";
+              joined += OverloadsKnown.KNOWN ? 'a' : exact;
+              byte tiny = 1;
+              Object small = o != null ? tiny : 'c';
+              Object known = OverloadsKnown.KNOWN ? tiny : 'c';
+              System.out.println(held + " " + most + " " + joined + " " + small.getClass().getSimpleName() + " " + known.getClass().getSimpleName());
           }
       }
     expected: |
@@ -962,6 +985,8 @@ cases:
       Throwable Throwable Throwable Comparable Comparable T T
       head head body body
       true above true true above
+      Object double 1.0 Long Object a a
+      1.6777217E7 2147483647 s97 Integer Integer
   # One implementation under the receiver's static type is a plain call; several are one
   # function testing the structure predicates, deepest class first. super.m() and a
   # private method are direct.

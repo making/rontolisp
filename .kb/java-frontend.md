@@ -1079,7 +1079,35 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
     class's own alone, `B.p(true)` beside an inherited `p(Object)` decided a field by
     `B.p(String)`'s body (`false` where a JDK prints `true`); pinned by java-spec
     `an-overload-is-chosen-by-the-static-types-of-the-arguments` (`OverloadsDecided`,
-    `OverloadsAround.Within`). The deviation: the field holds its value before its
+    `OverloadsAround.Within`). **A conditional such a condition answers keeps the type its
+    two operands give it** (`answered(Conditional, ..)`, JLS 15.25; 2026-12-18): that type
+    picks an overload (`f(T ? "s" : o)` is `f(Object)`), promotes a number (`T ? 1 : 2.0`
+    prints `1.0`; `x += T ? 1 : 2.5` adds a `double`) and boxes (`Object w = T ? 1 : 2L`
+    holds a `Long`); typed by the operand taken alone they were `f(String)`, `1`, an `int`
+    and an `Integer`. The other operand is lowered for its type and dropped (`standing` /
+    `restore`), and not at all where the operand taken tells alone (`tellsAlone`): a
+    reference that is no box given a reference type, or a number given a primitive one,
+    which a JDK converts to that type itself (below) -- so `return built ? 1 :
+    Hidden.three()` reaches no `Hidden` (`JavaLoweringTest`); the value of a compound
+    assignment is an operand, never alone. One that throws where it runs gives no type.
+    **Not in the library's own source**: its questions (`JavaIntrinsics.answered`) stand
+    before two operands of one type so that the other is never reached, and lowering it
+    for its type reached it (`DateTimeFormatter`'s `calendared(temporal)`, `Step.Words`'
+    texts: spring-di +4,719 B, hello-mvcfn-spring's Worker +855, mvcfn's component +8,130;
+    no site of a Spring program is outside the library's). Pinned by the same case
+    (`OverloadsKnown`).
+    **The conditional's type, measured on JDK 25.0.5.1** (probes of 2026-12-18): a `byte`,
+    a `short` or a `char` keeps its type beside a constant only of type `int` (`c ? aByte :
+    'c'` is an `int`, boxed an `Integer`; `conditionalType` took any constant it holds:
+    a `Byte`). **Deviation left**: javac converts each operand of a numeric conditional
+    written with no parentheses to the primitive type its context wants (`double d = c ?
+    anInt : aFloat` holds 1.6777217E7 for 16777217: an initializer, an assignment, an
+    argument, a `return`, an array initializer, a lambda's value, a `switch` arm, a
+    compound assignment's operation), and one in parentheses, cast or beside an operator
+    through the conditional's own type (`float`: 1.6777216E7), as JLS 15.25 has every one;
+    here every one goes through the conditional's type but the answered one above, and the
+    parser keeps no parentheses to tell the two apart (`.todo/o61`). The deviation: the
+    field holds its value before its
     class's initialization assigns it (JDK: default), as a constant variable does
     (`doc/*/java/deviations.md`) -- and as Spring's `PreComputeFieldFeature` makes a native image
     hold these very fields (`NativeDetector`, `AbstractClassGenerator`, `AotDetector#inNativeImage`).
@@ -2554,8 +2582,8 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   36,075,976 -> 35,427,936; the start-ups the same within noise (median of 7, in turn);
   the other 33 wasm outputs of the Java examples byte-identical. java-spec's corpus and
   its reflection cases with `TEXT_TABLE` 1 pass on the four backends. What a
-  `%class-constructor%placed%make` arm costs is its test (14 B); a `br_table` by the place
-  is `.todo/n53`'s lever.
+  `%class-constructor%placed%make` arm costs is its test (14 B) as a chain; its arms test
+  the place, a `br_table`'s range where dense ("Left on the Spring Boot Worker", below).
   The short package and top-level (2026-12-09): a nested class wrote its package twice;
   the Spring Worker 5,319,809 / 1,534,754 -> 5,281,561 / 1,532,801 (the text 46,350 ->
   some 8,000 characters), `examples/java/spring-di` Preview 1 -1,080 / -1,025, its jar -769;
@@ -2715,14 +2743,29 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   every table dispatched and every class's `getClass()` by tag passes on the four
   backends. Left, by body: `%class-annotation`'s 210 arms (9.3 KB, a test of the kind and
   of the type asked each), `%class-constructor%placed%make`'s 503 (11.8 KB, a body a
-  class): tests a backend's `br_table` by the place would cut, not a text.
-- **Left on the Spring Boot Worker** (2026-12-14): 6,272 kind tests as `or` chains of `if`s,
-  some 15 B each (94 KB), 4,821 of them in `%class-generic%placed%2`; and a table compiles
-  whole at its first call ([[startup-image]], "The first request"). Counted again 2026-12-16
-  off the IR of the 7,190,915 tree: 7,500 kind tests in the tables' functions, some 100 KB at
-  13 B each; a `br_table` over each function's range of places, estimated at 2 B a place and
-  5 B an arm and taken only where smaller, some 90 KB -- the places a function tests are
-  spread over the 7,430 (`%class-method`'s 698 over 1-7,296), so not built.
+  class): tests a backend's `br_table` by the place cuts, not a text (below).
+- **Left on the Spring Boot Worker** (2026-12-18, its 5,194,985 B Worker of 79e2823f1, IR and
+  module): 6,398 kind tests in the tables, 5,239 of them a `ref.eq` and its `if` in the module
+  (71 KB, 13.6 B each; 2026-12-14's 4,821 of `%class-generic%placed%2` gone with the own-lined
+  generic lines): 2,732 in `%class-constructor%placed%make`'s eleven segments (a body a class),
+  889 in `%class-annotation%placed` (each with a test of the annotation type), 683
+  `%class-annotations%placed`, 465 `%class-members%placed%rest`, 361 `%method-default%placed`,
+  329 `%class-constructor%placed%rest` (an `or` of 328 for two bodies), 303 `%class-method`, 241
+  `%class-field`. Why `dispatched` leaves them: a text is a number for each of the 7,432 places
+  (7.4 KB, 15 KB at two digits) and its reader, which fewer than some 520 tests over the bodies do
+  not pay for (`dispatches`); `armText` takes 256 bodies at most; and a body a class gains nothing
+  by a text, only by a table of the arms. Taken: a chain over integer keys is the wasm backend's
+  `br_table` where fewer bytes ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
+  "A chain over integer keys, a table": the `%jdk-*` tables' uses, the `%arm` numbers), and the
+  constructor makers test the place (`byPlace`, `%p` the maker's parameter): a place is one class
+  object's, so `(eql %kind K)` is `(eql %p (ash K -8))` of every object a table tests, and where a
+  table's kinds are 256 apart its places are a range -- the makers 54,553 -> 32,665 B of wasm,
+  eight segments tables (densities 0.31-1.0), the three over places 1-4,090 (0.15-0.20) chains. Left
+  (2026-12-18): 2,767 kind tests, 35 KB -- `%class-annotations%placed`' 675 (9.2 KB),
+  `%class-constructor%placed%rest`'s 328 (5.0 KB), `%class-members%placed%rest`'s 327 (4.5 KB),
+  `%class-method%placed`'s 302 (3.6 KB), `%class-field%placed`'s 241 (2.7 KB): places spread over
+  the 7,432, so a table by place is larger than the tests; the `or`s of few bodies are a text of
+  the entries (a sparse one), not of the places.
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (the segments, a text of names and of records, a table's arms by a text, a JDK class's
   line of annotations) and

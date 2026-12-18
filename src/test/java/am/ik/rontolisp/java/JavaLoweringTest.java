@@ -180,11 +180,14 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.startsWith("(DEFSTRUCT (|Main$C0| ") && form.contains("(:PREDICATE NIL)"));
 		assertThat(forms)
 			.contains("(DEFUN |%class-constructor| (|%o|) (|%class-constructor%placed| |%o| (|Class.kind| |%o|)))");
+		// the makers test the place, so that a segment's arms are a range a backend
+		// selects in by a table
 		String table = forms.stream()
-			.filter(form -> form.startsWith("(DEFUN |%class-constructor%placed%make| (|%kind|) "))
+			.filter(form -> form.startsWith("(DEFUN |%class-constructor%placed%make| (|%p|) "))
 			.findFirst()
 			.orElseThrow();
-		assertThat(table.split("\\(EQL \\|%kind\\| ", -1).length - 1).isBetween(2, 257);
+		assertThat(table.split("\\(EQL \\|%p\\| ", -1).length - 1).isBetween(2, 257);
+		assertThat(table).doesNotContain("|%kind|");
 		assertThat(table).doesNotContain("(EQ |%o| ");
 		// a run of arms ends sooner where it passes the nodes a function's body holds,
 		// which a backend would cut by compiling the whole program again: of large arms
@@ -203,7 +206,7 @@ class JavaLoweringTest {
 				.startsWith("(DEFUN |%class-constructor%placed| (|%o| |%kind|) (LET ((|%line| "
 						+ "(RONTOLISP::%JAVA-TEXT-LINE \"")
 					&& form.contains("(|java.lang.reflect.Constructor.lined(Class,String,Object)| |%o| |%line| "
-							+ "(LAMBDA NIL (|%class-constructor%placed%make| |%kind|)))")
+							+ "(LAMBDA NIL (|%class-constructor%placed%make| (ASH |%kind| -8))))")
 					&& form.contains("0|||40|||4") && !form.contains("|Main") && !form.contains("(EQL |%kind| "))
 			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ")
 					&& form.endsWith("\"Main$C0\" \"C0\" \"Main.C0\" 1792 |Object%class| (VECTOR) NIL NIL NIL))"))

@@ -9211,7 +9211,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean simple = assignment.operator().equals("=");
 		Place place = place(assignment.target(), !simple, simple);
 		int since = this.warnings.size();
-		Typed value = expression(assignment.value(), place.type());
+		Typed value;
+		this.compoundValues += simple ? 0 : 1;
+		try {
+			value = expression(assignment.value(), place.type());
+		}
+		finally {
+			this.compoundValues -= simple ? 0 : 1;
+		}
 		Typed read = new Typed(place.read(), place.type());
 		LispVal stored;
 		if (assignment.operator().equals("=")) {
@@ -9631,7 +9638,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	private Typed conditional(Conditional conditional, @Nullable JavaType expected) {
 		Boolean answer = answered(conditional.condition());
 		if (answer != null) {
-			return expression(answer ? conditional.whenTrue() : conditional.whenFalse(), expected);
+			return answered(conditional, answer, expected);
 		}
 		Flow flow = test(conditional.condition());
 		Typed test = flow.value();
@@ -9654,6 +9661,64 @@ final class JavaLowering implements JavaEmitter.Context {
 		return new Typed(form, type);
 	}
 
+	/**
+	 * A conditional whose condition is answered where the program is compiled
+	 * ({@link #answered(Expression)}): the operand it takes, of the type the two operands
+	 * give the expression (JLS 15.25) -- a number beside a wider one is promoted, and a
+	 * value is of what both operands are, which picks the method a call takes it by. The
+	 * other operand is lowered for its type and what that lowering made is dropped; it is
+	 * not lowered at all where it cannot tell ({@link #tellsAlone}), nor in the library's
+	 * own source, whose questions stand before two operands of one type so that the other
+	 * is never reached (a calendar's part of a formatter a program names no calendar
+	 * for).
+	 */
+	private Typed answered(Conditional conditional, boolean answer, @Nullable JavaType expected) {
+		Expression written = answer ? conditional.whenTrue() : conditional.whenFalse();
+		Typed taken = expression(written, expected);
+		JavaType own = taken.type();
+		if (this.unit.source().library() || tellsAlone(own, expected)) {
+			return taken;
+		}
+		Standing standing = standing();
+		JavaType type;
+		try {
+			Typed other = expression(answer ? conditional.whenFalse() : conditional.whenTrue(), expected);
+			type = conditionalType(answer ? taken : other, answer ? other : taken, expected, conditional.pos());
+		}
+		catch (LispReadException | JavaClass.Absent ex) {
+			// what throws where it runs gives no type
+			return taken;
+		}
+		finally {
+			restore(standing);
+		}
+		return type.equals(own) ? taken : new Typed(assign(taken, type, written.pos()), type);
+	}
+
+	/**
+	 * Whether the operand an answered conditional takes gives the conditional's value
+	 * whatever the type of the other is, where the context converts that value to a type
+	 * of its own by assignment (JLS 5.2). A reference that is no box: the conditional is
+	 * one of references, its value the operand's. A number or a truth value given a
+	 * primitive type: a JDK converts each operand to that type itself (measured:
+	 * {@code double d = c ? anInt : aFloat} holds the {@code int}'s {@code double}, not
+	 * its {@code float}'s). Not the value of a compound assignment, an operand of its
+	 * operator, whose type the operation is of.
+	 */
+	private boolean tellsAlone(JavaType own, @Nullable JavaType expected) {
+		if (expected == null) {
+			return false;
+		}
+		Primitive held = own instanceof Primitive primitive ? primitive : JavaIntrinsics.unboxed(own);
+		if (expected.isReference()) {
+			return held == null && (own instanceof ClassType || own instanceof ArrayType || own == JavaType.Null.NULL);
+		}
+		return held != null && this.compoundValues == 0;
+	}
+
+	/** How many compound assignments' values are being lowered, one inside another. */
+	private int compoundValues;
+
 	private JavaType conditionalType(Typed a, Typed b, @Nullable JavaType expected, int pos) {
 		JavaType at = a.type();
 		JavaType bt = b.type();
@@ -9663,12 +9728,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaType ap = unbox(a).type();
 		JavaType bp = unbox(b).type();
 		if (ap.isNumeric() && bp.isNumeric()) {
-			// a byte, a short or a char beside a constant it holds, or a byte beside a
-			// short
-			if (ap.isBelowInt() && conversion(unbox(b), ap, false, true) != null) {
+			// a byte, a short or a char beside an int constant it holds, or a byte beside
+			// a short (JLS 15.25): a constant of another type is promoted with it
+			if (ap.isBelowInt() && (bp == Primitive.INT || (ap == Primitive.SHORT && bp == Primitive.BYTE))
+					&& conversion(unbox(b), ap, false, true) != null) {
 				return ap;
 			}
-			if (bp.isBelowInt() && conversion(unbox(a), bp, false, true) != null) {
+			if (bp.isBelowInt() && (ap == Primitive.INT || (bp == Primitive.SHORT && ap == Primitive.BYTE))
+					&& conversion(unbox(a), bp, false, true) != null) {
 				return bp;
 			}
 			return ap == bp ? ap : promote(ap, bp);
@@ -14877,12 +14944,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal others = form(restName, parameters);
 		LispVal text = runtimeCall("text-line", string(linesText(placed)), call("ash", KIND, integer(-8)),
 				integer(placed.size()));
-		LispVal maker = list(cl("lambda"), NIL, list(makeName, KIND));
+		// the makers by the place: one a class, a range of places the backend selects in
+		LispVal maker = list(cl("lambda"), NIL, list(makeName, call("ash", KIND, integer(-8))));
 		LispVal lined = JavaForms.let(LINE, text, List.of(call("if", LINE,
 				library(CONSTRUCTOR, this.ownConstructorMakes ? "linedOwned" : "lined", List.of(RECEIVER, LINE, maker)),
 				others)));
 		return List.of(list(cl("defun"), inner, list(parameters), lined),
-				list(cl("defun"), makeName, list(KIND), merged(byKind(list(makes), kinds))),
+				list(cl("defun"), makeName, list(PLACE), byPlace(merged(byKind(list(makes), kinds)))),
 				list(cl("defun"), restName, list(parameters), textual(merged(byKind(list(rest), kinds)), texts)));
 	}
 
@@ -15274,6 +15342,33 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * makes one arm of.
 	 */
 	private static final int MERGED_BODY = 24;
+
+	/**
+	 * A form with each test of a kind ({@code (eql %kind K)}, {@link #byKind}) a test of
+	 * its place, the parameter {@link #PLACE}: a place a class object's alone, the places
+	 * of a table's arms are a range a backend selects an arm in by a table where they are
+	 * dense ({@code KeyDispatch}), where the kinds, a place's 256 apart, are no range.
+	 */
+	private static LispVal byPlace(LispVal form) {
+		if (!(form instanceof LispCons cons)) {
+			return form;
+		}
+		List<Long> places = kindPlaces(form);
+		if (places.size() == 1 && cons.car().equals(EQL_OP)) {
+			return call("eql", PLACE, integer(places.get(0)));
+		}
+		List<LispVal> elements = new ArrayList<>();
+		LispVal rest = form;
+		while (rest instanceof LispCons cell) {
+			elements.add(byPlace(cell.car()));
+			rest = cell.cdr();
+		}
+		LispVal rebuilt = rest;
+		for (int index = elements.size() - 1; index >= 0; index--) {
+			rebuilt = new LispCons(elements.get(index), rebuilt);
+		}
+		return rebuilt;
+	}
 
 	/** A form with each test of the class object asked against one of its kind. */
 	private static LispVal byKind(LispVal form, Map<String, Long> kinds) {

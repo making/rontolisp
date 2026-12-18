@@ -7430,6 +7430,40 @@ cases:
     expected: |
       "i"
       "s"
+  - name: case-over-integer-keys-as-a-table
+    source: |
+      ;; A chain over integer keys a backend may select an arm in by a table
+      ;; (KeyDispatch): a key of two clauses the first's, keys of an or, negative keys,
+      ;; and subjects no key is eql to -- a fixnum past the table, a bignum, a float, a
+      ;; ratio, a character, a string, nil -- in tail, value and effect position.
+      (defun kdt-tail (x)
+        (case x
+          (0 :zero) (1 :one) ((2 3) :two-three) (4 :four) (5 :five) (6 :six) (7 :seven)
+          ((8 9 10) :eight-ten) (3 :never) (12 :twelve) (-3 :minus-three) (20 :twenty)
+          (t (list :miss x))))
+      (defun kdt-value (x)
+        (list :got (case x (100 'a) (101 'b) (103 'c) (104 'd) (105 'e) (106 'f) (107 'g)
+                     (110 'h) (otherwise 'none))))
+      (defvar *kdt-sum* 0)
+      (defun kdt-effect (x)
+        (case x
+          (1 (incf *kdt-sum* 1)) (2 (incf *kdt-sum* 10)) (3 (incf *kdt-sum* 100))
+          (4 (incf *kdt-sum* 1000)) (5 (incf *kdt-sum* 10000)) (6 (incf *kdt-sum* 100000)))
+        *kdt-sum*)
+      (defun kdt-or (k)
+        (cond ((or (eql k 1) (eql k 2) (eql k 4)) :low) ((eql 3 k) :three)
+              ((or (eql k 5) (eql k 6)) :mid) ((eq k 7) :seven) (t :other)))
+      (print (mapcar #'kdt-tail
+                     (list 0 1 2 3 4 5 6 7 8 9 10 11 12 13 -3 -4 20 21 -1073741824
+                           (expt 2 70) 3.0 2/3 #\A "3" nil)))
+      (print (mapcar #'kdt-value (list 100 101 102 103 107 108 110 111 99 1.0e2)))
+      (print (mapcar #'kdt-effect (list 1 2 3 4 5 6 0 nil 7)))
+      (print (mapcar #'kdt-or (list 1 2 3 4 5 6 7 8 0 7.0)))
+    expected: |
+      (:ZERO :ONE :TWO-THREE :TWO-THREE :FOUR :FIVE :SIX :SEVEN :EIGHT-TEN :EIGHT-TEN :EIGHT-TEN (:MISS 11) :TWELVE (:MISS 13) :MINUS-THREE (:MISS -4) :TWENTY (:MISS 21) (:MISS -1073741824) (:MISS 1180591620717411303424) (:MISS 3.0) (:MISS 2/3) (:MISS #\A) (:MISS "3") (:MISS NIL))
+      ((:GOT A) (:GOT B) (:GOT NONE) (:GOT C) (:GOT G) (:GOT NONE) (:GOT H) (:GOT NONE) (:GOT NONE) (:GOT NONE))
+      (1 11 111 1111 11111 111111 111111 111111 111111)
+      (:LOW :LOW :THREE :LOW :MID :MID :SEVEN :OTHER :OTHER :OTHER)
   # random draws differ per backend and per run (interpreter/JVM use Math.random;
   # WASM draws real entropy from the WASI random_get host function), so the output
   # is only asserted on deterministic properties: (random 1) is always 0, the

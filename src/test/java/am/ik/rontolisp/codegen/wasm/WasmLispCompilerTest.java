@@ -2198,6 +2198,23 @@ class WasmLispCompilerTest {
 		assertThat(WasmModuleInspector.largestFunctionBodySize(compilePrelude(program))).isLessThan(arms * 32);
 	}
 
+	@Test
+	void aChainOverIntegerKeysIsATable() {
+		// A case over integer keys selects its arm by a br_table where that is the fewer
+		// bytes (KeyDispatch): the same 256 arms over the keys 0 to 255 and over keys
+		// 1,000 apart -- a test a key, a table would be a label each of 255,001 -- are
+		// some 8 B an arm apart (2,140 B; 310 B, the keys' literals, as two chains).
+		int[] sizes = new int[2];
+		for (int i = 0; i < sizes.length; i++) {
+			int step = i == 0 ? 1 : 1000;
+			sizes[i] = compilePrelude(java.util.stream.IntStream.range(0, 256)
+				.mapToObj(k -> "(" + k * step + " " + k * 3 + ")")
+				.collect(java.util.stream.Collectors.joining(" ", "(defun kdt (x) (case x ",
+						" (t nil)))\n(print (kdt (parse-integer \"7\")))\n"))).length;
+		}
+		assertThat(sizes[1] - sizes[0]).isGreaterThan(256 * 5);
+	}
+
 	private static byte[] compilePrelude(String lispCode) {
 		return new WasmLispCompiler()
 			.compile(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(lispCode)));

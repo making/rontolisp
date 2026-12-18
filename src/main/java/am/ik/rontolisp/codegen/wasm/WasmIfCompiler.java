@@ -69,6 +69,11 @@ final class WasmIfCompiler {
 			WasmFixnumVersioning.compile(versions, ctx, false, true);
 			return;
 		}
+		am.ik.rontolisp.compiler.KeyDispatch keys = WasmKeyDispatchCompiler.match(cons, ctx, false);
+		if (keys != null) {
+			WasmKeyDispatchCompiler.compile(keys, ctx, false, false);
+			return;
+		}
 		List<LispVal> parts = cons.toList();
 		LispVal test = parts.get(1);
 		LispVal thenForm = parts.get(2);
@@ -150,6 +155,13 @@ final class WasmIfCompiler {
 				// A test of integers, at the head or down the else spine: compiled
 				// twice, the arms in this call's tail position.
 				WasmFixnumVersioning.compile(versions, ctx, tail, false);
+				break;
+			}
+			am.ik.rontolisp.compiler.KeyDispatch keys = WasmKeyDispatchCompiler.match(ifCons, ctx, tail);
+			if (keys != null) {
+				// A chain over integer keys, at the head or down the else spine: a table
+				// over the keys where that is fewer bytes than a test a key.
+				WasmKeyDispatchCompiler.compile(keys, ctx, tail, true);
 				break;
 			}
 			List<LispVal> parts = ifCons.toList();
