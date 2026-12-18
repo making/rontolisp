@@ -169,7 +169,8 @@ class JavaLoweringTest {
 				.startsWith("(DEFUN |Main.C0.m()%v| (|%o|) (LET ((|%w| (%OBJ-WHICH |%o| "
 						+ "'(|%struct-Main$C1|) '(|%struct-Main$C2|) ")
 					&& form.contains(
-							"(IF |%w| (LET ((|%i| |%w|)) (DECLARE (TYPE (INTEGER 0 599) |%i|)) (IF (< |%i| 300) "))
+							"(IF |%w| (LET ((|%i| |%w|)) (DECLARE (TYPE (INTEGER 0 599) |%i|)) " + "(IF (EQL |%i| 0) ")
+					&& form.contains("(IF (EQL |%i| 1) ") && !form.contains("(IF (< |%i| "))
 			// methods with the same lowered body are one arm: the 600 classes' toString()
 			// share one clause and one call, so there is no search over them
 			.anyMatch(form -> form.startsWith("(DEFUN |%string| (|%o|) ")

@@ -2796,10 +2796,14 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
 - **The lowering**: a searched test is the class's predicate (`(:predicate nil)` and
   `(defun C? (%o) (if (%obj-which %o '(subtree)) t nil))`); a dispatch's clause is each
   arm's class with the classes under it, deepest first, the first listing a tag answering,
-  as the chain of tests did; the arm is then found by halving the clause's index, declared
-  `(integer 0 n)` so a compiled program compares it unboxed (also at `--optimize=size`: the
-  declaration keeps the binding an exact raw local, `.kb/wasm-unboxed-locals.md`); the arms no structure takes
-  (lambdas, Lisp values) and the miss stay a chain behind it. `JavaResumable` reads a
+  as the chain of tests did; the arm is then found by a chain of `(eql %i K)` tests over the
+  clause's index, declared `(integer 0 n)`, the last arm its else (the index is always one
+  the dispatch chose, so for every value the search sees the chain answers what a binary
+  search did; `JavaLowering.armChain`/`armChainAt`); the wasm backend's table over integer
+  keys (`KeyDispatch`) takes the chain as a `br_table` where that is fewer bytes
+  (`.kb/optimize-dead-code-elimination.md`, "The classes' arm search is a chain over the
+  arm's index"); the arms no structure takes (lambdas, Lisp values) and the miss stay a
+  chain behind it. `JavaResumable` reads a
   searched predicate's structure off its first tag, and a searched dispatcher as one arm.
 - **Measured** (2026-12-01, `examples/java/spring-di`, 64 cores): Preview 1 7,575,040 ->
   7,294,582 B, the component 7,538,495 -> 7,248,202, the JVM jar 4,140,512 -> 4,092,122

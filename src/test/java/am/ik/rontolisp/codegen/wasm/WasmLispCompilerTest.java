@@ -2213,6 +2213,19 @@ class WasmLispCompilerTest {
 						" (t nil)))\n(print (kdt (parse-integer \"7\")))\n"))).length;
 		}
 		assertThat(sizes[1] - sizes[0]).isGreaterThan(256 * 5);
+		// The same chain over a declared integer binding, the Java front end's arm
+		// search: the declaration does not keep the subject out of the table.
+		int[] declared = new int[2];
+		for (int i = 0; i < declared.length; i++) {
+			int step = i == 0 ? 1 : 1000;
+			StringBuilder chain = new StringBuilder("nil");
+			for (int k = 255; k >= 0; k--) {
+				chain.insert(0, "(if (eql v " + k * step + ") " + k * 3 + " ").append(')');
+			}
+			declared[i] = compilePrelude("(defun kdt (x) (let ((v x)) (declare (type (integer 0 255) v)) " + chain
+					+ "))\n(print (kdt (parse-integer \"7\")))\n").length;
+		}
+		assertThat(declared[1] - declared[0]).isGreaterThan(256 * 5);
 	}
 
 	private static byte[] compilePrelude(String lispCode) {

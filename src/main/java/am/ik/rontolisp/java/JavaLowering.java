@@ -4902,21 +4902,50 @@ final class JavaLowering implements JavaEmitter.Context {
 				: list(cl("let"), list(list(ARM, CLAUSE)),
 						list(cl("declare"),
 								list(cl("type"), list(cl("integer"), integer(0), integer(original.size() - 1)), ARM)),
-						armSearchAt(runs, starts, 0, runs.size() - 1));
+						armChainAt(runs, starts));
 		return list(cl("let"), list(list(CLAUSE, list(which))), call("if", CLAUSE, chosen, otherwise));
 	}
 
 	/**
-	 * The runs from {@code low} to {@code high}, halved by a compare of the clause index
-	 * with the index the middle run starts at.
+	 * The arms by their index: a test of the arm's index each, the last arm the else of
+	 * the last test (the index is one the dispatch chose, 0 to the count of arms less
+	 * one). A chain of {@code eql} tests of one integer variable is what the wasm
+	 * backend's table over integer keys takes ({@code KeyDispatch}, a {@code br_table}
+	 * where that is fewer bytes than the chain; the arm search was a binary search of
+	 * {@code <} compares, which the table never takes).
 	 */
-	private static LispVal armSearchAt(List<LispVal> arms, List<Integer> indices, int low, int high) {
-		if (low == high) {
-			return arms.get(low);
+	private static LispVal armChain(List<LispVal> arms) {
+		LispVal form = arms.get(arms.size() - 1);
+		for (int i = arms.size() - 2; i >= 0; i--) {
+			form = call("if", call("eql", ARM, integer(i)), arms.get(i), form);
 		}
-		int middle = (low + high + 1) / 2;
-		return call("if", call("<", ARM, integer(indices.get(middle))), armSearchAt(arms, indices, low, middle - 1),
-				armSearchAt(arms, indices, middle, high));
+		return form;
+	}
+
+	/**
+	 * The runs of clauses as {@link #armChain} over the clause index: each run's test is
+	 * the clause indices from its start to the next run's, the last run the else.
+	 */
+	private static LispVal armChainAt(List<LispVal> runs, List<Integer> starts) {
+		LispVal form = runs.get(runs.size() - 1);
+		for (int run = runs.size() - 2; run >= 0; run--) {
+			int from = starts.get(run);
+			int to = starts.get(run + 1);
+			LispVal test;
+			if (to - from == 1) {
+				test = call("eql", ARM, integer(from));
+			}
+			else {
+				List<LispVal> tests = new ArrayList<>();
+				tests.add(cl("or"));
+				for (int clause = from; clause < to; clause++) {
+					tests.add(call("eql", ARM, integer(clause)));
+				}
+				test = list(tests);
+			}
+			form = call("if", test, runs.get(run), form);
+		}
+		return form;
 	}
 
 	/**
@@ -5004,9 +5033,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * A dispatch over the class of the receiver's structure as one search: the clause of
 	 * the receiver's class ({@code %obj-which}, a few compares where a chain of the
-	 * classes' tests tested each), then its arm by a binary search over the clause,
-	 * declared an integer, so a compiled program compares it unboxed; {@code otherwise}
-	 * for any other value. An arm no class is in is dropped.
+	 * classes' tests tested each), then its arm by {@link #armChain} over the clause,
+	 * declared an integer ({@code 0} to the count less one); {@code otherwise} for any
+	 * other value. An arm no class is in is dropped.
 	 * @param clauses the classes of each arm
 	 * @param arms the arms
 	 * @param otherwise the form for a value of no class's structure
@@ -5028,20 +5057,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				: list(cl("let"), list(list(ARM, CLAUSE)),
 						list(cl("declare"),
 								list(cl("type"), list(cl("integer"), integer(0), integer(kept.size() - 1)), ARM)),
-						armSearch(kept, 0, kept.size() - 1));
+						armChain(kept));
 		return list(cl("let"), list(list(CLAUSE, list(which))), call("if", CLAUSE, chosen, otherwise));
-	}
-
-	/**
-	 * The arms from {@code low} to {@code high}, halved by a compare of the arm's index.
-	 */
-	private static LispVal armSearch(List<LispVal> arms, int low, int high) {
-		if (low == high) {
-			return arms.get(low);
-		}
-		int middle = (low + high + 1) / 2;
-		return call("if", call("<", ARM, integer(middle)), armSearch(arms, low, middle - 1),
-				armSearch(arms, middle, high));
 	}
 
 	/** The clause {@code %obj-which} answers in a {@link #structureDispatch}. */
