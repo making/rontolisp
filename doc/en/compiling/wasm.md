@@ -408,6 +408,13 @@ download, a registry with a size limit — unless the program's hot loop is
 integer arithmetic (hashing, crypto, bit twiddling), where the same win costs
 ten times the run time or more.
 
+At this level the module's initial memory — its data segments, when it packs
+them — is compressed as LZ77 tokens with canonical Huffman codes rather than
+LZ4, whenever that makes the raw module smaller: the decoder is about a
+kilobyte larger, so a small module whose LZ4 stream is already small keeps
+LZ4. Decoding takes a little longer at start-up; the program behaves the same.
+`--optimize=closed` and `--optimize=default` keep LZ4.
+
 The level is accepted on every backend, so a build script need not know which
 one it targets, but only wasm-GC (Preview 1 and `--component`) has anything to
 trade: the [JVM](jvm.md) and [`--no-gc`](../guides/wasm-nogc.md) outputs are

@@ -35,7 +35,7 @@ import org.jspecify.annotations.Nullable;
 public final class WasmDataPack {
 
 	/** The least a pack must save to be worth its decoder and the start-up it costs. */
-	public static final int MIN_SAVING = 16 * 1024;
+	public static final int MIN_SAVING = DataPackSegments.MIN_SAVING;
 
 	private static final int SEC_TYPE = 1;
 
@@ -49,9 +49,6 @@ public final class WasmDataPack {
 
 	private static final int SEC_DATA = 11;
 
-	/** A gap of this many bytes between active segments splits them into runs. */
-	static final int CLUSTER_GAP = 65536;
-
 	private static final int MIN_MATCH = 4;
 
 	private static final int WINDOW = 65535;
@@ -59,10 +56,6 @@ public final class WasmDataPack {
 	private static final int MAX_CHAIN = 32;
 
 	private WasmDataPack() {
-	}
-
-	/** One data segment: its mode, where an active one is written, and its bytes. */
-	private record Segment(boolean active, int offset, byte[] bytes) {
 	}
 
 	/**
@@ -79,19 +72,19 @@ public final class WasmDataPack {
 		if (typeSec == null || functionSec == null || codeSec == null || dataSec == null) {
 			return module;
 		}
-		List<Segment> segments = parseData(dataSec.payload());
+		List<DataPackSegments.Segment> segments = DataPackSegments.parseData(dataSec.payload());
 		if (segments == null) {
 			return module;
 		}
-		int[] span = cluster(segments);
+		int[] span = DataPackSegments.cluster(segments);
 		if (span == null) {
 			return module;
 		}
 		int lo = span[0];
 		int hi = span[1];
 		byte[] image = new byte[hi - lo];
-		for (Segment s : segments) {
-			if (inside(s, lo, hi)) {
+		for (DataPackSegments.Segment s : segments) {
+			if (DataPackSegments.inside(s, lo, hi)) {
 				System.arraycopy(s.bytes(), 0, image, s.offset() - lo, s.bytes().length);
 			}
 		}
@@ -104,19 +97,19 @@ public final class WasmDataPack {
 		int[] remap = new int[segments.size()];
 		Arrays.fill(remap, -1);
 		for (int i = 0; i < segments.size(); i++) {
-			Segment s = segments.get(i);
+			DataPackSegments.Segment s = segments.get(i);
 			if (!s.active()) {
 				remap[i] = kept.size();
-				kept.add(passive(s.bytes()));
+				kept.add(DataPackSegments.passive(s.bytes()));
 			}
 		}
-		for (Segment s : segments) {
-			if (s.active() && !inside(s, lo, hi)) {
-				kept.add(active(s));
+		for (DataPackSegments.Segment s : segments) {
+			if (s.active() && !DataPackSegments.inside(s, lo, hi)) {
+				kept.add(DataPackSegments.active(s));
 			}
 		}
 		int blob = kept.size();
-		kept.add(passive(packed));
+		kept.add(DataPackSegments.passive(packed));
 		ByteArrayOutputStream data = new UnsynchronizedByteArrayOutputStream();
 		WasmSections.writeU(data, kept.size());
 		for (byte[] k : kept) {
@@ -167,7 +160,7 @@ public final class WasmDataPack {
 		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
 		WasmSections.writeU(code, entries.size() + 1);
 		for (byte[] entry : entries) {
-			byte @Nullable [] rewritten = remapData(entry, remap);
+			byte @Nullable [] rewritten = DataPackSegments.remapData(entry, remap);
 			if (rewritten == null) {
 				return module;
 			}
@@ -212,128 +205,22 @@ public final class WasmDataPack {
 	}
 
 	/**
-	 * The span packed: the run of active segments no gap of {@link #CLUSTER_GAP} or more
-	 * interrupts holding the most bytes. A gap inside it is written as the zeros it held;
-	 * one outside it is never written, so the decoder touches no byte another module
-	 * sharing an imported memory may have written meanwhile (a component's adapter keeps
-	 * its own in the pages below the program's data).
-	 * @return {lo, hi}, or null when no segment is active
+	 * Packs the module's active data segments at the size level: the Huffman-coded
+	 * alternative of {@code WasmHuffmanDataPack} is built too and the smaller raw module
+	 * of the two is returned, the LZ4 one on a tie. Its decoder is about a kilobyte
+	 * larger, so a small module whose LZ4 stream is already small keeps LZ4.
+	 * @param module a finished core module
+	 * @param preferHuffman {@code true} at {@code --optimize=size}; every other level
+	 * packs as {@link #pack(byte[])} does
+	 * @return the packed module, or the input itself
 	 */
-	private static int @Nullable [] cluster(List<Segment> segments) {
-		List<int[]> ranges = new ArrayList<>();
-		for (Segment s : segments) {
-			if (s.active() && s.bytes().length > 0) {
-				ranges.add(new int[] { s.offset(), s.offset() + s.bytes().length });
-			}
+	public static byte[] pack(byte[] module, boolean preferHuffman) {
+		if (!preferHuffman) {
+			return pack(module);
 		}
-		if (ranges.isEmpty()) {
-			return null;
-		}
-		ranges.sort((a, b) -> Integer.compare(a[0], b[0]));
-		int[] best = null;
-		long bestBytes = -1;
-		int lo = ranges.get(0)[0];
-		int hi = ranges.get(0)[1];
-		long bytes = 0;
-		for (int[] r : ranges) {
-			if (r[0] - hi >= CLUSTER_GAP) {
-				if (bytes > bestBytes) {
-					best = new int[] { lo, hi };
-					bestBytes = bytes;
-				}
-				lo = r[0];
-				hi = r[1];
-				bytes = 0;
-			}
-			hi = Math.max(hi, r[1]);
-			bytes += r[1] - r[0];
-		}
-		if (bytes > bestBytes) {
-			best = new int[] { lo, hi };
-		}
-		return best;
-	}
-
-	private static boolean inside(Segment s, int lo, int hi) {
-		return s.active() && s.offset() >= lo && s.offset() + s.bytes().length <= hi;
-	}
-
-	private static byte[] active(Segment s) {
-		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(out, 0);
-		out.write(0x41);
-		WasmSections.writeS(out, s.offset());
-		out.write(0x0B);
-		WasmSections.writeU(out, s.bytes().length);
-		WasmSections.writeRaw(out, s.bytes());
-		return out.toByteArray();
-	}
-
-	// Active mode-0 segments with an i32.const offset and passive ones; anything else is
-	// left alone (null).
-	private static @Nullable List<Segment> parseData(byte[] payload) {
-		int[] p = { 0 };
-		int count = WasmSections.readU(payload, p);
-		List<Segment> segments = new ArrayList<>(count);
-		for (int i = 0; i < count; i++) {
-			int flags = WasmSections.readU(payload, p);
-			int offset = 0;
-			if (flags == 0) {
-				if ((payload[p[0]++] & 0xff) != 0x41) {
-					return null;
-				}
-				offset = WasmSections.readS(payload, p);
-				if ((payload[p[0]++] & 0xff) != 0x0B) {
-					return null;
-				}
-			}
-			else if (flags != 1) {
-				return null;
-			}
-			int len = WasmSections.readU(payload, p);
-			segments.add(new Segment(flags == 0, offset, WasmSections.slice(payload, p[0], p[0] + len)));
-			p[0] += len;
-		}
-		return segments;
-	}
-
-	// One code entry with every data index it names rewritten; the entry itself when it
-	// names none, null when one names something outside the remapped passive segments.
-	private static byte @Nullable [] remapData(byte[] entry, int[] remap) {
-		List<WasmSections.Ref> refs = WasmSections.scanFinishedBody(entry);
-		boolean any = false;
-		for (WasmSections.Ref r : refs) {
-			if (r.kind() != WasmSections.RefKind.DATA) {
-				continue;
-			}
-			if (r.index() < 0 || r.index() >= remap.length || remap[r.index()] < 0) {
-				return null;
-			}
-			any = true;
-		}
-		if (!any) {
-			return entry;
-		}
-		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream(entry.length);
-		int copied = 0;
-		for (WasmSections.Ref r : refs) {
-			if (r.kind() != WasmSections.RefKind.DATA) {
-				continue;
-			}
-			WasmSections.writeRaw(out, WasmSections.slice(entry, copied, r.start()));
-			WasmSections.writeU(out, remap[r.index()]);
-			copied = r.end();
-		}
-		WasmSections.writeRaw(out, WasmSections.slice(entry, copied, entry.length));
-		return out.toByteArray();
-	}
-
-	private static byte[] passive(byte[] bytes) {
-		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(out, 1);
-		WasmSections.writeU(out, bytes.length);
-		WasmSections.writeRaw(out, bytes);
-		return out.toByteArray();
+		byte[] lz4 = pack(module);
+		byte[] huffman = WasmHuffmanDataPack.pack(module);
+		return huffman.length < lz4.length ? huffman : lz4;
 	}
 
 	/**
