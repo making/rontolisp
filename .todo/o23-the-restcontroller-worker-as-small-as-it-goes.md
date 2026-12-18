@@ -146,9 +146,42 @@ recorded in `.kb`:
      both boxed and unboxed last arguments or runtime callees, where a copy does not pay
      and a stub before the runtime costs the first request.
 5. The largest of what the function sizes name outside Spring, and why a request of this
-   program reaches it: `java.time` 69,165 B in 640 functions (2026-12-11; 2026-12-12 84% of
-   it never called), `java.text.DecimalFormat` 19,748, the regex engine 39,682,
-   `Annotation.annotationType()%v` 8,926.
+   program reaches it. Measured 2026-12-18 on integration `5eb717508` with `.fold.reached`,
+   `.fold.edges`, `.fold.stats=true` and `-Drontolisp.wasm.debug-func-sizes=true`
+   (`.kb/startup-image.md`, "What the non-Spring blocks cost and what pulls them"): the
+   Worker builds of that tree are `rest-controller` `Application` (start-up kept) 2,922,950 /
+   1,052,056 B (code 1,567,780 B in 14,169 functions) and `hello-mvcfn-spring` (size rule,
+   start-up kept) 2,411,019 / 873,362 B (code 1,284,416 B in 11,499 functions). In
+   `Application`: `java.time` 65,256 B / 615 functions (previous note 69,165 / 640),
+   `java.text` 27,521 / 133 (`DecimalFormat` 18,646 / 64, `MessageFormat` 5,228 / 22),
+   regex engine 36,619 / 189 + `java.util.regex` 1,314 / 30, `Annotation.annotationType()%v`
+   8,782 / 1; `hello-mvcfn-spring`'s kept module 64,481 / 609, 27,529 / 134, 37,515 / 191 +
+   1,350 / 33 and 2,627 / 1. What pulls each block (entry edges from outside the region):
+   - `java.time` and `java.text`: the reflection tables (`%jdk-methods%3..%9`,
+     `%jdk-tests`, `%class-*`) enter 16,619 B and 8,502 B of entry functions; `java.text`
+     is 99.9% reachable through them alone. These are `.todo/o06`'s, not touched here.
+     Direct entries: `HttpHeaders.<clinit>%run` -> `DateTimeFormatter.patterned`/`withZone`,
+     `ZoneId.ofId`, `DecimalFormatSymbols.new`; `java.util.Conversions.Accessor` (`%t`, gated
+     by `namesConversion('t')`) -> `DateTimeFormatter.format`, `TemporalAccessor.getLong`/
+     `query`; `TimeZone.region`/`host`/`getTimeZone(ZoneId)` ->
+     `RegionZone`/`ZoneChanges`; `MessageFormat.format(String,Object[])` from
+     `jakarta.servlet` and SpEL's `SpelMessage.formatMessage` -> `DecimalFormat`/
+     `ChoiceFormat`.
+   - Whole tz data (`zone-rules.txt` 51,178 B + `zone-names.txt` 174,391 B) is embedded
+     through `everyRegion`, set not only by `namesHostZone()` but also by dynamic
+     `ZoneIdEditor.setAsText`/`TimeZoneEditor.setAsText`/`ZoneId.of(String)`; one trigger
+     removed does not turn it off.
+   - Regex: Spring's `RegexPathElement`/`AntPathMatcher`/`CaptureVariablePathElement`/
+     `StringUtils.parseLocaleString`/`InternalSpelExpressionParser` static init/
+     `LogFormatUtils`/`ContentDisposition`/`DataSize`/`UriComponents` and
+     `%JAVA-CHAR-COMBO` enter it directly; 7,624 B also reachable through the tables.
+   - `Annotation.annotationType()%v`: a `JavaLowering`-generated virtual dispatcher over 267
+     `.annotationType()` bodies (222 `...A$NNNN` annotation classes), 23 direct callers + `%jdk-methods`.
+   No lever outside the fold in the Java library or runtime Lisp was found in this round:
+   the large dependencies are either the o06 reflection tables / tz `everyRegion` data or
+   genuine uses of the JDK libraries the same source runs on a JDK. Remaining work: a lever
+   through o06's tables (or a smaller `everyRegion` when no dynamic zone call can reach a
+   request), or splitting the regex engine's unused paths; measure again after o06's changes.
 6. Measure again and go on with what is largest.
 
 `.todo/o06`'s, reported and not made here (2026-12-12): a `%class-object` call with a
