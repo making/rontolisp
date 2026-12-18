@@ -112,6 +112,15 @@ public final class StartupImage {
 	 */
 	public static final boolean SIZED = FOLD && !"true".equals(System.getProperty("rontolisp.startup-image"));
 
+	/**
+	 * Whether the fold evaluates here a call of constants of the run time's readers of
+	 * the lowering's tables and of the built-ins reading a text
+	 * ({@code -Drontolisp.startup-image.fold.constants}, on with the fold): its answer
+	 * the walk's ({@code StartupFold.constantCall}).
+	 */
+	private static final boolean CONSTANTS = !"false"
+		.equals(System.getProperty("rontolisp.startup-image.fold.constants"));
+
 	/** Makes each trap of the fold an error naming what the fold decided there. */
 	private static final boolean TRACE = Boolean.getBoolean("rontolisp.startup-image.fold.trace");
 
@@ -828,6 +837,41 @@ public final class StartupImage {
 				return false;
 			}
 			return true;
+		}
+
+		/**
+		 * Calls a function after the start-up, for the fold
+		 * ({@link StartupFold.Evaluator}): one that reads nothing a run changes and
+		 * writes nothing it is handed, in no more calls and loop steps than a budget.
+		 * @param function the function's name as the fold resolves it
+		 * @param arguments the arguments
+		 * @param budgetSteps the calls and loop steps it may take
+		 * @return its value, or null where it signalled, called what ends a start-up or
+		 * took more steps than the budget
+		 */
+		@Nullable LispVal evaluates(String function, List<LispVal> arguments, long budgetSteps) {
+			LispVal defined = this.global.lookupFunctionOrNull(function);
+			if (defined == null
+					&& this.evaluator.resolvePackages(new LispSymbol(function)) instanceof LispSymbol resolved
+					&& !resolved.name().equals(function)) {
+				defined = this.global.lookupFunctionOrNull(resolved.name());
+			}
+			if (defined == null) {
+				return null;
+			}
+			String stopped = this.barrier;
+			this.evaluator.limitSteps(budgetSteps);
+			try {
+				LispVal value = this.evaluator.applyGlobal(defined, arguments);
+				return this.evaluator.stepsSpent() || !Objects.equals(this.barrier, stopped) ? null : value;
+			}
+			catch (Barrier | RuntimeException | StackOverflowError ex) {
+				return null;
+			}
+			finally {
+				this.evaluator.limitSteps(0);
+				this.barrier = stopped;
+			}
 		}
 
 		/** The value a global has, by its symbol as the program spells it, or null. */
@@ -1825,6 +1869,29 @@ public final class StartupImage {
 		 * places while it runs, where there are any, and out of them again once it has.
 		 */
 		private StartupFold walked(@Nullable Asked asked) {
+			StartupFold analysis = walked(asked, true);
+			if (!analysis.textsUnsound()) {
+				return analysis;
+			}
+			// a string a call of constants answered may have been written in place: the
+			// fold again, those strings no texts
+			if (DEBUG) {
+				System.err.println("startup-image: the fold walked again, its strings of constants no texts");
+			}
+			return walked(classObjects(), false);
+		}
+
+		/**
+		 * How many calls and loop steps a call of constants the fold evaluates may take
+		 * ({@code StartupFold.constantCall}).
+		 */
+		private static final long CONSTANT_STEPS = 100_000L;
+
+		/**
+		 * @param texts whether a string a call of constants answers is known by its
+		 * characters ({@code StartupFold.constantCall})
+		 */
+		private StartupFold walked(@Nullable Asked asked, boolean texts) {
 			try {
 				List<LispVal> heap = new ArrayList<>();
 				IdentityHashMap<LispVal, Boolean> seen = new IdentityHashMap<>();
@@ -1841,9 +1908,13 @@ public final class StartupImage {
 					}
 					return null;
 				}, heap, closure -> this.lambdaForms.get(closure.body()));
+				if (CONSTANTS) {
+					analysis.evaluatesWith(
+							(function, arguments) -> this.run.evaluates(function, arguments, CONSTANT_STEPS), texts);
+				}
 				if (asked != null && !analysis.filledAsAsked(asked.vector(), asked.places(), CLASS_OBJECT)) {
 					asked.forgotten();
-					return walked(null);
+					return walked(null, texts);
 				}
 				analysis.run();
 				return analysis;

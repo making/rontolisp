@@ -372,6 +372,31 @@ class StartupImageTest {
 			        return "guarded";
 			    }
 
+			    static final String CODES = "xy";
+
+			    static String charred() {
+			        return "charred";
+			    }
+
+			    static String charKept() {
+			        return "charKept";
+			    }
+
+			    static int kindOf(Object o, int k) {
+			        switch (k) {
+			            case 0:
+			                return 1;
+			            case 4:
+			                return 2;
+			            default:
+			                return 3;
+			        }
+			    }
+
+			    static String keyed() {
+			        return "keyed";
+			    }
+
 			    static String unsupplied() {
 			        return "unsupplied";
 			    }
@@ -569,6 +594,16 @@ class StartupImageTest {
 			            }
 			            gate = "open";
 			            out.append(catcher(KEYS[0], length, "a")).append(catcher(KEYS[0], length, "b"));
+			            if (CODES.charAt(1) == 'q') {
+			                out.append(charred());
+			            }
+			            if (BUFFER.toString().charAt(0) == 'q') {
+			                out.append(charKept());
+			            }
+			            if (kindOf(OPEN, 4) == 1) {
+			                out.append(keyed());
+			            }
+			            out.append(kindOf(OPEN, 0));
 			            late = "set";
 			            // lambdas made
 			            if (length > 6) {
@@ -756,7 +791,12 @@ class StartupImageTest {
 		// though the function holding it throws anything already. A lambda the start-up
 		// made calls what it holds, not what lambdas known only by their class were made
 		// with: what the last of those calls for the argument only the start-up's is
-		// called with is dropped, what it calls for any is kept
+		// called with is dropped, what it calls for any is kept. A character of a text
+		// read at a constant place is the text's where the program is compiled: what a
+		// test of it no run passes leads to is dropped, what a test of a string the run
+		// makes leads to is kept. A function comparing its argument with an integer by
+		// eql, a switch's, is walked for each it is called with: what the answer for
+		// another leads to is dropped
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -767,6 +807,7 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.lateCaught()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.afterWait()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.viaAny()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.charKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.mixed(String)|") && form.contains("|Heap.xoredKept()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.xored()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.main(String[])|"))
@@ -784,6 +825,8 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Hidden.secret()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.unsupplied()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rarely()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.charred()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.keyed()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"));
 		// a text the start-up made is in the image once: the strings beginning with it,
 		// and the one that is another and a tail, are made of it; a literal string of

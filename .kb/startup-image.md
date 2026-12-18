@@ -564,6 +564,44 @@ budget's unit.
   chain of `equal`s, answers nil for a name no class has, so `loadClass` of one throws and
   what follows is not walked (the hello world asks 14 names, 10 of no class:
   `com.ibm.ws.webcontainer.WebContainer`, `org.crac.Core`, `org.jboss.vfs.VFS`, ...).
+  **And for each immediate a parameter is compared with by `eql`** (2026-12-18): an
+  integer, a character or a symbol, through the `let` a `case` binds its key in, so a call
+  with a constant is walked apart (a Java `switch` on an `int`). Why: `%class-members`'s
+  kind (`(%class-members o 4)`, "is its line a library class's") shared the walk of one
+  class object with `(%class-members o 0)`, its members, so the test answered both and every
+  `getDeclaredMethod` of a JDK class answered `{nil, other, any Method, any Constructor,
+  any Field}` (`Method.named` of the members, the `ClassCastException` beside).
+- **A call of constants of the run time's table readers is evaluated where the program is
+  compiled** (2026-12-18, `StartupFold.constantCall`): `%java-text-line`, `%java-line-field`,
+  `%java-line-number`, `%java-text-number` and the built-ins `char`, `schar`, `char-code`,
+  `%string-code`, `length`, every argument an immediate or a text (16 combinations at most),
+  by the start-up's interpreter (`Run.evaluates`, 100,000 steps); its answer the walk's, the
+  callee walked all the same. A reader answers of its arguments alone; the built-ins are
+  `StartupBuiltins.SAME`'s (the interpreter answers what the module does). So a class
+  object's line of the lowering's tables is read where the class is known: `%class-members`'
+  kind 4 decided (with the walks keyed by `k`, above). **Trap**: a part of a text is a
+  character vector a write changes in place, so a string such a call answered is a text only
+  while no reached code writes one (`writesText`: `rebound`, `writeElement`, the built-ins
+  writing a sequence in place); else the fold is walked again with no such text
+  (`textsUnsound`). Literals are never written in place, so they do not count (counting them
+  walked Boot twice for nothing). `-Drontolisp.startup-image.fold.constants=false` turns it
+  off. Measured with the keying above (`SOURCE_DATE_EPOCH` set; raw / gzip -9, the fold's
+  joins; the CLI's Worker build, Boot by its pom's `worker` execution):
+
+  | module | before | after |
+  | --- | --- | --- |
+  | `hello-mvcfn-spring` | 1,829,440 / 902,595, 88.2 M | 1,828,875 / 902,159, 66.2 M |
+  | `rest-controller` | 2,218,271 / 1,080,863, 109.7 M | 2,217,440 / 1,080,544, 64.1 M |
+  | `mvcfn` | 1,918,694 / 940,265, 70.4 M | 1,917,805 / 940,189, 69.5 M |
+  | `spring-boot-webmvc` | 5,245,570 / 2,514,611, 146.8 M | 5,239,365 / 2,512,071, 140.3 M |
+
+  `hello-servlet` 227,965 / 97,514 -> 224,139 / 95,839, `hello-session` -521 / -289,
+  `uploads` -382 / -180, the lite hello world -608 / -187; `hello-blobstore`, `hello-config`,
+  `hello-java`, `hello-jdbc`, `spring-di` and the size report's rows the same bytes. The
+  hello world's first request under node 24 0.40-0.48 -> 0.39-0.48 s process CPU (five
+  each, in turn). Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
+  (`charred` dropped, `charKept` kept: a string the run makes is no text; `keyed` dropped
+  by the keying), each failing without its lever.
 - **An element read is what its container holds** (2026-12-12). The cell of a container the
   walk cannot name (`writtenSomewhere`) is joined into every element read, and it held "handed
   out", so every read did. A write to what is no container (an element of what is no array, a
@@ -1036,6 +1074,21 @@ budget's unit.
   lowering's `reflected`), which each program with a proxy class would carry before any flood
   stops (unmeasured); initializing `OfObject` with the first proxy instance, which the hello
   world does not make as it starts.
+  **Re-diagnosed 2026-12-18** (the hello world, the same held set): the union was not the
+  text's -- `jdkNamed` answers `{nil, new Method}` -- but `Method.named` of the members, as
+  `(%class-members o 4)` shared its walk with `(%class-members o 0)` (the keying by
+  immediates, above). With that and the readers evaluated, every such lookup answers `{nil,
+  new Method}` and the flood stays (11,088 -> 11,072): the `Method`s are handed out where
+  `AnnotationsScanner.getDeclaredAnnotations(AnnotatedElement,boolean)` joins them with a
+  handed-out element, the class whole where `ConcurrentReferenceHashMap$1.execute` widens past
+  what a value keeps, and `main` is walked for a new `HelloMvcfn` -- made by the reflective
+  constructor (`BeanUtils.instantiateClass`, `ReflectUtils.newInstance`,
+  `ReflectiveConstructorExecutor.execute`, `CollectionFactory.create*` of `any Constructor`)
+  and handed out in SpEL's `TypedValue.<init>(Object)` -- through `Method.invoked` of a
+  handed-out `Method` (`ObjectFactoryDelegatingInvocationHandler.invoke`'s default arm,
+  its handler on every proxy class since `resolveAutowiringValue`'s `newProxyInstance` of
+  `any Class`). Measured, not kept: `OfObject` initialized at the start-up's end (a probe:
+  its three `Method`s heap objects) 11,088 -> 11,086.
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).
@@ -1380,7 +1433,10 @@ lambda the start-up made calls dropped beside more lambdas of one place than a v
 the handler tests for it, what follows a dropped call of a function returning only after a
 later write kept (`afterWait`), a clause taking what a function throws only after a later
 write kept in a function throwing anything (`lateCaught`), what a lambda the start-up made
-calls kept apart from the lambdas made past `NEWS` (`rarely`, `viaAny`); the lowest long and the
+calls kept apart from the lambdas made past `NEWS` (`rarely`, `viaAny`), what a test of a
+text's character at a constant place no run passes leads to dropped and a test of a string
+the run makes kept (`charred`, `charKept`), what the answer of a switch for another integer
+leads to dropped (`keyed`); the lowest long and the
 text of an object of a class with no `toString` among what the heap holds; a literal no code
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the
 fold drops; the bytes naming hot objects (an array of one gate in each element), a map's table
