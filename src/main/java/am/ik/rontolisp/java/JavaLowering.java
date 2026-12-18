@@ -14644,12 +14644,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal others = form(restName, parameters);
 		LispVal text = runtimeCall("text-line", string(linesText(placed)), call("ash", KIND, integer(-8)),
 				integer(placed.size()));
-		LispVal maker = list(cl("lambda"), NIL, list(makeName, KIND));
+		// the makers by the place: one a class, a range of places the backend selects in
+		LispVal maker = list(cl("lambda"), NIL, list(makeName, call("ash", KIND, integer(-8))));
 		LispVal lined = JavaForms.let(LINE, text, List.of(call("if", LINE,
 				library(CONSTRUCTOR, this.ownConstructorMakes ? "linedOwned" : "lined", List.of(RECEIVER, LINE, maker)),
 				others)));
 		return List.of(list(cl("defun"), inner, list(parameters), lined),
-				list(cl("defun"), makeName, list(KIND), merged(byKind(list(makes), kinds))),
+				list(cl("defun"), makeName, list(PLACE), byPlace(merged(byKind(list(makes), kinds)))),
 				list(cl("defun"), restName, list(parameters), textual(merged(byKind(list(rest), kinds)), texts)));
 	}
 
@@ -15041,6 +15042,33 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * makes one arm of.
 	 */
 	private static final int MERGED_BODY = 24;
+
+	/**
+	 * A form with each test of a kind ({@code (eql %kind K)}, {@link #byKind}) a test of
+	 * its place, the parameter {@link #PLACE}: a place a class object's alone, the places
+	 * of a table's arms are a range a backend selects an arm in by a table where they are
+	 * dense ({@code KeyDispatch}), where the kinds, a place's 256 apart, are no range.
+	 */
+	private static LispVal byPlace(LispVal form) {
+		if (!(form instanceof LispCons cons)) {
+			return form;
+		}
+		List<Long> places = kindPlaces(form);
+		if (places.size() == 1 && cons.car().equals(EQL_OP)) {
+			return call("eql", PLACE, integer(places.get(0)));
+		}
+		List<LispVal> elements = new ArrayList<>();
+		LispVal rest = form;
+		while (rest instanceof LispCons cell) {
+			elements.add(byPlace(cell.car()));
+			rest = cell.cdr();
+		}
+		LispVal rebuilt = rest;
+		for (int index = elements.size() - 1; index >= 0; index--) {
+			rebuilt = new LispCons(elements.get(index), rebuilt);
+		}
+		return rebuilt;
+	}
 
 	/** A form with each test of the class object asked against one of its kind. */
 	private static LispVal byKind(LispVal form, Map<String, Long> kinds) {

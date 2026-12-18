@@ -1,0 +1,306 @@
+package am.ik.rontolisp.codegen.wasm;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.KeyDispatch;
+import am.ik.wasm.Instruction;
+import am.ik.wasm.Type;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A chain over integer keys ({@link KeyDispatch}) as a {@code br_table}: the variable
+ * read once as an i31 (anything else goes straight to the miss), the key less the
+ * smallest one indexing a table of the arms' blocks. A chain's arm was a test a key --
+ * the variable, the boxed key, {@code ref.eq} and the {@code if} around the arm, some 11
+ * B -- where a table's is a label a key between the smallest and the largest, and a block
+ * around the arm, three bytes and a {@code br} out.
+ *
+ * <pre>
+ * block $out (result eqref)          ;; void for effect
+ *   block $a_{n-1} .. block $a_0
+ *     block $miss
+ *       v ref.test i31  i32.eqz  br_if $miss
+ *       v ref.cast i31  i31.get_s  [i64.extend_i32_s i64.const LO i64.sub i32.wrap_i64]
+ *       br_table (key - LO -> $a_i, a hole -> $miss) $miss
+ *     end  MISS  br $out              ;; return where the dispatch is the function's value
+ *   end  ARM_0  br $out
+ *   ..
+ *   end  ARM_{n-1}                    ;; the last falls through
+ * end
+ * </pre>
+ *
+ * The miss is the innermost block, so that a hole of the table -- most of a sparse one's
+ * labels -- is the one-byte label 0; the arms of the most keys are the next, one-byte
+ * labels up to 127. Taken only where its bytes are fewer than the chain's: the chain's
+ * are counted short (a key boxed as a {@code global.get} of a hoisted constant,
+ * {@code WasmI31Constants}), the table's as written. The smallest key is an i64 constant,
+ * as a dispatcher's bias ({@code WasmRuntimeBuilder.emitCaseSelector}): the tree shaker
+ * keeps a string-blob range any surviving {@code i32.const} lands in. Only a variable in
+ * a plain local: a cell, a capture, a global or an unboxed local reads otherwise, and a
+ * chain over an unboxed integer compares it raw.
+ */
+final class WasmKeyDispatchCompiler {
+
+	/** The fewest arms a table is weighed for: below, the chain is always smaller. */
+	static final int MIN_ARMS = 3;
+
+	/** The most labels a table holds: past it, the keys are too spread for one. */
+	static final int MAX_SPAN = 1 << 16;
+
+	private WasmKeyDispatchCompiler() {
+	}
+
+	/**
+	 * The dispatch {@code cons} heads when a table is fewer bytes than its chain, else
+	 * null: not in state-machine mode (an async body routes every {@code if} through its
+	 * resume states), the keys fixnums an i31 holds.
+	 * @param cons an {@code if} form
+	 * @param ctx the function context
+	 * @param tail whether the dispatch's value is the function's result
+	 * @return the dispatch to compile, or null
+	 */
+	static @Nullable KeyDispatch match(LispCons cons, WasmLispCompiler.Ctx ctx, boolean tail) {
+		if (ctx.asyncResume != null || ctx.keyChainsWeighed.contains(cons)) {
+			return null;
+		}
+		KeyDispatch d = KeyDispatch.match(cons);
+		if (d == null) {
+			return null;
+		}
+		if (d.levels() > 1) {
+			// the rest of the chain is weighed with it: a level below is never weighed
+			// again, which would be a walk of the chain a level
+			LispVal level = cons;
+			for (int i = 0; i < d.levels() && level instanceof LispCons each; i++) {
+				if (i > 0) {
+					ctx.keyChainsWeighed.add(each);
+				}
+				List<LispVal> parts = each.toList();
+				level = parts.size() > 3 ? parts.get(3) : null;
+			}
+		}
+		int slot = plainLocal(d, ctx);
+		if (d.arms().size() < MIN_ARMS || slot < 0) {
+			return null;
+		}
+		long lo = Long.MAX_VALUE;
+		long hi = Long.MIN_VALUE;
+		for (long[] keys : d.keys()) {
+			for (long key : keys) {
+				if (key < WasmBignumRuntimeBuilder.I31_MIN || key > WasmBignumRuntimeBuilder.I31_MAX) {
+					return null;
+				}
+				lo = Math.min(lo, key);
+				hi = Math.max(hi, key);
+			}
+		}
+		if (hi - lo + 1 > MAX_SPAN) {
+			return null;
+		}
+		return tableBytes(d, slot, lo, hi, returns(ctx, tail)) < chainBytes(d, slot) ? d : null;
+	}
+
+	/**
+	 * Emits the dispatch {@link #match} took.
+	 * @param d the dispatch
+	 * @param ctx the function context, its tail marker already consumed
+	 * @param tail whether the dispatch's value is the function's result (its arms and
+	 * miss are in tail position)
+	 * @param value whether the value is wanted; for effect, every arm and the miss
+	 * compile for effect and the blocks are void
+	 */
+	static void compile(KeyDispatch d, WasmLispCompiler.Ctx ctx, boolean tail, boolean value) {
+		int slot = plainLocal(d, ctx);
+		List<Integer> order = order(d);
+		int n = order.size();
+		long lo = Long.MAX_VALUE;
+		long hi = Long.MIN_VALUE;
+		for (long[] keys : d.keys()) {
+			for (long key : keys) {
+				lo = Math.min(lo, key);
+				hi = Math.max(hi, key);
+			}
+		}
+		Map<Long, Integer> labels = labels(d, order);
+		boolean returns = returns(ctx, tail);
+		ctx.writer.write(Instruction.BLOCK);
+		if (value) {
+			ctx.writer.writeRefType(true, Type.EQ.code());
+		}
+		else {
+			ctx.writer.write(0x40);
+		}
+		ctx.wasmCtrlDepth++;
+		for (int i = 0; i <= n; i++) {
+			// the arms' blocks, the miss's innermost
+			ctx.writer.write(Instruction.BLOCK, 0x40);
+			ctx.wasmCtrlDepth++;
+		}
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(Type.I31.code());
+		ctx.writer.write(Instruction.I32_EQZ);
+		ctx.writer.write(Instruction.BR_IF);
+		ctx.writer.writeUnsignedLeb128(0);
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(slot);
+		WasmEmitHelper.castI31GetS(ctx);
+		if (lo != 0) {
+			ctx.writer.write(Instruction.I64_EXTEND_S_I32);
+			ctx.writer.write(Instruction.I64_CONST);
+			ctx.writer.writeSignedLeb128(lo);
+			ctx.writer.write(Instruction.I64_SUB);
+			ctx.writer.write(Instruction.I32_WRAP_I64);
+		}
+		ctx.writer.write(Instruction.BR_TABLE);
+		ctx.writer.writeUnsignedLeb128((int) (hi - lo + 1));
+		for (long key = lo; key <= hi; key++) {
+			Integer label = labels.get(key);
+			ctx.writer.writeUnsignedLeb128(label != null ? label : 0);
+		}
+		ctx.writer.writeUnsignedLeb128(0);
+		for (int i = -1; i < n; i++) {
+			// the block of the miss (-1) or of the arm i ends: its form, then out of the
+			// blocks still open and the dispatch's
+			ctx.wasmCtrlDepth--;
+			ctx.writer.write(Instruction.END);
+			emitArm(i < 0 ? d.miss() : d.arms().get(order.get(i)), ctx, tail, value);
+			if (i < n - 1) {
+				if (returns) {
+					ctx.writer.write(Instruction.RETURN);
+				}
+				else {
+					ctx.writer.write(Instruction.BR);
+					ctx.writer.writeUnsignedLeb128(n - 1 - i);
+				}
+			}
+		}
+		ctx.wasmCtrlDepth--;
+		ctx.writer.write(Instruction.END);
+	}
+
+	private static void emitArm(LispVal form, WasmLispCompiler.Ctx ctx, boolean tail, boolean value) {
+		if (value) {
+			ctx.tailPosition = tail;
+			WasmExprCompiler.compileExpr(form, ctx);
+		}
+		else {
+			WasmExprCompiler.compileForEffect(form, ctx);
+		}
+	}
+
+	/**
+	 * Whether an arm leaves by {@code return}, one byte, where a {@code br} out of the
+	 * dispatch would take the value to the function's end: in tail position, outside any
+	 * catch region (whose {@code try_table} a tail call keeps).
+	 */
+	private static boolean returns(WasmLispCompiler.Ctx ctx, boolean tail) {
+		return tail && ctx.catchRegions == 0;
+	}
+
+	/**
+	 * The local the subject is read from, where it is a plain one -- no cell, capture,
+	 * global, special or unboxed local -- else -1.
+	 */
+	private static int plainLocal(KeyDispatch d, WasmLispCompiler.Ctx ctx) {
+		String name = d.subject().name();
+		Integer slot = ctx.locals.get(name);
+		if (slot == null || ctx.boxedVars.contains(name) || ctx.rawLocals.containsKey(name)
+				|| ctx.f64Locals.containsKey(name) || ctx.boundSpecials.contains(name)) {
+			return -1;
+		}
+		return slot;
+	}
+
+	/**
+	 * The arms in the order their blocks are written, innermost first: the arms of most
+	 * keys first, so that the most labels are the one-byte ones.
+	 */
+	private static List<Integer> order(KeyDispatch d) {
+		List<Integer> order = new ArrayList<>();
+		for (int i = 0; i < d.arms().size(); i++) {
+			order.add(i);
+		}
+		order.sort((a, b) -> Integer.compare(d.keys().get(b).length, d.keys().get(a).length));
+		return Collections.unmodifiableList(order);
+	}
+
+	/**
+	 * Each key's label: the depth of its arm's block where the table branches, past the
+	 * miss's.
+	 */
+	private static Map<Long, Integer> labels(KeyDispatch d, List<Integer> order) {
+		Map<Long, Integer> labels = new HashMap<>();
+		for (int i = 0; i < order.size(); i++) {
+			for (long key : d.keys().get(order.get(i))) {
+				labels.put(key, i + 1);
+			}
+		}
+		return labels;
+	}
+
+	/** The bytes of {@link #compile}'s own instructions, the arms' and the miss's not. */
+	private static int tableBytes(KeyDispatch d, int slot, long lo, long hi, boolean returns) {
+		List<Integer> order = order(d);
+		int n = order.size();
+		int read = 1 + unsignedLebBytes(slot);
+		int bytes = 2 + 2 * (n + 1);
+		bytes += read + 3 + 1 + 2;
+		bytes += read + 3 + 2;
+		if (lo != 0) {
+			bytes += 1 + 1 + signedLebBytes(lo) + 1 + 1;
+		}
+		Map<Long, Integer> labels = labels(d, order);
+		bytes += 1 + unsignedLebBytes(hi - lo + 1);
+		for (long key = lo; key <= hi; key++) {
+			Integer label = labels.get(key);
+			bytes += label != null ? unsignedLebBytes(label) : 1;
+		}
+		bytes += 1;
+		for (int i = -1; i < n; i++) {
+			bytes += 1;
+			if (i < n - 1) {
+				bytes += returns ? 1 : 1 + unsignedLebBytes(n - 1 - i);
+			}
+		}
+		return bytes + 1;
+	}
+
+	/**
+	 * The bytes of the chain's tests, counted short: each key the variable read, a boxed
+	 * key of three bytes (a hoisted constant's {@code global.get}; {@code i32.const} and
+	 * {@code ref.i31} are four or more) and {@code ref.eq}; a further key of an arm's
+	 * {@code or} the {@code if (result i32)}, {@code i32.const 1}, {@code else} and
+	 * {@code end} around it; each arm the test's {@code i32.eqz} and the {@code if},
+	 * {@code else} and {@code end} around the arm.
+	 */
+	private static int chainBytes(KeyDispatch d, int slot) {
+		int read = 1 + unsignedLebBytes(slot);
+		return d.tests() * (read + 3 + 1) + (d.tests() - d.levels()) * 6 + d.levels() * 5;
+	}
+
+	private static int unsignedLebBytes(long value) {
+		int bytes = 1;
+		while ((value >>>= 7) != 0) {
+			bytes++;
+		}
+		return bytes;
+	}
+
+	private static int signedLebBytes(long value) {
+		int bytes = 1;
+		while (value < -64 || value > 63) {
+			value >>= 7;
+			bytes++;
+		}
+		return bytes;
+	}
+
+}
