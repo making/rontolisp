@@ -734,7 +734,8 @@ class StartupImageTest {
 		// iterated. A call one of whose arguments never returns is made by no run, and
 		// an if whose test never returns takes neither arm: what only they name is
 		// dropped too -- a built-in's call too, but where one walk of its function makes
-		// it. An object of a class the program keeps to itself whose text and
+		// it. So is main, and what only main calls: the image stands for the entry that
+		// runs it. An object of a class the program keeps to itself whose text and
 		// identity hash are taken beside one handed out is not handed out with it -- the
 		// function writing the text is walked for each object, and the run time's table
 		// of identities is keyed by both, its keys read nowhere --, so the mark that
@@ -768,6 +769,8 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.viaAny()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.mixed(String)|") && form.contains("|Heap.xoredKept()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.xored()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.main(String[])|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.seldom()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Gate.shut()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.held()|"))

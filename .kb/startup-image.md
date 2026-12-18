@@ -627,6 +627,22 @@ budget's unit.
   to name, never the fold's to trap** (`isJavaName`); a Java function no kept code names is
   dropped already. The Java program's three others were named after an argument that never
   returns of a built-in's call: gone with those calls (above).
+- **What only the entry names is no kept code's** (2026-12-18, `fold`'s scan). The scan began
+  at the entry form too, which the image stands for as for the top-level forms before it
+  (`rewrite` drops it): `main` and all it calls stayed forms -- the backend's shaker dropped
+  them as functions -- and the globals only they read stayed in the image. Measured on
+  93298a9d0 with the built-ins' dead calls (raw / gzip -9; globals kept): the hello world
+  2,343,678 / 886,559 -> 2,330,853 / 880,849 (1,570 -> 1,370), `rest-controller` 2,849,472 /
+  1,058,408 -> 2,839,743 / 1,052,647, `mvcfn` 2,446,555 / 921,944 -> 2,436,442 / 915,645, Boot
+  (`mvn package`'s) 7,046,473 / 2,456,434 -> 7,039,072 / 2,452,283 (12,540 -> 10,626), the
+  lite hello world 303,082 / 117,266 -> 297,279 / 113,533, `uploads` -2,545 / -1,815,
+  `hello-session` -475 / -454, `hello-blobstore` -356 / -118, `hello-servlet` -217 / -307;
+  `hello-config`, `hello-java`, `hello-jdbc` and `spring-di` the same bytes. At the bound (the
+  31 held, their calls made by no run: a measurement build) the hello world 1,447,282 /
+  563,030 -> 1,326,941 / 505,443 (1,583 -> 480 globals), below every unreached function
+  dropped named or not with the entry scanned (1,399,260 / 532,636): this was what kept the
+  bound from its rule (o06 step 4). Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
+  (`Heap.main(String[])`, `Heap.seldom()` dropped).
 - **Soundness traps found on the Spring Worker** (each a request answering 500 through a
   trap): `%obj-which` answers the index of the first of SEVERAL tag lists, not a test of one;
   a BOA constructor's arguments are slot writes, and a slot's default is its initform, not
@@ -754,11 +770,9 @@ budget's unit.
 
   The bound (2026-12-15; raw / gzip -9 against 2,671,438 / 972,128): every function unreached
   with the 31 held dropped, named or not, 1,578,380 / 583,077 (-41% / -40%); with only the six
-  held (6,474 reached) 1,815,954 / 665,425 (-32%). `StartupImage.Image.fold` keeps an
-  unreached function kept code names whole: at today's reach dropping those too is -1,284 B.
-  So the module moves only when all six are stopped, and then only with that rule changed (a
-  trap for such a body where the program builds no symbol from a text; the Spring Workers
-  call `intern`). An entry opened reaches `main` or `createBean`, so its count moves by tens
+  held (6,474 reached) 1,815,954 / 665,425 (-32%). So the module moves only when all six are
+  stopped; what had kept the bound from its rule was the entry form ("What only the entry
+  names is no kept code's", above). An entry opened reaches `main` or `createBean`, so its count moves by tens
   with which values pass a limit: only the count with none opened, and an entry's equal to
   it, say anything.
 - **What keeps the AOP proxy factories reached where no bean is proxied** (2026-12-17,

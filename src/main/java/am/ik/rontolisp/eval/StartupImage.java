@@ -1778,7 +1778,9 @@ public final class StartupImage {
 			ArrayDeque<LispVal> scan = new ArrayDeque<>();
 			for (int i = 0; i < this.program.size(); i++) {
 				LispVal form = this.program.get(i);
-				if (i < this.entry && !isDefinition(form) || isGlobalDefiner(form) && i < this.entry) {
+				// the image stands for the entry as for the top-level forms before it:
+				// main, and what main alone calls or reads, is no kept code's
+				if (i <= this.entry && !isDefinition(form) || isGlobalDefiner(form) && i < this.entry) {
 					continue;
 				}
 				scan.add(form);
