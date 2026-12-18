@@ -1079,7 +1079,35 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
     class's own alone, `B.p(true)` beside an inherited `p(Object)` decided a field by
     `B.p(String)`'s body (`false` where a JDK prints `true`); pinned by java-spec
     `an-overload-is-chosen-by-the-static-types-of-the-arguments` (`OverloadsDecided`,
-    `OverloadsAround.Within`). The deviation: the field holds its value before its
+    `OverloadsAround.Within`). **A conditional such a condition answers keeps the type its
+    two operands give it** (`answered(Conditional, ..)`, JLS 15.25; 2026-12-18): that type
+    picks an overload (`f(T ? "s" : o)` is `f(Object)`), promotes a number (`T ? 1 : 2.0`
+    prints `1.0`; `x += T ? 1 : 2.5` adds a `double`) and boxes (`Object w = T ? 1 : 2L`
+    holds a `Long`); typed by the operand taken alone they were `f(String)`, `1`, an `int`
+    and an `Integer`. The other operand is lowered for its type and dropped (`standing` /
+    `restore`), and not at all where the operand taken tells alone (`tellsAlone`): a
+    reference that is no box given a reference type, or a number given a primitive one,
+    which a JDK converts to that type itself (below) -- so `return built ? 1 :
+    Hidden.three()` reaches no `Hidden` (`JavaLoweringTest`); the value of a compound
+    assignment is an operand, never alone. One that throws where it runs gives no type.
+    **Not in the library's own source**: its questions (`JavaIntrinsics.answered`) stand
+    before two operands of one type so that the other is never reached, and lowering it
+    for its type reached it (`DateTimeFormatter`'s `calendared(temporal)`, `Step.Words`'
+    texts: spring-di +4,719 B, hello-mvcfn-spring's Worker +855, mvcfn's component +8,130;
+    no site of a Spring program is outside the library's). Pinned by the same case
+    (`OverloadsKnown`).
+    **The conditional's type, measured on JDK 25.0.5.1** (probes of 2026-12-18): a `byte`,
+    a `short` or a `char` keeps its type beside a constant only of type `int` (`c ? aByte :
+    'c'` is an `int`, boxed an `Integer`; `conditionalType` took any constant it holds:
+    a `Byte`). **Deviation left**: javac converts each operand of a numeric conditional
+    written with no parentheses to the primitive type its context wants (`double d = c ?
+    anInt : aFloat` holds 1.6777217E7 for 16777217: an initializer, an assignment, an
+    argument, a `return`, an array initializer, a lambda's value, a `switch` arm, a
+    compound assignment's operation), and one in parentheses, cast or beside an operator
+    through the conditional's own type (`float`: 1.6777216E7), as JLS 15.25 has every one;
+    here every one goes through the conditional's type but the answered one above, and the
+    parser keeps no parentheses to tell the two apart (`.todo/o61`). The deviation: the
+    field holds its value before its
     class's initialization assigns it (JDK: default), as a constant variable does
     (`doc/*/java/deviations.md`) -- and as Spring's `PreComputeFieldFeature` makes a native image
     hold these very fields (`NativeDetector`, `AbstractClassGenerator`, `AotDetector#inNativeImage`).
