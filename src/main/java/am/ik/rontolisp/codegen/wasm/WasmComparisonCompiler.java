@@ -261,27 +261,28 @@ final class WasmComparisonCompiler {
 		}
 		// The consumer handed the test over without compiling it as a form, so the
 		// test's operator is set here (WasmOperandTypes).
-		WasmOperandTypes.withOperator(ctx, head.name(), () -> compileConditionI32(cons, args, ctx, i32Opcode));
-		if (negated) {
+		boolean[] foldedNegation = { false };
+		WasmOperandTypes.withOperator(ctx, head.name(), () -> {
+			if (!tryCompileFloatI32(args, ctx, i32Opcode, f64OpcodeFor(i32Opcode))) {
+				int compared = WasmIntFusionCompiler.tryCompileConditionCompare(cons, ctx, i64OpcodeFor(i32Opcode),
+						maskFor(i32Opcode), negated, () -> emitUnfusedCompare(args, ctx, i32Opcode));
+				if (compared == 0) {
+					// The generic comparison, still RAW: the mask test's i32 is the truth
+					// value; boxing it into t/nil for the consumer to test again would
+					// cost a _t_sym call per true answer and root the symbol machinery in
+					// a module that otherwise never makes a string. Not a speed-for-size
+					// trade, so it holds at every optimize level.
+					emitUnfusedCompare(args, ctx, i32Opcode);
+				}
+				else if (compared == 2) {
+					foldedNegation[0] = true;
+				}
+			}
+		});
+		if (negated && !foldedNegation[0]) {
 			ctx.writer.write(am.ik.wasm.Instruction.I32_EQZ);
 		}
 		return true;
-	}
-
-	private static void compileConditionI32(LispCons cons, List<LispVal> args, WasmLispCompiler.Ctx ctx,
-			int i32Opcode) {
-		if (tryCompileFloatI32(args, ctx, i32Opcode, f64OpcodeFor(i32Opcode))) {
-			return;
-		}
-		if (!WasmIntFusionCompiler.tryCompileCompare(cons, ctx, i64OpcodeFor(i32Opcode), maskFor(i32Opcode), false,
-				() -> emitUnfusedCompare(args, ctx, i32Opcode))) {
-			// The generic comparison, still RAW: the mask test's i32 is the truth value,
-			// and boxing it into t/nil only for the consumer to test the box again would
-			// cost a _t_sym call per true answer -- and would root the symbol machinery
-			// (_t_sym, _str_build) in a module that otherwise never makes a string.
-			// Not a speed-for-size trade, so it holds at every optimize level.
-			emitUnfusedCompare(args, ctx, i32Opcode);
-		}
 	}
 
 	private static int i64OpcodeFor(int i32Opcode) {

@@ -206,6 +206,82 @@ public final class DeclaredIntegerTypes {
 		return uses[0] > 0 && uses[0] >= uses[1];
 	}
 
+	/** The integer comparisons a raw comparison site reads its operands for. */
+	private static final java.util.Set<String> COMPARISONS = java.util.Set.of(LispNames.LT, LispNames.GT, LispNames.LE,
+			LispNames.GE, LispNames.EQ);
+
+	/**
+	 * The number of times {@code name} is read as an operand inside a comparison's
+	 * integer-operation subtree, or 0 when it is used anywhere else (a boxed read, a
+	 * non-comparison operation's operand, an assignment). Every such use is a comparison
+	 * site that reads the value raw, where the generic comparison unboxes per site: a
+	 * declared local whose only uses these are pays for keeping its raw value over a
+	 * handful of comparisons. The size level's gate for a declared binding
+	 * ({@code WasmLetCompiler}).
+	 * @param name the variable
+	 * @param body the forms of its scope
+	 * @return the comparison-operand uses, or 0 when there is any other use
+	 */
+	public static int comparisonOperandUses(String name, List<LispVal> body) {
+		int[] uses = new int[2];
+		for (LispVal form : body) {
+			countComparisonUses(name, form, false, uses);
+		}
+		return uses[1] == 0 ? uses[0] : 0;
+	}
+
+	/** As {@link #countUses} for {@link #comparisonOperandUses}. */
+	private static void countComparisonUses(String name, LispVal form, boolean comparisonOperand, int[] uses) {
+		if (form instanceof LispSymbol sym) {
+			if (sym.name().equals(name)) {
+				uses[comparisonOperand ? 0 : 1]++;
+			}
+			return;
+		}
+		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head) || !cons.isProperList()) {
+			return;
+		}
+		List<LispVal> parts = cons.toList();
+		switch (head.name()) {
+			case LispNames.QUOTE, LispNames.DECLARE -> {
+			}
+			case LispNames.THE -> {
+				if (parts.size() == 3) {
+					countComparisonUses(name, parts.get(2), comparisonOperand, uses);
+				}
+			}
+			case LispNames.LET, LispNames.LET_STAR -> {
+				if (parts.size() > 1 && parts.get(1) instanceof LispCons bindings && bindings.isProperList()) {
+					for (LispVal binding : bindings.toList()) {
+						if (binding instanceof LispCons pair && pair.cdr() instanceof LispCons init) {
+							countComparisonUses(name, init.car(), false, uses);
+						}
+					}
+				}
+				for (int i = 2; i < parts.size(); i++) {
+					countComparisonUses(name, parts.get(i), false, uses);
+				}
+			}
+			case LispNames.SETQ, LispNames.SETF -> {
+				for (int i = 1; i + 1 < parts.size(); i += 2) {
+					if (parts.get(i) instanceof LispSymbol target && target.name().equals(name)) {
+						uses[1]++;
+					}
+					else {
+						countComparisonUses(name, parts.get(i), false, uses);
+					}
+					countComparisonUses(name, parts.get(i + 1), false, uses);
+				}
+			}
+			default -> {
+				boolean operands = (comparisonOperand || COMPARISONS.contains(head.name())) && isIntegerOperation(cons);
+				for (int i = 1; i < parts.size(); i++) {
+					countComparisonUses(name, parts.get(i), operands, uses);
+				}
+			}
+		}
+	}
+
 	/**
 	 * Whether a variable has a raw use in {@code body} at all, as {@link #readMostlyRaw}
 	 * counts them: a variable with none is only ever boxed again where it is read.

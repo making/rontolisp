@@ -172,8 +172,13 @@ What the Java front end lowers every `int` and `long` operation to (`.kb/java-fr
   raw no less than boxed, its subscripts counted raw (`readNoLessRaw`;
   [wasm-unboxed-locals.md](wasm-unboxed-locals.md), "The exact flavour").
 - **A false declaration traps where the trusted value is taken** -- the unbox, the store -- and
-  never yields a wrong value: no range is used before its check. The interpreter and the size level
-  read none of these.
+  never yields a wrong value: no range is used before its check. The interpreter reads none of
+  these. The size level reads a declared fixnum binding (`Range.fixnum`) never assigned, and only
+  where every use is an operand in a comparison (10 or more): that binding is an exact
+  `RawLocal.declared` there too, unboxed once with its range check, and each comparison is one i64
+  compare instead of the generic wrapper call. It saves 1,315 comparison sites on rest-controller
+  `Application` (499 + 380 + 372 in `%string`/`%equals`/`%hash`'s arm searches, 64 in another
+  searched dispatcher): 2,196,006 -> 2,193,916 B raw, 1,068,526 -> 1,068,214 gzip -9 -n.
 - Pins: `WasmLispCompilerIntegrationTest.fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath`
   (`testsupport/DeclaredIntegerProgram` on P1 and the component, fixnum included; two false
   declarations that trap), `.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults` (the

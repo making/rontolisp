@@ -2611,6 +2611,15 @@ class WasmLispCompilerIntegrationTest {
 				  (setf (aref u 1) (aref u 0))
 				  (setf (aref u 2) (+ (aref u 0) 7))
 				  (print u))
+				(defun grade (x)
+				  (let ((i x))
+				    (declare (type (integer 0 1000) i))
+				    (list (if (< i 100) 1 0) (if (< i 200) 1 0) (if (< i 300) 1 0)
+				          (if (< i 400) 1 0) (if (< i 500) 1 0) (if (< i 600) 1 0)
+				          (if (< i 700) 1 0) (if (< i 800) 1 0) (if (< i 900) 1 0)
+				          (if (< i 1000) 1 0) (if (< i 1100) 1 0) (if (< i 1200) 1 0))))
+				(print (grade 42))
+				(print (grade 500))
 				""";
 		List<LispVal> parsed = LispReader.readAllFromString(program);
 		byte[] fast = WasmLispCompiler.builder().optimize(OptimizeLevel.DEFAULT).build().compile(parsed);
@@ -2633,7 +2642,9 @@ class WasmLispCompilerIntegrationTest {
 				NIL
 				4294967294
 				T
-				#(4000000000 4000000000 4000000007)""");
+				#(4000000000 4000000000 4000000007)
+				(1 1 1 1 1 1 1 1 1 1 1 1)
+				(0 0 0 0 0 1 1 1 1 1 1 1)""");
 	}
 
 	@Test

@@ -1312,6 +1312,25 @@ class WasmLispCompilerTest {
 		assertThat(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(ints))
 			.hasSizeLessThanOrEqualTo(
 					WasmLispCompiler.builder().optimize(OptimizeLevel.DEFAULT).build().compile(ints).length);
+		// A declared fixnum binding read only in comparisons keeps its raw value at the
+		// size level too: each comparison is one i64 compare where the same binding
+		// without the declaration calls the generic comparison wrapper.
+		String compared = """
+				(defun grade (x)
+				  (let ((i x))
+				    %s
+				    (list (if (< i 100) 1 0) (if (< i 200) 1 0) (if (< i 300) 1 0)
+				          (if (< i 400) 1 0) (if (< i 500) 1 0) (if (< i 600) 1 0)
+				          (if (< i 700) 1 0) (if (< i 800) 1 0) (if (< i 900) 1 0)
+				          (if (< i 1000) 1 0) (if (< i 1100) 1 0) (if (< i 1200) 1 0))))
+				(print (grade 42))
+				""";
+		List<LispVal> declaredAtSize = LispReader
+			.readAllFromString(compared.formatted("(declare (type (integer 0 1000) i))"));
+		List<LispVal> undeclaredAtSize = LispReader.readAllFromString(compared.formatted(""));
+		assertThat(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(declaredAtSize).length)
+			.isLessThan(
+					WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(undeclaredAtSize).length);
 	}
 
 	@Test
