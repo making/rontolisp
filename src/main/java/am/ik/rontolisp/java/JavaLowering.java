@@ -15654,7 +15654,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** What a call of reflection over every class object does for each. */
 	private enum Reflection {
 
-		/** A call by a {@code Method} or a method handle: any method an object answers. */
+		/**
+		 * A call by a {@code Method} or a method handle: any method an object answers.
+		 */
 		CALLS,
 
 		/** A {@code Constructor}'s, given arguments: any constructor. */
@@ -15666,7 +15668,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		/** A write by a {@code Field}. */
 		WRITES,
 
-		/** An instance made by a class object: its class's constructor of no parameter. */
+		/**
+		 * An instance made by a class object: its class's constructor of no parameter.
+		 */
 		NULLARY
 
 	}
@@ -15788,13 +15792,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	private int[] answeredCounts = new int[0];
 
 	/**
-	 * Marks the bodies whose calls of reflection over the class objects have more of
-	 * them to run for ({@link #reflecting}). A body is lowered again where its calls
-	 * would run otherwise for those they ran for: a call gives arguments now, a class
-	 * object was taken out since (a class a JVM refuses to link, whose calls are lowered
-	 * throwing), or reflection answers the members of other ones (a class an annotation's
-	 * value alone named is named otherwise since, which a body lowered again lowers
-	 * otherwise too). Only in a pass whose table changed, as {@link #reasked}.
+	 * Marks the bodies whose calls of reflection over the class objects have more of them
+	 * to run for ({@link #reflecting}). A body is lowered again where its calls would run
+	 * otherwise for those they ran for: a call gives arguments now, a class object was
+	 * taken out since (a class a JVM refuses to link, whose calls are lowered throwing),
+	 * or reflection answers the members of other ones (a class an annotation's value
+	 * alone named is named otherwise since, which a body lowered again lowers otherwise
+	 * too). Only in a pass whose table changed, as {@link #reasked}.
 	 * @return whether a body is lowered again or marked
 	 */
 	private boolean reflectionsAgain() {
