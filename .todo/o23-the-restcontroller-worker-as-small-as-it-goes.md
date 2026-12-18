@@ -161,6 +161,31 @@ alone (+575 B). Next: the generic arm-search compare (9.07 B of 11.07 B a node) 
 `br_table` over the arms (needs a new form or wasm pass); then Plan 1's dynamic call counter
 and Plan 3's proxies vs resolvers split.
 
+Round 13 (2026-12-18, partial; branch todo/o23 merged origin/integration 4e27d1dae):
+the arm search's compare (the round-11/12 next candidate). A declared fixnum binding read only in
+comparisons (10 or more, never assigned: `DeclaredIntegerTypes.comparisonOperandUses`,
+`WasmLetCompiler.SIZE_DECLARED_COMPARISON_USES`) is an exact raw i64 local at `--optimize=size`
+too; a no-bail site of raw-leaf reads drops the snapshot copy, and a negated condition on a direct
+raw-local/constant compare emits the complemented i64 opcode (restricted to that shape: folding
+computed compares broke a `WasmOutliner` run share, reflection +2 B, logging +12 B). An arm-search
+node is `local.get i64; i64.const K; i64.ge_s; if`, 8 B against `local.get; global.get; call
+wrapper; i32.const 1; i32.and; i32.eqz; if`, 12 B. Raw / gzip -9 -n: rest-controller `Application`
+2,196,006 / 1,068,526 -> 2,193,958 / 1,066,364 (1,315 comparisons direct: 499 + 380 + 372 in
+`%string`/`%equals`/`%hash`'s arm searches, 64 in another searched dispatcher), start-up left
+2,446,433 -> 2,444,812, `WebMvcApplication` 1,851,310 -> 1,850,033, hello-mvcfn-spring 1,810,397
+-> 1,808,995 (size 5,143,649 -> 5,142,255), lite gzip 113,557 -> 113,380 (raw 258,775),
+mvcfn-spring 1,897,827 -> 1,896,251, spring-proxies 2,126,761 -> 2,125,484, spring-di 3,605,751 ->
+3,590,993 (size 1,700,704 -> 1,699,454; component 3,618,109 -> 3,603,348; size component
+1,711,934 -> 1,710,689); 31 Java examples default 30 smaller / 1 same / 0 larger (raw -57,440),
+size 4 smaller / 27 same / 0 larger (raw -2,877); ci-spec corpus wasi default 12,820,912 ->
+12,820,224, size 5,549,014 -> 5,548,997, no-wasi default 12,324,037 -> 12,323,356, size 5,393,345
+-> 5,393,328; size-report 39 rows: 5 smaller / 32 same / 2 larger (the two full tiny-routes rows,
++9/+3: one-character scratch directory paths the module embeds; same-path compiles identical),
+five smaller raw -484, gzip -181; spring-boot-webmvc Worker `mvn package` 5,178,789 -> 5,113,395
+(raw; includes the merge). Full numbers and WAT in `.kb/optimize-dead-code-elimination.md`.
+Left: the `br_table`/table over the arms (o33's table work; a later round), Plan 1's dynamic call
+counter, Plan 3's proxies vs resolvers split, Plan 6's next largest after o06's tables.
+
 Constraints: provenance rules of `.kb/java-frontend-provenance.md`. `eval/StartupFold`, the
 reflection tables' texts, the intern rows and the literals are `.todo/o06`'s: a lever found
 there is reported, not made. An output without `closed` changes only where a lever is a pure

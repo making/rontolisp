@@ -278,6 +278,18 @@ scratch locals, landing-pad carries), and the winner is written for real.
   size-report: no row grew raw; the Java Servlet and WebMvc.fn rows -35 to -47 KB (gzip -1.7 to
   -2.9 KB), `zlib` -52 B; every clack Worker -17 B from one comparison
   (`(< (raw) 22)` raw instead of boxed through `_rat_cmp_bits`), its gzip moving -61 to +8 B.
+- **A no-bail site whose every leaf is an exact raw local's read reads the slots directly**
+  (`evalLeaves`): no leaf assigns or observes another, so the per-leaf snapshot copy (`get`/`set`
+  i64, 4 B) is skipped. **A negated condition on a no-bail comparison of raw locals and constants
+  emits the complemented i64 opcode** (`i64.ge_s` for `<`, `i64.ne` for `=`, no `i32.eqz`):
+  `WasmIfCompiler` tests the test's falsehood, and with no fallback the mask has no unordered
+  float to keep it a complement. **Only that direct-raw shape** (`directRawCompare`): folding the
+  negation of every no-bail compare broke the instruction runs `WasmOutliner` shares between a
+  component's computed compare and other sites (reflection `--optimize=size` +2 B, logging +12 B);
+  a bailed site and any computed operand keep the plain compare and the caller's `eqz`. Together
+  with an exact declared binding at size (`.kb/wasm-unboxed-locals.md`), each arm-search node is
+  `local.get i64; i64.const K; i64.ge_s; if`, 8 B against the generic wrapper's 12; pinned by
+  `WasmLispCompilerTest.theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag`.
 - **The size level's box and trusted unbox are calls** (and a cold copy's: `speedTradesEnabled`
   false): a root boxes through `_int_new`, which makes the i31 test itself, where the speed levels
   test inline (~22 B a site); a trusted leaf past the fixnum range reads through `_fx_val`,

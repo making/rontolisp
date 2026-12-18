@@ -795,6 +795,41 @@ Caused by: " (%substring line 27 (length line)))
       (rontolisp::%java-text-number text (- place 1))
       0))
 
+;; The number of PLACE among a sparse text's places, 0 where it is none of them: its first
+;; character the count of digits a place is written with, from #\0, its second that of a
+;; number, 0 where each place answers 1; then each place and its number, in the order of
+;; the places, found by halving the entries.
+(defun rontolisp::%java-text-sparse (text place)
+  (declare (type (signed-byte 32) place))
+  (let ((width (- (char-code (char text 0)) 48))
+        (digits (- (char-code (char text 1)) 48))
+        (low 0)
+        (high 0)
+        (found 0))
+    (declare (type (signed-byte 32) width digits low high found))
+    (setq high (truncate (- (length text) 2) (+ width digits)))
+    (while (< low high)
+      (let ((middle (ash (+ low high) -1)) (at 0) (stop 0) (key 0))
+        (declare (type (signed-byte 32) middle at stop key))
+        (setq at (+ 2 (* middle (+ width digits))))
+        (setq stop (+ at width))
+        (while (< at stop)
+          (setq key (+ (* key 64) (- (char-code (char text at)) 48)))
+          (setq at (+ at 1)))
+        (if (< key place)
+            (setq low (+ middle 1))
+            (if (> key place)
+                (setq high middle)
+                (progn
+                  (setq found (if (= digits 0) 1 0))
+                  (setq stop (+ at digits))
+                  (while (< at stop)
+                    (setq found
+                          (+ (* found 64) (- (char-code (char text at)) 48)))
+                    (setq at (+ at 1)))
+                  (setq low high))))))
+    found))
+
 ;; The field INDEX, from 0, of a line of fields between #\| (a class of the JDK's line of
 ;; %class-members' text, JavaLowering.jdkMembersText), or DEFAULT where it is empty.
 (defun rontolisp::%java-line-field (line index default)

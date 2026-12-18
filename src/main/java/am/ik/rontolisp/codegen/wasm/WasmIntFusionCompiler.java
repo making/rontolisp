@@ -753,8 +753,45 @@ final class WasmIntFusionCompiler {
 	 */
 	static boolean tryCompileCompare(LispCons cons, WasmLispCompiler.Ctx ctx, int i64Opcode, int cmpMask,
 			boolean boxResult, Runnable unfused) {
+		return tryCompileCompare(cons, ctx, i64Opcode, cmpMask, boxResult, unfused, false) != 0;
+	}
+
+	/**
+	 * {@link #tryCompileCompare} for a CONDITION position, where a negated test asks for
+	 * the complement. A site that cannot bail comparing a raw local with a constant or
+	 * another raw local -- the declared binding at the size level and the arm search
+	 * nodes -- has no fallback and no operand prefix a later outlining run shares with
+	 * another site's: the complemented i64 compare is emitted directly, one byte shorter
+	 * than the compare and its {@code i32.eqz}. A site that can bail, or any other shape,
+	 * keeps the plain compare (the mask cannot express a negated {@code =} over NaN, and
+	 * breaking a shared instruction run would cost more than the byte) and its caller's
+	 * {@code i32.eqz}.
+	 * @param cons the comparison form
+	 * @param ctx the compile context
+	 * @param i64Opcode the operator's i64 opcode
+	 * @param cmpMask the operator's {@code _rat_cmp_bits} mask
+	 * @param negated whether the condition asks for the comparison's complement
+	 * @param unfused writes the caller's generic path
+	 * @return 0 not fused, 1 fused with the plain opcode, 2 fused already negated
+	 */
+	static int tryCompileConditionCompare(LispCons cons, WasmLispCompiler.Ctx ctx, int i64Opcode, int cmpMask,
+			boolean negated, Runnable unfused) {
+		return tryCompileCompare(cons, ctx, i64Opcode, cmpMask, false, unfused, negated);
+	}
+
+	/**
+	 * A comparison of raw local reads and constants, with at least one raw local read.
+	 */
+	private static boolean directRawCompare(Node left, Node right) {
+		return (left instanceof RawLeaf || right instanceof RawLeaf)
+				&& (left instanceof RawLeaf || left instanceof ConstLeaf)
+				&& (right instanceof RawLeaf || right instanceof ConstLeaf);
+	}
+
+	private static int tryCompileCompare(LispCons cons, WasmLispCompiler.Ctx ctx, int i64Opcode, int cmpMask,
+			boolean boxResult, Runnable unfused, boolean negated) {
 		if (!sitesConsidered(ctx) || WasmSizeChoice.declines(WasmSizeChoice.Kind.COMPARE, cons, ctx)) {
-			return false;
+			return 0;
 		}
 		List<LispVal> parts = cons.toList();
 		Classified classified = classifyOrdered(cons, ctx, site -> {
@@ -763,23 +800,23 @@ final class WasmIntFusionCompiler {
 			return right == null ? List.of() : List.of(java.util.Objects.requireNonNull(left), right);
 		});
 		if (classified == null) {
-			return false;
+			return 0;
 		}
 		List<Node> leaves = classified.site().leaves;
 		Node left = classified.roots().get(0);
 		Node right = classified.roots().get(1);
 		if (countOps(left) + countOps(right) > MAX_OPS || leaves.size() > MAX_EXPR_LEAVES) {
-			return false;
+			return 0;
 		}
 		if (left instanceof ExprLeaf && right instanceof ExprLeaf) {
-			return false;
+			return 0;
 		}
 		// Measured without the box: the unfused comparison is boxed by its caller as the
 		// fused one boxes itself.
 		if (!speedTradesEnabled(ctx)
 				&& !WasmSizeChoice.fusedIsSmaller(WasmSizeChoice.Kind.COMPARE, cons, leafForms(leaves), ctx,
-						() -> tryCompileCompare(cons, ctx, i64Opcode, cmpMask, false, unfused), unfused)) {
-			return false;
+						() -> tryCompileCompare(cons, ctx, i64Opcode, cmpMask, false, unfused, false) != 0, unfused)) {
+			return 0;
 		}
 		// block $done (result i32) { block $bail { leaf unboxes; fast left; fast
 		// right; i64 compare; br $done } boxed fallback -> _rat_cmp_bits & mask } end;
@@ -791,12 +828,17 @@ final class WasmIntFusionCompiler {
 			emitFastEntry(classified.site(), ctx);
 			emitFast(left, ctx);
 			emitFast(right, ctx);
+			if (negated && directRawCompare(left, right)) {
+				ctx.writer.write(complement(i64Opcode));
+				ctx.nextI64Local = savedI64;
+				return 2;
+			}
 			ctx.writer.write(i64Opcode);
 			if (boxResult) {
 				WasmEmitHelper.emitBoolFromI32(ctx);
 			}
 			ctx.nextI64Local = savedI64;
-			return true;
+			return 1;
 		}
 		ctx.writer.write(Instruction.BLOCK);
 		ctx.writer.write(Type.I32);
@@ -816,7 +858,20 @@ final class WasmIntFusionCompiler {
 			WasmEmitHelper.emitBoolFromI32(ctx);
 		}
 		ctx.nextI64Local = savedI64;
-		return true;
+		return 1;
+	}
+
+	/** The i64 comparison opcode that answers the truth of {@code opcode} on integers. */
+	private static int complement(int opcode) {
+		return switch (opcode) {
+			case Instruction.I64_EQ -> Instruction.I64_NE;
+			case Instruction.I64_NE -> Instruction.I64_EQ;
+			case Instruction.I64_LT_S -> Instruction.I64_GE_S;
+			case Instruction.I64_GE_S -> Instruction.I64_LT_S;
+			case Instruction.I64_GT_S -> Instruction.I64_LE_S;
+			case Instruction.I64_LE_S -> Instruction.I64_GT_S;
+			default -> throw new IllegalArgumentException("unexpected comparison opcode: " + opcode);
+		};
 	}
 
 	/**
@@ -2772,18 +2827,27 @@ final class WasmIntFusionCompiler {
 	 * the generic path's argument evaluation), into scratch locals both paths read. An
 	 * aref leaf evaluates its array, its index's leaves following it -- the generic aref
 	 * argument order; a raw-local leaf snapshots its (i64, shadow) pair so a later leaf's
-	 * side effect cannot change what this read observes.
+	 * side effect cannot change what this read observes. A site that cannot bail whose
+	 * every leaf is an exact raw local's read has nothing that could assign -- the reads
+	 * and the site's own operations assign no name -- so the leaf is the slot itself.
 	 */
 	private static void evalLeaves(Classified classified, WasmLispCompiler.Ctx ctx) {
 		java.util.Map<Node, Boundary> boundaries = classified.plan().boundaries();
 		markDirectReads(classified.site());
 		boolean bails = canBail(classified.site(), classified.roots());
+		boolean directRaw = !bails && boundaries.isEmpty() && !classified.site().leaves.isEmpty()
+				&& classified.site().leaves.stream()
+					.allMatch(leaf -> leaf instanceof RawLeaf raw && !raw.src.shadowed());
 		List<Integer> snapshots = new ArrayList<>();
 		for (Node node : classified.site().leaves) {
 			Boundary boundary = boundaries.get(node);
 			if (boundary != null) {
 				emitSnapshotBarrier(snapshots, ctx);
 				emitBoundary(boundary, ctx);
+			}
+			if (directRaw && node instanceof RawLeaf raw) {
+				raw.snapI64 = raw.src.i64Slot();
+				continue;
 			}
 			evalLeaf(node, ctx);
 			if (bails && node instanceof RawLeaf raw && !raw.src.counted()) {

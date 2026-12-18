@@ -201,6 +201,40 @@ class JavaLoweringTest {
 		assertThat(JavaLowering.segments(java.util.Collections.nCopies(600, JavaForms.list(small, small))))
 			.extracting(List::size)
 			.containsExactly(256, 256, 88);
+		// arms testing a few of many places read the arm's number off a text of those
+		// places alone, each with its number, where it and its reader are fewer bytes
+		// than
+		// the tests (an or of 60 of 4,000 places for one body); what that saves pays for
+		// the largest arms, each a function of its own taking the parameters it names,
+		// which an engine compiling a function at its first call compiles only where its
+		// class is asked
+		LispSymbol kind = new LispSymbol("%kind");
+		List<LispVal> some = new ArrayList<>(List.of(JavaForms.cl("or")));
+		for (long place = 61; place <= 3_660; place += 61) {
+			some.add(JavaForms.call("eql", kind, JavaForms.integer(place << 8 | 1)));
+		}
+		LispVal vector = JavaForms.form(JavaForms.cl("vector"),
+				java.util.Collections.nCopies(40, JavaForms.list(new LispSymbol("f"), new LispSymbol("%k"))));
+		LispVal few = JavaForms.call("cond",
+				JavaForms.list(JavaForms.list(some), JavaForms.list(new LispSymbol("one"))),
+				JavaForms.list(JavaForms.call("eql", kind, JavaForms.integer(4_000L << 8)), vector),
+				JavaForms.list(JavaForms.T, JavaForms.NIL));
+		JavaLowering.Saved saved = new JavaLowering.Saved();
+		LispVal read = JavaLowering.dispatched(few, 4_000, saved);
+		assertThat(read.print()).startsWith("(LET ((|%arm| (RONTOLISP::%JAVA-TEXT-SPARSE \"210m11j1")
+			.endsWith("nP2\" (ASH |%kind| -8)))) (COND ((EQL |%arm| 1) (|one|)) ((EQL |%arm| 2) " + vector.print()
+					+ ") (T NIL)))");
+		LispVal defun = JavaForms.list(JavaForms.cl("defun"), new LispSymbol("t%placed"),
+				JavaForms.list(new LispSymbol("%o"), new LispSymbol("%k"), kind), read);
+		List<LispVal> unpaid = new ArrayList<>(List.of(defun));
+		JavaLowering.armFunctions(unpaid, List.of(0), 0);
+		assertThat(unpaid).containsExactly(defun);
+		assertThat(saved.bytes).isPositive();
+		List<LispVal> paid = new ArrayList<>(List.of(defun));
+		JavaLowering.armFunctions(paid, List.of(0), saved.bytes);
+		assertThat(paid).extracting(LispVal::print)
+			.containsExactly(defun.print().replace(vector.print(), "(|t%placed%a2| |%k|)"),
+					"(DEFUN |t%placed%a2| (|%k|) " + vector.print() + ")");
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |%class-constructor%placed%make%2| "))
 			.anyMatch(form -> form
 				.startsWith("(DEFUN |%class-constructor%placed| (|%o| |%kind|) (LET ((|%line| "
