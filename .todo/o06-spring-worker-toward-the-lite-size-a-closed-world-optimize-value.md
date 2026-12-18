@@ -61,9 +61,18 @@ of one place as one and the overflow walk, `.kb/startup-image.md`): `hello-mvcfn
 2,414,250 / 875,351 (12,849 of 16,012 reached), `rest-controller` 2,926,424 / 1,053,277,
 `mvcfn` 2,517,536 / 911,566, `spring-boot-webmvc` 7,083,950 / 2,442,871; deployed by `mvn
 package` on integration a055ae150 (with o40's own-lined declared classes): the hello world and
-`rest-controller` those bytes, `spring-boot-webmvc` 7,080,330 / 2,442,346. **Boot's fold is
-192.3 M joins of its 200 M budget**: a lever that adds joins there needs one that removes them
-(the budget is not raised: `.todo/o26-the-spring-workers-closed-compile-in-half-the-served-corpus-limit.md`).
+`rest-controller` those bytes, `spring-boot-webmvc` 7,080,330 / 2,442,346.
+
+**The fold's cost, 2026-12-18** (`.kb/startup-image.md`, "The fold": the fold's cost, and the
+two bullets after it): half of the joins were walks made again that changed nothing. Two
+wakes no longer made (a caller throwing anything already where only what a callee throws
+changed; a caller dropping an answer one walk alone gives, as that answer grows) and a new
+instance known by its class no longer written into every instance's slots: Boot's fold 192.3
+M -> 139.0 M joins of its 200 M budget (61.0 M left), the hello world 111.7 -> 88.2 M,
+`rest-controller` 132.7 -> 110.2 M, `mvcfn` 78.1 -> 70.4 M; every module the same bytes but
+Boot's (-3 B). The budget is not raised
+(`.todo/o26-the-spring-workers-closed-compile-in-half-the-served-corpus-limit.md`): a lever
+that adds joins records them; `.fold.stats=true` prints the joins by function.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
@@ -149,7 +158,8 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         a limit moving, not a trap unsound; `.kb/startup-image.md`, "What floods is the walk
         past a function's walks" and "The objects of lambdas of one place as one"). The
         fold's joins at full reach: the hello world 111.7 M, `rest-controller` 132.7 M,
-        `mvcfn` 78.1 M, Boot 192.3 M of 200 M (the overflow walk 16.6 M of it).
+        `mvcfn` 78.1 M, Boot 192.3 M of 200 M (the overflow walk 16.6 M of it); with the
+        fold's cost levers (2026-12-18) 88.2, 110.2, 70.4 and 139.0 M.
      4. `StartupImage.Image.fold` keeps an unreached function kept code names whole: a trap
         for its body where the program builds no symbol from a text; measure where it does
         (the Spring Workers call `intern`). Alone today: -1,284 B.
