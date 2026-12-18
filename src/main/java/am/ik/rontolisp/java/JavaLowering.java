@@ -27,6 +27,7 @@ import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispInteger;
+import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
@@ -4707,10 +4708,141 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * A lowered defun's parameters and forms with bound names renamed by the order they
+	 * are bound in: what two arms whose methods differ in parameter or temporary names
+	 * are told apart by.
+	 */
+	private static String normalizedBody(LispVal body) {
+		StringBuilder out = new StringBuilder();
+		if (body instanceof LispCons defun && (defun.car() instanceof LispCons || defun.car() instanceof LispNil)) {
+			Map<String, Integer> bound = new HashMap<>();
+			out.append('(');
+			writeBinders(defun.car(), bound, out);
+			if (defun.cdr() instanceof LispCons forms) {
+				for (LispVal form : forms.toList()) {
+					writeNormalized(form, bound, out);
+					out.append(' ');
+				}
+			}
+			out.append(')');
+			return out.toString();
+		}
+		writeNormalized(body, new HashMap<>(), out);
+		return out.toString();
+	}
+
+	/** Writes a parameter list, binding each parameter in turn. */
+	private static void writeBinders(LispVal params, Map<String, Integer> bound, StringBuilder out) {
+		out.append('(');
+		if (params instanceof LispCons list) {
+			for (LispVal parameter : list.toList()) {
+				if (parameter instanceof LispSymbol symbol) {
+					bound.putIfAbsent(symbol.name(), bound.size() + 1);
+					out.append('#').append(bound.get(symbol.name())).append(';').append(' ');
+				}
+				else {
+					writeNormalized(parameter, bound, out);
+					out.append(' ');
+				}
+			}
+		}
+		out.append(')');
+	}
+
+	/**
+	 * Writes a form canonically: bound names by the order they are bound, quoted data
+	 * verbatim.
+	 */
+	private static void writeNormalized(LispVal form, Map<String, Integer> bound, StringBuilder out) {
+		if (form instanceof LispSymbol symbol) {
+			Integer at = bound.get(symbol.name());
+			if (at != null) {
+				out.append('#').append(at).append(';');
+			}
+			else {
+				writeAtom("S", symbol.name(), out);
+			}
+			return;
+		}
+		if (!(form instanceof LispCons cons)) {
+			writeAtom("A", form.print(), out);
+			return;
+		}
+		if (cons.car() instanceof LispSymbol head) {
+			String name = head.name();
+			if ("QUOTE".equals(name)) {
+				writeAtom("Q", form.print(), out);
+				return;
+			}
+			if (("LET".equals(name) || "LET*".equals(name)) && cons.cdr() instanceof LispCons tail
+					&& (tail.car() instanceof LispCons || tail.car() instanceof LispNil)) {
+				Map<String, Integer> inner = new HashMap<>(bound);
+				out.append('(').append(name).append(" (");
+				if (tail.car() instanceof LispCons bindings) {
+					for (LispVal binding : bindings.toList()) {
+						if (binding instanceof LispCons pair && pair.car() instanceof LispSymbol variable) {
+							LispVal value = pair.cdr() instanceof LispCons values ? values.car() : NIL;
+							out.append('(');
+							writeNormalized(value, "LET*".equals(name) ? inner : bound, out);
+							out.append(' ');
+							inner.putIfAbsent(variable.name(), inner.size() + 1);
+							out.append('#').append(inner.get(variable.name())).append(';');
+							out.append(") ");
+						}
+						else if (binding instanceof LispSymbol variable) {
+							inner.putIfAbsent(variable.name(), inner.size() + 1);
+							out.append('#').append(inner.get(variable.name())).append(';').append(' ');
+						}
+						else {
+							writeNormalized(binding, inner, out);
+							out.append(' ');
+						}
+					}
+				}
+				out.append(") ");
+				if (tail.cdr() instanceof LispCons bodies) {
+					for (LispVal body : bodies.toList()) {
+						writeNormalized(body, inner, out);
+						out.append(' ');
+					}
+				}
+				out.append(')');
+				return;
+			}
+			if ("LAMBDA".equals(name) && cons.cdr() instanceof LispCons first
+					&& (first.car() instanceof LispCons || first.car() instanceof LispNil)
+					&& first.cdr() instanceof LispCons body) {
+				Map<String, Integer> inner = new HashMap<>(bound);
+				out.append("(LAMBDA ");
+				writeBinders(first.car(), inner, out);
+				out.append(' ');
+				for (LispVal form2 : body.toList()) {
+					writeNormalized(form2, inner, out);
+					out.append(' ');
+				}
+				out.append(')');
+				return;
+			}
+		}
+		out.append('(');
+		for (LispVal element : cons.toList()) {
+			writeNormalized(element, bound, out);
+			out.append(' ');
+		}
+		out.append(')');
+	}
+
+	private static void writeAtom(String kind, String text, StringBuilder out) {
+		out.append(kind).append(text.length()).append(':').append(text).append(';');
+	}
+
+	/**
 	 * A dispatch over the classes as one search, with the arms whose methods have the
 	 * same lowered body one arm: the tags of the classes of each such arm are written
 	 * once, in the order they first answer, so such arms cost one search step and one
-	 * call between them.
+	 * call between them. With many merged arms the clauses are renumbered to the arms
+	 * kept; with few they keep their places and the search runs over the original
+	 * indices, whose clause indices the later module passes share across dispatchers.
 	 * @param original the classes of each arm, parallel to {@code calls}
 	 * @param calls the arms
 	 * @param methods the method of each arm
@@ -4726,7 +4858,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> arms = new ArrayList<>();
 		for (int i = 0; i < original.size(); i++) {
 			LispVal body = bodies.get(JavaNames.function(methods.get(i)).name());
-			String key = body == null ? null : body.print();
+			String key = body == null ? null : normalizedBody(body);
 			Integer at = key == null ? null : canonical.get(key);
 			if (at == null) {
 				at = clauses.size();
@@ -4747,7 +4879,44 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 		}
-		return structureDispatch(clauses, arms, otherwise);
+		// Few merged arms: renumbering the clauses would change most tags' clause
+		// indices and break the runs a later pass shares with other dispatchers; keep
+		// every clause's place and search the runs of merged arms instead. Many merged
+		// arms: the smaller search is worth the renumbering.
+		if ((original.size() - clauses.size()) * 10 >= original.size()) {
+			return structureDispatch(clauses, arms, otherwise);
+		}
+		List<Integer> starts = new ArrayList<>();
+		List<LispVal> runs = new ArrayList<>();
+		for (int i = 0; i < original.size(); i++) {
+			if (i == 0 || target[i] != target[i - 1]) {
+				starts.add(i);
+				runs.add(arms.get(target[i]));
+			}
+		}
+		List<LispVal> which = new ArrayList<>(List.of(cl("%obj-which"), RECEIVER));
+		for (List<JavaClass> clause : original) {
+			which.add(quote(structureTags(clause)));
+		}
+		LispVal chosen = runs.size() == 1 ? runs.get(0)
+				: list(cl("let"), list(list(ARM, CLAUSE)),
+						list(cl("declare"),
+								list(cl("type"), list(cl("integer"), integer(0), integer(original.size() - 1)), ARM)),
+						armSearchAt(runs, starts, 0, runs.size() - 1));
+		return list(cl("let"), list(list(CLAUSE, list(which))), call("if", CLAUSE, chosen, otherwise));
+	}
+
+	/**
+	 * The runs from {@code low} to {@code high}, halved by a compare of the clause index
+	 * with the index the middle run starts at.
+	 */
+	private static LispVal armSearchAt(List<LispVal> arms, List<Integer> indices, int low, int high) {
+		if (low == high) {
+			return arms.get(low);
+		}
+		int middle = (low + high + 1) / 2;
+		return call("if", call("<", ARM, integer(indices.get(middle))), armSearchAt(arms, indices, low, middle - 1),
+				armSearchAt(arms, indices, middle, high));
 	}
 
 	/**

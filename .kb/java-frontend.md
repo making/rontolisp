@@ -2726,6 +2726,28 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   start-up left 2,449,153 / 1,147,526 -> 2,446,500 / 1,146,361, mvcfn-spring 1,903,359 /
   931,598 -> 1,898,661 / 931,359, spring-proxies 2,128,789 / 1,082,018 -> 2,126,831 /
   1,081,199; hello-mvcfn lite the same bytes.
+- **Few merged arms keep their clause places; unlike names merge** (2026-12-18, round 12):
+  renumbering the clauses when few arms merge changes most tags' clause indices, breaks the
+  `global.get` leaf constants that `WasmOutliner` shares between `%equals` and `%hash`, and
+  grew Shiori at size by 655 B (1 and 5 merges of 137/138). With fewer than 10 % of the arms
+  merged, every clause keeps its place (`%obj-which` over the original clauses) and the arm
+  search covers the runs of merged arms by their original indices; at 10 % or more the
+  clauses are renumbered as before. The key is the defun body normalized by bound-name
+  binding order (`normalizedBody`), which merges one more arm per dispatcher (Hashtable /
+  ConcurrentHashMap's synchronized `toString`, `equals`, `hashCode`, temporary `%tN`).
+  Raw / gzip -9 -n versus before this round: Shiori default 2,462,843 -> 2,462,876 (+33,
+  still 104 under pre-merge 2,462,980) and size 1,327,270 -> 1,326,509 (-761, 106 under
+  pre-merge 1,326,615), spin-postgres default -6 and size -33, spring-di default -44 and
+  size -53, size-report 2 smaller / 37 same (-33 raw), rest-controller `Application`
+  2,196,895 -> 2,196,006, `WebMvcApplication` 1,851,380 -> 1,851,310, hello-mvcfn-spring
+  1,811,742 -> 1,810,397, spring-di 3,605,795 -> 3,605,751, its size 1,700,757 -> 1,700,704,
+  component 3,618,153 -> 3,618,109, size component 1,711,987 -> 1,711,934, start-up left
+  2,446,500 -> 2,446,433, mvcfn-spring 1,898,661 -> 1,897,827, spring-proxies 2,126,831 ->
+  2,126,761; all 31 Java examples and all 14 Workers at or under pre-merge `d69c9eeca^`.
+  Rejected: parameterizing immutable globals in `WasmOutliner` (runs share windows differing
+  in `global.get` immediates) grew Shiori by 3,628 B (greedy selection fragments the runs
+  it shared); alpha-renaming without clause-place keeping left Shiori +575 B.
+  Pinned by `JavaLoweringTest#aFewMergedArmsKeepTheirClausePlaces`.
 
 ## Generic types, records and the annotations of members (2026-11-25, l66)
 
