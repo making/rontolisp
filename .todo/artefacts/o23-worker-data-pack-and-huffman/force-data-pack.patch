@@ -1,0 +1,17 @@
+diff --git a/src/main/java/am/ik/rontolisp/codegen/wasm/WasmLispCompiler.java b/src/main/java/am/ik/rontolisp/codegen/wasm/WasmLispCompiler.java
+index 4fa79fef1..0da9a0f44 100644
+--- a/src/main/java/am/ik/rontolisp/codegen/wasm/WasmLispCompiler.java
++++ b/src/main/java/am/ik/rontolisp/codegen/wasm/WasmLispCompiler.java
+@@ -11242,9 +11242,11 @@ public final class WasmLispCompiler implements LispCompiler {
+ 	 * for a {@code --no-wasi} module, whose hosts (a Worker's platform limit) count the
+ 	 * compressed bytes the packed segment no longer compresses to, nor for a served
+ 	 * component, instantiated per request batch, which would pay the decoding each time.
++	 * {@code -Drontolisp.debug.force-data-pack} measures a {@code --no-wasi} module
++	 * packed.
+ 	 */
+ 	private boolean packsData() {
+-		return !this.noWasi && !this.serve;
++		return (!this.noWasi || Boolean.getBoolean("rontolisp.debug.force-data-pack")) && !this.serve;
+ 	}
+ 
+ 	// -Drontolisp.wasm.debug-func-sizes (the wasm twin of

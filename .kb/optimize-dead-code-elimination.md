@@ -671,6 +671,36 @@ their data indices renumbered, the decoder's own index, the memory read back, a 
 left active, the module left alone under the saving), `WasmTreeShakerCorpusTest`,
 `JavaSpecE2eTest`.
 
+**The Worker's data packed: LZ4 and a static-Huffman LZ77 prototype (2026-12-18)** -- raw /
+`gzip -9 -n` (B) for the decision left open in `.todo/o23-the-restcontroller-worker-as-small-as-it-goes.md`.
+LZ4 is the existing `WasmDataPack` run in the compiler pipeline for `--no-wasi` (a local flag,
+`.todo/artefacts/o23-worker-data-pack-and-huffman/force-data-pack.patch`; it also makes a
+Worker's layouts WIDE and its intern rows wide, as `packsData` already decides). Huffman is the
+prototype on the same WIDE image: the same greedy LZ77 (window 65535, chain 32), match length
+capped at 258, RFC 1951 length/distance bases and extra bits with a 31st distance code (32769..
+65536), canonical static Huffman over 286 literal/length and 31 distance symbols, code lengths
+and tables in the 468-byte header, decoded bit-at-a-time in wasm (source
+`.todo/artefacts/o23-worker-data-pack-and-huffman/HuffmanPack.java`).
+
+| module | bare raw / gzip | LZ4 raw / gzip | Huffman raw / gzip | decoder wasm B (LZ4 / Huffman) | first-request CPU ms median (bare / LZ4 / Huffman) |
+|---|---|---|---|---|---|
+| rest-controller `Application` | 2,852,540 / 1,059,915 | 2,244,411 / 1,106,931 | 2,156,602 / 1,107,716 | 297 / 1,004 | 625.7 / 644.7 / 680.9 |
+| hello-mvcfn-spring | 2,346,614 / 886,583 | 1,867,327 / 931,820 | 1,791,247 / 932,647 | 297 / 1,004 | 391.9 / 369.7 / 432.3 |
+| mvcfn-spring | 2,450,196 / 923,532 | 1,955,537 / 972,479 | 1,875,010 / 971,225 | 297 / 1,004 | 538.8 / 547.0 / 592.4 |
+| spring-proxies | 4,566,641 / 1,138,369 | 2,186,927 / 1,120,845 | 2,074,485 / 1,136,038 | 297 / 1,004 | 198.1 / 205.4 / 263.1 |
+| spring-boot-webmvc Worker | 7,048,481 / 2,457,756 | 5,327,948 / 2,590,453 | 5,132,791 / 2,615,227 | 300 / 1,006 | 1,213.9 / 1,255.3 / 1,399.6 |
+
+LZ4: raw -20.2..-52.1%, gzip +4.4..+5.4% on the first three and spring-boot-webmvc,
+-1.5% on spring-proxies. Huffman: raw a further -76..-195 KB (-3.7..-5.1% of the LZ4
+module), gzip -1.3..+24.8 KB from LZ4 (+4.5..+6.4% over bare where LZ4 grew). CPU: node
+v24.22.3, 15 fresh processes per variant, interleaved in rotated order, `process.cpuUsage()`
+around `worker(module)` and the first `fetch`; host load average 55-128 during the runs
+(other work built in parallel), so paired per-round medians are the deltas: LZ4 -10..+13 ms,
+Huffman +36..+58 ms on the four Spring Workers and +146 ms on spring-boot-webmvc. The
+spring-boot-webmvc `mvn package` took 654 s bare and 820 s with the pack. The spring-proxies
+Worker measured here is the CLI build without the AOT initializer, so every variant answers
+500 after the start-up. Decision pending in `.todo/o23-the-restcontroller-worker-as-small-as-it-goes.md`.
+
 ### A call under the operator register (`--optimize=size`)
 `am.ik.wasm.WasmBracketedCalls.outline`, at the size level, over the shaken module in front of
 `WasmLocalOrder`: a call between two stores of constants to one global -- `i32.const K;
