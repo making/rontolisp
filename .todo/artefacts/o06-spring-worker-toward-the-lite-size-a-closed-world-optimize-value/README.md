@@ -13,6 +13,14 @@ bisections), `.fold.debug-evaluated=NAME` (each call of NAME, and why it was not
 holds past what a value keeps as one made container (`vectorsAsOne`, `Ref.ones`,
 `Made.stands`, `Made.thru`). Measured and not kept: no module moves (same section).
 
+`nil-receiver.diff` (against 984cae761, 2026-12-18): a Java method is never entered with no
+object (`StartupFold.called`: a call whose receiver may be nil raises what `%java-npe` raises,
+and the method is walked for the others; `-Drontolisp.startup-image.fold.nil-receiver=true`),
+and the body of a function of the Java program no run calls that kept code names a trap
+(`StartupImage.fold`, `-Drontolisp.startup-image.fold.trap-unreached=true`). Measured and not
+kept: the hello world's module grows (`.kb/startup-image.md`, "Measured, not kept: a Java
+method never entered with no object").
+
 `held-31.txt`: the 31 functions a run of the served requests never enters, a name a line,
 sorted, for `-Drontolisp.startup-image.fold.held=FILE` (`.kb/startup-image.md`, "The bound, and
 what holds the reach"). The 25 small ones are those the plan's steps 1-3 do not name; step 5

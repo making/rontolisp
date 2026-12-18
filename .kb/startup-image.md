@@ -1089,6 +1089,28 @@ budget's unit.
   its handler on every proxy class since `resolveAutowiringValue`'s `newProxyInstance` of
   `any Class`). Measured, not kept: `OfObject` initialized at the start-up's end (a probe:
   its three `Method`s heap objects) 11,088 -> 11,086.
+- **Measured, not kept: a Java method never entered with no object** (2026-12-18 on
+  984cae761; `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/nil-receiver.diff`).
+  What walks `main` in the flood above is `main` walked for `this` nil: the invoker closure
+  of `%class-members%placed%rest` calls `(|HelloMvcfn.main()| %v)` with the `obj` of
+  `Method.invoked`, which holds nil, and joins the flags of every handed-out `Method`, so the
+  `!isStatic && obj == null` refusal is undecided. **The invariant it would rest on, read off
+  the hello world's lowered program** (23,380 calls of a method whose first parameter is
+  `this`, `%v` dispatchers aside): 8,399 pass `this`, 8,066 a value through `(or x
+  (%java-npe))`, 104 an outer instance, 1 a new object; the 6,810 bare variables are in `%v`
+  dispatchers (4,830, past the type test) and table closures (1,980), which
+  `Method.invoked` and `MethodHandle.Direct.call` reach only past their refusal of null. So a call whose receiver may be nil raises what `%java-npe` raises and
+  the method is walked for the rest. The hello world, the held sets of `.todo/o06` (with the
+  two levers above): all held 5,059 -> 4,902, `OrderComparator.compare` opened 11,072 ->
+  5,668 (stopped: the four of steps 1 and 3 open 5,440), step 2's two 12,513 -> 7,811,
+  `%jdk-methods` alone 6,635 -> 6,483. **At full reach the module grows**: 1,813,260 /
+  892,877 -> 1,821,038 / 895,350 (12,834 -> 12,810 reached; tests decided 1,102 -> 1,087,
+  calls no run makes 347 -> 70, tails cut 5,207 -> 5,010): methods walked only for nil
+  (`RfcUriParser.UriRecord.equals(Object)`, records' `hashCode` and `toString` through
+  `%equals`, `%hash`, `%string` of a receiver handed out with no instance of the class) were
+  walked to a trap; now no run enters them, and a Java function no run calls that kept code
+  names is kept whole. Trapping such a body as well: 1,816,007 / 893,225, still +2,747; the
+  drop of calls no run makes is not explained yet.
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).
