@@ -280,6 +280,11 @@ implementor reads it, `URI.toASCIIString`.
   is evaluated"; the Worker's data packed): the Worker module 1,829,440 / 902,595 ->
   1,828,875 / 902,159, the fold 88.2 -> 66.2 M joins; the first request 0.40-0.48 -> 0.39-0.48
   s process CPU (five each, in turn).
+- **No method is entered with nil** (2026-12-19, [startup-image.md](startup-image.md), the same
+  name): the Worker module 1,810,466 / 892,144 -> 1,806,824 / 889,860, the fold 65.9 -> 62.7 M
+  joins; the first request 0.45-0.50 s process CPU either way (five each, in turn), its
+  answers the same. Deployed by `mvn package` on integration 48b0cbbd8 (wrangler 4.176.0:
+  1,749.44 KiB / gzip 873.99 KiB): `/` 200, `/nope` 404.
 - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `hello-mvcfn-spring` and `mvcfn-spring`
   (the corpus's two programs under their pom's `spring` profile), run only where
   `-Drontolisp.fetch-spec.profiles=spring`: each leg compiles Spring, too dear for CI.
