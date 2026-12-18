@@ -153,11 +153,17 @@ final class JavaInitOrder {
 				shows |= read.owner != declaration && !(read.isFinal && (read.frozen || immutable.test(read.type)));
 			}
 			if (shows) {
+				// lazy whatever it needs: what it needs is asked only of a class that may
+				// be eager -- whether it waits for a lazy one, or for itself, which a
+				// class needing a lazy one on the way does too -- and where an eager one
+				// is placed
 				lazy.add(declaration);
+				needs.put(declaration, Set.of());
+				continue;
 			}
 			Set<JavaClass> first = new LinkedHashSet<>();
 			Set<JavaClass> started = new LinkedHashSet<>();
-			Set<JavaClass> used = new LinkedHashSet<>(shows ? all.uses : walked.apply(init.getValue()).uses);
+			Set<JavaClass> used = new LinkedHashSet<>(walked.apply(init.getValue()).uses);
 			if (declaration.superclass != null) {
 				used.add(declaration.superclass);
 			}

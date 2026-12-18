@@ -1553,8 +1553,11 @@ final class StartupFold {
 	}
 
 	/**
-	 * Marks the parameters whose text tells a function's walks apart. Which are marked
-	 * decides how the calls are shared among the walks, never what a walk finds.
+	 * Marks the parameters whose text tells a function's walks apart: one compared by
+	 * {@code equal} with a text, by {@code eql} with an integer, a character or a symbol
+	 * (a case's key, through the let binding it), or handed as it is to a marked one.
+	 * Which are marked decides how the calls are shared among the walks, never what a
+	 * walk finds.
 	 */
 	private void indexTexts() {
 		HashMap<Defun, List<Handed>> into = new HashMap<>();
@@ -1564,6 +1567,8 @@ final class StartupFold {
 			if (defun.typeTest || defun.params.required.isEmpty()) {
 				continue;
 			}
+			// the variables a let binds to a parameter as it is: a case's key among them
+			HashMap<String, Integer> aliases = new HashMap<>();
 			work.push(defun.body);
 			while (!work.isEmpty()) {
 				if (!(work.pop() instanceof LispCons form)) {
@@ -1574,11 +1579,25 @@ final class StartupFold {
 				if (!(form.car() instanceof LispSymbol head)) {
 					continue;
 				}
-				if ("EQUAL".equals(head.name())) {
+				if (("LET".equals(head.name()) || "LET*".equals(head.name()))
+						&& form.cdr() instanceof LispCons bindings) {
+					for (LispVal b = bindings.car(); b instanceof LispCons c; b = c.cdr()) {
+						if (c.car() instanceof LispCons pair && pair.car() instanceof LispSymbol var
+								&& pair.cdr() instanceof LispCons value && value.cdr() instanceof LispNil) {
+							int param = paramOf(defun, value.car(), aliases);
+							if (param >= 0) {
+								aliases.put(var.name(), param);
+							}
+						}
+					}
+					continue;
+				}
+				if ("EQUAL".equals(head.name()) || "EQL".equals(head.name()) || "EQ".equals(head.name())) {
 					if (form.cdr() instanceof LispCons a && a.cdr() instanceof LispCons b
 							&& b.cdr() instanceof LispNil) {
-						int param = isText(a.car()) ? paramOf(defun, b.car())
-								: isText(b.car()) ? paramOf(defun, a.car()) : -1;
+						boolean texts = "EQUAL".equals(head.name());
+						int param = keyLiteral(a.car(), texts) ? paramOf(defun, b.car(), aliases)
+								: keyLiteral(b.car(), texts) ? paramOf(defun, a.car(), aliases) : -1;
 						if (param >= 0) {
 							markText(defun, param, changed);
 						}
@@ -1623,6 +1642,21 @@ final class StartupFold {
 		}
 	}
 
+	/**
+	 * Whether a form is a literal a walk is told apart by where a parameter is compared
+	 * with it: a text by {@code equal}; by {@code eql} an integer, a character or a
+	 * symbol -- a case's key.
+	 */
+	private boolean keyLiteral(LispVal form, boolean texts) {
+		if (texts) {
+			return isText(form);
+		}
+		LispVal datum = form instanceof LispCons quoted && "QUOTE".equals(head(quoted))
+				&& quoted.cdr() instanceof LispCons d ? d.car() : form;
+		return datum instanceof LispInteger || datum instanceof LispChar
+				|| datum instanceof LispSymbol symbol && (datum != form || symbol.name().startsWith(":"));
+	}
+
 	/** Whether a form is a text: a literal string, a global the start-up left one in. */
 	private boolean isText(LispVal form) {
 		if (form instanceof LispString) {
@@ -1651,6 +1685,16 @@ final class StartupFold {
 	private static int paramOf(Defun defun, LispVal form) {
 		LispVal at = subjectOf(form);
 		return at instanceof LispSymbol name ? defun.params.required.indexOf(name.name()) : -1;
+	}
+
+	/** {@link #paramOf}, or the parameter a variable a let bound to one is. */
+	private static int paramOf(Defun defun, LispVal form, Map<String, Integer> aliases) {
+		int param = paramOf(defun, form);
+		if (param < 0 && subjectOf(form) instanceof LispSymbol name) {
+			Integer alias = aliases.get(name.name());
+			return alias == null ? -1 : alias;
+		}
+		return param;
 	}
 
 	/** The form whose value a form answers where that is not nil. */
@@ -5345,6 +5389,12 @@ final class StartupFold {
 				called(args);
 				return OTHER_OR_NIL;
 			}
+			if (CONSTANT_BUILTINS.contains(op)) {
+				Value evaluated = constantCall(op, args);
+				if (evaluated != null) {
+					return evaluated;
+				}
+			}
 			return OTHER;
 		}
 		switch (op) {
@@ -5624,6 +5674,7 @@ final class StartupFold {
 	 */
 	private Value unknown(String op, List<Value> args) {
 		note("built-in " + op);
+		writesInPlace(op, args);
 		// what it is handed is handed out: a function it may call, a container it may
 		// read and write; and it answers nothing else the walk keeps to itself
 		for (Value arg : args) {
@@ -5730,6 +5781,7 @@ final class StartupFold {
 	 * functions among them.
 	 */
 	private Value sequence(LispCons site, String op, List<Value> args) {
+		writesInPlace(op, args);
 		Value held = Value.BOTTOM;
 		Value fn = Value.BOTTOM;
 		List<Value> each = new ArrayList<>();
@@ -5800,6 +5852,7 @@ final class StartupFold {
 	 * ({@code .kb/string-write-runtime.md}).
 	 */
 	private void rebound(LispVal place, Value string, @Nullable Scope scope) {
+		writesText(string);
 		if (!(place instanceof LispCons target) || !(target.car() instanceof LispSymbol variable) || string.top) {
 			return;
 		}
@@ -6724,8 +6777,206 @@ final class StartupFold {
 	private Value callDefun(Defun defun, List<Value> args, @Nullable LispCons site, boolean discarded) {
 		boolean filling = defun == this.filler && !args.isEmpty();
 		Value answer = called(defun, args, site, discarded && !filling);
+		if (site != null && !discarded && CONSTANT_READERS.contains(defun.name)) {
+			// walked all the same, for what it reaches: a run calls it
+			Value evaluated = constantCall(defun.name, args);
+			if (evaluated != null) {
+				answer = evaluated;
+			}
+		}
 		// what the vector holds at the place of this call, whichever walk is of it
 		return filling ? filledAt(args.get(0), answer) : answer;
+	}
+
+	// --- calls of constants evaluated where the program is compiled
+	// ---------------------------------------------------------------
+
+	/**
+	 * What evaluates a call of a function where the program is compiled: the interpreter
+	 * the start-up ran on ({@link StartupImage}).
+	 */
+	interface Evaluator {
+
+		/**
+		 * @param function the function's name, as the walk resolves it
+		 * @param arguments the arguments
+		 * @return the call's value, or {@code null} where it signalled or took more steps
+		 * than a call may
+		 */
+		@Nullable LispVal call(String function, List<LispVal> arguments);
+
+	}
+
+	private @Nullable Evaluator evaluator;
+
+	/**
+	 * Sets what evaluates a call of constants ({@link #constantCall}).
+	 * @param texts whether a string such a call answers is known by its characters
+	 */
+	void evaluatesWith(@Nullable Evaluator evaluator, boolean texts) {
+		this.evaluator = evaluator;
+		this.constantTexts = texts ? 0 : -1;
+	}
+
+	/**
+	 * The run time's readers of the texts the lowering writes its tables as: each answers
+	 * of its arguments alone, reads no global, writes nothing it is handed and calls
+	 * nothing it is handed.
+	 */
+	private static final Set<String> CONSTANT_READERS = Set.of("RONTOLISP::%JAVA-TEXT-LINE",
+			"RONTOLISP::%JAVA-LINE-FIELD", "RONTOLISP::%JAVA-LINE-NUMBER", "RONTOLISP::%JAVA-TEXT-NUMBER");
+
+	/** The built-ins of the same kind, of what the walk knows as data. */
+	private static final Set<String> CONSTANT_BUILTINS = Set.of("CHAR", "SCHAR", "CHAR-CODE", "%STRING-CODE", "LENGTH");
+
+	/** The calls evaluated: the function and its arguments' elements, its value. */
+	private final HashMap<List<Object>, LispVal> constants = new HashMap<>();
+
+	/** The value of an evaluation that answered nothing. */
+	private static final LispVal UNEVALUATED = new am.ik.rontolisp.LispJavaObject(new Object());
+
+	private int constantCalls;
+
+	/**
+	 * The strings among the answers of {@link #constantCall}, or -1 where such strings
+	 * are not known by their characters.
+	 */
+	private int constantTexts;
+
+	/** The texts a call of constants answered. */
+	private final Set<Imm> evaluatedTexts = new HashSet<>();
+
+	/** For the statistics: where such a text may be written in place first. */
+	private @Nullable String textWrittenIn;
+
+	/**
+	 * Whether reached code may write in place a string the walk knows by its characters:
+	 * one a call of constants answered may be it -- a part of a text is a character
+	 * vector a write changes in place --, which the walk then knew wrongly.
+	 */
+	private boolean textWritten;
+
+	/**
+	 * Whether a string a call of constants answered was known by its characters where
+	 * reached code may write one in place: the fold is then walked again without such
+	 * calls ({@link StartupImage}).
+	 * @return whether this fold's decisions may rest on a string written since
+	 */
+	boolean textsUnsound() {
+		return this.textWritten && this.constantTexts > 0;
+	}
+
+	/**
+	 * The built-ins writing in place a sequence they are handed, by the argument it is,
+	 * beside the element and character stores ({@link #writeElement}, {@link #rebound}).
+	 */
+	private static final Map<String, Integer> WRITES_IN_PLACE = Map.ofEntries(Map.entry("NREVERSE", 0),
+			Map.entry("SORT", 0), Map.entry("STABLE-SORT", 0), Map.entry("DELETE", 1), Map.entry("DELETE-IF", 1),
+			Map.entry("DELETE-IF-NOT", 1), Map.entry("DELETE-DUPLICATES", 0), Map.entry("NSTRING-UPCASE", 0),
+			Map.entry("NSTRING-DOWNCASE", 0), Map.entry("NSTRING-CAPITALIZE", 0), Map.entry("MAP-INTO", 0),
+			Map.entry("NSUBSTITUTE", 2), Map.entry("NSUBSTITUTE-IF", 2), Map.entry("NSUBSTITUTE-IF-NOT", 2),
+			Map.entry("%SCHAR-SET", 0), Map.entry("%SCHAR-SET-RUNTIME", 0), Map.entry("%ARRAY-BECOME", 0),
+			Map.entry("%ROW-MAJOR-ASET", 0), Map.entry("%SET-FILL-POINTER", 0), Map.entry("VECTOR-POP", 0));
+
+	/** A built-in's write in place of a sequence it is handed. */
+	private void writesInPlace(String op, List<Value> args) {
+		Integer written = WRITES_IN_PLACE.get(op);
+		if (written != null && written < args.size()) {
+			writesText(args.get(written));
+		}
+	}
+
+	/**
+	 * A write in place of a string the walk may know by its characters: of a text a call
+	 * of constants answered -- a literal is never written in place, a write through a
+	 * variable holding one rebinds it ({@link #rebound}).
+	 */
+	private void writesText(Value target) {
+		if (target.top || this.evaluatedTexts.isEmpty()) {
+			return;
+		}
+		for (El el : target.els) {
+			if (el instanceof Imm imm && this.evaluatedTexts.contains(imm)) {
+				if (!this.textWritten) {
+					this.textWrittenIn = nameOf(this.current.code) + ": " + imm.key;
+				}
+				this.textWritten = true;
+				return;
+			}
+		}
+	}
+
+	/**
+	 * A call of a function of {@link #CONSTANT_READERS} or {@link #CONSTANT_BUILTINS},
+	 * each argument an immediate or a text -- each combination of what they may be, a few
+	 * --, evaluated where the program is compiled: a run answers what it does.
+	 * @return the answers joined, or {@code null} where a call is not so evaluated
+	 */
+	private @Nullable Value constantCall(String name, List<Value> args) {
+		if (this.evaluator == null) {
+			return null;
+		}
+		int combinations = 1;
+		for (Value arg : args) {
+			if (arg.top || arg.els.length == 0) {
+				return null;
+			}
+			for (El el : arg.els) {
+				if (!(el instanceof Imm imm) || imm.value instanceof LispSymbol && imm != NIL_EL && imm != T_EL) {
+					return null;
+				}
+			}
+			combinations *= arg.els.length;
+			if (combinations > 16) {
+				return null;
+			}
+		}
+		Value result = Value.BOTTOM;
+		int[] at = new int[args.size()];
+		while (true) {
+			List<Object> key = new ArrayList<>(args.size() + 1);
+			key.add(name);
+			List<LispVal> values = new ArrayList<>(args.size());
+			for (int i = 0; i < at.length; i++) {
+				Imm imm = (Imm) args.get(i).els[at[i]];
+				key.add(imm);
+				values.add(imm.value);
+			}
+			LispVal answer = this.constants.get(key);
+			if (answer == null) {
+				LispVal made = this.evaluator.call(name, values);
+				answer = made == null ? UNEVALUATED : made;
+				this.constants.put(key, answer);
+			}
+			Value one = switch (answer) {
+				case LispNil nil -> NIL;
+				case LispTrue t -> T;
+				case LispInteger i -> integer(i.value());
+				case LispChar c -> Value.of(imm("c" + c.codePoint(), c));
+				case LispString string when this.constantTexts >= 0 && string.fillPointer() < 0
+						&& !string.adjustable() -> {
+					this.constantTexts++;
+					Imm text = imm("n" + string.value(), string);
+					this.evaluatedTexts.add(text);
+					yield Value.of(text);
+				}
+				default -> null;
+			};
+			if (one == null) {
+				return null;
+			}
+			result = join(result, one);
+			int i = 0;
+			while (i < at.length && ++at[i] == args.get(i).els.length) {
+				at[i] = 0;
+				i++;
+			}
+			if (i == at.length) {
+				break;
+			}
+		}
+		this.constantCalls++;
+		return result;
 	}
 
 	private Value called(Defun defun, List<Value> args, @Nullable LispCons site, boolean discarded) {
@@ -6793,12 +7044,15 @@ final class StartupFold {
 		return result;
 	}
 
-	/** What tells apart the walks of a function for the texts it is called with. */
+	/**
+	 * What tells apart the walks of a function for the texts (and the other immediates)
+	 * it is called with.
+	 */
 	private static final class TextKey {
 
 		final @Nullable Object first;
 
-		/** The text handed to each parameter marked for it, or null. */
+		/** The text or immediate handed to each parameter marked for it, or null. */
 		final @Nullable Imm[] texts;
 
 		TextKey(@Nullable Object first, @Nullable Imm[] texts) {
@@ -6829,7 +7083,7 @@ final class StartupFold {
 				continue;
 			}
 			El only = i == 0 ? first : args.get(i).only();
-			if (only instanceof Imm imm && imm.isText()) {
+			if (only instanceof Imm imm) {
 				if (key == null) {
 					key = new Imm[texts.length];
 				}
@@ -7907,6 +8161,7 @@ final class StartupFold {
 		if (container.isBottom() || value.isBottom()) {
 			return;
 		}
+		writesText(container);
 		if (container.handed) {
 			// a container handed out: what is put in it is handed out with it (an
 			// instance kept apart beside it is no container)
@@ -9162,6 +9417,8 @@ final class StartupFold {
 				+ " calls no run makes, " + made + " structures made after the start-up"
 				+ (this.filled != null ? ", " + this.filledLate.cardinality() + " objects known before a run makes them"
 						: "")
+				+ (this.constantCalls > 0 ? ", " + this.constantCalls + " calls of constants evaluated" : "")
+				+ (this.textWritten ? ", a text of constants written in " + this.textWrittenIn : "")
 				+ (this.anythingCalled ? ", a call of anything" : "")
 				+ (this.globalsUnknown ? ", globals written by computed names" : "")
 				+ (this.readsUnknown ? ", globals read by computed names" : "")

@@ -3221,7 +3221,8 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |app.Hinted.kept()|"));
 		// a few annotation classes keep a method of their own; many inherit
 		// annotationType() from Annotations.Base, one body reading the type the
-		// instance is of, and need no dispatcher over them
+		// instance is of, and need no dispatcher over them: the lowering starts again
+		// where it writes the 64th, in its first pass
 		assertThat(Java.read("""
 				package app;
 				import java.lang.annotation.*;
@@ -3244,10 +3245,10 @@ class JavaLoweringTest {
 		}
 		many.append("public class Main { public static void main(String[] a) {"
 				+ " IO.println(Main.class.getAnnotations().length + Main.class.getAnnotation(A0.class).annotationType().getName()); } }");
-		List<String> annotations = Java.read(many.toString(), "app/Main.java", files)
-			.stream()
-			.map(LispVal::print)
-			.toList();
+		JavaLowering.Lowered based = JavaLowering.lowered(JavaParser.parse(many.toString(), "app/Main.java", "Main"),
+				many.toString(), "app/Main.java", files);
+		assertThat(based.passes()).isEqualTo(3);
+		List<String> annotations = based.forms().stream().map(LispVal::print).toList();
 		assertThat(annotations)
 			.noneMatch(form -> form.startsWith("(DEFUN |java.lang.annotation.Annotation.annotationType()%v|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |") && form.contains("$Plain.annotationType()"))
