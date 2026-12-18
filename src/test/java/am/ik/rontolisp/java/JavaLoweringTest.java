@@ -3207,6 +3207,39 @@ class JavaLoweringTest {
 				    IO.println(Hinted.kept() + Main.class.getAnnotation(Mark.class).value().getName()); } }
 				""", "app/Main.java", files).stream().map(LispVal::print).toList())
 			.anyMatch(form -> form.startsWith("(DEFUN |app.Hinted.kept()|"));
+		// a few annotation classes keep a method of their own; many inherit
+		// annotationType() from Annotations.Base, one body reading the type the
+		// instance is of, and need no dispatcher over them
+		assertThat(Java.read("""
+				package app;
+				import java.lang.annotation.*;
+				@Retention(RetentionPolicy.RUNTIME) @interface One { }
+				@Retention(RetentionPolicy.RUNTIME) @interface Two { }
+				@One @Two
+				public class Main { public static void main(String[] a) {
+				    IO.println(Main.class.getAnnotation(One.class).annotationType().getName()
+				            + Main.class.getAnnotation(Two.class).annotationType().getName()); } }
+				""", "app/Main.java", files).stream().map(LispVal::print).toList())
+			.anyMatch(form -> form.startsWith("(DEFUN |app.One$Plain.annotationType()|"));
+		StringBuilder many = new StringBuilder("package app;\nimport java.lang.annotation.*;\n");
+		for (int i = 0; i < 70; i++) {
+			many.append("@Retention(RetentionPolicy.RUNTIME) @interface A")
+				.append(i)
+				.append(" { String value() default \"x\"; }\n");
+		}
+		for (int i = 0; i < 70; i++) {
+			many.append("@A").append(i).append("(\"v\") ");
+		}
+		many.append("public class Main { public static void main(String[] a) {"
+				+ " IO.println(Main.class.getAnnotations().length + Main.class.getAnnotation(A0.class).annotationType().getName()); } }");
+		List<String> annotations = Java.read(many.toString(), "app/Main.java", files)
+			.stream()
+			.map(LispVal::print)
+			.toList();
+		assertThat(annotations)
+			.noneMatch(form -> form.startsWith("(DEFUN |java.lang.annotation.Annotation.annotationType()%v|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |") && form.contains("$Plain.annotationType()"))
+			.anyMatch(form -> form.startsWith("(DEFUN |rontolisp.internal.Annotations.Base.annotationType()|"));
 		String[][] errors = {
 				{ "x/Main.java", "package app; class Main { }",
 						"x/Main.java:1:1: end of path to source file does not match its package name app" },

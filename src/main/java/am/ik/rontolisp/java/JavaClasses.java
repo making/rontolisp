@@ -5144,12 +5144,34 @@ final class JavaClasses {
 					annotationDefaults(type, full) + "." + element.name + "()", element.returnType));
 		}
 		String implementation = JavaAnnotations.implementation(simple, type.name, elements,
-				JavaAnnotations.textOrder(defaulted, List.of()), full);
+				JavaAnnotations.textOrder(defaulted, List.of()), full, this.annotationsBase);
 		declareGenerated(name, simple, JavaAnnotations.header(unit, enclosing(type)) + "public final"
 				+ implementation.substring(implementation.indexOf(" class ")));
 		this.annotationValueSources.add(name);
+		this.annotationClassesMade++;
 		return name;
 	}
+
+	/**
+	 * The fewest annotation classes the lowering writes from which each extends
+	 * {@code Annotations.Base} -- one body reading the type an instance is of through its
+	 * constructor, no dispatch over the classes -- instead of a method of its own: below,
+	 * the dispatcher over them (a chain under {@code JavaLowering.DISPATCH_SEARCH}, 64)
+	 * costs less than the base's structure, constructor and slot (measured 2026-12-18:
+	 * guestbook's four classes and a one-annotation program grew; a program of hundreds
+	 * shrank by 6-13 KB).
+	 */
+	static final int ANNOTATIONS_BASE = 64;
+
+	/**
+	 * Whether the classes written for annotations extend {@code Annotations.Base}
+	 * ({@link #ANNOTATIONS_BASE}), set where the program is lowered again after the first
+	 * pass wrote {@link #ANNOTATIONS_BASE} or more.
+	 */
+	boolean annotationsBase;
+
+	/** The annotation classes the lowering has written ({@link #annotationsBase}). */
+	int annotationClassesMade;
 
 	private final Map<JavaClass, String> plainClasses = new IdentityHashMap<>();
 
@@ -5243,7 +5265,8 @@ final class JavaClasses {
 		}
 		String simple = written.pos() < 0 ? "R$" + (-1 - written.pos()) : "A$" + written.pos();
 		members.append(JavaAnnotations.implementation(simple, type.name, elements,
-				JavaAnnotations.textOrder(defaulted, given), full));
+				JavaAnnotations.textOrder(defaulted, given), full, this.annotationsBase));
+		this.annotationClassesMade++;
 		return "new " + simple + "()";
 	}
 

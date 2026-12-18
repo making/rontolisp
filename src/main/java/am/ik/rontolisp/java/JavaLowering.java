@@ -938,95 +938,118 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			root = "../".repeat(names.length);
 		}
-		JavaClasses classes = new JavaClasses(JavaIntrinsics.LIBRARY, files, file, root, JavaTypes::new);
-		classes.wit.boundary = boundary;
-		classes.session = session != null;
-		// a later buffer may ask the class of an array an earlier one widened, and the
-		// constants of an enum whose class object an earlier one made
-		classes.arrayTypes = session != null;
-		classes.enumConstants = session != null;
-		List<JavaClass> declared = classes.declare(tree, program);
-		JavaClass suite = tests == null ? null : JavaTests.declare(classes, declared, tests, testFiles, program);
-		if (session != null) {
-			// a class the buffer declares reads the session's variables and methods as
-			// statically imported ones
-			classes.unit(declared.get(0)).staticOnDemand().add(declared.get(0));
-			for (String name : session.made) {
-				JavaClass made = known(classes, name);
-				if (made != null) {
-					classes.made.add(made);
-				}
-			}
-			for (String name : session.lambdas) {
-				JavaClass target = known(classes, name);
-				if (target != null) {
-					classes.lambdaTargets.add(target);
-					classes.taggedLambdas.add(target);
-				}
-			}
-			classes.monitors |= session.monitors;
-			classes.regions.addAll(session.regions);
-			classes.everyRegion |= session.everyRegion;
-		}
-		Map<Source, SourceProvenance.@Nullable Unit> provenance = new IdentityHashMap<>();
-		JavaInitOrder order = new JavaInitOrder();
-		order.allLazy = session != null;
-		int passes = 0;
+		boolean base = false;
+		int totalPasses = 0;
 		while (true) {
-			passes++;
-			int version = classes.version();
-			JavaLowering lowering = new JavaLowering(classes, declared, program, order);
-			lowering.provenance = provenance;
-			lowering.session = session;
-			lowering.suite = suite;
-			lowering.loaded = loaded;
-			lowering.suspended = suspended;
-			lowering.counted = counted;
-			List<LispVal> forms;
-			classes.wit.startPass();
-			try {
-				forms = lowering.program();
+			JavaClasses classes = new JavaClasses(JavaIntrinsics.LIBRARY, files, file, root, JavaTypes::new);
+			classes.annotationsBase = base;
+			classes.wit.boundary = boundary;
+			classes.session = session != null;
+			// a later buffer may ask the class of an array an earlier one widened, and
+			// the
+			// constants of an enum whose class object an earlier one made
+			classes.arrayTypes = session != null;
+			classes.enumConstants = session != null;
+			List<JavaClass> declared = classes.declare(tree, program);
+			JavaClass suite = tests == null ? null : JavaTests.declare(classes, declared, tests, testFiles, program);
+			if (session != null) {
+				// a class the buffer declares reads the session's variables and methods
+				// as
+				// statically imported ones
+				classes.unit(declared.get(0)).staticOnDemand().add(declared.get(0));
+				for (String name : session.made) {
+					JavaClass made = known(classes, name);
+					if (made != null) {
+						classes.made.add(made);
+					}
+				}
+				for (String name : session.lambdas) {
+					JavaClass target = known(classes, name);
+					if (target != null) {
+						classes.lambdaTargets.add(target);
+						classes.taggedLambdas.add(target);
+					}
+				}
+				classes.monitors |= session.monitors;
+				classes.regions.addAll(session.regions);
+				classes.everyRegion |= session.everyRegion;
 			}
-			catch (JavaClass.Absent ex) {
-				throw JavaClasses.error(lowering.unit.source(), 0, Objects.requireNonNull(ex.getMessage()));
+			Map<Source, SourceProvenance.@Nullable Unit> provenance = new IdentityHashMap<>();
+			JavaInitOrder order = new JavaInitOrder();
+			order.allLazy = session != null;
+			int passes = 0;
+			boolean rebuild = false;
+			while (true) {
+				passes++;
+				int version = classes.version();
+				JavaLowering lowering = new JavaLowering(classes, declared, program, order);
+				lowering.provenance = provenance;
+				lowering.session = session;
+				lowering.suite = suite;
+				lowering.loaded = loaded;
+				lowering.suspended = suspended;
+				lowering.counted = counted;
+				List<LispVal> forms;
+				classes.wit.startPass();
+				try {
+					forms = lowering.program();
+				}
+				catch (JavaClass.Absent ex) {
+					throw JavaClasses.error(lowering.unit.source(), 0, Objects.requireNonNull(ex.getMessage()));
+				}
+				if (classes.version() == version) {
+					forms = lowering.resumed(forms);
+					// every @WitImport interface is checked against its WIT, used or not;
+					// the
+					// directives binding what the program reached of one come first
+					classes.wit.checkAll();
+					List<LispVal> directives = classes.wit.directives();
+					if (!directives.isEmpty()) {
+						List<LispVal> all = new ArrayList<>(directives);
+						all.addAll(forms);
+						forms = all;
+					}
+					// every @WitExport class is checked against its world, exported or
+					// not;
+					// the worlds a program with no main exports come last
+					classes.exports.checkAll();
+					if (classes.exports.entries) {
+						List<LispVal> all = new ArrayList<>(forms);
+						all.addAll(classes.exports.directives());
+						forms = all;
+					}
+					// and a reactor module's exports, the entry class's public static
+					// methods
+					if (classes.reactor.entry != null) {
+						List<LispVal> all = new ArrayList<>(forms);
+						all.addAll(classes.reactor.directives());
+						forms = all;
+					}
+					if (!base && session == null && classes.annotationClassesMade >= JavaClasses.ANNOTATIONS_BASE) {
+						// the program has many annotation classes: lowered again, each
+						// extending
+						// Annotations.Base (one body, no dispatcher over them)
+						rebuild = true;
+						totalPasses += passes;
+						break;
+					}
+					if (classes.census != null) {
+						classes.census.written(program, lowering.loweredMethods, lowering.loweredInits);
+					}
+					if (session != null) {
+						classes.made.forEach(made -> session.made.add(made.name));
+						classes.lambdaTargets.forEach(target -> session.lambdas.add(target.name));
+						session.monitors = classes.monitors;
+						session.regions.addAll(classes.regions);
+						session.everyRegion = classes.everyRegion;
+					}
+					lowering.reportWarnings(program, warnings);
+					return new Lowered(forms, totalPasses + passes);
+				}
 			}
-			if (classes.version() == version) {
-				forms = lowering.resumed(forms);
-				// every @WitImport interface is checked against its WIT, used or not; the
-				// directives binding what the program reached of one come first
-				classes.wit.checkAll();
-				List<LispVal> directives = classes.wit.directives();
-				if (!directives.isEmpty()) {
-					List<LispVal> all = new ArrayList<>(directives);
-					all.addAll(forms);
-					forms = all;
-				}
-				// every @WitExport class is checked against its world, exported or not;
-				// the worlds a program with no main exports come last
-				classes.exports.checkAll();
-				if (classes.exports.entries) {
-					List<LispVal> all = new ArrayList<>(forms);
-					all.addAll(classes.exports.directives());
-					forms = all;
-				}
-				// and a reactor module's exports, the entry class's public static methods
-				if (classes.reactor.entry != null) {
-					List<LispVal> all = new ArrayList<>(forms);
-					all.addAll(classes.reactor.directives());
-					forms = all;
-				}
-				if (classes.census != null) {
-					classes.census.written(program, lowering.loweredMethods, lowering.loweredInits);
-				}
-				if (session != null) {
-					classes.made.forEach(made -> session.made.add(made.name));
-					classes.lambdaTargets.forEach(target -> session.lambdas.add(target.name));
-					session.monitors = classes.monitors;
-					session.regions.addAll(classes.regions);
-					session.everyRegion = classes.everyRegion;
-				}
-				lowering.reportWarnings(program, warnings);
-				return new Lowered(forms, passes);
+			if (rebuild) {
+				base = true;
+				continue;
 			}
 		}
 	}

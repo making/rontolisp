@@ -51,6 +51,23 @@ public final class Annotations {
         Annotation[] contained();
     }
 
+    // the base of the annotation classes the lowering writes where the program has many
+    // (JavaClasses.ANNOTATIONS_BASE): annotationType() reads the type an instance is of,
+    // which one field holds, so a call through Annotation is that one body, no dispatch
+    // over the classes
+    public abstract static class Base implements Annotation {
+
+        private final Class<?> type;
+
+        public Base(Class<?> type) {
+            this.type = type;
+        }
+
+        public Class<? extends Annotation> annotationType() {
+            return (Class<? extends Annotation>) type;
+        }
+    }
+
     public static boolean same(float a, float b) {
         return Float.floatToIntBits(a) == Float.floatToIntBits(b);
     }
