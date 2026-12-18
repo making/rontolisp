@@ -1,0 +1,28 @@
+Rest: 24 types
+  BindingHintsOfResponseEntity$Rest
+  java.lang.String
+  java.net.InetSocketAddress
+  java.net.SocketAddress
+  java.net.URI
+  java.nio.charset.Charset
+  java.time.Duration
+  java.time.Instant
+  java.time.ZonedDateTime
+  java.util.List
+  java.util.Locale
+  java.util.Locale$LanguageRange
+  java.util.Map
+  java.util.Set
+  org.springframework.http.CacheControl
+  org.springframework.http.ContentDisposition
+  org.springframework.http.HttpEntity
+  org.springframework.http.HttpHeaders
+  org.springframework.http.HttpMethod
+  org.springframework.http.HttpRange
+  org.springframework.http.HttpStatusCode
+  org.springframework.http.MediaType
+  org.springframework.http.ResponseEntity
+  org.springframework.util.MimeType
+Plain: 2 types
+  BindingHintsOfResponseEntity$Plain
+  java.lang.String
