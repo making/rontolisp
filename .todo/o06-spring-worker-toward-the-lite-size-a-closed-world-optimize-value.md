@@ -134,7 +134,14 @@ at full reach (+431 / -15 B), but at the bound it is the lever: 5,690 -> 4,571, 
 `supportsEvent` (11,711 opened alone without it). With it the floods left are the member
 readers walked for unknown classes (`process`, `make`, ..); with it and those five held,
 4,980 functions, 1,247,404 / 657,341 B (-30% / -26%), the requests answering: the target
-for item 1 below.
+for item 1 below. Deployed 2026-12-19 by `mvn package` on integration b0fd60832 (o33's and
+o23's levers since 48b0cbbd8; raw below the deployed, gzip above but the hello world's):
+`hello-mvcfn-spring` 1,779,588 / 884,698 (wrangler 4.176.0: 1,743.61 KiB, gzip 874.16),
+`rest-controller` 2,157,881 / 1,062,050 (2,113.05, gzip 1,050.67), `spring-boot-webmvc`
+5,091,245 / 2,471,957 (4,977.78, gzip 2,440.45); the served corpus's three programs passing
+there (`FetchSpecE2eTest#javaHttpServer` under `spring`, 183 tests, the 3 native legs
+skipped: no runner stub in the build), `/` 200 and `/nope` 404 from each public address,
+the Boot Worker's README requests as written.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
