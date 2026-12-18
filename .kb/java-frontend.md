@@ -1059,7 +1059,7 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   top-level statement of a static block (after locals of decided values) is decided -- literals,
   `!` `&&` `||` `?:`, `==`/`!=` against `null` or of booleans or enum constants, `String.equals`,
   `System.getProperty` of the image key, other decided fields, and calls of the program's static
-  methods (picked by argument count alone) whose body is decided: locals, `if`, `for` over a
+  methods (picked by the count of the arguments) whose body is decided: locals, `if`, `for` over a
   variable-arity array, `return`; an enum constant's final field from its one constructor's
   `this.f = ..`. Covers `NativeDetector.inNativeImage` and `()`, CGLIB's static-block field, and
   `AotDetector.inNativeImage = NativeDetector.inNativeImage(Context.RUN, Context.BUILD)` so
@@ -1072,7 +1072,14 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
     (`decidedTouches`), and a fold at a site only where the owner needs no initialization run
     (`initializationFor` / `initializationOf` null), so no initialization effect is dropped.
     Every expression a decided call evaluates is decided: an undecided local aborts it. Two
-    strings are never compared by `==`. The deviation: the field holds its value before its
+    strings are never compared by `==`. **The count picks a method only among all the class
+    has** (`staticMethod`, 2026-12-18): the inherited ones are counted with its own, so one
+    inherited of as many parameters leaves the call to the types, and a class around the
+    call that only inherits the name ends the search (JLS 15.12.1). Counted over the
+    class's own alone, `B.p(true)` beside an inherited `p(Object)` decided a field by
+    `B.p(String)`'s body (`false` where a JDK prints `true`); pinned by java-spec
+    `an-overload-is-chosen-by-the-static-types-of-the-arguments` (`OverloadsDecided`,
+    `OverloadsAround.Within`). The deviation: the field holds its value before its
     class's initialization assigns it (JDK: default), as a constant variable does
     (`doc/*/java/deviations.md`) -- and as Spring's `PreComputeFieldFeature` makes a native image
     hold these very fields (`NativeDetector`, `AbstractClassGenerator`, `AotDetector#inNativeImage`).
