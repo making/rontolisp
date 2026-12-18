@@ -1178,19 +1178,29 @@ budget's unit.
 - **The use numbers of `%jdk-methods` read exactly: measured, not built** (2026-12-19, the
   same base; measurement builds, `exp-uses.diff` of the o06 artefacts). Each entry's `u`
   read where the walk knows the text (`Method.jdkAll` / `linedAll`, `Constructor.jdkAll` /
-  `linedAll`, `jdkNamed` by the names asked or its class's line): 12,527, no function fewer
-  (62.7 -> 56.1 M joins). With the readers walked for no class the walk does not know as
+  `linedAll`, `jdkNamed` by the names asked or its class's line): at full reach 12,527, no
+  function fewer (62.7 -> 56.1 M joins), 1,785,988 / 884,923 (+431 / -15: three tests fewer
+  decided, a limit moving). With the readers walked for no class the walk does not know as
   well (unsound) 11,580, as with `%jdk-methods` walked for no use it does not know
-  (unsound): 11,576, 1,693,657 / 847,284 (-91,900 / -37,654; `make` held too 1,677,765 /
-  843,464), the requests answering. Why exactness alone moves nothing: a value of more than
-  `PER_SITE` closures of one form holds the form's wild closure (`widened`), into which
-  `lambda` captures every maker's variables, so `Method.invoked` of the `Method`s handed out
-  calls `calls0`'s invoker with every use of every class whose members a walk read; and the
-  readers are walked for `any java.lang.Class` (`getDeclaredMethods`, `getMethods`,
-  `publicListed`, `getDeclaredConstructors`, `constructorTyped`, `declaredTyped`,
-  `getDeclaredMethod`, `interfaceMethod`, `publicMethod` all are), whose line is any line.
-  So the call of `jdkAll` evaluated whole, or the lowering deciding the uses, is worth -92 KB
-  at most, and only where no reader is walked for an unknown class.
+  (unsound): 11,576, 1,693,657 / 847,284 (-91,900 / -37,654), the requests answering. Why
+  exactness alone moves nothing there: a value of more than `PER_SITE` closures of one form
+  holds the form's wild closure (`widened`), into which `lambda` captures every maker's
+  variables, so `Method.invoked` of the `Method`s handed out calls `calls0`'s invoker with
+  every use of every class whose members a walk read; and at full reach the readers are
+  walked for `any java.lang.Class` (`getDeclaredMethods`, `getMethods`, `publicListed`,
+  `getDeclaredConstructors`, `constructorTyped`, `declaredTyped`, `getDeclaredMethod`,
+  `interfaceMethod`, `publicMethod` all are), whose line is any line. **At the bound it is
+  the lever** (the 29 held 5,690 -> 4,571): the any use was what flooded `supportsEvent`
+  (opened alone 11,711 -> 4,571, stopped: the walk of `%jdk-methods` for any use hands
+  `LinkedHashSet` out whole, `.fold.why-handed`, and with it the copy of the heap's empty
+  `applicationListenerBeans`). Left with exact uses, each opened alone: `process` 7,199
+  (5,175 with no unknown use), `%class-constructor%placed%make` 5,836 (4,717),
+  `OrderComparator.compare` 4,944, `StaticApplicationContext.new()` 4,689, `canLoad` 4,626,
+  the other 24 together 4,980; with `process` open `Class.getDeclaredMethods()` is walked
+  for `any java.lang.Class` from `AttributeMethods.compute(Class)` and
+  `HttpServlet.getAllDeclaredMethods(Class)`, whose any use the wild closure gives every
+  invoker. Exact uses and those five held: 4,980 functions, 1,247,404 / 657,341 B
+  (-538,153 / -227,597 against full reach), `/` 200 and `/nope` 404.
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).
