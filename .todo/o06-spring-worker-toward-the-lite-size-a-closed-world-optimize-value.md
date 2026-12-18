@@ -129,8 +129,12 @@ through the reflective constructor, use 2239, for `WebAsyncManager`'s logger) an
 request. "Step 2's flood" was `LogFactory.getLog` of a new name never returning while
 `%jdk-methods` was held. The bound is the other 29 held: 5,690 functions, 1,325,246 /
 686,001 B, `/` 200 and `/nope` 404 (full reach 12,527, 1,785,557 / 884,938). The plan's next
-move for step 2 (the use numbers exact) moves no function at full reach; it is worth -91,900
-/ -37,654 B at most, and only where no member reader is walked for an unknown class.
+move for step 2 (the use numbers exact, measured as a model of the readers) moves no function
+at full reach (+431 / -15 B), but at the bound it is the lever: 5,690 -> 4,571, and it stops
+`supportsEvent` (11,711 opened alone without it). With it the floods left are the member
+readers walked for unknown classes (`process`, `make`, ..); with it and those five held,
+4,980 functions, 1,247,404 / 657,341 B (-30% / -26%), the requests answering: the target
+for item 1 below.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
@@ -158,36 +162,33 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      (`-Drontolisp.fetch-spec.profiles=spring`, the native binary too), and the first request
      is no slower.
    - **Left, in the order to take them** (2026-12-19, each opened alone, the other 28 held;
-     all held 5,690). At full reach holding any one moves nothing (`supportsEvent` held alone
-     12,523): the floods reach one region, so the module moves only once all are stopped.
-     1. `AbstractApplicationEventMulticaster.supportsEvent(ConfigurableBeanFactory,String,ResolvableType)`
-        11,711: walked for the heap multicaster with a listener bean name handed out --
-        `retrieveApplicationListeners` copies `defaultRetriever.applicationListenerBeans`, an
-        empty heap `LinkedHashSet` no reached code adds to with the two held (`.fold.why`:
-        `addApplicationListenerBean` not reached; `LinkedHashSet.new(Collection)` walked for
-        that heap set apart). Find what makes the copy's elements handed out once it is open.
-        The earlier diagnosis of this entry (`.kb/startup-image.md`, "Why every iteration of
-        a `LinkedHashMap` answered handed out") was of the old base.
-     2. `%class-constructor%placed%make` 7,307: a run does not enter it (held alone at full
-        reach 12,056, 1,774,133 / 882,017, the requests answering); walked for any kind from
-        the constructor tables read for `any java.lang.Class` (`Class.constructorTyped`,
-        `getDeclaredConstructors`).
-     3. `TypeMappedAnnotations.MergedAnnotationFinder.process` 7,164 (round 10's
-        `AnnotationTypeMappings.getCache` -> `computeIfAbsent` -> `Function.apply(Object)%v`
-        path, `.kb/startup-image.md`, "What `process` floods through, with the three").
-     4. `OrderComparator.compare(Object,Object)` 6,053; `AttributeMethods.canLoad` 5,824,
-        `StaticApplicationContext.new()` 5,804; the other 23 at most 5,697.
-     5. **The use numbers of `%jdk-methods`** (step 2 of rounds 1-10; `.kb/startup-image.md`,
-        "The use numbers of `%jdk-methods` read exactly"; `exp-uses.diff` of the artefacts):
-        read exactly they move no function at full reach (62.7 -> 56.1 M joins); with no
-        member reader walked for an unknown class (unsound) 11,580, and `%jdk-methods` walked
-        for no unknown use (unsound) 11,576, 1,693,657 / 847,284 (-91,900 / -37,654). What
-        stops them is the readers walked for `any java.lang.Class` and the form's wild
-        closure, which every maker's use joins past `PER_SITE` closures: take it after 1-4,
-        which are what reach the readers with unknown classes. Neither of the two forms
-        rounds 9 and 10 named (the call of `jdkAll` evaluated whole with a structured answer;
-        the lowering deciding the uses) is built: both give that bound at most, and only
-        with the readers walked for known classes alone.
+     all held 5,690; `.kb/startup-image.md`, "The bound held what a run enters" and "The use
+     numbers of `%jdk-methods` read exactly"). At full reach holding any one entry moves
+     nothing (`supportsEvent` held alone 12,523): the floods reach one region, so the module
+     moves only once all are stopped. **The target**: exact uses with the five of 2 held,
+     4,980 functions, 1,247,404 / 657,341 B (-538,153 / -227,597 against full reach), `/` 200
+     and `/nope` 404.
+     1. **The use numbers of `%jdk-methods` exact** (step 2 of rounds 1-10; measured with
+        `exp-uses.diff` of the artefacts, `E6E7E8`: each entry's `u` read off a text the walk
+        knows -- `jdkAll` / `linedAll`, `jdkNamed` by the names asked or by its class's
+        line). The bound 5,690 -> 4,571, and `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)`,
+        11,711 opened alone without it, is stopped (4,571): the walk of `%jdk-methods` for
+        any use handed `LinkedHashSet` out whole, the copy of the heap's empty
+        `applicationListenerBeans` with it. At full reach alone 12,527 and 1,785,988 /
+        884,923 (+431 / -15 B, three tests fewer decided): not kept alone; build it as a
+        model of the readers (a `use` of a reader of a known text is one of that text's
+        uses) with a test, and land it with 2. Neither form rounds 9-10 named (the call of
+        `jdkAll` evaluated whole with a structured answer; the lowering deciding the uses)
+        is needed: the reader's text is known where the class is.
+     2. **The member readers walked for unknown classes**, which the `calls0` form's wild
+        closure (past `PER_SITE` closures in a value) turns into every use of every invoker.
+        With exact uses, each opened alone: `MergedAnnotationFinder.process` 7,199 (5,175
+        with no unknown use: `Class.getDeclaredMethods()` walked for `any java.lang.Class`
+        from `AttributeMethods.compute(Class)` and `HttpServlet.getAllDeclaredMethods(Class)`),
+        `%class-constructor%placed%make` 5,836 (4,717; a run does not enter it: held alone at
+        full reach 12,056, 1,774,133 / 882,017, the requests answering),
+        `OrderComparator.compare` 4,944, `StaticApplicationContext.new()` 4,689,
+        `AttributeMethods.canLoad` 4,626; the other 24 together 4,980.
    - **What each half was worth by the old base** (measured 2026-12-17 against the 31 held,
      before the bound was re-based; raw / gzip -9 and functions reached):
 
