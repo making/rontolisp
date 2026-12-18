@@ -159,6 +159,16 @@ class WasmDataPackTest {
 		assertThat(codes).containsExactly(0, 0, 2, 6, 7);
 	}
 
+	@Test
+	void theSearchTakesTheLongerMatchOneByteLater() {
+		// Greedy takes a short match where starting one byte later matches longer.
+		byte[] bytes = "bdecbcecdbbbdedabdacfbbdecbcab".repeat(20).getBytes(StandardCharsets.US_ASCII);
+		assertThat(WasmDataPack.compress(bytes)).hasSize(35);
+		byte[] huffman = WasmHuffmanDataPack.compress(bytes);
+		assertThat(huffman).hasSize(483);
+		assertThat(decodeHuffman(huffman)).isEqualTo(bytes);
+	}
+
 	private static byte[] pack(byte[] module, String mode) {
 		return switch (mode) {
 			case "lz4" -> WasmDataPack.pack(module);

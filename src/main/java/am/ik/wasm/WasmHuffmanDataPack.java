@@ -52,6 +52,9 @@ final class WasmHuffmanDataPack {
 
 	private static final int MAX_CHAIN = 32;
 
+	/** The places a lazy search walks per position. */
+	private static final int LAZY_CHAIN = 256;
+
 	private static final int MAX_BITS = 15;
 
 	private static final int LIT_SYMS = 286;
@@ -244,12 +247,17 @@ final class WasmHuffmanDataPack {
 
 	/**
 	 * The tokens of {@code in} coded with canonical Huffman codes, the code lengths and
-	 * base tables ahead of the bit stream.
+	 * base tables ahead of the bit stream: the smaller of greedy and lazy tokenizations.
 	 * @param in the bytes
 	 * @return the packed stream
 	 */
 	static byte[] compress(byte[] in) {
-		List<int[]> tokens = tokenize(in);
+		byte[] greedy = encode(tokenize(in, MAX_CHAIN, false));
+		byte[] lazy = encode(tokenize(in, LAZY_CHAIN, true));
+		return lazy.length < greedy.length ? lazy : greedy;
+	}
+
+	private static byte[] encode(List<int[]> tokens) {
 		int[] lf = new int[LIT_SYMS];
 		int[] df = new int[DIST_SYMS];
 		for (int[] t : tokens) {
@@ -327,9 +335,10 @@ final class WasmHuffmanDataPack {
 		throw new IllegalArgumentException("distance " + dist);
 	}
 
-	// Greedy LZ77: the longest match among the last MAX_CHAIN places a hash of four bytes
-	// was seen within WINDOW, capped at MAX_MATCH.
-	private static List<int[]> tokenize(byte[] in) {
+	// LZ77: the longest match among the last maxChain places a hash of four bytes was
+	// seen within WINDOW, capped at MAX_MATCH; lazy takes a literal where the next byte
+	// starts a match more than one byte longer.
+	private static List<int[]> tokenize(byte[] in, int maxChain, boolean lazy) {
 		List<int[]> tokens = new ArrayList<>();
 		int n = in.length;
 		int[] head = new int[1 << 16];
@@ -342,7 +351,7 @@ final class WasmHuffmanDataPack {
 			int best = 0;
 			int bestAt = -1;
 			int candidate = head[h];
-			for (int chain = 0; candidate >= 0 && i - candidate <= WINDOW && chain < MAX_CHAIN; chain++) {
+			for (int chain = 0; candidate >= 0 && i - candidate <= WINDOW && chain < maxChain; chain++) {
 				int len = 0;
 				while (i + len < n && len < MAX_MATCH && in[candidate + len] == in[i + len]) {
 					len++;
@@ -355,6 +364,30 @@ final class WasmHuffmanDataPack {
 					}
 				}
 				candidate = prev[candidate];
+			}
+			if (lazy && best >= MIN_MATCH && best < MAX_MATCH && i + 1 + MIN_MATCH <= n) {
+				int bestNext = 0;
+				int candidateNext = head[hash(in, i + 1)];
+				for (int chain = 0; candidateNext >= 0 && i + 1 - candidateNext <= WINDOW
+						&& chain < maxChain; chain++) {
+					int len = 0;
+					while (i + 1 + len < n && len < MAX_MATCH && in[candidateNext + len] == in[i + 1 + len]) {
+						len++;
+					}
+					if (len > bestNext) {
+						bestNext = len;
+						if (len == MAX_MATCH) {
+							break;
+						}
+					}
+					candidateNext = prev[candidateNext];
+				}
+				if (bestNext > best + 1) {
+					prev[i] = head[h];
+					head[h] = i;
+					i++;
+					continue;
+				}
 			}
 			prev[i] = head[h];
 			head[h] = i;

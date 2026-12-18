@@ -1005,6 +1005,14 @@ final class JavaLowering implements JavaEmitter.Context {
 					break;
 				}
 				if (classes.version() == version) {
+					if (!base && session == null && classes.annotationClassesMade >= JavaClasses.ANNOTATIONS_BASE) {
+						// the program has many annotation classes: lowered again, each
+						// extending Annotations.Base (one body, no dispatcher over them),
+						// before the resumable rewrite, whose analysis is a pass's length
+						rebuild = true;
+						totalPasses += passes;
+						break;
+					}
 					forms = lowering.resumed(forms);
 					// every @WitImport interface is checked against its WIT, used or not;
 					// the

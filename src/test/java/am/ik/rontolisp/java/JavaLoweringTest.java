@@ -1982,6 +1982,9 @@ class JavaLoweringTest {
 				"Launch", "Made", "MainDies", "Monitors", "Reflected", "Sharing", "Timed", "Turns", "Waits");
 		found.forEach((name, census) -> {
 			assertThat(census.resumable().size() * 4).as(name).isLessThan(census.functions());
+			// the walks of the functions whose readings changed found the fixed point a
+			// walk of every function finds: no reading is untold
+			assertThat(census.unsettled()).as(name).isZero();
 			if (name.equals("Turns")) {
 				assertThat(census.held()).as(name)
 					.containsExactly("Turns.held(): calls Thread.sleep(long)", "a lambda: calls Thread.sleep(long)",
@@ -2227,6 +2230,7 @@ class JavaLoweringTest {
 		assertThat(census.locksHeld())
 			.containsExactly("Census.readHolding(java.net.Socket): calls java.io.InputStream.read()%v");
 		assertThat(census.locksBlocking()).isEqualTo(2);
+		assertThat(census.unsettled()).isZero();
 	}
 
 	@Test
