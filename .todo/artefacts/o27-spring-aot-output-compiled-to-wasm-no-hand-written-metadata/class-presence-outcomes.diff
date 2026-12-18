@@ -1,0 +1,1711 @@
+diff --git a/src/main/java/am/ik/rontolisp/java/JavaClasses.java b/src/main/java/am/ik/rontolisp/java/JavaClasses.java
+index a2fc89a7d..8d8a4907e 100644
+--- a/src/main/java/am/ik/rontolisp/java/JavaClasses.java
++++ b/src/main/java/am/ik/rontolisp/java/JavaClasses.java
+@@ -2712,6 +2712,60 @@ final class JavaClasses {
+ 		return null;
+ 	}
+ 
++	/**
++	 * The class a simple name written in a class's body means, where the classes known so
++	 * far tell it for sure: {@link #find} with no file read and no class declared, and
++	 * {@code null} wherever a class not known yet may be the one the name means -- a
++	 * class of the file's package or of a package imported on demand that a place of the
++	 * program may hold ({@link #findable}), a public class of {@code java.lang}, a
++	 * member type a static import brings. What {@link JavaOutcomes} follows a call into
++	 * is told so: a question of it moves no class of the table.
++	 */
++	@Nullable JavaClass sure(String name, JavaClass context) {
++		Unit unit = this.units.get(context);
++		if (unit == null || name.indexOf('.') >= 0) {
++			return null;
++		}
++		for (JavaClass around = context; around != null; around = around.outer) {
++			JavaClass member = knownMember(around, name, new HashSet<>());
++			if (member != null) {
++				return member;
++			}
++			if (around.simpleName().equals(name)) {
++				return around;
++			}
++		}
++		JavaClass declared = unit.declared().get(name);
++		if (declared != null) {
++			return declared;
++		}
++		Import imported = unit.imports().get(name);
++		if (imported != null) {
++			return this.classes.get(imported.name());
++		}
++		if (unit.statics().containsKey(name)) {
++			return null;
++		}
++		String sibling = unit.packageName() == null ? name : unit.packageName() + "." + name;
++		JavaClass near = this.classes.get(sibling);
++		if (near != null || findable(sibling)) {
++			return near;
++		}
++		JavaClass implicit = this.classes.get("java.lang." + name);
++		if (implicit != null || JAVA_LANG.contains(name)) {
++			return implicit;
++		}
++		JavaClass found = null;
++		for (String packageName : unit.onDemand()) {
++			JavaClass candidate = this.classes.get(packageName + "." + name);
++			if (candidate == null ? findable(packageName + "." + name) : found != null && found != candidate) {
++				return null;
++			}
++			found = candidate != null ? candidate : found;
++		}
++		return unit.modules().isEmpty() && unit.staticOnDemand().isEmpty() || found != null ? found : null;
++	}
++
+ 	/**
+ 	 * The class a name written in a class's body means, read as {@link #find} reads it --
+ 	 * the files it names declared --, else as {@link #known} answers it; {@code null}
+@@ -2781,6 +2835,25 @@ final class JavaClasses {
+ 		}
+ 	}
+ 
++	/**
++	 * Whether nobody has a class of a qualified name where the program runs: none is
++	 * known, none is of a JDK's packages or of the library, and no file and no class file
++	 * of the source tree or of a root of the source path declares one
++	 * ({@link #findable}, {@link #classFile}). No file is declared for the question.
++	 */
++	boolean nobodyHas(String name) {
++		if (findable(name)) {
++			return false;
++		}
++		String path = name.replace('.', '/') + ".class";
++		for (int root = 0; root < this.files.libraryRoots(); root++) {
++			if (this.files.libraryResource(root, path) != null) {
++				return false;
++			}
++		}
++		return true;
++	}
++
+ 	/** The classes {@link #unfound} answered, by name. */
+ 	private final Map<String, JavaClass> unfound = new HashMap<>();
+ 
+diff --git a/src/main/java/am/ik/rontolisp/java/JavaLowering.java b/src/main/java/am/ik/rontolisp/java/JavaLowering.java
+index 036a9d1bf..16c24722b 100644
+--- a/src/main/java/am/ik/rontolisp/java/JavaLowering.java
++++ b/src/main/java/am/ik/rontolisp/java/JavaLowering.java
+@@ -8689,6 +8689,94 @@ final class JavaLowering implements JavaEmitter.Context {
+ 		}
+ 	}
+ 
++	/**
++	 * What the classes the program has decide of a library's code ({@link JavaOutcomes}).
++	 */
++	private final JavaOutcomes outcomes = new JavaOutcomes(new JavaOutcomes.Program() {
++
++		@Override
++		public @Nullable Object site(String name) {
++			for (Scope scope : JavaLowering.this.scopes) {
++				if (scope.classes.containsKey(name)) {
++					return Boolean.TRUE;
++				}
++			}
++			Named named;
++			try {
++				named = variable(name, 0, true);
++			}
++			catch (LispReadException | JavaClass.Absent ex) {
++				return Boolean.TRUE;
++			}
++			return named instanceof FieldRef read ? read.field() : named == null ? null : Boolean.TRUE;
++		}
++
++		@Override
++		public @Nullable Field field(JavaClass context, String name) {
++			for (JavaClass type = context; type != null; type = type.outer) {
++				Field field = lacks(type, name) ? null : JavaLowering.field(type, name);
++				if (field != null) {
++					// one a class above did not hand down is not followed further out
++					return inherits(type, field.owner, field.isPrivate, field.declaration) ? field : null;
++				}
++			}
++			return null;
++		}
++
++		@Override
++		public @Nullable JavaClass named(JavaClass context, String name) {
++			return JavaLowering.this.classes.sure(name, context);
++		}
++
++		@Override
++		public boolean nobodyHas(String name) {
++			return JavaLowering.this.classes.nobodyHas(name);
++		}
++
++		@Override
++		public int version() {
++			return JavaLowering.this.classes.version();
++		}
++
++	});
++
++	/**
++	 * The one answer a condition of a library gives wherever it gives one, where a class
++	 * nobody has decides it ({@link JavaOutcomes}: {@code jacksonPresent}, kept of
++	 * {@code ClassUtils.isPresent} of a class no place of the program holds);
++	 * {@code null} for any other condition, for a file of the program, which is lowered
++	 * and checked whole, and in a session, whose later buffer may bring the class. The
++	 * statement such a condition never takes is not lowered; the condition is, so what a
++	 * run does is what it did.
++	 */
++	private @Nullable Boolean settled(Expression condition) {
++		if (this.session != null || this.classes.session || this.currentClass == null
++				|| !this.unit.source().partial()) {
++			return null;
++		}
++		JavaOutcomes.Settled settled = this.outcomes.condition(condition, this.currentClass);
++		if (settled == null) {
++			return null;
++		}
++		for (Field registry : settled.registries()) {
++			// a map reflection hands out is no registry: where a class object comes to
++			// answer its class's fields, the body is lowered again
++			if (asked("registry " + registry.owner.name + "." + registry.name, () -> reflected(registry.owner))) {
++				return null;
++			}
++		}
++		return settled.value();
++	}
++
++	/**
++	 * The forms a condition whose answer is settled still runs ({@link #settled}): its
++	 * test, but a variable's read, which does nothing.
++	 */
++	private static List<LispVal> asked(Flow flow) {
++		LispVal form = flow.value().form();
++		return form instanceof LispSymbol ? List.of() : List.of(form);
++	}
++
+ 	/**
+ 	 * A condition an instance final field decides, as far as literals, {@code !},
+ 	 * {@code &&}, {@code ||} and {@code ==}/{@code !=} against {@code null} reach: the
+@@ -23798,11 +23886,20 @@ final class JavaLowering implements JavaEmitter.Context {
+ 					forms.add(located(thrown, branch.pos()));
+ 					return forms;
+ 				}
+-				LispVal then = progn(within(flow.whenTrue(), () -> scoped(branch.then(), true)));
+-				Objects.requireNonNull(this.scopes.peek()).locals.putAll(flow.whenFalse());
+-				lowered = List.of(located(branch(flow.value().form(), then, progn(sequence(statements, i + 1, true))),
+-						branch.pos()));
+-				rest = true;
++				if (Boolean.FALSE.equals(settled(branch.condition()))) {
++					// an exit the condition never takes: the condition runs, then what
++					// follows the statement
++					Objects.requireNonNull(this.scopes.peek()).locals.putAll(flow.whenFalse());
++					lowered = asked(flow).stream().map(form -> located(form, branch.pos())).toList();
++				}
++				else {
++					LispVal then = progn(within(flow.whenTrue(), () -> scoped(branch.then(), true)));
++					Objects.requireNonNull(this.scopes.peek()).locals.putAll(flow.whenFalse());
++					lowered = List
++						.of(located(branch(flow.value().form(), then, progn(sequence(statements, i + 1, true))),
++								branch.pos()));
++					rest = true;
++				}
+ 			}
+ 			else {
+ 				Deque<Scope> around = this.scopes;
+@@ -24097,9 +24194,22 @@ final class JavaLowering implements JavaEmitter.Context {
+ 			case If branch: {
+ 				Flow flow = test(branch.condition());
+ 				Statement otherwise = branch.otherwise();
+-				LispVal then = progn(within(flow.whenTrue(), () -> scoped(branch.then(), tail)));
+-				LispVal form = branch(flow.value().form(), then,
+-						otherwise == null ? null : progn(within(flow.whenFalse(), () -> scoped(otherwise, tail))));
++				Boolean only = settled(branch.condition());
++				LispVal form;
++				if (only != null) {
++					// the condition runs, and the one statement it ever takes after it
++					Statement taken = only ? branch.then() : otherwise;
++					List<LispVal> run = new ArrayList<>(asked(flow));
++					if (taken != null) {
++						run.addAll(within(only ? flow.whenTrue() : flow.whenFalse(), () -> scoped(taken, tail)));
++					}
++					form = progn(run);
++				}
++				else {
++					LispVal then = progn(within(flow.whenTrue(), () -> scoped(branch.then(), tail)));
++					form = branch(flow.value().form(), then,
++							otherwise == null ? null : progn(within(flow.whenFalse(), () -> scoped(otherwise, tail))));
++				}
+ 				// a branch that never completes leaves the other's bindings in scope
+ 				if (exits(branch.then()) && (otherwise == null || !exits(otherwise))) {
+ 					this.introduced = flow.whenFalse();
+diff --git a/src/main/java/am/ik/rontolisp/java/JavaOutcomes.java b/src/main/java/am/ik/rontolisp/java/JavaOutcomes.java
+new file mode 100644
+index 000000000..14adbff83
+--- /dev/null
++++ b/src/main/java/am/ik/rontolisp/java/JavaOutcomes.java
+@@ -0,0 +1,1463 @@
++package am.ik.rontolisp.java;
++
++import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.Deque;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.IdentityHashMap;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++import java.util.Set;
++
++import am.ik.rontolisp.java.JavaClass.Field;
++import am.ik.rontolisp.java.JavaClass.Method;
++import am.ik.rontolisp.java.JavaSyntax.Assign;
++import am.ik.rontolisp.java.JavaSyntax.Binary;
++import am.ik.rontolisp.java.JavaSyntax.Block;
++import am.ik.rontolisp.java.JavaSyntax.BooleanLiteral;
++import am.ik.rontolisp.java.JavaSyntax.Call;
++import am.ik.rontolisp.java.JavaSyntax.Cast;
++import am.ik.rontolisp.java.JavaSyntax.Catch;
++import am.ik.rontolisp.java.JavaSyntax.CharLiteral;
++import am.ik.rontolisp.java.JavaSyntax.ClassDeclaration;
++import am.ik.rontolisp.java.JavaSyntax.ClassLiteral;
++import am.ik.rontolisp.java.JavaSyntax.Conditional;
++import am.ik.rontolisp.java.JavaSyntax.Declarator;
++import am.ik.rontolisp.java.JavaSyntax.DoubleLiteral;
++import am.ik.rontolisp.java.JavaSyntax.Expression;
++import am.ik.rontolisp.java.JavaSyntax.ExpressionStatement;
++import am.ik.rontolisp.java.JavaSyntax.If;
++import am.ik.rontolisp.java.JavaSyntax.Index;
++import am.ik.rontolisp.java.JavaSyntax.InstanceOf;
++import am.ik.rontolisp.java.JavaSyntax.IntLiteral;
++import am.ik.rontolisp.java.JavaSyntax.Lambda;
++import am.ik.rontolisp.java.JavaSyntax.LocalVariable;
++import am.ik.rontolisp.java.JavaSyntax.MethodReference;
++import am.ik.rontolisp.java.JavaSyntax.Name;
++import am.ik.rontolisp.java.JavaSyntax.New;
++import am.ik.rontolisp.java.JavaSyntax.NewArray;
++import am.ik.rontolisp.java.JavaSyntax.NullLiteral;
++import am.ik.rontolisp.java.JavaSyntax.Parameter;
++import am.ik.rontolisp.java.JavaSyntax.Return;
++import am.ik.rontolisp.java.JavaSyntax.Select;
++import am.ik.rontolisp.java.JavaSyntax.Statement;
++import am.ik.rontolisp.java.JavaSyntax.StringLiteral;
++import am.ik.rontolisp.java.JavaSyntax.Throw;
++import am.ik.rontolisp.java.JavaSyntax.Try;
++import am.ik.rontolisp.java.JavaSyntax.TypeName;
++import am.ik.rontolisp.java.JavaSyntax.Unary;
++import am.ik.rontolisp.java.JavaType.ClassType;
++import am.ik.rontolisp.java.JavaType.Primitive;
++import org.jspecify.annotations.Nullable;
++
++/**
++ * What a condition of a library answers wherever it answers, where the classes the
++ * program has decide it: a program is compiled with every class it can ever have, so
++ * {@code Class.forName} of a name nobody has a class of throws wherever it is called, and
++ * a library asking whether such a class is there -- Spring's
++ * {@code ClassUtils.isPresent("tools.jackson.databind.ObjectMapper", loader)}, kept in a
++ * {@code static final boolean} -- is answered {@code false} in every run. What an
++ * {@code if} of such a condition never takes is not lowered; the condition itself still
++ * runs, so nothing a run does or prints changes. A native image is told the same of
++ * Spring's fields by Spring's own {@code PreComputeFieldFeature}, which computes each
++ * where the image is built ({@code .kb/java-frontend.md}, "A condition the classes the
++ * program has decide").
++ *
++ * <p>
++ * The source is followed as written, with no class declared and none marked used for the
++ * question ({@link JavaClasses#sure}): a call of a static method is the join of what its
++ * body can return for the arguments known, a {@code static final} field what its
++ * initializer or its class's static block gives it. A value is one constant, anything
++ * ({@link #ANY}), or none at all where the code cannot go on ({@link #NEVER}); whatever
++ * is not followed -- a loop, a {@code switch}, a {@code finally}, a call of an instance
++ * -- is anything, never a guess. An exception may leave any point of a {@code try}, so a
++ * handler starts from every state its body passes through.
++ */
++final class JavaOutcomes {
++
++	/** What the walk asks of the program being lowered: nothing of it moves the table. */
++	interface Program {
++
++		/**
++		 * What a simple name is where the body being lowered writes it: the field it
++		 * reads, {@code Boolean.TRUE} for a local variable or a local class, {@code null}
++		 * for neither.
++		 */
++		@Nullable Object site(String name);
++
++		/**
++		 * The field a simple name reads in the body of a class no method of which is
++		 * being lowered: the innermost class around that has it, or {@code null}.
++		 */
++		@Nullable Field field(JavaClass context, String name);
++
++		/**
++		 * The class a simple name means in a class's body, where what is known so far
++		 * tells for sure ({@link JavaClasses#sure}).
++		 */
++		@Nullable JavaClass named(JavaClass context, String name);
++
++		/** Whether nobody has a class of a qualified name ({@link JavaClasses#nobodyHas}). */
++		boolean nobodyHas(String name);
++
++		/** How many times the class table changed ({@link JavaClasses#version}). */
++		int version();
++
++	}
++
++	/**
++	 * The one answer of a condition, and what it rests on.
++	 *
++	 * @param value the answer
++	 * @param registries the maps of classes by name whose lookups it reads as finding
++	 * none ({@link #registry}): each holds only while reflection answers no field of its
++	 * class
++	 */
++	record Settled(boolean value, Set<Field> registries) {
++	}
++
++	/** The value {@code null}. */
++	private static final Object NULL = new Object();
++
++	/** Any value: what is not followed. */
++	private static final Object ANY = new Object();
++
++	/** No value: the code does not get past this point. */
++	private static final Object NEVER = new Object();
++
++	/** A declared name that hides nothing. */
++	private static final Object ABSENT = new Object();
++
++	/** How deep the calls followed nest. */
++	private static final int DEPTH = 12;
++
++	/** Thrown where the walk of a body meets what it does not follow. */
++	private static final RuntimeException UNFOLLOWED = new RuntimeException("not followed", null, false, false) {
++		private static final long serialVersionUID = 1L;
++	};
++
++	private static final Set<String> PRIMITIVES = Set.of("boolean", "byte", "char", "short", "int", "long", "float",
++			"double", "void");
++
++	/** The members every class has of {@code Object}, which a simple name may mean. */
++	private static final Set<String> OBJECT_METHODS = Set.of("getClass", "hashCode", "equals", "clone", "toString",
++			"notify", "notifyAll", "wait", "finalize");
++
++	/** The maps of the JDK a registry of classes may be ({@link #registry}). */
++	private static final Set<String> MAPS = Set.of("java.util.HashMap", "java.util.LinkedHashMap", "java.util.TreeMap",
++			"java.util.Hashtable", "java.util.concurrent.ConcurrentHashMap");
++
++	/**
++	 * What a call or a field answers.
++	 *
++	 * @param value its one value, {@link #ANY} or {@link #NEVER}
++	 * @param closed whether the answer rests on a class nobody has
++	 * @param registries the registries it rests on
++	 * @param unsure the table's version where a name the walk met named no class known
++	 * yet, which a later version may tell; -1 where it met none
++	 */
++	private record Summary(Object value, boolean closed, Set<Field> registries, int unsure) {
++	}
++
++	private static final Summary UNKNOWN = new Summary(ANY, false, Set.of(), -1);
++
++	/**
++	 * Where a body stands.
++	 *
++	 * @param type the class around it
++	 * @param lowering whether it is the body being lowered, whose locals are the
++	 * lowering's to tell
++	 */
++	private record Where(JavaClass type, boolean lowering) {
++	}
++
++	/** The walk of one body: its variables, what it returns. */
++	private static final class Walk {
++
++		/** The locals declared and the fields assigned so far, each with its value. */
++		Map<String, Object> variables = new HashMap<>();
++
++		/** The join of the values returned. */
++		Object returned = NEVER;
++
++		/** The names each block around declared, with what each hid. */
++		final Deque<Map<String, Object>> scopes = new ArrayDeque<>();
++
++		/**
++		 * For each {@code try} around, the join of the variables wherever its body may
++		 * throw.
++		 */
++		final List<Map<String, Object>> sinks = new ArrayList<>();
++
++		/**
++		 * The class whose static block is walked: an assignment of a {@code static final}
++		 * field of it is followed as a local's.
++		 */
++		@Nullable JavaClass assigning;
++
++		Walk() {
++			this.scopes.push(new HashMap<>());
++		}
++
++	}
++
++	private final Program program;
++
++	private final Map<List<Object>, Summary> calls = new HashMap<>();
++
++	private final Map<Field, Summary> fields = new IdentityHashMap<>();
++
++	private final Map<Field, Boolean> registries = new IdentityHashMap<>();
++
++	private int depth;
++
++	/** Whether the walk under way rested on a class nobody has. */
++	private boolean closed;
++
++	/** The registries the walk under way rested on. */
++	private Set<Field> relied = new LinkedHashSet<>();
++
++	/** Whether the walk under way met a name that names no class known yet. */
++	private boolean unsure;
++
++	JavaOutcomes(Program program) {
++		this.program = program;
++	}
++
++	/**
++	 * The one answer a condition gives wherever it gives one, where a class nobody has
++	 * decides it; {@code null} for any other condition -- one that may answer either way,
++	 * and one a constant decides with no such class asked for, which is lowered as
++	 * written.
++	 * @param type the class around the body being lowered, which writes the condition
++	 */
++	@Nullable Settled condition(Expression condition, JavaClass type) {
++		this.closed = false;
++		this.relied = new LinkedHashSet<>();
++		Object value;
++		try {
++			value = value(condition, new Where(type, true), new Walk());
++		}
++		catch (RuntimeException ex) {
++			if (ex != UNFOLLOWED) {
++				throw ex;
++			}
++			return null;
++		}
++		return value instanceof Boolean answer && this.closed ? new Settled(answer, Set.copyOf(this.relied)) : null;
++	}
++
++	// ---- expressions
++
++	private Object value(Expression expression, Where where, Walk walk) {
++		return switch (expression) {
++			case BooleanLiteral literal -> literal.value();
++			case StringLiteral literal -> literal.value();
++			case NullLiteral literal -> NULL;
++			case CharLiteral literal ->
++				literal.value() >= 0 && literal.value() <= 0xFFFF ? (Object) Character.valueOf((char) literal.value())
++						: ANY;
++			case IntLiteral literal -> literal.isLong() ? ANY : (Object) Integer.valueOf((int) literal.value());
++			case DoubleLiteral literal -> ANY;
++			case ClassLiteral literal -> ANY;
++			case JavaSyntax.This self -> ANY;
++			case JavaSyntax.Super above -> ANY;
++			case JavaSyntax.QualifiedThis outer -> ANY;
++			case JavaSyntax.Lowered lowered -> ANY;
++			case JavaSyntax.Echo echo -> echo.value() == null ? ANY : any(value(echo.value(), where, walk));
++			case Name name -> named(name.identifier(), where, walk);
++			case Select select -> selected(select, where, walk);
++			case Call call -> called(call, where, walk);
++			case MethodReference reference ->
++				reference.target() == null ? ANY : any(value(reference.target(), where, walk));
++			case JavaSyntax.ConstructorCall call -> throw UNFOLLOWED;
++			case New made -> {
++				List<Expression> parts = new ArrayList<>();
++				if (made.outer() != null) {
++					parts.add(made.outer());
++				}
++				parts.addAll(made.arguments());
++				yield all(parts, where, walk);
++			}
++			case NewArray made -> {
++				List<Expression> parts = new ArrayList<>(made.lengths());
++				if (made.initializer() != null) {
++					parts.add(made.initializer());
++				}
++				yield all(parts, where, walk);
++			}
++			case JavaSyntax.ArrayInitializer initializer -> all(initializer.elements(), where, walk);
++			case Index index -> all(List.of(index.array(), index.index()), where, walk);
++			case Unary unary -> unary(unary, where, walk);
++			case Binary binary -> binary(binary, where, walk);
++			case Assign assign -> assigned(assign, where, walk);
++			case Conditional conditional -> conditional(conditional, where, walk);
++			case Cast cast -> {
++				// a reference cast gives the value it is given, or throws
++				Object operand = value(cast.operand(), where, walk);
++				yield operand == NEVER || operand == NULL || operand instanceof String ? operand : ANY;
++			}
++			case InstanceOf test -> {
++				if (test.pattern() != null) {
++					// the variable it binds is none the walk follows
++					throw UNFOLLOWED;
++				}
++				yield any(value(test.operand(), where, walk));
++			}
++			case JavaSyntax.Switch choice -> throw UNFOLLOWED;
++			case Lambda lambda -> ANY;
++		};
++	}
++
++	/** {@link #ANY}, or {@link #NEVER} where what was evaluated does not go on. */
++	private static Object any(Object evaluated) {
++		return evaluated == NEVER ? NEVER : ANY;
++	}
++
++	/** Evaluates expressions in order for what they do to the variables. */
++	private Object all(List<Expression> expressions, Where where, Walk walk) {
++		for (Expression expression : expressions) {
++			if (value(expression, where, walk) == NEVER) {
++				return NEVER;
++			}
++		}
++		return ANY;
++	}
++
++	/** Whether a simple name is a variable of the body walked, and no field. */
++	private boolean local(String name, Where where, Walk walk) {
++		return walk.variables.containsKey(name) || (where.lowering() && this.program.site(name) == Boolean.TRUE);
++	}
++
++	/** The field a simple name reads, where it is no variable of the body walked. */
++	private @Nullable Field field(String name, Where where) {
++		return where.lowering() ? (this.program.site(name) instanceof Field read ? read : null)
++				: this.program.field(where.type(), name);
++	}
++
++	private Object named(String name, Where where, Walk walk) {
++		if (walk.variables.containsKey(name)) {
++			return Objects.requireNonNull(walk.variables.get(name));
++		}
++		if (where.lowering() && this.program.site(name) == Boolean.TRUE) {
++			return ANY;
++		}
++		Field field = field(name, where);
++		return field == null ? ANY : read(field);
++	}
++
++	private Object selected(Select select, Where where, Walk walk) {
++		if (select.target() instanceof Name name && !local(name.identifier(), where, walk)
++				&& field(name.identifier(), where) == null) {
++			// a static field read through its class's name
++			JavaClass type = type(name.identifier(), where);
++			Field field = type == null ? null : this.program.field(type, select.name());
++			return field == null || field.owner != type ? ANY : read(field);
++		}
++		return any(value(select.target(), where, walk));
++	}
++
++	/** The class a simple name that is no variable means, where that is sure. */
++	private @Nullable JavaClass type(String name, Where where) {
++		JavaClass type = this.program.named(where.type(), name);
++		if (type == null) {
++			this.unsure = true;
++		}
++		return type;
++	}
++
++	private Object unary(Unary unary, Where where, Walk walk) {
++		String operator = unary.operator();
++		if (operator.equals("++") || operator.equals("--")) {
++			if (unary.operand() instanceof Name name) {
++				if (walk.variables.containsKey(name.identifier())) {
++					set(walk, name.identifier(), ANY);
++				}
++				return ANY;
++			}
++			return any(value(unary.operand(), where, walk));
++		}
++		Object operand = value(unary.operand(), where, walk);
++		if (operand == NEVER) {
++			return NEVER;
++		}
++		if (operator.equals("!") && operand instanceof Boolean truth) {
++			return !truth;
++		}
++		if (operator.equals("-") && operand instanceof Integer number) {
++			return -number;
++		}
++		return ANY;
++	}
++
++	private Object binary(Binary binary, Where where, Walk walk) {
++		String operator = binary.operator();
++		Object left = value(binary.left(), where, walk);
++		if (left == NEVER) {
++			return NEVER;
++		}
++		if (operator.equals("&&") || operator.equals("||")) {
++			boolean and = operator.equals("&&");
++			if (left instanceof Boolean truth) {
++				if (truth != and) {
++					return truth;
++				}
++				Object right = value(binary.right(), where, walk);
++				return right == NEVER || right instanceof Boolean ? right : ANY;
++			}
++			// the second operand runs or not: what it does to the variables may be done
++			Map<String, Object> before = walk.variables;
++			walk.variables = new HashMap<>(before);
++			Object right = value(binary.right(), where, walk);
++			walk.variables = right == NEVER ? before : Objects.requireNonNull(join(before, walk.variables));
++			// where the first leaves it to the second, the second's answer is the whole's
++			return right == NEVER || Boolean.valueOf(!and).equals(right) ? (Object) Boolean.valueOf(!and) : ANY;
++		}
++		Object right = value(binary.right(), where, walk);
++		if (right == NEVER) {
++			return NEVER;
++		}
++		if (left == ANY || right == ANY) {
++			return ANY;
++		}
++		switch (operator) {
++			case "==", "!=" -> {
++				Boolean same = left == NULL || right == NULL ? Boolean.valueOf(left == right)
++						: left instanceof Boolean a && right instanceof Boolean b ? Boolean.valueOf(a.equals(b))
++								: number(left) != null && number(right) != null
++										? Boolean.valueOf(Objects.equals(number(left), number(right))) : null;
++				// two strings are one object or not as the program made them
++				return same == null ? ANY : (Object) Boolean.valueOf(same == operator.equals("=="));
++			}
++			case "<", "<=", ">", ">=" -> {
++				Integer a = number(left);
++				Integer b = number(right);
++				if (a == null || b == null) {
++					return ANY;
++				}
++				return switch (operator) {
++					case "<" -> a < b;
++					case "<=" -> a <= b;
++					case ">" -> a > b;
++					default -> a >= b;
++				};
++			}
++			case "+" -> {
++				if (left instanceof String || right instanceof String) {
++					return text(left) + text(right);
++				}
++				Integer a = number(left);
++				Integer b = number(right);
++				return a == null || b == null ? ANY : (Object) Integer.valueOf(a + b);
++			}
++			case "-" -> {
++				Integer a = number(left);
++				Integer b = number(right);
++				return a == null || b == null ? ANY : (Object) Integer.valueOf(a - b);
++			}
++			default -> {
++				return ANY;
++			}
++		}
++	}
++
++	/** An {@code int} or a {@code char} as the {@code int} an operator takes it as. */
++	private static @Nullable Integer number(Object value) {
++		return value instanceof Integer number ? number
++				: value instanceof Character character ? Integer.valueOf(character) : null;
++	}
++
++	/** A constant as a string concatenation writes it (JLS 5.1.11). */
++	private static String text(Object value) {
++		return value == NULL ? "null" : value.toString();
++	}
++
++	private Object assigned(Assign assign, Where where, Walk walk) {
++		boolean plain = assign.operator().equals("=");
++		Expression target = assign.target();
++		if (target instanceof Name name) {
++			Object value = value(assign.value(), where, walk);
++			if (value == NEVER) {
++				return NEVER;
++			}
++			String written = name.identifier();
++			if (walk.variables.containsKey(written)) {
++				set(walk, written, plain ? value : ANY);
++			}
++			else if (plain && walk.assigning != null && !where.lowering()
++					&& this.program.field(where.type(), written) instanceof Field field && field.isStatic
++					&& field.isFinal && field.owner == walk.assigning) {
++				// a blank final of the class whose static block this is: assigned once
++				set(walk, written, value);
++			}
++			return plain ? value : ANY;
++		}
++		// a field of an object, an element of an array: what it holds is not followed
++		Object reached = switch (target) {
++			case Select select -> value(select.target(), where, walk);
++			case Index index -> all(List.of(index.array(), index.index()), where, walk);
++			default -> value(target, where, walk);
++		};
++		if (reached == NEVER) {
++			return NEVER;
++		}
++		Object value = value(assign.value(), where, walk);
++		return value == NEVER ? NEVER : plain ? value : ANY;
++	}
++
++	private Object conditional(Conditional conditional, Where where, Walk walk) {
++		Object test = value(conditional.condition(), where, walk);
++		if (test == NEVER) {
++			return NEVER;
++		}
++		if (test instanceof Boolean truth) {
++			return value(truth ? conditional.whenTrue() : conditional.whenFalse(), where, walk);
++		}
++		Map<String, Object> before = walk.variables;
++		walk.variables = new HashMap<>(before);
++		Object first = value(conditional.whenTrue(), where, walk);
++		Map<String, Object> afterFirst = first == NEVER ? null : walk.variables;
++		walk.variables = new HashMap<>(before);
++		Object second = value(conditional.whenFalse(), where, walk);
++		Map<String, Object> afterSecond = second == NEVER ? null : walk.variables;
++		Map<String, Object> after = join(afterFirst, afterSecond);
++		walk.variables = after == null ? before : after;
++		return joined(first, second);
++	}
++
++	// ---- calls
++
++	private Object called(Call call, Where where, Walk walk) {
++		Expression target = call.target();
++		JavaClass type = null;
++		Object receiver = ANY;
++		Field map = null;
++		if (target instanceof Name name && !local(name.identifier(), where, walk)) {
++			Field field = field(name.identifier(), where);
++			if (field == null) {
++				type = type(name.identifier(), where);
++			}
++			else if (registry(field)) {
++				map = field;
++			}
++			else {
++				receiver = read(field);
++			}
++		}
++		else if (target != null) {
++			receiver = value(target, where, walk);
++			if (receiver == NEVER) {
++				return NEVER;
++			}
++		}
++		List<Object> arguments = new ArrayList<>();
++		for (Expression argument : call.arguments()) {
++			Object given = value(argument, where, walk);
++			if (given == NEVER) {
++				return NEVER;
++			}
++			arguments.add(given);
++		}
++		if (call.onSuper()) {
++			return ANY;
++		}
++		if (map != null) {
++			// what a registry of classes by name holds under a name nobody has a class of
++			if (arguments.size() == 1 && arguments.get(0) instanceof String key && nameless(key)
++					&& (call.name().equals("get") || call.name().equals("containsKey"))) {
++				this.closed = true;
++				this.relied.add(map);
++				return call.name().equals("get") ? NULL : (Object) Boolean.FALSE;
++			}
++			return ANY;
++		}
++		if (target != null && type == null) {
++			return receiver instanceof String text ? string(text, call.name(), arguments) : ANY;
++		}
++		if (type != null && type.name.equals("java.lang.Class") && call.name().equals("forName")
++				&& (arguments.size() == 1 || arguments.size() == 3) && arguments.get(0) instanceof String name
++				&& nameless(name)) {
++			// no name finds a class nobody has: ClassNotFoundException, wherever it runs
++			this.closed = true;
++			return NEVER;
++		}
++		Method method = callee(call, type, where);
++		if (method == null) {
++			return ANY;
++		}
++		Summary summary = returns(method, arguments);
++		return rested(summary);
++	}
++
++	/** A summary's value, the walk under way resting on what it rested on. */
++	private Object rested(Summary summary) {
++		if (summary.value() != ANY) {
++			this.closed |= summary.closed();
++			this.relied.addAll(summary.registries());
++		}
++		this.unsure |= summary.unsure() >= 0;
++		return summary.value();
++	}
++
++	/**
++	 * The static method of the program a call names, where the count of its arguments
++	 * picks it among the methods of the name its class declares and no class above may
++	 * hand one down: a call that could mean another method is not followed.
++	 * @param type the class the call's target names, or {@code null} for a call by a
++	 * simple name, the innermost class around declaring a method of the name
++	 */
++	private @Nullable Method callee(Call call, @Nullable JavaClass type, Where where) {
++		if (!call.typeArguments().isEmpty()) {
++			return null;
++		}
++		JavaClass owner = type;
++		for (JavaClass at = where.type(); owner == null && at != null; at = at.outer) {
++			if (at.declaration == null) {
++				return null;
++			}
++			if (declares(at, call.name())) {
++				owner = at;
++			}
++			else if (inherits(at, call.name(), new HashSet<>())) {
++				return null;
++			}
++		}
++		if (owner == null || owner.declaration == null || inherits(owner, call.name(), new HashSet<>())) {
++			return null;
++		}
++		int count = call.arguments().size();
++		Method fixed = null;
++		Method variable = null;
++		int fixedCount = 0;
++		int variableCount = 0;
++		for (Method method : owner.methods) {
++			if (!method.name.equals(call.name()) || method.isConstructor()) {
++				continue;
++			}
++			if (!method.varargs && method.parameters.size() == count) {
++				fixed = method;
++				fixedCount++;
++			}
++			else if (method.varargs && method.parameters.size() - 1 <= count) {
++				variable = method;
++				variableCount++;
++			}
++		}
++		Method found = fixedCount == 1 && variableCount == 0 ? fixed
++				: fixedCount == 0 && variableCount == 1 ? variable : null;
++		return found != null && found.isStatic && found.owner == owner && found.declaration != null
++				&& found.declaration.body() != null ? found : null;
++	}
++
++	private static boolean declares(JavaClass type, String name) {
++		for (Method method : type.methods) {
++			if (method.name.equals(name) && method.owner == type) {
++				return true;
++			}
++		}
++		return false;
++	}
++
++	/** Whether a class above may hand a class a method of a name. */
++	private static boolean inherits(JavaClass type, String name, Set<JavaClass> seen) {
++		if (OBJECT_METHODS.contains(name)) {
++			return true;
++		}
++		List<JavaClass> above = new ArrayList<>(type.interfaces);
++		if (type.superclass != null) {
++			above.add(type.superclass);
++		}
++		for (JavaClass up : above) {
++			if (up.name.equals("java.lang.Object") || !seen.add(up)) {
++				continue;
++			}
++			// a class with no source, of the library or nobody's: what it has is not told
++			if (up.declaration == null || declares(up, name) || inherits(up, name, seen)) {
++				return true;
++			}
++		}
++		return false;
++	}
++
++	/**
++	 * What a static method answers for the arguments known: the join of what its body
++	 * returns.
++	 */
++	private Summary returns(Method method, List<Object> arguments) {
++		List<Object> key = new ArrayList<>(arguments.size() + 1);
++		key.add(method);
++		key.addAll(arguments);
++		Summary known = this.calls.get(key);
++		if (known != null && (known.unsure() < 0 || known.unsure() == this.program.version())) {
++			return known;
++		}
++		JavaSyntax.Method written = Objects.requireNonNull(method.declaration);
++		List<Parameter> parameters = written.parameters();
++		if (this.depth >= DEPTH || (method.varargs ? arguments.size() < parameters.size() - 1
++				: arguments.size() != parameters.size())) {
++			return UNKNOWN;
++		}
++		// a call its own answer asks answers anything
++		this.calls.put(key, UNKNOWN);
++		Walk walk = new Walk();
++		for (int i = 0; i < parameters.size(); i++) {
++			walk.variables.put(parameters.get(i).name(),
++					method.varargs && i == parameters.size() - 1 ? ANY : arguments.get(i));
++		}
++		boolean savedClosed = this.closed;
++		Set<Field> savedRelied = this.relied;
++		boolean savedUnsure = this.unsure;
++		this.closed = false;
++		this.relied = new LinkedHashSet<>();
++		this.unsure = false;
++		this.depth++;
++		Object value;
++		try {
++			// a body that ends with no return is a void method's
++			value = block(Objects.requireNonNull(written.body()).statements(), new Where(method.owner, false), walk)
++					? ANY : walk.returned;
++		}
++		catch (RuntimeException ex) {
++			if (ex != UNFOLLOWED) {
++				throw ex;
++			}
++			value = ANY;
++		}
++		finally {
++			this.depth--;
++		}
++		Summary summary = new Summary(value, this.closed, Set.copyOf(this.relied),
++				this.unsure ? this.program.version() : -1);
++		this.closed = savedClosed;
++		this.relied = savedRelied;
++		this.unsure = savedUnsure;
++		this.calls.put(key, summary);
++		return summary;
++	}
++
++	/**
++	 * What a method of {@code String} answers of constants, as its documentation states
++	 * it: of ASCII texts only, whose elements every target counts alike.
++	 */
++	private static Object string(String text, String name, List<Object> arguments) {
++		if (!ascii(text)) {
++			return ANY;
++		}
++		Object first = arguments.isEmpty() ? null : arguments.get(0);
++		Object second = arguments.size() < 2 ? null : arguments.get(1);
++		if (first instanceof String other && !ascii(other)) {
++			return ANY;
++		}
++		int length = text.length();
++		switch (arguments.size()) {
++			case 0:
++				return name.equals("length") ? (Object) Integer.valueOf(length)
++						: name.equals("isEmpty") ? (Object) Boolean.valueOf(length == 0) : ANY;
++			case 1:
++				if (first instanceof String other) {
++					return switch (name) {
++						case "equals" -> text.equals(other);
++						case "startsWith" -> text.startsWith(other);
++						case "endsWith" -> text.endsWith(other);
++						case "contains" -> text.contains(other);
++						case "indexOf" -> text.indexOf(other);
++						case "lastIndexOf" -> text.lastIndexOf(other);
++						default -> ANY;
++					};
++				}
++				if (first instanceof Character sought) {
++					return name.equals("indexOf") ? (Object) Integer.valueOf(text.indexOf(sought))
++							: name.equals("lastIndexOf") ? (Object) Integer.valueOf(text.lastIndexOf(sought)) : ANY;
++				}
++				if (first instanceof Integer at) {
++					return name.equals("charAt")
++							? (at < 0 || at >= length ? NEVER : (Object) Character.valueOf(text.charAt(at)))
++							: name.equals("substring") ? (at < 0 || at > length ? NEVER : (Object) text.substring(at))
++									: ANY;
++				}
++				return name.equals("equals") && first == NULL ? (Object) Boolean.FALSE : ANY;
++			case 2:
++				if (first instanceof Character sought && second instanceof Integer from) {
++					return name.equals("indexOf") ? (Object) Integer.valueOf(text.indexOf(sought, from))
++							: name.equals("lastIndexOf") ? (Object) Integer.valueOf(text.lastIndexOf(sought, from))
++									: ANY;
++				}
++				if (first instanceof Integer from && second instanceof Integer to && name.equals("substring")) {
++					return from < 0 || to > length || from > to ? NEVER : (Object) text.substring(from, to);
++				}
++				return ANY;
++			default:
++				return ANY;
++		}
++	}
++
++	private static boolean ascii(String text) {
++		for (int i = 0; i < text.length(); i++) {
++			if (text.charAt(i) >= 0x80) {
++				return false;
++			}
++		}
++		return true;
++	}
++
++	/**
++	 * Whether no class object of the program can have a name: a binary name of plain
++	 * identifiers -- no {@code [} of an array, no primitive type's -- that nobody has a
++	 * class of, nor of any name it holds before a {@code $}: a member, a local or an
++	 * anonymous class and a lambda's are named after a class that is there, and a proxy
++	 * class's simple name starts with the {@code $}, which is not asked.
++	 */
++	private boolean nameless(String name) {
++		if (PRIMITIVES.contains(name)) {
++			return false;
++		}
++		boolean start = true;
++		for (int i = 0; i < name.length(); i++) {
++			char c = name.charAt(i);
++			if (c == '.') {
++				if (start) {
++					return false;
++				}
++				start = true;
++			}
++			else if (c == '$' && !start) {
++				if (!this.program.nobodyHas(name.substring(0, i))) {
++					return false;
++				}
++			}
++			else if (c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (!start && c >= '0' && c <= '9')) {
++				start = false;
++			}
++			else {
++				return false;
++			}
++		}
++		return !start && this.program.nobodyHas(name);
++	}
++
++	// ---- fields
++
++	/** What a read of a field gives. */
++	private Object read(Field field) {
++		if (!field.isStatic || !field.isFinal || field.declaration == null || field.accessor != null
++				|| field.form != null || field.owner.declaration == null) {
++			return ANY;
++		}
++		Summary known = this.fields.get(field);
++		if (known == null || (known.unsure() >= 0 && known.unsure() != this.program.version())) {
++			// a field its own value reads is anything
++			this.fields.put(field, UNKNOWN);
++			boolean savedClosed = this.closed;
++			Set<Field> savedRelied = this.relied;
++			boolean savedUnsure = this.unsure;
++			this.closed = false;
++			this.relied = new LinkedHashSet<>();
++			this.unsure = false;
++			this.depth++;
++			Object value;
++			try {
++				value = this.depth > DEPTH ? ANY : held(field);
++			}
++			catch (RuntimeException ex) {
++				if (ex != UNFOLLOWED) {
++					throw ex;
++				}
++				value = ANY;
++			}
++			finally {
++				this.depth--;
++			}
++			known = new Summary(value, this.closed, Set.copyOf(this.relied),
++					this.unsure ? this.program.version() : -1);
++			this.closed = savedClosed;
++			this.relied = savedRelied;
++			this.unsure = savedUnsure;
++			this.fields.put(field, known);
++		}
++		return rested(known);
++	}
++
++	/**
++	 * What a {@code static final} field holds wherever it is read: a constant variable's
++	 * constant (JLS 4.12.4), which every read is; of any other field the value its
++	 * initializer or its class's static block gives it where that is its type's default
++	 * -- {@code false}, {@code null} --, which it holds before it is assigned too.
++	 */
++	private Object held(Field field) {
++		Where where = new Where(field.owner, false);
++		Expression initializer = field.initializer;
++		boolean constant = field.type instanceof Primitive
++				|| (field.type instanceof ClassType text && text.declaration().name.equals("java.lang.String"));
++		if (initializer != null && constant && constantShape(initializer, where)) {
++			Object value = value(initializer, where, new Walk());
++			return value == NEVER ? ANY : value;
++		}
++		Object value = initializer != null ? value(initializer, where, new Walk()) : assigned(field, where);
++		return field.type == Primitive.BOOLEAN ? (Boolean.FALSE.equals(value) ? value : ANY)
++				: !(field.type instanceof Primitive) && value == NULL ? value : ANY;
++	}
++
++	/**
++	 * Whether an expression is a constant expression of the kinds followed: a literal, a
++	 * simple name of a constant variable, their concatenation.
++	 */
++	private boolean constantShape(Expression expression, Where where) {
++		return switch (expression) {
++			case BooleanLiteral literal -> true;
++			case StringLiteral literal -> true;
++			case CharLiteral literal -> true;
++			case IntLiteral literal -> !literal.isLong();
++			case Name name -> this.program.field(where.type(), name.identifier()) instanceof Field field
++					&& field.isStatic && field.isFinal && field.initializer != null
++					&& (field.type instanceof Primitive || (field.type instanceof ClassType text
++							&& text.declaration().name.equals("java.lang.String")))
++					&& shaped(field);
++			case Binary binary when binary.operator().equals("+") ->
++				constantShape(binary.left(), where) && constantShape(binary.right(), where);
++			default -> false;
++		};
++	}
++
++	private final Set<Field> shaping = new HashSet<>();
++
++	private boolean shaped(Field field) {
++		if (!this.shaping.add(field)) {
++			return false;
++		}
++		try {
++			return constantShape(Objects.requireNonNull(field.initializer), new Where(field.owner, false));
++		}
++		finally {
++			this.shaping.remove(field);
++		}
++	}
++
++	/**
++	 * What the static block of a field's class assigns the field: the block is walked
++	 * from its first statement, the fields it assigns followed as its locals are. A
++	 * statement that is not followed leaves every variable anything, and the field too
++	 * where it names it.
++	 */
++	private Object assigned(Field field, Where where) {
++		for (JavaSyntax.Initializer block : Objects.requireNonNull(field.owner.declaration).initializers()) {
++			if (!block.isStatic()) {
++				continue;
++			}
++			Walk walk = new Walk();
++			walk.assigning = field.owner;
++			Set<String> locals = new HashSet<>();
++			for (Statement statement : block.body().statements()) {
++				boolean goes;
++				try {
++					goes = run(statement, where, walk);
++				}
++				catch (RuntimeException ex) {
++					if (ex != UNFOLLOWED) {
++						throw ex;
++					}
++					if (mentions(statement, field.name)) {
++						return ANY;
++					}
++					walk.variables.replaceAll((name, value) -> ANY);
++					goes = true;
++				}
++				if (!goes) {
++					return ANY;
++				}
++				if (statement instanceof LocalVariable variable) {
++					variable.declarators().forEach(declarator -> locals.add(declarator.name()));
++				}
++				if (walk.variables.containsKey(field.name) && !locals.contains(field.name)) {
++					return Objects.requireNonNull(walk.variables.get(field.name));
++				}
++			}
++		}
++		return ANY;
++	}
++
++	/**
++	 * Whether a {@code private static final} field is a registry of classes by their
++	 * names: a map of the JDK's from {@code String} to {@code Class} made empty, which
++	 * its class's file only reads ({@code get}, {@code containsKey}) and fills by
++	 * {@code put(type.getName(), type)}. Every key of it is then the name of a class the
++	 * program has an object of, so it holds none under a name nobody has a class of
++	 * (Spring's {@code ClassUtils.commonClassCache}, which its {@code forName} asks
++	 * first). It is one only while reflection answers no field of its class
++	 * ({@link Settled#registries}).
++	 */
++	private boolean registry(Field field) {
++		Boolean known = this.registries.get(field);
++		if (known == null) {
++			known = registryShape(field);
++			this.registries.put(field, known);
++		}
++		return known;
++	}
++
++	private boolean registryShape(Field field) {
++		JavaSyntax.Field written = field.declaration;
++		if (!field.isStatic || !field.isFinal || !field.isPrivate || written == null
++				|| !(written.initializer() instanceof New made) || made.body() != null || made.outer() != null
++				|| !made.arguments().stream().allMatch(argument -> argument instanceof IntLiteral)
++				|| !(field.type instanceof ClassType map) || map.arguments().size() != 2
++				|| !(map.arguments().get(0) instanceof ClassType key)
++				|| !key.declaration().name.equals("java.lang.String")
++				|| !(map.arguments().get(1) instanceof ClassType held)
++				|| !held.declaration().name.equals("java.lang.Class")
++				|| !(map.declaration().name.equals("java.util.Map") || MAPS.contains(map.declaration().name))) {
++			return false;
++		}
++		TypeName type = made.type();
++		JavaClass built = type.name().indexOf('.') < 0 ? this.program.named(field.owner, type.name()) : null;
++		if (!(built != null ? MAPS.contains(built.name) : MAPS.contains(type.name())) || type.dimensions() != 0) {
++			return false;
++		}
++		JavaClass top = field.owner;
++		while (top.outer != null) {
++			top = top.outer;
++		}
++		if (top.declaration == null) {
++			return false;
++		}
++		Uses uses = new Uses(field.name, written);
++		uses.type(top.declaration);
++		return uses.kept;
++	}
++
++	/**
++	 * Whether a file uses a field as a registry of classes by their names is used
++	 * ({@link #registry}): the walk of everything that writes its name.
++	 */
++	private static final class Uses extends Scan {
++
++		private final String name;
++
++		private final JavaSyntax.Field field;
++
++		boolean kept = true;
++
++		Uses(String name, JavaSyntax.Field field) {
++			this.name = name;
++			this.field = field;
++		}
++
++		@Override
++		void named(String identifier, @Nullable Object declaration) {
++			// any other use hands the map out, and a declaration of the name hides it
++			this.kept &= !identifier.equals(this.name) || declaration == this.field;
++		}
++
++		@Override
++		void call(Call call) {
++			if (call.target() instanceof Name held && held.identifier().equals(this.name) && !call.onSuper()) {
++				List<Expression> arguments = call.arguments();
++				boolean reads = arguments.size() == 1 && (call.name().equals("get") || call.name().equals("containsKey"));
++				boolean fills = arguments.size() == 2 && call.name().equals("put")
++						&& arguments.get(0) instanceof Call named && named.name().equals("getName")
++						&& named.arguments().isEmpty() && !named.onSuper() && named.target() instanceof Name type
++						&& arguments.get(1) instanceof Name value && value.identifier().equals(type.identifier())
++						&& !type.identifier().equals(this.name);
++				this.kept &= reads || fills;
++				arguments.forEach(this::expression);
++				return;
++			}
++			super.call(call);
++		}
++
++	}
++
++	/** Whether a statement writes a simple name anywhere. */
++	private static boolean mentions(Statement statement, String name) {
++		boolean[] found = { false };
++		new Scan() {
++			@Override
++			void named(String identifier, @Nullable Object declaration) {
++				found[0] |= identifier.equals(name);
++			}
++		}.statement(statement);
++		return found[0];
++	}
++
++	/**
++	 * A walk of everything a piece of source writes: each simple name read, written,
++	 * selected or declared is told, each call may be taken apart.
++	 */
++	private abstract static class Scan {
++
++		/**
++		 * A simple name: one read or written, a member selected of anything, or a
++		 * declaration of the name.
++		 * @param declaration the field declaring it, or {@code null}
++		 */
++		abstract void named(String identifier, @Nullable Object declaration);
++
++		void call(Call call) {
++			expression(call.target());
++			call.arguments().forEach(this::expression);
++		}
++
++		void type(ClassDeclaration declaration) {
++			declaration.components().forEach(component -> named(component.name(), null));
++			declaration.constants().forEach(constant -> {
++				named(constant.name(), null);
++				constant.arguments().forEach(this::expression);
++				if (constant.body() != null) {
++					type(constant.body());
++				}
++			});
++			declaration.fields().forEach(field -> {
++				named(field.name(), field);
++				expression(field.initializer());
++			});
++			declaration.methods().forEach(method -> {
++				method.parameters().forEach(parameter -> named(parameter.name(), null));
++				statement(method.body());
++			});
++			declaration.initializers().forEach(initializer -> statement(initializer.body()));
++			declaration.nested().forEach(this::type);
++		}
++
++		void expression(@Nullable Expression expression) {
++			switch (expression) {
++				case null -> {
++				}
++				case BooleanLiteral literal -> {
++				}
++				case StringLiteral literal -> {
++				}
++				case NullLiteral literal -> {
++				}
++				case CharLiteral literal -> {
++				}
++				case IntLiteral literal -> {
++				}
++				case DoubleLiteral literal -> {
++				}
++				case ClassLiteral literal -> {
++				}
++				case JavaSyntax.This self -> {
++				}
++				case JavaSyntax.Lowered lowered -> {
++				}
++				case JavaSyntax.Super above -> expression(above.qualifier());
++				case JavaSyntax.QualifiedThis outer -> expression(outer.qualifier());
++				case JavaSyntax.Echo echo -> expression(echo.value());
++				case Name name -> named(name.identifier(), null);
++				case Select select -> {
++					named(select.name(), null);
++					expression(select.target());
++				}
++				case Call call -> call(call);
++				case MethodReference reference -> expression(reference.target());
++				case JavaSyntax.ConstructorCall call -> {
++					expression(call.outer());
++					call.arguments().forEach(this::expression);
++				}
++				case New made -> {
++					expression(made.outer());
++					made.arguments().forEach(this::expression);
++					if (made.body() != null) {
++						type(made.body());
++					}
++				}
++				case NewArray made -> {
++					made.lengths().forEach(this::expression);
++					expression(made.initializer());
++				}
++				case JavaSyntax.ArrayInitializer initializer -> initializer.elements().forEach(this::expression);
++				case Index index -> {
++					expression(index.array());
++					expression(index.index());
++				}
++				case Unary unary -> expression(unary.operand());
++				case Binary binary -> {
++					expression(binary.left());
++					expression(binary.right());
++				}
++				case Assign assign -> {
++					expression(assign.target());
++					expression(assign.value());
++				}
++				case Conditional conditional -> {
++					expression(conditional.condition());
++					expression(conditional.whenTrue());
++					expression(conditional.whenFalse());
++				}
++				case Cast cast -> expression(cast.operand());
++				case InstanceOf test -> {
++					expression(test.operand());
++					pattern(test.pattern());
++				}
++				case JavaSyntax.Switch choice -> choice(choice);
++				case Lambda lambda -> {
++					lambda.parameters().forEach(parameter -> named(parameter.name(), null));
++					expression(lambda.expression());
++					statement(lambda.block());
++				}
++			}
++		}
++
++		private void pattern(JavaSyntax.@Nullable Pattern pattern) {
++			switch (pattern) {
++				case null -> {
++				}
++				case JavaSyntax.TypePattern bound -> named(bound.name(), null);
++				case JavaSyntax.RecordPattern record -> record.components().forEach(this::pattern);
++			}
++		}
++
++		private void choice(JavaSyntax.Switch choice) {
++			expression(choice.selector());
++			for (JavaSyntax.SwitchCase arm : choice.cases()) {
++				arm.constants().forEach(this::expression);
++				arm.patterns().forEach(this::pattern);
++				expression(arm.guard());
++				arm.body().forEach(this::statement);
++				expression(arm.value());
++			}
++		}
++
++		void statement(@Nullable Statement statement) {
++			switch (statement) {
++				case null -> {
++				}
++				case LocalVariable variable -> variable.declarators().forEach(declarator -> {
++					named(declarator.name(), null);
++					expression(declarator.initializer());
++				});
++				case JavaSyntax.LocalClass local -> type(local.declaration());
++				case JavaSyntax.Labeled labeled -> statement(labeled.body());
++				case JavaSyntax.Yield yielded -> expression(yielded.value());
++				case ExpressionStatement written -> expression(written.expression());
++				case If branch -> {
++					expression(branch.condition());
++					statement(branch.then());
++					statement(branch.otherwise());
++				}
++				case JavaSyntax.While loop -> {
++					expression(loop.condition());
++					statement(loop.body());
++				}
++				case JavaSyntax.DoWhile loop -> {
++					statement(loop.body());
++					expression(loop.condition());
++				}
++				case JavaSyntax.For loop -> {
++					loop.initializers().forEach(this::statement);
++					expression(loop.condition());
++					loop.updates().forEach(this::expression);
++					statement(loop.body());
++				}
++				case JavaSyntax.ForEach loop -> {
++					named(loop.name(), null);
++					expression(loop.iterable());
++					statement(loop.body());
++				}
++				case Return answer -> expression(answer.value());
++				case JavaSyntax.Break exit -> {
++				}
++				case JavaSyntax.Continue again -> {
++				}
++				case Block block -> block.statements().forEach(this::statement);
++				case Throw thrown -> expression(thrown.value());
++				case JavaSyntax.Close close -> {
++					named(close.resource(), null);
++					named(close.primary(), null);
++				}
++				case Try attempt -> {
++					statement(attempt.body());
++					for (Catch handler : attempt.catches()) {
++						named(handler.name(), null);
++						statement(handler.body());
++					}
++					statement(attempt.finallyBlock());
++				}
++				case JavaSyntax.Synchronized locked -> {
++					expression(locked.lock());
++					statement(locked.body());
++				}
++				case JavaSyntax.Empty empty -> {
++				}
++				case JavaSyntax.Assert asserted -> {
++					expression(asserted.condition());
++					expression(asserted.detail());
++				}
++				case JavaSyntax.Switch choice -> choice(choice);
++			}
++		}
++
++	}
++
++	// ---- statements
++
++	/**
++	 * Walks a statement.
++	 * @return whether the code after it may run
++	 */
++	private boolean run(Statement statement, Where where, Walk walk) {
++		switch (statement) {
++			case LocalVariable variable: {
++				for (Declarator declarator : variable.declarators()) {
++					Object value = declarator.initializer() == null ? ANY
++							: value(declarator.initializer(), where, walk);
++					if (value == NEVER) {
++						return false;
++					}
++					declare(walk, declarator.name(), value);
++				}
++				return true;
++			}
++			case ExpressionStatement written:
++				return value(written.expression(), where, walk) != NEVER;
++			case If branch: {
++				Object test = value(branch.condition(), where, walk);
++				if (test == NEVER) {
++					return false;
++				}
++				if (test instanceof Boolean truth) {
++					Statement taken = truth ? branch.then() : branch.otherwise();
++					return taken == null || run(taken, where, walk);
++				}
++				Map<String, Object> before = walk.variables;
++				walk.variables = new HashMap<>(before);
++				Map<String, Object> then = run(branch.then(), where, walk) ? walk.variables : null;
++				walk.variables = new HashMap<>(before);
++				Map<String, Object> otherwise = branch.otherwise() == null || run(branch.otherwise(), where, walk)
++						? walk.variables : null;
++				Map<String, Object> after = join(then, otherwise);
++				walk.variables = after == null ? before : after;
++				return after != null;
++			}
++			case Block block:
++				return block(block.statements(), where, walk);
++			case Return answer: {
++				Object value = answer.value() == null ? ANY : value(answer.value(), where, walk);
++				walk.returned = joined(walk.returned, value);
++				return false;
++			}
++			case Throw thrown:
++				value(thrown.value(), where, walk);
++				return false;
++			case Try attempt: {
++				if (attempt.finallyBlock() != null) {
++					throw UNFOLLOWED;
++				}
++				Map<String, Object> sink = new HashMap<>(walk.variables);
++				walk.sinks.add(sink);
++				boolean done;
++				try {
++					done = block(attempt.body().statements(), where, walk);
++				}
++				finally {
++					walk.sinks.remove(walk.sinks.size() - 1);
++				}
++				Map<String, Object> after = done ? walk.variables : null;
++				for (Catch handler : attempt.catches()) {
++					// the handler starts from any state its body passed through
++					walk.variables = new HashMap<>(sink);
++					List<Statement> body = new ArrayList<>(handler.body().statements());
++					boolean handled = block(body, where, walk, handler.name());
++					if (handled) {
++						after = join(after, walk.variables);
++					}
++				}
++				if (after == null) {
++					walk.variables = sink;
++					return false;
++				}
++				walk.variables = after;
++				return true;
++			}
++			case JavaSyntax.Empty empty:
++				return true;
++			case JavaSyntax.Assert asserted:
++				// assertions are disabled: neither expression is evaluated
++				return true;
++			default:
++				throw UNFOLLOWED;
++		}
++	}
++
++	private boolean block(List<Statement> statements, Where where, Walk walk) {
++		return block(statements, where, walk, null);
++	}
++
++	/**
++	 * Walks the statements of a block, the names it declares gone where it ends.
++	 * @param caught the parameter a handler's block starts with, or {@code null}
++	 */
++	private boolean block(List<Statement> statements, Where where, Walk walk, @Nullable String caught) {
++		walk.scopes.push(new HashMap<>());
++		try {
++			if (caught != null) {
++				declare(walk, caught, ANY);
++			}
++			for (Statement statement : statements) {
++				if (!run(statement, where, walk)) {
++					return false;
++				}
++			}
++			return true;
++		}
++		finally {
++			Map<String, Object> declared = walk.scopes.pop();
++			Map<String, Object> variables = walk.variables;
++			declared.forEach((name, hidden) -> {
++				if (hidden == ABSENT) {
++					variables.remove(name);
++				}
++				else {
++					variables.put(name, hidden);
++				}
++			});
++		}
++	}
++
++	private static void declare(Walk walk, String name, Object value) {
++		Map<String, Object> scope = Objects.requireNonNull(walk.scopes.peek());
++		if (!scope.containsKey(name)) {
++			scope.put(name, walk.variables.containsKey(name) ? Objects.requireNonNull(walk.variables.get(name))
++					: ABSENT);
++		}
++		set(walk, name, value);
++	}
++
++	/**
++	 * Gives a variable a value, which every {@code try} around may leave with it.
++	 */
++	private static void set(Walk walk, String name, Object value) {
++		walk.variables.put(name, value);
++		for (Map<String, Object> sink : walk.sinks) {
++			if (sink.containsKey(name)) {
++				sink.put(name, joined(Objects.requireNonNull(sink.get(name)), value));
++			}
++		}
++	}
++
++	/** The one value two paths give, or anything. */
++	private static Object joined(Object a, Object b) {
++		return a == NEVER ? b : b == NEVER || a.equals(b) ? a : ANY;
++	}
++
++	/**
++	 * The variables after two paths meet, {@code null} for a path that does not arrive.
++	 */
++	private static @Nullable Map<String, Object> join(@Nullable Map<String, Object> a,
++			@Nullable Map<String, Object> b) {
++		if (a == null || b == null) {
++			return a == null ? b : a;
++		}
++		Map<String, Object> joined = new HashMap<>();
++		a.forEach((name, value) -> {
++			Object other = b.get(name);
++			if (other != null) {
++				joined.put(name, value.equals(other) ? value : ANY);
++			}
++		});
++		return joined;
++	}
++
++}

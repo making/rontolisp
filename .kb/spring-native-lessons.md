@@ -18,6 +18,8 @@ Spring sources (Apache-2.0). No GraalVM or JDK source is read
 | the application and its tests run in AOT mode on the JVM before the slow native compile | the fast check before a wasm compile: AOT mode on a JDK and the interpreter |
 | the build tool runs AOT (`spring-boot:process-aot`) as one step of `package` | `mvn package`: `process-aot` at `prepare-package`, then `wasm`; for a Spring Boot application Spring Boot's own goal, whose sources `wasm` reads (`ProcessAotMojo.generated`, 2026-12-13), and a Worker from a second `wasm` execution writing `target/worker/`, which the Worker directory's `wrangler.jsonc` names as `main` (`spring-boot-webmvc`, `rest-controller`, `hello-mvcfn`'s `spring` profile; no `build.sh`, "The Workers from `mvn package`" below) |
 | `NativeDetector` (`org.graalvm.nativeimage.imagecode`): in an image AOT is on, no type proxy, no class generated where it runs | answered `runtime` by a constant key (2026-12-12, [java-frontend.md](java-frontend.md), "The native image's property") |
+| `PreComputeFieldFeature`: every `org.springframework..*Present` `static final boolean` computed where the image is built | measured, not kept (2026-12-18, [java-frontend.md](java-frontend.md), "A condition the classes the program has decide"): the start-up fold drops those branches of a closed Worker already; the rest needs the initializers proved to do nothing else |
+| binding hints (`ControllerMappingReflectiveProcessor`, `BindingReflectionHintsRegistrar`) | read as written: 120 KB of `WebMvcApplication`'s Worker, 87 KB of it a `ResponseEntity` return type's own properties, which Spring registers in a `@RestController` ([java-frontend.md](java-frontend.md), "Binding hints of Spring's AOT output") |
 
 Where wasm differs from a native image -- no thread unless asked, a Worker serving one
 request at a time, no file system on a Worker, the module's size and its gzip limit, the
@@ -31,7 +33,11 @@ compile's time on the served corpus -- the difference is recorded in the topic's
   run by a plugin goal of their own on a JDK at `prepare-package`: 131 lines of JSON became 178 of
   Java and 4 of `aot.factories`, the poms +121 lines, the Worker scripts a Maven step, the plugin
   ~300 lines and the test harness ~170; the one gain, class names javac checks, takes no entry
-  away. No entry at all is o27's Left 2 (the names evaluated where the program is compiled).
+  away. **No evaluation takes one away either** (measured 2026-12-18): an entry says what a
+  run decided (which `Log` implementation made one, which strategies the context lacks), so
+  a sound evaluation of the constants finds every candidate and the module grows
+  ([java-frontend.md](java-frontend.md), "A computed name's classes evaluated where the
+  program is compiled").
 - **A registrar where `process-aot` runs**: `examples/java/spring-boot-runtime-hints`
   (`@ImportRuntimeHints` on its controller; Spring Boot's `process-aot` writes the hints into
   `target/classes/META-INF/native-image/<groupId>/<artifactId>/`, which `wasm` reads first). The
