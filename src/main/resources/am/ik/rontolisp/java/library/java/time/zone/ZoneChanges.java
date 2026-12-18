@@ -33,6 +33,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import rontolisp.internal.ZoneText;
 
 final class ZoneChanges extends ZoneRules {
 
@@ -155,6 +156,9 @@ final class ZoneChanges extends ZoneRules {
             }
         }
         String table = table0();
+        if (ZoneText.rulesPacked()) {
+            table = ZoneText.rules(table);
+        }
         String name = written(table, id);
         int at = table.indexOf(' ') + 1;
         while (at < table.length()) {
@@ -196,6 +200,9 @@ final class ZoneChanges extends ZoneRules {
         String[] names = held;
         if (names == null) {
             String table = table0();
+            if (ZoneText.rulesPacked()) {
+                table = ZoneText.rules(table);
+            }
             int head = table.indexOf(' ');
             int areas = 0;
             for (int at = 0; at < head; at = table.indexOf(',', at) + 1) {

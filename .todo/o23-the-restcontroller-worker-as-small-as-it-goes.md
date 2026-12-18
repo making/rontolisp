@@ -184,6 +184,30 @@ recorded in `.kb`:
    request), or splitting the regex engine's unused paths; measure again after o06's changes.
 6. Measure again and go on with what is largest.
 
+Round 5 (2026-12-18): lever 1(b) done, tables carried packed. A reactor module (`--no-wasi`,
+whose data segments `WasmDataPack` leaves as written) carries a zone table packed where it
+saves over 2,048 B (`ZoneTables.pack`: LZ77 sequences as `WasmDataPack`'s, bits seven to a
+char, the byte count in three chars ahead; `rontolisp.internal.ZoneText.decode` reads it,
+1,223 B of wasm); `ZoneText.rulesPacked()`/`writtenPacked()`/`readPacked()` are answered
+questions so a smaller table stays text. All regions raw: written 53,901 -> 20,434, read
+26,831 -> 11,605, rules 46,660 -> 29,616 (127,392 -> 61,655). Workers raw / gzip -9:
+rest-controller `Application` 2,922,950 / 1,052,055 -> 2,858,746 / 1,063,573;
+hello-mvcfn-spring 2,411,015 / 873,358 -> 2,346,614 / 886,595; rest-controller
+`WebMvcApplication` 2,387,663 / 842,994 -> 2,337,748 / 852,187; mvcfn-spring 2,514,643 /
+910,186 -> 2,450,196 / 923,544; spring-proxies 4,619,974 / 1,130,879 -> 4,570,059 /
+1,140,852; hello-lite and spring-di's four kinds the same bytes (not packed: spring-di's
+Preview 1 data would grow 6,348 B raw); 31 Java examples at default and size the same
+bytes; size-report's 39 rows the same raw elsewhere. Gzip grows 1-2% on packed Workers
+(the packed bytes compress little); raw is the Todo's target. 1(a)/(c): `Step.ZoneText.print`/
+`read` are reached (HttpHeaders' `zzz` patterns) so the names tables stay; the dynamic
+callers (`ZoneIdEditor.setAsText`, `TimeZone.getDefault`, `TimeZoneEditor.setAsText`) are
+statically reached so `everyRegion` stays. Tests: JavaZoneRulesTest, JavaSpecE2eTest,
+FetchSpecE2eTest#javaHttpServer (profiles=spring). Remaining: lever 2
+(`Annotation.annotationType()%v`, 8,782 B / 267 arms, not attempted); lever 3
+(`HttpHeaders.<clinit>%run`, `java.util.Conversions.Accessor` `%t`, `MessageFormat.format`,
+not attempted); spring-boot-webmvc Worker not measured this round (needs snapshot install
+and two 8-minute package builds).
+
 `.todo/o06`'s, reported and not made here (2026-12-12): a `%class-object` call with a
 constant class id, a global's read instead (some 14 KB); the dispatchers' `br_table` arms
 that repeat (262 arms, 4.8 KB). 2026-12-11: Spring's `asm` 100,834 B (508

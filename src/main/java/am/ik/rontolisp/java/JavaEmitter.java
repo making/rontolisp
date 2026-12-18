@@ -259,6 +259,12 @@ interface JavaEmitter {
 		LispVal zoneNames(boolean read);
 
 		/**
+		 * Whether the zone table named ({@code rules}, {@code written}, {@code read}) is
+		 * packed where that is smaller ({@code ZoneTables}).
+		 */
+		boolean packsZone(String table);
+
+		/**
 		 * Whether the program can hold a {@code TemporalAccessor} of a class outside
 		 * {@code java.time} itself: a formatter's result, a class of its own.
 		 */
