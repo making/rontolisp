@@ -959,7 +959,10 @@ budget's unit.
   | `spring-boot-webmvc` | 7,083,991 / 2,443,156, 177.0 M | 7,083,971 / 2,443,024, 175.7 M | 7,083,950 / 2,442,871, 192.3 M |
 
   The eight other Java Workers and `spring-di` the same bytes. **The overflow walk costs Boot
-  16.6 M joins: 7.7 M of its budget left.** Pinned:
+  16.6 M joins: 7.7 M of its budget left.** Deployed so by `mvn package` on integration
+  a055ae150 (2026-12-18, wrangler 4.173.1): `hello-mvcfn-spring` 2,414,250 / 875,351 (2,363.40
+  KiB, gzip 868.44), `rest-controller` 2,926,424 / 1,053,277 (2,863.58, gzip 1,044.60); `/`
+  200 and `/nope` 404 from the public addresses. Pinned:
   `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`unsupplied` for this one,
   `Hidden.secret()` for the overflow walk), each failing without its lever.
 - **The bound needs more than step 2** (2026-12-18, the overflow walk, the hello world): step

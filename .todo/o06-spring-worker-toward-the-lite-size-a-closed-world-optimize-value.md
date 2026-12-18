@@ -59,7 +59,9 @@ Workers (`mvn package`, o30): 2,671,625 and 3,192,852.
 **Measured 2026-12-18** (the CLI's Worker build, Boot by its pom; with the objects of lambdas
 of one place as one and the overflow walk, `.kb/startup-image.md`): `hello-mvcfn-spring`
 2,414,250 / 875,351 (12,849 of 16,012 reached), `rest-controller` 2,926,424 / 1,053,277,
-`mvcfn` 2,517,536 / 911,566, `spring-boot-webmvc` 7,083,950 / 2,442,871. **Boot's fold is
+`mvcfn` 2,517,536 / 911,566, `spring-boot-webmvc` 7,083,950 / 2,442,871; deployed by `mvn
+package` on integration a055ae150 (with o40's own-lined declared classes): the hello world and
+`rest-controller` those bytes, `spring-boot-webmvc` 7,080,330 / 2,442,346. **Boot's fold is
 192.3 M joins of its 200 M budget**: a lever that adds joins there needs one that removes them
 (the budget is not raised: `.todo/o26-the-spring-workers-closed-compile-in-half-the-served-corpus-limit.md`).
 
