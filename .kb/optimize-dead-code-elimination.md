@@ -705,6 +705,29 @@ example): before user 956.34 + sys 41.00 = 997.34 s CPU, wall 5:15.78; after use
 it compiles the started and left programs on two threads and each packs its own module, 0.2-0.5 s
 each. The package wall difference was contention; CPU work did not grow.
 
+**The data pack's match search (2026-12-18)** -- `WasmDataPack.compress` and
+`WasmHuffmanDataPack.compress` try the greedy search over 32 chain places and a lazy
+search over 256 (a literal where the next byte starts a match more than one byte longer)
+and keep the smaller stream (greedy on a tie); the wire format and the decoder are
+unchanged, so the decoder's instructions are the same. Raw / `gzip -9 -n`, before -> after:
+rest-controller `Application` 2,229,512 / 1,089,081 -> 2,211,181 / 1,078,115, its start-up
+left 2,467,815 / 1,159,548 -> 2,449,153 / 1,147,526, `WebMvcApplication` 1,867,840 / 873,396 ->
+1,853,338 / 864,947, hello-mvcfn-spring 1,842,514 / 909,958 -> 1,826,851 / 899,752 (size
+5,154,882 / 1,731,328 -> 5,145,925 / 1,722,800), hello-mvcfn lite 266,022 / 116,933 ->
+263,877 / 116,694, mvcfn-spring 1,929,708 / 946,648 -> 1,913,781 / 938,403, spring-proxies
+2,164,734 / 1,101,337 -> 2,128,789 / 1,082,018, spring-di 3,624,015 / 1,064,266 -> 3,609,810
+/ 1,055,480, its size 1,711,775 / 819,941 -> 1,704,743 / 813,554, component 3,636,346 /
+1,070,306 -> 3,622,168 / 1,061,355, size component 1,722,968 / 826,207 -> 1,715,973 / 820,038;
+spring-boot-webmvc Worker (`mvn package`) 5,252,178 / 2,513,986 -> 5,207,828 / 2,488,538.
+Java examples 31 default: 9 smaller /
+22 same / 0 larger (raw -30,041, gzip -11,130); at size: 8 smaller / 23 same / 0 larger (raw
+-8,067, gzip -6,210). `size-report` 39 rows: 15 smaller / 24 same / 0 larger (raw -54,115,
+gzip -26,276). The compressor runs the search twice (greedy and lazy), compile time only.
+Pins: `WasmDataPackTest` (both compressors on a match a byte later, and the Huffman round
+trip), `WasmTreeShakerCorpusTest`. Left out: a variable-length distance (LEB128 distances
+would shrink the LZ4 image by 11,459 B on `Application`, 8,298 B on hello-mvcfn-spring)
+changes the decoder and adds start-up instructions.
+
 **Static-Huffman LZ77 with a table-driven decoder (`--optimize=size`, 2026-12-18)** --
 The shared segment reading, span choice and renumbering live in `am.ik.wasm.DataPackSegments`
 (one-way `WasmDataPack` -> `WasmHuffmanDataPack`, `PackageCycleTest`).
@@ -712,8 +735,9 @@ The shared segment reading, span choice and renumbering live in `am.ik.wasm.Data
 `OptimizeLevel.SIZE`; `closed` and the default level call `pack(module)` and keep LZ4) builds
 both the LZ4 module and the `WasmHuffmanDataPack` one and returns the smaller raw module
 (LZ4 on a tie): the Huffman decoder is about 1 KB larger (1,288 B against 297 B in the test
-module; 1,293 against 300 on spring-boot-webmvc), so a small module keeps LZ4. Format: greedy
-LZ77 (window 65535, chain 32, match length capped 258), canonical static Huffman codes per
+module; 1,293 against 300 on spring-boot-webmvc), so a small module keeps LZ4. Format: the
+smaller of greedy and lazy LZ77 (window 65535, chain 32 / 256, match length capped 258),
+canonical static Huffman codes per
 module (286 literal/length and 31 distance symbols, bases and extra bits from RFC 1951
 section 3.2.5 with a 31st distance code for 32,769..65,536; section 3.2.2 canonical codes,
 MSB-first, extra bits LSB-first), code lengths capped at 15 bits by halving frequencies
