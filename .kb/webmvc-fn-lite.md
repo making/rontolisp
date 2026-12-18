@@ -275,6 +275,11 @@ implementor reads it, `URI.toASCIIString`.
 - **What only the entry names is no kept code's** (2026-12-18, [startup-image.md](startup-image.md),
   the same name): the Worker module 2,343,678 / 886,559 -> 2,330,853 / 880,849; the first
   request 0.49-0.56 -> 0.50-0.56 s process CPU (as above).
+- **The tables' lines read where the program is compiled** (2026-12-18,
+  [startup-image.md](startup-image.md), "A call of constants of the run time's table readers
+  is evaluated"; the Worker's data packed): the Worker module 1,829,440 / 902,595 ->
+  1,828,875 / 902,159, the fold 88.2 -> 66.2 M joins; the first request 0.40-0.48 -> 0.39-0.48
+  s process CPU (five each, in turn).
 - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `hello-mvcfn-spring` and `mvcfn-spring`
   (the corpus's two programs under their pom's `spring` profile), run only where
   `-Drontolisp.fetch-spec.profiles=spring`: each leg compiles Spring, too dear for CI.

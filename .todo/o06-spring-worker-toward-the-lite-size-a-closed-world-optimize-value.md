@@ -92,6 +92,13 @@ served corpus's three programs passing there (208 tests), `hello-mvcfn-spring` 1
 2,479.39); `/` 200 and `/nope` 404 from each public address, the Boot Worker's README
 requests as written.
 
+**Measured 2026-12-18, round 9** (the tables' lines read where the program is compiled and the
+walks keyed by immediates, `.kb/startup-image.md`; the CLI's Worker build, Boot by its pom):
+`hello-mvcfn-spring` 1,829,440 / 902,595 -> 1,828,875 / 902,159 (the fold 88.2 -> 66.2 M
+joins), `rest-controller` 2,218,271 / 1,080,863 -> 2,217,440 / 1,080,544 (109.7 -> 64.1 M),
+`mvcfn` 1,918,694 / 940,265 -> 1,917,805 / 940,189 (70.4 -> 69.5 M), `spring-boot-webmvc`
+5,245,570 / 2,514,611 -> 5,239,365 / 2,512,071 (146.8 -> 140.3 M).
+
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
 1. **The fold's reach** (re-measured 2026-12-15, `.kb/startup-image.md`, "The fold": the
@@ -170,6 +177,17 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         the fresh `this` its maker made) so that `use(String)`'s `parseInt` is, then
         `ResourceTable`'s search split so that the part answering where a name is writes no
         array (the `props` half, unmeasured), each lever measured against `mvcfn`'s limit.
+        **Round 9 (2026-12-18)**: the readers of the tables' lines are evaluated where the
+        program is compiled and a function's walks are told apart by the immediates a `case`
+        compares (`.kb/startup-image.md`, the two bullets after "A function comparing a
+        parameter with a literal"; kept): all held 5,182 -> 5,059, `%jdk-methods` alone 6,724
+        -> 6,635, `%class-constructor%placed%make` alone 5,241 -> 5,145, the two together
+        12,528 -> 12,513 (94.9 -> 63.4 M joins): the same flood. What is left of it: the use
+        numbers come out of `split` and `parseInt` in `Method.jdkAll` / `Constructor.jdkAll`,
+        whose loop joins the words of every entry (40 texts for Object's 8, past a value's
+        8), so only an evaluation of the whole call would tell them, and its answer is a
+        structure (a `Method`, its `Found`, a closure over the use) the walk cannot take as an
+        answer yet; and the members asked of `any java.lang.Class` are any line.
      3. `AttributeMethods.canLoad`, `AggregatesCollector.doWithAnnotations` and
         `MergedAnnotationFinder.process`: **stopped 2026-12-18** (the other entries held) by
         the containers past a function's walks walked apart, landed with the objects of
@@ -221,14 +239,27 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         `Object.class.getDeclaredMethod(name)` answers any `Method`: a JDK class not reflected
         is looked up in `%jdk-named-methods`' text (`Method.jdkNamed`), whose `Method` calls
         through `%jdk-methods` by a use number read off that text. **Step 2's root**: a JDK
-        class's reflection read off texts; take the two together. Leads, none measured: the
-        evaluation of `evaluated-calls.diff` taken up for `Method.jdkNamed` and
-        `Constructor.linedAll` (their arguments are heap objects -- a class object,
-        `%jdk-types` -- which the evaluation took none of, and the answer a `Method` made at
-        the call with its fields); `%class-method%placed` arms for a JDK class a program asks
-        by a constant name (`Object.class.getDeclaredMethod("toString")`), which each program
-        with a proxy class would carry before any flood stops; `Proxy.OfObject` found where
-        the start-up runs (the hello world makes no proxy as it starts).
+        class's reflection read off texts; take the two together. **Round 9 (2026-12-18),
+        the three leads measured** (the hello world, `OrderComparator.compare` opened, the
+        other 26 held): `Proxy.OfObject` initialized at the start-up's end (a probe) 11,088 ->
+        11,086, no flood stopped; the evaluation of the tables' readers with the walks keyed by
+        immediates (kept, step 2 above) 11,072, and every `getDeclaredMethod` of a JDK class
+        answers `{nil, new Method}`: the union was `(%class-members o 4)` sharing its walk with
+        `(%class-members o 0)`, not the text (`.kb/startup-image.md`, "Why the `Method` a
+        proxy's `toString` hands is any", re-diagnosed); `%class-method%placed` arms for a JDK
+        class asked by a constant name, not built: the union they would remove is gone.
+        **What floods now**: `main` is walked for a new `HelloMvcfn`, made by the reflective
+        constructor of `any Constructor` (`BeanUtils.instantiateClass`,
+        `ReflectUtils.newInstance`, `ReflectiveConstructorExecutor.execute`,
+        `CollectionFactory.create*`) and handed out in SpEL's `TypedValue.<init>(Object)`,
+        through `Method.invoked` of a handed-out `Method` (the class handed out whole where
+        `ConcurrentReferenceHashMap$1.execute` widens past what a value keeps) from
+        `ObjectFactoryDelegatingInvocationHandler.invoke`'s default arm, whose handler is on
+        every proxy class (`resolveAutowiringValue`'s `newProxyInstance` of `any Class`). Next,
+        measure first: which of the three cuts stops it with the others left (the
+        `HelloMvcfn` constructor's `Constructor` made for `any Class`; `proxy0` of an array of
+        `any Class` arming every proxy class; `Method` whole), each with `.fold.held` and
+        `.fold.why-handed`.
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the
      same request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`). These
