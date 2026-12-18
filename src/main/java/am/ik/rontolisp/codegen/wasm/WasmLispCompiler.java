@@ -14981,6 +14981,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		@Nullable AsyncResume asyncResume;
 
 		/**
+		 * The levels of the chains over integer keys {@link WasmKeyDispatchCompiler}
+		 * weighed below their head, by identity: a level is never weighed again as the
+		 * head of the rest of its chain.
+		 */
+		final Set<LispVal> keyChainsWeighed = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+		/**
 		 * Transient marker that the NEXT {@code compileExpr} call compiles a spine child
 		 * (empty operand stack, so an await there may suspend). Set by the async-aware
 		 * form compilers, consumed at {@code compileExpr} entry.

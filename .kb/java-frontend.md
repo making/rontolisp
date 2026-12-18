@@ -2582,8 +2582,8 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   36,075,976 -> 35,427,936; the start-ups the same within noise (median of 7, in turn);
   the other 33 wasm outputs of the Java examples byte-identical. java-spec's corpus and
   its reflection cases with `TEXT_TABLE` 1 pass on the four backends. What a
-  `%class-constructor%placed%make` arm costs is its test (14 B); a `br_table` by the place
-  is `.todo/n53`'s lever.
+  `%class-constructor%placed%make` arm costs is its test (14 B) as a chain; its arms test
+  the place, a `br_table`'s range where dense ("Left on the Spring Boot Worker", below).
   The short package and top-level (2026-12-09): a nested class wrote its package twice;
   the Spring Worker 5,319,809 / 1,534,754 -> 5,281,561 / 1,532,801 (the text 46,350 ->
   some 8,000 characters), `examples/java/spring-di` Preview 1 -1,080 / -1,025, its jar -769;
@@ -2743,14 +2743,29 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   every table dispatched and every class's `getClass()` by tag passes on the four
   backends. Left, by body: `%class-annotation`'s 210 arms (9.3 KB, a test of the kind and
   of the type asked each), `%class-constructor%placed%make`'s 503 (11.8 KB, a body a
-  class): tests a backend's `br_table` by the place would cut, not a text.
-- **Left on the Spring Boot Worker** (2026-12-14): 6,272 kind tests as `or` chains of `if`s,
-  some 15 B each (94 KB), 4,821 of them in `%class-generic%placed%2`; and a table compiles
-  whole at its first call ([[startup-image]], "The first request"). Counted again 2026-12-16
-  off the IR of the 7,190,915 tree: 7,500 kind tests in the tables' functions, some 100 KB at
-  13 B each; a `br_table` over each function's range of places, estimated at 2 B a place and
-  5 B an arm and taken only where smaller, some 90 KB -- the places a function tests are
-  spread over the 7,430 (`%class-method`'s 698 over 1-7,296), so not built.
+  class): tests a backend's `br_table` by the place cuts, not a text (below).
+- **Left on the Spring Boot Worker** (2026-12-18, its 5,194,985 B Worker of 79e2823f1, IR and
+  module): 6,398 kind tests in the tables, 5,239 of them a `ref.eq` and its `if` in the module
+  (71 KB, 13.6 B each; 2026-12-14's 4,821 of `%class-generic%placed%2` gone with the own-lined
+  generic lines): 2,732 in `%class-constructor%placed%make`'s eleven segments (a body a class),
+  889 in `%class-annotation%placed` (each with a test of the annotation type), 683
+  `%class-annotations%placed`, 465 `%class-members%placed%rest`, 361 `%method-default%placed`,
+  329 `%class-constructor%placed%rest` (an `or` of 328 for two bodies), 303 `%class-method`, 241
+  `%class-field`. Why `dispatched` leaves them: a text is a number for each of the 7,432 places
+  (7.4 KB, 15 KB at two digits) and its reader, which fewer than some 520 tests over the bodies do
+  not pay for (`dispatches`); `armText` takes 256 bodies at most; and a body a class gains nothing
+  by a text, only by a table of the arms. Taken: a chain over integer keys is the wasm backend's
+  `br_table` where fewer bytes ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
+  "A chain over integer keys, a table": the `%jdk-*` tables' uses, the `%arm` numbers), and the
+  constructor makers test the place (`byPlace`, `%p` the maker's parameter): a place is one class
+  object's, so `(eql %kind K)` is `(eql %p (ash K -8))` of every object a table tests, and where a
+  table's kinds are 256 apart its places are a range -- the makers 54,553 -> 32,665 B of wasm,
+  eight segments tables (densities 0.31-1.0), the three over places 1-4,090 (0.15-0.20) chains. Left
+  (2026-12-18): 2,767 kind tests, 35 KB -- `%class-annotations%placed`' 675 (9.2 KB),
+  `%class-constructor%placed%rest`'s 328 (5.0 KB), `%class-members%placed%rest`'s 327 (4.5 KB),
+  `%class-method%placed`'s 302 (3.6 KB), `%class-field%placed`'s 241 (2.7 KB): places spread over
+  the 7,432, so a table by place is larger than the tests; the `or`s of few bodies are a text of
+  the entries (a sparse one), not of the places.
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (the segments, a text of names and of records, a table's arms by a text, a JDK class's
   line of annotations) and
@@ -2830,6 +2845,30 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   start-up left 2,449,153 / 1,147,526 -> 2,446,500 / 1,146,361, mvcfn-spring 1,903,359 /
   931,598 -> 1,898,661 / 931,359, spring-proxies 2,128,789 / 1,082,018 -> 2,126,831 /
   1,081,199; hello-mvcfn lite the same bytes.
+- **Few merged arms keep their clause places; unlike names merge** (2026-12-18, round 12):
+  renumbering the clauses when few arms merge changes most tags' clause indices, breaks the
+  `global.get` leaf constants that `WasmOutliner` shares between `%equals` and `%hash`, and
+  grew Shiori at size by 655 B (1 and 5 merges of 137/138). With fewer than 10 % of the arms
+  merged, every clause keeps its place (`%obj-which` over the original clauses) and the arm
+  search covers the runs of merged arms by their original indices; at 10 % or more the
+  clauses are renumbered as before. The key is the defun body normalized by bound-name
+  binding order (`normalizedBody`), which merges one more arm per dispatcher (Hashtable /
+  ConcurrentHashMap's synchronized `toString`, `equals`, `hashCode`, temporary `%tN`).
+  Raw / gzip -9 -n versus before this round: Shiori default 2,462,843 -> 2,462,876 (+33,
+  still 104 under pre-merge 2,462,980) and size 1,327,270 -> 1,326,509 (-761, 106 under
+  pre-merge 1,326,615), spin-postgres default -6 and size -33, spring-di default -44 and
+  size -53, size-report 2 smaller / 37 same (-33 raw), rest-controller `Application`
+  2,196,895 -> 2,196,006, `WebMvcApplication` 1,851,380 -> 1,851,310, hello-mvcfn-spring
+  1,811,742 -> 1,810,397, spring-di 3,605,795 -> 3,605,751, its size 1,700,757 -> 1,700,704,
+  component 3,618,153 -> 3,618,109, size component 1,711,987 -> 1,711,934, start-up left
+  2,446,500 -> 2,446,433, mvcfn-spring 1,898,661 -> 1,897,827, spring-proxies 2,126,831 ->
+  2,126,761; all 31 Java examples and all 14 Workers at or under pre-merge `d69c9eeca^`.
+  spring-boot-webmvc Worker (`mvn package`) 5,178,441 -> 5,178,789 / 2,481,133 -> 2,481,244
+  (348 over round 11, 29,039 under pre-merge 5,207,828 / 2,488,538).
+  Rejected: parameterizing immutable globals in `WasmOutliner` (runs share windows differing
+  in `global.get` immediates) grew Shiori by 3,628 B (greedy selection fragments the runs
+  it shared); alpha-renaming without clause-place keeping left Shiori +575 B.
+  Pinned by `JavaLoweringTest#aFewMergedArmsKeepTheirClausePlaces`.
 
 ## Generic types, records and the annotations of members (2026-11-25, l66)
 

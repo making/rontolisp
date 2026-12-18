@@ -134,6 +134,33 @@ generic compare per node (`<` of declared integer `%i` calls the operator-regist
 compare wrapper, 9.07 B of the 11.07 B node), and a table or `br_table` over the arms
 (needs a new form or wasm pass).
 
+Round 12 (2026-12-18): the round-11 lanes that were not run, and the next arms. Measured
+at the current integration head: spring-boot-webmvc Worker `mvn package` 5,207,828 /
+2,488,538 (pre-round-11) -> 5,178,441 / 2,481,133; Java examples 31 default 3 smaller / 28
+same / 0 larger (raw -4,913), size 2 smaller / 28 same / 1 larger (Shiori +655); size-report
+39 rows 0 smaller / 39 same / 0 larger (raw 0); served corpus closed lane
+(`FetchSpecE2eTest#javaHttpServer`, profiles=spring) 1,280 run 0 failures 26 skipped. The
++655 was round 11's clause renumbering breaking `WasmOutliner`'s shared runs between
+`%equals` and `%hash` (Shiori merges only 1 and 5 arms of 137/138; the 274/217/266 identical
+wasm leaf forms are constants/callee-merged and shared-outlined, not Lisp-name variants).
+Fix: `JavaLowering.objectSearch` keeps every clause's place and searches runs of merged arms
+when fewer than 10% of arms merge (renumbering above that); the merge key is alpha-normalized
+(`normalizedBody`), merging 1 more arm per dispatcher (Hashtable/ConcurrentHashMap
+`%tN` temps), rest-controller 80/82/91. Raw / gzip -9 -n versus the integration head:
+Shiori default 2,462,843 -> 2,462,876 (+33, 104 under pre-round-11) and size 1,327,270 ->
+1,326,509 (-761, 106 under pre-round-11), spin-postgres -6 / -33, spring-di -44 / -53,
+size-report 2 smaller / 37 same (raw -33), Workers all smaller (rest-controller `Application`
+2,196,895 -> 2,196,006, `WebMvcApplication` 1,851,380 -> 1,851,310, hello-mvcfn-spring
+1,811,742 -> 1,810,397, spring-di 3,605,795 -> 3,605,751 and its three others each -44..-70,
+mvcfn-spring 1,898,661 -> 1,897,827, spring-proxies 2,126,831 -> 2,126,761; spring-boot-webmvc
+Worker `mvn package` 5,178,441 / 2,481,133 -> 5,178,789 / 2,481,244, 348 over round 11 but
+29,039 under pre-round-11 5,207,828 / 2,488,538); every measured lane at or under
+pre-round-11 `d69c9eeca^`. Rejected, measured: parameterizing immutable
+globals in `WasmOutliner` (+3,628 B on Shiori, greedy run fragmentation); alpha-renaming
+alone (+575 B). Next: the generic arm-search compare (9.07 B of 11.07 B a node) and a
+`br_table` over the arms (needs a new form or wasm pass); then Plan 1's dynamic call counter
+and Plan 3's proxies vs resolvers split.
+
 Constraints: provenance rules of `.kb/java-frontend-provenance.md`. `eval/StartupFold`, the
 reflection tables' texts, the intern rows and the literals are `.todo/o06`'s: a lever found
 there is reported, not made. An output without `closed` changes only where a lever is a pure

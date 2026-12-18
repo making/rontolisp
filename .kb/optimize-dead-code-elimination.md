@@ -470,6 +470,46 @@ not bytes. Pinned by `WasmDispatchPagingTest#aSparseLadderSelectsByComparisonAnd
 `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame` (a ladder of each shape
 dispatching the same).
 
+### A chain over integer keys, a table (every level)
+`compiler/KeyDispatch` matches an `if` chain whose tests are `(eql v K)` / `(eq v K)` of one
+variable over integer keys (bare, quoted, key first) or an `or` of them (spelled, or expanded
+`(let ((g t1)) (if g g t2))`): a `case` over integers, a Java `switch`, the Java tables' kind,
+use and arm numbers. A key an earlier arm tests is dead and dropped. `WasmKeyDispatchCompiler`
+compiles it on wasm-GC as one `br_table` over `[lo, hi]` where its bytes, counted as written,
+are fewer than the chain's counted short (a key boxed as a 3-byte `global.get`; a key test 11 B
+with its `if`, an `or` link 6 more): the subject tested `ref.test i31` once (anything else is the
+miss, as `ref.eq` against a boxed fixnum is), `i31.get_s`, the bias an i64 constant (an
+`i32.const` can pin a string-blob range, "Sparse arity ladders"), **the miss's block innermost**
+so a hole is the one-byte label 0, arms of most keys next (one-byte labels), each arm ended by
+`return` in tail position outside a catch region (1 B against `br` 2-3), the last arm falling
+through (the miss outermost, holes the label `n`, two bytes past 127 arms, and every arm
+branching out: the Spring Boot Worker 9,077 B larger).
+Only a subject in a plain eqref local: a cell, capture, global, special or unboxed local reads
+otherwise, and a raw integer's chain compares raw (the short count would be wrong). The levels
+below a weighed head are recorded by identity (`Ctx.keyChainsWeighed`), so a rejected chain is
+not walked again a level (quadratic in the chain). The interpreter, JVM and `--no-gc` are
+untouched: the semantics are the chain's. Measured 2026-12-18 (raw / gzip -9, against
+79e2823f1, the Java tables' constructor makers by place included, [java-frontend.md](java-frontend.md),
+"The tables over the class objects are segmented"): spring-boot-webmvc Worker 5,194,985 /
+2,485,950 -> 5,138,310 / 2,476,697 (code -54 KB; br_tables 247 -> 621; the makers by place
+-18.5 KB of it); rest-controller `Application` 2,199,139 /
+1,069,894 -> 2,174,289 / 1,064,342, `WebMvcApplication` 1,853,338 / 864,947 -> 1,826,727 /
+857,651; hello-mvcfn-spring 1,813,260 / 892,877 -> 1,792,168 / 887,723; mvcfn-spring 1,902,478 /
+931,469 -> 1,880,654 / 926,061; spring-proxies 2,128,789 / 1,082,018 -> 2,102,178 / 1,074,493;
+the lite hello-mvcfn 258,775 / 113,557 -> 258,563 / 113,525; spring-di Preview 1 3,609,810 /
+1,055,480 -> 3,587,871 / 1,049,962, size 1,704,743 / 813,554 -> 1,678,683 / 807,907, component
+3,622,168 / 1,061,355 -> 3,600,229 / 1,055,719, size component 1,715,973 / 820,038 -> 1,689,911 /
+813,871; the 31 Java examples at default 14 smaller / 17 same / 0 larger (raw -31,649, gzip
+-7,703), at size 14 / 17 / 0 (raw -35,727, gzip -8,302, `uploads` gzip +6); size-report 19 / 20
+/ 0 (raw -1,870, gzip -68, gzip up 5-157 B on eight Workers). Largest single chains: `%jdk-fields`
+-3.5 KB, ASM's `ClassReader.readCode` switch -3.2 KB, each `%jdk-methods%N` -1.2 to -2.2 KB. The
+first request CPU the same or less (5 runs each, node 24, load 22: 1.89-2.07 s against
+1.92-2.31). Pinned by `WasmLispCompilerTest#aChainOverIntegerKeysIsATable` (256 arms over keys
+0..255 against keys 1,000 apart: 2,140 B apart, 310 as two chains) and ci-spec
+`case-over-integer-keys-as-a-table` (multi-key clauses, a dead key, negative keys, an `or`, a key
+first, `eq`, and subjects of no key -- a fixnum past the table, a bignum, a float, a ratio, a
+character, a string, nil -- in tail, value and effect position, on the four backends and SBCL).
+
 ### The spread dispatcher hands a short list to a per-arity one
 `WasmRuntimeBuilder.buildDispatch`'s routes (`emitSpreadRoutes`): where the module reports a wrong
 count (an `ArityReport` and `_arity_chk`), the spread dispatcher is also built ROUTED -- the list
