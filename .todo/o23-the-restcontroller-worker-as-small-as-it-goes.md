@@ -105,6 +105,35 @@ remeasured above; the next largest non-o06 code named by sizes is the Object dis
 `%string`/`%equals`/`%hash` 48,774 B in 3 functions (binary decision trees of JavaLowering's
 `structureDispatch`), then the Lisp runtime 101,935 B and SpEL/web.servlet/beans.factory.
 
+Round 11 (2026-12-18): the Object dispatchers' identical-body arms. Anatomy on
+rest-controller `Application` (bodies from the `debug-func-sizes` dump, 07301367d plus
+o06's StartupFold change): `%string` 20,388 B (clause search 9,675 B: 690 splits, 691
+leaves, 549 clauses + 128 null; arm search 10,697 B: 574 internal nodes at 11.07 B each,
+575 leaves 4,343 B; 338 distinct leaf forms, 37 duplicate forms covering 274 leaves, 236
+distinct callees), `%equals` 14,742 B (clause search 5,379 B + 2,121 B in 30 outlined
+helpers, 529 splits; arm search 9,345 B: 453 nodes 10.84 B, 454 leaves 4,434 B; 260 forms,
+23 duplicate forms covering 217 leaves, 207 callees), `%hash` 13,573 B (clause search 5,393
+B + 2,121 B helpers, 530 splits; arm search 8,164 B: 454 nodes, 455 leaves 3,242 B; 220
+forms, 31 duplicate forms covering 266 leaves, 152 callees). 26/22/22 arms are dead after
+StartupImage wraps their unmade clauses as `NIL` (o06's; placeholders keep indices), so all
+lowering clauses are non-empty and the merge drops none of them.
+Lever: `JavaLowering.objectSearch` merges arms whose lowered defun bodies (name excluded)
+print alike, sharing one clause (tags owned first-wins in clause order) and one call;
+79/81/90 arms merge. Raw / gzip -9 -n: rest-controller `Application` 2,199,972 / 1,070,206
+-> 2,196,895 / 1,069,006, `WebMvcApplication` 1,853,338 / 864,947 -> 1,851,380 / 864,153,
+hello-mvcfn-spring 1,813,811 / 893,316 -> 1,811,742 / 892,299, lite the same bytes,
+spring-di 3,609,810 / 1,055,480 -> 3,605,795 / 1,053,958 (size 1,704,743 / 813,554 ->
+1,700,757 / 812,903; component 3,622,168 / 1,061,355 -> 3,618,153 / 1,060,137; size
+component 1,715,973 / 820,038 -> 1,711,987 / 818,606; hello-spring-size 5,145,925 /
+1,722,800 -> 5,143,739 / 1,722,139, Application start-up left 2,449,153 / 1,147,526 ->
+2,446,500 / 1,146,361, mvcfn-spring 1,903,359 / 931,598 -> 1,898,661 / 931,359,
+spring-proxies 2,128,789 / 1,082,018 -> 2,126,831 / 1,081,199).
+Left: arms whose compiled bodies fold equal while their defun text differs (parameter or
+temporary names; 274/217/266 wasm leaf forms are identical vs 79/81/90 merged), the
+generic compare per node (`<` of declared integer `%i` calls the operator-register
+compare wrapper, 9.07 B of the 11.07 B node), and a table or `br_table` over the arms
+(needs a new form or wasm pass).
+
 Constraints: provenance rules of `.kb/java-frontend-provenance.md`. `eval/StartupFold`, the
 reflection tables' texts, the intern rows and the literals are `.todo/o06`'s: a lever found
 there is reported, not made. An output without `closed` changes only where a lever is a pure

@@ -109,13 +109,16 @@ class JavaLoweringTest {
 				.append(i)
 				.append(i > 0 ? " extends C0" : "")
 				.append(i > 0 && i < 6 ? " implements I" : "")
-				.append(" { void m() {} }\n");
+				.append(" { void m() { IO.println(")
+				.append(i)
+				.append("); } public String toString() { return \"s\"; } }\n");
 		}
 		source.append("Class<?>[] all = {");
 		for (int i = 0; i < 600; i++) {
 			source.append("C").append(i).append(".class,");
 		}
 		source.append("};\nvoid main() throws Exception { Object made = all[4].getDeclaredConstructor().newInstance();"
+				+ " Object text = made; IO.println(text.toString());"
 				+ " ((C0) made).m(); IO.println(all[0].getDeclaredMethods().length + \" \""
 				+ " + all[1].getDeclaredConstructor().newInstance().getClass().getName()"
 				+ " + all[3].getDeclaredConstructor().newInstance().getClass()"
@@ -135,6 +138,11 @@ class JavaLoweringTest {
 						+ "'(|%struct-Main$C1|) '(|%struct-Main$C2|) ")
 					&& form.contains(
 							"(IF |%w| (LET ((|%i| |%w|)) (DECLARE (TYPE (INTEGER 0 599) |%i|)) (IF (< |%i| 300) "))
+			// methods with the same lowered body are one arm: the 600 classes' toString()
+			// share one clause and one call, so there is no search over them
+			.anyMatch(form -> form.startsWith("(DEFUN |%string| (|%o|) ")
+					&& form.contains("'(|%struct-Main$C1| |%struct-Main$C2| ")
+					&& form.contains("(|Main.C1.toString()| |%o|)") && !form.contains("(|Main.C2.toString()|"))
 			.contains("(DEFUN |Main.I%is| (|%o|) (OR (IF (%OBJ-WHICH |%o| '(|%struct-Main$C1| |%struct-Main$C2| "
 					+ "|%struct-Main$C3| |%struct-Main$C4| |%struct-Main$C5|)) T NIL)))")
 			.anyMatch(form -> form.startsWith("(DEFSTRUCT (|Main$C0| ") && form.contains("(:PREDICATE NIL)"));

@@ -1852,20 +1852,89 @@ Nobody read GraalVM's or OpenJDK's sources
   some 50,000 characters of IR each) -94,446 / -27,831. Those answering members none of
   which runs are lines of the texts since: "A library's class none of whose members runs is
   a line too" below.
-- **Binding hints of Spring's AOT output: what they cost** (2026-12-17, measured on
-  integration; closed Worker, raw / gzip -9): removing the 17 controller-binding entries
-  (`allDeclaredFields` / `allDeclaredConstructors` + method lists, written by
-  `ControllerMappingReflectiveProcessor`) from the AOT metadata of rest-controller's
-  `WebMvcApplication` shrinks it 3,508,397 / 1,232,888 -> 3,390,657 / 1,204,048 (-117,740 /
-  -28,840; 21% of its +555,503 raw against `Application` 2,952,894 / 1,054,760);
-  `spring-boot-webmvc`'s Worker 7,178,073 / 2,444,251 -> 7,061,262 / 2,415,002 (-116,811 /
-  -29,249) with its 16 binding entries removed: the same share. The cause is not
-  `X.class.isAssignableFrom` literals: a lowering that makes no class object of such a
-  literal (calling `Class.assignableFromName`, asking the classes above the argument by name)
-  gave 3,509,009 / 1,232,221 (+612 raw, -667 gzip) and was reverted. It is `declare()` adding
-  every active metadata entry to `findable` when the program calls `Class.forName`, each
-  becoming a class value (`classValue(raw(found))`) whose declared methods `reflectiveCalls`
-  keeps. No lever without proving the computed `Class.forName` names cannot be those classes.
+- **Binding hints of Spring's AOT output: what they cost, and why none is left out**
+  (closed Worker of rest-controller's `WebMvcApplication`, raw / gzip -9; 2026-12-18 on
+  2440a8732, 2,600,190 / 1,255,897): the 17 entries with `allDeclaredFields` /
+  `allDeclaredConstructors` and method lists (`ResponseEntity`, `HttpEntity`, `HttpHeaders`,
+  `MediaType`, .., tiny-json's two) not declared: 2,480,329 / 1,213,595 (-119,861 /
+  -42,302; 2026-12-17, before the data pack: 3,508,397 / 1,232,888 -> 3,390,657 /
+  1,204,048, `spring-boot-webmvc`'s 7,178,073 / 2,444,251 -> 7,061,262 / 2,415,002 with its
+  16). **`findable` is not the cost** (the premise of 2026-12-17, overturned): the 17
+  declared and kept out of `findable` give 2,600,192 / 1,255,680 (+2 / -217), every entry
+  but the two the start-up asks by name (`Jdk14Logger`, the generated initializer) kept out
+  2,596,476 / 1,252,525 (-3,714 / -3,372: a program finding less, no valid one). Each is a
+  class value without it, an arm of `%class-of` (`classOfFunction`: `getClass()` of an
+  `Object` answers every class the program makes), and a declared class's listed methods
+  run for any `Method` (`reflectiveCalls`), as a native image compiles every registered
+  method. So no lowering leaves them out: a program binding them (Jackson) needs them, and
+  which class objects reach a member lookup the lowering does not follow. Not the cause
+  either: `X.class.isAssignableFrom` literals (no class object made of one, by
+  `Class.assignableFromName`: +612 raw, -667 gzip, reverted).
+  **Where the entries come from**: `ControllerMappingReflectiveProcessor.registerReturnTypeHints`
+  (Spring Framework 7.1.0 and `main`) registers the generic return type itself where the
+  class or the method carries `@ResponseBody`, the arm before the `HttpEntity` one, so a
+  `@RestController` method returning `ResponseEntity<T>` registers `ResponseEntity`'s
+  properties, `HttpHeaders` with every accessor's type among them. JDK probe
+  (`BindingHintsOfResponseEntity.java` of
+  `.todo/artefacts/o60-report-to-spring-the-binding-hints-of-a-responseentity-return/`):
+  24 types for a `@RestController`, 2 for a `@Controller`. The example's one such method is
+  its `@ExceptionHandler`; returning `String` under `@ResponseStatus` instead (a scratch
+  copy, `mvn -Pwebmvc package`): 96 -> 77 reflection entries, the Worker 2,513,159 /
+  1,222,940 (-87,031 / -32,957), the component 13,313,517 / 2,799,407 -> 13,112,163 /
+  2,774,294. Spring's to change (`.todo/o60`); the examples keep the method.
+- **A computed name's classes evaluated where the program is compiled: measured, not taken**
+  (2026-12-18 on 2440a8732; closed Workers by `mvn package`, raw / gzip -9). What an entry
+  of the examples' JSON says is what a run decided, not what constants spell:
+  - **Census** (`WebMvcApplication`'s Worker): through the 18 parameters that pass a name
+    on to `Class.forName` / `loadClass` (`ClassUtils.forName`, `isPresent`,
+    `resolveClassName`, `createLogFromClass`, ..), 70 call sites give a constant -- one
+    names a class the source path has and no entry declares (`RestClientException`,
+    `DisconnectedClientHelper`'s static initializer), the others a class nobody has or one
+    a constant lookup finds already -- and 30 a name computed where the program runs (a
+    bean definition's class name, SpEL's `T(..)`, an annotation attribute, a property
+    editor's text, `findEditorByConvention`'s `+ "Editor"`, `spring.factories`' values,
+    ..). Nothing bounds those, so every active entry stays findable.
+  - **Commons Logging's `DISCOVER_CLASSES`** (`{ Jdk14Logger, SimpleLog }`) is tried in
+    order until one makes a `Log`: a sound evaluation finds both. `SimpleLog` declared
+    beside `Jdk14Logger`: hello-mvcfn-spring's Worker 1,813,816 / 893,305 -> 1,819,663 /
+    895,272 (+5,847 / +1,967; 2 statements more that throw where they run), spring-di
+    (Preview 1) 3,609,810 / 1,055,480 -> 3,617,520 / 1,058,532 (+7,710 / +3,052). The
+    entry the front end would declare itself costs a program logging through SLF4J, which
+    reaches `LogFactoryImpl` and never runs it: `examples/java/logging` 750,158 / 215,044
+    -> 753,964 / 216,318 (+3,806 / +1,274). No entry with `slf4j-jdk14` beside Commons
+    Logging (its `Slf4jLogFactory` is a constant name): hello-mvcfn-spring's Worker ->
+    1,826,858 / 899,161 (+13,042 / +5,856).
+  - **`DispatcherServlet.properties`** names 14 classes, made for the strategies the
+    context holds no bean of; the examples declare the 7 or 4 their context lacks. All 14
+    declared: hello-mvcfn-spring's Worker -> 2,158,705 / 1,053,346 (+344,889 / +160,041:
+    the annotated controllers' mapping and adapter), rest-controller's `Application`
+    2,199,973 / 1,070,209 -> 2,224,944 / 1,083,793 (+24,971 / +13,584).
+  - **The two `resources` entries** bound the table more than they name files: without
+    them hello-mvcfn-spring's Worker is 2,088,472 / 1,109,603 (+274,656 / +216,298), every
+    file carried ("Resources": no static bound reaches Spring's lookups).
+- **A condition the classes the program has decide: measured, not kept** (2026-12-18 on
+  2440a8732; the diff: `.todo/artefacts/o27-spring-aot-output-compiled-to-wasm-no-hand-written-metadata/class-presence-outcomes.diff`).
+  Spring's `PreComputeFieldFeature` computes every `org.springframework..*Present`
+  `static final boolean` where a native image is built; here `ClassUtils.isPresent` of a
+  class nobody has is `false` in every run (the class path is fixed where the program is
+  compiled). Upper bound, a measurement build deciding such a field as `decidedOf` decides
+  one (initializer not run, reads folded; unsound as built: nothing proves the helper
+  completes and does nothing else): hello-mvcfn-spring's Worker -6,464 / -3,950, its
+  component 9,827,748 / 2,145,734 -> 9,750,255 / 2,131,848 (-77,493 / -13,886),
+  `WebMvcApplication`'s Worker -12,712 / -7,330, `spring-boot-webmvc`'s 5,201,170 /
+  2,488,692 -> 5,193,387 / 2,483,851. The sound half, built: the source followed with no
+  class declared (`Class.forName` of a name nobody has never returns; a
+  `Map<String, Class<?>>` its file fills only by `put(type.getName(), type)` holds none
+  under such a name: `ClassUtils.commonClassCache`), the initializer kept, only the `if`
+  statement such a condition never takes left out (49 `if`s of the program): the Worker
+  1,813,888 / 893,253 (+72 / -52: the start-up fold drops those branches already), the
+  component 9,813,149 / 2,142,439 (-14,599 / -3,295). The rest of the bound is the
+  initializers elided and their classes needing no initialization, which takes proving
+  `ClassUtils.isPresent` throws nothing and does nothing a run can tell (its class's
+  static initializer included). **Trap**: a walk that resolves names through `find` /
+  `classNamed` declares and marks classes used ahead of the lowering, which reorders every
+  program's output; `JavaClasses.known` alone answers a class of lower precedence where
+  the right one is not declared yet.
 - **Lookups through a helper** (2026-12-12, `forwardsLookup`, `passesLookup`,
   `JavaClasses.forwardedLookups`): a static or private method whose member lookup takes the
   class, the name and the types from its parameters, none assigned
@@ -2724,6 +2793,23 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (a searched predicate, a dispatch of 600 arms, an interface's test of 5 classes) and
   java-spec, whose cases are one program of hundreds of classes, on the four backends.
+- **Object's three merge arms with the same lowered body** (2026-12-18): in `%string`,
+  `%equals` and `%hash` (`JavaLowering.objectSearch`), an arm whose method's lowered defun
+  (parameters, declarations and body, without its name) prints alike an earlier arm's is
+  that arm: its class tags join the earlier arm's clause (tag ownership first-wins in clause
+  order as `%obj-which` was), so one search step and one call serve both; arms whose bodies
+  differ lower byte-identically. Of 575/454/455 arms, 79/81/90 merge (annotation `toString`
+  and `hashCode` constants and other equal bodies); arms whose compiled bodies fold equal
+  while their defun text differs (parameter or temporary names) stay. Measured (raw / gzip
+  -9 -n): rest-controller `Application` 2,199,972 / 1,070,206 -> 2,196,895 / 1,069,006,
+  `WebMvcApplication` 1,853,338 / 864,947 -> 1,851,380 / 864,153, hello-mvcfn-spring
+  1,813,811 / 893,316 -> 1,811,742 / 892,299, spring-di 3,609,810 / 1,055,480 -> 3,605,795
+  / 1,053,958, its size 1,704,743 / 813,554 -> 1,700,757 / 812,903, component 3,622,168 /
+  1,061,355 -> 3,618,153 / 1,060,137, size component 1,715,973 / 820,038 -> 1,711,987 /
+  818,606, hello-mvcfn-spring at size 5,145,925 / 1,722,800 -> 5,143,739 / 1,722,139,
+  start-up left 2,449,153 / 1,147,526 -> 2,446,500 / 1,146,361, mvcfn-spring 1,903,359 /
+  931,598 -> 1,898,661 / 931,359, spring-proxies 2,128,789 / 1,082,018 -> 2,126,831 /
+  1,081,199; hello-mvcfn lite the same bytes.
 
 ## Generic types, records and the annotations of members (2026-11-25, l66)
 

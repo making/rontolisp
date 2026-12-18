@@ -4523,18 +4523,20 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass tested : this.interfaceTests) {
 			forms.add(interfaceTest(tested));
 		}
+		Map<String, LispVal> bodies = this.generated.contains(OBJECT_STRING) || this.generated.contains(OBJECT_EQUALS)
+				|| this.generated.contains(OBJECT_HASH) ? defunBodies() : Map.of();
 		if (this.generated.contains(OBJECT_STRING)) {
 			forms.add(objectFunction(OBJECT_STRING, "toString()", List.of(), deepestFirst,
-					runtimeCall("to-string", RECEIVER)));
+					runtimeCall("to-string", RECEIVER), bodies));
 		}
 		if (this.generated.contains(OBJECT_EQUALS)) {
 			LispSymbol other = new LispSymbol("%a0");
 			forms.add(objectFunction(OBJECT_EQUALS, "equals(Object)", List.of(other), deepestFirst,
-					runtimeCall("equals", RECEIVER, other)));
+					runtimeCall("equals", RECEIVER, other), bodies));
 		}
 		if (this.generated.contains(OBJECT_HASH)) {
 			forms.add(objectFunction(OBJECT_HASH, "hashCode()", List.of(), deepestFirst,
-					runtimeCall("hash-code", RECEIVER)));
+					runtimeCall("hash-code", RECEIVER), bodies));
 		}
 		boolean classesHeld = this.classes.classOfs.contains(this.objectType.declaration());
 		for (LispSymbol name : List.of(CLASS_NAME, SIMPLE_NAME)) {
@@ -4660,7 +4662,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * value.
 	 */
 	private LispVal objectFunction(LispSymbol name, String signature, List<LispSymbol> parameters,
-			List<JavaClass> deepestFirst, LispVal otherwise) {
+			List<JavaClass> deepestFirst, LispVal otherwise, Map<String, LispVal> bodies) {
 		List<LispVal> all = new ArrayList<>();
 		all.add(RECEIVER);
 		all.addAll(parameters);
@@ -4668,6 +4670,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		arms.add(cl("cond"));
 		List<JavaClass> declaring = new ArrayList<>();
 		List<LispVal> calls = new ArrayList<>();
+		List<Method> methods = new ArrayList<>();
 		for (JavaClass declaration : deepestFirst) {
 			for (Method method : declaration.methods) {
 				if (!method.isStatic && !method.isAbstract && method.signature().equals(signature)) {
@@ -4676,14 +4679,75 @@ final class JavaLowering implements JavaEmitter.Context {
 					arms.add(list(list(JavaNames.predicate(declaration), RECEIVER), call));
 					declaring.add(declaration);
 					calls.add(call);
+					methods.add(method);
 				}
 			}
 		}
 		if (searchesClasses() && declaring.size() >= DISPATCH_SEARCH) {
-			return list(cl("defun"), name, list(all), structureDispatch(clauses(declaring), calls, otherwise));
+			return list(cl("defun"), name, list(all),
+					objectSearch(clauses(declaring), calls, methods, bodies, otherwise));
 		}
 		arms.add(list(T, otherwise));
 		return list(cl("defun"), name, list(all), list(arms));
+	}
+
+	/**
+	 * The bodies of the defuns lowered so far, by their function name, without the name:
+	 * what two arms calling methods with the same lowered body are told apart by.
+	 */
+	private Map<String, LispVal> defunBodies() {
+		Map<String, LispVal> bodies = new HashMap<>();
+		for (LispVal form : this.functions) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && "DEFUN".equals(head.name())
+					&& cons.cdr() instanceof LispCons named && named.car() instanceof LispSymbol function) {
+				bodies.putIfAbsent(function.name(), named.cdr());
+			}
+		}
+		return bodies;
+	}
+
+	/**
+	 * A dispatch over the classes as one search, with the arms whose methods have the
+	 * same lowered body one arm: the tags of the classes of each such arm are written
+	 * once, in the order they first answer, so such arms cost one search step and one
+	 * call between them.
+	 * @param original the classes of each arm, parallel to {@code calls}
+	 * @param calls the arms
+	 * @param methods the method of each arm
+	 * @param bodies the lowered defun bodies by name
+	 * @param otherwise the form for a value of no class's structure
+	 * @return the form
+	 */
+	private static LispVal objectSearch(List<List<JavaClass>> original, List<LispVal> calls, List<Method> methods,
+			Map<String, LispVal> bodies, LispVal otherwise) {
+		Map<String, Integer> canonical = new HashMap<>();
+		int[] target = new int[original.size()];
+		List<List<JavaClass>> clauses = new ArrayList<>();
+		List<LispVal> arms = new ArrayList<>();
+		for (int i = 0; i < original.size(); i++) {
+			LispVal body = bodies.get(JavaNames.function(methods.get(i)).name());
+			String key = body == null ? null : body.print();
+			Integer at = key == null ? null : canonical.get(key);
+			if (at == null) {
+				at = clauses.size();
+				if (key != null) {
+					canonical.put(key, at);
+				}
+				clauses.add(new ArrayList<>());
+				arms.add(calls.get(i));
+			}
+			target[i] = at;
+		}
+		Set<JavaClass> claimed = new HashSet<>();
+		for (int i = 0; i < original.size(); i++) {
+			List<JavaClass> into = clauses.get(target[i]);
+			for (JavaClass type : original.get(i)) {
+				if (claimed.add(type)) {
+					into.add(type);
+				}
+			}
+		}
+		return structureDispatch(clauses, arms, otherwise);
 	}
 
 	/**

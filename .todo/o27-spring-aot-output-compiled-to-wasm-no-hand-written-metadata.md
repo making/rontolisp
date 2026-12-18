@@ -4,9 +4,9 @@ Difficulty: High
 
 Spring's native-image route is the reference for this item: `.kb/spring-native-lessons.md`.
 
-Filed 2026-12-12; rewritten 2026-12-12 after the first half landed, and 2026-12-14 after the
-Spring examples' metadata went back to JSON, and 2026-12-17 after the Left 2 and Left 3
-measurements.
+Filed 2026-12-12; rewritten 2026-12-12 after the first half landed, 2026-12-14 after the
+Spring examples' metadata went back to JSON, 2026-12-17 after the Left 2 and Left 3
+measurements, and 2026-12-18 after the two premises of that plan were measured and overturned.
 
 Done (2026-12-12, `.kb/webmvc-fn-lite.md` "Component scanning through Spring's AOT
 engine", `.kb/java-frontend.md` "The native image's property"):
@@ -66,48 +66,68 @@ differs only by the AOT engine's own CGLIB class bytes (3,897,631 -> 3,897,621, 
 1,366,409 -> 1,366,437): two `mvn prepare-package` runs wrote different hashes for
 `WebConfig$$SpringCGLIB$$0.class` and `WebConfig$$SpringCGLIB$$FastClass$$1.class`.
 
-Left (measured 2026-12-17 on integration; closed Worker, raw / gzip -9, from scratch builds
-of the examples with the tree's plugin and rontolisp jar):
+Measured 2026-12-18 on 2440a8732, not taken (closed Workers and components by `mvn
+package` with the tree's plugin and jar, raw / gzip -9; the numbers: `.kb/java-frontend.md`,
+"A computed name's classes evaluated where the program is compiled", "Binding hints of
+Spring's AOT output", "A condition the classes the program has decide"). The plan of
+2026-12-17 -- the entries computed by evaluating a library's functions over constants where
+the program is lowered, and the binding hints kept out of `findable` by what that
+evaluation finds -- stood on two premises, and neither holds:
 
-1. **`servlet-httpserver-spring-boot`'s JSON** (3 entries: `Jdk14Logger`,
-   `java.util.logging.LogManager`, Spring Boot's `SimpleFormatter`): not done (user decision
-   2026-12-17): `RuntimeHintsRegistrar` is not added beyond
-   `examples/java/spring-boot-runtime-hints`; the 3 entries stay in JSON.
-2. **What stays declared** is computed where a JDK runs; the entries now: rest-controller
-   (`Application` and `WebMvcApplication` metadata) 8 reflection = `Jdk14Logger` (Commons
-   Logging's `LogFactoryImpl.classesToDiscover` `{ LOGGING_IMPL_JDK14_LOGGER,
-   LOGGING_IMPL_SIMPLE_LOGGER }`, a `private static final String[]` read in a loop and passed
-   through `createLogFromClass` to `Class.forName` + `getConstructor(logConstructorSignature)`,
-   the instance array `{ String.class }`) + the 7 classes of `DispatcherServlet.properties`,
-   2 resources (`DispatcherServlet.properties`, `META-INF/spring.factories`); hello-mvcfn and
-   mvcfn 5 reflection = `Jdk14Logger` + 4 of those 7 (`AcceptHeaderLocaleResolver`,
-   `DefaultRequestToViewNameTranslator`, `InternalResourceViewResolver`,
-   `SessionFlashMapManager`), 2 resources; spring-di 1 reflection (`Jdk14Logger`), 5 resources;
-   spring-proxies 1 (`Jdk14Logger`), 0 resources; spring-boot-webmvc's Spring Boot AOT
-   metadata has `InternalResourceViewResolver` and `META-INF/spring.factories` among its 430
-   reflection / 28 resource entries (no `Jdk14Logger`), plus 16 controller-binding entries
-   (3 below). Not implemented: needs evaluating dependency pure functions over constants
-   (the resource's `Properties` and `Class.forName` of its values; `SpringFactoriesLoader`'s
-   parameter chain; the array element through the Commons Logging helper), the direction of
-   o06's Left 1.2, at lowering time: the fold's evaluation of calls of constants (o06,
-   2026-12-17, measured and not kept, `.kb/startup-image.md`) runs on the program lowered
-   after the metadata decided what `Class.forName` finds, so it removes no entry, and the
-   start-up run itself needs `Jdk14Logger` and `DispatcherServlet.properties`' classes
-   findable. Left 3 is the same: no fold step changes `findable`.
-3. **The size**: binding hints measured 2026-12-17: removing the 17 controller-binding entries
-   (`allDeclaredFields` / `allDeclaredConstructors` + method lists of
-   `ControllerMappingReflectiveProcessor`) from the AOT metadata of `WebMvcApplication`
-   shrinks its closed Worker 3,508,397 / 1,232,888 -> 3,390,657 / 1,204,048 (-117,740 /
-   -28,840; 21% of the +555,503 raw against `Application` 2,952,894 / 1,054,760);
-   `spring-boot-webmvc`'s Worker 7,178,073 / 2,444,251 -> 7,061,262 / 2,415,002 (-116,811 /
-   -29,249) with its 16 binding entries removed: the same share. The `X.class.isAssignableFrom`
-   literals are not the cost: a lowering that makes no class object of such a literal (calling
-   `Class.assignableFromName`, walking the argument's supertypes by name) gave 3,509,009 /
-   1,232,221 (+612 raw, -667 gzip) and was reverted. The cost is `declare()` adding every
-   active metadata entry to `findable` when the program calls `Class.forName`, each becoming
-   a class value (`classValue(raw(found))`) whose declared methods `reflectiveCalls` keeps;
-   no lever without proving the computed `Class.forName` names cannot be those classes
-   (Left 2's evaluation).
+- **An entry is no function of constants: it says what a run decided.** Commons Logging
+  tries `{ Jdk14Logger, SimpleLog }` in order until one makes a `Log`;
+  `DispatcherServlet.properties` names 14 classes, made for the strategies the context holds
+  no bean of (7 in rest-controller's `Application`, 4 in hello-mvcfn and mvcfn). A sound
+  evaluation finds every candidate, and each is code the module then carries:
+  `SimpleLog` +5,847 / +1,967 (hello-mvcfn-spring's Worker) and +7,710 / +3,052 (spring-di),
+  with 2 statements more that throw where they run; the 14 strategies +344,889 / +160,041
+  (hello-mvcfn-spring's Worker) and +24,971 / +13,584 (rest-controller's `Application`).
+  And 30 of the call sites that give `Class.forName` a name compute it where the program
+  runs (a bean definition's class name, SpEL, an annotation attribute, ..): no evaluation
+  bounds what a name can be, so the metadata's classes stay findable.
+- **`findable` is not what the binding hints cost.** The 17 entries declared and kept out
+  of `findable`: +2 B. Each is a class value by `getClass()` of an `Object`, and its listed
+  methods run for any `Method`, as a native image compiles a registered method. Not
+  declared at all: -119,861 / -42,302 of `WebMvcApplication`'s Worker (2,600,190 /
+  1,255,897).
+
+Left: nothing to take without a decision of the user's or a change of Spring's. Each with
+what it was measured to cost or give:
+
+1. **`servlet-httpserver-spring-boot`'s JSON** (3 entries): not done (user decision
+   2026-12-17).
+2. **The `Jdk14Logger` entry**, the one hand-written entry of a main an AOT engine
+   processes (`WebMvcApplication`, spring-proxies) and of spring-di: it goes for +5,847 to
+   +7,710 B a Spring module (the sound evaluation of `DISCOVER_CLASSES` through
+   `createLogFromClass`, `SimpleLog` found with it; a JDK's answer where `Jdk14Logger` makes
+   no `Log` too), or for +3,806 / +1,274 of a program logging through SLF4J
+   (`examples/java/logging`: the entry declared by the front end wherever `LogFactoryImpl`
+   is reached, which such a program reaches and never runs). Neither is taken while no
+   module may grow. Declared by the front end only where the program has no SLF4J, it
+   would be the examples' entry by another road (not built: a library's class names in
+   the front end, and a guess where SLF4J's factory fails, the user's to decide). With
+   `slf4j-jdk14` beside Commons Logging a program needs no entry today, for +13,042 /
+   +5,856 (hello-mvcfn-spring's Worker).
+3. **The strategies of `DispatcherServlet.properties` and the `resources` entries** (the
+   mains no AOT engine processes: rest-controller's `Application`, hello-mvcfn, mvcfn; 5
+   `resources` entries of spring-di): stay JSON. Which strategies a context lacks is known
+   where it runs; the `resources` entries bound the table (without the two,
+   hello-mvcfn-spring's Worker +274,656 / +216,298: every file carried).
+4. **The binding hints** are Spring's to shrink: a `@RestController` method returning
+   `ResponseEntity<T>` registers `ResponseEntity`'s own properties (`HttpHeaders` with every
+   accessor). The report is ready to post, `.todo/o60`. With the examples' one such method
+   (their `@ExceptionHandler`) returning `String` under `@ResponseStatus`:
+   `WebMvcApplication`'s Worker -87,031 / -32,957, its component -201,354 / -25,113;
+   whether the examples change is the user's to decide (their sources were out of scope).
+5. **Spring's `*Present` fields decided where the program is compiled**
+   (`PreComputeFieldFeature`'s part): built, measured, not kept
+   (`.todo/artefacts/o27-spring-aot-output-compiled-to-wasm-no-hand-written-metadata/`).
+   The sound half -- the `if` such a field never takes not lowered, the initializer kept --
+   moves no Worker (+72 B: the start-up fold drops those branches) and a component by
+   -14,599 B; the bound with the initializers elided is -6,464 to -12,712 B a Worker and
+   -77,493 B hello-mvcfn-spring's component. To take it up: prove `ClassUtils.isPresent`
+   of such a name completes and does nothing a run can tell, its class's static
+   initializer included, then decide the field as `decidedOf` decides one.
 
 Provenance: Spring Framework is Apache-2.0 and used as a library at build time; no GraalVM
 or JDK internals are read (`.kb` provenance rules).
