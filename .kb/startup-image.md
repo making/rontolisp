@@ -1009,6 +1009,24 @@ budget's unit.
     Boot made 484,290 contexts for 484,169, the module the same bytes. Pinned:
     `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`lateCaught` without
     `catches`, `afterWait` without the first answer's wake).
+- **A new instance known by its class is no other instance** (kept 2026-12-18, `construct`).
+  Past `NEWS` instances of a class, and for an exception always, `construct` makes one known
+  by its class (`AnyOf`), and wrote what it is made with to the cell a write through any
+  instance of the class writes (`byClass`), which each instance's own read reads: every lambda
+  made past `NEWS` was in the function slot of every lambda object of its interface, so the
+  dispatcher's walk of each object called it with that object's arguments and was walked
+  again for each one made (Boot: 84,884 walks woken, 28.3 M joins of walks changing nothing).
+  The new instance is read only through a value naming its class (`readAll`, of `all`, which
+  every write to an instance of the class reaches) or, handed out, with its class whole
+  (`readHanded` reads `readAll` then): only `all` is written now. On the tree with the two
+  walks above: Boot 172.4 -> 139.0 M joins (61.0 M of its budget left), 7,072,109 / 2,438,097
+  -> 7,072,106 / 2,438,091 B (one test more decided, seven tails more cut; traced, three
+  decisions of the base are no more and six are new: which values pass a limit moved); the
+  hello world, `rest-controller`, `mvcfn` 0.0 - 0.1 M fewer, and they, the eight Java Workers
+  and `spring-di` the same bytes.
+  Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`rarely` dropped:
+  the lambda the start-up made calls what it holds, not the last of 601 made past `NEWS`
+  that calls `rarely` for its argument; `viaAny` kept: called through the array of all).
 - **A class object a run makes later is known before** (2026-12-12). A Java program of 64
   class objects or more makes each where it first asks (`JavaLowering.lazyObjects`:
   `%class-object`, `Class.made`), all by one place of the code, so the walk held one made
@@ -1296,7 +1314,10 @@ returning) or an `if` whose test never returns names dropped, what the objects i
 than a function's walks keep apart lead to kept and none of them handed out (`Hidden`), what a
 lambda the start-up made calls dropped beside more lambdas of one place than a value keeps
 (`unsupplied`), the structure of a class only a start-up given arguments makes left out where
-the handler tests for it; the lowest long and the
+the handler tests for it, what follows a dropped call of a function returning only after a
+later write kept (`afterWait`), a clause taking what a function throws only after a later
+write kept in a function throwing anything (`lateCaught`), what a lambda the start-up made
+calls kept apart from the lambdas made past `NEWS` (`rarely`, `viaAny`); the lowest long and the
 text of an object of a class with no `toString` among what the heap holds; a literal no code
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the
 fold drops; the bytes naming hot objects (an array of one gate in each element), a map's table
