@@ -74,7 +74,10 @@ class StartupImageTest {
 	// of a long body with more arrays it makes than the function's walks keep apart and
 	// with one of more arrays than a value keeps apart, and asks whether that one is an
 	// object those arrays hold. It calls one of more suppliers than a value keeps apart,
-	// each made by one place for a call of its own, beside one the start-up made.
+	// each made by one place for a call of its own, beside one the start-up made. It
+	// calls, as a statement, a function that returns only once the handler has written a
+	// field after the call, and catches, in a function throwing more kinds of exception
+	// than a walk tells apart, what another throws only once a later write is made.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -373,6 +376,60 @@ class StartupImageTest {
 			        }
 			    }
 
+			    static Object late;
+
+			    static String lateThrow() {
+			        if (late != null) {
+			            throw new IllegalStateException("late");
+			        }
+			        return "fine";
+			    }
+
+			    static String lateCaught() {
+			        return "caught";
+			    }
+
+			    static String catcher(Object key, int n, String tag) {
+			        if (n == 10) {
+			            throw new IllegalArgumentException(tag);
+			        }
+			        if (n == 11) {
+			            throw new UnsupportedOperationException(tag);
+			        }
+			        if (n == 12) {
+			            throw new ArithmeticException(tag);
+			        }
+			        if (n == 13) {
+			            throw new IndexOutOfBoundsException(tag);
+			        }
+			        if (n == 14) {
+			            throw new NegativeArraySizeException(tag);
+			        }
+			        try {
+			            return lateThrow();
+			        }
+			        catch (IllegalStateException e) {
+			            return lateCaught();
+			        }
+			    }
+
+			    static Object gate;
+
+			    static void waitFor() {
+			        if (gate == null) {
+			            throw new IllegalStateException("closed");
+			        }
+			    }
+
+			    static String afterWait() {
+			        return "after";
+			    }
+
+			    static String stepper() {
+			        waitFor();
+			        return afterWait();
+			    }
+
 			    public static void main(String[] args) throws Exception {
 			        for (String word : "the quick the end".split(" ")) {
 			            COUNTS.merge(word, 1, Integer::sum);
@@ -475,6 +532,15 @@ class StartupImageTest {
 			                out.append("none");
 			            }
 			            longer(out, length);
+			            try {
+			                out.append(stepper());
+			            }
+			            catch (IllegalStateException e) {
+			                out.append("closed");
+			            }
+			            gate = "open";
+			            out.append(catcher(KEYS[0], length, "a")).append(catcher(KEYS[0], length, "b"));
+			            late = "set";
 			            if (length > 6) {
 			                if (failing().isEmpty()) {
 			                    out.append(guarded());
@@ -610,7 +676,10 @@ class StartupImageTest {
 		// and none of them is what was handed out. The objects of lambdas of one place,
 		// more
 		// than a value keeps, are the one standing for each before they are any of their
-		// class: what the one the start-up made calls is dropped
+		// class: what the one the start-up made calls is dropped. What follows a call
+		// whose answer is dropped, of a function that returns only after a later write,
+		// is kept; so is a clause taking what a function throws only after a later write,
+		// though the function holding it throws anything already
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -618,6 +687,8 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Once.next()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Hidden.shown()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.supplied(int)|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.lateCaught()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.afterWait()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Gate.shut()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.held()|"))

@@ -974,6 +974,41 @@ budget's unit.
   first twelve of the other 25 entries (`getBean(String,Class)%v` ..
   `SmartHttpMessageConverter.write(..)`, in `.fold.held` order) are open, either half of them
   (11,181 and 11,153); the last thirteen open 5,997.
+- **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
+  Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
+  `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).
+  - By kind, M: the same value 47.7 / 86.5, nothing joined 24.2 / 32.6, joined to nothing
+    7.7 / 18.3, one element held 16.3 / 13.2, with what was handed out 5.5 / 20.1, with
+    anything 2.2 / 4.3, a union that is a side 3.5 / 6.9, a new value 4.6 / 10.4: the first
+    three, 71% of each, answer without reading an element -- a join not made by a walk not
+    made is the lever, not a cheaper join.
+  - By place: 81% / 77% are a call's, per walk entered -- each parameter fed, what it throws
+    raised, its answer joined -- in `called`'s loop over the first argument's elements and
+    `funcall`'s over the functions.
+  - By walk: 95% / 92% in walks made again, 50% / 45% (56.0 M / 87.1 M) in walks again that
+    changed nothing, woken by: an answer grown 22.0 / 26.4, what a callee throws 18.3 / 13.8,
+    a callee's first answer 9.0 / 2.6, a cell 5.2 / 38.8 (Boot: 28.3 of it `construct`'s write
+    of a slot of an instance known by its class, which every instance's slot read reads),
+    the rest 1.5 / 5.4.
+  - By function: the hello world's `%jdk-methods` and its seven parts 50.5 M (45%: some
+    33,000 joins a walk, 2,100 walks, woken by the callees of its arms); Boot's dispatchers
+    `Function.apply(Object)%v`, `Supplier.get()%v`, `Consumer.accept(Object)%v` 36.7 M (19%,
+    99,000 walks, 96% of them changing nothing), `%equals` 10.4 M.
+  - **Kept: two walks not made again** (`wakeThrown`, `Item.discards`). What a callee throws
+    changed, its answer not: a caller that throws anything already (`Value.TOP`), whose last
+    walk handed out what it raised, with no handler-case of its own and not a root, is not
+    walked again where what the callee throws now is classes handed out whole -- its walk
+    would end as it ended. A caller dropping a call's answer (a form before a body's last)
+    that one walk alone answers (one element of the first argument, one function) is walked
+    again when that walk first returns or what it throws changes, not as its answer grows.
+    Joins: hello world 111.7 -> 88.2 M, `rest-controller` 132.7 -> 110.3, `mvcfn` 78.1 ->
+    70.4, Boot 192.3 -> 172.4 (7.7 M of its budget left -> 27.6 M); every module the same
+    bytes (the three Spring Workers, `mvcfn`, the eight Java Workers, `spring-di`). **Trap**:
+    a walk reads what it registers no reader for (a class past `NEWS`, a class handed out
+    whole: `called`, `construct`, `apart`), which a walk not made again takes up at its next:
+    Boot made 484,290 contexts for 484,169, the module the same bytes. Pinned:
+    `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`lateCaught` without
+    `catches`, `afterWait` without the first answer's wake).
 - **A class object a run makes later is known before** (2026-12-12). A Java program of 64
   class objects or more makes each where it first asks (`JavaLowering.lazyObjects`:
   `%class-object`, `Class.made`), all by one place of the code, so the walk held one made
