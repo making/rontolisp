@@ -171,8 +171,26 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         `getBean(String,Class)%v` .. `SmartHttpMessageConverter.write(Object,MediaType,
         HttpOutputMessage)`) are open with the four of steps 1 and 3:
         either half of the twelve floods (11,181, 11,153), the last thirteen do not (5,997);
-        the six held 6,169. First: which value of the bean name or the listener reaches
-        `getType` (`.fold.why` on `supportsEvent` and `retrieveApplicationListeners`).
+        the six held 6,169. Re-measured 2026-12-18 on 21bbe1c0f (the fold's cost levers;
+        full reach 12,851, step 2's two held 11,278): step 2's two and the 25 held 5,558;
+        each of the twelve opened alone at most 5,661 (`StaticApplicationContext.new()`),
+        but `OrderComparator.compare(Object,Object)` 11,090, alone: `HelloMvcfn.main()` --
+        named and never walked with it held -- is walked through `getOrder` ->
+        `ObjectUtils.toObjectArray`'s message -> `%string` of a JDK proxy ->
+        `Proxy.toString()` -> `Proxy.handed` -> `AutowireUtils.ObjectFactoryDelegatingInvocationHandler.invoke`,
+        whose `method` is any `Method` (the switch on its name takes every arm) ->
+        `Method.invoked` -> a closure of `%class-members%placed%rest`. It is reached through
+        `Comparator.compare(Object,Object)%v` (`TreeMap.compare`/`find`, `Arrays.order`,
+        `PathPattern.compareTo`, the `nullsLast` and `thenComparingInt` closures). Step 2's
+        two and it held, the other 28 open: 11,255, the same hub from
+        `CaseInsensitiveEntry.getValue()` -> `ConcurrentHashMap.find` -> `%equals` ->
+        `Proxy.equals`, and `supportsEvent` -> `getType(String)` (2,331) walked for a bean
+        name handed out (`.fold.why`: `supportsEvent`'s and `retrieveApplicationListeners`'
+        walks are of a `SimpleApplicationEventMulticaster` handed out; the heap's one is
+        handed out where `ConcurrentHashMap.Node.<init>` of a new node joins it with a value
+        handed out, `.fold.why-handed`). First: why the `Method` `Proxy.handed` is given is any
+        where `toString`/`equals`/`hashCode` hand `OfObject.METHODS[i]`, an element of a
+        static array at a constant place (the library's `java.lang.reflect.Proxy`).
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the
      same request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`). These

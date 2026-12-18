@@ -973,7 +973,14 @@ budget's unit.
   `resolveBeanClass` -> `evaluateBeanDefinitionString` -> SpEL, and `createBean`) when the
   first twelve of the other 25 entries (`getBean(String,Class)%v` ..
   `SmartHttpMessageConverter.write(..)`, in `.fold.held` order) are open, either half of them
-  (11,181 and 11,153); the last thirteen open 5,997.
+  (11,181 and 11,153); the last thirteen open 5,997. Re-measured on 21bbe1c0f (the fold's
+  cost levers): step 2's two and the 25 held 5,558; of the twelve opened alone only
+  `OrderComparator.compare(Object,Object)` floods (11,090): `getOrder` ->
+  `ObjectUtils.toObjectArray`'s message -> `%string` of a JDK proxy -> `Proxy.toString()` ->
+  `Proxy.handed` -> `ObjectFactoryDelegatingInvocationHandler.invoke`, its `Method` any, ->
+  `Method.invoked` -> `HelloMvcfn.main()`; with it held too and the other 28 open (11,255) the
+  same hub through `Proxy.equals` (`ConcurrentHashMap.find` -> `%equals`), and
+  `supportsEvent` -> `getType(String)` for a bean name handed out.
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).
