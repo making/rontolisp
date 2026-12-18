@@ -226,31 +226,34 @@ size win. No lever that makes the first request slower (node 24, recorded). Rede
 `rontolisp-rest-controller` only when the module is smaller, then check the 15 requests on
 the public URL.
 
-Round 6 (2026-12-18): measurements only, nothing taken. Plan 5's remaining levers:
+Round 6 (2026-12-18): Plan 5's levers 2 and 3, the spring-boot-webmvc number, and the
+packed tables' gzip measured.
 - 0. spring-boot-webmvc Worker (`mvn package`, `target/worker/worker.wasm`, raw / gzip -9)
   around 494f23780: 38a0da76b 7,071,975 / 2,438,086 -> 494f23780 7,056,266 / 2,472,719
-  (raw -15,709, gzip +34,633). Recorded in `.kb/java-frontend.md`, "A table carried packed".
-- 2 (item 1 here). `Annotation.annotationType()%v` (8,782 B / 267 bodies): the bodies are
-  already constant reads after the fold/inliner; the bytes are `structureDispatch`'s two
-  binary searches. Replacing the arms' body calls with class values directly grew the
-  143-arm probe +187 B. A base class `Annotations.Base` (one slot set by the generated
-  constructors, one inherited `annotationType()` reading it) collapses the bodies to one
-  and removes the dispatcher: probe 4,112 -> 112 B; Workers rc-app-image 2,858,746 ->
-  2,852,540, hello-spring 2,346,614 -> 2,343,950, rc-webmvc 2,337,748 -> 2,334,331,
-  spring-di 3,637,182 -> 3,624,015 (size 1,794,496 -> 1,782,460), mvcfn-spring -1,439,
-  spring-proxies -3,418, hello-lite same; 37 of 39 size-report rows same. Rejected: small
-  programs grow (guestbook at size +173 B with 4 generated classes, uploads at default
-  +175 B, a one-annotation program +123 B for the base's structure/name, constructor and
-  slot). Next: adopt it only for many generated classes (the count must be known before
-  the source is declared: count them in a first pass and re-declare, or a pre-scan), or
-  fuse `%obj-which` with the arm selection in the backends (one tree instead of two, ~3 KB
-  of the 8.8 on `Application`).
-- 3 (item 2 here). Direct entries of `HttpHeaders.<clinit>%run`, `Conversions.Accessor`,
-  `MessageFormat.format`: the edges of `5eb717508` show direct-only bytes 828 B / 5
-  functions of `java.time` (tables reach 50,103 of 64,303) and 0 of `java.text` (tables
-  4,235 of 27,521). No worthwhile cut outside o06's tables.
-- Zone packing gzip: the packed stream is already at its byte entropy (all-regions text
-  127,323 B, gzip 39,559 -> packed 57,507 chars, entropy 6.55 bits/B, lower bound 47,097,
-  gzip 47,224), so DEFLATE cannot shrink it within this encoding. An entropy-coded LZ77
-  (static Huffman tokens) would take raw to ~40 KB and gzip back to ~40 KB; not attempted.
-Tests: JavaLoweringTest 16 (with the experiment, reverted). No code change pushed.
+  (raw -15,709, gzip +34,633). In `.kb/java-frontend.md`, "A table carried packed".
+- 2 (item 1 here). Done: annotation classes of many annotations share one `annotationType()`
+  (`.kb/java-frontend.md`, "Annotation classes of many annotations share one
+  `annotationType()`"). The dispatcher was `structureDispatch`'s two searches, not the
+  bodies (class-value arms grew the 143-arm probe +187 B). A program writing 64 or more
+  annotation classes (JavaClasses.ANNOTATIONS_BASE) is lowered again: the generated classes
+  extend `Annotations.Base` whose constructor stores the annotation type's class literal
+  and whose `annotationType()` reads it; the dispatcher is gone (probe 4,112 -> 112 B).
+  Below 64 unchanged (unconditional base grew guestbook size +173, uploads default +175).
+  Workers raw / gzip -9: rc-app-image 2,858,746 / 1,063,573 -> 2,852,540 / 1,059,926,
+  rc-webmvc -3,417 / -2,341, spring-proxies -3,418 / -2,471, spring-di 3,637,182 /
+  1,072,159 -> 3,624,015 / 1,064,278 (size 1,794,496 / 842,472 -> 1,782,460 / 835,259,
+  component -13,355 / -6,463, size component -12,121 / -6,828); hello-mvcfn-spring,
+  mvcfn-spring, hello-lite same (below 64); Java examples 31 at default and size only
+  spring-di smaller (-6,819 / -3,256; -7,051 / -2,999), 0 larger; size-report 39 rows same;
+  spring-boot-webmvc Worker (`mvn package`) 7,056,266 / 2,472,719 -> 7,048,307 / 2,456,950. Tests: JavaLoweringTest 16, JavaSpecE2eTest 986, FetchSpecE2eTest#javaHttpServer
+  (profiles=spring), JavaZoneRulesTest 2, PathCitationTest 10, SourceLanguageSeamTest 3,
+  JavadocLinkTest 1, PackageCycleTest 3.
+- 3 (item 2 here). Not done, measured: the edges of `5eb717508` show direct-only bytes
+  828 B / 5 functions of `java.time` (tables reach 50,103 of 64,303) and 0 of `java.text`
+  (tables 4,235 of 27,521) for `HttpHeaders.<clinit>%run`, `Conversions.Accessor`,
+  `MessageFormat.format`; no worthwhile cut outside o06's tables
+  (`.kb/startup-image.md`).
+- Zone packing gzip: the packed stream is at its byte entropy (all-regions text 127,323 B,
+  gzip 39,559 -> packed 57,507 chars, entropy 6.55 bits/B, lower bound 47,097, gzip 47,224);
+  DEFLATE cannot shrink it in this encoding. An entropy-coded LZ77 (static Huffman tokens)
+  would take raw to ~40 KB and gzip back to ~40 KB; not attempted.

@@ -76,9 +76,13 @@ final class JavaAnnotations {
 	 * @param full whether it is equal, hashed and written as a JDK's annotation; else an
 	 * object's equality and hash code, its text refused, as a program holds where its own
 	 * code reads no annotation ({@link JavaClasses#annotationsInFull})
+	 * @param base whether it extends {@code Annotations.Base} -- a program with many
+	 * annotation classes ({@link JavaClasses#ANNOTATIONS_BASE}) -- its constructor
+	 * passing the annotation type the inherited {@code annotationType()} reads, rather
+	 * than a method of its own returning the type's class
 	 */
 	static String implementation(String simpleName, String type, List<Element> elements, List<String> order,
-			boolean full) {
+			boolean full, boolean base) {
 		StringBuilder members = new StringBuilder();
 		StringBuilder same = new StringBuilder();
 		StringBuilder hash = new StringBuilder();
@@ -123,21 +127,24 @@ final class JavaAnnotations {
 				.append("())");
 		}
 		text.append(" + \")\"");
+		String extends_ = base ? " extends " + HELPER + ".Base" : "";
+		String constructor = base
+				? "        public " + simpleName + "() {\n            super(" + type + ".class);\n        }\n" : "";
+		String annotationType = base ? ""
+				: "        public Class<? extends java.lang.annotation.Annotation> annotationType() {\n"
+						+ "            return " + type + ".class;\n        }\n";
 		if (!full) {
 			// an object's equality and hash code, a text refused where the program runs
-			return "    static final class " + simpleName + " implements " + type + " {\n" + members
-					+ "        public Class<? extends java.lang.annotation.Annotation> annotationType() {\n"
-					+ "            return " + type + ".class;\n        }\n"
+			return "    static final class " + simpleName + extends_ + " implements " + type + " {\n" + constructor
+					+ members + annotationType
 					+ "        public String toString() {\n            throw new UnsupportedOperationException(\n"
 					+ "                    \"toString() of an annotation is not supported by the experimental Java"
 					+ " subset yet\");\n        }\n    }\n";
 		}
-		return "    static final class " + simpleName + " implements " + type
-				+ (contained != null ? ", " + HELPER + ".Container" : "") + " {\n" + members
-				+ "        public Class<? extends java.lang.annotation.Annotation> annotationType() {\n"
-				+ "            return " + type + ".class;\n        }\n"
-				+ "        public boolean equals(Object other) {\n            return other instanceof " + type + " that"
-				+ same + ";\n        }\n" + "        public int hashCode() {\n            return "
+		return "    static final class " + simpleName + extends_ + " implements " + type
+				+ (contained != null ? ", " + HELPER + ".Container" : "") + " {\n" + constructor + members
+				+ annotationType + "        public boolean equals(Object other) {\n            return other instanceof "
+				+ type + " that" + same + ";\n        }\n" + "        public int hashCode() {\n            return "
 				+ (hash.isEmpty() ? "0" : hash) + ";\n        }\n"
 				+ "        public String toString() {\n            return " + text + ";\n        }\n"
 				+ (contained != null

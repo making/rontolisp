@@ -3033,21 +3033,25 @@ and the annotations of members" above.
   (gzip -18: the one `@WebListener`'s class, named longer), uploads' component -4; shop, both
   YAVI examples, mustache, reflection, logging, hello-java, httpbin, mvcfn, hello-servlet,
   hello-session, hello-mvcfn (lite), jdbc and the shiori byte-identical.
-- **Rejected (2026-12-18): a base class holding the annotation type.** The
-  `Annotation.annotationType()%v` dispatcher's 8,782 B is `structureDispatch`'s two searches
-  (the bodies are already constant reads after the fold/inliner), not the body calls:
-  replacing each constant body in an arm with a class value grew the 143-arm probe +187 B
-  (`%class-object` call per arm). One base class `Annotations.Base` with one slot the
-  generated constructor sets (`super(Type.class)`) and one inherited `annotationType()`
-  reading it collapses the bodies to one and removes the dispatcher: probe 4,112 -> 112 B
-  (wasm 66,219 -> 64,812); Workers raw / gzip -9: rc-app-image 2,858,746 / 1,063,573 ->
-  2,852,540 / 1,059,926, hello-spring 2,346,614 / 886,595 -> 2,343,950 / 886,190, rc-webmvc
-  2,337,748 / 852,187 -> 2,334,331 / 849,846, spring-di 3,637,182 / 1,072,159 -> 3,624,015 /
-  1,064,278 (size 1,794,496 / 842,472 -> 1,782,460 / 835,259), mvcfn-spring -1,439 / -1,514,
-  spring-proxies -3,418 / -2,471, hello-lite same; 37 of 39 size-report rows same. Small
-  programs grow: guestbook at size +173 B (4 generated classes), uploads at default +175 B
-  (a one-annotation program +123 B), so not taken; a threshold needs the generated class
-  count before the source is declared.
+- **Annotation classes of many annotations share one `annotationType()`** (2026-12-18):
+  the `Annotation.annotationType()%v` dispatcher's 8,782 B in rest-controller `Application`
+  (267 bodies, 222 `...A$NNNN`) is `structureDispatch`'s two searches -- the bodies are
+  constant reads after the fold/inliner (replacing them with class values in the arms grew
+  the 143-arm probe +187 B). A program whose lowering writes 64 or more annotation classes
+  (`JavaClasses.ANNOTATIONS_BASE`) is lowered again (`JavaLowering.lowered`): each extends
+  `rontolisp.internal.Annotations.Base`, whose constructor keeps the annotation type's class
+  literal in a slot and whose `annotationType()` reads it, instead of a method of its own;
+  the call through `Annotation` is one body and the dispatcher is gone (probe 4,112 -> 112 B,
+  wasm 66,219 -> 64,812). Below 64 classes byte-identical (an unconditional base grew
+  guestbook at size +173 B with 4 classes and a one-annotation program +123 B). Workers raw /
+  gzip -9: rc-app-image 2,858,746 / 1,063,573 -> 2,852,540 / 1,059,926, rc-webmvc 2,337,748
+  / 852,187 -> 2,334,331 / 849,846, spring-di 3,637,182 / 1,072,159 -> 3,624,015 /
+  1,064,278 (size 1,794,496 / 842,472 -> 1,782,460 / 835,259, component -13,355 / -6,463,
+  size component -12,121 / -6,828), spring-proxies -3,418 / -2,471; hello-mvcfn-spring,
+  mvcfn-spring and hello-lite the same bytes (below 64); spring-boot-webmvc Worker
+  (`mvn package`) 7,056,266 / 2,472,719 -> 7,048,307 / 2,456,950 (-7,959 / -15,769); Java examples 31 at default and size:
+  only spring-di smaller (-6,819 / -3,256; -7,051 / -2,999), 0 larger; size-report 39 rows
+  same.
 - **Trap: `Method.invoke` / `Field.get` answer an `Object`, so a reference array they return is
   a widening** (`invoker`, `reader`, a JDK method's `jdkCall`: `widened`): unrecorded, its class was `Object[]` and Spring's
   attribute check (`RequestMethod[]` expected) refused it. Pinned by `Route` in the
