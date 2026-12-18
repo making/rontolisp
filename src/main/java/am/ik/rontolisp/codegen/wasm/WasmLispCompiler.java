@@ -10851,8 +10851,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-						this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-						runtimeFunctions(functions));
+						this.optimize.prefersSizeOverSpeed(), this.optimize == OptimizeLevel.SIZE,
+						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions));
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -10942,8 +10942,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (this.optimize.eliminatesDeadCode()) {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-					this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-					runtimeFunctions(functions));
+					this.optimize.prefersSizeOverSpeed(), this.optimize == OptimizeLevel.SIZE,
+					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11303,7 +11303,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges,
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
-			int mvSpillGlobal, java.util.function.IntPredicate runtime) {
+			boolean huffmanData, int mvSpillGlobal, java.util.function.IntPredicate runtime) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11517,7 +11517,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			// Last, the initial memory packed: the active data segments one passive
 			// segment of LZ77 sequences the start function writes back first
 			// (.kb/optimize-dead-code-elimination.md, "The initial memory, packed").
-			shaken = am.ik.wasm.WasmDataPack.pack(shaken);
+			// At --optimize=size only, the Huffman-coded stream competes and the smaller
+			// raw module wins; closed and the default level keep LZ4.
+			shaken = am.ik.wasm.WasmDataPack.pack(shaken, huffmanData);
 		}
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds (.kb/optimize-dead-code-elimination.md, "The indices by
