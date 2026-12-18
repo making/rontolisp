@@ -104,6 +104,22 @@ on integration 984cae761 (with o23's data pack match search): `hello-mvcfn-sprin
 the served corpus's three programs passing there (208 tests), `/` 200 and `/nope` 404 from each
 public address, the Boot Worker's README requests as written.
 
+**Measured 2026-12-19, round 10** (no method entered with nil, and a method's call its
+receiver's classes refuse no run's, `.kb/startup-image.md`; on 6453749f0, the CLI's Worker
+build, Boot by its pom): `hello-mvcfn-spring` 1,810,466 / 892,144 -> 1,806,824 / 889,860
+(65.9 -> 62.7 M joins), `rest-controller` 2,196,056 / 1,068,566 -> 2,191,265 / 1,066,920
+(63.6 -> 66.8 M), `mvcfn` 1,896,900 / 930,466 -> 1,893,890 / 928,580 (69.0 -> 61.0 M),
+`spring-boot-webmvc` 5,178,441 / 2,481,133 -> 5,169,619 / 2,477,800 (139.0 -> 144.5 M); the
+other Java Workers and `spring-di` the same bytes. **Step 5 is stopped; the bound is step 2
+alone**: the hello world with step 2's two held, the other 29 open, 5,658 functions reached
+(round 9: 11,323) and 1,354,489 / 696,472 B, against 12,527 and 1,806,824 / 889,860 at full
+reach. Deployed 2026-12-19 by `mvn package` on integration 48b0cbbd8 (with the chains over
+integer keys as tables): `hello-mvcfn-spring` 1,785,557 / 884,938 (wrangler 4.176.0: 1,749.44
+KiB, gzip 873.99), `rest-controller` 2,166,206 / 1,060,700 (2,121.18, gzip 1,049.36),
+`spring-boot-webmvc` 5,115,765 / 2,465,794 (5,001.73, gzip 2,434.42); the served corpus's
+`spring` lane passing there (1,486 tests), `/` 200 and `/nope` 404 from each public address,
+the Boot Worker's README requests as written.
+
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
 1. **The fold's reach** (re-measured 2026-12-15, `.kb/startup-image.md`, "The fold": the
@@ -117,10 +133,11 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    floods while the others are held and the two of step 2 flood together (12,529), full reach
    12,849. **The bound needs more than step 2** (2026-12-18): step 2's two held, the other 29
    open, 11,323 (2,361,172 / 858,145 B): `supportsEvent` floods again to `getType(String)`,
-   SpEL and `createBean` once the first twelve of the other 25 entries are open (step 5
-   below). The bound needs all of them stopped; the rule step 4 named is not in its way since
-   2026-12-18 (the 31 held and their calls made by no run, a measurement build: the hello
-   world 1,326,941 / 505,443 against 2,330,853 / 880,849 at full reach, -43% / -43%). **Decided
+   SpEL and `createBean` once the first twelve of the other 25 entries are open (step 5 below).
+   **Since 2026-12-19 it does not** (step 5 stopped): step 2's two held, 5,658 (1,354,489 /
+   696,472 B, the held kept whole where named). The rule step 4 named is not in its way since
+   2026-12-18 (the 31 held and their calls made by no run, a measurement build: the hello world
+   1,326,941 / 505,443 against 2,330,853 / 880,849 at full reach, -43% / -43%). **Decided
    2026-12-11: the fold is made more exact; reflection is not closed over what the start-up
    asked, and no contract changes** (Spring reflects on new classes in a request).
    - **Protocol.** One entry opened, the other 30 held: `-Drontolisp.startup-image=true`,
@@ -193,6 +210,20 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         8), so only an evaluation of the whole call would tell them, and its answer is a
         structure (a `Method`, its `Found`, a closure over the use) the walk cannot take as an
         answer yet; and the members asked of `any java.lang.Class` are any line.
+        **Round 10 (2026-12-19)**, no method entered with nil: all held 4,166,
+        `%jdk-methods` alone 5,405, `%class-constructor%placed%make` alone 4,250, the two
+        together 7,294; the two held, the other 29 open, 5,658 -- **the one flood left**.
+        Opened at full reach (12,527) they reach `createBean` (1,751 functions first reached
+        below it), `%jdk-methods`' own tables (1,666), `%class-constructor%placed%make`
+        (462), `getBean(String,Class)%v` (338), SpEL (260) and `HelloMvcfn.main()` (163):
+        `%jdk-methods%2`, walked for any use number, calls `Map.replaceAll(BiFunction)`
+        with what reflection was handed, so `BiFunction.apply(Object,Object)%v` calls each
+        `BiFunction` handed out, `resolveValueIfNecessary`'s `(name, mbd) ->
+        resolveInnerBeanValue(..)` among them, and that `createBean`. What stops it is
+        named above: the use numbers of the entries a run reads -- the whole `jdkAll` call
+        evaluated and its answer (an array of `Method`s, each a `Found` and a closure over
+        its use) taken by the walk --, or the lowering deciding them where the program is
+        lowered (`.todo/o27-spring-aot-output-compiled-to-wasm-no-hand-written-metadata.md`).
      3. `AttributeMethods.canLoad`, `AggregatesCollector.doWithAnnotations` and
         `MergedAnnotationFinder.process`: **stopped 2026-12-18** (the other entries held) by
         the containers past a function's walks walked apart, landed with the objects of
@@ -253,27 +284,13 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         `(%class-members o 0)`, not the text (`.kb/startup-image.md`, "Why the `Method` a
         proxy's `toString` hands is any", re-diagnosed); `%class-method%placed` arms for a JDK
         class asked by a constant name, not built: the union they would remove is gone.
-        **What floods now**: `main` is walked for a new `HelloMvcfn`, made by the reflective
-        constructor of `any Constructor` (`BeanUtils.instantiateClass`,
-        `ReflectUtils.newInstance`, `ReflectiveConstructorExecutor.execute`,
-        `CollectionFactory.create*`) and handed out in SpEL's `TypedValue.<init>(Object)`,
-        through `Method.invoked` of a handed-out `Method` (the class handed out whole where
-        `ConcurrentReferenceHashMap$1.execute` widens past what a value keeps) from
-        `ObjectFactoryDelegatingInvocationHandler.invoke`'s default arm, whose handler is on
-        every proxy class (`resolveAutowiringValue`'s `newProxyInstance` of `any Class`).
-        **The cut, measured 2026-12-18** (`.kb/startup-image.md`, "Measured, not kept: a Java
-        method never entered with no object"; `nil-receiver.diff` in the artefacts): what
-        walks `main` is `main` walked for `this` nil (the invoker closure handed the `obj` of
-        `Method.invoked` with the flags of every `Method` joined); holding `HelloMvcfn.new()`
-        changes nothing (11,070), the reflective constructions 10,994. A call whose receiver
-        may be nil raising the NPE instead of entering the method: all held 4,902,
-        `OrderComparator.compare` opened 5,668 (stopped), step 2's two 7,811, `%jdk-methods`
-        alone 6,483 -- but the hello world's module at full reach 1,813,260 -> 1,821,038 B:
-        the methods walked only for nil kept whole (1,816,007 with such a body trapped), and
-        calls no run makes 347 -> 70, unexplained. Next: find why those calls are made now
-        (`.fold.stats`, the dead calls' cells of both builds), land the lever with the
-        trapped bodies once no module grows, then re-measure the bound (all 31 open against
-        held) and step 2's rest (`%jdk-methods` alone +1,581: the use numbers).
+        **Stopped 2026-12-19** (`.kb/startup-image.md`, "No method is entered with nil"):
+        what walked `main` was `main` walked for `this` nil, through `Method.invoked`'s
+        invoker closure, whose refusal of null the walk does not decide; a method is entered
+        with an instance of its class only now, and a call whose receiver is then none is no
+        run's. The hello world: all held 4,166, the four of steps 1 and 3 open 4,783,
+        `OrderComparator.compare` open too 5,064; step 2's two held and the other 29 open
+        5,658.
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the
      same request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`). These
