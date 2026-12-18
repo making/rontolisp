@@ -477,13 +477,18 @@ node 24, load 2-5, five fresh processes each, `examples/java/spring-boot-webmvc`
 8.34 MB, `GET /` then `/hello/Spring` then `/greeting/Spring`): 472-556 -> 402-450 ms, 116-122
 -> 26-28, 30-33 -> 27-29; the compile `GET /` waits for 84 -> 25 ms (whole milliseconds),
 `%class-members%placed%rest` 50 -> 9, `%string` 12 -> 3. `rest-controller`'s `GET /` 193-207
--> 177-186 ms. What a table still costs at its first call is its size, compiled whole:
-`%class-members%placed%rest` 9 ms (86 KB of body, 13,344 calls, four locals),
-`%class-generic%placed` 6 ms at the first `@PathVariable`, its `%2` 2 ms at the first JSON body.
-6,272 kind tests are still `or` chains of `if`s there (some 15 B each, 94 KB), 4,821 of them
-in `%class-generic%placed%2`. An arm a function of its own, which compiles only where a class
-is asked, is some 15 B an arm (the call passing the parameters, the function's entry and
-header). **Traps of the measure**: node loads its fetch classes at the first
+-> 177-186 ms. What a table still costs at its first call is its size, compiled whole.
+2026-12-18 (the 5,194,985 B Worker of 79e2823f1, node 24, `trace-report.py`, compiled bodies
+and functions, not the wall clock): `GET /` compiles 3,200 functions, 690,132 B of body
+(`%class-members%placed%rest` 64 KB and its `%2` 28 KB, `%class-method%placed` 40 KB,
+`%class-annotations%placed` and `%2` 36 KB), `/hello/Spring` 442 and 75,057 B
+(`%class-generic%placed` 18 KB), `/greeting/Spring` 1,121 and 104,938 B. With the chains over
+integer keys tables (5,138,310 B, [[optimize-dead-code-elimination]], "A chain over integer keys,
+a table"): 3,201 and 685,787 B (machine code 5,226,864 -> 5,246,488: Liftoff's jump tables),
+443 and 73,688 B, 1,121 and 104,886 B; a fresh process's CPU for the instance, `_initialize`
+and the three, the same within noise (median of 7 in turn, load 27-35: 2.08 s against 2.13).
+An arm a function of its own, which compiles only where a class is asked, is some 15 B an arm
+(the call passing the parameters, the function's entry and header). **Traps of the measure**: node loads its fetch classes at the first
 `Request`, 35-45 ms inside whatever is timed first (`rest-controller` 184-192 ms with a
 `Request` made before the timing, 221-241 without); and what a servlet's initialization
 costs moves to the first request that shares its functions once the image holds it (the
