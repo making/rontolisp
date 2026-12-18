@@ -2738,9 +2738,50 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   `%class-method%placed`'s 302 (3.6 KB), `%class-field%placed`'s 241 (2.7 KB): places spread over
   the 7,432, so a table by place is larger than the tests; the `or`s of few bodies are a text of
   the entries (a sparse one), not of the places.
+- **Tests of a few of the places are a text of those places** (2026-12-19, `JavaLowering.sparse`,
+  `sparseText`; `%java-text-sparse`): where the text of a number a place does not pay, the
+  places a `cond`'s arms or an `or` test, each with its arm's number (none in an `or`'s: a place
+  listed answers 1), in the order of the places, found by halving the entries; the first two
+  characters are a place's digits and a number's. Weighed against the chain as wasm spells it (a
+  kind test and its arm's `if` 11 B, an `or`'s further test 4 more: the Spring Boot Worker's
+  2,766 measured 2026-12-18): a byte a digit, 6 B an arm of the dispatch over its number
+  (`KeyDispatch`'s `br_table`; a test below three arms), 16 B the call, the reader (349 B
+  measured, 400 counted) for each table alone. The Spring Boot Worker (the CLI's build of its `worker` execution, raw /
+  gzip -9) 5,121,877 / 2,470,740 -> 5,109,236 / 2,472,912 weighed as `dispatches` weighs (16
+  B a test less a body):
+  code -18.5 KB, data +6.3 KB (`%class-constructor%placed%rest` 5,067 -> 95 B; gzip grows,
+  digits compressing worse than the tests they replace). Rejected: the reader among the fold's
+  constant readers (`StartupFold.CONSTANT_READERS`), the Worker +3,483 B (dispatch pages of
+  the lambdas the walk then keeps).
+- **An arm is a function of its own where the texts pay for it** (2026-12-19,
+  `JavaLowering.armFunctions`): V8 compiles a function whole at its first call, and the
+  Worker's first `getDeclaredMethods()` compiled `%class-members%placed%rest` (63 KB) and its
+  `%2` (27 KB), `%class-method%placed` (40 KB) and the annotations' (36 KB) for the arms of a
+  few classes. An arm of 4 nodes or more of a table's `cond` (the function's body, or the
+  `cond` over a text's number) is a function `NAME%aN` of the table's parameters its body
+  names, the largest first, 8 B each, while what the texts saved pays (`Saved`, as `sparse`
+  weighs it, less the reader once): a program with no sparse text is as before. The Worker
+  (its `mvn package`): 748 arms, 5,102,488 / 2,476,464 (-19,389 raw, +5,724 gzip against the
+  tree before both); rest-controller `Application` 2,170,992 / 1,063,164 -> 2,167,777 /
+  1,064,743 (280 arms), `WebMvcApplication` 1,824,526 / 856,526 -> 1,822,949 / 857,263,
+  hello-mvcfn-spring 1,789,203 / 887,196 -> 1,784,609 / 887,249, mvcfn-spring 1,875,860 /
+  925,368 -> 1,871,732 / 925,733, spring-proxies 2,099,977 / 1,073,521 -> 2,098,390 /
+  1,074,067, spring-di Preview 1 3,583,728 / 1,048,600 -> 3,582,717 / 1,049,518, size
+  1,674,444 / 806,308 -> 1,670,407 / 807,294, component 3,596,086 / 1,054,658 -> 3,595,131 /
+  1,055,700, size component 1,685,672 / 811,775 -> 1,681,274 / 812,534, its JVM jar 2,739,676
+  -> 2,741,396; the lite hello-mvcfn, the other 30 Java examples at default and size and 37 of
+  size-report's 39 rows byte-identical (the tiny-routes Workers -10 and -22 B);
+  `GET /` compiles 3,225 functions, 527,313 B of body, against 3,202 and 673,306 (9 arms of
+  `%class-members%placed%rest`'s 238). Left at `GET /`: `%class-annotations%placed` and its
+  `%2`, 7.8 and 7.5 KB of tests and calls (511 arms, more than `armText` takes), and
+  `%method-default%placed`, 6.5 KB (each a test of a kind and a name). With the texts weighed
+  as `dispatches` weighs, every arm split (1,106) was 5,109,775 B and the 581 of 64 nodes or
+  more 5,112,796: what an arm costs moves with the dispatch pages' packing more than with its
+  own bytes, so the budget, not one module's measure, bounds it. `WasmInliner` moves no arm back: it leaves
+  a module with an element section alone, which a Java program's `ref.func`s declare.
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (the segments, a text of names and of records, a table's arms by a text, a JDK class's
-  line of annotations) and
+  line of annotations, a sparse text and the arms its saving pays) and
   `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (`L17`: the JDK's lines with
   their constructors, the array types' arms of one body).
 

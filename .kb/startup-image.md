@@ -487,8 +487,16 @@ integer keys tables (5,138,310 B, [[optimize-dead-code-elimination]], "A chain o
 a table"): 3,201 and 685,787 B (machine code 5,226,864 -> 5,246,488: Liftoff's jump tables),
 443 and 73,688 B, 1,121 and 104,886 B; a fresh process's CPU for the instance, `_initialize`
 and the three, the same within noise (median of 7 in turn, load 27-35: 2.08 s against 2.13).
-An arm a function of its own, which compiles only where a class is asked, is some 15 B an arm
-(the call passing the parameters, the function's entry and header). **Traps of the measure**: node loads its fetch classes at the first
+2026-12-19, the tests of a few places a text of those places and an arm of a table a function of
+its own where that text's saving pays ([[java-frontend]], "An arm is a function of its own where
+the texts pay for it"; the Worker 5,121,877 -> 5,102,488 B): `GET /` 3,202 functions and 673,306
+B of body -> 3,225 and 527,313 (9 of `%class-members%placed%rest`'s 238 arms, the table 2,799 B);
+`/hello/Spring` 441 and 74,323 -> 448 and 54,823; `/greeting/Spring` 1,119 and 98,926 -> 1,122 and
+98,881. `rest-controller`'s `Application` (2,170,992 -> 2,167,777 B): `GET /` 2,835 and 372,122 ->
+2,855 and 353,411, its tables 29,456 B -> 6,491 and 14 arms of 3,214. A fresh process's CPU
+for the instance, `_initialize` and the three the same within noise (median of 7 in turn, load
+30-55: 1.94 s against 1.92).
+**Traps of the measure**: node loads its fetch classes at the first
 `Request`, 35-45 ms inside whatever is timed first (`rest-controller` 184-192 ms with a
 `Request` made before the timing, 221-241 without); and what a servlet's initialization
 costs moves to the first request that shares its functions once the image holds it (the
