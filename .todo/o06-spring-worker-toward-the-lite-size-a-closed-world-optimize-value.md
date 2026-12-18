@@ -124,7 +124,11 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         -> `Method.invoked` (`LogFactory.newStandardFactory` -> `Constructor.made`), and
         `%jdk-methods`' own tables 2,205 (through `Constructor.jdkAll`'s closures). Step 3's
         lever is in; held by hand at full reach the two leave 11,323 (step 5 floods).
-        Re-measure both alone on the tree with o40's use numbers (68d1eab40). The evaluation the plan
+        Re-measured 2026-12-18 on a055ae150 (the hello world, the other entries held): all
+        held 5,182, `%jdk-methods` alone 6,724, `%class-constructor%placed%make` alone 5,241,
+        the two together 12,528 (125.7 M joins): `HelloMvcfn.main()` (1,977) through a
+        closure of `%class-members%placed%rest`, `%jdk-methods`' own tables 2,247,
+        `createBean` 650. The evaluation the plan
         named was built and measured
         (`.kb/startup-image.md`, "Measured, not kept: a call of constants evaluated where
         the program is compiled"; `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/evaluated-calls.diff`):
