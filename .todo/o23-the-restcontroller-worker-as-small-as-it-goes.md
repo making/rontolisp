@@ -152,8 +152,10 @@ Shiori default 2,462,843 -> 2,462,876 (+33, 104 under pre-round-11) and size 1,3
 size-report 2 smaller / 37 same (raw -33), Workers all smaller (rest-controller `Application`
 2,196,895 -> 2,196,006, `WebMvcApplication` 1,851,380 -> 1,851,310, hello-mvcfn-spring
 1,811,742 -> 1,810,397, spring-di 3,605,795 -> 3,605,751 and its three others each -44..-70,
-mvcfn-spring 1,898,661 -> 1,897,827, spring-proxies 2,126,831 -> 2,126,761); every measured
-lane at or under pre-round-11 `d69c9eeca^`. Rejected, measured: parameterizing immutable
+mvcfn-spring 1,898,661 -> 1,897,827, spring-proxies 2,126,831 -> 2,126,761; spring-boot-webmvc
+Worker `mvn package` 5,178,441 / 2,481,133 -> 5,178,789 / 2,481,244, 348 over round 11 but
+29,039 under pre-round-11 5,207,828 / 2,488,538); every measured lane at or under
+pre-round-11 `d69c9eeca^`. Rejected, measured: parameterizing immutable
 globals in `WasmOutliner` (+3,628 B on Shiori, greedy run fragmentation); alpha-renaming
 alone (+575 B). Next: the generic arm-search compare (9.07 B of 11.07 B a node) and a
 `br_table` over the arms (needs a new form or wasm pass); then Plan 1's dynamic call counter

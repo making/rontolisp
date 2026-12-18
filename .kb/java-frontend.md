@@ -2813,6 +2813,8 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   component 3,618,153 -> 3,618,109, size component 1,711,987 -> 1,711,934, start-up left
   2,446,500 -> 2,446,433, mvcfn-spring 1,898,661 -> 1,897,827, spring-proxies 2,126,831 ->
   2,126,761; all 31 Java examples and all 14 Workers at or under pre-merge `d69c9eeca^`.
+  spring-boot-webmvc Worker (`mvn package`) 5,178,441 -> 5,178,789 / 2,481,133 -> 2,481,244
+  (348 over round 11, 29,039 under pre-merge 5,207,828 / 2,488,538).
   Rejected: parameterizing immutable globals in `WasmOutliner` (runs share windows differing
   in `global.get` immediates) grew Shiori by 3,628 B (greedy selection fragments the runs
   it shared); alpha-renaming without clause-place keeping left Shiori +575 B.
