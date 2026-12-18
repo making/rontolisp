@@ -5165,13 +5165,25 @@ final class JavaClasses {
 
 	/**
 	 * Whether the classes written for annotations extend {@code Annotations.Base}
-	 * ({@link #ANNOTATIONS_BASE}), set where the program is lowered again after the first
-	 * pass wrote {@link #ANNOTATIONS_BASE} or more.
+	 * ({@link #ANNOTATIONS_BASE}), set where the program is lowered again after a pass
+	 * wrote {@link #ANNOTATIONS_BASE} or more.
 	 */
 	boolean annotationsBase;
 
 	/** The annotation classes the lowering has written ({@link #annotationsBase}). */
 	int annotationClassesMade;
+
+	/**
+	 * Whether the program is to be lowered again from the start with
+	 * {@link #annotationsBase}: a program not a session's has written
+	 * {@link #ANNOTATIONS_BASE} annotation classes without it. The count only grows, so
+	 * the pass stops where it is: what it would lower after is thrown away (the Spring
+	 * Boot example's Worker wrote its 64th in the first pass's second round, at 13 s of
+	 * its 42).
+	 */
+	boolean rebased() {
+		return !this.annotationsBase && !this.session && this.annotationClassesMade >= ANNOTATIONS_BASE;
+	}
 
 	private final Map<JavaClass, String> plainClasses = new IdentityHashMap<>();
 

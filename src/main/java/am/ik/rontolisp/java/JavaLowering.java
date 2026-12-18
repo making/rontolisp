@@ -997,6 +997,13 @@ final class JavaLowering implements JavaEmitter.Context {
 				catch (JavaClass.Absent ex) {
 					throw JavaClasses.error(lowering.unit.source(), 0, Objects.requireNonNull(ex.getMessage()));
 				}
+				if (classes.rebased()) {
+					// the program has many annotation classes: lowered again, each
+					// extending Annotations.Base (one body, no dispatcher over them)
+					rebuild = true;
+					totalPasses += passes;
+					break;
+				}
 				if (classes.version() == version) {
 					forms = lowering.resumed(forms);
 					// every @WitImport interface is checked against its WIT, used or not;
@@ -1024,14 +1031,6 @@ final class JavaLowering implements JavaEmitter.Context {
 						List<LispVal> all = new ArrayList<>(forms);
 						all.addAll(classes.reactor.directives());
 						forms = all;
-					}
-					if (!base && session == null && classes.annotationClassesMade >= JavaClasses.ANNOTATIONS_BASE) {
-						// the program has many annotation classes: lowered again, each
-						// extending
-						// Annotations.Base (one body, no dispatcher over them)
-						rebuild = true;
-						totalPasses += passes;
-						break;
 					}
 					if (classes.census != null) {
 						classes.census.written(program, lowering.loweredMethods, lowering.loweredInits);
@@ -1420,6 +1419,9 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				generated = generatedFunctions();
 				lowerReached();
+				if (this.classes.rebased()) {
+					return List.of();
+				}
 			}
 			while (lowered != this.lowerings);
 			this.generationOver = true;
@@ -2474,6 +2476,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		while (more) {
 			more = false;
 			for (Method method : List.copyOf(this.classes.reached)) {
+				if (this.classes.rebased()) {
+					return;
+				}
 				// a class a JVM refuses to link runs none of its code
 				if (method.owner.isLocal || method.isAbstract || !this.classes.links(method.owner)
 						|| !this.loweredMethods.add(method)) {

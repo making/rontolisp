@@ -3039,7 +3039,13 @@ and the annotations of members" above.
   (267 bodies, 222 `...A$NNNN`) is `structureDispatch`'s two searches -- the bodies are
   constant reads after the fold/inliner (replacing them with class values in the arms grew
   the 143-arm probe +187 B). A program whose lowering writes 64 or more annotation classes
-  (`JavaClasses.ANNOTATIONS_BASE`) is lowered again (`JavaLowering.lowered`): each extends
+  (`JavaClasses.ANNOTATIONS_BASE`) is lowered again from the start (`JavaLowering.lowered`):
+  the pass stops where it writes the 64th (`JavaClasses.rebased`; the count only grows, so
+  the decision is the one the whole lowering would make; pinned at three passes by
+  `JavaLoweringTest`'s 70-annotation program). Measured 2026-12-18 on the Spring Boot
+  example's Worker, which writes its 64th in the first pass's second round: the passes'
+  main-thread CPU 100.0 s with the first lowering run to its end, 63.4 s stopped (a pass of
+  14.4 s, then 2), the same bytes. Each annotation class extends
   `rontolisp.internal.Annotations.Base`, whose constructor keeps the annotation type's class
   literal in a slot and whose `annotationType()` reads it, instead of a method of its own;
   the call through `Annotation` is one body and the dispatcher is gone (probe 4,112 -> 112 B,
