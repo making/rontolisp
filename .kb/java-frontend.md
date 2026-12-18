@@ -2709,6 +2709,23 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (a searched predicate, a dispatch of 600 arms, an interface's test of 5 classes) and
   java-spec, whose cases are one program of hundreds of classes, on the four backends.
+- **Object's three merge arms with the same lowered body** (2026-12-18): in `%string`,
+  `%equals` and `%hash` (`JavaLowering.objectSearch`), an arm whose method's lowered defun
+  (parameters, declarations and body, without its name) prints alike an earlier arm's is
+  that arm: its class tags join the earlier arm's clause (tag ownership first-wins in clause
+  order as `%obj-which` was), so one search step and one call serve both; arms whose bodies
+  differ lower byte-identically. Of 575/454/455 arms, 79/81/90 merge (annotation `toString`
+  and `hashCode` constants and other equal bodies); arms whose compiled bodies fold equal
+  while their defun text differs (parameter or temporary names) stay. Measured (raw / gzip
+  -9 -n): rest-controller `Application` 2,199,972 / 1,070,206 -> 2,196,895 / 1,069,006,
+  `WebMvcApplication` 1,853,338 / 864,947 -> 1,851,380 / 864,153, hello-mvcfn-spring
+  1,813,811 / 893,316 -> 1,811,742 / 892,299, spring-di 3,609,810 / 1,055,480 -> 3,605,795
+  / 1,053,958, its size 1,704,743 / 813,554 -> 1,700,757 / 812,903, component 3,622,168 /
+  1,061,355 -> 3,618,153 / 1,060,137, size component 1,715,973 / 820,038 -> 1,711,987 /
+  818,606, hello-mvcfn-spring at size 5,145,925 / 1,722,800 -> 5,143,739 / 1,722,139,
+  start-up left 2,449,153 / 1,147,526 -> 2,446,500 / 1,146,361, mvcfn-spring 1,903,359 /
+  931,598 -> 1,898,661 / 931,359, spring-proxies 2,128,789 / 1,082,018 -> 2,126,831 /
+  1,081,199; hello-mvcfn lite the same bytes.
 
 ## Generic types, records and the annotations of members (2026-11-25, l66)
 
