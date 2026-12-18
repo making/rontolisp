@@ -487,8 +487,16 @@ integer keys tables (5,138,310 B, [[optimize-dead-code-elimination]], "A chain o
 a table"): 3,201 and 685,787 B (machine code 5,226,864 -> 5,246,488: Liftoff's jump tables),
 443 and 73,688 B, 1,121 and 104,886 B; a fresh process's CPU for the instance, `_initialize`
 and the three, the same within noise (median of 7 in turn, load 27-35: 2.08 s against 2.13).
-An arm a function of its own, which compiles only where a class is asked, is some 15 B an arm
-(the call passing the parameters, the function's entry and header). **Traps of the measure**: node loads its fetch classes at the first
+2026-12-19, the tests of a few places a text of those places and an arm of a table a function of
+its own where that text's saving pays ([[java-frontend]], "An arm is a function of its own where
+the texts pay for it"; the Worker 5,121,877 -> 5,102,488 B): `GET /` 3,202 functions and 673,306
+B of body -> 3,225 and 527,313 (9 of `%class-members%placed%rest`'s 238 arms, the table 2,799 B);
+`/hello/Spring` 441 and 74,323 -> 448 and 54,823; `/greeting/Spring` 1,119 and 98,926 -> 1,122 and
+98,881. `rest-controller`'s `Application` (2,170,992 -> 2,167,777 B): `GET /` 2,835 and 372,122 ->
+2,855 and 353,411, its tables 29,456 B -> 6,491 and 14 arms of 3,214. A fresh process's CPU
+for the instance, `_initialize` and the three the same within noise (median of 7 in turn, load
+30-55: 1.94 s against 1.92).
+**Traps of the measure**: node loads its fetch classes at the first
 `Request`, 35-45 ms inside whatever is timed first (`rest-controller` 184-192 ms with a
 `Request` made before the timing, 221-241 without); and what a servlet's initialization
 costs moves to the first request that shares its functions once the image holds it (the
@@ -805,8 +813,10 @@ budget's unit.
   `%java-array-class` 194, `Class.isAssignableFrom(Class)` 192 and `%class-object` 94 (class
   objects), `ConcurrentHashMap.Walk.advance` 146 (nodes), `ArrayList.add(Object)` 137.
 - **The bound, and what holds the reach** (re-measured 2026-12-15, the hello world of 16,071
-  functions, 13,671 reached): 31 functions a run of the served requests never enters, held
-  unreached by hand (`.fold.held`), leave 5,637 reached. Each opened alone, the other 30 held:
+  functions, 13,671 reached): 31 functions held unreached by hand (`.fold.held`) leave 5,637
+  reached. **Two of them a run enters** (measured 2026-12-19: "The bound held what a run
+  enters", below), so this bound and the counts against it hold `LogFactory.getLog` of a new
+  name; the table is of that base. Each opened alone, the other 30 held:
   25 add at most 169; six flood, each to `main` or `createBean`:
 
   | opened | reached | what reaches the rest (`.fold.edges`) |
@@ -1139,11 +1149,48 @@ budget's unit.
   4,949 -> 4,166, the four of steps 1 and 3 open 5,433 -> 4,783, `OrderComparator.compare`
   open too 10,962 -> 5,064 (stopped), `%jdk-methods` alone 6,525 -> 5,405,
   `%class-constructor%placed%make` alone 5,035 -> 4,250, the two together 12,403 -> 7,294;
-  **the two held, the other 29 open, 5,658** (round 9: 11,323) -- step 2's flood is the one
-  left: 1,354,489 / 696,472 B so held (a measurement build: the held kept whole where named).
+  the two held, the other 29 open, 5,658 (round 9: 11,323), 1,354,489 / 696,472 B so held --
+  a module no request answers: a run enters `%jdk-methods` ("The bound held what a run
+  enters", below).
   Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`K17.toString()`
   dropped: 70 records make `%string` a search, given the text of what was handed out; either
   half alone keeps it).
+- **The bound held what a run enters** (measured 2026-12-19 on 4f77279f7, the hello world,
+  full reach 12,527 and 1,785,557 / 884,938 B; measurement builds run under node, `/` and
+  `/nope`). A module built with `%jdk-methods` held answers every request 500: the first
+  request's `WebAsyncManager.<clinit>` asks `LogFactory.getLog` for a name the start-up did
+  not log, and `LogFactoryImpl.newInstance` makes the `Jdk14Logger` through the reflective
+  constructor, use 2239 (held alone 5,712 reached, 1,312,604 B). With the other 30 held it
+  is a trap after `HttpHeaders.getContentLength()`: `ServletRequestHeadersAdapter.getFirst(String)`
+  is entered too. **Step 2's flood was the held logger**: no constructor of an object with
+  an instance logger completed (`AbstractApplicationContext`, `SimpleAliasRegistry`,
+  `MessageSourceSupport`, `ErrorHandlingServerResponse` -- one each response), nor a class
+  initializer with a static one; `%jdk-methods` walked for use 2239 alone, `make` held:
+  10,949; with `Jdk14Logger.new(String)` held as well 5,666. **The bound is the other 29
+  held** (`held-29.txt` of the o06 artefacts): 5,690 reached, 9.5 M joins, 1,325,246 /
+  686,001 B, `/` 200 and `/nope` 404. Each opened alone: `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)`
+  11,711 (walked for the heap multicaster with a listener bean name handed out),
+  `%class-constructor%placed%make` 7,307, `MergedAnnotationFinder.process` 7,164,
+  `OrderComparator.compare` 6,053, `canLoad` 5,824, `StaticApplicationContext.new()` 5,804,
+  the other 23 at most 5,697. `make` is not entered by a run (held alone at full reach:
+  12,056, 1,774,133 / 882,017, the requests answering); `supportsEvent` held alone at full
+  reach 12,523: the floods reach one region, so a module moves only once all are stopped.
+- **The use numbers of `%jdk-methods` read exactly: measured, not built** (2026-12-19, the
+  same base; measurement builds, `exp-uses.diff` of the o06 artefacts). Each entry's `u`
+  read where the walk knows the text (`Method.jdkAll` / `linedAll`, `Constructor.jdkAll` /
+  `linedAll`, `jdkNamed` by the names asked or its class's line): 12,527, no function fewer
+  (62.7 -> 56.1 M joins). With the readers walked for no class the walk does not know as
+  well (unsound) 11,580, as with `%jdk-methods` walked for no use it does not know
+  (unsound): 11,576, 1,693,657 / 847,284 (-91,900 / -37,654; `make` held too 1,677,765 /
+  843,464), the requests answering. Why exactness alone moves nothing: a value of more than
+  `PER_SITE` closures of one form holds the form's wild closure (`widened`), into which
+  `lambda` captures every maker's variables, so `Method.invoked` of the `Method`s handed out
+  calls `calls0`'s invoker with every use of every class whose members a walk read; and the
+  readers are walked for `any java.lang.Class` (`getDeclaredMethods`, `getMethods`,
+  `publicListed`, `getDeclaredConstructors`, `constructorTyped`, `declaredTyped`,
+  `getDeclaredMethod`, `interfaceMethod`, `publicMethod` all are), whose line is any line.
+  So the call of `jdkAll` evaluated whole, or the lowering deciding the uses, is worth -92 KB
+  at most, and only where no reader is walked for an unknown class.
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).

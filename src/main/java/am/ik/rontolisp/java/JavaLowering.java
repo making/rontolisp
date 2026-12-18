@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.IntPredicate;
@@ -14252,7 +14253,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		Texts texts = new Texts(places, named, creations);
 		this.declaredClassesLined = false;
 		this.parametersLined = false;
+		this.saved = new Saved();
 		List<LispVal> rewritten = new ArrayList<>(forms.subList(0, first));
+		// the functions of the tables kept, by their places among the forms
+		List<Integer> tables = new ArrayList<>();
 		LispVal kind = list(slotAccessor(this.classes.library(CLASS), "kind"), RECEIVER);
 		for (LispVal form : forms.subList(first, forms.size())) {
 			Set<String> asked = new HashSet<>();
@@ -14289,14 +14293,24 @@ final class JavaLowering implements JavaEmitter.Context {
 			boolean kept = this.classes.version() == this.startVersion;
 			if (lined != null) {
 				for (LispVal each : lined) {
-					rewritten.add(kept ? dispatched(each, places.size()) : each);
+					if (kept) {
+						tables.add(rewritten.size());
+					}
+					rewritten.add(kept ? dispatched(each, places.size(), this.saved) : each);
 				}
 				continue;
 			}
 			LispVal text = name.equals(ARRAY_OF) ? arrayOfText(defun.get(3), texts) : null;
-			rewritten.add(list(cl("defun"), inner, list(innerParameters), text != null ? text : kept
-					? dispatched(textual(merged(byKind(kindTold(defun.get(3), kind), kinds)), texts), places.size())
-					: defun.get(3)));
+			if (kept && text == null) {
+				tables.add(rewritten.size());
+			}
+			rewritten.add(list(cl("defun"), inner, list(innerParameters),
+					text != null ? text
+							: kept ? dispatched(textual(merged(byKind(kindTold(defun.get(3), kind), kinds)), texts),
+									places.size(), this.saved) : defun.get(3)));
+		}
+		if (this.saved.bytes > SPARSE_READER_BYTES) {
+			armFunctions(rewritten, tables, this.saved.bytes - SPARSE_READER_BYTES);
 		}
 		forms.clear();
 		forms.addAll(rewritten);
@@ -15418,22 +15432,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * past its arms is left out. Each where the tests cost more than the text a place
 	 * ({@link #dispatches}): a table holding the classes of no annotation in an
 	 * {@code or} of 128 tests an arm ({@link #groupedArms}) asks a few places' arms.
+	 * Where they cost less than that but more than a text of the places they test alone,
+	 * each with its arm's number ({@link #sparse}), that text
+	 * ({@code %java-text-sparse}): the places a table tests are a few of the program's.
 	 * @param places the count of the places
+	 * @param saved what the sparse texts made save, added to
 	 */
-	private static LispVal dispatched(LispVal form, int places) {
+	static LispVal dispatched(LispVal form, int places, Saved saved) {
 		if (!(form instanceof LispCons cons) || !cons.isProperList() || cons.car().equals(QUOTE_OP)) {
 			return form;
 		}
 		List<LispVal> elements = cons.toList();
-		LispVal made = cons.car().equals(COND_OP) ? armText(elements.subList(1, elements.size()), places)
-				: cons.car().equals(OR_OP) ? memberText(elements.subList(1, elements.size()), places) : null;
+		LispVal made = cons.car().equals(COND_OP) ? armText(elements.subList(1, elements.size()), places, saved)
+				: cons.car().equals(OR_OP) ? memberText(elements.subList(1, elements.size()), places, saved) : null;
 		if (made != null) {
 			return made;
 		}
 		List<LispVal> each = new ArrayList<>(elements.size());
 		boolean changed = false;
 		for (LispVal element : elements) {
-			LispVal one = dispatched(element, places);
+			LispVal one = dispatched(element, places, saved);
 			changed |= one != element;
 			each.add(one);
 		}
@@ -15443,7 +15461,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * A {@code cond}'s clauses as {@link #dispatched} reads them, {@code null} where not.
 	 */
-	private static @Nullable LispVal armText(List<LispVal> clauses, int places) {
+	private static @Nullable LispVal armText(List<LispVal> clauses, int places, Saved saved) {
 		int arms = 0;
 		while (arms < clauses.size() && clauses.get(arms) instanceof LispCons clause && clause.isProperList()
 				&& clause.toList().size() == 2 && !kindPlaces(clause.car()).isEmpty()) {
@@ -15481,22 +15499,27 @@ final class JavaLowering implements JavaEmitter.Context {
 				placed.putIfAbsent(place, number);
 			}
 		}
-		if (bodies.size() > TABLE_SEGMENT || !dispatches(tests, bodies.size(), places)) {
+		if (bodies.size() > TABLE_SEGMENT) {
+			return null;
+		}
+		LispVal text = dispatches(tests, bodies.size(), places) ? placedText(placed, places)
+				: sparse(tests, arms, placed, bodies.size(), saved) ? sparseText(placed, true) : null;
+		if (text == null) {
 			return null;
 		}
 		if (bodies.isEmpty()) {
-			return dispatched(otherwise, places);
+			return dispatched(otherwise, places, saved);
 		}
 		List<LispVal> cond = new ArrayList<>(List.of(cl("cond")));
 		for (int number = 1; number <= bodies.size(); number++) {
-			cond.add(list(call("eql", ARM_NUMBER, integer(number)), dispatched(bodies.get(number - 1), places)));
+			cond.add(list(call("eql", ARM_NUMBER, integer(number)), dispatched(bodies.get(number - 1), places, saved)));
 		}
-		cond.add(list(T, dispatched(otherwise, places)));
-		return JavaForms.let(ARM_NUMBER, placedText(placed, places), List.of(list(cond)));
+		cond.add(list(T, dispatched(otherwise, places, saved)));
+		return JavaForms.let(ARM_NUMBER, text, List.of(list(cond)));
 	}
 
 	/** An {@code or} of kinds as {@link #dispatched} reads it, {@code null} where not. */
-	private static @Nullable LispVal memberText(List<LispVal> tests, int places) {
+	private static @Nullable LispVal memberText(List<LispVal> tests, int places, Saved saved) {
 		Map<Long, Integer> placed = new HashMap<>();
 		for (LispVal test : tests) {
 			List<Long> named = kindPlaces(test);
@@ -15505,7 +15528,103 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			placed.put(named.get(0), 1);
 		}
-		return dispatches(tests.size(), 1, places) ? call(">", placedText(placed, places), integer(0)) : null;
+		LispVal text = dispatches(tests.size(), 1, places) ? placedText(placed, places)
+				: sparse(tests.size(), 1, placed, 0, saved) ? sparseText(placed, false) : null;
+		return text != null ? call(">", text, integer(0)) : null;
+	}
+
+	/**
+	 * Whether a text of the places a table's tests name, each with its arm's number where
+	 * it has {@code bodies}, costs less than the tests, by more than its reader
+	 * ({@link #SPARSE_READER_BYTES}); what it saves is added to {@code saved}. The tests:
+	 * a test of a kind and its arm's {@code if} {@link #CHAIN_TEST_BYTES}, each further
+	 * test of an arm's {@code or} {@link #CHAIN_LINK_BYTES} more. The text: a byte a
+	 * digit, the call reading it, and each body an arm of the dispatch over its number
+	 * ({@link #NUMBERED_ARM_BYTES}, a table where a backend selects in one; a test of the
+	 * number below three arms).
+	 * @param arms the arms testing kinds
+	 * @param bodies the bodies they hold, 0 where a place listed answers 1
+	 */
+	private static boolean sparse(int tests, int arms, Map<Long, Integer> placed, int bodies, Saved saved) {
+		long entries = 0;
+		long largest = 0;
+		for (Map.Entry<Long, Integer> each : placed.entrySet()) {
+			if (each.getValue() > 0) {
+				entries++;
+				largest = Math.max(largest, each.getKey());
+			}
+		}
+		int width = digits(largest) + (bodies > 0 ? digits(bodies) : 0);
+		long bytes = (long) tests * CHAIN_TEST_BYTES + (long) (tests - arms) * CHAIN_LINK_BYTES - entries * width
+				- SPARSE_CALL_BYTES - (long) Math.max(bodies, 1) * (bodies < 3 ? CHAIN_TEST_BYTES : NUMBERED_ARM_BYTES);
+		if (bytes <= SPARSE_READER_BYTES) {
+			return false;
+		}
+		saved.bytes += bytes;
+		return true;
+	}
+
+	/**
+	 * What a test of a kind and the {@code if} of its arm cost in a chain, measured on
+	 * wasm: 11.0 B each of the Spring Boot Worker's tables' 2,766 (2026-12-18).
+	 */
+	private static final int CHAIN_TEST_BYTES = 11;
+
+	/**
+	 * What a test of an arm's {@code or} costs more, measured as
+	 * {@link #CHAIN_TEST_BYTES}.
+	 */
+	private static final int CHAIN_LINK_BYTES = 4;
+
+	/**
+	 * What an arm costs in a dispatch over the number a text answers where a backend
+	 * selects it by a table: a label, the arm's block and its way out.
+	 */
+	private static final int NUMBERED_ARM_BYTES = 6;
+
+	/** What the call reading a sparse text costs, its literal's own bytes included. */
+	private static final int SPARSE_CALL_BYTES = 16;
+
+	/**
+	 * The text {@code %java-text-sparse} reads a place's number off: the count of digits
+	 * a place is written with, from {@code 0}, then that of a number, {@code 0} where
+	 * every place listed answers 1; then, in the order of the places, each place listed
+	 * and its number, in digits of a base of 64 from {@code 0}. A place of number 0 is
+	 * left out.
+	 */
+	private static LispVal sparseText(Map<Long, Integer> placed, boolean numbered) {
+		TreeMap<Long, Integer> listed = new TreeMap<>();
+		int largest = 0;
+		for (Map.Entry<Long, Integer> each : placed.entrySet()) {
+			if (each.getValue() > 0) {
+				listed.put(each.getKey(), each.getValue());
+				largest = Math.max(largest, each.getValue());
+			}
+		}
+		int width = digits(listed.isEmpty() ? 0 : listed.lastKey());
+		int numberWidth = numbered ? digits(largest) : 0;
+		StringBuilder text = new StringBuilder().append((char) ('0' + width)).append((char) ('0' + numberWidth));
+		listed.forEach((place, number) -> {
+			appendDigits(text, place, width);
+			appendDigits(text, number, numberWidth);
+		});
+		return runtimeCall("text-sparse", string(text.toString()), call("ash", KIND, integer(-8)));
+	}
+
+	/** The count of digits of a base of 64 a number is written with, at least one. */
+	private static int digits(long number) {
+		int width = 1;
+		while (number >= 1L << (6 * width)) {
+			width++;
+		}
+		return width;
+	}
+
+	/** Appends a number in {@code width} digits of a base of 64 from {@code 0}. */
+	private static void appendDigits(StringBuilder text, long number, int width) {
+		for (int digit = width - 1; digit >= 0; digit--) {
+			text.append((char) ('0' + ((number >> (6 * digit)) & 63)));
+		}
 	}
 
 	/** The form reading a place's number off a text of the numbers given by place. */
@@ -15544,6 +15663,148 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * What {@code %java-text-placed} and the function it calls cost, measured on wasm.
 	 */
 	private static final int TEXT_READER_BYTES = 900;
+
+	/**
+	 * What {@code %java-text-sparse} costs, measured on wasm ({@link #sparse}): 349 B.
+	 */
+	private static final int SPARSE_READER_BYTES = 400;
+
+	/**
+	 * What the sparse texts of the tables {@link #placed} makes save, as {@link #sparse}
+	 * weighs them: what the arms made functions of their own may spend
+	 * ({@link #armFunctions}).
+	 */
+	private Saved saved = new Saved();
+
+	/**
+	 * The bytes the sparse texts {@link #dispatched} makes save, as {@link #sparse}
+	 * weighs them.
+	 */
+	static final class Saved {
+
+		long bytes;
+
+	}
+
+	/**
+	 * The arms of the tables over the class objects that are functions of their own, the
+	 * largest first, for as long as {@code budget} pays what each costs
+	 * ({@link #ARM_FUNCTION_BYTES}): an engine compiling a function at its first call
+	 * (V8) compiles a table whole where a program first asks one class's members, some
+	 * 170 KB of the Spring Boot Worker's first request, where an arm of its own is
+	 * compiled where its class is asked. An arm is a clause of the {@code cond} a table's
+	 * function is, or holds over the number a text answers ({@link #dispatched}); its
+	 * function takes the table's parameters its body names. An arm of fewer than
+	 * {@link #ARM_FUNCTION_NODES} nodes stays.
+	 * @param forms the forms, each table's function among them
+	 * @param tables the places of the tables' functions among the forms
+	 * @param budget the bytes the arms may cost
+	 */
+	static void armFunctions(List<LispVal> forms, List<Integer> tables, long budget) {
+		record Arm(int table, int clause, long nodes) {
+		}
+		List<Arm> arms = new ArrayList<>();
+		for (int table : tables) {
+			List<LispVal> clauses = armClauses(forms.get(table));
+			for (int index = 0; index < clauses.size(); index++) {
+				if (clauses.get(index) instanceof LispCons clause && clause.isProperList()
+						&& clause.toList().size() == 2 && !clause.car().equals(T)) {
+					long nodes = nodes(clause.toList().get(1), Long.MAX_VALUE);
+					if (nodes >= ARM_FUNCTION_NODES) {
+						arms.add(new Arm(table, index, nodes));
+					}
+				}
+			}
+		}
+		arms.sort(Comparator.comparingLong(Arm::nodes).reversed());
+		Map<Integer, Set<Integer>> chosen = new HashMap<>();
+		long left = budget;
+		for (Arm arm : arms) {
+			if (left < ARM_FUNCTION_BYTES) {
+				break;
+			}
+			left -= ARM_FUNCTION_BYTES;
+			chosen.computeIfAbsent(arm.table(), table -> new HashSet<>()).add(arm.clause());
+		}
+		List<Integer> order = new ArrayList<>(chosen.keySet());
+		order.sort(Comparator.reverseOrder());
+		for (int table : order) {
+			List<LispVal> defun = ((LispCons) forms.get(table)).toList();
+			LispSymbol name = (LispSymbol) defun.get(1);
+			List<LispVal> parameters = ((LispCons) defun.get(2)).toList();
+			LispVal body = defun.get(3);
+			boolean numbered = !(body instanceof LispCons cons && cons.car().equals(COND_OP));
+			List<LispVal> scope = new ArrayList<>(parameters);
+			if (numbered) {
+				scope.add(ARM_NUMBER);
+			}
+			List<LispVal> clauses = armClauses(forms.get(table));
+			Set<Integer> picked = Objects.requireNonNull(chosen.get(table));
+			List<LispVal> made = new ArrayList<>();
+			List<LispVal> cond = new ArrayList<>(List.of(cl("cond")));
+			for (int index = 0; index < clauses.size(); index++) {
+				LispVal each = clauses.get(index);
+				if (!picked.contains(index)) {
+					cond.add(each);
+					continue;
+				}
+				List<LispVal> clause = ((LispCons) each).toList();
+				List<LispVal> passed = new ArrayList<>();
+				for (LispVal variable : scope) {
+					if (occurs(clause.get(1), variable)) {
+						passed.add(variable);
+					}
+				}
+				LispSymbol arm = new LispSymbol(name.name() + "%a" + (index + 1));
+				made.add(list(cl("defun"), arm, list(passed), clause.get(1)));
+				cond.add(list(clause.get(0), form(arm, passed)));
+			}
+			LispVal rebuilt = numbered ? JavaForms.let(ARM_NUMBER,
+					((LispCons) ((LispCons) ((LispCons) body).toList().get(1)).car()).toList().get(1),
+					List.of(list(cond))) : list(cond);
+			forms.set(table, list(cl("defun"), name, defun.get(2), rebuilt));
+			forms.addAll(table + 1, made);
+		}
+	}
+
+	/**
+	 * The clauses of a table's arms: of the {@code cond} its function is, or holds over
+	 * the number a text answers ({@link #armText}); none where it is neither.
+	 */
+	private static List<LispVal> armClauses(LispVal defun) {
+		List<LispVal> parts = defun instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
+		LispVal body = parts.size() == 4 ? parts.get(3) : NIL;
+		if (body instanceof LispCons let && let.isProperList() && let.car().equals(cl("let"))
+				&& let.toList().size() == 3 && let.toList().get(1) instanceof LispCons bindings
+				&& bindings.isProperList() && bindings.toList().size() == 1
+				&& bindings.car() instanceof LispCons binding && binding.car().equals(ARM_NUMBER)) {
+			body = let.toList().get(2);
+		}
+		return body instanceof LispCons cond && cond.isProperList() && cond.car().equals(COND_OP)
+				? cond.toList().subList(1, cond.toList().size()) : List.of();
+	}
+
+	/** Whether a symbol occurs anywhere in a form, quoted or not. */
+	private static boolean occurs(LispVal form, LispVal symbol) {
+		LispVal rest = form;
+		while (rest instanceof LispCons cons) {
+			if (cons.car().equals(symbol) || cons.car() instanceof LispCons inner && occurs(inner, symbol)) {
+				return true;
+			}
+			rest = cons.cdr();
+		}
+		return rest.equals(symbol) || form.equals(symbol);
+	}
+
+	/**
+	 * What an arm made a function of its own costs, measured on wasm
+	 * ({@link #armFunctions}): the call passing the parameters, the function's entry and
+	 * header.
+	 */
+	private static final int ARM_FUNCTION_BYTES = 8;
+
+	/** The fewest nodes of an arm {@link #armFunctions} makes a function of its own. */
+	private static final long ARM_FUNCTION_NODES = 4;
 
 	/** The number of the arm a text answers a place ({@link #dispatched}). */
 	private static final LispSymbol ARM_NUMBER = new LispSymbol("%arm");
@@ -18216,7 +18477,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal read = JavaForms.let(text, list(CLASS_MEMBERS, RECEIVER, integer(OWN_DECLARED_CLASSES)),
 				List.of(call("if", text, runtimeCall("placed-objects", text, object), call("vector"))));
 		arms.add(list(T, call("if", call("eql", integer(0), call("logand", KIND, integer(6))), read, call("vector"))));
-		LispVal transformed = dispatched(textual(merged(byKind(list(arms), kinds)), texts), texts.places.size());
+		LispVal transformed = dispatched(textual(merged(byKind(list(arms), kinds)), texts), texts.places.size(),
+				this.saved);
 		return List.of(list(cl("defun"), inner, list(parameters), transformed));
 	}
 
@@ -18661,7 +18923,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal read = JavaForms.let(text, list(CLASS_MEMBERS, RECEIVER, integer(OWN_PARAMETERS)),
 				List.of(call("if", text, runtimeCall("own-parameters", text, member), NIL)));
 		arms.add(list(T, call("if", call("eql", integer(0), call("logand", KIND, integer(6))), read, NIL)));
-		LispVal transformed = dispatched(textual(merged(byKind(list(arms), kinds)), texts), texts.places.size());
+		LispVal transformed = dispatched(textual(merged(byKind(list(arms), kinds)), texts), texts.places.size(),
+				this.saved);
 		return List.of(list(cl("defun"), inner, list(parameters), transformed));
 	}
 

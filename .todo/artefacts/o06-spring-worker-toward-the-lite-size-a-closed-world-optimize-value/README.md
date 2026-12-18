@@ -22,7 +22,20 @@ kept: the hello world's module grows; the form kept on 2026-12-19 answers no nil
 method's receiver and makes a call its receiver's classes refuse one no run makes
 (`.kb/startup-image.md`, "No method is entered with nil").
 
-`held-31.txt`: the 31 functions a run of the served requests never enters, a name a line,
-sorted, for `-Drontolisp.startup-image.fold.held=FILE` (`.kb/startup-image.md`, "The bound, and
-what holds the reach"). The 25 small ones are those the plan's steps 1-3 do not name; step 5
-floods with the first twelve of them in this order open.
+`held-31.txt`: the 31 functions held by hand, a name a line, sorted, for
+`-Drontolisp.startup-image.fold.held=FILE` (`.kb/startup-image.md`, "The bound, and what holds
+the reach"). Two of them a run enters: `%jdk-methods` and
+`ServletRequestHeadersAdapter.getFirst(String)` (same file, "The bound held what a run
+enters"); a module built with them held answers no request.
+
+`held-29.txt`: `held-31.txt` without those two, the bound since 2026-12-19: built so, the hello
+world answers `/` and `/nope`.
+
+`exp-uses.diff` (against 4f77279f7, 2026-12-19): measurement switches in `StartupFold.called`
+under `-Drontolisp.startup-image.fold.exp=` (letters combined): `E1` the member readers
+(`Method.jdkAll` .. `jdkNamed`) walked for heap class objects alone, `E2` `%jdk-methods`
+walked for known uses alone (both unsound), `E6` / `E7` / `E8` each entry's `u` read off a
+text the walk knows (`jdkAll` / `linedAll`; `jdkNamed` by the names asked; by its class's
+line), `D1` each call of `%jdk-methods` for an unknown use printed with the closure's maker.
+Measured and not built (`.kb/startup-image.md`, "The use numbers of `%jdk-methods` read
+exactly").

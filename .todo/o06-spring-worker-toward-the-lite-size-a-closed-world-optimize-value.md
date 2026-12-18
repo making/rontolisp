@@ -120,39 +120,76 @@ KiB, gzip 873.99), `rest-controller` 2,166,206 / 1,060,700 (2,121.18, gzip 1,049
 `spring` lane passing there (1,486 tests), `/` 200 and `/nope` 404 from each public address,
 the Boot Worker's README requests as written.
 
+**Measured 2026-12-19, round 11** (on 4f77279f7, the hello world, measurement builds run
+under node; `.kb/startup-image.md`, "The bound held what a run enters" and "The use numbers
+of `%jdk-methods` read exactly"): **the bound of rounds 1-10 was below what a run needs.** A
+run enters two of the 31 held: `%jdk-methods` (the first request makes a `Jdk14Logger`
+through the reflective constructor, use 2239, for `WebAsyncManager`'s logger) and
+`ServletRequestHeadersAdapter.getFirst(String)`; a module built with them held answers no
+request. "Step 2's flood" was `LogFactory.getLog` of a new name never returning while
+`%jdk-methods` was held. The bound is the other 29 held: 5,690 functions, 1,325,246 /
+686,001 B, `/` 200 and `/nope` 404 (full reach 12,527, 1,785,557 / 884,938). The plan's next
+move for step 2 (the use numbers exact) moves no function at full reach; it is worth -91,900
+/ -37,654 B at most, and only where no member reader is walked for an unknown class.
+
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
-1. **The fold's reach** (re-measured 2026-12-15, `.kb/startup-image.md`, "The fold": the
-   table per entry, the bound, why `supportsEvent` flooded): 13,671 of 16,071 functions
-   reached; the 31 held leave 5,637. Six entries flood, each to `main` or `createBean`; on
-   2026-12-17 12,890 of 16,012, the 31 held leave 5,398, and four flood (`supportsEvent`
-   stopped, `%class-constructor%placed%make` 5,453 opened alone); with classes kept apart
-   (step 3) 12,883, the 31 held 5,345, one floods (`process` 11,051), `%jdk-methods` opened
-   alone 6,810 (its tables, step 2) and `%class-constructor%placed%make` 5,400; on 2026-12-18,
-   with the containers past a function's walks walked apart (step 3, kept), none of step 3
-   floods while the others are held and the two of step 2 flood together (12,529), full reach
-   12,849. **The bound needs more than step 2** (2026-12-18): step 2's two held, the other 29
-   open, 11,323 (2,361,172 / 858,145 B): `supportsEvent` floods again to `getType(String)`,
-   SpEL and `createBean` once the first twelve of the other 25 entries are open (step 5 below).
-   **Since 2026-12-19 it does not** (step 5 stopped): step 2's two held, 5,658 (1,354,489 /
-   696,472 B, the held kept whole where named). The rule step 4 named is not in its way since
-   2026-12-18 (the 31 held and their calls made by no run, a measurement build: the hello world
-   1,326,941 / 505,443 against 2,330,853 / 880,849 at full reach, -43% / -43%). **Decided
-   2026-12-11: the fold is made more exact; reflection is not closed over what the start-up
-   asked, and no contract changes** (Spring reflects on new classes in a request).
-   - **Protocol.** One entry opened, the other 30 held: `-Drontolisp.startup-image=true`,
-     `-Drontolisp.startup-image.fold.held=FILE` (the names, a line each), `.fold.reached=FILE`
-     and `.fold.edges=FILE`; `.fold.why=NAME;NAME` with `.fold.stats=true` prints a
-     function's walks, `.fold.why-handed=NAME;NAME` where a structure is handed out whole,
-     and the debug summary the joins. An entry is stopped when its count is the one with all
-     held. A lever
-     is kept when no module grows (the three Spring Workers, `mvcfn` -- the canary of a fold
-     past its budget --, the eight Java Workers, `spring-di`), the served corpus's closed leg
-     answers as before (`-Drontolisp.fetch-spec.profiles=spring`, the native binary too), and
-     the first request is no slower.
-   - **What each half is worth** (measured 2026-12-17, raw / gzip -9 and functions reached,
-     the entries held by hand at full reach): the two of step 2 against the four of steps 1
-     and 3.
+1. **The fold's reach** (re-based 2026-12-19, round 11: `.kb/startup-image.md`, "The bound held
+   what a run enters"). The bound is `held-29.txt` of the artefacts (the 31 held of rounds
+   1-10 less the two a run enters): 5,690 of 16,012 functions reached, 9.5 M joins, 1,325,246 /
+   686,001 B (a measurement build, the held kept whole where named; `/` 200, `/nope` 404),
+   against 12,527 and 1,785,557 / 884,938 at full reach (-26% / -22%). Rounds 1-10 measured
+   against the 31 held, which hold `LogFactory.getLog` of a new name (no request answers so):
+   their "stopped" and "floods" (steps 1, 3 and 5 below, `.kb/startup-image.md` "The bound,
+   and what holds the reach" .. "No method is entered with nil") are of that base, and their
+   levers stay (each kept on its own measurement at full reach). **Decided 2026-12-11: the
+   fold is made more exact; reflection is not closed over what the start-up asked, and no
+   contract changes** (Spring reflects on new classes in a request).
+   - **Protocol.** One entry opened, the other 28 of `held-29.txt` held:
+     `-Drontolisp.startup-image=true`, `-Drontolisp.startup-image.fold.held=FILE` (the names,
+     a line each), `.fold.reached=FILE` and `.fold.edges=FILE`; `.fold.why=NAME;NAME` with
+     `.fold.stats=true` prints a function's walks, `.fold.why-handed=NAME;NAME` where a
+     structure is handed out whole, and the debug summary the joins. An entry is stopped when
+     its count is the one with all held. **A held set is checked by building it and running
+     the served requests** (`/` and `/nope` under node): a module that answers 500 holds what
+     a run enters (`.fold.trace=true` names the trap). A lever is kept when no module grows
+     (the three Spring Workers, `mvcfn` -- the canary of a fold past its budget --, the eight
+     Java Workers, `spring-di`), the served corpus's closed leg answers as before
+     (`-Drontolisp.fetch-spec.profiles=spring`, the native binary too), and the first request
+     is no slower.
+   - **Left, in the order to take them** (2026-12-19, each opened alone, the other 28 held;
+     all held 5,690). At full reach holding any one moves nothing (`supportsEvent` held alone
+     12,523): the floods reach one region, so the module moves only once all are stopped.
+     1. `AbstractApplicationEventMulticaster.supportsEvent(ConfigurableBeanFactory,String,ResolvableType)`
+        11,711: walked for the heap multicaster with a listener bean name handed out --
+        `retrieveApplicationListeners` copies `defaultRetriever.applicationListenerBeans`, an
+        empty heap `LinkedHashSet` no reached code adds to with the two held (`.fold.why`:
+        `addApplicationListenerBean` not reached; `LinkedHashSet.new(Collection)` walked for
+        that heap set apart). Find what makes the copy's elements handed out once it is open.
+        The earlier diagnosis of this entry (`.kb/startup-image.md`, "Why every iteration of
+        a `LinkedHashMap` answered handed out") was of the old base.
+     2. `%class-constructor%placed%make` 7,307: a run does not enter it (held alone at full
+        reach 12,056, 1,774,133 / 882,017, the requests answering); walked for any kind from
+        the constructor tables read for `any java.lang.Class` (`Class.constructorTyped`,
+        `getDeclaredConstructors`).
+     3. `TypeMappedAnnotations.MergedAnnotationFinder.process` 7,164 (round 10's
+        `AnnotationTypeMappings.getCache` -> `computeIfAbsent` -> `Function.apply(Object)%v`
+        path, `.kb/startup-image.md`, "What `process` floods through, with the three").
+     4. `OrderComparator.compare(Object,Object)` 6,053; `AttributeMethods.canLoad` 5,824,
+        `StaticApplicationContext.new()` 5,804; the other 23 at most 5,697.
+     5. **The use numbers of `%jdk-methods`** (step 2 of rounds 1-10; `.kb/startup-image.md`,
+        "The use numbers of `%jdk-methods` read exactly"; `exp-uses.diff` of the artefacts):
+        read exactly they move no function at full reach (62.7 -> 56.1 M joins); with no
+        member reader walked for an unknown class (unsound) 11,580, and `%jdk-methods` walked
+        for no unknown use (unsound) 11,576, 1,693,657 / 847,284 (-91,900 / -37,654). What
+        stops them is the readers walked for `any java.lang.Class` and the form's wild
+        closure, which every maker's use joins past `PER_SITE` closures: take it after 1-4,
+        which are what reach the readers with unknown classes. Neither of the two forms
+        rounds 9 and 10 named (the call of `jdkAll` evaluated whole with a structured answer;
+        the lowering deciding the uses) is built: both give that bound at most, and only
+        with the readers walked for known classes alone.
+   - **What each half was worth by the old base** (measured 2026-12-17 against the 31 held,
+     before the bound was re-based; raw / gzip -9 and functions reached):
 
      | Worker | none held | the four held | the two held | the six held |
      | --- | --- | --- | --- | --- |
@@ -160,148 +197,18 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      | `rest-controller` | 2,952,894 / 1,054,760 (17,404) | 2,949,487 / 1,053,857 (17,362) | 2,874,481 / 1,029,574 (15,861) | 2,870,193 / 1,027,148 (15,784) |
      | `spring-boot-webmvc` | 7,178,073 / 2,444,251 (46,434) | 7,158,559 / 2,436,587 (46,246) | 6,662,785 / 2,271,998 (39,861) | 6,642,801 / 2,263,407 (39,643) |
 
-     Step 2 alone is most of `rest-controller`'s and the Boot Worker's; the hello world needs
-     both halves (-478 KB together, -84 and -27 KB apart).
-   - **Left, in the order to take them** (reached with the entry opened alone):
-     1. `supportsEvent`: stopped 2026-12-17 (`.kb/startup-image.md`, "Why every iteration of
-        a `LinkedHashMap` answered handed out"): the hello world, the 31 held, 10,904 ->
-        5,398 = all held.
-     2. `%class-constructor%placed%make` and `%jdk-methods`: re-measured 2026-12-17, 5,453
-        and 6,772 opened alone (`.kb/startup-image.md`, "What the constructor tables are
-        reached through"). The LogFactory chain floods no more: `Class.forName` of any name
-        answers the 7 classes the metadata makes findable. Left of each: the
-        `commons-logging.properties` lookup (`ResourceTable.search` answers a number the walk
-        does not hold, so `newFactory` is walked with any name: those 7 constructors, +55),
-        and the use numbers `Constructor.linedAll` parses out of `%class-members%placed`'s
-        text for them (+1,374). At full reach both are walked for `any java.lang.Class`
-        from step 3's floods: **this step moves no module before step 3**. Re-measured
-        2026-12-18 with step 3's floods stopped (the overflow walk of step 3, the other 29
-        held): the two opened together 12,529 -- the one flood left --, alone 6,810 and 5,400
-        as before; together they reach `HelloMvcfn.main()` through `LogFactoryImpl.newInstance`
-        -> `Method.invoked` (`LogFactory.newStandardFactory` -> `Constructor.made`), and
-        `%jdk-methods`' own tables 2,205 (through `Constructor.jdkAll`'s closures). Step 3's
-        lever is in; held by hand at full reach the two leave 11,323 (step 5 floods).
-        Re-measured 2026-12-18 on a055ae150 (the hello world, the other entries held): all
-        held 5,182, `%jdk-methods` alone 6,724, `%class-constructor%placed%make` alone 5,241,
-        the two together 12,528 (125.7 M joins): `HelloMvcfn.main()` (1,977) through a
-        closure of `%class-members%placed%rest`, `%jdk-methods`' own tables 2,247,
-        `createBean` 650. The evaluation the plan
-        named was built and measured
-        (`.kb/startup-image.md`, "Measured, not kept: a call of constants evaluated where
-        the program is compiled"; `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/evaluated-calls.diff`):
-        it decides the member lines, their fields and `owned(module)`, not
-        `%java-split-text` (the program's `search`: `funcall` of `:key` / `:test`, `do`,
-        `eql` of two elements), and `mvcfn` grew (+601 / +578 B: more `WeekFields$Computed`
-        instances kept apart than a value keeps; the hello world -771 / -392,
-        `rest-controller` -442 / -77). To take it up again: an `eql` of two values allowed
-        where neither may be a string an evaluation was handed (its identity is the run's,
-        not the interpreter's), the constructors of exceptions evaluable (a `<init>` writing
-        the fresh `this` its maker made) so that `use(String)`'s `parseInt` is, then
-        `ResourceTable`'s search split so that the part answering where a name is writes no
-        array (the `props` half, unmeasured), each lever measured against `mvcfn`'s limit.
-        **Round 9 (2026-12-18)**: the readers of the tables' lines are evaluated where the
-        program is compiled and a function's walks are told apart by the immediates a `case`
-        compares (`.kb/startup-image.md`, the two bullets after "A function comparing a
-        parameter with a literal"; kept): all held 5,182 -> 5,059, `%jdk-methods` alone 6,724
-        -> 6,635, `%class-constructor%placed%make` alone 5,241 -> 5,145, the two together
-        12,528 -> 12,513 (94.9 -> 63.4 M joins): the same flood. What is left of it: the use
-        numbers come out of `split` and `parseInt` in `Method.jdkAll` / `Constructor.jdkAll`,
-        whose loop joins the words of every entry (40 texts for Object's 8, past a value's
-        8), so only an evaluation of the whole call would tell them, and its answer is a
-        structure (a `Method`, its `Found`, a closure over the use) the walk cannot take as an
-        answer yet; and the members asked of `any java.lang.Class` are any line.
-        **Round 10 (2026-12-19)**, no method entered with nil: all held 4,166,
-        `%jdk-methods` alone 5,405, `%class-constructor%placed%make` alone 4,250, the two
-        together 7,294; the two held, the other 29 open, 5,658 -- **the one flood left**.
-        Opened at full reach (12,527) they reach `createBean` (1,751 functions first reached
-        below it), `%jdk-methods`' own tables (1,666), `%class-constructor%placed%make`
-        (462), `getBean(String,Class)%v` (338), SpEL (260) and `HelloMvcfn.main()` (163):
-        `%jdk-methods%2`, walked for any use number, calls `Map.replaceAll(BiFunction)`
-        with what reflection was handed, so `BiFunction.apply(Object,Object)%v` calls each
-        `BiFunction` handed out, `resolveValueIfNecessary`'s `(name, mbd) ->
-        resolveInnerBeanValue(..)` among them, and that `createBean`. What stops it is
-        named above: the use numbers of the entries a run reads -- the whole `jdkAll` call
-        evaluated and its answer (an array of `Method`s, each a `Found` and a closure over
-        its use) taken by the walk --, or the lowering deciding them where the program is
-        lowered (`.todo/o27-spring-aot-output-compiled-to-wasm-no-hand-written-metadata.md`).
-     3. `AttributeMethods.canLoad`, `AggregatesCollector.doWithAnnotations` and
-        `MergedAnnotationFinder.process`: **stopped 2026-12-18** (the other entries held) by
-        the containers past a function's walks walked apart, landed with the objects of
-        lambdas of one place as one, which takes back the growth it made alone (`mvcfn` +40 B:
-        a limit moving, not a trap unsound; `.kb/startup-image.md`, "What floods is the walk
-        past a function's walks" and "The objects of lambdas of one place as one"). The
-        fold's joins at full reach: the hello world 111.7 M, `rest-controller` 132.7 M,
-        `mvcfn` 78.1 M, Boot 192.3 M of 200 M (the overflow walk 16.6 M of it); with the
-        fold's cost levers (2026-12-18) 88.2, 110.2, 70.4 and 139.0 M.
-     4. **Done 2026-12-18**: what kept an unreached function whole at the bound was the entry
-        form, which the fold's name scan began at though the image stands for it
-        (`.kb/startup-image.md`, "What only the entry names is no kept code's"): left out,
-        every Worker of an image is smaller (the hello world -12.8 KB, Boot -7.4 KB) and the
-        bound above below every unreached function dropped (1,399,260 / 532,636). The rest of
-        the plan was overturned (same file, "Unreached functions kept whole are none of the
-        fold's to trap"): the run time's are the backend's expansion's to call
-        (`%CHARACTER-STREAM-P` from the reached `%GRAY-READ-SEQUENCE-DISPATCH`), and the Java
-        program's were named after an argument of a built-in's call that never returns, gone
-        with those calls (-2.0 to -3.1 KB a Spring Worker).
-     5. `supportsEvent` again, with the overflow walk (2026-12-18, the hello world, step 2's
-        two held): `retrieveApplicationListeners` -> `getType(String)` -> `predictBeanType`
-        -> `resolveBeanClass` -> `evaluateBeanDefinitionString` -> SpEL (1,494), and
-        `createBean`, once the first twelve of the 25 small entries of the held list
-        (`.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/held-31.txt`:
-        `getBean(String,Class)%v` .. `SmartHttpMessageConverter.write(Object,MediaType,
-        HttpOutputMessage)`) are open with the four of steps 1 and 3:
-        either half of the twelve floods (11,181, 11,153), the last thirteen do not (5,997);
-        the six held 6,169. Re-measured 2026-12-18 on 21bbe1c0f (the fold's cost levers;
-        full reach 12,851, step 2's two held 11,278): step 2's two and the 25 held 5,558;
-        each of the twelve opened alone at most 5,661 (`StaticApplicationContext.new()`),
-        but `OrderComparator.compare(Object,Object)` 11,090, alone: `HelloMvcfn.main()` --
-        named and never walked with it held -- is walked through `getOrder` ->
-        `ObjectUtils.toObjectArray`'s message -> `%string` of a JDK proxy ->
-        `Proxy.toString()` -> `Proxy.handed` -> `AutowireUtils.ObjectFactoryDelegatingInvocationHandler.invoke`,
-        whose `method` is any `Method` (the switch on its name takes every arm) ->
-        `Method.invoked` -> a closure of `%class-members%placed%rest`. It is reached through
-        `Comparator.compare(Object,Object)%v` (`TreeMap.compare`/`find`, `Arrays.order`,
-        `PathPattern.compareTo`, the `nullsLast` and `thenComparingInt` closures). Step 2's
-        two and it held, the other 28 open: 11,255, the same hub from
-        `CaseInsensitiveEntry.getValue()` -> `ConcurrentHashMap.find` -> `%equals` ->
-        `Proxy.equals`, and `supportsEvent` -> `getType(String)` (2,331) walked for a bean
-        name handed out (`.fold.why`: `supportsEvent`'s and `retrieveApplicationListeners`'
-        walks are of a `SimpleApplicationEventMulticaster` handed out; the heap's one is
-        handed out where `ConcurrentHashMap.Node.<init>` of a new node joins it with a value
-        handed out, `.fold.why-handed`). **Diagnosed 2026-12-18** on 93298a9d0 (11,090, all
-        held 5,558; `.kb/startup-image.md`, "Why the `Method` a proxy's `toString` hands is
-        any"): the proxies are the annotation proxies a request makes (`@ResponseStatus`'s
-        synthesis), so `Proxy.OfObject` is initialized in a request, and
-        `Object.class.getDeclaredMethod(name)` answers any `Method`: a JDK class not reflected
-        is looked up in `%jdk-named-methods`' text (`Method.jdkNamed`), whose `Method` calls
-        through `%jdk-methods` by a use number read off that text. **Step 2's root**: a JDK
-        class's reflection read off texts; take the two together. **Round 9 (2026-12-18),
-        the three leads measured** (the hello world, `OrderComparator.compare` opened, the
-        other 26 held): `Proxy.OfObject` initialized at the start-up's end (a probe) 11,088 ->
-        11,086, no flood stopped; the evaluation of the tables' readers with the walks keyed by
-        immediates (kept, step 2 above) 11,072, and every `getDeclaredMethod` of a JDK class
-        answers `{nil, new Method}`: the union was `(%class-members o 4)` sharing its walk with
-        `(%class-members o 0)`, not the text (`.kb/startup-image.md`, "Why the `Method` a
-        proxy's `toString` hands is any", re-diagnosed); `%class-method%placed` arms for a JDK
-        class asked by a constant name, not built: the union they would remove is gone.
-        **Stopped 2026-12-19** (`.kb/startup-image.md`, "No method is entered with nil"):
-        what walked `main` was `main` walked for `this` nil, through `Method.invoked`'s
-        invoker closure, whose refusal of null the walk does not decide; a method is entered
-        with an instance of its class only now, and a call whose receiver is then none is no
-        run's. The hello world: all held 4,166, the four of steps 1 and 3 open 4,783,
-        `OrderComparator.compare` open too 5,064; step 2's two held and the other 29 open
-        5,658.
+     "The two" held `%jdk-methods`, which a run enters: those columns are below what the
+     requests need.
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the
      same request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`). These
      stay reached; what is behind them is bounded by the steps above.
-   - The o27 goal (no hand-written metadata,
-     `.todo/o27-spring-aot-output-compiled-to-wasm-no-hand-written-metadata.md`, Left 2)
-     wants step 2's evaluation in the lowering, not in the fold: the metadata is read where
-     the program is lowered and its classes are found by the start-up's own run
-     (`Jdk14Logger` among them), so no fold step removes an entry. Seen 2026-12-17 with the
-     fold's evaluation built: it runs on the lowered program, whose `%class-named` the
-     metadata already decided.
+   - **o27's metadata is no step of this item**: o27's third measurement
+     (`.kb/java-frontend.md`, "A computed name's classes evaluated where the program is
+     compiled") found that an entry of the metadata records what a run decided (Commons
+     Logging's candidates tried in order, the strategies a context holds no bean of), not a
+     function of constants, so no evaluation in the lowering or in the fold removes one; and
+     the uses a run enters are the members it reflects on, which the fold decides (5 above).
 2. **The image's bytes** (117 KB on hello 2026-12-15; 164,487 for 17,341 objects on hello,
    199,486 on `rest-controller` on 2026-12-11, whose gzip is only -0.6%, 345,280 on
    `@EnableWebMvc`'s, whose gzip grows: zlib -9 makes half
