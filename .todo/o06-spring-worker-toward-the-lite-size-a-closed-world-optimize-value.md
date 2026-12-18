@@ -113,7 +113,12 @@ build, Boot by its pom): `hello-mvcfn-spring` 1,810,466 / 892,144 -> 1,806,824 /
 other Java Workers and `spring-di` the same bytes. **Step 5 is stopped; the bound is step 2
 alone**: the hello world with step 2's two held, the other 29 open, 5,658 functions reached
 (round 9: 11,323) and 1,354,489 / 696,472 B, against 12,527 and 1,806,824 / 889,860 at full
-reach.
+reach. Deployed 2026-12-19 by `mvn package` on integration 48b0cbbd8 (with the chains over
+integer keys as tables): `hello-mvcfn-spring` 1,785,557 / 884,938 (wrangler 4.176.0: 1,749.44
+KiB, gzip 873.99), `rest-controller` 2,166,206 / 1,060,700 (2,121.18, gzip 1,049.36),
+`spring-boot-webmvc` 5,115,765 / 2,465,794 (5,001.73, gzip 2,434.42); the served corpus's
+`spring` lane passing there (1,486 tests), `/` 200 and `/nope` 404 from each public address,
+the Boot Worker's README requests as written.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
@@ -128,11 +133,11 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    floods while the others are held and the two of step 2 flood together (12,529), full reach
    12,849. **The bound needs more than step 2** (2026-12-18): step 2's two held, the other 29
    open, 11,323 (2,361,172 / 858,145 B): `supportsEvent` floods again to `getType(String)`,
-   SpEL and `createBean` once the first twelve of the other 25 entries are open (step 5
-   below). **Since 2026-12-19 it does not** (step 5 stopped): step 2's two held, 5,658
-   (1,354,489 / 696,472 B, the held kept whole where named). The rule step 4 named is not in its way since
-   2026-12-18 (the 31 held and their calls made by no run, a measurement build: the hello
-   world 1,326,941 / 505,443 against 2,330,853 / 880,849 at full reach, -43% / -43%). **Decided
+   SpEL and `createBean` once the first twelve of the other 25 entries are open (step 5 below).
+   **Since 2026-12-19 it does not** (step 5 stopped): step 2's two held, 5,658 (1,354,489 /
+   696,472 B, the held kept whole where named). The rule step 4 named is not in its way since
+   2026-12-18 (the 31 held and their calls made by no run, a measurement build: the hello world
+   1,326,941 / 505,443 against 2,330,853 / 880,849 at full reach, -43% / -43%). **Decided
    2026-12-11: the fold is made more exact; reflection is not closed over what the start-up
    asked, and no contract changes** (Spring reflects on new classes in a request).
    - **Protocol.** One entry opened, the other 30 held: `-Drontolisp.startup-image=true`,
