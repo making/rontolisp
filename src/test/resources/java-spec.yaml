@@ -884,6 +884,33 @@ cases:
           }
       }
 
+      // a method a class inherits beside its own of as many parameters, and one a class
+      // around declares where the class itself inherits one: the types pick it, whatever
+      // is known of the arguments where the program is compiled
+      class OverloadsAbove {
+          static boolean taken(Object o) { return true; }
+          static String told(String s) { return "above"; }
+          static boolean named(Object o) { return true; }
+      }
+
+      class OverloadsBelow extends OverloadsAbove {
+          static boolean taken(String s) { return false; }
+          static String told(Object o) { return "below"; }
+      }
+
+      class OverloadsDecided {
+          static final boolean TAKEN = OverloadsBelow.taken(true);
+          static final String TOLD = OverloadsBelow.told("s");
+      }
+
+      class OverloadsAround {
+          static boolean named(String s) { return false; }
+
+          static class Within extends OverloadsAbove {
+              static final boolean NAMED = named("s");
+          }
+      }
+
       class Overloads {
           static String f(int x) { return "int"; }
           static String f(long x) { return "long"; }
@@ -924,6 +951,7 @@ cases:
               System.out.println(k(thrown) + " " + k(new IllegalStateException()) + " " + k((Throwable) null) + " " + k("s") + " " + k(1) + " " + k(o) + " " + k(shape));
               OverloadsBox<Object> boxed2 = new OverloadsBox<>("s");
               System.out.println(OverloadsBox.EMPTY.said + " " + new OverloadsBox<>(shape).said + " " + boxed2.said + " " + new OverloadsBox<>(o).said);
+              System.out.println(OverloadsDecided.TAKEN + " " + OverloadsDecided.TOLD + " " + OverloadsAround.Within.NAMED + " " + OverloadsBelow.taken(true) + " " + OverloadsBelow.told("s"));
           }
       }
     expected: |
@@ -933,6 +961,7 @@ cases:
       3 3.5 ab instance String instance Object instance String
       Throwable Throwable Throwable Comparable Comparable T T
       head head body body
+      true above true true above
   # One implementation under the receiver's static type is a plain call; several are one
   # function testing the structure predicates, deepest class first. super.m() and a
   # private method are direct.

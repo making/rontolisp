@@ -8613,8 +8613,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The static method of the program a call names, when the number of its arguments
 	 * picks one: of the class the target names, or of the innermost class around the call
-	 * declaring a method of the name (JLS 15.12.1), the one of that many parameters, or
-	 * with none such the one of variable arity; {@code null} otherwise.
+	 * that has a method of the name (JLS 15.12.1), the one of that many parameters, or
+	 * with none such the one of variable arity; {@code null} otherwise. The methods a
+	 * class inherits are counted with its own: where one of them takes as many arguments,
+	 * the types pick between the two, and where the class around the call only inherits
+	 * the name, the call is no method's of a class further out.
 	 */
 	private @Nullable Method staticMethod(Call call) {
 		if (call.onSuper() || !call.typeArguments().isEmpty()) {
@@ -8626,15 +8629,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		else {
 			for (JavaClass at = this.currentClass; at != null && owner == null; at = at.outer) {
-				for (Method method : at.methods) {
-					if (method.name.equals(call.name())) {
-						owner = at;
-						break;
-					}
+				if (!inherited(at, call.name()).isEmpty()) {
+					owner = at;
 				}
 			}
 		}
-		if (owner == null) {
+		if (owner == null || owner.intrinsic) {
 			return null;
 		}
 		int count = call.arguments().size();
@@ -8642,8 +8642,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		Method variable = null;
 		int fixedCount = 0;
 		int variableCount = 0;
-		for (Method method : owner.methods) {
-			if (!method.name.equals(call.name()) || method.isConstructor()) {
+		for (Method method : methods(owner, call.name())) {
+			if (method.isConstructor()) {
 				continue;
 			}
 			if (!method.varargs && method.parameters.size() == count) {
