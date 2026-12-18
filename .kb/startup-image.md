@@ -642,7 +642,14 @@ budget's unit.
   563,030 -> 1,326,941 / 505,443 (1,583 -> 480 globals), below every unreached function
   dropped named or not with the entry scanned (1,399,260 / 532,636): this was what kept the
   bound from its rule (o06 step 4). Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
-  (`Heap.main(String[])`, `Heap.seldom()` dropped).
+  (`Heap.main(String[])`, `Heap.seldom()` dropped). Both levers on a86bc258c, the Worker's data
+  packed: the hello world 1,842,514 / 909,959 -> 1,829,440 / 902,595, `rest-controller`
+  2,229,512 / 1,089,084 -> 2,218,271 / 1,080,863, `mvcfn` 1,929,129 / 946,379 -> 1,918,694 /
+  940,265, Boot 5,252,178 / 2,513,986 -> 5,245,570 / 2,514,611 (gzip +625: the packed data's
+  own), the lite hello world 266,022 / 116,933 -> 261,489 / 113,973, `uploads` -1,802 /
+  -1,354, `hello-session` -340 / -359, `hello-servlet` -89 / -257; `hello-blobstore` keeps
+  its module of the start-up left either way, and it and `hello-config`, `hello-java`,
+  `hello-jdbc`, `spring-di` are the same bytes.
 - **Soundness traps found on the Spring Worker** (each a request answering 500 through a
   trap): `%obj-which` answers the index of the first of SEVERAL tag lists, not a test of one;
   a BOA constructor's arguments are slot writes, and a slot's default is its initform, not

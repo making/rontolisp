@@ -79,7 +79,10 @@ that adds joins records them; `.fold.stats=true` prints the joins by function.
 names (`.kb/startup-image.md`), `hello-mvcfn-spring` 2,346,618 / 886,648 -> 2,330,853 /
 880,849, `rest-controller` 2,852,545 / 1,059,920 -> 2,839,743 / 1,052,647, `mvcfn` 2,449,614 /
 923,323 -> 2,436,442 / 915,645, `spring-boot-webmvc` 7,048,481 / 2,457,756 -> 7,039,072 /
-2,452,283; the fold's joins the same (88.2, 109.8, 70.4 and 146.8 M).
+2,452,283; the fold's joins the same (88.2, 109.8, 70.4 and 146.8 M). The two on a86bc258c (the
+Worker's data packed, which makes gzip grow): 1,842,514 / 909,959 -> 1,829,440 / 902,595,
+2,229,512 / 1,089,084 -> 2,218,271 / 1,080,863, 1,929,129 / 946,379 -> 1,918,694 / 940,265,
+5,252,178 / 2,513,986 -> 5,245,570 / 2,514,611.
 
 **Deployed 2026-12-18** by `mvn package` on integration c1130b572 (with o23's zone tables
 packed and one `annotationType()`; raw below the deployed, gzip above, o23's): the served
