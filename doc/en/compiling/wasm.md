@@ -152,9 +152,9 @@ the module's start function writes it back into linear memory before anything
 else runs, a few milliseconds for a megabyte. A large program's module loses
 about a fifth of its bytes that way (the Spring example's, 5.8 MB to 4.7 MB),
 while its gzipped size grows a little, since compressed data compresses no
-further. A `--no-wasi` module keeps its data as it is, because its hosts (a
-Cloudflare Worker's size limit) count the compressed bytes, and so does a
-`wasmtime serve` component, which would decode it once per instance.
+further. A `--no-wasi` module (a Worker) stores it compressed too: raw bytes are
+what its size is asked in, and gzip moves only a few percent either way. A `wasmtime serve`
+component keeps its data as it is, because it would decode it once per instance.
 
 Definitions that compile to byte-for-byte identical bodies — typically the
 accessors a `defstruct` or `define-condition` generates — are emitted once, with

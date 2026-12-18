@@ -646,9 +646,12 @@ below its data (`0x60000` on) are the adapter's, where the low cells' two segmen
 The passive segments keep their order, compacted to the front, the kept active segments after
 them and the packed one last; every `array.new_data`/`array.init_data`/`memory.init`/`data.drop`
 data index is renumbered (`WasmSections.RefKind.DATA`, recorded by `scanFinishedBody`), so no
-empty placeholder segment is left. Not for `--no-wasi` (a Worker's platform limit counts the
-compressed bytes) nor a served component (decoded per instance); not where it saves under
-`MIN_SAVING` (16 KiB).
+empty placeholder segment is left. Not for a served component (decoded per instance); a
+`--no-wasi` module (a Worker) packs too (raw bytes are the target its size is asked in, gzip a
+few percent either way), keeping PACKED layout records and intern rows: WIDE grew modules under
+`MIN_SAVING` (hello-java +183 B, Calc +181, httpbin +2,767, httpbin component core +2,612) and
+was 4,997 B larger than PACKED on rest-controller `Application` even packed. Not where it saves
+under `MIN_SAVING` (16 KiB).
 
 Measured 2026-12-07: spring-di Preview 1 5,770,038 -> 4,685,025 B (gzip 1,540,235 -> 1,578,234),
 `--optimize=size` 4,652,683 -> 3,567,557 (gzip 1,233,161 -> 1,270,928), the component 5,749,697 ->
@@ -666,40 +669,65 @@ pack swallowed: spring-di (142 of them) Preview 1 3,664,263 -> 3,663,975 B (gzip
 160,578; Booking 721,177 -> 721,077 / 723,742 -> 723,646 (205,932 -> 205,893 / 207,303 ->
 207,131); mvcfn 620,890 -> 620,732 (182,899 -> 182,830; component byte-identical: a served
 component packs nothing). The gzip move is alignment noise (-790 to +500 B). A Worker
-(`--no-wasi`) is byte-identical. Pins: `WasmDataPackTest` (the passive segments compacted and
+(`--no-wasi`) is byte-identical before it packs its data by default. Pins: `WasmDataPackTest` (the passive segments compacted and
 their data indices renumbered, the decoder's own index, the memory read back, a far segment
 left active, the module left alone under the saving), `WasmTreeShakerCorpusTest`,
 `JavaSpecE2eTest`.
 
-**The Worker's data packed: LZ4 and a static-Huffman LZ77 prototype (2026-12-18)** -- raw /
-`gzip -9 -n` (B) for the decision left open in `.todo/o23-the-restcontroller-worker-as-small-as-it-goes.md`.
-LZ4 is the existing `WasmDataPack` run in the compiler pipeline for `--no-wasi` (a local flag,
-`.todo/artefacts/o23-worker-data-pack-and-huffman/force-data-pack.patch`; it also makes a
-Worker's layouts WIDE and its intern rows wide, as `packsData` already decides). Huffman is the
-prototype on the same WIDE image: the same greedy LZ77 (window 65535, chain 32), match length
-capped at 258, RFC 1951 length/distance bases and extra bits with a 31st distance code (32769..
-65536), canonical static Huffman over 286 literal/length and 31 distance symbols, code lengths
-and tables in the 468-byte header, decoded bit-at-a-time in wasm (source
-`.todo/artefacts/o23-worker-data-pack-and-huffman/HuffmanPack.java`).
+**The Worker's data packed (2026-12-18)** -- raw / `gzip -9 -n` (B). Every non-served target
+packs its initial memory with `WasmDataPack`, a `--no-wasi` module (a Worker) included, and a
+`--no-wasi` module keeps PACKED layout records and intern rows: WIDE grew the modules that pack
+skips under `MIN_SAVING` (hello-java +183 B (3,041 against 2,858), Calc +181, httpbin +2,767,
+httpbin component core +2,612), and was 4,997 B larger on rest-controller `Application` even
+packed (2,234,510 against 2,229,513). Zone tables stay text: `WasmDataPack`'s LZ4 over the whole
+image reads all regions in 55,393 B against 61,445 B for pre-packed chars packed again, and needs
+no decoder. Workers before -> after (raw / gzip): rest-controller `Application` 2,852,540 /
+1,059,914 -> 2,229,513 / 1,089,083; `WebMvcApplication` 2,334,331 / 849,834 -> 1,867,840 /
+873,396; hello-mvcfn-spring 2,346,614 / 886,583 -> 1,842,501 / 909,959 (`--optimize=size`
+5,780,123 / 1,711,087 -> 5,231,091 / 1,734,827); hello-mvcfn lite 303,082 / 117,266 -> 266,022 /
+116,933; mvcfn-spring 2,450,196 / 923,532 -> 1,929,708 / 946,648; spring-proxies 4,566,641 /
+1,138,369 -> 2,164,734 / 1,101,337; spring-di's four kinds byte-identical; spring-boot-webmvc
+Worker (`mvn package`, `target/worker/worker.wasm`) 7,048,481 / 2,457,756 -> 5,252,178 /
+2,513,986; 31 Java examples at default and size: 1 smaller / 30 same / 0 larger (raw -40,479 each,
+hello-jdbc); size-report 39 rows 16 smaller / 23 same / 0 larger (raw -9,657,540, gzip -280,846;
+gzip grows only on hello-servlet-one-source, +396 B). Pins: `WasmExportCompilerTest`
+(`noWasiModeOmitsWasiImports`, passive data), `WasmDataPackTest`, `JavaZoneRulesTest`,
+`WasmTreeShakerCorpusTest`, `JavaSpecE2eTest`, `FetchSpecE2eTest#javaHttpServer` (profiles=spring).
 
-| module | bare raw / gzip | LZ4 raw / gzip | Huffman raw / gzip | decoder wasm B (LZ4 / Huffman) | first-request CPU ms median (bare / LZ4 / Huffman) |
-|---|---|---|---|---|---|
-| rest-controller `Application` | 2,852,540 / 1,059,915 | 2,244,411 / 1,106,931 | 2,156,602 / 1,107,716 | 297 / 1,004 | 625.7 / 644.7 / 680.9 |
-| hello-mvcfn-spring | 2,346,614 / 886,583 | 1,867,327 / 931,820 | 1,791,247 / 932,647 | 297 / 1,004 | 391.9 / 369.7 / 432.3 |
-| mvcfn-spring | 2,450,196 / 923,532 | 1,955,537 / 972,479 | 1,875,010 / 971,225 | 297 / 1,004 | 538.8 / 547.0 / 592.4 |
-| spring-proxies | 4,566,641 / 1,138,369 | 2,186,927 / 1,120,845 | 2,074,485 / 1,136,038 | 297 / 1,004 | 198.1 / 205.4 / 263.1 |
-| spring-boot-webmvc Worker | 7,048,481 / 2,457,756 | 5,327,948 / 2,590,453 | 5,132,791 / 2,615,227 | 300 / 1,006 | 1,213.9 / 1,255.3 / 1,399.6 |
+**The Worker's data packed: the package time (2026-12-18)** -- spring-boot-webmvc `mvn package`
+took 654 s bare and 820 s packed (round 7, host load average 55-128); the logs place the delta in
+the worker wasm compile (component 05:47:31 / 05:58:43, worker 05:52:14 / 06:05:59: 4m43s ->
+7m16s), not in the component. `WasmDataPack.pack` alone on the 7,048,481 B bare module takes
+0.16-0.48 s (3 runs). The same worker compile alone with `/usr/bin/time -v` (AOT sources of the
+example): before user 956.34 + sys 41.00 = 997.34 s CPU, wall 5:15.78; after user 947.05 + sys
+33.53 = 980.58 s CPU, wall 5:21.54 (load average 24.5). No duplicated packing: the pom sets
+`startupImage=true`, so `WasmSourceCompiler.smaller` is not run (one compile); a Worker without
+it compiles the started and left programs on two threads and each packs its own module, 0.2-0.5 s
+each. The package wall difference was contention; CPU work did not grow.
 
-LZ4: raw -20.2..-52.1%, gzip +4.4..+5.4% on the first three and spring-boot-webmvc,
--1.5% on spring-proxies. Huffman: raw a further -76..-195 KB (-3.7..-5.1% of the LZ4
-module), gzip -1.3..+24.8 KB from LZ4 (+4.5..+6.4% over bare where LZ4 grew). CPU: node
-v24.22.3, 15 fresh processes per variant, interleaved in rotated order, `process.cpuUsage()`
-around `worker(module)` and the first `fetch`; host load average 55-128 during the runs
-(other work built in parallel), so paired per-round medians are the deltas: LZ4 -10..+13 ms,
-Huffman +36..+58 ms on the four Spring Workers and +146 ms on spring-boot-webmvc. The
-spring-boot-webmvc `mvn package` took 654 s bare and 820 s with the pack. The spring-proxies
-Worker measured here is the CLI build without the AOT initializer, so every variant answers
-500 after the start-up. Decision pending in `.todo/o23-the-restcontroller-worker-as-small-as-it-goes.md`.
+**Static-Huffman LZ77 with a table-driven decoder -- measured, not taken (2026-12-18)** --
+prototype `.todo/artefacts/o23-worker-data-pack-and-huffman/HuffmanTablePack.java`: greedy LZ77
+(window 65535, chain 32, match length capped 258), RFC 1951 length/distance bases and extra bits
+with a 31st distance code (32769..65536), canonical static Huffman over 286 literal/length and 31
+distance symbols, code lengths and tables in the 468-byte header; the wasm decoder builds one
+15-bit direct lookup table per tree at start-up into an `i32` GC array (2 x 32,768 entries of
+`sym | len << 16`) and decodes a symbol with one bit-buffer peek, one indexed load and a shift
+(outputs equal LZ4's; `wasm-tools` validates). On the packed Workers (raw / gzip, decoder wasm B):
+
+| module | LZ4 raw / gzip | table Huffman raw / gzip | decoder B (LZ4 / table) | first-request CPU ms (LZ4 / table) |
+|---|---|---|---|---|
+| rest-controller `Application` | 2,229,513 / 1,089,083 | 2,145,314 / 1,093,644 | 297 / 1,288 | 587.5 / 598.6 |
+| hello-mvcfn-spring | 1,842,501 / 909,959 | 1,770,707 / 910,984 | 297 / 1,288 | 302.3 / 313.7 |
+| mvcfn-spring | 1,929,708 / 946,648 | 1,853,915 / 948,026 | 297 / 1,288 | 408.1 / 444.8 |
+| spring-proxies | 2,164,734 / 1,101,337 | 2,057,982 / 1,118,454 | 297 / 1,288 | 179.6 / 201.8 |
+| spring-boot-webmvc Worker | 5,252,178 / 2,513,986 | 5,075,462 / 2,548,764 | 300 / 1,293 | 1,089.6 / 1,145.1 |
+
+Raw a further -71.8..-176.7 KB (-3.4..-4.9% of the LZ4 module), gzip +1.0..+34.8 KB, decoder
++991 B (+993 on spring-boot-webmvc). CPU: node v24.22.3, 15 fresh processes per variant,
+interleaved in rotated order, `process.cpuUsage()` around `worker(module)` and the first `fetch`,
+load average 4.4-6.6; table-decoder medians +11.1..+55.6 ms (bit-at-a-time prototype was +36..+146
+ms). Judgement pending in `.todo/o23-the-restcontroller-worker-as-small-as-it-goes.md`; not in
+the product.
 
 ### A call under the operator register (`--optimize=size`)
 `am.ik.wasm.WasmBracketedCalls.outline`, at the size level, over the shaken module in front of

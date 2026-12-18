@@ -147,7 +147,8 @@ depend on. A scan cost O(table) per call (ci-spec `runtime-package-api` halved p
 Pinned by `WasmLispCompilerIntegrationTest#runtimeInternKeepsEverySymbolPastAThousand` (fresh
 symbols past any fixed region; a wasmtime fuel budget: 280 M measured against 1.2 G, a scan 3.2e9
 row compares). Its compile-time rows (`buildInternBlob`) are `(offset, length)` pairs, or, where the
-data stays as written (`--no-wasi`, served) and every string lies below 2^24, one word
+data stays as written (a served component) or for a `--no-wasi` module (a Worker packs its data
+but keeps its PACKED layout records and intern rows) and every string lies below 2^24, one word
 `length | offset << 8`, a length of 255 or more written 255 with the length in the next word; the
 first call counts WORDS, since a cut long row leaves two zero words. -4 B a row: the Spring Worker's
 18,425 rows -73 KB. Pinned by `compileReadFromStringStructLiterals` (a 300-byte symbol, through the

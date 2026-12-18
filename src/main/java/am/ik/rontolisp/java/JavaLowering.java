@@ -6856,77 +6856,16 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 	}
 
-	/**
-	 * The least a packed zone table must save to pay for the reader in the program (its
-	 * function and the calls around it came to under 1.5 KB on the rest-controller
-	 * Worker).
-	 */
-	private static final int ZONE_PACK_MIN_SAVING = 2048;
-
-	/** The regions the zone tables were made for, and the tables themselves. */
-	private @Nullable String zoneTablesKey;
-
-	private Map<String, String> zoneTablesTexts = Map.of();
-
-	private Map<String, Boolean> zoneTablesPacked = Map.of();
-
-	/**
-	 * The zone tables as the program carries them, by name ({@code rules}, {@code
-	 * written}, {@code read}): each packed where that saves more than the reader costs,
-	 * made again when the regions the program holds change. Only a reactor's tables are
-	 * packed: every other wasm target packs its data segments with WasmDataPack, whose
-	 * LZ4 over the whole image reads the text smaller than packing it first, and the JVM
-	 * and interpreter write no module.
-	 */
-	private void zoneTables() {
-		String key = this.classes.everyRegion ? "*" : String.join("\u0000", this.classes.regions);
-		if (key.equals(this.zoneTablesKey)) {
-			return;
-		}
-		this.zoneTablesKey = key;
-		java.util.Collection<String> held = this.classes.everyRegion ? null : this.classes.regions;
-		Map<String, String> raw = new LinkedHashMap<>();
-		raw.put("rules", JavaZones.shipped().table(held));
-		raw.put("written", JavaZoneNames.shipped().written(held));
-		raw.put("read", JavaZoneNames.shipped().read(held));
-		Map<String, String> texts = new LinkedHashMap<>();
-		Map<String, Boolean> packed = new LinkedHashMap<>();
-		boolean reactor = this.classes.wit.boundary.reactorModule();
-		raw.forEach((name, text) -> {
-			boolean smaller = false;
-			if (reactor) {
-				String compressed = ZoneTables.pack(text);
-				smaller = text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
-						- compressed.length() > ZONE_PACK_MIN_SAVING;
-				texts.put(name, smaller ? compressed : text);
-			}
-			else {
-				texts.put(name, text);
-			}
-			packed.put(name, smaller);
-		});
-		this.zoneTablesTexts = texts;
-		this.zoneTablesPacked = packed;
-	}
-
 	@Override
 	public LispVal regions() {
-		zoneTables();
-		return JavaForms.string(Objects.requireNonNull(this.zoneTablesTexts.get("rules")));
+		return JavaForms.string(JavaZones.shipped().table(this.classes.everyRegion ? null : this.classes.regions));
 	}
 
 	@Override
 	public LispVal zoneNames(boolean read) {
-		zoneTables();
-		return JavaForms.string(Objects.requireNonNull(this.zoneTablesTexts.get(read ? "read" : "written")));
-	}
-
-	@Override
-	public boolean packsZone(String table) {
-		return asked("packsZone " + table, () -> {
-			zoneTables();
-			return Boolean.TRUE.equals(this.zoneTablesPacked.get(table));
-		});
+		JavaZoneNames names = JavaZoneNames.shipped();
+		java.util.Collection<String> held = this.classes.everyRegion ? null : this.classes.regions;
+		return JavaForms.string(read ? names.read(held) : names.written(held));
 	}
 
 	/**

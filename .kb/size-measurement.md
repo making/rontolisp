@@ -30,7 +30,9 @@ Measured twice, independently, before anyone was looking for it:
 Worker's platform limit is compressed bytes
 ([`size-report/notes/cloudflare-workers.md`](../size-report/notes/cloudflare-workers.md));
 a file someone downloads once is raw. So: when a change MOVES bytes rather than deleting
-them, measure gzip too, and say in the commit which number it is for.
+them, measure gzip too, and say in the commit which number it is for. For rontolisp's
+Workers the Todo's target is raw, with `gzip -9` recorded beside it: `--no-wasi` modules
+pack their data as every non-served target does even where gzip grows a few percent.
 
 ## A total is not a section
 

@@ -45,12 +45,12 @@ import org.jspecify.annotations.Nullable;
  * +12 slotCount * u32 { slotNameLen | slotNameOff &lt;&lt; 8 }
  * </pre>
  *
- * PACKED where the module's data stays as it is written (a {@code --no-wasi} module, a
- * served component) and every record fits it: no text of 256 bytes or more, no slot name
- * at 2^24 or past it, no record of 256 slots. The packed records are one block ahead of
- * the texts they cite. WIDE where {@code WasmDataPack} packs the data: its LZ4 already
- * squeezes the zeros, and the packed shape came out larger there
- * ({@code .kb/instance-syntax.md}).
+ * PACKED where the module's data stays as it is written (a served component) or for a
+ * {@code --no-wasi} module, and every record fits it: no text of 256 bytes or more, no
+ * slot name at 2^24 or past it, no record of 256 slots. The packed records are one block
+ * ahead of the texts they cite. WIDE where {@code WasmDataPack} packs the data (every
+ * other target): its LZ4 already squeezes the zeros, and the packed shape came out larger
+ * there ({@code .kb/instance-syntax.md}).
  *
  * <p>
  * Both the tag and the print name are stored: {@code %obj-tag} must yield the tag while

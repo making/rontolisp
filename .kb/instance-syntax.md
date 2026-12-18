@@ -144,10 +144,13 @@ with `setf`/`incf`/`push` without their own case.
   group, appended after the fixed types, the `--simd` block and the async block so no existing type
   or `FUNC_*` index moves. Layout records live in linear memory (`WasmInstanceLayouts`), one shape a
   module (`Format`), each field one load: WIDE (`i32` words, 24 B + 8 a slot) where `WasmDataPack`
-  packs the data; PACKED (u8 kind, name and tag lengths, slot count; u32 tag and name offsets; a slot
-  word `len | off << 8`: 12 B + 4 a slot) where the data stays as written (`--no-wasi`, a served
-  component) and every text is under 256 B and every slot name below 2^24 (`fitsPacked`, bounded
-  before interning). The packed records are one block RESERVED AHEAD of the texts they cite
+  packs the data on Preview 1 or a component; PACKED (u8 kind, name and tag lengths, slot count; u32
+  tag and name offsets; a slot word `len | off << 8`: 12 B + 4 a slot) where the data stays as
+  written (a served component) or for a `--no-wasi` module, and every text is under 256 B and
+  every slot name below 2^24 (`fitsPacked`, bounded before interning). A `--no-wasi` module keeps
+  PACKED even when it packs: on rest-controller `Application` it is 4,997 B smaller raw than WIDE
+  (2,229,513 against 2,234,510), and WIDE grew small modules under `MIN_SAVING` (hello-java
+  +183 B (3,041 against 2,858), Calc +181). The packed records are one block RESERVED AHEAD of the texts they cite
   (`StringTable.reserveBlob`/`patch`). Measured 2026-12-09: packed records grew a Preview 1 program
   (LZ4 had the zeros: +269 B data); gathered AFTER their texts the Spring Worker's code grew 5.3 KB
   (the condition records' `%obj-new` constants passed 8 KB, a third LEB byte); ahead, -59.8 KB data

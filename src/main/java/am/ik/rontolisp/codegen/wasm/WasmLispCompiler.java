@@ -5556,7 +5556,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// addresses must exist before any body is compiled. (Like them, the append must
 		// also land before the data segment is snapshotted.)
 		WasmInstanceLayouts.Baked baked = this.usesInstances
-				? WasmInstanceLayouts.emit(closRegistry, stringTable, bakedLayoutTags, !packsData())
+				? WasmInstanceLayouts.emit(closRegistry, stringTable, bakedLayoutTags, packsWrittenShapes())
 				: WasmInstanceLayouts.Baked.NONE;
 		Map<String, Integer> layoutAddresses = baked.addresses();
 		this.layoutFormat = baked.format();
@@ -11238,13 +11238,14 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/**
-	 * Whether the finished module's initial memory is packed ({@code WasmDataPack}): not
-	 * for a {@code --no-wasi} module, whose hosts (a Worker's platform limit) count the
-	 * compressed bytes the packed segment no longer compresses to, nor for a served
-	 * component, instantiated per request batch, which would pay the decoding each time.
+	 * Whether the finished module's initial memory is packed ({@code WasmDataPack}): for
+	 * every target that is not a served component, which is instantiated per request
+	 * batch and would pay the decoding each time. A {@code --no-wasi} module (a Worker)
+	 * packs too: raw bytes are what its size is asked in, and the pack saves a fifth to
+	 * half of them while gzip grows a few percent.
 	 */
 	private boolean packsData() {
-		return !this.noWasi && !this.serve;
+		return !this.serve;
 	}
 
 	// -Drontolisp.wasm.debug-func-sizes (the wasm twin of
@@ -12802,12 +12803,17 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/**
-	 * Whether the compile-time intern table's rows are packed: where the module's data
-	 * stays as it is written, as the layout records are, and every string lies below
-	 * 2^24.
+	 * Whether the layout records and the compile-time intern table's rows take their
+	 * packed (smaller as written) shape: where the module's data stays as it is written
+	 * (a served component), and in a {@code --no-wasi} module, whose modules too small to
+	 * pack would otherwise grow by the wide shape; and every string lies below 2^24.
 	 */
+	private boolean packsWrittenShapes() {
+		return this.noWasi || this.serve;
+	}
+
 	private boolean packsRows(List<StringTable.StringEntry> rows) {
-		return !packsData() && rows.stream().allMatch(e -> e.offset() < 1 << 24);
+		return packsWrittenShapes() && rows.stream().allMatch(e -> e.offset() < 1 << 24);
 	}
 
 	/**
