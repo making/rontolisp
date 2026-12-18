@@ -78,6 +78,8 @@ class StartupImageTest {
 	// calls, as a statement, a function that returns only once the handler has written a
 	// field after the call, and catches, in a function throwing more kinds of exception
 	// than a walk tells apart, what another throws only once a later write is made.
+	// Where the main test asks for them, it makes lambdas of more places than the walk
+	// tells instances of one class apart for, and calls one the start-up made.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -413,6 +415,8 @@ class StartupImageTest {
 			        }
 			    }
 
+			    // lambdas
+
 			    static Object gate;
 
 			    static void waitFor() {
@@ -541,6 +545,7 @@ class StartupImageTest {
 			            gate = "open";
 			            out.append(catcher(KEYS[0], length, "a")).append(catcher(KEYS[0], length, "b"));
 			            late = "set";
+			            // lambdas made
 			            if (length > 6) {
 			                if (failing().isEmpty()) {
 			                    out.append(guarded());
@@ -567,6 +572,47 @@ class StartupImageTest {
 		.replace("// supplied", supplied(30))
 		.replace("// pasts", pasts(70))
 		.replace("// past", heavy(150));
+
+	// More lambdas, each of a place of its own, than the walk keeps the instances of one
+	// class apart for (StartupFold.NEWS): the last ones made are known by their class.
+	private static final int LAMBDAS = 601;
+
+	// COUNT functions, each making a lambda of a place of its own, the last of which
+	// calls a function only for the argument 1, and one the start-up made
+	private static String lambdas(int count) {
+		StringBuilder made = new StringBuilder("""
+				interface Fn {
+				    int apply(int x);
+				}
+				static final Fn KEEP = x -> x + 1;
+				static int rarely() {
+				    return 7;
+				}
+				static int viaAny() {
+				    return 8;
+				}
+				""");
+		for (int i = 0; i < count - 1; i++) {
+			made.append("static Fn f").append(i).append("() {\n    return x -> x + ").append(i).append(";\n}\n");
+		}
+		return made.append("static Fn f")
+			.append(count - 1)
+			.append("() {\n    return x -> viaAny() + (x == 1 ? rarely() : 0);\n}\n")
+			.toString();
+	}
+
+	// the lambdas made, each called with 2 through the array holding them all, and the
+	// one the start-up made called with 1; whether one is a Fn is asked, so that a Fn
+	// lambda is an instance of a class of its own
+	private static String lambdasMade(int count) {
+		StringBuilder made = new StringBuilder("Fn[] fns = {");
+		for (int i = 0; i < count; i++) {
+			made.append(i == 0 ? " " : ", ").append('f').append(i).append("()");
+		}
+		return made.append(" };\nout.append(fns[length % fns.length].apply(2)).append(KEEP.apply(1));\n")
+			.append("Object fn = fns[length % fns.length];\nout.append(fn instanceof Fn);\n")
+			.toString();
+	}
 
 	// COUNT suppliers, each made by a call of one maker with an argument of its own, and
 	// what one supplies
@@ -634,7 +680,8 @@ class StartupImageTest {
 
 	@Test
 	void theHeapAStartUpLeftIsMadeAgainFromTheImage(@TempDir Path dir) throws Exception {
-		CompileFrontendAccess.Program program = closedReactor(dir, "Heap", HEAP);
+		CompileFrontendAccess.Program program = closedReactor(dir, "Heap",
+				HEAP.replace("// lambdas made", lambdasMade(LAMBDAS)).replace("// lambdas", lambdas(LAMBDAS)));
 		// an interface of the host the start-up asks nothing of is imported as it was
 		List<LispVal> importing = new ArrayList<>(program.forms());
 		importing.add(0, HOST_STORE);
@@ -679,7 +726,10 @@ class StartupImageTest {
 		// class: what the one the start-up made calls is dropped. What follows a call
 		// whose answer is dropped, of a function that returns only after a later write,
 		// is kept; so is a clause taking what a function throws only after a later write,
-		// though the function holding it throws anything already
+		// though the function holding it throws anything already. A lambda the start-up
+		// made calls what it holds, not what lambdas known only by their class were made
+		// with: what the last of those calls for the argument only the start-up's is
+		// called with is dropped, what it calls for any is kept
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -689,6 +739,7 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.supplied(int)|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.lateCaught()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.afterWait()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.viaAny()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Gate.shut()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.held()|"))
@@ -701,6 +752,7 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.spread()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Hidden.secret()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.unsupplied()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rarely()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"));
 		// a text the start-up made is in the image once: the strings beginning with it,
 		// and the one that is another and a tail, are made of it; a literal string of

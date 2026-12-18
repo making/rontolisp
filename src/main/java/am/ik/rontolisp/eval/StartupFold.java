@@ -7548,9 +7548,9 @@ final class StartupFold {
 			if (made instanceof New one) {
 				writeOwn(cell(one, i), one.handed, struct, i, held);
 			}
-			else {
-				write(byClass(struct, i), held);
-			}
+			// one known by its class is a new instance, made with what is no other's: a
+			// read through it reads every instance's (readAll), so the cell of a write
+			// through any instance, which each instance's read reads, is not written
 			write(all(struct, i), held);
 		}
 		return Value.of(made);
