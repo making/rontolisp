@@ -504,8 +504,9 @@ same Worker's first request 326-330 ms, the next with a `@PathVariable` 62-74, t
 mistakes cannot change an answer: an `if` arm no run takes becomes
 `(rontolisp::%startup-unreached)` -- an error by name --, so does the rest of a body after a form
 that never returns and the body of a function no run calls; a call of a function no run makes
-(an argument never returns) is the arguments a run may evaluate, then the trap, and an `if`
-whose test never returns its test, then the trap; a function of the Java program no
+(an argument never returns, a method's receiver no instance of its class) is the arguments a
+run may evaluate, then the trap, and an `if` whose test never returns its test, then the trap;
+a function of the Java program no
 reached code calls is dropped where no kept form names it (`StartupImage.Image.fold`: a
 syntactic fixpoint from every kept form, quoted data included, and the strings' texts where the
 program builds symbols); a global no kept form or kept closure names is left out of the image,
@@ -1094,28 +1095,55 @@ budget's unit.
   its handler on every proxy class since `resolveAutowiringValue`'s `newProxyInstance` of
   `any Class`). Measured, not kept: `OfObject` initialized at the start-up's end (a probe:
   its three `Method`s heap objects) 11,088 -> 11,086.
-- **Measured, not kept: a Java method never entered with no object** (2026-12-18 on
-  984cae761; `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/nil-receiver.diff`).
-  What walks `main` in the flood above is `main` walked for `this` nil: the invoker closure
-  of `%class-members%placed%rest` calls `(|HelloMvcfn.main()| %v)` with the `obj` of
-  `Method.invoked`, which holds nil, and joins the flags of every handed-out `Method`, so the
-  `!isStatic && obj == null` refusal is undecided. **The invariant it would rest on, read off
-  the hello world's lowered program** (23,380 calls of a method whose first parameter is
-  `this`, `%v` dispatchers aside): 8,399 pass `this`, 8,066 a value through `(or x
-  (%java-npe))`, 104 an outer instance, 1 a new object; the 6,810 bare variables are in `%v`
-  dispatchers (4,830, past the type test) and table closures (1,980), which
-  `Method.invoked` and `MethodHandle.Direct.call` reach only past their refusal of null. So a call whose receiver may be nil raises what `%java-npe` raises and
-  the method is walked for the rest. The hello world, the held sets of `.todo/o06` (with the
-  two levers above): all held 5,059 -> 4,902, `OrderComparator.compare` opened 11,072 ->
-  5,668 (stopped: the four of steps 1 and 3 open 5,440), step 2's two 12,513 -> 7,811,
-  `%jdk-methods` alone 6,635 -> 6,483. **At full reach the module grows**: 1,813,260 /
-  892,877 -> 1,821,038 / 895,350 (12,834 -> 12,810 reached; tests decided 1,102 -> 1,087,
-  calls no run makes 347 -> 70, tails cut 5,207 -> 5,010): methods walked only for nil
-  (`RfcUriParser.UriRecord.equals(Object)`, records' `hashCode` and `toString` through
-  `%equals`, `%hash`, `%string` of a receiver handed out with no instance of the class) were
-  walked to a trap; now no run enters them, and a Java function no run calls that kept code
-  names is kept whole. Trapping such a body as well: 1,816,007 / 893,225, still +2,747; the
-  drop of calls no run makes is not explained yet.
+- **No method is entered with nil, and a method's call its receiver's classes refuse is no
+  run's** (kept 2026-12-19, `StartupFold.owned`, `call`). What walked `main` in the flood
+  above was `main` walked for `this` nil: the invoker closure of `%class-members%placed%rest`
+  calls it with the `obj` of `Method.invoked`, which holds nil, and joins the flags of every
+  handed-out `Method`, so the `!isStatic && obj == null` refusal is undecided. **The
+  invariant, read off the hello world's lowered program** (23,270 calls of a method whose
+  first parameter is `this`): 8,399 pass `this`, 8,066 a value through `(or x (%java-npe))`,
+  104 an outer instance (`this$N` of `this`; `outerOf` dereferences the one an inner class is
+  made with), 1 a new object; the 6,700 bare variables are in `%v` dispatchers (4,830, past
+  their test of the class), `%string`, `%equals` and `%hash` (766, past `(if %w ..)` of
+  `%obj-which`) and the table closures (1,104), which `Method.invoked` and
+  `MethodHandle.Direct.call` reach only past their refusal of null. So `owned` answers the
+  instances of the method's class, nil never, and a call whose receiver is then none (a
+  value handed out no instance of whose class was; a known object of another class) is a
+  call no run makes: its arguments, then the trap, the callee named there no more.
+  **Measured, not kept: the NPE raised where the receiver may be nil, the rest walked**
+  (2026-12-18, `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/nil-receiver.diff`):
+  the hello world 1,813,260 -> 1,821,038 B. The methods walked only for nil -- `equals`,
+  `hashCode`, `toString` of classes no instance of which was handed out, whose calls are the
+  arms of `%equals`, `%hash`, `%string`'s search, which the walk does not refine -- had been
+  walked to their first field read, the rest a trap; walked no more, their calls stayed, so
+  155 were reached but never entered and kept whole with what they call
+  (`RfcUriParser.UriRecord.equals(Object)` 48 -> 313 B of code; 86 functions, 55 KB of IR
+  text more), and the 277 calls no run makes it lost (347 -> 70) were in those nil walks.
+  Trapping the bodies of the unreached ones left the reached ones whole (+2,765 B).
+  Measured on 6453749f0 (`SOURCE_DATE_EPOCH` set; raw / gzip -9, the fold's joins; the
+  CLI's Worker build, Boot by its pom):
+
+  | module | before | after |
+  | --- | --- | --- |
+  | `hello-mvcfn-spring` | 1,810,466 / 892,144, 65.9 M | 1,806,824 / 889,860, 62.7 M |
+  | `rest-controller` | 2,196,056 / 1,068,566, 63.6 M | 2,191,265 / 1,066,920, 66.8 M |
+  | `mvcfn` | 1,896,900 / 930,466, 69.0 M | 1,893,890 / 928,580, 61.0 M |
+  | `spring-boot-webmvc` | 5,178,441 / 2,481,133, 139.0 M | 5,169,619 / 2,477,800, 144.5 M |
+
+  The eight other Java Workers and `spring-di` the same bytes; the hello world's first
+  request under node 0.45-0.50 s process CPU either way (five each, in turn), its answers
+  the same. On integration 1cff49af2 (with the chains over integer keys as tables): the hello
+  world 1,789,203 / 887,196 -> 1,785,557 / 884,938, `rest-controller` 2,170,992 / 1,063,164
+  -> 2,166,206 / 1,060,700, `mvcfn` 1,875,299 / 925,204 -> 1,872,301 / 923,445. The hello world: 12,724 -> 12,527 functions reached, calls no run makes 347 ->
+  271, 3,202 -> 3,399 dropped. Its held sets (`held-31.txt` of the o06 artefacts): all held
+  4,949 -> 4,166, the four of steps 1 and 3 open 5,433 -> 4,783, `OrderComparator.compare`
+  open too 10,962 -> 5,064 (stopped), `%jdk-methods` alone 6,525 -> 5,405,
+  `%class-constructor%placed%make` alone 5,035 -> 4,250, the two together 12,403 -> 7,294;
+  **the two held, the other 29 open, 5,658** (round 9: 11,323) -- step 2's flood is the one
+  left: 1,354,489 / 696,472 B so held (a measurement build: the held kept whole where named).
+  Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`K17.toString()`
+  dropped: 70 records make `%string` a search, given the text of what was handed out; either
+  half alone keeps it).
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).
@@ -1463,7 +1491,8 @@ write kept in a function throwing anything (`lateCaught`), what a lambda the sta
 calls kept apart from the lambdas made past `NEWS` (`rarely`, `viaAny`), what a test of a
 text's character at a constant place no run passes leads to dropped and a test of a string
 the run makes kept (`charred`, `charKept`), what the answer of a switch for another integer
-leads to dropped (`keyed`); the lowest long and the
+leads to dropped (`keyed`), a record's `toString` the search over the classes' layouts calls
+for what was handed out, no instance of whose class was, dropped (`K17`); the lowest long and the
 text of an object of a class with no `toString` among what the heap holds; a literal no code
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the
 fold drops; the bytes naming hot objects (an array of one gate in each element), a map's table

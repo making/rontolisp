@@ -59,12 +59,12 @@ class StartupImageTest {
 	// of a map; it makes another of the class of an object it reads, a class object no
 	// start-up asked for; it writes through one of more arrays of one place than a value
 	// keeps apart, and reads the first. It holds an instance of each of more classes than
-	// one function making instances tells apart. It iterates an object it makes that is
-	// its own iterator, whose iterator() answers itself. It compares two strings by
-	// reference, and the path of a request interned with a constant. On a long path it
-	// calls a function with an argument that never returns, and tests what never returns;
-	// so it does a built-in, beside one in a function whose argument returns in one walk
-	// of the function and not in another.
+	// one function making instances tells apart, more than a dispatch tests one by one.
+	// It iterates an object it makes that is its own iterator, whose iterator() answers
+	// itself. It compares two strings by reference, and the path of a request interned
+	// with a constant. On a long path it calls a function with an argument that never
+	// returns, and tests what never returns; so it does a built-in, beside one in a
+	// function whose argument returns in one walk of the function and not in another.
 	// It tests whether an object is of a class only a start-up given arguments makes. It
 	// reads a field of a class no run makes through null. It writes the text of an array
 	// it makes, which hands the array out, of the object the array holds, and of a mark
@@ -74,14 +74,15 @@ class StartupImageTest {
 	// a helper it also has copy what that object may be; and it holds one of more
 	// instances of a class than a value keeps apart, or that object. It calls a function
 	// of a long body with more arrays it makes than the function's walks keep apart and
-	// with one of more arrays than a value keeps apart, and asks whether that one is an
-	// object those arrays hold. It calls one of more suppliers than a value keeps apart,
-	// each made by one place for a call of its own, beside one the start-up made. It
-	// calls, as a statement, a function that returns only once the handler has written a
-	// field after the call, and catches, in a function throwing more kinds of exception
-	// than a walk tells apart, what another throws only once a later write is made.
-	// Where the main test asks for them, it makes lambdas of more places than the walk
-	// tells instances of one class apart for, and calls one the start-up made.
+	// with one of more arrays than a value keeps apart, whose text it writes, and asks
+	// whether that one is an object those arrays hold. It calls one of more suppliers
+	// than a value keeps apart, each made by one place for a call of its own, beside one
+	// the start-up made. It calls, as a statement, a function that returns only once the
+	// handler has written a field after the call, and catches, in a function throwing
+	// more kinds of exception than a walk tells apart, what another throws only once a
+	// later write is made. Where the main test asks for them, it makes lambdas of more
+	// places than the walk tells instances of one class apart for, and calls one the
+	// start-up made.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -545,6 +546,7 @@ class StartupImageTest {
 			            // supplied
 			            // pasts
 			            Object some = MANY[exchange.getRequestURI().getPath().length() % MANY.length];
+			            out.append(some);
 			            out.append(heavy((Object[]) some));
 			            if (some instanceof Hidden hidden) {
 			                out.append(hidden.secret());
@@ -628,7 +630,7 @@ class StartupImageTest {
 			    }
 
 			}
-			""".replace("// kinds", kinds(40))
+			""".replace("// kinds", kinds(70))
 		.replace("// supplied", supplied(30))
 		.replace("// pasts", pasts(70))
 		.replace("// past", heavy(150));
@@ -796,7 +798,10 @@ class StartupImageTest {
 		// test of it no run passes leads to is dropped, what a test of a string the run
 		// makes leads to is kept. A function comparing its argument with an integer by
 		// eql, a switch's, is walked for each it is called with: what the answer for
-		// another leads to is dropped
+		// another leads to is dropped. A method is entered with an instance of its class,
+		// never with nil: of the text of what was handed out, a search over the classes'
+		// layouts, the arm of a record no instance of which was handed out is no call a
+		// run makes, and the record's toString is dropped
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -827,6 +832,7 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rarely()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.charred()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.keyed()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.K17.toString()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"));
 		// a text the start-up made is in the image once: the strings beginning with it,
 		// and the one that is another and a tail, are made of it; a literal string of

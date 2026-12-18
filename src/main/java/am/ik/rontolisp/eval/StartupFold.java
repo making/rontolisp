@@ -45,9 +45,10 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * A function is walked once for each value its first argument may be -- a method for each
- * receiver, so a field read is that object's and a dispatch one class's --, for each
- * literal string too where it compares a parameter with one, and a constructor once for
- * each place that calls it; an instance made after the start-up is named by the place
+ * receiver, an instance of its class and never nil, as a call of a Java method on null
+ * throws before it, so a field read is that object's and a dispatch one class's --, for
+ * each literal string too where it compares a parameter with one, and a constructor once
+ * for each place that calls it; an instance made after the start-up is named by the place
  * that makes it and the receivers behind it, to a bounded depth -- but an object a run
  * makes where it first asks for one, made for the walk before a run does
  * ({@link #filledAsAsked}), is the heap's own. A variable is every value assigned to it
@@ -68,9 +69,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Its mistakes cannot change an answer: an arm it finds no run takes becomes a trap
  * ({@code %startup-unreached}), and so does the body of a function it finds no run calls;
- * a call it finds no run makes, an argument never returning, is the arguments a run may
- * evaluate and then the trap, and an {@code if} whose test never returns its test and
- * then the trap.
+ * a call it finds no run makes, an argument never returning or a method's receiver no
+ * instance of its class, is the arguments a run may evaluate and then the trap, and an
+ * {@code if} whose test never returns its test and then the trap.
  */
 final class StartupFold {
 
@@ -5279,14 +5280,22 @@ final class StartupFold {
 	 */
 	private List<Value> argumentsOf(LispCons site, LispVal args, @Nullable Scope scope) {
 		List<Value> values = values(args, scope);
+		recorded(site, values, !blocked(values));
+		return values;
+	}
+
+	/**
+	 * A call recorded by this walk: made, or not -- an argument never returning, the
+	 * callee refusing what it is called on -- with the arguments a run may evaluate.
+	 */
+	private void recorded(LispCons site, List<Value> values, boolean made) {
 		int[] seen = this.calls.computeIfAbsent(site, key -> new int[2]);
-		if (blocked(values)) {
-			seen[0] = Math.max(seen[0], values.size());
-		}
-		else {
+		if (made) {
 			seen[1] = 1;
 		}
-		return values;
+		else {
+			seen[0] = Math.max(seen[0], values.size());
+		}
 	}
 
 	/** Whether an argument never has a value: the call is none any run makes. */
@@ -6650,11 +6659,15 @@ final class StartupFold {
 		return changed;
 	}
 
-	/** What may be the receiver of a method of a structure: its instances, and nil. */
+	/**
+	 * What may be the receiver of a method of a structure: its instances. A Java method
+	 * is never entered with no object -- a call of one on null throws first, at the
+	 * call's null check, a dispatcher's test of the class or reflection's refusal
+	 * ({@code .kb/startup-image.md}, "The fold": no method is entered with nil).
+	 */
 	private Value owned(Struct owner, Value receiver) {
 		if (receiver.top) {
-			Value existing = read(receiver.handed ? owner.handing : owner.existing);
-			Value classes = existing.top ? existing : listed(existing, NIL);
+			Value classes = read(receiver.handed ? owner.handing : owner.existing);
 			// and of the instances a value handed out keeps apart, those that may be it
 			Value apart = receiver.els.length == 0 ? Value.BOTTOM : owned(owner, apart(receiver));
 			if (classes.top) {
@@ -6669,7 +6682,7 @@ final class StartupFold {
 		boolean all = true;
 		for (El el : receiver.els) {
 			Struct struct = classOf(el);
-			all &= struct != null ? struct.isA(owner) : el == NIL_EL;
+			all &= struct != null && struct.isA(owner);
 		}
 		if (all) {
 			return receiver;
@@ -6678,7 +6691,7 @@ final class StartupFold {
 		List<El> kept = new ArrayList<>();
 		for (El el : receiver.els) {
 			Struct struct = classOf(el);
-			if (struct != null ? struct.isA(owner) : el == NIL_EL) {
+			if (struct != null && struct.isA(owner)) {
 				kept.add(el);
 			}
 		}
@@ -7159,8 +7172,13 @@ final class StartupFold {
 			reach(defun);
 			return typeTest(site, scope);
 		}
-		List<Value> values = argumentsOf(site, args, scope);
-		if (blocked(values)) {
+		List<Value> values = values(args, scope);
+		// a method called on what can be no instance of its class: no run makes the call
+		// either, its arguments, then the trap
+		boolean entered = !blocked(values) && (defun == null || defun.owner == null || values.isEmpty()
+				|| !owned(defun.owner, values.get(0)).isBottom());
+		recorded(site, values, entered);
+		if (!entered) {
 			return Value.BOTTOM;
 		}
 		if (defun != null) {

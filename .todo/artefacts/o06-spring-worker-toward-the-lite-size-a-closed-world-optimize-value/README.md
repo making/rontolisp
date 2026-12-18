@@ -18,8 +18,9 @@ object (`StartupFold.called`: a call whose receiver may be nil raises what `%jav
 and the method is walked for the others; `-Drontolisp.startup-image.fold.nil-receiver=true`),
 and the body of a function of the Java program no run calls that kept code names a trap
 (`StartupImage.fold`, `-Drontolisp.startup-image.fold.trap-unreached=true`). Measured and not
-kept: the hello world's module grows (`.kb/startup-image.md`, "Measured, not kept: a Java
-method never entered with no object").
+kept: the hello world's module grows; the form kept on 2026-12-19 answers no nil as a
+method's receiver and makes a call its receiver's classes refuse one no run makes
+(`.kb/startup-image.md`, "No method is entered with nil").
 
 `held-31.txt`: the 31 functions a run of the served requests never enters, a name a line,
 sorted, for `-Drontolisp.startup-image.fold.held=FILE` (`.kb/startup-image.md`, "The bound, and
