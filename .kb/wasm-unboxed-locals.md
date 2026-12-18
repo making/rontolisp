@@ -39,6 +39,11 @@ shadow, INCLUDING nil". Sentinel: a private `TYPE_CELL` in an immutable module g
   half alone. The size level fuses a site where that is smaller, but takes no local, exact and
   declared ones included: measured on top of it they shrink Java programs and grow the ci-spec
   corpus by 4.2 KB (`.kb/wasm-int-fusion.md`, "The size level: the smaller emission of each site").
+  One declared exception: a fixnum-range binding never assigned whose every use is a comparison
+  operand, 10 or more of them (`DeclaredIntegerTypes.comparisonOperandUses`), is an exact
+  `RawLocal.declared` at size too -- each comparison site then compares its i64 directly, which
+  pays the binding's one unbox and range check (`WasmLetCompiler.SIZE_DECLARED_COMPARISON_USES`;
+  numbers in `.kb/declarations-type-checks.md`).
 - Not special, not captured by a nested lambda (`FreeVarAnalyzer`), not a duplicate binding name in
   the same `let`; not under `--dynamic`, not in an async body (`ctx.asyncResume`/await).
 - **Top level is NOT excluded** (`.kb/eval-runtime.md`); a chunked top level reaches the sentinel

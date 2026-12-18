@@ -2839,7 +2839,8 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   `(defun C? (%o) (if (%obj-which %o '(subtree)) t nil))`); a dispatch's clause is each
   arm's class with the classes under it, deepest first, the first listing a tag answering,
   as the chain of tests did; the arm is then found by halving the clause's index, declared
-  `(integer 0 n)` so a compiled program compares it unboxed; the arms no structure takes
+  `(integer 0 n)` so a compiled program compares it unboxed (also at `--optimize=size`: the
+  declaration keeps the binding an exact raw local, `.kb/wasm-unboxed-locals.md`); the arms no structure takes
   (lambdas, Lisp values) and the miss stay a chain behind it. `JavaResumable` reads a
   searched predicate's structure off its first tag, and a searched dispatcher as one arm.
 - **Measured** (2026-12-01, `examples/java/spring-di`, 64 cores): Preview 1 7,575,040 ->

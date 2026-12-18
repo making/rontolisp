@@ -36,6 +36,14 @@ import am.ik.wasm.Instruction;
  */
 final class WasmLetCompiler {
 
+	/**
+	 * The comparison-operand reads a declared fixnum binding needs at the size level for
+	 * its raw slot to pay: the one unbox and range check at the binding cost ~20 B, each
+	 * comparison site reads the raw slot in 5-6 B where the generic wrapper takes 9, so
+	 * ten comparisons save more than the binding costs and fewer could grow the module.
+	 */
+	private static final int SIZE_DECLARED_COMPARISON_USES = 10;
+
 	private WasmLetCompiler() {
 	}
 
@@ -168,9 +176,14 @@ final class WasmLetCompiler {
 		// then checks what its value's shape does not prove (RawLocal.declared).
 		Map<String, WasmIntFusionCompiler.Range> exactRanges = new HashMap<>();
 		Set<String> checkedExact = new HashSet<>();
-		if (WasmIntFusionCompiler.speedTradesEnabled(ctx) && !ctx.dynamic && !async && ctx.asyncResume == null
-				&& !ctx.topLevel && !Boolean.getBoolean("rontolisp.debug.norawlocals")
-				&& bindings instanceof LispCons exactScan) {
+		boolean exactSpeed = WasmIntFusionCompiler.speedTradesEnabled(ctx);
+		// At the size level only a declared fixnum binding whose every use is a
+		// comparison operand is kept raw: each of its sites then compares the i64
+		// directly instead of calling the generic comparison wrapper, and the gate's
+		// use count pays the binding's unbox (SIZE_DECLARED_COMPARISON_USES).
+		boolean exactSize = !exactSpeed && ctx.optimize.prefersSizeOverSpeed() && !ctx.declinesSpeedTrades;
+		if ((exactSpeed || exactSize) && !ctx.dynamic && !async && ctx.asyncResume == null && !ctx.topLevel
+				&& !Boolean.getBoolean("rontolisp.debug.norawlocals") && bindings instanceof LispCons exactScan) {
 			Map<String, am.ik.rontolisp.compiler.DeclaredIntegerTypes.Interval> declaredIntervals = am.ik.rontolisp.compiler.DeclaredIntegerTypes
 				.declared(bodyExprs, ctx.closRegistry);
 			Set<String> seenNames = new HashSet<>();
@@ -196,6 +209,20 @@ final class WasmLetCompiler {
 				}
 				List<LispVal> assigned = WasmCountedLoopCompiler.plainAssignedValues(bodyExprs, name);
 				if (assigned == null) {
+					continue;
+				}
+				if (exactSize) {
+					if (declared == null) {
+						continue;
+					}
+					WasmIntFusionCompiler.Range declaredRange = new WasmIntFusionCompiler.Range(declared.lo(),
+							declared.hi());
+					if (!declaredRange.fixnum() || !assigned.isEmpty() || am.ik.rontolisp.compiler.DeclaredIntegerTypes
+						.comparisonOperandUses(name, bodyExprs) < SIZE_DECLARED_COMPARISON_USES) {
+						continue;
+					}
+					exactRanges.put(name, declaredRange);
+					checkedExact.add(name);
 					continue;
 				}
 				for (int i = 0; range != null && i < assigned.size(); i++) {

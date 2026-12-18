@@ -378,7 +378,10 @@ the smaller code:
 the compiler measures each integer tree both ways and keeps it unboxed when that
 is fewer bytes — a tree with nothing to fall back from, such as a Java `int`
 operation over declared operands, is one `i64` instruction there and a call into
-the generic helpers otherwise. It also compiles a run of instructions that
+the generic helpers otherwise. A declared integer binding read only in
+comparisons, when enough of them pay for its one unboxing, also keeps its
+unboxed `i64` value there, so each comparison is one `i64` compare instead of a
+call into the generic comparison wrapper. It also compiles a run of instructions that
 several functions repeat once, as a function each of its places calls: some 15
 to 30% of a large module; and functions that differ only in integer constants
 once, as a function taking those constants as arguments. Nothing the program
