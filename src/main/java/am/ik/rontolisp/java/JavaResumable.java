@@ -555,8 +555,8 @@ final class JavaResumable {
 
 		/**
 		 * The functions whose walk read it, by their places, where it is what a variable,
-		 * a slot or a block may hold or what a function answers: a change of it walks them
-		 * again.
+		 * a slot or a block may hold or what a function answers: a change of it walks
+		 * them again.
 		 */
 		@Nullable BitSet readers;
 
@@ -867,8 +867,8 @@ final class JavaResumable {
 	private long functionWalks;
 
 	/**
-	 * The functions to walk again, by their places: what a walk of one read changed since.
-	 * A function none of whose readings changed would find nothing new.
+	 * The functions to walk again, by their places: what a walk of one read changed
+	 * since. A function none of whose readings changed would find nothing new.
 	 */
 	private final BitSet dirty = new BitSet();
 
@@ -992,9 +992,10 @@ final class JavaResumable {
 			}
 		}
 		lines.add(0, "# " + lines.size() + " of " + this.nodes.size() + " functions and lambdas are resumable");
-		lines.add(1, "# analysed in " + this.took + " ms: " + this.flowWalks + " rounds finding what values may be, "
-				+ this.suspensionWalks + " what may suspend; " + this.functionWalks + " walks of a function; "
-				+ this.unsettled + " checks of every function found more");
+		lines.add(1,
+				"# analysed in " + this.took + " ms: " + this.flowWalks + " rounds finding what values may be, "
+						+ this.suspensionWalks + " what may suspend; " + this.functionWalks + " walks of a function; "
+						+ this.unsettled + " checks of every function found more");
 		lines.addAll(synchronizing);
 		for (LispVal entry : this.held) {
 			lines.add("HELD " + readable(this.regions.get(entry)) + " on " + this.facts.locks.get(entry) + ": "
