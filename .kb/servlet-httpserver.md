@@ -1123,7 +1123,12 @@ observed).
     ([java-frontend.md](java-frontend.md), "A library's class none of whose members runs is a
     line too"), measured by the CLI on integration 2dbc738f7, 2026-12-17: 7,098,004 / 2,445,352
     -> 7,088,694 / 2,444,821 (-9,310 / -531), the twelve answers the same; rest-controller's
-    and hello-mvcfn-spring's Workers and spring-di's byte-identical.
+    and hello-mvcfn-spring's Workers and spring-di's byte-identical. With the objects of lambdas
+    of one place as one and the containers past a function's walks walked apart
+    ([startup-image.md](startup-image.md), "The fold") and the own-lined declared classes
+    ([java-frontend.md](java-frontend.md)): 7,080,330 / 2,442,346 by `mvn package` on
+    integration a055ae150, deployed so (2026-12-18, wrangler 4.173.1: 6,920.25 KiB, gzip
+    2,418.90 KiB), `/` 200, `/nope` 404 and the README's answers.
   - **Start**: the Worker's first request under node 24 505-521 ms (without its image
     2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
     0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`

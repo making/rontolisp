@@ -59,7 +59,9 @@ Workers (`mvn package`, o30): 2,671,625 and 3,192,852.
 **Measured 2026-12-18** (the CLI's Worker build, Boot by its pom; with the objects of lambdas
 of one place as one and the overflow walk, `.kb/startup-image.md`): `hello-mvcfn-spring`
 2,414,250 / 875,351 (12,849 of 16,012 reached), `rest-controller` 2,926,424 / 1,053,277,
-`mvcfn` 2,517,536 / 911,566, `spring-boot-webmvc` 7,083,950 / 2,442,871. **Boot's fold is
+`mvcfn` 2,517,536 / 911,566, `spring-boot-webmvc` 7,083,950 / 2,442,871; deployed by `mvn
+package` on integration a055ae150 (with o40's own-lined declared classes): the hello world and
+`rest-controller` those bytes, `spring-boot-webmvc` 7,080,330 / 2,442,346. **Boot's fold is
 192.3 M joins of its 200 M budget**: a lever that adds joins there needs one that removes them
 (the budget is not raised: `.todo/o26-the-spring-workers-closed-compile-in-half-the-served-corpus-limit.md`).
 
@@ -122,7 +124,11 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         -> `Method.invoked` (`LogFactory.newStandardFactory` -> `Constructor.made`), and
         `%jdk-methods`' own tables 2,205 (through `Constructor.jdkAll`'s closures). Step 3's
         lever is in; held by hand at full reach the two leave 11,323 (step 5 floods).
-        Re-measure both alone on the tree with o40's use numbers (68d1eab40). The evaluation the plan
+        Re-measured 2026-12-18 on a055ae150 (the hello world, the other entries held): all
+        held 5,182, `%jdk-methods` alone 6,724, `%class-constructor%placed%make` alone 5,241,
+        the two together 12,528 (125.7 M joins): `HelloMvcfn.main()` (1,977) through a
+        closure of `%class-members%placed%rest`, `%jdk-methods`' own tables 2,247,
+        `createBean` 650. The evaluation the plan
         named was built and measured
         (`.kb/startup-image.md`, "Measured, not kept: a call of constants evaluated where
         the program is compiled"; `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/evaluated-calls.diff`):
