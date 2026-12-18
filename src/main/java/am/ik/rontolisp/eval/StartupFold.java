@@ -870,6 +870,12 @@ final class StartupFold {
 		/** The call of {@link StartupFold#widened} in which its closures stand as one. */
 		int oneIn;
 
+		/** Whether its body has a handler-case: 0 before it is asked, 1 yes, 2 no. */
+		int catches;
+
+		/** For the statistics: the joins its walks made, those they started aside. */
+		long joins;
+
 		Code(Params params, LispVal body) {
 			this.params = params;
 			this.body = body;
@@ -1037,6 +1043,18 @@ final class StartupFold {
 		@Nullable IdentityHashMap<LispCons, Caught> caught;
 
 		int walks;
+
+		/**
+		 * Whether what its last walk raised was handed out at the walk's end: what it
+		 * threw was anything already.
+		 */
+		boolean raisedHanded;
+
+		/**
+		 * The walks that drop what it answers where it alone answers their call: walked
+		 * again when it first returns or what it throws changes, not as its answer grows.
+		 */
+		@Nullable Readers discards;
 
 		Item(int id, Code code, @Nullable Object key, Ctx ctx) {
 			this.id = id;
@@ -3500,6 +3518,23 @@ final class StartupFold {
 	}
 
 	private void walk(Item item) {
+		if (!STATS) {
+			walkIt(item);
+			return;
+		}
+		long before = this.joins;
+		long outer = this.walkedJoins;
+		this.walkedJoins = 0;
+		walkIt(item);
+		long all = this.joins - before;
+		item.code.joins += all - this.walkedJoins;
+		this.walkedJoins = outer + all;
+	}
+
+	/** For the statistics: the joins of the walks a walk under way started. */
+	private long walkedJoins;
+
+	private void walkIt(Item item) {
 		this.current = item;
 		this.raised = Value.BOTTOM;
 		this.made = 0;
@@ -3541,6 +3576,8 @@ final class StartupFold {
 		if (code == this.filler) {
 			result = filledAt(item.params[0].value, result);
 		}
+		// what it throws is anything already: the join hands out what it raised
+		item.raisedHanded = item.thrown == Value.TOP;
 		Value thrown = thrownKept(join(item.thrown, this.raised));
 		Value joined = join(item.result, result);
 		item.walking = false;
@@ -3550,11 +3587,71 @@ final class StartupFold {
 		if (item.escaped) {
 			handOut(joined);
 		}
-		if (!joined.same(item.result) || !thrown.same(item.thrown)) {
+		boolean answered = !joined.same(item.result);
+		boolean threw = !thrown.same(item.thrown);
+		if (answered || threw) {
+			boolean first = item.result.isBottom();
 			item.result = joined;
 			item.thrown = thrown;
-			wake(item.readers);
+			if (answered) {
+				wake(item.readers);
+			}
+			else {
+				wakeThrown(item.readers, thrown);
+			}
+			Readers discards = item.discards;
+			if (discards != null && answered && first) {
+				wake(discards);
+			}
+			else if (discards != null && threw) {
+				wakeThrown(discards, thrown);
+			}
 		}
+	}
+
+	/**
+	 * What a walk throws changed, what it answers did not: each caller is walked again,
+	 * but one that throws anything already and takes no exception in a clause of its own,
+	 * where what it raised was handed out and so is what the walk throws now -- its walk
+	 * would end as it ended ({@code .kb/startup-image.md}, "The fold": the fold's cost).
+	 */
+	private void wakeThrown(Readers readers, Value thrown) {
+		boolean handed = handedAlready(thrown);
+		for (int i = 0; i < readers.size; i++) {
+			Item reader = readers.items[i];
+			if (!handed || reader.thrown != Value.TOP || !reader.raisedHanded || reader.code instanceof Root
+					|| catches(reader.code)) {
+				enqueue(reader);
+			}
+		}
+	}
+
+	/** Whether handing a value out marks nothing new: classes handed out whole. */
+	private static boolean handedAlready(Value value) {
+		for (El el : value.els) {
+			if (!(el instanceof AnyOf any && (any.handed || any.struct.allHanded))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Whether some code takes an exception in a clause: a handler-case in its body. */
+	private static boolean catches(Code code) {
+		if (code.catches == 0) {
+			boolean found = false;
+			ArrayDeque<LispVal> work = new ArrayDeque<>();
+			work.push(code.body);
+			while (!work.isEmpty() && !found) {
+				if (work.pop() instanceof LispCons c) {
+					found = c.car() instanceof LispSymbol head && "HANDLER-CASE".equals(head.name());
+					work.push(c.cdr());
+					work.push(c.car());
+				}
+			}
+			code.catches = found ? 1 : 2;
+		}
+		return code.catches == 1;
 	}
 
 	/**
@@ -3858,6 +3955,9 @@ final class StartupFold {
 	/** After a test one arm of which never returns: the scope the other arm leaves. */
 	private @Nullable Scope after;
 
+	/** The form a body evaluates next whose value it drops: one before its last. */
+	private @Nullable LispVal discarded;
+
 	private Value body(LispVal forms, @Nullable Scope scope) {
 		Value last = NIL;
 		Scope at = scope;
@@ -3867,7 +3967,9 @@ final class StartupFold {
 				continue;
 			}
 			this.after = null;
+			this.discarded = cons.cdr() instanceof LispCons ? cons.car() : null;
 			last = eval(cons.car(), at);
+			this.discarded = null;
 			Scope next = this.after;
 			this.after = null;
 			if (last.isBottom() && this.opaque == 0) {
@@ -3999,6 +4101,8 @@ final class StartupFold {
 				if (!(rest instanceof LispCons fn)) {
 					return Value.TOP;
 				}
+				boolean discarded = this.discarded == cons && "FUNCALL".equals(op);
+				this.discarded = null;
 				Value set = setterCall(fn, scope);
 				if (set != null) {
 					return set;
@@ -4008,7 +4112,7 @@ final class StartupFold {
 					return Value.BOTTOM;
 				}
 				List<Value> args = values(fn.cdr(), scope);
-				return blocked(args) ? Value.BOTTOM : funcall(f, args, !"FUNCALL".equals(op), cons);
+				return blocked(args) ? Value.BOTTOM : funcall(f, args, !"FUNCALL".equals(op), cons, discarded);
 			}
 			case "BLOCK" -> {
 				if (!(rest instanceof LispCons named) || !(named.car() instanceof LispSymbol name)) {
@@ -6282,6 +6386,15 @@ final class StartupFold {
 
 	/** A call of a function value: of each function it may be. */
 	private Value funcall(Value fn, List<Value> args, boolean spread, @Nullable LispCons site) {
+		return funcall(fn, args, spread, site, false);
+	}
+
+	/**
+	 * @param discarded whether the caller drops the call's answer: of one function, that
+	 * function's walk alone answers it
+	 */
+	private Value funcall(Value fn, List<Value> args, boolean spread, @Nullable LispCons site, boolean discarded) {
+		boolean alone = discarded && !fn.top && fn.els.length == 1;
 		if (fn.handed) {
 			// a function handed out is walked as called with anything already; an
 			// instance kept apart beside it is no function: calling it signals
@@ -6304,16 +6417,16 @@ final class StartupFold {
 		for (El el : fn.els) {
 			switch (el) {
 				case Fn named ->
-					result = join(result, spread ? escaped(named.defun) : callDefun(named.defun, args, site));
-				case Lam lam -> result = join(result, spread ? escaped(lam.closure) : enter(lam.closure, args));
+					result = join(result, spread ? escaped(named.defun) : callDefun(named.defun, args, site, alone));
+				case Lam lam -> result = join(result, spread ? escaped(lam.closure) : enter(lam.closure, args, alone));
 				case Ref ref when ref.object instanceof LispLambda made -> {
 					Defun defun = made.name() != null ? this.defuns.get(made.name()) : null;
 					Item item = defun != null || made.name() != null ? null : heapItem(made);
 					if (defun != null) {
-						result = join(result, spread ? escaped(defun) : callDefun(defun, args, site));
+						result = join(result, spread ? escaped(defun) : callDefun(defun, args, site, alone));
 					}
 					else if (item != null) {
-						result = join(result, spread ? escaped(item) : enter(item, args));
+						result = join(result, spread ? escaped(item) : enter(item, args, alone));
 					}
 					else {
 						note("a closure of the heap whose code is not the program's");
@@ -6325,7 +6438,7 @@ final class StartupFold {
 				}
 				case Imm imm when imm.value instanceof LispSymbol named && this.defuns.get(named.name()) != null ->
 					result = join(result, spread ? escaped(this.defuns.get(named.name()))
-							: callDefun(this.defuns.get(named.name()), args, site));
+							: callDefun(this.defuns.get(named.name()), args, site, alone));
 				case Imm imm -> {
 					if (imm.value instanceof LispSymbol named && !named.isKeyword()) {
 						result = join(result, unknown("of a symbol", args));
@@ -6392,6 +6505,14 @@ final class StartupFold {
 	 * that changes.
 	 */
 	private Value enter(Item item, List<Value> args) {
+		return enter(item, args, false);
+	}
+
+	/**
+	 * @param discarded whether the caller drops the answer, this walk alone answering the
+	 * call: only whether it returns is read
+	 */
+	private Value enter(Item item, List<Value> args, boolean discarded) {
 		if (STATS && item.code instanceof Closure entered && entered.enteredFrom == null) {
 			entered.enteredFrom = nameOf(this.current.code);
 		}
@@ -6441,7 +6562,17 @@ final class StartupFold {
 		else if (changed) {
 			walkNow(item);
 		}
-		item.readers.add(this.current);
+		if (discarded) {
+			Readers discards = item.discards;
+			if (discards == null) {
+				discards = new Readers();
+				item.discards = discards;
+			}
+			discards.add(this.current);
+		}
+		else {
+			item.readers.add(this.current);
+		}
 		raise(item.thrown);
 		return item.result;
 	}
@@ -6580,12 +6711,21 @@ final class StartupFold {
 	 * A function of the program called: once for each thing its first argument may be.
 	 */
 	private Value callDefun(Defun defun, List<Value> args, @Nullable LispCons site) {
-		Value answer = called(defun, args, site);
-		// what the vector holds at the place of this call, whichever walk is of it
-		return defun == this.filler && !args.isEmpty() ? filledAt(args.get(0), answer) : answer;
+		return callDefun(defun, args, site, false);
 	}
 
-	private Value called(Defun defun, List<Value> args, @Nullable LispCons site) {
+	/**
+	 * @param discarded whether the caller drops the call's answer: only whether it
+	 * returns is read
+	 */
+	private Value callDefun(Defun defun, List<Value> args, @Nullable LispCons site, boolean discarded) {
+		boolean filling = defun == this.filler && !args.isEmpty();
+		Value answer = called(defun, args, site, discarded && !filling);
+		// what the vector holds at the place of this call, whichever walk is of it
+		return filling ? filledAt(args.get(0), answer) : answer;
+	}
+
+	private Value called(Defun defun, List<Value> args, @Nullable LispCons site, boolean discarded) {
 		if (HELD.contains(defun.name)) {
 			return Value.BOTTOM;
 		}
@@ -6608,12 +6748,12 @@ final class StartupFold {
 		Struct allocates = defun.allocates;
 		if (allocates != null && site != null) {
 			if (allocates.classed || allocates.made >= NEWS) {
-				return enter(classItem(defun, allocates), args);
+				return enter(classItem(defun, allocates), args, discarded);
 			}
-			return enter(itemFor(defun, newAt(allocates, site, this.current.ctx)), args);
+			return enter(itemFor(defun, newAt(allocates, site, this.current.ctx)), args, discarded);
 		}
 		if (args.isEmpty() || defun.params.required.isEmpty()) {
-			return enter(wild(defun), args);
+			return enter(wild(defun), args, discarded);
 		}
 		Value first = args.get(0);
 		if (defun.owner != null) {
@@ -6628,7 +6768,7 @@ final class StartupFold {
 				given = new ArrayList<>(args);
 				given.set(0, first);
 			}
-			return enter(key == null ? wild(defun) : textItem(defun, null, key), given);
+			return enter(key == null ? wild(defun) : textItem(defun, null, key), given, discarded);
 		}
 		Value result = Value.BOTTOM;
 		List<Value> own = new ArrayList<>(args);
@@ -6639,11 +6779,13 @@ final class StartupFold {
 			own.set(0, Value.ESCAPED);
 			result = enter(key == null ? wild(defun) : textItem(defun, null, key), own);
 		}
+		// one walk alone answering the call: no join of answers made where it is dropped
+		boolean alone = discarded && !first.top && first.els.length == 1;
 		for (El el : first.els) {
 			@Nullable Imm[] key = texts == null ? null : textsOf(texts, args, el);
 			Item item = key == null ? itemFor(defun, el) : textItem(defun, el, key);
 			own.set(0, Value.of(item.key instanceof AnyOf known ? known : el));
-			result = join(result, enter(item, own));
+			result = join(result, enter(item, own, alone));
 		}
 		return result;
 	}
@@ -6740,10 +6882,12 @@ final class StartupFold {
 	 * built-in.
 	 */
 	private Value call(LispCons site, String name, LispVal args, @Nullable Scope scope) {
+		boolean discarded = this.discarded == site;
+		this.discarded = null;
 		Item local = Scope.fn(scope, name);
 		if (local != null) {
 			List<Value> values = argumentsOf(site, args, scope);
-			return blocked(values) ? Value.BOTTOM : enter(local, values);
+			return blocked(values) ? Value.BOTTOM : enter(local, values, discarded);
 		}
 		if (this.predicates.containsKey(name)) {
 			return typeTest(site, scope);
@@ -6763,7 +6907,7 @@ final class StartupFold {
 			return Value.BOTTOM;
 		}
 		if (defun != null) {
-			return callDefun(defun, values, site);
+			return callDefun(defun, values, site, discarded);
 		}
 		Struct made = this.constructors.get(name);
 		return made != null ? construct(name, made, values, site) : unknown(name, values);
@@ -9050,6 +9194,18 @@ final class StartupFold {
 				.append(walked)
 				.append(' ')
 				.append(code instanceof Defun defun ? defun.name : "a closure");
+		}
+		List<Code> costliest = new ArrayList<>(this.defuns.values());
+		costliest.addAll(this.closures.values());
+		costliest.sort((a, b) -> Long.compare(b.joins, a.joins));
+		out.append("\n  the most joins:");
+		for (int i = 0; i < Math.min(30, costliest.size()); i++) {
+			Code code = costliest.get(i);
+			long walked = code.wild == null ? 0 : code.wild.walks;
+			for (Item item : code.items.values()) {
+				walked += item.walks;
+			}
+			out.append("\n    ").append(code.joins).append(' ').append(walked).append(' ').append(nameOf(code));
 		}
 		List<Item> busiest = new ArrayList<>(this.allItems);
 		busiest.sort((a, b) -> b.walks != a.walks ? b.walks - a.walks : a.id - b.id);
