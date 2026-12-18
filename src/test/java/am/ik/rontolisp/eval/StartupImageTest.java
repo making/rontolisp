@@ -62,7 +62,9 @@ class StartupImageTest {
 	// one function making instances tells apart. It iterates an object it makes that is
 	// its own iterator, whose iterator() answers itself. It compares two strings by
 	// reference, and the path of a request interned with a constant. On a long path it
-	// calls a function with an argument that never returns, and tests what never returns.
+	// calls a function with an argument that never returns, and tests what never returns;
+	// so it does a built-in, beside one in a function whose argument returns in one walk
+	// of the function and not in another.
 	// It tests whether an object is of a class only a start-up given arguments makes. It
 	// reads a field of a class no run makes through null. It writes the text of an array
 	// it makes, which hands the array out, of the object the array holds, and of a mark
@@ -350,6 +352,22 @@ class StartupImageTest {
 			        return n + s;
 			    }
 
+			    static int failed() {
+			        throw new UnsupportedOperationException("failed");
+			    }
+
+			    static int xored() {
+			        return 1;
+			    }
+
+			    static int mixed(String s) {
+			        return (s.equals("fail") ? failed() : 1) ^ xoredKept();
+			    }
+
+			    static int xoredKept() {
+			        return 2;
+			    }
+
 			    static String guarded() {
 			        return "guarded";
 			    }
@@ -536,6 +554,13 @@ class StartupImageTest {
 			                out.append("none");
 			            }
 			            longer(out, length);
+			            if (length > 7) {
+			                out.append(failed() ^ xored());
+			            }
+			            if (length > 8) {
+			                out.append(mixed("fail"));
+			            }
+			            out.append(mixed("pass"));
 			            try {
 			                out.append(stepper());
 			            }
@@ -708,7 +733,8 @@ class StartupImageTest {
 		// method answering its object is no type test: the iterator it answers is
 		// iterated. A call one of whose arguments never returns is made by no run, and
 		// an if whose test never returns takes neither arm: what only they name is
-		// dropped too. An object of a class the program keeps to itself whose text and
+		// dropped too -- a built-in's call too, but where one walk of its function makes
+		// it. An object of a class the program keeps to itself whose text and
 		// identity hash are taken beside one handed out is not handed out with it -- the
 		// function writing the text is walked for each object, and the run time's table
 		// of identities is keyed by both, its keys read nowhere --, so the mark that
@@ -740,6 +766,8 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.lateCaught()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.afterWait()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.viaAny()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.mixed(String)|") && form.contains("|Heap.xoredKept()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.xored()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.Gate.shut()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rare()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.held()|"))

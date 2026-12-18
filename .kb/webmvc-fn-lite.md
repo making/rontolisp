@@ -268,6 +268,10 @@ implementor reads it, `URI.toASCIIString`.
   531,980, which shrank too); at size 10,467,578 / 2,537,921. Deployed (`wrangler deploy`
   5,028.97 KiB / gzip 1,494.07 KiB): the corpus's two answers; a request that makes the
   instance 118-247 ms CPU (eleven), a later one 1-10 ms.
+- **A built-in's call no run makes names nothing** (2026-12-18, [startup-image.md](startup-image.md),
+  "A call no run makes names nothing"): the Worker module 2,346,618 / 886,648 -> 2,343,678 /
+  886,559; the first request under node 24, five fresh processes each in turn, 0.49-0.56 s
+  process CPU either way.
 - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `hello-mvcfn-spring` and `mvcfn-spring`
   (the corpus's two programs under their pom's `spring` profile), run only where
   `-Drontolisp.fetch-spec.profiles=spring`: each leg compiles Spring, too dear for CI.

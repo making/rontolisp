@@ -4289,7 +4289,7 @@ final class StartupFold {
 				return Value.BOTTOM;
 			}
 			case "VALUES" -> {
-				List<Value> all = values(rest, scope);
+				List<Value> all = argumentsOf(cons, rest, scope);
 				return blocked(all) ? Value.BOTTOM : all.isEmpty() ? NIL : all.get(0);
 			}
 			case "PROGV" -> {
@@ -4327,7 +4327,7 @@ final class StartupFold {
 				return Value.TOP;
 			}
 			case "EQ", "EQL" -> {
-				return compare(rest, scope);
+				return compare(cons, rest, scope);
 			}
 			case "NULL", "NOT" -> {
 				Value v = rest instanceof LispCons a ? eval(a.car(), scope) : Value.TOP;
@@ -4614,6 +4614,7 @@ final class StartupFold {
 		}
 		Value over = var.cdr() instanceof LispCons o ? eval(o.car(), scope) : NIL;
 		if (over.isBottom() && this.opaque == 0) {
+			cut(spec.cdr(), var);
 			return Value.BOTTOM;
 		}
 		Binding block = new Binding();
@@ -5333,7 +5334,7 @@ final class StartupFold {
 	 */
 	private Value evalDataCons(LispCons cons, String op, LispVal rest, @Nullable Scope scope) {
 		if (DATA_RESULTS.contains(op) || BOOLEAN_RESULTS.contains(op) || DATA_OR_NIL.contains(op)) {
-			List<Value> args = values(rest, scope);
+			List<Value> args = argumentsOf(cons, rest, scope);
 			if (blocked(args)) {
 				return Value.BOTTOM;
 			}
@@ -5354,7 +5355,7 @@ final class StartupFold {
 				return which(cons, scope);
 			}
 			case "=", "/=", "<", ">", "<=", ">=" -> {
-				List<Value> args = values(rest, scope);
+				List<Value> args = argumentsOf(cons, rest, scope);
 				return blocked(args) ? Value.BOTTOM : arithmeticTest(op, args);
 			}
 			case "CAR", "CDR", "FIRST", "REST" -> {
@@ -5362,7 +5363,7 @@ final class StartupFold {
 				return consPart(object, "CAR".equals(op) || "FIRST".equals(op));
 			}
 			case "%SCHAR-SET" -> {
-				List<Value> args = values(rest, scope);
+				List<Value> args = argumentsOf(cons, rest, scope);
 				if (blocked(args)) {
 					return Value.BOTTOM;
 				}
@@ -5379,7 +5380,9 @@ final class StartupFold {
 				|| this.predicates.containsKey(op) || this.constructors.containsKey(op)) {
 			return call(cons, op, rest, scope);
 		}
-		List<Value> args = values(rest, scope);
+		// a built-in function's arguments, in order: a call of one whose argument never
+		// returns is made by no run. An operator the walk does not know may be a macro.
+		List<Value> args = StartupBuiltins.same(op) ? argumentsOf(cons, rest, scope) : values(rest, scope);
 		if (blocked(args)) {
 			return Value.BOTTOM;
 		}
@@ -6055,8 +6058,8 @@ final class StartupFold {
 		};
 	}
 
-	private Value compare(LispVal rest, @Nullable Scope scope) {
-		List<Value> args = values(rest, scope);
+	private Value compare(LispCons site, LispVal rest, @Nullable Scope scope) {
+		List<Value> args = argumentsOf(site, rest, scope);
 		if (blocked(args)) {
 			return Value.BOTTOM;
 		}

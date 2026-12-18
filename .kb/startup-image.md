@@ -600,15 +600,33 @@ budget's unit.
   `hello-mvcfn-one-source` 308,470 / 118,568 -> 308,362 / 118,506, the other four Workers the
   same bytes. Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
   (`joined`, `guarded`).
-- **Unreached functions kept whole** (measured 2026-12-18, Spring Boot Worker 7,080,371 /
-  2,442,430): of 8,688 functions `.fold.reached` calls unreached, 40 are in the module, 9,471
-  B of code (the artefact `tools/kept_whole.py`): 20, 2,919 B reached code names (the builtins
-  SEARCH, INTEGER-DECODE-FLOAT, DIGIT-CHAR, LIST-LENGTH, LOGCOUNT, BIT; the
-  `%JAVA-MONITOR-*`/`%JAVA-CARRIER-*` accessors; two `%v` dispatchers) and they run, though
-  the fold models those names in place and does not mark them reached; 20, 6,552 B no reached
-  form names -- 6, 936 B by function values of the heap alone (no form spells them), 14, 5,616
-  B by unreached run-time defuns only (the `%PC-*` printer cluster). `fold`'s `names()` scans
-  quoted data and every kept form, `heap()` every kept global's function values (o06 step 4).
+  **A built-in's call too** (2026-12-18): the call of a built-in function the walk knows to
+  be one -- of its own tables of answers, a comparison, `eq`/`eql`, `values`, or
+  `StartupBuiltins.same` (an operator it does not know may be a macro) -- is recorded as a
+  defun's (`argumentsOf`), and a `dolist` over what never returns cuts its body. Measured on
+  93298a9d0 (raw / gzip -9, the fold's joins the same): the hello world 2,346,618 / 886,648 ->
+  2,343,678 / 886,559 (120 -> 347 calls no run makes; `Plain.hashCode()`'s `LOGXOR` had named
+  `Plain.getAnnotatedOwnerType()%v` and its two methods after an argument that never
+  returns), `rest-controller` 2,852,545 / 1,059,920 -> 2,849,472 / 1,058,408, `mvcfn`
+  2,449,614 / 923,323 -> 2,446,555 / 921,944, Boot (`mvn package`'s) 7,048,481 / 2,457,756 ->
+  7,046,473 / 2,456,434 (501 -> 1,012); the other eight Java Workers and `spring-di` the same
+  bytes. Pinned there too: `xored` dropped, `mixed`'s call kept (its argument returns in one
+  walk of `mixed`).
+- **Unreached functions kept whole are none of the fold's to trap** (measured 2026-12-18 on
+  93298a9d0, the hello world: 39 in the module, 9,189 B of code; the o40 artefact
+  `tools/kept_whole.py`). 33 are the run time's. The six no form names (`%PRINT-CASED`,
+  `%PRINT-CASE-FOLD`, `%PRINT-RADIXED`, `%DECIMAL-TEXT`, `%MAKE-HASH-TABLE-BY-TEST`,
+  `%CHARACTER-STREAM-P`) are no heap values: they are `LibraryDefunPruner.SYNTHESIZED_ENTRIES`,
+  whose calls the backend's expansion writes after the fold -- in the module the reached
+  `%GRAY-READ-SEQUENCE-DISPATCH` calls `%CHARACTER-STREAM-P`, `%PRINT-OBJECT-LEAF` and
+  `%POS-INSTANCE` call `%PRINT-CASED` --, so they and what only they name (`%PC-*`, `EQUALP`,
+  `%EQUALP-HASH-TABLES`, `%PRINT-IN-BASE`, `FLOAT-PRECISION`) may run. The rest are named by
+  reached code the walk models in place (`SEARCH`, `INTEGER-DECODE-FLOAT`, `DIGIT-CHAR`,
+  `LIST-LENGTH`, `LOGCOUNT`, `BIT`, the `%JAVA-MONITOR-*` / `%JAVA-CARRIER-*` accessors, the
+  predicate `DefaultSingletonBeanRegistry?`) and run. **A run-time function is the backend's
+  to name, never the fold's to trap** (`isJavaName`); a Java function no kept code names is
+  dropped already. The Java program's three others were named after an argument that never
+  returns of a built-in's call: gone with those calls (above).
 - **Soundness traps found on the Spring Worker** (each a request answering 500 through a
   trap): `%obj-which` answers the index of the first of SEVERAL tag lists, not a test of one;
   a BOA constructor's arguments are slot writes, and a slot's default is its initform, not
@@ -981,6 +999,22 @@ budget's unit.
   `Method.invoked` -> `HelloMvcfn.main()`; with it held too and the other 28 open (11,255) the
   same hub through `Proxy.equals` (`ConcurrentHashMap.find` -> `%equals`), and
   `supportsEvent` -> `getType(String)` for a bean name handed out.
+- **Why the `Method` a proxy's `toString` hands is any** (2026-12-18 on 93298a9d0, the hello
+  world, `OrderComparator.compare` opened alone with the other 26 entries held: 11,090
+  reached, 56.0 M joins; `.fold.why`). The proxies are the annotation proxies a request
+  makes (`ResponseStatusExceptionResolver` -> `findMergedAnnotation` -> `synthesize` ->
+  `SynthesizedMergedAnnotationInvocationHandler.createProxy`; the hello world makes none as
+  it starts), so `Proxy.OfObject` is initialized in a request, and
+  `Object.class.getDeclaredMethod("toString")` answers `{nil, other, any Constructor, any
+  Method, any Field}`: a JDK class not reflected is looked up in `%jdk-named-methods`' text
+  (`%class-method%placed`'s last arm, `Method.jdkNamed`: `described`, `split`, `parseInt`),
+  which the walk does not read, and the `Method` it makes calls through `%jdk-methods` by a use
+  number read off that text. The same lookup in a program's class answers its method
+  (`{nil, new Method}`, an arm of `%class-method%placed`). **So step 5 is step 2's root**: a
+  JDK class's reflection read off texts. Not taken: the JDK class's methods as arms (the
+  lowering's `reflected`), which each program with a proxy class would carry before any flood
+  stops (unmeasured); initializing `OfObject` with the first proxy instance, which the hello
+  world does not make as it starts.
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).
@@ -1317,7 +1351,8 @@ instance the program kept to itself calls dropped, what a function asked two lit
 answers for neither dropped, no entry of a map compared, the constructor asked of a class
 object the handler alone asks for that class's alone, what reading back a write through one of
 nine arrays of one place leads to kept, what only a call no run makes (an argument never
-returning) or an `if` whose test never returns names dropped, what the objects in more arrays
+returning; a built-in's too, `xored`, but not where one walk makes it, `mixed`) or an `if`
+whose test never returns names dropped, what the objects in more arrays
 than a function's walks keep apart lead to kept and none of them handed out (`Hidden`), what a
 lambda the start-up made calls dropped beside more lambdas of one place than a value keeps
 (`unsupplied`), the structure of a class only a start-up given arguments makes left out where
