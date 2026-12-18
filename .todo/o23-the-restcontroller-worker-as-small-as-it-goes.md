@@ -130,14 +130,58 @@ recorded in `.kb`:
      2,943,216 / 1,054,316 -> 2,941,070 / 1,054,218, hello-mvcfn-spring 2,450,182 / 887,565
      -> 2,448,269 / 887,626. Copies inside a block need a dominance walk: 255 copies /
      1,020 B on `Application`, 220 / 880 B on hello-mvcfn-spring at most.
+   - Done 2026-12-18: the dominance walk over a function's flow graph in `WasmLocalCopies`
+     (a copy at any depth whose every read of B it dominates, a `try_table` body's calls
+     and throws to its catch labels; `WasmLocalCopiesTest` 3 tests, wasmtime 51.0.0 and
+     wasm-tools 1.263.0 validate, `WasmTreeShakerCorpusTest` 2 tests): rest-controller
+     Worker 2,930,516 / 1,055,543 -> 2,927,042 / 1,052,799 (-3,474 / -2,744),
+     hello-mvcfn-spring Worker 2,419,231 / 876,838 -> 2,415,996 / 875,364 (-3,235 /
+     -1,474), spring-proxies Worker 3,845,071 / 1,362,697 -> 3,840,010 / 1,359,908 (-5,061
+     / -2,789), spring-boot-webmvc Worker the same bytes (7,080,371 / 2,442,430); the 31
+     Java examples at default and size 0 grew (spring-di default -4,299 / -2,949, size
+     -3,305 / -1,570); size-report's 39 rows 23 smaller, 16 same, 0 grew. The saving past
+     the 1,020 B counted ahead (the copies of the earlier count) has its cause unmeasured.
    - Remaining `ref.i31; call` sites: 697 on `Application` before the hoist (912 on
      2026-12-12), 181 after it (167 hello-mvcfn-spring); the rest are callees called with
      both boxed and unboxed last arguments or runtime callees, where a copy does not pay
      and a stub before the runtime costs the first request.
 5. The largest of what the function sizes name outside Spring, and why a request of this
-   program reaches it: `java.time` 69,165 B in 640 functions (2026-12-11; 2026-12-12 84% of
-   it never called), `java.text.DecimalFormat` 19,748, the regex engine 39,682,
-   `Annotation.annotationType()%v` 8,926.
+   program reaches it. Measured 2026-12-18 on integration `5eb717508` with `.fold.reached`,
+   `.fold.edges`, `.fold.stats=true` and `-Drontolisp.wasm.debug-func-sizes=true`
+   (`.kb/startup-image.md`, "What the non-Spring blocks cost and what pulls them"): the
+   Worker builds of that tree are `rest-controller` `Application` (start-up kept) 2,922,950 /
+   1,052,056 B (code 1,567,780 B in 14,169 functions) and `hello-mvcfn-spring` (size rule,
+   start-up kept) 2,411,019 / 873,362 B (code 1,284,416 B in 11,499 functions). In
+   `Application`: `java.time` 65,256 B / 615 functions (previous note 69,165 / 640),
+   `java.text` 27,521 / 133 (`DecimalFormat` 18,646 / 64, `MessageFormat` 5,228 / 22),
+   regex engine 36,619 / 189 + `java.util.regex` 1,314 / 30, `Annotation.annotationType()%v`
+   8,782 / 1; `hello-mvcfn-spring`'s kept module 64,481 / 609, 27,529 / 134, 37,515 / 191 +
+   1,350 / 33 and 2,627 / 1. What pulls each block (entry edges from outside the region):
+   - `java.time` and `java.text`: the reflection tables (`%jdk-methods%3..%9`,
+     `%jdk-tests`, `%class-*`) enter 16,619 B and 8,502 B of entry functions; `java.text`
+     is 99.9% reachable through them alone. These are `.todo/o06`'s, not touched here.
+     Direct entries: `HttpHeaders.<clinit>%run` -> `DateTimeFormatter.patterned`/`withZone`,
+     `ZoneId.ofId`, `DecimalFormatSymbols.new`; `java.util.Conversions.Accessor` (`%t`, gated
+     by `namesConversion('t')`) -> `DateTimeFormatter.format`, `TemporalAccessor.getLong`/
+     `query`; `TimeZone.region`/`host`/`getTimeZone(ZoneId)` ->
+     `RegionZone`/`ZoneChanges`; `MessageFormat.format(String,Object[])` from
+     `jakarta.servlet` and SpEL's `SpelMessage.formatMessage` -> `DecimalFormat`/
+     `ChoiceFormat`.
+   - Whole tz data (`zone-rules.txt` 51,178 B + `zone-names.txt` 174,391 B) is embedded
+     through `everyRegion`, set not only by `namesHostZone()` but also by dynamic
+     `ZoneIdEditor.setAsText`/`TimeZoneEditor.setAsText`/`ZoneId.of(String)`; one trigger
+     removed does not turn it off.
+   - Regex: Spring's `RegexPathElement`/`AntPathMatcher`/`CaptureVariablePathElement`/
+     `StringUtils.parseLocaleString`/`InternalSpelExpressionParser` static init/
+     `LogFormatUtils`/`ContentDisposition`/`DataSize`/`UriComponents` and
+     `%JAVA-CHAR-COMBO` enter it directly; 7,624 B also reachable through the tables.
+   - `Annotation.annotationType()%v`: a `JavaLowering`-generated virtual dispatcher over 267
+     `.annotationType()` bodies (222 `...A$NNNN` annotation classes), 23 direct callers + `%jdk-methods`.
+   No lever outside the fold in the Java library or runtime Lisp was found in this round:
+   the large dependencies are either the o06 reflection tables / tz `everyRegion` data or
+   genuine uses of the JDK libraries the same source runs on a JDK. Remaining work: a lever
+   through o06's tables (or a smaller `everyRegion` when no dynamic zone call can reach a
+   request), or splitting the regex engine's unused paths; measure again after o06's changes.
 6. Measure again and go on with what is largest.
 
 `.todo/o06`'s, reported and not made here (2026-12-12): a `%class-object` call with a

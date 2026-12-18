@@ -1228,6 +1228,49 @@ once the table of the names each class declares had left them (`.kb/java-fronten
   `shiori` (`%host-exit`); a program that starts no thread and serves nothing has no entry
   form (`hello-java`, `spring-di`). `hello-jdbc`'s Worker is compiled at `size`.
 
+## What the non-Spring blocks cost and what pulls them (2026-12-18)
+
+Measured on the integration of that day with `-Drontolisp.startup-image.fold.reached=FILE
+-Drontolisp.startup-image.fold.edges=FILE -Drontolisp.startup-image.fold.stats=true
+-Drontolisp.wasm.debug-func-sizes=true` (`stats=true` is what makes `reached` and `edges` be
+written; `.debug=true` only prints the summary). `rest-controller` `Application` (start-up
+kept, 2,922,950 / 1,052,056 B; code 1,567,780 B in 14,169 functions): names containing
+`java.time.` 65,256 B / 615 functions (`format` 33,123 / 248, `zone` 8,082 / 51),
+`java.text` 27,521 / 133 (`DecimalFormat` 18,646 / 64, `MessageFormat` 5,228 / 22),
+`%REGEX-` in the name (lambdas included) 36,619 / 189 + `java.util.regex` 1,314 / 30,
+`java.lang.annotation.Annotation.annotationType()%v` 8,782 / 1. `hello-mvcfn-spring`'s kept
+module (size rule, 2,411,019 / 873,362 B; 1,284,416 B in 11,499 functions): 64,481 / 609,
+27,529 / 134, 37,515 / 191 + 1,350 / 33 and 2,627 / 1.
+- **The reflection tables carry most of `java.time` and `java.text`**: entry edges from
+  outside the region are `%jdk-methods%3..%9` / `%jdk-tests` / `%class-*` (16,619 B of entry
+  functions for `java.time`, 8,502 for `java.text`; 99.9% of `java.text` is reachable through
+  them alone, "only tables" 4,235 B). Cutting the direct callers would drop almost nothing
+  there.
+- Direct entry calls: `org.springframework.http.HttpHeaders.<clinit>%run` ->
+  `DateTimeFormatter.patterned`/`withZone`/`<clinit>`, `ZoneId.ofId`, and
+  `DecimalFormatSymbols.new(Locale)`; `java.util.Conversions.Accessor` (the `%t` conversion of
+  `java.util.Formatter`, gated by `namesConversion('t')`) -> `DateTimeFormatter.format`,
+  `TemporalAccessor.getLong`/`query`; `java.util.TimeZone.region`/`host`/`getTimeZone(ZoneId)`
+  (from `ServletWebRequest.<clinit>%run`, `ServletRequestMethodArgumentResolver.resolveArgument`,
+  `StringUtils.parseTimeZoneString`) -> `RegionZone`/`ZoneChanges`; `java.text.MessageFormat`
+  `format(String,Object[])` from `jakarta.servlet`'s `HttpServlet.service`,
+  `Cookie.createErrorMessage`, `NoBodyOutputStream.write`, `ServletOutputStream.print` and
+  SpEL's `SpelMessage.formatMessage` -> `DecimalFormat`/`ChoiceFormat`.
+- **The tz data is whole although no request names a region**: `zone-rules.txt` (51,178 B) and
+  `zone-names.txt` (174,391 B) are embedded because `everyRegion` is set, and not only by
+  `namesHostZone()` (`TimeZone.getDefault()` in `ServletRequestMethodArgumentResolver`):
+  `ZoneIdEditor.setAsText` / `TimeZoneEditor.setAsText` / `ZoneId.of(String)` with a dynamic
+  argument also call `namesZone(null)`, so removing one trigger never turns it off.
+- RegExp: no single owner: Spring's `RegexPathElement.buildPattern`, `AntPathMatcher`,
+  `CaptureVariablePathElement`, `StringUtils.parseLocaleString`, `InternalSpelExpressionParser`
+  static init, `LogFormatUtils.<clinit>%run`, `ContentDisposition`/`DataSize`/`UriComponents`
+  parse and the `%JAVA-CHAR-COMBO` Unicode-table entry each enter it directly; 7,624 B reachable
+  through the reflection tables too.
+- `Annotation.annotationType()%v` is a lowering-generated virtual dispatcher over the program's
+  267 `.annotationType()` bodies (222 `...A$NNNN` annotation classes); 23 direct callers (Spring's
+  annotation scanning, `AnnotatedElement.getDeclaredAnnotation`, `rontolisp.internal` annotations)
+  and `%jdk-methods`. It is `JavaLowering`'s, not the fold's.
+
 ## Pinned by
 
 `StartupImageTest`: the heap a start-up left made again from the image on the interpreter,
