@@ -9116,6 +9116,13 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   session's buffer and a loaded library keep them in their `progn`.
 - Classes that need no other run in the order of lowering (insertion-ordered maps): one source
   compiles to the same bytes every time (`JavaLoweringTest`).
+- **A class lazy for what its initialization does needs nothing decided** (2026-12-18,
+  `decide`): what it uses is asked only of a class that may be eager -- whether it waits
+  for a lazy one or for itself (a cycle through a lazy one makes each class on it lazy by
+  waiting), and where an eager one is placed --, so its walk of the classes it uses is left
+  out. The lazy classes and the eager order are the ones decided before. The Spring Boot
+  example's Worker: the three decisions 2.26, 1.38, 1.32 s and 1.83, 1.52, 1.25 s -> 0.98,
+  0.84, 0.67 s and 0.99, 0.93, 0.69 s (two runs each, in turn, load 18-24), the same bytes.
 - **What an initialization reaches is a closure each component of the calls** (2026-12-01,
   `JavaInitOrder.Closures`): each method's effects with all it can call, made once a pass over
   the strongly connected components (Tarjan, iterative) as bit sets, where a walk from each
