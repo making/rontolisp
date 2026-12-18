@@ -4524,13 +4524,34 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   in a pass whose table changed since it started, the questions are asked again and each body
   answered otherwise is lowered again; so are the callers of a method found to look a member
   up by its parameters (`forwardsLookup`, `passesLookup`; a static initialization among them)
-  and the bodies asking for a proxy class while no list had one (`proxiesAsked`). What the
-  class objects are -- what reflection's calls over all of them run (`reflectiveCalls`,
-  `reads`, `newInstance`, ...), what `Class.forName` initializes -- is asked again only where
-  a round over the class objects starts (`lateQuestions`): it changes at nearly every body,
-  and each such body walks every class object (asked again per sweep: 2.3 s of the Spring Boot
-  example's first pass). Only a pass whose table changed lowers a body twice: the kept pass
+  and the bodies asking for a proxy class while no list had one (`proxiesAsked`). What
+  `Class.forName` initializes is asked again only where a round over the class objects starts
+  (`lateQuestions`). Only a pass whose table changed lowers a body twice: the kept pass
   lowers each once.
+- **A call of reflection over every class object runs, where a round starts, for the class
+  objects found since** (`Reflective`, `reflectionsAgain`, `reflectAgain`; 2026-12-18):
+  `reflectiveCalls`, `reflectiveConstructions`, a `Field`'s read or write, `newInstance`.
+  Where its body was lowered again, walking every class object, at nearly every round; it runs
+  where `lowerReached` meets the body, in the context it was lowered in, so what it reaches is
+  met in the order the body lowered again met it. The body is still lowered again where its
+  calls would run otherwise for the class objects they ran for: a call gives arguments now, a
+  class object was taken out (its calls naming the class lower throwing), or reflection
+  answers the members of another number of them; and a call in a local or an anonymous class
+  is not run again (lowered once a pass, it was not lowered again with its body).
+  - **Trap: a body lowered again lowers otherwise what changed with no question of its own**
+    (an enum's class object calling `values()` once `getEnumConstants` is reached): running
+    the calls where reflection answers the members of more class objects (an annotation's
+    value alone naming a class, named otherwise since) met `Normalizer.Form.values()` later
+    in the Spring Boot example's Worker, which reordered its output ("the kept pass's output
+    follows the history of the passes", below).
+  - Measured (2026-12-18; the Worker by the CLI, `--dump-ir`, each version twice in turn
+    with the order's change of "Static initialization" (2026-12-18), load 18-24): where a
+    round starts 6.5 and 4.9 s -> 4.3 and 4.5 s, what the calls reach lowered included; the
+    rounds over the class objects 14 -> 13 (the last of the first pass's was of the bodies
+    lowered again); the passes' main-thread CPU 66.9 and 60.4 s -> 58.0 and 63.4 s, as far
+    apart as the load moves it. The same bytes: the 33 programs of the corpus (the Java
+    examples' 31 and spring-di's two components), the Spring Boot example's Worker and
+    component.
 - **Trap: a fact can change without the version**: a class object asked for before the
   generation is over moves none, so `reasked` asks again where the version or the count of
   the class objects moved.

@@ -592,6 +592,12 @@ final class JavaClasses {
 	final Set<JavaType> classValues = new java.util.LinkedHashSet<>();
 
 	/**
+	 * How many times class objects were taken out of {@link #classValues} (a class a JVM
+	 * refuses to link): a count of them no longer tells which they are.
+	 */
+	int classValuesCut;
+
+	/**
 	 * The classes {@code getClass()} is read as a value under: each has the function
 	 * choosing the class object by what the value is.
 	 */
@@ -5787,7 +5793,9 @@ final class JavaClasses {
 		this.reachedNames.clear();
 		this.reached.forEach(method -> this.reachedNames.add(method.owner.name + "." + method.name));
 		this.reachedFrom.keySet().removeIf(method -> method.owner.absent != null);
-		this.classValues.removeIf(type -> type instanceof ClassType named && named.declaration().absent != null);
+		if (this.classValues.removeIf(type -> type instanceof ClassType named && named.declaration().absent != null)) {
+			this.classValuesCut++;
+		}
 		this.heldValues.removeIf(type -> type instanceof ClassType named && named.declaration().absent != null);
 		this.classOfs.removeIf(type -> type.absent != null);
 		this.universes.removeIf(type -> type.absent != null);
