@@ -55,6 +55,9 @@ public final class WasmDataPack {
 
 	private static final int MAX_CHAIN = 32;
 
+	/** The places a lazy search walks per position. */
+	private static final int LAZY_CHAIN = 256;
+
 	private WasmDataPack() {
 	}
 
@@ -224,12 +227,20 @@ public final class WasmDataPack {
 	}
 
 	/**
-	 * The LZ77 sequences of {@code in}: greedy, the longest match among the last
-	 * {@link #MAX_CHAIN} places a hash of four bytes was seen within {@link #WINDOW}.
+	 * The LZ77 sequences of {@code in}: the smaller of the greedy search over
+	 * {@link #MAX_CHAIN} places and a lazy search over {@link #LAZY_CHAIN} that takes a
+	 * literal where the next byte starts a match more than one byte longer. The decoder
+	 * is the same either way.
 	 * @param in the bytes
 	 * @return their sequences
 	 */
 	static byte[] compress(byte[] in) {
+		byte[] greedy = compress(in, MAX_CHAIN, false);
+		byte[] lazy = compress(in, LAZY_CHAIN, true);
+		return lazy.length < greedy.length ? lazy : greedy;
+	}
+
+	private static byte[] compress(byte[] in, int maxChain, boolean lazy) {
 		int n = in.length;
 		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
 		int[] head = new int[1 << 16];
@@ -242,7 +253,7 @@ public final class WasmDataPack {
 			int best = 0;
 			int bestAt = -1;
 			int candidate = head[h];
-			for (int chain = 0; candidate >= 0 && i - candidate <= WINDOW && chain < MAX_CHAIN; chain++) {
+			for (int chain = 0; candidate >= 0 && i - candidate <= WINDOW && chain < maxChain; chain++) {
 				int len = 0;
 				while (i + len < n && in[candidate + len] == in[i + len]) {
 					len++;
@@ -252,6 +263,27 @@ public final class WasmDataPack {
 					bestAt = candidate;
 				}
 				candidate = prev[candidate];
+			}
+			if (lazy && best >= MIN_MATCH && i + 1 + MIN_MATCH <= n) {
+				int bestNext = 0;
+				int candidateNext = head[hash(in, i + 1)];
+				for (int chain = 0; candidateNext >= 0 && i + 1 - candidateNext <= WINDOW
+						&& chain < maxChain; chain++) {
+					int len = 0;
+					while (i + 1 + len < n && in[candidateNext + len] == in[i + 1 + len]) {
+						len++;
+					}
+					if (len > bestNext) {
+						bestNext = len;
+					}
+					candidateNext = prev[candidateNext];
+				}
+				if (bestNext > best + 1) {
+					prev[i] = head[h];
+					head[h] = i;
+					i++;
+					continue;
+				}
 			}
 			prev[i] = head[h];
 			head[h] = i;
