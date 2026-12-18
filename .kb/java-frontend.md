@@ -3033,6 +3033,21 @@ and the annotations of members" above.
   (gzip -18: the one `@WebListener`'s class, named longer), uploads' component -4; shop, both
   YAVI examples, mustache, reflection, logging, hello-java, httpbin, mvcfn, hello-servlet,
   hello-session, hello-mvcfn (lite), jdbc and the shiori byte-identical.
+- **Rejected (2026-12-18): a base class holding the annotation type.** The
+  `Annotation.annotationType()%v` dispatcher's 8,782 B is `structureDispatch`'s two searches
+  (the bodies are already constant reads after the fold/inliner), not the body calls:
+  replacing each constant body in an arm with a class value grew the 143-arm probe +187 B
+  (`%class-object` call per arm). One base class `Annotations.Base` with one slot the
+  generated constructor sets (`super(Type.class)`) and one inherited `annotationType()`
+  reading it collapses the bodies to one and removes the dispatcher: probe 4,112 -> 112 B
+  (wasm 66,219 -> 64,812); Workers raw / gzip -9: rc-app-image 2,858,746 / 1,063,573 ->
+  2,852,540 / 1,059,926, hello-spring 2,346,614 / 886,595 -> 2,343,950 / 886,190, rc-webmvc
+  2,337,748 / 852,187 -> 2,334,331 / 849,846, spring-di 3,637,182 / 1,072,159 -> 3,624,015 /
+  1,064,278 (size 1,794,496 / 842,472 -> 1,782,460 / 835,259), mvcfn-spring -1,439 / -1,514,
+  spring-proxies -3,418 / -2,471, hello-lite same; 37 of 39 size-report rows same. Small
+  programs grow: guestbook at size +173 B (4 generated classes), uploads at default +175 B
+  (a one-annotation program +123 B), so not taken; a threshold needs the generated class
+  count before the source is declared.
 - **Trap: `Method.invoke` / `Field.get` answer an `Object`, so a reference array they return is
   a widening** (`invoker`, `reader`, a JDK method's `jdkCall`: `widened`): unrecorded, its class was `Object[]` and Spring's
   attribute check (`RequestMethod[]` expected) refused it. Pinned by `Route` in the
@@ -6123,13 +6138,18 @@ what a region needs -- the forms it had before.** Provenance:
   hello-mvcfn-spring 2,411,015 / 873,358 -> 2,346,614 / 886,595; rest-controller
   `WebMvcApplication` 2,387,663 / 842,994 -> 2,337,748 / 852,187; mvcfn-spring 2,514,643 /
   910,186 -> 2,450,196 / 923,544; spring-proxies 4,619,974 / 1,130,879 -> 4,570,059 /
-  1,140,852; hello-lite and spring-di's four kinds the same bytes; the 31 Java examples at
+  1,140,852; spring-boot-webmvc Worker (`examples/java/spring-boot-webmvc`, `mvn package`,
+  `target/worker/worker.wasm`) 7,071,975 / 2,438,086 -> 7,056,266 / 2,472,719 (raw -15,709,
+  gzip +34,633); hello-lite and spring-di's four kinds the same bytes; the 31 Java examples at
   default and size the same bytes; size-report's 39 rows the same raw everywhere. The
   display-name parts (`Step.ZoneText.print`/`read`) are reached -- Spring's `HttpHeaders`
   has `zzz` patterns -- so the names tables are needed, and the dynamic lookups
   (`ZoneIdEditor.setAsText`'s `ZoneId.of(String)`, `TimeZone.getDefault`,
   `TimeZoneEditor.setAsText`) are statically reached, so `everyRegion` stays (levers 1a
-  and 1c found no cut).
+  and 1c found no cut). The packed tables are incompressible by DEFLATE: on the
+  all-regions text (127,323 B, gzip -9 39,559) `ZoneTables.pack` gives 57,507 chars whose
+  byte entropy is 6.55 bits (lower bound 47,097) and gzip -9 47,224; a gzip-friendly pack
+  needs entropy-coded tokens (static Huffman), not written.
 - **The rules in the library** (`ZoneChanges`, under `ZoneRules`, which stays the rules of one
   offset): `java.time` asks them in numbers through natives, so `java.time.zone` has no public
   member a JDK lacks. Read off a JDK, in no documentation: a yearly rule counts only past the

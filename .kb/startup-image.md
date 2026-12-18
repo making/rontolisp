@@ -1270,6 +1270,14 @@ module (size rule, 2,411,019 / 873,362 B; 1,284,416 B in 11,499 functions): 64,4
   267 `.annotationType()` bodies (222 `...A$NNNN` annotation classes); 23 direct callers (Spring's
   annotation scanning, `AnnotatedElement.getDeclaredAnnotation`, `rontolisp.internal` annotations)
   and `%jdk-methods`. It is `JavaLowering`'s, not the fold's.
+- The direct entries of levers 2 and 3 own almost nothing the tables do not: from the edges of
+  `5eb717508` (`o23r4/base`), `java.time` 64,303 B / 603 functions is reached via direct
+  entries 40,587 / 349, via tables 50,103 / 484, via virtual dispatch 8,309 / 122, via roots
+  18,329 / 221 -- only direct 828 B / 5 functions, only tables 3,220 / 41, only dispatch
+  1,966 / 23; `java.text` 27,521 / 133: only direct 0, only tables 4,235 / 15. Cutting
+  `HttpHeaders.<clinit>%run`, `Conversions.Accessor` or `MessageFormat.format` can save at
+  most those 828 B of `java.time`. Regex is the one with direct-only bytes: 37,933 / 219 in
+  the module, only direct 7,592 / 36.
 
 ## Pinned by
 
