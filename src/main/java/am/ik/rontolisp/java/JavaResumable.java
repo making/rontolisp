@@ -274,9 +274,11 @@ final class JavaResumable {
 	 * @param locksHeld the names of the functions holding a {@code ReentrantLock}'s
 	 * region across a suspension, one per region, with what it holds it across
 	 * @param locksBlocking the {@code lock()}s of such regions that may wait
+	 * @param unsettled the walks of every function that found what the walks of the
+	 * functions whose readings changed had not: a reading a walk does not tell
 	 */
 	record Census(int functions, List<String> resumable, int lambdas, int resumableLambdas, int regions,
-			List<String> held, int blocking, List<String> locksHeld, int locksBlocking) {
+			List<String> held, int blocking, List<String> locksHeld, int locksBlocking, int unsettled) {
 	}
 
 	private static final String AWAIT = "RONTOLISP:AWAIT";
@@ -497,6 +499,16 @@ final class JavaResumable {
 		/** The variables in reach where a lambda is written. */
 		@Nullable Scope captured;
 
+		/** Its place among the functions walked; {@code -1} for a dispatcher's arms. */
+		int index = -1;
+
+		/**
+		 * The functions whose walk read what it reaches -- its suspensions, its
+		 * synchronization actions, a dispatcher's calls of its receiver --, by their
+		 * places: a change of that walks them again.
+		 */
+		@Nullable BitSet readers;
+
 		/** The blocks around a lambda where it is written. */
 		@Nullable Blocks enclosing;
 
@@ -540,6 +552,13 @@ final class JavaResumable {
 
 		/** The parameters a summary answers as they are handed, by index. */
 		final BitSet params = new BitSet();
+
+		/**
+		 * The functions whose walk read it, by their places, where it is what a variable,
+		 * a slot or a block may hold or what a function answers: a change of it walks them
+		 * again.
+		 */
+		@Nullable BitSet readers;
 
 		static Flow of(Node lambda) {
 			Flow one = new Flow();
@@ -835,12 +854,44 @@ final class JavaResumable {
 	 */
 	private boolean throwing;
 
-	/** How long the analysis took, and how many walks of the program each half took. */
+	/**
+	 * How long the analysis took, how many rounds of walks each half took, and how many
+	 * walks of a function all of them.
+	 */
 	private long took;
 
 	private int flowWalks;
 
 	private int suspensionWalks;
+
+	private long functionWalks;
+
+	/**
+	 * The functions to walk again, by their places: what a walk of one read changed since.
+	 * A function none of whose readings changed would find nothing new.
+	 */
+	private final BitSet dirty = new BitSet();
+
+	/** The functions entering a monitor: a region found held may make an entry block. */
+	private final BitSet entering = new BitSet();
+
+	/**
+	 * The functions taking a lock in a lock region: a lock found held, or taken where no
+	 * region gives it back, may make it wait.
+	 */
+	private final BitSet locking = new BitSet();
+
+	/** The functions reading what each slot may hold, by the slot. */
+	private final Map<String, BitSet> slotReaders = new HashMap<>();
+
+	/**
+	 * Whether a walk of every function checks each fixed point, for the census: a reading
+	 * a walk does not tell ({@link #read}) is a function not walked again.
+	 */
+	private final boolean checking;
+
+	/** How many of those walks found something. */
+	private int unsettled;
 
 	private Node current;
 
@@ -848,9 +899,10 @@ final class JavaResumable {
 
 	private int temporaries;
 
-	private JavaResumable(Facts facts, Function<String, RuntimeException> refused) {
+	private JavaResumable(Facts facts, Function<String, RuntimeException> refused, boolean checking) {
 		this.facts = facts;
 		this.refused = refused;
+		this.checking = checking;
 		this.current = new Node(null, List.of(), List.of(), false);
 	}
 
@@ -863,14 +915,14 @@ final class JavaResumable {
 	 */
 	static List<LispVal> rewrite(List<LispVal> forms, Facts facts, Function<String, RuntimeException> refused,
 			java.util.function.@Nullable Consumer<Census> counted) {
-		JavaResumable resumable = new JavaResumable(facts, refused);
+		String listed = System.getProperty("rontolisp.java.resumable");
+		JavaResumable resumable = new JavaResumable(facts, refused, counted != null || listed != null);
 		long started = System.nanoTime();
 		resumable.analyse(forms);
 		resumable.took = (System.nanoTime() - started) / 1_000_000;
 		if (counted != null) {
 			counted.accept(resumable.census());
 		}
-		String listed = System.getProperty("rontolisp.java.resumable");
 		if (listed != null) {
 			resumable.written(java.nio.file.Path.of(listed));
 		}
@@ -886,7 +938,7 @@ final class JavaResumable {
 	 * them, the forms left as they are.
 	 */
 	static Set<String> resumable(List<LispVal> forms, Facts facts, Function<String, RuntimeException> refused) {
-		JavaResumable resumable = new JavaResumable(facts, refused);
+		JavaResumable resumable = new JavaResumable(facts, refused, false);
 		resumable.analyse(forms);
 		Set<String> names = new HashSet<>();
 		for (Node node : resumable.nodes) {
@@ -940,8 +992,9 @@ final class JavaResumable {
 			}
 		}
 		lines.add(0, "# " + lines.size() + " of " + this.nodes.size() + " functions and lambdas are resumable");
-		lines.add(1, "# analysed in " + this.took + " ms: " + this.flowWalks + " walks finding what values may be, "
-				+ this.suspensionWalks + " what may suspend");
+		lines.add(1, "# analysed in " + this.took + " ms: " + this.flowWalks + " rounds finding what values may be, "
+				+ this.suspensionWalks + " what may suspend; " + this.functionWalks + " walks of a function; "
+				+ this.unsettled + " checks of every function found more");
 		lines.addAll(synchronizing);
 		for (LispVal entry : this.held) {
 			lines.add("HELD " + readable(this.regions.get(entry)) + " on " + this.facts.locks.get(entry) + ": "
@@ -1047,7 +1100,7 @@ final class JavaResumable {
 		Collections.sort(locking);
 		return new Census(resumable.named.size(), List.copyOf(names), lambdas, resumableLambdas,
 				resumable.regions.size(), List.copyOf(holding), resumable.blocking.size(), List.copyOf(locking),
-				resumable.locksBlocking.size());
+				resumable.locksBlocking.size(), resumable.unsettled);
 	}
 
 	// ---- the forms
@@ -1200,27 +1253,18 @@ final class JavaResumable {
 			}
 			node.library = named.name != null && this.facts.library.contains(owner(named.name));
 		}
+		for (int i = 0; i < this.nodes.size(); i++) {
+			this.nodes.get(i).index = i;
+		}
 		purity();
 		// what each value may be first, then what reaches a suspension: an arm read for
 		// what a receiver was found to be so far would be read for good
 		this.flowing = true;
-		do {
-			this.changed = false;
-			this.flowWalks++;
-			for (Node node : this.nodes) {
-				walk(node);
-			}
-		}
-		while (this.changed);
+		this.dirty.set(0, this.nodes.size());
+		settle();
 		this.flowing = false;
-		do {
-			this.changed = false;
-			this.suspensionWalks++;
-			for (Node node : this.nodes) {
-				walk(node);
-			}
-		}
-		while (this.changed);
+		this.dirty.set(0, this.nodes.size());
+		settle();
 		while (true) {
 			this.marking = true;
 			for (Node node : this.nodes) {
@@ -1239,17 +1283,126 @@ final class JavaResumable {
 			this.awaitedWhole.addAll(whole);
 			this.unawaited.clear();
 			this.marking = false;
-			do {
-				this.changed = false;
-				this.suspensionWalks++;
-				for (Node node : this.nodes) {
-					walk(node);
+			// what changed is how the calls of those dispatchers read them
+			whole.forEach(dispatcher -> {
+				if (dispatcher.readers != null) {
+					this.dirty.or(dispatcher.readers);
 				}
-			}
-			while (this.changed);
+			});
+			settle();
 		}
 		if (top.resumable()) {
 			throw this.refused.apply("a thread waiting where no method of the program runs");
+		}
+	}
+
+	/**
+	 * Walks the functions until what they find holds: round after round in their order,
+	 * the ones a reading of which changed since their last walk ({@link #dirty}) -- a
+	 * walk of any other would find nothing new, so the rounds find what rounds walking
+	 * every function find, in the same order.
+	 */
+	private void settle() {
+		do {
+			while (!this.dirty.isEmpty()) {
+				if (this.flowing) {
+					this.flowWalks++;
+				}
+				else {
+					this.suspensionWalks++;
+				}
+				for (int i = this.dirty.nextSetBit(0); i >= 0; i = this.dirty.nextSetBit(i + 1)) {
+					this.dirty.clear(i);
+					this.functionWalks++;
+					walk(this.nodes.get(i));
+				}
+			}
+		}
+		while (this.checking && unsettled());
+	}
+
+	/** Whether a walk of every function finds anything: a reading untold. */
+	private boolean unsettled() {
+		this.changed = false;
+		for (Node node : this.nodes) {
+			walk(node);
+		}
+		if (!this.changed) {
+			this.dirty.clear();
+			return false;
+		}
+		this.unsettled++;
+		this.dirty.set(0, this.nodes.size());
+		return true;
+	}
+
+	/**
+	 * What a variable, a slot or a block may hold, or what a function answers, read by
+	 * the function walked: a change of it walks the function again. Once what values may
+	 * be is found it changes no more.
+	 */
+	private Flow read(Flow cell) {
+		if (this.flowing && cell != Flow.ANY && cell != Flow.NONE && this.current.index >= 0) {
+			if (cell.readers == null) {
+				cell.readers = new BitSet();
+			}
+			cell.readers.set(this.current.index);
+		}
+		return cell;
+	}
+
+	/**
+	 * What a local or a block may hold, read by the function walked: nothing where
+	 * nothing was stored in it yet.
+	 */
+	private Flow held(Map<LispVal, Flow> cells, LispVal key) {
+		Flow cell = cells.get(key);
+		if (cell == null) {
+			cell = new Flow();
+			cells.put(key, cell);
+			read(cell);
+			return Flow.NONE;
+		}
+		return read(cell);
+	}
+
+	/** What a slot may hold, read by the function walked. */
+	private Flow slot(String slot) {
+		if (this.flowing && this.current.index >= 0) {
+			this.slotReaders.computeIfAbsent(slot, key -> new BitSet()).set(this.current.index);
+		}
+		return this.slots.getOrDefault(slot, Flow.NONE);
+	}
+
+	/** What a function reaches, read by the function walked. */
+	private void read(Node node) {
+		if (this.current.index >= 0) {
+			if (node.readers == null) {
+				node.readers = new BitSet();
+			}
+			node.readers.set(this.current.index);
+		}
+	}
+
+	/** Adds to what a cell may hold: the functions that read it are walked again. */
+	private void add(Flow cell, Flow flow) {
+		if (cell.add(flow)) {
+			grew(cell);
+		}
+	}
+
+	private void grew(Flow cell) {
+		this.changed = true;
+		if (cell.readers != null) {
+			this.dirty.or(cell.readers);
+		}
+	}
+
+	/** What a function reaches changed: the functions that read it are walked again. */
+	private void moved(Node node) {
+		this.changed = true;
+		if (node.readers != null) {
+			this.dirty.or(node.readers);
 		}
 	}
 
@@ -1612,7 +1765,7 @@ final class JavaResumable {
 				return flow;
 			}
 			case "BLOCK":
-				return Flow.union(this.answered.getOrDefault(form, Flow.NONE), last(parts, 2, summary));
+				return Flow.union(held(this.answered, form), last(parts, 2, summary));
 			case "RETURN-FROM", "GO", "THROW", "ERROR":
 				return Flow.NONE;
 			case "HANDLER-CASE": {
@@ -1645,11 +1798,11 @@ final class JavaResumable {
 		}
 		String slot = parts.size() == 2 ? this.accessors.get(operator) : null;
 		if (slot != null) {
-			return this.slots.getOrDefault(slot, Flow.NONE);
+			return slot(slot);
 		}
 		Node callee = this.named.get(operator);
 		if (callee != null) {
-			return applied(callee.returns, parts.subList(1, parts.size()), summary);
+			return applied(read(callee.returns), parts.subList(1, parts.size()), summary);
 		}
 		return Flow.ANY;
 	}
@@ -1671,14 +1824,14 @@ final class JavaResumable {
 		Scope found = this.scope == null ? null : this.scope.find(name);
 		if (found != null) {
 			if (found.binding() != null) {
-				return this.locals.getOrDefault(found.binding(), Flow.NONE);
+				return held(this.locals, java.util.Objects.requireNonNull(found.binding()));
 			}
 			Node function = java.util.Objects.requireNonNull(found.function());
 			return summary && function == this.current ? Flow.parameter(found.parameter())
-					: function.flows.get(found.parameter());
+					: read(function.flows.get(found.parameter()));
 		}
 		Flow global = isStatic(symbol) ? this.globals.get(name) : null;
-		return global != null ? global : Flow.ANY;
+		return global != null ? read(global) : Flow.ANY;
 	}
 
 	/**
@@ -1693,7 +1846,7 @@ final class JavaResumable {
 		String name = functionNamed(parts.get(1));
 		if (name != null) {
 			Node callee = this.named.get(name);
-			return callee == null ? Flow.ANY : applied(callee.returns, arguments, summary);
+			return callee == null ? Flow.ANY : applied(read(callee.returns), arguments, summary);
 		}
 		Flow value = flowOf(function(parts.get(1)));
 		if (value.any) {
@@ -1701,7 +1854,7 @@ final class JavaResumable {
 		}
 		Flow flow = Flow.NONE;
 		for (Node lambda : called(form, value)) {
-			flow = Flow.union(flow, applied(lambda.returns, arguments, summary));
+			flow = Flow.union(flow, applied(read(lambda.returns), arguments, summary));
 		}
 		return flow;
 	}
@@ -1723,12 +1876,17 @@ final class JavaResumable {
 		return flow.any ? Flow.ANY : flow;
 	}
 
-	/** What a call hands a function's parameters. */
+	/**
+	 * What a call hands a function's parameters. Once what values may be is found, the
+	 * walks finding what may suspend store nothing anew: what they read of a value is a
+	 * part of what the walks finding it read.
+	 */
 	private void hands(Node callee, List<LispVal> arguments) {
+		if (!this.flowing) {
+			return;
+		}
 		for (int i = 0; i < callee.flows.size() && i < arguments.size(); i++) {
-			if (callee.flows.get(i).add(flowOf(arguments.get(i)))) {
-				this.changed = true;
-			}
+			add(callee.flows.get(i), flowOf(arguments.get(i)));
 		}
 	}
 
@@ -1737,7 +1895,11 @@ final class JavaResumable {
 	 * well as what the calls hand it.
 	 */
 	private void assigned(LispVal place, LispVal value) {
+		if (!this.flowing) {
+			return;
+		}
 		Flow into = null;
+		String slot = null;
 		if (place instanceof LispSymbol symbol) {
 			Scope found = this.scope == null ? null : this.scope.find(symbol.name());
 			if (found != null) {
@@ -1752,13 +1914,17 @@ final class JavaResumable {
 		}
 		else if (place instanceof LispCons) {
 			String accessor = head(place);
-			String slot = accessor == null || elements(place).size() != 2 ? null : this.accessors.get(accessor);
+			slot = accessor == null || elements(place).size() != 2 ? null : this.accessors.get(accessor);
 			if (slot != null) {
 				into = this.slots.computeIfAbsent(slot, key -> new Flow());
 			}
 		}
 		if (into != null && into.add(flowOf(value))) {
-			this.changed = true;
+			grew(into);
+			BitSet readers = slot == null ? null : this.slotReaders.get(slot);
+			if (readers != null) {
+				this.dirty.or(readers);
+			}
 		}
 	}
 
@@ -1774,8 +1940,8 @@ final class JavaResumable {
 				this.clause = clause.node();
 				elements(clause.form()).forEach(this::visit);
 				List<LispVal> arm = elements(clause.form());
-				if (clause.node().returns.add(flowOf(arm.get(arm.size() - 1), true))) {
-					this.changed = true;
+				if (this.flowing) {
+					add(clause.node().returns, flowOf(arm.get(arm.size() - 1), true));
 				}
 			}
 			this.clause = null;
@@ -1783,10 +1949,8 @@ final class JavaResumable {
 		else {
 			node.body.forEach(this::visit);
 		}
-		if (node.name != null || node.lambda) {
-			if (!node.body.isEmpty() && node.returns.add(flowOf(node.body.get(node.body.size() - 1), true))) {
-				this.changed = true;
-			}
+		if (this.flowing && (node.name != null || node.lambda) && !node.body.isEmpty()) {
+			add(node.returns, flowOf(node.body.get(node.body.size() - 1), true));
 		}
 	}
 
@@ -1834,15 +1998,16 @@ final class JavaResumable {
 				else if (this.takenOtherwise.putIfAbsent(form, this.current) == null) {
 					this.takenOtherwiseFound.add(form);
 					this.changed = true;
+					this.dirty.or(this.locking);
 				}
 			}
 		}
 		if (operator.equals("FUNCTION")) {
 			String name = functionNamed(form);
 			Node value = name == null ? null : this.named.get(name);
-			if (value != null) {
+			if (value != null && this.flowing) {
 				for (Flow flow : value.flows) {
-					this.changed |= flow.add(Flow.ANY);
+					add(flow, Flow.ANY);
 				}
 			}
 			return;
@@ -1865,8 +2030,8 @@ final class JavaResumable {
 				LispVal init = bound.size() > 1 ? bound.get(1) : NIL;
 				this.scope = operator.equals("LET") ? saved : inside;
 				visit(init);
-				if (this.locals.computeIfAbsent(binding, key -> new Flow()).add(flowOf(init))) {
-					this.changed = true;
+				if (this.flowing) {
+					add(this.locals.computeIfAbsent(binding, key -> new Flow()), flowOf(init));
 				}
 				inside = new Scope(variable.name(), binding, null, -1, inside);
 			}
@@ -1890,8 +2055,8 @@ final class JavaResumable {
 			if (block == null) {
 				throw new IllegalStateException("a return-from no block around it takes: " + form.print());
 			}
-			if (this.answered.computeIfAbsent(block, key -> new Flow()).add(flowOf(value))) {
-				this.changed = true;
+			if (this.flowing) {
+				add(this.answered.computeIfAbsent(block, key -> new Flow()), flowOf(value));
 			}
 			return;
 		}
@@ -1933,7 +2098,7 @@ final class JavaResumable {
 					// that knows its receiver reads in its own way
 					if (!dispatcher.received.contains(form)) {
 						dispatcher.received.add(form);
-						this.changed = true;
+						moved(dispatcher);
 					}
 					this.receiving = true;
 				}
@@ -2032,6 +2197,7 @@ final class JavaResumable {
 	 * reaches its arms and those lambdas, not every lambda of the interface.
 	 */
 	private void dispatched(LispVal call, Node callee, List<LispVal> operands) {
+		read(callee);
 		Node arms = callee.arms;
 		Flow receiver = arms == null || operands.isEmpty() ? Flow.ANY : flowOf(operands.get(0));
 		if (arms == null || receiver.any || this.awaitedWhole.contains(callee)) {
@@ -2081,7 +2247,7 @@ final class JavaResumable {
 		for (Node node : walked()) {
 			if (!node.programSyncs) {
 				node.programSyncs = true;
-				this.changed = true;
+				moved(node);
 			}
 		}
 	}
@@ -2095,7 +2261,7 @@ final class JavaResumable {
 			if (!node.syncs || (byName && !node.syncsByName)) {
 				node.syncs = true;
 				node.syncsByName |= byName;
-				this.changed = true;
+				moved(node);
 				if (byName || node.syncWhy == null) {
 					node.syncWhy = reason;
 				}
@@ -2187,6 +2353,7 @@ final class JavaResumable {
 		if (this.flowing) {
 			return;
 		}
+		read(callee);
 		if (taking ? callee.general || callee.turns || !callee.waits.isEmpty() : callee.resumable()) {
 			suspends(call);
 		}
@@ -2238,7 +2405,7 @@ final class JavaResumable {
 		for (Node node : walked()) {
 			if (!node.general) {
 				node.general = true;
-				this.changed = true;
+				moved(node);
 				reasoned(node, reason);
 			}
 		}
@@ -2259,7 +2426,7 @@ final class JavaResumable {
 		for (Node node : walked()) {
 			if (!node.turns) {
 				node.turns = true;
-				this.changed = true;
+				moved(node);
 				reasoned(node, reason);
 			}
 		}
@@ -2275,6 +2442,7 @@ final class JavaResumable {
 	private void hold(Region region, String reason) {
 		if (this.held.add(region.entry())) {
 			this.changed = true;
+			this.dirty.or(this.entering);
 			this.reasons.put(region.entry(), reason);
 		}
 	}
@@ -2302,7 +2470,7 @@ final class JavaResumable {
 				// the callers' monitors are kept, the region's own given up
 				if (!node.waitsOwn) {
 					node.waitsOwn = true;
-					this.changed = true;
+					moved(node);
 					reasoned(node, reason);
 				}
 			}
@@ -2310,13 +2478,13 @@ final class JavaResumable {
 				// the callers' monitors are kept
 				if (!node.general) {
 					node.general = true;
-					this.changed = true;
+					moved(node);
 					reasoned(node, reason);
 				}
 			}
 			else if (!node.waits.get(parameter)) {
 				node.waits.set(parameter);
-				this.changed = true;
+				moved(node);
 				reasoned(node, reason);
 			}
 		}
@@ -2326,6 +2494,9 @@ final class JavaResumable {
 	private void entered(LispVal entry) {
 		if (this.flowing) {
 			return;
+		}
+		if (this.current.index >= 0) {
+			this.entering.set(this.current.index);
 		}
 		if (!this.blocking.contains(entry)) {
 			Lock lock = this.facts.locks.get(entry);
@@ -2393,6 +2564,9 @@ final class JavaResumable {
 	 */
 	private boolean lockTaken(LispVal entry, List<LispVal> parts) {
 		this.lockOwners.put(entry, this.current);
+		if (this.current.index >= 0) {
+			this.locking.set(this.current.index);
+		}
 		if (!this.locksBlocking.containsKey(entry)) {
 			String blocked = lockBlocker(entry);
 			if (blocked != null) {
@@ -2451,6 +2625,7 @@ final class JavaResumable {
 				this.locksHeld.put(entry, reason);
 				this.locksHeldFound.add(entry);
 				this.changed = true;
+				this.dirty.or(this.locking);
 			}
 		}
 	}
@@ -2489,12 +2664,16 @@ final class JavaResumable {
 						: operator.equals(VOLATILE) ? "makes a volatile access" : "tests the interrupt");
 			}
 			Node callee = this.named.get(operator);
+			if (callee != null) {
+				read(callee);
+			}
 			if (callee != null && !initializes(callee) && (program ? callee.programSyncs
 					: through ? callee.syncs : callee.syncsByName && !this.facts.dispatchers.contains(operator))) {
 				return where + "calls " + operator + " (" + callee.syncWhy + ")";
 			}
 			if (through && operator.equals("FUNCALL") && parts.size() > 1) {
 				for (Node node : called(form, flowOf(function(parts.get(1))))) {
+					read(node);
 					if (program ? node.programSyncs : node.syncs) {
 						return where + "calls " + readable(node) + " (" + node.syncWhy + ")";
 					}

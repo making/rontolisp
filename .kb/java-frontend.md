@@ -9940,6 +9940,23 @@ The interpreter and the JVM keep host threads. Preview 1 runs `WasmAsyncEmit`'s 
   around a `Runnable.run()`, made every `Hashtable`'s and `ConcurrentHashMap`'s entry a
   suspension; the 24 programs of the o04 corpus byte-identical). What the listing showed of a library
   written without it: [webmvc-fn-lite.md](webmvc-fn-lite.md), "Written for the compiler".
+- **A round walks only the functions whose readings changed** (`JavaResumable.settle`). A walk
+  registers what it reads -- what a variable, a slot or a block may hold and what a function
+  answers (`Flow.readers`, `slotReaders`), what a callee reaches and a dispatcher's calls of its
+  receiver (`Node.readers`), the held regions (`entering`) and locks (`locking`) -- and a change
+  marks its readers (`dirty`), walked in the functions' order: the rounds find what rounds of
+  every function find, in the same order. The suspension walks store no value and register no
+  read of one: the flows are settled. A census asked for (a test's, `-Drontolisp.java.resumable`)
+  checks each fixed point with a walk of every function (`Census.unsettled`, zero over the
+  corpus in `#theThreadsOfTheCorpusHoldNoMonitorWhileTheyAreSuspended`): a read not registered
+  is a function not walked again. The listing's reasons are as unsteady as before: `held` is an
+  identity set, so the region an entry is said to wait for changes from run to run.
+  Measured (2026-12-18, the Spring Boot example's component, 58,674 functions and lambdas): an
+  analysis visited about 63M forms (38 walks of every function, 1.66M each), now 16.2M (flows
+  5.8M, suspensions 7.1M, the two marking walks 3.3M); JFR samples in `JavaResumable.analyse`
+  9,668 -> 1,735 a build (with "The analysis runs once" below), `Java.read` 17,324 -> 9,917, the
+  compile 28,914 -> 21,666. The component, the 32 programs of the corpus (the Java examples, the
+  Workers, spring-di as a component) and the example's Worker byte-identical.
 - **A function value reaches only the lambdas handed to the parameter it is** ("What a receiver
   may be"). Reaching every lambda of its interface, `Sharing` had 395 resumable of 853 and 49
   regions held (one resumable `Function` made `ConcurrentHashMap.compute`'s region held, and so
@@ -10079,7 +10096,9 @@ reaches every socket of the program: in a JDBC program any read of any stream su
   that compiled before is byte-identical (the 17 Java examples, 2026-12-10). Pinned by
   java-spec `threads-wait-for-one-another-again-and-again` (`compared`).
 - **The analysis runs once**, on the pass whose classes settled (`JavaLowering.resumed`): after
-  every pass it cost the shiori's compile some 18 s, once 2.4 s.
+  every pass it cost the shiori's compile some 18 s, once 2.4 s. Not on a settled pass lowered
+  again for its annotation classes (`ANNOTATIONS_BASE`), which the rebuild check now precedes:
+  the Spring Boot example's component ran the probe and the rewrite twice (2026-12-18).
 
 **Measured** (2026-11-23, wasmtime 51.0.0; component): the shiori 4,155,515 -> 4,071,814 B, 251
 -> 168 resumable, resume bodies 367,779 -> 267,156 B; with one
