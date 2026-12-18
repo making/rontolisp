@@ -257,3 +257,33 @@ packed tables' gzip measured.
   gzip 39,559 -> packed 57,507 chars, entropy 6.55 bits/B, lower bound 47,097, gzip 47,224);
   DEFLATE cannot shrink it in this encoding. An entropy-coded LZ77 (static Huffman tokens)
   would take raw to ~40 KB and gzip back to ~40 KB; not attempted.
+
+Round 7 (2026-12-18): the Worker data pack measured for the decision; no default output
+changed, nothing of the prototype is in the product. Artefacts:
+`.todo/artefacts/o23-worker-data-pack-and-huffman/` (`HuffmanPack.java`, the local
+`force-data-pack.patch`). Table and conditions: `.kb/optimize-dead-code-elimination.md`,
+"The initial memory, packed".
+- Existing `WasmDataPack` in the compiler pipeline for `--no-wasi` (also WIDE layouts, wide
+  intern rows), raw / gzip -9 -n: rest-controller `Application` 2,852,540 / 1,059,915 ->
+  2,244,411 / 1,106,931; hello-mvcfn-spring 2,346,614 / 886,583 -> 1,867,327 / 931,820;
+  mvcfn-spring 2,450,196 / 923,532 -> 1,955,537 / 972,479; spring-proxies 4,566,641 /
+  1,138,369 -> 2,186,927 / 1,120,845; spring-boot-webmvc Worker 7,048,481 / 2,457,756 ->
+  5,327,948 / 2,590,453. Raw -20.2..-52.1%; gzip +4.4..+5.4% on four, -1.5% on
+  spring-proxies. First-request CPU (node 24.22.3, 15 fresh processes, rotated, load
+  average 55-128 from parallel work) paired median +5..+13 ms. spring-boot-webmvc `mvn
+  package` 654 -> 820 s.
+- Static-Huffman LZ77 prototype over the whole data image (same greedy LZ77, RFC 1951-style
+  length/distance codes, canonical per-module Huffman, 468 B header, bit-at-a-time wasm
+  decoder; not zone-table-only): raw 2,156,602 / 1,107,716; 1,791,247 / 932,647;
+  1,875,010 / 971,225; 2,074,485 / 1,136,038; 5,132,791 / 2,615,227. Further raw
+  -76..-195 KB (-3.7..-5.1% of the LZ4 module); gzip -1.3..+24.8 KB from LZ4; decoder wasm
+  1,004 / 1,006 B against 297 / 300 B; first-request CPU +36..+58 ms paired median on the
+  four (hello 432.3 vs 369.7; rc 680.9 vs 644.7; mvcfn 592.4 vs 547.0; proxies
+  263.1 vs 205.4), +146 ms spring-boot-webmvc (1,399.6 vs 1,255.3). The bit-at-a-time
+  decoder is the prototype's cost; a table-driven decoder was not attempted.
+- Caveat: the spring-proxies Worker measured is the CLI build without the AOT initializer;
+  every variant answers 500 after start-up.
+- Judgement pending: whether to enable data packing for `--no-wasi` (raw down by 20-55%,
+  gzip limit on Workers, first-request CPU and package time), and whether the existing LZ4
+  at +5..13 ms first-request CPU suffices or a table-driven Huffman could win further raw.
+  No code in integration; prototype tests were not run on the product paths.
