@@ -299,11 +299,34 @@ class WasmExportCompilerTest {
 	@Test
 	void noWasiModeOmitsWasiImports() {
 		// Reactor mode: no wasi_snapshot_preview1 imports, but the export wrapper stays.
+		// Its static data packs with WasmDataPack like every other non-served target: the
+		// active string data becomes one passive segment the start section's decoder
+		// writes back.
+		String text = "abcdefghij".repeat(2400);
 		List<LispVal> program = LispReader.readAllFromString("(defun fact (n) (if (<= n 1) 1 (* n (fact (- n 1)))))"
-				+ "(rontolisp:wasm-export 'fact :params '(:int) :returns :int)");
+				+ "(rontolisp:wasm-export 'fact :params '(:int) :returns :int)" + "(defun big () \"" + text
+				+ "\")(rontolisp:wasm-export 'big :returns :string)");
 		byte[] bytes = WasmLispCompiler.builder().noWasi(true).build().compile(program);
 		assertThat(containsAscii(bytes, "wasi_snapshot_preview1")).isFalse();
 		assertThat(containsAscii(bytes, "fact")).isTrue();
+		assertThat(firstDataSegmentFlags(bytes)).as("the first data segment is passive").isEqualTo(1);
+	}
+
+	// The mode byte of a module's first data segment (0 active, 1 passive).
+	private static int firstDataSegmentFlags(byte[] module) {
+		int[] p = { 8 };
+		while (p[0] < module.length) {
+			int id = module[p[0]++] & 0xff;
+			int size = readUnsignedLeb128(module, p);
+			int end = p[0] + size;
+			if (id != 11) { // not the data section
+				p[0] = end;
+				continue;
+			}
+			readUnsignedLeb128(module, p);
+			return readUnsignedLeb128(module, p);
+		}
+		throw new IllegalStateException("no data section");
 	}
 
 	@Test

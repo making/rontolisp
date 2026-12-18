@@ -5,6 +5,10 @@ initial memory, packed") and the decision stays open in `.todo/o23-the-restcontr
 
 ## Files
 
+- `HuffmanTablePack.java` — the same prototype with a table-driven wasm decoder: one
+  15-bit lookup table per tree built at start-up into an `i32` GC array (2 x 2^15 entries),
+  `sym | len << 16`; the header and bitstream are `HuffmanPack.java`'s. Mode
+  `huff-lz4-table` replaces an LZ4-packed module's decoder and segment.
 - `HuffmanPack.java` — prototype in package `am.ik.wasm` (uses the worktree's
   `WasmSections`, `WasmWriter`, `WasmCodeModel` package internals). `huff` packs the
   active segments of a finished module directly; `huff-lz4` replaces the packed segment

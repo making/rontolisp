@@ -2442,7 +2442,8 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   but the compressor every host or pack applies had the repetition already --
   hello-mvcfn-spring's Worker 5,664,416 / gzip 1,595,690 -> 5,532,583 / 1,609,022 (-132 KB
   raw, +13 KB gzip), spring-di +10 KB raw and gzip at every level (its data LZ4-packed,
-  `WasmDataPack`); the Worker trade is the pack's, declined for `--no-wasi` for its gzip.
+  `WasmDataPack`); the Worker trade is the pack's too: a `--no-wasi` module packs its data
+  as every non-served target does (raw what its size is asked in, gzip up a few percent).
 - **`%class-members`' arms of the JDK's classes are lines of one text** (2026-12-02,
   `JavaLowering.jdkMembersText`; `%java-line-field`, `%java-line-number`,
   `%java-line-numbers` in `java.lisp`): where 64 classes of the JDK or more (`TEXT_TABLE`)
@@ -6125,35 +6126,16 @@ what a region needs -- the forms it had before.** Provenance:
   spare the reader: Paris's 102 changes as three `long[]` literals are 38,732 B of wasm (each
   second past an `i31` a boxed literal), so the reader (13.2 KB, most of it array accesses:
   "Numbers") is the cheaper half from the first region on.
-- **A table carried packed** (2026-12-18): a reactor module (`--no-wasi`, whose data segments
-  `WasmDataPack` leaves as written) carries a zone table packed where it saves over 2,048 B
-  (`ZoneTables.pack`, `JavaLowering.zoneTables`): the text's UTF-8 bytes as the LZ4 sequences
-  of `WasmDataPack` (a 256-place chain with a byte lookahead), their bits seven to a char
-  (0 to 127, one byte of the literal; a char of 128 or more takes two), the byte count in
-  three chars ahead; `rontolisp.internal.ZoneText.decode` reads it back, at 1,223 B of wasm
-  plus some 250 B at the calls. `ZoneText.rulesPacked()`/`writtenPacked()`/`readPacked()` are
-  answered questions (`JavaIntrinsics.answered`), so a smaller table stays text and its
-  program has no decoder. All regions (raw): written 53,901 -> 20,434, read 26,831 ->
-  11,605, rules 46,660 -> 29,616, 127,392 -> 61,655. Not packed on any other target:
-  `WasmDataPack` packs the whole image smaller than the table packed first (spring-di
-  Preview 1 grew 6,348 B raw and 4,645 gzip when packed). gzip grows on a Worker (the packed
-  bytes compress little); raw is the target the Todo names. Workers (raw / gzip -9):
-  rest-controller `Application` 2,922,950 / 1,052,055 -> 2,858,746 / 1,063,573;
-  hello-mvcfn-spring 2,411,015 / 873,358 -> 2,346,614 / 886,595; rest-controller
-  `WebMvcApplication` 2,387,663 / 842,994 -> 2,337,748 / 852,187; mvcfn-spring 2,514,643 /
-  910,186 -> 2,450,196 / 923,544; spring-proxies 4,619,974 / 1,130,879 -> 4,570,059 /
-  1,140,852; spring-boot-webmvc Worker (`examples/java/spring-boot-webmvc`, `mvn package`,
-  `target/worker/worker.wasm`) 7,071,975 / 2,438,086 -> 7,056,266 / 2,472,719 (raw -15,709,
-  gzip +34,633); hello-lite and spring-di's four kinds the same bytes; the 31 Java examples at
-  default and size the same bytes; size-report's 39 rows the same raw everywhere. The
+- **A zone table stays text** (2026-12-18): every target carries the regions' tables as
+  written; with `WasmDataPack` packing every non-served target's whole image, its LZ4
+  reads the text smaller than pre-packing a table (all regions: rules 46,660 -> 26,320 B,
+  written 53,901 -> 18,740, read 26,831 -> 10,333; 55,393 in all, against 61,445 for
+  pre-packed chars packed again) and needs no decoder. The
   display-name parts (`Step.ZoneText.print`/`read`) are reached -- Spring's `HttpHeaders`
   has `zzz` patterns -- so the names tables are needed, and the dynamic lookups
   (`ZoneIdEditor.setAsText`'s `ZoneId.of(String)`, `TimeZone.getDefault`,
   `TimeZoneEditor.setAsText`) are statically reached, so `everyRegion` stays (levers 1a
-  and 1c found no cut). The packed tables are incompressible by DEFLATE: on the
-  all-regions text (127,323 B, gzip -9 39,559) `ZoneTables.pack` gives 57,507 chars whose
-  byte entropy is 6.55 bits (lower bound 47,097) and gzip -9 47,224; a gzip-friendly pack
-  needs entropy-coded tokens (static Huffman), not written.
+  and 1c found no cut).
 - **The rules in the library** (`ZoneChanges`, under `ZoneRules`, which stays the rules of one
   offset): `java.time` asks them in numbers through natives, so `java.time.zone` has no public
   member a JDK lacks. Read off a JDK, in no documentation: a yearly rule counts only past the

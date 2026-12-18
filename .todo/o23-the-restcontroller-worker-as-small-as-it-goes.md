@@ -287,3 +287,44 @@ changed, nothing of the prototype is in the product. Artefacts:
   gzip limit on Workers, first-request CPU and package time), and whether the existing LZ4
   at +5..13 ms first-request CPU suffices or a table-driven Huffman could win further raw.
   No code in integration; prototype tests were not run on the product paths.
+
+Round 8 (2026-12-18): item 1 done and pushed; item 2 measured (no waste); item 3 table-driven
+Huffman prototype measured, judgement pending.
+- 1. `packsData()` is `!serve`: every `--no-wasi` module packs its initial memory with
+  `WasmDataPack`, and keeps PACKED layout records and intern rows (WIDE grew the modules under
+  `MIN_SAVING`: hello-java +183 B, Calc +181, httpbin +2,767, httpbin component core +2,612, and
+  was 4,997 B larger on rc-app-image even packed: 2,234,510 against 2,229,513). Zone-table packing
+  removed (`ZoneTables`, `ZoneText`, `packsZone`): `WasmDataPack`'s LZ4 of the text is smaller
+  than pre-packed chars packed again (all regions 55,393 against 61,445 B) and needs no decoder.
+  Workers raw / gzip -9 -n: rc-app-image 2,852,540 / 1,059,914 -> 2,229,513 / 1,089,083;
+  rc-webmvc 2,334,331 / 849,834 -> 1,867,840 / 873,396; hello-mvcfn-spring 2,346,614 / 886,583 ->
+  1,842,501 / 909,959 (size 5,780,123 / 1,711,087 -> 5,231,091 / 1,734,827); lite 303,082 /
+  117,266 -> 266,022 / 116,933; mvcfn-spring 2,450,196 / 923,532 -> 1,929,708 / 946,648;
+  spring-proxies 4,566,641 / 1,138,369 -> 2,164,734 / 1,101,337; spring-di 4 kinds unchanged;
+  spring-boot-webmvc Worker (`mvn package`) 7,048,481 / 2,457,756 -> 5,252,178 / 2,513,986;
+  31 Java examples default and size 1 smaller / 30 same / 0 larger (raw -40,479 each);
+  size-report 39 rows 16 smaller / 23 same / 0 larger (raw -9,657,540, gzip -280,846). Tests:
+  WasmDataPackTest 1, WasmExportCompilerTest 61, JavaZoneRulesTest 2, JavaLoweringTest 16,
+  WasmImportCompilerTest 43, WasmReactorResponseBodyE2eTest 1, WasmHostFetchBodyE2eTest 1,
+  WasmTreeShakerCorpusTest 2, JavaSpecE2eTest 986, FetchSpecE2eTest#javaHttpServer
+  (profiles=spring) 1,280 (26 skipped), DocExamplesTest 4,731 (1 skipped), PathCitationTest 10;
+  7,134 tests in all, 0 failures/errors.
+- 2. `mvn package` 654 -> 820 s (2026-12-17, load average 55-128): the logs put the delta in the
+  worker wasm compile (4m43s -> 7m16s; component 6m05s -> 6m19s). `WasmDataPack.pack` alone on the
+  7,048,481 B module takes 0.16-0.48 s. Same worker compile standalone (`/usr/bin/time -v`):
+  before 956.34 user + 41.00 sys = 997.34 s CPU, wall 5:15.78; after 947.05 + 33.53 = 980.58 s
+  CPU, wall 5:21.54 (load 24.5); after plugin package 1,885.87 s CPU, wall 10:28.69 (bare round 7
+  10:51). spring-boot-webmvc sets `startupImage=true` (one compile, no size-rule double compile);
+  Workers without it compile two programs on two threads, each packing once (0.2-0.5 s). No
+  duplicated work to remove; the wall difference was contention.
+- 3. Table-driven Huffman (`HuffmanTablePack.java`, artefacts): one 15-bit direct table per tree
+  built at start-up into an `i32` GC array; same bitstream as round 7; decoder 1,288 / 1,293 B
+  (bit-at-a-time 1,004 / 1,006, LZ4 297 / 300). Raw / gzip -9 -n LZ4 -> table: rc-app-image
+  2,229,513 / 1,089,083 -> 2,145,314 / 1,093,644; hello-mvcfn-spring 1,842,501 / 909,959 ->
+  1,770,707 / 910,984; mvcfn-spring 1,929,708 / 946,648 -> 1,853,915 / 948,026; spring-proxies
+  2,164,734 / 1,101,337 -> 2,057,982 / 1,118,454; spring-boot-webmvc 5,252,178 / 2,513,986 ->
+  5,075,462 / 2,548,764. Raw -3.4..-4.9%, gzip +1.0..+34.8 KB, decoder +991 B. First-request CPU
+  (node 24.22.3, 15 fresh processes rotated, load 4.4-6.6, median LZ4 / table): 587.5 / 598.6,
+  302.3 / 313.7, 408.1 / 444.8, 179.6 / 201.8, 1,089.6 / 1,145.1 ms (+11.1..+55.6 ms; the
+  bit-at-a-time decoder was +36..+146 ms). Judgement pending (not in product); numbers also in
+  `.kb/optimize-dead-code-elimination.md`.

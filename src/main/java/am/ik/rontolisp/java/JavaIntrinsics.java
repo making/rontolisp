@@ -560,14 +560,6 @@ final class JavaIntrinsics {
 
 	private static final String ZONE_CHANGES = "java.time.zone.ZoneChanges";
 
-	private static final String ZONE_TEXT = "rontolisp.internal.ZoneText";
-
-	private static final String RULES_PACKED = ZONE_TEXT + ".rulesPacked()";
-
-	private static final String WRITTEN_PACKED = ZONE_TEXT + ".writtenPacked()";
-
-	private static final String READ_PACKED = ZONE_TEXT + ".readPacked()";
-
 	private static final String TIME_ZONE = "java.util.TimeZone";
 
 	/** The same question, asked where java.util makes a zone of a region. */
@@ -856,9 +848,6 @@ final class JavaIntrinsics {
 		}
 		return switch (member) {
 			case REGIONAL, STEP_REGIONAL, UTIL_REGIONAL -> lowering.holdsRegions();
-			case RULES_PACKED -> lowering.packsZone("rules");
-			case WRITTEN_PACKED -> lowering.packsZone("written");
-			case READ_PACKED -> lowering.packsZone("read");
 			case FOREIGN -> lowering.foreignTemporals();
 			case WANTED, ZONE_WANTED, LOCALE_WANTED -> lowering.wantedField();
 			case LOCALES_FOREIGN -> foreignLocales(lowering);
@@ -3579,12 +3568,6 @@ final class JavaIntrinsics {
 		// the names in words of the regions a program holds, written and read
 		natives.put("java.time.format.ZoneNames.written0()", (lowering, call) -> lowering.zoneNames(false));
 		natives.put("java.time.format.ZoneNames.read0()", (lowering, call) -> lowering.zoneNames(true));
-		// whether a table of a region's rules or names is packed where the program
-		// carries
-		// it
-		natives.put(RULES_PACKED, (lowering, call) -> lowering.packsZone("rules") ? JavaForms.T : JavaForms.NIL);
-		natives.put(WRITTEN_PACKED, (lowering, call) -> lowering.packsZone("written") ? JavaForms.T : JavaForms.NIL);
-		natives.put(READ_PACKED, (lowering, call) -> lowering.packsZone("read") ? JavaForms.T : JavaForms.NIL);
 		natives.put(ZONE_ID + ".held0(String)", library(ZONE_CHANGES, "find"));
 		natives.put(ZONE_ID + ".names0(java.util.Set)", library(ZONE_CHANGES, "names"));
 		natives.put("java.time.TzRegion.wall0(java.time.zone.ZoneRules,long)", library(ZONE_CHANGES, "wall"));

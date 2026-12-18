@@ -629,14 +629,10 @@ class JavaZoneRulesTest {
 		}
 		// A library of the source path that reads a zoned text brings the regions as the
 		// program's own file does, a text computed where the program runs all of them:
-		// every region's tables are packed, read back where the program runs, for a
-		// reactor's module (a Worker); another target's stay text, its data packed whole.
+		// every region's tables stay text in the program.
 		for (String every : List.of("ZoneId.of(args[1])", "zone(args[1])", "ZoneId.of(\"JST\", java.util.Map.of())",
 				"ZonedDateTime.parse(args[1])", "lib.Reader.read(args[0])")) {
 			assertThat(lower(program.formatted(every))).as(every)
-				.anyMatch(form -> form.contains("rontolisp.internal.ZoneText.decode"))
-				.noneMatch(form -> form.contains("Paris!"));
-			assertThat(lower(program.formatted(every), false)).as(every)
 				.noneMatch(form -> form.contains("ZoneText"))
 				.anyMatch(form -> form.contains("Paris!"));
 		}
@@ -663,15 +659,6 @@ class JavaZoneRulesTest {
 			.doesNotContain("Africa/Accra");
 		assertThat(names.written(null)).hasSizeLessThan(54_000);
 		assertThat(names.read(null)).hasSizeLessThan(27_000);
-		// A table packed keeps every byte of its UTF-8 in seven-bit chars, its byte count
-		// ahead, and is much smaller than the text (the rules' digits compress least)
-		for (String text : List.of(all, names.written(null), names.read(null))) {
-			String packed = ZoneTables.pack(text);
-			int bytes = text.getBytes(StandardCharsets.UTF_8).length;
-			assertThat(packed.chars()).allMatch(c -> c >= 0 && c <= 127);
-			assertThat(packed.charAt(0) | packed.charAt(1) << 7 | packed.charAt(2) << 14).isEqualTo(bytes);
-			assertThat(packed.length() * 3).isLessThan(bytes * 2);
-		}
 		// A session goes on holding what a buffer named: the zone lives on in a variable.
 		JavaSession session = new JavaSession(JavaFiles.NONE);
 		session.read("var tokyo = java.time.ZoneId.of(\"Asia/Tokyo\");");
@@ -682,10 +669,6 @@ class JavaZoneRulesTest {
 	}
 
 	private static List<String> lower(String source) {
-		return lower(source, true);
-	}
-
-	private static List<String> lower(String source, boolean reactor) {
 		JavaFiles files = new JavaFiles() {
 			@Override
 			public JavaFiles.@Nullable Source find(String from, String path) {
@@ -706,7 +689,7 @@ class JavaZoneRulesTest {
 		};
 		return Java
 			.read(source, "Z.java", files, null, false,
-					new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, reactor, false, null))
+					new am.ik.rontolisp.eval.JavaHostBoundary(null, true, false, true, false, null))
 			.stream()
 			.map(LispVal::print)
 			.toList();
