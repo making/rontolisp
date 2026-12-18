@@ -2709,6 +2709,23 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (a searched predicate, a dispatch of 600 arms, an interface's test of 5 classes) and
   java-spec, whose cases are one program of hundreds of classes, on the four backends.
+- **Object's three merge arms with the same lowered body** (2026-12-18): in `%string`,
+  `%equals` and `%hash` (`JavaLowering.objectSearch`), an arm whose method's lowered defun
+  (parameters, declarations and body, without its name) prints alike an earlier arm's is
+  that arm: its class tags join the earlier arm's clause (tag ownership first-wins in clause
+  order as `%obj-which` was), so one search step and one call serve both; arms whose bodies
+  differ lower byte-identically. Of 575/454/455 arms, 79/81/90 merge (annotation `toString`
+  and `hashCode` constants and other equal bodies); arms whose compiled bodies fold equal
+  while their defun text differs (parameter or temporary names) stay. Measured (raw / gzip
+  -9 -n): rest-controller `Application` 2,199,972 / 1,070,206 -> 2,196,895 / 1,069,006,
+  `WebMvcApplication` 1,853,338 / 864,947 -> 1,851,380 / 864,153, hello-mvcfn-spring
+  1,813,811 / 893,316 -> 1,811,742 / 892,299, spring-di 3,609,810 / 1,055,480 -> 3,605,795
+  / 1,053,958, its size 1,704,743 / 813,554 -> 1,700,757 / 812,903, component 3,622,168 /
+  1,061,355 -> 3,618,153 / 1,060,137, size component 1,715,973 / 820,038 -> 1,711,987 /
+  818,606, hello-mvcfn-spring at size 5,145,925 / 1,722,800 -> 5,143,739 / 1,722,139,
+  start-up left 2,449,153 / 1,147,526 -> 2,446,500 / 1,146,361, mvcfn-spring 1,903,359 /
+  931,598 -> 1,898,661 / 931,359, spring-proxies 2,128,789 / 1,082,018 -> 2,126,831 /
+  1,081,199; hello-mvcfn lite the same bytes.
 
 ## Generic types, records and the annotations of members (2026-11-25, l66)
 
@@ -3039,7 +3056,13 @@ and the annotations of members" above.
   (267 bodies, 222 `...A$NNNN`) is `structureDispatch`'s two searches -- the bodies are
   constant reads after the fold/inliner (replacing them with class values in the arms grew
   the 143-arm probe +187 B). A program whose lowering writes 64 or more annotation classes
-  (`JavaClasses.ANNOTATIONS_BASE`) is lowered again (`JavaLowering.lowered`): each extends
+  (`JavaClasses.ANNOTATIONS_BASE`) is lowered again from the start (`JavaLowering.lowered`):
+  the pass stops where it writes the 64th (`JavaClasses.rebased`; the count only grows, so
+  the decision is the one the whole lowering would make; pinned at three passes by
+  `JavaLoweringTest`'s 70-annotation program). Measured 2026-12-18 on the Spring Boot
+  example's Worker, which writes its 64th in the first pass's second round: the passes'
+  main-thread CPU 100.0 s with the first lowering run to its end, 63.4 s stopped (a pass of
+  14.4 s, then 2), the same bytes. Each annotation class extends
   `rontolisp.internal.Annotations.Base`, whose constructor keeps the annotation type's class
   literal in a slot and whose `annotationType()` reads it, instead of a method of its own;
   the call through `Annotation` is one body and the dispatcher is gone (probe 4,112 -> 112 B,
@@ -4518,13 +4541,34 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   in a pass whose table changed since it started, the questions are asked again and each body
   answered otherwise is lowered again; so are the callers of a method found to look a member
   up by its parameters (`forwardsLookup`, `passesLookup`; a static initialization among them)
-  and the bodies asking for a proxy class while no list had one (`proxiesAsked`). What the
-  class objects are -- what reflection's calls over all of them run (`reflectiveCalls`,
-  `reads`, `newInstance`, ...), what `Class.forName` initializes -- is asked again only where
-  a round over the class objects starts (`lateQuestions`): it changes at nearly every body,
-  and each such body walks every class object (asked again per sweep: 2.3 s of the Spring Boot
-  example's first pass). Only a pass whose table changed lowers a body twice: the kept pass
+  and the bodies asking for a proxy class while no list had one (`proxiesAsked`). What
+  `Class.forName` initializes is asked again only where a round over the class objects starts
+  (`lateQuestions`). Only a pass whose table changed lowers a body twice: the kept pass
   lowers each once.
+- **A call of reflection over every class object runs, where a round starts, for the class
+  objects found since** (`Reflective`, `reflectionsAgain`, `reflectAgain`; 2026-12-18):
+  `reflectiveCalls`, `reflectiveConstructions`, a `Field`'s read or write, `newInstance`.
+  Where its body was lowered again, walking every class object, at nearly every round; it runs
+  where `lowerReached` meets the body, in the context it was lowered in, so what it reaches is
+  met in the order the body lowered again met it. The body is still lowered again where its
+  calls would run otherwise for the class objects they ran for: a call gives arguments now, a
+  class object was taken out (its calls naming the class lower throwing), or reflection
+  answers the members of another number of them; and a call in a local or an anonymous class
+  is not run again (lowered once a pass, it was not lowered again with its body).
+  - **Trap: a body lowered again lowers otherwise what changed with no question of its own**
+    (an enum's class object calling `values()` once `getEnumConstants` is reached): running
+    the calls where reflection answers the members of more class objects (an annotation's
+    value alone naming a class, named otherwise since) met `Normalizer.Form.values()` later
+    in the Spring Boot example's Worker, which reordered its output ("the kept pass's output
+    follows the history of the passes", below).
+  - Measured (2026-12-18; the Worker by the CLI, `--dump-ir`, each version twice in turn
+    with the order's change of "Static initialization" (2026-12-18), load 18-24): where a
+    round starts 6.5 and 4.9 s -> 4.3 and 4.5 s, what the calls reach lowered included; the
+    rounds over the class objects 14 -> 13 (the last of the first pass's was of the bodies
+    lowered again); the passes' main-thread CPU 66.9 and 60.4 s -> 58.0 and 63.4 s, as far
+    apart as the load moves it. The same bytes: the 33 programs of the corpus (the Java
+    examples' 31 and spring-di's two components), the Spring Boot example's Worker and
+    component.
 - **Trap: a fact can change without the version**: a class object asked for before the
   generation is over moves none, so `reasked` asks again where the version or the count of
   the class objects moved.
@@ -9089,6 +9133,13 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   session's buffer and a loaded library keep them in their `progn`.
 - Classes that need no other run in the order of lowering (insertion-ordered maps): one source
   compiles to the same bytes every time (`JavaLoweringTest`).
+- **A class lazy for what its initialization does needs nothing decided** (2026-12-18,
+  `decide`): what it uses is asked only of a class that may be eager -- whether it waits
+  for a lazy one or for itself (a cycle through a lazy one makes each class on it lazy by
+  waiting), and where an eager one is placed --, so its walk of the classes it uses is left
+  out. The lazy classes and the eager order are the ones decided before. The Spring Boot
+  example's Worker: the three decisions 2.26, 1.38, 1.32 s and 1.83, 1.52, 1.25 s -> 0.98,
+  0.84, 0.67 s and 0.99, 0.93, 0.69 s (two runs each, in turn, load 18-24), the same bytes.
 - **What an initialization reaches is a closure each component of the calls** (2026-12-01,
   `JavaInitOrder.Closures`): each method's effects with all it can call, made once a pass over
   the strongly connected components (Tarjan, iterative) as bit sets, where a walk from each

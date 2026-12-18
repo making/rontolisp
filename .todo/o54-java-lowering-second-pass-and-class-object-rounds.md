@@ -2,30 +2,37 @@
 
 Difficulty: Medium
 
-Filed 2026-12-15 from o49; rewritten 2026-12-16 by o54, which lowers the Spring Boot example in
-two passes where it took three (`.kb/java-frontend.md`, "The lowering's passes"): a pass whose
-table changed lowers again the bodies whose questions it answered otherwise, the program's
-classes it registers, and what the entry and the static initializations reach. The kept pass
-is the second; what the first pass costs is what is left. Measured on the example's Worker in
-`mvn package` (64 cores, JFR samples, the first pass 38.6 s against 30.2 s of the first of
-three):
+Filed 2026-12-15 from o49; rewritten 2026-12-16 and 2026-12-18 by o54. A program of 64
+annotation classes or more stops its first lowering where it writes the 64th and is lowered
+again from the start (`JavaClasses.rebased`); a call of reflection over every class object runs
+for the ones found later (`Reflective`); a class lazy for what its initialization does needs
+nothing decided (`.kb/java-frontend.md`, "The lowering's passes", "Static initialization").
+Measured 2026-12-18 on the Spring Boot example's Worker by the CLI (`--dump-ir`, main-thread
+CPU, load 18-24): a pass stopped at 14-15 s, the first full pass 34-37 s, the kept pass
+9.5-11 s.
 
 ## What is left
 
-- **The rounds over the class objects** (`generatedFunctions`): eight in the first pass, then
-  two or three more where the entry and the static initializations reached a body (13-16 s in
-  all); the kept pass makes the functions twice (1.0-1.2 s), its second round of the same
-  inputs. Keep the functions of a round after which nothing was lowered and nothing they read
-  changed (the version, the class objects, the names the bodies asked for); output
-  byte-identical over the corpus. In the rounds, `placed` keys each arm by `print()`
-  (`armText`, `merged`: skipped in a pass whose table changed, a fifth of the kept pass's
-  rounds) and the member tables are a quarter (`classMemberFunctions`/`jdkNamedLines`,
-  `classMembersFunction`).
-- **Reflection's bodies lowered again as the class objects grow** (`lateQuestions`, 1.8 s):
-  each re-lowering walks every class object (`reflectiveCalls`). A class object found later
-  could reach what each reflective call site runs for it, as `reachMade` does for a class
-  made (the site's `Effects` noted), with the bodies lowered again only where
-  `reflectsArguments` or what reflection answers of a class changes.
-- **The order of the initializations is decided twice in the first pass** (1.4 s each,
-  `JavaInitOrder.decide`, whose closures grew with the effects `dispatching` adds): the second
-  only where the bodies lowered after the first changed an initialization's effects.
+- **The rounds over the class objects** (`generatedFunctions`): 8 in the first full pass and
+  one after the initializations, 15.5 s of its 35; the kept pass's 2, 2.2 s; the stopped
+  pass's 2, 5 s. JFR samples inside them are flat: `classMembersFunction` 16.5 %,
+  `classMemberFunctions` 15 %, `placed` 13.5 %, `jdkNamedLines`/`jdkMethodCalls` 11 %,
+  `classOfFunction` 9 %. A round is kept only where its inputs are known not to have moved:
+  class objects asked for before the generation is over move no version, the function names
+  the bodies ask for (`generated`), `interfaceTests`, `caughtRaised` and more are read; the
+  temporaries a skipped round would number shift every later form (the IR differs, the wasm
+  may not). The kept pass's second round is of 3 bodies its first round reached first
+  (`NoClassDefFoundError.raised`, `ExceptionInInitializerError.<init>(String)`: a call of a
+  class taken out lowers throwing in the kept pass only). The lever is a round that runs
+  only for what is new (the class objects found since, the facts moved), not a round kept.
+- **The pass stopped at the 64th annotation class** (14-15 s): its first round and the
+  second's generation are thrown away. No measure seen tells before the lowering that a
+  program writes 64; one starting with the base and lowered again without it where it writes
+  fewer would pay a whole lowering for every small program guessed wrong, and needs the count
+  shown the same in both forms.
+- **The order of the initializations is decided twice in the first full pass** (0.9-1.0 s,
+  then 0.8-0.9 s): the second only where what the first read moved. Between them the version
+  moved (17,573 -> 17,574) and 6 bodies were lowered, so a test of the version alone keeps
+  none: the inputs are the effects of the initializations and of the methods their closures
+  reach (each set only grows: the sum of the sets' sizes and the two flags tell a change),
+  the methods a closure met without effects, `immutable`'s answers, `hierarchy()`.

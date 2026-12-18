@@ -997,6 +997,13 @@ final class JavaLowering implements JavaEmitter.Context {
 				catch (JavaClass.Absent ex) {
 					throw JavaClasses.error(lowering.unit.source(), 0, Objects.requireNonNull(ex.getMessage()));
 				}
+				if (classes.rebased()) {
+					// the program has many annotation classes: lowered again, each
+					// extending Annotations.Base (one body, no dispatcher over them)
+					rebuild = true;
+					totalPasses += passes;
+					break;
+				}
 				if (classes.version() == version) {
 					if (!base && session == null && classes.annotationClassesMade >= JavaClasses.ANNOTATIONS_BASE) {
 						// the program has many annotation classes: lowered again, each
@@ -1415,11 +1422,15 @@ final class JavaLowering implements JavaEmitter.Context {
 			do {
 				lowered = this.lowerings;
 				lowerReached();
-				if (reasked(this.lateQuestions)) {
+				boolean late = reasked(this.lateQuestions);
+				if (reflectionsAgain() || late) {
 					lowerReached();
 				}
 				generated = generatedFunctions();
 				lowerReached();
+				if (this.classes.rebased()) {
+					return List.of();
+				}
 			}
 			while (lowered != this.lowerings);
 			this.generationOver = true;
@@ -2474,13 +2485,21 @@ final class JavaLowering implements JavaEmitter.Context {
 		while (more) {
 			more = false;
 			for (Method method : List.copyOf(this.classes.reached)) {
+				if (this.classes.rebased()) {
+					return;
+				}
 				// a class a JVM refuses to link runs none of its code
-				if (method.owner.isLocal || method.isAbstract || !this.classes.links(method.owner)
-						|| !this.loweredMethods.add(method)) {
+				if (method.owner.isLocal || method.isAbstract || !this.classes.links(method.owner)) {
+					continue;
+				}
+				if (!this.loweredMethods.add(method)) {
+					more |= reflectAgain(method);
 					continue;
 				}
 				more = true;
 				this.lowerings++;
+				this.reflections.remove(method);
+				this.reflecting.remove(method);
 				this.currentClass = method.owner;
 				this.unit = this.classes.unit(method.owner);
 				this.reaching = method;
@@ -2508,11 +2527,17 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 			for (JavaClass declaration : List.copyOf(this.classes.used)) {
-				if (declaration.isLocal || !this.classes.links(declaration) || !this.loweredInits.add(declaration)) {
+				if (declaration.isLocal || !this.classes.links(declaration)) {
+					continue;
+				}
+				if (!this.loweredInits.add(declaration)) {
+					more |= reflectAgain(declaration);
 					continue;
 				}
 				more = true;
 				this.lowerings++;
+				this.reflections.remove(declaration);
+				this.reflecting.remove(declaration);
 				this.currentClass = declaration;
 				this.unit = this.classes.unit(declaration);
 				Effects saved = this.effects;
@@ -4498,18 +4523,20 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass tested : this.interfaceTests) {
 			forms.add(interfaceTest(tested));
 		}
+		Map<String, LispVal> bodies = this.generated.contains(OBJECT_STRING) || this.generated.contains(OBJECT_EQUALS)
+				|| this.generated.contains(OBJECT_HASH) ? defunBodies() : Map.of();
 		if (this.generated.contains(OBJECT_STRING)) {
 			forms.add(objectFunction(OBJECT_STRING, "toString()", List.of(), deepestFirst,
-					runtimeCall("to-string", RECEIVER)));
+					runtimeCall("to-string", RECEIVER), bodies));
 		}
 		if (this.generated.contains(OBJECT_EQUALS)) {
 			LispSymbol other = new LispSymbol("%a0");
 			forms.add(objectFunction(OBJECT_EQUALS, "equals(Object)", List.of(other), deepestFirst,
-					runtimeCall("equals", RECEIVER, other)));
+					runtimeCall("equals", RECEIVER, other), bodies));
 		}
 		if (this.generated.contains(OBJECT_HASH)) {
 			forms.add(objectFunction(OBJECT_HASH, "hashCode()", List.of(), deepestFirst,
-					runtimeCall("hash-code", RECEIVER)));
+					runtimeCall("hash-code", RECEIVER), bodies));
 		}
 		boolean classesHeld = this.classes.classOfs.contains(this.objectType.declaration());
 		for (LispSymbol name : List.of(CLASS_NAME, SIMPLE_NAME)) {
@@ -4635,7 +4662,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * value.
 	 */
 	private LispVal objectFunction(LispSymbol name, String signature, List<LispSymbol> parameters,
-			List<JavaClass> deepestFirst, LispVal otherwise) {
+			List<JavaClass> deepestFirst, LispVal otherwise, Map<String, LispVal> bodies) {
 		List<LispVal> all = new ArrayList<>();
 		all.add(RECEIVER);
 		all.addAll(parameters);
@@ -4643,6 +4670,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		arms.add(cl("cond"));
 		List<JavaClass> declaring = new ArrayList<>();
 		List<LispVal> calls = new ArrayList<>();
+		List<Method> methods = new ArrayList<>();
 		for (JavaClass declaration : deepestFirst) {
 			for (Method method : declaration.methods) {
 				if (!method.isStatic && !method.isAbstract && method.signature().equals(signature)) {
@@ -4651,14 +4679,75 @@ final class JavaLowering implements JavaEmitter.Context {
 					arms.add(list(list(JavaNames.predicate(declaration), RECEIVER), call));
 					declaring.add(declaration);
 					calls.add(call);
+					methods.add(method);
 				}
 			}
 		}
 		if (searchesClasses() && declaring.size() >= DISPATCH_SEARCH) {
-			return list(cl("defun"), name, list(all), structureDispatch(clauses(declaring), calls, otherwise));
+			return list(cl("defun"), name, list(all),
+					objectSearch(clauses(declaring), calls, methods, bodies, otherwise));
 		}
 		arms.add(list(T, otherwise));
 		return list(cl("defun"), name, list(all), list(arms));
+	}
+
+	/**
+	 * The bodies of the defuns lowered so far, by their function name, without the name:
+	 * what two arms calling methods with the same lowered body are told apart by.
+	 */
+	private Map<String, LispVal> defunBodies() {
+		Map<String, LispVal> bodies = new HashMap<>();
+		for (LispVal form : this.functions) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && "DEFUN".equals(head.name())
+					&& cons.cdr() instanceof LispCons named && named.car() instanceof LispSymbol function) {
+				bodies.putIfAbsent(function.name(), named.cdr());
+			}
+		}
+		return bodies;
+	}
+
+	/**
+	 * A dispatch over the classes as one search, with the arms whose methods have the
+	 * same lowered body one arm: the tags of the classes of each such arm are written
+	 * once, in the order they first answer, so such arms cost one search step and one
+	 * call between them.
+	 * @param original the classes of each arm, parallel to {@code calls}
+	 * @param calls the arms
+	 * @param methods the method of each arm
+	 * @param bodies the lowered defun bodies by name
+	 * @param otherwise the form for a value of no class's structure
+	 * @return the form
+	 */
+	private static LispVal objectSearch(List<List<JavaClass>> original, List<LispVal> calls, List<Method> methods,
+			Map<String, LispVal> bodies, LispVal otherwise) {
+		Map<String, Integer> canonical = new HashMap<>();
+		int[] target = new int[original.size()];
+		List<List<JavaClass>> clauses = new ArrayList<>();
+		List<LispVal> arms = new ArrayList<>();
+		for (int i = 0; i < original.size(); i++) {
+			LispVal body = bodies.get(JavaNames.function(methods.get(i)).name());
+			String key = body == null ? null : body.print();
+			Integer at = key == null ? null : canonical.get(key);
+			if (at == null) {
+				at = clauses.size();
+				if (key != null) {
+					canonical.put(key, at);
+				}
+				clauses.add(new ArrayList<>());
+				arms.add(calls.get(i));
+			}
+			target[i] = at;
+		}
+		Set<JavaClass> claimed = new HashSet<>();
+		for (int i = 0; i < original.size(); i++) {
+			List<JavaClass> into = clauses.get(target[i]);
+			for (JavaClass type : original.get(i)) {
+				if (claimed.add(type)) {
+					into.add(type);
+				}
+			}
+		}
+		return structureDispatch(clauses, arms, otherwise);
 	}
 
 	/**
@@ -15566,68 +15655,295 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * parameter, or any where calls give arguments.
 	 */
 	private void reflectiveCalls() {
-		noted(this.lateQuestions, "class objects", this::classObjectsAsked);
-		for (JavaType held : List.copyOf(this.classes.classValues)) {
-			if (held instanceof ClassType named && reflected(named.declaration())) {
-				for (Method method : declaredMethodList(named.declaration())) {
-					if (method == null || (method.parameters.size() != method.hidden && !this.classes.reflectsArguments)
-							|| !runs(named.declaration(), method)) {
-						continue;
-					}
-					called(method);
-					uses(method.owner);
-					if (!method.isStatic && !method.isPrivate) {
-						bodies(method.owner, method).forEach(body -> called(body.method()));
-						dispatches(method.owner, method, false);
+		reflectsOver(Reflection.CALLS);
+	}
+
+	/**
+	 * What a reflective call over every class object can run for one of them
+	 * ({@link #reflectsOver}).
+	 */
+	private void reflects(Reflection kind, JavaType held) {
+		if (kind != Reflection.NULLARY && !(held instanceof ClassType named && reflected(named.declaration()))) {
+			return;
+		}
+		switch (kind) {
+			case CALLS -> {
+				if (held instanceof ClassType named) {
+					for (Method method : declaredMethodList(named.declaration())) {
+						if (method == null
+								|| (method.parameters.size() != method.hidden && !this.classes.reflectsArguments)
+								|| !runs(named.declaration(), method)) {
+							continue;
+						}
+						called(method);
+						uses(method.owner);
+						if (!method.isStatic && !method.isPrivate) {
+							bodies(method.owner, method).forEach(body -> called(body.method()));
+							dispatches(method.owner, method, false);
+						}
 					}
 				}
 			}
+			case CONSTRUCTIONS -> {
+				if (held instanceof ClassType named && !named.declaration().isAbstract && !named.declaration().isEnum
+						&& !named.declaration().isLocal && !named.declaration().isInterface) {
+					for (Method constructor : constructors(named.declaration())) {
+						if (runs(named.declaration(), constructor)) {
+							called(constructor);
+							uses(constructor.owner);
+						}
+					}
+				}
+			}
+			case READS, WRITES -> {
+				if (held instanceof ClassType named) {
+					for (Field field : reflectedFields(named.declaration())) {
+						if (field.isStatic && runs(named.declaration(), field)) {
+							(kind == Reflection.READS ? this.effects.reads : this.effects.writes).add(field);
+							uses(field.owner);
+						}
+					}
+				}
+			}
+			case NULLARY -> {
+				Method constructor = held instanceof ClassType named ? nullaryConstructor(named.declaration()) : null;
+				if (constructor != null) {
+					called(constructor);
+					uses(constructor.owner);
+				}
+			}
+		}
+	}
+
+	/** What a call of reflection over every class object does for each. */
+	private enum Reflection {
+
+		/**
+		 * A call by a {@code Method} or a method handle: any method an object answers.
+		 */
+		CALLS,
+
+		/** A {@code Constructor}'s, given arguments: any constructor. */
+		CONSTRUCTIONS,
+
+		/** A read by a {@code Field}: any static field. */
+		READS,
+
+		/** A write by a {@code Field}. */
+		WRITES,
+
+		/**
+		 * An instance made by a class object: its class's constructor of no parameter.
+		 */
+		NULLARY
+
+	}
+
+	/**
+	 * A call of reflection over every class object in a body of the library, and what it
+	 * was lowered with: where the pass finds more class objects, it runs for each of them
+	 * what it can run ({@link #reflectionsAgain}) where the body was lowered again
+	 * otherwise, as {@link #reachMade} does for a class made later.
+	 */
+	private static final class Reflective {
+
+		/** What it does for each class object. */
+		final Reflection kind;
+
+		/** The effects of the body it is in. */
+		final Effects effects;
+
+		/** The method lowered, or {@code null}. */
+		final @Nullable Method method;
+
+		/** The class whose static initialization is lowered, or {@code null}. */
+		final @Nullable JavaClass initialized;
+
+		/** The file of the body. */
+		final JavaClasses.Unit unit;
+
+		/** The class being lowered. */
+		final JavaClass owner;
+
+		/** {@link JavaLowering#heldCalls} there. */
+		final boolean heldCalls;
+
+		/** Whether calls by reflection gave arguments. */
+		final boolean arguments;
+
+		/** {@link JavaClasses#classValuesCut} then. */
+		final int cut;
+
+		/** The class objects, from the first, it has run for. */
+		int seen;
+
+		/** How many of them reflection answers the members of ({@link #answered}). */
+		int answered;
+
+		Reflective(Reflection kind, Effects effects, @Nullable Method method, @Nullable JavaClass initialized,
+				JavaClasses.Unit unit, JavaClass owner, boolean heldCalls, boolean arguments, int cut) {
+			this.kind = kind;
+			this.effects = effects;
+			this.method = method;
+			this.initialized = initialized;
+			this.unit = unit;
+			this.owner = owner;
+			this.heldCalls = heldCalls;
+			this.arguments = arguments;
+			this.cut = cut;
+		}
+
+	}
+
+	/**
+	 * The calls of reflection over every class object of each body this pass lowered, a
+	 * method or a class whose static initialization it is.
+	 */
+	private final Map<Object, List<Reflective>> reflections = new HashMap<>();
+
+	/**
+	 * The bodies whose calls of reflection run for the class objects found since
+	 * ({@link #reflectionsAgain}) where {@link #lowerReached} meets them: in the order it
+	 * lowers bodies, the order they were lowered again in.
+	 */
+	private final Set<Object> reflecting = new HashSet<>();
+
+	/**
+	 * Runs a call of reflection over every class object for each the program has, and
+	 * notes it for the body being lowered.
+	 */
+	private void reflectsOver(Reflection kind) {
+		List<JavaType> held = List.copyOf(this.classes.classValues);
+		for (JavaType each : held) {
+			reflects(kind, each);
+		}
+		Object asker = lowering();
+		// a local or an anonymous class is lowered once a pass, where its body is first
+		// lowered: a body lowered again ran none of its calls again
+		if (asker != null && !this.currentClass.isLocal) {
+			Reflective site = new Reflective(kind, this.effects, this.reaching, this.initializingReached, this.unit,
+					this.currentClass, this.heldCalls, this.classes.reflectsArguments, this.classes.classValuesCut);
+			site.seen = held.size();
+			site.answered = answered()[held.size()];
+			this.reflections.computeIfAbsent(asker, body -> new ArrayList<>()).add(site);
 		}
 	}
 
 	/**
-	 * What decides the members a call found by reflection can run, as a body making one
-	 * asks it ({@link #noted}): the class objects, those of the classes reflection
-	 * answers, which the pass finds more of after the body, and whether a call gives
-	 * arguments.
+	 * Of each count of class objects from the first, how many of them reflection answers
+	 * the members of ({@link #reflected}), while the table and the class objects stay as
+	 * they are.
 	 */
-	private Object classObjectsAsked() {
+	private int[] answered() {
 		long at = (long) this.classes.version() << 32 | this.classes.classValues.size();
-		if (at != this.classObjectsAskedAt) {
-			int reflected = 0;
+		if (at != this.answeredAt) {
+			int[] counts = new int[this.classes.classValues.size() + 1];
+			int index = 0;
 			for (JavaType held : this.classes.classValues) {
-				if (held instanceof ClassType named && reflected(named.declaration())) {
-					reflected++;
-				}
+				counts[index + 1] = counts[index]
+						+ (held instanceof ClassType named && reflected(named.declaration()) ? 1 : 0);
+				index++;
 			}
-			this.classObjectsAskedAt = at;
-			this.classObjectsAnswer = List.of(this.classes.classValues.size(), reflected,
-					this.classes.reflectsArguments);
+			this.answeredAt = at;
+			this.answeredCounts = counts;
 		}
-		return this.classObjectsAnswer;
+		return this.answeredCounts;
 	}
 
-	/** The table's version and class objects {@link #classObjectsAnswer} is of. */
-	private long classObjectsAskedAt = -1;
+	/** The table's version and class objects {@link #answeredCounts} is of. */
+	private long answeredAt = -1;
 
-	private Object classObjectsAnswer = List.of();
+	private int[] answeredCounts = new int[0];
+
+	/**
+	 * Marks the bodies whose calls of reflection over the class objects have more of them
+	 * to run for ({@link #reflecting}). A body is lowered again where its calls would run
+	 * otherwise for those they ran for: a call gives arguments now, a class object was
+	 * taken out since (a class a JVM refuses to link, whose calls are lowered throwing),
+	 * or reflection answers the members of other ones (a class an annotation's value
+	 * alone named is named otherwise since, which a body lowered again lowers otherwise
+	 * too). Only in a pass whose table changed, as {@link #reasked}.
+	 * @return whether a body is lowered again or marked
+	 */
+	private boolean reflectionsAgain() {
+		if (this.classes.version() == this.startVersion || this.reflections.isEmpty()) {
+			return false;
+		}
+		int size = this.classes.classValues.size();
+		int[] answered = null;
+		List<Object> again = new ArrayList<>();
+		for (Map.Entry<Object, List<Reflective>> body : this.reflections.entrySet()) {
+			for (Reflective site : body.getValue()) {
+				if (site.arguments != this.classes.reflectsArguments || site.cut != this.classes.classValuesCut) {
+					again.add(body.getKey());
+					break;
+				}
+				if (answered == null) {
+					answered = answered();
+				}
+				if (answered[site.seen] != site.answered) {
+					again.add(body.getKey());
+					break;
+				}
+				if (site.seen < size) {
+					this.reflecting.add(body.getKey());
+				}
+			}
+		}
+		for (Object body : again) {
+			this.reflections.remove(body);
+			this.reflecting.remove(body);
+		}
+		lowerAgain(again);
+		return !again.isEmpty() || !this.reflecting.isEmpty();
+	}
+
+	/**
+	 * Runs the calls of reflection of a body {@link #reflecting} for the class objects
+	 * found since, in the context the body was lowered in.
+	 * @return whether it had any
+	 */
+	private boolean reflectAgain(Object body) {
+		if (this.reflecting.isEmpty() || !this.reflecting.remove(body)) {
+			return false;
+		}
+		List<JavaType> held = List.copyOf(this.classes.classValues);
+		Effects savedEffects = this.effects;
+		Method savedReaching = this.reaching;
+		JavaClass savedInitializing = this.initializingReached;
+		JavaClasses.Unit savedUnit = this.unit;
+		JavaClass savedClass = this.currentClass;
+		boolean savedHeld = this.heldCalls;
+		try {
+			for (Reflective site : Objects.requireNonNull(this.reflections.get(body))) {
+				this.effects = site.effects;
+				this.reaching = site.method;
+				this.initializingReached = site.initialized;
+				this.unit = site.unit;
+				this.currentClass = site.owner;
+				this.heldCalls = site.heldCalls;
+				for (JavaType each : held.subList(site.seen, held.size())) {
+					reflects(site.kind, each);
+				}
+				site.seen = held.size();
+				site.answered = answered()[held.size()];
+			}
+		}
+		finally {
+			this.effects = savedEffects;
+			this.reaching = savedReaching;
+			this.initializingReached = savedInitializing;
+			this.unit = savedUnit;
+			this.currentClass = savedClass;
+			this.heldCalls = savedHeld;
+		}
+		return true;
+	}
 
 	/** What making an instance by reflection with arguments can run: any constructor. */
 	private void reflectiveConstructions() {
 		reflectivelyConstructs();
-		noted(this.lateQuestions, "class objects", this::classObjectsAsked);
-		for (JavaType held : List.copyOf(this.classes.classValues)) {
-			if (held instanceof ClassType named && reflected(named.declaration()) && !named.declaration().isAbstract
-					&& !named.declaration().isEnum && !named.declaration().isLocal
-					&& !named.declaration().isInterface) {
-				for (Method constructor : constructors(named.declaration())) {
-					if (runs(named.declaration(), constructor)) {
-						called(constructor);
-						uses(constructor.owner);
-					}
-				}
-			}
-		}
+		reflectsOver(Reflection.CONSTRUCTIONS);
 	}
 
 	@Override
@@ -15725,17 +16041,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						callerPackage(), callerTopLevel(), caller(), under()));
 			case 8:
 				// a read by a Field can read any static field a class object answers
-				noted(this.lateQuestions, "class objects", this::classObjectsAsked);
-				for (JavaType held : List.copyOf(this.classes.classValues)) {
-					if (held instanceof ClassType named && reflected(named.declaration())) {
-						for (Field field : reflectedFields(named.declaration())) {
-							if (field.isStatic && runs(named.declaration(), field)) {
-								this.effects.reads.add(field);
-								uses(field.owner);
-							}
-						}
-					}
-				}
+				reflectsOver(Reflection.READS);
 				return library(FIELD, "read",
 						List.of(call.self(), call.argument(0), callerPackage(), callerTopLevel(), caller(), under()));
 			case 9:
@@ -15759,15 +16065,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				reflectivelyConstructs();
 				// Class.newInstance(): the constructor of no parameter, as the class
 				// calling may call it, what it throws thrown as it is
-				noted(this.lateQuestions, "class objects", this::classObjectsAsked);
-				for (JavaType held : List.copyOf(this.classes.classValues)) {
-					Method constructor = held instanceof ClassType named ? nullaryConstructor(named.declaration())
-							: null;
-					if (constructor != null) {
-						called(constructor);
-						uses(constructor.owner);
-					}
-				}
+				reflectsOver(Reflection.NULLARY);
 				return library(CONSTRUCTOR, "instance", List.of(call.self(), list(CLASS_CONSTRUCTOR, call.self()),
 						callerPackage(), callerTopLevel(), caller()));
 			case 16:
@@ -15888,14 +16186,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				break;
 		}
 		// 3: what makes an instance by a class object can make any it has one of
-		noted(this.lateQuestions, "class objects", this::classObjectsAsked);
-		for (JavaType held : List.copyOf(this.classes.classValues)) {
-			Method constructor = held instanceof ClassType named ? nullaryConstructor(named.declaration()) : null;
-			if (constructor != null) {
-				called(constructor);
-				uses(constructor.owner);
-			}
-		}
+		reflectsOver(Reflection.NULLARY);
 		return list(CLASS_CONSTRUCTOR, call.argument(0));
 	}
 
@@ -15959,17 +16250,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** A read by a Field can read any static field a class object answers. */
 	private void reads() {
-		noted(this.lateQuestions, "class objects", this::classObjectsAsked);
-		for (JavaType held : List.copyOf(this.classes.classValues)) {
-			if (held instanceof ClassType named && reflected(named.declaration())) {
-				for (Field field : reflectedFields(named.declaration())) {
-					if (field.isStatic && runs(named.declaration(), field)) {
-						this.effects.reads.add(field);
-						uses(field.owner);
-					}
-				}
-			}
-		}
+		reflectsOver(Reflection.READS);
 	}
 
 	/** Whether the program writes a field by reflection: {@code set} or a typed write. */
@@ -15983,17 +16264,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.classes.reflectsFieldWrites = true;
 			this.classes.changed();
 		}
-		noted(this.lateQuestions, "class objects", this::classObjectsAsked);
-		for (JavaType held : List.copyOf(this.classes.classValues)) {
-			if (held instanceof ClassType named && reflected(named.declaration())) {
-				for (Field field : reflectedFields(named.declaration())) {
-					if (field.isStatic && runs(named.declaration(), field)) {
-						this.effects.writes.add(field);
-						uses(field.owner);
-					}
-				}
-			}
-		}
+		reflectsOver(Reflection.WRITES);
 	}
 
 	/**

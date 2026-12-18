@@ -592,6 +592,12 @@ final class JavaClasses {
 	final Set<JavaType> classValues = new java.util.LinkedHashSet<>();
 
 	/**
+	 * How many times class objects were taken out of {@link #classValues} (a class a JVM
+	 * refuses to link): a count of them no longer tells which they are.
+	 */
+	int classValuesCut;
+
+	/**
 	 * The classes {@code getClass()} is read as a value under: each has the function
 	 * choosing the class object by what the value is.
 	 */
@@ -5165,13 +5171,25 @@ final class JavaClasses {
 
 	/**
 	 * Whether the classes written for annotations extend {@code Annotations.Base}
-	 * ({@link #ANNOTATIONS_BASE}), set where the program is lowered again after the first
-	 * pass wrote {@link #ANNOTATIONS_BASE} or more.
+	 * ({@link #ANNOTATIONS_BASE}), set where the program is lowered again after a pass
+	 * wrote {@link #ANNOTATIONS_BASE} or more.
 	 */
 	boolean annotationsBase;
 
 	/** The annotation classes the lowering has written ({@link #annotationsBase}). */
 	int annotationClassesMade;
+
+	/**
+	 * Whether the program is to be lowered again from the start with
+	 * {@link #annotationsBase}: a program not a session's has written
+	 * {@link #ANNOTATIONS_BASE} annotation classes without it. The count only grows, so
+	 * the pass stops where it is: what it would lower after is thrown away (the Spring
+	 * Boot example's Worker wrote its 64th in the first pass's second round, at 13 s of
+	 * its 42).
+	 */
+	boolean rebased() {
+		return !this.annotationsBase && !this.session && this.annotationClassesMade >= ANNOTATIONS_BASE;
+	}
 
 	private final Map<JavaClass, String> plainClasses = new IdentityHashMap<>();
 
@@ -5775,7 +5793,9 @@ final class JavaClasses {
 		this.reachedNames.clear();
 		this.reached.forEach(method -> this.reachedNames.add(method.owner.name + "." + method.name));
 		this.reachedFrom.keySet().removeIf(method -> method.owner.absent != null);
-		this.classValues.removeIf(type -> type instanceof ClassType named && named.declaration().absent != null);
+		if (this.classValues.removeIf(type -> type instanceof ClassType named && named.declaration().absent != null)) {
+			this.classValuesCut++;
+		}
 		this.heldValues.removeIf(type -> type instanceof ClassType named && named.declaration().absent != null);
 		this.classOfs.removeIf(type -> type.absent != null);
 		this.universes.removeIf(type -> type.absent != null);
