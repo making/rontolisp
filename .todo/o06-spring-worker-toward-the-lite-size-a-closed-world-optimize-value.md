@@ -74,6 +74,13 @@ Boot's (-3 B). The budget is not raised
 (`.todo/o26-the-spring-workers-closed-compile-in-half-the-served-corpus-limit.md`): a lever
 that adds joins records them; `.fold.stats=true` prints the joins by function.
 
+**Deployed 2026-12-18** by `mvn package` on integration c1130b572 (with o23's zone tables
+packed and one `annotationType()`; raw below the deployed, gzip above, o23's): the served
+corpus's closed leg passing there, `hello-mvcfn-spring` 2,346,618 / 886,648 (wrangler 4.173.1:
+2,297.35 KiB, gzip 877.14), `rest-controller` 2,852,545 / 1,059,920 (2,791.43, gzip
+1,049.54), `spring-boot-webmvc` 7,048,481 / 2,457,756 (6,889.15, gzip 2,435.42); `/` 200 and
+`/nope` 404 from each public address, the Boot Worker's README requests as written.
+
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
 1. **The fold's reach** (re-measured 2026-12-15, `.kb/startup-image.md`, "The fold": the
