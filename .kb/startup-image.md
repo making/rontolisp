@@ -1132,7 +1132,9 @@ budget's unit.
 
   The eight other Java Workers and `spring-di` the same bytes; the hello world's first
   request under node 0.45-0.50 s process CPU either way (five each, in turn), its answers
-  the same. The hello world: 12,724 -> 12,527 functions reached, calls no run makes 347 ->
+  the same. On integration 1cff49af2 (with the chains over integer keys as tables): the hello
+  world 1,789,203 / 887,196 -> 1,785,557 / 884,938, `rest-controller` 2,170,992 / 1,063,164
+  -> 2,166,206 / 1,060,700, `mvcfn` 1,875,299 / 925,204 -> 1,872,301 / 923,445. The hello world: 12,724 -> 12,527 functions reached, calls no run makes 347 ->
   271, 3,202 -> 3,399 dropped. Its held sets (`held-31.txt` of the o06 artefacts): all held
   4,949 -> 4,166, the four of steps 1 and 3 open 5,433 -> 4,783, `OrderComparator.compare`
   open too 10,962 -> 5,064 (stopped), `%jdk-methods` alone 6,525 -> 5,405,
