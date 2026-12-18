@@ -19,6 +19,8 @@ package` gives), each lead switched off alone in a build that is no valid one
 | with the class-based AOP proxies (o52, 2026-12-16) | 7,201,562 | 2,453,306 |
 | after their lookups by a name in the last arm (2026-12-16) | 7,190,622 | 2,450,202 |
 | after a read of a field of a structure no run makes as null (2026-12-16) | 7,178,073 | 2,444,239 |
+| on integration 93298a9d0 (2026-12-18) | 7,048,481 | 2,457,756 |
+| after o06's dead built-in calls and the entry form out of the fold's names (2026-12-18) | 7,039,072 | 2,452,283 |
 
 Left, measured 2026-12-16 (item 1 on the 7,190,915 tree, items 2 and 3 on the 7,190,622
 tree's IR and module):
@@ -92,38 +94,15 @@ tree's IR and module):
      program saved 947 B of wasm but the Spring Boot Worker grew 7,079,731 / 2,442,383
      -> 7,084,178 / 2,442,864 (+4,447 / +481), cause not found; code removed
      (`.kb/java-frontend.md`). If revisited, measure why before keeping it.
-3. **Functions no run calls kept whole** -- re-measured 2026-12-18 on integration
-   fc6df91bd (Spring Boot Worker 7,080,371 / 2,442,430, its `--dump-ir` of 83,307 forms,
-   `.fold.reached` and the build's `[func-size]` dump through the artefact's
-   `tools/kept_whole.py`): 40 functions, 9,471 B of code (the 7,454,537 tree's 40 /
-   9,540). 8,688 functions are unreached in `.fold.reached`, 8,648 of them not in the
-   module. Of the 40:
-   - 20, 2,919 B are named by reached code's forms and must stay whole (a request runs
-     them): 6 the fold models in place without marking them reached (SEARCH 1,108,
-     INTEGER-DECODE-FLOAT 431, DIGIT-CHAR 351, LIST-LENGTH 178, LOGCOUNT 132, BIT 51),
-     the 12 `%JAVA-MONITOR-*` / `%JAVA-CARRIER-*` struct accessors (504),
-     `Plain.getAnnotatedOwnerType()%v` (135) and
-     `MethodValidationResult.getAllErrors()%v` (29). Their names stand 233 times in code
-     position and 46 in quoted data (`(FUNCALL #'(SETF accessor) ..)`, `'BIT`) of reached
-     forms; none is named only by quoted data.
-   - 20, 6,552 B no reached form names, and these are the ones a run does not call: 6,
-     936 B are held only by function values of the run-time heap, no form spelling them
-     (`%PRINT-CASE-FOLD` 312, `%PRINT-CASED` 236, `%MAKE-HASH-TABLE-BY-TEST` 159,
-     `%DECIMAL-TEXT` 106, `%PRINT-RADIXED` 77, `%CHARACTER-STREAM-P` 46); 14, 5,616 B
-     are named only by unreached run-time defuns (`%PC-WALK` 2,158, `EQUALP` 1,195,
-     `%EQUALP-HASH-TABLES` 500, `%PC-INSTANCE` 428, `FLOAT-PRECISION` 269,
-     `%PRINT-IN-BASE` 197, `%PC-INSTANCE-TEXT` 190, `%PC-TEXT` 166, `%PC-UNQUALIFIED`
-     161, `%PC-CHAIN-STOP` 141, `Plain.getAnnotatedOwnerType()` 78,
-     `Parameterized.getAnnotatedOwnerType()` 65, `%PC-ON-PATH` 59, `%PC-PUT` 9).
-   - The code to change is `StartupImage.Image.fold` (`names()` counts quoted data and
-     every kept form, `heap()` every kept global's function values) -- o06's step 4, so
-     not touched here. Plan for o06: trap the body of an unreached function no reached
-     form's executable code names (at most this 6,552 B of code, less the traps' bytes)
-     and keep the 20; where the program builds symbols from text
-     (`RuntimeNameProducers`), keep only the names that text can build. The old note
-     "named by quoted data of reached code and by the run time's functions" is refined
-     above: quoted data adds no function of its own, and the run-time heap's function
-     values hold the 6.
+3. **Functions no run calls kept whole**: settled 2026-12-18 by o06 (`.kb/startup-image.md`,
+   "Unreached functions kept whole are none of the fold's to trap" and "What only the entry
+   names is no kept code's"). The six held "by the run-time heap" are no heap values but
+   `LibraryDefunPruner.SYNTHESIZED_ENTRIES` the backend's expansion calls (in the module the
+   reached `%GRAY-READ-SEQUENCE-DISPATCH` calls `%CHARACTER-STREAM-P`), so they and the 14
+   they name may run: no trap. The Java ones were named after an argument of a built-in's
+   call that never returns: gone with those calls (the Boot Worker 7,048,481 / 2,457,756 ->
+   7,046,473 / 2,456,434). What kept unreached functions at the bound was the entry form,
+   now out of the fold's names (-> 7,039,072 / 2,452,283).
    The structures no run makes that an accessor named are left out now
    (`.kb/startup-image.md`, "A read or a write of a field of one").
 

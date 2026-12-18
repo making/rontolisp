@@ -74,6 +74,13 @@ Boot's (-3 B). The budget is not raised
 (`.todo/o26-the-spring-workers-closed-compile-in-half-the-served-corpus-limit.md`): a lever
 that adds joins records them; `.fold.stats=true` prints the joins by function.
 
+**Measured 2026-12-18 on 93298a9d0** (the CLI's Worker build, Boot by its pom; raw / gzip
+-9): with a built-in's call no run makes naming nothing and the entry form out of the fold's
+names (`.kb/startup-image.md`), `hello-mvcfn-spring` 2,346,618 / 886,648 -> 2,330,853 /
+880,849, `rest-controller` 2,852,545 / 1,059,920 -> 2,839,743 / 1,052,647, `mvcfn` 2,449,614 /
+923,323 -> 2,436,442 / 915,645, `spring-boot-webmvc` 7,048,481 / 2,457,756 -> 7,039,072 /
+2,452,283; the fold's joins the same (88.2, 109.8, 70.4 and 146.8 M).
+
 **Deployed 2026-12-18** by `mvn package` on integration c1130b572 (with o23's zone tables
 packed and one `annotationType()`; raw below the deployed, gzip above, o23's): the served
 corpus's closed leg passing there, `hello-mvcfn-spring` 2,346,618 / 886,648 (wrangler 4.173.1:
@@ -95,8 +102,9 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    12,849. **The bound needs more than step 2** (2026-12-18): step 2's two held, the other 29
    open, 11,323 (2,361,172 / 858,145 B): `supportsEvent` floods again to `getType(String)`,
    SpEL and `createBean` once the first twelve of the other 25 entries are open (step 5
-   below). The bound (-41% raw, -40% gzip) needs all of them stopped and then the rule that
-   keeps an unreached function kept code names whole changed (step 4). **Decided
+   below). The bound needs all of them stopped; the rule step 4 named is not in its way since
+   2026-12-18 (the 31 held and their calls made by no run, a measurement build: the hello
+   world 1,326,941 / 505,443 against 2,330,853 / 880,849 at full reach, -43% / -43%). **Decided
    2026-12-11: the fold is made more exact; reflection is not closed over what the start-up
    asked, and no contract changes** (Spring reflects on new classes in a request).
    - **Protocol.** One entry opened, the other 30 held: `-Drontolisp.startup-image=true`,
@@ -167,9 +175,16 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         fold's joins at full reach: the hello world 111.7 M, `rest-controller` 132.7 M,
         `mvcfn` 78.1 M, Boot 192.3 M of 200 M (the overflow walk 16.6 M of it); with the
         fold's cost levers (2026-12-18) 88.2, 110.2, 70.4 and 139.0 M.
-     4. `StartupImage.Image.fold` keeps an unreached function kept code names whole: a trap
-        for its body where the program builds no symbol from a text; measure where it does
-        (the Spring Workers call `intern`). Alone today: -1,284 B.
+     4. **Done 2026-12-18**: what kept an unreached function whole at the bound was the entry
+        form, which the fold's name scan began at though the image stands for it
+        (`.kb/startup-image.md`, "What only the entry names is no kept code's"): left out,
+        every Worker of an image is smaller (the hello world -12.8 KB, Boot -7.4 KB) and the
+        bound above below every unreached function dropped (1,399,260 / 532,636). The rest of
+        the plan was overturned (same file, "Unreached functions kept whole are none of the
+        fold's to trap"): the run time's are the backend's expansion's to call
+        (`%CHARACTER-STREAM-P` from the reached `%GRAY-READ-SEQUENCE-DISPATCH`), and the Java
+        program's were named after an argument of a built-in's call that never returns, gone
+        with those calls (-2.0 to -3.1 KB a Spring Worker).
      5. `supportsEvent` again, with the overflow walk (2026-12-18, the hello world, step 2's
         two held): `retrieveApplicationListeners` -> `getType(String)` -> `predictBeanType`
         -> `resolveBeanClass` -> `evaluateBeanDefinitionString` -> SpEL (1,494), and
@@ -195,9 +210,21 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         name handed out (`.fold.why`: `supportsEvent`'s and `retrieveApplicationListeners`'
         walks are of a `SimpleApplicationEventMulticaster` handed out; the heap's one is
         handed out where `ConcurrentHashMap.Node.<init>` of a new node joins it with a value
-        handed out, `.fold.why-handed`). First: why the `Method` `Proxy.handed` is given is any
-        where `toString`/`equals`/`hashCode` hand `OfObject.METHODS[i]`, an element of a
-        static array at a constant place (the library's `java.lang.reflect.Proxy`).
+        handed out, `.fold.why-handed`). **Diagnosed 2026-12-18** on 93298a9d0 (11,090, all
+        held 5,558; `.kb/startup-image.md`, "Why the `Method` a proxy's `toString` hands is
+        any"): the proxies are the annotation proxies a request makes (`@ResponseStatus`'s
+        synthesis), so `Proxy.OfObject` is initialized in a request, and
+        `Object.class.getDeclaredMethod(name)` answers any `Method`: a JDK class not reflected
+        is looked up in `%jdk-named-methods`' text (`Method.jdkNamed`), whose `Method` calls
+        through `%jdk-methods` by a use number read off that text. **Step 2's root**: a JDK
+        class's reflection read off texts; take the two together. Leads, none measured: the
+        evaluation of `evaluated-calls.diff` taken up for `Method.jdkNamed` and
+        `Constructor.linedAll` (their arguments are heap objects -- a class object,
+        `%jdk-types` -- which the evaluation took none of, and the answer a `Method` made at
+        the call with its fields); `%class-method%placed` arms for a JDK class a program asks
+        by a constant name (`Object.class.getDeclaredMethod("toString")`), which each program
+        with a proxy class would carry before any flood stops; `Proxy.OfObject` found where
+        the start-up runs (the hello world makes no proxy as it starts).
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the
      same request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`). These
