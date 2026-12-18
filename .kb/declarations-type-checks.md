@@ -178,7 +178,7 @@ What the Java front end lowers every `int` and `long` operation to (`.kb/java-fr
   `RawLocal.declared` there too, unboxed once with its range check, and each comparison is one i64
   compare instead of the generic wrapper call. It saves 1,315 comparison sites on rest-controller
   `Application` (499 + 380 + 372 in `%string`/`%equals`/`%hash`'s arm searches, 64 in another
-  searched dispatcher): 2,196,006 -> 2,193,916 B raw, 1,068,526 -> 1,068,214 gzip -9 -n.
+  searched dispatcher): 2,196,006 -> 2,193,958 B raw, 1,068,526 -> 1,066,364 gzip -9 -n.
 - Pins: `WasmLispCompilerIntegrationTest.fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath`
   (`testsupport/DeclaredIntegerProgram` on P1 and the component, fixnum included; two false
   declarations that trap), `.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults` (the

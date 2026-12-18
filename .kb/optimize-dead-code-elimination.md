@@ -1527,6 +1527,41 @@ parameter in its place), and `i32.const K; ref.i31; ref.cast (ref i31); i31.get_
 where K fits 31 bits. Pins: `WasmWriteOnlyGlobalsTest`,
 `WasmPeepholeTest#foldsALiteralBoxedForAParameterThatUnboxesIt`.
 
+### A declared fixnum binding compared raw (`--optimize=size`)
+A declared fixnum binding (`Range.fixnum`) never assigned whose every use is a comparison operand,
+10 or more (`DeclaredIntegerTypes.comparisonOperandUses`, `WasmLetCompiler.SIZE_DECLARED_COMPARISON_USES`),
+is an exact `RawLocal.declared` at the size level too: one unbox and range check at the binding,
+then each comparison reads the i64 slot directly. A no-bail site whose every leaf is an exact raw
+local's read reads the slot without the snapshot copy (`evalLeaves`), and a negated condition on
+a direct raw-local/constant compare emits the complemented i64 opcode (`i64.ge_s` for `<`) instead
+of the compare and `i32.eqz` -- only that shape: folding it for computed compares broke a
+`WasmOutliner` run share and grew reflection +2 B and logging +12 B (`.kb/wasm-int-fusion.md`).
+Arm-search node before: `local.get %i; global.get K; call <wrapper>; i32.const 1; i32.and;
+i32.eqz; if`; after: `local.get i64; i64.const K; i64.ge_s; if` (8 B).
+Rest-controller `Application` Worker 2,196,006 / 1,068,526 -> 2,193,958 / 1,066,364, its start-up
+left 2,446,433 / 1,146,227 -> 2,444,812 / 1,144,767, `WebMvcApplication` 1,851,310 / 864,142 ->
+1,850,033 / 861,094 (left the same), hello-mvcfn-spring 1,810,397 / 892,163 -> 1,808,995 /
+887,911 (size 5,143,649 / 1,722,206 -> 5,142,255 / 1,720,200), lite 258,775 / 113,557 -> 258,775
+/ 113,380, mvcfn-spring 1,897,827 / 930,968 -> 1,896,251 / 927,651, spring-proxies 2,126,761 /
+1,081,183 -> 2,125,484 / 1,078,393, spring-di 3,605,751 / 1,053,883 -> 3,590,993 / 1,047,657,
+size 1,700,704 / 812,892 -> 1,699,454 / 810,662, component 3,618,109 / 1,060,128 -> 3,603,348 /
+1,053,297, size component 1,711,934 / 818,537 -> 1,710,689 / 815,903; 1,315 comparisons direct on
+`Application` (499 + 380 + 372 in `%string`/`%equals`/`%hash`'s arm searches, 64 in another
+searched dispatcher). The 31 Java examples default: 30 smaller / 1 same / 0 larger (raw -57,440,
+gzip -21,456); size: 4 smaller / 27 same / 0 larger (raw -2,877, gzip -411; logging -1, Shiori
+-884, spin-postgres -742, spring-di -1,250). ci-spec corpus default wasi 12,820,912 -> 12,820,224,
+gzip 2,088,653 -> 2,088,304, size wasi 5,549,014 -> 5,548,997 / 1,598,897 -> 1,598,891, default
+no-wasi 12,324,037 -> 12,323,356 / 1,995,073 -> 1,994,634, size no-wasi 5,393,345 -> 5,393,328 /
+1,556,838 -> 1,556,946. size-report 39 rows: 5 smaller / 32 same / 2 larger (+9, +3, both the full
+tiny-routes rows: their scratch directory names differ by one character in the source path the
+module embeds; the same path compiled with both jars is byte-identical), the 5 smaller raw -484,
+gzip -181. spring-boot-webmvc Worker (`mvn package`, after the integration merge) 5,178,789 /
+2,481,244 -> 5,113,395 / 2,469,309. Pins:
+`WasmLispCompilerTest.theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag` (a declared
+binding's comparisons smaller than the undeclared one's) and
+`WasmLispCompilerIntegrationTest.theSizeLevelTakesTheSmallerEmissionOfEachSiteWithoutChangingAnyResult`
+(a 12-`if` declared comparison answers 1/0 at the boundaries on both levels).
+
 ## cl-ppcre, decided
 Adding tiny-routes to a Clack reactor nearly triples the module, and the extra is **cl-ppcre**: a
 route template is compiled to a scanner at RUN time (`path-template.lisp` even builds one at LOAD
