@@ -1059,7 +1059,7 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   top-level statement of a static block (after locals of decided values) is decided -- literals,
   `!` `&&` `||` `?:`, `==`/`!=` against `null` or of booleans or enum constants, `String.equals`,
   `System.getProperty` of the image key, other decided fields, and calls of the program's static
-  methods (picked by argument count alone) whose body is decided: locals, `if`, `for` over a
+  methods (picked by the count of the arguments) whose body is decided: locals, `if`, `for` over a
   variable-arity array, `return`; an enum constant's final field from its one constructor's
   `this.f = ..`. Covers `NativeDetector.inNativeImage` and `()`, CGLIB's static-block field, and
   `AotDetector.inNativeImage = NativeDetector.inNativeImage(Context.RUN, Context.BUILD)` so
@@ -1072,7 +1072,14 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
     (`decidedTouches`), and a fold at a site only where the owner needs no initialization run
     (`initializationFor` / `initializationOf` null), so no initialization effect is dropped.
     Every expression a decided call evaluates is decided: an undecided local aborts it. Two
-    strings are never compared by `==`. The deviation: the field holds its value before its
+    strings are never compared by `==`. **The count picks a method only among all the class
+    has** (`staticMethod`, 2026-12-18): the inherited ones are counted with its own, so one
+    inherited of as many parameters leaves the call to the types, and a class around the
+    call that only inherits the name ends the search (JLS 15.12.1). Counted over the
+    class's own alone, `B.p(true)` beside an inherited `p(Object)` decided a field by
+    `B.p(String)`'s body (`false` where a JDK prints `true`); pinned by java-spec
+    `an-overload-is-chosen-by-the-static-types-of-the-arguments` (`OverloadsDecided`,
+    `OverloadsAround.Within`). The deviation: the field holds its value before its
     class's initialization assigns it (JDK: default), as a constant variable does
     (`doc/*/java/deviations.md`) -- and as Spring's `PreComputeFieldFeature` makes a native image
     hold these very fields (`NativeDetector`, `AbstractClassGenerator`, `AotDetector#inNativeImage`).
@@ -2810,6 +2817,30 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   start-up left 2,449,153 / 1,147,526 -> 2,446,500 / 1,146,361, mvcfn-spring 1,903,359 /
   931,598 -> 1,898,661 / 931,359, spring-proxies 2,128,789 / 1,082,018 -> 2,126,831 /
   1,081,199; hello-mvcfn lite the same bytes.
+- **Few merged arms keep their clause places; unlike names merge** (2026-12-18, round 12):
+  renumbering the clauses when few arms merge changes most tags' clause indices, breaks the
+  `global.get` leaf constants that `WasmOutliner` shares between `%equals` and `%hash`, and
+  grew Shiori at size by 655 B (1 and 5 merges of 137/138). With fewer than 10 % of the arms
+  merged, every clause keeps its place (`%obj-which` over the original clauses) and the arm
+  search covers the runs of merged arms by their original indices; at 10 % or more the
+  clauses are renumbered as before. The key is the defun body normalized by bound-name
+  binding order (`normalizedBody`), which merges one more arm per dispatcher (Hashtable /
+  ConcurrentHashMap's synchronized `toString`, `equals`, `hashCode`, temporary `%tN`).
+  Raw / gzip -9 -n versus before this round: Shiori default 2,462,843 -> 2,462,876 (+33,
+  still 104 under pre-merge 2,462,980) and size 1,327,270 -> 1,326,509 (-761, 106 under
+  pre-merge 1,326,615), spin-postgres default -6 and size -33, spring-di default -44 and
+  size -53, size-report 2 smaller / 37 same (-33 raw), rest-controller `Application`
+  2,196,895 -> 2,196,006, `WebMvcApplication` 1,851,380 -> 1,851,310, hello-mvcfn-spring
+  1,811,742 -> 1,810,397, spring-di 3,605,795 -> 3,605,751, its size 1,700,757 -> 1,700,704,
+  component 3,618,153 -> 3,618,109, size component 1,711,987 -> 1,711,934, start-up left
+  2,446,500 -> 2,446,433, mvcfn-spring 1,898,661 -> 1,897,827, spring-proxies 2,126,831 ->
+  2,126,761; all 31 Java examples and all 14 Workers at or under pre-merge `d69c9eeca^`.
+  spring-boot-webmvc Worker (`mvn package`) 5,178,441 -> 5,178,789 / 2,481,133 -> 2,481,244
+  (348 over round 11, 29,039 under pre-merge 5,207,828 / 2,488,538).
+  Rejected: parameterizing immutable globals in `WasmOutliner` (runs share windows differing
+  in `global.get` immediates) grew Shiori by 3,628 B (greedy selection fragments the runs
+  it shared); alpha-renaming without clause-place keeping left Shiori +575 B.
+  Pinned by `JavaLoweringTest#aFewMergedArmsKeepTheirClausePlaces`.
 
 ## Generic types, records and the annotations of members (2026-11-25, l66)
 

@@ -77,6 +77,38 @@ class JavaLoweringTest {
 	}
 
 	@Test
+	void aFewMergedArmsKeepTheirClausePlaces() {
+		// two classes of seventy whose toString() lower alike: too few merges to renumber
+		// the clauses (which would move most tags' clause indices), so every clause keeps
+		// its place and the merged class's tag still stands in its own clause
+		StringBuilder source = new StringBuilder();
+		for (int i = 0; i < 70; i++) {
+			source.append("static class C")
+				.append(i)
+				.append(" { public String toString() { return \"")
+				.append(i == 5 || i == 6 ? "same" : "s" + i)
+				.append("\"; } }\n");
+		}
+		// two more whose synchronized toString()s lower alike but for their temporary's
+		// name
+		for (int i = 70; i < 72; i++) {
+			source.append("static class C")
+				.append(i)
+				.append(" { public synchronized String toString() { return \"sync\"; } }\n");
+		}
+		source.append("Class<?>[] all = {");
+		for (int i = 0; i < 72; i++) {
+			source.append("C").append(i).append(".class,");
+		}
+		source.append("};\nvoid main() { Object o = new C0(); IO.println(o.toString()); IO.println(all.length); }");
+		List<String> forms = lower(source.toString(), "Main.java");
+		assertThat(forms).anyMatch(
+				form -> form.startsWith("(DEFUN |%string| (|%o|) ") && form.contains("(|Main.C5.toString()| |%o|)")
+						&& !form.contains("(|Main.C6.toString()|)") && form.contains("'(|%struct-Main$C6|)")
+						&& form.contains("(|Main.C70.toString()| |%o|)") && !form.contains("(|Main.C71.toString()|)"));
+	}
+
+	@Test
 	void aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms() {
 		// the compile passes recurse once per clause of a cond chain: the function making
 		// an instance by getDeclaredConstructor's constructor is one function a few
@@ -142,7 +174,7 @@ class JavaLoweringTest {
 			// share one clause and one call, so there is no search over them
 			.anyMatch(form -> form.startsWith("(DEFUN |%string| (|%o|) ")
 					&& form.contains("'(|%struct-Main$C1| |%struct-Main$C2| ")
-					&& form.contains("(|Main.C1.toString()| |%o|)") && !form.contains("(|Main.C2.toString()|"))
+					&& form.contains("(|Main.C1.toString()| |%o|)") && !form.contains("(|Main.C2.toString()|)"))
 			.contains("(DEFUN |Main.I%is| (|%o|) (OR (IF (%OBJ-WHICH |%o| '(|%struct-Main$C1| |%struct-Main$C2| "
 					+ "|%struct-Main$C3| |%struct-Main$C4| |%struct-Main$C5|)) T NIL)))")
 			.anyMatch(form -> form.startsWith("(DEFSTRUCT (|Main$C0| ") && form.contains("(:PREDICATE NIL)"));
