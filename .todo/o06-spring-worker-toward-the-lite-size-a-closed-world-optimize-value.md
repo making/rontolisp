@@ -97,7 +97,12 @@ walks keyed by immediates, `.kb/startup-image.md`; the CLI's Worker build, Boot 
 `hello-mvcfn-spring` 1,829,440 / 902,595 -> 1,828,875 / 902,159 (the fold 88.2 -> 66.2 M
 joins), `rest-controller` 2,218,271 / 1,080,863 -> 2,217,440 / 1,080,544 (109.7 -> 64.1 M),
 `mvcfn` 1,918,694 / 940,265 -> 1,917,805 / 940,189 (70.4 -> 69.5 M), `spring-boot-webmvc`
-5,245,570 / 2,514,611 -> 5,239,365 / 2,512,071 (146.8 -> 140.3 M).
+5,245,570 / 2,514,611 -> 5,239,365 / 2,512,071 (146.8 -> 140.3 M). Deployed by `mvn package`
+on integration 984cae761 (with o23's data pack match search): `hello-mvcfn-spring` 1,813,260 /
+892,877 (wrangler 4.176.0: 1,776.50 KiB, gzip 880.93), `rest-controller` 2,199,139 / 1,069,894
+(2,153.34, gzip 1,059.60), `spring-boot-webmvc` 5,194,985 / 2,485,950 (5,079.09, gzip 2,454.44);
+the served corpus's three programs passing there (208 tests), `/` 200 and `/nope` 404 from each
+public address, the Boot Worker's README requests as written.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
@@ -255,11 +260,20 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         through `Method.invoked` of a handed-out `Method` (the class handed out whole where
         `ConcurrentReferenceHashMap$1.execute` widens past what a value keeps) from
         `ObjectFactoryDelegatingInvocationHandler.invoke`'s default arm, whose handler is on
-        every proxy class (`resolveAutowiringValue`'s `newProxyInstance` of `any Class`). Next,
-        measure first: which of the three cuts stops it with the others left (the
-        `HelloMvcfn` constructor's `Constructor` made for `any Class`; `proxy0` of an array of
-        `any Class` arming every proxy class; `Method` whole), each with `.fold.held` and
-        `.fold.why-handed`.
+        every proxy class (`resolveAutowiringValue`'s `newProxyInstance` of `any Class`).
+        **The cut, measured 2026-12-18** (`.kb/startup-image.md`, "Measured, not kept: a Java
+        method never entered with no object"; `nil-receiver.diff` in the artefacts): what
+        walks `main` is `main` walked for `this` nil (the invoker closure handed the `obj` of
+        `Method.invoked` with the flags of every `Method` joined); holding `HelloMvcfn.new()`
+        changes nothing (11,070), the reflective constructions 10,994. A call whose receiver
+        may be nil raising the NPE instead of entering the method: all held 4,902,
+        `OrderComparator.compare` opened 5,668 (stopped), step 2's two 7,811, `%jdk-methods`
+        alone 6,483 -- but the hello world's module at full reach 1,813,260 -> 1,821,038 B:
+        the methods walked only for nil kept whole (1,816,007 with such a body trapped), and
+        calls no run makes 347 -> 70, unexplained. Next: find why those calls are made now
+        (`.fold.stats`, the dead calls' cells of both builds), land the lever with the
+        trapped bodies once no module grows, then re-measure the bound (all 31 open against
+        held) and step 2's rest (`%jdk-methods` alone +1,581: the use numbers).
    - **A path a run skips for a reason the walk does not hold**: a cache hit
      (`AnnotationsScanner.declaredAnnotationCache`), a request attribute set earlier in the
      same request (`ServletRequestPathUtils.hasCachedPath` before `initLookupPath`). These
