@@ -16,6 +16,7 @@ package java.time.format;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Set;
+import rontolisp.internal.ZoneText;
 
 final class ZoneNames {
 
@@ -104,7 +105,7 @@ final class ZoneNames {
     private static String[] written(String id) {
         String[][] table = written;
         if (table == null) {
-            String text = written0();
+            String text = ZoneText.writtenPacked() ? ZoneText.decode(written0()) : written0();
             int split = text.indexOf('\u0003');
             groups = entries(text, 0, split);
             table = entries(text, split + 1, text.length());
@@ -133,7 +134,8 @@ final class ZoneNames {
             return;
         }
         // UTC's name in full is read as Etc/UTC in English
-        String text = "Etc/UTC\u0001N12Coordinated Universal Time\u0002" + read0();
+        String text = "Etc/UTC\u0001N12Coordinated Universal Time\u0002"
+                + (ZoneText.readPacked() ? ZoneText.decode(read0()) : read0());
         int count = 0;
         for (int i = 0; i < text.length(); i++) {
             // a city of the root's is three names

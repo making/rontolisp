@@ -6106,6 +6106,30 @@ what a region needs -- the forms it had before.** Provenance:
   spare the reader: Paris's 102 changes as three `long[]` literals are 38,732 B of wasm (each
   second past an `i31` a boxed literal), so the reader (13.2 KB, most of it array accesses:
   "Numbers") is the cheaper half from the first region on.
+- **A table carried packed** (2026-12-18): a reactor module (`--no-wasi`, whose data segments
+  `WasmDataPack` leaves as written) carries a zone table packed where it saves over 2,048 B
+  (`ZoneTables.pack`, `JavaLowering.zoneTables`): the text's UTF-8 bytes as the LZ4 sequences
+  of `WasmDataPack` (a 256-place chain with a byte lookahead), their bits seven to a char
+  (0 to 127, one byte of the literal; a char of 128 or more takes two), the byte count in
+  three chars ahead; `rontolisp.internal.ZoneText.decode` reads it back, at 1,223 B of wasm
+  plus some 250 B at the calls. `ZoneText.rulesPacked()`/`writtenPacked()`/`readPacked()` are
+  answered questions (`JavaIntrinsics.answered`), so a smaller table stays text and its
+  program has no decoder. All regions (raw): written 53,901 -> 20,434, read 26,831 ->
+  11,605, rules 46,660 -> 29,616, 127,392 -> 61,655. Not packed on any other target:
+  `WasmDataPack` packs the whole image smaller than the table packed first (spring-di
+  Preview 1 grew 6,348 B raw and 4,645 gzip when packed). gzip grows on a Worker (the packed
+  bytes compress little); raw is the target the Todo names. Workers (raw / gzip -9):
+  rest-controller `Application` 2,922,950 / 1,052,055 -> 2,858,746 / 1,063,573;
+  hello-mvcfn-spring 2,411,015 / 873,358 -> 2,346,614 / 886,595; rest-controller
+  `WebMvcApplication` 2,387,663 / 842,994 -> 2,337,748 / 852,187; mvcfn-spring 2,514,643 /
+  910,186 -> 2,450,196 / 923,544; spring-proxies 4,619,974 / 1,130,879 -> 4,570,059 /
+  1,140,852; hello-lite and spring-di's four kinds the same bytes; the 31 Java examples at
+  default and size the same bytes; size-report's 39 rows the same raw everywhere. The
+  display-name parts (`Step.ZoneText.print`/`read`) are reached -- Spring's `HttpHeaders`
+  has `zzz` patterns -- so the names tables are needed, and the dynamic lookups
+  (`ZoneIdEditor.setAsText`'s `ZoneId.of(String)`, `TimeZone.getDefault`,
+  `TimeZoneEditor.setAsText`) are statically reached, so `everyRegion` stays (levers 1a
+  and 1c found no cut).
 - **The rules in the library** (`ZoneChanges`, under `ZoneRules`, which stays the rules of one
   offset): `java.time` asks them in numbers through natives, so `java.time.zone` has no public
   member a JDK lacks. Read off a JDK, in no documentation: a yearly rule counts only past the
