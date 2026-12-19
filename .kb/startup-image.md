@@ -1341,6 +1341,10 @@ budget's unit.
   Java examples at default and size and size-report's 40 rows. Pinned:
   `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`castAway` dropped, failing
   without it: a test of a class the cast's type excludes; `castKept` kept: nil passes a cast).
+  Deployed by `mvn package` on integration 6c23446b2 (the bytes above; wrangler 4.176.0):
+  `hello-mvcfn-spring` 1,735.24 KiB / gzip 869.68, `rest-controller` 2,102.80 / 1,045.92,
+  `spring-boot-webmvc` 4,936.48 / 2,428.67; `/` 200 and `/nope` 404 from each public address,
+  the Boot Worker's README requests as written.
 - **Where a request's JSON type is lost** (measured 2026-12-20 on c350e8240, Spring Boot's
   Worker; `.fold.why`, `.fold.why-handed`). `lookupHandlerMethod` answers the heap's
   `HandlerMethod`s, but they are handed out: with every value of a heap
@@ -1353,8 +1357,10 @@ budget's unit.
   parameter `HandlerMethodArgumentResolverComposite.resolveArgument` and
   `RequestResponseBodyMethodProcessor.resolveArgument` are given, the `ResolvableType` of
   `AbstractJacksonHttpMessageConverter.read`, the class of `TypeFactory._fromClass` and the
-  `JavaType` of `ObjectReader._prefetchRootDeserializer` are what was handed out. A type
-  known there meets three more joins: `HandlerMethodArgumentResolver.resolveArgument(..)%v`
+  `JavaType` of `ObjectReader._prefetchRootDeserializer` are what was handed out (with a
+  cast's arm refined, `invokeHandlerMethod` is given `{nil, any HandlerMethod, handed
+  InvocableHandlerMethod}`, the parameter still what was handed out). A type known there
+  meets three more joins: `HandlerMethodArgumentResolver.resolveArgument(..)%v`
   is walked once per resolver, every caller's parameter; `TypeFactory._fromClass` and the
   deserializer factories once per receiver, every caller's class (the error page's map
   writes values of any class); `SimpleDeserializers._find` (`JavaTimeInitializer`'s

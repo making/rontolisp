@@ -47,7 +47,9 @@ Left (item 1 re-measured 2026-12-20 on integration c350e8240; items 2 and 3 meas
    `TypeFactory._fromClass`'s class and the `JavaType`. `lookupHandlerMethod` answers the
    heap's `HandlerMethod`s; what hands them out is not Jackson's. Done 2026-12-20: a cast's
    arm refined (`.kb/startup-image.md`, "What a cast lets through is nil or its type"),
-   the table above; `invokeHandlerMethod`'s `HandlerMethod` stays what was handed out.
+   the table above, deployed 2026-12-20: `invokeHandlerMethod` is given `{nil, any
+   HandlerMethod, handed InvocableHandlerMethod}` for what was handed out (the class is
+   handed out whole), the resolvers' `MethodParameter` is still what was handed out.
    Left, in order, each link made exact first by a measurement switch (as o06's round 15),
    a lever kept only where no module grows:
    1. The floods handing out the dispatch objects: `ConcurrentHashMap.Walk.<init>` of a
