@@ -152,7 +152,14 @@ are any class upstream, so neither exact uses (`E6E7E8`: the bound 4,819, full r
 hello world +10 B, `rest-controller` +3,109, `mvcfn` -202) nor the readers told their class
 moves a module; what hands them any class is the steps of 1 below. The target on this tree:
 exact uses, the five held, 5,222 functions, 1,243,311 / 656,204 B (`/` 200, `/nope` 404).
-No lever landed.
+No lever landed. Deployed 2026-12-19 by `mvn package` on integration 242263852 (o23's arm
+search since b0fd60832; raw and gzip below the deployed): `hello-mvcfn-spring` 1,774,886 /
+882,128 (wrangler 4.176.0: 1,739.02 KiB, gzip 871.49), `rest-controller` 2,151,107 /
+1,058,890 (2,106.44, gzip 1,047.49), `spring-boot-webmvc` 5,063,853 / 2,462,290 (4,951.03,
+gzip 2,431.63); the served corpus's three programs passing there
+(`FetchSpecE2eTest#javaHttpServer` under `spring`, 183 tests, the 3 native legs skipped: no
+runner stub in the build), `/` 200 and `/nope` 404 from each public address, the Boot
+Worker's README requests as written.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
@@ -197,8 +204,9 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         class -- `%java-class-of-tag`'s table parameter joins `%classes-by-tag` and the table
         `%lambda-class-of` makes, and `gethash` answers nil beside a key's value. Measured
         (X14 of `exp-readers.diff`: a heap table's key answers its value alone while reached
-        code removes none): exact for known instances, the bound 4,785; alone the hello world
-        -44 B (gzip +68, 77.4 M joins), `rest-controller` +48, `mvcfn` +43. Left: the class of
+        code removes none): exact for known instances, the bound with exact uses 4,819 ->
+        4,785; alone at full reach the hello world -44 B (gzip +68, 77.4 M joins),
+        `rest-controller` +48, `mvcfn` +43. Left: the class of
         what was handed out -- the classes of the instances handed out, not any class.
      2. **A shared cache's key** (`process`): the heap cache's `computeIfAbsent`, walked once
         for the cache, joins every caller's annotation type into what `forAnnotationType`'s

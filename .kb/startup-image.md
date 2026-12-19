@@ -1246,7 +1246,8 @@ budget's unit.
     `%lambda-class-of` and `%class-object` of any number. Measured, not kept: a heap table's
     key answering its value alone while reached code removes none (`REMHASH` and `CLRHASH`
     writing nil to the table, or to what every table holds): `getClass()` of a known
-    instance its class object, the bound 4,785; full reach the hello world 1,774,842 /
+    instance its class object, the bound with exact uses 4,819 -> 4,785; alone at full
+    reach the hello world 1,774,842 /
     882,196 (77.4 M joins), `rest-controller` 2,151,155 / 1,058,857 (65.6 M), `mvcfn`
     1,860,844 / 921,863 (77.2 M).
   - Measured, not kept: the heap's class objects kept apart past `OBJECTS` -- all of them, the
