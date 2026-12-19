@@ -184,6 +184,31 @@ there (`FetchSpecE2eTest#javaHttpServer`, 1,280 tests; with the native binary an
 stub 1,486), `/` 200 and `/nope` 404 from each public address, the Boot Worker's README
 requests as written.
 
+**Measured 2026-12-19, round 14** (on 689a812f2, the hello world; measurement builds of
+`exp-r14.diff` of the artefacts; `.kb/startup-image.md`, "The heap's objects of one array as
+its group" .. "What `process` floods through, round 14"). **Landed, the three together**: the
+heap's objects of one array (and what their slots of that class hold) as its group past
+`OBJECTS`, before their class; a table's lookup by an object the start-up numbered exact (its
+identity number, a heap vector's `length`, `rem` of known integers); a structure's constructor
+the run time writes out as a function (`%java-monitor-new`) made where it is called. Apart
+each grows a module (the groups the hello world +413 B; the lookups `rest-controller` +911:
+its arity ladders' ids moved). Together (raw / gzip -9): `hello-mvcfn-spring` 1,774,195 /
+882,034 -> 1,772,691 / 881,246 (65.4 -> 71.2 M joins), `rest-controller` 2,150,696 /
+1,058,809 -> 2,150,659 / 1,057,767, `mvcfn` 1,860,219 / 921,902 -> 1,856,911 / 921,187,
+`spring-boot-webmvc` (`mvn package`) 5,059,043 / 2,462,004 -> 5,053,042 / 2,458,733 (122.6 M
+joins of 200 M), the one-source Workers -226 to -265 B, the rest the same bytes; the first
+request the same CPU. **`make` is stopped** (opened 12,649 -> 5,084 with the five held and
+exact uses; the bound 5,207 -> 5,080), `StaticApplicationContext.new()` no flood; left
+`process` (12,229) and `OrderComparator.compare` with `canLoad` (12,195; alone 5,456 and
+5,243). `process`'s root is no cache: `ResponseStatusExceptionResolver.doResolveException`
+is walked with its exception handed out (what a request throws is anything), so
+`findMergedAnnotation(ex.getClass(), ..)` scans every heap class; and every
+`ConcurrentReferenceHashMap.get` answers what was handed out, its `Segment`s handed out in
+`%java-monitor` through the monitor record's `object` summary (`all`) cell. Not levers (each
+`process` opened): `G2` (a heap vector's elements read at an unknown index as their group:
+12,230), `H1` (a hand-out into a cell no walk read deferred to its first read, an upper
+bound: 12,225), `X14` (12,229).
+
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
 1. **The fold's reach** (re-based 2026-12-19, round 11: `.kb/startup-image.md`, "The bound held
@@ -210,52 +235,49 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      Java Workers, `spring-di`), the served corpus's closed leg answers as before
      (`-Drontolisp.fetch-spec.profiles=spring`, the native binary too), and the first request
      is no slower.
-   - **Left, in the order to take them** (re-based 2026-12-19, round 13:
-     `.kb/startup-image.md`, "What floods through `make`" and "What `process` is handed").
-     Measured with exact uses (`E6E7E8` of `exp-r13.diff`), the five of `five.txt` held
-     (5,207 with the assignment lever) and one step's entries opened (round 12, before the
-     lever: `process` 12,259, `make` 12,665, `OrderComparator.compare` and `canLoad`
-     together 12,223, `StaticApplicationContext.new()` 5,397, no flood). The floods reach one
-     region: the module moves only once all are stopped. **The target** (round 12): 5,222
-     functions, 1,243,311 / 656,204 B (-531,575 / -225,924 against full reach), `/` 200 and
-     `/nope` 404. Exact uses alone move no module; build them as a model of the readers (a
-     `use` of a reader of a known text is one of that text's uses) with a test and land them
-     with the last of these:
-     1. **Commons Logging's discovery** (`make`): the factories table's lookup exact.
-        Measured (`X20` the identity number of a heap object the start-up numbered, a model
-        of `%java-identity-number`, whose table only it writes and only for an object with
-        none; `X21` `length` of a heap simple vector; `X22` integer arithmetic of known
-        integers): the first walk of `find` answers the table's slot and `get` the cached
-        `LogFactoryImpl`, then `Hashtable.put` of `LogFactoryImpl`'s own table, keyed by a
-        name the walk does not know, writes `value` and `next` through `any Hashtable$Slot`
-        (its slots, more than `OBJECTS`, widened to their class), which every heap slot's
-        read reads (`byClass`): `make` opened 12,632. Left: (a) `X20` and `X21` as levers;
-        (b) `rem` alone of the arithmetic -- `X22` whole triples the joins (the bound 8.6 ->
-        26.9 M, `make` opened 161 M: a loop counting known integers walks every round); (c)
-        **the instances a value widens from one container of the heap stand for those
-        alone**, so a write through them reaches them and not every instance of their class
-        -- what every heap map's lookup needs (2 below too). Measure `make` opened with the
-        other four held: the target is the bound (5,087 with the interpreter's answer).
-     2. **What `process` is handed**: its annotation is what was handed out. A heap
-        `ConcurrentReferenceHashMap`'s `get` answers the union of every such map's values:
-        `Segment.doTask`'s `entries` lambda, made for each of the 16 segments a hash the
-        walk does not know picks, is past `PER_SITE` and stands as the form's wild closure,
-        which captures every segment of every map (1 (c) and an exact hash would keep one).
-        With the lookups answered exactly (unsound) `process` still floods: the annotations
-        of the `Method`s a run makes, which no cache holds. Then the shared cache's key: the
-        heap cache's `computeIfAbsent`, walked once for the cache, joins every caller's
-        annotation type into what `forAnnotationType`'s method reference computes for.
+   - **Left, in the order to take them** (re-based 2026-12-19, round 14:
+     `.kb/startup-image.md`, "What `process` floods through, round 14"). Measured with exact
+     uses (`E6E7E8` of `exp-r14.diff`), the five of `five.txt` held and one step's entries
+     opened, with the groups and the lookups (the five held 5,084): `make` 5,084 and
+     `StaticApplicationContext.new()` 5,084 (stopped), `process` 12,230,
+     `OrderComparator.compare` and `canLoad` together 12,195 (alone 5,456 and 5,243); with
+     the constructors too the five held 5,080, `process` 12,229. The floods reach one region: the module moves only once
+     all are stopped. **The target** (round 12): 5,222 functions, 1,243,311 / 656,204 B
+     (-531,575 / -225,924 against full reach), `/` 200 and `/nope` 404. Exact uses alone move
+     no module; build them as a model of the readers (a `use` of a reader of a known text is
+     one of that text's uses) with a test and land them with the last of these:
+     1. **What a request's exception is** (`process`): `ResponseStatusExceptionResolver.
+        doResolveException(.., ex)` is walked with `ex` handed out -- what a request's
+        handler throws is anything --, so `ex.getClass()` is every heap class (the group of
+        2,273) and `findMergedAnnotation(.., ResponseStatus.class)` scans each. Measure where
+        the anything thrown comes from (`.fold.tops`, the `thrown` of the walks under
+        `processHandlerException`) and make what a request throws classes; `getClass()` of
+        those exact with `X14` (4 below).
+     2. **What a heap cache answers** (`process`): every `ConcurrentReferenceHashMap.get`
+        answers what was handed out, of the heap's maps and of those a request makes. Its
+        `Segment`s are handed out in `%java-monitor`, where the monitor record's `object`
+        slot's summary (`all`) cell joins every monitored object with what was handed out
+        (one monitored object is): a summary no walk reads needs no hand-out (`H1` of the
+        artefacts defers it to the first read; landing it needs the direct reads of a
+        cell's value audited, and it did not move `process` alone), or the record's
+        `object` is read by `eq` alone. Then `SoftEntryReference` whole in
+        `getSegmentForHash` of any map, `Segment.doTask`'s `entries` lambda past `PER_SITE`
+        (round 13: a wild closure capturing every segment of every map), and the
+        annotations of the `Method`s a run makes, which no cache holds.
      3. **`%jdk-methods` of any use hands classes out whole** (`OrderComparator.compare` with
         `canLoad`): `%class-method%placed` of a class handed out or any (`valueOf`,
         `shutdown`, `of`, ..) and `Constructor.linedAll` of any class; `LinkedHashSet` whole
         opens the listener-bean chain (`supportsEvent` -> `getType(String)` -> SpEL ->
-        `createBean`) again. Not re-measured in round 13.
+        `createBean`) again. Not re-measured since round 12.
      4. **The class of a value**: `getClass()` of a known instance exact with `X14` (a heap
         table's key answers its value alone while reached code removes none; alone at full
-        reach the hello world -44 B, `rest-controller` +48, `mvcfn` +43): with the last. The
-        class of what was handed out is no lever (round 13).
+        reach the hello world -44 B, `rest-controller` +48, `mvcfn` +43; the bound with
+        round 14's levers 5,080 -> 5,046): with the last. The class of what was handed out
+        is no lever (round 13).
      Measured, not kept: the heap's class objects kept apart past `OBJECTS` (X9: all, the
-     bound past the fold's budget; up to 128, `process` 7,417 at 97.4 M joins).
+     bound past the fold's budget; up to 128, `process` 7,417 at 97.4 M joins); a heap
+     vector's elements read at an index the walk does not know as their group (`G2`,
+     `process` 12,230); `H1` alone (`process` 12,225).
    - **What each half was worth by the old base** (measured 2026-12-17 against the 31 held,
      before the bound was re-based; raw / gzip -9 and functions reached):
 

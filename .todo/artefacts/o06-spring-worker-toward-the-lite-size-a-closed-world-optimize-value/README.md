@@ -71,3 +71,13 @@ text the walk knows (`jdkAll` / `linedAll`; `jdkNamed` by the names asked; by it
 line), `D1` each call of `%jdk-methods` for an unknown use printed with the closure's maker.
 Measured and not built (`.kb/startup-image.md`, "The use numbers of `%jdk-methods` read
 exactly").
+
+`exp-r14.diff` (against 689a812f2, 2026-12-19): `exp-r13.diff`'s switches on that tree (but
+`X19`, landed in round 13) and round 14's: `G1` the heap's groups, `X23` `rem` of known
+integers, `M1` a structure's constructor written out as a function made where it is called
+(the three landed with `X20` and `X21`, unswitched); `G2` a heap vector's elements read at an
+index the walk does not know as their group whatever their count; `H1` a hand-out of a join
+into a cell no walk read yet deferred to its first read (the direct reads of a cell's value
+not flushed: an upper bound, unsound). Its builds differ from the landed code by a few bytes
+where nothing is switched (a diagnostic's `describe` runs eagerly and numbers elements):
+compare its builds with its own.
