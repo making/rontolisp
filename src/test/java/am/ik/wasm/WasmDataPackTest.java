@@ -59,6 +59,12 @@ class WasmDataPackTest {
 		assertThat(segments.get(1)).isEqualTo("passive tail");
 		assertThat(segments.get(2)).isEqualTo("active FAR");
 		assertThat(segments.get(3)).startsWith("passive ");
+		if (mode.equals("lz4")) {
+			// The text a test looks for in a packed module (UnpackedData): a run no
+			// literal of the stream holds.
+			assertThat(new String(UnpackedData.of(packed), StandardCharsets.ISO_8859_1))
+				.contains("(defun f (x) (* x 2)) ".repeat(1000));
+		}
 		// What a function reads once the start function ran: the same hash of the span.
 		assertThat(invoke(packed)).isEqualTo(invoke(module)).isNotEmpty();
 		// Less to gain than the decoder costs: the module as it was.
