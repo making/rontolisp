@@ -629,6 +629,27 @@ budget's unit.
   each, in turn). Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
   (`charred` dropped, `charKept` kept: a string the run makes is no text; `keyed` dropped
   by the keying), each failing without its lever.
+  **And the readers of a class's place** (kept 2026-12-19): `%java-text-placed` and
+  `%java-text-sparse`, which a table over the class objects reads a class's arm or object off
+  (`JavaLowering.textual`, `dispatched`; the place `(ash kind -8)`, which the walk folds).
+  Without them a known class took every arm of `%class-annotations%placed`,
+  `%class-generic%placed` and `%class-annotated%placed` and every object of
+  `%class-enclosing%placed` and `%array-type%placed`: `Class.getDeclaredAnnotations()` of
+  any class answered the annotations of every class. `%class-modifiers%placed` answers
+  `(- number 1)`, which stays a number. Measured on 65103fedb (`SOURCE_DATE_EPOCH` set; raw
+  / gzip -9, the fold's joins; the CLI's Worker build, Boot by `mvn package`):
+
+  | module | before | after |
+  | --- | --- | --- |
+  | `hello-mvcfn-spring` | 1,772,691 / 881,246, 71.2 M | 1,771,951 / 880,982, 79.5 M |
+  | `rest-controller` | 2,150,659 / 1,057,767, 61.7 M | 2,149,592 / 1,057,530, 70.9 M |
+  | `mvcfn` | 1,856,911 / 921,187, 55.1 M | 1,856,585 / 921,078, 61.8 M |
+  | `spring-boot-webmvc` | 5,053,042 / 2,458,733, 122.6 M | 5,052,923 / 2,458,689, 114.4 M |
+
+  The other Java Workers and `spring-di` the same bytes. The bound (`five.txt` held, exact
+  uses) 5,080 -> 5,038 functions, `process` opened 12,229 -> 12,223 (63.9 -> 51.0 M joins).
+  Pinned there too: `enclosed` dropped, `enclosedKept` kept (a known class's enclosing
+  class), failing without it.
 - **An element read is what its container holds** (2026-12-12). The cell of a container the
   walk cannot name (`writtenSomewhere`) is joined into every element read, and it held "handed
   out", so every read did. A write to what is no container (an element of what is no array, a
@@ -1407,6 +1428,36 @@ budget's unit.
   joins 63.9 -> 54.0 M); a hand-out of a join into a cell no walk read yet deferred to its
   first read (`H1`, an upper bound: the cells read by no `read` not audited) 12,225; `X14`
   12,229 (the bound 5,046).
+- **What `process` floods through, round 15** (65103fedb, the hello world, exact uses, the
+  other four of `five.txt` held: `process` opened 12,229, the four held 5,080; measurement
+  builds of `exp-r15.diff` of the o06 artefacts). `process` is entered through
+  `ResponseStatusExceptionResolver.doResolveException` alone: held as well, 4,541. Each link
+  below was found with the ones before it made exact by a measurement switch, `process`
+  still flooding:
+  1. **The exception** (`X30`, unsound: `ex` taken as any `NoHandlerFoundException`, what
+     `/nope` throws): 12,229. Without it `ex` is the 55-57 exception classes thrown
+     anywhere in the bound (`THROWN` raised to 1,000 with the `ambient` left out: 55, the
+     bound 5,075) and handed out once the flood starts: what is thrown anywhere passes
+     `ELEMENTS` (128 classes) during the flood. `ambient` is anything: the `:report`
+     closure of `%java-throwable`, handed to the unknown `:report`, is walked as called
+     with anything and calls every describer.
+  2. **Its class** (`X14`): `getClass()` of the known exception the group of the heap's
+     class objects; with it the class (12,229).
+  3. **The cache** (`X15`, unsound: a heap map's lookup of heap arguments answered by the
+     start-up's interpreter): `declaredAnnotationCache.get` of that class answered every
+     cached annotation array; with it nil (12,204).
+  4. **The class's annotations**: `Class.getDeclaredAnnotations()` of any known class
+     answered those of every class, its arm of `%class-annotations%placed` read off a text
+     the walk did not evaluate. Landed: the readers of a class's place (above). With 1-4
+     12,201; with it alone 12,223.
+  5. **The scanner's recursion**: `AnnotationsScanner.processClassHierarchy(context, ..,
+     source, ..)` is a static method walked once per `context`, its first argument, which
+     each class of the hierarchy shares: `source` joins every class scanned and what was
+     handed out, so `process` is handed the annotations of what was handed out. Next: a
+     static method's walks keyed by an argument a test of the body decides by
+     (`hasPlainJavaAnnotationsOnly(source)`), or that recursion's classes apart.
+  With the readers of a class's place, `OrderComparator.compare` and `canLoad` opened
+  together 12,196, alone 5,454 and 5,094 (round 14: 12,195, 5,456 and 5,243).
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).

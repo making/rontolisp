@@ -7145,7 +7145,8 @@ final class StartupFold {
 	 * nothing it is handed.
 	 */
 	private static final Set<String> CONSTANT_READERS = Set.of("RONTOLISP::%JAVA-TEXT-LINE",
-			"RONTOLISP::%JAVA-LINE-FIELD", "RONTOLISP::%JAVA-LINE-NUMBER", "RONTOLISP::%JAVA-TEXT-NUMBER");
+			"RONTOLISP::%JAVA-LINE-FIELD", "RONTOLISP::%JAVA-LINE-NUMBER", "RONTOLISP::%JAVA-TEXT-NUMBER",
+			"RONTOLISP::%JAVA-TEXT-PLACED", "RONTOLISP::%JAVA-TEXT-SPARSE");
 
 	/** The built-ins of the same kind, of what the walk knows as data. */
 	private static final Set<String> CONSTANT_BUILTINS = Set.of("CHAR", "SCHAR", "CHAR-CODE", "%STRING-CODE", "LENGTH");

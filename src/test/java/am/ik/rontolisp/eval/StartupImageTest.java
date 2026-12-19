@@ -399,6 +399,14 @@ class StartupImageTest {
 			        return "keyed";
 			    }
 
+			    static String enclosed() {
+			        return "enclosed";
+			    }
+
+			    static String enclosedKept() {
+			        return "enclosedKept";
+			    }
+
 			    static final class Unthrown extends RuntimeException {
 			    }
 
@@ -716,6 +724,12 @@ class StartupImageTest {
 			                out.append(keyed());
 			            }
 			            out.append(kindOf(OPEN, 0));
+			            if (K3.class.getEnclosingClass() == null) {
+			                out.append(enclosed());
+			            }
+			            if (K3.class.getEnclosingClass() != null) {
+			                out.append(enclosedKept());
+			            }
 			            late = "set";
 			            // lambdas made
 			            if (length > 6) {
@@ -925,7 +939,11 @@ class StartupImageTest {
 		// vector the run makes and of the request's length lead to is kept. A structure's
 		// constructor the run time writes out as a function makes its instance where it
 		// is called, each slot what it is given: no thread waits to enter the monitor a
-		// synchronized region leaves, so what would let one in is a trap
+		// synchronized region leaves, so what would let one in is a trap. A class's place
+		// among those a table over the class objects reads off a text is the text's where
+		// the program is compiled: what the test of a known class's enclosing class no
+		// run
+		// passes leads to is dropped, what the other leads to is kept
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -942,6 +960,7 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.numberedKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.sizedKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.remKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.enclosedKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.mixed(String)|") && form.contains("|Heap.xoredKept()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.xored()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.main(String[])|"))
@@ -966,6 +985,7 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.numbered()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.sized()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.remmed()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.enclosed()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-MONITOR-EXIT ")
 					&& form.contains("RONTOLISP::%JAVA-CARRIER-HOLDS") && !form.contains("%JAVA-MONITOR-LET-IN"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.K17.toString()|"))

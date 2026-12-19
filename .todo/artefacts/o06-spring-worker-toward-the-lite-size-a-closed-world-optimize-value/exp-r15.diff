@@ -1,0 +1,431 @@
+--- a/src/main/java/am/ik/rontolisp/eval/StartupFold.java	2026-12-19 14:53:26.107218969 +0000
++++ b/src/main/java/am/ik/rontolisp/eval/StartupFold.java	2026-12-19 15:06:57.152105381 +0000
+@@ -81,6 +81,8 @@
+  */
+ final class StartupFold {
+ 
++	static final String EXP = System.getProperty("rontolisp.startup-image.fold.exp", "");
++
+ 	private static final String STRUCT_PREFIX = "%struct-";
+ 
+ 	/** The instances a value keeps before those of one class are widened to it. */
+@@ -3508,6 +3510,12 @@
+ 			}
+ 			walk(item);
+ 		}
++		if (EXP.contains("X15")) {
++			System.err.println("X15 hits=" + this.x15hits + " misses=" + this.x15misses);
++		}
++		if (EXP.contains("A1")) {
++			System.err.println("A1 ambient=" + describe(this.ambient.value) + " thrownAnywhere=" + describe(this.thrownAnywhere.value));
++		}
+ 		if (!this.abandoned) {
+ 			// a closure of the heap no walk called: its body is none a run reaches --
+ 			// whatever the last walk was of
+@@ -3714,7 +3722,11 @@
+ 		Code code = item.code;
+ 		if (code instanceof Root root) {
+ 			walkAll(root.form, null);
++			boolean wasTop = this.ambient.value != null && this.ambient.value.top;
+ 			write(this.ambient, thrownKept(this.raised));
++			if (EXP.contains("T1") && !wasTop && this.ambient.value != null && this.ambient.value.top) {
++				System.err.println("T1 ambient top from root " + abbreviated(root.form) + " raised=" + describe(this.raised));
++			}
+ 			item.walking = false;
+ 			return;
+ 		}
+@@ -3822,7 +3834,7 @@
+ 	 * How many classes of exception a walk is known to end with; past it, any thrown
+ 	 * anywhere.
+ 	 */
+-	private static final int THROWN = 4;
++	private static final int THROWN = Integer.getInteger("rontolisp.startup-image.fold.exp-thrown", 4);
+ 
+ 	private static Value thrownKept(Value thrown) {
+ 		return thrown.top || thrown.els.length <= THROWN ? thrown : Value.TOP;
+@@ -4109,7 +4121,14 @@
+ 		return cell != null ? read(cell) : this.globalNames.contains(name) ? Value.TOP : Value.ESCAPED;
+ 	}
+ 
++	private int t3;
++
+ 	private void raise(Value thrown) {
++		if (EXP.contains("T3") && thrown.top && this.t3 < 3 && this.current != null && this.current.code instanceof Root root) {
++			this.t3++;
++			System.err.println("T3 raise anything in root " + abbreviated(root.form) + " thrown=" + describe(thrown));
++			new Throwable().printStackTrace();
++		}
+ 		this.raised = join(this.raised, thrown);
+ 	}
+ 
+@@ -5241,7 +5260,7 @@
+ 		// where no clause runs, what follows sees the scope the protected form leaves
+ 		Scope protectedAfter = isBranch(protectedForm.car()) ? this.after : null;
+ 		boolean clauseRuns = false;
+-		Value left = join(this.raised, read(this.ambient));
++		Value left = EXP.contains("A2") ? this.raised : join(this.raised, read(this.ambient));
+ 		this.raised = outer;
+ 		for (LispVal item = protectedForm.cdr(); item instanceof LispCons c; item = c.cdr()) {
+ 			if (!(c.car() instanceof LispCons clause) || !(clause.cdr() instanceof LispCons vars)) {
+@@ -5397,7 +5416,14 @@
+ 	private void throwJava(Value object, Value describe) {
+ 		Value thrown = classesOf(notNil(object));
+ 		raise(thrown);
++		boolean wasTop = this.thrownAnywhere.value != null && this.thrownAnywhere.value.top;
++		int before = this.thrownAnywhere.value == null ? 0 : this.thrownAnywhere.value.els.length;
+ 		write(this.thrownAnywhere, thrown);
++		if (EXP.contains("T1") && !wasTop && this.thrownAnywhere.value != null && this.thrownAnywhere.value.top) {
++			System.err.println("T1 thrownAnywhere " + describe(this.thrownAnywhere.value) + " (" + before + " before) from "
++					+ nameOf(this.current.code) + " key=" + (this.current.key == null ? "any" : describe(this.current.key))
++					+ " object=" + describe(object) + " thrown=" + describe(thrown));
++		}
+ 		write(this.describers, describe);
+ 		if (!describe.isBottom()) {
+ 			Value outer = this.raised;
+@@ -5564,6 +5590,12 @@
+ 			if (blocked(args)) {
+ 				return Value.BOTTOM;
+ 			}
++			if (X14 && ("REMHASH".equals(op) && args.size() == 2 || "CLRHASH".equals(op) && args.size() == 1)) {
++				removesKeys(args.get(args.size() - 1));
++				if ("CLRHASH".equals(op)) {
++					return args.get(0);
++				}
++			}
+ 			if (BOOLEAN_RESULTS.contains(op)) {
+ 				return "EQUAL".equals(op) && args.size() == 2 ? equal(args.get(0), args.get(1)) : BOOL;
+ 			}
+@@ -7063,10 +7095,84 @@
+ 				answer = numbered;
+ 			}
+ 		}
++		if (EXP.contains("X15") && site != null && !answer.isBottom() && oracleLookup(defun.name)) {
++			Value oracle = oracleCall(defun.name, args);
++			if (oracle != null) {
++				this.x15hits++;
++				if (EXP.contains("X16") && this.x15hits < 60) {
++					StringBuilder b = new StringBuilder("X16 hit " + defun.name + " in " + nameOf(this.current.code));
++					for (Value a : args) {
++						b.append(" | ").append(describe(a));
++					}
++					b.append(" => ").append(describe(oracle));
++					System.err.println(b.length() > 900 ? b.substring(0, 900) : b);
++				}
++				answer = oracle;
++			}
++			else {
++				this.x15misses++;
++			}
++		}
+ 		// what the vector holds at the place of this call, whichever walk is of it
+ 		return filling ? filledAt(args.get(0), answer) : answer;
+ 	}
+ 
++	int x15hits;
++
++	int x15misses;
++
++	private static boolean oracleLookup(String name) {
++		return (name.contains("Map") || name.contains("Hashtable") || name.contains("Properties"))
++				&& (name.endsWith(".get(Object)") || name.endsWith(".get(Object)%v")
++						|| name.endsWith(".getOrDefault(Object,Object)") || name.endsWith(".getOrDefault(Object,Object)%v")
++						|| name.endsWith(".containsKey(Object)") || name.endsWith(".containsKey(Object)%v"));
++	}
++
++	/** X15: a lookup of known heap objects answered by the start-up's interpreter (unsound). */
++	private @Nullable Value oracleCall(String name, List<Value> args) {
++		if (this.evaluator == null) {
++			return null;
++		}
++		int combinations = 1;
++		for (Value arg : args) {
++			if (arg.top || arg.els.length == 0) {
++				return null;
++			}
++			for (El el : arg.els) {
++				if (!(el instanceof Imm) && !(el instanceof Ref)) {
++					return null;
++				}
++			}
++			combinations *= arg.els.length;
++			if (combinations > 16) {
++				return null;
++			}
++		}
++		Value result = Value.BOTTOM;
++		int[] at = new int[args.size()];
++		while (true) {
++			List<LispVal> values = new ArrayList<>(args.size());
++			for (int i = 0; i < at.length; i++) {
++				El el = args.get(i).els[at[i]];
++				values.add(el instanceof Imm imm ? imm.value : ((Ref) el).object);
++			}
++			LispVal made = this.evaluator.call(name, values);
++			if (made == null) {
++				return null;
++			}
++			result = join(result, valueOf(made));
++			int i = 0;
++			while (i < at.length && ++at[i] == args.get(i).els.length) {
++				at[i] = 0;
++				i++;
++			}
++			if (i == at.length) {
++				break;
++			}
++		}
++		return result;
++	}
++
+ 	private static final String IDENTITY_NUMBER = "RONTOLISP::%JAVA-IDENTITY-NUMBER";
+ 
+ 	/** The run time's table of the identity numbers given, an {@code eq} table. */
+@@ -7301,10 +7407,179 @@
+ 		return result;
+ 	}
+ 
+-	private Value called(Defun defun, List<Value> args, @Nullable LispCons site, boolean discarded) {
++	private static final Set<String> X11 = Set.of(System.getProperty("rontolisp.startup-image.fold.exp-callers", "").split(";"));
++
++	private final HashMap<String, Integer> x11Counts = new HashMap<>();
++
++	private int t4;
++
++	private int t5;
++
++	private final Set<String> t5seen = new HashSet<>();
++
++	private static final String T5_PREFIX = System.getProperty("rontolisp.startup-image.fold.exp-t5-prefix",
++			"org.springframework.core.annotation.");
++
++	private final Set<String> t4seen = new HashSet<>();
++
++	private static final Map<String, Integer> USE_TEXTS = Map.of(
++			"java.lang.reflect.Method.jdkAll(Class,String,Object[],String,int,int)", 1,
++			"java.lang.reflect.Method.linedAll(Class,String,Object[],String,int,int)", 1,
++			"java.lang.reflect.Constructor.jdkAll(Class,String,Object[],String,int)", 0,
++			"java.lang.reflect.Constructor.linedAll(Class,String,Object[],String,int)", 0);
++
++	private Value called(Defun defun, List<Value> argsIn, @Nullable LispCons site, boolean discarded) {
++		List<Value> args = argsIn;
++		if (X11.contains(defun.name) && !args.isEmpty()) {
++			Value first = args.get(0);
++			boolean wide = first.top;
++			for (El el : first.els) {
++				wide |= el instanceof AnyOf || el == OTHER_EL || el instanceof Group;
++			}
++			if (wide || EXP.contains("C1")) {
++				int n = this.x11Counts.merge(defun.name, 1, Integer::sum);
++				if (n <= Integer.getInteger("rontolisp.startup-image.fold.exp-callers-max", 40)) {
++					Item cur = this.current;
++					StringBuilder b = new StringBuilder("X11 " + defun.name + " arg0=" + describe(first) + " from " + nameOf(cur.code) + " key="
++							+ (cur.key == null ? "null" : cur.key instanceof El e ? describe(e) : cur.key.getClass().getSimpleName()));
++					for (int i = 0; i < cur.params.length && i < 4; i++) {
++						b.append(" p").append(i).append('=').append(describe(cur.params[i].value));
++					}
++					for (int i = 1; i < args.size() && i < 5; i++) {
++						b.append(" a").append(i).append('=').append(describe(args.get(i)));
++					}
++					System.err.println(b);
++				}
++			}
++		}
++		if (EXP.contains("T5") && this.t5 < Integer.getInteger("rontolisp.startup-image.fold.exp-t5", 200)
++				&& defun.name.startsWith(T5_PREFIX)) {
++			int wide = -1;
++			for (int i = 0; i < args.size() && wide < 0; i++) {
++				if (args.get(i).top) {
++					wide = i;
++				}
++			}
++			if (wide >= 0 && this.t5seen.add(defun.name)) {
++				this.t5++;
++				Item cur = this.current;
++				System.err.println("T5 " + this.t5 + " " + defun.name + " arg" + wide + "=" + describe(args.get(wide)) + " <- "
++						+ nameOf(cur.code) + " for "
++						+ (cur.key == null ? "any" : cur.key instanceof El e ? describe(e) : cur.key.getClass().getSimpleName()));
++			}
++		}
++		if (EXP.contains("T4") && !args.isEmpty() && this.t4 < Integer.getInteger("rontolisp.startup-image.fold.exp-t4", 120)) {
++			boolean group = false;
++			for (El el : args.get(0).els) {
++				group |= el instanceof Group g && g.struct.name.equals("java.lang.Class");
++			}
++			if (group && this.t4seen.add(defun.name)) {
++				this.t4++;
++				Item cur = this.current;
++				System.err.println("T4 " + this.t4 + " " + defun.name + " <- " + nameOf(cur.code) + " for "
++						+ (cur.key == null ? "any" : cur.key instanceof El e ? describe(e) : cur.key.getClass().getSimpleName()));
++			}
++		}
+ 		if (HELD.contains(defun.name)) {
+ 			return Value.BOTTOM;
+ 		}
++		if (EXP.contains("X30") && args.size() == 5 && defun.name.startsWith(
++				"org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver.doResolveException(")) {
++			Struct nhf = this.structs.get(System.getProperty("rontolisp.startup-image.fold.exp-x30",
++					"org.springframework.web.servlet.NoHandlerFoundException"));
++			if (nhf != null) {
++				List<Value> changed = new ArrayList<>(args);
++				changed.set(4, Value.of(anyOf(nhf)));
++				args = changed;
++			}
++		}
++		if (EXP.contains("E6") && defun.name.equals("java.lang.reflect.AccessibleObject.use(String)")
++				&& this.current.code instanceof Defun walking && USE_TEXTS.containsKey(walking.name)
++				&& this.current.params.length > 1) {
++			El only = this.current.params[1].value.only();
++			if (only instanceof Imm imm && imm.value instanceof am.ik.rontolisp.LispString text) {
++				int at = USE_TEXTS.get(walking.name);
++				String value = text.value();
++				Value uses = Value.BOTTOM;
++				for (String entry : value.isEmpty() ? new String[0] : value.split(";")) {
++					String[] words = entry.split(" ");
++					String flags = at < words.length ? words[at] : "";
++					int u = flags.indexOf('u');
++					uses = join(uses, integer(u < 0 ? -1 : Long.parseLong(flags.substring(u + 1))));
++				}
++				reach(defun);
++				return uses.isBottom() ? integer(-1) : uses;
++			}
++		}
++		if (EXP.contains("E7") && defun.name.equals("java.lang.reflect.AccessibleObject.use(String)")
++				&& this.current.code instanceof Defun walking
++				&& walking.name.equals("java.lang.reflect.Method.jdkNamed(Class,String,String,Object[])")
++				&& this.current.params.length > 2) {
++			Value names = this.current.params[1].value;
++			El only = this.current.params[2].value.only();
++			boolean texts = !names.top && names.els.length > 0;
++			java.util.Set<String> asked = new java.util.HashSet<>();
++			for (El el : names.els) {
++				if (el instanceof Imm imm && imm.value instanceof am.ik.rontolisp.LispString name) {
++					asked.add(name.value());
++				}
++				else {
++					texts = false;
++				}
++			}
++			El declaring = this.current.params[0].value.only();
++			El typesEl = this.current.params.length > 3 ? this.current.params[3].value.only() : null;
++			if (EXP.contains("E8") && only instanceof Imm imm8 && imm8.value instanceof am.ik.rontolisp.LispString text8
++					&& declaring instanceof Ref ref8 && typesEl instanceof Ref types8
++					&& types8.object instanceof am.ik.rontolisp.LispArray array8) {
++				int place = -1;
++				LispVal[] data8 = array8.data();
++				for (int i = 0; i < data8.length; i++) {
++					if (data8[i] == ref8.object) {
++						place = i;
++						break;
++					}
++				}
++				String[] lines = text8.value().split("\n", -1);
++				if (place >= 0 && place < lines.length) {
++					String line = lines[place];
++					Value uses = Value.BOTTOM;
++					int bar = line.indexOf('|');
++					String members = bar < 0 ? "" : line.substring(bar + 1);
++					for (String entry : members.isEmpty() ? new String[0] : members.split(";")) {
++						String[] words = entry.split(" ");
++						if ((!texts || asked.contains(words[0])) && words.length > 1) {
++							String flags = words[1];
++							int u = flags.indexOf('u');
++							uses = join(uses, integer(u < 0 ? -1 : Long.parseLong(flags.substring(u + 1))));
++						}
++					}
++					reach(defun);
++					return uses.isBottom() ? integer(-1) : uses;
++				}
++			}
++			if (texts && only instanceof Imm imm && imm.value instanceof am.ik.rontolisp.LispString text) {
++				Value uses = Value.BOTTOM;
++				for (String line : text.value().split("\n")) {
++					int bar = line.indexOf('|');
++					String members = bar < 0 ? "" : line.substring(bar + 1);
++					for (String entry : members.isEmpty() ? new String[0] : members.split(";")) {
++						String[] words = entry.split(" ");
++						if (asked.contains(words[0]) && words.length > 1) {
++							String flags = words[1];
++							int u = flags.indexOf('u');
++							uses = join(uses, integer(u < 0 ? -1 : Long.parseLong(flags.substring(u + 1))));
++						}
++					}
++				}
++				reach(defun);
++				return uses.isBottom() ? integer(-1) : uses;
++			}
++		}
++		return called0(defun, args, site, discarded);
++	}
++
++	private Value called0(Defun defun, List<Value> args, @Nullable LispCons site, boolean discarded) {
+ 		reach(defun);
+ 		if (defun.typeTest) {
+ 			return args.isEmpty() ? Value.TOP
+@@ -8868,6 +9143,27 @@
+ 		return known.containsKey("") ? null : known;
+ 	}
+ 
++	private static final boolean X14 = EXP.contains("X14");
++
++	/** A REMHASH or CLRHASH of a table: a key read may be absent from then on. */
++	private void removesKeys(Value table) {
++		if (table.top) {
++			write(this.writtenSomewhere, NIL);
++			return;
++		}
++		for (El el : table.els) {
++			if (el instanceof Ref ref && ref.object instanceof LispHashTable) {
++				write(written(ref), NIL);
++			}
++			else if (el instanceof Made made) {
++				stored(made, 0, NIL);
++			}
++			else if (el != NIL_EL) {
++				write(this.writtenSomewhere, NIL);
++			}
++		}
++	}
++
+ 	private Value gethash(Value key, Value table) {
+ 		if (table.isBottom() || key.isBottom()) {
+ 			return Value.BOTTOM;
+@@ -8875,10 +9171,13 @@
+ 		if (table.top) {
+ 			return table.handed ? Value.ESCAPED : table;
+ 		}
+-		Value result = join(read(this.writtenSomewhere), NIL);
++		Value result = X14 ? read(this.writtenSomewhere) : join(read(this.writtenSomewhere), NIL);
+ 		for (El el : table.els) {
+ 			if (el instanceof Made made) {
+ 				result = join(result, partOf(made, 0));
++				if (X14) {
++					result = join(result, NIL);
++				}
+ 			}
+ 			else if (el instanceof Ref ref && ref.object instanceof LispHashTable frozen) {
+ 				Value written = read(written(ref));
+@@ -8893,15 +9192,24 @@
+ 						if (held != null) {
+ 							result = join(result, valueOf(held));
+ 						}
++						else if (X14) {
++							result = join(result, NIL);
++						}
+ 					}
+ 				}
+ 				else {
+ 					result = join(result, join(frozen(ref), written));
++					if (X14) {
++						result = join(result, NIL);
++					}
+ 				}
+ 			}
+ 			else if (el == OTHER_EL) {
+ 				// a table that holds no object of the program
+ 				result = join(result, OTHER);
++				if (X14) {
++					result = join(result, NIL);
++				}
+ 			}
+ 			// anything else is no table: GETHASH signals, nothing is answered
+ 		}

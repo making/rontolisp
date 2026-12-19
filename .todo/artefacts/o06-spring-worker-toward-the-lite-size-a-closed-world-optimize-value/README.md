@@ -81,3 +81,20 @@ into a cell no walk read yet deferred to its first read (the direct reads of a c
 not flushed: an upper bound, unsound). Its builds differ from the landed code by a few bytes
 where nothing is switched (a diagnostic's `describe` runs eagerly and numbers elements):
 compare its builds with its own.
+
+`exp-r15.diff` (against the code of round 15's lever, 2026-12-19): under
+`-Drontolisp.startup-image.fold.exp=` (letters combined) `E6`/`E7`/`E8` as before; `X11`
+(`.exp-callers=NAME;NAME`, `.exp-callers-max=N`) each call of NAME whose first argument is
+wide (anything, a class, other, a group), `C1` with it every call; `A1` the `ambient`
+exceptions and every exception thrown anywhere printed at the end, `A2` the `ambient` left
+out of every `handler-case` (unsound); `T1` where those two become anything or handed out,
+`T3` the Java stack of the first raise of anything in a root; `.exp-thrown=N` the walk's
+`THROWN`; `T4` the first call of each function whose first argument holds the group of the
+heap's class objects, with its caller (`.exp-t4=N`); `T5` the first call of each function
+of a package (`.exp-t5-prefix=`, `org.springframework.core.annotation.` by default) one of
+whose arguments is anything or handed out; `X30` (unsound) the exception
+`ResponseStatusExceptionResolver.doResolveException` is handed taken as any
+`NoHandlerFoundException` (`.exp-x30=STRUCT`); `X14` as before; `X15` (unsound) a map's
+`get`, `getOrDefault` or `containsKey` of heap arguments answered by the start-up's
+interpreter, `X16` its answers printed. Measured and not kept but the readers of a class's
+place, which landed (`.kb/startup-image.md`, "What `process` floods through, round 15").
