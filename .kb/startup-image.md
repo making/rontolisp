@@ -504,7 +504,11 @@ Worker 5,063,853 -> 5,060,479 B (2,462,290 -> 2,461,661 gzip -9); `GET /` 3,226 
 and 502,997 B of body -> 3,218 and 492,961 (`%class-annotations%placed` 4,718 and its `%2`
 4,517, the dispatch alone, no arm of a class the request did not ask), `/hello/Spring`
 449 and 53,515 -> 451 and 53,313, `/greeting/Spring` 1,121 and 97,131 -> 1,121 and 97,186;
-`rest-controller` Application and the other nine Workers and spring-di byte-identical.
+`rest-controller` Application and spring-di's four Workers and hello-mvcfn-spring, mvcfn-spring
+and spring-proxies byte-identical; the 31 Java examples at default and size byte-identical,
+and size-report's 39 rows: 37 the same, its two full tiny-routes Workers apart 5 and 12 B
+across runs and the same bytes (1,150,214 / 447,917 and 1,162,087 / 453,162) rebuilt with
+each jar.
 **Traps of the measure**: node loads its fetch classes at the first
 `Request`, 35-45 ms inside whatever is timed first (`rest-controller` 184-192 ms with a
 `Request` made before the timing, 221-241 without); and what a servlet's initialization

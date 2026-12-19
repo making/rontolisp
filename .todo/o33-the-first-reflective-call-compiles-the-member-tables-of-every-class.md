@@ -20,6 +20,26 @@ Filed 2026-12-13 from o29 (the first request of a Spring Boot Worker); rewritten
   2,470,740 -> 5,102,488 / 2,476,464 (gzip grows: the texts' digits); its `GET /` compiles
   527,313 B of body against 673,306, `rest-controller`'s 353,411 against 372,122 (its tables
   29,456 B -> 9,705 with the arms it asked); no module of the Java examples larger.
+- 2026-12-19 (2nd): a sparse-text table of more than 256 bodies (`segmented` cuts its
+  `cond` under the `%arm` `let` into 256-clause functions), and a method's defaults grouped
+  by class at 64 annotation classes or more (`methodDefaultFunction`, `armFunctions` makes
+  the arm a function of `%n`). Spring Boot Worker 5,063,853 / 2,462,290 (base) ->
+  5,060,479 / 2,461,661; `GET /` 3,226 functions and 502,997 B of body -> 3,218 and
+  492,961 (`%class-annotations%placed` and `%2`, 4,718 and 4,517, the dispatch alone),
+  `/hello/Spring` 449 and 53,515 -> 451 and 53,313, `/greeting/Spring` 1,121 and 97,131 ->
+  1,121 and 97,186; `rest-controller` Application, the other nine Workers (spring-di's
+  four too), the 31 Java examples at default and size identical; size-report 37 of 39
+  identical, its two full tiny-routes Workers differing 5 and 12 B across runs and the same
+  bytes rebuilt with each jar.
+  Plan 1 done: `%class-annotations%placed`'s 511 arms are a 3,417-character sparse text and
+  a dispatch over its number in two 256-clause functions.
+  Plan 2 partly, by measurement: grouping grew rest-controller `Application` (32 classes,
+  111 elements) +2,439 B raw (+1,139 with its arms kept inline) for 1,142 B less body, so
+  it is done only at `TEXT_TABLE` (64) classes; the Worker's 115 classes use it. Below 64
+  the arms keep the old test of kind and name.
+  Plan 3 measured: `ARM_FUNCTION_BYTES` 1 on the Worker splits 1,436 arms against 1,313,
+  5,057,047 / 2,461,842 B (raw -3,432, gzip +181), `GET /` 493,876 B of body (+915); the
+  cost moves with packing, so 8 stays as the budget's bound (`java-frontend.md`).
 
 ## Plan (size first: nothing that grows raw bytes without bytes taken back)
 
