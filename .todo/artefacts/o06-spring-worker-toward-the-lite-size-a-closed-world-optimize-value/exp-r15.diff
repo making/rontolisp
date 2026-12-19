@@ -1,5 +1,5 @@
 --- a/src/main/java/am/ik/rontolisp/eval/StartupFold.java	2026-12-19 14:53:26.107218969 +0000
-+++ b/src/main/java/am/ik/rontolisp/eval/StartupFold.java	2026-12-19 15:06:57.152105381 +0000
++++ b/src/main/java/am/ik/rontolisp/eval/StartupFold.java	2026-12-19 17:09:49.052782232 +0000
 @@ -81,6 +81,8 @@
   */
  final class StartupFold {
@@ -95,7 +95,54 @@
  			if (BOOLEAN_RESULTS.contains(op)) {
  				return "EQUAL".equals(op) && args.size() == 2 ? equal(args.get(0), args.get(1)) : BOOL;
  			}
-@@ -7063,10 +7095,84 @@
+@@ -5583,6 +5615,12 @@
+ 					return lengths;
+ 				}
+ 			}
++			if (EXP.contains("X40") && ("+".equals(op) || "-".equals(op)) && args.size() == 2 && this.loops.isEmpty()) {
++				Value summed = summed(op, args);
++				if (summed != null) {
++					return summed;
++				}
++			}
+ 			if ("REM".equals(op)) {
+ 				Value remainders = remainders(args);
+ 				if (remainders != null) {
+@@ -6166,6 +6204,33 @@
+ 	 * {@code rem} of the integers its arguments may be, where they are few and no divisor
+ 	 * is 0: Java's remainder of longs, which truncates as {@code rem} does.
+ 	 */
++	private @Nullable Value summed(String op, List<Value> args) {
++		long[][] ints = new long[2][];
++		for (int i = 0; i < 2; i++) {
++			Value arg = args.get(i);
++			if (arg.top || arg.els.length == 0 || arg.els.length > 4) {
++				return null;
++			}
++			ints[i] = new long[arg.els.length];
++			for (int j = 0; j < arg.els.length; j++) {
++				if (!(arg.els[j] instanceof Imm imm) || !(imm.value instanceof LispInteger v)) {
++					return null;
++				}
++				ints[i][j] = v.value();
++				if (Math.abs(ints[i][j]) > (1L << 40)) {
++					return null;
++				}
++			}
++		}
++		Value result = Value.BOTTOM;
++		for (long a : ints[0]) {
++			for (long b : ints[1]) {
++				result = join(result, integer("+".equals(op) ? a + b : a - b));
++			}
++		}
++		return result;
++	}
++
+ 	private @Nullable Value remainders(List<Value> args) {
+ 		if (args.size() != 2) {
+ 			return null;
+@@ -7063,10 +7128,84 @@
  				answer = numbered;
  			}
  		}
@@ -180,7 +227,21 @@
  	private static final String IDENTITY_NUMBER = "RONTOLISP::%JAVA-IDENTITY-NUMBER";
  
  	/** The run time's table of the identity numbers given, an {@code eq} table. */
-@@ -7301,10 +7407,179 @@
+@@ -7144,7 +7283,12 @@
+ 	 * of its arguments alone, reads no global, writes nothing it is handed and calls
+ 	 * nothing it is handed.
+ 	 */
+-	private static final Set<String> CONSTANT_READERS = Set.of("RONTOLISP::%JAVA-TEXT-LINE",
++	private static final Set<String> CONSTANT_READERS = EXP.contains("P2") ? Set.of("RONTOLISP::%JAVA-TEXT-LINE",
++			"RONTOLISP::%JAVA-LINE-FIELD", "RONTOLISP::%JAVA-LINE-NUMBER", "RONTOLISP::%JAVA-TEXT-NUMBER",
++			"RONTOLISP::%JAVA-TEXT-PLACED", "RONTOLISP::%JAVA-TEXT-SPARSE", "RONTOLISP::%JAVA-STARTS-WITH",
++			"RONTOLISP::%JAVA-ENDS-WITH", "RONTOLISP::%JAVA-STRING-EQUALS-IGNORE-CASE", "RONTOLISP::%JAVA-INDEX-OF",
++			"RONTOLISP::%JAVA-INDEX-OF-CHAR", "RONTOLISP::%JAVA-LAST-INDEX-OF", "RONTOLISP::%JAVA-STRING-HASH",
++			"RONTOLISP::%JAVA-TEXT-AT") : Set.of("RONTOLISP::%JAVA-TEXT-LINE",
+ 			"RONTOLISP::%JAVA-LINE-FIELD", "RONTOLISP::%JAVA-LINE-NUMBER", "RONTOLISP::%JAVA-TEXT-NUMBER",
+ 			"RONTOLISP::%JAVA-TEXT-PLACED", "RONTOLISP::%JAVA-TEXT-SPARSE");
+ 
+@@ -7301,10 +7445,179 @@
  		return result;
  	}
  
@@ -361,7 +422,7 @@
  		reach(defun);
  		if (defun.typeTest) {
  			return args.isEmpty() ? Value.TOP
-@@ -8868,6 +9143,27 @@
+@@ -8868,6 +9181,27 @@
  		return known.containsKey("") ? null : known;
  	}
  
@@ -389,7 +450,7 @@
  	private Value gethash(Value key, Value table) {
  		if (table.isBottom() || key.isBottom()) {
  			return Value.BOTTOM;
-@@ -8875,10 +9171,13 @@
+@@ -8875,10 +9209,13 @@
  		if (table.top) {
  			return table.handed ? Value.ESCAPED : table;
  		}
@@ -404,7 +465,7 @@
  			}
  			else if (el instanceof Ref ref && ref.object instanceof LispHashTable frozen) {
  				Value written = read(written(ref));
-@@ -8893,15 +9192,24 @@
+@@ -8893,15 +9230,24 @@
  						if (held != null) {
  							result = join(result, valueOf(held));
  						}

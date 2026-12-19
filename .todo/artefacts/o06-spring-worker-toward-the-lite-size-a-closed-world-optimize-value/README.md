@@ -96,5 +96,7 @@ whose arguments is anything or handed out; `X30` (unsound) the exception
 `ResponseStatusExceptionResolver.doResolveException` is handed taken as any
 `NoHandlerFoundException` (`.exp-x30=STRUCT`); `X14` as before; `X15` (unsound) a map's
 `get`, `getOrDefault` or `containsKey` of heap arguments answered by the start-up's
-interpreter, `X16` its answers printed. Measured and not kept but the readers of a class's
-place, which landed (`.kb/startup-image.md`, "What `process` floods through, round 15").
+interpreter, `X16` its answers printed; `P2` the run time's pure string functions evaluated as
+the text readers are; `X40` `+` and `-` of known integers evaluated where no loop of the walk
+is under way. Measured and not kept but the readers of a class's place, which landed
+(`.kb/startup-image.md`, "What `process` floods through, round 15").

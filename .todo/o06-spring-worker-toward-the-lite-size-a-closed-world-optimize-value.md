@@ -267,8 +267,8 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      `.kb/startup-image.md`, "What `process` floods through, round 15"). Measured with exact
      uses (`E6E7E8` of `exp-r15.diff`), the five of `five.txt` held and one step's entries
      opened (the five held 5,038): `process` 12,223, `OrderComparator.compare` and `canLoad`
-     together 12,196 (alone 5,454 and 5,094). The floods reach one region: the module moves only once all
-     are stopped. **The target** (round 12): 5,222 functions, 1,243,311 / 656,204 B
+     together 12,196 (alone 5,454 and 5,094). The floods reach one region: the module moves
+     only once all are stopped. **The target** (round 12): 5,222 functions, 1,243,311 / 656,204 B
      (-531,575 / -225,924 against full reach), `/` 200 and `/nope` 404. Exact uses alone move
      no module; build them as a model of the readers (a `use` of a reader of a known text is
      one of that text's uses) with a test and land them with the last of these. `process`'s
@@ -295,7 +295,11 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         `%java-monitor` (the monitor record's `object` summary cell, which only `eq`, `null`
         and `remhash` read), `SoftEntryReference` whole in `getSegmentForHash` of any map,
         `Segment.doTask`'s `entries` lambda past `PER_SITE`.
-     5. **`%jdk-methods` of any use hands classes out whole** (`OrderComparator.compare` with
+     5. **A JDK class's annotation line** (the rest of link 4): `%java-jdk-annotations` of a
+        literal line is one walk for every line (a text keys no walk) and the line's
+        positions are sums the walk leaves numbers, so a JDK class answers the annotations of
+        every such line.
+     6. **`%jdk-methods` of any use hands classes out whole** (`OrderComparator.compare` with
         `canLoad`): `%class-method%placed` of a class handed out or any and
         `Constructor.linedAll` of any class; `LinkedHashSet` whole opens the listener-bean
         chain (`supportsEvent` -> `getType(String)` -> SpEL -> `createBean`) again.
@@ -303,7 +307,8 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      bound past the fold's budget); a heap vector's elements read at an index the walk does
      not know as their group (`G2`, `process` 12,230); `H1` alone (`process` 12,225); the
      run time's pure string functions evaluated as the readers are (the hello world +1,377
-     B at full reach, round 15).
+     B at full reach, round 15); `+` and `-` of known integers evaluated outside the walk's
+     loops (`X40`: the hello world -8 / +66 B, round 15).
    - **What each half was worth by the old base** (measured 2026-12-17 against the 31 held,
      before the bound was re-based; raw / gzip -9 and functions reached):
 

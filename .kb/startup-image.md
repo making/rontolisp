@@ -1467,7 +1467,9 @@ budget's unit.
   5,038 -> 5,026, `process` opened 12,223 -> 12,221, the hello world at full reach +1,377 B
   (79.5 -> 68.1 M joins). A class's name is a string the start-up computed, no text
   (`LispString.sourceLiteral`), so `hasPlainJavaAnnotationsOnly`'s `startsWith("java.")`
-  stays undecided either way.
+  stays undecided either way. Nor `+` and `-` of known integers evaluated where no loop of
+  the walk is under way (`X40`; `%class-modifiers%placed`'s `(- number 1)`): the bound 5,037,
+  `process` opened 12,229, the hello world -8 / +66 B (80.6 M joins).
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).
