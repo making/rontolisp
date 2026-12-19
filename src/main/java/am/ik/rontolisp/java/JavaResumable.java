@@ -276,9 +276,135 @@ final class JavaResumable {
 	 * @param locksBlocking the {@code lock()}s of such regions that may wait
 	 * @param unsettled the walks of every function that found what the walks of the
 	 * functions whose readings changed had not: a reading a walk does not tell
+	 * @param seeded the functions and lambdas whose analysis started from what a probe's
+	 * found, what values may be and what reaches a suspension; none where what values may
+	 * be came out otherwise ({@link Seed})
+	 * @param apart where the analysis so seeded found other than one from nothing -- a
+	 * seed above the least fixed point --: the census but its reasons, or a form
+	 * rewritten
 	 */
 	record Census(int functions, List<String> resumable, int lambdas, int resumableLambdas, int regions,
-			List<String> held, int blocking, List<String> locksHeld, int locksBlocking, int unsettled) {
+			List<String> held, int blocking, List<String> locksHeld, int locksBlocking, int unsettled, int seeded,
+			List<String> apart) {
+
+		/**
+		 * What the analysis decided, the walks it took and the reasons aside: the first
+		 * reason found is as an identity set of lambdas is walked, which changes from run
+		 * to run.
+		 */
+		private List<Object> decided() {
+			return List.of(this.functions, unreasoned(this.resumable), this.lambdas, this.resumableLambdas,
+					this.regions, unreasoned(this.held), this.blocking, unreasoned(this.locksHeld), this.locksBlocking);
+		}
+
+		/** Lines of {@code who: why} or {@code who -> why}, the reasons left out. */
+		private static List<String> unreasoned(List<String> lines) {
+			List<String> who = new ArrayList<>();
+			for (String line : lines) {
+				int colon = line.indexOf(": ");
+				int arrow = line.indexOf(" -> ");
+				who.add(arrow >= 0 && (colon < 0 || arrow < colon) ? line.substring(0, arrow + 3)
+						: colon >= 0 ? line.substring(0, colon + 1) : line);
+			}
+			Collections.sort(who);
+			return who;
+		}
+
+	}
+
+	/**
+	 * What the analysis of a probe settled before its marking walks, from which the
+	 * analysis of the program made of the probe starts (.kb/java-frontend.md, "What a
+	 * receiver may be"). The probe is that program but for some functions -- each arm of
+	 * {@code %jdk-methods} a function of its own, the tables whole --, which read no less
+	 * precisely than the functions made of them, so what values may be in the functions
+	 * and lambdas both programs share (a {@code defun} or a lambda by its form), in the
+	 * locals and blocks by their forms, in the slots and static fields by name, is no
+	 * more than the least fixed point of the program made of it, which the rounds then
+	 * reach as rounds from nothing do: their walks only add. What reaches a suspension,
+	 * and the regions and locks held, start from the probe's only where what values may
+	 * be came out as the probe found it: what a receiver may be decides which arms a call
+	 * reads, and fewer as it grows from nothing to a class.
+	 */
+	static final class Seed {
+
+		/** The functions by name a thread can be suspended in. */
+		final Set<String> resumable = new HashSet<>();
+
+		/** The probe's analysis, until it seeded one. */
+		private @Nullable JavaResumable probe;
+
+		/** What each function walked reached, before the marking walks. */
+		private final Map<Node, Status> statuses = new IdentityHashMap<>();
+
+		private final List<LispVal> held;
+
+		private final Map<LispVal, String> reasons;
+
+		private final Map<LispVal, LispVal> blockers;
+
+		private final List<LispVal> locksHeldFound;
+
+		private final Map<LispVal, String> locksHeld;
+
+		private final Map<LispVal, String> locksBlocking;
+
+		private final List<LispVal> takenOtherwiseFound;
+
+		private final Map<LispVal, Node> takenOtherwise;
+
+		/** How long the probe's analysis took, and its walks of a function. */
+		private long took;
+
+		private long functionWalks;
+
+		private Seed(JavaResumable probe) {
+			this.probe = probe;
+			for (Node node : probe.nodes) {
+				this.statuses.put(node, new Status(node));
+				if (node.arms != null) {
+					this.statuses.put(node.arms, new Status(node.arms));
+				}
+				if (node.clauses != null) {
+					node.clauses.forEach(clause -> this.statuses.put(clause.node(), new Status(clause.node())));
+				}
+			}
+			this.held = List.copyOf(probe.held);
+			this.reasons = new IdentityHashMap<>(probe.reasons);
+			this.blockers = new IdentityHashMap<>(probe.blockers);
+			this.locksHeldFound = List.copyOf(probe.locksHeldFound);
+			this.locksHeld = new IdentityHashMap<>(probe.locksHeld);
+			this.locksBlocking = new IdentityHashMap<>(probe.locksBlocking);
+			this.takenOtherwiseFound = List.copyOf(probe.takenOtherwiseFound);
+			this.takenOtherwise = new IdentityHashMap<>(probe.takenOtherwise);
+		}
+
+	}
+
+	/** What a function reached when a seed was taken ({@link Seed}). */
+	private record Status(boolean general, boolean waitsOwn, BitSet waits, boolean turns, boolean syncs,
+			boolean syncsByName, boolean programSyncs, boolean awaited, @Nullable String why,
+			@Nullable String syncWhy) {
+
+		Status(Node node) {
+			this(node.general, node.waitsOwn, (BitSet) node.waits.clone(), node.turns, node.syncs, node.syncsByName,
+					node.programSyncs, node.awaited, node.why, node.syncWhy);
+		}
+
+		/** Starts a function of the program made of the probe from this. */
+		void into(Node node) {
+			node.general |= this.general;
+			node.waitsOwn |= this.waitsOwn;
+			node.waits.or(this.waits);
+			node.turns |= this.turns;
+			node.syncs |= this.syncs;
+			node.syncsByName |= this.syncsByName;
+			node.programSyncs |= this.programSyncs;
+			node.awaited |= this.awaited;
+			node.why = this.why;
+			node.syncWhy = this.syncWhy;
+		}
+
 	}
 
 	private static final String AWAIT = "RONTOLISP:AWAIT";
@@ -511,6 +637,9 @@ final class JavaResumable {
 
 		/** The blocks around a lambda where it is written. */
 		@Nullable Blocks enclosing;
+
+		/** The {@code defun} or the lambda it is, which a seed knows it by. */
+		@Nullable LispVal form;
 
 		Node(@Nullable String name, List<String> parameters, List<LispVal> body, boolean lambda) {
 			this.name = name;
@@ -893,6 +1022,18 @@ final class JavaResumable {
 	/** How many of those walks found something. */
 	private int unsettled;
 
+	/** What the analysis starts from, until it does. */
+	private @Nullable Seed seed;
+
+	/** The functions and lambdas the analysis started from what a probe's found. */
+	private int seeded;
+
+	/** Whether the analysis is a probe's, which takes a seed ({@link #settled}). */
+	private boolean probing;
+
+	/** What a probe's analysis settled, for the one it seeds. */
+	private @Nullable Seed settled;
+
 	private Node current;
 
 	private final Deque<Region> around = new ArrayDeque<>();
@@ -911,42 +1052,80 @@ final class JavaResumable {
 	 * @param forms the lowered program
 	 * @param facts what the lowering knows of its forms
 	 * @param refused the error of a program this cannot lower, from what it is said of
+	 * @param counted what is told the census, or {@code null}
+	 * @param seed what the analysis of a probe of the program settled ({@link #probed}),
+	 * or {@code null}
 	 * @return the program, its resumable functions rewritten
 	 */
 	static List<LispVal> rewrite(List<LispVal> forms, Facts facts, Function<String, RuntimeException> refused,
-			java.util.function.@Nullable Consumer<Census> counted) {
+			java.util.function.@Nullable Consumer<Census> counted, @Nullable Seed seed) {
 		String listed = System.getProperty("rontolisp.java.resumable");
 		JavaResumable resumable = new JavaResumable(facts, refused, counted != null || listed != null);
+		resumable.seed = seed;
 		long started = System.nanoTime();
 		resumable.analyse(forms);
 		resumable.took = (System.nanoTime() - started) / 1_000_000;
-		if (counted != null) {
-			counted.accept(resumable.census());
-		}
 		if (listed != null) {
-			resumable.written(java.nio.file.Path.of(listed));
+			resumable.written(java.nio.file.Path.of(listed), seed);
 		}
+		List<LispVal> rewritten = resumable.rewritten(forms);
+		if (counted != null) {
+			counted.accept(resumable.census(seed == null ? List.of() : resumable.apart(forms, rewritten)));
+		}
+		return rewritten;
+	}
+
+	private List<LispVal> rewritten(List<LispVal> forms) {
 		List<LispVal> rewritten = new ArrayList<>(forms.size());
 		for (LispVal form : forms) {
-			rewritten.add(launched(resumable.top(form)));
+			rewritten.add(launched(top(form)));
 		}
 		return List.copyOf(rewritten);
 	}
 
 	/**
-	 * The functions by name a thread can be suspended in, as {@link #rewrite} would find
-	 * them, the forms left as they are.
+	 * Where this analysis, started from a seed, found other than one from nothing: the
+	 * census and the forms rewritten, for a test.
 	 */
-	static Set<String> resumable(List<LispVal> forms, Facts facts, Function<String, RuntimeException> refused) {
-		JavaResumable resumable = new JavaResumable(facts, refused, false);
-		resumable.analyse(forms);
-		Set<String> names = new HashSet<>();
-		for (Node node : resumable.nodes) {
-			if (node.name != null && !node.lambda && node.resumable()) {
-				names.add(node.name);
+	private List<String> apart(List<LispVal> forms, List<LispVal> rewritten) {
+		JavaResumable unseeded = new JavaResumable(this.facts, this.refused, true);
+		unseeded.analyse(forms);
+		List<String> apart = new ArrayList<>();
+		Census ours = census(List.of());
+		Census theirs = unseeded.census(List.of());
+		if (!ours.decided().equals(theirs.decided())) {
+			apart.add("seeded " + ours + ", from nothing " + theirs);
+		}
+		List<LispVal> plain = unseeded.rewritten(forms);
+		for (int i = 0; i < forms.size(); i++) {
+			String one = rewritten.get(i).print();
+			String other = plain.get(i).print();
+			if (!one.equals(other)) {
+				apart.add("seeded " + one + ", from nothing " + other);
 			}
 		}
-		return names;
+		return apart;
+	}
+
+	/**
+	 * Finds the functions by name a thread can be suspended in, as {@link #rewrite} would
+	 * find them, the forms left as they are; and what the analysis settled, which the
+	 * analysis of a program made of these forms may start from.
+	 */
+	static Seed probed(List<LispVal> forms, Facts facts, Function<String, RuntimeException> refused) {
+		JavaResumable probe = new JavaResumable(facts, refused, false);
+		probe.probing = true;
+		long started = System.nanoTime();
+		probe.analyse(forms);
+		Seed seed = java.util.Objects.requireNonNull(probe.settled);
+		seed.took = (System.nanoTime() - started) / 1_000_000;
+		seed.functionWalks = probe.functionWalks;
+		for (Node node : probe.nodes) {
+			if (node.name != null && !node.lambda && node.resumable()) {
+				seed.resumable.add(node.name);
+			}
+		}
+		return seed;
 	}
 
 	/**
@@ -979,8 +1158,9 @@ final class JavaResumable {
 	 * and the answer of each function, each slot and each static field whose name the
 	 * expression finds may be -- why a dispatcher's call read every arm. A debugging
 	 * switch of the JVM running the compiler ({@code -Drontolisp.java.resumable=FILE}).
+	 * @param seed what the analysis started from, or {@code null}
 	 */
-	private void written(java.nio.file.Path file) {
+	private void written(java.nio.file.Path file, @Nullable Seed seed) {
 		List<String> lines = new ArrayList<>();
 		List<String> synchronizing = new ArrayList<>();
 		for (Node node : this.nodes) {
@@ -996,6 +1176,10 @@ final class JavaResumable {
 				"# analysed in " + this.took + " ms: " + this.flowWalks + " rounds finding what values may be, "
 						+ this.suspensionWalks + " what may suspend; " + this.functionWalks + " walks of a function; "
 						+ this.unsettled + " checks of every function found more");
+		if (seed != null) {
+			lines.add(2, "# " + this.seeded + " started from a probe's analysis, which took " + seed.took + " ms and "
+					+ seed.functionWalks + " walks of a function");
+		}
 		lines.addAll(synchronizing);
 		for (LispVal entry : this.held) {
 			lines.add("HELD " + readable(this.regions.get(entry)) + " on " + this.facts.locks.get(entry) + ": "
@@ -1071,7 +1255,7 @@ final class JavaResumable {
 		return node.lambda ? "a lambda in " + named.name : String.valueOf(node.name);
 	}
 
-	private Census census() {
+	private Census census(List<String> apart) {
 		JavaResumable resumable = this;
 		List<String> names = new ArrayList<>();
 		int lambdas = 0;
@@ -1101,7 +1285,7 @@ final class JavaResumable {
 		Collections.sort(locking);
 		return new Census(resumable.named.size(), List.copyOf(names), lambdas, resumableLambdas,
 				resumable.regions.size(), List.copyOf(holding), resumable.blocking.size(), List.copyOf(locking),
-				resumable.locksBlocking.size(), resumable.unsettled);
+				resumable.locksBlocking.size(), resumable.unsettled, resumable.seeded, List.copyOf(apart));
 	}
 
 	// ---- the forms
@@ -1214,6 +1398,7 @@ final class JavaResumable {
 				List<LispVal> parts = elements(form);
 				if (parts.get(1) instanceof LispSymbol name) {
 					Node node = new Node(name.name(), names(parts.get(2)), parts.subList(3, parts.size()), false);
+					node.form = form;
 					this.named.put(name.name(), node);
 					this.nodes.add(node);
 					String tested = searchedStructure(parts);
@@ -1260,12 +1445,14 @@ final class JavaResumable {
 		purity();
 		// what each value may be first, then what reaches a suspension: an arm read for
 		// what a receiver was found to be so far would be read for good
-		this.flowing = true;
+		values();
 		this.dirty.set(0, this.nodes.size());
 		settle();
-		this.flowing = false;
-		this.dirty.set(0, this.nodes.size());
-		settle();
+		if (this.probing) {
+			// before the marking walks, whose dispatchers awaited whole are this
+			// program's
+			this.settled = new Seed(this);
+		}
 		while (true) {
 			this.marking = true;
 			for (Node node : this.nodes) {
@@ -1320,6 +1507,199 @@ final class JavaResumable {
 			}
 		}
 		while (this.checking && unsettled());
+	}
+
+	/**
+	 * Finds what each value may be, from a seed where there is one, which then seeds what
+	 * reaches a suspension where the values came out as the probe found them; the probe's
+	 * analysis is let go of after.
+	 */
+	private void values() {
+		Seed seed = this.seed;
+		this.seed = null;
+		Map<Node, Node> same = seed == null ? Map.of() : flowsSeeded(seed);
+		this.flowing = true;
+		this.dirty.set(0, this.nodes.size());
+		settle();
+		this.flowing = false;
+		if (seed != null) {
+			statusesSeeded(seed, same);
+			seed.probe = null;
+			seed.statuses.clear();
+		}
+	}
+
+	/**
+	 * Starts the analysis of what values may be from what a probe's settled
+	 * ({@link Seed}): a function or a lambda whose form the probe has too, a dispatcher's
+	 * arms with it, from what the probe found of it; the locals, blocks, slots and static
+	 * fields from what they may hold there. Answers the probe's functions to this
+	 * program's.
+	 */
+	private Map<Node, Node> flowsSeeded(Seed seed) {
+		JavaResumable probe = java.util.Objects.requireNonNull(seed.probe);
+		Map<Node, Node> same = new IdentityHashMap<>();
+		for (Node node : this.nodes) {
+			if (node.form == null) {
+				continue;
+			}
+			Node was = node.lambda ? probe.lambdas.get(node.form) : probe.named.get(node.name);
+			if (was == null || was.form != node.form) {
+				continue;
+			}
+			same.put(was, node);
+			if (was.arms != null && node.arms != null && was.clauses != null && node.clauses != null
+					&& was.clauses.size() == node.clauses.size()) {
+				same.put(was.arms, node.arms);
+				for (int i = 0; i < node.clauses.size(); i++) {
+					same.put(was.clauses.get(i).node(), node.clauses.get(i).node());
+				}
+			}
+		}
+		same.forEach((was, node) -> {
+			for (int i = 0; i < node.flows.size(); i++) {
+				node.flows.get(i).add(translated(was.flows.get(i), same));
+			}
+			node.returns.add(translated(was.returns, same));
+		});
+		this.seeded = (int) same.keySet().stream().filter(was -> was.index >= 0).count();
+		probe.locals.forEach(
+				(binding, flow) -> this.locals.computeIfAbsent(binding, key -> new Flow()).add(translated(flow, same)));
+		probe.answered.forEach(
+				(block, flow) -> this.answered.computeIfAbsent(block, key -> new Flow()).add(translated(flow, same)));
+		probe.slots
+			.forEach((slot, flow) -> this.slots.computeIfAbsent(slot, key -> new Flow()).add(translated(flow, same)));
+		probe.globals.forEach((name, flow) -> {
+			// a static field the program does not assign may be anything
+			Flow global = this.globals.get(name);
+			if (global != null) {
+				global.add(translated(flow, same));
+			}
+		});
+		return same;
+	}
+
+	/**
+	 * Starts the analysis of what reaches a suspension from what a probe's settled
+	 * ({@link Seed}): each function and lambda the probe has too from what it reached
+	 * there, and the regions and locks found held -- where what values may be came out as
+	 * the probe found it, every function both programs name and every local, block, slot
+	 * and static field. Where it did not, a dispatcher's call or a lock reads otherwise
+	 * (a receiver found to be an instance of a class reads fewer arms than one found to
+	 * be nothing), and the analysis starts from nothing.
+	 */
+	private void statusesSeeded(Seed seed, Map<Node, Node> same) {
+		JavaResumable probe = java.util.Objects.requireNonNull(seed.probe);
+		if (!flowsAsProbed(probe, same)) {
+			this.seeded = 0;
+			return;
+		}
+		same.forEach((was, node) -> {
+			Status status = seed.statuses.get(was);
+			if (status != null) {
+				status.into(node);
+			}
+		});
+		for (LispVal entry : seed.held) {
+			this.held.add(entry);
+			this.reasons.put(entry, seed.reasons.get(entry));
+		}
+		seed.blockers.forEach((entry, blocker) -> {
+			this.blocking.add(entry);
+			this.blockers.put(entry, blocker);
+		});
+		for (LispVal entry : seed.locksHeldFound) {
+			this.locksHeld.put(entry, seed.locksHeld.get(entry));
+			this.locksHeldFound.add(entry);
+		}
+		this.locksBlocking.putAll(seed.locksBlocking);
+		for (LispVal entry : seed.takenOtherwiseFound) {
+			Node owner = same.get(seed.takenOtherwise.get(entry));
+			if (owner != null) {
+				this.takenOtherwise.put(entry, owner);
+				this.takenOtherwiseFound.add(entry);
+			}
+		}
+	}
+
+	/**
+	 * Whether what values may be came out as the probe found it: what the functions both
+	 * programs name take and answer (a function of the probe made of others answers as
+	 * they do), the lambdas', the locals', blocks', slots' and static fields'.
+	 */
+	private boolean flowsAsProbed(JavaResumable probe, Map<Node, Node> same) {
+		for (Node node : this.named.values()) {
+			Node was = probe.named.get(node.name);
+			if (was != null && !flowsAs(was, node, same)) {
+				return false;
+			}
+		}
+		for (Map.Entry<Node, Node> pair : same.entrySet()) {
+			if (pair.getValue().name == null || pair.getKey().index < 0) {
+				if (!flowsAs(pair.getKey(), pair.getValue(), same)) {
+					return false;
+				}
+			}
+		}
+		return cellsAs(probe.locals, this.locals, same) && cellsAs(probe.answered, this.answered, same)
+				&& cellsAs(probe.slots, this.slots, same) && cellsAs(probe.globals, this.globals, same);
+	}
+
+	private static boolean flowsAs(Node was, Node node, Map<Node, Node> same) {
+		if (was.flows.size() != node.flows.size() || !as(was.returns, node.returns, same)) {
+			return false;
+		}
+		for (int i = 0; i < node.flows.size(); i++) {
+			if (!as(was.flows.get(i), node.flows.get(i), same)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static <K> boolean cellsAs(Map<K, Flow> probed, Map<K, Flow> ours, Map<Node, Node> same) {
+		for (Map.Entry<K, Flow> cell : probed.entrySet()) {
+			Flow flow = ours.get(cell.getKey());
+			if (flow != null && !as(cell.getValue(), flow, same)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Whether a value may be what the probe found it may be. */
+	private static boolean as(Flow probed, Flow flow, Map<Node, Node> same) {
+		if (probed.any || flow.any) {
+			return probed.any == flow.any;
+		}
+		if (!probed.classes.equals(flow.classes) || !probed.params.equals(flow.params)
+				|| probed.lambdas.size() != flow.lambdas.size()) {
+			return false;
+		}
+		for (Node lambda : probed.lambdas) {
+			Node ours = same.get(lambda);
+			if (ours == null || !flow.lambdas.contains(ours)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** What a probe found a value may be, said of this program's lambdas. */
+	private static Flow translated(Flow flow, Map<Node, Node> same) {
+		if (flow.any) {
+			return Flow.ANY;
+		}
+		Flow said = new Flow();
+		said.classes.addAll(flow.classes);
+		said.params.or(flow.params);
+		for (Node lambda : flow.lambdas) {
+			Node ours = same.get(lambda);
+			if (ours != null) {
+				said.lambdas.add(ours);
+			}
+		}
+		return said;
 	}
 
 	/** Whether a walk of every function finds anything: a reading untold. */
@@ -1433,6 +1813,7 @@ final class JavaResumable {
 			if (!this.lambdas.containsKey(lambda)) {
 				List<LispVal> parts = elements(lambda);
 				Node node = new Node(null, names(parts.get(1)), parts.subList(2, parts.size()), true);
+				node.form = lambda;
 				node.target = this.facts.lambdas.get(lambda);
 				node.around = around;
 				node.captured = scope;

@@ -2061,8 +2061,11 @@ class JavaLoweringTest {
 		found.forEach((name, census) -> {
 			assertThat(census.resumable().size() * 4).as(name).isLessThan(census.functions());
 			// the walks of the functions whose readings changed found the fixed point a
-			// walk of every function finds: no reading is untold
+			// walk of every function finds: no reading is untold; an analysis started
+			// from what the probe splitting %jdk-methods found finds what one from
+			// nothing does
 			assertThat(census.unsettled()).as(name).isZero();
+			assertThat(census.apart()).as(name).isEmpty();
 			if (name.equals("Turns")) {
 				assertThat(census.held()).as(name)
 					.containsExactly("Turns.held(): calls Thread.sleep(long)", "a lambda: calls Thread.sleep(long)",
@@ -2077,6 +2080,8 @@ class JavaLoweringTest {
 				assertThat(census.blocking()).as(name).isZero();
 			}
 		});
+		// a method of the JDK's invoked by reflection that sleeps: %jdk-methods split
+		assertThat(Objects.requireNonNull(found.get("Reflected")).seeded()).isPositive();
 		// what makes no function resumable that cannot suspend: a loop walking an
 		// iterator by hand, one over indexes below a size a CopyOnWriteArrayList answers,
 		// one its own locals end around a concurrent map's put, a class's initialization
@@ -2309,6 +2314,7 @@ class JavaLoweringTest {
 			.containsExactly("Census.readHolding(java.net.Socket): calls java.io.InputStream.read()%v");
 		assertThat(census.locksBlocking()).isEqualTo(2);
 		assertThat(census.unsettled()).isZero();
+		assertThat(census.apart()).isEmpty();
 	}
 
 	@Test

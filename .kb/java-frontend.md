@@ -1649,7 +1649,8 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   one function went resumable whole** (+38 KB of `_async_resume`): `jdkSuspending` asks the
   analysis of each arm as a function of its own, then splits the arms that can suspend into
   `%jdk-methods-suspending` (wait, a JDBC execute, a lock: a few) from `%jdk-methods-plain`; the
-  analysis runs twice (2.2 s of the shiori's). **Trap: dispatch with `cond`, not `case`**: a member
+  analysis runs twice, the second from what the first settled ("The rewrite's analysis starts
+  from the probe's"). **Trap: dispatch with `cond`, not `case`**: a member
   that can suspend a thread may not stand under a `case` in a resumable body. `%jdk-types` and a class
   object's interfaces are `vector` calls: on wasm an element is its own push
   ([array-literals.md](array-literals.md), "A `vector` call"), cheaper than a list made a vector
@@ -10340,6 +10341,29 @@ reaches every socket of the program: in a JDBC program any read of any stream su
   every pass it cost the shiori's compile some 18 s, once 2.4 s. Not on a settled pass lowered
   again for its annotation classes (`ANNOTATIONS_BASE`), which the rebuild check now precedes:
   the Spring Boot example's component ran the probe and the rewrite twice (2026-12-18).
+- **The rewrite's analysis starts from the probe's** (`JavaResumable.Seed`). The probe
+  (`jdkSuspending`: each arm of `%jdk-methods` a function, the tables not yet `segmented`) reads
+  no less precisely than the program split, so its values of what both programs share -- a
+  `defun` or a lambda by form identity (a dispatcher's arms with it), locals and blocks by form,
+  slots and statics by name -- are below the split program's least fixed point, and the flow
+  walks only add. What reaches a suspension (a function's statuses, held regions, locks) is
+  seeded only when the split program's values came out equal to the probe's on every function
+  both name and every shared cell (`flowsAsProbed`; else `Census.seeded` 0): the suspension
+  walks are not monotone in values -- a receiver found to be a class reads that class's arms,
+  one found to be nothing reads every arm; a lock exactly a `ReentrantLock` is a region. The
+  probe's snapshot is taken before its marking walks (its `awaitedWhole` are its own). The
+  first reasons are the probe's (the listing's `why`s differ from an unseeded run's, the
+  resumable set and every other line not; a first reason changes from run to run anyway, as
+  `called` walks an identity set of lambdas). A census asked for analyses the program from
+  nothing too and compares census but its reasons and the rewritten forms (`Census.apart`,
+  empty over the corpus and `Census`; `Reflected` seeded) in
+  `JavaLoweringTest#theThreadsOfTheCorpusHoldNoMonitorWhileTheyAreSuspended`.
+  Measured (2026-12-19, the Spring Boot example's component, 58,674 functions and lambdas, 58,631
+  seeded): the rewrite's analysis 16.16M forms visited -> 6.94M, rounds 17 + 19 -> 10 + 11,
+  walks of a function 314,565 -> 118,522; the probe's unchanged (16.26M); the rewrite's
+  `JavaResumable.analyse` 8.0 -> 5.4 s (median of 3, a loaded machine); the heap after a GC at
+  most 3,454 -> 3,677 MB (the probe is let go of once its statuses are seeded). The component,
+  the example's Worker and the 32 programs of the corpus byte-identical.
 
 **Measured** (2026-11-23, wasmtime 51.0.0; component): the shiori 4,155,515 -> 4,071,814 B, 251
 -> 168 resumable, resume bodies 367,779 -> 267,156 B; with one

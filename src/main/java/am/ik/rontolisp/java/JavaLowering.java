@@ -1595,8 +1595,16 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.resumable.library.add(declaration.lispName());
 			}
 		}
-		return JavaResumable.rewrite(segmented(jdkSuspending(forms)), this.resumable,
-				what -> JavaClasses.unsupported(this.program, 0, what), this.counted);
+		Probed probed = jdkSuspending(forms);
+		return JavaResumable.rewrite(segmented(probed.forms()), this.resumable,
+				what -> JavaClasses.unsupported(this.program, 0, what), this.counted, probed.seed());
+	}
+
+	/**
+	 * A program's forms with {@code %jdk-methods} split ({@link #jdkSuspending}), and
+	 * what the analysis of the probe that split it settled, or {@code null}.
+	 */
+	private record Probed(List<LispVal> forms, JavaResumable.@Nullable Seed seed) {
 	}
 
 	/**
@@ -1711,9 +1719,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * others ({@link #jdkFunctions}), which a body lowered resumable would cost: of the
 	 * shiori's 309 arms, four (2026-11-25). The analysis is asked of each arm made a
 	 * function of its own, then {@code %jdk-methods} takes one of two functions by the
-	 * number.
+	 * number; what it settled seeds the analysis of the program split.
 	 */
-	private List<LispVal> jdkSuspending(List<LispVal> forms) {
+	private Probed jdkSuspending(List<LispVal> forms) {
 		LispSymbol methods = new LispSymbol("%jdk-methods");
 		int at = -1;
 		for (int i = 0; i < forms.size(); i++) {
@@ -1723,7 +1731,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		if (at < 0 || !(((LispCons) forms.get(at)).toList().get(3) instanceof LispCons body)) {
-			return forms;
+			return new Probed(forms, null);
 		}
 		LispVal parameters = ((LispCons) forms.get(at)).toList().get(2);
 		List<LispVal> arms = body.toList().subList(1, body.toList().size());
@@ -1736,8 +1744,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			dispatch.add(list(arm.get(0), form(named, ((LispCons) parameters).toList())));
 		}
 		probed.set(at, list(cl("defun"), methods, parameters, list(dispatch)));
-		Set<String> resumable = JavaResumable.resumable(probed, this.resumable,
+		JavaResumable.Seed seed = JavaResumable.probed(probed, this.resumable,
 				what -> JavaClasses.unsupported(this.program, 0, what));
+		Set<String> resumable = seed.resumable;
 		List<LispVal> suspending = new ArrayList<>(List.of(cl("cond")));
 		List<LispVal> plain = new ArrayList<>(List.of(cl("cond")));
 		List<LispVal> which = new ArrayList<>(List.of(cl("or")));
@@ -1749,7 +1758,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		if (suspending.size() == 1 || plain.size() == 1) {
-			return forms;
+			return new Probed(forms, seed);
 		}
 		LispSymbol apart = new LispSymbol("%jdk-methods-suspending");
 		LispSymbol rest = new LispSymbol("%jdk-methods-plain");
@@ -1759,7 +1768,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				call("if", list(which), form(apart, passed), form(rest, passed))));
 		split.add(list(cl("defun"), apart, parameters, list(suspending)));
 		split.add(list(cl("defun"), rest, parameters, list(plain)));
-		return split;
+		return new Probed(split, seed);
 	}
 
 	// ---- what the program reaches of the library
