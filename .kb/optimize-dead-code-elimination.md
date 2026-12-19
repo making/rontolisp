@@ -1650,6 +1650,85 @@ and every parse-tree node class is instantiable from `create-scanner`; only code
 Compile-time lowering of literal regexes stays un-taken: one dynamic regex brings the whole engine
 back silently.
 
+## What a request never calls (`rest-controller` Worker, 2026-12-19)
+
+Measured on the `--no-wasi --host-output --optimize=closed` Worker of
+`examples/java/rest-controller` `Application` (start-up kept): 2,150,658 raw / 1,057,746
+gzip -9 -n B, bodies 1,502,871 B in 14,436 functions (`-Drontolisp.wasm.debug-func-sizes`).
+The finished module was instrumented outside the compiler: one mutable i64 global per
+defined function, exported as `__hit_<final index>`, with
+`global.get g; i64.const 1; i64.add; global.set g` at each body's entry (after its locals).
+One Node 24 instance serves the 15 `java-http-server-spec.yaml` `rest-controller` requests,
+the first request's DispatcherServlet start-up included; the instrumented and plain modules
+answer the 15 identically. A normal build is not instrumented.
+
+Called at least once: 563,085 B / 4,283 functions. Never called: 939,786 B / 10,153
+functions (62.5 % of the body bytes). Largest never-called packages (body bytes / functions):
+java.util 62,615 / 666; org.springframework.beans.factory.support 45,893 / 318;
+`RONTOLISP::` 40,424 / 289; org.springframework.expression.spel.ast 35,922 / 220;
+`%class-*` tables 30,910 / 171; `_func_`/`_appended_` 26,353 / 738;
+org.springframework.beans 24,038 / 212; am.ik.servlet.httpserver 23,657 / 172;
+org.springframework.util 22,061 / 249; java.text 21,693 / 102; `%FMT-*` 19,354 / 121;
+`FUNC_*` 17,892 / 68; rontolisp.internal 16,834 / 148; java.io 15,431 / 236;
+java.time.format 14,731 / 110; the four never-called ladders `_dispatch_3`, `_dispatch_4`,
+`_dispatch_8`, `_dispatch_spread` 12,936. As a whole: SpEL 69,966 / 483; beans.factory
+55,790 / 509; web.servlet 46,438 / 571.
+
+**Why never called**: every uncalled function is statically reachable from an export or
+start through a `call`/`return_call`/`ref.func`. Attributing each to the first edge from
+called/root code along that graph and propagating through the uncalled island it seeds:
+415,674 B / 4,441 f an untaken branch of a called function; 264,987 B / 3,075 f behind
+`%jdk-*`/`%class-*` reflection tables (the start-up image's; `.todo/o06`'s); 45,083 B / 600 f
+behind Object dispatcher arms (`%string`/`%equals`/`%hash`); 213,364 B / 2,032 f behind
+funcall-dispatch ladder arms; 678 B / 5 f only from roots.
+
+- Untaken branches: `%PRINT-OBJECT-LEAF` (371 calls) never runs `%CONDITION-REPORT-STR` ->
+  `%FORMAT-CONDITION` -> `%FMT-RENDER-RAW`, keeping the whole `%FMT-*` renderer (19,354 B);
+  `%JAVA-TO-STRING` (96 calls) never takes the float arm (`%JAVA-FLOAT-STRING` 2,230 B);
+  `%JAVA-FORMAT-CHECKED` is uncalled although 8 called functions call it (e.g.
+  `SynthesizedMergedAnnotationInvocationHandler.invoke`, `%string`), each in an untaken
+  branch (a control with directives), which keeps `%JAVA-FORMAT-TO` and `_dispatch_8`;
+  `_dispatch_spread`/`_dispatch_3`/`_dispatch_4` hang off `%SIGNAL-TEXT` from `_start`'s
+  untaken branch; `%POS-TEXT` (371 calls) never runs `%POS-WALK` (1,830 B).
+- Ladder arms (exclusive attribution): `_dispatch_0` 95,542 B / 829 f, `_dispatch_2`
+  53,378 / 589, `_dispatch_1` 44,605 / 542, `_dispatch_8` 9,978 / 67, `_dispatch_spread`
+  9,800 / 3, `_dispatch_4` 57 / 1, `_dispatch_3` 4 / 1; each arm exists because a kept
+  body makes its funcId.
+
+### Annotated controller against `hello-mvcfn-spring` (same tree)
+
+`Application` bodies 1,502,871 B / 14,436 f against `hello-mvcfn-spring` 1,235,265 B /
+11,484 f (module 1,772,692 / 881,249): +267,606 B / +2,952 f. Grouped by function body
+(names normalized for lambdas and the top-level chunk, so renumbering does not count as
+difference; the remaining +36,464 B is spread over startup, Lisp runtime, servlet and spring
+classes):
+
+| group | added body bytes |
+| --- | --- |
+| controller machinery (`mvc.method.annotation` 24,127, `mvc.method` 9,764, `web.method` 14,340, `mvc.condition` 7,987, `web.bind.annotation` 7,537, `web.bind` other 3,511, `web.servlet.mvc` other 824) | +68,090 |
+| reflection tables `%class-*`/`%jdk-*` (o06) | +29,467 |
+| `java.*` | +20,077 |
+| `org.springframework.http` (ContentDisposition 2,680, multipart converters ~4,600, ServletServerHttpRequest 1,254, HttpHeaders 831, ...) | +18,611 |
+| Lisp `%` helpers | +18,093 |
+| `org.springframework.web` other (AbstractHandlerMethodMapping 2,037, WebAsyncManager 2,034, RedirectView 1,732, ...) | +15,699 |
+| funcall dispatch ladders | +12,943 |
+| `am.ik.servlet.httpserver` | +11,766 |
+| `org.springframework.core` other | +9,688 |
+| `org.springframework.validation` (DataBinder 4,250, ...) | +7,765 |
+| `am.ik.json` (tiny-json) | +7,028 |
+| `org.springframework.beans` | +2,833 |
+| annotation synthesis `core.annotation` (AliasFor 2,365, AnnotatedMethod 1,151, AnnotationUtils 582, TypeMappedAnnotation 481, SynthesizedMergedAnnotationInvocationHandler -1,205, ...) | +5,414 |
+| proxies (`jdk.proxy1` 1,571, `java.beans` 21) | +1,592 |
+| the controller `com.example` (Application 285, HelloController 230, `$Members` synthetics) | +2,076 |
+
+Shares of the annotated controller's own additions: handler mapping/adapter, resolvers,
+conditions and annotation classes 68,090 B (25 %), annotation synthesis 5,414 B, proxies
+1,592 B (no CGLIB class proxies; the JDK's only for annotation interfaces), the controller
+2,076 B; tiny-json, HTTP converters, DataBinder, the servlet transport, the reflection
+tables and the ripple through dispatchers/Lisp helpers make up the rest. Of the +68,090 B
+machinery only the request handlers run; the mapping, adapter, resolvers and condition
+classes are reached through `DispatcherServlet.initStrategies` and the mapping scan.
+
 ## JVM
 The shake runs as `am.ik.jvm.JvmClassSplitter.write` writes the class, on the `ClassDefinition` as
 DATA: the call graph comes from every body's `invoke*` operands (`am.ik.jvm.OwnCallGraph`), methods
