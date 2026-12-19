@@ -1562,6 +1562,69 @@ binding's comparisons smaller than the undeclared one's) and
 `WasmLispCompilerIntegrationTest.theSizeLevelTakesTheSmallerEmissionOfEachSiteWithoutChangingAnyResult`
 (a 12-`if` declared comparison answers 1/0 at the boundaries on both levels).
 
+### A dispatcher's identical arms share a clause (2026-12-18)
+`JavaLowering.objectSearch` merges arms whose lowered defun bodies (name excluded) are
+alpha-normalized equal (`normalizedBody`: parameters and temporaries numbered by binding
+order), tags owned first-wins in clause order, one clause and one call between them:
+rest-controller `Application` `%string`/`%equals`/`%hash` merge 80/82/91 arms (26/22/22 are
+dead after StartupImage wraps unmade clauses in `NIL`; placeholders keep the indices). With
+fewer than 10% merged every clause keeps its place and the `armChain` runs over merged
+runs (renumbering breaks a `WasmOutliner` shared run between `%equals` and `%hash`: Shiori
+merges 1 and 5 arms of 137/138, +655 B at size before the fix); above 10% the clauses are
+renumbered to the kept arms. The 274/217/266 identical wasm leaf forms are the constants'
+and callees' merges and shared outlining, not Lisp-name variants: alpha-renaming alone
++575 B; parameterizing immutable globals in `WasmOutliner` +3,628 B on Shiori (greedy run
+fragmentation), rejected. Rest-controller `Application` 2,199,972 / 1,070,206 -> 2,196,895
+/ 1,069,006 in round 11; round 12's clause-place fix brought Shiori default 2,462,843 ->
+2,462,876 (+33) and size 1,327,270 -> 1,326,509 (-761), the Spring Boot Worker 5,178,441 /
+2,481,133 -> 5,178,789 / 2,481,244 (29,039 under pre-round-11) and every Worker at or under
+its pre-round-11 size.
+
+### The classes' arm search is a chain over the arm's index (every level)
+The Java front end's dispatchers over class structures (`JavaLowering.structureDispatch`,
+`objectSearch`) found the arm by a binary search of `<` compares on the clause index;
+`armSearch`/`armSearchAt` are gone and `armChain`/`armChainAt` write a chain of
+`(eql %i K)` tests instead (dense arms: keys 0 to n-2, the last arm the else; runs of merged
+arms: a key list each, an `or` of `eql`s). The index is always one the dispatch chose, so
+the last arm as else is the answer the binary search gave for every value that reached it.
+A declared `(type (integer 0 n) %i)` over an `eql` chain stays a boxed plain local (its uses
+are no integer operation), which is what the wasm backend's
+`KeyDispatch`/`WasmKeyDispatchCompiler` take without a change: a `br_table` over the keys where that is fewer bytes than the chain
+counted short, the arm blocks and labels as for `case`. The binary search was never smaller:
+chains over 2, 3, 4, 8 arms and 64 classes with 60 runs (raw
+41,421/41,477/41,538/41,752/44,275 -> 41,417/41,469/41,524/41,705/43,977) are smaller at
+every size, so no dispatcher keeps the binary search.
+Measured 2026-12-18/19 (raw / gzip -9 -n; same path, same tree `d72df6dd6` both arms):
+rest-controller `Application` 2,163,724 / 1,058,363 -> 2,156,950 / 1,055,989 (`%string`
+19,114 -> 16,562 B, `%equals` 15,461 -> 13,496, `%hash` 14,498 -> 12,573; br_tables 134 ->
+138, the four arm searches: 499, 380, 372 and 64 arms), start-up left 2,412,762 / 1,136,522
+-> 2,405,980 / 1,133,747, `WebMvcApplication` 1,823,477 / 853,566 -> 1,819,665 / 851,898,
+hello-mvcfn-spring 1,783,998 / 882,295 -> 1,779,294 / 879,482 (size 5,126,944 / 1,717,245 ->
+5,122,252 / 1,714,347), lite the same bytes, mvcfn-spring 1,871,140 / 920,587 -> 1,866,185 /
+918,078, spring-proxies 2,098,928 / 1,071,041 -> 2,095,116 / 1,069,221, spring-di 3,568,970 /
+1,041,739 -> 3,564,646 / 1,040,135, size 1,672,918 / 803,960 -> 1,668,593 / 802,267,
+component 3,581,325 / 1,047,348 -> 3,577,001 / 1,045,471, size component 1,684,151 / 809,277
+-> 1,679,826 / 807,445. 31 Java examples: default 3 smaller / 28 same / 0 larger (raw -8,506,
+gzip -3,714: shiori -2,418/-1,401, spin-postgres -1,764/-709, spring-di -4,324/-1,604), size
+3 smaller / 28 same / 0 larger (raw -8,489, gzip -3,802); only programs of 64 classes or more
+change, the rest byte-identical. ci-spec corpus wasi default 12,823,357 both arms, size
+5,549,298 -> 5,549,299 (identical but for the embedded build timestamp string's compression;
+the corpus --no-wasi compile refuses on both jars: `uiop:quit`). size-report 40 rows: 0 smaller
+/ 38 same / 2 larger (the two full tiny-routes rows +8/+3, scratch directory names; the same
+path compiled with both jars byte-identical). spring-boot-webmvc Worker (`mvn package`, baseline
+`edb47df19` against the merge, same tree plus this lever) 5,091,245 / 2,463,613 -> 5,063,853 /
+2,455,450. The 60-run probe's JVM class 84,504 -> 84,192 B.
+First request CPU under node 24 (10 runs each, `Application` `/hello/Spring`, load 24): base
+median 605 ms (550.6-630.1), after 598 ms (555.5-621.4), body the same. Pins:
+`JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms` (the 600-arm
+dispatcher is the `(EQL |%i| 0)` chain), `WasmLispCompilerTest#aChainOverIntegerKeysIsATable`
+(a declared integer binding's dense `eql` chain is a table too), `JavaSpecE2eTest` (986 run, 0
+failures at `d72df6dd6`, before the change, and on the merge), `FetchSpecE2eTest#javaHttpServer`
+(`-Drontolisp.fetch-spec.profiles=spring`: 1,280 run, 0 failures, 26 skipped) and
+`ExamplesE2eTest` (`-Drontolisp.examples=true -Drontolisp.examples.only=java/shiori,java/spin-postgres,java/spring-di`:
+17 run, 0 failures), `CiSpecE2eTest` locally (950 run, 0 failures; no native binary, the
+backend legs skipped) and the `WasmLispCompilerIntegrationTest`/corpus pair unchanged.
+
 ## cl-ppcre, decided
 Adding tiny-routes to a Clack reactor nearly triples the module, and the extra is **cl-ppcre**: a
 route template is compiled to a scanner at RUN time (`path-template.lisp` even builds one at LOAD

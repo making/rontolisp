@@ -183,8 +183,45 @@ size 4 smaller / 27 same / 0 larger (raw -2,877); ci-spec corpus wasi default 12
 +9/+3: one-character scratch directory paths the module embeds; same-path compiles identical),
 five smaller raw -484, gzip -181; spring-boot-webmvc Worker `mvn package` 5,178,789 -> 5,113,395
 (raw; includes the merge). Full numbers and WAT in `.kb/optimize-dead-code-elimination.md`.
-Left: the `br_table`/table over the arms (o33's table work; a later round), Plan 1's dynamic call
-counter, Plan 3's proxies vs resolvers split, Plan 6's next largest after o06's tables.
+Left: Plan 1's dynamic call counter, Plan 3's proxies vs resolvers split, Plan 6's next largest
+after o06's tables.
+
+Round 14 (2026-12-19, partial; branch todo/o23 merged origin/integration edb47df19): the
+arm search's table (Plan 2's next candidate). The wasm backend's `KeyDispatch`/
+`WasmKeyDispatchCompiler` turned out reusable unchanged: a declared `%i` read only in `eql`
+tests stays a boxed plain local, which the table takes; only the lowering shape changed.
+`JavaLowering.structureDispatch`/`objectSearch` had found the arm by a binary search of `<`
+compares; `JavaLowering.armSearch`/`armSearchAt` are gone and `JavaLowering.armChain`/
+`armChainAt` write a chain of `(eql %i K)` tests (dense arms: keys 0 to n-2, the last arm the
+else; merged runs: an `or` of keys each). The binary search is smaller nowhere measured:
+probes of 2, 3, 4, 8 arms and 64 classes with 60 merged runs 41,421/41,477/41,538/41,752/
+44,275 -> 41,417/41,469/41,524/41,705/43,977 raw (the 60-run probe's JVM class 84,504 ->
+84,192 B). JavaSpecE2eTest at the integration head before the change: 986 run, 0 failures.
+Raw / gzip -9 -n (same path, same tree d72df6dd6 both arms): rest-controller `Application`
+2,163,724 / 1,058,363 -> 2,156,950 / 1,055,989 (`%string` 19,114 -> 16,562 B, `%equals`
+15,461 -> 13,496, `%hash` 14,498 -> 12,573; br_tables 134 -> 138: the 499, 380, 372 and 64
+arm searches), start-up left 2,412,762 / 1,136,522 -> 2,405,980 / 1,133,747,
+`WebMvcApplication` 1,823,477 / 853,566 -> 1,819,665 / 851,898, hello-mvcfn-spring 1,783,998 /
+882,295 -> 1,779,294 / 879,482 (size 5,126,944 / 1,717,245 -> 5,122,252 / 1,714,347), lite
+258,563 / 113,350 unchanged, mvcfn-spring 1,871,140 / 920,587 -> 1,866,185 / 918,078,
+spring-proxies 2,098,928 / 1,071,041 -> 2,095,116 / 1,069,221, spring-di 3,568,970 / 1,041,739
+-> 3,564,646 / 1,040,135, size 1,672,918 / 803,960 -> 1,668,593 / 802,267, component 3,581,325
+/ 1,047,348 -> 3,577,001 / 1,045,471, size component 1,684,151 / 809,277 -> 1,679,826 /
+807,445. First request CPU under node 24 (10 runs each): median 605 -> 598 ms, body the same.
+31 Java examples default 3 smaller / 28 same / 0 larger (raw -8,506, gzip -3,714: shiori
+-2,418/-1,401, spin-postgres -1,764/-709, spring-di -4,324/-1,604), size 3 smaller / 28 same /
+0 larger (raw -8,489, gzip -3,802); only programs of 64 classes or more change, the rest
+byte-identical. ci-spec corpus wasi default 12,823,357 and size 5,549,298 -> 5,549,299
+(identical apart from the embedded build timestamp string's compression; both jars refuse the
+corpus --no-wasi compile, `uiop:quit`). size-report 40 rows: 0 smaller / 38 same / 2 larger
+(the two full tiny-routes rows +8/+3, scratch directory names; same path compiled with both
+jars byte-identical). spring-boot-webmvc Worker (`mvn package`, `edb47df19` against the merge): 5,091,245 / 2,463,613 ->
+5,063,853 / 2,455,450. Tests:
+`JavaLoweringTest` 17, `WasmLispCompilerTest` 101, `WasmLispCompilerIntegrationTest` 1307,
+`FetchSpecE2eTest#javaHttpServer -Drontolisp.fetch-spec.profiles=spring` 1,280 run / 0
+failures / 26 skipped, `JavaSpecE2eTest` 986 run / 0 failures (after the merge),
+`ExamplesE2eTest` (`java/shiori,java/spin-postgres,java/spring-di`, examples=true) 17 run / 0
+failures, `CiSpecE2eTest` locally (no native binary) 950 run / 0 failures. Full numbers and WAT in `.kb/optimize-dead-code-elimination.md`.
 
 Constraints: provenance rules of `.kb/java-frontend-provenance.md`. `eval/StartupFold`, the
 reflection tables' texts, the intern rows and the literals are `.todo/o06`'s: a lever found
