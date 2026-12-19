@@ -1201,6 +1201,57 @@ budget's unit.
   `HttpServlet.getAllDeclaredMethods(Class)`, whose any use the wild closure gives every
   invoker. Exact uses and those five held: 4,980 functions, 1,247,404 / 657,341 B
   (-538,153 / -227,597 against full reach), `/` 200 and `/nope` 404.
+- **The readers are walked for any class because what reaches them is one: knowing the class
+  at the readers is no lever of its own** (measured 2026-12-19 on aaaec44f2, the hello world
+  of 16,252 functions: full reach 12,767, 63.6 M joins, 1,774,886 / 882,128 B; `held-29.txt`
+  5,932; measurement builds of `exp-readers.diff` of the o06 artefacts). Exact uses
+  (`E6E7E8`) on this tree: the bound 4,819; full reach 12,768 (`Filter.init(FilterConfig)%v`
+  more), 50.4 M joins, 1,774,896 / 882,179; `rest-controller` 2,151,107 / 1,058,890 ->
+  2,154,216 / 1,058,961 (22 functions fewer reached, four tests fewer decided), `mvcfn`
+  1,860,801 / 921,834 -> 1,860,599 / 921,800: not kept alone. With them, the five of the
+  o06 plan each opened alone (28 held): `process` 7,377, `make` 6,112,
+  `OrderComparator.compare` 5,180, `StaticApplicationContext.new()` 4,937, `canLoad` 5,012;
+  the five held and the 24 open 5,222 functions, 1,243,311 / 656,204 B (`/` 200, `/nope`
+  404), and one of the five opened so: `process` 12,259, `make` 12,665,
+  `OrderComparator.compare` 5,580, `canLoad` 5,415 (the two together 12,223),
+  `StaticApplicationContext.new()` 5,397; `process` and `make` held, the 27 open, 12,227. The
+  readers walked for the heap's class objects alone (unsound) take `process` to 5,338.
+  What hands them any class (`.fold.why` and a trace of the callers handing a wide first
+  argument):
+  - `process`: `AttributeMethods.compute(Class)`, the method reference `forAnnotationType`
+    hands the heap cache's `computeIfAbsent`, walked once for the cache, so its key is every
+    caller's -- what was handed out and `{nil, any java.lang.Class}` from
+    `AnnotationTypeMapping.<init>` (a meta-annotation's `annotationType()`).
+  - `make`: `%class-method%placed` of a class handed out, asked `setLogFactory`; and
+    `getMethods()`'s supertypes, read with `%java-line-numbers`, which is no reader of
+    `CONSTANT_READERS` (answered as a list of its numbers made at the call: those exact, the
+    counts the same).
+  - `OrderComparator.compare` with `canLoad`: `%class-method%placed` of a class handed out or
+    any (`valueOf`, `shutdown`, `of`, `from`, `close`, ..) and `Constructor.linedAll` of any
+    class; the any use then hands `LinkedHashSet` out whole, and the listener-bean chain
+    (`supportsEvent` -> `getType(String)` -> SpEL -> `createBean`) opens again.
+  - At full reach: bean creation (`ConstructorResolver.autowireConstructor` and
+    `determinePreferredConstructors`, `BeanUtils.findDeclaredMethodWithMinimalParameters`),
+    `ReflectionUtils.getDeclaredMethods` / `getDeclaredFields`, `Class.publicTyped`,
+    `constructorTyped`, and `Class.interfaceMethod` over a heap class's `interfaces`, which a
+    read for any class hands out. `main`, `make` and `OrderComparator.compare` are first
+    reached through Commons Logging's factory discovery: `getCachedFactory` answers what was
+    handed out (the factory the start-up cached is no fact of the walk's),
+    `getConfigurationFile` a `Properties` of a file the module does not carry,
+    `newStandardFactory` a `new HelloMvcfn`. `createFactory` and `newStandardFactory` held:
+    12,768, no hub of its own.
+  - **`getClass()` answered any class of every object**: `%java-class-of-tag`'s table
+    parameter joins `%classes-by-tag` and the table `%lambda-class-of` makes, and `gethash`
+    answers nil beside a key's value, so `Object%class-of%instance` always called
+    `%lambda-class-of` and `%class-object` of any number. Measured, not kept: a heap table's
+    key answering its value alone while reached code removes none (`REMHASH` and `CLRHASH`
+    writing nil to the table, or to what every table holds): `getClass()` of a known
+    instance its class object, the bound 4,785; full reach the hello world 1,774,842 /
+    882,196 (77.4 M joins), `rest-controller` 2,151,155 / 1,058,857 (65.6 M), `mvcfn`
+    1,860,844 / 921,863 (77.2 M).
+  - Measured, not kept: the heap's class objects kept apart past `OBJECTS` -- all of them, the
+    bound's fold past its budget; up to 128, the bound 4,822 (15.9 M joins), `process` 7,417
+    (97.4 M).
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).

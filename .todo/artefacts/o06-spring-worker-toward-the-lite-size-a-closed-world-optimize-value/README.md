@@ -31,6 +31,22 @@ enters"); a module built with them held answers no request.
 `held-29.txt`: `held-31.txt` without those two, the bound since 2026-12-19: built so, the hello
 world answers `/` and `/nope`.
 
+`exp-readers.diff` (against aaaec44f2, 2026-12-19): `exp-uses.diff`'s switches on that tree,
+and more under the same property: `X9` the heap's class objects kept apart past `OBJECTS`
+(`-Drontolisp.startup-image.fold.exp-classes=N` the most, 4096 by default), `X10` where
+`java.lang.Class` instances widen to their class and where a method of `Class` is walked for
+what was handed out, `X12` `%java-line-numbers` a reader of `CONSTANT_READERS` answering a
+list made at the call, `X14` a heap table's key answering its value alone while reached code
+removes none (`REMHASH`, `CLRHASH` write nil); and
+`-Drontolisp.startup-image.fold.exp-callers=NAME;NAME` (`.exp-callers-max=N`, 40): each
+call of NAME whose first argument is anything, a class or any number, with the caller's walk
+and parameters. Measured and not kept (`.kb/startup-image.md`, "The readers are walked for
+any class because what reaches them is one"). Its letters are matched as substrings: a new
+one is named apart from those (`E1` is in `E10`).
+
+`five.txt`: the five entries of round 12's protocol, held while the other 24 of
+`held-29.txt` are open (5,222 functions with exact uses: the target).
+
 `exp-uses.diff` (against 4f77279f7, 2026-12-19): measurement switches in `StartupFold.called`
 under `-Drontolisp.startup-image.fold.exp=` (letters combined): `E1` the member readers
 (`Method.jdkAll` .. `jdkNamed`) walked for heap class objects alone, `E2` `%jdk-methods`

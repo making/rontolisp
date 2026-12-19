@@ -1,0 +1,5 @@
+org.springframework.core.annotation.TypeMappedAnnotations.MergedAnnotationFinder.process(Object,int,Object,java.lang.annotation.Annotation)
+%class-constructor%placed%make
+org.springframework.core.OrderComparator.compare(Object,Object)
+org.springframework.context.support.StaticApplicationContext.new()
+org.springframework.core.annotation.AttributeMethods.canLoad(java.lang.annotation.Annotation,java.lang.reflect.AnnotatedElement)
