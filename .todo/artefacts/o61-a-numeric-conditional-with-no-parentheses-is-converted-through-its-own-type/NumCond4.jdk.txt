@@ -1,0 +1,10 @@
+staticConstant 1.6777216E7
+staticNotConstant 1.6777217E7
+nestedBareFloat 1.6777217E7
+stringPlus 1.6777216E7
+outerConst 1.6777217E7
+innerConst 1.6777216E7
+argConst 1.6777216E7
+literalCond 1.6777216E7
+notConst 1.6777216E7
+andNonConst 1.6777217E7

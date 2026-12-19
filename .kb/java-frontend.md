@@ -1099,15 +1099,26 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
     **The conditional's type, measured on JDK 25.0.5.1** (probes of 2026-12-18): a `byte`,
     a `short` or a `char` keeps its type beside a constant only of type `int` (`c ? aByte :
     'c'` is an `int`, boxed an `Integer`; `conditionalType` took any constant it holds:
-    a `Byte`). **Deviation left**: javac converts each operand of a numeric conditional
-    written with no parentheses to the primitive type its context wants (`double d = c ?
-    anInt : aFloat` holds 1.6777217E7 for 16777217: an initializer, an assignment, an
-    argument, a `return`, an array initializer, a lambda's value, a `switch` arm, a
-    compound assignment's operation), and one in parentheses, cast or beside an operator
-    through the conditional's own type (`float`: 1.6777216E7), as JLS 15.25 has every one;
-    here every one goes through the conditional's type but the answered one above, and the
-    parser keeps no parentheses to tell the two apart (`.todo/o61`). The deviation: the
-    field holds its value before its
+    a `Byte`). **A numeric conditional written with no parentheses is converted operand by
+    operand** (`Unconverted`, probes of 2026-12-19, `NumCond*.java` of
+    `.todo/artefacts/o61-a-numeric-conditional-with-no-parentheses-is-converted-through-its-own-type/`):
+    where a JDK converts it by assignment to a primitive type -- an initializer, an
+    assignment, an argument (to the parameter its own type picked), a `return`, an array
+    initializer, a lambda's value, a `switch` arm or `yield`, an operand of a conditional
+    (to that one's type, even in parentheses or a `var`'s), the value of a compound
+    assignment to a `double` -- each operand goes to that type itself (`double d = c ?
+    16777217 : aFloat` holds 1.6777217E7); in parentheses, cast, beside an operator,
+    given a reference type, or of a condition that is a constant expression (a literal,
+    a constant variable, `final boolean t = true`), through the conditional's own type
+    (1.6777216E7), as JLS 15.25 has. A constant condition still hands the target to its
+    operands: `t ? c ? anInt : aFloat : 0.0` converts the inner one directly. Only an
+    `int` or a `long` operand of a `float` conditional wanted as a `double` tells the two
+    apart, so only such a conditional is recorded (`roundedByFloat`), and `tellsAlone`
+    gives the taken operand alone but there in parentheses or of a constant condition;
+    `JavaSyntax.Conditional.parenthesized` is the parser's one trace of parentheses.
+    Every program without one is byte-identical (java-spec's corpus: IR and wasm; the
+    Java examples). Pinned by the same case (the two lines after `OverloadsKnown`'s).
+    The deviation of a decided field: it holds its value before its
     class's initialization assigns it (JDK: default), as a constant variable does
     (`doc/*/java/deviations.md`) -- and as Spring's `PreComputeFieldFeature` makes a native image
     hold these very fields (`NativeDetector`, `AbstractClassGenerator`, `AotDetector#inNativeImage`).

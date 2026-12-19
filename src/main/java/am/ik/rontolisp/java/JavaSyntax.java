@@ -252,7 +252,18 @@ final class JavaSyntax {
 	record Assign(int pos, String operator, Expression target, Expression value) implements Expression {
 	}
 
-	record Conditional(int pos, Expression condition, Expression whenTrue, Expression whenFalse) implements Expression {
+	/**
+	 * A conditional, {@code c ? a : b}.
+	 *
+	 * @param pos the {@code ?}
+	 * @param condition the condition
+	 * @param whenTrue the operand taken when it holds
+	 * @param whenFalse the operand taken when it does not
+	 * @param parenthesized whether it is written in parentheses, which keep a JDK from
+	 * converting each numeric operand to the type its context wants
+	 */
+	record Conditional(int pos, Expression condition, Expression whenTrue, Expression whenFalse,
+			boolean parenthesized) implements Expression {
 	}
 
 	/**

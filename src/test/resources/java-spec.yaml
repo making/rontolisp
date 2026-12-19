@@ -919,6 +919,8 @@ cases:
           static boolean known() { return true; }
 
           static float half() { return 2.5f; }
+
+          static double id(double x) { return x; }
       }
 
       class Overloads {
@@ -975,6 +977,21 @@ cases:
               Object small = o != null ? tiny : 'c';
               Object known = OverloadsKnown.KNOWN ? tiny : 'c';
               System.out.println(held + " " + most + " " + joined + " " + small.getClass().getSimpleName() + " " + known.getClass().getSimpleName());
+              // written with no parentheses where a number is wanted, a conditional's operand
+              // is converted to that type itself: the int is no float on its way
+              boolean asked = o != null;
+              double bare = asked ? exact : OverloadsKnown.half();
+              double kept = (asked ? exact : OverloadsKnown.half());
+              double sum = 0.0;
+              sum += asked ? exact : OverloadsKnown.half();
+              java.util.function.DoubleSupplier lazy = () -> asked ? exact : OverloadsKnown.half();
+              double outer = (asked ? asked ? exact : OverloadsKnown.half() : 0.0);
+              double inner = asked ? (asked ? exact : OverloadsKnown.half()) : 0.0;
+              final boolean constant = true;
+              double folded = constant ? exact : OverloadsKnown.half();
+              double decided = (OverloadsKnown.KNOWN ? exact : OverloadsKnown.half());
+              System.out.println(bare + " " + kept + " " + sum + " " + lazy.getAsDouble() + " " + outer + " " + inner + " " + folded + " " + decided);
+              System.out.println(OverloadsKnown.id(asked ? exact : OverloadsKnown.half()) + " " + OverloadsKnown.id(OverloadsKnown.KNOWN ? exact : OverloadsKnown.half()));
           }
       }
     expected: |
@@ -987,6 +1004,8 @@ cases:
       true above true true above
       Object double 1.0 Long Object a a
       1.6777217E7 2147483647 s97 Integer Integer
+      1.6777217E7 1.6777216E7 1.6777217E7 1.6777217E7 1.6777217E7 1.6777216E7 1.6777216E7 1.6777216E7
+      1.6777217E7 1.6777217E7
   # One implementation under the receiver's static type is a plain call; several are one
   # function testing the structure predicates, deepest class first. super.m() and a
   # private method are direct.

@@ -2157,7 +2157,7 @@ final class JavaParser {
 			Expression whenTrue = atLambda() ? lambda() : expression();
 			expect(":");
 			Expression whenFalse = atLambda() ? lambda() : conditional();
-			return new Conditional(pos, condition, whenTrue, whenFalse);
+			return new Conditional(pos, condition, whenTrue, whenFalse, false);
 		}
 		return condition;
 	}
@@ -2385,7 +2385,10 @@ final class JavaParser {
 					this.p++;
 					Expression expression = expression();
 					expect(")");
-					return expression;
+					return expression instanceof Conditional conditional && !conditional.parenthesized()
+							? new Conditional(conditional.pos(), conditional.condition(), conditional.whenTrue(),
+									conditional.whenFalse(), true)
+							: expression;
 				}
 				throw error("unexpected " + token.shown());
 			case END:
