@@ -414,6 +414,52 @@ class StartupImageTest {
 			        return "unsupplied";
 			    }
 
+			    static final class Bin {
+
+			        Object held;
+
+			    }
+
+			    static final Bin[] FIRST_BINS = new Bin[30];
+
+			    static final Bin[] OTHER_BINS = new Bin[30];
+
+			    static String grouped() {
+			        return "grouped";
+			    }
+
+			    static String groupKept() {
+			        return "groupKept";
+			    }
+
+			    static int seven = 7;
+
+			    static final Object LOCKED = new Object();
+
+			    static String numbered() {
+			        return "numbered";
+			    }
+
+			    static String numberedKept() {
+			        return "numberedKept";
+			    }
+
+			    static String sized() {
+			        return "sized";
+			    }
+
+			    static String sizedKept() {
+			        return "sizedKept";
+			    }
+
+			    static String remmed() {
+			        return "remmed";
+			    }
+
+			    static String remKept() {
+			        return "remKept";
+			    }
+
 			    // past
 
 			    static String typed() {
@@ -514,6 +560,10 @@ class StartupImageTest {
 			            SPREADS[i] = new Spread();
 			        }
 			        SPARSE.put(2, "two");
+			        for (int i = 0; i < FIRST_BINS.length; i++) {
+			            FIRST_BINS[i] = new Bin();
+			            OTHER_BINS[i] = new Bin();
+			        }
 			        if (args.length > 5) {
 			            BUFFER.append(seldom());
 			        }
@@ -586,6 +636,34 @@ class StartupImageTest {
 			                out.append(each);
 			            }
 			            int length = exchange.getRequestURI().getPath().length();
+			            FIRST_BINS[length % FIRST_BINS.length].held = "written";
+			            if (OTHER_BINS[0].held != null) {
+			                out.append(grouped());
+			            }
+			            if (FIRST_BINS[1].held != null) {
+			                out.append(groupKept());
+			            }
+			            if (System.identityHashCode(KEYS[0]) != identity) {
+			                out.append(numbered());
+			            }
+			            if (System.identityHashCode(lone[0]) == identity) {
+			                out.append(numberedKept());
+			            }
+			            if (PAIRS.length != 600) {
+			                out.append(sized());
+			            }
+			            if (new Object[length].length == 3) {
+			                out.append(sizedKept());
+			            }
+			            if (seven % 4 != 3) {
+			                out.append(remmed());
+			            }
+			            if (length % 4 == 3) {
+			                out.append(remKept());
+			            }
+			            synchronized (LOCKED) {
+			                out.append(LOCKED == null);
+			            }
 			            try {
 			                out.append(peek(nobody));
 			            }
@@ -836,7 +914,18 @@ class StartupImageTest {
 		// run makes, and the record's toString is dropped. After an assignment a local no
 		// closure shares holds what was assigned, after a try that assigns it too where
 		// no clause runs: what the null test of one assigned there leads to is dropped,
-		// what that of one whose clause may run before the assignment leads to is kept
+		// what that of one whose clause may run before the assignment leads to is kept.
+		// The objects of an array of the heap, more than a value keeps, are that array's
+		// group before they are any of their class: a write through one of them is into
+		// each of those, not into those of another array -- what the test of one of the
+		// other array's leads to is dropped, what that of one of the written array's
+		// leads to is kept. The identity hash of an object the start-up numbered, the
+		// length of a vector of the heap and the remainder of known integers are known:
+		// what their tests no run passes lead to is dropped, what those of an object or a
+		// vector the run makes and of the request's length lead to is kept. A structure's
+		// constructor the run time writes out as a function makes its instance where it
+		// is called, each slot what it is given: no thread waits to enter the monitor a
+		// synchronized region leaves, so what would let one in is a trap
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -849,6 +938,10 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.viaAny()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.charKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.untried()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.groupKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.numberedKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.sizedKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.remKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.mixed(String)|") && form.contains("|Heap.xoredKept()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.xored()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.main(String[])|"))
@@ -869,6 +962,12 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.charred()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.keyed()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.settled()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.grouped()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.numbered()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.sized()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.remmed()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-MONITOR-EXIT ")
+					&& form.contains("RONTOLISP::%JAVA-CARRIER-HOLDS") && !form.contains("%JAVA-MONITOR-LET-IN"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.K17.toString()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"));
 		// a text the start-up made is in the image once: the strings beginning with it,

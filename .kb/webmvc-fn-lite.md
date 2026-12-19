@@ -285,6 +285,11 @@ implementor reads it, `URI.toASCIIString`.
   joins; the first request 0.45-0.50 s process CPU either way (five each, in turn), its
   answers the same. Deployed by `mvn package` on integration 48b0cbbd8 (wrangler 4.176.0:
   1,749.44 KiB / gzip 873.99 KiB): `/` 200, `/nope` 404.
+- **The heap's objects of one array as its group, a table's lookup by a numbered object
+  exact, a constructor written out as a function made where it is called** (2026-12-19,
+  [startup-image.md](startup-image.md), the same names): the Worker module 1,774,195 / 882,034
+  -> 1,772,691 / 881,246, the fold 65.4 -> 71.2 M joins; the first request 0.44-0.46 ->
+  0.43-0.46 s process CPU (five each, in turn), its answers the same.
 - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `hello-mvcfn-spring` and `mvcfn-spring`
   (the corpus's two programs under their pom's `spring` profile), run only where
   `-Drontolisp.fetch-spec.profiles=spring`: each leg compiles Spring, too dear for CI.

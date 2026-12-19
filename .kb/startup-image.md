@@ -1338,6 +1338,75 @@ budget's unit.
   through it are handed out). With the lookups answered exactly (unsound) those of heap
   classes answer `{nil, the cached array}`, and `process`'s annotation is still handed out:
   the annotations of the `Method`s a run makes, which no cache holds.
+- **The heap's objects of one array as its group, before their class** (kept 2026-12-19,
+  `StartupFold.Group`, `groupHeap`). Before the walk, the heap's instances of one structure
+  are grouped: those one vector of the heap holds and those their slots of that structure
+  hold, to the end (a union over the frozen heap; a group is two or more). Past `OBJECTS`, a
+  value holds the group for two or more of its members (after the standing ones of lambdas'
+  places, before the classes), and a member beside its group is the group. A read through it
+  is what any member holds (`groupAll`, kept by each member's `GroupCell`); a write through it
+  is its own cell (`through`), which each member's read reads -- not `byClass`, which every
+  instance of the class reads. Rules it rests on, each a trap: a group is no member of a
+  group, the same as a member only (`mayBeSame`); a member handed out holds what was written
+  through its group (`handOutInstance`), and a write through a group with a member handed out
+  is a handed instance's (`handedAll`); the groups are made before the first `Ref`, which
+  knows its group from then on. Why: `Hashtable.put` of `LogFactoryImpl.instances` (more
+  slots than `OBJECTS`) wrote `value` and `next` through `any Hashtable$Slot`, which the one
+  slot of `LogFactory.factories` read.
+- **A table's lookup by an object the start-up numbered, exact** (kept 2026-12-19, with the
+  groups): `%java-identity-number` of an object the start-up numbered answers its number
+  (`identityNumbers`: that function alone names its table, writes it only for an object it
+  holds none of, and nothing removes one), `length` of a simple vector of the heap its length
+  (`heapLengths`: no fill pointer, not adjustable, so `adjust-array` answers another;
+  [adjustable-arrays.md](adjustable-arrays.md)), `rem` of known integers its value
+  (`remainders`). `+` stays unevaluated (`X22` of the artefacts: a loop counting known
+  integers walks every round, the joins tripled). So `Hashtable.get` of `factories` by the
+  application's loader answers the cached `LogFactoryImpl` alone, and the first request's
+  factory discovery is not walked.
+- **A structure's constructor the run time writes out as a function makes its instance where
+  it is called** (kept 2026-12-19, `StartupFold.builds`). `%java-monitor-new` and
+  `%java-carrier-new` are `defun`s of one `%obj-new` beside their `defstruct`: walked as
+  functions, by their first argument (the monitor's mutex: no key), one wild walk joined
+  every monitored object, which hands out each object that meets what was handed out, and
+  `%obj-new` wrote the join of its arguments into every slot. Now such a call is the
+  structure's construction (`construct`), at its place and receivers, each slot its
+  parameter or its default -- refused where the body is anything else.
+  Measured on 689a812f2 (`SOURCE_DATE_EPOCH` set; raw / gzip -9, the fold's joins; the CLI's
+  Worker build, Boot by `mvn package`), the three together. Apart they grow a module: the
+  groups alone the hello world 413 B; the lookups alone `rest-controller` 911 B, and with the
+  groups 909 B, its post-fold program 39 functions and 23 KB of text smaller but its arity
+  ladders' ids moved (`_dispatch_*` +2,174 B):
+
+  | module | before | after |
+  | --- | --- | --- |
+  | `hello-mvcfn-spring` | 1,774,195 / 882,034, 65.4 M | 1,772,691 / 881,246, 71.2 M |
+  | `rest-controller` | 2,150,696 / 1,058,809, 71.8 M | 2,150,659 / 1,057,767, 61.7 M |
+  | `mvcfn` | 1,860,219 / 921,902, 69.5 M | 1,856,911 / 921,187, 55.1 M |
+  | `spring-boot-webmvc` | 5,059,043 / 2,462,004 | 5,053,042 / 2,458,733, 122.6 M |
+
+  `hello-servlet` -226 / -83, `hello-session` -265 / -100, `uploads` -228 / -77,
+  `hello-blobstore` -235 / -107, the lite hello world -232 / -106 (the constructors');
+  `hello-config`, `hello-java`, `hello-jdbc` and `spring-di` the same bytes. The hello
+  world's first request under node 0.44-0.46 -> 0.43-0.46 s process CPU (five each, in turn),
+  `/` 200, `/nope` 404. The bound (exact uses, `five.txt` held; measurement builds of
+  `exp-r14.diff` of the o06 artefacts): 5,207 -> 5,080; `make` opened 12,649 -> 5,084,
+  stopped (the groups alone 12,641, the lookups alone 12,632); `StaticApplicationContext.new()`
+  opened no flood. Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
+  (`grouped` dropped, `groupKept` kept; `numbered`, `sized`, `remmed` dropped and their `Kept`
+  twins kept; `%java-monitor-exit`'s call letting in a thread waiting to enter a trap).
+- **What `process` floods through, round 14** (the bound above, `process` opened 12,229):
+  `ResponseStatusExceptionResolver.doResolveException(.., ex)` is walked with `ex` handed out
+  (what a request's handler throws is anything), so `findMergedAnnotation(ex.getClass(),
+  ResponseStatus.class)` scans the group of the heap's 2,273 class objects; and every
+  `ConcurrentReferenceHashMap.get`, of the heap's maps and of those a request makes, answers
+  what was handed out: each `Segment` is handed out in `%java-monitor`, where `construct`
+  writes the monitor record's `object` into the slot's `all` cell, which every monitored
+  object meets what was handed out in, and `SoftEntryReference` whole in `getSegmentForHash`
+  of any map. Measured, not levers (`process` opened): the elements of a heap vector read
+  at an index the walk does not know as their group whatever their count (`G2`: 12,230, its
+  joins 63.9 -> 54.0 M); a hand-out of a join into a cell no walk read yet deferred to its
+  first read (`H1`, an upper bound: the cells read by no `read` not audited) 12,225; `X14`
+  12,229 (the bound 5,046).
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).
@@ -1688,7 +1757,11 @@ the run makes kept (`charred`, `charKept`), what the answer of a switch for anot
 leads to dropped (`keyed`), a record's `toString` the search over the classes' layouts calls
 for what was handed out, no instance of whose class was, dropped (`K17`), what a null test of a
 local a try assigned leads to dropped where no clause runs (`settled`) and kept where one may
-(`untried`); the lowest long and the
+(`untried`), what the test of an object of one array leads to dropped where another array's
+group was written through (`grouped`, `groupKept`), what tests of a numbered object's
+identity hash, a heap vector's length and a remainder of known integers no run passes lead to
+dropped (`numbered`, `sized`, `remmed`; their `Kept` twins kept), and the call letting a
+waiting thread into a monitor a trap in `%java-monitor-exit`; the lowest long and the
 text of an object of a class with no `toString` among what the heap holds; a literal no code
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the
 fold drops; the bytes naming hot objects (an array of one gate in each element), a map's table

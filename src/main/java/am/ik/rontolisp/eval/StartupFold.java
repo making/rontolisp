@@ -60,13 +60,17 @@ import org.jspecify.annotations.Nullable;
  * reached code makes. A Java exception is a value of the walk that throws it, of every
  * walk that calls that one, until a {@code handler-case} clause its class passes takes
  * it. A value of more objects than it keeps is widened to the one standing for each
- * object holding a function of a place that made several of them, then to their classes,
- * then handed out. What the walk does not model -- a built-in it does not know -- is
- * handed its arguments: a function among them is walked as called with what was handed
- * out, a container holds it, and its answer is that too, data of any kind or something
- * handed out before. Anything, apart from it, is what no rule of the walk says: a
- * function called on it is every function. It runs on a resolved copy of the program,
- * each {@code if} found again in the program by the copy's shape.
+ * object holding a function of a place that made several of them, then to the group of
+ * the heap's objects of one structure a vector of the heap holds, with those their slots
+ * of it hold, then to their classes, then handed out. A structure's constructor the run
+ * time writes out as a function makes its instance where it is called. The identity
+ * number of an object the start-up numbered, the length of a vector of the heap and the
+ * remainder of known integers are known. What the walk does not model -- a built-in it
+ * does not know -- is handed its arguments: a function among them is walked as called
+ * with what was handed out, a container holds it, and its answer is that too, data of any
+ * kind or something handed out before. Anything, apart from it, is what no rule of the
+ * walk says: a function called on it is every function. It runs on a resolved copy of the
+ * program, each {@code if} found again in the program by the copy's shape.
  *
  * <p>
  * Its mistakes cannot change an answer: an arm it finds no run takes becomes a trap
@@ -248,6 +252,9 @@ final class StartupFold {
 		/** Everything the start-up left in it, a container. */
 		@Nullable Value frozen;
 
+		/** The group of the heap's instances it is one of, if any. */
+		@Nullable Group group;
+
 		@Nullable HashMap<String, LispVal> entries;
 
 		Ref(int id, LispVal object, @Nullable Struct struct) {
@@ -357,6 +364,55 @@ final class StartupFold {
 			super(id);
 			this.struct = struct;
 			this.handed = handed;
+		}
+
+	}
+
+	/**
+	 * Instances of one structure the start-up left together -- the elements of a vector
+	 * of the heap of that structure, and those their slots of it hold, to the end -- as
+	 * one: where a value keeps more instances than it can, those of one group stand as it
+	 * before their class. A read through it is what any of them holds; a write through it
+	 * is what each may hold from then on, which each one's own read reads -- not every
+	 * instance of the class.
+	 */
+	private static final class Group extends El {
+
+		final Struct struct;
+
+		/** The heap's instances it stands for. */
+		final List<LispVal> members;
+
+		/** By slot: what was written through it, which each of them may hold. */
+		Cell @Nullable [] through;
+
+		/** By slot: what any of them holds, once a walk reads it through the group. */
+		Cell @Nullable [] all;
+
+		/** Whether one of them was handed out. */
+		boolean handed;
+
+		Group(int id, Struct struct, List<LispVal> members) {
+			super(id);
+			this.struct = struct;
+			this.members = members;
+		}
+
+	}
+
+	/**
+	 * A slot of an instance of a group: what is written to it is written to what any of
+	 * them holds, once a walk reads that.
+	 */
+	private static final class GroupCell extends Cell {
+
+		final Group group;
+
+		final int index;
+
+		GroupCell(Group group, int index) {
+			this.group = group;
+			this.index = index;
 		}
 
 	}
@@ -1414,6 +1470,8 @@ final class StartupFold {
 	StartupFold(List<LispVal> program, Function<LispCons, @Nullable LispVal> frozen, List<LispVal> heap,
 			Function<LispLambda, @Nullable LispCons> heapLambda) {
 		this.current = new Item(0, new Root(LispNil.INSTANCE), null, Ctx.EMPTY);
+		// before any object of the heap is the walk's: each knows its group
+		groupHeap(heap);
 		List<LispVal> resolved = new PackageResolver().resolveProgram(program);
 		for (int i = 0; i < program.size(); i++) {
 			correspond(program.get(i), resolved.get(i));
@@ -2279,6 +2337,9 @@ final class StartupFold {
 			Struct struct = object instanceof LispInstance instance ? structOf(instance) : null;
 			known = new Ref(this.nextId++, object, struct);
 			this.refs.put(object, known);
+			if (struct != null) {
+				known.group = groupOf(object, struct);
+			}
 		}
 		return known;
 	}
@@ -2693,6 +2754,8 @@ final class StartupFold {
 		boolean wilds = false;
 		boolean handeds = false;
 		int standings = 0;
+		int groups = 0;
+		int grouped = 0;
 		for (El el : els) {
 			if (el instanceof New made && made.ctx == Ctx.PLACE) {
 				standings++;
@@ -2701,6 +2764,9 @@ final class StartupFold {
 				case Ref ref -> {
 					if (ref.struct != null) {
 						instances++;
+						if (ref.group != null) {
+							grouped++;
+						}
 					}
 					else if (ref.isFunction()) {
 						functions++;
@@ -2710,6 +2776,10 @@ final class StartupFold {
 					}
 				}
 				case New made -> instances++;
+				case Group group -> {
+					instances++;
+					groups++;
+				}
 				case AnyOf any -> {
 					if (any.handed) {
 						handeds = true;
@@ -2757,7 +2827,7 @@ final class StartupFold {
 		if (!(classes && (instances > 0 || handeds)) && !(other && (integers > 0 || data)) && instances <= OBJECTS
 				&& integers <= INTEGERS && texts <= TEXTS && lams <= PER_SITE && mades <= PER_SITE
 				&& functions <= FUNCTIONS && rest <= ELEMENTS && !(wilds && (lams > 1 || mades > 1))
-				&& !(standings > 0 && instances > standings)) {
+				&& !(standings > 0 && instances > standings) && !(groups > 0 && grouped > 0)) {
 			return new Value(els, false);
 		}
 		List<El> kept = new ArrayList<>(Arrays.asList(els));
@@ -2823,8 +2893,40 @@ final class StartupFold {
 			kept = new ArrayList<>(new LinkedHashSet<>(kept));
 			instances = 0;
 			for (El el : kept) {
-				if (el instanceof New || el instanceof Ref ref && ref.struct != null) {
+				if (el instanceof New || el instanceof Group || el instanceof Ref ref && ref.struct != null) {
 					instances++;
+				}
+			}
+		}
+		if (groups > 0 || grouped > 0 && instances > OBJECTS) {
+			// the instances of one group of the heap as the group, before their class; an
+			// instance of a group beside it is the group
+			Set<Group> present = Collections.newSetFromMap(new IdentityHashMap<>());
+			IdentityHashMap<Group, Integer> perGroup = new IdentityHashMap<>();
+			for (El el : kept) {
+				if (el instanceof Group group) {
+					present.add(group);
+				}
+				else if (el instanceof Ref ref && ref.group != null) {
+					perGroup.merge(ref.group, 1, Integer::sum);
+				}
+			}
+			if (instances > OBJECTS) {
+				for (Map.Entry<Group, Integer> each : perGroup.entrySet()) {
+					if (each.getValue() > 1) {
+						present.add(each.getKey());
+					}
+				}
+			}
+			if (!present.isEmpty()) {
+				kept.replaceAll(el -> el instanceof Ref ref && ref.group != null && present.contains(ref.group)
+						? ref.group : el);
+				kept = new ArrayList<>(new LinkedHashSet<>(kept));
+				instances = 0;
+				for (El el : kept) {
+					if (el instanceof New || el instanceof Group || el instanceof Ref ref && ref.struct != null) {
+						instances++;
+					}
 				}
 			}
 		}
@@ -2903,7 +3005,7 @@ final class StartupFold {
 				called++;
 			}
 			else if (!(el instanceof Imm imm && imm.isData()) && !(el instanceof Ref ref && ref.struct != null)
-					&& !(el instanceof New)) {
+					&& !(el instanceof New) && !(el instanceof Group)) {
 				counted++;
 			}
 		}
@@ -2928,6 +3030,7 @@ final class StartupFold {
 			case Ref ref -> ref.struct;
 			case New made -> made.struct;
 			case AnyOf any -> any.struct;
+			case Group group -> group.struct;
 			default -> null;
 		};
 	}
@@ -2966,6 +3069,12 @@ final class StartupFold {
 		wake(cell.readers);
 		if (cell instanceof PlaceCell slot && slot.place.all != null) {
 			Cell all = slot.place.all[slot.index];
+			if (all != null) {
+				write(all, value);
+			}
+		}
+		if (cell instanceof GroupCell slot && slot.group.all != null) {
+			Cell all = slot.group.all[slot.index];
 			if (all != null) {
 				write(all, value);
 			}
@@ -3101,6 +3210,10 @@ final class StartupFold {
 		if (struct.allHanded) {
 			return;
 		}
+		Group group = el instanceof Ref member ? member.group : null;
+		if (group != null) {
+			group.handed = true;
+		}
 		for (int i = 0; i < struct.slots.length; i++) {
 			Cell own = el instanceof Ref ref ? cell(ref, i) : cell((New) el, i);
 			Cell written = struct.handedWrites == null ? null : struct.handedWrites[i];
@@ -3108,6 +3221,10 @@ final class StartupFold {
 				write(own, written.value);
 			}
 			write(handedAll(struct, i), own.value);
+			Cell through = group == null || group.through == null ? null : group.through[i];
+			if (through != null) {
+				write(handedAll(struct, i), through.value);
+			}
 		}
 		if (struct.handedList.size() == 1) {
 			handing(struct, Value.of(handedOf(struct)));
@@ -5460,6 +5577,18 @@ final class StartupFold {
 					return evaluated;
 				}
 			}
+			if ("LENGTH".equals(op) && args.size() == 1) {
+				Value lengths = heapLengths(args.get(0));
+				if (lengths != null) {
+					return lengths;
+				}
+			}
+			if ("REM".equals(op)) {
+				Value remainders = remainders(args);
+				if (remainders != null) {
+					return remainders;
+				}
+			}
 			return OTHER;
 		}
 		switch (op) {
@@ -6002,6 +6131,74 @@ final class StartupFold {
 		return result;
 	}
 
+	/**
+	 * The lengths of vectors of the heap, each a simple vector -- no fill pointer, not
+	 * adjustable --, whose length no run changes ({@code .kb/adjustable-arrays.md}: an
+	 * array that is not adjustable is adjusted into a new one), and of texts; null where
+	 * the value may be anything else.
+	 */
+	private @Nullable Value heapLengths(Value value) {
+		if (value.top || value.els.length == 0) {
+			return null;
+		}
+		Value result = Value.BOTTOM;
+		for (El el : value.els) {
+			Value length;
+			if (el instanceof Ref ref && ref.object instanceof LispArray array && !array.adjustable()
+					&& !array.hasFillPointer() && array.dimensions().length == 1) {
+				length = integer(array.dimensions()[0]);
+			}
+			else if (el instanceof Imm imm && imm.isText()) {
+				length = constantCall("LENGTH", List.of(Value.of(imm)));
+			}
+			else {
+				return null;
+			}
+			if (length == null) {
+				return null;
+			}
+			result = join(result, length);
+		}
+		return result;
+	}
+
+	/**
+	 * {@code rem} of the integers its arguments may be, where they are few and no divisor
+	 * is 0: Java's remainder of longs, which truncates as {@code rem} does.
+	 */
+	private @Nullable Value remainders(List<Value> args) {
+		if (args.size() != 2) {
+			return null;
+		}
+		long[][] ints = new long[2][];
+		for (int i = 0; i < 2; i++) {
+			Value arg = args.get(i);
+			if (arg.top || arg.els.length == 0 || arg.els.length > 16) {
+				return null;
+			}
+			ints[i] = new long[arg.els.length];
+			for (int j = 0; j < arg.els.length; j++) {
+				if (!(arg.els[j] instanceof Imm imm) || !(imm.value instanceof LispInteger v)) {
+					return null;
+				}
+				ints[i][j] = v.value();
+			}
+		}
+		if (ints[0].length * ints[1].length > 64) {
+			return null;
+		}
+		Value result = Value.BOTTOM;
+		for (long a : ints[0]) {
+			for (long b : ints[1]) {
+				if (b == 0) {
+					return null;
+				}
+				result = join(result, integer(a % b));
+			}
+		}
+		return result;
+	}
+
 	/** A bit operation over the integers its arguments may be, where they are few. */
 	private Value folded(String op, List<Value> args) {
 		int needed = "LOGNOT".equals(op) ? 1 : 2;
@@ -6102,6 +6299,12 @@ final class StartupFold {
 		}
 		if (a instanceof Imm || b instanceof Imm) {
 			return false;
+		}
+		if (a instanceof Group || b instanceof Group) {
+			Group group = (Group) (a instanceof Group ? a : b);
+			El other = a instanceof Group ? b : a;
+			return other instanceof Ref ref ? ref.group == group
+					: other instanceof AnyOf any && any.struct == group.struct;
 		}
 		Struct sa = classOf(a);
 		Struct sb = classOf(b);
@@ -6587,9 +6790,9 @@ final class StartupFold {
 					result = Value.ESCAPED;
 				}
 				default -> {
-					if (el instanceof Made || el instanceof New || el instanceof AnyOf || el instanceof Caught
-							|| el instanceof Ref ref && (ref.struct != null || ref.object instanceof LispArray
-									|| ref.object instanceof LispHashTable)) {
+					if (el instanceof Made || el instanceof New || el instanceof AnyOf || el instanceof Group
+							|| el instanceof Caught || el instanceof Ref ref && (ref.struct != null
+									|| ref.object instanceof LispArray || ref.object instanceof LispHashTable)) {
 						// a container, an instance of a structure, a condition: calling
 						// it signals
 						note("a call of what is no function");
@@ -6853,8 +7056,57 @@ final class StartupFold {
 				answer = evaluated;
 			}
 		}
+		if (site != null && !answer.isBottom() && IDENTITY_NUMBER.equals(defun.name) && !args.isEmpty()) {
+			// walked all the same: the number of an object the start-up numbered
+			Value numbered = identityNumbers(args.get(0));
+			if (numbered != null) {
+				answer = numbered;
+			}
+		}
 		// what the vector holds at the place of this call, whichever walk is of it
 		return filling ? filledAt(args.get(0), answer) : answer;
+	}
+
+	private static final String IDENTITY_NUMBER = "RONTOLISP::%JAVA-IDENTITY-NUMBER";
+
+	/** The run time's table of the identity numbers given, an {@code eq} table. */
+	private static final String IDENTITIES = "RONTOLISP::%JAVA-IDENTITIES";
+
+	/** The numbers the start-up gave, by object; null before it is asked. */
+	private @Nullable IdentityHashMap<LispVal, LispVal> numbered;
+
+	/**
+	 * The identity numbers of objects of the heap the start-up numbered, or null where
+	 * the value may be another object. {@code %java-identity-number} alone names its
+	 * table, writes it only for an object it holds no number of, and nothing removes one:
+	 * a number the start-up gave is the one every run reads, while the global holds the
+	 * heap's table.
+	 */
+	private @Nullable Value identityNumbers(Value value) {
+		Cell cell = this.globals.get(IDENTITIES);
+		if (cell == null || value.top || value.els.length == 0) {
+			return null;
+		}
+		if (!(read(cell).only() instanceof Ref table) || !(table.object instanceof LispHashTable frozen)) {
+			return null;
+		}
+		IdentityHashMap<LispVal, LispVal> numbers = this.numbered;
+		if (numbers == null) {
+			numbers = new IdentityHashMap<>();
+			for (LispHashTable.Entry entry : frozen.entries()) {
+				numbers.put(entry.key(), entry.value());
+			}
+			this.numbered = numbers;
+		}
+		Value result = Value.BOTTOM;
+		for (El el : value.els) {
+			LispVal number = el instanceof Ref ref ? numbers.get(ref.object) : null;
+			if (number == null) {
+				return null;
+			}
+			result = join(result, valueOf(number));
+		}
+		return result;
 	}
 
 	// --- calls of constants evaluated where the program is compiled
@@ -7238,10 +7490,64 @@ final class StartupFold {
 			return Value.BOTTOM;
 		}
 		if (defun != null) {
+			Struct built = builds(defun);
+			if (built != null) {
+				// a structure's constructor: the instance is made where it is called
+				reach(defun);
+				return construct(name, built, values, site);
+			}
 			return callDefun(defun, values, site, discarded);
 		}
 		Struct made = this.constructors.get(name);
 		return made != null ? construct(name, made, values, site) : unknown(name, values);
+	}
+
+	/**
+	 * The structure a function makes where it is a structure's constructor written out --
+	 * its body one {@code %obj-new} of the structure's tag, each slot its parameter of
+	 * that name or the slot's default, its parameters those its lambda list gives the
+	 * constructor --, else null. Walked as a function, its walks were of its first
+	 * argument, so one walk joined what every call gave it.
+	 */
+	private @Nullable Struct builds(Defun defun) {
+		Struct struct = this.constructors.get(defun.name);
+		LispVal positional = this.positional.get(defun.name);
+		if (struct == null || positional == null || !(defun.body instanceof LispCons body)
+				|| !(body.cdr() instanceof LispNil) || !(body.car() instanceof LispCons made)
+				|| !(made.car() instanceof LispSymbol op) || !"%OBJ-NEW".equals(op.name())
+				|| !(made.cdr() instanceof LispCons tagged)) {
+			return null;
+		}
+		String tag = designator(tagged.car());
+		if (tag == null || this.structs.get(structureOf(tag)) != struct) {
+			return null;
+		}
+		List<String> params = new ArrayList<>();
+		for (LispVal p = positional; p instanceof LispCons c; p = c.cdr()) {
+			if (!(c.car() instanceof LispSymbol s) || s.name().startsWith("&")) {
+				return null;
+			}
+			params.add(s.name());
+		}
+		if (!params.equals(defun.params.required) || defun.params.count() != params.size()
+				|| defun.params.rest != null) {
+			return null;
+		}
+		int i = 0;
+		for (LispVal arg = tagged.cdr(); arg instanceof LispCons c; arg = c.cdr(), i++) {
+			if (i >= struct.slots.length) {
+				return null;
+			}
+			if (c.car() instanceof LispSymbol s && params.contains(s.name())) {
+				if (!bare(s.name()).equals(struct.slots[i])) {
+					return null;
+				}
+			}
+			else if (c.car() instanceof LispCons || !valueOf(c.car()).same(struct.defaults[i])) {
+				return null;
+			}
+		}
+		return i == struct.slots.length ? struct : null;
 	}
 
 	// --- escapes
@@ -7304,6 +7610,13 @@ final class StartupFold {
 			}
 			case Ref ref when ref.struct != null -> handOutInstance(ref, ref.struct);
 			case New made -> handOutInstance(made, made.struct);
+			case Group group -> {
+				if (this.listing == 0) {
+					for (LispVal member : group.members) {
+						handOutInstance(ref(member), group.struct);
+					}
+				}
+			}
 			case AnyOf any -> {
 				if (!any.handed) {
 					handOutClass(any.struct);
@@ -7464,7 +7777,7 @@ final class StartupFold {
 		}
 		Cell cell = cells[index];
 		if (cell == null) {
-			cell = new Cell();
+			cell = ref.group == null ? new Cell() : new GroupCell(ref.group, index);
 			cell.value = frozenSlot((LispInstance) ref.object, struct.slots[index]);
 			cells[index] = cell;
 		}
@@ -7575,7 +7888,9 @@ final class StartupFold {
 
 	private Value slotOf(El el, Struct struct, int index) {
 		return switch (el) {
-			case Ref ref -> join(read(cell(ref, index)), read(byClass(struct, index)));
+			case Ref ref -> ref.group == null ? join(read(cell(ref, index)), read(byClass(struct, index)))
+					: join(join(read(cell(ref, index)), read(byClass(struct, index))), read(through(ref.group, index)));
+			case Group group -> readGroup(group, struct, index);
 			case New made when made.ctx == Ctx.PLACE -> readPlace(made, struct, index);
 			case New made -> join(read(cell(made, index)), read(byClass(struct, index)));
 			case AnyOf any when any.handed -> readHanded(struct, index);
@@ -7639,12 +7954,162 @@ final class StartupFold {
 		}
 		switch (el) {
 			case Ref ref -> writeOwn(cell(ref, index), ref.handed, struct, index, value);
+			case Group group -> writeGroup(group, struct, index, value);
 			case New made when made.ctx == Ctx.PLACE -> writePlace(made, struct, index, value);
 			case New made -> writeOwn(cell(made, index), made.handed, struct, index, value);
 			case AnyOf any when any.handed -> writeHanded(struct, index, value);
 			default -> write(byClass(struct, index), value);
 		}
 		write(all(struct, index), value);
+	}
+
+	/** A slot read through a group: what any of its instances holds. */
+	private Value readGroup(Group group, Struct struct, int index) {
+		return join(join(read(groupAll(group, struct, index)), read(byClass(struct, index))),
+				read(through(group, index)));
+	}
+
+	/**
+	 * A write through a group: what each of its instances may hold, which each one's read
+	 * reads.
+	 */
+	private void writeGroup(Group group, Struct struct, int index, Value value) {
+		write(through(group, index), value);
+		if (group.handed && !struct.allHanded) {
+			write(handedAll(struct, index), value);
+		}
+	}
+
+	/** What was written through a group to a slot. */
+	private static Cell through(Group group, int index) {
+		Cell[] cells = group.through;
+		if (cells == null) {
+			cells = new Cell[group.struct.slots.length];
+			group.through = cells;
+		}
+		Cell cell = cells[index];
+		if (cell == null) {
+			cell = new Cell();
+			cells[index] = cell;
+		}
+		return cell;
+	}
+
+	/**
+	 * What a slot of any instance of a group holds: what each held when a walk first
+	 * reads it, and what is written to any of them from then on.
+	 */
+	private Cell groupAll(Group group, Struct struct, int index) {
+		Cell[] cells = group.all;
+		if (cells == null) {
+			cells = new Cell[struct.slots.length];
+			group.all = cells;
+		}
+		Cell cell = cells[index];
+		if (cell == null) {
+			cell = new Cell();
+			cells[index] = cell;
+			Value held = Value.BOTTOM;
+			for (LispVal member : group.members) {
+				held = join(held, cell(ref(member), index).value);
+			}
+			cell.value = held;
+		}
+		return cell;
+	}
+
+	/** The group of the heap's instances an instance of the heap is one of, or null. */
+	private @Nullable Group groupOf(LispVal object, Struct struct) {
+		Object key = this.groupKeys.get(object);
+		if (key == null) {
+			return null;
+		}
+		Group group = this.groups.get(key);
+		if (group == null) {
+			group = new Group(this.nextId++, struct, Objects.requireNonNull(this.groupMembers.get(key)));
+			this.groups.put(key, group);
+		}
+		return group;
+	}
+
+	/** Of each instance of the heap in a group of two or more, the group's key. */
+	private final IdentityHashMap<LispVal, Object> groupKeys = new IdentityHashMap<>();
+
+	/** By a group's key, its instances. */
+	private final IdentityHashMap<Object, List<LispVal>> groupMembers = new IdentityHashMap<>();
+
+	private final IdentityHashMap<Object, Group> groups = new IdentityHashMap<>();
+
+	/**
+	 * The heap's instances in groups: those of one structure a vector of the heap holds,
+	 * and those of it their slots hold, to the end -- a union of each with what it is
+	 * found beside.
+	 */
+	private void groupHeap(List<LispVal> heap) {
+		IdentityHashMap<LispVal, LispVal> parent = new IdentityHashMap<>();
+		for (LispVal object : heap) {
+			if (object instanceof LispInstance instance && instance.layout().tag().startsWith(STRUCT_PREFIX)) {
+				String tag = instance.layout().tag();
+				for (int i = 0; i < instance.cellCount(); i++) {
+					if (instance.slot(i) instanceof LispInstance held && held != instance
+							&& tag.equals(held.layout().tag())) {
+						union(parent, instance, held);
+					}
+				}
+			}
+			else if (object instanceof LispArray array
+					&& array.elementTypeCode() == am.ik.rontolisp.ArrayElementTypes.T) {
+				HashMap<String, LispInstance> first = new HashMap<>();
+				for (LispVal element : array.data()) {
+					if (element instanceof LispInstance instance && instance.layout().tag().startsWith(STRUCT_PREFIX)) {
+						LispInstance seen = first.putIfAbsent(instance.layout().tag(), instance);
+						if (seen != null && seen != instance) {
+							union(parent, seen, instance);
+						}
+					}
+				}
+			}
+		}
+		IdentityHashMap<LispVal, List<LispVal>> byRoot = new IdentityHashMap<>();
+		for (LispVal object : parent.keySet()) {
+			byRoot.computeIfAbsent(root(parent, object), key -> new ArrayList<>()).add(object);
+		}
+		for (Map.Entry<LispVal, List<LispVal>> each : byRoot.entrySet()) {
+			if (each.getValue().size() > 1) {
+				this.groupMembers.put(each.getKey(), each.getValue());
+				for (LispVal member : each.getValue()) {
+					this.groupKeys.put(member, each.getKey());
+				}
+			}
+		}
+	}
+
+	private static LispVal root(IdentityHashMap<LispVal, LispVal> parent, LispVal object) {
+		LispVal at = object;
+		while (true) {
+			LispVal up = parent.getOrDefault(at, at);
+			if (up == at) {
+				break;
+			}
+			at = up;
+		}
+		LispVal walk = object;
+		while (walk != at) {
+			LispVal up = parent.getOrDefault(walk, walk);
+			parent.put(walk, at);
+			walk = up;
+		}
+		return at;
+	}
+
+	private static void union(IdentityHashMap<LispVal, LispVal> parent, LispVal a, LispVal b) {
+		parent.putIfAbsent(a, a);
+		parent.putIfAbsent(b, b);
+		LispVal ra = root(parent, a);
+		LispVal rb = root(parent, b);
+		if (ra != rb) {
+			parent.put(rb, ra);
+		}
 	}
 
 	/**
@@ -8954,6 +9419,7 @@ final class StartupFold {
 					: ref.isFunction() ? (Boolean) (atom || "FUNCTIONP".equals(op)) : builtinTest(op, ref.object);
 			case New made -> atom;
 			case AnyOf any -> atom;
+			case Group group -> atom;
 			case Fn fn -> atom || "FUNCTIONP".equals(op);
 			case Lam lam -> atom || "FUNCTIONP".equals(op);
 			case Caught caught -> atom;
@@ -9666,6 +10132,7 @@ final class StartupFold {
 					: ref.object.getClass().getSimpleName() + "#" + ref.id;
 			case New made -> (made.ctx == Ctx.PLACE ? "each new " : "new ") + made.struct.name + "#" + made.id;
 			case AnyOf any -> (any.handed ? "handed " : "any ") + any.struct.name;
+			case Group group -> "a group of " + group.members.size() + " " + group.struct.name + "#" + group.id;
 			case Fn fn -> "#'" + fn.defun.name;
 			case Lam lam -> "lambda#" + lam.id;
 			case Made made -> "made" + made.kind + "#" + made.id;
