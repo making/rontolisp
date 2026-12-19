@@ -175,7 +175,14 @@ start-up cached; the walk had neither the context class loader (a local a try as
 structures with an instance handed out in the bound, 79 whole: past what a value keeps), the
 `ambient` exceptions (left out, unsound: the bound 5,217, full reach the same 12,767),
 `PER_SITE` 32, every heap map's lookup of known arguments answered by the interpreter (93 of
-4,325 lookups in the bound have such arguments; `process` and `make` the same).
+4,325 lookups in the bound have such arguments; `process` and `make` the same). Deployed
+2026-12-19 by `mvn package` on integration 9b8726c0b (raw below the deployed):
+`hello-mvcfn-spring` 1,774,195 / 882,034 (wrangler 4.176.0: 1,738.35 KiB, gzip 871.31),
+`rest-controller` 2,150,696 / 1,058,809 (2,106.04, gzip 1,047.39), `spring-boot-webmvc`
+5,059,043 / 2,462,004 (4,946.34, gzip 2,430.54); the served corpus's `spring` lane passing
+there (`FetchSpecE2eTest#javaHttpServer`, 1,280 tests; with the native binary and its runner
+stub 1,486), `/` 200 and `/nope` 404 from each public address, the Boot Worker's README
+requests as written.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
