@@ -18733,11 +18733,18 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * and its name: for each class object made of an annotation interface written as
 	 * source -- the program's, a library's, the library's own --, the default of each of
 	 * its elements that has one, boxed, made at each call as the annotation's default is
-	 * ({@link JavaClasses#annotationDefaults}); {@code NIL} of any other.
+	 * ({@link JavaClasses#annotationDefaults}); {@code NIL} of any other. Where the
+	 * annotations of defaults are {@link #TEXT_TABLE} or more, each is an arm testing the
+	 * class's kind once whose body tests the element's names, which {@link #armFunctions}
+	 * makes a function of its own: below, the dispatch pages' packing grows a module
+	 * (rest-controller Application's 32 kinds, 111 elements: +2,439 B of wasm), and the
+	 * arms stay one test of the class and the element each.
 	 */
 	private LispVal methodDefaultFunction(Making making) {
 		LispSymbol name = new LispSymbol("%n");
-		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		record ClassDefaults(LispVal object, List<LispVal> elements) {
+		}
+		List<ClassDefaults> groups = new ArrayList<>();
 		for (Map.Entry<JavaType, LispVal> object : List.copyOf(making.made().entrySet())) {
 			if (!(object.getKey() instanceof ClassType named) || !named.declaration().isAnnotation
 					|| named.declaration().declaration == null || named.declaration().absent != null) {
@@ -18772,7 +18779,19 @@ final class JavaLowering implements JavaEmitter.Context {
 				elements.add(list(call("equal", name, string(element.name)), value));
 			}
 			if (elements.size() > 1) {
-				arms.add(list(call("eq", RECEIVER, object.getValue()), list(elements)));
+				groups.add(new ClassDefaults(object.getValue(), elements));
+			}
+		}
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (ClassDefaults group : groups) {
+			if (groups.size() >= TEXT_TABLE) {
+				arms.add(list(call("eq", RECEIVER, group.object()), list(group.elements())));
+			}
+			else {
+				for (LispVal element : group.elements().subList(1, group.elements().size())) {
+					List<LispVal> pair = ((LispCons) element).toList();
+					arms.add(list(call("and", call("eq", RECEIVER, group.object()), pair.get(0)), pair.get(1)));
+				}
 			}
 		}
 		arms.add(list(T, NIL));

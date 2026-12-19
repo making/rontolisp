@@ -496,6 +496,15 @@ B of body -> 3,225 and 527,313 (9 of `%class-members%placed%rest`'s 238 arms, th
 2,855 and 353,411, its tables 29,456 B -> 6,491 and 14 arms of 3,214. A fresh process's CPU
 for the instance, `_initialize` and the three the same within noise (median of 7 in turn, load
 30-55: 1.94 s against 1.92).
+2026-12-19, the class annotations' 511-arm table a sparse text whose dispatch is two
+functions of at most 256 clauses and a method's defaults a table over its class
+([java-frontend.md](java-frontend.md), "A sparse-text table of more than 256 bodies, and a
+method's defaults by class"): the
+Worker 5,063,853 -> 5,060,479 B (2,462,290 -> 2,461,661 gzip -9); `GET /` 3,226 functions
+and 502,997 B of body -> 3,218 and 492,961 (`%class-annotations%placed` 4,718 and its `%2`
+4,517, the dispatch alone, no arm of a class the request did not ask), `/hello/Spring`
+449 and 53,515 -> 451 and 53,313, `/greeting/Spring` 1,121 and 97,131 -> 1,121 and 97,186;
+`rest-controller` Application and the other nine Workers and spring-di byte-identical.
 **Traps of the measure**: node loads its fetch classes at the first
 `Request`, 35-45 ms inside whatever is timed first (`rest-controller` 184-192 ms with a
 `Request` made before the timing, 221-241 without); and what a servlet's initialization

@@ -2809,6 +2809,25 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   more 5,112,796: what an arm costs moves with the dispatch pages' packing more than with its
   own bytes, so the budget, not one module's measure, bounds it. `WasmInliner` moves no arm back: it leaves
   a module with an element section alone, which a Java program's `ref.func`s declare.
+- **A sparse-text table of more than 256 bodies, and a method's defaults by class** (2026-12-19):
+  `armText` takes any body count; `segmented` cuts a `cond` under a one-binding `let` too,
+  each part binding the text again, so the dispatch over `%arm` is at most 256 clauses a
+  function (2 for `%class-annotations%placed`'s 511 arms, 3,417 characters of text).
+  `methodDefaultFunction` groups an annotation's elements under one test of its kind and
+  tests the names in the arm (`armFunctions` makes it one `%aN |%n|` function) where the
+  annotations of defaults are `TEXT_TABLE` (64) or more: rest-controller `Application`'s 32
+  classes (111 elements) grew +2,439 B raw and +1,139 with the arms kept inline, while its
+  `GET /` saved 1,142 B of body, so below 64 the arms stay a test of kind and name each and
+  the module is byte-identical. The Worker's 115 classes (361 elements) cost 760 B raw over
+  the sparse text alone and save 5,215 B of `GET /`'s body and 485 B gzip: 5,063,853 /
+  2,462,290 -> 5,060,479 / 2,461,661, `GET /` 3,226 functions and 502,997 B of body ->
+  3,218 and 492,961 (`%class-annotations%placed` and its `%2` compile as the dispatch alone,
+  4,718 and 4,517 B), `/hello/Spring` 449 and 53,515 -> 451 and 53,313, `/greeting/Spring`
+  1,121 and 97,131 -> 1,121 and 97,186.
+  **`ARM_FUNCTION_BYTES` is a bound, not a measure** (2026-12-19): at 1 on the Worker it
+  split 1,436 arms against 1,313, 5,057,047 / 2,461,842 B (raw -3,432, gzip +181), `GET /`
+  493,876 B of body (+915): an arm's cost moves with the dispatch pages' packing and the
+  optimizer, so 8 stays as the budget's upper bound.
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (the segments, a text of names and of records, a table's arms by a text, a JDK class's
   line of annotations, a sparse text and the arms its saving pays) and

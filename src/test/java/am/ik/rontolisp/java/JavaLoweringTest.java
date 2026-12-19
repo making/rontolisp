@@ -288,15 +288,26 @@ class JavaLoweringTest {
 		assertThat(split.get(0).print()).startsWith("(DEFUN |t%placed| (|%kind|) (LET ((|%arm| ")
 			.contains("(|t%placed%2| |%kind|)");
 		assertThat(split.get(1).print()).startsWith("(DEFUN |t%placed%2| (|%kind|) (LET ((|%arm| ");
-		// a method's defaults test the class's kind once and the element's name in the
-		// arm
+		// a method's defaults of 64 classes or more test the class's kind once and the
+		// element's name in the arm
+		StringBuilder defaults = new StringBuilder();
+		for (int i = 0; i < 64; i++) {
+			defaults.append("@interface D").append(i).append(" { int v() default 1; String n() default \"x\"; }\n");
+		}
+		defaults.append("void main() { Class<?>[] all = {");
+		for (int i = 0; i < 64; i++) {
+			defaults.append("D").append(i).append(".class,");
+		}
+		defaults.append("}; for (Class<?> c : all) { IO.println(c.getDeclaredMethods()[0].getDefaultValue()); } }");
+		assertThat(lower(defaults.toString(), "Main.java")).anyMatch(
+				form -> form.startsWith("(DEFUN |%method-default%placed| ") && form.contains("(COND ((EQL |%kind| ")
+						&& form.contains("(EQUAL |%n| \"n\")") && !form.contains("(AND (EQL |%kind|"));
 		assertThat(lower(
 				"@interface D { int v() default 1; String n() default \"x\"; }\n"
 						+ "void main() { IO.println(D.class.getDeclaredMethods()[0].getDefaultValue()); }",
 				"Main.java"))
 			.anyMatch(
-					form -> form.startsWith("(DEFUN |%method-default%placed| ") && form.contains("(COND ((EQL |%kind| ")
-							&& form.contains("(EQUAL |%n| \"n\")") && !form.contains("(AND (EQL |%kind|"));
+					form -> form.startsWith("(DEFUN |%method-default%placed| ") && form.contains("(AND (EQL |%kind| "));
 		List<String> asked = Java.read(source.toString(), "Main.java", JavaFiles.NONE, null, true)
 			.stream()
 			.map(LispVal::print)
