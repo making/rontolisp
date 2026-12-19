@@ -17,7 +17,42 @@ size component 1,679,826 / 807,445); spring-boot-webmvc Worker (`mvn package`)
 5,091,245 / 2,463,613 before this round's merge at `edb47df19`. Everything measured in
 `o23`'s rounds is in `.kb/optimize-dead-code-elimination.md` and the notes it links.
 
-1. **Plan 1: what the requests never call.** Body bytes by package are in `o23`'s anatomy
+**Round 1 (2026-12-19, at `65103fedb`, partial).** Measured before the round's merge:
+`Application` Worker (start-up kept) 2,150,658 raw / 1,057,746 gzip -9 -n B, bodies
+1,502,871 B in 14,436 functions; `hello-mvcfn-spring` 1,772,692 / 881,249, bodies
+1,235,265 B in 11,484 functions. Plan 1 done: the finished `Application` module was
+instrumented outside the compiler (one exported mutable i64 global per defined function
+incremented at each body's entry) and run in one node v24.22.3 instance through the 15
+`rest-controller` requests (instrumented and plain modules answered all 15 identically).
+Called at least once 563,085 B / 4,283 f; never called 939,786 B / 10,153 f (62.5 %):
+by first static entry from called/root code, 415,674 B / 4,441 f an untaken branch of a
+called function, 264,987 B / 3,075 f behind `%jdk-*`/`%class-*` reflection tables (o06's),
+45,083 B / 600 f behind Object dispatcher arms, 213,364 B / 2,032 f behind funcall ladder
+arms, 678 B / 5 f roots only. Numbers and package table:
+`.kb/optimize-dead-code-elimination.md`, "What a request never calls". Plan 3 measured
+there too: `Application` over `hello-mvcfn-spring` +267,606 B / +2,952 f; added machinery
+68,090 B (mvc.method/annotation/condition/bind + web.method + servlet.mvc), annotation
+synthesis 5,414 B, proxies 1,592 B (jdk.proxy1 1,571, java.beans 21), controller 2,076 B,
+tiny-json 7,028, DataBinder 7,765, Spring HTTP 18,611, web other 15,699, servlet
+transport 11,766, reflection tables 29,467 (o06), ripple through java.*, Lisp and
+dispatchers the rest.
+
+Remaining:
+1. **Plan 2: a sound static lever among what a request never calls.** Every uncalled
+   function is statically reachable; the recoverable-looking pools are the 213,364 B of
+   funcall-ladder-arm islands (arms whose funcId is made in a kept body; narrowing needs a
+   sound maker/value argument, not the dynamic count) and the 415,674 B of untaken branches
+   in called bodies (`%FMT-*` 19,354 B via `%PRINT-OBJECT-LEAF` -> `%CONDITION-REPORT-STR`,
+   `%JAVA-FLOAT-STRING` 2,230 B, `%POS-WALK` 1,830 B, the never-called ladders 12,936 B).
+   The 264,987 B behind `%jdk-*`/`%class-*` tables are o06's. No lever added in round 1.
+2. Each lever measured as this file's top asks (served corpus closed lane, JavaSpecE2eTest,
+   sizes of the Workers/examples/size-report, then the merge and the two lanes again); two
+   consecutive levers under 0.5 % of `Application`'s raw size close the todo with the
+   numbers and the reason in `.kb/optimize-dead-code-elimination.md`.
+
+Original plan:
+
+1. **Plan 1: what the requests never call.** (Done 2026-12-19, above.) Body bytes by package are in `o23`'s anatomy
    (2026-12-18, `07301367d`, `-Drontolisp.wasm.debug-func-sizes`): `Application` 2,229,512 B
    had code 1,575,671 (bodies 1,558,757 in 14,398 functions), data 594,387, globals 41,188.
    Bodies outside the reflection tables: SpEL 71,171; web.servlet 69,054; beans.factory
@@ -26,7 +61,7 @@ size component 1,679,826 / 807,445); spring-boot-webmvc Worker (`mvn package`)
    (`_func_326` 27,856) belong to o06, not here. What a request does not run still needs a
    dynamic call counter per function (node 24): the packages are statically reachable through
    the tables and the start-up.
-2. **Plan 3: the annotated controller's own.** Not yet measured split proxies vs resolvers:
+2. **Plan 3: the annotated controller's own.** (Done 2026-12-19, above; the original text follows.)
    2026-12-18 `Application` bodies 1,558,757 against hello-mvcfn-spring 1,284,713 = 274,044 B
    more; 2026-12-12 `Application` over hello-mvcfn-spring 103,319 / 33,210 with both
    start-ups in the module, 289,901 / 111,800 with both images; java.beans 3,547 B. Split
