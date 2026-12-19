@@ -1288,8 +1288,10 @@ budget's unit.
 
   `uploads` 315,311 / 136,850 -> 315,086 / 136,759, the lite hello world 258,563 / 113,525
   -> 258,480 / 113,483, `hello-blobstore` gzip -2; `hello-servlet`, `hello-session`,
-  `hello-config`, `hello-java`, `hello-jdbc` and `spring-di` the same bytes. The bound (the
-  five of `.todo/o06` held, exact uses) 5,222 -> 5,207. Pinned:
+  `hello-config`, `hello-java`, `hello-jdbc` and `spring-di` the same bytes. On integration
+  5d7dada0f (o33's tables since aaaec44f2) every module the same bytes as above but Boot's,
+  5,060,479 / 2,461,661 -> 5,059,043 / 2,462,004 (gzip +343). The bound (the five of
+  `.todo/o06` held, exact uses) 5,222 -> 5,207. Pinned:
   `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`settled` dropped: a try
   whose clause takes nothing it throws; `untried` kept: a clause may run before the
   assignment).
@@ -1306,7 +1308,17 @@ budget's unit.
   table keyed by a heap object is any number), `length` of the table's array and `rem` are
   any number, and a slot's `value` is joined with every write through any `Slot`.
   `getCachedFactory` answered by the start-up's interpreter (unsound, a measurement): 12,665
-  without the assignment lever, 5,087 with it -- `make` stopped.
+  without the assignment lever, 5,087 with it -- `make` stopped. The walk's own lookup made
+  exact (`X20` the identity number of a heap object the start-up numbered, its number; `X21`
+  `length` of a heap simple vector; `X22` integer arithmetic of known integers evaluated):
+  `find` answers the table's slot and `get` the cached `LogFactoryImpl` -- in the first walk
+  only. `Hashtable.put` of another heap table (`LogFactoryImpl`'s, keyed by a name the walk
+  does not know) writes `value`, and its `grow()` `next`, through `any Hashtable$Slot` (its
+  slots, more than `OBJECTS`, widened to their class), which every heap slot's read reads
+  (`byClass`): `make` opened 12,632. What the lookup needs is the instances a value widens
+  from one container of the heap standing for those alone, so that a write through them
+  reaches them and not every instance of the class. `X22` also triples the joins (the bound
+  8.6 -> 26.9 M, `make` opened 161 M): a loop counting known integers walks every round.
 - **Measured, not levers** (2026-12-19, round 13, the same base): the class of what was
   handed out (in the bound 198 structures have an instance handed out, 79 whole,
   `java.lang.Class` among them: their tags are past what a value keeps); the exceptions of
