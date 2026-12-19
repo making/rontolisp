@@ -20,6 +20,7 @@ import am.ik.maven.RepositoryPolicy;
 import am.ik.rontolisp.testsupport.HostWasmtime;
 import am.ik.rontolisp.testsupport.JavaLibraryJar;
 import am.ik.rontolisp.testsupport.ThreadStdio;
+import am.ik.wasm.UnpackedData;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -91,6 +92,11 @@ class JavaClassPathCliTest {
 			}
 		}
 		return entries;
+	}
+
+	// A compiled module as text, its packed data (WasmDataPack) unpacked.
+	private static String unpacked(Path module) throws Exception {
+		return new String(UnpackedData.of(Files.readAllBytes(module)), StandardCharsets.ISO_8859_1);
 	}
 
 	@Test
@@ -514,14 +520,14 @@ class JavaClassPathCliTest {
 						"test.fixture:fixture-app:1.0");
 			}
 		}
-		String carried = Files.readString(modules[0], StandardCharsets.ISO_8859_1);
+		String carried = unpacked(modules[0]);
 		assertThat(carried.contains("local/Gone.java:1:")).as("the refusal's place").isTrue();
 		assertThat(carried.contains(this.tempDir.toString())).as("a directory of the machine").isFalse();
 		assertThat(modules[1]).hasSameBinaryContentAs(modules[0]);
 		// a name computed where it runs carries every file of the roots, but not what a
 		// build left (Maven's pom.properties, a class directory) unless a constant of the
-		// program names it: here by its start and by its whole (a --no-wasi module's
-		// data is not packed, so it holds the table as text)
+		// program names it: here by its start and by its whole (the table is text in
+		// the module's data once unpacked)
 		Path naming = program("Naming.java",
 				"""
 						public class Naming {
@@ -539,12 +545,10 @@ class JavaClassPathCliTest {
 			runCli(resolver,
 					concat(new String[] { naming.toString(), "-o", named.toString(), "--no-wasi" }, sourcePath));
 		}
-		assertThat(Files.readString(unnamed, StandardCharsets.ISO_8859_1)).contains("local/note.txt")
+		assertThat(unpacked(unnamed)).contains("local/note.txt")
 			.doesNotContain("META-INF/maven/local/local/pom.properties")
 			.doesNotContain("classes/pkg/");
-		assertThat(Files.readString(named, StandardCharsets.ISO_8859_1))
-			.contains("META-INF/maven/local/local/pom.properties")
-			.contains("classes/pkg/");
+		assertThat(unpacked(named)).contains("META-INF/maven/local/local/pom.properties").contains("classes/pkg/");
 		assertThat(run("-jar", jar.toString())).isEqualTo("app aa false true true true false true false true\n");
 		// reflection over a library's classes is what reachability metadata declares: the
 		// root's own (META-INF/native-image), and with --java-metadata-repository the
