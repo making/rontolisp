@@ -52,8 +52,10 @@ import org.jspecify.annotations.Nullable;
  * that makes it and the receivers behind it, to a bounded depth -- but an object a run
  * makes where it first asks for one, made for the walk before a run does
  * ({@link #filledAsAsked}), is the heap's own. A variable is every value assigned to it
- * before the walk reads it, a loop walked until nothing it assigns changes. A test of a
- * variable gives each arm what passes it or what does not; anything, where a test or a
+ * before the walk reads it, a loop walked until nothing it assigns changes -- but what
+ * the forms of a body after an assignment of a local no closure shares read is what was
+ * assigned, after a {@code handler-case} assigning it too where no clause runs. A test of
+ * a variable gives each arm what passes it or what does not; anything, where a test or a
  * method's receiver says its class, is the instances of the classes the heap holds or
  * reached code makes. A Java exception is a value of the walk that throws it, of every
  * walk that calls that one, until a {@code handler-case} clause its class passes takes
@@ -3997,7 +3999,11 @@ final class StartupFold {
 	// --- the evaluation
 	// ------------------------------------------------------------------
 
-	/** After a test one arm of which never returns: the scope the other arm leaves. */
+	/**
+	 * After a test one arm of which never returns, the scope the other arm leaves; after
+	 * an assignment, the one where the variable holds what was assigned
+	 * ({@link #isBranch}).
+	 */
 	private @Nullable Scope after;
 
 	/** The form a body evaluates next whose value it drops: one before its last. */
@@ -4031,9 +4037,39 @@ final class StartupFold {
 		return last;
 	}
 
+	/**
+	 * Whether a form of a body leaves the forms after it the scope it says
+	 * ({@link #after}): a test one arm of which never returns, an assignment, a
+	 * {@code handler-case} no clause of which runs.
+	 */
 	private static boolean isBranch(LispVal form) {
 		String op = head(form);
-		return op != null && ("IF".equals(op) || "WHEN".equals(op) || "UNLESS".equals(op) || "OR".equals(op));
+		return op != null && ("IF".equals(op) || "WHEN".equals(op) || "UNLESS".equals(op) || "OR".equals(op)
+				|| "SETQ".equals(op) || "HANDLER-CASE".equals(op));
+	}
+
+	/**
+	 * The scope after a local is assigned: the variable holds what was assigned, its
+	 * writes reaching its binding as a refinement's do. Not of a variable a closure
+	 * shares, which one may assign or read at any time: the scope as it was.
+	 */
+	private @Nullable Scope assignedScope(@Nullable Scope scope, String name, Value value) {
+		Binding bound = Scope.var(scope, name);
+		if (bound == null) {
+			return scope;
+		}
+		Binding root = bound;
+		while (root.base != null) {
+			root = root.base;
+		}
+		Set<String> assigned = this.current.code.assigned;
+		if (root.readers != null || root.copies != null || root.backs != null
+				|| assigned != null && assigned.contains(name)) {
+			return scope;
+		}
+		Binding made = new Binding(value, ++this.made);
+		made.base = bound;
+		return new Scope(scope, Scope.VAR, name, made);
 	}
 
 	/** The rest of a body this walk leaves out: dead where no walk ever takes it. */
@@ -4127,16 +4163,24 @@ final class StartupFold {
 			}
 			case "SETQ", "PSETQ" -> {
 				Value last = NIL;
+				// each pair of a setq is assigned before the next is evaluated: what
+				// follows reads what was assigned (assignedScope)
+				Scope at = scope;
+				boolean sequential = "SETQ".equals(op) && this.opaque == 0;
 				for (LispVal pair = rest; pair instanceof LispCons var
 						&& var.cdr() instanceof LispCons value; pair = value.cdr()) {
-					last = eval(value.car(), scope);
+					last = eval(value.car(), at);
 					if (last.isBottom() && this.opaque == 0) {
 						return Value.BOTTOM;
 					}
 					if (var.car() instanceof LispSymbol name) {
-						assign(name.name(), last, scope);
+						assign(name.name(), last, at);
+						if (sequential) {
+							at = assignedScope(at, name.name(), last);
+						}
 					}
 				}
+				this.after = at == scope ? null : at;
 				return last;
 			}
 			case "SETF" -> {
@@ -4542,6 +4586,12 @@ final class StartupFold {
 				return join(result, v);
 			}
 			if (this.opaque == 0) {
+				if (count > 0) {
+					// the scope a form after the first leaves is no scope of what
+					// follows:
+					// an earlier one may have answered
+					this.after = null;
+				}
 				if (v.isBottom()) {
 					cut(c.cdr(), c.car());
 					return result;
@@ -5069,7 +5119,11 @@ final class StartupFold {
 		}
 		Value outer = this.raised;
 		this.raised = Value.BOTTOM;
+		this.after = null;
 		Value result = eval(protectedForm.car(), scope);
+		// where no clause runs, what follows sees the scope the protected form leaves
+		Scope protectedAfter = isBranch(protectedForm.car()) ? this.after : null;
+		boolean clauseRuns = false;
 		Value left = join(this.raised, read(this.ambient));
 		this.raised = outer;
 		for (LispVal item = protectedForm.cdr(); item instanceof LispCons c; item = c.cdr()) {
@@ -5111,9 +5165,11 @@ final class StartupFold {
 			if (vars.car() instanceof LispCons v && v.car() instanceof LispSymbol name) {
 				inner = bindVar(scope, name.name(), Value.of(caught), v);
 			}
+			clauseRuns = true;
 			result = join(result, body(vars.cdr(), inner));
 		}
 		raise(left);
+		this.after = clauseRuns || this.opaque > 0 ? null : protectedAfter;
 		return result;
 	}
 

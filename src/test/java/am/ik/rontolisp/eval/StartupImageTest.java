@@ -80,9 +80,10 @@ class StartupImageTest {
 	// the start-up made. It calls, as a statement, a function that returns only once the
 	// handler has written a field after the call, and catches, in a function throwing
 	// more kinds of exception than a walk tells apart, what another throws only once a
-	// later write is made. Where the main test asks for them, it makes lambdas of more
-	// places than the walk tells instances of one class apart for, and calls one the
-	// start-up made.
+	// later write is made. It tests for null a local a try assigns, one whose clause
+	// takes nothing the try throws and one whose clause may run. Where the main test
+	// asks for them, it makes lambdas of more places than the walk tells instances of
+	// one class apart for, and calls one the start-up made.
 	private static final String HEAP = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.net.InetSocketAddress;
@@ -398,6 +399,17 @@ class StartupImageTest {
 			        return "keyed";
 			    }
 
+			    static final class Unthrown extends RuntimeException {
+			    }
+
+			    static String settled() {
+			        return "settled";
+			    }
+
+			    static String untried() {
+			        return "untried";
+			    }
+
 			    static String unsupplied() {
 			        return "unsupplied";
 			    }
@@ -596,6 +608,26 @@ class StartupImageTest {
 			            }
 			            gate = "open";
 			            out.append(catcher(KEYS[0], length, "a")).append(catcher(KEYS[0], length, "b"));
+			            Object settling = null;
+			            try {
+			                settling = OPEN.pass();
+			            }
+			            catch (Unthrown e) {
+			                settling = null;
+			            }
+			            if (settling == null) {
+			                out.append(settled());
+			            }
+			            Object tried = null;
+			            try {
+			                tried = catcher(KEYS[1], length, "c");
+			            }
+			            catch (IllegalArgumentException e) {
+			                out.append("not tried");
+			            }
+			            if (tried == null) {
+			                out.append(untried());
+			            }
 			            if (CODES.charAt(1) == 'q') {
 			                out.append(charred());
 			            }
@@ -801,7 +833,10 @@ class StartupImageTest {
 		// another leads to is dropped. A method is entered with an instance of its class,
 		// never with nil: of the text of what was handed out, a search over the classes'
 		// layouts, the arm of a record no instance of which was handed out is no call a
-		// run makes, and the record's toString is dropped
+		// run makes, and the record's toString is dropped. After an assignment a local no
+		// closure shares holds what was assigned, after a try that assigns it too where
+		// no clause runs: what the null test of one assigned there leads to is dropped,
+		// what that of one whose clause may run before the assignment leads to is kept
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -813,6 +848,7 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.afterWait()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.viaAny()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.charKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.untried()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.mixed(String)|") && form.contains("|Heap.xoredKept()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.xored()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.main(String[])|"))
@@ -832,6 +868,7 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.rarely()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.charred()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.keyed()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.settled()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.K17.toString()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"));
 		// a text the start-up made is in the image once: the strings beginning with it,

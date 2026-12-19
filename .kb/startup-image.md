@@ -1253,6 +1253,66 @@ budget's unit.
   - Measured, not kept: the heap's class objects kept apart past `OBJECTS` -- all of them, the
     bound's fold past its budget; up to 128, the bound 4,822 (15.9 M joins), `process` 7,417
     (97.4 M).
+- **An assignment refines its local** (kept 2026-12-19, `StartupFold.assignedScope`). A
+  variable was every value assigned to it, so `X x = null; try { x = f(); } catch (E e) {}`
+  read `{nil, f()}` after a try no clause of which runs: Commons Logging's
+  `directGetContextClassLoader()` answered `{nil, the application's loader}`, and
+  `getCachedFactory(nil)` the start-up's null `nullClassLoaderFactory`, so the factory
+  discovery was walked in the first request ("What floods through `make`", below). Now a
+  `setq` of a local no closure shares leaves the forms after it in its body reading what was
+  assigned (a binding whose writes reach the variable's, as a test's refinement does), and a
+  `handler-case` no clause of which runs leaves what follows the scope its protected form
+  left. Trap: an `or` past its first form hands what follows no scope a later form left (an
+  earlier one may have answered). Measured on aaaec44f2 (raw / gzip -9, the fold's joins; the
+  CLI's Worker build, Boot by its pom):
+
+  | module | before | after |
+  | --- | --- | --- |
+  | `hello-mvcfn-spring` | 1,774,886 / 882,128, 63.6 M | 1,774,195 / 882,034, 65.4 M |
+  | `rest-controller` | 2,151,107 / 1,058,890, 71.6 M | 2,150,696 / 1,058,809, 71.8 M |
+  | `mvcfn` | 1,860,801 / 921,834, 62.0 M | 1,860,219 / 921,902, 69.5 M |
+  | `spring-boot-webmvc` | 5,063,853 / 2,462,290, 141.0 M | 5,062,493 / 2,461,869, 140.7 M |
+
+  `uploads` 315,311 / 136,850 -> 315,086 / 136,759, the lite hello world 258,563 / 113,525
+  -> 258,480 / 113,483, `hello-blobstore` gzip -2; `hello-servlet`, `hello-session`,
+  `hello-config`, `hello-java`, `hello-jdbc` and `spring-di` the same bytes. The bound (the
+  five of `.todo/o06` held, exact uses) 5,222 -> 5,207. Pinned:
+  `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`settled` dropped: a try
+  whose clause takes nothing it throws; `untried` kept: a clause may run before the
+  assignment).
+- **What floods through `make`: the first request's factory discovery** (measured
+  2026-12-19 on aaaec44f2, the hello world, exact uses; measurement builds of `exp-r13.diff`
+  of the o06 artefacts). The five held 5,222 reached; `make` opened 12,665; `make` opened
+  and `LogFactory.newFactory`, `newStandardFactory`, `createFactory` held 5,140: the flood is
+  the discovery `getFactory()` walks where a run takes the factory the start-up cached
+  (`WebAsyncManager.<clinit>` in the first request -> `SimpleAsyncTaskExecutor` ->
+  `ConcurrencyThrottleSupport.<init>` -> `LogFactory.getLog(Class)`). Two facts a run has
+  that the walk had not: the context loader is the application's (the assignment above),
+  and `factories.get(loader)` answers the cached factory -- the walk's `Hashtable.find`
+  answers `{nil, any Hashtable$Slot}`: the key's identity number (a gethash of an `eq`
+  table keyed by a heap object is any number), `length` of the table's array and `rem` are
+  any number, and a slot's `value` is joined with every write through any `Slot`.
+  `getCachedFactory` answered by the start-up's interpreter (unsound, a measurement): 12,665
+  without the assignment lever, 5,087 with it -- `make` stopped.
+- **Measured, not levers** (2026-12-19, round 13, the same base): the class of what was
+  handed out (in the bound 198 structures have an instance handed out, 79 whole,
+  `java.lang.Class` among them: their tags are past what a value keeps); the exceptions of
+  the forms run whatever the heap holds (`ambient`, anything: every `handler-case` takes it;
+  left out, unsound, the bound 5,222 -> 5,217, full reach the same 12,767); `PER_SITE` 32
+  (the bound the same, `make` opened 12,661); every lookup of a map with arguments the heap
+  holds answered by the start-up's interpreter (unsound: 93 of 4,325 lookups in the bound
+  have such arguments, `process` and `make` opened the same); exact uses with the gethash
+  of a heap table's key (`E6E7E8X14`) at full reach, the hello world +68 B.
+- **What `process` is handed** (the same base, `process` opened 12,259): `process`'s
+  `annotation` is what was handed out, and so is what `AnnotationTypeMappings.forAnnotationType`
+  and `AnnotationTypeMapping.<init>` are given. `AnnotationsScanner.getDeclaredAnnotations`
+  of a heap class answered what was handed out: every heap `ConcurrentReferenceHashMap`'s
+  `get` answers one union, as `Segment.doTask`'s `entries` lambda, made for each of the 16
+  segments a hash the walk does not know picks, is past `PER_SITE` and stands as the form's
+  wild closure, which captures every segment of every map (`SoftEntryReference`s read
+  through it are handed out). With the lookups answered exactly (unsound) those of heap
+  classes answer `{nil, the cached array}`, and `process`'s annotation is still handed out:
+  the annotations of the `Method`s a run makes, which no cache holds.
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).
@@ -1601,7 +1661,9 @@ calls kept apart from the lambdas made past `NEWS` (`rarely`, `viaAny`), what a 
 text's character at a constant place no run passes leads to dropped and a test of a string
 the run makes kept (`charred`, `charKept`), what the answer of a switch for another integer
 leads to dropped (`keyed`), a record's `toString` the search over the classes' layouts calls
-for what was handed out, no instance of whose class was, dropped (`K17`); the lowest long and the
+for what was handed out, no instance of whose class was, dropped (`K17`), what a null test of a
+local a try assigned leads to dropped where no clause runs (`settled`) and kept where one may
+(`untried`); the lowest long and the
 text of an object of a class with no `toString` among what the heap holds; a literal no code
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the
 fold drops; the bytes naming hot objects (an array of one gate in each element), a map's table
