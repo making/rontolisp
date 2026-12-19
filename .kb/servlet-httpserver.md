@@ -1129,6 +1129,12 @@ observed).
     ([java-frontend.md](java-frontend.md)): 7,080,330 / 2,442,346 by `mvn package` on
     integration a055ae150, deployed so (2026-12-18, wrangler 4.173.1: 6,920.25 KiB, gzip
     2,418.90 KiB), `/` 200, `/nope` 404 and the README's answers.
+    Jackson's share again on integration c350e8240 (2026-12-20, the CLI of the `worker`
+    execution, its bytes `mvn package`'s): 5,052,923 / 2,458,689 against 4,044,936 /
+    2,004,323 without Jackson, +1,007,987 / +454,366; the fold reaches 46,502 of 54,912
+    functions, 8,417 of Jackson's 10,715 (548,087 B of the module's 3,511,976 B of code).
+    Why its JSON type is any type: [startup-image.md](startup-image.md), "Where a request's
+    JSON type is lost".
   - **Start**: the Worker's first request under node 24 505-521 ms (without its image
     2,149-2,197 ms), under `wrangler dev` 4.173.1 0.39-0.42 s, its first JSON answer
     0.09-0.11 s, later ones 10 ms; the component's first request under `wasmtime serve`

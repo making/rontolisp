@@ -136,6 +136,15 @@ final class StartupFold {
 		}
 	}
 
+	/**
+	 * Whether a call of a function held unreached ({@link #HELD}) is one no run makes
+	 * ({@code -Drontolisp.startup-image.fold.held.dead=true}): its arguments, then the
+	 * trap, so that the function and what only it names are dropped and the module is the
+	 * bound's. Without it a held function stays named by its callers, and a function kept
+	 * code names is kept whole with what it names, whether reached or not.
+	 */
+	private static final boolean HELD_DEAD = Boolean.getBoolean("rontolisp.startup-image.fold.held.dead");
+
 	/** The file the calls the walk found are written to, a caller and a callee a line. */
 	private static final @Nullable String EDGES = System.getProperty("rontolisp.startup-image.fold.edges");
 
@@ -1408,6 +1417,9 @@ final class StartupFold {
 	 * never returned, and 1 where a walk made the call.
 	 */
 	private final IdentityHashMap<LispCons, int[]> calls = new IdentityHashMap<>();
+
+	/** The calls of a function held unreached, made by no run ({@link #HELD_DEAD}). */
+	private final Set<LispCons> heldCalls = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	private final LinkedHashMap<String, Defun> reached = new LinkedHashMap<>();
 
@@ -5463,7 +5475,7 @@ final class StartupFold {
 	 */
 	private void recorded(LispCons site, List<Value> values, boolean made) {
 		int[] seen = this.calls.computeIfAbsent(site, key -> new int[2]);
-		if (made) {
+		if (made && !this.heldCalls.contains(site)) {
 			seen[1] = 1;
 		}
 		else {
@@ -7047,6 +7059,12 @@ final class StartupFold {
 	 * returns is read
 	 */
 	private Value callDefun(Defun defun, List<Value> args, @Nullable LispCons site, boolean discarded) {
+		if (HELD_DEAD && site != null && HELD.contains(defun.name)) {
+			this.heldCalls.add(site);
+			int[] seen = this.calls.computeIfAbsent(site, key -> new int[2]);
+			seen[0] = Math.max(seen[0], args.size());
+			seen[1] = 0;
+		}
 		boolean filling = defun == this.filler && !args.isEmpty();
 		Value answer = called(defun, args, site, discarded && !filling);
 		if (site != null && !discarded && CONSTANT_READERS.contains(defun.name)) {
@@ -8048,13 +8066,16 @@ final class StartupFold {
 	 */
 	private void groupHeap(List<LispVal> heap) {
 		IdentityHashMap<LispVal, LispVal> parent = new IdentityHashMap<>();
+		// the instances in the order the heap is walked, which orders each group's: an
+		// identity map's order is the run's, and the walk is to be the same each build
+		List<LispVal> order = new ArrayList<>();
 		for (LispVal object : heap) {
 			if (object instanceof LispInstance instance && instance.layout().tag().startsWith(STRUCT_PREFIX)) {
 				String tag = instance.layout().tag();
 				for (int i = 0; i < instance.cellCount(); i++) {
 					if (instance.slot(i) instanceof LispInstance held && held != instance
 							&& tag.equals(held.layout().tag())) {
-						union(parent, instance, held);
+						union(parent, order, instance, held);
 					}
 				}
 			}
@@ -8065,14 +8086,14 @@ final class StartupFold {
 					if (element instanceof LispInstance instance && instance.layout().tag().startsWith(STRUCT_PREFIX)) {
 						LispInstance seen = first.putIfAbsent(instance.layout().tag(), instance);
 						if (seen != null && seen != instance) {
-							union(parent, seen, instance);
+							union(parent, order, seen, instance);
 						}
 					}
 				}
 			}
 		}
 		IdentityHashMap<LispVal, List<LispVal>> byRoot = new IdentityHashMap<>();
-		for (LispVal object : parent.keySet()) {
+		for (LispVal object : order) {
 			byRoot.computeIfAbsent(root(parent, object), key -> new ArrayList<>()).add(object);
 		}
 		for (Map.Entry<LispVal, List<LispVal>> each : byRoot.entrySet()) {
@@ -8103,9 +8124,13 @@ final class StartupFold {
 		return at;
 	}
 
-	private static void union(IdentityHashMap<LispVal, LispVal> parent, LispVal a, LispVal b) {
-		parent.putIfAbsent(a, a);
-		parent.putIfAbsent(b, b);
+	private static void union(IdentityHashMap<LispVal, LispVal> parent, List<LispVal> order, LispVal a, LispVal b) {
+		if (parent.putIfAbsent(a, a) == null) {
+			order.add(a);
+		}
+		if (parent.putIfAbsent(b, b) == null) {
+			order.add(b);
+		}
 		LispVal ra = root(parent, a);
 		LispVal rb = root(parent, b);
 		if (ra != rb) {
@@ -9626,7 +9651,7 @@ final class StartupFold {
 			case "AND", "OR" -> {
 				boolean each = "AND".equals(head.name()) == passing;
 				if (!each && !(rest instanceof LispCons one && one.cdr() instanceof LispNil)) {
-					return scope;
+					return eitherScope(rest, scope, passing);
 				}
 				Scope at = scope;
 				for (LispVal item = rest; item instanceof LispCons c; item = c.cdr()) {
@@ -9676,6 +9701,45 @@ final class StartupFold {
 				return scope;
 			}
 		}
+	}
+
+	/**
+	 * The scope of the arm of an {@code or} that passes, or of an {@code and} that does
+	 * not: one of its forms does, so where each tells of one variable alone -- a Java
+	 * cast's {@code (or (null x) (test x))} --, the variable holds what passes one of
+	 * them. A form that tells of another variable, or of none, leaves the scope as it
+	 * was.
+	 */
+	private @Nullable Scope eitherScope(LispVal forms, @Nullable Scope scope, boolean passing) {
+		String name = null;
+		Value either = Value.BOTTOM;
+		for (LispVal item = forms; item instanceof LispCons c; item = c.cdr()) {
+			Scope refined = refineScope(c.car(), scope, passing);
+			if (refined == scope || refined == null) {
+				return scope;
+			}
+			// the bindings the form made, the newest first: all of one variable
+			Scope at = refined;
+			while (at != scope) {
+				if (at == null || at.kind != Scope.VAR || name != null && !name.equals(at.name)) {
+					return scope;
+				}
+				name = at.name;
+				at = at.parent;
+			}
+			either = listed(either, ((Binding) refined.bound).value);
+		}
+		if (name == null) {
+			return scope;
+		}
+		Binding bound = Scope.var(scope, name);
+		if (bound == null || either.same(bound.value)) {
+			return scope;
+		}
+		Binding made = new Binding(either, ++this.made);
+		made.base = bound;
+		made.failed = either.top ? bound.failed : null;
+		return new Scope(scope, Scope.VAR, name, made);
 	}
 
 	/**

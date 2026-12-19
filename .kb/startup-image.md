@@ -539,7 +539,8 @@ arguments and answers; names hold commas, so `;` parts them, and are the program
 `Class.forName(String)`, no `java.lang.`), `.fold.tops=N` (the first N places a value became
 anything), `.fold.edges=FILE` (each call found, a caller and a callee a line), `.fold.held=FILE`
 (the functions named, one a line, held unreached by hand: a measurement of what the others
-reach, never a build -- a run entering one traps), `.fold.why-handed=NAME;NAME` (structure
+reach, never a build -- a run entering one traps; with `.fold.held.dead=true` their calls are
+made by no run, so the module is the bound's: "A held function stays named"), `.fold.why-handed=NAME;NAME` (structure
 names, `*` each: where one is handed out whole and its first three instances, with the walk and
 the fold's own frames -- which join, read or write). The debug summary counts the joins, the
 budget's unit.
@@ -1316,6 +1317,55 @@ budget's unit.
   `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`settled` dropped: a try
   whose clause takes nothing it throws; `untried` kept: a clause may run before the
   assignment).
+- **What a cast lets through is nil or its type** (kept 2026-12-20, `StartupFold.eitherScope`).
+  A Java cast is `(let ((%t v)) (if (or (null %t) (T? %t)) %t (%cast-refused ..)))`, and an
+  `or` that passes refined no variable, so a cast answered what it was given:
+  `AbstractHandlerMethodAdapter.handle`'s `(HandlerMethod) handler` answered what was handed
+  out. Now the arm of an `or` that passes, or of an `and` that does not, each of whose forms
+  tells of one variable alone, holds what passes one of them; a form telling of another
+  variable or of none leaves the scope as it was. Measured on c350e8240 (`SOURCE_DATE_EPOCH`
+  set; raw / gzip -9, the fold's joins; the CLI's Worker build, Boot the pom's `worker`
+  execution by the CLI):
+
+  | module | before | after |
+  | --- | --- | --- |
+  | `hello-mvcfn-spring` | 1,771,951 / 880,982, 79.5 M | 1,771,015 / 880,468, 68.2 M |
+  | `rest-controller` | 2,149,592 / 1,057,530, 70.8 M | 2,147,380 / 1,057,169, 72.9 M |
+  | `mvcfn` | 1,856,585 / 921,078, 61.8 M | 1,855,494 / 920,250, 74.9 M |
+  | `spring-boot-webmvc` | 5,052,923 / 2,458,689, 114.4 M | 5,048,953 / 2,459,404, 112.4 M |
+  | `spring-proxies` (closed, the corpus's leg) | 2,832,002 / 1,374,287 | 2,688,050 / 1,308,304 |
+
+  `spring-proxies`' fold had a call of anything, which it has no more: 23,084 -> 22,051 of
+  26,106 functions reached, 87.1 -> 62.6 M joins. The lite hello world 258,248 / 113,377 ->
+  258,215 / 113,386; the other Java Workers and `spring-di` the same bytes, as are the 31
+  Java examples at default and size and size-report's 40 rows. Pinned:
+  `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`castAway` dropped, failing
+  without it: a test of a class the cast's type excludes; `castKept` kept: nil passes a cast).
+- **Where a request's JSON type is lost** (measured 2026-12-20 on c350e8240, Spring Boot's
+  Worker; `.fold.why`, `.fold.why-handed`). `lookupHandlerMethod` answers the heap's
+  `HandlerMethod`s, but they are handed out: with every value of a heap
+  `ConcurrentHashMap` (`ConcurrentHashMap.Walk.<init>` of a new `EntryWalk` joins their
+  tables past what a value keeps -- the singletons' registry, the other handler mappings and
+  the `DispatcherServlet` among them, so the handlers those mappings answer are what was
+  handed out, and `DispatcherServlet`'s handler joins them), in an `ArrayList.Each.next()`, and
+  their class whole in `Proxy.equals(Object)` (the `new Object[] { other }` it hands any
+  proxy's handler); the `MethodParameter`s in `InjectionPoint.equals(Object)`. So the
+  parameter `HandlerMethodArgumentResolverComposite.resolveArgument` and
+  `RequestResponseBodyMethodProcessor.resolveArgument` are given, the `ResolvableType` of
+  `AbstractJacksonHttpMessageConverter.read`, the class of `TypeFactory._fromClass` and the
+  `JavaType` of `ObjectReader._prefetchRootDeserializer` are what was handed out. A type
+  known there meets three more joins: `HandlerMethodArgumentResolver.resolveArgument(..)%v`
+  is walked once per resolver, every caller's parameter; `TypeFactory._fromClass` and the
+  deserializer factories once per receiver, every caller's class (the error page's map
+  writes values of any class); `SimpleDeserializers._find` (`JavaTimeInitializer`'s
+  deserializers) looks a `ClassKey` up in a heap `HashMap` by the hash of a class's name, a
+  string the start-up computed.
+- **A held function stays named** (2026-12-20): `.fold.held` leaves its callers' calls made,
+  and a function kept code names is kept whole with what it names, reached or not. With the
+  five Jackson dispatchers of `.todo/o40`'s item 1 held, Boot's Worker reaches 2,580
+  functions fewer, and 1,648 of them stay with 234,621 B of code: 5,052,923 / 2,458,689 ->
+  5,049,743 / 2,461,732. With `.fold.held.dead=true` their calls are made by no run and the
+  module is the bound's: 4,716,154 / 2,324,973 (-336,769 / -133,716).
 - **What floods through `make`: the first request's factory discovery** (measured
   2026-12-19 on aaaec44f2, the hello world, exact uses; measurement builds of `exp-r13.diff`
   of the o06 artefacts). The five held 5,222 reached; `make` opened 12,665; `make` opened
@@ -1373,7 +1423,15 @@ budget's unit.
   is a handed instance's (`handedAll`); the groups are made before the first `Ref`, which
   knows its group from then on. Why: `Hashtable.put` of `LogFactoryImpl.instances` (more
   slots than `OBJECTS`) wrote `value` and `next` through `any Hashtable$Slot`, which the one
-  slot of `LogFactory.factories` read.
+  slot of `LogFactory.factories` read. **Trap: a group's members are in the order the heap is
+  walked** (2026-12-20). They were in an identity map's, which is the run's: `groupAll` and a
+  group's hand-out make each member's `Ref` in that order, so its id, the order of a value's
+  elements, the walks a call makes and the queue's order (by the item's id) changed from one
+  build to the next, and so did a decision where a function's walks pass its cap -- Spring
+  Boot's Worker with a cast's arm refined (above) was two modules three call indices apart,
+  and without it its joins went from 114,371,528 to 114,380,494. Since, two builds walk
+  alike (1,212,252 walks, 112,351,551 joins) into one module. No unit program shows it:
+  `StartupImageTest`'s heap program applied twice gave the same forms either way.
 - **A table's lookup by an object the start-up numbered, exact** (kept 2026-12-19, with the
   groups): `%java-identity-number` of an object the start-up numbered answers its number
   (`identityNumbers`: that function alone names its table, writes it only for an object it
@@ -1823,7 +1881,9 @@ local a try assigned leads to dropped where no clause runs (`settled`) and kept 
 (`untried`), what the test of an object of one array leads to dropped where another array's
 group was written through (`grouped`, `groupKept`), what tests of a numbered object's
 identity hash, a heap vector's length and a remainder of known integers no run passes lead to
-dropped (`numbered`, `sized`, `remmed`; their `Kept` twins kept), and the call letting a
+dropped (`numbered`, `sized`, `remmed`; their `Kept` twins kept), what a test after a cast
+of a class the cast's type excludes leads to dropped and a test of nil kept (`castAway`,
+`castKept`), and the call letting a
 waiting thread into a monitor a trap in `%java-monitor-exit`; the lowest long and the
 text of an object of a class with no `toString` among what the heap holds; a literal no code
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the

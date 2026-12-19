@@ -468,6 +468,29 @@ class StartupImageTest {
 			        return "remKept";
 			    }
 
+			    static class Uncast {
+			    }
+
+			    static final class Cast implements Mark {
+
+			        public String name() {
+			            return "cast";
+			        }
+
+			    }
+
+			    static final Object UNCAST = new Uncast();
+
+			    static final Object CAST = new Cast();
+
+			    static String castAway() {
+			        return "castAway";
+			    }
+
+			    static String castKept() {
+			        return "castKept";
+			    }
+
 			    // past
 
 			    static String typed() {
@@ -668,6 +691,19 @@ class StartupImageTest {
 			            }
 			            if (length % 4 == 3) {
 			                out.append(remKept());
+			            }
+			            try {
+			                Mark cast = (Mark) (length % 2 == 0 ? UNCAST : CAST);
+			                if (cast instanceof Uncast) {
+			                    out.append(castAway());
+			                }
+			                out.append(cast.name());
+			            }
+			            catch (ClassCastException e) {
+			                out.append("no mark");
+			            }
+			            if ((Mark) (length > 100 ? null : CAST) == null) {
+			                out.append(castKept());
 			            }
 			            synchronized (LOCKED) {
 			                out.append(LOCKED == null);
@@ -943,7 +979,9 @@ class StartupImageTest {
 		// among those a table over the class objects reads off a text is the text's where
 		// the program is compiled: what the test of a known class's enclosing class no
 		// run
-		// passes leads to is dropped, what the other leads to is kept
+		// passes leads to is dropped, what the other leads to is kept. What a cast lets
+		// through is nil or an instance of its type: what the test of a class the type
+		// excludes leads to is dropped, what the test of nil leads to is kept
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -961,6 +999,7 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.sizedKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.remKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.enclosedKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.castKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.mixed(String)|") && form.contains("|Heap.xoredKept()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.xored()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.main(String[])|"))
@@ -986,6 +1025,7 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.sized()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.remmed()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.enclosed()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.castAway()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-MONITOR-EXIT ")
 					&& form.contains("RONTOLISP::%JAVA-CARRIER-HOLDS") && !form.contains("%JAVA-MONITOR-LET-IN"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.K17.toString()|"))
