@@ -1449,7 +1449,10 @@ budget's unit.
   4. **The class's annotations**: `Class.getDeclaredAnnotations()` of any known class
      answered those of every class, its arm of `%class-annotations%placed` read off a text
      the walk did not evaluate. Landed: the readers of a class's place (above). With 1-4
-     12,201; with it alone 12,223.
+     12,201; with it alone 12,223. Left: an arm reading a JDK class's line
+     (`%java-jdk-annotations` of a literal) is one walk for every line -- a text keys no
+     walk, and the line's positions are sums (`+`) the walk leaves numbers --, so such a
+     class answers the annotations of every such line.
   5. **The scanner's recursion**: `AnnotationsScanner.processClassHierarchy(context, ..,
      source, ..)` is a static method walked once per `context`, its first argument, which
      each class of the hierarchy shares: `source` joins every class scanned and what was
