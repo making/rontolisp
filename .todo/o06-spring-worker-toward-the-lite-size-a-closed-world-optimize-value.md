@@ -207,7 +207,13 @@ is walked with its exception handed out (what a request throws is anything), so
 `%java-monitor` through the monitor record's `object` summary (`all`) cell. Not levers (each
 `process` opened): `G2` (a heap vector's elements read at an unknown index as their group:
 12,230), `H1` (a hand-out into a cell no walk read deferred to its first read, an upper
-bound: 12,225), `X14` (12,229).
+bound: 12,225), `X14` (12,229). Deployed 2026-12-19 by `mvn package` on integration
+a4175715d (raw and gzip below the deployed): `hello-mvcfn-spring` 1,772,691 / 881,246
+(wrangler 4.176.0: 1,736.88 KiB, gzip 870.46), `rest-controller` 2,150,659 / 1,057,767
+(2,106.00, gzip 1,046.45), `spring-boot-webmvc` 5,053,042 / 2,458,733 (4,940.48, gzip
+2,428.15); the served corpus's `spring` lane passing there (`FetchSpecE2eTest#javaHttpServer`,
+1,280 tests; with the native binary and its runner stub 1,486), `/` 200 and `/nope` 404 from
+each public address, the Boot Worker's README requests as written.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
