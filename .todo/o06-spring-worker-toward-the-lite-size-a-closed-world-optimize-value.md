@@ -143,6 +143,17 @@ there (`FetchSpecE2eTest#javaHttpServer` under `spring`, 183 tests, the 3 native
 skipped: no runner stub in the build), `/` 200 and `/nope` 404 from each public address,
 the Boot Worker's README requests as written.
 
+**Measured 2026-12-19, round 12** (on aaaec44f2, the hello world of 16,252 functions;
+measurement builds of `exp-readers.diff` of the artefacts; `.kb/startup-image.md`, "The
+readers are walked for any class because what reaches them is one"): full reach 12,767,
+1,774,886 / 882,128 B, 63.6 M joins; the bound (`held-29.txt`) 5,932. **The plan's premise
+is overturned**: the five readers are walked for any class because the values reaching them
+are any class upstream, so neither exact uses (`E6E7E8`: the bound 4,819, full reach the
+hello world +10 B, `rest-controller` +3,109, `mvcfn` -202) nor the readers told their class
+moves a module; what hands them any class is the steps of 1 below. The target on this tree:
+exact uses, the five held, 5,222 functions, 1,243,311 / 656,204 B (`/` 200, `/nope` 404).
+No lever landed.
+
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
 1. **The fold's reach** (re-based 2026-12-19, round 11: `.kb/startup-image.md`, "The bound held
@@ -156,7 +167,8 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
    levers stay (each kept on its own measurement at full reach). **Decided 2026-12-11: the
    fold is made more exact; reflection is not closed over what the start-up asked, and no
    contract changes** (Spring reflects on new classes in a request).
-   - **Protocol.** One entry opened, the other 28 of `held-29.txt` held:
+   - **Protocol.** One step's entries opened, the rest of `five.txt` held and the other 24 of
+     `held-29.txt` open (since round 12; before, one entry opened and the other 28 held):
      `-Drontolisp.startup-image=true`, `-Drontolisp.startup-image.fold.held=FILE` (the names,
      a line each), `.fold.reached=FILE` and `.fold.edges=FILE`; `.fold.why=NAME;NAME` with
      `.fold.stats=true` prints a function's walks, `.fold.why-handed=NAME;NAME` where a
@@ -168,34 +180,45 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
      Java Workers, `spring-di`), the served corpus's closed leg answers as before
      (`-Drontolisp.fetch-spec.profiles=spring`, the native binary too), and the first request
      is no slower.
-   - **Left, in the order to take them** (2026-12-19, each opened alone, the other 28 held;
-     all held 5,690; `.kb/startup-image.md`, "The bound held what a run enters" and "The use
-     numbers of `%jdk-methods` read exactly"). At full reach holding any one entry moves
-     nothing (`supportsEvent` held alone 12,523): the floods reach one region, so the module
-     moves only once all are stopped. **The target**: exact uses with the five of 2 held,
-     4,980 functions, 1,247,404 / 657,341 B (-538,153 / -227,597 against full reach), `/` 200
-     and `/nope` 404.
-     1. **The use numbers of `%jdk-methods` exact** (step 2 of rounds 1-10; measured with
-        `exp-uses.diff` of the artefacts, `E6E7E8`: each entry's `u` read off a text the walk
-        knows -- `jdkAll` / `linedAll`, `jdkNamed` by the names asked or by its class's
-        line). The bound 5,690 -> 4,571, and `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)`,
-        11,711 opened alone without it, is stopped (4,571): the walk of `%jdk-methods` for
-        any use handed `LinkedHashSet` out whole, the copy of the heap's empty
-        `applicationListenerBeans` with it. At full reach alone 12,527 and 1,785,988 /
-        884,923 (+431 / -15 B, three tests fewer decided): not kept alone; build it as a
-        model of the readers (a `use` of a reader of a known text is one of that text's
-        uses) with a test, and land it with 2. Neither form rounds 9-10 named (the call of
-        `jdkAll` evaluated whole with a structured answer; the lowering deciding the uses)
-        is needed: the reader's text is known where the class is.
-     2. **The member readers walked for unknown classes**, which the `calls0` form's wild
-        closure (past `PER_SITE` closures in a value) turns into every use of every invoker.
-        With exact uses, each opened alone: `MergedAnnotationFinder.process` 7,199 (5,175
-        with no unknown use: `Class.getDeclaredMethods()` walked for `any java.lang.Class`
-        from `AttributeMethods.compute(Class)` and `HttpServlet.getAllDeclaredMethods(Class)`),
-        `%class-constructor%placed%make` 5,836 (4,717; a run does not enter it: held alone at
-        full reach 12,056, 1,774,133 / 882,017, the requests answering),
-        `OrderComparator.compare` 4,944, `StaticApplicationContext.new()` 4,689,
-        `AttributeMethods.canLoad` 4,626; the other 24 together 4,980.
+   - **Left, in the order to take them** (re-based 2026-12-19, round 12, on aaaec44f2:
+     `.kb/startup-image.md`, "The readers are walked for any class because what reaches them
+     is one"). Measured with exact uses (`E6E7E8` of `exp-readers.diff`), the five of
+     `five.txt` held (5,222) and one step's entries opened: `process` 12,259,
+     `%class-constructor%placed%make` 12,665, `OrderComparator.compare` and `canLoad`
+     together 12,223 (alone 5,580 and 5,415), `StaticApplicationContext.new()` 5,397 (no
+     flood: the reflective constructor of any class makes one). The floods reach one region:
+     the module moves only once all are stopped (`process` and `make` held, the 27 open,
+     12,227). **The target**: 5,222 functions, 1,243,311 / 656,204 B (-531,575 / -225,924
+     against full reach), `/` 200 and `/nope` 404. Exact uses alone move no module (above);
+     build them as a model of the readers (a `use` of a reader of a known text is one of that
+     text's uses) with a test and land them with the last of these, which keep the classes
+     the readers are handed known:
+     1. **The class of a value** (every flood): `getClass()` of a known instance answered any
+        class -- `%java-class-of-tag`'s table parameter joins `%classes-by-tag` and the table
+        `%lambda-class-of` makes, and `gethash` answers nil beside a key's value. Measured
+        (X14 of `exp-readers.diff`: a heap table's key answers its value alone while reached
+        code removes none): exact for known instances, the bound 4,785; alone the hello world
+        -44 B (gzip +68, 77.4 M joins), `rest-controller` +48, `mvcfn` +43. Left: the class of
+        what was handed out -- the classes of the instances handed out, not any class.
+     2. **A shared cache's key** (`process`): the heap cache's `computeIfAbsent`, walked once
+        for the cache, joins every caller's annotation type into what `forAnnotationType`'s
+        method reference computes for; the meta-annotations `addIfPossible` is given are
+        what `AnnotationsScanner.getDeclaredAnnotations` handed out, whose `annotationType()`
+        is `{nil, any java.lang.Class}` in `AnnotationTypeMapping.<init>`.
+     3. **`%jdk-methods` of any use hands classes out whole** (`OrderComparator.compare` with
+        `canLoad`): `%class-method%placed` of a class handed out or any (`valueOf`,
+        `shutdown`, `of`, ..) and `Constructor.linedAll` of any class; `LinkedHashSet` whole
+        opens the listener-bean chain (`supportsEvent` -> `getType(String)` -> SpEL ->
+        `createBean`) again.
+     4. **Commons Logging's discovery** (`make`, the first reach of `main` and
+        `OrderComparator.compare` at full reach): `getCachedFactory` answers what was handed
+        out (the start-up's cached factory is no fact of the walk's), `getConfigurationFile`
+        a `Properties` of a file the module does not carry, `newStandardFactory` a `new
+        HelloMvcfn`; `%class-method%placed` of a class handed out asked `setLogFactory`.
+        `getMethods()`'s supertypes read exact with `%java-line-numbers` answered as a list
+        (X12) move no count: with the rest.
+     Measured, not kept: the heap's class objects kept apart past `OBJECTS` (X9: all, the
+     bound past the fold's budget; up to 128, `process` 7,417 at 97.4 M joins).
    - **What each half was worth by the old base** (measured 2026-12-17 against the 31 held,
      before the bound was re-based; raw / gzip -9 and functions reached):
 
