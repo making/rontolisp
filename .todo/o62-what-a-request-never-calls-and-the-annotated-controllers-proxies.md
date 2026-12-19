@@ -61,7 +61,7 @@ Original plan:
    (`_func_326` 27,856) belong to o06, not here. What a request does not run still needs a
    dynamic call counter per function (node 24): the packages are statically reachable through
    the tables and the start-up.
-2. **Plan 3: the annotated controller's own.** (Measured 2026-12-19, above.) Not yet measured split proxies vs resolvers:
+2. **Plan 3: the annotated controller's own.** (Done 2026-12-19, above; the original text follows.)
    2026-12-18 `Application` bodies 1,558,757 against hello-mvcfn-spring 1,284,713 = 274,044 B
    more; 2026-12-12 `Application` over hello-mvcfn-spring 103,319 / 33,210 with both
    start-ups in the module, 289,901 / 111,800 with both images; java.beans 3,547 B. Split
