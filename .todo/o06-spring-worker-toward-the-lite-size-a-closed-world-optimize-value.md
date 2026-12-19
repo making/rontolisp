@@ -229,7 +229,13 @@ the same CPU; the bound 5,080 -> 5,038. **`process` is entered through
 stopping it is a chain of five links, each found with the ones before it made exact by a
 switch: the exception (`X30`), its class (`X14`), the annotation cache (`X15`), the class's
 annotations (landed) -- with the four 12,201 --, then the scanner's recursion, a static
-method walked once for its `context`.
+method walked once for its `context`. Deployed 2026-12-19 by `mvn package` on integration
+6b01b125d (raw and gzip below the deployed): `hello-mvcfn-spring` 1,771,951 / 880,982
+(wrangler 4.176.0: 1,736.16 KiB, gzip 870.21), `rest-controller` 2,149,592 / 1,057,530
+(2,104.96, gzip 1,046.21), `spring-boot-webmvc` 5,052,923 / 2,458,689 (4,940.36, gzip
+2,428.11); the served corpus passing there (`FetchSpecE2eTest` under `spring`, 1,736 tests;
+with the native binary and its runner stub 2,059), `/` 200 and `/nope` 404 from each public
+address, the Boot Worker's README requests as written.
 
 Left, in order; measure first and rewrite this plan if the measurement says otherwise:
 
@@ -295,7 +301,9 @@ Left, in order; measure first and rewrite this plan if the measurement says othe
         chain (`supportsEvent` -> `getType(String)` -> SpEL -> `createBean`) again.
      Measured, not kept: the heap's class objects kept apart past `OBJECTS` (X9: all, the
      bound past the fold's budget); a heap vector's elements read at an index the walk does
-     not know as their group (`G2`, `process` 12,230); `H1` alone (`process` 12,225).
+     not know as their group (`G2`, `process` 12,230); `H1` alone (`process` 12,225); the
+     run time's pure string functions evaluated as the readers are (the hello world +1,377
+     B at full reach, round 15).
    - **What each half was worth by the old base** (measured 2026-12-17 against the 31 held,
      before the bound was re-based; raw / gzip -9 and functions reached):
 

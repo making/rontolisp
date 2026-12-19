@@ -294,7 +294,8 @@ implementor reads it, `URI.toASCIIString`.
   [startup-image.md](startup-image.md), "A call of constants of the run time's table readers
   is evaluated"): the Worker module 1,772,691 / 881,246 -> 1,771,951 / 880,982, the fold
   71.2 -> 79.5 M joins; the first request 0.42-0.47 -> 0.41-0.48 s process CPU (ten each, in
-  turn), `/` 200 and `/nope` 404.
+  turn), `/` 200 and `/nope` 404. Deployed by `mvn package` on integration 6b01b125d
+  (wrangler 4.176.0: 1,736.16 KiB / gzip 870.21 KiB): `/` 200, `/nope` 404.
 - **Pinned by** `FetchSpecE2eTest#javaHttpServer`'s `hello-mvcfn-spring` and `mvcfn-spring`
   (the corpus's two programs under their pom's `spring` profile), run only where
   `-Drontolisp.fetch-spec.profiles=spring`: each leg compiles Spring, too dear for CI.

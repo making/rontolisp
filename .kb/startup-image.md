@@ -1460,7 +1460,14 @@ budget's unit.
      static method's walks keyed by an argument a test of the body decides by
      (`hasPlainJavaAnnotationsOnly(source)`), or that recursion's classes apart.
   With the readers of a class's place, `OrderComparator.compare` and `canLoad` opened
-  together 12,196, alone 5,454 and 5,094 (round 14: 12,195, 5,456 and 5,243).
+  together 12,196, alone 5,454 and 5,094 (round 14: 12,195, 5,456 and 5,243). Measured, not
+  kept: the run time's pure string functions evaluated as the readers are, every argument a
+  text or an immediate (`%java-starts-with`, `-ends-with`, `-string-equals-ignore-case`,
+  `-index-of`, `-index-of-char`, `-last-index-of`, `-string-hash`, `-text-at`): the bound
+  5,038 -> 5,026, `process` opened 12,223 -> 12,221, the hello world at full reach +1,377 B
+  (79.5 -> 68.1 M joins). A class's name is a string the start-up computed, no text
+  (`LispString.sourceLiteral`), so `hasPlainJavaAnnotationsOnly`'s `startsWith("java.")`
+  stays undecided either way.
 - **The fold's cost** (measured 2026-12-18 on 5c67a90d2, a measurement build; hello world /
   Spring Boot's Worker): 111.7 M joins in 554,224 walks / 192.3 M in 1,513,157.
   `.fold.stats=true` prints the joins by function ("the most joins", a walk's own).
