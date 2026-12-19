@@ -1636,19 +1636,35 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The forms with each function whose body is one {@code cond} of more than
 	 * {@link #TABLE_SEGMENT} clauses or {@link #TABLE_SEGMENT_NODES} nodes cut into
-	 * functions of no more, each ending in a call of the next: the tables over the
+	 * functions of no more, each ending in a call of the next; a {@code cond} under a
+	 * {@code let} of one binding (a table's dispatch over the number a text answers,
+	 * {@link #armText}) is cut the same, each part binding it anew: the tables over the
 	 * program's class objects are one clause a class, and the compile passes recurse once
 	 * per clause of a chain, so the depth of a compile's stack would grow with the
 	 * program.
 	 */
-	private static List<LispVal> segmented(List<LispVal> forms) {
+	static List<LispVal> segmented(List<LispVal> forms) {
 		List<LispVal> out = new ArrayList<>(forms.size());
 		for (LispVal form : forms) {
 			List<LispVal> defun = form instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
 			if (defun.size() != 4 || !defun.get(0).equals(DEFUN_OP) || !(defun.get(1) instanceof LispSymbol name)
 					|| !(defun.get(2) instanceof LispCons parameters) || !parameters.isProperList()
-					|| !(defun.get(3) instanceof LispCons body) || !body.isProperList() || !body.car().equals(COND_OP)
+					|| !(defun.get(3) instanceof LispCons body) || !body.isProperList()
 					|| !plain(parameters.toList())) {
+				out.add(form);
+				continue;
+			}
+			LispVal bindings = null;
+			List<LispVal> bodyParts = body.toList();
+			if (bodyParts.size() == 3 && bodyParts.get(0).equals(cl("let")) && bodyParts.get(1) instanceof LispCons let
+					&& let.isProperList() && let.toList().size() == 1 && let.car() instanceof LispCons binding
+					&& binding.isProperList() && binding.toList().size() == 2 && binding.car() instanceof LispSymbol
+					&& bodyParts.get(2) instanceof LispCons inner && inner.isProperList()
+					&& inner.car().equals(COND_OP)) {
+				bindings = let;
+				body = inner;
+			}
+			else if (!body.car().equals(COND_OP)) {
 				out.add(form);
 				continue;
 			}
@@ -1665,8 +1681,9 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (k + 1 < segments.size()) {
 					cond.add(list(T, form(new LispSymbol(name.name() + "%" + (k + 2)), passed)));
 				}
+				LispVal made = bindings != null ? list(cl("let"), bindings, list(cond)) : list(cond);
 				out.add(list(cl("defun"), k == 0 ? name : new LispSymbol(name.name() + "%" + (k + 1)), parameters,
-						list(cond)));
+						made));
 			}
 		}
 		return out;
@@ -15508,9 +15525,6 @@ final class JavaLowering implements JavaEmitter.Context {
 				placed.putIfAbsent(place, number);
 			}
 		}
-		if (bodies.size() > TABLE_SEGMENT) {
-			return null;
-		}
 		LispVal text = dispatches(tests, bodies.size(), places) ? placedText(placed, places)
 				: sparse(tests, arms, placed, bodies.size(), saved) ? sparseText(placed, true) : null;
 		if (text == null) {
@@ -18731,6 +18745,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			JavaClass type = named.declaration();
 			JavaClass defaults = null;
+			List<LispVal> elements = new ArrayList<>(List.of(cl("cond")));
 			for (Method element : type.methods) {
 				if (element.isStatic || element.declaration == null || !element.parameters.isEmpty()
 						|| element.owner != type || !this.classes.hasElementDefault(type, element)) {
@@ -18754,9 +18769,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				LispVal value = Objects
 					.requireNonNull(conversion(new Typed(form(JavaNames.function(made), List.of()), element.returnType),
 							this.objectType, true, false));
-				arms.add(list(
-						call("and", call("eq", RECEIVER, object.getValue()), call("equal", name, string(element.name))),
-						value));
+				elements.add(list(call("equal", name, string(element.name)), value));
+			}
+			if (elements.size() > 1) {
+				arms.add(list(call("eq", RECEIVER, object.getValue()), list(elements)));
 			}
 		}
 		arms.add(list(T, NIL));

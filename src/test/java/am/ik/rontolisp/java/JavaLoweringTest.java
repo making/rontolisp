@@ -266,6 +266,37 @@ class JavaLoweringTest {
 					&& form.split("\\(EQL \\|%kind\\| ", -1).length - 1 < 64)
 			.anyMatch(form -> form.startsWith("(DEFUN |%jdk-annotation| (|%n|) (COND ((EQL |%n| 0) ")
 					&& form.contains("\"@jdk.internal.ValueBased()\""));
+		// a cond of more than 256 bodies may still be a sparse text, its dispatch over
+		// the number cut into functions of at most 256 clauses
+		List<LispVal> longArms = new ArrayList<>(List.of(JavaForms.cl("cond")));
+		for (int i = 0; i < 300; i++) {
+			long first = 2L * i + 1;
+			longArms.add(JavaForms.list(
+					JavaForms.call("or", JavaForms.call("eql", kind, JavaForms.integer(first << 8 | 1)),
+							JavaForms.call("eql", kind, JavaForms.integer((first + 1) << 8 | 1))),
+					JavaForms.call("f" + i)));
+		}
+		longArms.add(JavaForms.list(JavaForms.T, JavaForms.NIL));
+		JavaLowering.Saved many = new JavaLowering.Saved();
+		assertThat(JavaLowering.dispatched(JavaForms.list(longArms), 4_000, many).print())
+			.startsWith("(LET ((|%arm| (RONTOLISP::%JAVA-TEXT-SPARSE \"");
+		assertThat(many.bytes).isPositive();
+		LispVal numbered = JavaLowering.dispatched(JavaForms.list(longArms), 4_000, new JavaLowering.Saved());
+		List<LispVal> split = JavaLowering.segmented(List
+			.of(JavaForms.list(JavaForms.cl("defun"), new LispSymbol("t%placed"), JavaForms.list(kind), numbered)));
+		assertThat(split).hasSize(2);
+		assertThat(split.get(0).print()).startsWith("(DEFUN |t%placed| (|%kind|) (LET ((|%arm| ")
+			.contains("(|t%placed%2| |%kind|)");
+		assertThat(split.get(1).print()).startsWith("(DEFUN |t%placed%2| (|%kind|) (LET ((|%arm| ");
+		// a method's defaults test the class's kind once and the element's name in the
+		// arm
+		assertThat(lower(
+				"@interface D { int v() default 1; String n() default \"x\"; }\n"
+						+ "void main() { IO.println(D.class.getDeclaredMethods()[0].getDefaultValue()); }",
+				"Main.java"))
+			.anyMatch(
+					form -> form.startsWith("(DEFUN |%method-default%placed| ") && form.contains("(COND ((EQL |%kind| ")
+							&& form.contains("(EQUAL |%n| \"n\")") && !form.contains("(AND (EQL |%kind|"));
 		List<String> asked = Java.read(source.toString(), "Main.java", JavaFiles.NONE, null, true)
 			.stream()
 			.map(LispVal::print)
