@@ -1,0 +1,11 @@
+parenOuterInnerBare 1.6777217E7
+varOuterInnerBare 1.6777217E7
+plusOuterInnerBare 1.6777217E7
+objOuterInnerBare 1.6777217E7
+compoundDecided 1.6777217E7
+parenDecided 1.6777216E7
+argDecided 1.6777217E7
+cast 1.6777216E7
+compoundParen 1.6777216E7
+nestedInnerParen 1.6777216E7
+arrayCompound 1.6777217E7

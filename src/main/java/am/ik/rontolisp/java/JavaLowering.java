@@ -5992,6 +5992,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (from.equals(to)) {
 			return value.form();
 		}
+		Unconverted operands = to == Primitive.DOUBLE ? this.unconverted.get(value.form()) : null;
+		if (operands != null) {
+			LispVal whenTrue = Objects.requireNonNull(conversion(operands.whenTrue(), to, true, false));
+			Typed whenFalse = operands.whenFalse();
+			return operands.test() == null || whenFalse == null ? whenTrue
+					: branch(operands.test(), whenTrue, Objects.requireNonNull(conversion(whenFalse, to, true, false)));
+		}
 		if (from.isPrimitive() && to.isPrimitive()) {
 			if (widens(from, to)) {
 				return widen(value, to).form();
@@ -9269,6 +9276,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			stored = assign(value, place.stored(), assignment.pos(), assignment.value(), since);
 		}
 		else {
+			if (this.unconverted.containsKey(value.form())
+					&& (place.type() == Primitive.DOUBLE || JavaIntrinsics.unboxed(place.type()) == Primitive.DOUBLE)) {
+				// the operand of a double's operation, as an assignment converts it
+				value = new Typed(Objects.requireNonNull(conversion(value, Primitive.DOUBLE, true, false)),
+						Primitive.DOUBLE);
+			}
 			// a compound assignment casts its result to the place's type
 			stored = castTo(place.type(), operation(assignment.operator(), read, value, assignment.pos()),
 					assignment.pos())
@@ -9702,7 +9715,81 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (type.equals(this.stringType) && this.nonNull.contains(whenTrue) && this.nonNull.contains(whenFalse)) {
 			this.nonNull.add(form);
 		}
+		if (!conditional.parenthesized() && !(test.constant() instanceof Boolean) && type == Primitive.FLOAT
+				&& (roundedByFloat(a) || roundedByFloat(b))) {
+			this.unconverted.put(form, new Unconverted(test.form(), a, b));
+		}
 		return new Typed(form, type);
+	}
+
+	/**
+	 * The operands of a conditional of type {@code float} written with no parentheses and
+	 * of a condition that is no constant expression, one of them an {@code int} or a
+	 * {@code long} ({@link #roundedByFloat}): where the conditional is converted to
+	 * {@code double} by assignment -- an initializer, an assignment, an argument, a
+	 * {@code return}, an operand of a conditional of that type, the value of a compound
+	 * assignment to a {@code double} --, a JDK converts each operand to {@code double}
+	 * itself, not through the {@code float} JLS 15.25 has (measured on JDK 25.0.5.1:
+	 * {@code double d = c ? 16777217 : aFloat} holds 1.6777217E7, and 1.6777216E7 in
+	 * parentheses, cast, beside an operator, or of a constant condition).
+	 * {@link #conversion} converts them so, keyed by the conditional's form.
+	 *
+	 * @param test the condition's form, or {@code null} for a condition the lowering
+	 * answers, whose operand taken is {@code whenTrue}
+	 */
+	private record Unconverted(@Nullable LispVal test, Typed whenTrue, @Nullable Typed whenFalse) {
+	}
+
+	private final Map<LispVal, Unconverted> unconverted = new IdentityHashMap<>();
+
+	/**
+	 * Whether a conditional's operand is rounded on its way through {@code float} to
+	 * {@code double}: an {@code int}, a {@code long}, a box of one, or a conditional
+	 * whose operands are ({@link Unconverted}).
+	 */
+	private boolean roundedByFloat(Typed operand) {
+		JavaType type = operand.type();
+		Primitive held = type instanceof Primitive primitive ? primitive : JavaIntrinsics.unboxed(type);
+		return held == Primitive.INT || held == Primitive.LONG || this.unconverted.containsKey(operand.form());
+	}
+
+	/**
+	 * Whether a condition is a constant expression (JLS 15.29): literals, constant
+	 * variables named by a simple name or a class's name, and operators and casts of
+	 * them. A conditional of one is converted through its own type wherever it is written
+	 * (measured, {@link Unconverted}).
+	 */
+	private boolean constantCondition(Expression condition) {
+		try {
+			return switch (condition) {
+				case BooleanLiteral literal -> true;
+				case IntLiteral literal -> true;
+				case DoubleLiteral literal -> true;
+				case CharLiteral literal -> true;
+				case StringLiteral literal -> true;
+				case Name name -> switch (variable(name.identifier(), 0, true)) {
+					case LocalRef local -> local.local().constant != null;
+					case FieldRef read -> read.field().isStatic ? constantOf(read.field()) != null
+							: read.field().isFinal && read.field().initializer != null
+									&& constantShape(read.field().initializer)
+									&& instanceConstant(read.field()) != null;
+					case null, default -> false;
+				};
+				case Select select -> classNamed(select.target()) instanceof JavaClass owner
+						&& field(owner, select.name()) instanceof Field read && read.isStatic
+						&& constantOf(read) != null;
+				case Unary unary -> !unary.operator().equals("++") && !unary.operator().equals("--")
+						&& constantCondition(unary.operand());
+				case Binary binary -> constantCondition(binary.left()) && constantCondition(binary.right());
+				case Conditional inner -> constantCondition(inner.condition()) && constantCondition(inner.whenTrue())
+						&& constantCondition(inner.whenFalse());
+				case Cast cast -> constantCondition(cast.operand());
+				default -> false;
+			};
+		}
+		catch (LispReadException | JavaClass.Absent ex) {
+			return false;
+		}
 	}
 
 	/**
@@ -9720,7 +9807,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		Expression written = answer ? conditional.whenTrue() : conditional.whenFalse();
 		Typed taken = expression(written, expected);
 		JavaType own = taken.type();
-		if (this.unit.source().library() || tellsAlone(own, expected)) {
+		if (this.unit.source().library() || tellsAlone(conditional, own, expected)) {
 			return taken;
 		}
 		Standing standing = standing();
@@ -9736,7 +9823,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		finally {
 			restore(standing);
 		}
-		return type.equals(own) ? taken : new Typed(assign(taken, type, written.pos()), type);
+		if (type.equals(own)) {
+			return taken;
+		}
+		LispVal form = assign(taken, type, written.pos());
+		if (!conditional.parenthesized() && type == Primitive.FLOAT && roundedByFloat(taken)
+				&& !constantCondition(conditional.condition())) {
+			this.unconverted.put(form, new Unconverted(null, taken, null));
+		}
+		return new Typed(form, type);
 	}
 
 	/**
@@ -9746,10 +9841,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * one of references, its value the operand's. A number or a truth value given a
 	 * primitive type: a JDK converts each operand to that type itself (measured:
 	 * {@code double d = c ? anInt : aFloat} holds the {@code int}'s {@code double}, not
-	 * its {@code float}'s). Not the value of a compound assignment, an operand of its
-	 * operator, whose type the operation is of.
+	 * its {@code float}'s) -- but an {@code int} or a {@code long} wanted as a
+	 * {@code double} where the conditional is in parentheses or of a constant condition,
+	 * which a JDK converts through the conditional's type ({@link Unconverted}). Not the
+	 * value of a compound assignment, an operand of its operator, whose type the
+	 * operation is of.
 	 */
-	private boolean tellsAlone(JavaType own, @Nullable JavaType expected) {
+	private boolean tellsAlone(Conditional conditional, JavaType own, @Nullable JavaType expected) {
 		if (expected == null) {
 			return false;
 		}
@@ -9757,7 +9855,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (expected.isReference()) {
 			return held == null && (own instanceof ClassType || own instanceof ArrayType || own == JavaType.Null.NULL);
 		}
-		return held != null && this.compoundValues == 0;
+		return held != null && this.compoundValues == 0
+				&& (expected != Primitive.DOUBLE || (held != Primitive.INT && held != Primitive.LONG)
+						|| (!conditional.parenthesized() && !constantCondition(conditional.condition())));
 	}
 
 	/** How many compound assignments' values are being lowered, one inside another. */
