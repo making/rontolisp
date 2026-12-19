@@ -21,34 +21,51 @@ package` gives), each lead switched off alone in a build that is no valid one
 | after a read of a field of a structure no run makes as null (2026-12-16) | 7,178,073 | 2,444,239 |
 | on integration 93298a9d0 (2026-12-18) | 7,048,481 | 2,457,756 |
 | after o06's dead built-in calls and the entry form out of the fold's names (2026-12-18) | 7,039,072 | 2,452,283 |
+| on integration c350e8240, the data packed since (2026-12-20) | 5,052,923 | 2,458,689 |
+| the example without Jackson, that tree | 4,044,936 | 2,004,323 |
+| Jackson's share | +1,007,987 | +454,366 |
+| with a cast's arm refined (2026-12-20) | 5,048,953 | 2,459,404 |
 
-Left, measured 2026-12-16 (item 1 on the 7,190,915 tree, items 2 and 3 on the 7,190,622
-tree's IR and module):
+Left (item 1 re-measured 2026-12-20 on integration c350e8240; items 2 and 3 measured
+2026-12-16 on the 7,190,622 tree's IR and module):
 
-1. **The fold's reach of Jackson** (unchanged since the 7,454,537 tree: 46,334 of 53,593
-   functions, Jackson's 8,629 of 10,715). A request's JSON type is any type: the handler's
-   parameter and return types come through `Method` reflection, so
-   `DeserializationContextExt.readRootValue` -> `ValueDeserializer.deserialize%v` reaches
-   every deserializer, and the error page's map serializes values of any class (the first
-   reachers, `.fold.reached`: `RequestResponseBodyMethodProcessor.resolveArgument` ->
-   `readWithMessageConverters` -> `AbstractJacksonHttpMessageConverter.readJavaType` ->
-   `ObjectMapper.readerFor(JavaType)` -> `ObjectReader._prefetchRootDeserializer` ->
-   `DeserializerCache.findValueDeserializer` -> `_createAndCache2` ->
-   `BeanDeserializerFactory.createBeanDeserializer`; the writing side `handleReturnValue` ->
-   `ObjectWriter.forType(JavaType)` -> `SerializationContext.findTypedValueSerializer` ->
-   `ValueSerializer.createContextual%v`). The bound on the call graph `.fold.edges` writes,
-   what only the dispatcher reaches held unreached (`tools/dominated.py`):
-   `ValueDeserializer.deserialize%v` 1,351 functions, 161,396 B of code;
-   `ValueSerializer.serialize%v` 588, 76,666 B; the two `createContextual%v` 257 and 183,
-   12,618 and 13,250 B; the three-argument `deserialize%v` 52, 12,202 B; the five 2,460,
-   267,683 B. 118 functions call `deserialize%v` alone, each over a receiver the factories
-   make for any `JavaType`: what would cut it is that type known, from the heap's
-   `HandlerMethod`s and their `MethodParameter`s found through the mapping registry
-   (`.kb/startup-image.md`, "The bound, and what holds the reach": what a heap container
-   holds while no reached code writes it, a lookup by a known key), then the factories'
-   tests of the raw class and the reflection the bean introspection asks (`%class-members`'
-   lines read by `Method.linedAll`, texts the walk does not parse) decided over it. Not
-   tried.
+1. **The fold's reach of Jackson** (2026-12-20: 46,502 of 54,912 functions reached,
+   Jackson's 8,417 of 10,715, 548,087 B of the module's 3,511,976 B of code). The bound on
+   the call graph `.fold.edges` writes, what only the dispatcher reaches held unreached
+   (`tools/dominated.py`): `ValueDeserializer.deserialize%v` 1,343 functions, 157,041 B of
+   code; `ValueSerializer.serialize%v` 571, 73,856 B; the two `createContextual%v` 199 and
+   177, 10,126 and 12,678 B; the three-argument `deserialize%v` 52, 12,040 B; the five
+   2,356, 256,813 B. As a module, the five held with their calls made by no run
+   (`-Drontolisp.startup-image.fold.held.dead=true`, a measurement build no JSON request
+   answers): 4,716,154 / 2,324,973 (-336,769 / -133,716); held with their calls made the
+   module barely moves (5,049,743 / 2,461,732: a held function stays named,
+   `.kb/startup-image.md`, "A held function stays named").
+   **The plan's premise is overturned** (2026-12-20, `.fold.why` and `.fold.why-handed` on
+   Boot's Worker; `.kb/startup-image.md`, "Where a request's JSON type is lost"): the type
+   is not lost at the factories but before `RequestResponseBodyMethodProcessor` is given
+   its `MethodParameter`, which is what was handed out, as are the `ResolvableType`,
+   `TypeFactory._fromClass`'s class and the `JavaType`. `lookupHandlerMethod` answers the
+   heap's `HandlerMethod`s; what hands them out is not Jackson's. Done 2026-12-20: a cast's
+   arm refined (`.kb/startup-image.md`, "What a cast lets through is nil or its type"),
+   the table above; `invokeHandlerMethod`'s `HandlerMethod` stays what was handed out.
+   Left, in order, each link made exact first by a measurement switch (as o06's round 15),
+   a lever kept only where no module grows:
+   1. The floods handing out the dispatch objects: `ConcurrentHashMap.Walk.<init>` of a
+      new `EntryWalk` joins every heap map's table past what a value keeps (the singletons'
+      registry, the handler mappings, the `DispatcherServlet`), `ArrayList.Each.next()`
+      hands out the heap's `HandlerMethod`s, `Proxy.equals(Object)` their class whole
+      (`new Object[] { other }` handed to any proxy's handler), `InjectionPoint.equals(Object)`
+      the `MethodParameter`s. Floods of o06's kind; o06's bound may stop some first.
+   2. The parameter a dispatcher joins: `HandlerMethodArgumentResolver.resolveArgument(..)%v`
+      is walked once per resolver, every caller's `MethodParameter`.
+   3. The type through Jackson: `TypeFactory._fromClass` and the factories walked once per
+      receiver, every caller's class (the error page's map writes values of any class); the
+      caches (`_typeCache`, `DeserializerCache`) heap maps; `SimpleDeserializers._find`'s
+      `ClassKey` looked up by the hash of a class's name the start-up computed (the java.time
+      deserializers of `JavaTimeInitializer`).
+   4. Then the factories' tests of the raw class and the reflection the bean introspection
+      asks (`%class-members`' lines read by `Method.linedAll`), decided over the known type:
+      the plan as it was.
 2. **What is left of the library's classes as lines** (395 classes;
    `.kb/java-frontend.md`, "A library's class none of whose members runs is a line too"),
    re-measured 2026-12-17 on integration 2dbc738f7 (`tools/owned.py`, `tools/arms.py` of the
