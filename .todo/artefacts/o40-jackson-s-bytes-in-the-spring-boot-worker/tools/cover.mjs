@@ -23,7 +23,9 @@ for (const line of lines) {
   const [method, target] = line.split(' ', 2);
   const rest = line.substring(method.length + target.length + 2);
   const init = { method };
-  if (rest) { init.body = rest; init.headers = { 'Content-Type': 'application/json' }; }
+  // a body of another type: @TYPE before it
+  const typed = /^@(\S+) (.*)$/.exec(rest);
+  if (rest) { init.body = typed ? typed[2] : rest; init.headers = { 'Content-Type': typed ? typed[1] : 'application/json' }; }
   const response = await app.fetch(new Request('http://localhost' + target, init), {}, {});
   const text = await response.text();
   const marks = new Uint8Array(cov.buffer);

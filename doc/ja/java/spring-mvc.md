@@ -312,13 +312,12 @@ JDK との違いはログにあり、レスポンスにはありません。Spri
 | --- | --- | --- | --- |
 | コンポーネント（`wasmtime serve`） | 28,721,983 B | 5,690,039 | 最初のリクエストは 4.5〜5.1 秒。このときインスタンスが起動する |
 | 同じものを `<optimize>size</optimize>` で | 18,424,733 B | 4,676,667 | 8.3〜9.3 秒 |
-| Worker（`startupImage`） | 8,340,626 B | 2,862,504 | node 24 での最初のリクエストは 402〜450 ms |
-| 起動処理をモジュールに残した Worker | 8,092,436 B | 2,654,392 | 1,914〜2,121 ms |
+| Worker（`startupImage`） | 5,040,937 B | 2,456,277 | node 24 での最初のリクエストは 423〜504 ms |
+| 起動処理をモジュールに残した Worker | 5,401,080 B | 2,473,831 | 3,132〜3,473 ms |
 
-Jackson によって Worker のモジュールは 1.8 MB（gzip 後で 0.6 MB）、logback によって 0.54 MB（gzip 後で
-0.2 MB）大きくなりますが、Cloudflare の無料プランの Worker に許される gzip 後 3 MiB に収まります。
-残りは 283 KB です。`mvn package` は、2 つのモジュールに約 8 分かかり、メモリを約 5.3 GB 使います。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
-コントローラーの Worker（下の[例](#the-example)）は 3.2 MB です。
+Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB）大きくなりますが、Cloudflare の
+無料プランの Worker に許される gzip 後 3 MiB に収まります。残りは 689 KB です。`mvn package` は、2 つのモジュールに約 8 分かかり、メモリを約 5.3 GB 使います。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
+コントローラーの Worker（下の[例](#the-example)）は 2.1 MB です。
 
 ## 例
 
@@ -326,9 +325,9 @@ Jackson によって Worker のモジュールは 1.8 MB（gzip 後で 0.6 MB）
 は、上のコントローラーと起動のコードを Maven プロジェクトにしたものです。インタプリタ、JVM、
 `wasmtime serve` のコンポーネント、Cloudflare Worker
 （[`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller)）
-のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 3.2 MB、gzip で 1.1 MB です
+のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 2.1 MB、gzip で 1.1 MB です
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
-Spring Framework の上の WebMvc.fn の hello world は 2.7 MB、gzip で 1.0 MB です
+Spring Framework の上の WebMvc.fn の hello world は 0.93 MB、gzip で 0.50 MB です
 （[MVC.fn かアノテーションのコントローラーか](webmvc-fn.md#mvcfn-or-annotated-controllers)）。
 [Spring Boot のアプリケーション](#a-spring-boot-application)と同じく、`mvn package` が `wasm` ゴールの
 2 つ目の実行で Worker を `target/worker/` に書き出します。`webmvc` プロファイル（`mvn -Pwebmvc package`）は、

@@ -326,6 +326,10 @@ class StartupImageTest {
 			        return "rare";
 			    }
 
+			    static String rareAgain() {
+			        return String.valueOf(started).intern();
+			    }
+
 			    static String held() {
 			        return "held";
 			    }
@@ -530,6 +534,51 @@ class StartupImageTest {
 
 			    static String matched(String text) {
 			        return text == null ? "" : matchedKept();
+			    }
+
+			    static final Map<Object, Object> KEYED = table("keyed");
+
+			    static final Map<Object, Object> UNKEYED = table("unkeyed");
+
+			    static Map<Object, Object> table(String key) {
+			        Object made = rontolisp.internal.LispValues.out(Map.of(key, "here"));
+			        return (Map<Object, Object>) rontolisp.internal.LispValues.in(made);
+			    }
+
+			    static String keyedAway() {
+			        return "keyedAway";
+			    }
+
+			    static String unkeyedKept() {
+			        return "unkeyedKept";
+			    }
+
+			    static String askedAway() {
+			        return "askedAway";
+			    }
+
+			    static String anewKept() {
+			        return "anewKept";
+			    }
+
+			    static String givenAway() {
+			        return "givenAway";
+			    }
+
+			    static String givenKept() {
+			        return "givenKept";
+			    }
+
+			    static String pickedAway() {
+			        return "pickedAway";
+			    }
+
+			    static String thrownAway() {
+			        return "thrownAway";
+			    }
+
+			    static boolean ofGates(Object context, Class<?> type) {
+			        return type == Gate.class;
 			    }
 
 			    static String told(String word, Bin bin, Mark mark, Object any) {
@@ -825,6 +874,38 @@ class StartupImageTest {
 			            if (K3.class.getEnclosingClass() != null) {
 			                out.append(enclosedKept());
 			            }
+			            if (KEYED.get("keyed") == null) {
+			                out.append(keyedAway());
+			            }
+			            if (length > 9) {
+			                UNKEYED.remove("unkeyed");
+			            }
+			            if (UNKEYED.get("unkeyed") == null) {
+			                out.append(unkeyedKept());
+			            }
+			            for (Class<?> each : Lent.class.getInterfaces()) {
+			                if (each == null) {
+			                    out.append(askedAway());
+			                }
+			            }
+			            if (Lent.class.getInterfaces() != Lent.class.getInterfaces()) {
+			                out.append(anewKept());
+			            }
+			            if (ofGates(OPEN, Point.class)) {
+			                out.append(givenAway());
+			            }
+			            if (ofGates(OPEN, Gate.class)) {
+			                out.append(givenKept());
+			            }
+			            if (PICKED[length % PICKED.length] == Gate.class) {
+			                out.append(pickedAway());
+			            }
+			            try {
+			                out.append(catcher(KEYS[1], length, "d"));
+			            }
+			            catch (IllegalStateException e) {
+			                out.append(thrownAway());
+			            }
 			            late = "set";
 			            // lambdas made
 			            if (length > 6) {
@@ -952,11 +1033,16 @@ class StartupImageTest {
 	private static String kinds(int count) {
 		StringBuilder classes = new StringBuilder();
 		StringBuilder instances = new StringBuilder("static final Object[] KINDS = {");
+		// the class objects of more of them than a value keeps instances apart
+		StringBuilder picked = new StringBuilder("static final Class<?>[] PICKED = {");
 		for (int i = 0; i < count; i++) {
 			classes.append("record K").append(i).append("(int n) {\n}\n");
 			instances.append(i == 0 ? " " : ", ").append("new K").append(i).append('(').append(i).append(')');
+			if (i < 30) {
+				picked.append(i == 0 ? " " : ", ").append('K').append(i).append(".class");
+			}
 		}
-		return classes.append(instances).append(" };").toString();
+		return classes.append(instances).append(" };\n").append(picked).append(" };").toString();
 	}
 
 	@Test
@@ -1037,17 +1123,24 @@ class StartupImageTest {
 		// synchronized region leaves, so what would let one in is a trap. A class's place
 		// among those a table over the class objects reads off a text is the text's where
 		// the program is compiled: what the test of a known class's enclosing class no
-		// run
-		// passes leads to is dropped, what the other leads to is kept. What a cast lets
-		// through is nil or an instance of its type: what the test of a class the type
-		// excludes leads to is dropped, what the test of nil leads to is kept. What a
-		// method is given is null or of its parameter's type, what was handed out given
+		// run passes leads to is dropped, what the other leads to is kept. What a cast
+		// lets through is nil or an instance of its type: what the test of a class the
+		// type excludes leads to is dropped, what the test of nil leads to is kept. What
+		// a method is given is null or of its parameter's type, what was handed out given
 		// to it or not (the language throws where an unchecked cast hands it another):
 		// what the test of a class a string's, a class's or an interface's parameter
 		// excludes leads to is dropped; what the test of null, of a class implementing
 		// the interface and of an Object parameter lead to is kept. A copy of what may be
 		// a string is one: what the test of a match's text leads to is kept, where it is
-		// made and where a method takes it for a String
+		// made and where a method takes it for a String. A key the start-up left in a
+		// hash table is there while no code takes one out of it; the interfaces of a
+		// class object are those the class answers where the program is compiled, in an
+		// array a run makes anew each time; a method of no receiver is walked for each
+		// class object it is given; a value keeps more class objects apart than other
+		// instances, and a walk every class of exception it ends with: what the tests of
+		// them no run passes lead to is dropped; what the test of a key a run may take
+		// out, that of two such arrays being one and that of the class object given lead
+		// to is kept
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -1071,6 +1164,9 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.anyKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.matchKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.matchedKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.unkeyedKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.anewKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.givenKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.mixed(String)|") && form.contains("|Heap.xoredKept()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.xored()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.main(String[])|"))
@@ -1100,6 +1196,11 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.wordTold()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.binTold()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.markTold()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.keyedAway()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.askedAway()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.givenAway()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.pickedAway()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.thrownAway()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-MONITOR-EXIT ")
 					&& form.contains("RONTOLISP::%JAVA-CARRIER-HOLDS") && !form.contains("%JAVA-MONITOR-LET-IN"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.K17.toString()|"))
@@ -1186,7 +1287,16 @@ class StartupImageTest {
 		CompileFrontendAccess.Program clock = closedReactor(dir, "Clock",
 				HEAP.replace("class Heap", "class Clock")
 					.replace("identity = System.identityHashCode(KEYS[0]);",
-							"identity = (int) (System.currentTimeMillis() / 1000);"));
+							"identity = (int) (System.currentTimeMillis() / 1000);")
+					.replace("exchange.getRequestURI().getPath().intern()", "rareAgain()"));
+		// its handler interns but the line of a text table, which the fold knows: the
+		// text of a constant only the start-up's table holds
+		clock.forms()
+			.replaceAll(form -> !form.print().startsWith("(DEFUN |Clock.rareAgain()|") ? form
+					: LispReader
+						.readAllFromString("(defun |Clock.rareAgain()| nil"
+								+ " (rontolisp::%java-intern (rontolisp::%java-text-line \"14rare\" 1 1)))")
+						.get(0));
 		StartupImage.Outcome outcome = StartupImage.apply(clock.forms(), clock.features());
 		long after = System.currentTimeMillis() / 1000;
 		assertThat(outcome.declined()).isNull();
@@ -1194,6 +1304,9 @@ class StartupImageTest {
 		assertThat(made.evaluate(outcome.program(), outcome.program().size() - 1)).isNull();
 		assertThat(made.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
 				seconds -> assertThat(seconds.value()).isBetween(before, after));
+		// no decision rests on an entry the image's table may hold no more
+		assertThat(made.evaluates("Clock.rareAgain()", List.of(), 100_000)).isInstanceOfSatisfying(LispString.class,
+				text -> assertThat(text.value()).isEqualTo("rare"));
 		// a compile told the clock (the Maven plugin's project.build.outputTimestamp)
 		// reads
 		// that, whatever the environment's

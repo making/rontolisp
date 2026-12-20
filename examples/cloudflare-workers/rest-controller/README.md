@@ -47,21 +47,21 @@ annotations Spring synthesizes need no entry
 
 ## Size and start-up
 
-The module is some 3.2 MB, 1.1 MB with `gzip -9` (`wrangler deploy`: 1,139 KiB gzip),
-compiled `--optimize=closed` as `hello-mvcfn-spring`'s (2.7 MB, 1.0 MB): the controller's
-part of Spring MVC (the handler mapping and adapter, the argument resolvers, the
-annotations' synthesis) is some 0.5 MB of it, 0.19 MB with gzip -- more than it adds where
-the start-up runs in the module (0.09 MB), since less of it is decided by what the start-up
-left. For the same reason the module is only 0.09 MB smaller than the one its start-up is
-left to (3.3 MB), and hardly smaller compressed; the pom's Worker execution sets
-`startupImage`, which keeps the start-up run where the program is compiled whatever the two
-sizes come to, and compiles once
+The module is 2.1 MB, 1.1 MB with `gzip -9`, compiled `--optimize=closed` as
+`hello-mvcfn-spring`'s (0.93 MB, 0.50 MB). The controller's part of Spring MVC (the handler
+mapping and adapter, the argument resolvers, the annotations' synthesis) is 0.32 MB of the
+difference, what it adds where both start-ups run in the module. The rest is what a request
+can ask for: it looks the controller up in the context by its name and evaluates the default
+values of parameters as expressions, which may name any bean, so what makes beans stays in
+this module, and leaves the hello world's, whose requests find every bean made. The module is
+0.25 MB smaller than the one its start-up is left to (2.4 MB); the pom's Worker execution
+sets `startupImage`, which keeps the start-up run where the program is compiled whatever the
+two sizes come to, and compiles once
 ([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
-The instance is made on a request: under node its first request takes 0.26 s (0.34 s with
-the start-up in the module), some 0.07 s more than `hello-mvcfn-spring`'s, every later one
+The instance is made on a request: under node its first request takes 0.25 s (0.29 s with
+the start-up in the module), some 0.11 s more than `hello-mvcfn-spring`'s, every later one
 a few milliseconds. Deployed, its first request took 0.14-0.26 s of CPU time as the
-platform reports it (`wrangler tail`), where `hello-mvcfn-spring`'s, deployed the same way,
-took 0.10-0.25 s.
+platform reports it (`wrangler tail`).
 
 Under `@EnableWebMvc` (`-Pwebmvc`) the module is some 4.0 MB, 1.4 MB with
 `gzip -9`, and the first request under node takes 0.30 s: what the AOT engine generated

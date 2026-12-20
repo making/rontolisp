@@ -65,6 +65,6 @@ AOT mode.
 Beside this item: o28 (a proxied `@Configuration`), o31 (what reflection answered of a class
 nothing registers), o32 (a method invoked reflectively that waits where threads take turns),
 o33 (the member tables at their first call), o36 (thread groups), o37 (the build's warnings),
-o40 (Jackson's bytes in the Worker), o46 (`application.yaml`'s Worker without its image), o47
+o46 (`application.yaml`'s Worker without its image), o47
 (the JVM backend with logback and SnakeYAML), o48 (`@ImportRuntimeHints` keeps its registrar),
 o49 (the build's repeated work).

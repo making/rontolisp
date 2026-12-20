@@ -73,6 +73,13 @@ import org.jspecify.annotations.Nullable;
  * program, each {@code if} found again in the program by the copy's shape.
  *
  * <p>
+ * It is run twice where the first does not end in a small part of the budget: that one
+ * keeps more apart ({@link #finely}) -- the class objects of the heap, the classes of
+ * exception a walk ends with, what reflection answers of a known class --, which closes
+ * the reach of a program all of whose lookups are so told and costs any other several
+ * times its joins.
+ *
+ * <p>
  * Its mistakes cannot change an answer: an arm it finds no run takes becomes a trap
  * ({@code %startup-unreached}), and so does the body of a function it finds no run calls;
  * a call it finds no run makes, an argument never returning or a method's receiver no
@@ -263,6 +270,12 @@ final class StartupFold {
 
 		/** The group of the heap's instances it is one of, if any. */
 		@Nullable Group group;
+
+		/**
+		 * Whether it is none of the heap: what an evaluated question made
+		 * ({@link StartupFold#anew}), standing for the one a run makes each time it asks.
+		 */
+		boolean anew;
 
 		@Nullable HashMap<String, LispVal> entries;
 
@@ -1008,6 +1021,9 @@ final class StartupFold {
 
 		boolean async;
 
+		/** Whether its name spells a signature: a method or a constructor of Java. */
+		boolean method;
+
 		boolean reached;
 
 		/** Whether its body is walked as called with anything, for what it calls. */
@@ -1450,6 +1466,26 @@ final class StartupFold {
 	 */
 	private static final long BUDGET_JOINS = Long.getLong("rontolisp.startup-image.fold.budget-joins", 200_000_000L);
 
+	/**
+	 * How many values the fine walk ({@link #finely}) may join before it gives way to the
+	 * one keeping less apart ({@code -Drontolisp.startup-image.fold.fine-joins=N}, 0 for
+	 * none): a program whose reach it closes ends well below, one it does not close walks
+	 * nearly all it has either way ({@code .kb/startup-image.md}, "The fine walk").
+	 */
+	static final long FINE_JOINS = Long.getLong("rontolisp.startup-image.fold.fine-joins", 10_000_000L);
+
+	/** How many class objects of the heap a value keeps apart in the fine walk. */
+	private static final int CLASS_OBJECTS = 128;
+
+	/**
+	 * Whether this walk keeps apart more than a program of a wide reach can pay
+	 * ({@link #finely}).
+	 */
+	private boolean fine;
+
+	/** The joins this walk may make. */
+	private long budget = BUDGET_JOINS;
+
 	private long walks;
 
 	private long joins;
@@ -1499,6 +1535,8 @@ final class StartupFold {
 	StartupFold(List<LispVal> program, Function<LispCons, @Nullable LispVal> frozen, List<LispVal> heap,
 			Function<LispLambda, @Nullable LispCons> heapLambda) {
 		this.current = new Item(0, new Root(LispNil.INSTANCE), null, Ctx.EMPTY);
+		this.heap = heap;
+		this.heapLambda = heapLambda;
 		// before any object of the heap is the walk's: each knows its group
 		groupHeap(heap);
 		List<LispVal> resolved = new PackageResolver().resolveProgram(program);
@@ -2054,6 +2092,7 @@ final class StartupFold {
 			defun.owner = this.owners.get(name.substring(0, dot + 1));
 		}
 		if (paren > 0) {
+			defun.method = true;
 			this.signed.add(defun);
 		}
 		if (name.contains(".new(")) {
@@ -2920,6 +2959,21 @@ final class StartupFold {
 	 * anything.
 	 */
 	private Value widened(El[] els) {
+		// the class objects the fine walk keeps apart are no instances here
+		int classObjects = 0;
+		if (this.fine) {
+			for (El el : els) {
+				if (isClassObject(el)) {
+					classObjects++;
+				}
+				else if (el instanceof Group group && group.struct == this.classStruct) {
+					// beside the group they are of, they are it
+					classObjects = CLASS_OBJECTS + 1;
+					break;
+				}
+			}
+		}
+		final boolean classesApart = classObjects > 0 && classObjects <= CLASS_OBJECTS;
 		int instances = 0;
 		int integers = 0;
 		int functions = 0;
@@ -2941,6 +2995,9 @@ final class StartupFold {
 			}
 			switch (el) {
 				case Ref ref -> {
+					if (classesApart && isClassObject(ref)) {
+						continue;
+					}
 					if (ref.struct != null) {
 						instances++;
 						if (ref.group != null) {
@@ -3003,10 +3060,11 @@ final class StartupFold {
 				}
 			}
 		}
-		if (!(classes && (instances > 0 || handeds)) && !(other && (integers > 0 || data)) && instances <= OBJECTS
-				&& integers <= INTEGERS && texts <= TEXTS && lams <= PER_SITE && mades <= PER_SITE
-				&& functions <= FUNCTIONS && rest <= ELEMENTS && !(wilds && (lams > 1 || mades > 1))
-				&& !(standings > 0 && instances > standings) && !(groups > 0 && grouped > 0)) {
+		if (!(classes && (instances > 0 || classesApart || handeds)) && !(other && (integers > 0 || data))
+				&& instances <= OBJECTS && integers <= INTEGERS && texts <= TEXTS && lams <= PER_SITE
+				&& mades <= PER_SITE && functions <= FUNCTIONS && rest <= ELEMENTS
+				&& !(wilds && (lams > 1 || mades > 1)) && !(standings > 0 && instances > standings)
+				&& !(groups > 0 && grouped > 0)) {
 			return new Value(els, false);
 		}
 		List<El> kept = new ArrayList<>(Arrays.asList(els));
@@ -3072,7 +3130,8 @@ final class StartupFold {
 			kept = new ArrayList<>(new LinkedHashSet<>(kept));
 			instances = 0;
 			for (El el : kept) {
-				if (el instanceof New || el instanceof Group || el instanceof Ref ref && ref.struct != null) {
+				if (el instanceof New || el instanceof Group
+						|| el instanceof Ref ref && ref.struct != null && !(classesApart && isClassObject(ref))) {
 					instances++;
 				}
 			}
@@ -3086,7 +3145,7 @@ final class StartupFold {
 				if (el instanceof Group group) {
 					present.add(group);
 				}
-				else if (el instanceof Ref ref && ref.group != null) {
+				else if (el instanceof Ref ref && ref.group != null && !(classesApart && isClassObject(ref))) {
 					perGroup.merge(ref.group, 1, Integer::sum);
 				}
 			}
@@ -3103,7 +3162,8 @@ final class StartupFold {
 				kept = new ArrayList<>(new LinkedHashSet<>(kept));
 				instances = 0;
 				for (El el : kept) {
-					if (el instanceof New || el instanceof Group || el instanceof Ref ref && ref.struct != null) {
+					if (el instanceof New || el instanceof Group
+							|| el instanceof Ref ref && ref.struct != null && !(classesApart && isClassObject(ref))) {
 						instances++;
 					}
 				}
@@ -3113,7 +3173,7 @@ final class StartupFold {
 			LinkedHashMap<Struct, Integer> counts = new LinkedHashMap<>();
 			for (El el : kept) {
 				Struct struct = classOf(el);
-				if (struct != null && !(el instanceof AnyOf)) {
+				if (struct != null && !(el instanceof AnyOf) && !(classesApart && isClassObject(el))) {
 					counts.merge(struct, 1, Integer::sum);
 				}
 			}
@@ -3202,6 +3262,11 @@ final class StartupFold {
 			return Value.ESCAPED;
 		}
 		return new Value(n == made.length ? made : Arrays.copyOf(made, n), false);
+	}
+
+	/** Whether an element is a class object of the heap. */
+	private boolean isClassObject(El el) {
+		return el instanceof Ref ref && ref.struct != null && ref.struct == this.classStruct;
 	}
 
 	private static @Nullable Struct classOf(El el) {
@@ -3887,7 +3952,7 @@ final class StartupFold {
 		item.queued = false;
 		item.walking = true;
 		this.walks++;
-		if (this.joins > BUDGET_JOINS) {
+		if (this.joins > this.budget) {
 			this.abandoned = true;
 		}
 		Code code = item.code;
@@ -4003,8 +4068,9 @@ final class StartupFold {
 	 */
 	private static final int THROWN = 4;
 
-	private static Value thrownKept(Value thrown) {
-		return thrown.top || thrown.els.length <= THROWN ? thrown : Value.TOP;
+	private Value thrownKept(Value thrown) {
+		// the fine walk keeps as many as a value does
+		return this.fine || thrown.top || thrown.els.length <= THROWN ? thrown : Value.TOP;
 	}
 
 	/** Something every walk may have read changed: each is walked again. */
@@ -5743,6 +5809,9 @@ final class StartupFold {
 			if (blocked(args)) {
 				return Value.BOTTOM;
 			}
+			if (this.fine && ("REMHASH".equals(op) || "CLRHASH".equals(op))) {
+				removesKeys(args.get(args.size() - 1));
+			}
 			if (BOOLEAN_RESULTS.contains(op)) {
 				return "EQUAL".equals(op) && args.size() == 2 ? equal(args.get(0), args.get(1)) : BOOL;
 			}
@@ -6521,7 +6590,8 @@ final class StartupFold {
 	 * heap.
 	 */
 	private static boolean isOne(El el) {
-		return el instanceof Imm imm && !(imm.value instanceof LispString) || el instanceof Ref || el instanceof Fn;
+		return el instanceof Imm imm && !(imm.value instanceof LispString) || el instanceof Ref ref && !ref.anew
+				|| el instanceof Fn;
 	}
 
 	/** Whether two elements may be the same thing. */
@@ -7301,6 +7371,13 @@ final class StartupFold {
 				answer = evaluated;
 			}
 		}
+		if (this.asks && site != null && !discarded && !args.isEmpty() && CLASS_QUESTIONS.contains(defun.name)) {
+			// walked all the same, for what it reaches and throws
+			Value asked = asked(defun, args);
+			if (asked != null) {
+				answer = asked;
+			}
+		}
 		if (site != null && !answer.isBottom() && IDENTITY_NUMBER.equals(defun.name) && !args.isEmpty()) {
 			// walked all the same: the number of an object the start-up numbered
 			Value numbered = identityNumbers(args.get(0));
@@ -7371,9 +7448,212 @@ final class StartupFold {
 		 */
 		@Nullable LispVal call(String function, List<LispVal> arguments);
 
+		/**
+		 * As {@link #call}, of a question about a class object
+		 * ({@link StartupFold#CLASS_QUESTIONS}), which makes what it answers: the heap
+		 * and the program's globals are left as they were, and no class is initialized.
+		 * @return the answer, or {@code null} too where leaving them so lost what a run
+		 * would find
+		 */
+		@Nullable LispVal ask(String function, List<LispVal> arguments);
+
 	}
 
 	private @Nullable Evaluator evaluator;
+
+	/**
+	 * The questions about a class object the fine walk has evaluated ({@link #asked}):
+	 * methods of the library's {@code java.lang.Class} answering of their receiver's
+	 * fields, all final, of their arguments and of the lowering's tables over the class
+	 * objects alone, what they make made anew for each call and kept nowhere. Not among
+	 * them: one that looks a name up ({@code forName}), answers one object each time
+	 * ({@code getPackage}, {@code arrayType}) or runs the program's code
+	 * ({@code getEnumConstants}).
+	 */
+	static final Set<String> CLASS_QUESTIONS = Set.of("Class.getInterfaces()", "Class.getDeclaredMethods()",
+			"Class.getMethods()", "Class.getDeclaredConstructors()", "Class.getConstructors()",
+			"Class.getDeclaredFields()", "Class.getFields()", "Class.getDeclaredAnnotations()",
+			"Class.getAnnotations()", "Class.getDeclaredAnnotation(Class)", "Class.getAnnotation(Class)",
+			"Class.getTypeParameters()", "Class.getGenericSuperclass()", "Class.getGenericInterfaces()",
+			"Class.getRecordComponents()", "Class.isAssignableFrom(Class)");
+
+	/** The structure of the class objects, or null. */
+	private @Nullable Struct classStruct;
+
+	/** The table of the heap whose entries the image may leave out, or null. */
+	private @Nullable LispHashTable partial;
+
+	/** Whether the questions of {@link #CLASS_QUESTIONS} are asked. */
+	private boolean asks;
+
+	/**
+	 * The objects of the heap, and those questions made, once one was asked
+	 * ({@link #taken}).
+	 */
+	private @Nullable IdentityHashMap<LispVal, Boolean> taken;
+
+	/**
+	 * Has the walk keep apart more than a program of a wide reach can pay: every class of
+	 * exception a walk ends with, up to {@link #CLASS_OBJECTS} class objects of the heap
+	 * in a value, the walks of a method of no receiver by the class objects it is given,
+	 * a key the start-up left in a table from one that is not there, and what a question
+	 * about a class object answers, evaluated where the program is compiled. Where each
+	 * of a request's reflective lookups is so told, nothing is asked of any class; one
+	 * left wide floods the rest whatever the others tell, at several times the joins: so
+	 * past {@link #FINE_JOINS} the walk is given up ({@link #abandoned}), for one not
+	 * told this.
+	 * @param partial the table of the heap the image may hold less of, any key of which a
+	 * run may find absent, or null
+	 * @param asks whether every class object is made: one a question made would be
+	 * another than the one a run makes
+	 */
+	void finely(@Nullable LispHashTable partial, boolean asks) {
+		this.fine = true;
+		this.partial = partial;
+		this.asks = asks;
+		this.budget = FINE_JOINS;
+		this.classStruct = this.structs.get("java.lang.Class");
+	}
+
+	/**
+	 * What a question of {@link #CLASS_QUESTIONS} answers of each class object of the
+	 * heap it may be asked of, evaluated where the program is compiled; the walk of it
+	 * finds what it reaches and throws.
+	 * @return the answers joined, or {@code null} where one is not so evaluated
+	 */
+	private @Nullable Value asked(Defun defun, List<Value> given) {
+		if (this.evaluator == null || defun.owner == null) {
+			return null;
+		}
+		List<Value> args = new ArrayList<>(given);
+		args.set(0, owned(defun.owner, args.get(0)));
+		int combinations = 1;
+		for (Value arg : args) {
+			combinations *= arg.els.length;
+			if (arg.top || combinations == 0 || combinations > CLASS_OBJECTS) {
+				return null;
+			}
+			for (El el : arg.els) {
+				if (el != NIL_EL && !isClassObject(el)) {
+					return null;
+				}
+			}
+		}
+		Value result = Value.BOTTOM;
+		int[] at = new int[args.size()];
+		while (true) {
+			List<Object> key = new ArrayList<>(at.length + 1);
+			key.add(defun.name);
+			List<LispVal> values = new ArrayList<>(at.length);
+			for (int i = 0; i < at.length; i++) {
+				El el = args.get(i).els[at[i]];
+				key.add(el);
+				values.add(el instanceof Ref ref ? ref.object : LispNil.INSTANCE);
+			}
+			LispVal answer = this.constants.get(key);
+			if (answer == null) {
+				LispVal made = this.evaluator.ask(defun.name, values);
+				answer = made == null ? UNEVALUATED : made;
+				this.constants.put(key, answer);
+				if (made != null) {
+					anew(made);
+				}
+			}
+			if (answer == UNEVALUATED) {
+				return null;
+			}
+			result = join(result, valueOf(answer));
+			int i = 0;
+			while (i < at.length && ++at[i] == args.get(i).els.length) {
+				at[i] = 0;
+				i++;
+			}
+			if (i == at.length) {
+				break;
+			}
+		}
+		this.questions++;
+		return result;
+	}
+
+	private int questions;
+
+	/**
+	 * Takes in what a question answered: each object of it that is none of the heap
+	 * stands for the one a run makes each time it asks ({@link Ref#anew}), an instance
+	 * that exists, whose slots a read through its class finds.
+	 */
+	private void anew(LispVal answer) {
+		IdentityHashMap<LispVal, Boolean> known = taken();
+		ArrayDeque<LispVal> work = new ArrayDeque<>();
+		work.push(answer);
+		while (!work.isEmpty()) {
+			LispVal value = work.pop();
+			switch (value) {
+				case LispInstance instance when known.put(value, Boolean.TRUE) == null -> {
+					ref(instance).anew = true;
+					Struct struct = structOf(instance);
+					fresh(struct);
+					for (int i = 0; i < instance.cellCount(); i++) {
+						LispVal held = instance.slot(i);
+						if (held != null) {
+							work.push(held);
+						}
+					}
+					for (int i = 0; i < struct.slots.length; i++) {
+						write(all(struct, i), frozenSlot(instance, struct.slots[i]));
+					}
+				}
+				case LispArray array when known.put(value, Boolean.TRUE) == null -> {
+					ref(array).anew = true;
+					for (LispVal element : array.data()) {
+						if (element != null) {
+							work.push(element);
+						}
+					}
+				}
+				case LispCons cons when known.put(value, Boolean.TRUE) == null -> {
+					ref(cons).anew = true;
+					work.push(cons.car());
+					work.push(cons.cdr());
+				}
+				case LispLambda closure when closure.name() == null && known.put(value, Boolean.TRUE) == null -> {
+					ref(closure).anew = true;
+					LispCons form = this.heapLambda.apply(closure);
+					LispCons made = form == null ? null : this.resolvedOf.get(form);
+					if (made != null && made.cdr() instanceof LispCons list
+							&& closure.closure() instanceof Environment scope) {
+						this.heapLambdas.put(closure, made);
+						for (String name : closure(made, list, null).free) {
+							LispVal captured = scope.lookupOrNull(name);
+							if (captured != null && captured != Environment.SPECIAL) {
+								work.push(captured);
+							}
+						}
+					}
+				}
+				default -> {
+				}
+			}
+		}
+	}
+
+	private IdentityHashMap<LispVal, Boolean> taken() {
+		IdentityHashMap<LispVal, Boolean> known = this.taken;
+		if (known == null) {
+			known = new IdentityHashMap<>();
+			for (LispVal object : this.heap) {
+				known.put(object, Boolean.TRUE);
+			}
+			this.taken = known;
+		}
+		return known;
+	}
+
+	/** What the program's globals hold, and the program's form of a closure of it. */
+	private final List<LispVal> heap;
+
+	private final Function<LispLambda, @Nullable LispCons> heapLambda;
 
 	/**
 	 * Sets what evaluates a call of constants ({@link #constantCall}).
@@ -7577,13 +7857,61 @@ final class StartupFold {
 		if (args.isEmpty() || defun.params.required.isEmpty()) {
 			return enter(wild(defun), args, discarded);
 		}
+		if (this.fine && defun.method && defun.owner == null) {
+			List<List<Value>> each = eachClassObject(args);
+			if (each.size() > 1) {
+				Value result = Value.BOTTOM;
+				for (List<Value> one : each) {
+					result = join(result, calledEach(defun, one, false));
+				}
+				return result;
+			}
+		}
+		return calledEach(defun, args, discarded);
+	}
+
+	/**
+	 * The calls that a call of a method of no receiver is: one for each class object a
+	 * parameter past the first may be, where it is given class objects of the heap alone,
+	 * or nil beside them -- what the method does with one of them is that one's, as what
+	 * a method does is its receiver's. Others as they are, and past 256 calls.
+	 */
+	private List<List<Value>> eachClassObject(List<Value> args) {
+		List<List<Value>> all = List.of(args);
+		for (int i = 1; i < args.size(); i++) {
+			Value given = args.get(i);
+			if (given.top || given.els.length < 2 || given.els.length > CLASS_OBJECTS + 1
+					|| all.size() * given.els.length > 256) {
+				continue;
+			}
+			boolean alone = true;
+			for (El el : given.els) {
+				alone &= el == NIL_EL || isClassObject(el);
+			}
+			if (!alone) {
+				continue;
+			}
+			List<List<Value>> more = new ArrayList<>();
+			for (List<Value> one : all) {
+				for (El el : given.els) {
+					List<Value> of = new ArrayList<>(one);
+					of.set(i, Value.of(el));
+					more.add(of);
+				}
+			}
+			all = more;
+		}
+		return all;
+	}
+
+	/** A call once for each thing its first argument may be. */
+	private Value calledEach(Defun defun, List<Value> args, boolean discarded) {
 		Value first = args.get(0);
 		if (defun.owner != null) {
 			first = owned(defun.owner, first);
 		}
-		boolean[] texts = defun.texts;
 		if (first.top && first.els.length == 0) {
-			@Nullable Imm[] key = texts == null ? null : textsOf(texts, args, null);
+			@Nullable El[] key = textsOf(defun, args, null);
 			List<Value> narrowed = args;
 			if (args.get(0) != first) {
 				// of a value handed out, no instance it keeps apart is one of the class
@@ -7597,14 +7925,14 @@ final class StartupFold {
 		if (first.top) {
 			// what was handed out walked as before; each instance it keeps apart below,
 			// for itself
-			@Nullable Imm[] key = texts == null ? null : textsOf(texts, args, null);
+			@Nullable El[] key = textsOf(defun, args, null);
 			own.set(0, Value.ESCAPED);
 			result = enter(key == null ? wild(defun) : textItem(defun, null, key), own);
 		}
 		// one walk alone answering the call: no join of answers made where it is dropped
 		boolean alone = discarded && !first.top && first.els.length == 1;
 		for (El el : first.els) {
-			@Nullable Imm[] key = texts == null ? null : textsOf(texts, args, el);
+			@Nullable El[] key = textsOf(defun, args, el);
 			Item item = key == null ? itemFor(defun, el) : textItem(defun, el, key);
 			own.set(0, Value.of(item.key instanceof AnyOf known ? known : el));
 			result = join(result, enter(item, own, alone));
@@ -7614,16 +7942,20 @@ final class StartupFold {
 
 	/**
 	 * What tells apart the walks of a function for the texts (and the other immediates)
-	 * it is called with.
+	 * it is called with, in the fine walk the class objects a method of no receiver is
+	 * too.
 	 */
 	private static final class TextKey {
 
 		final @Nullable Object first;
 
-		/** The text or immediate handed to each parameter marked for it, or null. */
-		final @Nullable Imm[] texts;
+		/**
+		 * The text or immediate handed to each parameter marked for it, the class object,
+		 * or null.
+		 */
+		final @Nullable El[] texts;
 
-		TextKey(@Nullable Object first, @Nullable Imm[] texts) {
+		TextKey(@Nullable Object first, @Nullable El[] texts) {
 			this.first = first;
 			this.texts = texts;
 		}
@@ -7641,21 +7973,26 @@ final class StartupFold {
 	}
 
 	/**
-	 * The texts a call hands the parameters marked for it, each at its parameter's place;
-	 * null where it hands none.
+	 * The texts a call hands the parameters marked for it, and the class objects it hands
+	 * a method of no receiver past the first ({@link #eachClassObject}), each at its
+	 * parameter's place; null where it hands none.
 	 */
-	private static @Nullable Imm @Nullable [] textsOf(boolean[] texts, List<Value> args, @Nullable El first) {
-		@Nullable Imm[] key = null;
-		for (int i = 0; i < texts.length && i < args.size(); i++) {
-			if (!texts[i]) {
-				continue;
-			}
+	private @Nullable El @Nullable [] textsOf(Defun defun, List<Value> args, @Nullable El first) {
+		boolean[] texts = defun.texts;
+		boolean classes = this.fine && defun.method && defun.owner == null;
+		if (texts == null && !classes) {
+			return null;
+		}
+		int count = defun.params.required.size();
+		@Nullable El[] key = null;
+		for (int i = 0; i < count && i < args.size(); i++) {
 			El only = i == 0 ? first : args.get(i).only();
-			if (only instanceof Imm imm) {
+			if (texts != null && texts[i] && only instanceof Imm
+					|| classes && i > 0 && only != null && isClassObject(only)) {
 				if (key == null) {
-					key = new Imm[texts.length];
+					key = new El[count];
 				}
-				key[i] = imm;
+				key[i] = only;
 			}
 		}
 		return key;
@@ -7665,7 +8002,7 @@ final class StartupFold {
 	 * The walk of a function for one thing its first argument may be and the texts it is
 	 * called with; past what is kept apart, the walk for every text.
 	 */
-	private Item textItem(Defun defun, @Nullable El el, @Nullable Imm[] texts) {
+	private Item textItem(Defun defun, @Nullable El el, @Nullable El[] texts) {
 		Object first = el != null && keyable(el) ? el : null;
 		TextKey key = new TextKey(first, texts);
 		HashMap<TextKey, Item> items = defun.textItems;
@@ -9145,6 +9482,24 @@ final class StartupFold {
 		return known.containsKey("") ? null : known;
 	}
 
+	/**
+	 * A key taken out of a table: from then on a key read may be absent, which the fine
+	 * walk's {@link #gethash} answers only where nothing is taken out.
+	 */
+	private void removesKeys(Value table) {
+		for (El el : table.els) {
+			if (el instanceof Made made) {
+				stored(made, 0, NIL);
+			}
+			else if (el instanceof Ref ref && ref.object instanceof LispHashTable) {
+				write(written(ref), NIL);
+			}
+		}
+		if (table.top) {
+			write(this.writtenSomewhere, NIL);
+		}
+	}
+
 	private Value gethash(Value key, Value table) {
 		if (table.isBottom() || key.isBottom()) {
 			return Value.BOTTOM;
@@ -9152,10 +9507,14 @@ final class StartupFold {
 		if (table.top) {
 			return table.handed ? Value.ESCAPED : table;
 		}
-		Value result = join(read(this.writtenSomewhere), NIL);
+		// nil beside what is there, but in the fine walk for a key the start-up left in a
+		// table nothing is stored in or taken out of, which the image holds whole
+		Value result = read(this.writtenSomewhere);
+		boolean absent = !this.fine;
 		for (El el : table.els) {
 			if (el instanceof Made made) {
 				result = join(result, partOf(made, 0));
+				absent = true;
 			}
 			else if (el instanceof Ref ref && ref.object instanceof LispHashTable frozen) {
 				Value written = read(written(ref));
@@ -9170,19 +9529,22 @@ final class StartupFold {
 						if (held != null) {
 							result = join(result, valueOf(held));
 						}
+						absent |= held == null || frozen == this.partial;
 					}
 				}
 				else {
 					result = join(result, join(frozen(ref), written));
+					absent = true;
 				}
 			}
 			else if (el == OTHER_EL) {
 				// a table that holds no object of the program
 				result = join(result, OTHER);
+				absent = true;
 			}
 			// anything else is no table: GETHASH signals, nothing is answered
 		}
-		return result;
+		return absent ? join(result, NIL) : result;
 	}
 
 	private void puthash(Value key, Value table, Value value) {
@@ -10218,6 +10580,23 @@ final class StartupFold {
 		return this.abandoned;
 	}
 
+	/** How many functions it found reached, though it gave up. */
+	int reachedSoFar() {
+		return this.reached.size();
+	}
+
+	/** The joins it made. */
+	long joins() {
+		return this.joins;
+	}
+
+	/**
+	 * Leaves it the joins another walk of the program did not make of the budget of both.
+	 */
+	void after(StartupFold other) {
+		this.budget = BUDGET_JOINS - other.joins;
+	}
+
 	/** The names of the functions some reached code calls: every one, where abandoned. */
 	Set<String> reachedFunctions() {
 		return this.abandoned ? this.defuns.keySet() : this.reached.keySet();
@@ -10275,6 +10654,9 @@ final class StartupFold {
 				+ (this.filled != null ? ", " + this.filledLate.cardinality() + " objects known before a run makes them"
 						: "")
 				+ (this.constantCalls > 0 ? ", " + this.constantCalls + " calls of constants evaluated" : "")
+				+ (this.fine
+						? ", walked finely" + (this.questions > 0 ? ", " + this.questions + " questions asked" : "")
+						: "")
 				+ (this.textWritten ? ", a text of constants written in " + this.textWrittenIn : "")
 				+ (this.anythingCalled ? ", a call of anything" : "")
 				+ (this.globalsUnknown ? ", globals written by computed names" : "")

@@ -1,5 +1,8 @@
 # The Spring Workers' bytes: probes, tools, held sets and experiments
 
+The item these are of is closed (2026-12-20); they stay for what `.kb/startup-image.md` cites and for
+a next measurement of the fold.
+
 Nothing here was read off a JDK's or GraalVM's sources. `probes/PoolNi.java` was run on JDK
 25.0.5.1 (`javac` then `java PoolNi`, `outputs/jdk.out`) and as a native image of Oracle
 GraalVM `native-image` 25.0.5.1 (`native-image --initialize-at-build-time='PoolNi$AtBuild,PoolNi$Kept'`,
@@ -23,7 +26,7 @@ compiled by the CLI of the pom's `worker` execution with `-Drontolisp.startup-im
 
 | Script | Reads | Answers |
 | --- | --- | --- |
-| `tools/dominated.py EDGES BUILD.ERR NAME...` | the calls the fold found, the functions' sizes | what only NAME reaches, held unreached alone and all together: functions and bytes of code (the todo's bound of the four dispatchers) |
+| `tools/dominated.py EDGES BUILD.ERR NAME...` | the calls the fold found, the functions' sizes | what only NAME reaches, held unreached alone and all together: functions and bytes of code |
 | `tools/exist.py IR REACHED` | the program the image hands on, the reached functions | the Java structures no instance of which the image holds or reached code makes (`IR.none.txt`, `F` where none of a structure including them either) |
 | `tools/keepers.py IR REACHED` | the same, after `exist.py` | the names that still keep each of those: an accessor, a predicate, a maker, and in which function |
 | `tools/owned.py IR` | the program dumped (`--dump-ir`) | the places whose line of `%class-members`' text is a library's class's (`IR.owned`), and each table's kind tests of them |
@@ -36,11 +39,21 @@ More of them (2026-12-20):
 
 | Script | Reads | Answers |
 | --- | --- | --- |
-| `tools/cover.py WASM BUILD.ERR OUT.wasm OUT.names`, then `node tools/cover.mjs DIR OUT.wasm OUT.names boot-requests.txt ENTERED` | a Worker's module (`DIR` holds its `worker.js`) and its `[func-size]` lines | the functions each request enters, by a mark each function's first instructions set in a memory of their own |
+| `tools/cover.py WASM BUILD.ERR OUT.wasm OUT.names`, then `node tools/cover.mjs DIR OUT.wasm OUT.names REQUESTS ENTERED` (`boot-requests.txt`, `rest-controller-requests.txt`; `@TYPE` before a body of another content type) | a Worker's module (`DIR` holds its `worker.js`) and its `[func-size]` lines | the functions each request enters, by a mark each function's first instructions set in a memory of their own |
 | `tools/estimate.py NAMES BASE ENTERED REACHED...` | those names, the base's reached file, the entered functions, others' reached files | the bytes of the functions each reaches no more, and the entered ones it leaves unreached: more than the base's, and it is no bound |
+| `tools/lost.py BASE.reached ENTERED.tsv REACHED...` | the same | the entered functions each leaves unreached, by name: a function whose body another's is (merged in the module) is entered by that name and is no loss |
 | `tools/records.py BUILD.ERR KIND [NAME] [NTH] [LINES] [WIDTH]` | what `exp-r7.diff` prints | the walks that led to a function's first one, to a call of one held, to a read of a slot of any instance of a class |
 | `tools/Decisions.java CONTEXTS NAMES ENTERED [N] [FILTER]` | `exp-r7.diff`'s `.fold.contexts`, and the two above | of each entered function, what its calls of functions no request enters alone lead to: what one decision there would cut |
 | `tools/ParameterCheck.java` | -- | a class for `am.ik.rontolisp.eval`, called where `LispEvaluator.checkArity` is: what each Java method is given that is not null or of its parameter's type, to the file `-Dcheck.parameters` names (two package methods of the evaluator hand it the global scope and `structTagsOf`) |
+
+## Measuring a flood
+
+A module moves by much only once every flood into a region is stopped, so: make each link exact by a
+switch of `exp-r8.diff`, many variants of the fold over one start-up (`.fold.variants`), with what
+the step does not open held; find the set whose reach is the one with the flood held; then build it.
+A held set is checked by building it and running the served requests; an unsound switch by the
+functions the requests enter that it leaves unreached (`tools/estimate.py`, `tools/lost.py`): more
+than the base's, and its count is no bound.
 
 ## The held sets
 
@@ -90,6 +103,15 @@ the commit it names.
   bean unwalked; `G1` (with `-Dexp.typed-reads=true -Dexp.typed-lambdas=true`) a value read through a
   type argument told its type; `DG` (`DGN=N`) the heap's instances of a class in a value past what it
   keeps as one group from then on; `OB=N`, `EL=N`, `TX=N`, `PS=N` the limits of a value.
+- `exp-r8.diff` (against c2e0e7cee, 2026-12-20; `exp-r7.diff`'s switches but the landed `T1`-`T3`, `K`
+  and `N1`, its variants and diagnostics, with `E6`-`E8`, `X14`, `X30` and `P2` of `exp-r15.diff`):
+  `OC=FILE` the functions named answered by the start-up's interpreter where every argument is known,
+  `OW` those walked all the same, `OU=FILE` answered and never walked (unsound); `KP=FILE` (a line
+  `1,2<TAB>NAME`) a function walked for each element of those parameters, `KC` / `KCA` a method of no
+  receiver / any for each class object it is given; `CL=N` class objects a value keeps apart; `TH=N`
+  classes of exception a walk ends with; `A2` (unsound) the exceptions of the forms run whatever the
+  heap holds left out; `L1` `%java-line-numbers` of a known line as a list; `GN` a string an answer
+  is known by its characters. What landed of it is `StartupFold.finely`: `X14,OC,OW,KC,CL=128,TH`.
 - `without.diff` (against the commit that adds it; no switch): where the walk ends, a line of standard
   error for each parameter one caller tells to be null alone though it is given more
   (`WITHOUT string|class|interface CALLEE N <- CALLER: WHAT`): a `string` line is a hole in the

@@ -43,20 +43,20 @@ image, and the module starts from what it generated
 
 ## Size and start-up
 
-The module is 8.4 MB, 3.0 MB with `gzip -9`, within the 3 MiB of gzip a Worker of the free
+The module is 5.0 MB, 2.5 MB with `gzip -9`, within the 3 MiB of gzip a Worker of the free
 plan may be: [`../rest-controller`](../rest-controller)'s, the same kind of controller with a
-bootstrap written by hand and a converter over tiny-json, is 3.2 MB (1.1 MB). The difference
+bootstrap written by hand and a converter over tiny-json, is 2.1 MB (1.1 MB). The difference
 is Spring Boot -- `SpringApplication`, the environment and its property sources, the binder,
-the auto-configurations' beans --, Jackson, which makes the module 1.8 MB (0.6 MB) larger, and
-logback, 0.54 MB (0.2 MB).
+the auto-configurations' beans --, Jackson, which makes the module 1.0 MB (0.45 MB) larger,
+and logback.
 
 `startupImage` keeps the start-up run where the program is compiled
 ([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
 `SpringApplication.run` has run when the module is written, the banner and the log lines of
-the start are the build's, and an instance's first request takes 0.48-0.52 s under node 24,
-every later one a few milliseconds. Without the parameter the compiler keeps the smaller
-module of the two, here the one its start-up is left to: 8.1 MB (2.8 MB), whose first request
-takes 2.1-2.2 s.
+the start are the build's, and an instance's first request takes 0.42-0.50 s under node 24,
+every later one a few milliseconds. Without the parameter the compiler compiles the program
+both ways and keeps the smaller module, which is this one too: the one its start-up is left
+to is 5.4 MB (2.5 MB), and its first request takes 3.1-3.5 s.
 
 The rest is [`../hello-mvcfn-one-source`](../hello-mvcfn-one-source)'s: the generated glue,
 and
