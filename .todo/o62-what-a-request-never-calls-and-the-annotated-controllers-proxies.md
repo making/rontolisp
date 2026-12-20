@@ -37,18 +37,38 @@ tiny-json 7,028, DataBinder 7,765, Spring HTTP 18,611, web other 15,699, servlet
 transport 11,766, reflection tables 29,467 (o06), ripple through java.*, Lisp and
 dispatchers the rest.
 
+**Round 2 (2026-12-20, at `25a3c0d85`, partial).** `Application` Worker
+(`-Drontolisp.startup-image=true`, `--no-wasi --host-output --optimize=closed
+--emit-worker-entry`) 2,147,378 raw / 1,055,700 gzip -9 -n B, 14,382 functions, bodies
+1,500,023 B. Instrumented and run in node v24.22.3 through the same 15 requests: called
+4,283 f / 562,977 B; never called 10,099 f / 937,046 B, attributed by first static entry
+from called/root code to an untaken branch 440,761 B / 4,762 f, reflection tables
+229,931 / 2,691, ladder arms 208,244 / 1,957, Object dispatcher arms 58,110 / 689.
+The static investigation (numbers in `.kb/optimize-dead-code-elimination.md`, "What the
+named guards are held by") found **no sound static lever** in Plan 2's pools and nothing
+was added: ceilings (subtree B) `%CONDITION-REPORT-STR` 29,446, `%JAVA-FORMAT-CHECKED`
+16,406, `_dispatch_8` 11,734, `%JAVA-FLOAT-STRING` 3,442, `%POS-WALK` 2,798, the three
+never-called ladders 8,841; every named guard is a reachable error/message path
+(`%SIGNAL-TEXT` catch arm, `HashMap.<init>` "Illegal load factor", `princ-to-string` of
+a condition, `(error FAILURE)` making `conditionNarrowing` bail, java.lisp's
+`(error "~A ..." x)` renderer sites), so removing it changes an answer. Ladder arms: the
+top makers (by island bytes: `Assign.getValueInternal` 57,562 B, `detectHandlerMethods`
+20,672, `FrameworkServlet.loadInitializer` 7,766, `Field.jdk` 7,707, ...) each pass the
+closure to a method that funcalls it or store it in a member table; none was shown
+statically not to reach a call through a value. Closing this todo now needs a new
+kind of static argument (value flow / escape analysis for a closure, or value-kind
+facts such as "no float box is constructed"), not another pass over the same pools.
+
 Remaining:
-1. **Plan 2: a sound static lever among what a request never calls.** Every uncalled
-   function is statically reachable; the recoverable-looking pools are the 213,364 B of
-   funcall-ladder-arm islands (arms whose funcId is made in a kept body; narrowing needs a
-   sound maker/value argument, not the dynamic count) and the 415,674 B of untaken branches
-   in called bodies (`%FMT-*` 19,354 B via `%PRINT-OBJECT-LEAF` -> `%CONDITION-REPORT-STR`,
-   `%JAVA-FLOAT-STRING` 2,230 B, `%POS-WALK` 1,830 B, the never-called ladders 12,936 B).
-   The 264,987 B behind `%jdk-*`/`%class-*` tables are o06's. No lever added in round 1.
+1. **Plan 2: a sound static lever among what a request never calls.** Investigated in
+   round 2 (above): every uncalled function is statically reachable and the named guards
+   are reachable error paths; no lever added. A next round must either build the
+   value-flow/value-kind analysis its premise needs or propose a different pool.
 2. Each lever measured as this file's top asks (served corpus closed lane, JavaSpecE2eTest,
    sizes of the Workers/examples/size-report, then the merge and the two lanes again); two
    consecutive levers under 0.5 % of `Application`'s raw size close the todo with the
-   numbers and the reason in `.kb/optimize-dead-code-elimination.md`.
+   numbers and the reason in `.kb/optimize-dead-code-elimination.md`. No lever measured
+   yet; the todo stays open.
 
 Original plan:
 

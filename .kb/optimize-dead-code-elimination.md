@@ -1695,6 +1695,55 @@ funcall-dispatch ladder arms; 678 B / 5 f only from roots.
   9,800 / 3, `_dispatch_4` 57 / 1, `_dispatch_3` 4 / 1; each arm exists because a kept
   body makes its funcId.
 
+### What the named guards are held by (2026-12-20, at `25a3c0d85`)
+
+`Application` Worker (`-Drontolisp.startup-image=true`) 2,147,378 raw / 1,055,700 gzip -9 -n B,
+14,382 functions, bodies 1,500,023 B. Node 24.22.3, the 15 requests, the same instrumentation:
+called 4,283 f / 562,977 B; never called 10,099 f / 937,046 B; first static entry from
+called/root code: untaken branch 440,761 B / 4,762 f, reflection tables 229,931 / 2,691, ladder
+arms 208,244 / 1,957 (`_dispatch_0` 85,128 / 646, `_dispatch_1` 58,465 / 633, `_dispatch_2`
+56,968 / 632, `_dispatch_8` 7,683 / 46), Object dispatcher arms 58,110 / 689. Ceilings (subtree
+of the never-called first-entry forest, B): `%CONDITION-REPORT-STR` 29,446 / 159 f (the
+`%FMT-*` family is 123 f / 21,157); `%JAVA-FORMAT-CHECKED` 16,406 / 86; `_dispatch_8` 11,734 /
+47; `%JAVA-FLOAT-STRING` 3,442 / 19; `%POS-WALK` 2,798 / 12; `_dispatch_spread` 3,125; `_dispatch_3`
+2,842; `_dispatch_4` 2,874.
+
+**No sound static lever in these pools (2026-12-20):** each named guard is a reachable error or
+message path, and its removal changes an answer.
+
+- `%CONDITION-REPORT-STR` / `%FMT-*`: `%SIGNAL-TEXT` (called by `_start` and the Worker's
+  `handle-request` wrapper `_func_31419`, catch arm) calls it directly on the caught condition;
+  `%PRINT-OBJECT-LEAF`'s `ref.test $instance` arm is reached through `princ-to-string` of a
+  condition (`%java-condition-text` <- `%java-exception-of` <- `%java-raise` <- called
+  `%java-substring` etc.). `conditionNarrowing` bails to `none()` on `(error FAILURE)` (computed
+  datum, java.lisp `%java-http-failed` and the delayed responder), so the renderer is not
+  declined; literal-datum signals with format args (`%java-no-receiver`'s
+  `(error "~A has no implementation for its receiver" signature)`, `(error "~A" failure)`) call
+  the renderer at the signal site whatever `declineRenderer` says.
+- `%JAVA-FLOAT-STRING`: direct calls from `HashMap.<init>(int,float)` (called 27x; the
+  "Illegal load factor: " branch), `WeakHashMap.<init>(int,float)` (reflection),
+  `ObjectUtils.nullSafeToString(float[])`, `SynthesizedMergedAnnotationInvocationHandler.toString`,
+  `%JAVA-TO-STRING`'s `(eq (cdr x) :float)` boxed-Float arm, and the `%jdk-methods` tables (o06).
+- `%POS-WALK`: `%POS-TEXT` calls it when the value is a cons or a non-string vector; the type
+  fold keeps the test because `%SEQ-TO-STRING` (called: `%HTTP-DELAYED-END` 15x, ...) prints each
+  element of any sequence and the `%FMT-*` argument printers take any format argument, so the
+  cons and vector types are in `%PRINT-OBJECT-STR`'s parameter set. A printed list changes text.
+- Ladders: `_dispatch_spread` <- `FUNC_APPLY`; `_dispatch_3` / `_dispatch_4` / `_dispatch_8` <-
+  `%FORMAT-CONDITION` and `_dispatch_spread` (`_dispatch_8` also `%JAVA-FORMAT-TO`).
+
+Ladder-arm makers (dispatch-gate report; 439 gate-listed arms = 201,112 B, 172 direct callees the
+gate does not list = 47,240 B, e.g. `ResourceArrayPropertyEditor.getResources(String)` 10,399 B,
+`%class-constructor%placed%make` 8,478 B), by maker: `Assign.getValueInternal` 57,562 B / 2
+arms, `AbstractHandlerMethodMapping.detectHandlerMethods` 20,672 / 2, `FrameworkServlet.loadInitializer`
+7,766 / 2, `java.lang.reflect.Field.jdk` 7,707 / 1, `%class-members%placed%rest%a30` 5,233 / 1,
+`MultipartParser.BodyState.enqueue` 4,777 / 1, `DefaultListableBeanFactory.getBeanNamesForType`
+4,614 / 1, `PathMatchingResourcePatternResolver.doFindPathMatchingFileResources` 4,083 / 3,
+`WebAsyncManager.startCallableProcessing` 3,908 / 5, `%EQUALP-HASH-TABLES` 3,815 / 2,
+`%STARTUP-CLOSURE-82` 3,594 / 1, `WebAsyncManager.startDeferredResultProcessing` 3,255 / 5,
+`_start` 2,934 / 83. The top makers hand the closure to a method that funcalls it (`Assign`:
+`children[0].setValueInternal(state, supplier)`) or store it in a member table the reflection
+dispatch reads; none was shown statically not to reach a call through a value.
+
 ### Annotated controller against `hello-mvcfn-spring` (same tree)
 
 `Application` bodies 1,502,871 B / 14,436 f against `hello-mvcfn-spring` 1,235,265 B /
