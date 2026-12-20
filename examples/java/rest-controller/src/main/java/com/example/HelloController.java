@@ -10,13 +10,14 @@ import java.util.Map;
 import am.ik.json.JsonNode;
 import am.ik.json.JsonObject;
 
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -71,7 +72,8 @@ public class HelloController {
 
     // Also what a parameter's conversion throws: NumberFormatException is one.
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<String> onIllegalArgument(IllegalArgumentException ex) {
-        return ResponseEntity.badRequest().body("error: " + ex.getMessage());
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public String onIllegalArgument(IllegalArgumentException ex) {
+        return "error: " + ex.getMessage();
     }
 }

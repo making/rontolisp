@@ -1928,7 +1928,12 @@ Nobody read GraalVM's or OpenJDK's sources
   its `@ExceptionHandler`; returning `String` under `@ResponseStatus` instead (a scratch
   copy, `mvn -Pwebmvc package`): 96 -> 77 reflection entries, the Worker 2,513,159 /
   1,222,940 (-87,031 / -32,957), the component 13,313,517 / 2,799,407 -> 13,112,163 /
-  2,774,294. Spring's to change (`.todo/o60`); the examples keep the method.
+  2,774,294. Spring's to change (`.todo/o60`). `examples/java/rest-controller`'s handler
+  returns `String` since 2026-12-20 (closed module by `mvn package`, before -> after):
+  `WebMvcApplication`'s Worker 2,537,486 / 1,241,093 -> 2,445,386 / 1,206,410 (-92,100 /
+  -34,683), its component 13,262,394 / 2,788,011 -> 13,059,920 / 2,758,494; `Application`'s
+  Worker, which has no AOT output, 2,147,380 / 1,057,169 -> 2,149,146 / 1,058,064 (+1,766 /
+  +895). `spring-boot-webmvc` and `spring-boot-runtime-hints` keep theirs.
 - **A computed name's classes evaluated where the program is compiled: measured, not taken**
   (2026-12-18 on 2440a8732; closed Workers by `mvn package`, raw / gzip -9). What an entry
   of the examples' JSON says is what a run decided, not what constants spell:
