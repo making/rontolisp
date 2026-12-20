@@ -10,7 +10,7 @@ Measured 2026-12-20 (64 cores, GraalVM 25's JVM; `.kb/startup-image.md`, "The Wo
 in stages"). The compile before and after the fold's hand-out of a heap group once, side by
 side at load 9-20: 338 -> 273 s wall, 945 -> 862 CPU seconds.
 
-**One build, one table** (2026-12-20, probe build, Worker by the CLI as the pom's `worker`
+**One build, one table** (2026-12-20 on 1e2e9250d, probe build, Worker by the CLI as the pom's `worker`
 execution runs it with `-Drontolisp.startup-image=true`; no JFR, load 10-12, 271.0 s wall /
 848.9 CPU s in all, main thread). Under `startupImage` true `startupLeft` is null and
 `WasmSourceCompiler.smaller`'s forked compile of the program as it came **does not run**: the

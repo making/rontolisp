@@ -1815,7 +1815,7 @@ budget's unit.
   300 s limit's half (150 s) -- and `spring-boot-webmvc` Worker 288.4 s (902.1 CPU s,
   4.8 GB), under its 1,200 s limit.
 
-- **The Worker's compile in stages** (measured 2026-12-20, probe build, JFR `profile`,
+- **The Worker's compile in stages** (measured 2026-12-20 on 1e2e9250d, probe build, JFR `profile`,
   load 6-17; `spring-boot-webmvc`'s Worker by the CLI as the pom's `worker` execution runs it,
   `-Drontolisp.startup-image=true`; CPU and wall of each stage by `ThreadMXBean`, one build):
 
