@@ -1381,6 +1381,10 @@ budget's unit.
   declined and the module some 360 KB larger. Pinned:
   `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`wordTold`, `binTold`,
   `markTold` dropped, failing without it; `lentKept`, `noneKept`, `anyKept` kept).
+  Deployed by `mvn package` on integration 901f634e4 (the bytes above; wrangler 4.176.0):
+  `hello-mvcfn-spring` 1,730.46 KiB / gzip 867.33, `rest-controller` 2,101.25 / 1,045.99,
+  `spring-boot-webmvc` 4,928.65 / 2,423.91; `/` 200 and `/nope` 404 from each public address, the Boot
+  Worker's README requests as written.
 - **A copy of what may be a string is a string** (2026-12-20, `StartupFold.sequence`). `subseq`,
   `copy-seq`, `coerce`, `reverse`, `remove` and their like of a value that is not a string alone
   -- nil or a string, what was handed out, a vector's elements joined -- answered the sequence
