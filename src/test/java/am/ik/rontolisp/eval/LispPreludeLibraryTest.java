@@ -648,4 +648,81 @@ class LispPreludeLibraryTest {
 		return false;
 	}
 
+	/**
+	 * A Spellings the pruner grows round by round (the live forms gone live since the
+	 * last) answers every surface-form entry as a Spellings over the whole program in one
+	 * go does.
+	 */
+	@Test
+	void anIncrementalWalkAnswersAsAOneShotWalkDoes() {
+		String first = """
+				(defun a (x) (write-to-string x))
+				(defun b (x) (list x))
+				""";
+		String second = """
+				(defun c (x) (pprint-logical-block (s x) (princ 1 s)))
+				(defun d (p) (open p :element-type '(unsigned-byte 8)))
+				(defun e (p) (make-array 3 :element-type (element-type-of p)))
+				(defun f (p) (make-array 3 :element-type (unsigned-byte 8) :fill-pointer t))
+				(defun g (p) (find-symbol (symbol-name p) (package-of p)))
+				(defun h (n) (fdefinition n))
+				(defun i (n) (fmakunbound (list 'setf n)))
+				(defun j (x) (read-from-string x t))
+				(defun k (p) (loop for s being the symbols of p collect s))
+				(defun l (x) (let ((*print-readably* t)) (print x)))
+				(defun m (x) (format x :fill-pointer t "~a" 1))
+				(defun n (x) (list #'write-to-string))
+				(defun o (s o) (print-unreadable-object (s o) (princ 1 s)))
+				(print '(setf z))
+				""";
+		List<String> entries = List.of(am.ik.rontolisp.LispNames.OPERATOR_FUNCTION_INTERNAL,
+				am.ik.rontolisp.LispNames.SET_MACRO_FUNCTION, am.ik.rontolisp.LispNames.SET_COMPILER_MACRO_FUNCTION,
+				am.ik.rontolisp.LispNames.WRITE, am.ik.rontolisp.LispNames.FORMAT_DESTINATION_INTERNAL,
+				am.ik.rontolisp.LispNames.FORMAT_WRITE_INTERNAL,
+				am.ik.rontolisp.LispNames.READ_FROM_STRING_FULL_INTERNAL,
+				am.ik.rontolisp.LispNames.RD_EVALUATE_INTERNAL, am.ik.rontolisp.LispNames.READ_GUARDED_INTERNAL,
+				am.ik.rontolisp.LispNames.WRITE_TO_STRING_KEYED_INTERNAL,
+				am.ik.rontolisp.LispNames.MAKE_ARRAY_ET_INTERNAL, am.ik.rontolisp.LispNames.MAKE_ARRAY_ET_FP_INTERNAL,
+				am.ik.rontolisp.LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL,
+				am.ik.rontolisp.LispNames.SYMBOL_IN_PACKAGE_INTERNAL, am.ik.rontolisp.LispNames.FUNCTION_NAME_INTERNAL,
+				am.ik.rontolisp.LispNames.FDEFINITION_INTERNAL, am.ik.rontolisp.LispNames.FMAKUNBOUND_INTERNAL,
+				am.ik.rontolisp.LispNames.WIDE_READ_BYTE_INTERNAL,
+				am.ik.rontolisp.LispNames.FILE_STREAM_REGISTER_INTERNAL,
+				am.ik.rontolisp.LispNames.CHARACTER_STREAM_P_INTERNAL,
+				am.ik.rontolisp.LispNames.CHECK_SEQUENCE_BOUNDS_INTERNAL, am.ik.rontolisp.LispNames.STREAM_TARGET,
+				am.ik.rontolisp.LispNames.PRINT_CASED_INTERNAL, am.ik.rontolisp.LispNames.PRINT_NOT_READABLE_INTERNAL,
+				am.ik.rontolisp.LispNames.PRINT_CASE_FOLD_INTERNAL,
+				am.ik.rontolisp.LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL,
+				am.ik.rontolisp.LispNames.DO_SYMBOLS_LIST_INTERNAL,
+				am.ik.rontolisp.LispNames.MAKE_BROADCAST_STREAM_INTERNAL,
+				am.ik.rontolisp.LispNames.DESCRIBE_OBJECT_DEFAULT_INTERNAL);
+		for (boolean canonical : List.of(true, false)) {
+			List<LispVal> before = forms(first, canonical);
+			List<LispVal> after = forms(second, canonical);
+			ArrayList<LispVal> growing = new ArrayList<>(before);
+			LispPreludeLibrary.Spellings incremental = new LispPreludeLibrary.Spellings(growing, canonical);
+			Map<String, Boolean> earlier = new java.util.LinkedHashMap<>();
+			for (String entry : entries) {
+				earlier.put(entry, LispPreludeLibrary.referencedBySurfaceForm(entry, incremental));
+			}
+			incremental.add(after);
+			List<LispVal> whole = new ArrayList<>(before);
+			whole.addAll(after);
+			LispPreludeLibrary.Spellings oneShot = new LispPreludeLibrary.Spellings(whole, canonical);
+			boolean flipped = false;
+			for (String entry : entries) {
+				boolean grown = LispPreludeLibrary.referencedBySurfaceForm(entry, incremental);
+				assertThat(grown).as(entry + " canonical=" + canonical)
+					.isEqualTo(LispPreludeLibrary.referencedBySurfaceForm(entry, oneShot));
+				flipped |= grown != Boolean.TRUE.equals(earlier.get(entry));
+			}
+			assertThat(flipped).as("some entry turned on by the forms added later").isTrue();
+		}
+	}
+
+	private static List<LispVal> forms(String source, boolean canonical) {
+		List<LispVal> forms = LispReader.readAllFromString(source);
+		return canonical ? new am.ik.rontolisp.PackageResolver().resolveProgram(forms) : forms;
+	}
+
 }

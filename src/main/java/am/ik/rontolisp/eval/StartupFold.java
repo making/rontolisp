@@ -401,6 +401,9 @@ final class StartupFold {
 		/** Whether one of them was handed out. */
 		boolean handed;
 
+		/** Whether {@link #handOut} has handed out every member of the group. */
+		boolean handedOut;
+
 		Group(int id, Struct struct, List<LispVal> members) {
 			super(id);
 			this.struct = struct;
@@ -656,7 +659,14 @@ final class StartupFold {
 
 		@Nullable HashSet<Item> seen;
 
+		/** The item added last, which no set has to be asked of again. */
+		@Nullable Item last;
+
 		void add(Item item) {
+			if (this.last == item) {
+				return;
+			}
+			this.last = item;
 			if (this.seen != null) {
 				if (!this.seen.add(item)) {
 					return;
@@ -7823,6 +7833,31 @@ final class StartupFold {
 	 * read by the program's own code alone.
 	 */
 	private @Nullable Item handOut(El el) {
+		if (el instanceof Ref ref) {
+			if (ref.struct != null ? ref.handed || this.listing > 0 : ref.escaped) {
+				return null;
+			}
+		}
+		else if (el instanceof AnyOf any) {
+			if (any.handed || any.struct.allHanded || this.listing > 0) {
+				return null;
+			}
+		}
+		else if (el instanceof Made made) {
+			if (made.escaped) {
+				return null;
+			}
+		}
+		else if (el instanceof New made) {
+			if (made.handed || this.listing > 0) {
+				return null;
+			}
+		}
+		else if (el instanceof Group group) {
+			if (this.listing > 0 || group.handedOut) {
+				return null;
+			}
+		}
 		switch (el) {
 			case Fn fn -> {
 				return escapeDefun(fn.defun);
@@ -7848,11 +7883,10 @@ final class StartupFold {
 			case Ref ref when ref.struct != null -> handOutInstance(ref, ref.struct);
 			case New made -> handOutInstance(made, made.struct);
 			case Group group -> {
-				if (this.listing == 0) {
-					for (LispVal member : group.members) {
-						handOutInstance(ref(member), group.struct);
-					}
+				for (LispVal member : group.members) {
+					handOutInstance(ref(member), group.struct);
 				}
+				group.handedOut = true;
 			}
 			case AnyOf any -> {
 				if (!any.handed) {

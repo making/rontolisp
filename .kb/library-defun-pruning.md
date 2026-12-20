@@ -123,7 +123,14 @@ is not a prunable library definition.
   `#aSynthesizedCallEntryIsRootedByTheLiveFormsOnly`. A round reads the live forms' names
   once (`LispPreludeLibrary.Spellings`) and asks no entry a round rooted again: a fact the
   forms showed stays shown. Asked a walk a name, the facts were 10 % of a compile of
-  `examples/java/spring-di` (2026-12-01).
+  `examples/java/spring-di` (2026-12-01). One `Spellings` now lives across a prune's
+  rounds and each round hands it only the forms gone live since, so every walk reads each
+  form once (2026-12-20: `rest-controller` `WebMvcApplication` main thread, round 2
+  1,109 -> 128 ms median of 3/2, prune 4,378 -> 3,207 ms). A walk handed to it must be an
+  "any form" fact; the two facts across forms -- `RuntimeFunctionNames.sites`,
+  `opensComputedWideStream` -- are made again over the whole program each round, and
+  `prints-readably` is two per-form facts (`LispMacroExpander.printReadability`) combined
+  by OR. Pinned by `LispPreludeLibraryTest#anIncrementalWalkAnswersAsAOneShotWalkDoes`.
 - Two spellings widen this for THIRD-PARTY names only: an uninterned `'#:foo` designator, and
   a string literal whose WHOLE content is a canonical or member name. Both hash lookups.
 - **Not reference sources**: a top-level `declaim`/`proclaim` (the FORM STAYS for
