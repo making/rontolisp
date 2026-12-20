@@ -40,7 +40,7 @@ Left, in order; measure first and rewrite this plan where the measurement says o
      `examples/cloudflare-workers`, `mvcfn`, `spring-proxies`, `spring-di`, the Java examples at
      default and size, size-report), the spring profile of `FetchSpecE2eTest#javaHttpServer` and
      the native lane answer as before, and Boot's joins stay under the 200 M budget, which is not
-     raised (`.todo/o26-the-spring-workers-closed-compile-in-half-the-served-corpus-limit.md`).
+     raised (`.kb/startup-image.md`, "The run").
      Boot has 21 M left: a lever that adds joins first needs one that saves them
      (`.fold.stats=true` prints them by function).
    - **What the hello world floods through** (`.kb/startup-image.md`, "What `process` floods
