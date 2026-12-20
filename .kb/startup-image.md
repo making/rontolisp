@@ -2148,6 +2148,11 @@ which.** Parallel now:
   (layered by `usesLoad`/`usesRead`/`usesEval`, interleaved with the WIT/component bindings),
   the pure rewrites, and `JvmLispCompiler`'s same scans.
 - Test: `ParallelScansTest` (ordinal order, threshold, earliest failure, threads used).
+- **Trap: the corpus test's fork heap.** `WasmTreeShakerCorpusTest` compiles the whole
+  ci-spec corpus 6 times in flight at `-Xmx6g`; in the combined suite its surefire fork hit
+  `OutOfMemoryError` in `WasmUnusedParams.drop`'s assemble while another test class shared the
+  fork (JUnit parallelism 2). A run of that test alone on the same tree passes (2 tests,
+  158 s); these scans add transient heap per compile while they run.
 - **Trap: the threshold pays for the threads.** Spawning and joining 8 threads costs about
   1-3 ms on this host (2 measurements: 1.2-5.3 ms at load 60); four groups per compile,
   so a program under `PARALLEL_FORMS` = 512 forms stays on one thread. A tiny program
