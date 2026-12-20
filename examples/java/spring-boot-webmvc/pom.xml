@@ -95,6 +95,12 @@
 				<artifactId>rontolisp-maven-plugin</artifactId>
 				<version>${rontolisp.version}</version>
 				<executions>
+					<!--
+						The component, for `wasmtime serve`: one thread, the start-up run where
+						it is compiled. What Spring Boot asks its host as it starts -
+						environment variables, configuration files - is answered there with
+						nothing, so application.properties configures the application.
+					-->
 					<execution>
 						<id>component</id>
 						<goals>
@@ -102,6 +108,8 @@
 						</goals>
 						<configuration>
 							<component>true</component>
+							<optimize>closed</optimize>
+							<startupImage>true</startupImage>
 						</configuration>
 					</execution>
 					<!--

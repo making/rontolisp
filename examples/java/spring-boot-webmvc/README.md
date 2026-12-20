@@ -77,6 +77,10 @@ subset follows.
 2026-12-14T13:05:44.043Z  INFO ??? --- [spring-boot-webmvc] [           main] com.example.Application                  : Started Application in 4.898 seconds
 ```
 
-The Worker's start-up runs where the module is compiled
-([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
-the times of those lines are the build's.
+The component's start-up and the Worker's run where the module is compiled
+([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)),
+which `<startupImage>true</startupImage>` asks for: the component answers its first request in
+0.3 s, not in 5.8. The times of those lines are the build's, and so is the configuration: an
+environment variable set for `wasmtime serve` (`SPRING_APPLICATION_JSON`, `SERVER_PORT`) or a
+file beside the module is not read as the application starts. Without `startupImage` the
+component reads them, and starts in its first request.
