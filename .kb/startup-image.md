@@ -1958,6 +1958,22 @@ budget's unit.
     passes, load 10-19: fold loop 53.4 -> 44.9 s CPU (45.4 wall), fine loop 4.2 -> 3.8,
     fold 70.2 -> 60.9 wall, walks 1,374,240, contexts 482,279, joins 178,971,890, reached
     46,420/54,912 and the module bytes all the same.
+  - **Not kept: a whole-program census for the `LispMacroExpander` scans** (2026-12-20,
+    reverted). One eager table (every symbol name, the members in cons cars and heads, the
+    `#'` targets) cost 420-590 ms a build on 80-104k forms, 16 times in one Boot compile
+    (each rewrite that prepends or appends a form makes a new list, so the answer is no
+    cache hit), about 7.5 s CPU in all; the `expandTopLevelDefinitions` lap ran 10.0 -> 10.7
+    s and the pre-expand scans were -0.2 s at best. A scan that finds its name early short-
+    circuits (`anyMatch`), a census walks the whole program for every question.
+  - **Not kept: the small backend savings together** (2026-12-20, reverted; Worker probe
+    pair at load 87 -> 30, module the same bytes `d7eb6b36be43be94`, 5,040,949 B):
+    `refreshStructPredicates` read off the cons cells instead of `toList()`, a thread-local
+    memo of `FunctionDesignators.dataCalledNames` and `BuiltinFunctionWrappers.functionValueNames`
+    for the last list of the same forms, `SpecialVarCollector.collectUnbindable` once
+    instead of at two points. `dataCalledNames` 976 -> 732 ms CPU (the list changed
+    between the two calls, so the memo hit once at best), `normalizeBuiltinDesignators`
+    752 -> 496 ms; the `expandTopLevelDefinitions` lap was 11.5 -> 12.0 s, inside the
+    noise: each step under 3 s.
 
 ### The fine walk first (kept 2026-12-20)
 
@@ -2048,6 +2064,31 @@ enter 239,951. 112 requests of every method and of malformed headers, paths and 
 instance of its own and all in one: each answer the module's before. Deployed so (2026-12-20,
 `mvn -Pspring package`, wrangler 4.176.0: 910.87 KiB, gzip 498.72 KiB), `/` 200 and `/nope` 404 from
 the public address; `rest-controller` and `spring-boot-webmvc` are the deployed ones' size.
+
+### The fine walk beside the walk without its facts (measured 2026-12-20; reverted)
+
+**Not kept: running the fine walk and the walk without its facts side by side on two
+threads changed the `WebMvcApplication` Worker by 39 bytes** (2,443,893 -> 2,443,932,
+`379e04bd77814406` -> `17bc1b3f7e0403dd`); the same code with the sequential flag
+(`-Drontolisp.startup-image.fold.sequential=true`) gave the old bytes. Boot's Worker kept
+its bytes (`d7eb6b36be43be94`, 5,040,949 B) and the fold ran 73.2 -> 62.5 s wall in a
+probe pair at load 10-15 (fine set-up 6.3 and loop 3.8, full set-up 5.4 and loop 55.5
+before; fine loop 4.5 beside full loop 53.0, the two set-ups in parallel 6.1 + 5.5 -> 7.5).
+
+- **What went wrong**: the fold was identical (683,602 walks of 278,057 contexts,
+  89,316,120 joins, 20,450 of 24,478 reached, 3,938 functions dropped, 1,723 globals
+  kept in both), but the image held 29,094 objects / 243,625 B before and 29,097 / 243,648
+  after, and the fine walk abandoned at 10,014,312 joins against 10,014,290. The full
+  walk's class objects (`%class-object` places) were made before the threads started, and
+  the fine walk's class questions (`Run.Questions.ask`) then lent the tables the maker had
+  already touched; in the sequential fold the fine walk runs first and its questions leave
+  lazily created globals (tables made from nil are not restored on `close`) that the full
+  walk's heap and `frozen` snapshot then see and the image holds. Taking the snapshot
+  before the fine walk matches the fold's decisions here by luck, not by rule.
+- **For a next try**: fine's questions must see the sequential state and their side
+  effects on `Run.global` must be in place before the full walk's snapshot; sharing the
+  `%class-objects` vector needs a per-walk data copy (`vector.data()` is the identity the
+  walk matches on).
 
 ### The four gates of the rest-controller Worker (measured 2026-12-20 on 567038e78; nothing kept)
 
