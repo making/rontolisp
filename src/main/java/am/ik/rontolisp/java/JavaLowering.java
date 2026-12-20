@@ -730,8 +730,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 *
 	 * @param forms the top-level forms
 	 * @param passes the passes
+	 * @param orderDecisions how many times the order of the static initializations was
+	 * decided
 	 */
-	record Lowered(List<LispVal> forms, int passes) {
+	record Lowered(List<LispVal> forms, int passes, int orderDecisions) {
 	}
 
 	/**
@@ -942,6 +944,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		boolean base = false;
 		int totalPasses = 0;
+		int totalDecisions = 0;
 		while (true) {
 			JavaClasses classes = new JavaClasses(JavaIntrinsics.LIBRARY, files, file, root, JavaTypes::new);
 			classes.annotationsBase = base;
@@ -999,6 +1002,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				catch (JavaClass.Absent ex) {
 					throw JavaClasses.error(lowering.unit.source(), 0, Objects.requireNonNull(ex.getMessage()));
 				}
+				totalDecisions += lowering.orderDecisions;
 				if (classes.rebased()) {
 					// the program has many annotation classes: lowered again, each
 					// extending Annotations.Base (one body, no dispatcher over them)
@@ -1053,7 +1057,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						session.everyRegion = classes.everyRegion;
 					}
 					lowering.reportWarnings(program, warnings);
-					return new Lowered(forms, totalPasses + passes);
+					return new Lowered(forms, totalPasses + passes, totalDecisions);
 				}
 			}
 			if (rebuild) {
@@ -26281,6 +26285,189 @@ final class JavaLowering implements JavaEmitter.Context {
 		return !buffer.initialized.contains(declaration.name);
 	}
 
+	/** How many times the order of the static initializations was decided. */
+	private int orderDecisions;
+
+	/**
+	 * Decides the order of the static initializations again every time, as if what the
+	 * last decision read had moved ({@link #orderUnmoved}): a test's switch
+	 * ({@code -Drontolisp.java.order-always}).
+	 */
+	private static final String ORDER_ALWAYS = "rontolisp.java.order-always";
+
+	/** What the order was last decided from ({@link #orderUnmoved}), or {@code null}. */
+	private @Nullable OrderInputs decidedOrder;
+
+	/** The failing initializations found with {@link #decidedOrder}. */
+	private @Nullable Set<JavaClass> decidedFailing;
+
+	/**
+	 * What a decision of the order of the static initializations read: the
+	 * initializations' effects, the effects each method a closure reaches was lowered to
+	 * (the object itself, which only calls added in place ever change, and how many calls
+	 * it had; a full copy of the effects of the methods an initialization that may be
+	 * eager reaches), the methods a closure met without effects, the hierarchy and the
+	 * answers {@code immutable} gave.
+	 */
+	private record OrderInputs(List<JavaClass> inits, Map<JavaClass, Effects> initEffects, Map<Method, Touched> touched,
+			Map<Method, Effects> eager, Set<Method> missing, int hierarchy, Map<JavaType, Boolean> immutable) {
+	}
+
+	/**
+	 * A method a closure reaches: the effects it was lowered to, and how many calls it
+	 * had then (calls are only ever added to it, at its end).
+	 */
+	private record Touched(Effects effects, int calls) {
+	}
+
+	/** Remembers what the decision just made read ({@link #orderUnmoved}). */
+	private void orderDecided(Map<JavaType, Boolean> known, Set<JavaClass> failing) {
+		Map<JavaClass, Effects> inits = new LinkedHashMap<>();
+		Map<Method, Effects> reached = new LinkedHashMap<>();
+		Map<Method, Effects> eager = new LinkedHashMap<>();
+		Set<Method> missing = new HashSet<>();
+		for (Map.Entry<JavaClass, Effects> entry : this.initEffects.entrySet()) {
+			inits.put(entry.getKey(), copyEffects(entry.getValue()));
+			orderReach(entry.getValue(), this.methodEffects, reached, missing);
+			if (!this.order.isLazy(entry.getKey())) {
+				orderReach(entry.getValue(), this.methodEffects, eager, missing);
+			}
+		}
+		Map<Method, Touched> touched = new HashMap<>();
+		for (Map.Entry<Method, Effects> entry : reached.entrySet()) {
+			touched.put(entry.getKey(), new Touched(entry.getValue(), entry.getValue().calls.size()));
+		}
+		Map<Method, Effects> eagerCopies = new HashMap<>();
+		for (Map.Entry<Method, Effects> entry : eager.entrySet()) {
+			eagerCopies.put(entry.getKey(), copyEffects(entry.getValue()));
+		}
+		this.decidedOrder = new OrderInputs(List.copyOf(this.initEffects.keySet()), inits, touched, eagerCopies,
+				Set.copyOf(missing), this.classes.hierarchy(), new HashMap<>(known));
+		this.decidedFailing = failing;
+	}
+
+	/**
+	 * Walks what an initialization reaches through the calls of the effects recorded, by
+	 * the methods reached (with their effects) and those met without effects.
+	 */
+	private static void orderReach(Effects from, Map<Method, Effects> methodEffects, Map<Method, Effects> reached,
+			Set<Method> missing) {
+		Deque<Method> pending = new ArrayDeque<>(from.calls);
+		while (!pending.isEmpty()) {
+			Method method = pending.pop();
+			Effects effects = methodEffects.get(method);
+			if (effects == null) {
+				missing.add(method);
+				continue;
+			}
+			if (reached.putIfAbsent(method, effects) == null) {
+				pending.addAll(effects.calls);
+			}
+		}
+	}
+
+	private static Effects copyEffects(Effects effects) {
+		Effects copy = new Effects();
+		copy.visible = effects.visible;
+		copy.thrown = effects.thrown;
+		copy.reads.addAll(effects.reads);
+		copy.writes.addAll(effects.writes);
+		copy.forward.addAll(effects.forward);
+		copy.calls.addAll(effects.calls);
+		copy.uses.addAll(effects.uses);
+		return copy;
+	}
+
+	private static boolean sameEffects(Effects one, Effects other) {
+		return one.visible == other.visible && one.thrown == other.thrown && sameOrder(one.reads, other.reads)
+				&& sameOrder(one.writes, other.writes) && sameOrder(one.forward, other.forward)
+				&& sameOrder(one.calls, other.calls) && sameOrder(one.uses, other.uses);
+	}
+
+	/** Whether two sets hold the same elements in the same order. */
+	private static boolean sameOrder(Set<?> one, Set<?> other) {
+		return one.size() == other.size() && new ArrayList<>(one).equals(new ArrayList<>(other));
+	}
+
+	/**
+	 * Whether what the last decision of the order of the static initializations read has
+	 * not moved since, so that deciding again would give the same answers: the
+	 * initializations' effects, every method a closure reached at the same effects (a
+	 * lazy one may gain a call in place, {@code reachMade}, where the call's closure
+	 * throws nothing and initializes no class, which the failing set asks), every method
+	 * met without effects still without them, the hierarchy, and {@code immutable}'s
+	 * answers for the types it was asked.
+	 */
+	private boolean orderUnmoved() {
+		OrderInputs known = Objects.requireNonNull(this.decidedOrder);
+		int hierarchy = this.classes.hierarchy();
+		if (hierarchy < 0 || hierarchy != known.hierarchy()) {
+			return false;
+		}
+		if (!List.copyOf(this.initEffects.keySet()).equals(known.inits())) {
+			return false;
+		}
+		for (Map.Entry<JavaClass, Effects> entry : known.initEffects().entrySet()) {
+			Effects effects = this.initEffects.get(entry.getKey());
+			if (effects == null || !sameEffects(effects, entry.getValue())) {
+				return false;
+			}
+		}
+		for (Map.Entry<Method, Touched> entry : known.touched().entrySet()) {
+			if (this.methodEffects.get(entry.getKey()) != entry.getValue().effects()) {
+				// lowered again, or gone
+				return false;
+			}
+		}
+		for (Map.Entry<Method, Effects> entry : known.eager().entrySet()) {
+			Effects effects = this.methodEffects.get(entry.getKey());
+			if (effects == null || !sameEffects(effects, entry.getValue())) {
+				return false;
+			}
+		}
+		for (Method missing : known.missing()) {
+			if (this.methodEffects.containsKey(missing)) {
+				return false;
+			}
+		}
+		JavaInitOrder.Closures closures = null;
+		for (Map.Entry<Method, Touched> entry : known.touched().entrySet()) {
+			if (known.eager().containsKey(entry.getKey())) {
+				continue;
+			}
+			Effects effects = entry.getValue().effects();
+			int before = entry.getValue().calls();
+			if (effects.calls.size() == before) {
+				continue;
+			}
+			if (effects.calls.size() < before) {
+				// only calls are added in place, at the end
+				return false;
+			}
+			int at = 0;
+			for (Method called : effects.calls) {
+				if (at++ < before) {
+					continue;
+				}
+				if (closures == null) {
+					closures = new JavaInitOrder.Closures(this.methodEffects);
+				}
+				Effects alone = new Effects();
+				alone.calls.add(called);
+				Effects reaches = closures.of(alone);
+				if (reaches.thrown || !reaches.uses.isEmpty()) {
+					return false;
+				}
+			}
+		}
+		for (Map.Entry<JavaType, Boolean> entry : known.immutable().entrySet()) {
+			if (immutable(entry.getKey(), new HashSet<>()) != entry.getValue()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/**
 	 * {@return the static initializers of the classes initialized before {@code main}}
 	 * What cannot throw is set ahead of them by top-level forms of its own
@@ -26294,10 +26481,19 @@ final class JavaLowering implements JavaEmitter.Context {
 		Map<Effects, Effects> reachedOnce = new IdentityHashMap<>();
 		JavaInitOrder.Closures closures = new JavaInitOrder.Closures(this.methodEffects);
 		Function<Effects, Effects> reached = effects -> reachedOnce.computeIfAbsent(effects, closures::of);
-		if (this.order.decide(this.initEffects, this::defaulting, reached,
-				from -> JavaInitOrder.reached(from, this.methodEffects),
-				type -> known.computeIfAbsent(type, asked -> immutable(asked, new HashSet<>())))) {
-			this.classes.changed();
+		boolean decides = true;
+		if (this.decidedOrder != null && !Boolean.getBoolean(ORDER_ALWAYS) && this.orderUnmoved()) {
+			// nothing the last decision read moved: the same order, and the same failing
+			// initializations
+			decides = false;
+		}
+		if (decides) {
+			this.orderDecisions++;
+			if (this.order.decide(this.initEffects, this::defaulting, reached,
+					from -> JavaInitOrder.reached(from, this.methodEffects),
+					type -> known.computeIfAbsent(type, asked -> immutable(asked, new HashSet<>())))) {
+				this.classes.changed();
+			}
 		}
 		boolean threads = scheduled();
 		// the settings that cannot throw are top-level forms ahead of the
@@ -26373,7 +26569,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass declaration : this.order.eager()) {
 			forms.addAll(Objects.requireNonNull(this.staticInits.get(declaration)));
 		}
-		Set<JavaClass> failing = failingInitializations(reached);
+		Set<JavaClass> failing;
+		if (decides) {
+			failing = failingInitializations(reached);
+			orderDecided(known, failing);
+		}
+		else {
+			failing = Objects.requireNonNull(this.decidedFailing);
+		}
 		// a program that holds what its catch clauses take, or whose threads report
 		// what they leave uncaught, holds the run time's errors anyway: there an
 		// initialization holds them too, and wraps them as the language does

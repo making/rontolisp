@@ -147,10 +147,19 @@ final class JavaInitOrder {
 			Effects all = reached.apply(init.getValue());
 			boolean shows = all.visible || this.allLazy;
 			for (Field written : all.writes) {
-				shows |= written.owner != declaration;
+				if (written.owner != declaration) {
+					shows = true;
+					break;
+				}
 			}
-			for (Field read : all.reads) {
-				shows |= read.owner != declaration && !(read.isFinal && (read.frozen || immutable.test(read.type)));
+			if (!shows) {
+				// one read that shows is enough: the others are not asked
+				for (Field read : all.reads) {
+					if (read.owner != declaration && !(read.isFinal && (read.frozen || immutable.test(read.type)))) {
+						shows = true;
+						break;
+					}
+				}
 			}
 			if (shows) {
 				// lazy whatever it needs: what it needs is asked only of a class that may

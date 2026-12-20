@@ -360,6 +360,33 @@ class JavaLoweringTest {
 		source.append("void main() { IO.println(C0.n); }");
 		List<String> first = lower(source.toString(), "Main.java");
 		assertThat(lower(source.toString(), "Main.java")).isEqualTo(first);
+		// the order of the static initializations is decided once where what the first
+		// decision read did not move until the second: the same forms as deciding again
+		String lazy = """
+				class Lazy { static { System.out.println("lazy"); } static int n = 1; }
+				class Main { static void main(String[] a) { IO.println(Lazy.n); } }
+				""";
+		JavaLowering.Lowered lowered = JavaLowering.lowered(JavaParser.parse(lazy, "Main.java", "Main"), lazy,
+				"Main.java", JavaFiles.NONE);
+		String property = "rontolisp.java.order-always";
+		String saved = System.getProperty(property);
+		JavaLowering.Lowered every;
+		try {
+			System.setProperty(property, "true");
+			every = JavaLowering.lowered(JavaParser.parse(lazy, "Main.java", "Main"), lazy, "Main.java",
+					JavaFiles.NONE);
+		}
+		finally {
+			if (saved == null) {
+				System.clearProperty(property);
+			}
+			else {
+				System.setProperty(property, saved);
+			}
+		}
+		assertThat(lowered.orderDecisions()).isLessThan(every.orderDecisions());
+		assertThat(lowered.forms().stream().map(LispVal::print).toList())
+			.isEqualTo(every.forms().stream().map(LispVal::print).toList());
 	}
 
 	@Test

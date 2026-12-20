@@ -4891,6 +4891,25 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   Spring Boot example holds `AspectJAnnotation.getPointcutExpression()`, which no pass reached
   before. Rejected: leaving out the calls noted before a withdrawal: five passes again (pass 1
   takes classes out all along), and other such bodies still.
+- **The rounds over the class objects, measured** (2026-12-20; the Spring Boot example's
+  Worker by the CLI, `--dump-ir`, main-thread CPU, load 8; the first full pass 32.98 s of the
+  passes' 46.00 s): `generatedFunctions` 15.10 s in 9 calls (8 and one after the
+  initialization), `classObjects` 14.09 s of it: the first call's `classedLambdas` 1.81 s
+  once, then per call `classMemberFunctions` 2.35 s (all calls), `classMembersFunction` 2.13,
+  the other class tables (`classConstructorFunction`, `classGenericFunction`, ...) 3.20,
+  `placed` 1.62, `classOfFunction` 1.22, `classObject` 0.23, the JDK texts 0.13 a call (1.3
+  in all), held 0.22. A call rebuilds the arms of every class object made (7,432 by the
+  last), and what they read moves every call: the class objects (1 -> 1817 -> 3643 -> 6606 ->
+  6645 -> 7297 -> 7409 -> 7412 -> 7429 -> 7431 -> 7432), `made` (to 5,471), `reached`, and in
+  early calls `classOfs` (40 -> 138), `interfaceTests`, `hierarchy`, `heldValues`,
+  `lambdaTargets`, `taggedLambdas`. From the fifth call on the additions are small (2, 2, 0,
+  1 class objects), the class methods `reached` names stay the same, but `reached`, `made`
+  and `hierarchy` still grow; what each table reads of them (`inProgram`, `asked`,
+  `memberKinds`, ...) is not yet traced. Upper bound of reusing the old objects' arms where
+  no fact for them moved: about 10 s of the 15.10. Left out: a reused table must keep the
+  temporaries' numbers (the last call's forms carry its `%tN`; a skipped build shifts every
+  later temp unless the same count is allocated) and the side effects of making arms (class
+  objects made, methods reached, asks answered).
 
 ## The flow (2026-11-17, j77)
 
@@ -9361,6 +9380,22 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   out. The lazy classes and the eager order are the ones decided before. The Spring Boot
   example's Worker: the three decisions 2.26, 1.38, 1.32 s and 1.83, 1.52, 1.25 s -> 0.98,
   0.84, 0.67 s and 0.99, 0.93, 0.69 s (two runs each, in turn, load 18-24), the same bytes.
+- **A second decision runs only where what the last one read moved** (`orderUnmoved`,
+  `orderDecided`; 2026-12-20): the inputs compared are the initializations' effects (ordered
+  set contents), every method a closure reached still at the same effects object (only
+  `reachMade` adds to a finished body's calls, in place, at the end; for a method reached by
+  lazy initializations alone an added call is allowed where the call's closure throws nothing
+  and uses no class, the two things the failing set reads), every method met without effects
+  still without them, `hierarchy()`, and `immutable`'s answers for the types asked. Where
+  they hold, the order and the failing initializations are the last decision's. The Spring
+  Boot example's Worker, `--dump-ir` by the CLI (2026-12-20, main-thread CPU, median of three
+  runs each in turn, loads 7-20): the first full pass's two initializations 0.99 and 0.97 s ->
+  0.99 and 0.10 s (the check 0.055 s, `immutable` asked again most of it), `decides 2 skips
+  1`; decision 1 0.96 -> 0.94 s. The same IR bytes and the same wasm bytes (the corpus of 33
+  programs, the example's Worker and component). `decide` asks no read of an initialization
+  that already shows. A skipped decision is not counted in `Lowered.orderDecisions`;
+  `-Drontolisp.java.order-always` decides every time, and
+  `JavaLoweringTest#theSameSourceLoweredTwiceGivesTheSameForms` compares the forms.
 - **What an initialization reaches is a closure each component of the calls** (2026-12-01,
   `JavaInitOrder.Closures`): each method's effects with all it can call, made once a pass over
   the strongly connected components (Tarjan, iterative) as bit sets, where a walk from each
