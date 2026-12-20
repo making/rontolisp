@@ -56,7 +56,8 @@ Left, each sized on today's modules:
    literal globals: start `call N; global.set g` 27,402 B, table 6,343 B, declarations 27,505 B
    (5 B each), reads 29,367 B over 10,609 sites (4,107 literals read once, 16 never);
    hello-mvcfn-spring's Worker 4,652 (6,001 eqref globals): 23,173 / 5,208 / 23,260 / 23,797 B
-   over 8,616 sites (3,481 once, 35 never). One `$buckets` array element per literal (o40 Left 3)
+   over 8,616 sites (3,481 once, 35 never). One `$buckets` array element per literal
+   (`.kb/wasm-gc-strings.md`, "Where the bytes are, and why one array does not pay")
    removes declarations and stores but makes a read `global.get` 2 + `i32.const` 2-3 +
    `array.get` 3-4 B against 2-3 B, counted +20,478 B on spring-di and +14,878 B on the
    Worker (a 128-field struct adds 2 B of field type each: still a loss). Left: the per-literal
