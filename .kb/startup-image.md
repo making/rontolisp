@@ -1952,7 +1952,9 @@ with its start-up in the module).
 Boot has 11 M joins left of the 200 M, where it had 21 M. The hello world's image 114,978 ->
 108,224 bytes (14,648 -> 13,578 objects), its code 1,229,667 -> 555,276 B, of which its two requests
 enter 239,951. 112 requests of every method and of malformed headers, paths and bodies, each in an
-instance of its own and all in one: each answer the module's before.
+instance of its own and all in one: each answer the module's before. Deployed so (2026-12-20,
+`mvn -Pspring package`, wrangler 4.176.0: 910.87 KiB, gzip 498.72 KiB), `/` 200 and `/nope` 404 from
+the public address; `rest-controller` and `spring-boot-webmvc` are the deployed ones' size.
 
 ## Measured (2026-12-10; raw / gzip -9, against the same tree with the start-up left to the module)
 
@@ -2044,7 +2046,21 @@ once the table of the names each class declares had left them (`.kb/java-fronten
   731,193 walks, 22,595 of 25,002 functions reached; the compile 153 s / 3.6 GB); asked for,
   the first request of a fresh node process is 319-350 ms wall / 0.8-0.9 s process CPU against
   633-686 ms / 2.1-2.2 s. A program of more beans leaves more objects and decides no more
-  code: what would take it is a smaller image (bytes by kind is the first measurement).
+  code: what would take it is a smaller image.
+- **The image's bytes by kind of object** (2026-12-20, objects / bytes, making and filling them):
+
+  | | hello world | `rest-controller` | `spring-boot-webmvc` |
+  | --- | --- | --- | --- |
+  | instances | 4,136 / 40,551 | 6,902 / 66,777 | 32,740 / 371,923 |
+  | vectors | 1,696 / 17,769 | 3,268 / 28,072 | 18,218 / 136,334 |
+  | strings joined of two | 4,582 / 20,574 | 5,911 / 27,308 | 16,727 / 84,558 |
+  | strings cut of the own text | 2,060 / 11,315 | 2,664 / 15,027 | 6,804 / 40,004 |
+  | hash tables | 5 / 6,716 | 6 / 12,782 | 8 / 77,034 |
+  | packed vectors | 4 / 8,249 | 141 / 10,261 | 732 / 30,821 |
+  | the image | 108,224 | 166,456 | 790,750 |
+
+  Not tried: a slot no kept code reads by name needs no value, nor what only such slots hold an
+  object -- sound by the kept forms' names alone, as the globals are left out.
 
 - Spring's hello world: the run 3.6-4.9 s, the fold 13-21 s (329,144 walks of 140,710 contexts,
   1,168 of 15,065 tests decided, 5,591 tails cut, 3,192 functions dropped, 1,679 of 3,013
