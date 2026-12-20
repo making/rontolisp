@@ -2032,30 +2032,104 @@ instance of its own and all in one: each answer the module's before. Deployed so
 `mvn -Pspring package`, wrangler 4.176.0: 910.87 KiB, gzip 498.72 KiB), `/` 200 and `/nope` 404 from
 the public address; `rest-controller` and `spring-boot-webmvc` are the deployed ones' size.
 
-### The fine walk beside the walk without its facts (measured 2026-12-20; reverted)
+### The fine walk beside the walk without its facts (kept 2026-12-21)
 
-**Not kept: running the fine walk and the walk without its facts side by side on two
-threads changed the `WebMvcApplication` Worker by 39 bytes** (2,443,893 -> 2,443,932,
-`379e04bd77814406` -> `17bc1b3f7e0403dd`); the same code with the sequential flag
-(`-Drontolisp.startup-image.fold.sequential=true`) gave the old bytes. Boot's Worker kept
-its bytes (`d7eb6b36be43be94`, 5,040,949 B) and the fold ran 73.2 -> 62.5 s wall in a
-probe pair at load 10-15 (fine set-up 6.3 and loop 3.8, full set-up 5.4 and loop 55.5
-before; fine loop 4.5 beside full loop 53.0, the two set-ups in parallel 6.1 + 5.5 -> 7.5).
+**Invariant: the fine walk and the walk without its facts run on two threads, and the answer,
+the bytes and the image are what a fixed order gives whatever the threads' progress.
+`walkedSequential` (also `-Drontolisp.startup-image.fold.sequential=true`) runs them one after
+the other.**
 
-- **What went wrong**: the fold was identical (683,602 walks of 278,057 contexts,
-  89,316,120 joins, 20,450 of 24,478 reached, 3,938 functions dropped, 1,723 globals
-  kept in both), but the image held 29,094 objects / 243,625 B before and 29,097 / 243,648
-  after, and the fine walk abandoned at 10,014,312 joins against 10,014,290. The full
-  walk's class objects (`%class-object` places) were made before the threads started, and
-  the fine walk's class questions (`Run.Questions.ask`) then lent the tables the maker had
-  already touched; in the sequential fold the fine walk runs first and its questions leave
-  lazily created globals (tables made from nil are not restored on `close`) that the full
-  walk's heap and `frozen` snapshot then see and the image holds. Taking the snapshot
-  before the fine walk matches the fold's decisions here by luck, not by rule.
-- **For a next try**: fine's questions must see the sequential state and their side
-  effects on `Run.global` must be in place before the full walk's snapshot; sharing the
-  `%class-objects` vector needs a per-walk data copy (`vector.data()` is the identity the
-  walk matches on).
+- **Snapshots before threads**: on the calling thread, the fine walk's class-object maker
+  (`%class-object` places) runs and its `Starting` is taken (the heap, the defvars' frozen
+  values, the class objects' vector data copy); the vector is restored; the same for the full
+  walk. The fixed order is fine maker, fine snapshot, full maker, full snapshot.
+- **One lock** (`Run.evaluator`): every interpreter evaluation of the two walks
+  (`Run.Questions` constructor, `call`, `ask`, `close`) is synchronized on it. The full walk's
+  `Questions` has no globals and no functions, so it never lends or restores a global, and the
+  full walk reads no `Run.global` (its heap and frozen values are snapshots). Its constant
+  calls (`CONSTANT_READERS`, `CONSTANT_BUILTINS`) read their arguments alone, so their answers
+  do not depend on what the fine walk's questions temporarily put into the globals (lent table
+  copies, initializer stubs).
+- **Budget**: the full walk runs with `BUDGET_JOINS`; where the fine walk abandons,
+  `StartupFold.afterAbandoning` gives up a full walk whose joins pass `BUDGET_JOINS - fine.joins`,
+  the outcome `after` gives a walk started after it (an abandoned walk decides nothing).
+- **Fine closes**: the full walk is cancelled (`cancelled` checked at each item: it ends
+  abandoned, decides nothing, and its constant calls leave nothing in the heap or the globals).
+- **Exceptions**: the fine walk's first; the full walk's only where the fine walk abandoned.
+- **Trap: the fixed order is not the sequential one.** In sequence the fine walk's questions
+  run between the two makers; side by side both makers run before either walk's questions. The
+  questions' lazily bound globals (tables made from nil are not restored on `close`) and the
+  class objects the second maker fills are therefore not the state the fine walk sees. On
+  `WebMvcApplication` this holds 29,097 image objects of 243,648 B against 29,094 of 243,625
+  (+39 B of a 2,443,893 B Worker, +0.0016%), and the fine walk abandons at 10,014,312 joins
+  against 10,014,290. The fold's decisions are the same: the same reached functions
+  (`-Drontolisp.startup-image.fold.reached`: 58,089 lines, same set), globals kept, walks and
+  joins (`-Drontolisp.startup-image.fold.stats` lines identical), and the module's bytes are
+  the same every time: 10 builds of `WebMvcApplication`, sha `17bc1b3f7e0403dd`, 2,443,932 B,
+  gzip -9 -n 1,205,462.
+- **Tests**: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`: side by side equals
+  sequential and 8 repeats print the same program; `ParallelScansTest` for the scan helper.
+- **Measured** (2026-12-21, `run-sbw.sh` on `examples/java/spring-boot-webmvc` as the pom's
+  `worker` execution: the same jar with `fold.sequential=true` against the default, 2 JVMs
+  side by side, 3 pairs, load 10-15, the third pair under a load spike to 45): wall median
+  277.0 -> 261.0 s (-16.0 s; deltas -20.0, -16.0, 0.0), CPU (user+sys) median 946.9 ->
+  936.2 s, peak RSS +0.3 GB; module `d7eb6b36be43be94` (5,040,949 B, gzip -9 -n 2,456,291) and
+  the fold's stat lines in every pair. The fine walk is given up on this Worker: the gain is
+  the fine walk's set-up and loop overlapping the full walk's. Closed Workers, base against
+  the two changes: `rest-controller` `Application` 2,145,196 / `d8f4e0324db798ec`,
+  `hello-mvcfn-spring` 926,861 / 502,749, `mvcfn-spring` 1,850,491 / 917,360, `hello-servlet`
+  220,175, `hello-session` 258,222, `uploads` 314,792, `hello-blobstore` 203,846,
+  `spring-proxies` 2,686,039: all the same bytes; `rest-controller`'s raised set (26,063
+  lines) the same set; only `WebMvcApplication` differs as above.
+
+### The backend's read-only scans on threads (kept 2026-12-21)
+
+**Invariant: a group of read-only scans of the same program list runs on up to 8 threads
+(`ParallelScans`, compiler, stack 16 MiB; below `PARALLEL_FORMS` = 512 forms, with one
+processor, or where threads cannot be made it runs on the calling thread); each scan writes
+only its ordinal's slot, the results are taken in ordinal order and the earliest ordinal's
+failure is rethrown, so the answers and exceptions are what one thread gives whatever ran
+which.** Parallel now:
+
+- `LispMacroExpander.expandTopLevelDefinitions`'s preamble: 31 program-only scans (`Scans`).
+  A prepended form changes the program later scans see: from the first prepend on (`gfProtocol`,
+  `metaclassProtocol`, `slotProtocol`) each scan runs again in order on the new program.
+  Registry-seeding and registry-reading scans stay in order (`seedMethodMetaobjectClassesNamedIn`,
+  `registerChangeClassTargets`, `runtimeErrorDispatchReports`, `recordConditionRouting`).
+- `WasmLispCompiler`'s 14 scans between the async lowering and the first rewrite (stream/future
+  symbols, `usesRestartSystem`, `needsSignalClauseMatch`, `establishesLandingPad`,
+  `runtimeErrorDispatchReports`, `programUsesEhForm`, catch/throw, `readsAnyFile`,
+  `anyNameResolvable`, `mayHoldConditions`, `RedefinedDefuns.names`), the 6 gates after
+  `RedefinedDefuns.rewrite` (`mayCreateInstances`, `ComplexCapability`, equalp/identity tables,
+  `mayCreateStreamValues`, `OpenAdmission`), and the 14 program/wrappers scans after the
+  wrappers are final (sort, position, parse-integer, copy-list, keyword checkers, sequence-op
+  helpers, seq conversion, sequence check, stream checks, subseq, set, computed symbol-value,
+  progv).
+- Not parallel: the ~50 post-expand scans between `spreadOverArityFuncalls` and the wrappers
+  (layered by `usesLoad`/`usesRead`/`usesEval`, interleaved with the WIT/component bindings),
+  the pure rewrites, and `JvmLispCompiler`'s same scans.
+- Test: `ParallelScansTest` (ordinal order, threshold, earliest failure, threads used).
+- **Trap: the threshold pays for the threads.** Spawning and joining 8 threads costs about
+  1-3 ms on this host (2 measurements: 1.2-5.3 ms at load 60); four groups per compile,
+  so a program under `PARALLEL_FORMS` = 512 forms stays on one thread. A tiny program
+  (`examples/browser/wasm-browser/hello.lisp`) compiled 10 times each: base wall 5.44 s /
+  CPU 18.53 s, new 5.53 s / 18.43 s (noise), same bytes.
+- Measured (2026-12-21, 3 side-by-side pairs `run-sbw.sh`, base vs both changes this round):
+  wall median 290.0 -> 270.8 s (-19.1 s; deltas -23.5, -11.7, -25.0), CPU median 961.0 ->
+  933.6 s, module bytes the same in every run. Lever 1 alone (subtracting the lever-2 pairs
+  above) about -7 s.
+
+### What is left of the Worker's compile (2026-12-21, measured 2026-12-20 on load 10-15)
+
+- **The start-up run** 30.8-35 s: `CompiledForms.arguments` (~8 s under JFR), the per-form
+  preamble ~3 s, `Image.<init>` ~2.6 s.
+- **The shake's rest** (`shakeCore` ~25.5 s): `WasmRefTypeFolder` + `WasmCallForwarding`
+  5.6 s (whole-module fixpoint), `WasmConstantParams` + `WasmCalleeParams` 4.8 s (rounds),
+  size-level `WasmOutliner` + `WasmI31Arguments` + `WasmIndexOrder` 4.0 s (greedy selection
+  and index orders sequential), `WasmDeadGlobalStores` 2.1, `WasmLocalSink` 1.1,
+  `WasmPeephole` 1.1, `WasmInliner` 1.1, `WasmDataPack` 0.9.
+- **The post-expand scans** listed above (~50) and `Java.read` (45-70 s depending on load; the
+  Java lowering is outside this item's scope).
 
 ### The four gates of the rest-controller Worker (measured 2026-12-20 on 567038e78; nothing kept)
 
