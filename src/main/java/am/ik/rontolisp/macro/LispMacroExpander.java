@@ -46844,15 +46844,75 @@ public final class LispMacroExpander {
 	 * @return true when the printer can be asked for a readable print
 	 */
 	public static boolean printsReadably(List<LispVal> program) {
-		List<LispVal> forms = new java.util.ArrayList<>(program.size());
+		return printReadability(program).possible();
+	}
+
+	/** {@link #READABLE_SURFACE_OPERATORS} as a set, for a walk of the symbols. */
+	private static final java.util.Set<String> READABLE_PRINTERS = java.util.Set.copyOf(READABLE_SURFACE_OPERATORS);
+
+	/**
+	 * What {@link #printsReadably} reads off the forms it keeps: whether they name a
+	 * variable that can make a print readable, and whether they name an operator that
+	 * prints under {@code prin1}. Each fact is a union over the forms, so a walk over a
+	 * growing form list folds them form by form.
+	 *
+	 * @param variable whether a readable-print variable is named
+	 * @param surface whether a printing surface operator is named
+	 */
+	public record ReadableFacts(boolean variable, boolean surface) {
+
+		/** No form names either. */
+		public static final ReadableFacts NONE = new ReadableFacts(false, false);
+
+		/** The facts of both form lists together. */
+		public ReadableFacts or(ReadableFacts other) {
+			return new ReadableFacts(this.variable || other.variable, this.surface || other.surface);
+		}
+
+		/** Whether both facts hold: the printer can be asked for a readable print. */
+		public boolean possible() {
+			return this.variable && this.surface;
+		}
+
+	}
+
+	/**
+	 * {@link #printsReadably} as its two facts.
+	 * @param program the top-level forms, or one pulled prelude entry's
+	 * @return the facts the forms show
+	 */
+	public static ReadableFacts printReadability(List<LispVal> program) {
+		boolean[] found = new boolean[2];
 		for (LispVal form : program) {
 			if (!isPrintCasedRendererDefun(form) && !isWriteFamilyDefun(form)) {
-				forms.add(form);
+				collectPrintReadability(form, found);
 			}
 		}
-		java.util.Set<String> names = symbolNames(forms);
-		return (names.contains(LispNames.PRINT_READABLY_VAR) || names.contains(LispNames.WITH_STANDARD_IO_SYNTAX)
-				|| names.contains(":READABLY")) && READABLE_SURFACE_OPERATORS.stream().anyMatch(names::contains);
+		return new ReadableFacts(found[0], found[1]);
+	}
+
+	// found[0]: a readable-print variable is named; found[1]: a printer operator is.
+	private static void collectPrintReadability(LispVal form, boolean[] found) {
+		if (found[0] && found[1]) {
+			return;
+		}
+		if (form instanceof LispSymbol sym) {
+			String name = sym.name();
+			if (LispNames.PRINT_READABLY_VAR.equals(name) || LispNames.WITH_STANDARD_IO_SYNTAX.equals(name)
+					|| ":READABLY".equals(name)) {
+				found[0] = true;
+			}
+			if (READABLE_PRINTERS.contains(name)) {
+				found[1] = true;
+			}
+			return;
+		}
+		for (LispVal cur = form; cur instanceof LispCons cell; cur = cell.cdr()) {
+			collectPrintReadability(cell.car(), found);
+			if (!(cell.cdr() instanceof LispCons)) {
+				collectPrintReadability(cell.cdr(), found);
+			}
+		}
 	}
 
 	/** Whether the form is the prelude {@code write} or its keyed-call helper. */

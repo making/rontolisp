@@ -328,6 +328,9 @@ public final class LibraryDefunPruner {
 		}
 		// the synthesized entries rooted so far: a fact the live forms showed stays shown
 		Set<String> rooted = new HashSet<>();
+		// The live forms' facts are read once and grow as forms go live (rootSynthesized)
+		LispPreludeLibrary.Spellings spelled = new LispPreludeLibrary.Spellings(new ArrayList<>(), true);
+		boolean[] walkedLive = new boolean[resolved.size()];
 		do {
 			while (!queue.isEmpty()) {
 				String name = queue.remove();
@@ -371,7 +374,7 @@ public final class LibraryDefunPruner {
 			}
 		}
 		while (rootSynthesized(resolved, keysByIndex, closCandidates, provenance, scanned, keptMethods, live, queue,
-				rooted));
+				rooted, spelled, walkedLive));
 		// An arm still closed at the end never runs (no instantiator of its head is
 		// live): delete it from its surviving form, because its body may name pruned
 		// definitions that would no longer compile.
@@ -463,22 +466,29 @@ public final class LibraryDefunPruner {
 	 * forms only -- the roots, the scanned definitions and the kept methods -- because a
 	 * dead library definition's spelling says nothing about what the program can do.
 	 * Every check is "some form spells X", monotonic in the forms, so iterating to the
-	 * fixpoint roots exactly what a check over the final live set would.
+	 * fixpoint roots exactly what a check over the final live set would. {@code spelled}
+	 * keeps what the earlier rounds' live forms showed: this round hands it only the
+	 * forms gone live since, so each walk of the program reads each form once.
+	 * @param spelled the live forms' facts so far
+	 * @param walkedLive per form index: already handed to {@code spelled}
 	 */
 	private static boolean rootSynthesized(List<LispVal> resolved, Map<Integer, List<String>> keysByIndex,
 			Candidates closCandidates, Provenance provenance, Set<Integer> scanned, Set<Integer> keptMethods,
-			Set<String> live, Deque<String> queue, Set<String> rooted) {
-		List<LispVal> liveForms = new ArrayList<>();
+			Set<String> live, Deque<String> queue, Set<String> rooted, LispPreludeLibrary.Spellings spelled,
+			boolean[] walkedLive) {
+		List<LispVal> newForms = new ArrayList<>();
 		for (int i = 0; i < resolved.size(); i++) {
 			boolean root = !keysByIndex.containsKey(i) && !closCandidates.methodGates().containsKey(i)
 					&& !provenance.isMarker(i);
-			if (root || scanned.contains(i) || keptMethods.contains(i)) {
-				liveForms.add(resolved.get(i));
+			if ((root || scanned.contains(i) || keptMethods.contains(i)) && !walkedLive[i]) {
+				walkedLive[i] = true;
+				newForms.add(resolved.get(i));
 			}
 		}
+		spelled.add(newForms);
 		boolean added = false;
 		// The run-time macro table is reached from _eval alone, by name.
-		if (usesAnySymbol(liveForms, EVALUATING_OPERATORS)) {
+		if (spelled.walkedAny("eval-operators", forms -> usesAnySymbol(forms, EVALUATING_OPERATORS))) {
 			for (String entry : EVAL_TABLE_ENTRIES) {
 				if (live.add(entry)) {
 					queue.add(entry);
@@ -487,7 +497,6 @@ public final class LibraryDefunPruner {
 			}
 		}
 		// one walk gathers the names every entry's fact asks of the live forms
-		LispPreludeLibrary.Spellings spelled = new LispPreludeLibrary.Spellings(liveForms, true);
 		for (String synthesized : SYNTHESIZED_ENTRIES) {
 			// The surface check first: definedName answers only for an entry the
 			// prelude defines.

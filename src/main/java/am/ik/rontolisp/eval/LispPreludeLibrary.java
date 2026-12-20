@@ -7303,7 +7303,6 @@ public final class LispPreludeLibrary {
 	 * @return whether the entry must be spliced
 	 */
 	static boolean referencedBySurfaceForm(String entry, Spellings spelled) {
-		List<LispVal> program = spelled.program;
 		boolean canonical = spelled.canonical;
 		// macro-function: compile-runtime.lisp, injected after this pass, asks it of the
 		// name (compile 'name) hands it.
@@ -7313,22 +7312,25 @@ public final class LispPreludeLibrary {
 		// %operator-function: the fboundp / symbol-function lowerings call it from inside
 		// the expression compilers, after this pass.
 		if (LispNames.OPERATOR_FUNCTION_INTERNAL.equals(entry)) {
-			return am.ik.rontolisp.compiler.OperatorFunctions.reached(program);
+			return spelled.walkedAny("operator-function", am.ik.rontolisp.compiler.OperatorFunctions::reached);
 		}
 		// %set-macro-function: LispMacroExpander.expandSetf produces the call, inside the
 		// expression compilers.
 		if (LispNames.SET_MACRO_FUNCTION.equals(entry)) {
-			return am.ik.rontolisp.macro.LispMacroExpander.usesRuntimeSetfMacroFunction(program);
+			return spelled.walkedAny("setf-macro-function",
+					am.ik.rontolisp.macro.LispMacroExpander::usesRuntimeSetfMacroFunction);
 		}
 		if (LispNames.SET_COMPILER_MACRO_FUNCTION.equals(entry)) {
-			return am.ik.rontolisp.macro.LispMacroExpander.usesRuntimeSetfCompilerMacroFunction(program);
+			return spelled.walkedAny("setf-compiler-macro-function",
+					am.ik.rontolisp.macro.LispMacroExpander::usesRuntimeSetfCompilerMacroFunction);
 		}
 		// write: LispMacroExpander.expandPprintLogicalBlock's atom arm calls it, inside
 		// the expression compilers. The arm exists unless the object is spelled as a
 		// list. A pprint-pop prints a dotted tail with it and reads *print-length*, whose
 		// defvar comes with it.
 		if (LispNames.WRITE.equals(entry)) {
-			return am.ik.rontolisp.macro.LispMacroExpander.mayPprintLogicalBlockOfAnAtom(program)
+			return spelled.walkedAny("pprint-logical-block",
+					am.ik.rontolisp.macro.LispMacroExpander::mayPprintLogicalBlockOfAnAtom)
 					|| spelled.spells(LispNames.PPRINT_POP);
 		}
 		// format to a string with a fill pointer: compiler.StreamOperandChecks and the
@@ -7336,8 +7338,8 @@ public final class LispPreludeLibrary {
 		// pass. Such a string exists only in a program spelling the keyword that makes
 		// one, and only a computed destination or the function value can receive it.
 		if (LispNames.FORMAT_DESTINATION_INTERNAL.equals(entry) || LispNames.FORMAT_WRITE_INTERNAL.equals(entry)) {
-			return spelled.spells(LispNames.FILL_POINTER_KEYWORD)
-					&& mayFormatToAComputedDestination(program, canonical);
+			return spelled.spells(LispNames.FILL_POINTER_KEYWORD) && spelled.walkedAny("format-destination",
+					forms -> mayFormatToAComputedDestination(forms, canonical));
 		}
 		if (LispNames.MAKE_BROADCAST_STREAM_INTERNAL.equals(entry)) {
 			return spelled.spells(LispNames.MAKE_BROADCAST_STREAM)
@@ -7352,13 +7354,15 @@ public final class LispPreludeLibrary {
 		// (LispMacroExpander.expandReadFromString), and #'read-from-string calls it
 		// where its value can be handed more than one argument.
 		if (LispNames.READ_FROM_STRING_FULL_INTERNAL.equals(entry)) {
-			for (LispVal form : program) {
-				if (callsWithSeveralArguments(form, LispNames.READ_FROM_STRING, canonical)
-						|| mayPassMoreThanOneArgument(form, LispNames.READ_FROM_STRING, canonical)) {
-					return true;
+			return spelled.walkedAny("read-from-string-arguments", forms -> {
+				for (LispVal form : forms) {
+					if (callsWithSeveralArguments(form, LispNames.READ_FROM_STRING, canonical)
+							|| mayPassMoreThanOneArgument(form, LispNames.READ_FROM_STRING, canonical)) {
+						return true;
+					}
 				}
-			}
-			return false;
+				return false;
+			});
 		}
 		// The readtable reader's entries the one-argument read-from-string lowering
 		// calls from inside the expression compilers
@@ -7390,12 +7394,14 @@ public final class LispPreludeLibrary {
 			if (spelled.spells(LispNames.FEATURES_VAR) || spelled.spells(LispNames.PRINT_CIRCLE_VAR)) {
 				return true;
 			}
-			for (LispVal form : program) {
-				if (spellsFeatureGuard(form) || spellsLabel(form) || spellsSharpDot(form)) {
-					return true;
+			return spelled.walkedAny("read-from-string-guard", forms -> {
+				for (LispVal form : forms) {
+					if (spellsFeatureGuard(form) || spellsLabel(form) || spellsSharpDot(form)) {
+						return true;
+					}
 				}
-			}
-			return false;
+				return false;
+			});
 		}
 		// %rd-evaluate: the evaluator a one-argument read-from-string hands %read-guarded
 		// in a program that spells #. in a string literal; it brings eval.
@@ -7403,20 +7409,24 @@ public final class LispPreludeLibrary {
 			if (!spelled.spells(LispNames.READ_FROM_STRING)) {
 				return false;
 			}
-			for (LispVal form : program) {
-				if (spellsSharpDot(form)) {
-					return true;
+			return spelled.walkedAny("read-from-string-sharp-dot", forms -> {
+				for (LispVal form : forms) {
+					if (spellsSharpDot(form)) {
+						return true;
+					}
 				}
-			}
-			return false;
+				return false;
+			});
 		}
 		if (LispNames.WRITE_TO_STRING_KEYED_INTERNAL.equals(entry)) {
-			for (LispVal form : program) {
-				if (mayPassMoreThanOneArgument(form, LispNames.WRITE_TO_STRING, canonical)) {
-					return true;
+			return spelled.walkedAny("write-to-string-arguments", forms -> {
+				for (LispVal form : forms) {
+					if (mayPassMoreThanOneArgument(form, LispNames.WRITE_TO_STRING, canonical)) {
+						return true;
+					}
 				}
-			}
-			return false;
+				return false;
+			});
 		}
 		// The composite-stream entries define a whole cluster -- the constructor, the
 		// accessors and the Gray class/methods. A program that names only an ACCESSOR
@@ -7442,39 +7452,41 @@ public final class LispPreludeLibrary {
 		// that one keeps the inline expansion, and a program with only such sites must
 		// splice nothing.
 		if (LispNames.MAKE_ARRAY_ET_INTERNAL.equals(entry)) {
-			return am.ik.rontolisp.macro.LispMacroExpander.callsMakeArrayWithRuntimeElementType(program, false)
-					|| spelled.walked("make-array-keywords", forms -> mayPassKeywordsToMakeArray(forms, canonical));
+			return spelled.walkedAny("make-array-runtime-element-type",
+					forms -> am.ik.rontolisp.macro.LispMacroExpander.callsMakeArrayWithRuntimeElementType(forms, false))
+					|| spelled.walkedAny("make-array-keywords", forms -> mayPassKeywordsToMakeArray(forms, canonical));
 		}
 		// %make-hash-table-by-test: the same timing, for a make-hash-table whose :test is
 		// computed, or make-hash-table taken as a value (its wrapper passes the :test of
 		// its initargs through, injected after this pass too).
 		if (LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL.equals(entry)) {
-			return am.ik.rontolisp.macro.LispMacroExpander.mayMakeHashTableWithComputedTest(program);
+			return spelled.walkedAny("hash-table-computed-test",
+					am.ik.rontolisp.macro.LispMacroExpander::mayMakeHashTableWithComputedTest);
 		}
 		if (LispNames.MAKE_ARRAY_ET_FP_INTERNAL.equals(entry)) {
-			return am.ik.rontolisp.macro.LispMacroExpander.callsMakeArrayWithRuntimeElementType(program, true)
-					|| spelled.walked("make-array-keywords", forms -> mayPassKeywordsToMakeArray(forms, canonical));
+			return spelled.walkedAny("make-array-runtime-element-type-fp",
+					forms -> am.ik.rontolisp.macro.LispMacroExpander.callsMakeArrayWithRuntimeElementType(forms, true))
+					|| spelled.walkedAny("make-array-keywords", forms -> mayPassKeywordsToMakeArray(forms, canonical));
 		}
 		// %symbol-in-package: the find-symbol / intern lowerings call it from inside the
 		// expression compilers, after this pass; the surface fact is a call spelling a
 		// computed package designator. A site synthesized later keeps the inline form.
 		if (LispNames.SYMBOL_IN_PACKAGE_INTERNAL.equals(entry)) {
-			return am.ik.rontolisp.macro.LispMacroExpander.callsWithComputedPackageDesignator(program);
+			return spelled.walkedAny("computed-package-designator",
+					am.ik.rontolisp.macro.LispMacroExpander::callsWithComputedPackageDesignator);
 		}
 		// The run-time function-name helpers: the fdefinition / fboundp / fmakunbound
 		// lowerings call them from inside the expression compilers, after this pass,
 		// where the surface shows a (setf place) list built at run time can reach the
 		// operator.
 		if (LispNames.FUNCTION_NAME_INTERNAL.equals(entry)) {
-			return spelled.walked("function-name-sites", am.ik.rontolisp.compiler.RuntimeFunctionNames::sites).any();
+			return functionNameSites(spelled).any();
 		}
 		if (LispNames.FDEFINITION_INTERNAL.equals(entry)) {
-			return spelled.walked("function-name-sites", am.ik.rontolisp.compiler.RuntimeFunctionNames::sites)
-				.fdefinition();
+			return functionNameSites(spelled).fdefinition();
 		}
 		if (LispNames.FMAKUNBOUND_INTERNAL.equals(entry)) {
-			return spelled.walked("function-name-sites", am.ik.rontolisp.compiler.RuntimeFunctionNames::sites)
-				.fmakunbound();
+			return functionNameSites(spelled).fmakunbound();
 		}
 		// The entry uiop:with-temporary-file's EXPANSION calls. Same timing problem as
 		// %make-broadcast-stream: the expansion runs inside the expression compilers,
@@ -7535,14 +7547,14 @@ public final class LispPreludeLibrary {
 		if (LispNames.WIDE_READ_BYTE_INTERNAL.equals(entry) || LispNames.WIDE_WRITE_BYTE_INTERNAL.equals(entry)
 				|| LispNames.WIDE_ELEMENTS_INTERNAL.equals(entry)
 				|| LispNames.WIDE_POSITION_OCTETS_INTERNAL.equals(entry)) {
-			return spelled.walked("wide-element-stream",
+			return spelled.walkedAny("wide-element-stream",
 					am.ik.rontolisp.macro.LispMacroExpander::opensWideElementStream)
 					|| spelled.opensComputedWideStream();
 		}
 		if (LispNames.FILE_STREAM_REGISTER_INTERNAL.equals(entry)
 				|| LispNames.FILE_STREAM_ELEMENT_TYPE_INTERNAL.equals(entry)
 				|| LispNames.FILE_STREAM_FORGET_INTERNAL.equals(entry)) {
-			return spelled.walked("wide-element-stream",
+			return spelled.walkedAny("wide-element-stream",
 					am.ik.rontolisp.macro.LispMacroExpander::opensWideElementStream)
 					|| spelled.opensComputedWideStream() || (spelled.spells(LispNames.STREAM_ELEMENT_TYPE)
 							&& (spelled.spells(LispNames.OPEN) || spelled.spells(LispNames.WITH_OPEN_FILE)));
@@ -7555,7 +7567,8 @@ public final class LispPreludeLibrary {
 			return (spelled.spells(LispNames.READ_SEQUENCE) || spelled.spells(LispNames.WRITE_SEQUENCE)
 					|| spelled.spells(LispNames.READ_SEQUENCE_RAW_INTERNAL)
 					|| spelled.spells(LispNames.WRITE_SEQUENCE_RAW_INTERNAL))
-					&& spelled.walked("stream-values", am.ik.rontolisp.macro.LispMacroExpander::mayCreateStreamValues);
+					&& spelled.walkedAny("stream-values",
+							am.ik.rontolisp.macro.LispMacroExpander::mayCreateStreamValues);
 		}
 		// %check-sequence-bounds: called from every read-sequence / write-sequence
 		// expansion the expression compilers build, so it is needed wherever such a
@@ -7568,12 +7581,12 @@ public final class LispPreludeLibrary {
 			return spelled.spells(LispNames.READ_SEQUENCE) || spelled.spells(LispNames.WRITE_SEQUENCE)
 					|| spelled.spells(LispNames.READ_SEQUENCE_RAW_INTERNAL)
 					|| spelled.spells(LispNames.WRITE_SEQUENCE_RAW_INTERNAL)
-					|| spelled.walked("gray-protocol", GrayStreamsLibrary::usesProtocol);
+					|| spelled.walkedAny("gray-protocol", GrayStreamsLibrary::usesProtocol);
 		}
 		if (LispNames.STREAM_TARGET.equals(entry)) {
-			return spelled.walked("stream-values", am.ik.rontolisp.macro.LispMacroExpander::mayCreateStreamValues)
+			return spelled.walkedAny("stream-values", am.ik.rontolisp.macro.LispMacroExpander::mayCreateStreamValues)
 					|| spelled.spells(LispNames.MAKE_SYNONYM_STREAM)
-					|| spelled.walked("gray-protocol", GrayStreamsLibrary::usesProtocol);
+					|| spelled.walkedAny("gray-protocol", GrayStreamsLibrary::usesProtocol);
 		}
 		// %print-cased: the printing operators are rewritten onto it inside the
 		// expression compilers, after this pass, so the reference this selection would
@@ -7589,11 +7602,13 @@ public final class LispPreludeLibrary {
 			// The package gate (.kb/pretty-printer.md) pulls the renderer only when a
 			// prin1-style conversion is in reach from the surface: princ never spells
 			// a qualifier, so a program that only ever princs has nothing to route.
-			return spelled.walked("print-control-variable",
+			return spelled.walkedAny("print-control-variable",
 					am.ik.rontolisp.macro.LispMacroExpander::mentionsPrintControlVariable)
-					|| (am.ik.rontolisp.macro.LispMacroExpander.printsUnderAPackage(program)
-							&& am.ik.rontolisp.macro.LispMacroExpander.reachesPrin1FromTheSurface(program))
-					|| spelled.walked("prints-readably", am.ik.rontolisp.macro.LispMacroExpander::printsReadably);
+					|| (spelled.walkedAny("prints-under-a-package",
+							am.ik.rontolisp.macro.LispMacroExpander::printsUnderAPackage)
+							&& spelled.walkedAny("reaches-prin1",
+									am.ik.rontolisp.macro.LispMacroExpander::reachesPrin1FromTheSurface))
+					|| spelled.printsReadably();
 		}
 		// The readable half of the renderer: the leaves lowered onto it run inside the
 		// expression compilers too, and only a program that can bind *print-readably*
@@ -7601,7 +7616,7 @@ public final class LispPreludeLibrary {
 		if (LispNames.PRINT_NOT_READABLE_INTERNAL.equals(entry) || LispNames.PRINT_READABLE_RAW_INTERNAL.equals(entry)
 				|| LispNames.PRINT_READABLE_LEAF_INTERNAL.equals(entry)
 				|| LispNames.PRINT_READABLE_INSTANCE_INTERNAL.equals(entry)) {
-			return spelled.walked("prints-readably", am.ik.rontolisp.macro.LispMacroExpander::printsReadably);
+			return spelled.printsReadably();
 		}
 		// The walk's two heavy leaves (the Unicode case fold; the re-basing) are
 		// reached through the %pc-fold / %pc-radixed primitives, which the compile
@@ -7611,7 +7626,7 @@ public final class LispPreludeLibrary {
 		// %decimal-text likewise, from the %decimal-piece / %decimal-princ leaves.
 		if (LispNames.PRINT_CASE_FOLD_INTERNAL.equals(entry) || LispNames.PRINT_RADIXED_INTERNAL.equals(entry)
 				|| LispNames.DECIMAL_TEXT_INTERNAL.equals(entry)) {
-			return spelled.walked("print-control-variable",
+			return spelled.walkedAny("print-control-variable",
 					am.ik.rontolisp.macro.LispMacroExpander::mentionsPrintControlVariable);
 		}
 		if (LispNames.NAMESTRING_CL.equals(entry)) {
@@ -7649,8 +7664,8 @@ public final class LispPreludeLibrary {
 		// %package-iterator-entries: the with-package-iterator expansion calls it, and
 		// the expansion happens inside the expression compilers, after this pass.
 		if (LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL.equals(entry)) {
-			return spelled.spells(LispNames.WITH_PACKAGE_ITERATOR)
-					|| am.ik.rontolisp.macro.LispMacroExpander.loopIteratesPackageSymbols(program, true);
+			return spelled.spells(LispNames.WITH_PACKAGE_ITERATOR) || spelled.walkedAny("loop-package-symbols-present",
+					forms -> am.ik.rontolisp.macro.LispMacroExpander.loopIteratesPackageSymbols(forms, true));
 		}
 		// The %do-symbols-list universe helper: the do-symbols lowerings call it, from
 		// the expression compilers, after this pass -- and so do the find-all-symbols
@@ -7662,10 +7677,20 @@ public final class LispPreludeLibrary {
 			return spelled.spells(LispNames.DO_SYMBOLS) || spelled.spells(LispNames.DO_EXTERNAL_SYMBOLS)
 					|| spelled.spells(LispNames.DO_ALL_SYMBOLS) || spelled.spells(LispNames.FIND_ALL_SYMBOLS)
 					|| spelled.spells(LispNames.APROPOS) || spelled.spells(LispNames.APROPOS_LIST)
-					|| spelled.spells(LispNames.WITH_PACKAGE_ITERATOR) || spelled.walked("loop-package-symbols",
+					|| spelled.spells(LispNames.WITH_PACKAGE_ITERATOR) || spelled.walkedAny("loop-package-symbols",
 							forms -> am.ik.rontolisp.macro.LispMacroExpander.loopIteratesPackageSymbols(forms, false));
 		}
 		return false;
+	}
+
+	/**
+	 * The run-time function-name helpers' sites ({@code RuntimeFunctionNames.sites}): a
+	 * fact across forms, so made over the whole program.
+	 * @param spelled the program and the names its symbols spell
+	 * @return the sites
+	 */
+	private static am.ik.rontolisp.compiler.RuntimeFunctionNames.Sites functionNameSites(Spellings spelled) {
+		return spelled.walkedWhole("function-name-sites", am.ik.rontolisp.compiler.RuntimeFunctionNames::sites);
 	}
 
 	/**
@@ -7882,10 +7907,19 @@ public final class LispPreludeLibrary {
 
 		private java.util.@Nullable Set<String> names;
 
+		/** How many leading forms of {@link #program} {@link #names} covers. */
+		private int namesCovered;
+
 		private @Nullable Boolean computedWideStream;
 
-		/** The answers of {@link #walked}, by walk. */
-		private final Map<String, Object> walks = new java.util.HashMap<>();
+		private int computedWideStreamSize = -1;
+
+		/** A walk's answer and how many leading forms of {@link #program} it covers. */
+		private record Walked(Object answer, int covered) {
+		}
+
+		/** The answers of the walks, by walk. */
+		private final Map<String, Walked> walks = new java.util.HashMap<>();
 
 		Spellings(List<LispVal> program, boolean canonical) {
 			this.program = program;
@@ -7895,6 +7929,17 @@ public final class LispPreludeLibrary {
 		Spellings(List<LispVal> program, boolean canonical, java.util.Set<String> names) {
 			this(program, canonical);
 			this.names = names;
+			this.namesCovered = program.size();
+		}
+
+		/**
+		 * Appends the forms a round has gone live since the last to a Spellings built
+		 * over a mutable list: the next ask of a walk folds in only those forms, as every
+		 * walk here reads each form for an "any form" fact.
+		 * @param more the forms gone live since the last round
+		 */
+		void add(List<LispVal> more) {
+			((java.util.ArrayList<LispVal>) this.program).addAll(more);
 		}
 
 		/**
@@ -7902,42 +7947,117 @@ public final class LispPreludeLibrary {
 		 */
 		boolean spells(String name) {
 			java.util.Set<String> spelled = this.names;
+			int size = this.program.size();
 			if (spelled == null) {
-				spelled = symbolNames(this.program, this.canonical);
+				spelled = new java.util.HashSet<>();
+				for (LispVal form : this.program) {
+					collectSymbolNames(form, this.canonical, spelled);
+				}
 				this.names = spelled;
+				this.namesCovered = size;
+			}
+			else if (this.namesCovered < size) {
+				for (LispVal form : this.program.subList(this.namesCovered, size)) {
+					collectSymbolNames(form, this.canonical, spelled);
+				}
+				this.namesCovered = size;
 			}
 			return spelled.contains(this.canonical ? name : member(name));
 		}
 
 		/**
-		 * {@code LispMacroExpander.opensComputedWideElementStream}, walked once: only a
-		 * program naming {@code open} or {@code with-open-file} can.
+		 * {@code LispMacroExpander.opensComputedWideElementStream}: only a program naming
+		 * {@code open} or {@code with-open-file} can. A fact across forms, so made again
+		 * over the whole program once it has grown.
 		 */
 		boolean opensComputedWideStream() {
+			int size = this.program.size();
 			Boolean answer = this.computedWideStream;
-			if (answer == null) {
+			if (answer == null || this.computedWideStreamSize != size) {
 				answer = (spells(LispNames.OPEN) || spells(LispNames.WITH_OPEN_FILE))
 						&& am.ik.rontolisp.macro.LispMacroExpander.opensComputedWideElementStream(this.program);
 				this.computedWideStream = answer;
+				this.computedWideStreamSize = size;
 			}
 			return answer;
 		}
 
 		/**
-		 * The answer of a walk of the program, made at the first ask: the entries of a
-		 * cluster ask the same walk.
+		 * Whether some form says yes to an "any form" fact: the fact is asked of the
+		 * forms not yet walked, and a yes stays shown.
 		 * @param walk the walk's name, one per walk
-		 * @param answer the walk
+		 * @param fact whether some of the forms says yes
+		 * @return whether any form walked says yes
+		 */
+		boolean walkedAny(String walk, java.util.function.Predicate<List<LispVal>> fact) {
+			Walked known = this.walks.get(walk);
+			boolean answer = known != null && (Boolean) known.answer();
+			int covered = known == null ? 0 : known.covered();
+			int size = this.program.size();
+			if (covered < size) {
+				answer = answer || fact.test(this.program.subList(covered, size));
+				this.walks.put(walk, new Walked(answer, size));
+			}
+			return answer;
+		}
+
+		/**
+		 * A walk of the whole program, made again once the program has grown.
+		 * @param walk the walk's name, one per walk
+		 * @param fact the walk
+		 * @param <T> the answer's type
 		 * @return its answer
 		 */
 		@SuppressWarnings("unchecked")
-		<T> T walked(String walk, java.util.function.Function<List<LispVal>, T> answer) {
-			Object known = this.walks.get(walk);
-			if (known == null) {
-				known = answer.apply(this.program);
-				this.walks.put(walk, known);
+		<T> T walkedWhole(String walk, java.util.function.Function<List<LispVal>, T> fact) {
+			int size = this.program.size();
+			Walked known = this.walks.get(walk);
+			if (known != null && known.covered() == size) {
+				return (T) known.answer();
 			}
-			return (T) known;
+			T answer = fact.apply(this.program);
+			this.walks.put(walk, new Walked(answer, size));
+			return answer;
+		}
+
+		/**
+		 * A fact read form by form and combined with {@code merge} as forms join: the
+		 * fact is read off the forms not yet walked, and {@code initial} is the fact of
+		 * no form.
+		 * @param walk the walk's name, one per walk
+		 * @param initial the fact of no form: the identity of {@code merge}
+		 * @param fact the fact of a form list
+		 * @param merge how two facts combine
+		 * @param <T> the fact's type
+		 * @return the fact of every form walked so far
+		 */
+		@SuppressWarnings("unchecked")
+		<T> T walkedMerge(String walk, T initial, java.util.function.Function<List<LispVal>, T> fact,
+				java.util.function.BinaryOperator<T> merge) {
+			Walked known = this.walks.get(walk);
+			T answer = known == null ? initial : (T) known.answer();
+			int covered = known == null ? 0 : known.covered();
+			int size = this.program.size();
+			if (covered < size) {
+				T part = fact.apply(this.program.subList(covered, size));
+				answer = known == null ? part : merge.apply(answer, part);
+				this.walks.put(walk, new Walked(answer, size));
+			}
+			return answer;
+		}
+
+		/**
+		 * Whether the program can print readably, its two facts
+		 * ({@link am.ik.rontolisp.macro.LispMacroExpander#printReadability}) combined as
+		 * forms join.
+		 * @return whether the printer can be asked for a readable print
+		 */
+		boolean printsReadably() {
+			am.ik.rontolisp.macro.LispMacroExpander.ReadableFacts facts = walkedMerge("prints-readably",
+					am.ik.rontolisp.macro.LispMacroExpander.ReadableFacts.NONE,
+					am.ik.rontolisp.macro.LispMacroExpander::printReadability,
+					am.ik.rontolisp.macro.LispMacroExpander.ReadableFacts::or);
+			return facts.possible();
 		}
 
 		/** Whether the program names any of the names. */
