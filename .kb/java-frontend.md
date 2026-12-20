@@ -3294,7 +3294,8 @@ and the annotations of members" above.
   (`JavaClasses.ANNOTATIONS_BASE`) is lowered again from the start (`JavaLowering.lowered`):
   the pass stops where it writes the 64th (`JavaClasses.rebased`; the count only grows, so
   the decision is the one the whole lowering would make; pinned at three passes by
-  `JavaLoweringTest`'s 70-annotation program). Measured 2026-12-18 on the Spring Boot
+  `JavaLoweringTest`'s 70-annotation program), or the first starts so where 64 are foreseen
+  ("The lowering's passes", "Many annotation classes foreseen"). Measured 2026-12-18 on the Spring Boot
   example's Worker, which writes its 64th in the first pass's second round: the passes'
   main-thread CPU 100.0 s with the first lowering run to its end, 63.4 s stopped (a pass of
   14.4 s, then 2), the same bytes. Each annotation class extends
@@ -4905,25 +4906,61 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   Spring Boot example holds `AspectJAnnotation.getPointcutExpression()`, which no pass reached
   before. Rejected: leaving out the calls noted before a withdrawal: five passes again (pass 1
   takes classes out all along), and other such bodies still.
-- **The rounds over the class objects, measured** (2026-12-20; the Spring Boot example's
-  Worker by the CLI, `--dump-ir`, main-thread CPU, load 8; the first full pass 32.98 s of the
-  passes' 46.00 s): `generatedFunctions` 15.10 s in 9 calls (8 and one after the
-  initialization), `classObjects` 14.09 s of it: the first call's `classedLambdas` 1.81 s
-  once, then per call `classMemberFunctions` 2.35 s (all calls), `classMembersFunction` 2.13,
-  the other class tables (`classConstructorFunction`, `classGenericFunction`, ...) 3.20,
-  `placed` 1.62, `classOfFunction` 1.22, `classObject` 0.23, the JDK texts 0.13 a call (1.3
-  in all), held 0.22. A call rebuilds the arms of every class object made (7,432 by the
-  last), and what they read moves every call: the class objects (1 -> 1817 -> 3643 -> 6606 ->
-  6645 -> 7297 -> 7409 -> 7412 -> 7429 -> 7431 -> 7432), `made` (to 5,471), `reached`, and in
-  early calls `classOfs` (40 -> 138), `interfaceTests`, `hierarchy`, `heldValues`,
-  `lambdaTargets`, `taggedLambdas`. From the fifth call on the additions are small (2, 2, 0,
-  1 class objects), the class methods `reached` names stay the same, but `reached`, `made`
-  and `hierarchy` still grow; what each table reads of them (`inProgram`, `asked`,
-  `memberKinds`, ...) is not yet traced. Upper bound of reusing the old objects' arms where
-  no fact for them moved: about 10 s of the 15.10. Left out: a reused table must keep the
-  temporaries' numbers (the last call's forms carry its `%tN`; a skipped build shifts every
-  later temp unless the same count is allocated) and the side effects of making arms (class
-  objects made, methods reached, asks answered).
+- **A pass whose table changed makes no form it finds nothing by** (`discarded`): its forms
+  are thrown away, what it finds is not. Left out: `Object`'s functions' search
+  (`objectSearch`, `defunBodies`), `interfaceTest` past its `tag`, `%array-of`'s arms where
+  the objects are lazily made, `program`'s assembly of the forms.
+  `-Drontolisp.java.forms-always` makes them all: the same forms in as many passes
+  (`JavaLoweringTest#theSameSourceLoweredTwiceGivesTheSameForms`; with `objectFunction`'s
+  `reach` left out as well, a pass more there and another IR in each of the six Java
+  examples tried).
+  - **Trap: most makers of forms find something too**: `library(..)` in `placed` reaches
+    `Method.linedAll`, `Class.made`, ...; left out, the kept pass reaches them later, in
+    another order ("the kept pass's output follows the history of the passes").
+- **What the tables over the class objects read**, which a reuse of an old object's arm would
+  have to find unmoved (read off the source, 2026-12-20):
+
+  | the arm | reads, past the declaration and what of `Class` is reached |
+  | --- | --- |
+  | `classObject` | `testsByClass`, `reachKept`, `enumConstants`, `universes` |
+  | `classOfFunction` | `classOfs`, `made`, the held intrinsics, `classedLambdas` |
+  | a program's or library's class in `classMemberFunctions`, `classMembersFunction`, `classConstructorFunction` | `declared` (`reflected`, `runs`), `ownLined`, `memberKinds`, `Asked`, `proxies.membered`, the bodies of what `invoker` calls |
+  | a JDK's class there | `held`, `named`, `jdkTabled`; `inProgram`: `reached`, `intrinsicsCalled`, `loweredMethods`, the bodies (`made`, `hierarchy`); a static field: `used` |
+  | `classGenericFunction`, `classAnnotatedFunction` | the members of reflection reached, `memberKinds`, `ownLined`, `declared` |
+  | the annotations' | `annotationsInFull`, `ownLined`, `declared` |
+  | `classModifiersFunction` | the superclasses of the whole table |
+  | `arrayOfFunction` | `listsInterface`: `nativeReflection`, `classValues` |
+  | `classProxyFunction` | `proxies`, the metadata's lists, the types reached |
+
+- **A tree parsed is kept for the table made in the first's stead** (`JavaParser.Trees`),
+  each parse of a file a tree of its own within a table: what a table knows of a tree it
+  knows by identity.
+- **Many annotation classes foreseen** (`JavaClasses.foreseesAnnotations`): where the
+  metadata of the source tree and of the source path's directories has 64 reflection entries
+  or more, the first pass writes annotation classes under `Annotations.Base`, and the
+  program is lowered again without it where it wrote fewer than 64. Entries and annotation
+  classes: the Spring Boot example 433 and 1,060, spring-proxies 102 and 383;
+  rest-controller 8 and 236, spring-di 1 and 145, hello-mvcfn on Spring 5 and 59, the other
+  Java examples at most 3 and 5. Below 64 entries they tell nothing: rest-controller and
+  spring-di still lower a pass that is stopped (10.3 s of 23.5 and 8.6 s of 18.7, main-thread
+  CPU).
+- **Measured** (2026-12-20; the Spring Boot example's Worker by the CLI, the passes'
+  main-thread CPU, two runs each in turn, loads 8-22): 59.35 and 52.97 s -> 45.86 and 45.17 s
+  by the forms left out, the trees kept and the walks below, -> 40.39 and 41.43 s with the
+  annotation classes foreseen (3 passes -> 2); `generatedFunctions` 22.6-23.9 -> 14.0-14.1 s.
+  shop 0.99 -> 0.97, mustache 1.91 -> 1.87 (medians of 11). The same bytes (raw, gzip -9,
+  SHA-256): the 33 programs of the corpus, rest-controller's `WebMvcApplication`,
+  spring-proxies' Worker, the example's IR, Worker (5,040,937 / 2,456,277) and component
+  (26,842,947 / 5,319,437).
+- **A walk of the table, or of a class's methods, for each class object** was much of the
+  rounds (JFR): `classModifiers` (the table for each enum and record), `classOfFunction` (the
+  table copied and sorted for each of 138 `classOfs`), `declaredMethodList`,
+  `classAnnotationFunction` (the objects for each annotation of a JDK's class). Each is an
+  index made once a call, or kept while the class has as many methods.
+- **Left out: reusing the arms of old class objects.** Of the 14 s, the rounds from the fourth
+  on, where few objects are new, are 6; in them the arms of classes not the JDK's, which the
+  facts above could tell unmoved, some 2.3 s (estimated from the profile, not measured). A
+  JDK's class's follow `inProgram`, whose facts every round moves.
 
 ## The flow (2026-11-17, j77)
 
