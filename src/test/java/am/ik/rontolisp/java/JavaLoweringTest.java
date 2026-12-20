@@ -368,13 +368,32 @@ class JavaLoweringTest {
 				""";
 		JavaLowering.Lowered lowered = JavaLowering.lowered(JavaParser.parse(lazy, "Main.java", "Main"), lazy,
 				"Main.java", JavaFiles.NONE);
-		String property = "rontolisp.java.order-always";
+		JavaLowering.Lowered every = with("rontolisp.java.order-always", () -> JavaLowering
+			.lowered(JavaParser.parse(lazy, "Main.java", "Main"), lazy, "Main.java", JavaFiles.NONE));
+		assertThat(lowered.orderDecisions()).isLessThan(every.orderDecisions());
+		assertThat(lowered.forms().stream().map(LispVal::print).toList())
+			.isEqualTo(every.forms().stream().map(LispVal::print).toList());
+		// a pass whose forms are thrown away makes fewer of them and finds the same: a
+		// body it left unreached would take a pass more
+		String printed = """
+				import java.util.*;
+				void main() { Object o = new TreeMap<>(Map.of("a", List.of(1))); IO.println(o); }
+				""";
+		java.util.function.Supplier<JavaLowering.Lowered> read = () -> JavaLowering
+			.lowered(JavaParser.parse(printed, "Main.java", "Main"), printed, "Main.java", JavaFiles.NONE);
+		JavaLowering.Lowered all = with("rontolisp.java.forms-always", read);
+		JavaLowering.Lowered fewer = read.get();
+		assertThat(fewer.passes()).isEqualTo(all.passes()).isEqualTo(2);
+		assertThat(fewer.forms().stream().map(LispVal::print).toList())
+			.isEqualTo(all.forms().stream().map(LispVal::print).toList());
+	}
+
+	/** What a system property set while it is made gives. */
+	private static <T> T with(String property, java.util.function.Supplier<T> made) {
 		String saved = System.getProperty(property);
-		JavaLowering.Lowered every;
+		System.setProperty(property, "true");
 		try {
-			System.setProperty(property, "true");
-			every = JavaLowering.lowered(JavaParser.parse(lazy, "Main.java", "Main"), lazy, "Main.java",
-					JavaFiles.NONE);
+			return made.get();
 		}
 		finally {
 			if (saved == null) {
@@ -384,9 +403,6 @@ class JavaLoweringTest {
 				System.setProperty(property, saved);
 			}
 		}
-		assertThat(lowered.orderDecisions()).isLessThan(every.orderDecisions());
-		assertThat(lowered.forms().stream().map(LispVal::print).toList())
-			.isEqualTo(every.forms().stream().map(LispVal::print).toList());
 	}
 
 	@Test
@@ -3312,6 +3328,8 @@ class JavaLoweringTest {
 				"package c; public class Impl implements Base { public Holder held() { return null; } }", "c/Bad.java",
 				"package c; public class Bad implements Chrono<String> { }", "app/Hinted.java",
 				"package app; class Hinted { static String kept() { return \"kept\"; } }");
+		// the entries of the reachability metadata of the source tree
+		int[] entries = { 0 };
 		JavaFiles files = new JavaFiles() {
 			@Override
 			public JavaFiles.@Nullable Source find(String from, String path) {
@@ -3324,12 +3342,21 @@ class JavaLoweringTest {
 			@Override
 			public @Nullable List<String> findListing(String from, String path) {
 				String resolved = Path.of(from).resolveSibling(path).normalize().toString();
+				if (resolved.equals("META-INF/native-image") && entries[0] > 0) {
+					return List.of("reachability-metadata.json");
+				}
 				return resolved.isEmpty() ? List.of("big/") : resolved.equals("big")
 						? java.util.stream.IntStream.rangeClosed(0, 10_000).mapToObj(i -> "f" + i).toList() : null;
 			}
 
 			@Override
 			public byte @Nullable [] findResource(String from, String path) {
+				if (path.endsWith("/reachability-metadata.json")) {
+					return java.util.stream.IntStream.range(0, entries[0])
+						.mapToObj(i -> "{\"type\":\"none.T" + i + "\"}")
+						.collect(java.util.stream.Collectors.joining(",", "{\"reflection\":[", "]}"))
+						.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+				}
 				return Path.of(from).resolveSibling(path).normalize().startsWith("big") ? new byte[] { 1 } : null;
 			}
 		};
@@ -3368,7 +3395,7 @@ class JavaLoweringTest {
 		// annotationType() from Annotations.Base, one body reading the type the
 		// instance is of, and need no dispatcher over them: the lowering starts again
 		// where it writes the 64th, in its first pass
-		assertThat(Java.read("""
+		String two = """
 				package app;
 				import java.lang.annotation.*;
 				@Retention(RetentionPolicy.RUNTIME) @interface One { }
@@ -3377,8 +3404,9 @@ class JavaLoweringTest {
 				public class Main { public static void main(String[] a) {
 				    IO.println(Main.class.getAnnotation(One.class).annotationType().getName()
 				            + Main.class.getAnnotation(Two.class).annotationType().getName()); } }
-				""", "app/Main.java", files).stream().map(LispVal::print).toList())
-			.anyMatch(form -> form.startsWith("(DEFUN |app.One$Plain.annotationType()|"));
+				""";
+		List<String> few = Java.read(two, "app/Main.java", files).stream().map(LispVal::print).toList();
+		assertThat(few).anyMatch(form -> form.startsWith("(DEFUN |app.One$Plain.annotationType()|"));
 		StringBuilder many = new StringBuilder("package app;\nimport java.lang.annotation.*;\n");
 		for (int i = 0; i < 70; i++) {
 			many.append("@Retention(RetentionPolicy.RUNTIME) @interface A")
@@ -3398,6 +3426,26 @@ class JavaLoweringTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |java.lang.annotation.Annotation.annotationType()%v|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |") && form.contains("$Plain.annotationType()"))
 			.anyMatch(form -> form.startsWith("(DEFUN |rontolisp.internal.Annotations.Base.annotationType()|"));
+		// as theSameSourceLoweredTwiceGivesTheSameForms, over many class objects, made
+		// before the program runs and each where it is first asked for
+		for (boolean suspended : new boolean[] { false, true }) {
+			java.util.function.Supplier<List<String>> read = () -> Java
+				.read(many.toString(), "app/Main.java", files, null, suspended)
+				.stream()
+				.map(LispVal::print)
+				.toList();
+			assertThat(with("rontolisp.java.forms-always", read)).isEqualTo(read.get());
+		}
+		// a source tree whose reachability metadata has as many entries as many
+		// annotation
+		// classes starts so, and again without where it writes few: the same forms
+		entries[0] = JavaClasses.ANNOTATIONS_BASE;
+		JavaLowering.Lowered foreseen = JavaLowering.lowered(JavaParser.parse(many.toString(), "app/Main.java", "Main"),
+				many.toString(), "app/Main.java", files);
+		assertThat(foreseen.passes()).isEqualTo(based.passes() - 1);
+		assertThat(foreseen.forms().stream().map(LispVal::print).toList()).isEqualTo(annotations);
+		assertThat(Java.read(two, "app/Main.java", files).stream().map(LispVal::print).toList()).isEqualTo(few);
+		entries[0] = 0;
 		String[][] errors = {
 				{ "x/Main.java", "package app; class Main { }",
 						"x/Main.java:1:1: end of path to source file does not match its package name app" },

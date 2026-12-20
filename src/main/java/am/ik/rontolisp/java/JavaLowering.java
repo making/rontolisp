@@ -943,11 +943,22 @@ final class JavaLowering implements JavaEmitter.Context {
 			root = "../".repeat(names.length);
 		}
 		boolean base = false;
+		// whether the annotation classes extend Annotations.Base before any is written
+		// (JavaClasses.foreseesAnnotations): lowered again where they are too few
+		boolean foreseen = false;
+		boolean first = true;
+		JavaParser.Trees trees = new JavaParser.Trees();
 		int totalPasses = 0;
 		int totalDecisions = 0;
 		while (true) {
 			JavaClasses classes = new JavaClasses(JavaIntrinsics.LIBRARY, files, file, root, JavaTypes::new);
+			if (first && session == null) {
+				foreseen = classes.foreseesAnnotations();
+				base = foreseen;
+			}
+			first = false;
 			classes.annotationsBase = base;
+			classes.trees = trees;
 			classes.wit.boundary = boundary;
 			classes.session = session != null;
 			// a later buffer may ask the class of an array an earlier one widened, and
@@ -1011,6 +1022,12 @@ final class JavaLowering implements JavaEmitter.Context {
 					break;
 				}
 				if (classes.version() == version) {
+					if (foreseen && classes.annotationClassesMade < JavaClasses.ANNOTATIONS_BASE) {
+						foreseen = false;
+						rebuild = true;
+						totalPasses += passes;
+						break;
+					}
 					if (!base && session == null && classes.annotationClassesMade >= JavaClasses.ANNOTATIONS_BASE) {
 						// the program has many annotation classes: lowered again, each
 						// extending Annotations.Base (one body, no dispatcher over them),
@@ -1061,7 +1078,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 			if (rebuild) {
-				base = true;
+				base = !base;
+				trees.again();
 				continue;
 			}
 		}
@@ -1469,6 +1487,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			this.generationOver = false;
 		}
+		if (discarded()) {
+			return List.of();
+		}
 		if (this.suite != null) {
 			// a run of tests: the mark where its own files run, 0 outside them, and the
 			// frame each mark names
@@ -1867,6 +1888,22 @@ final class JavaLowering implements JavaEmitter.Context {
 	private int startVersion;
 
 	/**
+	 * Whether this pass's forms are thrown away: the table changed since it started, so
+	 * the program is lowered again ({@link #lowered}). What such a pass finds is kept --
+	 * the classes, the methods it reaches and the order it meets them in --, so only what
+	 * makes forms and finds nothing is left out of it.
+	 */
+	private boolean discarded() {
+		return this.classes.version() != this.startVersion && !Boolean.getBoolean(FORMS_ALWAYS);
+	}
+
+	/**
+	 * Makes every form in a pass whose forms are thrown away too ({@link #discarded}): a
+	 * test's switch ({@code -Drontolisp.java.forms-always}).
+	 */
+	private static final String FORMS_ALWAYS = "rontolisp.java.forms-always";
+
+	/**
 	 * The table's version and the class objects asked for when {@link #reasked} last
 	 * asked each set of questions again.
 	 */
@@ -2093,11 +2130,21 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	private @Nullable Map<JavaClass, List<JavaClass>> madeUnderFound() {
+		return underEach(this.classes.all(), this::isMade);
+	}
+
+	/**
+	 * Some of the classes given, by each class above one, itself included, in the order
+	 * given; {@code null} where a class nobody has is above one, where
+	 * {@link JavaClass#isSubclassOf} throws.
+	 */
+	private static @Nullable Map<JavaClass, List<JavaClass>> underEach(Collection<JavaClass> classes,
+			Predicate<JavaClass> some) {
 		Map<JavaClass, List<JavaClass>> under = new HashMap<>();
 		Set<JavaClass> above = new LinkedHashSet<>();
 		Deque<JavaClass> pending = new ArrayDeque<>();
-		for (JavaClass candidate : this.classes.all()) {
-			if (!isMade(candidate)) {
+		for (JavaClass candidate : classes) {
+			if (!some.test(candidate)) {
 				continue;
 			}
 			above.clear();
@@ -2140,42 +2187,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	private @Nullable Map<JavaClass, List<JavaClass>> classesUnder() {
 		if (this.classesUnderVersion != this.classes.version()) {
 			this.classesUnderVersion = this.classes.version();
-			this.classesUnder = classesUnderFound();
+			this.classesUnder = underEach(this.classes.all(), candidate -> !candidate.isInterface);
 		}
 		return this.classesUnder;
-	}
-
-	private @Nullable Map<JavaClass, List<JavaClass>> classesUnderFound() {
-		Map<JavaClass, List<JavaClass>> under = new HashMap<>();
-		Set<JavaClass> above = new LinkedHashSet<>();
-		Deque<JavaClass> pending = new ArrayDeque<>();
-		for (JavaClass candidate : this.classes.all()) {
-			if (candidate.isInterface) {
-				continue;
-			}
-			above.clear();
-			pending.push(candidate);
-			while (!pending.isEmpty()) {
-				JavaClass type = pending.pop();
-				if (!above.add(type)) {
-					continue;
-				}
-				if (type.absent != null) {
-					return null;
-				}
-				if (type.superclass != null) {
-					pending.push(type.superclass);
-				}
-				if (type.intrinsicSuperclass != null) {
-					pending.push(type.intrinsicSuperclass);
-				}
-				pending.addAll(type.interfaces);
-			}
-			for (JavaClass type : above) {
-				under.computeIfAbsent(type, key -> new ArrayList<>()).add(candidate);
-			}
-		}
-		return under;
 	}
 
 	/** Records a call; a method of the library's Java source is lowered because of it. */
@@ -4555,8 +4569,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass tested : this.interfaceTests) {
 			forms.add(interfaceTest(tested));
 		}
-		Map<String, LispVal> bodies = this.generated.contains(OBJECT_STRING) || this.generated.contains(OBJECT_EQUALS)
-				|| this.generated.contains(OBJECT_HASH) ? defunBodies() : Map.of();
+		Map<String, LispVal> bodies = !discarded() && (this.generated.contains(OBJECT_STRING)
+				|| this.generated.contains(OBJECT_EQUALS) || this.generated.contains(OBJECT_HASH)) ? defunBodies()
+						: Map.of();
 		if (this.generated.contains(OBJECT_STRING)) {
 			forms.add(objectFunction(OBJECT_STRING, "toString()", List.of(), deepestFirst,
 					runtimeCall("to-string", RECEIVER), bodies));
@@ -4715,7 +4730,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 		}
-		if (searchesClasses() && declaring.size() >= DISPATCH_SEARCH) {
+		if (!discarded() && searchesClasses() && declaring.size() >= DISPATCH_SEARCH) {
 			return list(cl("defun"), name, list(all),
 					objectSearch(clauses(declaring), calls, methods, bodies, otherwise));
 		}
@@ -5132,6 +5147,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		else if (!plain.isEmpty()) {
 			tests.add(call("functionp", RECEIVER));
 		}
+		if (discarded()) {
+			return NIL;
+		}
 		if (holdsArrays(declaration)) {
 			// every array is Cloneable and Serializable
 			tests.add(arrayValue(RECEIVER));
@@ -5456,7 +5474,13 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private List<Method> constructors(JavaClass declaration) {
 		bring(declaration.present(), "<init>");
-		return declaration.methods.stream().filter(Method::isConstructor).toList();
+		List<Method> found = new ArrayList<>();
+		for (Method method : declaration.methods) {
+			if (method.isConstructor()) {
+				found.add(method);
+			}
+		}
+		return found;
 	}
 
 	/**
@@ -14060,8 +14084,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		// holds, TEXT_TABLE or more, are made where first asked for
 		this.lambdasByTag = this.suspended && this.session == null && this.classesTagged
 				&& classed.stream().filter(target -> !this.classes.isIntersection(target)).count() >= LAMBDAS_TAGGED;
+		Map<JavaClass, List<JavaClass>> under = this.classes.classOfs.isEmpty() ? null
+				: underEach(deepestFirst, declaration -> !declaration.isAbstract);
 		for (JavaClass of : List.copyOf(this.classes.classOfs)) {
-			forms.addAll(classOfFunction(of, deepestFirst));
+			forms.addAll(classOfFunction(of, deepestFirst, under));
 		}
 		// a class object's test of an instance read off the classes above the value's,
 		// where they list their interfaces and the table finds a structure's class: the
@@ -14331,8 +14357,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (LispVal object : made.values()) {
 			objects.add(((LispSymbol) object).name());
 		}
+		boolean lazy = this.suspended && made.size() >= OBJECTS_LAZY;
+		// lazily made, each object has a place, tested or not
 		Set<String> tested = new HashSet<>();
-		for (LispVal form : forms.subList(first, forms.size())) {
+		for (LispVal form : lazy ? List.<LispVal>of() : forms.subList(first, forms.size())) {
 			if (placeable(form)) {
 				testedObjects(((LispCons) form).toList().get(3), objects, tested);
 			}
@@ -14345,7 +14373,6 @@ final class JavaLowering implements JavaEmitter.Context {
 				tested.addAll(members);
 			}
 		}
-		boolean lazy = this.suspended && made.size() >= OBJECTS_LAZY;
 		if (tested.isEmpty() && !lazy) {
 			return;
 		}
@@ -14389,11 +14416,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<Integer> tables = new ArrayList<>();
 		LispVal kind = list(slotAccessor(this.classes.library(CLASS), "kind"), RECEIVER);
 		for (LispVal form : forms.subList(first, forms.size())) {
-			Set<String> asked = new HashSet<>();
-			if (placeable(form)) {
-				testedObjects(((LispCons) form).toList().get(3), objects, asked);
-			}
-			if (asked.isEmpty()) {
+			if (!placeable(form) || !testsObject(((LispCons) form).toList().get(3), objects)) {
 				// no table over the class objects (an object's class-of asks a value)
 				rewritten.add(form);
 				continue;
@@ -15415,6 +15438,19 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 	}
 
+	/** Whether a form tests any of the objects ({@link #testedObjects}). */
+	private static boolean testsObject(LispVal form, Set<String> objects) {
+		if (form instanceof LispCons cons && testedObject(cons, objects) != null) {
+			return true;
+		}
+		for (LispVal rest = form; rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (testsObject(cell.car(), objects)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** The class object of a test {@code (eq %o X%class)}, or {@code null}. */
 	private static @Nullable LispVal testedObject(LispCons cons, Set<String> objects) {
 		if (cons.car().equals(EQ_OP) && cons.cdr() instanceof LispCons second && second.car().equals(RECEIVER)
@@ -16133,7 +16169,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private LispVal arrayOfFunction(Map<JavaType, LispVal> made) {
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
-		for (Map.Entry<JavaType, LispVal> object : made.entrySet()) {
+		// lazily made, an object has a place whether an arm tests it or not (placed)
+		boolean formless = discarded() && this.session == null && this.suspended && made.size() >= OBJECTS_LAZY;
+		for (Map.Entry<JavaType, LispVal> object : formless ? Map.<JavaType, LispVal>of().entrySet()
+				: made.entrySet()) {
 			if (object.getKey() != Primitive.VOID) {
 				arms.add(list(call("eq", RECEIVER, object.getValue()),
 						quote(arrayRecord(new ArrayType(object.getKey())))));
@@ -16218,8 +16257,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private LispVal classModifiersFunction(Map<JavaType, LispVal> made) {
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		// the classes another is directly under
+		Set<JavaClass> extended = new HashSet<>();
+		for (JavaClass candidate : this.classes.all()) {
+			if (candidate.superclass != null && candidate.superclass != candidate) {
+				extended.add(candidate.superclass);
+			}
+		}
 		for (Map.Entry<JavaType, LispVal> object : made.entrySet()) {
-			Integer modifiers = classModifiers(object.getKey());
+			Integer modifiers = classModifiers(object.getKey(), extended);
 			if (modifiers != null) {
 				arms.add(list(call("eq", RECEIVER, object.getValue()), integer(modifiers)));
 			}
@@ -16235,12 +16281,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		return list(cl("defun"), CLASS_MODIFIERS, list(RECEIVER), list(arms));
 	}
 
-	private @Nullable Integer classModifiers(JavaType type) {
+	private @Nullable Integer classModifiers(JavaType type, Set<JavaClass> extended) {
 		if (type instanceof Primitive) {
 			return 1041;
 		}
 		if (type instanceof ArrayType array) {
-			Integer element = classModifiers(this.types.erased(array.element()));
+			Integer element = classModifiers(this.types.erased(array.element()), extended);
 			return element == null ? null : 1040 | (element & 7);
 		}
 		if (!(type instanceof ClassType named)) {
@@ -16268,11 +16314,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (declaration.isEnum || declaration.isRecord) {
 			modifiers |= declaration.outer != null && !declaration.isLocal ? 8 : 0;
-			boolean extended = false;
-			for (JavaClass candidate : this.classes.all()) {
-				extended |= candidate != declaration && candidate.superclass == declaration;
-			}
-			if (!extended) {
+			if (!extended.contains(declaration)) {
 				modifiers |= 16;
 			}
 		}
@@ -16987,6 +17029,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispSymbol declared = new LispSymbol("%a1");
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		boolean lined = false;
+		// the class objects by their classes' names, as many as there were
+		Map<String, LispVal> byName = new HashMap<>();
+		int indexed = -1;
 		for (Map.Entry<JavaType, LispVal> object : List.copyOf(made.entrySet())) {
 			if (!(object.getKey() instanceof ClassType named)) {
 				continue;
@@ -17001,12 +17046,15 @@ final class JavaLowering implements JavaEmitter.Context {
 				// a class of the JDK's, as its table has them
 				for (String text : row.annotations) {
 					String name = text.substring(1, text.indexOf('('));
-					LispVal type = null;
-					for (Map.Entry<JavaType, LispVal> each : made.entrySet()) {
-						if (each.getKey() instanceof ClassType held && held.declaration().binaryName.equals(name)) {
-							type = each.getValue();
-						}
+					if (indexed != made.size()) {
+						indexed = made.size();
+						made.forEach((each, variable) -> {
+							if (each instanceof ClassType held) {
+								byName.put(held.declaration().binaryName, variable);
+							}
+						});
 					}
+					LispVal type = byName.get(name);
 					if (type != null) {
 						arms.add(list(call("and", call("eq", RECEIVER, object.getValue()), call("eq", asked, type)),
 								jdkAnnotation(text, new Making(Set.of(), made, new ArrayList<>(), new ArrayList<>()))));
@@ -18107,8 +18155,9 @@ final class JavaLowering implements JavaEmitter.Context {
 				List<Method> declared = constructors(declaration);
 				for (int at = 0; at < declared.size(); at++) {
 					JavaSyntax.Method written = declared.get(at).declaration;
-					List<LispVal> answers = written == null || !source.methods().contains(written) ? List.of()
-							: typeParameterAnnotations(declaration, written.typeParameters());
+					List<LispVal> answers = written == null || written.typeParameters().isEmpty()
+							|| !source.methods().contains(written) ? List.of()
+									: typeParameterAnnotations(declaration, written.typeParameters());
 					if (!answers.isEmpty()) {
 						places.add(list(integer(-1 - at), caseOf(index, answers)));
 					}
@@ -18117,8 +18166,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<Method> listed = declaredMethodList(declaration);
 			for (int at = 0; at < listed.size(); at++) {
 				JavaSyntax.Method written = listed.get(at) == null ? null : listed.get(at).declaration;
-				List<LispVal> answers = written == null || !source.methods().contains(written) ? List.of()
-						: typeParameterAnnotations(declaration, written.typeParameters());
+				List<LispVal> answers = written == null || written.typeParameters().isEmpty()
+						|| !source.methods().contains(written) ? List.of()
+								: typeParameterAnnotations(declaration, written.typeParameters());
 				if (!answers.isEmpty()) {
 					places.add(list(integer(at), caseOf(index, answers)));
 				}
@@ -21260,7 +21310,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * classes. A member of a class of the JDK is called by reflection only where its
 	 * implementation is among them ({@link #inProgram}).
 	 */
-	private Map<String, List<Method>> programMembers = Map.of();
+	private Map<String, Set<Method>> programMembers = Map.of();
 
 	/**
 	 * The class objects the texts of the JDK's members name, by their places in
@@ -21605,18 +21655,18 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/** What the compiled program holds, by name ({@link #programMembers}). */
-	private Map<String, List<Method>> programMembers() {
-		Map<String, List<Method>> held = new HashMap<>();
+	private Map<String, Set<Method>> programMembers() {
+		Map<String, Set<Method>> held = new HashMap<>();
 		for (Method method : this.classes.reached) {
-			held.computeIfAbsent(method.name, name -> new ArrayList<>()).add(method);
+			held.computeIfAbsent(method.name, name -> new HashSet<>()).add(method);
 		}
 		for (Method method : this.classes.intrinsicsCalled) {
-			held.computeIfAbsent(method.name, name -> new ArrayList<>()).add(method);
+			held.computeIfAbsent(method.name, name -> new HashSet<>()).add(method);
 		}
 		for (JavaClass declaration : this.classes.all()) {
 			if (programClass(declaration)) {
 				for (Method method : declaration.methods) {
-					held.computeIfAbsent(method.name, name -> new ArrayList<>()).add(method);
+					held.computeIfAbsent(method.name, name -> new HashSet<>()).add(method);
 				}
 			}
 		}
@@ -21646,7 +21696,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (ALWAYS_HELD.contains(method.owner.name + "." + method.signature())) {
 			return true;
 		}
-		boolean called = this.programMembers.getOrDefault(method.name, List.of()).contains(method);
+		boolean called = this.programMembers.getOrDefault(method.name, Set.of()).contains(method);
 		if (method.isStatic || method.isConstructor() || (method.emitter != null && !called)) {
 			return called;
 		}
@@ -22166,7 +22216,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			return true;
 		}
 		if (field.accessor != null) {
-			for (Method method : this.programMembers.getOrDefault(field.accessor.method(), List.of())) {
+			for (Method method : this.programMembers.getOrDefault(field.accessor.method(), Set.of())) {
 				if (method.owner.name.equals(field.accessor.className())) {
 					return true;
 				}
@@ -22437,23 +22487,45 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * {@code null} where the front end has no method of a name.
 	 */
 	private List<Method> declaredMethodList(JavaClass declaration) {
+		ListedMethods known = this.declaredMethodLists.get(declaration);
+		if (known != null && known.methods() == declaration.methods.size()) {
+			return known.listed();
+		}
+		List<Method> found = declaredMethodsFound(declaration);
+		if (!declaration.isEnum) {
+			// an enum's calls its values(), noted for what asks
+			this.declaredMethodLists.put(declaration, new ListedMethods(declaration.methods.size(), found));
+		}
+		return found;
+	}
+
+	/**
+	 * The methods {@link #declaredMethodList} lists of a class that had so many, to which
+	 * methods are only ever added: the tables over the class objects ask them of every
+	 * class several times a round.
+	 */
+	private record ListedMethods(int methods, List<Method> listed) {
+	}
+
+	private final Map<JavaClass, ListedMethods> declaredMethodLists = new IdentityHashMap<>();
+
+	private List<Method> declaredMethodsFound(JavaClass declaration) {
 		List<String> names = declaredMethods(raw(declaration));
 		List<Method> found = new ArrayList<>();
 		if (names == null) {
 			return found;
 		}
 		JavaSyntax.ClassDeclaration source = Objects.requireNonNull(declaration.declaration);
+		Map<JavaSyntax.Method, Method> byWritten = new IdentityHashMap<>();
+		for (Method candidate : declaration.methods) {
+			if (candidate.declaration != null) {
+				byWritten.put(candidate.declaration, candidate);
+			}
+		}
 		for (JavaSyntax.Method written : source.methods()) {
-			if (written.name().equals("<init>")) {
-				continue;
+			if (!written.name().equals("<init>")) {
+				found.add(byWritten.get(written));
 			}
-			Method own = null;
-			for (Method candidate : declaration.methods) {
-				if (candidate.declaration == written) {
-					own = candidate;
-				}
-			}
-			found.add(own);
 		}
 		for (int index = found.size(); index < names.size(); index++) {
 			String implicit = names.get(index);
@@ -23016,12 +23088,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * program can hold an instance of. A lambda has the class of its interface's lambdas
 	 * where they have one ({@link #classedLambdas}), else none.
 	 */
-	private List<LispVal> classOfFunction(JavaClass of, List<JavaClass> deepestFirst) {
+	private List<LispVal> classOfFunction(JavaClass of, List<JavaClass> deepestFirst,
+			@Nullable Map<JavaClass, List<JavaClass>> under) {
 		List<LispVal> arms = new ArrayList<>();
 		arms.add(cl("cond"));
 		boolean any = of == this.objectType.declaration();
-		for (JavaClass declaration : deepestFirst) {
-			if (!declaration.isAbstract && isMade(declaration) && (any || declaration.isSubclassOf(of))) {
+		for (JavaClass declaration : any || under == null ? deepestFirst : under.getOrDefault(of, List.of())) {
+			if (!declaration.isAbstract && isMade(declaration)
+					&& (any || under != null || declaration.isSubclassOf(of))) {
 				arms.add(list(list(JavaNames.predicate(declaration), RECEIVER), classValue(raw(declaration))));
 			}
 		}
@@ -23061,13 +23135,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			arms = new ArrayList<>(List.of(cl("cond"), list(list(INSTANCE_CLASS, RECEIVER))));
 		}
 		Set<LispSymbol> predicates = new HashSet<>();
-		List<JavaClass> intrinsics = new ArrayList<>(this.classes.all());
+		List<JavaClass> intrinsics = new ArrayList<>(heldIntrinsics());
 		// a StringBuffer is a StringBuilder's representation: the first of the two
 		intrinsics.sort(Comparator.comparing(candidate -> candidate.name.equals("java.lang.StringBuffer")));
 		for (JavaClass candidate : intrinsics) {
-			LispSymbol predicate = candidate.intrinsic && candidate.held && !candidate.isInterface
-					&& !candidate.isAbstract && (any || candidate.isSubclassOf(of))
-							? JavaIntrinsics.predicate(candidate) : null;
+			LispSymbol predicate = !candidate.isAbstract && (any || candidate.isSubclassOf(of))
+					? JavaIntrinsics.predicate(candidate) : null;
 			if (predicate != null && predicates.add(predicate)) {
 				arms.add(list(list(predicate, RECEIVER), classValue(raw(candidate))));
 			}
