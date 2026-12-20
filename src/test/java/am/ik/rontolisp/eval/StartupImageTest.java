@@ -1058,6 +1058,26 @@ class StartupImageTest {
 		importing.add(0, HOST_STORE);
 		StartupImage.Outcome outcome = StartupImage.apply(importing, program.features());
 		assertThat(outcome.declined()).isNull();
+		// the fine walk and the walk without its facts side by side decide what they
+		// decide one after the other
+		System.setProperty("rontolisp.startup-image.fold.sequential", "true");
+		try {
+			StartupImage.Outcome oneByOne = StartupImage.apply(importing, program.features());
+			assertThat(oneByOne.declined()).isNull();
+			assertThat(oneByOne.program().stream().map(LispVal::print).toList())
+				.isEqualTo(outcome.program().stream().map(LispVal::print).toList());
+		}
+		finally {
+			System.clearProperty("rontolisp.startup-image.fold.sequential");
+		}
+		// whatever thread the scheduler runs which walk on, the side-by-side walks leave
+		// the same program each time
+		for (int i = 0; i < 8; i++) {
+			StartupImage.Outcome again = StartupImage.apply(importing, program.features());
+			assertThat(again.declined()).isNull();
+			assertThat(again.program().stream().map(LispVal::print).toList())
+				.isEqualTo(outcome.program().stream().map(LispVal::print).toList());
+		}
 		List<String> forms = outcome.program().stream().map(LispVal::print).toList();
 		assertThat(forms).contains(HOST_STORE.print());
 		// the flag the start-up set decides the handler's test: its other arm is a trap,
