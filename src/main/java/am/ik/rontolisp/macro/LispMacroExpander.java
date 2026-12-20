@@ -33345,26 +33345,34 @@ public final class LispMacroExpander {
 		// ensure-method ...): its runtime is prepended, with the run-time-classes one it
 		// dispatches through, and every dispatcher generated below consults its generic's
 		// run-time methods.
-		boolean gfProtocol = usesGenericFunctionProtocol(program);
-		boolean asksApplicableMethods = program.stream()
-			.anyMatch(f -> usesAnySymbol(f, java.util.Set.of(LispNames.COMPUTE_APPLICABLE_METHODS,
-					"COMMON-LISP:" + LispNames.COMPUTE_APPLICABLE_METHODS)));
+		// The pure scans of this preamble are read-only over the same program; where the
+		// threads pay (a program of some size), they run together and the earliest
+		// failure is rethrown. A prepended form changes the program the later scans see,
+		// so from the first prepend on each scan runs again, in order.
+		Scans scans = Scans.of(program);
+		boolean modified = false;
+		boolean gfProtocol = scans.gfProtocol;
+		boolean asksApplicableMethods = scans.asksApplicableMethods;
 		if (gfProtocol) {
 			closRegistry.enableGfProtocol();
 			List<LispVal> withGf = new java.util.ArrayList<>(GenericFunctions.forms());
 			withGf.add(classKeyRanksForm());
 			withGf.addAll(program);
 			program = withGf;
+			modified = true;
 		}
-		boolean slotProtocol = program.stream().anyMatch(LispMacroExpander::namesSlotProtocolGeneric);
-		boolean metaclassProtocol = slotProtocol || usesMetaclassProtocol(program);
-		if (metaclassProtocol || namesMopBaseSuperclass(program)) {
+		boolean slotProtocol = modified ? program.stream().anyMatch(LispMacroExpander::namesSlotProtocolGeneric)
+				: scans.slotProtocol;
+		boolean metaclassProtocol = slotProtocol
+				|| (modified ? usesMetaclassProtocol(program) : scans.metaclassProtocol);
+		if (metaclassProtocol || (modified ? namesMopBaseSuperclass(program) : scans.namesMopBaseSuperclass)) {
 			closRegistry.ensureMopClassesSeeded();
 		}
 		if (metaclassProtocol) {
 			List<LispVal> withProtocol = new java.util.ArrayList<>(MopProtocol.forms());
 			withProtocol.addAll(program);
 			program = withProtocol;
+			modified = true;
 			// The chain-fill construction of metaobject instances (expandMakeInstance,
 			// mopMakeInstanceDefuns) is valid exactly when the protocol's
 			// shared-initialize fill primaries are part of the program.
@@ -33374,7 +33382,7 @@ public final class LispMacroExpander {
 			// make its instances: its runtime is prepended like the protocol's, and
 			// the dispatchers, class-of, subtypep and allocate-instance generated below
 			// learn its instances.
-			if (needsAllocateInstanceRuntime(program)) {
+			if (modified ? needsAllocateInstanceRuntime(program) : scans.allocateInstanceRuntime) {
 				List<LispVal> withDynamic = new java.util.ArrayList<>(DynamicClasses.forms());
 				withDynamic.addAll(program);
 				program = withDynamic;
@@ -33405,27 +33413,29 @@ public final class LispMacroExpander {
 		// expands -- including on the fast path below, whose forms still get their
 		// bodies compiled. Keyed on the defun package so only closer-mop programs pay
 		// the three extra registry classes in their runtime dispatch tables.
-		if (definesCloserMopFunction(program)) {
+		if (modified ? definesCloserMopFunction(program) : scans.definesCloserMopFunction) {
 			closRegistry.ensureMopClassesSeeded();
 		}
 		// java:java-exception is registered where a host call can be made (the
 		// interpreter with its java: functions, the JVM backend for a program naming a
 		// java: operator) and wherever the program names the class or its reader, before
 		// any type test over it expands.
-		if (program.stream().anyMatch(f -> usesAnySymbol(f, JAVA_EXCEPTION_NAMES))) {
+		if (modified ? program.stream().anyMatch(f -> usesAnySymbol(f, JAVA_EXCEPTION_NAMES)) : scans.javaException) {
 			closRegistry.ensureJavaExceptionSeeded();
 		}
 		// The closed-stream error where a stream value can exist.
-		if (mayCreateStreamValues(program)) {
+		if (modified ? mayCreateStreamValues(program) : scans.mayCreateStreamValues) {
 			closRegistry.ensureClosedStreamErrorSeeded();
 		}
 		// rontolisp:interactive-interrupt likewise, only where the program names it.
-		if (program.stream().anyMatch(f -> usesAnySymbol(f, INTERACTIVE_INTERRUPT_NAMES))) {
+		if (modified ? program.stream().anyMatch(f -> usesAnySymbol(f, INTERACTIVE_INTERRUPT_NAMES))
+				: scans.interactiveInterrupt) {
 			closRegistry.ensureInteractiveInterruptSeeded();
 		}
 		// The funcallable MOP classes likewise, wherever the program names one (a
 		// funcallable-standard-class :metaclass, a superclass, a type test).
-		if (program.stream().anyMatch(f -> usesAnySymbol(f, FUNCALLABLE_CLASS_SPELLINGS))) {
+		if (modified ? program.stream().anyMatch(f -> usesAnySymbol(f, FUNCALLABLE_CLASS_SPELLINGS))
+				: scans.funcallableClasses) {
 			closRegistry.ensureFuncallableClassesSeeded();
 		}
 		// And the method metaobject classes, family by family, so a find-class of one
@@ -33438,24 +33448,27 @@ public final class LispMacroExpander {
 		// the emitted %obj-new tags, the typep tables and every dispatch answer see one
 		// consistent registry. The public find-class defun is separately gated so a
 		// program defining its own find-class keeps it without losing class-of.
-		boolean findClassDefun = needsFindClassRuntime(program);
+		boolean findClassDefun = modified ? needsFindClassRuntime(program) : scans.findClassRuntime;
 		// The %class-direct-subclasses runtime (the shim's class-direct-subclasses)
 		// resolves its answers through %find-class, so it forces the metaobject runtime
 		// with it.
-		boolean classDirectSubclasses = needsClassDirectSubclassesRuntime(program);
+		boolean classDirectSubclasses = modified ? needsClassDirectSubclassesRuntime(program)
+				: scans.classDirectSubclassesRuntime;
 		// slot-unbound / slot-missing are called with the object's class, so a program
 		// naming either needs class-of as well.
 		// A run-time (setf (find-class ...)) (contextl's layer-makunbound): the public
 		// find-class consults its overrides, and every defclass ends one.
-		boolean runtimeSetfFindClass = usesRuntimeSetfFindClass(program);
+		boolean runtimeSetfFindClass = modified ? usesRuntimeSetfFindClass(program) : scans.runtimeSetfFindClass;
 		// A class defined below the top level is no class the public find-class answers
 		// until a definition of it has run: its names start out as forgotten overrides,
 		// which each of its definitions ends where it runs.
 		java.util.Set<String> pendingClasses = findClassDefun ? nestedClasses.classNames() : java.util.Set.of();
 		boolean findClassOverrides = runtimeSetfFindClass || !pendingClasses.isEmpty();
-		boolean metaobjectRuntime = findClassDefun || referencesClassOf(program) || classDirectSubclasses
-				|| findClassOverrides || program.stream()
-					.anyMatch(f -> usesSymbol(f, LispNames.SLOT_UNBOUND) || usesSymbol(f, LispNames.SLOT_MISSING));
+		boolean metaobjectRuntime = findClassDefun || (modified ? referencesClassOf(program) : scans.referencesClassOf)
+				|| classDirectSubclasses || findClassOverrides
+				|| (modified ? program.stream()
+					.anyMatch(f -> usesSymbol(f, LispNames.SLOT_UNBOUND) || usesSymbol(f, LispNames.SLOT_MISSING))
+						: scans.slotMissing);
 		if (metaobjectRuntime) {
 			closRegistry.ensureMopClassesSeeded();
 		}
@@ -33463,44 +33476,48 @@ public final class LispMacroExpander {
 		// construction runtime injected below. It needs no MOP seeding of its own: a
 		// metaobject argument only ever comes from find-class/class-of, whose own
 		// references already seed above.
-		boolean allocateInstanceRuntime = needsAllocateInstanceRuntime(program);
+		boolean allocateInstanceRuntime = modified ? needsAllocateInstanceRuntime(program)
+				: scans.allocateInstanceRuntime;
 		// A compile reference compiles to the generated runtime defun injected below
 		// (no-op for the definition-time method construction a splice already carried
 		// out, an eval of everything else -- see CompileRuntime).
-		boolean compileRuntime = needsCompileRuntime(program);
+		boolean compileRuntime = modified ? needsCompileRuntime(program) : scans.compileRuntime;
 		// #'make-instance taken as a VALUE (the (apply #'make-instance class args)
 		// idiom of postmodern's make-dao): the backends inject a wrapper forwarding to
 		// %mop-make-instance, so the runtime defun must be emitted with its dispatch
 		// arms widened to every registered class. A literal (make-instance 'name ...)
 		// call keeps the static expansion and never flips this.
-		boolean makeInstanceFunction = program.stream().anyMatch(LispMacroExpander::referencesMakeInstanceValue);
+		boolean makeInstanceFunction = modified
+				? program.stream().anyMatch(LispMacroExpander::referencesMakeInstanceValue)
+				: scans.makeInstanceFunction;
 		// A %class-slot-defs call site lowers to the shared runtime defun during the
 		// backend passes; the defun and its table are injected below once the registry
 		// is complete.
-		boolean classSlotDefsRuntime = needsClassSlotDefsRuntime(program);
+		boolean classSlotDefsRuntime = modified ? needsClassSlotDefsRuntime(program) : scans.classSlotDefsRuntime;
 		// Every change-class target, recorded BEFORE the walk so the capacity reservation
 		// below can widen its ancestors the moment the whole registry is known.
 		registerChangeClassTargets(program, closRegistry);
 		// A change-class with a COMPUTED class argument: any registered class can be
 		// the runtime target, so the shared dispatch is generated after the walk and
 		// every class joins the capacity reservation.
-		boolean changeClassRuntime = needsChangeClassRuntime(program);
+		boolean changeClassRuntime = modified ? needsChangeClassRuntime(program) : scans.changeClassRuntime;
 		// #'make-condition: its wrapper forwards to the runtime-type construction
 		// dispatch, generated after the walk over every registered condition class.
-		RuntimeSignalSites signalSites = runtimeSignalSites(program);
+		RuntimeSignalSites signalSites = modified ? runtimeSignalSites(program) : scans.signalSites;
 		boolean makeConditionRuntime = signalSites.operators().contains(LispNames.MAKE_CONDITION);
-		boolean runtimeSubtypep = needsRuntimeSubtypep(program);
+		boolean runtimeSubtypep = modified ? needsRuntimeSubtypep(program) : scans.runtimeSubtypep;
 		// The valid-p twin: emitted only by the multiple-value lowering of a subtypep
 		// producer, so it joins the dispatch above exactly when a computed specifier and
 		// a multiple-value operator can meet.
-		boolean runtimeSubtypepValid = needsRuntimeSubtypepValid(program);
-		boolean runtimeTypep = needsRuntimeTypep(program);
+		boolean runtimeSubtypepValid = modified ? needsRuntimeSubtypepValid(program) : scans.runtimeSubtypepValid;
+		boolean runtimeTypep = modified ? needsRuntimeTypep(program) : scans.runtimeTypep;
 		// A make-array whose :element-type is a runtime designator: the arms that
 		// dispatch it compare against the seven built-in spellings, so a deftype alias
 		// held in a VARIABLE needs the shared %make-array-et-alias resolver injected
 		// below. The surface fact is read HERE, on the source program, because the
 		// lowering that consumes it runs inside the expression compilers.
-		boolean runtimeElementTypeAlias = callsMakeArrayWithAnyRuntimeElementType(program);
+		boolean runtimeElementTypeAlias = modified ? callsMakeArrayWithAnyRuntimeElementType(program)
+				: scans.runtimeElementTypeAlias;
 		// The operators whose computed datum goes through a run-time dispatch. A wasm-GC
 		// error outside exception-handling mode stays out of it: it traps whatever the
 		// datum is, and its pre-scan (runtimeErrorDispatchReports) has already said no
@@ -33512,20 +33529,20 @@ public final class LispMacroExpander {
 		}
 		closRegistry.setRuntimeSignalOperators(runtimeSignals);
 		runtimeSignals.remove(LispNames.MAKE_CONDITION);
-		boolean restartMode = usesRestartSystem(program);
+		boolean restartMode = modified ? usesRestartSystem(program) : scans.restartMode;
 		// The signal-point clause match (CLHS 9.1.4.1): on when the program both
 		// signals and establishes a handler-case, so %signal-cond can decline a
 		// handler-case whose clauses do not match instead of aborting. Injects the
 		// %hc-match-p defun (and, outside restart mode, the %handler-clusters%
 		// defvar) below.
-		boolean signalClauseMatch = needsSignalClauseMatch(program);
+		boolean signalClauseMatch = modified ? needsSignalClauseMatch(program) : scans.signalClauseMatch;
 		// The condition-report gate, answered TWICE: here on the source program (a
 		// program whose only condition is the simple-error a handler-case synthesizes
 		// has no definition to splice and would take the fast path below), and again on
 		// the expanded program, where a define-condition has become a %obj-new
 		// constructor.
 		recordConditionRouting(program, closRegistry, signalMessages, dynamic, restartMode);
-		boolean symbolFunctionWrite = usesSymbolFunctionWrite(program);
+		boolean symbolFunctionWrite = modified ? usesSymbolFunctionWrite(program) : scans.symbolFunctionWrite;
 		// A standard generic NAMED but not specialized (print-object, the
 		// instance-initialization trio, make-load-form): CL supplies its standard
 		// methods, so a program that only CALLS one (or takes #'print-object) still
@@ -33533,15 +33550,18 @@ public final class LispMacroExpander {
 		// that with no CLOS definition in it at all, which is exactly what the fast path
 		// below is for.
 		java.util.Set<String> systemGenerics = java.util.Set.copyOf(CALLABLE_SYSTEM_GENERICS);
-		boolean namesSystemGeneric = program.stream().anyMatch(f -> usesAnySymbol(f, systemGenerics));
+		boolean namesSystemGeneric = modified ? program.stream().anyMatch(f -> usesAnySymbol(f, systemGenerics))
+				: scans.namesSystemGeneric;
 		if (!runtimeSubtypep && !runtimeTypep && runtimeSignals.isEmpty() && !makeConditionRuntime && !restartMode
 				&& !signalClauseMatch && !namesSystemGeneric && !metaobjectRuntime && !allocateInstanceRuntime
 				&& !compileRuntime && !makeInstanceFunction && !classSlotDefsRuntime && !symbolFunctionWrite
-				&& !changeClassRuntime && !readsSlots(program) && !closRegistry.routesConditionReports()
-				&& program.stream()
-					.noneMatch(f -> isDefstructForm(f) || structDefinitionPayload(f) != null || isClosDefinitionForm(f)
+				&& !changeClassRuntime && !(modified ? readsSlots(program) : scans.readsSlots)
+				&& !closRegistry.routesConditionReports()
+				&& !(modified ? program.stream()
+					.anyMatch(f -> isDefstructForm(f) || structDefinitionPayload(f) != null || isClosDefinitionForm(f)
 							|| isSetfFunctionDefun(f) || holdsNestedMethodDefinition(f)
-							|| isNamedForm(f, LispNames.DEFTYPE) || deftypeInstanceDeclamation(f) != null)) {
+							|| isNamedForm(f, LispNames.DEFTYPE) || deftypeInstanceDeclamation(f) != null)
+						: scans.spliceableDefinition)) {
 			// No definitions to splice, so the registry stays as seeded: a #S(...)
 			// literal
 			// here can only name an unregistered structure type and the fold says so. It
@@ -34168,6 +34188,239 @@ public final class LispMacroExpander {
 		// time, which is after this pass, so widening here reaches every allocation site.
 		closRegistry.applyChangeClassCapacities();
 		return out;
+	}
+
+	/**
+	 * The pure scans {@link #expandTopLevelDefinitions} answers on a program before it
+	 * prepends any form: each reads the program alone, so they run together where the
+	 * threads pay and in the same order whatever thread they ran on
+	 * ({@link #parallelScans}).
+	 */
+	private static final class Scans {
+
+		/** Programs below this many top-level forms run the scans on one thread. */
+		private static final int PARALLEL_FORMS = 512;
+
+		final boolean gfProtocol;
+
+		final boolean asksApplicableMethods;
+
+		final boolean slotProtocol;
+
+		final boolean metaclassProtocol;
+
+		final boolean namesMopBaseSuperclass;
+
+		final boolean definesCloserMopFunction;
+
+		final boolean javaException;
+
+		final boolean mayCreateStreamValues;
+
+		final boolean interactiveInterrupt;
+
+		final boolean funcallableClasses;
+
+		final boolean findClassRuntime;
+
+		final boolean classDirectSubclassesRuntime;
+
+		final boolean runtimeSetfFindClass;
+
+		final boolean referencesClassOf;
+
+		final boolean slotMissing;
+
+		final boolean allocateInstanceRuntime;
+
+		final boolean compileRuntime;
+
+		final boolean makeInstanceFunction;
+
+		final boolean classSlotDefsRuntime;
+
+		final boolean changeClassRuntime;
+
+		final RuntimeSignalSites signalSites;
+
+		final boolean runtimeSubtypep;
+
+		final boolean runtimeSubtypepValid;
+
+		final boolean runtimeTypep;
+
+		final boolean runtimeElementTypeAlias;
+
+		final boolean restartMode;
+
+		final boolean signalClauseMatch;
+
+		final boolean symbolFunctionWrite;
+
+		final boolean namesSystemGeneric;
+
+		final boolean readsSlots;
+
+		final boolean spliceableDefinition;
+
+		private Scans(Object[] r) {
+			this.gfProtocol = (Boolean) r[0];
+			this.asksApplicableMethods = (Boolean) r[1];
+			this.slotProtocol = (Boolean) r[2];
+			this.metaclassProtocol = (Boolean) r[3];
+			this.namesMopBaseSuperclass = (Boolean) r[4];
+			this.definesCloserMopFunction = (Boolean) r[5];
+			this.javaException = (Boolean) r[6];
+			this.mayCreateStreamValues = (Boolean) r[7];
+			this.interactiveInterrupt = (Boolean) r[8];
+			this.funcallableClasses = (Boolean) r[9];
+			this.findClassRuntime = (Boolean) r[10];
+			this.classDirectSubclassesRuntime = (Boolean) r[11];
+			this.runtimeSetfFindClass = (Boolean) r[12];
+			this.referencesClassOf = (Boolean) r[13];
+			this.slotMissing = (Boolean) r[14];
+			this.allocateInstanceRuntime = (Boolean) r[15];
+			this.compileRuntime = (Boolean) r[16];
+			this.makeInstanceFunction = (Boolean) r[17];
+			this.classSlotDefsRuntime = (Boolean) r[18];
+			this.changeClassRuntime = (Boolean) r[19];
+			this.signalSites = (RuntimeSignalSites) r[20];
+			this.runtimeSubtypep = (Boolean) r[21];
+			this.runtimeSubtypepValid = (Boolean) r[22];
+			this.runtimeTypep = (Boolean) r[23];
+			this.runtimeElementTypeAlias = (Boolean) r[24];
+			this.restartMode = (Boolean) r[25];
+			this.signalClauseMatch = (Boolean) r[26];
+			this.symbolFunctionWrite = (Boolean) r[27];
+			this.namesSystemGeneric = (Boolean) r[28];
+			this.readsSlots = (Boolean) r[29];
+			this.spliceableDefinition = (Boolean) r[30];
+		}
+
+		static Scans of(List<LispVal> program) {
+			java.util.Set<String> applicable = java.util.Set.of(LispNames.COMPUTE_APPLICABLE_METHODS,
+					"COMMON-LISP:" + LispNames.COMPUTE_APPLICABLE_METHODS);
+			java.util.Set<String> systemGenerics = java.util.Set.copyOf(CALLABLE_SYSTEM_GENERICS);
+			return new Scans(parallelScans(program.size(), new java.util.function.Supplier<?>[] {
+					() -> usesGenericFunctionProtocol(program),
+					() -> program.stream().anyMatch(f -> usesAnySymbol(f, applicable)),
+					() -> program.stream().anyMatch(LispMacroExpander::namesSlotProtocolGeneric),
+					() -> usesMetaclassProtocol(program), () -> namesMopBaseSuperclass(program),
+					() -> definesCloserMopFunction(program),
+					() -> program.stream().anyMatch(f -> usesAnySymbol(f, JAVA_EXCEPTION_NAMES)),
+					() -> mayCreateStreamValues(program),
+					() -> program.stream().anyMatch(f -> usesAnySymbol(f, INTERACTIVE_INTERRUPT_NAMES)),
+					() -> program.stream().anyMatch(f -> usesAnySymbol(f, FUNCALLABLE_CLASS_SPELLINGS)),
+					() -> needsFindClassRuntime(program), () -> needsClassDirectSubclassesRuntime(program),
+					() -> usesRuntimeSetfFindClass(program), () -> referencesClassOf(program),
+					() -> program.stream()
+						.anyMatch(f -> usesSymbol(f, LispNames.SLOT_UNBOUND) || usesSymbol(f, LispNames.SLOT_MISSING)),
+					() -> needsAllocateInstanceRuntime(program), () -> needsCompileRuntime(program),
+					() -> program.stream().anyMatch(LispMacroExpander::referencesMakeInstanceValue),
+					() -> needsClassSlotDefsRuntime(program), () -> needsChangeClassRuntime(program),
+					() -> runtimeSignalSites(program), () -> needsRuntimeSubtypep(program),
+					() -> needsRuntimeSubtypepValid(program), () -> needsRuntimeTypep(program),
+					() -> callsMakeArrayWithAnyRuntimeElementType(program), () -> usesRestartSystem(program),
+					() -> needsSignalClauseMatch(program), () -> usesSymbolFunctionWrite(program),
+					() -> program.stream().anyMatch(f -> usesAnySymbol(f, systemGenerics)), () -> readsSlots(program),
+					() -> program.stream()
+						.anyMatch(f -> isDefstructForm(f) || structDefinitionPayload(f) != null
+								|| isClosDefinitionForm(f) || isSetfFunctionDefun(f) || holdsNestedMethodDefinition(f)
+								|| isNamedForm(f, LispNames.DEFTYPE) || deftypeInstanceDeclamation(f) != null) }));
+		}
+
+	}
+
+	/**
+	 * Runs the scan tasks together on the calling thread and up to {@link #SCAN_THREADS}
+	 * threads where the program is large enough for the threads to pay: each task writes
+	 * only its own ordinal's slot, the results are taken in ordinal order and the
+	 * earliest ordinal's failure is rethrown. Where threads cannot be made, the calling
+	 * thread runs the rest itself.
+	 */
+	private static Object[] parallelScans(int size, java.util.function.Supplier<?>[] tasks) {
+		Object[] results = new Object[tasks.length];
+		int threads = Math.min(SCAN_THREADS, Runtime.getRuntime().availableProcessors());
+		if (tasks.length < 2 || threads <= 1 || size < Scans.PARALLEL_FORMS) {
+			for (int i = 0; i < tasks.length; i++) {
+				try {
+					results[i] = tasks[i].get();
+				}
+				catch (Throwable ex) {
+					if (ex instanceof Error error) {
+						throw error;
+					}
+					if (ex instanceof RuntimeException runtime) {
+						throw runtime;
+					}
+					throw new IllegalStateException(ex);
+				}
+			}
+			return results;
+		}
+		Throwable[] thrown = new Throwable[tasks.length];
+		java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
+		Thread[] workers = new Thread[threads - 1];
+		int started = 0;
+		try {
+			for (int k = 0; k < workers.length; k++) {
+				workers[k] = new Thread(null, () -> runScans(tasks, results, thrown, next), "rontolisp-scan-" + k,
+						SCAN_STACK_BYTES);
+				workers[k].start();
+				started++;
+			}
+		}
+		catch (Throwable ex) {
+			// no threads here: the rest runs on this thread, the started ones finish
+		}
+		runScans(tasks, results, thrown, next);
+		boolean interrupted = false;
+		for (int k = 0; k < started; k++) {
+			while (true) {
+				try {
+					workers[k].join();
+					break;
+				}
+				catch (InterruptedException ex) {
+					interrupted = true;
+				}
+			}
+		}
+		if (interrupted) {
+			Thread.currentThread().interrupt();
+		}
+		for (Throwable ex : thrown) {
+			if (ex instanceof Error error) {
+				throw error;
+			}
+			if (ex instanceof RuntimeException runtime) {
+				throw runtime;
+			}
+			if (ex != null) {
+				throw new IllegalStateException(ex);
+			}
+		}
+		return results;
+	}
+
+	private static final int SCAN_THREADS = 8;
+
+	private static final long SCAN_STACK_BYTES = 16L << 20;
+
+	private static void runScans(java.util.function.Supplier<?>[] tasks, Object[] results, Throwable[] thrown,
+			java.util.concurrent.atomic.AtomicInteger next) {
+		while (true) {
+			int i = next.getAndIncrement();
+			if (i >= tasks.length) {
+				return;
+			}
+			try {
+				results[i] = tasks[i].get();
+			}
+			catch (Throwable ex) {
+				thrown[i] = ex;
+			}
+		}
 	}
 
 	/**

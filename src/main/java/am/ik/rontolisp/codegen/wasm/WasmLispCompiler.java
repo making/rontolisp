@@ -3945,14 +3945,38 @@ public final class WasmLispCompiler implements LispCompiler {
 		else {
 			program = am.ik.rontolisp.macro.LispAsync.lowerProgram(program);
 		}
+		// Splice top-level defstructs/defclasses/defgenerics/defmethods into their
+		// generated defuns before lambda-list desugaring (the generated constructors
+		// use &key) so Pass 1 collects them as ordinary functions; the registries make
+		// accessors setf-able places and resolve make-instance/slot-value/dispatch.
+		Map<String, Integer> structAccessors = new HashMap<>();
+		ClosRegistry closRegistry = new ClosRegistry();
+		// The pure scans of the program between the lowering above and the first rewrite
+		// below read it alone: they run together where the threads pay
+		// (ParallelScans), in the same order whatever thread ran which.
+		final List<LispVal> scannedProgram = program;
+		Object[] scanned = am.ik.rontolisp.compiler.ParallelScans.run(scannedProgram.size(),
+				() -> programUsesSymbol(scannedProgram, LispNames.STREAM_NEW_INTERNAL_QUALIFIED),
+				() -> programUsesSymbol(scannedProgram, LispNames.FUTURE_DEFERRED_QUALIFIED),
+				() -> programUsesSymbol(scannedProgram, LispNames.ASYNC_RUN_QUALIFIED),
+				() -> LispMacroExpander.usesRestartSystem(scannedProgram),
+				() -> LispMacroExpander.needsSignalClauseMatch(scannedProgram),
+				() -> LispMacroExpander.establishesLandingPad(scannedProgram),
+				() -> LispMacroExpander.runtimeErrorDispatchReports(scannedProgram, closRegistry),
+				() -> programUsesEhForm(scannedProgram), () -> programUsesSymbol(scannedProgram, LispNames.CATCH),
+				() -> programUsesSymbol(scannedProgram, LispNames.THROW),
+				() -> WasmUncaughtLocations.readsAnyFile(scannedProgram),
+				() -> RuntimeNameProducers.anyNameResolvable(scannedProgram),
+				() -> LispMacroExpander.mayHoldConditions(scannedProgram, closRegistry),
+				() -> RedefinedDefuns.names(scannedProgram));
 		// Whether the degenerate tier's first-class stream value can exist: the program
 		// names %stream-new, its one producer. Outside asyncMode only -- a --component
 		// async program builds TYPE_WASI_STREAMs from the same primitive instead.
-		this.usesP1Streams = !this.asyncMode && programUsesSymbol(program, LispNames.STREAM_NEW_INTERNAL_QUALIFIED);
+		this.usesP1Streams = !this.asyncMode && (Boolean) scanned[0];
 		// Whether a DEFERRED degenerate future can exist: the program names
 		// %future-deferred, its one producer (a --native fetch). Only then does the
 		// await runtime carry the arm that runs its thunk.
-		boolean namesDeferred = programUsesSymbol(program, LispNames.FUTURE_DEFERRED_QUALIFIED);
+		boolean namesDeferred = (Boolean) scanned[1];
 		this.usesDeferredFutures = !this.asyncMode && namesDeferred;
 		// The same primitive where the state machines run: the poll carries the arm.
 		this.usesAsyncDeferredFutures = this.asyncMode && namesDeferred;
@@ -3963,30 +3987,24 @@ public final class WasmLispCompiler implements LispCompiler {
 		// above answers. The export wrappers read it to decide whether a returned
 		// future must be resolved at the boundary; a module with no producer cannot
 		// meet one and gains no instruction.
-		boolean p1Futures = !this.asyncMode && (programUsesSymbol(program, LispNames.ASYNC_RUN_QUALIFIED)
-				|| !suspendingImports.isEmpty() || this.usesP1Streams || this.usesDeferredFutures);
-		// Splice top-level defstructs/defclasses/defgenerics/defmethods into their
-		// generated defuns before lambda-list desugaring (the generated constructors
-		// use &key) so Pass 1 collects them as ordinary functions; the registries make
-		// accessors setf-able places and resolve make-instance/slot-value/dispatch.
-		Map<String, Integer> structAccessors = new HashMap<>();
-		ClosRegistry closRegistry = new ClosRegistry();
+		boolean p1Futures = !this.asyncMode && ((Boolean) scanned[2] || !suspendingImports.isEmpty()
+				|| this.usesP1Streams || this.usesDeferredFutures);
 		// Whether the program uses the restart system (handler-bind / restart-case /
 		// invoke-restart & friends). Decided on the SURFACE program -- the expansions
 		// happen lazily during Pass 2, so the pre-scans below (block-exit tag, EH
 		// mode, instance gate) cannot see their catch/throw/%obj-new products.
 		// Computed before expandTopLevelDefinitions, which runs the same scan to
 		// inject the restart-runtime defuns.
-		boolean restartMode = LispMacroExpander.usesRestartSystem(program);
+		boolean restartMode = (Boolean) scanned[3];
 		// Whether signal needs the clause-type match at the signal point (the program
 		// both signals and establishes a handler-case). Decided on the SURFACE program
 		// like restartMode; expandTopLevelDefinitions runs the same scan to inject the
 		// %hc-match-p defun and the cluster-stack defvar.
-		boolean signalClauseMatch = LispMacroExpander.needsSignalClauseMatch(program);
+		boolean signalClauseMatch = (Boolean) scanned[4];
 		// Whether a handler landing pad exists -- the gate for a %program-error signal
 		// carrying its program-error INSTANCE (LispMacroExpander.lowerProgramError) and
 		// for baking that layout (usedLayoutTags); a pad forces the instance gate on.
-		boolean hasLandingPad = LispMacroExpander.establishesLandingPad(program);
+		boolean hasLandingPad = (Boolean) scanned[5];
 		// Whether the entry function's landing pad will READ the condition that escapes
 		// it (WasmUncaughtReportCompiler) -- which is exactly EH mode, decided below on
 		// the post-expansion program but needed here, because the report-routing gate is
@@ -4001,10 +4019,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// trigger only the expansion produces -- is caught where ehMode is decided: the
 		// attempt is abandoned and the next one runs with reportsUncaughtUnforeseen, so
 		// every EH-mode module carries every signal's message.
-		boolean runtimeDispatchReports = LispMacroExpander.runtimeErrorDispatchReports(program, closRegistry);
-		boolean ehFormReport = reportsUncaughtUnforeseen || programUsesEhForm(program) || this.asyncMode || restartMode
-				|| programUsesSymbol(program, LispNames.CATCH) || programUsesSymbol(program, LispNames.THROW)
-				|| runtimeDispatchReports;
+		boolean runtimeDispatchReports = (Boolean) scanned[6];
+		boolean ehFormReport = reportsUncaughtUnforeseen || (Boolean) scanned[7] || this.asyncMode || restartMode
+				|| (Boolean) scanned[8] || (Boolean) scanned[9] || runtimeDispatchReports;
 		// --report-locations gives the report to a program with none of those, too: EH
 		// mode for the throw path and the landing pad, with nothing else in the module
 		// able to catch (SignalMessages.ENTRY_REPORT). Only where a form was read from a
@@ -4013,14 +4030,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		// standard error is a discarding sink (no --host-output): the report would cost
 		// EH mode and print nowhere.
 		boolean outputSink = this.noWasi && !this.hostOutput;
-		boolean entryReportOnly = !ehFormReport && this.reportLocations != null && !outputSink
-				&& WasmUncaughtLocations.readsAnyFile(program);
+		boolean entryReportOnly = !ehFormReport && this.reportLocations != null && !outputSink && (Boolean) scanned[10];
 		// Standard error a sink, so the entry pad reads nothing there. Where no program
 		// code can hold a condition either, no report is read at all: each throw carries
 		// its class, and no text (Ctx.unreadReports).
 		this.unreadReports = outputSink && !reportsUncaughtUnforeseen && !this.dynamic && !restartMode && !p1Futures
-				&& !RuntimeNameProducers.anyNameResolvable(program)
-				&& !LispMacroExpander.mayHoldConditions(program, closRegistry);
+				&& !(Boolean) scanned[11] && !(Boolean) scanned[12];
 		boolean reportsUncaught = (ehFormReport && !this.unreadReports) || entryReportOnly;
 		// SignalMessages.LAZY: without a landing pad that reads it, this backend never
 		// renders a signal's message (an uncaught condition is a bare trap and the
@@ -4036,7 +4051,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// may narrow -- under --dynamic any name resolves at run time.
 		// The program's own defuns it replaces or retires by a literal name, read before
 		// the expansion adds the definitions that are no defun of its own.
-		Set<String> redefinedDefuns = RedefinedDefuns.names(program);
+		@SuppressWarnings("unchecked")
+		Set<String> redefinedDefuns = (Set<String>) scanned[13];
 		closRegistry.markGenericDefinitions();
 		// A string or symbol argument is checked where the program and its libraries
 		// wrote the call, before the built-in lowerings build calls of their own
@@ -4099,11 +4115,16 @@ public final class WasmLispCompiler implements LispCompiler {
 		// calls a helper that is actually injected. AFTER expandTopLevelDefinitions --
 		// the same slot the JVM compiler scans in -- so the registry can resolve a user
 		// deftype alias of the string family the way the CONCATENATE lowering will.
-		boolean usesSeqString = ConcatenateForms.needsSeqString(program, closRegistry);
-		// Whether the flipped string producers wrap their results into mutable
-		// character vectors -- the same scan the JVM backend wraps (and joins its array
-		// gate) under, so the backends agree on which results carry identity.
-		boolean mutableStringProducers = MutableStringProducers.programUsesAny(program);
+		// The pure scans of this program version run together where the threads pay.
+		final List<LispVal> postProgram = program;
+		Object[] post = am.ik.rontolisp.compiler.ParallelScans.run(postProgram.size(),
+				() -> ConcatenateForms.needsSeqString(postProgram, closRegistry),
+				() -> MutableStringProducers.programUsesAny(postProgram),
+				() -> postProgram.stream()
+					.anyMatch(expr -> BuiltinFunctionWrappers.referencesFunctionValue(expr, LispNames.CONCATENATE)),
+				() -> ConcatenateForms.needsSeqIntVector(postProgram, closRegistry),
+				() -> ConcatenateForms.needsSeqFloatVector(postProgram, closRegistry),
+				() -> WasmSocketsRewrite.builtinDispatchAliases(postProgram));
 		// Whether the packed (unsigned-byte 8|16|32) vector builder is reachable: a
 		// concatenate whose result type spells a packed element type lowers to a call to
 		// it, and so does the #'concatenate wrapper's own vector arm (its designator is a
@@ -4112,19 +4133,20 @@ public final class WasmLispCompiler implements LispCompiler {
 		// wrapper's CHARACTER arm calls %seq-string the same way, so a #'concatenate
 		// reference forces usesSeqString on too -- otherwise the wrapper body would call
 		// a helper the exclusion list just dropped.
-		boolean referencesConcatenateValue = program.stream()
-			.anyMatch(expr -> BuiltinFunctionWrappers.referencesFunctionValue(expr, LispNames.CONCATENATE));
-		usesSeqString = usesSeqString || referencesConcatenateValue;
-		boolean usesSeqIntVector = ConcatenateForms.needsSeqIntVector(program, closRegistry)
-				|| referencesConcatenateValue;
+		boolean referencesConcatenateValue = (Boolean) post[2];
+		boolean usesSeqString = (Boolean) post[0] || referencesConcatenateValue;
+		// Whether the flipped string producers wrap their results into mutable
+		// character vectors -- the same scan the JVM backend wraps (and joins its array
+		// gate) under, so the backends agree on which results carry identity.
+		boolean mutableStringProducers = (Boolean) post[1];
+		boolean usesSeqIntVector = (Boolean) post[3] || referencesConcatenateValue;
 		// The same for the packed FLOAT builder, on its own gate so a program that asks
 		// only for packed integer vectors carries none of the float allocations. No array
-		// gate to force here either -- the packed float array types are unconditional on
+		// gate to force here either: the packed float array types are unconditional on
 		// wasm-GC -- and the helper's bfloat16 arm compiles to the call-time signal
 		// WasmArrayCompiler emits for the width, provably dead in a program that never
 		// names it (.kb/bfloat16.md).
-		boolean usesSeqFloatVector = ConcatenateForms.needsSeqFloatVector(program, closRegistry)
-				|| referencesConcatenateValue;
+		boolean usesSeqFloatVector = (Boolean) post[4] || referencesConcatenateValue;
 		// A generic function whose name is a compiler-lowered built-in (fast-io's close
 		// methods): rename its dispatcher, keep the built-in as the default method, and
 		// route the program's call sites through it. No-op without such a generic.
@@ -4133,7 +4155,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// redirected close/listen/... call sites onto its %io-* dispatch defuns, so the
 		// alias map makes those heads dispatch too and points each fall-through at the
 		// %io-* defun (whose socket-table bookkeeping must stay in the loop).
-		program = ShadowedBuiltins.process(program, closRegistry, WasmSocketsRewrite.builtinDispatchAliases(program));
+		@SuppressWarnings("unchecked")
+		Map<String, ShadowedBuiltins.BuiltinAlias> dispatchAliases = (Map<String, ShadowedBuiltins.BuiltinAlias>) post[5];
+		program = ShadowedBuiltins.process(program, closRegistry, dispatchAliases);
 		// A defun nested in a function body REDEFINES a top-level defun of the same name
 		// at run time, and only a global variable can hold both answers: the top-level
 		// definition is renamed and an assignment of its function value takes its place,
@@ -4164,33 +4188,42 @@ public final class WasmLispCompiler implements LispCompiler {
 		// layout addresses are needed as constants before any body is compiled. Restart
 		// mode forces it on: the signal hook synthesizes simple-* instances for plain
 		// string signals.
-		this.usesInstances = LispMacroExpander.mayCreateInstances(program, closRegistry, this.handlersReadNoClass)
-				|| restartMode;
+		// The gates decided on this snapshot: each reads the program and the registry
+		// alone, so they run together where the threads pay.
+		final List<LispVal> gatesProgram = program;
+		Object[] gates = am.ik.rontolisp.compiler.ParallelScans.run(gatesProgram.size(),
+				() -> LispMacroExpander.mayCreateInstances(gatesProgram, closRegistry, this.handlersReadNoClass)
+						|| restartMode,
+				() -> am.ik.rontolisp.compiler.ComplexCapability.mayObserveComplex(gatesProgram, closRegistry),
+				() -> LispMacroExpander.programMakesEqualpHashTable(gatesProgram),
+				() -> LispMacroExpander.programHashesByIdentity(gatesProgram),
+				() -> LispMacroExpander.mayCreateStreamValues(gatesProgram), () -> OpenAdmission.of(gatesProgram));
+		this.usesInstances = (Boolean) gates[0];
 		// The complex gate, decided on the same snapshot and for the same reason: the
 		// complex block shifts userFuncBase(), which every body compiled from here on
 		// reads.
-		this.complexCapable = am.ik.rontolisp.compiler.ComplexCapability.mayObserveComplex(program, closRegistry);
+		this.complexCapable = (Boolean) gates[1];
 		// The equalp key fold, decided on the same snapshot: a table whose keys are
 		// folded carries a flag in its header count, so every count read in the module
 		// has to agree about whether the flag is there. One program-wide answer is what
 		// makes that agreement structural rather than a convention.
-		this.usesEqualpHashTables = LispMacroExpander.programMakesEqualpHashTable(program);
+		this.usesEqualpHashTables = (Boolean) gates[2];
 		// The identity tables, decided on the same snapshot for the same reason: a
 		// table whose aggregates key by identity carries its test in the header
 		// count, so every count read in the module has to agree about the tag. A
 		// %identity-hash call reads the same slot, so it turns the gate on too.
-		this.usesIdentityHashTables = LispMacroExpander.programHashesByIdentity(program);
+		this.usesIdentityHashTables = (Boolean) gates[3];
 		// The stream-value gate is decided on the SAME program snapshot, because
 		// mayCreateInstances above already answers for it: read them apart and a later
 		// desugaring could turn one on without the other, which is a %obj-new with no
 		// instance type behind it.
-		final boolean usesStreamValues = LispMacroExpander.mayCreateStreamValues(program);
+		final boolean usesStreamValues = (Boolean) gates[4];
 		if (usesStreamValues) {
 			closRegistry.ensureClosedStreamErrorSeeded();
 		}
 		// What a computed open option can be, beyond the six-leaf dispatch: decided on
 		// the program as written, before any open is lowered.
-		final OpenAdmission openAdmission = OpenAdmission.of(program);
+		final OpenAdmission openAdmission = (OpenAdmission) gates[5];
 		// Cut a defun an earlier attempt measured over FUNCTION_BODY_LIMIT_BYTES into
 		// pieces, exactly where the JVM backend cuts one over HotSpot's limit: before
 		// the lowering below, which turns a go/return-from LEAVING an outlined form into
@@ -4996,6 +5029,50 @@ public final class WasmLispCompiler implements LispCompiler {
 			// injectMvSpillGlobal, which ran before the wrappers existed).
 			wrappers = LispMacroExpander.settleWrapperLambdas(wrappers, designatedProducers);
 		}
+		final List<LispVal> finalWrappers = wrappers;
+		// The pure scans of the program and the final wrappers run together where the
+		// threads pay: each reads both lists alone.
+		final List<LispVal> sharedProgram = program;
+		Object[] shared = am.ik.rontolisp.compiler.ParallelScans.run(sharedProgram.size() + finalWrappers.size(),
+				() -> LispMacroExpander.programUsesSort(sharedProgram)
+						|| LispMacroExpander.programUsesSort(finalWrappers),
+				() -> LispMacroExpander.sharesPositionRuntime(sharedProgram),
+				() -> LispMacroExpander.sharesParseIntegerRuntime(sharedProgram),
+				() -> LispMacroExpander.programUsesCopyList(sharedProgram)
+						|| LispMacroExpander.programUsesCopyList(finalWrappers),
+				() -> BuiltinFunctionWrappers.keywordCheckers(finalWrappers),
+				() -> userDefinedNames.stream().anyMatch(LispMacroExpander.sequenceOpRuntimeNames()::contains)
+						? List.<LispVal>of()
+						: LispMacroExpander.sequenceOpRuntimeWrappers(sharedProgram, finalWrappers),
+				() -> LispMacroExpander.programUsesSeqConversion(sharedProgram)
+						|| LispMacroExpander.programUsesSeqConversion(finalWrappers),
+				() -> LispMacroExpander.programUsesSequenceCheck(sharedProgram)
+						|| LispMacroExpander.programUsesSequenceCheck(finalWrappers),
+				() -> collectStreamChecks(sharedProgram, finalWrappers),
+				() -> LispMacroExpander.programUsesStreamCheck(sharedProgram)
+						|| LispMacroExpander.programUsesStreamCheck(finalWrappers),
+				() -> LispMacroExpander.programUsesSubseq(sharedProgram)
+						|| LispMacroExpander.programUsesSubseq(finalWrappers),
+				() -> LispMacroExpander.programUsesSet(sharedProgram),
+				() -> LispMacroExpander.programUsesComputedSymbolValue(sharedProgram),
+				() -> LispMacroExpander.programCallsProgv(sharedProgram));
+		boolean hasSort = (Boolean) shared[0];
+		boolean sharesPosition = (Boolean) shared[1];
+		boolean sharesParseInteger = (Boolean) shared[2];
+		boolean hasCopyList = (Boolean) shared[3];
+		@SuppressWarnings("unchecked")
+		Set<String> keywordCheckers = (Set<String>) shared[4];
+		@SuppressWarnings("unchecked")
+		List<LispVal> seqOpHelpers = (List<LispVal>) shared[5];
+		boolean hasSeqConversion = (Boolean) shared[6];
+		boolean hasSequenceCheck = (Boolean) shared[7];
+		@SuppressWarnings("unchecked")
+		Set<String> streamCheckOperators = (Set<String>) shared[8];
+		boolean hasStreamCheck = (Boolean) shared[9];
+		boolean hasSubseq = (Boolean) shared[10];
+		boolean programSets = (Boolean) shared[11];
+		boolean programComputedSymbolValue = (Boolean) shared[12];
+		boolean programProgv = (Boolean) shared[13];
 		// Their forms too, for the dynamically-bound collection under --reentrant: the
 		// injected runtime is compiled like the program, so a parameter of it named like
 		// a special binds it.
@@ -5007,8 +5084,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// from the #'sort wrapper just added, which is why this sits here beside the
 		// other shared sequence helpers (.kb/sort.md). When it is absent
 		// WasmExprCompiler keeps the inline sort.
-		if (!userDefinedNames.contains(LispNames.SORT_RUNTIME)
-				&& (LispMacroExpander.programUsesSort(program) || LispMacroExpander.programUsesSort(wrappers))) {
+		if (!userDefinedNames.contains(LispNames.SORT_RUNTIME) && hasSort) {
 			inject(LispMacroExpander.sortRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 		}
 		// The shared position/find scan and parse-integer, once per program spelling two
@@ -5017,26 +5093,22 @@ public final class WasmLispCompiler implements LispCompiler {
 		// alone holds two sites. A wrapper's site calls the helper where it is there.
 		// No array gate: the scan's body is a %position-scan form expanded with the
 		// class's own.
-		if (!userDefinedNames.contains(LispNames.POSITION_RUNTIME)
-				&& LispMacroExpander.sharesPositionRuntime(program)) {
+		if (!userDefinedNames.contains(LispNames.POSITION_RUNTIME) && sharesPosition) {
 			inject(LispMacroExpander.positionRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
 					specialVars);
 		}
-		if (!userDefinedNames.contains(LispNames.PARSE_INTEGER_RUNTIME)
-				&& LispMacroExpander.sharesParseIntegerRuntime(program)) {
+		if (!userDefinedNames.contains(LispNames.PARSE_INTEGER_RUNTIME) && sharesParseInteger) {
 			inject(LispMacroExpander.parseIntegerRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
 					specialVars);
 		}
 		// The shared copy-list, once per program naming copy-list (its own source or a
 		// #'copy-list wrapper body), for the same reason as the sort above.
-		if (!userDefinedNames.contains(LispNames.COPY_LIST_RUNTIME) && (LispMacroExpander.programUsesCopyList(program)
-				|| LispMacroExpander.programUsesCopyList(wrappers))) {
+		if (!userDefinedNames.contains(LispNames.COPY_LIST_RUNTIME) && hasCopyList) {
 			inject(LispMacroExpander.copyListRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
 					specialVars);
 		}
 		// The keyword-tail check the wrappers of keyword-taking built-ins call; shaken
 		// with them where no wrapper is reached.
-		Set<String> keywordCheckers = BuiltinFunctionWrappers.keywordCheckers(wrappers);
 		for (String checker : keywordCheckers) {
 			inject(am.ik.rontolisp.macro.BuiltinKeywords.checkerRuntimeWrapper(checker), defuns, injectedRuntimeDefuns,
 					injectedForms, specialVars);
@@ -5056,15 +5128,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// #'replace / #'fill wrapper body is a site of its own), and BEFORE it: their
 		// bodies call subseq, so they count toward its gate
 		// (.kb/sequence-op-runtimes.md).
-		List<LispVal> seqOpHelpers = userDefinedNames.stream()
-			.anyMatch(LispMacroExpander.sequenceOpRuntimeNames()::contains) ? List.of()
-					: LispMacroExpander.sequenceOpRuntimeWrappers(program, wrappers);
 		for (LispVal helper : seqOpHelpers) {
 			inject(helper, defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 		}
 		if (!userDefinedNames.contains(LispNames.SUBSEQ_RUNTIME)
-				&& (LispMacroExpander.programUsesSubseq(program) || LispMacroExpander.programUsesSubseq(wrappers)
-						|| LispMacroExpander.programUsesSubseq(seqOpHelpers))) {
+				&& (hasSubseq || LispMacroExpander.programUsesSubseq(seqOpHelpers))) {
 			inject(LispMacroExpander.subseqRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 		}
 		// The shared sequence-conversion trio, once per program whose lowerings can
@@ -5073,8 +5141,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// subseq helper for the same reason. No array gate here either; the compilers'
 		// coerce case routes a site to the trio exactly when it is present
 		// (.kb/seq-conversion-runtime.md).
-		if (!userDefinedNames.contains(LispNames.SEQ_TO_LIST) && (LispMacroExpander.programUsesSeqConversion(program)
-				|| LispMacroExpander.programUsesSeqConversion(wrappers))) {
+		if (!userDefinedNames.contains(LispNames.SEQ_TO_LIST) && hasSeqConversion) {
 			for (LispVal helper : LispMacroExpander.seqConversionWrappers()) {
 				inject(helper, defuns, injectedRuntimeDefuns, injectedForms, specialVars);
 			}
@@ -5082,19 +5149,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The shared sequence check every %check-sequence site calls: one vectorp for the
 		// whole module instead of one per site.
 		if (!userDefinedNames.contains(LispNames.CHECK_SEQUENCE_RUNTIME)
-				&& (LispMacroExpander.programUsesSequenceCheck(program)
-						|| LispMacroExpander.programUsesSequenceCheck(wrappers)
-						|| LispMacroExpander.programUsesSequenceCheck(seqOpHelpers))) {
+				&& (hasSequenceCheck || LispMacroExpander.programUsesSequenceCheck(seqOpHelpers))) {
 			inject(LispMacroExpander.checkSequenceRuntimeWrapper(), defuns, injectedRuntimeDefuns, injectedForms,
 					specialVars);
 		}
 		// The shared check every %check-stream site calls, one streamp for the module. A
 		// program with no stream value keeps raw handles for the string streams its
 		// reports open, and those alone are negative (a WASI descriptor never is).
-		final Set<String> streamCheckOperators = new java.util.TreeSet<>();
-		program.forEach(form -> LispMacroExpander.collectStreamCheckOperators(form, streamCheckOperators));
-		wrappers.forEach(form -> LispMacroExpander.collectStreamCheckOperators(form, streamCheckOperators));
-		if (LispMacroExpander.programUsesStreamCheck(program) || LispMacroExpander.programUsesStreamCheck(wrappers)) {
+		if (hasStreamCheck) {
 			inject(usesStreamValues
 					? LispMacroExpander.checkStreamValueRuntimeWrapper(
 							programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM), ehMode && hasLandingPad)
@@ -5110,10 +5172,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		// resolves through GLOBAL_FENV, and a registry row would answer the forwarder
 		// before the setf ran.
 		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
-		boolean usesSet = LispMacroExpander.programUsesSet(program) || LispMacroExpander.programUsesSet(injectedForms);
+		boolean usesSet = programSets || LispMacroExpander.programUsesSet(injectedForms);
 		// A computed symbol-value reads through the shared accessor injected with the
 		// global set below (LispMacroExpander.dynamicFirstSymbolValue).
-		boolean computedSymbolValue = LispMacroExpander.programUsesComputedSymbolValue(program)
+		boolean computedSymbolValue = programComputedSymbolValue
 				|| LispMacroExpander.programUsesComputedSymbolValue(injectedForms)
 				|| LispMacroExpander.programUsesComputedSymbolValue(closRegistry.conditionReports().values());
 		boolean symbolValueShared = computedSymbolValue && !specialVars.isEmpty()
@@ -5121,8 +5183,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The shared progv runtime: a site hands its lists to %progv-bind, whose
 		// per-name dispatch is over the special set. When it is absent a site spells the
 		// loops inline (LispMacroExpander.expandProgvForCompile).
-		if (LispMacroExpander.programCallsProgv(program)
-				&& !LispMacroExpander.definesRuntimeName(userDefinedNames, LispNames.PROGV_BIND_RUNTIME)
+		if (programProgv && !LispMacroExpander.definesRuntimeName(userDefinedNames, LispNames.PROGV_BIND_RUNTIME)
 				&& !LispMacroExpander.definesRuntimeName(userDefinedNames, LispNames.PROGV_UNBIND_RUNTIME)) {
 			for (LispVal definition : LispMacroExpander.progvRuntime(specialVars, usesEval)) {
 				inject(definition, defuns, injectedRuntimeDefuns, injectedForms, specialVars);
@@ -12474,6 +12535,13 @@ public final class WasmLispCompiler implements LispCompiler {
 	// unwind-protect on WASM, or the usocket guard/with-* family
 	// (the guard sits in the spliced usocket.lisp defun bodies, so any
 	// usocket-using program qualifies).
+	private static Set<String> collectStreamChecks(List<LispVal> program, List<LispVal> wrappers) {
+		Set<String> operators = new java.util.TreeSet<>();
+		program.forEach(form -> LispMacroExpander.collectStreamCheckOperators(form, operators));
+		wrappers.forEach(form -> LispMacroExpander.collectStreamCheckOperators(form, operators));
+		return operators;
+	}
+
 	private static boolean programUsesEhForm(List<LispVal> program) {
 		for (LispVal expr : program) {
 			if (usesEhForm(expr)) {
