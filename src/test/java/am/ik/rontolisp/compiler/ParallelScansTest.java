@@ -25,23 +25,37 @@ class ParallelScansTest {
 	}
 
 	@Test
-	void theThreadsRunFromTheThresholdOn() {
+	void theThreadsRunFromTheThresholdOn() throws Exception {
 		java.util.Set<String> small = java.util.concurrent.ConcurrentHashMap.newKeySet();
 		java.util.Set<String> large = java.util.concurrent.ConcurrentHashMap.newKeySet();
-		ParallelScans.Task[] tasks = new ParallelScans.Task[24];
-		for (int i = 0; i < tasks.length; i++) {
-			tasks[i] = () -> Thread.currentThread().getName();
+		ParallelScans.Task[] simple = new ParallelScans.Task[24];
+		for (int i = 0; i < simple.length; i++) {
+			simple[i] = () -> Thread.currentThread().getName();
 		}
-		Object[] one = ParallelScans.run(ParallelScans.PARALLEL_FORMS - 1, tasks);
+		Object[] one = ParallelScans.run(ParallelScans.PARALLEL_FORMS - 1, simple);
 		for (Object name : one) {
 			small.add((String) name);
 		}
-		Object[] many = ParallelScans.run(ParallelScans.PARALLEL_FORMS, tasks);
+		// a scan does not finish before a second thread took one: the main thread alone
+		// would drain trivial scans before any worker starts
+		int processors = Runtime.getRuntime().availableProcessors();
+		java.util.concurrent.CountDownLatch two = new java.util.concurrent.CountDownLatch(2);
+		ParallelScans.Task[] waiting = new ParallelScans.Task[24];
+		for (int i = 0; i < waiting.length; i++) {
+			waiting[i] = () -> {
+				if (processors > 1) {
+					two.countDown();
+					two.await(5, java.util.concurrent.TimeUnit.SECONDS);
+				}
+				return Thread.currentThread().getName();
+			};
+		}
+		Object[] many = ParallelScans.run(ParallelScans.PARALLEL_FORMS, waiting);
 		for (Object name : many) {
 			large.add((String) name);
 		}
 		assertThat(small).containsExactly(Thread.currentThread().getName());
-		if (Runtime.getRuntime().availableProcessors() > 1) {
+		if (processors > 1) {
 			assertThat(large.size()).isGreaterThan(1);
 		}
 	}
