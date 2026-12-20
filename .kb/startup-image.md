@@ -1806,6 +1806,55 @@ budget's unit.
   300 s limit's half (150 s) -- and `spring-boot-webmvc` Worker 288.4 s (902.1 CPU s,
   4.8 GB), under its 1,200 s limit.
 
+- **The Worker's compile in stages** (measured 2026-12-20, probe build, JFR `profile`,
+  load 6-17; `spring-boot-webmvc`'s Worker by the CLI as the pom's `worker` execution runs it,
+  `-Drontolisp.startup-image=true`; CPU and wall of each stage by `ThreadMXBean`, one build):
+
+  | stage | CPU s | wall s |
+  | --- | ---: | ---: |
+  | `Java.read` (the lowering's passes) | 82.2 | 84.2 |
+  | `(load ...)` inlining | 1.7 | 1.7 |
+  | user macros | 5.8 | 5.8 |
+  | library splices (Java, Clojure, ...) | 5.6 | 5.7 |
+  | prelude and the libraries around it | 12.5 | 12.6 |
+  | splices after the prelude | 0.9 | 0.9 |
+  | the pruner | 11.1 | 11.2 |
+  | the start-up run | 46.1 | 47.1 |
+  | `Image`: construction (~2.6), the fold (67.4: set-up 7.1, loop 58.8), its scan and rewrite after | 78.2 | 79.4 |
+  | exit splice | 0.04 | 0.04 |
+  | the backend (`expandTopLevelDefinitions` 17.6, outliner 3.4; CPU not taken) | - | 84 |
+
+  **The as-it-came compile on a thread of its own does not run in this build**: with
+  `startupImage` true (`<startupImage>true</startupImage>` of the pom, the CLI's
+  `-Drontolisp.startup-image=true`) `CompileFrontend.Result.startupLeft` is null, so
+  `WasmSourceCompiler.smaller` and its `rontolisp-compile-as-it-came` thread are skipped and
+  the main thread is the whole critical path. The JFR recording alone moved the same build
+  from the clean 288.4 s wall / 902.1 CPU s to 332.8 s / 967.8 s (4.6 GB RSS). Without JFR,
+  load 10-12: 271.0 s wall / 848.9 CPU s (4.7 GB); `Java.read` 57.2, user macros 5.4,
+  libraries 4.5, prelude 8.6, prune 7.3, start-up run 31.8 (CPU s), fold 61.0 (set-up 5.8,
+  loop 53.8), `expandTopLevelDefinitions` 19.1, outliner 2.7. Under the recording:
+  - **the start-up run (46 s)**: the interpreted evaluation is ~35 s of 4427 samples (top
+    exclusive: `CompiledForms.arguments` 744, ~8 s, `LispEvaluator.apply` 400,
+    `CompiledForms$Call.eval` 381, `CompiledForms$Lexical.eval` 334, `CompiledForms$Let.bind`
+    213); the per-form preamble of `Run.evaluate`/`evalSourceForm` ~3 s
+    (`PackageResolver.resolve` 165, `SpecialVarCollector` 40, `JavaDeclarations.lower` 32,
+    `resolveStructLiterals` 27); `Image.<init>` ~2.6 s (`correspond` 167, `indexLambdas` 52).
+  - **the fold loop (58.8 s)**: map and set calls 1897 of 5483 samples (~20 s): `Readers.add`'s
+    `HashSet` (putVal 268, exclusive 126, hash 59, resize 21), `itemFor`'s `HashMap.getNode`
+    194, `evalDataCons`'s `getNode` 177 + `containsKey` 40 + `SetN.probe` 114, `recorded`'s
+    `IdentityHashMap.get` 165, `imm` 66, `widened` 533 exclusive (getNode 38, putVal 40,
+    resize 40, containsKey 12); `join` inclusive 1715 (widened 1202, union 173).
+  - **the backend (84 s)**: `shakeCore` 2638 of 7623 samples (~29 s: `WasmRefTypeFolder` 497,
+    `WasmOutliner` 431, `WasmCalleeParams` 418, `WasmConstantParams` 290, `decode` 275,
+    `WasmDataPack.compress` 85); `expandTopLevelDefinitions` 905 (~10 s: `isProperList` 144,
+    `usesSymbol` 132, `LispNames.isQuote` 102, `toList` 97, `RuntimeNameProducers.scan` 94,
+    `rebuildSpine` 72, `GlobalVarCollector` 72, `BuiltinFunctionWrappers` 69); the expression,
+    let and if compilers ~27 s.
+  - **Not kept: `Readers`' `HashSet` as an open-addressed identity set** (2026-12-20, probe
+    builds without JFR, one old then one new at load 10-12): fold loop 53,821 -> 52,182 ms CPU
+    (1.6 s, 3%), the other stages within their noise; walks, contexts, joins and reached as
+    before, the module the same bytes. Under the 3 s a step needs, so not kept.
+
 ## Measured (2026-12-10; raw / gzip -9, against the same tree with the start-up left to the module)
 
 | module (`--optimize=closed`) | start-up in the module | run where compiled |
