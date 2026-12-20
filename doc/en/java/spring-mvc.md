@@ -24,8 +24,9 @@ public class HelloController {
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<String> onIllegalArgument(IllegalArgumentException ex) {
-        return ResponseEntity.badRequest().body("error: " + ex.getMessage());
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public String onIllegalArgument(IllegalArgumentException ex) {
+        return "error: " + ex.getMessage();
     }
 
 }

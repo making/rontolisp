@@ -113,12 +113,12 @@ what it was measured to cost or give:
    `resources` entries of spring-di): stay JSON. Which strategies a context lacks is known
    where it runs; the `resources` entries bound the table (without the two,
    hello-mvcfn-spring's Worker +274,656 / +216,298: every file carried).
-4. **The binding hints** are Spring's to shrink: a `@RestController` method returning
-   `ResponseEntity<T>` registers `ResponseEntity`'s own properties (`HttpHeaders` with every
-   accessor). The report is ready to post, `.todo/o60`. With the examples' one such method
-   (their `@ExceptionHandler`) returning `String` under `@ResponseStatus`:
-   `WebMvcApplication`'s Worker -87,031 / -32,957, its component -201,354 / -25,113;
-   whether the examples change is the user's to decide (their sources were out of scope).
+4. **The binding hints**: a `@RestController` method returning `ResponseEntity<T>` registers
+   `ResponseEntity`'s own properties (`HttpHeaders` with every accessor), Spring's rule, taken
+   as it is (`.todo/o60` stays pending, not posted: the user's decision 2026-12-20). `rest-controller`'s
+   `@ExceptionHandler` returns `String` under `@ResponseStatus` since then
+   (`.kb/java-frontend.md`, "Binding hints of Spring's AOT output"); `spring-boot-webmvc` and
+   `spring-boot-runtime-hints` keep theirs.
 5. **Spring's `*Present` fields decided where the program is compiled**
    (`PreComputeFieldFeature`'s part): built, measured, not kept
    (`.todo/artefacts/o27-spring-aot-output-compiled-to-wasm-no-hand-written-metadata/`).
