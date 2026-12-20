@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import am.ik.rontolisp.LispArray;
@@ -1310,7 +1311,7 @@ class StartupImageTest {
 		// a compile told the clock (the Maven plugin's project.build.outputTimestamp)
 		// reads
 		// that, whatever the environment's
-		StartupImage.Outcome dated = StartupImage.apply(clock.forms(), clock.features(), "1700000000");
+		StartupImage.Outcome dated = StartupImage.apply(clock.forms(), clock.features(), "1700000000", false);
 		StartupImage.Run datedRun = new StartupImage.Run(clock.features());
 		assertThat(datedRun.evaluate(dated.program(), dated.program().size() - 1)).isNull();
 		assertThat(datedRun.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
@@ -1371,6 +1372,51 @@ class StartupImageTest {
 							"identity = java.util.UUID.randomUUID().hashCode();"));
 		assertThat(StartupImage.apply(unseeded.forms(), unseeded.features()).declined())
 			.contains("a Random of no seed");
+		// a component's host has arguments, an environment, files and a clock of its own:
+		// a start-up asking for none of them runs here, one asking for one ends there,
+		// where the build does not ask for the run
+		String quiet = HEAP.replace("args.length > 5", "KEYS.length > 5000");
+		String asks = "identity = System.identityHashCode(KEYS[0]);";
+		Map<String, String> questions = new java.util.LinkedHashMap<>();
+		questions.put(asks, "");
+		questions.put("identity = args.length;", "%ENVIRON:get-arguments, which the module's host answers");
+		questions.put("identity = System.getenv(\"PORT\") == null ? 1 : 2;",
+				"%ENVIRON:get-environment, which the module's host answers");
+		questions.put("identity = new java.io.File(\"pom.xml\").exists() ? 1 : 2;",
+				"%FILE-STAT, which the component's host answers");
+		questions.put("identity = (int) System.nanoTime();", "%NANO-TIME, which the component's host answers");
+		for (Map.Entry<String, String> question : questions.entrySet()) {
+			CompileFrontendAccess.Program component = closedComponent(dir, "Heap",
+					quiet.replace(asks, question.getKey()));
+			StartupImage.Outcome strict = StartupImage.apply(component.forms(), component.features());
+			if (question.getValue().isEmpty()) {
+				assertThat(strict.declined()).isNull();
+			}
+			else {
+				assertThat(strict.declined()).isEqualTo("the start-up calls " + question.getValue());
+				assertThat(strict.program()).isSameAs(component.forms());
+			}
+		}
+		// a build that asks has it run as under a host granting nothing, at the clock of
+		// the build, the reading of nanoTime() one no host's later reading is before
+		CompileFrontendAccess.Program granting = closedComponent(dir, "Heap",
+				HEAP.replace(asks,
+						"identity = args.length + (System.getenv(\"PORT\") == null ? 1 : 2)"
+								+ " + (new java.io.File(\"pom.xml\").exists() ? 10 : 20)"
+								+ " + (java.time.ZoneId.systemDefault().getId().equals(\"Z\") ? 100 : 300)"
+								+ " + (System.nanoTime() == 1 ? 1000 : 3000)"
+								+ " + (System.currentTimeMillis() == 1_700_000_000_000L ? 10000 : 30000);"));
+		StartupImage.Outcome asked = StartupImage.apply(granting.forms(), granting.features(), "1700000000", true);
+		assertThat(asked.declined()).isNull();
+		StartupImage.Run granted = new StartupImage.Run(granting.features(), "1700000000", true);
+		assertThat(granted.evaluate(asked.program(), asked.program().size() - 1)).isNull();
+		assertThat(granted.valueOf(new LispSymbol("Heap.identity"))).isInstanceOfSatisfying(LispInteger.class,
+				answered -> assertThat(answered.value()).isEqualTo(11121));
+		// one that sleeps is left to its module whoever asks: no time passes here
+		CompileFrontendAccess.Program sleeping = closedComponent(dir, "Heap",
+				quiet.replace(asks, "identity = 1; Thread.sleep(5);"));
+		assertThat(StartupImage.apply(sleeping.forms(), sleeping.features(), null, true).declined())
+			.contains("%WAIT-SET-SWAP");
 		// an interface of the host the start-up asks is read too, the failure caught or
 		// not
 		List<LispVal> asking = new ArrayList<>(clock.forms());
@@ -1429,6 +1475,13 @@ class StartupImageTest {
 		Path file = dir.resolve(name + ".java");
 		Files.writeString(file, source);
 		return CompileFrontendAccess.closedReactorFile(source, file.toString());
+	}
+
+	private static CompileFrontendAccess.Program closedComponent(Path dir, String name, String source)
+			throws Exception {
+		Path file = dir.resolve(name + ".java");
+		Files.writeString(file, source);
+		return CompileFrontendAccess.closedComponentFile(source, file.toString());
 	}
 
 	private static int entry(List<LispVal> program) {

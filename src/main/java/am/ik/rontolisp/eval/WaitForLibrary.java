@@ -63,6 +63,20 @@ public final class WaitForLibrary {
 	 * @return the program, spliced when applicable
 	 */
 	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend) {
+		return process(program, backend, Features.INTERPRETER);
+	}
+
+	/**
+	 * The compile-path splice, as {@link #process(List, WitExportDirective.Backend)}, for
+	 * a target whose features are known: the Java library's thread functions of a
+	 * component of one thread call {@code sleep} and {@code rontolisp:wait-for} in every
+	 * program that reaches one.
+	 * @param program the top-level forms
+	 * @param backend the backend being compiled for
+	 * @param target the features of the target the program is compiled for
+	 * @return the program, spliced when applicable
+	 */
+	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend, Features target) {
 		if (backend != WitExportDirective.Backend.WASM_COMPONENT) {
 			return program;
 		}
@@ -91,7 +105,7 @@ public final class WaitForLibrary {
 		referenced |= ClojureArms.sleepsOnAFuture(program);
 		// A Java program's thread that sleeps, or waits with a limit, passes the time by
 		// sleep in java.lisp, spliced later as well.
-		referenced |= JavaLibrary.sleeps(program);
+		referenced |= JavaLibrary.sleeps(program) || target.contains(Features.ONE_THREAD) && JavaLibrary.runs(program);
 		if (!referenced || definesWaitFor(program)) {
 			return program;
 		}

@@ -244,11 +244,26 @@ Spring Framework. One `mvn package` writes the jar and the module:
 			</goals>
 			<configuration>
 				<component>true</component>
+				<optimize>closed</optimize>
+				<startupImage>true</startupImage>
 			</configuration>
 		</execution>
 	</executions>
 </plugin>
 ```
+
+The component runs the application on one thread
+([`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)),
+its start-up run where the module is compiled: `SpringApplication.run` has ended when an
+instance starts, so a first request is answered in 0.3 s where it takes 5.8 s or more
+otherwise. **What Spring Boot asks its host as it starts is fixed with it**: no environment
+variable and no configuration file beside the module is there then, so `SERVER_PORT` or
+`SPRING_APPLICATION_JSON` in the deployment changes nothing; `application.properties`
+configures the application
+([what is fixed](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
+An application that reads its deployment's environment as it starts leaves `startupImage`
+out. At `closed` an instance answers one request at a time, and a program that reaches
+`java.net.http.HttpClient` (a `RestClient`) is compiled as at `size`.
 
 A second execution writes a Cloudflare Worker -- the module, its glue and its entry in one
 directory, which `wrangler.jsonc` names as the Worker's `main`:
@@ -288,8 +303,7 @@ The dependencies are Spring Initializr's but one: a starter in the place of
 
 Logging is the starter's: logback, through `spring-boot-starter-logging`, in Spring Boot's
 format on every target and on the JDK. With SnakeYAML a dependency, `application.yaml` is
-read by the interpreter, the JVM backend, the component and the Worker, whose start-up runs
-where it is compiled as every Java program's does.
+read by the interpreter, the JVM backend, the component and the Worker.
 
 Jackson 3.1, the version Spring Boot's dependency management picks, is compiled from its
 sources jars as Spring is. It writes the record or the map a handler answers and reads the
@@ -325,8 +339,10 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 
 | | Size | gzip -9 | Start |
 | --- | --- | --- | --- |
-| the component, under `wasmtime serve` | 28,721,983 B | 5,690,039 | its first request in 4.5-5.1 s, as the instance starts |
-| the same at `<optimize>size</optimize>` | 18,424,733 B | 4,676,667 | 8.3-9.3 s |
+| the component, under `wasmtime serve` | 5,191,294 B | 2,494,491 | an instance's first request in 0.28-0.37 s |
+| the component with its start-up left to it | 5,569,096 B | 2,524,379 | 5.7-5.8 s, as the instance starts |
+| the component at `<optimize>size</optimize>` | 16,484,768 B | 4,369,346 | 14.4-14.8 s |
+| the component at the default level | 26,844,447 B | 5,319,804 | 12.6-13.0 s |
 | the Worker, `startupImage` | 5,040,937 B | 2,456,277 | its first request under node 24 in 423-504 ms |
 | the Worker with its start-up left to the module | 5,401,080 B | 2,473,831 | 3,132-3,473 ms |
 

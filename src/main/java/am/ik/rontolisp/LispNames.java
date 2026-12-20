@@ -7471,6 +7471,18 @@ public final class LispNames {
 	public static final String TASK_SWAP_INTERNAL = "%TASK-SWAP";
 
 	/**
+	 * The internal {@code rontolisp::%wait-set-swap} primitive of the WASM async state
+	 * machines: makes its argument, a handle or 0 for a set made when one is first
+	 * needed, the waitable-set that what is started from here joins and a
+	 * {@code %future-force} waits on, and answers the handle it replaces. A wait on the
+	 * stack of a served component's callback task takes a set of its own this way: on the
+	 * task's it would take the task's doorbell for an event of nobody's, and the task
+	 * would never be woken again (java.lisp, one thread under a component). See
+	 * {@link #FUTURE_NEW_INTERNAL}.
+	 */
+	public static final String WAIT_SET_SWAP_INTERNAL = "%WAIT-SET-SWAP";
+
+	/**
 	 * The internal {@code rontolisp::%trap} primitive of the WASM backend: the
 	 * {@code unreachable} instruction, which ends the instance where it runs -- no
 	 * handler takes it and no cleanup form runs. What a program with a run time of its

@@ -10653,7 +10653,8 @@ server's next request -- until the soonest time a thread waits for.**
 ### One thread (`--optimize=closed`, 2026-12-07)
 
 **Invariant: under `Features.ONE_THREAD` (`--optimize=closed` on a Preview 1 or `--no-wasi`
-wasm-GC module with no `--host-timer`, `--host-sockets`, `--reentrant`, component or runner)
+wasm-GC module with no `--host-timer`, `--host-sockets`, `--reentrant` or runner, or on a
+component of a WASI world: "One thread of a component" below)
 no thread leaves a function in its middle: nothing is lowered resumable
 (`JavaLowering.resumed` skips `JavaResumable` where `JavaBoundary.oneThread()`), and a thread
 the program starts runs to its end, as itself, on the stack of the thread running where that
@@ -10746,6 +10747,60 @@ threads). User doc: `doc/*/compiling/wasm.md`, "No Thread Switch Inside a Functi
   `WASM_CLOSED` leg and `JavaSpecE2eTest#standalone`'s `WASM_CLOSED` leg of the cases marked
   `closed` (`a-pool-s-idle-worker-is-the-same-thread-until-its-time-is-up`: a JDK's answers
   above, the keep-alive ending in a sleep, a pool's thread that is no daemon at the end).
+
+### One thread of a component (2026-12-21)
+
+**Invariant: at `--optimize=closed` a component of a WASI world runs its threads as "One thread"
+says, and what waits with no thread on the stack -- an exchange another request or a later task
+answers, a rest -- is the host's to wake, as "The host's events give the turns" says
+(`JavaLibrary.Variant.COMPONENT_ONE_THREAD`: a pump that runs the started threads each to its
+end). An instance runs one request at a time; responses never mix, and no wait holds an instance
+for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
+
+- **The host (wasmtime 51.0.0, measured)**: a stackful async lift needs
+  `-W component-model-async-stackful=y` and threads are off, so a wait stays on the stack of the
+  callback-lifted `handle`. While it blocks there (`waitable-set.wait`) the instance is held
+  exclusively: the host still hands it up to 16 requests, which wait and then run in turn. With
+  `--max-instance-concurrent-reuse-count 1` each request at once has an instance of its own.
+- **A wait on the stack has a waitable-set of its own** (`%wait-set-swap`,
+  [async-await.md](async-await.md)). **Trap**: on the task's set it swallows the event of the
+  task's doorbell, whose standing read is then not made again: a later ring is lost and the
+  request never answered (asked twelve at once, each sleeping).
+- **`%java-patience`**: thirty seconds from where the pump began to run a request's threads (from
+  main's first wait once a server started: `:counted`, so that a start-up asks its host for no
+  time). A wait begun past it, and one for another thread whose deadline lies past it, is refused;
+  a sleep begun in time runs to its end. Why: `while (!flag) Thread.sleep(50)` for a flag another
+  request sets would hold the instance for ever, and the container's 30 s asynchronous timeout
+  would hold it thirty seconds before every answer.
+- **A program that reaches `%java-http-exchange` or a socket's connect, accept or read keeps the
+  scheduler** (`JavaLibrary.waitsForItsHost`, asked of the forms read and inlined, whose lowering
+  names them only where a call reaches them: `CompileFrontend.readForAComponent` reads again, with
+  a note). On one stack a program asking itself hangs, and a `get(700 ms)` beside a slow origin
+  answers after the origin (both measured with a switch). Spring Boot, rest-controller,
+  hello-mvcfn and hello-servlet reach none. `wasi:keyvalue` and `wasi:blobstore` calls block at
+  every level, and do here.
+- **What is refused beyond a reactor's `closed`**: nothing. `main` waiting for ever after
+  `start()` is, as there. A program's own thread waiting with a deadline above a sleeping one is
+  too, so an asynchronous servlet whose task sleeps is: servlet-httpserver's `Timeouts` is such a
+  thread and cannot rest.
+- **A chunk goes out as it is written** (a request's threads run in its own task's pump).
+- **Measured** (2026-12-21, `examples/java/spring-boot-webmvc`, raw / gzip -9; first request of an
+  instance, compile cache warm, load 3-16): default 26,844,447 / 5,319,804, 12.6-13.0 s; size
+  16,484,768 / 4,369,346, 14.4-14.8 s; closed 5,569,096 / 2,524,379, 5.7-5.8 s; with its start-up
+  run where it is compiled 5,191,294 / 2,494,491, 0.28-0.37 s ([startup-image.md](startup-image.md),
+  "A component"). Loading it, cached: 785, 465, 169, 158 ms; the host's compile with no cache 17.0,
+  7.1, 1.4, 1.2 s (319, 134, 30, 28 CPU s). `rest-controller` 11,666,663 / 2,486,190 ->
+  2,482,571 / 1,163,347; `hello-servlet` 555,220 / 150,925 -> 271,715 / 117,639.
+- **Three quarters of a Boot component's start are reflection** (guest profile, 1,793 samples, the
+  same code at every level): `EventListenerMethodProcessor` -> `ClassUtils.getMostSpecificMethod`
+  -> `Class.publicTyped` / `publicListed` -> `Method.linedAll`, 45.7% of the start in
+  `%java-split-text`: the tables of members kept as lines are split again at each question. It is
+  why the start went from 4.5-5.1 s (2026-12-14) to 13 s.
+- **Pinned by** `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the variant's
+  names), `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg (`servlet`:
+  `servlets-that-sleep-at-once`, the request another was to complete; `server`, `async-handlers`
+  and `peers` through the read again), `StartupImageTest`. The 51 command programs of java-spec,
+  the HTTP and socket corpora that compile: Preview 1's `closed` answer, refusals included.
 
 ## The lowering table
 

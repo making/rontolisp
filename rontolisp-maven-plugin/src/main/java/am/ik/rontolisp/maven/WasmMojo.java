@@ -178,11 +178,14 @@ public class WasmMojo extends AbstractMojo {
 
 	/**
 	 * Whether a Java program's start-up runs where the program is compiled
-	 * ({@code -Drontolisp.startup-image}), which a {@link #noWasi} module at
-	 * {@code closed} can have: {@code true} keeps the module of the start-up run there
-	 * whatever its size and compiles the program once, {@code false} leaves every
-	 * start-up to its module. Unset, the compiler's rule: it compiles both and keeps the
-	 * smaller module.
+	 * ({@code -Drontolisp.startup-image}), which a {@link #noWasi} module or a
+	 * {@link #component} at {@code closed} can have: {@code true} keeps the module of the
+	 * start-up run there whatever its size and compiles the program once, {@code false}
+	 * leaves every start-up to its module. Unset, the compiler's rule: it compiles both
+	 * and keeps the smaller module. A component's start-up that asks its host for
+	 * something -- a variable of the environment, a file, the time -- runs there only
+	 * where this is {@code true}: it is answered as by a host granting nothing, and the
+	 * component keeps those answers under every host.
 	 */
 	@Parameter(property = "rontolisp.startupImage")
 	private @Nullable Boolean startupImage;

@@ -173,7 +173,7 @@ public final class CompileFrontendAccess {
 	 * @return the expanded, spliced and pruned top-level forms
 	 */
 	public static List<LispVal> wasmReactorFile(String source, String entryFile) {
-		return reactorFile(source, entryFile, false).forms();
+		return moduleFile(source, entryFile, true, false).forms();
 	}
 
 	/**
@@ -185,7 +185,17 @@ public final class CompileFrontendAccess {
 	 * @return the expanded, spliced and pruned top-level forms, with their features
 	 */
 	public static Program closedReactorFile(String source, String entryFile) {
-		return reactorFile(source, entryFile, true);
+		return moduleFile(source, entryFile, true, true);
+	}
+
+	/**
+	 * {@link #closedReactorFile} for a {@code --component} of a WASI world.
+	 * @param source the program text
+	 * @param entryFile the path the text was read from
+	 * @return the expanded, spliced and pruned top-level forms, with their features
+	 */
+	public static Program closedComponentFile(String source, String entryFile) {
+		return moduleFile(source, entryFile, false, true);
 	}
 
 	/**
@@ -216,14 +226,15 @@ public final class CompileFrontendAccess {
 		return WasmSourceCompiler.keepsStarted(started, left);
 	}
 
-	private static Program reactorFile(String source, String entryFile, boolean oneThread) {
+	private static Program moduleFile(String source, String entryFile, boolean reactor, boolean oneThread) {
 		CompileFrontend.Result result = CompileFrontend.run(CompileFrontend.Request.builder()
 			.source(source)
 			.entryFile(entryFile)
 			.options(CompileFrontend.Options.builder()
 				.baseDir(java.util.Objects.requireNonNull(Path.of(entryFile).toAbsolutePath().getParent()).toString())
 				.wasm(true)
-				.noWasi(true)
+				.noWasi(reactor)
+				.component(!reactor)
 				.oneThread(oneThread)
 				.startupImage(false)
 				.build())

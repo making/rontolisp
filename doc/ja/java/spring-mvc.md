@@ -231,11 +231,25 @@ public class Application {
 			</goals>
 			<configuration>
 				<component>true</component>
+				<optimize>closed</optimize>
+				<startupImage>true</startupImage>
 			</configuration>
 		</execution>
 	</executions>
 </plugin>
 ```
+
+コンポーネントは、アプリケーションを 1 本のスレッドで動かします
+（[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
+起動処理はコンパイル時に実行されます。インスタンスが開始するときには `SpringApplication.run` は
+終わっているので、最初のリクエストには 0.3 秒で応答します。そうでない場合は 5.8 秒以上かかります。
+**Spring Boot が起動時にホストに尋ねるものも、ここで固定されます。** 環境変数も、モジュールの横の
+設定ファイルも「ない」ものになるため、デプロイ先で `SERVER_PORT` や `SPRING_APPLICATION_JSON` を
+設定しても何も変わりません。アプリケーションの設定は `application.properties` に書きます
+（[固定されるもの](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。
+起動時にデプロイ先の環境を読むアプリケーションでは、`startupImage` を指定しません。`closed` の
+インスタンスはリクエストを 1 つずつ処理します。`java.net.http.HttpClient`（`RestClient`）に到達する
+プログラムは、`size` と同じようにコンパイルされます。
 
 もう 1 つ実行を足すと、Cloudflare Worker ができます。モジュール、グルー、エントリーが 1 つのディレクトリに
 書き出され、`wrangler.jsonc` はそのエントリーを Worker の `main` として指します。
@@ -275,8 +289,7 @@ public class Application {
 
 ロギングはスターターのままです。`spring-boot-starter-logging` の logback が、どのターゲットでも
 JDK でも Spring Boot の書式でログを書きます。SnakeYAML を依存に加えると、インタープリター、JVM バックエンド、
-コンポーネント、Worker は `application.yaml` を読みます。Worker の起動処理も、ほかの Java プログラムと
-同じくコンパイル時に実行されます。
+コンポーネント、Worker は `application.yaml` を読みます。
 
 Jackson は、Spring Boot の依存管理が選ぶ 3.1 を、Spring と同じくソース jar からコンパイルします。
 ハンドラーが返すレコードやマップを書き、`@RequestBody` のレコードを読みます。Spring Boot のエラーページも
@@ -310,8 +323,10 @@ JDK との違いはログにあり、レスポンスにはありません。Spri
 
 | | サイズ | gzip -9 | 起動 |
 | --- | --- | --- | --- |
-| コンポーネント（`wasmtime serve`） | 28,721,983 B | 5,690,039 | 最初のリクエストは 4.5〜5.1 秒。このときインスタンスが起動する |
-| 同じものを `<optimize>size</optimize>` で | 18,424,733 B | 4,676,667 | 8.3〜9.3 秒 |
+| コンポーネント（`wasmtime serve`） | 5,191,294 B | 2,494,491 | インスタンスの最初のリクエストは 0.28〜0.37 秒 |
+| 起動処理を残したコンポーネント | 5,569,096 B | 2,524,379 | 5.7〜5.8 秒。このときインスタンスが起動する |
+| `<optimize>size</optimize>` のコンポーネント | 16,484,768 B | 4,369,346 | 14.4〜14.8 秒 |
+| 既定のレベルのコンポーネント | 26,844,447 B | 5,319,804 | 12.6〜13.0 秒 |
 | Worker（`startupImage`） | 5,040,937 B | 2,456,277 | node 24 での最初のリクエストは 423〜504 ms |
 | 起動処理をモジュールに残した Worker | 5,401,080 B | 2,473,831 | 3,132〜3,473 ms |
 

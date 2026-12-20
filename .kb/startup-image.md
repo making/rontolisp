@@ -11,6 +11,7 @@ fold"). A start-up that asks its host anything, leaves a value the image cannot 
 runs or folds past its budget is not run there: the program compiles as it came
 (`StartupImage.Outcome.declined`, printed under `-Drontolisp.startup-image.debug=true`). One that
 ran is kept only where its module is the smaller one ("The image": the size rule).**
+**A component of a WASI world at `closed` has one too ("A component" below).**
 `-Drontolisp.startup-image=false`, or `CompileFrontend.Options.startupImage(false)` (the tests'
 `CompileFrontendAccess.closedReactorFile`, which reads the forms the image is given), leaves
 every start-up to its module; `=true` keeps the one run there whatever its module's size.
@@ -449,6 +450,38 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `Math.abs(Long.MIN_VALUE)` is negative -- the inline-integer test let the lowest long in
   (`a negative count -3`, a field of `@EnableWebMvc`'s heap); it is an atom as every integer
   past 2^40 is.
+
+## A component (2026-12-21)
+
+**Invariant: a component's start-up runs where it is compiled only where it asks its host for
+nothing, or where the build asks for the run (`startupImage(true)`,
+`-Drontolisp.startup-image=true`: `StartupImage.ASKED`); asked for, it is answered as by a host
+granting nothing, and those answers stay whatever the host of the run grants.** No question of
+the host is answered silently.
+
+- **Strict** (`asked` false): `%host-getcwd`, `%file-stat`, `%read-link`, `%nano-time` and
+  `%unix-nano-time` end the run as entropy does; the environment and the arguments are an
+  import's, so `Run.hosted` ends it there. `hello-servlet` is left to its module (`PORT`), Spring
+  Boot too.
+- **Asked**: the program's own `%host-getenv`, `%host-environ`, `%host-argv` (environment.lisp,
+  over the import) are not evaluated and the run's nil answers stand; `OPEN` answers nil where nil
+  is asked for of a file that is not there (localtime.lisp's `/etc/localtime`), else ends the run.
+  `%nano-time` is 1, not the build's clock: wasi's monotonic clock counts from a moment of the
+  host's choosing (wasmtime: near 0 as the instance starts), so a deadline made of the build's
+  would lie centuries ahead. A sleep ends the run (`%wait-set-swap`). A run declined though asked
+  for is a warning naming the question.
+- **What is fixed for Boot**: no variable (`SERVER_PORT`, `SPRING_APPLICATION_JSON`), no file
+  beside the application, UTC, the log's times of the start. The README's twelve requests answer a
+  JDK's. Doc: `doc/*/compiling/wasm.md`, the table of the fixed answers.
+- The fold's root is the same (`%serve-handle`'s `wasm-export`); an `await` is a built-in the walk
+  does not know, so what it answers was handed out.
+- **Measured** (raw / gzip -9; first request under wasmtime 51 serve, cached; left to the module ->
+  run where compiled): Boot 5,569,096 / 2,524,379, 5.7-5.8 s -> 5,191,294 / 2,494,491, 0.28-0.37 s;
+  `rest-controller` 2,482,571 / 1,163,347, 109 ms -> 2,215,139 / 1,079,962, 127 ms;
+  `hello-servlet` 271,719 / 117,639, 4.5 ms -> 233,415 / 101,323, 3.0 ms; `hello-mvcfn-spring`
+  939,668 / 502,483, 55 ms run where compiled.
+- Pinned: `StartupImageTest` (each question of the strict run, the asked answers, the sleep),
+  `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg.
 
 ## The first request
 

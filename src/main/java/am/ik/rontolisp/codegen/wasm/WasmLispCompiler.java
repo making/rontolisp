@@ -3198,6 +3198,15 @@ public final class WasmLispCompiler implements LispCompiler {
 	// .kb/wasm-gc-heap-pregrow.md for the sweep and the re-evaluation trigger.
 	static final int GC_HEAP_PREGROW_SERVE_BYTES = 1024 * 1024;
 
+	// The factor of a served component at --optimize=closed, whose size follows the
+	// program from the serve constant up: a framework's start-up, which runs in the
+	// instance's first request, collects its way through tens of megabytes otherwise, and
+	// what it starts from in the module's image is live from the first. An eighth of the
+	// command's factor: a small program keeps about the constant, as it would pay for the
+	// growth on each instance, and a larger one gets about what its first request is
+	// shortest with (measured: .kb/wasm-gc-heap-pregrow.md, "Why serve is different").
+	static final int GC_HEAP_PREGROW_CLOSED_SERVE_CODE_FACTOR = 2;
+
 	// Reader cursor/end (absolute byte offsets) used by the read/load runtime.
 	static final int READ_CURSOR_ADDR = 88;
 
@@ -5888,6 +5897,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.unreadReports(this.unreadReports)
 			.handlersReadNoClass(this.handlersReadNoClass)
 			.currentTaskGlobalIndex(currentTaskGlobalIndex)
+			.waitSetGlobalIndex(schedSetGlobalIndex)
 			.initOnceGlobalIndex(initOnceGlobalIndex)
 			.reentryGuardGlobalIndex(reentryGuardGlobalIndex)
 			.reentrant(this.reentrant)
@@ -11241,11 +11251,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * Whether the finished module's initial memory is packed ({@code WasmDataPack}): for
 	 * every target that is not a served component, which is instantiated per request
 	 * batch and would pay the decoding each time. A {@code --no-wasi} module (a Worker)
-	 * packs too: raw bytes are what its size is asked in, and the pack saves a fifth to
-	 * half of them while gzip grows a few percent.
+	 * packs too, and so does a served component at {@code --optimize=closed}: raw bytes
+	 * are what its size is asked in, and the pack saves a fifth to half of them while
+	 * gzip grows a few percent.
 	 */
 	private boolean packsData() {
-		return !this.serve;
+		return !this.serve || closedService();
 	}
 
 	// -Drontolisp.wasm.debug-func-sizes (the wasm twin of
@@ -13193,7 +13204,16 @@ public final class WasmLispCompiler implements LispCompiler {
 				code += body.length;
 			}
 		}
-		return gcHeapPregrowBytes(this.serve, code);
+		return gcHeapPregrowBytes(this.serve, closedService(), code);
+	}
+
+	/**
+	 * Whether this is a component serving requests under its WASI world at
+	 * {@code --optimize=closed}, which asks for the smallest module and whose instance
+	 * answers one request after another.
+	 */
+	private boolean closedService() {
+		return this.serve && !this.noWasi && this.optimize.assumesOneThread();
 	}
 
 	/**
@@ -13213,15 +13233,18 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * fresh draw per build; the measurements and the bands are in
 	 * {@code .kb/wasm-gc-heap-pregrow.md}.
 	 * @param serve whether this is a served component (per-instance, latency-bound)
+	 * @param closed whether the served component is one at {@code --optimize=closed},
+	 * whose size follows its code
 	 * @param codeBytes the emitted user function bodies' total size
 	 * @return the allocation size in bytes
 	 */
-	static int gcHeapPregrowBytes(boolean serve, long codeBytes) {
-		if (serve) {
+	static int gcHeapPregrowBytes(boolean serve, boolean closed, long codeBytes) {
+		if (serve && !closed) {
 			return GC_HEAP_PREGROW_SERVE_BYTES;
 		}
-		long scaled = codeBytes * GC_HEAP_PREGROW_CODE_FACTOR;
-		long clamped = Math.max(GC_HEAP_PREGROW_BYTES, Math.min(GC_HEAP_PREGROW_MAX_BYTES, scaled));
+		long scaled = codeBytes * (serve ? GC_HEAP_PREGROW_CLOSED_SERVE_CODE_FACTOR : GC_HEAP_PREGROW_CODE_FACTOR);
+		long clamped = Math.max(serve ? GC_HEAP_PREGROW_SERVE_BYTES : GC_HEAP_PREGROW_BYTES,
+				Math.min(GC_HEAP_PREGROW_MAX_BYTES, scaled));
 		// Rounded UP, not to the nearest: the factor above is chosen to leave ~2x the
 		// live set, and rounding down would spend exactly that margin. Both bounds are
 		// powers of two, so the result never leaves the clamp.
@@ -14825,6 +14848,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		int currentTaskGlobalIndex = -1;
 
 		/**
+		 * The global index of the waitable-set handle what the program starts joins (a
+		 * {@code mut i32}, asyncMode), or -1.
+		 */
+		int waitSetGlobalIndex = -1;
+
+		/**
 		 * The global index of the init-once flag (a {@code mut i32}), or -1 where every
 		 * export may assume the top level ran. A component that lifts no {@code run} runs
 		 * the top level (_start) under it instead, in the first call that needs it: serve
@@ -15155,6 +15184,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.unreadReports = builder.unreadReports;
 			this.handlersReadNoClass = builder.handlersReadNoClass;
 			this.currentTaskGlobalIndex = builder.currentTaskGlobalIndex;
+			this.waitSetGlobalIndex = builder.waitSetGlobalIndex;
 			this.initOnceGlobalIndex = builder.initOnceGlobalIndex;
 			this.reentryGuardGlobalIndex = builder.reentryGuardGlobalIndex;
 			this.reentrant = builder.reentrant;
@@ -15430,6 +15460,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private int currentTaskGlobalIndex = -1;
 
+			private int waitSetGlobalIndex = -1;
+
 			private int initOnceGlobalIndex = -1;
 
 			private int reentryGuardGlobalIndex = -1;
@@ -15564,6 +15596,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.unreadReports = proto.unreadReports;
 				this.handlersReadNoClass = proto.handlersReadNoClass;
 				this.currentTaskGlobalIndex = proto.currentTaskGlobalIndex;
+				this.waitSetGlobalIndex = proto.waitSetGlobalIndex;
 				this.initOnceGlobalIndex = proto.initOnceGlobalIndex;
 				this.reentryGuardGlobalIndex = proto.reentryGuardGlobalIndex;
 				this.reentrant = proto.reentrant;
@@ -16153,6 +16186,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder currentTaskGlobalIndex(int currentTaskGlobalIndex) {
 				this.currentTaskGlobalIndex = currentTaskGlobalIndex;
+				return this;
+			}
+
+			Builder waitSetGlobalIndex(int waitSetGlobalIndex) {
+				this.waitSetGlobalIndex = waitSetGlobalIndex;
 				return this;
 			}
 

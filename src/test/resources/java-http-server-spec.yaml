@@ -6,7 +6,9 @@
 # through the glue --emit-js-glue writes, as a Cloudflare Worker's runtime does --, the
 # same reactor compiled --optimize=closed (`closed`: one thread; a request's `reactor`
 # deviation and skip are its own unless it names `closed`; a `hostTimer` or `tcp` program
-# is not run there) and asked the same requests in turn. @PORT@ stands for the port a leg binds (0: the program tells
+# is not run there) and the same component (`component-closed`, which takes `component`'s
+# so; a program of an HTTP client or a socket keeps its threads' scheduler there) -- and
+# asked the same requests in turn. @PORT@ stands for the port a leg binds (0: the program tells
 # the one it got), @ORIGIN@ for the test's local origin and @LEG@ for the leg's name. Written here; nothing is copied or translated from a JDK or its tests
 # (.kb/java-frontend-provenance.md).
 #
@@ -65,8 +67,8 @@
 # Spring's AOT engine first (the plugin's driver), an example whose pom runs Spring Boot's
 # process-aot Spring Boot's (SpringApplicationAotProcessor): every compiled leg reads what
 # it generated, and a `jdk-aot` leg runs the JDK in AOT mode. `startupImage` compiles the
-# `closed` leg with its start-up run where it is compiled, as the example's Worker is
-# (-Drontolisp.startup-image=true, by a process of its own); `compileSeconds` and
+# closed legs with their start-up run where it is compiled, as the example's Worker is
+# (-Drontolisp.startup-image=true, each by a process of its own); `compileSeconds` and
 # `startSeconds` raise a leg's 300 s for its compile and 120 s to say where it listens.
 programs:
   - name: server
@@ -1506,6 +1508,15 @@ programs:
                           held.complete();
                           response.getWriter().println("release");
                       }
+                      case "/pause" -> {
+                          try {
+                              Thread.sleep(20);
+                          }
+                          catch (InterruptedException ex) {
+                              throw new ServletException(ex);
+                          }
+                          response.getWriter().println("went on");
+                      }
                       case "/timeout" -> {
                           AsyncContext async = request.startAsync();
                           async.setTimeout(100);
@@ -1657,10 +1668,14 @@ programs:
                   }, servlet -> servlet.urlPatterns("/stop"))
                   .start();
               System.out.println("listening " + server.port());
-              // the program's own thread waits while the server serves
-              STOPPED.await();
-              server.stop(Duration.ofSeconds(5));
-              note("stopped");
+              // the program's own thread waits while the server serves, but on the one
+              // thread of a component, which its host calls for each request: none could
+              // come in before main returned
+              if (!"@LEG@".equals("component-closed")) {
+                  STOPPED.await();
+                  server.stop(Duration.ofSeconds(5));
+                  note("stopped");
+              }
           }
 
       }
@@ -1866,6 +1881,9 @@ programs:
         expected: |
           200
           held|released
+        deviates:
+          # no thread of the request's ends its wait, and no other request comes in
+          component-closed: (no response)
       - name: a-listener-answers-the-timeout
         request: GET /app/later/timeout
         expected: |
@@ -1978,6 +1996,14 @@ programs:
           paths [/css/, /docs/, /index.html, /notes.txt] [/css/site.css]
           stream abcde null null
           found true null null
+      # after the requests that find what an earlier one left: the host may start an
+      # instance more for these
+      - name: servlets-that-sleep-at-once
+        request: GET /app/later/pause
+        times: 12
+        expected: |
+          200
+          went on
       - name: a-servlet-counts-the-stop-down
         request: GET /app/stop
         expected: |

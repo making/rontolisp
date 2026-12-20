@@ -1,12 +1,14 @@
 package am.ik.rontolisp.cli;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.CompileTimeBoundp;
-import am.ik.rontolisp.compiler.EvalReferences;
+import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.CurrentPackageIntern;
+import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.JavaClassLookup;
 import am.ik.rontolisp.compiler.WitExportDirective;
@@ -299,9 +301,10 @@ final class CompileFrontend {
 	 * @param startupImage whether a Java program's start-up runs where the program is
 	 * compiled ({@link StartupImage}): {@code null} for the compile's rule (it runs, and
 	 * its module is kept where it is the smaller one, unless
-	 * {@code -Drontolisp.startup-image} says otherwise), {@code true} for one run there
-	 * and kept whatever its module's size, {@code false} for none, which a caller that
-	 * wants the program as its start-up finds it says
+	 * {@code -Drontolisp.startup-image} says otherwise; a component's only where it asks
+	 * its host for nothing), {@code true} for one run there and kept whatever its
+	 * module's size, {@code false} for none, which a caller that wants the program as its
+	 * start-up finds it says
 	 * @param sourceDateEpoch the clock a Java program's start-up reads where it runs
 	 * here, as {@code SOURCE_DATE_EPOCH} writes it (seconds since the epoch):
 	 * {@code null} for that variable of the environment, and the machine's clock where it
@@ -501,10 +504,11 @@ final class CompileFrontend {
 			/**
 			 * Sets whether a Java program's start-up runs where the program is compiled
 			 * ({@link StartupImage}: a {@code --no-wasi} module at
-			 * {@code --optimize=closed}).
+			 * {@code --optimize=closed}, or a component).
 			 * @param startupImage {@code true} for one run there and kept whatever its
-			 * module's size, {@code false} for none; {@code null}, as when never set, for
-			 * the compile's rule
+			 * module's size -- a component's as under a host granting nothing --,
+			 * {@code false} for none; {@code null}, as when never set, for the compile's
+			 * rule, under which a component's asks its host for nothing
 			 * @return this builder
 			 */
 			Builder startupImage(@Nullable Boolean startupImage) {
@@ -597,6 +601,72 @@ final class CompileFrontend {
 	 */
 	static Result run(Request request) {
 		Options options = request.options();
+		boolean oneThread = runsOneThread(options);
+		Read read = oneThread && options.component() ? readForAComponent(request) : read(request, oneThread);
+		Result result = expand(read.loaded(), options);
+		if (read.lowered()) {
+			result = result.ofLoweredSource();
+		}
+		return read.image() == null ? result : result.lowersAtRunTime(read.image().encode());
+	}
+
+	/**
+	 * A program read for its target, every {@code (load ...)} inlined.
+	 *
+	 * @param loaded the forms and what they were read with
+	 * @param lowered whether the entry file is another language's than Common Lisp
+	 * @param image what a class lowering the program as it runs reads again, or
+	 * {@code null}
+	 */
+	private record Read(Loaded loaded, boolean lowered, @Nullable RunTimeImage image) {
+	}
+
+	/**
+	 * Whether the level's assumption of one thread ({@code --optimize=closed}) is one
+	 * this output's Java program is compiled under: a Preview 1 module's, a
+	 * {@code --no-wasi} one's, a component's that has a WASI world. Where the host has
+	 * events of its own to deliver among the threads -- the {@code --native} runner,
+	 * {@code --host-timer}'s idle, {@code --host-sockets}' waits, {@code --reentrant}'s
+	 * calls -- the threads keep their scheduler, and the level is size's.
+	 */
+	private static boolean runsOneThread(Options options) {
+		return options.oneThread() && options.wasm() && !options.noGc() && !(options.component() && options.noWasi())
+				&& !options.runnerHosted() && !options.hostTimer() && !hostSockets(options) && !options.reentrant();
+	}
+
+	/**
+	 * The program read for a component of one thread, or for one whose threads take turns
+	 * where the program waits for an answer of its host's that nothing bounds: the reply
+	 * of a request it sends, a socket. Such a wait would hold the stack, and with it the
+	 * instance, which then takes no request -- the one the answer waits for among them, a
+	 * program asking itself: neither would go on. Told after the read, whose lowered
+	 * forms name such a wait only where the program reaches it
+	 * ({@link JavaLibrary#waitsForItsHost}).
+	 */
+	private static Read readForAComponent(Request request) {
+		List<CompileWarnings.FullWarningList> lists = new ArrayList<>();
+		CompileWarnings.Held lines = CompileWarnings.hold();
+		Read read;
+		try (lines; CompileWarnings.CollectingFullWarnings full = CompileWarnings.fullWarnings(lists::add)) {
+			read = read(request, true);
+		}
+		catch (RuntimeException | StackOverflowError ex) {
+			lines.release();
+			throw ex;
+		}
+		String waited = JavaLibrary.waitsForItsHost(read.loaded().forms());
+		if (waited == null) {
+			lines.release();
+			lists.forEach(list -> CompileWarnings.fullWarnings(list.text(), list.omittedStatements()));
+			return read;
+		}
+		CompileWarnings.note("--optimize=closed: the program reaches " + waited
+				+ ", whose waits a component's host ends: its threads take turns, as at --optimize=size");
+		return read(request, false);
+	}
+
+	private static Read read(Request request, boolean oneThread) {
+		Options options = request.options();
 		String entryFile = request.entryFile();
 		boolean wasm = options.wasm();
 		boolean component = options.component();
@@ -687,12 +757,8 @@ final class CompileFrontend {
 		}
 		// And #+rontolisp-one-thread names a module whose program runs on one thread
 		// (--optimize=closed): a Java program's threads run each to its end where the
-		// thread running waits, and nothing is lowered to be suspended. Where the host
-		// has events of its own to deliver among the threads -- a component, the
-		// --native runner, --host-timer's idle, --host-sockets' waits -- the threads
-		// keep their scheduler, and the level is size's.
-		if (options.oneThread() && wasm && !noGc && !component && !options.runnerHosted() && !options.hostTimer()
-				&& !hostSockets(options) && !options.reentrant()) {
+		// thread running waits, and nothing is lowered to be suspended.
+		if (oneThread) {
 			features = features.with(List.of(Features.ONE_THREAD));
 		}
 		// And LAST, whatever the user declared with --feature: names a portable library's
@@ -744,7 +810,7 @@ final class CompileFrontend {
 			// evaluation of the forms before it left (.kb/readtables.md).
 			List<LispVal> loaded = LoadInliner.inlineSource(request.source(), files, options.baseDir(),
 					request.systemPath(), features, request.dists(), request.standards(), entryFile);
-			return expand(new Loaded(loaded, features, request.standards(), false, null, true), options);
+			return new Read(new Loaded(loaded, features, request.standards(), false, null, true), false, null);
 		}
 		List<LispVal> read;
 		RunTimeImage image = null;
@@ -768,9 +834,7 @@ final class CompileFrontend {
 		// The other languages have no *load-truename* to answer.
 		List<LispVal> loaded = LoadInliner.inline(read, files, options.baseDir(), request.systemPath(), features,
 				request.dists(), request.standards(), null);
-		Result result = expand(new Loaded(loaded, features, request.standards(), image != null, null, true), options)
-			.ofLoweredSource();
-		return image == null ? result : result.lowersAtRunTime(image.encode());
+		return new Read(new Loaded(loaded, features, request.standards(), image != null, null, true), true, image);
 	}
 
 	// Whether the module's sockets are its host's: --host-sockets on a --no-wasi wasm-GC
@@ -971,7 +1035,7 @@ final class CompileFrontend {
 		// scheduler settles). Spliced like http.lisp; a no-op elsewhere (the
 		// interpreter/JVM keep their CompletableFuture timer, Preview 1 keeps the
 		// compile error).
-		loaded = WaitForLibrary.process(loaded, spliceBackend);
+		loaded = WaitForLibrary.process(loaded, spliceBackend, features);
 		// The CLIENT tls built-ins (tls-connect / tls-upgrade) on the --component path
 		// are the tls.lisp library over a wit-imported wasi:tls@0.3.0-draft. It rides
 		// sockets.lisp's entry table, so it must splice BEFORE SocketsLibrary: the
@@ -1161,23 +1225,29 @@ final class CompileFrontend {
 		// those two flags emit the artifact they emitted before the markers existed.
 		program = (!dynamic && !noPrune) ? LibraryDefunPruner.prune(program)
 				: LibraryDefunPruner.stripSystemMarkers(program);
-		// --optimize=closed on a --no-wasi module: a Java program's start-up -- its
-		// top-level forms, its static initialization, main -- runs here, and the module
-		// starts from the heap it left (eval/StartupImage). AFTER the pruner, whose
-		// program is the one the module holds, and before the exit splice, so that a
-		// start-up ending the program stops the run instead of reaching exit.lisp's trap.
-		// -Drontolisp.startup-image=false leaves it to the module (.kb/startup-image.md).
-		// The heap is bytes of the module too, so the program as it came goes on beside
-		// the one its start-up ran for: the backend keeps the smaller module of the two
-		// (WasmSourceCompiler.compileProgram). A compile told which it wants
-		// (Options.startupImage) has that one alone.
+		// --optimize=closed on a --no-wasi module or a component: the start-up of a Java
+		// program -- its top-level forms, its static initialization, main -- runs here,
+		// and the module starts from the heap it left (eval/StartupImage); a component's
+		// only where it asks its host for nothing or the build asks for the run. AFTER
+		// the pruner, whose program is the one the module holds, and before the exit
+		// splice, so that a start-up ending the program stops the run instead of reaching
+		// exit.lisp's trap. -Drontolisp.startup-image=false leaves it to the module
+		// (.kb/startup-image.md). The heap is bytes of the module too, so the program as
+		// it came goes on beside the one its start-up ran for: the backend keeps the
+		// smaller module of the two (WasmSourceCompiler.compileProgram). A compile told
+		// which it wants (Options.startupImage) has that one alone.
 		List<LispVal> startupLeft = null;
 		@Nullable Boolean startupAsked = options.startupImage();
-		if (((startupAsked != null) ? startupAsked : StartupImage.REQUESTED) && noWasi && !component
+		if (((startupAsked != null) ? startupAsked : StartupImage.REQUESTED) && (noWasi || component)
 				&& features.contains(Features.ONE_THREAD) && JavaLibrary.runs(program)) {
-			StartupImage.Outcome outcome = StartupImage.apply(program, features, options.sourceDateEpoch());
+			boolean asked = (startupAsked != null) ? startupAsked : StartupImage.ASKED;
+			StartupImage.Outcome outcome = StartupImage.apply(program, features, options.sourceDateEpoch(), asked);
 			if (outcome.declined() == null && startupAsked == null && StartupImage.SIZED) {
 				startupLeft = program;
+			}
+			if (outcome.declined() != null && asked && component) {
+				CompileWarnings.note("warning: the start-up runs where the component starts, not where it is compiled: "
+						+ outcome.declined());
 			}
 			program = outcome.program();
 		}

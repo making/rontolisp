@@ -496,7 +496,7 @@ $ mvn test
 | `emitJsGlue` | `rontolisp.emitJsGlue` | `false` | `--emit-js-glue`: ホストのグルーを出力の隣に書く |
 | `emitWorkerEntry` | `rontolisp.emitWorkerEntry` | `false` | [`--emit-worker-entry`](../guides/wasm-host-boundary.md#generating-the-host-glue---emit-js-glue): Cloudflare Worker の `index.js` をグルーの隣に書く。すでにあれば書かない。`emitJsGlue` を含意する |
 | `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](wasm.md#optimize-tree-shaking): `default`、`size`、`closed`、`off` |
-| `startupImage` | `rontolisp.startupImage` | 2 つのうち小さいモジュール | この実行だけの [`-Drontolisp.startup-image`](wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)。`closed` の `noWasi` モジュールが対象。`true` はモジュールのサイズにかかわらず起動処理をコンパイル時に実行し、コンパイルは 1 回。`false` は起動処理をモジュールに残す |
+| `startupImage` | `rontolisp.startupImage` | 2 つのうち小さいモジュール | この実行だけの [`-Drontolisp.startup-image`](wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)。`closed` の `noWasi` モジュールか `component` が対象。`true` はモジュールのサイズにかかわらず起動処理をコンパイル時に実行し、コンパイルは 1 回。コンポーネントの起動処理は、環境変数もファイルも許可しないホストの下と同じ答えで実行する。`false` は起動処理をモジュールに残す |
 | `simd` | `rontolisp.simd` | `false` | [`--simd`](wasm.md#simd-acceleration---simd): v128 のカーネル |
 | `reportLocations` | `rontolisp.reportLocations` | | [`--report-locations`](wasm.md#uncaught-condition-locations---report-locations) |
 | `native` | `rontolisp.native` | `false` | [`--native`](native.md): ネイティブ実行ファイル |
