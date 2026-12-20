@@ -1297,6 +1297,15 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
     (`ClojureArms.isFamilyName`, asked of every symbol of every program): 101 -> 94 s
     (two runs each, 64 cores), every output byte-identical. Fewer passes is the lever left
     in the lowering.
+- **The backend's walks after the start-up image (measured 2026-12-20 at `d9b7e36c3`, JFR
+  10 ms samples of a JVM compile's main thread)**: `compileProgram` outside the shake is
+  ~17 s of the backend's 35-44 s on `WebMvcApplication`. `expandTopLevelDefinitions` is
+  4.7 s WebMvc / 10.1 s Boot, spread over ~20 helpers (largest ~0.3 s:
+  `computeDescendantStructTags`, `referencesFunction`, `usesSymbol`, `usesAnySymbol`,
+  `anyCons`, `splitQualified`, `containsFunctionReference`); the nine system generics'
+  `usesSymbol` walks (0.39 s WebMvc / 0.74 s Boot) would become one names walk + 9 lookups
+  (below 1 s alone). No single duplicated whole-program walk over 1 s was found; merging
+  the ~100 walks needs an audit of which forms are asked the same question twice.
 - **What the wasm is made of, 2026-12-07** (develop `2d6398133`; Preview 1 6,490,342 B: code
   4,301,777 in 15,192 functions, data 2,119,298 in 1,691 segments, globals 52,704; the code
   decoded instruction by instruction, each data write's caller logged): **code by owner** --

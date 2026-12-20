@@ -425,7 +425,11 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     maps 1 s, `Readers`' `HashSet` 1.2), the started program's backend 37 and its shake 21
     (the outliner 4.2, the ref-type fold 3.9); the other backend, 60 s, beside it. No lever:
     the class objects made only where nothing changed since the last ones (2 of 24, 0.9 s,
-    and their forms differ).
+    and their forms differ). A JVM takes no option from the program it runs: choosing C2
+    (`-XX:-UseJVMCICompiler`, 500 CPU s against 619) would need a compile run as a JVM of
+    its own (`main` starting `java` with the option, as the binary runs itself again for its
+    heap floor), at the price of a second JVM's start and memory, and is no option where the
+    compile runs inside another program's JVM (the Maven plugin).
     **Trap**: what the compile path keeps per thread is lost on the second thread unless it
     is forked to it: the source positions (`SourceProvenance.fork`; a failure there is
     placed for the compile boundary by `adoptFailure`), the test of which warnings count
@@ -1788,6 +1792,28 @@ budget's unit.
   already shortened grows the gzip. The framed intern rows (`buildInternBlob`) are no data to drop by
   the reach alone: `_intern` reads them, `%java-structure-name` reads the `symbol-name` of a tag, and a
   symbol's name may begin with a double quote.
+- **An escaped heap group's members are handed out once** (2026-12-20,
+  `StartupFold.handOut`, `Group.handedOut`). `handOut(El)` walked every member of a group
+  on every call: `WebMvcApplication`'s fold made 20.8 M `handOut(El)` calls, 0.29 M of them
+  a group walking 719.4 M members; `ref()` 722.27 M calls (22,382 misses), `handOutInstance`
+  724.78 M (720.93 M already out). JFR (profile, 10 ms) put 17.7 s of the fold loop's 61.5 s
+  in `ref()`, 2.7 s in `handOutInstance` and 8.4 s in `handOut`. A group remembers that its
+  members were handed out; `handOut` returns early for an element already out (a handed
+  instance or new instance, an escaped container or made container, a class whose instances
+  are handed out, a group walked); `Readers.add` remembers the last item added (15.7 M of
+  26.5 M registrations repeated it). Main-thread CPU (probe build, `ThreadMXBean`), fold
+  loop before -> after, median of 3 alternating runs: `WebMvcApplication` 61,351 -> 28,546
+  ms; one run each: `rest-controller` `Application` 54,029 -> 28,199 ms (fold 56,772 ->
+  31,331 ms), `spring-boot-webmvc` Worker 129,409 -> 56,173 ms (fold 136,488 -> 63,551
+  ms). Walks, contexts, joins and reached unchanged: 683,602 / 278,057 /
+  89,316,120 / 20,450 of 24,478; 633,250 / 240,851 / 67,859,344 / 17,312 of 20,964;
+  1,374,240 / 482,279 / 178,971,890 / 46,420 of 54,912. Modules byte-identical:
+  `WebMvcApplication` 2,443,893 B / gzip -9 -n 1,205,428; `spring-boot-webmvc` Worker
+  5,040,949 / 2,456,291. Pinned by `StartupImageTest`. Clean JVM compiles at load 16-21 on
+  2026-12-20 (`/usr/bin/time -v` on the new jar): `Application` 131.6 s wall (611.9 CPU s,
+  3.8 GB), `WebMvcApplication` 138.0 s (637.4 CPU s, 4.2 GB) -- under the served corpus's
+  300 s limit's half (150 s) -- and `spring-boot-webmvc` Worker 288.4 s (902.1 CPU s,
+  4.8 GB), under its 1,200 s limit.
 
 ### The fine walk first (kept 2026-12-20)
 

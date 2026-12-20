@@ -357,3 +357,23 @@ within one hash: `-0.0` and `0.0` hash apart and stay distinct entries
 repeats an entry. Duplicates are legal in the class format, so dedup needs no flag; nothing in
 `am.ik.jvm`/`codegen.jvm` predicts "the next index will be `size()+1`" (grep-verified) and the
 wrappers are immutable.
+
+## The surface walks across the rounds (2026-12-20)
+`rootSynthesized` built a fresh `Spellings` over every live form each round and re-ran the
+surface walks on almost the same forms (round 2 differed by 17 forms of 31,810 in
+`rest-controller`'s `WebMvcApplication`, 93 of 93,254 in `spring-boot-webmvc`'s Worker). One
+`Spellings` now lives across a prune's rounds and each round hands it only the forms gone live
+since; every walk reads each form once (`Spellings.walkedAny` / `walkedMerge` / `walkedWhole`;
+`LispPreludeLibraryTest#anIncrementalWalkAnswersAsAOneShotWalkDoes`). Main-thread CPU (probe,
+`ThreadMXBean`): round 2 1,109 -> 128 ms (median of 3 / 2), prune 4,378 -> 3,207 ms
+(`WebMvcApplication`); round 2 2,581 -> 342 ms, prune 9,687 -> 7,286 ms (`spring-boot-webmvc`
+Worker, one run each).
+
+Left: round 1 (1.2-1.3 s WebMvc, 2.65 s Boot) and the prelude's surface fixpoint (1.40 /
+3.11 s) still ask the same ~17 whole-program walks once each: names 0.10/0.26 s,
+prints-readably 0.10/0.26, wide-element-stream 0.12/0.31 (with opensComputedWideStream
+0.17/0.20), make-array 0.10+0.05/0.20+0.11, computed-package-designator 0.09/0.12,
+operator-function 0.08/0.12, read-from-string 0.07/0.21, write-to-string 0.06/0.19, setf macro
+pair 0.10/0.24, pprint 0.04/0.11, loop 0.04+0.04/0.12+0.11, format 0.03/-, eval-operators
+0.04/-. One traversal or a head-symbol index would cut round 1 and the fixpoint by at most
+~2 s WebMvc / ~5 s Boot; not done.
