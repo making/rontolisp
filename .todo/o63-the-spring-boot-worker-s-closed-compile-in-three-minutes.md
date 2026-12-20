@@ -54,25 +54,77 @@ the full numbers are in `.kb/startup-image.md`):
 - **The backend** (45.9 s): `shakeCore` 2638 of 7623 samples (~29 s under JFR:
   `WasmRefTypeFolder`, `WasmOutliner`, `WasmCalleeParams`, `WasmConstantParams`, `decode`,
   `WasmDataPack`), `expandTopLevelDefinitions` ~10 s (scans `isProperList`, `usesSymbol`,
-  `LispNames.isQuote`, `toList`, `RuntimeNameProducers.scan`, `rebuildSpine`, ...), the
-  expression/let/if compilers.
+  `LispNames.isQuote`, `toList`, `RuntimeNameProducers.scan`, `rebuildSpine`,
+  `GlobalVarCollector`, `BuiltinFunctionWrappers`), the expression/let/if compilers ~27 s.
 
-Plan, the largest first, each measured before it is built:
+**Where the 33 s the table missed went** (2026-12-20, `ThreadMXBean` laps on the same build;
+`.kb/startup-image.md`): the backend was **83.1 s**, not 45.9 -- the table's row held only the
+pre-`AstOutliner` scans (`expandTopLevelDefinitions` is 6.5 s of its 18.6: the other 12 are
+the statements of `compileProgram` before it) and the outliner. JVM start to `run()` 1.1 s.
+Backend, wall: pre-expand scans 18.6, `AstOutliner` 2.2-3.1, `CrossLambdaExitLowering` 0.4,
+statements before Pass 2a 19.3, Pass 2a defuns 8.6-9.2, lambdas 1.7-2.0, emit 0.1, narrow and
+host-import injection 0.7, `shakeCore` 31.2.
 
-1. **One table of the whole compile on one build** -- done (the table above). The fork is not
-   part of the Worker's compile; nothing outside the main thread matters.
-2. **The start-up run**: the JFR breakdown is above; no lever built or measured yet. The
-   interpreted evaluation dominates and is already the compiled closure tree
-   (`.kb/interpreter-compiled-bodies.md`); the preamble (~3 s) and `Image.<init>` (~2.6 s) are
-   the smaller, less hot parts. The same answers, the same count of the run's budget.
-3. **The fold's loop**: `Readers`' `HashSet` as an open-addressed identity set was tried on
-   2026-12-20 (probe builds without JFR, old then new at load 10-12): fold loop 53.8 -> 52.2 s
-   CPU (1.6 s, 3%), walks/joins/reached and the module's bytes unchanged; under 3 s, not kept.
-   Still open: the other per-walk lookups above (`itemFor`, `recorded`, `evalDataCons`'s
-   operator classification, `imm`) and `widened`. The same walks, joins and reached functions.
-4. **The backend**: the shake, the outliner, the ref-type fold and the walks of
-   `compileProgram`; what runs on one thread and asks nothing of another function can run on
-   several, where the output does not depend on the order. Not started.
+## Kept 2026-12-20 (this worker; commits 4b8c04d54, c01b77f2c, acff425d9)
+
+- **The shake's per-function scans and per-body rewrites on threads** (`am/ik/wasm/WasmParallel`,
+  up to 8 threads, results merged in ordinal order; determinism pinned in
+  `WasmOutlinerTest`, `WasmConstantParamsTest`, `WasmCalleeParamsTest`; `.kb/startup-image.md`):
+  `shakeCore` 31.2 -> ~25.5 s wall, backend 81.3 -> ~76 s. `WasmOutliner`'s window counts stay
+  one sequential table (per-range tables doubled a program's tens of millions of keys; the
+  ci-spec corpus at 6 concurrent compiles and `-Xmx6g` ran out of heap, passes with one).
+  Still single-threaded and largest: `WasmRefTypeFolder` + `WasmCallForwarding` 5.6 s (whole-
+  module fixpoint), `WasmConstantParams` + `WasmCalleeParams` 4.8 s (rounds; candidate scans
+  already parallel), the size-level `WasmOutliner` + `WasmI31Arguments` + `WasmIndexOrder`
+  4.0 s (outliner's `analyze` and place scan parallel; its greedy selection and the index
+  orders sequential), `WasmDeadGlobalStores` 2.1, `WasmLocalSink` 1.1, `WasmPeephole` 1.1,
+  `WasmInliner` 1.1, `WasmDataPack` 0.9, `WasmI31Constants` 0.8, `WasmLiteralTable` 0.9,
+  `WasmLocalCopies`/`Coalesce`/`Order` 0.9, `WasmTreeShaker` 0.8, `WasmUnusedParams` 0.6,
+  `WasmNullTests` + `WasmCheckedReads` 0.6. A `WasmRefTypeFolder` decoded-body cache was tried
+  and reverted: no visible gain, and the corpus test's 6 concurrent compiles ran out of heap.
+- **The fold's full walk inner loops**: `Readers`' open-addressed identity set, `Code.items`
+  open-addressed identity map, `recorded` without a lambda, `imm` identity cache, one operator
+  kind lookup in `evalDataCons`, `El.kind` for `widened`. Worker probe, load 10-19: fold loop
+  53.4 -> 44.9 s CPU (45.4 wall), fine loop 4.2 -> 3.8, fold 70.2 -> 60.9 wall; walks
+  1,374,240, contexts 482,279, joins 178,971,890, reached 46,420/54,912 and the module bytes
+  (`d7eb6b36be43be94`, 5,040,949 B, gzip -9 -n 2,456,291) all the same.
+
+The three kept changes bring the probe build from ~275.8 s to ~260 s (measurements were not
+side by side at one load; fold1 at load 19->9 was 4:29.43 = 269.4 s with read 58.9). The goal
+(180 s) is not met.
+
+## What is left, measured 2026-12-20 on the merged tree (probe builds, load 2-19)
+
+1. **The scans of `compileProgram` around `expandTopLevelDefinitions`** (18.6 s: 6.5 s in
+   `expandTopLevelDefinitions`, 12 s in the statements before it): `packageResolver.resolveProgram`
+   1.24, the `noWasi` block 1.1, `StreamOperandChecks` 0.51, `OperandArgumentChecks` 0.45,
+   `rewriteAsyncSugar` 0.48, `CompileTimeBoundp.fold` 0.31, `rewriteTopLevelAsyncDefuns` 0.25,
+   `RedefinedDefuns.names` 0.20, `usesAsync` scans 0.19; inside
+   `expandTopLevelDefinitions`: `refreshStructPredicates` 1.15, its form loop 1.13,
+   `withFormatRenderer` 0.47, `PureBuiltinFolder.foldProgram` 0.45, `hoistLoadTimeValues` 0.32,
+   `renameNestedSetfDefuns` 0.32, `NestedClassDefinitions` 0.28 + 0.22, `needsSignalClauseMatch`
+   0.24, then ~20 scans of 0.1-0.2 s each (`program.stream().anyMatch(...)` with `usesAnySymbol`
+   / `referencesFunction`). Not started.
+2. **The statements before Pass 2a** (19.3 s; each 0.1-0.9 s: `LambdaLists.desugarProgram` 0.61,
+   `WasmArityBundler.widestDispatchArity` 0.61, `SpecialVarCollector.collect` 0.58, the two
+   `anyNameResolvable` / `charvecFreeProgram` conditions 0.56 + 0.45, `namesReadLine` scans
+   0.35, `collectUnbindable` 0.29 (called twice with the same arguments: line 4402 and 5254),
+   the defun/decl collection loop 0.24, `collectFreeAssigned` 0.24, `makeArrayElementTypeCodes`
+   0.21, `collectProbedValueless` 0.19, `takesStringFunction` 0.19, `usesRuntimeFunctionBox`
+   0.18, ...). Most are independent read-only scans of one program version: candidates for
+   threads or a shared census. Not started.
+3. **Pass 2a defuns** 8.6-9.2 s (one body compiled per defun; Ctx shares module-level state,
+   so not parallel as it stands) and lambdas 1.7-2.0 s.
+4. **The start-up run** 30.8-32.8 s: the JFR breakdown above; `CompiledForms.arguments` (~8 s,
+   an array and an `ArgList` per call) remains the top candidate; the preamble (~3 s) and
+   `Image.<init>` (~2.6 s) are smaller. The same answers, the same count of the run's budget.
+5. **`Java.read`** 55-58 s: o54's measurements (rounds over the class objects ~10 s upper bound
+   to reuse arms; the 64-annotation-class rebase throws away a 14-15 s lowering; no way yet
+   seen to decide it before lowering). Not started; output bytes must stay identical.
+6. **The rest of the shake** listed above: `WasmRefTypeFolder` (5.6 s), `WasmConstantParams` +
+   `WasmCalleeParams` (4.8 s, rounds over 4 max), `WasmInliner`, `WasmTreeShaker`,
+   `WasmDataPack`, the outliner's greedy selection.
+7. **The fine walk** is o64's, not this item's.
 
 A step is kept where it cuts the wall time by 3 s or more on this Worker, the modules the same
 bytes: the Workers, the Java, Lisp and Clojure examples. Closed when the goal is met or no
