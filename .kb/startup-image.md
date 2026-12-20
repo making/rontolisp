@@ -1981,10 +1981,8 @@ them it is given up for the walk without them, whose budget is what the 200,000,
 - **Not closed, and compiled as before** (the same switches):
   - `mvcfn`: its first request initializes its `DispatcherServlet` (`ServletEntry.servlet()`: the
     example sets no `loadOnStartup`), so `refresh` and `createBean` are what a run calls.
-  - `rest-controller`: the five 18,420 of 20,962, 163 M joins; every switch on 18,379.
-    `HandlerMethod.createWithResolvedBean()` asks `getBean` a name the walk loses
-    (`transformedBeanName`), and bean creation follows; with the bean lookups answered too (`OU`,
-    unsound) SpEL, evaluating a `@RequestParam`'s default, reads a bean of any name.
+  - `rest-controller`: "The four gates of the rest-controller Worker" below. This list was measured
+    with the fault its trap names (a closure with no form).
   - Spring Boot: every switch on, past 200 M joins at 44,875 of 54,912, and the 26 start-up functions
     held too 40,905 (146 M): the sort of the listeners of `publishRequestHandledEvent`
     (`AnnotationAwareOrderComparator`) scans the annotations of heap classes and reads `any Method`.
@@ -2017,6 +2015,67 @@ enter 239,951. 112 requests of every method and of malformed headers, paths and 
 instance of its own and all in one: each answer the module's before. Deployed so (2026-12-20,
 `mvn -Pspring package`, wrangler 4.176.0: 910.87 KiB, gzip 498.72 KiB), `/` 200 and `/nope` 404 from
 the public address; `rest-controller` and `spring-boot-webmvc` are the deployed ones' size.
+
+### The four gates of the rest-controller Worker (measured 2026-12-20 on 567038e78; nothing kept)
+
+**No set of facts that can be made sound was found that cuts it by 10% within 200,000,000 joins.**
+Its 15 requests (498,409 B of 1,498,129 B of code) run Spring's annotation engine and reflection
+themselves, so the walk does not close as the hello world's does. What shrinks the module is that
+no request reaches the start-up's own functions, and four gates lead there, each opening others:
+`main` (a `Method` of any class invoked: the closures of `%class-members`' arms), a constructor
+invoked reflectively (a context made anew), `createBean` (a bean asked for by a name the walk lost)
+and SpEL (`doParseExpression`: the name or default of a `@RequestParam` evaluated). Held alone in
+the plain walk they take 22,349 B (`main`), 62,081 B (creation) and 72,117 B (SpEL) of functions
+away, all of them 167,257 B. The bounds -- modules built with what is held called nowhere, each
+answering the 15 requests as the base does (raw / gzip -9; base 2,145,791 / 1,057,159):
+
+| held | joins | reached | module |
+| --- | --- | --- | --- |
+| all four, in the fine walk | 117.4 M | 15,188 | 1,905,556 / 952,181 (-11.2% / -9.9%) |
+| creation and SpEL, with the marks and the lookups below | 140.9 M | 14,397 | 1,915,525 / 958,499 (-10.7% / -9.3%) |
+| all but SpEL, with the same | 128.4 M | 14,877 | 1,939,697 / 960,436 (-9.6% / -9.2%) |
+
+With SpEL open the module does not lose 10%, whatever else is shut. The sets (`exp-r9.diff` of
+`.todo/artefacts/o64-the-fine-walk-closes-the-rest-controller-worker/`, whose README says what each
+switch is; `F` the five facts of the fine walk, the plain walk else):
+
+| set | held | reached of 20,962 | joins | what stays open |
+| --- | --- | --- | --- | --- |
+| none | -- | 17,309 | 67.9 M | all four |
+| `F` | -- | 17,333 (18,421 with the trap below) | 112 M | all four |
+| `F`, the exact lookups and texts, `MA GC PL` | -- | 17,256 | 203 M | all four |
+| the same | all four | 14,141 | 226 M | -- |
+| the same, `HT CE KCA` | all four | 12,150 | past 1,500 M | does not end |
+| `F MA GC HT PL L1 CE` | -- | 14,979 | past 1,000 M | creation by `helloController`, SpEL by it |
+| the marks `MA X14 GC HT PL L1 CE` | -- | 17,345 | past 200 M | constructors, creation, SpEL, then `main` |
+| the marks | creation, SpEL | 14,586 | 135 M | neither `main` nor `refresh` |
+| the marks, the lookups answered (`OU`, unsound) | SpEL | 15,894 | 138 M | creation by `requestDataValueProcessor` |
+| the same, 4,096 texts a value (`S1 P2 GN TX`) | -- | 16,924 | past 200 M | SpEL, then all |
+| `F` and the same | creation, SpEL | 10,902 | past 200 M | 186 functions the requests enter not reached yet |
+
+- **`main` can be shut** in the plain walk: "any instance of a class" is the instances a value was
+  widened from (`MA`: without it a write through any `LinkedHashMap` fills the listener sets the
+  heap holds empty), and the class of a value handed out is one with an instance handed out (`HT`):
+  `com.example.Application` has none, and no table but its own arms names its place. What asks a
+  class object's arm (`%class-members`, `%class-method`, ..) is asked of each by itself (`CE`), each
+  (function, other arguments, class object) a walk of its own: asked again at each walk of a caller
+  it costs the square of the classes (`Types.Variable.getBounds()` alone 356 M joins).
+- **Creation is not shut**: requests ask the factory for `helloController` and, after a
+  `containsBean` that is false, for `requestDataValueProcessor` (`RedirectView`, `RequestContext`),
+  of a context that is any one handed out. With SpEL open a bean of any name is asked for.
+- **SpEL is not shut by anything measured.** The text it evaluates is the `name()` of a synthesized
+  annotation (`$Proxy4`, `Proxy.askedString`), which Spring computes by
+  `AnnotationUtils.invokeAnnotationMethod`: a method invoked reflectively, whose answer is what was
+  handed out, in both walks.
+- **Trap: a closure a question of the fine walk makes has no form.** `lambdaForms` is taken when the
+  image is made; the invoker of a `Method` or the maker of a `Constructor` a question answered
+  (`CLASS_QUESTIONS`) is then no function the walk knows, and its call a call of anything. With the
+  forms taken again where one is missed the five facts reach 13,518 of `mvcfn` (117 M joins) for
+  14,722: neither program is closed by it, and the hello world calls none. A next try of the fine
+  walk begins by mending it.
+- **Not the others' either**: `WebMvcApplication` (20,447 of 24,476, 92.0 M joins; `F` 20,466) is past
+  200 M with the marks, `main` open though creation and SpEL are held; `mvcfn` goes from 13,521 to
+  13,175 (132 M), its first request running `refresh` and creation itself. Boot was not measured.
 
 ## Measured (2026-12-10; raw / gzip -9, against the same tree with the start-up left to the module)
 

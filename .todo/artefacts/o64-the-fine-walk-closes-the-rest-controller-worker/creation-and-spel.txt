@@ -1,0 +1,6 @@
+org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.createBean(String,org.springframework.beans.factory.support.RootBeanDefinition,Object[])
+org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.initializeBean(String,Object,org.springframework.beans.factory.support.RootBeanDefinition)
+org.springframework.beans.factory.support.AbstractAutowireCapableBeanFactory.createBeanInstance(String,org.springframework.beans.factory.support.RootBeanDefinition,Object[])
+org.springframework.beans.factory.support.DefaultListableBeanFactory.doResolveDependency(org.springframework.beans.factory.config.DependencyDescriptor,String,java.util.Set,org.springframework.beans.TypeConverter)
+org.springframework.expression.spel.ast.SpelNodeImpl.getValueInternal(org.springframework.expression.spel.ExpressionState)%v
+org.springframework.expression.common.TemplateAwareExpressionParser.doParseExpression(String,org.springframework.expression.ParserContext)%v
