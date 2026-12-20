@@ -907,28 +907,30 @@ public final class StartupImage {
 			 */
 			Questions(Collection<LispSymbol> globals, Collection<String> functions, long budgetSteps) {
 				this.budgetSteps = budgetSteps;
-				for (LispSymbol symbol : globals) {
-					String name = named(symbol);
-					LispVal value = name == null ? null : Run.this.global.lookupOrNull(name);
-					if (name != null && value != null) {
-						this.names.add(name);
-						this.left.add(value);
-						this.lent.add(value);
+				synchronized (Run.this.evaluator) {
+					for (LispSymbol symbol : globals) {
+						String name = named(symbol);
+						LispVal value = name == null ? null : Run.this.global.lookupOrNull(name);
+						if (name != null && value != null) {
+							this.names.add(name);
+							this.left.add(value);
+							this.lent.add(value);
+						}
 					}
-				}
-				lend();
-				for (String name : functions) {
-					LispVal initializer = name.endsWith(INITIALIZER) ? Run.this.global.lookupFunctionOrNull(name)
-							: null;
-					if (initializer != null) {
-						this.initializers.put(name, initializer);
-						Run.this.global.defineFunction(name, new LispFunction(name, args -> {
-							// what a class initialized without a failure is left with
-							if (Run.this.global.lookupOrNull(name + INITIALIZED) instanceof LispTrue) {
-								return LispNil.INSTANCE;
-							}
-							throw new Barrier("a question of the fold initializes a class: " + name);
-						}));
+					lend();
+					for (String name : functions) {
+						LispVal initializer = name.endsWith(INITIALIZER) ? Run.this.global.lookupFunctionOrNull(name)
+								: null;
+						if (initializer != null) {
+							this.initializers.put(name, initializer);
+							Run.this.global.defineFunction(name, new LispFunction(name, args -> {
+								// what a class initialized without a failure is left with
+								if (Run.this.global.lookupOrNull(name + INITIALIZED) instanceof LispTrue) {
+									return LispNil.INSTANCE;
+								}
+								throw new Barrier("a question of the fold initializes a class: " + name);
+							}));
+						}
 					}
 				}
 			}
@@ -952,38 +954,45 @@ public final class StartupImage {
 
 			@Override
 			public @Nullable LispVal call(String function, List<LispVal> arguments) {
-				return evaluates(function, arguments, this.budgetSteps);
+				synchronized (Run.this.evaluator) {
+					return evaluates(function, arguments, this.budgetSteps);
+				}
 			}
 
 			@Override
 			public @Nullable LispVal ask(String function, List<LispVal> arguments) {
-				List<Written> written = new ArrayList<>(Run.this.written);
-				LispVal answer = evaluates(function, arguments, this.budgetSteps);
-				Run.this.written.clear();
-				Run.this.written.addAll(written);
-				boolean same = true;
-				for (int i = 0; i < this.names.size(); i++) {
-					LispVal was = this.lent.get(i);
-					LispVal is = Run.this.global.lookupOrNull(this.names.get(i));
-					if (is != was) {
-						// a table the run time makes at its first use says nothing of the
-						// answer; a count it kept, an identity hash's, may be in it
-						same &= was instanceof LispNil && is instanceof LispHashTable;
-						Run.this.global.set(this.names.get(i), was);
+				synchronized (Run.this.evaluator) {
+					List<Written> written = new ArrayList<>(Run.this.written);
+					LispVal answer = evaluates(function, arguments, this.budgetSteps);
+					Run.this.written.clear();
+					Run.this.written.addAll(written);
+					boolean same = true;
+					for (int i = 0; i < this.names.size(); i++) {
+						LispVal was = this.lent.get(i);
+						LispVal is = Run.this.global.lookupOrNull(this.names.get(i));
+						if (is != was) {
+							// a table the run time makes at its first use says nothing of
+							// the
+							// answer; a count it kept, an identity hash's, may be in it
+							same &= was instanceof LispNil && is instanceof LispHashTable;
+							Run.this.global.set(this.names.get(i), was);
+						}
 					}
+					if (!same) {
+						lend();
+					}
+					return same ? answer : null;
 				}
-				if (!same) {
-					lend();
-				}
-				return same ? answer : null;
 			}
 
 			@Override
 			public void close() {
-				for (int i = 0; i < this.names.size(); i++) {
-					Run.this.global.set(this.names.get(i), this.left.get(i));
+				synchronized (Run.this.evaluator) {
+					for (int i = 0; i < this.names.size(); i++) {
+						Run.this.global.set(this.names.get(i), this.left.get(i));
+					}
+					this.initializers.forEach(Run.this.global::defineFunction);
 				}
-				this.initializers.forEach(Run.this.global::defineFunction);
 			}
 
 		}
@@ -1995,29 +2004,350 @@ public final class StartupImage {
 		/**
 		 * The fold, run over the heap: with the class objects a run makes later in their
 		 * places while it runs, where there are any, and out of them again once it has.
+		 * Where the fine walk may run ({@link StartupFold#FINE_JOINS}), it and the walk
+		 * without its facts run side by side ({@link #walkedBeside}).
 		 */
 		private StartupFold walked(@Nullable Asked asked) {
+			if (!CONSTANTS || StartupFold.FINE_JOINS <= 0) {
+				return texts(asked, null, false);
+			}
+			// the two walks one after the other where asked to
+			// (-Drontolisp.startup-image.fold.sequential=true): what the side-by-side
+			// walks must give alike
+			if (Boolean.getBoolean("rontolisp.startup-image.fold.sequential")) {
+				return walkedSequential(asked);
+			}
+			return walkedBeside(asked);
+		}
+
+		/**
+		 * The fold with the fine walk given up: the fine walk first, in a small part of
+		 * the budget, and then the walk without its facts on what the one budget of both
+		 * leaves.
+		 */
+		private StartupFold walkedSequential(@Nullable Asked asked) {
+			if (!CONSTANTS || StartupFold.FINE_JOINS <= 0) {
+				return texts(asked, null, false);
+			}
 			Asked objects = asked;
-			StartupFold fine = null;
-			if (CONSTANTS && StartupFold.FINE_JOINS > 0) {
-				// first the walk that keeps the most apart, in a small part of the
-				// budget: where it ends, it finds a fraction of what the other reaches
-				fine = texts(objects, null, true);
-				if (!fine.abandoned()) {
-					return fine;
+			StartupFold fine = texts(objects, null, true);
+			if (!fine.abandoned()) {
+				return fine;
+			}
+			if (DEBUG) {
+				System.err.println("startup-image: the fine walk given up after " + fine.joins() + " joins, "
+						+ fine.reachedSoFar() + " functions reached");
+			}
+			objects = classObjects();
+			return texts(objects, fine, false);
+		}
+
+		/** The stack of the fold's threads: the compile's own depth ceiling. */
+		private static final long FOLD_STACK_BYTES = 16L << 20;
+
+		/**
+		 * What one walk starts from, taken before either of two side-by-side walks runs.
+		 */
+		private record Starting(List<LispVal> heap, IdentityHashMap<LispVal, LispVal> frozen, @Nullable Asked asked,
+				LispVal @Nullable [] data, @Nullable LispHashTable interned, boolean classObjectsMade) {
+		}
+
+		/** One of the two walks run side by side, and what it answers. */
+		private static final class Side {
+
+			volatile @Nullable StartupFold analysis;
+
+			volatile @Nullable StartupFold result;
+
+			volatile boolean stop;
+
+			volatile boolean fallback;
+
+			volatile boolean done;
+
+			volatile @Nullable Throwable failure;
+
+			void cancel(Object gate) {
+				synchronized (gate) {
+					this.stop = true;
+					StartupFold current = this.analysis;
+					if (current != null) {
+						current.cancel();
+					}
+					gate.notifyAll();
+				}
+			}
+
+		}
+
+		/**
+		 * The fine walk and the walk without its facts side by side: where the fine walk
+		 * closes within its joins it is the fold and the other is cancelled; where it
+		 * abandons, the other is the fold, on what the one budget of both leaves it. What
+		 * both read of the run -- the heap and the values of the program's globals -- is
+		 * taken here before either starts, and what a question of constants evaluates
+		 * ({@link Run.Questions}) runs one at a time. Where the two threads cannot be
+		 * made (a Web Image without threads), the walks run one after the other.
+		 */
+		private StartupFold walkedBeside(@Nullable Asked asked) {
+			Starting fineStart = starting(asked);
+			if (asked != null) {
+				asked.forgotten();
+			}
+			Asked fullAsked = classObjects();
+			Starting fullStart = starting(fullAsked);
+			if (fullAsked != null) {
+				fullAsked.forgotten();
+			}
+			LispHashTable fineInterned = interned();
+			boolean fineClassObjectsMade = classObjectsMade(fineStart.data());
+			Side fine = new Side();
+			Side full = new Side();
+			Object gate = new Object();
+			Thread fineThread = null;
+			Thread fullThread = null;
+			try {
+				fineThread = new Thread(null, () -> {
+					try {
+						fine.result = fineWalk(fineStart, fineInterned, fineClassObjectsMade, fine, gate);
+					}
+					catch (Throwable ex) {
+						fine.failure = ex;
+					}
+					finally {
+						synchronized (gate) {
+							fine.done = true;
+							gate.notifyAll();
+						}
+					}
+				}, "rontolisp-startup-fold-fine", FOLD_STACK_BYTES);
+				fullThread = new Thread(null, () -> {
+					try {
+						full.result = fullWalk(fullStart, full, gate);
+					}
+					catch (Throwable ex) {
+						full.failure = ex;
+					}
+					finally {
+						synchronized (gate) {
+							full.done = true;
+							gate.notifyAll();
+						}
+					}
+				}, "rontolisp-startup-fold-full", FOLD_STACK_BYTES);
+				fineThread.start();
+				fullThread.start();
+			}
+			catch (Throwable ex) {
+				// no threads here: the walks one after the other
+				if (fineThread != null && fineThread.isAlive()) {
+					fine.cancel(gate);
+					join(fineThread);
+				}
+				return walkedSequential(classObjects());
+			}
+			try {
+				synchronized (gate) {
+					while (!fine.done) {
+						gate.wait();
+					}
+				}
+				if (fine.failure != null) {
+					cancelAndJoin(full, fullThread, gate);
+					throw rethrow(fine.failure);
+				}
+				if (fine.fallback) {
+					cancelAndJoin(full, fullThread, gate);
+					return walkedSequential(classObjects());
+				}
+				StartupFold closed = fine.result;
+				if (closed == null) {
+					cancelAndJoin(full, fullThread, gate);
+					return walkedSequential(classObjects());
+				}
+				if (closed.textsUnsound()) {
+					// a string a call of constants answered may have been written in
+					// place:
+					// the fine walk again, those strings no texts
+					cancelAndJoin(full, fullThread, gate);
+					if (DEBUG) {
+						System.err.println("startup-image: the fold walked again, its strings of constants no texts");
+					}
+					StartupFold again = collect(classObjects(), null, false, true);
+					if (!again.abandoned()) {
+						return again;
+					}
+					if (DEBUG) {
+						System.err.println("startup-image: the fine walk given up after " + again.joins() + " joins, "
+								+ again.reachedSoFar() + " functions reached");
+					}
+					return texts(classObjects(), again, false);
+				}
+				if (!closed.abandoned()) {
+					cancelAndJoin(full, fullThread, gate);
+					return closed;
 				}
 				if (DEBUG) {
-					System.err.println("startup-image: the fine walk given up after " + fine.joins() + " joins, "
-							+ fine.reachedSoFar() + " functions reached");
+					System.err.println("startup-image: the fine walk given up after " + closed.joins() + " joins, "
+							+ closed.reachedSoFar() + " functions reached");
 				}
-				objects = classObjects();
+				synchronized (gate) {
+					while (!full.done) {
+						gate.wait();
+					}
+				}
+				if (full.failure != null) {
+					throw rethrow(full.failure);
+				}
+				if (full.fallback) {
+					return walkedSequential(classObjects());
+				}
+				StartupFold analysis = full.result;
+				if (analysis == null) {
+					return walkedSequential(classObjects());
+				}
+				analysis.afterAbandoning(closed);
+				if (analysis.textsUnsound()) {
+					if (DEBUG) {
+						System.err.println("startup-image: the fold walked again, its strings of constants no texts");
+					}
+					return collect(classObjects(), closed, false, false);
+				}
+				return analysis;
 			}
-			return texts(objects, fine, false);
+			catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+				throw new IllegalStateException(ex);
+			}
+			finally {
+				join(fullThread);
+			}
+		}
+
+		private void cancelAndJoin(Side side, Thread thread, Object gate) {
+			side.cancel(gate);
+			join(thread);
+		}
+
+		private void join(Thread thread) {
+			boolean interrupted = false;
+			while (thread.isAlive()) {
+				try {
+					thread.join();
+				}
+				catch (InterruptedException ex) {
+					interrupted = true;
+				}
+			}
+			if (interrupted) {
+				Thread.currentThread().interrupt();
+			}
+		}
+
+		private static RuntimeException rethrow(Throwable ex) {
+			if (ex instanceof Error error) {
+				throw error;
+			}
+			if (ex instanceof RuntimeException runtime) {
+				return runtime;
+			}
+			return new IllegalStateException(ex);
+		}
+
+		/**
+		 * The heap, and the values the program's globals hold, as one walk of the fold
+		 * sees them; with the class objects a run makes later in their places where a
+		 * walk is given them, its own copy of what the vector then holds.
+		 */
+		private Starting starting(@Nullable Asked asked) {
+			List<LispVal> heap = new ArrayList<>();
+			IdentityHashMap<LispVal, Boolean> seen = new IdentityHashMap<>();
+			for (LispSymbol global : this.globals.values()) {
+				LispVal value = this.run.valueOf(global);
+				if (value != null) {
+					heap(value, seen, heap, new ArrayList<>(), new HashSet<>());
+				}
+			}
+			IdentityHashMap<LispVal, LispVal> frozen = new IdentityHashMap<>();
+			for (LispVal form : this.program) {
+				if ((LispNames.DEFVAR.equals(member(form)) || "DEFPARAMETER".equals(member(form)))
+						&& form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
+						&& rest.car() instanceof LispSymbol name) {
+					LispVal value = this.run.valueOf(name);
+					frozen.put(form, value == null || value == Environment.SPECIAL ? null : value);
+				}
+			}
+			return new Starting(heap, frozen, asked, asked == null ? null : asked.vector().data().clone(), null, false);
+		}
+
+		private StartupFold newWalk(Starting start) {
+			return new StartupFold(this.program, definition -> start.frozen().get(definition), start.heap(),
+					closure -> this.lambdaForms.get(closure.body()),
+					start.asked() == null ? null : start.asked().vector(), start.data());
+		}
+
+		/**
+		 * The fine walk on its thread, under the fine walk's joins
+		 * ({@link StartupFold#finely}).
+		 */
+		private @Nullable StartupFold fineWalk(Starting start, @Nullable LispHashTable interned,
+				boolean classObjectsMade, Side self, Object gate) {
+			StartupFold analysis = newWalk(start);
+			synchronized (gate) {
+				self.analysis = analysis;
+				if (self.stop) {
+					analysis.cancel();
+					return null;
+				}
+				gate.notifyAll();
+			}
+			if (start.asked() != null
+					&& !analysis.filledAsAsked(start.asked().vector(), start.asked().places(), CLASS_OBJECT)) {
+				self.fallback = true;
+				return null;
+			}
+			analysis.finely(interned, classObjectsMade);
+			try (Run.Questions questions = this.run.new Questions(this.globals.values(), this.functionNames,
+					CONSTANT_STEPS)) {
+				if (CONSTANTS) {
+					analysis.evaluatesWith(questions, true);
+				}
+				analysis.run();
+			}
+			return analysis;
+		}
+
+		/**
+		 * The walk without the fine facts, on what the one budget of both leaves the fine
+		 * walk.
+		 */
+		private @Nullable StartupFold fullWalk(Starting start, Side self, Object gate) {
+			StartupFold analysis = newWalk(start);
+			synchronized (gate) {
+				self.analysis = analysis;
+				if (self.stop) {
+					analysis.cancel();
+					return null;
+				}
+				gate.notifyAll();
+			}
+			if (start.asked() != null
+					&& !analysis.filledAsAsked(start.asked().vector(), start.asked().places(), CLASS_OBJECT)) {
+				self.fallback = true;
+				return null;
+			}
+			try (Run.Questions questions = this.run.new Questions(List.of(), List.of(), CONSTANT_STEPS)) {
+				if (CONSTANTS) {
+					analysis.evaluatesWith(questions, true);
+				}
+				analysis.run();
+			}
+			return analysis;
 		}
 
 		/** The fold, its strings of constants texts where no code it finds writes one. */
 		private StartupFold texts(@Nullable Asked asked, @Nullable StartupFold before, boolean fine) {
-			StartupFold analysis = walked(asked, before, true, fine);
+			StartupFold analysis = collect(asked, before, true, fine);
 			if (!analysis.textsUnsound()) {
 				return analysis;
 			}
@@ -2026,7 +2356,7 @@ public final class StartupImage {
 			if (DEBUG) {
 				System.err.println("startup-image: the fold walked again, its strings of constants no texts");
 			}
-			return walked(classObjects(), before, false, fine);
+			return collect(classObjects(), before, false, fine);
 		}
 
 		/**
@@ -2042,7 +2372,7 @@ public final class StartupImage {
 		 * characters ({@code StartupFold.constantCall})
 		 * @param fine whether the walk keeps the most apart ({@link StartupFold#finely})
 		 */
-		private StartupFold walked(@Nullable Asked asked, @Nullable StartupFold before, boolean texts, boolean fine) {
+		private StartupFold collect(@Nullable Asked asked, @Nullable StartupFold before, boolean texts, boolean fine) {
 			try {
 				List<LispVal> heap = new ArrayList<>();
 				IdentityHashMap<LispVal, Boolean> seen = new IdentityHashMap<>();
@@ -2058,16 +2388,16 @@ public final class StartupImage {
 						return value == null || value == Environment.SPECIAL ? null : value;
 					}
 					return null;
-				}, heap, closure -> this.lambdaForms.get(closure.body()));
+				}, heap, closure -> this.lambdaForms.get(closure.body()), null, null);
 				if (asked != null && !analysis.filledAsAsked(asked.vector(), asked.places(), CLASS_OBJECT)) {
 					asked.forgotten();
-					return walked(null, before, texts, fine);
+					return collect(null, before, texts, fine);
 				}
 				if (before != null) {
 					analysis.after(before);
 				}
 				if (fine) {
-					analysis.finely(interned(), classObjectsMade());
+					analysis.finely(interned(), classObjectsMade(null));
 				}
 				try (Run.Questions questions = this.run.new Questions(fine ? this.globals.values() : List.of(),
 						fine ? this.functionNames : List.of(), CONSTANT_STEPS)) {
@@ -2135,10 +2465,14 @@ public final class StartupImage {
 
 		/**
 		 * Whether no place of the class objects is empty, those filled for the fold too.
+		 * @param data what the vector holds for this walk, or {@code null} for what the
+		 * vector itself holds
 		 */
-		private boolean classObjectsMade() {
-			if (this.run.valueOf(new LispSymbol(CLASS_OBJECTS)) instanceof LispArray vector) {
-				@Nullable LispVal[] data = vector.data();
+		private boolean classObjectsMade(LispVal @Nullable [] data) {
+			if (data == null && this.run.valueOf(new LispSymbol(CLASS_OBJECTS)) instanceof LispArray vector) {
+				data = vector.data();
+			}
+			if (data != null) {
 				for (int place = 1; place < data.length; place++) {
 					if (empty(data[place])) {
 						return false;
