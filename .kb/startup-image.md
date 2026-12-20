@@ -105,7 +105,8 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   3,868,757 steps in 6.6 s (some 3 s of it the definitions), `rest-controller`'s 1,001,408 in
   4.1 s; their folds 76,951,778 joins in 21.6 s (625,613 walks; the G1 binary 22.1 s) and
   58,604,811 in 16.8 s. A start-up that never ends is declined after 13 s of compile where the
-  clock took 68. Pinned in `StartupImageTest` (the endless start-up).
+  clock took 68. Pinned in `StartupImageTest` (the endless start-up). Of the fold's the fine walk
+  takes 10,000,000 first ("The fine walk first").
 - Java's identity hashes are program state (`%java-identities`, an `eq` table, and its LCG
   count): frozen as they are. So are a weak or soft reference (the library's `Reference`: no
   collector of any target clears one) and a `ThreadLocal`'s values. A Lisp `eq` table is made
@@ -164,9 +165,9 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   Measured (2026-12-16, JDK 25.0.5.1 and native-image 25.0.5.1, the o40 artefacts'
   `PoolNi`): a computed string of such a literal's text interns to itself in the image and
   to the literal on a JDK; a literal the image's heap holds or code run after start uses,
-  and one no code runs, answer alike on both. Sound against the fold: its `gethash` of a heap
-  table answers nil too, so no test it decided rests on an entry. `spring-boot-webmvc`'s
-  Worker: 2,477 of those pieces (115,989 characters) out, 7,809,362 / 2,644,806 -> 7,682,129
+  and one no code runs, answer alike on both. Sound against the fold: its `gethash` of this
+  table answers nil too, in the fine walk as well (`StartupFold.finely`'s argument), so no test
+  it decided rests on an entry. `spring-boot-webmvc`'s Worker: 2,477 of those pieces (115,989 characters) out, 7,809,362 / 2,644,806 -> 7,682,129
   / 2,619,357. Pinned by `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
   (`"rare"`, the constant of a function the fold drops).
 - **A value names a string from the string named before, and the objects named most by
@@ -1278,14 +1279,15 @@ budget's unit.
   - **`getClass()` answered any class of every object**: `%java-class-of-tag`'s table
     parameter joins `%classes-by-tag` and the table `%lambda-class-of` makes, and `gethash`
     answers nil beside a key's value, so `Object%class-of%instance` always called
-    `%lambda-class-of` and `%class-object` of any number. Measured, not kept: a heap table's
+    `%lambda-class-of` and `%class-object` of any number. Measured, kept in the fine walk alone (below): a heap table's
     key answering its value alone while reached code removes none (`REMHASH` and `CLRHASH`
     writing nil to the table, or to what every table holds): `getClass()` of a known
     instance its class object, the bound with exact uses 4,819 -> 4,785; alone at full
     reach the hello world 1,774,842 /
     882,196 (77.4 M joins), `rest-controller` 2,151,155 / 1,058,857 (65.6 M), `mvcfn`
     1,860,844 / 921,863 (77.2 M).
-  - Measured, not kept: the heap's class objects kept apart past `OBJECTS` -- all of them, the
+  - Measured, not kept by themselves (in the fine walk up to 128, with four more): the heap's
+    class objects kept apart past `OBJECTS` -- all of them, the
     bound's fold past its budget; up to 128, the bound 4,822 (15.9 M joins), `process` 7,417
     (97.4 M).
 - **An assignment refines its local** (kept 2026-12-19, `StartupFold.assignedScope`). A
@@ -1423,8 +1425,9 @@ budget's unit.
   deserializers) looks a `ClassKey` up in a heap `HashMap` by the hash of a class's name, a
   string the start-up computed.
 - **A held function stays named** (2026-12-20): `.fold.held` leaves its callers' calls made,
-  and a function kept code names is kept whole with what it names, reached or not. With the
-  five Jackson dispatchers of `.todo/o40`'s item 1 held, Boot's Worker reaches 2,580
+  and a function kept code names is kept whole with what it names, reached or not. With
+  Jackson's five dispatchers held (the `%v` of `ValueDeserializer.deserialize` of two and of three
+  arguments, of `ValueSerializer.serialize` and of the two `createContextual`), Boot's Worker reaches 2,580
   functions fewer, and 1,648 of them stay with 234,621 B of code: 5,052,923 / 2,458,689 ->
   5,049,743 / 2,461,732. With `.fold.held.dead=true` their calls are made by no run and the
   module is the bound's: 4,716,154 / 2,324,973 (-336,769 / -133,716).
@@ -1581,7 +1584,8 @@ budget's unit.
   joins 63.9 -> 54.0 M); a hand-out of a join into a cell no walk read yet deferred to its
   first read (`H1`, an upper bound: the cells read by no `read` not audited) 12,225; `X14`
   12,229 (the bound 5,046).
-- **What `process` floods through, round 15** (65103fedb, the hello world, exact uses, the
+- **What `process` floods through, round 15** (closed since for the hello world by the fine walk,
+  below; 65103fedb, the hello world, exact uses, the
   other four of `five.txt` held: `process` opened 12,229, the four held 5,080; measurement
   builds of `exp-r15.diff` of the o40 artefacts). `process` is entered through
   `ResponseStatusExceptionResolver.doResolveException` alone: held as well, 4,541. Each link
@@ -1778,7 +1782,102 @@ budget's unit.
   28,560): a row or a record goes only where the walk says which class objects reach a table
   and which classes are made after the start-up. Today the kept forms make 1,681 of the 2,103
   Java structures (1,669 by a constructor call, 451 in the image), so the records of the
-  other 422 are some 37 KB.
+  other 422 are some 37 KB. The same holds of the zones (`ZoneNames`, `ZoneChanges`),
+  `%unorm-mappings` and `mime.types`: a zone, a form or a type goes only where it is asked by a
+  constant name. Each is a raw lever of 1% or less, and a text written shorter that deflate had
+  already shortened grows the gzip. The framed intern rows (`buildInternBlob`) are no data to drop by
+  the reach alone: `_intern` reads them, `%java-structure-name` reads the `symbol-name` of a tag, and a
+  symbol's name may begin with a double quote.
+
+### The fine walk first (kept 2026-12-20)
+
+**Invariant: the fold is walked first with five things kept apart that a program of a wide reach
+cannot pay (`StartupFold.finely`), within 10,000,000 joins (`FINE_JOINS`,
+`-Drontolisp.startup-image.fold.fine-joins=N`, 0 for none). Ended within them it is the fold; past
+them it is given up for the walk without them, whose budget is what the 200,000,000 have left
+(`StartupImage.walked`), so a program it does not close compiles to the bytes it had.** The five:
+
+1. Every class of exception a walk ends with (`thrownKept`; the other walk keeps 4, then any
+   thrown anywhere).
+2. Up to 128 class objects of the heap in a value (`CLASS_OBJECTS`, `widened`): past 24
+   instances they were the group of every class object.
+3. A method of no receiver walked for each class object a parameter past its first is given
+   (`eachClassObject`), as a method is for its receiver.
+4. A key the start-up left in a table answers its value, no nil beside it, while reached code
+   neither stores in nor removes from the table (`gethash`, `removesKeys`): `getClass()` of a
+   known object is its class object (`%classes-by-tag`). Not of `%java-interned`, of which the
+   image holds less than the heap (`keepPooled`).
+5. What 16 questions about a class object answer (`CLASS_QUESTIONS`: its interfaces, members,
+   annotations and generic types, `isAssignableFrom`), evaluated by the start-up's interpreter
+   (`StartupImage.Run.Questions`); the method is walked all the same, for what it reaches and
+   throws.
+
+- **All five or none** (the hello world, nothing held; measurement builds of the o40 artefacts'
+  `exp-r8.diff`; functions reached of 16,252 and joins): the five 4,143, 6.6 M; without 1
+  13,797, 63 M; without 2 13,841, 128 M; without 3 13,841, 180 M; without 4 13,800, 57 M; without 5
+  12,627, 67 M; the walk without them 12,694, 60.9 M. Of the questions `getInterfaces()` alone
+  floods where it alone is missing; it and `getDeclaredAnnotations()` without the others flood too.
+  What they close is `findMergedAnnotation(ex.getClass(), ResponseStatus.class)` of the first
+  request (`process`, rounds 14 and 15 above): each of the 55 classes of exception its class
+  object, each scanned for itself, with the interfaces it has. Not needed for it: exact uses of
+  `%jdk-methods` (`E6E7E8`), a heap map's lookup answered by the interpreter (`X15`, unsound),
+  a walk for data apart (`D1`), the start-up's strings known by their characters (`S1`, `K2`) --
+  with all of them 3,848.
+- **Traps**:
+  - An evaluation writes: the run time records the arrays and the identity hashes it makes in
+    tables, the image held them and was declined (`a closure whose lambda form is not the
+    program's`; `mvcfn` 1,850,491 -> 2,140,823 B, `rest-controller` 2,145,791 -> 2,399,572). So the
+    tables the globals hold are lent as copies, what a question writes on a stream is dropped, one
+    that assigns a global (but a table made at its first use) is not answered, and one that would
+    run a class's initializer ends before it. Nothing is asked where a class object is not made
+    (`classObjectsMade`): one a question made would be another than the run's. In place the 246
+    questions of the hello world wrote none of its heap's 25,080 objects (checked 2026-12-20 by the
+    heap before and after); a question added to `CLASS_QUESTIONS` is checked so.
+  - An answer is kept by its question and class objects: evaluated again at each walk it is made
+    of new objects, and the walk does not end.
+  - What it made stands for what a run makes anew each time it asks (`Ref.anew`): whether two
+    answers are one object is undecided.
+  - **An entry may be trusted only if the image writes it**: with `%java-interned`'s trusted, the
+    `intern()` of a text table's line whose constant only dropped code held was a trap. A change
+    that leaves another table's entries out of the image passes that table to `finely` too.
+  - Only class objects are asked about: a heap array among the arguments may be written.
+- **Not closed, and compiled as before** (the same switches):
+  - `mvcfn`: its first request initializes its `DispatcherServlet` (`ServletEntry.servlet()`: the
+    example sets no `loadOnStartup`), so `refresh` and `createBean` are what a run calls.
+  - `rest-controller`: the five 18,420 of 20,962, 163 M joins; every switch on 18,379.
+    `HandlerMethod.createWithResolvedBean()` asks `getBean` a name the walk loses
+    (`transformedBeanName`), and bean creation follows; with the bean lookups answered too (`OU`,
+    unsound) SpEL, evaluating a `@RequestParam`'s default, reads a bean of any name.
+  - Spring Boot: every switch on, past 200 M joins at 44,875 of 54,912, and the 26 start-up functions
+    held too 40,905 (146 M): the sort of the listeners of `publishRequestHandledEvent`
+    (`AnnotationAwareOrderComparator`) scans the annotations of heap classes and reads `any Method`.
+  - Kept apart in the other walk they decide nothing there and cost joins: Boot 179.0 M -> 184.8 M with
+    4 alone, 193.8 M with 2 to 5; `rest-controller` 18,420 reached for 17,309, `mvcfn` 13,533 for
+    13,521.
+
+Measured on c2e0e7cee (`SOURCE_DATE_EPOCH` set; raw / gzip -9; the CLI's Worker build, Boot the
+pom's `worker` execution by the CLI):
+
+| module | before | after | joins of the fine walk, then of the other |
+| --- | --- | --- | --- |
+| `hello-mvcfn-spring` | 1,766,123 / 879,151 | 926,861 / 502,749 (-47.5% / -42.8%) | 6.6 M (60.9 M before) |
+| `rest-controller` | 2,145,791 / 1,057,159 | the same bytes | 10.0 M given up, 67.9 M |
+| `mvcfn` | 1,850,491 / 917,360 | the same bytes | 10.0 M given up, 70.8 M |
+| `spring-boot-webmvc` | 5,040,937 / 2,456,277 | the same bytes | 10.0 M given up, 179.0 M |
+
+The fine walk ended for the Java Workers of the servlet container too, 23 to 27 B of each gone
+(`hello-servlet` 220,202 -> 220,175, `hello-session` 258,249 -> 258,222, `uploads` 314,819 -> 314,792,
+`hello-mvcfn` on `webmvc-fn-lite` 258,206 -> 258,179); `hello-blobstore`, `hello-config`, `hello-java`,
+`hello-jdbc` and `spring-di` at `size` are the same bytes. `mvcfn` with `loadOnStartup(1)` (a copy, the
+example has none) is not closed: 1,854,417 / 925,253, and with the whole budget for the fine walk
+14,620 of 16,948 functions, 113 M joins (first a `Supplier.get()` of a closure handed out, from
+`Optional.orElseGet` in `WebContext.sessions()`); no measured switch closes it (14,553 at best).
+The first request of the hello world under node 24, process CPU, median of 9: 354 -> 332 ms (459
+with its start-up in the module).
+Boot has 11 M joins left of the 200 M, where it had 21 M. The hello world's image 114,978 ->
+108,224 bytes (14,648 -> 13,578 objects), its code 1,229,667 -> 555,276 B, of which its two requests
+enter 239,951. 112 requests of every method and of malformed headers, paths and bodies, each in an
+instance of its own and all in one: each answer the module's before.
 
 ## Measured (2026-12-10; raw / gzip -9, against the same tree with the start-up left to the module)
 
@@ -1981,8 +2080,11 @@ of a class the cast's type excludes leads to dropped and a test of nil kept (`ca
 leads to dropped and tests of null, of a class implementing the interface and of an `Object`
 parameter kept (`wordTold`, `binTold`, `markTold`; `noneKept`, `lentKept`, `anyKept`), what a
 test of a match's text as a `String`, and a method taking it for one, lead to kept (`matchKept`,
-`matchedKept`), and the call letting a
-waiting thread into a monitor a trap in `%java-monitor-exit`; the lowest long and the
+`matchedKept`), what the fine walk's rules decide dropped, each by one function that stays where its rule
+is off (`thrownAway`, `pickedAway`, `givenAway`, `keyedAway`, `askedAway`), what they may not decide kept
+(`givenKept`, `unkeyedKept`: a key a run may take out, `anewKept`: two answers to one question), and the
+call letting a waiting thread into a monitor a trap in `%java-monitor-exit`; the clock's program runs
+`intern()` of a text whose entry the image left out (`rareAgain`); the lowest long and the
 text of an object of a class with no `toString` among what the heap holds; a literal no code
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the
 fold drops; the bytes naming hot objects (an array of one gate in each element), a map's table

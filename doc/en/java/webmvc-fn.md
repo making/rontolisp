@@ -168,13 +168,14 @@ does on it, on the interpreter, the JVM, a component and a Cloudflare Worker
 ([`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)),
 which `hello-mvcfn`'s `mvn -Pspring package` writes in `target/worker/`.
 
-The price is size: the hello world's Worker module is some 2.7 MB, 1.0 MB with gzip, where
-`webmvc-fn-lite`'s is 0.3 MB. It is compiled
+The price is size: the hello world's Worker module is 0.93 MB, 0.50 MB with gzip, where
+`webmvc-fn-lite`'s is 0.26 MB. It is compiled
 [`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed): at
-`--optimize=size` it is 7.2 MB, 2.1 MB with gzip, most of the difference the second form
-of each function a thread can be suspended in, which Spring's synchronized regions make of
-most of what the program reaches; where no thread leaves a function in its middle, no
-function has one.
+`--optimize=size` it is 5.1 MB, 1.7 MB with gzip. There each function a thread can be
+suspended in has a second form, which Spring's synchronized regions make of most of what the
+program reaches, and the start-up is in the module; at `closed` no thread leaves a function in
+its middle, and the module is
+[what a request can reach from the started program](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed).
 
 Controllers of Spring MVC's annotations (`@RestController`) on Spring Framework are
 [Annotated controllers on Spring Framework](spring-mvc.md).
@@ -195,10 +196,10 @@ runtime hints then name four defaults, not eleven. The Cloudflare Worker modules
 
 | Program | Worker module | gzip -9 |
 | --- | --- | --- |
-| [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn), MVC.fn | 2.69 MB | 1.03 MB |
-| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn), MVC.fn | 2.76 MB | 1.07 MB |
-| `mvcfn` without the three beans | 3.00 MB | 1.14 MB |
-| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller), `@RestController` ([Annotated controllers](spring-mvc.md)) | 3.21 MB | 1.22 MB |
+| [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn), MVC.fn | 0.93 MB | 0.50 MB |
+| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn), MVC.fn | 1.85 MB | 0.92 MB |
+| `mvcfn` without the three beans | 1.96 MB | 0.97 MB |
+| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller), `@RestController` ([Annotated controllers](spring-mvc.md)) | 2.15 MB | 1.06 MB |
 
 So `mvcfn` is 14% smaller than `rest-controller` (13% with gzip). The other defaults (the
 locale resolver, the view resolver, the view name translator, the flash map manager) are

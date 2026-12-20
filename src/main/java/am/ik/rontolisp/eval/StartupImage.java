@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -874,6 +875,134 @@ public final class StartupImage {
 			}
 		}
 
+		/**
+		 * The program asked questions after the start-up, for the fold's fine walk
+		 * ({@link StartupFold#finely}): while this is open, a table a global holds is a
+		 * copy of it and an initializer of a class the start-up left uninitialized ends
+		 * the question, so that what a question writes -- the run time's records of the
+		 * arrays and the identity hashes it makes -- is none of the heap the image holds.
+		 * Closed, every global holds what the start-up left again.
+		 */
+		final class Questions implements StartupFold.Evaluator, AutoCloseable {
+
+			private final long budgetSteps;
+
+			/** The program's globals with a value, and what the start-up left in each. */
+			private final List<String> names = new ArrayList<>();
+
+			private final List<LispVal> left = new ArrayList<>();
+
+			/**
+			 * What each holds while a question is asked: what was left, of a table a
+			 * copy.
+			 */
+			private final List<LispVal> lent = new ArrayList<>();
+
+			private final Map<String, LispVal> initializers = new LinkedHashMap<>();
+
+			/**
+			 * @param globals the program's globals
+			 * @param functions the names of the program's functions
+			 * @param budgetSteps the calls and loop steps one question may take
+			 */
+			Questions(Collection<LispSymbol> globals, Collection<String> functions, long budgetSteps) {
+				this.budgetSteps = budgetSteps;
+				for (LispSymbol symbol : globals) {
+					String name = named(symbol);
+					LispVal value = name == null ? null : Run.this.global.lookupOrNull(name);
+					if (name != null && value != null) {
+						this.names.add(name);
+						this.left.add(value);
+						this.lent.add(value);
+					}
+				}
+				lend();
+				for (String name : functions) {
+					LispVal initializer = name.endsWith(INITIALIZER) ? Run.this.global.lookupFunctionOrNull(name)
+							: null;
+					if (initializer != null) {
+						this.initializers.put(name, initializer);
+						Run.this.global.defineFunction(name, new LispFunction(name, args -> {
+							// what a class initialized without a failure is left with
+							if (Run.this.global.lookupOrNull(name + INITIALIZED) instanceof LispTrue) {
+								return LispNil.INSTANCE;
+							}
+							throw new Barrier("a question of the fold initializes a class: " + name);
+						}));
+					}
+				}
+			}
+
+			/**
+			 * Gives each global that holds a table a copy of what the start-up left
+			 * there.
+			 */
+			private void lend() {
+				for (int i = 0; i < this.left.size(); i++) {
+					if (this.left.get(i) instanceof LispHashTable table) {
+						LispHashTable copy = new LispHashTable(table.testCode());
+						for (LispHashTable.Entry entry : table.entries()) {
+							copy.put(entry.key(), entry.value());
+						}
+						this.lent.set(i, copy);
+						Run.this.global.set(this.names.get(i), copy);
+					}
+				}
+			}
+
+			@Override
+			public @Nullable LispVal call(String function, List<LispVal> arguments) {
+				return evaluates(function, arguments, this.budgetSteps);
+			}
+
+			@Override
+			public @Nullable LispVal ask(String function, List<LispVal> arguments) {
+				List<Written> written = new ArrayList<>(Run.this.written);
+				LispVal answer = evaluates(function, arguments, this.budgetSteps);
+				Run.this.written.clear();
+				Run.this.written.addAll(written);
+				boolean same = true;
+				for (int i = 0; i < this.names.size(); i++) {
+					LispVal was = this.lent.get(i);
+					LispVal is = Run.this.global.lookupOrNull(this.names.get(i));
+					if (is != was) {
+						// a table the run time makes at its first use says nothing of the
+						// answer; a count it kept, an identity hash's, may be in it
+						same &= was instanceof LispNil && is instanceof LispHashTable;
+						Run.this.global.set(this.names.get(i), was);
+					}
+				}
+				if (!same) {
+					lend();
+				}
+				return same ? answer : null;
+			}
+
+			@Override
+			public void close() {
+				for (int i = 0; i < this.names.size(); i++) {
+					Run.this.global.set(this.names.get(i), this.left.get(i));
+				}
+				this.initializers.forEach(Run.this.global::defineFunction);
+			}
+
+		}
+
+		/** What the function running a class's static initialization is named by. */
+		private static final String INITIALIZER = ".<clinit>";
+
+		/** What the variable telling that it ran is named by, after the function's. */
+		private static final String INITIALIZED = "%done";
+
+		/** The name a global of the program is bound by, or null where it is not. */
+		private @Nullable String named(LispSymbol symbol) {
+			if (this.global.lookupOrNull(symbol.name()) != null) {
+				return symbol.name();
+			}
+			return this.evaluator.resolvePackages(symbol) instanceof LispSymbol resolved
+					&& this.global.lookupOrNull(resolved.name()) != null ? resolved.name() : null;
+		}
+
 		/** The value a global has, by its symbol as the program spells it, or null. */
 		@Nullable LispVal valueOf(LispSymbol symbol) {
 			LispVal value = this.global.lookupOrNull(symbol.name());
@@ -1218,8 +1347,7 @@ public final class StartupImage {
 				objectGlobals.add(symbol);
 				values.add(value);
 			}
-			this.pool = this.globals.get(INTERNED) instanceof LispSymbol interned
-					&& this.run.valueOf(interned) instanceof LispHashTable table ? table : null;
+			this.pool = interned();
 			for (LispVal value : values) {
 				reach(value);
 			}
@@ -1869,7 +1997,27 @@ public final class StartupImage {
 		 * places while it runs, where there are any, and out of them again once it has.
 		 */
 		private StartupFold walked(@Nullable Asked asked) {
-			StartupFold analysis = walked(asked, true);
+			Asked objects = asked;
+			StartupFold fine = null;
+			if (CONSTANTS && StartupFold.FINE_JOINS > 0) {
+				// first the walk that keeps the most apart, in a small part of the
+				// budget: where it ends, it finds a fraction of what the other reaches
+				fine = texts(objects, null, true);
+				if (!fine.abandoned()) {
+					return fine;
+				}
+				if (DEBUG) {
+					System.err.println("startup-image: the fine walk given up after " + fine.joins() + " joins, "
+							+ fine.reachedSoFar() + " functions reached");
+				}
+				objects = classObjects();
+			}
+			return texts(objects, fine, false);
+		}
+
+		/** The fold, its strings of constants texts where no code it finds writes one. */
+		private StartupFold texts(@Nullable Asked asked, @Nullable StartupFold before, boolean fine) {
+			StartupFold analysis = walked(asked, before, true, fine);
 			if (!analysis.textsUnsound()) {
 				return analysis;
 			}
@@ -1878,7 +2026,7 @@ public final class StartupImage {
 			if (DEBUG) {
 				System.err.println("startup-image: the fold walked again, its strings of constants no texts");
 			}
-			return walked(classObjects(), false);
+			return walked(classObjects(), before, false, fine);
 		}
 
 		/**
@@ -1888,10 +2036,13 @@ public final class StartupImage {
 		private static final long CONSTANT_STEPS = 100_000L;
 
 		/**
+		 * @param before the walk given up before this one, whose joins are of the one
+		 * budget of both
 		 * @param texts whether a string a call of constants answers is known by its
 		 * characters ({@code StartupFold.constantCall})
+		 * @param fine whether the walk keeps the most apart ({@link StartupFold#finely})
 		 */
-		private StartupFold walked(@Nullable Asked asked, boolean texts) {
+		private StartupFold walked(@Nullable Asked asked, @Nullable StartupFold before, boolean texts, boolean fine) {
 			try {
 				List<LispVal> heap = new ArrayList<>();
 				IdentityHashMap<LispVal, Boolean> seen = new IdentityHashMap<>();
@@ -1908,15 +2059,23 @@ public final class StartupImage {
 					}
 					return null;
 				}, heap, closure -> this.lambdaForms.get(closure.body()));
-				if (CONSTANTS) {
-					analysis.evaluatesWith(
-							(function, arguments) -> this.run.evaluates(function, arguments, CONSTANT_STEPS), texts);
-				}
 				if (asked != null && !analysis.filledAsAsked(asked.vector(), asked.places(), CLASS_OBJECT)) {
 					asked.forgotten();
-					return walked(null, texts);
+					return walked(null, before, texts, fine);
 				}
-				analysis.run();
+				if (before != null) {
+					analysis.after(before);
+				}
+				if (fine) {
+					analysis.finely(interned(), classObjectsMade());
+				}
+				try (Run.Questions questions = this.run.new Questions(fine ? this.globals.values() : List.of(),
+						fine ? this.functionNames : List.of(), CONSTANT_STEPS)) {
+					if (CONSTANTS) {
+						analysis.evaluatesWith(questions, texts);
+					}
+					analysis.run();
+				}
 				return analysis;
 			}
 			finally {
@@ -1972,6 +2131,21 @@ public final class StartupImage {
 				}
 			}
 			return asked.places().isEmpty() ? null : asked;
+		}
+
+		/**
+		 * Whether no place of the class objects is empty, those filled for the fold too.
+		 */
+		private boolean classObjectsMade() {
+			if (this.run.valueOf(new LispSymbol(CLASS_OBJECTS)) instanceof LispArray vector) {
+				@Nullable LispVal[] data = vector.data();
+				for (int place = 1; place < data.length; place++) {
+					if (empty(data[place])) {
+						return false;
+					}
+				}
+			}
+			return true;
 		}
 
 		private static boolean empty(@Nullable LispVal held) {
@@ -2304,8 +2478,8 @@ public final class StartupImage {
 		 * start-up interned and let go -- are left out, as native-image leaves out a
 		 * literal only an initialization at build time used: {@code intern()} of its text
 		 * answers the text itself there, the literal on a JDK. The fold reads no entry of
-		 * a heap table as certain (a {@code gethash} answers nil too), so none it read is
-		 * missed.
+		 * this table as certain (a {@code gethash} answers nil too,
+		 * {@link StartupFold#finely}), so none it read is missed.
 		 */
 		private void keepPooled() {
 			LispHashTable table = this.pool;
@@ -2324,6 +2498,12 @@ public final class StartupImage {
 				reach(entry.key());
 				reach(entry.value());
 			}
+		}
+
+		/** The table {@code String.intern()} answers from, or null. */
+		private @Nullable LispHashTable interned() {
+			return this.globals.get(INTERNED) instanceof LispSymbol interned
+					&& this.run.valueOf(interned) instanceof LispHashTable table ? table : null;
 		}
 
 		private boolean isObject(LispVal value) {

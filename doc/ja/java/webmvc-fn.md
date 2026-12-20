@@ -171,12 +171,13 @@ Jackson）に対しても、変更なしでコンパイルできます。返す�
 （[`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)）。
 この Worker は `hello-mvcfn` の `mvn -Pspring package` が `target/worker/` に書き出します。
 
-代わりにサイズが大きくなります。hello world の Worker モジュールは約 2.7 MB、gzip で 1.0 MB です。
-`webmvc-fn-lite` では 0.3 MB です。このモジュールは
+代わりにサイズが大きくなります。hello world の Worker モジュールは 0.93 MB、gzip で 0.50 MB です。
+`webmvc-fn-lite` では 0.26 MB です。このモジュールは
 [`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed) でコンパイルします。
-`--optimize=size` では 7.2 MB、gzip で 2.1 MB になり、差の大半は、スレッドが中断されうる
-関数ごとの 2 つ目の形です。Spring の synchronized 領域のために、プログラムが到達するものの大半が
-そうなります。スレッドが関数の途中で切り替わらないなら、そうした形を持つ関数はありません。
+`--optimize=size` では 5.1 MB、gzip で 1.7 MB です。`size` では、スレッドが中断されうる関数が
+2 つ目の形を持ちます。Spring の synchronized 領域のために、プログラムが到達するものの大半がそうなります。
+起動処理もモジュールに入ります。`closed` ではスレッドが関数の途中で切り替わらず、モジュールに入るのは
+[起動し終えたプログラムからリクエストが到達しうるもの](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)だけです。
 
 Spring MVC のアノテーションのコントローラー（`@RestController`）を Spring Framework の上で動かす方法は
 [Spring のアノテーションのコントローラー](spring-mvc.md)にあります。
@@ -195,10 +196,10 @@ bean のない種類のストラテジーごとに、`DispatcherServlet.properti
 
 | プログラム | Worker モジュール | gzip -9 |
 | --- | --- | --- |
-| [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn)、MVC.fn | 2.69 MB | 1.03 MB |
-| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn)、MVC.fn | 2.76 MB | 1.07 MB |
-| 3 つの bean のない `mvcfn` | 3.00 MB | 1.14 MB |
-| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller)、`@RestController`（[アノテーションのコントローラー](spring-mvc.md)） | 3.21 MB | 1.22 MB |
+| [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn)、MVC.fn | 0.93 MB | 0.50 MB |
+| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn)、MVC.fn | 1.85 MB | 0.92 MB |
+| 3 つの bean のない `mvcfn` | 1.96 MB | 0.97 MB |
+| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller)、`@RestController`（[アノテーションのコントローラー](spring-mvc.md)） | 2.15 MB | 1.06 MB |
 
 `mvcfn` は `rest-controller` より 14% 小さくなります（gzip では 13%）。ほかの既定（ロケールリゾルバー、
 ビューリゾルバー、ビュー名トランスレーター、フラッシュマップマネージャー）は合わせて約 0.03 MB で、
