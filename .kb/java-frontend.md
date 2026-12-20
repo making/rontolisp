@@ -10604,7 +10604,7 @@ server's next request -- until the soonest time a thread waits for.**
   their order) and `http::tests::a_served_reply_arrives_whole_and_a_refused_one_as_an_error`
   (an end rings).
 
-### One thread (`--optimize=closed`, 2026-12-07, o06)
+### One thread (`--optimize=closed`, 2026-12-07)
 
 **Invariant: under `Features.ONE_THREAD` (`--optimize=closed` on a Preview 1 or `--no-wasi`
 wasm-GC module with no `--host-timer`, `--host-sockets`, `--reentrant`, component or runner)

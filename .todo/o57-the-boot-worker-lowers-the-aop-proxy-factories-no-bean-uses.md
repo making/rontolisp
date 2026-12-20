@@ -9,11 +9,11 @@ factories reached"): the premise that the auto-proxy creators' empty advisor lis
 was wrong. Two callers reach `ProxyFactory.getProxy`, and only both stopped free it:
 `AbstractAutoProxyCreator.createProxy` (alone -1,151 B) and
 `ContextAnnotationAutowireCandidateResolver.buildLazyResolutionProxy` (alone -590 B). Neither
-is a decision the walk can make today, and neither is after o06's reach work alone: with
-o06's six flood entries held both stay reached; with them and both callers held the Worker
+is a decision the walk can make today, and neither is after o40's reach work alone: with
+the hello world's six flood entries held both stay reached; with them and both callers held the Worker
 is -19,391 / -7,113 B below the six alone.
 
-Plan, after o06 item 1 (the six floods) lands; measure first:
+Plan, after o40 item 1 (the floods) lands; measure first:
 
 1. `createProxy`: `getAdvicesAndAdvisorsForBean` answering `DO_NOT_PROXY`. Needs the creator
    receiver to be the heap's instance alone (no reflective construction of the creator

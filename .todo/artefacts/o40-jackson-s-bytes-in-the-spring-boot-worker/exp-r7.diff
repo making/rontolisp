@@ -1,0 +1,1458 @@
+--- a/src/main/java/am/ik/rontolisp/eval/StartupFold.java
++++ b/src/main/java/am/ik/rontolisp/eval/StartupFold.java
+@@ -149,6 +149,14 @@
+ 	private static final @Nullable String EDGES = System.getProperty("rontolisp.startup-image.fold.edges");
+ 
+ 	/**
++	 * The file the walks are written to, with what each calls, hands out and reaches
++	 * ({@code -Drontolisp.startup-image.fold.contexts=FILE}): {@code F id name} a function,
++	 * {@code I id function key} a walk, {@code C from to} a call, {@code E from to} a
++	 * function handed out, {@code R from function} a function reached.
++	 */
++	private static final @Nullable String WALKS_TO = System.getProperty("rontolisp.startup-image.fold.contexts");
++
++	/**
+ 	 * The structures whose handing out is printed on standard error
+ 	 * ({@code -Drontolisp.startup-image.fold.why-handed=NAME;NAME}, {@code *} for each):
+ 	 * where one is handed out whole, and its first three instances handed out.
+@@ -160,6 +168,95 @@
+ 		return names == null ? null : Set.of(names.split(";"));
+ 	}
+ 
++	/**
++	 * The functions whose first walks are printed on standard error as they are entered
++	 * ({@code -Drontolisp.startup-image.fold.first=NAME;NAME}): the walks that led there,
++	 * each with what it was given by then.
++	 */
++	private static final @Nullable Set<String> FIRST = first();
++
++	private static @Nullable Set<String> first() {
++		String names = System.getProperty("rontolisp.startup-image.fold.first");
++		return names == null ? null : Set.of(names.split(";"));
++	}
++
++	/**
++	 * EXPERIMENT: the variant of the fold a thread constructs (StartupImage's variants): its
++	 * name, its switches and where it writes.
++	 */
++	record Variant(String tag, Set<String> switches, String directory, java.io.PrintStream err) {
++	}
++
++	static final ThreadLocal<@Nullable Variant> VARIANT = new ThreadLocal<>();
++
++	private final @Nullable Variant variant = VARIANT.get();
++
++	private final java.io.PrintStream err = this.variant == null ? System.err : this.variant.err();
++
++	/** EXPERIMENT: measurement switches, never a build. */
++	private final Set<String> exp = this.variant != null ? this.variant.switches()
++			: Set.of(System.getProperty("rontolisp.startup-image.fold.exp", "-").split(","));
++
++	/**
++	 * EXPERIMENT: the functions held unreached of this variant, a switch {@code H=FILE} for
++	 * each file of them.
++	 */
++	private final Set<String> held = heldOf(this.exp);
++
++	private static Set<String> heldOf(Set<String> switches) {
++		Set<String> all = new HashSet<>(HELD);
++		for (String name : switches) {
++			if (name.startsWith("H=")) {
++				try {
++					all.addAll(java.nio.file.Files.readAllLines(java.nio.file.Path.of(name.substring(2))));
++				}
++				catch (java.io.IOException ex) {
++					throw new java.io.UncheckedIOException(ex);
++				}
++			}
++			else if (name.startsWith("U=")) {
++				all.remove(name.substring(2).replace(';', ','));
++			}
++		}
++		return all;
++	}
++
++	/** The calls of a function held unreached already printed, by caller. */
++	private final Set<String> heldCalled = new HashSet<>();
++
++	private final Map<String, Integer> heldCount = new HashMap<>();
++
++	/** Prints the walks that led to a call of a function held unreached, each caller once. */
++	private void heldCall(String name, @Nullable List<Value> args) {
++		if (FIRST == null || !this.heldCalled.add(name + " <- " + nameOf(this.current.code))
++				|| this.heldCount.merge(name, 1, Integer::sum) > 12) {
++			return;
++		}
++		StringBuilder out = new StringBuilder(args == null ? "  held, handed out: " : "  held: ").append(name);
++		if (args != null) {
++			for (Value arg : args) {
++				out.append("\n      given ").append(describe(arg));
++			}
++		}
++		chain(out, this.current);
++		this.err.println(out);
++	}
++
++	private @Nullable String file(@Nullable String property, String kind) {
++		return this.variant == null ? property : this.variant.directory() + "/" + this.variant.tag() + "." + kind;
++	}
++
++	/** EXPERIMENT X5: the structures whose instances are kept apart beside what was handed out. */
++	private static final Set<String> EXP_APART = Set
++		.of(System.getProperty("rontolisp.startup-image.fold.exp-apart", "-").split(";"));
++
++	/** EXPERIMENT X5: with {@code <=N} in the list, the structures of at most N heap instances too. */
++	private static final int EXP_APART_MAX = Integer.getInteger("rontolisp.startup-image.fold.exp-apart-max", -1);
++
++	private static boolean expApart(Struct struct) {
++		return EXP_APART.contains(struct.name) || struct.instances.size() <= EXP_APART_MAX;
++	}
++
+ 	// --- values
+ 	// ----------------------------------------------------------------------------
+ 
+@@ -401,6 +498,9 @@
+ 		/** Whether one of them was handed out. */
+ 		boolean handed;
+ 
++		/** EXPERIMENT DG: made while the walk runs: a write through it is one to each. */
++		boolean late;
++
+ 		Group(int id, Struct struct, List<LispVal> members) {
+ 			super(id);
+ 			this.struct = struct;
+@@ -688,6 +788,11 @@
+ 
+ 		@Nullable Readers readers;
+ 
++		/** EXPERIMENT DG: the group its instance was put in while the walk ran, its slot. */
++		@Nullable Group inGroup;
++
++		int at;
++
+ 	}
+ 
+ 	/**
+@@ -987,10 +1092,21 @@
+ 		/** The walks of it for the texts it is called with. */
+ 		@Nullable HashMap<TextKey, Item> textItems;
+ 
++		/** EXPERIMENT K1: the parameters past the first a body calls something on. */
++		boolean @Nullable [] receivers;
++
++		/** EXPERIMENT K1: the walks for data or what was handed out, by those receivers. */
++		@Nullable HashMap<List<Object>, Item> receiverItems;
++
+ 		@Nullable LispCons allocation;
+ 
+ 		boolean async;
+ 
++		/** EXPERIMENT T: the declared type of each required parameter, as a test, or null. */
++		@Nullable Object @Nullable [] declared;
++
++		boolean declaredKnown;
++
+ 		boolean reached;
+ 
+ 		/** Whether its body is walked as called with anything, for what it calls. */
+@@ -1090,6 +1206,9 @@
+ 
+ 		boolean entered;
+ 
++		/** For the diagnostics: the walk that first entered it, or handed it out. */
++		@Nullable Item first;
++
+ 		/** A closure's: what it captured, by name. */
+ 		@Nullable HashMap<String, Binding> captured;
+ 
+@@ -1534,7 +1653,39 @@
+ 				this.globals.put(name.name(), cell);
+ 			}
+ 		}
++		if (COLLAPSED != null) {
++			holders(heap);
++		}
+ 		indexTexts();
++		if (this.K2) {
++			for (Defun defun : this.defuns.values()) {
++				if (defun.typeTest || defun.params.required.isEmpty()) {
++					continue;
++				}
++				String name = defun.name;
++				int open = name.indexOf('(');
++				int close = name.lastIndexOf(')');
++				if (open < 0 || close < open || !(close == name.length() - 1 || name.endsWith(")%v"))) {
++					continue;
++				}
++				String[] types = name.substring(open + 1, close).split(",");
++				int shift = defun.params.required.size() - types.length;
++				if (shift != 0 && shift != 1) {
++					continue;
++				}
++				for (int i = 0; i < types.length; i++) {
++					if (types[i].equals("String")) {
++						if (defun.texts == null) {
++							defun.texts = new boolean[defun.params.required.size()];
++						}
++						defun.texts[i + shift] = true;
++					}
++				}
++			}
++		}
++		if (this.K1) {
++			indexReceivers();
++		}
+ 	}
+ 
+ 	/** A parameter one function hands as it is to a parameter of another. */
+@@ -2399,7 +2550,8 @@
+ 			}
+ 			case LispString string -> {
+ 				// a string the start-up made may be written; a literal it kept is not
+-				return string.sourceLiteral() ? Value.of(text(string)) : OTHER;
++				return string.sourceLiteral() || this.S1 && string.fillPointer() < 0 && !string.adjustable()
++						&& string.value().length() <= 200 ? Value.of(text(string)) : OTHER;
+ 			}
+ 			case am.ik.rontolisp.LispBigInteger number -> {
+ 				return OTHER;
+@@ -2730,7 +2882,17 @@
+ 	 * out ({@code .kb/startup-image.md}, "The fold": kept apart one by one, the walks
+ 	 * churn past the budget).
+ 	 */
+-	private static boolean apart(El el) {
++	private boolean apart(El el) {
++		if (this.exp.contains("X5")) {
++			if (el instanceof Ref ref && ref.struct != null && !ref.handed && !ref.struct.allHanded
++					&& expApart(ref.struct)) {
++				return true;
++			}
++			if (el instanceof New made && made.ctx != Ctx.PLACE && !made.handed && !made.struct.allHanded
++					&& expApart(made.struct)) {
++				return true;
++			}
++		}
+ 		return el instanceof AnyOf any && !any.handed && !any.struct.allHanded;
+ 	}
+ 
+@@ -2738,7 +2900,7 @@
+ 	 * The classes a value handed out keeps apart, as a value of their own; a value that
+ 	 * is not top as it is.
+ 	 */
+-	private static Value apart(Value value) {
++	private Value apart(Value value) {
+ 		if (!value.top) {
+ 			return value;
+ 		}
+@@ -2752,6 +2914,36 @@
+ 	 * a form and the containers of a place as one, the integers as a number -- then
+ 	 * anything.
+ 	 */
++	/** EXPERIMENT DG: instances of the heap, of one class, put in one group for good. */
++	private void grouped(Struct struct, List<Ref> refs) {
++		List<LispVal> members = new ArrayList<>(refs.size());
++		for (Ref ref : refs) {
++			members.add(ref.object);
++		}
++		Group group = new Group(this.nextId++, struct, members);
++		group.late = true;
++		this.groupsMade++;
++		for (Ref ref : refs) {
++			ref.group = group;
++			if (ref.handed) {
++				group.handed = true;
++			}
++			Cell[] cells = ref.cells;
++			if (cells == null) {
++				continue;
++			}
++			for (int i = 0; i < cells.length; i++) {
++				Cell cell = cells[i];
++				if (cell != null) {
++					cell.inGroup = group;
++					cell.at = i;
++				}
++			}
++		}
++	}
++
++	int groupsMade;
++
+ 	private Value widened(El[] els) {
+ 		int instances = 0;
+ 		int integers = 0;
+@@ -2789,7 +2981,12 @@
+ 				}
+ 				case New made -> instances++;
+ 				case Group group -> {
+-					instances++;
++					if (this.DG) {
++						rest++;
++					}
++					else {
++						instances++;
++					}
+ 					groups++;
+ 				}
+ 				case AnyOf any -> {
+@@ -2836,9 +3033,9 @@
+ 				}
+ 			}
+ 		}
+-		if (!(classes && (instances > 0 || handeds)) && !(other && (integers > 0 || data)) && instances <= OBJECTS
+-				&& integers <= INTEGERS && texts <= TEXTS && lams <= PER_SITE && mades <= PER_SITE
+-				&& functions <= FUNCTIONS && rest <= ELEMENTS && !(wilds && (lams > 1 || mades > 1))
++		if (!(classes && (instances > 0 || handeds || this.DG && groups > 0)) && !(other && (integers > 0 || data)) && instances <= this.objectsKept
++				&& integers <= INTEGERS && texts <= this.textsKept && lams <= this.perSiteKept && mades <= this.perSiteKept
++				&& functions <= FUNCTIONS && rest <= this.elementsKept && !(wilds && (lams > 1 || mades > 1))
+ 				&& !(standings > 0 && instances > standings) && !(groups > 0 && grouped > 0)) {
+ 			return new Value(els, false);
+ 		}
+@@ -2846,7 +3043,7 @@
+ 		// a code's count and mark hold the number of the call that set them, which a
+ 		// call made inside this one (a closure made below can widen a value) moves on
+ 		int call = ++this.widenings;
+-		if (lams > PER_SITE) {
++		if (lams > this.perSiteKept) {
+ 			for (El el : kept) {
+ 				if (el instanceof Lam lam) {
+ 					Code code = lam.closure.code;
+@@ -2868,7 +3065,7 @@
+ 				}
+ 			}
+ 		}
+-		if (mades > PER_SITE) {
++		if (mades > this.perSiteKept) {
+ 			IdentityHashMap<LispCons, Integer> counts = new IdentityHashMap<>();
+ 			for (El el : kept) {
+ 				if (el instanceof Made made) {
+@@ -2879,7 +3076,7 @@
+ 					el -> el instanceof Made made && made.ctx != Ctx.EMPTY && counts.getOrDefault(made.site, 0) > 1
+ 							? madeAt(made.site, Ctx.EMPTY, made.kind) : el);
+ 		}
+-		if (instances > OBJECTS) {
++		if (instances > this.objectsKept) {
+ 			// the instances of one place that hold a function as the one standing for
+ 			// each, before their class: calling through their class calls what any of
+ 			// its instances holds
+@@ -2893,7 +3090,7 @@
+ 					el -> el instanceof New made && made.ctx != Ctx.PLACE && perPlace.getOrDefault(made.place, 0) > 1
+ 							? standing(made) : el);
+ 		}
+-		if (standings > 0 || instances > OBJECTS) {
++		if (standings > 0 || instances > this.objectsKept) {
+ 			// an instance of a place whose standing one is beside it is that one
+ 			Set<Place> standing = Collections.newSetFromMap(new IdentityHashMap<>());
+ 			for (El el : kept) {
+@@ -2910,7 +3107,7 @@
+ 				}
+ 			}
+ 		}
+-		if (groups > 0 || grouped > 0 && instances > OBJECTS) {
++		if (groups > 0 || grouped > 0 && instances > this.objectsKept) {
+ 			// the instances of one group of the heap as the group, before their class; an
+ 			// instance of a group beside it is the group
+ 			Set<Group> present = Collections.newSetFromMap(new IdentityHashMap<>());
+@@ -2923,7 +3120,7 @@
+ 					perGroup.merge(ref.group, 1, Integer::sum);
+ 				}
+ 			}
+-			if (instances > OBJECTS) {
++			if (instances > this.objectsKept) {
+ 				for (Map.Entry<Group, Integer> each : perGroup.entrySet()) {
+ 					if (each.getValue() > 1) {
+ 						present.add(each.getKey());
+@@ -2942,11 +3139,43 @@
+ 				}
+ 			}
+ 		}
+-		if (instances > OBJECTS) {
++		if (this.DG && instances > this.objectsKept) {
++			// EXPERIMENT DG: the heap's instances of one class in a value past what it keeps
++			// are one group from now on, before they are any of their class
++			LinkedHashMap<Struct, List<Ref>> loose = new LinkedHashMap<>();
++			for (El el : kept) {
++				if (el instanceof Ref ref && ref.struct != null && ref.group == null) {
++					loose.computeIfAbsent(ref.struct, key -> new ArrayList<>()).add(ref);
++				}
++			}
++			for (Map.Entry<Struct, List<Ref>> each : loose.entrySet()) {
++				if (each.getValue().size() > 1) {
++					grouped(each.getKey(), each.getValue());
++				}
++			}
++			kept.replaceAll(el -> el instanceof Ref ref && ref.group != null ? ref.group : el);
++			kept = new ArrayList<>(new LinkedHashSet<>(kept));
++			// past a number of groups of one class, that class
++			HashMap<Struct, Integer> each = new HashMap<>();
++			for (El el : kept) {
++				if (el instanceof Group group) {
++					each.merge(group.struct, 1, Integer::sum);
++				}
++			}
++			kept.replaceAll(el -> el instanceof Group group && each.get(group.struct) > this.groupsKept
++					? anyOf(group.struct) : el);
++			instances = 0;
++			for (El el : kept) {
++				if (el instanceof New || el instanceof Ref ref && ref.struct != null) {
++					instances++;
++				}
++			}
++		}
++		if (instances > this.objectsKept) {
+ 			LinkedHashMap<Struct, Integer> counts = new LinkedHashMap<>();
+ 			for (El el : kept) {
+ 				Struct struct = classOf(el);
+-				if (struct != null && !(el instanceof AnyOf)) {
++				if (struct != null && !(el instanceof AnyOf) && !(this.DG && el instanceof Group)) {
+ 					counts.merge(struct, 1, Integer::sum);
+ 				}
+ 			}
+@@ -2958,12 +3187,35 @@
+ 			Set<Struct> collapsed = new HashSet<>();
+ 			int left = instances;
+ 			for (Struct struct : order) {
+-				if (left <= OBJECTS) {
++				if (left <= this.objectsKept) {
+ 					break;
+ 				}
+ 				collapsed.add(struct);
+ 				left -= counts.getOrDefault(struct, 0);
+ 			}
++			if (COLLAPSED != null) {
++				for (Struct struct : collapsed) {
++					if (COLLAPSED.equals(struct.name) && this.collapsedIn.add(nameOf(this.current.code))) {
++						StringBuilder out2 = new StringBuilder("  class read: ").append(COLLAPSED)
++							.append(" of ").append(counts.get(struct)).append(" in ")
++							.append(nameOf(this.current.code)).append("\n      ");
++						int shown = 0;
++						for (El el : kept) {
++							if (classOf(el) == struct && !(el instanceof AnyOf) && shown++ < 12) {
++								out2.append(' ').append(describe(el));
++								if (el instanceof Ref ref) {
++									out2.append(" held by ").append(this.holders.getOrDefault(ref.object, "nothing"));
++								}
++								else if (el instanceof New made) {
++									out2.append(" ctx ").append(made.ctx.atoms.length);
++								}
++							}
++						}
++						chain(out2, this.current);
++						this.err.println(out2);
++					}
++				}
++			}
+ 			kept.replaceAll(el -> {
+ 				Struct struct = classOf(el);
+ 				return struct != null && !(el instanceof AnyOf) && collapsed.contains(struct) ? anyOf(struct) : el;
+@@ -2985,7 +3237,7 @@
+ 				lam.closure.code.oneIn = call;
+ 			}
+ 		}
+-		boolean number = other || integers > INTEGERS || texts > TEXTS;
++		boolean number = other || integers > INTEGERS || texts > this.textsKept;
+ 		List<El> out = new ArrayList<>(kept.size());
+ 		for (El el : kept) {
+ 			if (!(el instanceof AnyOf any && !any.handed) && whole.contains(classOf(el))) {
+@@ -3017,16 +3269,16 @@
+ 				called++;
+ 			}
+ 			else if (!(el instanceof Imm imm && imm.isData()) && !(el instanceof Ref ref && ref.struct != null)
+-					&& !(el instanceof New) && !(el instanceof Group)) {
++					&& !(el instanceof New) && (this.DG || !(el instanceof Group))) {
+ 				counted++;
+ 			}
+ 		}
+-		if (this.listing > 0 && (called > FUNCTIONS || counted > ELEMENTS + 1)) {
++		if (this.listing > 0 && (called > FUNCTIONS || counted > this.elementsKept + 1)) {
+ 			// a list of classes past what a value keeps: who reads it keeps what it asked
+ 			// of
+ 			return Value.ESCAPED;
+ 		}
+-		if (called > FUNCTIONS || counted > ELEMENTS + 1) {
++		if (called > FUNCTIONS || counted > this.elementsKept + 1) {
+ 			// past what a value keeps, its elements are handed out
+ 			note("a value past what it keeps");
+ 			for (int i = 0; i < n; i++) {
+@@ -3091,6 +3343,12 @@
+ 				write(all, value);
+ 			}
+ 		}
++		if (cell.inGroup != null && cell.inGroup.all != null) {
++			Cell all = cell.inGroup.all[cell.at];
++			if (all != null) {
++				write(all, value);
++			}
++		}
+ 		return true;
+ 	}
+ 
+@@ -3109,7 +3367,7 @@
+ 					: this.current.code instanceof Root root ? "a root " + abbreviated(root.form) : "a closure");
+ 			if (this.topsSeen.add(line)) {
+ 				this.topsTraced++;
+-				System.err.println("  anything: " + line + " for "
++				this.err.println("  anything: " + line + " for "
+ 						+ (this.current == null || this.current.key == null ? "any" : describe(this.current.key)));
+ 			}
+ 		}
+@@ -3266,7 +3524,7 @@
+ 				line.append(" <- ").append(frame.getMethodName()).append(':').append(frame.getLineNumber());
+ 			}
+ 		}
+-		System.err.println(line);
++		this.err.println(line);
+ 	}
+ 
+ 	/**
+@@ -3650,6 +3908,87 @@
+ 	/** The calls the walk found, under {@code -Drontolisp.startup-image.fold.edges}. */
+ 	private final LinkedHashSet<String> edges = new LinkedHashSet<>();
+ 
++	/** Under {@link #WALKS_TO}: the walks each walk calls, hands out, the functions it reaches. */
++	private final HashSet<Long> calledItems = new HashSet<>();
++
++	private final HashSet<Long> escapedItems = new HashSet<>();
++
++	private final HashSet<Long> reachedCodes = new HashSet<>();
++
++	private final LinkedHashMap<String, Integer> codeIds = new LinkedHashMap<>();
++
++	private int codeId(Code code) {
++		return this.codeIds.computeIfAbsent(nameOf(code), key -> this.codeIds.size() + 1);
++	}
++
++	private long contextEdge(int to) {
++		return ((long) (this.current == null ? 0 : this.current.id) << 32) | to;
++	}
++
++	private final HashMap<String, Integer> firstWalks = new HashMap<>();
++
++	private static final int FIRST_WALKS = Integer.getInteger("rontolisp.startup-image.fold.first-walks", 2);
++
++	private void firstWalk(Item item, List<Value> args) {
++		if (item.first != null || item == this.current) {
++			return;
++		}
++		item.first = this.current;
++		String name = nameOf(item.code);
++		if (!Objects.requireNonNull(FIRST).contains(name)
++				|| this.firstWalks.merge(name, 1, Integer::sum) > FIRST_WALKS) {
++			return;
++		}
++		StringBuilder out = new StringBuilder("  first: ").append(name).append(" of ").append(args.size());
++		for (Value arg : args) {
++			out.append("\n      given ").append(describe(arg));
++		}
++		chain(out, item.first);
++		this.err.println(out);
++	}
++
++	/** The walks that led to one, each with what it was given by then. */
++	private void chain(StringBuilder out, @Nullable Item from) {
++		int steps = 0;
++		for (Item at = from; at != null && steps++ < 400; at = at.first) {
++			out.append("\n    <- ").append(nameOf(at.code)).append(" for ")
++				.append(at.key == null ? at == at.code.overflow ? "past its walks" : "any"
++						: at.key instanceof El el ? describe(el) : "a walk")
++				.append(at.escaped ? ", handed out" : "").append(", walk ").append(at.walks);
++			for (int i = 0; i < at.params.length; i++) {
++				String param = describe(at.params[i].value);
++				out.append(" | ").append(param.length() > 260 ? param.substring(0, 260) + ".." : param);
++			}
++		}
++	}
++
++	private void writeContexts() {
++		try (java.io.BufferedWriter out = java.nio.file.Files
++			.newBufferedWriter(java.nio.file.Path.of(Objects.requireNonNull(file(WALKS_TO, "contexts.tsv"))))) {
++			for (Item item : this.allItems) {
++				String key = item.key == null ? item == item.code.overflow ? "past its walks" : "wild"
++						: item.key instanceof El el ? describe(el) : "of a walk or a closure";
++				out.write("I\t" + item.id + "\t" + codeId(item.code) + "\t" + key.replace('\n', ' ').replace('\t', ' ')
++						+ "\n");
++			}
++			for (Map.Entry<String, Integer> code : this.codeIds.entrySet()) {
++				out.write("F\t" + code.getValue() + "\t" + code.getKey() + "\n");
++			}
++			for (long edge : this.calledItems) {
++				out.write("C\t" + (edge >>> 32) + "\t" + (int) edge + "\n");
++			}
++			for (long edge : this.escapedItems) {
++				out.write("E\t" + (edge >>> 32) + "\t" + (int) edge + "\n");
++			}
++			for (long edge : this.reachedCodes) {
++				out.write("R\t" + (edge >>> 32) + "\t" + (int) edge + "\n");
++			}
++		}
++		catch (java.io.IOException ex) {
++			throw new java.io.UncheckedIOException(ex);
++		}
++	}
++
+ 	/** For the statistics: the function a {@code lambda} form is written in. */
+ 	private @Nullable IdentityHashMap<LispVal, String> lambdaHomes;
+ 
+@@ -3684,6 +4023,9 @@
+ 		if (EDGES != null) {
+ 			this.edges.add(nameOf(this.current.code) + "\t" + defun.name);
+ 		}
++		if (WALKS_TO != null) {
++			this.reachedCodes.add(contextEdge(codeId(defun)));
++		}
+ 		if (!defun.reached) {
+ 			defun.reached = true;
+ 			this.reached.put(defun.name, defun);
+@@ -4275,6 +4617,21 @@
+ 				return evalIf(cons, scope);
+ 			}
+ 			case "PROGN", "LOCALLY" -> {
++				if (this.G1 && rest instanceof LispCons first && first.car() instanceof LispString marked
++						&& marked.value().startsWith("typed:")) {
++					// EXPERIMENT G1: a value read through a type argument is null or of it
++					Object type = this.typedReads.computeIfAbsent(marked.value(), key -> {
++						Object of = declaredType(key.substring(6));
++						return of == null ? NO_TYPE : of;
++					});
++					Value v = body(first.cdr(), scope);
++					if (type == NO_TYPE) {
++						return v;
++					}
++					Value of = declaredOf(type, v);
++					this.typedNarrowed += of.same(v) ? 0 : 1;
++					return of;
++				}
+ 				return body(rest, scope);
+ 			}
+ 			case "THE" -> {
+@@ -6855,6 +7212,12 @@
+ 		if (EDGES != null && item.code instanceof Closure) {
+ 			this.edges.add(nameOf(this.current.code) + "\t" + nameOf(item.code));
+ 		}
++		if (WALKS_TO != null) {
++			this.calledItems.add(contextEdge(item.id));
++		}
++		if (FIRST != null) {
++			firstWalk(item, args);
++		}
+ 		Params params = item.code.params;
+ 		boolean changed = false;
+ 		int positional = params.required.size() + params.optional.size();
+@@ -7009,9 +7372,129 @@
+ 
+ 	private static final int BODY_BUDGET = 65_536;
+ 
++	private static boolean isData(El el) {
++		return el == OTHER_EL || el instanceof Imm imm && imm.isData() && !imm.isInteger();
++	}
++
++	/** EXPERIMENT D1: the walk of some code for data, apart from what was handed out. */
++	private Item dataItem(Code code) {
++		Item item = code.items.get(OTHER_EL);
++		if (item == null) {
++			item = newItem(code, OTHER_EL, ctxOf(OTHER_EL));
++			code.items.put(OTHER_EL, item);
++		}
++		return item;
++	}
++
++	/**
++	 * EXPERIMENT K1: the walk of a function for a first argument that tells none apart --
++	 * data, or what was handed out --, by the one object each parameter it calls something
++	 * on is given.
++	 */
++	private Item unkeyed(Defun defun, List<Value> args, boolean data) {
++		boolean[] receivers = defun.receivers;
++		if (receivers != null && this.K1) {
++			Object[] key = null;
++			El first = null;
++			for (int i = 1; i < receivers.length && i < args.size(); i++) {
++				El only = receivers[i] ? args.get(i).only() : null;
++				if (only != null && (only == NIL_EL || only instanceof Ref ref && (ref.struct != null || ref.isFunction())
++						|| only instanceof New || only instanceof Lam || only instanceof Fn)) {
++					if (key == null) {
++						key = new Object[receivers.length];
++						Arrays.fill(key, "");
++					}
++					key[i] = only;
++					first = first == null || first == NIL_EL ? only : first;
++				}
++			}
++			if (key != null && first != null) {
++				key[0] = data ? OTHER_EL : "";
++				HashMap<List<Object>, Item> items = defun.receiverItems;
++				if (items == null) {
++					items = new HashMap<>();
++					defun.receiverItems = items;
++				}
++				List<Object> of = List.of(key);
++				Item item = items.get(of);
++				if (item != null) {
++					return item;
++				}
++				if (this.itemCount < ALL_CONTEXTS && items.size() < cap(defun)) {
++					item = newItem(defun, null, first == NIL_EL ? ctxOf(NIL_EL) : ctxOf(first));
++					items.put(of, item);
++					return item;
++				}
++			}
++		}
++		return data && this.D1 ? dataItem(defun) : wild(defun);
++	}
++
++	private void indexReceivers() {
++		HashMap<Defun, List<Handed>> into = new HashMap<>();
++		ArrayDeque<Defun> changed = new ArrayDeque<>();
++		ArrayDeque<LispVal> work = new ArrayDeque<>();
++		for (Defun defun : this.defuns.values()) {
++			if (defun.typeTest || defun.params.required.size() < 2) {
++				continue;
++			}
++			work.push(defun.body);
++			while (!work.isEmpty()) {
++				if (!(work.pop() instanceof LispCons form)) {
++					continue;
++				}
++				work.push(form.cdr());
++				work.push(form.car());
++				if (!(form.car() instanceof LispSymbol head) || !(form.cdr() instanceof LispCons firstArg)) {
++					continue;
++				}
++				Defun callee = this.defuns.get(head.name());
++				if ("FUNCALL".equals(head.name()) || "APPLY".equals(head.name()) || this.accessors.containsKey(head.name())
++						|| callee != null && !callee.typeTest) {
++					int param = paramOf(defun, firstArg.car());
++					if (param > 0) {
++						markReceiver(defun, param, changed);
++					}
++				}
++				if (callee == null || callee.typeTest) {
++					continue;
++				}
++				int at = 0;
++				int count = callee.params.required.size();
++				for (LispVal arg = form.cdr(); arg instanceof LispCons each && at < count; arg = each.cdr(), at++) {
++					int param = at == 0 ? -1 : paramOf(defun, each.car());
++					if (param > 0) {
++						into.computeIfAbsent(callee, key -> new ArrayList<>()).add(new Handed(defun, param, callee, at));
++					}
++				}
++			}
++		}
++		while (!changed.isEmpty()) {
++			Defun to = changed.pop();
++			boolean[] receivers = Objects.requireNonNull(to.receivers);
++			for (Handed handed : into.getOrDefault(to, List.of())) {
++				if (receivers[handed.at]) {
++					markReceiver(handed.from, handed.param, changed);
++				}
++			}
++		}
++	}
++
++	private static void markReceiver(Defun defun, int param, ArrayDeque<Defun> changed) {
++		boolean[] receivers = defun.receivers;
++		if (receivers == null) {
++			receivers = new boolean[defun.params.required.size()];
++			defun.receivers = receivers;
++		}
++		if (!receivers[param]) {
++			receivers[param] = true;
++			changed.add(defun);
++		}
++	}
++
+ 	private Item itemFor(Code code, El key) {
+ 		if (!keyable(key)) {
+-			return wild(code);
++			return this.D1 && isData(key) ? dataItem(code) : wild(code);
+ 		}
+ 		Item item = code.items.get(key);
+ 		if (item == null) {
+@@ -7059,13 +7542,29 @@
+ 	 * returns is read
+ 	 */
+ 	private Value callDefun(Defun defun, List<Value> args, @Nullable LispCons site, boolean discarded) {
+-		if (HELD_DEAD && site != null && HELD.contains(defun.name)) {
++		if (HELD_DEAD && site != null && this.held.contains(defun.name)) {
+ 			this.heldCalls.add(site);
+ 			int[] seen = this.calls.computeIfAbsent(site, key -> new int[2]);
+ 			seen[0] = Math.max(seen[0], args.size());
+ 			seen[1] = 0;
+ 		}
+ 		boolean filling = defun == this.filler && !args.isEmpty();
++		if (this.exp.contains("X10") && defun.name.equals("org.springframework.beans.factory.BeanFactory.getBean(String)%v")
++				&& this.current.code instanceof Defun from
++				&& from.name.equals("org.springframework.web.method.HandlerMethod.createWithResolvedBean()")) {
++			// EXPERIMENT X10 (unsound): the handler's bean, resolved by its name, unwalked
++			return Value.ESCAPED;
++		}
++		if (this.X15 && site != null && oracleLookup(defun.name)) {
++			Value oracle = oracleCall(defun.name, args);
++			if (oracle != null) {
++				// unwalked: what it reaches is the run's own lookup
++				this.x15hits++;
++				reach(defun);
++				return oracle;
++			}
++			this.x15misses++;
++		}
+ 		Value answer = called(defun, args, site, discarded && !filling);
+ 		if (site != null && !discarded && CONSTANT_READERS.contains(defun.name)) {
+ 			// walked all the same, for what it reaches: a run calls it
+@@ -7319,10 +7818,285 @@
+ 		return result;
+ 	}
+ 
+-	private Value called(Defun defun, List<Value> args, @Nullable LispCons site, boolean discarded) {
+-		if (HELD.contains(defun.name)) {
++	// EXPERIMENT T1 (String), T2 (classes), T3 (interfaces a test is of): what a Java
++	// method is given is null or of its parameter's declared type
++
++	private static final Object A_STRING = new Object();
++
++	private final boolean T1 = this.exp.contains("T1");
++
++	private final boolean T2 = this.exp.contains("T2");
++
++	private final boolean T3 = this.exp.contains("T3");
++
++	private final boolean D1 = this.exp.contains("D1");
++
++	/** EXPERIMENT S1: a string the start-up computed known by its characters. */
++	private final boolean S1 = this.exp.contains("S1");
++
++	/** EXPERIMENT K2: a function walked for each text a parameter declared a String is given. */
++	private final boolean K2 = this.exp.contains("K2");
++
++	/** EXPERIMENT X15 (unsound): a lookup in a heap map by known keys, by the interpreter. */
++	private final boolean X15 = this.exp.contains("X15");
++
++	int x15hits;
++
++	int x15misses;
++
++	private static boolean oracleLookup(String name) {
++		return (name.contains("Map") || name.contains("Hashtable") || name.contains("Properties"))
++				&& (name.endsWith(".get(Object)") || name.endsWith(".get(Object)%v")
++						|| name.endsWith(".getOrDefault(Object,Object)") || name.endsWith(".getOrDefault(Object,Object)%v")
++						|| name.endsWith(".containsKey(Object)") || name.endsWith(".containsKey(Object)%v"));
++	}
++
++	private @Nullable Value oracleCall(String name, List<Value> args) {
++		if (this.evaluator == null) {
++			return null;
++		}
++		int combinations = 1;
++		for (Value arg : args) {
++			if (arg.top || arg.els.length == 0) {
++				return null;
++			}
++			for (El el : arg.els) {
++				if (!(el instanceof Imm) && !(el instanceof Ref)) {
++					return null;
++				}
++			}
++			combinations *= arg.els.length;
++			if (combinations > 16) {
++				return null;
++			}
++		}
++		Value result = Value.BOTTOM;
++		int[] at = new int[args.size()];
++		while (true) {
++			List<LispVal> values = new ArrayList<>(args.size());
++			for (int i = 0; i < at.length; i++) {
++				El el = args.get(i).els[at[i]];
++				values.add(el instanceof Imm imm ? imm.value : ((Ref) el).object);
++			}
++			LispVal made = this.evaluator.call(name, values);
++			if (made == null) {
++				return null;
++			}
++			result = join(result, valueOf(made));
++			int i = 0;
++			while (i < at.length && ++at[i] == args.get(i).els.length) {
++				at[i] = 0;
++				i++;
++			}
++			if (i == at.length) {
++				break;
++			}
++		}
++		return result;
++	}
++
++	private final boolean K1 = this.exp.contains("K1");
++
++	private final boolean TYPED = this.T1 || this.T2 || this.T3;
++
++	/** EXPERIMENT: past how many classes what was handed out stays what it is (K=N). */
++	private final int typedClasses = number("K", Integer.MAX_VALUE);
++
++	private final @Nullable Set<String> x1only = names("X1F");
++
++	private final @Nullable Set<String> x1not = names("X1N");
++
++	private @Nullable Set<String> names(String key) {
++		for (String name : this.exp) {
++			if (name.startsWith(key + "=")) {
++				try {
++					return new HashSet<>(
++							java.nio.file.Files.readAllLines(java.nio.file.Path.of(name.substring(key.length() + 1))));
++				}
++				catch (java.io.IOException ex) {
++					throw new java.io.UncheckedIOException(ex);
++				}
++			}
++		}
++		return null;
++	}
++
++	private final int objectsKept = number("OB", OBJECTS);
++
++	private final boolean DG = this.exp.contains("DG");
++
++	private final int groupsKept = number("DGN", 8);
++
++	private final int elementsKept = number("EL", ELEMENTS);
++
++	private final int textsKept = number("TX", TEXTS);
++
++	private final int perSiteKept = number("PS", PER_SITE);
++
++	/** EXPERIMENT G1: the lowering's marks of what a value read through a type argument is. */
++	private final boolean G1 = this.exp.contains("G1");
++
++	private static final Object NO_TYPE = new Object();
++
++	private final HashMap<String, Object> typedReads = new HashMap<>();
++
++	int typedNarrowed;
++
++	/** EXPERIMENT N1: a first parameter that is no receiver left as it is given. */
++	private final boolean N1 = this.exp.contains("N1");
++
++	private int number(String key, int otherwise) {
++		for (String name : this.exp) {
++			if (name.startsWith(key + "=")) {
++				return Integer.parseInt(name.substring(key.length() + 1));
++			}
++		}
++		return otherwise;
++	}
++
++	private @Nullable Object @Nullable [] declared(Defun defun) {
++		if (defun.declaredKnown) {
++			return defun.declared;
++		}
++		defun.declaredKnown = true;
++		String name = defun.name;
++		int open = name.indexOf('(');
++		int close = name.lastIndexOf(')');
++		if (open < 0 || close < open || !(close == name.length() - 1 || name.endsWith(")%v"))) {
++			return null;
++		}
++		String list = name.substring(open + 1, close);
++		String[] types = list.isEmpty() ? new String[0] : list.split(",");
++		List<String> required = defun.params.required;
++		int shift = required.size() - types.length;
++		if (shift != 0 && !(shift == 1 && ("this".equals(required.get(0)) || name.endsWith(")%v")))) {
++			return null;
++		}
++		@Nullable Object[] made = null;
++		for (int i = 0; i < types.length; i++) {
++			Object type = declaredType(types[i]);
++			if (type != null) {
++				if (made == null) {
++					made = new Object[required.size()];
++				}
++				made[i + shift] = type;
++			}
++		}
++		defun.declared = made;
++		return made;
++	}
++
++	private @Nullable Object declaredType(String type) {
++		if (type.endsWith("[]") || type.equals("Object")) {
++			return null;
++		}
++		if (type.equals("String")) {
++			return T1 && !this.structs.containsKey("String") ? A_STRING : null;
++		}
++		// a signature spells a class as its accessors' prefix does
++		Struct struct = this.owners.get(type + ".");
++		if (struct != null) {
++			if (!T2 || struct.name.equals("java.lang.Number") || struct.name.equals("java.lang.Object")) {
++				return null;
++			}
++			for (Struct at = struct; at != null; at = at.parent) {
++				if (at.name.equals("java.lang.Throwable")) {
++					return null;
++				}
++			}
++			return struct;
++		}
++		Defun test = T3 ? this.defuns.get(type + "%is") : null;
++		return test != null && test.typeTest ? test : null;
++	}
++
++	/** Null or an instance of a type, of a value. */
++	private Value declaredOf(Object type, Value value) {
++		if (value.isBottom()) {
++			return value;
++		}
++		if (value.top) {
++			if (type == A_STRING) {
++				return OTHER_OR_NIL;
++			}
++			Value whole = type instanceof Struct struct ? read(value.handed ? struct.handing : struct.existing)
++					: passingTop((Defun) type, value.handed);
++			if (whole.top || whole.els.length > this.typedClasses) {
++				return value;
++			}
++			whole = listed(whole, NIL);
++			if (value.els.length > 0) {
++				whole = listed(whole, declaredOf(type, apart(value)));
++			}
++			return whole.top ? value : whole;
++		}
++		int kept = 0;
++		El[] out = null;
++		for (int i = 0; i < value.els.length; i++) {
++			El el = value.els[i];
++			boolean passes;
++			if (el == NIL_EL) {
++				passes = true;
++			}
++			else if (type == A_STRING) {
++				passes = el == OTHER_EL || el instanceof Imm imm && imm.isText();
++			}
++			else if (type instanceof Struct struct) {
++				Struct of = classOf(el);
++				passes = of != null && of.isA(struct);
++			}
++			else {
++				passes = !Boolean.FALSE.equals(passesDefun((Defun) type, el));
++			}
++			if (passes) {
++				if (out != null) {
++					out[kept] = el;
++				}
++				kept++;
++			}
++			else if (out == null) {
++				out = new El[value.els.length];
++				System.arraycopy(value.els, 0, out, 0, i);
++			}
++		}
++		if (out == null) {
++			return value;
++		}
++		return kept == 0 ? Value.BOTTOM : new Value(Arrays.copyOf(out, kept), false);
++	}
++
++	private List<Value> declaredArgs(Defun defun, List<Value> args) {
++		@Nullable Object[] types = declared(defun);
++		if (types == null) {
++			return args;
++		}
++		List<Value> out = args;
++		for (int i = 0; i < types.length && i < args.size(); i++) {
++			Object type = types[i];
++			if (type == null) {
++				continue;
++			}
++			if (i == 0 && this.N1 && type != A_STRING) {
++				continue;
++			}
++			Value value = args.get(i);
++			Value of = declaredOf(type, value);
++			if (of != value && !of.same(value)) {
++				if (out == args) {
++					out = new ArrayList<>(args);
++				}
++				out.set(i, of);
++			}
++		}
++		return out;
++	}
++
++	private Value called(Defun defun, List<Value> gave, @Nullable LispCons site, boolean discarded) {
++		if (this.held.contains(defun.name)) {
++			heldCall(defun.name, gave);
+ 			return Value.BOTTOM;
+ 		}
++		List<Value> args = TYPED && !gave.isEmpty() ? declaredArgs(defun, gave) : gave;
+ 		reach(defun);
+ 		if (defun.typeTest) {
+ 			return args.isEmpty() ? Value.TOP
+@@ -7362,7 +8136,7 @@
+ 				given = new ArrayList<>(args);
+ 				given.set(0, first);
+ 			}
+-			return enter(key == null ? wild(defun) : textItem(defun, null, key), given, discarded);
++			return enter(key == null ? unkeyed(defun, args, false) : textItem(defun, null, key), given, discarded);
+ 		}
+ 		Value result = Value.BOTTOM;
+ 		List<Value> own = new ArrayList<>(args);
+@@ -7371,13 +8145,14 @@
+ 			// for itself
+ 			@Nullable Imm[] key = texts == null ? null : textsOf(texts, args, null);
+ 			own.set(0, Value.ESCAPED);
+-			result = enter(key == null ? wild(defun) : textItem(defun, null, key), own);
++			result = enter(key == null ? unkeyed(defun, args, false) : textItem(defun, null, key), own);
+ 		}
+ 		// one walk alone answering the call: no join of answers made where it is dropped
+ 		boolean alone = discarded && !first.top && first.els.length == 1;
+ 		for (El el : first.els) {
+ 			@Nullable Imm[] key = texts == null ? null : textsOf(texts, args, el);
+-			Item item = key == null ? itemFor(defun, el) : textItem(defun, el, key);
++			Item item = key != null ? textItem(defun, el, key)
++					: (this.D1 || this.K1) && isData(el) ? unkeyed(defun, args, true) : itemFor(defun, el);
+ 			own.set(0, Value.of(item.key instanceof AnyOf known ? known : el));
+ 			result = join(result, enter(item, own, alone));
+ 		}
+@@ -7438,7 +8213,7 @@
+ 	 * called with; past what is kept apart, the walk for every text.
+ 	 */
+ 	private Item textItem(Defun defun, @Nullable El el, @Nullable Imm[] texts) {
+-		Object first = el != null && keyable(el) ? el : null;
++		Object first = el != null && (keyable(el) || this.D1 && isData(el)) ? isData(el) ? OTHER_EL : el : null;
+ 		TextKey key = new TextKey(first, texts);
+ 		HashMap<TextKey, Item> items = defun.textItems;
+ 		if (items == null) {
+@@ -7704,7 +8479,8 @@
+ 	}
+ 
+ 	private Item escapeDefun(Defun defun) {
+-		if (HELD.contains(defun.name)) {
++		if (this.held.contains(defun.name)) {
++			heldCall(defun.name, null);
+ 			return wild(defun);
+ 		}
+ 		reach(defun);
+@@ -7721,6 +8497,12 @@
+ 		if (EDGES != null && item.code instanceof Closure) {
+ 			this.edges.add(nameOf(this.current.code) + "\t" + nameOf(item.code));
+ 		}
++		if (WALKS_TO != null) {
++			this.escapedItems.add(contextEdge(item.id));
++		}
++		if (FIRST != null && item.first == null && item != this.current) {
++			item.first = this.current;
++		}
+ 		for (Binding param : item.params) {
+ 			param.value = join(param.value, Value.ESCAPED);
+ 			param.missing = true;
+@@ -7846,20 +8628,82 @@
+ 		return valueOf(held == null ? LispNil.INSTANCE : held);
+ 	}
+ 
++	/** A structure whose instances becoming any of their class are printed, once a function. */
++	private static final @Nullable String COLLAPSED = System.getProperty("rontolisp.startup-image.fold.collapsed");
++
++	private final Set<String> collapsedIn = new HashSet<>();
++
++	/** For that: what first holds each object of the heap, a class and its slot. */
++	private final IdentityHashMap<LispVal, String> holders = new IdentityHashMap<>();
++
++	private void holders(List<LispVal> heap) {
++		for (LispVal object : heap) {
++			if (object instanceof LispInstance instance) {
++				for (int i = 0; i < instance.cellCount(); i++) {
++					LispVal held = instance.slot(i);
++					if (held instanceof LispInstance || held instanceof LispArray) {
++						this.holders.putIfAbsent(held, instance.layout().tag() + "." + i);
++					}
++				}
++			}
++			else if (object instanceof LispArray array) {
++				@Nullable LispVal[] data = array.data();
++				for (int i = 0; data != null && i < data.length; i++) {
++					if (data[i] instanceof LispInstance) {
++						this.holders.putIfAbsent(data[i], "an array of " + this.holders.getOrDefault(object, "?"));
++					}
++				}
++			}
++		}
++	}
++
++	/** The slot whose reads through a class are printed with the walks that led there. */
++	private static final @Nullable String CLASS_READS = System.getProperty("rontolisp.startup-image.fold.class-reads");
++
++	private final Map<String, Integer> classReads = new HashMap<>();
++
+ 	/** Everything a slot of any instance of exactly a structure may hold. */
+ 	private Value readAll(Struct struct, int index) {
++		if (CLASS_READS != null && CLASS_READS.equals(struct.name + "." + struct.slots[index])
++				&& this.classReads.merge(nameOf(this.current.code), 1, Integer::sum) == 1) {
++			StringBuilder out = new StringBuilder("  class read: ").append(CLASS_READS).append(" in ")
++				.append(nameOf(this.current.code));
++			chain(out, this.current);
++			this.err.println(out);
++		}
+ 		Cell cell = all(struct, index);
+ 		boolean[] loaded = Objects.requireNonNull(struct.allLoaded);
+ 		if (!loaded[index]) {
+ 			loaded[index] = true;
+ 			Value frozen = Value.BOTTOM;
+-			for (LispInstance instance : struct.instances) {
+-				frozen = join(frozen, frozenSlot(instance, struct.slots[index]));
+-				if (frozen == Value.TOP) {
+-					break;
++			boolean x1 = this.exp.contains("X1") || this.x1only != null
++					&& this.x1only.contains(struct.name + "." + struct.slots[index])
++					|| this.x1not != null && !this.x1not.contains(struct.name + "." + struct.slots[index]);
++			if (x1) {
++				this.listing++;
++			}
++			try {
++				for (LispInstance instance : struct.instances) {
++					frozen = join(frozen, frozenSlot(instance, struct.slots[index]));
++					if (frozen == Value.TOP || x1 && frozen.top) {
++						break;
++					}
++				}
++			}
++			finally {
++				if (x1) {
++					this.listing--;
+ 				}
+ 			}
+-			cell.value = join(cell.value, frozen);
++			if (x1 && (frozen.top || cell.value.top)) {
++				// EXPERIMENT X1 (unsound): the heap's values of the slot past what a value
++				// keeps, or met with what was handed out, are dropped, none handed out
++				this.err.println("  X1 dropped " + struct.name + "." + struct.slots[index] + " ("
++						+ struct.instances.size() + " instances) in " + nameOf(this.current.code));
++			}
++			else {
++				cell.value = join(cell.value, frozen);
++			}
+ 		}
+ 		return read(cell);
+ 	}
+@@ -7907,7 +8751,8 @@
+ 
+ 	private Value slotOf(El el, Struct struct, int index) {
+ 		return switch (el) {
+-			case Ref ref -> ref.group == null ? join(read(cell(ref, index)), read(byClass(struct, index)))
++			case Ref ref -> ref.group == null || ref.group.late
++					? join(read(cell(ref, index)), read(byClass(struct, index)))
+ 					: join(join(read(cell(ref, index)), read(byClass(struct, index))), read(through(ref.group, index)));
+ 			case Group group -> readGroup(group, struct, index);
+ 			case New made when made.ctx == Ctx.PLACE -> readPlace(made, struct, index);
+@@ -7984,6 +8829,9 @@
+ 
+ 	/** A slot read through a group: what any of its instances holds. */
+ 	private Value readGroup(Group group, Struct struct, int index) {
++		if (group.late) {
++			return join(read(groupAll(group, struct, index)), read(byClass(struct, index)));
++		}
+ 		return join(join(read(groupAll(group, struct, index)), read(byClass(struct, index))),
+ 				read(through(group, index)));
+ 	}
+@@ -7993,6 +8841,13 @@
+ 	 * reads.
+ 	 */
+ 	private void writeGroup(Group group, Struct struct, int index, Value value) {
++		if (group.late) {
++			for (LispVal member : group.members) {
++				Ref ref = ref(member);
++				writeOwn(cell(ref, index), ref.handed, struct, index, value);
++			}
++			return;
++		}
+ 		write(through(group, index), value);
+ 		if (group.handed && !struct.allHanded) {
+ 			write(handedAll(struct, index), value);
+@@ -10133,15 +10988,18 @@
+ 				}
+ 			}
+ 		}
++		if (WALKS_TO != null) {
++			writeContexts();
++		}
+ 		if (EDGES != null) {
+ 			try {
+-				java.nio.file.Files.write(java.nio.file.Path.of(EDGES), this.edges);
++				java.nio.file.Files.write(java.nio.file.Path.of(Objects.requireNonNull(file(EDGES, "edges.txt"))), this.edges);
+ 			}
+ 			catch (java.io.IOException ex) {
+ 				out.append("\n  ").append(ex);
+ 			}
+ 		}
+-		String dump = System.getProperty("rontolisp.startup-image.fold.reached");
++		String dump = file(System.getProperty("rontolisp.startup-image.fold.reached"), "reached.txt");
+ 		if (dump != null) {
+ 			try {
+ 				List<String> lines = new ArrayList<>();
+@@ -10171,7 +11029,7 @@
+ 				out.append("\n  ").append(ex);
+ 			}
+ 		}
+-		System.err.println(out);
++		this.err.println(out);
+ 	}
+ 
+ 	private static String abbreviated(LispVal form) {
+--- a/src/main/java/am/ik/rontolisp/eval/StartupImage.java
++++ b/src/main/java/am/ik/rontolisp/eval/StartupImage.java
+@@ -1789,6 +1789,10 @@
+ 		 */
+ 		private void fold() {
+ 			long started = System.nanoTime();
++			String variants = System.getProperty("rontolisp.startup-image.fold.variants");
++			if (variants != null) {
++				variants(variants);
++			}
+ 			StartupFold analysis = walked(classObjects());
+ 			if (analysis.abandoned()) {
+ 				// what the image adds is paid by what the fold drops: without it the
+@@ -1865,6 +1869,73 @@
+ 		}
+ 
+ 		/**
++		 * EXPERIMENT: the fold run over one heap once for each line of a file, "TAG
++		 * switch,switch", -Drontolisp.startup-image.fold.variants.threads=N at once, each
++		 * writing TAG.* beside the file; then the JVM ends -- no module is made.
++		 */
++		private void variants(String file) {
++			java.nio.file.Path path = java.nio.file.Path.of(file);
++			String directory = String.valueOf(path.toAbsolutePath().getParent());
++			Asked asked = classObjects();
++			Object turn = new Object();
++			try (var pool = java.util.concurrent.Executors
++				.newFixedThreadPool(Integer.getInteger("rontolisp.startup-image.fold.variants.threads", 3), task -> new Thread(null, task, "variant", 512L << 20))) {
++				for (String line : java.nio.file.Files.readAllLines(path)) {
++					if (line.isBlank() || line.startsWith("#")) {
++						continue;
++					}
++					String[] parts = line.trim().split("\\s+");
++					pool.submit(() -> {
++						long began = System.nanoTime();
++						try (java.io.PrintStream err = new java.io.PrintStream(new java.io.BufferedOutputStream(
++								java.nio.file.Files.newOutputStream(java.nio.file.Path.of(directory, parts[0] + ".err"))), false)) {
++							StartupFold.VARIANT.set(new StartupFold.Variant(parts[0], Set.of((parts.length > 1 ? parts[1] : "-").split(",")), directory, err));
++							List<LispVal> heap = new ArrayList<>();
++							IdentityHashMap<LispVal, Boolean> seen = new IdentityHashMap<>();
++							for (LispSymbol global : this.globals.values()) {
++								LispVal value = this.run.valueOf(global);
++								if (value != null) {
++									heap(value, seen, heap, new ArrayList<>(), new HashSet<>());
++								}
++							}
++							StartupFold analysis = new StartupFold(this.program, definition -> {
++								if (definition.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
++									LispVal value = this.run.valueOf(name);
++									return value == null || value == Environment.SPECIAL ? null : value;
++								}
++								return null;
++							}, heap, closure -> this.lambdaForms.get(closure.body()));
++							analysis.evaluatesWith((function, arguments) -> {
++								synchronized (turn) {
++									return this.run.evaluates(function, arguments, CONSTANT_STEPS);
++								}
++							}, true);
++							if (asked != null) {
++								analysis.filledAsAsked(asked.vector(), asked.places(), CLASS_OBJECT);
++							}
++							analysis.run();
++							Set<String> reached = analysis.reachedFunctions();
++							long jackson = reached.stream().filter(name -> name.startsWith("tools.jackson.") || name.startsWith("com.fasterxml.jackson.")).count();
++							System.err.println("variant " + String.join(" ", parts) + ": " + (analysis.abandoned() ? "PAST ITS BUDGET, " : "")
++									+ (analysis.textsUnsound() ? "TEXTS UNSOUND, " : "") + analysis.summary() + "; Jackson " + jackson + ", "
++									+ (System.nanoTime() - began) / 1_000_000_000 + " s");
++						}
++						catch (Throwable ex) {
++							System.err.println("variant " + String.join(" ", parts) + " failed: " + ex);
++							ex.printStackTrace();
++						}
++						return null;
++					});
++				}
++			}
++			catch (java.io.IOException ex) {
++				throw new java.io.UncheckedIOException(ex);
++			}
++			System.err.println("variants done");
++			System.exit(0);
++		}
++
++		/**
+ 		 * The fold, run over the heap: with the class objects a run makes later in their
+ 		 * places while it runs, where there are any, and out of them again once it has.
+ 		 */
+--- a/src/main/java/am/ik/rontolisp/java/JavaLowering.java
++++ b/src/main/java/am/ik/rontolisp/java/JavaLowering.java
+@@ -10735,6 +10735,18 @@
+ 			this.methodName = savedName;
+ 			this.initializing = savedInitializing;
+ 		}
++		if (TYPED_LAMBDAS) {
++			List<LispVal> typed = new ArrayList<>();
++			for (Local bound : boundParameters) {
++				LispVal of = typedRead(bound.symbol(), this.objectType, bound.type());
++				if (of != bound.symbol()) {
++					typed.add(list(bound.symbol(), of));
++				}
++			}
++			if (!typed.isEmpty()) {
++				body = list(cl("let"), list(typed), body);
++			}
++		}
+ 		this.scopes.pop();
+ 		if (inference != null && inferring) {
+ 			JavaType shared = null;
+@@ -11106,6 +11118,20 @@
+ 
+ 	// ---- calls
+ 
++	private static final boolean TYPED_READS = Boolean.getBoolean("exp.typed-reads");
++
++	private static final boolean TYPED_LAMBDAS = Boolean.getBoolean("exp.typed-lambdas");
++
++	/** EXPERIMENT: a value read through a type argument, told its type. */
++	private static LispVal typedRead(LispVal form, JavaType declared, JavaType seen) {
++		if (!TYPED_READS || seen.isPrimitive() || declared.isPrimitive()) {
++			return form;
++		}
++		String of = seen.erasure();
++		return of.equals("Object") || of.endsWith("[]") || of.equals(declared.erasure()) ? form
++				: call("progn", new LispString("typed:" + of), form);
++	}
++
+ 	/**
+ 	 * A method chosen for a call, and the call's arguments as its parameters take them.
+ 	 */
+@@ -23660,7 +23686,8 @@
+ 					&& !method.answersNull) {
+ 				this.nonNull.add(form);
+ 			}
+-			return new Typed(located(form, pos), resolved.returnType());
++			return new Typed(typedRead(located(form, pos), method.returnType, resolved.returnType()),
++					resolved.returnType());
+ 		}
+ 		LispVal form;
+ 		Integer control = JavaIntrinsics.formatControl(method.owner.name + "." + method.signature());
+@@ -23695,7 +23722,8 @@
+ 		if (!method.isStatic) {
+ 			acquires(method, call.target(), Objects.requireNonNull(receiver).type(), placed);
+ 		}
+-		return new Typed(mark == null ? placed : call("progn", mark, placed), resolved.returnType());
++		return new Typed(typedRead(mark == null ? placed : call("progn", mark, placed), method.returnType,
++				resolved.returnType()), resolved.returnType());
+ 	}
+ 
+ 	/**
+@@ -25342,7 +25370,8 @@
+ 		LispVal next = through == null ? elementRead(element, call("aref", items, index))
+ 				: virtual(this.classes.library("java.util.Iterator"),
+ 						iteratorMethod(this.classes.library("java.util.Iterator"), "next"), items, List.of());
+-		LispVal value = assign(new Typed(next, element), type, loop.pos());
++		LispVal value = assign(new Typed(through == null ? next : typedRead(next, this.objectType, element), element),
++				type, loop.pos());
+ 		this.targets.push(target);
+ 		List<LispVal> body = scoped(loop.body(), false);
+ 		this.targets.pop();

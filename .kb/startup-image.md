@@ -728,7 +728,7 @@ budget's unit.
   31 held, their calls made by no run: a measurement build) the hello world 1,447,282 /
   563,030 -> 1,326,941 / 505,443 (1,583 -> 480 globals), below every unreached function
   dropped named or not with the entry scanned (1,399,260 / 532,636): this was what kept the
-  bound from its rule (o06 step 4). Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
+  bound from its rule. Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
   (`Heap.main(String[])`, `Heap.seldom()` dropped). Both levers on a86bc258c, the Worker's data
   packed: the hello world 1,842,514 / 909,959 -> 1,829,440 / 902,595, `rest-controller`
   2,229,512 / 1,089,084 -> 2,218,271 / 1,080,863, `mvcfn` 1,929,129 / 946,379 -> 1,918,694 /
@@ -1028,7 +1028,7 @@ budget's unit.
     immediate -- past the cap in a walk of their own), with the instances of one place as one
     (below). All held 5,343, `process` 5,687 (22.9 M joins), `canLoad` 5,447,
     `doWithAnnotations` 5,350, the four of steps 1 and 3 opened together 5,699 -- every flood
-    of `.todo/o06` step 3 stopped while the other entries are held --, full reach 12,883
+    known then stopped while the other entries are held --, full reach 12,883
     either way. Alone it grew `mvcfn` 2,520,984 -> 2,521,024 B: four arms the base trapped
     were kept (two `%java-null-unbox` of the phase lambdas of `DefaultLifecycleProcessor`'s
     `startBeans` / `stopBeans`, a `%java-npe` of `evaluate`'s `computeIfAbsent(bec, ..)`
@@ -1050,7 +1050,7 @@ budget's unit.
   - Measured, not kept (all held / `process`): the heap's vectors one slot of a class holds past
     what a value keeps as one container (`Class.interfaces` 2,273,
     `ConcurrentReferenceHashMap$Segment.references` 352; written into each, each into it;
-    `vectors-as-one.diff` beside the other) 5,256 / 11,063, full reach 12,889 -- the heap maps'
+    measurement builds) 5,256 / 11,063, full reach 12,889 -- the heap maps'
     lookups answer what they hold (162 walks of `Segment.getReference`, `findInChain` and the
     like answering handed out, then none), and `Class` is whole through `ArrayList.toArray()`'s
     container standing for its place, met with what was handed out in `%equals`'s wild walk.
@@ -1156,7 +1156,7 @@ budget's unit.
   value handed out no instance of whose class was; a known object of another class) is a
   call no run makes: its arguments, then the trap, the callee named there no more.
   **Measured, not kept: the NPE raised where the receiver may be nil, the rest walked**
-  (2026-12-18, `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/nil-receiver.diff`):
+  (2026-12-18):
   the hello world 1,813,260 -> 1,821,038 B. The methods walked only for nil -- `equals`,
   `hashCode`, `toString` of classes no instance of which was handed out, whose calls are the
   arms of `%equals`, `%hash`, `%string`'s search, which the walk does not refine -- had been
@@ -1180,7 +1180,7 @@ budget's unit.
   the same. On integration 1cff49af2 (with the chains over integer keys as tables): the hello
   world 1,789,203 / 887,196 -> 1,785,557 / 884,938, `rest-controller` 2,170,992 / 1,063,164
   -> 2,166,206 / 1,060,700, `mvcfn` 1,875,299 / 925,204 -> 1,872,301 / 923,445. The hello world: 12,724 -> 12,527 functions reached, calls no run makes 347 ->
-  271, 3,202 -> 3,399 dropped. Its held sets (`held-31.txt` of the o06 artefacts): all held
+  271, 3,202 -> 3,399 dropped. Its held sets (the 31): all held
   4,949 -> 4,166, the four of steps 1 and 3 open 5,433 -> 4,783, `OrderComparator.compare`
   open too 10,962 -> 5,064 (stopped), `%jdk-methods` alone 6,525 -> 5,405,
   `%class-constructor%placed%make` alone 5,035 -> 4,250, the two together 12,403 -> 7,294;
@@ -1202,7 +1202,7 @@ budget's unit.
   `MessageSourceSupport`, `ErrorHandlingServerResponse` -- one each response), nor a class
   initializer with a static one; `%jdk-methods` walked for use 2239 alone, `make` held:
   10,949; with `Jdk14Logger.new(String)` held as well 5,666. **The bound is the other 29
-  held** (`held-29.txt` of the o06 artefacts): 5,690 reached, 9.5 M joins, 1,325,246 /
+  held** (`held-29.txt` of the o40 artefacts): 5,690 reached, 9.5 M joins, 1,325,246 /
   686,001 B, `/` 200 and `/nope` 404. Each opened alone: `supportsEvent(ConfigurableBeanFactory,String,ResolvableType)`
   11,711 (walked for the heap multicaster with a listener bean name handed out),
   `%class-constructor%placed%make` 7,307, `MergedAnnotationFinder.process` 7,164,
@@ -1211,7 +1211,7 @@ budget's unit.
   12,056, 1,774,133 / 882,017, the requests answering); `supportsEvent` held alone at full
   reach 12,523: the floods reach one region, so a module moves only once all are stopped.
 - **The use numbers of `%jdk-methods` read exactly: measured, not built** (2026-12-19, the
-  same base; measurement builds, `exp-uses.diff` of the o06 artefacts). Each entry's `u`
+  same base; measurement builds, `E6`, `E7`, `E8` of the o40 artefacts' `exp-r15.diff`). Each entry's `u`
   read where the walk knows the text (`Method.jdkAll` / `linedAll`, `Constructor.jdkAll` /
   `linedAll`, `jdkNamed` by the names asked or its class's line): at full reach 12,527, no
   function fewer (62.7 -> 56.1 M joins), 1,785,988 / 884,923 (+431 / -15: three tests fewer
@@ -1239,12 +1239,12 @@ budget's unit.
 - **The readers are walked for any class because what reaches them is one: knowing the class
   at the readers is no lever of its own** (measured 2026-12-19 on aaaec44f2, the hello world
   of 16,252 functions: full reach 12,767, 63.6 M joins, 1,774,886 / 882,128 B; `held-29.txt`
-  5,932; measurement builds of `exp-readers.diff` of the o06 artefacts). Exact uses
+  5,932; measurement builds). Exact uses
   (`E6E7E8`) on this tree: the bound 4,819; full reach 12,768 (`Filter.init(FilterConfig)%v`
   more), 50.4 M joins, 1,774,896 / 882,179; `rest-controller` 2,151,107 / 1,058,890 ->
   2,154,216 / 1,058,961 (22 functions fewer reached, four tests fewer decided), `mvcfn`
-  1,860,801 / 921,834 -> 1,860,599 / 921,800: not kept alone. With them, the five of the
-  o06 plan each opened alone (28 held): `process` 7,377, `make` 6,112,
+  1,860,801 / 921,834 -> 1,860,599 / 921,800: not kept alone. With them, the five of
+  `five.txt` each opened alone (28 held): `process` 7,377, `make` 6,112,
   `OrderComparator.compare` 5,180, `StaticApplicationContext.new()` 4,937, `canLoad` 5,012;
   the five held and the 24 open 5,222 functions, 1,243,311 / 656,204 B (`/` 200, `/nope`
   404), and one of the five opened so: `process` 12,259, `make` 12,665,
@@ -1313,7 +1313,7 @@ budget's unit.
   `hello-config`, `hello-java`, `hello-jdbc` and `spring-di` the same bytes. On integration
   5d7dada0f (o33's tables since aaaec44f2) every module the same bytes as above but Boot's,
   5,060,479 / 2,461,661 -> 5,059,043 / 2,462,004 (gzip +343). The bound (the five of
-  `.todo/o06` held, exact uses) 5,222 -> 5,207. Pinned:
+  `five.txt` held, exact uses) 5,222 -> 5,207. Pinned:
   `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`settled` dropped: a try
   whose clause takes nothing it throws; `untried` kept: a clause may run before the
   assignment).
@@ -1345,6 +1345,58 @@ budget's unit.
   `hello-mvcfn-spring` 1,735.24 KiB / gzip 869.68, `rest-controller` 2,102.80 / 1,045.92,
   `spring-boot-webmvc` 4,936.48 / 2,428.67; `/` 200 and `/nope` 404 from each public address,
   the Boot Worker's README requests as written.
+- **What a method is given is null or of its parameter's type** (kept 2026-12-20,
+  `StartupFold.declare`, `ofDeclared`). A Java method's name spells its parameters' erasures;
+  a call is walked with each argument less what its parameter cannot be: of what was handed
+  out a `String` is nil or a string, a class those of its classes with an instance handed
+  out, an interface a test is of what passes it. Not told: `Object`, an array, a class whose
+  values are no structure (the boxes, the builders), an exception, a name whose parameters
+  are not its function's (captured variables). It rests on the type being true: the language
+  tests a value where it is cast, a JDK's bridge method what it hands on, and a value read
+  through a type argument is trusted ([java-frontend.md](java-frontend.md), "j78"); one an
+  unchecked cast polluted can meet a trap where a JDK throws (`doc/*/java/deviations.md`).
+  Checked 2026-12-20 by an interpreter testing every argument of such a call
+  (`tools/ParameterCheck.java` of the o40 artefacts): Boot's whole start-up, 2,159,364
+  strings and 1,442,100 instances, none of another type; the java-spec corpus (its shared
+  programs and the standalone ones), 542,254 and 322,785, none but what a Common Lisp program
+  hands the Java it loads (a list where a `List` is taken). **So it needs every caller to be
+  Java's or the run time's**, which a Java entry form gives: a program Common Lisp enters is
+  declined (`no Java entry form`, pinned beside). Measured on d9b7e36c3, with the next bullet's
+  fix (`SOURCE_DATE_EPOCH` set; raw / gzip -9, the fold's joins; the CLI's Worker build, Boot
+  the pom's `worker` execution by the CLI):
+
+  | module | before | after |
+  | --- | --- | --- |
+  | `hello-mvcfn-spring` | 1,771,015 / 880,468, 68.2 M | 1,766,123 / 879,151, 60.9 M |
+  | `rest-controller` | 2,149,146 / 1,058,064, 73.8 M | 2,145,791 / 1,057,159, 67.9 M |
+  | `mvcfn` | 1,855,494 / 920,250, 74.9 M | 1,850,491 / 917,360, 70.8 M |
+  | `spring-boot-webmvc` | 5,048,953 / 2,459,404, 112.4 M | 5,040,937 / 2,456,277, 179.0 M |
+  | `spring-proxies` (closed, the corpus's leg) | 2,688,050 / 1,308,304, 62.6 M | 2,686,039 / 1,307,406, 70.0 M |
+  | `hello-servlet` | 222,013 / 95,609 | 220,202 / 94,779 |
+  | `hello-session` | 262,841 / 112,685 | 258,249 / 110,969 |
+
+  `uploads` -39 / -40, `hello-blobstore` -18 / -6, the lite hello world -9 / 0; the other
+  Java Workers, `spring-di`, the 31 Java examples at default and size and size-report's 40
+  rows the same bytes. **It leaves Boot 21 M joins of its 200 M budget**: past it the image is
+  declined and the module some 360 KB larger. Pinned:
+  `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`wordTold`, `binTold`,
+  `markTold` dropped, failing without it; `lentKept`, `noneKept`, `anyKept` kept).
+- **A copy of what may be a string is a string** (2026-12-20, `StartupFold.sequence`). `subseq`,
+  `copy-seq`, `coerce`, `reverse`, `remove` and their like of a value that is not a string alone
+  -- nil or a string, what was handed out, a vector's elements joined -- answered the sequence
+  made at the call and never data, and a string predicate of a made sequence is false. So
+  `Matcher.group()` (`(subseq (svref st 0) s e)`) `instanceof String` was decided false, a trap
+  in a closed module; and once a parameter declared a `String` takes strings alone, every method
+  given one was walked with null. Such a call answers data too, beside the sequence made of what
+  else it was given, and one naming its result's type (`coerce`, `concatenate`, `map`, `merge`)
+  does unless it names a list or a vector. **Trap: a model answering a kind of value that leaves
+  out what a run returns is harmless until something narrows by kind.** Found by reading what
+  `ofDeclared` drops, not by a test: the corpus's interpreter check passes, as the values there
+  are strings. With the fix, where the walk ends no parameter declared a `String` is left without
+  one (Boot, `rest-controller`, `hello-servlet`, `hello-session`, `uploads`); the 65 others
+  Boot's leaves with nothing are annotations the program makes none of and reflective calls.
+  Without it Boot was 5,027,331 B: 13,606 of the bytes the type first saved were code a run
+  takes. Pinned beside (`matchKept`, dropped before either; `matchedKept`).
 - **Where a request's JSON type is lost** (measured 2026-12-20 on c350e8240, Spring Boot's
   Worker; `.fold.why`, `.fold.why-handed`). `lookupHandlerMethod` answers the heap's
   `HandlerMethod`s, but they are handed out: with every value of a heap
@@ -1372,9 +1424,42 @@ budget's unit.
   functions fewer, and 1,648 of them stay with 234,621 B of code: 5,052,923 / 2,458,689 ->
   5,049,743 / 2,461,732. With `.fold.held.dead=true` their calls are made by no run and the
   module is the bound's: 4,716,154 / 2,324,973 (-336,769 / -133,716).
+- **What holds Boot's reach** (measured 2026-12-20 on 25a3c0d85; `exp-r7.diff` of the o40
+  artefacts, whose switches are named here; bytes are of whole functions of the base module).
+  The example's twelve README requests, counted in an instrumented module (`tools/cover.py`),
+  enter 6,943 functions, 966,645 B of 3,507,850 B of code; reached and never entered
+  2,126,824 B, Jackson's 410,478 of them.
+  - **26 functions only the start-up runs** (`boot-held-26.txt`: `main`, `refresh`,
+    `createBean`, SpEL, the configuration's binding, ..; no request enters one) held: 46,503
+    -> 39,722 reached, 446,299 B, Jackson's 8,417 -> 7,938: they are not what reaches
+    Jackson. Each is reached from a few places; the first (`.fold.first`, the walks that led
+    to a function's first one): a request's `String` handed out (`MediaType.parseMediaType`
+    -> `ConcurrentHashMap.find` -> `%equals` of anything; the declared type stops it); then
+    `%hash` and `%equals` of data sharing the walk for what was handed out; Commons Logging's
+    discovery, as Boot's heap has two application loaders; `Class.getMethod("isVirtual")` of
+    logback's `LoggingEvent`, whose class's line `%java-line-numbers` reads (a list, no
+    answer of a call of constants), so `%class-members` answers every class's; the listener
+    beans' names (`supportsEvent` -> `getType` of any name).
+  - **With the 26 held, the items of any `ArrayList`** (19 readers) hold most of the rest:
+    read through the class they are every list's, past what a value keeps, all handed out.
+    Dropped there (`X1F`, unsound: 1,322 functions the requests enter are then unreached)
+    33,692 reached.
+  - **No set of the switches stops it at full reach** (measured with the declared types as first
+    written, before a copy of a string was one: some 130 functions too few): with them, a walk for
+    data apart from the one for what was handed out (`D1`), parameters called on keying the
+    walks (`K1`), a string the start-up computed known by its characters (`S1`), a walk for
+    each text of a `String` parameter (`K2`) and every heap map's lookup of known keys
+    answered by the interpreter (`X15`, unsound) 45,430 reached; with `X1`, the dispatch
+    objects kept apart (`X5`) and the handler's bean unwalked (`X10`) too, 45,430. The heap's
+    instances of a class in a value past what it keeps as one group from then on (`DG`)
+    46,348, with the 26 held 39,692 as without it. 200 instances and 1,000 elements a value:
+    past 700 M joins either way.
+  - Of one kind with the declared types, not built: a value read through a type argument
+    told its type where it is read (`G1`, marks of the lowering), 91 functions fewer for
+    10 M joins.
 - **What floods through `make`: the first request's factory discovery** (measured
-  2026-12-19 on aaaec44f2, the hello world, exact uses; measurement builds of `exp-r13.diff`
-  of the o06 artefacts). The five held 5,222 reached; `make` opened 12,665; `make` opened
+  2026-12-19 on aaaec44f2, the hello world, exact uses; measurement builds). The five
+  held 5,222 reached; `make` opened 12,665; `make` opened
   and `LogFactory.newFactory`, `newStandardFactory`, `createFactory` held 5,140: the flood is
   the discovery `getFactory()` walks where a run takes the factory the start-up cached
   (`WebAsyncManager.<clinit>` in the first request -> `SimpleAsyncTaskExecutor` ->
@@ -1444,7 +1529,7 @@ budget's unit.
   holds none of, and nothing removes one), `length` of a simple vector of the heap its length
   (`heapLengths`: no fill pointer, not adjustable, so `adjust-array` answers another;
   [adjustable-arrays.md](adjustable-arrays.md)), `rem` of known integers its value
-  (`remainders`). `+` stays unevaluated (`X22` of the artefacts: a loop counting known
+  (`remainders`). `+` stays unevaluated (`X22`, measured: a loop counting known
   integers walks every round, the joins tripled). So `Hashtable.get` of `factories` by the
   application's loader answers the cached `LogFactoryImpl` alone, and the first request's
   factory discovery is not walked.
@@ -1473,8 +1558,8 @@ budget's unit.
   `hello-blobstore` -235 / -107, the lite hello world -232 / -106 (the constructors');
   `hello-config`, `hello-java`, `hello-jdbc` and `spring-di` the same bytes. The hello
   world's first request under node 0.44-0.46 -> 0.43-0.46 s process CPU (five each, in turn),
-  `/` 200, `/nope` 404. The bound (exact uses, `five.txt` held; measurement builds of
-  `exp-r14.diff` of the o06 artefacts): 5,207 -> 5,080; `make` opened 12,649 -> 5,084,
+  `/` 200, `/nope` 404. The bound (exact uses, `five.txt` held; measurement builds):
+  5,207 -> 5,080; `make` opened 12,649 -> 5,084,
   stopped (the groups alone 12,641, the lookups alone 12,632); `StaticApplicationContext.new()`
   opened no flood. Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
   (`grouped` dropped, `groupKept` kept; `numbered`, `sized`, `remmed` dropped and their `Kept`
@@ -1494,7 +1579,7 @@ budget's unit.
   12,229 (the bound 5,046).
 - **What `process` floods through, round 15** (65103fedb, the hello world, exact uses, the
   other four of `five.txt` held: `process` opened 12,229, the four held 5,080; measurement
-  builds of `exp-r15.diff` of the o06 artefacts). `process` is entered through
+  builds of `exp-r15.diff` of the o40 artefacts). `process` is entered through
   `ResponseStatusExceptionResolver.doResolveException` alone: held as well, 4,541. Each link
   below was found with the ones before it made exact by a measurement switch, `process`
   still flooding:
@@ -1652,8 +1737,7 @@ budget's unit.
   `ReflectiveConstructorResolver`), so neither moves a module before those stop. Held
   together at full reach: 11,293.
 - **Measured, not kept: a call of constants evaluated where the program is compiled**
-  (2026-12-17; the diff:
-  `.todo/artefacts/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value/evaluated-calls.diff`).
+  (2026-12-17).
   A call of a defun every argument of which is an immediate or a text (16 combinations at
   most) is evaluated by the start-up's interpreter (`Run.evaluates`, a step budget), its
   answer the walk's -- an immediate, a simple string as its text, a vector or a list made at
@@ -1889,7 +1973,11 @@ group was written through (`grouped`, `groupKept`), what tests of a numbered obj
 identity hash, a heap vector's length and a remainder of known integers no run passes lead to
 dropped (`numbered`, `sized`, `remmed`; their `Kept` twins kept), what a test after a cast
 of a class the cast's type excludes leads to dropped and a test of nil kept (`castAway`,
-`castKept`), and the call letting a
+`castKept`), what a test of a class a string's, a class's or an interface's parameter excludes
+leads to dropped and tests of null, of a class implementing the interface and of an `Object`
+parameter kept (`wordTold`, `binTold`, `markTold`; `noneKept`, `lentKept`, `anyKept`), what a
+test of a match's text as a `String`, and a method taking it for one, lead to kept (`matchKept`,
+`matchedKept`), and the call letting a
 waiting thread into a monitor a trap in `%java-monitor-exit`; the lowest long and the
 text of an object of a class with no `toString` among what the heap holds; a literal no code
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the
