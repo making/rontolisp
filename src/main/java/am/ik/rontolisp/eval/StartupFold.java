@@ -173,13 +173,49 @@ final class StartupFold {
 	/** An element of an abstract value, one object for each: compared by identity. */
 	private abstract static class El {
 
+		static final int K_REF_INSTANCE = 1;
+
+		static final int K_REF_FUNCTION = 2;
+
+		static final int K_REF_REST = 3;
+
+		static final int K_NEW = 4;
+
+		static final int K_GROUP = 5;
+
+		static final int K_ANY_CLASS = 6;
+
+		static final int K_ANY_HANDED = 7;
+
+		static final int K_INTEGER = 8;
+
+		static final int K_DATA = 9;
+
+		static final int K_TEXT = 10;
+
+		static final int K_IMM_REST = 11;
+
+		static final int K_LAM = 12;
+
+		static final int K_FN = 13;
+
+		static final int K_MADE = 14;
+
+		static final int K_OTHER = 15;
+
+		static final int K_REST = 16;
+
 		/** Its place in the order they were made in, which a value keeps its own in. */
 		final int id;
 
+		/** Which kind of element it is, for the counts {@link #widened} takes. */
+		final int kind;
+
 		@Nullable Value single;
 
-		El(int id) {
+		El(int id, int kind) {
 			this.id = id;
+			this.kind = kind;
 		}
 
 		@Override
@@ -201,7 +237,8 @@ final class StartupFold {
 		final LispVal value;
 
 		Imm(int id, String key, LispVal value) {
-			super(id);
+			super(id, value instanceof LispInteger ? K_INTEGER
+					: value instanceof LispString ? K_TEXT : value instanceof LispChar ? K_DATA : K_IMM_REST);
 			this.key = key;
 			this.value = value;
 		}
@@ -280,7 +317,8 @@ final class StartupFold {
 		@Nullable HashMap<String, LispVal> entries;
 
 		Ref(int id, LispVal object, @Nullable Struct struct) {
-			super(id);
+			super(id, struct != null ? K_REF_INSTANCE
+					: object instanceof LispLambda || object instanceof LispFunction ? K_REF_FUNCTION : K_REF_REST);
 			this.object = object;
 			this.struct = struct;
 		}
@@ -312,7 +350,7 @@ final class StartupFold {
 		@Nullable Place place;
 
 		New(int id, Struct struct, LispCons site, Ctx ctx) {
-			super(id);
+			super(id, K_NEW);
 			this.struct = struct;
 			this.site = site;
 			this.ctx = ctx;
@@ -383,7 +421,7 @@ final class StartupFold {
 		final boolean handed;
 
 		AnyOf(int id, Struct struct, boolean handed) {
-			super(id);
+			super(id, handed ? K_ANY_HANDED : K_ANY_CLASS);
 			this.struct = struct;
 			this.handed = handed;
 		}
@@ -418,7 +456,7 @@ final class StartupFold {
 		boolean handedOut;
 
 		Group(int id, Struct struct, List<LispVal> members) {
-			super(id);
+			super(id, K_GROUP);
 			this.struct = struct;
 			this.members = members;
 		}
@@ -448,7 +486,7 @@ final class StartupFold {
 		final Defun defun;
 
 		Fn(int id, Defun defun) {
-			super(id);
+			super(id, K_FN);
 			this.defun = defun;
 		}
 
@@ -460,7 +498,7 @@ final class StartupFold {
 		final Item closure;
 
 		Lam(int id, Item closure) {
-			super(id);
+			super(id, K_LAM);
 			this.closure = closure;
 		}
 
@@ -511,7 +549,7 @@ final class StartupFold {
 		final boolean[] read = new boolean[3];
 
 		Made(int id, LispCons site, Ctx ctx, int kind) {
-			super(id);
+			super(id, K_MADE);
 			this.site = site;
 			this.ctx = ctx;
 			this.kind = kind;
@@ -529,7 +567,7 @@ final class StartupFold {
 		boolean lisp;
 
 		Caught(int id) {
-			super(id);
+			super(id, K_REST);
 		}
 
 	}
@@ -540,7 +578,7 @@ final class StartupFold {
 		final String name;
 
 		Sort(int id, String name) {
-			super(id);
+			super(id, "other".equals(name) ? K_OTHER : K_REST);
 			this.name = name;
 		}
 
@@ -670,7 +708,7 @@ final class StartupFold {
 
 		int size;
 
-		@Nullable HashSet<Item> seen;
+		@Nullable ItemSet seen;
 
 		/** The item added last, which no set has to be asked of again. */
 		@Nullable Item last;
@@ -692,14 +730,155 @@ final class StartupFold {
 					}
 				}
 				if (this.size == 16) {
-					this.seen = new HashSet<>(Arrays.asList(this.items).subList(0, this.size));
-					this.seen.add(item);
+					ItemSet set = new ItemSet();
+					for (int i = 0; i < this.size; i++) {
+						set.add(this.items[i]);
+					}
+					set.add(item);
+					this.seen = set;
 				}
 			}
 			if (this.size == this.items.length) {
 				this.items = Arrays.copyOf(this.items, this.size * 2);
 			}
 			this.items[this.size++] = item;
+		}
+
+	}
+
+	/** Items by identity: an open-addressed table, the identity hash the probe. */
+	private static final class ItemSet {
+
+		private Item[] table = new Item[32];
+
+		private int size;
+
+		boolean add(Item item) {
+			if (this.size * 2 >= this.table.length) {
+				grow();
+			}
+			int mask = this.table.length - 1;
+			int h = System.identityHashCode(item);
+			int slot = (h ^ (h >>> 16)) & mask;
+			while (true) {
+				Item at = this.table[slot];
+				if (at == item) {
+					return false;
+				}
+				if (at == null) {
+					this.table[slot] = item;
+					this.size++;
+					return true;
+				}
+				slot = (slot + 1) & mask;
+			}
+		}
+
+		private void grow() {
+			Item[] old = this.table;
+			this.table = new Item[old.length * 2];
+			int mask = this.table.length - 1;
+			for (Item item : old) {
+				if (item == null) {
+					continue;
+				}
+				int h = System.identityHashCode(item);
+				int slot = (h ^ (h >>> 16)) & mask;
+				while (this.table[slot] != null) {
+					slot = (slot + 1) & mask;
+				}
+				this.table[slot] = item;
+			}
+		}
+
+	}
+
+	/**
+	 * The walks of one code, by what each is of (an element, or the item a closure is
+	 * of): an open-addressed map whose keys are compared by identity.
+	 */
+	private static final class ItemMap {
+
+		private Object[] keys = new Object[4];
+
+		private Item[] values = new Item[4];
+
+		private int size;
+
+		@Nullable Item get(Object key) {
+			Object[] ks = this.keys;
+			int mask = ks.length - 1;
+			int h = System.identityHashCode(key);
+			int slot = (h ^ (h >>> 16)) & mask;
+			while (true) {
+				Object at = ks[slot];
+				if (at == key) {
+					return this.values[slot];
+				}
+				if (at == null) {
+					return null;
+				}
+				slot = (slot + 1) & mask;
+			}
+		}
+
+		void put(Object key, Item value) {
+			if (this.size * 2 >= this.keys.length) {
+				grow();
+			}
+			int mask = this.keys.length - 1;
+			int h = System.identityHashCode(key);
+			int slot = (h ^ (h >>> 16)) & mask;
+			while (true) {
+				Object at = this.keys[slot];
+				if (at == key) {
+					this.values[slot] = value;
+					return;
+				}
+				if (at == null) {
+					this.keys[slot] = key;
+					this.values[slot] = value;
+					this.size++;
+					return;
+				}
+				slot = (slot + 1) & mask;
+			}
+		}
+
+		int size() {
+			return this.size;
+		}
+
+		/** The items in no particular order. */
+		List<Item> values() {
+			List<Item> out = new ArrayList<>(this.size);
+			for (int i = 0; i < this.keys.length; i++) {
+				if (this.keys[i] != null) {
+					out.add(this.values[i]);
+				}
+			}
+			return out;
+		}
+
+		private void grow() {
+			Object[] oldKeys = this.keys;
+			Item[] oldValues = this.values;
+			this.keys = new Object[oldKeys.length * 2];
+			this.values = new Item[this.keys.length];
+			int mask = this.keys.length - 1;
+			for (int i = 0; i < oldKeys.length; i++) {
+				Object key = oldKeys[i];
+				if (key == null) {
+					continue;
+				}
+				int h = System.identityHashCode(key);
+				int slot = (h ^ (h >>> 16)) & mask;
+				while (this.keys[slot] != null) {
+					slot = (slot + 1) & mask;
+				}
+				this.keys[slot] = key;
+				this.values[slot] = oldValues[i];
+			}
 		}
 
 	}
@@ -926,7 +1105,7 @@ final class StartupFold {
 		@Nullable String blockName;
 
 		/** The walks of it, by what each is of. */
-		final HashMap<Object, Item> items = new HashMap<>();
+		final ItemMap items = new ItemMap();
 
 		/** The walk of it for what no other is of. */
 		@Nullable Item wild;
@@ -1317,6 +1496,9 @@ final class StartupFold {
 
 	/** The text each literal string of the program is. */
 	private final IdentityHashMap<LispString, Imm> texts = new IdentityHashMap<>();
+
+	/** The immediate each immediate value seen is, by the object it was seen as. */
+	private final IdentityHashMap<LispVal, Imm> immByValue = new IdentityHashMap<>();
 
 	/**
 	 * A vector of the heap a run fills as it asks, holding here at each place what a run
@@ -2234,7 +2416,14 @@ final class StartupFold {
 	}
 
 	private @Nullable Imm imm(LispVal value) {
-		return switch (value) {
+		if (value instanceof LispCons || value instanceof LispArray) {
+			return null;
+		}
+		Imm known = this.immByValue.get(value);
+		if (known != null) {
+			return known;
+		}
+		Imm made = switch (value) {
 			case LispNil nil -> NIL_EL;
 			case LispTrue t -> T_EL;
 			case LispInteger i -> imm("i" + i.value(), value);
@@ -2243,6 +2432,10 @@ final class StartupFold {
 				"NIL".equals(s.name()) ? NIL_EL : "T".equals(s.name()) ? T_EL : imm("s" + s.name(), value);
 			default -> null;
 		};
+		if (made != null) {
+			this.immByValue.put(value, made);
+		}
+		return made;
 	}
 
 	private Imm imm(String key, LispVal value) {
@@ -2990,74 +3183,56 @@ final class StartupFold {
 		int groups = 0;
 		int grouped = 0;
 		for (El el : els) {
-			if (el instanceof New made && made.ctx == Ctx.PLACE) {
+			if (el.kind == El.K_NEW && ((New) el).ctx == Ctx.PLACE) {
 				standings++;
 			}
-			switch (el) {
-				case Ref ref -> {
-					if (classesApart && isClassObject(ref)) {
+			switch (el.kind) {
+				case El.K_REF_INSTANCE -> {
+					if (classesApart && isClassObject(el)) {
 						continue;
 					}
-					if (ref.struct != null) {
-						instances++;
-						if (ref.group != null) {
-							grouped++;
-						}
-					}
-					else if (ref.isFunction()) {
-						functions++;
-					}
-					else {
-						rest++;
+					instances++;
+					if (((Ref) el).group != null) {
+						grouped++;
 					}
 				}
-				case New made -> instances++;
-				case Group group -> {
+				case El.K_REF_FUNCTION -> functions++;
+				case El.K_REF_REST -> rest++;
+				case El.K_NEW -> instances++;
+				case El.K_GROUP -> {
 					instances++;
 					groups++;
 				}
-				case AnyOf any -> {
-					if (any.handed) {
-						handeds = true;
-					}
-					else {
-						classes = true;
-					}
+				case El.K_ANY_CLASS -> {
+					classes = true;
 					rest++;
 				}
-				case Imm imm -> {
-					if (imm.isInteger()) {
-						integers++;
-					}
-					else if (imm.isData()) {
-						data = true;
-						if (imm.isText()) {
-							texts++;
-						}
-					}
-					else {
-						rest++;
-					}
+				case El.K_ANY_HANDED -> {
+					handeds = true;
+					rest++;
 				}
-				case Lam lam -> {
+				case El.K_INTEGER -> integers++;
+				case El.K_DATA -> {
+					data = true;
+					rest++;
+				}
+				case El.K_TEXT -> {
+					data = true;
+					texts++;
+				}
+				case El.K_LAM -> {
 					functions++;
 					lams++;
-					wilds |= lam.closure.key == null;
+					wilds |= ((Lam) el).closure.key == null;
 				}
-				case Fn fn -> functions++;
-				case Made made -> {
+				case El.K_FN -> functions++;
+				case El.K_MADE -> {
 					mades++;
 					rest++;
-					wilds |= made.ctx == Ctx.EMPTY;
+					wilds |= ((Made) el).ctx == Ctx.EMPTY;
 				}
-				default -> {
-					if (el == OTHER_EL) {
-						other = true;
-					}
-					else {
-						rest++;
-					}
-				}
+				case El.K_OTHER -> other = true;
+				default -> rest++;
 			}
 		}
 		if (!(classes && (instances > 0 || classesApart || handeds)) && !(other && (integers > 0 || data))
@@ -5707,7 +5882,11 @@ final class StartupFold {
 	 * callee refusing what it is called on -- with the arguments a run may evaluate.
 	 */
 	private void recorded(LispCons site, List<Value> values, boolean made) {
-		int[] seen = this.calls.computeIfAbsent(site, key -> new int[2]);
+		int[] seen = this.calls.get(site);
+		if (seen == null) {
+			seen = new int[2];
+			this.calls.put(site, seen);
+		}
 		if (made && !this.heldCalls.contains(site)) {
 			seen[1] = 1;
 		}
@@ -5804,7 +5983,9 @@ final class StartupFold {
 	 * to stay under HotSpot's 8,000-byte HugeMethodLimit.
 	 */
 	private Value evalDataCons(LispCons cons, String op, LispVal rest, @Nullable Scope scope) {
-		if (DATA_RESULTS.contains(op) || BOOLEAN_RESULTS.contains(op) || DATA_OR_NIL.contains(op)) {
+		Integer boxed = OP_KINDS.get(op);
+		int kind = boxed == null ? 0 : boxed;
+		if ((kind & (OP_DATA | OP_BOOLEAN | OP_DATA_OR_NIL)) != 0) {
 			List<Value> args = argumentsOf(cons, rest, scope);
 			if (blocked(args)) {
 				return Value.BOTTOM;
@@ -5812,26 +5993,26 @@ final class StartupFold {
 			if (this.fine && ("REMHASH".equals(op) || "CLRHASH".equals(op))) {
 				removesKeys(args.get(args.size() - 1));
 			}
-			if (BOOLEAN_RESULTS.contains(op)) {
+			if ((kind & OP_BOOLEAN) != 0) {
 				return "EQUAL".equals(op) && args.size() == 2 ? equal(args.get(0), args.get(1)) : BOOL;
 			}
-			if (DATA_OR_NIL.contains(op)) {
+			if ((kind & OP_DATA_OR_NIL) != 0) {
 				called(args);
 				return OTHER_OR_NIL;
 			}
-			if (CONSTANT_BUILTINS.contains(op)) {
+			if ((kind & OP_CONSTANT) != 0) {
 				Value evaluated = constantCall(op, args);
 				if (evaluated != null) {
 					return evaluated;
 				}
 			}
-			if ("LENGTH".equals(op) && args.size() == 1) {
+			if ((kind & OP_LENGTH) != 0 && args.size() == 1) {
 				Value lengths = heapLengths(args.get(0));
 				if (lengths != null) {
 					return lengths;
 				}
 			}
-			if ("REM".equals(op)) {
+			if ((kind & OP_REM) != 0) {
 				Value remainders = remainders(args);
 				if (remainders != null) {
 					return remainders;
@@ -5865,16 +6046,17 @@ final class StartupFold {
 			default -> {
 			}
 		}
-		if (TYPE_PREDICATES.contains(op)) {
+		if ((kind & OP_TYPE_PREDICATE) != 0) {
 			return typeTest(cons, scope);
 		}
-		if (Scope.fn(scope, op) != null || this.defuns.containsKey(op) || this.accessors.containsKey(op)
-				|| this.predicates.containsKey(op) || this.constructors.containsKey(op)) {
+		if (this.defuns.containsKey(op) || this.accessors.containsKey(op) || this.predicates.containsKey(op)
+				|| this.constructors.containsKey(op) || Scope.fn(scope, op) != null) {
 			return call(cons, op, rest, scope);
 		}
 		// a built-in function's arguments, in order: a call of one whose argument never
 		// returns is made by no run. An operator the walk does not know may be a macro.
-		List<Value> args = StartupBuiltins.same(op) ? argumentsOf(cons, rest, scope) : values(rest, scope);
+		List<Value> args = (kind & OP_SAME) != 0 || op.startsWith("%CHECK-KEYWORDS-") ? argumentsOf(cons, rest, scope)
+				: values(rest, scope);
 		if (blocked(args)) {
 			return Value.BOTTOM;
 		}
@@ -7675,6 +7857,50 @@ final class StartupFold {
 
 	/** The built-ins of the same kind, of what the walk knows as data. */
 	private static final Set<String> CONSTANT_BUILTINS = Set.of("CHAR", "SCHAR", "CHAR-CODE", "%STRING-CODE", "LENGTH");
+
+	// What evalDataCons knows an operator as, by one lookup of the operator's name.
+	private static final int OP_DATA = 1;
+
+	private static final int OP_BOOLEAN = 2;
+
+	private static final int OP_DATA_OR_NIL = 4;
+
+	private static final int OP_TYPE_PREDICATE = 8;
+
+	private static final int OP_SAME = 16;
+
+	private static final int OP_CONSTANT = 32;
+
+	private static final int OP_LENGTH = 64;
+
+	private static final int OP_REM = 128;
+
+	private static final HashMap<String, Integer> OP_KINDS = opKinds();
+
+	private static HashMap<String, Integer> opKinds() {
+		HashMap<String, Integer> kinds = new HashMap<>();
+		for (String name : DATA_RESULTS) {
+			kinds.merge(name, OP_DATA, (a, b) -> a | b);
+		}
+		for (String name : BOOLEAN_RESULTS) {
+			kinds.merge(name, OP_BOOLEAN, (a, b) -> a | b);
+		}
+		for (String name : DATA_OR_NIL) {
+			kinds.merge(name, OP_DATA_OR_NIL, (a, b) -> a | b);
+		}
+		for (String name : TYPE_PREDICATES) {
+			kinds.merge(name, OP_TYPE_PREDICATE, (a, b) -> a | b);
+		}
+		for (String name : CONSTANT_BUILTINS) {
+			kinds.merge(name, OP_CONSTANT, (a, b) -> a | b);
+		}
+		for (String name : StartupBuiltins.sameNames()) {
+			kinds.merge(name, OP_SAME, (a, b) -> a | b);
+		}
+		kinds.merge("LENGTH", OP_LENGTH, (a, b) -> a | b);
+		kinds.merge("REM", OP_REM, (a, b) -> a | b);
+		return kinds;
+	}
 
 	/** The calls evaluated: the function and its arguments' elements, its value. */
 	private final HashMap<List<Object>, LispVal> constants = new HashMap<>();

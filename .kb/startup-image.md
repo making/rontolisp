@@ -1916,6 +1916,16 @@ budget's unit.
     range holds them twice at the merge -- the ci-spec corpus (6 compiles at once,
     `-Xmx6g`) ran out of heap with them and passes with the one table. **Trap**:
     `@Nullable Counts[]` elements are @NonNull to NullAway; do not clear a slot to null.
+  - **The full walk's inner loops (kept 2026-12-20)**: `Readers`' `seen` is an open-addressed
+    identity set (`ItemSet`), `Code.items` an open-addressed identity map (`ItemMap`: an
+    element's id hash, or an item's identity hash), `recorded` gets and puts its `int[2]`
+    without a lambda, `imm` caches by value identity, `evalDataCons` reads one operator
+    kind map (`OP_KINDS`) instead of three sets and tests `defuns` first, and `El` carries a
+    final `kind` for `widened`'s counts. Worker probe build, f2f486ca6 plus the backend
+    passes, load 10-19: fold loop 53.4 -> 44.9 s CPU (45.4 wall), fine loop 4.2 -> 3.8,
+    fold 70.2 -> 60.9 wall, walks 1,374,240, contexts 482,279, joins 178,971,890, reached
+    46,420/54,912 and the module bytes all the same.
+
 ### The fine walk first (kept 2026-12-20)
 
 **Invariant: the fold is walked first with five things kept apart that a program of a wide reach

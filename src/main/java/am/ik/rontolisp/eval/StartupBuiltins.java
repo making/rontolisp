@@ -139,6 +139,15 @@ final class StartupBuiltins {
 	}
 
 	/**
+	 * The built-ins of {@link #SAME}, the names {@link #same} answers apart from the
+	 * {@code %CHECK-KEYWORDS-} checks.
+	 * @return the names
+	 */
+	static Set<String> sameNames() {
+		return SAME;
+	}
+
+	/**
 	 * Whether an instance made through {@link #UNSEEDED} keeps nothing of the seed.
 	 * @param tag the instance's tag
 	 * @return whether a start-up may make it
