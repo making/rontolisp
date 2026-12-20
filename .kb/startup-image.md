@@ -1345,6 +1345,58 @@ budget's unit.
   `hello-mvcfn-spring` 1,735.24 KiB / gzip 869.68, `rest-controller` 2,102.80 / 1,045.92,
   `spring-boot-webmvc` 4,936.48 / 2,428.67; `/` 200 and `/nope` 404 from each public address,
   the Boot Worker's README requests as written.
+- **What a method is given is null or of its parameter's type** (kept 2026-12-20,
+  `StartupFold.declare`, `ofDeclared`). A Java method's name spells its parameters' erasures;
+  a call is walked with each argument less what its parameter cannot be: of what was handed
+  out a `String` is nil or a string, a class those of its classes with an instance handed
+  out, an interface a test is of what passes it. Not told: `Object`, an array, a class whose
+  values are no structure (the boxes, the builders), an exception, a name whose parameters
+  are not its function's (captured variables). It rests on the type being true: the language
+  tests a value where it is cast, a JDK's bridge method what it hands on, and a value read
+  through a type argument is trusted ([java-frontend.md](java-frontend.md), "j78"); one an
+  unchecked cast polluted can meet a trap where a JDK throws (`doc/*/java/deviations.md`).
+  Checked 2026-12-20 by an interpreter testing every argument of such a call
+  (`tools/ParameterCheck.java` of the o40 artefacts): Boot's whole start-up, 2,159,364
+  strings and 1,442,100 instances, none of another type; the java-spec corpus (its shared
+  programs and the standalone ones), 542,254 and 322,785, none but what a Common Lisp program
+  hands the Java it loads (a list where a `List` is taken). **So it needs every caller to be
+  Java's or the run time's**, which a Java entry form gives: a program Common Lisp enters is
+  declined (`no Java entry form`, pinned beside). Measured on d9b7e36c3, with the next bullet's
+  fix (`SOURCE_DATE_EPOCH` set; raw / gzip -9, the fold's joins; the CLI's Worker build, Boot
+  the pom's `worker` execution by the CLI):
+
+  | module | before | after |
+  | --- | --- | --- |
+  | `hello-mvcfn-spring` | 1,771,015 / 880,468, 68.2 M | 1,766,123 / 879,151, 60.9 M |
+  | `rest-controller` | 2,149,146 / 1,058,064, 73.8 M | 2,145,791 / 1,057,159, 67.9 M |
+  | `mvcfn` | 1,855,494 / 920,250, 74.9 M | 1,850,491 / 917,360, 70.8 M |
+  | `spring-boot-webmvc` | 5,048,953 / 2,459,404, 112.4 M | 5,040,937 / 2,456,277, 179.0 M |
+  | `spring-proxies` (closed, the corpus's leg) | 2,688,050 / 1,308,304, 62.6 M | 2,686,039 / 1,307,406, 70.0 M |
+  | `hello-servlet` | 222,013 / 95,609 | 220,202 / 94,779 |
+  | `hello-session` | 262,841 / 112,685 | 258,249 / 110,969 |
+
+  `uploads` -39 / -40, `hello-blobstore` -18 / -6, the lite hello world -9 / 0; the other
+  Java Workers, `spring-di`, the 31 Java examples at default and size and size-report's 40
+  rows the same bytes. **It leaves Boot 21 M joins of its 200 M budget**: past it the image is
+  declined and the module some 360 KB larger. Pinned:
+  `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`wordTold`, `binTold`,
+  `markTold` dropped, failing without it; `lentKept`, `noneKept`, `anyKept` kept).
+- **A copy of what may be a string is a string** (2026-12-20, `StartupFold.sequence`). `subseq`,
+  `copy-seq`, `coerce`, `reverse`, `remove` and their like of a value that is not a string alone
+  -- nil or a string, what was handed out, a vector's elements joined -- answered the sequence
+  made at the call and never data, and a string predicate of a made sequence is false. So
+  `Matcher.group()` (`(subseq (svref st 0) s e)`) `instanceof String` was decided false, a trap
+  in a closed module; and once a parameter declared a `String` takes strings alone, every method
+  given one was walked with null. Such a call answers data too, beside the sequence made of what
+  else it was given, and one naming its result's type (`coerce`, `concatenate`, `map`, `merge`)
+  does unless it names a list or a vector. **Trap: a model answering a kind of value that leaves
+  out what a run returns is harmless until something narrows by kind.** Found by reading what
+  `ofDeclared` drops, not by a test: the corpus's interpreter check passes, as the values there
+  are strings. With the fix, where the walk ends no parameter declared a `String` is left without
+  one (Boot, `rest-controller`, `hello-servlet`, `hello-session`, `uploads`); the 65 others
+  Boot's leaves with nothing are annotations the program makes none of and reflective calls.
+  Without it Boot was 5,027,331 B: 13,606 of the bytes the type first saved were code a run
+  takes. Pinned beside (`matchKept`, dropped before either; `matchedKept`).
 - **Where a request's JSON type is lost** (measured 2026-12-20 on c350e8240, Spring Boot's
   Worker; `.fold.why`, `.fold.why-handed`). `lookupHandlerMethod` answers the heap's
   `HandlerMethod`s, but they are handed out: with every value of a heap
@@ -1889,7 +1941,11 @@ group was written through (`grouped`, `groupKept`), what tests of a numbered obj
 identity hash, a heap vector's length and a remainder of known integers no run passes lead to
 dropped (`numbered`, `sized`, `remmed`; their `Kept` twins kept), what a test after a cast
 of a class the cast's type excludes leads to dropped and a test of nil kept (`castAway`,
-`castKept`), and the call letting a
+`castKept`), what a test of a class a string's, a class's or an interface's parameter excludes
+leads to dropped and tests of null, of a class implementing the interface and of an `Object`
+parameter kept (`wordTold`, `binTold`, `markTold`; `noneKept`, `lentKept`, `anyKept`), what a
+test of a match's text as a `String`, and a method taking it for one, lead to kept (`matchKept`,
+`matchedKept`), and the call letting a
 waiting thread into a monitor a trap in `%java-monitor-exit`; the lowest long and the
 text of an object of a class with no `toString` among what the heap holds; a literal no code
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the

@@ -491,6 +491,56 @@ class StartupImageTest {
 			        return "castKept";
 			    }
 
+			    static String wordTold() {
+			        return "wordTold";
+			    }
+
+			    static String binTold() {
+			        return "binTold";
+			    }
+
+			    static String markTold() {
+			        return "markTold";
+			    }
+
+			    static String lentKept() {
+			        return "lentKept";
+			    }
+
+			    static String noneKept() {
+			        return "noneKept";
+			    }
+
+			    static String anyKept() {
+			        return "anyKept";
+			    }
+
+			    @SuppressWarnings("unchecked")
+			    static <T> T as(Object o) {
+			        return (T) o;
+			    }
+
+			    static String matchKept() {
+			        return "matchKept";
+			    }
+
+			    static String matchedKept() {
+			        return "matchedKept";
+			    }
+
+			    static String matched(String text) {
+			        return text == null ? "" : matchedKept();
+			    }
+
+			    static String told(String word, Bin bin, Mark mark, Object any) {
+			        Object a = word;
+			        Object b = bin;
+			        Object c = mark;
+			        return (a instanceof Mark ? wordTold() : "") + (b instanceof Mark ? binTold() : "")
+			                + (c instanceof String ? markTold() : "") + (c instanceof Lent ? lentKept() : "")
+			                + (bin == null ? noneKept() : "") + (any instanceof Mark ? anyKept() : "");
+			    }
+
 			    // past
 
 			    static String typed() {
@@ -704,6 +754,15 @@ class StartupImageTest {
 			            }
 			            if ((Mark) (length > 100 ? null : CAST) == null) {
 			                out.append(castKept());
+			            }
+			            if (length > 4000) {
+			                ((Object[]) some)[0] = new Lent();
+			                out.append(told(as(some), as(some), as(some), some));
+			            }
+			            java.util.regex.Matcher matcher = LOOP.matcher(exchange.getRequestURI().getPath());
+			            if (matcher.find()) {
+			                Object match = matcher.group();
+			                out.append(match instanceof String ? matchKept() : "").append(matched(matcher.group()));
 			            }
 			            synchronized (LOCKED) {
 			                out.append(LOCKED == null);
@@ -981,7 +1040,14 @@ class StartupImageTest {
 		// run
 		// passes leads to is dropped, what the other leads to is kept. What a cast lets
 		// through is nil or an instance of its type: what the test of a class the type
-		// excludes leads to is dropped, what the test of nil leads to is kept
+		// excludes leads to is dropped, what the test of nil leads to is kept. What a
+		// method is given is null or of its parameter's type, what was handed out given
+		// to it or not (the language throws where an unchecked cast hands it another):
+		// what the test of a class a string's, a class's or an interface's parameter
+		// excludes leads to is dropped; what the test of null, of a class implementing
+		// the interface and of an Object parameter lead to is kept. A copy of what may be
+		// a string is one: what the test of a match's text leads to is kept, where it is
+		// made and where a method takes it for a String
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -1000,6 +1066,11 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.remKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.enclosedKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.castKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.lentKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.noneKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.anyKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.matchKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.matchedKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.mixed(String)|") && form.contains("|Heap.xoredKept()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.xored()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.main(String[])|"))
@@ -1026,6 +1097,9 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.remmed()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.enclosed()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.castAway()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.wordTold()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.binTold()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Heap.markTold()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-MONITOR-EXIT ")
 					&& form.contains("RONTOLISP::%JAVA-CARRIER-HOLDS") && !form.contains("%JAVA-MONITOR-LET-IN"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.K17.toString()|"))
@@ -1191,6 +1265,13 @@ class StartupImageTest {
 		asking.addAll(1, LispReader
 			.readAllFromString("(let ((port (handler-case (%host-store-get \"PORT\") (error () nil)))) port)"));
 		assertThat(StartupImage.apply(asking, clock.features()).declined()).contains("%HOST-STORE-GET");
+		// and a program Common Lisp enters, whatever of Java's it loads: what it calls a
+		// Java method with is no value of its parameters' types, which the fold takes it
+		// to be
+		assertThat(StartupImage
+			.apply(clock.forms().stream().filter(form -> !form.print().contains("%JAVA-THREAD-MAIN")).toList(),
+					clock.features())
+			.declined()).contains("no Java entry form");
 		// one whose heap is more of the module than the code that made it, a table a loop
 		// filled, runs here as any other, and the compiler keeps the module it is left
 		// to, the smaller one; the first program's is the one of its start-up run here

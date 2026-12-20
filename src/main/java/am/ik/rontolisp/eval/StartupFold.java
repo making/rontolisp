@@ -979,6 +979,13 @@ final class StartupFold {
 		@Nullable Struct allocates;
 
 		/**
+		 * What each required parameter is declared, as the name of a Java method spells
+		 * it ({@link StartupFold#declare}): {@link StartupFold#A_STRING}, a class's
+		 * {@link Struct}, an interface's type test, or null where nothing is told.
+		 */
+		@Nullable Object @Nullable [] declared;
+
+		/**
 		 * The required parameters whose text tells its walks apart: one its body compares
 		 * with a literal string, or hands as it is to such a parameter of another.
 		 */
@@ -1534,6 +1541,7 @@ final class StartupFold {
 				this.globals.put(name.name(), cell);
 			}
 		}
+		declare();
 		indexTexts();
 	}
 
@@ -1875,6 +1883,152 @@ final class StartupFold {
 		}
 	}
 
+	// --- what a parameter is declared
+	// -----------------------------------------------------------
+
+	/** What a parameter declared a {@code String} is: null or a string. */
+	private static final Object A_STRING = new Object();
+
+	/** The functions named by a signature, until {@link #declare} has read it. */
+	private final List<Defun> signed = new ArrayList<>();
+
+	/**
+	 * Reads what a Java method's parameters are declared off its name, which spells the
+	 * erasure of each ({@code JavaClass.Method.signature}). What such a method is given
+	 * is null or of that type: the language tests a value where it is cast, a JDK's
+	 * bridge method and the arm of a call through an interface what they hand on, and a
+	 * value read through a type argument is trusted -- another one gets there through an
+	 * unchecked cast alone, where the language throws a {@code ClassCastException}. Told
+	 * are a string, a class whose instances are a structure's, an interface a test is of;
+	 * not {@code Object}, an array, a class whose values are no instances (the boxes, the
+	 * string builders), an exception, which is known by its class, nor a name whose
+	 * parameters are not those of its function (a constructor's captured variables).
+	 * Every caller is the Java program's or its run time's: a program Common Lisp enters,
+	 * which hands such a function a Lisp list where it takes a {@code List}, has no Java
+	 * entry form and is declined before the fold.
+	 */
+	private void declare() {
+		for (Defun defun : this.signed) {
+			String name = defun.name;
+			int open = name.indexOf('(');
+			int close = name.lastIndexOf(')');
+			if (close < open || close != name.length() - 1 && !name.endsWith(")%v")) {
+				continue;
+			}
+			String list = name.substring(open + 1, close);
+			String[] types = list.isEmpty() ? new String[0] : list.split(",");
+			List<String> required = defun.params.required;
+			int first = required.size() - types.length;
+			if (first != 0 && !(first == 1 && ("this".equals(required.get(0)) || name.endsWith(")%v")))) {
+				continue;
+			}
+			for (int i = 0; i < types.length; i++) {
+				Object type = declared(types[i]);
+				if (type != null) {
+					if (defun.declared == null) {
+						defun.declared = new Object[required.size()];
+					}
+					defun.declared[first + i] = type;
+				}
+			}
+		}
+		this.signed.clear();
+	}
+
+	private @Nullable Object declared(String type) {
+		if (type.equals("String")) {
+			return A_STRING;
+		}
+		// a signature spells a class as the prefix of its fields' accessors does
+		Struct struct = this.owners.get(type + ".");
+		if (struct != null) {
+			for (Struct at = struct; at != null; at = at.parent) {
+				if (at.classed || "java.lang.Throwable".equals(at.name)) {
+					return null;
+				}
+			}
+			return "java.lang.Object".equals(struct.name) || "java.lang.Number".equals(struct.name) ? null : struct;
+		}
+		Defun test = this.defuns.get(type + "%is");
+		return test != null && test.typeTest ? test : null;
+	}
+
+	/** The arguments of a call, each null or of the type its parameter is declared. */
+	private List<Value> declared(Defun defun, List<Value> args) {
+		@Nullable Object[] types = defun.declared;
+		if (types == null) {
+			return args;
+		}
+		List<Value> out = args;
+		for (int i = 0; i < types.length && i < args.size(); i++) {
+			Object type = types[i];
+			Value given = args.get(i);
+			Value told = type == null ? given : ofDeclared(type, given);
+			if (!told.same(given)) {
+				if (out == args) {
+					out = new ArrayList<>(args);
+				}
+				out.set(i, told);
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Of a value, what a parameter declared a type takes: null and what is of the type.
+	 */
+	private Value ofDeclared(Object type, Value value) {
+		if (value.top) {
+			if (type == A_STRING) {
+				return OTHER_OR_NIL;
+			}
+			Value whole = type instanceof Struct struct ? read(value.handed ? struct.handing : struct.existing)
+					: passingTop((Defun) type, value.handed);
+			if (whole.top) {
+				return value;
+			}
+			whole = listed(whole, NIL);
+			if (value.els.length > 0) {
+				// and of the instances a value handed out keeps apart, those of the type
+				whole = listed(whole, ofDeclared(type, apart(value)));
+			}
+			return whole.top ? value : whole;
+		}
+		int kept = 0;
+		El[] out = null;
+		for (int i = 0; i < value.els.length; i++) {
+			El el = value.els[i];
+			boolean passes;
+			if (el == NIL_EL) {
+				passes = true;
+			}
+			else if (type == A_STRING) {
+				passes = el == OTHER_EL || el instanceof Imm imm && imm.isText();
+			}
+			else if (type instanceof Struct struct) {
+				Struct of = classOf(el);
+				passes = of != null && of.isA(struct);
+			}
+			else {
+				passes = !Boolean.FALSE.equals(passesDefun((Defun) type, el));
+			}
+			if (passes) {
+				if (out != null) {
+					out[kept] = el;
+				}
+				kept++;
+			}
+			else if (out == null) {
+				out = new El[value.els.length];
+				System.arraycopy(value.els, 0, out, 0, i);
+			}
+		}
+		if (out == null) {
+			return value;
+		}
+		return kept == 0 ? Value.BOTTOM : new Value(Arrays.copyOf(out, kept), false);
+	}
+
 	/** What a function is to the walk, by its name and its body's shape. */
 	private void indexDefun(Defun defun) {
 		defun.typeTest = isTypeTest(defun);
@@ -1888,6 +2042,9 @@ final class StartupFold {
 		int dot = paren < 0 ? -1 : name.lastIndexOf('.', paren);
 		if (dot > 0 && !defun.params.required.isEmpty() && "this".equals(defun.params.required.get(0))) {
 			defun.owner = this.owners.get(name.substring(0, dot + 1));
+		}
+		if (paren > 0) {
+			this.signed.add(defun);
 		}
 		if (name.contains(".new(")) {
 			List<LispCons> makes = new ArrayList<>();
@@ -5988,6 +6145,26 @@ final class StartupFold {
 	 */
 	private Value sequence(LispCons site, String op, List<Value> args) {
 		writesInPlace(op, args);
+		int typed = TYPED_SEQUENCE.getOrDefault(op, -1);
+		String type = typed < 0 ? "LIST" : typeNamed(site, typed);
+		if ("COERCE".equals(op) && !type.contains("STRING") && !CONTAINER_TYPES.contains(type)) {
+			return unknown(op, args);
+		}
+		int copied = COPIED_SEQUENCE.getOrDefault(op, -1);
+		// a string made is data, no sequence made: the copy of one, or what a call that
+		// names no list and no vector answers
+		boolean string = !CONTAINER_TYPES.contains(type)
+				|| copied >= 0 && copied < args.size() && mayBeString(args.get(copied));
+		if (string && ("COERCE".equals(op) || "SUBSEQ".equals(op) || "COPY-SEQ".equals(op))) {
+			Value rest = withoutStrings(arg(args, 0));
+			if (rest.isBottom() && !"COERCE".equals(op)) {
+				return OTHER;
+			}
+			if (rest.isBottom() || rest.only() == NIL_EL) {
+				// nil for the list of a string without a character
+				return type.contains("STRING") ? OTHER : OTHER_OR_NIL;
+			}
+		}
 		Value held = Value.BOTTOM;
 		Value fn = Value.BOTTOM;
 		List<Value> each = new ArrayList<>();
@@ -5998,15 +6175,11 @@ final class StartupFold {
 				fn = arg;
 				continue;
 			}
-			if (i == 0 && ("COERCE".equals(op) || "SUBSEQ".equals(op) || "COPY-SEQ".equals(op)) && onlyData(arg)) {
-				return OTHER;
-			}
 			Value inside = items(arg);
 			each.add(inside);
 			held = join(held, inside);
 		}
-		if ("CONCATENATE".equals(op) && site.cdr() instanceof LispCons type
-				&& designatorDatum(type.car()) instanceof LispSymbol named && named.name().contains("STRING")) {
+		if (type.contains("STRING") && ("CONCATENATE".equals(op) || "COERCE".equals(op))) {
 			return OTHER;
 		}
 		if (maps) {
@@ -6040,6 +6213,9 @@ final class StartupFold {
 		}
 		tail(made, tail);
 		Value result = join(Value.of(made), NIL);
+		if (string) {
+			result = join(result, OTHER);
+		}
 		if ("SORT".equals(op) || "STABLE-SORT".equals(op) || "NREVERSE".equals(op) || "DELETE".equals(op)
 				|| "DELETE-IF".equals(op) || "NCONC".equals(op) || "APPEND".equals(op) || "ADJOIN".equals(op)) {
 			// the sequence itself may be the answer
@@ -6085,17 +6261,58 @@ final class StartupFold {
 		return result;
 	}
 
-	/** Whether a value is a string, a number or a character and nothing else. */
-	private static boolean onlyData(Value value) {
-		if (value.top || value.els.length == 0) {
-			return false;
+	/** The built-ins answering a sequence of the type an argument names, and which. */
+	private static final Map<String, Integer> TYPED_SEQUENCE = Map.of("CONCATENATE", 0, "MAP", 0, "MERGE", 0, "COERCE",
+			1);
+
+	/** The types no string is of, nor of which a string's copy is one. */
+	private static final Set<String> CONTAINER_TYPES = Set.of("LIST", "VECTOR", "SIMPLE-VECTOR", "NIL");
+
+	/** The built-ins answering a sequence of the kind they are given, and which. */
+	private static final Map<String, Integer> COPIED_SEQUENCE = Map.ofEntries(Map.entry("COPY-SEQ", 0),
+			Map.entry("SUBSEQ", 0), Map.entry("REVERSE", 0), Map.entry("NREVERSE", 0), Map.entry("COERCE", 0),
+			Map.entry("SORT", 0), Map.entry("STABLE-SORT", 0), Map.entry("REMOVE-DUPLICATES", 0),
+			Map.entry("DELETE-DUPLICATES", 0), Map.entry("REMOVE", 1), Map.entry("REMOVE-IF", 1),
+			Map.entry("REMOVE-IF-NOT", 1), Map.entry("DELETE", 1), Map.entry("DELETE-IF", 1),
+			Map.entry("SUBSTITUTE", 2));
+
+	private static boolean mayBeString(Value value) {
+		if (value.top) {
+			return true;
 		}
 		for (El el : value.els) {
-			if (el != OTHER_EL && !(el instanceof Imm imm && imm.isText())) {
-				return false;
+			if (el == OTHER_EL || el instanceof Imm imm && imm.isText()) {
+				return true;
 			}
 		}
-		return true;
+		return false;
+	}
+
+	/** Of a value, what is no string: anything, where it is. */
+	private static Value withoutStrings(Value value) {
+		if (value.top) {
+			return value;
+		}
+		List<El> rest = new ArrayList<>();
+		for (El el : value.els) {
+			if (el != OTHER_EL && !(el instanceof Imm imm && imm.isText())) {
+				rest.add(el);
+			}
+		}
+		return rest.isEmpty() ? Value.BOTTOM : new Value(rest.toArray(El[]::new), false);
+	}
+
+	/** The type an argument of a call names by a quoted symbol, "" for any other. */
+	private static String typeNamed(LispCons site, int at) {
+		LispVal arg = site.cdr();
+		for (int i = 0; i < at && arg instanceof LispCons c; i++) {
+			arg = c.cdr();
+		}
+		if (!(arg instanceof LispCons c)) {
+			return "";
+		}
+		LispVal type = c.car() instanceof LispNil ? c.car() : designatorDatum(c.car());
+		return type instanceof LispNil ? "NIL" : type instanceof LispSymbol named ? named.name() : "";
 	}
 
 	private boolean hasFunction(Value value) {
@@ -7319,10 +7536,11 @@ final class StartupFold {
 		return result;
 	}
 
-	private Value called(Defun defun, List<Value> args, @Nullable LispCons site, boolean discarded) {
+	private Value called(Defun defun, List<Value> given, @Nullable LispCons site, boolean discarded) {
 		if (HELD.contains(defun.name)) {
 			return Value.BOTTOM;
 		}
+		List<Value> args = declared(defun, given);
 		reach(defun);
 		if (defun.typeTest) {
 			return args.isEmpty() ? Value.TOP
@@ -7356,13 +7574,13 @@ final class StartupFold {
 		boolean[] texts = defun.texts;
 		if (first.top && first.els.length == 0) {
 			@Nullable Imm[] key = texts == null ? null : textsOf(texts, args, null);
-			List<Value> given = args;
+			List<Value> narrowed = args;
 			if (args.get(0) != first) {
 				// of a value handed out, no instance it keeps apart is one of the class
-				given = new ArrayList<>(args);
-				given.set(0, first);
+				narrowed = new ArrayList<>(args);
+				narrowed.set(0, first);
 			}
-			return enter(key == null ? wild(defun) : textItem(defun, null, key), given, discarded);
+			return enter(key == null ? wild(defun) : textItem(defun, null, key), narrowed, discarded);
 		}
 		Value result = Value.BOTTOM;
 		List<Value> own = new ArrayList<>(args);

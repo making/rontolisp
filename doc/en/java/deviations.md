@@ -57,11 +57,13 @@ A JDK prints `false false true`.
 **A type argument is not checked where the program runs.** The language checks a value read
 through a type argument where it is used; rontolisp trusts the type. A value of another
 class gets there only through a raw type or a cast a compiler warns of as unchecked, and it
-is then used as it is, where the language throws `ClassCastException`. A cast to a type
-variable tests its bound, a cast to a parameterized type its class. A method taking a
-narrower type than the one a call names tests its argument as a JDK's bridge method does when
-the call can go to more than one class: `((Comparable) 1).compareTo("a")` throws
-`ClassCastException`. A lambda tests nothing, nor does the one method a call can go to.
+is then used as it is, where the language throws `ClassCastException`. In a module
+[whose start-up ran where the program was compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)
+a method given such a value may stop with an error instead. A cast to a type variable tests
+its bound, a cast to a parameterized type its class. A method taking a narrower type than the
+one a call names tests its argument as a JDK's bridge method does when the call can go to
+more than one class: `((Comparable) 1).compareTo("a")` throws `ClassCastException`. A lambda
+tests nothing, nor does the one method a call can go to.
 
 **A store into an array is not checked.** A value stored through an array type above the
 array's own (`Object[] a = new String[1]; a[0] = 1;`) is stored, where the language throws
