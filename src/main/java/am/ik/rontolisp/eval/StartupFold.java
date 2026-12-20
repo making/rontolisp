@@ -1506,12 +1506,6 @@ final class StartupFold {
 	 */
 	private @Nullable LispArray filled;
 
-	/**
-	 * What the vector holds for this walk alone, where a walk that shares the vector with
-	 * another ({@link StartupImage}) gave its own: the vector's own data otherwise.
-	 */
-	private LispVal @Nullable [] filledData;
-
 	/** The places of it a run finds empty until it asks. */
 	private BitSet filledLate = new BitSet();
 
@@ -1674,24 +1668,12 @@ final class StartupFold {
 	/** The joins this walk may make. */
 	private long budget = BUDGET_JOINS;
 
-	/**
-	 * The walk given up before this one, running beside it: once that one abandons, this
-	 * one may make what the one budget of both leaves ({@link #after}).
-	 */
-	private volatile @Nullable StartupFold before;
-
 	private long walks;
 
 	private long joins;
 
 	/** Whether the analysis ran past its budget: then it decides nothing. */
-	private volatile boolean abandoned;
-
-	/** The joins of this walk when it abandoned its budget. */
-	private volatile long abandonedAfter;
-
-	/** Whether it was told to stop: another walk of the same program closed instead. */
-	private volatile boolean cancelled;
+	private boolean abandoned;
 
 	private boolean readsUnknown;
 
@@ -1731,19 +1713,12 @@ final class StartupFold {
 	 * the start-up left it, or {@code null} for none
 	 * @param heap the objects the program's globals hold, and every one they reach
 	 * @param heapLambda the program's {@code lambda} form of a closure of the heap
-	 * @param filled the vector a run fills as it asks, holding at each place what a run
-	 * puts there, or {@code null} for none
-	 * @param data what that vector holds for this walk alone, or {@code null} for what
-	 * the vector itself holds
 	 */
 	StartupFold(List<LispVal> program, Function<LispCons, @Nullable LispVal> frozen, List<LispVal> heap,
-			Function<LispLambda, @Nullable LispCons> heapLambda, @Nullable LispArray filled,
-			LispVal @Nullable [] data) {
+			Function<LispLambda, @Nullable LispCons> heapLambda) {
 		this.current = new Item(0, new Root(LispNil.INSTANCE), null, Ctx.EMPTY);
 		this.heap = heap;
 		this.heapLambda = heapLambda;
-		this.filled = filled;
-		this.filledData = data;
 		// before any object of the heap is the walk's: each knows its group
 		groupHeap(heap);
 		List<LispVal> resolved = new PackageResolver().resolveProgram(program);
@@ -1843,22 +1818,10 @@ final class StartupFold {
 		if (fills == null || fills.params.required.isEmpty()) {
 			return false;
 		}
-		if (vector != this.filled || this.filledData == null) {
-			this.filled = vector;
-			this.filledData = vector.data();
-		}
+		this.filled = vector;
 		this.filledLate = places;
 		this.filler = fills;
 		return true;
-	}
-
-	/**
-	 * What a vector of the heap holds for this walk: its own data, or what the vector
-	 * held for the walk where it was lent with data of its own.
-	 */
-	private @Nullable LispVal[] data(LispArray array) {
-		LispVal[] own = this.filledData;
-		return array == this.filled && own != null ? own : array.data();
 	}
 
 	/**
@@ -1871,7 +1834,7 @@ final class StartupFold {
 		if (vector == null || walked.isBottom()) {
 			return walked;
 		}
-		@Nullable LispVal[] data = data(vector);
+		@Nullable LispVal[] data = vector.data();
 		if (!place.top) {
 			Value result = Value.BOTTOM;
 			boolean known = true;
@@ -3952,7 +3915,7 @@ final class StartupFold {
 			enqueue(newItem(new Root(form), null, Ctx.EMPTY));
 		}
 		while (!this.queue.isEmpty()) {
-			if (this.abandoned || this.cancelled) {
+			if (this.abandoned) {
 				// past its budget the analysis decides nothing: the program compiles as
 				// it is
 				this.queue.clear();
@@ -3963,9 +3926,6 @@ final class StartupFold {
 				continue;
 			}
 			walk(item);
-		}
-		if (this.cancelled) {
-			this.abandoned = true;
 		}
 		if (!this.abandoned) {
 			// a closure of the heap no walk called: its body is none a run reaches --
@@ -4034,7 +3994,7 @@ final class StartupFold {
 	 * goes on with what it found.
 	 */
 	private void walkNow(Item item) {
-		if (this.abandoned || this.cancelled) {
+		if (this.abandoned) {
 			return;
 		}
 		if (item.walking || this.depth >= NEST) {
@@ -4088,7 +4048,7 @@ final class StartupFold {
 	}
 
 	private void enqueue(Item item) {
-		if (!item.queued && !this.cancelled) {
+		if (!item.queued) {
 			item.queued = true;
 			this.queue.add(item);
 		}
@@ -4167,9 +4127,8 @@ final class StartupFold {
 		item.queued = false;
 		item.walking = true;
 		this.walks++;
-		if (this.joins > budget()) {
+		if (this.joins > this.budget) {
 			this.abandoned = true;
-			this.abandonedAfter = this.joins;
 		}
 		Code code = item.code;
 		if (code instanceof Root root) {
@@ -5965,7 +5924,7 @@ final class StartupFold {
 						work.push(c.car());
 					}
 					else if (next instanceof LispArray array) {
-						for (LispVal element : data(array)) {
+						for (LispVal element : array.data()) {
 							if (element != null) {
 								work.push(element);
 							}
@@ -7829,7 +7788,7 @@ final class StartupFold {
 				}
 				case LispArray array when known.put(value, Boolean.TRUE) == null -> {
 					ref(array).anew = true;
-					for (LispVal element : data(array)) {
+					for (LispVal element : array.data()) {
 						if (element != null) {
 							work.push(element);
 						}
@@ -8938,7 +8897,7 @@ final class StartupFold {
 			else if (object instanceof LispArray array
 					&& array.elementTypeCode() == am.ik.rontolisp.ArrayElementTypes.T) {
 				HashMap<String, LispInstance> first = new HashMap<>();
-				for (LispVal element : data(array)) {
+				for (LispVal element : array.data()) {
 					if (element instanceof LispInstance instance && instance.layout().tag().startsWith(STRUCT_PREFIX)) {
 						LispInstance seen = first.putIfAbsent(instance.layout().tag(), instance);
 						if (seen != null && seen != instance) {
@@ -9462,7 +9421,7 @@ final class StartupFold {
 		known = Value.BOTTOM;
 		switch (ref.object) {
 			case LispArray array -> {
-				for (LispVal element : data(array)) {
+				for (LispVal element : array.data()) {
 					known = join(known, valueOf(element == null ? LispNil.INSTANCE : element));
 				}
 			}
@@ -9503,9 +9462,8 @@ final class StartupFold {
 			switch (el) {
 				case Made made -> result = join(result, partOf(made, 0));
 				case Ref ref when ref.object instanceof LispArray array -> {
-					int length = data(array).length;
-					if (at instanceof LispInteger i && i.value() >= 0 && i.value() < length) {
-						LispVal held = data(array)[(int) i.value()];
+					if (at instanceof LispInteger i && i.value() >= 0 && i.value() < array.data().length) {
+						LispVal held = array.data()[(int) i.value()];
 						result = join(result, valueOf(held == null ? LispNil.INSTANCE : held));
 						if (array == this.filled && this.filledLate.get((int) i.value())) {
 							// empty until a run asks for it
@@ -10863,33 +10821,6 @@ final class StartupFold {
 	 */
 	void after(StartupFold other) {
 		this.budget = BUDGET_JOINS - other.joins;
-	}
-
-	/**
-	 * The joins this walk may make: the budget of both less what the walk it runs beside
-	 * makes where that one abandons ({@link #follows}).
-	 */
-	private long budget() {
-		StartupFold other = this.before;
-		if (other == null) {
-			return this.budget;
-		}
-		return other.abandoned ? BUDGET_JOINS - other.abandonedAfter : Long.MAX_VALUE;
-	}
-
-	/**
-	 * Sets the walk that runs beside this one: where it abandons, this one runs on what
-	 * the one budget leaves it ({@link #after}); where it closes, this one is cancelled.
-	 */
-	void follows(StartupFold other) {
-		this.before = other;
-	}
-
-	/**
-	 * Stops the walk at its next item: it ends as abandoned, its answers none.
-	 */
-	void cancel() {
-		this.cancelled = true;
 	}
 
 	/** The names of the functions some reached code calls: every one, where abandoned. */
