@@ -2016,6 +2016,31 @@ instance of its own and all in one: each answer the module's before. Deployed so
 `mvn -Pspring package`, wrangler 4.176.0: 910.87 KiB, gzip 498.72 KiB), `/` 200 and `/nope` 404 from
 the public address; `rest-controller` and `spring-boot-webmvc` are the deployed ones' size.
 
+### The fine walk beside the walk without its facts (kept 2026-12-20)
+
+**Invariant: where the fine walk may run, it and the walk without its facts run side by
+side (`StartupImage.walkedBeside`, two threads `rontolisp-startup-fold-fine`/`-full`, 16 MiB
+stacks); the fine walk closing within its joins cancels the other (`StartupFold.cancel`),
+and where it abandons, the other goes on on what the one budget of both leaves
+(`StartupFold.follows`: `BUDGET_JOINS` less the fine walk's joins at abandonment).** The
+answers are the sequential ones; `-Drontolisp.startup-image.fold.sequential=true` forces
+the sequential path (`walkedSequential`), and `StartupImageTest` asserts the same program
+with both. Boot's Worker (probe builds, side by side at load 10-15): fold 73.2 -> 62.5 s
+wall, module the same bytes (`d7eb6b36be43be94`, 5,040,949 B); fine set-up 6.3, fine loop
+3.8, full set-up 5.4 and full loop 55.5 before; fine loop 4.5 beside full loop 53.0, the
+two set-ups in parallel (6.1 + 5.5 -> 7.5 wall, both slowed by the other). RSS at peak 4.73
+-> 5.03 GB (+0.3 GB).
+
+- **What the walks share**: nothing they write. The heap, the globals' values (`frozen` by
+  the program's top-level `defvar`/`defparameter` form) and the class objects' vector data
+  (a copy each, `StartupFold.data(array)`) are taken before either thread starts;
+  `Run.Questions` calls and the lending of hash tables go to `Run.evaluator` one at a time
+  (`synchronized`); `El.single` on the static `nil`/`t`/`other` elements is the only
+  write two walks share and its `Value` is immutable.
+- **Trap**: the vector `%class-objects` is one LispArray both walks know by identity, and
+  the fine walk's places are filled while it runs: a walk must read its own data copy, not
+  `vector.data()`. Where thread creation fails (a Web Image) the sequential path runs.
+
 ### The four gates of the rest-controller Worker (measured 2026-12-20 on 567038e78; nothing kept)
 
 **No set of facts that can be made sound was found that cuts it by 10% within 200,000,000 joins.**
