@@ -106,10 +106,22 @@ public final class WasmConstantParams {
 	 * @return the merged module, the input itself when no group pays
 	 */
 	public static Merged merge(byte[] module, IntPredicate kept) {
+		return merge(module, kept, WasmParallel.threads());
+	}
+
+	/**
+	 * Merges as {@link #merge(byte[], IntPredicate)} does, spreading the per-function
+	 * scans over {@code threads} threads: the answer is the same whatever the count.
+	 * @param module the module
+	 * @param kept the functions that stay as they are
+	 * @param threads the threads the per-function work may use
+	 * @return the merged module
+	 */
+	static Merged merge(byte[] module, IntPredicate kept, int threads) {
 		List<int[]> members = new ArrayList<>();
 		byte[] merged = module;
 		for (int r = 0; r < ROUNDS; r++) {
-			byte @Nullable [] next = round(merged, kept, members);
+			byte @Nullable [] next = round(merged, kept, members, threads);
 			if (next == null) {
 				break;
 			}
@@ -188,8 +200,16 @@ public final class WasmConstantParams {
 	private record Plan(byte[] entry, int type, List<Candidate> members, boolean[] varies, boolean[] stubbed) {
 	}
 
+	private record Keyed(Shape shape, Candidate candidate) {
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Ref> refsOf(Object scanned) {
+		return (List<Ref>) scanned;
+	}
+
 	// One round: the module with this round's groups merged, or null when none pays.
-	private static byte @Nullable [] round(byte[] module, IntPredicate kept, List<int[]> made) {
+	private static byte @Nullable [] round(byte[] module, IntPredicate kept, List<int[]> made, int threads) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = null;
 		@Nullable Section functionSec = null;
@@ -242,32 +262,45 @@ public final class WasmConstantParams {
 			}
 		}
 		int[] calls = new int[total];
-		List<List<Ref>> refs = new ArrayList<>(entries.size());
-		for (int d = 0; d < entries.size(); d++) {
+		int bodies = entries.size();
+		Object[] scanned = new Object[bodies];
+		boolean[] reach = new boolean[bodies];
+		for (int d = 0; d < bodies; d++) {
+			reach[d] = reachable[d];
+		}
+		WasmParallel.forEach(bodies, threads, d -> scanned[d] = WasmSections.scanBody(entries.get(d)));
+		List<List<Ref>> refs = new ArrayList<>(bodies);
+		for (int d = 0; d < bodies; d++) {
+			refs.add(refsOf(scanned[d]));
+		}
+		for (int d = 0; d < bodies; d++) {
 			byte[] entry = entries.get(d);
-			List<Ref> found = WasmSections.scanBody(entry);
-			refs.add(found);
-			for (Ref r : found) {
+			for (Ref r : refsOf(scanned[d])) {
 				if (r.kind() != RefKind.FUNC || r.index() < 0 || r.index() >= total) {
 					continue;
 				}
 				if (!isCall(entry, r)) {
 					named[r.index()] = true;
 				}
-				else if (reachable[d]) {
+				else if (reach[d]) {
 					calls[r.index()]++;
 				}
 			}
 		}
 
-		// The candidates by shape, in function order.
-		Map<Shape, List<Candidate>> shapes = new LinkedHashMap<>();
-		for (int d = 0; d < entries.size(); d++) {
+		// The candidates by shape, in function order. Each body is decoded and keyed on
+		// its own; the shapes are grouped afterwards in ordinal order.
+		Object[] keyed = new Object[bodies];
+		boolean[] keptFlag = new boolean[bodies];
+		for (int d = 0; d < bodies; d++) {
+			keptFlag[d] = kept.test(imported + d);
+		}
+		WasmParallel.forEach(bodies, threads, d -> {
 			int f = imported + d;
 			// The start function keeps its body: a pass behind this one reads it
 			// (WasmLiteralTable).
-			if (!reachable[d] || f == start || kept.test(f)) {
-				continue;
+			if (!reach[d] || f == start || keptFlag[d]) {
+				return;
 			}
 			byte[] entry = entries.get(d);
 			List<Instr> code;
@@ -276,7 +309,7 @@ public final class WasmConstantParams {
 			}
 			catch (RuntimeException ex) {
 				// An opcode outside the model's subset: the function stays as it is.
-				continue;
+				return;
 			}
 			int constants = 0;
 			for (Instr in : code) {
@@ -286,7 +319,7 @@ public final class WasmConstantParams {
 			}
 			FuncType type = types.func(defTypes[d]);
 			if (constants == 0 || forwards(code, type.params().size())) {
-				continue;
+				return;
 			}
 			int[] constStart = new int[constants];
 			int[] constEnd = new int[constants];
@@ -304,8 +337,13 @@ public final class WasmConstantParams {
 					key.write(entry, in.start, in.end - in.start);
 				}
 			}
-			shapes.computeIfAbsent(new Shape(type, key.toByteArray()), s -> new ArrayList<>())
-				.add(new Candidate(f, entry, constStart, constEnd));
+			keyed[d] = new Keyed(new Shape(type, key.toByteArray()), new Candidate(f, entry, constStart, constEnd));
+		});
+		Map<Shape, List<Candidate>> shapes = new LinkedHashMap<>();
+		for (int d = 0; d < bodies; d++) {
+			if (keyed[d] instanceof Keyed k) {
+				shapes.computeIfAbsent(k.shape(), s -> new ArrayList<>()).add(k.candidate());
+			}
 		}
 
 		// The module's function types, each the only one of its rec group, for the shared

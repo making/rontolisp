@@ -76,6 +76,19 @@ class WasmCalleeParamsTest {
 	}
 
 	@Test
+	void theMergeIsTheSameWhateverThreadsRunIt() {
+		byte[] module = module(new int[] { 0, 0, 0, 0, 0, 0, 1 },
+				List.of(addOne(3), addOne(4), addOne(5), add(10), add(20), add(30), sumThreeCalls()),
+				Map.of("f0", 0, "run", 6));
+		WasmCalleeParams.Merged one = WasmCalleeParams.merge(module, f -> false, List.of(), 1);
+		for (int threads : new int[] { 2, 3, 8 }) {
+			WasmCalleeParams.Merged merged = WasmCalleeParams.merge(module, f -> false, List.of(), threads);
+			assertThat(merged.members()).isDeepEqualTo(one.members());
+			assertThat(merged.module()).isEqualTo(one.module());
+		}
+	}
+
+	@Test
 	void tailCallsShareOneBodyToo() throws Exception {
 		// 0, 1, 2: forwarders returning callee((x * 3 + 5) * 2 + 7), with callees 3, 4,
 		// 5;

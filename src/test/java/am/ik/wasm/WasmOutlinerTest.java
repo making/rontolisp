@@ -193,6 +193,30 @@ class WasmOutlinerTest {
 	}
 
 	@Test
+	void theOutlineIsTheSameWhateverThreadsRunIt() {
+		// Twenty functions with one run repeated across them: the analysis, the window
+		// counts and the places are spread over threads of any count and come back the
+		// same bytes and the same shares.
+		List<byte[]> bodies = new ArrayList<>();
+		bodies.add(body(bytes(GET, 0, CALL, 1)));
+		int[] calls = bytes(GET, 0, CALL, 0, CALL, 0, CALL, 0, CALL, 0, CALL, 0);
+		for (int f = 1; f <= 19; f++) {
+			bodies.add(body(calls));
+		}
+		byte[] module = module(all(1, 20), bodies);
+
+		byte[] one = WasmOutliner.outline(module, f -> f == 5, 1).module();
+		assertThat(one.length).isLessThan(module.length);
+		for (int threads : new int[] { 2, 3, 8 }) {
+			assertThat(WasmOutliner.outline(module, f -> f == 5, threads).module()).isEqualTo(one);
+		}
+		assertThat(WasmOutliner.savingByFunction(module, f -> true, 2))
+			.isEqualTo(WasmOutliner.savingByFunction(module, f -> true, 1));
+		assertThat(WasmOutliner.savingByFunction(module, f -> true, 8))
+			.isEqualTo(WasmOutliner.savingByFunction(module, f -> true, 1));
+	}
+
+	@Test
 	void aValueAConditionalBranchLeavesHasTheTypeItsLabelGivesIt() {
 		// An i31 under a br_if to a block of eqref: past the branch it is an eqref, what
 		// a validator has there, and the run that takes it is a function of an eqref.

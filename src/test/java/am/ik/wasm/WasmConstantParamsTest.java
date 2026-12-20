@@ -80,6 +80,19 @@ class WasmConstantParamsTest {
 		}
 	}
 
+	@Test
+	void theMergeIsTheSameWhateverThreadsRunIt() {
+		byte[] module = module(new int[] { 0, 0, 0, 0, 0, 1, 0 },
+				List.of(scaled(3), scaled(5), scaled(300), caller(1), caller(2), scaled(11), scaled(9)),
+				Map.of("f", 0, "g", 5));
+		WasmConstantParams.Merged one = WasmConstantParams.merge(module, f -> f == 6, 1);
+		for (int threads : new int[] { 2, 3, 8 }) {
+			WasmConstantParams.Merged merged = WasmConstantParams.merge(module, f -> f == 6, threads);
+			assertThat(merged.members()).isDeepEqualTo(one.members());
+			assertThat(merged.module()).isEqualTo(one.module());
+		}
+	}
+
 	// (n * K)^2 + 7, the product held in a local.
 	private static byte[] scaled(int k) {
 		return body(1, w -> {

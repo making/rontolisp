@@ -126,6 +126,19 @@ public final class WasmOutliner {
 	 * element section, which the order does not read
 	 */
 	public static Outlined outline(byte[] module, IntPredicate whole) {
+		return outline(module, whole, WasmParallel.threads());
+	}
+
+	/**
+	 * Outlines as {@link #outline(byte[], IntPredicate)} does, spreading the per-function
+	 * analysis and scans over {@code threads} threads: the answer is the same whatever
+	 * the count.
+	 * @param module the module
+	 * @param whole the functions kept whole
+	 * @param threads the threads the per-function work may use
+	 * @return the outlined module
+	 */
+	static Outlined outline(byte[] module, IntPredicate whole, int threads) {
 		for (Section s : WasmSections.parseSections(module)) {
 			if (s.id() == SEC_TABLE) {
 				return new Outlined(module, null);
@@ -140,7 +153,7 @@ public final class WasmOutliner {
 		byte[] current = module;
 		for (int round = 0; round < MAX_ROUNDS; round++) {
 			boolean[] keptNow = kept;
-			byte[] next = round(current, f -> f < keptNow.length && keptNow[f]);
+			byte[] next = round(current, f -> f < keptNow.length && keptNow[f], threads);
 			if (next == current) {
 				break;
 			}
@@ -176,6 +189,10 @@ public final class WasmOutliner {
 	 * the module holds a table and the pass declines it
 	 */
 	static int[] savingByFunction(byte[] module, IntPredicate only) {
+		return savingByFunction(module, only, WasmParallel.threads());
+	}
+
+	static int[] savingByFunction(byte[] module, IntPredicate only, int threads) {
 		List<Section> sections = WasmSections.parseSections(module);
 		for (Section s : sections) {
 			if (s.id() == SEC_TABLE) {
@@ -227,11 +244,24 @@ public final class WasmOutliner {
 			}
 		}
 		Context cx = new Context(types, funcTypes.toArray(new FuncType[0]), globalTypes.toArray(new ValType[0]));
-		@Nullable Fn[] fns = new Fn[entries.size()];
+		int bodies = entries.size();
+		@Nullable Fn[] fns = new Fn[bodies];
+		Object[] scanned = new Object[bodies];
+		boolean[] read = new boolean[bodies];
+		for (int d = 0; d < bodies; d++) {
+			read[d] = only.test(imported + d);
+		}
+		WasmParallel.forEach(bodies, threads, d -> {
+			byte[] entry = entries.get(d);
+			scanned[d] = WasmSections.scanFinishedBody(entry);
+			if (read[d]) {
+				fns[d] = analyze(entry, cx.funcTypes()[imported + d], cx);
+			}
+		});
 		int[][] callees = new int[total][];
 		Arrays.fill(callees, new int[0]);
-		for (int d = 0; d < entries.size(); d++) {
-			List<Ref> refs = WasmSections.scanFinishedBody(entries.get(d));
+		for (int d = 0; d < bodies; d++) {
+			List<Ref> refs = refsOf(scanned[d]);
 			count(refs, uses);
 			int n = 0;
 			int[] named = new int[refs.size()];
@@ -241,35 +271,51 @@ public final class WasmOutliner {
 				}
 			}
 			callees[imported + d] = Arrays.copyOf(named, n);
-			if (only.test(imported + d)) {
-				fns[d] = analyze(entries.get(d), cx.funcTypes()[imported + d], cx);
-			}
 		}
 		int[] component = components(callees);
-		Counts counts = new Counts();
-		for (int d = 0; d < fns.length; d++) {
-			Fn fn = fns[d];
-			if (fn != null) {
-				windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
-					long key = signed(g, start, end, hash, inputs, results);
-					if (key != 0) {
-						counts.add(key);
-					}
-				});
+		int rangeCount = WasmParallel.rangeCount(bodies, threads);
+		@Nullable Counts[] rangeCounts = new Counts[rangeCount];
+		WasmParallel.forRanges(bodies, threads, (slot, from, to) -> {
+			Counts own = new Counts();
+			for (int d = from; d < to; d++) {
+				Fn fn = fns[d];
+				if (fn != null) {
+					windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
+						long key = signed(g, start, end, hash, inputs, results);
+						if (key != 0) {
+							own.add(key);
+						}
+					});
+				}
 			}
+			rangeCounts[slot] = own;
+		});
+		Counts counts = new Counts();
+		for (int r = 0; r < rangeCount; r++) {
+			counts.addAll(Objects.requireNonNull(rangeCounts[r]));
 		}
+		Object[] rangeFound = new Object[rangeCount];
+		WasmParallel.forRanges(bodies, threads, (slot, from, to) -> {
+			Map<Long, Places> own = new HashMap<>();
+			for (int d = from; d < to; d++) {
+				Fn fn = fns[d];
+				if (fn != null) {
+					int f = d;
+					windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
+						long key = signed(g, start, end, hash, inputs, results);
+						if (key != 0 && counts.get(key) >= 2
+								&& (long) counts.get(key) * (body - 2) - (body + 2 * inputs + 4) >= MIN_RUN_SAVING) {
+							own.computeIfAbsent(key, k -> new Places()).add(place(f, start, end));
+						}
+					});
+				}
+			}
+			rangeFound[slot] = own;
+		});
 		Map<Long, Places> found = new HashMap<>();
-		for (int d = 0; d < fns.length; d++) {
-			Fn fn = fns[d];
-			if (fn != null) {
-				int f = d;
-				windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
-					long key = signed(g, start, end, hash, inputs, results);
-					if (key != 0 && counts.get(key) >= 2
-							&& (long) counts.get(key) * (body - 2) - (body + 2 * inputs + 4) >= MIN_RUN_SAVING) {
-						found.computeIfAbsent(key, k -> new Places()).add(place(f, start, end));
-					}
-				});
+		for (int r = 0; r < rangeCount; r++) {
+			for (Map.Entry<Long, Places> e : placesOf(rangeFound[r]).entrySet()) {
+				found.computeIfAbsent(e.getKey(), k -> new Places()).addAll(e.getValue());
 			}
 		}
 		int[] share = new int[total];
@@ -981,7 +1027,7 @@ public final class WasmOutliner {
 	private record Made(List<Long> places, byte[] body, FuncType type) {
 	}
 
-	private static byte[] round(byte[] module, IntPredicate whole) {
+	private static byte[] round(byte[] module, IntPredicate whole, int threads) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = WasmSections.find(sections, SEC_TYPE);
 		@Nullable Section functionSec = WasmSections.find(sections, SEC_FUNCTION);
@@ -1030,11 +1076,26 @@ public final class WasmOutliner {
 
 		// The bodies the pass reads, and what every body calls: the calls there are of a
 		// function say which index it has, a function's callees which component it is in.
-		@Nullable Fn[] fns = new Fn[entries.size()];
+		// Every body is scanned and walked on its own; each writes the slot of its own
+		// ordinal.
+		int bodies = entries.size();
+		@Nullable Fn[] fns = new Fn[bodies];
+		Object[] scanned = new Object[bodies];
+		boolean[] keepWhole = new boolean[bodies];
+		for (int d = 0; d < bodies; d++) {
+			keepWhole[d] = whole.test(imported + d);
+		}
+		WasmParallel.forEach(bodies, threads, d -> {
+			byte[] entry = entries.get(d);
+			scanned[d] = WasmSections.scanFinishedBody(entry);
+			if (!keepWhole[d]) {
+				fns[d] = analyze(entry, cx.funcTypes()[imported + d], cx);
+			}
+		});
 		int[][] callees = new int[total][];
 		Arrays.fill(callees, new int[0]);
-		for (int d = 0; d < entries.size(); d++) {
-			List<Ref> refs = WasmSections.scanFinishedBody(entries.get(d));
+		for (int d = 0; d < bodies; d++) {
+			List<Ref> refs = refsOf(scanned[d]);
 			count(refs, uses);
 			int n = 0;
 			int[] named = new int[refs.size()];
@@ -1044,40 +1105,58 @@ public final class WasmOutliner {
 				}
 			}
 			callees[imported + d] = Arrays.copyOf(named, n);
-			if (!whole.test(imported + d)) {
-				fns[d] = analyze(entries.get(d), cx.funcTypes()[imported + d], cx);
-			}
 		}
 		int[] component = components(callees);
 
 		// The windows by what they are: first how many of each, then the places of those
-		// there are two of.
-		Counts counts = new Counts();
-		for (int d = 0; d < fns.length; d++) {
-			Fn fn = fns[d];
-			if (fn != null) {
-				windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
-					long key = signed(g, start, end, hash, inputs, results);
-					if (key != 0) {
-						counts.add(key);
-					}
-				});
+		// there are two of. Each range of bodies counts and collects into its own, merged
+		// in ordinal order, so the counts, the places' order and the map's are the same
+		// whatever the ranges were.
+		int rangeCount = WasmParallel.rangeCount(bodies, threads);
+		@Nullable Counts[] rangeCounts = new Counts[rangeCount];
+		WasmParallel.forRanges(bodies, threads, (slot, from, to) -> {
+			Counts own = new Counts();
+			for (int d = from; d < to; d++) {
+				Fn fn = fns[d];
+				if (fn != null) {
+					windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
+						long key = signed(g, start, end, hash, inputs, results);
+						if (key != 0) {
+							own.add(key);
+						}
+					});
+				}
 			}
+			rangeCounts[slot] = own;
+		});
+		Counts counts = new Counts();
+		for (int r = 0; r < rangeCount; r++) {
+			counts.addAll(Objects.requireNonNull(rangeCounts[r]));
 		}
+		Object[] rangeFound = new Object[rangeCount];
+		WasmParallel.forRanges(bodies, threads, (slot, from, to) -> {
+			Map<Long, Places> own = new HashMap<>();
+			for (int d = from; d < to; d++) {
+				Fn fn = fns[d];
+				if (fn != null) {
+					int f = d;
+					windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
+						long key = signed(g, start, end, hash, inputs, results);
+						// A call's index is a byte at the least: what a place saves at
+						// the most.
+						if (key != 0 && counts.get(key) >= 2
+								&& (long) counts.get(key) * (body - 2) - (body + 2 * inputs + 4) >= MIN_RUN_SAVING) {
+							own.computeIfAbsent(key, k -> new Places()).add(place(f, start, end));
+						}
+					});
+				}
+			}
+			rangeFound[slot] = own;
+		});
 		Map<Long, Places> found = new HashMap<>();
-		for (int d = 0; d < fns.length; d++) {
-			Fn fn = fns[d];
-			if (fn != null) {
-				int f = d;
-				windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
-					long key = signed(g, start, end, hash, inputs, results);
-					// A call's index is a byte at the least: what a place saves at the
-					// most.
-					if (key != 0 && counts.get(key) >= 2
-							&& (long) counts.get(key) * (body - 2) - (body + 2 * inputs + 4) >= MIN_RUN_SAVING) {
-						found.computeIfAbsent(key, k -> new Places()).add(place(f, start, end));
-					}
-				});
+		for (int r = 0; r < rangeCount; r++) {
+			for (Map.Entry<Long, Places> e : placesOf(rangeFound[r]).entrySet()) {
+				found.computeIfAbsent(e.getKey(), k -> new Places()).addAll(e.getValue());
 			}
 		}
 		if (found.isEmpty()) {
@@ -1204,6 +1283,16 @@ public final class WasmOutliner {
 			}
 		}
 		return WasmSections.assemble(rebuilt);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Ref> refsOf(Object scanned) {
+		return (List<Ref>) scanned;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<Long, Places> placesOf(Object found) {
+		return (Map<Long, Places>) found;
 	}
 
 	private static void count(List<Ref> refs, long[] uses) {
@@ -1577,6 +1666,27 @@ public final class WasmOutliner {
 			this.values[slot]++;
 		}
 
+		void addAll(Counts other) {
+			for (int i = 0; i < other.keys.length; i++) {
+				long key = other.keys[i];
+				if (key != 0) {
+					add(key, other.values[i]);
+				}
+			}
+		}
+
+		void add(long key, int count) {
+			if (this.size * 2 >= this.keys.length) {
+				grow();
+			}
+			int slot = slot(this.keys, key);
+			if (this.keys[slot] == 0) {
+				this.keys[slot] = key;
+				this.size++;
+			}
+			this.values[slot] += count;
+		}
+
 		int get(long key) {
 			return this.values[slot(this.keys, key)];
 		}
@@ -1622,6 +1732,12 @@ public final class WasmOutliner {
 
 		long[] toArray() {
 			return Arrays.copyOf(this.values, this.size);
+		}
+
+		void addAll(Places other) {
+			for (int i = 0; i < other.size; i++) {
+				add(other.values[i]);
+			}
 		}
 
 	}

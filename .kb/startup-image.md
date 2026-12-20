@@ -1874,6 +1874,36 @@ budget's unit.
     53,821 -> 52,182 ms CPU (1.6 s, 3%), the other stages within their noise; walks,
     contexts, joins and reached as before, the module the same bytes. Under the 3 s a step
     needs, so not kept.
+  - **Where the 33 s outside the table went** (2026-12-20, the same probe build on
+    f2f486ca6, `ThreadMXBean` laps): the backend was 83.1 s wall, not 45.9 -- the table's
+    row held only `expandTopLevelDefinitions` and the outliner. JVM start to `run()` 1.1 s;
+    backend: `expandTopLevelDefinitions` 18.2, `AstOutliner` 3.1, `CrossLambdaExitLowering`
+    0.4, the statements before Pass 2a 19.3 (each a scan or rewrite of the whole program,
+    0.1-1.9 s: `injectMvSpillGlobal` 1.75, `LambdaLists.desugarProgram` 0.61,
+    `WasmArityBundler.bundle` 0.78, `WasmArityBundler.bundleLambdas` 0.66, reading the
+    defun forms 1.9, ...), Pass 2a defuns 9.2, lambdas 1.7, module emit 0.1, narrow and
+    host-import injection 0.7, `shakeCore` 31.2: `WasmRefTypeFolder` + `WasmCallForwarding`
+    6.5, `WasmConstantParams` + `WasmCalleeParams` 6.5, `WasmOutliner` + `WasmI31Arguments`
+    + `WasmIndexOrder` (the size level's) 6.4, `WasmDeadGlobalStores` 1.8,
+    `WasmLocalSink` 1.7, `WasmInliner` 1.2, `WasmPeephole` 1.2, `WasmUnusedParams` 0.9,
+    `WasmDataPack` 0.9, `WasmLocalOrder`/`Coalesce`/`BracketedCalls` 0.9,
+    `WasmLiteralTable` 0.8, `WasmTreeShaker` 0.8, `WasmNullTests` + `WasmCheckedReads` 0.7,
+    `WasmI31Constants` 0.8, `WasmWriteOnlyGlobals` 0.3, `WasmUntargetedBlocks` 0.3,
+    `WasmCastMisses` 0.1; GC pauses 3.0 s within those.
+  - **Per-function scans of the shake on threads (kept 2026-12-20)**: `WasmParallel` splits
+    the defined functions into contiguous ranges on up to 8 threads (stack 16 MiB, the
+    CLI's); each item writes its own ordinal's slot or its range's accumulator and the
+    pass merges in ordinal order, so the answer is what one thread gives whatever the
+    thread count (`WasmOutlinerTest`, `WasmConstantParamsTest`, `WasmCalleeParamsTest`: the
+    same bytes and members at 1, 2, 3 and 8 threads). Done for: `WasmOutliner`'s
+    `analyze`, reference scan and both `windows` passes (`outline` and
+    `savingByFunction`), and the candidate scan and reference scan of
+    `WasmConstantParams` (each round) and `WasmCalleeParams`. `WasmOutliner`'s counts and
+    places are per range and merged in range order, so the greedy selection sees the same
+    place order. Worker probe build, f2f486ca6 plus this, load 2-8: `shakeCore` 31.2 ->
+    26.0 s wall (`WasmOutliner` + `WasmI31Arguments` + `WasmIndexOrder` 6.4 -> 4.0,
+    `WasmConstantParams` + `WasmCalleeParams` 6.5 -> 5.1), backend 81.3 -> 77.1 s, module
+    the same bytes (`d7eb6b36be43be94`, 5,040,949 B, gzip -9 -n 2,456,291).
 
 ### The fine walk first (kept 2026-12-20)
 

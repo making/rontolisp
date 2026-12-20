@@ -125,6 +125,20 @@ public final class WasmCalleeParams {
 	 * @return the merged module, the input itself when no group pays
 	 */
 	public static Merged merge(byte[] module, IntPredicate kept, List<WasmTreeShaker.HostCellHook> hostCellHooks) {
+		return merge(module, kept, hostCellHooks, WasmParallel.threads());
+	}
+
+	/**
+	 * Merges as above, spreading the per-function scans over {@code threads} threads: the
+	 * answer is the same whatever the count.
+	 * @param module the module
+	 * @param kept the functions that stay as they are
+	 * @param hostCellHooks the exports the shake may drop
+	 * @param threads the threads the per-function work may use
+	 * @return the merged module
+	 */
+	static Merged merge(byte[] module, IntPredicate kept, List<WasmTreeShaker.HostCellHook> hostCellHooks,
+			int threads) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = null;
 		@Nullable Section importSec = null;
@@ -197,30 +211,43 @@ public final class WasmCalleeParams {
 			mark(named, f);
 		}
 		int[] calls = new int[total];
-		List<List<Ref>> refs = new ArrayList<>(entries.size());
-		for (int d = 0; d < entries.size(); d++) {
+		int bodies = entries.size();
+		Object[] scanned = new Object[bodies];
+		boolean[] reach = new boolean[bodies];
+		for (int d = 0; d < bodies; d++) {
+			reach[d] = reachable[d];
+		}
+		WasmParallel.forEach(bodies, threads, d -> scanned[d] = WasmSections.scanBody(entries.get(d)));
+		List<List<Ref>> refs = new ArrayList<>(bodies);
+		for (int d = 0; d < bodies; d++) {
+			refs.add(refsOf(scanned[d]));
+		}
+		for (int d = 0; d < bodies; d++) {
 			byte[] entry = entries.get(d);
-			List<Ref> found = WasmSections.scanBody(entry);
-			refs.add(found);
-			for (Ref r : found) {
+			for (Ref r : refsOf(scanned[d])) {
 				if (r.kind() != RefKind.FUNC || r.index() < 0 || r.index() >= total) {
 					continue;
 				}
 				if (!isCall(entry, r)) {
 					mark(named, r.index());
 				}
-				else if (reachable[d]) {
+				else if (reach[d]) {
 					calls[r.index()]++;
 				}
 			}
 		}
 
-		// The candidates by shape, in function order.
-		Map<Shape, List<Candidate>> shapes = new LinkedHashMap<>();
-		for (int d = 0; d < entries.size(); d++) {
+		// The candidates by shape, in function order. Each body is decoded and keyed on
+		// its own; the shapes are grouped afterwards in ordinal order.
+		Object[] keyed = new Object[bodies];
+		boolean[] keptFlag = new boolean[bodies];
+		for (int d = 0; d < bodies; d++) {
+			keptFlag[d] = kept.test(imported + d);
+		}
+		WasmParallel.forEach(bodies, threads, d -> {
 			int f = imported + d;
-			if (!reachable[d] || f == start || kept.test(f)) {
-				continue;
+			if (!reach[d] || f == start || keptFlag[d]) {
+				return;
 			}
 			byte[] entry = entries.get(d);
 			List<Instr> code;
@@ -229,7 +256,7 @@ public final class WasmCalleeParams {
 			}
 			catch (RuntimeException ex) {
 				// An opcode outside the model's subset: the function stays as it is.
-				continue;
+				return;
 			}
 			int callCount = 0;
 			for (Instr in : code) {
@@ -238,7 +265,7 @@ public final class WasmCalleeParams {
 				}
 			}
 			if (callCount == 0) {
-				continue;
+				return;
 			}
 			int[] callStart = new int[callCount];
 			int[] callEnd = new int[callCount];
@@ -262,8 +289,14 @@ public final class WasmCalleeParams {
 				}
 			}
 			FuncType type = types.func(defTypes[d]);
-			shapes.computeIfAbsent(new Shape(type, key.toByteArray()), s -> new ArrayList<>())
-				.add(new Candidate(f, d, entry, type, defTypes[d], callStart, callEnd, callOp, callees));
+			keyed[d] = new Keyed(new Shape(type, key.toByteArray()),
+					new Candidate(f, d, entry, type, defTypes[d], callStart, callEnd, callOp, callees));
+		});
+		Map<Shape, List<Candidate>> shapes = new LinkedHashMap<>();
+		for (int d = 0; d < bodies; d++) {
+			if (keyed[d] instanceof Keyed k) {
+				shapes.computeIfAbsent(k.shape(), s -> new ArrayList<>()).add(k.candidate());
+			}
 		}
 
 		// What the outliner would save over the candidate bodies the merge replaces,
@@ -279,7 +312,7 @@ public final class WasmCalleeParams {
 			}
 		}
 		int[] outlinerSaving = anyGroup
-				? WasmOutliner.savingByFunction(module, f -> f >= 0 && f < total && candidateFunctions.get(f))
+				? WasmOutliner.savingByFunction(module, f -> f >= 0 && f < total && candidateFunctions.get(f), threads)
 				: new int[total];
 		// The plans, with every function a plan's callees name kept (it must exist for
 		// the ref.func the plan emits to name it).
@@ -442,6 +475,14 @@ public final class WasmCalleeParams {
 	 * A function that may join a group: its code entry, its type and its call sites (the
 	 * opcode and callee of each, in body order).
 	 */
+	private record Keyed(Shape shape, Candidate candidate) {
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Ref> refsOf(Object refs) {
+		return (List<Ref>) refs;
+	}
+
 	private record Candidate(int function, int defined, byte[] entry, FuncType type, int defTypeIdx, int[] callStart,
 			int[] callEnd, int[] callOp, int[] callees) {
 	}
