@@ -1,7 +1,10 @@
 package am.ik.rontolisp.java;
 
 import java.math.BigInteger;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.List;
@@ -177,6 +180,41 @@ final class JavaParser {
 	 */
 	static CompilationUnit parse(String source, @Nullable String file, String implicitName) {
 		return new JavaParser(source, file).unit(implicitName);
+	}
+
+	/**
+	 * The trees of the files a table of classes parsed, handed to the one made in its
+	 * stead where the program is lowered from the start ({@code JavaLowering.lowered}): a
+	 * tree is never written once made. Each parse of a file gets a tree of its own, as
+	 * parsing it again gives -- what a table knows of a tree it knows by its identity.
+	 */
+	static final class Trees {
+
+		private record Parsed(String source, @Nullable String file, String implicitName) {
+		}
+
+		private Map<Parsed, Deque<CompilationUnit>> before = Map.of();
+
+		private Map<Parsed, Deque<CompilationUnit>> made = new HashMap<>();
+
+		/** {@link JavaParser#parse}, of a tree the table before left where it has one. */
+		CompilationUnit parse(String source, @Nullable String file, String implicitName) {
+			Parsed asked = new Parsed(source, file, implicitName);
+			Deque<CompilationUnit> left = this.before.get(asked);
+			CompilationUnit tree = left == null ? null : left.poll();
+			if (tree == null) {
+				tree = JavaParser.parse(source, file, implicitName);
+			}
+			this.made.computeIfAbsent(asked, key -> new ArrayDeque<>(1)).add(tree);
+			return tree;
+		}
+
+		/** Starts over: the trees made so far are the ones the next table asks for. */
+		void again() {
+			this.before = this.made;
+			this.made = new HashMap<>();
+		}
+
 	}
 
 	/**

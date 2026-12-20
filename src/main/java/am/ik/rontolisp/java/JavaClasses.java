@@ -866,6 +866,9 @@ final class JavaClasses {
 	/** The measurement taken instead of a program, or {@code null}: nearly always. */
 	final @Nullable JavaCensus census = JavaCensus.asked();
 
+	/** The trees of the files parsed ({@link JavaParser.Trees}). */
+	JavaParser.Trees trees = new JavaParser.Trees();
+
 	JavaClasses(Library library, JavaFiles files, @Nullable String entry, String root,
 			Function<JavaClasses, Relations> relations) {
 		this.library = library;
@@ -1164,7 +1167,7 @@ final class JavaClasses {
 			if (!path.equals("package-info.java") && !path.endsWith("/package-info.java")) {
 				return;
 			}
-			CompilationUnit tree = JavaParser.parse(file.text(), file.path(), "package-info");
+			CompilationUnit tree = this.trees.parse(file.text(), file.path(), "package-info");
 			String packageName = tree.packageName();
 			if (packageName == null || tree.packageAnnotations().isEmpty() || found.containsKey(packageName)) {
 				return;
@@ -3001,7 +3004,7 @@ final class JavaClasses {
 		this.methodParameters = List.of();
 		this.declaringLibrary++;
 		try {
-			declare(JavaParser.parse(text, path, simpleName), new Source(path, text, JavaClass.Origin.LIBRARY));
+			declare(this.trees.parse(text, path, simpleName), new Source(path, text, JavaClass.Origin.LIBRARY));
 		}
 		finally {
 			this.declaringLibrary--;
@@ -3075,7 +3078,7 @@ final class JavaClasses {
 		int depth = this.annotationValueDepth;
 		this.annotationValueDepth = 0;
 		try {
-			CompilationUnit tree = JavaParser.parse(found.text(), found.path(), simpleName);
+			CompilationUnit tree = this.trees.parse(found.text(), found.path(), simpleName);
 			if (!java.util.Objects.equals(tree.packageName(), dot < 0 ? null : name.substring(0, dot))
 					|| tree.classes().stream().noneMatch(declared -> declared.name().equals(simpleName))) {
 				throw error(source, 0, "bad source file: " + found.path() + ": file does not contain class " + name);
@@ -4315,6 +4318,11 @@ final class JavaClasses {
 	 * {@code reachability-metadata.json}
 	 */
 	private void metadataPlaces(String legacyFile, MetadataReader reader) {
+		metadataPlaces(legacyFile, true, reader);
+	}
+
+	/** {@link #metadataPlaces(String, MetadataReader)}, the jars left out where told. */
+	private void metadataPlaces(String legacyFile, boolean archives, MetadataReader reader) {
 		String entry = this.entry;
 		metadataDocuments(
 				path -> entry == null ? this.files.treeListing(path) : this.files.findListing(entry, this.root + path),
@@ -4325,6 +4333,9 @@ final class JavaClasses {
 				true, legacyFile, reader);
 		for (int i = 0; i < this.files.libraryRoots(); i++) {
 			int root = i;
+			if (!archives && this.files.libraryArchive(root)) {
+				continue;
+			}
 			metadataDocuments(path -> this.files.libraryListing(root, path),
 					path -> this.files.libraryResource(root, path), path -> this.files.libraryPath(root, path),
 					!this.files.libraryArchive(root), legacyFile, reader);
@@ -4618,7 +4629,7 @@ final class JavaClasses {
 		String stem = path.substring(path.lastIndexOf('/') + 1, path.length() - ".java".length());
 		CompilationUnit unit;
 		try {
-			unit = JavaParser.parse(text, path, stem);
+			unit = this.trees.parse(text, path, stem);
 		}
 		catch (LispReadException ex) {
 			return;
@@ -5183,12 +5194,32 @@ final class JavaClasses {
 	 * Whether the program is to be lowered again from the start with
 	 * {@link #annotationsBase}: a program not a session's has written
 	 * {@link #ANNOTATIONS_BASE} annotation classes without it. The count only grows, so
-	 * the pass stops where it is: what it would lower after is thrown away (the Spring
-	 * Boot example's Worker wrote its 64th in the first pass's second round, at 13 s of
-	 * its 42).
+	 * the pass stops where it is: what it would lower after is thrown away. A program
+	 * foreseen to write as many ({@link #foreseesAnnotations}) starts so.
 	 */
 	boolean rebased() {
 		return !this.annotationsBase && !this.session && this.annotationClassesMade >= ANNOTATIONS_BASE;
+	}
+
+	/**
+	 * Whether the lowering is likely to write {@link #ANNOTATIONS_BASE} annotation
+	 * classes: the reachability metadata of the program's own places -- its source tree,
+	 * the directories of its source path -- has as many reflection entries, as Spring's
+	 * AOT engine writes for an application (433 of the Spring Boot example, 102 of
+	 * spring-proxies; every other Java example 8 or fewer, 2026-12-20). The jars and the
+	 * shared repository are left out: a program that never reflects does not read them.
+	 */
+	boolean foreseesAnnotations() {
+		int[] entries = { 0 };
+		try {
+			metadataPlaces(JavaReachabilityMetadata.LEGACY_FILE, false, (path, text, legacy,
+					own) -> entries[0] += JavaReachabilityMetadata.read(path, text, legacy).size());
+		}
+		catch (LispReadException ex) {
+			// refused where the program reflects, and only there
+			return false;
+		}
+		return entries[0] >= ANNOTATIONS_BASE;
 	}
 
 	private final Map<JavaClass, String> plainClasses = new IdentityHashMap<>();
@@ -5337,7 +5368,7 @@ final class JavaClasses {
 		this.methodParameters = List.of();
 		this.declaringLibrary++;
 		try {
-			declare(JavaParser.parse(text, path, simpleName), new Source(path, text, JavaClass.Origin.DEPENDENCY));
+			declare(this.trees.parse(text, path, simpleName), new Source(path, text, JavaClass.Origin.DEPENDENCY));
 		}
 		finally {
 			this.declaringLibrary--;
@@ -5407,7 +5438,7 @@ final class JavaClasses {
 			this.methodParameters = List.of();
 			this.declaringLibrary++;
 			try {
-				declare(JavaParser.parse(source.text(), path, simpleName), source);
+				declare(this.trees.parse(source.text(), path, simpleName), source);
 			}
 			catch (LispReadException | JavaClass.Absent ex) {
 				LispReadException refusal = ex instanceof JavaClass.Absent absent
