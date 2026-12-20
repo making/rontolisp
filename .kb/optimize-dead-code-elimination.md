@@ -734,6 +734,13 @@ gzip grows only on hello-servlet-one-source, +396 B). Pins: `WasmExportCompilerT
 (`noWasiModeOmitsWasiImports`, passive data), `WasmDataPackTest`, `JavaZoneRulesTest`,
 `WasmTreeShakerCorpusTest`, `JavaSpecE2eTest`, `FetchSpecE2eTest#javaHttpServer` (profiles=spring).
 
+**A served component's data packed at `closed` (2026-12-21)** -- `packsData()`, raw / gzip -9, the
+first request in ms (wasmtime 51 serve, the same first heap): `spring-boot-webmvc` run where
+compiled 7,038,371 / 2,423,670 -> 5,191,288 / 2,494,473, 387 -> 359; `rest-controller` 3,216,789 /
+1,133,695 -> 2,482,571 / 1,163,347, 199 -> 127; `hello-mvcfn-spring` 1,296,238 / 485,525 -> 939,668
+/ 502,483, 75 -> 66; `hello-servlet` 298,794 / 117,007 -> 271,719 / 117,639, 3.7 -> 4.0. Decoding
+costs no more than the smaller module saves. The other levels' served components stay unpacked.
+
 **The Worker's data packed: the package time (2026-12-18)** -- spring-boot-webmvc `mvn package`
 took 654 s bare and 820 s packed (round 7, host load average 55-128); the logs place the delta in
 the worker wasm compile (component 05:47:31 / 05:58:43, worker 05:52:14 / 06:05:59: 4m43s ->

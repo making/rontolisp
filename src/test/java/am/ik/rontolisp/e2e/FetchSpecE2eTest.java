@@ -166,18 +166,37 @@ class FetchSpecE2eTest {
 	 */
 	private static final String CLOSED = "closed";
 
+	/**
+	 * The key of the component leg compiled {@code --optimize=closed}, one thread too.
+	 * Where a request names no deviation or skip of its own, the component's are its.
+	 */
+	private static final String COMPONENT_CLOSED = "component-closed";
+
 	/** Whether a leg is a reactor its host calls for each request. */
 	private static boolean reactorKind(String leg) {
 		return leg.equals(REACTOR) || leg.equals(CLOSED);
 	}
 
-	/** What a map by leg holds for a leg: the closed leg falls back to the reactor's. */
+	/** Whether a leg is a component its host starts as often as it likes. */
+	private static boolean componentKind(String leg) {
+		return leg.equals(Leg.COMPONENT.key()) || leg.equals(COMPONENT_CLOSED);
+	}
+
+	/** Whether a leg's program runs on one thread. */
+	private static boolean oneThread(String leg) {
+		return leg.equals(CLOSED) || leg.equals(COMPONENT_CLOSED);
+	}
+
+	/**
+	 * What a map by leg holds for a leg: a closed leg falls back to the leg of the same
+	 * output at the default level.
+	 */
 	private static <T> @Nullable T onLeg(@Nullable Map<String, T> byLeg, String leg) {
 		if (byLeg == null) {
 			return null;
 		}
 		T held = byLeg.get(leg);
-		return (held == null && leg.equals(CLOSED)) ? byLeg.get(REACTOR) : held;
+		return (held == null && oneThread(leg)) ? byLeg.get(leg.equals(CLOSED) ? REACTOR : Leg.COMPONENT.key()) : held;
 	}
 
 	/** Whether the reactor leg's {@code node} has JSPI (node 22 has not). */
@@ -493,9 +512,9 @@ class FetchSpecE2eTest {
 	 * with it. An example whose pom runs Spring Boot's {@code process-aot} gets Spring
 	 * Boot's AOT processing the same way, by its own. {@code masked} are patterns of one
 	 * group each, whose text a response's lines show as {@code ...}: what changes from
-	 * one answer to the next (a time). {@code startupImage} compiles the closed leg with
+	 * one answer to the next (a time). {@code startupImage} compiles the closed legs with
 	 * the start-up run where it is compiled ({@code -Drontolisp.startup-image=true}), as
-	 * the example's Worker is, in a process of its own. {@code compileSeconds} and
+	 * the example's Worker is, each in a process of its own. {@code compileSeconds} and
 	 * {@code startSeconds} are how long a leg's compile and its start until it listens
 	 * may take, where a program needs more than the corpus's 300 and 120.
 	 */
@@ -1345,6 +1364,7 @@ class FetchSpecE2eTest {
 		}
 		legs.add(REACTOR);
 		legs.add(CLOSED);
+		legs.add(COMPONENT_CLOSED);
 		List<Served> served = new ArrayList<>();
 		for (Served corpus : spec.programs()) {
 			List<Served> mains = new ArrayList<>(List.of(corpus.alone()));
@@ -1444,7 +1464,7 @@ class FetchSpecE2eTest {
 		// reactor's host never ends either
 		String deviated = onLeg(program.logDeviates(), leg);
 		String log = (deviated != null) ? deviated : program.log();
-		if (!leg.equals(Leg.COMPONENT.key()) && log != null) {
+		if (!componentKind(leg) && log != null) {
 			tests.add(dynamicTest("the-lines-it-logged",
 					() -> assertThat(answers.log()).as("the log of %s on %s", program.name(), leg)
 						.isEqualTo(lines(log))));
@@ -1455,7 +1475,7 @@ class FetchSpecE2eTest {
 					() -> assertThat(answers.errors()).as("the standard error of %s's host", program.name())
 						.containsAll(program.reactorReports())));
 		}
-		if (!leg.equals(Leg.COMPONENT.key()) && !reactorKind(leg) && program.ends()) {
+		if (!componentKind(leg) && !reactorKind(leg) && program.ends()) {
 			tests.add(dynamicTest("it-ends-once-its-server-stopped",
 					() -> assertThat(answers.exit()).as("the status %s ended with on %s", program.name(), leg)
 						.isEqualTo(0)));
@@ -1513,7 +1533,7 @@ class FetchSpecE2eTest {
 		// by the program's name: two examples' mains are com/example/Application.java,
 		// and the files of one would be compiled with the other's
 		Path dir = Files.createDirectories(workDir.resolve(program.name() + "-served-" + leg));
-		boolean component = leg.equals(Leg.COMPONENT.key());
+		boolean component = componentKind(leg);
 		boolean reactor = reactorKind(leg);
 		boolean nativeLeg = leg.equals(Leg.NATIVE.key());
 		// what a profile brings is compiled by a JVM of its own, legs at once, and so is
@@ -1653,7 +1673,7 @@ class FetchSpecE2eTest {
 						+ "sluice-wicket-runtime-wasi provides and wasmtime serve does not");
 			}
 			Path served = dir.resolve(stem + ".wasm");
-			compile(source, served, apart, with(options, "--component"));
+			compile(source, served, apart, with(options, componentFlags(leg)));
 			command = List.of(WICKET, "--listen", "127.0.0.1:0", "--keyvalue-file",
 					dir.resolve("keyvalue.db").toString(), "--wasm", "served.local=" + served + "?wasi=keyvalue");
 		}
@@ -1662,7 +1682,7 @@ class FetchSpecE2eTest {
 				throw new Skipped("no usable wasmtime on PATH");
 			}
 			Path served = dir.resolve(stem + ".wasm");
-			compile(source, served, apart, with(options, "--component"));
+			compile(source, served, apart, with(options, componentFlags(leg)));
 			command = new ArrayList<>(List.of("wasmtime", "serve", "--addr", "127.0.0.1:0"));
 			if (Boolean.TRUE.equals(program.tcp())) {
 				// what a served component's sockets need of their host
@@ -1723,6 +1743,10 @@ class FetchSpecE2eTest {
 		finally {
 			process.destroyForcibly().waitFor();
 		}
+	}
+
+	private static String[] componentFlags(String leg) {
+		return oneThread(leg) ? new String[] { "--component", "--optimize=closed" } : new String[] { "--component" };
 	}
 
 	// The flags of a compile, then the options of a served program's libraries.
@@ -2087,7 +2111,7 @@ class FetchSpecE2eTest {
 		static final Compile IN_PROCESS = new Compile(false, 300, List.of());
 
 		static Compile of(Served program, String leg) {
-			List<String> properties = (leg.equals(CLOSED) && Boolean.TRUE.equals(program.startupImage()))
+			List<String> properties = (oneThread(leg) && Boolean.TRUE.equals(program.startupImage()))
 					? List.of("-Drontolisp.startup-image=true") : List.of();
 			return new Compile(program.profile() != null || !properties.isEmpty(), program.compileLimit(), properties);
 		}

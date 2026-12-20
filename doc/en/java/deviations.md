@@ -1037,9 +1037,8 @@ thread a turn. Four kinds of program show it.
 
 **Under `--optimize=closed` no thread leaves a function in its middle.** A thread the
 program starts runs, to its end, where the thread running waits -- in `join`, `wait`,
-`sleep`, a lock, `yield` -- or ends, the one started first first; a request of a
-`--no-wasi` module runs on the host's call with the threads it starts until its response
-has ended
+`sleep`, a lock, `yield` -- or ends, the one started first first; a request runs on the
+host's call with the threads it starts until its response has ended
 ([No Thread Switch Inside a Function](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)).
 Every such execution is one the language allows. A pool's thread with nothing to do -- a
 worker with no task, a scheduled pool's or a `Timer`'s thread with nothing due -- is not
@@ -1052,7 +1051,8 @@ threads handing work back and forth, a task waiting for what the thread that han
 over does next. At the end of `main` a pool's thread that is no daemon keeps the program
 until its keep-alive time is up; one with none, of a pool never shut down, ends it so,
 where a JDK waits for ever. A loop that only another thread ends, and that neither waits
-nor yields, never ends.
+nor yields, never ends. `main` of a served component that waits after `start()` for what a
+request brings stops the instance so as it starts: let `main` return.
 
 **Under `--optimize=closed` a `--no-wasi` module's start-up has run where the program was
 compiled.** Its static initializers and `main` ran there, and the module begins from the
@@ -1060,7 +1060,10 @@ objects they left
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
 a time they read is the compilation's, where a JDK reads it as each process starts. A
 start-up that asks its host for anything else -- entropy, a file, a socket -- runs where
-the module starts, as under the other levels. `String.intern()` answers a string constant
+the module starts, as under the other levels. A component's has so run where it asks its
+host for nothing, the time included, or where the build asks for the run: then an
+environment variable, an argument and a file it asked for are not there, whatever the host
+has. `String.intern()` answers a string constant
 only where code the module can still run uses it or an object the start-up left holds it:
 a string made of the text of any other interns to itself, as in a native image, where a
 JDK answers the constant.
@@ -1251,6 +1254,18 @@ every request from being answered.
   a request reaches is the host's choice: wasmtime 51 hands a request to an instance whose
   requests all wait, and may start another when several arrive at once. A request waiting
   for what never comes waits as long as the host lets it.
+
+**Under `--optimize=closed` a component's instance runs one request at a time.** A handler
+that waits holds its instance: a request the host hands it meanwhile is answered after, and
+`/held` above is not answered -- no thread is left to end its wait, so the instance ends
+with a message on the standard error, that request gets the host's `500` or a cut
+connection, and the host starts another. So is one that waits for another thread with a
+limit past thirty seconds from where the request began to run, or that waits again after
+them. An exchange answered later, after its handler returned -- by a task of a pool, at a
+task's time, by another request -- holds nothing meanwhile. A program that reaches
+`java.net.http.HttpClient` or a socket is
+compiled with its threads' turns, as at `size`
+([No Thread Switch Inside a Function](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)).
 
 **A `--no-wasi` reactor is called for one request at a time, and no time passes within a
 call, unless the build says `--host-timer`.** Its clock is the one its host sets before

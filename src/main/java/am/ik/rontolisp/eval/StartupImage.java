@@ -60,7 +60,7 @@ import org.jspecify.annotations.Nullable;
  * A lowered Java program's start-up -- its top-level forms, its static initialization and
  * {@code main} -- run where the program is compiled, and the program handed on as the
  * definitions plus the heap that start-up left: what a {@code --no-wasi} module at
- * {@code --optimize=closed} starts from instead of running it again
+ * {@code --optimize=closed}, or a component, starts from instead of running it again
  * ({@code .kb/startup-image.md}).
  *
  * <p>
@@ -72,6 +72,13 @@ import org.jspecify.annotations.Nullable;
  * handed on as it came (the reason in {@link Outcome#declined}). So does a heap holding a
  * value this class cannot make again. What the start-up wrote is written again as the
  * module starts, in order.
+ *
+ * <p>
+ * A component has a host that answers: variables of its environment, files, the time its
+ * instance starts at. A start-up that asks for one of them stops there as it does for
+ * entropy, unless the build asks for the run ({@link #ASKED}): it then starts under a
+ * host granting nothing, at the build's time, and what it made of those answers stays in
+ * the module whatever the host it runs under grants.
  *
  * <p>
  * The heap becomes {@code startup-image.lisp}'s decoder over a vector of bytes, a vector
@@ -112,6 +119,13 @@ public final class StartupImage {
 	 * an instance's first request) or the image was asked for as it is, without its fold.
 	 */
 	public static final boolean SIZED = FOLD && !"true".equals(System.getProperty("rontolisp.startup-image"));
+
+	/**
+	 * Whether a compile told nothing of its own was asked to run the start-up here, by
+	 * {@code -Drontolisp.startup-image=true}: what lets a component's start-up take the
+	 * answers of a host granting nothing.
+	 */
+	public static final boolean ASKED = "true".equals(System.getProperty("rontolisp.startup-image"));
 
 	/**
 	 * Whether the fold evaluates here a call of constants of the run time's readers of
@@ -300,7 +314,7 @@ public final class StartupImage {
 	 * @return the outcome
 	 */
 	public static Outcome apply(List<LispVal> program, Features features) {
-		return apply(program, features, (String) null);
+		return apply(program, features, (String) null, false);
 	}
 
 	/**
@@ -312,10 +326,14 @@ public final class StartupImage {
 	 * @param sourceDateEpoch the build's clock as {@code SOURCE_DATE_EPOCH} writes it, a
 	 * count of seconds since the epoch ({@link #buildClockMillis}), or {@code null} for
 	 * the variable of the environment, and the machine's clock where it is not set
+	 * @param asked whether the build asks for the run, so that a component's start-up
+	 * takes the answers of a host granting nothing; a {@code --no-wasi} module's has them
+	 * either way
 	 * @return the outcome
 	 */
-	public static Outcome apply(List<LispVal> program, Features features, @Nullable String sourceDateEpoch) {
-		return apply(program, features, RUN_BUDGET_STEPS, sourceDateEpoch);
+	public static Outcome apply(List<LispVal> program, Features features, @Nullable String sourceDateEpoch,
+			boolean asked) {
+		return apply(program, features, RUN_BUDGET_STEPS, sourceDateEpoch, asked);
 	}
 
 	/**
@@ -326,12 +344,12 @@ public final class StartupImage {
 	 * @return the outcome
 	 */
 	static Outcome apply(List<LispVal> program, Features features, long budgetSteps) {
-		return apply(program, features, budgetSteps, null);
+		return apply(program, features, budgetSteps, null, false);
 	}
 
 	private static Outcome apply(List<LispVal> program, Features features, long budgetSteps,
-			@Nullable String sourceDateEpoch) {
-		Outcome outcome = attempt(program, features, budgetSteps, sourceDateEpoch);
+			@Nullable String sourceDateEpoch, boolean asked) {
+		Outcome outcome = attempt(program, features, budgetSteps, sourceDateEpoch, asked);
 		if (outcome.declined() != null) {
 			said(() -> "declined: " + outcome.declined());
 		}
@@ -350,7 +368,7 @@ public final class StartupImage {
 	}
 
 	private static Outcome attempt(List<LispVal> program, Features features, long budgetSteps,
-			@Nullable String sourceDateEpoch) {
+			@Nullable String sourceDateEpoch, boolean asked) {
 		int entry = -1;
 		for (int i = program.size() - 1; i >= 0; i--) {
 			if (isJavaEntry(program.get(i))) {
@@ -381,7 +399,8 @@ public final class StartupImage {
 				return new Outcome(program, "a top-level form defines inside it: " + head(form));
 			}
 		}
-		Run run = new Run(features, sourceDateEpoch != null ? sourceDateEpoch : System.getenv("SOURCE_DATE_EPOCH"));
+		Run run = new Run(features, sourceDateEpoch != null ? sourceDateEpoch : System.getenv("SOURCE_DATE_EPOCH"),
+				asked);
 		long started = System.nanoTime();
 		String stopped = run.evaluate(program, entry, budgetSteps);
 		if (stopped != null) {
@@ -543,11 +562,17 @@ public final class StartupImage {
 		/** Each form as the program holds it and as the interpreter ran it, by index. */
 		final Map<Integer, Pair> resolved = new HashMap<>();
 
+		/**
+		 * The functions asking the host that the run answers itself where the program has
+		 * a definition of its own, over an import: that definition is not evaluated.
+		 */
+		private final Set<String> answered = new HashSet<>();
+
 		Run(Features features) {
-			this(features, System.getenv("SOURCE_DATE_EPOCH"));
+			this(features, System.getenv("SOURCE_DATE_EPOCH"), false);
 		}
 
-		Run(Features features, @Nullable String sourceDateEpoch) {
+		Run(Features features, @Nullable String sourceDateEpoch, boolean asked) {
 			this.evaluator = new LispEvaluator(new PrintStream(recording(false), true, StandardCharsets.UTF_8),
 					InputStream.nullInputStream());
 			this.global = this.evaluator.globalEnvironment();
@@ -566,11 +591,32 @@ public final class StartupImage {
 				String name = PackageRegistry.qualify(LispNames.RONTOLISP_PKG, member);
 				this.global.defineFunction(name, new LispFunction(name, args -> args.get(0)));
 			}
+			boolean component = features.contains(Features.COMPONENT);
+			if (component) {
+				// a wait on the stack: no time passes where the program is compiled
+				stop(LispNames.WAIT_SET_SWAP_INTERNAL, "which waits for a time");
+			}
+			if (component && !asked) {
+				// A component's host has answers of its own, another where each instance
+				// starts: the run ends where the start-up asks for one. (The variables
+				// and the arguments are an import's: hosted.)
+				for (String name : List.of(LispNames.HOST_GETCWD, LispNames.FILE_STAT_INTERNAL,
+						LispNames.READ_LINK_INTERNAL, LispNames.NANO_TIME, LispNames.UNIX_NANO_TIME)) {
+					stop(name, "which the component's host answers");
+				}
+				remember();
+				return;
+			}
 			// A --no-wasi module has no environment and no arguments: environ_sizes_get
-			// and args_sizes_get report none.
+			// and args_sizes_get report none. Nor has a component under a host that
+			// grants none.
 			answer(LispNames.HOST_GETENV, LispNil.INSTANCE);
 			answer(LispNames.HOST_ENVIRON, LispNil.INSTANCE);
 			answer(LispNames.HOST_ARGV, LispNil.INSTANCE);
+			if (component) {
+				this.answered.addAll(List.of(LispNames.HOST_GETENV, LispNames.HOST_ENVIRON, LispNames.HOST_ARGV));
+				opensNothing();
+			}
 			// Nor a file system: no working directory, and nothing is there where a path
 			// is asked for, whatever the machine compiling has there -- the module's own
 			// bodies (WasmLispCompiler: nil, and the fixnum of nothing there).
@@ -585,8 +631,17 @@ public final class StartupImage {
 			// or the time SOURCE_DATE_EPOCH names, which makes two builds one module.
 			LispInteger now = new LispInteger(
 					buildClockMillis(sourceDateEpoch, System.currentTimeMillis()) * 1_000_000L);
-			answer(LispNames.NANO_TIME, now);
+			// A component's %nano-time counts from a moment of its host's own choosing
+			// (wasi:clocks' monotonic clock: a u64 from an unspecified start), so the
+			// reading a start-up keeps is the earliest there is: a later one is later on
+			// every host.
+			answer(LispNames.NANO_TIME, component ? new LispInteger(1) : now);
 			answer(LispNames.UNIX_NANO_TIME, now);
+			remember();
+		}
+
+		/** Keeps what the interpreter holds of its own, before the program runs. */
+		private void remember() {
 			for (String name : this.global.boundNames()) {
 				LispVal value = this.global.lookupOrNull(name);
 				if (value != null) {
@@ -626,6 +681,27 @@ public final class StartupImage {
 			if (this.global.lookupFunctionOrNull(name) != null) {
 				this.global.defineFunction(name, new LispFunction(name, args -> value));
 			}
+		}
+
+		/**
+		 * A file opened where a host grants no directory: nil where the program asks for
+		 * nil of a file that is not there -- {@code localtime.lisp} reading the host's
+		 * zone --, and the end of the run as before where it does not.
+		 */
+		private void opensNothing() {
+			LispVal stopping = this.global.lookupFunctionOrNull("OPEN");
+			if (stopping == null) {
+				return;
+			}
+			this.global.defineFunction("OPEN", new LispFunction("OPEN", args -> {
+				for (int i = 1; i + 1 < args.size(); i += 2) {
+					if (args.get(i) instanceof LispSymbol key && ":IF-DOES-NOT-EXIST".equals(key.name())
+							&& args.get(i + 1) instanceof LispNil) {
+						return LispNil.INSTANCE;
+					}
+				}
+				return this.evaluator.applyGlobal(stopping, args);
+			}));
 		}
 
 		/**
@@ -771,6 +847,12 @@ public final class StartupImage {
 				LispVal form = program.get(i);
 				if (LispNames.COMPONENT_IMPORT.equals(member(form))) {
 					// the interface is the host's: nothing of it is made here
+					continue;
+				}
+				if (LispNames.DEFUN.equals(member(form)) && form instanceof LispCons definition
+						&& definition.cdr() instanceof LispCons named && named.car() instanceof LispSymbol name
+						&& this.answered.contains(name.name())) {
+					// the program's way to ask its host, which the run answers
 					continue;
 				}
 				List<LispVal> lowered = LispMacroExpander.lowerLoadContextMarkers(List.of(form));

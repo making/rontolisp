@@ -406,6 +406,15 @@ that AWAITS is suspended instead, and the host enters the instance for other req
 Keeping a task until its set is empty was not made: a losing `%future-race` timer would hold every
 such task for its whole deadline.
 
+## `%wait-set-swap`
+Internal, asyncMode only: `(rontolisp::%wait-set-swap set)` makes SET (a fixnum, 0 for none yet) the
+waitable-set a wait on the stack uses, and answers the one it was. `_sched_loop` -- what
+`%future-force` and a served `sleep` block in -- joins and waits on the current task's set. **Trap**:
+in a callback task that set also holds the task's standing reads (its doorbell, the body's stream),
+and an event the loop takes is settled there without the read being made again, so the task's next
+wake-up is lost. A wait on the stack of such a task swaps to a set of its own and back
+(`%java-sleep-until`, one thread of a component); 0 makes one at its first wait.
+
 ## `%future-settled-p`
 Internal; whether a future has settled without waiting (`t` for a non-future). JVM
 `_future_settled` is emitted only for a program naming it. It drives nothing: on a component a

@@ -159,6 +159,22 @@ spread. Before the fusion
 substituted ironclad's arithmetic again it was 419 collections a derivation, which is what doubled the
 handler's login against the command's ([asdf.md](asdf.md), cl-postgres, "What a SCRAM login costs").
 
+**At `--optimize=closed` a served component's size follows its code** (2026-12-21,
+`GC_HEAP_PREGROW_CLOSED_SERVE_CODE_FACTOR` 2, 1 to 64 MiB, a power of two): a framework starts in
+its instance's first request. The constant patched in one module (wasmtime 51.0.0, medians of 5 to
+15, first request in ms):
+
+| module | 1 MiB | 2 | 4 | 8 | 16 | 32 | 64 | chosen |
+|---|---|---|---|---|---|---|---|---|
+| `hello-servlet` | 4.0 | 4.5 | 6.2 | | 14.7 | | 50 | 2 |
+| `hello-mvcfn-spring`, its start-up run where compiled | 65.9 | 60.9 | 54.5 | 52.7 | | | | 4 |
+| `rest-controller` | 127 | | | 106 | 109 | 122 | | 16 |
+| `spring-boot-webmvc` | 12,700 | | 8,400 | | 8,900 | 5,850 | 5,540 | 32-64 |
+| the same, run where compiled | 449 | | | | 359 | 336 | 307 | 32-64 |
+
+**The other levels keep 1 MiB, and a large Java program pays for it**: Boot's default component
+answers its first request in 14.9 s, in 5.9 s under `-O gc-heap-initial-size=64MiB`.
+
 ## Why a Proxy-Wasm filter has none
 A module exporting `proxy_abi_version_*` allocates nothing here
 (`WasmExportCompiler.isProxyWasmAbiVersion`). It follows from the export, not an option: that

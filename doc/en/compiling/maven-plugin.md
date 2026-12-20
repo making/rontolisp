@@ -489,7 +489,7 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `emitJsGlue` | `rontolisp.emitJsGlue` | `false` | `--emit-js-glue`: the host glue beside the output |
 | `emitWorkerEntry` | `rontolisp.emitWorkerEntry` | `false` | [`--emit-worker-entry`](../guides/wasm-host-boundary.md#generating-the-host-glue---emit-js-glue): the Cloudflare Worker's `index.js` beside the glue, written only where none is there; implies `emitJsGlue` |
 | `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](wasm.md#optimize-tree-shaking): `default`, `size`, `closed` or `off` |
-| `startupImage` | `rontolisp.startupImage` | the smaller module of the two | [`-Drontolisp.startup-image`](wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed) for this execution, a `noWasi` module at `closed`: `true` keeps the start-up run where the program is compiled whatever the module's size and compiles once, `false` leaves it to the module |
+| `startupImage` | `rontolisp.startupImage` | the smaller module of the two | [`-Drontolisp.startup-image`](wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed) for this execution, a `noWasi` module or a `component` at `closed`: `true` keeps the start-up run where the program is compiled whatever the module's size and compiles once, a component's as under a host that grants no environment and no file, `false` leaves it to the module |
 | `simd` | `rontolisp.simd` | `false` | [`--simd`](wasm.md#simd-acceleration---simd): v128 kernels |
 | `reportLocations` | `rontolisp.reportLocations` | | [`--report-locations`](wasm.md#uncaught-condition-locations---report-locations) |
 | `native` | `rontolisp.native` | `false` | [`--native`](native.md): a native executable |

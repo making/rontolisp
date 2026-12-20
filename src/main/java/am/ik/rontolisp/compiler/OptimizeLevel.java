@@ -38,7 +38,7 @@ import org.jspecify.annotations.Nullable;
  * fused tree twice, and unboxed dual-representation locals
  * ({@code .kb/wasm-unboxed-locals.md}).</li>
  * <li>{@link #CLOSED} additionally pays with what the program may do: its passes assume
- * what a Worker program is, so a program the assumption does not hold for fails by name
+ * what a served program is, so a program the assumption does not hold for fails by name
  * where it runs, never answering differently. Today the assumption is one thread
  * ({@link #assumesOneThread()}).</li>
  * </ul>
@@ -77,8 +77,9 @@ public enum OptimizeLevel {
 	 * {@code --optimize=closed}: {@link #SIZE} plus the assumptions of a closed program,
 	 * which a program that does not hold to them pays for with a failure by name where it
 	 * runs: one thread ({@link #assumesOneThread()}). Only a Java program on a wasm-GC
-	 * module that is a Preview 1 command or a {@code --no-wasi} reactor has anything to
-	 * assume; everywhere else the output is {@link #SIZE}'s.
+	 * module that is a Preview 1 command, a {@code --no-wasi} reactor or a component has
+	 * anything to assume; everywhere else the output is {@link #SIZE}'s, but that a
+	 * served component packs its data and sizes its first heap by its code.
 	 */
 	CLOSED("closed");
 

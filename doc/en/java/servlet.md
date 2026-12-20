@@ -292,6 +292,9 @@ calls a `ReadListener` and a `WriteListener`.
 - **Under `wasmtime serve`** another request can complete a waiting request's
   `AsyncContext` only when the host hands both to one instance, whose memory holds it.
   Requests that come at once may go to several instances (as with [sessions](#sessions)).
+  At `--optimize=closed` a request completed by its own thread or task, a dispatch or its
+  timeout is answered; one left to another request ends its instance, and so does one
+  whose task sleeps ([The HTTP server](deviations.md#the-http-server)).
 - **In a `--no-wasi` module** (a Cloudflare Worker) a request is answered within its host's
   call, the threads it starts included: one completed by a task, by a pool's thread
   (`CompletableFuture`'s `...Async` methods, Spring's `ServerResponse.async`) or by a

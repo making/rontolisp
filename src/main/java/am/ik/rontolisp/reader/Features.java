@@ -195,12 +195,13 @@ public final class Features {
 
 	/**
 	 * The feature naming a wasm-GC module compiled under {@code --optimize=closed} that
-	 * runs a program on one thread ({@link #with}): a Preview 1 command module or a
+	 * runs a program on one thread ({@link #with}): a Preview 1 command module, a
 	 * {@code --no-wasi} core module with neither {@code --host-timer} nor
-	 * {@code --host-sockets}. The Java front end lowers no function to be suspended
-	 * there, and its run time runs a thread started to its end where the thread running
-	 * waits or ends ({@code .kb/java-frontend.md}, "One thread"). It follows the flag,
-	 * which no target feature can.
+	 * {@code --host-sockets}, or a component of a WASI world whose program waits for no
+	 * reply and no socket. The Java front end lowers no function to be suspended there,
+	 * and its run time runs a thread started to its end where the thread running waits or
+	 * ends ({@code .kb/java-frontend.md}, "One thread"). It follows the flag, which no
+	 * target feature can.
 	 */
 	public static final String ONE_THREAD = "rontolisp-one-thread";
 

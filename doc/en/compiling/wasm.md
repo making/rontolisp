@@ -431,14 +431,14 @@ assumption does not hold for stops with a message where it runs; it never answer
 differently.
 
 The assumption changes a Java program that starts threads or serves requests, compiled to
-a Preview 1 module or a `--no-wasi` one. Under the other levels the threads of such a
-program take turns on the module's one stack, so every function a thread can wait in is
-compiled twice, the second time as a body that can be suspended in its middle and resumed
-([Threads](../java/deviations.md#threads)). Under `closed` no function is suspended: a
-thread the program starts runs, to its end, where the thread running waits -- in `join`,
-`wait`, `sleep`, a lock, `yield` -- or ends, the one started first first, and no function
-is compiled twice. A request of a `--no-wasi` module runs on the host's call, with the
-threads it starts, until its response has ended. A pool's thread with nothing to do --
+a Preview 1 module, a `--component` or a `--no-wasi` module. Under the other levels the
+threads of such a program take turns on the module's one stack, so every function a thread
+can wait in is compiled twice, the second time as a body that can be suspended in its
+middle and resumed ([Threads](../java/deviations.md#threads)). Under `closed` no function
+is suspended: a thread the program starts runs, to its end, where the thread running waits
+-- in `join`, `wait`, `sleep`, a lock, `yield` -- or ends, the one started first first, and
+no function is compiled twice. A request runs on the host's call, with the threads it
+starts, until its response has ended. A pool's thread with nothing to do --
 an `ExecutorService`'s worker, the one `CompletableFuture`'s `...Async` methods and
 `HttpClient.sendAsync` run on, a scheduled pool's or a `Timer`'s thread -- does not wait
 where it is: its run ends, the thread does not, and it runs again, as the same thread,
@@ -452,23 +452,45 @@ that handed it over does next.
 | `hello-mvcfn` | 5,118,998 B (gzip -9 1,716,835) | 926,861 B (502,749), **-81.9%** |
 | `mvcfn` | 5,293,098 B (1,766,847) | 1,850,491 B (917,360), **-65.0%** |
 
-Where the host has events of its own to hand among the threads -- `--component`,
-`--native`, `--host-timer`, `--host-sockets` -- the threads keep their turns, and
-`closed` emits what `size` does; so it does for a program that starts no thread and
-serves nothing, and on the JVM and `--no-gc`. One thing differs on a `--no-wasi` core
-module: at `closed` it does not allocate the array that grows the engine's heap when the
-instance starts. wasmtime's collector wants that room; a JavaScript engine, which runs such
-a module, only pays for zeroing it (`hello-mvcfn`'s Worker under node 24: its first request
-in 270-318 ms, 335-383 with the array).
+**A served component's instance takes one request at a time under `closed`.** A request
+that arrives while another's threads run or wait is answered after them: a handler that
+sleeps a second holds back, for that second, the requests its host hands the same instance.
+Under `wasmtime serve --max-instance-concurrent-reuse-count 1` no two requests in hand share
+an instance: the host starts one more for each. Nothing waits for ever for a request the
+instance cannot take:
+
+- A program that reaches `java.net.http.HttpClient` or a socket keeps its threads' turns,
+  as at `size`, and the compiler says so: what answers it may be a request to the same
+  instance.
+- A thread that waits where no thread of the instance is left to end the wait stops the
+  instance with a message, and the host starts another. So does a wait for another thread
+  whose limit lies past thirty seconds from where the request began to run, and any wait
+  begun after them; a `Thread.sleep` begun before sleeps its time.
+
+A served component of any language packs its data at `closed` as every other module does,
+and grows the engine's heap by the size of its code as its instance starts (1 to 64 MiB;
+1 MiB at the other levels).
+[A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application) under
+`wasmtime serve` is 5,569,096 B (gzip -9 2,524,379) against 16,484,768 B (4,369,346) at
+`size`, and answers its first request in 5.7-5.8 s against 14.4-14.8.
+
+Where the host has events of its own to hand among the threads -- `--native`,
+`--host-timer`, `--host-sockets` -- the threads keep their turns, and `closed` emits what
+`size` does; so it does for a program that starts no thread and serves nothing, and on the
+JVM and `--no-gc`. One thing differs on a `--no-wasi` core module: at `closed` it does not
+allocate the array that grows the engine's heap when the instance starts. wasmtime's
+collector wants that room; a JavaScript engine, which runs such a module, only pays for
+zeroing it (`hello-mvcfn`'s Worker under node 24: its first request in 270-318 ms, 335-383
+with the array).
 
 ### The Start-Up Run Where the Program Is Compiled (`--optimize=closed`)
 
 At `closed` the compiler itself starts a Java program that starts threads or serves
-requests and is compiled to a `--no-wasi` core module: its static initializers and `main`
-run where the program is compiled, and the module begins from the objects they left -- a
-server's routes, a framework's context and its beans -- and writes what they wrote. What
-those objects decide for every run is compiled so: a branch no run takes and a method no
-run calls are not in the module. With the start-up left to the module, the two modules of
+requests and is compiled to a `--no-wasi` core module or to a component: its static
+initializers and `main` run where the program is compiled, and the module begins from the
+objects they left -- a server's routes, a framework's context and its beans -- and writes
+what they wrote. What those objects decide for every run is compiled so: a branch no run
+takes and a method no run calls are not in the module. With the start-up left to the module, the two modules of
 the table are 2,076,722 B (gzip -9 993,706) and 2,140,823 B (1,020,873); `hello-mvcfn`'s
 Worker spends 332 ms of CPU time on its first request under node 24 where that one spends
 459, and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 258,179 B
@@ -494,6 +516,29 @@ within 60 million function calls and loop steps -- about a minute's run, counted
 timed, so that a busy machine compiles the module an idle one does --, and one that leaves an
 object a module cannot begin with (an open stream).
 
+**A component's host does answer, so a component's start-up that asks is left to it, unless
+the build asks for the run.** One that reads an environment variable, its arguments, the
+clock or whether a file is there runs where the component starts, so the component reads its
+host as at every other level; `hello-servlet`'s asks for `PORT`, Spring Boot's for a dozen
+variables and files. `-Drontolisp.startup-image=true`, and the plugin's
+[`startupImage`](maven-plugin.md#wasm), run it here all the same, as under a host that grants
+nothing, and **what it is answered then stays in the component, whatever the host it runs
+under grants**:
+
+| What the start-up asks for | What it is answered, for good |
+| --- | --- |
+| an environment variable, the arguments | none is set, there are none |
+| whether a file or a directory is there, the working directory | it is not, there is none |
+| the host's time zone | UTC |
+| `System.currentTimeMillis()`, a date | the clock of the compilation, as below |
+| `System.nanoTime()` | 1: every later reading is later |
+| a file opened, entropy, a sleep, a socket, a WIT interface's function | nothing: the start-up is left to the component, with a warning saying what it asked for |
+
+So a setting a program reads as it starts -- Spring Boot's `SERVER_PORT` or
+`SPRING_APPLICATION_JSON`, a database's address -- is the build's and not the deployment's:
+it has to be in what is compiled (`application.properties`). What a request's handler reads,
+`System.getenv` included, is the running host's answer as ever.
+
 The objects a start-up left are bytes of the module too, so the compiler compiles such a
 program both ways, at once on two threads -- less time than one after the other, the memory
 of two --, and keeps the smaller module: a start-up that leaves many objects and decides
@@ -514,7 +559,9 @@ Worker under `@EnableWebMvc` is then 4,332,958 B (gzip -9 1,575,175) against 4,3
 (1,512,288), and answers its first request under node 24 in 279-345 ms where it takes
 602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
 Worker is 5,040,937 B (2,456,277) against 5,401,080 B (2,473,831), and spends 1,151 ms of
-CPU time on its first request against 5,289. The Maven plugin's `wasm` goal takes either setting
+CPU time on its first request against 5,289; its component is 5,191,294 B (2,494,491) against
+5,569,096 B (2,524,379), and answers its first request under `wasmtime serve` in 0.28-0.37 s
+against 5.7-5.8. The Maven plugin's `wasm` goal takes either setting
 for one execution, as its [`startupImage`](maven-plugin.md#wasm) parameter.
 
 ### Uncaught Condition Locations (`--report-locations`)

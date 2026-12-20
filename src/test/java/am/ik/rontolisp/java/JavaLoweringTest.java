@@ -2564,10 +2564,11 @@ class JavaLoweringTest {
 					&& form.contains(
 							"(IF (< (SETQ RONTOLISP::%JAVA-SLICE (- RONTOLISP::%JAVA-SLICE 1)) 0) (RETURN-FROM |%w")
 					&& form.contains(" 1) (RETURN-FROM |%fn| |%w") && !form.contains("(WHILE (PROGN (IF (< (SETQ"));
-		// the run time's thread functions come in four variants under the same names:
+		// the run time's thread functions come in five variants under the same names:
 		// the host's threads, a loop over the threads on one stack, under a component
-		// the host's events giving the threads their turns, and on one thread a thread
-		// started run to its end where the thread running waits
+		// the host's events giving the threads their turns, on one thread a thread
+		// started run to its end where the thread running waits, and the two together
+		// on one thread of a component, where no nap and no reply waited for is
 		java.util.function.Function<am.ik.rontolisp.reader.Features, List<String>> defined = target -> JavaLibrary
 			.forms(target)
 			.stream()
@@ -2589,6 +2590,11 @@ class JavaLoweringTest {
 			.doesNotContain("RONTOLISP::%JAVA-THREAD-PUMP");
 		assertThat(defined.apply(am.ik.rontolisp.reader.Features.WASM))
 			.doesNotContain("RONTOLISP::%JAVA-THREAD-RUN-ABOVE");
+		assertThat(defined.apply(am.ik.rontolisp.reader.Features.WASM
+			.with(List.of(am.ik.rontolisp.reader.Features.COMPONENT, am.ik.rontolisp.reader.Features.ONE_THREAD))))
+			.contains("RONTOLISP::%JAVA-THREAD-RUN-ABOVE", "RONTOLISP::%JAVA-THREAD-PUMP",
+					"RONTOLISP::%JAVA-THREAD-TIMED")
+			.doesNotContain("RONTOLISP::%JAVA-THREAD-NAP");
 		// a program that starts no thread and neither waits nor asks cannot tell a
 		// monitor
 		// held from one that is not: synchronized leaves the exception a null has, the

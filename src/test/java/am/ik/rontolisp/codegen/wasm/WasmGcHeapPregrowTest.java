@@ -184,12 +184,13 @@ class WasmGcHeapPregrowTest {
 	 */
 	@Test
 	void pregrowSizeIsClampedBetweenTheFloorAndTheCeiling() {
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, 0)).isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_BYTES);
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, 4L * 1024 * 1024))
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, false, 0))
+			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_BYTES);
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, false, 4L * 1024 * 1024))
 			.isEqualTo(4 * 1024 * 1024 * WasmLispCompiler.GC_HEAP_PREGROW_CODE_FACTOR);
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, 64L * 1024 * 1024))
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, false, 64L * 1024 * 1024))
 			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_MAX_BYTES);
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, 64L * 1024 * 1024))
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, false, 64L * 1024 * 1024))
 			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_SERVE_BYTES);
 	}
 
@@ -212,7 +213,7 @@ class WasmGcHeapPregrowTest {
 	void pregrowSizeIsAlwaysAPowerOfTwo() {
 		for (long codeBytes : new long[] { 0, 1, 1024, 700_000, 1_000_000, 2_500_000, 4_078_697, 4_194_304,
 				40_000_000 }) {
-			int size = WasmLispCompiler.gcHeapPregrowBytes(false, codeBytes);
+			int size = WasmLispCompiler.gcHeapPregrowBytes(false, false, codeBytes);
 			assertThat(Integer.bitCount(size))
 				.as("pre-grow size for %d bytes of code should be a power of two, was %d", codeBytes, size)
 				.isEqualTo(1);
@@ -223,9 +224,20 @@ class WasmGcHeapPregrowTest {
 		// would spend that margin. 4,078,697 bytes of code is what the ci-spec corpus
 		// emitted on the day the leg broke; x16 is 62.24 MiB, which must land on the
 		// 64 MiB ceiling rather than back down on 32 MiB.
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, 4_078_697))
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, false, 4_078_697))
 			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_MAX_BYTES);
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, 1_500_000)).isEqualTo(32 * 1024 * 1024);
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, false, 1_500_000)).isEqualTo(32 * 1024 * 1024);
+		// a served component pays the growth on each instance: a constant, and one that
+		// follows the program from there at --optimize=closed alone
+		for (long codeBytes : new long[] { 0, 250_000, 40_000_000 }) {
+			assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, false, codeBytes))
+				.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_SERVE_BYTES);
+		}
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, true, 250_000))
+			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_SERVE_BYTES);
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, true, 2_500_000)).isEqualTo(8 * 1024 * 1024);
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, true, 40_000_000))
+			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_MAX_BYTES);
 	}
 
 	/** {@code count} defuns whose bodies are large enough to add up to a real stack. */

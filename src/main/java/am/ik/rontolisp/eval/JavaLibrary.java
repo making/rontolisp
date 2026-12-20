@@ -95,6 +95,14 @@ public final class JavaLibrary {
 		 */
 		ONE_THREAD(Features.WASM.with(List.of(Features.ONE_THREAD))),
 
+		/**
+		 * A component of one thread: a thread runs to its end as on
+		 * {@link #ONE_THREAD}'s, and what waits with no thread on the stack -- a request
+		 * another answers, a task of a later time -- is the host's to wake, as on
+		 * {@link #COMPONENT}'s.
+		 */
+		COMPONENT_ONE_THREAD(Features.WASM.with(List.of(Features.COMPONENT, Features.ONE_THREAD))),
+
 		/** A reactor of one thread: its requests run on the host's call. */
 		REACTOR_ONE_THREAD(Features.WASM_REACTOR.with(List.of(Features.ONE_THREAD)));
 
@@ -113,7 +121,8 @@ public final class JavaLibrary {
 				return HOST;
 			}
 			if (target.contains(Features.ONE_THREAD)) {
-				return target.contains("rontolisp-reactor") ? REACTOR_ONE_THREAD : ONE_THREAD;
+				return target.contains("rontolisp-reactor") ? REACTOR_ONE_THREAD
+						: target.contains(Features.COMPONENT) ? COMPONENT_ONE_THREAD : ONE_THREAD;
 			}
 			if (target.contains(Features.HOST_TIMER)) {
 				return target.contains(Features.HOST_SOCKETS) ? HOST_TIMER_SOCKETS : HOST_TIMER;
@@ -335,6 +344,37 @@ public final class JavaLibrary {
 
 	private static boolean namesSleeping(LispVal form) {
 		return names(form, SLEEPING);
+	}
+
+	/**
+	 * What a lowered program waits for its host through where only the host's answer ends
+	 * the wait: a reply's exchange, a socket's connect, accept and read.
+	 */
+	private static final String EXCHANGE = "RONTOLISP::%JAVA-HTTP-EXCHANGE";
+
+	private static final Set<String> SOCKET_WAITS = Set.of("RONTOLISP::%JAVA-SOCKET-CONNECT",
+			"RONTOLISP::%JAVA-SOCKET-ACCEPT", "RONTOLISP::%JAVA-SOCKET-READ");
+
+	/**
+	 * What of a lowered program waits for an answer of its host's that nothing bounds:
+	 * its forms name a function such a wait is made through only when a call reaches it.
+	 * Under a component of one thread the instance would take no other request while the
+	 * answer is waited for, which may be what the answer waits for
+	 * ({@code .kb/java-frontend.md}, "One thread").
+	 * @param program the top-level forms, before the library is spliced
+	 * @return the class of the Java library the program waits through, or {@code null}
+	 * for none
+	 */
+	public static @Nullable String waitsForItsHost(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (names(form, Set.of(EXCHANGE))) {
+				return "java.net.http.HttpClient";
+			}
+			if (names(form, SOCKET_WAITS)) {
+				return "java.net.Socket";
+			}
+		}
+		return null;
 	}
 
 	/** What {@code Thread.start()} is lowered over, on every target. */
