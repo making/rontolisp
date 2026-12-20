@@ -157,6 +157,12 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   vector, which reads the text that code's literal holds. `spring-boot-webmvc`'s Worker:
   10,731 of 12,308 literal strings, 564,014 characters; 7,956,018 / 2,712,596 -> 7,809,362 /
   2,644,806 B.
+- **What a class object kept of a question is not in the image** (2026-12-21,
+  `forgetCaches`): before the fold, the `publicMethods` and `declaredMethods` slots of every
+  `java.lang.Class` structure the globals reach are emptied, so the module lists a class's
+  methods again where it first asks, and the fold reads that heap. Kept, they were 11,740 B of
+  the `spring-boot-webmvc` Worker (5,041,549 -> 5,053,289); emptied, 5,039,833 / 2,456,620.
+  Pinned by `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`Heap.LISTED`).
 - **The table `String.intern()` answers from holds what something else holds** (2026-12-16,
   `keepPooled`): a program comparing two strings by reference interns every constant where
   it starts ([java-frontend.md](java-frontend.md), "`==` of two strings is `eq`"), so

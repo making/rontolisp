@@ -10791,11 +10791,25 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   "A component"). Loading it, cached: 785, 465, 169, 158 ms; the host's compile with no cache 17.0,
   7.1, 1.4, 1.2 s (319, 134, 30, 28 CPU s). `rest-controller` 11,666,663 / 2,486,190 ->
   2,482,571 / 1,163,347; `hello-servlet` 555,220 / 150,925 -> 271,715 / 117,639.
-- **Three quarters of a Boot component's start are reflection** (guest profile, 1,793 samples, the
+- **Three quarters of a Boot component's start were reflection** (guest profile, 1,793 samples, the
   same code at every level): `EventListenerMethodProcessor` -> `ClassUtils.getMostSpecificMethod`
   -> `Class.publicTyped` / `publicListed` -> `Method.linedAll`, 45.7% of the start in
-  `%java-split-text`: the tables of members kept as lines are split again at each question. It is
-  why the start went from 4.5-5.1 s (2026-12-14) to 13 s.
+  `%java-split-text`: the tables of members kept as lines were split again at each question.
+  **Invariant (2026-12-21): a class object keeps the methods its first question listed**
+  (`Class.publicMethods` by `publicListed`, `declaredMethods` by `Class.declaredListed`, which a
+  library's class's lookup by a name (`Method.named`) and the public lists gathered over the
+  classes above read); every lookup hands out a copy (`Method.copied`): a JDK answers a new
+  `Method` each time, one made accessible leaves the next not (probe on JDK 25.0.5.1, pinned by
+  java-spec `a-class-is-a-value`'s "a lookup's own object"). A start-up image empties both
+  slots (startup-image.md, "The image"). Measured on `spring-boot-webmvc` (first request, CPU,
+  in turn, load 9-30): default 14.3 -> 7.5-9.4 s, closed 5.8-6.2 -> 2.2-2.3 s; later requests
+  at closed 3.6 -> 2.9 ms. **Trap, the default level's GC heap**: there the first request of
+  the same module is 5.5 s with `-O gc-heap-initial-size=1073741824` against 14.1 s without
+  (2.4 against 7.5 with the caches), and the later requests' mean 3.2 ms either way; without
+  it they took 24.7 ms, 59.7 with the caches (max 747): what a cache keeps alive makes
+  wasmtime 51's collections of a heap near full more frequent. The closed module does not
+  show it. Left: `%class-annotations%placed%2` (20%) and `ConcurrentHashMap.spread`'s
+  `%java-string-hash` (a string's hash is computed at each call, 22% at closed).
 - **Pinned by** `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the variant's
   names), `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg (`servlet`:
   `servlets-that-sleep-at-once`, the request another was to complete; `server`, `async-handlers`

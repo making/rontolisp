@@ -59,6 +59,12 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the function of no value answering an enum's constants, or null
     private final Object constants;
 
+    // publicListed's and declaredListed's answers, each made at its first call: what a
+    // lookup hands out is a copy of one of them, as a JDK hands out a new Method at each
+    private Object[] publicMethods;
+
+    private Object[] declaredMethods;
+
     Class(String name, String simpleName, String canonical, int kind, Class<?> superclass, Class<?>[] interfaces,
             Class<?> component, Object test, Object constants) {
         this.name = name;
@@ -404,7 +410,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         for (int index = 0; index < listed.length - 1; index++) {
             Method method = (Method) listed[index];
             if (method.getName().equals(name) && takes(method.getParameterTypes(), parameterTypes)) {
-                return method;
+                return Method.copied(method);
             }
         }
         if (listed[listed.length - 1] != null) {
@@ -427,7 +433,11 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
             throw new UnsupportedOperationException("getMethods() of " + name + ", under " + listed[listed.length - 1]
                     + ", is not supported by the experimental Java subset yet");
         }
-        return methods(listed, listed.length - 1);
+        Method[] copies = new Method[listed.length - 1];
+        for (int index = 0; index < copies.length; index++) {
+            copies[index] = Method.copied((Method) listed[index]);
+        }
+        return copies;
     }
 
     // the public methods and, last, the name of a class above that the library does not
@@ -436,9 +446,25 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // of the class above it, read off the object -- the walk is the library's, no question
     // of the program's that has the classes above answer their members
     private Object[] publicListed() {
-        Object[] listed = members0(this, 3);
+        Object[] listed = publicMethods;
         if (listed == null) {
-            listed = superclass == null ? new Object[1] : superclass.publicListed();
+            listed = members0(this, 3);
+            if (listed == null) {
+                listed = superclass == null ? new Object[1] : superclass.publicListed();
+            }
+            publicMethods = listed;
+        }
+        return listed;
+    }
+
+    // the methods a class declares, in full (members0's kind 0), made once: what a
+    // library's class's lookup by a name (the lowering's Method.named) and the public lists
+    // gathered over the classes above read
+    static Object[] declaredListed(Class<?> type) {
+        Object[] listed = type.declaredMethods;
+        if (listed == null) {
+            listed = members0(type, 0);
+            type.declaredMethods = listed;
         }
         return listed;
     }
