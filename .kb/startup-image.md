@@ -1903,7 +1903,9 @@ with its start-up in the module).
 Boot has 11 M joins left of the 200 M, where it had 21 M. The hello world's image 114,978 ->
 108,224 bytes (14,648 -> 13,578 objects), its code 1,229,667 -> 555,276 B, of which its two requests
 enter 239,951. 112 requests of every method and of malformed headers, paths and bodies, each in an
-instance of its own and all in one: each answer the module's before.
+instance of its own and all in one: each answer the module's before. Deployed so (2026-12-20,
+`mvn -Pspring package`, wrangler 4.176.0: 910.87 KiB, gzip 498.72 KiB), `/` 200 and `/nope` 404 from
+the public address; `rest-controller` and `spring-boot-webmvc` are the deployed ones' size.
 
 ## Measured (2026-12-10; raw / gzip -9, against the same tree with the start-up left to the module)
 
