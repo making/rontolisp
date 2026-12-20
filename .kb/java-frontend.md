@@ -10803,13 +10803,18 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   java-spec `a-class-is-a-value`'s "a lookup's own object"). A start-up image empties both
   slots (startup-image.md, "The image"). Measured on `spring-boot-webmvc` (first request, CPU,
   in turn, load 9-30): default 14.3 -> 7.5-9.4 s, closed 5.8-6.2 -> 2.2-2.3 s; later requests
-  at closed 3.6 -> 2.9 ms. **Trap, the default level's GC heap**: there the first request of
-  the same module is 5.5 s with `-O gc-heap-initial-size=1073741824` against 14.1 s without
-  (2.4 against 7.5 with the caches), and the later requests' mean 3.2 ms either way; without
-  it they took 24.7 ms, 59.7 with the caches (max 747): what a cache keeps alive makes
-  wasmtime 51's collections of a heap near full more frequent. The closed module does not
-  show it. Left: `%class-annotations%placed%2` (20%) and `ConcurrentHashMap.spread`'s
-  `%java-string-hash` (a string's hash is computed at each call, 22% at closed).
+  at closed 3.6 -> 2.9 ms. Sizes (raw / gzip -9): the Boot Worker 5,041,549 / 2,456,468 ->
+  5,039,833 / 2,456,620, rest-controller's 2,145,794 / 1,057,176 -> 2,145,963 / 1,057,281,
+  hello-mvcfn-spring's +29 / +90, the lite one's +41 / +10, hello-servlet's the same bytes;
+  `examples/java/reflection` +56 (`closed`) .. +261 (`size`); of the corpus's 729 builds the
+  595 of programs asking no such question the same bytes. **Trap, the default level's GC heap** (a served module grows it
+  from 1 MiB, [wasm-gc-heap-pregrow.md](wasm-gc-heap-pregrow.md)): with
+  `-O gc-heap-initial-size=1073741824` the first request is 5.5 s, 2.4 with the caches, and
+  the later ones 3.2-3.4 ms either way; without it the later ones took 24.7 ms on average,
+  59.7 with the caches (max 747, 60 requests): what a cache keeps alive makes the collections
+  of a heap near full more frequent. The closed module does not show it. Left at closed:
+  `%class-annotations%placed%2` (20%) and `ConcurrentHashMap.spread`'s `%java-string-hash`
+  (a string's hash computed at each call, 22%).
 - **Pinned by** `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the variant's
   names), `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg (`servlet`:
   `servlets-that-sleep-at-once`, the request another was to complete; `server`, `async-handlers`

@@ -410,7 +410,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         for (int index = 0; index < listed.length - 1; index++) {
             Method method = (Method) listed[index];
             if (method.getName().equals(name) && takes(method.getParameterTypes(), parameterTypes)) {
-                return Method.copied(method);
+                return copied0(method);
             }
         }
         if (listed[listed.length - 1] != null) {
@@ -435,7 +435,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         }
         Method[] copies = new Method[listed.length - 1];
         for (int index = 0; index < copies.length; index++) {
-            copies[index] = Method.copied((Method) listed[index]);
+            copies[index] = copied0((Method) listed[index]);
         }
         return copies;
     }
@@ -1073,6 +1073,9 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // above it the library does not have, else null); null for a class whose members are
     // not kept
     private static native Object[] members0(Class<?> type, int kind);
+
+    // a new object of a method this keeps, not accessible (Method.copied)
+    private static native Method copied0(Method method);
 
     // whether a call of the program looks a method up by its types, and a constructor: the
     // lookups by types of each are lowered where one does
