@@ -74,12 +74,15 @@ public final class WasmLocalOrder {
 		if (entries.size() != defTypeIdx.length) {
 			return module;
 		}
-		List<byte[]> rewritten = new ArrayList<>(entries.size());
+		int bodies = entries.size();
+		Object[] done = new Object[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(),
+				d -> done[d] = reorderEntry(entries.get(d), types, types.func(defTypeIdx[d]).params().size()));
+		List<byte[]> rewritten = new ArrayList<>(bodies);
 		boolean changed = false;
-		for (int d = 0; d < entries.size(); d++) {
-			byte[] entry = entries.get(d);
-			byte[] out = reorderEntry(entry, types, types.func(defTypeIdx[d]).params().size());
-			changed |= out != entry;
+		for (int d = 0; d < bodies; d++) {
+			byte[] out = (byte[]) done[d];
+			changed |= out != entries.get(d);
 			rewritten.add(out);
 		}
 		if (!changed) {

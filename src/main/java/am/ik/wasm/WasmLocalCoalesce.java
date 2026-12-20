@@ -97,9 +97,9 @@ public final class WasmLocalCoalesce {
 		if (entries.size() != defTypeIdx.length) {
 			return module;
 		}
-		List<byte[]> rewritten = new ArrayList<>(entries.size());
-		boolean changed = false;
-		for (int d = 0; d < entries.size(); d++) {
+		int bodies = entries.size();
+		Object[] done = new Object[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
 			byte[] out;
 			try {
@@ -109,7 +109,13 @@ public final class WasmLocalCoalesce {
 				// An opcode outside the model's subset: the body stays as it is.
 				out = entry;
 			}
-			changed |= out != entry;
+			done[d] = out;
+		});
+		List<byte[]> rewritten = new ArrayList<>(bodies);
+		boolean changed = false;
+		for (int d = 0; d < bodies; d++) {
+			byte[] out = (byte[]) done[d];
+			changed |= out != entries.get(d);
 			rewritten.add(out);
 		}
 		if (!changed) {

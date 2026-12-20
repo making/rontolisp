@@ -77,12 +77,18 @@ public final class WasmI31Constants {
 
 		// Every defined global's uses, read as WasmIndexOrder reads them: the bodies and
 		// the initializers of the globals.
+		int bodies = entries.size();
+		int importedGlobalCount = importedGlobals;
+		int definedGlobalCount = definedGlobals;
 		long[] existingUses = new long[definedGlobals];
-		for (byte[] entry : entries) {
-			for (Ref r : WasmSections.scanFinishedBody(entry)) {
-				if (r.kind() == RefKind.GLOBAL && r.index() >= importedGlobals
-						&& r.index() < importedGlobals + definedGlobals) {
-					existingUses[r.index() - importedGlobals]++;
+		Object[] scanned = new Object[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(),
+				d -> scanned[d] = WasmSections.scanFinishedBody(entries.get(d)));
+		for (int d = 0; d < bodies; d++) {
+			for (Ref r : refsOf(scanned[d])) {
+				if (r.kind() == RefKind.GLOBAL && r.index() >= importedGlobalCount
+						&& r.index() < importedGlobalCount + definedGlobalCount) {
+					existingUses[r.index() - importedGlobalCount]++;
 				}
 			}
 		}
@@ -96,12 +102,14 @@ public final class WasmI31Constants {
 		}
 
 		// The adjacent i32.const K; ref.i31 pairs of every body the code model reads.
-		List<@Nullable List<Site>> sites = new ArrayList<>(entries.size());
-		Map<Integer, Integer> counts = new HashMap<>();
-		for (byte[] entry : entries) {
-			sites.add(null);
+		// Each body is decoded and scanned on its own; the sites and the counts are
+		// gathered in ordinal order.
+		Object[] foundSites = new Object[bodies];
+		Object[] foundCounts = new Object[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
+			byte[] entry = entries.get(d);
 			if (!mayBox(entry)) {
-				continue;
+				return;
 			}
 			List<Instr> code;
 			try {
@@ -109,9 +117,10 @@ public final class WasmI31Constants {
 			}
 			catch (RuntimeException ex) {
 				// An opcode outside the model's subset: the body keeps its boxes.
-				continue;
+				return;
 			}
 			List<Site> found = new ArrayList<>();
+			Map<Integer, Integer> local = new HashMap<>();
 			for (int i = 1; i < code.size(); i++) {
 				Instr in = code.get(i);
 				Instr before = code.get(i - 1);
@@ -123,11 +132,21 @@ public final class WasmI31Constants {
 					}
 					int k = (int) before.a;
 					found.add(new Site(before.start, in.end, k));
-					counts.merge(k, 1, Integer::sum);
+					local.merge(k, 1, Integer::sum);
 				}
 			}
-			if (!found.isEmpty()) {
-				sites.set(sites.size() - 1, found);
+			foundSites[d] = found;
+			foundCounts[d] = local;
+		});
+		List<@Nullable List<Site>> sites = new ArrayList<>(bodies);
+		Map<Integer, Integer> counts = new HashMap<>();
+		for (int d = 0; d < bodies; d++) {
+			@Nullable List<Site> found = foundSites[d] instanceof List ? sitesOf(foundSites[d]) : null;
+			sites.add(found == null || found.isEmpty() ? null : found);
+			if (foundCounts[d] instanceof Map) {
+				for (Map.Entry<Integer, Integer> e : countsOf(foundCounts[d]).entrySet()) {
+					counts.merge(e.getKey(), e.getValue(), Integer::sum);
+				}
 			}
 		}
 		if (counts.isEmpty()) {
@@ -213,10 +232,13 @@ public final class WasmI31Constants {
 			WasmSections.writeRaw(payload, newGlobals.toByteArray());
 			newGlobalPayload = payload.toByteArray();
 		}
+		Object[] done = new Object[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(),
+				d -> done[d] = rewrite(entries.get(d), sites.get(d), globalOf));
 		ByteArrayOutputStream codes = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(codes, entries.size());
-		for (int d = 0; d < entries.size(); d++) {
-			byte[] rewritten = rewrite(entries.get(d), sites.get(d), globalOf);
+		WasmSections.writeU(codes, bodies);
+		for (int d = 0; d < bodies; d++) {
+			byte[] rewritten = (byte[]) done[d];
 			WasmSections.writeU(codes, rewritten.length);
 			WasmSections.writeRaw(codes, rewritten);
 		}
@@ -241,6 +263,21 @@ public final class WasmI31Constants {
 			rebuilt.add(new Section(SEC_GLOBAL, newGlobalPayload));
 		}
 		return WasmSections.assemble(rebuilt);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Ref> refsOf(Object scanned) {
+		return (List<Ref>) scanned;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Site> sitesOf(Object found) {
+		return (List<Site>) found;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<Integer, Integer> countsOf(Object found) {
+		return (Map<Integer, Integer>) found;
 	}
 
 	/**

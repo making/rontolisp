@@ -115,25 +115,35 @@ public final class WasmUnusedParams {
 				pinned[start] = true;
 			}
 		}
-		Body @Nullable [] bodies = new Body[entries.size()];
-		// unread[f]: the parameters of defined function f its body never names, as bits.
-		long[] unread = new long[total];
-		for (int d = 0; d < entries.size(); d++) {
-			int f = imported + d;
-			int params = types.func(defTypeIdx[d]).params().size();
+		int bodies0 = entries.size();
+		Object[] decoded = new Object[bodies0];
+		boolean[] badBody = new boolean[bodies0];
+		WasmParallel.forEach(bodies0, WasmParallel.threads(), d -> {
 			try {
-				bodies[d] = WasmCodeModel.decode(entries.get(d), types);
+				decoded[d] = WasmCodeModel.decode(entries.get(d), types);
 			}
 			catch (RuntimeException ex) {
 				// An opcode outside the model's subset: keep the function and every
 				// call it makes as they are.
+				badBody[d] = true;
+			}
+		});
+		Body @Nullable [] bodies = new Body[bodies0];
+		// unread[f]: the parameters of defined function f its body never names, as bits.
+		long[] unread = new long[total];
+		for (int d = 0; d < bodies0; d++) {
+			if (badBody[d]) {
 				continue;
 			}
+			Body body = (Body) decoded[d];
+			bodies[d] = body;
+			int f = imported + d;
+			int params = types.func(defTypeIdx[d]).params().size();
 			if (pinned[f] || params == 0 || params > Long.SIZE) {
 				continue;
 			}
 			long mask = params == Long.SIZE ? -1L : (1L << params) - 1;
-			for (Instr in : bodies[d].code()) {
+			for (Instr in : body.code()) {
 				if ((in.op == 0x20 || in.op == 0x21 || in.op == 0x22) && in.a < params) {
 					mask &= ~(1L << in.a);
 				}
@@ -141,28 +151,47 @@ public final class WasmUnusedParams {
 			unread[f] = mask;
 		}
 		// The argument instructions each call site pushes for an unread parameter, and
-		// the parameters some call site passes in a way that cannot be deleted.
-		Map<Integer, List<int[]>> producers = new HashMap<>();
-		long[] kept = new long[total];
-		for (int d = 0; d < entries.size(); d++) {
+		// the parameters some call site passes in a way that cannot be deleted. Each
+		// body is traced on its own; the results are gathered in ordinal order.
+		Object[] traced = new Object[bodies0];
+		boolean[] failed = new boolean[bodies0];
+		WasmParallel.forEach(bodies0, WasmParallel.threads(), d -> {
 			Body body = bodies[d];
 			if (body == null) {
+				return;
+			}
+			List<int[]> found = new ArrayList<>();
+			// A kept parameter is {callee, param}; a producer is {d, producer, param,
+			// callee}.
+			if (!Operands.trace(body.code(), types, funcType, unread, types.func(defTypeIdx[d]).results().size(),
+					(callee, param, producer) -> {
+						if (producer == OPAQUE) {
+							found.add(new int[] { callee, param });
+						}
+						else {
+							found.add(new int[] { d, producer, param, callee });
+						}
+					})) {
+				failed[d] = true;
+			}
+			traced[d] = found;
+		});
+		Map<Integer, List<int[]>> producers = new HashMap<>();
+		long[] kept = new long[total];
+		for (int d = 0; d < bodies0; d++) {
+			if (bodies[d] == null || failed[d]) {
 				// A body outside the model's subset: what it calls keeps every parameter.
 				keepCallees(entries.get(d), kept, total);
 				continue;
 			}
-			int caller = d;
-			if (!Operands.trace(body.code(), types, funcType, unread, types.func(defTypeIdx[d]).results().size(),
-					(callee, param, producer) -> {
-						if (producer == OPAQUE) {
-							kept[callee] |= 1L << param;
-						}
-						else {
-							producers.computeIfAbsent(callee, k -> new ArrayList<>())
-								.add(new int[] { caller, producer, param });
-						}
-					})) {
-				keepCallees(entries.get(d), kept, total);
+			for (int[] item : foundOf(traced[d])) {
+				if (item.length == 2) {
+					kept[item[0]] |= 1L << item[1];
+				}
+				else {
+					producers.computeIfAbsent(item[3], k -> new ArrayList<>())
+						.add(new int[] { item[0], item[1], item[2] });
+				}
 			}
 		}
 		long[] dropped = new long[total];
@@ -213,14 +242,18 @@ public final class WasmUnusedParams {
 				}
 			}
 		}
-		ByteArrayOutputStream code = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(code, entries.size());
-		for (int d = 0; d < entries.size(); d++) {
+		Object[] trimmed = new Object[bodies0];
+		WasmParallel.forEach(bodies0, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
 			long gone = dropped[imported + d];
 			boolean[] skip = deleted.get(d);
-			byte[] out = gone == 0 && skip == null ? entry
+			trimmed[d] = gone == 0 && skip == null ? entry
 					: rewrite(entry, java.util.Objects.requireNonNull(bodies[d]), skip, gone);
+		});
+		ByteArrayOutputStream code = new UnsynchronizedByteArrayOutputStream();
+		WasmSections.writeU(code, bodies0);
+		for (int d = 0; d < bodies0; d++) {
+			byte[] out = (byte[]) trimmed[d];
 			WasmSections.writeU(code, out.length);
 			WasmSections.writeRaw(code, out);
 		}
@@ -240,6 +273,11 @@ public final class WasmUnusedParams {
 			});
 		}
 		return WasmSections.assemble(rebuilt);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<int[]> foundOf(Object found) {
+		return (List<int[]>) found;
 	}
 
 	// A code entry without the deleted instructions, its locals renumbered past the

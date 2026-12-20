@@ -1904,7 +1904,18 @@ budget's unit.
     26.0 s wall (`WasmOutliner` + `WasmI31Arguments` + `WasmIndexOrder` 6.4 -> 4.0,
     `WasmConstantParams` + `WasmCalleeParams` 6.5 -> 5.1), backend 81.3 -> 77.1 s, module
     the same bytes (`d7eb6b36be43be94`, 5,040,949 B, gzip -9 -n 2,456,291).
-
+  - **The shake's per-body rewrites on threads (kept 2026-12-20)**: the same split on the
+    body loops of `WasmPeephole` (both passes), `WasmDeadGlobalStores` (decode, `Fn`,
+    rewrite), `WasmUnusedParams` (decode, trace, rewrite), `WasmLocalSink`,
+    `WasmLocalCopies`, `WasmLocalCoalesce`, `WasmLocalOrder`, `WasmBracketedCalls` (site
+    scan), `WasmI31Constants` (reference scan, site scan, rewrite), `WasmLiteralTable`
+    (reference scan), `WasmCastMisses`, `WasmUntargetedBlocks`, `WasmNullTests`,
+    `WasmCheckedReads` and `WasmI31Arguments` (scans, rewrite); each writes its ordinal's
+    slot and the pass gathers in ordinal order. `WasmOutliner`'s window counts stay one
+    sequential table: a program's windows are tens of millions of keys and a table per
+    range holds them twice at the merge -- the ci-spec corpus (6 compiles at once,
+    `-Xmx6g`) ran out of heap with them and passes with the one table. **Trap**:
+    `@Nullable Counts[]` elements are @NonNull to NullAway; do not clear a slot to null.
 ### The fine walk first (kept 2026-12-20)
 
 **Invariant: the fold is walked first with five things kept apart that a program of a wide reach

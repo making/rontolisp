@@ -122,10 +122,43 @@ public final class WasmI31Arguments {
 		}
 		int[] calls = new int[total];
 		int[] boxed = new int[total];
-		List<@Nullable List<Site>> sites = new ArrayList<>(entries.size());
-		for (int d = 0; d < entries.size(); d++) {
+		// Each body is scanned and decoded on its own; the references, sites and counts
+		// are gathered in ordinal order.
+		int bodyCount = entries.size();
+		Object[] scannedRefs = new Object[bodyCount];
+		Object[] scannedSites = new Object[bodyCount];
+		WasmParallel.forEach(bodyCount, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
-			for (Ref r : WasmSections.scanFinishedBody(entry)) {
+			scannedRefs[d] = WasmSections.scanFinishedBody(entry);
+			if (imported + d == start || !mayBox(entry)) {
+				return;
+			}
+			List<Instr> code;
+			try {
+				code = WasmCodeModel.decode(entry, types).code();
+			}
+			catch (RuntimeException ex) {
+				// An opcode outside the model's subset: the body keeps its calls.
+				return;
+			}
+			List<Site> found = new ArrayList<>();
+			for (int i = 1; i < code.size(); i++) {
+				Instr in = code.get(i);
+				Instr before = code.get(i - 1);
+				if ((in.op == Instruction.CALL || in.op == Instruction.RETURN_CALL)
+						&& before.op == Instruction.GC_PREFIX && before.sub == Instruction.I31_REF_NEW
+						&& in.a >= imported && in.a < total) {
+					found.add(new Site(before.start, in.op, (int) in.a, in.end));
+				}
+			}
+			if (!found.isEmpty()) {
+				scannedSites[d] = found;
+			}
+		});
+		List<@Nullable List<Site>> sites = new ArrayList<>(bodyCount);
+		for (int d = 0; d < bodyCount; d++) {
+			byte[] entry = entries.get(d);
+			for (Ref r : refsOf(scannedRefs[d])) {
 				if (r.kind() == RefKind.FUNC && r.index() >= 0 && r.index() < total) {
 					int op = entry[r.start() - 1] & 0xff;
 					if (op == Instruction.CALL || op == Instruction.RETURN_CALL) {
@@ -136,32 +169,13 @@ public final class WasmI31Arguments {
 					}
 				}
 			}
-			sites.add(null);
-			if (imported + d == start || !mayBox(entry)) {
-				continue;
-			}
-			List<Instr> code;
-			try {
-				code = WasmCodeModel.decode(entry, types).code();
-			}
-			catch (RuntimeException ex) {
-				// An opcode outside the model's subset: the body keeps its calls.
-				continue;
-			}
-			List<Site> found = new ArrayList<>();
-			for (int i = 1; i < code.size(); i++) {
-				Instr in = code.get(i);
-				Instr before = code.get(i - 1);
-				if ((in.op == Instruction.CALL || in.op == Instruction.RETURN_CALL)
-						&& before.op == Instruction.GC_PREFIX && before.sub == Instruction.I31_REF_NEW
-						&& in.a >= imported && in.a < total) {
-					found.add(new Site(before.start, in.op, (int) in.a, in.end));
-					boxed[(int) in.a]++;
+			@Nullable List<Site> found = scannedSites[d] instanceof List ? sitesOf(scannedSites[d]) : null;
+			if (found != null) {
+				for (Site site : found) {
+					boxed[site.callee()]++;
 				}
 			}
-			if (!found.isEmpty()) {
-				sites.set(d, found);
-			}
+			sites.add(found);
 		}
 
 		// Each callee's change, the first that pays: its own type where every call boxes
@@ -241,11 +255,14 @@ public final class WasmI31Arguments {
 		for (int t : appendedTypeOf) {
 			WasmSections.writeU(functions, t);
 		}
+		Object[] rewrittenBodies = new Object[bodyCount];
+		int importedCount = imported;
+		WasmParallel.forEach(bodyCount, WasmParallel.threads(), d -> rewrittenBodies[d] = rewrite(entries.get(d),
+				sites.get(d), target, reboxed[importedCount + d], types, defTypes[d]));
 		ByteArrayOutputStream codes = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(codes, entries.size() + appended.size());
-		for (int d = 0; d < entries.size(); d++) {
-			int f = imported + d;
-			writeEntry(codes, rewrite(entries.get(d), sites.get(d), target, reboxed[f], types, defTypes[d]));
+		WasmSections.writeU(codes, bodyCount + appended.size());
+		for (int d = 0; d < bodyCount; d++) {
+			writeEntry(codes, (byte[]) rewrittenBodies[d]);
 		}
 		for (int a : appended) {
 			if (a >= 0) {
@@ -335,6 +352,16 @@ public final class WasmI31Arguments {
 
 	// A body with its boxed calls moved onto their targets and, where it takes the i32
 	// now, its parameter boxed where it is read.
+	@SuppressWarnings("unchecked")
+	private static List<Ref> refsOf(Object scanned) {
+		return (List<Ref>) scanned;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Site> sitesOf(Object scanned) {
+		return (List<Site>) scanned;
+	}
+
 	private static byte[] rewrite(byte[] entry, @Nullable List<Site> calls, int[] target, boolean reboxes,
 			TypeSection types, int type) {
 		int param = types.func(type).params().size() - 1;

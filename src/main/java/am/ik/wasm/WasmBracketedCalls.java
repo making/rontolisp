@@ -71,11 +71,11 @@ public final class WasmBracketedCalls {
 		}
 		List<Integer> importTypes = importedFunctionTypes(sections);
 		int imported = importTypes.size();
-		List<Site> sites = new ArrayList<>();
-		// The bytes every site of a key saves before the call that replaces it, and the
-		// count of its sites, in the order the keys first appear.
-		Map<Key, int[]> tally = new LinkedHashMap<>();
-		for (int d = 0; d < entries.size(); d++) {
+		// Each body's sites are found on their own; they are gathered in ordinal order.
+		int bodies = entries.size();
+		Object[] found = new Object[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
+			List<Site> own = new ArrayList<>();
 			List<Instr> code = WasmCodeModel.decode(entries.get(d), types).code();
 			for (int j = 0; j + 2 < code.size(); j++) {
 				Instr set = code.get(j);
@@ -90,11 +90,21 @@ public final class WasmBracketedCalls {
 				Instr last = code.get(j + (cleared ? 4 : 2));
 				Key key = new Key((int) call.a, (int) store.a, (int) set.a, cleared,
 						cleared ? (int) code.get(j + 3).a : 0);
-				sites.add(new Site(d, set.start, last.end, key));
-				int[] t = tally.computeIfAbsent(key, k -> new int[2]);
-				t[0] += last.end - set.start;
-				t[1]++;
+				own.add(new Site(d, set.start, last.end, key));
 				j += cleared ? 4 : 2;
+			}
+			found[d] = own;
+		});
+		List<Site> sites = new ArrayList<>();
+		// The bytes every site of a key saves before the call that replaces it, and the
+		// count of its sites, in the order the keys first appear.
+		Map<Key, int[]> tally = new LinkedHashMap<>();
+		for (int d = 0; d < bodies; d++) {
+			for (Site site : sitesOf(found[d])) {
+				sites.add(site);
+				int[] t = tally.computeIfAbsent(site.key(), k -> new int[2]);
+				t[0] += site.end() - site.start();
+				t[1]++;
 			}
 		}
 		// A call of a made function is coded with the largest index any could take.
@@ -169,6 +179,11 @@ public final class WasmBracketedCalls {
 			}
 		}
 		return WasmSections.assemble(rebuilt);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Site> sitesOf(Object found) {
+		return (List<Site>) found;
 	}
 
 	// The function a key stands for: no locals of its own, the stores around the call of

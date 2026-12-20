@@ -73,17 +73,20 @@ public final class WasmNullTests {
 			return module;
 		}
 		int imported = WasmSections.importedFunctionCount(module);
-		List<Site> sites = new ArrayList<>();
-		Map<Key, int[]> tally = new LinkedHashMap<>();
-		Map<Key, byte[]> bodies = new LinkedHashMap<>();
-		for (int d = 0; d < entries.size(); d++) {
+		// Each body is decoded and scanned on its own; the sites, tallies and wrappers
+		// are gathered in ordinal order.
+		int bodyCount = entries.size();
+		Object[] scanned = new Object[bodyCount];
+		WasmParallel.forEach(bodyCount, WasmParallel.threads(), d -> {
+			List<Scan> own = new ArrayList<>();
 			byte[] entry = entries.get(d);
 			WasmCodeModel.Body body;
 			try {
 				body = WasmCodeModel.decode(entry, types);
 			}
 			catch (RuntimeException ex) {
-				continue;
+				scanned[d] = own;
+				return;
 			}
 			List<ValType> params = types.func(defTypes[d]).params();
 			List<Instr> code = body.code();
@@ -107,15 +110,23 @@ public final class WasmNullTests {
 				ValType param = local < params.size() ? params.get(local) : body.locals().get(local - params.size());
 				Key key = new Key(hex(entry, code.get(i + 3).start, code.get(elseAt - 1).end),
 						hex(entry, bt.rawStart(), bt.rawEnd()), param, bt.results().get(0));
-				sites.add(new Site(d, test.start, code.get(endAt).end, key));
-				int[] t = tally.computeIfAbsent(key, k -> new int[2]);
-				t[0] += code.get(endAt).end - test.start;
-				t[1]++;
-				if (!bodies.containsKey(key)) {
-					bodies.put(key, wrapper(entry, code.get(i + 3).start, code.get(elseAt - 1).end, bt.rawStart(),
-							bt.rawEnd()));
-				}
+				own.add(new Scan(new Site(d, test.start, code.get(endAt).end, key), key,
+						code.get(endAt).end - test.start,
+						wrapper(entry, code.get(i + 3).start, code.get(elseAt - 1).end, bt.rawStart(), bt.rawEnd())));
 				i = endAt;
+			}
+			scanned[d] = own;
+		});
+		List<Site> sites = new ArrayList<>();
+		Map<Key, int[]> tally = new LinkedHashMap<>();
+		Map<Key, byte[]> bodies = new LinkedHashMap<>();
+		for (int d = 0; d < bodyCount; d++) {
+			for (Scan scan : scansOf(scanned[d])) {
+				sites.add(scan.site());
+				int[] t = tally.computeIfAbsent(scan.key(), k -> new int[2]);
+				t[0] += scan.saving();
+				t[1]++;
+				bodies.putIfAbsent(scan.key(), scan.wrapper());
 			}
 		}
 		int callBytes = 1 + sizeU(imported + entries.size() + tally.size());
@@ -212,6 +223,14 @@ public final class WasmNullTests {
 			}
 		}
 		return WasmSections.assemble(rebuilt);
+	}
+
+	private record Scan(Site site, Key key, int saving, byte[] wrapper) {
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Scan> scansOf(Object found) {
+		return (List<Scan>) found;
 	}
 
 	// Whether [from, to) is `call F`, or `ref.null` then `call F`.

@@ -44,9 +44,10 @@ public final class WasmCastMisses {
 		}
 		TypeSection types = WasmCodeModel.parseTypeSection(typeSec.payload());
 		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
-		List<byte[]> rewritten = new ArrayList<>(entries.size());
-		boolean changed = false;
-		for (byte[] entry : entries) {
+		int bodies = entries.size();
+		Object[] done = new Object[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
+			byte[] entry = entries.get(d);
 			byte[] out = entry;
 			try {
 				out = rewriteEntry(entry, WasmCodeModel.decode(entry, types).code());
@@ -54,7 +55,13 @@ public final class WasmCastMisses {
 			catch (RuntimeException ex) {
 				// A body outside the code model's subset stays as it is.
 			}
-			changed |= out != entry;
+			done[d] = out;
+		});
+		List<byte[]> rewritten = new ArrayList<>(bodies);
+		boolean changed = false;
+		for (int d = 0; d < bodies; d++) {
+			byte[] out = (byte[]) done[d];
+			changed |= out != entries.get(d);
 			rewritten.add(out);
 		}
 		if (!changed) {

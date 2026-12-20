@@ -131,13 +131,14 @@ public final class WasmLocalSink {
 			return module;
 		}
 		boolean @Nullable [] reachable = reachableOnly ? WasmTreeShaker.reachableBodies(sections, entries) : null;
-		List<byte[]> rewritten = new ArrayList<>(entries.size());
-		boolean changed = false;
-		for (int d = 0; d < entries.size(); d++) {
+		int bodies = entries.size();
+		Object[] done = new Object[bodies];
+		boolean[] changedHere = new boolean[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
 			if (reachable != null && !reachable[d]) {
-				rewritten.add(entry);
-				continue;
+				done[d] = entry;
+				return;
 			}
 			int params = types.func(defTypeIdx[d]).params().size();
 			byte[] out = entry;
@@ -152,8 +153,14 @@ public final class WasmLocalSink {
 				// taking the whole module out of the pass.
 				out = entry;
 			}
-			changed |= out != entry;
-			rewritten.add(out);
+			changedHere[d] = out != entry;
+			done[d] = out;
+		});
+		List<byte[]> rewritten = new ArrayList<>(bodies);
+		boolean changed = false;
+		for (int d = 0; d < bodies; d++) {
+			rewritten.add((byte[]) done[d]);
+			changed |= changedHere[d];
 		}
 		if (!changed) {
 			return module;

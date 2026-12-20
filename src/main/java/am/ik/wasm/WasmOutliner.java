@@ -273,27 +273,23 @@ public final class WasmOutliner {
 			callees[imported + d] = Arrays.copyOf(named, n);
 		}
 		int[] component = components(callees);
-		int rangeCount = WasmParallel.rangeCount(bodies, threads);
-		@Nullable Counts[] rangeCounts = new Counts[rangeCount];
-		WasmParallel.forRanges(bodies, threads, (slot, from, to) -> {
-			Counts own = new Counts();
-			for (int d = from; d < to; d++) {
-				Fn fn = fns[d];
-				if (fn != null) {
-					windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
-						long key = signed(g, start, end, hash, inputs, results);
-						if (key != 0) {
-							own.add(key);
-						}
-					});
-				}
-			}
-			rangeCounts[slot] = own;
-		});
+		// The counts are one table: a program's windows can be tens of millions of keys,
+		// and a table per range would hold them twice at the merge. The places are
+		// collected per range and merged in ordinal order, so their order and the map's
+		// are the same whatever the ranges were.
 		Counts counts = new Counts();
-		for (int r = 0; r < rangeCount; r++) {
-			counts.addAll(Objects.requireNonNull(rangeCounts[r]));
+		for (int d = 0; d < bodies; d++) {
+			Fn fn = fns[d];
+			if (fn != null) {
+				windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
+					long key = signed(g, start, end, hash, inputs, results);
+					if (key != 0) {
+						counts.add(key);
+					}
+				});
+			}
 		}
+		int rangeCount = WasmParallel.rangeCount(bodies, threads);
 		Object[] rangeFound = new Object[rangeCount];
 		WasmParallel.forRanges(bodies, threads, (slot, from, to) -> {
 			Map<Long, Places> own = new HashMap<>();
@@ -312,8 +308,9 @@ public final class WasmOutliner {
 			}
 			rangeFound[slot] = own;
 		});
-		Map<Long, Places> found = new HashMap<>();
-		for (int r = 0; r < rangeCount; r++) {
+		// The first range's places take the others in, in range order.
+		Map<Long, Places> found = placesOf(rangeFound[0]);
+		for (int r = 1; r < rangeCount; r++) {
 			for (Map.Entry<Long, Places> e : placesOf(rangeFound[r]).entrySet()) {
 				found.computeIfAbsent(e.getKey(), k -> new Places()).addAll(e.getValue());
 			}
@@ -1112,27 +1109,23 @@ public final class WasmOutliner {
 		// there are two of. Each range of bodies counts and collects into its own, merged
 		// in ordinal order, so the counts, the places' order and the map's are the same
 		// whatever the ranges were.
-		int rangeCount = WasmParallel.rangeCount(bodies, threads);
-		@Nullable Counts[] rangeCounts = new Counts[rangeCount];
-		WasmParallel.forRanges(bodies, threads, (slot, from, to) -> {
-			Counts own = new Counts();
-			for (int d = from; d < to; d++) {
-				Fn fn = fns[d];
-				if (fn != null) {
-					windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
-						long key = signed(g, start, end, hash, inputs, results);
-						if (key != 0) {
-							own.add(key);
-						}
-					});
-				}
-			}
-			rangeCounts[slot] = own;
-		});
+		// The counts are one table: a program's windows can be tens of millions of keys,
+		// and a table per range would hold them twice at the merge. The places are
+		// collected per range and merged in ordinal order, so their order and the map's
+		// are the same whatever the ranges were.
 		Counts counts = new Counts();
-		for (int r = 0; r < rangeCount; r++) {
-			counts.addAll(Objects.requireNonNull(rangeCounts[r]));
+		for (int d = 0; d < bodies; d++) {
+			Fn fn = fns[d];
+			if (fn != null) {
+				windows(fn, imported + d, component, (g, start, end, hash, body, inputs, locals, results) -> {
+					long key = signed(g, start, end, hash, inputs, results);
+					if (key != 0) {
+						counts.add(key);
+					}
+				});
+			}
 		}
+		int rangeCount = WasmParallel.rangeCount(bodies, threads);
 		Object[] rangeFound = new Object[rangeCount];
 		WasmParallel.forRanges(bodies, threads, (slot, from, to) -> {
 			Map<Long, Places> own = new HashMap<>();
@@ -1153,8 +1146,9 @@ public final class WasmOutliner {
 			}
 			rangeFound[slot] = own;
 		});
-		Map<Long, Places> found = new HashMap<>();
-		for (int r = 0; r < rangeCount; r++) {
+		// The first range's places take the others in, in range order.
+		Map<Long, Places> found = placesOf(rangeFound[0]);
+		for (int r = 1; r < rangeCount; r++) {
 			for (Map.Entry<Long, Places> e : placesOf(rangeFound[r]).entrySet()) {
 				found.computeIfAbsent(e.getKey(), k -> new Places()).addAll(e.getValue());
 			}
@@ -1664,27 +1658,6 @@ public final class WasmOutliner {
 				this.size++;
 			}
 			this.values[slot]++;
-		}
-
-		void addAll(Counts other) {
-			for (int i = 0; i < other.keys.length; i++) {
-				long key = other.keys[i];
-				if (key != 0) {
-					add(key, other.values[i]);
-				}
-			}
-		}
-
-		void add(long key, int count) {
-			if (this.size * 2 >= this.keys.length) {
-				grow();
-			}
-			int slot = slot(this.keys, key);
-			if (this.keys[slot] == 0) {
-				this.keys[slot] = key;
-				this.size++;
-			}
-			this.values[slot] += count;
 		}
 
 		int get(long key) {

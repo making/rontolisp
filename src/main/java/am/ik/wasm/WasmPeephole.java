@@ -131,23 +131,30 @@ public final class WasmPeephole {
 		if (entries.size() != defTypeIdx.length) {
 			return module;
 		}
-		List<byte[]> rewritten = new ArrayList<>(entries.size());
-		boolean changed = false;
+		// Every body is rewritten on its own, in either thread count: each writes the
+		// slot of its own ordinal.
+		int bodies = entries.size();
 		int imported = WasmSections.importedFunctionCount(module);
 		PureCalls pure = new PureCalls(pureNonNullCall,
 				f -> f < imported ? -1 : types.func(defTypeIdx[f - imported]).params().size());
 		// The functions each body the first pass left alone calls (null for a body it
 		// changed): such a body can only change again at a call of a constant function.
-		int @Nullable [][] untouchedCallees = new int[entries.size()][];
-		for (int d = 0; d < entries.size(); d++) {
+		Object[] first = new Object[bodies];
+		Object[] firstCallees = new Object[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
 			Body body = WasmCodeModel.decode(entry, types);
 			byte[] out = rewriteEntry(entry, body, types.func(defTypeIdx[d]).results().isEmpty(), pure, NO_CONSTANTS);
 			if (out == entry) {
-				untouchedCallees[d] = callees(body);
+				firstCallees[d] = callees(body);
 			}
-			changed |= out != entry;
-			rewritten.add(out);
+			first[d] = out;
+		});
+		List<byte[]> rewritten = new ArrayList<>(bodies);
+		int @Nullable [][] untouchedCallees = new int[bodies][];
+		for (int d = 0; d < bodies; d++) {
+			rewritten.add((byte[]) first[d]);
+			untouchedCallees[d] = (int @Nullable []) firstCallees[d];
 		}
 		// A second pass for the calls of a constant function, decided over the bodies
 		// the first pass left (the fold's debris in a helper is what hides its constant).
@@ -162,19 +169,26 @@ public final class WasmPeephole {
 		if (!constants.isEmpty()) {
 			ConstantCalls calls = new ConstantCalls(constants,
 					f -> types.func(defTypeIdx[f - numImports]).params().size());
-			for (int d = 0; d < rewritten.size(); d++) {
+			Object[] second = new Object[bodies];
+			WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 				// A body the first pass left alone that calls no constant function is
 				// the same input to the same rules, so it comes out the same again.
-				int @Nullable [] callees = untouchedCallees[d];
-				if (callees != null && !callsAny(callees, constants)) {
-					continue;
+				int @Nullable [] calleeList = untouchedCallees[d];
+				if (calleeList != null && !callsAny(calleeList, constants)) {
+					second[d] = rewritten.get(d);
+					return;
 				}
 				byte[] entry = rewritten.get(d);
-				byte[] out = rewriteEntry(entry, WasmCodeModel.decode(entry, types),
+				second[d] = rewriteEntry(entry, WasmCodeModel.decode(entry, types),
 						types.func(defTypeIdx[d]).results().isEmpty(), pure, calls);
-				changed |= out != entry;
-				rewritten.set(d, out);
+			});
+			for (int d = 0; d < bodies; d++) {
+				rewritten.set(d, (byte[]) second[d]);
 			}
+		}
+		boolean changed = false;
+		for (int d = 0; d < bodies; d++) {
+			changed |= rewritten.get(d) != entries.get(d);
 		}
 		if (!changed) {
 			return module;

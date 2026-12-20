@@ -70,16 +70,20 @@ public final class WasmCheckedReads {
 		}
 		List<Integer> importTypes = importedFunctionTypes(sections);
 		int imported = importTypes.size();
-		List<Site> sites = new ArrayList<>();
-		Map<Key, int[]> tally = new LinkedHashMap<>();
-		for (int d = 0; d < entries.size(); d++) {
+		// Each body is decoded and scanned on its own; the sites and tallies are gathered
+		// in ordinal order.
+		int bodyCount = entries.size();
+		Object[] scanned = new Object[bodyCount];
+		WasmParallel.forEach(bodyCount, WasmParallel.threads(), d -> {
+			List<Scan> own = new ArrayList<>();
 			byte[] entry = entries.get(d);
 			List<Instr> code;
 			try {
 				code = WasmCodeModel.decode(entry, types).code();
 			}
 			catch (RuntimeException ex) {
-				continue;
+				scanned[d] = own;
+				return;
 			}
 			for (int i = 0; i + 11 < code.size(); i++) {
 				Instr call = code.get(i);
@@ -98,12 +102,20 @@ public final class WasmCheckedReads {
 				Key key = new Key(callee, code.get(i + 6).op);
 				int local = (int) code.get(i + 5).a;
 				int end = code.get(i + 11).end;
-				sites.add(new Site(d, call.start, end, local, key));
 				// What a site saves before the call that replaces it, its local.set kept.
-				int[] t = tally.computeIfAbsent(key, k -> new int[2]);
-				t[0] += end - call.start - 1 - sizeU(local);
-				t[1]++;
+				own.add(new Scan(new Site(d, call.start, end, local, key), key, end - call.start - 1 - sizeU(local)));
 				i += 11;
+			}
+			scanned[d] = own;
+		});
+		List<Site> sites = new ArrayList<>();
+		Map<Key, int[]> tally = new LinkedHashMap<>();
+		for (int d = 0; d < bodyCount; d++) {
+			for (Scan scan : scansOf(scanned[d])) {
+				sites.add(scan.site());
+				int[] t = tally.computeIfAbsent(scan.key(), k -> new int[2]);
+				t[0] += scan.saving();
+				t[1]++;
 			}
 		}
 		int callBytes = 1 + sizeU(imported + entries.size() + tally.size());
@@ -207,6 +219,14 @@ public final class WasmCheckedReads {
 
 	// [at, at + 4): (i32.eqz when `negated`) if (empty) unreachable end -- the
 	// comparison's own trap at the second check, which tests the inequality itself.
+	private record Scan(Site site, Key key, int saving) {
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Scan> scansOf(Object found) {
+		return (List<Scan>) found;
+	}
+
 	private static boolean trap(List<Instr> code, int at, boolean negated) {
 		int i = at;
 		if (negated) {

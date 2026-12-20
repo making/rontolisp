@@ -368,8 +368,11 @@ public final class WasmLiteralTable {
 	 */
 	private static int[] references(List<Section> sections, int imported, List<byte[]> entries) {
 		int[] counts = new int[imported + entries.size()];
-		for (byte[] entry : entries) {
-			for (Ref r : WasmSections.scanBody(entry)) {
+		Object[] scanned = new Object[entries.size()];
+		WasmParallel.forEach(entries.size(), WasmParallel.threads(),
+				d -> scanned[d] = WasmSections.scanBody(entries.get(d)));
+		for (int d = 0; d < entries.size(); d++) {
+			for (Ref r : refsOf(scanned[d])) {
 				if (r.kind() == RefKind.FUNC) {
 					counts[r.index()]++;
 				}
@@ -398,6 +401,11 @@ public final class WasmLiteralTable {
 			}
 		}
 		return counts;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Ref> refsOf(Object scanned) {
+		return (List<Ref>) scanned;
 	}
 
 	/**

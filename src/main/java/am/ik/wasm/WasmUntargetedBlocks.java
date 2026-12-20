@@ -42,9 +42,10 @@ public final class WasmUntargetedBlocks {
 			return module;
 		}
 		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
-		List<byte[]> rewritten = new ArrayList<>(entries.size());
-		boolean changed = false;
-		for (byte[] entry : entries) {
+		int bodies = entries.size();
+		Object[] done = new Object[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
+			byte[] entry = entries.get(d);
 			byte[] out = entry;
 			try {
 				for (int round = 0; round < ROUNDS; round++) {
@@ -59,7 +60,13 @@ public final class WasmUntargetedBlocks {
 				// A body outside the code model's subset stays as it is.
 				out = entry;
 			}
-			changed |= out != entry;
+			done[d] = out;
+		});
+		List<byte[]> rewritten = new ArrayList<>(bodies);
+		boolean changed = false;
+		for (int d = 0; d < bodies; d++) {
+			byte[] out = (byte[]) done[d];
+			changed |= out != entries.get(d);
 			rewritten.add(out);
 		}
 		if (!changed) {

@@ -142,24 +142,33 @@ public final class WasmDeadGlobalStores {
 		int total = importedFuncs + entries.size();
 		// A body no entry reaches never runs: it reads nothing, and stays as it is.
 		boolean[] reachable = WasmTreeShaker.reachableBodies(sections, entries);
-		List<List<Instr>> codes = new ArrayList<>(entries.size());
-		for (int d = 0; d < entries.size(); d++) {
+		int bodies = entries.size();
+		int importedCount = importedFuncs;
+		Object[] decoded = new Object[bodies];
+		boolean[] undecodable = new boolean[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			if (!reachable[d]) {
-				codes.add(List.of());
-				continue;
+				decoded[d] = List.of();
+				return;
 			}
 			try {
-				codes.add(WasmCodeModel.decodeStructure(entries.get(d)).code());
+				decoded[d] = WasmCodeModel.decodeStructure(entries.get(d)).code();
 			}
 			catch (RuntimeException ex) {
+				undecodable[d] = true;
+			}
+		});
+		List<List<Instr>> codes = new ArrayList<>(bodies);
+		for (int d = 0; d < bodies; d++) {
+			if (undecodable[d]) {
 				return module;
 			}
+			codes.add(codesOf(decoded[d]));
 		}
 		Map<Long, Integer> heapSlots = heapSaveSlots(codes, global);
-		Fn[] fns = new Fn[entries.size()];
-		for (int d = 0; d < entries.size(); d++) {
-			fns[d] = new Fn(codes.get(d), global, importedFuncs, heapSlots);
-		}
+		Fn[] fns = new Fn[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(),
+				d -> fns[d] = new Fn(codes.get(d), global, importedCount, heapSlots));
 		int[] defTypes = WasmSections.parseFunctionSection(functionSec.payload());
 		if (defTypes.length != entries.size()) {
 			return module;
@@ -173,10 +182,13 @@ public final class WasmDeadGlobalStores {
 		}
 		Program program = new Program(fns, importedFuncs, total, roots, heapSlots.size());
 		program.solve();
-		List<byte[]> rewritten = new ArrayList<>(entries.size());
+		Object[] done = new Object[bodies];
+		WasmParallel.forEach(bodies, WasmParallel.threads(),
+				d -> done[d] = fns[d].rewrite(entries.get(d), program.liveOut(importedCount + d), program));
+		List<byte[]> rewritten = new ArrayList<>(bodies);
 		boolean changed = false;
-		for (int d = 0; d < fns.length; d++) {
-			byte[] entry = fns[d].rewrite(entries.get(d), program.liveOut(importedFuncs + d), program);
+		for (int d = 0; d < bodies; d++) {
+			byte[] entry = (byte[]) done[d];
 			changed |= entry != entries.get(d);
 			rewritten.add(entry);
 		}
@@ -194,6 +206,11 @@ public final class WasmDeadGlobalStores {
 			rebuilt.add(s.id() == SEC_CODE ? new Section(SEC_CODE, code.toByteArray()) : s);
 		}
 		return WasmSections.assemble(rebuilt);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Instr> codesOf(Object code) {
+		return (List<Instr>) code;
 	}
 
 	// The struct fields that are save slots in the heap: every read of the field writes
