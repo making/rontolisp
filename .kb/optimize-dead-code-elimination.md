@@ -1678,7 +1678,7 @@ java.time.format 14,731 / 110; the four never-called ladders `_dispatch_3`, `_di
 start through a `call`/`return_call`/`ref.func`. Attributing each to the first edge from
 called/root code along that graph and propagating through the uncalled island it seeds:
 415,674 B / 4,441 f an untaken branch of a called function; 264,987 B / 3,075 f behind
-`%jdk-*`/`%class-*` reflection tables (the start-up image's; `.todo/o06`'s); 45,083 B / 600 f
+`%jdk-*`/`%class-*` reflection tables (the start-up image's); 45,083 B / 600 f
 behind Object dispatcher arms (`%string`/`%equals`/`%hash`); 213,364 B / 2,032 f behind
 funcall-dispatch ladder arms; 678 B / 5 f only from roots.
 
@@ -1723,7 +1723,7 @@ message path, and its removal changes an answer.
 - `%JAVA-FLOAT-STRING`: direct calls from `HashMap.<init>(int,float)` (called 27x; the
   "Illegal load factor: " branch), `WeakHashMap.<init>(int,float)` (reflection),
   `ObjectUtils.nullSafeToString(float[])`, `SynthesizedMergedAnnotationInvocationHandler.toString`,
-  `%JAVA-TO-STRING`'s `(eq (cdr x) :float)` boxed-Float arm, and the `%jdk-methods` tables (o06).
+  `%JAVA-TO-STRING`'s `(eq (cdr x) :float)` boxed-Float arm, and the `%jdk-methods` tables.
 - `%POS-WALK`: `%POS-TEXT` calls it when the value is a cons or a non-string vector; the type
   fold keeps the test because `%SEQ-TO-STRING` (called: `%HTTP-DELAYED-END` 15x, ...) prints each
   element of any sequence and the `%FMT-*` argument printers take any format argument, so the
@@ -1755,7 +1755,7 @@ classes):
 | group | added body bytes |
 | --- | --- |
 | controller machinery (`mvc.method.annotation` 24,127, `mvc.method` 9,764, `web.method` 14,340, `mvc.condition` 7,987, `web.bind.annotation` 7,537, `web.bind` other 3,511, `web.servlet.mvc` other 824) | +68,090 |
-| reflection tables `%class-*`/`%jdk-*` (o06) | +29,467 |
+| reflection tables `%class-*`/`%jdk-*` | +29,467 |
 | `java.*` | +20,077 |
 | `org.springframework.http` (ContentDisposition 2,680, multipart converters ~4,600, ServletServerHttpRequest 1,254, HttpHeaders 831, ...) | +18,611 |
 | Lisp `%` helpers | +18,093 |

@@ -1,0 +1,12 @@
+GET /
+GET /hello/Spring
+GET /hello/Spring?greeting=Hi
+GET /add?a=2&b=3
+GET /add?a=2
+GET /add
+GET /add?a=x
+GET /greeting/Spring
+POST /greeting {"name":"json","message":"Hi"}
+POST /greeting {"name":
+GET /fail
+GET /nope

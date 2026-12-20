@@ -1,130 +1,131 @@
-# Jackson's bytes in the Spring Boot Worker
+# The Spring Workers' bytes: what a closed program reaches, its image and its data
 
 Difficulty: High
 
-Filed 2026-12-14 from o34, which made `examples/java/spring-boot-webmvc` keep Jackson (the
-starter's default). Measured by the CLI of the pom's `worker` execution (the bytes `mvn
-package` gives), each lead switched off alone in a build that is no valid one
-(`.kb/servlet-httpserver.md`, "Where Jackson's bytes go"):
+Goal: the three Spring Workers -- `examples/java/hello-mvcfn` (`-Pspring`),
+`examples/java/rest-controller`, `examples/java/spring-boot-webmvc`, all `--no-wasi
+--optimize=closed` -- with the fewest raw bytes, `gzip -9` recorded beside them. The sources stay
+the ones a JDK runs, with no metadata written by hand, and the answers the JDK's (the served
+corpus's `closed` leg); a program an assumption does not hold for is refused at compile time or
+fails by name at run time, never answers differently. No lever makes the first request slower
+(node 24, process CPU). References: `.kb/startup-image.md` (the image, the fold and every
+measurement named here), `.kb/optimize-dead-code-elimination.md` ("What a request never calls"),
+`.kb/spring-native-lessons.md`. This file holds what the items `o06` (the hello world toward the
+lite one's size) and `o62` (what a request never calls) had left, closed 2026-12-20.
 
-| | raw | gzip -9 |
-| --- | --- | --- |
-| the Worker with Jackson, 2026-12-14 | 8,006,868 | 2,730,013 |
-| the same, 2026-12-16 (three levers of the image, thread groups, two lowering passes) | 7,691,044 | 2,623,752 |
-| the example without Jackson, that tree | 6,212,831 | 2,134,585 |
-| Jackson's share | +1,478,213 | +489,167 |
-| the Worker after the image's encoding and its unnamed structures | 7,551,177 | 2,537,127 |
-| after the calls and the structures no run makes (2026-12-16) | 7,454,537 | 2,506,995 |
-| after the library's classes none of whose members runs as lines (2026-12-16) | 7,190,915 | 2,450,550 |
-| with the class-based AOP proxies (o52, 2026-12-16) | 7,201,562 | 2,453,306 |
-| after their lookups by a name in the last arm (2026-12-16) | 7,190,622 | 2,450,202 |
-| after a read of a field of a structure no run makes as null (2026-12-16) | 7,178,073 | 2,444,239 |
-| on integration 93298a9d0 (2026-12-18) | 7,048,481 | 2,457,756 |
-| after o06's dead built-in calls and the entry form out of the fold's names (2026-12-18) | 7,039,072 | 2,452,283 |
-| on integration c350e8240, the data packed since (2026-12-20) | 5,052,923 | 2,458,689 |
-| the example without Jackson, that tree | 4,044,936 | 2,004,323 |
-| Jackson's share | +1,007,987 | +454,366 |
-| with a cast's arm refined (2026-12-20) | 5,048,953 | 2,459,404 |
+Measured 2026-12-20 with what a method is given told by its parameter's type (the CLI's Worker
+build, Boot by its pom's `worker` execution, `SOURCE_DATE_EPOCH` set):
 
-Left (item 1 re-measured 2026-12-20 on integration c350e8240; items 2 and 3 measured
-2026-12-16 on the 7,190,622 tree's IR and module):
+| Worker | raw / gzip -9 | the fold's joins | what is known of the floor |
+| --- | --- | --- | --- |
+| `hello-mvcfn-spring` | 1,766,123 / 879,151 | 60.9 M | 1,243,311 / 656,204 with the five of `five.txt` held and exact uses (2026-12-19, of 1,774,886 / 882,128), `/` and `/nope` answered; the lite one 258,206 / 113,386 |
+| `rest-controller` | 2,145,791 / 1,057,159 | 67.9 M | its 15 requests enter 562,977 B of 1,500,023 B of code |
+| `spring-boot-webmvc` | 5,040,937 / 2,456,277 | 179.0 M of 200 M | 4,716,154 / 2,324,973 with Jackson's five dispatchers held, their calls dead (2026-12-20, of 5,052,923 / 2,458,689); without Jackson 4,044,936 / 2,004,323; its 12 requests enter 966,645 B of 3,507,850 B of code |
 
-1. **The fold's reach of Jackson** (2026-12-20: 46,502 of 54,912 functions reached,
-   Jackson's 8,417 of 10,715, 548,087 B of the module's 3,511,976 B of code). The bound on
-   the call graph `.fold.edges` writes, what only the dispatcher reaches held unreached
-   (`tools/dominated.py`): `ValueDeserializer.deserialize%v` 1,343 functions, 157,041 B of
-   code; `ValueSerializer.serialize%v` 571, 73,856 B; the two `createContextual%v` 199 and
-   177, 10,126 and 12,678 B; the three-argument `deserialize%v` 52, 12,040 B; the five
-   2,356, 256,813 B. As a module, the five held with their calls made by no run
-   (`-Drontolisp.startup-image.fold.held.dead=true`, a measurement build no JSON request
-   answers): 4,716,154 / 2,324,973 (-336,769 / -133,716); held with their calls made the
-   module barely moves (5,049,743 / 2,461,732: a held function stays named,
-   `.kb/startup-image.md`, "A held function stays named").
-   **The plan's premise is overturned** (2026-12-20, `.fold.why` and `.fold.why-handed` on
-   Boot's Worker; `.kb/startup-image.md`, "Where a request's JSON type is lost"): the type
-   is not lost at the factories but before `RequestResponseBodyMethodProcessor` is given
-   its `MethodParameter`, which is what was handed out, as are the `ResolvableType`,
-   `TypeFactory._fromClass`'s class and the `JavaType`. `lookupHandlerMethod` answers the
-   heap's `HandlerMethod`s; what hands them out is not Jackson's. Done 2026-12-20: a cast's
-   arm refined (`.kb/startup-image.md`, "What a cast lets through is nil or its type"),
-   the table above, deployed 2026-12-20: `invokeHandlerMethod` is given `{nil, any
-   HandlerMethod, handed InvocableHandlerMethod}` for what was handed out (the class is
-   handed out whole), the resolvers' `MethodParameter` is still what was handed out.
-   Left, in order, each link made exact first by a measurement switch (as o06's round 15),
-   a lever kept only where no module grows:
-   1. The floods handing out the dispatch objects: `ConcurrentHashMap.Walk.<init>` of a
-      new `EntryWalk` joins every heap map's table past what a value keeps (the singletons'
-      registry, the handler mappings, the `DispatcherServlet`), `ArrayList.Each.next()`
-      hands out the heap's `HandlerMethod`s, `Proxy.equals(Object)` their class whole
-      (`new Object[] { other }` handed to any proxy's handler), `InjectionPoint.equals(Object)`
-      the `MethodParameter`s. Floods of o06's kind; o06's bound may stop some first.
-   2. The parameter a dispatcher joins: `HandlerMethodArgumentResolver.resolveArgument(..)%v`
-      is walked once per resolver, every caller's `MethodParameter`.
-   3. The type through Jackson: `TypeFactory._fromClass` and the factories walked once per
-      receiver, every caller's class (the error page's map writes values of any class); the
-      caches (`_typeCache`, `DeserializerCache`) heap maps; `SimpleDeserializers._find`'s
-      `ClassKey` looked up by the hash of a class's name the start-up computed (the java.time
-      deserializers of `JavaTimeInitializer`).
-   4. Then the factories' tests of the raw class and the reflection the bean introspection
-      asks (`%class-members`' lines read by `Method.linedAll`), decided over the known type:
-      the plan as it was.
-2. **What is left of the library's classes as lines** (395 classes;
-   `.kb/java-frontend.md`, "A library's class none of whose members runs is a line too"),
-   re-measured 2026-12-17 on integration 2dbc738f7 (`tools/owned.py`, `tools/arms.py` of the
-   artefacts; the Spring Boot Worker 7,098,004 / 2,445,352 before this item's work):
-   - Done 2026-12-17: the annotations of `%class-annotations` (120 classes) and
-     `%class-annotation` (212 arms) are a line (field 9 of the members line, read by
-     `%java-jdk-annotations` with `%own-annotation`: 386 holder calls), `%class-members` kind 5,
-     `%class-annotation`'s last arm through `Annotations.ofType`; records and a class
-     inheriting an annotation it does not override keep their arms; enabled only at 160
-     annotations counted before any holder is made. Spring Boot Worker 7,098,004 / 2,445,352
-     -> 7,088,694 / 2,444,821 (-9,310 / -531), its twelve answers the same; rest-controller,
-     hello-mvcfn-spring and spring-di Workers byte-identical. Confirmed 2026-12-18 on
-     23eafaa77 against its own tree with this commit's source reverted (o06's fold merges
-     included in both): `FetchSpecE2eTest#javaHttpServer` with
-     `-Drontolisp.fetch-spec.profiles=spring` 1,280 tests, 0 failures, 26 skipped, 1,235 s;
-     `JavaSpecE2eTest` 981 tests, 0 failures, 0 skipped; spring-proxies Worker (CLI, closed,
-     start-up image) 3,845,071 / 1,362,697 both trees; the 31 Java examples at default and
-     size all byte-identical; size-report's 39 rows all byte-identical. Raw grew nowhere.
-   - Done 2026-12-18: `%class-constructor%placed%make`'s 157 arms of theirs are a use
-     number (`uN`) in the constructor line, made by `Constructor.linedOwned` through
-     `%jdk-methods`; on only at 64 such constructors. Spring Boot Worker 7,084,548 /
-     2,443,937 -> 7,083,991 / 2,443,156 (-557 / -781), its twelve answers the same;
-     rest-controller, hello-mvcfn-spring and spring-proxies Workers, the 31 Java examples
-     at default and size and size-report's 39 rows byte-identical. The estimate of some
-     2.5 KB was of IR characters, not wasm: an arm saves its kind test (~5 B) against the
-     line's `uN` (~4 B), the creator call stays its `%jdk-methods` arm.
-   - Done 2026-12-18: the declared classes of own-lined classes are field 10 of their
-     members line (`%class-members` kind 6, `%java-placed-objects`), and their members'
-     kept parameters field 11 (`%java-own-parameters`); thresholds 32 arms and 64 classes.
-     Spring Boot Worker 7,083,991 / 2,443,156 -> 7,083,055 / 2,442,893 (-936 / -263; 68
-     arms, 148 classes) -> 7,079,731 / 2,442,383 (-3,324 / -510 more; 214 classes), its
-     twelve answers the same. Final Spring Boot Worker 7,083,991 / 2,443,156 ->
-     7,080,371 / 2,442,430 (-3,620 / -726); rest-controller, hello-mvcfn-spring and
-     spring-proxies Workers, the 31 Java examples at default and size and size-report's
-     39 rows byte-identical. Pinned by java-spec
-     `a-program-uses-a-library-whose-own-lined-members-are-fields-of-its-lines` (64
-     own-lined records with nested classes, generic and empty records; the five legs
-     pass 2026-12-18); JavaLoweringTest 16 tests 0 failures, JavaSpecE2eTest 986 tests
-     0 failures; FetchSpecE2eTest javaHttpServer profiles=spring: full run 1,269 tests
-     with 25 failures (all spring-boot-webmvc jvm/component/reactor) before the
-     line-padding fix, then only=spring-boot-webmvc 85 tests 0 failures 1 skipped.
-   - Left: `%class-components` (8 arms): tried as a line field 2026-12-18; a 64-record
-     program saved 947 B of wasm but the Spring Boot Worker grew 7,079,731 / 2,442,383
-     -> 7,084,178 / 2,442,864 (+4,447 / +481), cause not found; code removed
-     (`.kb/java-frontend.md`). If revisited, measure why before keeping it.
-3. **Functions no run calls kept whole**: settled 2026-12-18 by o06 (`.kb/startup-image.md`,
-   "Unreached functions kept whole are none of the fold's to trap" and "What only the entry
-   names is no kept code's"). The six held "by the run-time heap" are no heap values but
-   `LibraryDefunPruner.SYNTHESIZED_ENTRIES` the backend's expansion calls (in the module the
-   reached `%GRAY-READ-SEQUENCE-DISPATCH` calls `%CHARACTER-STREAM-P`), so they and the 14
-   they name may run: no trap. The Java ones were named after an argument of a built-in's
-   call that never returns: gone with those calls (the Boot Worker 7,048,481 / 2,457,756 ->
-   7,046,473 / 2,456,434). What kept unreached functions at the bound was the entry form,
-   now out of the fold's names (-> 7,039,072 / 2,452,283).
-   The structures no run makes that an accessor named are left out now
-   (`.kb/startup-image.md`, "A read or a write of a field of one").
+Left, in order; measure first and rewrite this plan where the measurement says otherwise:
 
-The tools of `.todo/artefacts/o40-jackson-s-bytes-in-the-spring-boot-worker/tools/` read the
-module's diagnostics (`README.md` there). No Worker may grow; the other Java examples' modules
-the same or smaller.
+1. **The fold's reach.** Decided 2026-12-11: the fold is made more exact; reflection is not
+   closed over what the start-up asked, and no contract changes. The floods reach one region, so
+   a module moves by much only once all are stopped, and each fact found alone moves it by little.
+   - **Protocol.** Make each link exact by a measurement switch first, find the set that stops a
+     flood, then build it. The switches are the artefacts' `exp-r15.diff` (the hello world) and
+     `exp-r7.diff` (Boot; `README.md` there says how to run many variants of the fold over one
+     start-up, and which records show the walks that led to a function). Hold what the step does
+     not open by hand (`-Drontolisp.startup-image.fold.held=FILE`): for the hello world
+     `five.txt`, the other 24 of `held-29.txt` open, with exact uses (`E6E7E8`); for Boot
+     `boot-held-26.txt`. A function is stopped when the count is the one with it held. A held set
+     is checked by building it and running the served requests; an unsound switch by the functions
+     the requests enter that it leaves unreached (`tools/estimate.py`): such a count is no bound.
+   - **A lever is kept** when no module grows (the Workers of `examples/java` and
+     `examples/cloudflare-workers`, `mvcfn`, `spring-proxies`, `spring-di`, the Java examples at
+     default and size, size-report), the spring profile of `FetchSpecE2eTest#javaHttpServer` and
+     the native lane answer as before, and Boot's joins stay under the 200 M budget, which is not
+     raised (`.todo/o26-the-spring-workers-closed-compile-in-half-the-served-corpus-limit.md`).
+     Boot has 21 M left: a lever that adds joins first needs one that saves them
+     (`.fold.stats=true` prints them by function).
+   - **What the hello world floods through** (`.kb/startup-image.md`, "What `process` floods
+     through, round 15"): opened alone, `MergedAnnotationFinder.process` 12,223 and
+     `OrderComparator.compare` with `AttributeMethods.canLoad` 12,196 functions of the 5,038 all
+     held. Each link with the ones before it made exact (`X30X14X15`):
+     1. The annotation scanner's recursion: `AnnotationsScanner.processClassHierarchy` walked
+        once per `context`, so its `source` joins every class scanned: a static method's walks
+        keyed by the argument a test of its body decides by.
+     2. What a request's exception is: the 55 classes thrown anywhere, kept apart past what a
+        value keeps where they meet `getClass()`.
+     3. The class of a value (`X14`): `getClass()` of a known instance exact.
+     4. What a heap cache answers (`X15`, unsound): a lookup by a known key in a map of the heap
+        answers that entry while no reached code writes the map. Boot needs it too.
+     5. A JDK class's annotation line, one walk for every line.
+     6. `%jdk-methods` of any use number, which hands classes out whole. Exact uses move no module
+        alone; they land with the last of these.
+   - **What Boot floods through** (`.kb/startup-image.md`, "What holds Boot's reach"): the 26
+     start-up functions, then the items of any `ArrayList`. First causes left, in the order the
+     walks meet them:
+     1. `%hash`, `%equals` and `%string` of data share the walk for what was handed out (`D1`:
+        1.3 KB of code and 12 M joins alone).
+     2. `%java-line-numbers` of a known line as a list the walk knows, so that
+        `Class.getMethods()` and `getMethod(name)` of a known class are its own and its parents'
+        (logback's `LoggingEvent` asks `Thread`'s `isVirtual`), and the method of a name the one
+        of that name.
+     3. Commons Logging's factory with the two application loaders of Boot's heap.
+     4. The listener beans' names: `supportsEvent` walks `getType` of any name.
+     5. The items of a list known by its class alone: 19 readers of `ArrayList.items`. Groups made
+        while the walk runs (`DG`) do not narrow them: most lists there are new or handed out.
+   - **Then Jackson** (8,390 of its 10,715 functions reached, 1,398 entered): with the dispatch
+     objects no longer handed out, the parameter `HandlerMethodArgumentResolver.resolveArgument
+     (..)%v` joins over every caller, walked once per resolver; the class of
+     `TypeFactory._fromClass` and the deserializer factories, joined the same way (the error
+     page's map writes values of any class); the caches (`_typeCache`, `DeserializerCache`) and
+     `SimpleDeserializers._find`'s `ClassKey` as heap maps' lookups; then the factories' tests of
+     the raw class and the reflection of the bean introspection (`%class-members`' lines), decided
+     over the known type.
+   - **What a request never calls** (`rest-controller`: 937,046 B of code; 440,761 behind a branch
+     a called function does not take, 229,931 behind the reflection tables, 208,244 behind the
+     arms of the `funcall` ladders, 58,110 behind `%string` / `%equals` / `%hash`) is statically
+     reachable, the named guards being error and message paths: no lever of the backend's call
+     graph is sound (`.kb/optimize-dead-code-elimination.md`, "What the named guards are held
+     by"). What drops more of it is an analysis of the values: what this step makes exact, the
+     calls through a value a closure gets to (the ladders' arms), the kinds of value made at all
+     (no float box).
+   - A path a run skips for a reason the walk does not hold (a cache hit, a request attribute set
+     earlier in the same request) stays reached; o27's metadata is no step of this item
+     (`.kb/java-frontend.md`, "A computed name's classes evaluated where the program is
+     compiled").
+2. **The image's bytes** (117 KB on the hello world 2026-12-15; of `@EnableWebMvc`'s 345 KB half
+   are ones zlib -9 makes, a third of the code they replace): first measure them by kind of object.
+   A slot no kept code reads by name needs no value, and what only such slots hold no object --
+   sound only by the kept forms' names, as the globals are left out. A joined string is immutable
+   on wasm and a copy or a part a character vector: parts as `%substring` would need no copy.
+3. **The data**, each a raw lever of 1% or less; a text written shorter that gzip had already
+   shortened grows the gzip:
+   - The intern rows (`buildInternBlob`): the framed ones look droppable where the module interns
+     and computes no `symbol-name` -- unless a symbol's name begins with a double quote. Read
+     `_intern`'s callers first (`%java-structure-name` reads `symbol-name` of a tag).
+   - What stays whatever is reached: the texts of the tables over the class objects and the layout
+     records (`.kb/startup-image.md`, "The data does not follow the reach").
+     A row or a record goes only where the walk says which class objects reach a table and which
+     classes are made after the start-up: with 1, not after it. So with the zones
+     (`ZoneNames`, `ZoneChanges`), `%unorm-mappings` and `mime.types`: a zone, a form or a type
+     asked by a constant name.
+   - The literals (`WasmLiteralTable`): `.kb/wasm-gc-strings.md`, "Where the bytes are, and why
+     one array does not pay".
+4. **Start-ups left to the module that need not be** (`.kb/startup-image.md`, "Measured"): one
+   reading a WIT config import (`hello-config`), a `defvar` after the entry (`async-handlers`),
+   an unseeded `Random` nothing draws from before the first request (`files`). The allowlist of
+   built-ins grows by review, one at a time.
+5. **`closed` where the threads keep their scheduler**: `--host-timer`, `--host-sockets`,
+   `--component`, `--native` take `closed` as `size`.
+6. **The library's classes as lines** (`.kb/java-frontend.md`, "A library's class none of whose
+   members runs is a line too"): `%class-components` (8 arms of Boot's) as a field of the line
+   saved 947 B on a 64-record program and grew Boot's Worker 4,447 B, cause not found; measure why
+   before trying it again.
+
+Constraints: the provenance rules of `.kb/java-frontend-provenance.md`. Outputs without the level
+change only where a lever is a pure size win. Record each lever's raw and `gzip -9` bytes, its
+joins and the first request's CPU in `.kb/startup-image.md`. Redeploy a Worker
+(`rontolisp-hello-mvcfn-spring`, `rontolisp-rest-controller`, `rontolisp-spring-boot`) only when its
+raw bytes are below the deployed ones, after the served corpus's closed leg passes; then `/` 200 and
+`/nope` 404.
+
+The tools and the held sets are in
+`.todo/artefacts/o40-jackson-s-bytes-in-the-spring-boot-worker/` (`README.md`).

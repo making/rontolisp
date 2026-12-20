@@ -1,0 +1,53 @@
+--- a/src/main/java/am/ik/rontolisp/eval/StartupFold.java
++++ b/src/main/java/am/ik/rontolisp/eval/StartupFold.java
+@@ -1889,6 +1889,19 @@
+ 	/** What a parameter declared a {@code String} is: null or a string. */
+ 	private static final Object A_STRING = new Object();
+ 
++	private final java.util.TreeMap<String, Value> without = new java.util.TreeMap<>();
++
++	private final Set<String> with = new HashSet<>();
++
++	/** Prints each argument the walk ends with told to be null where it is given more. */
++	private void withoutAny() {
++		for (Map.Entry<String, Value> each : this.without.entrySet()) {
++			if (!this.with.contains(each.getKey())) {
++				System.err.println("WITHOUT " + each.getKey() + ": " + describe(each.getValue()));
++			}
++		}
++	}
++
+ 	/** The functions named by a signature, until {@link #declare} has read it. */
+ 	private final List<Defun> signed = new ArrayList<>();
+ 
+@@ -1964,6 +1977,22 @@
+ 			Object type = types[i];
+ 			Value given = args.get(i);
+ 			Value told = type == null ? given : ofDeclared(type, given);
++			if (type != null) {
++				// the last of each caller's: what is given less what is told, and whether
++				// anything but null is left of a value that was not null alone
++				boolean left = told.top;
++				for (El el : told.els) {
++					left |= el != NIL_EL;
++				}
++				String at = (type == A_STRING ? "string " : type instanceof Struct ? "class " : "interface ") + defun.name
++						+ " " + i + " <- " + nameOf(this.current.code);
++				if (!left && !told.same(given)) {
++					this.without.put(at, given);
++				}
++				else if (left) {
++					this.with.add(at);
++				}
++			}
+ 			if (!told.same(given)) {
+ 				if (out == args) {
+ 					out = new ArrayList<>(args);
+@@ -3688,6 +3717,7 @@
+ 				}
+ 			}
+ 		}
++		withoutAny();
+ 	}
+ 
+ 	/**

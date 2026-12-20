@@ -23,7 +23,7 @@ the two leads measured", and `.kb/webmvc-fn-lite.md`, "Spring Framework itself, 
   12,785,003 / 3,007,931.
 - The other Java Workers lose 1-3% to closed (`.todo/o11-java-worker-examples-at-closed.md`);
   `hello-jdbc` is `--host-sockets`, where closed is `size`: 631,146 B, resume bodies 34,054
-  (`.todo/o06-spring-worker-toward-the-lite-size-a-closed-world-optimize-value.md`, item 5).
+  (`.todo/o40-jackson-s-bytes-in-the-spring-boot-worker.md`, item 5).
 - What closed refuses, the module at `size` against closed (raw): java-spec's `Turns` 294,191 /
   192,527, `Handing` 536,963 / 342,688, `Sharing` 580,687 / 463,613, `Waits` 166,721 /
   142,677, `Timed` 242,878 / 216,415 (`--no-wasi --host-timer --host-output` against
@@ -40,7 +40,7 @@ Take it up when one of these has to run on a JS host:
   `Sharing`, `Timed`), or a library whose thread waits so (a `Cleaner` made by a factory);
 - a wait across requests (`DeferredResult` set by another request, a long poll) -- on node, a
   long-lived host; on a Worker a request reaches any isolate, so no such program;
-- sockets, if o06's item 5 does not make closed take `--host-sockets`;
+- sockets, if o40's item 5 does not make closed take `--host-sockets`;
 - overlapping calls of an I/O-bound Java Worker, the gain that is no size: the glue's queue
   holds every request behind one request's fetch, KV or R2 wait.
 
