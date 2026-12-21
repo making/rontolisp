@@ -94,18 +94,37 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   in every program resolving a `java.net.URI`, which declined each such start-up (and cost
   http-client 181 B). `JavaLoweringTest#theLoweringTable` reads the bound names of `java.lisp`
   and of the libraries it calls (`uri`, `regex`, `unicode-normalization`, `localtime`).
-- **The clock is the build machine's (decided by the user, 2026-12-08)**: `%nano-time` and
-  `%unix-nano-time` answer one reading of its epoch clock for the whole run -- the `--no-wasi`
-  clock is the epoch nanoseconds its host set before the call and does not move inside
-  `_initialize` -- so a later reading where the module runs is later. **Trap**: the image holds
-  that time (the start-up's log lines), so two builds of one program are not one module --
-  unless `SOURCE_DATE_EPOCH` is set (the reproducible-builds convention, whole seconds; any
-  other value fails the build: `StartupImage.buildClockMillis`, pinned in `StartupImageTest`'s
-  clock test), which is then the reading. The Maven plugin's `wasm` goal passes
-  `project.build.outputTimestamp` (ISO 8601 with an offset, or seconds; unset or one
-  character: not given) through `WasmSourceCompiler.sourceDateEpoch` / `Options.sourceDateEpoch`,
-  ahead of the variable (`OutputTimestampTest`; the clock test's `apply(.., "1700000000")`
-  leg); the Java examples that compile a start-up image set it to 2026-01-01T00:00:00Z.
+- **The clock is the build's, and a second run checks it (2026-12-21)**: `%nano-time` and
+  `%unix-nano-time` answer one reading for the whole run (the `--no-wasi` clock is the epoch
+  nanoseconds its host set and does not move inside `_initialize`), `%nano-time` 1 on a
+  component: the time `SOURCE_DATE_EPOCH` names (reproducible-builds convention, whole
+  seconds; any other value fails the build: `StartupImage.buildClockMillis`, pinned in
+  `StartupImageTest`), else the compiling machine's. The Maven plugin passes
+  `project.build.outputTimestamp` through `WasmSourceCompiler.sourceDateEpoch` /
+  `Options.sourceDateEpoch` (`OutputTimestampTest`). Levels (`StartupImage.Level`):
+  `-Drontolisp.startup-image`, `Options.startupImage`, `WasmSourceCompiler.startupImage`, the
+  plugin's `startupImage`; `true`/`false` parse as `all`/`off`. **AUTO** (default): stop at
+  `%host-getenv`, `%host-environ`, `%host-argv`, `%host-getcwd`, `%file-stat`, `%read-link`
+  on a `--no-wasi` module and a component alike. **CONFIG**, **ALL**: answer them as a host
+  granting nothing (env/argv nil, cwd nil, file-stat 1, read-link nil; component `OPEN`
+  `:if-does-not-exist nil` -> nil). ALL keeps a clock-dependent image with a warning and is
+  not sized; `sized(level) = FOLD && (AUTO || CONFIG)`. **The check**: only a start-up that
+  read the clock runs again (`Run.clockRead`); `Run.atAnotherClock` uses `otherClockNanos`,
+  differing in year, month, day, weekday, hour, minute, second, millisecond (UTC), and
+  monotonic 1 -> 1e9 on a component. Heaps equal (the recorded output is not heap) -> image
+  kept; different -> up to 3 differences named `global -> Class.field` (simple class names,
+  repeated steps counted, 240 characters), decline with warning on AUTO/CONFIG, kept with
+  warning on ALL. `ClockCheck` walks program globals with the runtime's `RONTOLISP::%JAVA-*`
+  tables last, pairs objects by identity (aliasing counts), compares cons lists, arrays,
+  instance slots, hash table entries, closure body and captured bindings, packed/double
+  arrays; a class the image declines is skipped. **Trap**: names and paths never call
+  `print()` on a structure: a cons of Boot's heap threw `OutOfMemoryError: Required length
+  exceeds implementation limit` through `LispInstance.render` (2026-12-21). **Measured**
+  (2026-12-21, Boot's start-up): reads the clock and keeps logback's
+  `LoggerContext.birthTime` and `InfoStatus.timestamp`; Spring Framework's keeps
+  `StaticWebApplicationContext.startupDate` / `GenericWebApplicationContext.startupDate`;
+  `hello-mvcfn` lite and `hello-servlet` read none. Second start-up run: ~the first's cost
+  (Boot first run 20.8 s).
 - **Entropy ends the run for good** (every instance would draw one sequence): `random`,
   `make-random-state`, `%random-byte` are not listed. **An unseeded `java.util.Random` ends it
   too** though it reads only the clock (`java/util/Random.java` seeds from it): the run wraps
@@ -478,23 +497,25 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
 
 ## A component (2026-12-21)
 
-**Invariant: a component's start-up runs where it is compiled only where it asks its host for
-nothing, or where the build asks for the run (`startupImage(true)`,
-`-Drontolisp.startup-image=true`: `StartupImage.ASKED`); asked for, it is answered as by a host
-granting nothing, and those answers stay whatever the host of the run grants.** No question of
-the host is answered silently.
+**Invariant: a component's start-up runs where it is compiled at AUTO only while it asks its
+host nothing of the environment, the arguments, the files or the zone; at CONFIG and ALL it is
+answered as by a host granting nothing (`StartupImage.Level`), and those answers stay whatever
+the host of the run grants.** The clock is answered in every level and checked by the second
+run. No question of the host is answered silently.
 
-- **Strict** (`asked` false): `%host-getcwd`, `%file-stat`, `%read-link`, `%nano-time` and
-  `%unix-nano-time` end the run as entropy does; the environment and the arguments are an
-  import's, so `Run.hosted` ends it there. `hello-servlet` is left to its module (`PORT`), Spring
-  Boot too.
-- **Asked**: the program's own `%host-getenv`, `%host-environ`, `%host-argv` (environment.lisp,
-  over the import) are not evaluated and the run's nil answers stand; `OPEN` answers nil where nil
-  is asked for of a file that is not there (localtime.lisp's `/etc/localtime`), else ends the run.
-  `%nano-time` is 1, not the build's clock: wasi's monotonic clock counts from a moment of the
-  host's choosing (wasmtime: near 0 as the instance starts), so a deadline made of the build's
-  would lie centuries ahead. A sleep ends the run (`%wait-set-swap`). A run declined though asked
-  for is a warning naming the question.
+- **AUTO (strict)**: `%host-getenv`, `%host-environ`, `%host-argv`, `%host-getcwd`,
+  `%file-stat`, `%read-link` end the run as entropy does; the environment and the arguments
+  are an import's too, so `Run.hosted` ends it there. `hello-servlet` is left to its module
+  (`PORT`), Spring Boot too.
+- **CONFIG and ALL (granting)**: the program's own `%host-getenv`, `%host-environ`,
+  `%host-argv` (environment.lisp, over the import) are not evaluated and the run's nil
+  answers stand; `OPEN` answers nil where nil is asked for of a file that is not there
+  (localtime.lisp's `/etc/localtime`), else ends the run. `%nano-time` is 1 -- wasi's
+  monotonic clock counts from a moment of the host's choosing (wasmtime: near 0 as the
+  instance starts), so a deadline made of the build's would lie centuries ahead. A sleep ends
+  the run (`%wait-set-swap`). A run declined under CONFIG or ALL is a warning naming the
+  question; a clock-dependent one is declined under CONFIG and kept under ALL, with the
+  warning naming the path.
 - **What is fixed for Boot**: no variable (`SERVER_PORT`, `SPRING_APPLICATION_JSON`), no file
   beside the application, UTC, the log's times of the start. The README's twelve requests answer a
   JDK's. Doc: `doc/*/compiling/wasm.md`, the table of the fixed answers.
@@ -526,6 +547,42 @@ the host is answered silently.
   median 54-73 ms). The handlers wait for nothing, so one request at a time costs them nothing.
 - Pinned: `StartupImageTest` (each question of the strict run, the asked answers, the sleep),
   `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg.
+
+## The levels, measured on the examples (2026-12-21)
+
+Raw / gzip -9 (`gzip -9 -n`); baseline = the tree before the levels, the poms' `true` (= ALL)
+with the same `project.build.outputTimestamp` 2026-01-01T00:00:00Z; the Workers and outputs
+marked same are byte-identical to the baseline. `all` keeps a clock-dependent image; `auto`
+and `off` leave it to the module; `config` keeps a clock-independent image the size rule
+prefers.
+
+| example (level) | raw | gzip -9 | note |
+| --- | --- | --- | --- |
+| `hello-mvcfn` lite component, baseline / config / all | 272,823 | 120,354 | no clock read; auto declines `%ENVIRON:get-environment` |
+| `hello-mvcfn` lite component, auto / off | 322,033 | 141,035 | left to the module |
+| `hello-mvcfn -Pspring` component, baseline / all | 940,368 | 502,893 | clock-dependent (`StaticWebApplicationContext.startupDate`) |
+| `hello-mvcfn -Pspring` Worker, baseline / all | 926,000 | 503,136 | as above; auto declines `%HOST-GETENV` |
+| `hello-mvcfn -Pspring` component / Worker, auto / config / off | 2,142,117 / 2,070,977 | 1,018,189 / 994,095 | |
+| `rest-controller` component / Worker, baseline / all | 2,206,101 / 2,137,496 | 1,080,009 / 1,058,976 | clock-dependent (`StaticWebApplicationContext.startupDate`) |
+| `rest-controller` component / Worker, auto / config / off | 2,473,807 / 2,390,879 | 1,163,833 / 1,137,249 | |
+| `spring-boot-webmvc` component / Worker, baseline / all | 5,153,858 / 5,011,998 | 2,495,843 / 2,458,065 | clock-dependent (logback `LoggerContext.birthTime`, `InfoStatus.timestamp`) |
+| `spring-boot-webmvc` component / Worker, config / off | 5,531,050 / 5,369,016 | 2,518,621 / 2,476,889 | config declines the clock |
+| `spring-boot-webmvc` component / Worker, auto | 5,531,050 / 5,369,016 | 2,518,621 / 2,476,889 | declines `%ENVIRON:get-arguments` / `%HOST-ARGV` |
+| `spring-proxies` Worker, baseline (2,673,338 / 1,308,758) / all | 2,673,321 | 1,308,736 | clock-dependent (`GenericWebApplicationContext.startupDate`); the clock check's walk shifts the emission order of 8 same-signature closure stubs: 17 B less than baseline (the first check version gave 2,673,325); the final code is deterministic across builds (2 runs, same sha), baseline 3 runs same sha |
+| `spring-proxies` Worker, auto / config / off | 2,895,169 / 2,895,171 | 1,360,787 / 1,360,792 | auto and off differ 2 B across builds (emission order); config = auto's |
+| `hello-servlet` Worker (CLI), baseline / config / all | 220,172 | 94,753 | no clock read; build.sh passes `-Drontolisp.startup-image=config` |
+| `hello-servlet` Worker (CLI), auto / off | 256,619 | 110,417 | auto declines `%HOST-GETENV` |
+
+What the poms and build.sh ask: `hello-mvcfn` (component and `-Pspring` Worker),
+`rest-controller`, `spring-boot-webmvc`, `spring-proxies` -> `all` (the Spring examples keep
+the clock in their context / logback; `hello-mvcfn` lite would keep the same image at
+`config`); `hello-servlet-one-source/build.sh` -> `-Drontolisp.startup-image=config`. The
+ClockCheck's warning path for rest-controller's config declines begins at
+`RONTOLISP::%JAVA-MONITORS -> ... -> StaticWebApplicationContext.startupDate`, Boot's at
+`RONTOLISP::%JAVA-IDENTITIES -> ... -> LoggerContext.birthTime` (before the `%JAVA-*` tables
+were walked last, 2026-12-21); paths are capped at 240 characters with the middle left out.
+The second start-up run on Boot took 20.8 s (first run) at `all`; the second-run debug line
+(`said`) reports its own time.
 
 ## The first request
 

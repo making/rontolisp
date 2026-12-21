@@ -17,6 +17,10 @@
 #   level, which =closed includes, declines the two speed-over-size wasm-GC emissions.
 #   The program starts no thread and a request's thread runs to its end on the host's
 #   call, so no function is compiled a second time to be suspended.
+# -Drontolisp.startup-image=config: the start-up runs where it is compiled,
+#   answered PORT (unset) as on a host granting nothing; it reads no clock, so
+#   the image is kept. The default level `auto` leaves a start-up that asks the
+#   environment to the module, which is 36 KB larger.
 # --host-output: what the program prints is the Worker's log -- standard
 #   output to console.log, standard error to console.error, written by the glue
 #   below -- so the report of what ended an instance (an exception main left
@@ -46,7 +50,7 @@ if [[ ! -f "$jar" ]]; then
 fi
 
 echo "compiling ../../java/hello-servlet/src/main/java/HelloServlet.java -> src/worker.wasm + src/worker.js + src/index.js"
-java -jar "$jar" "$repo_root/examples/java/hello-servlet/src/main/java/HelloServlet.java" \
+java -Drontolisp.startup-image=config -jar "$jar" "$repo_root/examples/java/hello-servlet/src/main/java/HelloServlet.java" \
   --java-source-path "$repo_root/servlet-httpserver/src/main/java" \
   --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 \
   -o "$here/src/worker.wasm" --no-wasi --host-output --optimize=closed --emit-worker-entry

@@ -113,7 +113,7 @@ public final class WasmSourceCompiler {
 
 	private boolean warningsAsErrors;
 
-	private @Nullable Boolean startupImage;
+	private StartupImage.@Nullable Level startupImage;
 
 	private @Nullable String sourceDateEpoch;
 
@@ -420,13 +420,12 @@ public final class WasmSourceCompiler {
 	}
 
 	/**
-	 * @param startupImage whether a Java program's start-up runs where the program is
-	 * compiled ({@code CompileFrontend.Options#startupImage}): {@code true} for one run
-	 * there and kept whatever its module's size (the program is compiled once),
-	 * {@code false} for one left to its module, which is what a module is measured
-	 * against, {@code null} for the compile's rule, the smaller module of the two
+	 * @param startupImage how much of its host a Java program's start-up may take where
+	 * the program is compiled ({@code CompileFrontend.Options#startupImage},
+	 * {@link StartupImage.Level}): {@code null} for the compile's rule,
+	 * {@code -Drontolisp.startup-image}
 	 */
-	public WasmSourceCompiler startupImage(@Nullable Boolean startupImage) {
+	public WasmSourceCompiler startupImage(StartupImage.@Nullable Level startupImage) {
 		this.startupImage = startupImage;
 		return this;
 	}

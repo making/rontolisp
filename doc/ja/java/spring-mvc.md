@@ -232,7 +232,7 @@ public class Application {
 			<configuration>
 				<component>true</component>
 				<optimize>closed</optimize>
-				<startupImage>true</startupImage>
+				<startupImage>all</startupImage>
 			</configuration>
 		</execution>
 	</executions>
@@ -241,15 +241,19 @@ public class Application {
 
 コンポーネントは、アプリケーションを 1 本のスレッドで動かします
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
-起動処理はコンパイル時に実行されます。インスタンスが開始するときには `SpringApplication.run` は
-終わっているので、最初のリクエストには 0.3 秒で応答します。そうでない場合は 5.8 秒以上かかります。
-**Spring Boot が起動時にホストに尋ねるものも、ここで固定されます。** 環境変数も、モジュールの横の
-設定ファイルも「ない」ものになるため、デプロイ先で `SERVER_PORT` や `SPRING_APPLICATION_JSON` を
-設定しても何も変わりません。アプリケーションの設定は `application.properties` に書きます
-（[固定されるもの](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。
-起動時にデプロイ先の環境を読むアプリケーションでは、`startupImage` を指定しません。`closed` の
-インスタンスはリクエストを 1 つずつ処理します。`java.net.http.HttpClient`（`RestClient`）に到達する
-プログラムは、`size` と同じようにコンパイルされます。
+起動処理はコンパイル時に実行されます（`startupImage` は `all`）。インスタンスが開始するときには
+`SpringApplication.run` は終わっているので、最初のリクエストには 0.3 秒で応答します。そうでない場合は
+5.8 秒以上かかります。**Spring Boot が起動時にホストに尋ねるものも、ここで固定されます**（`config` と
+`all` の答え）。環境変数も、モジュールの横の設定ファイルも「ない」ものになるため、デプロイ先で
+`SERVER_PORT` や `SPRING_APPLICATION_JSON` を設定しても何も変わりません。アプリケーションの設定は
+`application.properties` に書きます
+（[レベルと固定されるもの](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。
+`config` ではなく `all` なのは、logback が開始時刻をヒープに残すからです（`LoggerContext.birthTime`、
+ステータスの項目のタイムスタンプ）。別の時計での `config` の 2 回目の実行がこの違いを見つけ、イメージを
+採用しません。起動時にデプロイ先の環境を読むアプリケーションでは、`startupImage` を指定しません。既定の
+`auto` では、そうした起動処理はモジュールに残されます。`closed` のインスタンスはリクエストを 1 つずつ
+処理します。`java.net.http.HttpClient`（`RestClient`）に到達するプログラムは、`size` と同じように
+コンパイルされます。
 
 もう 1 つ実行を足すと、Cloudflare Worker ができます。モジュール、グルー、エントリーが 1 つのディレクトリに
 書き出され、`wrangler.jsonc` はそのエントリーを Worker の `main` として指します。
@@ -266,7 +270,7 @@ public class Application {
 		<hostOutput>true</hostOutput>
 		<optimize>closed</optimize>
 		<emitWorkerEntry>true</emitWorkerEntry>
-		<startupImage>true</startupImage>
+		<startupImage>all</startupImage>
 	</configuration>
 </execution>
 ```
@@ -327,7 +331,7 @@ JDK との違いはログにあり、レスポンスにはありません。Spri
 | 起動処理を残したコンポーネント | 5,530,915 B | 2,518,327 | 1.6〜1.7 秒。このときインスタンスが起動する |
 | `<optimize>size</optimize>` のコンポーネント | 16,344,611 B | 4,365,622 | 2.5〜2.6 秒 |
 | 既定のレベルのコンポーネント | 26,646,646 B | 5,314,555 | 1.7〜1.8 秒 |
-| Worker（`startupImage`） | 5,040,937 B | 2,456,277 | node 24 での最初のリクエストは 423〜504 ms |
+| Worker（`startupImage` `all`） | 5,040,937 B | 2,456,277 | node 24 での最初のリクエストは 423〜504 ms |
 | 起動処理をモジュールに残した Worker | 5,401,080 B | 2,473,831 | 3,132〜3,473 ms |
 
 Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB）大きくなりますが、Cloudflare の
@@ -349,7 +353,9 @@ Spring Framework の上の WebMvc.fn の hello world は 0.93 MB、gzip で 0.50
 同じコントローラーをコンポーネントスキャンと Spring の AOT エンジンで動かします。その Worker は約 2.4 MB、
 gzip で 1.2 MB で、node での最初のリクエストは 0.3 秒です。どちらのモジュールも、起動処理をコンパイル時に
 実行すると小さくなり、インスタンスの最初のリクエストも短くなります。コンポーネントと Worker の実行は
-`startupImage` でこれを明示的に指定しており、コンパイルは 1 回で済みます
+`startupImage` で `all` を明示的に指定しており、サイズにかかわらず起動処理を実行したモジュールを採用し、
+コンパイルは 1 回で済みます（Spring のコンテキストが開始時刻 `StaticWebApplicationContext.startupDate`
+を残すため時計に依存するイメージで、`config` では採用されません）
 （[起動処理をコンパイル時に実行する](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。
 コンポーネントも `closed` でコンパイルし、2.2 MB、gzip で 1.1 MB です（既定のレベルでは 11.6 MB と 2.5 MB）。
 

@@ -99,7 +99,9 @@
 						The component, for `wasmtime serve`: one thread, the start-up run where
 						it is compiled. What Spring Boot asks its host as it starts -
 						environment variables, configuration files - is answered there with
-						nothing, so application.properties configures the application.
+						nothing, so application.properties configures the application. `all`:
+						logback keeps the start time (LoggerContext.birthTime, its status
+						entries' timestamps), so the image depends on the clock.
 					-->
 					<execution>
 						<id>component</id>
@@ -109,7 +111,7 @@
 						<configuration>
 							<component>true</component>
 							<optimize>closed</optimize>
-							<startupImage>true</startupImage>
+							<startupImage>all</startupImage>
 						</configuration>
 					</execution>
 					<!--
@@ -127,7 +129,7 @@
 							<hostOutput>true</hostOutput>
 							<optimize>closed</optimize>
 							<emitWorkerEntry>true</emitWorkerEntry>
-							<startupImage>true</startupImage>
+							<startupImage>all</startupImage>
 						</configuration>
 					</execution>
 				</executions>

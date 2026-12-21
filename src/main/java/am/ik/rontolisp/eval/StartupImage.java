@@ -29,7 +29,9 @@ import am.ik.rontolisp.ArrayElementTypes;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispBigInteger;
 import am.ik.rontolisp.LispChar;
+import am.ik.rontolisp.LispComplex;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispRatio;
 import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispDoubleFloatArray;
 import am.ik.rontolisp.LispFunction;
@@ -66,19 +68,20 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The start-up runs in the interpreter over the program's own forms, read and lowered for
  * the module, with the module's answers where the two differ: a lock is nothing on one
- * thread, a {@code --no-wasi} module has no environment, and its clock reads the time its
- * host set, here the build machine's. What else a module reads of its host as it starts
- * -- entropy, input, a host call -- has no answer here: the run stops, and the program is
- * handed on as it came (the reason in {@link Outcome#declined}). So does a heap holding a
- * value this class cannot make again. What the start-up wrote is written again as the
- * module starts, in order.
- *
- * <p>
- * A component has a host that answers: variables of its environment, files, the time its
- * instance starts at. A start-up that asks for one of them stops there as it does for
- * entropy, unless the build asks for the run ({@link #ASKED}): it then starts under a
- * host granting nothing, at the build's time, and what it made of those answers stays in
- * the module whatever the host it runs under grants.
+ * thread, and its clock reads the build's time ({@code SOURCE_DATE_EPOCH} or the
+ * machine's) at one reading. How much of its host the run may take is {@link Level}:
+ * under {@link Level#AUTO}, the rule, a question of the environment, the arguments, the
+ * files or the zone stops there as entropy does, and a start-up that reads the clock runs
+ * twice at two readings, the image kept where the heaps are equal ({@link ClockCheck}); a
+ * clock-dependent image is declined naming where, or kept with a warning under
+ * {@link Level#ALL}. {@link Level#CONFIG} and {@link Level#ALL} answer the environment,
+ * the arguments, the files and the zone as a host granting nothing does (the build's),
+ * and what the start-up made of those answers stays in the module whatever the host it
+ * runs under grants. What else a module reads of its host as it starts -- entropy, input,
+ * a host call -- has no answer here: the run stops, and the program is handed on as it
+ * came (the reason in {@link Outcome#declined}). So does a heap holding a value this
+ * class cannot make again. What the start-up wrote is written again as the module starts,
+ * in order.
  *
  * <p>
  * The heap becomes {@code startup-image.lisp}'s decoder over a vector of bytes, a vector
@@ -93,17 +96,72 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Whether the module is the smaller for it is not answered here: the heap is bytes of the
  * module too, and what the backend makes of either program is the backend's to say. The
- * compiler compiles both and keeps the smaller module ({@link #SIZED},
+ * compiler compiles both and keeps the smaller module ({@link #sized(Level)},
  * {@code cli/WasmSourceCompiler}).
  */
 public final class StartupImage {
 
 	/**
-	 * Whether a compile told nothing of its own runs the start-up where it compiles at
-	 * all: it does, unless {@code -Drontolisp.startup-image=false}
-	 * ({@code .kb/startup-image.md}, "Measured").
+	 * How much a Java program's start-up may take from its host where it runs at compile
+	 * time ({@code -Drontolisp.startup-image}, {@link #parse}).
 	 */
-	public static final boolean REQUESTED = !"false".equals(System.getProperty("rontolisp.startup-image"));
+	public enum Level {
+
+		/**
+		 * The rule: the environment, the arguments, the files and the zone end the run,
+		 * on a {@code --no-wasi} module and a component alike; the clock is kept only
+		 * where a second run at another reading shows the image does not depend on it.
+		 */
+		AUTO,
+
+		/**
+		 * The environment, the arguments, the files and the zone are the build's (a host
+		 * granting nothing); the clock as in {@link #AUTO}, a clock-dependent image
+		 * declined with a warning naming where.
+		 */
+		CONFIG,
+
+		/**
+		 * As {@link #CONFIG}, and a clock-dependent image is kept, with a warning naming
+		 * where, whatever its module's size.
+		 */
+		ALL,
+
+		/** No start-up runs where the program is compiled. */
+		OFF;
+
+		/**
+		 * Parses a level: {@code auto}, {@code config}, {@code all}, {@code off}, and the
+		 * former switch's {@code true} for {@code all} and {@code false} for {@code off}.
+		 * @param value the text
+		 * @return the level
+		 * @throws IllegalArgumentException where the text names none
+		 */
+		public static Level parse(String value) {
+			return switch (value.trim().toLowerCase(java.util.Locale.ROOT)) {
+				case "auto" -> AUTO;
+				case "config" -> CONFIG;
+				case "all", "true" -> ALL;
+				case "off", "false" -> OFF;
+				default -> throw new IllegalArgumentException(
+						"startup image level: expected auto, config, all or off (or true / false): " + value);
+			};
+		}
+
+	}
+
+	/** The property naming the level ({@code -Drontolisp.startup-image}). */
+	public static final String LEVEL_PROPERTY = "rontolisp.startup-image";
+
+	/**
+	 * The level {@code -Drontolisp.startup-image} names, {@link Level#AUTO} where it is
+	 * unset.
+	 * @return the level
+	 */
+	public static Level level() {
+		String value = System.getProperty(LEVEL_PROPERTY);
+		return value == null || value.isBlank() ? Level.AUTO : Level.parse(value);
+	}
 
 	/**
 	 * Whether the image folds what its heap decides
@@ -113,19 +171,16 @@ public final class StartupImage {
 	private static final boolean FOLD = !"false".equals(System.getProperty("rontolisp.startup-image.fold"));
 
 	/**
-	 * Whether a start-up run here by a compile told nothing of its own is kept only where
-	 * its module is the smaller one: it is, unless the start-up was asked to run here
-	 * whatever its module's size ({@code -Drontolisp.startup-image=true}: for the time of
-	 * an instance's first request) or the image was asked for as it is, without its fold.
+	 * Whether the module of a start-up run here is kept only where it is the smaller one
+	 * ({@code .kb/startup-image.md}, "The size rule"): under {@link Level#AUTO} and
+	 * {@link Level#CONFIG}, while the image is folded; {@link Level#ALL} keeps it
+	 * whatever its size.
+	 * @param level the level
+	 * @return whether the two modules are compiled and the smaller kept
 	 */
-	public static final boolean SIZED = FOLD && !"true".equals(System.getProperty("rontolisp.startup-image"));
-
-	/**
-	 * Whether a compile told nothing of its own was asked to run the start-up here, by
-	 * {@code -Drontolisp.startup-image=true}: what lets a component's start-up take the
-	 * answers of a host granting nothing.
-	 */
-	public static final boolean ASKED = "true".equals(System.getProperty("rontolisp.startup-image"));
+	public static boolean sized(Level level) {
+		return FOLD && (level == Level.AUTO || level == Level.CONFIG);
+	}
 
 	/**
 	 * Whether the fold evaluates here a call of constants of the run time's readers of
@@ -157,6 +212,11 @@ public final class StartupImage {
 
 	/** The global of the table {@code String.intern()} answers from (java.lisp). */
 	private static final String INTERNED = RONTOLISP + "%JAVA-INTERNED";
+
+	/**
+	 * The global of the table {@code System.identityHashCode} answers from (java.lisp).
+	 */
+	private static final String IDENTITIES = RONTOLISP + "%JAVA-IDENTITIES";
 
 	// The kinds of object the decoder makes (startup-image.lisp, %startup-make).
 	private static final int CONS = 0;
@@ -296,13 +356,23 @@ public final class StartupImage {
 	}
 
 	/**
-	 * What came of a program: the forms the backend compiles, and why the start-up still
-	 * runs where the program starts when it does.
+	 * What came of a program: the forms the backend compiles, why the start-up still runs
+	 * where the program starts when it does, and what the build should warn of.
 	 *
 	 * @param program the program
 	 * @param declined why its start-up was not run here, or {@code null} when it was
 	 */
-	public record Outcome(List<LispVal> program, @Nullable String declined) {
+	public record Outcome(List<LispVal> program, @Nullable String declined, @Nullable String warning) {
+
+		/**
+		 * An outcome without a warning.
+		 * @param program the program
+		 * @param declined why its start-up was not run here, or {@code null}
+		 */
+		public Outcome(List<LispVal> program, @Nullable String declined) {
+			this(program, declined, null);
+		}
+
 	}
 
 	/**
@@ -314,26 +384,25 @@ public final class StartupImage {
 	 * @return the outcome
 	 */
 	public static Outcome apply(List<LispVal> program, Features features) {
-		return apply(program, features, (String) null, false);
+		return apply(program, features, RUN_BUDGET_STEPS, null, Level.AUTO);
 	}
 
 	/**
-	 * Runs a lowered Java program's start-up, as {@link #apply(List, Features)}, with the
-	 * clock of a build the caller names.
+	 * Runs a lowered Java program's start-up, as {@link #apply(List, Features)}, at a
+	 * level and with the clock of a build the caller names.
 	 * @param program the expanded, spliced and pruned top-level forms of a program a
 	 * {@code --no-wasi} module at {@code --optimize=closed} runs
 	 * @param features the target's reader features
+	 * @param level how much of its host the start-up may take
 	 * @param sourceDateEpoch the build's clock as {@code SOURCE_DATE_EPOCH} writes it, a
 	 * count of seconds since the epoch ({@link #buildClockMillis}), or {@code null} for
 	 * the variable of the environment, and the machine's clock where it is not set
-	 * @param asked whether the build asks for the run, so that a component's start-up
-	 * takes the answers of a host granting nothing; a {@code --no-wasi} module's has them
-	 * either way
 	 * @return the outcome
 	 */
-	public static Outcome apply(List<LispVal> program, Features features, @Nullable String sourceDateEpoch,
-			boolean asked) {
-		return apply(program, features, RUN_BUDGET_STEPS, sourceDateEpoch, asked);
+	public static Outcome apply(List<LispVal> program, Features features, Level level,
+			@Nullable String sourceDateEpoch) {
+		return apply(program, features, RUN_BUDGET_STEPS,
+				sourceDateEpoch != null ? sourceDateEpoch : System.getenv("SOURCE_DATE_EPOCH"), level);
 	}
 
 	/**
@@ -344,12 +413,12 @@ public final class StartupImage {
 	 * @return the outcome
 	 */
 	static Outcome apply(List<LispVal> program, Features features, long budgetSteps) {
-		return apply(program, features, budgetSteps, null, false);
+		return apply(program, features, budgetSteps, null, Level.AUTO);
 	}
 
 	private static Outcome apply(List<LispVal> program, Features features, long budgetSteps,
-			@Nullable String sourceDateEpoch, boolean asked) {
-		Outcome outcome = attempt(program, features, budgetSteps, sourceDateEpoch, asked);
+			@Nullable String sourceDateEpoch, Level level) {
+		Outcome outcome = attempt(program, features, budgetSteps, sourceDateEpoch, level);
 		if (outcome.declined() != null) {
 			said(() -> "declined: " + outcome.declined());
 		}
@@ -368,7 +437,7 @@ public final class StartupImage {
 	}
 
 	private static Outcome attempt(List<LispVal> program, Features features, long budgetSteps,
-			@Nullable String sourceDateEpoch, boolean asked) {
+			@Nullable String sourceDateEpoch, Level level) {
 		int entry = -1;
 		for (int i = program.size() - 1; i >= 0; i--) {
 			if (isJavaEntry(program.get(i))) {
@@ -399,19 +468,31 @@ public final class StartupImage {
 				return new Outcome(program, "a top-level form defines inside it: " + head(form));
 			}
 		}
-		Run run = new Run(features, sourceDateEpoch != null ? sourceDateEpoch : System.getenv("SOURCE_DATE_EPOCH"),
-				asked);
+		Run run = new Run(features, sourceDateEpoch, level);
 		long started = System.nanoTime();
 		String stopped = run.evaluate(program, entry, budgetSteps);
 		if (stopped != null) {
 			return new Outcome(program, stopped);
 		}
 		long ran = (System.nanoTime() - started) / 1_000_000;
+		String clockWarning = null;
+		if (run.clockRead) {
+			String depends = clockDependence(run, program, entry, budgetSteps);
+			said(() -> depends == null ? "the start-up read the clock; the image does not depend on it"
+					: "the start-up read the clock; " + depends);
+			if (depends != null) {
+				String reason = "the start-up depends on the clock: " + depends;
+				if (level != Level.ALL) {
+					return new Outcome(program, reason, reason);
+				}
+				clockWarning = reason;
+			}
+		}
 		try {
 			Image image = new Image(run, program, entry);
 			List<LispVal> rewritten = image.rewrite();
 			said(() -> "the start-up ran " + ran + " ms; " + image.summary());
-			return new Outcome(rewritten, null);
+			return new Outcome(rewritten, null, clockWarning);
 		}
 		catch (Declined declined) {
 			return new Outcome(program, declined.getMessage());
@@ -422,6 +503,540 @@ public final class StartupImage {
 			CompileWarnings.note("warning: " + reason + ": the start-up runs where the module starts");
 			return new Outcome(program, reason);
 		}
+	}
+
+	/**
+	 * Whether the heap a start-up left depends on the clock: a second run of the same
+	 * program at another reading of the clock, compared with the first without the
+	 * recorded output (what the start-up wrote is not part of the heap).
+	 * @return the first objects that differ, by class and field path, or {@code null}
+	 * where the two heaps are equal
+	 */
+	private static @Nullable String clockDependence(Run run, List<LispVal> program, int entry, long budgetSteps) {
+		Run later = run.atAnotherClock();
+		long started = System.nanoTime();
+		String stopped = later.evaluate(program, entry, budgetSteps);
+		long ran = (System.nanoTime() - started) / 1_000_000;
+		said(() -> "the second run of the start-up ran " + ran + " ms");
+		if (stopped != null) {
+			return "a second run at another reading of the clock stopped: " + stopped;
+		}
+		return ClockCheck.differences(run, later, program, entry);
+	}
+
+	/** The monotonic reading of the clock check's second run. */
+	private static final long OTHER_MONO_NANOS = 1_000_000_000L;
+
+	/**
+	 * Another reading of the epoch clock than the one given, differing from it in every
+	 * calendar field -- year, month, day, weekday, hour, minute, second, millisecond --
+	 * as UTC tells them.
+	 * @param unixNanos the reading, epoch nanoseconds
+	 * @return the other reading, epoch nanoseconds
+	 */
+	static long otherClockNanos(long unixNanos) {
+		java.time.ZonedDateTime first = java.time.Instant.ofEpochMilli(Math.floorDiv(unixNanos, 1_000_000L))
+			.atZone(java.time.ZoneOffset.UTC);
+		int year = first.getYear() + 1;
+		int month = first.getMonthValue() % 12 + 1;
+		int day = otherDay(year, month, first.getDayOfWeek(), first.getDayOfMonth());
+		int millis = (first.getNano() / 1_000_000 + 1) % 1000;
+		java.time.ZonedDateTime other = java.time.ZonedDateTime.of(year, month, day, (first.getHour() + 1) % 24,
+				(first.getMinute() + 1) % 60, (first.getSecond() + 1) % 60, millis * 1_000_000,
+				java.time.ZoneOffset.UTC);
+		return other.toInstant().toEpochMilli() * 1_000_000L;
+	}
+
+	private static int otherDay(int year, int month, java.time.DayOfWeek weekday, int day) {
+		int length = java.time.YearMonth.of(year, month).lengthOfMonth();
+		for (int candidate = 1; candidate <= length; candidate++) {
+			if (candidate != day && java.time.LocalDate.of(year, month, candidate).getDayOfWeek() != weekday) {
+				return candidate;
+			}
+		}
+		return day == 1 ? 2 : 1;
+	}
+
+	/**
+	 * Compares the heap one run of a start-up left with the heap a second run leaves: the
+	 * program's globals and what they reach, the recorded output left out. The first
+	 * objects that differ are named by the global they are reached by and the classes and
+	 * fields of the path to them ({@code .kb/startup-image.md}, "The clock").
+	 */
+	private static final class ClockCheck {
+
+		private static final int MAX_DIFFERENCES = 3;
+
+		/** The longest path said whole, in characters: the middle is left out past it. */
+		private static final int PATH_SHOWN = 240;
+
+		private final List<String> differences = new ArrayList<>();
+
+		private final ArrayDeque<String> steps = new ArrayDeque<>();
+
+		private final IdentityHashMap<LispVal, LispVal> paired = new IdentityHashMap<>();
+
+		private final IdentityHashMap<LispVal, LispVal> reverse = new IdentityHashMap<>();
+
+		private ClockCheck() {
+		}
+
+		static @Nullable String differences(Run first, Run second, List<LispVal> program, int entry) {
+			ClockCheck check = new ClockCheck();
+			List<String> globals = new ArrayList<>();
+			for (int i = 0; i < entry; i++) {
+				LispVal form = program.get(i);
+				if (isGlobalDefiner(form)) {
+					globals.add(((LispSymbol) ((LispCons) ((LispCons) form).cdr()).car()).name());
+				}
+			}
+			// the run time's own tables (the identity hashes, the monitors) hold every
+			// object the start-up touched: the program's globals name a difference more
+			// directly, and those are walked last
+			for (int pass = 0; pass < 2; pass++) {
+				for (String name : globals) {
+					if (bookkeeping(name) != (pass == 1)) {
+						continue;
+					}
+					check.root(first, second, name);
+					if (check.full()) {
+						return String.join("; ", check.differences);
+					}
+				}
+			}
+			return check.differences.isEmpty() ? null : String.join("; ", check.differences);
+		}
+
+		/**
+		 * Whether a global is one of the run time's own tables of what the program
+		 * touched.
+		 */
+		private static boolean bookkeeping(String name) {
+			return name.equals(IDENTITIES) || name.startsWith(RONTOLISP + "%JAVA-");
+		}
+
+		private void root(Run first, Run second, String name) {
+			this.steps.addLast(name);
+			compare(first.valueOf(new LispSymbol(name)), second.valueOf(new LispSymbol(name)));
+			this.steps.removeLast();
+		}
+
+		private boolean full() {
+			return this.differences.size() >= MAX_DIFFERENCES;
+		}
+
+		/**
+		 * Pairs two objects, each with just the other: answers true where the pair was
+		 * met before, null where the pairing disagrees with one made before (said so),
+		 * false where the pair is new.
+		 */
+		private @Nullable Boolean pair(LispVal a, LispVal b) {
+			LispVal seen = this.paired.get(a);
+			if (seen != null) {
+				if (seen != b) {
+					differ(a, b);
+					return null;
+				}
+				return Boolean.TRUE;
+			}
+			LispVal back = this.reverse.get(b);
+			if (back != null) {
+				differ(a, b);
+				return null;
+			}
+			this.paired.put(a, b);
+			this.reverse.put(b, a);
+			return Boolean.FALSE;
+		}
+
+		private void differ(@Nullable LispVal a, @Nullable LispVal b) {
+			if (!full()) {
+				this.differences.add(path() + " (" + describe(a) + " vs " + describe(b) + ")");
+			}
+		}
+
+		/**
+		 * The path from the global to the value: its steps, consecutive repeats counted,
+		 * the middle left out where it is longer than {@link #PATH_SHOWN}.
+		 */
+		private String path() {
+			StringBuilder joined = new StringBuilder();
+			String previous = null;
+			int repeats = 0;
+			for (String step : this.steps) {
+				if (previous != null && previous.equals(step)) {
+					repeats++;
+					continue;
+				}
+				appendStep(joined, previous, repeats);
+				previous = step;
+				repeats = 0;
+			}
+			appendStep(joined, previous, repeats);
+			String path = joined.toString();
+			if (path.length() <= PATH_SHOWN) {
+				return path;
+			}
+			int half = (PATH_SHOWN - 5) / 2;
+			return path.substring(0, half) + " ... " + path.substring(path.length() - half);
+		}
+
+		private static void appendStep(StringBuilder joined, @Nullable String step, int repeats) {
+			if (step == null) {
+				return;
+			}
+			if (joined.length() > 0) {
+				joined.append(" -> ");
+			}
+			joined.append(step);
+			if (repeats > 0) {
+				joined.append(" (x").append(repeats + 1).append(')');
+			}
+		}
+
+		private void compare(@Nullable LispVal a, @Nullable LispVal b) {
+			if (full()) {
+				return;
+			}
+			if (a == b) {
+				return;
+			}
+			if (a == null || b == null || a.getClass() != b.getClass()) {
+				differ(a, b);
+				return;
+			}
+			switch (a) {
+				case LispNil nil -> {
+				}
+				case LispTrue t -> {
+				}
+				case LispInteger integer -> {
+					if (integer.value() != ((LispInteger) b).value()) {
+						differ(a, b);
+					}
+				}
+				case LispBigInteger integer -> {
+					if (!integer.value().equals(((LispBigInteger) b).value())) {
+						differ(a, b);
+					}
+				}
+				case LispChar character -> {
+					if (character.codePoint() != ((LispChar) b).codePoint()) {
+						differ(a, b);
+					}
+				}
+				case LispDouble number -> {
+					if (Double.doubleToRawLongBits(number.value()) != Double
+						.doubleToRawLongBits(((LispDouble) b).value())) {
+						differ(a, b);
+					}
+				}
+				case LispRatio ratio -> {
+					if (!ratio.equals(b)) {
+						differ(a, b);
+					}
+				}
+				case LispComplex complex -> {
+					LispComplex other = (LispComplex) b;
+					step("real", complex.real(), other.real());
+					step("imag", complex.imag(), other.imag());
+				}
+				case LispSymbol symbol -> {
+					if (!symbol.name().equals(((LispSymbol) b).name())) {
+						differ(a, b);
+					}
+				}
+				case LispString string -> {
+					LispString other = (LispString) b;
+					if (!string.value().equals(other.value()) || string.sourceLiteral() != other.sourceLiteral()
+							|| string.fillPointer() != other.fillPointer()
+							|| string.adjustable() != other.adjustable()) {
+						differ(a, b);
+					}
+				}
+				case LispCons cons -> {
+					Boolean known = pair(cons, b);
+					if (known == null || known) {
+						return;
+					}
+					compareList(cons, (LispCons) b);
+				}
+				case LispArray array -> {
+					Boolean known = pair(array, b);
+					if (known == null || known) {
+						return;
+					}
+					compareArray(array, (LispArray) b);
+				}
+				case LispIntVector vector -> {
+					Boolean known = pair(vector, b);
+					if (known == null || known) {
+						return;
+					}
+					LispIntVector other = (LispIntVector) b;
+					if (vector.width() != other.width() || vector.length() != other.length()) {
+						differ(a, b);
+						return;
+					}
+					for (int i = 0; i < vector.length(); i++) {
+						if (vector.elementAt(i) != other.elementAt(i)) {
+							step("[" + i + "]", vector, other);
+							return;
+						}
+					}
+				}
+				case LispDoubleFloatArray doubles -> {
+					if (!java.util.Arrays.equals(doubles.dims(), ((LispDoubleFloatArray) b).dims())
+							|| !java.util.Arrays.equals(doubles.data(), ((LispDoubleFloatArray) b).data())) {
+						differ(a, b);
+					}
+				}
+				case LispSingleFloatArray singles -> {
+					if (!java.util.Arrays.equals(singles.dims(), ((LispSingleFloatArray) b).dims())
+							|| !java.util.Arrays.equals(singles.data(), ((LispSingleFloatArray) b).data())) {
+						differ(a, b);
+					}
+				}
+				case LispInstance instance -> {
+					Boolean known = pair(instance, b);
+					if (known == null || known) {
+						return;
+					}
+					compareInstance(instance, (LispInstance) b);
+				}
+				case LispHashTable table -> {
+					Boolean known = pair(table, b);
+					if (known == null || known) {
+						return;
+					}
+					compareTable(table, (LispHashTable) b);
+				}
+				case LispLambda closure -> {
+					Boolean known = pair(closure, b);
+					if (known == null || known) {
+						return;
+					}
+					compareClosure(closure, (LispLambda) b);
+				}
+				case LispFunction function -> {
+					Boolean known = pair(function, b);
+					if (known == null || known) {
+						return;
+					}
+					if (!function.name().equals(((LispFunction) b).name())) {
+						differ(a, b);
+					}
+				}
+				default -> {
+					// a value the image would decline for its class whatever the clock
+					// said
+				}
+			}
+		}
+
+		/** Compares two values under a step of the path. */
+		private void step(String segment, @Nullable LispVal a, @Nullable LispVal b) {
+			this.steps.addLast(segment);
+			compare(a, b);
+			this.steps.removeLast();
+		}
+
+		private void compareList(LispCons cons, LispCons other) {
+			LispCons left = cons;
+			LispCons right = other;
+			int i = 0;
+			while (!full()) {
+				step("[" + i + "]", left.car(), right.car());
+				if (full()) {
+					return;
+				}
+				LispVal leftRest = left.cdr();
+				LispVal rightRest = right.cdr();
+				if (leftRest == rightRest) {
+					return;
+				}
+				if (leftRest instanceof LispCons nextLeft && rightRest instanceof LispCons nextRight) {
+					Boolean known = pair(nextLeft, nextRight);
+					if (known == null || known) {
+						return;
+					}
+					left = nextLeft;
+					right = nextRight;
+					i++;
+				}
+				else {
+					step("[" + (i + 1) + "]", leftRest, rightRest);
+					return;
+				}
+			}
+		}
+
+		private void compareArray(LispArray array, LispArray other) {
+			if (!java.util.Arrays.equals(array.dimensions(), other.dimensions())
+					|| array.fillPointer() != other.fillPointer() || array.adjustable() != other.adjustable()
+					|| array.elementTypeCode() != other.elementTypeCode()
+					|| (array.displacedTo() == null) != (other.displacedTo() == null)) {
+				differ(array, other);
+				return;
+			}
+			if (array.displacedTo() != null) {
+				step("displaced", array.displacedTo(), other.displacedTo());
+				if (array.displacedOffset() != other.displacedOffset()) {
+					differ(array, other);
+				}
+				return;
+			}
+			LispVal[] left = array.data();
+			LispVal[] right = other.data();
+			if (left.length != right.length) {
+				differ(array, other);
+				return;
+			}
+			for (int i = 0; i < left.length && !full(); i++) {
+				step("[" + i + "]", left[i] == null ? LispNil.INSTANCE : left[i],
+						right[i] == null ? LispNil.INSTANCE : right[i]);
+			}
+		}
+
+		private void compareInstance(LispInstance instance, LispInstance other) {
+			if (!instance.layout().tag().equals(other.layout().tag())) {
+				differ(instance, other);
+				return;
+			}
+			int count = instance.slotCount();
+			if (count != other.slotCount()) {
+				differ(instance, other);
+				return;
+			}
+			List<String> names = instance.layout().slotNames();
+			String className = simpleName(instance.layout().printName());
+			for (int i = 0; i < count && !full(); i++) {
+				String slot = i < names.size() ? names.get(i) : "#" + i;
+				LispVal left = instance.slot(i);
+				LispVal right = other.slot(i);
+				step(className + "." + slot, left == null ? LispNil.INSTANCE : left,
+						right == null ? LispNil.INSTANCE : right);
+			}
+			if (!full() && (instance.funcallableFunction() != null || other.funcallableFunction() != null)) {
+				step("function", instance.funcallableFunction(), other.funcallableFunction());
+			}
+		}
+
+		private void compareTable(LispHashTable table, LispHashTable other) {
+			if (table.testCode() != other.testCode()) {
+				differ(table, other);
+				return;
+			}
+			List<LispHashTable.Entry> left = table.entries();
+			List<LispHashTable.Entry> right = other.entries();
+			if (left.size() != right.size()) {
+				differ(table, other);
+				return;
+			}
+			for (int i = 0; i < left.size() && !full(); i++) {
+				LispHashTable.Entry entry = left.get(i);
+				LispHashTable.Entry mate = right.get(i);
+				String key = "[" + keyLabel(entry.key()) + "]";
+				step(key, entry.key(), mate.key());
+				if (!full()) {
+					step(key, entry.value(), mate.value());
+				}
+			}
+		}
+
+		private void compareClosure(LispLambda closure, LispLambda other) {
+			if (!java.util.Objects.equals(closure.name(), other.name())
+					|| closure.params().size() != other.params().size()
+					|| !java.util.Objects.equals(closure.rest(), other.rest())
+					|| closure.body().size() != other.body().size()) {
+				differ(closure, other);
+				return;
+			}
+			for (int i = 0; i < closure.params().size(); i++) {
+				if (!closure.params().get(i).name().equals(other.params().get(i).name())) {
+					differ(closure, other);
+					return;
+				}
+			}
+			for (int i = 0; i < closure.body().size() && !full(); i++) {
+				step("body[" + i + "]", closure.body().get(i), other.body().get(i));
+			}
+			if (full()) {
+				return;
+			}
+			if (!(closure.closure() instanceof Environment scope) || !(other.closure() instanceof Environment mate)) {
+				if (closure.closure() != other.closure()) {
+					differ(closure, other);
+				}
+				return;
+			}
+			List<String> names = new ArrayList<>(scope.boundNames());
+			List<String> mates = new ArrayList<>(mate.boundNames());
+			names.sort(null);
+			mates.sort(null);
+			if (!names.equals(mates)) {
+				differ(closure, other);
+				return;
+			}
+			for (String name : names) {
+				if (full()) {
+					return;
+				}
+				step(name, scope.lookupOrNull(name), mate.lookupOrNull(name));
+			}
+		}
+
+		/** A class's name as a path says it: the part after the last package dot. */
+		private static String simpleName(String name) {
+			int dot = name.lastIndexOf('.');
+			return dot >= 0 ? name.substring(dot + 1) : name;
+		}
+
+		/**
+		 * What names a hash table's key in a path: scalars only, never a whole structure.
+		 */
+		private static String keyLabel(LispVal key) {
+			return switch (key) {
+				case LispString string -> "\"" + abbreviated(string.value()) + "\"";
+				case LispSymbol symbol -> symbol.name();
+				case LispInteger integer -> Long.toString(integer.value());
+				case LispChar character -> "char " + character.codePoint();
+				case LispNil nil -> "nil";
+				case LispTrue t -> "t";
+				case LispInstance instance -> simpleName(instance.layout().printName());
+				default -> key.getClass().getSimpleName();
+			};
+		}
+
+		/**
+		 * What a value is, for a difference: its class and a scalar's value, never a
+		 * structure's printed form (a heap's graph is large and shared).
+		 */
+		private static String describe(@Nullable LispVal value) {
+			if (value == null) {
+				return "unbound";
+			}
+			return switch (value) {
+				case LispNil nil -> "nil";
+				case LispTrue t -> "t";
+				case LispInteger integer -> integer.getClass().getSimpleName() + " " + integer.value();
+				case LispBigInteger integer -> integer.getClass().getSimpleName() + " " + integer.value();
+				case LispChar character -> "character " + character.codePoint();
+				case LispDouble number -> "double " + number.value();
+				case LispSymbol symbol -> "symbol " + symbol.name();
+				case LispString string ->
+					string.getClass().getSimpleName() + " \"" + abbreviated(string.value()) + "\"";
+				case LispInstance instance ->
+					instance.getClass().getSimpleName() + " of " + instance.layout().printName();
+				case LispCons cons -> "cons";
+				case LispArray array -> "array of " + array.data().length;
+				case LispHashTable table -> "hash table (" + table.entries().size() + " entries)";
+				case LispLambda closure -> "closure" + (closure.name() != null ? " " + closure.name() : "");
+				case LispFunction function -> "function " + function.name();
+				default -> value.getClass().getSimpleName();
+			};
+		}
+
 	}
 
 	// --- the forms ---------------------------------------------------------------------
@@ -551,7 +1166,23 @@ public final class StartupImage {
 
 		final Environment global;
 
+		final Level level;
+
+		final Features features;
+
 		@Nullable String barrier;
+
+		/**
+		 * Whether the start-up read the clock ({@code %nano-time} or
+		 * {@code %unix-nano-time}).
+		 */
+		boolean clockRead;
+
+		/** The epoch nanoseconds the clock answers: one reading for the whole run. */
+		final long unixNanos;
+
+		/** The monotonic nanoseconds the clock answers. */
+		final long monoNanos;
 
 		/** The values of the interpreter's own globals before the program ran. */
 		final Map<String, LispVal> before = new HashMap<>();
@@ -569,10 +1200,26 @@ public final class StartupImage {
 		private final Set<String> answered = new HashSet<>();
 
 		Run(Features features) {
-			this(features, System.getenv("SOURCE_DATE_EPOCH"), false);
+			this(features, System.getenv("SOURCE_DATE_EPOCH"), Level.AUTO);
 		}
 
-		Run(Features features, @Nullable String sourceDateEpoch, boolean asked) {
+		Run(Features features, @Nullable String sourceDateEpoch, Level level) {
+			this(features, level,
+					buildClockMillis(sourceDateEpoch != null ? sourceDateEpoch : System.getenv("SOURCE_DATE_EPOCH"),
+							System.currentTimeMillis()) * 1_000_000L,
+					null);
+		}
+
+		private Run(Features features, Level level, long unixNanos, @Nullable Long monoNanos) {
+			this.features = features;
+			this.level = level;
+			this.unixNanos = unixNanos;
+			boolean component = features.contains(Features.COMPONENT);
+			// A component's %nano-time counts from a moment of its host's own choosing
+			// (wasi:clocks' monotonic clock: a u64 from an unspecified start), so the
+			// reading a start-up keeps is the earliest there is: a later one is later on
+			// every host.
+			this.monoNanos = monoNanos != null ? monoNanos : (component ? 1 : unixNanos);
 			this.evaluator = new LispEvaluator(new PrintStream(recording(false), true, StandardCharsets.UTF_8),
 					InputStream.nullInputStream());
 			this.global = this.evaluator.globalEnvironment();
@@ -591,53 +1238,76 @@ public final class StartupImage {
 				String name = PackageRegistry.qualify(LispNames.RONTOLISP_PKG, member);
 				this.global.defineFunction(name, new LispFunction(name, args -> args.get(0)));
 			}
-			boolean component = features.contains(Features.COMPONENT);
 			if (component) {
 				// a wait on the stack: no time passes where the program is compiled
 				stop(LispNames.WAIT_SET_SWAP_INTERNAL, "which waits for a time");
 			}
-			if (component && !asked) {
-				// A component's host has answers of its own, another where each instance
-				// starts: the run ends where the start-up asks for one. (The variables
-				// and the arguments are an import's: hosted.)
-				for (String name : List.of(LispNames.HOST_GETCWD, LispNames.FILE_STAT_INTERNAL,
-						LispNames.READ_LINK_INTERNAL, LispNames.NANO_TIME, LispNames.UNIX_NANO_TIME)) {
-					stop(name, "which the component's host answers");
+			if (level == Level.AUTO) {
+				// Strict: the environment, the arguments, the files and the zone are the
+				// host's, another where each instance starts or runs: the run ends where
+				// the start-up asks for one. (A component's variables and arguments are
+				// an
+				// import's too: hosted.)
+				for (String name : List.of(LispNames.HOST_GETENV, LispNames.HOST_ENVIRON, LispNames.HOST_ARGV,
+						LispNames.HOST_GETCWD, LispNames.FILE_STAT_INTERNAL, LispNames.READ_LINK_INTERNAL)) {
+					stop(name, "which the host answers");
 				}
-				remember();
-				return;
 			}
-			// A --no-wasi module has no environment and no arguments: environ_sizes_get
-			// and args_sizes_get report none. Nor has a component under a host that
-			// grants none.
-			answer(LispNames.HOST_GETENV, LispNil.INSTANCE);
-			answer(LispNames.HOST_ENVIRON, LispNil.INSTANCE);
-			answer(LispNames.HOST_ARGV, LispNil.INSTANCE);
-			if (component) {
-				this.answered.addAll(List.of(LispNames.HOST_GETENV, LispNames.HOST_ENVIRON, LispNames.HOST_ARGV));
-				opensNothing();
+			else {
+				// A --no-wasi module has no environment and no arguments:
+				// environ_sizes_get
+				// and args_sizes_get report none. Nor has a component under a host that
+				// grants none.
+				answer(LispNames.HOST_GETENV, LispNil.INSTANCE);
+				answer(LispNames.HOST_ENVIRON, LispNil.INSTANCE);
+				answer(LispNames.HOST_ARGV, LispNil.INSTANCE);
+				if (component) {
+					this.answered.addAll(List.of(LispNames.HOST_GETENV, LispNames.HOST_ENVIRON, LispNames.HOST_ARGV));
+					opensNothing();
+				}
+				// Nor a file system: no working directory, and nothing is there where a
+				// path is asked for, whatever the machine compiling has there -- the
+				// module's own bodies (WasmLispCompiler: nil, and the fixnum of nothing
+				// there).
+				answer(LispNames.HOST_GETCWD, LispNil.INSTANCE);
+				answer(LispNames.FILE_STAT_INTERNAL, new LispInteger(1));
+				// and no link: the module's %read-link is nil (java.time asks
+				// /etc/localtime for the host's zone).
+				answer(LispNames.READ_LINK_INTERNAL, LispNil.INSTANCE);
 			}
-			// Nor a file system: no working directory, and nothing is there where a path
-			// is asked for, whatever the machine compiling has there -- the module's own
-			// bodies (WasmLispCompiler: nil, and the fixnum of nothing there).
-			answer(LispNames.HOST_GETCWD, LispNil.INSTANCE);
-			answer(LispNames.FILE_STAT_INTERNAL, new LispInteger(1));
-			// and no link: the module's %read-link is nil (java.time asks /etc/localtime
-			// for the host's zone).
-			answer(LispNames.READ_LINK_INTERNAL, LispNil.INSTANCE);
 			// Its clock is the epoch nanoseconds its host set before the start-up, which
 			// moves only when the host moves it: here the build machine's, at one reading
 			// for the whole run, and a later reading where the module runs is later --
-			// or the time SOURCE_DATE_EPOCH names, which makes two builds one module.
-			LispInteger now = new LispInteger(
-					buildClockMillis(sourceDateEpoch, System.currentTimeMillis()) * 1_000_000L);
-			// A component's %nano-time counts from a moment of its host's own choosing
-			// (wasi:clocks' monotonic clock: a u64 from an unspecified start), so the
-			// reading a start-up keeps is the earliest there is: a later one is later on
-			// every host.
-			answer(LispNames.NANO_TIME, component ? new LispInteger(1) : now);
-			answer(LispNames.UNIX_NANO_TIME, now);
+			// or the time SOURCE_DATE_EPOCH names, which makes two builds one module. A
+			// second run at another reading shows whether the image depends on it.
+			clock(LispNames.NANO_TIME, new LispInteger(this.monoNanos));
+			clock(LispNames.UNIX_NANO_TIME, new LispInteger(this.unixNanos));
 			remember();
+		}
+
+		/**
+		 * A run of the same program at another reading of the clock, differing in every
+		 * calendar field and in the monotonic clock (the clock check).
+		 * @return the second run
+		 */
+		Run atAnotherClock() {
+			long other = otherClockNanos(this.unixNanos);
+			boolean component = this.features.contains(Features.COMPONENT);
+			long monotonic = this.monoNanos == OTHER_MONO_NANOS ? OTHER_MONO_NANOS + 1 : OTHER_MONO_NANOS;
+			return new Run(this.features, this.level, other, component ? monotonic : null);
+		}
+
+		/**
+		 * Makes the clock's function answer one reading for the whole run and marks that
+		 * the start-up read it ({@link #clockRead}).
+		 */
+		private void clock(String name, LispVal value) {
+			if (this.global.lookupFunctionOrNull(name) != null) {
+				this.global.defineFunction(name, new LispFunction(name, args -> {
+					this.clockRead = true;
+					return value;
+				}));
+			}
 		}
 
 		/** Keeps what the interpreter holds of its own, before the program runs. */

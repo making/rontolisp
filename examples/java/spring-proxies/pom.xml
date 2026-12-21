@@ -125,7 +125,7 @@
 					<!--
 						The closed Worker: the module, its glue (worker.js) and its entry
 						(index.js) in target/worker, compiled on one thread, the start-up run
-						where it is compiled.
+						where it is compiled. `all`: Spring's context keeps its start time.
 					-->
 					<execution>
 						<id>worker</id>
@@ -138,7 +138,7 @@
 							<hostOutput>true</hostOutput>
 							<optimize>closed</optimize>
 							<emitWorkerEntry>true</emitWorkerEntry>
-							<startupImage>true</startupImage>
+							<startupImage>all</startupImage>
 						</configuration>
 					</execution>
 				</executions>

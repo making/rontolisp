@@ -37,7 +37,7 @@ The project's pom, and nothing here: its dependencies are the ones javac compile
 read from their sources jars, and the Worker is one execution of the
 [Maven plugin](../../../doc/en/compiling/maven-plugin.md)'s `wasm` goal -- `noWasi`,
 `hostOutput` (the log is the Worker's), `optimize` `closed` (one thread), `emitWorkerEntry`
-and `startupImage`. Spring Boot's own `process-aot` runs before it, as for a GraalVM native
+and `startupImage` `all`. Spring Boot's own `process-aot` runs before it, as for a GraalVM native
 image, and the module starts from what it generated
 ([A Spring Boot application](../../../doc/en/java/spring-mvc.md#a-spring-boot-application)).
 
@@ -50,7 +50,7 @@ is Spring Boot -- `SpringApplication`, the environment and its property sources,
 the auto-configurations' beans --, Jackson, which makes the module 1.0 MB (0.45 MB) larger,
 and logback.
 
-`startupImage` keeps the start-up run where the program is compiled
+`startupImage` `all` keeps the start-up run where the program is compiled
 ([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
 `SpringApplication.run` has run when the module is written, the banner and the log lines of
 the start are the build's, and an instance's first request takes 0.42-0.50 s under node 24,

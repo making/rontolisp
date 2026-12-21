@@ -501,73 +501,111 @@ Worker spends 332 ms of CPU time on its first request under node 24 where that o
 459, and the same program on [`webmvc-fn-lite`](../java/webmvc-fn.md) is 258,179 B
 (113,367) against 307,828 B (134,143).
 
-The program sees one thing of it: **the clock its start-up reads is the compiling
-machine's**, at one reading. A time the start-up kept or logged is the compilation's, a
-time read after it, where the module runs, is later; and two compilations of such a
-program are not one module byte for byte -- unless `SOURCE_DATE_EPOCH` is set, the
+The start-up reads the build's clock: the compiling machine's, at one reading, or the time
+`SOURCE_DATE_EPOCH` names, the
 [reproducible builds](https://reproducible-builds.org/specs/source-date-epoch/) convention:
-a count of seconds since the epoch, which the start-up then reads as its clock (a value that
-is no such count fails the compilation). The [Maven plugin](maven-plugin.md#wasm) reads the
-project's `project.build.outputTimestamp` in its place.
+a count of seconds since the epoch (a value that is no such count fails the compilation).
+The [Maven plugin](maven-plugin.md#wasm) reads the project's `project.build.outputTimestamp`
+in its place. A time read after the start-up, where the module runs, is later.
 
-The start-up has there what a `--no-wasi` module has as it starts -- no environment
-variable, no argument, no working directory, and no file where it asks whether one is
-there, whatever the compiling machine has -- and nothing else of a host. One that asks for
-more is left to the module, where it runs as at `size`: one that draws entropy
-(`Math.random()`, a `SecureRandom`'s draw, `UUID.randomUUID()`, a `Random` made with no
-seed: every instance would draw the same), opens a file, reads a socket or standard input,
-calls `System.exit` or a function of an imported WIT interface. So is one that has not ended
-within 60 million function calls and loop steps -- about a minute's run, counted rather than
-timed, so that a busy machine compiles the module an idle one does --, and one that leaves an
-object a module cannot begin with (an open stream).
+**How much of its host a start-up may take is its level**: `-Drontolisp.startup-image` for
+the command line, `-Drontolisp.startupImage` and the plugin's
+[`startupImage`](maven-plugin.md#wasm) for one execution. `auto` is the default; `off` and
+`all` are also what `false` and `true` meant before.
 
-**A component's host does answer, so a component's start-up that asks is left to it, unless
-the build asks for the run.** One that reads an environment variable, its arguments, the
-clock or whether a file is there runs where the component starts, so the component reads its
-host as at every other level; `hello-servlet`'s asks for `PORT`, Spring Boot's for a dozen
-variables and files. `-Drontolisp.startup-image=true`, and the plugin's
-[`startupImage`](maven-plugin.md#wasm), run it here all the same, as under a host that grants
-nothing, and **what it is answered then stays in the component, whatever the host it runs
-under grants**:
+| Level | Environment, arguments, files, zone | Clock |
+| --- | --- | --- |
+| `auto` | the run ends at a question of one: the start-up is left to the module | kept only where a second run shows the image does not depend on it |
+| `config` | the build's: answered as by a host granting nothing (the table below) | as `auto`: a clock-dependent image is left to the module, with a warning naming where |
+| `all` | as `config` | a clock-dependent image is kept, with a warning naming where; the start-up run's module is used whatever its size, compiled once |
+| `off` | no start-up runs where the program is compiled | |
+
+**Under `auto`, `config` and `all`, a start-up that read the clock runs a second time where it
+is compiled**, at another reading that differs in every calendar field -- year, month, day,
+weekday, hour, minute, second, millisecond -- and in the monotonic clock; the two heaps are
+compared without the recorded output (the log lines the start-up wrote). Equal heaps: the
+clock reached only the output, and the image is kept. Different heaps: the first objects that
+differ are named by the global they are reached from and the classes and fields of the path
+to them, and the image is declined under `auto` and `config`, kept with a warning under
+`all`. A start-up that reads no clock is not run again.
+
+**A component's host does answer, so under `auto` a component's start-up that asks is left to
+it.** One that reads an environment variable, its arguments or whether a file is there runs
+where the component starts, so the component reads its host as at every other level;
+`hello-servlet`'s asks for `PORT`, Spring Boot's for a dozen variables and files. Under
+`config` and `all` the start-up runs here all the same, as under a host that grants nothing,
+and **what it is answered then stays in the component, whatever the host it runs under
+grants**:
 
 | What the start-up asks for | What it is answered, for good |
 | --- | --- |
 | an environment variable, the arguments | none is set, there are none |
 | whether a file or a directory is there, the working directory | it is not, there is none |
 | the host's time zone | UTC |
-| `System.currentTimeMillis()`, a date | the clock of the compilation, as below |
+| `System.currentTimeMillis()`, a date | the clock of the compilation, as above |
 | `System.nanoTime()` | 1: every later reading is later |
-| a file opened, entropy, a sleep, a socket, a WIT interface's function | nothing: the start-up is left to the component, with a warning saying what it asked for |
+| a file opened, entropy, a sleep, a socket, a WIT interface's function | nothing: the start-up is left to the module, with a warning saying what it asked for |
 
-So a setting a program reads as it starts -- Spring Boot's `SERVER_PORT` or
-`SPRING_APPLICATION_JSON`, a database's address -- is the build's and not the deployment's:
-it has to be in what is compiled (`application.properties`). What a request's handler reads,
-`System.getenv` included, is the running host's answer as ever.
+The same answers are a `--no-wasi` module's at start -- no environment variable, no
+argument, no working directory, and no file where it asks whether one is there, whatever the
+compiling machine has. Under `auto` a question of the environment, the arguments, the files or
+the zone ends the run on a `--no-wasi` module too. Whatever the level, one that draws entropy
+(`Math.random()`, a `SecureRandom`'s draw, `UUID.randomUUID()`, a `Random` made with no seed:
+every instance would draw the same), opens a file, reads a socket or standard input, calls
+`System.exit` or a function of an imported WIT interface is left to the module, where it runs
+as at `size`. So is one that has not ended within 60 million function calls and loop steps --
+about a minute's run, counted rather than timed, so that a busy machine compiles the module
+an idle one does --, and one that leaves an object a module cannot begin with (an open stream).
 
-The objects a start-up left are bytes of the module too, so the compiler compiles such a
-program both ways, at once on two threads -- less time than one after the other, the memory
-of two --, and keeps the smaller module: a start-up that leaves many objects and decides
-little of the code after it is left to its module. The measure is the module as
-it is stored. Compressed, the objects take more than the code they stand for, so the two
-modules are nearer there, and the module kept can be the larger one:
+So a setting a program reads as it starts under `config` or `all` -- Spring Boot's
+`SERVER_PORT` or `SPRING_APPLICATION_JSON`, a database's address -- is the build's and not the
+deployment's: it has to be in what is compiled (`application.properties`). What a request's
+handler reads, `System.getenv` included, is the running host's answer as ever.
+
+Under `auto` and `config` the objects a start-up left are bytes of the module too, so the
+compiler compiles such a program both ways, at once on two threads -- less time than one after
+the other, the memory of two --, and keeps the smaller module: a start-up that leaves many
+objects and decides little of the code after it is left to its module. The measure is the
+module as it is stored. Compressed, the objects take more than the code they stand for, so the
+two modules are nearer there, and the module kept can be the larger one:
 [`rest-controller`](../java/spring-mvc.md)'s Worker is 2,145,791 B (gzip -9 1,057,159)
 with its start-up run where it is compiled, and spends 658 ms of CPU time on its first
 request under node 24, against 2,399,572 B (1,136,319) and 720 ms with it left to the
 module.
 `rontolisp -Drontolisp.startup-image.debug=true ...` says on standard error what came of a
-start-up and the two modules' sizes, stored and deflated;
-`-Drontolisp.startup-image=false` leaves every start-up to its module.
+start-up, whether it read the clock and what the second run found, and the two modules' sizes,
+stored and deflated.
 
-`-Drontolisp.startup-image=true` keeps the module of the start-up run here whatever its
-size, compiled once, for the time of an instance's first request: `rest-controller`'s
-Worker under `@EnableWebMvc` is then 4,332,958 B (gzip -9 1,575,175) against 4,313,863 B
-(1,512,288), and answers its first request under node 24 in 279-345 ms where it takes
-602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
+`all` keeps the module of the start-up run here whatever its size, compiled once: for the
+time of an instance's first request, and for a start-up whose heap depends on the clock.
+`rest-controller`'s Worker under `@EnableWebMvc` is then 4,332,958 B (gzip -9 1,575,175)
+against 4,313,863 B (1,512,288), and answers its first request under node 24 in 279-345 ms
+where it takes 602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
 Worker is 5,040,937 B (2,456,277) against 5,401,080 B (2,473,831), and spends 1,151 ms of
 CPU time on its first request against 5,289; its component is 5,153,695 B (2,495,610) against
 5,530,915 B (2,518,327), and answers its first request under `wasmtime serve` in 0.30-0.37 s
-against 1.6-1.7. The Maven plugin's `wasm` goal takes either setting
-for one execution, as its [`startupImage`](maven-plugin.md#wasm) parameter.
+against 1.6-1.7. The Maven plugin's `wasm` goal takes any level for one execution, as its
+[`startupImage`](maven-plugin.md#wasm) parameter.
+
+Measured on the examples (2026-12-21, raw / gzip -9): `hello-mvcfn` on `webmvc-fn-lite` and
+`hello-servlet` read no clock, and `config` keeps their images (272,823 / 120,354 B and
+220,172 / 94,753 B) where `auto` leaves them to their modules (322,033 / 141,035 and 256,619 /
+110,417), because their start-ups ask for `PORT`. On Spring Framework (`hello-mvcfn -Pspring`,
+`rest-controller`, `spring-proxies`) the context keeps its start time
+(`StaticWebApplicationContext.startupDate`, `GenericWebApplicationContext.startupDate`), and
+Spring Boot's logback keeps its start time too (`LoggerContext.birthTime`, its status entries'
+timestamps): those images depend on the clock, `config` declines them, and their poms ask for
+`all`, which keeps the same modules as before (`hello-mvcfn -Pspring` 940,368 / 502,893 and its
+Worker 926,000 / 503,136; `rest-controller` 2,206,101 / 1,080,009 and its Worker 2,137,496 /
+1,058,976; Spring Boot 5,153,858 / 2,495,843 and its Worker 5,011,998 / 2,458,065;
+`spring-proxies`'s Worker 2,673,321 / 1,308,736, 17 B less than before the levels, two builds
+of the final compiler the same bytes). `auto` and `off` leave those to their
+modules: `hello-mvcfn -Pspring` 2,142,117 / 1,018,189 and 2,070,977 / 994,095; `rest-controller`
+2,473,807 / 1,163,833 and 2,390,879 / 1,137,249; Spring Boot 5,531,050 / 2,518,621 and
+5,369,016 / 2,476,889; `spring-proxies` 2,895,169 / 1,360,787. `auto` leaves Spring Boot to its
+module at `%ENVIRON:get-arguments` and its Worker at `%HOST-ARGV`.
+
+
 
 ### Uncaught Condition Locations (`--report-locations`)
 
