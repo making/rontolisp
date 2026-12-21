@@ -302,13 +302,10 @@ final class CompileFrontend {
 	 * @param pageHosted whether the module is run by the browser page that compiled it
 	 * (the playground's {@code BrowserModule}), which answers two kinds of the runner's
 	 * imports, a fetch's and the local time zone's, and no other
-	 * @param startupImage whether a Java program's start-up runs where the program is
-	 * compiled ({@link StartupImage}): {@code null} for the compile's rule (it runs, and
-	 * its module is kept where it is the smaller one, unless
-	 * {@code -Drontolisp.startup-image} says otherwise; a component's only where it asks
-	 * its host for nothing), {@code true} for one run there and kept whatever its
-	 * module's size, {@code false} for none, which a caller that wants the program as its
-	 * start-up finds it says
+	 * @param startupImage how much of its host a Java program's start-up may take where
+	 * the program is compiled ({@link StartupImage}, {@link StartupImage.Level}):
+	 * {@code null} for the compile's rule, {@code -Drontolisp.startup-image}
+	 * ({@link StartupImage#level()})
 	 * @param sourceDateEpoch the clock a Java program's start-up reads where it runs
 	 * here, as {@code SOURCE_DATE_EPOCH} writes it (seconds since the epoch):
 	 * {@code null} for that variable of the environment, and the machine's clock where it
@@ -319,8 +316,8 @@ final class CompileFrontend {
 	record Options(@Nullable String baseDir, boolean wasm, boolean servlet, boolean dynamic, boolean component,
 			boolean noWasi, boolean noGc, boolean hostFetch, boolean hostSockets, boolean hostTimer,
 			boolean wasiLogging, HostBoundary hostBoundary, boolean reentrant, boolean noPrune,
-			@Nullable String nativePlatform, boolean pageHosted, boolean oneThread, @Nullable Boolean startupImage,
-			@Nullable String sourceDateEpoch, SourceLoader loader) {
+			@Nullable String nativePlatform, boolean pageHosted, boolean oneThread,
+			StartupImage.@Nullable Level startupImage, @Nullable String sourceDateEpoch, SourceLoader loader) {
 
 		/**
 		 * Whether the module is a native executable's -- the WASI command module a runner
@@ -392,7 +389,7 @@ final class CompileFrontend {
 
 			private boolean oneThread;
 
-			private @Nullable Boolean startupImage;
+			private StartupImage.@Nullable Level startupImage;
 
 			private @Nullable String sourceDateEpoch;
 
@@ -506,16 +503,15 @@ final class CompileFrontend {
 			}
 
 			/**
-			 * Sets whether a Java program's start-up runs where the program is compiled
-			 * ({@link StartupImage}: a {@code --no-wasi} module at
+			 * Sets how much of its host a Java program's start-up may take where the
+			 * program is compiled ({@link StartupImage}: a {@code --no-wasi} module at
 			 * {@code --optimize=closed}, or a component).
-			 * @param startupImage {@code true} for one run there and kept whatever its
-			 * module's size -- a component's as under a host granting nothing --,
-			 * {@code false} for none; {@code null}, as when never set, for the compile's
-			 * rule, under which a component's asks its host for nothing
+			 * @param startupImage the level ({@link StartupImage.Level}), or
+			 * {@code null}, as when never set, for the compile's rule,
+			 * {@code -Drontolisp.startup-image}
 			 * @return this builder
 			 */
-			Builder startupImage(@Nullable Boolean startupImage) {
+			Builder startupImage(StartupImage.@Nullable Level startupImage) {
 				this.startupImage = startupImage;
 				return this;
 			}
@@ -1199,15 +1195,18 @@ final class CompileFrontend {
 				: LibraryDefunPruner.stripSystemMarkers(program);
 		// --optimize=closed on a --no-wasi module or a component: the start-up of a Java
 		// program -- its top-level forms, its static initialization, main -- runs here,
-		// and the module starts from the heap it left (eval/StartupImage); a component's
-		// only where it asks its host for nothing or the build asks for the run. AFTER
+		// and the module starts from the heap it left (eval/StartupImage), at the level
+		// Options.startupImage or -Drontolisp.startup-image names: AUTO (the rule) ends
+		// the run at a question of the host and keeps the clock only where a second run
+		// shows the image does not depend on it, CONFIG answers the host granting nothing
+		// and checks the clock so, ALL as CONFIG but keeps a clock-dependent image with a
+		// warning, OFF leaves every start-up to its module (.kb/startup-image.md). AFTER
 		// the pruner, whose program is the one the module holds, and before the exit
 		// splice, so that a start-up ending the program stops the run instead of reaching
-		// exit.lisp's trap. -Drontolisp.startup-image=false leaves it to the module
-		// (.kb/startup-image.md). The heap is bytes of the module too, so the program as
-		// it came goes on beside the one its start-up ran for: the backend keeps the
-		// smaller module of the two (WasmSourceCompiler.compileProgram). A compile told
-		// which it wants (Options.startupImage) has that one alone.
+		// exit.lisp's trap. The heap is bytes of the module too, so the program as it
+		// came goes on beside the one its start-up ran for: the backend keeps the
+		// smaller module of the two (WasmSourceCompiler.compileProgram); ALL keeps the
+		// start-up run's alone.
 		if (wasm && noWasi) {
 			// a --no-wasi closed module (a Worker) is sized for the host's limit: the
 			// annotations line cache reads its class objects' line once, and of the two
@@ -1217,15 +1216,20 @@ final class CompileFrontend {
 			program = withoutAnnotationLineCache(program);
 		}
 		List<LispVal> startupLeft = null;
-		@Nullable Boolean startupAsked = options.startupImage();
-		if (((startupAsked != null) ? startupAsked : StartupImage.REQUESTED) && (noWasi || component)
-				&& features.contains(Features.ONE_THREAD) && JavaLibrary.runs(program)) {
-			boolean asked = (startupAsked != null) ? startupAsked : StartupImage.ASKED;
-			StartupImage.Outcome outcome = StartupImage.apply(program, features, options.sourceDateEpoch(), asked);
-			if (outcome.declined() == null && startupAsked == null && StartupImage.SIZED) {
+		StartupImage.@Nullable Level startupOption = options.startupImage();
+		StartupImage.Level startupLevel = (startupOption != null) ? startupOption : StartupImage.level();
+		if (startupLevel != StartupImage.Level.OFF && (noWasi || component) && features.contains(Features.ONE_THREAD)
+				&& JavaLibrary.runs(program)) {
+			StartupImage.Outcome outcome = StartupImage.apply(program, features, startupLevel,
+					options.sourceDateEpoch());
+			if (outcome.declined() == null && StartupImage.sized(startupLevel)) {
 				startupLeft = program;
 			}
-			if (outcome.declined() != null && asked && component) {
+			if (outcome.warning() != null) {
+				CompileWarnings.note("warning: " + outcome.warning());
+			}
+			else if (outcome.declined() != null && component
+					&& (startupLevel == StartupImage.Level.CONFIG || startupLevel == StartupImage.Level.ALL)) {
 				CompileWarnings.note("warning: the start-up runs where the component starts, not where it is compiled: "
 						+ outcome.declined());
 			}

@@ -245,7 +245,7 @@ Spring Framework. One `mvn package` writes the jar and the module:
 			<configuration>
 				<component>true</component>
 				<optimize>closed</optimize>
-				<startupImage>true</startupImage>
+				<startupImage>all</startupImage>
 			</configuration>
 		</execution>
 	</executions>
@@ -254,16 +254,20 @@ Spring Framework. One `mvn package` writes the jar and the module:
 
 The component runs the application on one thread
 ([`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)),
-its start-up run where the module is compiled: `SpringApplication.run` has ended when an
-instance starts, so a first request is answered in 0.3 s where it takes 5.8 s or more
-otherwise. **What Spring Boot asks its host as it starts is fixed with it**: no environment
-variable and no configuration file beside the module is there then, so `SERVER_PORT` or
-`SPRING_APPLICATION_JSON` in the deployment changes nothing; `application.properties`
-configures the application
-([what is fixed](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
-An application that reads its deployment's environment as it starts leaves `startupImage`
-out. At `closed` an instance answers one request at a time, and a program that reaches
-`java.net.http.HttpClient` (a `RestClient`) is compiled as at `size`.
+its start-up run where the module is compiled (`startupImage` `all`): `SpringApplication.run`
+has ended when an instance starts, so a first request is answered in 0.3 s where it takes
+5.8 s or more otherwise. **What Spring Boot asks its host as it starts is fixed with it**
+(`config` and `all`'s answers): no environment variable and no configuration file beside the
+module is there then, so `SERVER_PORT` or `SPRING_APPLICATION_JSON` in the deployment changes
+nothing; `application.properties` configures the application
+([the levels and what is fixed](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
+`all` and not `config`, because logback keeps the start time in the heap
+(`LoggerContext.birthTime`, its status entries' timestamps): `config`'s second run at another
+reading of the clock finds the difference and declines the image. An application that reads
+its deployment's environment as it starts leaves `startupImage` out: at `auto`, the default,
+such a start-up is left to the module. At `closed` an instance answers one request at a time,
+and a program that reaches `java.net.http.HttpClient` (a `RestClient`) is compiled as at
+`size`.
 
 A second execution writes a Cloudflare Worker -- the module, its glue and its entry in one
 directory, which `wrangler.jsonc` names as the Worker's `main`:
@@ -280,7 +284,7 @@ directory, which `wrangler.jsonc` names as the Worker's `main`:
 		<hostOutput>true</hostOutput>
 		<optimize>closed</optimize>
 		<emitWorkerEntry>true</emitWorkerEntry>
-		<startupImage>true</startupImage>
+		<startupImage>all</startupImage>
 	</configuration>
 </execution>
 ```
@@ -343,7 +347,7 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 | the component with its start-up left to it | 5,530,915 B | 2,518,327 | 1.6-1.7 s, as the instance starts |
 | the component at `<optimize>size</optimize>` | 16,344,611 B | 4,365,622 | 2.5-2.6 s |
 | the component at the default level | 26,646,646 B | 5,314,555 | 1.7-1.8 s |
-| the Worker, `startupImage` | 5,040,937 B | 2,456,277 | its first request under node 24 in 423-504 ms |
+| the Worker, `startupImage` `all` | 5,040,937 B | 2,456,277 | its first request under node 24 in 423-504 ms |
 | the Worker with its start-up left to the module | 5,401,080 B | 2,473,831 | 3,132-3,473 ms |
 
 Jackson makes the Worker's module 1.0 MB larger, 0.45 MB with gzip; it is within the 3 MiB
@@ -369,7 +373,9 @@ profile (`mvn -Pwebmvc package`) serves the same controller through the componen
 Spring's AOT engine: a Worker of some 2.4 MB, 1.2 MB with gzip, whose first request under
 node takes 0.3 s. Each module is smaller for its start-up run where the program is compiled,
 and an instance's first request shorter; the component's execution and the Worker's ask for
-that outright (`startupImage`), which compiles the program once
+`all` (`startupImage`), which keeps the start-up run's module whatever its size and compiles
+once -- `all` because Spring's context keeps its start time
+(`StaticWebApplicationContext.startupDate`), an image that `config` declines
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
 The component is compiled at `closed` too: 2.2 MB, 1.1 MB with gzip, against 11.6 MB and 2.5 MB
 at the default level.

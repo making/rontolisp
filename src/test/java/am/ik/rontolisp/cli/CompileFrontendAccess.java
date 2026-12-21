@@ -11,6 +11,7 @@ import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.eval.CompiledAheadForms;
 import am.ik.rontolisp.eval.DistClient;
 import am.ik.rontolisp.eval.SourceStandards;
+import am.ik.rontolisp.eval.StartupImage;
 import am.ik.rontolisp.reader.Features;
 import org.jspecify.annotations.Nullable;
 
@@ -210,7 +211,7 @@ public final class CompileFrontendAccess {
 	public static byte[] closedModuleWithItsStartUp(String source, String entryFile) {
 		return new WasmSourceCompiler().noWasi(true)
 			.optimize(OptimizeLevel.CLOSED)
-			.startupImage(false)
+			.startupImage(StartupImage.Level.OFF)
 			.compile(source, entryFile)
 			.module();
 	}
@@ -236,7 +237,7 @@ public final class CompileFrontendAccess {
 				.noWasi(reactor)
 				.component(!reactor)
 				.oneThread(oneThread)
-				.startupImage(false)
+				.startupImage(StartupImage.Level.OFF)
 				.build())
 			.build());
 		return new Program(result.program(), result.features());

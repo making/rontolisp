@@ -55,8 +55,9 @@ can ask for: it looks the controller up in the context by its name and evaluates
 values of parameters as expressions, which may name any bean, so what makes beans stays in
 this module, and leaves the hello world's, whose requests find every bean made. The module is
 0.25 MB smaller than the one its start-up is left to (2.4 MB); the pom's Worker execution
-sets `startupImage`, which keeps the start-up run where the program is compiled whatever the
-two sizes come to, and compiles once
+sets `startupImage` `all`, which keeps the start-up run where the program is compiled whatever
+the two sizes come to, and compiles once (Spring's context keeps its start time, so `config`
+declines the image)
 ([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
 The instance is made on a request: under node its first request takes 0.25 s (0.29 s with
 the start-up in the module), some 0.11 s more than `hello-mvcfn-spring`'s, every later one

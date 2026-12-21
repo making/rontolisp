@@ -1056,13 +1056,15 @@ class StartupImageTest {
 		// an interface of the host the start-up asks nothing of is imported as it was
 		List<LispVal> importing = new ArrayList<>(program.forms());
 		importing.add(0, HOST_STORE);
-		StartupImage.Outcome outcome = StartupImage.apply(importing, program.features());
+		StartupImage.Outcome outcome = StartupImage.apply(importing, program.features(), StartupImage.Level.CONFIG,
+				null);
 		assertThat(outcome.declined()).isNull();
 		// the fine walk and the walk without its facts side by side decide what they
 		// decide one after the other
 		System.setProperty("rontolisp.startup-image.fold.sequential", "true");
 		try {
-			StartupImage.Outcome oneByOne = StartupImage.apply(importing, program.features());
+			StartupImage.Outcome oneByOne = StartupImage.apply(importing, program.features(), StartupImage.Level.CONFIG,
+					null);
 			assertThat(oneByOne.declined()).isNull();
 			assertThat(oneByOne.program().stream().map(LispVal::print).toList())
 				.isEqualTo(outcome.program().stream().map(LispVal::print).toList());
@@ -1073,7 +1075,8 @@ class StartupImageTest {
 		// whatever thread the scheduler runs which walk on, the side-by-side walks leave
 		// the same program each time
 		for (int i = 0; i < 8; i++) {
-			StartupImage.Outcome again = StartupImage.apply(importing, program.features());
+			StartupImage.Outcome again = StartupImage.apply(importing, program.features(), StartupImage.Level.CONFIG,
+					null);
 			assertThat(again.declined()).isNull();
 			assertThat(again.program().stream().map(LispVal::print).toList())
 				.isEqualTo(outcome.program().stream().map(LispVal::print).toList());
@@ -1262,7 +1265,7 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Unseen|"));
 		assertThat(forms).anyMatch(form -> form
 			.equals("(DEFUN |Heap.peek(Heap.Unseen)| (|unseen|) " + "(PROGN |unseen| (RONTOLISP::%JAVA-NPE)))"));
-		StartupImage.Run started = new StartupImage.Run(program.features());
+		StartupImage.Run started = new StartupImage.Run(program.features(), null, StartupImage.Level.CONFIG);
 		assertThat(started.evaluate(program.forms(), entry(program.forms()))).isNull();
 		StartupImage.Run made = new StartupImage.Run(program.features());
 		assertThat(made.evaluate(outcome.program(), outcome.program().size() - 1)).isNull();
@@ -1325,30 +1328,73 @@ class StartupImageTest {
 						.readAllFromString("(defun |Clock.rareAgain()| nil"
 								+ " (rontolisp::%java-intern (rontolisp::%java-text-line \"14rare\" 1 1)))")
 						.get(0));
-		StartupImage.Outcome outcome = StartupImage.apply(clock.forms(), clock.features());
+		// a start-up that keeps what the clock says depends on it: a second run at
+		// another
+		// reading leaves another heap, and CONFIG (the build's answers) declines the
+		// image
+		// naming what differs -- the global that holds the time
+		StartupImage.Outcome declinedClock = StartupImage.apply(clock.forms(), clock.features(),
+				StartupImage.Level.CONFIG, null);
+		assertThat(declinedClock.declined())
+			.startsWith("the start-up depends on the clock: Clock.identity (LispInteger ");
+		assertThat(declinedClock.warning()).isEqualTo(declinedClock.declined());
+		assertThat(declinedClock.program()).isSameAs(clock.forms());
+		// a compile told the clock (the Maven plugin's project.build.outputTimestamp)
+		// reads
+		// that, whatever the environment's -- and what it keeps is the build's clock
+		StartupImage.Outcome dated = StartupImage.apply(clock.forms(), clock.features(), StartupImage.Level.ALL,
+				"1700000000");
+		assertThat(dated.declined()).isNull();
+		assertThat(dated.warning()).startsWith("the start-up depends on the clock: Clock.identity (LispInteger ");
+		StartupImage.Run datedRun = new StartupImage.Run(clock.features());
+		assertThat(datedRun.evaluate(dated.program(), dated.program().size() - 1)).isNull();
+		assertThat(datedRun.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
+				seconds -> assertThat(seconds.value()).isEqualTo(1_700_000_000L));
+		// ALL keeps the image the start-up run left, with the warning; the default rule's
+		// clock is the build machine's, at one reading
+		StartupImage.Outcome all = StartupImage.apply(clock.forms(), clock.features(), StartupImage.Level.ALL, null);
 		long after = System.currentTimeMillis() / 1000;
-		assertThat(outcome.declined()).isNull();
+		assertThat(all.declined()).isNull();
+		assertThat(all.warning()).startsWith("the start-up depends on the clock: Clock.identity (LispInteger ");
 		StartupImage.Run made = new StartupImage.Run(clock.features());
-		assertThat(made.evaluate(outcome.program(), outcome.program().size() - 1)).isNull();
+		assertThat(made.evaluate(all.program(), all.program().size() - 1)).isNull();
 		assertThat(made.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
 				seconds -> assertThat(seconds.value()).isBetween(before, after));
 		// no decision rests on an entry the image's table may hold no more
 		assertThat(made.evaluates("Clock.rareAgain()", List.of(), 100_000)).isInstanceOfSatisfying(LispString.class,
 				text -> assertThat(text.value()).isEqualTo("rare"));
-		// a compile told the clock (the Maven plugin's project.build.outputTimestamp)
-		// reads
-		// that, whatever the environment's
-		StartupImage.Outcome dated = StartupImage.apply(clock.forms(), clock.features(), "1700000000", false);
-		StartupImage.Run datedRun = new StartupImage.Run(clock.features());
-		assertThat(datedRun.evaluate(dated.program(), dated.program().size() - 1)).isNull();
-		assertThat(datedRun.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
-				seconds -> assertThat(seconds.value()).isEqualTo(1_700_000_000L));
+		// a start-up the clock reaches only through what it writes: the two runs differ
+		// in
+		// the recorded output alone, so the heap is equal and AUTO keeps the image
+		String loggingSource = HEAP.replace("class Heap", "class Logging")
+			.replace("args.length > 5", "KEYS.length > 5000")
+			.replace("identity = System.identityHashCode(KEYS[0]);",
+					"System.out.println(\"started \" + System.currentTimeMillis()); identity = 7;");
+		CompileFrontendAccess.Program logging = closedReactor(dir, "Logging", loggingSource);
+		StartupImage.Outcome logged = StartupImage.apply(logging.forms(), logging.features(), StartupImage.Level.AUTO,
+				"1700000000");
+		assertThat(logged.declined()).isNull();
+		assertThat(logged.warning()).isNull();
+		StartupImage.Run loggedRun = new StartupImage.Run(logging.features(), "1700000000", StartupImage.Level.AUTO);
+		assertThat(loggedRun.evaluate(logged.program(), logged.program().size() - 1)).isNull();
+		assertThat(loggedRun.written()).contains("started 1700000000000");
 		// SOURCE_DATE_EPOCH, where it is set, is the build's clock, so two builds are one
 		// module; a value that is no count of seconds fails the build
 		assertThat(StartupImage.buildClockMillis("1700000000", 5)).isEqualTo(1_700_000_000_000L);
 		assertThat(StartupImage.buildClockMillis(null, 5)).isEqualTo(5);
 		assertThatThrownBy(() -> StartupImage.buildClockMillis("-1", 5)).isInstanceOf(IllegalArgumentException.class)
 			.hasMessage("SOURCE_DATE_EPOCH is no count of seconds since the epoch: -1");
+		// the levels: the names, and the old switch's true and false as all and off
+		assertThat(StartupImage.Level.parse("auto")).isEqualTo(StartupImage.Level.AUTO);
+		assertThat(StartupImage.Level.parse("config")).isEqualTo(StartupImage.Level.CONFIG);
+		assertThat(StartupImage.Level.parse(" true ")).isEqualTo(StartupImage.Level.ALL);
+		assertThat(StartupImage.Level.parse("false")).isEqualTo(StartupImage.Level.OFF);
+		assertThatThrownBy(() -> StartupImage.Level.parse("maybe")).isInstanceOf(IllegalArgumentException.class)
+			.hasMessage("startup image level: expected auto, config, all or off (or true / false): maybe");
+		// the size rule under auto and config; all keeps the start-up run's module
+		assertThat(StartupImage.sized(StartupImage.Level.AUTO)).isTrue();
+		assertThat(StartupImage.sized(StartupImage.Level.CONFIG)).isTrue();
+		assertThat(StartupImage.sized(StartupImage.Level.ALL)).isFalse();
 		// a start-up registering something for the program's end has another entry form,
 		// and what it registered does not run while the program serves; one asking
 		// whether a file is there, for the working directory, or for the host's zone (a
@@ -1363,7 +1409,9 @@ class StartupImageTest {
 							+ " + (System.getProperty(\"user.dir\") == null ? 10 : 20)"
 							+ " + (java.time.ZoneId.systemDefault().equals(java.time.ZoneId.of(\"Europe/Paris\")) ? 200"
 							+ " : java.time.ZoneId.systemDefault().getId().equals(\"Z\") ? 100 : 300);"));
-		StartupImage.Outcome hooked = StartupImage.apply(ending.forms(), ending.features());
+		// CONFIG answers the files and the zone as the build's, whatever the machine has
+		StartupImage.Outcome hooked = StartupImage.apply(ending.forms(), ending.features(), StartupImage.Level.CONFIG,
+				null);
 		assertThat(hooked.declined()).isNull();
 		StartupImage.Run ended = new StartupImage.Run(ending.features());
 		assertThat(ended.evaluate(hooked.program(), hooked.program().size() - 1)).isNull();
@@ -1375,11 +1423,13 @@ class StartupImageTest {
 		List<LispVal> printing = new ArrayList<>(ending.forms());
 		printing.addAll(0, LispReader
 			.readAllFromString("(defvar *printed* (if (%print-package-raw-p) (%pc-raw \"text\") \"none\"))"));
-		assertThat(StartupImage.apply(printing, ending.features()).declined()).isNull();
+		assertThat(StartupImage.apply(printing, ending.features(), StartupImage.Level.CONFIG, null).declined())
+			.isNull();
 		CompileFrontendAccess.Program entropy = closedReactor(dir, "Entropy",
 				HEAP.replace("class Heap", "class Entropy")
 					.replace("identity = System.identityHashCode(KEYS[0]);", "identity = (int) (Math.random() * 8);"));
-		StartupImage.Outcome declined = StartupImage.apply(entropy.forms(), entropy.features());
+		StartupImage.Outcome declined = StartupImage.apply(entropy.forms(), entropy.features(),
+				StartupImage.Level.CONFIG, null);
 		assertThat(declined.declined()).contains(LispNames.RANDOM);
 		assertThat(declined.program()).isSameAs(entropy.forms());
 		// so is one calling any built-in not known to answer where the program is
@@ -1390,18 +1440,19 @@ class StartupImageTest {
 				HEAP.replace("class Heap", "class Secret")
 					.replace("identity = System.identityHashCode(KEYS[0]);",
 							"identity = new java.security.SecureRandom().nextInt();"));
-		assertThat(StartupImage.apply(secret.forms(), secret.features()).declined())
+		assertThat(StartupImage.apply(secret.forms(), secret.features(), StartupImage.Level.CONFIG, null).declined())
 			.contains(LispNames.RANDOM_BYTE_INTERNAL);
 		// and one making a Random of no seed, which only reads the clock: a random UUID's
 		CompileFrontendAccess.Program unseeded = closedReactor(dir, "Unseeded",
 				HEAP.replace("class Heap", "class Unseeded")
 					.replace("identity = System.identityHashCode(KEYS[0]);",
 							"identity = java.util.UUID.randomUUID().hashCode();"));
-		assertThat(StartupImage.apply(unseeded.forms(), unseeded.features()).declined())
+		assertThat(
+				StartupImage.apply(unseeded.forms(), unseeded.features(), StartupImage.Level.CONFIG, null).declined())
 			.contains("a Random of no seed");
-		// a component's host has arguments, an environment, files and a clock of its own:
-		// a start-up asking for none of them runs here, one asking for one ends there,
-		// where the build does not ask for the run
+		// AUTO is strict on arguments, environment, files and the zone, on a component
+		// and a --no-wasi module alike: a start-up asking for none of them runs here, one
+		// asking for one ends there
 		String quiet = HEAP.replace("args.length > 5", "KEYS.length > 5000");
 		String asks = "identity = System.identityHashCode(KEYS[0]);";
 		Map<String, String> questions = new java.util.LinkedHashMap<>();
@@ -1410,8 +1461,7 @@ class StartupImageTest {
 		questions.put("identity = System.getenv(\"PORT\") == null ? 1 : 2;",
 				"%ENVIRON:get-environment, which the module's host answers");
 		questions.put("identity = new java.io.File(\"pom.xml\").exists() ? 1 : 2;",
-				"%FILE-STAT, which the component's host answers");
-		questions.put("identity = (int) System.nanoTime();", "%NANO-TIME, which the component's host answers");
+				"%FILE-STAT, which the host answers");
 		for (Map.Entry<String, String> question : questions.entrySet()) {
 			CompileFrontendAccess.Program component = closedComponent(dir, "Heap",
 					quiet.replace(asks, question.getKey()));
@@ -1424,8 +1474,29 @@ class StartupImageTest {
 				assertThat(strict.program()).isSameAs(component.forms());
 			}
 		}
-		// a build that asks has it run as under a host granting nothing, at the clock of
-		// the build, the reading of nanoTime() one no host's later reading is before
+		Map<String, String> moduleQuestions = new java.util.LinkedHashMap<>();
+		moduleQuestions.put("identity = System.getenv(\"PORT\") == null ? 1 : 2;",
+				"the start-up calls %HOST-GETENV, which the host answers");
+		moduleQuestions.put("identity = new java.io.File(\"pom.xml\").exists() ? 1 : 2;",
+				"the start-up calls %FILE-STAT, which the host answers");
+		for (Map.Entry<String, String> question : moduleQuestions.entrySet()) {
+			CompileFrontendAccess.Program module = closedReactor(dir, "Heap", quiet.replace(asks, question.getKey()));
+			StartupImage.Outcome strict = StartupImage.apply(module.forms(), module.features());
+			assertThat(strict.declined()).isEqualTo(question.getValue());
+			assertThat(strict.program()).isSameAs(module.forms());
+		}
+		// the clock is read under AUTO too (a component's nanoTime is 1, the earliest),
+		// and
+		// a start-up that keeps it depends on it
+		CompileFrontendAccess.Program ticking = closedComponent(dir, "Heap",
+				quiet.replace(asks, "identity = (int) System.nanoTime();"));
+		StartupImage.Outcome ticked = StartupImage.apply(ticking.forms(), ticking.features());
+		assertThat(ticked.declined()).startsWith("the start-up depends on the clock: Heap.identity (LispInteger ");
+		assertThat(ticked.warning()).isEqualTo(ticked.declined());
+		// CONFIG and ALL have the start-up run as under a host granting nothing, at the
+		// clock of the build, the reading of nanoTime() one no host's later reading is
+		// before; what it keeps of the clock declines the image under CONFIG and is kept
+		// under ALL with a warning naming it
 		CompileFrontendAccess.Program granting = closedComponent(dir, "Heap",
 				HEAP.replace(asks,
 						"identity = args.length + (System.getenv(\"PORT\") == null ? 1 : 2)"
@@ -1433,16 +1504,24 @@ class StartupImageTest {
 								+ " + (java.time.ZoneId.systemDefault().getId().equals(\"Z\") ? 100 : 300)"
 								+ " + (System.nanoTime() == 1 ? 1000 : 3000)"
 								+ " + (System.currentTimeMillis() == 1_700_000_000_000L ? 10000 : 30000);"));
-		StartupImage.Outcome asked = StartupImage.apply(granting.forms(), granting.features(), "1700000000", true);
+		StartupImage.Outcome grantingConfig = StartupImage.apply(granting.forms(), granting.features(),
+				StartupImage.Level.CONFIG, "1700000000");
+		assertThat(grantingConfig.declined())
+			.startsWith("the start-up depends on the clock: Heap.identity (LispInteger ");
+		assertThat(grantingConfig.warning()).isEqualTo(grantingConfig.declined());
+		StartupImage.Outcome asked = StartupImage.apply(granting.forms(), granting.features(), StartupImage.Level.ALL,
+				"1700000000");
 		assertThat(asked.declined()).isNull();
-		StartupImage.Run granted = new StartupImage.Run(granting.features(), "1700000000", true);
+		assertThat(asked.warning()).startsWith("the start-up depends on the clock: Heap.identity (LispInteger ");
+		StartupImage.Run granted = new StartupImage.Run(granting.features(), "1700000000", StartupImage.Level.CONFIG);
 		assertThat(granted.evaluate(asked.program(), asked.program().size() - 1)).isNull();
 		assertThat(granted.valueOf(new LispSymbol("Heap.identity"))).isInstanceOfSatisfying(LispInteger.class,
 				answered -> assertThat(answered.value()).isEqualTo(11121));
 		// one that sleeps is left to its module whoever asks: no time passes here
 		CompileFrontendAccess.Program sleeping = closedComponent(dir, "Heap",
 				quiet.replace(asks, "identity = 1; Thread.sleep(5);"));
-		assertThat(StartupImage.apply(sleeping.forms(), sleeping.features(), null, true).declined())
+		assertThat(
+				StartupImage.apply(sleeping.forms(), sleeping.features(), StartupImage.Level.CONFIG, null).declined())
 			.contains("%WAIT-SET-SWAP");
 		// an interface of the host the start-up asks is read too, the failure caught or
 		// not
@@ -1450,7 +1529,8 @@ class StartupImageTest {
 		asking.add(0, HOST_STORE);
 		asking.addAll(1, LispReader
 			.readAllFromString("(let ((port (handler-case (%host-store-get \"PORT\") (error () nil)))) port)"));
-		assertThat(StartupImage.apply(asking, clock.features()).declined()).contains("%HOST-STORE-GET");
+		assertThat(StartupImage.apply(asking, clock.features(), StartupImage.Level.CONFIG, null).declined())
+			.contains("%HOST-STORE-GET");
 		// and a program Common Lisp enters, whatever of Java's it loads: what it calls a
 		// Java method with is no value of its parameters' types, which the fold takes it
 		// to be
@@ -1466,8 +1546,11 @@ class StartupImageTest {
 					"int[] filled = new int[60000]; for (int i = 0; i < filled.length; i++) { "
 							+ "filled[i] = i * 31 + 7; } KEYS[1] = filled;");
 		CompileFrontendAccess.Program table = closedReactor(dir, "Table", filled);
-		assertThat(StartupImage.apply(table.forms(), table.features()).declined()).isNull();
-		WasmSourceCompiler closed = new WasmSourceCompiler().noWasi(true).optimize(OptimizeLevel.CLOSED);
+		assertThat(StartupImage.apply(table.forms(), table.features(), StartupImage.Level.CONFIG, null).declined())
+			.isNull();
+		WasmSourceCompiler closed = new WasmSourceCompiler().noWasi(true)
+			.optimize(OptimizeLevel.CLOSED)
+			.startupImage(StartupImage.Level.CONFIG);
 		String tableFile = dir.resolve("Table.java").toString();
 		byte[] left = CompileFrontendAccess.closedModuleWithItsStartUp(filled, tableFile);
 		assertThat(closed.compile(filled, tableFile).module()).isEqualTo(left);
@@ -1475,12 +1558,16 @@ class StartupImageTest {
 		// startupImage), the compiler keeps that module, the larger of this program's two
 		assertThat(new WasmSourceCompiler().noWasi(true)
 			.optimize(OptimizeLevel.CLOSED)
-			.startupImage(true)
+			.startupImage(StartupImage.Level.ALL)
 			.compile(filled, tableFile)
 			.module().length).isGreaterThan(left.length);
 		String clockFile = dir.resolve("Clock.java").toString();
 		String clockSource = Files.readString(Path.of(clockFile));
-		assertThat(closed.compile(clockSource, clockFile).module().length)
+		assertThat(new WasmSourceCompiler().noWasi(true)
+			.optimize(OptimizeLevel.CLOSED)
+			.startupImage(StartupImage.Level.ALL)
+			.compile(clockSource, clockFile)
+			.module().length)
 			.isLessThan(CompileFrontendAccess.closedModuleWithItsStartUp(clockSource, clockFile).length);
 		// the measure is the module as it is stored: the smaller one so is kept, deflate
 		// it to more or not, and of two the same size the one its start-up is left to
@@ -1490,6 +1577,7 @@ class StartupImageTest {
 		assertThat(CompileFrontendAccess.keepsTheStartUpRunHere(new byte[1000], new byte[1000])).isFalse();
 		CompileFrontendAccess.Program endless = closedReactor(dir, "Endless",
 				HEAP.replace("class Heap", "class Endless")
+					.replace("args.length > 5", "KEYS.length > 5000")
 					.replace("identity = System.identityHashCode(KEYS[0]);", "while (identity == 0) { }"));
 		// a budget of calls and loop steps, which a loaded machine spends as a quiet one
 		// does

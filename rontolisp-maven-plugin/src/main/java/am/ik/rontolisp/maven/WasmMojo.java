@@ -13,6 +13,7 @@ import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmReportLocations;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.OptimizeLevel;
+import am.ik.rontolisp.eval.StartupImage;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
@@ -177,18 +178,20 @@ public class WasmMojo extends AbstractMojo {
 	private boolean emitWorkerEntry;
 
 	/**
-	 * Whether a Java program's start-up runs where the program is compiled
-	 * ({@code -Drontolisp.startup-image}), which a {@link #noWasi} module or a
-	 * {@link #component} at {@code closed} can have: {@code true} keeps the module of the
-	 * start-up run there whatever its size and compiles the program once, {@code false}
-	 * leaves every start-up to its module. Unset, the compiler's rule: it compiles both
-	 * and keeps the smaller module. A component's start-up that asks its host for
-	 * something -- a variable of the environment, a file, the time -- runs there only
-	 * where this is {@code true}: it is answered as by a host granting nothing, and the
-	 * component keeps those answers under every host.
+	 * How much of its host a Java program's start-up may take where the program is
+	 * compiled ({@code -Drontolisp.startup-image}), which a {@link #noWasi} module or a
+	 * {@link #component} at {@code closed} can have: {@code auto} (unset, the rule) ends
+	 * a start-up at a question of the environment, the arguments, the files or the zone
+	 * and keeps the clock only where a second run shows the image does not depend on it;
+	 * {@code config} answers the environment, the arguments, the files and the zone as a
+	 * host granting nothing does (the build's), and declines a clock-dependent image with
+	 * a warning naming where; {@code all} as {@code config} but keeps a clock-dependent
+	 * image with a warning, whatever its module's size, compiled once; {@code off} leaves
+	 * every start-up to its module. {@code true} and {@code false} are aliases of
+	 * {@code all} and {@code off}.
 	 */
 	@Parameter(property = "rontolisp.startupImage")
-	private @Nullable Boolean startupImage;
+	private @Nullable String startupImage;
 
 	/**
 	 * The build's clock, {@code project.build.outputTimestamp}: what a Java program's
@@ -424,7 +427,8 @@ public class WasmMojo extends AbstractMojo {
 			.emitWit(this.emitWit)
 			.emitJsGlue(this.emitJsGlue)
 			.emitWorkerEntry(this.emitWorkerEntry)
-			.startupImage(this.startupImage)
+			.startupImage(this.startupImage == null || this.startupImage.isBlank() ? null
+					: StartupImage.Level.parse(this.startupImage))
 			.sourceDateEpoch(OutputTimestamp.epochSeconds(this.outputTimestamp))
 			.notices(getLog()::info)
 			.warnings(this::logWarning)
