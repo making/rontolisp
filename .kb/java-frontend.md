@@ -10925,11 +10925,19 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   `FetchSpecE2eTest#javaHttpServer` (`spring`, rest-controller, 106 tests), `JavaSpecE2eTest`
   (435 tests), `StartupImageTest` and the 33 builds of the java examples byte-identical to
   the base (`2f4c8de2b`).
-  **Rejected: a string's hash kept in an eq table** (`%java-string-hash`): 150,000+ calls of
-  4,473 distinct strings by 150,000 (~97% hits) cut the same first request to 1,100 ms CPU
-  (-48.4% from 2,130, measured at `2f4c8de2b`), but the three Spring Workers' raw grew 239-241 B
-  (`--no-wasi` closed Workers all call it), so it was reverted; a hash kept where the string is
-  made or a smaller cache is left (todo o71).
+- **A string's hash is kept by the string object** (2026-12-21): `%java-string-hash` keeps
+  it in an eq table (`%java-hash-cache`) made at the first call; a string is immutable
+  and the same objects are asked again (150,000+ calls of 4,473 distinct strings, ~97%
+  hits). `StartupImage.forgetCaches` leaves the global nil, so the image holds no table.
+  `java.lisp` reads the cache branch under `#+rontolisp-java-hash-cache`; `JavaLibrary`
+  adds that feature to every target whose features lack `rontolisp-reactor`, so a
+  `--no-wasi` module (a Worker) keeps the plain read. Closed `spring-boot-webmvc`
+  component on the merged tree (`68163ce8e`, 3 alternating rounds, load 13.5): first request
+  CPU 1,610 -> 1,130 ms (-29.8%), wall 1,616 -> 1,128 ms; component raw/gzip -9 5,531,598 /
+  2,527,041 -> 5,531,733 / 2,527,134; its twelve requests answer alike. The four Workers
+  byte-identical (`hello-mvcfn-spring` 926,005 / 503,120, `mvcfn-spring` 1,846,306 / 918,449,
+  `rest-controller` 2,137,499 / 1,058,993, Boot 5,012,537 / 2,458,625). Pinned by
+  `JavaLoweringTest#theLoweringTable` (the feature per target).
 - **Pinned by** `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the variant's
   names), `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the fetch in
   `%java-in-wait-set`), `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg (`servlet`:

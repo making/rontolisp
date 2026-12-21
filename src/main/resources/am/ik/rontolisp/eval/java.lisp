@@ -1178,6 +1178,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; arithmetic, over the UTF-16 form: a character outside the BMP is its two surrogates,
 ;; 55232 + (code >> 10) and 56320 + (code & 1023), one step of 31 * 31. Declared and
 ;; wrapped as the lowering's int is, so the compilers compute it raw.
+#-rontolisp-java-hash-cache
 (defun rontolisp::%java-string-hash (s)
   (let ((h 0) (i 0) (n (length s)))
     (declare (type (signed-byte 32) h) (type fixnum i n))
@@ -1193,6 +1194,39 @@ Caused by: " (%substring line 27 (length line)))
                                          (logand code 1023))))))
       (setq i (+ i 1)))
     h))
+
+;; A string's hash kept by the string object in an eq table, as a JDK's String keeps
+;; its own: a string is immutable and the same objects are asked again and again. The
+;; table is made at the first call and left out of a start-up image
+;; (StartupImage.forgetCaches). A --no-wasi module (a Worker) keeps the plain read:
+;; its bytes are sized for its host's limit (JavaLibrary).
+#+rontolisp-java-hash-cache (defvar rontolisp::%java-hash-cache nil)
+
+#+rontolisp-java-hash-cache
+(defun rontolisp::%java-string-hash (s)
+  (let ((cache rontolisp::%java-hash-cache))
+    (let ((known (if cache (gethash s cache) nil)))
+      (if known
+          known
+          (let ((h 0) (i 0) (n (length s)))
+            (declare (type (signed-byte 32) h) (type fixnum i n))
+            (while (< i n)
+              (let ((code (%string-code s i)))
+                (declare (type (integer -1 1114111) code))
+                (if (< code 65536)
+                    (setq h (%mask-signed-field 32 (+ (* 31 h) code)))
+                    (setq h
+                          (%mask-signed-field 32
+                                              (+ (* 961 h)
+                                                 (* 31 (+ 55232 (ash code -10)))
+                                                 56320 (logand code 1023))))))
+              (setq i (+ i 1)))
+            (if (null cache)
+                (progn
+                  (setq cache (make-hash-table :test 'eq))
+                  (setq rontolisp::%java-hash-cache cache)))
+            (setf (gethash s cache) h)
+            h)))))
 
 (defun rontolisp::%java-long-hash (x)
   (let ((bits (logand x 18446744073709551615)))

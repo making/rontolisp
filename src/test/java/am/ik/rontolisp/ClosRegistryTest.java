@@ -83,6 +83,18 @@ class ClosRegistryTest {
 		assertThat(registry.structAncestorCount("PA::DERIVED")).isEqualTo(1);
 		assertThat(registry.findStructTag("PA::DERIVED")).isNull();
 		assertThat(registry.findStructTag("PB::DERIVED")).isEqualTo("%struct-DERIVED");
+		// a parent registered after its child keeps definition order, and a redefinition
+		// drops the struct from a parent it no longer includes
+		registry.registerStruct("LATE-CHILD", "LATE-PARENT", List.of("A", "B"),
+				List.of(LispNil.INSTANCE, LispNil.INSTANCE));
+		registry.registerStruct("LATE-PARENT", List.of("A"), List.of(LispNil.INSTANCE));
+		assertThat(registry.descendantStructTags("LATE-PARENT")).containsExactly("%struct-LATE-CHILD",
+				"%struct-LATE-PARENT");
+		registry.registerStruct("BASE", List.of("A"), List.of(LispNil.INSTANCE));
+		assertThat(registry.descendantStructTags("BASE")).containsExactly("%struct-BASE", "%struct-DERIVED");
+		registry.registerStruct("LATE-CHILD", List.of("A"), List.of(LispNil.INSTANCE));
+		assertThat(registry.descendantStructTags("LATE-PARENT")).containsExactly("%struct-LATE-PARENT");
+		assertThat(registry.descendantStructTags("LATE-CHILD")).containsExactly("%struct-LATE-CHILD");
 	}
 
 }

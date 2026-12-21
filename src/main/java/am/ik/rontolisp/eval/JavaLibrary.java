@@ -142,6 +142,14 @@ public final class JavaLibrary {
 		 */
 		private static final String GROUPS_FEATURE = "rontolisp-java-groups";
 
+		/**
+		 * The feature a program reads java.lisp with where a string's hash is kept once
+		 * the string object asks it: every target but a {@code --no-wasi} module (a
+		 * Worker), whose bytes are sized for its host's limit and keep the plain read
+		 * ({@code .kb/java-frontend.md}).
+		 */
+		private static final String HASH_CACHE_FEATURE = "rontolisp-java-hash-cache";
+
 		List<LispVal> forms(boolean groups) {
 			List<LispVal> cached = groups ? this.grouped : this.plain;
 			if (cached == null) {
@@ -149,6 +157,9 @@ public final class JavaLibrary {
 					cached = groups ? this.grouped : this.plain;
 					if (cached == null) {
 						Features read = groups ? this.features.with(List.of(GROUPS_FEATURE)) : this.features;
+						if (!read.contains("rontolisp-reactor")) {
+							read = read.with(List.of(HASH_CACHE_FEATURE));
+						}
 						cached = List.copyOf(LispReader.readAllFromString(readSource(), read));
 						if (groups) {
 							this.grouped = cached;
