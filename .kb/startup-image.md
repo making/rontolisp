@@ -605,8 +605,10 @@ run. No question of the host is answered silently.
   `StartupImageTest` (`Reach`, `Opening`, the synthetic `%sock-register` call; the socket
   run time's defuns hold no trap). Without the flush the modules are the same bytes (hello-java,
   http-server, hello-servlet, hello-mvcfn one-source Workers; the plain `HttpServer` component
-  201,840 B either jar; the `spring-boot-webmvc` example's component 5,153,858 / 2,495,843 and
-  Worker 5,011,998 / 2,458,065, the a15171351 bytes).
+  201,840 B either jar; the Spring examples rebuilt by the new plugin and the a15171351 bytes:
+  `spring-boot-webmvc` component 5,153,858 / 2,495,843 and Worker 5,011,998 / 2,458,065,
+  `hello-mvcfn -Pspring` Worker 926,035 / 503,181, `rest-controller` component 2,206,137 /
+  1,080,048 and Worker 2,137,532 / 1,059,007).
 - Pinned: `StartupImageTest` (each question of the strict run, the asked answers, the sleep),
   `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg.
 
