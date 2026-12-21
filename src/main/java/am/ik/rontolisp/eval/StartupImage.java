@@ -1131,6 +1131,11 @@ public final class StartupImage {
 
 		private final List<LispVal> program;
 
+		/**
+		 * The program resolved, and its forms beside the forms resolved: every walk's.
+		 */
+		private StartupFold.@Nullable Prepared prepared;
+
 		private final int entry;
 
 		/** The globals the program defines, in the order of their definitions. */
@@ -2131,6 +2136,16 @@ public final class StartupImage {
 					+ (System.nanoTime() - started) / 1_000_000 + " ms";
 		}
 
+		/** The program resolved, and its forms beside the forms resolved, made once. */
+		private StartupFold.Prepared prepared() {
+			StartupFold.Prepared made = this.prepared;
+			if (made == null) {
+				made = new StartupFold.Prepared(this.program);
+				this.prepared = made;
+			}
+			return made;
+		}
+
 		/**
 		 * The fold, run over the heap: with the class objects a run makes later in their
 		 * places while it runs, where there are any, and out of them again once it has.
@@ -2138,6 +2153,8 @@ public final class StartupImage {
 		 * without its facts run side by side ({@link #walkedBeside}).
 		 */
 		private StartupFold walked(@Nullable Asked asked) {
+			// before either of the two side-by-side walks starts its thread
+			prepared();
 			if (!CONSTANTS || StartupFold.FINE_JOINS <= 0) {
 				return texts(asked, null, false);
 			}
@@ -2220,6 +2237,7 @@ public final class StartupImage {
 		 * made (a Web Image without threads), the walks run one after the other.
 		 */
 		private StartupFold walkedBeside(@Nullable Asked asked) {
+			StartupFold.Prepared prepared = prepared();
 			Starting fineStart = starting(asked);
 			if (asked != null) {
 				asked.forgotten();
@@ -2239,7 +2257,7 @@ public final class StartupImage {
 			try {
 				fineThread = new Thread(null, () -> {
 					try {
-						fine.result = fineWalk(fineStart, fineInterned, fineClassObjectsMade, fine, gate);
+						fine.result = fineWalk(fineStart, prepared, fineInterned, fineClassObjectsMade, fine, gate);
 					}
 					catch (Throwable ex) {
 						fine.failure = ex;
@@ -2253,7 +2271,7 @@ public final class StartupImage {
 				}, "rontolisp-startup-fold-fine", FOLD_STACK_BYTES);
 				fullThread = new Thread(null, () -> {
 					try {
-						full.result = fullWalk(fullStart, full, gate);
+						full.result = fullWalk(fullStart, prepared, full, gate);
 					}
 					catch (Throwable ex) {
 						full.failure = ex;
@@ -2410,8 +2428,8 @@ public final class StartupImage {
 			return new Starting(heap, frozen, asked, asked == null ? null : asked.vector().data().clone(), null, false);
 		}
 
-		private StartupFold newWalk(Starting start) {
-			return new StartupFold(this.program, definition -> start.frozen().get(definition), start.heap(),
+		private StartupFold newWalk(Starting start, StartupFold.Prepared prepared) {
+			return new StartupFold(this.program, prepared, definition -> start.frozen().get(definition), start.heap(),
 					closure -> this.lambdaForms.get(closure.body()),
 					start.asked() == null ? null : start.asked().vector(), start.data());
 		}
@@ -2420,9 +2438,9 @@ public final class StartupImage {
 		 * The fine walk on its thread, under the fine walk's joins
 		 * ({@link StartupFold#finely}).
 		 */
-		private @Nullable StartupFold fineWalk(Starting start, @Nullable LispHashTable interned,
-				boolean classObjectsMade, Side self, Object gate) {
-			StartupFold analysis = newWalk(start);
+		private @Nullable StartupFold fineWalk(Starting start, StartupFold.Prepared prepared,
+				@Nullable LispHashTable interned, boolean classObjectsMade, Side self, Object gate) {
+			StartupFold analysis = newWalk(start, prepared);
 			synchronized (gate) {
 				self.analysis = analysis;
 				if (self.stop) {
@@ -2451,8 +2469,8 @@ public final class StartupImage {
 		 * The walk without the fine facts, on what the one budget of both leaves the fine
 		 * walk.
 		 */
-		private @Nullable StartupFold fullWalk(Starting start, Side self, Object gate) {
-			StartupFold analysis = newWalk(start);
+		private @Nullable StartupFold fullWalk(Starting start, StartupFold.Prepared prepared, Side self, Object gate) {
+			StartupFold analysis = newWalk(start, prepared);
 			synchronized (gate) {
 				self.analysis = analysis;
 				if (self.stop) {
@@ -2512,7 +2530,7 @@ public final class StartupImage {
 						heap(value, seen, heap, new ArrayList<>(), new HashSet<>());
 					}
 				}
-				StartupFold analysis = new StartupFold(this.program, definition -> {
+				StartupFold analysis = new StartupFold(this.program, prepared(), definition -> {
 					if (definition.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
 						LispVal value = this.run.valueOf(name);
 						return value == null || value == Environment.SPECIAL ? null : value;

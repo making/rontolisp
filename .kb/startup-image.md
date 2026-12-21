@@ -1762,6 +1762,35 @@ budget's unit.
     Boot made 484,290 contexts for 484,169, the module the same bytes. Pinned:
     `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`lateCaught` without
     `catches`, `afterWait` without the first answer's wake).
+- **The fold walks faster without another answer** (2026-12-21, `spring-boot-webmvc` component
+  `-Drontolisp.startup-image=true` `.debug=true`, `SOURCE_DATE_EPOCH=1767225600`, base
+  `12182a6cd` as `base.jar` against this tree, 2 alternating runs each): fold
+  `61,326`/`64,772` -> `51,121`/`51,249` ms (-16.6 / 20.9% each, mean -18.8%); whole compile
+  CPU `601.1`/`617.2` -> `557.8`/`579.7` s, wall `260.3`/`271.7` -> `240.6`/`251.7` s;
+  start-up `22,109`/`20,758` -> `21,645`/`21,369` ms. Module raw / gzip -9 both
+  5,154,353 / 2,496,636 (sha256 `08224d34...`); all four Spring Workers and the 33-program
+  java-spec corpus byte-identical raw / gzip -9. The walks' answers are the same; joins/walks
+  moved from 183,121,541 / 1,406,178 to 183,126,419 / 1,406,212 (+0.003%). What the walk
+  repeats no longer:
+  - `StartupFold.Prepared` resolves the program and maps each original form to its copy
+    (`sources`, `resolvedOf`) once per `Image`, on the calling thread before the fine and
+    full threads (`Image.prepared()`); both read the same forms and maps, written by neither.
+    The maps are sized by a cons-count pass and filled with two stacks.
+  - `evalDataCons`/`call` resolve a name in one `NameMap` lookup (`Target` over `OP_KINDS`
+    and `call`'s callables); `Defun` keeps `intrinsic`/`constantReader`/`classQuestion`/
+    `streamTarget` and caches `builds`; `passesTest` caches null as `UNKNOWN_PASSES`; `Scope`
+    keeps `nameHash`; `values` makes an exact-size `ArrayList` (mixed `List` implementations
+    cost `blocked` 1.5k samples); `calledEach` skips `textsOf` where unmarked; `Readers`
+    keeps its four last items; `ItemSet`/`ItemMap` hash by the element id's cached `hash`,
+    `ItemMap` allocating at its first `put`; `indexTexts` walks an array stack of conses only
+    and makes its alias map at the first aliased `let`.
+  - `widened` copies `kept` only where a step replaces or removes, skips the sort where
+    nothing is replaced (`ordered`), counts in the filter loop and inserts `OTHER_EL` in id
+    order; marks whole classes on `Struct.wholeIn`, makes `placesAsOne` only for an
+    empty-context `Made`, skips the marking loop when none of three elements is present, and
+    reads `El.elStruct` as `classOf`. `join` tries a singleton either side, `handedJoin`
+    hands out without arrays where no class stays apart, `union` copies a disjoint range.
+    Pinned: `StartupImageTest`, `JavaSpecE2eTest`, `FetchSpecE2eTest#javaHttpServer`.
 - **A new instance known by its class is no other instance** (kept 2026-12-18, `construct`).
   Past `NEWS` instances of a class, and for an exception always, `construct` makes one known
   by its class (`AnyOf`), and wrote what it is made with to the cell a write through any
@@ -2138,7 +2167,8 @@ the other.**
 - **Snapshots before threads**: on the calling thread, the fine walk's class-object maker
   (`%class-object` places) runs and its `Starting` is taken (the heap, the defvars' frozen
   values, the class objects' vector data copy); the vector is restored; the same for the full
-  walk. The fixed order is fine maker, fine snapshot, full maker, full snapshot.
+  walk. The fixed order is fine maker, fine snapshot, full maker, full snapshot. The resolved program and the two form maps (`Prepared`) are made there
+  too, before either thread starts.
 - **One lock** (`Run.evaluator`): every interpreter evaluation of the two walks
   (`Run.Questions` constructor, `call`, `ask`, `close`) is synchronized on it. The full walk's
   `Questions` has no globals and no functions, so it never lends or restores a global, and the
