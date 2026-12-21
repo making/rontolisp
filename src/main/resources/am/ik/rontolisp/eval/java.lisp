@@ -1200,8 +1200,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; table is made at the first call and left out of a start-up image
 ;; (StartupImage.forgetCaches). A --no-wasi module (a Worker) keeps the plain read:
 ;; its bytes are sized for its host's limit (JavaLibrary).
-#+rontolisp-java-hash-cache
-(defvar rontolisp::%java-hash-cache nil)
+#+rontolisp-java-hash-cache (defvar rontolisp::%java-hash-cache nil)
 
 #+rontolisp-java-hash-cache
 (defun rontolisp::%java-string-hash (s)
@@ -1219,12 +1218,13 @@ Caused by: " (%substring line 27 (length line)))
                     (setq h
                           (%mask-signed-field 32
                                               (+ (* 961 h)
-                                                 (* 31 (+ 55232 (ash code -10))) 56320
-                                                 (logand code 1023))))))
+                                                 (* 31 (+ 55232 (ash code -10)))
+                                                 56320 (logand code 1023))))))
               (setq i (+ i 1)))
             (if (null cache)
-                (progn (setq cache (make-hash-table :test 'eq))
-                       (setq rontolisp::%java-hash-cache cache)))
+                (progn
+                  (setq cache (make-hash-table :test 'eq))
+                  (setq rontolisp::%java-hash-cache cache)))
             (setf (gethash s cache) h)
             h)))))
 
