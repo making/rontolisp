@@ -1359,6 +1359,19 @@ class JavaLoweringTest {
 		assertThat(lower(client.formatted(".timeout(java.time.Duration.ofSeconds(5))", blocking), "L8.java"))
 			.anyMatch(form -> form.contains(":BODY |body| :CONNECT-TIMEOUT (AND (> ")
 					&& form.contains(" :FIRST-BYTE-TIMEOUT (AND (> "));
+		// On one thread of a component the reply is waited for on the stack, so the
+		// request starts on the waitable-set every wait there waits on
+		assertThat(Java
+			.read(client.formatted("", blocking), "L8.java", JavaFiles.NONE, null, false,
+					new am.ik.rontolisp.eval.JavaHostBoundary(null, true, true, false, false, true, null))
+			.stream()
+			.map(LispVal::print)
+			.toList())
+			.anyMatch(
+					form -> form.contains("(HANDLER-CASE (RONTOLISP::%JAVA-HTTP-EXCHANGE (RONTOLISP::%JAVA-IN-WAIT-SET "
+							+ "(LAMBDA NIL (RONTOLISP:FETCH |url| (LIST :METHOD |method| "))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-HTTP-REPLY |exchange|)"))
+			.noneMatch(form -> form.contains("%JAVA-SUSPENDING"));
 		String async = "System.out.println(client.sendAsync(request, HttpResponse.BodyHandlers.ofString()).join().body());";
 		assertThat(Java.read(client.formatted("", async), "L8.java", JavaFiles.NONE, null, true)
 			.stream()
@@ -2586,7 +2599,8 @@ class JavaLoweringTest {
 		// the host's threads, a loop over the threads on one stack, under a component
 		// the host's events giving the threads their turns, on one thread a thread
 		// started run to its end where the thread running waits, and the two together
-		// on one thread of a component, where no nap and no reply waited for is
+		// on one thread of a component, where no nap is and a reply is waited for on the
+		// stack
 		java.util.function.Function<am.ik.rontolisp.reader.Features, List<String>> defined = target -> JavaLibrary
 			.forms(target)
 			.stream()

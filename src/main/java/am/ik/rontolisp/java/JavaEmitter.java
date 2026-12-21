@@ -278,6 +278,14 @@ interface JavaEmitter {
 		boolean oneThread();
 
 		/**
+		 * Whether a thread waits for a reply of its host's on its own stack, the instance
+		 * held meanwhile: one thread of a component ({@link JavaBoundary#oneThread},
+		 * {@link JavaBoundary#component}), where what a request starts joins the
+		 * waitable-set the waits there wait on.
+		 */
+		boolean repliesOnTheStack();
+
+		/**
 		 * Whether the program reads the static field whose initializer is being lowered.
 		 */
 		boolean wantedField();

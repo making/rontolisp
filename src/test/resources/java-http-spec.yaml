@@ -1,7 +1,9 @@
 # The corpus of the experimental Java subset's java.net.http client
 # (FetchSpecE2eTest#javaHttpClient): each program is a Java file run under the JDK
 # running the test and on every transport rontolisp:fetch has -- the interpreter, the
-# JVM, a --native output and a --component -- against the test's one local origin,
+# JVM, a --native output and a --component, the last again compiled --optimize=closed
+# (`component-closed`, which takes `component`'s skips: a reply waited for on the stack
+# of one thread) -- against the test's one local origin,
 # which stands for @ORIGIN@ in a source; @LEG@ stands for the leg's name. Written
 # here; nothing is copied or translated from a JDK or its tests
 # (.kb/java-frontend-provenance.md).

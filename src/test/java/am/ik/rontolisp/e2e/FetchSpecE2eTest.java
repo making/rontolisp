@@ -1192,7 +1192,8 @@ class FetchSpecE2eTest {
 	 * The Java subset's {@code java.net.http} client over the same origin and legs
 	 * ({@code java-http-spec.yaml}): every request it makes is the program's own
 	 * {@code rontolisp:fetch} call, and the JDK running the test is the oracle, a leg of
-	 * its own.
+	 * its own. The component leg runs again compiled {@code --optimize=closed}, where a
+	 * reply is waited for on the stack of one thread.
 	 */
 	@TestFactory
 	Stream<DynamicNode> javaHttpClient() throws Exception {
@@ -1202,12 +1203,13 @@ class FetchSpecE2eTest {
 		for (Leg leg : Leg.values()) {
 			legs.add(leg.key());
 		}
+		legs.add(COMPONENT_CLOSED);
 		List<DynamicNode> programs = new ArrayList<>();
 		// One program's legs run at once, the programs one after the other.
 		for (Program program : spec.programs()) {
 			Map<String, Callable<String>> runs = new java.util.LinkedHashMap<>();
 			for (String leg : legs) {
-				if (program.skip() == null || !program.skip().containsKey(leg)) {
+				if (onLeg(program.skip(), leg) == null) {
 					String source = program.source().replace(ORIGIN_MARK, originUrl).replace(LEG_MARK, leg);
 					runs.put(leg, started(program.name() + "-" + leg, () -> runJava(leg, source, program.file())));
 				}
@@ -1293,6 +1295,9 @@ class FetchSpecE2eTest {
 	}
 
 	private static String runJava(String leg, String source, String fileName, List<String> host) throws Exception {
+		if (leg.equals(COMPONENT_CLOSED)) {
+			return run(Leg.COMPONENT, source, fileName, host, leg, componentFlags(leg));
+		}
 		if (!leg.equals(JDK)) {
 			return run(Leg.valueOf(leg.toUpperCase(Locale.ROOT)), source, fileName, host);
 		}
@@ -2039,8 +2044,14 @@ class FetchSpecE2eTest {
 
 	// HOST is what a component asks of wasmtime: the HTTP client, or sockets.
 	private static String run(Leg leg, String program, String fileName, List<String> host) throws Exception {
+		return run(leg, program, fileName, host, leg.key(), "--component");
+	}
+
+	// The run under the name of a leg, the component compiled with FLAGS.
+	private static String run(Leg leg, String program, String fileName, List<String> host, String named,
+			String... flags) throws Exception {
 		String stem = fileName.substring(0, fileName.lastIndexOf('.'));
-		Path dir = Files.createDirectories(workDir.resolve(stem + "-" + leg.key()));
+		Path dir = Files.createDirectories(workDir.resolve(stem + "-" + named));
 		Path source = dir.resolve(fileName);
 		Files.writeString(source, program.replace(SCRATCH_MARK, dir.toAbsolutePath().toString()),
 				StandardCharsets.UTF_8);
@@ -2070,7 +2081,7 @@ class FetchSpecE2eTest {
 					throw new Skipped("no usable wasmtime on PATH");
 				}
 				Path component = dir.resolve(stem + ".wasm");
-				compile(source, component, "--component");
+				compile(source, component, flags);
 				List<String> command = new ArrayList<>(List.of("wasmtime", "run"));
 				command.addAll(host);
 				command.addAll(List.of("--dir", dir.toAbsolutePath().toString(), component.toString()));

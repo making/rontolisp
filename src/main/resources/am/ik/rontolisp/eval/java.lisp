@@ -5460,6 +5460,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The reply of an exchange once all of it is in, or the text of what failed: the
 ;; request refused at the call, the transport, the transfer.
+#-(and rontolisp-component rontolisp-one-thread)
 (defun rontolisp::%java-http-reply (exchange)
   (if (stringp exchange)
       exchange
@@ -5480,6 +5481,168 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The exchange of a request sent, around the future fetch answered.
 (defun rontolisp::%java-http-exchange (future) (vector future))
+
+;; One thread of a component: a thread waits for its reply on its own stack, the threads
+;; started running above that wait first, and the instance takes no other request
+;; meanwhile (.kb/java-frontend.md, "One thread of a component"). What a request starts
+;; -- its call, the reads of its body -- joins the waitable-set every wait on the stack
+;; waits on (rontolisp::%java-wait-set), never the task's: a wait there would take an
+;; event of the task's own reads.
+#+(and rontolisp-component rontolisp-one-thread)
+(defun rontolisp::%java-in-wait-set (thunk)
+  (let ((set (rontolisp::%wait-set-swap rontolisp::%java-wait-set)))
+    (unwind-protect (funcall thunk)
+      (setq rontolisp::%java-wait-set (rontolisp::%wait-set-swap set)))))
+
+;; The replies waited for on the stack, the innermost first, each #(future since): what
+;; the wait is for now -- the head, a chunk of the body --, and when it first found a
+;; thread below that could go on, nil before.
+#+(and rontolisp-component rontolisp-one-thread)
+(defvar rontolisp::%java-replying nil)
+
+;; A future settled once one of FUTURES has, fulfilled or rejected.
+#+(and rontolisp-component rontolisp-one-thread)
+(defun rontolisp::%java-first (futures)
+  (let ((first (rontolisp::%future-new)))
+    (while futures
+      (rontolisp::%java-first-arm first (car futures))
+      (setq futures (cdr futures)))
+    first))
+
+#+(and rontolisp-component rontolisp-one-thread)
+(rontolisp:async-defun rontolisp::%java-first-arm (first future)
+  (handler-case (rontolisp:await future) (condition () nil))
+  (rontolisp::%future-settle first t))
+
+;; The sooner of two times, nil for none.
+#+(and rontolisp-component rontolisp-one-thread)
+(defun rontolisp::%java-sooner (one other)
+  (cond ((null one) other) ((null other) one) ((< one other) one) (t other)))
+
+;; A reply that would hold back a thread below which could go on for longer: it may
+;; wait for what that thread does next, which comes after it.
+#+(and rontolisp-component rontolisp-one-thread)
+(defun rontolisp::%java-held-back ()
+  (rontolisp::%java-refused
+   "a thread waited thirty seconds for a reply while a thread below it, which cannot go on before this one has ended, could: --optimize=closed runs a started thread to its end where another waits, so the experimental Java subset ends the program here"))
+
+;; The value of FUTURE, a step of the reply RECORD is for, once it has settled. The
+;; threads started run above the wait first, and one resting whose time comes goes on
+;; there; else the thread waits in the host until the step settles, a reply below comes,
+;; a thread resting is due, or what bounds the wait passes -- a deadline below, whose
+;; thread would go on there, the patience of a request's threads, thirty seconds from
+;; where a thread below could go on --, which ends the program by name.
+#+(and rontolisp-component rontolisp-one-thread)
+(defun rontolisp::%java-reply-in (record future)
+  (%aset record 0 future)
+  (let ((ended (lambda () (rontolisp::%future-settled-p (aref record 0)))))
+    (while (not (funcall ended))
+      (if (not (rontolisp::%java-thread-run-above ended nil))
+          (let ((resting
+                 (if rontolisp::%java-resting (rontolisp::%java-rest-due) nil)))
+            (if (null rontolisp::%java-started)
+                (rontolisp::%java-reply-hold record resting))))))
+  (rontolisp::%future-force future))
+
+;; What bounds the wait of RECORD, RESTING the soonest time a thread resting waits for.
+#+(and rontolisp-component rontolisp-one-thread)
+(defun rontolisp::%java-reply-hold (record resting)
+  (let ((now (%nano-time))
+        (waits rontolisp::%java-waits)
+        (below nil)
+        (could nil))
+    (rontolisp::%java-held-until now)
+    (while waits
+      (let ((wait (car waits)))
+        (if (funcall (car wait)) (setq could t))
+        (setq below (rontolisp::%java-sooner below (cdr wait))))
+      (setq waits (cdr waits)))
+    (if (and could (null (aref record 1))) (%aset record 1 now))
+    (let ((back (and (aref record 1) (+ (aref record 1) 30000000000))))
+      (cond ((and below (<= below now)) (rontolisp::%java-held-up))
+            ((and back (<= back now)) (rontolisp::%java-held-back))
+            (t (rontolisp::%java-reply-block record
+                                             (rontolisp::%java-sooner
+                                              (rontolisp::%java-sooner below
+                                                                       resting)
+                                              (rontolisp::%java-sooner back
+                                               rontolisp::%java-patience))))))))
+
+;; The host's timer of the last limit a wait for a reply had, (limit . future): the next
+;; step with the same limit -- a chunk after the head, a reply after another -- waits for
+;; it again, as no timer of the host's is withdrawn.
+#+(and rontolisp-component rontolisp-one-thread)
+(defvar rontolisp::%java-reply-timer nil)
+
+;; Waits in the host until the step of RECORD has settled, one of a reply waited for
+;; below has, or LIMIT, a time or nil, has passed.
+#+(and rontolisp-component rontolisp-one-thread)
+(defun rontolisp::%java-reply-block (record limit)
+  (let ((set (rontolisp::%wait-set-swap rontolisp::%java-wait-set))
+        (futures (list (aref record 0)))
+        (replying rontolisp::%java-replying))
+    (while replying
+      (let ((step (aref (car replying) 0)))
+        (if (and step (not (eq (car replying) record))
+                 (not (rontolisp::%future-settled-p step)))
+            (setq futures (cons step futures))))
+      (setq replying (cdr replying)))
+    (if limit
+        (let ((timer rontolisp::%java-reply-timer))
+          (if (not (and timer (eql (car timer) limit)))
+              (let ((left (- limit (%nano-time))))
+                (setq timer
+                      (cons limit
+                            (rontolisp:wait-for
+                             (if (> left 0) (+ 1 (truncate left 1000000)) 0))))
+                (setq rontolisp::%java-reply-timer timer)))
+          (setq futures (cons (cdr timer) futures))))
+    (handler-case (rontolisp::%future-force
+                   (if (cdr futures)
+                       (rontolisp::%java-first futures)
+                       (car futures)))
+      (condition () nil))
+    (setq rontolisp::%java-wait-set (rontolisp::%wait-set-swap set))))
+
+;; The reply read on the stack, each step waited for so.
+#+(and rontolisp-component rontolisp-one-thread)
+(defun rontolisp::%java-http-reply (exchange)
+  (if (stringp exchange)
+      exchange
+      (let ((record (vector nil nil)))
+        (setq rontolisp::%java-replying (cons record rontolisp::%java-replying))
+        (unwind-protect (handler-case (let* ((reply
+                                              (rontolisp::%java-reply-in record
+                                               (aref exchange 0)))
+                                             (body (getf reply :body))
+                                             (chunks nil)
+                                             (total 0)
+                                             (reading t))
+                                        (while reading
+                                          (let ((chunk
+                                                 (rontolisp::%java-reply-in
+                                                  record
+                                                  (rontolisp::%java-in-wait-set
+                                                   (lambda ()
+                                                     (rontolisp:stream-read
+                                                      body))))))
+                                            (while (rontolisp:futurep chunk)
+                                              (setq chunk
+                                                    (rontolisp::%java-reply-in
+                                                     record chunk)))
+                                            (if (null chunk)
+                                                (setq reading nil)
+                                                (progn
+                                                  (setq total
+                                                   (+ total (length chunk)))
+                                                  (setq chunks
+                                                        (cons chunk chunks))))))
+                                        (rontolisp::%java-http-answered reply
+                                                                        chunks
+                                                                        total))
+                          (error (condition) (princ-to-string condition)))
+          (setq rontolisp::%java-replying
+                (remove record rontolisp::%java-replying))))))
 
 ;; A thread of a program that starts threads on one stack, whose host's fetch answers
 ;; when it is asked (a reactor's, a browser page's): the threads that can go on take a

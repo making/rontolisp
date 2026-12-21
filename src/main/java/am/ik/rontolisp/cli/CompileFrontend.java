@@ -640,12 +640,12 @@ final class CompileFrontend {
 
 	/**
 	 * The program read for a component of one thread, or for one whose threads take turns
-	 * where the program waits for an answer of its host's that nothing bounds: the reply
-	 * of a request it sends, a socket. Such a wait would hold the stack, and with it the
-	 * instance, which then takes no request -- the one the answer waits for among them, a
-	 * program asking itself: neither would go on. Told after the read, whose lowered
-	 * forms name such a wait only where the program reaches it
-	 * ({@link JavaLibrary#waitsForItsHost}).
+	 * where the program waits for an answer of its host's that nothing bounds: a
+	 * socket's. Such a wait would hold the stack, and with it the instance, which then
+	 * takes no request -- the one the answer waits for among them, a program asking
+	 * itself: neither would go on. A reply's wait is bounded there and refused by name
+	 * past its bound. Told after the read, whose lowered forms name such a wait only
+	 * where the program reaches it ({@link JavaLibrary#waitsForItsHost}).
 	 */
 	private static Read readForAComponent(Request request) {
 		List<CompileWarnings.FullWarningList> lists = new ArrayList<>();

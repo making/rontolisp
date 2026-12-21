@@ -1262,8 +1262,9 @@ with a message on the standard error, that request gets the host's `500` or a cu
 connection, and the host starts another. So is one that waits for another thread with a
 limit past thirty seconds from where the request began to run, or that waits again after
 them. An exchange answered later, after its handler returned -- by a task of a pool, at a
-task's time, by another request -- holds nothing meanwhile. A program that reaches
-`java.net.http.HttpClient` or a socket is
+task's time, by another request -- holds nothing meanwhile. A reply of
+`java.net.http.HttpClient` is waited for holding the instance, and one a request to the
+same instance would give ends it after thirty seconds. A program that reaches a socket is
 compiled with its threads' turns, as at `size`
 ([No Thread Switch Inside a Function](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)).
 

@@ -6853,6 +6853,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public boolean repliesOnTheStack() {
+		return this.classes.wit.boundary.oneThread() && this.classes.wit.boundary.component();
+	}
+
+	@Override
 	public boolean foreignTemporals() {
 		return asked("foreignTemporals", () -> {
 			if (this.classes.session) {

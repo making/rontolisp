@@ -359,10 +359,9 @@ public final class JavaLibrary {
 
 	/**
 	 * What a lowered program waits for its host through where only the host's answer ends
-	 * the wait: a reply's exchange, a socket's connect, accept and read.
+	 * the wait and nothing bounds it: a socket's connect, accept and read. A reply's wait
+	 * is bounded on one thread of a component (java.lisp's {@code %java-reply-in}).
 	 */
-	private static final String EXCHANGE = "RONTOLISP::%JAVA-HTTP-EXCHANGE";
-
 	private static final Set<String> SOCKET_WAITS = Set.of("RONTOLISP::%JAVA-SOCKET-CONNECT",
 			"RONTOLISP::%JAVA-SOCKET-ACCEPT", "RONTOLISP::%JAVA-SOCKET-READ");
 
@@ -371,16 +370,13 @@ public final class JavaLibrary {
 	 * its forms name a function such a wait is made through only when a call reaches it.
 	 * Under a component of one thread the instance would take no other request while the
 	 * answer is waited for, which may be what the answer waits for
-	 * ({@code .kb/java-frontend.md}, "One thread").
+	 * ({@code .kb/java-frontend.md}, "One thread of a component").
 	 * @param program the top-level forms, before the library is spliced
 	 * @return the class of the Java library the program waits through, or {@code null}
 	 * for none
 	 */
 	public static @Nullable String waitsForItsHost(List<LispVal> program) {
 		for (LispVal form : program) {
-			if (names(form, Set.of(EXCHANGE))) {
-				return "java.net.http.HttpClient";
-			}
 			if (names(form, SOCKET_WAITS)) {
 				return "java.net.Socket";
 			}

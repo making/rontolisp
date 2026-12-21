@@ -7,7 +7,7 @@
 # same reactor compiled --optimize=closed (`closed`: one thread; a request's `reactor`
 # deviation and skip are its own unless it names `closed`; a `hostTimer` or `tcp` program
 # is not run there) and the same component (`component-closed`, which takes `component`'s
-# so; a program of an HTTP client or a socket keeps its threads' scheduler there) -- and
+# so; a program of a socket keeps its threads' scheduler there) -- and
 # asked the same requests in turn. @PORT@ stands for the port a leg binds (0: the program tells
 # the one it got), @ORIGIN@ for the test's local origin and @LEG@ for the leg's name. Written here; nothing is copied or translated from a JDK or its tests
 # (.kb/java-frontend-provenance.md).
@@ -637,10 +637,14 @@ programs:
                   .startsWith("java.net.UnknownHostException: 1.2.3.256: ") + " "
                       + attempt(() -> InetAddress.getByAddress(new byte[3])));
               System.out.println("listening " + server.getAddress().getPort());
-              // the program's own thread waits while the server serves
-              STOPPED.await();
-              pool.shutdown();
-              log("main went on once the server stopped", () -> "it did");
+              // the program's own thread waits while the server serves, but on the one
+              // thread of a component, which its host calls for each request: none could
+              // come in before main returned
+              if (!"@LEG@".equals("component-closed")) {
+                  STOPPED.await();
+                  pool.shutdown();
+                  log("main went on once the server stopped", () -> "it did");
+              }
           }
       }
     log: |
@@ -894,6 +898,10 @@ programs:
         expected: |
           200
           held|released
+        deviates:
+          # a wait past the thirty seconds a request's threads may hold their instance for
+          # ends it: no other request comes in meanwhile
+          component-closed: (no response)
       - name: the-two-ends-of-the-connection
         request: GET /peer
         skip:
