@@ -1240,6 +1240,14 @@ final class CompileFrontend {
 		// it came goes on beside the one its start-up ran for: the backend keeps the
 		// smaller module of the two (WasmSourceCompiler.compileProgram). A compile told
 		// which it wants (Options.startupImage) has that one alone.
+		if (wasm && noWasi) {
+			// a --no-wasi closed module (a Worker) is sized for the host's limit: the
+			// annotations line cache reads its class objects' line once, and of the two
+			// modules it costs more bytes than it saves there (the constant and callee
+			// mergers over the changed functions), so its calls are the plain read -- the
+			// forms a program without it has, before the start-up run
+			program = withoutAnnotationLineCache(program);
+		}
 		List<LispVal> startupLeft = null;
 		@Nullable Boolean startupAsked = options.startupImage();
 		if (((startupAsked != null) ? startupAsked : StartupImage.REQUESTED) && (noWasi || component)
@@ -1273,16 +1281,6 @@ final class CompileFrontend {
 			program = HostTimerLibrary.process(program);
 			if (startupLeft != null) {
 				startupLeft = HostTimerLibrary.process(startupLeft);
-			}
-		}
-		if (wasm && noWasi) {
-			// a --no-wasi closed module (a Worker) is sized for the host's limit: the
-			// annotations line cache reads its class objects' line once, and of the two
-			// modules it costs more bytes than it saves there (the constant and callee
-			// mergers over the changed functions), so its calls are the plain read
-			program = withoutAnnotationLineCache(program);
-			if (startupLeft != null) {
-				startupLeft = withoutAnnotationLineCache(startupLeft);
 			}
 		}
 		// A program holding a lowered Java program's run time is one, whatever its entry
