@@ -61,6 +61,30 @@ its 4.5-5.1 s of 2026-12-14; most of what is left there is its GC heap (o67).
    Not changed: the fold (`widened`), `PackageResolver` resolution, `SpecialVarCollector`,
    `LispAsync.checkAll`.
 
+## Done (2026-12-21, round 3)
+
+5. **Adopted: the fold's walk repeats less work.** `spring-boot-webmvc` component
+   (`-Drontolisp.startup-image=true` `.debug=true`, `SOURCE_DATE_EPOCH=1767225600`, base
+   `12182a6cd` built as `base.jar`, 2 alternating runs each, `.kb/startup-image.md` "The
+   fold walks faster without another answer"): fold `61,326`/`64,772` -> `51,121`/`51,249`
+   ms (-16.6% / -20.9%, mean -18.8%); whole compile CPU `601.1`/`617.2` -> `557.8`/`579.7`
+   s, wall `260.3`/`271.7` -> `240.6`/`251.7` s; start-up `22,109`/`20,758` ->
+   `21,645`/`21,369` ms. Module raw / gzip -9 identical 5,154,353 / 2,496,636 (sha256
+   `08224d34...`); the four Spring Workers (`hello-mvcfn-spring` 926,005 / 503,120,
+   `mvcfn-spring` 1,846,306 / 918,449, `rest-controller` 2,137,499 / 1,058,993,
+   `spring-boot-webmvc` 5,012,537 / 2,458,625) and the 33-program corpus byte-identical
+   raw / gzip -9; walks 1,406,178 -> 1,406,212, joins 183,121,541 -> 183,126,419
+   (+0.003%), the answers the same. Changes: `StartupFold.Prepared` once per `Image`
+   (resolved program and both form maps shared by the two walks, maps sized by a cons
+   count); one `NameMap`/`Target` lookup for operator kinds and callables; `Defun` flags
+   and `builds` cache; `passesTest` one `get`; `Scope` `nameHash`; exact-size `ArrayList`
+   `values` and indexed `blocked`; `calledEach` `textsOf` guard; `Readers` four last
+   items; id-hash `ItemSet`/`ItemMap`, lazy `ItemMap`; `indexTexts` array stack and lazy
+   aliases; `widened` copy-in-place/`ordered` no-sort/fused filter count/`Struct.wholeIn`/
+   `El.elStruct`; singleton `join`, `handedJoin` no-array fast path, `union` range copy.
+   Pinned: `StartupImageTest`, `JavaSpecE2eTest`, `FetchSpecE2eTest#javaHttpServer`.
+   The mean reduction is below the 20% gate by ~1.2% (about 0.75 s of fold ms).
+
 ## Left (todo stays open)
 
 1. **The kept method lists only where the members tables are texts** (plan 4): not measured or
@@ -68,9 +92,14 @@ its 4.5-5.1 s of 2026-12-14; most of what is left there is its GC heap (o67).
    (`.kb/java-frontend.md`, "Invariant (2026-12-21): a class object keeps the methods its
    first question listed"). A native of `Class` the lowering answers, as `methodsTyped0`, if
    the passes it may add cost less than the bytes it saves.
-2. **The fold's own tops** (not this item's interpreter focus, measured above):
-   `StartupFold.widened` 6,848 self samples, `union` 2,225, `indexTexts` 1,970; 71 s wall of
-   Boot's compile-time start-up.
+2. **The fold's own tops** (measured above; round 3 cut the mean fold 18.8%):
+   remaining JFR self tops of the new tree (`new3` profile, 60,692 samples): `widened` 6,938
+   (counting loop 1,367, whole/class filter 1,506, transformations/groups 1,000+),
+   `union` 2,143, `evalCons` 1,636, `calledEach` 1,635 (`blocked` 1,615 was the mixed
+   `List` cost, fixed in round 3), `ItemSet.add` 1,631, `Readers.add` 1,387, `ItemMap.get`
+   1,007, `values` 978, `recorded` 817; `Prepared` 2,501 inclusive on the calling thread;
+   `HashMap` lookups 4,100 in total (`evalDataCons` 2,238). To clear the 20% gate (~0.75 s
+   of fold ms) start with `widened`'s counting/filter and the `HashMap` lookups.
 
 Keep: the answers of java-spec's reflection cases and of `FetchSpecE2eTest#javaHttpServer`'s
 Spring programs, no Worker wasm larger, a program asking no such question byte-identical.
