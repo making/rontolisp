@@ -84,5 +84,6 @@ which `<startupImage>all</startupImage>` asks for: the component answers its fir
 environment variable set for `wasmtime serve` (`SPRING_APPLICATION_JSON`, `SERVER_PORT`) or a
 file beside the module is not read as the application starts. Without `startupImage` the
 component reads them, and starts in its first request. `all` rather than `config` because
-logback keeps the start time in the heap (`LoggerContext.birthTime`, its status entries'
-timestamps), which `config`'s second run at another reading of the clock finds.
+the heap keeps the clock in a form no reading written again where an instance starts makes (the
+date logback formatted last, the `Instant` of Spring Boot's property cache), which `config`'s
+second run at another reading of the clock finds.

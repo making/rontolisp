@@ -105,21 +105,43 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `-Drontolisp.startup-image`, `Options.startupImage`, `WasmSourceCompiler.startupImage`, the
   plugin's `startupImage`; `true`/`false` parse as `all`/`off`. **AUTO** (default): stop at
   `%host-getenv`, `%host-environ`, `%host-argv`, `%host-getcwd`, `%file-stat`, `%read-link`
-  on a `--no-wasi` module and a component alike. **CONFIG**, **ALL**: answer them as a host
+  on a component; a `--no-wasi` module's are answered as at CONFIG at every level (its
+  `environ_sizes_get`/`args_sizes_get` are stubs of its own: no host gives it any).
+  **CONFIG**, **ALL**: answer them as a host
   granting nothing (env/argv nil, cwd nil, file-stat 1, read-link nil; component `OPEN`
   `:if-does-not-exist nil` -> nil). ALL keeps a clock-dependent image with a warning and is
   not sized; `sized(level) = FOLD && (AUTO || CONFIG)`. **The check**: only a start-up that
   read the clock runs again (`Run.clockRead`); `Run.atAnotherClock` uses `otherClockNanos`,
-  differing in year, month, day, weekday, hour, minute, second, millisecond (UTC), and
-  monotonic 1 -> 1e9 on a component. Heaps equal (the recorded output is not heap) -> image
-  kept; different -> up to 3 differences named `global -> Class.field` (simple class names,
-  repeated steps counted, 240 characters), decline with warning on AUTO/CONFIG, kept with
-  warning on ALL. `ClockCheck` walks program globals with the runtime's `RONTOLISP::%JAVA-*`
+  differing in year, month, day, weekday, hour, minute, second, millisecond (UTC), the year
+  `max(year + 2, 2039)` (more than a year apart: `year + 1` with December -> January left the
+  last millisecond of a year 1 ms apart; past 2^31 seconds, so an `int` of seconds wraps), and
+  monotonic 1 -> `OTHER_MONO_NANOS` (3.217e18, past 2^31 s, above any epoch difference in
+  every unit) on a component. Heaps equal (the recorded output is not heap) -> image
+  kept. **Re-stamps** (`Restamp`, 2026-12-22): a differing integer at an instance slot, a
+  cons's car (a boxed `long`) or a global whose two values differ by exactly the readings'
+  difference in ns, ms or s (`CLOCK_UNITS`), or, both of 32 bits, by it modulo 2^32 (a Java
+  `int`, written back through `%mask-signed-field 32`), of exactly one clock and unit (a
+  `--no-wasi` module's two clocks are one cell: epoch only), is the reading plus
+  `offset`; the image writes it again after decoding (`restamped`: per clock and unit one
+  `let` of the reading, `%obj-set` / `rplaca` on `%startup-objects`, `setq` of a global
+  defined nil), and the fold reads such a slot, car or global as `OTHER` / unknown
+  (`StartupFold.restamped`, `frozenGlobal`). Any other difference -> up to 3 named
+  `global -> Class.field` (simple class names, repeated steps counted, 240 characters),
+  decline with warning on AUTO/CONFIG, kept with warning on ALL with no re-stamp.
+  `ClockCheck` walks program globals with the runtime's `RONTOLISP::%JAVA-*`
   tables last, pairs objects by identity (aliasing counts), compares cons lists, arrays,
   instance slots, hash table entries, closure body and captured bindings, packed/double
-  arrays; a class the image declines is skipped. **Trap**: names and paths never call
+  arrays; a class the image declines is skipped. Not re-stamped (declined): an array element,
+  a hash table's key or value, a captured binding, a double, an `Instant` (its nanos field is
+  `R mod 1e9`), a formatted date, the replayed output (log lines keep the build's time).
+  **Trap**: a packed vector's differing element was compared as the vector again, which the
+  pairing answered "seen": a `char[]` of the time passed the check (fixed 2026-12-22,
+  `Digits` in `StartupImageTest`). **Trap**: names and paths never call
   `print()` on a structure: a cons of Boot's heap threw `OutOfMemoryError: Required length
-  exceeds implementation limit` through `LispInstance.render` (2026-12-21). **Measured**
+  exceeds implementation limit` through `LispInstance.render` (2026-12-21). The module reads
+  its clock as it starts where it re-stamps, so a `--no-wasi` build prints the load-path
+  warning (`NoWasiLoadPathRefusals`: set the time before `_initialize`, which the Worker glue
+  does). **Measured**
   (2026-12-21, Boot's start-up): reads the clock and keeps logback's
   `LoggerContext.birthTime` and `InfoStatus.timestamp`; Spring Framework's keeps
   `StaticWebApplicationContext.startupDate` / `GenericWebApplicationContext.startupDate`;
@@ -579,16 +601,36 @@ prefers.
 | `hello-servlet` Worker (CLI), baseline / config / all | 220,172 | 94,753 | no clock read; build.sh passes `-Drontolisp.startup-image=config` |
 | `hello-servlet` Worker (CLI), auto / off | 256,619 | 110,417 | auto declines `%HOST-GETENV` |
 
-What the poms and build.sh ask: `hello-mvcfn` (component and `-Pspring` Worker),
-`rest-controller`, `spring-boot-webmvc`, `spring-proxies` -> `all` (the Spring examples keep
-the clock in their context / logback; `hello-mvcfn` lite would keep the same image at
-`config`); `hello-servlet-one-source/build.sh` -> `-Drontolisp.startup-image=config`. The
-ClockCheck's warning path for rest-controller's config declines begins at
-`RONTOLISP::%JAVA-MONITORS -> ... -> StaticWebApplicationContext.startupDate`, Boot's at
-`RONTOLISP::%JAVA-IDENTITIES -> ... -> LoggerContext.birthTime` (before the `%JAVA-*` tables
-were walked last, 2026-12-21); paths are capped at 240 characters with the middle left out.
-The second start-up run on Boot took 20.8 s (first run) at `all`; the second-run debug line
-(`said`) reports its own time.
+**After the re-stamps and `--no-wasi` at `auto` answered (2026-12-22)**, raw / gzip -9; before =
+the table above (the poms' `all`), the one-source Workers by their build.sh's command (CLI,
+`auto`), the Spring ones by `mvn package` (`-Drontolisp.startup-image.debug=true`, a private
+repository); "same" = the same sha-256:
+
+| example (level now) | before | after | note |
+| --- | --- | --- | --- |
+| `hello-servlet` Worker (auto) | 256,619 / 110,417 (auto) | 220,172 / 94,753 | same bytes as `config` before and now; build.sh no longer passes `config` |
+| `hello-mvcfn` lite one-source Worker (auto) | 307,520 / 134,277 | 258,188 / 113,391 | no clock |
+| `hello-session` Worker (auto) | 292,060 / 126,266 | 258,230 / 111,047 | |
+| `uploads` Worker (auto) | 374,995 / 163,174 | 314,637 / 136,712 | |
+| `hello-blobstore` Worker (auto) | 219,482 / 92,392 | 203,751 / 85,700 | |
+| `hello-config`, `hello-java` Workers | | same | WIT import; no entry form |
+| `mvcfn -Pspring` Worker (auto; a worker execution added in a scratch copy) | 2,134,176 / 1,021,099 | 1,846,305 / 918,441 | no clock read |
+| `hello-mvcfn` lite component (config) | 272,823 / 120,354 (all) | same | no clock |
+| `hello-mvcfn -Pspring` component (config) / Worker (auto) | 940,368 / 502,893, 926,000 / 503,136 (all) | 940,403 / 504,950, 926,035 / 503,181 | 1 re-stamp (`startupDate`, ms); the component's GNU `gzip -9` +2,057 is gzip's own: zlib -9 +15, the core module alone `gzip -9` +31 |
+| `rest-controller` component (config) / Worker (auto) | 2,206,101 / 1,080,009, 2,137,496 / 1,058,976 (all) | 2,206,137 / 1,080,048, 2,137,532 / 1,059,007 | 1 re-stamp |
+| `spring-proxies` Worker (auto) | 2,673,321 / 1,308,736 (all) | 2,673,357 / 1,308,783 | 1 re-stamp; a second build 2,673,374 / 1,308,792: the image's object order varies across builds |
+| `spring-boot-webmvc` component / Worker (all, kept) | 5,153,858 / 2,495,843, 5,011,998 / 2,458,065 | same | config / auto decline: 5,531,050 / 2,518,621, 5,369,016 / 2,476,889 |
+
+The re-stamp's code is 35-36 B (code section; the image's bytes the same). Spring Boot declines
+on values no re-stamp makes: logback's `CachingDateFormatter$CacheTuple.cachedStr` (the date
+it formatted last, "2026-01-01T00:00:00.000Z" vs "2039-02-02T01:01:01.001Z"; its `timestamp`
+is a re-stamp, so re-stamping it alone would make a cache hit at that millisecond answer the
+build's text) and `SoftReferenceConfigurationPropertyCache.lastAccessed`'s `Instant.nanos`
+(0 vs 1,000,000); the check names 3, so the list may be longer (`.todo/o80`). Its start-up's
+second run took 16.6 s. What the poms and build.sh ask now: `hello-mvcfn` component and
+`rest-controller` component `config`, their Workers and `spring-proxies`' the default (`auto`),
+`spring-boot-webmvc` `all`; `hello-servlet-one-source/build.sh` the default. Paths are capped at
+240 characters with the middle left out.
 
 ## The first request
 
@@ -2610,7 +2652,12 @@ text of an object of a class with no `toString` among what the heap holds; a lit
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the
 fold drops; the bytes naming hot objects (an array of one gate in each element), a map's table
 as kind 15, the structure of a class only a dropped function makes left out; a start-up reading
-the clock frozen with the build's time; declined: one drawing entropy, one making an unseeded
+the clock frozen with the build's time where it keeps minutes (declined at `config`), its
+readings in a unit -- seconds in an `int` past 2038, a deadline in a field, nanoseconds boxed,
+milliseconds in an `int` -- written again from another instance's clock and no test of them
+decided (`restamped()` kept), a reading's digits in a `char[]` declined (`Digits`), a `--no-wasi`
+module's `PORT` and file questions answered at `auto`, a component's `(int) nanoTime()` written
+again from its monotonic clock and its minutes declined; declined: one drawing entropy, one making an unseeded
 `Random`, one that does not end; the module of a program whose heap outweighs its code byte for
 byte the one of its start-up left, the first program's smaller than that, and the smaller
 stored kept whatever it deflates to.

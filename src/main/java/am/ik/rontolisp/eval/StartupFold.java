@@ -1955,10 +1955,13 @@ final class StartupFold {
 	 * puts there, or {@code null} for none
 	 * @param data what that vector holds for this walk alone, or {@code null} for what
 	 * the vector itself holds
+	 * @param restamped the cells of the heap's objects the module writes again from its
+	 * clock as it starts, by object: an instance's slots, a cons's car as 0
 	 */
 	StartupFold(List<LispVal> program, Prepared prepared, Function<LispCons, @Nullable LispVal> frozen,
 			List<LispVal> heap, Function<LispLambda, @Nullable LispCons> heapLambda, @Nullable LispArray filled,
-			LispVal @Nullable [] data) {
+			LispVal @Nullable [] data, IdentityHashMap<LispVal, BitSet> restamped) {
+		this.restamped = restamped;
 		this.current = new Item(0, new Root(LispNil.INSTANCE), null, Ctx.EMPTY);
 		this.heap = heap;
 		this.heapLambda = heapLambda;
@@ -8359,6 +8362,18 @@ final class StartupFold {
 	private final Function<LispLambda, @Nullable LispCons> heapLambda;
 
 	/**
+	 * The cells of the heap's objects the module writes again from its own clock as it
+	 * starts ({@code StartupImage.Restamp}), by object: an instance's slots by index, a
+	 * cons's car as 0. What a run reads there is a number the walk does not know.
+	 */
+	private final IdentityHashMap<LispVal, BitSet> restamped;
+
+	private boolean restamped(LispVal object, int cell) {
+		BitSet cells = this.restamped.get(object);
+		return cells != null && cells.get(cell);
+	}
+
+	/**
 	 * Sets what evaluates a call of constants ({@link #constantCall}).
 	 * @param texts whether a string such a call answers is known by its characters
 	 */
@@ -9208,6 +9223,9 @@ final class StartupFold {
 		int at = instance.layout().slotIndex(slot);
 		if (at < 0 || at >= instance.cellCount()) {
 			return Value.BOTTOM;
+		}
+		if (restamped(instance, at)) {
+			return OTHER;
 		}
 		LispVal held = instance.slot(at);
 		return valueOf(held == null ? LispNil.INSTANCE : held);
@@ -10166,7 +10184,8 @@ final class StartupFold {
 			switch (el) {
 				case Made made -> result = join(result, partOf(made, car ? 0 : 2));
 				case Ref ref when ref.object instanceof LispCons cons -> {
-					result = join(result, join(valueOf(car ? cons.car() : cons.cdr()), read(this.consWritten)));
+					Value part = car && restamped(cons, 0) ? OTHER : valueOf(car ? cons.car() : cons.cdr());
+					result = join(result, join(part, read(this.consWritten)));
 					if (ref.escaped) {
 						result = join(result, Value.ESCAPED);
 					}

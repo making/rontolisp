@@ -496,7 +496,7 @@ $ mvn test
 | `emitJsGlue` | `rontolisp.emitJsGlue` | `false` | `--emit-js-glue`: ホストのグルーを出力の隣に書く |
 | `emitWorkerEntry` | `rontolisp.emitWorkerEntry` | `false` | [`--emit-worker-entry`](../guides/wasm-host-boundary.md#generating-the-host-glue---emit-js-glue): Cloudflare Worker の `index.js` をグルーの隣に書く。すでにあれば書かない。`emitJsGlue` を含意する |
 | `optimize` | `rontolisp.optimize` | `default` | [`--optimize`](wasm.md#optimize-tree-shaking): `default`、`size`、`closed`、`off` |
-| `startupImage` | `rontolisp.startupImage` | `auto` | この実行だけの [`-Drontolisp.startup-image`](wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)。`closed` の `noWasi` モジュールか `component` が対象。`auto`、`config`、`all`、`off` のいずれか(`true` と `false` は `all` と `off` でもある)。レベルが、起動処理に答える環境変数・引数・ファイル・タイムゾーンを決め、時計は 2 回目の実行でイメージが時計に依存しないと確かめられたときだけ残す |
+| `startupImage` | `rontolisp.startupImage` | `auto` | この実行だけの [`-Drontolisp.startup-image`](wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)。`closed` の `noWasi` モジュールか `component` が対象。`auto`、`config`、`all`、`off` のいずれか(`true` と `false` は `all` と `off` でもある)。レベルが、起動処理に答える環境変数・引数・ファイル・タイムゾーンを決める。時計に依存するイメージは、2 回目の実行で依存が開始時に読み直す値だけだと確かめられたときに残す(`all` ではどれも残す) |
 | `simd` | `rontolisp.simd` | `false` | [`--simd`](wasm.md#simd-acceleration---simd): v128 のカーネル |
 | `reportLocations` | `rontolisp.reportLocations` | | [`--report-locations`](wasm.md#uncaught-condition-locations---report-locations) |
 | `native` | `rontolisp.native` | `false` | [`--native`](native.md): ネイティブ実行ファイル |

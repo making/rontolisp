@@ -1314,12 +1314,19 @@ class StartupImageTest {
 	@Test
 	void aStartUpReadsTheClockOfTheBuildAndOneReadingItsHostOrNotEndingRunsWhereTheModuleStarts(@TempDir Path dir)
 			throws Exception {
-		long before = System.currentTimeMillis() / 1000;
-		CompileFrontendAccess.Program clock = closedReactor(dir, "Clock",
-				HEAP.replace("class Heap", "class Clock")
-					.replace("identity = System.identityHashCode(KEYS[0]);",
-							"identity = (int) (System.currentTimeMillis() / 1000);")
-					.replace("exchange.getRequestURI().getPath().intern()", "rareAgain()"));
+		long before = System.currentTimeMillis() / 60_000;
+		CompileFrontendAccess.Program clock = closedReactor(dir, "Clock", HEAP.replace("class Heap", "class Clock")
+			.replace("static Object late;",
+					"static Object late; record Stamp(long at) { } static Stamp stamp; static Object boxed;"
+							+ " static int lapsed; static String restamped() { return \"restamped\"; }")
+			.replace("identity = System.identityHashCode(KEYS[0]);",
+					"identity = (int) (System.currentTimeMillis() / 1000);"
+							+ " stamp = new Stamp(System.currentTimeMillis() + 30_000); boxed = System.nanoTime();"
+							+ " lapsed = (int) System.currentTimeMillis();")
+			.replace("if (PAIRS.length != 600) {",
+					"if (stamp.at() != 1_700_000_030_000L || (Long) boxed != 1_700_000_000_000_000_000L"
+							+ " || lapsed == 0) { out.append(restamped()); } if (PAIRS.length != 600) {")
+			.replace("exchange.getRequestURI().getPath().intern()", "rareAgain()"));
 		// its handler interns but the line of a text table, which the fold knows: the
 		// text of a constant only the start-up's table holds
 		clock.forms()
@@ -1328,41 +1335,95 @@ class StartupImageTest {
 						.readAllFromString("(defun |Clock.rareAgain()| nil"
 								+ " (rontolisp::%java-intern (rontolisp::%java-text-line \"14rare\" 1 1)))")
 						.get(0));
-		// a start-up that keeps what the clock says depends on it: a second run at
-		// another
-		// reading leaves another heap, and CONFIG (the build's answers) declines the
-		// image
-		// naming what differs -- the global that holds the time
-		StartupImage.Outcome declinedClock = StartupImage.apply(clock.forms(), clock.features(),
+		// a start-up that keeps the clock's reading in a unit it gives -- seconds in an
+		// int, milliseconds and a deadline in a long field, nanoseconds boxed,
+		// milliseconds in an int that wraps -- depends on it only there: a second run at
+		// another reading leaves those values apart by the two readings' difference (in
+		// 32 bits where the value is an int), so CONFIG (the build's answers) keeps the
+		// image and the module writes each again from its own clock as it starts
+		StartupImage.Outcome stamped = StartupImage.apply(clock.forms(), clock.features(), StartupImage.Level.CONFIG,
+				"1700000000");
+		assertThat(stamped.declined()).isNull();
+		assertThat(stamped.warning()).isNull();
+		StartupImage.Run later = new StartupImage.Run(clock.features(), "1700000000", StartupImage.Level.CONFIG)
+			.atAnotherClock();
+		assertThat(later.evaluate(stamped.program(), stamped.program().size() - 1)).isNull();
+		long laterNanos = StartupImage.otherClockNanos(1_700_000_000_000_000_000L);
+		assertThat(later.unixNanos).isEqualTo(laterNanos);
+		assertThat(later.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
+				seconds -> assertThat(seconds.value()).isEqualTo((int) (laterNanos / 1_000_000_000L)));
+		assertThat(later.valueOf(new LispSymbol("Clock.stamp"))).isInstanceOfSatisfying(LispInstance.class,
+				made -> assertThat(made.slot(made.layout().slotIndex("at")))
+					.isEqualTo(new LispInteger(laterNanos / 1_000_000L + 30_000)));
+		assertThat(later.valueOf(new LispSymbol("Clock.boxed"))).isInstanceOfSatisfying(LispCons.class,
+				boxed -> assertThat(boxed.car()).isEqualTo(new LispInteger(laterNanos)));
+		assertThat(later.valueOf(new LispSymbol("Clock.lapsed")))
+			.isEqualTo(new LispInteger((int) (laterNanos / 1_000_000L)));
+		// and the fold decided nothing of those values: what a later reading's test calls
+		// is kept
+		assertThat(stamped.program()).anyMatch(form -> form.print().startsWith("(DEFUN |Clock.restamped()|"));
+		// no decision rests on an entry the image's table may hold no more
+		assertThat(later.evaluates("Clock.rareAgain()", List.of(), 100_000)).isInstanceOfSatisfying(LispString.class,
+				text -> assertThat(text.value()).isEqualTo("rare"));
+		// the other reading differs in every calendar field, by more than a year, past
+		// what 32 bits count of seconds: the last millisecond of a year too
+		long lastOfAYear = java.time.Instant.parse("2026-12-31T23:59:59.999Z").toEpochMilli() * 1_000_000L;
+		for (long reading : List.of(lastOfAYear, 1_700_000_000_000_000_000L)) {
+			java.time.ZonedDateTime first = java.time.Instant.ofEpochSecond(0, reading)
+				.atZone(java.time.ZoneOffset.UTC);
+			java.time.ZonedDateTime other = java.time.Instant.ofEpochSecond(0, StartupImage.otherClockNanos(reading))
+				.atZone(java.time.ZoneOffset.UTC);
+			for (java.time.temporal.ChronoField field : List.of(java.time.temporal.ChronoField.YEAR,
+					java.time.temporal.ChronoField.MONTH_OF_YEAR, java.time.temporal.ChronoField.DAY_OF_MONTH,
+					java.time.temporal.ChronoField.DAY_OF_WEEK, java.time.temporal.ChronoField.HOUR_OF_DAY,
+					java.time.temporal.ChronoField.MINUTE_OF_HOUR, java.time.temporal.ChronoField.SECOND_OF_MINUTE,
+					java.time.temporal.ChronoField.MILLI_OF_SECOND)) {
+				assertThat(other.get(field)).as(field + " of " + first).isNotEqualTo(first.get(field));
+			}
+			assertThat(java.time.Duration.between(first, other).toDays()).isGreaterThan(366);
+			assertThat(other.toEpochSecond()).isGreaterThan(Integer.MAX_VALUE);
+		}
+		// a reading kept in another unit is no such value: CONFIG declines the image,
+		// naming what differs -- the global that holds the minutes
+		CompileFrontendAccess.Program minutes = closedReactor(dir, "Minutes",
+				HEAP.replace("class Heap", "class Minutes")
+					.replace("identity = System.identityHashCode(KEYS[0]);",
+							"identity = (int) (System.currentTimeMillis() / 60_000);"));
+		StartupImage.Outcome declinedClock = StartupImage.apply(minutes.forms(), minutes.features(),
 				StartupImage.Level.CONFIG, null);
 		assertThat(declinedClock.declined())
-			.startsWith("the start-up depends on the clock: Clock.identity (LispInteger ");
+			.startsWith("the start-up depends on the clock: Minutes.identity (LispInteger ");
 		assertThat(declinedClock.warning()).isEqualTo(declinedClock.declined());
-		assertThat(declinedClock.program()).isSameAs(clock.forms());
+		assertThat(declinedClock.program()).isSameAs(minutes.forms());
+		// so does one keeping the reading's digits in a vector of characters
+		CompileFrontendAccess.Program digits = closedReactor(dir, "Digits",
+				HEAP.replace("class Heap", "class Digits")
+					.replace("identity = System.identityHashCode(KEYS[0]);",
+							"KEYS[1] = Long.toString(System.currentTimeMillis()).toCharArray();"));
+		assertThat(StartupImage.apply(digits.forms(), digits.features(), StartupImage.Level.CONFIG, null).declined())
+			.startsWith("the start-up depends on the clock: Digits.KEYS -> [1] -> [");
 		// a compile told the clock (the Maven plugin's project.build.outputTimestamp)
-		// reads
-		// that, whatever the environment's -- and what it keeps is the build's clock
-		StartupImage.Outcome dated = StartupImage.apply(clock.forms(), clock.features(), StartupImage.Level.ALL,
+		// reads that, whatever the environment's -- and what ALL keeps of such a value is
+		// the build's clock
+		StartupImage.Outcome dated = StartupImage.apply(minutes.forms(), minutes.features(), StartupImage.Level.ALL,
 				"1700000000");
 		assertThat(dated.declined()).isNull();
-		assertThat(dated.warning()).startsWith("the start-up depends on the clock: Clock.identity (LispInteger ");
-		StartupImage.Run datedRun = new StartupImage.Run(clock.features());
+		assertThat(dated.warning()).startsWith("the start-up depends on the clock: Minutes.identity (LispInteger ");
+		StartupImage.Run datedRun = new StartupImage.Run(minutes.features());
 		assertThat(datedRun.evaluate(dated.program(), dated.program().size() - 1)).isNull();
-		assertThat(datedRun.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
-				seconds -> assertThat(seconds.value()).isEqualTo(1_700_000_000L));
+		assertThat(datedRun.valueOf(new LispSymbol("Minutes.identity"))).isInstanceOfSatisfying(LispInteger.class,
+				counted -> assertThat(counted.value()).isEqualTo(1_700_000_000L / 60));
 		// ALL keeps the image the start-up run left, with the warning; the default rule's
 		// clock is the build machine's, at one reading
-		StartupImage.Outcome all = StartupImage.apply(clock.forms(), clock.features(), StartupImage.Level.ALL, null);
-		long after = System.currentTimeMillis() / 1000;
+		StartupImage.Outcome all = StartupImage.apply(minutes.forms(), minutes.features(), StartupImage.Level.ALL,
+				null);
+		long after = System.currentTimeMillis() / 60_000;
 		assertThat(all.declined()).isNull();
-		assertThat(all.warning()).startsWith("the start-up depends on the clock: Clock.identity (LispInteger ");
-		StartupImage.Run made = new StartupImage.Run(clock.features());
+		assertThat(all.warning()).startsWith("the start-up depends on the clock: Minutes.identity (LispInteger ");
+		StartupImage.Run made = new StartupImage.Run(minutes.features());
 		assertThat(made.evaluate(all.program(), all.program().size() - 1)).isNull();
-		assertThat(made.valueOf(new LispSymbol("Clock.identity"))).isInstanceOfSatisfying(LispInteger.class,
-				seconds -> assertThat(seconds.value()).isBetween(before, after));
-		// no decision rests on an entry the image's table may hold no more
-		assertThat(made.evaluates("Clock.rareAgain()", List.of(), 100_000)).isInstanceOfSatisfying(LispString.class,
-				text -> assertThat(text.value()).isEqualTo("rare"));
+		assertThat(made.valueOf(new LispSymbol("Minutes.identity"))).isInstanceOfSatisfying(LispInteger.class,
+				counted -> assertThat(counted.value()).isBetween(before, after));
 		// a start-up the clock reaches only through what it writes: the two runs differ
 		// in
 		// the recorded output alone, so the heap is equal and AUTO keeps the image
@@ -1450,9 +1511,8 @@ class StartupImageTest {
 		assertThat(
 				StartupImage.apply(unseeded.forms(), unseeded.features(), StartupImage.Level.CONFIG, null).declined())
 			.contains("a Random of no seed");
-		// AUTO is strict on arguments, environment, files and the zone, on a component
-		// and a --no-wasi module alike: a start-up asking for none of them runs here, one
-		// asking for one ends there
+		// AUTO is strict on a component's arguments, environment, files and zone: a
+		// start-up asking for none of them runs here, one asking for one ends there
 		String quiet = HEAP.replace("args.length > 5", "KEYS.length > 5000");
 		String asks = "identity = System.identityHashCode(KEYS[0]);";
 		Map<String, String> questions = new java.util.LinkedHashMap<>();
@@ -1474,25 +1534,36 @@ class StartupImageTest {
 				assertThat(strict.program()).isSameAs(component.forms());
 			}
 		}
-		Map<String, String> moduleQuestions = new java.util.LinkedHashMap<>();
-		moduleQuestions.put("identity = System.getenv(\"PORT\") == null ? 1 : 2;",
-				"the start-up calls %HOST-GETENV, which the host answers");
-		moduleQuestions.put("identity = new java.io.File(\"pom.xml\").exists() ? 1 : 2;",
-				"the start-up calls %FILE-STAT, which the host answers");
-		for (Map.Entry<String, String> question : moduleQuestions.entrySet()) {
+		// a --no-wasi module's are its own, none, whatever its host: AUTO answers them as
+		// its module does and runs the start-up here
+		Map<String, Long> moduleQuestions = new java.util.LinkedHashMap<>();
+		moduleQuestions.put("identity = System.getenv(\"PORT\") == null ? 1 : 2;", 1L);
+		moduleQuestions.put("identity = new java.io.File(\"pom.xml\").exists() ? 1 : 2;", 2L);
+		for (Map.Entry<String, Long> question : moduleQuestions.entrySet()) {
 			CompileFrontendAccess.Program module = closedReactor(dir, "Heap", quiet.replace(asks, question.getKey()));
-			StartupImage.Outcome strict = StartupImage.apply(module.forms(), module.features());
-			assertThat(strict.declined()).isEqualTo(question.getValue());
-			assertThat(strict.program()).isSameAs(module.forms());
+			StartupImage.Outcome answered = StartupImage.apply(module.forms(), module.features());
+			assertThat(answered.declined()).as(question.getKey()).isNull();
+			StartupImage.Run run = new StartupImage.Run(module.features());
+			assertThat(run.evaluate(answered.program(), answered.program().size() - 1)).isNull();
+			assertThat(run.valueOf(new LispSymbol("Heap.identity"))).isEqualTo(new LispInteger(question.getValue()));
 		}
 		// the clock is read under AUTO too (a component's nanoTime is 1, the earliest),
-		// and
-		// a start-up that keeps it depends on it
+		// and a start-up that keeps its minutes depends on it
 		CompileFrontendAccess.Program ticking = closedComponent(dir, "Heap",
-				quiet.replace(asks, "identity = (int) System.nanoTime();"));
+				quiet.replace(asks, "identity = (int) (System.nanoTime() / 60_000_000_000L);"));
 		StartupImage.Outcome ticked = StartupImage.apply(ticking.forms(), ticking.features());
 		assertThat(ticked.declined()).startsWith("the start-up depends on the clock: Heap.identity (LispInteger ");
 		assertThat(ticked.warning()).isEqualTo(ticked.declined());
+		// one that keeps 32 bits of its nanoseconds is the module's own reading of its
+		// monotonic clock where it starts
+		CompileFrontendAccess.Program uptime = closedComponent(dir, "Heap",
+				quiet.replace(asks, "identity = (int) System.nanoTime();"));
+		StartupImage.Outcome sinceStart = StartupImage.apply(uptime.forms(), uptime.features());
+		assertThat(sinceStart.declined()).isNull();
+		StartupImage.Run restarted = new StartupImage.Run(uptime.features()).atAnotherClock();
+		assertThat(restarted.evaluate(sinceStart.program(), sinceStart.program().size() - 1)).isNull();
+		assertThat(restarted.valueOf(new LispSymbol("Heap.identity")))
+			.isEqualTo(new LispInteger((int) restarted.monoNanos));
 		// CONFIG and ALL have the start-up run as under a host granting nothing, at the
 		// clock of the build, the reading of nanoTime() one no host's later reading is
 		// before; what it keeps of the clock declines the image under CONFIG and is kept
