@@ -1147,15 +1147,15 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
   functions it made over the same bodies. `WasmOutliner.savingByFunction(module, only)`
   runs the outliner's window selection over the candidate bodies alone and gives each
   function its share of a run's saving. A group of k distinct bodies is charged that sum
-  times `1 + 1/(k-1)` (a pair twice), and must count `MIN_SAVING_PAIR` 16 B as a pair,
+  times `1 + 1/(k-1)` (a pair twice), and must count 0 B as a pair,
   `MIN_SAVING_PER_MEMBER` 1 B a member otherwise. With the callees folded, what is left
   is the outliner's: in `httpbin-ningle` a group of 8 counted at 1 B was 7 B smaller
   through the index order and 108 B larger after the outliner, 71 B of it the function
   section: measured with the types not ordered by use (since then they are, "The
   indices by use"), the merge's new type moves one of the outliner's appended types from index
-  127 to 128 and each function of it pays a byte. A pair counted at 13 B made
-  `httpbin-tiny-routes` 53 B larger, groups of 8 and 24 at 1 and 5 B `httpbin-ningle`
-  126 and 13 B.
+  127 to 128 and each function of it pays a byte. With the types ordered: no floor at all
+  made `httpbin-ningle` 12 B larger (every other measured module the same or smaller), the
+  pair's floor 16 -> 0 with 1 B a member grew none (numbers below).
 - **What the estimate predicts** (measured 2026-12-21, each group at the margin flipped
   alone; L = the group's counted net minus the module bytes it saved): for a pair L is
   1.5-2.7 times the estimate (`hello-jdbc/Visits` 863 / 320, `jdbc/Notes` 873 / 404,
@@ -1199,6 +1199,17 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
   -596). Not taken: no floor (Boot closed -3,322, Boot Worker -2,279, rest Worker -1,211
   more, Java examples -4,104 more, but `httpbin-ningle` +125 and `httpbin-tiny-routes`
   +53 against 052a0bb20).
+- Measured 2026-12-21 against 74b4bf0b3 (the types ordered by use), the pair's floor 16 ->
+  0, 1 B a member kept (raw / gzip -9 -n; same CLI): Boot closed component 5,533,010 /
+  2,526,579 -> 5,531,343 / 2,526,950, Boot Worker 5,013,536 / 2,457,626 -> 5,012,533 /
+  2,458,631, rest-controller closed 2,474,309 / 1,163,700 -> 2,473,680 / 1,163,832, its
+  Worker 2,138,158 / 1,058,761 -> 2,137,499 / 1,059,005, mvcfn-spring Worker 1,846,757 /
+  917,835 -> 1,846,306 / 918,461, hello-mvcfn-spring Worker 926,083 / 503,105 -> 926,005 /
+  503,132, hello-servlet Worker the same. Java examples at size: 31 smaller, 15 the same, 0
+  larger (raw -3,469, gzip +1,680); `size-report` rows and the corpus: 12 smaller, 20 the
+  same, 0 larger (raw -547, gzip +367); the default level byte-identical; wasmtime output of
+  every P1 example and the corpus the same. Not taken: no floor at all (Boot closed -1,717,
+  rest Worker -554 more, Java examples -723 more, gzip +431 more; `httpbin-ningle` +12).
 - Limits: `MAX_PARAMS` 1,000; one round; a table section declines the pass (no table is
   emitted). Costs count stub bytes (`sizeU(shared)`), or calls times pushed `ref.func`
   bytes plus any growth of the call's index operand, the declarative segment each newly

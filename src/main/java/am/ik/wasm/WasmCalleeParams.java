@@ -78,16 +78,10 @@ public final class WasmCalleeParams {
 	private static final int SEC_DATA_COUNT = 12;
 
 	/**
-	 * The fewest bytes a group of two bodies is counted to save to be merged: below it
-	 * the changes after this pass (the outliner's later rounds, a type index the
-	 * outliner's types push past 127) can turn the saving into a loss -- a pair counted
-	 * at 13 B made `httpbin-tiny-routes` 53 B larger.
-	 */
-	private static final int MIN_SAVING_PAIR = 16;
-
-	/**
-	 * The fewest bytes a group of more bodies is counted to save, per member: groups of 8
-	 * and 24 counted at 1 and 5 B made `httpbin-ningle` 126 and 13 B larger.
+	 * The fewest bytes a group of more than two bodies is counted to save, per member: a
+	 * pair needs only to save something, but with no floor here a group counted at a few
+	 * bytes made `httpbin-ningle` 12 B larger (the outliner's later rounds over the
+	 * bodies it replaced).
 	 */
 	private static final int MIN_SAVING_PER_MEMBER = 1;
 
@@ -705,7 +699,7 @@ public final class WasmCalleeParams {
 				}
 			}
 			long charged = (long) sharedWithOutliner * (100 + 100 / (sets.size() - 1)) / 100;
-			long floor = sets.size() == 2 ? MIN_SAVING_PAIR : (long) MIN_SAVING_PER_MEMBER * memberCount;
+			long floor = sets.size() == 2 ? 0 : (long) MIN_SAVING_PER_MEMBER * memberCount;
 			if ((long) saved - sharedCost - charged < floor) {
 				return null;
 			}
