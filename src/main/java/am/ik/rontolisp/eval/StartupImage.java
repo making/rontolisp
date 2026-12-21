@@ -1094,6 +1094,14 @@ public final class StartupImage {
 					&& this.global.lookupOrNull(resolved.name()) != null ? resolved.name() : null;
 		}
 
+		/** Binds a global the run defined to nil, where it is bound. */
+		void clearGlobal(LispSymbol symbol) {
+			String name = named(symbol);
+			if (name != null) {
+				this.global.set(name, LispNil.INSTANCE);
+			}
+		}
+
 		/** The value a global has, by its symbol as the program spells it, or null. */
 		@Nullable LispVal valueOf(LispSymbol symbol) {
 			LispVal value = this.global.lookupOrNull(symbol.name());
@@ -2033,6 +2041,7 @@ public final class StartupImage {
 					}
 				}
 			}
+			this.run.clearGlobal(new LispSymbol("%java-annotation-lines"));
 		}
 
 		// --- the fold ----------------------------------------------------------------

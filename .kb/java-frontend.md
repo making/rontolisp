@@ -10824,9 +10824,35 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   `-O gc-heap-initial-size=1073741824` the first request is 5.5 s, 2.4 with the caches, and
   the later ones 3.2-3.4 ms either way; without it the later ones took 24.7 ms on average,
   59.7 with the caches (max 747, 60 requests): what a cache keeps alive makes the collections
-  of a heap near full more frequent. The closed module does not show it. Left at closed:
-  `%class-annotations%placed%2` (20%) and `ConcurrentHashMap.spread`'s `%java-string-hash`
-  (a string's hash computed at each call, 22%).
+  of a heap near full more frequent. The closed module does not show it.
+- **The annotations line is read once per class object** (2026-12-21): the last arm of
+  `%class-annotations` and `%class-annotation` for a library class whose annotations its
+  line holds calls `%java-annotation-line`, which keeps the line in a vector by the class
+  object's place among those the tables test (8,192 slots, nil until asked, `T` for none;
+  a place outside it read each time); `StartupImage.forgetCaches` leaves the global nil, so
+  the image holds neither the vector nor its lines. Counted at `closed` on `spring-boot-webmvc`
+  (first request): 4,700 `%java-line-field` calls and 4,900 `%java-text-line` calls, 1,100
+  `%java-jdk-annotations` calls with 533 distinct (line, member, what) -- 441 and 183 samples
+  of 2,373, the read of the members text's line and its field 9 at each question. Measured
+  on the merged head `74b4bf0b3` (3 alternating rounds in turn, load 12.4-43.2): first request
+  CPU 2,220 -> 1,610 ms (-27.5%), wall 2,233 -> 1,602 ms; component raw/gzip -9 5,533,010 /
+  2,526,562 -> 5,533,254 / 2,526,461 (+244 B raw, -101 gzip; -35,002 raw against `2f4c8de2b`).
+  `--no-wasi` closed modules (the three Spring Workers and Boot) keep the plain read: the
+  helper removed there by `CompileFrontend.withoutAnnotationLineCache` before the start-up
+  run -- raw/gzip -9 against that head (`hello-mvcfn-spring` 926,083 / 503,093,
+  `mvcfn-spring` 1,846,757 / 917,823, `rest-controller` 2,138,158 / 1,058,749 identical; Boot
+  5,013,540 / 2,457,621 against 5,013,536 / 2,457,614, +4 B raw from arm merging before the
+  strip); with the cache the Workers' raw grew 2,441 B (the callee and constant merges over
+  the changed functions), and all four are smaller than `2f4c8de2b` (Boot 5,039,833). Every
+  other target (the component, JVM, interpreter, default wasm) keeps the cache. Pinned by
+  `FetchSpecE2eTest#javaHttpServer` (`spring`, rest-controller, 106 tests), `JavaSpecE2eTest`
+  (435 tests), `StartupImageTest` and the 33 builds of the java examples byte-identical to
+  the base (`2f4c8de2b`).
+  **Rejected: a string's hash kept in an eq table** (`%java-string-hash`): 150,000+ calls of
+  4,473 distinct strings by 150,000 (~97% hits) cut the same first request to 1,100 ms CPU
+  (-48.4% from 2,130, measured at `2f4c8de2b`), but the three Spring Workers' raw grew 239-241 B
+  (`--no-wasi` closed Workers all call it), so it was reverted; a hash kept where the string is
+  made or a smaller cache is left (todo o71).
 - **Pinned by** `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the variant's
   names), `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg (`servlet`:
   `servlets-that-sleep-at-once`, the request another was to complete; `server`, `async-handlers`

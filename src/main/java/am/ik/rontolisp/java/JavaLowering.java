@@ -14271,6 +14271,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			forms.add(classModifiersFunction(made));
 		}
 		placed(forms, first, made, inits);
+		if (this.annotationLineCached) {
+			forms.add(list(cl("defvar"), ANNOTATION_LINES, NIL));
+			forms.add(annotationLineFunction());
+		}
 		List<JavaClass> tagged = this.taggedClasses;
 		Map<String, Long> lazy = this.lazyObjects;
 		if (tagged != null && lazy != null) {
@@ -14780,6 +14784,15 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** What {@link #JDK_TYPES} holds once made. */
 	private static final LispSymbol JDK_TYPES_MADE = new LispSymbol("%jdk-types%made");
+
+	/** The function answering a class object's annotations line, kept per class. */
+	private static final LispSymbol ANNOTATION_LINE = new LispSymbol("%java-annotation-line");
+
+	/** The vector keeping the annotations lines, by class object place. */
+	private static final LispSymbol ANNOTATION_LINES = new LispSymbol("%java-annotation-lines");
+
+	/** Whether a pass emitted {@link #ANNOTATION_LINE}. */
+	private boolean annotationLineCached;
 
 	/** The class objects the tables test, by their places ({@link #placed}). */
 	private static final LispSymbol CLASS_OBJECTS = new LispSymbol("%class-objects");
@@ -17142,8 +17155,37 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * or a primitive type).
 	 */
 	private LispVal ownAnnotationLine() {
-		LispVal kind = call("logand", list(slotAccessor(this.classes.library(CLASS), "kind"), RECEIVER), integer(6));
-		return call("if", call("eql", integer(0), kind), list(CLASS_MEMBERS, RECEIVER, integer(OWN_ANNOTATIONS)), NIL);
+		this.annotationLineCached = true;
+		return list(ANNOTATION_LINE, RECEIVER);
+	}
+
+	/**
+	 * The annotations line of a class object, kept the first time it is read
+	 * ({@code %java-annotation-line}) by the object's place among the classes the tables
+	 * test: a place is the object's own, the line a string or {@code T} for none, and nil
+	 * where the place has not been asked. Reading the members text's line and its field
+	 * again costs every question; a place outside the vector (a session's objects, more
+	 * than 8,192 classes) is read each time.
+	 */
+	private LispVal annotationLineFunction() {
+		LispSymbol o = new LispSymbol("%ao");
+		LispSymbol k = new LispSymbol("%ak");
+		LispSymbol p = new LispSymbol("%ap");
+		LispSymbol c = new LispSymbol("%ac");
+		LispSymbol l = new LispSymbol("%al");
+		LispVal kindOf = list(slotAccessor(this.classes.library(CLASS), "kind"), o);
+		LispVal uncached = call("if", call("eql", integer(0), call("logand", k, integer(6))),
+				list(CLASS_MEMBERS, o, integer(OWN_ANNOTATIONS)), NIL);
+		LispVal store = list(cl("let"), list(list(l, uncached)),
+				list(cl("setf"), call("svref", c, p), call("if", l, l, T)), l);
+		LispVal hit = list(cl("let"), list(list(l, call("svref", c, p))),
+				list(cl("if"), call("eq", l, T), NIL, list(cl("if"), l, l, store)));
+		LispVal inside = list(cl("let"), list(list(c, ANNOTATION_LINES)), list(cl("if"), c, hit, list(cl("progn"),
+				call("setq", c, call("make-array", integer(8192))), call("setq", ANNOTATION_LINES, c), hit)));
+		LispVal body = list(cl("let"), list(list(k, kindOf)), list(cl("let"),
+				list(list(p, call("ash", k, integer(-8)))),
+				list(cl("if"), call("and", call(">", p, integer(0)), call("<", p, integer(8192))), inside, uncached)));
+		return list(cl("defun"), ANNOTATION_LINE, list(o), body);
 	}
 
 	// ---- generic signatures, a record's components and the annotations of members
