@@ -114,26 +114,40 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   read the clock runs again (`Run.clockRead`); `Run.atAnotherClock` uses `otherClockNanos`,
   differing in year, month, day, weekday, hour, minute, second, millisecond (UTC), the year
   `max(year + 2, 2039)` (more than a year apart: `year + 1` with December -> January left the
-  last millisecond of a year 1 ms apart; past 2^31 seconds, so an `int` of seconds wraps), and
+  last millisecond of a year 1 ms apart; past 2^31 seconds, so an `int` of seconds wraps), its
+  ms, us and ns digits the first's + 567, 345, 123 (each mod 1000, 2026-12-22: with +1 ms and
+  no sub-ms digits, `ofEpochMilli`'s nanos and `Instant.now()`'s were both 1,000,000, and
+  `ms % 2 * 1e6` was too; **trap**: +789 ms made a component's `ofEpochMilli` nanos also
+  `ofSecond(OTHER_MONO_NANOS, ms)` -- the monotonic reading's ms digits are 789 and its first
+  reading 1 gives 0 like a whole-second epoch one -- so both clocks matched and the value was
+  declined; the component case of the test pins it), and
   monotonic 1 -> `OTHER_MONO_NANOS` (3.217e18, past 2^31 s, above any epoch difference in
   every unit) on a component. Heaps equal (the recorded output is not heap) -> image
   kept. **Re-stamps** (`Restamp`, 2026-12-22): a differing integer at an instance slot, a
   cons's car (a boxed `long`) or a global whose two values differ by exactly the readings'
   difference in ns, ms or s (`CLOCK_UNITS`), or, both of 32 bits, by it modulo 2^32 (a Java
-  `int`, written back through `%mask-signed-field 32`), of exactly one clock and unit (a
-  `--no-wasi` module's two clocks are one cell: epoch only), is the reading plus
-  `offset`; the image writes it again after decoding (`restamped`: per clock and unit one
-  `let` of the reading, `%obj-set` / `rplaca` on `%startup-objects`, `setq` of a global
+  `int`, written back through `%mask-signed-field 32`), is the reading plus `offset`; one that
+  is in each run exactly `ofSecond(R, p)` -- the nanoseconds of the reading's second at
+  precision p of `SECOND_PRECISIONS` (ns, us, ms: `Instant.now()`, a truncated instant,
+  `ofEpochMilli`), offset 0 only (an offset carries into the seconds: `Ahead` in the test) --
+  is an `Instant`'s nanos (its seconds the s re-stamp). Exactly one clock and form (a
+  `--no-wasi` module's two clocks are one cell: epoch only), else declined. The image writes
+  each again after decoding (`restamped`: per clock one reading -- a clock of one form is
+  `(let ((r (floor (clock) unit))) ...)`, the bytes before the forms; of several, the raw
+  reading bound and an inner `let` per form, so an `Instant`'s seconds and nanos are of one
+  time --, `%obj-set` / `rplaca` on `%startup-objects`, `setq` of a global
   defined nil), and the fold reads such a slot, car or global as `OTHER` / unknown
   (`StartupFold.restamped`, `frozenGlobal`). Any other difference -> up to 3 named
   `global -> Class.field` (simple class names, repeated steps counted, 240 characters),
   decline with warning on AUTO/CONFIG, kept with warning on ALL with no re-stamp.
-  `ClockCheck` walks program globals with the runtime's `RONTOLISP::%JAVA-*`
+  `-Drontolisp.startup-image.debug=true` walks on past 3 and says every difference and every
+  re-stamp (the warning keeps 3). `ClockCheck` walks program globals with the runtime's
+  `RONTOLISP::%JAVA-*`
   tables last, pairs objects by identity (aliasing counts), compares cons lists, arrays,
   instance slots, hash table entries, closure body and captured bindings, packed/double
   arrays; a class the image declines is skipped. Not re-stamped (declined): an array element,
-  a hash table's key or value, a captured binding, a double, an `Instant` (its nanos field is
-  `R mod 1e9`), a formatted date, the replayed output (log lines keep the build's time).
+  a hash table's key or value, a captured binding, a double, an `Instant` a constant away
+  from the reading, a formatted date, the replayed output (log lines keep the build's time).
   **Trap**: a packed vector's differing element was compared as the vector again, which the
   pairing answered "seen": a `char[]` of the time passed the check (fixed 2026-12-22,
   `Digits` in `StartupImageTest`). **Trap**: names and paths never call
@@ -142,11 +156,11 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   its clock as it starts where it re-stamps, so a `--no-wasi` build prints the load-path
   warning (`NoWasiLoadPathRefusals`: set the time before `_initialize`, which the Worker glue
   does). **Measured**
-  (2026-12-21, Boot's start-up): reads the clock and keeps logback's
-  `LoggerContext.birthTime` and `InfoStatus.timestamp`; Spring Framework's keeps
+  (2026-12-21): Spring Framework's start-up keeps
   `StaticWebApplicationContext.startupDate` / `GenericWebApplicationContext.startupDate`;
   `hello-mvcfn` lite and `hello-servlet` read none. Second start-up run: ~the first's cost
-  (Boot first run 20.8 s).
+  (Boot first run 20.8 s; second 16.6-18.1 s, 25.6-31.7 s on a loaded machine). Boot's whole
+  list: "Spring Boot's clock values" below.
 - **Entropy ends the run for good** (every instance would draw one sequence): `random`,
   `make-random-state`, `%random-byte` are not listed. **An unseeded `java.util.Random` ends it
   too** though it reads only the clock (`java/util/Random.java` seeds from it): the run wraps
@@ -621,16 +635,46 @@ repository); "same" = the same sha-256:
 | `spring-proxies` Worker (auto) | 2,673,321 / 1,308,736 (all) | 2,673,357 / 1,308,783 | 1 re-stamp; a second build 2,673,374 / 1,308,792: the image's object order varies across builds |
 | `spring-boot-webmvc` component / Worker (all, kept) | 5,153,858 / 2,495,843, 5,011,998 / 2,458,065 | same | config / auto decline: 5,531,050 / 2,518,621, 5,369,016 / 2,476,889 |
 
-The re-stamp's code is 35-36 B (code section; the image's bytes the same). Spring Boot declines
-on values no re-stamp makes: logback's `CachingDateFormatter$CacheTuple.cachedStr` (the date
-it formatted last, "2026-01-01T00:00:00.000Z" vs "2039-02-02T01:01:01.001Z"; its `timestamp`
-is a re-stamp, so re-stamping it alone would make a cache hit at that millisecond answer the
-build's text) and `SoftReferenceConfigurationPropertyCache.lastAccessed`'s `Instant.nanos`
-(0 vs 1,000,000); the check names 3, so the list may be longer (`.todo/o80`). Its start-up's
-second run took 16.6 s. What the poms and build.sh ask now: `hello-mvcfn` component and
+The re-stamp's code is 35-36 B (code section; the image's bytes the same). What the poms and
+build.sh ask now: `hello-mvcfn` component and
 `rest-controller` component `config`, their Workers and `spring-proxies`' the default (`auto`),
 `spring-boot-webmvc` `all`; `hello-servlet-one-source/build.sh` the default. Paths are capped at
 240 characters with the middle left out.
+
+### Spring Boot's clock values (measured 2026-12-22; it stays at `all`)
+
+`spring-boot-webmvc` (Boot 4.2.0, logback 1.6.6, Jackson 3.1.8), the whole list under the
+debug option, component and Worker alike. Before the `Instant` form: 18 differences -- 15
+`SoftReferenceConfigurationPropertyCache.lastAccessed -> Instant.nanos` and the three below.
+After: 59 re-stamps -- 15 `Instant.seconds` (s) and 15 `Instant.nanos` (ns of the second), 22
+logback `InfoStatus.timestamp`, `LoggerContext.birthTime` and `LoggerContextVO.birthTime`, 2
+`AvailabilityChangeEvent.timestamp`, `ServletWebServerApplicationContext.startupDate`,
+`CacheTuple.lastTimestamp`, `GregorianCalendar.time` (ms each) -- and three differences no
+re-stamp makes, so `config` / `auto` decline (5,531,050 / 5,369,016 B, as before) and the pom
+keeps `all`, where nothing is written again:
+
+- **logback's `CachingDateFormatter$CacheTuple`** (`lastTimestamp`, `cachedStr`: the text of
+  the last millisecond formatted). Writing the key alone, a log event at the instance's
+  starting millisecond prints the build's text. Left whole, the pair is right for its key,
+  but only by logback's code: every read of `cachedStr` is under `now == lastTimestamp`, and
+  the text is a pure function of the key (`format(long)`); neither shows in two heaps.
+  Making the text again needs the formatter's code run where the instance starts. Beyond a
+  re-stamp.
+- **Jackson's `ByteQuadsCanonicalizer._seed`** (`createRoot()`: `((int) ms + (int) (ms >>> 32))
+  | 1` of `System.currentTimeMillis()`, the root table otherwise empty after the start-up). A
+  32-bit hash of the reading: no form fitted on two values recovers it. Made again only by
+  the program's own arithmetic on the module's reading, which the run would have to record
+  (integer operations on a reading kept as an expression).
+- **Jackson's `StdDateFormat.CALENDAR`** (a static `GregorianCalendar` of the time, cloned by
+  each format and then set): `time` is a re-stamp, `fields` the time's calendar fields. Made
+  again only by the library's `Calendar` computing the fields of the written time as the
+  instance starts -- the library's own code, so possible; not done, the two above keep Boot
+  at `all` regardless.
+
+A Jackson mapper made at start-up brings the last two into any program. Rejected: writing at
+`all` what can be written beside what cannot (each object whole) -- a value derived across
+two objects (a key in one, its text in another) would leave a pair no run makes; the
+soundness rule says no.
 
 ## The first request
 
@@ -2654,8 +2698,9 @@ fold drops; the bytes naming hot objects (an array of one gate in each element),
 as kind 15, the structure of a class only a dropped function makes left out; a start-up reading
 the clock frozen with the build's time where it keeps minutes (declined at `config`), its
 readings in a unit -- seconds in an `int` past 2038, a deadline in a field, nanoseconds boxed,
-milliseconds in an `int` -- written again from another instance's clock and no test of them
-decided (`restamped()` kept), a reading's digits in a `char[]` declined (`Digits`), a `--no-wasi`
+milliseconds in an `int` -- and two `Instant`s of it (`now()`, `ofEpochMilli`) written again from
+another instance's clock and no test of them decided (`restamped()` kept), a reading's digits in
+a `char[]` and an `Instant` half a second on declined (`Digits`, `Ahead`), a `--no-wasi`
 module's `PORT` and file questions answered at `auto`, a component's `(int) nanoTime()` written
 again from its monotonic clock and its minutes declined; declined: one drawing entropy, one making an unseeded
 `Random`, one that does not end; the module of a program whose heap outweighs its code byte for

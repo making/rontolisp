@@ -1318,14 +1318,17 @@ class StartupImageTest {
 		CompileFrontendAccess.Program clock = closedReactor(dir, "Clock", HEAP.replace("class Heap", "class Clock")
 			.replace("static Object late;",
 					"static Object late; record Stamp(long at) { } static Stamp stamp; static Object boxed;"
-							+ " static int lapsed; static String restamped() { return \"restamped\"; }")
+							+ " static int lapsed; static java.time.Instant began; static java.time.Instant beganMillis;"
+							+ " static String restamped() { return \"restamped\"; }")
 			.replace("identity = System.identityHashCode(KEYS[0]);",
 					"identity = (int) (System.currentTimeMillis() / 1000);"
 							+ " stamp = new Stamp(System.currentTimeMillis() + 30_000); boxed = System.nanoTime();"
-							+ " lapsed = (int) System.currentTimeMillis();")
+							+ " lapsed = (int) System.currentTimeMillis(); began = java.time.Instant.now();"
+							+ " beganMillis = java.time.Instant.ofEpochMilli(System.currentTimeMillis());")
 			.replace("if (PAIRS.length != 600) {",
 					"if (stamp.at() != 1_700_000_030_000L || (Long) boxed != 1_700_000_000_000_000_000L"
-							+ " || lapsed == 0) { out.append(restamped()); } if (PAIRS.length != 600) {")
+							+ " || lapsed == 0 || began.getNano() != 0 || beganMillis.getEpochSecond() != 1_700_000_000L)"
+							+ " { out.append(restamped()); } if (PAIRS.length != 600) {")
 			.replace("exchange.getRequestURI().getPath().intern()", "rareAgain()"));
 		// its handler interns but the line of a text table, which the fold knows: the
 		// text of a constant only the start-up's table holds
@@ -1337,10 +1340,14 @@ class StartupImageTest {
 						.get(0));
 		// a start-up that keeps the clock's reading in a unit it gives -- seconds in an
 		// int, milliseconds and a deadline in a long field, nanoseconds boxed,
-		// milliseconds in an int that wraps -- depends on it only there: a second run at
-		// another reading leaves those values apart by the two readings' difference (in
-		// 32 bits where the value is an int), so CONFIG (the build's answers) keeps the
-		// image and the module writes each again from its own clock as it starts
+		// milliseconds in an int that wraps, an instant's seconds -- or the nanoseconds
+		// of
+		// its second at a precision -- an instant's, of the reading's and of its
+		// milliseconds -- depends on it only there: a second run at another reading
+		// leaves those values apart by the two readings' difference (in 32 bits where the
+		// value is an int), or at each run's nanoseconds of its second, so CONFIG (the
+		// build's answers) keeps the image and the module writes each again from its own
+		// clock as it starts, an instant's two fields of one reading
 		StartupImage.Outcome stamped = StartupImage.apply(clock.forms(), clock.features(), StartupImage.Level.CONFIG,
 				"1700000000");
 		assertThat(stamped.declined()).isNull();
@@ -1359,6 +1366,15 @@ class StartupImageTest {
 				boxed -> assertThat(boxed.car()).isEqualTo(new LispInteger(laterNanos)));
 		assertThat(later.valueOf(new LispSymbol("Clock.lapsed")))
 			.isEqualTo(new LispInteger((int) (laterNanos / 1_000_000L)));
+		for (String instant : List.of("Clock.began", "Clock.beganMillis")) {
+			long precision = instant.endsWith("Millis") ? 1_000_000L : 1L;
+			assertThat(later.valueOf(new LispSymbol(instant))).as(instant)
+				.isInstanceOfSatisfying(LispInstance.class,
+						made -> assertThat(List.of(made.slot(made.layout().slotIndex("seconds")),
+								made.slot(made.layout().slotIndex("nanos"))))
+							.isEqualTo(List.of(new LispInteger(laterNanos / 1_000_000_000L),
+									new LispInteger(laterNanos % 1_000_000_000L / precision * precision))));
+		}
 		// and the fold decided nothing of those values: what a later reading's test calls
 		// is kept
 		assertThat(stamped.program()).anyMatch(form -> form.print().startsWith("(DEFUN |Clock.restamped()|"));
@@ -1380,6 +1396,10 @@ class StartupImageTest {
 					java.time.temporal.ChronoField.MILLI_OF_SECOND)) {
 				assertThat(other.get(field)).as(field + " of " + first).isNotEqualTo(first.get(field));
 			}
+			// and in its microseconds and nanoseconds: an instant's nanoseconds of the
+			// reading's own are not those of its milliseconds'
+			assertThat(other.getNano() / 1000 % 1000).isNotEqualTo(first.getNano() / 1000 % 1000);
+			assertThat(other.getNano() % 1000).isNotEqualTo(first.getNano() % 1000);
 			assertThat(java.time.Duration.between(first, other).toDays()).isGreaterThan(366);
 			assertThat(other.toEpochSecond()).isGreaterThan(Integer.MAX_VALUE);
 		}
@@ -1402,6 +1422,14 @@ class StartupImageTest {
 							"KEYS[1] = Long.toString(System.currentTimeMillis()).toCharArray();"));
 		assertThat(StartupImage.apply(digits.forms(), digits.features(), StartupImage.Level.CONFIG, null).declined())
 			.startsWith("the start-up depends on the clock: Digits.KEYS -> [1] -> [");
+		// and one keeping an instant half a second on: its nanoseconds are no reading's
+		// own, and a constant added to them would carry into its seconds
+		CompileFrontendAccess.Program ahead = closedReactor(dir, "Ahead",
+				HEAP.replace("class Heap", "class Ahead")
+					.replace("identity = System.identityHashCode(KEYS[0]);",
+							"KEYS[1] = java.time.Instant.now().plusMillis(500);"));
+		assertThat(StartupImage.apply(ahead.forms(), ahead.features(), StartupImage.Level.CONFIG, null).declined())
+			.startsWith("the start-up depends on the clock: Ahead.KEYS -> [1] -> Instant.");
 		// a compile told the clock (the Maven plugin's project.build.outputTimestamp)
 		// reads that, whatever the environment's -- and what ALL keeps of such a value is
 		// the build's clock
@@ -1555,15 +1583,22 @@ class StartupImageTest {
 		assertThat(ticked.declined()).startsWith("the start-up depends on the clock: Heap.identity (LispInteger ");
 		assertThat(ticked.warning()).isEqualTo(ticked.declined());
 		// one that keeps 32 bits of its nanoseconds is the module's own reading of its
-		// monotonic clock where it starts
-		CompileFrontendAccess.Program uptime = closedComponent(dir, "Heap",
-				quiet.replace(asks, "identity = (int) System.nanoTime();"));
-		StartupImage.Outcome sinceStart = StartupImage.apply(uptime.forms(), uptime.features());
+		// monotonic clock where it starts; an instant of its epoch clock's milliseconds
+		// beside it is that clock's alone, though both clocks are read
+		CompileFrontendAccess.Program uptime = closedComponent(dir, "Heap", quiet.replace(asks,
+				"identity = (int) System.nanoTime(); KEYS[1] = java.time.Instant.ofEpochMilli(System.currentTimeMillis());"));
+		StartupImage.Outcome sinceStart = StartupImage.apply(uptime.forms(), uptime.features(), StartupImage.Level.AUTO,
+				"1700000000");
 		assertThat(sinceStart.declined()).isNull();
-		StartupImage.Run restarted = new StartupImage.Run(uptime.features()).atAnotherClock();
+		StartupImage.Run restarted = new StartupImage.Run(uptime.features(), "1700000000", StartupImage.Level.AUTO)
+			.atAnotherClock();
 		assertThat(restarted.evaluate(sinceStart.program(), sinceStart.program().size() - 1)).isNull();
 		assertThat(restarted.valueOf(new LispSymbol("Heap.identity")))
 			.isEqualTo(new LispInteger((int) restarted.monoNanos));
+		assertThat(((LispArray) Objects.requireNonNull(restarted.valueOf(new LispSymbol("Heap.KEYS")))).data()[1])
+			.isInstanceOfSatisfying(LispInstance.class,
+					instant -> assertThat(instant.slot(instant.layout().slotIndex("nanos")))
+						.isEqualTo(new LispInteger(restarted.unixNanos / 1_000_000L % 1000 * 1_000_000L)));
 		// CONFIG and ALL have the start-up run as under a host granting nothing, at the
 		// clock of the build, the reading of nanoTime() one no host's later reading is
 		// before; what it keeps of the clock declines the image under CONFIG and is kept

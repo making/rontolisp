@@ -522,19 +522,25 @@ the command line, `-Drontolisp.startupImage` and the plugin's
 
 **Under `auto`, `config` and `all`, a start-up that read the clock runs a second time where it
 is compiled**, at another reading that differs in every calendar field -- year, month, day,
-weekday, hour, minute, second, millisecond --, is more than a year later and past 2038-01-19
-(what 32 bits count in seconds), and differs in the monotonic clock; the two heaps are compared
-without the recorded output (the log lines the start-up wrote). Equal heaps: the clock reached
-only the output, and the image is kept. A value the two runs leave apart by exactly the two
-readings' difference in nanoseconds, milliseconds or seconds -- in 32 bits for an `int` -- is
-the reading in that unit plus a constant: `System.currentTimeMillis()` or a deadline made of
-it, `System.nanoTime()`, an `int` of seconds, in a field, a static field or a `Long`. The module
-writes each such value again as it starts, from its own reading, and nothing compiled rests on
-the value; the image is kept. The start time Spring Framework's context keeps is such. Any other
-difference -- a date formatted, a reading in minutes, what the time decided -- names the first
-objects that differ by the global they are reached from and the classes and fields of the path
-to them, and the image is declined under `auto` and `config`, kept with a warning under `all`,
-nothing written again. A start-up that reads no clock is not run again.
+weekday, hour, minute, second, millisecond -- and in its microseconds and nanoseconds, is more
+than a year later and past 2038-01-19 (what 32 bits count in seconds), and differs in the
+monotonic clock; the two heaps are compared without the recorded output (the log lines the
+start-up wrote). Equal heaps: the clock reached only the output, and the image is kept. A value
+the two runs leave apart by exactly the two readings' difference in nanoseconds, milliseconds
+or seconds -- in 32 bits for an `int` -- is the reading in that unit plus a constant:
+`System.currentTimeMillis()` or a deadline made of it, `System.nanoTime()`, an `int` of
+seconds, in a field, a static field or a `Long`. In an `Instant` of the reading
+(`Instant.now()`, `Instant.ofEpochMilli(System.currentTimeMillis())`) the seconds are the
+reading in seconds, and the nanoseconds are, in each run, the nanoseconds of the reading's
+second -- at the reading's precision, its microseconds' or its milliseconds'. The module writes
+each such value again as it starts, from one reading of its own, so an `Instant`'s two fields
+are of one time, and nothing compiled rests on the value; the image is kept. The start time
+Spring Framework's context keeps is such. Any other difference -- a date formatted, a reading
+in minutes, an `Instant` a constant away from the reading, what the time decided -- names the
+first objects that differ by the global they are reached from and the classes and fields of
+the path to them, and the image is declined under `auto` and `config`, kept with a warning
+under `all`, nothing written again. A start-up that reads no clock is not run again.
+`-Drontolisp.startup-image.debug=true` names every difference and every value written again.
 
 **A component's host does answer, so under `auto` a component's start-up that asks is left to
 it.** One that reads an environment variable, its arguments or whether a file is there runs
@@ -549,7 +555,7 @@ grants**:
 | an environment variable, the arguments | none is set, there are none |
 | whether a file or a directory is there, the working directory | it is not, there is none |
 | the host's time zone | UTC |
-| `System.currentTimeMillis()`, a date | the clock of the compilation, as above; a value that is the reading in a unit is the instance's, written again as it starts |
+| `System.currentTimeMillis()`, a date | the clock of the compilation, as above; a value that is the reading in a unit, or an `Instant` of it, is the instance's, written again as it starts |
 | `System.nanoTime()` | 1: every later reading is later; a value that is the reading is the instance's, as above |
 | a file opened, entropy, a sleep, a socket, a WIT interface's function | nothing: the start-up is left to the module, with a warning saying what it asked for |
 
@@ -609,11 +615,16 @@ poms ask for `config` for a component and the default for a Worker, where they a
 940,403 / 504,950 and its Worker 926,035 / 503,181; `rest-controller` 2,206,137 / 1,080,048 and
 its Worker 2,137,532 / 1,059,007; `spring-proxies`'s Worker 2,673,357 / 1,308,783.
 `hello-mvcfn`'s component on `webmvc-fn-lite` reads no clock and is the same bytes at `config`
-(272,823 / 120,354). Spring Boot's start-up keeps the date logback formatted last and the
-`Instant` of its property cache beside its start times, which no reading written again makes:
+(272,823 / 120,354). Spring Boot's start-up keeps 59 values that are written again where an
+instance starts -- logback's start time and its status entries' times, the `Instant`s of its
+property caches, the context's start time -- and three that no reading written again makes: the
+date logback formatted last (a cache whose key is the time it formatted: written again alone,
+the key would have a log line of the instance's first millisecond print the build's date), the
+seed Jackson's symbol table makes of the time, and the calendar of the time Jackson's date
+format copies. So
 `config` and `auto` leave it to the module (5,531,050 / 2,518,621 and its Worker 5,369,016 /
 2,476,889), and its pom asks for `all` (5,153,858 / 2,495,843 and 5,011,998 / 2,458,065, the
-same bytes as before, the times the build's).
+same bytes as before, every time the build's).
 
 
 

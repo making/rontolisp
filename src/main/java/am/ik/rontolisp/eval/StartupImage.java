@@ -561,9 +561,15 @@ public final class StartupImage {
 	/**
 	 * Another reading of the epoch clock than the one given, differing from it in every
 	 * calendar field -- year, month, day, weekday, hour, minute, second, millisecond --
-	 * as UTC tells them, more than a year later and past what 32 bits count of seconds
-	 * (2038-01-19), so that a value that is the reading in a unit is told by how far
-	 * apart the two runs leave it, and one kept in 32 bits wraps.
+	 * as UTC tells them, and in its microseconds and nanoseconds, more than a year later
+	 * and past what 32 bits count of seconds (2038-01-19), so that a value that is the
+	 * reading in a unit is told by how far apart the two runs leave it, and one kept in
+	 * 32 bits wraps. Its milliseconds, microseconds and nanoseconds are the first's plus
+	 * 567, 345 and 123, each modulo 1000, so that the nanoseconds of its second at one
+	 * precision are not those at another, nor what a value of a few of their digits makes
+	 * -- and, from a first reading of whole seconds, not the milliseconds' nanoseconds of
+	 * {@link #OTHER_MONO_NANOS}'s second (789), which a component's monotonic clock reads
+	 * beside it: one value of both clocks is neither's.
 	 * @param unixNanos the reading, epoch nanoseconds
 	 * @return the other reading, epoch nanoseconds
 	 */
@@ -573,11 +579,35 @@ public final class StartupImage {
 		int year = Math.max(first.getYear() + 2, 2039);
 		int month = first.getMonthValue() % 12 + 1;
 		int day = otherDay(year, month, first.getDayOfWeek(), first.getDayOfMonth());
-		int millis = (first.getNano() / 1_000_000 + 1) % 1000;
+		long below = Math.floorMod(unixNanos, 1_000_000L);
+		int millis = (first.getNano() / 1_000_000 + 567) % 1000;
+		long micros = (below / 1000 + 345) % 1000;
+		long nanos = (below % 1000 + 123) % 1000;
 		java.time.ZonedDateTime other = java.time.ZonedDateTime.of(year, month, day, (first.getHour() + 1) % 24,
 				(first.getMinute() + 1) % 60, (first.getSecond() + 1) % 60, millis * 1_000_000,
 				java.time.ZoneOffset.UTC);
-		return other.toInstant().toEpochMilli() * 1_000_000L;
+		return other.toInstant().toEpochMilli() * 1_000_000L + micros * 1000 + nanos;
+	}
+
+	/** The nanoseconds of a second. */
+	private static final long SECOND = 1_000_000_000L;
+
+	/**
+	 * The precisions the nanoseconds of a reading's second may be kept at, in
+	 * nanoseconds: the reading's own, its microseconds', its milliseconds' -- what
+	 * {@code Instant.now()}, an instant truncated to microseconds and
+	 * {@code Instant.ofEpochMilli} keep.
+	 */
+	private static final long[] SECOND_PRECISIONS = { 1L, 1_000L, 1_000_000L };
+
+	/**
+	 * The nanoseconds of the second a reading is in, at a precision.
+	 * @param reading the reading, nanoseconds
+	 * @param precision one of {@link #SECOND_PRECISIONS}
+	 * @return the nanoseconds, from 0 to 999,999,999
+	 */
+	static long ofSecond(long reading, long precision) {
+		return Math.floorMod(Math.floorDiv(reading, precision), SECOND / precision) * precision;
 	}
 
 	private static int otherDay(int year, int month, java.time.DayOfWeek weekday, int day) {
@@ -608,26 +638,62 @@ public final class StartupImage {
 	/**
 	 * A value of the heap the start-up left that is its clock's reading in a unit plus a
 	 * constant -- told by the two runs of the clock check leaving it apart by exactly the
-	 * two readings' difference in that unit, or in 32 bits by that difference's -- which
-	 * the module writes again where it starts, from its own reading: what the start-up
-	 * leaves where an instance starts.
+	 * two readings' difference in that unit, or in 32 bits by that difference's -- or the
+	 * nanoseconds of the reading's second at a precision, what each run read
+	 * ({@link #ofSecond}: an {@code Instant}'s beside its seconds), which the module
+	 * writes again where it starts, from its own reading: what the start-up leaves where
+	 * an instance starts.
 	 *
 	 * @param place where the value is
 	 * @param monotonic whether the reading is the monotonic clock's (a component's
 	 * {@code %nano-time}), else the epoch's
-	 * @param unit the nanoseconds of the unit: 1, 1,000,000 or 1,000,000,000
-	 * @param offset the value less the reading in the unit, at the first run
+	 * @param unit the nanoseconds of the unit: 1, 1,000,000 or 1,000,000,000; of the
+	 * precision where {@code second}
+	 * @param offset the value less the reading in the unit, at the first run; 0 where
+	 * {@code second}
 	 * @param int32 whether the value is kept in 32 bits (a Java {@code int}), so written
 	 * as one: the reading plus the offset in 32 bits, as the program's own cast is
+	 * @param second whether the value is the nanoseconds of the reading's second at the
+	 * precision {@code unit}, not the reading in that unit
 	 * @param path the place said, for what the build says
 	 */
-	record Restamp(Place place, boolean monotonic, long unit, long offset, boolean int32, String path) {
+	record Restamp(Place place, boolean monotonic, long unit, long offset, boolean int32, boolean second, String path) {
 
 		String said() {
+			String unitSaid = this.unit == 1L ? "ns"
+					: this.unit == 1_000L ? "us" : this.unit == 1_000_000L ? "ms" : "s";
 			return this.path + " (" + (this.monotonic ? "monotonic " : "")
-					+ (this.unit == 1L ? "ns" : this.unit == 1_000_000L ? "ms" : "s")
+					+ (this.second ? "nanoseconds of the second in " : "") + unitSaid
 					+ (this.offset != 0 ? (this.offset > 0 ? " + " : " - ") + Math.abs(this.offset) : "")
 					+ (this.int32 ? ", 32 bits" : "") + ")";
+		}
+
+		/** The form of the reading this value is made of. */
+		Form form() {
+			return new Form(this.second, this.unit);
+		}
+
+	}
+
+	/**
+	 * A form of a reading in nanoseconds: the reading in a unit, or the nanoseconds of
+	 * its second at a precision ({@link #ofSecond}).
+	 *
+	 * @param second whether the nanoseconds of the second
+	 * @param unit the unit, or the precision, in nanoseconds
+	 */
+	record Form(boolean second, long unit) {
+
+		/** The form of a reading, the reading a form of nanoseconds. */
+		LispVal of(LispVal reading) {
+			LispVal inUnit = this.unit == 1 ? reading
+					: list(new LispSymbol(LispNames.FLOOR), reading, new LispInteger(this.unit));
+			if (!this.second) {
+				return inUnit;
+			}
+			LispVal ofSecond = list(new LispSymbol(LispNames.MOD), inUnit, new LispInteger(SECOND / this.unit));
+			return this.unit == 1 ? ofSecond
+					: list(new LispSymbol(LispNames.MUL), ofSecond, new LispInteger(this.unit));
 		}
 
 	}
@@ -696,7 +762,18 @@ public final class StartupImage {
 					}
 				}
 			}
-			return new Clocked(List.copyOf(check.differences),
+			// under the debug option the walk goes on to the end, and says every
+			// difference and every value it would write again
+			for (String difference : check.differences) {
+				said(() -> "the clock check: " + difference);
+			}
+			if (!check.differences.isEmpty()) {
+				for (Restamp restamp : check.restamps) {
+					said(() -> "the clock check: a re-stamp: " + restamp.said());
+				}
+			}
+			return new Clocked(
+					List.copyOf(check.differences.subList(0, Math.min(MAX_DIFFERENCES, check.differences.size()))),
 					check.differences.isEmpty() ? List.copyOf(check.restamps) : List.of());
 		}
 
@@ -716,14 +793,16 @@ public final class StartupImage {
 		}
 
 		private boolean full() {
-			return this.differences.size() >= MAX_DIFFERENCES;
+			return !DEBUG && this.differences.size() >= MAX_DIFFERENCES;
 		}
 
 		/**
 		 * Whether the values two runs left at a place are the clock's reading in a unit
 		 * plus one constant: apart by exactly the two readings' difference in that unit,
-		 * or, both of 32 bits, by it in 32 bits -- of one clock and one unit alone. Kept
-		 * as a re-stamp where so.
+		 * or, both of 32 bits, by it in 32 bits -- or the nanoseconds of each run's
+		 * reading's second at a precision, with no constant (one would carry into the
+		 * seconds beside them) -- of one clock and one form alone. Kept as a re-stamp
+		 * where so.
 		 */
 		private boolean restamp(@Nullable Place place, long first, long second) {
 			if (place == null) {
@@ -749,10 +828,20 @@ public final class StartupImage {
 						continue;
 					}
 					if (found != null) {
-						// the reading of two clocks or in two units: neither told
+						// the reading of two clocks or in two forms: neither told
 						return false;
 					}
-					found = new Restamp(place, clock == 1, unit, offset, wrapped, path());
+					found = new Restamp(place, clock == 1, unit, offset, wrapped, false, path());
+				}
+				for (long precision : SECOND_PRECISIONS) {
+					if (first != ofSecond(this.firstReadings[clock], precision)
+							|| second != ofSecond(this.secondReadings[clock], precision)) {
+						continue;
+					}
+					if (found != null) {
+						return false;
+					}
+					found = new Restamp(place, clock == 1, precision, 0, false, true, path());
 				}
 			}
 			if (found == null) {
@@ -5086,16 +5175,17 @@ public final class StartupImage {
 
 		/**
 		 * The values the module writes again from its own clock as it starts, while the
-		 * decoder's objects are there ({@link Restamp}): of each clock and unit, the
-		 * reading in the unit once, then each place given it plus its offset -- in 32
-		 * bits where the value is so kept --, an instance's slot by {@code %obj-set}, a
-		 * cons's car by {@code rplaca}, a global by {@code setq}. A place the image holds
-		 * no more (an object no kept global reaches, a global no kept code reads) is not
-		 * written.
+		 * decoder's objects are there ({@link Restamp}): of each clock one reading, and
+		 * of each form of it the values take -- in a unit, the nanoseconds of its second
+		 * -- that form once, then each place given it plus its offset -- in 32 bits where
+		 * the value is so kept --, an instance's slot by {@code %obj-set}, a cons's car
+		 * by {@code rplaca}, a global by {@code setq}. One reading, so that an instant's
+		 * seconds and nanoseconds are of one time. A place the image holds no more (an
+		 * object no kept global reaches, a global no kept code reads) is not written.
 		 * @param stamped the globals written so
 		 */
 		private List<LispVal> restamped(Set<String> stamped) {
-			Map<String, List<LispVal>> writes = new LinkedHashMap<>();
+			Map<Boolean, Map<Form, List<LispVal>>> writes = new LinkedHashMap<>();
 			for (Restamp restamp : this.restamps) {
 				LispVal value = new LispSymbol(RONTOLISP + "%STARTUP-READING");
 				if (restamp.offset() != 0) {
@@ -5123,24 +5213,39 @@ public final class StartupImage {
 					write = place.holder() instanceof LispCons ? list(new LispSymbol(LispNames.RPLACA), object, value)
 							: list(new LispSymbol(LispNames.OBJ_SET), object, new LispInteger(place.cell()), value);
 				}
-				writes.computeIfAbsent((restamp.monotonic() ? "m" : "u") + restamp.unit(), key -> new ArrayList<>())
+				writes.computeIfAbsent(restamp.monotonic(), key -> new LinkedHashMap<>())
+					.computeIfAbsent(restamp.form(), key -> new ArrayList<>())
 					.add(write);
 			}
 			List<LispVal> forms = new ArrayList<>();
-			for (Map.Entry<String, List<LispVal>> each : writes.entrySet()) {
-				long unit = Long.parseLong(each.getKey().substring(1));
-				LispVal reading = list(new LispSymbol(
-						each.getKey().charAt(0) == 'm' ? LispNames.NANO_TIME : LispNames.UNIX_NANO_TIME));
-				if (unit != 1) {
-					reading = list(new LispSymbol(LispNames.FLOOR), reading, new LispInteger(unit));
+			for (Map.Entry<Boolean, Map<Form, List<LispVal>>> clock : writes.entrySet()) {
+				LispVal reading = list(new LispSymbol(clock.getKey() ? LispNames.NANO_TIME : LispNames.UNIX_NANO_TIME));
+				Map<Form, List<LispVal>> byForm = clock.getValue();
+				if (byForm.size() == 1) {
+					Map.Entry<Form, List<LispVal>> only = byForm.entrySet().iterator().next();
+					forms.add(readingLet(only.getKey().of(reading), only.getValue()));
 				}
-				List<LispVal> let = new ArrayList<>(List.of(new LispSymbol(LispNames.LET),
-						list(list(new LispSymbol(RONTOLISP + "%STARTUP-READING"), reading))));
-				let.addAll(each.getValue());
-				forms.add(toList(let));
-				this.restampsWritten += each.getValue().size();
+				else {
+					List<LispVal> each = new ArrayList<>();
+					for (Map.Entry<Form, List<LispVal>> form : byForm.entrySet()) {
+						each.add(readingLet(form.getKey().of(new LispSymbol(RONTOLISP + "%STARTUP-READING")),
+								form.getValue()));
+					}
+					forms.add(readingLet(reading, each));
+				}
+				for (List<LispVal> written : byForm.values()) {
+					this.restampsWritten += written.size();
+				}
 			}
 			return forms;
+		}
+
+		/** {@code (let ((%startup-reading value)) body...)}. */
+		private static LispVal readingLet(LispVal value, List<LispVal> body) {
+			List<LispVal> let = new ArrayList<>(List.of(new LispSymbol(LispNames.LET),
+					list(list(new LispSymbol(RONTOLISP + "%STARTUP-READING"), value))));
+			let.addAll(body);
+			return toList(let);
 		}
 
 		private LispVal replaced(LispVal form) {
