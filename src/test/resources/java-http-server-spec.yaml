@@ -67,7 +67,7 @@
 # Spring's AOT engine first (the plugin's driver), an example whose pom runs Spring Boot's
 # process-aot Spring Boot's (SpringApplicationAotProcessor): every compiled leg reads what
 # it generated, and a `jdk-aot` leg runs the JDK in AOT mode. `startupImage` compiles the
-# closed legs with their start-up run where it is compiled, as the example's Worker is
+# closed legs with their start-up run where it is compiled, as the example's pom compiles them
 # (-Drontolisp.startup-image=true, each by a process of its own); `compileSeconds` and
 # `startSeconds` raise a leg's 300 s for its compile and 120 s to say where it listens.
 programs:
@@ -2211,6 +2211,7 @@ programs:
     file: HelloMvcfn.java
     example: java/hello-mvcfn/src/main/java/HelloMvcfn.java
     profiles: [spring]
+    startupImage: true
     endless: true
     listening: "^Listening on http://localhost:(\\d+)/$"
     requests:
@@ -2233,6 +2234,7 @@ programs:
     mains:
       webmvc: com/example/WebMvcApplication.java
     aotMains: [webmvc]
+    startupImage: true
     endless: true
     listening: "^Listening on http://localhost:(\\d+)/$"
     requests:

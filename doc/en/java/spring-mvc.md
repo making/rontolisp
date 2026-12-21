@@ -366,11 +366,13 @@ WebMvc.fn's hello world on Spring Framework is 0.93 MB, 0.50 MB with gzip
 `mvn package` writes the Worker in `target/worker/`, from a second execution of the `wasm`
 goal, as [A Spring Boot application](#a-spring-boot-application)'s does. Its `webmvc`
 profile (`mvn -Pwebmvc package`) serves the same controller through the component scan and
-Spring's AOT engine: a Worker of some 4.0 MB, 1.4 MB with gzip, whose first request under
+Spring's AOT engine: a Worker of some 2.4 MB, 1.2 MB with gzip, whose first request under
 node takes 0.3 s. Each module is smaller for its start-up run where the program is compiled,
-and an instance's first request shorter; the Worker's execution asks for that outright
-(`startupImage`), which compiles the program once
+and an instance's first request shorter; the component's execution and the Worker's ask for
+that outright (`startupImage`), which compiles the program once
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
+The component is compiled at `closed` too: 2.2 MB, 1.1 MB with gzip, against 11.6 MB and 2.5 MB
+at the default level.
 
 [`examples/java/spring-proxies/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-proxies)
 shows Spring's proxies in such an application -- a proxied `@Configuration` and class-based AOP
