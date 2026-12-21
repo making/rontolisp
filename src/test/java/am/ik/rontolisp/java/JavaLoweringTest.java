@@ -598,6 +598,23 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.contains("(RONTOLISP::%HOST-IDLE "))
 			.anyMatch(form -> form.contains("(RONTOLISP::%HOST-RING "))
 			.anyMatch(form -> form.contains("(RONTOLISP::%HOST-WAKE "));
+		// a string's hash is kept in an eq table once a string object asks it, on every
+		// target but a --no-wasi module (a Worker), whose bytes are sized for its host's
+		// limit and whose read is the plain one
+		for (Features cached : List.of(Features.INTERPRETER, Features.JVM, Features.WASM,
+				Features.WASM.with(List.of(Features.COMPONENT, Features.ONE_THREAD)))) {
+			assertThat(JavaLibrary.forms(cached).stream().map(LispVal::print)).as("%s", cached)
+				.anyMatch(form -> form.startsWith("(DEFVAR RONTOLISP::%JAVA-HASH-CACHE "))
+				.anyMatch(
+						form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-STRING-HASH ") && form.contains("(GETHASH "));
+		}
+		for (Features reactor : List.of(Features.WASM_REACTOR, Features.WASM_REACTOR.with(List.of(Features.ONE_THREAD)),
+				Features.WASM_REACTOR.with(List.of(Features.COMPONENT)))) {
+			assertThat(JavaLibrary.forms(reactor).stream().map(LispVal::print)).as("%s", reactor)
+				.noneMatch(form -> form.contains("%JAVA-HASH-CACHE"))
+				.noneMatch(
+						form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-STRING-HASH ") && form.contains("(GETHASH "));
+		}
 	}
 
 	/**
