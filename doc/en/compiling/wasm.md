@@ -598,8 +598,7 @@ timestamps): those images depend on the clock, `config` declines them, and their
 `all`, which keeps the same modules as before (`hello-mvcfn -Pspring` 940,368 / 502,893 and its
 Worker 926,000 / 503,136; `rest-controller` 2,206,101 / 1,080,009 and its Worker 2,137,496 /
 1,058,976; Spring Boot 5,153,858 / 2,495,843 and its Worker 5,011,998 / 2,458,065;
-`spring-proxies`'s Worker 2,673,321 / 1,308,736, 17 B less than before the levels, two builds
-of the final compiler the same bytes). `auto` and `off` leave those to their
+`spring-proxies`'s Worker 2,673,325 / 1,308,823, 13 B less than before the levels). `auto` and `off` leave those to their
 modules: `hello-mvcfn -Pspring` 2,142,117 / 1,018,189 and 2,070,977 / 994,095; `rest-controller`
 2,473,807 / 1,163,833 and 2,390,879 / 1,137,249; Spring Boot 5,531,050 / 2,518,621 and
 5,369,016 / 2,476,889; `spring-proxies` 2,895,169 / 1,360,787. `auto` leaves Spring Boot to its

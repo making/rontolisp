@@ -574,7 +574,7 @@ prefers.
 | `spring-boot-webmvc` component / Worker, baseline / all | 5,153,858 / 5,011,998 | 2,495,843 / 2,458,065 | clock-dependent (logback `LoggerContext.birthTime`, `InfoStatus.timestamp`) |
 | `spring-boot-webmvc` component / Worker, config / off | 5,531,050 / 5,369,016 | 2,518,621 / 2,476,889 | config declines the clock |
 | `spring-boot-webmvc` component / Worker, auto | 5,531,050 / 5,369,016 | 2,518,621 / 2,476,889 | declines `%ENVIRON:get-arguments` / `%HOST-ARGV` |
-| `spring-proxies` Worker, baseline (2,673,338 / 1,308,758) / all | 2,673,321 | 1,308,736 | clock-dependent (`GenericWebApplicationContext.startupDate`); the clock check's walk shifts the emission order of 8 same-signature closure stubs: 17 B less than baseline (the first check version gave 2,673,325); the final code is deterministic across builds (2 runs, same sha), baseline 3 runs same sha |
+| `spring-proxies` Worker, baseline (2,673,338 / 1,308,758) / all | 2,673,325 | 1,308,823 | clock-dependent (`GenericWebApplicationContext.startupDate`); the clock check's walk shifts the emission order of 8 same-signature closure stubs: 13 B less than baseline; same sha as the first check version (an intermediate version gave 2,673,321, 4 B apart); baseline 3 runs same sha |
 | `spring-proxies` Worker, auto / config / off | 2,895,169 / 2,895,171 | 1,360,787 / 1,360,792 | auto and off differ 2 B across builds (emission order); config = auto's |
 | `hello-servlet` Worker (CLI), baseline / config / all | 220,172 | 94,753 | no clock read; build.sh passes `-Drontolisp.startup-image=config` |
 | `hello-servlet` Worker (CLI), auto / off | 256,619 | 110,417 | auto declines `%HOST-GETENV` |
