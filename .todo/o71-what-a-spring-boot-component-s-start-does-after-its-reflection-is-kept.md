@@ -21,13 +21,15 @@ its 4.5-5.1 s of 2026-12-14; most of what is left there is its GC heap (o67).
    7.7%), 1,100 `%java-jdk-annotations` calls with 533 distinct (line, member, what).
    `%java-annotation-line` keeps the line in a vector by the class object's place (8,192
    slots, nil until asked, `T` for none; `StartupImage.forgetCaches` leaves the global nil).
-   Closed component first request CPU 2,200 -> 1,615 ms (-26.6%; 4 alternating rounds in
-   turn, load 9.9-43.7), wall 2,198 -> 1,627 ms; component raw 5,568,256 -> 5,567,313 B.
+   Closed component first request CPU 2,220 -> 1,610 ms (-27.5%; 3 alternating rounds in
+   turn, load 12.4-43.2), wall 2,233 -> 1,602 ms; component raw/gzip -9 5,533,010 -> 5,533,254
+   (+244 B vs merged head `74b4bf0b3`, -35,002 vs `2f4c8de2b`; gzip -101).
    `--no-wasi` closed modules (the three Spring Workers and Boot) keep the plain read
    (`CompileFrontend.withoutAnnotationLineCache`): with the helper their raw grew 2,441 B
    (the callee/constant merges over the changed functions); gated, raw/gzip -9 identical to
-   the merged head. Pinned: `JavaLoweringTest#aLibraryClassAnnotationsLineIsKeptPerClass`,
-   java-spec reflection, `FetchSpecE2eTest#javaHttpServer` (`spring`).
+   the merged head for the three Spring Workers (Boot +4 B raw, +7 gzip); all four smaller than
+   `2f4c8de2b`. Pinned: JavaSpec (435 tests), `FetchSpecE2eTest#javaHttpServer` (`spring`,
+   rest-controller, 106 tests), `StartupImageTest`; no new unit test (one written and dropped).
 
 ## Left (todo stays open)
 

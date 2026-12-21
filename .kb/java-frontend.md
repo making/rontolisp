@@ -10834,19 +10834,20 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   (first request): 4,700 `%java-line-field` calls and 4,900 `%java-text-line` calls, 1,100
   `%java-jdk-annotations` calls with 533 distinct (line, member, what) -- 441 and 183 samples
   of 2,373, the read of the members text's line and its field 9 at each question. Measured
-  on the merged head `951ad9fed` (4 alternating rounds in turn, load 26.6-44.6): first request
-  CPU 2,285 -> 1,645 ms (-28.0%), wall 2,283 -> 1,650 ms; component raw/gzip -9 5,534,543 /
-  2,527,120 -> 5,534,787 / 2,527,289 (+244 B against that head, -33,469 against `2f4c8de2b`).
+  on the merged head `74b4bf0b3` (3 alternating rounds in turn, load 12.4-43.2): first request
+  CPU 2,220 -> 1,610 ms (-27.5%), wall 2,233 -> 1,602 ms; component raw/gzip -9 5,533,010 /
+  2,526,562 -> 5,533,254 / 2,526,461 (+244 B raw, -101 gzip; -35,002 raw against `2f4c8de2b`).
   `--no-wasi` closed modules (the three Spring Workers and Boot) keep the plain read: the
   helper removed there by `CompileFrontend.withoutAnnotationLineCache` before the start-up
-  run -- raw/gzip -9 against the merged head (`hello-mvcfn-spring` 926,399 / 503,116,
-  `mvcfn-spring` 1,847,555 / 918,228, `rest-controller` 2,139,004 / 1,058,966 identical; Boot
-  5,015,130 / 2,458,363 against 5,015,126 / 2,458,355, +4 B from arm merging before the
+  run -- raw/gzip -9 against that head (`hello-mvcfn-spring` 926,083 / 503,093,
+  `mvcfn-spring` 1,846,757 / 917,823, `rest-controller` 2,138,158 / 1,058,749 identical; Boot
+  5,013,540 / 2,457,621 against 5,013,536 / 2,457,614, +4 B raw from arm merging before the
   strip); with the cache the Workers' raw grew 2,441 B (the callee and constant merges over
   the changed functions), and all four are smaller than `2f4c8de2b` (Boot 5,039,833). Every
   other target (the component, JVM, interpreter, default wasm) keeps the cache. Pinned by
-  `FetchSpecE2eTest#javaHttpServer` (`spring`, rest-controller, 106 tests), `StartupImageTest`
-  and the 33 builds of the java examples byte-identical to the head.
+  `FetchSpecE2eTest#javaHttpServer` (`spring`, rest-controller, 106 tests), `JavaSpecE2eTest`
+  (435 tests), `StartupImageTest` and the 33 builds of the java examples byte-identical to
+  the base (`2f4c8de2b`).
   **Rejected: a string's hash kept in an eq table** (`%java-string-hash`): 150,000+ calls of
   4,473 distinct strings by 150,000 (~97% hits) cut the same first request to 1,100 ms CPU
   (-48.4% from 2,130, measured at `2f4c8de2b`), but the three Spring Workers' raw grew 239-241 B
