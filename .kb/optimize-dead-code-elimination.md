@@ -1111,24 +1111,48 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
   an unread host-cell hook export is dropped by the shake; merging it would count bytes
   already free and its `ref.func`s could keep it alive. `WasmTreeShaker.reachableBodies`
   has an overload taking `hostCellHooks`; the compiler passes the same list.
-- **The outliner's runs are charged, and a group must count 64 B**: the outliner runs
+- **The outliner's runs are charged, and a group must count a floor**: the outliner runs
   after the shake over the bodies the merge replaces, so the runs it would share across
   them are bytes this pass does not win; its later rounds share the calls of the
   functions it made over the same bodies. `WasmOutliner.savingByFunction(module, only)`
   runs the outliner's window selection over the candidate bodies alone and gives each
-  function its share of a run's saving; a group is charged twice the sum over its paying
-  members. `MIN_SAVING` is 64 B (was 8): below it the passes after the merge (the index
-  order's operands, the outliner's greedy runs) can turn a counted saving into a loss --
-  a group counted at 41 B made `hello-config/Greeting.java` 12 B larger than unmerged
-  (242,958 -> 242,970); at 64 B it stays 242,958, and `Uploads.java` returns to its
-  unmerged 254,107 from 254,121.
-- **Trap, a group at the margin flips with any change of the program** (measured 2026-12-21,
-  `rest-controller`'s closed component): the outliner's estimate over a group moves with the
-  bodies elsewhere, so a change of 20 B anywhere (a call added in `Class.getMethods`, or a
-  field in `Class`) took the seven `HelloController$Members.A$..hashCode()` (281 B each, saved
-  1,764, shared 306) from 509 to 781 estimated: declined at twice that, and the module was
-  some 800 B LARGER than merged (2,482,575 -> 2,483,359 and 2,483,447 for the two changes,
-  each of +20..120 B of its own). A size check of a small change reads such a flip as its cost.
+  function its share of a run's saving. A group of k distinct bodies is charged that sum
+  times `1 + 1/(k-1)` (a pair twice), and must count `MIN_SAVING_PAIR` 64 B as a pair,
+  `MIN_SAVING_PER_MEMBER` 2 B a member otherwise. A pair counted at 41-45 B made
+  `hello-config/Greeting.java` 12 B larger; groups of 48 and 25 counted at 0 B made
+  `yavi/Booking.java` 103 B and `uploads/Uploads.java` 54 B larger.
+- **What the estimate predicts** (measured 2026-12-21, each group at the margin flipped
+  alone; L = the group's counted net minus the module bytes it saved): for a pair L is
+  1.5-2.7 times the estimate (`hello-jdbc/Visits` 863 / 320, `jdbc/Notes` 873 / 404,
+  `http/Server` 271 / 186) but a pair estimated at 2 lost 61 (`Greeting`) and six of
+  `logging/App` at 14-56 saved 175-206 more than counted; for the seven
+  `HelloController$Members.A$..hashCode()` of rest-controller's closed component L is
+  some 650 at an estimate of 509-781. Two other estimates predict worse: the outliner
+  over the group's bodies alone (L 1.2-4.2 times it), and the places a merge takes from
+  the runs chosen over every body (a place at one instruction in every member kept once,
+  others lost; L 2.3-4.6 times it). A pair's bodies past the shared one lose what the
+  outliner's later rounds share and, with the parameters the merge appends, their
+  locals' indices move, so windows they shared with other bodies no longer match.
+- **Trap, a group at the margin flips with any change of the program**: the estimate over a
+  group moves with the bodies elsewhere. Under the pair's charge for every group, a change
+  of 20 B in `java.lang.Class` took the seven `hashCode()` above (saved 1,764, shared 306)
+  from 509 to 781 estimated and declined them, the module some 800 B larger than merged.
+  At `1 + 1/6` they are charged 905 and merged either way. A group still flips at its
+  margin; where the charge is near what the module shows, a flip there costs little.
+- Measured 2026-12-21 against f27c76b54 (raw / gzip -9 -n change; CLI, `SOURCE_DATE_EPOCH`
+  set): rest-controller closed component 2,483,809 -> 2,480,608 (-3,201 / +552), its
+  Worker 2,145,963 -> 2,143,703 (-2,260 / +791), Boot closed component 5,568,256 ->
+  5,562,086 (-6,170 / +1,436), Boot Worker (start-up image) 5,039,833 -> 5,037,628
+  (-2,205 / +2,278), mvcfn-spring Worker 1,850,951 -> 1,849,843 (-1,108 / +646),
+  hello-mvcfn-spring Worker 926,895 -> 926,807 (-88 / +57), hello-servlet Worker
+  220,175 the same. The Java examples at size (P1 or reactor, and component; 46
+  modules): 22 smaller, 24 the same, 0 larger (raw -6,678, gzip +1,818). `size-report`'s
+  size rows, its Lisp and Java Worker rows and the ci-spec corpus at size (5,549,291 ->
+  5,548,854): 16 smaller, 16 the same, 0 larger (raw -1,429, gzip +414). Not taken:
+  the same charge with no floor (Boot closed -13,317, Boot Worker -8,724, rest Worker
+  -2,656, mvcfn-spring -1,811 more than taken, but `uploads/Uploads.java` reactor +53
+  and `yavi/Booking.java` +32 twice against f27c76b54); no charge with the 64 B floor
+  (14 Java examples larger, up to +339).
 - Limits: `MAX_PARAMS` 1,000; one round; a table section declines the pass (no table is
   emitted). Costs count stub bytes (`sizeU(shared)`), or calls times pushed `ref.func`
   bytes plus any growth of the call's index operand, the declarative segment each newly
@@ -1188,7 +1212,8 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
 - Pins: `WasmCalleeParamsTest` (a `call` group and a `return_call` group whose bodies
   write a local each step so the outliner cannot share them: stub, pushes, declarative
   segment, validate, wasmtime answer, shake/index-order round trips; and shareable bodies
-  stay apart with `WasmOutliner.savingByFunction` positive), `WasmTreeShakerCorpusTest`
+  stay apart with `WasmOutliner.savingByFunction` positive; three short bodies counted
+  under 64 B merge, the same pair does not), `WasmTreeShakerCorpusTest`
   (the corpus at size validates, no module grows).
 
 ### Code no path reaches, and blocks no branch names (every level)

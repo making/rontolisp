@@ -42,8 +42,8 @@ import org.jspecify.annotations.Nullable;
  * function to the duplicate-body fold behind this pass ({@link WasmBodyFolder}), so they
  * are counted, stubbed or dropped as one. A group is merged with the members that pay,
  * where they save more than the shared body, its type cost and the runs the outliner
- * would share over those bodies (charged twice: its later rounds share the calls of the
- * functions it made).
+ * would share over those bodies (charged {@code 1 + 1/(k-1)} times for k distinct bodies:
+ * its later rounds share the calls of the functions it made, the most for a pair).
  * <p>
  * Sound as folding identical bodies is: a direct call and a {@code call_ref} of a
  * {@code ref.func} of the same callee run the same function, and a parameter holds the
@@ -76,12 +76,19 @@ public final class WasmCalleeParams {
 	private static final int SEC_DATA_COUNT = 12;
 
 	/**
-	 * The fewest bytes a group is counted to save to be merged: below it the changes
-	 * after this pass (the index order's operands, the outliner's greedy runs) can turn
-	 * the saving into a loss -- a group of 41 B made `hello-config/Greeting.java` 12 B
-	 * larger.
+	 * The fewest bytes a group of two bodies is counted to save to be merged: below it
+	 * the changes after this pass (the index order's operands, the outliner's later
+	 * rounds) can turn the saving into a loss -- a pair counted at 41 B made
+	 * `hello-config/Greeting.java` 12 B larger.
 	 */
-	private static final int MIN_SAVING = 64;
+	private static final int MIN_SAVING_PAIR = 64;
+
+	/**
+	 * The fewest bytes a group of more bodies is counted to save, per member: a group of
+	 * 48 counted at 0 B made `yavi/Booking.java` 103 B larger, one of 25 at 0 B
+	 * `uploads/Uploads.java` 54 B.
+	 */
+	private static final int MIN_SAVING_PER_MEMBER = 2;
 
 	/**
 	 * The most parameters a shared body takes: node 24 and wasmtime refuse a function
@@ -302,7 +309,10 @@ public final class WasmCalleeParams {
 		// What the outliner would save over the candidate bodies the merge replaces,
 		// the outliner running after the shake: the runs it would share across them are
 		// bytes this pass does not win. Its later rounds share the calls of the functions
-		// it made over the same bodies, so a group pays twice that estimate.
+		// it made over the same bodies, so a group pays more than that estimate: a pair
+		// twice, k distinct bodies 1 + 1/(k-1) times
+		// (.kb/optimize-dead-code-elimination.md, "Functions the same but for their
+		// callees, one body").
 		BitSet candidateFunctions = new BitSet(total);
 		boolean anyGroup = false;
 		for (List<Candidate> group : shapes.values()) {
@@ -677,12 +687,16 @@ public final class WasmCalleeParams {
 				continue;
 			}
 			int sharedWithOutliner = 0;
+			int memberCount = 0;
 			for (List<Candidate> set : sets) {
+				memberCount += set.size();
 				for (Candidate m : set) {
 					sharedWithOutliner += outlinerSaving[m.function()];
 				}
 			}
-			if ((long) saved - sharedCost - 2L * sharedWithOutliner < MIN_SAVING) {
+			long charged = (long) sharedWithOutliner * (100 + 100 / (sets.size() - 1)) / 100;
+			long floor = sets.size() == 2 ? MIN_SAVING_PAIR : (long) MIN_SAVING_PER_MEMBER * memberCount;
+			if ((long) saved - sharedCost - charged < floor) {
 				return null;
 			}
 			List<Candidate> members = new ArrayList<>();

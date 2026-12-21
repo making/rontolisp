@@ -111,7 +111,7 @@ class WasmCalleeParamsTest {
 	}
 
 	@Test
-	void bodiesTheOutlinerWouldShareStayApart() throws Exception {
+	void aGroupIsMergedWhereItSavesMoreThanTheOutlinerAndItsFloor() throws Exception {
 		// The same three members without the local writes: the outliner shares most of
 		// their bodies, so the merge would win only bytes the strainer would recover.
 		byte[] module = module(
@@ -122,6 +122,33 @@ class WasmCalleeParamsTest {
 		WasmCalleeParams.Merged merged = WasmCalleeParams.merge(module, f -> false);
 		assertThat(merged.members()).isEmpty();
 		assertThat(merged.module()).isSameAs(module);
+
+		// Short bodies the outliner cannot share, counted to save some tens of bytes: a
+		// group of three is merged, a pair (whose bytes the outliner's later rounds take
+		// back) is not.
+		byte[] three = module(new int[] { 0, 0, 0, 0, 0, 0, 1 },
+				List.of(shortAddOne(3), shortAddOne(4), shortAddOne(5), add(10), add(20), add(30), sumThreeCalls()),
+				Map.of("f0", 0, "run", 6));
+		assertThat(WasmCalleeParams.merge(three, f -> false).members()).isDeepEqualTo(new int[][] { { 0, 1, 2 } });
+		byte[] pair = module(new int[] { 0, 0, 0, 0, 1 },
+				List.of(shortAddOne(2), shortAddOne(3), add(10), add(20), sumCalls()), Map.of("f0", 0, "run", 4));
+		assertThat(WasmCalleeParams.merge(pair, f -> false).members()).isEmpty();
+	}
+
+	// f(x) = (callee(x) + 1) * 3, each step written to a local.
+	private static byte[] shortAddOne(int callee) {
+		return body(1, w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.CALL, callee);
+			op(w, Instruction.SET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 1);
+			constant(w, 1);
+			w.write(Instruction.I32_ADD);
+			op(w, Instruction.SET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 1);
+			constant(w, 3);
+			w.write(Instruction.I32_MUL);
+		});
 	}
 
 	// f(x) = ((callee(x) + 1) * 3 + 7) * 2 + 5. Each step's answer is written to a
