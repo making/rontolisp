@@ -1538,6 +1538,67 @@ class StartupImageTest {
 			.apply(clock.forms().stream().filter(form -> !form.print().contains("%JAVA-THREAD-MAIN")).toList(),
 					clock.features())
 			.declined()).contains("no Java entry form");
+		// a served component reaches a socket: sockets.lisp ends the program in a flush
+		// of what was buffered, and the start-up may still run here where it makes no
+		// socket -- the flush form stays -- while a start-up that makes one is left to
+		// its instance, the connection its own
+		String reachSource = """
+				import com.sun.net.httpserver.HttpServer;
+				import java.io.OutputStream;
+				import java.net.InetSocketAddress;
+				import java.net.Socket;
+
+				public class Reach {
+				    static String told = "none";
+
+				    public static void main(String[] args) throws Exception {
+				        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 8080), 0);
+				        server.createContext("/", e -> {
+				            String said;
+				            try (Socket s = new Socket("127.0.0.1", 12345)) {
+				                said = told + s.isConnected();
+				            }
+				            catch (Exception ex) {
+				                said = "failed";
+				            }
+				            byte[] body = said.getBytes();
+				            e.sendResponseHeaders(200, body.length);
+				            try (OutputStream out = e.getResponseBody()) {
+				                out.write(body);
+				            }
+				        });
+				        server.start();
+				        System.out.println("listening " + server.getAddress().getPort());
+				    }
+				}
+				""";
+		CompileFrontendAccess.Program reach = closedComponent(dir, "Reach", reachSource);
+		assertThat(reach.forms().getLast().print()).isEqualTo("(RONTOLISP::%SOCK-FLUSH-ALL)");
+		StartupImage.Outcome reached = StartupImage.apply(reach.forms(), reach.features(), StartupImage.Level.CONFIG,
+				"1700000000");
+		assertThat(reached.declined()).isNull();
+		assertThat(reached.program().getLast().print()).isEqualTo("(RONTOLISP::%SOCK-FLUSH-ALL)");
+		assertThat(reached.program()).anyMatch(form -> form.print().startsWith("(RONTOLISP::%STARTUP-IMAGE "));
+		StartupImage.Run replayed = new StartupImage.Run(reach.features(), "1700000000", StartupImage.Level.CONFIG);
+		assertThat(replayed.evaluate(reached.program(), reached.program().size() - 1)).isNull();
+		assertThat(replayed.written()).isEqualTo("listening 8080\n");
+		CompileFrontendAccess.Program opening = closedComponent(dir, "Opening",
+				reachSource.replace("class Reach", "class Opening")
+					.replace("HttpServer server = HttpServer.create(",
+							"new Socket(\"127.0.0.1\", 1).close();\n        HttpServer server = HttpServer.create("));
+		StartupImage.Outcome opened = StartupImage.apply(opening.forms(), opening.features(), StartupImage.Level.CONFIG,
+				null);
+		assertThat(opened.declined()).contains("%WAIT-SET-SWAP");
+		assertThat(opened.program()).isSameAs(opening.forms());
+		// a socket the start-up registers without waiting ends the run too: no connection
+		// is an image's
+		StartupImage.Run registering = new StartupImage.Run(reach.features(), "1700000000", StartupImage.Level.CONFIG);
+		List<LispVal> socketMaking = new ArrayList<>(reach.forms());
+		int openingEntry = entry(reach.forms());
+		socketMaking.add(openingEntry,
+				LispReader.readAllFromString("(rontolisp::%sock-register :unmade 3 nil nil)", reach.features())
+					.getFirst());
+		assertThat(registering.evaluate(socketMaking, openingEntry + 1)).contains("%SOCK-REGISTER");
 		// one whose heap is more of the module than the code that made it, a table a loop
 		// filled, runs here as any other, and the compiler keeps the module it is left
 		// to, the smaller one; the first program's is the one of its start-up run here

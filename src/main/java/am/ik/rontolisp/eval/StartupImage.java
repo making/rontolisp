@@ -217,6 +217,15 @@ public final class StartupImage {
 	 */
 	private static final String IDENTITIES = RONTOLISP + "%JAVA-IDENTITIES";
 
+	/**
+	 * The flush of buffered socket output {@code SocketsLibrary} appends at a served
+	 * component's end: the one form after the entry that is no definition.
+	 */
+	private static final String END_FLUSH = RONTOLISP + "%SOCK-FLUSH-ALL";
+
+	/** The function {@code sockets.lisp} registers every socket with. */
+	private static final String SOCK_REGISTER = RONTOLISP + "%SOCK-REGISTER";
+
 	// The kinds of object the decoder makes (startup-image.lisp, %startup-make).
 	private static final int CONS = 0;
 
@@ -448,8 +457,15 @@ public final class StartupImage {
 			return new Outcome(program, "no Java entry form");
 		}
 		for (int i = entry + 1; i < program.size(); i++) {
-			if (!isDefinition(program.get(i))) {
-				return new Outcome(program, "a form after the entry is no definition: " + head(program.get(i)));
+			LispVal form = program.get(i);
+			if (features.contains(Features.COMPONENT) && i == program.size() - 1 && isEndFlush(form)) {
+				// the flush SocketsLibrary appends at a served component's end: nothing
+				// is buffered where the start-up made no socket, and one that makes one
+				// ends the run (Run.registering)
+				continue;
+			}
+			if (!isDefinition(form)) {
+				return new Outcome(program, "a form after the entry is no definition: " + head(form));
 			}
 		}
 		for (int i = 0; i < entry; i++) {
@@ -1072,6 +1088,11 @@ public final class StartupImage {
 		return member != null && DEFINITIONS.contains(member);
 	}
 
+	private static boolean isEndFlush(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head && END_FLUSH.equals(head.name())
+				&& cons.cdr() instanceof LispNil;
+	}
+
 	private static boolean isGlobalDefiner(LispVal form) {
 		String member = member(form);
 		return member != null && GLOBAL_DEFINERS.contains(member) && form instanceof LispCons cons
@@ -1406,6 +1427,16 @@ public final class StartupImage {
 		}
 
 		/**
+		 * Ends the run where it registers a socket: the connection belongs to the
+		 * instance that makes it, not to an image.
+		 */
+		private void registering(String defined) {
+			if (SOCK_REGISTER.equals(defined)) {
+				stop(SOCK_REGISTER, "which makes a socket: a connection is its instance's and no image's");
+			}
+		}
+
+		/**
 		 * Keeps a start-up from the seed {@code new Random()} takes of the clock, once
 		 * the program has defined that constructor: making one ends the run, but of a
 		 * class that keeps nothing of the seed.
@@ -1553,6 +1584,7 @@ public final class StartupImage {
 				if (form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
 						&& rest.car() instanceof LispSymbol name) {
 					unseeded(name.name());
+					registering(name.name());
 				}
 			}
 			return foreignLibrary();
