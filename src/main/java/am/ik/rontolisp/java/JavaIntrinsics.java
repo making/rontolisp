@@ -756,8 +756,16 @@ final class JavaIntrinsics {
 	static boolean watched(String member) {
 		return REACHES.containsValue(member) || member.equals(LOCALE_MADE) || ENDING.contains(member)
 				|| member.equals(ANNOTATIONS_LISTED) || member.equals(REST) || GROUP_ASKING.contains(member)
-				|| member.startsWith("java.lang.ThreadGroup.");
+				|| member.startsWith("java.lang.ThreadGroup.") || SOCKETS_MADE.contains(member);
 	}
+
+	/**
+	 * What a socket of the program's is made by. A program reaching one has its host's
+	 * resolver beside its sockets ({@code eval/SocketsLibrary}), whose lookup waits for
+	 * the host; one reaching neither is given a resolver that asks no host, or is no
+	 * served program.
+	 */
+	private static final List<String> SOCKETS_MADE = List.of("java.net.Socket.<init>", "java.net.ServerSocket.<init>");
 
 	/**
 	 * What every list of annotations is made by: a program reaching it compares and
@@ -1138,6 +1146,36 @@ final class JavaIntrinsics {
 		}
 		return list(cl("handler-case"), runtimeCall("http-exchange", fetch),
 				list(cl("error"), list(condition), call("princ-to-string", condition)));
+	}
+
+	/**
+	 * A member that is a call of the run time which asks the program's host for more than
+	 * its answer at once: where a thread waits on its own stack, what the call starts
+	 * joins the waitable-set the waits there wait on (java.lisp's
+	 * {@code %java-in-wait-set}). The call alone is made in that set: where an operand is
+	 * computed, the operands are the program's to evaluate, in their order, before it.
+	 */
+	private static JavaEmitter hosted(String name) {
+		return (lowering, call) -> {
+			List<LispVal> operands = operands(call);
+			if (!lowering.repliesOnTheStack()) {
+				return JavaForms.form(JavaForms.runtime(name), operands);
+			}
+			List<LispVal> held = new ArrayList<>();
+			if (operands.stream().anyMatch(LispCons.class::isInstance)) {
+				for (int i = 0; i < operands.size(); i++) {
+					LispVal operand = operands.get(i);
+					if (operand instanceof LispCons || operand instanceof LispSymbol) {
+						LispSymbol value = lowering.temporary();
+						held.add(list(value, operand));
+						operands.set(i, value);
+					}
+				}
+			}
+			LispVal asked = runtimeCall("in-wait-set",
+					list(cl("lambda"), JavaForms.NIL, JavaForms.form(JavaForms.runtime(name), operands)));
+			return held.isEmpty() ? asked : list(cl("let"), list(held), asked);
+		};
 	}
 
 	/** A member that is a call of a host operator: its receiver, its arguments. */
@@ -3228,19 +3266,21 @@ final class JavaIntrinsics {
 		// java.lisp's socket functions call (eval/SocketsLibrary splices a wasm target's
 		// provider for a program naming them): a call answers its value or the text of
 		// what failed, and a connect, an accept and a read are where a thread of a
-		// program whose threads take turns on one stack waits (JavaResumable)
+		// program whose threads take turns on one stack waits (JavaResumable); on one
+		// thread of a component the run time waits for each on the thread's own stack,
+		// and what else asks the host there asks in the set of those waits (hosted)
 		String sockets = "rontolisp.internal.Sockets.";
-		natives.put(sockets + "socket(String,int)", runtime("socket-make"));
+		natives.put(sockets + "socket(String,int)", hosted("socket-make"));
 		natives.put(sockets + "connect(Object,String,int,int)", runtime("socket-connect"));
-		natives.put(sockets + "listen(String,int)", runtime("socket-listen"));
+		natives.put(sockets + "listen(String,int)", hosted("socket-listen"));
 		natives.put(sockets + "accept(Object)", runtime("socket-accept"));
 		natives.put(sockets + "read(Object,byte[],int,int)", runtime("socket-read"));
-		natives.put(sockets + "take(Object,byte[],int,int)", runtime("socket-take"));
-		natives.put(sockets + "write(Object,byte[],int,int)", runtime("socket-write"));
+		natives.put(sockets + "take(Object,byte[],int,int)", hosted("socket-take"));
+		natives.put(sockets + "write(Object,byte[],int,int)", hosted("socket-write"));
 		natives.put(sockets + "deadline(Object,int)", runtime("socket-deadline"));
-		natives.put(sockets + "shutdown(Object,boolean)", runtime("socket-shutdown"));
+		natives.put(sockets + "shutdown(Object,boolean)", hosted("socket-shutdown"));
 		natives.put(sockets + "option(Object,int,int)", runtime("socket-option"));
-		natives.put(sockets + "close(Object)", runtime("socket-close"));
+		natives.put(sockets + "close(Object)", hosted("socket-close"));
 		natives.put(sockets + "localPort(Object)", runtime("socket-local-port"));
 		natives.put(sockets + "localAddress(Object)", runtime("socket-local-address"));
 		natives.put(sockets + "peerAddress(Object)", runtime("socket-peer-address"));
@@ -3251,7 +3291,10 @@ final class JavaIntrinsics {
 		// functions; eval/SocketsLibrary splices a wasm target's provider): a lookup
 		// answers a list of octet vectors or the text of why it found nothing
 		String names = "rontolisp.internal.Names.";
-		natives.put(names + "lookup(String)", runtime("name-lookup"));
+		natives.put(names + "lookup(String)",
+				(lowering, call) -> (lowering.reaches(SOCKETS_MADE.get(0)) || lowering.reaches(SOCKETS_MADE.get(1))
+						? hosted("name-lookup") : runtime("name-lookup"))
+					.emit(lowering, call));
 		natives.put(names + "nameOf(byte[])", runtime("name-of"));
 		natives.put(names + "local()", runtime("name-local"));
 		natives.put(names + "failed(Object)", host("stringp"));

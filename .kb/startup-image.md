@@ -524,6 +524,12 @@ the host is answered silently.
   106-143 ms) and answer the second warm (0.02-0.3 s, 3-5 ms). Two bursts' CPU: default 1.9-2.2 s,
   closed 1.3-1.8, image 1.6-2.0. `hello-mvcfn-spring`: no difference (burst 1 0.55-1.09 s,
   median 54-73 ms). The handlers wait for nothing, so one request at a time costs them nothing.
+- **A program that reaches a socket has no image** (measured 2026-12-21, a served program whose
+  `main` asks a peer through a socket before it starts its server, `closed`, asked): the forms
+  `SocketsLibrary` splices end in `(rontolisp::%sock-flush-all)`, what is buffered sent at the
+  program's end, and "a form after the entry is no definition" declines the run before it
+  starts. The warning names it; the module is the same bytes with the option and without
+  (236,977) and answers alike. `.todo/o78`.
 - Pinned: `StartupImageTest` (each question of the strict run, the asked answers, the sleep),
   `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg.
 

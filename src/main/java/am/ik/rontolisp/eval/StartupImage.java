@@ -593,8 +593,9 @@ public final class StartupImage {
 			}
 			boolean component = features.contains(Features.COMPONENT);
 			if (component) {
-				// a wait on the stack: no time passes where the program is compiled
-				stop(LispNames.WAIT_SET_SWAP_INTERNAL, "which waits for a time");
+				// a wait on the stack, for a time or for what the host brings: no time
+				// passes and no host answers where the program is compiled
+				stop(LispNames.WAIT_SET_SWAP_INTERNAL, "which waits for its host");
 			}
 			if (component && !asked) {
 				// A component's host has answers of its own, another where each instance
