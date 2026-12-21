@@ -1089,7 +1089,8 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
   imported functions may be declared (validated: `elem declare func $imp`; an exported
   function needs none, but the pass declares uniformly). The shake rebuilds the segment
   with the surviving function remap and drops entries whose function dies (nothing executes
-  them); the segment is not a root. Every pass after the merge reads the form:
+  them) and names a function several entries fold into once (sorted, unique); the segment
+  is not a root. Every pass after the merge reads the form:
   `WasmCodeModel`/`WasmSections` decode `0x14`/`0x15` (`call_ref`/`return_call_ref`,
   typeidx), `0xD2` (`ref.func`, funcidx); `WasmOutliner`'s stack walk gives `ref.func` its
   `(ref $type)` and `call_ref`/`return_call_ref` their pop/push (without it its windows
@@ -1111,16 +1112,30 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
   an unread host-cell hook export is dropped by the shake; merging it would count bytes
   already free and its `ref.func`s could keep it alive. `WasmTreeShaker.reachableBodies`
   has an overload taking `hostCellHooks`; the compiler passes the same list.
+- **Callees the fold makes one are one callee**: the merge keys each call on the first
+  reachable function `WasmBodyFolder.fold` makes its callee one with (the fold the shake
+  runs behind the merge), so members whose callees fold are one set and a site whose
+  callees fold does not vary. Counting them apart was the loss the floors stood in for: a
+  group of 48 forwarders in `yavi/Booking.java` counted at 0 B made the shaken module
+  218 B larger (its 48 callees fold into 3); the declarative segment also listed each
+  folded survivor once per name it had. With both fixed, the same groups with no floor
+  grew no Java example (37 smaller, 0 larger). The fold costs 0.45-0.65 s on the Spring
+  closed modules (a build of some 4 min).
 - **The outliner's runs are charged, and a group must count a floor**: the outliner runs
   after the shake over the bodies the merge replaces, so the runs it would share across
   them are bytes this pass does not win; its later rounds share the calls of the
   functions it made over the same bodies. `WasmOutliner.savingByFunction(module, only)`
   runs the outliner's window selection over the candidate bodies alone and gives each
   function its share of a run's saving. A group of k distinct bodies is charged that sum
-  times `1 + 1/(k-1)` (a pair twice), and must count `MIN_SAVING_PAIR` 64 B as a pair,
-  `MIN_SAVING_PER_MEMBER` 2 B a member otherwise. A pair counted at 41-45 B made
-  `hello-config/Greeting.java` 12 B larger; groups of 48 and 25 counted at 0 B made
-  `yavi/Booking.java` 103 B and `uploads/Uploads.java` 54 B larger.
+  times `1 + 1/(k-1)` (a pair twice), and must count `MIN_SAVING_PAIR` 16 B as a pair,
+  `MIN_SAVING_PER_MEMBER` 1 B a member otherwise. With the callees folded, what is left
+  is the outliner's: in `httpbin-ningle` a group of 8 counted at 1 B was 7 B smaller
+  through the index order and 108 B larger after the outliner, 71 B of it the function
+  section: types are not ordered by use (`WasmIndexOrder` renumbers functions and
+  globals), so the merge's new type moves one of the outliner's appended types from index
+  127 to 128 and each function of it pays a byte. A pair counted at 13 B made
+  `httpbin-tiny-routes` 53 B larger, groups of 8 and 24 at 1 and 5 B `httpbin-ningle`
+  126 and 13 B.
 - **What the estimate predicts** (measured 2026-12-21, each group at the margin flipped
   alone; L = the group's counted net minus the module bytes it saved): for a pair L is
   1.5-2.7 times the estimate (`hello-jdbc/Visits` 863 / 320, `jdbc/Notes` 873 / 404,
@@ -1148,11 +1163,22 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
   220,175 the same. The Java examples at size (P1 or reactor, and component; 46
   modules): 22 smaller, 24 the same, 0 larger (raw -6,678, gzip +1,818). `size-report`'s
   size rows, its Lisp and Java Worker rows and the ci-spec corpus at size (5,549,291 ->
-  5,548,854): 16 smaller, 16 the same, 0 larger (raw -1,429, gzip +414). Not taken:
-  the same charge with no floor (Boot closed -13,317, Boot Worker -8,724, rest Worker
-  -2,656, mvcfn-spring -1,811 more than taken, but `uploads/Uploads.java` reactor +53
-  and `yavi/Booking.java` +32 twice against f27c76b54); no charge with the 64 B floor
-  (14 Java examples larger, up to +339).
+  5,548,854): 16 smaller, 16 the same, 0 larger (raw -1,429, gzip +414). Not taken: no
+  charge with the 64 B floor (14 Java examples larger, up to +339).
+- Measured 2026-12-21 against 052a0bb20, the callees folded, the segment unique and the
+  floors 16 / 1 (raw / gzip -9 -n; same CLI): Boot closed component 5,562,086 / 2,526,462
+  -> 5,534,543 / 2,527,137, Boot Worker 5,037,628 / 2,458,898 -> 5,015,126 / 2,458,367,
+  rest-controller closed 2,480,608 / 1,164,060 -> 2,475,350 / 1,163,662, its Worker
+  2,143,703 / 1,058,072 -> 2,139,004 / 1,058,978, mvcfn-spring Worker 1,849,843 /
+  918,224 -> 1,847,555 / 918,240, hello-mvcfn-spring Worker 926,807 / 502,895 -> 926,399
+  / 503,128, hello-servlet Worker 220,175 the same. Java examples at size: 34 smaller, 12
+  the same, 0 larger (raw -14,602, gzip +731); `size-report` rows and the corpus
+  (5,548,854 -> 5,548,595): 7 smaller, 25 the same, 0 larger (raw -743, gzip +172); the
+  default level byte-identical; wasmtime output of every P1 example and the corpus the
+  same. The unique segment alone: Java examples 23 smaller, 0 larger (raw -1,248, gzip
+  -596). Not taken: no floor (Boot closed -3,322, Boot Worker -2,279, rest Worker -1,211
+  more, Java examples -4,104 more, but `httpbin-ningle` +125 and `httpbin-tiny-routes`
+  +53 against 052a0bb20).
 - Limits: `MAX_PARAMS` 1,000; one round; a table section declines the pass (no table is
   emitted). Costs count stub bytes (`sizeU(shared)`), or calls times pushed `ref.func`
   bytes plus any growth of the call's index operand, the declarative segment each newly
@@ -1212,8 +1238,8 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
 - Pins: `WasmCalleeParamsTest` (a `call` group and a `return_call` group whose bodies
   write a local each step so the outliner cannot share them: stub, pushes, declarative
   segment, validate, wasmtime answer, shake/index-order round trips; and shareable bodies
-  stay apart with `WasmOutliner.savingByFunction` positive; three short bodies counted
-  under 64 B merge, the same pair does not), `WasmTreeShakerCorpusTest`
+  stay apart with `WasmOutliner.savingByFunction` positive; three short bodies merge, the
+  same pair does not, three whose callees fold do not; a folded survivor declared once), `WasmTreeShakerCorpusTest`
   (the corpus at size validates, no module grows).
 
 ### Code no path reaches, and blocks no branch names (every level)

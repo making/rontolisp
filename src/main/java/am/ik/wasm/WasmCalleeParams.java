@@ -40,10 +40,12 @@ import org.jspecify.annotations.Nullable;
  * untouched when not a member): a call of a dropped member pushes its own callees'
  * references, which must name live functions. Members with the same callees are one
  * function to the duplicate-body fold behind this pass ({@link WasmBodyFolder}), so they
- * are counted, stubbed or dropped as one. A group is merged with the members that pay,
- * where they save more than the shared body, its type cost and the runs the outliner
- * would share over those bodies (charged {@code 1 + 1/(k-1)} times for k distinct bodies:
- * its later rounds share the calls of the functions it made, the most for a pair).
+ * are counted, stubbed or dropped as one; callees that fold make one callee, so the
+ * members calling them count as the same callees too. A group is merged with the members
+ * that pay, where they save more than the shared body, its type cost and the runs the
+ * outliner would share over those bodies (charged {@code 1 + 1/(k-1)} times for k
+ * distinct bodies: its later rounds share the calls of the functions it made, the most
+ * for a pair).
  * <p>
  * Sound as folding identical bodies is: a direct call and a {@code call_ref} of a
  * {@code ref.func} of the same callee run the same function, and a parameter holds the
@@ -77,18 +79,17 @@ public final class WasmCalleeParams {
 
 	/**
 	 * The fewest bytes a group of two bodies is counted to save to be merged: below it
-	 * the changes after this pass (the index order's operands, the outliner's later
-	 * rounds) can turn the saving into a loss -- a pair counted at 41 B made
-	 * `hello-config/Greeting.java` 12 B larger.
+	 * the changes after this pass (the outliner's later rounds, a type index the
+	 * outliner's types push past 127) can turn the saving into a loss -- a pair counted
+	 * at 13 B made `httpbin-tiny-routes` 53 B larger.
 	 */
-	private static final int MIN_SAVING_PAIR = 64;
+	private static final int MIN_SAVING_PAIR = 16;
 
 	/**
-	 * The fewest bytes a group of more bodies is counted to save, per member: a group of
-	 * 48 counted at 0 B made `yavi/Booking.java` 103 B larger, one of 25 at 0 B
-	 * `uploads/Uploads.java` 54 B.
+	 * The fewest bytes a group of more bodies is counted to save, per member: groups of 8
+	 * and 24 counted at 1 and 5 B made `httpbin-ningle` 126 and 13 B larger.
 	 */
-	private static final int MIN_SAVING_PER_MEMBER = 2;
+	private static final int MIN_SAVING_PER_MEMBER = 1;
 
 	/**
 	 * The most parameters a shared body takes: node 24 and wasmtime refuse a function
@@ -244,6 +245,11 @@ public final class WasmCalleeParams {
 			}
 		}
 
+		// The callees the shake's fold makes one function are one callee here
+		// (.kb/optimize-dead-code-elimination.md, "Functions the same but for their
+		// callees, one body", what the count misses).
+		int[] canonical = canonicalFunctions(module, total, imported, reach);
+
 		// The candidates by shape, in function order. Each body is decoded and keyed on
 		// its own; the shapes are grouped afterwards in ordinal order.
 		Object[] keyed = new Object[bodies];
@@ -279,6 +285,7 @@ public final class WasmCalleeParams {
 			int[] callOp = new int[callCount];
 			int[] callees = new int[callCount];
 			int c = 0;
+			boolean renamed = false;
 			ByteArrayOutputStream key = new UnsynchronizedByteArrayOutputStream(entry.length);
 			key.write(entry, 0, code.isEmpty() ? entry.length : code.get(0).start);
 			for (Instr in : code) {
@@ -286,7 +293,9 @@ public final class WasmCalleeParams {
 					callStart[c] = in.start;
 					callEnd[c] = in.end;
 					callOp[c] = in.op;
-					callees[c] = (int) in.a;
+					int callee = (int) in.a;
+					callees[c] = callee >= 0 && callee < total ? canonical[callee] : callee;
+					renamed |= callees[c] != callee;
 					c++;
 					key.write(in.op);
 					key.write(0x00);
@@ -297,7 +306,8 @@ public final class WasmCalleeParams {
 			}
 			FuncType type = types.func(defTypes[d]);
 			keyed[d] = new Keyed(new Shape(type, key.toByteArray()),
-					new Candidate(f, d, entry, type, defTypes[d], callStart, callEnd, callOp, callees));
+					new Candidate(f, d, renamed ? renameCallees(entry, code, callees) : entry, type, defTypes[d],
+							callStart, callEnd, callOp, callees));
 		});
 		Map<Shape, List<Candidate>> shapes = new LinkedHashMap<>();
 		for (int d = 0; d < bodies; d++) {
@@ -715,6 +725,47 @@ public final class WasmCalleeParams {
 			return new Plan(sharedEntry, sharedType, sharedTypeIndex, encoded, members, stubArray, varies, sites,
 					calleesOfSite);
 		}
+	}
+
+	// Each function's canonical callee: the first reachable function (or import) the
+	// fold of identical bodies makes it one with, itself when none.
+	private static int[] canonicalFunctions(byte[] module, int total, int imported, boolean[] reach) {
+		int[] canonical = new int[total];
+		for (int f = 0; f < total; f++) {
+			canonical[f] = f;
+		}
+		WasmBodyFolder.@Nullable Fold fold = WasmBodyFolder.fold(module);
+		if (fold == null) {
+			return canonical;
+		}
+		int[] remap = fold.remap();
+		Map<Integer, Integer> first = new HashMap<>();
+		for (int f = 0; f < total; f++) {
+			if (f < imported || reach[f - imported]) {
+				first.putIfAbsent(remap[f], f);
+			}
+		}
+		for (int f = 0; f < total; f++) {
+			canonical[f] = first.getOrDefault(remap[f], f);
+		}
+		return canonical;
+	}
+
+	// The entry with each call naming the callee given for it, in order.
+	private static byte[] renameCallees(byte[] entry, List<Instr> code, int[] callees) {
+		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream(entry.length);
+		out.write(entry, 0, code.get(0).start);
+		int c = 0;
+		for (Instr in : code) {
+			if (isCallOp(in.op)) {
+				out.write(in.op);
+				WasmSections.writeU(out, callees[c++]);
+			}
+			else {
+				out.write(entry, in.start, in.end - in.start);
+			}
+		}
+		return out.toByteArray();
 	}
 
 	private static @Nullable String calleeTypeKey(int f, int imported, int[] importTypes, int[] defTypes,

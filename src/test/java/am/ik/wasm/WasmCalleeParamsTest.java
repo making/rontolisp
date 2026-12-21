@@ -69,6 +69,10 @@ class WasmCalleeParamsTest {
 		validate(shaken);
 		assertThat(functionTypes(shaken)).hasSize(6);
 		assertThat(elementFunctions(shaken)).containsExactly(1, 2, 3);
+		// A fold maps several functions to one survivor: the segment declares it once.
+		assertThat(WasmSections.scanDeclarativeElementSection(
+				WasmSections.rebuildDeclarativeElementSection(new int[] { 5, 3, 4 }, new int[] { 0, 1, 2, 3, 3, 4 })))
+			.containsExactly(3, 4);
 		@Nullable String answer = invoke(module, "run");
 		if (answer != null) {
 			assertThat(invoke(shaken, "run")).isEqualTo(answer).isEqualTo("561");
@@ -130,6 +134,12 @@ class WasmCalleeParamsTest {
 				List.of(shortAddOne(3), shortAddOne(4), shortAddOne(5), add(10), add(20), add(30), sumThreeCalls()),
 				Map.of("f0", 0, "run", 6));
 		assertThat(WasmCalleeParams.merge(three, f -> false).members()).isDeepEqualTo(new int[][] { { 0, 1, 2 } });
+		// Callees the fold makes one function are one callee: the members are one
+		// function to the fold, nothing to merge.
+		byte[] sameCallees = module(new int[] { 0, 0, 0, 0, 0, 0, 1 },
+				List.of(shortAddOne(3), shortAddOne(4), shortAddOne(5), add(10), add(10), add(10), sumThreeCalls()),
+				Map.of("f0", 0, "run", 6));
+		assertThat(WasmCalleeParams.merge(sameCallees, f -> false).members()).isEmpty();
 		byte[] pair = module(new int[] { 0, 0, 0, 0, 1 },
 				List.of(shortAddOne(2), shortAddOne(3), add(10), add(20), sumCalls()), Map.of("f0", 0, "run", 4));
 		assertThat(WasmCalleeParams.merge(pair, f -> false).members()).isEmpty();
