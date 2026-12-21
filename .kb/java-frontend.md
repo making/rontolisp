@@ -7944,7 +7944,8 @@ member) or is refused where the request is sent (`deviations.md`, "The HTTP clie
   ("A reply waited for among the threads on --native" below); where the host answers a
   fetch when asked (a reactor's, a browser page's) it gives one turn, then waits in the host
   with no thread going on. Rejected: yielding while others can go on (a thread spinning on
-  a flag the reply's dependent sets never lets the reply in).
+  a flag the reply's dependent sets never lets the reply in). On one thread of a component it
+  is a wait on the stack, bounded ("One thread of a component").
 - **A deferred future where the state machines run**: in a Preview 1 module whose program
   starts threads, the runner's `%future-deferred` is a `TYPE_FUTURE` that `_future_poll`
   resolves ([async-await.md](async-await.md), "Preview-1 wasm-GC, a module naming .."), so
@@ -10784,13 +10785,61 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   a sleep begun in time runs to its end. Why: `while (!flag) Thread.sleep(50)` for a flag another
   request sets would hold the instance for ever, and the container's 30 s asynchronous timeout
   would hold it thirty seconds before every answer.
-- **A program that reaches `%java-http-exchange` or a socket's connect, accept or read keeps the
-  scheduler** (`JavaLibrary.waitsForItsHost`, asked of the forms read and inlined, whose lowering
-  names them only where a call reaches them: `CompileFrontend.readForAComponent` reads again, with
-  a note). On one stack a program asking itself hangs, and a `get(700 ms)` beside a slow origin
-  answers after the origin (both measured with a switch). Spring Boot, rest-controller,
-  hello-mvcfn and hello-servlet reach none. `wasi:keyvalue` and `wasi:blobstore` calls block at
-  every level, and do here.
+- **A program that reaches a socket's connect, accept or read keeps the scheduler**
+  (`JavaLibrary.waitsForItsHost`, asked of the forms read and inlined, whose lowering names them
+  only where a call reaches them: `CompileFrontend.readForAComponent` reads again, with a note).
+  `wasi:keyvalue` and `wasi:blobstore` calls block at every level, and do here.
+- **A reply of `java.net.http` is waited for on the stack** (2026-12-21, o69; `%java-reply-in`,
+  each step: the head, a chunk): the threads started run above it first, a thread resting whose
+  time comes goes on there; else the thread blocks on `%java-wait-set` until the first of its
+  step, a step of a reply waited for below (that thread can go on), the soonest deadline below,
+  the soonest rest, the patience, thirty seconds after it first found a wait below ended. Then
+  refused by name: a deadline below passed (`%java-held-up`: that thread would time out, which it
+  cannot see once a reply took its ticket first), the patience, the thirty seconds
+  (`%java-held-back`). Before, measured with a switch: a program asking itself hung, a `get(700
+  ms)` beside a 1.5 s origin answered the value after the origin.
+- **Why a thread below that can go on is held, not refused** (a thread wait above refuses at
+  once): java-http-spec `async`'s `overlapping` answers a JDK's only so -- the reply below comes
+  while the one above, which the origin ends once the request below arrived, is read. The language
+  promises a runnable thread no time; the thirty seconds keep a reply that waits for what the
+  thread held does next from waiting for ever, the only bound in a program that serves nothing
+  (patience nil).
+- **No build option asks for it** (decided 2026-12-21): `closed` already holds the instance in
+  every wait and refuses at the patience a wait for what another request brings (`while (!flag)
+  Thread.sleep(50)`); a reply is one more such wait. An option would leave every Spring program
+  with a `RestClient` at `size` (16.5 MB, 14 s to the first request) for a refusal the closed
+  programs accept already.
+- **What a request starts joins `%java-wait-set`**: the lowering wraps fetch in
+  `%java-in-wait-set` (`JavaEmitter.Context.repliesOnTheStack`, one thread of a component only),
+  and the body's reads are made in it; a wait on the task's set would take the doorbell's event
+  (the trap above).
+- **Measured** (2026-12-21, wasmtime 51.0.0): `sendAsync(..).get(700 ms)` beside a 1.5 s origin:
+  JDK and `size` `TimeoutException` at 0.7 s, closed refused at 0.7 s (`held-up`); a handler
+  asking its own server: 500 after 30.0 s (patience), the next request answered at once by a new
+  instance; a handler relaying to an origin 21 ms. The Boot example plus a `@RestController`
+  asking an origin through `HttpClient.send` (`mvn package`, `closed` + `startupImage`, raw /
+  gzip -9; first request of a fresh `wasmtime serve`, 2 rounds each in turn, wall / server CPU):
+  before (read again at `size`) 14,558,835 / 4,432,892, 2.65-2.70 / 2.64-2.69 s; after
+  5,193,552 / 2,508,226, 0.36-0.37 / 0.35 s; later requests 13-17 ms either. Byte-identical:
+  the components and Workers of hello-servlet, hello-mvcfn-spring, rest-controller and the Boot
+  example, mvcfn-spring's Worker, mvcfn's component.
+- **Spring's `RestClient` over `JdkClientHttpRequestFactory`** (spring-web 7.1.0's sources):
+  `sendAsync(request, ofInputStream())` then an untimed `get()`; a read timeout is
+  `new CompletableFuture<Void>().completeOnTimeout(null, ms).thenRun(cancel)`, a delayer resting
+  that wakes in the reply's wait and ends the request thread's wait, held until the reply or
+  thirty seconds. A request body is `BodyPublishers.fromPublisher` over `OutputStreamPublisher` on
+  the factory's executor, which the library does not have (refused where it runs).
+  **No `RestClient` over it answers at any level** (measured 2026-12-21, the Boot example plus a
+  `@RestController` asking an origin, `mvn package`, every level): the first call is a 500,
+  `NoClassDefFoundError: the class org.springframework.http.client.JdkClientHttpRequest cannot be
+  linked: .. OutputStreamPublisher cannot be read: .. ReactiveAdapterRegistry.java:269:24: cannot
+  find symbol: class Flow.Publisher`; the component is the same bytes at `closed` before and after
+  o69 (the client is never reached). With a `java.util.concurrent.Flow` of the API's interfaces
+  (tried; JDK 25: `defaultBufferSize()` 256, `Publisher` a `@FunctionalInterface`) the Boot
+  example no longer compiles: `ReactiveAdapterRegistry` read, its `MutinyRegistrar` names
+  `io.smallrye.mutiny.Uni.createFrom()` (`:403:20: cannot find symbol: variable io`), a qualified
+  name of a class no source has, refused at the compile where only one of a JDK package
+  (`JavaClasses.namesPlatformClass`) throws where it runs.
 - **What is refused beyond a reactor's `closed`**: nothing. `main` waiting for ever after
   `start()` is, as there. A program's own thread waiting with a deadline above a sleeping one is
   too, so an asynchronous servlet whose task sleeps is: servlet-httpserver's `Timeouts` is such a
@@ -10882,10 +10931,13 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   (`--no-wasi` closed Workers all call it), so it was reverted; a hash kept where the string is
   made or a smaller cache is left (todo o71).
 - **Pinned by** `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the variant's
-  names), `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg (`servlet`:
-  `servlets-that-sleep-at-once`, the request another was to complete; `server`, `async-handlers`
-  and `peers` through the read again), `StartupImageTest`. The 51 command programs of java-spec,
-  the HTTP and socket corpora that compile: Preview 1's `closed` answer, refusals included.
+  names), `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the fetch in
+  `%java-in-wait-set`), `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg (`servlet`:
+  `servlets-that-sleep-at-once`, the request another was to complete; `server`'s `/held` the same;
+  `async-handlers`; `peers` through the read again), `#javaHttpClient`'s `component-closed` leg
+  (`async`, `waiting`, `client`, `subset`; `own` skipped as on the component),
+  `StartupImageTest`. The 51 command programs of java-spec, the HTTP and socket corpora that
+  compile: Preview 1's `closed` answer, refusals included.
 
 ## The lowering table
 

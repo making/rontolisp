@@ -459,9 +459,14 @@ Under `wasmtime serve --max-instance-concurrent-reuse-count 1` no two requests i
 an instance: the host starts one more for each. Nothing waits for ever for a request the
 instance cannot take:
 
-- A program that reaches `java.net.http.HttpClient` or a socket keeps its threads' turns,
-  as at `size`, and the compiler says so: what answers it may be a request to the same
-  instance.
+- A thread waits for a reply of `java.net.http.HttpClient` holding the instance, the
+  threads it started running first. A reply not in thirty seconds after the request began
+  to run -- one a request to the same instance would give, which cannot come in -- stops
+  the instance with a message. So does a thread below the one waiting, which cannot go on
+  before it, reaching its time limit (`sendAsync(..).get(700, MILLISECONDS)` beside a
+  slower origin) or waiting thirty seconds to go on.
+- A program that reaches a socket keeps its threads' turns, as at `size`, and the compiler
+  says so: what answers it may be a request to the same instance.
 - A thread that waits where no thread of the instance is left to end the wait stops the
   instance with a message, and the host starts another. So does a wait for another thread
   whose limit lies past thirty seconds from where the request began to run, and any wait

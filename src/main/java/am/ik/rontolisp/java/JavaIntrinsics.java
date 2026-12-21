@@ -1126,12 +1126,17 @@ final class JavaIntrinsics {
 
 	/**
 	 * A request handed to fetch: the future in a vector, or the text of what fetch
-	 * refused at the call.
+	 * refused at the call. Where the reply is waited for on the stack the request starts
+	 * on the waitable-set the waits there wait on (java.lisp's
+	 * {@code %java-in-wait-set}).
 	 */
 	private static LispVal fetched(JavaEmitter.Context lowering, LispVal url, LispVal options) {
 		LispSymbol condition = lowering.temporary();
-		return list(cl("handler-case"),
-				runtimeCall("http-exchange", list(new LispSymbol("RONTOLISP:FETCH"), url, options)),
+		LispVal fetch = list(new LispSymbol("RONTOLISP:FETCH"), url, options);
+		if (lowering.repliesOnTheStack()) {
+			fetch = runtimeCall("in-wait-set", list(cl("lambda"), JavaForms.NIL, fetch));
+		}
+		return list(cl("handler-case"), runtimeCall("http-exchange", fetch),
 				list(cl("error"), list(condition), call("princ-to-string", condition)));
 	}
 
