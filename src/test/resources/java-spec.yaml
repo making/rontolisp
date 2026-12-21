@@ -21941,6 +21941,18 @@ standalone:
               reflect("no such method", () -> Account.class.getDeclaredMethod("deposit", int.class));
               reflect("no such public method", () -> Account.class.getMethod("close"));
               reflect("Object's toString", () -> Account.class.getMethod("toString").getDeclaringClass().getName());
+              reflect("a lookup's own object", () -> {
+                  Method first = Account.class.getMethod("deposit", int.class, boolean.class);
+                  first.setAccessible(true);
+                  Method again = Account.class.getMethod("deposit", int.class, boolean.class);
+                  Method[] listed = Account.class.getMethods();
+                  Method[] relisted = Account.class.getMethods();
+                  int same = 0;
+                  for (int i = 0; i < listed.length; i++) {
+                      same += listed[i] == relisted[i] || listed[i] == first || listed[i].isAccessible() ? 1 : 0;
+                  }
+                  return (first == again) + " " + first.equals(again) + " " + again.isAccessible() + " " + same;
+              });
               reflect("Object's getClass on a record", () -> Book.class.getMethod("getClass").getDeclaringClass().getName());
               reflect("Object's equals on a record", () -> Book.class.getMethod("equals", Object.class).invoke(new Book("a", 1), new Book("a", 1)));
               reflect("an enum's name", () -> Level.class.getMethod("name").invoke(Level.HIGH));
@@ -23270,6 +23282,7 @@ standalone:
       no such method: java.lang.NoSuchMethodException: Classes$Account.deposit(int)
       no such public method: java.lang.NoSuchMethodException: Classes$Account.close()
       Object's toString: java.lang.Object (String)
+      a lookup's own object: false true false 0 (String)
       Object's getClass on a record: java.lang.Object (String)
       Object's equals on a record: true (Boolean)
       an enum's name: HIGH (String)

@@ -1122,6 +1122,13 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
   a group counted at 41 B made `hello-config/Greeting.java` 12 B larger than unmerged
   (242,958 -> 242,970); at 64 B it stays 242,958, and `Uploads.java` returns to its
   unmerged 254,107 from 254,121.
+- **Trap, a group at the margin flips with any change of the program** (measured 2026-12-21,
+  `rest-controller`'s closed component): the outliner's estimate over a group moves with the
+  bodies elsewhere, so a change of 20 B anywhere (a call added in `Class.getMethods`, or a
+  field in `Class`) took the seven `HelloController$Members.A$..hashCode()` (281 B each, saved
+  1,764, shared 306) from 509 to 781 estimated: declined at twice that, and the module was
+  some 800 B LARGER than merged (2,482,575 -> 2,483,359 and 2,483,447 for the two changes,
+  each of +20..120 B of its own). A size check of a small change reads such a flip as its cost.
 - Limits: `MAX_PARAMS` 1,000; one round; a table section declines the pass (no table is
   emitted). Costs count stub bytes (`sizeU(shared)`), or calls times pushed `ref.func`
   bytes plus any growth of the call's index operand, the declarative segment each newly

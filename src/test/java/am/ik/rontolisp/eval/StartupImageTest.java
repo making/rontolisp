@@ -314,6 +314,8 @@ class StartupImageTest {
 
 			    static int identity;
 
+			    static int LISTED;
+
 			    static boolean started;
 
 			    static String risky(int n) {
@@ -682,6 +684,7 @@ class StartupImageTest {
 			        Point point = new Point(3, 4);
 			        MADE.add(() -> greeting + " " + point + " " + Shade.DARK.code);
 			        identity = System.identityHashCode(KEYS[0]);
+			        LISTED = Gate.class.getMethods().length;
 			        for (int i = 0; i < PAIRS.length; i += 2) {
 			            PAIRS[i] = "pair" + i;
 			            PAIRS[i + 1] = i % 4 == 0 ? OPEN : SHUT;
@@ -1274,6 +1277,7 @@ class StartupImageTest {
 		}
 		IdentityHashMap<LispVal, LispVal> pairs = new IdentityHashMap<>();
 		List<String> leftOut = new ArrayList<>();
+		int forgotten = 0;
 		// The program compares two strings by reference, so its constants are interned
 		// where it starts: the table intern() answers from holds of them what something
 		// else holds -- a constant the handler reads --, not the one of a function the
@@ -1294,9 +1298,12 @@ class StartupImageTest {
 			}
 			else {
 				assertThat(was).as(name).isNotNull();
-				sameHeap(name, was, is, pairs);
+				forgotten += sameHeap(name, was, is, pairs);
 			}
 		}
+		// the methods Gate's class object listed at the start-up, which the module lists
+		// again
+		assertThat(forgotten).isPositive();
 		assertThat(globals).contains("Heap.COUNTS", "Heap.BY_IDENTITY", "Heap.MADE", "Heap.HOLDERS");
 		assertThat(leftOut).isNotEmpty().doesNotContain("Heap.COUNTS", "Heap.BY_IDENTITY", "Heap.MADE", "Heap.HOLDERS");
 	}
@@ -1607,7 +1614,8 @@ class StartupImageTest {
 	 * for each object of the other, a closure the same code over the same captured
 	 * values.
 	 */
-	private static void sameHeap(String path, LispVal was, LispVal is, IdentityHashMap<LispVal, LispVal> pairs) {
+	private static int sameHeap(String path, LispVal was, LispVal is, IdentityHashMap<LispVal, LispVal> pairs) {
+		int forgotten = 0;
 		List<Object[]> work = new ArrayList<>();
 		work.add(new Object[] { path, was, is });
 		while (!work.isEmpty()) {
@@ -1661,8 +1669,16 @@ class StartupImageTest {
 					LispInstance other = (LispInstance) b;
 					assertThat(other.layout().tag()).as(at).isEqualTo(instance.layout().tag());
 					for (int i = 0; i < instance.slotCount(); i++) {
-						work.add(new Object[] { at + "." + instance.layout().slotNames().get(i), instance.slot(i),
-								other.slot(i) });
+						String slot = at + "." + instance.layout().slotNames().get(i);
+						if ((slot.endsWith(".publicMethods") || slot.endsWith(".declaredMethods"))
+								&& "%struct-java.lang.Class".equals(instance.layout().tag())) {
+							// what a class object kept of a question is the start-up's
+							// alone
+							assertThat(other.slot(i)).as(slot).isIn(null, LispNil.INSTANCE);
+							forgotten += instance.slot(i) instanceof LispArray ? 1 : 0;
+							continue;
+						}
+						work.add(new Object[] { slot, instance.slot(i), other.slot(i) });
 					}
 				}
 				case LispHashTable table -> {
@@ -1690,6 +1706,7 @@ class StartupImageTest {
 				}
 			}
 		}
+		return forgotten;
 	}
 
 }

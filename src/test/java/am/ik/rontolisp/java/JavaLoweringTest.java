@@ -1677,8 +1677,8 @@ class JavaLoweringTest {
 		assertThat(listed).noneMatch(form -> form.startsWith("(DEFUN |%declared-methods"));
 		assertThat(listed.stream().filter(form -> form.startsWith("(DEFUN |%class-members%placed| ")).findFirst())
 			.hasValueSatisfying(members -> assertThat(members).contains("(3 (RONTOLISP::%JAVA-GATHERED (VECTOR "
-					+ "(|%class-members| |L16.Kept%class| 0) (|%class-members| |Object%class| 0)) \"0 0 3 1 3 3 1 5 6 1 8 10\" "
-					+ "NIL))")
+					+ "(|Class.declaredListed(Class)| |L16.Kept%class|) (|Class.declaredListed(Class)| |Object%class|)) "
+					+ "\"0 0 3 1 3 3 1 5 6 1 8 10\" " + "NIL))")
 				.doesNotContain("(AREF "));
 		// Where 64 classes of the JDK or more answer their members, each one's arm is its
 		// line of one text, by the place of its object, read by one arm for all of them,
@@ -1801,9 +1801,10 @@ class JavaLoweringTest {
 		String own = "(EQL (CHAR-CODE (CHAR |%line| 0)) 126)";
 		assertThat(lined)
 			.anyMatch(form -> form.startsWith("(DEFUN |%class-members%placed| ") && form.contains("(4 " + own + ")"));
-		for (String[] kind : new String[][] { { "method", "Method", "0" }, { "field", "Field", "1" } }) {
-			String found = "(|java.lang.reflect." + kind[1] + ".named(String,Object[])| |%n| (|%class-members| |%o| "
-					+ kind[2] + "))";
+		// a method by its name of the list the class object keeps, a field of a new one
+		for (String[] kind : new String[][] { { "method", "Method", "(|Class.declaredListed(Class)| |%o|)" },
+				{ "field", "Field", "(|%class-members| |%o| 1)" } }) {
+			String found = "(|java.lang.reflect." + kind[1] + ".named(String,Object[])| |%n| " + kind[2] + ")";
 			assertThat(String.join("\n",
 					lined.stream()
 						.filter(form -> form.startsWith("(DEFUN |%class-" + kind[0] + "%")

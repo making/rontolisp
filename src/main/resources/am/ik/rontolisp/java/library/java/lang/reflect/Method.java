@@ -82,6 +82,12 @@ public final class Method extends Executable {
         return found(declaring, name, index, returnType, null, null, flags, packageName, topLevel, invoker);
     }
 
+    // a new object of the same method, not accessible: what Class hands out of the methods
+    // it keeps
+    static Method copied(Method method) {
+        return new Method(method.declaring, method.name, method.index, method.found);
+    }
+
     // a method found or listed in full
     static Method found(Class<?> declaring, String name, int index, Class<?> returnType, Class<?>[] parameterTypes,
             Class<?>[] exceptionTypes, int flags, String packageName, String topLevel, Object invoker) {
@@ -151,14 +157,14 @@ public final class Method extends Executable {
         return null;
     }
 
-    // the method of no parameter of a name a class declares, from the methods it lists
-    // (Class's members0): the first of the name, as the lowering's arms of a class's names
-    // find it; null where it declares none
+    // the method of no parameter of a name a class declares, from the methods it keeps
+    // (Class.declaredListed): a copy of the first of the name, as the lowering's arms of a
+    // class's names find it; null where it declares none
     static Method named(String name, Object[] declared) {
         for (Object each : declared) {
             Method method = (Method) each;
             if (method.name.equals(name) && method.found.parameterTypes.length == 0) {
-                return method;
+                return copied(method);
             }
         }
         return null;

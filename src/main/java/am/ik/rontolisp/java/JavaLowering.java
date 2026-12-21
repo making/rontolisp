@@ -15039,7 +15039,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			LispSymbol each = new LispSymbol("%e");
 			LispSymbol lists = new LispSymbol("%v");
 			LispSymbol at = new LispSymbol("%i");
-			LispVal list = list(CLASS_MEMBERS, placedObject(call("car", each)), integer(0));
+			// the lists each class keeps (Class.declaredListed), which the classes below
+			// share
+			LispVal list = library(CLASS, "declaredListed", List.of(placedObject(call("car", each))));
 			LispVal filled = call("while", each, call("setf", call("svref", lists, at), list),
 					call("setq", at, call("+", at, integer(1))), call("setq", each, call("cdr", each)));
 			LispVal gathered = JavaForms.let(each, runtimeCall("line-numbers", LINE, integer(5)),
@@ -19954,10 +19956,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * {@code %class-members} tells is one ({@link #OWN_LINED}), else {@code last}.
 	 */
 	private LispVal ownLast(boolean owns, String library, LispSymbol name, int kind, LispVal last) {
-		return owns
-				? call("if", list(CLASS_MEMBERS, RECEIVER, integer(OWN_LINED)),
-						library(library, "named", List.of(name, list(CLASS_MEMBERS, RECEIVER, integer(kind)))), last)
-				: last;
+		if (!owns) {
+			return last;
+		}
+		// a class's methods are listed once, the class object keeping them
+		// (Class.declaredListed): Spring asks each by its name again and again
+		LispVal listed = kind == 0 ? library(CLASS, "declaredListed", List.of(RECEIVER))
+				: list(CLASS_MEMBERS, RECEIVER, integer(kind));
+		return call("if", list(CLASS_MEMBERS, RECEIVER, integer(OWN_LINED)),
+				library(library, "named", List.of(name, listed)), last);
 	}
 
 	/**
@@ -21074,7 +21081,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		Integer place = gathered.places.get(owner);
 		if (place == null) {
 			this.jdkTabled.add(owner);
-			place = gathered.declared(owner, classObject(raw(owner), reached, made, inits, forms));
+			place = gathered.declared(owner,
+					library(CLASS, "declaredListed", List.of(classObject(raw(owner), reached, made, inits, forms))));
 		}
 		return place;
 	}
@@ -21101,10 +21109,11 @@ final class JavaLowering implements JavaEmitter.Context {
 		/** The first class above the library does not have, or {@code null}. */
 		@Nullable String outside;
 
-		int declared(JavaClass owner, LispVal object) {
+		/** The class's list of the methods it declares, the form reading it. */
+		int declared(JavaClass owner, LispVal listed) {
 			int place = this.lists.size() - 1;
 			this.places.put(owner, place);
-			this.lists.add(list(CLASS_MEMBERS, object, integer(0)));
+			this.lists.add(listed);
 			return place;
 		}
 
@@ -21230,7 +21239,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			Integer place = gathered.places.get(owner);
 			if (place == null) {
-				place = gathered.declared(owner, classObject(raw(owner), reached, made, inits, forms));
+				place = gathered.declared(owner, library(CLASS, "declaredListed",
+						List.of(classObject(raw(owner), reached, made, inits, forms))));
 			}
 			gathered.pick(place, declaredMethodList(owner).indexOf(method));
 		}
