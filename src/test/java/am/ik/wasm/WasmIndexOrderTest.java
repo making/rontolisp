@@ -16,15 +16,22 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The renumbering of a module's functions and globals on a hand-assembled module: what
- * the code names most takes the one-byte indices, the rest keeps its order, a global
- * still follows the one its initializer reads, and every reference follows what it named.
+ * The renumbering of a module's functions, globals and types on a hand-assembled module:
+ * what the code names most takes the one-byte indices, the rest keeps its order, a global
+ * still follows the one its initializer reads, a recursion group moves whole behind the
+ * groups it names, and every reference follows what it named.
  */
 class WasmIndexOrderTest {
 
 	private static final int FUNCTIONS = 200;
 
 	private static final int GLOBALS = 130;
+
+	// Types 0-127 no one names; 128 a struct, the group of 129 and 130 a struct naming
+	// 128 and the type of every function.
+	private static final int UNNAMED_TYPES = 128;
+
+	private static final int FUNCTION_TYPE = UNNAMED_TYPES + 2;
 
 	private static byte[] body(Consumer<WasmWriter> instructions) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -41,8 +48,8 @@ class WasmIndexOrderTest {
 	}
 
 	// Function 0, exported, calls 150 five times and 2 once, reads global 129 three
-	// times and 128 twice; every other function answers its index. Global 129 is
-	// initialized from 128.
+	// times and 128 twice, and pushes a null of type 128; every other function answers
+	// its index. Global 129 is initialized from 128.
 	private static byte[] module() {
 		List<byte[]> bodies = new ArrayList<>();
 		bodies.add(body(w -> {
@@ -60,6 +67,9 @@ class WasmIndexOrderTest {
 				op(w, Instruction.GET_GLOBAL, 128);
 				w.write(Instruction.DROP);
 			}
+			w.write(Instruction.REF_NULL);
+			w.writeSignedLeb128(UNNAMED_TYPES);
+			w.write(Instruction.DROP);
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(0);
 		}));
@@ -71,37 +81,46 @@ class WasmIndexOrderTest {
 			}));
 		}
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		new WasmWriter(out).write("\0asm")
-			.writeLittleEndian4(1)
-			.writeTypeSection(types -> types.addFunc(new Type[] {}, new Type[] { Type.I32 }))
-			.writeFunction(functions -> {
-				for (int f = 0; f < FUNCTIONS; f++) {
-					functions.addFunction(0);
+		new WasmWriter(out).write("\0asm").writeLittleEndian4(1).writeTypeSection(types -> {
+			for (int t = 0; t < UNNAMED_TYPES; t++) {
+				// Seven parameters, i32 or i64 by the bits of t: no two types alike.
+				Type[] params = new Type[7];
+				for (int bit = 0; bit < params.length; bit++) {
+					params[bit] = (t >> bit & 1) == 0 ? Type.I32 : Type.I64;
 				}
-			})
-			.writeGlobal(globals -> {
-				for (int g = 0; g < GLOBALS; g++) {
-					int index = g;
-					globals.add(w -> {
-						w.write(Type.I32);
-						w.write(Mutability.CONST.code());
-						if (index == GLOBALS - 1) {
-							op(w, Instruction.GET_GLOBAL, GLOBALS - 2);
-						}
-						else {
-							w.write(Instruction.I32_CONST);
-							w.writeSignedLeb128(index);
-						}
-						w.write(Instruction.END);
-					});
-				}
-			})
-			.writeExport(exports -> exports.addExport("main", ExternalKind.FUNCTION, 0))
-			.writeCode(code -> {
-				for (byte[] b : bodies) {
-					code.addFunction(b);
-				}
-			});
+				types.addFunc(params, new Type[] {});
+			}
+			types.addRecGroup(
+					group -> group.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.I32))));
+			types.addRecGroup(group -> group.addSubFinalStruct(fields -> fields.addField(false, w -> {
+				w.write(Type.REFNULL.code());
+				w.writeSignedLeb128(UNNAMED_TYPES);
+			})).addSubFinalFunc(new Type[] {}, new Type[] { Type.I32 }));
+		}).writeFunction(functions -> {
+			for (int f = 0; f < FUNCTIONS; f++) {
+				functions.addFunction(FUNCTION_TYPE);
+			}
+		}).writeGlobal(globals -> {
+			for (int g = 0; g < GLOBALS; g++) {
+				int index = g;
+				globals.add(w -> {
+					w.write(Type.I32);
+					w.write(Mutability.CONST.code());
+					if (index == GLOBALS - 1) {
+						op(w, Instruction.GET_GLOBAL, GLOBALS - 2);
+					}
+					else {
+						w.write(Instruction.I32_CONST);
+						w.writeSignedLeb128(index);
+					}
+					w.write(Instruction.END);
+				});
+			}
+		}).writeExport(exports -> exports.addExport("main", ExternalKind.FUNCTION, 0)).writeCode(code -> {
+			for (byte[] b : bodies) {
+				code.addFunction(b);
+			}
+		});
 		return out.toByteArray();
 	}
 
@@ -161,7 +180,18 @@ class WasmIndexOrderTest {
 		// Globals 128 and 129 take the last one-byte indices, 129 still after 128, whose
 		// value its initializer reads.
 		assertThat(code(out, 0)).containsExactly("10 127", "10 127", "10 127", "10 127", "10 127", "10 2", "23 127",
-				"23 127", "23 127", "23 126", "23 126", "41 0");
+				"23 127", "23 127", "23 126", "23 126", "d0 61", "41 0");
+		// The functions' type takes the last index a signed LEB128 byte holds, its group
+		// whole behind the struct it names; the types of each length keep their order:
+		// 0-60 in front, 125-127 out to two-byte ones.
+		List<WasmSections.Section> sections = WasmSections.parseSections(out);
+		assertThat(WasmSections.parseFunctionSection(Objects.requireNonNull(WasmSections.find(sections, 3)).payload()))
+			.containsOnly(63);
+		List<WasmSections.TypeEntry> types = WasmSections
+			.parseTypeSection(Objects.requireNonNull(WasmSections.find(sections, 1)).payload());
+		assertThat(types.get(62).typeCount()).isEqualTo(2);
+		assertThat(types.get(62).refs()).extracting(WasmSections.Ref::index).containsExactly(61);
+		assertThat(types).hasSize(UNNAMED_TYPES + 2);
 		assertThat(WasmIndexOrder.reorder(out).module()).isEqualTo(out);
 	}
 

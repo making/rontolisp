@@ -936,6 +936,26 @@ they had**: sorted whole by use, spring-di's default module was the same 4,615,4
 literal table and the packed memory leave, their data indices kept; the shake still refuses
 them. `-Drontolisp.wasm.debug-func-sizes` composes the order with the shake's renumbering.
 
+**Types too**, a recursion group at a time (its members keep their order: a group's identity
+is positional), each group after every group it names; uses counted apart as unsigned (a
+function's type, `struct.new`, `call_ref`, a tag) and signed (a heap type in a local, a
+field, `ref.null`/`ref.cast`, a block type), whose one-byte limit is 64, not 128. Order: a
+topological sort by uses per member, a group raised to the priority of its most used namer;
+then the groups of one tier (64 / 128 / 8,192 / 16,384) in the order they had; whichever of
+the two, or the identity, codes the uses in fewer bytes. Measured 2026-12-21 against
+951ad9fed (raw / gzip -9 -n; CLI, `SOURCE_DATE_EPOCH` set): Boot closed component 5,534,543
+/ 2,527,137 -> 5,533,010 / 2,526,579, Boot Worker 5,015,126 / 2,458,367 -> 5,013,536 /
+2,457,626, rest-controller closed 2,475,350 / 1,163,662 -> 2,474,309 / 1,163,700, its Worker
+2,139,004 / 1,058,978 -> 2,138,158 / 1,058,761, mvcfn-spring Worker 1,847,555 / 918,240 ->
+1,846,757 / 917,835, hello-mvcfn-spring Worker 926,399 / 503,128 -> 926,083 / 503,105,
+hello-servlet Worker 220,175 / 94,768 -> 220,172 / 94,765. Java examples at size: 39
+smaller, 7 the same, 0 larger (raw -6,300, gzip -1,382); at the default level 35 smaller, 11
+the same, 0 larger (raw -99,656, gzip -4,040; spring-di -20,100, shiori -13,768: the default
+level's modules hold more types past 127). `size-report` rows and the corpus: 18 smaller, 14
+the same, 0 larger (raw -11,868, gzip -1,124; the corpus at size 5,548,595 -> 5,544,170,
+`httpbin-ningle` -1,508). wasmtime output of every P1 example (both levels) and the corpus
+the same. Pin: `WasmIndexOrderTest`.
+
 Measured 2026-12-07 (raw / gzip -9), behind the call above at the size level: spring-di
 Preview 1 4,706,858 -> 4,615,432 (1,582,254 -> 1,578,292), `--optimize=size` 3,483,224 ->
 3,400,217 (1,269,182 -> 1,265,646), the component 4,713,724 -> 4,622,408 (1,581,925 ->
@@ -1131,8 +1151,8 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
   `MIN_SAVING_PER_MEMBER` 1 B a member otherwise. With the callees folded, what is left
   is the outliner's: in `httpbin-ningle` a group of 8 counted at 1 B was 7 B smaller
   through the index order and 108 B larger after the outliner, 71 B of it the function
-  section: types are not ordered by use (`WasmIndexOrder` renumbers functions and
-  globals), so the merge's new type moves one of the outliner's appended types from index
+  section: measured with the types not ordered by use (since then they are, "The
+  indices by use"), the merge's new type moves one of the outliner's appended types from index
   127 to 128 and each function of it pays a byte. A pair counted at 13 B made
   `httpbin-tiny-routes` 53 B larger, groups of 8 and 24 at 1 and 5 B `httpbin-ningle`
   126 and 13 B.
