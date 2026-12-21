@@ -505,6 +505,25 @@ the host is answered silently.
   `rest-controller` 2,482,571 / 1,163,347, 109 ms -> 2,215,139 / 1,079,962, 127 ms;
   `hello-servlet` 271,719 / 117,639, 4.5 ms -> 233,415 / 101,323, 3.0 ms; `hello-mvcfn-spring`
   939,668 / 502,483, 55 ms run where compiled.
+- **`rest-controller`'s and `hello-mvcfn`'s components** (its lite build too) are `closed` +
+  `startupImage`, as Boot's: their start-up asks only `PORT`, which the address `wasmtime serve`
+  is given overrides anyway. `mvn package` 2026-12-21, raw / gzip -9, default ->
+  closed -> closed + image: `rest-controller` 11,586,506 / 2,482,004 -> 2,473,672 / 1,163,855 ->
+  2,205,954 / 1,080,000 (`-Pwebmvc` 12,969,215 / 2,756,044 -> image 2,508,902 / 1,230,545);
+  `hello-mvcfn -Pspring` 9,730,312 / 2,134,281 -> 2,141,982 / 1,018,171 -> 940,230 / 502,879;
+  lite 667,056 / 179,610 -> image 272,698 / 120,310. Workers byte-identical. `wasmtime compile`
+  (no cache, 64 cores, CPU s / wall s): `rest-controller` 139-144 / 13.3-14.2 -> 13-14 / 0.65-0.76
+  -> 11.1-11.5 / 0.51-0.63; `hello-mvcfn-spring` 117-123 / 11.3-13.4 -> 11.5-11.9 / 0.55-0.63 ->
+  4.3-4.4 / 0.20-0.27. First request (cache warm, serve's CPU): 0.10-0.14 s and 0.05-0.08 s at
+  every level -- these start-ups are cheap, unlike Boot's.
+- **Sixteen requests at once** (first request, then two bursts of 16, 3 runs a cell,
+  default serve and `--max-instance-concurrent-reuse-count 1` alike): wasmtime 51 starts 11-15
+  instances over the 33 requests at every level. `rest-controller`'s default level answers the
+  first burst on its one instance (0.4-0.7 CPU s, median 14-27 ms) and starts instances in the
+  second (1.3-1.7 s, 121-146 ms); `closed` and the image start them in the first (1.0-1.9 s,
+  106-143 ms) and answer the second warm (0.02-0.3 s, 3-5 ms). Two bursts' CPU: default 1.9-2.2 s,
+  closed 1.3-1.8, image 1.6-2.0. `hello-mvcfn-spring`: no difference (burst 1 0.55-1.09 s,
+  median 54-73 ms). The handlers wait for nothing, so one request at a time costs them nothing.
 - Pinned: `StartupImageTest` (each question of the strict run, the asked answers, the sleep),
   `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg.
 

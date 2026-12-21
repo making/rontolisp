@@ -56,6 +56,16 @@ Hello, Spring!
 {"received":{"x":1,"y":[2.5]},"types":{"x":"Integer","y":"ArrayList"}}
 ```
 
+The component is compiled
+[`closed`](../../../doc/en/compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed),
+with its start-up run where it is compiled
+([`startupImage`](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
+2.2 MB (gzip -9 1.1 MB) against 11.6 MB (2.5 MB) at the default level, and `wasmtime serve`
+compiles it in 11 s of CPU time instead of 140 before it listens. An instance takes one
+request at a time; the handlers wait for nothing, and sixteen requests at once are answered as
+fast as at the default level, the host starting a dozen instances for them at either level. The
+start-up's `PORT` is the build's, none: `wasmtime serve --addr` picks the port.
+
 [`WebMvcApplication`](src/main/java/com/example/WebMvcApplication.java) serves the same
 controller under `@EnableWebMvc`, as an application without Spring Boot is written: it is the
 configuration, whose `@ComponentScan` finds the controller and

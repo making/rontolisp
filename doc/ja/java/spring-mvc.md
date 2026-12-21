@@ -346,11 +346,12 @@ Spring Framework の上の WebMvc.fn の hello world は 0.93 MB、gzip で 0.50
 （[MVC.fn かアノテーションのコントローラーか](webmvc-fn.md#mvcfn-or-annotated-controllers)）。
 [Spring Boot のアプリケーション](#a-spring-boot-application)と同じく、`mvn package` が `wasm` ゴールの
 2 つ目の実行で Worker を `target/worker/` に書き出します。`webmvc` プロファイル（`mvn -Pwebmvc package`）は、
-同じコントローラーをコンポーネントスキャンと Spring の AOT エンジンで動かします。その Worker は約 4.0 MB、
-gzip で 1.4 MB で、node での最初のリクエストは 0.3 秒です。どちらのモジュールも、起動処理をコンパイル時に
-実行すると小さくなり、インスタンスの最初のリクエストも短くなります。Worker の実行は `startupImage` で
-これを明示的に指定しており、コンパイルは 1 回で済みます
+同じコントローラーをコンポーネントスキャンと Spring の AOT エンジンで動かします。その Worker は約 2.4 MB、
+gzip で 1.2 MB で、node での最初のリクエストは 0.3 秒です。どちらのモジュールも、起動処理をコンパイル時に
+実行すると小さくなり、インスタンスの最初のリクエストも短くなります。コンポーネントと Worker の実行は
+`startupImage` でこれを明示的に指定しており、コンパイルは 1 回で済みます
 （[起動処理をコンパイル時に実行する](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。
+コンポーネントも `closed` でコンパイルし、2.2 MB、gzip で 1.1 MB です（既定のレベルでは 11.6 MB と 2.5 MB）。
 
 [`examples/java/spring-proxies/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-proxies)
 は、そのようなアプリケーションで Spring のプロキシ（プロキシされる `@Configuration` とクラスベースの AOP

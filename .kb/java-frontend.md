@@ -10813,6 +10813,15 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   `TimerTask` inner class and typed fields cost +474 / +331 on hello-mvcfn-spring;
   `ScheduledThreadPoolExecutor` +2,845 / +2,273 and `CompletableFuture.delayedExecutor`
   +3,011 / +2,309 (its delayer also lives for ever).
+- **No resting deadline wait is free for a Worker** (measured 2026-12-21, raw / gzip -9).
+  `Timeouts` itself (heap, lock, thread) is 800 / 559 B of mvcfn-spring (1,840,918 / 916,510;
+  emptied 1,840,118 / 915,951) and 2,120 / 849 of rest-controller (2,129,662 / 1,056,063).
+  `Timeouts` as a `Timer` with one `TimerTask` a cycle and no heap: +4,270 / +2,140 and
+  +5,172 / +2,697 (hello-mvcfn-spring +306 / +318, uploads +1 / +5). A wait that rests is a
+  pool's (`Timetable`, a `ThreadPoolExecutor` worker), whose rest parts alone cost a closed
+  program 2.8-4.1 KB ("One thread"): more than `Timeouts` costs. Choosing by target needs a
+  condition the Java source cannot state; a reactor's `Timer` without the rest would end the
+  Worker timer programs that run now. So `component-closed` keeps its `/later/held` deviation.
 - **A chunk goes out as it is written** (a request's threads run in its own task's pump).
 - **Measured** (2026-12-21, `examples/java/spring-boot-webmvc`, raw / gzip -9; first request of an
   instance, compile cache warm, load 3-16): default 26,844,447 / 5,319,804, 12.6-13.0 s; size

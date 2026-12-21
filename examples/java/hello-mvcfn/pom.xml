@@ -90,12 +90,19 @@
 				<artifactId>rontolisp-maven-plugin</artifactId>
 				<version>${rontolisp.version}</version>
 				<executions>
+					<!--
+						The component, for `wasmtime serve`: one thread, the start-up run where
+						it is compiled. The PORT it reads there is unset: the address
+						`wasmtime serve` is given picks the port.
+					-->
 					<execution>
 						<goals>
 							<goal>wasm</goal>
 						</goals>
 						<configuration>
 							<component>true</component>
+							<optimize>closed</optimize>
+							<startupImage>true</startupImage>
 						</configuration>
 					</execution>
 				</executions>

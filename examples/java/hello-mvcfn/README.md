@@ -17,6 +17,13 @@ wasmtime serve --addr 127.0.0.1:8080 target/hello-mvcfn.wasm
 curl http://localhost:8080/
 ```
 
+The component is compiled
+[`closed`](../../../doc/en/compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed),
+with its start-up run where it is compiled
+([`startupImage`](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
+an instance takes one request at a time, which costs a handler that waits for nothing no
+time, and the start-up's `PORT` is the build's, none: `wasmtime serve --addr` picks the port.
+
 The same file, unchanged, is a Cloudflare Worker:
 [`cloudflare-workers/hello-mvcfn-one-source`](../../cloudflare-workers/hello-mvcfn-one-source).
 
@@ -32,11 +39,14 @@ of which the lite build uses nothing: none of the classes and resources it names
 ([On Spring Framework itself](../../../doc/en/java/webmvc-fn.md#on-spring-framework-itself)):
 
 ```bash
-mvn -Pspring package      # target/hello-mvcfn.wasm on spring-webmvc, some 10 MB, and target/worker/
+mvn -Pspring package      # target/hello-mvcfn.wasm on spring-webmvc, 0.94 MB, and target/worker/
 mvn -Pspring exec:exec    # the same source on spring-webmvc, on the JDK
 curl http://localhost:8080/
 ```
 
-`Hello World!` comes back from both. The profile writes the Worker of
+`Hello World!` comes back from both. The component on `spring-webmvc` is 0.94 MB (gzip -9
+0.50 MB) against 9.7 MB (2.1 MB) at the default level, and `wasmtime serve` compiles it in 4 s
+of CPU time instead of 120 before it listens; on `webmvc-fn-lite`, 0.27 MB (0.12 MB) against
+0.67 MB (0.18 MB). The profile writes the Worker of
 [`cloudflare-workers/hello-mvcfn-spring`](../../cloudflare-workers/hello-mvcfn-spring) too, in
 `target/worker/`, from a second execution of the `wasm` goal.
