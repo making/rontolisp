@@ -915,29 +915,48 @@ budget's unit.
   names is no kept code's", above). An entry opened reaches `main` or `createBean`, so its count moves by tens
   with which values pass a limit: only the count with none opened, and an entry's equal to
   it, say anything.
-- **What keeps the AOP proxy factories reached where no bean is proxied** (2026-12-17,
-  `spring-boot-webmvc`'s Worker by `mvn package`, 7,178,073 / 2,444,251 B, 46,434 functions
-  reached). `Class.isSynthetic()` and `isSealed()` taken out (a measurement build: calls of
-  them the `NoSuchMethodError` stub): 7,162,282 / 2,440,621, 97 functions fewer -- the CGLIB
-  branch of `DefaultAopProxyFactory.createAopProxy` (`ObjenesisCglibAopProxy`, `CglibAopProxy`'s
-  callbacks, `SpringObjenesis` and its instantiators, `PlatformDescription`). Two callers reach
-  `ProxyFactory.getProxy(ClassLoader)`, and held by hand (`.fold.held`) only both free it:
-  `AbstractAutoProxyCreator.createProxy` and `ContextAnnotationAutowireCandidateResolver.
-  buildLazyResolutionProxy(..,boolean)` 7,162,143 / 2,438,973 (219 fewer), the first alone
-  -1,151 B (25), the second alone -590 B (12). Neither is a decision the walk can make:
-  - `findEligibleAdvisors` is walked for any instance of the three creator classes (the
-    reflective constructor of any class makes them), and `findAdvisorBeans` of the heap's
-    helper, whose `cachedAdvisorBeanNames` is the start-up's empty array, answers any
-    `ArrayList` (whose `isEmpty()` is `{nil, t}`): `length` of a heap array is any number,
-    so the loop adding each advisor is walked.
-  - `isLazy` is walked for nil and descriptors of seven classes, most handed out, and
-    answers `{nil, t}`; a `Lazy` can be made (`@Lazy` on `WebMvcConfigurationSupport.
-    mvcPreFlightRequestHandler` and on Boot's task executor bean, and `Lazy`'s annotation
-    proxy class).
-  With the six entries of the table above held: 6,642,801 / 2,263,407, 39,643 reached, both
-  callers still reached (`createBean` from `DispatcherServlet.createDefaultStrategy`, the same
-  two answers); with both callers held too: 6,623,410 / 2,256,294 (-19,391 / -7,113, 220
-  functions).
+- **What keeps the AOP proxy factories reached where no bean is proxied**: the CGLIB branch of
+  `DefaultAopProxyFactory.createAopProxy` (`ObjenesisCglibAopProxy`, `CglibAopProxy`'s callbacks,
+  `SpringObjenesis` and its instantiators, `PlatformDescription`; 97 functions past
+  `Class.isSynthetic()` on 2026-12-17), through `ProxyFactory.getProxy(ClassLoader)` from two
+  callers, `AbstractAutoProxyCreator.createProxy` and `ContextAnnotationAutowireCandidateResolver.
+  buildLazyResolutionProxy(..,boolean)`. Measured 2026-12-21 on cea1199e1 (`spring-boot-webmvc`'s
+  Worker by the CLI as the pom's `worker` execution, `SOURCE_DATE_EPOCH` set; raw / gzip -9; held
+  with `.fold.held.dead`):
+
+  | held | module | reached of 54,914 |
+  | --- | --- | --- |
+  | none | 5,012,012 / 2,458,085 | 46,422 |
+  | both callers | 4,990,710 / 2,449,373 (-21,302 / -8,712: -0.43% / -0.35%) | |
+  | `createProxy` | 5,009,220 / 2,456,860 (-2,792 / -1,225) | |
+  | `buildLazyResolutionProxy` | 5,010,279 / 2,457,249 (-1,733 / -836) | |
+  | the six entries of the table above | 4,375,978 / 2,177,536 | 39,206 |
+  | the six and both callers | 4,352,753 / 2,168,372 (-23,225 / -9,164) | 38,971 |
+
+  **Neither is a decision the walk can make while the closures of `%class-members%placed%rest`
+  and `refresh` are reached** (`.fold.why`, `.fold.why-handed`; the same answers with the six
+  held, where the AspectJ creators and `afterPropertiesSet`'s call are gone):
+  - `wrapIfNecessary` .. `findCandidateAdvisors` are walked for any instance of the creator
+    classes, never for the heap's creator alone. `InfrastructureAdvisorAutoProxyCreator.new()`
+    is called by the AOT definition's instance supplier, a closure of
+    `%class-members%placed%rest` and `%class-constructor%placed%make` (the two AspectJ creators,
+    none in the heap, by the last alone), and `refresh` -- reached from `main` (a closure of
+    `%class-members%placed%rest`), from `FrameworkServlet.configureAndRefreshWebApplicationContext`
+    and from `AbstractRefreshableConfigApplicationContext.afterPropertiesSet` -- registers the
+    new ones as post-processors.
+  - `findAdvisorBeans` answers `any ArrayList` for the heap's helper too: its
+    `cachedAdvisorBeanNames` is the start-up's empty array, but a closure of
+    `%class-members%placed%rest` writes the helper into an instance handed out, which hands it
+    out, so it holds the array a walk of the handed-out helpers writes there.
+  - `isLazy` is walked for any, handed-out and new descriptors and answers `{nil, t}`. Nil would
+    take `AnnotationUtils.findAnnotation(annotationType, Lazy.class)` decided through
+    `MergedAnnotations`, whose walk three of the six are; a `Lazy` exists (`@Lazy` on
+    `WebMvcConfigurationSupport.mvcPreFlightRequestHandler` and on Boot's task executor bean).
+  So a new list kept apart and the annotation tables' kinds decide nothing here (a heap
+  vector's length is answered already, `heapLengths`; the helper's field holds more) until the
+  closures of `%class-members%placed%rest`, creation and the servlet's `refresh` are shut ("The
+  four gates of the rest-controller Worker"), and are worth the callers' -0.43% at most. Not
+  pursued.
 - **Why every iteration of a `LinkedHashMap` answered handed out** (2026-12-15; stopped
   2026-12-17). `%hash`, `%equals` and `%string` are walked for more receivers than one
   function keeps apart (124, 123 and 162 of 64), so `LinkedHashMap$Order` is walked for its

@@ -127,9 +127,8 @@ class WasmCalleeParamsTest {
 		assertThat(merged.members()).isEmpty();
 		assertThat(merged.module()).isSameAs(module);
 
-		// Short bodies the outliner cannot share, counted to save some tens of bytes: a
-		// group of three is merged, a pair (whose bytes the outliner's later rounds take
-		// back) is not.
+		// Short bodies the outliner cannot share: a group of three, counted to save some
+		// tens of bytes, is merged; a pair, counted at less than nothing, is not.
 		byte[] three = module(new int[] { 0, 0, 0, 0, 0, 0, 1 },
 				List.of(shortAddOne(3), shortAddOne(4), shortAddOne(5), add(10), add(20), add(30), sumThreeCalls()),
 				Map.of("f0", 0, "run", 6));
