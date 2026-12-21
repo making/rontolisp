@@ -10795,6 +10795,24 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   `start()` is, as there. A program's own thread waiting with a deadline above a sleeping one is
   too, so an asynchronous servlet whose task sleeps is: servlet-httpserver's `Timeouts` is such a
   thread and cannot rest.
+- **Tried, not adopted: the deadline thread resting** (2026-12-21, o68). `Timeouts` over a
+  `Timer` (a `Timetable` thread, made by the first arm and ended with the heap; the wake task
+  cancelled by reference, re-armed only when the soonest moved) keeps what `Timeouts` says: no
+  thread while no cycle waits, a cycle armed and disarmed by its place. It answers `/later/held`
+  and `/later/start` with a `Thread.sleep(20)` task on `component-closed` (the deviation gone) and
+  a 30 s timeout at its time. Raw / gzip -9 (base -> candidate): `servlet` component-closed
+  464,976 / 201,032 -> 470,469 / 203,392 (+5,493 / +2,360); its default-level component
+  1,096,878 / 280,438 -> 1,092,025 / 280,768 (-4,853 / +330); hello-servlet, hello-session,
+  uploads Workers identical; hello-mvcfn-spring 924,619 / 500,313 -> 924,925 / 500,613
+  (+306 / +300); mvcfn-spring 1,841,426 / 912,696 -> 1,845,916 / 914,997 (+4,490 / +2,301);
+  rest-controller 2,130,332 / 1,054,158 -> 2,136,642 / 1,056,620 (+6,310 / +2,462);
+  spring-boot-webmvc 5,013,049 / 2,451,063 -> 5,018,796 / 2,453,239 (+5,747 / +2,176). Not
+  adopted: the Workers' raw may not grow. A Worker whose servlet code reaches `Timeouts` (Spring's
+  `DispatcherServlet` does) lowers `Timer` and `Timetable` (the resting pool); one that does not
+  still names `Timer`'s statics in its class table (hello-mvcfn-spring +306). A named
+  `TimerTask` inner class and typed fields cost +474 / +331 on hello-mvcfn-spring;
+  `ScheduledThreadPoolExecutor` +2,845 / +2,273 and `CompletableFuture.delayedExecutor`
+  +3,011 / +2,309 (its delayer also lives for ever).
 - **A chunk goes out as it is written** (a request's threads run in its own task's pump).
 - **Measured** (2026-12-21, `examples/java/spring-boot-webmvc`, raw / gzip -9; first request of an
   instance, compile cache warm, load 3-16): default 26,844,447 / 5,319,804, 12.6-13.0 s; size
