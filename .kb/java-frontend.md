@@ -8597,20 +8597,21 @@ documentation and JDK 25's answers to probes.
   socket connects or listens ("java.net's names and addresses of sixteen octets"); one
   `createUnresolved` made is refused there, as a JDK's is.
 - **A thread's wait for a socket keeps its time limit** (a "general" suspension of
-  `JavaResumable`). A component awaits the host's future in a frame of its own. On `--native`
-  the runner blocks the module on every call, so the thread parks until the runner says its
-  socket has something (`%java-socket-ready`); where no thread can go on, the scheduler waits
-  in the runner (`poll(2)` after the writes are sent: [tcp-sockets.md](tcp-sockets.md),
-  "--native: the runner's sockets") until the soonest time a thread waits for. **A connect
-  waits among the threads too**: begun with no wait, polled for writability, then ended.
-  Beside a server of `com.sun.net.httpserver` it is ONE wait for a socket or the next request
-  (the runner's server rings a bell polled beside the sockets, a socket first): two waits
-  taking turns cost a served handler 10 ms each reply of its database
-  ([jdbc-postgresql.md](jdbc-postgresql.md), "In a served program", whose measurement pins
-  the scheduler's half); swapping their order was rejected unmeasured: it moves the same wait
-  onto a request that arrives meanwhile. No timed spec case: a wall-clock bound (40 round trips
-  under 5 ms each) failed at load 64 and 15, measuring the box's load. Preview 1 has no
-  socket: its first tcp call is `SocketException: a socket needs the host's network ..`.
+  `JavaResumable`). A component awaits the host's future in a frame of its own; on one thread
+  of a component the thread waits for it on its own stack ("One thread of a component"). On
+  `--native` the runner blocks the module on every call, so the thread parks until the runner
+  says its socket has something (`%java-socket-ready`); where no thread can go on, the
+  scheduler waits in the runner (`poll(2)` after the writes are sent:
+  [tcp-sockets.md](tcp-sockets.md), "--native: the runner's sockets") until the soonest time a
+  thread waits for. **A connect waits among the threads too**: begun with no wait, polled for
+  writability, then ended. Beside a server of `com.sun.net.httpserver` it is ONE wait for a
+  socket or the next request (the runner's server rings a bell polled beside the sockets, a
+  socket first): two waits taking turns cost a served handler 10 ms each reply of its database
+  ([jdbc-postgresql.md](jdbc-postgresql.md), "In a served program", whose measurement pins the
+  scheduler's half); swapping their order was rejected unmeasured: it moves the same wait onto
+  a request that arrives meanwhile. No timed spec case: a wall-clock bound (40 round trips
+  under 5 ms each) failed at load 64 and 15, measuring the box's load. Preview 1 has no socket:
+  its first tcp call is `SocketException: a socket needs the host's network ..`.
 - **Sizes** (class / Preview 1 / component / `--native`, bytes): threads and no socket cost 13
   B of Preview 1 (`%java-thread-due`'s polling test), a component nothing. **A string
   conversion of an object of a class the lowering cannot tell keeps every reachable class's
@@ -10785,10 +10786,36 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   a sleep begun in time runs to its end. Why: `while (!flag) Thread.sleep(50)` for a flag another
   request sets would hold the instance for ever, and the container's 30 s asynchronous timeout
   would hold it thirty seconds before every answer.
-- **A program that reaches a socket's connect, accept or read keeps the scheduler**
-  (`JavaLibrary.waitsForItsHost`, asked of the forms read and inlined, whose lowering names them
-  only where a call reaches them: `CompileFrontend.readForAComponent` reads again, with a note).
-  `wasi:keyvalue` and `wasi:blobstore` calls block at every level, and do here.
+- **A socket's connect, accept and read's first byte are steps waited for as a reply's are**
+  (2026-12-21; `%java-socket-waited` over `%java-reply-in`, the futures sockets.lisp answers, one
+  record a wait): no program is read again at `size`. A limit of the socket's own -- a connect's,
+  `SO_TIMEOUT`, an accept's -- ends its step, which sockets.lisp races against the host's timer,
+  so a wait above sees a step below that came, never a deadline below. What else a socket asks
+  of its host -- a write's flush, a close, a listen, a name's lookup -- blocks as at every level,
+  in `%java-wait-set` (`JavaIntrinsics.hosted` wraps the native's call, its operands evaluated
+  before). A lookup is wrapped only where the program makes a socket (`SOCKETS_MADE`, a question
+  of the lowering): without one a served component's resolver asks no host
+  (`SocketsLibrary`'s `UNSERVED_NAMES`) and any other component is called by no host, and the
+  swap ends a start-up's compile-time run -- wrapped always, java-http-server-spec `server`,
+  whose `main` looks names up, lost its image (294,365 -> 313,114 B). **Trap**:
+  `%java-in-wait-set` is never nested -- the variable takes the set's handle where the swap ends,
+  so an inner swap would start from 0 and make a second set nobody waits on. `wasi:keyvalue` and
+  `wasi:blobstore` calls block at every level, and do here.
+- **What of sockets one thread refuses, and what it runs** (measured 2026-12-21, wasmtime
+  51.0.0): two threads of the program that wait for each other through a socket are refused. A
+  server thread accepting above the sleep of `main`, whose connect it waits for: `%java-held-up`
+  at the sleep's end (java-socket-spec `threads`' second case, 20 ms). A reader started ahead of
+  the writer it reads for (`peers`' `/threads`, the writer below in a `yield`): held while the
+  writer could go on, a 500 at the patience (30.02 s), the next request answered at once by a new
+  instance; a handler asking its own server through a socket ends the same way. What runs: a
+  connection made, written to and read by one thread (a JDBC connection's shape), and a client
+  thread started ahead of the accept of the thread that started it, which runs to its end above
+  that accept, its own connect a wait above it, both steps waited for in one block.
+- **A waitable outlives the task that made it in `%java-wait-set`** (probe, wasmtime 51.0.0: a 3 s
+  timer made under one request and waited for under the next, 0.3 s later, fired 2.67 s into that
+  wait): the set is the instance's, so `%java-reply-timer` is kept across requests. What the set
+  holds is delivered only while a thread waits there: a losing deadline timer, and the socket of
+  a connect its limit ended (`%sock-drop-after`), stay until the next wait.
 - **A reply of `java.net.http` is waited for on the stack** (2026-12-21, o69; `%java-reply-in`,
   each step: the head, a chunk): the threads started run above it first, a thread resting whose
   time comes goes on there; else the thread blocks on `%java-wait-set` until the first of its
@@ -10811,8 +10838,8 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   programs accept already.
 - **What a request starts joins `%java-wait-set`**: the lowering wraps fetch in
   `%java-in-wait-set` (`JavaEmitter.Context.repliesOnTheStack`, one thread of a component only),
-  and the body's reads are made in it; a wait on the task's set would take the doorbell's event
-  (the trap above).
+  and the body's reads are made in it, as a socket's steps are; a wait on the task's set would
+  take the doorbell's event (the trap above).
 - **Measured** (2026-12-21, wasmtime 51.0.0): `sendAsync(..).get(700 ms)` beside a 1.5 s origin:
   JDK and `size` `TimeoutException` at 0.7 s, closed refused at 0.7 s (`held-up`); a handler
   asking its own server: 500 after 30.0 s (patience), the next request answered at once by a new
@@ -10823,6 +10850,24 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   5,193,552 / 2,508,226, 0.36-0.37 / 0.35 s; later requests 13-17 ms either. Byte-identical:
   the components and Workers of hello-servlet, hello-mvcfn-spring, rest-controller and the Boot
   example, mvcfn-spring's Worker, mvcfn's component.
+- **Measured, sockets** (2026-12-21, wasmtime 51.0.0, PostgreSQL 17; `--component
+  --optimize=closed`, raw / gzip -9, read again at `size` -> one thread): `examples/java/shiori`
+  (a servlet application over JDBC) 1,099,754 / 493,243 -> 1,040,031 / 478,553, ten requests
+  under `wasmtime serve` the same answers either, three bursts of sixteen at once all answered;
+  `peers` 277,654 / 113,788 -> 262,155 / 109,011; java-socket-spec `threads` 235,033 / 95,952 ->
+  211,454 / 90,046. A program that starts no thread and serves nothing grows by the bounded
+  wait it cannot need: `examples/java/jdbc`'s `Notes` 371,114 / 171,210 -> 374,757 / 172,603
+  (its expected output either, the host by its name too), java-socket-spec `sockets` 265,504 /
+  107,571 -> 270,518 / 109,714, `options` 195,446 / 83,832 -> 200,492 / 86,095
+  (`%java-reply-block` 445 B, `%java-socket-waited` 393, `%java-reply-hold` 254, the read's
+  future over `%sock-read-byte-f`, three refusals' words). Byte-identical: the components and
+  Workers of the five examples above and of `spring-proxies`, the 59 closed components of the
+  corpora that make no socket (java-spec's 51 command programs, the HTTP corpora), and every
+  other target of all 65 (the default component, Preview 1 at both levels, the class).
+  **Not made**: the plain waits for a program that starts no thread and serves nothing
+  (`sockets` 266,418 with them) -- the lowering would ask whether the program is `scheduled`
+  and pick between two names for each wait: 4.2 KB of a command program against a second
+  variant of every wait.
 - **Spring's `RestClient` over `JdkClientHttpRequestFactory`** (spring-web 7.1.0's sources):
   `sendAsync(request, ofInputStream())` then an untimed `get()`; a read timeout is
   `new CompletableFuture<Void>().completeOnTimeout(null, ms).thenRun(cancel)`, a delayer resting
@@ -10942,10 +10987,14 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   names), `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the fetch in
   `%java-in-wait-set`), `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg (`servlet`:
   `servlets-that-sleep-at-once`, the request another was to complete; `server`'s `/held` the same;
-  `async-handlers`; `peers` through the read again), `#javaHttpClient`'s `component-closed` leg
-  (`async`, `waiting`, `client`, `subset`; `own` skipped as on the component),
-  `StartupImageTest`. The 51 command programs of java-spec, the HTTP and socket corpora that
-  compile: Preview 1's `closed` answer, refusals included.
+  `async-handlers`; `peers`, whose `/threads` is the 500 at the patience), `#javaHttpClient`'s
+  `component-closed` leg (`async`, `waiting`, `client`, `subset`; `own` skipped as on the
+  component), `#javaSockets`' `component-closed` leg (`sockets`, `options`; `threads`: its first
+  case, a client thread read by the thread that started it, then the refusal's words and the
+  status 1), `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (a socket's
+  write in `%java-in-wait-set`), `#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (a read
+  defined once a target), `StartupImageTest`. The 51 command programs of java-spec, the HTTP and
+  socket corpora that compile: Preview 1's `closed` answer, refusals included.
 
 ## The lowering table
 

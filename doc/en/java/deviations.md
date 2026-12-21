@@ -1263,9 +1263,9 @@ connection, and the host starts another. So is one that waits for another thread
 limit past thirty seconds from where the request began to run, or that waits again after
 them. An exchange answered later, after its handler returned -- by a task of a pool, at a
 task's time, by another request -- holds nothing meanwhile. A reply of
-`java.net.http.HttpClient` is waited for holding the instance, and one a request to the
-same instance would give ends it after thirty seconds. A program that reaches a socket is
-compiled with its threads' turns, as at `size`
+`java.net.http.HttpClient` and a socket's connect, accept and read are waited for holding
+the instance, and what a request to the same instance would give ends it after thirty
+seconds
 ([No Thread Switch Inside a Function](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)).
 
 **A `--no-wasi` reactor is called for one request at a time, and no time passes within a
@@ -1396,7 +1396,12 @@ stream.
 a read wait among the threads, each until its time limit. Where no thread can go on, a
 `--native` executable waits in its host for the sockets its threads wait for and the time
 one waits for, and for the next request of a server of `com.sun.net.httpserver` in the same
-wait.
+wait. Under `--optimize=closed` a component's thread waits for its socket where it is, the
+threads it started running first: a connection to a database, made, written to and read by
+one thread, runs as under a JDK, and two threads of the program that wait for each other
+through a socket -- its own server and its client, a reader and the writer it reads for --
+end the program with a message
+([No Thread Switch Inside a Function](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)).
 
 **A read takes what has come in one read of the host's**, as a JDK's does: reading a MiB
 through an 8 KiB array takes about 40 ms in a `--native` executable and in a component and

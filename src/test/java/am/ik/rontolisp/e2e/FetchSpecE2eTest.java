@@ -434,10 +434,11 @@ class FetchSpecE2eTest {
 	}
 
 	/**
-	 * One Java program: its file, what it prints under a JDK, and the legs it must not
-	 * run on with why.
+	 * One Java program: its file, what it prints under a JDK, the legs it must not run on
+	 * with why, and the legs that end it by name, with the words they end it with.
 	 */
-	record Program(String name, String file, String source, String expected, @Nullable Map<String, String> skip) {
+	record Program(String name, String file, String source, String expected, @Nullable Map<String, String> skip,
+			@Nullable Map<String, String> refused) {
 	}
 
 	record Programs(List<Program> programs) {
@@ -1225,8 +1226,11 @@ class FetchSpecE2eTest {
 	 * The Java subset's sockets ({@code java-socket-spec.yaml}): each program is its own
 	 * server on the loopback, run under the JDK running the test -- the oracle -- and on
 	 * every target with sockets, a thread's wait for a socket one of the program's
-	 * threads on one stack. A plain Preview 1 module, which has none, ends at the
-	 * program's first socket with the refusal's words and the status 1.
+	 * threads on one stack. The component leg runs again compiled
+	 * {@code --optimize=closed}, where a socket is waited for on the stack of one thread
+	 * and a program whose threads wait for one another through a socket is refused by
+	 * name. A plain Preview 1 module, which has none, ends at the program's first socket
+	 * with the refusal's words and the status 1.
 	 */
 	@TestFactory
 	Stream<DynamicNode> javaSockets() throws Exception {
@@ -1235,6 +1239,7 @@ class FetchSpecE2eTest {
 		for (Leg leg : Leg.values()) {
 			legs.add(leg.key());
 		}
+		legs.add(COMPONENT_CLOSED);
 		String heldPort = String.valueOf(held());
 		List<DynamicNode> programs = new ArrayList<>();
 		// One program's legs run at once, the programs one after the other.
@@ -1242,7 +1247,7 @@ class FetchSpecE2eTest {
 			String source = program.source().replace(HELD_MARK, heldPort);
 			Map<String, Callable<String>> runs = new java.util.LinkedHashMap<>();
 			for (String leg : legs) {
-				String skipped = (program.skip() != null) ? program.skip().get(leg) : null;
+				String skipped = onLeg(program.skip(), leg);
 				runs.put(leg, (skipped != null) ? () -> {
 					throw new Skipped(skipped);
 				} : started(program.name() + "-" + leg, () -> runJava(leg, source, program.file(), TCP_HOST)));
@@ -1328,28 +1333,58 @@ class FetchSpecE2eTest {
 		return cases;
 	}
 
+	// A leg that ends the program by name (its `refused` words) printed a JDK's cases
+	// until then, the one it ended in as far as it went, and ended with the status 1
+	// and those words on its standard error.
 	private static DynamicContainer javaLeg(String leg, Program program, Callable<String> run) {
-		Map<String, List<String>> printed;
+		String words = (program.refused() != null) ? program.refused().get(leg) : null;
+		Map<String, List<String>> cases;
+		Exited ended = null;
 		try {
-			printed = javaCases(run.call());
+			cases = javaCases(run.call());
 		}
 		catch (Skipped skipped) {
 			return dynamicContainer(leg,
 					Stream.of(dynamicTest("(skipped)", () -> abort(Objects.requireNonNull(skipped.getMessage())))));
 		}
 		catch (Exception | StackOverflowError ex) {
-			return dynamicContainer(leg, Stream
-				.of(dynamicTest("(execution failed)", () -> fail(program.name() + " on " + leg + ": " + ex, ex))));
+			if (words == null || !(ex instanceof Exited exited)) {
+				return dynamicContainer(leg, Stream
+					.of(dynamicTest("(execution failed)", () -> fail(program.name() + " on " + leg + ": " + ex, ex))));
+			}
+			ended = exited;
+			cases = javaCases(exited.out);
 		}
+		Map<String, List<String>> printed = cases;
 		Map<String, List<String>> expected = javaCases(program.expected());
 		List<DynamicTest> tests = new ArrayList<>();
-		expected.forEach((name,
-				lines) -> tests.add(dynamicTest(name.isEmpty() ? "before-the-first-case" : name,
-						() -> assertThat(printed.get(name)).as("case '%s' of %s on %s", name, program.name(), leg)
-							.isEqualTo(lines))));
-		tests.add(dynamicTest("the-cases-it-printed",
-				() -> assertThat(printed.keySet()).as("the cases %s printed on %s", program.name(), leg)
-					.containsExactlyElementsOf(expected.keySet())));
+		if (words == null) {
+			expected
+				.forEach((name,
+						lines) -> tests.add(dynamicTest(name.isEmpty() ? "before-the-first-case" : name,
+								() -> assertThat(printed.get(name))
+									.as("case '%s' of %s on %s", name, program.name(), leg)
+									.isEqualTo(lines))));
+			tests.add(dynamicTest("the-cases-it-printed",
+					() -> assertThat(printed.keySet()).as("the cases %s printed on %s", program.name(), leg)
+						.containsExactlyElementsOf(expected.keySet())));
+			return dynamicContainer(leg, tests.stream());
+		}
+		Exited refused = ended;
+		String last = List.copyOf(printed.keySet()).getLast();
+		printed.forEach((name, lines) -> tests.add(dynamicTest(name.isEmpty() ? "before-the-first-case" : name, () -> {
+			List<String> whole = Objects.requireNonNullElse(expected.get(name), List.<String>of());
+			assertThat(lines).as("case '%s' of %s on %s", name, program.name(), leg)
+				.isEqualTo(name.equals(last) ? whole.subList(0, Math.min(whole.size(), lines.size())) : whole);
+		})));
+		tests.add(dynamicTest("(refused)", () -> {
+			assertThat(refused).as("%s on %s was to be refused, and printed %s", program.name(), leg, printed)
+				.isNotNull();
+			assertThat(Objects.requireNonNull(refused).status)
+				.as("how %s ended on %s: %s", program.name(), leg, refused)
+				.isEqualTo(1);
+			assertThat(refused.err).as("what ended %s on %s", program.name(), leg).contains(words);
+		}));
 		return dynamicContainer(leg, tests.stream());
 	}
 
@@ -2200,10 +2235,28 @@ class FetchSpecE2eTest {
 		}
 		String out = Files.readString(stdout, StandardCharsets.UTF_8);
 		if (process.exitValue() != 0) {
-			throw new IllegalStateException(command.getFirst() + " exited " + process.exitValue() + "\n--- stdout ---\n"
-					+ out + "--- stderr ---\n" + Files.readString(stderr, StandardCharsets.UTF_8));
+			throw new Exited(command.getFirst(), process.exitValue(), out,
+					Files.readString(stderr, StandardCharsets.UTF_8));
 		}
 		return out;
+	}
+
+	/** A command that ended with a status other than 0, and what it had printed. */
+	private static final class Exited extends IllegalStateException {
+
+		private final int status;
+
+		private final String out;
+
+		private final String err;
+
+		Exited(String command, int status, String out, String err) {
+			super(command + " exited " + status + "\n--- stdout ---\n" + out + "--- stderr ---\n" + err);
+			this.status = status;
+			this.out = out;
+			this.err = err;
+		}
+
 	}
 
 	// Starts run on a thread of its own and answers its result, rethrowing what it threw.

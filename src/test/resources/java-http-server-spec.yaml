@@ -7,8 +7,7 @@
 # same reactor compiled --optimize=closed (`closed`: one thread; a request's `reactor`
 # deviation and skip are its own unless it names `closed`; a `hostTimer` or `tcp` program
 # is not run there) and the same component (`component-closed`, which takes `component`'s
-# so; a program of a socket keeps its threads' scheduler there) -- and
-# asked the same requests in turn. @PORT@ stands for the port a leg binds (0: the program tells
+# so) -- and asked the same requests in turn. @PORT@ stands for the port a leg binds (0: the program tells
 # the one it got), @ORIGIN@ for the test's local origin and @LEG@ for the leg's name. Written here; nothing is copied or translated from a JDK or its tests
 # (.kb/java-frontend-provenance.md).
 #
@@ -2889,6 +2888,8 @@ programs:
     file: Peers.java
     endless: true
     tcp: true
+    # the page a component's host answers with for a request its instance ended under
+    unshown: ['^ *<', '^ *wasmtime$']
     source: |
       import com.sun.net.httpserver.HttpExchange;
       import com.sun.net.httpserver.HttpServer;
@@ -3114,6 +3115,11 @@ programs:
         expected: |
           200
           from the writer
+        deviates:
+          # the reader, started first, waits for the bytes the writer below it has yet to
+          # ask for: past the thirty seconds a request's threads may hold their instance
+          # for, the instance ends
+          component-closed: "500"
       - name: the-output-ended-and-the-peer-s-end-read
         request: GET /half
         expected: |

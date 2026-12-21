@@ -5858,6 +5858,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; SOCKET connected to HOST:PORT -- a name the host looks up -- within MILLIS, 0 for
 ;; as long as the host's connect waits: the socket, or the text of why not.
+#-(and rontolisp-component rontolisp-one-thread)
 (defun rontolisp::%java-socket-connect (socket host port millis)
   (handler-case (rontolisp::%java-socket-made (rontolisp::%tcp-connect-socket
                                                socket host port
@@ -5879,6 +5880,7 @@ Caused by: " (%substring line 27 (length line)))
       (%string-concat "tcp-accept: " (rontolisp::%java-socket-why nil))))
 
 ;; The next connection LISTENER takes.
+#-(and rontolisp-component rontolisp-one-thread)
 (defun rontolisp::%java-socket-accept (listener)
   (handler-case (rontolisp::%java-socket-accepted
                  (rontolisp:tcp-accept listener))
@@ -5887,6 +5889,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; At least one byte of SOCKET into BYTES from START once one has come, then what
 ;; else has come, at most WANTED in all: the count, -1 at the end, or the text of
 ;; what failed. One read of the host's (rontolisp::%tcp-read-some).
+#-(and rontolisp-component rontolisp-one-thread)
 (defun rontolisp::%java-socket-read (socket bytes start wanted)
   (handler-case (let ((at
                        (rontolisp::%tcp-read-some socket bytes start
@@ -6200,6 +6203,62 @@ Caused by: " (%substring line 27 (length line)))
                       (rontolisp::%java-socket-take socket bytes (+ start 1)
                                                     (- wanted 1))))
                  (if (stringp more) more (+ 1 more))))))))
+
+;; One thread of a component: a connect, an accept and a read's first byte are steps the
+;; thread waits for on its own stack, as it waits for a reply's
+;; (rontolisp::%java-reply-in): each started on the waitable-set the waits there wait on,
+;; the threads started running above it first, and bounded as a reply's wait is. A limit
+;; of the socket's own -- a connect's, a read's or an accept's deadline -- ends its step,
+;; which sockets.lisp races against a timer of the host's. What else a socket asks of its
+;; host the lowering asks in that set (JavaIntrinsics' hosted).
+
+;; What the step THUNK starts came to, or the text of what it signalled.
+#+(and rontolisp-component rontolisp-one-thread)
+(defun rontolisp::%java-socket-waited (thunk)
+  (let ((record (vector nil nil)))
+    (setq rontolisp::%java-replying (cons record rontolisp::%java-replying))
+    (unwind-protect (handler-case (rontolisp::%java-reply-in record
+                                   (rontolisp::%java-in-wait-set thunk))
+                      (error (condition) (princ-to-string condition)))
+      (setq rontolisp::%java-replying
+            (remove record rontolisp::%java-replying)))))
+
+#+(and rontolisp-component rontolisp-one-thread)
+(defun rontolisp::%java-socket-connect (socket host port millis)
+  (let ((made
+         (rontolisp::%java-socket-waited
+          (lambda ()
+            (rontolisp::%tcp-connect-socket-f socket host port
+                                              (if (> millis 0) millis nil))))))
+    (if (stringp made)
+        made
+        (rontolisp::%java-socket-made made "tcp-connect: cannot connect to "
+                                      host port))))
+
+#+(and rontolisp-component rontolisp-one-thread)
+(defun rontolisp::%java-socket-accept (listener)
+  (let ((made
+         (rontolisp::%java-socket-waited
+          (lambda () (rontolisp::%tcp-accept-f listener)))))
+    (if (stringp made) made (rontolisp::%java-socket-accepted made))))
+
+;; The first byte is the chunk's at hand, or the step waited for; what else has come
+;; is taken with no wait.
+#+(and rontolisp-component rontolisp-one-thread)
+(defun rontolisp::%java-socket-read (socket bytes start wanted)
+  (let ((first
+         (rontolisp::%java-socket-waited
+          (lambda () (rontolisp::%read-byte-eof-future socket nil -1)))))
+    (cond ((stringp first) first)
+          ((< first 0) -1)
+          (t
+           (setf (aref bytes start) first)
+           (let ((more
+                  (rontolisp::%java-in-wait-set
+                   (lambda ()
+                     (rontolisp::%java-socket-take socket bytes (+ start 1)
+                                                   (- wanted 1))))))
+             (if (stringp more) more (+ 1 more)))))))
 
 ;; --- com.sun.net.httpserver ---------------------------------------------------------
 

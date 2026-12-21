@@ -601,8 +601,7 @@ final class CompileFrontend {
 	 */
 	static Result run(Request request) {
 		Options options = request.options();
-		boolean oneThread = runsOneThread(options);
-		Read read = oneThread && options.component() ? readForAComponent(request) : read(request, oneThread);
+		Read read = read(request, runsOneThread(options));
 		Result result = expand(read.loaded(), options);
 		if (read.lowered()) {
 			result = result.ofLoweredSource();
@@ -632,37 +631,6 @@ final class CompileFrontend {
 	private static boolean runsOneThread(Options options) {
 		return options.oneThread() && options.wasm() && !options.noGc() && !(options.component() && options.noWasi())
 				&& !options.runnerHosted() && !options.hostTimer() && !hostSockets(options) && !options.reentrant();
-	}
-
-	/**
-	 * The program read for a component of one thread, or for one whose threads take turns
-	 * where the program waits for an answer of its host's that nothing bounds: a
-	 * socket's. Such a wait would hold the stack, and with it the instance, which then
-	 * takes no request -- the one the answer waits for among them, a program asking
-	 * itself: neither would go on. A reply's wait is bounded there and refused by name
-	 * past its bound. Told after the read, whose lowered forms name such a wait only
-	 * where the program reaches it ({@link JavaLibrary#waitsForItsHost}).
-	 */
-	private static Read readForAComponent(Request request) {
-		List<CompileWarnings.FullWarningList> lists = new ArrayList<>();
-		CompileWarnings.Held lines = CompileWarnings.hold();
-		Read read;
-		try (lines; CompileWarnings.CollectingFullWarnings full = CompileWarnings.fullWarnings(lists::add)) {
-			read = read(request, true);
-		}
-		catch (RuntimeException | StackOverflowError ex) {
-			lines.release();
-			throw ex;
-		}
-		String waited = JavaLibrary.waitsForItsHost(read.loaded().forms());
-		if (waited == null) {
-			lines.release();
-			lists.forEach(list -> CompileWarnings.fullWarnings(list.text(), list.omittedStatements()));
-			return read;
-		}
-		CompileWarnings.note("--optimize=closed: the program reaches " + waited
-				+ ", whose waits a component's host ends: its threads take turns, as at --optimize=size");
-		return read(request, false);
 	}
 
 	private static Read read(Request request, boolean oneThread) {

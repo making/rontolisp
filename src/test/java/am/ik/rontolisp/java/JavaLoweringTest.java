@@ -1372,6 +1372,40 @@ class JavaLoweringTest {
 							+ "(LAMBDA NIL (RONTOLISP:FETCH |url| (LIST :METHOD |method| "))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-HTTP-REPLY |exchange|)"))
 			.noneMatch(form -> form.contains("%JAVA-SUSPENDING"));
+		// and so does what a socket asks of its host beside its waits -- a connect, an
+		// accept and a read, which the run time waits for there itself --, a name's
+		// lookup among it: a program that makes no socket has a resolver that asks no
+		// host, and its lookup is the plain call
+		String socket = """
+				import java.net.InetAddress;
+				import java.net.Socket;
+				class L9 {
+				    public static void main(String[] args) throws Exception {
+				        System.out.println(InetAddress.getByName(args[0]));
+				        %s
+				    }
+				}
+				""";
+		String connected = "try (Socket socket = new Socket(\"localhost\", 1)) { "
+				+ "socket.getOutputStream().write(socket.getInputStream().read()); }";
+		java.util.function.Function<String, List<String>> onOneThread = source -> Java
+			.read(source, "L9.java", JavaFiles.NONE, null, false,
+					new am.ik.rontolisp.eval.JavaHostBoundary(null, true, true, false, false, true, null))
+			.stream()
+			.map(LispVal::print)
+			.toList();
+		assertThat(onOneThread.apply(socket.formatted(connected)))
+			.anyMatch(
+					form -> form.contains("(RONTOLISP::%JAVA-IN-WAIT-SET (LAMBDA NIL (RONTOLISP::%JAVA-SOCKET-WRITE "))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-IN-WAIT-SET (LAMBDA NIL (RONTOLISP::%JAVA-NAME-LOOKUP "))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-SOCKET-READ ")
+					&& !form.contains("(LAMBDA NIL (RONTOLISP::%JAVA-SOCKET-READ "));
+		assertThat(onOneThread.apply(socket.formatted("")))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-NAME-LOOKUP "))
+			.noneMatch(form -> form.contains("%JAVA-IN-WAIT-SET"));
+		assertThat(lower(socket.formatted(connected), "L9.java"))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-SOCKET-WRITE "))
+			.noneMatch(form -> form.contains("%JAVA-IN-WAIT-SET"));
 		String async = "System.out.println(client.sendAsync(request, HttpResponse.BodyHandlers.ofString()).join().body());";
 		assertThat(Java.read(client.formatted("", async), "L8.java", JavaFiles.NONE, null, true)
 			.stream()
@@ -2627,6 +2661,24 @@ class JavaLoweringTest {
 			.contains("RONTOLISP::%JAVA-THREAD-RUN-ABOVE", "RONTOLISP::%JAVA-THREAD-PUMP",
 					"RONTOLISP::%JAVA-THREAD-TIMED")
 			.doesNotContain("RONTOLISP::%JAVA-THREAD-NAP");
+		// a socket's read is defined once for every target, and is a step waited for on
+		// the stack on one thread of a component alone
+		for (am.ik.rontolisp.reader.Features target : List.of(am.ik.rontolisp.reader.Features.JVM,
+				am.ik.rontolisp.reader.Features.WASM,
+				am.ik.rontolisp.reader.Features.WASM.with(List.of(am.ik.rontolisp.reader.Features.COMPONENT)),
+				am.ik.rontolisp.reader.Features.WASM.with(List.of(am.ik.rontolisp.reader.Features.ONE_THREAD)),
+				am.ik.rontolisp.reader.Features.WASM.with(List.of(am.ik.rontolisp.reader.Features.COMPONENT,
+						am.ik.rontolisp.reader.Features.ONE_THREAD)))) {
+			boolean onTheStack = target.contains(am.ik.rontolisp.reader.Features.COMPONENT)
+					&& target.contains(am.ik.rontolisp.reader.Features.ONE_THREAD);
+			assertThat(JavaLibrary.forms(target)
+				.stream()
+				.map(LispVal::print)
+				.filter(form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-SOCKET-READ ")))
+				.as("the read of a socket on %s", target.names())
+				.singleElement()
+				.matches(form -> form.contains("%JAVA-SOCKET-WAITED") == onTheStack);
+		}
 		// a program that starts no thread and neither waits nor asks cannot tell a
 		// monitor
 		// held from one that is not: synchronized leaves the exception a null has, the

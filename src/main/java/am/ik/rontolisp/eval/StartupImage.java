@@ -1239,8 +1239,9 @@ public final class StartupImage {
 				this.global.defineFunction(name, new LispFunction(name, args -> args.get(0)));
 			}
 			if (component) {
-				// a wait on the stack: no time passes where the program is compiled
-				stop(LispNames.WAIT_SET_SWAP_INTERNAL, "which waits for a time");
+				// a wait on the stack, for a time or for what the host brings: no time
+				// passes and no host answers where the program is compiled
+				stop(LispNames.WAIT_SET_SWAP_INTERNAL, "which waits for its host");
 			}
 			if (level == Level.AUTO) {
 				// Strict: the environment, the arguments, the files and the zone are the
