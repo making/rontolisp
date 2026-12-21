@@ -69,6 +69,10 @@ class WasmCalleeParamsTest {
 		validate(shaken);
 		assertThat(functionTypes(shaken)).hasSize(6);
 		assertThat(elementFunctions(shaken)).containsExactly(1, 2, 3);
+		// A fold maps several functions to one survivor: the segment declares it once.
+		assertThat(WasmSections.scanDeclarativeElementSection(
+				WasmSections.rebuildDeclarativeElementSection(new int[] { 5, 3, 4 }, new int[] { 0, 1, 2, 3, 3, 4 })))
+			.containsExactly(3, 4);
 		@Nullable String answer = invoke(module, "run");
 		if (answer != null) {
 			assertThat(invoke(shaken, "run")).isEqualTo(answer).isEqualTo("561");
@@ -111,7 +115,7 @@ class WasmCalleeParamsTest {
 	}
 
 	@Test
-	void bodiesTheOutlinerWouldShareStayApart() throws Exception {
+	void aGroupIsMergedWhereItSavesMoreThanTheOutlinerAndItsFloor() throws Exception {
 		// The same three members without the local writes: the outliner shares most of
 		// their bodies, so the merge would win only bytes the strainer would recover.
 		byte[] module = module(
@@ -122,6 +126,39 @@ class WasmCalleeParamsTest {
 		WasmCalleeParams.Merged merged = WasmCalleeParams.merge(module, f -> false);
 		assertThat(merged.members()).isEmpty();
 		assertThat(merged.module()).isSameAs(module);
+
+		// Short bodies the outliner cannot share, counted to save some tens of bytes: a
+		// group of three is merged, a pair (whose bytes the outliner's later rounds take
+		// back) is not.
+		byte[] three = module(new int[] { 0, 0, 0, 0, 0, 0, 1 },
+				List.of(shortAddOne(3), shortAddOne(4), shortAddOne(5), add(10), add(20), add(30), sumThreeCalls()),
+				Map.of("f0", 0, "run", 6));
+		assertThat(WasmCalleeParams.merge(three, f -> false).members()).isDeepEqualTo(new int[][] { { 0, 1, 2 } });
+		// Callees the fold makes one function are one callee: the members are one
+		// function to the fold, nothing to merge.
+		byte[] sameCallees = module(new int[] { 0, 0, 0, 0, 0, 0, 1 },
+				List.of(shortAddOne(3), shortAddOne(4), shortAddOne(5), add(10), add(10), add(10), sumThreeCalls()),
+				Map.of("f0", 0, "run", 6));
+		assertThat(WasmCalleeParams.merge(sameCallees, f -> false).members()).isEmpty();
+		byte[] pair = module(new int[] { 0, 0, 0, 0, 1 },
+				List.of(shortAddOne(2), shortAddOne(3), add(10), add(20), sumCalls()), Map.of("f0", 0, "run", 4));
+		assertThat(WasmCalleeParams.merge(pair, f -> false).members()).isEmpty();
+	}
+
+	// f(x) = (callee(x) + 1) * 3, each step written to a local.
+	private static byte[] shortAddOne(int callee) {
+		return body(1, w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.CALL, callee);
+			op(w, Instruction.SET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 1);
+			constant(w, 1);
+			w.write(Instruction.I32_ADD);
+			op(w, Instruction.SET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 1);
+			constant(w, 3);
+			w.write(Instruction.I32_MUL);
+		});
 	}
 
 	// f(x) = ((callee(x) + 1) * 3 + 7) * 2 + 5. Each step's answer is written to a

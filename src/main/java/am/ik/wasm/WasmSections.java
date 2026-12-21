@@ -2,6 +2,7 @@ package am.ik.wasm;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -604,20 +605,9 @@ public final class WasmSections {
 	// The declarative segment with every function remapped; an entry whose remap is
 	// negative is dropped, and a segment left with none is the empty payload.
 	static byte[] rebuildDeclarativeElementSection(int[] funcs, int[] funcRemap) {
-		int kept = 0;
-		for (int f : funcs) {
-			if (funcRemap[f] >= 0) {
-				kept++;
-			}
-		}
-		int[] remapped = new int[kept];
-		int n = 0;
-		for (int f : funcs) {
-			if (funcRemap[f] >= 0) {
-				remapped[n++] = funcRemap[f];
-			}
-		}
-		return declarativeElementPayload(remapped);
+		// A fold maps several functions to one survivor: it is declared once.
+		return declarativeElementPayload(
+				Arrays.stream(funcs).map(f -> funcRemap[f]).filter(f -> f >= 0).sorted().distinct().toArray());
 	}
 
 	// Walks one code entry (locals + body) and returns every function and type reference,
