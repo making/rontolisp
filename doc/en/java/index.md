@@ -270,7 +270,7 @@ called, the classes instantiated and the static initializers used are compiled, 
 the checks a program's own code gets. So a library works when the part the program runs
 stays within the subset and the [JDK classes](classes.md) it has. A statement the program
 reaches that names what the subset lacks -- a JDK class or method it does not have, or a
-class no root of the source path has -- is a warning at the place in the library, with
+class no root of the source path has, by its simple or its qualified name -- is a warning at the place in the library, with
 the way the program comes to it, and throws `NoClassDefFoundError` (a class),
 `NoSuchMethodError` (a method) or `NoSuchFieldError` (a field) where it runs, as a JVM links a
 class's code to what it names where that code first runs. So is a statement calling a method

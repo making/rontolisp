@@ -31050,6 +31050,14 @@ standalone:
               catch (NoClassDefFoundError error) {
                   System.out.println(error.getClass().getName() + " under");
               }
+              // a class the library names by its qualified name, where it runs
+              System.out.println(Linked.named(false));
+              try {
+                  Linked.named(true);
+              }
+              catch (NoClassDefFoundError error) {
+                  System.out.println(error.getClass().getName() + " named");
+              }
               try {
                   System.out.println(Adapter.name());
               }
@@ -31174,6 +31182,13 @@ standalone:
                     return new Under();
                 }
                 return "not under";
+            }
+
+            public static Object named(boolean asked) {
+                if (asked) {
+                    return org.marks.Gone.made();
+                }
+                return "not named";
             }
 
             static final class Under extends Kept {
@@ -31422,6 +31437,10 @@ standalone:
         package org.marks;
 
         public class Gone {
+
+            public static Gone made() {
+                return new Gone();
+            }
         }
       org/marks/Trust.java: |
         package org.marks;
@@ -31441,6 +31460,8 @@ standalone:
       {counts0=[1, 2]/[3], on0=true/true, type0=null/class app.Main, value0=tag/tag} true public abstract interface public final
       java.lang.NoClassDefFoundError
       java.lang.NoClassDefFoundError under
+      not named
+      java.lang.NoClassDefFoundError named
       java.lang.NoClassDefFoundError adapter
       java.lang.NoClassDefFoundError guard
       java.lang.NoClassDefFoundError watch

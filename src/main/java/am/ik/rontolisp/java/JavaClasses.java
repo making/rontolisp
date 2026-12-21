@@ -2850,23 +2850,31 @@ final class JavaClasses {
 	}
 
 	/**
-	 * Whether a qualified name no class has, read as a value, names a class of a JDK's
-	 * packages the library lacks: it starts with one of their packages and no name before
-	 * its last is a class ({@code java.util.ResourceBundle} in
-	 * {@code java.util.ResourceBundle.getBundle("m")}), so it is refused as the class it
-	 * names and not as an unknown variable {@code java}.
+	 * What is said of a qualified name no class has, read as a value, where no name
+	 * before its last is a class either, or {@code null}: one starting with a JDK's
+	 * package names a class of it the library lacks ({@code java.util.ResourceBundle} in
+	 * {@code java.util.ResourceBundle.getBundle("m")}); in a file of a library the
+	 * program uses, any other names a class the library was compiled against that no root
+	 * has ({@code io.smallrye.mutiny.Uni.createFrom()}), which throws where it runs, as a
+	 * JVM links the code naming it there. Either is refused as the class it names, not as
+	 * an unknown variable {@code java} or {@code io}.
 	 */
-	boolean namesPlatformClass(String name, @Nullable JavaClass context, Unit unit, int pos) {
-		if (!isPlatform(name)) {
-			return false;
+	@Nullable LispReadException unknownClass(String name, @Nullable JavaClass context, Unit unit, int pos) {
+		boolean platform = isPlatform(name);
+		if (!platform && (!unit.source().dependency() || name.indexOf('.') < 0)) {
+			return null;
 		}
 		for (int end = name.lastIndexOf('.'); end > 0; end = name.lastIndexOf('.', end - 1)) {
 			String prefix = name.substring(0, end);
 			if ((prefix.indexOf('.') < 0 ? find(prefix, context, unit, pos) : qualified(prefix)) != null) {
-				return false;
+				return null;
 			}
 		}
-		return true;
+		if (platform) {
+			return missing(unit.source(), pos, "the class " + name, name);
+		}
+		return new Missing("cannot find symbol: class " + name,
+				SourceLocation.at(unit.source().file(), pos, unit.source().text()), NO_CLASS, name);
 	}
 
 	/**
