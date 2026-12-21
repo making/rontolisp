@@ -3399,8 +3399,9 @@ class JavaLoweringTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |app.Hinted.kept()|"));
 		// a few annotation classes keep a method of their own; many inherit
 		// annotationType() from Annotations.Base, one body reading the type the
-		// instance is of, and need no dispatcher over them: the lowering starts again
-		// where it writes the 64th, in its first pass
+		// instance is of, and need no dispatcher over them: where the class objects'
+		// annotations are about to be made write 64 or more classes, the first pass
+		// goes on under the base, no pass stopped
 		String two = """
 				package app;
 				import java.lang.annotation.*;
@@ -3426,7 +3427,7 @@ class JavaLoweringTest {
 				+ " IO.println(Main.class.getAnnotations().length + Main.class.getAnnotation(A0.class).annotationType().getName()); } }");
 		JavaLowering.Lowered based = JavaLowering.lowered(JavaParser.parse(many.toString(), "app/Main.java", "Main"),
 				many.toString(), "app/Main.java", files);
-		assertThat(based.passes()).isEqualTo(3);
+		assertThat(based.passes()).isEqualTo(2);
 		List<String> annotations = based.forms().stream().map(LispVal::print).toList();
 		assertThat(annotations)
 			.noneMatch(form -> form.startsWith("(DEFUN |java.lang.annotation.Annotation.annotationType()%v|"))
@@ -3448,7 +3449,7 @@ class JavaLoweringTest {
 		entries[0] = JavaClasses.ANNOTATIONS_BASE;
 		JavaLowering.Lowered foreseen = JavaLowering.lowered(JavaParser.parse(many.toString(), "app/Main.java", "Main"),
 				many.toString(), "app/Main.java", files);
-		assertThat(foreseen.passes()).isEqualTo(based.passes() - 1);
+		assertThat(foreseen.passes()).isEqualTo(based.passes());
 		assertThat(foreseen.forms().stream().map(LispVal::print).toList()).isEqualTo(annotations);
 		assertThat(Java.read(two, "app/Main.java", files).stream().map(LispVal::print).toList()).isEqualTo(few);
 		entries[0] = 0;

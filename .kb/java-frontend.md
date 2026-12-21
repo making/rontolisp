@@ -3293,9 +3293,11 @@ and the annotations of members" above.
   the 143-arm probe +187 B). A program whose lowering writes 64 or more annotation classes
   (`JavaClasses.ANNOTATIONS_BASE`) is lowered again from the start (`JavaLowering.lowered`):
   the pass stops where it writes the 64th (`JavaClasses.rebased`; the count only grows, so
-  the decision is the one the whole lowering would make; pinned at three passes by
-  `JavaLoweringTest`'s 70-annotation program), or the first starts so where 64 are foreseen
-  ("The lowering's passes", "Many annotation classes foreseen"). Measured 2026-12-18 on the Spring Boot
+  the decision is the one the whole lowering would make; pinned at two passes by
+  `JavaLoweringTest`'s 70-annotation program), or the first starts so where 64 are foreseen,
+  or goes on under the base from its first annotation class where the class objects'
+  holders are counted to write 64 or more ("The lowering's passes", "Many annotation
+  classes foreseen"). Measured 2026-12-18 on the Spring Boot
   example's Worker, which writes its 64th in the first pass's second round: the passes'
   main-thread CPU 100.0 s with the first lowering run to its end, 63.4 s stopped (a pass of
   14.4 s, then 2), the same bytes. Each annotation class extends
@@ -4935,15 +4937,25 @@ and the report of what nothing caught (four passes before 2026-12-16) by
 - **A tree parsed is kept for the table made in the first's stead** (`JavaParser.Trees`),
   each parse of a file a tree of its own within a table: what a table knows of a tree it
   knows by identity.
-- **Many annotation classes foreseen** (`JavaClasses.foreseesAnnotations`): where the
-  metadata of the source tree and of the source path's directories has 64 reflection entries
-  or more, the first pass writes annotation classes under `Annotations.Base`, and the
-  program is lowered again without it where it wrote fewer than 64. Entries and annotation
-  classes: the Spring Boot example 433 and 1,060, spring-proxies 102 and 383;
-  rest-controller 8 and 236, spring-di 1 and 145, hello-mvcfn on Spring 5 and 59, the other
-  Java examples at most 3 and 5. Below 64 entries they tell nothing: rest-controller and
-  spring-di still lower a pass that is stopped (10.3 s of 23.5 and 8.6 s of 18.7, main-thread
-  CPU).
+- **Many annotation classes foreseen** (`JavaClasses.foreseesAnnotations`,
+  `annotationClasses`): where the metadata of the source tree and of the source path's
+  directories has 64 reflection entries or more, the first pass writes annotation classes
+  under `Annotations.Base`, and the program is lowered again without it where it wrote fewer
+  than 64. Entries and annotation classes: the Spring Boot example 433 and 1,060,
+  spring-proxies 102 and 383; rest-controller 8 and 236, spring-di 1 and 145, hello-mvcfn on
+  Spring 5 and 59, the other Java examples at most 3 and 5. Below 64 entries the pass
+  decides where the class objects' annotations are about to be made (`annotations0`
+  reached): the holders of the class objects write a class for each runtime annotation they
+  carry, a plain marker one for its type -- a lower bound, so the base is never chosen where
+  fewer than 64 are written. At 64 or more the pass goes on under the base from the first
+  annotation class, as one that foresaw them would (`classes.annotationsBase`; the rebuild
+  is under the base the count calls for). Lower bounds: rest-controller 122, spring-di 80,
+  hello-mvcfn on Spring 41. Measured 2026-12-21 (base `84a7965e9`, concurrent runs,
+  the passes' main-thread CPU): rest-controller 26.98 and 26.70 s (4 passes) -> 23.17 and
+  22.73 s (3 passes; -3.8, -4.0 s), spring-di 28.44 and 20.65 s (3 passes) -> 19.26 and
+  17.08 s (2 passes; -9.2, -3.6 s; 16.70 -> 13.39 and 32.07 -> 25.37 s at loads 86-150). What
+  is saved is the rebuild's warm preamble; the first pass's cold preamble is paid once either
+  way. The same bytes: the 33 programs of the corpus (raw, SHA-256).
 - **Measured** (2026-12-20; the Spring Boot example's Worker by the CLI, the passes'
   main-thread CPU, two runs each in turn, loads 8-22): 59.35 and 52.97 s -> 45.86 and 45.17 s
   by the forms left out, the trees kept and the walks below, -> 40.39 and 41.43 s with the

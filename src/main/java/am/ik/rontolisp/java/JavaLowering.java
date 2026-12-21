@@ -942,10 +942,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			root = "../".repeat(names.length);
 		}
+		// whether the annotation classes extend Annotations.Base
+		// (JavaClasses.ANNOTATIONS_BASE): foreseen where the metadata tells
+		// (JavaClasses.foreseesAnnotations), or else decided where the class objects'
+		// annotations are about to be made, before any annotation class is written
+		// (JavaClasses.annotationClasses)
 		boolean base = false;
-		// whether the annotation classes extend Annotations.Base before any is written
-		// (JavaClasses.foreseesAnnotations): lowered again where they are too few
-		boolean foreseen = false;
 		boolean first = true;
 		JavaParser.Trees trees = new JavaParser.Trees();
 		int totalPasses = 0;
@@ -953,8 +955,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		while (true) {
 			JavaClasses classes = new JavaClasses(JavaIntrinsics.LIBRARY, files, file, root, JavaTypes::new);
 			if (first && session == null) {
-				foreseen = classes.foreseesAnnotations();
-				base = foreseen;
+				base = classes.foreseesAnnotations();
 			}
 			first = false;
 			classes.annotationsBase = base;
@@ -995,6 +996,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			order.allLazy = session != null;
 			int passes = 0;
 			boolean rebuild = false;
+			boolean nextBase = false;
 			while (true) {
 				passes++;
 				int version = classes.version();
@@ -1018,21 +1020,18 @@ final class JavaLowering implements JavaEmitter.Context {
 					// the program has many annotation classes: lowered again, each
 					// extending Annotations.Base (one body, no dispatcher over them)
 					rebuild = true;
+					nextBase = true;
 					totalPasses += passes;
 					break;
 				}
 				if (classes.version() == version) {
-					if (foreseen && classes.annotationClassesMade < JavaClasses.ANNOTATIONS_BASE) {
-						foreseen = false;
+					// the program has many annotation classes or too few for the base:
+					// lowered again under the base the count calls for, before the
+					// resumable rewrite, whose analysis is a pass's length
+					boolean many = classes.annotationClassesMade >= JavaClasses.ANNOTATIONS_BASE;
+					if (session == null && classes.annotationsBase != many) {
 						rebuild = true;
-						totalPasses += passes;
-						break;
-					}
-					if (!base && session == null && classes.annotationClassesMade >= JavaClasses.ANNOTATIONS_BASE) {
-						// the program has many annotation classes: lowered again, each
-						// extending Annotations.Base (one body, no dispatcher over them),
-						// before the resumable rewrite, whose analysis is a pass's length
-						rebuild = true;
+						nextBase = many;
 						totalPasses += passes;
 						break;
 					}
@@ -1078,7 +1077,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 			if (rebuild) {
-				base = !base;
+				base = nextBase;
 				trees.again();
 				continue;
 			}
@@ -14131,6 +14130,29 @@ final class JavaLowering implements JavaEmitter.Context {
 		do {
 			before = made.size();
 			generated = new ArrayList<>();
+			if (session == null && !this.classes.annotationsBase && this.classes.annotationClassesMade == 0
+					&& reached.contains("annotations0")) {
+				// the class objects' annotations are made below: where their holders
+				// write ANNOTATIONS_BASE classes or more, the pass goes on under
+				// Annotations.Base from the first of them, as one that foresaw them would
+				int foreseen = 0;
+				Set<JavaClass> plain = new HashSet<>();
+				for (JavaType each : made.keySet()) {
+					if (!(each instanceof ClassType named)) {
+						continue;
+					}
+					JavaClass declaration = named.declaration();
+					if (declaration.intrinsic || declaration.declaration == null || declaration.source == null
+							|| jdkRow(declaration) != null || (declaration.source.library()
+									&& JavaJdkMembers.shipped().of(declaration.binaryName) != null)) {
+						continue;
+					}
+					foreseen += this.classes.annotationClasses(declaration, plain);
+				}
+				if (foreseen >= JavaClasses.ANNOTATIONS_BASE) {
+					this.classes.annotationsBase = true;
+				}
+			}
 			this.jdkArms.clear(this.session != null ? this.session.jdkNumbers : this.jdkNumbers,
 					this.session != null ? this.session.jdkArms : null);
 

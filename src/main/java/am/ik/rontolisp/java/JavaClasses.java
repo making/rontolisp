@@ -5195,7 +5195,9 @@ final class JavaClasses {
 	 * {@link #annotationsBase}: a program not a session's has written
 	 * {@link #ANNOTATIONS_BASE} annotation classes without it. The count only grows, so
 	 * the pass stops where it is: what it would lower after is thrown away. A program
-	 * foreseen to write as many ({@link #foreseesAnnotations}) starts so.
+	 * foreseen to write as many ({@link #foreseesAnnotations}) starts so; one the
+	 * metadata does not foresee may go on under the base from its first annotation class
+	 * where the holders of its class objects write as many ({@link #annotationClasses}).
 	 */
 	boolean rebased() {
 		return !this.annotationsBase && !this.session && this.annotationClassesMade >= ANNOTATIONS_BASE;
@@ -5208,6 +5210,8 @@ final class JavaClasses {
 	 * AOT engine writes for an application (433 of the Spring Boot example, 102 of
 	 * spring-proxies; every other Java example 8 or fewer, 2026-12-20). The jars and the
 	 * shared repository are left out: a program that never reflects does not read them.
+	 * Where they tell nothing, the pass decides before it writes its first annotation
+	 * class ({@link #annotationClasses}).
 	 */
 	boolean foreseesAnnotations() {
 		int[] entries = { 0 };
@@ -5255,6 +5259,35 @@ final class JavaClasses {
 	}
 
 	/**
+	 * Whether an annotation written is a plain marker: a source type, no element written,
+	 * all of them defaulted -- one class for its type ({@link #annotationPlain}).
+	 */
+	private boolean plainAnnotation(JavaSyntax.Annotation written, JavaClass type) {
+		return written.pos() >= 0 && written.pairs().isEmpty() && !type.intrinsic && type.source != null
+				&& !type.source.library()
+				&& elements(type).stream().allMatch(element -> hasElementDefault(type, element));
+	}
+
+	/**
+	 * How many annotation classes the holder of a class writes: one for each annotation
+	 * the class carries, a plain marker one for its type ({@code plain} holds the types
+	 * counted so far). The least the pass writes where the class object's annotations are
+	 * made ({@link #annotationHolder}).
+	 * @param declaration the class
+	 * @param plain the plain types counted so far
+	 * @return the count
+	 */
+	int annotationClasses(JavaClass declaration, Set<JavaClass> plain) {
+		int count = 0;
+		for (Carried carried : annotations(declaration)) {
+			if (!plainAnnotation(carried.written(), carried.type()) || plain.add(carried.type())) {
+				count++;
+			}
+		}
+		return count;
+	}
+
+	/**
 	 * The expression making an annotation as it is written: an instance of a class of its
 	 * own, a member of the generated class the expression stands in, whose methods answer
 	 * each element's value -- the one written, or the type's default.
@@ -5271,9 +5304,7 @@ final class JavaClasses {
 	 */
 	String annotationValue(JavaSyntax.Annotation written, JavaClass type, Unit unit, StringBuilder members,
 			boolean full) {
-		if (written.pos() >= 0 && written.pairs().isEmpty() && !type.intrinsic && type.source != null
-				&& !type.source.library()
-				&& elements(type).stream().allMatch(element -> hasElementDefault(type, element))) {
+		if (plainAnnotation(written, type)) {
 			return "new " + annotationPlain(type, full) + "()";
 		}
 		List<JavaAnnotations.Element> elements = new ArrayList<>();
