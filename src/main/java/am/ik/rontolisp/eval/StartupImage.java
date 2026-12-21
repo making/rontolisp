@@ -172,9 +172,8 @@ public final class StartupImage {
 
 	/**
 	 * Whether the module of a start-up run here is kept only where it is the smaller one
-	 * ({@code .kb/startup-image.md}, "The size rule"): under {@link Level#AUTO} and
-	 * {@link Level#CONFIG}, while the image is folded; {@link Level#ALL} keeps it
-	 * whatever its size.
+	 * ({@code .kb/startup-image.md}): under {@link Level#AUTO} and {@link Level#CONFIG},
+	 * while the image is folded; {@link Level#ALL} keeps it whatever its size.
 	 * @param level the level
 	 * @return whether the two modules are compiled and the smaller kept
 	 */
@@ -561,7 +560,7 @@ public final class StartupImage {
 	 * Compares the heap one run of a start-up left with the heap a second run leaves: the
 	 * program's globals and what they reach, the recorded output left out. The first
 	 * objects that differ are named by the global they are reached by and the classes and
-	 * fields of the path to them ({@code .kb/startup-image.md}, "The clock").
+	 * fields of the path to them ({@code .kb/startup-image.md}).
 	 */
 	private static final class ClockCheck {
 
