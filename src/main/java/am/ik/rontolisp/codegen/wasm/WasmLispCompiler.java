@@ -3187,25 +3187,28 @@ public final class WasmLispCompiler implements LispCompiler {
 	/** The bump heap a program with no static data of its own still gets, in pages. */
 	static final int HEAP_HEADROOM_MIN_PAGES = 3;
 
-	// The serve-mode counterpart. A served component is instantiated MANY times over a
-	// process lifetime (wasmtime serve retires an instance after
+	// The serve-mode counterpart: its floor. A served component is instantiated MANY
+	// times over a process lifetime (wasmtime serve retires an instance after
 	// --max-instance-reuse-count requests, 128 by default for a WASIp3 component; Spin
 	// uses the same default), so the pre-grow is paid per instance rather than per
 	// process and its cost lands on request latency. It is not free: the growth is
-	// linear in the size, ~1.5 ms per MiB on the 47.x engine (mostly first-touch page
-	// faults on the new semispace), i.e. 25 ms for the 16 MiB above. 1 MiB is the
-	// measured optimum across the reuse counts a real host uses -- see
-	// .kb/wasm-gc-heap-pregrow.md for the sweep and the re-evaluation trigger.
+	// linear in the size, ~1 ms per MiB on the 51.x engine (mostly first-touch page
+	// faults on the new semispace), i.e. 55 ms for 64 MiB. 1 MiB is what a small
+	// program wants -- see .kb/wasm-gc-heap-pregrow.md for the sweep and the
+	// re-evaluation trigger.
 	static final int GC_HEAP_PREGROW_SERVE_BYTES = 1024 * 1024;
 
-	// The factor of a served component at --optimize=closed, whose size follows the
-	// program from the serve constant up: a framework's start-up, which runs in the
-	// instance's first request, collects its way through tens of megabytes otherwise, and
-	// what it starts from in the module's image is live from the first. An eighth of the
-	// command's factor: a small program keeps about the constant, as it would pay for the
-	// growth on each instance, and a larger one gets about what its first request is
-	// shortest with (measured: .kb/wasm-gc-heap-pregrow.md, "Why serve is different").
-	static final int GC_HEAP_PREGROW_CLOSED_SERVE_CODE_FACTOR = 2;
+	// What a served component's size follows from there, at every level: a framework's
+	// start-up runs in the instance's first request and collects its way through tens of
+	// megabytes in a heap that starts at the floor, and what the start-up starts from in
+	// the module's image is live from the first. The size is the factor times the code
+	// past the free part, which a small program (a servlet, a Lisp handler, Clack, a
+	// handler loading cl-postgres and cl-who) stays within, so it keeps the floor and its
+	// module; the first request of a Spring application wants 16 to 32 MiB
+	// (.kb/wasm-gc-heap-pregrow.md, "Why serve is different").
+	static final int GC_HEAP_PREGROW_SERVE_CODE_FACTOR = 3;
+
+	static final int GC_HEAP_PREGROW_SERVE_FREE_CODE_BYTES = 512 * 1024;
 
 	// Reader cursor/end (absolute byte offsets) used by the read/load runtime.
 	static final int READ_CURSOR_ADDR = 88;
@@ -13232,12 +13235,15 @@ public final class WasmLispCompiler implements LispCompiler {
 	/**
 	 * The size of the {@code _start} GC-heap pre-grow allocation for this module.
 	 * <p>
-	 * A served component keeps the small per-instance constant. Everything else scales
-	 * with how much code the program carries -- the live set a library stack leaves
-	 * behind grows with it, and a copying collector that cannot clear the live set by a
-	 * wide margin collects every few hundred KB. The result is clamped between
+	 * Both scale with how much code the program carries -- the live set a library stack
+	 * leaves behind grows with it, and a copying collector that cannot clear the live set
+	 * by a wide margin collects every few hundred KB. A command is clamped between
 	 * {@link #GC_HEAP_PREGROW_BYTES} (a program with no libraries pre-grows exactly what
-	 * it always did) and {@link #GC_HEAP_PREGROW_MAX_BYTES}.
+	 * it always did) and {@link #GC_HEAP_PREGROW_MAX_BYTES}. A served component pays the
+	 * growth on each instance, so it starts from the smaller
+	 * {@link #GC_HEAP_PREGROW_SERVE_BYTES}, which a small program keeps, and takes
+	 * {@link #GC_HEAP_PREGROW_SERVE_CODE_FACTOR} bytes for each byte of code past
+	 * {@link #GC_HEAP_PREGROW_SERVE_FREE_CODE_BYTES}.
 	 * @param userFunctionBodies the emitted user function bodies so far (Pass 2a's
 	 * output; entries reserved for import wrappers are still {@code null} and count as
 	 * nothing)
@@ -13272,7 +13278,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code += body.length;
 			}
 		}
-		return gcHeapPregrowBytes(this.serve, closedService(), code);
+		return gcHeapPregrowBytes(this.serve, code);
 	}
 
 	/**
@@ -13301,16 +13307,13 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * fresh draw per build; the measurements and the bands are in
 	 * {@code .kb/wasm-gc-heap-pregrow.md}.
 	 * @param serve whether this is a served component (per-instance, latency-bound)
-	 * @param closed whether the served component is one at {@code --optimize=closed},
-	 * whose size follows its code
 	 * @param codeBytes the emitted user function bodies' total size
 	 * @return the allocation size in bytes
 	 */
-	static int gcHeapPregrowBytes(boolean serve, boolean closed, long codeBytes) {
-		if (serve && !closed) {
-			return GC_HEAP_PREGROW_SERVE_BYTES;
-		}
-		long scaled = codeBytes * (serve ? GC_HEAP_PREGROW_CLOSED_SERVE_CODE_FACTOR : GC_HEAP_PREGROW_CODE_FACTOR);
+	static int gcHeapPregrowBytes(boolean serve, long codeBytes) {
+		long scaled = serve
+				? GC_HEAP_PREGROW_SERVE_CODE_FACTOR * Math.max(0, codeBytes - GC_HEAP_PREGROW_SERVE_FREE_CODE_BYTES)
+				: codeBytes * GC_HEAP_PREGROW_CODE_FACTOR;
 		long clamped = Math.max(serve ? GC_HEAP_PREGROW_SERVE_BYTES : GC_HEAP_PREGROW_BYTES,
 				Math.min(GC_HEAP_PREGROW_MAX_BYTES, scaled));
 		// Rounded UP, not to the nearest: the factor above is chosen to leave ~2x the

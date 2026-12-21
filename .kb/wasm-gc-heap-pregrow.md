@@ -7,7 +7,9 @@ and immediately drop a `TYPE_STR_BYTES` byte array. Size follows the program (`W
 `GC_HEAP_PREGROW_CODE_FACTOR` (16) x emitted user-function bytes, clamped between
 `GC_HEAP_PREGROW_BYTES` (16 MiB floor) and `GC_HEAP_PREGROW_MAX_BYTES` (64 MiB) and then
 **quantized UP to a power of two**, so the only sizes a program can ask for are 16, 32 and
-64 MiB — except **serve** mode, always `GC_HEAP_PREGROW_SERVE_BYTES` (1 MiB). Emitted at
+64 MiB — except **serve** mode: 1 to 64 MiB, `GC_HEAP_PREGROW_SERVE_CODE_FACTOR` (3) x the
+code past `GC_HEAP_PREGROW_SERVE_FREE_CODE_BYTES` (512 KiB), at every level
+(`GC_HEAP_PREGROW_SERVE_BYTES` is the floor; "Why serve is different"). Emitted at
 Pass 2b in `WasmLispCompiler.compile`, pinned by `WasmGcHeapPregrowTest`.
 
 The quantization is not tidiness: an unquantized size is redrawn from the emitted byte
@@ -159,21 +161,49 @@ spread. Before the fusion
 substituted ironclad's arithmetic again it was 419 collections a derivation, which is what doubled the
 handler's login against the command's ([asdf.md](asdf.md), cl-postgres, "What a SCRAM login costs").
 
-**At `--optimize=closed` a served component's size follows its code** (2026-12-21,
-`GC_HEAP_PREGROW_CLOSED_SERVE_CODE_FACTOR` 2, 1 to 64 MiB, a power of two): a framework starts in
-its instance's first request. The constant patched in one module (wasmtime 51.0.0, medians of 5 to
-15, first request in ms):
+**A served component's size follows its code, at every level** (2026-12-21,
+`3 x max(0, code - 512 KiB)`, 1 to 64 MiB, a power of two). A framework's start-up runs in its
+instance's first request, and a heap that starts small collects its way through the live set
+as it grows; a small server has nothing to collect, and each MiB costs ~0.8-1 ms of first-touch page
+faults on every instance. "Code" is the emitted user function bodies (what the formula sees,
+before the tree shaker): the same program is 0.5 to 1.5x larger at the default level than at
+`size` or `closed`.
 
-| module | 1 MiB | 2 | 4 | 8 | 16 | 32 | 64 | chosen |
-|---|---|---|---|---|---|---|---|---|
-| `hello-servlet` | 4.0 | 4.5 | 6.2 | | 14.7 | | 50 | 2 |
-| `hello-mvcfn-spring`, its start-up run where compiled | 65.9 | 60.9 | 54.5 | 52.7 | | | | 4 |
-| `rest-controller` | 127 | | | 106 | 109 | 122 | | 16 |
-| `spring-boot-webmvc` | 12,700 | | 8,400 | | 8,900 | 5,850 | 5,540 | 32-64 |
-| the same, run where compiled | 449 | | | | 359 | 336 | 307 | 32-64 |
+The first request with the constant patched in one module (the `i32.const` of `_start`, four
+bytes at 1 to 64 MiB; wasmtime 51.0.0 `serve`, a machine under load 4-16, medians of 5 to 21 rounds
+interleaved, wall ms; Boot in CPU ms, the module precompiled):
 
-**The other levels keep 1 MiB, and a large Java program pays for it**: Boot's default component
-answers its first request in 14.9 s, in 5.9 s under `-O gc-heap-initial-size=64MiB`.
+| program (code, default / size / closed, KB) | level | 1 MiB | 2 | 4 | 8 | 16 | 32 | 64 | chosen |
+|---|---|---|---|---|---|---|---|---|---|
+| `hello-servlet` (826 / 554 / 559) | default | 5.2 | 5.7 | 7.8 | 10.9 | 22.6 | 30 | 79 | 1 |
+| | size | 5.2 | 6.3 | 8.1 | 11.9 | 17.5 | 31 | 64 | 1 |
+| `http-handler.lisp` (314 / 218) | default | 4.0 | 4.1 | 6.2 | 9.4 | 24 | 38 | 56 | 1 |
+| | size | 3.2 | 5.0 | 6.3 | 9.1 | 17 | 29 | 75 | 1 |
+| `hello-clack.lisp` (1,121 / 808) | default | 26 | 16 | 23 | 19 | 29 | 40 | 67 | 2 |
+| | size | 22 | 23 | 19 | 20 | 26 | 47 | 78 | 1 |
+| `http-handler-cl-who.lisp` (454 / 310) | default | 10.3 | 11.5 | 12.2 | 23 | 21 | 35 | 64 | 1 |
+| cl-postgres + cl-who handler (2,481 / 1,555) | default | 34 | 32 | 33 | 39 | 43 | 62 | 88 | 8 |
+| | size | 26 | 29 | 28 | 31 | 39 | 50 | 75 | 4 |
+| `rest-controller` (4,218 / 3,060 / 4,512) | default | 536 | 565 | 140 | 141 | 136 | 165 | 176 | 16 |
+| | size | 536 | 719 | 175 | 165 | 160 | 196 | 198 | 8 |
+| `spring-boot-webmvc` (8,956 / 6,918 / 10,225), CPU | default | 6,020 | 5,775 | 6,070 | 4,975 | 2,975 | 1,845 | 1,680 | 32 |
+| | size | 6,620 | 6,620 | 7,080 | 5,960 | 3,855 | 2,605 | 2,565 | 32 |
+
+`rest-controller` plateaus from 4 MiB (the first request at 1-2 MiB is four times longer), Boot from
+32; the Lisp servers and `hello-servlet` have nothing to gain, so they stay at the floor. The
+cl-postgres + cl-who handler at 8 MiB against 1 over 21 rounds: 36.7 against 37.2 ms (4: 35.4),
+`hello-servlet` at `size` 2 against 1: 5.9 against 5.9 ms (minimum 5.4 against 4.8): inside the spread,
+so the cost of the growth is the knee's reason (the free part), not a loss measured on a small server.
+The chosen sizes at `closed` are `hello-servlet` 1, `rest-controller` 16, Boot 32 (the first request
+1.6 s CPU); Boot's first request at `default` and
+`size`: 5.9 -> 1.85 s and 6.6 -> 2.6-2.8 s (-69 %, -58 %). Every module has its old length: only the
+constant changes (Boot default 26,646,646 B, gzip -9 5,314,549 -> 5,314,555; size 16,344,611,
+4,365,623 -> 4,365,622). A larger ceiling than 64 MiB was not measured (a five-byte constant).
+
+The factor is the smallest whole one that puts Boot's `size` module (18 MiB scaled) past 16 MiB; the
+free part is what keeps the five small servers on the floor. A power of two rounded up makes the
+boundaries coarse: Boot's `size` is 18.3 MiB against the 16 MiB step, `rest-controller` at `size` 7.3
+against 8 (8 and 16 measure the same there).
 
 ## Why a Proxy-Wasm filter has none
 A module exporting `proxy_abi_version_*` allocates nothing here

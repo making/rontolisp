@@ -339,10 +339,10 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 
 | | Size | gzip -9 | Start |
 | --- | --- | --- | --- |
-| the component, under `wasmtime serve` | 5,193,122 B | 2,493,939 | an instance's first request in 0.29-0.35 s |
-| the component with its start-up left to it | 5,569,096 B | 2,524,379 | 5.7-5.8 s, as the instance starts |
-| the component at `<optimize>size</optimize>` | 16,484,768 B | 4,369,346 | 14.4-14.8 s |
-| the component at the default level | 26,844,447 B | 5,319,804 | 12.6-13.0 s |
+| the component, under `wasmtime serve` | 5,153,695 B | 2,495,610 | an instance's first request in 0.30-0.37 s |
+| the component with its start-up left to it | 5,530,915 B | 2,518,327 | 1.6-1.7 s, as the instance starts |
+| the component at `<optimize>size</optimize>` | 16,344,611 B | 4,365,622 | 2.5-2.6 s |
+| the component at the default level | 26,646,646 B | 5,314,555 | 1.7-1.8 s |
 | the Worker, `startupImage` | 5,040,937 B | 2,456,277 | its first request under node 24 in 423-504 ms |
 | the Worker with its start-up left to the module | 5,401,080 B | 2,473,831 | 3,132-3,473 ms |
 
