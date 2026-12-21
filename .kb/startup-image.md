@@ -36,11 +36,12 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   (`PackageResolver.operatorMember` 101, `resolveOperatorForm` 81, `splitQualified` 64;
   `SpecialVarCollector` 177; `JavaDeclarations$Walk.mentionsJava` 96), defstruct 1,312 (802 in
   `computeDescendantStructTags` and set probes), defun 1,098 (`LispAsync.checkAll` 159).
-  Boot's start-up wall 26,952 ms -> 23,232 with the string's hash kept
-  ([java-frontend.md](java-frontend.md)) -> 22,161 with the descendant index
-  ([defstruct.md](defstruct.md)); fold 66,488 -> 65,451 ms; its module 5,154,190 / 2,496,566 ->
-  5,154,353 / 2,496,636 raw / gzip -9; compile wall 271.6 -> 269.4 s (the backend compiles
-  dominate). The remaining tops noted, not changed.
+  Boot's start-up wall on the merged tree (`68163ce8e`, single runs, base2
+  `a0a0eef2d`): 30,082 -> 20,781 ms (-30.9%); fold 64,656 -> 67,653 ms (the joins the same);
+  module 5,154,190 / 2,496,566 -> 5,154,353 / 2,496,636 raw / gzip -9; compile 294.1 -> 263.1 s
+  wall, 647.1 -> 605.2 s CPU. Before the descendant index the string's hash alone took
+  26,952 -> 23,232 ms (pre-merge), the index 23,232 -> 22,161. The remaining tops noted, not
+  changed.
 
 - The interpreter evaluates the module's own forms (`evalTopLevel`, no `BuiltinMacroLowering`:
   it copies forms and the interpreter lowers built-ins itself), with the module's answers where

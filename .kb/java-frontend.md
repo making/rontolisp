@@ -10874,10 +10874,10 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   `java.lisp` reads the cache branch under `#+rontolisp-java-hash-cache`; `JavaLibrary`
   adds that feature to every target whose features lack `rontolisp-reactor`, so a
   `--no-wasi` module (a Worker) keeps the plain read. Closed `spring-boot-webmvc`
-  component, first request (3 alternating rounds, load 7.4): CPU 1,550 -> 1,120 ms
-  (-27.7%), wall 1,558 -> 1,139 ms; component raw/gzip -9 5,531,598 / 2,527,041 ->
-  5,531,733 / 2,527,134; its twelve requests answer alike. The four Workers byte-identical
-  (`hello-mvcfn-spring` 926,005 / 503,120, `mvcfn-spring` 1,846,306 / 918,449,
+  component on the merged tree (`68163ce8e`, 3 alternating rounds, load 13.5): first request
+  CPU 1,610 -> 1,130 ms (-29.8%), wall 1,616 -> 1,128 ms; component raw/gzip -9 5,531,598 /
+  2,527,041 -> 5,531,733 / 2,527,134; its twelve requests answer alike. The four Workers
+  byte-identical (`hello-mvcfn-spring` 926,005 / 503,120, `mvcfn-spring` 1,846,306 / 918,449,
   `rest-controller` 2,137,499 / 1,058,993, Boot 5,012,537 / 2,458,625). Pinned by
   `JavaLoweringTest#theLoweringTable` (the feature per target).
 - **Pinned by** `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the variant's
