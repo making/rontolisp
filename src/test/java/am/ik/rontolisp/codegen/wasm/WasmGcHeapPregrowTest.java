@@ -88,8 +88,9 @@ class WasmGcHeapPregrowTest {
 	/**
 	 * A served component is re-instantiated every N requests, so the pre-grow lands on
 	 * request latency instead of process startup: serve mode pre-grows the smaller
-	 * {@link WasmLispCompiler#GC_HEAP_PREGROW_SERVE_BYTES} heap, and must NOT carry the
-	 * process-lifetime constant (.kb/wasm-gc-heap-pregrow.md).
+	 * {@link WasmLispCompiler#GC_HEAP_PREGROW_SERVE_BYTES} heap, which only a program
+	 * carrying much code outgrows, and must NOT carry the process-lifetime constant
+	 * (.kb/wasm-gc-heap-pregrow.md).
 	 */
 	@Test
 	void serveComponentPregrowsTheSmallerHeap() {
@@ -102,6 +103,12 @@ class WasmGcHeapPregrowTest {
 			.isTrue();
 		assertThat(containsSubsequence(module, pregrowPrologue(WasmLispCompiler.GC_HEAP_PREGROW_BYTES)))
 			.as("serve core module must not pay the process-lifetime pre-grow")
+			.isFalse();
+		assertThat(containsSubsequence(compileServe(manyDefuns(900) + """
+				(defun handle (env) (list 200 '(:content-type "text/plain") (list "hi")))
+				(rontolisp:http-handler 'handle)
+				"""), pregrowPrologue(WasmLispCompiler.GC_HEAP_PREGROW_SERVE_BYTES)))
+			.as("a served component carrying much code pre-grows more than its floor")
 			.isFalse();
 	}
 
@@ -184,14 +191,15 @@ class WasmGcHeapPregrowTest {
 	 */
 	@Test
 	void pregrowSizeIsClampedBetweenTheFloorAndTheCeiling() {
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, false, 0))
-			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_BYTES);
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, false, 4L * 1024 * 1024))
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, 0)).isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_BYTES);
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, 4L * 1024 * 1024))
 			.isEqualTo(4 * 1024 * 1024 * WasmLispCompiler.GC_HEAP_PREGROW_CODE_FACTOR);
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, false, 64L * 1024 * 1024))
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, 64L * 1024 * 1024))
 			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_MAX_BYTES);
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, false, 64L * 1024 * 1024))
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, 0))
 			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_SERVE_BYTES);
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, 64L * 1024 * 1024))
+			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_MAX_BYTES);
 	}
 
 	/**
@@ -213,7 +221,7 @@ class WasmGcHeapPregrowTest {
 	void pregrowSizeIsAlwaysAPowerOfTwo() {
 		for (long codeBytes : new long[] { 0, 1, 1024, 700_000, 1_000_000, 2_500_000, 4_078_697, 4_194_304,
 				40_000_000 }) {
-			int size = WasmLispCompiler.gcHeapPregrowBytes(false, false, codeBytes);
+			int size = WasmLispCompiler.gcHeapPregrowBytes(false, codeBytes);
 			assertThat(Integer.bitCount(size))
 				.as("pre-grow size for %d bytes of code should be a power of two, was %d", codeBytes, size)
 				.isEqualTo(1);
@@ -224,19 +232,22 @@ class WasmGcHeapPregrowTest {
 		// would spend that margin. 4,078,697 bytes of code is what the ci-spec corpus
 		// emitted on the day the leg broke; x16 is 62.24 MiB, which must land on the
 		// 64 MiB ceiling rather than back down on 32 MiB.
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, false, 4_078_697))
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, 4_078_697))
 			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_MAX_BYTES);
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, false, 1_500_000)).isEqualTo(32 * 1024 * 1024);
-		// a served component pays the growth on each instance: a constant, and one that
-		// follows the program from there at --optimize=closed alone
-		for (long codeBytes : new long[] { 0, 250_000, 40_000_000 }) {
-			assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, false, codeBytes))
-				.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_SERVE_BYTES);
-		}
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, true, 250_000))
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(false, 1_500_000)).isEqualTo(32 * 1024 * 1024);
+		// a served component pays the growth on each instance: its floor for a servlet or
+		// a Lisp handler (0.2 to 0.8 MB of code), then three times the code past the free
+		// part: a handler with cl-postgres and cl-who at the size level, rest-controller
+		// and
+		// Spring Boot at the default level
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, 250_000))
 			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_SERVE_BYTES);
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, true, 2_500_000)).isEqualTo(8 * 1024 * 1024);
-		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, true, 40_000_000))
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, 825_549))
+			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_SERVE_BYTES);
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, 1_555_302)).isEqualTo(4 * 1024 * 1024);
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, 4_218_246)).isEqualTo(16 * 1024 * 1024);
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, 8_956_144)).isEqualTo(32 * 1024 * 1024);
+		assertThat(WasmLispCompiler.gcHeapPregrowBytes(true, 40_000_000))
 			.isEqualTo(WasmLispCompiler.GC_HEAP_PREGROW_MAX_BYTES);
 	}
 

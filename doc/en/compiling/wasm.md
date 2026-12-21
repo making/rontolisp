@@ -467,12 +467,12 @@ instance cannot take:
   whose limit lies past thirty seconds from where the request began to run, and any wait
   begun after them; a `Thread.sleep` begun before sleeps its time.
 
-A served component of any language packs its data at `closed` as every other module does,
-and grows the engine's heap by the size of its code as its instance starts (1 to 64 MiB;
-1 MiB at the other levels).
+A served component of any language grows the engine's heap by the size of its code as its
+instance starts, at every level (1 to 64 MiB; a small program stays at 1 MiB), and packs its
+data at `closed` as every other module does.
 [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application) under
-`wasmtime serve` is 5,569,096 B (gzip -9 2,524,379) against 16,484,768 B (4,369,346) at
-`size`, and answers its first request in 5.7-5.8 s against 14.4-14.8.
+`wasmtime serve` is 5,530,915 B (gzip -9 2,518,327) against 16,344,611 B (4,365,622) at
+`size`, and answers its first request in 1.6-1.7 s against 2.5-2.6.
 
 Where the host has events of its own to hand among the threads -- `--native`,
 `--host-timer`, `--host-sockets` -- the threads keep their turns, and `closed` emits what
@@ -559,9 +559,9 @@ Worker under `@EnableWebMvc` is then 4,332,958 B (gzip -9 1,575,175) against 4,3
 (1,512,288), and answers its first request under node 24 in 279-345 ms where it takes
 602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
 Worker is 5,040,937 B (2,456,277) against 5,401,080 B (2,473,831), and spends 1,151 ms of
-CPU time on its first request against 5,289; its component is 5,191,294 B (2,494,491) against
-5,569,096 B (2,524,379), and answers its first request under `wasmtime serve` in 0.28-0.37 s
-against 5.7-5.8. The Maven plugin's `wasm` goal takes either setting
+CPU time on its first request against 5,289; its component is 5,153,695 B (2,495,610) against
+5,530,915 B (2,518,327), and answers its first request under `wasmtime serve` in 0.30-0.37 s
+against 1.6-1.7. The Maven plugin's `wasm` goal takes either setting
 for one execution, as its [`startupImage`](maven-plugin.md#wasm) parameter.
 
 ### Uncaught Condition Locations (`--report-locations`)

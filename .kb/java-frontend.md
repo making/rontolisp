@@ -10837,8 +10837,9 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   5,039,833 / 2,456,620, rest-controller's 2,145,794 / 1,057,176 -> 2,145,963 / 1,057,281,
   hello-mvcfn-spring's +29 / +90, the lite one's +41 / +10, hello-servlet's the same bytes;
   `examples/java/reflection` +56 (`closed`) .. +261 (`size`); of the corpus's 729 builds the
-  595 of programs asking no such question the same bytes. **Trap, the default level's GC heap** (a served module grows it
-  from 1 MiB, [wasm-gc-heap-pregrow.md](wasm-gc-heap-pregrow.md)): with
+  595 of programs asking no such question the same bytes. **Trap, the default level's GC heap** (measured with the 1 MiB first
+  heap a served module had; it grows it by its code now, Boot's 32 MiB,
+  [wasm-gc-heap-pregrow.md](wasm-gc-heap-pregrow.md)): with
   `-O gc-heap-initial-size=1073741824` the first request is 5.5 s, 2.4 with the caches, and
   the later ones 3.2-3.4 ms either way; without it the later ones took 24.7 ms on average,
   59.7 with the caches (max 747, 60 requests): what a cache keeps alive makes the collections
