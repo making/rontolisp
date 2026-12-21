@@ -406,6 +406,58 @@ class JavaLoweringTest {
 	}
 
 	@Test
+	void aLibraryClassAnnotationsLineIsKeptPerClass() {
+		// a library class's annotations answered by its line of the members text: the
+		// line is read once per class object through a cache kept by its place among
+		// the classes the tables test, so a question asked again reads no line again
+		Map<String, String> library = new java.util.HashMap<>();
+		library.put("lib/Mark.java",
+				"package lib; import java.lang.annotation.*; @Retention(RetentionPolicy.RUNTIME) public @interface Mark {}");
+		StringBuilder many = new StringBuilder("package lib;\n@Mark public class Many {\n");
+		for (int i = 0; i < 160; i++) {
+			many.append("    @Mark public void m").append(i).append("() { }\n");
+		}
+		many.append("}\n");
+		library.put("lib/Many.java", many.toString());
+		JavaFiles files = new JavaFiles() {
+			@Override
+			public JavaFiles.@Nullable Source find(String from, String path) {
+				return null;
+			}
+
+			@Override
+			public JavaFiles.@Nullable Source library(String path) {
+				String text = library.get(path);
+				return text == null ? null : new JavaFiles.Source("lib.jar!/" + path, text);
+			}
+
+			@Override
+			public List<JavaFiles.Source> libraryPackage(String directory) {
+				return library.entrySet()
+					.stream()
+					.filter(file -> file.getKey().startsWith(directory)
+							&& file.getKey().indexOf('/', directory.length()) < 0)
+					.sorted(Map.Entry.comparingByKey())
+					.map(file -> new JavaFiles.Source("lib.jar!/" + file.getKey(), file.getValue()))
+					.toList();
+			}
+		};
+		List<String> forms = Java.read("""
+				package app;
+				public class Main {
+				    public static void main(String[] args) throws Exception {
+				        System.out.println(lib.Many.class.getDeclaredAnnotations().length
+				                + lib.Many.class.getDeclaredMethod("m0").getDeclaredAnnotations().length);
+				    }
+				}
+				""", "Main.java", files).stream().map(LispVal::print).toList();
+		assertThat(forms).contains("(DEFVAR |%java-annotation-lines| NIL)")
+			.anyMatch(form -> form.startsWith("(DEFUN |%java-annotation-line| (|%ao|) "))
+			.anyMatch(form -> form.startsWith("(DEFUN |%class-annotations%placed| ")
+					&& form.contains("(|%java-annotation-line| |%o|)"));
+	}
+
+	@Test
 	void theLoweringTable() {
 		// A class is a structure, extends its :include, a field a slot with its type's
 		// default, a static field a global set before main; a method's function has

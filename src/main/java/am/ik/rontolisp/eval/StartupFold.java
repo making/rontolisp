@@ -8331,6 +8331,16 @@ final class StartupFold {
 			return Value.BOTTOM;
 		}
 		if (defun != null) {
+			if ("%java-annotation-line".equals(name) && values.size() == 1) {
+				// the annotations line a class object keeps (JavaLowering): the members
+				// text's line, which the cache around it answers alike, kept apart so
+				// the walk reads the line as it did
+				Defun members = this.defuns.get("%class-members");
+				if (members != null) {
+					reach(defun);
+					return callDefun(members, List.of(values.get(0), valueOf(new LispInteger(5))), site, discarded);
+				}
+			}
 			Struct built = builds(defun);
 			if (built != null) {
 				// a structure's constructor: the instance is made where it is called

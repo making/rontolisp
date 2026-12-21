@@ -4,6 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispInteger;
+import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.CompileTimeBoundp;
 import am.ik.rontolisp.compiler.CompileWarnings;
@@ -1271,12 +1275,97 @@ final class CompileFrontend {
 				startupLeft = HostTimerLibrary.process(startupLeft);
 			}
 		}
+		if (wasm && noWasi) {
+			// a --no-wasi closed module (a Worker) is sized for the host's limit: the
+			// annotations line cache reads its class objects' line once, and of the two
+			// modules it costs more bytes than it saves there (the constant and callee
+			// mergers over the changed functions), so its calls are the plain read
+			program = withoutAnnotationLineCache(program);
+			if (startupLeft != null) {
+				startupLeft = withoutAnnotationLineCache(startupLeft);
+			}
+		}
 		// A program holding a lowered Java program's run time is one, whatever its entry
 		// language; the scalar backend alone asks.
 		return new Result(program, serve, witWorld, reactor, features, noGc && JavaLibrary.runs(program), startupLeft);
 	}
 
-	// The backend a rontolisp:wit-export world is checked against: only the WASM backends
+	/**
+	 * The forms a Java lowering emitted with the annotations line cache
+	 * ({@code %java-annotation-line}) replaced by the read it caches, its helper and
+	 * global left out: the forms a program without it has.
+	 */
+	private static List<LispVal> withoutAnnotationLineCache(List<LispVal> forms) {
+		boolean cached = forms.stream().anyMatch(CompileFrontend::isAnnotationLineHelper);
+		if (!cached) {
+			return forms;
+		}
+		List<LispVal> out = new ArrayList<>(forms.size());
+		for (LispVal form : forms) {
+			if (isAnnotationLineHelper(form) || isAnnotationLinesGlobal(form)) {
+				continue;
+			}
+			out.add(uncachedAnnotationLine(form));
+		}
+		return out;
+	}
+
+	private static boolean isAnnotationLineHelper(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op && "DEFUN".equals(op.name())
+				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
+				&& "%java-annotation-line".equals(name.name());
+	}
+
+	private static boolean isAnnotationLinesGlobal(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op && "DEFVAR".equals(op.name())
+				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
+				&& "%java-annotation-lines".equals(name.name());
+	}
+
+	private static LispVal uncachedAnnotationLine(LispVal form) {
+		if (!(form instanceof LispCons cons)) {
+			return form;
+		}
+		if (cons.car() instanceof LispSymbol head && "%java-annotation-line".equals(head.name())
+				&& cons.cdr() instanceof LispCons arg && arg.cdr().equals(LispNil.INSTANCE)) {
+			LispVal o = arg.car();
+			return form(new LispSymbol("IF"),
+					form(new LispSymbol("EQL"), new LispInteger(0),
+							form(new LispSymbol("LOGAND"), form(new LispSymbol("Class.kind"), o), new LispInteger(6))),
+					form(new LispSymbol("%class-members"), o, new LispInteger(5)), LispNil.INSTANCE);
+		}
+		if (cons.car() instanceof LispSymbol head && "QUOTE".equals(head.name())) {
+			return form;
+		}
+		boolean changed = false;
+		List<LispVal> elements = new ArrayList<>();
+		LispVal rest = cons;
+		while (rest instanceof LispCons cell) {
+			LispVal each = uncachedAnnotationLine(cell.car());
+			changed |= each != cell.car();
+			elements.add(each);
+			rest = cell.cdr();
+		}
+		if (!changed) {
+			return form;
+		}
+		LispVal rebuilt = rest;
+		for (int i = elements.size() - 1; i >= 0; i--) {
+			rebuilt = new LispCons(elements.get(i), rebuilt);
+		}
+		return rebuilt;
+	}
+
+	private static LispVal form(LispVal... elements) {
+		LispVal result = LispNil.INSTANCE;
+		for (int i = elements.length - 1; i >= 0; i--) {
+			result = new LispCons(elements[i], result);
+		}
+		return result;
+	}
+
+	// The backend a rontolisp:wit-export world is checked against // The backend a
+	// rontolisp:wit-export world is checked against: only the WASM backends
 	// impose the export boundary's backend-specific rules (s64 needs --no-gc, an async
 	// func cannot be lifted by the --no-gc reactor). Compiling to a .class checks the
 	// contract but exports nothing, like the interpreter. wit-export treats WASM_GC and
