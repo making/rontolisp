@@ -24,6 +24,24 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
 
 ## The run
 
+- **Phases of Boot's compile-time start-up** (2026-12-21, `spring-boot-webmvc` component with
+  `-Drontolisp.startup-image=true`, `SOURCE_DATE_EPOCH=1767225600`, main-thread CPU / wall, JFR
+  1 ms samples of 256,164): `Run.evaluate` 24.2 / 25.6 s -- the entry form 15.7 / 16.5 s;
+  definitions evaluated 6.2 / 6.5 s (61,050 forms); top-level forms 0.93 / 0.95 s (14,013);
+  prescan 0.51 / 0.52 s; globals 0.41 / 0.42 s; `foreignLibrary` 0.17 s. `Image` constructor
+  2.7 / 2.9 s. `rewrite` 78.6 s wall: fold 71.0 s wall (68,781 samples, 26.9% of the compile),
+  then on the main thread 9.8 s CPU -- reach 0.34, cutStrings 1.12, order 1.03, writeBytes 0.92,
+  emit 0.46, finish 3.45. JFR top: `StartupFold.widened` 6,848 self, `union` 2,225,
+  `indexTexts` 1,970; in `Run.evaluate`'s 5,651 samples: expressions 3,213
+  (`PackageResolver.operatorMember` 101, `resolveOperatorForm` 81, `splitQualified` 64;
+  `SpecialVarCollector` 177; `JavaDeclarations$Walk.mentionsJava` 96), defstruct 1,312 (802 in
+  `computeDescendantStructTags` and set probes), defun 1,098 (`LispAsync.checkAll` 159).
+  Boot's start-up wall 26,952 ms -> 23,232 with the string's hash kept
+  ([java-frontend.md](java-frontend.md)) -> 22,161 with the descendant index
+  ([defstruct.md](defstruct.md)); fold 66,488 -> 65,451 ms; its module 5,154,190 / 2,496,566 ->
+  5,154,353 / 2,496,636 raw / gzip -9; compile wall 271.6 -> 269.4 s (the backend compiles
+  dominate). The remaining tops noted, not changed.
+
 - The interpreter evaluates the module's own forms (`evalTopLevel`, no `BuiltinMacroLowering`:
   it copies forms and the interpreter lowers built-ins itself), with the module's answers where
   the two differ: `mutex-acquire`/`mutex-release` are nothing (both wasm backends compile them

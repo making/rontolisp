@@ -152,6 +152,12 @@ instance, got 42` (a `simple-error`), the JVM a `ClassCastException` -- and, a c
 Parent slots (in ITS layout order) are PREPENDED, so an inherited slot keeps one index in every
 descendant and the parent's baked `%obj-ref` accessors read a child. `ClosRegistry.structAncestors`
 / `descendantStructTags(name)` is the tag set `typep`, the predicate and a specializer test.
+`ClosRegistry.structDescendantTags` keeps the tags of each struct's descendants by its
+normalized key in definition order, appended at `registerStruct` and rebuilt on a
+redefinition, so `descendantStructTags` is a lookup, not a scan of every struct (Boot's
+compile-time start-up: 1,312 JFR samples of `evalDefstruct`, 802 in the scan and its set
+probes; its start-up wall 23,232 -> 22,161 ms; module bytes identical). Pinned by
+`ClosRegistryTest#descendantStructTagsFollowEveryStructRegistration`.
 `(:include parent (slot new-default))` re-defaults in THIS child's layout only, index kept,
 matched on the UNQUALIFIED slot name; an unknown slot throws.
 

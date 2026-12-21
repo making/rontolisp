@@ -3040,11 +3040,17 @@ public final class ClosRegistry {
 	private final Map<String, Set<String>> structAncestors = new LinkedHashMap<>();
 
 	/**
+	 * The descendant tags of each registered struct type, by its normalized key and in
+	 * definition order -- what {@link #computeDescendantStructTags} answers in O(1), so a
+	 * struct's first predicate does not scan every struct registered before it.
+	 */
+	private final Map<String, List<String>> structDescendantTags = new LinkedHashMap<>();
+
+	/**
 	 * {@link #descendantStructTags}'s answers by the name as spelled, cleared by every
 	 * {@link #registerStruct} and {@link #registerClass} ({@link #structKey} reads the
-	 * classes). Each answer is a scan of every struct, and the generic dispatch builders
-	 * ask it once per (method specializer, dispatch branch) pair -- 15% of mito's JVM
-	 * compile before it was kept.
+	 * classes). The generic dispatch builders ask it once per (method specializer,
+	 * dispatch branch) pair -- 15% of mito's JVM compile before it was kept.
 	 */
 	private final Map<String, List<String>> descendantStructTagsMemo = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -3679,7 +3685,24 @@ public final class ClosRegistry {
 			}
 		}
 		ancestors.add(key);
-		this.structAncestors.put(key, Set.copyOf(ancestors));
+		boolean redefined = this.structAncestors.put(key, Set.copyOf(ancestors)) != null;
+		if (redefined) {
+			// its place and its tag may have moved: put every list back in definition
+			// order
+			this.structDescendantTags.clear();
+			for (Map.Entry<String, Set<String>> entry : this.structAncestors.entrySet()) {
+				String tag = this.structTags.get(entry.getKey());
+				for (String ancestor : entry.getValue()) {
+					this.structDescendantTags.computeIfAbsent(ancestor, name -> new java.util.ArrayList<>()).add(tag);
+				}
+			}
+		}
+		else {
+			String tag = this.structTags.get(key);
+			for (String ancestor : ancestors) {
+				this.structDescendantTags.computeIfAbsent(ancestor, name -> new java.util.ArrayList<>()).add(tag);
+			}
+		}
 		this.descendantStructTagsMemo.clear();
 		LispLayout layout = LispLayout.ofStruct(structName, slotBaseNames, initforms);
 		this.layoutsByTag.put(layout.tag(), layout);
@@ -3737,16 +3760,11 @@ public final class ClosRegistry {
 
 	private List<String> computeDescendantStructTags(String structName) {
 		String key = structKey(structName);
-		List<String> tags = new java.util.ArrayList<>();
 		if (key == null) {
-			return tags;
+			return new java.util.ArrayList<>();
 		}
-		for (Map.Entry<String, Set<String>> entry : this.structAncestors.entrySet()) {
-			if (entry.getValue().contains(key)) {
-				tags.add(this.structTags.get(entry.getKey()));
-			}
-		}
-		return tags;
+		List<String> tags = this.structDescendantTags.get(key);
+		return tags == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(tags);
 	}
 
 	/**
