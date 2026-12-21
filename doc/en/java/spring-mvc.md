@@ -261,9 +261,12 @@ has ended when an instance starts, so a first request is answered in 0.3 s where
 module is there then, so `SERVER_PORT` or `SPRING_APPLICATION_JSON` in the deployment changes
 nothing; `application.properties` configures the application
 ([the levels and what is fixed](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
-`all` and not `config`, because logback keeps the start time in the heap
-(`LoggerContext.birthTime`, its status entries' timestamps): `config`'s second run at another
-reading of the clock finds the difference and declines the image. An application that reads
+`all` and not `config`, because the heap keeps the clock in a form no reading written again
+where an instance starts makes -- the date logback formatted last (`CachingDateFormatter`'s
+cache), the seed Jackson's symbol table makes of the time and the calendar Jackson's date
+format copies: `config`'s second run at another reading of the clock finds them and declines
+the image, and `all` keeps the build's times, logback's start time and the `Instant`s of Spring
+Boot's property caches among them. An application that reads
 its deployment's environment as it starts leaves `startupImage` out: at `auto`, the default,
 such a start-up is left to the module. At `closed` an instance answers one request at a time,
 and a program that reaches `java.net.http.HttpClient` (a `RestClient`) is compiled as at
@@ -372,10 +375,10 @@ goal, as [A Spring Boot application](#a-spring-boot-application)'s does. Its `we
 profile (`mvn -Pwebmvc package`) serves the same controller through the component scan and
 Spring's AOT engine: a Worker of some 2.4 MB, 1.2 MB with gzip, whose first request under
 node takes 0.3 s. Each module is smaller for its start-up run where the program is compiled,
-and an instance's first request shorter; the component's execution and the Worker's ask for
-`all` (`startupImage`), which keeps the start-up run's module whatever its size and compiles
-once -- `all` because Spring's context keeps its start time
-(`StaticWebApplicationContext.startupDate`), an image that `config` declines
+and an instance's first request shorter: the component's execution asks for `config`
+(`startupImage`), the start-up's `PORT` unset, and the Worker's runs it at the default level;
+the start time Spring's context keeps (`StaticWebApplicationContext.startupDate`) is written
+again where an instance starts
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
 The component is compiled at `closed` too: 2.2 MB, 1.1 MB with gzip, against 11.6 MB and 2.5 MB
 at the default level.

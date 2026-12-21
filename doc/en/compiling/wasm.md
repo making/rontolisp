@@ -515,19 +515,32 @@ the command line, `-Drontolisp.startupImage` and the plugin's
 
 | Level | Environment, arguments, files, zone | Clock |
 | --- | --- | --- |
-| `auto` | the run ends at a question of one: the start-up is left to the module | kept only where a second run shows the image does not depend on it |
-| `config` | the build's: answered as by a host granting nothing (the table below) | as `auto`: a clock-dependent image is left to the module, with a warning naming where |
-| `all` | as `config` | a clock-dependent image is kept, with a warning naming where; the start-up run's module is used whatever its size, compiled once |
+| `auto` | a component's: the run ends at a question of one, and the start-up is left to the module; a `--no-wasi` module's: none (the table below) | kept where a second run shows the image depends on it at most through readings the module writes again as it starts |
+| `config` | the build's: answered as by a host granting nothing (the table below) | as `auto`: an image depending on it otherwise is left to the module, with a warning naming where |
+| `all` | as `config` | as `auto`, and an image depending on it otherwise is kept, with a warning naming where; the start-up run's module is used whatever its size, compiled once |
 | `off` | no start-up runs where the program is compiled | |
 
 **Under `auto`, `config` and `all`, a start-up that read the clock runs a second time where it
 is compiled**, at another reading that differs in every calendar field -- year, month, day,
-weekday, hour, minute, second, millisecond -- and in the monotonic clock; the two heaps are
-compared without the recorded output (the log lines the start-up wrote). Equal heaps: the
-clock reached only the output, and the image is kept. Different heaps: the first objects that
-differ are named by the global they are reached from and the classes and fields of the path
-to them, and the image is declined under `auto` and `config`, kept with a warning under
-`all`. A start-up that reads no clock is not run again.
+weekday, hour, minute, second, millisecond -- and in its microseconds and nanoseconds, is more
+than a year later and past 2038-01-19 (what 32 bits count in seconds), and differs in the
+monotonic clock; the two heaps are compared without the recorded output (the log lines the
+start-up wrote). Equal heaps: the clock reached only the output, and the image is kept. A value
+the two runs leave apart by exactly the two readings' difference in nanoseconds, milliseconds
+or seconds -- in 32 bits for an `int` -- is the reading in that unit plus a constant:
+`System.currentTimeMillis()` or a deadline made of it, `System.nanoTime()`, an `int` of
+seconds, in a field, a static field or a `Long`. In an `Instant` of the reading
+(`Instant.now()`, `Instant.ofEpochMilli(System.currentTimeMillis())`) the seconds are the
+reading in seconds, and the nanoseconds are, in each run, the nanoseconds of the reading's
+second -- at the reading's precision, its microseconds' or its milliseconds'. The module writes
+each such value again as it starts, from one reading of its own, so an `Instant`'s two fields
+are of one time, and nothing compiled rests on the value; the image is kept. The start time
+Spring Framework's context keeps is such. Any other difference -- a date formatted, a reading
+in minutes, an `Instant` a constant away from the reading, what the time decided -- names the
+first objects that differ by the global they are reached from and the classes and fields of
+the path to them, and the image is declined under `auto` and `config`, kept with a warning
+under `all`, nothing written again. A start-up that reads no clock is not run again.
+`-Drontolisp.startup-image.debug=true` names every difference and every value written again.
 
 **A component's host does answer, so under `auto` a component's start-up that asks is left to
 it.** One that reads an environment variable, its arguments or whether a file is there runs
@@ -542,14 +555,14 @@ grants**:
 | an environment variable, the arguments | none is set, there are none |
 | whether a file or a directory is there, the working directory | it is not, there is none |
 | the host's time zone | UTC |
-| `System.currentTimeMillis()`, a date | the clock of the compilation, as above |
-| `System.nanoTime()` | 1: every later reading is later |
+| `System.currentTimeMillis()`, a date | the clock of the compilation, as above; a value that is the reading in a unit, or an `Instant` of it, is the instance's, written again as it starts |
+| `System.nanoTime()` | 1: every later reading is later; a value that is the reading is the instance's, as above |
 | a file opened, entropy, a sleep, a socket, a WIT interface's function | nothing: the start-up is left to the module, with a warning saying what it asked for |
 
-The same answers are a `--no-wasi` module's at start -- no environment variable, no
-argument, no working directory, and no file where it asks whether one is there, whatever the
-compiling machine has. Under `auto` a question of the environment, the arguments, the files or
-the zone ends the run on a `--no-wasi` module too. Whatever the level, one that draws entropy
+The same answers are a `--no-wasi` module's at start, at every level `auto` included -- no
+environment variable, no argument, no working directory, and no file where it asks whether one
+is there, whatever the compiling machine has: the module has none of them whatever its host, so
+those are the answers where it runs too. Whatever the level, one that draws entropy
 (`Math.random()`, a `SecureRandom`'s draw, `UUID.randomUUID()`, a `Random` made with no seed:
 every instance would draw the same), opens a file, reads a socket or standard input, calls
 `System.exit` or a function of an imported WIT interface is left to the module, where it runs
@@ -577,7 +590,8 @@ start-up, whether it read the clock and what the second run found, and the two m
 stored and deflated.
 
 `all` keeps the module of the start-up run here whatever its size, compiled once: for the
-time of an instance's first request, and for a start-up whose heap depends on the clock.
+time of an instance's first request, and for a start-up whose heap depends on the clock other
+than through readings written again.
 `rest-controller`'s Worker under `@EnableWebMvc` is then 4,332,958 B (gzip -9 1,575,175)
 against 4,313,863 B (1,512,288), and answers its first request under node 24 in 279-345 ms
 where it takes 602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
@@ -587,22 +601,30 @@ CPU time on its first request against 5,289; its component is 5,153,695 B (2,495
 against 1.6-1.7. The Maven plugin's `wasm` goal takes any level for one execution, as its
 [`startupImage`](maven-plugin.md#wasm) parameter.
 
-Measured on the examples (2026-12-21, raw / gzip -9): `hello-mvcfn` on `webmvc-fn-lite` and
-`hello-servlet` read no clock, and `config` keeps their images (272,823 / 120,354 B and
-220,172 / 94,753 B) where `auto` leaves them to their modules (322,033 / 141,035 and 256,619 /
-110,417), because their start-ups ask for `PORT`. On Spring Framework (`hello-mvcfn -Pspring`,
-`rest-controller`, `spring-proxies`) the context keeps its start time
-(`StaticWebApplicationContext.startupDate`, `GenericWebApplicationContext.startupDate`), and
-Spring Boot's logback keeps its start time too (`LoggerContext.birthTime`, its status entries'
-timestamps): those images depend on the clock, `config` declines them, and their poms ask for
-`all`, which keeps the same modules as before (`hello-mvcfn -Pspring` 940,368 / 502,893 and its
-Worker 926,000 / 503,136; `rest-controller` 2,206,101 / 1,080,009 and its Worker 2,137,496 /
-1,058,976; Spring Boot 5,153,858 / 2,495,843 and its Worker 5,011,998 / 2,458,065;
-`spring-proxies`'s Worker 2,673,325 / 1,308,823, 13 B less than before the levels). `auto` and `off` leave those to their
-modules: `hello-mvcfn -Pspring` 2,142,117 / 1,018,189 and 2,070,977 / 994,095; `rest-controller`
-2,473,807 / 1,163,833 and 2,390,879 / 1,137,249; Spring Boot 5,531,050 / 2,518,621 and
-5,369,016 / 2,476,889; `spring-proxies` 2,895,169 / 1,360,787. `auto` leaves Spring Boot to its
-module at `%ENVIRON:get-arguments` and its Worker at `%HOST-ARGV`.
+Measured on the examples (2026-12-22, raw / gzip -9; before: the day before, the levels
+just in): a `--no-wasi` Worker's start-up that asks for `PORT` runs where it is compiled at
+`auto` -- `hello-servlet` 256,619 / 110,417 -> 220,172 / 94,753 B (the bytes `config` gave),
+`hello-mvcfn` on `webmvc-fn-lite` 307,520 / 134,277 -> 258,188 / 113,391, `hello-session`
+292,060 / 126,266 -> 258,230 / 111,047, `uploads` 374,995 / 163,174 -> 314,637 / 136,712,
+`hello-blobstore` 219,482 / 92,392 -> 203,751 / 85,700, and on Spring Framework `mvcfn`'s
+Worker, which reads no clock, 2,134,176 / 1,021,099 -> 1,846,305 / 918,441. The start time
+Spring Framework's context keeps (`StaticWebApplicationContext.startupDate`,
+`GenericWebApplicationContext.startupDate`) is written again where an instance starts, so the
+poms ask for `config` for a component and the default for a Worker, where they asked for
+`all`, and the modules are `all`'s plus the 35-36 B that write it: `hello-mvcfn -Pspring`
+940,403 / 504,950 and its Worker 926,035 / 503,181; `rest-controller` 2,206,137 / 1,080,048 and
+its Worker 2,137,532 / 1,059,007; `spring-proxies`'s Worker 2,673,357 / 1,308,783.
+`hello-mvcfn`'s component on `webmvc-fn-lite` reads no clock and is the same bytes at `config`
+(272,823 / 120,354). Spring Boot's start-up keeps 59 values that are written again where an
+instance starts -- logback's start time and its status entries' times, the `Instant`s of its
+property caches, the context's start time -- and three that no reading written again makes: the
+date logback formatted last (a cache whose key is the time it formatted: written again alone,
+the key would have a log line of the instance's first millisecond print the build's date), the
+seed Jackson's symbol table makes of the time, and the calendar of the time Jackson's date
+format copies. So
+`config` and `auto` leave it to the module (5,531,050 / 2,518,621 and its Worker 5,369,016 /
+2,476,889), and its pom asks for `all` (5,153,858 / 2,495,843 and 5,011,998 / 2,458,065, the
+same bytes as before, every time the build's).
 
 
 

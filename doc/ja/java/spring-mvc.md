@@ -248,9 +248,11 @@ public class Application {
 `SERVER_PORT` や `SPRING_APPLICATION_JSON` を設定しても何も変わりません。アプリケーションの設定は
 `application.properties` に書きます
 （[レベルと固定されるもの](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。
-`config` ではなく `all` なのは、logback が開始時刻をヒープに残すからです（`LoggerContext.birthTime`、
-ステータスの項目のタイムスタンプ）。別の時計での `config` の 2 回目の実行がこの違いを見つけ、イメージを
-採用しません。起動時にデプロイ先の環境を読むアプリケーションでは、`startupImage` を指定しません。既定の
+`config` ではなく `all` なのは、開始時に読み直す値では作れない形で、ヒープが時計を残すからです
+（logback が最後に書式化した日時のキャッシュ（`CachingDateFormatter`）、Jackson のシンボルテーブルが
+時刻から作るシード、Jackson の日時の書式がコピーするカレンダー）。別の時計での `config` の 2 回目の
+実行がこれを見つけてイメージを採用せず、`all` は logback の開始時刻や Spring Boot のプロパティの
+キャッシュが持つ `Instant` も含めてビルドの時刻を残します。起動時にデプロイ先の環境を読むアプリケーションでは、`startupImage` を指定しません。既定の
 `auto` では、そうした起動処理はモジュールに残されます。`closed` のインスタンスはリクエストを 1 つずつ
 処理します。`java.net.http.HttpClient`（`RestClient`）に到達するプログラムは、`size` と同じように
 コンパイルされます。
@@ -352,10 +354,10 @@ Spring Framework の上の WebMvc.fn の hello world は 0.93 MB、gzip で 0.50
 2 つ目の実行で Worker を `target/worker/` に書き出します。`webmvc` プロファイル（`mvn -Pwebmvc package`）は、
 同じコントローラーをコンポーネントスキャンと Spring の AOT エンジンで動かします。その Worker は約 2.4 MB、
 gzip で 1.2 MB で、node での最初のリクエストは 0.3 秒です。どちらのモジュールも、起動処理をコンパイル時に
-実行すると小さくなり、インスタンスの最初のリクエストも短くなります。コンポーネントと Worker の実行は
-`startupImage` で `all` を明示的に指定しており、サイズにかかわらず起動処理を実行したモジュールを採用し、
-コンパイルは 1 回で済みます（Spring のコンテキストが開始時刻 `StaticWebApplicationContext.startupDate`
-を残すため時計に依存するイメージで、`config` では採用されません）
+実行すると小さくなり、インスタンスの最初のリクエストも短くなります。コンポーネントの実行は
+`startupImage` で `config` を指定し（起動処理の `PORT` は未設定）、Worker の実行は既定のレベルで起動処理を
+実行します。Spring のコンテキストが保持する開始時刻（`StaticWebApplicationContext.startupDate`）は、
+インスタンスの開始時に読み直して書き込みます
 （[起動処理をコンパイル時に実行する](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。
 コンポーネントも `closed` でコンパイルし、2.2 MB、gzip で 1.1 MB です（既定のレベルでは 11.6 MB と 2.5 MB）。
 

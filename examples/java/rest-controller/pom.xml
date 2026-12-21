@@ -105,10 +105,10 @@
 				<executions>
 					<!--
 						The component, for `wasmtime serve`: one thread, the start-up run where
-						it is compiled. The PORT it reads there is unset: the address
-						`wasmtime serve` is given picks the port. `all`: Spring's context keeps
-						its start time (StaticWebApplicationContext.startupDate), so the image
-						depends on the clock.
+						it is compiled. The PORT it reads there is unset (`config`): the address
+						`wasmtime serve` is given picks the port. The start time Spring's context
+						keeps (StaticWebApplicationContext.startupDate) is written again where an
+						instance starts.
 					-->
 					<execution>
 						<id>component</id>
@@ -118,7 +118,7 @@
 						<configuration>
 							<component>true</component>
 							<optimize>closed</optimize>
-							<startupImage>all</startupImage>
+							<startupImage>config</startupImage>
 						</configuration>
 					</execution>
 					<!--
@@ -137,7 +137,6 @@
 							<hostOutput>true</hostOutput>
 							<optimize>closed</optimize>
 							<emitWorkerEntry>true</emitWorkerEntry>
-							<startupImage>all</startupImage>
 						</configuration>
 					</execution>
 				</executions>

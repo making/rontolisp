@@ -1,27 +1,26 @@
 # Spring's RestClient over the JDK's client
 
-Difficulty: Medium
+Difficulty: High
 
-A `RestClient` over `JdkClientHttpRequestFactory` -- what `RestClient.builder()` picks with no
-other client on the class path -- answers no request at any level (measured 2026-12-21, the Boot
-example plus a `@RestController` asking an origin): its first call is a 500,
-`NoClassDefFoundError: .. JdkClientHttpRequest cannot be linked: .. OutputStreamPublisher cannot be
-read: .. ReactiveAdapterRegistry.java:269:24: cannot find symbol: class Flow.Publisher`
-(`.kb/java-frontend.md`, "One thread of a component", the `RestClient` bullet).
+What is left (measured 2026-12-21; numbers and the tries in `.kb/java-frontend.md`, "One thread
+of a component", the `RestClient` bullet). Done: a library's qualified name of a class no root
+has (`io.smallrye.mutiny.Uni.createFrom()`) throws where it runs.
 
-With a `java.util.concurrent.Flow` of the API's interfaces (tried the same day) the Boot example no
-longer compiles: `ReactiveAdapterRegistry` is read, and its `MutinyRegistrar` names
-`io.smallrye.mutiny.Uni.createFrom()`, a qualified name of a class no source has, which the front
-end refuses at the compile (`:403:20: cannot find symbol: variable io`); only a JDK package's
-(`JavaClasses.namesPlatformClass`) throws where it runs.
-
-Plan:
-
-1. A qualified name of a class no source has, in a library's code, throws where it runs, as a JDK
-   package's does; then `Flow` (JDK 25's answers: `defaultBufferSize()` 256, `Publisher` a
-   `@FunctionalInterface`, `Processor` extending both).
-2. Measure what reading `ReactiveAdapterRegistry` costs every Spring program: no Worker's raw may
-   grow (hello-mvcfn-spring, mvcfn-spring, rest-controller, the Boot example's).
-3. The `RestClient` Boot component at `closed`: its size and first request beside the example's,
-   and a GET answered through `RestClient` on `component-closed` (a request body needs
-   `BodyPublishers.fromPublisher`).
+1. `java.util.concurrent.Flow` without a Worker growing. With it (written and measured, not
+   kept) every Spring Worker grows (hello-mvcfn-spring +1,645 B raw, mvcfn-spring +632,
+   rest-controller +222, the Boot example +621): `ReactiveAdapterRegistry`'s registrars, lowered
+   where they threw, sit behind `REACTIVE_STREAMS_PRESENT`, false on a JDK and here (no
+   `org.reactivestreams`). A lever: such a `static final` decided where the program is compiled
+   (".kb", "A condition the classes the program has decide"), or the user's call to accept the
+   bytes. `RestClient` over `JdkClientHttpRequestFactory` needs `Flow` (`JdkClientHttpRequest`
+   names `OutputStreamPublisher`); with it a GET answers as a JDK's at `component-closed`.
+2. `RestClient.create()` picks `SimpleClientHttpRequestFactory` here (`ClassUtils.isPresent(
+   "java.net.http.HttpClient")` is false: a computed `Class.forName`), a JDK the JDK factory.
+   A constant passed on to `Class.forName` found (tried) flips 15 presence answers of the Boot
+   example (Logback, JUL, Jackson 3, Commons Logging ..) and breaks every request: a class
+   literal of a class the subset takes as unlinked throws where a JDK's `ldc` loads it
+   (`AbstractJackson2HttpMessageConverter`). Needs that class literal loading without linking,
+   then each flipped answer's path checked against the JDK.
+3. A request body: `BodyPublishers.fromPublisher` (a `BodyPublisher` a `Flow.Publisher`).
+4. The relay component's start-up runs where it starts (the fold's budget): first request
+   1.19 s beside the example's 0.33 s.

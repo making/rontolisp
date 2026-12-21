@@ -100,8 +100,10 @@
 						it is compiled. What Spring Boot asks its host as it starts -
 						environment variables, configuration files - is answered there with
 						nothing, so application.properties configures the application. `all`:
-						logback keeps the start time (LoggerContext.birthTime, its status
-						entries' timestamps), so the image depends on the clock.
+						the image depends on the clock otherwise than through readings written
+						again where an instance starts (logback's cache of the last date it
+						formatted, the seed Jackson's symbol table makes of the time, the
+						calendar Jackson's date format copies), so `config` declines it.
 					-->
 					<execution>
 						<id>component</id>

@@ -405,6 +405,14 @@ the program's own files refused where written.** Asked for YAVI
     `javax.xml.datatype.*`: `the class DatatypeFactory of java.util or javax.xml.datatype`
     (one JDK package: its qualified name). A package no root holds, or a module, imported on
     demand keeps the error: the name may be there where the program runs.
+  - **also deferred**: a qualified name read as a value whose first name is no variable and
+    none of whose prefixes is a class (`io.smallrye.mutiny.Uni.createFrom()` in spring-core's
+    `ReactiveAdapterRegistry.MutinyRegistrar`): `cannot find symbol: class
+    io.smallrye.mutiny.Uni`, a class the library was compiled against
+    (`JavaClasses.unknownClass`, beside the JDK-package arm; the program's own files keep
+    `cannot find symbol: variable io`). The class named is the whole qualifier (`a.b.C.f.g`
+    names `a.b.C.f`): which prefix is a package, no root says. Pinned: the java-spec case below
+    (`Linked.named`).
   - **Nothing after a statement that throws where it runs is lowered** (`statements`, as the
     `if` and local paths did): logback's `RollingCalendar` and Jackson's `DOMSerializer` call
     a `super(..)` the subset lacks, then read `this`, which was refused as before the
@@ -823,7 +831,7 @@ top, whose directory rule then answers (`../top.txt` found).
 - **Beside it**: a qualified name of a JDK package naming no class the subset has, read as a
   value (`java.util.ResourceBundle.getBundle("m")`), is refused as `the class
   java.util.ResourceBundle`, not `cannot find symbol: variable java`
-  (`JavaClasses.namesPlatformClass`).
+  (`JavaClasses.unknownClass`).
 - Pinned by java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
   (`resources()`, its JDK leg's library classes carrying the `library:` entries that are no
   `.java`; `computed()`, `bundles()`, `services()`, `urls()`, `directories()`,
@@ -10874,17 +10882,42 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   that wakes in the reply's wait and ends the request thread's wait, held until the reply or
   thirty seconds. A request body is `BodyPublishers.fromPublisher` over `OutputStreamPublisher` on
   the factory's executor, which the library does not have (refused where it runs).
-  **No `RestClient` over it answers at any level** (measured 2026-12-21, the Boot example plus a
-  `@RestController` asking an origin, `mvn package`, every level): the first call is a 500,
-  `NoClassDefFoundError: the class org.springframework.http.client.JdkClientHttpRequest cannot be
-  linked: .. OutputStreamPublisher cannot be read: .. ReactiveAdapterRegistry.java:269:24: cannot
-  find symbol: class Flow.Publisher`; the component is the same bytes at `closed` before and after
-  o69 (the client is never reached). With a `java.util.concurrent.Flow` of the API's interfaces
-  (tried; JDK 25: `defaultBufferSize()` 256, `Publisher` a `@FunctionalInterface`) the Boot
-  example no longer compiles: `ReactiveAdapterRegistry` read, its `MutinyRegistrar` names
-  `io.smallrye.mutiny.Uni.createFrom()` (`:403:20: cannot find symbol: variable io`), a qualified
-  name of a class no source has, refused at the compile where only one of a JDK package
-  (`JavaClasses.namesPlatformClass`) throws where it runs.
+  Measured 2026-12-21 (the Boot example plus a `@RestController` relaying through a
+  `RestClient`, `mvn package`, `closed` + `startupImage`, wasmtime 51.0.0; probe sources in no
+  tree):
+  - **`RestClient.create()` picks `SimpleClientHttpRequestFactory` here**, a JDK
+    `JdkClientHttpRequestFactory`: `DefaultRestClientBuilder.JDK_CLIENT_PRESENT` is
+    `ClassUtils.isPresent("java.net.http.HttpClient")`, a `Class.forName` of a parameter, which
+    finds what metadata or a constant at the call names only (a native image is told `true` by
+    Spring's `PreComputeFieldFeature`). Its first call is a 500, `NoSuchMethodError:
+    URL.openConnection(Proxy)` (one statement holds both arms of `proxy != null ? ..`; the
+    subset has no `HttpURLConnection` either).
+  - **Tried, not kept: a constant passed to `Class.forName` through an unassigned parameter**
+    of a static or private method, found as `literalForName` finds one (`ClassUtils.isPresent`,
+    `forName`, `resolveClassName`, Commons Logging's `isClassAvailable`): the JDK's answer, but
+    in the Boot example it flips 15 names (`ch.qos.logback.classic.LoggerContext`,
+    `java.util.logging.LogManager`, `tools.jackson.databind.ObjectMapper`,
+    `org.slf4j.bridge.SLF4JBridgeHandler`, `org.apache.commons.logging.impl.LogFactoryImpl`,
+    `java.net.http.HttpClient`, ..), and every request was a 500: Spring MVC's Jackson body
+    advice asks `AbstractJackson2HttpMessageConverter.class.isAssignableFrom(..)`, a class
+    literal of a class the subset takes as unlinked (no jackson-core 2), which throws here where
+    a JDK's `ldc` loads the class without linking it. Each flipped name changes what the program
+    runs (the logging system first).
+  - **`java.util.concurrent.Flow`, not kept** (the API's names; JDK 25 probe: `defaultBufferSize()`
+    256, `Publisher` a `@FunctionalInterface`, one private constructor): raw / gzip -9, base ->
+    with it, hello-mvcfn-spring's Worker 926,000 / 503,162 -> 927,645 / 503,969, mvcfn-spring's
+    1,846,305 / 918,457 -> 1,846,937 / 919,700, rest-controller's 2,137,496 / 1,059,002 ->
+    2,137,718 / 1,059,138, the Boot example's 5,011,998 / 2,458,091 -> 5,012,619 / 2,458,728;
+    hello-servlet identical. What grows is `ReactiveAdapterRegistry`'s registrars
+    (`FlowAdaptersRegistrar`'s anonymous `Flow.Subscription` and lambda, `ReactorRegistrar`'s
+    `EMPTY_FLOW`), lowered where they threw, behind `REACTIVE_STREAMS_PRESENT` (no
+    `org.reactivestreams`: false on a JDK and here), so never run.
+  - **With `Flow` and `requestFactory(new JdkClientHttpRequestFactory())`** the GET answers as a
+    JDK's at `component-closed`: the origin's body (21-35 ms after the first request), an
+    origin's 404 a 500 (`HttpClientErrorException$NotFound`). 5,618,132 / 2,559,126 B beside
+    the example's 5,154,908 / 2,497,156; first request of a fresh `wasmtime serve` 1.19-1.24 s
+    (`/` or the relay) beside the example's 0.32-0.34 s: its build warns `the fold of the
+    start-up's heap had not ended within its budget`, so the start-up runs where it starts.
 - **What is refused beyond a reactor's `closed`**: nothing. `main` waiting for ever after
   `start()` is, as there. A program's own thread waiting with a deadline above a sleeping one is
   too, so an asynchronous servlet whose task sleeps is: servlet-httpserver's `Timeouts` is such a

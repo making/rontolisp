@@ -21,12 +21,11 @@ The component is compiled
 [`closed`](../../../doc/en/compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed),
 with its start-up run where it is compiled
 ([`startupImage`](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed))
-`all`: an instance takes one request at a time, which costs a handler that waits for nothing no
-time, and the start-up's `PORT` is the build's, none: `wasmtime serve --addr` picks the port.
-The default level `auto` leaves a start-up that asks for `PORT` to the module. On
-`webmvc-fn-lite` the start-up reads no clock, so `config` keeps the same image; the pom asks
-for `all` because `-Pspring`'s context keeps its start time
-(`StaticWebApplicationContext.startupDate`), which `config` declines.
+`config`: an instance takes one request at a time, which costs a handler that waits for nothing
+no time, and the start-up's `PORT` is the build's, none: `wasmtime serve --addr` picks the port.
+The default level `auto` leaves a component's start-up that asks for `PORT` to the module. On
+Spring Framework (`-Pspring`) the start time the context keeps
+(`StaticWebApplicationContext.startupDate`) is written again where an instance starts.
 
 The same file, unchanged, is a Cloudflare Worker:
 [`cloudflare-workers/hello-mvcfn-one-source`](../../cloudflare-workers/hello-mvcfn-one-source).

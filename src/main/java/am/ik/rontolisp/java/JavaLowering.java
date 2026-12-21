@@ -7637,8 +7637,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.classes.accessible(found, this.unit, expression.pos());
 			this.classes.used(found);
 		}
-		else if (this.classes.namesPlatformClass(name, this.currentClass, this.unit, expression.pos())) {
-			throw JavaClasses.missing(this.unit.source(), expression.pos(), "the class " + name, name);
+		else if (this.classes.unknownClass(name, this.currentClass, this.unit,
+				expression.pos()) instanceof LispReadException unknown) {
+			throw unknown;
 		}
 		return found;
 	}
