@@ -2494,7 +2494,7 @@ public final class StartupImage {
 			IdentityHashMap<LispVal, LispMacroExpander.StructDefinedNames> structures = new IdentityHashMap<>();
 			for (LispVal form : out) {
 				LispMacroExpander.StructDefinedNames names = LispMacroExpander.defstructDefinedNames(form);
-				if (names != null && isJavaName(names.structName())) {
+				if (names != null && StartupFold.isJavaName(names.structName())) {
 					structures.put(form, names);
 				}
 				else {
@@ -2637,7 +2637,7 @@ public final class StartupImage {
 					if (defined.includeParent() != null) {
 						includes.put(defined.structName(), defined.includeParent());
 					}
-					if (isJavaName(defined.structName()) && unmade.contains(defined.structName())) {
+					if (StartupFold.isJavaName(defined.structName()) && unmade.contains(defined.structName())) {
 						candidates.add(defined);
 						this.definitions.put(form, defined.structName());
 						index(defined.structName(), (LispCons) form);
@@ -3055,7 +3055,7 @@ public final class StartupImage {
 			for (LispVal form : this.program) {
 				if (LispNames.DEFUN.equals(member(form))) {
 					String resolved = analysis.resolvedName(form);
-					if (resolved != null && !reached.contains(resolved) && isJavaName(resolved)) {
+					if (resolved != null && !reached.contains(resolved) && StartupFold.isJavaName(resolved)) {
 						candidates.computeIfAbsent(memberName(resolved), key -> new ArrayList<>()).add(form);
 					}
 				}
@@ -3826,23 +3826,6 @@ public final class StartupImage {
 		private static String memberName(String name) {
 			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
 			return qn != null ? qn.member() : name;
-		}
-
-		/**
-		 * Whether a function is one of the lowered Java program's: its name has a letter
-		 * the reader would have upcased. A function of the run-time library may be named
-		 * by the backend where no form does, so only these are dropped.
-		 */
-		private static boolean isJavaName(String name) {
-			if (name.contains("::") || name.startsWith(":")) {
-				return false;
-			}
-			for (int i = 0; i < name.length(); i++) {
-				if (Character.isLowerCase(name.charAt(i))) {
-					return true;
-				}
-			}
-			return false;
 		}
 
 		/**

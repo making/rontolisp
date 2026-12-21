@@ -1685,6 +1685,15 @@ class StartupImageTest {
 		assertThat(reached.declined()).isNull();
 		assertThat(reached.program().getLast().print()).isEqualTo("(RONTOLISP::%SOCK-FLUSH-ALL)");
 		assertThat(reached.program()).anyMatch(form -> form.print().startsWith("(RONTOLISP::%STARTUP-IMAGE "));
+		// the fold walks the socket run time as code called by anything: no branch of it
+		// is cut to the trap a request would take
+		assertThat(reached.program())
+			.filteredOn(form -> form.print().startsWith("(DEFUN RONTOLISP::%SOCK-")
+					|| form.print().startsWith("(RONTOLISP:ASYNC-DEFUN RONTOLISP::%SOCK-")
+					|| form.print().startsWith("(DEFUN RONTOLISP::%TCP-")
+					|| form.print().startsWith("(RONTOLISP:ASYNC-DEFUN RONTOLISP::%TCP-"))
+			.isNotEmpty()
+			.allMatch(form -> !form.print().contains("%STARTUP-UNREACHED"));
 		StartupImage.Run replayed = new StartupImage.Run(reach.features(), "1700000000", StartupImage.Level.CONFIG);
 		assertThat(replayed.evaluate(reached.program(), reached.program().size() - 1)).isNull();
 		assertThat(replayed.written()).isEqualTo("listening 8080\n");
