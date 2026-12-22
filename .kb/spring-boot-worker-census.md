@@ -8,7 +8,8 @@ start-up image `all`), 2026-12-22 at `e59586aca`: 5,015,992 B raw, 2,458,911 `gz
 CLI's build of the pom's `worker` execution is `mvn package`'s byte for byte (the source path
 is the `sourcePath` lines of `target/rontolisp/worker.wasm.status`). **The tables are of that
 module; the range-coded pack made since takes its data to 924,742 B and the module to
-4,578,374 / 2,222,900**, every other row as it stands.
+4,578,374 / 2,222,900**, every other row as it stands (4,524,226 / 2,210,788 on the tree
+merged that day, whose image decoder and character tables moved the code too).
 
 Tools: `.todo/artefacts/o86-the-spring-boot-worker-s-bytes-where-they-go-and-the-largest-lever/`
 (`tools/wasmsec.py` the sections; `origin.py` the code by origin off

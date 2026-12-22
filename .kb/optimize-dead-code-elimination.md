@@ -887,7 +887,21 @@ worlds', hello-servlet's). Under node 24 (9 to 15 fresh instances a series, the 
 turn, load 50-75): Boot's instance made in 64.8-98.7 ms where 11.5-18.4, its first request's
 median 261-415 ms where 223-432; rest-controller's instance 39.4 where 7.8, its first request
 132 where 73; hello-mvcfn-spring's first request 64 where 59; the lite hello-mvcfn's instance
-2.9 where 0.5. Pin: `WasmDataPackTest` (a module through wasmtime
+2.9 where 0.5.
+
+**On the tree merged the same day** (the image's decoder the backend's own bodies,
+[startup-image.md](startup-image.md), "The decoder's own bodies"; the full-Unicode character
+tables; a pack's floor 1 KiB), every Worker built again: Boot's 4,524,226 / 2,210,788 (the
+other side's LZ4 one 4,965,841 / 2,446,996), its start-up left to the module 4,967,888 /
+2,256,394; rest-controller's 1,933,852 / 955,127, `-Pwebmvc` 2,186,651 / 1,078,728;
+mvcfn-spring's 1,672,878 / 826,168 (5,144,511 / 1,671,671 at `size`); hello-mvcfn-spring's
+799,624 / 437,424 (4,969,587 / 1,622,883 at `size`); the lite hello-mvcfn's 240,202 /
+107,334; hello-servlet's 205,344 / 90,257; the answers the same. **What the decoding is of a
+first request now**: in a fresh node process (the o29 artefacts' `first-request.mjs`, thread
+CPU, five runs in turn, load 95-116) Boot's instance is made in 107-118 ms where the LZ4
+module's is in 31-35, of a first `GET /` of 416-450 ms; at load 40 that request was 233 ms,
+its instance 25. The decoder's first milliseconds run as first compiled there, which the
+in-process series above do not show. Pin: `WasmDataPackTest` (a module through wasmtime
 in each mode, the smallest of the three, the format's decoder over its boundaries),
 `WasmTreeShakerCorpusTest`.
 

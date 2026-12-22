@@ -457,8 +457,8 @@ that handed it over does next.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 4,988,902 B (gzip -9 1,629,462) | 818,104 B (448,431), **-83.6%** |
-| `mvcfn` | 5,160,456 B (1,677,119) | 1,684,250 B (828,542), **-67.4%** |
+| `hello-mvcfn` | 4,969,587 B (gzip -9 1,622,883) | 799,624 B (437,424), **-83.9%** |
+| `mvcfn` | 5,144,511 B (1,671,671) | 1,672,878 B (826,168), **-67.5%** |
 
 **A served component's instance takes one request at a time under `closed`.** A request
 that arrives while another's threads run or wait is answered after them: a handler that
