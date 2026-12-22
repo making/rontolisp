@@ -1139,8 +1139,8 @@ its own carries rontolisp's.
 `:connect-timeout`: a part of a millisecond counts as one, and the body of a reply is not
 timed. In a component the limit of `timeout` is counted once for the connection and
 once more for the start of the reply. On a `--no-wasi` reactor whose host fetches
-(`--host-fetch`) a client's `connectTimeout` is an `IOException` where the request is sent:
-the connection is the host's.
+(`--host-fetch`) a client's `connectTimeout` is kept and answered, and has no effect: the host
+makes the connection under its own limits.
 The `timeout()` of an `HttpRequest` of a program's own class is an
 `UnsupportedOperationException` where the request is sent, in a program that gives no
 builder a time limit.
@@ -1178,8 +1178,9 @@ waiting in `sleep` does, so a `main` may ask the program's own server.
 it as the page would: a site answers only what it lets the page ask (CORS), and the browser
 follows every redirect whatever `followRedirects` says, undoes a `Content-Encoding` it knows
 (gzip and the like) and sends a `User-Agent` of its own. A failure, a refused connection
-included, is an `IOException` with the browser's words, and so is a request with a time
-limit. A program that starts threads sends a request when it is made and waits there until
+included, is an `IOException` with the browser's words. A client's `connectTimeout` has no
+effect. A request's `timeout` is kept where the playground runs a program on the interpreter
+in a cross-origin isolated page; anywhere else a request with one is an `IOException`. A program that starts threads sends a request when it is made and waits there until
 the whole reply is in: no other thread goes on meanwhile.
 
 **Cookies** are the client's own: one given a cookie handler asks it before each request

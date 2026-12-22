@@ -47,12 +47,15 @@ public final class BrowserHttp {
 	 * {@code "2"})
 	 * @param hasBody {@code "1"} for a text body, {@code "2"} for an octet body (one
 	 * character each below 256), {@code "0"} for none
+	 * @param firstByte the milliseconds the reply's head is due within, counted from now,
+	 * or {@code ""} for no limit; the broker aborts the fetch and answers
+	 * {@code request timed out} once they pass
 	 * @return the request id to pass to {@link #awaitResponse}, or {@code "sync"} when
 	 * the async path is unavailable (not in a worker, no cross-origin isolation, or no
 	 * {@code rontoFetchBroker} declared by the worker's host) and the caller must fall
 	 * back to {@link #request}
 	 */
-	@JS(args = { "method", "url", "reqHeaders", "body", "hasBody" },
+	@JS(args = { "method", "url", "reqHeaders", "body", "hasBody", "firstByte" },
 			value = """
 					try {
 					  if (typeof importScripts !== 'function' || globalThis.rontoFetchBroker !== true
@@ -67,14 +70,15 @@ public final class BrowserHttp {
 					  postMessage({ type: 'ronto-fetch', sab: sab, method: method, url: url, reqHeaders: reqHeaders,
 					                body: hasBody === '1' ? body
 					                  : hasBody === '2' ? Uint8Array.from(body, function (c) { return c.charCodeAt(0); })
-					                  : null });
+					                  : null,
+					                firstByteTimeout: firstByte === '' ? undefined : Number(firstByte) });
 					  return id;
 					} catch (e) {
 					  return 'sync';
 					}
 					""")
 	public static native JSString start(JSString method, JSString url, JSString reqHeaders, JSString body,
-			JSString hasBody);
+			JSString hasBody, JSString firstByte);
 
 	/**
 	 * Block until the response for the given request id arrives, and return it. The
