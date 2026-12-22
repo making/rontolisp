@@ -8384,20 +8384,10 @@ member) or is refused where the request is sent (`deviations.md`, "The HTTP clie
   names of its connection and thread (`SocketTube(1) [main] `, not carried); `onError(t)` an
   `IOException` of `t`'s message holding it from `send` and `t` itself from `sendAsync`
   (`Refusal`, as a cookie handler's); a redirect that keeps the body subscribes again.
-  **Framing is the transport's, not the body's** (measured 2026-12-22 against an origin
-  echoing what it was sent; `ofString`, `ofByteArray`, `ofInputStream`, `fromPublisher(p)`,
-  `fromPublisher(p, 3)`): JDK 25 a length, a length, chunked, chunked, a length; the
-  interpreter, the JVM backend and a `--native` executable a length for all five; a
-  component under `wasmtime run` chunked for all five; node's `fetch` under a
-  `--host-fetch` Worker a length for the bodies `RestClient` gave it -- so Spring's
-  `RestClient`, which gives its publisher a length, reaches an origin with `Content-Length`
-  on a JDK and on every leg but the component, which chunks. **Decided**: worth stating the
-  length in a component for a body it has whole (an origin may refuse a chunked request,
-  411; every other leg and the JDK state it), which is the transport's to do (`http.lisp`'s
-  `%fetch-send`), not the Java client's: `.todo/o88`. Not worth chunking where a JDK
-  chunks: every leg takes the body whole, and a length is what every origin takes. Pinned
-  as measured: java-http-server-spec `spring-boot-rest-client`,
-  `how-the-text-sent-on-is-framed` (the component's deviation). A
+  **Framing is the transport's, not the body's**: every leg takes the body whole and states its
+  length, a component too ([fetch-http.md](fetch-http.md), "The request on the wire"); JDK 25
+  chunks `ofInputStream` and a publisher given no length. Not worth chunking there: a length is
+  what every origin takes. A
   body of `BodyPublishers` subscribed to by the program (`Body.subscribe`, `Whole`): at the
   first request its octets as one item where it has any, then the end; a request for none
   `IllegalArgumentException: non-positive subscription request: N`; a stream's failure that
