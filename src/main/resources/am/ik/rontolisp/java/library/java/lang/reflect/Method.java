@@ -133,6 +133,33 @@ public final class Method extends Executable {
         return made;
     }
 
+    // linedAll, where a library's class's line may hold methods reflection runs: one whose
+    // flags tell a use ('u', then its number among its class's, or -1 of one no call of the
+    // program reaches) is called through the lowering's function of its class's uses
+    // (AccessibleObject.uses0); any other is absent
+    static Object[] ranAll(Class<?> declaring, String text, Object[] types, String module, int classFlags,
+            int test) {
+        // the test of owned, written here: what analyzes the program for each class a line is
+        // of then knows which of the two the line is, where one function asked by every reader
+        // answered either
+        if (module.charAt(0) != '~') {
+            return jdkAll(declaring, text, types, module, classFlags, test);
+        }
+        String packageName = ownPackage(declaring);
+        String topLevel = ownTopLevel(declaring, module);
+        int visible = classFlags & VISIBLE;
+        String[] entries = text.isEmpty() ? new String[0] : text.split(";");
+        Object[] made = new Object[entries.length];
+        for (int index = 0; index < made.length; index++) {
+            String[] words = entries[index].split(" ");
+            boolean runs = words[1].indexOf('u') >= 0;
+            made[index] = found(declaring, words[0], index, type(types, words[2]), types(types, words[3]),
+                    types(types, word(words, 4)), flags(words[1], runs ? visible : visible | ABSENT), packageName,
+                    topLevel, runs ? uses0(declaring, use(words[1])) : null);
+        }
+        return made;
+    }
+
     // the method of no parameter of a name a class of the JDK declares, from its line of the
     // lowering's text of the methods of none (AccessibleObject.described), an entry each:
     // "name flags returned place [exceptions]"; null where it declares none of the name. A

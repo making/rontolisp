@@ -112,3 +112,26 @@ validated; it was found by halving the functions the pass may touch on `rest-con
 module as the pack receives it, run under node with its `worker.js` (the index order and
 `WasmUntargetedBlocks` behind the pass make a module that runs without the pack).
 
+
+## The members' rows as lines (`tools/`, 2026-12-23 on `171e2b5d2`)
+
+What `.kb/spring-boot-worker-census.md` ("The members' rows as lines") and
+`.kb/java-frontend.md` ("A library's class a member of which reflection runs is a line too")
+were measured with. A Worker's IR is its compile with `--dump-ir` (the forms its backend is
+handed, the start-up's fold applied).
+
+| Tool | Reads | Answers |
+| --- | --- | --- |
+| `sexp.py` | -- | the reader of an IR dump's forms the three below share |
+| `rows.py IR-LINES` | the lines of an IR beginning `(DEFUN \|%class-members%placed%rest` | the rows the arms make, by maker and by what their last argument is (none, a lambda, a closure the image holds) |
+| `lines.py IR-LINES OUT` | the same | the lines those rows would be in the members' text, an estimate of their form, written to OUT |
+| `InsertProbe.java IMAGE [AT FILE]...` (package `am.ik.wasm`) | an image (`ImageOf`), a file of bytes | what the bytes cost the Huffman stream where they stand |
+| `linecount.py IR...` | IR dumps | the lines of each members' text: the JDK's, a library's with no member run, a library's with a use, and their characters |
+| `families.py BUILD.ERR [REGEX]` | the `[func-size]` lines | the reflection tables' functions by family; with REGEX, the functions it names |
+| `reach.py REACHED [REGEX]` | a `-Drontolisp.startup-image.fold.reached` file | whether the fold reached each function REGEX names, its contexts, its walks, its first reacher |
+
+The fold's own switches told the rest (`.kb/startup-image.md`, "The fold"): `.debug=true`
+(why an image was declined, the fold's joins), `.fold.stats=true` (the most joins, the most
+walks), `.fold.why=NAME;NAME` (a function's walks and their arguments: which `Method` a walk
+of `Method.invoked` is of), `.fold.budget-joins=N` (a fold past its budget, ended to be
+read).

@@ -22,7 +22,8 @@ last section, "What the three levers left were worth". The ladders' pass made si
 it to 4,266,019 / 2,105,019 on `9ddbba9b1`
 ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A ladder's arms"),
 and the Object dispatchers' arms through a table of functions to 4,263,301 / 2,103,322 on
-`b69d500d2` (the same file, "The arms of a dispatch, a table of functions").
+`b69d500d2` (the same file, "The arms of a dispatch, a table of functions"). The members'
+rows as lines take it to 4,035,870 / 2,048,890 on `171e2b5d2`: the last section here.
 
 ## Sections
 
@@ -221,4 +222,40 @@ spans a file).
   default 29,563 B less, 0.69%
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A ladder's
   arms"). Not made.
+
+## The members' rows as lines (2026-12-23, on `171e2b5d2`)
+
+**Weighed first** (`tools/rows.py`, `lines.py` and `InsertProbe.java` of the artefacts, off
+the Worker's `--dump-ir`): `%class-members%placed%rest`'s arms made 2,192 rows in 241
+classes -- `Method.plain` 887, `Method.found` 545, `Field.found` 630, `Constructor.found`
+130; 1,345 with a lambda of their own, 405 with a closure the image holds, 442 with none --,
+84,668 B of code. The same rows as entries of the members' text: 60,998 characters in 238
+lines, **11,059 B of the packed memory** where they stand behind that text (5.0 B a row;
+18,295 alone under `gzip -9`). With the rows went the lookups' arms by a name
+(`%class-method%placed` 36,410 B in 231 functions, `%class-field%placed` 24,153 in 101),
+which made each member again, and the rows' lambdas (537 functions, 18.8 KB, each an arm
+of the funcall dispatch).
+
+**Made** ([java-frontend.md](java-frontend.md), "A library's class a member of which
+reflection runs is a line too"): 4,263,456 / 2,103,493 -> 4,035,870 / 2,048,890 B (-227,586,
+5.34%; gzip -54,603).
+
+| section | before | after |
+| --- | ---: | ---: |
+| code (32,795 -> 31,161 functions) | 3,255,016 | 3,031,410 |
+| data | 863,810 | 873,974 |
+| global (16,904 -> 15,166) | 86,395 | 77,005 |
+| function | 33,154 | 31,509 |
+| element | 21,323 | 18,272 |
+
+The bodies by origin: the reflection tables 409,728 -> 250,365 B (3,676 -> 2,382
+functions), the funcall dispatch 154,027 -> 94,627, the top-level chunks and quoted data
+109,467 -> 98,715, the kernel 110,482 -> 103,031; the image's makers 11,769 -> 22,183 (a
+class's uses the image holds a closure of) and the run time's Lisp 154,539 -> 159,637 (the
+readers).
+
+**Left of the tables** (250,365 B): `%jdk-methods` 67,010 in 14 functions, the classes'
+uses 36,218 in 190 (`%class-uses`, a closure a class), `%class-annotated%placed` 31,682,
+the constructors' makers 31,637 in 11 (0.8% of the module: a body a class of the 2,700 with
+a constructor of no parameter), `$Annotations` 25,273 in 1,366, `$Members` 11,815 in 556.
 

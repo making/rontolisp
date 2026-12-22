@@ -29423,6 +29423,47 @@ standalone:
                   instances.add(tried(() -> type.getDeclaredConstructor().newInstance().getClass().getSimpleName()));
               }
               System.out.println(instances);
+              // the members an entry names run, their classes lines of that text all the
+              // same (sixteen such classes or more are): a method called on an instance,
+              // through the interface declaring it and on none, with arguments of a
+              // variable arity; a field read, a constant too; an object of another class
+              // and arguments too many refused
+              Class<?> low = racked.get(10);
+              Class<?> deep = racked.get(13);
+              Object boxed = box.getDeclaredConstructor(Object.class).newInstance("in");
+              Object deepest = deep.getDeclaredConstructor().newInstance();
+              java.lang.reflect.Method boxHeld = box.getDeclaredMethod(named("held"));
+              java.lang.reflect.Method depth = deep.getDeclaredMethod(named("depth"));
+              java.lang.reflect.Field value = box.getDeclaredField(named("value"));
+              java.lang.reflect.Field mark = deep.getDeclaredField(named("MARK"));
+              System.out.println(boxHeld.invoke(boxed) + " " + held.getDeclaredMethod(named("empty")).invoke(boxed) + " "
+                      + box.getMethod(named("empty")).invoke(box.getDeclaredConstructor(Object.class).newInstance((Object) null))
+                      + " " + varied.getDeclaredMethod(named("sum"), int[].class).invoke(null, new int[] { 1, 2, 3 }) + " "
+                      + depth.invoke(deepest) + " " + mark.get(null) + " " + mark.getChar(deepest) + " "
+                      + tried(() -> value.get(boxed)) + " " + tried(() -> depth.invoke(boxed)) + " "
+                      + tried(() -> depth.invoke(deepest, 1)));
+              // a field written: a final one of an instance once it is made accessible, a
+              // static one of a class of another package; a constant and a value of
+              // another type refused
+              value.setAccessible(true);
+              value.set(boxed, "out");
+              java.lang.reflect.Field lowDepth = low.getDeclaredField(named("depth"));
+              java.lang.reflect.Method level = low.getDeclaredMethod(named("level"));
+              java.lang.reflect.Constructor<?> lowMaker = low.getDeclaredConstructor();
+              String closed = tried(() -> lowDepth.get(null));
+              lowDepth.setAccessible(true);
+              level.setAccessible(true);
+              lowMaker.setAccessible(true);
+              lowDepth.setInt(null, 5);
+              System.out.println(boxHeld.invoke(boxed) + " " + value.get(boxed) + " " + tried(() -> value.get(deepest)) + " "
+                      + closed + " " + lowDepth.get(null) + " " + level.invoke(lowMaker.newInstance()) + " "
+                      + tried(() -> {
+                          mark.set(null, 'e');
+                          return "set";
+                      }) + " " + tried(() -> {
+                          lowDepth.set(null, "five");
+                          return "set";
+                      }));
           }
 
           interface Counter {
@@ -29904,24 +29945,39 @@ standalone:
             { "type": "java.util.LinkedList", "methods": [ { "name": "<init>", "parameterTypes": [] } ] },
             { "type": "java.lang.String", "methods": [ { "name": "isBlank", "parameterTypes": [] } ] },
             { "type": "java.lang.Class" },
-            { "type": "geo.Shelf" },
-            { "type": "geo.Shelf$Slot" },
-            { "type": "geo.Racks" },
-            { "type": "geo.Racks$Held" },
-            { "type": "geo.Racks$Frame" },
-            { "type": "geo.Racks$Box" },
-            { "type": "geo.Racks$Box$Lid" },
-            { "type": "geo.Racks$Drawer" },
-            { "type": "geo.Racks$Wide" },
-            { "type": "geo.Racks$Low" },
-            { "type": "geo.Racks$Hidden" },
+            { "type": "geo.Shelf", "methods": [ { "name": "name", "parameterTypes": [] } ] },
+            { "type": "geo.Shelf$Slot", "methods": [ { "name": "toString", "parameterTypes": [] } ] },
+            { "type": "geo.Racks", "methods": [ { "name": "count", "parameterTypes": [] } ] },
+            { "type": "geo.Racks$Held", "methods": [ { "name": "empty", "parameterTypes": [] } ] },
+            { "type": "geo.Racks$Frame", "methods": [ { "name": "keys", "parameterTypes": [] } ] },
+            {
+              "type": "geo.Racks$Box",
+              "methods": [
+                { "name": "<init>", "parameterTypes": [ "java.lang.Object" ] },
+                { "name": "held", "parameterTypes": [] }
+              ],
+              "fields": [ { "name": "value" } ]
+            },
+            { "type": "geo.Racks$Box$Lid", "methods": [ { "name": "inside", "parameterTypes": [] } ] },
+            { "type": "geo.Racks$Drawer", "fields": [ { "name": "label" } ] },
+            { "type": "geo.Racks$Wide", "methods": [ { "name": "width", "parameterTypes": [] } ] },
+            {
+              "type": "geo.Racks$Low",
+              "methods": [ { "name": "level", "parameterTypes": [] } ],
+              "fields": [ { "name": "depth" } ]
+            },
+            { "type": "geo.Racks$Hidden", "fields": [ { "name": "secret" } ] },
             { "type": "geo.Racks$Outer" },
-            { "type": "geo.Racks$Outer$Deep" },
-            { "type": "geo.Racks$Varied" },
+            {
+              "type": "geo.Racks$Outer$Deep",
+              "methods": [ { "name": "depth", "parameterTypes": [] } ],
+              "fields": [ { "name": "MARK" } ]
+            },
+            { "type": "geo.Racks$Varied", "methods": [ { "name": "sum", "parameterTypes": [ "int[]" ] } ] },
             { "type": "geo.Racks$Empty" },
-            { "type": "geo.Racks$Typed" },
-            { "type": "geo.Racks$KeptChild" },
-            { "type": "geo.Racks$OverChild" },
+            { "type": "geo.Racks$Typed", "methods": [ { "name": "top", "parameterTypes": [] } ] },
+            { "type": "geo.Racks$KeptChild", "methods": [ { "name": "held", "parameterTypes": [] } ] },
+            { "type": "geo.Racks$OverChild", "methods": [ { "name": "held", "parameterTypes": [] } ] },
             { "type": { "proxy": [ "geo.Greeter", "tables.Main$Counter" ] } },
             {
               "type": {
@@ -31071,6 +31127,8 @@ standalone:
       [0 Stand shelf, 1 IllegalAccessException: class tables.Main cannot access a member of class geo.Shelf with package access, 2 IllegalAccessException: class tables.Main cannot access a member of class geo.Shelf with package access, public java.lang.Comparable geo.Stand.first(java.util.Collection) throws java.lang.IllegalStateException, public java.lang.String geo.Shelf.name(), public java.lang.String geo.Stand.toString(), public static java.lang.Object geo.Shelf.slot() throws java.lang.Exception] Slot 1
       public static final int geo.Racks$Held.LIMIT public default boolean geo.Racks$Held.empty() T public <R> geo.Racks$Box<R> geo.Racks$Box.map(java.util.function.Function<? super T, ? extends R>) char true public geo.Racks$Drawer(geo.Racks,java.lang.String) [class java.lang.Number, java.lang.Comparable<T>] [geo.Racks$Held<V>] NoSuchMethodException: geo.Racks$Held.full() NoSuchFieldException: none
       [IllegalAccessException: class tables.Main cannot access a member of class geo.Racks$Wide with modifiers "protected", IllegalAccessException: class tables.Main cannot access a member of class geo.Racks$Low with package access, IllegalAccessException: class tables.Main cannot access a member of class geo.Racks$Hidden with modifiers "private", Outer, Deep, Varied, Empty, IllegalAccessException: class tables.Main cannot access a member of class geo.Racks$Typed with modifiers "protected"]
+      in false true 6 2 d d IllegalAccessException: class tables.Main cannot access a member of class geo.Racks$Box with modifiers "private final" IllegalArgumentException: object of type geo.Racks$Box is not an instance of geo.Racks$Outer$Deep IllegalArgumentException: wrong number of arguments: 1 expected: 0
+      out out IllegalArgumentException: Can not get final java.lang.Object field geo.Racks$Box.value on geo.Racks$Outer$Deep IllegalAccessException: class tables.Main cannot access a member of class geo.Racks$Low with package access 5 5 IllegalAccessException: Can not set static final char field geo.Racks$Outer$Deep.MARK to java.lang.Character IllegalArgumentException: Can not set static int field geo.Racks$Low.depth to java.lang.String
       hi hi proxy! 7 true false true [Greeter.greet[you], Greeter.greet[all], Object.toString, Object.hashCode, Object.equals/1, Object.equals/1, Object.equals/1] true true public java.lang.String java.lang.Object.toString()
       Counter initialized
       6 twice? twice? fixed [Counter.count[a, [1, 2]], Counter.count[b, []], Counter.twice[c], Greeter.greet[d]]

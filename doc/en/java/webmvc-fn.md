@@ -198,9 +198,9 @@ runtime hints then name four defaults, not eleven. The Cloudflare Worker modules
 | --- | --- | --- |
 | [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn), MVC.fn | 0.76 MB | 0.42 MB |
 | [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn), MVC.fn | 1.61 MB | 0.79 MB |
-| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller), `@RestController` ([Annotated controllers](spring-mvc.md)) | 1.86 MB | 0.92 MB |
+| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller), `@RestController` ([Annotated controllers](spring-mvc.md)) | 1.83 MB | 0.91 MB |
 
-So `mvcfn` is some 14% smaller than `rest-controller`, with gzip too, and without the three
+So `mvcfn` is some 12% smaller than `rest-controller`, with gzip too, and without the three
 beans it is some 6% larger. The other defaults (the
 locale resolver, the view resolver, the view name translator, the flash map manager) are
 some 0.03 MB more, not worth four beans of the program's own.

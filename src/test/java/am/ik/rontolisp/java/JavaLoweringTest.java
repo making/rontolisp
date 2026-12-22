@@ -1811,7 +1811,11 @@ class JavaLoweringTest {
 		// its constructor of no parameter made through a number of %jdk-methods. The
 		// JDK's lines and its are read by readers of either. A lookup by a name finds its
 		// member in the list its line makes by the last arm, which asks %class-members
-		// whether the line is such a class's, where an arm tested the kind of each
+		// whether the line is such a class's, where an arm tested the kind of each. A
+		// member an entry names runs: where 16 classes or more have one, its entry has
+		// the number of its use among its class's, and %class-uses answers of the class
+		// and the number a closure of the class's uses, one lambda a class; the readers
+		// are then those reading a use
 		Map<String, String> shelves = new java.util.HashMap<>(Map.of("lib/Shelf.java", """
 				package lib;
 				public class Shelf {
@@ -1825,10 +1829,13 @@ class JavaLoweringTest {
 				"""));
 		StringBuilder entries = new StringBuilder("{ \"type\": \"lib.Shelf\" }, { \"type\": \"lib.Shelf$Slot\" }");
 		many.append("lib.Shelf.class, lib.Shelf.slot(), ");
-		for (int box = 0; box < 14; box++) {
-			shelves.put("lib/Box" + box + ".java",
-					"package lib; public class Box" + box + " { public int size() { return " + box + "; } }");
-			entries.append(", { \"type\": \"lib.Box").append(box).append("\" }");
+		for (int box = 0; box < 30; box++) {
+			shelves.put("lib/Box" + box + ".java", "package lib; public class Box" + box
+					+ " { public static int lids; int depth; " + "public int size() { return " + box + "; } }");
+			entries.append(", { \"type\": \"lib.Box")
+				.append(box)
+				.append(box > 15 ? "\" }" : "\", \"methods\": [ { \"name\": \"size\", \"parameterTypes\": [] } ], "
+						+ "\"fields\": [ { \"name\": \"lids\" } ] }");
 			many.append("lib.Box").append(box).append(".class, ");
 		}
 		shelves.put("META-INF/native-image/lib/lib/reachability-metadata.json",
@@ -1886,12 +1893,28 @@ class JavaLoweringTest {
 							+ "|%o| (RONTOLISP::%JAVA-LINE-FIELD |%line| 8 \"\") ")
 					&& form.matches("(?s).*~\\|\\|\\|name 1 -?\\d+ -;sum 140 -?\\d+ -?\\d+( \\d+)?;slot 9 -?\\d+ -"
 							+ "\\|KIND 25 \\d+\\|.*\\|1u\\d+ -.*")
-					&& form.matches("(?s).*~9\\|0\\|\\|\\|\\|.*\\|2u\\d+ -.*"))
+					&& form.matches("(?s).*~9\\|0\\|\\|\\|\\|.*\\|2u\\d+ -.*")
+					&& form.contains("(0 (|java.lang.reflect.Method.ranAll(Class,String,Object[],String,int,int)| ")
+					&& form.contains("(1 (|java.lang.reflect.Field.ranAll(Class,String,Object[],String,int,int)| ")
+					&& form.matches("(?s).*~\\|\\|\\|size 1u0 -?\\d+ -\\|lids 9u1 \\d+;depth 0 \\d+\\|.*")
+					&& form.matches("(?s).*~\\|\\|\\|size 1 -?\\d+ -\\|lids 9 \\d+;depth 0 \\d+\\|.*"))
 			.anyMatch(form -> form.startsWith("(DEFUN |%class-members%placed%rest| ")
 					&& !form.contains("|java.lang.reflect.Constructor.found(") && !form.contains("jdkAll(")
 					&& !form.contains("|java.lang.reflect.Method.found(")
+					&& !form.contains("|java.lang.reflect.Method.plain(")
+					&& !form.contains("|java.lang.reflect.Field.found(")
 					&& form.contains(" (LET ((|%arm| (RONTOLISP::%JAVA-TEXT-PLACED \"")
 					&& !form.contains("(EQL |%kind| "));
+		assertThat(lined)
+			.anyMatch(form -> form
+				.startsWith("(DEFUN |%class-uses%u1| (|%k|) (LAMBDA (|%v| |%a|) (IF |%a| (COND ((EQL |%k| 0) ")
+					&& form.contains("(|lib.Box0.size()| |%v|)") && form.contains(" ((EQL |%k| 1) ")
+					&& form.contains("|lib.Box0.lids|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |%class-uses%placed| (|%o| |%k| |%kind|) ")
+					&& form.contains("(|%class-uses%u1| |%k|)"))
+			.anyMatch(form -> form.startsWith("(DEFUN |%class-uses%u16| (|%k|) ")
+					&& form.contains("(|lib.Box15.size()| |%v|)"))
+			.noneMatch(form -> form.startsWith("(DEFUN |%class-uses%u17| ") || form.contains("|lib.Box16.size()|"));
 		String own = "(EQL (CHAR-CODE (CHAR |%line| 0)) 126)";
 		assertThat(lined)
 			.anyMatch(form -> form.startsWith("(DEFUN |%class-members%placed| ") && form.contains("(4 " + own + ")"));

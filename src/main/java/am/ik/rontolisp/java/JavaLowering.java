@@ -14122,6 +14122,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	private void classObjects(List<LispVal> forms, List<JavaClass> deepestFirst) {
 		this.classInits = List.of();
 		this.jdkMembers.clear();
+		this.ownUses.clear();
 		this.lazyObjects = null;
 		this.objectsAsked = false;
 		this.jdkTypesAsked = false;
@@ -15073,8 +15074,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		Map<Long, String> parametersLines = new HashMap<>();
 		List<LispVal> rest = new ArrayList<>(List.of(cl("cond")));
 		JdkMembers shape = null;
-		// whether a line is a library's class's, which the JDK's readers do not read
+		// whether a line is a library's class's, which the JDK's readers do not read, and
+		// whether one holds a member reflection runs, whose use theirs do not read
 		boolean owns = false;
+		boolean ran = false;
 		for (LispVal each : cond.toList().subList(1, cond.toList().size())) {
 			List<LispVal> clause = each instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
 			LispVal object = clause.size() == 2 && clause.get(0) instanceof LispCons test
@@ -15111,6 +15114,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				parametersLines.put(place, ownParameters);
 			}
 			owns |= owned(members);
+			ran |= this.ownUses.containsKey(variable);
 			shape = members;
 			if (members.constructorText() == null && members.constructors() != null
 					&& members.constructors().size() > 1) {
@@ -15176,17 +15180,19 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal flags = runtimeCall("line-number", LINE, integer(1), integer(JDK_PUBLIC));
 		LispVal test = runtimeCall("line-number", LINE, integer(2), integer(-1));
 		List<LispVal> answer = new ArrayList<>(List.of(cl("case"), kind));
-		// a library's class's line is read by the readers of either kind of line
+		// a library's class's line is read by the readers of either kind of line, one
+		// holding a member reflection runs by those that read a use too
 		String all = owns ? "linedAll" : "jdkAll";
+		String used = ran ? "ranAll" : all;
 		if (shape.methods() != null) {
 			LispVal methods = runtimeCall("line-field", LINE, integer(3), string(""));
-			answer.add(
-					list(integer(0), library(METHOD, all, List.of(RECEIVER, methods, JDK_TYPES, module, flags, test))));
+			answer.add(list(integer(0),
+					library(METHOD, used, List.of(RECEIVER, methods, JDK_TYPES, module, flags, test))));
 		}
 		if (shape.fields() != null) {
 			LispVal fields = runtimeCall("line-field", LINE, integer(4), string(""));
 			answer
-				.add(list(integer(1), library(FIELD, all, List.of(RECEIVER, fields, JDK_TYPES, module, flags, test))));
+				.add(list(integer(1), library(FIELD, used, List.of(RECEIVER, fields, JDK_TYPES, module, flags, test))));
 		}
 		if (shape.constructorText() != null) {
 			LispVal constructors = runtimeCall("line-field", LINE, integer(8), string(""));
@@ -20491,6 +20497,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	private void classMembersFunction(int kinds, Asked asked, Set<String> reached, Map<JavaType, LispVal> made,
 			List<LispVal> inits, List<LispVal> forms) {
 		this.jdkMembers.clear();
+		this.ownUses.clear();
 		LispSymbol kind = new LispSymbol("%k");
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		// the arms of the classes of the JDK, by their places, where constructors are
@@ -20610,9 +20617,15 @@ final class JavaLowering implements JavaEmitter.Context {
 			constructing.forEach((at, declaration) -> arms.set(at,
 					jdkConstructorsText((LispCons) arms.get(at), declaration, asked, reached, made, inits, forms)));
 		}
+		// a class with a member reflection runs is a line only where there are
+		// OWN_RAN_LINES of them: the others are lines as they were
+		List<Owned> ran = owned.stream().filter(each -> ownRuns(each.declaration(), kinds)).toList();
+		if (ran.size() < OWN_RAN_LINES) {
+			owned.removeAll(ran);
+		}
 		if (owned.size() >= OWN_LINES && this.jdkMembers.size() + owned.size() >= TEXT_TABLE) {
-			// where the arms are lines of one text, a library's class none of whose
-			// members runs is a line of it too, as a class of the JDK is
+			// where the arms are lines of one text, a library's class is a line of it
+			// too, as a class of the JDK is
 			for (Owned each : owned) {
 				JdkMembers members = ownMembers(each, kinds, constructed >= TEXT_TABLE, asked, reached, made, inits,
 						forms);
@@ -20627,6 +20640,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		arms.add(list(T, NIL));
 		forms.add(list(cl("defun"), CLASS_MEMBERS, list(RECEIVER, kind), list(arms)));
+		if (!this.ownUses.isEmpty()) {
+			classUsesFunction(forms);
+		}
 	}
 
 	/**
@@ -20712,35 +20728,54 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * Whether a class's arm of {@code %class-members} may be a line of the text of the
 	 * classes' members: a class of a library that reachability metadata declares (or one
-	 * above such a class), none of whose methods and fields reflection runs -- each
-	 * {@code Method} and {@code Field} it answers holds no function calling it, the
-	 * absence the line's letters write --, whose methods the front end has every one of,
-	 * and whose package and top-level class its name tells ({@link #ownWhere}). Its
-	 * constructors may run: a line makes an instance through the use of an arm of
-	 * {@code %jdk-methods}, as a class of the JDK's does. Not where a session's tables
-	 * stay arms.
+	 * above such a class), whose methods the front end has every one of, and whose
+	 * package and top-level class its name tells ({@link #ownWhere}). A member reflection
+	 * runs is used through the use its entry numbers among its class's ({@link #ownText},
+	 * {@link #ownUses}); any other holds no function, the absence its entry's want of a
+	 * use tells. Its constructors' uses are arms of {@code %jdk-methods}, as a class of
+	 * the JDK's are. Not where a session's tables stay arms.
 	 */
 	private boolean ownLineable(JavaClass declaration, int kinds) {
 		if (this.session != null || programClass(declaration) || this.classes.proxies.membered.contains(declaration)
 				|| declaredLibraryClass(declaration) == null || ownWhere(declaration) == null) {
 			return false;
 		}
+		return (kinds & 1) == 0 || !declaredMethodList(declaration).contains(null);
+	}
+
+	/**
+	 * Whether reflection runs a method or a field a class's line would list
+	 * ({@link #ownLineable}): its entry then tells a use ({@link #ownText}).
+	 */
+	private boolean ownRuns(JavaClass declaration, int kinds) {
 		if ((kinds & 1) != 0) {
 			for (Method method : declaredMethodList(declaration)) {
-				if (method == null || runs(declaration, method)) {
-					return false;
+				if (method != null && runs(declaration, method)) {
+					return true;
 				}
 			}
 		}
 		if ((kinds & 1 << 1) != 0) {
 			for (Field field : reflectedFields(declaration)) {
 				if (runs(declaration, field)) {
-					return false;
+					return true;
 				}
 			}
 		}
-		return true;
+		return false;
 	}
+
+	/**
+	 * The fewest library's classes with a member reflection runs that are lines of the
+	 * text of the classes' members ({@link #ownText}): a line is data, which stays where
+	 * a start-up run where the program is compiled finds no request asking the class, and
+	 * an arm is code, which is dropped there. Measured 2026-12-23 at {@code closed}, the
+	 * Workers' raw bytes: {@code hello-mvcfn} {@code -Pspring}, whose fold closes, +211 B
+	 * with its 6 such classes lines; {@code mvcfn} {@code -Pspring} -1,955 B with its 6,
+	 * {@code rest-controller} -24,015 B with its 36, the Spring Boot example's -228,703 B
+	 * with its 234.
+	 */
+	private static final int OWN_RAN_LINES = 16;
 
 	/**
 	 * Where a library's class's members stand, as its line of the text of the classes'
@@ -20768,27 +20803,123 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * What a library's class answers of its members by a kind, as a class of the JDK's
 	 * line of the text of the classes' members holds it ({@link #jdkMembersLine}): its
 	 * methods' and fields' texts as {@code Method.linedAll} and {@code Field.linedAll}
-	 * read them, each member's absence a letter; its constructors' text where those of
-	 * the JDK's classes are texts ({@code Constructor.linedAll}), else the vector its arm
-	 * makes; the public methods its arm gathers; where it stands ({@link #ownWhere}) in
-	 * the place of the module, and its flags without the JDK's bit. {@code null} where a
-	 * type of a member names a class nobody has: its arm describes that.
+	 * read them, or {@code ranAll} where one runs ({@link #ownText}: what its members do
+	 * is then noted in {@link #ownUses}); its constructors' text where those of the JDK's
+	 * classes are texts ({@code Constructor.linedAll}), else the vector its arm makes;
+	 * the public methods its arm gathers; where it stands ({@link #ownWhere}) in the
+	 * place of the module, and its flags without the JDK's bit. {@code null} where a type
+	 * of a member names a class nobody has: its arm describes that.
 	 */
 	private @Nullable JdkMembers ownMembers(Owned owned, int kinds, boolean constructorsText, Asked asked,
 			Set<String> reached, Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
 		JavaClass declaration = owned.declaration();
 		String where = Objects.requireNonNull(ownWhere(declaration));
 		try {
-			String methods = (kinds & 1) != 0 ? ownMethods(declaration, asked, reached, made, inits, forms) : null;
-			String fields = (kinds & 1 << 1) != 0 ? ownFields(declaration, reached, made, inits, forms) : null;
+			List<OwnEntry> methods = (kinds & 1) != 0 ? ownMethods(declaration, asked, reached, made, inits, forms)
+					: List.of();
+			List<OwnEntry> fields = (kinds & 1 << 1) != 0 ? ownFields(declaration, reached, made, inits, forms)
+					: List.of();
 			String constructorText = (kinds & 1 << 2) != 0 && constructorsText
 					? ownConstructors(declaration, asked, reached, made, inits, forms) : null;
-			return new JdkMembers(methods, fields, where, visibleClass(declaration) ? MEMBER_VISIBLE : 0, -1,
+			// every type is placed and every use lowered: what follows refuses nothing
+			List<LispVal> uses = new ArrayList<>(List.of(cl("cond")));
+			String methodText = ownText(methods, uses);
+			String fieldText = ownText(fields, uses);
+			boolean ran = false;
+			boolean tested = false;
+			for (List<OwnEntry> entries : List.of(methods, fields)) {
+				for (OwnEntry entry : entries) {
+					ran |= entry.runs();
+					tested |= entry.runs() && entry.instance();
+				}
+			}
+			if (ran) {
+				LispVal used = uses.size() == 1 ? NIL : list(uses);
+				this.ownUses.put(((LispSymbol) owned.object()).name(), !tested ? used : call("if", JDK_GIVEN, used,
+						instanceTest(JDK_VALUE, this.objectType, raw(declaration), 0, "instanceof")));
+			}
+			return new JdkMembers((kinds & 1) != 0 ? methodText : null, (kinds & 1 << 1) != 0 ? fieldText : null, where,
+					visibleClass(declaration) ? MEMBER_VISIBLE : 0, -1,
 					constructorText == null ? owned.constructors() : null, constructorText, owned.gathered(), null);
 		}
 		catch (JavaClass.Absent ex) {
 			return null;
 		}
+	}
+
+	/**
+	 * A member's entry of a library's class's line before its use is numbered
+	 * ({@link #ownText}): its words up to its flags and those after them, whether
+	 * reflection runs it, what its use answers ({@code null} where no call of the program
+	 * reaches it), and whether it is an instance's, which its class's test is asked for.
+	 */
+	private record OwnEntry(String head, String tail, boolean runs, @Nullable LispVal use, boolean instance) {
+	}
+
+	/**
+	 * The text of a library's class's methods or fields from their entries
+	 * ({@link #ownMethods}, {@link #ownFields}), as {@code Method.ranAll} and
+	 * {@code Field.ranAll} read it: one reflection runs has, last of its flags, {@code u}
+	 * and the number of its use among its class's ({@link #ownUses}), which this adds to
+	 * them, {@code u-1} where no call of the program reaches it; one with no {@code u} is
+	 * absent.
+	 * @param uses the {@code cond} of the class's uses, an arm a number
+	 */
+	private static String ownText(List<OwnEntry> entries, List<LispVal> uses) {
+		StringBuilder text = new StringBuilder();
+		for (OwnEntry entry : entries) {
+			text.append(text.isEmpty() ? "" : ";").append(entry.head());
+			LispVal use = entry.use();
+			if (use != null) {
+				int number = uses.size() - 1;
+				uses.add(list(call("eql", USE, integer(number)), use));
+				text.append('u').append(number);
+			}
+			else if (entry.runs()) {
+				text.append("u-1");
+			}
+			text.append(entry.tail());
+		}
+		return text.toString();
+	}
+
+	/**
+	 * What the members of each library's class reflection runs do, by the variable of its
+	 * class object, where its line of the text of the classes' members holds one: of
+	 * {@code %k} the number its entry tells, a value {@code %v} and {@code %a} -- the
+	 * arguments of a method's call (or {@code T}) for the call's value, {@code T} for a
+	 * field's value and a list of a value for its write --, and of no {@code %a} whether
+	 * the value is an instance of the class ({@link #classUsesFunction}).
+	 */
+	private final Map<String, LispVal> ownUses = new LinkedHashMap<>();
+
+	private static final LispSymbol CLASS_USES = new LispSymbol("%class-uses");
+
+	private static final LispSymbol USE = new LispSymbol("%k");
+
+	/**
+	 * The function answering the function a member read off a library's class's line is
+	 * used through ({@code AccessibleObject.uses0}), as {@link #invoker} and
+	 * {@link #reader} make one of a member an arm makes: for each such class object whose
+	 * line holds a member reflection runs, of the use's number a closure of the class's
+	 * uses ({@link #ownUses}), made by a function of the class's own. One {@code lambda}
+	 * a class, not one for them all taking the class: what analyzes the program by its
+	 * closures' code (the fold of a start-up run where the program is compiled,
+	 * {@code .kb/startup-image.md}) then finds a {@code Method} of a known class calling
+	 * that class's members, where it found every member reflection runs and gave up
+	 * (measured on the Spring Boot Worker, 2026-12-23); and not one a member, each a
+	 * function a call of any function tells apart, some 50 B of wasm.
+	 */
+	private void classUsesFunction(List<LispVal> forms) {
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (Map.Entry<String, LispVal> each : this.ownUses.entrySet()) {
+			LispSymbol function = new LispSymbol(CLASS_USES.name() + "%u" + arms.size());
+			forms.add(list(cl("defun"), function, list(USE),
+					list(cl("lambda"), list(JDK_VALUE, JDK_GIVEN), each.getValue())));
+			arms.add(list(call("eq", RECEIVER, new LispSymbol(each.getKey())), list(function, USE)));
+		}
+		arms.add(list(T, NIL));
+		forms.add(list(cl("defun"), CLASS_USES, list(RECEIVER, USE), list(arms)));
 	}
 
 	/**
@@ -21018,22 +21149,19 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * The text of the methods a library's class declares, as {@code Method.linedAll}
-	 * reads it: an entry each, by where it stands among those
+	 * The entries of the methods a library's class declares, as {@code Method.linedAll}
+	 * reads their text ({@link #ownText}): one each, by where it stands among those
 	 * {@code getDeclaredMethods()} lists, {@code name flags returned parameters
 	 * exceptions} as {@link #jdkMethods} writes a JDK class's -- the flags its modifiers
-	 * and its variable arity, {@code d} an interface's default; reflection runs none,
-	 * which the reader adds --, the types by their places as the program asks them.
+	 * and its variable arity, {@code d} an interface's default --, the types by their
+	 * places as the program asks them; of one reflection runs the call its use makes
+	 * ({@link #methodUse}), where a call of the program can reach it ({@link #callable}).
 	 */
-	private String ownMethods(JavaClass declaration, Asked asked, Set<String> reached, Map<JavaType, LispVal> made,
-			List<LispVal> inits, List<LispVal> forms) {
-		StringBuilder text = new StringBuilder();
+	private List<OwnEntry> ownMethods(JavaClass declaration, Asked asked, Set<String> reached,
+			Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
+		List<OwnEntry> entries = new ArrayList<>();
 		for (Method method : declaredMethodList(declaration)) {
-			text.append(text.isEmpty() ? "" : ";")
-				.append(method.name)
-				.append(' ')
-				.append(methodModifiers(declaration, method) | (method.varargs ? 0x80 : 0))
-				.append(method.isDefault() ? "d " : " ")
+			StringBuilder tail = new StringBuilder(" ")
 				.append(asked.returns() ? jdkPlace(
 						method.returnType == Primitive.VOID ? Primitive.VOID : this.types.erased(method.returnType),
 						reached, made, inits, forms) : -1)
@@ -21041,29 +21169,39 @@ final class JavaLowering implements JavaEmitter.Context {
 				.append(ownPlaces(method.parameters.subList(method.hidden, method.parameters.size()), asked.types(),
 						reached, made, inits, forms));
 			if (asked.exceptions() && !method.thrown.isEmpty()) {
-				text.append(' ').append(ownPlaces(method.thrown, true, reached, made, inits, forms));
+				tail.append(' ').append(ownPlaces(method.thrown, true, reached, made, inits, forms));
 			}
+			boolean runs = runs(declaration, method);
+			entries.add(new OwnEntry(
+					method.name + ' ' + (methodModifiers(declaration, method) | (method.varargs ? 0x80 : 0))
+							+ (method.isDefault() ? "d" : ""),
+					tail.toString(), runs,
+					runs && callable(method, asked) ? methodUse(declaration, method).answer() : null,
+					!method.isStatic));
 		}
-		return text.toString();
+		return entries;
 	}
 
 	/**
-	 * The text of the fields a library's class declares, as {@code Field.linedAll} reads
-	 * it: an entry each, {@code name flags type}, the flags its modifiers; reflection
-	 * reads none, which the reader adds.
+	 * The entries of the fields a library's class declares, as {@code Field.linedAll}
+	 * reads their text ({@link #ownText}): one each, {@code name flags type}, the flags
+	 * its modifiers; of one reflection reads the read and the write its use makes
+	 * ({@link #fieldUse}).
 	 */
-	private String ownFields(JavaClass declaration, Set<String> reached, Map<JavaType, LispVal> made,
+	private List<OwnEntry> ownFields(JavaClass declaration, Set<String> reached, Map<JavaType, LispVal> made,
 			List<LispVal> inits, List<LispVal> forms) {
-		StringBuilder text = new StringBuilder();
+		List<OwnEntry> entries = new ArrayList<>();
 		for (Field field : reflectedFields(declaration)) {
-			text.append(text.isEmpty() ? "" : ";")
-				.append(field.name)
-				.append(' ')
-				.append(fieldModifiers(declaration, field))
-				.append(' ')
-				.append(jdkPlace(this.types.erased(field.type), reached, made, inits, forms));
+			String tail = " " + jdkPlace(this.types.erased(field.type), reached, made, inits, forms);
+			boolean runs = runs(declaration, field);
+			FieldUse use = runs ? fieldUse(declaration, field) : null;
+			// a write is given a list of the value, a read T
+			LispVal used = use == null ? null : use.write() == NIL ? use.read()
+					: call("if", call("consp", JDK_GIVEN), call("progn", use.write(), NIL), use.read());
+			entries.add(new OwnEntry(field.name + ' ' + fieldModifiers(declaration, field), tail, runs, used,
+					!field.isStatic));
 		}
-		return text.toString();
+		return entries;
 	}
 
 	/**
@@ -23071,8 +23209,21 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * function (the shiori 22 KB).
 	 */
 	private LispVal invoker(JavaClass declaration, Method method) {
-		LispSymbol value = new LispSymbol("%v");
-		LispSymbol arguments = new LispSymbol("%a");
+		MethodUse use = methodUse(declaration, method);
+		return list(cl("lambda"), list(JDK_VALUE, JDK_GIVEN), call("if", JDK_GIVEN, use.answer(), use.test()));
+	}
+
+	/**
+	 * What a method's function answers ({@link #invoker}), of the value {@code %v} and
+	 * the arguments {@code %a}: its call's value boxed, and whether the value is an
+	 * instance of its class.
+	 */
+	private record MethodUse(LispVal answer, LispVal test) {
+	}
+
+	private MethodUse methodUse(JavaClass declaration, Method method) {
+		LispSymbol value = JDK_VALUE;
+		LispSymbol arguments = JDK_GIVEN;
 		List<LispVal> given = new ArrayList<>();
 		int at = 0;
 		for (JavaType parameter : method.parameters.subList(method.hidden, method.parameters.size())) {
@@ -23093,7 +23244,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal answer = method.returnType == Primitive.VOID ? call("progn", call, NIL)
 				: method.returnType instanceof Primitive ? box(new Typed(call, method.returnType)).form()
 						: widened(call, method.returnType, this.objectType);
-		return list(cl("lambda"), list(value, arguments), call("if", arguments, answer, test));
+		return new MethodUse(answer, test);
 	}
 
 	/**
@@ -23104,8 +23255,27 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * instance of the class (any value, for a static field).
 	 */
 	private LispVal reader(JavaClass declaration, Field field) {
-		LispSymbol value = new LispSymbol("%v");
-		LispSymbol given = new LispSymbol("%a");
+		FieldUse use = fieldUse(declaration, field);
+		if (!writesFields()) {
+			return list(cl("lambda"), list(JDK_VALUE, JDK_GIVEN), call("if", JDK_GIVEN, use.read(), use.test()));
+		}
+		return list(cl("lambda"), list(JDK_VALUE, JDK_GIVEN),
+				list(cl("cond"), list(call("null", JDK_GIVEN), use.test()),
+						list(call("consp", JDK_GIVEN), call("progn", use.write(), NIL)), list(T, use.read())));
+	}
+
+	/**
+	 * What a field's function answers ({@link #reader}), of the value {@code %v} and what
+	 * {@code %a} gives: its value read, boxed; the form writing the value given, or
+	 * {@code NIL} where no write reaches the field (a constant, a program writing none by
+	 * reflection); whether the value is an instance of its class.
+	 */
+	private record FieldUse(LispVal read, LispVal write, LispVal test) {
+	}
+
+	private FieldUse fieldUse(JavaClass declaration, Field field) {
+		LispSymbol value = JDK_VALUE;
+		LispSymbol given = JDK_GIVEN;
 		LispVal read;
 		LispVal write;
 		LispVal test;
@@ -23137,11 +23307,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		LispVal answer = field.type instanceof Primitive ? box(new Typed(read, field.type)).form()
 				: widened(read, field.type, this.objectType);
-		if (!writesFields()) {
-			return list(cl("lambda"), list(value, given), call("if", given, answer, test));
-		}
-		return list(cl("lambda"), list(value, given), list(cl("cond"), list(call("null", given), test),
-				list(call("consp", given), call("progn", write, NIL)), list(T, answer)));
+		return new FieldUse(answer, writesFields() ? write : NIL, test);
 	}
 
 	/**

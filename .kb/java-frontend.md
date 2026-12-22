@@ -3035,6 +3035,64 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   2026-12-18: on a 64-record program it saved 947 B of wasm, but on the Spring Boot
   Worker the module grew 7,079,731 / 2,442,383 -> 7,084,178 / 2,442,864 (+4,447 / +481)
   and the cause was not found; the code was removed.
+- **A library's class a member of which reflection runs is a line too** (2026-12-23,
+  `ownRuns`, `ownText`, `classUsesFunction`; `Method.ranAll`, `Field.ranAll`,
+  `AccessibleObject.uses0`): where `OWN_RAN_LINES` (16) own-lineable classes or more have
+  a method or a field that runs, `ownLineable` asks of a class no more than its methods all
+  had and `ownWhere`. The entry of a member that runs ends its flags in `u` and the number
+  of its use among its class's (`u-1`: it runs and no call of the program reaches it; no
+  `u`: absent, as a line's member was). `%class-uses`, a table over the class objects,
+  answers of the class and the number the function `invoker` and `reader` made a lambda a
+  row of: `(%class-uses%uN k)`, a closure over the number of ONE lambda a class, `(if a
+  (cond ((eql k 0) call) ..) instance-test)`, a field's arm `(if (consp a) (progn write
+  nil) read)`. Gone with the rows (some 40 B of wasm each): the lookups' arms by a name
+  (`ownLast` reads the list), a lambda a row and its arm of the funcall dispatch (some 50
+  B). The constructors' uses stay arms of `%jdk-methods`.
+  **Measured** on `171e2b5d2`, the CLI's build of each pom's execution (raw / gzip -9): the
+  Spring Boot Worker 4,263,456 / 2,103,493 -> 4,035,870 / 2,048,890 (-5.34% / -2.60%; 234
+  such classes, 2,192 rows: the tables' code 410 -> 250 KB, the funcall dispatch 154 -> 95
+  KB, the packed memory +10 KB; [spring-boot-worker-census.md](spring-boot-worker-census.md),
+  "The members' rows as lines"), its component 4,399,819 / 2,141,589 -> 4,163,293 /
+  2,085,497, `spring-boot-rest-client`'s Worker 4,356,065 / 2,140,120 -> 4,124,310 /
+  2,084,062, `rest-controller`'s Worker 1,856,895 / 915,766 -> 1,833,015 / 907,966 (36
+  such classes) and its component 1,924,941 / 936,784 -> 1,897,597 / 930,010,
+  under `@EnableWebMvc` 2,167,465 / 1,060,864 -> 2,079,458 / 1,039,000 (the corpus's leg),
+  `examples/java/spring-di` Preview 1 -8,437 / -1,393, at `size` -10,981 / -1,322, its JVM
+  jar 2,727,154 -> 2,723,264; `mvcfn` and `hello-mvcfn` `-Pspring` (6 such classes each),
+  the lite hello world, `hello-servlet`, 89 of the corpus's 96 modules (the Java examples
+  at default and size, the Workers, size-report's rows) and ci-spec's cases as one program
+  at three levels byte-identical, none larger. The Boot Worker's first `GET /` under node
+  24 compiles 2,652,852 -> 2,654,608 B of machine code (3,203 -> 3,152 functions;
+  `%class-uses%placed`, a call a class, 30,884 of it) and takes 300.4 -> 289.0 ms (15
+  processes each, in turn, thread CPU medians, load 60), its `_initialize` 119.7 -> 113.1;
+  its twelve answers, `rest-controller`'s fifteen and the others' the same.
+  **Below the threshold the arms stay**: a line is data, which a fold that closes does not
+  drop where it drops an arm no request reaches -- `hello-mvcfn` `-Pspring`'s 6 such
+  classes as lines +211 B (756,581 -> 756,792), `mvcfn` `-Pspring`'s 6 -1,955.
+  **What the fold of a start-up needs of the uses** ([startup-image.md](startup-image.md),
+  "The fold"), each measured on the Boot Worker, whose fold given up leaves the module
+  with its start-up in it, +150 KB:
+  - A use numbered program-wide, an arm of `%jdk-methods` as a JDK member's is: a `Method`
+    made after the start-up holds a closure of one form over a number the fold does not
+    know, so it is every use. Given up.
+  - One lambda for every class, taking the class: more than 8 closures of one form in a
+    value are the form's wild one (`StartupFold.PER_SITE`), whose class is any class. One
+    form a class collapses within its class alone.
+  - `owned(module)` asked by the reader: one function walked once for every caller
+    answers both, and each line's class got the JDK reader's closures beside its own.
+    `ranAll` tests the character itself (`Method.jdkAll` walked for 13 classes, not 102).
+  - **Left**: a line's names, types and flags are strings the fold does not read, where a
+    row's were literals -- a name compared with a constant was decided for a class of 8
+    names or fewer, a lookup's arm by a name for any. It reaches as many functions
+    (46,284 for 46,410 of the Boot Worker) in 45% more joins: 165.4 M -> 239.6 M,
+    `spring-boot-rest-client` 178.3 M -> 224.0 M, hence the budget of 300 M; the compile's
+    CPU +2% (1,253 -> 1,277 s, both at once). Todo o96.
+  Pinned: `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (L17:
+  sixteen boxes whose `size` and `lids` an entry names, fourteen it does not) and java-spec
+  `a-program-uses-a-library-read-as-source-from-its-source-path` (28 classes with a use:
+  `Method.invoke` on an instance, through the interface declaring a default method, of a
+  static method of variable arity, `Field.get` and `set` of an instance's final field, a
+  static one and a constant, the refusals), the JDK's lines on the four backends.
 - **A table's arms of one body are one arm** (2026-12-02, `JavaLowering.merged`): in a
   table of 64 arms or more, each but the last testing kinds, an arm answering what the
   table answers past its arms is left out, and the arms of one body of 24 characters or
