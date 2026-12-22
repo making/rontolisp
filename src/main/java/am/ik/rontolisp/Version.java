@@ -37,6 +37,8 @@ public final class Version {
 
 	private static final String GIT_BRANCH;
 
+	private static final String SOURCE_DIGEST;
+
 	static {
 		Properties properties = new Properties();
 		try (InputStream in = Version.class.getResourceAsStream("version.properties")) {
@@ -51,6 +53,8 @@ public final class Version {
 		BUILD = resolved(properties.getProperty("build"));
 		GIT_COMMIT = resolved(properties.getProperty("gitCommit"));
 		GIT_BRANCH = resolved(properties.getProperty("gitBranch"));
+		String digest = resolved(properties.getProperty("sourceDigest"));
+		SOURCE_DIGEST = digest.matches("[0-9a-f]{64}") ? digest : UNKNOWN;
 	}
 
 	private Version() {
@@ -89,12 +93,26 @@ public final class Version {
 	}
 
 	/**
+	 * Returns the digest of the sources this build was compiled from: the SHA-256, in
+	 * hexadecimal, of every file of {@code src/main} -- its path, length and content
+	 * ({@code src/build-info/SourceDigest.java}). Two builds of one digest are one
+	 * compiler, whichever machine made them; the commit does not say so of a tree with
+	 * changes not committed, nor in a linked worktree, where the build reads the main
+	 * checkout's.
+	 * @return the digest, 64 hexadecimal digits
+	 */
+	public static String getSourceDigest() {
+		return SOURCE_DIGEST;
+	}
+
+	/**
 	 * Returns the version information as a JSON string.
 	 * @return the version information as a JSON string
 	 */
 	public static String getVersionAsJson() {
 		return "{\"version\": \"" + escape(VERSION) + "\", \"buildTimestamp\": \"" + escape(BUILD)
-				+ "\", \"gitCommit\": \"" + escape(GIT_COMMIT) + "\", \"gitBranch\": \"" + escape(GIT_BRANCH) + "\"}";
+				+ "\", \"gitCommit\": \"" + escape(GIT_COMMIT) + "\", \"gitBranch\": \"" + escape(GIT_BRANCH)
+				+ "\", \"sourceDigest\": \"" + escape(SOURCE_DIGEST) + "\"}";
 	}
 
 	/**

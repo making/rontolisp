@@ -1895,6 +1895,10 @@ class RontoLispCliTest {
 		assertThat(output).contains("\"version\":");
 		assertThat(output).contains("\"buildTimestamp\":");
 		assertThat(output).contains("\"gitCommit\":");
+		// the digest of src/main the build took, which names the compiler a commit does
+		// not (a tree with changes, a linked worktree)
+		assertThat(output).containsPattern(output.contains("\"version\": \"unknown\"") ? "\"sourceDigest\": \"unknown\""
+				: "\"sourceDigest\": \"[0-9a-f]{64}\"");
 	}
 
 	@Test
