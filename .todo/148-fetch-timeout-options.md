@@ -2,33 +2,29 @@
 
 Difficulty: Medium
 
-State after k05 (2026-11-19, `.kb/fetch-http.md`, "Timeouts"): `:connect-timeout` and
-`:first-byte-timeout` (milliseconds) are in on the interpreter, the JVM, a component under
-`wasmtime run` and a `--native` output, carried only by a program that names one, pinned
-by `fetch-spec.yaml`; the Java subset's `HttpRequest.Builder.timeout` and
-`HttpClient.Builder.connectTimeout` hand them to fetch. What is left is where a timeout
-is refused by name, and two consumers.
+State (2026-12-22, `.kb/fetch-http.md`, "Timeouts"): `:connect-timeout` and
+`:first-byte-timeout` work on the interpreter, the JVM, a component under `wasmtime run`, a
+component that SERVES (`wasmtime serve`; the serve block's `request-options` members are pruned
+out for a program naming no timeout, so untimed served components keep their bytes) and a
+`--native` output; a `--no-wasi --host-fetch` reactor keeps `:first-byte-timeout` (the glue's
+`AbortController`) and refuses `:connect-timeout` at the call. Pinned by `fetch-spec.yaml` and
+`java-http-server-spec.yaml`'s `async-handlers` (every served leg).
 
-## Where a timeout is refused
+Measured 2026-12-22: the Spring examples that fetch (`spring-boot-rest-client`'s component and
+Worker) name no timeout -- their bytes did not change -- so RestClient there never reached the
+refusal. Not run: a Spring app that sets a read timeout reaches `HttpRequest.Builder.timeout`,
+which served and Worker legs now keep (`async-handlers`); one whose client sets a connect
+timeout fails every request on a Worker.
 
-- **A component that serves** (`rontolisp:http-handler`, a Java `HttpServer`, a Clack
-  application under `wasmtime serve`): its `wasi:http/types` members are fixed by
-  `import-block-http-server.bin`, which declares no `request-options` constructor or
-  setter, so a fetch with a timeout there signals at the call (`%fetch-untimed`). Making
-  it work is adding the three members to `src/wasm-component/core-http-server.wat`,
-  regenerating the block (`regen.sh`) and re-deriving the instance and type constants of
-  `WasmServeComponentBuilder` from `wasm-tools dump`. That changes the bytes of EVERY
-  served component, so measure what it costs first; a second block selected only by a
-  timed program would keep the others identical.
-- **The `--no-wasi --host-fetch` reactor**: refused at the call. The request record's two
-  deadlines do not reach a host (`FetchResponseShape.hostRequestFields`). A JavaScript
-  host can honour the first byte with an `AbortController` aborted by a timer that is
-  cleared once the head is in (`AbortSignal.timeout` would also cut the body); it has
-  nothing for the connection. `HostGlueEmitter` would write that, the checked-in
-  `examples/cloudflare-workers/dog-fetcher/src/worker.js` follows, and
-  `WasmHostFetchBodyE2eTest` pins it under node.
-- **The browser playground**: the request fails at the await (`Target_HttpSupport`). The
-  page's broker would abort the same way.
+## Left
+
+- **`:connect-timeout` on a `--host-fetch` reactor** is refused at the call: a platform fetch has
+  no member for the connection. A decision is owed: keep refusing (a Spring Boot app with
+  `spring.http.client.connect-timeout` fails on a Worker), or accept it unenforced as a documented
+  deviation (the host's own connection limits apply). Not an approximation by the first-byte
+  timer: that would abort a slow head after a fast connect.
+- **The browser playground**: the request fails at the await (`Target_HttpSupport`). The page's
+  broker would abort as the Worker glue does (`HostGlueEmitter.fetchEntries`, timed arm).
 
 ## Not made
 
@@ -39,7 +35,7 @@ is refused by name, and two consumers.
 - **`:between-bytes-timeout`**: wasi:http has it; the JDK client has no equivalent (a
   wrapper on the body reads), the runner would arm its `Deadline` per body read.
 - **A program that builds the keyword at run time** and never spells it gets no timeout
-  (the gate reads the program's symbols).
+  (the gate, `FetchResponseShape.namesTimeout`, reads the program's symbols).
 
 ## Consumer: `rontolisp.http-client`
 
