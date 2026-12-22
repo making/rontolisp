@@ -13,11 +13,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
@@ -45,13 +50,17 @@ import org.jspecify.annotations.Nullable;
  * A binary is asked what build it is of ({@code rontolisp -v}) before it is used, each
  * time. One the build names is used where it answers this build. Otherwise the binary is
  * the one kept under {@code <cache>/<version>/<commit>-<digest>/}, downloaded there from
- * the release of the version where none is kept. A {@code SNAPSHOT}'s release is replaced
- * as the branch moves, so what it holds may be of another build: that binary is kept
- * under its own, for the plugin of that build, and this build has none. What the release
- * held is noted beside ({@code <asset>.release}: the build, and what the server said of
- * the file), so that the same file is not downloaded again -- the server is asked for it
- * only if it changed, and a file it sends with the headers noted is not read -- and a
- * release found to hold another build is not asked again for six hours.
+ * the release of the version where none is kept, and kept only where its SHA-256 is the
+ * one published with the plugin ({@link #PUBLISHED}): a file of other bytes is never run.
+ * The plugin's jar is had from the build's repositories, checksums and all, so the
+ * release's server is trusted with nothing; with no digest published -- a plugin built
+ * outside the project's deploy -- nothing is downloaded. A {@code SNAPSHOT}'s release is
+ * replaced as the branch moves, so what it holds may be of another build, and this build
+ * has none. What the release held is noted beside ({@code <asset>.release}: its SHA-256,
+ * and what the server said of the file), so that the same file is not downloaded again --
+ * the server is asked for it only if it changed, and a file it sends with the headers
+ * noted is not read -- and a release found to hold another file is not asked again for
+ * six hours.
  * <p>
  * Nothing here fails a build: with no binary of this build -- another platform, no
  * network, another build's, one that does not run -- the answer is {@code null} and the
@@ -61,6 +70,15 @@ final class CompilerBinary {
 
 	/** Where the binaries of each version are published, one file a platform. */
 	static final String RELEASES = "https://github.com/making/rontolisp/releases/download";
+
+	/**
+	 * The resource beside this class that holds the SHA-256 of each binary the release of
+	 * the plugin's build holds, as {@code sha256sum} prints them; the deploy that
+	 * publishes the plugin writes it from the binaries it publishes.
+	 */
+	static final String PUBLISHED = "compiler-binaries.sha256";
+
+	private static final Pattern PUBLISHED_LINE = Pattern.compile("([0-9a-f]{64}) [ *](?:.*/)?([^/]+)");
 
 	/** How long a release that held another build's binary is not asked again. */
 	private static final Duration RETRY = Duration.ofHours(6);
@@ -82,6 +100,9 @@ final class CompilerBinary {
 	private static final Pattern COMMIT = Pattern.compile("\"gitCommit\"\\s*:\\s*\"([0-9A-Za-z]+)\"");
 
 	private static final Pattern DIGEST = Pattern.compile("\"sourceDigest\"\\s*:\\s*\"([0-9a-f]{64})\"");
+
+	/** What a release's file is noted by: its digest. */
+	private static final String SHA_256 = "sha256";
 
 	/** One build keeps a binary at a time, whichever of its executions asks. */
 	private static final Object KEEPING = new Object();
@@ -137,6 +158,26 @@ final class CompilerBinary {
 	}
 
 	/**
+	 * The SHA-256 of each binary of the plugin's build ({@link #PUBLISHED}).
+	 * @param text the resource's lines, {@code null} where the plugin carries none
+	 * @return the digest of each file's name, empty for none
+	 */
+	static Map<String, String> published(@Nullable InputStream text) throws IOException {
+		Map<String, String> digests = new HashMap<>();
+		if (text != null) {
+			try (text) {
+				for (String line : new String(text.readAllBytes(), StandardCharsets.UTF_8).split("\\R")) {
+					Matcher matched = PUBLISHED_LINE.matcher(line.strip());
+					if (matched.matches()) {
+						digests.put(matched.group(2), matched.group(1));
+					}
+				}
+			}
+		}
+		return digests;
+	}
+
+	/**
 	 * A binary the build names.
 	 * @param binary its path
 	 * @return the path where it is a binary of this build, else {@code null}
@@ -152,20 +193,22 @@ final class CompilerBinary {
 
 	/**
 	 * The binary of this build for a platform: the one kept, or the one the version's
-	 * release holds, kept from now on.
+	 * release holds, kept from now on where its bytes are the ones published.
 	 * @param asset the binary's name in a release ({@link #asset})
+	 * @param published the SHA-256 published of the release's file ({@link #published}),
+	 * {@code null} for none, so that none is downloaded
 	 * @param releases where the releases are, a directory a version
 	 * @param keptOnly whether the build downloads none: it is offline, or has no reason
 	 * to
 	 * @return the binary, or {@code null} where there is none of this build
 	 */
-	@Nullable Path kept(String asset, String releases, boolean keptOnly) {
+	@Nullable Path kept(String asset, @Nullable String published, String releases, boolean keptOnly) {
 		synchronized (KEEPING) {
-			return keptNow(asset, releases, keptOnly);
+			return keptNow(asset, published, releases, keptOnly);
 		}
 	}
 
-	private @Nullable Path keptNow(String asset, String releases, boolean keptOnly) {
+	private @Nullable Path keptNow(String asset, @Nullable String published, String releases, boolean keptOnly) {
 		Path versions = this.cache.resolve(this.version);
 		Path own = versions.resolve(directory(build()));
 		Path kept = own.resolve(asset);
@@ -180,11 +223,16 @@ final class CompilerBinary {
 					"no rontolisp binary of the build " + shown(build()) + " is kept, and the build downloads none");
 			return null;
 		}
+		if (published == null) {
+			this.info.accept("the plugin publishes no SHA-256 of " + asset
+					+ " (a plugin built outside the project's deploy), so it downloads none: compiling in this JVM");
+			return null;
+		}
 		Path note = versions.resolve(asset + ".release");
 		try {
 			Properties noted = noted(note);
-			// a file noted as this build's, which is not kept, is read again
-			boolean ours = build().equals(noted.getProperty("build"));
+			// a file noted as the one published, which is not kept, is read again
+			boolean ours = published.equals(noted.getProperty(SHA_256));
 			if (!ours && Files.isRegularFile(note)
 					&& Files.getLastModifiedTime(note).toInstant().plus(RETRY).isAfter(Instant.now())) {
 				this.debug.accept("the release of " + this.version + " held no rontolisp binary of the build "
@@ -199,40 +247,37 @@ final class CompilerBinary {
 			Properties holds = new Properties();
 			try {
 				HttpHeaders said = download(url, downloaded, held);
-				String build;
 				if (said == null) {
 					held.stringPropertyNames().forEach(name -> holds.putIfAbsent(name, held.getProperty(name)));
-					build = held.getProperty("build");
+					this.info.accept("the rontolisp binary of " + url + " is the file it held before, "
+							+ notPublished(held.getProperty(SHA_256), published));
 				}
 				else {
 					for (String name : VALIDATORS) {
 						said.firstValue(name).ifPresent(value -> holds.setProperty(name, value));
 					}
-					if (!downloaded.toFile().setExecutable(true)) {
-						throw new IOException(downloaded + " cannot be made executable");
+					String digest = sha256(downloaded);
+					holds.setProperty(SHA_256, digest);
+					if (!published.equals(digest)) {
+						// another build's, or bytes no build wrote: never run
+						this.info.accept("the rontolisp binary of " + url + " " + notPublished(digest, published));
 					}
-					build = build(downloaded);
-					if (build != null) {
-						holds.setProperty("build", build);
-					}
-					if (build().equals(build)) {
-						Files.createDirectories(own);
-						Files.move(downloaded, kept, StandardCopyOption.ATOMIC_MOVE,
-								StandardCopyOption.REPLACE_EXISTING);
-						forget(own, asset);
-						note(note, holds);
-						return kept;
-					}
-					if (build != null && build.startsWith(this.version + "@")) {
-						// a later plugin's, or an earlier one's
-						Path other = versions.resolve(directory(build));
-						Files.createDirectories(other);
-						Files.move(downloaded, other.resolve(asset), StandardCopyOption.ATOMIC_MOVE,
-								StandardCopyOption.REPLACE_EXISTING);
-						forget(other, asset);
+					else {
+						if (!downloaded.toFile().setExecutable(true)) {
+							throw new IOException(downloaded + " cannot be made executable");
+						}
+						String build = build(downloaded);
+						if (build().equals(build)) {
+							Files.createDirectories(own);
+							Files.move(downloaded, kept, StandardCopyOption.ATOMIC_MOVE,
+									StandardCopyOption.REPLACE_EXISTING);
+							forget(own, asset);
+							note(note, holds);
+							return kept;
+						}
+						this.info.accept("the rontolisp binary of " + url + other(build));
 					}
 				}
-				this.info.accept("the rontolisp binary of " + url + other(build));
 			}
 			catch (IOException ex) {
 				held.stringPropertyNames().forEach(name -> holds.putIfAbsent(name, held.getProperty(name)));
@@ -269,6 +314,30 @@ final class CompilerBinary {
 	private String other(@Nullable String build) {
 		return (build == null ? " does not answer what build it is of" : " is of the build " + shown(build))
 				+ ", and the plugin's rontolisp of " + shown(build()) + ": compiling in this JVM";
+	}
+
+	/** Why a release's file that is not the one published is not compiled with. */
+	private static String notPublished(@Nullable String digest, String published) {
+		return "has the SHA-256 " + (digest == null ? "of no file noted" : digest.substring(0, 12))
+				+ ", and the plugin's build published " + published.substring(0, 12) + ": compiling in this JVM";
+	}
+
+	/** The SHA-256 of a file's bytes, in hexadecimal. */
+	static String sha256(Path file) throws IOException {
+		MessageDigest digest;
+		try {
+			digest = MessageDigest.getInstance("SHA-256");
+		}
+		catch (NoSuchAlgorithmException ex) {
+			throw new IOException(ex);
+		}
+		byte[] buffer = new byte[1 << 16];
+		try (InputStream in = Files.newInputStream(file)) {
+			for (int read = in.read(buffer); read >= 0; read = in.read(buffer)) {
+				digest.update(buffer, 0, read);
+			}
+		}
+		return HexFormat.of().formatHex(digest.digest());
 	}
 
 	/**

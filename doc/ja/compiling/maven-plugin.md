@@ -330,15 +330,19 @@ Hello World!
   実行する JVM の中ではなく、そのバイナリのプロセスでコンパイルできます。出力はバイト単位で
   同じで、プロセッサ時間はおよそ半分になります。JVM でのコンパイルでは、プロセッサ時間の約半分を
   JIT コンパイラが使うからです。`<engine>` を書かなければ（`embedded`）、JVM でコンパイル
-  します。ダウンロードしたバイナリを確かめるものが TLS とバイナリの答えだけだからです。
-  `<engine>auto</engine>`（`-Drontolisp.engine=auto`）と書くと、Linux では、その出力の JVM
+  します。`<engine>auto</engine>`（`-Drontolisp.engine=auto`）と書くと、Linux では、その出力の JVM
   でのコンパイルに 10 秒以上かかったあとのビルドからバイナリを使います。そのビルドでプラグインは、
   自分のバージョンのリリースからバイナリ（`rontolisp-linux-amd64` か `rontolisp-linux-arm64`、
   約 250 MB）を一度だけダウンロードし、`~/.rontolisp/compiler`（`RONTOLISP_DIST_HOME` を
   設定すれば `~/.rontolisp` の代わりにそのディレクトリ）に保存します。以後のビルドは、
   オフライン（`-o`）でも保存済みのバイナリを使います。`<engine>binary</engine>` と書くと、
   コンパイルにかかった時間にかかわらずダウンロードし、macOS でもバイナリを使います。`auto` か
-  `binary` のとき、`<binary>` には、リリースのバイナリの代わりに使うバイナリのパスを書けます。プラグインはバイナリにバージョン、コミット、
+  `binary` のとき、`<binary>` には、リリースのバイナリの代わりに使うバイナリのパスを書けます。
+  ダウンロードしたファイルは、その SHA-256 がプラグインの jar に入っている値と一致するときだけ
+  保存し、実行します。プラグインを公開するデプロイが、リリースに置くバイナリのダイジェストを
+  jar に書き込むので、リリースのサーバーを信用する必要はありません。GitHub に届かないビルドでは、
+  `<binaryReleases>` にリポジトリマネージャーのリリースのプロキシを指定できます。それ以外の
+  場所でビルドしたプラグインはダイジェストを持たないので、何もダウンロードしません。プラグインはバイナリにバージョン、コミット、
   ソースのダイジェストを尋ね（`rontolisp -v`）、プラグインの rontolisp と一致するときだけその
   バイナリでコンパイルします。`SNAPSHOT` のリリースは、別のビルドのバイナリに置き換わって
   いることがあります。一致するバイナリがないとき、出力がネイティブ実行ファイルのとき、
@@ -539,9 +543,9 @@ $ mvn test
 | `javaParameters` | `rontolisp.javaParameters` | `maven-compiler-plugin` が `src/main/java` をコンパイルする設定 | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): パラメータの名前を残す。コンパイラプラグインの `<parameters>` が `true` か、`<compilerArgs>` に `-parameters` があれば有効（Spring Boot の親 POM の設定） |
 | `reflectionReport` | `rontolisp.reflectionReport` | `false` | [`--java-reflection-report`](../java/index.md#reporting-unregistered-reflection---java-reflection-report): メンバーを保持しないクラスへのリフレクションの質問と、`Class.forName` がクラスを見つけられなかった計算された名前を、実行時に標準エラーへそれぞれ一度だけ報告する |
 | `concurrent` | `rontolisp.concurrent` | Maven を実行する JVM のヒープの上限が 6 GiB 以上なら有効。2 つともネイティブバイナリでコンパイルする場合は、マシンのメモリが 12 GiB 以上なら有効 | ビルドでこの execution の直後に続く `wasm` の execution を、この execution と同時にコンパイルするかどうか。時間は長いほうのコンパイルの時間、メモリは両方の分になり、出力は変わらない。どちらかの execution で `false` にすると 1 つずつコンパイルする |
-| `engine` | `rontolisp.engine` | `embedded` | コンパイルを実行するもの。`embedded` は、プラグインが持つ rontolisp を Maven を実行する JVM の中で使う。`binary` は、プラグインと同じバージョン、コミット、ソースの rontolisp ネイティブバイナリを execution ごとに 1 プロセスとして使う。バイナリはそのバージョンのリリースから一度だけダウンロードし、`~/.rontolisp/compiler` に保存する。`auto` は、`binary` パラメータがバイナリを指すときにそれを使い、Linux では保存済みのバイナリを使う。保存済みのバイナリがなければ、その出力の JVM でのコンパイルに 10 秒以上かかったあとのビルドでダウンロードする。既定は `embedded`。ダウンロードしたバイナリを確かめるものが TLS とバイナリの答えだけだからである。出力はどれでもバイト単位で同じで、一致するバイナリがなければ JVM でコンパイルする |
+| `engine` | `rontolisp.engine` | `embedded` | コンパイルを実行するもの。`embedded` は、プラグインが持つ rontolisp を Maven を実行する JVM の中で使う。`binary` は、プラグインと同じバージョン、コミット、ソースの rontolisp ネイティブバイナリを execution ごとに 1 プロセスとして使う。バイナリはそのバージョンのリリースから一度だけダウンロードし、`~/.rontolisp/compiler` に保存する。`auto` は、`binary` パラメータがバイナリを指すときにそれを使い、Linux では保存済みのバイナリを使う。保存済みのバイナリがなければ、その出力の JVM でのコンパイルに 10 秒以上かかったあとのビルドでダウンロードする。ダウンロードしたファイルは、SHA-256 がプラグインの jar に入っている値と一致するときだけ実行する。出力はどれでもバイト単位で同じで、一致するバイナリがなければ JVM でコンパイルする |
 | `binary` | `rontolisp.binary` | | リリースのバイナリの代わりに使うネイティブバイナリ。プラグインのバージョン、コミット、ソースに一致するときに使う |
-| `binaryReleases` | `rontolisp.binaryReleases` | プロジェクトのリリース | ダウンロードするバイナリが `<version>/rontolisp-<system>-<architecture>` として置かれている URL |
+| `binaryReleases` | `rontolisp.binaryReleases` | プロジェクトのリリース | ダウンロードするバイナリが `<version>/rontolisp-<system>-<architecture>` として置かれている URL。リポジトリマネージャーのリリースのプロキシでもよい。どこから取得したファイルも、プラグインのダイジェストと照合する |
 | `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |
 
 ### `process-aot`

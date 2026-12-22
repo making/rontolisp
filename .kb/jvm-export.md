@@ -277,9 +277,8 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     (`-Drontolisp.concurrent=true` and `=false`).
 - **The native binary compiles where there is one of the plugin's build** (`engine`,
   `CompilerBinary`, `BinaryCompile`, 2026-12-22). **`engine` defaults to `embedded`** (user,
-  2026-12-22): a downloaded binary is checked by TLS and its `-v` alone, so a build
-  downloads one only under `auto` or `binary` until a published digest is checked before
-  it runs; `MavenBuildE2eTest` asserts the default leaves a named `<binary>` unused.
+  2026-12-22) until a published digest is checked before a downloaded binary runs;
+  `MavenBuildE2eTest` asserts the default leaves a named `<binary>` unused.
   **Invariant: the output and the status
   file are the JVM compile's, and so is what the build says but for one line naming the
   binary; with no binary of the build, or one that ends as no compile ends, the JVM
@@ -319,6 +318,23 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     `rontolisp-darwin-arm64` -- unless the build is offline. It is asked `-v` at each use
     (30 ms) and taken only where its version, `gitCommit` and `sourceDigest` are
     `Version`'s.
+  - **A downloaded file is run only where its SHA-256 is the one the plugin's jar
+    carries** (`CompilerBinary.PUBLISHED`, `compiler-binaries.sha256` in `sha256sum`'s
+    lines): `native-image` uploads each binary's digest (`compiler-digest-<asset>`),
+    `deploy` waits for `native-image` (any result) and writes them into the plugin through
+    `-Drontolisp.compilerDigests`. The trust is the build's repositories' (checksums,
+    signature), not the release server's, so `binaryReleases` may name a repository
+    manager's proxy of the releases. A plugin built anywhere else carries none and
+    downloads nothing (a named `<binary>` still compiles). The digest is taken once, at
+    download (Java's SHA-256, 252 MB: 1.2-1.5 s at load 60; `sha256sum` 0.7 s), not at each
+    use: the cache is trusted as `~/.m2` is. `.release` notes the file's `sha256` in the
+    place of its build, and a file of another build is no longer kept for that build's
+    plugin (it could not check it).
+  - **Not published to Maven Central** (measured 2026-12-22): three binaries are 750 MB a
+    deploy (a third of it compressed); the Central Portal takes a bundle of 1 GB, and its
+    monthly limits per organisation are set at the 90th percentile of publishers (78 MB of
+    release size, 1,167 files), so a version's binaries alone are ten times that. A build
+    behind a repository manager reaches them through `binaryReleases` instead.
   - **Trap: a module carries its compiler's version and commit** where its program
     fetches: the request's default `User-Agent` is `rontolisp/<version> (<commit>)`,
     spelt into the spliced source (`FetchResponseShape.defaultUserAgent`,
@@ -374,8 +390,9 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     (`examples/java/spring-boot-rest-client`, its Worker with `hostFetch`; load 54 to 93):
     416 / 1,984 / 11.4 -> 411 / 1,068 / 4.2, the same bytes (component 5,187,018 /
     2,511,274, Worker 4,623,088 / 2,247,236).
-  - Pinned by `CompilerBinaryTest` (a local server: kept once, the conditional request, a
-    file not read, a release that moves, another platform) and
+  - Pinned by `CompilerBinaryTest` (a local server: kept once, bytes other than the
+    published never run, no digest no request, the conditional request, a file not read,
+    a release that moves, another platform) and
     `MavenBuildE2eTest#aJavaProgramBuildsToWasmThatPrintsWhatTheJdkPrints` (the plugin's
     rontolisp on the JDK behind the binary's command line: the JVM compile's bytes, a
     refusal's words, a status of 137 left to the JVM); `RontoLispCliTest#versionOption`

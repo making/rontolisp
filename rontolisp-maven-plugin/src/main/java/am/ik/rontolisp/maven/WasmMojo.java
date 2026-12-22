@@ -151,11 +151,12 @@ public class WasmMojo extends AbstractMojo {
 	 * build (the same version, commit and sources, asked of the binary), a process of its
 	 * own that needs no JIT compiler's warm-up -- {@link #binary}, or the one the
 	 * version's release holds for the platform, downloaded once and kept under
-	 * {@code ~/.rontolisp/compiler} ({@code RONTOLISP_DIST_HOME}); {@code auto}, the
-	 * binary where {@link #binary} names one, and on Linux, whose binary collects with
-	 * G1, the one kept, downloaded once a compile of the output has taken ten seconds in
-	 * the JVM. {@code embedded} is the default: nothing checks a downloaded binary's
-	 * bytes but TLS and what it answers. The output is the same bytes whatever compiles.
+	 * {@code ~/.rontolisp/compiler} ({@code RONTOLISP_DIST_HOME}) where its SHA-256 is
+	 * the one the plugin's jar publishes ({@link CompilerBinary#PUBLISHED}; a plugin
+	 * built elsewhere publishes none and downloads none); {@code auto}, the binary where
+	 * {@link #binary} names one, and on Linux, whose binary collects with G1, the one
+	 * kept, downloaded once a compile of the output has taken ten seconds in the JVM.
+	 * {@code embedded} is the default. The output is the same bytes whatever compiles.
 	 * Where there is no binary of this build -- another platform, an offline build with
 	 * none kept, a {@code SNAPSHOT} whose release is of other sources --, where the
 	 * output is a native executable or {@link #metadataRepository} is read, and where the
@@ -174,7 +175,9 @@ public class WasmMojo extends AbstractMojo {
 	/**
 	 * Where the native binaries of each version are downloaded from ({@link #engine}): a
 	 * URL under which {@code <version>/rontolisp-<system>-<architecture>} is the file,
-	 * the project's releases by default.
+	 * the project's releases by default -- a repository manager's proxy of them, for a
+	 * build that reaches no GitHub. A file is run only where its SHA-256 is the one the
+	 * plugin publishes, wherever it comes from.
 	 */
 	@Parameter(property = "rontolisp.binaryReleases", defaultValue = CompilerBinary.RELEASES)
 	private String binaryReleases = CompilerBinary.RELEASES;
@@ -505,7 +508,15 @@ public class WasmMojo extends AbstractMojo {
 			// unasked, a binary is downloaded only for a program whose compile is long
 			boolean keptOnly = required(this.session, "session").isOffline()
 					|| engine.equals(AUTO) && WasmProgram.secondsInTheJvm(statusFile) < SLOW_COMPILE_SECONDS;
-			found = binaries.kept(asset, this.binaryReleases, keptOnly);
+			String published;
+			try {
+				published = CompilerBinary.published(CompilerBinary.class.getResourceAsStream(CompilerBinary.PUBLISHED))
+					.get(asset);
+			}
+			catch (IOException ex) {
+				published = null;
+			}
+			found = binaries.kept(asset, published, this.binaryReleases, keptOnly);
 		}
 		if (found == null) {
 			return null;
