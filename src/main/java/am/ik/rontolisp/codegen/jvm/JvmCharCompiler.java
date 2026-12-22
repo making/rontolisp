@@ -53,10 +53,9 @@ final class JvmCharCompiler {
 		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
 		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
 		// An index that is no integer is CHAR's / SCHAR's type-error, named by the
-		// operator's wrapper (JvmOperandTypeRuntime).
+		// operator's wrapper (JvmOperandTypeRuntime). The checked subscript stays
+		// BOXED for _charRef, whose bound check reports _oob with its datum.
 		ctx.body.invokestatic(ctx.numOp(JvmOperandTypeRuntime.CK_IDX));
-		JvmEmitHelper.unboxLong(ctx);
-		ctx.body.l2i();
 		// A string that is no string is CHAR's / SCHAR's type-error too: _charRef throws
 		// the unnamed report, the operator's wrapper names it.
 		ctx.body.invokestatic(ctx.wrapForOperator(JvmStringIndexRuntimeBuilder.CHARREF_METHOD,
@@ -94,6 +93,34 @@ final class JvmCharCompiler {
 		JvmEmitHelper.emitSharedCall(ctx, className, "_pSymbolp", 1,
 				helper -> JvmSymbolpCompiler.emitSymbolpCheck(helper, 0));
 		emitSiteTypeError(cons, ctx, className, Opcode.IFNONNULL, OperandTypes.Kind.SYMBOL);
+	}
+
+	/**
+	 * Compiles {@code (%check-string-slot s i 'op)}: {@code s}, {@code i} evaluated left
+	 * to right; the subscript checked against the string's capacity through
+	 * {@code _charRef} under {@code op}'s wrapper (an out-of-range one is {@code op}'s
+	 * {@code type-error} naming {@code (INTEGER 0 (capacity))}), and the subscript
+	 * answered unchanged for the store that follows.
+	 */
+	static void compileCheckStringSlot(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		List<LispVal> args = cons.toList();
+		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
+		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
+		int indexSlot = ctx.allocTemp();
+		ctx.body.astore(indexSlot);
+		ctx.body.aload(indexSlot);
+		@Nullable String outer = ctx.operator;
+		ctx.operator = LispMacroExpander.stringSlotOperator(cons);
+		try {
+			ctx.body.invokestatic(ctx.wrapForOperator(JvmStringIndexRuntimeBuilder.CHARREF_METHOD,
+					JvmStringIndexRuntimeBuilder.CHARREF_DESC, JvmEmitHelper.selfMethod(ctx, className,
+							JvmStringIndexRuntimeBuilder.CHARREF_METHOD, JvmStringIndexRuntimeBuilder.CHARREF_DESC)));
+		}
+		finally {
+			ctx.operator = outer;
+		}
+		ctx.body.pop();
+		ctx.body.aload(indexSlot);
 	}
 
 	/**

@@ -620,8 +620,11 @@ median / least, ms): an instance's making and its first request -- hello-mvcfn-s
 8.6 and 110.0 / 74.1 -> 12.0 / 8.0 and 103.9 / 74.9; mvcfn-spring 20.9 / 14.6 and 216.5 /
 176.0 -> 20.0 / 15.0 and 211.4 / 171.7; rest-controller 20.0 / 16.4 and 188.3 / 141.8 ->
 21.0 / 16.0 and 166.1 / 141.0; Boot 28.9 / 24.4 and 247.7 / 200.4 -> 27.0 / 25.0 and 229.2 /
-201.6 (thirty-one each, at load 26). The pass itself: 1-4 s of wall time over Boot's module
-as the pack receives it (8.3 MB), on eight threads.
+201.6 (thirty-one each, at load 26). Once the engine has optimized them, six requests a
+round of Boot's (`tools/steady.mjs` of the o86 artefacts, 300 rounds, in turn): 8.000 / 6.997
+ms either way on a quiet machine, 14-18 either way at load 50-68. Under `--liftoff-only` and
+under `--no-liftoff` the Workers answer alike. The pass itself: 1-4 s of wall time over
+Boot's module as the pack receives it (8.3 MB), on eight threads.
 **What is left of the funcall dispatch** (154,238 B of Boot's on `9ddbba9b1`): the
 selectors, 56,966 B of `br_table`s. Of 52,578 labels 33,132 name a wrong-count report (a
 per-arity dispatcher tables every function value of the other arities by its shape:

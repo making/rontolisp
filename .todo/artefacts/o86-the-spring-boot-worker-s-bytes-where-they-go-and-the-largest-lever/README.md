@@ -104,6 +104,7 @@ What `.kb/spring-boot-worker-census.md` ("What the three levers left were worth"
 | `funcwat.py WAT INDEX...` | `wasm-tools print MODULE` | the text of functions by index, a file each |
 | `opbytes.py`, `arms.py`, `marms.py FUNC.wat...` | those files | a function's bytes by instruction; a ladder's arms that are an earlier arm's instructions; what the arms' common pushes are (the estimate the ladders' pass was sized by) |
 | `selectors.py FUNC.wat...` | the dispatchers' functions | their `br_table` labels by what the arm is (a call, a wrong-count report, a page, the default) and the tables' bytes with the reports the default |
+| `first-requests.sh ROUNDS NAME TAG...`, `steady.mjs DIR [N]` | Workers (`worker.js`, `worker.wasm`) | an instance's making and its first request, a node process each in turn (`first-request.mjs` of the o29 artefacts); six requests a round once the engine has optimized them |
 | `LadderDrive.java MODULE OUT` (package `am.ik.wasm`) | a module as the pack receives it (`prepack.diff`) | it through `WasmLadderArms`, then the index order and the last pass, for `wasm-tools validate` |
 
 The first cut of the pass answered 500 from every Spring Worker while its modules
