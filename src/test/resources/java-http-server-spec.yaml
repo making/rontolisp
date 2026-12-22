@@ -2458,8 +2458,7 @@ programs:
   # The URL is the request's, so each request names the test's origin. The closed leg is the
   # example's Worker, what it asks its host's fetch. A record is read from the other
   # server's JSON and sent on as JSON by the converter RestClient.create() finds, Jackson's.
-  # How a body sent on is framed is the transport's: a component under wasmtime sends it in
-  # chunks. Served only under `spring`.
+  # Served only under `spring`.
   - name: spring-boot-rest-client
     file: com/example/Application.java
     example: java/spring-boot-rest-client/src/main/java/com/example/Application.java
@@ -2492,10 +2491,6 @@ programs:
         expected: |
           200
           POST content-length=14 transfer-encoding=-
-        deviates:
-          component: |
-            200
-            POST content-length=- transfer-encoding=chunked
       - name: octets-sent-on
         request: PUT /relay?url=@ORIGIN@/echo
         headers: {Content-Type: application/octet-stream}

@@ -1,0 +1,215 @@
+diff --git a/src/main/java/am/ik/rontolisp/codegen/wasm/WasmLispCompiler.java b/src/main/java/am/ik/rontolisp/codegen/wasm/WasmLispCompiler.java
+index 5a162eb27..f413cd056 100644
+--- a/src/main/java/am/ik/rontolisp/codegen/wasm/WasmLispCompiler.java
++++ b/src/main/java/am/ik/rontolisp/codegen/wasm/WasmLispCompiler.java
+@@ -11640,6 +11640,15 @@ public final class WasmLispCompiler implements LispCompiler {
+ 		int finalBuild = remap == null ? build : remap[build];
+ 		int finalCounted = remap == null ? counted : remap[counted];
+ 		shaken = am.ik.wasm.WasmLiteralTable.rewrite(shaken, f -> f >= 0 && (f == finalBuild || f == finalCounted));
++		String prepack = System.getProperty("rontolisp.wasm.debug-prepack");
++		if (prepack != null) {
++			try {
++				java.nio.file.Files.write(java.nio.file.Path.of(prepack + "." + shaken.length), shaken);
++			}
++			catch (java.io.IOException ex) {
++				throw new java.io.UncheckedIOException(ex);
++			}
++		}
+ 		if (packData) {
+ 			// Last, the initial memory packed: the active data segments one passive
+ 			// segment of LZ77 sequences the start function writes back first
+@@ -16799,6 +16808,33 @@ public final class WasmLispCompiler implements LispCompiler {
+ 		/** The absolute address of the table's first byte. */
+ 		private final int base;
+ 
++		/**
++		 * Measurement only ({@code -Drontolisp.wasm.debug-data-map=FILE}): what the table
++		 * holds, a line an entry -- kind, address, bytes, the callers that placed it, the
++		 * text's beginning.
++		 */
++		private static final @Nullable String DATA_MAP = System.getProperty("rontolisp.wasm.debug-data-map");
++
++		private final List<String> dataMap = new ArrayList<>();
++
++		private void mapped(char kind, int offset, int length, String text) {
++			if (DATA_MAP == null) {
++				return;
++			}
++			String who = StackWalker.getInstance()
++				.walk(frames -> frames.filter(f -> !f.getClassName().endsWith("$StringTable"))
++					.limit(4)
++					.map(f -> f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1) + "."
++							+ f.getMethodName() + ":" + f.getLineNumber())
++					.collect(java.util.stream.Collectors.joining("<")));
++			StringBuilder shown = new StringBuilder();
++			for (int i = 0; i < text.length() && i < 160; i++) {
++				char c = text.charAt(i);
++				shown.append(c == '\t' ? ' ' : c == '\n' ? '\u23ce' : c == '\r' ? ' ' : c < 0x20 ? '?' : c);
++			}
++			this.dataMap.add(kind + "\t" + offset + "\t" + length + "\t" + who + "\t" + shown);
++		}
++
+ 		/** The bytes {@link #patch} writes over reserved blobs, by absolute address. */
+ 		private final Map<Integer, byte[]> patches = new LinkedHashMap<>();
+ 
+@@ -17142,6 +17178,7 @@ public final class WasmLispCompiler implements LispCompiler {
+ 			if (this.attributing) {
+ 				this.shakeable.add(s);
+ 			}
++			mapped('S', offset, bytes.length, s);
+ 			return entry;
+ 		}
+ 
+@@ -17291,6 +17328,7 @@ public final class WasmLispCompiler implements LispCompiler {
+ 			int offset = this.nextOffset;
+ 			this.data.write(blob, 0, blob.length);
+ 			this.nextOffset += blob.length;
++			mapped('B', offset, blob.length, "");
+ 			return offset;
+ 		}
+ 
+@@ -17364,6 +17402,7 @@ public final class WasmLispCompiler implements LispCompiler {
+ 			int offset = this.nextOffset;
+ 			this.data.write(blob, 0, blob.length);
+ 			this.nextOffset += blob.length;
++			mapped('B', offset, blob.length, "");
+ 			addReaderOwned(offset, new ShakeableBlob(offset, blob.length, new ArrayList<>()));
+ 			return offset;
+ 		}
+@@ -17421,6 +17460,19 @@ public final class WasmLispCompiler implements LispCompiler {
+ 
+ 		byte[] toByteArray() {
+ 			byte[] out = this.data.toByteArray();
++			if (DATA_MAP != null) {
++				try {
++					List<String> lines = new ArrayList<>(this.dataMap);
++					lines.add(0, "base\t" + this.base + "\t" + out.length);
++					for (String shakeable : this.shakeable) {
++						lines.add("K\t" + Objects.requireNonNull(this.cache.get(shakeable)).offset());
++					}
++					java.nio.file.Files.write(java.nio.file.Path.of(DATA_MAP), lines, StandardCharsets.UTF_8);
++				}
++				catch (java.io.IOException ex) {
++					throw new java.io.UncheckedIOException(ex);
++				}
++			}
+ 			for (Map.Entry<Integer, byte[]> patch : this.patches.entrySet()) {
+ 				byte[] bytes = patch.getValue();
+ 				System.arraycopy(bytes, 0, out, patch.getKey() - this.base, bytes.length);
+diff --git a/src/main/java/am/ik/rontolisp/eval/StartupImage.java b/src/main/java/am/ik/rontolisp/eval/StartupImage.java
+index c11e5b68e..0a9e6ad7e 100644
+--- a/src/main/java/am/ik/rontolisp/eval/StartupImage.java
++++ b/src/main/java/am/ik/rontolisp/eval/StartupImage.java
+@@ -5275,10 +5275,71 @@ public final class StartupImage {
+ 			}
+ 			this.far = farther;
+ 			this.hot = chosen;
++			if (BYTES_MAP != null) {
++				// Measurement only: the chosen encoding written once more, its bytes by
++				// what they are of.
++				this.attributed = new java.util.TreeMap<>();
++				writeOnce(values, chosen);
++				List<String> lines = new ArrayList<>();
++				lines.add("total\t" + this.bytes.size() + "\t" + smallest.length);
++				for (Map.Entry<String, long[]> entry : this.attributed.entrySet()) {
++					lines.add(entry.getKey() + "\t" + entry.getValue()[0] + "\t" + entry.getValue()[1]);
++				}
++				try {
++					java.nio.file.Files.write(java.nio.file.Path.of(BYTES_MAP), lines,
++							java.nio.charset.StandardCharsets.UTF_8);
++					java.nio.file.Files.write(java.nio.file.Path.of(BYTES_MAP + ".spans"), this.spans,
++							java.nio.charset.StandardCharsets.UTF_8);
++				}
++				catch (java.io.IOException ex) {
++					throw new java.io.UncheckedIOException(ex);
++				}
++				this.attributed = null;
++			}
+ 			this.bytes.reset();
+ 			this.bytes.writeBytes(smallest);
+ 		}
+ 
++		/**
++		 * Measurement only ({@code -Drontolisp.startup-image.debug-bytes=FILE}): the
++		 * image's bytes by what they are of, a line each -- a label, how many, the bytes.
++		 */
++		private static final @Nullable String BYTES_MAP = System.getProperty("rontolisp.startup-image.debug-bytes");
++
++		private @Nullable Map<String, long[]> attributed;
++
++		private final List<String> spans = new ArrayList<>();
++
++		private void attribute(String label, int from) {
++			if (this.attributed != null) {
++				long[] sum = this.attributed.computeIfAbsent(label, key -> new long[2]);
++				sum[0]++;
++				sum[1] += this.bytes.size() - from;
++				this.spans.add(label + "\t" + from + "\t" + (this.bytes.size() - from));
++			}
++		}
++
++		private String label(Made made) {
++			return switch (made.kind()) {
++				case CONS -> "cons";
++				case VECTOR -> "vector";
++				case LITERAL -> "string literal";
++				case INSTANCE -> "instance " + ((LispInstance) made.object()).layout().tag();
++				case HASH_TABLE -> "hash table";
++				case CLOSURE -> "closure";
++				case PACKED -> "packed vector";
++				case FILL_VECTOR -> "fill vector";
++				case FILL_STRING -> "fill string";
++				case DOUBLES -> "doubles";
++				case TYPED -> "typed vector";
++				case COPY -> "string copy";
++				case CONCAT -> "string concat";
++				case SLICE -> "string slice";
++				case PIECE -> "string piece";
++				default -> "kind " + made.kind();
++			};
++		}
++
+ 		/**
+ 		 * The hot objects' indices where the values name objects far, then every object
+ 		 * made but the literals, then filled, the tables' entries, the globals.
+@@ -5295,16 +5356,24 @@ public final class StartupImage {
+ 					number(at);
+ 				}
+ 			}
++			attribute("0 header (hot places)", 0);
+ 			for (Made made : this.objects) {
+ 				if (made.kind() != LITERAL) {
++					int from = this.bytes.size();
+ 					make(made);
++					attribute("make " + label(made), from);
+ 				}
+ 			}
+ 			for (Made made : this.objects) {
++				int from = this.bytes.size();
+ 				fill(made);
++				if (this.bytes.size() > from) {
++					attribute("fill " + label(made), from);
++				}
+ 			}
+ 			for (Made made : this.objects) {
+ 				if (made.kind() == HASH_TABLE) {
++					int from = this.bytes.size();
+ 					LispHashTable table = (LispHashTable) made.object();
+ 					List<LispHashTable.Entry> entries = table == this.pool ? this.pooled : table.entries();
+ 					number(entries.size());
+@@ -5312,11 +5381,15 @@ public final class StartupImage {
+ 						value(entry.key());
+ 						value(entry.value());
+ 					}
++					attribute(table == this.pool ? "entries of the interned strings' table" : "entries of hash tables",
++							from);
+ 				}
+ 			}
++			int from = this.bytes.size();
+ 			for (LispVal value : values) {
+ 				value(value);
+ 			}
++			attribute("globals' values", from);
+ 		}
+ 
+ 		/** Writes a number the decoder tells by a {@code case} of a variable. */

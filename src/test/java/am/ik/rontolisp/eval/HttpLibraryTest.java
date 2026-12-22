@@ -70,7 +70,7 @@ class HttpLibraryTest {
 				WitExportDirective.Backend.WASM_COMPONENT, false);
 		assertThat(definesDefun(fetching, "%HTTP-USER-AGENT-HEADER")).isTrue();
 		assertThat(definesDefun(fetching, "%HTTP-DEFAULT-USER-AGENT")).isTrue();
-		assertThat(definesDefun(fetching, "%FETCH-USER-AGENT-SET-P")).isTrue();
+		assertThat(definesDefun(fetching, "%FETCH-HEADER-SET-P")).isTrue();
 		assertThat(printAll(fetching)).contains(FetchResponseShape.defaultUserAgent());
 		// A program naming no timeout makes its request with no request-options, by the
 		// forms fetch had before it took the two options; one naming a timeout binds the
@@ -96,7 +96,7 @@ class HttpLibraryTest {
 				(rontolisp:http-handler 'my-handler 8080)
 				"""), WitExportDirective.Backend.WASM_COMPONENT, true);
 		assertThat(definesDefun(serving, "%HTTP-DEFAULT-USER-AGENT")).isFalse();
-		assertThat(definesDefun(serving, "%FETCH-USER-AGENT-SET-P")).isFalse();
+		assertThat(definesDefun(serving, "%FETCH-HEADER-SET-P")).isFalse();
 	}
 
 	@Test

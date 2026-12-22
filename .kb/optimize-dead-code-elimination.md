@@ -542,6 +542,98 @@ spring-di and size-report byte-identical. Pins: `WasmDispatchPagingTest#aLadderI
 the `return_call`), `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame` (each
 route's hit and miss, a count no route takes, an improper list).
 
+### A ladder's arms: what they read first read once, the same arms one (every level)
+`am.ik.wasm.WasmLadderArms.rewrite` (2026-12-22), behind `WasmLocalOrder` and in front of the
+literal table, the pack and `WasmIndexOrder`. A ladder is what `emitDispatchCases` and
+`WasmKeyDispatchCompiler` write: blocks opened one inside the other, a selector in the
+innermost, an arm behind each `end`.
+
+- **The reads the arms begin with are written once in front of the blocks**, and every block
+  of the ladder and of its selector takes a block type of those values for its parameters and
+  its results (`[t*] -> [t*]`, a type of the module's or one appended), so a branch of the
+  selector carries them to its arm. An arm that began with them goes on without; any other
+  goes on as it was, the values under what it pushes (`return_call`, `return` and a `br` to a
+  block outside leave them). A read that may move: `local.get` of a local the selector does not
+  write; `local.get L; ref.cast (ref T); struct.get T f` where the function cast `L` to `T` in
+  a block the ladder stands in, in front of it, and never wrote `L` behind that cast (a
+  dispatcher reads the function's id so, which lets its arms' read of the environment move).
+- **An arm the same instructions as an earlier one is that one**: whoever names its block
+  names the kept arm's, its instructions go, `WasmUntargetedBlocks` takes the block. A branch
+  out of an arm is compared by the block it names. Such arms are what the shake's one body of
+  several leaves (391 function ids of the Boot Worker's `_dispatch_8` called one body) and
+  the Object dispatchers' arms that call one method.
+- **Behind the shake, not in the builders**: arms are the same only once their callees are,
+  and the move, the unused parameters and the merges read an argument as an instruction of
+  its arm, which a value handed in by a block is not (`OPAQUE` to them).
+- **A selector is followed, never guessed** (`follows`): reads, constants, arithmetic, tests,
+  bare blocks opened on nothing, branches with nothing left under them, a transfer last;
+  anything else leaves the ladder as it is. An arm that only selects again and writes no
+  local -- a page's table behind the table of the pages (`pagedSelector`) -- is the
+  selector's: its blocks take the block type and its branches carry the values. A report
+  arm (`local.set`, `br` to the wrong-count block) is an arm.
+- **Traps**, the first two found by a run the validator had passed: (1) **every** branch
+  naming a dropped arm's block is retargeted, the arms' own too: a page's table is an arm
+  naming the other arms, and with the innermost selector's labels alone retargeted every
+  Spring Worker answered 500 (`illegal cast` far from the ladder) while each module
+  validated. A block a `br_on_cast` or a catch names, or one named from outside the kept
+  arm's block, keeps its arm. (2) An arm something runs into -- the arm in front of it ends
+  in no transfer -- is neither dropped nor read in front: it reads what that arm left.
+  (3) The arm behind the outermost block stays: its transfer ends the block the ladder
+  stands in (`block (result eqref)` around an Object dispatcher's table: "expected eqref
+  but nothing on stack").
+- **The gain's rule**: a ladder is rewritten where the reads save more than a byte a block
+  and the type's entry (`TYPE_ENTRY`): a block type's index is one byte below 64, two above,
+  and the index order runs behind. The Boot Worker's three block types took 62, 63 and 7.
+
+Measured 2026-12-22 against `9ddbba9b1` (raw / `gzip -9 -n`; Workers and components at
+`closed`, each the CLI's build of its pom's execution):
+
+| module | before | with the pass |
+| --- | --- | --- |
+| hello-servlet | 203,096 / 88,936 | 203,001 / 88,919 |
+| hello-mvcfn lite | 237,790 / 105,878 | 234,965 / 105,496 |
+| hello-mvcfn-spring | 777,202 / 420,846 | 756,287 / 418,480 |
+| mvcfn-spring | 1,628,786 / 794,065 | 1,614,421 / 792,209 |
+| rest-controller | 1,880,474 / 916,053 | 1,858,482 / 915,548 |
+| rest-controller `-Pwebmvc` | 2,121,219 / 1,031,735 | 2,088,671 / 1,028,769 |
+| spring-boot-webmvc | 4,370,159 / 2,109,841 | 4,266,019 / 2,105,019 |
+| spring-boot-webmvc, its start-up left to the module | 4,781,679 / 2,130,760 | 4,676,099 / 2,125,265 |
+| hello-mvcfn-spring's component | 804,443 / 432,126 | 783,250 / 429,268 |
+| rest-controller's component | 1,948,911 / 937,963 | 1,926,400 / 937,175 |
+| spring-boot-webmvc's component | 4,509,867 / 2,148,365 | 4,402,566 / 2,142,375 |
+
+Boot's Worker -2.38% (at `b635db6f3`, its code by origin: the funcall dispatch 204,639 ->
+154,747 B, the Object dispatchers 51,519 -> 28,340, the reflection tables 442,323 ->
+420,690); at `size` hello-mvcfn-spring's 4,921,455 / 1,585,552 -> 4,862,535 / 1,584,582 and
+mvcfn-spring's 5,093,860 / 1,633,215 -> 5,031,296 / 1,631,420; Boot's component with its
+start-up left to it 4,839,604 / 2,168,251, at `size` 15,877,796 / 4,237,015, at the default
+level 26,066,006 / 5,188,347 with the pass. Each Worker answers its
+requests as before (three, three, three, twelve, fifteen, twelve). Of 92 modules (the Java
+examples at the default level and at `size`, size-report's programs and Workers, the closed
+Workers and components; at `b635db6f3`) 61 are smaller, 31 the same bytes, none larger: raw
+41,835,785 -> 41,622,457, gzip 15,020,555 -> 15,006,388 (gzip grows on five rows, 1-5 B).
+The ci-spec corpus as one program: the default level 12,621,517 / 2,026,912 -> 12,509,034 /
+2,022,552, `size` 5,371,745 / 1,444,971 -> 5,288,231 / 1,440,914, the component at `size`
+5,641,588 / 1,465,480 -> 5,556,729 / 1,461,046, each printing the same 3,939 lines.
+**Time** (node 24.22.3, nine fresh processes each in turn at load 56, the thread's CPU,
+median / least, ms): an instance's making and its first request -- hello-mvcfn-spring 10.0 /
+8.6 and 110.0 / 74.1 -> 12.0 / 8.0 and 103.9 / 74.9; mvcfn-spring 20.9 / 14.6 and 216.5 /
+176.0 -> 20.0 / 15.0 and 211.4 / 171.7; rest-controller 20.0 / 16.4 and 188.3 / 141.8 ->
+21.0 / 16.0 and 166.1 / 141.0; Boot 28.9 / 24.4 and 247.7 / 200.4 -> 27.0 / 25.0 and 229.2 /
+201.6 (thirty-one each, at load 26). The pass itself: 1-4 s of wall time over Boot's module
+as the pack receives it (8.3 MB), on eight threads.
+**What is left of the funcall dispatch** (154,238 B of Boot's on `9ddbba9b1`): the
+selectors, 56,966 B of `br_table`s. Of 52,578 labels 33,132 name a wrong-count report (a
+per-arity dispatcher tables every function value of the other arities by its shape:
+"Sparse arity ladders"), 13,853 an arm that calls, 5,323 the default. With the reports the
+default the tables would be 27,403 B, 29,563 less, 0.69% of the module
+(`tools/selectors.py` of the o86 artefacts); not made. An id is baked where each closure is
+made, so the ids are not regrouped by arity.
+Pins: `WasmLadderArmsTest` (the reads once and the same arms one, a selector in two digits
+whose page names the kept arm, a read behind no cast and a local the selector writes left
+where they are, a gain under its blocks not taken), `WasmTreeShakerCorpusTest` (the pass
+over the corpus, validated), `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame`.
+
 ### A char comparison pair is one code-point compare
 
 `WasmCharCompiler.compileChain` compiles a two-operand `char=`/`char<`/`char<=` as

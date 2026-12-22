@@ -149,12 +149,19 @@ class WasmTreeShakerCorpusTest {
 			byte[] ordered = WasmLocalOrder.reorder(coalesced);
 			assertThat(ordered.length).as("the local renumbering must not grow the module (noWasi=%s)", noWasi)
 				.isLessThanOrEqualTo(coalesced.length);
+			// The ladders' arms, as the compile path runs the pass behind the locals':
+			// the reads the arms of a dispatcher begin with written once and the arms
+			// that are the same one, over every ladder of the corpus, each body through
+			// the validator and the round-trip oracle.
+			byte[] laddered = WasmLadderArms.rewrite(ordered);
+			assertThat(laddered.length).as("the ladders' arms must shrink the module (noWasi=%s)", noWasi)
+				.isLessThan(ordered.length);
 			// The functions and globals renumbered by use, the compile path's last step:
 			// a
 			// permutation too, so it may never grow the module either.
-			byte[] indexed = WasmIndexOrder.reorder(ordered).module();
+			byte[] indexed = WasmIndexOrder.reorder(laddered).module();
 			assertThat(indexed.length).as("the index order must not grow the module (noWasi=%s)", noWasi)
-				.isLessThanOrEqualTo(ordered.length);
+				.isLessThanOrEqualTo(laddered.length);
 			// The runs of instructions made functions, with no function kept whole: what
 			// the size level runs over its own module, here over every body the default
 			// level leaves, each made function typed by the pass's own walk and put
@@ -174,6 +181,7 @@ class WasmTreeShakerCorpusTest {
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(hoisted, "hoisted-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(copied, "copied-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(ordered, "ordered-" + mode))));
+				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(laddered, "laddered-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(indexed, "indexed-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(outlined, "outlined-" + mode))));
 				toolChecks.add(checks.submit(check(() -> validateAndRoundTrip(unwrapped, "unwrapped-" + mode))));
