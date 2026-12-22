@@ -317,6 +317,12 @@ Hello World!
 </executions>
 ```
 
+- ビルドの中で `wasm` の execution が 2 つ続くと、後の execution は前の execution と同時に、
+  それぞれ別のスレッドでコンパイルされます。2 つの出力にかかる時間は長いほうのコンパイルの
+  時間になり、メモリは両方の分を使います。出力は、1 つずつコンパイルした場合とバイト単位で
+  同じです。同時にコンパイルするのは、Maven を実行する JVM のヒープの上限（`-Xmx`。既定では
+  マシンのメモリの 4 分の 1）が 8 GiB 以上のときです。`<concurrent>` に `true` か `false` を
+  書くと、ヒープの上限にかかわらずそのとおりになります（`-Drontolisp.concurrent=false`）。
 - プログラムは、`<mainClass>app.Main</mainClass>` なら
   `rontolisp src/main/java/app/Main.java -o target/app.wasm` がコンパイルするものと同じです。
   メインクラスのファイルと、それが名前を挙げるツリー内のファイルです
@@ -509,6 +515,7 @@ $ mvn test
 | `metadataRepository` | `rontolisp.metadataRepository` | | [`--java-metadata-repository`](../java/index.md#reflection-from-reachability-metadata): 依存について読む GraalVM の到達可能性メタデータの共有リポジトリ。`org.graalvm.buildtools:graalvm-reachability-metadata` のバージョン（プロジェクトのリポジトリから取得）か、そのディレクトリか zip |
 | `javaParameters` | `rontolisp.javaParameters` | `maven-compiler-plugin` が `src/main/java` をコンパイルする設定 | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): パラメータの名前を残す。コンパイラプラグインの `<parameters>` が `true` か、`<compilerArgs>` に `-parameters` があれば有効（Spring Boot の親 POM の設定） |
 | `reflectionReport` | `rontolisp.reflectionReport` | `false` | [`--java-reflection-report`](../java/index.md#reporting-unregistered-reflection---java-reflection-report): メンバーを保持しないクラスへのリフレクションの質問と、`Class.forName` がクラスを見つけられなかった計算された名前を、実行時に標準エラーへそれぞれ一度だけ報告する |
+| `concurrent` | `rontolisp.concurrent` | Maven を実行する JVM のヒープの上限が 8 GiB 以上なら有効 | ビルドでこの execution の直後に続く `wasm` の execution を、この execution と同時にコンパイルするかどうか。時間は長いほうのコンパイルの時間、メモリは両方の分になり、出力は変わらない。どちらかの execution で `false` にすると 1 つずつコンパイルする |
 | `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |
 
 ### `process-aot`

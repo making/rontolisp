@@ -314,6 +314,12 @@ One execution per output; two build a Preview 1 module and a component:
 </executions>
 ```
 
+- An execution of `wasm` that comes right after another in the build is compiled while
+  that one compiles, each on a thread of its own: two outputs take the time of the longer
+  compile and the memory of both, and are the same bytes as compiled one after the other.
+  It is so where the JVM running Maven may take 8 GiB of heap or more (`-Xmx`; by default
+  a quarter of the machine's memory); `<concurrent>` says `true` or `false` whatever the
+  heap (`-Drontolisp.concurrent=false`).
 - The program is the one `rontolisp src/main/java/app/Main.java -o target/app.wasm`
   compiles for `<mainClass>app.Main</mainClass>`: the main class's file and the files of
   the tree it names ([A program of several files](../java/index.md#a-program-of-several-files)).
@@ -502,6 +508,7 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `metadataRepository` | `rontolisp.metadataRepository` | | [`--java-metadata-repository`](../java/index.md#reflection-from-reachability-metadata): the shared repository of GraalVM reachability metadata, read for the dependencies -- a version of `org.graalvm.buildtools:graalvm-reachability-metadata`, resolved from the project's repositories, or a directory or zip of it |
 | `javaParameters` | `rontolisp.javaParameters` | what `maven-compiler-plugin` compiles `src/main/java` with | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): parameters keep their names; on where the compiler plugin's `<parameters>` is `true` or `-parameters` is among its `<compilerArgs>`, as Spring Boot's parent POM sets |
 | `reflectionReport` | `rontolisp.reflectionReport` | `false` | [`--java-reflection-report`](../java/index.md#reporting-unregistered-reflection---java-reflection-report): a Java program reports each reflection question it asks of a class whose members it does not keep, and each computed name `Class.forName` finds no class for, once each on the standard error where it runs |
+| `concurrent` | `rontolisp.concurrent` | where the JVM running Maven may take 8 GiB of heap | Whether the `wasm` execution right after this one in the build is compiled while this one compiles: the time of the longer compile, the memory of both, the same outputs. `false` on either execution compiles one after the other |
 | `skip` | `rontolisp.skip` | `false` | Skips the goal |
 
 ### `process-aot`

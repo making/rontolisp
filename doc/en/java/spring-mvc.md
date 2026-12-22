@@ -354,8 +354,10 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 
 Jackson makes the Worker's module 1.0 MB larger, 0.45 MB with gzip; it is within the 3 MiB
 of gzip a Worker of Cloudflare's free plan may be, 689 KB short of it. `mvn package` takes
-some 8 minutes for the two modules and 5.3 GB of memory; a build that changes nothing
-compiles nothing again.
+some 5 minutes for the two modules, compiled at the same time, and 9.5 GB of memory; one
+after the other, as where the JVM running Maven may take less than 8 GiB of heap
+([`concurrent`](../compiling/maven-plugin.md#wasm)), some 10 minutes and 5.5 GB. A build
+that changes nothing compiles nothing again.
 The Worker of the controller with a bootstrap written by hand, [the example](#the-example)
 below, is 2.1 MB.
 

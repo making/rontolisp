@@ -2,6 +2,7 @@ package am.ik.rontolisp.maven;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,7 +16,12 @@ import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.eval.StartupImage;
 import org.apache.maven.artifact.Artifact;
+import org.apache.maven.execution.MavenSession;
+import org.apache.maven.lifecycle.LifecycleExecutor;
 import org.apache.maven.plugin.AbstractMojo;
+import org.apache.maven.plugin.BuildPluginManager;
+import org.apache.maven.plugin.MavenPluginManager;
+import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.Component;
@@ -55,6 +61,10 @@ import org.jspecify.annotations.Nullable;
  * engine -- this plugin's, or Spring Boot's own for a Spring Boot application --, the
  * sources and the reachability metadata it generated come next, so the program starts
  * from them. Every parameter is a CLI flag under its camel-cased name.
+ * <p>
+ * An execution of this goal that comes right after another in the build -- a project's
+ * Cloudflare Worker after its component -- is compiled while the first compiles
+ * ({@link #concurrent}, {@link CompileAhead}).
  */
 @Mojo(name = "wasm", defaultPhase = LifecyclePhase.PACKAGE, threadSafe = true,
 		requiresDependencyResolution = ResolutionScope.COMPILE)
@@ -64,9 +74,29 @@ public class WasmMojo extends AbstractMojo {
 	private static final Set<String> SOURCE_SCOPES = Set.of(Artifact.SCOPE_COMPILE, Artifact.SCOPE_PROVIDED,
 			Artifact.SCOPE_SYSTEM);
 
+	/**
+	 * The heap the JVM running the build may take from which an execution is compiled
+	 * beside the one before it where {@link #concurrent} is unset: the two compiles of
+	 * the largest program measured, a Spring Boot application's component and Worker,
+	 * hold some 2.2 GiB each where they hold the most, and end under 8 GiB
+	 * ({@code .kb/jvm-export.md}, "The plugin's wasm goal").
+	 */
+	private static final long CONCURRENT_HEAP_BYTES = 8L << 30;
+
 	/** Skips the goal. */
 	@Parameter(property = "rontolisp.skip", defaultValue = "false")
 	private boolean skip;
+
+	/**
+	 * Whether the execution of this goal that comes right after this one in the build is
+	 * compiled while this one compiles, each on a thread of its own: the two then take
+	 * the time of the longer compile and the memory of both, and their outputs are the
+	 * same bytes either way. Unset, it is where the JVM running the build may take 8 GiB
+	 * of heap or more ({@code -Xmx}); {@code false}, on either of the two executions,
+	 * compiles one after the other.
+	 */
+	@Parameter(property = "rontolisp.concurrent")
+	private @Nullable Boolean concurrent;
 
 	/**
 	 * The binary name of the class the program starts at ({@code app.Main} is the file
@@ -283,28 +313,34 @@ public class WasmMojo extends AbstractMojo {
 	@Component
 	private @Nullable RepositorySystem repositorySystem;
 
+	@Parameter(defaultValue = "${session}", readonly = true, required = true)
+	private @Nullable MavenSession session;
+
+	@Parameter(defaultValue = "${mojoExecution}", readonly = true, required = true)
+	private @Nullable MojoExecution execution;
+
+	@Component
+	private @Nullable LifecycleExecutor lifecycleExecutor;
+
+	@Component
+	private @Nullable MavenPluginManager pluginManager;
+
+	@Component
+	private @Nullable BuildPluginManager buildPluginManager;
+
 	@Override
 	public void execute() throws MojoExecutionException, MojoFailureException {
 		if (this.skip) {
 			getLog().info("Skipping rontolisp compilation (rontolisp.skip)");
 			return;
 		}
-		if (!this.nativeExecutable && (this.nativeTarget != null || this.nativeCpu != null)) {
-			throw new MojoFailureException(
-					"nativeTarget and nativeCpu describe a native executable, so they need <native>true</native>");
-		}
 		File output = output();
-		String repository = metadataRepository();
-		WasmProgram program = new WasmProgram(required(this.sourceDirectory, "sourceDirectory").toPath(),
-				this.mainClass, output.toPath(),
-				required(this.buildDirectory, "buildDirectory").toPath()
-					.resolve("rontolisp")
-					.resolve(output.getName() + ".status"),
-				sourcePath(), configuration(),
-				compiler -> configure(compiler.javaMetadataRepository(repository, this.dependencies)));
+		CompileAhead ahead = startedAhead(output);
+		WasmProgram program = ahead != null ? ahead.program() : program(output);
+		startNext(output);
 		boolean compiled;
 		try {
-			compiled = program.compile();
+			compiled = ahead != null ? ahead.await() : program.compile();
 		}
 		catch (IOException ex) {
 			throw new MojoExecutionException("rontolisp compilation failed: " + ex.getMessage(), ex);
@@ -315,12 +351,171 @@ public class WasmMojo extends AbstractMojo {
 			throw new MojoFailureException(
 					ex.getMessage() == null ? ex.getClass().getName() : Objects.requireNonNull(ex.getMessage()), ex);
 		}
+		finally {
+			if (ahead != null) {
+				ahead.log().replay(getLog());
+			}
+		}
 		getLog().info(compiled ? "Compiled "
 				+ (this.mainClass == null ? "the @WitExport classes of " + this.sourceDirectory : this.mainClass)
 				+ " to " + output : "Nothing to compile - " + output + " is up to date");
 		if (compiled && program.omittedStatements() > 0 && program.warningsFile() != null) {
 			getLog().warn("the full list is in " + shown(program.warningsFile()));
 		}
+	}
+
+	/**
+	 * The compile of an output: the program {@link #sourceDirectory} holds, read with the
+	 * project's source path and compiled under this execution's flags.
+	 */
+	private WasmProgram program(File output) throws MojoExecutionException, MojoFailureException {
+		if (!this.nativeExecutable && (this.nativeTarget != null || this.nativeCpu != null)) {
+			throw new MojoFailureException(
+					"nativeTarget and nativeCpu describe a native executable, so they need <native>true</native>");
+		}
+		String repository = metadataRepository();
+		return new WasmProgram(required(this.sourceDirectory, "sourceDirectory").toPath(), this.mainClass,
+				output.toPath(),
+				required(this.buildDirectory, "buildDirectory").toPath()
+					.resolve("rontolisp")
+					.resolve(output.getName() + ".status"),
+				sourcePath(), configuration(),
+				compiler -> configure(compiler.javaMetadataRepository(repository, this.dependencies)));
+	}
+
+	/**
+	 * This execution's compile where the execution before it started it
+	 * ({@link #startNext(File)}), or {@code null}. A compile another build left for the
+	 * same execution, or one of another output or other flags, is waited for and dropped:
+	 * this execution then compiles as if none was started.
+	 */
+	private @Nullable CompileAhead startedAhead(File output) throws MojoExecutionException {
+		CompileAhead ahead = CompileAhead.take(aheadKey());
+		if (ahead == null || ahead.of(build(), identity(output))) {
+			return ahead;
+		}
+		try {
+			ahead.ended();
+		}
+		catch (InterruptedIOException ex) {
+			throw new MojoExecutionException("rontolisp compilation failed: " + ex.getMessage(), ex);
+		}
+		return null;
+	}
+
+	/**
+	 * Starts the compile of the execution of this goal that comes right after this one in
+	 * the build's plan, on a thread of its own, for that execution to take at its turn
+	 * ({@link #concurrent}). The mojo of that execution is the one Maven configures for
+	 * it, so its compile is the one it runs at its turn; what it says goes to a log kept
+	 * for that turn. Where Maven does not give the plan or the mojo, the execution cannot
+	 * be prepared or it writes this execution's output, nothing is started and the
+	 * execution compiles at its turn, failing there if it must.
+	 */
+	private void startNext(File output) {
+		if (Boolean.FALSE.equals(this.concurrent)
+				|| this.concurrent == null && Runtime.getRuntime().maxMemory() < CONCURRENT_HEAP_BYTES) {
+			return;
+		}
+		try {
+			MavenSession session = required(this.session, "session");
+			MavenPluginManager manager = required(this.pluginManager, "pluginManager");
+			MojoExecution next = next(session);
+			if (next == null) {
+				return;
+			}
+			// the plan's descriptor of the plugin is a copy: given the plugin's class
+			// loader, the mojo is of this class
+			required(this.buildPluginManager, "buildPluginManager").getPluginRealm(session,
+					next.getMojoDescriptor().getPluginDescriptor());
+			org.apache.maven.plugin.Mojo configured = manager.getConfiguredMojo(org.apache.maven.plugin.Mojo.class,
+					session, next);
+			boolean started = false;
+			try {
+				started = configured instanceof WasmMojo mojo
+						&& mojo.startAhead(output, () -> manager.releaseMojo(configured, next));
+			}
+			finally {
+				if (!started) {
+					manager.releaseMojo(configured, next);
+				}
+			}
+			if (started) {
+				getLog().info("Compiling the execution " + next.getExecutionId()
+						+ " at the same time (rontolisp.concurrent=false compiles one after the other)");
+			}
+		}
+		catch (Exception | LinkageError ex) {
+			getLog().debug("the next execution compiles at its turn: " + ex, ex);
+		}
+	}
+
+	/**
+	 * Starts this execution's compile before its turn.
+	 * @param earlier the output of the execution it is compiled beside
+	 * @param after run when the compile has ended
+	 * @return whether it started: not where the goal is skipped, {@link #concurrent} is
+	 * {@code false}, the two executions write one output, or a compile of this execution
+	 * is still there
+	 */
+	private boolean startAhead(File earlier, Runnable after) throws MojoExecutionException, MojoFailureException {
+		File output = output();
+		if (this.skip || Boolean.FALSE.equals(this.concurrent)
+				|| output.getAbsoluteFile().equals(earlier.getAbsoluteFile())) {
+			return false;
+		}
+		BufferedLog log = new BufferedLog();
+		setLog(log);
+		return CompileAhead.start("rontolisp-wasm-" + required(this.execution, "execution").getExecutionId(),
+				aheadKey(), build(), identity(output), program(output), log, after);
+	}
+
+	/**
+	 * The execution that comes right after this one in the plan of the build's goals for
+	 * this project, where it is one of this goal of this plugin; else {@code null}.
+	 */
+	private @Nullable MojoExecution next(MavenSession session) throws Exception {
+		MojoExecution current = required(this.execution, "execution");
+		List<MojoExecution> plan = required(this.lifecycleExecutor, "lifecycleExecutor")
+			.calculateExecutionPlan(session, session.getGoals().toArray(String[]::new))
+			.getMojoExecutions();
+		for (int i = 0; i + 1 < plan.size(); i++) {
+			if (same(plan.get(i), current) && Objects.equals(plan.get(i).getExecutionId(), current.getExecutionId())
+					&& Objects.equals(plan.get(i).getLifecyclePhase(), current.getLifecyclePhase())) {
+				MojoExecution next = plan.get(i + 1);
+				return same(next, current) ? next : null;
+			}
+		}
+		return null;
+	}
+
+	/** Whether two executions are of one goal of one plugin. */
+	private static boolean same(MojoExecution one, MojoExecution other) {
+		return Objects.equals(one.getGroupId(), other.getGroupId())
+				&& Objects.equals(one.getArtifactId(), other.getArtifactId())
+				&& Objects.equals(one.getGoal(), other.getGoal());
+	}
+
+	/**
+	 * This execution among the builds' ({@link CompileAhead}): its project and its id.
+	 */
+	private String aheadKey() {
+		return required(this.project, "project").getBasedir().getAbsolutePath() + "#"
+				+ required(this.execution, "execution").getExecutionId();
+	}
+
+	/** What is one object for this build and another for the next: its request. */
+	private Object build() {
+		return required(this.session, "session").getRequest();
+	}
+
+	/**
+	 * What this execution compiles and how, as text: its output, where it reads the
+	 * program and the flags.
+	 */
+	private String identity(File output) {
+		return String.join("\n", output.getAbsolutePath(), String.valueOf(this.sourceDirectory),
+				String.valueOf(this.classesDirectory), String.valueOf(this.javaSourcePath), configuration());
 	}
 
 	/**
