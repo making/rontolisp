@@ -1256,7 +1256,7 @@ class StartupImageTest {
 		// that of one no run makes whose field kept code reads: a read of null, the
 		// exception a JDK throws
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%STARTUP-FAR "));
-		assertThat(forms).filteredOn(form -> form.startsWith("(DEFUN RONTOLISP::%STARTUP-FILL "))
+		assertThat(forms).filteredOn(form -> form.startsWith("(DEFUN RONTOLISP::%STARTUP-FILL-ALL "))
 			.singleElement(STRING)
 			.contains("(15 (DOTIMES");
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFSTRUCT (|Heap$Gate|"))
