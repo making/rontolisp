@@ -244,7 +244,10 @@ HEAD is due, counted from the call; the body is not timed.
   client (the reactor), `java-http-spec.yaml` `a-request-and-a-connection-have-time-limits`,
   `HttpLibraryTest`, `HostFetchLibraryTest`, `FetchResponseShapeTest`, the runner's
   `a_head_is_due_within_the_first_byte_timeout_and_a_body_is_not`. An expiring CONNECT timeout has no
-  pin (no local origin can hold a connect unanswered).
+  pin (no local origin can hold a connect unanswered; a listener whose backlog is full holds one on
+  Linux, unproven against flakes); it was asked by hand of a blackholed address.
+- **Not made**: `:between-bytes-timeout`. wasi:http has it, the JDK's client has none (it would be a
+  wrapper on the body reads); the runner would arm its `Deadline` per body read.
 
 ## The response plist
 

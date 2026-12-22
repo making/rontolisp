@@ -1490,8 +1490,10 @@ new, and the five fetch has (the JDK's on the interpreter and the JVM, `wasi:htt
   87,097, glue 12,941 -> 13,282; JVM class 39,109 -> 39,115. What it took: the Duration text
   over generic arithmetic was 2,398 B on the component, 548 over a `(signed-byte 64)` parameter
   (1,274 on the reactor; a loop over the units and `multiple-value` forms were larger); a
-  substring scan of the failure text 1,235, a suffix test 503 (`search` more than either) --
-  every transport's timeout text ENDS with its words.
+  substring scan of the failure text 1,235, a suffix test 503 (`search` more than either).
+  **Trap**: the suffix test holds because a transport's timeout text ENDS with its words --
+  measured for the head's on the five transports, read from the code for the connect's
+  (`RontoFetch`'s `HTTP request failed: ` + the JDK's message, wasi:http's error-code last).
 - The exchange is plain defuns answering an `async-lambda`'s future, never `async-defun`s:
   `LibraryDefunPruner` keeps every top-level form but an unreached DEFUN, so an async-defun in
   `clojure.lisp` would ride every Clojure program
