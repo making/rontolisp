@@ -369,6 +369,16 @@ class FetchSpecE2eTest {
 		.orElse(null);
 
 	/**
+	 * The legs a served program runs on ({@code -Drontolisp.fetch-spec.legs=<leg>}, a
+	 * comma between two), or {@code null} for all of them: a program whose every leg
+	 * compiles Spring Boot takes a run a leg where the machine is shared.
+	 */
+	private static final @Nullable Set<String> LEGS = Optional
+		.ofNullable(System.getProperty("rontolisp.fetch-spec.legs"))
+		.map(legs -> Set.of(legs.split(",")))
+		.orElse(null);
+
+	/**
 	 * The profiles of an example's pom a served program is also run under
 	 * ({@code -Drontolisp.fetch-spec.profiles=spring}, a comma between two), each
 	 * {@code profiles} of the corpus names: none by default, as each leg of one compiles
@@ -845,6 +855,23 @@ class FetchSpecE2eTest {
 		});
 		server.createContext("/echo", exchange -> answer(exchange, 200, exchange.getRequestMethod() + ":"
 				+ new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+		// a JSON object asked for, and a body answered as it came under the Content-Type
+		// it came with
+		server.createContext("/json", exchange -> {
+			boolean asked = "GET".equals(exchange.getRequestMethod());
+			String type = exchange.getRequestHeaders().getFirst("Content-Type");
+			exchange.getResponseHeaders().add("Content-Type", (asked || type == null) ? "application/json" : type);
+			answer(exchange, 200, asked ? "{\"name\":\"origin\",\"message\":\"Hello\"}".getBytes(StandardCharsets.UTF_8)
+					: exchange.getRequestBody().readAllBytes());
+		});
+		// how a request's body was framed: the length it stated, or its transfer coding
+		server.createContext("/framed", exchange -> {
+			String length = exchange.getRequestHeaders().getFirst("Content-Length");
+			String coding = exchange.getRequestHeaders().getFirst("Transfer-Encoding");
+			exchange.getRequestBody().readAllBytes();
+			answer(exchange, 200, exchange.getRequestMethod() + " content-length=" + (length == null ? "-" : length)
+					+ " transfer-encoding=" + (coding == null ? "-" : coding));
+		});
 		server.createContext("/framing", exchange -> {
 			String upgrade = exchange.getRequestHeaders().getFirst("Upgrade");
 			String length = exchange.getRequestHeaders().getFirst("Content-Length");
@@ -1462,6 +1489,9 @@ class FetchSpecE2eTest {
 			}
 			Map<String, Callable<Answers>> runs = new java.util.LinkedHashMap<>();
 			for (String leg : programLegs) {
+				if (LEGS != null && !LEGS.contains(leg)) {
+					continue;
+				}
 				String skipped = onLeg(program.skip(), leg);
 				if (skipped == null && leg.equals(CLOSED)
 						&& (Boolean.TRUE.equals(program.hostTimer()) || Boolean.TRUE.equals(program.tcp()))) {
@@ -1861,8 +1891,12 @@ class FetchSpecE2eTest {
 		int space = asked.request().indexOf(' ');
 		byte[] body = (asked.hex() != null) ? java.util.HexFormat.of().parseHex(asked.hex())
 				: (asked.body() != null) ? asked.body().getBytes(StandardCharsets.UTF_8) : null;
+		// a request may name the test's origin: what a program that relays is to ask
+		String target = asked.request()
+			.substring(space + 1)
+			.replace(ORIGIN_MARK, "http://127.0.0.1:" + Objects.requireNonNull(origin).getAddress().getPort());
 		java.net.http.HttpRequest.Builder builder = java.net.http.HttpRequest
-			.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + asked.request().substring(space + 1)))
+			.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + target))
 			.timeout(java.time.Duration
 				.ofSeconds((asked.unanswered() != null && asked.expectedOn(leg).equals(List.of(NO_RESPONSE)))
 						? asked.unanswered() : 120))

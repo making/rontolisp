@@ -440,7 +440,12 @@ the program's own files refused where written.** Asked for YAVI
     statement), not a type an inference has still to find. **Not made** (a JDK throws, here
     the lambda is made): a method reference whose own method names the class where the
     function does not (`Supplier<Object> s = Holder::made`), a captured variable of such a
-    type, an inferred type argument (`pass(() -> (Gone) null)`).
+    type, an inferred type argument (`pass(() -> (Gone) null)`). Measured 2026-12-22, a
+    library method of the three with the class's file taken away
+    (`.todo/artefacts/o76-spring-s-rest-client-over-the-jdk-s-client/lambda-shapes`): JDK 25 throws
+    `NoClassDefFoundError: org/marks/Gone` at each where it is made; here each is made
+    (`made true`) and the compilation warns of none. Nothing the six served Spring programs
+    answer shows one.
     Measured with `java.util.concurrent.Flow` added (2026-12-22, closed Workers by
     `mvn package`, raw / gzip -9; base a0434ae41 -> `Flow` alone -> + this rule -> + the
     local's -> as committed, the JDK's table with its new rows): hello-mvcfn-spring 926,035 /
@@ -471,10 +476,9 @@ the program's own files refused where written.** Asked for YAVI
     `-Drontolisp.fetch-spec.only=<name>`, a program a run, the JDK the oracle, 0 failures
     and 0 skipped each): hello-mvcfn-spring 8 (1 request, 8 legs), mvcfn-spring 112 (14, 8),
     rest-controller 120 (15, 8), rest-controller-webmvc 135 (15, 9 with `jdk-aot`),
-    spring-proxies 18 (2, 9). **`spring-boot-webmvc` not run so**: at load 50 its legs do
-    not fit ten minutes. By hand, its twelve requests sent to the component of the
-    integration head and of this tree under `wasmtime serve`: the same answers, the
-    corpus's. Its other legs, the Worker's among them, are not checked. Sizes do not show
+    spring-proxies 18 (2, 9). `spring-boot-webmvc`, a group of legs a run
+    (`-Drontolisp.fetch-spec.legs`, [test-execution.md](test-execution.md)): 108 (12, 9), no
+    failure, none skipped. Sizes do not show
     what a rule made throw: the served programs do, and a default run skips all six.
   Pinned: java-spec `a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs`
   (a JDK class the subset lacks in a type test, a pattern, a cast and a catch clause; a class
@@ -541,9 +545,48 @@ the program's own files refused where written.** Asked for YAVI
   read again, `refused`), its reached methods and class values dropped. Its uses throw
   `NoClassDefFoundError` where they run, the program's own code included
   (`JavaLowering.deferred`: javac takes the program, a JVM throws where it runs), and
-  `Class.forName` of its name throws (`classNamedFunction`'s arm). Words: `the class X cannot
-  be linked: <where its code needs it>: <why that class is missing>`; under it, `the class Y
-  cannot be linked: the class X cannot be linked: ..`.
+  `Class.forName` of its name throws where it initializes the class
+  (`classInitializeFunction`'s arm). The warning's words: `the class X cannot be linked:
+  <where its code needs it>: <why that class is missing>`; under it, `the class Y cannot be
+  linked: the class X cannot be linked: ..`. **Where it runs the error says `the class X
+  cannot be linked` and no more** (2026-12-22, `throwsWhereItRuns`; a class whose file was
+  refused `the class X cannot be read`): the place and the chain are the warning's, as a
+  JDK's message is the class's name alone (`NoClassDefFoundError: org/marks/Gone`), and a
+  Spring program kept a message of 400 characters on average for each such class
+  (hello-mvcfn-spring: 18 distinct, 7,281 characters, of its 69 messages' 12,135).
+  - **Its class object is the class's still** (2026-12-22, `JavaClasses.loadedOnly`,
+    `unlinkedOf`). A class literal loads its class and loading links nothing (JVMS 5.4,
+    5.4.3.1; `ldc`, 6.5), and so does `Class.forName(name, false, loader)`. JDK 25, probe
+    of a class whose verification needs a class taken away and of a class under it
+    (`.todo/artefacts/o76-spring-s-rest-client-over-the-jdk-s-client/class-literal`;
+    `Adapter`, `Guard`, `Watch` as in the corpus case): the literal answers its names,
+    `getModifiers`, `getSuperclass`, `getInterfaces`, `isAssignableFrom` (the class under it
+    too), `isInstance` false, `cast` of `null`, the array type's name, `toString`; the
+    literal is the object `forName(name, false, ..)` finds; `forName(name)`,
+    `getDeclaredMethods`, `getDeclaredFields`, `getDeclaredConstructors`, `getMethod`,
+    `getDeclaredClasses` and a call are `NoClassDefFoundError`; `getAnnotations` answers. A
+    class whose superclass is gone is `NoClassDefFoundError` at its literal, as before.
+    Here the object is of a class STANDING FOR it, as `standIn`'s is for a JDK type the
+    library lacks: its names, kind and the classes above it (each itself or its own
+    stand-in), no declaration -- so every table over the class objects passes it by as it
+    does a stand-in, `isStandIn` answers for both and no value is an instance. Its
+    modifiers are the declaration's (`classModifiers`), `%class-initialize` and the member
+    tables (`%class-members`, `%class-method`, `%class-field`, `%class-constructor`,
+    `%class-declared-classes`) throw for it, `%class-annotations` answers none. **Trap**: the
+    class itself in `made` (its declaration kept) escaped as `<last unit>:1:1` from the
+    tables that ask no `reflected` first (`classVariableAnnotationsFunction`,
+    `classConstructorFunction`), and `reflectsOver` made every statement calling
+    `getDeclaredConstructor()` of any class throw. **Not a JDK's**: its annotations (none
+    here), the type parameters and generic supertypes of a generic one (none, and the
+    classes above as they are erased; a class with none answers a JDK's), a constant
+    of it read by the program's own file (throws; javac inlines it), an array of it
+    (throws; a JDK makes one), a name finding a class whose superclass is gone
+    (`ClassNotFoundException`; a JDK `NoClassDefFoundError`). Why: with the names of
+    "Reflection from reachability metadata" found, Spring MVC registers its Jackson advice,
+    which asks `AbstractJackson2HttpMessageConverter.class.isAssignableFrom(..)` on every
+    request. Pinned: java-spec
+    `a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs` (the literal's
+    answers, `Holder.loaded`, `Holder.initialized`, `Holder.literal`, the members).
   - **The classes declared in a refused class are classes of their own** (JDK 25, probe
     `unlinked`;
     2026-12-13): they link, and run until they touch the class around them. A name in one is
@@ -560,7 +603,7 @@ the program's own files refused where written.** Asked for YAVI
     and what a method of a gone class returns are not read (the probe's `LambdaReturn`,
     `InstanceFieldInitializer`: JDK refuses, the subset links); a local is taken as stored as
     its declared type (`LocalNoBranch`: JDK links with no branch after it, the subset
-    refuses); `Class.forName(.., false, ..)` throws (no class object of a refused class).
+    refuses).
   - **Cost** (one compile, 64 cores): 45 ms for 53 classes (the slf4j case), 83 ms / 132
     (YAVI `Booking`), 61 ms / 24 (`examples/java/jdbc`), 272 ms / 154 (the AssertJ case, 30 s
     compile); none read twice. Wasm byte-identical: YAVI `Member` and `Booking`, jmustache
@@ -2175,36 +2218,62 @@ Nobody read GraalVM's or OpenJDK's sources
   - **The two `resources` entries** bound the table more than they name files: without
     them hello-mvcfn-spring's Worker is 2,088,472 / 1,109,603 (+274,656 / +216,298), every
     file carried ("Resources": no static bound reaches Spring's lookups).
-- **A constant name handed on to `Class.forName` finds a class of the JDK's** (2026-12-22,
+- **A constant name handed on to `Class.forName` finds its class** (2026-12-22,
   `forwardsName`, `forwardedForName`, `JavaClasses.forwardedNames`): a parameter of a static
   or private method, of the program or a dependency, that the method passes unassigned to
   `Class.forName` or to such a parameter of another (`ClassUtils.isPresent` -> `forName` ->
   `Class.forName(name, false, loader)`); a call giving a constant there makes the class
-  findable where the JDK's table lists it (`JavaJdkMembers`, `listed`). A JDK has its own
-  classes whatever its class path, and `findable` only ever answers what a JDK finds, so
-  the rule cannot answer otherwise than a JDK. Why: `DefaultRestClientBuilder`'s
-  `JDK_CLIENT_PRESENT` ("One thread of a component", `RestClient`).
-  **Why not every class the program has** (the same rule with no JDK test, measured
-  2026-12-22 over the two lowering rules of "A library from the source path"; closed Workers,
-  raw): the three MVC Workers find one name more, `RestClientException`
-  (`DisconnectedClientHelper`): hello-mvcfn-spring 925,915 -> 926,153 (+118 over base
-  a0434ae41), mvcfn-spring 1,845,632 -> 1,845,828, rest-controller 2,136,058 -> 2,136,264. The
-  Boot example finds nine -- `tools.jackson.databind.ObjectMapper` (`WebMvcConfigurationSupport`,
+  findable -- a class of the source path, and a class of the JDK's where the JDK's table
+  lists it (`JavaJdkMembers`, `listed`). A JDK finds a class of its class path and has its
+  own whatever the class path, and `findable` only ever answers what a JDK finds, so the
+  rule cannot answer otherwise than a JDK. A class a JVM loads and refuses to link is
+  found too, taken out before the name was met or after (`JavaClasses.unlinkedClass`; "A
+  library from the source path", its class object). A class of the PROGRAM asked through a
+  library's helper is not found, on a JDK either: the library's loader does not reach the
+  source launcher's classes (`Class.loaderOf`). Why: `DefaultRestClientBuilder`'s
+  `JDK_CLIENT_PRESENT` and `DefaultHttpMessageConverters`' `JACKSON_PRESENT` ("One thread of
+  a component", `RestClient`).
+  **What it finds in the Spring programs** (the names a JDK finds and a native image with no
+  metadata does not): the three MVC Workers one, `RestClientException`
+  (`DisconnectedClientHelper`'s set of the exceptions that are no client's disconnect); the
+  Boot example nine -- `tools.jackson.databind.ObjectMapper` (`WebMvcConfigurationSupport`,
   `DefaultHttpMessageConverters`, Boot's `JsonParserFactory`), `RestClientException`,
   `OncePerRequestFilter` (`AbstractFilterRegistrationBean`), `StandardServletEnvironment`,
   `ConfigurableWebEnvironment`, `ServletContextResource`, `JacksonAnnotation`
   (`BindingReflectionHintsRegistrar`), `jakarta.servlet.Servlet` (log4j-api's `Constants`),
-  `org.apache.logging.slf4j.SLF4JProvider` (Commons Logging) --: 5,006,669 -> 5,008,277, and
-  every request a 500: with `jacksonPresent` Spring MVC registers its Jackson advice, which
-  asks `AbstractJackson2HttpMessageConverter.class.isAssignableFrom(..)`, a class literal of
-  a class the subset takes as unlinked, which throws here where a JDK's `ldc` loads the
-  class without linking it. Each of the names is a JDK's answer and a native image's with
-  no metadata today (`ch.qos.logback.classic.LoggerContext`, `SLF4JBridgeHandler` and
-  `java.util.logging.LogManager` are found by the AOT output's and the starter's entries).
+  `org.apache.logging.slf4j.SLF4JProvider` (Commons Logging). With `ObjectMapper` found
+  Spring MVC registers its Jackson advice (`JsonViewRequestBodyAdvice`,
+  `JsonViewResponseBodyAdvice`), which ask a class literal of a class a JVM refuses to link
+  on every request: every Boot request was a 500 until that literal answered.
+  (`ch.qos.logback.classic.LoggerContext`, `SLF4JBridgeHandler` and
+  `java.util.logging.LogManager` are found by the AOT output's and the starter's entries.)
+  **What a class found costs** (2026-12-22; closed Workers by `mvn package`, raw / gzip
+  -9, base 6be824aa8 -> this rule with the class object of "A library from the source
+  path" and a refusal's words cut where it runs): hello-servlet the same bytes (205,344 /
+  90,269); hello-mvcfn-spring 799,624 / 437,450 -> 799,710 / 437,485 (+86 / +35);
+  mvcfn-spring 1,672,878 / 826,184 -> 1,672,154 / 825,420 (-724 / -764); rest-controller
+  1,933,852 / 955,153 -> 1,934,164 / 954,340 (+312 / -813); `spring-boot-webmvc` 4,524,226
+  / 2,210,814 -> 4,526,000 / 2,208,541 (+1,774 / -2,273), its component 5,099,332 /
+  2,481,884 -> 5,097,550 / 2,480,323. A class found is its class object, which the program
+  then holds as a JDK does (`DisconnectedClientHelper`'s set), an arm of `%class-named` (12
+  B) and one of `%class-initialize` where it or a class above has an initializer
+  (`NestedRuntimeException`'s, 23 B), and what it is used for (the Jackson advice). On the
+  tree before the range-coded pack (c3024a058 -> the same change) the four were +149 /
+  +119, -553 / -549, +212 / -94 and -659 / -1,001: the pack takes the words cut for less
+  than their length, so the raw bytes of three Workers are not paid. What would pay:
+  `.todo/o90` (`%class-named` is 4,517 B of the Boot Worker's code, 376 arms).
   Not followed: `ClassLoader.loadClass`, a name a method builds (`ClassUtils.forName`'s
   nested-class retry), a method that is neither static nor private.
   Pinned: java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
-  (`geo.Formats.present`: `java.util.concurrent.Flow` and a name nobody has).
+  (`geo.Formats.present`: `java.util.concurrent.Flow`, a class of the library in the file
+  of another, the program's own class, two names nobody has);
+  `FetchSpecE2eTest#javaHttpServer`'s `spring-boot-webmvc` and `spring-boot-rest-client`
+  under `spring` (the nine names' paths, the requests a JDK's on every leg).
+  **Checked at request level with the rule** (2026-12-22, 6be824aa8 merged, the native
+  binary's compiles but for the example's first eight legs; 0 failures, 0 skipped):
+  `spring-boot-webmvc` 84 on its seven compiled legs, `spring-boot-rest-client` 63 on its
+  nine, the five other Spring programs 141 on `closed`, `component-closed` and the
+  interpreter.
 - **A condition the classes the program has decide: measured, not kept** (2026-12-18 on
   2440a8732; the diff: `.todo/artefacts/o27-spring-aot-output-compiled-to-wasm-no-hand-written-metadata/class-presence-outcomes.diff`).
   Spring's `PreComputeFieldFeature` computes every `org.springframework..*Present`
@@ -8264,10 +8333,17 @@ member) or is refused where the request is sent (`deviations.md`, "The HTTP clie
   **Framing is the transport's, not the body's** (measured 2026-12-22 against an origin
   echoing what it was sent; `ofString`, `ofByteArray`, `ofInputStream`, `fromPublisher(p)`,
   `fromPublisher(p, 3)`): JDK 25 a length, a length, chunked, chunked, a length; the
-  interpreter a length for all five; a component under `wasmtime run` chunked for all five,
-  and for the first three at a0434ae41 too -- so Spring's `RestClient`, which gives its
-  publisher a length, reaches an origin with `Content-Length` on a JDK and chunked from a
-  component. The JVM and `--native` legs are not measured. `.todo/o76`. A
+  interpreter, the JVM backend and a `--native` executable a length for all five; a
+  component under `wasmtime run` chunked for all five; node's `fetch` under a
+  `--host-fetch` Worker a length for the bodies `RestClient` gave it -- so Spring's
+  `RestClient`, which gives its publisher a length, reaches an origin with `Content-Length`
+  on a JDK and on every leg but the component, which chunks. **Decided**: worth stating the
+  length in a component for a body it has whole (an origin may refuse a chunked request,
+  411; every other leg and the JDK state it), which is the transport's to do (`http.lisp`'s
+  `%fetch-send`), not the Java client's: `.todo/o88`. Not worth chunking where a JDK
+  chunks: every leg takes the body whole, and a length is what every origin takes. Pinned
+  as measured: java-http-server-spec `spring-boot-rest-client`,
+  `how-the-text-sent-on-is-framed` (the component's deviation). A
   body of `BodyPublishers` subscribed to by the program (`Body.subscribe`, `Whole`): at the
   first request its octets as one item where it has any, then the end; a request for none
   `IllegalArgumentException: non-positive subscription request: N`; a stream's failure that
@@ -11163,12 +11239,28 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
     (`JdkClientHttpRequest` names `OutputStreamPublisher`), which costs a Spring Worker
     nothing with the two rules of "A library from the source path".
   - **A Worker that reaches the client needs `hostFetch`**: its `--no-wasi` build refuses
-    `rontolisp:fetch` otherwise (the relay probe's `worker` execution, which built while the
-    client picked was the one that never ran).
-  - **Not a JDK's yet: `RestClient.create()`'s converters** (`DefaultHttpMessageConverters`
-    asks `ClassUtils.isPresent("tools.jackson.databind.ObjectMapper", ..)`, a class of the
-    source path: found with an entry of metadata only). A JSON body through it has no
-    converter here where a JDK has Jackson's; `.todo/o76`.
+    `rontolisp:fetch` otherwise. Its requests are its host's `fetch`, awaited through JSPI
+    on the one thread; what `RestClient` starts beside the request (the body's writer, the
+    read timeout's delayer) runs as on a component.
+  - **`RestClient.create()`'s converters are a JDK's** (2026-12-22):
+    `DefaultHttpMessageConverters` asks `ClassUtils.isPresent(
+    "tools.jackson.databind.ObjectMapper", ..)`, a constant handed on to `Class.forName`,
+    which finds a class of the source path ("Reflection from reachability metadata"). A
+    record is read from another server's JSON and sent on as JSON by Jackson; a reply of no
+    JSON content type is the 500 of `UnknownContentTypeException`, as on a JDK.
+  - **`examples/java/spring-boot-rest-client`** (2026-12-22): a controller sending on what
+    it is asked through `RestClient.create()` -- a text, octets, a record as JSON, the other
+    server's refusal as a 502 --, the URL the request's, so that the corpus names its origin
+    (`@ORIGIN@` in a request's path). Its answers are a JDK's on the nine legs; what the
+    other server sees differs by the host: the component chunks a body ("java.net.http"),
+    node's `fetch` adds `Accept: */*`. Raw / gzip -9: the Worker 4,623,088 / 2,247,241, the
+    component 5,187,018 / 2,511,312 (`spring-boot-webmvc`'s 4,526,000 and 5,097,550). First
+    request of a fresh process at load 150: the Worker under node 24 1.2-1.3 s (1.1-1.3 s
+    of CPU), the component under `wasmtime serve` 0.21-0.25 s; later ones 40-200 ms and
+    20-40 ms. **Its folds end close to their budget**: 178.3 M joins (the Worker) and 179.0
+    M (the component) after the fine walk's 10.0 M, of 200 M
+    ([startup-image.md](startup-image.md), "The run"); with `json-stringify`'s instance arm
+    in it the Worker's was 195.6 M and its image declined ([json.md](json.md)).
 - **What is refused beyond a reactor's `closed`**: nothing. `main` waiting for ever after
   `start()` is, as there. A program's own thread waiting with a deadline above a sleeping one is
   too, so an asynchronous servlet whose task sleeps is: servlet-httpserver's `Timeouts` is such a

@@ -279,6 +279,20 @@ public class Application {
 </execution>
 ```
 
+ほかのサーバーにリクエストを送るアプリケーション（Spring の `RestClient` や
+`java.net.http.HttpClient` を使うもの）では、Worker の実行に `<hostFetch>true</hostFetch>` を
+加えます。WASI のないモジュールには `wasi:http` がないので、クライアントのリクエストは Worker 自身の
+`fetch` で送られます。コンポーネントには何も加えません。コンポーネントのリクエストは `wasi:http` で
+送られるからです。`RestClient.create()` は JDK と同じく Jackson で JSON を読み書きします。JDK では
+クラスパスにあるクラスからコンバーターを選び、ここではソースパスにあるクラスから選びます。
+[`examples/java/spring-boot-rest-client/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-rest-client)
+はそうしたアプリケーションで、コントローラーが受け取ったリクエストをほかのサーバーに送り、その応答を
+返します。
+[`examples/cloudflare-workers/spring-boot-rest-client/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/spring-boot-rest-client)
+にその Worker の `wrangler.jsonc` があります。応答は JDK と同じです。相手のサーバーから見える
+リクエストのうち、ボディの送り方（フレーミング）とホストが加えるヘッダーは、送信するホストによって
+違います（[HTTP クライアント](deviations.md#the-http-client)）。
+
 依存は Spring Initializr のものと 1 点だけ違います。`spring-boot-starter-webmvc` の代わりに、
 そのスターターが入れるものを別の Web サーバーで入れるスターターを使います。
 

@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+		 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+		 xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>4.2.0</version>
+		<relativePath/>
+	</parent>
+
+	<groupId>com.example</groupId>
+	<artifactId>spring-boot-rest-client</artifactId>
+	<version>1.0.0-SNAPSHOT</version>
+
+	<!--
+		A Spring Boot application that asks another server through Spring's RestClient:
+		`mvn spring-boot:run` on a JDK, and from `mvn package`
+		target/spring-boot-rest-client.wasm for `wasmtime serve` and target/worker/ for a
+		Cloudflare Worker, compiled with Spring Boot from its sources jars.
+	-->
+
+	<properties>
+		<java.version>25</java.version>
+		<!-- the clock the start-up run at compile time reads: two builds of one source are one module -->
+		<project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.mainClass>com.example.Application</rontolisp.mainClass>
+		<servlet-httpserver.version>0.1.0-SNAPSHOT</servlet-httpserver.version>
+	</properties>
+
+	<dependencies>
+		<!--
+			Spring Initializr's spring-boot-starter-webmvc with servlet-httpserver as the web
+			server in the place of Tomcat, which is not compiled to WebAssembly.
+		-->
+		<dependency>
+			<groupId>am.ik.servlet</groupId>
+			<artifactId>servlet-httpserver-spring-boot-starter-webmvc</artifactId>
+			<version>${servlet-httpserver.version}</version>
+		</dependency>
+	</dependencies>
+
+	<!-- The SNAPSHOTs: the plugin, the rontolisp it embeds and this repository's modules. -->
+	<repositories>
+		<repository>
+			<id>central-snapshots</id>
+			<url>https://central.sonatype.com/repository/maven-snapshots/</url>
+			<releases>
+				<enabled>false</enabled>
+			</releases>
+			<snapshots>
+				<enabled>true</enabled>
+			</snapshots>
+		</repository>
+	</repositories>
+	<pluginRepositories>
+		<pluginRepository>
+			<id>central-snapshots</id>
+			<url>https://central.sonatype.com/repository/maven-snapshots/</url>
+			<releases>
+				<enabled>false</enabled>
+			</releases>
+			<snapshots>
+				<enabled>true</enabled>
+			</snapshots>
+		</pluginRepository>
+	</pluginRepositories>
+
+	<build>
+		<!-- target/spring-boot-rest-client.jar, target/spring-boot-rest-client.wasm -->
+		<finalName>${project.artifactId}</finalName>
+		<plugins>
+			<!--
+				Spring Boot's AOT processing, as for a GraalVM native image: the
+				auto-configuration and its conditions are evaluated here, on the JDK, and
+				written as Java source under target/spring-aot/main.
+			-->
+			<plugin>
+				<groupId>org.springframework.boot</groupId>
+				<artifactId>spring-boot-maven-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>process-aot</id>
+						<goals>
+							<goal>process-aot</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+			<!-- The program and what process-aot generated, compiled to WebAssembly. -->
+			<plugin>
+				<groupId>am.ik.rontolisp</groupId>
+				<artifactId>rontolisp-maven-plugin</artifactId>
+				<version>${rontolisp.version}</version>
+				<executions>
+					<!--
+						The component, for `wasmtime serve`: one thread, the start-up run where
+						it is compiled. What Spring Boot asks its host as it starts -
+						environment variables, configuration files - is answered there with
+						nothing, so application.properties configures the application. `all`:
+						the image depends on the clock otherwise than through values made
+						again where an instance starts (logback's cache of the last date it
+						formatted), so `config` declines it.
+					-->
+					<execution>
+						<id>component</id>
+						<goals>
+							<goal>wasm</goal>
+						</goals>
+						<configuration>
+							<component>true</component>
+							<optimize>closed</optimize>
+							<startupImage>all</startupImage>
+						</configuration>
+					</execution>
+					<!--
+						The Cloudflare Worker: the module, its glue (worker.js) and its entry
+						(index.js) in target/worker, the start-up run where it is compiled.
+						hostFetch: what RestClient asks is the Worker's own fetch.
+					-->
+					<execution>
+						<id>worker</id>
+						<goals>
+							<goal>wasm</goal>
+						</goals>
+						<configuration>
+							<outputFile>${project.build.directory}/worker/worker.wasm</outputFile>
+							<noWasi>true</noWasi>
+							<hostOutput>true</hostOutput>
+							<hostFetch>true</hostFetch>
+							<optimize>closed</optimize>
+							<emitWorkerEntry>true</emitWorkerEntry>
+							<startupImage>all</startupImage>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+		</plugins>
+	</build>
+</project>

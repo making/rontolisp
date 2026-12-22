@@ -293,6 +293,21 @@ directory, which `wrangler.jsonc` names as the Worker's `main`:
 </execution>
 ```
 
+An application that asks another server -- through Spring's `RestClient`, or
+`java.net.http.HttpClient` itself -- gives the Worker's execution one parameter more,
+`<hostFetch>true</hostFetch>`: a module with no WASI has no `wasi:http`, so what the client
+asks is the Worker's own `fetch`. The component needs nothing, its requests being
+`wasi:http`'s. `RestClient.create()` reads and writes JSON with Jackson, as on a JDK: it
+finds the converters by the classes on the class path, and here by the classes of the
+source path.
+[`examples/java/spring-boot-rest-client/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-rest-client)
+is such an application, a controller that sends on what it is asked and answers with what
+the other server answered, and
+[`examples/cloudflare-workers/spring-boot-rest-client/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/spring-boot-rest-client)
+its Worker's `wrangler.jsonc`. Its answers are a JDK's. What the other server sees of a
+request is the host's that sends it: how the body is framed, and the fields the host adds
+([The HTTP client](deviations.md#the-http-client)).
+
 The dependencies are Spring Initializr's but one: a starter in the place of
 `spring-boot-starter-webmvc`, which brings what that starter brings with another web server.
 
