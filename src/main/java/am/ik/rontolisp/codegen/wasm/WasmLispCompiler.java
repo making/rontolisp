@@ -6017,6 +6017,24 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (fdlibmNeeded). Recording them into the module-wide set would give every
 		// program every fdlibm body, since the catalog wraps every transcendental.
 		Map<String, Set<WasmFdlibmRuntimeBuilder.Fn>> injectedFdlibmUses = new HashMap<>();
+		// The bodies by name, made where a start-up image's decoder asks for another
+		// function's (WasmStartupDecoder).
+		java.util.function.Supplier<Map<String, List<LispVal>>> defunBodies = new java.util.function.Supplier<>() {
+			private @Nullable Map<String, List<LispVal>> bodies;
+
+			@Override
+			public Map<String, List<LispVal>> get() {
+				Map<String, List<LispVal>> known = this.bodies;
+				if (known == null) {
+					known = new HashMap<>();
+					for (DefunDecl each : defuns) {
+						known.put(each.name, each.bodyExprs);
+					}
+					this.bodies = known;
+				}
+				return known;
+			}
+		};
 		for (DefunDecl defun : defuns) {
 			// The function this body becomes: the one every value it makes is credited
 			// to.
@@ -6063,6 +6081,16 @@ public final class WasmLispCompiler implements LispCompiler {
 			ByteArrayOutputStream funcBody = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 			WasmWriter funcWriter = new WasmWriter(funcBody);
 			Ctx funcCtx = ctxBuilder.writer(funcWriter).bodyStream(funcBody).build();
+
+			// A function of a start-up image's decoder the backend has a body of its
+			// own for, which does what the Lisp does (WasmStartupDecoder).
+			byte[] decoder = WasmStartupDecoder.body(defun.name,
+					defun.variadic || defun.optionals > 0 ? -1 : defun.paramNames.size(), defun.bodyExprs,
+					name -> defunBodies.get().get(name), funcCtx);
+			if (decoder != null) {
+				userFunctionBodies.add(decoder);
+				continue;
+			}
 
 			// Slot 0 = env (unused for defuns), params start at slot 1
 			funcCtx.closureEnvSlot = 0;
@@ -16850,6 +16878,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		/** The reader-owned blobs by base address, for {@link #readBlob}. */
 		private final Map<Integer, ShakeableBlob> readerOwnedBlobs = new HashMap<>();
 
+		/** Where {@link #appendShakeableBlobOnce} placed each owner's bytes. */
+		private final Map<Object, Integer> blobsPlaced = new java.util.IdentityHashMap<>();
+
 		private boolean attributing;
 
 		private int nextOffset;
@@ -17250,6 +17281,22 @@ public final class WasmLispCompiler implements LispCompiler {
 			int offset = appendBlob(blob);
 			this.shakeableBlobs.add(new ShakeableBlob(offset, blob.length, null));
 			return offset;
+		}
+
+		/**
+		 * {@link #appendShakeableBlob} for bytes several bodies read at one place: placed
+		 * where the first of them asks, by the object they are the bytes of.
+		 * @param owner the object the bytes are of, by identity
+		 * @param blob the bytes, made where they are placed
+		 * @return the absolute offset where the blob was placed
+		 */
+		int appendShakeableBlobOnce(Object owner, java.util.function.Supplier<byte[]> blob) {
+			Integer placed = this.blobsPlaced.get(owner);
+			if (placed == null) {
+				placed = appendShakeableBlob(blob.get());
+				this.blobsPlaced.put(owner, placed);
+			}
+			return placed;
 		}
 
 		/**

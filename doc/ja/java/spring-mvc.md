@@ -242,7 +242,7 @@ public class Application {
 コンポーネントは、アプリケーションを 1 本のスレッドで動かします
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
 起動処理はコンパイル時に実行されます（`startupImage` は `all`）。インスタンスが開始するときには
-`SpringApplication.run` は終わっているので、最初のリクエストには 0.3 秒で応答します。そうでない場合は
+`SpringApplication.run` は終わっているので、最初のリクエストには 0.1 秒で応答します。そうでない場合は
 5.8 秒以上かかります。**Spring Boot が起動時にホストに尋ねるものも、ここで固定されます**（`config` と
 `all` の答え）。環境変数も、モジュールの横の設定ファイルも「ない」ものになるため、デプロイ先で
 `SERVER_PORT` や `SPRING_APPLICATION_JSON` を設定しても何も変わりません。アプリケーションの設定は
@@ -333,15 +333,15 @@ JDK との違いはログにあり、レスポンスにはありません。Spri
 
 | | サイズ | gzip -9 | 起動 |
 | --- | --- | --- | --- |
-| コンポーネント（`wasmtime serve`） | 5,153,695 B | 2,495,610 | インスタンスの最初のリクエストは 0.30〜0.37 秒 |
-| 起動処理を残したコンポーネント | 5,530,915 B | 2,518,327 | 1.6〜1.7 秒。このときインスタンスが起動する |
+| コンポーネント（`wasmtime serve`） | 5,106,571 B | 2,484,388 | インスタンスの最初のリクエストは 0.09〜0.14 秒 |
+| 起動処理を残したコンポーネント | 5,506,947 B | 2,509,039 | 1.6〜1.7 秒。このときインスタンスが起動する |
 | `<optimize>size</optimize>` のコンポーネント | 16,344,611 B | 4,365,622 | 2.5〜2.6 秒 |
 | 既定のレベルのコンポーネント | 26,646,646 B | 5,314,555 | 1.7〜1.8 秒 |
-| Worker（`startupImage` `all`） | 5,040,937 B | 2,456,277 | node 24 での最初のリクエストは 423〜504 ms |
-| 起動処理をモジュールに残した Worker | 5,401,080 B | 2,473,831 | 3,132〜3,473 ms |
+| Worker（`startupImage` `all`） | 4,965,841 B | 2,446,996 | node 24 での最初のリクエストは 220〜346 ms |
+| 起動処理をモジュールに残した Worker | 5,343,198 B | 2,465,112 | 3,132〜3,473 ms |
 
 Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB）大きくなりますが、Cloudflare の
-無料プランの Worker に許される gzip 後 3 MiB に収まります。残りは 689 KB です。`mvn package` は 2 つのモジュールを同時にコンパイルし、約 5 分かかり、メモリを約 10 GB 使います（`-Xmx8g` では 7 GB です。マシンの負荷が高く、JVM のヒープを広げられるときは 10 GB を超えます）。Maven を実行する JVM のヒープの上限が 8 GiB に満たないときは 1 つずつコンパイルし、約 10 分かかり、メモリを約 5.5 GB 使います（[`concurrent`](../compiling/maven-plugin.md#wasm) でどちらかに決められます）。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
+無料プランの Worker に許される gzip 後 3 MiB に収まります。残りは 698 KB です。`mvn package` は 2 つのモジュールを同時にコンパイルし、約 5 分かかり、メモリを約 10 GB 使います（`-Xmx8g` では 7 GB です。マシンの負荷が高く、JVM のヒープを広げられるときは 10 GB を超えます）。Maven を実行する JVM のヒープの上限が 8 GiB に満たないときは 1 つずつコンパイルし、約 10 分かかり、メモリを約 5.5 GB 使います（[`concurrent`](../compiling/maven-plugin.md#wasm) でどちらかに決められます）。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
 コントローラーの Worker（下の[例](#the-example)）は 2.1 MB です。
 
 ## 例
@@ -352,7 +352,7 @@ Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB�
 （[`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller)）
 のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 2.1 MB、gzip で 1.1 MB です
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
-Spring Framework の上の WebMvc.fn の hello world は 0.93 MB、gzip で 0.50 MB です
+Spring Framework の上の WebMvc.fn の hello world は 0.90 MB、gzip で 0.49 MB です
 （[MVC.fn かアノテーションのコントローラーか](webmvc-fn.md#mvcfn-or-annotated-controllers)）。
 [Spring Boot のアプリケーション](#a-spring-boot-application)と同じく、`mvn package` が `wasm` ゴールの
 2 つ目の実行で Worker を `target/worker/` に書き出します。`webmvc` プロファイル（`mvn -Pwebmvc package`）は、

@@ -29,6 +29,17 @@
 ;;;; holds few of are made apart from the ones it is mostly made of
 ;;;; (.kb/startup-image.md, "The first request").
 ;;;;
+;;;; This file is the decoder's definition, and what the interpreter runs. The wasm
+;;;; backend gives %STARTUP-NEXT, -VALUE, -MAKE-ALL, -FILL-ALL, -FILL-TABLES and -NEW
+;;;; bodies of its own that do what these do, and reads the bytes where they lie in
+;;;; its data (codegen/wasm/WasmStartupDecoder): a change of the bytes, of a kind or
+;;;; of what one of those functions calls is a change there too.
+;;;;
+;;;; A string a run made is made immutable -- %SUBSTRING, %STRING-CONCAT --, as the
+;;;; Java library hands every string to its program: a COPY-SEQ or a SUBSEQ answers a
+;;;; character vector on the compile backends, which every later comparison, hash and
+;;;; concatenation walks.
+;;;;
 ;;;; A module holds the decoder of its own image: of each CASE over KIND, TEST, WIDTH,
 ;;;; ADJUSTABLE, FILLED or CODE, StartupImage leaves out the clauses of the numbers the
 ;;;; image has none of, and with them what only they would have the module carry -- an
@@ -80,6 +91,15 @@
             (setq rontolisp::%startup-at at)
             n)))))
 
+;; What a value's number below five names: nil, t or a standard stream.
+(defun rontolisp::%startup-constant (k)
+  (case k
+    (0 nil)
+    (1 t)
+    (2 *standard-output*)
+    (3 *error-output*)
+    (t *standard-input*)))
+
 (defun rontolisp::%startup-value ()
   (let* ((n (rontolisp::%startup-next)) (k (ash n -2)))
     (case (logand n 3)
@@ -91,19 +111,9 @@
       (1 (if (= (logand k 1) 0) (ash k -1) (- -1 (ash k -1))))
       (2 (svref rontolisp::%startup-atoms k))
       (t (case far
-           (0 (case k
-                (0 nil)
-                (1 t)
-                (2 *standard-output*)
-                (3 *error-output*)
-                (t *standard-input*)))
+           (0 (rontolisp::%startup-constant k))
            (1 (if (< k 5)
-                  (case k
-                    (0 nil)
-                    (1 t)
-                    (2 *standard-output*)
-                    (3 *error-output*)
-                    (t *standard-input*))
+                  (rontolisp::%startup-constant k)
                   (rontolisp::%startup-far (- k 5)))))))))
 
 ;; One of the hot objects by its place among them, or past them a string by how far it
@@ -196,30 +206,22 @@
     (1 (make-array (rontolisp::%startup-next) :initial-element nil))
     (15 (make-array (rontolisp::%startup-next) :initial-element nil))
     (3 (rontolisp::%startup-new (rontolisp::%startup-next)))
-    (11 (copy-seq (rontolisp::%startup-value)))
+    (11 (let ((text (rontolisp::%startup-value)))
+          (%substring text 0 (length text))))
     (12 (let ((head (rontolisp::%startup-value)))
           (%string-concat head (rontolisp::%startup-value))))
     (13 (let* ((text (rontolisp::%startup-value))
                (start (rontolisp::%startup-next)))
-          (subseq text start (+ start (rontolisp::%startup-next)))))
+          (%substring text start (+ start (rontolisp::%startup-next)))))
     (14 (let ((start rontolisp::%startup-cut))
           (setq rontolisp::%startup-cut (+ start (rontolisp::%startup-next)))
           (%substring rontolisp::%startup-text start rontolisp::%startup-cut)))
     ((4 5 6 7 8 9 10) (rontolisp::%startup-make-rare kind makers))))
 
+;; The elements of a vector of the kinds a heap holds few of: one with a fill pointer,
+;; one of floats or of bits. Nothing for any other kind.
 (defun rontolisp::%startup-fill (kind object)
   (case kind
-    (0
-     (rplaca object (rontolisp::%startup-value))
-     (rplacd object (rontolisp::%startup-value)))
-    (3 (dotimes (j (rontolisp::%startup-next))
-         (%obj-set object j (rontolisp::%startup-value))))
-    (1 (dotimes (j (length object))
-         (setf (svref object j) (rontolisp::%startup-value))))
-    (15 (dotimes (j (rontolisp::%startup-next))
-          (setf (svref object j) (rontolisp::%startup-value))))
-    (6 (dotimes (j (length object))
-         (setf (aref object j) (rontolisp::%startup-next))))
     ((7 9 10)
      (dotimes (j (array-total-size object))
        (setf (aref object j) (rontolisp::%startup-value)))))
@@ -234,8 +236,20 @@
 
 (defun rontolisp::%startup-fill-all (objects kinds first count)
   (dotimes (j (- count first))
-    (rontolisp::%startup-fill (svref kinds (+ first j))
-                              (svref objects (+ first j)))))
+    (let ((kind (svref kinds (+ first j))) (object (svref objects (+ first j))))
+      (case kind
+        (0
+         (rplaca object (rontolisp::%startup-value))
+         (rplacd object (rontolisp::%startup-value)))
+        (3 (dotimes (i (rontolisp::%startup-next))
+             (%obj-set object i (rontolisp::%startup-value))))
+        (1 (dotimes (i (length object))
+             (setf (svref object i) (rontolisp::%startup-value))))
+        (15 (dotimes (i (rontolisp::%startup-next))
+              (setf (svref object i) (rontolisp::%startup-value))))
+        (6 (dotimes (i (length object))
+             (setf (aref object i) (rontolisp::%startup-next))))
+        ((7 9 10) (rontolisp::%startup-fill kind object))))))
 
 (defun rontolisp::%startup-fill-tables (objects kinds first count)
   (dotimes (j (- count first))

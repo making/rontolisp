@@ -193,6 +193,17 @@ each timed with `/usr/bin/time` and the module deflated with `gzip -9 -n`:
   sampling profile of the fetches, which `profile-report.py OUT LISTING` sums by function,
   apart for `_initialize`, naming each wasm function by the listing a compile with
   `-Drontolisp.wasm.debug-func-sizes=true` prints;
+  since 2026-12-22 `first-request.mjs` also says each phase's CPU, this thread's and the
+  process's, and `compare.sh N OUT LABEL=DIR...` runs several Workers in turn and prints
+  each one's min-median-max (`summary.py`); `trace-report.py TRACE LISTING` sums the
+  functions the engine compiled by phase, `profile-tree.py PROFILE LISTING ROOT` prints a
+  profile's call tree below one function and `profile-callers.py` who calls one; a build
+  log holds the listings of several compiles interleaved, so `listing.py LOG WASM OUT`
+  takes each function's line by its index and its body's size (`wasm-info.py`);
+  `Recompile.java` repeats one execution of the plugin's `wasm` goal from the status file
+  it left, with the compiler of another class path (the bytes the plugin writes);
+  `lz4-stats.py WASM` counts the packed data's sequences; `serve-first-request.sh` times a
+  component's requests under `wasmtime serve` with the server's CPU;
 - the component: `--component -o boot.component.wasm`; served with
   `wasmtime serve --addr 127.0.0.1:<free port> -S cli=y -W
   gc=y,exceptions=y,function-references=y`. With the module, 19,231,998 B (239 s, 4.1 GB),
