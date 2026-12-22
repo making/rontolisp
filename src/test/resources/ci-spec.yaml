@@ -21990,6 +21990,52 @@ cases:
       "Ǆenan"
       "foo"
       ("HELLO, WORLD 123 {|}~" "hello, world 123 @[]^_`" 4 "STREAM TEXT" #\C "")
+  - name: character-predicates-and-string-equal-full-unicode
+    source: |
+      ;; alpha-char-p is Character.isLetter(int) on every backend
+      (print (list (alpha-char-p #\é) (alpha-char-p #\É) (alpha-char-p #\あ) (alpha-char-p #\漢)
+                   (alpha-char-p #\λ) (alpha-char-p #\Д) (alpha-char-p (code-char 66600))
+                   (alpha-char-p #\A) (alpha-char-p #\0) (alpha-char-p #\_) (alpha-char-p #\Space)
+                   (alpha-char-p (code-char 8544))
+                   (alpha-char-p (code-char 178))
+                   (alpha-char-p (code-char 65313))))
+      ;; alphanumericp = alpha-char-p or digit-char-p
+      (print (list (alphanumericp #\é) (alphanumericp #\あ) (alphanumericp (code-char 1632)) (alphanumericp #\7)
+                   (alphanumericp #\A) (alphanumericp #\_)))
+      ;; digit-char-p is Character.digit(cp, radix): Unicode Nd digits and fullwidth Latin letters
+      (print (list (digit-char-p (code-char 1632)) (digit-char-p (code-char 1632) 10) (digit-char-p (code-char 1641))
+                   (digit-char-p (code-char 2406)) (digit-char-p (code-char 65296)) (digit-char-p (code-char 65305))
+                   (digit-char-p (code-char 65313) 16) (digit-char-p (code-char 65345) 36)
+                   (digit-char-p #\a 10) (digit-char-p #\f 16) (digit-char-p #\z 35) (digit-char-p #\é)))
+      ;; char-equal compares Character.toLowerCase(code point)
+      (print (list (char-equal #\É #\é) (char-equal #\λ #\Λ) (char-equal (code-char 66600) (code-char 66560))
+                   (char-equal (code-char 305) #\i) (char-equal #\a #\b #\A)))
+      ;; string-equal: case-insensitive by code point (equalsIgnoreCase)
+      (print (list (string-equal "ÉCOLE" "école") (string-equal "ΆΛΦΑ" "άλφα") (string-equal "ПРИВЕТ" "привет")
+                   (string-equal (string (code-char 66560)) (string (code-char 66600)))
+                   (string-equal "aéB" "AÉb") (string-equal "あいう" "あいう") (string-equal "あいう" "あいえ")))
+      ;; special case pairings: Kelvin sign, long s, dotless/dotted I, sigma/final sigma, sharp S
+      (print (list (string-equal (string (code-char 8490)) "k") (string-equal (string (code-char 383)) "S")
+                   (string-equal (string (code-char 305)) "I") (string-equal (string (code-char 304)) "i")
+                   (string-equal (string (code-char 305)) (string (code-char 304)))
+                   (string-equal (string (code-char 962)) (string (code-char 963)))
+                   (string-equal (string (code-char 7838)) "ß") (string-equal "ß" "SS")))
+      ;; the case fold can change the UTF-8 byte width (U+0130 2 bytes -> i 1 byte)
+      (print (list (string-equal (string (code-char 304)) "i") (string-equal "İx" "ix")
+                   (string-equal "İx" "ixy") (string-equal "xİ" "xi")
+                   (funcall #'string-equal "xÉy" "xéy" :start1 1 :end1 2 :start2 1 :end2 2)
+                   (string-equal "" "") (string-equal "" "a")))
+      ;; string= stays exact
+      (print (list (string= "ÉCOLE" "école") (string= "abc" "abc")))
+    expected: |
+      (T T T T T T T T NIL NIL NIL NIL NIL T)
+      (T T 0 7 T NIL)
+      (0 0 9 0 0 9 10 10 NIL 15 NIL NIL)
+      (T T T NIL NIL)
+      (T T T T T T NIL)
+      (T T T T T T T NIL)
+      (T T NIL T T T NIL)
+      (NIL T)
   - name: eq-on-characters-by-code-point
     sbcl: 'implementation-dependent: eq on numbers (.kb/eq-numbers.md)'
     source: |
