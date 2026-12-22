@@ -178,8 +178,8 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
   | `yavi` (four executions), load 32 to 71 | 61 / 250 / 2.1 | 43 / 268 / 2.6 |
 
   The wall is at 52% of the base and the CPU at 90%. **RSS is the heap G1 grew to under a
-  32 GiB limit, not what the two compiles need**: 7.1 GB under `-Xmx8g`, 15.8 GB in a build
-  started beside nine others (load 110).
+  32 GiB limit, not what the two compiles need**: 7.1 GB under `-Xmx8g`, 15.8 and 17.5 GB
+  in builds started beside others (load 94 to 114).
 - **Not taken**: a cache of parsed files (3 s a compile); any JVM flag (the build's JVM is
   its user's); the two compiles sharing a front end (the boundary is read by the lowering).
   What is left is in the item's todo.
