@@ -191,10 +191,21 @@
 						<configuration>
 							<skip>${version-generate-skip}</skip>
 							<target>
+								<!-- What tells this build's compiler from another's of the same
+								     commit (a tree with changes, a linked worktree): the digest of
+								     src/main. A failure leaves the property unset, which Version
+								     reads as unknown. -->
+								<exec executable="${java.home}/bin/java" outputproperty="rontolisp.source.digest"
+									  errorproperty="rontolisp.source.digest.error" failonerror="false"
+									  failifexecutionfails="false">
+									<arg value="${project.basedir}/src/build-info/SourceDigest.java"/>
+									<arg value="${project.basedir}/src/main"/>
+								</exec>
 								<echo file="${project.build.directory}/generated-resources/version/am/ik/rontolisp/version.properties">version=${project.version}
 build=${maven.build.timestamp}
 gitCommit=${git.commit.id.abbrev}
 gitBranch=${git.branch}
+sourceDigest=${rontolisp.source.digest}
 </echo>
 							</target>
 						</configuration>

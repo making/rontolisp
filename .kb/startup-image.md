@@ -557,7 +557,11 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     allocating interpreted loop 25 s either, 94 -> 185 MB at 16 GB (347 MB at 251 GB: G1's
     first heap is 0.2% of the memory); hello to wasm 0.32 -> 0.35 s; a Java hello closed
     0.81 -> 0.89 s. It overturns the 2026-12-11 measurement (146 s at 9.6 GB, no gain).
-    Not taken: `-O3` (141 against 151 s side by side, the binary 278 MB);
+    Not taken: `-O3` (141 against 151 s side by side, the binary 278 MB; measured again
+    2026-12-22 on the Spring Boot example, `NATIVE_IMAGE_OPTIONS=-O3`, six compiles
+    together at load 60 to 68: the component 309 and 303 s against 316 and 311, the Worker
+    324 against 334, the same CPU and the same bytes, the binary 354,748,824 B against
+    232,327,576 -- 3% of a compile for half as much again to download);
     `--pgo-instrument` does not build (GraalVM 25.0.5.1: `GraalError: mismatched
     definition`); `-XX:MaxHeapFree=` 1 and 4 GB and `-Xmn4g -Xms6g` (138-147 s either side).
     **`@EnableWebMvc` keeps the start-up run here** (2026-12-14: 3,993,074 B, 1,495,182
@@ -1049,10 +1053,49 @@ Worker of 4,972,035 B, node 24.22.3, load 25-110; thread CPU 233 ms: the instanc
   sequences, each match (11.6 B on average) a `memory.copy` call -- and the 6,200 literal
   strings' `call; global.set` (`_func_326`: 30,839 B of body, 550,044 B of machine code).
 
-Levers not taken, with what each costs: an unpack copying short matches inline is bytes in
-every packed module's decoder; the intern rows sorted by hash and searched, with no table
-to fill and no 512 KB reserved, moves every module's bytes; the four searches cut into
-pages (as `_dispatch_page_N`) is some 12 B a page and function.
+**What was made of those levers** (2026-12-22; Boot's Worker 4,488,665 / 2,169,779 ->
+4,381,187 / 2,111,787 raw / gzip -9, its twelve answers the same; node 24.22.3, a fresh
+process's first `GET /`, thread CPU in ms, medians of nine runs in turn at load 130):
+
+| Boot's Worker | the instance | `_initialize` | the request | all |
+| --- | ---: | ---: | ---: | ---: |
+| before | 38 | 114 | 205 | 366 |
+| after | 39 | 112 | 195 | 348 |
+
+A series spreads wider than the levers move it (the request 197-225 and 179-204 there). What
+does not move with the machine is below.
+
+- **The intern table's fill is a quarter**: the first `intern` still hashes every
+  compile-time entry, eight bytes a step, 14-43 ms -> 4.4-8.7 (seven runs in turn, every
+  function compiled ahead), and an entry is a byte of its length where it was a word
+  ([symbol-runtime-api.md](symbol-runtime-api.md), "`_intern` is a hash table", with what the
+  rows sorted and searched cost). The 512 KB of slots stay reserved.
+- **The three searches are tables in the data** at the size levels
+  ([java-frontend.md](java-frontend.md), "A class's test and a dispatch over many classes are
+  one search"): the request compiles 3,195 functions, 479,454 B of body and 3,659,868 B of
+  machine code -> 3,199, 407,236 and 3,434,952; `%string` 46,823 -> 19,394 B, `%equals` 40,822
+  -> 18,105, `%hash` 36,326 -> 14,020.
+- **Left, compiled whole at their first call**: those three's arms, a `br_table` of some
+  1,468 calls each (206,368, 187,172 and 159,572 B of machine code), and `_dispatch_0`, the
+  ladder of a call of no argument (33,656 B, 322,000). Cut into pages each is some 12 B a
+  page; through a table of functions an arm is an element, but a dispatcher stays a
+  `br_table` of direct calls for wasmtime ([wasm-tail-calls.md](wasm-tail-calls.md),
+  "Engines"). Sized in `.todo/o89-a-first-request-s-bodies-still-compiled-whole.md`.
+- **The data's unpack is the pack's coder**, the instance's time above: Huffman codes by
+  block at the size levels
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The initial
+  memory, packed: Huffman codes by block": Boot's instance in some 6 ms more than LZ4's). Of
+  LZ4's decoder, which the default level and a served component keep (Boot's stream of
+  1,361,508 B in a module of its own, node 24, five fresh processes each, load 50-70):
+  11.8-14.5 ms -- reading the 218,896 sequences 3.4-6.4, the matches' `memory.copy` calls
+  some 5, the 671,002 literal bytes, one a turn, some 5.5 (half the sequences have none; 117
+  runs of 256 B or more are 146 KB). A match a byte a turn takes 18-24 ms (the baseline
+  tier's loop), eight bytes a turn what the call does (11.4-17.5). **The literals by
+  `memory.init` out of the segment, a sequence of none no call, take 9.9-12.5 ms and 17 B
+  less of decoder** (297 -> 280; under wasmtime 51 no slower): the one shape both smaller
+  and faster, not made (the same todo).
+- **`call; global.set` by the thousand**: nothing found short of a global that is no wasm
+  global of its own.
 
 ## The fold (`eval/StartupFold`)
 
@@ -1186,6 +1229,12 @@ budget's unit.
   uses) 5,080 -> 5,038 functions, `process` opened 12,229 -> 12,223 (63.9 -> 51.0 M joins).
   Pinned there too: `enclosed` dropped, `enclosedKept` kept (a known class's enclosing
   class), failing without it.
+  **And `%java-text-named`** (2026-12-22): `%class-named` of many classes is a search of one
+  text (`java-frontend.md`, "A class by a computed name"). The reader's name parameter keys
+  the walks (`indexTexts` marks it, so `%class-named` and what hands it the name are walked
+  a text each), and its call of the text and that name is evaluated: the place, then the
+  one object. Unkeyed, the names it is handed join (8 texts, then any string), past what a
+  call of constants takes.
 - **An element read is what its container holds** (2026-12-12). The cell of a container the
   walk cannot name (`writtenSomewhere`) is joined into every element read, and it held "handed
   out", so every read did. A write to what is no container (an element of what is no array, a
@@ -2367,9 +2416,9 @@ budget's unit.
   other 422 are some 37 KB. The same holds of the zones (`ZoneNames`, `ZoneChanges`),
   `%unorm-mappings` and `mime.types`: a zone, a form or a type goes only where it is asked by a
   constant name. Each is a raw lever of 1% or less, and a text written shorter that deflate had
-  already shortened grows the gzip. The framed intern rows (`buildInternBlob`) are no data to drop by
-  the reach alone: `_intern` reads them, `%java-structure-name` reads the `symbol-name` of a tag, and a
-  symbol's name may begin with a double quote.
+  already shortened grows the gzip. The framed strings' intern entries (`StringTable.internTable`)
+  are no data to drop by the reach alone: `_intern` reads them, `%java-structure-name` reads the
+  `symbol-name` of a tag, and a symbol's name may begin with a double quote.
 - **An escaped heap group's members are handed out once** (2026-12-20,
   `StartupFold.handOut`, `Group.handedOut`). `handOut(El)` walked every member of a group
   on every call: `WebMvcApplication`'s fold made 20.8 M `handOut(El)` calls, 0.29 M of them

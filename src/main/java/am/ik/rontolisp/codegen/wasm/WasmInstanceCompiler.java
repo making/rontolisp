@@ -699,12 +699,160 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.I64_EXTEND_U_I32);
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writeI64LocalIndex(key);
-		emitRunNode(am.ik.rontolisp.compiler.NameDispatch.searchTree(starts, 1), runs, key, ctx, asI32);
+		if (!asI32 && searchesATable(ctx, runs)) {
+			emitRunTable(ctx, runs, key);
+		}
+		else {
+			emitRunNode(am.ik.rontolisp.compiler.NameDispatch.searchTree(starts, 1), runs, key, ctx, asI32);
+		}
 		ctx.writer.write(Instruction.ELSE);
 		emitClause(ctx, -1, asI32);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END);
 		ctx.nextI64Local = savedI64Locals;
+	}
+
+	/**
+	 * The runs from which a search of clauses is a loop over a table in the data, at the
+	 * levels that give up speed for size: a run is five bytes there where a split and its
+	 * leaf are some sixteen of code, which an engine compiling a function at its first
+	 * call compiles whole. Below it the tree stays, a test or a dispatch a program runs
+	 * often being a few compares the processor predicts.
+	 */
+	static final int RUN_TABLE_MIN = 128;
+
+	/** The bytes of a run in a table: its start, then its clause. */
+	private static final int RUN_BYTES = 5;
+
+	/** The clause a table writes for a run answering nil. */
+	private static final int NO_CLAUSE = 0xFFFF;
+
+	private static boolean searchesATable(WasmLispCompiler.Ctx ctx, List<long[]> runs) {
+		if (!ctx.optimize.prefersSizeOverSpeed() || runs.size() < RUN_TABLE_MIN) {
+			return false;
+		}
+		for (long[] run : runs) {
+			if (run[0] >= 1 << 24 || run[1] >= NO_CLAUSE) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * The search of {@link #emitRunNode} as a loop over the runs written in the data,
+	 * each its start in three bytes and its clause in two ({@link #NO_CLAUSE} for nil),
+	 * in address order: the last run starting at or below the key answers. The first run
+	 * starts at 0, so the loop never reads its start.
+	 *
+	 * <pre>
+	 * i64.const 0  local.set $lo   i64.const N  local.set $hi
+	 * loop
+	 *   local.get $lo  local.get $hi  i64.add  i64.const 1  i64.shr_u  local.tee $mid
+	 *   local.get $lo  i64.ne
+	 *   if
+	 *     i32.const TABLE  local.get $mid  i64.const 5  i64.mul  i32.wrap_i64  i32.add
+	 *     i64.load32_u  i64.const 0xFFFFFF  i64.and  local.get $k  i64.gt_u
+	 *     if  local.get $mid  local.set $hi  else  local.get $mid  local.set $lo  end
+	 *     br 1
+	 *   end
+	 * end
+	 * i32.const TABLE  local.get $lo  i64.const 5  i64.mul  i32.wrap_i64  i32.add
+	 * i64.load16_u offset=3  local.tee $mid  i64.const 0xFFFF  i64.eq
+	 * if (result eqref)  ref.null eq  else  local.get $mid  i32.wrap_i64  ref.i31  end
+	 * </pre>
+	 *
+	 * The table's address is the one {@code i32.const} of the loop: what keeps its bytes
+	 * through the data's shake, and every other constant an {@code i64}, which is no
+	 * address ({@code WasmTreeShaker.DroppableDataRange}).
+	 */
+	private static void emitRunTable(WasmLispCompiler.Ctx ctx, List<long[]> runs, int key) {
+		byte[] table = new byte[runs.size() * RUN_BYTES];
+		for (int i = 0; i < runs.size(); i++) {
+			long start = runs.get(i)[0];
+			long clause = runs.get(i)[1] < 0 ? NO_CLAUSE : runs.get(i)[1];
+			table[i * RUN_BYTES] = (byte) start;
+			table[i * RUN_BYTES + 1] = (byte) (start >>> 8);
+			table[i * RUN_BYTES + 2] = (byte) (start >>> 16);
+			table[i * RUN_BYTES + 3] = (byte) clause;
+			table[i * RUN_BYTES + 4] = (byte) (clause >>> 8);
+		}
+		int address = ctx.stringTable.appendShakeableBlob(table);
+		int lo = ctx.allocI64Temp();
+		int hi = ctx.allocI64Temp();
+		int mid = ctx.allocI64Temp();
+		am.ik.wasm.WasmWriter w = ctx.writer;
+		i64Const(ctx, 0);
+		setI64(ctx, lo);
+		i64Const(ctx, runs.size());
+		setI64(ctx, hi);
+		w.write(Instruction.LOOP, 0x40);
+		getI64(ctx, lo);
+		getI64(ctx, hi);
+		w.write(Instruction.I64_ADD);
+		i64Const(ctx, 1);
+		w.write(Instruction.I64_SHR_U);
+		w.write(Instruction.TEE_LOCAL);
+		ctx.writeI64LocalIndex(mid);
+		getI64(ctx, lo);
+		w.write(Instruction.I64_NE);
+		w.write(Instruction.IF, 0x40);
+		pushRunAddress(ctx, address, mid);
+		w.write(Instruction.I64_LOAD32_U, 0x00, 0x00);
+		i64Const(ctx, 0xFFFFFF);
+		w.write(Instruction.I64_AND);
+		getI64(ctx, key);
+		w.write(Instruction.I64_GT_U);
+		w.write(Instruction.IF, 0x40);
+		getI64(ctx, mid);
+		setI64(ctx, hi);
+		w.write(Instruction.ELSE);
+		getI64(ctx, mid);
+		setI64(ctx, lo);
+		w.write(Instruction.END);
+		w.write(Instruction.BR);
+		w.writeUnsignedLeb128(1);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		pushRunAddress(ctx, address, lo);
+		w.write(Instruction.I64_LOAD16_U, 0x00, 0x03);
+		w.write(Instruction.TEE_LOCAL);
+		ctx.writeI64LocalIndex(mid);
+		i64Const(ctx, NO_CLAUSE);
+		w.write(Instruction.I64_EQ);
+		w.write(Instruction.IF);
+		w.writeRefType(true, Type.EQ.code());
+		refNull(ctx);
+		w.write(Instruction.ELSE);
+		getI64(ctx, mid);
+		w.write(Instruction.I32_WRAP_I64);
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		w.write(Instruction.END);
+	}
+
+	// The address of the run a local numbers: table + index * 5.
+	private static void pushRunAddress(WasmLispCompiler.Ctx ctx, int table, int index) {
+		i32Const(ctx, table);
+		getI64(ctx, index);
+		i64Const(ctx, RUN_BYTES);
+		ctx.writer.write(Instruction.I64_MUL);
+		ctx.writer.write(Instruction.I32_WRAP_I64);
+		ctx.writer.write(Instruction.I32_ADD);
+	}
+
+	private static void getI64(WasmLispCompiler.Ctx ctx, int slot) {
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writeI64LocalIndex(slot);
+	}
+
+	private static void setI64(WasmLispCompiler.Ctx ctx, int slot) {
+		ctx.writer.write(Instruction.SET_LOCAL);
+		ctx.writeI64LocalIndex(slot);
+	}
+
+	private static void i64Const(WasmLispCompiler.Ctx ctx, long value) {
+		ctx.writer.write(Instruction.I64_CONST);
+		ctx.writer.writeSignedLeb128(value);
 	}
 
 	/**

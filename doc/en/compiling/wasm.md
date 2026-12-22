@@ -395,11 +395,11 @@ a list-traversal loop):
 
 | program | `--optimize=default` | `--optimize=size` | run time |
 | --- | --- | --- | --- |
-| ironclad SHA-256/HMAC/PBKDF2, 4096 rounds | 1,424,443 B | 662,151 B (**-53.5%**) | 0.35 s -> 5.5 s (**15.5x**) |
-| a `vec:`-kernel neural-net training loop | 48,361 B | 23,818 B (-50.7%) | 0.62 s -> 0.82 s (+33%) |
-| a float MLP training loop (no `vec:`) | 33,044 B | 20,056 B (-39.3%) | 3.3 s -> 5.8 s (+78%) |
-| `cl-postgres` hello world (`--component`) | 3,131,718 B | 1,512,267 B (-51.7%) | — |
-| the `hello-clack` Cloudflare Worker (`--no-wasi`) | 2,083,199 B | 1,376,180 B (-33.9%) | — |
+| ironclad SHA-256/HMAC/PBKDF2, 4096 rounds | 1,357,816 B | 586,277 B (**-56.8%**) | 0.35 s -> 5.5 s (**15.5x**) |
+| a `vec:`-kernel neural-net training loop | 46,883 B | 23,076 B (-50.8%) | 0.62 s -> 0.82 s (+33%) |
+| a float MLP training loop (no `vec:`) | 32,074 B | 19,778 B (-38.3%) | 3.3 s -> 5.8 s (+78%) |
+| `cl-postgres` hello world (`--component`) | 3,002,282 B | 1,239,255 B (-58.7%) | — |
+| the `hello-clack` Cloudflare Worker (`--no-wasi`) | 1,520,995 B | 774,609 B (-49.1%) | — |
 
 (wasmtime 51, best of five runs.) The run-time price follows what the hot loop
 is made of: a crypto round is integer arithmetic throughout and pays on every
@@ -412,19 +412,20 @@ integer arithmetic (hashing, crypto, bit twiddling), where the same win costs
 ten times the run time or more.
 
 At this level, and at `--optimize=closed` below, the module's initial memory —
-its data segments, when it packs them — is compressed in whichever of three
-ways makes the raw module smallest: LZ4; LZ77 tokens with canonical Huffman
-codes; or LZ77 sequences coded by an adaptive binary range coder, which makes
-of a large module's data two thirds of what LZ4 does (the 3.2 MB of memory of
+its data segments, when it packs them — is compressed in whichever of two ways
+makes the raw module smaller: LZ4; or LZ77 tokens over the whole memory in
+canonical Huffman codes that change every few thousand tokens, which make of a
+large module's data two thirds of what LZ4 does (the 3.2 MB of memory of
 [a Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
-Worker: 1,357 KB as LZ4, 1,199 KB with Huffman codes, 918 KB range coded). The
-other two decoders are larger than LZ4's 0.3 KB (1.3 KB and 1.9 KB, and the
-range coder leaves 2.5 KB of the data as they are), so a small module whose
-LZ4 stream is already small keeps LZ4. Decoding takes longer where the module
-starts: that Worker's memory, under node 24, in some 60 ms range coded and 25
-with Huffman codes, where LZ4 takes 10. The program behaves the same.
-`--optimize=default` keeps LZ4, and so does a component that serves requests
-at `--optimize=closed`, each of whose instances decodes its memory.
+Worker: 1,357 KB as LZ4, 879 KB in Huffman codes). Their decoder is 1.3 KB
+where LZ4's is 0.3 KB, so a small module whose LZ4 stream is already small
+keeps LZ4. Decoding takes a little longer where the module starts: that
+Worker's memory, under node 24, in some 18 ms where LZ4 takes 12, and the same
+time as LZ4 under wasmtime. The compile looks for the cheapest coding, some
+seconds for megabytes of memory. The program behaves the same.
+`--optimize=default` keeps LZ4. A component that serves requests at
+`--optimize=closed` is packed by the same choice, and each of its instances
+decodes its memory as it starts.
 
 The level is accepted on every backend, so a build script need not know which
 one it targets, but only wasm-GC (Preview 1 and `--component`) has anything to
@@ -457,8 +458,8 @@ that handed it over does next.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 4,969,587 B (gzip -9 1,622,883) | 799,624 B (437,424), **-83.9%** |
-| `mvcfn` | 5,144,511 B (1,671,671) | 1,672,878 B (826,168), **-67.5%** |
+| `hello-mvcfn` | 4,919,638 B (gzip -9 1,584,966) | 777,533 B (421,069), **-84.2%** |
+| `mvcfn` | 5,093,457 B (1,632,874) | 1,629,019 B (794,285), **-68.0%** |
 
 **A served component's instance takes one request at a time under `closed`.** A request
 that arrives while another's threads run or wait is answered after them: a handler that
@@ -484,8 +485,8 @@ A served component of any language grows the engine's heap by the size of its co
 instance starts, at every level (1 to 64 MiB; a small program stays at 1 MiB), and packs its
 data at `closed` as every other module does.
 [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application) under
-`wasmtime serve` is 5,530,915 B (gzip -9 2,518,327) against 16,344,611 B (4,365,622) at
-`size`, and answers its first request in 1.6-1.7 s against 2.5-2.6.
+`wasmtime serve` is 4,957,228 B (gzip -9 2,172,687) against 16,110,258 B (4,240,458) at
+`size`, and answers its first request in 1.1-1.3 s against 2.5-2.6.
 
 Where the host has events of its own to hand among the threads -- `--native`,
 `--host-timer`, `--host-sockets` -- the threads keep their turns, and `closed` emits what
@@ -622,9 +623,9 @@ than through readings written again.
 against 4,313,863 B (1,512,288), and answers its first request under node 24 in 279-345 ms
 where it takes 602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
 Worker is 4,965,841 B (2,446,996) against 5,343,198 B (2,465,112), and spends 623 ms of
-CPU time on its first request against 5,289; its component is 5,106,571 B (2,484,388) against
-5,506,947 B (2,509,039), and answers its first request under `wasmtime serve` in 0.09-0.14 s
-against 1.6-1.7. The Maven plugin's `wasm` goal takes any level for one execution, as its
+CPU time on its first request against 5,289; its component is 4,518,870 B (2,149,821) against
+4,957,228 B (2,172,687), and answers its first request under `wasmtime serve` in 0.09-0.14 s
+against 1.1-1.3. The Maven plugin's `wasm` goal takes any level for one execution, as its
 [`startupImage`](maven-plugin.md#wasm) parameter.
 
 Measured on the examples (2026-12-22, raw / gzip -9; before: the day before, the levels

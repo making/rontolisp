@@ -7962,13 +7962,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		final byte[] rdFlatBody;
 		final byte[] rdInferBody;
 		final byte[] rdMemeqBody;
-		// The intern table's base and row order also feed the tree shaker: each candidate
-		// string range is paired with its own (offset, length) row so a dead entry's row
-		// is cut with its bytes -- what lets an interning program offer per-entry
-		// droppable ranges at all (see the stringRanges computation below).
-		final List<StringTable.StringEntry> internRows;
-		// Where each row starts in the intern blob, and where the last one ends.
-		final int[] internRowStarts;
 		final int internBase;
 		// NIL's offset in the runtime intern table (-1 without one): _intern_sym maps a
 		// runtime spelling NIL to the null ref by it.
@@ -8000,20 +7993,13 @@ public final class WasmLispCompiler implements LispCompiler {
 			int functionOffset = usesIntern ? stringTable.addString(LispNames.FUNCTION).offset() : -1;
 			List<StringTable.StringEntry> internEntries = new ArrayList<>(
 					usesIntern ? stringTable.entries() : stringTable.framedEntries());
-			// Rows sorted by string offset so a run of dead entries drops as ONE cut of
-			// rows next to one cut of bytes (cache order would interleave live and dead
-			// rows and fragment the re-emitted segment); _intern hashes every row by its
-			// bytes, so the order is free to choose.
-			internEntries.sort(java.util.Comparator.comparingInt(StringTable.StringEntry::offset));
-			internRows = internEntries;
-			int internCount = internRows.size();
-			// Packed rows where the data stays as it is written, as the layout records
-			// are (WasmInstanceLayouts): a record's slot word then repeats its slot
-			// name's row byte for byte, as the wide pair repeated the wide row -- a
-			// match deflate encodes.
-			boolean packedRows = packsRows(internRows);
-			internRowStarts = internRowStarts(internRows, packedRows);
-			byte[] internBlob = buildInternBlob(internRows, packedRows);
+			// The strings in the order they lie in: the table names each by where the
+			// one before it ends (buildInternBlob), a byte a string where a row of its
+			// address and length was four or eight.
+			internEntries.sort(java.util.Comparator.comparingInt(StringTable.StringEntry::offset)
+				.thenComparing(java.util.Comparator.comparingInt(StringTable.StringEntry::length).reversed()));
+			int internCount = internEntries.size();
+			byte[] internBlob = stringTable.internTable(internEntries);
 			if (usesIntern) {
 				internBase = stringTable.appendBlob(internBlob);
 			}
@@ -8022,8 +8008,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// shaker drops (a library body nothing reaches) takes the table with it.
 				internBase = stringTable.readBlob(stringTable.appendReaderOwnedBlob(internBlob), FUNC_INTERN);
 			}
-			internBody = WasmReadRuntimeBuilder.buildInternBody(internBase, internCount,
-					packedRows ? internBlob.length / 4 : -1, hostArena);
+			internBody = WasmReadRuntimeBuilder.buildInternBody(internBase, internCount, hostArena);
 			rtInternRegionSize = Math.max(RT_INTERN_REGION_SIZE,
 					WasmReadRuntimeBuilder.internTableSlots(internCount) * 8);
 			if (usesRead) {
@@ -8085,8 +8070,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 		else {
-			internRows = List.of();
-			internRowStarts = new int[] { 0 };
 			internBase = -1;
 			internBody = WasmReadRuntimeBuilder.buildInternStub();
 			readExprBody = WasmReadRuntimeBuilder.buildReadExprStub();
@@ -10961,18 +10944,17 @@ public final class WasmLispCompiler implements LispCompiler {
 				new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex + 4,
 						new int[] { FUNC_CHAR_DIGIT + hostImports.size() }));
 		// A string interned by a body Pass 2a-2c emitted, and by nothing else, goes when
-		// that body does. One blob cites EVERY entry -- the compile-time intern table,
-		// which _intern hashes on its first call -- so under usesIntern each candidate's
-		// (offset, length) row is offered as a range of its own, probed on the STRING
-		// interval: row and bytes fall together, and _intern skips the zeroed hole a cut
-		// row leaves (WasmReadRuntimeBuilder.buildInternBody). A candidate interned after
-		// the blob snapshot has no row and offers only its bytes -- such an entry is
-		// runtime-invisible by construction (T is interned BEFORE the snapshot for
-		// exactly that reason).
+		// that body does. The compile-time intern table, which _intern hashes on its
+		// first call, names EVERY entry, by its length: the byte it holds for a
+		// candidate is offered as a range that follows the string's, so the two are zeros
+		// together and _intern passes the string by
+		// (WasmReadRuntimeBuilder.buildInternBody). A candidate interned after the blob
+		// snapshot is not in the table -- such an entry is runtime-invisible by
+		// construction (T is interned BEFORE the snapshot for exactly that reason).
 		int stringDataSegIndex = upperFoldSegIndex - 1;
 		List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges = stringData.length == 0 ? List.of()
-				: new ArrayList<>(stringTable.shakeableRanges(stringDataSegIndex, dataBase, internBase, internRows,
-						internRowStarts, funNameBase, hostImports.size()));
+				: new ArrayList<>(stringTable.shakeableRanges(stringDataSegIndex, dataBase, internBase, funNameBase,
+						hostImports.size()));
 		// A registry row nothing can hit goes, its padding with the first (_lookup reads
 		// the hole as a name no symbol has).
 		for (int row : deadRegistryRows) {
@@ -10995,8 +10977,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-						this.optimize.prefersSizeOverSpeed(), packsSmallest(),
-						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions));
+						this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
+						runtimeFunctions(functions));
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -11086,8 +11068,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (this.optimize.eliminatesDeadCode()) {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-					this.optimize.prefersSizeOverSpeed(), packsSmallest(),
-					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions));
+					this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
+					runtimeFunctions(functions));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11393,15 +11375,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		return !this.serve || closedService();
 	}
 
-	/**
-	 * Whether the pack is the smallest of {@code WasmDataPack}'s three whatever its
-	 * decoder's time: at the size levels, where a module starts once -- not in a
-	 * component serving requests, whose every instance decodes its memory again.
-	 */
-	private boolean packsSmallest() {
-		return this.optimize.prefersSizeOverSpeed() && !this.serve;
-	}
-
 	// -Drontolisp.wasm.debug-func-sizes (the wasm twin of
 	// rontolisp.jvm.debug-method-sizes): dump every SHIPPED function's code-entry size
 	// with its final index and the Lisp definition (or runtime helper) it came from.
@@ -11457,7 +11430,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges,
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
-			boolean smallestPack, int mvSpillGlobal, java.util.function.IntPredicate runtime) {
+			int mvSpillGlobal, java.util.function.IntPredicate runtime) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11671,10 +11644,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			// Last, the initial memory packed: the active data segments one passive
 			// segment of LZ77 sequences the start function writes back first
 			// (.kb/optimize-dead-code-elimination.md, "The initial memory, packed").
-			// At the size levels the Huffman-coded and the range-coded streams compete
-			// and the smallest raw module wins; the default level and a component that
-			// serves keep LZ4.
-			shaken = am.ik.wasm.WasmDataPack.pack(shaken, smallestPack);
+			// At the size levels the Huffman-coded stream competes and the smaller raw
+			// module wins; the default level keeps LZ4.
+			shaken = am.ik.wasm.WasmDataPack.pack(shaken, prefersSize);
 		}
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds (.kb/optimize-dead-code-elimination.md, "The indices by
@@ -12967,59 +12939,13 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/**
-	 * Whether the layout records and the compile-time intern table's rows take their
-	 * packed (smaller as written) shape: where the module's data stays as it is written
-	 * (a served component), and in a {@code --no-wasi} module, whose modules too small to
-	 * pack would otherwise grow by the wide shape; and every string lies below 2^24.
+	 * Whether the layout records take their packed (smaller as written) shape: where the
+	 * module's data stays as it is written (a served component), and in a
+	 * {@code --no-wasi} module, whose modules too small to pack would otherwise grow by
+	 * the wide shape.
 	 */
 	private boolean packsWrittenShapes() {
 		return this.noWasi || this.serve;
-	}
-
-	private boolean packsRows(List<StringTable.StringEntry> rows) {
-		return packsWrittenShapes() && rows.stream().allMatch(e -> e.offset() < 1 << 24);
-	}
-
-	/**
-	 * Builds the compile-time intern table: one row per interned string, which the
-	 * runtime {@code _intern} hashes on its first call to map a freshly-parsed symbol's
-	 * bytes to the canonical string-table offset that the eval runtime compares against.
-	 * A wide row is an {@code (offset i32, length i32)} pair; a packed row the word
-	 * {@code length | offset << 8}, a length of 255 or more written as 255 and followed
-	 * by a word of its own.
-	 * @param entries the interned string entries
-	 * @param packed whether the rows are packed
-	 * @return the little-endian blob
-	 */
-	private static byte[] buildInternBlob(List<StringTable.StringEntry> entries, boolean packed) {
-		ByteArrayOutputStream blob = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
-		for (StringTable.StringEntry e : entries) {
-			if (!packed) {
-				writeLittleEndian32(blob, e.offset());
-				writeLittleEndian32(blob, e.length());
-			}
-			else if (e.length() < WasmReadRuntimeBuilder.INTERN_LONG_ROW) {
-				writeLittleEndian32(blob, e.length() | e.offset() << 8);
-			}
-			else {
-				writeLittleEndian32(blob, WasmReadRuntimeBuilder.INTERN_LONG_ROW | e.offset() << 8);
-				writeLittleEndian32(blob, e.length());
-			}
-		}
-		return blob.toByteArray();
-	}
-
-	/**
-	 * Where each row of {@link #buildInternBlob} starts, relative to the blob, and, last,
-	 * where the blob ends.
-	 */
-	private static int[] internRowStarts(List<StringTable.StringEntry> entries, boolean packed) {
-		int[] starts = new int[entries.size() + 1];
-		for (int i = 0; i < entries.size(); i++) {
-			starts[i + 1] = starts[i]
-					+ (!packed ? 8 : entries.get(i).length() < WasmReadRuntimeBuilder.INTERN_LONG_ROW ? 4 : 8);
-		}
-		return starts;
 	}
 
 	private static void writeLittleEndian32(ByteArrayOutputStream target, int value) {
@@ -17222,20 +17148,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		/**
 		 * The byte ranges (relative to the string data segment's own base) the tree
 		 * shaker may cut out when no surviving function body addresses them. Ordered by
-		 * offset so the emitted module stays deterministic. When the runtime intern table
-		 * exists ({@code internBase >= 0}), a candidate that has a row in it offers that
-		 * row as a second range PROBED ON THE STRING's interval, so the
-		 * {@code (offset, length)} pair is cut together with the bytes it describes --
-		 * the citation from data that used to disqualify every candidate of an interning
-		 * program, resolved structurally instead ({@code _intern} skips the zeroed hole a
-		 * cut row leaves).
+		 * offset so the emitted module stays deterministic. The runtime intern table
+		 * ({@link #internTable}) names a candidate by its length, not its address: the
+		 * byte holding it follows the candidate's range ({@code followedBy}), cut with
+		 * it, which is how {@code _intern} tells a cut string from one that is there.
 		 * @param segmentIndex the data segment index the string data occupies
 		 * @param dataBase the linear-memory address the segment starts at
 		 * @param internBase the runtime intern table's absolute base address, or -1 when
 		 * the program does not intern
-		 * @param internRows the intern table's rows in blob order (empty when absent)
-		 * @param internRowStarts where each row starts in the intern blob, and where the
-		 * last one ends
 		 * @param funNameBase the funcId -> name blob's absolute base address, or -1 when
 		 * the program has no nameable function value -- each name the blob alone reads
 		 * invisibly ({@link #addFunName}) is offered as a range decided by THE BLOB'S
@@ -17244,31 +17164,23 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * name itself (a deduplicated symbol): name, blob and _fun_name fall together,
 		 * never a name something else still reads
 		 * @param importShift the host-import count added to every reader's function index
-		 * @return the candidate ranges, each string range followed by its row range (the
-		 * shaker orders cuts itself; this order is fixed so the module is deterministic)
+		 * @return the candidate ranges (the shaker orders cuts itself; this order is
+		 * fixed so the module is deterministic)
 		 */
 		List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> shakeableRanges(int segmentIndex, int dataBase,
-				int internBase, List<StringEntry> internRows, int[] internRowStarts, int funNameBase, int importShift) {
+				int internBase, int funNameBase, int importShift) {
 			List<StringEntry> entries = new ArrayList<>(this.shakeable.size());
 			for (String s : this.shakeable) {
 				entries.add(this.cache.get(s));
 			}
 			entries.sort(java.util.Comparator.comparingInt(StringEntry::offset));
-			Map<Integer, Integer> rowIndexByOffset = new HashMap<>();
-			for (int i = 0; i < internRows.size(); i++) {
-				rowIndexByOffset.put(internRows.get(i).offset(), i);
-			}
 			List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> ranges = new ArrayList<>(entries.size());
 			for (StringEntry e : entries) {
 				int start = e.offset() - dataBase;
-				int end = start + e.length();
-				ranges.add(new am.ik.wasm.WasmTreeShaker.DroppableDataRange(segmentIndex, start, end));
-				Integer row = internBase >= 0 ? rowIndexByOffset.get(e.offset()) : null;
-				if (row != null) {
-					int rowStart = internBase - dataBase + internRowStarts[row];
-					ranges.add(new am.ik.wasm.WasmTreeShaker.DroppableDataRange(segmentIndex, rowStart,
-							internBase - dataBase + internRowStarts[row + 1], start, end));
-				}
+				am.ik.wasm.WasmTreeShaker.DroppableDataRange range = new am.ik.wasm.WasmTreeShaker.DroppableDataRange(
+						segmentIndex, start, start + e.length());
+				ranges.add(range);
+				addInternByte(ranges, range, e, internBase - dataBase);
 			}
 			for (ShakeableBlob blob : this.shakeableBlobs) {
 				int start = blob.start() - dataBase;
@@ -17285,11 +17197,75 @@ public final class WasmLispCompiler implements LispCompiler {
 				names.sort(java.util.Comparator.comparingInt(StringEntry::offset));
 				for (StringEntry e : names) {
 					int start = e.offset() - dataBase;
-					ranges.add(am.ik.wasm.WasmTreeShaker.DroppableDataRange.readBy(segmentIndex, start,
-							start + e.length(), readers, true));
+					am.ik.wasm.WasmTreeShaker.DroppableDataRange range = am.ik.wasm.WasmTreeShaker.DroppableDataRange
+						.readBy(segmentIndex, start, start + e.length(), readers, true);
+					ranges.add(range);
+					addInternByte(ranges, range, e, internBase - dataBase);
 				}
 			}
 			return ranges;
+		}
+
+		// The byte the intern table holds for a string that may be cut, as a range that
+		// follows the string's.
+		private void addInternByte(List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> ranges,
+				am.ik.wasm.WasmTreeShaker.DroppableDataRange string, StringEntry entry, int table) {
+			Integer at = this.internLengthBytes.get(entry.offset());
+			if (at != null) {
+				ranges.add(string.followedBy(table + at, table + at + 1));
+			}
+		}
+
+		/** Where the intern table holds the length of a string it names by it alone. */
+		private final Map<Integer, Integer> internLengthBytes = new HashMap<>();
+
+		/**
+		 * Builds the compile-time intern table, which the runtime {@code _intern} hashes
+		 * on its first call to map a freshly-parsed symbol's bytes to the canonical
+		 * string-table offset that the eval runtime compares against: the interned
+		 * strings in the order they lie in, each named by where the one before it ended.
+		 * <ul>
+		 * <li>a byte from 1 to under {@link WasmReadRuntimeBuilder#INTERN_TAIL}: a string
+		 * of that many bytes from that end on, the next end its own;</li>
+		 * <li>{@link WasmReadRuntimeBuilder#INTERN_TAIL} and a byte: the last so many
+		 * bytes up to that end, a view into the string before it ({@link #addTailOf}),
+		 * which leaves the end where it was;</li>
+		 * <li>{@link WasmReadRuntimeBuilder#INTERN_PLACED}, the address and the length, a
+		 * word each: any other string -- the first, one behind bytes that are no string
+		 * of the table, one too long for a byte, an empty one, one whose first byte is
+		 * zero --, the next end its own.</li>
+		 * </ul>
+		 * A zero byte is what the tree shaker leaves of the first kind's where it cut the
+		 * string ({@link #shakeableRanges}): the strings after it are found from the
+		 * first byte that is not zero, which is why that kind's first byte is none. So no
+		 * entry holds a string's address but the placed ones, and the table is a quarter
+		 * of a row an entry.
+		 * @param entries the interned string entries, by offset
+		 * @return the blob
+		 */
+		byte[] internTable(List<StringEntry> entries) {
+			byte[] bytes = this.data.toByteArray();
+			ByteArrayOutputStream blob = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+			int end = 0;
+			for (StringEntry e : entries) {
+				if (e.offset() == end && e.length() > 0 && e.length() < WasmReadRuntimeBuilder.INTERN_TAIL
+						&& bytes[e.offset() - this.base] != 0) {
+					this.internLengthBytes.put(e.offset(), blob.size());
+					blob.write(e.length());
+					end += e.length();
+				}
+				else if (e.offset() + e.length() == end && e.length() > 0 && e.length() < 256) {
+					blob.write(WasmReadRuntimeBuilder.INTERN_TAIL);
+					blob.write(e.length());
+				}
+				else {
+					blob.write(WasmReadRuntimeBuilder.INTERN_PLACED);
+					writeLittleEndian32(blob, e.offset());
+					writeLittleEndian32(blob, e.length());
+					end = e.offset() + e.length();
+				}
+			}
+			return blob.toByteArray();
 		}
 
 		private static int[] readerIndices(List<Integer> readers, int importShift) {

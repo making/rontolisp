@@ -20,6 +20,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import am.ik.rontolisp.cli.RontoLispCli;
 import am.ik.yavi.core.Validator;
 import org.apache.catalina.startup.Tomcat;
 import org.jspecify.annotations.Nullable;
@@ -210,6 +211,13 @@ class MavenBuildE2eTest {
 	 * project's dependency. A changed resource rebuilds. A dependency with no sources jar
 	 * is a warning, and a class of it the program names is refused by name at its
 	 * position.
+	 * <p>
+	 * The rontolisp native binary a build names ({@code rontolisp.binary}) compiles in
+	 * the place of the JVM, a process an execution, unless the engine is {@code embedded}
+	 * -- here the plugin's own rontolisp on this JDK behind the binary's command line:
+	 * the module is the bytes the JVM compiles, a refusal is the build's failure in the
+	 * same words, and a binary that ends as no compile ends leaves the compile to the
+	 * JVM.
 	 */
 	@Test
 	void aJavaProgramBuildsToWasmThatPrintsWhatTheJdkPrints() throws Exception {
@@ -220,8 +228,32 @@ class MavenBuildE2eTest {
 		String yavi = System.getProperty("rontolisp.plugin.e2e.yavi");
 		assumeTrue(yavi != null, "rontolisp.plugin.e2e.yavi is unset");
 		writeJavaProject(ready.version(), ready.lifecyclePlugins(), yavi);
-		assertThat(run(this.project, ready.maven("-o", "-Drontolisp.concurrent=true", "package")))
-			.contains("Compiling the execution component at the same time");
+		Path binary = this.project.resolve("rontolisp-on-this-jdk");
+		Files.writeString(binary, """
+				#!/bin/sh
+				options=""
+				while [ $# -gt 0 ]; do
+				  case "$1" in
+				    -X*|-D*) options="$options $1"; shift ;;
+				    *) break ;;
+				  esac
+				done
+				exec "%s" $options -cp "%s" %s "$@"
+				""".formatted(javaExecutable(), jarOf(RontoLispCli.class), RontoLispCli.class.getName()));
+		Path ended = this.project.resolve("rontolisp-ended");
+		Files.writeString(ended, """
+				#!/bin/sh
+				[ "$1" = -v ] && exec "%s" -v
+				exit 137
+				""".formatted(binary));
+		assertThat(binary.toFile().setExecutable(true) && ended.toFile().setExecutable(true)).isTrue();
+
+		// embedded compiles in this JVM whatever binary is named
+		assertThat(run(this.project,
+				ready.maven("-o", "-Drontolisp.concurrent=true", "-Drontolisp.engine=embedded",
+						"-Drontolisp.binary=" + binary, "package")))
+			.contains("Compiling the execution component at the same time")
+			.doesNotContain("native binary");
 
 		String expected = run(this.project, List.of(javaExecutable().toString(), "-cp",
 				this.project.resolve("target/classes") + File.pathSeparator + jarOf(Validator.class), "app.Main"));
@@ -236,16 +268,21 @@ class MavenBuildE2eTest {
 
 		Files.writeString(this.project.resolve("src/main/resources/app.properties"),
 				"name=shop v${project.version}!\n");
-		assertThat(run(this.project, ready.maven("-o", "-Drontolisp.concurrent=false", "package")))
-			.doesNotContain("at the same time");
+		assertThat(run(this.project,
+				ready.maven("-o", "-Drontolisp.concurrent=false", "-Drontolisp.binary=" + ended, "package")))
+			.doesNotContain("at the same time")
+			.contains("compiling in this JVM: " + ended + " ended with status 137");
 		assertThat(run(this.project, List.of(wasmtime, "run", "target/javaapp-1.0.0.wasm"))).contains("shop v1.0.0!");
 		// and an execution whose output the next one reads -- a module in the classes
 		// directory, first on the source path -- compiles before it, whatever the build
 		// says
 		assertThat(run(this.project,
-				ready.maven("-o", "-Drontolisp.concurrent=true",
+				ready.maven("-o", "-Drontolisp.concurrent=true", "-Drontolisp.binary=" + binary,
 						"-Drontolisp.outputFile=" + this.project.resolve("target/classes/shop.wasm"), "package")))
-			.doesNotContain("at the same time");
+			.doesNotContain("at the same time")
+			.contains("Compiling with the rontolisp native binary " + binary);
+		assertThat(this.project.resolve("target/classes/shop.wasm"))
+			.hasSameBinaryContentAs(this.project.resolve("target/javaapp-1.0.0.wasm"));
 		assertThat(run(this.project, List.of(wasmtime, "run", "target/classes/shop.wasm"))).contains("shop v1.0.0!");
 
 		Files.writeString(this.project.resolve("src/main/java/app/Main.java"), """
@@ -260,10 +297,12 @@ class MavenBuildE2eTest {
 				    }
 				}
 				""");
-		ProcessResult refused = runAllowingFailure(this.project, ready.maven("-o", "package"));
+		ProcessResult refused = runAllowingFailure(this.project,
+				ready.maven("-o", "-Drontolisp.binary=" + binary, "package"));
 		assertThat(refused.status()).isNotZero();
 		assertThat(refused.output()).contains("[WARNING] no sources jar for e2e:annotations:jar:1.0.0")
-			.contains("app/Main.java:7:9: cannot find symbol: class Nullable");
+			.contains("app/Main.java:7:9: cannot find symbol: class Nullable")
+			.doesNotContain("compiling in this JVM");
 	}
 
 	private void writeJavaProject(String version, Map<String, String> plugins, String yavi) throws Exception {
@@ -1042,7 +1081,10 @@ class MavenBuildE2eTest {
 	}
 
 	private static ProcessResult runAllowingFailure(Path directory, List<String> command) throws Exception {
-		Process process = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).start();
+		ProcessBuilder builder = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true);
+		// no build of these compiles with a native binary the machine happens to keep
+		builder.environment().put("RONTOLISP_DIST_HOME", directory.resolve("no-rontolisp-home").toString());
+		Process process = builder.start();
 		String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 		int status = process.waitFor();
 		return new ProcessResult(status, output);

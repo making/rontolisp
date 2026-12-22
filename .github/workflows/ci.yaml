@@ -426,6 +426,16 @@ jobs:
       with:
         name: ${{ matrix.artifact-name }}
         path: target/${{ matrix.artifact-name }}
+    # The SHA-256 of the file `release` publishes, which `deploy` writes into the Maven
+    # plugin: its wasm goal runs no downloaded binary of other bytes.
+    - name: Digest the binary
+      working-directory: target
+      run: shasum -a 256 ${{ matrix.artifact-name }} > ${{ matrix.artifact-name }}.sha256
+    - name: Upload the digest
+      uses: actions/upload-artifact@v7
+      with:
+        name: compiler-digest-${{ matrix.artifact-name }}
+        path: target/${{ matrix.artifact-name }}.sha256
   native-image-verify:
     needs: native-image
     # The default success() would also read native-stubs, skipped on a pull request.
@@ -880,8 +890,10 @@ jobs:
       run: ./mvnw -V --no-transfer-progress -f rontolisp-maven-plugin/pom.xml -Drontolisp.plugin.e2e=true test
 
   deploy:
-    needs: [test-e2e, test-rest]
-    if: github.event_name != 'pull_request'
+    # native-image for the binaries' digests the plugin carries; a failed build of a
+    # binary publishes no digest of it, and holds back no deploy.
+    needs: [test-e2e, test-rest, native-image]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.test-e2e.result == 'success' && needs.test-rest.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -967,6 +979,27 @@ jobs:
             --no-transfer-progress \
             -Dgpg.passphrase=${GPG_PASSPHRASE} \
             -DskipTests=true
+    # The SHA-256 of each binary `release` publishes, as a resource of the plugin
+    # (`CompilerBinary.PUBLISHED`, .kb/jvm-export.md): a platform whose build failed
+    # has none, and the plugin downloads no binary for it.
+    - name: Download the binaries' digests
+      continue-on-error: true
+      uses: actions/download-artifact@v8
+      with:
+        pattern: compiler-digest-*
+        path: compiler-digests
+        merge-multiple: true
+    - name: Write the digests for the plugin
+      run: |
+        resources="$RUNNER_TEMP/compiler-digests"
+        mkdir -p "$resources/am/ik/rontolisp/maven"
+        : > "$resources/am/ik/rontolisp/maven/compiler-binaries.sha256"
+        for asset in rontolisp-linux-amd64 rontolisp-linux-arm64 rontolisp-darwin-arm64; do
+          if [ -f "compiler-digests/$asset.sha256" ]; then
+            cat "compiler-digests/$asset.sha256" >> "$resources/am/ik/rontolisp/maven/compiler-binaries.sha256"
+          fi
+        done
+        cat "$resources/am/ik/rontolisp/maven/compiler-binaries.sha256"
     # The Maven plugin is its own reactor and depends on the core by coordinates, so it
     # goes after -- the step above ran the full lifecycle, which installed what it needs.
     - name: Deploy rontolisp-maven-plugin
@@ -981,6 +1014,7 @@ jobs:
         fi
         set -e
         ./mvnw -V -f rontolisp-maven-plugin/pom.xml \
+            -Drontolisp.compilerDigests="$RUNNER_TEMP/compiler-digests" \
             javadoc:jar \
             source:jar \
             package \

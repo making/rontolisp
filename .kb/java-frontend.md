@@ -2260,8 +2260,8 @@ Nobody read GraalVM's or OpenJDK's sources
   (`NestedRuntimeException`'s, 23 B), and what it is used for (the Jackson advice). On the
   tree before the range-coded pack (c3024a058 -> the same change) the four were +149 /
   +119, -553 / -549, +212 / -94 and -659 / -1,001: the pack takes the words cut for less
-  than their length, so the raw bytes of three Workers are not paid. What would pay:
-  `.todo/o90` (`%class-named` is 4,517 B of the Boot Worker's code, 376 arms).
+  than their length, so the raw bytes of three Workers are not paid. Paid by
+  `%class-named` as one text ("A class by a computed name").
   Not followed: `ClassLoader.loadClass`, a name a method builds (`ClassUtils.forName`'s
   nested-class retry), a method that is neither static nor private.
   Pinned: java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
@@ -3218,6 +3218,28 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   examples +5-14 KB), and filled in `<clinit>` beside each layout constant (it pushed the
   layouts' `<clinit>` into segment methods of their own and their strings into parts: YAVI
   `Booking` +47 KB).
+- **At the size levels a search of 128 runs or more is a table in the data** (2026-12-22,
+  `WasmInstanceCompiler.emitRunTable`, `RUN_TABLE_MIN`; wasm-GC alone, the form and the other
+  backends as they were): the runs in address order, five bytes each -- its start in three,
+  its clause in two, `0xFFFF` for none -- halved by a loop, the last run starting at or below
+  the layout's address the answer. A run was a split and its leaf, some sixteen bytes of
+  code, which an engine compiling a function at its first call compiles whole
+  ([startup-image.md](startup-image.md), "The first request"). The table's address is the
+  loop's one `i32.const`, what keeps its bytes through the data's shake; every other constant
+  is an `i64`, no address. The tree stays below 128 runs, in a test position (an interface's
+  test, a class's predicate: a few compares the processor predicts), at the default level, in
+  a resume body (no `i64` local) and where an address passes 2^24 or a clause 65,534.
+  Spring Boot's Worker (raw / gzip -9): 4,488,665 / 2,169,779 -> 4,417,104 / 2,147,333, six
+  functions' searches: `%string` 46,823 -> 19,394 B, `%equals` 40,822 -> 18,105, `%hash`
+  36,326 -> 14,020, `Retention.value()` and `Target.value()` 5,227 -> 1,256 and 5,094 ->
+  1,236, `Iterable.iterator()` 2,467 -> 989 (at `closed` the six loops call two functions of
+  the shared runs: the compare of a run's start with the address, 23 B, and the read of its
+  clause); rest-controller's 1,919,316 / 941,307 -> 1,899,130 / 934,499; hello-mvcfn
+  -Pspring's 790,692 / 429,162 -> 784,071 / 427,727; hello-servlet's the same bytes. Six requests a round, once the engine
+  has optimized them: 6.9-7.0 ms where 6.7-6.9 (the least of 300 rounds, three series in
+  turn, the LZ4-packed modules of the day before). Pinned by
+  `WasmLispCompilerIntegrationTest#compileAndRunInstancePrimitives` (201 runs as one search
+  against 101 and 100 as two, at the default and the size level).
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (a searched predicate, a dispatch of 600 arms, an interface's test of 5 classes) and
   java-spec, whose cases are one program of hundreds of classes, on the four backends.
@@ -3638,6 +3660,38 @@ and the annotations of members" above.
   directory share their annotated classes (measured). Rejected: listing every class of the
   program (a class object, its constructor and what it reaches for each); answering a computed
   name (which type is asked is then unknown, and the lookup carries every file).
+  **Eight arms or more are one text where the objects are made where first asked**
+  (`JavaLowering.classNamedText`, `NAMED_TEXT`; `%java-text-named`): the count of a place's
+  digits, then each name after a space, a "!" and its object's place. A name holding a
+  space finds nothing (no binary name holds one; with one, a name could span two entries).
+  An arm was some 17 B of code (`equal`, the place, a call). The fold reads the text by
+  calling the reader with the asked name (`.kb/startup-image.md`, "A call of constants"), so
+  `Class.forName` of a text still answers that one class and the reach is the same (the Boot
+  Worker 31,825 functions before and after). Measured (2026-12-22, `mvn package`, raw /
+  gzip -9, the same tree b635db6f3 without -> with): Workers hello-servlet the same bytes,
+  hello-mvcfn-spring 777,533 / 421,095 -> 777,202 / 420,872, mvcfn-spring 1,629,019 /
+  794,301 -> 1,628,786 / 794,081, rest-controller 1,880,754 / 917,030 -> 1,880,474 /
+  916,079, `spring-boot-webmvc` 4,381,187 / 2,111,813 -> 4,370,159 / 2,109,867 (376 arms:
+  4,532 B of code -> the reader's 69); components hello-mvcfn -27, rest-controller -122,
+  Boot -7,395; **`mvcfn -Pspring`'s component (default level) +561 / +198**: the reader is
+  some 340 B at the speed levels (its arithmetic generic), its 14 arms were 178. Declaring
+  the reader's integers: 75 B at the size levels, 304 at speed. `%java-text-at` (the
+  backend's search) for `search`: the same 67 B at size, 406 at speed.
+  The other examples, the same way: `spring-boot-rest-client` Worker 4,475,823 / 2,147,184 ->
+  4,465,055 / 2,144,606, component -11,849; `rest-controller -Pwebmvc` Worker -1,569 / -290,
+  component -882; `spring-proxies` Worker -862 / +498; **at the default level
+  `spring-proxies` +745 and `spring-boot-runtime-hints` +1,134** (the reader's 340 B and
+  more, not traced); guestbook, logging, mustache, reflection, spring-di and yavi (14
+  modules) the same bytes. The lowering does not know the level, so speed pays for size.
+  **Measured, not kept: a refusal's words joined where its error is made** (2026-12-22): a
+  private static `unsupported(String)` on `NoClassDefFoundError`, `NoSuchMethodError` and
+  `NoSuchFieldError` appending " is not supported by the experimental Java subset yet", the
+  refusal (`throwsWhereItRuns`) calling it with the words before (a call as many bytes as
+  the constructor's). On 634961f28 with the text above, Workers hello-mvcfn-spring -9,
+  rest-controller -42, mvcfn-spring +311, components hello-mvcfn +639, mvcfn -1,466, and the
+  Boot Worker 59 functions more (every refusal's error made at one place: the likely cause,
+  not traced). `%class-initialize`'s arms are calls of
+  each class's initialization: no text holds them.
 - **`getDeclaredConstructor()`** (`%class-constructor`): **`newInstance` is a native told the
   class calling** (the unit's package and top-level class as constants), a caller-sensitive
   check with no stack, as a JDK answers (corpus). **Static initialization**: these functions are
@@ -11253,8 +11307,8 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
     server's refusal as a 502 --, the URL the request's, so that the corpus names its origin
     (`@ORIGIN@` in a request's path). Its answers are a JDK's on the nine legs; what the
     other server sees differs by the host: the component chunks a body ("java.net.http"),
-    node's `fetch` adds `Accept: */*`. Raw / gzip -9: the Worker 4,623,088 / 2,247,241, the
-    component 5,187,018 / 2,511,312 (`spring-boot-webmvc`'s 4,526,000 and 5,097,550). First
+    node's `fetch` adds `Accept: */*`. Raw / gzip -9: the Worker 4,475,823 / 2,148,526, the
+    component 5,060,214 / 2,438,899 (`spring-boot-webmvc`'s 4,381,187 and 4,973,034). First
     request of a fresh process at load 150: the Worker under node 24 1.2-1.3 s (1.1-1.3 s
     of CPU), the component under `wasmtime serve` 0.21-0.25 s; later ones 40-200 ms and
     20-40 ms. **Its folds end close to their budget**: 178.3 M joins (the Worker) and 179.0

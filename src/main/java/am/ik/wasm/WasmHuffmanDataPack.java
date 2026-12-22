@@ -6,89 +6,131 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
-import java.util.PriorityQueue;
 
 import am.ik.wasm.WasmCodeModel.ArrayType;
 import am.ik.wasm.WasmCodeModel.FuncType;
 import am.ik.wasm.WasmCodeModel.TypeDef;
 import am.ik.wasm.WasmCodeModel.TypeSection;
 import am.ik.wasm.WasmSections.Section;
+import org.jspecify.annotations.Nullable;
 
 /**
- * A module's initial linear memory packed as LZ77 tokens with static canonical Huffman
- * codes, decoding in wasm: the {@code WasmDataPack} alternative the size level picks when
- * its module is the smaller of the two.
+ * A module's initial linear memory packed as LZ77 tokens over the whole image, coded with
+ * canonical Huffman codes that change by block, decoding in wasm where the image stands:
+ * the pack the size levels take where its module is smaller than {@code WasmDataPack}'s.
  * <p>
- * The packed stream is a header of the 286 literal/length and 31 distance code lengths,
- * then the length and distance base values and extra-bit counts (468 bytes), followed by
- * a bit stream of symbols. Codes are canonical and read most significant bit first, extra
- * bits least significant bit first (RFC 1951 section 3.2.2); the length and distance
- * ranges are RFC 1951 section 3.2.5's, with a 31st distance code (32,769 to 65,536)
- * covering the whole 65,535-byte window. The wasm decoder builds a direct 15-bit lookup
- * table per tree at start-up in an {@code i32} GC array and decodes a symbol with one
- * lookup.
+ * <b>The tokens.</b> A token is a literal or a match of 2 to {@link #MAX_MATCH} bytes at
+ * a distance of up to {@link #MAX_DISTANCE}: the whole image is the window. A match names
+ * its distance in full or as one of the {@link #REPEATS} distances used last, the most
+ * recent first, no distance twice; a block starts with none.
+ * <p>
+ * <b>A block</b> starts at a byte and holds its own codes. Bits are read from each byte's
+ * low end. A code is canonical (RFC 1951 section 3.2.2: shorter lengths first, symbols of
+ * one length in order) and read from its first bit; a number of plain bits is read as an
+ * integer, low bit first. The block is:
+ * <ol>
+ * <li>{@link #PRE_SYMBOLS} lengths of three bits: the code of the lengths that
+ * follow;</li>
+ * <li>the lengths of the main code's {@link #MAIN_SYMBOLS} symbols, then of the distance
+ * code's, as symbols of that first code: 0 to 12 a length, 13 a run of 3 to 10 zeros
+ * (three bits), 14 one of 11 to 138 (seven bits), 15 the length before again 3 to 6 times
+ * (two bits);</li>
+ * <li>the tokens, each a symbol of the main code: 0 to 255 a literal, 256 the block's
+ * end, then {@link #LENGTH_SLOTS} length slots of a match at a distance told in full and
+ * as many for each distance kept. A slot under 8 is its value; a later slot {@code s} has
+ * {@code (s >> 2) - 1} plain bits behind {@code (4 | s & 3)} shifted by as many. A length
+ * is two more than its value. A distance told in full is a symbol of the distance code, a
+ * slot of the same kind, and one more than its value.</li>
+ * </ol>
+ * No code is longer than {@link #MAIN_BITS}, {@link #DISTANCE_BITS} and {@link #PRE_BITS}
+ * bits, so a decoder reads a symbol by one look into a table of that many bits.
+ * <p>
+ * <b>The stream</b> is the blocks, then the image's last bytes as they are, at least
+ * {@link #TAIL} of them. It is decoded in place: copied to the end of the image's span,
+ * where those last bytes then stand, and read from there while the image is written from
+ * the span's start. The decoder holds 56 to 63 bits it read eight bytes at a time, so a
+ * token's bytes are written under the place the next bits are read from; the encoder ends
+ * the blocks where the tokens after would be written over bits not yet read (an image
+ * whose end does not compress), and the rest is the bytes as they are.
+ * <p>
+ * The decoder is three functions: the start function, one building a code's table, and
+ * one decoding a block, called for each. An engine that compiles a function again,
+ * optimized, once it has run for a while takes the optimized one at a call, never inside
+ * a loop, so no block is longer than {@link #MAX_BLOCK} tokens.
  * <p>
  * The segment layout, the span packed and its renumbering are {@link DataPackSegments}'s.
  */
 final class WasmHuffmanDataPack {
 
-	private static final int SEC_TYPE = 1;
+	/** The longest code of the main alphabet, and the bits of its table's index. */
+	static final int MAIN_BITS = 11;
 
-	private static final int SEC_FUNCTION = 3;
+	static final int DISTANCE_BITS = 9;
 
-	private static final int SEC_START = 8;
+	static final int PRE_BITS = 7;
 
-	private static final int SEC_DATA_COUNT = 12;
+	/** The distances a match may name without telling them. */
+	static final int REPEATS = 4;
 
-	private static final int SEC_CODE = 10;
+	/** The length slots of each kind of match. */
+	static final int LENGTH_SLOTS = 32;
 
-	private static final int SEC_DATA = 11;
+	/** The literals and the end of a block: what the main alphabet starts with. */
+	static final int LITERALS = 257;
 
-	private static final int MIN_MATCH = 4;
+	static final int END_OF_BLOCK = 256;
 
-	private static final int MAX_MATCH = 258;
+	static final int MAIN_SYMBOLS = LITERALS + (1 + REPEATS) * LENGTH_SLOTS;
 
-	private static final int WINDOW = 65535;
+	/** The symbols of the code the lengths are written in. */
+	static final int PRE_SYMBOLS = 16;
 
-	private static final int MAX_CHAIN = 32;
+	private static final int ZEROS_SHORT = 13;
 
-	/** The places a lazy search walks per position. */
-	private static final int LAZY_CHAIN = 256;
+	private static final int ZEROS_LONG = 14;
 
-	private static final int MAX_BITS = 15;
+	private static final int AGAIN = 15;
 
-	private static final int LIT_SYMS = 286;
+	/** The shortest match told with its distance, and at a distance kept. */
+	private static final int MIN_MATCH = 3;
 
-	private static final int DIST_SYMS = 31;
+	private static final int MIN_REPEAT = 2;
 
-	private static final int LEN_CODES = 29;
+	/** The longest match: two more than the last length slot's last value. */
+	static final int MAX_MATCH = 2 + 511;
 
-	private static final int LEN_TOTAL = LIT_SYMS + DIST_SYMS; // 317
+	/**
+	 * The farthest a match reaches: a distance's plain bits and codes stay in one read.
+	 */
+	static final int MAX_DISTANCE = 1 << 25;
 
-	private static final int LBASE_OFF = LEN_TOTAL;
+	/** The image's last bytes the stream holds as they are, at the least. */
+	static final int TAIL = 16;
 
-	private static final int LEXTRA_OFF = LBASE_OFF + LEN_CODES;
+	/** A match this long ends the search for a longer one, and is taken whole. */
+	private static final int NICE_MATCH = 128;
 
-	private static final int DBASE_LO_OFF = LEXTRA_OFF + LEN_CODES;
+	/**
+	 * The places a search walks per position: of the first parse, and of a priced one.
+	 */
+	private static final int FIRST_CHAIN = 32;
 
-	private static final int DBASE_HI_OFF = DBASE_LO_OFF + DIST_SYMS;
+	private static final int MAX_CHAIN = 256;
 
-	private static final int DEXTRA_OFF = DBASE_HI_OFF + DIST_SYMS;
+	/** The parses by prices behind the first. */
+	private static final int PASSES = 2;
 
-	private static final int BITSTREAM_OFF = DEXTRA_OFF + DIST_SYMS; // 468
+	/** The bytes a priced parse looks over before it settles their tokens. */
+	private static final int REACH = 1 << 15;
 
-	// RFC 1951 section 3.2.5, and the 31st distance range.
-	private static final int[] LEN_BASE = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67,
-			83, 99, 115, 131, 163, 195, 227, 258 };
+	/** What a symbol the parse before never used costs past the longest code. */
+	private static final int UNSEEN = 2;
 
-	private static final int[] LEN_EXTRA = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5,
-			5, 5, 5, 0 };
+	/** The tokens a block is made of at the least, unless the image has fewer. */
+	private static final int UNIT = 512;
 
-	private static final int[] DIST_BASE = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513,
-			769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577, 32769 };
-
-	private static final int[] DIST_EXTRA = { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10,
-			11, 11, 12, 12, 13, 13, 15 };
+	/** The tokens of a block at the most. */
+	static final int MAX_BLOCK = 16384;
 
 	private WasmHuffmanDataPack() {
 	}
@@ -100,1053 +142,1616 @@ final class WasmHuffmanDataPack {
 	 * @return the packed module, or the input itself
 	 */
 	static byte[] pack(byte[] module) {
-		List<Section> sections = WasmSections.parseSections(module);
-		Section typeSec = WasmSections.find(sections, SEC_TYPE);
-		Section functionSec = WasmSections.find(sections, SEC_FUNCTION);
-		Section codeSec = WasmSections.find(sections, SEC_CODE);
-		Section dataSec = WasmSections.find(sections, SEC_DATA);
-		if (typeSec == null || functionSec == null || codeSec == null || dataSec == null) {
+		DataPackSegments.@Nullable Image image = DataPackSegments.image(module);
+		if (image == null) {
 			return module;
 		}
-		List<DataPackSegments.Segment> segments = DataPackSegments.parseData(dataSec.payload());
-		if (segments == null) {
+		@Nullable Packed packed = compress(image.bytes());
+		if (packed == null) {
 			return module;
 		}
-		int[] span = DataPackSegments.cluster(segments);
-		if (span == null) {
-			return module;
-		}
-		int lo = span[0];
-		int hi = span[1];
-		byte[] image = new byte[hi - lo];
-		for (DataPackSegments.Segment s : segments) {
-			if (DataPackSegments.inside(s, lo, hi)) {
-				System.arraycopy(s.bytes(), 0, image, s.offset() - lo, s.bytes().length);
-			}
-		}
-		byte[] packed = compress(image);
-
-		List<byte[]> kept = new ArrayList<>();
-		int[] remap = new int[segments.size()];
-		Arrays.fill(remap, -1);
-		for (int i = 0; i < segments.size(); i++) {
-			DataPackSegments.Segment s = segments.get(i);
-			if (!s.active()) {
-				remap[i] = kept.size();
-				kept.add(DataPackSegments.passive(s.bytes()));
-			}
-		}
-		for (DataPackSegments.Segment s : segments) {
-			if (s.active() && !DataPackSegments.inside(s, lo, hi)) {
-				kept.add(DataPackSegments.active(s));
-			}
-		}
-		int blob = kept.size();
-		kept.add(DataPackSegments.passive(packed));
-		ByteArrayOutputStream data = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(data, kept.size());
-		for (byte[] k : kept) {
-			WasmSections.writeRaw(data, k);
-		}
-
-		TypeSection types = WasmCodeModel.parseTypeSection(typeSec.payload());
-		List<byte[]> addedTypes = new ArrayList<>();
-		int voidType = -1;
-		int bytesType = -1;
-		int i32ArrType = -1;
-		for (int t = 0; t < types.count(); t++) {
-			TypeDef def = types.types().get(t);
-			if (voidType < 0 && def instanceof FuncType f && f.params().isEmpty() && f.results().isEmpty()) {
-				voidType = t;
-			}
-			if (bytesType < 0 && def instanceof ArrayType a && a.elem().storage().code() == 0x78) {
-				bytesType = t;
-			}
-			if (i32ArrType < 0 && def instanceof ArrayType a && a.elem().storage().code() == 0x7F
-					&& a.elem().mutable()) {
-				i32ArrType = t;
-			}
-		}
-		if (voidType < 0) {
-			voidType = types.count() + addedTypes.size();
-			addedTypes.add(new byte[] { 0x60, 0x00, 0x00 });
-		}
-		if (bytesType < 0) {
-			bytesType = types.count() + addedTypes.size();
-			addedTypes.add(new byte[] { 0x5E, 0x78, 0x01 });
-		}
-		if (i32ArrType < 0) {
-			i32ArrType = types.count() + addedTypes.size();
-			addedTypes.add(new byte[] { 0x5E, 0x7F, 0x01 });
-		}
-		int[] defTypes = WasmSections.parseFunctionSection(functionSec.payload());
-		int imported = WasmSections.importedFunctionCount(module);
-		int decoder = imported + defTypes.length;
-		Section startSec = WasmSections.find(sections, SEC_START);
-		int start = startSec == null ? -1 : WasmSections.readU(startSec.payload(), new int[] { 0 });
-		byte[] body = decoderBody(bytesType, i32ArrType, blob, packed.length, lo, start);
-
-		int before = dataSec.payload().length;
-		int after = data.size() + body.length + 8 + addedTypes.stream().mapToInt(b -> b.length).sum();
-		if (before - after < DataPackSegments.MIN_SAVING) {
-			return module;
-		}
-
-		ByteArrayOutputStream functions = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(functions, defTypes.length + 1);
-		for (int t : defTypes) {
-			WasmSections.writeU(functions, t);
-		}
-		WasmSections.writeU(functions, voidType);
-		ByteArrayOutputStream code = new UnsynchronizedByteArrayOutputStream();
-		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
-		WasmSections.writeU(code, entries.size() + 1);
-		for (byte[] entry : entries) {
-			byte[] rewritten = DataPackSegments.remapData(entry, remap);
-			if (rewritten == null) {
-				return module;
-			}
-			WasmSections.writeU(code, rewritten.length);
-			WasmSections.writeRaw(code, rewritten);
-		}
-		WasmSections.writeU(code, body.length);
-		WasmSections.writeRaw(code, body);
-		ByteArrayOutputStream startPayload = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(startPayload, decoder);
-		ByteArrayOutputStream dataCount = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(dataCount, kept.size());
-
-		List<Section> rebuilt = new ArrayList<>();
-		boolean startWritten = false;
-		boolean countWritten = false;
-		for (Section s : sections) {
-			int id = s.id();
-			if (!startWritten && (id == 9 || id == SEC_DATA_COUNT || id == SEC_CODE || id == SEC_DATA)) {
-				rebuilt.add(new Section(SEC_START, startPayload.toByteArray()));
-				startWritten = true;
-			}
-			if (!countWritten && (id == SEC_CODE || id == SEC_DATA)) {
-				rebuilt.add(new Section(SEC_DATA_COUNT, dataCount.toByteArray()));
-				countWritten = true;
-			}
-			switch (id) {
-				case SEC_TYPE -> rebuilt.add(new Section(SEC_TYPE, WasmSections.appendTypes(s.payload(), addedTypes)));
-				case SEC_FUNCTION -> rebuilt.add(new Section(SEC_FUNCTION, functions.toByteArray()));
-				case SEC_START, SEC_DATA_COUNT -> {
-					// Rewritten in their place above.
-				}
-				case SEC_CODE -> rebuilt.add(new Section(SEC_CODE, code.toByteArray()));
-				case SEC_DATA -> rebuilt.add(new Section(SEC_DATA, data.toByteArray()));
-				default -> rebuilt.add(s);
-			}
-		}
-		return WasmSections.assemble(rebuilt);
+		DataPackSegments.Rebuild rebuild = image.rebuild(packed.stream());
+		int voidType = rebuild.type(new byte[] { 0x60, 0x00, 0x00 },
+				def -> def instanceof FuncType f && f.params().isEmpty() && f.results().isEmpty());
+		int tableType = rebuild.type(new byte[] { 0x5E, 0x7F, 0x01 },
+				def -> def instanceof ArrayType a && a.elem().storage().code() == 0x7F && a.elem().mutable());
+		// (func (param (ref null $table) i32 i32) (result i64)): a block decoded
+		int blockType = rebuild.type(function(tableType, 2, 0x7E));
+		// (func (param (ref null $table) i32 i32 i32 i32 i32 i32)): a code's table built
+		int buildType = rebuild.type(function(tableType, 6, -1));
+		int decoder = rebuild.firstFunction();
+		int length = packed.stream().length;
+		int from = image.hi() - length;
+		int end = image.hi() - packed.tail();
+		int distances = distanceSlots(image.bytes().length);
+		rebuild.function(voidType, decoderBody(tableType, rebuild.segment(), length, from, image.lo(), end,
+				rebuild.start(), decoder + 1, distances));
+		rebuild.function(blockType, blockBody(tableType, decoder + 2, distances));
+		rebuild.function(buildType, buildBody(tableType));
+		return rebuild.module(decoder);
 	}
 
-	// --- encoder ---
+	private static byte[] function(int tableType, int ints, int result) {
+		ByteArrayOutputStream type = new UnsynchronizedByteArrayOutputStream();
+		type.write(0x60);
+		WasmSections.writeU(type, 1 + ints);
+		type.write(0x63);
+		WasmSections.writeS(type, tableType);
+		for (int i = 0; i < ints; i++) {
+			type.write(0x7F);
+		}
+		if (result < 0) {
+			WasmSections.writeU(type, 0);
+		}
+		else {
+			WasmSections.writeU(type, 1);
+			type.write(result);
+		}
+		return type.toByteArray();
+	}
+
+	// --- the format's numbers ---
+
+	/** The slot of a value: its own under 8, then four an octave. */
+	static int slot(int value) {
+		if (value < 8) {
+			return value;
+		}
+		int bits = 29 - Integer.numberOfLeadingZeros(value);
+		return ((bits + 1) << 2) | ((value >>> bits) & 3);
+	}
+
+	/** The plain bits behind a slot. */
+	static int slotBits(int slot) {
+		return slot < 8 ? 0 : (slot >>> 2) - 1;
+	}
+
+	/** The least value of a slot. */
+	static int slotBase(int slot) {
+		return slot < 8 ? slot : (4 | (slot & 3)) << ((slot >>> 2) - 1);
+	}
+
+	/** The symbols of the distance code of an image of {@code length} bytes. */
+	static int distanceSlots(int length) {
+		return slot(Math.max(1, Math.min(length, MAX_DISTANCE)) - 1) + 1;
+	}
+
+	// --- the encoder ---
 
 	/**
-	 * The tokens of {@code in} coded with canonical Huffman codes, the code lengths and
-	 * base tables ahead of the bit stream: the smaller of greedy and lazy tokenizations.
-	 * @param in the bytes
-	 * @return the packed stream
+	 * A stream and the count of the image's last bytes it holds as they are.
 	 */
-	static byte[] compress(byte[] in) {
-		byte[] greedy = encode(tokenize(in, MAX_CHAIN, false));
-		byte[] lazy = encode(tokenize(in, LAZY_CHAIN, true));
-		return lazy.length < greedy.length ? lazy : greedy;
+	record Packed(byte[] stream, int tail) {
 	}
 
-	private static byte[] encode(List<int[]> tokens) {
-		int[] lf = new int[LIT_SYMS];
-		int[] df = new int[DIST_SYMS];
-		for (int[] t : tokens) {
-			if (t[0] == 0) {
-				lf[t[1] & 0xff]++;
+	/**
+	 * The stream of an image.
+	 * @param image the bytes
+	 * @return the stream, or null where no token can be decoded in place: an image of
+	 * {@link #TAIL} bytes or fewer, or one whose blocks would be as long as their bytes
+	 */
+	static @Nullable Packed compress(byte[] image) {
+		int coded = image.length - TAIL;
+		if (coded <= 0) {
+			return null;
+		}
+		int distances = distanceSlots(image.length);
+		Tokens tokens = tokens(image, coded);
+		List<int[]> blocks = blocks(tokens, distances);
+		for (int pass = 0; pass < PASSES; pass++) {
+			tokens = priced(image, coded, new Prices(tokens, blocks, distances));
+			blocks = blocks(tokens, distances);
+		}
+		BitWriter out = new BitWriter();
+		// What the tokens written so far need of the room in front of the stream: the
+		// most a token's last byte lies past the byte its first bit is read from, less
+		// the seven bytes read ahead; and the most a block's last byte lies past the
+		// block's own end.
+		long need = Long.MIN_VALUE;
+		// The last token behind which the stream may end: {tokens, bits, bytes written,
+		// the end's code, its length}.
+		long[] last = null;
+		int[] kept = new int[REPEATS];
+		int at = 0;
+		for (int[] block : blocks) {
+			Codes codes = codes(tokens, block[0], block[1], distances);
+			long start = out.bits();
+			codes.header(out);
+			Arrays.fill(kept, 0);
+			for (int i = block[0]; i < block[1]; i++) {
+				long first = out.bits();
+				int length = tokens.length[i];
+				if (length == 0) {
+					out.code(codes.main, codes.mainLengths, tokens.distance[i]);
+					at++;
+				}
+				else {
+					int distance = tokens.distance[i];
+					int kind = kind(kept, distance);
+					int slot = slot(length - 2);
+					out.code(codes.main, codes.mainLengths, LITERALS + kind * LENGTH_SLOTS + slot);
+					out.plain(length - 2 - slotBase(slot), slotBits(slot));
+					if (kind == 0) {
+						int distanceSlot = slot(distance - 1);
+						out.code(codes.distance, codes.distanceLengths, distanceSlot);
+						out.plain(distance - 1 - slotBase(distanceSlot), slotBits(distanceSlot));
+					}
+					at += length;
+				}
+				need = Math.max(need, at - (start / 8 + (first - start + 7) / 8) - 7);
+				int endLength = codes.mainLengths[END_OF_BLOCK];
+				if (need <= at - (out.bits() + endLength + 7) / 8) {
+					last = new long[] { i + 1, out.bits(), at, codes.main[END_OF_BLOCK], endLength };
+				}
 			}
-			else {
-				int lenCode = lengthCode(t[1]);
-				lf[257 + lenCode]++;
-				int distCode = distCode(t[2]);
-				df[distCode]++;
-			}
+			out.code(codes.main, codes.mainLengths, END_OF_BLOCK);
+			out.align();
+			need = Math.max(need, at - out.bits() / 8);
 		}
-		lf[256]++;
-		byte[] ll = huffmanLengths(lf, MAX_BITS);
-		byte[] dl = huffmanLengths(df, MAX_BITS);
-		int[] lcodes = canonicalCodes(ll);
-		int[] dcodes = canonicalCodes(dl);
-
-		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-		out.write(ll, 0, LIT_SYMS);
-		out.write(dl, 0, DIST_SYMS);
-		for (int k = 0; k < LEN_CODES; k++) {
-			out.write(LEN_BASE[k] - 3);
+		if (last == null) {
+			return null;
 		}
-		for (int k = 0; k < LEN_CODES; k++) {
-			out.write(LEN_EXTRA[k]);
+		byte[] blocksBytes;
+		if (last[0] == tokens.count) {
+			blocksBytes = out.bytes();
 		}
-		for (int k = 0; k < DIST_SYMS; k++) {
-			out.write(DIST_BASE[k] & 0xff);
+		else {
+			BitWriter cut = out.cut(last[1]);
+			cut.plain((int) last[3], (int) last[4]);
+			cut.align();
+			blocksBytes = cut.bytes();
 		}
-		for (int k = 0; k < DIST_SYMS; k++) {
-			out.write((DIST_BASE[k] >>> 8) & 0xff);
+		int written = (int) last[2];
+		if (blocksBytes.length >= written) {
+			return null;
 		}
-		for (int k = 0; k < DIST_SYMS; k++) {
-			out.write(DIST_EXTRA[k]);
-		}
-		BitWriter bw = new BitWriter(out);
-		for (int[] t : tokens) {
-			if (t[0] == 0) {
-				int s = t[1] & 0xff;
-				bw.writeBits(lcodes[s], ll[s]);
-			}
-			else {
-				int len = t[1];
-				int lc = lengthCode(len);
-				int s = 257 + lc;
-				bw.writeBits(lcodes[s], ll[s]);
-				bw.writeExtra(len - LEN_BASE[lc], LEN_EXTRA[lc]);
-				int dc = distCode(t[2]);
-				bw.writeBits(dcodes[dc], dl[dc]);
-				bw.writeExtra(t[2] - DIST_BASE[dc], DIST_EXTRA[dc]);
-			}
-		}
-		bw.writeBits(lcodes[256], ll[256]);
-		bw.flush();
-		return out.toByteArray();
+		byte[] stream = Arrays.copyOf(blocksBytes, blocksBytes.length + image.length - written);
+		System.arraycopy(image, written, stream, blocksBytes.length, image.length - written);
+		return new Packed(stream, image.length - written);
 	}
 
-	static int lengthCode(int len) {
-		for (int k = 0; k < LEN_CODES; k++) {
-			if (len >= LEN_BASE[k] && len - LEN_BASE[k] < (1 << LEN_EXTRA[k])) {
-				return k;
-			}
+	/**
+	 * What a match at {@code distance} is told as, the distances kept moved as the
+	 * decoder moves them: 0 its distance in full, else one more than its place among the
+	 * kept ones.
+	 */
+	private static int kind(int[] kept, int distance) {
+		int place = 0;
+		while (place < REPEATS && kept[place] != distance) {
+			place++;
 		}
-		throw new IllegalArgumentException("length " + len);
+		boolean found = place < REPEATS;
+		for (int i = found ? place : REPEATS - 1; i > 0; i--) {
+			kept[i] = kept[i - 1];
+		}
+		kept[0] = distance;
+		return found ? place + 1 : 0;
 	}
 
-	static int distCode(int dist) {
-		for (int k = 0; k < DIST_SYMS; k++) {
-			if (dist >= DIST_BASE[k] && dist - DIST_BASE[k] < (1 << DIST_EXTRA[k])) {
-				return k;
+	/** The tokens of a parse: a length of 0 a literal, its byte where the distance is. */
+	private static final class Tokens {
+
+		int count;
+
+		int[] length = new int[1 << 12];
+
+		int[] distance = new int[1 << 12];
+
+		void add(int length, int distance) {
+			if (this.count == this.length.length) {
+				this.length = Arrays.copyOf(this.length, this.count * 2);
+				this.distance = Arrays.copyOf(this.distance, this.count * 2);
 			}
+			this.length[this.count] = length;
+			this.distance[this.count] = distance;
+			this.count++;
 		}
-		throw new IllegalArgumentException("distance " + dist);
+
 	}
 
-	// LZ77: the longest match among the last maxChain places a hash of four bytes was
-	// seen within WINDOW, capped at MAX_MATCH; lazy takes a literal where the next byte
-	// starts a match more than one byte longer.
-	private static List<int[]> tokenize(byte[] in, int maxChain, boolean lazy) {
-		List<int[]> tokens = new ArrayList<>();
-		int n = in.length;
-		int[] head = new int[1 << 16];
-		Arrays.fill(head, -1);
-		int[] prev = new int[n];
-		int anchor = 0;
+	/**
+	 * The first parse of the first {@code n} bytes, which the priced ones start from: at
+	 * each place the longest match the finder gives; a match at a distance kept is taken
+	 * where it is no more than two bytes shorter, being told in a few bits; a literal is
+	 * taken where the next byte starts a match more than one byte longer.
+	 */
+	private static Tokens tokens(byte[] in, int n) {
+		Tokens tokens = new Tokens();
+		Finder finder = new Finder(in, n, FIRST_CHAIN);
+		int[] kept = new int[REPEATS];
 		int i = 0;
-		while (i + MIN_MATCH <= n) {
-			int h = hash(in, i);
-			int best = 0;
-			int bestAt = -1;
-			int candidate = head[h];
-			for (int chain = 0; candidate >= 0 && i - candidate <= WINDOW && chain < maxChain; chain++) {
-				int len = 0;
-				while (i + len < n && len < MAX_MATCH && in[candidate + len] == in[i + len]) {
-					len++;
+		while (i < n) {
+			int limit = Math.min(MAX_MATCH, n - i);
+			int count = finder.find(i, limit);
+			int best = count == 0 ? 0 : finder.found[2 * count - 2];
+			int distance = count == 0 ? 0 : finder.found[2 * count - 1];
+			int repeated = 0;
+			int repeatedAt = 0;
+			for (int k = 0; k < REPEATS && kept[k] != 0; k++) {
+				int length = 0;
+				while (length < limit && in[i + length - kept[k]] == in[i + length]) {
+					length++;
 				}
-				if (len > best) {
-					best = len;
-					bestAt = candidate;
-					if (len == MAX_MATCH) {
-						break;
-					}
-				}
-				candidate = prev[candidate];
-			}
-			if (lazy && best >= MIN_MATCH && best < MAX_MATCH && i + 1 + MIN_MATCH <= n) {
-				int bestNext = 0;
-				int candidateNext = head[hash(in, i + 1)];
-				for (int chain = 0; candidateNext >= 0 && i + 1 - candidateNext <= WINDOW
-						&& chain < maxChain; chain++) {
-					int len = 0;
-					while (i + 1 + len < n && len < MAX_MATCH && in[candidateNext + len] == in[i + 1 + len]) {
-						len++;
-					}
-					if (len > bestNext) {
-						bestNext = len;
-						if (len == MAX_MATCH) {
-							break;
-						}
-					}
-					candidateNext = prev[candidateNext];
-				}
-				if (bestNext > best + 1) {
-					prev[i] = head[h];
-					head[h] = i;
-					i++;
-					continue;
+				if (length > repeated) {
+					repeated = length;
+					repeatedAt = kept[k];
 				}
 			}
-			prev[i] = head[h];
-			head[h] = i;
-			if (best < MIN_MATCH) {
+			boolean again = repeated >= MIN_REPEAT && repeated + 2 >= best;
+			if (again) {
+				best = repeated;
+				distance = repeatedAt;
+			}
+			else if (best == MIN_MATCH && distance > 4096) {
+				// a short match far away costs more than its literals
+				best = 0;
+			}
+			finder.insert(i);
+			if (best >= MIN_REPEAT && !again && best < NICE_MATCH && i + 1 < n) {
+				int next = finder.find(i + 1, Math.min(MAX_MATCH, n - i - 1));
+				if (next > 0 && finder.found[2 * next - 2] > best + 1) {
+					best = 0;
+				}
+			}
+			if (best < MIN_REPEAT) {
+				tokens.add(0, in[i] & 0xff);
 				i++;
 				continue;
 			}
-			for (int k = anchor; k < i; k++) {
-				tokens.add(new int[] { 0, in[k] & 0xff });
-			}
-			tokens.add(new int[] { 1, best, i - bestAt });
-			for (int k = i + 1; k < i + best && k + MIN_MATCH <= n; k++) {
-				int hk = hash(in, k);
-				prev[k] = head[hk];
-				head[hk] = k;
+			tokens.add(best, distance);
+			for (int k = i + 1; k < i + best; k++) {
+				finder.insert(k);
 			}
 			i += best;
-			anchor = i;
-		}
-		for (int k = anchor; k < n; k++) {
-			tokens.add(new int[] { 0, in[k] & 0xff });
+			kind(kept, distance);
 		}
 		return tokens;
 	}
 
-	private static int hash(byte[] in, int i) {
-		int v = (in[i] & 0xff) | (in[i + 1] & 0xff) << 8 | (in[i + 2] & 0xff) << 16 | (in[i + 3] & 0xff) << 24;
-		return (v * -1640531535) >>> 16;
+	/**
+	 * The places a match may start at: the last place of each hash of three bytes, and
+	 * the places of each hash of four in a chain, the nearest first.
+	 */
+	private static final class Finder {
+
+		private final byte[] in;
+
+		private final int n;
+
+		private final int chain;
+
+		private final int[] three = new int[1 << 16];
+
+		private final int[] four = new int[1 << 18];
+
+		private final int[] before;
+
+		/** A length and a distance for each match found. */
+		final int[] found;
+
+		Finder(byte[] in, int n, int chain) {
+			this.in = in;
+			this.n = n;
+			this.chain = chain;
+			this.before = new int[n];
+			this.found = new int[2 * (chain + 1)];
+			Arrays.fill(this.three, -1);
+			Arrays.fill(this.four, -1);
+		}
+
+		void insert(int i) {
+			if (i + 3 <= this.n) {
+				this.three[hash(i, 3) >>> 2] = i;
+			}
+			if (i + 4 <= this.n) {
+				int h = hash(i, 4);
+				this.before[i] = this.four[h];
+				this.four[h] = i;
+			}
+		}
+
+		/**
+		 * The matches at {@code i} of {@link #MIN_MATCH} to {@code limit} bytes worth
+		 * weighing: from the nearest place on, each one longer than all nearer ones.
+		 * @return how many; {@link #found} holds them
+		 */
+		int find(int i, int limit) {
+			int best = MIN_MATCH - 1;
+			int count = 0;
+			if (limit < MIN_MATCH) {
+				return 0;
+			}
+			int candidate = this.three[hash(i, 3) >>> 2];
+			if (candidate >= 0 && i - candidate <= MAX_DISTANCE) {
+				int length = length(candidate, i, limit);
+				if (length > best) {
+					this.found[0] = length;
+					this.found[1] = i - candidate;
+					count = 1;
+					best = length;
+				}
+			}
+			if (limit < 4 || best >= NICE_MATCH) {
+				return count;
+			}
+			candidate = this.four[hash(i, 4)];
+			for (int walked = 0; candidate >= 0 && i - candidate <= MAX_DISTANCE && walked < this.chain; walked++) {
+				if (best < limit && this.in[candidate + best] == this.in[i + best]) {
+					int length = length(candidate, i, limit);
+					if (length > best) {
+						this.found[2 * count] = length;
+						this.found[2 * count + 1] = i - candidate;
+						count++;
+						best = length;
+						if (length >= NICE_MATCH) {
+							break;
+						}
+					}
+				}
+				candidate = this.before[candidate];
+			}
+			return count;
+		}
+
+		private int length(int candidate, int i, int limit) {
+			int length = 0;
+			while (length < limit && this.in[candidate + length] == this.in[i + length]) {
+				length++;
+			}
+			return length;
+		}
+
+		// 18 bits of the bytes' product
+		private int hash(int i, int bytes) {
+			int v = (this.in[i] & 0xff) | (this.in[i + 1] & 0xff) << 8 | (this.in[i + 2] & 0xff) << 16;
+			if (bytes == 4) {
+				v |= (this.in[i + 3] & 0xff) << 24;
+			}
+			return (v * -1640531535) >>> 14;
+		}
+
 	}
 
 	/**
-	 * Code lengths for the frequencies: a binary tree over the symbols by frequency, its
-	 * frequencies halved together until no code is longer than {@code maxBits}. An empty
-	 * tree has no code; a tree of one symbol gives it a one-bit code.
-	 * @param freq the symbol frequencies
-	 * @param maxBits the longest code allowed
-	 * @return one length per symbol (0 for a symbol with no frequency)
+	 * What each token costs in the blocks of the parse before: the bits of each literal,
+	 * of each length of each kind of match with its plain bits, and of each distance slot
+	 * with its plain bits, by the byte a block ends at.
 	 */
-	static byte[] huffmanLengths(int[] freq, int maxBits) {
-		int[] f = freq.clone();
-		int[] lengths = new int[freq.length];
-		while (true) {
-			Arrays.fill(lengths, 0);
-			List<Integer> used = new ArrayList<>();
-			for (int s = 0; s < f.length; s++) {
-				if (f[s] > 0) {
-					used.add(s);
+	private static final class Prices {
+
+		final int[] ends;
+
+		final int[][] literal;
+
+		/** At {@code kind * (MAX_MATCH + 1) + length}. */
+		final int[][] length;
+
+		final int[][] distance;
+
+		Prices(Tokens tokens, List<int[]> blocks, int distances) {
+			this.ends = new int[blocks.size()];
+			this.literal = new int[blocks.size()][256];
+			this.length = new int[blocks.size()][(1 + REPEATS) * (MAX_MATCH + 1)];
+			this.distance = new int[blocks.size()][distances];
+			int at = 0;
+			for (int b = 0; b < blocks.size(); b++) {
+				int[] block = blocks.get(b);
+				for (int i = block[0]; i < block[1]; i++) {
+					at += Math.max(1, tokens.length[i]);
+				}
+				this.ends[b] = at;
+				Codes codes = codes(tokens, block[0], block[1], distances);
+				for (int s = 0; s < 256; s++) {
+					this.literal[b][s] = price(codes.mainLengths[s], MAIN_BITS);
+				}
+				for (int kind = 0; kind <= REPEATS; kind++) {
+					for (int length = MIN_REPEAT; length <= MAX_MATCH; length++) {
+						int slot = slot(length - 2);
+						this.length[b][kind * (MAX_MATCH + 1) + length] = slotBits(slot)
+								+ price(codes.mainLengths[LITERALS + kind * LENGTH_SLOTS + slot], MAIN_BITS);
+					}
+				}
+				for (int s = 0; s < distances; s++) {
+					this.distance[b][s] = price(codes.distanceLengths[s], DISTANCE_BITS) + slotBits(s);
 				}
 			}
-			if (used.isEmpty()) {
+		}
+
+		private static int price(int length, int longest) {
+			return length > 0 ? length : longest + UNSEEN;
+		}
+
+	}
+
+	/**
+	 * LZ77 over the first {@code n} bytes by the prices of the parse before: the tokens
+	 * of the fewest bits, {@link #REACH} bytes at a time. At each place a literal, a
+	 * match at each distance kept and the matches the finder gives are weighed, every
+	 * length of them; the distances kept at a place are those of the cheapest way there.
+	 * A match of {@link #NICE_MATCH} bytes or more is taken whole and the places inside
+	 * it are not weighed.
+	 */
+	private static Tokens priced(byte[] in, int n, Prices prices) {
+		Tokens tokens = new Tokens();
+		Finder finder = new Finder(in, n, MAX_CHAIN);
+		int size = REACH + MAX_MATCH + 1;
+		int[] cost = new int[size];
+		// the token a place is reached by: its length (0 a literal) and its distance
+		int[] length = new int[size];
+		int[] distance = new int[size];
+		int[] kept = new int[size * REPEATS];
+		int[] moved = new int[REPEATS];
+		int[] settled = new int[2 * size];
+		int base = 0;
+		int block = 0;
+		while (base < n) {
+			int reach = Math.min(REACH, n - base);
+			Arrays.fill(cost, 1, Math.min(reach + MAX_MATCH, n - base) + 1, Integer.MAX_VALUE);
+			cost[0] = 0;
+			int inside = 0;
+			for (int p = 0; p < reach; p++) {
+				int i = base + p;
+				if (cost[p] == Integer.MAX_VALUE || p < inside) {
+					finder.insert(i);
+					continue;
+				}
+				if (p > 0) {
+					arrive(kept, p, length[p], distance[p], moved);
+				}
+				while (prices.ends[block] <= i && block + 1 < prices.ends.length) {
+					block++;
+				}
+				int[] lengthPrice = prices.length[block];
+				int here = cost[p];
+				int literal = here + prices.literal[block][in[i] & 0xff];
+				if (literal < cost[p + 1]) {
+					cost[p + 1] = literal;
+					length[p + 1] = 0;
+				}
+				int limit = Math.min(MAX_MATCH, n - i);
+				int longest = 0;
+				for (int k = 0; k < REPEATS && kept[p * REPEATS + k] != 0; k++) {
+					int d = kept[p * REPEATS + k];
+					int l = 0;
+					while (l < limit && in[i + l - d] == in[i + l]) {
+						l++;
+					}
+					if (l < MIN_REPEAT) {
+						continue;
+					}
+					longest = Math.max(longest, l);
+					int priceAt = (k + 1) * (MAX_MATCH + 1);
+					for (int m = l >= NICE_MATCH ? l : MIN_REPEAT; m <= l; m++) {
+						int c = here + lengthPrice[priceAt + m];
+						if (c < cost[p + m]) {
+							cost[p + m] = c;
+							length[p + m] = m;
+							distance[p + m] = d;
+						}
+					}
+				}
+				int count = finder.find(i, limit);
+				int from = MIN_MATCH;
+				for (int f = 0; f < count; f++) {
+					int l = finder.found[2 * f];
+					int d = finder.found[2 * f + 1];
+					boolean isKept = false;
+					for (int k = 0; k < REPEATS; k++) {
+						isKept |= kept[p * REPEATS + k] == d;
+					}
+					// a distance kept is weighed above, at its fewer bits
+					if (!isKept) {
+						longest = Math.max(longest, l);
+						int far = here + prices.distance[block][slot(d - 1)];
+						for (int m = l >= NICE_MATCH ? l : from; m <= l; m++) {
+							int c = far + lengthPrice[m];
+							if (c < cost[p + m]) {
+								cost[p + m] = c;
+								length[p + m] = m;
+								distance[p + m] = d;
+							}
+						}
+					}
+					from = l + 1;
+				}
+				finder.insert(i);
+				if (longest >= NICE_MATCH) {
+					inside = p + longest;
+				}
+			}
+			// the tokens of the cheapest way to the first place at or past the reach
+			int end = reach;
+			while (cost[end] == Integer.MAX_VALUE) {
+				end++;
+			}
+			for (int p = reach; p < end; p++) {
+				finder.insert(base + p);
+			}
+			int count = 0;
+			for (int p = end; p > 0; p -= Math.max(1, length[p])) {
+				settled[2 * count] = length[p];
+				settled[2 * count + 1] = length[p] == 0 ? in[base + p - 1] & 0xff : distance[p];
+				count++;
+			}
+			for (int t = count - 1; t >= 0; t--) {
+				tokens.add(settled[2 * t], settled[2 * t + 1]);
+			}
+			// the distances kept there are the next reach's first
+			arrive(kept, end, length[end], distance[end], moved);
+			System.arraycopy(kept, end * REPEATS, kept, 0, REPEATS);
+			base += end;
+		}
+		return tokens;
+	}
+
+	/**
+	 * The distances kept at the place {@code p}: those of the place its token starts at,
+	 * moved as the token moves them.
+	 */
+	private static void arrive(int[] kept, int p, int length, int distance, int[] moved) {
+		System.arraycopy(kept, (p - Math.max(1, length)) * REPEATS, moved, 0, REPEATS);
+		if (length != 0) {
+			kind(moved, distance);
+		}
+		System.arraycopy(moved, 0, kept, p * REPEATS, REPEATS);
+	}
+
+	// --- the blocks ---
+
+	/**
+	 * Where the blocks begin and end: runs of {@link #UNIT} tokens, each joined with a
+	 * neighbour while one block of the two is smaller than both, the pair gaining most
+	 * first, up to {@link #MAX_BLOCK} tokens. The symbols are counted as if no block
+	 * began anew with no distance kept.
+	 * @return {from, to} each, in tokens
+	 */
+	private static List<int[]> blocks(Tokens tokens, int distances) {
+		int units = Math.max(1, (tokens.count + UNIT - 1) / UNIT);
+		List<Counts> counts = new ArrayList<>(units);
+		List<int[]> blocks = new ArrayList<>(units);
+		int[] kept = new int[REPEATS];
+		for (int u = 0; u < units; u++) {
+			int from = u * UNIT;
+			int to = Math.min(tokens.count, from + UNIT);
+			Counts c = new Counts(distances);
+			for (int i = from; i < to; i++) {
+				c.count(tokens, i, kept);
+			}
+			counts.add(c);
+			blocks.add(new int[] { from, to });
+		}
+		List<Long> bits = new ArrayList<>(units);
+		for (Counts c : counts) {
+			bits.add(c.bits());
+		}
+		// what each block and the one behind it would be as one
+		List<@Nullable Counts> joined = new ArrayList<>(units);
+		List<Long> joinedBits = new ArrayList<>(units);
+		for (int k = 0; k + 1 < blocks.size(); k++) {
+			joined.add(null);
+			joinedBits.add(0L);
+			join(blocks, counts, joined, joinedBits, k);
+		}
+		while (true) {
+			long gain = 0;
+			int at = -1;
+			for (int k = 0; k + 1 < blocks.size(); k++) {
+				if (joined.get(k) == null) {
+					continue;
+				}
+				long g = bits.get(k) + bits.get(k + 1) - joinedBits.get(k);
+				if (g > gain) {
+					gain = g;
+					at = k;
+				}
+			}
+			if (at < 0) {
 				break;
 			}
-			if (used.size() == 1) {
-				lengths[used.get(0)] = 1;
-				break;
+			blocks.get(at)[1] = blocks.get(at + 1)[1];
+			counts.set(at, java.util.Objects.requireNonNull(joined.get(at)));
+			bits.set(at, joinedBits.get(at));
+			blocks.remove(at + 1);
+			counts.remove(at + 1);
+			bits.remove(at + 1);
+			joined.remove(at);
+			joinedBits.remove(at);
+			if (at < blocks.size() - 1) {
+				join(blocks, counts, joined, joinedBits, at);
 			}
-			int cap = used.size() * 2;
-			int[] left = new int[cap];
-			int[] right = new int[cap];
-			long[] nf = new long[cap];
-			int[] ns = new int[cap];
-			Arrays.fill(left, -1);
-			Arrays.fill(right, -1);
-			PriorityQueue<Integer> pq = new PriorityQueue<>((a, b) -> {
-				int c = Long.compare(nf[a], nf[b]);
-				return c != 0 ? c : Integer.compare(a, b);
-			});
-			int next = 0;
-			for (int s : used) {
-				nf[next] = f[s];
-				ns[next] = s;
-				pq.add(next++);
+			if (at > 0) {
+				join(blocks, counts, joined, joinedBits, at - 1);
 			}
-			while (pq.size() > 1) {
-				int a = pq.poll();
-				int b = pq.poll();
-				int id = next++;
-				nf[id] = nf[a] + nf[b];
-				ns[id] = -1;
-				left[id] = a;
-				right[id] = b;
-				pq.add(id);
+		}
+		return blocks;
+	}
+
+	private static void join(List<int[]> blocks, List<Counts> counts, List<@Nullable Counts> joined,
+			List<Long> joinedBits, int k) {
+		if (blocks.get(k + 1)[1] - blocks.get(k)[0] > MAX_BLOCK) {
+			joined.set(k, null);
+			return;
+		}
+		Counts both = counts.get(k).plus(counts.get(k + 1));
+		joined.set(k, both);
+		joinedBits.set(k, both.bits());
+	}
+
+	/**
+	 * How often each symbol stands in a run of tokens, and the plain bits beside them.
+	 */
+	private static final class Counts {
+
+		final int[] main = new int[MAIN_SYMBOLS];
+
+		final int[] distance;
+
+		long plain;
+
+		Counts(int distances) {
+			this.distance = new int[distances];
+		}
+
+		void count(Tokens tokens, int i, int[] kept) {
+			int length = tokens.length[i];
+			if (length == 0) {
+				this.main[tokens.distance[i]]++;
+				return;
 			}
-			int root = pq.poll();
-			int[] depth = new int[cap];
-			Deque<Integer> stack = new ArrayDeque<>();
-			stack.push(root);
-			depth[root] = 0;
-			int maxD = 0;
-			while (!stack.isEmpty()) {
-				int id = stack.pop();
-				if (ns[id] >= 0) {
-					lengths[ns[id]] = depth[id];
-					maxD = Math.max(maxD, depth[id]);
+			int distance = tokens.distance[i];
+			int kind = kind(kept, distance);
+			int slot = slot(length - 2);
+			this.main[LITERALS + kind * LENGTH_SLOTS + slot]++;
+			this.plain += slotBits(slot);
+			if (kind == 0) {
+				int distanceSlot = slot(distance - 1);
+				this.distance[distanceSlot]++;
+				this.plain += slotBits(distanceSlot);
+			}
+		}
+
+		Counts plus(Counts other) {
+			Counts sum = new Counts(this.distance.length);
+			for (int s = 0; s < MAIN_SYMBOLS; s++) {
+				sum.main[s] = this.main[s] + other.main[s];
+			}
+			for (int s = 0; s < this.distance.length; s++) {
+				sum.distance[s] = this.distance[s] + other.distance[s];
+			}
+			sum.plain = this.plain + other.plain;
+			return sum;
+		}
+
+		/** The bits of a block of these tokens, its header and its end with them. */
+		long bits() {
+			int[] main = this.main.clone();
+			main[END_OF_BLOCK]++;
+			int[] mainLengths = codeLengths(main, MAIN_BITS);
+			int[] distanceLengths = codeLengths(this.distance, DISTANCE_BITS);
+			long bits = this.plain;
+			for (int s = 0; s < MAIN_SYMBOLS; s++) {
+				bits += (long) main[s] * mainLengths[s];
+			}
+			for (int s = 0; s < this.distance.length; s++) {
+				bits += (long) this.distance[s] * distanceLengths[s];
+			}
+			return bits + new Header(mainLengths, distanceLengths).bits() + 4;
+		}
+
+	}
+
+	/** A block's codes: each symbol's bits as they are written, and how many. */
+	private static final class Codes {
+
+		final int[] mainLengths;
+
+		final int[] distanceLengths;
+
+		final int[] main;
+
+		final int[] distance;
+
+		Codes(int[] mainLengths, int[] distanceLengths) {
+			this.mainLengths = mainLengths;
+			this.distanceLengths = distanceLengths;
+			this.main = written(mainLengths);
+			this.distance = written(distanceLengths);
+		}
+
+		void header(BitWriter out) {
+			new Header(this.mainLengths, this.distanceLengths).write(out);
+		}
+
+	}
+
+	/** The codes of the tokens from..to as a block of their own. */
+	private static Codes codes(Tokens tokens, int from, int to, int distances) {
+		Counts counts = new Counts(distances);
+		int[] kept = new int[REPEATS];
+		for (int i = from; i < to; i++) {
+			counts.count(tokens, i, kept);
+		}
+		counts.main[END_OF_BLOCK]++;
+		return new Codes(codeLengths(counts.main, MAIN_BITS), codeLengths(counts.distance, DISTANCE_BITS));
+	}
+
+	/**
+	 * A block's lengths as the symbols of the first code: {symbol, plain bits' value}
+	 * each, and that code.
+	 */
+	private static final class Header {
+
+		private final List<int[]> symbols = new ArrayList<>();
+
+		private final int[] lengths;
+
+		private final int[] codes;
+
+		Header(int[] mainLengths, int[] distanceLengths) {
+			int[] all = Arrays.copyOf(mainLengths, mainLengths.length + distanceLengths.length);
+			System.arraycopy(distanceLengths, 0, all, mainLengths.length, distanceLengths.length);
+			int[] counts = new int[PRE_SYMBOLS];
+			int i = 0;
+			while (i < all.length) {
+				int value = all[i];
+				int run = 1;
+				while (i + run < all.length && all[i + run] == value) {
+					run++;
+				}
+				i += run;
+				if (value != 0) {
+					// the length itself, then again in threes to sixes
+					add(counts, value, 0);
+					run--;
+					while (run >= 3) {
+						int take = Math.min(run, 6);
+						add(counts, AGAIN, take - 3);
+						run -= take;
+					}
 				}
 				else {
-					depth[left[id]] = depth[id] + 1;
-					depth[right[id]] = depth[id] + 1;
-					stack.push(left[id]);
-					stack.push(right[id]);
+					while (run >= 11) {
+						int take = Math.min(run, 138);
+						add(counts, ZEROS_LONG, take - 11);
+						run -= take;
+					}
+					if (run >= 3) {
+						add(counts, ZEROS_SHORT, run - 3);
+						run = 0;
+					}
+				}
+				for (; run > 0; run--) {
+					add(counts, value, 0);
 				}
 			}
-			if (maxD <= maxBits) {
-				break;
+			this.lengths = codeLengths(counts, PRE_BITS);
+			this.codes = written(this.lengths);
+		}
+
+		private void add(int[] counts, int symbol, int plain) {
+			counts[symbol]++;
+			this.symbols.add(new int[] { symbol, plain });
+		}
+
+		private static int plainBits(int symbol) {
+			return switch (symbol) {
+				case ZEROS_SHORT -> 3;
+				case ZEROS_LONG -> 7;
+				case AGAIN -> 2;
+				default -> 0;
+			};
+		}
+
+		long bits() {
+			long bits = 3L * PRE_SYMBOLS;
+			for (int[] symbol : this.symbols) {
+				bits += this.lengths[symbol[0]] + plainBits(symbol[0]);
 			}
-			for (int s : used) {
-				f[s] = Math.max(1, (f[s] + 1) / 2);
+			return bits;
+		}
+
+		void write(BitWriter out) {
+			for (int length : this.lengths) {
+				out.plain(length, 3);
+			}
+			for (int[] symbol : this.symbols) {
+				out.code(this.codes, this.lengths, symbol[0]);
+				out.plain(symbol[1], plainBits(symbol[0]));
 			}
 		}
-		byte[] out = new byte[freq.length];
-		for (int s = 0; s < lengths.length; s++) {
-			out[s] = (byte) lengths[s];
+
+	}
+
+	// --- the codes ---
+
+	/**
+	 * Code lengths for the frequencies, none longer than {@code limit}, of the least
+	 * total: the package-merge construction (Larmore and Hirschberg, 1990). Each of
+	 * {@code limit} rows holds the symbols by frequency merged with the pairs of the row
+	 * before; a symbol's length is the count of its places among the first {@code 2n - 2}
+	 * of the last row and the pairs they are made of. A code of one symbol gives it one
+	 * bit.
+	 * @param frequencies how often each symbol stands
+	 * @param limit the longest code allowed
+	 * @return a length each, 0 for a symbol that never stands
+	 */
+	static int[] codeLengths(int[] frequencies, int limit) {
+		int[] lengths = new int[frequencies.length];
+		int n = 0;
+		for (int frequency : frequencies) {
+			n += frequency > 0 ? 1 : 0;
 		}
-		return out;
+		if (n == 0) {
+			return lengths;
+		}
+		int[] symbols = new int[n];
+		int k = 0;
+		for (int s = 0; s < frequencies.length; s++) {
+			if (frequencies[s] > 0) {
+				symbols[k++] = s;
+			}
+		}
+		if (n == 1) {
+			lengths[symbols[0]] = 1;
+			return lengths;
+		}
+		if (n > 1 << limit) {
+			throw new IllegalArgumentException(n + " symbols in codes of " + limit + " bits");
+		}
+		// by frequency, the lower symbol first among equals: a row's order is then one
+		long[] keyed = new long[n];
+		for (int i = 0; i < n; i++) {
+			keyed[i] = (long) frequencies[symbols[i]] << 32 | symbols[i];
+		}
+		Arrays.sort(keyed);
+		long[] weights = new long[n];
+		for (int i = 0; i < n; i++) {
+			symbols[i] = (int) keyed[i];
+			weights[i] = keyed[i] >>> 32;
+		}
+		// each row: an item's weight, and whether it is a symbol (its place) or a pair
+		// (-1)
+		long[][] rowWeights = new long[limit][];
+		int[][] rowSymbols = new int[limit][];
+		long[] before = new long[0];
+		for (int row = 0; row < limit; row++) {
+			int pairs = before.length / 2;
+			long[] w = new long[n + pairs];
+			int[] symbol = new int[n + pairs];
+			int si = 0;
+			int pi = 0;
+			for (int i = 0; i < w.length; i++) {
+				long pair = pi < pairs ? before[2 * pi] + before[2 * pi + 1] : Long.MAX_VALUE;
+				if (si < n && weights[si] <= pair) {
+					w[i] = weights[si];
+					symbol[i] = si++;
+				}
+				else {
+					w[i] = pair;
+					symbol[i] = -1;
+					pi++;
+				}
+			}
+			rowWeights[row] = w;
+			rowSymbols[row] = symbol;
+			before = w;
+		}
+		int[] places = new int[n];
+		int take = 2 * n - 2;
+		for (int row = limit - 1; row >= 0; row--) {
+			int pairs = 0;
+			for (int i = 0; i < take; i++) {
+				if (rowSymbols[row][i] >= 0) {
+					places[rowSymbols[row][i]]++;
+				}
+				else {
+					pairs++;
+				}
+			}
+			take = 2 * pairs;
+		}
+		for (int i = 0; i < n; i++) {
+			lengths[symbols[i]] = places[i];
+		}
+		return lengths;
 	}
 
 	/**
-	 * The canonical code of each symbol with a nonzero length (RFC 1951 section 3.2.2):
-	 * shorter lengths first, symbols of one length in index order, each code the next
-	 * integer above the previous one of the same length.
-	 * @param lengths one code length per symbol
-	 * @return one code per symbol (0 where the length is 0)
+	 * The canonical code of each symbol with a length (RFC 1951 section 3.2.2): shorter
+	 * lengths first, symbols of one length in order, each code the integer after the one
+	 * before of its length.
+	 * @param lengths a length each
+	 * @return a code each, 0 where the length is 0
 	 */
-	static int[] canonicalCodes(byte[] lengths) {
-		int[] count = new int[MAX_BITS + 1];
-		for (byte l : lengths) {
-			if (l > 0) {
-				count[l & 0xff]++;
+	static int[] canonicalCodes(int[] lengths) {
+		int longest = 0;
+		for (int length : lengths) {
+			longest = Math.max(longest, length);
+		}
+		int[] count = new int[longest + 2];
+		for (int length : lengths) {
+			if (length > 0) {
+				count[length]++;
 			}
 		}
-		int[] next = new int[MAX_BITS + 1];
+		int[] next = new int[longest + 2];
 		int code = 0;
-		for (int len = 1; len <= MAX_BITS; len++) {
-			code = (code + count[len - 1]) << 1;
-			next[len] = code;
+		for (int length = 1; length <= longest; length++) {
+			code = (code + count[length - 1]) << 1;
+			next[length] = code;
 		}
 		int[] codes = new int[lengths.length];
 		for (int s = 0; s < lengths.length; s++) {
-			int len = lengths[s] & 0xff;
-			if (len > 0) {
-				codes[s] = next[len]++;
+			if (lengths[s] > 0) {
+				codes[s] = next[lengths[s]]++;
 			}
 		}
 		return codes;
 	}
 
+	/** Each canonical code as the stream holds it: its first bit the lowest. */
+	private static int[] written(int[] lengths) {
+		int[] codes = canonicalCodes(lengths);
+		for (int s = 0; s < codes.length; s++) {
+			if (lengths[s] > 0) {
+				codes[s] = Integer.reverse(codes[s]) >>> (32 - lengths[s]);
+			}
+		}
+		return codes;
+	}
+
+	/** Bits gathered into bytes from each byte's low end. */
 	private static final class BitWriter {
 
-		private final ByteArrayOutputStream out;
+		private byte[] bytes = new byte[1 << 12];
 
-		private int cur;
+		private int count;
 
-		private int bits;
+		private long held;
 
-		BitWriter(ByteArrayOutputStream out) {
-			this.out = out;
+		private int heldBits;
+
+		long bits() {
+			return 8L * this.count + this.heldBits;
 		}
 
-		void writeBit(int b) {
-			this.cur = (this.cur << 1) | (b & 1);
-			this.bits++;
-			if (this.bits == 8) {
-				this.out.write(this.cur);
-				this.cur = 0;
-				this.bits = 0;
+		void code(int[] codes, int[] lengths, int symbol) {
+			if (lengths[symbol] == 0) {
+				throw new IllegalStateException("no code for the symbol " + symbol);
+			}
+			plain(codes[symbol], lengths[symbol]);
+		}
+
+		void plain(int value, int bits) {
+			this.held |= (value & ((1L << bits) - 1)) << this.heldBits;
+			this.heldBits += bits;
+			while (this.heldBits >= 8) {
+				write((int) this.held & 0xff);
+				this.held >>>= 8;
+				this.heldBits -= 8;
 			}
 		}
 
-		void writeBits(int code, int len) {
-			for (int i = len - 1; i >= 0; i--) {
-				writeBit((code >>> i) & 1);
+		void align() {
+			if (this.heldBits > 0) {
+				write((int) this.held & 0xff);
+				this.held = 0;
+				this.heldBits = 0;
 			}
 		}
 
-		void writeExtra(int value, int nbits) {
-			for (int i = 0; i < nbits; i++) {
-				writeBit((value >>> i) & 1);
+		private void write(int b) {
+			if (this.count == this.bytes.length) {
+				this.bytes = Arrays.copyOf(this.bytes, this.count * 2);
 			}
+			this.bytes[this.count++] = (byte) b;
 		}
 
-		void flush() {
-			if (this.bits > 0) {
-				this.out.write(this.cur << (8 - this.bits));
-				this.cur = 0;
-				this.bits = 0;
+		/** A writer holding this one's first {@code bits} bits. */
+		BitWriter cut(long bits) {
+			BitWriter cut = new BitWriter();
+			int whole = (int) (bits / 8);
+			int rest = (int) (bits % 8);
+			align();
+			cut.bytes = Arrays.copyOf(this.bytes, Math.max(whole + 1, 16));
+			cut.count = whole;
+			if (rest > 0) {
+				cut.held = this.bytes[whole] & ((1 << rest) - 1);
+				cut.heldBits = rest;
 			}
+			return cut;
+		}
+
+		byte[] bytes() {
+			if (this.heldBits > 0) {
+				throw new IllegalStateException("bits not yet in a byte");
+			}
+			return Arrays.copyOf(this.bytes, this.count);
 		}
 
 	}
 
-	// --- decoder wasm ---
+	// --- the wasm decoder ---
 
-	private static final int TABLE_BITS = 15;
+	// The decoder's table, an array of i32: the three codes' tables, each entry what a
+	// code's bits lead to, then how many symbols have each length, the next code of each
+	// length, and the lengths themselves.
+	private static final int MAIN_AT = 0;
 
-	private static final int TABLE_SIZE = 1 << TABLE_BITS;
+	private static final int DISTANCE_AT = MAIN_AT + (1 << MAIN_BITS);
 
-	private static final int T_SCRATCH = TABLE_SIZE * 2;
+	private static final int PRE_AT = DISTANCE_AT + (1 << DISTANCE_BITS);
 
-	private static final int TABLE_ENTRIES = T_SCRATCH + 32;
+	private static final int COUNT_AT = PRE_AT + (1 << PRE_BITS);
 
-	private static final int TL_SRC = 0, TL_DST = 1, TL_BITS = 2, TL_BUF = 3, TL_SYM = 4, TL_LEN = 5, TL_DIST = 6,
-			TL_EXTRA = 7, TL_V = 8, TL_X = 9, TL_N = 10, TL_CUR = 11, TL_B = 12, TL_IDX = 13, TL_ENTRY = 14,
-			TL_PHASE = 15, TL_S = 16, TL_CODE = 17;
+	private static final int NEXT_AT = COUNT_AT + 16;
 
-	private static final int TL_I32_LOCALS = 18;
+	private static final int LENGTHS_AT = NEXT_AT + 16;
 
-	private static final int TL_ARR = 18, TL_TBL = 19;
+	// An entry: the code's length (4 bits), then for a literal, the end of a block or a
+	// symbol of the first code its number (so a literal is under 4096 and the end is
+	// 4096 and the length); for a slot the count of its plain bits (5 bits), the bits in
+	// front of them (3 bits) and, of the main code, two more than the kind of match.
+	private static final int ENTRY_LITERALS = 256 << 4;
+
+	// the start function's locals
+	private static final int D_SOURCE = 0;
+
+	private static final int D_DST = 1;
+
+	private static final int D_BOTH = 2;
+
+	private static final int D_TABLE = 3;
 
 	/**
-	 * The decoder: the packed segment as a byte array, a 15-bit direct table per tree
-	 * built at start-up into an {@code i32} GC array, then each symbol, literal or match
-	 * copied with {@code memory.copy} (the span doubling while a match overlaps itself),
-	 * and last the start function the module had.
+	 * The start function: the stream copied to the end of the image's span, the table
+	 * made, a block decoded while the bytes in front of the stream's last are not all
+	 * written, and last the start function the module had.
 	 */
-	private static byte[] decoderBody(int bytesType, int i32ArrType, int segment, int length, int base, int start) {
-		ByteArrayOutputStream b = new UnsynchronizedByteArrayOutputStream();
-		WasmWriter w = new WasmWriter(b);
-		Deque<String> labels = new ArrayDeque<>();
-		w.writeUnsignedLeb128(3);
-		w.writeUnsignedLeb128(TL_I32_LOCALS);
-		w.write(Type.I32);
-		w.writeUnsignedLeb128(1);
-		w.write(0x63);
-		w.writeSignedLeb128(bytesType);
-		w.writeUnsignedLeb128(1);
-		w.write(0x63);
-		w.writeSignedLeb128(i32ArrType);
-		i32(w, 0);
-		i32(w, length);
-		w.write(Instruction.GC_PREFIX);
-		w.writeUnsignedLeb128(Instruction.ARRAY_NEW_DATA);
-		w.writeUnsignedLeb128(bytesType);
-		w.writeUnsignedLeb128(segment);
-		set(w, TL_ARR);
-		w.write(Instruction.MISC_PREFIX);
-		w.writeUnsignedLeb128(Instruction.DATA_DROP);
-		w.writeUnsignedLeb128(segment);
-		i32(w, TABLE_ENTRIES);
-		w.write(Instruction.GC_PREFIX);
-		w.writeUnsignedLeb128(Instruction.ARRAY_NEW_DEFAULT);
-		w.writeUnsignedLeb128(i32ArrType);
-		set(w, TL_TBL);
-		emitBuildTable(w, labels, bytesType, i32ArrType, 0, LIT_SYMS, 0);
-		emitBuildTable(w, labels, bytesType, i32ArrType, LIT_SYMS, DIST_SYMS, TABLE_SIZE);
-		i32(w, BITSTREAM_OFF);
-		set(w, TL_SRC);
-		i32(w, base);
-		set(w, TL_DST);
-		i32(w, 0);
-		set(w, TL_BITS);
-		i32(w, 0);
-		set(w, TL_BUF);
-		i32(w, 0);
-		set(w, TL_PHASE);
-		block(w, labels, "done");
-		loop(w, labels, "seq");
-		emitDecodeSymbol(w, labels, bytesType, i32ArrType, length);
-		get(w, TL_PHASE);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		labels.push("if");
-		emitLiteralOrLengthTable(w, labels, i32ArrType, bytesType, length);
-		w.write(Instruction.ELSE);
-		i32(w, 0);
-		set(w, TL_PHASE);
-		emitDistanceAndCopyTable(w, labels, i32ArrType, bytesType, length);
-		end(w, labels);
-		br(w, labels, "seq");
-		end(w, labels);
-		end(w, labels);
+	private static byte[] decoderBody(int tableType, int segment, int length, int from, int base, int end, int start,
+			int block, int distances) {
+		Body b = new Body(tableType);
+		b.locals(new int[] { 2, Type.I32.code(), 1, Type.I64.code() }, tableType);
+		b.i32(from).i32(0).i32(length).op(Instruction.MISC_PREFIX).u(Instruction.MEMORY_INIT).u(segment).u(0);
+		b.op(Instruction.MISC_PREFIX).u(Instruction.DATA_DROP).u(segment);
+		b.i32(LENGTHS_AT + MAIN_SYMBOLS + distances).gc(Instruction.ARRAY_NEW_DEFAULT).u(tableType).set(D_TABLE);
+		b.i32(from).set(D_SOURCE);
+		b.i32(base).set(D_DST);
+		b.loop("blocks");
+		b.get(D_TABLE).get(D_SOURCE).get(D_DST).call(block).tee(D_BOTH);
+		b.op(Instruction.I32_WRAP_I64).set(D_DST);
+		b.get(D_BOTH).i64(32).op(Instruction.I64_SHR_U).op(Instruction.I32_WRAP_I64).set(D_SOURCE);
+		b.get(D_DST).i32(end).op(Instruction.I32_LT_U).brIf("blocks");
+		b.end();
 		if (start >= 0) {
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(start);
+			b.call(start);
 		}
-		w.write(Instruction.END);
-		return b.toByteArray();
+		return b.finish();
 	}
 
-	// One tree's canonical codes filled into tbl[tableBase .. tableBase + 2^TABLE_BITS):
-	// entry = symbol | (length << 16).
-	private static void emitBuildTable(WasmWriter w, Deque<String> labels, int bytesType, int i32ArrType, int arrBase,
-			int symCount, int tableBase) {
-		i32(w, 0);
-		set(w, TL_X);
-		block(w, labels, "zEnd");
-		loop(w, labels, "zLoop");
-		get(w, TL_X);
-		i32(w, 32);
-		w.write(Instruction.I32_GE_U);
-		brIf(w, labels, "zEnd");
-		get(w, TL_TBL);
-		i32(w, T_SCRATCH);
-		get(w, TL_X);
-		w.write(Instruction.I32_ADD);
-		i32(w, 0);
-		tblSet(w, i32ArrType);
-		add(w, TL_X, 1);
-		br(w, labels, "zLoop");
-		end(w, labels);
-		end(w, labels);
-		i32(w, 0);
-		set(w, TL_S);
-		block(w, labels, "cEnd");
-		loop(w, labels, "cLoop");
-		get(w, TL_S);
-		i32(w, symCount);
-		w.write(Instruction.I32_GE_U);
-		brIf(w, labels, "cEnd");
-		get(w, TL_ARR);
-		i32(w, arrBase);
-		get(w, TL_S);
-		w.write(Instruction.I32_ADD);
-		arrayGetU(w, bytesType);
-		set(w, TL_LEN);
-		get(w, TL_LEN);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		labels.push("if1");
-		w.write(Instruction.ELSE);
-		get(w, TL_TBL);
-		i32(w, T_SCRATCH);
-		get(w, TL_LEN);
-		w.write(Instruction.I32_ADD);
-		get(w, TL_TBL);
-		i32(w, T_SCRATCH);
-		get(w, TL_LEN);
-		w.write(Instruction.I32_ADD);
-		tblGet(w, i32ArrType);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		tblSet(w, i32ArrType);
-		end(w, labels);
-		add(w, TL_S, 1);
-		br(w, labels, "cLoop");
-		end(w, labels);
-		end(w, labels);
-		i32(w, 0);
-		set(w, TL_CODE);
-		i32(w, 1);
-		set(w, TL_LEN);
-		block(w, labels, "nEnd");
-		loop(w, labels, "nLoop");
-		get(w, TL_LEN);
-		i32(w, TABLE_BITS);
-		w.write(Instruction.I32_GT_U);
-		brIf(w, labels, "nEnd");
-		get(w, TL_CODE);
-		get(w, TL_TBL);
-		i32(w, T_SCRATCH);
-		get(w, TL_LEN);
-		i32(w, 1);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_ADD);
-		tblGet(w, i32ArrType);
-		w.write(Instruction.I32_ADD);
-		i32(w, 1);
-		w.write(Instruction.I32_SHL);
-		set(w, TL_CODE);
-		get(w, TL_TBL);
-		i32(w, T_SCRATCH + 16);
-		get(w, TL_LEN);
-		w.write(Instruction.I32_ADD);
-		get(w, TL_CODE);
-		tblSet(w, i32ArrType);
-		add(w, TL_LEN, 1);
-		br(w, labels, "nLoop");
-		end(w, labels);
-		end(w, labels);
-		i32(w, 0);
-		set(w, TL_S);
-		block(w, labels, "fEnd");
-		loop(w, labels, "fLoop");
-		get(w, TL_S);
-		i32(w, symCount);
-		w.write(Instruction.I32_GE_U);
-		brIf(w, labels, "fEnd");
-		get(w, TL_ARR);
-		i32(w, arrBase);
-		get(w, TL_S);
-		w.write(Instruction.I32_ADD);
-		arrayGetU(w, bytesType);
-		set(w, TL_LEN);
-		get(w, TL_LEN);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		labels.push("if2");
-		w.write(Instruction.ELSE);
-		get(w, TL_TBL);
-		i32(w, T_SCRATCH + 16);
-		get(w, TL_LEN);
-		w.write(Instruction.I32_ADD);
-		tblGet(w, i32ArrType);
-		set(w, TL_CODE);
-		get(w, TL_TBL);
-		i32(w, T_SCRATCH + 16);
-		get(w, TL_LEN);
-		w.write(Instruction.I32_ADD);
-		get(w, TL_TBL);
-		i32(w, T_SCRATCH + 16);
-		get(w, TL_LEN);
-		w.write(Instruction.I32_ADD);
-		tblGet(w, i32ArrType);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		tblSet(w, i32ArrType);
-		i32(w, 1);
-		i32(w, TABLE_BITS);
-		get(w, TL_LEN);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_SHL);
-		set(w, TL_N);
-		i32(w, tableBase);
-		get(w, TL_CODE);
-		i32(w, TABLE_BITS);
-		get(w, TL_LEN);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_SHL);
-		w.write(Instruction.I32_ADD);
-		set(w, TL_IDX);
-		i32(w, 0);
-		set(w, TL_X);
-		block(w, labels, "jEnd");
-		loop(w, labels, "jLoop");
-		get(w, TL_X);
-		get(w, TL_N);
-		w.write(Instruction.I32_GE_U);
-		brIf(w, labels, "jEnd");
-		get(w, TL_TBL);
-		get(w, TL_IDX);
-		get(w, TL_X);
-		w.write(Instruction.I32_ADD);
-		get(w, TL_LEN);
-		i32(w, 16);
-		w.write(Instruction.I32_SHL);
-		get(w, TL_S);
-		w.write(Instruction.I32_OR);
-		tblSet(w, i32ArrType);
-		add(w, TL_X, 1);
-		br(w, labels, "jLoop");
-		end(w, labels);
-		end(w, labels);
-		end(w, labels);
-		add(w, TL_S, 1);
-		br(w, labels, "fLoop");
-		end(w, labels);
-		end(w, labels);
-	}
+	// the block function's parameters and locals
+	private static final int S_TABLE = 0;
 
-	private static void emitDecodeSymbol(WasmWriter w, Deque<String> labels, int bytesType, int i32ArrType,
-			int length) {
-		block(w, labels, "rEnd");
-		loop(w, labels, "rLoop");
-		get(w, TL_BITS);
-		i32(w, TABLE_BITS);
-		w.write(Instruction.I32_GE_U);
-		brIf(w, labels, "rEnd");
-		i32(w, 0);
-		set(w, TL_CUR);
-		get(w, TL_SRC);
-		i32(w, length);
-		w.write(Instruction.I32_LT_U);
-		w.write(Instruction.IF, 0x40);
-		labels.push("load");
-		get(w, TL_ARR);
-		get(w, TL_SRC);
-		arrayGetU(w, bytesType);
-		set(w, TL_CUR);
-		add(w, TL_SRC, 1);
-		end(w, labels);
-		get(w, TL_BUF);
-		i32(w, 8);
-		w.write(Instruction.I32_SHL);
-		get(w, TL_CUR);
-		w.write(Instruction.I32_OR);
-		set(w, TL_BUF);
-		add(w, TL_BITS, 8);
-		br(w, labels, "rLoop");
-		end(w, labels);
-		end(w, labels);
-		get(w, TL_BUF);
-		get(w, TL_BITS);
-		i32(w, TABLE_BITS);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_SHR_U);
-		i32(w, TABLE_SIZE - 1);
-		w.write(Instruction.I32_AND);
-		set(w, TL_IDX);
-		get(w, TL_TBL);
-		get(w, TL_PHASE);
-		get(w, TL_IDX);
-		w.write(Instruction.I32_ADD);
-		tblGet(w, i32ArrType);
-		set(w, TL_ENTRY);
-		get(w, TL_ENTRY);
-		i32(w, 0xFFFF);
-		w.write(Instruction.I32_AND);
-		set(w, TL_SYM);
-		get(w, TL_ENTRY);
-		i32(w, 16);
-		w.write(Instruction.I32_SHR_U);
-		set(w, TL_CUR);
-		get(w, TL_BITS);
-		get(w, TL_CUR);
-		w.write(Instruction.I32_SUB);
-		set(w, TL_BITS);
-		get(w, TL_BUF);
-		i32(w, 1);
-		get(w, TL_BITS);
-		w.write(Instruction.I32_SHL);
-		i32(w, 1);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_AND);
-		set(w, TL_BUF);
-	}
+	private static final int S_SOURCE = 1;
 
-	private static void emitReadExtraTable(WasmWriter w, Deque<String> labels, int bytesType, int length) {
-		i32(w, 0);
-		set(w, TL_V);
-		i32(w, 0);
-		set(w, TL_X);
-		block(w, labels, "xEnd");
-		loop(w, labels, "xLoop");
-		get(w, TL_X);
-		get(w, TL_EXTRA);
-		w.write(Instruction.I32_GE_U);
-		brIf(w, labels, "xEnd");
-		get(w, TL_BITS);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		labels.push("refill");
-		i32(w, 0);
-		set(w, TL_CUR);
-		get(w, TL_SRC);
-		i32(w, length);
-		w.write(Instruction.I32_LT_U);
-		w.write(Instruction.IF, 0x40);
-		labels.push("load");
-		get(w, TL_ARR);
-		get(w, TL_SRC);
-		arrayGetU(w, bytesType);
-		set(w, TL_CUR);
-		add(w, TL_SRC, 1);
-		end(w, labels);
-		get(w, TL_CUR);
-		set(w, TL_BUF);
-		i32(w, 8);
-		set(w, TL_BITS);
-		end(w, labels);
-		add(w, TL_BITS, -1);
-		get(w, TL_BUF);
-		get(w, TL_BITS);
-		w.write(Instruction.I32_SHR_U);
-		i32(w, 1);
-		w.write(Instruction.I32_AND);
-		set(w, TL_B);
-		get(w, TL_V);
-		get(w, TL_B);
-		get(w, TL_X);
-		w.write(Instruction.I32_SHL);
-		w.write(Instruction.I32_OR);
-		set(w, TL_V);
-		add(w, TL_X, 1);
-		br(w, labels, "xLoop");
-		end(w, labels);
-		end(w, labels);
-		get(w, TL_BUF);
-		i32(w, 1);
-		get(w, TL_BITS);
-		w.write(Instruction.I32_SHL);
-		i32(w, 1);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_AND);
-		set(w, TL_BUF);
-	}
+	private static final int S_DST = 2;
 
-	private static void emitLiteralOrLengthTable(WasmWriter w, Deque<String> labels, int i32ArrType, int bytesType,
-			int length) {
-		get(w, TL_SYM);
-		i32(w, 256);
-		w.write(Instruction.I32_LT_U);
-		w.write(Instruction.IF, 0x40);
-		labels.push("lit");
-		get(w, TL_DST);
-		get(w, TL_SYM);
-		w.write(Instruction.I32_STORE8);
-		w.writeUnsignedLeb128(0);
-		w.writeUnsignedLeb128(0);
-		add(w, TL_DST, 1);
-		br(w, labels, "seq");
-		end(w, labels);
-		get(w, TL_SYM);
-		i32(w, 256);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		labels.push("end");
-		br(w, labels, "done");
-		end(w, labels);
-		get(w, TL_ARR);
-		i32(w, LBASE_OFF);
-		get(w, TL_SYM);
-		i32(w, 257);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_ADD);
-		arrayGetU(w, bytesType);
-		i32(w, 3);
-		w.write(Instruction.I32_ADD);
-		set(w, TL_LEN);
-		get(w, TL_ARR);
-		i32(w, LEXTRA_OFF);
-		get(w, TL_SYM);
-		i32(w, 257);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_ADD);
-		arrayGetU(w, bytesType);
-		set(w, TL_EXTRA);
-		emitReadExtraTable(w, labels, bytesType, length);
-		get(w, TL_LEN);
-		get(w, TL_V);
-		w.write(Instruction.I32_ADD);
-		set(w, TL_LEN);
-		i32(w, TABLE_SIZE);
-		set(w, TL_PHASE);
-	}
+	private static final int S_HELD = 3;
 
-	private static void emitDistanceAndCopyTable(WasmWriter w, Deque<String> labels, int i32ArrType, int bytesType,
-			int length) {
-		get(w, TL_ARR);
-		i32(w, DBASE_LO_OFF);
-		get(w, TL_SYM);
-		w.write(Instruction.I32_ADD);
-		arrayGetU(w, bytesType);
-		get(w, TL_ARR);
-		i32(w, DBASE_HI_OFF);
-		get(w, TL_SYM);
-		w.write(Instruction.I32_ADD);
-		arrayGetU(w, bytesType);
-		i32(w, 8);
-		w.write(Instruction.I32_SHL);
-		w.write(Instruction.I32_OR);
-		set(w, TL_DIST);
-		get(w, TL_ARR);
-		i32(w, DEXTRA_OFF);
-		get(w, TL_SYM);
-		w.write(Instruction.I32_ADD);
-		arrayGetU(w, bytesType);
-		set(w, TL_EXTRA);
-		emitReadExtraTable(w, labels, bytesType, length);
-		get(w, TL_DIST);
-		get(w, TL_V);
-		w.write(Instruction.I32_ADD);
-		set(w, TL_DIST);
-		loop(w, labels, "match");
-		get(w, TL_DIST);
-		get(w, TL_LEN);
-		get(w, TL_DIST);
-		get(w, TL_LEN);
-		w.write(Instruction.I32_LT_U);
-		w.write(Instruction.SELECT);
-		set(w, TL_N);
-		get(w, TL_DST);
-		get(w, TL_DST);
-		get(w, TL_DIST);
-		w.write(Instruction.I32_SUB);
-		get(w, TL_N);
-		w.write(Instruction.MISC_PREFIX);
-		w.writeUnsignedLeb128(Instruction.MEMORY_COPY);
-		w.write(0x00);
-		w.write(0x00);
-		get(w, TL_DST);
-		get(w, TL_N);
-		w.write(Instruction.I32_ADD);
-		set(w, TL_DST);
-		get(w, TL_LEN);
-		get(w, TL_N);
-		w.write(Instruction.I32_SUB);
-		set(w, TL_LEN);
-		get(w, TL_DIST);
-		i32(w, 1);
-		w.write(Instruction.I32_SHL);
-		set(w, TL_DIST);
-		get(w, TL_LEN);
-		brIf(w, labels, "match");
-		end(w, labels);
-	}
+	private static final int S_ENTRY = 4;
 
-	private static void arrayGetU(WasmWriter w, int bytesType) {
-		w.write(Instruction.GC_PREFIX);
-		w.writeUnsignedLeb128(Instruction.ARRAY_GET_U);
-		w.writeUnsignedLeb128(bytesType);
-	}
+	private static final int S_BITS = 5;
 
-	private static void tblGet(WasmWriter w, int i32ArrType) {
-		w.write(Instruction.GC_PREFIX);
-		w.writeUnsignedLeb128(Instruction.ARRAY_GET);
-		w.writeUnsignedLeb128(i32ArrType);
-	}
+	private static final int S_LENGTH = 6;
 
-	private static void tblSet(WasmWriter w, int i32ArrType) {
-		w.write(Instruction.GC_PREFIX);
-		w.writeUnsignedLeb128(Instruction.ARRAY_SET);
-		w.writeUnsignedLeb128(i32ArrType);
-	}
+	private static final int S_DISTANCE = 7;
 
-	private static void block(WasmWriter w, Deque<String> labels, String name) {
-		w.write(Instruction.BLOCK, 0x40);
-		labels.push(name);
-	}
+	private static final int S_END = 8;
 
-	private static void loop(WasmWriter w, Deque<String> labels, String name) {
-		w.write(Instruction.LOOP, 0x40);
-		labels.push(name);
-	}
+	private static final int S_AT = 9;
 
-	private static void end(WasmWriter w, Deque<String> labels) {
-		w.write(Instruction.END);
-		labels.pop();
-	}
+	private static final int S_BEFORE = 10;
 
-	private static void br(WasmWriter w, Deque<String> labels, String name) {
-		w.write(Instruction.BR);
-		w.writeUnsignedLeb128(depth(labels, name));
-	}
+	/** The distances kept, the most recent first. */
+	private static final int S_KEPT = 11;
 
-	private static void brIf(WasmWriter w, Deque<String> labels, String name) {
-		w.write(Instruction.BR_IF);
-		w.writeUnsignedLeb128(depth(labels, name));
-	}
+	private static final int S_BUFFER = S_KEPT + REPEATS;
 
-	private static int depth(Deque<String> labels, String name) {
-		int d = 0;
-		for (String s : labels) {
-			if (name.equals(s)) {
-				return d;
+	/**
+	 * {@code (table, source, dst) -> source << 32 | dst}: one block read from
+	 * {@code source} and its bytes written from {@code dst} on; the place behind each.
+	 */
+	private static byte[] blockBody(int tableType, int build, int distances) {
+		Body b = new Body(tableType);
+		b.locals(new int[] { S_BUFFER - S_HELD, Type.I32.code(), 1, Type.I64.code() });
+		// the first code's lengths, three bits each
+		b.refill();
+		b.loop("pre");
+		b.get(S_TABLE).get(S_AT).i32(LENGTHS_AT).op(Instruction.I32_ADD).peek(7).tableSet();
+		b.take(3);
+		b.get(S_AT).i32(1).op(Instruction.I32_ADD).tee(S_AT).i32(PRE_SYMBOLS).op(Instruction.I32_LT_U).brIf("pre");
+		b.end();
+		b.get(S_TABLE).i32(LENGTHS_AT).i32(PRE_SYMBOLS).i32(PRE_SYMBOLS).i32(0).i32(PRE_AT).i32(PRE_BITS).call(build);
+		// the two codes' lengths
+		b.i32(0).set(S_AT);
+		b.loop("lengths");
+		b.refill();
+		b.get(S_TABLE).peek((1 << PRE_BITS) - 1).i32(PRE_AT).op(Instruction.I32_ADD).tableGet().tee(S_ENTRY);
+		b.i32(15).op(Instruction.I32_AND).set(S_BITS).takeBits();
+		b.get(S_ENTRY).i32(4).op(Instruction.I32_SHR_U).tee(S_ENTRY).i32(ZEROS_SHORT).op(Instruction.I32_LT_U);
+		b.ifVoid();
+		{
+			b.get(S_TABLE).get(S_AT).i32(LENGTHS_AT).op(Instruction.I32_ADD).get(S_ENTRY).tableSet();
+			b.get(S_ENTRY).set(S_BEFORE);
+			b.get(S_AT).i32(1).op(Instruction.I32_ADD).set(S_AT);
+		}
+		b.orElse();
+		{
+			// a run: the plain bits and the least count of 13, 14 and 15 are the nibbles
+			// of 0x273 and 0x3B3
+			b.get(S_ENTRY).i32(ZEROS_SHORT).op(Instruction.I32_SUB).i32(2).op(Instruction.I32_SHL).set(S_LENGTH);
+			b.i32(0x273).get(S_LENGTH).op(Instruction.I32_SHR_U).i32(15).op(Instruction.I32_AND).set(S_BITS);
+			b.i32(0x3B3).get(S_LENGTH).op(Instruction.I32_SHR_U).i32(15).op(Instruction.I32_AND);
+			b.peekBits().op(Instruction.I32_ADD).set(S_LENGTH);
+			b.takeBits();
+			b.get(S_BEFORE).i32(0).get(S_ENTRY).i32(AGAIN).op(Instruction.I32_EQ).op(Instruction.SELECT).set(S_BEFORE);
+			b.loop("run");
+			b.get(S_TABLE).get(S_AT).i32(LENGTHS_AT).op(Instruction.I32_ADD).get(S_BEFORE).tableSet();
+			b.get(S_AT).i32(1).op(Instruction.I32_ADD).set(S_AT);
+			b.get(S_LENGTH).i32(1).op(Instruction.I32_SUB).tee(S_LENGTH).brIf("run");
+			b.end();
+		}
+		b.end();
+		b.get(S_AT).i32(MAIN_SYMBOLS + distances).op(Instruction.I32_LT_U).brIf("lengths");
+		b.end();
+		b.get(S_TABLE)
+			.i32(LENGTHS_AT)
+			.i32(MAIN_SYMBOLS)
+			.i32(LITERALS)
+			.i32(LENGTH_SLOTS - 1)
+			.i32(MAIN_AT)
+			.i32(MAIN_BITS)
+			.call(build);
+		b.get(S_TABLE)
+			.i32(LENGTHS_AT + MAIN_SYMBOLS)
+			.i32(distances)
+			.i32(0)
+			.i32(-1)
+			.i32(DISTANCE_AT)
+			.i32(DISTANCE_BITS)
+			.call(build);
+		// the tokens
+		b.block("done").loop("token");
+		b.refill();
+		b.get(S_TABLE).peek((1 << MAIN_BITS) - 1).tableGet().tee(S_ENTRY);
+		b.i32(15).op(Instruction.I32_AND).set(S_BITS).takeBits();
+		b.get(S_ENTRY).i32(ENTRY_LITERALS).op(Instruction.I32_LT_U);
+		b.ifVoid();
+		b.get(S_DST).get(S_ENTRY).i32(4).op(Instruction.I32_SHR_U).op(Instruction.I32_STORE8).u(0).u(0);
+		b.get(S_DST).i32(1).op(Instruction.I32_ADD).set(S_DST);
+		b.br("token");
+		b.end();
+		// a match, or the end: the length two more than the slot's value
+		b.slotValue().i32(2).op(Instruction.I32_ADD).set(S_LENGTH);
+		b.block("copy");
+		for (int k = 1; k < REPEATS; k++) {
+			b.block("move" + k);
+		}
+		for (int k = REPEATS - 1; k >= 0; k--) {
+			b.block("kept" + k);
+		}
+		b.block("full");
+		b.get(S_ENTRY).i32(12).op(Instruction.I32_SHR_U).i32(1).op(Instruction.I32_SUB);
+		b.op(Instruction.BR_TABLE).u(2 + REPEATS - 1).u(b.depth("done")).u(b.depth("full"));
+		for (int k = 0; k < REPEATS; k++) {
+			b.u(b.depth("kept" + k));
+		}
+		b.end();
+		// its distance in full: a symbol of the distance code, one more than its value
+		b.get(S_TABLE).peek((1 << DISTANCE_BITS) - 1).i32(DISTANCE_AT).op(Instruction.I32_ADD).tableGet().tee(S_ENTRY);
+		b.i32(15).op(Instruction.I32_AND).set(S_BITS).takeBits();
+		b.slotValue().i32(1).op(Instruction.I32_ADD).set(S_DISTANCE);
+		b.br("move" + (REPEATS - 1));
+		b.end();
+		// a distance kept: the first stays where it is, a later one moves to the front
+		b.get(S_KEPT).set(S_DISTANCE);
+		b.br("copy");
+		for (int k = 1; k < REPEATS; k++) {
+			b.end();
+			b.get(S_KEPT + k).set(S_DISTANCE);
+			if (k < REPEATS - 1) {
+				b.br("move" + k);
 			}
-			d++;
 		}
-		throw new IllegalStateException("no label " + name + " in " + labels);
+		for (int k = REPEATS - 1; k >= 1; k--) {
+			b.end();
+			b.get(S_KEPT + k - 1).set(S_KEPT + k);
+		}
+		b.get(S_DISTANCE).set(S_KEPT);
+		b.end();
+		// the match: eight bytes at a time where it is that long and that far, the last
+		// eight once more to its end; else a byte at a time, as it may overlap itself
+		b.get(S_DST).get(S_LENGTH).op(Instruction.I32_ADD).set(S_END);
+		b.get(S_LENGTH)
+			.i32(8)
+			.op(Instruction.I32_GE_U)
+			.get(S_DISTANCE)
+			.i32(8)
+			.op(Instruction.I32_GE_U)
+			.op(Instruction.I32_AND);
+		b.ifVoid();
+		{
+			b.get(S_END).i32(8).op(Instruction.I32_SUB).set(S_LENGTH);
+			b.block("copied").loop("eight");
+			b.get(S_DST).get(S_LENGTH).op(Instruction.I32_GE_U).brIf("copied");
+			b.get(S_DST).get(S_DST).get(S_DISTANCE).op(Instruction.I32_SUB).op(Instruction.I64_LOAD).u(0).u(0);
+			b.op(Instruction.I64_STORE).u(0).u(0);
+			b.get(S_DST).i32(8).op(Instruction.I32_ADD).set(S_DST);
+			b.br("eight");
+			b.end().end();
+			b.get(S_LENGTH).get(S_LENGTH).get(S_DISTANCE).op(Instruction.I32_SUB).op(Instruction.I64_LOAD).u(0).u(0);
+			b.op(Instruction.I64_STORE).u(0).u(0);
+			b.get(S_END).set(S_DST);
+		}
+		b.orElse();
+		{
+			b.loop("byte");
+			b.get(S_DST).get(S_DST).get(S_DISTANCE).op(Instruction.I32_SUB).op(Instruction.I32_LOAD8_U).u(0).u(0);
+			b.op(Instruction.I32_STORE8).u(0).u(0);
+			b.get(S_DST).i32(1).op(Instruction.I32_ADD).tee(S_DST).get(S_END).op(Instruction.I32_LT_U).brIf("byte");
+			b.end();
+		}
+		b.end();
+		b.br("token");
+		b.end().end();
+		// the next block starts at the byte behind the bits read
+		b.get(S_SOURCE).get(S_HELD).i32(3).op(Instruction.I32_SHR_U).op(Instruction.I32_SUB);
+		b.op(Instruction.I64_EXTEND_U_I32).i64(32).op(Instruction.I64_SHL);
+		b.get(S_DST).op(Instruction.I64_EXTEND_U_I32).op(Instruction.I64_OR);
+		return b.finish();
 	}
 
-	private static void add(WasmWriter w, int local, int delta) {
-		get(w, local);
-		i32(w, delta);
-		w.write(Instruction.I32_ADD);
-		set(w, local);
+	// the building function's parameters and locals
+	private static final int B_TABLE = 0;
+
+	private static final int B_LENGTHS = 1;
+
+	private static final int B_COUNT = 2;
+
+	private static final int B_LITERALS = 3;
+
+	private static final int B_MASK = 4;
+
+	private static final int B_AT = 5;
+
+	private static final int B_BITS = 6;
+
+	private static final int B_SYMBOL = 7;
+
+	private static final int B_LENGTH = 8;
+
+	private static final int B_CODE = 9;
+
+	private static final int B_NEXT = 10;
+
+	private static final int B_I = 11;
+
+	private static final int B_ENTRY = 12;
+
+	private static final int B_SLOT = 13;
+
+	/**
+	 * {@code (table, lengths, count, literals, mask, at, bits)}: the table of
+	 * {@code bits} bits at {@code at} of the canonical code whose {@code count} lengths
+	 * stand at {@code lengths}. A symbol under {@code literals} is its own entry; a later
+	 * one is a slot, the symbols behind the literals masked by {@code mask}, of the kind
+	 * their count of {@link #LENGTH_SLOTS} tells.
+	 */
+	private static byte[] buildBody(int tableType) {
+		Body b = new Body(tableType);
+		b.locals(new int[] { B_SLOT - B_BITS, Type.I32.code() });
+		// how many symbols have each length; none counts for the length 0
+		b.get(B_TABLE).i32(COUNT_AT).i32(0).i32(16).gc(Instruction.ARRAY_FILL).u(tableType);
+		b.loop("count");
+		b.get(B_TABLE).get(B_TABLE).get(B_LENGTHS).get(B_SYMBOL).op(Instruction.I32_ADD).tableGet();
+		b.i32(COUNT_AT).op(Instruction.I32_ADD).tee(B_I);
+		b.get(B_TABLE).get(B_I).tableGet().i32(1).op(Instruction.I32_ADD).tableSet();
+		b.get(B_SYMBOL)
+			.i32(1)
+			.op(Instruction.I32_ADD)
+			.tee(B_SYMBOL)
+			.get(B_COUNT)
+			.op(Instruction.I32_LT_U)
+			.brIf("count");
+		b.end();
+		b.get(B_TABLE).i32(COUNT_AT).i32(0).tableSet();
+		// the first code of each length, its first bit the lowest
+		b.i32(1).set(B_LENGTH);
+		b.loop("first");
+		b.get(B_CODE).get(B_TABLE).get(B_LENGTH).i32(COUNT_AT - 1).op(Instruction.I32_ADD).tableGet();
+		b.op(Instruction.I32_ADD).i32(1).op(Instruction.I32_SHL).set(B_CODE);
+		b.i32(0).set(B_NEXT).i32(0).set(B_I);
+		b.loop("turn");
+		b.get(B_NEXT).i32(1).op(Instruction.I32_SHL);
+		b.get(B_CODE)
+			.get(B_I)
+			.op(Instruction.I32_SHR_U)
+			.i32(1)
+			.op(Instruction.I32_AND)
+			.op(Instruction.I32_OR)
+			.set(B_NEXT);
+		b.get(B_I).i32(1).op(Instruction.I32_ADD).tee(B_I).get(B_LENGTH).op(Instruction.I32_LT_U).brIf("turn");
+		b.end();
+		b.get(B_TABLE).get(B_LENGTH).i32(NEXT_AT).op(Instruction.I32_ADD).get(B_NEXT).tableSet();
+		b.get(B_LENGTH).i32(1).op(Instruction.I32_ADD).tee(B_LENGTH).get(B_BITS).op(Instruction.I32_LE_U).brIf("first");
+		b.end();
+		// each symbol's entry at every index its code ends
+		b.i32(0).set(B_SYMBOL);
+		b.loop("symbol");
+		b.get(B_TABLE).get(B_LENGTHS).get(B_SYMBOL).op(Instruction.I32_ADD).tableGet().tee(B_LENGTH);
+		b.ifVoid();
+		{
+			b.get(B_TABLE).get(B_LENGTH).i32(NEXT_AT).op(Instruction.I32_ADD).tableGet().set(B_NEXT);
+			b.get(B_SYMBOL).get(B_LITERALS).op(Instruction.I32_LT_U);
+			b.ifI32();
+			b.get(B_SYMBOL).i32(4).op(Instruction.I32_SHL);
+			b.orElse();
+			{
+				b.get(B_SYMBOL).get(B_LITERALS).op(Instruction.I32_SUB).tee(B_ENTRY);
+				b.get(B_MASK).op(Instruction.I32_AND).tee(B_SLOT).i32(8).op(Instruction.I32_LT_U);
+				b.ifI32();
+				b.get(B_SLOT).i32(9).op(Instruction.I32_SHL);
+				b.orElse();
+				b.get(B_SLOT)
+					.i32(2)
+					.op(Instruction.I32_SHR_U)
+					.i32(1)
+					.op(Instruction.I32_SUB)
+					.i32(4)
+					.op(Instruction.I32_SHL);
+				b.get(B_SLOT)
+					.i32(3)
+					.op(Instruction.I32_AND)
+					.i32(4)
+					.op(Instruction.I32_OR)
+					.i32(9)
+					.op(Instruction.I32_SHL)
+					.op(Instruction.I32_OR);
+				b.end();
+				b.get(B_ENTRY)
+					.i32(5)
+					.op(Instruction.I32_SHR_U)
+					.i32(2)
+					.op(Instruction.I32_ADD)
+					.i32(12)
+					.op(Instruction.I32_SHL)
+					.op(Instruction.I32_OR);
+			}
+			b.end();
+			b.get(B_LENGTH).op(Instruction.I32_OR).set(B_ENTRY);
+			b.get(B_NEXT).set(B_I);
+			b.loop("fill");
+			b.get(B_TABLE).get(B_I).get(B_AT).op(Instruction.I32_ADD).get(B_ENTRY).tableSet();
+			b.get(B_I).i32(1).get(B_LENGTH).op(Instruction.I32_SHL).op(Instruction.I32_ADD).tee(B_I);
+			b.i32(1).get(B_BITS).op(Instruction.I32_SHL).op(Instruction.I32_LT_U).brIf("fill");
+			b.end();
+			// the code after: a one added at the first bit, the carry running down
+			b.i32(1).get(B_LENGTH).i32(1).op(Instruction.I32_SUB).op(Instruction.I32_SHL).set(B_I);
+			b.block("added").loop("carry");
+			b.get(B_NEXT).get(B_I).op(Instruction.I32_AND).op(Instruction.I32_EQZ).brIf("added");
+			b.get(B_NEXT).get(B_I).op(Instruction.I32_XOR).set(B_NEXT);
+			b.get(B_I).i32(1).op(Instruction.I32_SHR_U).set(B_I);
+			b.br("carry");
+			b.end().end();
+			b.get(B_TABLE)
+				.get(B_LENGTH)
+				.i32(NEXT_AT)
+				.op(Instruction.I32_ADD)
+				.get(B_NEXT)
+				.get(B_I)
+				.op(Instruction.I32_OR)
+				.tableSet();
+		}
+		b.end();
+		b.get(B_SYMBOL)
+			.i32(1)
+			.op(Instruction.I32_ADD)
+			.tee(B_SYMBOL)
+			.get(B_COUNT)
+			.op(Instruction.I32_LT_U)
+			.brIf("symbol");
+		b.end();
+		return b.finish();
 	}
 
-	private static void get(WasmWriter w, int local) {
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(local);
-	}
+	/** A function body being written: its instructions, and the labels open. */
+	private static final class Body {
 
-	private static void set(WasmWriter w, int local) {
-		w.write(Instruction.SET_LOCAL);
-		w.writeUnsignedLeb128(local);
-	}
+		private final ByteArrayOutputStream bytes = new UnsynchronizedByteArrayOutputStream();
 
-	private static void i32(WasmWriter w, int value) {
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(value);
+		private final WasmWriter w = new WasmWriter(this.bytes);
+
+		private final Deque<String> labels = new ArrayDeque<>();
+
+		private final int tableType;
+
+		Body(int tableType) {
+			this.tableType = tableType;
+		}
+
+		/**
+		 * The locals: {count, value type} pairs, then a nullable reference local for each
+		 * type.
+		 */
+		void locals(int[] runs, int... references) {
+			this.w.writeUnsignedLeb128(runs.length / 2 + references.length);
+			for (int i = 0; i < runs.length; i += 2) {
+				this.w.writeUnsignedLeb128(runs[i]);
+				this.w.write(runs[i + 1]);
+			}
+			for (int reference : references) {
+				this.w.writeUnsignedLeb128(1);
+				this.w.write(0x63);
+				this.w.writeSignedLeb128(reference);
+			}
+		}
+
+		Body op(int instruction) {
+			this.w.write(instruction);
+			return this;
+		}
+
+		Body u(int immediate) {
+			this.w.writeUnsignedLeb128(immediate);
+			return this;
+		}
+
+		Body gc(int instruction) {
+			this.w.write(Instruction.GC_PREFIX);
+			this.w.writeUnsignedLeb128(instruction);
+			return this;
+		}
+
+		Body i32(int value) {
+			this.w.write(Instruction.I32_CONST);
+			this.w.writeSignedLeb128(value);
+			return this;
+		}
+
+		Body i64(long value) {
+			this.w.write(Instruction.I64_CONST);
+			this.w.writeSignedLeb128(value);
+			return this;
+		}
+
+		Body get(int local) {
+			return op(Instruction.GET_LOCAL).u(local);
+		}
+
+		Body set(int local) {
+			return op(Instruction.SET_LOCAL).u(local);
+		}
+
+		Body tee(int local) {
+			return op(Instruction.TEE_LOCAL).u(local);
+		}
+
+		Body call(int function) {
+			return op(Instruction.CALL).u(function);
+		}
+
+		/** The table's element at the index below, the table under it. */
+		Body tableGet() {
+			return gc(Instruction.ARRAY_GET).u(this.tableType);
+		}
+
+		Body tableSet() {
+			return gc(Instruction.ARRAY_SET).u(this.tableType);
+		}
+
+		Body block(String label) {
+			this.labels.push(label);
+			return op(Instruction.BLOCK).op(0x40);
+		}
+
+		Body loop(String label) {
+			this.labels.push(label);
+			return op(Instruction.LOOP).op(0x40);
+		}
+
+		Body ifVoid() {
+			this.labels.push("if");
+			return op(Instruction.IF).op(0x40);
+		}
+
+		Body ifI32() {
+			this.labels.push("if");
+			return op(Instruction.IF).op(0x7F);
+		}
+
+		Body orElse() {
+			return op(Instruction.ELSE);
+		}
+
+		Body end() {
+			this.labels.pop();
+			return op(Instruction.END);
+		}
+
+		Body br(String label) {
+			return op(Instruction.BR).u(depth(label));
+		}
+
+		Body brIf(String label) {
+			return op(Instruction.BR_IF).u(depth(label));
+		}
+
+		int depth(String label) {
+			int depth = 0;
+			for (String open : this.labels) {
+				if (open.equals(label)) {
+					return depth;
+				}
+				depth++;
+			}
+			throw new IllegalStateException("no label " + label + " in " + this.labels);
+		}
+
+		/**
+		 * Eight bytes read behind the bits held, as many of them kept as make 56 to 63
+		 * bits: the source moves behind those, and the rest is read again.
+		 */
+		Body refill() {
+			get(S_BUFFER).get(S_SOURCE).op(Instruction.I64_LOAD).u(0).u(0);
+			get(S_HELD).op(Instruction.I64_EXTEND_U_I32).op(Instruction.I64_SHL).op(Instruction.I64_OR).set(S_BUFFER);
+			get(S_SOURCE).i32(63).get(S_HELD).op(Instruction.I32_SUB).i32(3).op(Instruction.I32_SHR_U);
+			op(Instruction.I32_ADD).set(S_SOURCE);
+			return get(S_HELD).i32(56).op(Instruction.I32_OR).set(S_HELD);
+		}
+
+		/** The next bits under {@code mask}, left on the stack. */
+		Body peek(int mask) {
+			return get(S_BUFFER).op(Instruction.I32_WRAP_I64).i32(mask).op(Instruction.I32_AND);
+		}
+
+		/** The next {@code S_BITS} bits, left on the stack. */
+		Body peekBits() {
+			get(S_BUFFER).op(Instruction.I32_WRAP_I64);
+			return i32(1).get(S_BITS).op(Instruction.I32_SHL).i32(1).op(Instruction.I32_SUB).op(Instruction.I32_AND);
+		}
+
+		/** {@code bits} bits taken off the bits held. */
+		Body take(int bits) {
+			get(S_BUFFER).i64(bits).op(Instruction.I64_SHR_U).set(S_BUFFER);
+			return get(S_HELD).i32(bits).op(Instruction.I32_SUB).set(S_HELD);
+		}
+
+		/** {@code S_BITS} bits taken off the bits held. */
+		Body takeBits() {
+			get(S_BUFFER).get(S_BITS).op(Instruction.I64_EXTEND_U_I32).op(Instruction.I64_SHR_U).set(S_BUFFER);
+			return get(S_HELD).get(S_BITS).op(Instruction.I32_SUB).set(S_HELD);
+		}
+
+		/**
+		 * The value of the slot whose entry {@code S_ENTRY} holds, its plain bits read:
+		 * left on the stack.
+		 */
+		Body slotValue() {
+			get(S_ENTRY).i32(4).op(Instruction.I32_SHR_U).i32(31).op(Instruction.I32_AND).set(S_BITS);
+			get(S_ENTRY).i32(9).op(Instruction.I32_SHR_U).i32(7).op(Instruction.I32_AND);
+			get(S_BITS).op(Instruction.I32_SHL);
+			peekBits().op(Instruction.I32_ADD);
+			return takeBits();
+		}
+
+		byte[] finish() {
+			if (!this.labels.isEmpty()) {
+				throw new IllegalStateException("open labels " + this.labels);
+			}
+			this.w.write(Instruction.END);
+			return this.bytes.toByteArray();
+		}
+
 	}
 
 }
