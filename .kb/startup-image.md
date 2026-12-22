@@ -216,7 +216,12 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     a compile of 290); `rest-controller`'s and `hello-mvcfn`'s within noise (2.4-4.4 s).
   - Tests: `StartupImageTest`, the clock's test (`seeded`, `calendar`; `Compared`, `Midnight`,
     `Ahead` declined; `Minutes` divides as a double); `FetchSpecE2eTest#javaHttpServer`
-    `started-at` on the `closed` and `component-closed` legs.
+    `started-at` on the `closed` and `component-closed` legs, compiled at a clock of 2026-01-01
+    (`buildClock`: those compiles' `SOURCE_DATE_EPOCH`). **Trap of such a case**: a module's own
+    values agree with each other whether all are the build's (`all` keeps a clock-dependent
+    image whole) or all the instance's, so what tells them apart is the build's clock being
+    far from the run's: a module that holds the build's values (the image kept whole at `all`
+    without these rules) answers "started within ten minutes: false" there.
 - **Entropy ends the run for good** (every instance would draw one sequence): `random`,
   `make-random-state`, `%random-byte` are not listed. **An unseeded `java.util.Random` ends it
   too** though it reads only the clock (`java/util/Random.java` seeds from it): the run wraps
@@ -746,11 +751,12 @@ Rejected: writing at `all` what can be written beside what cannot (each object w
 value derived across two objects (a key in one, its text in another) would leave a pair no
 run makes; the soundness rule says no.
 
-**A Jackson mapper made at start-up keeps its image at `auto`** (2026-12-22, raw / gzip -9;
-Workers by the CLI, `--no-wasi --host-output --optimize=closed`, `SOURCE_DATE_EPOCH`
-1767225600; "left" = the module its start-up is left to, what `auto` gave before; `all`
-before = the image with the build's seed and calendar): its two clock values are the seed and
-the calendar above.
+### A Jackson mapper made at start-up (measured 2026-12-22; it keeps its image at `auto`)
+
+Its two clock values are the seed and the calendar above. Raw / gzip -9; Workers by the CLI,
+`--no-wasi --host-output --optimize=closed`, `SOURCE_DATE_EPOCH` 1767225600; "left" = the
+module its start-up is left to, what `auto` gave before; `all` before = the image with the
+build's seed and calendar.
 
 | program | left (`auto` before) | `all` before | `auto` now |
 | --- | --- | --- | --- |
@@ -2814,9 +2820,10 @@ placed and counted where released), `SourceProvenanceTest#theInnermostFrameToNot
 (a rewrite's position its own, a failure placed where adopted),
 `LispMacroExpanderTest#fletDropsAnUnreferencedLocal` (its names those of the forking thread).
 `FetchSpecE2eTest#javaHttpServer`'s
-`closed` leg serves every program of the corpus from its image under node -- `started-at`
-answers there, and under `wasmtime serve` (`component-closed`), that its seed and its calendar
-are those of the time the instance started at --, and under
+`closed` leg serves every program of the corpus from its image under node -- `started-at`,
+compiled at a clock of years ago, answers there, and under `wasmtime serve`
+(`component-closed`), that its seed and its calendar are those of the time the instance
+started at, minutes ago at most --, and under
 `-Drontolisp.fetch-spec.profiles=spring` Spring's six (`hello-mvcfn-spring`, `mvcfn-spring`,
 `rest-controller`, `rest-controller-webmvc`, whose start-up is left to the module,
 `spring-proxies` and `spring-boot-webmvc`).

@@ -463,6 +463,10 @@ dropped is the culprit.
 `FetchSpecE2eTest#javaHttpServer` runs every program of `java-http-server-spec.yaml` on six
 legs; `-Drontolisp.fetch-spec.only=<name>` runs one, names with a comma between them several
 (`peers`: 12 s against the whole factory's minutes). No other factory of the class reads it.
+**`buildClock`** (seconds since the epoch) is the `SOURCE_DATE_EPOCH` of a `startupImage`
+program's closed legs' compiles: a module that still holds what its start-up read of the
+clock answers with a time of then, one that made it again where it started with a time of
+now (`started-at`; [startup-image.md](startup-image.md), "The run").
 A program's directories are named by the program: four mains of the corpus are
 `com/example/Application.java`, and with one directory a file name an example's other files
 were compiled with the next one's (`spring-boot-webmvc` after `mvcfn-spring`, 2026-12-15).
