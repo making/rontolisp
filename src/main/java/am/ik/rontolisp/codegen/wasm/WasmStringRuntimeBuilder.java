@@ -2348,12 +2348,15 @@ final class WasmStringRuntimeBuilder {
 	 * {@code i}-th character. Delegates the walk to {@code _str_char_byte_offset}, then
 	 * decodes the 1-4 byte UTF-8 sequence starting at the returned byte position. Every
 	 * {@code (char s i)} / {@code (schar s i)} lowering reads through this; the caller
-	 * boxes the returned i32 as a {@code TYPE_CHAR} struct. A request past the end
-	 * returns 0 (matches the reader's out-of-bounds ASCII byte fetch it replaces).
+	 * boxes the returned i32 as a {@code TYPE_CHAR} struct. A negative or past-the-end
+	 * index returns -1 in EH mode for the caller to report, and traps outside it (no
+	 * silent garbage). {@code _str_char_byte_offset} keeps its len - 1 answer for
+	 * {@code subseq}'s end-of-range bound.
+	 * @param ehMode whether the module is in EH mode
 	 * @return the function body (signature {@code ((ref null eq), i32) -> i32},
 	 * TYPE_STR_TO_MEM)
 	 */
-	static byte[] buildStrCharAtBody() {
+	static byte[] buildStrCharAtBody(boolean ehMode) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: str = 0, i = 1. locals: arr = 2 ($str_bytes);
@@ -2364,6 +2367,19 @@ final class WasmStringRuntimeBuilder {
 		w.write(6);
 		w.write(Type.I32);
 		int str = 0, iParam = 1, arr = 2, len = 3, pos = 4, b0 = 5, b1 = 6, b2 = 7, b3 = 8;
+		// A negative index is out of range (the walk would clamp it to 0).
+		get(w, iParam);
+		i32(w, 0);
+		w.write(Instruction.I32_LT_S);
+		w.write(Instruction.IF, 0x40);
+		if (ehMode) {
+			i32(w, -1);
+			w.write(Instruction.RETURN);
+		}
+		else {
+			w.write(Instruction.UNREACHABLE);
+		}
+		w.write(Instruction.END);
 		// pos = _str_char_byte_offset(str, i)
 		get(w, str);
 		get(w, iParam);
@@ -2374,15 +2390,20 @@ final class WasmStringRuntimeBuilder {
 		get(w, arr);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 		set(w, len);
-		// If pos >= len - 1, return 0 (out of bounds).
+		// If pos >= len - 1, the index is at or past the character count.
 		get(w, pos);
 		get(w, len);
 		i32(w, 1);
 		w.write(Instruction.I32_SUB);
 		w.write(Instruction.I32_GE_S);
 		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		w.write(Instruction.RETURN);
+		if (ehMode) {
+			i32(w, -1);
+			w.write(Instruction.RETURN);
+		}
+		else {
+			w.write(Instruction.UNREACHABLE);
+		}
 		w.write(Instruction.END);
 		// b0 = arr[pos]
 		arrGetLocal(w, arr, pos);
@@ -3101,35 +3122,84 @@ final class WasmStringRuntimeBuilder {
 		get(w, baseLocal);
 		get(w, k);
 		w.write(Instruction.I32_ADD);
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_STR_CHAR_REF);
 	}
 
 	/**
 	 * Builds {@code _str_char_ref} (FUNC_STR_CHAR_REF): the code point of character
-	 * {@code i} of a string in EITHER representation. A mutable character vector (the
-	 * shape {@code _charvec_p} recognizes, string views included) reads its ELEMENT
-	 * through {@code _arr_get}'s displacement walk -- an O(1) read that never renders the
-	 * vector into a fresh string, which is what made a left-to-right scan of a
-	 * {@code make-string} buffer O(n^2) ({@code .kb/string-index-cost.md}); anything else
-	 * decodes through {@code _str_char_at}. Every {@code (char s i)} /
-	 * {@code (schar s i)} site calls this instead of the old {@code _charvec_to_str} +
-	 * {@code _str_char_at} pair. In EH mode anything else that is no string is the
-	 * {@code STRING} type-error of the operator the call site put in the register
-	 * ({@code CHAR}/{@code SCHAR}); outside it the body is unchanged.
+	 * {@code i} of a string in EITHER representation, with the subscript boxed and
+	 * range-checked against the CAPACITY (a mutable character vector, string views
+	 * included: the fill pointer only limits the sequence view) or the character count
+	 * (an immutable string). A mutable character vector reads its ELEMENT through
+	 * {@code _arr_get}'s displacement walk -- an O(1) read that never renders the vector
+	 * into a fresh string ({@code .kb/string-index-cost.md}); anything else decodes
+	 * through {@code _str_char_at}. An out-of-range subscript is the operator's
+	 * {@code type-error} naming {@code (INTEGER 0 (capacity))} in EH mode
+	 * ({@code _type_err}'s index arm under the operator register the caller set, the
+	 * caller's {@code emitCall} does), a trap outside it. In EH mode anything else that
+	 * is no string is the {@code STRING} type-error of the operator the call site put in
+	 * the register ({@code CHAR}/{@code SCHAR}); outside it the cast traps as before.
 	 * @param ehMode whether the module is in EH mode
-	 * @return the function body (signature {@code ((ref null eq), i32) -> i32},
-	 * TYPE_STR_TO_MEM)
+	 * @return the function body (signature {@code ((ref null eq), (ref null eq)) -> i32},
+	 * TYPE_RAT_CMP)
 	 */
 	static byte[] buildStrCharRefBody(boolean ehMode) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// params: v = 0, i = 1. No locals.
-		w.write(0);
+		// params: v = 0 (eqref), i = 1 (boxed eqref). locals: idx = 2, bound = 3 (i32).
+		w.write(1);
+		w.write(2);
+		w.write(Type.I32);
+		int idx = 2, bound = 3;
+		if (ehMode) {
+			i32(w, -1);
+			set(w, bound);
+		}
+		w.write(Instruction.BLOCK, 0x40); // $err: an out-of-range subscript lands here
+		// A mutable character vector (the shape _charvec_p recognizes, string views
+		// included): bound = its capacity (dims buckets' one dimension), the subscript
+		// checked, then its element read.
 		get(w, 0);
 		WasmEmitHelper.emitCharvecPCall(w);
 		w.write(Instruction.IF, 0x40);
-		// element read: _arr_get((cast TYPE_CELL v).field0, i) is the boxed CHARACTER;
+		get(w, 0);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		i32(w, 0);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+		WasmEmitHelper.castI31GetS(w);
+		set(w, bound);
+		get(w, 1);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(Type.I31.code());
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.BR, 2);
+		w.write(Instruction.END);
+		get(w, 1);
+		WasmEmitHelper.castI31GetS(w);
+		set(w, idx);
+		get(w, idx);
+		get(w, bound);
+		w.write(Instruction.I32_LT_U);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.BR, 2);
+		w.write(Instruction.END);
+		// element read: _arr_get((cast TYPE_CELL v).field0, idx) is the boxed CHARACTER;
 		// unbox its code point.
 		get(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -3137,7 +3207,7 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
 		w.writeUnsignedLeb128(0);
-		get(w, 1);
+		get(w, idx);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_ARR_GET);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
@@ -3146,7 +3216,7 @@ final class WasmStringRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CHAR);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.RETURN);
-		w.write(Instruction.END); // if
+		w.write(Instruction.END); // if charvec
 		if (ehMode) {
 			WasmStringpCompiler.emitStringpI32(w, 0);
 			w.write(Instruction.I32_EQZ);
@@ -3155,9 +3225,52 @@ final class WasmStringRuntimeBuilder {
 			WasmOperandTypes.emitLanding(w, am.ik.rontolisp.compiler.OperandTypes.Kind.STRING);
 			w.write(Instruction.END); // if
 		}
-		get(w, 0);
+		// immutable string: an index that is no fixnum is out of range, then
+		// _str_char_at's -1 (or its trap outside EH mode) reports one past the count.
 		get(w, 1);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(Type.I31.code());
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.BR, 1);
+		w.write(Instruction.END);
+		get(w, 1);
+		WasmEmitHelper.castI31GetS(w);
+		set(w, idx);
+		get(w, 0);
+		get(w, idx);
 		WasmEmitHelper.emitStrCharAtCall(w);
+		set(w, idx);
+		if (ehMode) {
+			get(w, idx);
+			i32(w, 0);
+			w.write(Instruction.I32_LT_S);
+			w.write(Instruction.IF, 0x40);
+			w.write(Instruction.BR, 1);
+			w.write(Instruction.END);
+		}
+		get(w, idx);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END); // block $err
+		if (ehMode) {
+			// bound may still be -1 (the string branch): its character count.
+			get(w, bound);
+			i32(w, 0);
+			w.write(Instruction.I32_LT_S);
+			w.write(Instruction.IF, 0x40);
+			get(w, 0);
+			WasmEmitHelper.emitStrCharCountCall(w);
+			set(w, bound);
+			w.write(Instruction.END);
+			get(w, 1);
+			i32(w, -1);
+			get(w, bound);
+			w.write(Instruction.I32_SUB);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_TYPE_ERR);
+			w.write(Instruction.DROP);
+		}
+		w.write(Instruction.UNREACHABLE);
 		w.write(Instruction.END); // function
 		return body.toByteArray();
 	}

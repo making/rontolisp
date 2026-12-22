@@ -100,20 +100,24 @@ final class JvmStringIndexRuntimeBuilder {
 	static final String INDEX_DESC = "(Ljava/lang/String;)[I";
 
 	/**
-	 * {@code _charRef(Object, int) -> int}: the code point of character {@code i} of a
-	 * string in EITHER representation. A mutable character vector (the length-4-header
-	 * array, or the length-7 string view) reads its ELEMENT through {@code _rmGet} --
-	 * never rendering the vector into a string, which made
+	 * {@code _charRef(Object, Object) -> int}: the code point of character {@code i} of a
+	 * string in EITHER representation, the subscript boxed so an out-of-range one is
+	 * {@code _oob}'s report with its datum (a bignum included). A mutable character
+	 * vector (the length-4-header array, or the length-7 string view) reads its ELEMENT
+	 * through {@code _rmGet} -- never rendering the vector into a string, which made
 	 * {@code (dotimes (j (length s)) (char s j))} O(n^2) on a {@code make-string} buffer;
-	 * anything else takes the immutable path, {@code _cpoff} + {@code codePointAt}. Every
-	 * {@code (char s i)} / {@code (schar s i)} site calls this (and {@code (elt s i)}
-	 * reaches it through its {@code stringp} arm), so the site is ONE invokestatic
-	 * instead of the old {@code _strv} + cast + {@code _cpoff} + {@code codePointAt}
-	 * sequence.
+	 * anything else takes the immutable path, {@code _cpoff} + {@code codePointAt}. The
+	 * bound is the CAPACITY for a character vector (the fill pointer only limits the
+	 * sequence view) and the character count for an immutable string
+	 * ({@code .kb/error-handling.md}, "An out-of-range subscript is a type-error naming
+	 * its bound"). Every {@code (char s i)} / {@code (schar s i)} site calls this (and
+	 * {@code (elt s i)} reaches it through its {@code stringp} arm), so the site is ONE
+	 * invokestatic instead of the old {@code _strv} + cast + {@code _cpoff} +
+	 * {@code codePointAt} sequence; the string store's check reaches it too.
 	 */
 	static final String CHARREF_METHOD = "_charRef";
 
-	static final String CHARREF_DESC = "(Ljava/lang/Object;I)I";
+	static final String CHARREF_DESC = "(Ljava/lang/Object;Ljava/lang/Object;)I";
 
 	/**
 	 * {@code _strOrder(Object, Object) -> Object}: the {@code %string-order} primitive.
@@ -296,12 +300,20 @@ final class JvmStringIndexRuntimeBuilder {
 	// array runtime exists -- a character vector can only come from make-array, which
 	// raises the same gate), else _cpoff + codePointAt on the immutable string. A
 	// non-string, non-character-vector argument throws the unnamed STRING report, which
-	// the site's operator wrapper names (JvmCharCompiler).
+	// the site's operator wrapper names (JvmCharCompiler). The subscript is checked
+	// against the capacity through _ckBound before any offset math, so an out-of-range
+	// one is _oob's report for the site's wrapper to name.
 	private static StringIndexMethod buildCharRef(ConstantPool cp, ClassEntry selfClass, ClassEntry stringClass,
 			boolean usesArrays) {
-		// Slots: 0 = o, 1 = i, 2 = header scratch, 3 = s.
+		// Slots: 0 = o, 1 = i, 2 = header scratch, 3 = s, 4 = capacity/count,
+		// 5 = checked subscript.
 		MethodRefEntry strCpOffset = cp.methodRef(selfClass, OFFSET_METHOD, OFFSET_DESC);
 		MethodRefEntry strCodePointAt = cp.methodRef(stringClass, "codePointAt", "(I)I");
+		MethodRefEntry strCount = cp.methodRef(selfClass, COUNT_METHOD, COUNT_DESC);
+		MethodRefEntry ckBound = cp.methodRef(selfClass, JvmOperandTypeRuntime.CK_BOUND,
+				JvmOperandTypeRuntime.CK_BOUND_DESC);
+		ClassEntry longClass = cp.classEntry("java/lang/Long");
+		MethodRefEntry longIntValue = cp.methodRef(longClass, "intValue", "()I");
 		MethodCode a = new MethodCode();
 		if (usesArrays) {
 			ClassEntry arrayListClass = cp.classEntry("java/util/ArrayList");
@@ -341,9 +353,24 @@ final class JvmStringIndexRuntimeBuilder {
 			a.loadConstant(7);
 			a.if_icmpne(str);
 			a.labelBinding(vec);
+			// capacity = ((Long) ((Object[]) header[0])[0]).intValue()
+			a.aload(2);
+			a.checkcast(objectArrayClass);
+			a.loadConstant(0);
+			a.aaload();
+			a.checkcast(objectArrayClass);
+			a.loadConstant(0);
+			a.aaload();
+			a.checkcast(longClass);
+			a.invokevirtual(longIntValue);
+			a.istore(4);
+			a.aload(1);
+			a.iload(4);
+			a.invokestatic(ckBound);
+			a.istore(5);
 			a.aload(0);
 			a.loadConstant(1);
-			a.iload(1);
+			a.iload(5);
 			a.iadd();
 			a.invokestatic(rmGet);
 			a.checkcast(intArrayClass);
@@ -365,9 +392,17 @@ final class JvmStringIndexRuntimeBuilder {
 		a.ldc(cp.stringEntry("\""));
 		a.invokevirtual(cp.methodRef(stringClass, "startsWith", "(Ljava/lang/String;)Z"));
 		a.ifeq(notString);
+		// count = _scount(s); idx = _ckBound(i, count); _cpoff(s, idx); codePointAt.
+		a.aload(3);
+		a.invokestatic(strCount);
+		a.istore(4);
+		a.aload(1);
+		a.iload(4);
+		a.invokestatic(ckBound);
+		a.istore(5);
 		a.aload(3);
 		a.aload(3);
-		a.iload(1);
+		a.iload(5);
 		a.invokestatic(strCpOffset);
 		a.invokevirtual(strCodePointAt);
 		a.ireturn();

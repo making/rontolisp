@@ -41,9 +41,10 @@ final class WasmCharCompiler {
 		WasmExprCompiler.compileExpr(args.get(2), ctx);
 		// In EH mode an index that is no integer is CHAR's / SCHAR's type-error, and so
 		// is a string that is no string: _str_char_ref lands under the register's
-		// operator.
+		// operator. The subscript stays BOXED into _str_char_ref, whose bound check
+		// reports an out-of-range one (a wide integer included) as the operator's
+		// type-error naming (INTEGER 0 (capacity)).
 		WasmEmitHelper.emitIndexCheck(ctx);
-		WasmEmitHelper.castI31GetS(ctx);
 		WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_STR_CHAR_REF);
 		if (codeOnly) {
 			ctx.charCodeLeft = cons;
@@ -263,6 +264,30 @@ final class WasmCharCompiler {
 		WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
 		WasmOperandTypes.withOperator(ctx, LispMacroExpander.checkOperator(cons),
 				() -> WasmEmitHelper.emitIndexCheck(ctx));
+	}
+
+	/**
+	 * Compiles {@code (%check-string-slot s i 'op)}: {@code s}, {@code i} evaluated left
+	 * to right; the subscript checked against the string's capacity through
+	 * {@code _str_char_ref} under {@code op} ({@code _str_char_ref} answers the code
+	 * point, dropped here, and signals {@code op}'s type-error naming
+	 * {@code (INTEGER 0 (capacity))} on an out-of-range subscript), and the subscript
+	 * answered unchanged for the store that follows.
+	 */
+	static void compileCheckStringSlot(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		List<LispVal> args = cons.toList();
+		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		WasmExprCompiler.compileExpr(args.get(2), ctx);
+		int indexSlot = ctx.allocTemp();
+		ctx.writer.write(Instruction.SET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(indexSlot);
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(indexSlot);
+		WasmOperandTypes.withOperator(ctx, LispMacroExpander.stringSlotOperator(cons),
+				() -> WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_STR_CHAR_REF));
+		ctx.writer.write(Instruction.DROP);
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(indexSlot);
 	}
 
 	/** {@code (char-code ch)}. */

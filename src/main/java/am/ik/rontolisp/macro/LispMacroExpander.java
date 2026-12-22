@@ -49736,16 +49736,25 @@ public final class LispMacroExpander {
 		LispSymbol idxVar = new LispSymbol("__schar_i");
 		LispSymbol chVar = new LispSymbol("__schar_c");
 		// The checks the runtime defun cannot make under the store's name: the string of
-		// a char/schar place (an aref/elt place's string arm runs under stringp), and the
-		// subscript and the value of every place -- in that order, as the interpreter's
-		// %schar-set checks them.
+		// a char/schar place (an aref/elt place's string arm runs under stringp), the
+		// subscript and the value of every place, then the subscript against the
+		// string's capacity -- in that order, as the interpreter's %schar-set checks
+		// them. The checked subscript and value are stored back into their own let
+		// variables so the bound check and the runtime call read them without repeating
+		// the checks.
 		String head = scharSetPlace(cons);
 		String operator = scharSetOperator(cons);
-		LispVal string = LispNames.CHAR.equals(head) || LispNames.SCHAR.equals(head)
-				? checkOf(LispNames.CHECK_STRING_INTERNAL, var, operator) : var;
-		LispVal write = fmtCall(LispNames.SCHAR_SET_RUNTIME, string,
-				checkOf(LispNames.CHECK_INDEX_INTERNAL, idxVar, operator),
-				checkOf(LispNames.CHECK_CHARACTER_INTERNAL, chVar, operator));
+		boolean boundString = LispNames.CHAR.equals(head) || LispNames.SCHAR.equals(head);
+		LispSymbol strVar = boundString ? new LispSymbol("__schar_str") : var;
+		LispVal string = boundString ? checkOf(LispNames.CHECK_STRING_INTERNAL, var, operator) : var;
+		LispVal checks = makeProgn(List.of(
+				listToCons(List.of(new LispSymbol(LispNames.SETQ), idxVar,
+						checkOf(LispNames.CHECK_INDEX_INTERNAL, idxVar, operator))),
+				listToCons(List.of(new LispSymbol(LispNames.SETQ), chVar,
+						checkOf(LispNames.CHECK_CHARACTER_INTERNAL, chVar, operator)))));
+		LispVal write = fmtCall(LispNames.SCHAR_SET_RUNTIME, strVar, stringSlotCheckOf(strVar, idxVar, operator),
+				chVar);
+		LispVal body;
 		if (var != parts.get(1)) {
 			// A string no variable holds: a mutable one is written in place, as CL
 			// writes it; an immutable one has nowhere to keep the rebuilt string, so the
@@ -49753,12 +49762,33 @@ public final class LispMacroExpander {
 			LispVal stored = makeIf(callOf(LispNames.EQ_GENERAL, write, var), chVar,
 					callTimeUnsupportedStub("setf of " + (head == null ? LispNames.CHAR : head)
 							+ " cannot store into an immutable string that no variable holds"));
+			body = makeProgn(List.of(checks, stored));
+			if (boundString) {
+				body = makeLet(strVar.name(), string, body);
+			}
 			return makeLet(var.name(), parts.get(1),
-					makeLet(idxVar.name(), parts.get(2), makeLet(chVar.name(), parts.get(3), stored)));
+					makeLet(idxVar.name(), parts.get(2), makeLet(chVar.name(), parts.get(3), body)));
 		}
 		LispVal assign = listToCons(List.of(new LispSymbol(LispNames.SETQ), var, write));
-		return makeLet(idxVar.name(), parts.get(2),
-				makeLet(chVar.name(), parts.get(3), makeProgn(List.of(assign, chVar))));
+		body = makeProgn(List.of(checks, assign, chVar));
+		if (boundString) {
+			body = makeLet(strVar.name(), string, body);
+		}
+		return makeLet(idxVar.name(), parts.get(2), makeLet(chVar.name(), parts.get(3), body));
+	}
+
+	/**
+	 * {@code (%check-string-slot string index 'operator)}, or with nil for an unnamed
+	 * report: the bounds check of a string store
+	 * ({@link LispNames#CHECK_STRING_SLOT_INTERNAL}).
+	 * @param string the string place
+	 * @param index the subscript form
+	 * @param operator the reported operator, or null
+	 * @return the check
+	 */
+	private static LispVal stringSlotCheckOf(LispVal string, LispVal index, @Nullable String operator) {
+		return listToCons(List.of(new LispSymbol(LispNames.CHECK_STRING_SLOT_INTERNAL), string, index,
+				operator == null ? LispNil.INSTANCE : callOf(LispNames.QUOTE, new LispSymbol(operator))));
 	}
 
 	/**
@@ -49825,6 +49855,21 @@ public final class LispMacroExpander {
 	public static @Nullable String checkOperator(LispCons cons) {
 		if (cons.cdr() instanceof LispCons args && args.cdr() instanceof LispCons rest
 				&& rest.car() instanceof LispCons quote && quote.cdr() instanceof LispCons body
+				&& body.car() instanceof LispSymbol op) {
+			return op.name();
+		}
+		return null;
+	}
+
+	/**
+	 * The operator a {@code %check-string-slot} form names ({@link #stringSlotCheckOf}):
+	 * the quoted symbol of its third argument, or null for an unnamed report.
+	 * @param cons the form
+	 * @return the operator's symbol name, or null
+	 */
+	public static @Nullable String stringSlotOperator(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() == 4 && parts.get(3) instanceof LispCons quote && quote.cdr() instanceof LispCons body
 				&& body.car() instanceof LispSymbol op) {
 			return op.name();
 		}

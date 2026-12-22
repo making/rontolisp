@@ -659,10 +659,18 @@ final class JvmArrayRuntimeBuilder {
 		a1.aload(0);
 		a1.checkcast(strClass);
 		a1.astore(3); // slot 3: s
+		// The bound is the character COUNT, checked against the boxed subscript before
+		// any offset math (_ckBound throws _oob "The value S is not of type (INTEGER 0
+		// (count))", named AREF / ROW-MAJOR-AREF by the site's wrapper).
 		a1.aload(3);
+		a1.invokestatic(strCount);
+		a1.istore(4); // slot 4: count
 		a1.aload(1);
-		a1.checkcast(longClass);
-		a1.invokevirtual(longIntValue);
+		a1.iload(4);
+		a1.invokestatic(ckBound);
+		a1.istore(5); // slot 5: checked index
+		a1.aload(3);
+		a1.iload(5);
 		a1.invokestatic(strCpOffset);
 		a1.istore(4); // slot 4: codeUnit
 		a1.aload(3);

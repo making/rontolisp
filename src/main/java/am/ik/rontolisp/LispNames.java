@@ -2203,6 +2203,17 @@ public final class LispNames {
 	public static final String CHECK_CHARACTER_INTERNAL = "%CHECK-CHARACTER";
 
 	/**
+	 * The {@code %check-string-slot} internal: {@code (%check-string-slot s i 'op)}
+	 * answers {@code i} when it is an integer inside the string {@code s}'s capacity (a
+	 * mutable character vector's capacity, an immutable string's character count) and
+	 * otherwise signals {@code op}'s {@code type-error} whose datum is the subscript and
+	 * whose expected type is {@code (INTEGER 0 (capacity))} -- unnamed when {@code op} is
+	 * nil. Compile path only, like {@link #CHECK_CHARACTER_INTERNAL}: the bounds check of
+	 * a string store.
+	 */
+	public static final String CHECK_STRING_SLOT_INTERNAL = "%CHECK-STRING-SLOT";
+
+	/**
 	 * The {@code %operand-type-error} internal: {@code (%operand-type-error x 'op 'kind)}
 	 * never returns -- it signals {@code op}'s type-error over {@code x}, naming
 	 * {@code kind} (an {@code OperandTypes.Kind}: {@code sequence}, {@code array},

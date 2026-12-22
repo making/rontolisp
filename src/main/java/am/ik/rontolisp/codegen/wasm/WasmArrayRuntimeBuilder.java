@@ -138,7 +138,22 @@ final class WasmArrayRuntimeBuilder {
 		w.writeUnsignedLeb128(0);
 		emitTotalAndCheck(w);
 		w.write(Instruction.END);
-		// anything else -- a string -- passes unchecked
+		// immutable string: its character count
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(1);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(0);
+		call(w, WasmLispCompiler.FUNC_STR_CHAR_COUNT);
+		call(w, WasmLispCompiler.FUNC_IDX_IN);
+		w.write(Instruction.DROP);
+		w.write(Instruction.BR, 1);
+		w.write(Instruction.END);
+		// anything else (no string at all): passes unchecked
 		if (operatorGlobal >= 0) {
 			i32(w, 0);
 			w.write(Instruction.SET_GLOBAL);
@@ -276,8 +291,20 @@ final class WasmArrayRuntimeBuilder {
 		w.writeUnsignedLeb128(bound);
 		w.write(Instruction.BR, 1);
 		w.write(Instruction.END);
-		// no bound to check: the subscript's own type still is (a string's arm unboxes
-		// it as an i31)
+		// immutable string: its character count
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(arr);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(arr);
+		call(w, WasmLispCompiler.FUNC_STR_CHAR_COUNT);
+		w.write(Instruction.SET_LOCAL);
+		w.writeUnsignedLeb128(bound);
+		w.write(Instruction.BR, 1);
+		w.write(Instruction.END);
+		// no bound to check: the subscript's own type still is
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(idx);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);

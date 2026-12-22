@@ -1756,8 +1756,17 @@ LIST `(INTEGER 0 (D))`, byte-identical on all four backends (wasm-GC: in EH mode
   coercion), then the bounds: `(setf (aref dv 5) "x")` on a 3-element `double-float` vector reports
   `REAL`, and a value form's side effects run before an out-of-range store fails.
 - **Interpreter**: `Environment.subscriptValue` / `inBounds` / `boundedSubscripts`;
-  `OperandTypeException.outOfRange`. A string's `aref`, `char`, `schar` and stores report the same text
-  -- the decision for `.todo/186`, whose compiled string paths are still unchecked.
+  `OperandTypeException.outOfRange`. A string's `aref`, `char`, `schar` and stores report the same text,
+  the bound the capacity (an immutable string's character count, a character vector's total size
+  ignoring the fill pointer).
+- **String index paths on the compile backends**: JVM `_charRef(Object, Object)` (boxed subscript,
+  `_ckBound`) and `_aref1`'s string branch (`_scount` + `_ckBound`); wasm `_str_char_ref`
+  (`_array.get`-walked capacity or `_str_char_at`'s -1, `_type_err`'s index arm) and the string arm of
+  `_idx_ref` / `_idx_bound` (`_str_char_count`). A string store's `%check-string-slot` runs `_charRef` /
+  `_str_char_ref` under the place's operator (`(SETF CHAR)`, `(SETF SCHAR)`, `(SETF AREF)`,
+  `(SETF ROW-MAJOR-AREF)`) after `%check-string`, `%check-index` and `%check-character`, so the value
+  still fails before the bound. Outside EH mode wasm traps rather than returning garbage.
+  Pinned by `ci-spec.yaml`'s `out-of-range-string-subscripts-are-type-errors`.
 - **JVM** (`JvmOperandTypeRuntime`): `_oob(datum, dim)`; `_ckBound(Object, int)` for a boxed subscript
   (a compare), `_ckBoundJ(long, int)` for a raw one through `Objects.checkIndex`, the JIT's range-check
   intrinsic. `emitFlatBound` bounds rank-1 accessors against the total. `_opTypeErr` finds the type
