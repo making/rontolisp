@@ -243,7 +243,7 @@ public class Application {
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
 起動処理はコンパイル時に実行されます（`startupImage` は `all`）。インスタンスが開始するときには
 `SpringApplication.run` は終わっているので、最初のリクエストには 0.1 秒で応答します。そうでない場合は
-5.8 秒以上かかります。**Spring Boot が起動時にホストに尋ねるものも、ここで固定されます**（`config` と
+1.1 秒以上かかります。**Spring Boot が起動時にホストに尋ねるものも、ここで固定されます**（`config` と
 `all` の答え）。環境変数も、モジュールの横の設定ファイルも「ない」ものになるため、デプロイ先で
 `SERVER_PORT` や `SPRING_APPLICATION_JSON` を設定しても何も変わりません。アプリケーションの設定は
 `application.properties` に書きます
@@ -278,6 +278,20 @@ public class Application {
 	</configuration>
 </execution>
 ```
+
+ほかのサーバーにリクエストを送るアプリケーション（Spring の `RestClient` や
+`java.net.http.HttpClient` を使うもの）では、Worker の実行に `<hostFetch>true</hostFetch>` を
+加えます。WASI のないモジュールには `wasi:http` がないので、クライアントのリクエストは Worker 自身の
+`fetch` で送られます。コンポーネントには何も加えません。コンポーネントのリクエストは `wasi:http` で
+送られるからです。`RestClient.create()` は JDK と同じく Jackson で JSON を読み書きします。JDK では
+クラスパスにあるクラスからコンバーターを選び、ここではソースパスにあるクラスから選びます。
+[`examples/java/spring-boot-rest-client/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-rest-client)
+はそうしたアプリケーションで、コントローラーが受け取ったリクエストをほかのサーバーに送り、その応答を
+返します。
+[`examples/cloudflare-workers/spring-boot-rest-client/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/spring-boot-rest-client)
+にその Worker の `wrangler.jsonc` があります。応答は JDK と同じです。相手のサーバーから見える
+リクエストのうち、ボディの送り方（フレーミング）とホストが加えるヘッダーは、送信するホストによって
+違います（[HTTP クライアント](deviations.md#the-http-client)）。
 
 依存は Spring Initializr のものと 1 点だけ違います。`spring-boot-starter-webmvc` の代わりに、
 そのスターターが入れるものを別の Web サーバーで入れるスターターを使います。
@@ -333,16 +347,16 @@ JDK との違いはログにあり、レスポンスにはありません。Spri
 
 | | サイズ | gzip -9 | 起動 |
 | --- | --- | --- | --- |
-| コンポーネント（`wasmtime serve`） | 5,106,571 B | 2,484,388 | インスタンスの最初のリクエストは 0.09〜0.14 秒 |
-| 起動処理を残したコンポーネント | 5,506,947 B | 2,509,039 | 1.6〜1.7 秒。このときインスタンスが起動する |
-| `<optimize>size</optimize>` のコンポーネント | 16,344,611 B | 4,365,622 | 2.5〜2.6 秒 |
-| 既定のレベルのコンポーネント | 26,646,646 B | 5,314,555 | 1.7〜1.8 秒 |
-| Worker（`startupImage` `all`） | 4,524,226 B | 2,210,788 | node 24 での最初のリクエストは、メモリを LZ4 で格納したとき 220〜346 ms。レンジコーダーで格納した現在は、インスタンスの生成が 50〜80 ms 長くなる |
-| 起動処理をモジュールに残した Worker | 4,967,888 B | 2,256,394 | 1.2〜1.3 秒 |
+| コンポーネント（`wasmtime serve`） | 4,518,870 B | 2,149,821 | インスタンスの最初のリクエストは 0.09〜0.14 秒 |
+| 起動処理を残したコンポーネント | 4,957,228 B | 2,172,687 | 1.1〜1.3 秒。このときインスタンスが起動する |
+| `<optimize>size</optimize>` のコンポーネント | 16,110,258 B | 4,240,458 | 2.5〜2.6 秒 |
+| 既定のレベルのコンポーネント | 26,445,679 B | 5,197,594 | 1.7〜1.8 秒 |
+| Worker（`startupImage` `all`） | 4,381,187 B | 2,111,787 | node 24 での最初のリクエストは、メモリを LZ4 で格納したとき 220〜346 ms。Huffman 符号で格納した現在は、インスタンスの生成が約 6 ms 長くなる |
+| 起動処理をモジュールに残した Worker | 4,791,472 B | 2,132,517 | 1.2〜1.3 秒 |
 
 Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB）大きくなりますが、Cloudflare の
-無料プランの Worker に許される gzip 後 3 MiB に収まります。残りは 935 KB です。`mvn package` は 2 つのモジュールを同時にコンパイルし、約 5 分かかり、メモリを約 10 GB 使います（`-Xmx8g` では 7 GB です。マシンの負荷が高く、JVM のヒープを広げられるときは 10 GB を超えます）。Maven を実行する JVM のヒープの上限が 8 GiB に満たないときは 1 つずつコンパイルし、約 10 分かかり、メモリを約 5.5 GB 使います（[`concurrent`](../compiling/maven-plugin.md#wasm) でどちらかに決められます）。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
-コントローラーの Worker（下の[例](#the-example)）は 1.93 MB です。
+無料プランの Worker に許される gzip 後 3 MiB に収まります。残りは 1,034 KB です。`mvn package` は 2 つのモジュールを同時にコンパイルし、約 5 分かかり、メモリを約 10 GB 使います（`-Xmx8g` では 7 GB です。マシンの負荷が高く、JVM のヒープを広げられるときは 10 GB を超えます）。Maven を実行する JVM のヒープの上限が 6 GiB に満たないときは 1 つずつコンパイルし、約 10 分かかり、メモリを約 5.5 GB 使います（[`concurrent`](../compiling/maven-plugin.md#wasm) でどちらかに決められます）。Linux では、2 回目以降のビルドを rontolisp のネイティブバイナリでコンパイルします（[`engine`](../compiling/maven-plugin.md#wasm)）。モジュールは同じで、時間も約 5 分のままですが、プロセッサ時間は約半分になり、メモリはモジュールごとのプロセスが約 4 GB ずつ使います。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
+コントローラーの Worker（下の[例](#the-example)）は 1.88 MB です。
 
 ## 例
 
@@ -350,20 +364,20 @@ Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB�
 は、上のコントローラーと起動のコードを Maven プロジェクトにしたものです。インタプリタ、JVM、
 `wasmtime serve` のコンポーネント、Cloudflare Worker
 （[`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller)）
-のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 1.93 MB、gzip で 0.96 MB です
+のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 1.88 MB、gzip で 0.92 MB です
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
-Spring Framework の上の WebMvc.fn の hello world は 0.80 MB、gzip で 0.44 MB です
+Spring Framework の上の WebMvc.fn の hello world は 0.78 MB、gzip で 0.42 MB です
 （[MVC.fn かアノテーションのコントローラーか](webmvc-fn.md#mvcfn-or-annotated-controllers)）。
 [Spring Boot のアプリケーション](#a-spring-boot-application)と同じく、`mvn package` が `wasm` ゴールの
 2 つ目の実行で Worker を `target/worker/` に書き出します。`webmvc` プロファイル（`mvn -Pwebmvc package`）は、
-同じコントローラーをコンポーネントスキャンと Spring の AOT エンジンで動かします。その Worker は約 2.2 MB、
-gzip で 1.1 MB で、node での最初のリクエストは 0.3 秒です。どちらのモジュールも、起動処理をコンパイル時に
+同じコントローラーをコンポーネントスキャンと Spring の AOT エンジンで動かします。その Worker は約 2.1 MB、
+gzip で 1.0 MB で、node での最初のリクエストは 0.3 秒です。どちらのモジュールも、起動処理をコンパイル時に
 実行すると小さくなり、インスタンスの最初のリクエストも短くなります。コンポーネントの実行は
 `startupImage` で `config` を指定し（起動処理の `PORT` は未設定）、Worker の実行は既定のレベルで起動処理を
 実行します。Spring のコンテキストが保持する開始時刻（`StaticWebApplicationContext.startupDate`）は、
 インスタンスの開始時に読み直して書き込みます
 （[起動処理をコンパイル時に実行する](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。
-コンポーネントも `closed` でコンパイルし、2.2 MB、gzip で 1.1 MB です（既定のレベルでは 11.6 MB と 2.5 MB）。
+コンポーネントも `closed` でコンパイルし、1.95 MB、gzip で 0.94 MB です（既定のレベルでは 11.6 MB と 2.5 MB）。
 
 [`examples/java/spring-proxies/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-proxies)
 は、そのようなアプリケーションで Spring のプロキシ（プロキシされる `@Configuration` とクラスベースの AOP

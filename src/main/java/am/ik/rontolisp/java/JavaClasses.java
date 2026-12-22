@@ -758,10 +758,70 @@ final class JavaClasses {
 
 	/**
 	 * Whether a class stands for a type of the JDK the library does not have
-	 * ({@link #standIn}): no value is an instance of it.
+	 * ({@link #standIn}) or for a class a JVM loads and refuses to link
+	 * ({@link #loadedOnly}): no value is an instance of it.
 	 */
 	boolean isStandIn(JavaClass declaration) {
-		return this.standIns.get(declaration.binaryName) == declaration;
+		return this.standIns.get(declaration.binaryName) == declaration || this.unlinkedOf.containsKey(declaration);
+	}
+
+	/**
+	 * The classes standing for a class of a library a JVM loads and refuses to link, by
+	 * that class, and the class each stands for.
+	 */
+	private final Map<JavaClass, JavaClass> loadedOnly = new IdentityHashMap<>();
+
+	private final Map<JavaClass, JavaClass> unlinkedOf = new IdentityHashMap<>();
+
+	/**
+	 * The class standing for one a JVM loads and refuses to link ({@code unlinked}),
+	 * where its class object is asked, or {@code null} for a class a JVM cannot load: a
+	 * class literal loads its class, and loading links nothing (JVMS 5.4, 5.4.3.1), so
+	 * the object answers what the head of the declaration says -- its names, its kind,
+	 * the classes above it -- and nothing that links it. Like {@link #standIn}'s, it is
+	 * in no table of the program's classes.
+	 */
+	@Nullable JavaClass loadedOnly(JavaClass taken) {
+		if (taken.absent == null || !taken.unlinked || taken.gone) {
+			return null;
+		}
+		JavaClass known = this.loadedOnly.get(taken);
+		if (known != null) {
+			return known;
+		}
+		List<JavaClass> above = new ArrayList<>();
+		for (JavaClass type : taken.interfaces) {
+			JavaClass loaded = type.absent == null ? type : loadedOnly(type);
+			if (loaded == null) {
+				return null;
+			}
+			above.add(loaded);
+		}
+		JavaClass superclass = taken.superclass == null || taken.superclass.absent == null ? taken.superclass
+				: loadedOnly(taken.superclass);
+		if (taken.superclass != null && superclass == null) {
+			return null;
+		}
+		JavaClass made = new JavaClass(taken.name, taken.binaryName, taken.simpleName(), taken.isInterface,
+				taken.isAbstract, false, null, null);
+		made.isEnum = taken.isEnum;
+		made.isRecord = taken.isRecord;
+		made.isAnnotation = taken.isAnnotation;
+		made.isFinal = taken.isFinal;
+		made.superclass = superclass;
+		made.intrinsicSuperclass = taken.intrinsicSuperclass;
+		made.interfaces.addAll(above);
+		this.loadedOnly.put(taken, made);
+		this.unlinkedOf.put(made, taken);
+		return made;
+	}
+
+	/**
+	 * The class a JVM loads and refuses to link that a class stands for
+	 * ({@link #loadedOnly}), or {@code null} for any other class.
+	 */
+	@Nullable JavaClass unlinkedOf(JavaClass declaration) {
+		return this.unlinkedOf.get(declaration);
 	}
 
 	/**
@@ -5890,6 +5950,15 @@ final class JavaClasses {
 	/** Whether a class of a library was taken out as one a JVM refuses to link. */
 	boolean unlinked(String name) {
 		return this.absent.get(name) instanceof JavaClass gone && gone.unlinked;
+	}
+
+	/**
+	 * The class of a binary name that was taken out as one a JVM loads and refuses to
+	 * link, or {@code null}: what a name still finds, where nothing links it.
+	 */
+	@Nullable JavaClass unlinkedClass(String binaryName) {
+		return this.absent.get(binaryName.replace('$', '.')) instanceof JavaClass taken && taken.unlinked && !taken.gone
+				&& taken.binaryName.equals(binaryName) ? taken : null;
 	}
 
 	/** Takes one class out of the table and out of what the program was found to hold. */

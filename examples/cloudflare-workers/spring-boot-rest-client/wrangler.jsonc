@@ -1,0 +1,15 @@
+{
+  // https://developers.cloudflare.com/workers/wrangler/configuration/
+  "name": "rontolisp-spring-boot-rest-client",
+  // Written by `mvn package` in ../../java/spring-boot-rest-client: the entry, the glue
+  // (worker.js) and the module (worker.wasm) it imports.
+  "main": "../../java/spring-boot-rest-client/target/worker/index.js",
+  "compatibility_date": "2026-01-01",
+
+  // `import module from "./worker.wasm"` needs no configuration: .wasm is a
+  // built-in module rule for ES-module Workers, and the file is compiled at
+  // deploy time rather than on the request path.
+  "observability": {
+    "enabled": true
+  }
+}

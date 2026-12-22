@@ -463,6 +463,15 @@ dropped is the culprit.
 `FetchSpecE2eTest#javaHttpServer` runs every program of `java-http-server-spec.yaml` on six
 legs; `-Drontolisp.fetch-spec.only=<name>` runs one, names with a comma between them several
 (`peers`: 12 s against the whole factory's minutes). No other factory of the class reads it.
+`-Drontolisp.fetch-spec.legs=<leg>` (a comma between several) runs the legs named and lists
+no other: a Spring Boot program's nine legs, each compiling Spring Boot at once, do not fit
+ten minutes on a shared machine. `spring-boot-webmvc` a group a run (2026-12-22, load
+15-100, the JVM's command line compiling but for `native`, the binary's): `jdk,jdk-aot` 24
+tests in 304 s, `interpreter` 12 in 438 s, `jvm` 12 in 684 s, `component,component-closed`
+24 in 719 s, `reactor,closed` 24 in 465 s, `native` 12 in 406 s -- 108, no failure, none
+skipped.
+A request's path may name the test's origin (`@ORIGIN@`): what a program that relays is
+asked to ask (`spring-boot-rest-client`).
 **`buildClock`** (seconds since the epoch) is the `SOURCE_DATE_EPOCH` of a `startupImage`
 program's closed legs' compiles: a module that still holds what its start-up read of the
 clock answers with a time of then, one that made it again where it started with a time of

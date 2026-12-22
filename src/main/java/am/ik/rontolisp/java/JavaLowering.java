@@ -2690,16 +2690,18 @@ final class JavaLowering implements JavaEmitter.Context {
 			SourceLocation place, String way, boolean direct) {
 		// a class whose own file was refused is told with the refusal and its place, a
 		// class a JVM refuses to link with what its verification cannot load
-		String reason = named != null && this.classes.unlinked(named)
-				? "the class " + named + " cannot be linked: " + why.getMessage()
-				: named != null && this.classes.withdrawn(named)
-						? "the class " + named + " cannot be read: " + why.getMessage() : why.reason();
+		String said = named != null && this.classes.unlinked(named) ? "the class " + named + " cannot be linked"
+				: named != null && this.classes.withdrawn(named) ? "the class " + named + " cannot be read" : null;
+		String reason = said != null ? said + ": " + why.getMessage() : why.reason();
 		if (named != null && !reason.contains(named)) {
 			// a class no root of the source path has
 			reason = "the class " + named + " cannot be read: " + reason;
 		}
 		this.warnings.deferred(source, place.prefix() + reason + "; where it runs, it throws " + error + way, direct);
-		return raise(list(creator(error), string(reason)));
+		// where it runs the error names the class and no more: the place in the class's
+		// code and the chain of classes behind it are the warning's, and a program of a
+		// large library holds a message for each such statement it keeps
+		return raise(list(creator(error), string(said != null ? said : reason)));
 	}
 
 	/**
@@ -12735,8 +12737,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	private LispSymbol classValue(JavaType type, boolean held) {
 		JavaType erased = type instanceof Primitive ? type : this.types.erased(type);
 		if (erased instanceof ClassType named) {
-			erased = new ClassType(named.declaration().present(), List.of());
-			if (this.classes.enumConstants) {
+			// a class a JVM loads and refuses to link has its object too, of the class
+			// standing for it
+			JavaClass loaded = this.classes.loadedOnly(named.declaration());
+			erased = new ClassType(loaded != null ? loaded : named.declaration().present(), List.of());
+			if (this.classes.enumConstants && loaded == null) {
 				enumValues(named.declaration());
 			}
 		}
@@ -13871,7 +13876,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private void literalForName(String name) {
 		JavaClass named = this.classes.metadataClass(name);
-		// a class a JVM refuses to link is found and throws
+		if (named == null) {
+			// taken out before the name was met
+			named = this.classes.unlinkedClass(name);
+		}
+		// a class a JVM refuses to link is found, and throws where it is initialized
 		if (named != null && (named.absent == null || named.unlinked) && this.classes.findable.add(named)) {
 			this.classes.changed();
 		}
@@ -13881,8 +13890,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * Notes a name {@code Class.forName} is given, or a method passing a name on to it
 	 * is, where that name is a parameter of the static or private method around it that
 	 * no assignment changes ({@code ClassUtils.forName(name, classLoader)}): a call
-	 * giving a constant there names a class of the JDK's ({@link #forwardedForName}), and
-	 * a caller's own such parameter passes the name on in turn.
+	 * giving a constant there names a class the program has ({@link #forwardedForName}),
+	 * and a caller's own such parameter passes the name on in turn.
 	 */
 	private void forwardsName(Expression written) {
 		Local name = unassignedParameter(written);
@@ -13903,20 +13912,22 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/**
 	 * A constant name a call hands a method that passes it on to {@code Class.forName}
-	 * ({@link #forwardsName}): a public class of the JDK's the library has is found by
-	 * it, as {@link #literalForName} finds one -- a JDK has its own classes whatever its
-	 * class path, so a library asking for one by name asks which JDK it runs on
-	 * ({@code ClassUtils.isPresent("java.net.http.HttpClient", loader)}, which picks the
-	 * client of Spring's {@code RestClient}). A class of the program or of its source
-	 * path is found as before, by metadata or by a constant at the call itself: each one
-	 * found is a class object the program holds, and what a library does where it finds
-	 * one.
+	 * ({@link #forwardsName}): the class it names is found by it, as
+	 * {@link #literalForName} finds one -- a class of the program or of its source path,
+	 * which a JDK finds on its class path
+	 * ({@code ClassUtils.isPresent("tools.jackson.databind.ObjectMapper", loader)}, which
+	 * gives Spring's {@code RestClient} its Jackson converter), and a public class of the
+	 * JDK's the library has, which a JDK has whatever its class path
+	 * ({@code "java.net.http.HttpClient"}, which picks the client).
 	 */
 	private void forwardedForName(String name) {
-		JavaJdkMembers.Type row = this.classes.isPlatform(name) ? JavaJdkMembers.shipped().of(name) : null;
-		if (row != null && row.listed) {
-			literalForName(name);
+		if (this.classes.isPlatform(name)) {
+			JavaJdkMembers.Type row = JavaJdkMembers.shipped().of(name);
+			if (row == null || !row.listed) {
+				return;
+			}
 		}
+		literalForName(name);
 	}
 
 	/**
@@ -14140,9 +14151,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			declare(reached.contains("forName"));
 		}
 		if (reached.contains("forName")) {
-			// a class found by its name is a value
+			// a class found by its name is a value, one a JVM refuses to link too
 			for (JavaClass found : List.copyOf(this.classes.findable)) {
-				if (found.absent == null) {
+				if (found.absent == null || this.classes.loadedOnly(found) != null) {
 					classValue(raw(found));
 				}
 			}
@@ -14717,7 +14728,70 @@ final class JavaLowering implements JavaEmitter.Context {
 		// object not yet made
 		forms.add(list(cl("defun"), CLASS_IS, list(RECEIVER, PLACE),
 				call("if", RECEIVER, call("eq", RECEIVER, call("svref", CLASS_OBJECTS, PLACE)), NIL)));
+		classNamedText(forms, places);
 		this.lazyObjects = places;
+	}
+
+	/**
+	 * The fewest arms of {@link #CLASS_NAMED} that are one text searched where the
+	 * program runs ({@link #classNamedText}): below, the search's code costs more than
+	 * the arms.
+	 */
+	private static final int NAMED_TEXT = 8;
+
+	/**
+	 * {@link #CLASS_NAMED}'s arms as one text searched where the program runs
+	 * ({@code %java-text-named}), where the class objects are made where first asked for
+	 * ({@link #lazyObjects}) and the arms are {@link #NAMED_TEXT} or more: an arm a class
+	 * found (some 12 B of wasm, its name a literal of its own; 4,517 B of the Spring Boot
+	 * Worker's code for 376) is its name and its object's place in the text. The text is
+	 * the count of digits a place is written with, then each name after a space and
+	 * followed by "!" and its place ({@link #numbersText}'s digits): no binary name holds
+	 * a space or a "!", no digit is either, so a name without a space matches one whole
+	 * name of the text or none.
+	 */
+	static void classNamedText(List<LispVal> forms, Map<String, Long> places) {
+		for (int index = 0; index < forms.size(); index++) {
+			List<LispVal> defun = forms.get(index) instanceof LispCons cons && cons.isProperList() ? cons.toList()
+					: List.of();
+			if (defun.size() != 4 || !defun.get(0).equals(DEFUN_OP) || !defun.get(1).equals(CLASS_NAMED)
+					|| !(defun.get(3) instanceof LispCons cond) || !cond.isProperList()
+					|| !cond.car().equals(COND_OP)) {
+				continue;
+			}
+			List<LispVal> arms = cond.toList().subList(1, cond.toList().size());
+			if (arms.size() < NAMED_TEXT) {
+				return;
+			}
+			List<String> names = new ArrayList<>();
+			List<Integer> placed = new ArrayList<>();
+			for (LispVal arm : arms) {
+				List<LispVal> clause = arm instanceof LispCons each && each.isProperList() ? each.toList() : List.of();
+				List<LispVal> test = clause.size() == 2 && clause.get(0) instanceof LispCons asked
+						&& asked.isProperList() ? asked.toList() : List.of();
+				Long place = clause.size() == 2 && clause.get(1) instanceof LispSymbol object
+						? places.get(object.name()) : null;
+				if (place == null || test.size() != 3 || !test.get(0).equals(EQUAL_OP) || !test.get(1).equals(RECEIVER)
+						|| !(test.get(2) instanceof LispString name) || name.value().indexOf(' ') >= 0
+						|| name.value().indexOf('!') >= 0) {
+					return;
+				}
+				names.add(name.value());
+				placed.add(place.intValue());
+			}
+			String digits = numbersText(placed);
+			int width = digits.charAt(0) - '0';
+			StringBuilder text = new StringBuilder().append(digits.charAt(0));
+			for (int at = 0; at < names.size(); at++) {
+				text.append(' ').append(names.get(at)).append('!');
+				text.append(digits, 1 + at * width, 1 + (at + 1) * width);
+			}
+			forms.set(index,
+					list(cl("defun"), CLASS_NAMED, list(RECEIVER),
+							JavaForms.let(PLACE, runtimeCall("text-named", string(text.toString()), RECEIVER),
+									List.of(call("if", PLACE, list(CLASS_OBJECT, PLACE), NIL)))));
+			return;
+		}
 	}
 
 	/**
@@ -14773,6 +14847,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final LispSymbol EQ_OP = cl("eq");
 
 	private static final LispSymbol EQL_OP = cl("eql");
+
+	private static final LispSymbol EQUAL_OP = cl("equal");
 
 	private static final LispSymbol FUNCTION_OP = cl("function");
 
@@ -16418,7 +16494,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!(type instanceof ClassType named)) {
 			return null;
 		}
-		JavaClass declaration = named.declaration();
+		JavaClass unlinked = this.classes.unlinkedOf(named.declaration());
+		// a class a JVM loads and refuses to link, as its declaration writes them
+		JavaClass declaration = unlinked != null ? unlinked : named.declaration();
 		if (!programClass(declaration) && (declaration.source == null || !declaration.source.dependency())) {
 			// a class of the JDK's, as its table has it
 			JavaJdkMembers.Type row = JavaJdkMembers.shipped().of(declaration.binaryName);
@@ -16503,6 +16581,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (kind != Reflection.NULLARY && !(held instanceof ClassType named && reflected(named.declaration()))) {
 			return;
 		}
+
 		switch (kind) {
 			case CALLS -> {
 				if (held instanceof ClassType named) {
@@ -17107,40 +17186,56 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The function {@code Class.forName} asks: the object of the class of a binary name
 	 * among the classes an index of annotated classes lists, {@code NIL} for any other
-	 * name.
+	 * name. A class a JVM loads and refuses to link is found too: loading it links
+	 * nothing.
 	 */
 	private LispVal classNamedFunction(Map<JavaType, LispVal> made) {
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		for (JavaClass found : this.classes.findable) {
-			LispVal object = made.get(raw(found));
+			LispVal object = made.get(raw(held(found)));
 			if (object != null) {
 				arms.add(list(call("equal", RECEIVER, string(found.binaryName)), object));
-			}
-			else if (found.unlinked) {
-				// found and refused where it is linked, as Class.forName initializing it
-				LispReadException why = Objects.requireNonNull(found.absent);
-				arms.add(list(call("equal", RECEIVER, string(found.binaryName)),
-						raise(list(creator(JavaClasses.NO_CLASS),
-								string("the class " + found.name + " cannot be linked: " + why.getMessage())))));
 			}
 		}
 		return list(cl("defun"), CLASS_NAMED, list(RECEIVER), list(arms));
 	}
 
 	/**
+	 * The class whose object stands for a class a name finds: the class itself, or the
+	 * one standing for a class a JVM loads and refuses to link.
+	 */
+	private JavaClass held(JavaClass found) {
+		JavaClass loaded = this.classes.loadedOnly(found);
+		return loaded != null ? loaded : found;
+	}
+
+	/**
 	 * The function running the static initialization of a class found by its name, where
-	 * the class is initialized at its first use.
+	 * the class is initialized at its first use; a class a JVM refuses to link is refused
+	 * there, as {@code Class.forName} initializing it.
 	 */
 	private LispVal classInitializeFunction(Map<JavaType, LispVal> made) {
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		for (JavaClass found : this.classes.findable) {
-			LispVal object = made.get(raw(found));
-			LispVal initialization = initializationOf(found);
-			if (object != null && initialization != null) {
+			LispVal object = made.get(raw(held(found)));
+			if (object == null) {
+				continue;
+			}
+			LispVal initialization = found.absent != null ? unlinkedRefusal(found) : initializationOf(found);
+			if (initialization != null) {
 				arms.add(list(call("eq", RECEIVER, object), initialization));
 			}
 		}
 		return list(cl("defun"), CLASS_INITIALIZE, list(RECEIVER), list(arms), NIL);
+	}
+
+	/**
+	 * What linking a class a JVM refuses to link throws, where the program holds its
+	 * class object: initializing it by its name, asking its members.
+	 */
+	private LispVal unlinkedRefusal(JavaClass declaration) {
+		return raise(
+				list(creator(JavaClasses.NO_CLASS), string("the class " + declaration.name + " cannot be linked")));
 	}
 
 	/**
@@ -18098,6 +18193,12 @@ final class JavaLowering implements JavaEmitter.Context {
 				continue;
 			}
 			LispVal test = call("eq", RECEIVER, object.getValue());
+			if (this.classes.unlinkedOf(declaration) != null) {
+				// a class a JVM loads and refuses to link: what stands for it carries
+				// none
+				none.add(test);
+				continue;
+			}
 			LispVal answer;
 			if (declaration.intrinsic || declaration.declaration == null || declaration.source == null
 					|| declaration.source.library()) {
@@ -18733,6 +18834,13 @@ final class JavaLowering implements JavaEmitter.Context {
 					continue;
 				}
 				more = true;
+				JavaClass unlinked = object.getKey() instanceof ClassType held
+						? this.classes.unlinkedOf(held.declaration()) : null;
+				if (unlinked != null) {
+					// a class a JVM loads and refuses to link: its members link it
+					arms.add(list(call("eq", RECEIVER, object.getValue()), unlinkedRefusal(unlinked)));
+					continue;
+				}
 				if (!(object.getKey() instanceof ClassType named) || !reflected(named.declaration())) {
 					continue;
 				}
@@ -19825,6 +19933,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			JavaClass declaration = named.declaration();
 			LispVal test = call("eq", RECEIVER, object.getValue());
+			JavaClass unlinked = this.classes.unlinkedOf(declaration);
+			if (unlinked != null) {
+				// a class a JVM loads and refuses to link: its constructor links it
+				arms.add(list(test, unlinkedRefusal(unlinked)));
+				continue;
+			}
 			JavaJdkMembers.Type row = this.held.contains(declaration) ? jdkRow(declaration) : null;
 			if (row != null) {
 				// the JDK's public or protected constructor of no parameter, if it has
@@ -20018,6 +20132,17 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				JavaClass declaration = named.declaration();
 				LispVal test = call("eq", RECEIVER, object.getValue());
+				JavaClass unlinked = this.classes.unlinkedOf(declaration);
+				if (unlinked != null) {
+					// a class a JVM loads and refuses to link: its members link it
+					if (methods) {
+						methodArms.add(list(test, unlinkedRefusal(unlinked)));
+					}
+					if (fields) {
+						fieldArms.add(list(test, unlinkedRefusal(unlinked)));
+					}
+					continue;
+				}
 				if (!reflected(declaration)) {
 					JavaJdkMembers.Type row = this.named.contains(declaration) ? jdkRow(declaration) : null;
 					if (row != null) {
@@ -20409,6 +20534,12 @@ final class JavaLowering implements JavaEmitter.Context {
 					}
 					arms.add(list(test, jdkMembers(declaration, row, object.getValue(), kind, kinds, asked, reached,
 							made, inits, forms)));
+					continue;
+				}
+				JavaClass unlinked = this.classes.unlinkedOf(declaration);
+				if (unlinked != null) {
+					// a class a JVM loads and refuses to link: its members link it
+					arms.add(list(test, unlinkedRefusal(unlinked)));
 					continue;
 				}
 				if (!reflected(declaration)) {

@@ -3,12 +3,18 @@ package am.ik.rontolisp.maven;
 import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 
+import am.ik.artifact.ArtifactCache;
 import am.ik.rontolisp.Version;
 import am.ik.rontolisp.cli.WasmSourceCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmReportLocations;
@@ -65,6 +71,11 @@ import org.jspecify.annotations.Nullable;
  * An execution of this goal that comes right after another in the build -- a project's
  * Cloudflare Worker after its component -- is compiled while the first compiles
  * ({@link #concurrent}, {@link CompileAhead}).
+ * <p>
+ * Where the rontolisp native binary of the plugin's own build is there for the platform,
+ * it compiles, a process of its own, in the place of the JVM running the build
+ * ({@link #engine}, {@link CompilerBinary}, {@link BinaryCompile}): the same output for
+ * about half the processor time, half of a compile's in the JVM being its JIT compiler's.
  */
 @Mojo(name = "wasm", defaultPhase = LifecyclePhase.PACKAGE, threadSafe = true,
 		requiresDependencyResolution = ResolutionScope.COMPILE)
@@ -78,10 +89,44 @@ public class WasmMojo extends AbstractMojo {
 	 * The heap the JVM running the build may take from which an execution is compiled
 	 * beside the one before it where {@link #concurrent} is unset: the two compiles of
 	 * the largest program measured, a Spring Boot application's component and Worker,
-	 * hold some 2.2 GiB each where they hold the most, and end under 8 GiB
+	 * hold some 2.2 GiB each where they hold the most, and end under 6 GiB in six tenths
+	 * of the time they take one after the other ({@code .kb/jvm-export.md}, "The plugin's
+	 * wasm goal").
+	 */
+	private static final long CONCURRENT_HEAP_BYTES = 6L << 30;
+
+	/**
+	 * The memory of the machine from which two executions are compiled at once by the
+	 * native binary where {@link #concurrent} is unset: each binary's heap is bounded by
+	 * {@link #binaryHeapBytes}, and a Spring Boot application's compile under 4 GiB of
+	 * heap is a process of 3 GiB ({@code .kb/jvm-export.md}, "The plugin's wasm goal").
+	 */
+	private static final long CONCURRENT_MEMORY_BYTES = 12L << 30;
+
+	/** {@link #engine}: the rontolisp of the plugin, in the JVM running the build. */
+	private static final String EMBEDDED = "embedded";
+
+	/** {@link #engine}: the rontolisp native binary, a process of its own. */
+	private static final String BINARY = "binary";
+
+	/** {@link #engine}: the binary where it is the faster compile, else the JVM. */
+	private static final String AUTO = "auto";
+
+	/**
+	 * How long a compile in the JVM takes from which {@code auto} downloads the native
+	 * binary for the next build: a program of a few seconds gains less than the download
+	 * costs, one of a quarter of a minute is compiled in six tenths of the time for three
+	 * tenths of the processor time ({@code .kb/jvm-export.md}, "The plugin's wasm goal").
+	 */
+	private static final long SLOW_COMPILE_SECONDS = 10;
+
+	/**
+	 * The collector threads a native binary's compile is given on a machine of more
+	 * processors: its heap is of a few GiB, and with the 43 and 11 threads the collector
+	 * takes of 64 processors the compile is no shorter for a tenth more processor time
 	 * ({@code .kb/jvm-export.md}, "The plugin's wasm goal").
 	 */
-	private static final long CONCURRENT_HEAP_BYTES = 8L << 30;
+	private static final int COLLECTOR_THREADS = 8;
 
 	/** Skips the goal. */
 	@Parameter(property = "rontolisp.skip", defaultValue = "false")
@@ -91,12 +136,50 @@ public class WasmMojo extends AbstractMojo {
 	 * Whether the execution of this goal that comes right after this one in the build is
 	 * compiled while this one compiles, each on a thread of its own: the two then take
 	 * the time of the longer compile and the memory of both, and their outputs are the
-	 * same bytes either way. Unset, it is where the JVM running the build may take 8 GiB
-	 * of heap or more ({@code -Xmx}); {@code false}, on either of the two executions,
-	 * compiles one after the other.
+	 * same bytes either way. Unset, it is where the JVM running the build may take 6 GiB
+	 * of heap or more ({@code -Xmx}), and for two compiles by the native binary
+	 * ({@link #engine}) where the machine has 12 GiB of memory or more; {@code false}, on
+	 * either of the two executions, compiles one after the other.
 	 */
 	@Parameter(property = "rontolisp.concurrent")
 	private @Nullable Boolean concurrent;
+
+	/**
+	 * What compiles the program: {@code embedded}, the rontolisp the plugin holds, in the
+	 * JVM running the build; {@code binary}, the rontolisp native binary of the same
+	 * build (the same version, commit and sources, asked of the binary), a process of its
+	 * own that needs no JIT compiler's warm-up -- {@link #binary}, or the one the
+	 * version's release holds for the platform, downloaded once and kept under
+	 * {@code ~/.rontolisp/compiler} ({@code RONTOLISP_DIST_HOME}) where its SHA-256 is
+	 * the one the plugin's jar publishes ({@link CompilerBinary#PUBLISHED}; a plugin
+	 * built elsewhere publishes none and downloads none); {@code auto}, the binary where
+	 * {@link #binary} names one, and on Linux, whose binary collects with G1, the one
+	 * kept, downloaded once a compile of the output has taken ten seconds in the JVM (the
+	 * default). The output is the same bytes whatever compiles. Where there is no binary
+	 * of this build -- another platform, an offline build with none kept, a
+	 * {@code SNAPSHOT} whose release is of other sources --, where the output is a native
+	 * executable or {@link #metadataRepository} is read, and where the binary does not
+	 * end as a compile ends, the JVM compiles.
+	 */
+	@Parameter(property = "rontolisp.engine", defaultValue = AUTO)
+	private String engine = AUTO;
+
+	/**
+	 * The rontolisp native binary to compile with ({@link #engine}), in the place of the
+	 * one the release holds: used where it answers the build of the plugin's rontolisp.
+	 */
+	@Parameter(property = "rontolisp.binary")
+	private @Nullable File binary;
+
+	/**
+	 * Where the native binaries of each version are downloaded from ({@link #engine}): a
+	 * URL under which {@code <version>/rontolisp-<system>-<architecture>} is the file,
+	 * the project's releases by default -- a repository manager's proxy of them, for a
+	 * build that reaches no GitHub. A file is run only where its SHA-256 is the one the
+	 * plugin publishes, wherever it comes from.
+	 */
+	@Parameter(property = "rontolisp.binaryReleases", defaultValue = CompilerBinary.RELEASES)
+	private String binaryReleases = CompilerBinary.RELEASES;
 
 	/**
 	 * The binary name of the class the program starts at ({@code app.Main} is the file
@@ -337,7 +420,7 @@ public class WasmMojo extends AbstractMojo {
 		File output = output();
 		CompileAhead ahead = startedAhead(output);
 		WasmProgram program = ahead != null ? ahead.program() : program(output);
-		boolean beside = startNext(output) || ahead != null;
+		boolean beside = startNext(output, program) || ahead != null;
 		boolean compiled;
 		try {
 			compiled = ahead != null ? ahead.await() : program.compile();
@@ -367,7 +450,7 @@ public class WasmMojo extends AbstractMojo {
 		getLog().info(compiled ? "Compiled "
 				+ (this.mainClass == null ? "the @WitExport classes of " + this.sourceDirectory : this.mainClass)
 				+ " to " + output : "Nothing to compile - " + output + " is up to date");
-		if (compiled && program.omittedStatements() > 0 && program.warningsFile() != null) {
+		if (compiled && program.warningsFile() != null) {
 			getLog().warn("the full list is in " + shown(program.warningsFile()));
 		}
 	}
@@ -382,13 +465,153 @@ public class WasmMojo extends AbstractMojo {
 					"nativeTarget and nativeCpu describe a native executable, so they need <native>true</native>");
 		}
 		String repository = metadataRepository();
+		Path statusFile = required(this.buildDirectory, "buildDirectory").toPath()
+			.resolve("rontolisp")
+			.resolve(output.getName() + ".status");
 		return new WasmProgram(required(this.sourceDirectory, "sourceDirectory").toPath(), this.mainClass,
-				output.toPath(),
-				required(this.buildDirectory, "buildDirectory").toPath()
-					.resolve("rontolisp")
-					.resolve(output.getName() + ".status"),
-				sourcePath(), configuration(),
-				compiler -> configure(compiler.javaMetadataRepository(repository, this.dependencies)));
+				output.toPath(), statusFile, sourcePath(), configuration(),
+				compiler -> configure(compiler.javaMetadataRepository(repository, this.dependencies)))
+			.compiledBy(binaryCompile(repository, statusFile));
+	}
+
+	/**
+	 * This execution's compile by the rontolisp native binary ({@link #engine}), or
+	 * {@code null} where the JVM compiles: {@code embedded} says so, no binary of the
+	 * plugin's build is there, or the compile is one the command line is not given as
+	 * {@link #configure} gives it -- a native executable, whose toolchain is the plugin's
+	 * rontolisp's, or a metadata repository, read for coordinates only the build knows.
+	 */
+	private @Nullable BinaryCompile binaryCompile(@Nullable String repository, Path statusFile)
+			throws MojoFailureException {
+		String engine = this.engine == null ? AUTO : this.engine.strip().toLowerCase(Locale.ROOT);
+		if (!Set.of(AUTO, EMBEDDED, BINARY).contains(engine)) {
+			throw new MojoFailureException("engine: expected auto, embedded or binary: " + this.engine);
+		}
+		if (engine.equals(EMBEDDED) || this.nativeExecutable || repository != null
+				|| Version.UNKNOWN.equals(Version.getVersion()) || Version.UNKNOWN.equals(Version.getGitCommit())
+				|| Version.UNKNOWN.equals(Version.getSourceDigest())) {
+			return null;
+		}
+		CompilerBinary binaries = new CompilerBinary(ArtifactCache.defaultRoot().resolve("compiler"),
+				Version.getVersion(), Version.getGitCommit(), Version.getSourceDigest(), line -> getLog().info(line),
+				line -> getLog().debug(line));
+		Path found;
+		if (this.binary != null) {
+			found = binaries.given(this.binary.toPath());
+		}
+		else {
+			String asset = CompilerBinary.asset(System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
+			if (asset == null || engine.equals(AUTO) && !asset.contains("-linux-")) {
+				return null;
+			}
+			// unasked, a binary is downloaded only for a program whose compile is long
+			boolean keptOnly = required(this.session, "session").isOffline()
+					|| engine.equals(AUTO) && WasmProgram.secondsInTheJvm(statusFile) < SLOW_COMPILE_SECONDS;
+			String published;
+			try {
+				published = CompilerBinary.published(CompilerBinary.class.getResourceAsStream(CompilerBinary.PUBLISHED))
+					.get(asset);
+			}
+			catch (IOException ex) {
+				published = null;
+			}
+			found = binaries.kept(asset, published, this.binaryReleases, keptOnly);
+		}
+		if (found == null) {
+			return null;
+		}
+		List<String> options = new ArrayList<>();
+		long heap = binaryHeapBytes();
+		if (heap > 0) {
+			options.add("-Xmx" + (heap >> 20) + "m");
+		}
+		List<String> collector = List.of("-XX:ParallelGCThreads=" + COLLECTOR_THREADS,
+				"-XX:ConcGCThreads=" + COLLECTOR_THREADS / 4);
+		if (Runtime.getRuntime().availableProcessors() > COLLECTOR_THREADS && binaries.takes(found, collector)) {
+			options.addAll(collector);
+		}
+		// what the compile reads of this JVM's properties, the binary's reads of its own
+		for (String name : new TreeSet<>(System.getProperties().stringPropertyNames())) {
+			if (name.startsWith("rontolisp.") && !name.equals(StartupImage.LEVEL_PROPERTY)) {
+				options.add("-D" + name + "=" + System.getProperty(name));
+			}
+		}
+		Map<String, String> environment = new LinkedHashMap<>();
+		try {
+			String level = this.startupImage == null || this.startupImage.isBlank()
+					? System.getProperty(StartupImage.LEVEL_PROPERTY) : this.startupImage;
+			if (level != null && !level.isBlank()) {
+				options.add("-D" + StartupImage.LEVEL_PROPERTY + "="
+						+ StartupImage.Level.parse(level).name().toLowerCase(Locale.ROOT));
+			}
+			String epoch = OutputTimestamp.epochSeconds(this.outputTimestamp);
+			if (epoch != null) {
+				environment.put("SOURCE_DATE_EPOCH", epoch);
+			}
+		}
+		catch (IllegalArgumentException ex) {
+			throw new MojoFailureException(String.valueOf(ex.getMessage()), ex);
+		}
+		return new BinaryCompile(found, options, flags(), environment, line -> getLog().info(line),
+				line -> getLog().warn(line), reason -> getLog().warn("compiling in this JVM: " + reason));
+	}
+
+	/**
+	 * The flags of this execution as the command line spells them: what
+	 * {@link #configure} sets, flag for flag.
+	 */
+	private List<String> flags() {
+		List<String> flags = new ArrayList<>();
+		flag(flags, this.component, "--component");
+		flag(flags, this.noWasi, "--no-wasi");
+		flags.add("--optimize=" + this.optimize);
+		flag(flags, this.simd, "--simd");
+		flag(flags, this.hostRandom, "--host-random");
+		flag(flags, this.hostOutput, "--host-output");
+		flag(flags, this.hostFetch, "--host-fetch");
+		flag(flags, this.hostSockets, "--host-sockets");
+		flag(flags, this.hostTimer, "--host-timer");
+		flag(flags, this.wasiLogging, "--wasi-logging");
+		flag(flags, this.reentrant, "--reentrant");
+		if (this.hostBoundary != null) {
+			flags.add("--host-boundary=" + this.hostBoundary);
+		}
+		if (this.reportLocations != null) {
+			flags.add("--report-locations=" + this.reportLocations);
+		}
+		flag(flags, this.emitWit, "--emit-wit");
+		flag(flags, this.emitJsGlue, "--emit-js-glue");
+		flag(flags, this.emitWorkerEntry, "--emit-worker-entry");
+		flag(flags, this.dynamic, "--dynamic");
+		flag(flags, this.noPrune, "--no-prune");
+		flag(flags, this.warningsAsErrors, "--warnings-as-errors");
+		flag(flags, javaParameters(), "--java-parameters");
+		flag(flags, this.reflectionReport, "--java-reflection-report");
+		return flags;
+	}
+
+	private static void flag(List<String> flags, boolean set, String flag) {
+		if (set) {
+			flags.add(flag);
+		}
+	}
+
+	/**
+	 * The most heap a native binary's compile may take: a quarter of the machine's
+	 * memory, as a JVM's by default, between 2 and 8 GiB -- with no bound the binary's
+	 * collector grows its heap to 11 GB for a compile that is no shorter
+	 * ({@code .kb/jvm-export.md}, "The plugin's wasm goal"). 0 where the memory is not
+	 * known: the binary's own bound.
+	 */
+	private static long binaryHeapBytes() {
+		long memory = machineMemoryBytes();
+		return memory <= 0 ? 0 : Math.min(Math.max(memory / 4, 2L << 30), 8L << 30);
+	}
+
+	/** The memory of the machine, or 0 where the JVM does not say. */
+	private static long machineMemoryBytes() {
+		return ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean system
+				? system.getTotalMemorySize() : 0;
 	}
 
 	/**
@@ -420,11 +643,11 @@ public class WasmMojo extends AbstractMojo {
 	 * be prepared or one of the two would write what the other reads or writes
 	 * ({@link #startAhead}), nothing is started and the execution compiles at its turn,
 	 * failing there if it must.
+	 * @param program this execution's compile
 	 * @return whether a compile was started
 	 */
-	private boolean startNext(File output) {
-		if (Boolean.FALSE.equals(this.concurrent)
-				|| this.concurrent == null && Runtime.getRuntime().maxMemory() < CONCURRENT_HEAP_BYTES) {
+	private boolean startNext(File output, WasmProgram program) {
+		if (Boolean.FALSE.equals(this.concurrent)) {
 			return false;
 		}
 		try {
@@ -442,8 +665,8 @@ public class WasmMojo extends AbstractMojo {
 					session, next);
 			boolean started = false;
 			try {
-				started = configured instanceof WasmMojo mojo
-						&& mojo.startAhead(this, output, () -> manager.releaseMojo(configured, next));
+				started = configured instanceof WasmMojo mojo && mojo.startAhead(this, output,
+						program.compiledByBinary(), () -> manager.releaseMojo(configured, next));
 			}
 			finally {
 				if (!started) {
@@ -466,14 +689,17 @@ public class WasmMojo extends AbstractMojo {
 	 * Starts this execution's compile before its turn, beside an earlier execution's.
 	 * @param earlier the execution it is compiled beside
 	 * @param earlierOutput that execution's output
+	 * @param earlierByBinary whether the native binary compiles that execution
 	 * @param after run when the compile has ended
 	 * @return whether it started: not where the goal is skipped, {@link #concurrent} is
-	 * {@code false}, a compile of this execution is still there, or one of the two would
+	 * {@code false}, a compile of this execution is still there, one of the two would
 	 * write what the other reads or writes -- one output for both, an output under the
 	 * other's source tree or source path, a Worker's entry for both in one directory --,
-	 * which one after the other they do in the build's order
+	 * which one after the other they do in the build's order, or, {@link #concurrent}
+	 * unset, the two would hold more memory than there is: two native binaries more than
+	 * the machine's, a compile in the JVM beside another more than the JVM's heap
 	 */
-	private boolean startAhead(WasmMojo earlier, File earlierOutput, Runnable after)
+	private boolean startAhead(WasmMojo earlier, File earlierOutput, boolean earlierByBinary, Runnable after)
 			throws MojoExecutionException, MojoFailureException {
 		File output = output();
 		if (this.skip || Boolean.FALSE.equals(this.concurrent)
@@ -484,8 +710,14 @@ public class WasmMojo extends AbstractMojo {
 		}
 		BufferedLog log = new BufferedLog();
 		setLog(log);
+		WasmProgram program = program(output);
+		if (earlier.concurrent == null
+				&& (earlierByBinary && program.compiledByBinary() ? machineMemoryBytes() < CONCURRENT_MEMORY_BYTES
+						: Runtime.getRuntime().maxMemory() < CONCURRENT_HEAP_BYTES)) {
+			return false;
+		}
 		return CompileAhead.start("rontolisp-wasm-" + required(this.execution, "execution").getExecutionId(),
-				aheadKey(), build(), identity(output), program(output), log, after);
+				aheadKey(), build(), identity(output), program, log, after);
 	}
 
 	/**
@@ -709,10 +941,13 @@ public class WasmMojo extends AbstractMojo {
 
 	/**
 	 * What the output depends on besides the sources, one line, for the staleness check:
-	 * the compiler that built it too, so a new SNAPSHOT of it rebuilds.
+	 * the compiler that built it too -- its commit and the digest of its sources, which a
+	 * tree with changes not committed has of its own --, so a new SNAPSHOT of it
+	 * rebuilds.
 	 */
 	private String configuration() {
-		return String.join(" ", List.of("rontolisp=" + Version.getVersion() + "@" + Version.getGitCommit(),
+		return String.join(" ", List.of(
+				"rontolisp=" + Version.getVersion() + "@" + Version.getGitCommit() + "/" + Version.getSourceDigest(),
 				"mainClass=" + this.mainClass, "component=" + this.component, "noWasi=" + this.noWasi,
 				"optimize=" + this.optimize, "simd=" + this.simd, "hostRandom=" + this.hostRandom,
 				"hostOutput=" + this.hostOutput, "hostFetch=" + this.hostFetch, "hostSockets=" + this.hostSockets,

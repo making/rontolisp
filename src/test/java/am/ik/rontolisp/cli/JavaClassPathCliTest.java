@@ -521,7 +521,10 @@ class JavaClassPathCliTest {
 			}
 		}
 		String carried = unpacked(modules[0]);
-		assertThat(carried.contains("local/Gone.java:1:")).as("the refusal's place").isTrue();
+		// where it runs a refusal names its class and no more: the place in the library's
+		// file is the warning's
+		assertThat(carried.contains("the class local.Gone cannot be read")).as("the refusal's words").isTrue();
+		assertThat(carried.contains("local/Gone.java:1:")).as("the refusal's place").isFalse();
 		assertThat(carried.contains(this.tempDir.toString())).as("a directory of the machine").isFalse();
 		assertThat(modules[1]).hasSameBinaryContentAs(modules[0]);
 		// a name computed where it runs carries every file of the roots, but not what a

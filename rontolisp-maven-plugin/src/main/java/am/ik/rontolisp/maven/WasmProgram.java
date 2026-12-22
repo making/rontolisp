@@ -65,13 +65,20 @@ public final class WasmProgram {
 
 	private final Consumer<WasmSourceCompiler> configure;
 
+	/** The native binary the program is compiled by, or {@code null}: by this JVM. */
+	private @Nullable BinaryCompile binary;
+
 	/**
 	 * Where this build wrote the full warning list, or {@code null} where it left none.
 	 */
 	private @Nullable Path warnings;
 
-	/** How many library statements the last compile's default warnings left out. */
-	private int omittedStatements;
+	/**
+	 * A compile in the JVM that takes the place of the native binary's is one at a time:
+	 * the heap two of them hold is the build's to grant ({@code WasmMojo}), and the
+	 * binaries were started without asking it.
+	 */
+	private static final Object IN_PLACE_OF_A_BINARY = new Object();
 
 	/**
 	 * @param sourceDirectory the root of the source tree
@@ -93,6 +100,26 @@ public final class WasmProgram {
 		this.sourcePath = List.copyOf(sourcePath);
 		this.configuration = configuration;
 		this.configure = configure;
+	}
+
+	/**
+	 * Has the program compiled by the rontolisp native binary, a process of its own, in
+	 * the place of this JVM: the same output, with no JIT compiler to warm up. A compile
+	 * the binary does not make -- it cannot be given it, does not start, or ends as no
+	 * compile ends -- is made here, as if there were no binary.
+	 * @param binary the binary's compile, or {@code null} for this JVM's
+	 * @return this program
+	 */
+	WasmProgram compiledBy(@Nullable BinaryCompile binary) {
+		this.binary = binary;
+		return this;
+	}
+
+	/**
+	 * @return whether the native binary compiles the program, where it can
+	 */
+	boolean compiledByBinary() {
+		return this.binary != null;
 	}
 
 	/**
@@ -134,6 +161,45 @@ public final class WasmProgram {
 		if (upToDate(jars, status)) {
 			return false;
 		}
+		Path warningsFile = warningsFile(this.statusFile);
+		Boolean omitted = this.binary == null || !entry.isAbsolute() ? null
+				: this.binary.compile(entry, roots, this.output, warningsFile);
+		long seconds = -1;
+		if (omitted == null && this.binary != null) {
+			synchronized (IN_PLACE_OF_A_BINARY) {
+				omitted = compiledHere(entry, roots, warningsFile);
+			}
+		}
+		else if (omitted == null) {
+			long from = System.nanoTime();
+			omitted = compiledHere(entry, roots, warningsFile);
+			seconds = (System.nanoTime() - from) / 1_000_000_000L;
+		}
+		Path statusParent = this.statusFile.getParent();
+		if (statusParent != null) {
+			Files.createDirectories(statusParent);
+		}
+		Files.write(this.statusFile, status, StandardCharsets.UTF_8);
+		Files.setLastModifiedTime(this.statusFile, FileTime.fromMillis(started));
+		if (seconds >= 0) {
+			Files.writeString(tookFile(this.statusFile), Long.toString(seconds), StandardCharsets.UTF_8);
+		}
+		if (omitted) {
+			this.warnings = warningsFile;
+		}
+		else {
+			Files.deleteIfExists(warningsFile);
+			this.warnings = null;
+		}
+		return true;
+	}
+
+	/**
+	 * The compile in this JVM.
+	 * @return whether it left library statements out of the warnings it told, the full
+	 * list then written to the file
+	 */
+	private boolean compiledHere(Path entry, List<String> roots, Path warningsFile) throws IOException {
 		WasmSourceCompiler compiler = new WasmSourceCompiler();
 		Path parent = entry.toAbsolutePath().getParent();
 		compiler.baseDir(parent == null ? null : parent.toString());
@@ -147,41 +213,23 @@ public final class WasmProgram {
 		catch (UncheckedIOException ex) {
 			throw ex.getCause();
 		}
-		Path statusParent = this.statusFile.getParent();
-		if (statusParent != null) {
-			Files.createDirectories(statusParent);
+		if (full[0] == null || full[0].omittedStatements() == 0) {
+			return false;
 		}
-		Files.write(this.statusFile, status, StandardCharsets.UTF_8);
-		Files.setLastModifiedTime(this.statusFile, FileTime.fromMillis(started));
-		Path warningsFile = warningsFile(this.statusFile);
-		this.omittedStatements = full[0] == null ? 0 : full[0].omittedStatements();
-		if (this.omittedStatements > 0) {
-			if (statusParent != null) {
-				Files.createDirectories(statusParent);
-			}
-			Files.writeString(warningsFile, Objects.requireNonNull(full[0]).text(), StandardCharsets.UTF_8);
-			this.warnings = warningsFile;
+		Path parentOfWarnings = warningsFile.getParent();
+		if (parentOfWarnings != null) {
+			Files.createDirectories(parentOfWarnings);
 		}
-		else {
-			Files.deleteIfExists(warningsFile);
-			this.warnings = null;
-		}
+		Files.writeString(warningsFile, Objects.requireNonNull(full[0]).text(), StandardCharsets.UTF_8);
 		return true;
 	}
 
 	/**
 	 * @return where the last compile wrote the complete warning list, or {@code null}
-	 * when it was up to date or left no library statement out
+	 * when it was up to date or left no library statement out of the warnings it told
 	 */
 	public @Nullable Path warningsFile() {
 		return this.warnings;
-	}
-
-	/**
-	 * @return how many library statements the last compile's default warnings left out
-	 */
-	public int omittedStatements() {
-		return this.omittedStatements;
 	}
 
 	/**
@@ -253,6 +301,28 @@ public final class WasmProgram {
 		catch (NoSuchAlgorithmException ex) {
 			throw new IllegalStateException(ex);
 		}
+	}
+
+	/**
+	 * How long the last compile of an output took in this JVM, where no native binary was
+	 * there to compile it: what tells a program worth downloading one for.
+	 * @param statusFile the output's status file
+	 * @return the seconds, or -1 where no compile in the JVM is on record
+	 */
+	static long secondsInTheJvm(Path statusFile) {
+		try {
+			return Long.parseLong(Files.readString(tookFile(statusFile), StandardCharsets.UTF_8).strip());
+		}
+		catch (IOException | NumberFormatException ex) {
+			return -1;
+		}
+	}
+
+	/** Where a compile in the JVM notes its seconds: {@code <output>.took}. */
+	private static Path tookFile(Path statusFile) {
+		String name = statusFile.getFileName().toString();
+		String base = name.endsWith(".status") ? name.substring(0, name.length() - ".status".length()) : name;
+		return statusFile.resolveSibling(base + ".took");
 	}
 
 	/** The warnings file beside the status file: {@code <output>.warnings}. */

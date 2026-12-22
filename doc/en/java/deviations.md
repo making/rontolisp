@@ -583,9 +583,8 @@ a name computed where the program runs finds the classes an index of annotated c
 and those GraalVM reachability metadata declares
 ([Reflection from reachability metadata](index.md#reflection-from-reachability-metadata)), and
 is a `ClassNotFoundException` for any other, as under GraalVM's `native-image`; of a constant
-name it finds the class the name names. A constant name a static or private method hands on
-unchanged to `Class.forName` finds a class of the JDK; a class of the source path asked for
-that way is not found without an entry, where a JDK finds it. The index is a resource a program asks its class loader for by a constant
+name it finds the class the name names, and so does a constant name a static or private
+method hands on unchanged to `Class.forName`. The index is a resource a program asks its class loader for by a constant
 name, `META-INF/annotations/<the binary name of an annotation type>`: beside any file of
 that name, rontolisp answers one listing the classes of the program's source tree and one
 for each root of the source path, a binary name a line -- every class there that carries
@@ -1155,9 +1154,10 @@ already there. `BodyPublishers.ofInputStream` is read to its end before the requ
 sent, and so is the publisher of `BodyPublishers.fromPublisher`: it is asked for all its
 items at once (`request(Long.MAX_VALUE)`) where a JDK asks for one at a time. How a body is
 framed is the transport's, whatever made it: a component under `wasmtime` sends every body
-in chunks and the interpreter every body with its length, where a JDK sends a length for a
-string, an array and a publisher given one, and chunks for a stream and a publisher given
-none. A `BodyHandler` is
+in chunks; the interpreter, the JVM backend and a `--native` executable send every body with
+its length, and so does the `fetch` of node and of a Worker for a module compiled
+`--host-fetch`; a JDK sends a length for a string, an array and a publisher given one, and
+chunks for a stream and a publisher given none. A `BodyHandler` is
 a function choosing among the subscribers of `BodySubscribers`, and a body is published by
 `BodyPublishers`; a `BodySubscriber` or a `BodyPublisher` of a program's own class is an
 `UnsupportedOperationException` where it is used. `BodyHandlers.ofString()`

@@ -33,8 +33,8 @@ a file someone downloads once is raw. So: when a change MOVES bytes rather than 
 them, measure gzip too, and say in the commit which number it is for. For rontolisp's
 Workers the Todo's target is raw, with `gzip -9` recorded beside it: `--no-wasi` modules
 pack their data as every non-served target does even where gzip grows a few percent (LZ4, the
-default level's; the size levels' range-coded pack, which codes the bytes and does not move
-them, is the smaller in both: 9-12% on the Spring Workers).
+default level's; the size levels' pack of Huffman codes, which codes the bytes and does not
+move them, is the smaller in both: 9-12% on the Spring Workers).
 
 ## A total is not a section
 

@@ -1,0 +1,9 @@
+1 geo.Adapter Adapter public final geo
+2 false true false java.lang.Object [interface java.io.Serializable] false
+3 true geo.Guard [interface java.lang.Comparable] true true true
+4 true true true false false
+5 java.lang.NoClassDefFoundError java.lang.NoClassDefFoundError java.lang.NoClassDefFoundError
+6 java.lang.NoClassDefFoundError java.lang.NoClassDefFoundError java.lang.NoClassDefFoundError 0 java.lang.NoClassDefFoundError java.lang.NoClassDefFoundError java.lang.NoClassDefFoundError
+7 java.lang.NoClassDefFoundError kept java.lang.NoClassDefFoundError java.lang.NoClassDefFoundError
+8 geo.Adapter true java.lang.NoClassDefFoundError java.lang.NoClassDefFoundError geo.Adapter class geo.Adapter true
+9 false null java.lang.ClassCastException null java.lang.ClassCastException [Lgeo.Adapter; 1 null java.lang.NoClassDefFoundError true

@@ -18,6 +18,7 @@ subset, as described in the [Java section](../../doc/en/java/index.md). Each is 
 - [`rest-controller/`](rest-controller/README.md): a controller of Spring MVC's annotations on Spring Framework itself
 - [`spring-proxies/`](spring-proxies/README.md): Spring's proxies on Spring Framework itself: a proxied `@Configuration` and class-based AOP proxies, from the class files Spring's AOT engine wrote
 - [`spring-boot-webmvc/`](spring-boot-webmvc/README.md): a Spring Boot application as Spring Initializr writes one, and its Cloudflare Worker from the same `mvn package`
+- [`spring-boot-rest-client/`](spring-boot-rest-client/README.md): a Spring Boot application asking another server through Spring's `RestClient`, JSON by Jackson, and its Cloudflare Worker
 - [`jdbc/`](jdbc/README.md): JDBC on PostgreSQL
 - [`yavi/`](yavi/README.md): validation with YAVI
 - [`mustache/`](mustache/README.md): templates with jmustache
@@ -50,11 +51,13 @@ profile, and `hello-java` builds the Preview 1 module only. `rust-calls-java/` h
 main class either: it is a component exporting a WIT world, and its test calls the
 exported function under a JDK and on rontolisp's interpreter (the plugin's `test` goal).
 
-`spring-boot-webmvc/` and `spring-boot-runtime-hints/` are Maven projects too, with the
-parent Spring Initializr gives them, `spring-boot-starter-parent`: `mvn spring-boot:run` runs
-one on the JDK, and `mvn package` builds a component (and `spring-boot-webmvc/`'s Cloudflare
-Worker). They are checked by the Maven plugin's build test (`MavenBuildE2eTest`), not by
-`examples.yaml`.
+`spring-boot-webmvc/`, `spring-boot-rest-client/` and `spring-boot-runtime-hints/` are Maven
+projects too, with the parent Spring Initializr gives them, `spring-boot-starter-parent`:
+`mvn spring-boot:run` runs one on the JDK, and `mvn package` builds a component (and the
+first two's Cloudflare Worker). `spring-boot-webmvc/` and `spring-boot-runtime-hints/` are
+checked by the Maven plugin's build test (`MavenBuildE2eTest`), not by `examples.yaml`;
+`spring-boot-webmvc/` and `spring-boot-rest-client/` are served on every target, beside a
+JDK, by `FetchSpecE2eTest#javaHttpServer` under `-Drontolisp.fetch-spec.profiles=spring`.
 
 A server is a component for
 `wasmtime serve` (`spin-postgres`'s is for Spin alone, and its `exec:exec` runs over a socket; `hello-session`'s for a host with

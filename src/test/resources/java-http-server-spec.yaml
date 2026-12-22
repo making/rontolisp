@@ -8,7 +8,8 @@
 # deviation and skip are its own unless it names `closed`; a `hostTimer` or `tcp` program
 # is not run there) and the same component (`component-closed`, which takes `component`'s
 # so) -- and asked the same requests in turn. @PORT@ stands for the port a leg binds (0: the program tells
-# the one it got), @ORIGIN@ for the test's local origin and @LEG@ for the leg's name. Written here; nothing is copied or translated from a JDK or its tests
+# the one it got), @ORIGIN@ for the test's local origin (in a request's path too: what a program
+# that relays is asked to ask) and @LEG@ for the leg's name. Written here; nothing is copied or translated from a JDK or its tests
 # (.kb/java-frontend-provenance.md).
 #
 # `tcp` marks a program whose handlers open sockets: @PEER@ is the port of the test's own
@@ -2452,6 +2453,75 @@ programs:
         expected: |
           404
           {"timestamp":"...","status":404,"error":"Not Found","path":"/nope"}
+  # A Spring Boot application whose controller asks another server through Spring's
+  # RestClient, the client RestClient.create() picks: java.net.http's on a JDK, and here.
+  # The URL is the request's, so each request names the test's origin. The closed leg is the
+  # example's Worker, what it asks its host's fetch. A record is read from the other
+  # server's JSON and sent on as JSON by the converter RestClient.create() finds, Jackson's.
+  # How a body sent on is framed is the transport's: a component under wasmtime sends it in
+  # chunks. Served only under `spring`.
+  - name: spring-boot-rest-client
+    file: com/example/Application.java
+    example: java/spring-boot-rest-client/src/main/java/com/example/Application.java
+    profile: spring
+    startupImage: true
+    fetches: true
+    compileSeconds: 1200
+    startSeconds: 600
+    endless: true
+    listening: "servlet-httpserver started on port (\\d+) "
+    requests:
+      - name: a-text-asked-of-another-server
+        request: GET /relay?url=@ORIGIN@/hello
+        show: [content-type]
+        expected: |
+          200
+          content-type: text/plain;charset=UTF-8
+          hello-from-fetch
+      - name: a-text-sent-on
+        request: POST /relay?url=@ORIGIN@/echo
+        headers: {Content-Type: text/plain}
+        body: 'a text sent on'
+        expected: |
+          200
+          POST:a text sent on
+      - name: how-the-text-sent-on-is-framed
+        request: POST /relay?url=@ORIGIN@/framed
+        headers: {Content-Type: text/plain}
+        body: 'a text sent on'
+        expected: |
+          200
+          POST content-length=14 transfer-encoding=-
+        deviates:
+          component: |
+            200
+            POST content-length=- transfer-encoding=chunked
+      - name: octets-sent-on
+        request: PUT /relay?url=@ORIGIN@/echo
+        headers: {Content-Type: application/octet-stream}
+        body: 'octets'
+        expected: |
+          200
+          PUT:octets
+      - name: a-record-read-from-another-server-s-json
+        request: GET /greeting?url=@ORIGIN@/json
+        show: [content-type]
+        expected: |
+          200
+          content-type: application/json
+          {"name":"origin","message":"Hello"}
+      - name: a-record-sent-on-as-json
+        request: POST /greeting?url=@ORIGIN@/json
+        headers: {Content-Type: application/json}
+        body: '{"name":"json","message":"Hi"}'
+        expected: |
+          200
+          {"name":"json","message":"Hi"}
+      - name: the-other-server-s-refusal-is-a-502
+        request: GET /relay?url=@ORIGIN@/status/404
+        expected: |
+          502
+          the other server answered 404
   # Work a handler hands to a pool and waits for: java.net.http's sendAsync, a task of the
   # common pool, one of a pool of its own and one of a pool the requests share, whose
   # worker idles between them -- on the closed leg it rests, and the next request finds the

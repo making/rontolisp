@@ -1,0 +1,15 @@
+{
+  "name": "rontolisp-cloudflare-spring-boot-rest-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "mvn -f ../../java/spring-boot-rest-client/pom.xml package",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

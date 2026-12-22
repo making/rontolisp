@@ -58,6 +58,10 @@ class HostFetchLibraryTest {
 			assertThat(source).as("request field '%s' is carried", field.name()).contains(field.keyword());
 		}
 		assertThat(source).doesNotContain("timeout");
+		// the request is a transport's head, as the response's: written without
+		// json-stringify's arm for an instance, which no request holds and which is a
+		// dispatch over every class of the program (.kb/json.md)
+		assertThat(source).contains("(rontolisp::%json-stringify-head").doesNotContain("rontolisp:json-stringify");
 		assertThat(HostFetchLibrary.source(boundary, false, true))
 			.contains("(when (or (getf options :connect-timeout) (getf options :first-byte-timeout))")
 			.doesNotContain(":CONNECT-TIMEOUT");

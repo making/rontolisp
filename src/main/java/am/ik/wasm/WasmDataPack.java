@@ -1,15 +1,10 @@
 package am.ik.wasm;
 
 import java.io.ByteArrayOutputStream;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 
 import am.ik.wasm.WasmCodeModel.ArrayType;
 import am.ik.wasm.WasmCodeModel.FuncType;
-import am.ik.wasm.WasmCodeModel.TypeDef;
-import am.ik.wasm.WasmCodeModel.TypeSection;
-import am.ik.wasm.WasmSections.Section;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -37,18 +32,6 @@ public final class WasmDataPack {
 	/** The least a pack must save to be worth its decoder and the start-up it costs. */
 	public static final int MIN_SAVING = DataPackSegments.MIN_SAVING;
 
-	private static final int SEC_TYPE = 1;
-
-	private static final int SEC_FUNCTION = 3;
-
-	private static final int SEC_START = 8;
-
-	private static final int SEC_DATA_COUNT = 12;
-
-	private static final int SEC_CODE = 10;
-
-	private static final int SEC_DATA = 11;
-
 	private static final int MIN_MATCH = 4;
 
 	private static final int WINDOW = 65535;
@@ -67,169 +50,39 @@ public final class WasmDataPack {
 	 * @return the packed module, or the input itself
 	 */
 	public static byte[] pack(byte[] module) {
-		List<Section> sections = WasmSections.parseSections(module);
-		@Nullable Section typeSec = WasmSections.find(sections, SEC_TYPE);
-		@Nullable Section functionSec = WasmSections.find(sections, SEC_FUNCTION);
-		@Nullable Section codeSec = WasmSections.find(sections, SEC_CODE);
-		@Nullable Section dataSec = WasmSections.find(sections, SEC_DATA);
-		if (typeSec == null || functionSec == null || codeSec == null || dataSec == null) {
+		DataPackSegments.@Nullable Image image = DataPackSegments.image(module);
+		if (image == null) {
 			return module;
 		}
-		List<DataPackSegments.Segment> segments = DataPackSegments.parseData(dataSec.payload());
-		if (segments == null) {
-			return module;
-		}
-		int[] span = DataPackSegments.cluster(segments);
-		if (span == null) {
-			return module;
-		}
-		int lo = span[0];
-		int hi = span[1];
-		byte[] image = new byte[hi - lo];
-		for (DataPackSegments.Segment s : segments) {
-			if (DataPackSegments.inside(s, lo, hi)) {
-				System.arraycopy(s.bytes(), 0, image, s.offset() - lo, s.bytes().length);
-			}
-		}
-		byte[] packed = compress(image);
-
-		// The passive segments keep their order, compacted to the front: the packed one
-		// follows the kept active segments at the end. Every data index a body names is
-		// renumbered with them.
-		List<byte[]> kept = new ArrayList<>();
-		int[] remap = new int[segments.size()];
-		Arrays.fill(remap, -1);
-		for (int i = 0; i < segments.size(); i++) {
-			DataPackSegments.Segment s = segments.get(i);
-			if (!s.active()) {
-				remap[i] = kept.size();
-				kept.add(DataPackSegments.passive(s.bytes()));
-			}
-		}
-		for (DataPackSegments.Segment s : segments) {
-			if (s.active() && !DataPackSegments.inside(s, lo, hi)) {
-				kept.add(DataPackSegments.active(s));
-			}
-		}
-		int blob = kept.size();
-		kept.add(DataPackSegments.passive(packed));
-		ByteArrayOutputStream data = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(data, kept.size());
-		for (byte[] k : kept) {
-			WasmSections.writeRaw(data, k);
-		}
-
-		TypeSection types = WasmCodeModel.parseTypeSection(typeSec.payload());
-		List<byte[]> addedTypes = new ArrayList<>();
-		int voidType = -1;
-		int bytesType = -1;
-		for (int t = 0; t < types.count(); t++) {
-			TypeDef def = types.types().get(t);
-			if (voidType < 0 && def instanceof FuncType f && f.params().isEmpty() && f.results().isEmpty()) {
-				voidType = t;
-			}
-			if (bytesType < 0 && def instanceof ArrayType a && a.elem().storage().code() == 0x78) {
-				bytesType = t;
-			}
-		}
-		if (voidType < 0) {
-			voidType = types.count() + addedTypes.size();
-			addedTypes.add(new byte[] { 0x60, 0x00, 0x00 });
-		}
-		if (bytesType < 0) {
-			bytesType = types.count() + addedTypes.size();
-			addedTypes.add(new byte[] { 0x5E, 0x78, 0x01 });
-		}
-		int[] defTypes = WasmSections.parseFunctionSection(functionSec.payload());
-		int imported = WasmSections.importedFunctionCount(module);
-		int decoder = imported + defTypes.length;
-		@Nullable Section startSec = WasmSections.find(sections, SEC_START);
-		int start = startSec == null ? -1 : WasmSections.readU(startSec.payload(), new int[] { 0 });
-		byte[] body = decoderBody(bytesType, blob, packed.length, lo, start);
-
-		int before = dataSec.payload().length;
-		int after = data.size() + body.length + 8 + addedTypes.stream().mapToInt(b -> b.length).sum();
-		if (before - after < MIN_SAVING) {
-			return module;
-		}
-
-		ByteArrayOutputStream functions = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(functions, defTypes.length + 1);
-		for (int t : defTypes) {
-			WasmSections.writeU(functions, t);
-		}
-		WasmSections.writeU(functions, voidType);
-		ByteArrayOutputStream code = new UnsynchronizedByteArrayOutputStream();
-		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
-		WasmSections.writeU(code, entries.size() + 1);
-		for (byte[] entry : entries) {
-			byte @Nullable [] rewritten = DataPackSegments.remapData(entry, remap);
-			if (rewritten == null) {
-				return module;
-			}
-			byte[] out = rewritten;
-			WasmSections.writeU(code, out.length);
-			WasmSections.writeRaw(code, out);
-		}
-		WasmSections.writeU(code, body.length);
-		WasmSections.writeRaw(code, body);
-		ByteArrayOutputStream startPayload = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(startPayload, decoder);
-		ByteArrayOutputStream dataCount = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(dataCount, kept.size());
-
-		List<Section> rebuilt = new ArrayList<>();
-		boolean startWritten = false;
-		boolean countWritten = false;
-		for (Section s : sections) {
-			int id = s.id();
-			// The sections that follow the start section's slot, in the order the
-			// binary format fixes: element (9), data count (12), code (10), data (11).
-			if (!startWritten && (id == 9 || id == SEC_DATA_COUNT || id == SEC_CODE || id == SEC_DATA)) {
-				rebuilt.add(new Section(SEC_START, startPayload.toByteArray()));
-				startWritten = true;
-			}
-			if (!countWritten && (id == SEC_CODE || id == SEC_DATA)) {
-				rebuilt.add(new Section(SEC_DATA_COUNT, dataCount.toByteArray()));
-				countWritten = true;
-			}
-			switch (id) {
-				case SEC_TYPE -> rebuilt.add(new Section(SEC_TYPE, WasmSections.appendTypes(s.payload(), addedTypes)));
-				case SEC_FUNCTION -> rebuilt.add(new Section(SEC_FUNCTION, functions.toByteArray()));
-				case SEC_START, SEC_DATA_COUNT -> {
-					// Rewritten in their place above.
-				}
-				case SEC_CODE -> rebuilt.add(new Section(SEC_CODE, code.toByteArray()));
-				case SEC_DATA -> rebuilt.add(new Section(SEC_DATA, data.toByteArray()));
-				default -> rebuilt.add(s);
-			}
-		}
-		return WasmSections.assemble(rebuilt);
+		byte[] packed = compress(image.bytes());
+		DataPackSegments.Rebuild rebuild = image.rebuild(packed);
+		int voidType = rebuild.type(new byte[] { 0x60, 0x00, 0x00 },
+				def -> def instanceof FuncType f && f.params().isEmpty() && f.results().isEmpty());
+		int bytesType = rebuild.type(new byte[] { 0x5E, 0x78, 0x01 },
+				def -> def instanceof ArrayType a && a.elem().storage().code() == 0x78);
+		int decoder = rebuild.firstFunction();
+		rebuild.function(voidType,
+				decoderBody(bytesType, rebuild.segment(), packed.length, image.lo(), rebuild.start()));
+		return rebuild.module(decoder);
 	}
 
 	/**
 	 * Packs the module's active data segments at the size levels: the Huffman-coded
-	 * alternative of {@code WasmHuffmanDataPack} and the range-coded one of
-	 * {@code WasmRangeDataPack} are built too and the smallest raw module of the three is
-	 * returned, the earlier of these on a tie. Their decoders are larger and take longer,
-	 * so a small module whose LZ4 stream is already small keeps LZ4.
+	 * alternative of {@code WasmHuffmanDataPack} is built too and the smaller raw module
+	 * of the two is returned, this one on a tie. Its decoder is a kilobyte larger, so a
+	 * small module whose LZ4 stream is already small keeps LZ4.
 	 * @param module a finished core module
-	 * @param smallest {@code true} where the module's bytes are what is asked for,
-	 * whatever its decoder's time; every other compile packs as {@link #pack(byte[])}
-	 * does
+	 * @param smallest {@code true} where the module's bytes are what is asked for; every
+	 * other compile packs as {@link #pack(byte[])} does
 	 * @return the packed module, or the input itself
 	 */
 	public static byte[] pack(byte[] module, boolean smallest) {
+		byte[] lz4 = pack(module);
 		if (!smallest) {
-			return pack(module);
+			return lz4;
 		}
-		byte[] best = pack(module);
-		for (byte[] other : List.of(WasmHuffmanDataPack.pack(module), WasmRangeDataPack.pack(module))) {
-			if (other.length < best.length) {
-				best = other;
-			}
-		}
-		return best;
+		byte[] huffman = WasmHuffmanDataPack.pack(module);
+		return huffman.length < lz4.length ? huffman : lz4;
 	}
 
 	/**

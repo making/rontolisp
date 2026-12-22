@@ -156,6 +156,37 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
   to 66), wall / CPU s: default 433 / 1,306; `-XX:-UseJVMCICompiler` 432 / 1,084;
   `-XX:+UseParallelGC` 420 / 1,211; `-XX:ReservedCodeCacheSize=1g` 450 / 1,307;
   `-XX:TieredStopAtLevel=1` 670 / 844. None is the plugin's to set.
+- **No flag of a JVM halves it; the native binary does** (2026-12-22; the component by the
+  CLI, the runs of a round started together; wall s / CPU s (user + sys) / RSS GB):
+
+  | round, load | the JVM as it is | what was tried |
+  | --- | --- | --- |
+  | 25 to 40 | 301 / 1,070 / 4.8 | `-XX:-UseJVMCICompiler` (C2) 296 / 885; `-XX:CompileThresholdScaling=4` 320 / 851; `-Djdk.graal.CompilerConfiguration=economy` 396 / 696; C2 `-XX:-TieredCompilation` 321 / 863; `-XX:+UseSerialGC` 389 / 1,005 / 3.8 |
+  | 24 to 45 | 317 / 1,072 / 5.3 | an AOT cache of a training compile (`-XX:AOTMode=record`, `create`: 73 MB) 291 / 936 / 6.5, and 314 / 883 with C2, which is C2's alone; the one-command cache (38 MB) 319 / 1,081, nothing ([jvm-aot-cache.md](jvm-aot-cache.md)); C2 with the thresholds times 4: 336 / 782, and with `-XX:+UseParallelGC` 330 / 721 / 6.0 |
+  | 46 to 141 | 450 / 1,256 / 5.3; the Worker 461 / 1,295 / 6.0 | **the native binary 413 / 497 / 10.3, the Worker 421 / 516 / 5.3**; C2, thresholds times 4, ParallelGC 448 / 833 |
+
+  The best of a JVM's flags is a third less CPU at the same wall, in a JVM the plugin
+  would have to start; the binary is 40% of the CPU at 92% of the wall, the same bytes
+  (component `61fcb1650fb0d148`, Worker `a9b3c3074be1650a`), and it is what the plugin
+  compiles with ([jvm-export.md](jvm-export.md), "The plugin's `wasm` goal").
+  - **The binary's heap wants a bound, not a size**: with none (80% of 251 GB) it grows to
+    11.5 GB for no shorter a compile (512 / 511; six binaries together, load 125 to 150);
+    `-Xmx8g` 408 / 565 / 3.4, 6g 413 / 563 / 3.1, 4g 413 / 592 / 3.0, 3g 478 / 577 / 3.1.
+    `-Xms4g` and `-Xms2g` under `-Xmx8g` gain nothing (547 to 610 and 559 to 566 CPU s
+    against 565 to 610, each twice). Its collections are 222 pauses of 8.6 s in all and 39
+    concurrent cycles, started by humongous allocations (`-XX:+PrintGC`, on standard
+    output).
+  - **8 collector threads in the place of the 43 and 11 it takes of 64 processors**: 529
+    and 539 CPU s against 565 and 610 at the same wall (664 and 670 s against 660 and 681,
+    load 117 to 170), 470 against 497 and 458 to 461 against 497 to 578 in two other
+    rounds. `-XX:ParallelGCThreads=8 -XX:ConcGCThreads=2` is what the plugin gives a binary
+    that takes them, on a machine of more than 8 processors.
+  - **Trap: one configuration twice in one round is 335 and 489 s, 497 and 578 CPU s**
+    (load 19 rising to 130). A difference of a tenth between two single runs is none.
+  - **Trap: under a load of twice the processors the binary's build is the longer one**
+    (755 s against 672 for the two executions at once in the JVM, load 150 to 178; 377
+    against 397 at load 55 to 78): a process of few threads is given less of an
+    overbooked machine than a JVM with its JIT's and collector's.
 - **Trap: CPU time is not independent of the load here** (two logical CPUs a core): the
   same compile is 950 CPU s at load 15 and 1,306 at load 50, its compile thread 222 and
   332. A comparison is two builds started together.
@@ -182,6 +213,64 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
   the CPU at 84% to 94%. **RSS is the heap G1 grew to under a
   32 GiB limit, not what the two compiles need**: 7.1 GB under `-Xmx8g`, 15.8 and 17.5 GB
   in builds started beside others (load 94 to 114).
-- **Not taken**: a cache of parsed files (3 s a compile); any JVM flag (the build's JVM is
-  its user's); the two compiles sharing a front end (the boundary is read by the lowering).
+- **By the native binary the build is at 43% of the base's CPU and 51% of its wall**
+  (2026-12-22, the tree `5be071e6f` with the plugin's engine; `mvn -o package` of
+  `spring-boot-webmvc`, wall s / CPU s / RSS GB, a process's for the binary; the modules
+  the same bytes in every build, component 5,099,332 / 2,481,853 `61fcb1650fb0d148`,
+  Worker 4,959,485 / 2,444,852 `a9b3c3074be1650a`):
+
+  | | one execution after the other in the JVM | the two at once in the JVM | the two at once by the binary |
+  | --- | --- | --- | --- |
+  | one load: the at-once builds run again beside the first until it ends, load 61 falling to 47 | 627 / 2,172 / 5.3 | 353 / 1,975 / 9.8, then 298 / 1,757 / 8.7 | 330 / 977 / 3.8, then 308 / 899 / 3.7 |
+  | started together, load 55 falling to 18, the binary's collector threads not yet bounded | 695 / 2,171 / 5.3 | 397 / 1,943 / 8.2 | 377 / 1,116 / 3.2 |
+  | started together and six other builds beside, load 151 to 178 | 1,308 / 2,584 / 5.4 | 672 / 2,195 / 14.4 | 755 / 1,180 / 5.8 |
+
+  In CPU the binary's build is at 41% to 51% of the base, in wall at 49% to 58%; the two at
+  once in the JVM are at 81% to 91% and 48% to 57%. **The wall is one compile's**, which
+  by the binary is as long as in the JVM under one load (2% shorter over the four builds
+  of the first row; 7% to 8% for one compile alone) and longer on a machine booked twice
+  over: what is left of the wall is inside a compile.
+- **One compile by the binary, by phase: the JVM's wall, phase for phase** (2026-12-22,
+  the merged tree `e66f52c03` with a mark at each phase's end, the times the kernel's of
+  `/proc`; the four compiles together, load 27 to 35; s of wall / process CPU / the
+  compile thread's CPU; the modules the same bytes by both, component 5,099,332 /
+  2,481,852 `33ce0240e62d12cb`, Worker 4,524,226 / 2,210,805 `53590199e2559fcd`):
+
+  | phase | component, binary | component, JVM | Worker, binary | Worker, JVM |
+  | --- | --- | --- | --- | --- |
+  | `Java.read` | 50 / 66 / 48 | 55 / 261 / 53 | 53 / 75 / 51 | 49 / 244 / 48 |
+  | splices, user macros, prelude | 20 / 21 / 20 | 21 / 47 / 20 | 16 / 19 / 16 | 19 / 45 / 19 |
+  | `LibraryDefunPruner` | 8 / 9 / 8 | 7 / 20 / 7 | 8 / 9 / 8 | 8 / 20 / 8 |
+  | start-up run | 27 / 59 / 26 | 25 / 96 / 25 | 40 / 96 / 38 | 33 / 118 / 32 |
+  | clock check (the second run is beside the first) | 5 / 6 / 0 | 3 / 6 / 0 | 4 / 6 / 0 | 5 / 8 / 0 |
+  | `Image.<init>` | 3 / 6 / 3 | 3 / 4 / 3 | 3 / 3 / 3 | 3 / 4 / 3 |
+  | fold | 62 / 84 / 5 | 61 / 152 / 5 | 56 / 82 / 6 | 55 / 129 / 5 |
+  | image written | 4 / 4 / 4 | 5 / 17 / 5 | 3 / 5 / 3 | 5 / 22 / 5 |
+  | backend up to the module | 43 / 61 / 40 | 52 / 190 / 49 | 41 / 58 / 38 | 50 / 176 / 45 |
+  | shake | 23 / 43 / 20 | 32 / 172 / 28 | 23 / 42 / 21 | 37 / 184 / 33 |
+  | the compile | 245 / 360 / 173 | 264 / 965 / 195 | 247 / 395 / 183 | 262 / 951 / 198 |
+
+  The front end and the fold are the same seconds in both; the binary is ahead in the
+  backend and the shake, whose code a JVM meets cold late in a compile, and behind in the
+  start-up run, an interpreter's dispatch a JIT has profiles for. The fold is a quarter of
+  the wall, one thread's walk while the compile's thread waits (5 s of its own).
+- **Not taken**: a cache of parsed files (3 s a compile); any JVM flag, and a JVM the
+  plugin would start for them (a third less CPU at best, above); the two compiles sharing
+  a front end (the boundary is read by the lowering).
+  - **A cache across builds**: after one string of the controller changed, 149 of the
+    86,703 forms the backend is given differ, half of them by a name spelt from an offset
+    in the source (`--dump-ir` of the component, 2026-12-22). But every phase before the
+    backend is of the whole program and answers only by running, and the module's tables
+    (indices, the shake, the outliner) are the whole program's: what keeps work soundly is
+    an incremental compiler, a dependency record a lowered body and a folded fact, not a
+    cache beside this one.
+  - **The binary at `-O3`**: 3% of a compile's wall for a binary half as large again
+    ([startup-image.md](startup-image.md), "The image").
+  - **The size rule's second backend run known beforehand**: on `rest-controller`'s Worker
+    it is 165 CPU s of 1,373 and 11 s of 346 (`auto` against `all`, the component at
+    `config` in both, load 138 to 160; the same bytes), and the image's module wins by
+    11.0% raw and 7.0% gzip (2,116,215 / 1,053,643 against 2,378,104 / 1,132,971 as it
+    came). What would skip the run is a guess of the rule's answer, and the answer is the
+    output: a wrong guess is another module of the same source. `all` is the level that
+    compiles once.
   What is left is in the item's todo.

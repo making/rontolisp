@@ -312,8 +312,12 @@ any method reached or not, takes a value as a missing class or interface that is
 value's own type, takes a value of a missing class as a class other than `Object`, or has a
 `catch` clause or a `throw` of a missing class. Every use that links it then throws
 `NoClassDefFoundError`, as on a JVM: the program's own calls, `Class.forName` of its name and
-a class under it too. The compilation warns of each, with the place in the class's code that
-needs the missing class:
+a class under it too. What only loads the class does not throw, as on a JVM: a class literal
+of it, and `Class.forName(name, false, loader)`, answer its class object, which says its
+names, its modifiers and the classes above it, and which no value is an instance of; asking
+that object its methods, fields or constructors links the class, and throws. The compilation
+warns of each statement that throws, with the place in the class's code that needs the
+missing class:
 
 ```
 warning: app/Main.java:26:13: the class geo.Adapter cannot be linked: geo-sources.jar!/geo/Adapter.java:7:33: the class org.marks.Trust cannot be read: cannot find symbol: class Trust; where it runs, it throws java.lang.NoClassDefFoundError
@@ -482,11 +486,11 @@ the metadata says).
   is not found (`ClassNotFoundException`), as GraalVM's `native-image` answers by default,
   where a JDK finds any class of its class path; a class an index of annotated classes
   lists is found as before ([Annotations](servlet.md#annotations)). `Class.forName` of a
-  constant name finds its class without an entry, as `native-image` folds such a call. A
-  constant name a static or private method hands on unchanged to `Class.forName`
-  (`ClassUtils.isPresent("java.net.http.HttpClient", loader)` in Spring) finds a class of
-  the JDK without an entry, as on every JDK; a class of the program or of the source path
-  asked for that way needs its entry.
+  constant name finds its class without an entry, as `native-image` folds such a call. So
+  does a constant name a static or private method hands on unchanged to `Class.forName`
+  (`ClassUtils.isPresent("tools.jackson.databind.ObjectMapper", loader)` in Spring): a
+  class of the source path, as a JDK finds one on its class path, and a class of the JDK,
+  as on every JDK.
 - **A library's class an entry names answers reflection as a JDK does**: its members listed
   and looked up by name and types, with their types and modifiers, the class's modifiers.
   It runs the members the entry declares: a method or a constructor (`<init>`) by its name

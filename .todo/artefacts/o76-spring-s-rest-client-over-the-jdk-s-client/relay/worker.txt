@@ -1,0 +1,8 @@
+GET /relay?url=http://ORIGIN/hello -> hello-from-fetch [200] [text/plain;charset=UTF-8]
+POST /relay?url=http://ORIGIN/echo text/plain a text sent on -> POST /echo type=text/plain length=14 te=None accept=*/* body=a text sent on [200] [text/plain;charset=UTF-8]
+PUT /relay?url=http://ORIGIN/echo application/octet-stream octets -> PUT /echo type=application/octet-stream length=6 te=None accept=*/* body=octets [200] [text/plain;charset=UTF-8]
+GET /greeting?url=http://ORIGIN/greeting -> {"name":"origin","message":"Hello"} [200] [application/json]
+POST /greeting?url=http://ORIGIN/back application/json {"name":"json","message":"Hi"} -> {"name":"json","message":"Hi"} [200] [application/json]
+GET /greeting?url=http://ORIGIN/hello -> {"timestamp":"...","status":500,"error":"Internal Server Error","path":"/greeting"} [500] [application/json]
+GET /relay?url=http://ORIGIN/status/404 -> the other server answered 404 [502] [text/plain;charset=UTF-8]
+GET /nope -> {"timestamp":"...","status":404,"error":"Not Found","path":"/nope"} [404] [application/json]

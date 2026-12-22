@@ -1,12 +1,29 @@
-# The Spring Boot Worker's bytes: the census tools and the coder's lab
+# The Spring Boot Worker's bytes: the census tools and the coders' labs
 
 What `.kb/spring-boot-worker-census.md` and `.kb/optimize-dead-code-elimination.md` ("The
-initial memory, packed: range coding") were measured with, 2026-12-22 at `e59586aca`.
+initial memory, packed: Huffman codes by block") were measured with, 2026-12-22: the census
+at `e59586aca`, the coders against `6be824aa8`.
 
-Nothing here was read off another coder's source. The range coder is range coding as G. N. N.
-Martin described it (1979), with binary decisions and adaptive probabilities; the model's
-shape (the trees, the slots) is `WasmRangeDataPack`'s own. `xz`, `zstd` and `gzip` were run as
+## Where the Huffman pack's parts come from
+
+Nothing here was read off another coder's source; `xz`, `zstd` and `gzip` were run as
 programs, for their sizes and times alone.
+
+| Part of `WasmHuffmanDataPack` | Basis |
+| --- | --- |
+| a code's assignment from its lengths | RFC 1951 section 3.2.2 |
+| the lengths written as symbols of a first code, with runs of zeros and of the length before | RFC 1951 section 3.2.7 (its symbols 16, 17 and 18, their counts and plain bits) |
+| lengths of the least total under a limit | the package-merge construction (Larmore and Hirschberg, "A fast algorithm for optimal length-limited Huffman codes", 1990) |
+| a value as a slot and plain bits | RFC 1951 section 3.2.5's bases and extra bits, here by a rule (four slots an octave) |
+| matches found by chains of a hash, a literal where the next byte matches longer | RFC 1951 section 4 |
+| a match naming a distance used before | RFC 8878, "Repeat Offsets"; how many, their order and a block starting with none are this pack's, by `lab/Lab6.java` |
+| the blocks' boundaries, the parse by prices (the cheapest path over the positions), the limits of 11, 9 and 7 bits | this pack's, each by a measurement (`lab/Lab6.java`, the pack itself on the image) |
+| the decoder's reading (56 to 63 bits behind one load of eight bytes) and the rule that lets it decode where the image stands | derived in `WasmHuffmanDataPack.compress`'s comments: the bits read are eight times the bytes passed less the bits held |
+
+The range coder that stood in its place for a day was range coding as G. N. N. Martin
+described it (1979) under a model of its own; `lab/Lab.java`, `Lab2`, `Lab4`, `Lab5`,
+`tools/PackDrive.java` and `tools/RangeProbe.java` are its measurements and compile against a
+tree that has it (`c5e689f36` to `6be824aa8`).
 
 ## The module compiled
 
@@ -23,7 +40,9 @@ SOURCE_DATE_EPOCH=1767225600 java -Drontolisp.startup-image=all \
   -o worker.wasm --no-wasi --host-output --emit-worker-entry 2> build.err
 ```
 
-The same bytes as `mvn package`'s `target/worker/worker.wasm`.
+The same bytes as `mvn package`'s `target/worker/worker.wasm`; `tools/cli-worker2.sh` does it
+for each Spring Worker from its status file (checked again for `hello-mvcfn` `-Pspring` and
+`rest-controller`).
 
 ## The census (`tools/`)
 
@@ -36,25 +55,38 @@ The same bytes as `mvn package`'s `target/worker/worker.wasm`.
 | `census.diff` | -- | two measurement switches, never a build: `-Drontolisp.wasm.debug-data-map=FILE` (the string table: kind, address, bytes, who placed it, the text's beginning) and `-Drontolisp.startup-image.debug-bytes=FILE` (the image's bytes by what they are of: an instance's by its class) |
 
 `census.diff` applies to `e59586aca`; the module it compiles is the same bytes.
-`datacensus.py` reads an LZ4-packed module: one compiled before the range-coded pack, or at
-the default level.
+`datacensus.py` reads an LZ4-packed module: one compiled at the default level.
 
-## The coder (`lab/`, `tools/`)
+## The Huffman pack (`lab/`, `tools/`)
 
-- `lab/Lab.java IMAGE`: the image's cost, in the model's own bits, under several parses
-  (window, chain, lazy, the distance before) and models (the literals' context, a literal
-  behind a match, the probabilities' shift); `Lab2.java` the same tokens under tables of
-  codes, whole and by block; `Lab4.java IMAGE N` with N distances kept; `Lab5.java IMAGE
-  CHAIN` a parse by prices. `IMAGE` is the memory a module starts with, as bytes
-  (`datacensus.py`'s decoding, or the active segments of `-Drontolisp.wasm.debug-core`'s
-  module).
-- `tools/mkmodule.py IMAGE BASE OUT.wasm`: a module whose memory starts as the image;
-  `tools/PackDrive.java` (package `am.ik.wasm`, beside the compiled classes) packs it by each
-  pack; `tools/time.mjs IMAGE BASE MODULE...` instantiates each under node, checks the
-  memory and prints the medians (`--liftoff-only`, `--no-liftoff` for a tier alone).
-- `tools/RangeProbe.java IMAGE [NAME FROM LENGTH]...` (package `am.ik.wasm`): the range-coded
-  stream of an image, and what each named span costs it (the stream with the span zeroed,
-  less).
+- `tools/prepack.diff`: a measurement switch, never a build:
+  `-Drontolisp.wasm.debug-prepack=FILE` writes the module as the pack receives it
+  (`FILE.<its length>`), so every pack is tried on it in seconds. A final module differs from
+  the packed one by the passes behind the pack alone, the same for either pack: the Workers'
+  differences are the packed modules' to the byte.
+- `tools/ImageOf.java MODULE OUT` (package `am.ik.wasm`, beside the compiled classes): the
+  memory image a pack packs, and its first address. `tools/mkmodule.py IMAGE BASE OUT.wasm`: a
+  module whose memory starts as the image. `tools/PackDrive2.java MODULE`: it packed by LZ4
+  and by the Huffman pack, the pack's thread CPU. `tools/Lz4Check.java MODULE...`: the LZ4
+  pack against the file a baseline wrote.
+- `lab/Lab6.java IMAGE`: the exact bits of the coder's variants over one lazy parse (the
+  codes' limits, the slots' grain, the distances kept, the blocks' size, the lengths'
+  coding, a literal's code by its address, a code for a far distance's low bits). Its `main`
+  is the last round run; the earlier rounds' tables are in the knowledge base.
+  `lab/Stats.java IMAGE`: the parse's matches by length and distance.
+- `tools/SpanProbe.java IMAGE [NAME FROM LENGTH]...`: the Huffman stream of an image, and
+  what each named span costs it (the stream with the span zeroed, less).
+- `tools/time.mjs IMAGE BASE MODULE...`: each module instantiated in turn in one node
+  process, its memory checked, the medians and the least (`--liftoff-only`, `--no-liftoff`
+  for a tier alone). `tools/fresh.sh ROUNDS IMAGE BASE MODULE...`: the same, a process each.
 - `tools/requests.mjs DIR REQUESTS [ROUNDS]`: a Worker (`worker.js`, `worker.wasm`)
   answering a request a line (the o40 artefacts' `boot-requests.txt`), the instance's making
-  and the first request timed over fresh instances.
+  and the first request timed over fresh instances. `tools/worker-fresh.sh ROUNDS DIR`: a
+  Worker's three variants, the instance's making and the first request, a process each.
+- `tools/runtime.py CWASM...`: a precompiled module's best of five runs under wasmtime.
+- `tools/Fuzz.java OUTDIR COUNT SEED` (package `am.ik.wasm`): images of many shapes (text,
+  noise, zeros, records, a few symbols, earlier bytes again, rare bytes at the end), each a
+  module packed, a span now and then ending at the memory's last byte; `tools/check.mjs
+  OUTDIR` instantiates each and compares its memory, in and around the span. 1,500 modules,
+  1,127 of them packed, were equal under node 24 as it runs, `--liftoff-only` and
+  `--no-liftoff`.

@@ -155,8 +155,10 @@ with `setf`/`incf`/`push` without their own case.
   (LZ4 had the zeros: +269 B data); gathered AFTER their texts the Spring Worker's code grew 5.3 KB
   (the condition records' `%obj-new` constants passed 8 KB, a third LEB byte); ahead, -59.8 KB data
   and -1.1 KB code. Alone they grew small Workers' gzip (hello-config +566 B): a wide record repeated
-  the wide intern rows of its texts byte for byte, a match deflate took, so the intern rows pack in
-  the same word where the records do ([symbol-runtime-api.md](symbol-runtime-api.md)). The
+  the wide intern rows of its texts byte for byte, a match deflate took, so the intern rows packed
+  in the same word where the records do (until 2026-12-22: the intern table names a string by
+  its length since, [symbol-runtime-api.md](symbol-runtime-api.md), and a record's slot words
+  are their one copy; every Worker's gzip is smaller with it). The
   print name is interned as a VIEW into the tag's bytes (`StringTable.addTailOf`, ~600 B on a library
   with two dozen types) -- declined when the container is already a tree-shake candidate, since a cut
   `DroppableDataRange` must own its bytes (`LispLayout.printNameOfTag`). Do NOT "simplify" the struct
