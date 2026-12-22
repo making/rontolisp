@@ -321,8 +321,12 @@ JVM はクラスを最初にリンクする時点でそのコード全体を検�
 クラスやインターフェースとして扱うこと、存在しないクラスの値を `Object` 以外のクラスとして
 扱うこと、存在しないクラスの `catch` 節や `throw` です。拒否されたクラスをリンクする使用は、
 JVM と同じく、どれも `NoClassDefFoundError` を投げます。プログラム自身の呼び出し、その名前に
-対する `Class.forName`、その下のクラスも含みます。コンパイル時には、存在しないクラスを必要と
-するコードの位置を添えて、それぞれを警告します。
+対する `Class.forName`、その下のクラスも含みます。クラスをロードするだけの操作は、JVM と同じく
+例外を投げません。そのクラスのクラスリテラルと `Class.forName(name, false, loader)` は、クラス
+オブジェクトを返します。このオブジェクトは名前、修飾子、上位のクラスに答え、どの値もその
+インスタンスではありません。メソッド、フィールド、コンストラクターを尋ねるとクラスがリンクされ、
+`NoClassDefFoundError` が投げられます。コンパイル時には、例外を投げる文のそれぞれを、存在しない
+クラスを必要とするコードの位置を添えて警告します。
 
 ```
 warning: app/Main.java:26:13: the class geo.Adapter cannot be linked: geo-sources.jar!/geo/Adapter.java:7:33: the class org.marks.Trust cannot be read: cannot find symbol: class Trust; where it runs, it throws java.lang.NoClassDefFoundError
@@ -490,9 +494,10 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
   挙げるクラスは、これまでどおり見つかります（[アノテーション](servlet.md#annotations)）。定数の名前を
   渡す `Class.forName` は、項目がなくてもそのクラスを見つけます。`native-image` がこの呼び出しを
   コンパイル時に畳み込むのと同じです。static または private のメソッドが定数の名前をそのまま
-  `Class.forName` に渡す場合（Spring の `ClassUtils.isPresent("java.net.http.HttpClient", loader)`）、
-  JDK のクラスは項目がなくても見つかります。どの JDK にもそのクラスがあるためです。プログラムや
-  ソースパスのクラスをこの形で探すときは、項目が必要です。
+  `Class.forName` に渡す場合（Spring の
+  `ClassUtils.isPresent("tools.jackson.databind.ObjectMapper", loader)`）も、項目なしでクラスが
+  見つかります。ソースパスのクラスは、JDK がクラスパスから見つけるのと同じように見つかります。JDK の
+  クラスは、どの JDK にもあるので見つかります。
 - **項目が名前を挙げるライブラリのクラスは、JDK と同じようにリフレクションに答えます。** メンバーを
   一覧にし、名前と型で検索し、メンバーの型と修飾子、クラスの修飾子を返します。実行するのは項目が
   宣言するメンバーです。メソッドとコンストラクタ（`<init>`）は名前と引数の型で、フィールドは名前で
