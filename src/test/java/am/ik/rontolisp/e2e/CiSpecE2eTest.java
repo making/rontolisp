@@ -62,10 +62,16 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
  * again under {@code --simd}. That is the second axis, and it is a whole second pass
  * rather than a per-case flag or a chosen subset -- see {@link Accel}.
  * <p>
- * Runs only when {@code -Drontolisp.binary=<path>} points at a built native binary;
- * otherwise the whole factory is skipped (the regular {@code mvn test} job runs on the
- * JVM before the native binary exists). The two WASM backends are additionally skipped
- * when {@code wasmtime} is not on the {@code PATH}.
+ * The native binary {@code -Drontolisp.binary=<path>} runs every leg (the regular
+ * {@code mvn test} job runs on the JVM before a native binary exists). Without it, the
+ * factory is not skipped: the scalar {@code INTERPRETER} leg of the shared corpus runs
+ * through this JVM's own classpath ({@code java -cp ... RontoLispCli}, the always-present
+ * stand-in), so every push pins the interpreter's per-case output without a native build.
+ * The JVM leg's per-case output is pinned by {@code JvmDeadMethodEliminationCorpusTest},
+ * which already compiles and runs the corpus on the JVM in the plain test job. The
+ * remaining legs -- JVM, the two WASM backends, {@code --simd}, and the standalone cases
+ * -- report themselves skipped and need the binary. The two WASM backends are
+ * additionally skipped when {@code wasmtime} is not on the {@code PATH}.
  */
 class CiSpecE2eTest {
 
@@ -172,19 +178,8 @@ class CiSpecE2eTest {
 			@Nullable String sbcl) {
 
 		List<String> expectedLines(Backend backend) {
-			String text = null;
-			if (this.expectedByBackend != null) {
-				text = this.expectedByBackend.get(backend.name().toLowerCase());
-				// A WASI 0.3 component mirrors the Preview 1 WASM backend's output, so
-				// reuse a "wasm" override when no component-specific one is declared.
-				if (text == null && backend == Backend.WASM_COMPONENT) {
-					text = this.expectedByBackend.get(Backend.WASM.name().toLowerCase());
-				}
-			}
-			if (text == null) {
-				text = this.expected;
-			}
-			return splitLines(text == null ? "" : text);
+			return am.ik.rontolisp.testsupport.YamlResources.expectedLines(this.expected, this.expectedByBackend,
+					backend.name().toLowerCase(Locale.ROOT));
 		}
 	}
 
@@ -236,9 +231,8 @@ class CiSpecE2eTest {
 	@TestFactory
 	Stream<DynamicNode> e2e() throws Exception {
 		String binary = System.getProperty("rontolisp.binary");
-		assumeTrue(binary != null, "rontolisp.binary not set; skipping native-binary E2E");
-		Path bin = Path.of(binary).toAbsolutePath();
-		assumeTrue(Files.isExecutable(bin), () -> "not an executable binary: " + bin);
+		Path bin = binary == null ? null : Path.of(binary).toAbsolutePath();
+		assumeTrue(bin == null || Files.isExecutable(bin), () -> "not an executable binary: " + bin);
 
 		Spec spec = loadSpec();
 		Path program = writeProgram(spec);
@@ -374,18 +368,34 @@ class CiSpecE2eTest {
 					.formatted(output, largest, MAX_WASM_FUNCTION_BODY_BYTES));
 	}
 
-	private static DynamicContainer backendNode(Backend backend, Accel accel, Path bin, Path program, Spec spec,
-			Map<Backend, byte[]> scalarArtifacts) {
+	private static DynamicContainer backendNode(Backend backend, Accel accel, @Nullable Path bin, Path program,
+			Spec spec, Map<Backend, byte[]> scalarArtifacts) {
 		String leg = accel.label(backend);
+		if (bin == null && (backend != Backend.INTERPRETER || accel != Accel.SCALAR)) {
+			return dynamicContainer(leg,
+					Stream.of(dynamicTest("(skipped)", () -> abort(leg + " runs only with -Drontolisp.binary"
+							+ "; without one the plain test job runs the shared corpus's scalar INTERPRETER leg"))));
+		}
 		if ((backend == Backend.WASM || backend == Backend.WASM_COMPONENT) && !onPath("wasmtime")) {
 			return dynamicContainer(leg, Stream.of(dynamicTest("(skipped)", () -> abort("wasmtime not on PATH"))));
 		}
 		// The standalone cases are their own programs, so each compiles and runs inside
-		// its own lazily-executed test rather than in the one shared run below.
-		List<DynamicNode> standalone = spec.standaloneCases()
-			.stream()
-			.<DynamicNode>map(s -> dynamicTest("standalone: " + s.name(), () -> runStandalone(backend, accel, bin, s)))
-			.toList();
+		// its own lazily-executed test rather than in the one shared run below. Without
+		// the binary each one costs a fresh JVM start: 91 of them on the interpreter took
+		// 158 s wall / 536 s CPU through the classpath stand-in
+		// (.kb/test-execution.md, "The corpus in the plain test job").
+		List<DynamicNode> standalone;
+		if (bin == null) {
+			standalone = List.of(dynamicTest("(standalone cases skipped)",
+					() -> abort("standalone cases run only with -Drontolisp.binary")));
+		}
+		else {
+			standalone = spec.standaloneCases()
+				.stream()
+				.<DynamicNode>map(
+						s -> dynamicTest("standalone: " + s.name(), () -> runStandalone(backend, accel, bin, s)))
+				.toList();
+		}
 
 		BackendRun run;
 		try {
@@ -485,21 +495,22 @@ class CiSpecE2eTest {
 			return;
 		}
 		Result result = switch (backend) {
-			case INTERPRETER -> execCapture(command(List.of(bin.toString(), source.toString()), accel.flags()));
+			case INTERPRETER -> execCapture(rontolispCommand(bin, command(List.of(source.toString()), accel.flags())));
 			case JVM -> {
-				execLabeled("compile-jvm-" + standalone.name() + accel.fileTag(),
-						command(List.of(bin.toString(), source.toString(), "-o", stem + ".class"), accel.flags()));
+				execLabeled("compile-jvm-" + standalone.name() + accel.fileTag(), rontolispCommand(bin,
+						command(List.of(source.toString(), "-o", stem + ".class"), accel.flags())));
 				yield execCapture(command(accel.javaLauncher(), List.of(stem)));
 			}
 			case WASM -> {
-				execLabeled("compile-wasm-" + standalone.name() + accel.fileTag(),
-						command(List.of(bin.toString(), source.toString(), "-o", stem + ".wasm"), accel.flags()));
+				execLabeled("compile-wasm-" + standalone.name() + accel.fileTag(), rontolispCommand(bin,
+						command(List.of(source.toString(), "-o", stem + ".wasm"), accel.flags())));
 				yield execCapture(List.of("wasmtime", "--dir", ".", "--dir", "/tmp", stem + ".wasm"));
 			}
 			case WASM_COMPONENT -> {
-				execLabeled("compile-wasm-component-" + standalone.name() + accel.fileTag(), command(
-						List.of(bin.toString(), source.toString(), "-o", stem + ".component.wasm", "--component"),
-						accel.flags()));
+				execLabeled("compile-wasm-component-" + standalone.name() + accel.fileTag(),
+						rontolispCommand(bin,
+								command(List.of(source.toString(), "-o", stem + ".component.wasm", "--component"),
+										accel.flags())));
 				// -S tls=y: a standalone case may load the cl+ssl shim, whose client
 				// TLS layer imports wasi:tls -- a component without it does not link
 				// (.kb/tcp-sockets.md, "WASM TLS"). The corpus program never does.
@@ -535,13 +546,12 @@ class CiSpecE2eTest {
 	private static void assertRefusedCompile(Backend backend, Accel accel, Standalone standalone, Path bin, Path source,
 			String stem) throws Exception {
 		List<String> base = switch (backend) {
-			case INTERPRETER -> List.of(bin.toString(), source.toString());
-			case JVM -> List.of(bin.toString(), source.toString(), "-o", stem + ".class");
-			case WASM -> List.of(bin.toString(), source.toString(), "-o", stem + ".wasm");
-			case WASM_COMPONENT ->
-				List.of(bin.toString(), source.toString(), "-o", stem + ".component.wasm", "--component");
+			case INTERPRETER -> List.of(source.toString());
+			case JVM -> List.of(source.toString(), "-o", stem + ".class");
+			case WASM -> List.of(source.toString(), "-o", stem + ".wasm");
+			case WASM_COMPONENT -> List.of(source.toString(), "-o", stem + ".component.wasm", "--component");
 		};
-		Result result = execCapture(command(base, accel.flags()));
+		Result result = execCapture(rontolispCommand(bin, command(base, accel.flags())));
 		String where = "standalone case '%s' on %s: expected a refusal%n--- stderr ---%n%s".formatted(standalone.name(),
 				accel.label(backend), result.stderr());
 		assertThat(result.exit()).as("%s", where).isNotZero();
@@ -572,6 +582,38 @@ class CiSpecE2eTest {
 	}
 
 	/**
+	 * The rontolisp invocation: the native binary when {@code -Drontolisp.binary} names
+	 * one, otherwise this JVM's own classpath launcher ({@code java -cp ...
+	 * am.ik.rontolisp.cli.RontoLispCli}), the always-present stand-in of a plain test
+	 * job. It runs in a child process because the corpus needs a working directory of its
+	 * own (the {@code @TempDir}); the heap is the surefire fork's own {@code -Xmx6g}.
+	 */
+	private static List<String> rontolispCommand(@Nullable Path bin, List<String> args) {
+		List<String> command = new ArrayList<>();
+		if (bin != null) {
+			command.add(bin.toString());
+		}
+		else {
+			command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+			command.add("-Xmx6g");
+			command.add("-cp");
+			command.add(absoluteClasspath());
+			command.add("am.ik.rontolisp.cli.RontoLispCli");
+		}
+		command.addAll(args);
+		return command;
+	}
+
+	/** The test JVM's class path with every entry absolute: the child runs in workDir. */
+	private static String absoluteClasspath() {
+		List<String> entries = new ArrayList<>();
+		for (String entry : System.getProperty("java.class.path").split(java.io.File.pathSeparator)) {
+			entries.add((entry.isEmpty() ? Path.of("") : Path.of(entry)).toAbsolutePath().toString());
+		}
+		return String.join(java.io.File.pathSeparator, entries);
+	}
+
+	/**
 	 * What one backend leg produced: the program's standard output sliced per case, its
 	 * standard error (which is where {@code --simd} confesses a degrade), and the
 	 * compiled artifact, or {@code null} for the interpreter, which emits none.
@@ -579,19 +621,20 @@ class CiSpecE2eTest {
 	private record BackendRun(List<String> stdout, String stderr, byte @Nullable [] artifact) {
 	}
 
-	private static BackendRun runBackend(Backend backend, Accel accel, Path bin, Path program) throws Exception {
+	private static BackendRun runBackend(Backend backend, Accel accel, @Nullable Path bin, Path program)
+			throws Exception {
 		String tag = accel.fileTag();
 		List<String> flags = accel.flags();
 		return switch (backend) {
 			case INTERPRETER -> {
 				Result result = execLabeledCapture("interpret" + tag, withArguments(
-						command(List.of(bin.toString(), program.toString()), command(flags, List.of("--")))));
+						rontolispCommand(bin, command(List.of(program.toString()), command(flags, List.of("--"))))));
 				yield new BackendRun(splitLines(result.stdout()), result.stderr(), null);
 			}
 			case JVM -> {
 				String className = "Test" + accel.classTag();
 				execLabeledCapture("compile-jvm" + tag,
-						command(List.of(bin.toString(), program.toString(), "-o", className + ".class"), flags));
+						rontolispCommand(bin, command(List.of(program.toString(), "-o", className + ".class"), flags)));
 				Result result = execLabeledCapture("run-jvm" + tag,
 						withArguments(command(accel.javaLauncher(), List.of(className))));
 				yield new BackendRun(splitLines(result.stdout()), result.stderr(),
@@ -600,7 +643,7 @@ class CiSpecE2eTest {
 			case WASM -> {
 				String module = "test" + tag + ".wasm";
 				execLabeledCapture("compile-wasm" + tag,
-						command(List.of(bin.toString(), program.toString(), "-o", module), flags));
+						rontolispCommand(bin, command(List.of(program.toString(), "-o", module), flags)));
 				byte[] bytes = Files.readAllBytes(workDir.resolve(module));
 				requireRunnableModule(module, bytes);
 				// --dir . preopens the work dir so the file-stream cases can open files,
@@ -615,8 +658,8 @@ class CiSpecE2eTest {
 			}
 			case WASM_COMPONENT -> {
 				String module = "test" + tag + ".component.wasm";
-				execLabeledCapture("compile-wasm-component" + tag,
-						command(List.of(bin.toString(), program.toString(), "-o", module, "--component"), flags));
+				execLabeledCapture("compile-wasm-component" + tag, rontolispCommand(bin,
+						command(List.of(program.toString(), "-o", module, "--component"), flags)));
 				byte[] bytes = Files.readAllBytes(workDir.resolve(module));
 				requireRunnableModule(module, bytes);
 				Result result = execLabeledCapture("run-wasm-component" + tag,
@@ -761,16 +804,7 @@ class CiSpecE2eTest {
 	}
 
 	private static List<String> splitLines(String text) {
-		if (text.isEmpty()) {
-			return List.of();
-		}
-		List<String> lines = new ArrayList<>(List.of(text.split("\n", -1)));
-		// A trailing newline yields a final empty element; drop exactly one so
-		// "3\n" is one line, not two.
-		if (!lines.isEmpty() && lines.get(lines.size() - 1).isEmpty()) {
-			lines.remove(lines.size() - 1);
-		}
-		return lines;
+		return am.ik.rontolisp.testsupport.YamlResources.splitLines(text);
 	}
 
 	private static List<String> sublist(List<String> lines, int start, int count) {
