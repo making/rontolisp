@@ -5188,9 +5188,11 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   (`Class.getResourceAsStream`, slow in an image), the parse of the library's files 3.6 s.
   Kept: `heldIntrinsics` follows the intrinsic classes' own changes (`JavaClasses.intrinsics`:
   one registered, taken out, found held) and `madeUnder` reads the classes registered and
-  made since from the table's end (`registeredSince`, `madeSince`). Not taken: `bodies` by
-  the changes under its receiver alone (it reads `madeUnder`, each candidate's methods and
-  `isAbstract`, the superclasses of an interface's default).
+  made since from the table's end (`registeredSince`, `madeSince`): the first pass 33.6 s
+  by the same samples (its thread's CPU 44.5 -> 33.5 s; `bodies` 2.8 s, which asks
+  `madeUnder`), the same bytes. Not taken: `bodies` by the changes under its receiver
+  alone (it reads `madeUnder`, each candidate's methods and `isAbstract`, the superclasses
+  of an interface's default).
 - **Measured** (the Spring Boot example's Worker, compiled by the CLI as the pom's `worker`
   execution, byte-identical to the plugin's; 64 cores, load 5-10; JFR's method tracing,
   `-XX:StartFlightRecording:method-trace=am.ik.rontolisp.java.JavaLowering::program;...`):
