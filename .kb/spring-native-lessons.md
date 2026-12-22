@@ -335,7 +335,7 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
   What is left is one thread's seconds inside a compile: by phase and candidate in the
   open item of them.
 - **A binary built with a profile compiles the Worker 15% sooner, in every phase**
-  (2026-12-23; measured, CI builds none). `native-image --pgo=` of the profile an
+  (2026-12-23; built by CI's `native-image` job on non-PR runs). `native-image --pgo=` of the profile an
   instrumented binary (`--pgo-instrument`) wrote while it compiled another program,
   `rest-controller`'s closed Worker (1:56 of training, 41.8 MB of profile). The Boot
   Worker by three binaries of the tree `70390f766` started together -- as CI builds it,
@@ -394,6 +394,34 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
     at `--optimize`, the same bytes: `examples/cloudflare-workers/httpbin-ningle/check.lisp`
     21.1 -> 17.1 s, `examples/clojure/bundled-namespaces.clj` 13.6 -> 12.8 s,
     `examples/llm/llm.lisp` 3.1 -> 2.5 s.
+  - **CI builds it in the `native-image` job, on non-PR runs only**: an instrumented
+    binary (`--pgo-instrument`, the FFM upcalls withheld above), the training compile
+    (`rest-controller`'s closed Worker with `-XX:ProfilesDumpFile=`), then the build
+    with `--pgo=` of that profile; a pull request builds without a profile. The profile
+    is not kept in the tree: 41.8 to 53.3 MB of JSON (4.8 MB gzip -9) of method names
+    and signatures with call, conditional, virtual, monitor and sample counts, tied to
+    a build's method ids (GraalVM documents the profile as a summarized log of events).
+    Local cost of the steps (the tree `e4ac09c14`, load 35 to 70, a cached Rust build):
+    instrumented build 21:12 min including a cold 13 min Rust build (native-image
+    3m31s), training 1:56 to 3:00, the build with the profile 11:49 (native-image
+    8m51s) against 7:10 without one (native-image 4m52s), both `clean package
+    -DskipTests` with the git-info plugin skipped (JGit's scan took 2m30 here; CI runs
+    it on both). Binaries of that tree: 252,905,880 B without a profile, 208,013,720 B
+    with one (-44.9 MB).
+  - **What trains it: the Spring compile alone** (2026-12-23). Against the profile of
+    the Spring compile alone (`rest-ours.iprof`): adding the interpreter benchmark (the
+    bench report's 14 programs in one run: 162.9 -> 156.9 s user, -3.7%, 10 faster and
+    4 slower, load ~180; the binary 208.0 -> 209.6 MB); adding a Common Lisp compile
+    (`httpbin-ningle/check.lisp` 22.8 -> 20.5 s) and a Clojure compile
+    (`bundled-namespaces.clj` 16.7 -> 16.9 s, `llm.lisp` 4.15 -> 3.92 s; the binary
+    208.0 -> 230.7 MB, +22.7 MB). Neither is taken.
+  - **Three pairs, the two binaries of `e4ac09c14` started together, the Boot Worker**
+    (2026-12-23; wall s / user s, load, as built then with the profile): 384.6 / 594.4
+    against 333.4 / 515.4 (175 falling to 100); 249.8 / 404.6 against 218.3 / 355.0
+    (78 falling to 25); 233.6 / 367.9 against 206.0 / 314.0 (35 falling to 21): 51.1,
+    31.4 and 27.7 s sooner (11.8% to 13.3%), the module the same bytes in all
+    (4,035,870 / 2,048,890 `035faf3d9658ac0a`).
+  - **Other platforms**: built by the same steps; measured only on linux-x86_64.
 - **What a phase is made of, by the binary's samples** (2026-12-23; the tree
   `aba22a2b9`, the Worker, load 12 rising to 30, 236 s; s of the phase's main thread
   unless said):

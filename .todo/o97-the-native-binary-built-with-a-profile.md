@@ -11,45 +11,38 @@ work gives as much: the lowering's levers of the same day gave 3 s.
 
 ## Where it stands (2026-12-23)
 
-Measured, nothing built by CI. The profile was one training run's: the instrumented binary
-compiling `rest-controller`'s closed Worker (1:56, 41.8 MB of profile), another program
-than the one measured.
+Built by CI: the `native-image` job (`.github/workflows/ci.yaml`) builds the published
+binaries with a profile on non-PR runs -- an instrumented build with the FFM upcalls
+withheld (`--exclude-config` of the two resources, `-H:ConfigurationFileDirectories` of
+copies with `foreign.upcalls` emptied made with `jq`), the training compile of
+`rest-controller`'s closed Worker, then the build with `--pgo=`; pull requests build
+without a profile. The steps were run locally on the tree `e4ac09c14` (Oracle GraalVM
+25.0.5.1).
 
-`--pgo-instrument` does not build as the pom stands (GraalVM 25.0.5.1): `GraalError:
-mismatched definition` in each FFM upcall stub. The instrumented image builds with the
-`upcalls` of `META-INF/native-image/am.ik.rontolisp/rontolisp/reachability-metadata.json`
-and of `rontolisp-objc`'s withheld, by options alone (built and run so, its output the
-bytes of the binary without):
-
-```
-NATIVE_IMAGE_OPTIONS="--pgo-instrument \
-  --exclude-config .*rontolisp-0\.1\.0-SNAPSHOT\.jar META-INF/native-image/am\.ik\.rontolisp/rontolisp(-objc)?/reachability-metadata\.json \
-  -H:ConfigurationFileDirectories=<copies>/rontolisp,<copies>/rontolisp-objc"
-```
-
-each directory of `<copies>` holding that file with `foreign.upcalls` emptied. The image
-built with the profile (`--pgo=<profile>`) keeps the files as they are. The instrumented
-binary writes its profile where `-XX:ProfilesDumpFile=` says.
-
-Nothing measured loses by that one profile: the Java examples' corpus 14% less CPU, the
-interpreter 9% to 33% sooner on the bench report's fourteen programs, a Common Lisp and a
-Clojure compile 19% and 7% sooner, every output the same bytes.
-
-A profile of an older tree still serves: `3706912e1` built with the profile of
-`70390f766` (three items older) is 28 and 34 s sooner than built without (9% to 11%,
-where the tree's own profile gave 15%).
+- What trains it: the Spring compile alone. Against that profile alone, the interpreter
+  benchmark (14 programs) gave 3.7% less user time, mixed per program, for +1.5 MB of
+  binary; a Common Lisp and a Clojure compile gave 0-10% on their compiles for +22.7 MB.
+  Neither is in the job's training.
+- Where the profile comes from: the job, not the tree (41.8 to 53.3 MB of JSON, 4.8 MB
+  gzip -9). Cost: instrumented build + training + build with the profile against one
+  build without, 21:12 + 1:56..3:00 + 11:49 against 7:10 locally at load 35 to 70 (the
+  instrumented build with a cold Rust build of 13 min).
+- The Boot Worker by the two binaries of the tree, started together in three pairs:
+  384.6 -> 333.4 s (load 175 to 100), 249.8 -> 218.3 (78 to 25), 233.6 -> 206.0 (35 to
+  21): 51.1, 31.4 and 27.7 s sooner (11.8% to 13.3%), the module the same bytes
+  (4,035,870 / 2,048,890 `035faf3d9658ac0a`). The binaries: 252,905,880 B against
+  208,013,720 B.
 
 ## Plan
 
-1. What trains it: one Spring compile served everything measured. Decide whether an
-   interpreter run and a Common Lisp compile in the training add to it (measure each
-   against the Spring profile alone).
-2. Where the profile comes from: made in the `native-image` job (an instrumented build, the
-   training, the build with the profile: about twice the job, on each platform of the
-   matrix), or kept and made again from time to time (41.8 MB as written; a profile three
-   items old keeps two thirds of the gain).
-3. The other platforms of the matrix: whether `--pgo-instrument` builds there and what a
-   profile of Linux does for them.
+1. Done: the Spring compile alone trains it.
+2. Done: the profile is made in the `native-image` job on non-PR runs.
+3. The other platforms of the matrix (linux-aarch64, macos-aarch64): the same steps run
+   there; not measured locally. The first develop CI run confirms: jq on each runner,
+   the `native-image` job passes on all three legs (the training compile's dependency
+   resolution through Kagami), its time is about the instrumented build plus the
+   training plus the profiled build, and `native-image-verify` passes on the profiled
+   binaries.
 
 ## Exit
 

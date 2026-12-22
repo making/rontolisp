@@ -585,8 +585,10 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     together at load 60 to 68: the component 309 and 303 s against 316 and 311, the Worker
     324 against 334, the same CPU and the same bytes, the binary 354,748,824 B against
     232,327,576 -- 3% of a compile for half as much again to download);
-    `--pgo-instrument` does not build (GraalVM 25.0.5.1: `GraalError: mismatched
-    definition`); `-XX:MaxHeapFree=` 1 and 4 GB and `-Xmn4g -Xms6g` (138-147 s either side).
+    `--pgo-instrument` builds only with the FFM upcalls withheld, and CI builds the
+    binaries with a profile: 15% sooner and 45 MB smaller
+    ([spring-native-lessons.md](spring-native-lessons.md), "A binary built with a
+    profile"); `-XX:MaxHeapFree=` 1 and 4 GB and `-Xmn4g -Xms6g` (138-147 s either side).
     **`@EnableWebMvc` keeps the start-up run here** (2026-12-14: 3,993,074 B, 1,495,182
     deflated, against 4,023,164 and 1,466,573 as it came), as `rest-controller` does
     (3,208,071 against 3,285,308): the backend of the program as it came is the one spent for
