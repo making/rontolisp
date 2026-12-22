@@ -151,7 +151,7 @@ public final class HostFetchLibrary {
 			return program;
 		}
 		List<LispVal> out = new java.util.ArrayList<>(program);
-		out.addAll(forms(boundary, reentrant, FetchResponseShape.namesTimeout(program)));
+		out.addAll(forms(boundary, reentrant, HttpLibrary.namesTimeout(program)));
 		return out;
 	}
 
@@ -206,8 +206,7 @@ public final class HostFetchLibrary {
 		return forms(boundary, reentrant, false);
 	}
 
-	// timed: the program names a timeout option (FetchResponseShape.namesTimeout): its
-	// request
+	// timed: the program names a timeout option (HttpLibrary.namesTimeout): its request
 	// carries the first-byte deadline to the host, and a connect timeout is refused at
 	// the call; a program naming none keeps the forms it had.
 	private static List<LispVal> forms(HostBoundary boundary, boolean reentrant, boolean timed) {
@@ -320,7 +319,7 @@ public final class HostFetchLibrary {
 			return program;
 		}
 		List<LispVal> out = new java.util.ArrayList<>(program);
-		out.addAll(runnerForms(FetchResponseShape.namesTimeout(program), executable && waitsAmongThreads(program)));
+		out.addAll(runnerForms(HttpLibrary.namesTimeout(program), executable && waitsAmongThreads(program)));
 		return out;
 	}
 

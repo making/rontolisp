@@ -311,8 +311,8 @@ cases:
       :NAMES-THE-URL
       :NAMES-THE-URL
   # /slow answers after a second. Naming a timeout makes this whole corpus one of the
-  # programs a transport carries its timeout arm for; the Clojure client's corpus and
-  # the Java client's `async` program name none.
+  # programs a transport carries its timeout arm for; the Java client's `async` program
+  # and ClojureHttpClientHostFetchE2eTest's octet and proxy programs name none.
   - name: a-reply-head-is-due-within-its-first-byte-timeout
     source: |
       (print (handler-case

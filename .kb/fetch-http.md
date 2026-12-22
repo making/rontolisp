@@ -178,8 +178,8 @@ Component traps the corpus found:
 ## Timeouts
 
 **`:connect-timeout` and `:first-byte-timeout`, positive integers of milliseconds; a transport carries
-its timeout arm only in a program that NAMES one of the two keywords (`FetchResponseShape.namesTimeout`), so
-every other program compiles to the same bytes.** A non-positive-integer is refused at the call in the
+its timeout arm only in a program that NAMES one of the two keywords, or the Clojure client's `:timeout`
+(`HttpLibrary.namesTimeout`), so every other program compiles to the same bytes.** A non-positive-integer is refused at the call in the
 same words everywhere (`expects a positive integer of milliseconds`); an expired timeout fails the
 future (signals at the await). `:first-byte-timeout` is the JDK's `HttpRequest.Builder.timeout`: the
 HEAD is due, counted from the call; the body is not timed.
@@ -226,13 +226,19 @@ HEAD is due, counted from the call; the body is not timed.
   timeout, no error. Pinned by `web/playground-check.js` (a 1 s head under 100 ms, through the
   playground's broker; the sync refusal; a connect limit kept).
 - **The gate**: `HttpLibrary.untimed` substitutes the pre-timeout forms; `HostFetchLibrary` generates
-  the timed members only for a timed program. **Trap**: a program that builds the keyword at run time
-  (`intern`) and never spells it gets no timeout.
+  the timed members only for a timed program. Both ask `HttpLibrary.namesTimeout`: the two keywords,
+  or a Clojure program calling the HTTP client's kernel and spelling `:timeout`
+  (`ClojureArms.timesARequest`). The transport splices run before `ClojureLibrary`, whose timed
+  client spells `:first-byte-timeout`, so the Clojure clause is what times them
+  (`.kb/clojure-frontend.md`, "HTTP client"). **Trap**: a program that builds the keyword at run
+  time (`intern`, `(keyword "timeout")`) and never spells it gets no timeout.
 - **Pinned by** `java-http-server-spec.yaml` `async-handlers` (a request's limit passed and kept, a
   client's connect limit kept, on every served leg, reactor included), `fetch-spec.yaml`
   `a-reply-head-is-due-within-its-first-byte-timeout` (four legs; it
-  makes that corpus timed, so the untimed forms are covered by the Clojure corpus and the Java
-  `async` program), `java-http-spec.yaml` `a-request-and-a-connection-have-time-limits`,
+  makes that corpus timed, so the untimed forms are covered by the Java `async` program and
+  `ClojureHttpClientHostFetchE2eTest`'s octet and proxy programs), `clojure-http-spec.yaml`
+  `a-reply-head-is-due-within-the-timeout` (four legs) and `ClojureHttpClientHostFetchE2eTest`'s
+  client (the reactor), `java-http-spec.yaml` `a-request-and-a-connection-have-time-limits`,
   `HttpLibraryTest`, `HostFetchLibraryTest`, `FetchResponseShapeTest`, the runner's
   `a_head_is_due_within_the_first_byte_timeout_and_a_body_is_not`. An expiring CONNECT timeout has no
   pin (no local origin can hold a connect unanswered).

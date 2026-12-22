@@ -69,6 +69,15 @@ class ClojureHttpClientHostFetchE2eTest {
 		server.createContext("/query",
 				exchange -> answer(exchange, 200, String.valueOf(exchange.getRequestURI().getRawQuery())));
 		server.createContext("/status/404", exchange -> answer(exchange, 404, "missing"));
+		server.createContext("/slow", exchange -> {
+			try {
+				Thread.sleep(1000);
+			}
+			catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+			}
+			answer(exchange, 200, "slow");
+		});
 		// The request's content type and its body in hex: an octet body crosses as
 		// octets.
 		server.createContext("/octets-echo", exchange -> {
@@ -130,7 +139,10 @@ class ClojureHttpClientHostFetchE2eTest {
 			             (slurp (:body (http/get (url "/hello") {:as :stream})))
 			             (:body (http/get (url "/gzip")))
 			             (get-in (http/get (url "/gzip")) [:headers "content-encoding"])
-			             (subs (:body (http/post (url "/octets-echo") {:multipart [{:name "a" :content "x"}]})) 0 36)])))
+			             (subs (:body (http/post (url "/octets-echo") {:multipart [{:name "a" :content "x"}]})) 0 36)
+			             (try (http/get (url "/slow") {:timeout 100})
+			                  (catch java.net.http.HttpTimeoutException e (ex-message e)))
+			             (:body (http/get (url "/hello") {:timeout 60000}))])))
 			""";
 
 	@Test
@@ -145,7 +157,8 @@ class ClojureHttpClientHostFetchE2eTest {
 				""");
 		assertThat(node(dir, "driver.mjs", this.originUrl))
 			.isEqualTo("[200 \"ok\" \"got-header\" \"POST:héllo\" \"a=1+2\" 404 200 \"hello-from-fetch\""
-					+ " \"héllo, gzip\" nil \"multipart/form-data; boundary=B|2d2d\"]");
+					+ " \"héllo, gzip\" nil \"multipart/form-data; boundary=B|2d2d\" \"request timed out\""
+					+ " \"hello-from-fetch\"]");
 	}
 
 	/**

@@ -1449,12 +1449,49 @@ new, and the five fetch has (the JDK's on the interpreter and the JVM, `wasi:htt
 - A request runs the oracle's request interceptors in their order (`clojure.lisp`
   "rontolisp.http-client"), quirks included: `prefer-string-keys` drops a keyword header name
   beside a string one; `:form-params` sets the content type unless the KEYWORD key names one.
-  `:timeout` is open work. `:as :bytes` makes the request kernel a byte-array producer ("Byte
+  `:as :bytes` makes the request kernel a byte-array producer ("Byte
   arrays"). A body goes as octets (`.kb/fetch-http.md`, "The request body"); anything else, a
   reader included, is the oracle's `Don't know how to convert class Xto body` (sic); a missing
   File is `ofFile`'s `<path> not found` (a multipart part's, io's words). `:multipart` is the
   oracle's interceptor (hato's format) octet for octet; a File part's type is
   `Files.probeContentType` as Debian answers it (`%clojure-http-file-type`).
+- **`:timeout` is the oracle's `HttpRequest.Builder.timeout`, passed to fetch as
+  `:first-byte-timeout`** (`%clojure-http-timed` wraps the transport, so each redirect's head
+  is timed apart, as the oracle's are). Probed on clj 1.12.6 + babashka.http-client 0.4.23
+  (2026-12-23, a local origin): a head 1 s late under 300 ms throws `HttpTimeoutException`
+  `request timed out` (cause nil; `:async`: `ExecutionException` over it, `:async-catch` its
+  map); a 300 ms hop then a 1 s one under 1150 ms answers; a body is not timed; a blackholed
+  address throws `HttpConnectTimeoutException` `HTTP connect timed out` over one of its own;
+  `nil`/`false` is none; an integer is `Duration/ofMillis` (0 -> `Invalid duration: PT0S`,
+  -5 -> `PT-0.005S`, past a long `Value out of range for long: N`), a `Duration` as it is (zero
+  or negative refused, a positive nanosecond allowed), anything else (double, ratio, string,
+  keyword, character) the cast to `java.time.Duration`; a string key `"timeout"` is ignored.
+  The refusal comes at the call, under `:async` too. `%clojure-http-duration-text` is
+  `Duration.toString` for a zero or negative millisecond count, from its Javadoc and 21 probed
+  values (-1 ... Long.MIN). A `Duration` is read by the host arm `%clojure-host-duration`
+  (interpreter, JVM). Deviations: a part of a millisecond is one and the cap is
+  `Integer.MAX_VALUE` ms (the Java library's `TimedWire.millis`); a request with two faults may
+  report another first (the oracle checks the timeout after the URL's syntax and the headers,
+  before its scheme and the method; here the URL and the method go first). A transport's
+  timeout text becomes the oracle's class in `%clojure-http-timed-failure` (the words
+  `TimedWire.failure` lists).
+- **The timeout gate** (`.kb/fetch-http.md`, "Timeouts"): only a program calling the kernel and
+  spelling `:timeout` (`ClojureArms.timesARequest`) splices the timed client; any other takes
+  `ClojureLibrary.untimedHttp`'s -- the two `%clojure-http-timed*` calls dropped to their
+  argument, the refusal of `:timeout` by name back -- which is the client as it was byte for
+  byte (Worker, component, JVM, native IR compared, 2026-12-23). **Trap**: the untimed
+  substitution runs before the family strips, which rewrite a refusal's call
+  (`%clojure-unsupported-operation-exception` to a plain `error` where nothing catches it); after
+  them it put the unstripped refusal back (+41 B in a reactor). A spelt `:timeout` that is a
+  `deref` default makes a client program timed too: it costs bytes, not behaviour. Cost
+  (2026-12-23, `ClojureHttpClientHostFetchE2eTest`'s client, against the build refusing
+  `:timeout`): component 994,906 -> 999,842 B raw (2,162 of it http.lisp's request options),
+  224,363 -> 225,956 gzip -9 -n; reactor `--optimize=size` 215,313 -> 217,748, 86,068 ->
+  87,097, glue 12,941 -> 13,282; JVM class 39,109 -> 39,115. What it took: the Duration text
+  over generic arithmetic was 2,398 B on the component, 548 over a `(signed-byte 64)` parameter
+  (1,274 on the reactor; a loop over the units and `multiple-value` forms were larger); a
+  substring scan of the failure text 1,235, a suffix test 503 (`search` more than either) --
+  every transport's timeout text ENDS with its words.
 - The exchange is plain defuns answering an `async-lambda`'s future, never `async-defun`s:
   `LibraryDefunPruner` keeps every top-level form but an unreached DEFUN, so an async-defun in
   `clojure.lisp` would ride every Clojure program
@@ -1497,7 +1534,8 @@ new, and the five fetch has (the JDK's on the interpreter and the JVM, `wasi:htt
   where the oracle's `HttpURLConnection` uses `java.net.URL` (differing on `./g` against a
   pathless base, `a//b`, `///g`).
 - Pins: `FetchSpecE2eTest#clojureHttpClient` (`clojure-http-spec.yaml`: interpreter, JVM,
-  `--native`, component), `ClojureHttpClientTest` (lowering, refusals, the FETCH strip, a
+  `--native`, component), `ClojureHttpClientTest` (lowering, refusals, the FETCH strip, the
+  timeout gate, a
   binary Ring proxy, a second-origin redirect dropping the credential headers, which the
   one-origin corpus cannot show), `ClojureHttpClientHostFetchE2eTest` (node over the glue's
   `defaultHost()`: the client, an octet body, a Ring proxy),
