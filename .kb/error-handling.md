@@ -1761,14 +1761,19 @@ LIST `(INTEGER 0 (D))`, byte-identical on all four backends (wasm-GC: in EH mode
   the bound the capacity (an immutable string's character count, a character vector's total size
   ignoring the fill pointer).
 - **String index paths on the compile backends**: JVM `_charRef(Object, Object)` (boxed subscript,
-  `_ckBound`) and `_aref1`'s string branch (`_scount` + `_ckBound`); wasm `_str_char_ref`
-  (`_array.get`-walked capacity or `_str_char_at`'s -1, `_type_err`'s index arm) and the string arm of
-  `_idx_ref` / `_idx_bound` (`_str_char_count`). A string store's `%check-string-slot` runs `_charRef` /
-  `_str_char_ref` under the place's operator (`(SETF CHAR)`, `(SETF SCHAR)`, `(SETF AREF)`,
-  `(SETF ROW-MAJOR-AREF)`) after `%check-string`, `%check-index` and `%check-character`, so the value
-  still fails before the bound. Outside EH mode wasm traps rather than returning garbage.
-  Pinned by `ci-spec.yaml`'s `out-of-range-string-subscripts-are-type-errors`, and
-  `WasmLispCompilerIntegrationTest#anOutOfRangeIndexLeavesTheStringUsable`.
+  `_ckBound`) and `_aref1`'s string branch (`_scount` + `_ckBound`); wasm `_str_char_ref` (the
+  charvec capacity or `_str_char_count`, both checked by `_idx_in`; `_str_char_at` traps an
+  out-of-range index outside EH mode only) and the string arm of `_idx_ref` / `_idx_bound`
+  (`_str_char_count`). A string store's `%schar-set-runtime (s i c 'op)` makes every check under
+  its operator token -- `%check-string`, `%check-index`, `%check-character`, then
+  `%check-string-slot` (which runs `_charRef` / `_str_char_ref` under `(SETF CHAR)`, `(SETF SCHAR)`,
+  `(SETF AREF)`, `(SETF ROW-MAJOR-AREF)`) -- so the value still fails before the bound, and the site
+  is two lets, the call and a `setq`. The `%check-*` forms take a symbol variable as the operator:
+  the site passes this backend's token (wasm: the operator table row id as a fixnum; JVM: the
+  unspelled name or nil, renamed by the generated `_charRef$rt` / `_ckIdx$rt`). `_str_char_ref`
+  clears the operator register itself (`isLanding`). Outside EH mode wasm traps rather than
+  returning garbage. Pinned by `ci-spec.yaml`'s `out-of-range-string-subscripts-are-type-errors`,
+  and `WasmLispCompilerIntegrationTest#anOutOfRangeIndexLeavesTheStringUsable`.
 - **Cost (measured 2026-12-22 on the merged tree, baseline 9ddbba9b1, raw / gzip -9 -n)**: every
   module grows with the bounds code in the fixed helpers (the `_str_char_ref` rewrite, the string
   arms of `_idx_ref` / `_idx_bound`, `_str_char_at`'s -1) -- about 200-300 B for a small Worker:
@@ -1782,8 +1787,23 @@ LIST `(INTEGER 0 (D))`, byte-identical on all four backends (wasm-GC: in EH mode
   boundaries: hello-clack +599/+463, hello-tiny-routes +325/+280, hello-ningle +1991/+1580,
   httpbin-clack +443/+810, httpbin-tiny-routes +296/+292, httpbin-ningle +1350/+776, dog-fetcher
   +543/+113, dog-relay +422/+156, mvcfn `-Pspring` component (no `optimize` in its pom) +3957/+1280.
-  Alternative not taken: pass a dynamic operator token into `%schar-set-runtime` so the check lives
-  inside the helper and the site adds one argument instead of two `setq`s and a call.
+  Alternative not taken then: pass a dynamic operator token into `%schar-set-runtime` so the check
+  lives inside the helper and the site adds one argument instead of two `setq`s and a call -- taken
+  2026-12-22, the next bullet.
+- **Cost after the checks moved into `%schar-set-runtime` (measured 2026-12-22 against the same
+  tree cba0e3744 before, raw / gzip -9 -n)**: hello-servlet lite -134/-61, hello-mvcfn lite
+  -137/-48, httpbin -144/-48, httpbin-component -125/-70, ring-hello -164/-81, btc-ticker
+  -284/-146, hello-clack -284/-152, hello-tiny-routes -636/-88, hello-ningle -794/-248,
+  httpbin-clack -293/-79, httpbin-tiny-routes -175/+73 (gzip from relocated bytes), httpbin-ningle
+  -787/-461, dog-fetcher -663/-139, dog-relay -669/-111, hello --no-gc 0/0; mvcfn `-Pspring`
+  component -10,691/-4,985, hello-mvcfn-spring -222/-24, rest-controller -239/-108,
+  spring-boot-rest-client -91/-88, spring-boot-webmvc -95/-39. What remains: the operator token
+  (4 B a store site on wasm), the checks once inside the helper (~80 B in a module with a store;
+  a one-site non-EH module is +2), and the bound check in `_str_char_ref` (~40 B over the
+  pre-check shape); data sections are unchanged (hello-ningle 165,189 -> 165,188 B), so the
+  packing boundaries did not move. About half of 186's growth on small Workers (134 of 242) and
+  40% on hello-ningle (794 of 1,991) is recovered; the rest is the token per site and that
+  fixed-helper floor.
 
 ## A rank mismatch is a type-error over the array
 **Invariant: an `aref`, `(setf aref)`, `#'aref` or `#'array-row-major-index` whose subscript count

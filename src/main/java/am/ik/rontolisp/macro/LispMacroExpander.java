@@ -49735,26 +49735,13 @@ public final class LispMacroExpander {
 		LispSymbol var = parts.get(1) instanceof LispSymbol symbol ? symbol : new LispSymbol("__schar_s");
 		LispSymbol idxVar = new LispSymbol("__schar_i");
 		LispSymbol chVar = new LispSymbol("__schar_c");
-		// The checks the runtime defun cannot make under the store's name: the string of
-		// a char/schar place (an aref/elt place's string arm runs under stringp), the
-		// subscript and the value of every place, then the subscript against the
-		// string's capacity -- in that order, as the interpreter's %schar-set checks
-		// them. The checked subscript and value are stored back into their own let
-		// variables so the bound check and the runtime call read them without repeating
-		// the checks.
+		// The operator travels as a quoted name (or nil) to the runtime defun, whose
+		// body makes the checks under it: each backend passes the name as its own
+		// operator token, so the site is the pre-check shape (two lets, a call, a setq).
 		String head = scharSetPlace(cons);
 		String operator = scharSetOperator(cons);
-		boolean boundString = LispNames.CHAR.equals(head) || LispNames.SCHAR.equals(head);
-		LispSymbol strVar = boundString ? new LispSymbol("__schar_str") : var;
-		LispVal string = boundString ? checkOf(LispNames.CHECK_STRING_INTERNAL, var, operator) : var;
-		LispVal checks = makeProgn(List.of(
-				listToCons(List.of(new LispSymbol(LispNames.SETQ), idxVar,
-						checkOf(LispNames.CHECK_INDEX_INTERNAL, idxVar, operator))),
-				listToCons(List.of(new LispSymbol(LispNames.SETQ), chVar,
-						checkOf(LispNames.CHECK_CHARACTER_INTERNAL, chVar, operator)))));
-		LispVal write = fmtCall(LispNames.SCHAR_SET_RUNTIME, strVar, stringSlotCheckOf(strVar, idxVar, operator),
-				chVar);
-		LispVal body;
+		LispVal operatorArg = operator == null ? LispNil.INSTANCE : callOf(LispNames.QUOTE, new LispSymbol(operator));
+		LispVal write = fmtCall(LispNames.SCHAR_SET_RUNTIME, var, idxVar, chVar, operatorArg);
 		if (var != parts.get(1)) {
 			// A string no variable holds: a mutable one is written in place, as CL
 			// writes it; an immutable one has nowhere to keep the rebuilt string, so the
@@ -49762,33 +49749,46 @@ public final class LispMacroExpander {
 			LispVal stored = makeIf(callOf(LispNames.EQ_GENERAL, write, var), chVar,
 					callTimeUnsupportedStub("setf of " + (head == null ? LispNames.CHAR : head)
 							+ " cannot store into an immutable string that no variable holds"));
-			body = makeProgn(List.of(checks, stored));
-			if (boundString) {
-				body = makeLet(strVar.name(), string, body);
-			}
 			return makeLet(var.name(), parts.get(1),
-					makeLet(idxVar.name(), parts.get(2), makeLet(chVar.name(), parts.get(3), body)));
+					makeLet(idxVar.name(), parts.get(2), makeLet(chVar.name(), parts.get(3), stored)));
 		}
 		LispVal assign = listToCons(List.of(new LispSymbol(LispNames.SETQ), var, write));
-		body = makeProgn(List.of(checks, assign, chVar));
-		if (boundString) {
-			body = makeLet(strVar.name(), string, body);
-		}
-		return makeLet(idxVar.name(), parts.get(2), makeLet(chVar.name(), parts.get(3), body));
+		return makeLet(idxVar.name(), parts.get(2),
+				makeLet(chVar.name(), parts.get(3), makeProgn(List.of(assign, chVar))));
 	}
 
 	/**
-	 * {@code (%check-string-slot string index 'operator)}, or with nil for an unnamed
-	 * report: the bounds check of a string store
-	 * ({@link LispNames#CHECK_STRING_SLOT_INTERNAL}).
-	 * @param string the string place
-	 * @param index the subscript form
-	 * @param operator the reported operator, or null
-	 * @return the check
+	 * The operator form a {@code %check-string} / {@code %check-index} /
+	 * {@code %check-character} / {@code %check-string-slot} form computes at run time (a
+	 * symbol variable, the runtime token {@link #scharSetRuntimeDefun()} hands its
+	 * checks), or null for a literal operator or nil (an unnamed report).
+	 * @param cons the form
+	 * @return the symbol computing the operator token, or null
 	 */
-	private static LispVal stringSlotCheckOf(LispVal string, LispVal index, @Nullable String operator) {
-		return listToCons(List.of(new LispSymbol(LispNames.CHECK_STRING_SLOT_INTERNAL), string, index,
-				operator == null ? LispNil.INSTANCE : callOf(LispNames.QUOTE, new LispSymbol(operator))));
+	public static @Nullable LispVal checkOperatorForm(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		int opIndex = LispNames.CHECK_STRING_SLOT_INTERNAL
+			.equals(cons.car() instanceof LispSymbol head ? head.name() : null) ? 3 : 2;
+		return parts.size() > opIndex && parts.get(opIndex) instanceof LispSymbol symbol ? symbol : null;
+	}
+
+	/**
+	 * The operator a {@code %schar-set-runtime} call's last argument names when it is a
+	 * literal: nil for an unnamed report, the symbol for a quoted name, null for anything
+	 * else (no literal operator).
+	 * @param arg the call's last argument
+	 * @return nil, the named operator, or null
+	 */
+	public static @Nullable LispVal scharSetRuntimeOperatorArg(LispVal arg) {
+		if (arg instanceof LispNil) {
+			return arg;
+		}
+		if (arg instanceof LispCons quote && quote.car() instanceof LispSymbol q && LispNames.QUOTE.equals(q.name())
+				&& quote.cdr() instanceof LispCons body && body.car() instanceof LispSymbol op
+				&& body.cdr() instanceof LispNil) {
+			return op;
+		}
+		return null;
 	}
 
 	/**
@@ -49862,8 +49862,9 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The operator a {@code %check-string-slot} form names ({@link #stringSlotCheckOf}):
-	 * the quoted symbol of its third argument, or null for an unnamed report.
+	 * The operator a {@code %check-string-slot} form names
+	 * ({@link LispNames#CHECK_STRING_SLOT_INTERNAL}): the quoted symbol of its third
+	 * argument, or null for an unnamed report.
 	 * @param cons the form
 	 * @return the operator's symbol name, or null
 	 */
@@ -49878,17 +49879,28 @@ public final class LispMacroExpander {
 
 	/**
 	 * Builds the shared {@code %schar-set-runtime} defun: the body
-	 * {@link #expandScharSetFunctional} used to inline at every site. It answers the
-	 * string the write leaves behind -- the same object for a mutable character vector
-	 * (written in place through {@code %row-major-aset}), a fresh one for an immutable
-	 * string (rebuilt around the replaced character) -- so the one call site shape,
-	 * {@code (setq var (%schar-set-runtime var i c))}, serves both.
+	 * {@link #expandScharSetFunctional} used to inline at every site, plus the checks of
+	 * a string store under the operator token its fourth argument carries (the
+	 * {@code %check-*} forms with a runtime operator, see
+	 * {@link #checkOperatorForm(LispCons)}): the string, the subscript's type and the
+	 * value's type, then the subscript against the string's capacity -- in that order, as
+	 * the interpreter's {@code %schar-set} checks them, and only once per module rather
+	 * than at each site. It answers the string the write leaves behind -- the same object
+	 * for a mutable character vector (written in place through {@code %row-major-aset}),
+	 * a fresh one for an immutable string (rebuilt around the replaced character) -- so
+	 * the one call site shape, {@code (setq var (%schar-set-runtime var i c 'op))},
+	 * serves both.
 	 * @return the helper's definition
 	 */
 	public static LispVal scharSetRuntimeDefun() {
 		LispSymbol s = new LispSymbol("%scs_s");
 		LispSymbol i = new LispSymbol("%scs_i");
 		LispSymbol c = new LispSymbol("%scs_c");
+		LispSymbol op = new LispSymbol("%scs_op");
+		LispVal checkString = listToCons(List.of(new LispSymbol(LispNames.CHECK_STRING_INTERNAL), s, op));
+		LispVal checkIndex = listToCons(List.of(new LispSymbol(LispNames.CHECK_INDEX_INTERNAL), i, op));
+		LispVal checkCharacter = listToCons(List.of(new LispSymbol(LispNames.CHECK_CHARACTER_INTERNAL), c, op));
+		LispVal checkSlot = listToCons(List.of(new LispSymbol(LispNames.CHECK_STRING_SLOT_INTERNAL), s, i, op));
 		// %subseq-core, not subseq: the rebuild runs only where %arrayp said no, so
 		// the general-array copy arm expandSubseqCompat wraps every plain subseq in
 		// (a make-array plus an inline copy loop, thousands of bytes) is dead here.
@@ -49906,9 +49918,11 @@ public final class LispMacroExpander {
 		LispVal tail = fmtCall(LispNames.SUBSEQ_CORE, s, fmtCall(LispNames.ADD, i, new LispInteger(1)));
 		LispVal rebuilt = fmtCall(LispNames.STRING_CONCAT, fmtCall(LispNames.STRING_CONCAT, head, mid), tail);
 		LispVal mutating = makeProgn(List.of(fmtCall(LispNames.ROW_MAJOR_ASET, s, i, c), s));
-		LispVal body = makeIf(callOf(LispNames.ARRAYP_INTERNAL, s), mutating, rebuilt);
+		LispVal write = makeIf(callOf(LispNames.ARRAYP_INTERNAL, s), mutating, rebuilt);
+		LispVal body = makeProgn(List.of(setqOf(s, checkString), setqOf(i, checkIndex), setqOf(c, checkCharacter),
+				setqOf(i, checkSlot), write));
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SCHAR_SET_RUNTIME),
-				listToCons(List.of(s, i, c)), body));
+				listToCons(List.of(s, i, c, op)), body));
 	}
 
 	/**

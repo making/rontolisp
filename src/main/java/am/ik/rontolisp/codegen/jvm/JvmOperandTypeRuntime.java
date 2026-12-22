@@ -1306,6 +1306,59 @@ final class JvmOperandTypeRuntime {
 			return ref;
 		}
 
+		/**
+		 * The reference a call to {@code target} compiled under a RUNTIME operator token
+		 * invokes: {@code helper$rt}, which takes the helper's parameters plus the token
+		 * (a Java string, or null for an unnamed report) and, on any throwable from the
+		 * helper, renames it through {@code _opTypeErr} under the token's name.
+		 * @param helper the helper's method name
+		 * @param desc its descriptor
+		 * @param target the helper's reference
+		 * @return the reference to invoke
+		 */
+		MethodRefEntry wrapRuntime(String helper, String desc, MethodRefEntry target) {
+			String name = helper + "$rt";
+			MethodRefEntry ref = this.made.get(name);
+			if (ref != null) {
+				return ref;
+			}
+			MethodTypeDesc type = MethodTypeDesc.ofDescriptor(desc);
+			MethodTypeDesc rtType = type.insertParameterTypes(type.parameterCount(), ClassDesc.of("java.lang.Object"));
+			String rtDesc = rtType.descriptorString();
+			ref = self(this.cp, this.thisClass, name, rtDesc);
+			this.made.put(name, ref);
+			MethodCode c = new MethodCode();
+			MethodCode.Label start = c.newBoundLabel();
+			int slot = 0;
+			for (int i = 0; i < type.parameterCount(); i++) {
+				TypeKind kind = TypeKind.from(type.parameterType(i));
+				c.loadLocal(kind, slot);
+				slot += kind.slotSize();
+			}
+			c.invokestatic(target);
+			c.return_(TypeKind.from(type.returnType()));
+			MethodCode.Label end = c.newBoundLabel();
+			int tokenSlot = slot;
+			int errorSlot = slot + 1;
+			MethodCode.Label handler = c.newBoundLabel();
+			c.astore(errorSlot);
+			c.aload(tokenSlot);
+			MethodCode.Label named = c.newLabel();
+			c.ifnonnull(named);
+			c.aload(errorSlot);
+			c.athrow();
+			c.labelBinding(named);
+			c.aload(errorSlot);
+			c.aload(tokenSlot).checkcast(this.cp.classEntry("java/lang/String"));
+			c.ldc(this.cp.stringEntry(OperandTypes.FUNNEL_TYPE));
+			c.invokestatic(self(this.cp, this.thisClass, OP_TYPE_ERR, OP_TYPE_ERR_DESC));
+			c.athrow();
+			c.exceptionCatch(start, end, handler, null);
+			this.sink
+				.add(new JvmNumericRuntimeBuilder.NumericMethod(this.cp.utf8Entry(name), this.cp.utf8Entry(rtDesc), c));
+			return ref;
+		}
+
 	}
 
 }

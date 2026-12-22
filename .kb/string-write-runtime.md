@@ -12,14 +12,15 @@ into `%schar-set`, expanded by `expandScharSetFunctional`:
 
 ```lisp
 (let ((__schar_i i)) (let ((__schar_c c))
-  (setq v (%schar-set-runtime (%check-string v '|(SETF CHAR)|)
-                              (%check-index __schar_i '|(SETF CHAR)|)
-                              (%check-character __schar_c '|(SETF CHAR)|)))
+  (setq v (%schar-set-runtime v __schar_i __schar_c '|(SETF CHAR)|))
   __schar_c))
 ```
 
-The checks name the store (`%schar-set`'s quoted place head; `%check-string` only for a
-`char`/`schar` place; `%check-character` for every place) -- `.kb/error-handling.md`, "String accesses".
+The fourth argument is the store's name (`%schar-set`'s quoted place head, nil when unnamed); the
+checks run inside `%schar-set-runtime`'s body under the operator token each backend substitutes for
+it -- `%check-string`, `%check-index`, `%check-character`, then `%check-string-slot`, so the value
+fails before the bound and the site is the pre-check shape plus the token
+(`.kb/error-handling.md`, "String index paths on the compile backends").
 
 - `svref` has no string arm (CLHS: a simple vector). `(setf (aref v i) VALUE)` binds a VALUE that is
   no constant or variable once ahead of the `stringp` dispatch (after a non-trivial subscript), so

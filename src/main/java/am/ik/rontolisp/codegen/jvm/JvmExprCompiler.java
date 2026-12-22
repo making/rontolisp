@@ -1579,6 +1579,13 @@ final class JvmExprCompiler {
 					className);
 			case LispNames.SCHAR_SET ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandScharSetFunctional(cons), ctx, className);
+			case LispNames.SCHAR_SET_RUNTIME -> {
+				LispCons rewritten = JvmCharCompiler.scharSetRuntimeCall(cons);
+				if (rewritten == null) {
+					return false;
+				}
+				JvmExprCompiler.compileExpr(rewritten, ctx, className);
+			}
 			case LispNames.LOWER_CASE_P -> JvmCharCompiler.compileLowerCaseP(cons, ctx, className);
 			case LispNames.UPPER_CASE_P -> JvmCharCompiler.compileUpperCaseP(cons, ctx, className);
 			case LispNames.CONSTANTP -> JvmExprCompiler

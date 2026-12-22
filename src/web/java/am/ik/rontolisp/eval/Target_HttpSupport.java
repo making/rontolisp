@@ -32,7 +32,9 @@ import org.graalvm.webimage.api.JSString;
  * simply do not overlap.</li>
  * </ul>
  * Either way a failed request fails the future rather than throwing, preserving the
- * await-rejection timing of the other backends.
+ * await-rejection timing of the other backends. A first-byte timeout is the broker's (an
+ * {@code AbortController} aborted unless the head is in by then, as the {@code --host-fetch}
+ * glue's); the sync fallback refuses it at the await.
  */
 @TargetClass(HttpSupport.class)
 final class Target_HttpSupport {
@@ -40,12 +42,10 @@ final class Target_HttpSupport {
 	@Substitute
 	static CompletableFuture<HttpSupport.Start> requestAsync(String method, String url,
 			List<HttpSupport.Header> requestHeaders, Object requestBody, HttpSupport.Timeouts timeouts) {
-		// The browser's fetch has no deadline of its own to hand the two options to: a
-		// timeout is refused by name, at the await like every failure of a request.
-		if (timeouts.connectMillis() > 0 || timeouts.firstByteMillis() > 0) {
-			return CompletableFuture.failedFuture(new IllegalStateException(
-					"fetch: :connect-timeout and :first-byte-timeout are not supported in the browser playground"));
-		}
+		// The browser makes the connection under its own limits: a connect timeout is
+		// kept and has no effect, as on a --host-fetch reactor. The first byte's is the
+		// broker's, which aborts the fetch unless the head is in by then.
+		String firstByte = timeouts.firstByteMillis() > 0 ? Long.toString(timeouts.firstByteMillis()) : "";
 		StringBuilder encoded = new StringBuilder();
 		for (HttpSupport.Header header : requestHeaders) {
 			encoded.append(header.name()).append('\n').append(header.value()).append('\n');
@@ -61,9 +61,14 @@ final class Target_HttpSupport {
 		String hasBody = (requestBody instanceof String) ? "1" : (requestBody instanceof byte[]) ? "2" : "0";
 		String id = BrowserHttp
 			.start(JSString.of(method), JSString.of(url), JSString.of(headerLines), JSString.of(bodyOrEmpty),
-					JSString.of(hasBody))
+					JSString.of(hasBody), JSString.of(firstByte))
 			.asString();
 		if ("sync".equals(id)) {
+			// a synchronous request answers when its body is in: it cannot time the head alone
+			if (!firstByte.isEmpty()) {
+				return CompletableFuture.failedFuture(new IllegalStateException(
+						"fetch: :first-byte-timeout needs the playground's fetch broker (a cross-origin isolated page)"));
+			}
 			CompletableFuture<HttpSupport.Start> settled = new CompletableFuture<>();
 			BrowserHttpResponses.complete(settled,
 					BrowserHttp

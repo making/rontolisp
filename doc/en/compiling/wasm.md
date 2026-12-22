@@ -384,12 +384,18 @@ unboxed `i64` value there, so each comparison is one `i64` compare instead of a
 call into the generic comparison wrapper. It also compiles a run of instructions that
 several functions repeat once, as a function each of its places calls: some 15
 to 30% of a large module; and functions that differ only in integer constants
-once, as a function taking those constants as arguments. Nothing the program
+once, as a function taking those constants as arguments. A dispatch whose every
+case ends its function — a `case` over integers in tail position, a Java
+`toString()`, `equals` or `hashCode()` over the classes of a large program — is
+one call through a table of functions where that is the fewer bytes, each case
+a function: an engine that compiles a function when it is first called then
+compiles the cases a run takes, where it compiled them all. Nothing the program
 computes changes, nor
 the order its output and errors happen in — the fast paths only ever existed as
 alternatives to what stays, and a shared run does what it did in its place — but the
-arithmetic now runs through the generic helpers, and every `car`/`cdr` and
-every shared run is a call, so the price is real, and how much you pay depends
+arithmetic now runs through the generic helpers, every `car`/`cdr` and
+every shared run is a call and such a dispatch an indirect one, so the price is
+real, and how much you pay depends
 on what the program's hot loop is made of (the shared reader alone costs 1-3% on
 a list-traversal loop):
 

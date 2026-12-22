@@ -1,0 +1,348 @@
+package am.ik.wasm;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Consumer;
+
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * A {@code br_table} whose arms each leave the function as one
+ * {@code return_call_indirect} through a table of functions, on hand-assembled modules:
+ * an arm handing the call's arguments on is its callee's slot, any other arm a function
+ * appended, a dispatch that grows a little is taken where another pays for it, and one an
+ * arm of which goes on in its function stays as it is.
+ */
+class WasmTabledArmsTest {
+
+	@TempDir
+	Path tempDir;
+
+	// Type 0: (i32, i32) -> i32; type 1: (i32, i32) -> (i32, i32), a block's that hands
+	// two values on.
+	private static final Consumer<TypeDef> TYPES = types -> types
+		.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 })
+		.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32, Type.I32 });
+
+	private static final int[] LABELS = { 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3 };
+
+	@Test
+	void aDispatchWhoseArmsLeaveGoesThroughATable() throws Exception {
+		// 0..5: x + i + 10 * (k + 1).
+		List<byte[]> bodies = new ArrayList<>();
+		List<Consumer<WasmWriter>> arms = new ArrayList<>();
+		List<Consumer<WasmWriter>> handed = new ArrayList<>();
+		for (int k = 0; k < 6; k++) {
+			int callee = k;
+			bodies.add(body(0, w -> {
+				op(w, Instruction.GET_LOCAL, 0);
+				op(w, Instruction.GET_LOCAL, 1);
+				w.write(Instruction.I32_ADD);
+				constant(w, 10 * (callee + 1));
+				w.write(Instruction.I32_ADD);
+			}));
+			arms.add(w -> {
+				op(w, Instruction.GET_LOCAL, 0);
+				op(w, Instruction.GET_LOCAL, 1);
+				op(w, Instruction.RETURN_CALL, callee);
+			});
+			handed.add(w -> op(w, Instruction.RETURN_CALL, callee));
+		}
+		// 6: the dispatcher over its second parameter, a label an arm but the last four,
+		// which name the first four again; the default the last arm, which falls off the
+		// function's end. An arm of its own instructions, what it returns the one value
+		// left; an arm writing a local of the dispatcher before it reads it.
+		arms.add(w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			constant(w, 100);
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.RETURN);
+		});
+		arms.add(w -> {
+			op(w, Instruction.GET_LOCAL, 1);
+			op(w, Instruction.SET_LOCAL, 2);
+			op(w, Instruction.GET_LOCAL, 2);
+			op(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.I32_MUL);
+			w.write(Instruction.RETURN);
+		});
+		arms.add(w -> constant(w, 7));
+		bodies.add(body(1, w -> dispatch(w, arms, LABELS, 8, 0x40, -1)));
+		// 7: the parameters read once in front of blocks that hand them on, and a test
+		// in front of the index that goes to the default's arm. An arm takes the values
+		// handed in, one drops them, and the default, which leaves them under its own,
+		// reads a local the first of them stands for.
+		handed.add(w -> {
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.RETURN);
+		});
+		handed.add(w -> {
+			w.write(Instruction.DROP);
+			w.write(Instruction.DROP);
+			constant(w, 9);
+			w.write(Instruction.RETURN);
+		});
+		handed.add(w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			constant(w, 1000);
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.RETURN);
+		});
+		bodies.add(body(0, w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.GET_LOCAL, 1);
+			dispatch(w, handed, LABELS, 8, 1, 10);
+		}));
+		// 8: 400 labels of one arm, twelve bytes more through the table, a 34th of its
+		// own: what the two above save pays for it. 9: 200 labels, twelve bytes a 17th:
+		// not taken.
+		bodies.add(body(0, w -> dispatch(w, arms.subList(0, 1), new int[400], 0, 0x40, -1)));
+		bodies.add(body(0, w -> dispatch(w, arms.subList(0, 1), new int[200], 0, 0x40, -1)));
+		byte[] module = module(new int[10], bodies, Map.of("d", 6, "h", 7, "p", 8, "q", 9));
+		validate(module);
+
+		byte[] tabled = WasmTabledArms.table(module);
+
+		assertThat(tabled.length).isLessThan(module.length);
+		validate(tabled);
+		List<WasmSections.Section> sections = WasmSections.parseSections(tabled);
+		// one table: a slot a label and the default's, of 6, 7 and 8
+		int slots = 13 + 13 + 401;
+		assertThat(Objects.requireNonNull(WasmSections.find(sections, 4)).payload()).containsExactly(1, 0x70, 1,
+				slots & 0x7F | 0x80, slots >> 7, slots & 0x7F | 0x80, slots >> 7);
+		// the slots: a callee where the arm handed the arguments on, else the function
+		// appended for the arm
+		byte[] element = Objects.requireNonNull(WasmSections.find(sections, 9)).payload();
+		assertThat(java.util.Arrays.copyOf(element, 7 + 26)).containsExactly(1, 0, Instruction.I32_CONST, 0,
+				Instruction.END, slots & 0x7F | 0x80, slots >> 7, 0, 1, 2, 3, 4, 5, 10, 11, 0, 1, 2, 3, 12, 0, 1, 2, 3,
+				4, 5, 13, 14, 0, 1, 2, 3, 15);
+		assertThat(java.util.Arrays.copyOfRange(element, 7 + 26, element.length)).hasSize(401).containsOnly(0);
+		assertThat(WasmSections.parseFunctionSection(Objects.requireNonNull(WasmSections.find(sections, 3)).payload()))
+			.hasSize(16)
+			.containsOnly(0);
+		List<byte[]> entries = WasmSections
+			.parseCodeEntries(Objects.requireNonNull(WasmSections.find(sections, 10)).payload());
+		// the parameters, the index kept for the bound, an index past the labels the
+		// default's slot
+		assertThat(entries.get(6)).containsExactly(1, 2, Type.I32.code(), Instruction.GET_LOCAL, 0,
+				Instruction.GET_LOCAL, 1, Instruction.GET_LOCAL, 1, Instruction.TEE_LOCAL, 3, Instruction.I32_CONST, 12,
+				Instruction.GET_LOCAL, 3, Instruction.I32_CONST, 12, Instruction.I32_LT_U, Instruction.SELECT,
+				Instruction.RETURN_CALL_INDIRECT, 0, 0, Instruction.END);
+		// the values in front as they stood, a value the test takes the default's slot
+		assertThat(entries.get(7)).containsExactly(1, 1, Type.I32.code(), Instruction.GET_LOCAL, 0,
+				Instruction.GET_LOCAL, 1, Instruction.GET_LOCAL, 1, Instruction.I32_CONST, 10, Instruction.I32_GT_U,
+				Instruction.IF, Type.I32.code(), Instruction.I32_CONST, 12, Instruction.ELSE, Instruction.GET_LOCAL, 1,
+				Instruction.END, Instruction.TEE_LOCAL, 2, Instruction.I32_CONST, 12, Instruction.GET_LOCAL, 2,
+				Instruction.I32_CONST, 12, Instruction.I32_LT_U, Instruction.SELECT, Instruction.I32_CONST, 13,
+				Instruction.I32_ADD, Instruction.RETURN_CALL_INDIRECT, 0, 0, Instruction.END);
+		assertThat(entries.get(9)).isEqualTo(bodies.get(9));
+		assertThat(entries.get(10)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.I32_CONST, 0xE4, 0x00,
+				Instruction.I32_ADD, Instruction.END);
+		assertThat(entries.get(11)).containsExactly(1, 1, Type.I32.code(), Instruction.GET_LOCAL, 1,
+				Instruction.SET_LOCAL, 2, Instruction.GET_LOCAL, 2, Instruction.GET_LOCAL, 0, Instruction.I32_MUL,
+				Instruction.END);
+		assertThat(entries.get(12)).containsExactly(0, Instruction.I32_CONST, 7, Instruction.END);
+		// the values handed in pushed again for the arm that takes them, not for the one
+		// that drops them nor the one that reaches under nothing
+		assertThat(entries.get(13)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.GET_LOCAL, 1,
+				Instruction.I32_ADD, Instruction.END);
+		assertThat(entries.get(14)).containsExactly(0, Instruction.I32_CONST, 9, Instruction.END);
+		assertThat(entries.get(15)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.I32_CONST, 0xE8, 0x07,
+				Instruction.I32_ADD, Instruction.END);
+		for (String export : List.of("d", "h", "p", "q")) {
+			for (int index : new int[] { 0, 5, 6, 7, 8, 10, 11, 12, 399, 400, 1000, -1 }) {
+				@Nullable String answer = invoke(module, export, 3, index);
+				if (answer != null) {
+					assertThat(invoke(tabled, export, 3, index)).as("%s of index %d", export, index).isEqualTo(answer);
+				}
+			}
+		}
+		// a module with a table is left as it is
+		assertThat(WasmTabledArms.table(tabled)).isSameAs(tabled);
+	}
+
+	@Test
+	void aDispatchAnArmOfWhichGoesOnInItsFunctionStaysAsItIs() throws Exception {
+		List<byte[]> bodies = new ArrayList<>();
+		List<Consumer<WasmWriter>> handingOn = new ArrayList<>();
+		for (int k = 0; k < 8; k++) {
+			int callee = k;
+			bodies.add(body(0, w -> {
+				op(w, Instruction.GET_LOCAL, 0);
+				constant(w, callee);
+				w.write(Instruction.I32_ADD);
+			}));
+			handingOn.add(w -> {
+				op(w, Instruction.GET_LOCAL, 0);
+				op(w, Instruction.GET_LOCAL, 1);
+				op(w, Instruction.RETURN_CALL, callee);
+			});
+		}
+		// 8: the last arm branches to the function's own label
+		List<Consumer<WasmWriter>> branching = new ArrayList<>(handingOn);
+		branching.add(w -> {
+			constant(w, 7);
+			op(w, Instruction.BR, 0);
+		});
+		bodies.add(body(1, w -> dispatch(w, branching, LABELS, 8, 0x40, -1)));
+		// 9: an arm reads a local the dispatcher wrote in front of the dispatch
+		List<Consumer<WasmWriter>> reading = new ArrayList<>(handingOn);
+		reading.add(w -> {
+			op(w, Instruction.GET_LOCAL, 2);
+			w.write(Instruction.RETURN);
+		});
+		bodies.add(body(1, w -> {
+			constant(w, 42);
+			op(w, Instruction.SET_LOCAL, 2);
+			dispatch(w, reading, LABELS, 8, 0x40, -1);
+		}));
+		// 10: the dispatch stands in a try_table, whose handlers a tail call leaves
+		List<Consumer<WasmWriter>> returning = new ArrayList<>(handingOn);
+		returning.add(w -> {
+			constant(w, 7);
+			w.write(Instruction.RETURN);
+		});
+		bodies.add(body(1, w -> {
+			w.write(Instruction.TRY_TABLE, Type.I32.code(), 0);
+			dispatch(w, returning, LABELS, 8, 0x40, -1);
+			w.write(Instruction.END);
+		}));
+		// 11: twelve bytes more through the table, a 34th of its own, and nothing to pay
+		// for it
+		bodies.add(body(0, w -> dispatch(w, handingOn.subList(0, 1), new int[400], 0, 0x40, -1)));
+		byte[] module = module(new int[12], bodies, Map.of("a", 8, "b", 9, "c", 10, "p", 11));
+		validate(module);
+
+		assertThat(WasmTabledArms.table(module)).isSameAs(module);
+	}
+
+	// The blocks of the arms, each of the block type, the index (the second parameter)
+	// behind a test that goes to the default's arm where the parameter is over `guard`
+	// (none for -1), the table, and each arm behind its block's end; a label an arm's
+	// number, the innermost the first.
+	private static void dispatch(WasmWriter w, List<Consumer<WasmWriter>> arms, int[] labels, int defaultArm,
+			int blockType, int guard) {
+		for (int i = 0; i < arms.size(); i++) {
+			w.write(Instruction.BLOCK, blockType);
+		}
+		if (guard >= 0) {
+			op(w, Instruction.GET_LOCAL, 1);
+			constant(w, guard);
+			w.write(Instruction.I32_GT_U);
+			op(w, Instruction.BR_IF, defaultArm);
+		}
+		op(w, Instruction.GET_LOCAL, 1);
+		w.write(Instruction.BR_TABLE);
+		w.writeUnsignedLeb128(labels.length);
+		for (int label : labels) {
+			w.writeUnsignedLeb128(label);
+		}
+		w.writeUnsignedLeb128(defaultArm);
+		for (Consumer<WasmWriter> arm : arms) {
+			w.write(Instruction.END);
+			arm.accept(w);
+		}
+	}
+
+	private static byte[] module(int[] funcTypes, List<byte[]> bodies, Map<String, Integer> exports) {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		new WasmWriter(out).write("\0asm").writeLittleEndian4(1).writeTypeSection(TYPES).writeFunction(functions -> {
+			for (int t : funcTypes) {
+				functions.addFunction(t);
+			}
+		})
+			.writeExport(ex -> exports.entrySet()
+				.stream()
+				.sorted(Map.Entry.comparingByKey())
+				.forEach(e -> ex.addExport(e.getKey(), ExternalKind.FUNCTION, e.getValue())))
+			.writeCode(code -> {
+				for (byte[] body : bodies) {
+					code.addFunction(body);
+				}
+			});
+		return out.toByteArray();
+	}
+
+	private static byte[] body(int i32Locals, Consumer<WasmWriter> instructions) {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(out);
+		if (i32Locals == 0) {
+			w.write(0);
+		}
+		else {
+			w.write(1);
+			w.write(i32Locals);
+			w.write(Type.I32);
+		}
+		instructions.accept(w);
+		w.write(Instruction.END);
+		return out.toByteArray();
+	}
+
+	private static void op(WasmWriter w, int opcode, int immediate) {
+		w.write(opcode);
+		w.writeUnsignedLeb128(immediate);
+	}
+
+	private static void constant(WasmWriter w, int value) {
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(value);
+	}
+
+	private void validate(byte[] module) throws IOException, InterruptedException {
+		if (!onPath("wasm-tools")) {
+			return;
+		}
+		Path file = this.tempDir.resolve("tabled.wasm");
+		Files.write(file, module);
+		Process process = new ProcessBuilder("wasm-tools", "validate", file.toString()).redirectErrorStream(true)
+			.start();
+		String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+		assertThat(process.waitFor()).as("wasm-tools validate failed:%n%s", output).isZero();
+	}
+
+	private @Nullable String invoke(byte[] module, String export, int... arguments)
+			throws IOException, InterruptedException {
+		if (!onPath("wasmtime")) {
+			return null;
+		}
+		Path file = this.tempDir.resolve("run.wasm");
+		Files.write(file, module);
+		List<String> command = new ArrayList<>(List.of("wasmtime", "run", "--invoke", export, file.toString()));
+		for (int argument : arguments) {
+			command.add(Integer.toString(argument));
+		}
+		Process run = new ProcessBuilder(command)
+			.redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")))
+			.start();
+		String stdout = new String(run.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+		String stderr = new String(run.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+		assertThat(run.waitFor()).as("wasmtime run failed:%n%s", stderr).isZero();
+		return stdout.trim();
+	}
+
+	private static boolean onPath(String command) {
+		String path = System.getenv("PATH");
+		if (path == null) {
+			return false;
+		}
+		for (String dir : path.split(java.io.File.pathSeparator)) {
+			if (Files.isExecutable(Path.of(dir, command))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+}

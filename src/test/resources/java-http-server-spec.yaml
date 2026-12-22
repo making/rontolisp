@@ -2650,11 +2650,6 @@ programs:
         expected: |
           200
           hello-from-fetch
-        deviates:
-          # the platform's fetch takes no limit for the connection, which is the host's
-          reactor: |
-            200
-            java.io.IOException: fetch: :connect-timeout is not supported by the --host-fetch transport, whose host owns the connection
       - name: a-shared-pool-again
         request: GET /a-shared-pool
         expected: |

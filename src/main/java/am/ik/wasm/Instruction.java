@@ -93,6 +93,13 @@ public interface Instruction {
 	int RETURN_CALL = 0X12;
 
 	/**
+	 * {@code RETURN_CALL_INDIRECT} (0x13): the tail-call form of {@link #CALL_INDIRECT}.
+	 * Its immediates are a type index, which the function in the table's slot must be of,
+	 * and a table index; the slot's index is the last operand.
+	 */
+	int RETURN_CALL_INDIRECT = 0x13;
+
+	/**
 	 * {@code CALL_REF} (0x14): a call through a function reference, the reference the
 	 * last operand. Its immediate is a type index, not a function index.
 	 */

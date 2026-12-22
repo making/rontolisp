@@ -692,7 +692,7 @@ public final class HostFetchLibrary {
 	// deadlines as members of the request. The reactor's takes the first byte's, which
 	// its host's glue times the platform fetch by (an AbortController aborted unless the
 	// head is in by then); the platform fetch has no place for a connection's, so a
-	// connect timeout is refused there by name.
+	// connect timeout is validated and then left to the host's own connection limits.
 	private static void appendRequestBuilder(StringBuilder src, boolean agent, boolean timed) {
 		if (timed) {
 			src.append("""
@@ -707,11 +707,9 @@ public final class HostFetchLibrary {
 		}
 		src.append("(defun rontolisp::%host-fetch-request (url options)\n");
 		if (timed && !agent) {
-			src.append(
-					"""
-							  (when (rontolisp::%host-fetch-timeout options :connect-timeout ":connect-timeout")
-							    (error "fetch: :connect-timeout is not supported by the --host-fetch transport, whose host owns the connection"))
-							""");
+			src.append("""
+					  (rontolisp::%host-fetch-timeout options :connect-timeout ":connect-timeout")
+					""");
 		}
 		src.append("  (let ((method (rontolisp::%host-fetch-method options)))\n");
 		// a transport's head, as the response's is: no instance is in it, and

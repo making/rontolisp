@@ -20,7 +20,9 @@ dump`; `datacensus.py` the packed bytes by what they make, off the string table'
 **Weighed again 2026-12-22 at `b635db6f3`** (4,381,187 / 2,111,787; 1% of it 43.8 KB): the
 last section, "What the three levers left were worth". The ladders' pass made since takes
 it to 4,266,019 / 2,105,019 on `9ddbba9b1`
-([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A ladder's arms").
+([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A ladder's arms"),
+and the Object dispatchers' arms through a table of functions to 4,263,301 / 2,103,322 on
+`b69d500d2` (the same file, "The arms of a dispatch, a table of functions").
 
 ## Sections
 

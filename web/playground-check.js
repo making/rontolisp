@@ -72,6 +72,8 @@ const REPLIES = {
 		new Uint8Array([0xff, 0xfe, 0x41, 0x00, 0x80])],
 	"https://httpbin.ik.am/octets/unmarked": [200, { "content-type": "application/octet-stream" },
 		new Uint8Array([0xff, 0xfe, 0x41, 0x00, 0x80])],
+	// a head that takes a second, which the broker's fetch below waits for
+	"https://httpbin.ik.am/delay/1": [200, {}, "late", 1000],
 };
 globalThis.XMLHttpRequest = class {
 	open(method, url, asynchronous) { this.request = { method, url, asynchronous, fields: [] }; }
@@ -119,9 +121,18 @@ const BROKERS = {
 };
 const BROKER_THREAD = `const { parentPort, workerData } = require("worker_threads");
 const NL = "\\n";
-globalThis.fetch = async (url) => {
+globalThis.fetch = async (url, init) => {
 	const reply = workerData.replies[url];
 	if (!reply) throw new TypeError("Failed to fetch");
+	if (reply[3]) {
+		await new Promise((resolve, reject) => {
+			const timer = setTimeout(resolve, reply[3]);
+			init?.signal?.addEventListener("abort", () => {
+				clearTimeout(timer);
+				reject(new DOMException("This operation was aborted", "AbortError"));
+			});
+		});
+	}
 	return new Response(reply[2], { status: reply[0], headers: reply[1] });
 };
 const broker = eval("(function () {" + workerData.source + "; return typeof brokerFetch === 'function' ? brokerFetch : broker; })()");
@@ -147,6 +158,15 @@ const OCTETS = (url) => `(let* ((reply (rontolisp:await (rontolisp:fetch "${url}
         while chunk do (setq octets (append octets (coerce chunk 'list))))
   (format nil "~a [~a] ~a" (getf reply :status) (cdr (assoc "x-mark" (getf reply :headers) :test #'equal)) octets))`;
 
+// A head due within 100 ms that takes a second, and a reply in time under both limits.
+const TIMED = `(list (handler-case (progn (rontolisp:await (rontolisp:fetch "https://httpbin.ik.am/delay/1"
+                                                                    '(:first-byte-timeout 100)))
+                                  :answered)
+                       (error (c) (if (search "request timed out" (princ-to-string c)) :timed-out (princ-to-string c))))
+                     (getf (rontolisp:await (rontolisp:fetch "https://httpbin.ik.am/get"
+                                                             '(:first-byte-timeout 60000 :connect-timeout 60000)))
+                           :status))`;
+
 // [what is checked, language, export (or what calls the image), arguments, what it answers (a string or a test)]
 const CHECKS = [
 	["a reply's octets reach the interpreter as they came: through a synchronous request, the playground's"
@@ -166,6 +186,26 @@ const CHECKS = [
 		["\"200 [a\u0001b] (255 254 65 0 128)\"", "\"200 [a\u0001b] (255 254 65 0 128)\"",
 			"\"200 [a\u0001b] (255 254 65 0 128)\"", "\"200 [NIL] (239 191 189 239 191 189 65 0 239 191 189)\""]
 			.join("\n")],
+	["the playground's broker aborts a fetch whose head is not in by its first-byte timeout; a connect timeout"
+		+ " is the browser's; a synchronous request refuses a first-byte timeout and keeps a connect one", "lisp",
+		() => {
+			const answers = [
+				brokered("playground", () => globalThis.rontoEval(TIMED)),
+				globalThis.rontoEval(`(handler-case (rontolisp:await (rontolisp:fetch "https://httpbin.ik.am/get"
+                                                                       '(:first-byte-timeout 60000)))
+                                  (error (c) (princ-to-string c)))`),
+				globalThis.rontoEval(`(getf (rontolisp:await (rontolisp:fetch "https://httpbin.ik.am/get"
+                                                                       '(:connect-timeout 60000)))
+                                  :status)`),
+			];
+			SENT.splice(0);
+			return answers.join("\n");
+		},
+		[], (answer) => {
+			const [timed, refused, connected] = answer.split("\n");
+			return timed === "(:TIMED-OUT 200)" && refused.includes(":first-byte-timeout needs the playground's fetch broker")
+				&& connected === "200";
+		}],
 	["a Java program runs on the interpreter", "java", "rontoRunProgram",
 		["void main() { IO.println(\"hello \" + (1 + 2)); }", ""], "hello 3\n"],
 	["a Java program that starts threads runs compiled, its threads taking turns", "java", "rontoRunProgram",
