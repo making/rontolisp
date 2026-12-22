@@ -9255,6 +9255,24 @@ public final class Environment implements Scope {
 			throw args.get(1) instanceof LispSymbol op ? OperandTypeException.of(x, OperandTypes.Kind.STRING, op.name())
 					: OperandTypeException.of(x, OperandTypes.Kind.STRING);
 		}));
+		// (%check-string-slot s i 'op): the subscript i when s is a string (either
+		// representation) and i is an integer below its capacity, else op's STRING,
+		// INTEGER or (INTEGER 0 (capacity)) type-error -- the check a compiled string
+		// store runs on its subscript.
+		env.defineFunction(LispNames.CHECK_STRING_SLOT_INTERNAL,
+				new LispFunction(LispNames.CHECK_STRING_SLOT_INTERNAL, args -> {
+					requireArgCount(LispNames.CHECK_STRING_SLOT_INTERNAL, args, 3);
+					String operator = args.get(2) instanceof LispSymbol op ? op.name() : null;
+					LispVal x = args.get(0);
+					if (!(x instanceof LispString str)) {
+						throw operator == null ? OperandTypeException.of(x, OperandTypes.Kind.STRING)
+								: OperandTypeException.of(x, OperandTypes.Kind.STRING, operator);
+					}
+					LispVal subscript = args.get(1);
+					long index = stringSubscript(operator, subscript);
+					stringSlot(operator, subscript, index, str.capacity());
+					return subscript;
+				}));
 		// (%check-symbol x 'op): x when it is a symbol (nil and t included), else op's
 		// SYMBOL type-error -- the prelude's symbol-package checks with it.
 		env.defineFunction(LispNames.CHECK_SYMBOL_INTERNAL, new LispFunction(LispNames.CHECK_SYMBOL_INTERNAL, args -> {
