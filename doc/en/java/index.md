@@ -336,6 +336,14 @@ library was compiled whole. In the program's own source tree, such a class is fo
 that file was read, as the `java` launcher finds it. A source file of the program wins over
 one of the same name on the source path.
 
+A class a library's jar shades -- copies in under another package -- is in no sources jar.
+jackson-core shades FastDoubleParser and calls its `JavaDoubleParser`, `JavaFloatParser`,
+`JavaBigDecimalParser` and `JavaBigIntegerParser` for a number with a fraction, a long
+`BigDecimal` and an integer past a `long`; the subset has those four classes in its library,
+with the JDK's parsers behind them and FastDoubleParser's refusals (`illegal syntax`, `value
+exceeds limits`). Nothing is added for Jackson, and `ch.randelshofer:fastdoubleparser` on
+the source path changes nothing.
+
 ### Resources
 
 `getResourceAsStream` of a class or a class loader reads a file of the program's source

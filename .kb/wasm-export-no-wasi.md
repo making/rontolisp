@@ -357,6 +357,12 @@ parameter; `open` left alone when the program defines its own `(defun open ...)`
 the `read`+`eval` inside clack's dead `%load-file` no longer drags the reader+eval runtimes into
 every Worker module (`.kb/optimize-dead-code-elimination.md`). WASM `--no-wasi` only.
 
+**Non-call `open` positions** (measured 2026-12-22): `CallSiteWalk` already excludes binding
+lists and lambda lists, so `(let ((open nil)) ...)` and `(defun f (open) ...)` keep their binding
+and `(open ...)` inside them still stubs. Pinned by
+`NoWasiFilesystemStubsTest#aVariableNamedOpenIsNotACall` (extended with those exact shapes and
+calls inside them; 5 tests, 0 failures).
+
 ## Host arena API on the GC backend
 
 A memory-EXPORTING module (`memoryHelpers && !component`; `--component` uses the canonical

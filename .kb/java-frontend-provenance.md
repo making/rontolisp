@@ -122,6 +122,18 @@ compiled without it, so the root `NOTICE` does not name it
 ([webmvc-fn-lite.md](webmvc-fn-lite.md), "Provenance"). Its surfaces say what it is not:
 Spring Framework, or a product of its authors.
 
+## FastDoubleParser's parsers under its names (2026-12-22)
+
+`library/ch/randelshofer/fastdoubleparser/` has four classes of FastDoubleParser 2.0.1 (MIT)
+under their names, as AssertJ's part has AssertJ's: the headers cite "FastDoubleParser" in
+`THIRD-PARTY-NOTICES.txt` (`Ships: output`; MIT asks for the notice, which the entry holds).
+How they were learned: the names, the signatures and the grammars from the API documentation
+its sources jar carries (the classes' Javadoc); the refusals' words and the edge answers from
+probes of jackson-core's shaded copy under JDK 25 (`.todo/artefacts/o83-fastdoubleparser-probes/`).
+The sources jar was also given to the front end and searched for what the subset lacks
+(`FastDoubleSwar`'s `VarHandle`s), a measurement; no body was read for its algorithm, and
+every body here calls the JDK's parsers.
+
 ## A test API under its own names (l81, 2026-11-24; the user's decision: l93)
 
 `rontolisp test FILE.java` compiles a file's tests against JUnit Jupiter

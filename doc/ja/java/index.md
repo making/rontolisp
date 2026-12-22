@@ -345,6 +345,14 @@ warning: app/Main.java:26:13: the class geo.Adapter cannot be linked: geo-source
 同じく、そのファイルを読んだ後で見つかります。同じ名前のファイルがプログラムのソースツリーと
 ソースパスの両方にあれば、プログラムのものを使います。
 
+ライブラリの jar がシェーディングした（別のパッケージに取り込んだ）クラスは、どのソース jar
+にもありません。jackson-core は FastDoubleParser をシェーディングし、小数を含む数値、長い
+`BigDecimal`、`long` に収まらない整数を読むときに、その `JavaDoubleParser`、`JavaFloatParser`、
+`JavaBigDecimalParser`、`JavaBigIntegerParser` を呼びます。サブセットはこの 4 クラスをライブラリに
+持ち、値は JDK のパーサーで求め、拒否は FastDoubleParser と同じ例外（`illegal syntax`、
+`value exceeds limits`）にします。Jackson のために足すものはなく、
+`ch.randelshofer:fastdoubleparser` をソースパスに置いても結果は変わりません。
+
 ### リソース
 
 クラスやクラスローダーの `getResourceAsStream` は、プログラムのソースツリーか、ソースパス上の

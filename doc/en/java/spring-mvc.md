@@ -318,7 +318,9 @@ sources jars as Spring is. It writes the record or the map a handler answers and
 record of a `@RequestBody`, and Spring Boot's error page is its JSON
 (`{"timestamp":"..","status":404,"error":"Not Found","path":"/nope"}`). The classes it binds
 by reflection are the ones `process-aot` registers for a native image, the handler methods'
-parameter and return types.
+parameter and return types. A number with a fraction is read as on a JDK: the parsers
+jackson-core shades from FastDoubleParser are the subset's
+([Using a third-party library](index.md#using-a-third-party-library)).
 
 What differs from a JDK is in the log, not in an answer. Spring Boot leaves out of its
 `Starting` and `Started` lines what the program has no value for -- no process id (`???` in

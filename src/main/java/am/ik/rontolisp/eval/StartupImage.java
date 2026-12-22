@@ -1499,6 +1499,16 @@ public final class StartupImage {
 				}
 				return;
 			}
+			if (scope.parentScope() == null || mate.parentScope() == null) {
+				// the global environment, which a function object's lambda closes over (a
+				// defun's object, the last continuation of a compiled regex): the walk's
+				// own roots are its globals, each at its place, so it does not walk them
+				// here under this closure's path and at no place
+				if ((scope.parentScope() == null) != (mate.parentScope() == null)) {
+					differ(closure, other);
+				}
+				return;
+			}
 			List<String> names = new ArrayList<>(scope.boundNames());
 			List<String> mates = new ArrayList<>(mate.boundNames());
 			names.sort(null);

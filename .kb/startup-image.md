@@ -145,7 +145,13 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `RONTOLISP::%JAVA-*`
   tables last, pairs objects by identity (aliasing counts), compares cons lists, arrays,
   instance slots, hash table entries, closure body and captured bindings, packed/double
-  arrays; a class the image declines is skipped. Not re-stamped (declined): an array element,
+  arrays; a class the image declines is skipped. **Invariant: a closure whose scope is the
+  global environment is not walked** (a `defun`'s lambda, the last continuation of a
+  compiled regex, `%REGEX-FINAL-ACCEPT`): the globals are the walk's own roots, each at
+  its place. Walking them named a difference under another global's path
+  (`Regex.P -> Pattern.program -> [0] -> NEXT (x2) -> Regex.started`) and turned a
+  re-stamp into a difference (declined). Pinned in `StartupImageTest`'s clock test (`Regex`,
+  `Shadow`). Not re-stamped (declined): an array element,
   a hash table's key or value, a captured binding, a double, an `Instant` a constant away
   from the reading, a formatted date, the replayed output (log lines keep the build's time).
   What integer operations made of a reading, and a calendar of one: the next entry.
@@ -769,7 +775,9 @@ call, the `time` re-stamp). The answers are a JDK's (the scratch `rest-controlle
 requests, the mapper program's four; under node 24, the instance started now and in 2050),
 but a JSON number with a fraction: `NumberInput.parseDouble` reaches
 `ch.randelshofer.fastdoubleparser.JavaDoubleParser`, shaded into `jackson-core`'s jar and in
-no sources jar, so the request is a 500 (`NoClassDefFoundError`) with or without an image.
+no sources jar, so the request was a 500 (`NoClassDefFoundError`) with or without an image;
+the library's part of it answers since 2026-12-22 ([java-frontend.md](java-frontend.md),
+"FastDoubleParser, which jackson-core shades").
 The examples are the same bytes as before (sha-256, `mvn package` with each jar in a private
 repository): `rest-controller` component and Worker, `hello-mvcfn -Pspring`'s two,
 `spring-boot-webmvc`'s two, `mvcfn -Pspring`'s Worker (a worker execution added in the

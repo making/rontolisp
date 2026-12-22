@@ -778,6 +778,44 @@ Licensed under the Apache License, Version 2.0, which is LICENSE at the root of 
 repository.
 
 ================================================================================
+FastDoubleParser
+Version: 2.0.1
+Origin: https://github.com/wrandelshofer/FastDoubleParser
+License: MIT
+Ships: output
+Files:
+  src/main/resources/am/ik/rontolisp/java/library/ch/randelshofer/fastdoubleparser/JavaBigDecimalParser.java
+  src/main/resources/am/ik/rontolisp/java/library/ch/randelshofer/fastdoubleparser/JavaBigIntegerParser.java
+  src/main/resources/am/ik/rontolisp/java/library/ch/randelshofer/fastdoubleparser/JavaDoubleParser.java
+  src/main/resources/am/ik/rontolisp/java/library/ch/randelshofer/fastdoubleparser/JavaFloatParser.java
+Use: The four parsers Jackson's sources call (jackson-core's jar shades them, its sources jar
+  does not hold them), under the names and the signatures of FastDoubleParser's classes, so
+  that a library naming them is compiled unchanged. Written here from the API documentation
+  and from what FastDoubleParser answers; the values are the JDK's parsers'. None of
+  FastDoubleParser's files is copied. A compiled program carries them only where it reaches
+  them.
+--------------------------------------------------------------------------------
+Copyright (c) 2024 Werner Randelshofer, Switzerland.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
 JLine
 Version: 4.4.7
 Origin: https://github.com/jline/jline3

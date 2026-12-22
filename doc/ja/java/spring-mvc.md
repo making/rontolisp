@@ -303,7 +303,9 @@ Jackson は、Spring Boot の依存管理が選ぶ 3.1 を、Spring と同じく
 ハンドラーが返すレコードやマップを書き、`@RequestBody` のレコードを読みます。Spring Boot のエラーページも
 その JSON です（`{"timestamp":"..","status":404,"error":"Not Found","path":"/nope"}`）。
 Jackson がリフレクションで束縛するクラスは、`process-aot` がネイティブイメージのために登録するもの、
-つまりハンドラーメソッドの引数と戻り値の型です。
+つまりハンドラーメソッドの引数と戻り値の型です。小数を含む数値も JDK と同じに読みます。
+jackson-core が FastDoubleParser からシェーディングしたパーサーは、サブセットのものを使います
+（[サードパーティのライブラリを使う](index.md#using-a-third-party-library)）。
 
 JDK との違いはログにあり、レスポンスにはありません。Spring Boot は、`Starting` と `Started` の行から、
 プログラムに値がないもの（プロセス ID、ユーザー、プロセスの稼働時間）を省きます。

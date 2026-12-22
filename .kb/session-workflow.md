@@ -135,6 +135,23 @@ nothing and passes: a newer run of the same workflow publishes, and with none th
 dispatches one on the branch. A run older than the tag's commit publishes nothing either. Only a
 token with `workflows` (a GitHub App or PAT secret) would let every run move the tag.
 
+## A job no runner took
+
+GitHub cancels a job no hosted runner takes within 15 minutes and does not retry it: conclusion
+`cancelled`, no steps, no log, the run `failure`. Only the job's annotation says why (`gh api
+repos/OWNER/REPO/check-runs/<job id>/annotations`): `The job was not acquired by Runner of type
+hosted even after multiple attempts`, beside a notice of macOS arm64 capacity constraints.
+Measured on `macos-latest` on 2026-12-21 (run 50833263061, `native-stubs` and `native-image`) and
+2026-12-22 (run 50919904879, `native-image`); the tree is not at fault, and `gh run rerun <id>
+--failed` got a runner at once hours later.
+
+`rerun-unacquired.yaml` does that re-run by itself, up to the 6th attempt, when no job of the run
+failed on its own (`.github/scripts/rerun-unacquired.sh`; `DRY_RUN=1` prints the decision for a
+past run). It is a `workflow_run` workflow, so the default branch's copy is the one that runs, and
+a new workflow with a macOS job has to be added to its list. Not yet observed re-running a run.
+Rejected: pinning `macos-15` or `macos-26` (reported to draw on the same arm64 pool), and
+publishing without the macOS binary (the release would mix two commits' assets).
+
 ## Waiting for a long run
 
 **Never detach a test run and end the turn to wait for it.** Nothing wakes up to read the
