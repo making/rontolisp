@@ -40,17 +40,17 @@ binary saves the JIT's CPU, not the pipeline's seconds.
 
 ## Plan
 
-1. The wall inside one compile, largest first: the fold's full walk, a quarter of the
-   wall on one thread; `Java.read`'s first pass (40 of its 50 s, kept only for what it
-   learned, against the trap that a kept pass's output follows the history of the passes,
-   `.kb/java-frontend.md`, "The lowering's passes"); the backend's scans and rewrites
-   between the expansion and the wrappers (16 s, not on threads);
-   `LispPreludeLibrary.referencedBySurfaceForm` walked twice, by the prelude's splice and
-   by the pruner's roots (3.6 s each in the JVM); the trigger scans of
+The wall inside one compile, largest first:
+
+1. The fold's full walk: a quarter of the wall, on one thread.
+2. `Java.read`'s first pass: 40 of its 50 s, kept only for what it learned, against the
+   trap that a kept pass's output follows the history of the passes
+   (`.kb/java-frontend.md`, "The lowering's passes").
+3. The backend's scans and rewrites between the expansion and the wrappers: 16 s, not on
+   threads.
+4. `LispPreludeLibrary.referencedBySurfaceForm` walked twice, by the prelude's splice and
+   by the pruner's roots (3.6 s each in the JVM), and the trigger scans of
    `CompileFrontend.expand`, each a walk of the whole program.
-2. `-O3` for the binary: a Spring compile 141 s where it was 151, for 33 MB more of binary
-   (2026-12-14, `.kb/startup-image.md`, "The image"), weighed as what the plugin
-   downloads: the compile's wall against the binary's size.
 
 ## Exit
 

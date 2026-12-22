@@ -264,6 +264,8 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
     (indices, the shake, the outliner) are the whole program's: what keeps work soundly is
     an incremental compiler, a dependency record a lowered body and a folded fact, not a
     cache beside this one.
+  - **The binary at `-O3`**: 3% of a compile's wall for a binary half as large again
+    ([startup-image.md](startup-image.md), "The image").
   - **The size rule's second backend run known beforehand**: on `rest-controller`'s Worker
     it is 165 CPU s of 1,373 and 11 s of 346 (`auto` against `all`, the component at
     `config` in both, load 138 to 160; the same bytes), and the image's module wins by

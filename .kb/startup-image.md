@@ -557,7 +557,11 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     allocating interpreted loop 25 s either, 94 -> 185 MB at 16 GB (347 MB at 251 GB: G1's
     first heap is 0.2% of the memory); hello to wasm 0.32 -> 0.35 s; a Java hello closed
     0.81 -> 0.89 s. It overturns the 2026-12-11 measurement (146 s at 9.6 GB, no gain).
-    Not taken: `-O3` (141 against 151 s side by side, the binary 278 MB);
+    Not taken: `-O3` (141 against 151 s side by side, the binary 278 MB; measured again
+    2026-12-22 on the Spring Boot example, `NATIVE_IMAGE_OPTIONS=-O3`, six compiles
+    together at load 60 to 68: the component 309 and 303 s against 316 and 311, the Worker
+    324 against 334, the same CPU and the same bytes, the binary 354,748,824 B against
+    232,327,576 -- 3% of a compile for half as much again to download);
     `--pgo-instrument` does not build (GraalVM 25.0.5.1: `GraalError: mismatched
     definition`); `-XX:MaxHeapFree=` 1 and 4 GB and `-Xmn4g -Xms6g` (138-147 s either side).
     **`@EnableWebMvc` keeps the start-up run here** (2026-12-14: 3,993,074 B, 1,495,182
