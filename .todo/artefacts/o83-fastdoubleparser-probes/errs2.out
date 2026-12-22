@@ -1,0 +1,82 @@
+bd fdp "1e2147483647" = 1E+2147483647
+bd jdk "1e2147483647" = 1E+2147483647
+bd fdp "1e2147483648" ! java.lang.NumberFormatException: value exceeds limits
+bd jdk "1e2147483648" = 1E+2147483648
+bd fdp "1e-2147483647" = 1E-2147483647
+bd jdk "1e-2147483647" = 1E-2147483647
+bd fdp "1e-2147483648" ! java.lang.NumberFormatException: value exceeds limits
+bd jdk "1e-2147483648" ! java.lang.NumberFormatException: Exponent overflow.
+bd fdp "1e-2147483649" ! java.lang.NumberFormatException: value exceeds limits
+bd jdk "1e-2147483649" ! java.lang.NumberFormatException: Exponent overflow.
+bd fdp "0.1e2147483647" = 1E+2147483646
+bd jdk "0.1e2147483647" = 1E+2147483646
+bd fdp "10e2147483647" = 1.0E+2147483648
+bd jdk "10e2147483647" = 1.0E+2147483648
+bd fdp "1.5e2147483647" = 1.5E+2147483647
+bd jdk "1.5e2147483647" = 1.5E+2147483647
+bd fdp "0.1e-2147483647" ! java.lang.NumberFormatException: value exceeds limits
+bd jdk "0.1e-2147483647" ! java.lang.NumberFormatException: Exponent overflow.
+bd fdp "0.01e-2147483647" ! java.lang.NumberFormatException: value exceeds limits
+bd jdk "0.01e-2147483647" ! java.lang.NumberFormatException: Exponent overflow.
+bd fdp "1e+2147483647" = 1E+2147483647
+bd jdk "1e+2147483647" = 1E+2147483647
+bd fdp "1e9999999999" ! java.lang.NumberFormatException: value exceeds limits
+bd jdk "1e9999999999" ! java.lang.NumberFormatException: Exponent overflow.
+bd fdp "1e00000000001" = 1E+1
+bd jdk "1e00000000001" = 1E+1
+bd fdp "1e0000000000" = 1
+bd jdk "1e0000000000" = 1
+bd fdp "١٢" ! java.lang.NumberFormatException: illegal syntax
+bd jdk "١٢" = 12
+bd fdp "1٢" ! java.lang.NumberFormatException: illegal syntax
+bd jdk "1٢" = 12
+bd fdp "1e٢" ! java.lang.NumberFormatException: illegal syntax
+bd jdk "1e٢" = 1E+2
+bd fdp "1.٢" ! java.lang.NumberFormatException: illegal syntax
+bd jdk "1.٢" = 1.2
+bd fdp "-" ! java.lang.NumberFormatException: illegal syntax
+bd jdk "-" ! java.lang.NumberFormatException: No digits found.
+bd fdp "+" ! java.lang.NumberFormatException: illegal syntax
+bd jdk "+" ! java.lang.NumberFormatException: No digits found.
+bd fdp "1e+" ! java.lang.NumberFormatException: illegal syntax
+bd jdk "1e+" ! java.lang.NumberFormatException
+bd fdp "0e5" = 0E+5
+bd jdk "0e5" = 0E+5
+bd fdp "00.10" = 0.10
+bd jdk "00.10" = 0.10
+bi fdp "١٢" ! java.lang.NumberFormatException: illegal syntax
+bi jdk "١٢" = 12
+bi fdp "1٢" ! java.lang.NumberFormatException: illegal syntax
+bi jdk "1٢" = 12
+bi fdp "+" ! java.lang.NumberFormatException: illegal syntax
+bi jdk "+" ! java.lang.NumberFormatException: Zero length BigInteger
+bi fdp "--1" ! java.lang.NumberFormatException: illegal syntax
+bi jdk "--1" ! java.lang.NumberFormatException: Illegal embedded sign character
+bi fdp "0001" = 1
+bi jdk "0001" = 1
+bi fdp "+-1" ! java.lang.NumberFormatException: illegal syntax
+bi jdk "+-1" ! java.lang.NumberFormatException: Illegal embedded sign character
+bi radix bad empty ! java.lang.StringIndexOutOfBoundsException: Index 0 out of bounds for length 0
+bi radix bad x ! java.lang.NumberFormatException: Radix out of range
+bi radix 1 ! java.lang.NumberFormatException: Radix out of range
+bi radix 36 = 1295
+bi radix 37 ! java.lang.NumberFormatException: Radix out of range
+bi radix 2 ! java.lang.NumberFormatException: For input string: "102" under radix 2
+bi chars empty ! java.lang.ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0
+bi chars off = 12
+bi chars bad off ! java.lang.IllegalArgumentException: offset < 0 or length > str.length
+bi cs bad off ! java.lang.IllegalArgumentException: offset < 0 or length > str.length
+bi cs empty slice = 0
+bd empty slice ! java.lang.NumberFormatException: illegal syntax
+d empty slice ! java.lang.NumberFormatException: illegal syntax
+d cs slice = 12.0
+d cs neg off ! java.lang.IllegalArgumentException: offset < 0 or length > str.length
+d chars = 2.25
+f chars bad ! java.lang.IllegalArgumentException: offset < 0 or length > str.length
+d bytes = 2.75
+d bytes slice = 2.75
+d bytes nonascii ! java.lang.NumberFormatException: illegal syntax
+bd chars null ! java.lang.NullPointerException: Cannot read the array length because "str" is null
+d long = 0.1
+bd huge digits = 2002
+bi huge digits = 9966

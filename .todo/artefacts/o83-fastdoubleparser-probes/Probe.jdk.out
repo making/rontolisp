@@ -1,0 +1,7 @@
+double: {k=2.5, n=-0.0, e=1.0E300}
+float: 1.25
+bigint: 123456789012345678901234567890
+bigdec: 3.14159265358979323846
+bigdec map: {k=2.50}
+bigint typed: 98765432109876543210
+double from bytes: [0.1, 1.0E-7]

@@ -21088,6 +21088,99 @@ standalone:
       [debug] conf.there: fine of there
       [error] : severe of the root
       Bad level value for property: conf.there.level
+  # Jackson 3 reads a number with a fraction, a long BigDecimal and an integer past a long
+  # through FastDoubleParser, which jackson-core's jar shades and its sources jar does not
+  # hold: the four parsers it calls are the library's part, the JDK's parsers behind
+  # FastDoubleParser's names and its refusals' words, a project's FastDoubleParser on the
+  # source path or not. Then what the parsers answer themselves: a JDK's parser where
+  # FastDoubleParser's grammar takes the text, "illegal syntax" where it does not (digits
+  # not ASCII, which BigDecimal takes), an exponent or a scale past an int, a part outside
+  # the text, an empty text's first character read, another radix new BigInteger's.
+  - name: a-number-jackson-reads-through-fastdoubleparser-is-the-library-s-parsers
+    file: JacksonNumbers.java
+    dependencies:
+      - tools.jackson.core:jackson-databind:3.1.8
+      - ch.randelshofer:fastdoubleparser:2.0.1
+    source: |
+      import java.math.BigDecimal;
+      import java.util.List;
+      import java.util.Map;
+
+      import ch.randelshofer.fastdoubleparser.JavaBigDecimalParser;
+      import ch.randelshofer.fastdoubleparser.JavaBigIntegerParser;
+      import ch.randelshofer.fastdoubleparser.JavaDoubleParser;
+      import ch.randelshofer.fastdoubleparser.JavaFloatParser;
+      import tools.jackson.databind.DeserializationFeature;
+      import tools.jackson.databind.json.JsonMapper;
+
+      // Jackson 3 reads a number with a fraction, a long BigDecimal and an integer past a long
+      // through FastDoubleParser, which its jar shades and its sources jar does not hold; then
+      // what FastDoubleParser's parsers answer themselves, refusals included.
+      public class JacksonNumbers {
+
+          interface Parse {
+              Object run();
+          }
+
+          static void show(String label, Parse parse) {
+              try {
+                  System.out.println(label + ": " + parse.run());
+              }
+              catch (RuntimeException e) {
+                  System.out.println(label + ": " + e);
+              }
+          }
+
+          public static void main(String[] args) {
+              JsonMapper mapper = JsonMapper.builder().build();
+              show("map", () -> mapper.readValue("{\"k\":2.5,\"n\":-0.0,\"e\":1e300}", Map.class));
+              show("bytes", () -> mapper.readValue("[0.1,1e-7]".getBytes(), List.class));
+              show("float", () -> mapper.readValue("1.25", float.class));
+              show("an integer past a long", () -> mapper.readValue("123456789012345678901234567890", Object.class));
+              show("BigDecimal", () -> mapper.readValue("3.14159265358979323846", BigDecimal.class));
+              show("BigDecimal for floats", () -> JsonMapper.builder()
+                      .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                      .build()
+                      .readValue("{\"k\":2.50}", Map.class));
+              show("double", () -> JavaDoubleParser.parseDouble(" 0x1p3 "));
+              show("double refused", () -> JavaDoubleParser.parseDouble("1x"));
+              show("double of a part", () -> JavaDoubleParser.parseDouble("xx3.25yy".toCharArray(), 2, 4));
+              show("float of no part", () -> JavaFloatParser.parseFloat("2.25", 2, 3));
+              show("BigDecimal of digits not ASCII", () -> JavaBigDecimalParser.parseBigDecimal("\u0661\u0662"));
+              show("BigDecimal exponent", () -> JavaBigDecimalParser.parseBigDecimal("1e2147483648"));
+              show("BigDecimal scale", () -> JavaBigDecimalParser.parseBigDecimal("0.1e-2147483647"));
+              show("BigDecimal scale in range", () -> JavaBigDecimalParser.parseBigDecimal("10e2147483647"));
+              show("BigInteger signs", () -> JavaBigIntegerParser.parseBigInteger("+-1"));
+              show("BigInteger hex", () -> JavaBigIntegerParser.parseBigInteger("-ff", 16));
+              show("BigInteger radix 2", () -> JavaBigIntegerParser.parseBigInteger("102", 2));
+              show("BigInteger radix 99", () -> JavaBigIntegerParser.parseBigInteger("x", 99));
+              show("BigInteger empty", () -> JavaBigIntegerParser.parseBigInteger(""));
+              show("BigInteger empty chars", () -> JavaBigIntegerParser.parseBigInteger(new char[0]));
+              show("BigInteger empty part", () -> JavaBigIntegerParser.parseBigInteger("xx12", 1, 0));
+          }
+      }
+    stdout: |
+      map: {k=2.5, n=-0.0, e=1.0E300}
+      bytes: [0.1, 1.0E-7]
+      float: 1.25
+      an integer past a long: 123456789012345678901234567890
+      BigDecimal: 3.14159265358979323846
+      BigDecimal for floats: {k=2.50}
+      double: 8.0
+      double refused: java.lang.NumberFormatException: illegal syntax
+      double of a part: 3.25
+      float of no part: java.lang.IllegalArgumentException: offset < 0 or length > str.length
+      BigDecimal of digits not ASCII: java.lang.NumberFormatException: illegal syntax
+      BigDecimal exponent: java.lang.NumberFormatException: value exceeds limits
+      BigDecimal scale: java.lang.NumberFormatException: value exceeds limits
+      BigDecimal scale in range: 1.0E+2147483648
+      BigInteger signs: java.lang.NumberFormatException: illegal syntax
+      BigInteger hex: -255
+      BigInteger radix 2: java.lang.NumberFormatException: For input string: "102" under radix 2
+      BigInteger radix 99: java.lang.NumberFormatException: Radix out of range
+      BigInteger empty: java.lang.StringIndexOutOfBoundsException: Index 0 out of bounds for length 0
+      BigInteger empty chars: java.lang.ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0
+      BigInteger empty part: 0
   # Across languages, a Common Lisp program (no JDK leg): it loads a Java file with no
   # main, which defines its classes and runs nothing, and calls their static methods by
   # their Lisp names, which carry the signature; a Java object is a structure it hands back,
