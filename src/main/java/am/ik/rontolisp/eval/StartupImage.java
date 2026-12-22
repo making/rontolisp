@@ -3220,6 +3220,21 @@ public final class StartupImage {
 			}
 
 			/**
+			 * Whether a set holds one of a few names, asked name by name of the few: the
+			 * names kept code spells are some hundred thousand and a candidate's a
+			 * handful, and {@code Collections.disjoint} walked the many for each
+			 * candidate (5 s of a Spring Boot application's compile).
+			 */
+			private static boolean holdsAny(Set<String> names, Set<String> few) {
+				for (String name : few) {
+					if (names.contains(name)) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+			/**
 			 * The program, the candidates' tests and makers rewritten where no kept code
 			 * names them otherwise: each named otherwise, and what it includes, is no
 			 * candidate, until none is.
@@ -3245,7 +3260,7 @@ public final class StartupImage {
 				while (true) {
 					List<String> kept = new ArrayList<>();
 					for (Map.Entry<String, Set<String>> candidate : this.names.entrySet()) {
-						if (!java.util.Collections.disjoint(candidate.getValue(), named)) {
+						if (holdsAny(named, candidate.getValue())) {
 							kept.add(candidate.getKey());
 						}
 					}
