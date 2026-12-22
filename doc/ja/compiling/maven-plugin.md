@@ -338,9 +338,9 @@ Hello World!
   使います。`<engine>binary</engine>` と書くと、コンパイルにかかった時間にかかわらず
   ダウンロードし、macOS でもバイナリを使います。`embedded` と書くと、どのプラットフォームでも
   JVM でコンパイルします（`-Drontolisp.engine=embedded`）。`<binary>` には、リリースの
-  バイナリの代わりに使うバイナリのパスを書きます。プラグインはバイナリにバージョンとソースの
-  ダイジェストを尋ね（`rontolisp -v`）、プラグインの rontolisp と一致するときだけそのバイナリで
-  コンパイルします。`SNAPSHOT` のリリースは、別のソースからビルドしたバイナリに置き換わって
+  バイナリの代わりに使うバイナリのパスを書きます。プラグインはバイナリにバージョン、コミット、
+  ソースのダイジェストを尋ね（`rontolisp -v`）、プラグインの rontolisp と一致するときだけその
+  バイナリでコンパイルします。`SNAPSHOT` のリリースは、別のビルドのバイナリに置き換わって
   いることがあります。一致するバイナリがないとき、出力がネイティブ実行ファイルのとき、
   `metadataRepository` を読むとき、バイナリがコンパイルの成功でも失敗でもない形で終了した
   とき（シグナルによる終了やメモリ不足）は、JVM でコンパイルします。バイナリを入手できない
@@ -539,8 +539,8 @@ $ mvn test
 | `javaParameters` | `rontolisp.javaParameters` | `maven-compiler-plugin` が `src/main/java` をコンパイルする設定 | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): パラメータの名前を残す。コンパイラプラグインの `<parameters>` が `true` か、`<compilerArgs>` に `-parameters` があれば有効（Spring Boot の親 POM の設定） |
 | `reflectionReport` | `rontolisp.reflectionReport` | `false` | [`--java-reflection-report`](../java/index.md#reporting-unregistered-reflection---java-reflection-report): メンバーを保持しないクラスへのリフレクションの質問と、`Class.forName` がクラスを見つけられなかった計算された名前を、実行時に標準エラーへそれぞれ一度だけ報告する |
 | `concurrent` | `rontolisp.concurrent` | Maven を実行する JVM のヒープの上限が 6 GiB 以上なら有効。2 つともネイティブバイナリでコンパイルする場合は、マシンのメモリが 12 GiB 以上なら有効 | ビルドでこの execution の直後に続く `wasm` の execution を、この execution と同時にコンパイルするかどうか。時間は長いほうのコンパイルの時間、メモリは両方の分になり、出力は変わらない。どちらかの execution で `false` にすると 1 つずつコンパイルする |
-| `engine` | `rontolisp.engine` | `auto` | コンパイルを実行するもの。`embedded` は、プラグインが持つ rontolisp を Maven を実行する JVM の中で使う。`binary` は、プラグインと同じバージョンとソースの rontolisp ネイティブバイナリを execution ごとに 1 プロセスとして使う。バイナリはそのバージョンのリリースから一度だけダウンロードし、`~/.rontolisp/compiler` に保存する。`auto` は、`binary` パラメータがバイナリを指すときにそれを使い、Linux では保存済みのバイナリを使う。保存済みのバイナリがなければ、その出力の JVM でのコンパイルに 10 秒以上かかったあとのビルドでダウンロードする。出力はどれでもバイト単位で同じで、一致するバイナリがなければ JVM でコンパイルする |
-| `binary` | `rontolisp.binary` | | リリースのバイナリの代わりに使うネイティブバイナリ。プラグインのバージョンとソースに一致するときに使う |
+| `engine` | `rontolisp.engine` | `auto` | コンパイルを実行するもの。`embedded` は、プラグインが持つ rontolisp を Maven を実行する JVM の中で使う。`binary` は、プラグインと同じバージョン、コミット、ソースの rontolisp ネイティブバイナリを execution ごとに 1 プロセスとして使う。バイナリはそのバージョンのリリースから一度だけダウンロードし、`~/.rontolisp/compiler` に保存する。`auto` は、`binary` パラメータがバイナリを指すときにそれを使い、Linux では保存済みのバイナリを使う。保存済みのバイナリがなければ、その出力の JVM でのコンパイルに 10 秒以上かかったあとのビルドでダウンロードする。出力はどれでもバイト単位で同じで、一致するバイナリがなければ JVM でコンパイルする |
+| `binary` | `rontolisp.binary` | | リリースのバイナリの代わりに使うネイティブバイナリ。プラグインのバージョン、コミット、ソースに一致するときに使う |
 | `binaryReleases` | `rontolisp.binaryReleases` | プロジェクトのリリース | ダウンロードするバイナリが `<version>/rontolisp-<system>-<architecture>` として置かれている URL |
 | `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |
 

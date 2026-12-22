@@ -333,9 +333,9 @@ One execution per output; two build a Preview 1 module and a component:
   every later build finds it, an offline one (`-o`) too. `<engine>binary</engine>`
   downloads it whatever a compile took, and on macOS too; `embedded` compiles in the JVM
   whatever the platform (`-Drontolisp.engine=embedded`); `<binary>` names a binary to use
-  in the place of the release's. A binary is asked its version and the digest of its
-  sources (`rontolisp -v`) and compiles only where they are those of the plugin's
-  rontolisp; the release of a `SNAPSHOT` may be of other sources. Where there is no such
+  in the place of the release's. A binary is asked its version, its commit and the digest
+  of its sources (`rontolisp -v`) and compiles only where they are those of the plugin's
+  rontolisp; the release of a `SNAPSHOT` may be of another build. Where there is no such
   binary, where the output is a native executable or `metadataRepository` is read, and
   where the binary ends neither as a compile that succeeded nor as one that failed (ended
   by a signal, out of memory), the JVM compiles: a binary that cannot be had or run fails
@@ -530,8 +530,8 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `javaParameters` | `rontolisp.javaParameters` | what `maven-compiler-plugin` compiles `src/main/java` with | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): parameters keep their names; on where the compiler plugin's `<parameters>` is `true` or `-parameters` is among its `<compilerArgs>`, as Spring Boot's parent POM sets |
 | `reflectionReport` | `rontolisp.reflectionReport` | `false` | [`--java-reflection-report`](../java/index.md#reporting-unregistered-reflection---java-reflection-report): a Java program reports each reflection question it asks of a class whose members it does not keep, and each computed name `Class.forName` finds no class for, once each on the standard error where it runs |
 | `concurrent` | `rontolisp.concurrent` | where the JVM running Maven may take 6 GiB of heap, or for two compiles by the native binary where the machine has 12 GiB of memory | Whether the `wasm` execution right after this one in the build is compiled while this one compiles: the time of the longer compile, the memory of both, the same outputs. `false` on either execution compiles one after the other |
-| `engine` | `rontolisp.engine` | `auto` | What compiles: `embedded`, the plugin's rontolisp in the JVM running Maven; `binary`, the rontolisp native binary of the plugin's version and sources, a process an execution, downloaded once from the version's release and kept under `~/.rontolisp/compiler`; `auto`, the binary where `binary` names one and, on Linux, the one kept, downloaded once a compile of the output has taken ten seconds in the JVM. The output is the same bytes, and the JVM compiles wherever there is no such binary |
-| `binary` | `rontolisp.binary` | | The native binary to compile with in the place of the release's, used where it answers the plugin's version and sources |
+| `engine` | `rontolisp.engine` | `auto` | What compiles: `embedded`, the plugin's rontolisp in the JVM running Maven; `binary`, the rontolisp native binary of the plugin's version, commit and sources, a process an execution, downloaded once from the version's release and kept under `~/.rontolisp/compiler`; `auto`, the binary where `binary` names one and, on Linux, the one kept, downloaded once a compile of the output has taken ten seconds in the JVM. The output is the same bytes, and the JVM compiles wherever there is no such binary |
+| `binary` | `rontolisp.binary` | | The native binary to compile with in the place of the release's, used where it answers the plugin's version, commit and sources |
 | `binaryReleases` | `rontolisp.binaryReleases` | the project's releases | The URL under which `<version>/rontolisp-<system>-<architecture>` is the binary to download |
 | `skip` | `rontolisp.skip` | `false` | Skips the goal |
 

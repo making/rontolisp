@@ -360,9 +360,12 @@ Jackson makes the Worker's module 1.0 MB larger, 0.45 MB with gzip; it is within
 of gzip a Worker of Cloudflare's free plan may be, 935 KB short of it. `mvn package` takes
 some 5 minutes for the two modules, compiled at the same time, and some 10 GB of memory
 (7 GB under `-Xmx8g`; more than 10 where the machine is busy and the JVM's heap may grow);
-one after the other, as where the JVM running Maven may take less than 8 GiB of heap
-([`concurrent`](../compiling/maven-plugin.md#wasm)), some 10 minutes and 5.5 GB. A build
-that changes nothing compiles nothing again.
+one after the other, as where the JVM running Maven may take less than 6 GiB of heap
+([`concurrent`](../compiling/maven-plugin.md#wasm)), some 10 minutes and 5.5 GB. On Linux
+the builds after the first are compiled by the rontolisp native binary
+([`engine`](../compiling/maven-plugin.md#wasm)): the same modules in the same 5 minutes,
+for half the processor time and a process of some 4 GB for each module. A build that
+changes nothing compiles nothing again.
 The Worker of the controller with a bootstrap written by hand, [the example](#the-example)
 below, is 1.93 MB.
 

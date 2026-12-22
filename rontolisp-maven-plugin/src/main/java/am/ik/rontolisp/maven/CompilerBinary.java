@@ -35,21 +35,23 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The rontolisp native binary a build compiles with ({@link BinaryCompile}): the one of
- * the same build as the rontolisp the plugin holds -- the same version and the same
- * sources ({@code Version.getSourceDigest()}), so the same compiler --, which a release
- * publishes for its platform. Not the same commit: a tree with changes not committed is
- * of its commit too, and a build in a linked worktree reads the main checkout's.
+ * the same build as the rontolisp the plugin holds, which a release publishes for its
+ * platform. The same build is the same sources ({@code Version.getSourceDigest()}), so
+ * the same compiler -- the commit does not say so: a tree with changes not committed is
+ * of its commit too, and a build in a linked worktree reads the main checkout's -- and
+ * the same version and commit, which a module carries where its program fetches (the
+ * {@code User-Agent} a request has by default).
  * <p>
  * A binary is asked what build it is of ({@code rontolisp -v}) before it is used, each
  * time. One the build names is used where it answers this build. Otherwise the binary is
- * the one kept under {@code <cache>/<version>/<digest>/}, downloaded there from the
- * release of the version where none is kept. A {@code SNAPSHOT}'s release is replaced as
- * the branch moves, so what it holds may be of other sources: that binary is kept under
- * its own digest, for the plugin of that build, and this build has none. What the release
+ * the one kept under {@code <cache>/<version>/<commit>-<digest>/}, downloaded there from
+ * the release of the version where none is kept. A {@code SNAPSHOT}'s release is replaced
+ * as the branch moves, so what it holds may be of another build: that binary is kept
+ * under its own, for the plugin of that build, and this build has none. What the release
  * held is noted beside ({@code <asset>.release}: the build, and what the server said of
  * the file), so that the same file is not downloaded again -- the server is asked for it
- * only if it changed, and a file it sends with the headers noted is not read -- and the
- * release is asked at most once in six hours for one build.
+ * only if it changed, and a file it sends with the headers noted is not read -- and a
+ * release found to hold another build is not asked again for six hours.
  * <p>
  * Nothing here fails a build: with no binary of this build -- another platform, no
  * network, another build's, one that does not run -- the answer is {@code null} and the
@@ -60,7 +62,7 @@ final class CompilerBinary {
 	/** Where the binaries of each version are published, one file a platform. */
 	static final String RELEASES = "https://github.com/making/rontolisp/releases/download";
 
-	/** How long a release that held no binary of a build is not asked again for it. */
+	/** How long a release that held another build's binary is not asked again. */
 	private static final Duration RETRY = Duration.ofHours(6);
 
 	/** The longest a download may go without a byte. */
@@ -69,10 +71,15 @@ final class CompilerBinary {
 	/** How often a download says how far it is. */
 	private static final Duration PROGRESS = Duration.ofSeconds(15);
 
+	/** What ends the name of a file a download is written to before it is kept. */
+	private static final String DOWNLOAD = ".download";
+
 	/** What a server says of a file that is the same while the file is. */
 	private static final List<String> VALIDATORS = List.of("etag", "last-modified", "content-length");
 
 	private static final Pattern VERSION = Pattern.compile("\"version\"\\s*:\\s*\"([0-9A-Za-z._-]+)\"");
+
+	private static final Pattern COMMIT = Pattern.compile("\"gitCommit\"\\s*:\\s*\"([0-9A-Za-z]+)\"");
 
 	private static final Pattern DIGEST = Pattern.compile("\"sourceDigest\"\\s*:\\s*\"([0-9a-f]{64})\"");
 
@@ -83,6 +90,8 @@ final class CompilerBinary {
 
 	private final String version;
 
+	private final String commit;
+
 	private final String digest;
 
 	private final Consumer<String> info;
@@ -92,13 +101,16 @@ final class CompilerBinary {
 	/**
 	 * @param cache the directory the binaries are kept under
 	 * @param version the version of the rontolisp the plugin holds
+	 * @param commit its commit
 	 * @param digest the digest of its sources
 	 * @param info what is told a line of the build
 	 * @param debug what is told why there is no binary
 	 */
-	CompilerBinary(Path cache, String version, String digest, Consumer<String> info, Consumer<String> debug) {
+	CompilerBinary(Path cache, String version, String commit, String digest, Consumer<String> info,
+			Consumer<String> debug) {
 		this.cache = cache;
 		this.version = version;
+		this.commit = commit;
 		this.digest = digest;
 		this.info = info;
 		this.debug = debug;
@@ -155,7 +167,7 @@ final class CompilerBinary {
 
 	private @Nullable Path keptNow(String asset, String releases, boolean keptOnly) {
 		Path versions = this.cache.resolve(this.version);
-		Path own = versions.resolve(this.digest);
+		Path own = versions.resolve(directory(build()));
 		Path kept = own.resolve(asset);
 		if (Files.isRegularFile(kept)) {
 			if (build().equals(build(kept))) {
@@ -171,19 +183,20 @@ final class CompilerBinary {
 		Path note = versions.resolve(asset + ".release");
 		try {
 			Properties noted = noted(note);
-			if (this.digest.equals(noted.getProperty("asked-for"))
+			// a file noted as this build's, which is not kept, is read again
+			boolean ours = build().equals(noted.getProperty("build"));
+			if (!ours && Files.isRegularFile(note)
 					&& Files.getLastModifiedTime(note).toInstant().plus(RETRY).isAfter(Instant.now())) {
 				this.debug.accept("the release of " + this.version + " held no rontolisp binary of the build "
 						+ shown(build()) + " less than " + RETRY.toHours() + " hours ago (" + note + ")");
 				return null;
 			}
-			// a file noted as this build's, which is not kept, is read again
-			Properties held = build().equals(noted.getProperty("build")) ? new Properties() : noted;
+			Properties held = ours ? new Properties() : noted;
 			String url = releases.replaceAll("/+$", "") + "/" + this.version + "/" + asset;
 			Files.createDirectories(versions);
-			Path downloaded = Files.createTempFile(versions, "." + asset, ".download");
+			abandoned(versions, asset);
+			Path downloaded = Files.createTempFile(versions, "." + asset, DOWNLOAD);
 			Properties holds = new Properties();
-			holds.setProperty("asked-for", this.digest);
 			try {
 				HttpHeaders said = download(url, downloaded, held);
 				String build;
@@ -212,7 +225,7 @@ final class CompilerBinary {
 					}
 					if (build != null && build.startsWith(this.version + "@")) {
 						// a later plugin's, or an earlier one's
-						Path other = versions.resolve(build.substring(this.version.length() + 1));
+						Path other = versions.resolve(directory(build));
 						Files.createDirectories(other);
 						Files.move(downloaded, other.resolve(asset), StandardCopyOption.ATOMIC_MOVE,
 								StandardCopyOption.REPLACE_EXISTING);
@@ -239,13 +252,17 @@ final class CompilerBinary {
 
 	/** The build of the rontolisp the plugin holds, as {@link #build(Path)} words one. */
 	private String build() {
-		return this.version + "@" + this.digest;
+		return this.version + "@" + this.commit + "/" + this.digest;
 	}
 
-	/** A build as a line of the log names it: its version and its digest's start. */
+	/** A build as a line of the log names it: its digest by its first twelve digits. */
 	private static String shown(String build) {
-		int at = build.lastIndexOf('@');
-		return build.substring(0, Math.min(build.length(), at + 13));
+		return build.substring(0, Math.min(build.length(), build.lastIndexOf('/') + 13));
+	}
+
+	/** The directory a build's binary is kept in: its commit and digest. */
+	private static String directory(String build) {
+		return build.substring(build.lastIndexOf('@') + 1).replace('/', '-');
 	}
 
 	/** Why a binary of a build other than the plugin's is not compiled with. */
@@ -267,10 +284,10 @@ final class CompilerBinary {
 	}
 
 	/**
-	 * What build a binary says it is of: its version and the digest of its sources, as
-	 * {@code rontolisp -v} prints them.
-	 * @return {@code <version>@<digest>}, or {@code null} where the file does not run or
-	 * does not say
+	 * What build a binary says it is of: its version, its commit and the digest of its
+	 * sources, as {@code rontolisp -v} prints them.
+	 * @return {@code <version>@<commit>/<digest>}, or {@code null} where the file does
+	 * not run or does not say
 	 */
 	static @Nullable String build(Path binary) {
 		return build(binary, List.of());
@@ -304,8 +321,10 @@ final class CompilerBinary {
 			}
 			String text = said.get(30, TimeUnit.SECONDS);
 			Matcher version = VERSION.matcher(text);
+			Matcher commit = COMMIT.matcher(text);
 			Matcher digest = DIGEST.matcher(text);
-			return version.find() && digest.find() ? version.group(1) + "@" + digest.group(1) : null;
+			return version.find() && commit.find() && digest.find()
+					? version.group(1) + "@" + commit.group(1) + "/" + digest.group(1) : null;
 		}
 		catch (IOException | ExecutionException | TimeoutException ex) {
 			return null;
@@ -461,11 +480,31 @@ final class CompilerBinary {
 	}
 
 	/**
+	 * Removes what a download of an hour ago or more left of a file it never kept: the
+	 * build it was of was ended before it could.
+	 */
+	private void abandoned(Path versions, String asset) {
+		Instant before = Instant.now().minus(Duration.ofHours(1));
+		try (Stream<Path> files = Files.list(versions)) {
+			for (Path file : files.toList()) {
+				String name = file.getFileName().toString();
+				if (name.startsWith("." + asset) && name.endsWith(DOWNLOAD)
+						&& Files.getLastModifiedTime(file).toInstant().isBefore(before)) {
+					Files.deleteIfExists(file);
+				}
+			}
+		}
+		catch (IOException ex) {
+			this.debug.accept("what a download left stays under " + versions + ": " + ex);
+		}
+	}
+
+	/**
 	 * Removes the binaries kept for the other builds of the version: a build's binary is
 	 * used by the plugin of that build alone, and the one just kept replaces them.
 	 */
 	private void forget(Path keeping, String asset) {
-		Path own = this.cache.resolve(this.version).resolve(this.digest);
+		Path own = this.cache.resolve(this.version).resolve(directory(build()));
 		try (Stream<Path> builds = Files.list(this.cache.resolve(this.version))) {
 			for (Path other : builds.filter(Files::isDirectory).toList()) {
 				if (!other.equals(keeping) && !other.equals(own)) {

@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -28,13 +30,14 @@ class CompilerBinaryTest {
 
 	/**
 	 * The binary of a build is the one its version's release holds for the platform,
-	 * asked what build it is of -- its version and the digest of its sources: downloaded
-	 * once and kept under both, used from there by an offline build too, and one the
-	 * build names is used where it answers the build. The plugin of other sources has
-	 * none while the release holds the same file -- the server is asked for the file only
-	 * if it changed, a file it sends all the same is not read, and the release is not
-	 * asked twice for one build within hours -- and has its own once the release holds
-	 * it. A platform the release holds no file for has none.
+	 * asked what build it is of -- its version, its commit and the digest of its sources:
+	 * downloaded once and kept under them, used from there by an offline build too, and
+	 * one the build names is used where it answers the build. The plugin of other sources
+	 * has none while the release holds the same file -- the release is not asked again
+	 * within hours, then asked for the file only if it changed, and a file the server
+	 * sends all the same is not read -- and has its own once the release holds it. A
+	 * platform the release holds no file for has none, and what a download that was ended
+	 * left behind is removed.
 	 */
 	@Test
 	void theBinaryOfThePluginsBuildIsDownloadedOnceAndAnotherBuildsIsNotUsed() throws Exception {
@@ -70,44 +73,56 @@ class CompilerBinaryTest {
 			String asset = "rontolisp-linux-amd64";
 			Path cache = this.directory.resolve("cache");
 			List<String> said = new ArrayList<>();
-			CompilerBinary build = new CompilerBinary(cache, "1.2.3", first, said::add, said::add);
+			CompilerBinary build = new CompilerBinary(cache, "1.2.3", "abc1234", first, said::add, said::add);
 			assertThat(build.kept(asset, releases, true)).isNull();
+			// what a build ended in its download left is removed by the next
+			Path abandoned = Files.createDirectories(cache.resolve("1.2.3")).resolve("." + asset + "1.download");
+			Files.write(abandoned, new byte[1]);
+			Files.setLastModifiedTime(abandoned, FileTime.from(Instant.now().minus(Duration.ofHours(7))));
 			Path kept = Objects.requireNonNull(build.kept(asset, releases, false));
-			assertThat(kept).isEqualTo(cache.resolve("1.2.3/" + first + "/" + asset)).isExecutable();
+			assertThat(kept).isEqualTo(cache.resolve("1.2.3/abc1234-" + first + "/" + asset)).isExecutable();
 			assertThat(build.kept(asset, releases, true)).isEqualTo(kept);
 			assertThat(build.kept(asset, releases, false)).isEqualTo(kept);
 			assertThat(requests).hasValue(1);
 			assertThat(build.given(kept)).isEqualTo(kept);
+			// the same sources at another commit are another build: a module that fetches
+			// carries its compiler's commit
+			assertThat(new CompilerBinary(cache, "1.2.3", "fff0000", first, said::add, said::add).given(kept)).isNull();
 
-			// the plugin of other sources, the commit the same: the file is not sent
-			// again, and not asked for twice
+			// the plugin of other sources: within hours of the release's answer it asks
+			// nothing, later the file is not sent again
 			FileTime written = FileTime.fromMillis(1_000_000);
 			Files.setLastModifiedTime(kept, written);
-			CompilerBinary later = new CompilerBinary(cache, "1.2.3", second, said::add, said::add);
+			Path note = cache.resolve("1.2.3/" + asset + ".release");
+			FileTime hoursAgo = FileTime.from(Instant.now().minus(Duration.ofHours(7)));
+			CompilerBinary later = new CompilerBinary(cache, "1.2.3", "abc1234", second, said::add, said::add);
 			assertThat(later.given(kept)).isNull();
 			assertThat(later.kept(asset, releases, false)).isNull();
+			assertThat(requests).hasValue(1);
+			Files.setLastModifiedTime(note, hoursAgo);
 			assertThat(later.kept(asset, releases, false)).isNull();
 			assertThat(requests).hasValue(2);
-			assertThat(said).anyMatch(line -> line.contains("is of the build 1.2.3@aaaaaaaaaaaa,")
-					&& line.contains("of 1.2.3@bbbbbbbbbbbb: compiling in this JVM"));
+			assertThat(said).anyMatch(line -> line.contains("is of the build 1.2.3@abc1234/aaaaaaaaaaaa,")
+					&& line.contains("of 1.2.3@abc1234/bbbbbbbbbbbb: compiling in this JVM"));
 			// nor read where the server sends it whatever it is asked
 			conditional.set(false);
-			assertThat(new CompilerBinary(cache, "1.2.3", "c".repeat(64), said::add, said::add).kept(asset, releases,
-					false))
-				.isNull();
+			Files.setLastModifiedTime(note, hoursAgo);
+			assertThat(later.kept(asset, releases, false)).isNull();
 			assertThat(requests).hasValue(3);
 			assertThat(Files.getLastModifiedTime(kept)).isEqualTo(written);
 
 			// the release moves on to those sources: their plugin has its binary, alone
 			released.set(second);
-			assertThat(later.kept(asset, releases, false)).isEqualTo(cache.resolve("1.2.3/" + second + "/" + asset));
+			Files.setLastModifiedTime(note, hoursAgo);
+			assertThat(later.kept(asset, releases, false))
+				.isEqualTo(cache.resolve("1.2.3/abc1234-" + second + "/" + asset));
 			assertThat(requests).hasValue(4);
 
 			assertThat(later.kept("rontolisp-linux-arm64", releases, false)).isNull();
 			assertThat(said).anyMatch(line -> line.contains("rontolisp-linux-arm64 (HTTP status 404)"));
 			try (var files = Files.walk(cache)) {
 				assertThat(files.filter(Files::isRegularFile).map(file -> cache.relativize(file).toString()))
-					.containsExactlyInAnyOrder("1.2.3/" + second + "/rontolisp-linux-amd64",
+					.containsExactlyInAnyOrder("1.2.3/abc1234-" + second + "/rontolisp-linux-amd64",
 							"1.2.3/rontolisp-linux-amd64.release", "1.2.3/rontolisp-linux-arm64.release");
 			}
 		}

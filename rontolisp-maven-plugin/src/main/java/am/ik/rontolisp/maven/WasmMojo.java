@@ -147,9 +147,9 @@ public class WasmMojo extends AbstractMojo {
 	/**
 	 * What compiles the program: {@code embedded}, the rontolisp the plugin holds, in the
 	 * JVM running the build; {@code binary}, the rontolisp native binary of the same
-	 * build (the same version and sources, asked of the binary), a process of its own
-	 * that needs no JIT compiler's warm-up -- {@link #binary}, or the one the version's
-	 * release holds for the platform, downloaded once and kept under
+	 * build (the same version, commit and sources, asked of the binary), a process of its
+	 * own that needs no JIT compiler's warm-up -- {@link #binary}, or the one the
+	 * version's release holds for the platform, downloaded once and kept under
 	 * {@code ~/.rontolisp/compiler} ({@code RONTOLISP_DIST_HOME}); {@code auto} (the
 	 * default), the binary where {@link #binary} names one, and on Linux, whose binary
 	 * collects with G1, the one kept, downloaded once a compile of the output has taken
@@ -484,11 +484,12 @@ public class WasmMojo extends AbstractMojo {
 			throw new MojoFailureException("engine: expected auto, embedded or binary: " + this.engine);
 		}
 		if (engine.equals(EMBEDDED) || this.nativeExecutable || repository != null
-				|| Version.UNKNOWN.equals(Version.getVersion()) || Version.UNKNOWN.equals(Version.getSourceDigest())) {
+				|| Version.UNKNOWN.equals(Version.getVersion()) || Version.UNKNOWN.equals(Version.getGitCommit())
+				|| Version.UNKNOWN.equals(Version.getSourceDigest())) {
 			return null;
 		}
 		CompilerBinary binaries = new CompilerBinary(ArtifactCache.defaultRoot().resolve("compiler"),
-				Version.getVersion(), Version.getSourceDigest(), line -> getLog().info(line),
+				Version.getVersion(), Version.getGitCommit(), Version.getSourceDigest(), line -> getLog().info(line),
 				line -> getLog().debug(line));
 		Path found;
 		if (this.binary != null) {

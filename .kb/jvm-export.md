@@ -309,11 +309,19 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     `-v` with them.
   - **Which binary** (`CompilerBinary`): `<binary>`; else, on Linux under `auto` and on
     any platform a release has a file for under `binary`,
-    `~/.rontolisp/compiler/<version>/<source digest>/<asset>`
+    `~/.rontolisp/compiler/<version>/<commit>-<source digest>/<asset>`
     (`ArtifactCache.defaultRoot()`), downloaded from `<binaryReleases>/<version>/<asset>`
     -- the GitHub release's `rontolisp-linux-amd64`, `rontolisp-linux-arm64`,
     `rontolisp-darwin-arm64` -- unless the build is offline. It is asked `-v` at each use
-    (30 ms) and taken only where its version and `sourceDigest` are `Version`'s.
+    (30 ms) and taken only where its version, `gitCommit` and `sourceDigest` are
+    `Version`'s.
+  - **Trap: a module carries its compiler's version and commit** where its program
+    fetches: the request's default `User-Agent` is `rontolisp/<version> (<commit>)`,
+    spelt into the spliced source (`FetchResponseShape.defaultUserAgent`,
+    `HostFetchLibrary`). Two builds of one source digest and two commits (a commit that
+    changes no file of `src/main`) are two compilers by that string, so the commit is
+    asked too. The build's timestamp and branch are carried by `(rontolisp:version)`
+    alone, which no Java program reaches.
   - **Trap: the commit does not name the compiler.** A tree with changes not committed
     is of its commit, and in a linked worktree `git-commit-id` (JGit) reads the main
     checkout's `HEAD`: every build of every worktree of one machine said `b4433f6`. A
@@ -325,12 +333,14 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     `-v` and the goal's status line -- a changed compiler now rebuilds an output its
     commit left up to date.
   - **Trap: a `SNAPSHOT`'s release is one file that moves**, so what it holds may be of
-    other sources. That file is kept under its own digest (the plugin of that build finds
-    it there; the binaries of other digests are removed), and `<asset>.release` notes what
-    the server said of it (`ETag`, `Last-Modified`, `Content-Length`) and for which digest
-    the release was asked: the next request is conditional (`If-None-Match`), an answer
-    200 with the headers noted is not read, and the release is not asked twice in six
-    hours for one digest. Measured against a local server, the Linux binary (252,184,984
+    another build. That file is kept under its own commit and digest (the plugin of that
+    build finds it there; the binaries of other builds are removed), and `<asset>.release`
+    notes its build and what the server said of it (`ETag`, `Last-Modified`,
+    `Content-Length`): a release found to hold another build is not asked again for six
+    hours, whichever build asks (a failed request counts), then asked conditionally
+    (`If-None-Match`), and an answer 200 with the headers noted is not read -- no server's
+    way with the condition makes a build download the file twice. What a build ended in
+    its download left (`.<asset>*.download`) the next download removes, an hour old. Measured against a local server, the Linux binary (252,184,984
     B): 6 s in a JVM of `-Xmx256m` (the body goes to a file), 60 ms for the 304.
   - **`auto` downloads for a program worth it**: with no binary kept, the release is asked
     only once a compile of the output has taken 10 s in the JVM (`SLOW_COMPILE_SECONDS`;
