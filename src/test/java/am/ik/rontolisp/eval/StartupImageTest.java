@@ -1319,15 +1319,20 @@ class StartupImageTest {
 			.replace("static Object late;",
 					"static Object late; record Stamp(long at) { } static Stamp stamp; static Object boxed;"
 							+ " static int lapsed; static java.time.Instant began; static java.time.Instant beganMillis;"
+							+ " static int seeded; static java.util.Calendar calendar;"
 							+ " static String restamped() { return \"restamped\"; }")
 			.replace("identity = System.identityHashCode(KEYS[0]);",
 					"identity = (int) (System.currentTimeMillis() / 1000);"
 							+ " stamp = new Stamp(System.currentTimeMillis() + 30_000); boxed = System.nanoTime();"
 							+ " lapsed = (int) System.currentTimeMillis(); began = java.time.Instant.now();"
-							+ " beganMillis = java.time.Instant.ofEpochMilli(System.currentTimeMillis());")
+							+ " beganMillis = java.time.Instant.ofEpochMilli(System.currentTimeMillis());"
+							+ " long read = System.currentTimeMillis(); seeded = (((int) read) + ((int) (read >>> 32))) | 1;"
+							+ " calendar = new java.util.GregorianCalendar(java.util.TimeZone.getTimeZone(\"UTC\"),"
+							+ " java.util.Locale.US);")
 			.replace("if (PAIRS.length != 600) {",
 					"if (stamp.at() != 1_700_000_030_000L || (Long) boxed != 1_700_000_000_000_000_000L"
-							+ " || lapsed == 0 || began.getNano() != 0 || beganMillis.getEpochSecond() != 1_700_000_000L)"
+							+ " || lapsed == 0 || began.getNano() != 0 || beganMillis.getEpochSecond() != 1_700_000_000L"
+							+ " || seeded == 7 || calendar.get(java.util.Calendar.YEAR) != 2023)"
 							+ " { out.append(restamped()); } if (PAIRS.length != 600) {")
 			.replace("exchange.getRequestURI().getPath().intern()", "rareAgain()"));
 		// its handler interns but the line of a text table, which the fold knows: the
@@ -1375,6 +1380,29 @@ class StartupImageTest {
 							.isEqualTo(List.of(new LispInteger(laterNanos / 1_000_000_000L),
 									new LispInteger(laterNanos % 1_000_000_000L / precision * precision))));
 		}
+		// a value the start-up made of a reading by integer operations alone -- the seed
+		// of a table of hashes: the reading's two halves added in 32 bits, made odd -- is
+		// made again of the instance's reading by the same operations, and a calendar of
+		// the reading has the fields of the instance's time: the library's own
+		// computation, run again where the instance starts
+		long laterMillis = laterNanos / 1_000_000L;
+		assertThat(later.valueOf(new LispSymbol("Clock.seeded")))
+			.isEqualTo(new LispInteger((((int) laterMillis) + ((int) (laterMillis >>> 32))) | 1));
+		assertThat(later.valueOf(new LispSymbol("Clock.calendar"))).isInstanceOfSatisfying(LispInstance.class, made -> {
+			java.time.ZonedDateTime at = java.time.Instant.ofEpochMilli(laterMillis).atZone(java.time.ZoneOffset.UTC);
+			assertThat(made.slot(made.layout().slotIndex("time"))).isEqualTo(new LispInteger(laterMillis));
+			assertThat(made.slot(made.layout().slotIndex("fields"))).isInstanceOfSatisfying(LispIntVector.class,
+					fields -> assertThat(List.of(fields.elementAt(java.util.Calendar.YEAR),
+							fields.elementAt(java.util.Calendar.MONTH),
+							fields.elementAt(java.util.Calendar.DAY_OF_MONTH),
+							fields.elementAt(java.util.Calendar.DAY_OF_WEEK),
+							fields.elementAt(java.util.Calendar.HOUR_OF_DAY),
+							fields.elementAt(java.util.Calendar.MINUTE), fields.elementAt(java.util.Calendar.SECOND),
+							fields.elementAt(java.util.Calendar.MILLISECOND)))
+						.isEqualTo(List.of((long) at.getYear(), at.getMonthValue() - 1L, (long) at.getDayOfMonth(),
+								at.getDayOfWeek().getValue() % 7 + 1L, (long) at.getHour(), (long) at.getMinute(),
+								(long) at.getSecond(), at.getNano() / 1_000_000L)));
+		});
 		// and the fold decided nothing of those values: what a later reading's test calls
 		// is kept
 		assertThat(stamped.program()).anyMatch(form -> form.print().startsWith("(DEFUN |Clock.restamped()|"));
@@ -1403,12 +1431,13 @@ class StartupImageTest {
 			assertThat(java.time.Duration.between(first, other).toDays()).isGreaterThan(366);
 			assertThat(other.toEpochSecond()).isGreaterThan(Integer.MAX_VALUE);
 		}
-		// a reading kept in another unit is no such value: CONFIG declines the image,
-		// naming what differs -- the global that holds the minutes
+		// a reading divided as a floating-point number is no such value, nor any made of
+		// it by integer operations: CONFIG declines the image, naming what differs -- the
+		// global that holds the minutes
 		CompileFrontendAccess.Program minutes = closedReactor(dir, "Minutes",
 				HEAP.replace("class Heap", "class Minutes")
 					.replace("identity = System.identityHashCode(KEYS[0]);",
-							"identity = (int) (System.currentTimeMillis() / 60_000);"));
+							"identity = (int) (System.currentTimeMillis() / 60_000.0);"));
 		StartupImage.Outcome declinedClock = StartupImage.apply(minutes.forms(), minutes.features(),
 				StartupImage.Level.CONFIG, null);
 		assertThat(declinedClock.declined())
@@ -1430,6 +1459,24 @@ class StartupImageTest {
 							"KEYS[1] = java.time.Instant.now().plusMillis(500);"));
 		assertThat(StartupImage.apply(ahead.forms(), ahead.features(), StartupImage.Level.CONFIG, null).declined())
 			.startsWith("the start-up depends on the clock: Ahead.KEYS -> [1] -> Instant.");
+		// one keeping a value it made of the reading and then compared: what the time
+		// decided is no arithmetic of the reading
+		CompileFrontendAccess.Program compared = closedReactor(dir, "Compared",
+				HEAP.replace("class Heap", "class Compared")
+					.replace("identity = System.identityHashCode(KEYS[0]);",
+							"long read = System.currentTimeMillis(); int seed = (int) (read ^ (read >>> 32));"
+									+ " if (seed == 0) { seed = 1; } identity = seed;"));
+		assertThat(StartupImage.apply(compared.forms(), compared.features(), StartupImage.Level.CONFIG, "1700000000")
+			.declined()).startsWith("the start-up depends on the clock: Compared.identity (LispInteger ");
+		// and one keeping a calendar it set a field of: its fields are not its time's
+		CompileFrontendAccess.Program midnight = closedReactor(dir, "Midnight", HEAP
+			.replace("class Heap", "class Midnight")
+			.replace("identity = System.identityHashCode(KEYS[0]);",
+					"java.util.Calendar day = new java.util.GregorianCalendar(java.util.TimeZone.getTimeZone(\"UTC\"),"
+							+ " java.util.Locale.US); day.set(java.util.Calendar.HOUR_OF_DAY, 0); KEYS[1] = day;"));
+		assertThat(
+				StartupImage.apply(midnight.forms(), midnight.features(), StartupImage.Level.CONFIG, null).declined())
+			.startsWith("the start-up depends on the clock: Midnight.KEYS -> [1] -> GregorianCalendar.fields -> [");
 		// a compile told the clock (the Maven plugin's project.build.outputTimestamp)
 		// reads that, whatever the environment's -- and what ALL keeps of such a value is
 		// the build's clock
@@ -1576,9 +1623,10 @@ class StartupImageTest {
 			assertThat(run.valueOf(new LispSymbol("Heap.identity"))).isEqualTo(new LispInteger(question.getValue()));
 		}
 		// the clock is read under AUTO too (a component's nanoTime is 1, the earliest),
-		// and a start-up that keeps its minutes depends on it
+		// and a start-up that keeps its minutes, divided as a floating-point number,
+		// depends on it
 		CompileFrontendAccess.Program ticking = closedComponent(dir, "Heap",
-				quiet.replace(asks, "identity = (int) (System.nanoTime() / 60_000_000_000L);"));
+				quiet.replace(asks, "identity = (int) (System.nanoTime() / 60_000_000_000.0);"));
 		StartupImage.Outcome ticked = StartupImage.apply(ticking.forms(), ticking.features());
 		assertThat(ticked.declined()).startsWith("the start-up depends on the clock: Heap.identity (LispInteger ");
 		assertThat(ticked.warning()).isEqualTo(ticked.declined());

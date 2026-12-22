@@ -515,7 +515,7 @@ the command line, `-Drontolisp.startupImage` and the plugin's
 
 | Level | Environment, arguments, files, zone | Clock |
 | --- | --- | --- |
-| `auto` | a component's: the run ends at a question of one, and the start-up is left to the module; a `--no-wasi` module's: none (the table below) | kept where a second run shows the image depends on it at most through readings the module writes again as it starts |
+| `auto` | a component's: the run ends at a question of one, and the start-up is left to the module; a `--no-wasi` module's: none (the table below) | kept where a second run shows the image depends on it at most through values the module makes again of its own reading as it starts |
 | `config` | the build's: answered as by a host granting nothing (the table below) | as `auto`: an image depending on it otherwise is left to the module, with a warning naming where |
 | `all` | as `config` | as `auto`, and an image depending on it otherwise is kept, with a warning naming where; the start-up run's module is used whatever its size, compiled once |
 | `off` | no start-up runs where the program is compiled | |
@@ -535,12 +535,24 @@ reading in seconds, and the nanoseconds are, in each run, the nanoseconds of the
 second -- at the reading's precision, its microseconds' or its milliseconds'. The module writes
 each such value again as it starts, from one reading of its own, so an `Instant`'s two fields
 are of one time, and nothing compiled rests on the value; the image is kept. The start time
-Spring Framework's context keeps is such. Any other difference -- a date formatted, a reading
-in minutes, an `Instant` a constant away from the reading, what the time decided -- names the
-first objects that differ by the global they are reached from and the classes and fields of
-the path to them, and the image is declined under `auto` and `config`, kept with a warning
-under `all`, nothing written again. A start-up that reads no clock is not run again.
-`-Drontolisp.startup-image.debug=true` names every difference and every value written again.
+Spring Framework's context keeps is such. **A value the start-up made of a reading by integer
+operations alone** -- additions, subtractions, multiplications, shifts, masks, a division by
+a constant, `Math.max`, `min` and `abs`: a count of minutes, the seed of a table of hashes
+(`((int) ms + (int) (ms >>> 32)) | 1`, Jackson's) -- is such a value too where both runs made
+it by the same operations and compared it with nothing, nor what it is made of: the module
+computes it again of its own reading by those operations. **A `GregorianCalendar` of a
+reading is made again**: where the second run's calendar, given the first run's instant by
+`setTimeInMillis`, is the first run's and nothing else has changed, the module sets the
+calendar's instant again as it starts, after the readings, and the library computes its
+fields of it (the calendar Jackson's date format copies is one). Any other difference -- a
+date formatted, a reading divided as a floating-point number, an `Instant` a constant away
+from the reading, a value the start-up compared (`if (seed == 0)`), a calendar with a field
+set, what the time decided -- names the first objects that differ by the global they are
+reached from and the classes and fields of the path to them, and the image is declined under
+`auto` and `config`, kept with a warning under `all`, nothing written again. A start-up that
+reads no clock is not run again. What a comparison two readings pass alike decided is not
+seen: the second reading is far from the first for that. `-Drontolisp.startup-image.debug=true`
+names every difference, every value written again and every calendar made again.
 
 **A component's host does answer, so under `auto` a component's start-up that asks is left to
 it.** One that reads an environment variable, its arguments or whether a file is there runs
@@ -555,7 +567,7 @@ grants**:
 | an environment variable, the arguments | none is set, there are none |
 | whether a file or a directory is there, the working directory | it is not, there is none |
 | the host's time zone | UTC |
-| `System.currentTimeMillis()`, a date | the clock of the compilation, as above; a value that is the reading in a unit, or an `Instant` of it, is the instance's, written again as it starts |
+| `System.currentTimeMillis()`, a date | the clock of the compilation, as above; a value that is the reading in a unit or made of it by integer operations, an `Instant` of it and a `GregorianCalendar` of it are the instance's, made again as it starts |
 | `System.nanoTime()` | 1: every later reading is later; a value that is the reading is the instance's, as above |
 | a file opened, entropy, a sleep, a socket, a WIT interface's function | nothing: the start-up is left to the module, with a warning saying what it asked for |
 
@@ -621,16 +633,23 @@ poms ask for `config` for a component and the default for a Worker, where they a
 940,403 / 504,950 and its Worker 926,035 / 503,181; `rest-controller` 2,206,137 / 1,080,048 and
 its Worker 2,137,532 / 1,059,007; `spring-proxies`'s Worker 2,673,357 / 1,308,783.
 `hello-mvcfn`'s component on `webmvc-fn-lite` reads no clock and is the same bytes at `config`
-(272,823 / 120,354). Spring Boot's start-up keeps 59 values that are written again where an
+(272,823 / 120,354). Spring Boot's start-up keeps 60 values that are written again where an
 instance starts -- logback's start time and its status entries' times, the `Instant`s of its
-property caches, the context's start time -- and three that no reading written again makes: the
-date logback formatted last (a cache whose key is the time it formatted: written again alone,
-the key would have a log line of the instance's first millisecond print the build's date), the
-seed Jackson's symbol table makes of the time, and the calendar of the time Jackson's date
-format copies. So
+property caches, the context's start time, the seed Jackson's symbol table makes of the
+time --, the calendar Jackson's date format copies, made again, and one value no rule makes:
+the date logback formatted last (a cache whose key is the time it formatted: written again
+alone, the key would have a log line of the instance's first millisecond print the build's
+date). So
 `config` and `auto` leave it to the module (5,531,050 / 2,518,621 and its Worker 5,369,016 /
 2,476,889), and its pom asks for `all` (5,153,858 / 2,495,843 and 5,011,998 / 2,458,065, the
 same bytes as before, every time the build's).
+
+A program that makes a Jackson mapper as it starts and has no such cache keeps its image at
+`auto`, its seed and calendar the instance's (2026-12-22, Workers, raw / gzip -9; before, its
+start-up was left to the module): a `static final JsonMapper` and a handler writing a record
+1,178,806 / 565,268 -> 974,390 / 490,302 B; `rest-controller` with Spring's
+`JacksonJsonHttpMessageConverter` in the place of tiny-json's 3,487,316 / 1,623,570 ->
+3,004,090 / 1,440,478. Making the seed and the calendar again is some 330 B of each.
 
 
 

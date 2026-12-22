@@ -84,7 +84,6 @@ which `<startupImage>all</startupImage>` asks for: the component answers its fir
 environment variable set for `wasmtime serve` (`SPRING_APPLICATION_JSON`, `SERVER_PORT`) or a
 file beside the module is not read as the application starts. Without `startupImage` the
 component reads them, and starts in its first request. `all` rather than `config` because
-the heap keeps the clock in a form no reading written again where an instance starts makes (the
-date logback formatted last, the seed Jackson's symbol table makes of the time, the calendar
-Jackson's date format copies), which `config`'s second run at another reading of the clock
+the heap keeps the clock in a form nothing made again where an instance starts makes (the
+date logback formatted last), which `config`'s second run at another reading of the clock
 finds.
