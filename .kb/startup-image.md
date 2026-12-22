@@ -769,7 +769,9 @@ call, the `time` re-stamp). The answers are a JDK's (the scratch `rest-controlle
 requests, the mapper program's four; under node 24, the instance started now and in 2050),
 but a JSON number with a fraction: `NumberInput.parseDouble` reaches
 `ch.randelshofer.fastdoubleparser.JavaDoubleParser`, shaded into `jackson-core`'s jar and in
-no sources jar, so the request is a 500 (`NoClassDefFoundError`) with or without an image.
+no sources jar, so the request was a 500 (`NoClassDefFoundError`) with or without an image;
+the library's part of it answers since 2026-12-22 ([java-frontend.md](java-frontend.md),
+"FastDoubleParser, which jackson-core shades").
 The examples are the same bytes as before (sha-256, `mvn package` with each jar in a private
 repository): `rest-controller` component and Worker, `hello-mvcfn -Pspring`'s two,
 `spring-boot-webmvc`'s two, `mvcfn -Pspring`'s Worker (a worker execution added in the
