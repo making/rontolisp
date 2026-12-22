@@ -11275,8 +11275,8 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
     server's refusal as a 502 --, the URL the request's, so that the corpus names its origin
     (`@ORIGIN@` in a request's path). Its answers are a JDK's on the nine legs; what the
     other server sees differs by the host: the component chunks a body ("java.net.http"),
-    node's `fetch` adds `Accept: */*`. Raw / gzip -9: the Worker 4,623,088 / 2,247,241, the
-    component 5,187,018 / 2,511,312 (`spring-boot-webmvc`'s 4,526,000 and 5,097,550). First
+    node's `fetch` adds `Accept: */*`. Raw / gzip -9: the Worker 4,475,823 / 2,148,526, the
+    component 5,060,214 / 2,438,899 (`spring-boot-webmvc`'s 4,381,187 and 4,973,034). First
     request of a fresh process at load 150: the Worker under node 24 1.2-1.3 s (1.1-1.3 s
     of CPU), the component under `wasmtime serve` 0.21-0.25 s; later ones 40-200 ms and
     20-40 ms. **Its folds end close to their budget**: 178.3 M joins (the Worker) and 179.0
