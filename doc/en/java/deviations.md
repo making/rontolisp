@@ -1153,11 +1153,11 @@ the whole reply is in: the stream `BodyHandlers.ofInputStream()` answers reads a
 already there. `BodyPublishers.ofInputStream` is read to its end before the request is
 sent, and so is the publisher of `BodyPublishers.fromPublisher`: it is asked for all its
 items at once (`request(Long.MAX_VALUE)`) where a JDK asks for one at a time. How a body is
-framed is the transport's, whatever made it: a component under `wasmtime` sends every body
-in chunks; the interpreter, the JVM backend and a `--native` executable send every body with
-its length, and so does the `fetch` of node and of a Worker for a module compiled
-`--host-fetch`; a JDK sends a length for a string, an array and a publisher given one, and
-chunks for a stream and a publisher given none. A `BodyHandler` is
+framed is the transport's, whatever made it: the interpreter, the JVM backend, a `--native`
+executable and a component under `wasmtime` send every body with its length, and so does the
+`fetch` of node and of a Worker for a module compiled `--host-fetch`; a JDK sends a length
+for a string, an array and a publisher given one, and chunks for a stream and a publisher
+given none. A component sends a `DELETE` without a body chunked and empty. A `BodyHandler` is
 a function choosing among the subscribers of `BodySubscribers`, and a body is published by
 `BodyPublishers`; a `BodySubscriber` or a `BodyPublisher` of a program's own class is an
 `UnsupportedOperationException` where it is used. `BodyHandlers.ofString()`

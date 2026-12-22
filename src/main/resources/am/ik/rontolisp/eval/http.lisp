@@ -168,32 +168,48 @@
           ((string= m "PATCH") :patch)
           (t (error "fetch: unsupported method: ~a" m)))))
 
-(defun %fetch-user-agent-set-p (headers)
-  ;; Whether the caller's alist already names the user-agent field. HTTP field names
-  ;; are case-insensitive, so ("user-agent" . "x") is the caller setting it just as
-  ;; much as ("User-Agent" . "x") is; only the ABSENT case takes the default below.
-  ;; The name comes from the generated %http-user-agent-header, like the value: the
-  ;; header fetch adds is declared once, in compiler/FetchResponseShape.
+;; Whether the caller's alist already names a field. HTTP field names are
+;; case-insensitive, so ("user-agent" . "x") is the caller setting User-Agent just as
+;; much as ("User-Agent" . "x") is.
+(defun %fetch-header-set-p (name headers)
   (when headers
     (let ((pair (car headers)))
-      (if (and (consp pair) (stringp (car pair))
-               (string-equal (car pair) (%http-user-agent-header)))
+      (if (and (consp pair) (stringp (car pair)) (string-equal (car pair) name))
           t
-          (%fetch-user-agent-set-p (cdr headers))))))
+          (%fetch-header-set-p name (cdr headers))))))
 
-(defun %fetch-fields (headers)
-  ;; The request's header fields: the caller's alist, and the one header we add on the
-  ;; caller's behalf. Without it a caller-silent request goes out with NO user-agent at
-  ;; all -- the java.net.http backends write their own, so the same program sent a
-  ;; different request here, and an origin that rejects agent-less traffic answered it
-  ;; with a 4xx. A field the host refuses (fields.append's error arm) releases the
-  ;; fields before the failure goes on.
+(defun %fetch-fields (headers body method)
+  ;; The request's header fields: the caller's alist, and what we add where the caller
+  ;; states none. A user-agent: without it a caller-silent request goes out with NO
+  ;; user-agent at all -- the java.net.http backends write their own, so the same
+  ;; program sent a different request here, and an origin that rejects agent-less
+  ;; traffic answered it with a 4xx. The field's name comes from the generated
+  ;; %http-user-agent-header, like the value: it is declared once, in
+  ;; compiler/FetchResponseShape. And the length of a body given whole: wasi:http
+  ;; sends a body of unstated length in chunks, and a GET's not at all. Without a
+  ;; body it is 0 for the methods java.net.http writes it for; wasi:http still chunks
+  ;; a bodiless DELETE, which only that 0 would change. The host fails a send whose
+  ;; body disagrees with the field. A field the host refuses (fields.append's error
+  ;; arm) releases the fields before the failure goes on.
   (let ((fields (%http:fields-new)))
     (handler-case (progn
                     (%http-add-headers fields headers)
-                    (unless (%fetch-user-agent-set-p headers)
+                    (unless (%fetch-header-set-p (%http-user-agent-header)
+                                                 headers)
                       (%http:fields-append fields (%http-user-agent-header)
-                                           (%http-default-user-agent))))
+                                           (%http-default-user-agent)))
+                    (unless (%fetch-header-set-p "content-length" headers)
+                      (let ((length
+                             (cond ((stringp body)
+                                    (rontolisp::%str-byte-length body))
+                                   (body (length body))
+                                   ((or (eq method :get) (eq method :head)
+                                        (eq method :delete))
+                                    nil)
+                                   (t 0))))
+                        (when length
+                          (%http:fields-append fields "content-length"
+                                               (%decimal-piece length))))))
       (error (c)
         (%http:fields-drop fields)
         (error c)))
@@ -287,7 +303,7 @@
            (authority (if slash (subseq rest 0 slash) rest))
            (path (if slash (subseq rest slash) "/"))
            (body (getf options :BODY))
-           (fields (%fetch-fields (getf options :HEADERS)))
+           (fields (%fetch-fields (getf options :HEADERS) body method))
            (bodypair (if body (%http:body-stream-new) nil))
            (trailers (%http:trailers-future-new))
            (reqpair

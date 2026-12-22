@@ -62,14 +62,9 @@ gives it, which the generated glue answers with the Worker's `fetch`
 
 ## What differs from the JDK
 
-The answers are the same. What the other server sees of a request differs by the host that
-sends it:
-
-- **How a body is framed.** A JDK sends the body `RestClient` gives it with its
-  `Content-Length`, and so does the Worker's `fetch`; `wasmtime serve` sends it in chunks
-  (`Transfer-Encoding: chunked`).
-- **The fields a host adds.** A host's `fetch` adds its own: node's, which the Worker was
-  measured under, `Accept: */*`.
+The answers are the same. What the other server sees of a request differs by the fields the
+host that sends it adds: a host's `fetch` adds its own -- node's, which the Worker was
+measured under, `Accept: */*`.
 
 One instance answers one request at a time: while the client waits for the other server,
 the instance takes no other request
