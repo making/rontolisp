@@ -146,8 +146,13 @@ vectors 30,821, the globals' values 11,914, closures 6,847, the rest 6,359.
   `tools/SpanProbe.java`): the start-up image 324,739 B, `%startup-text` 109,099, the layout
   records 55,239, the intern rows 51,395.
 - **The intern rows**: a word `length | offset << 8` a string, sorted by offset, so an offset
-  is the one before plus its length; LZ4 kept 87,525 of 88,216 B, the pack 51,395. Rows as
-  lengths, made whole where the module starts: some 20 KB. Not made.
+  is the one before plus its length; LZ4 kept 87,525 of 88,216 B, the pack 51,395. Made the
+  same day, an entry a byte of its length
+  ([symbol-runtime-api.md](symbol-runtime-api.md), "`_intern` is a hash table"): the module
+  -36 KB.
+- **The Object dispatchers' searches**: tables in the data at the size levels, made the same
+  day, the module -72 KB ([java-frontend.md](java-frontend.md), "A class's test and a
+  dispatch over many classes are one search"); their arms are 51,519 B of the 121,836.
 - **The layout records**: 55,239 B of the stream for 5,694 structures; their slot words are
   rows of the same shape.
 - **Not levers**: the 16,772 globals' declarations (the format); the instructions'

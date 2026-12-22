@@ -29,11 +29,11 @@ Worker, gzip recorded beside them.
 
 ## Left, each sized (measure again before building)
 
-1. **The intern rows as lengths**: 88,216 B of memory, 51,395 B of the stream (the stream
-   with them zeroed, less); as lengths made whole where the module starts they were put at
-   some 20 KB under the range coder, not measured again under this one. The layout records'
-   slot words (55,239 B of the stream) are rows of the same shape. o87's first lever gives the
-   same rows another order (by hash, searched): one shape for both.
+1. **The layout records' slot words** (55,239 B of the stream for 5,694 structures): words
+   `length | offset << 8`, as the intern rows were. Those are a byte of the length since o87
+   (`.kb/symbol-runtime-api.md`, "`_intern` is a hash table": the module -36 KB under
+   this coder), read where `_intern` first runs and not made whole where the module starts,
+   so a record's slot words no longer repeat a row.
 2. **What the image holds that a one-thread module does not read**: monitor records of no
    holder (2,409 instances, 29,678 B of the image as written, and their table's entries), a
    `ConcurrentReferenceHashMap`'s sixteen empty segments each with a manager, a queue and a
@@ -43,7 +43,8 @@ Worker, gzip recorded beside them.
 3. **The code the compiler makes for the program** (982,449 B of the bodies): the funcall
    dispatch 206,261 B in 76 functions (4.6% of the module now; its cases' anatomy not
    measured, its shape fixed by `wasm-tail-calls.md`, "Engines"), the reflection tables
-   441,942, the Object dispatchers 121,836.
+   441,942, the Object dispatchers 121,836 (51,519 since o87 made their searches tables in
+   the data, the module -72 KB; their arms are o89's).
 4. **The coder's rest**, each measured on the Boot image and under 0.1% of the module
    (`.kb/spring-boot-worker-census.md`, "Left of the coding"): a longer chain -3.6 KB for half
    as long again in the pack, a third parse -0.9 KB, shorter runs -1.1 KB; the blocks' headers

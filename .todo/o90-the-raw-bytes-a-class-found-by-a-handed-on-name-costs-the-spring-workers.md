@@ -18,6 +18,14 @@ Workers grew in raw bytes for it; with gzip two of the three are smaller.
 | rest-controller | 1,933,852 / 955,153 | 1,934,164 / 954,340 | +312 / -813 |
 | `spring-boot-webmvc` | 4,524,226 / 2,210,814 | 4,526,000 / 2,208,541 | +1,774 / -2,273 |
 
+The same day's pack in Huffman codes, table search and intern table
+(`.kb/optimize-dead-code-elimination.md`, "The initial memory, packed: Huffman codes by
+block"; `.kb/java-frontend.md`, "At the size levels a search of 128 runs or more is a table
+in the data"; `.kb/symbol-runtime-api.md`) made the five 203,096 / 88,936, 777,533 /
+421,069, 1,629,019 / 794,285, 1,880,754 / 917,004 and 4,381,187 / 2,111,787 with the rule:
+each under 6be824aa8's by those three, so a lever of this item is measured against the tree
+it is made on, not against that commit.
+
 The three MVC Workers find one class more (`RestClientException`), Boot nine. The words of a
 refusal cut where it runs paid for it before the range-coded pack (on c3024a058 the four
 were +149, -553, +212 and -659 raw); the pack takes those words for less than their length.

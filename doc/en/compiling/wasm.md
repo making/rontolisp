@@ -457,8 +457,8 @@ that handed it over does next.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 4,953,463 B (gzip -9 1,607,383) | 790,692 B (429,162), **-84.0%** |
-| `mvcfn` | 5,128,393 B (1,656,282) | 1,658,813 B (812,922), **-67.7%** |
+| `hello-mvcfn` | 4,919,638 B (gzip -9 1,584,966) | 777,533 B (421,069), **-84.2%** |
+| `mvcfn` | 5,093,457 B (1,632,874) | 1,629,019 B (794,285), **-68.0%** |
 
 **A served component's instance takes one request at a time under `closed`.** A request
 that arrives while another's threads run or wait is answered after them: a handler that
@@ -484,7 +484,7 @@ A served component of any language grows the engine's heap by the size of its co
 instance starts, at every level (1 to 64 MiB; a small program stays at 1 MiB), and packs its
 data at `closed` as every other module does.
 [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application) under
-`wasmtime serve` is 5,530,915 B (gzip -9 2,518,327) against 16,344,611 B (4,365,622) at
+`wasmtime serve` is 5,337,109 B (gzip -9 2,397,498) against 16,110,258 B (4,240,458) at
 `size`, and answers its first request in 1.6-1.7 s against 2.5-2.6.
 
 Where the host has events of its own to hand among the threads -- `--native`,

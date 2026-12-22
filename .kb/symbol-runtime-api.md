@@ -139,20 +139,69 @@ bytes through the reader runtime's `_intern` so the result's string-table offset
 in the offset-based `_env_lookup`/`eq`**; `usesIntern` (`usesRead` || the program interns) emits
 `_intern` without the rest of the reader. Unbound `symbol-value` traps (the `%error` convention).
 
-**`_intern` is a hash table** (`WasmReadRuntimeBuilder.buildInternBody`, FNV-1a, linear probing,
-load < 1/2, no header: the slot count derives from `RT_INTERN_COUNT_ADDR` and the compile-time row
+**`_intern` is a hash table** (`WasmReadRuntimeBuilder.buildInternBody`, linear probing, load
+< 1/2, no header: the slot count derives from `RT_INTERN_COUNT_ADDR` and the compile-time entry
 count). At half load a doubled table is carved PERMANENTLY off the heap; every permanent heap
 advance changes the count, which the per-call reset guards (`cabi_post_*`, the serve adapter)
 depend on. A scan cost O(table) per call (ci-spec `runtime-package-api` halved per WASM leg).
-Pinned by `WasmLispCompilerIntegrationTest#runtimeInternKeepsEverySymbolPastAThousand` (fresh
-symbols past any fixed region; a wasmtime fuel budget: 280 M measured against 1.2 G, a scan 3.2e9
-row compares). Its compile-time rows (`buildInternBlob`) are `(offset, length)` pairs, or, where the
-data stays as written (a served component) or for a `--no-wasi` module (a Worker packs its data
-but keeps its PACKED layout records and intern rows) and every string lies below 2^24, one word
-`length | offset << 8`, a length of 255 or more written 255 with the length in the next word; the
-first call counts WORDS, since a cut long row leaves two zero words. -4 B a row: the Spring Worker's
-18,425 rows -73 KB. Pinned by `compileReadFromStringStructLiterals` (a 300-byte symbol, through the
-packed reactor).
+
+- **One loop puts the pending entries, then looks the token up**: the compile-time table's
+  entries on the first call, the old table's slots after a grow, each hashed and put in the
+  first empty slot of its probe; with none pending the token, compared with the slots its probe
+  passes. So the hash and the probe are written once.
+- **Trap: after a miss the token is its pooled copy** (`OFF = POOL`). A table that grows is
+  carved off the heap above the pool, over whatever the caller staged there: read again from
+  the caller's bytes, the token hashed as zeros and was interned a second time -- one symbol a
+  grow, 3 of the test's 3,000 (`eq` of a symbol and its second `intern` nil).
+- **The compile-time table names a string by its length** (`StringTable.internTable`,
+  2026-12-22; a row was its address and length, a pair or a packed word). The strings lie one
+  after another, so an entry is where the one before it ended: a byte from 1 to 253, that many
+  bytes from that end; `254` and a byte, the last so many bytes of the one before
+  (`addTailOf`'s view: a class's name in its tag, 5,680 of a Spring Boot Worker's 21,952
+  entries); `255`, the address and the length a word each, any other -- the first, one behind
+  bytes that are no entry, one of 254 bytes or more, an empty one, one whose first byte is
+  zero (some 100 there). The same shape on every target.
+- **A cut string's byte is zero, and `_intern` passes it by** to the first byte that is not
+  zero, below the table: the byte of a tree-shake candidate follows the candidate's range
+  (`DroppableDataRange.followedBy`; a function name the name table alone reads likewise), cut
+  exactly when the string is. Hence an entry of the first kind never starts with a zero byte,
+  and a placed entry is no follower: where its string is cut it stays, that many zeros no
+  name spells. **Every string that may be cut and has a byte of the first kind must offer it**:
+  an entry left standing over cut bytes, behind one passed by, is read at the next string's
+  address.
+- **A count in the body is an `i64.const` wrapped**: an `i32.const` is an address to the tree
+  shaker, which keeps the string it lands in.
+- **The first call hashes the whole table, eight bytes a step** (a word's product with a 64-bit
+  constant, its upper half one FNV-1a step; then the bytes left, a step each): the engine's
+  baseline tier runs it. A Spring Boot Worker's 21,952 entries are 2.5 MB of names, the
+  longest a text of 464 KB: 14-43 ms of its first request a byte a step, 4.4-8.7 a word
+  (node 24, seven runs in turn at load 165; 10-11 ms at load 40 before); under wasmtime 51 a
+  string of 3,000,000 bytes 54.1 M fuel -> 9.6 M. Rows sorted and searched where they lie
+  (no table to fill, by length then bytes; a cut row closing up in the shaker) were tried
+  first: 72 B more code than the fill, and a module's rows no longer repeat its layout
+  records' slot words in their order, 392 B of hello-servlet's LZ4-packed data.
+- **Measured** (2026-12-22, raw / gzip -9): an entry is a
+  byte where it was a word, 87.8 KB of a Boot Worker's memory -> 28.1 KB. With the table
+  search of [java-frontend.md](java-frontend.md) ("A class's test and a dispatch over many
+  classes are one search") made first: Boot's Worker 4,417,104 / 2,147,333 -> 4,381,187 /
+  2,111,787, rest-controller's 1,899,130 / 934,499 -> 1,880,754 / 917,004, hello-mvcfn
+  -Pspring's 784,071 / 427,727 -> 777,533 / 421,069, hello-servlet's 204,632 / 90,562 ->
+  203,096 / 88,936. `_intern` is 773 B where the packed rows' was 706 and the wide rows' 640,
+  so a Preview 1 module that interns and holds a dozen strings is larger: `(print (eq (intern
+  "CAR") 'car))` 3,159 -> 3,238 B (code +133, data -54), a program of 3,000 `intern`s 13,966
+  -> 13,922. None of the corpus is: of 92 modules (the Java examples at the default level and
+  at size, size-report's programs and Workers, the closed Workers and components) 67 are
+  smaller and 25 the same bytes with the table search and this, raw 42,224,137 -> 41,835,828,
+  gzip -9 15,360,495 -> 15,020,790, no gzip larger; the ci-spec corpus as one program
+  12,695,648 / 2,079,993 -> 12,621,517 / 2,026,912, at size 5,408,587 / 1,481,964 ->
+  5,371,773 / 1,445,002.
+- **Pinned** by `WasmLispCompilerIntegrationTest#runtimeInternKeepsEverySymbolPastAThousand`
+  (fresh symbols past any fixed region and three grows; a structure's name, a name of 300
+  bytes and the names of a function nothing calls; the first intern's fuel over a string of
+  3,000,000 bytes; a fuel budget of 1.2 G for 132,000 interns, 280 M measured),
+  `compileReadFromStringStructLiterals` (a 300-byte symbol, through the packed reactor) and
+  `WasmTreeShakerTest` (`anInterningProgramOffersPerEntryRangesRowsFallingWithTheirBytes`, a
+  following range).
 
 **Compile-path folds and limits**: `find-symbol` of a literal string matches VERBATIM against
 `isClMemberName` (every name cl exports, `T`/`NIL`/`DEBUG` included) + keyword + `userDefunNames`
