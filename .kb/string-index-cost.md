@@ -14,10 +14,11 @@ pair precedes; WASM UTF-8 `$str_bytes`, quote-framed (`.kb/wasm-gc-strings.md`),
 `1 + i` unless a multi-byte sequence precedes. General fix: **decide the translation
 without walking where the shape allows, and REMEMBER what a walk found.**
 
-Bounds are checked without a length walk on the success path: `_str_char_at` answers -1 for a
-negative or past-the-end index (the callers that decode report it, `_str_char_ref`'s index arm with
-the capacity-typed `type-error`), and a character vector's capacity is its dims[0] read inline
-([error-handling.md](error-handling.md), "An out-of-range subscript is a type-error naming its bound").
+Bounds are checked without a length walk on the success path: `_str_char_ref` passes the boxed
+subscript and the capacity (a character vector's dims[0], read inline) or `_str_char_count` to the
+shared `_idx_in`, which reports the capacity-typed `type-error` under the operator register
+([error-handling.md](error-handling.md), "An out-of-range subscript is a type-error naming its
+bound"); `_str_char_at` traps an out-of-range index outside EH mode only.
 
 ## Character vectors: do not render, just read the element
 The mutable character vector (`.kb/adjustable-arrays.md`) stores code points; index sites
@@ -25,7 +26,7 @@ must not normalize through `_strv` (JVM) / `_charvec_to_str` (WASM), which rende
 WHOLE vector per index.
 - **JVM**: one call to `_charRef(Object, int) -> int` (`JvmStringIndexRuntimeBuilder`),
   reading through `_rmGet` (displacement walk, so string views work) or `_cpoff`.
-- **WASM**: `_str_char_ref(s, i) -> i32` (`FUNC_STR_CHAR_REF`,
+- **WASM**: `_str_char_ref(s, boxed i) -> i32` (`FUNC_STR_CHAR_REF`,
   `WasmStringRuntimeBuilder.buildStrCharRefBody`).
 - `elt` reaches it through `expandElt`'s `stringp` arm; `aref` never rendered. Whole-string
   consumers (`string=`, `concatenate`, `write-string`, `_equal`/`_hash`/`_print_val`)
