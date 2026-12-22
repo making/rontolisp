@@ -48,7 +48,7 @@ annotations Spring synthesizes need no entry
 ## Size and start-up
 
 The module is 2.1 MB, 1.1 MB with `gzip -9`, compiled `--optimize=closed` as
-`hello-mvcfn-spring`'s (0.93 MB, 0.50 MB). The controller's part of Spring MVC (the handler
+`hello-mvcfn-spring`'s (0.90 MB, 0.49 MB). The controller's part of Spring MVC (the handler
 mapping and adapter, the argument resolvers, the annotations' synthesis) is 0.32 MB of the
 difference, what it adds where both start-ups run in the module. The rest is what a request
 can ask for: it looks the controller up in the context by its name and evaluates the default

@@ -5515,7 +5515,9 @@ public final class StartupImage {
 			// The bytes are a bare literal, made where the call is and dropped after it,
 			// in a function of its own: the loop that makes them spends the budget of
 			// the function it is in, and that of the literals' -- the largest of the
-			// module, run once -- was compiled again, optimized, for nothing.
+			// module, run once -- was compiled again, optimized, for nothing. The wasm
+			// backend reads the bytes of a function of this shape where they lie in its
+			// data, and makes no vector of them (codegen/wasm/WasmStartupDecoder).
 			LispSymbol data = new LispSymbol(RONTOLISP + "%STARTUP-DATA");
 			forms.add(list(new LispSymbol(LispNames.DEFUN), data, LispNil.INSTANCE,
 					LispIntVector.wrapOctets(this.bytes.toByteArray())));

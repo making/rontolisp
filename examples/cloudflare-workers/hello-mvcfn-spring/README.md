@@ -61,7 +61,7 @@ like), as `native-image` would.
 
 ## Size and start-up
 
-The module is 0.93 MB, 0.50 MB with `gzip -9` (`wrangler deploy`: 499 KiB gzip); the lite
+The module is 0.90 MB, 0.49 MB with `gzip -9` (`wrangler deploy`: 499 KiB gzip); the lite
 Worker's module is 0.26 MB.
 It is compiled `--optimize=closed`, which runs the program on one thread: a
 request's thread runs to its end on the host's call, so no function is compiled a second
