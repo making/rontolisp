@@ -423,8 +423,9 @@ keeps LZ4. Decoding takes a little longer where the module starts: that
 Worker's memory, under node 24, in some 18 ms where LZ4 takes 12, and the same
 time as LZ4 under wasmtime. The compile looks for the cheapest coding, some
 seconds for megabytes of memory. The program behaves the same.
-`--optimize=default` keeps LZ4, and so does a component that serves requests
-at `--optimize=closed`, each of whose instances decodes its memory.
+`--optimize=default` keeps LZ4. A component that serves requests at
+`--optimize=closed` is packed by the same choice, and each of its instances
+decodes its memory as it starts.
 
 The level is accepted on every backend, so a build script need not know which
 one it targets, but only wasm-GC (Preview 1 and `--component`) has anything to
