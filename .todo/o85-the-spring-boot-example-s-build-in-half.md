@@ -50,6 +50,9 @@ bytes. The wall is at 52% of the base, the CPU at 90%: half is 303 s and 962 CPU
 4. Two compiles at once under less heap: measure the pair under `-Xmx6g` and `-Xmx4g`, and
    lower `WasmMojo.CONCURRENT_HEAP_BYTES` only where they end no slower than one after the
    other.
+5. The size rule's two backend runs (`auto` and `config`: `rest-controller`'s executions;
+   Spring Boot's `all` has one): not measured here. Whether the image's module can be known
+   to win before both are compiled, by a recorded margin, and what CPU that saves.
 
 ## Exit
 
