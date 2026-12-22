@@ -14,7 +14,8 @@ together, load 27 to 48, Oracle GraalVM 25.0.5.1): one execution after the other
 607 s wall / 1,923 CPU s / 4.7 GB RSS; with the two executions compiled at once
 (`.kb/jvm-export.md`, "The plugin's `wasm` goal") and the clock check's second run beside the
 first (`.kb/startup-image.md`, "The run") 313 s / 1,723 CPU s / 9.6 GB, the modules the same
-bytes. The wall is at 52% of the base, the CPU at 90%: half is 303 s and 962 CPU s.
+bytes. The wall is at 52% of the base, the CPU at 90%: half is 303 s and 962 CPU s. On a
+machine with less to spare (load 23 to 308) the same pair was 806 -> 464 s, 58%.
 
 ## What is left, measured
 
