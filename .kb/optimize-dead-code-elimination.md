@@ -780,9 +780,12 @@ target; size-report every row equal or smaller raw (Workers -2 to -111 KB, zlib 
 active data segments -- string literals, tables, layouts, the registry, a third of a large Java
 program's module -- become one passive segment of LZ4-style sequences, and a function the start
 section now names reads it as a GC byte array (`array.new_data`, no room taken in linear memory),
-writes each sequence's literals a byte at a time and its match by `memory.copy` (the copied span
-doubling while a match overlaps itself), drops the segment and calls the start function the module
-had. **It writes only the run of segments no gap of 64 KiB interrupts holding the most bytes**,
+writes each sequence's literals out of the segment where they lie (`memory.init`, a sequence of
+none no call: against a byte a turn, 17 B less of decoder and 2 of the 12-14 ms of a stream of
+1.36 MB under node 24, [startup-image.md](startup-image.md), "The first request") and its
+match by `memory.copy` (the copied span doubling while a match overlaps itself), drops the
+segment behind the last sequence and calls the start function the module had. **It writes only
+the run of segments no gap of 64 KiB interrupts holding the most bytes**,
 the gaps inside it as the zeros they were: a component's core imports its memory, and the pages
 below its data (`0x60000` on) are the adapter's, where the low cells' two segments stay active.
 The passive segments keep their order, compacted to the front, the kept active segments after
@@ -1529,7 +1532,8 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
 
 ### Code no path reaches, and blocks no branch names (every level)
 `am.ik.wasm.WasmUntargetedBlocks.unwrap`, the last step of `WasmLispCompiler.shakeCore` at
-every optimizing level: the instructions behind an unconditional transfer (`unreachable`,
+every optimizing level (at the size levels the arms' table follows it, below): the
+instructions behind an unconditional transfer (`unreachable`,
 `br`, `br_table`, `return`, `throw`, `throw_ref`, `return_call`) up to the frame's `else` or
 `end`, and a `block` or `loop` no live branch or catch names, its instructions kept and each
 label across it one less. Again, at most four rounds, while a body changes: a block whose
@@ -1552,6 +1556,84 @@ B at the default level, -14,363 at size; `size-report`'s rows -25,497 (one row +
 113 ms on `Application`'s module, 520 ms on the corpus's at the default level; the first
 request the same (233.5 -> 237 ms, the process's CPU 656.5 -> 651 ms, medians of 20 at load
 19-34). Pin: `WasmTreeShakerCorpusTest` (every body validated and round-tripped).
+
+### The arms of a dispatch, a table of functions (`--optimize=size`)
+`am.ik.wasm.WasmTabledArms.table`, the last step of `shakeCore` at the size
+levels, behind `WasmUntargetedBlocks`: a `br_table` whose every arm leaves the function (a
+`return`, a tail call, a trap) is `INDEX; return_call_indirect` through the module's one
+table (`funcref`, an active element segment of function indices), slot `BASE + i` the
+function of label `i`'s arm and the slot behind the labels the default's. An arm was a
+block, its instructions and a label where a slot is a function index, and V8's baseline
+tier compiled every arm of a dispatcher at its first call ([startup-image.md](startup-image.md),
+"The first request").
+
+- **The call's arguments**: where the ladder's blocks are bare, the function's own
+  parameters, pushed in front of the index (behind it where the index writes one); where
+  `WasmLadderArms` read the arms' first values once ("A ladder's arms"), the values its
+  blocks hand in, as they stand, and the call's type the module's function type of those
+  values and the dispatcher's results (none: left). The index past the labels is the
+  default's slot (`select` over a scratch `i32` local), as `br_table` has it.
+- **An arm is its callee** where it is the arguments handed on to a `return_call` of a
+  function of the call's type; any other arm is a function appended to the module, the same
+  code entry of two labels or two dispatchers one function. An appended arm pushes the
+  handed values again unless it never reaches under what it pushes itself (but the last ones
+  it begins by dropping); a local of the dispatcher is the argument a bare `local.get` in
+  front of the blocks read it into (while the index does not write it), any other local the
+  arm's own, which it must write, outside every block of its own, before it reads; a
+  `return` goes where what is left is exactly the results.
+- **A test in front of the index that goes to the default's arm** (`KeyDispatch`'s key that
+  is no fixnum) answers the default's slot: `TEST; if (result i32) N else INDEX end`.
+- **Declined**: an arm that goes on in its function (a `br` out, a fall into the next arm;
+  the last may fall off the function's end where nothing is handed in), reads a local of
+  the dispatcher it has no argument for, branches or catches to a label outside itself; a
+  dispatch in a `try_table` (a tail call leaves its handlers); fewer than 8 labels; a module
+  with a table already. So a dispatcher over function values stays a ladder: its
+  wrong-count reports `br` to the assembly behind the cases.
+- **The gain's rule**: a dispatch is taken where it is fewer bytes through the table
+  (counted as written: the site, a slot a label, each appended function's entry and type
+  index); then the ones that grow by less than a 32nd of their own bytes (`PAID_PART`),
+  while what the first saved pays for them. The module is smaller, or as it was. With the
+  same arms one (`WasmLadderArms`) a slot is its label and one or two bytes more, so
+  Boot's `%equals` and `%hash` grow by 57 and 27 B of 9,720 and 7,295 and are paid by
+  `%string`'s 509; its tables over class objects, whose arms are their own instructions,
+  would grow by a seventh and more and stay.
+- **Every other pass leaves a module with a table as it is**, so this one is the last and
+  writes what `wasm-tools` writes back (the round-trip oracle): table `70 01 n n`, segment
+  `00 41 00 0b vec(funcidx)` behind the declarative one, `13 type 00`.
+- **Engines**: 1.4-4.2 ns a dispatch dearer under Cranelift, nothing under V8's optimizing
+  tier, half the time of a `br_table` of many arms under its baseline tier
+  ([wasm-tail-calls.md](wasm-tail-calls.md), "Engines"), which is why it is the size
+  levels' and why a dispatcher over function values would not take it at any other.
+
+Measured 2026-12-22 on `b69d500d2` (raw / gzip -9): Boot's Worker 4,266,019 / 2,105,019
+-> 4,263,301 / 2,103,322 (15 dispatchers, 1,036 functions appended, 3,959 slots: `%string`
+11,103 -> 133 B, `%equals` 9,833 -> 141, `%hash` 7,404 -> 137, `%class-members%placed%rest`
+2,352 -> 55, a serializer's dispatch 3,560 -> 1,306), its first `GET /` under node 24 3,201
+functions, 357,321 B of body and 3,024,360 B of machine code -> 3,204, 326,452 and
+2,653,792, its twelve answers the same; rest-controller's 1,858,482 / 915,548 -> 1,856,844
+/ 914,661; hello-mvcfn `-Pspring`'s and hello-servlet's the same bytes (no dispatch pays).
+On `fe67590ec`: Boot's Worker 4,266,174 / 2,105,042 -> 4,263,456 / 2,103,493 (its first
+`GET /` 3,023,420 B of machine code -> 2,652,852), spring-boot-rest-client's 4,358,978 /
+2,141,639 -> 4,356,065 / 2,140,120, rest-controller's 1,858,533 / 915,563 -> 1,856,895 /
+915,766. **The packed bytes do not follow the raw ones**: they move either way by some
+hundred bytes with the coder and the bytes around. rest-controller's four dispatchers and
+1,638 B were 800 B of `gzip -9` less on `cba0e3744` (915,671 -> 914,871) and are 203 more
+here, where zlib's level 9 says -423 and -420; spring-boot-rest-client's is -1,519 by
+`gzip -9` and +362 by zlib, Boot's -1,549 and -158. In pieces (zlib 9, rest-controller's):
+the four bodies 3,915 -> 794, the 164 arms appended 1,169, the element segment 1,707 ->
+3,140 -- a slot's function index is what deflate packs least.
+On `cba0e3744`, with the LZ4 decoder's literals ("The initial memory, packed": 17 B of every
+LZ4-packed module): of 95 modules (the Java examples at the default
+level and at size, size-report's programs and Workers, the closed Workers and components) 26
+smaller, 69 the same bytes, none larger, raw 44,363,128 -> 44,356,838, gzip 16,234,017 ->
+16,233,163 (nine rows' gzip 1-445 B larger: shiori at size 819,885 / 374,798 -> 818,787 /
+374,809, spring-di at size -1,413 B, the ningle Workers -167 B); the ci-spec corpus as one
+program at size 5,290,444 / 1,441,775 -> 5,288,534 / 1,442,306 (12 dispatchers), the
+component at size 5,557,765 / 1,460,527 -> 5,555,179 / 1,461,324, the default level its 17 B.
+Pins: `WasmTabledArmsTest` (the parameters pushed and the values handed in, an arm's own
+local, the values pushed again or dropped, the test in front of the index, a dispatch paid
+for and one not, the declines), `WasmTreeShakerCorpusTest` (the corpus at size validated
+and round-tripped).
 
 ### The component WRAPPER: adapter + WASI surface
 The adapter and the `wasi:*` declarations follow the core through one chain, every step *observed*

@@ -173,6 +173,19 @@ that runs the wasm-GC modules the backend already emits. Cranelift's `call_ref` 
 times a direct call on this box, so the dispatcher must keep its
 `br_table` of direct calls and never become a `call_ref`.
 
+**A table of functions against a `br_table` of tail calls** (2026-12-22, a hand-written
+module of 1,468 targets, a dispatch `local.get; index bounded by a select;
+return_call_indirect` through a `funcref` table as `WasmTabledArms` writes it, ns a
+dispatch for one target / sixteen in turn / every target by a stride, the least of five
+runs at load 15): wasmtime 51 3.7 / 4.3 / 17.9 by `br_table`, 5.1 / 6.4 / 22.1 by the
+table; node 24's optimizing tier 3.2 / 5.3 / 31.2 and 4.3 / 5.2 / 29.6; its baseline tier
+(`--liftoff-only`) 13.0 / 16.4 / 93.6 and 12.6 / 12.4 / 46.8. So the table is 1.4-4.2 ns
+a dispatch dearer under Cranelift (2-9 at load 60), nothing under V8 and half the baseline
+tier's `br_table` of many arms: the size levels take it for a dispatch whose arms each
+leave the function ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
+"The arms of a dispatch, a table of functions"), the dispatcher over function values stays
+as it is, and the default level keeps every `br_table`.
+
 **2026-10-03, the macro arms and inliner rule (1)** (wasmtime 49, `wasm-tools validate` ok
 on every module, outputs identical): size-report
 `hello_world`/`pi_approx` byte-identical in all four rows, `zlib` and `bench-report`
