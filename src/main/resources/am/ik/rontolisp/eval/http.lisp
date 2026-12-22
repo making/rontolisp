@@ -218,9 +218,7 @@
 ;;; --- timeouts ---
 ;;; A program that names neither timeout keyword gets none of this: HttpLibrary puts
 ;;; nil where %fetch-request-options is called and its argument where %fetch-timed is,
-;;; so neither defun is reached and no request-options member is bound. A component
-;;; that serves has its wasi:http imports fixed by its import block, which states no
-;;; request-options: there HttpLibrary calls %fetch-untimed for %fetch-timed.
+;;; so neither defun is reached and no request-options member is bound.
 
 (defun %fetch-timeout (options key name)
   ;; A timeout option in milliseconds as wasi:http's duration (nanoseconds), nil when
@@ -236,14 +234,6 @@
   ;; refusal signals at the CALL, as an unsupported method does.
   (%fetch-timeout options :CONNECT-TIMEOUT ":connect-timeout")
   (%fetch-timeout options :FIRST-BYTE-TIMEOUT ":first-byte-timeout")
-  options)
-
-(defun %fetch-untimed (options)
-  ;; %fetch-timed where no request-options can be made: a timeout is refused by name
-  ;; at the call.
-  (when (or (getf options :CONNECT-TIMEOUT) (getf options :FIRST-BYTE-TIMEOUT))
-    (error
-     "fetch: :connect-timeout and :first-byte-timeout are not supported in a component that serves requests"))
   options)
 
 (defun %fetch-request-options (options)

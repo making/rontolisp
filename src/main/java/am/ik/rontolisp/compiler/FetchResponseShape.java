@@ -6,6 +6,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.Version;
 import am.ik.rontolisp.runtime.RontoFetch;
 import am.ik.wit.WitDocument;
@@ -279,12 +282,50 @@ public final class FetchResponseShape {
 	}
 
 	/**
-	 * The request fields a {@code --host-fetch} host receives: the record's but the two
-	 * deadlines, which that transport refuses at the call.
+	 * The request fields a {@code --host-fetch} host hands its platform fetch: the
+	 * record's but the two deadlines, which that fetch takes no member for. The host's
+	 * glue times the first byte itself; a connect timeout is refused at the call.
 	 * @return the fields
 	 */
 	public static List<Field> hostRequestFields() {
 		return REQUEST_FIELDS.stream().filter(field -> !isDeadline(field)).toList();
+	}
+
+	/**
+	 * Returns whether the program names {@code :connect-timeout} or
+	 * {@code :first-byte-timeout} anywhere: the gate of what a transport carries for the
+	 * two {@code rontolisp:fetch} options. A program that never spells a keyword cannot
+	 * hold it in an options plist.
+	 * @param program the top-level forms
+	 * @return {@code true} when a timeout keyword is named
+	 */
+	public static boolean namesTimeout(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (namesTimeoutKeyword(form)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean namesTimeoutKeyword(LispVal form) {
+		while (true) {
+			switch (form) {
+				case LispSymbol sym -> {
+					return sym.name().equalsIgnoreCase(":CONNECT-TIMEOUT")
+							|| sym.name().equalsIgnoreCase(":FIRST-BYTE-TIMEOUT");
+				}
+				case LispCons cons -> {
+					if (namesTimeoutKeyword(cons.car())) {
+						return true;
+					}
+					form = cons.cdr();
+				}
+				default -> {
+					return false;
+				}
+			}
+		}
 	}
 
 	/**

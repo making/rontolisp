@@ -1158,10 +1158,21 @@ class WitOracleE2eTest {
 				""");
 		String restored = "  interface handler {\n    use types.{request, response, error-code};\n\n";
 		String wit = Files.readString(this.tempDir.resolve("prog.wit"));
-		assertThat(wit).contains(restored);
+		assertThat(wit).contains(restored).contains("    resource request-options;\n");
 		// Strip ONLY the restored handler clause -- the client interface's own use
 		// clause is genuine and the oracle prints it too.
 		assertThat(wit.replace(restored, "  interface handler {\n")).isEqualTo(oracle(component));
+		// A handler fetching with a timeout imports the members of request-options a
+		// handler naming none has not.
+		byte[] timed = compileViaCli("""
+				(rontolisp:async-defun h (env)
+				  (rontolisp:await (rontolisp:fetch "http://127.0.0.1:1/" (list :first-byte-timeout 100)))
+				  (list 200 nil (list "x")))
+				(rontolisp:http-handler 'h)
+				""");
+		String timedWit = Files.readString(this.tempDir.resolve("prog.wit"));
+		assertThat(timedWit).contains("      set-first-byte-timeout: func(");
+		assertThat(timedWit.replace(restored, "  interface handler {\n")).isEqualTo(oracle(timed));
 	}
 
 	@Test

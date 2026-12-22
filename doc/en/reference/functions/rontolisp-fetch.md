@@ -178,9 +178,8 @@ request `:body` from an s-expression.
 - A reply whose transfer fails part-way (the connection closes before the
   body it announced has arrived) signals an error instead of reading as a
   shorter body, when its `:body` is drained.
-- `:connect-timeout` and `:first-byte-timeout` are an error when `fetch` is
-  called on a `--no-wasi` reactor with `--host-fetch` (the host owns the
-  connection) and in a component that serves requests
-  ([`rontolisp:http-handler`](rontolisp-http-handler.md)), and fail the request
-  in the browser playground. The words of a timeout's error are the
-  transport's, so they differ between backends; nothing times the body.
+- `:connect-timeout` is an error when `fetch` is called on a `--no-wasi` reactor
+  with `--host-fetch` (the host owns the connection); `:first-byte-timeout` is
+  kept there, by the glue `--emit-js-glue` writes. Both fail the request in the
+  browser playground. The words of a timeout's error are the transport's, so
+  they differ between backends; nothing times the body.

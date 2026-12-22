@@ -65,7 +65,9 @@ PY
 echo "== --emit-wit fixtures =="
 echo '(print "x")' > "$WORK/base.lisp"
 capture base --optimize=off
-printf '(defun h (r) (list :status 200 :body "x"))\n(rontolisp:http-handler (quote h))\n' > "$WORK/http-server.lisp"
+# The serve block whole: a program naming a timeout keeps the request-options members a
+# program naming none has pruned out (WasmServeComponentBuilder.blockFor).
+printf '(defun h (r) (list :status 200 :body "x"))\n(rontolisp:http-handler (quote h))\n(defun f () (rontolisp:fetch "http://x/" (list :first-byte-timeout 1)))\n' > "$WORK/http-server.lisp"
 capture http-server
 restore_use http-server
 printf '(defun f (n) n)\n(rontolisp:wasm-export (quote f) :params (quote (:int)) :returns :int)\n' > "$WORK/nogc.lisp"

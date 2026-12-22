@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import am.ik.wasm.ComponentImportBlock;
 import am.ik.wasm.ComponentWriter;
 
 /**
@@ -39,7 +40,10 @@ import am.ik.wasm.ComponentWriter;
  * component types 2&nbsp;=&nbsp;{@code request}, 3&nbsp;=&nbsp;{@code response},
  * 4&nbsp;=&nbsp;http {@code error-code}, 11/13&nbsp;=&nbsp;cli {@code error-code}
  * (aliases its own instance types needed); the next free type is 15. All constants
- * derived from {@code wasm-tools dump} of the {@code regen.sh} reference.
+ * derived from {@code wasm-tools dump} of the {@code regen.sh} reference, as the block
+ * stands for a program naming no timeout: the {@code request-options} members a timed
+ * fetch binds are pruned out there ({@link #blockFor}), and where they stay, their
+ * {@code duration} takes one more component type ahead of {@code wasi:http/types}.
  *
  * <p>
  * The preview1 bridge ({@code adapter-http-server-p1.wasm}: random / clocks /
@@ -69,7 +73,24 @@ final class WasmServeComponentBuilder {
 	 */
 	private static final byte[] ADAPTER_HTTP_SERVER_P1 = resource("adapter-http-server-p1.wasm");
 
-	private static final byte[] IMPORT_BLOCK_HTTP_SERVER = resource("import-block-http-server.bin");
+	private static final String HTTP_TYPES = "wasi:http/types@0.3.0";
+
+	/**
+	 * The {@code wasi:http/types} members only a fetch with a timeout binds, with the
+	 * named types only they reach.
+	 */
+	private static final Set<String> TIMED_MEMBERS = Set.of("[constructor]request-options",
+			"[method]request-options.set-connect-timeout", "[method]request-options.set-first-byte-timeout", "duration",
+			"request-options-error");
+
+	private static final ComponentImportBlock IMPORT_BLOCK = ComponentImportBlock
+		.parse(resource("import-block-http-server.bin"));
+
+	/** The block for a program naming no timeout: the tool's block without them. */
+	private static final ComponentImportBlock.Pruned UNTIMED_BLOCK = IMPORT_BLOCK.prune(untimedMembers());
+
+	/** The block for a program whose fetch makes request-options. */
+	private static final ComponentImportBlock.Pruned TIMED_BLOCK = IMPORT_BLOCK.prune(IMPORT_BLOCK.members());
 
 	// The interfaces http.lisp / wait.lisp bind that ARE part of the component's fixed
 	// WASI surface (declared by the import block), lowered FROM the block rather than
@@ -110,8 +131,8 @@ final class WasmServeComponentBuilder {
 
 	private static final int T_CLI_ERRCODE = 11;
 
-	/** The first free component type index after the block. */
-	private static final int FIRST_FREE_TYPE = 15;
+	/** The first free component type index after the untimed block. */
+	private static final int UNTIMED_TYPES = 15;
 
 	// The five functions the preview1 bridge imports under its "w" group besides the
 	// built-ins, aliased out of the block's fixed instances.
@@ -153,8 +174,17 @@ final class WasmServeComponentBuilder {
 			}
 		}
 		final int userIfaces = userImports.size();
+		final ComponentImportBlock.Pruned block = blockFor(serveFixed);
+		// Every block type from wasi:http/types on sits one further along in the timed
+		// block, behind the projection of the duration its setters take.
+		final int shift = block.typeCount() - UNTIMED_TYPES;
+		final int tRequest = T_REQUEST + shift;
+		final int tResponse = T_RESPONSE + shift;
+		final int tHttpErrcode = T_HTTP_ERRCODE + shift;
+		final int tCliErrcode = T_CLI_ERRCODE + shift;
+		final int firstFreeType = block.typeCount();
 		final ComponentWriter c = new ComponentWriter();
-		c.writeRaw(IMPORT_BLOCK_HTTP_SERVER);
+		c.writeRaw(block.bytes());
 		// Core modules: 0 = shared memory, 1 = preview1 bridge, 2 = rontolisp core (serve
 		// mode). The handler function IS the core's `handle` wasm-export (http.lisp),
 		// lifted directly.
@@ -186,12 +216,12 @@ final class WasmServeComponentBuilder {
 		}
 		c.rawSection(ComponentWriter.SEC_ALIAS, ComponentWriter.vec(bridgeAliases));
 		c.rawSection(ComponentWriter.SEC_CANON, ComponentWriter.vec(bridgeLowers));
-		final int tStream = FIRST_FREE_TYPE; // 13: stream<u8>
-		final int tCliResult = FIRST_FREE_TYPE + 1; // 14: result<_, cli error-code>
-		final int tCliFuture = FIRST_FREE_TYPE + 2; // 15: future<result<_, ...>>
+		final int tStream = firstFreeType; // 13: stream<u8>
+		final int tCliResult = firstFreeType + 1; // 14: result<_, cli error-code>
+		final int tCliFuture = firstFreeType + 2; // 15: future<result<_, ...>>
 		c.rawSection(ComponentWriter.SEC_TYPE,
 				ComponentWriter.vec(List.of(ComponentWriter.definedStream(ComponentWriter.VT_U8),
-						ComponentWriter.definedResultErr(T_CLI_ERRCODE), ComponentWriter.definedFuture(tCliResult))));
+						ComponentWriter.definedResultErr(tCliErrcode), ComponentWriter.definedFuture(tCliResult))));
 		// The async (non-blocking) built-in variants + the waitable-set trio: the
 		// bridge's blocking wrappers park on BLOCKED, so no gated feature is needed.
 		c.rawSection(ComponentWriter.SEC_CANON, ComponentWriter.vec(List.of(ComponentWriter.canonStreamNew(tStream), // 6
@@ -219,14 +249,14 @@ final class WasmServeComponentBuilder {
 		// instance-type / importInstance emission, because the block already declared
 		// these interfaces. ---
 		final Map<String, Integer> projected = new LinkedHashMap<>();
-		projected.put("wasi:http/types@0.3.0#request", T_REQUEST);
-		projected.put("wasi:http/types@0.3.0#response", T_RESPONSE);
+		projected.put("wasi:http/types@0.3.0#request", tRequest);
+		projected.put("wasi:http/types@0.3.0#response", tResponse);
 		final Map<String, Integer> instanceOf = new LinkedHashMap<>();
 		instanceOf.put("wasi:http/types@0.3.0", INST_HTTP_TYPES);
 		instanceOf.put("wasi:http/client@0.3.0", INST_HTTP_CLIENT);
 		instanceOf.put("wasi:clocks/monotonic-clock@0.3.0", INST_MONO_CLOCK);
 		final WasmComponentBuilder.FixedIo io = WasmComponentBuilder.lowerFixedFromBlock(c, serveFixed, instanceOf,
-				projected, 5, 14, FIRST_FREE_TYPE + 3, 3);
+				projected, 5, 14, firstFreeType + 3, 3);
 		// Additional user imports (rontolisp:wit-import): component types / import
 		// instances / component funcs / core funcs / core instances continue right after
 		// the fixed serve surface. Emits nothing when there are none.
@@ -281,10 +311,10 @@ final class WasmServeComponentBuilder {
 		final int tOwnResponse = typeIdx++;
 		final int tHandleResult = typeIdx++;
 		final int tHandleFunc = typeIdx++;
-		c.rawSection(ComponentWriter.SEC_TYPE, ComponentWriter.vec(List.of(ComponentWriter.definedOwn(T_REQUEST),
-				ComponentWriter.definedOwn(T_RESPONSE),
+		c.rawSection(ComponentWriter.SEC_TYPE, ComponentWriter.vec(List.of(ComponentWriter.definedOwn(tRequest),
+				ComponentWriter.definedOwn(tResponse),
 				ComponentWriter.definedResultOf(ComponentWriter.valTypeIndex(tOwnResponse),
-						ComponentWriter.valTypeIndex(T_HTTP_ERRCODE)),
+						ComponentWriter.valTypeIndex(tHttpErrcode)),
 				ComponentWriter.asyncFuncTypeOf(List.of("request"), List.of(ComponentWriter.valTypeIndex(tOwnRequest)),
 						ComponentWriter.valTypeIndex(tHandleResult)))));
 		// Alias the core's `handle` wasm-export plus its REAL callback (async_cb, the
@@ -305,6 +335,52 @@ final class WasmServeComponentBuilder {
 		c.rawSection(ComponentWriter.SEC_EXPORT, ComponentWriter.vec(List
 			.of(ComponentWriter.exportInstance("wasi:http/handler@0.3.0", FIRST_IMPORT_INSTANCE + userIfaces))));
 		return c.toByteArray();
+	}
+
+	/**
+	 * The import block a serve component starts with: the whole one where http.lisp binds
+	 * a {@code request-options} member (a program naming a timeout), else the one without
+	 * them, which is {@code wasm-tools}' block for a stub importing none of them byte for
+	 * byte ({@code ComponentImportBlockTest}), so a program naming no timeout compiles to
+	 * the bytes it did before the block declared them.
+	 * @param serveFixed the fixed-surface imports http.lisp / wait.lisp bind
+	 * @return the block and its index maps
+	 */
+	static ComponentImportBlock.Pruned blockFor(List<WasmComponentImportCompiler.Import> serveFixed) {
+		for (WasmComponentImportCompiler.Import imported : serveFixed) {
+			if (imported.ifaceId().equals(HTTP_TYPES)) {
+				for (WasmComponentImportCompiler.Decl decl : imported.decls()) {
+					if (TIMED_MEMBERS.contains(decl.field())) {
+						return TIMED_BLOCK;
+					}
+				}
+			}
+		}
+		return UNTIMED_BLOCK;
+	}
+
+	/**
+	 * The members the serve component's import block declares, by interface: what
+	 * {@code --emit-wit} prints of the fixed surface.
+	 * @param imports the full import list
+	 * @return the interface ids mapped to the names their instance types export
+	 */
+	static Map<String, LinkedHashSet<String>> wasiMembers(List<WasmComponentImportCompiler.Import> imports) {
+		final List<WasmComponentImportCompiler.Import> serveFixed = new ArrayList<>();
+		for (WasmComponentImportCompiler.Import imported : imports) {
+			if (SERVE_FIXED_IFACES.contains(imported.ifaceId())) {
+				serveFixed.add(imported);
+			}
+		}
+		return blockFor(serveFixed).members();
+	}
+
+	private static Map<String, Set<String>> untimedMembers() {
+		final Map<String, Set<String>> keep = new LinkedHashMap<>(IMPORT_BLOCK.members());
+		final Set<String> http = new LinkedHashSet<>(Objects.requireNonNull(keep.get(HTTP_TYPES)));
+		http.removeAll(TIMED_MEMBERS);
+		keep.put(HTTP_TYPES, http);
+		return keep;
 	}
 
 	/**

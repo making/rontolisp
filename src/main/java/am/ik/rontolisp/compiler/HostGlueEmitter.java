@@ -249,11 +249,14 @@ public final class HostGlueEmitter {
 	 * than offers as an entry point
 	 * @param resources the resources the module exports, whose functions are among
 	 * {@code exports} and whose destructors are not
+	 * @param timedFetch whether a request {@code env.fetch} is handed may carry the
+	 * first-byte deadline (the program names a timeout option), which this file's fetch
+	 * arms: a program naming none keeps the file it had
 	 */
 	public record Surface(List<Import> imports, @Nullable Import entropy, @Nullable Import output, List<Export> exports,
 			boolean arena, boolean seedRandom, boolean setTime, @Nullable String initExport, boolean derivedFetch,
 			@Nullable String envelopeExport, boolean reentrant, List<WitImport> witImports, List<Import> timer,
-			boolean turn, List<Resource> resources) {
+			boolean turn, List<Resource> resources, boolean timedFetch) {
 
 		/**
 		 * A surface with no import through the canonical ABI.
@@ -273,7 +276,7 @@ public final class HostGlueEmitter {
 				boolean arena, boolean seedRandom, boolean setTime, @Nullable String initExport, boolean derivedFetch,
 				@Nullable String envelopeExport, boolean reentrant) {
 			this(imports, entropy, output, exports, arena, seedRandom, setTime, initExport, derivedFetch,
-					envelopeExport, reentrant, List.of(), List.of(), false, List.of());
+					envelopeExport, reentrant, List.of(), List.of(), false, List.of(), false);
 		}
 
 		/**
@@ -317,7 +320,8 @@ public final class HostGlueEmitter {
 			return new Surface(this.imports, this.entropy, this.output, this.exports, this.arena,
 					this.seedRandom && exportNames.contains(SEED_RANDOM_EXPORT),
 					this.setTime && exportNames.contains(SET_TIME_EXPORT), this.initExport, this.derivedFetch,
-					this.envelopeExport, this.reentrant, this.witImports, this.timer, this.turn, this.resources);
+					this.envelopeExport, this.reentrant, this.witImports, this.timer, this.turn, this.resources,
+					this.timedFetch);
 		}
 
 		/**
@@ -961,7 +965,7 @@ public final class HostGlueEmitter {
 		}
 		out.append("  return {\n");
 		if (fetch) {
-			fetchEntries(out, pulled, perReply);
+			fetchEntries(out, pulled, perReply, surface.timedFetch());
 		}
 		memberEntries(out, answered);
 		if (sockets) {
@@ -1303,8 +1307,11 @@ public final class HostGlueEmitter {
 		return any && canSuspend(surface);
 	}
 
-	// env.fetch's two entries, as --host-fetch fixes them.
-	private static void fetchEntries(StringBuilder out, boolean pulled, boolean perReply) {
+	// env.fetch's two entries, as --host-fetch fixes them. timed: a request may carry the
+	// first-byte deadline, which this fetch arms -- an AbortController aborted unless the
+	// head is in by then, the timer cleared once it is, so the body is not timed -- and
+	// reports in the words of the JDK's client.
+	private static void fetchEntries(StringBuilder out, boolean pulled, boolean perReply, boolean timed) {
 		out.append("    ").append(jsKey(FetchResponseShape.HOST_IMPORT_MODULE)).append(": {\n");
 		out.append("      ")
 			.append(jsKey(FetchResponseShape.HOST_IMPORT_FIELD))
@@ -1317,6 +1324,11 @@ public final class HostGlueEmitter {
 				.append('.')
 				.append(FetchResponseShape.HOST_BODY_IMPORT_FIELD)
 				.append("\");\n");
+		}
+		if (timed) {
+			out.append("        const limit = request[\"first-byte-timeout\"];\n");
+			out.append("        const late = limit === undefined ? undefined : new AbortController();\n");
+			out.append("        const timer = late && setTimeout(() => late.abort(), limit);\n");
 		}
 		out.append("        try {\n");
 		out.append("          const response = await fetch(request.").append(requestField("url")).append(", {\n");
@@ -1340,7 +1352,13 @@ public final class HostGlueEmitter {
 					.append(",\n");
 			}
 		}
+		if (timed) {
+			out.append("            signal: late?.signal,\n");
+		}
 		out.append("          });\n");
+		if (timed) {
+			out.append("          clearTimeout(timer);\n");
+		}
 		if (perReply) {
 			out.append("          const id = ++replySerial;\n");
 			out.append("          // The reader IS the body; the module pulls it BY THIS ID afterwards.\n");
@@ -1384,9 +1402,13 @@ public final class HostGlueEmitter {
 		out.append("        } catch (error) {\n");
 		out.append("          // The error arm becomes a Lisp condition at the fetch CALL; throwing\n");
 		out.append("          // here would trap the instance instead, and take the request with it.\n");
+		if (timed) {
+			out.append("          clearTimeout(timer);\n");
+		}
 		out.append("          return JSON.stringify({ ")
 			.append(jsKey(FetchResponseShape.HOST_ENVELOPE_ERROR_KEY))
-			.append(": String(error) });\n");
+			.append(timed ? ": late?.signal.aborted ? \"request timed out\" : String(error) });\n"
+					: ": String(error) });\n");
 		out.append("        }\n      }),\n");
 		if (perReply) {
 			out.append("      ").append(jsKey(FetchResponseShape.HOST_BODY_IMPORT_FIELD)).append(": suspending(\n");

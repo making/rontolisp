@@ -8334,7 +8334,7 @@ member) or is refused where the request is sent (`deviations.md`, "The HTTP clie
   become `HttpTimeoutException` / `HttpConnectTimeoutException` as JDK 25 answered on four
   legs (`Invalid duration: PT0S`; a redirect keeps its timeout). A program's own
   `HttpRequest` stating a `timeout()` is refused by name where no builder was given one; a
-  component that serves cannot time a request (`.todo/148`).
+  `--host-fetch` reactor refuses a client's `connectTimeout` at the send.
 - **Pinned by** `FetchSpecE2eTest#javaHttpClient` (`java-http-spec.yaml`: three programs
   under the JDK, the oracle, and on the interpreter, the JVM, `--native` and the component;
   `subset`, the client's refusals, has no JDK leg),

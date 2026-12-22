@@ -7103,7 +7103,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			this.hostGlue = new HostGlueEmitter.Surface(glueImports, entropy, output, glueExports, hostArena,
 					seedRandom, setTime, "_initialize", derivedFetch, envelopeExport, this.reentrant,
-					List.copyOf(witImports), List.copyOf(timerImports), turn, List.copyOf(glueResources));
+					List.copyOf(witImports), List.copyOf(timerImports), turn, List.copyOf(glueResources),
+					derivedFetch && FetchResponseShape.namesTimeout(program));
 		}
 
 		// Canonical string ABI for --component :string/:s-expr exports:
@@ -11003,7 +11004,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				// import).
 				List<WasmComponentImportCompiler.Import> serveUserImports = WasmServeComponentBuilder
 					.additionalImports(componentImports);
-				this.componentWit = WitEmitter.emit(WitEmitter.VARIANT_HTTP_SERVER, List.of(), serveUserImports);
+				this.componentWit = WitEmitter.emit(WitEmitter.VARIANT_HTTP_SERVER, List.of(), serveUserImports,
+						WasmServeComponentBuilder.wasiMembers(componentImports));
 				return WasmComponentBuilder.buildServe(coreModule, componentImports);
 			}
 			// Lift each wasm-export into a host-callable component-model export
