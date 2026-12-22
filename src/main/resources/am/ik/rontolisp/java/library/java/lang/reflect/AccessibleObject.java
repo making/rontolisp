@@ -319,6 +319,12 @@ public class AccessibleObject implements AnnotatedElement {
 
     static native Object reads0(int test, int use);
 
+    // the function a member of a library's class is used through, where its line of the
+    // lowering's text of the classes' members tells its use: the lowering's function of the
+    // class and the use's number among the class's (-1 none) answers it -- of a value and
+    // the rest that use, of a value alone whether it is an instance of the class
+    static native Object uses0(Class<?> declaring, int use);
+
     // whether a value is one the member can be used on: an instance of its class, any
     // value for a static one
     static native boolean test0(Object member, Object value);

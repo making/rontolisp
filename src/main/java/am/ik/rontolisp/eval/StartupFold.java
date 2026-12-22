@@ -1820,9 +1820,10 @@ final class StartupFold {
 	 * How many values the analysis may join before it gives up deciding anything
 	 * ({@code -Drontolisp.startup-image.fold.budget-joins}): what its time goes to, and a
 	 * count rather than a time, so that a loaded machine decides what a quiet one does;
-	 * about a minute's fold on a JVM ({@code .kb/startup-image.md}, "The run").
+	 * about a minute and a half's fold on a JVM ({@code .kb/startup-image.md}, "The
+	 * run").
 	 */
-	private static final long BUDGET_JOINS = Long.getLong("rontolisp.startup-image.fold.budget-joins", 200_000_000L);
+	private static final long BUDGET_JOINS = Long.getLong("rontolisp.startup-image.fold.budget-joins", 300_000_000L);
 
 	/**
 	 * How many values the fine walk ({@link #finely}) may join before it gives way to the
