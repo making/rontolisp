@@ -540,7 +540,8 @@ public final class WasmSourceCompiler {
 			.nativePlatform(this.nativeTarget != null ? this.nativeTarget.platform() : null)
 			.oneThread(this.optimize.assumesOneThread())
 			.startupImage(this.startupImage)
-			.sourceDateEpoch(this.sourceDateEpoch);
+			.sourceDateEpoch(this.sourceDateEpoch)
+			.startupStackBytes(this.stackBytes);
 	}
 
 	/**

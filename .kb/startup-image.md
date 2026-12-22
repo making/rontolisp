@@ -162,6 +162,34 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `hello-mvcfn` lite and `hello-servlet` read none. Second start-up run: ~the first's cost
   (Boot first run 20.8 s; second 16.6-18.1 s, 25.6-31.7 s on a loaded machine). Boot's whole
   list: "Spring Boot's clock values" below.
+- **The second run runs beside the first** (`SecondRun`, 2026-12-22): on a thread of its own
+  from where the first run first reads its clock (`Run.firstReading`: where a second run is
+  known to be wanted), joined where the first has ended. **Invariant: the outcome and the
+  program are those of one run after the other.** What makes it so:
+  - The thread's stack is the compile thread's (`Options.startupStackBytes`, from
+    `WasmSourceCompiler.stackBytes` and the CLI's `--stack`): on a smaller one a deep
+    start-up ends in `StackOverflowError`, a second run "stopped". 0 (the tests' and the
+    playground's: no thread there) is the second run after the first on the calling thread,
+    and so is a thread that cannot be made.
+  - It runs under forks of the compile thread's source positions (`SourceProvenance.fork`: a
+    copy of the table, 254 ms on Boot), warning count and name counters, and the calling
+    thread counts the names it numbered where it joins (`NameCounter.Fork.countHere`): what
+    is expanded after the runs is numbered as after two runs in a row.
+  - The hook is taken off where the first run ends: a question the fold asks of the run
+    later may read the clock, and starts nothing.
+  - A first run declined after it read its clock leaves the second to end by itself: a
+    daemon, told to stop at its next top-level form or clock read (`Run.abandoned`), its
+    budget otherwise.
+  - **Trap**: the two evaluators run the same form objects, each writing its call-site
+    notes on the same symbols (`LispSymbol.evaluatorNote`, valid for its evaluator alone:
+    [interpreter-expansion-memo.md](interpreter-expansion-memo.md)): right, and slower
+    for both than a run alone.
+  Measured (2026-12-22, `spring-boot-webmvc`'s component by the CLI, the jar without it
+  started beside, load 30 to 44): the two runs 34.2 + 34.4 s one after the other, 30.3 s
+  with the second (26.4 s) beside the first; the compile 342 -> 313 s wall, 1,123 -> 1,117
+  CPU s, 5.3 -> 5.1 GB RSS, the module the same bytes (the Worker's too).
+  Pinned by `StartupImageTest` (the clock's test: `beside` prints the program of `stamped`;
+  `Entropy`'s first run is declined with its second in flight).
 - **A value made of a reading by integer operations is computed again, and a calendar of a
   reading made again (2026-12-22, `ClockDerivation`, `StartupImage.Remake`)**. Each run's clock
   answers a NEW `LispInteger` per read, known as the reading; the run wraps the built-ins of
