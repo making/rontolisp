@@ -125,6 +125,11 @@ JSON のレスポンスボディは
   (プロキシ型のハンドラ) でも動作します。`wasmtime serve` で
   実行してください — serve ホストは `wasi:http/client` をデフォルトで提供するため、
   `-S http=y` は不要です。
+  `:body` は `Content-Length` を付けて送ります。`:body` のない `POST`、`PUT`、`PATCH`、
+  `OPTIONS` は、JVM と同じく 0 を付けます。`:body` のない `DELETE` は中身が空のチャンクで
+  送ります（ほかのバックエンドは、区切り方を示すフィールドを付けません）。`:headers` に自分で
+  指定した `content-length` はそのまま送り、ボディの長さと合わないリクエストは失敗します。
+  JVM とネイティブ実行ファイルは、このフィールドを拒否します。
 - **`--no-wasi` リアクタ + `--host-fetch`**: 同じソースが (WASI を一切インポート
   しない) リアクタでもコンパイルできます。注入される 2 つのホストインポート
   `env.fetch(request-json) -> response-head-json` と

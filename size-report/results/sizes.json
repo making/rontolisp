@@ -1,7 +1,7 @@
 {
-  "generated": "2026-12-21",
+  "generated": "2026-12-22",
   "rontolisp": "0.1.0-SNAPSHOT",
-  "commit": "cea1199",
+  "commit": "84a9578",
   "wasmtime": "wasmtime 51.0.0 (32656dc48 2026-11-20)",
   "artifacts": [
     {"family":"wasm","name":"hello_world_plain","flags":"--optimize=off","module":"core (command)","wasi":"Preview 1","bytes":291461},
@@ -43,7 +43,7 @@
     {"family":"workers","name":"hello-servlet-one-source","flags":"--no-wasi --optimize=size","bytes":254807,"gzip":115675},
     {"family":"workers","name":"hello-mvcfn-one-source","flags":"--no-wasi --optimize=size","bytes":305244,"gzip":139041},
     {"family":"workers","name":"hello-session-one-source","flags":"--no-wasi --host-random --optimize=size","bytes":289729,"gzip":131576},
-    {"family":"workers","name":"spring-boot-webmvc (mvn package, start-up image)","flags":"--no-wasi --host-output --optimize=closed --emit-worker-entry","bytes":5011998,"gzip":2458065},
+    {"family":"workers","name":"spring-boot-webmvc (mvn package, start-up image)","flags":"--no-wasi --host-output --optimize=closed --emit-worker-entry","bytes":5015992,"gzip":2458911},
     {"family":"workers","name":"httpbin-component (jco glue, .js)","flags":"jco transpile","bytes":101951}
   ]
 }

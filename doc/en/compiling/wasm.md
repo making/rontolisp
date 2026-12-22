@@ -423,8 +423,9 @@ keeps LZ4. Decoding takes a little longer where the module starts: that
 Worker's memory, under node 24, in some 18 ms where LZ4 takes 12, and the same
 time as LZ4 under wasmtime. The compile looks for the cheapest coding, some
 seconds for megabytes of memory. The program behaves the same.
-`--optimize=default` keeps LZ4, and so does a component that serves requests
-at `--optimize=closed`, each of whose instances decodes its memory.
+`--optimize=default` keeps LZ4. A component that serves requests at
+`--optimize=closed` is packed by the same choice, and each of its instances
+decodes its memory as it starts.
 
 The level is accepted on every backend, so a build script need not know which
 one it targets, but only wasm-GC (Preview 1 and `--component`) has anything to
@@ -484,8 +485,8 @@ A served component of any language grows the engine's heap by the size of its co
 instance starts, at every level (1 to 64 MiB; a small program stays at 1 MiB), and packs its
 data at `closed` as every other module does.
 [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application) under
-`wasmtime serve` is 5,337,109 B (gzip -9 2,397,498) against 16,110,258 B (4,240,458) at
-`size`, and answers its first request in 1.6-1.7 s against 2.5-2.6.
+`wasmtime serve` is 4,957,228 B (gzip -9 2,172,687) against 16,110,258 B (4,240,458) at
+`size`, and answers its first request in 1.1-1.3 s against 2.5-2.6.
 
 Where the host has events of its own to hand among the threads -- `--native`,
 `--host-timer`, `--host-sockets` -- the threads keep their turns, and `closed` emits what
@@ -622,9 +623,9 @@ than through readings written again.
 against 4,313,863 B (1,512,288), and answers its first request under node 24 in 279-345 ms
 where it takes 602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
 Worker is 4,965,841 B (2,446,996) against 5,343,198 B (2,465,112), and spends 623 ms of
-CPU time on its first request against 5,289; its component is 5,106,571 B (2,484,388) against
-5,506,947 B (2,509,039), and answers its first request under `wasmtime serve` in 0.09-0.14 s
-against 1.6-1.7. The Maven plugin's `wasm` goal takes any level for one execution, as its
+CPU time on its first request against 5,289; its component is 4,518,870 B (2,149,821) against
+4,957,228 B (2,172,687), and answers its first request under `wasmtime serve` in 0.09-0.14 s
+against 1.1-1.3. The Maven plugin's `wasm` goal takes any level for one execution, as its
 [`startupImage`](maven-plugin.md#wasm) parameter.
 
 Measured on the examples (2026-12-22, raw / gzip -9; before: the day before, the levels
