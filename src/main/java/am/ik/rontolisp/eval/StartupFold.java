@@ -11429,6 +11429,27 @@ final class StartupFold {
 		return this.readsUnknown || this.globalsUnknown || this.abandoned;
 	}
 
+	/**
+	 * A call the module makes as it starts, before any code of an export runs: a function
+	 * of the program given an object of the heap and what a cell of that object holds
+	 * then ({@code StartupImage.Remake}). The walk takes it for code that runs whatever
+	 * the heap holds.
+	 * @param definition the function's definition, a form of the program
+	 * @param object the object, an instance of the heap
+	 * @param cell the cell's index among the instance's slots
+	 */
+	void startsWith(LispVal definition, LispInstance object, int cell) {
+		String name = resolvedName(definition);
+		if (name == null) {
+			throw new IllegalStateException("the function the module starts with is no definition of the program");
+		}
+		LispVal quoted = new LispCons(new LispSymbol("QUOTE"), new LispCons(object, LispNil.INSTANCE));
+		LispVal held = new LispCons(new LispSymbol("%OBJ-REF"),
+				new LispCons(quoted, new LispCons(new LispInteger(cell), LispNil.INSTANCE)));
+		LispVal call = new LispCons(new LispSymbol(name), new LispCons(quoted, new LispCons(held, LispNil.INSTANCE)));
+		this.alwaysRun.add(new LispCons(call, LispNil.INSTANCE));
+	}
+
 	/** The resolved name of a definition form of the program. */
 	@Nullable String resolvedName(LispVal definition) {
 		if (definition instanceof LispCons cons) {

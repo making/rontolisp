@@ -3479,3 +3479,72 @@ programs:
           < Content-type: text/html; charset=UTF-8
           < Content-length: 140
           <
+  # What a start-up keeps of the time it began at is the instance's where the module starts
+  # from the start-up's heap too (`closed` and `component-closed`, the start-up run where
+  # the program is compiled): the time, a seed made of it by integer operations, and a
+  # calendar of it, whose fields the library computes again of the instance's time.
+  - name: started-at
+    file: StartedAt.java
+    startupImage: true
+    endless: true
+    source: |
+      import com.sun.net.httpserver.HttpServer;
+      import java.io.OutputStream;
+      import java.net.InetSocketAddress;
+      import java.nio.charset.StandardCharsets;
+      import java.time.Instant;
+      import java.time.ZoneOffset;
+      import java.time.ZonedDateTime;
+      import java.util.Calendar;
+      import java.util.GregorianCalendar;
+      import java.util.Locale;
+      import java.util.TimeZone;
+
+      public class StartedAt {
+
+          static long started;
+
+          static int seed;
+
+          static Calendar calendar;
+
+          static int seedOf(long millis) {
+              return (((int) millis) + ((int) (millis >>> 32))) | 1;
+          }
+
+          public static void main(String[] args) throws Exception {
+              long now = System.currentTimeMillis();
+              started = now;
+              seed = seedOf(now);
+              calendar = new GregorianCalendar(TimeZone.getTimeZone("UTC"), Locale.US);
+              calendar.setTimeInMillis(now);
+              HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", @PORT@), 0);
+              server.createContext("/", exchange -> {
+                  ZonedDateTime at = Instant.ofEpochMilli(started).atZone(ZoneOffset.UTC);
+                  Calendar copy = (Calendar) calendar.clone();
+                  boolean fields = copy.getTimeInMillis() == started && copy.get(Calendar.YEAR) == at.getYear()
+                          && copy.get(Calendar.MONTH) == at.getMonthValue() - 1
+                          && copy.get(Calendar.DAY_OF_MONTH) == at.getDayOfMonth()
+                          && copy.get(Calendar.HOUR_OF_DAY) == at.getHour()
+                          && copy.get(Calendar.MINUTE) == at.getMinute()
+                          && copy.get(Calendar.SECOND) == at.getSecond()
+                          && copy.get(Calendar.MILLISECOND) == at.getNano() / 1000000;
+                  long ago = System.currentTimeMillis() - started;
+                  String text = "the seed is the time's: " + (seed == seedOf(started)) + ", the calendar: " + fields
+                          + ", started within ten minutes: " + (ago >= 0 && ago < 600000L) + "\n";
+                  byte[] body = text.getBytes(StandardCharsets.UTF_8);
+                  exchange.sendResponseHeaders(200, body.length);
+                  try (OutputStream out = exchange.getResponseBody()) {
+                      out.write(body);
+                  }
+              });
+              server.start();
+              System.out.println("listening " + server.getAddress().getPort());
+          }
+      }
+    requests:
+      - name: what-it-keeps-of-the-time-it-started-at
+        request: GET /
+        expected: |
+          200
+          the seed is the time's: true, the calendar: true, started within ten minutes: true

@@ -478,14 +478,18 @@ public final class StartupImage {
 		long ran = (System.nanoTime() - started) / 1_000_000;
 		String clockWarning = null;
 		List<Restamp> restamps = List.of();
+		List<Remake> remakes = List.of();
 		if (run.clockRead) {
 			Clocked clocked = clockDependence(run, program, entry, budgetSteps);
 			String depends = clocked.differences().isEmpty() ? null : String.join("; ", clocked.differences());
-			said(() -> depends != null ? "the start-up read the clock; " + depends
-					: clocked.restamps().isEmpty() ? "the start-up read the clock; the image does not depend on it"
-							: "the start-up read the clock; the image depends on it only through "
-									+ clocked.restamps().size() + " values written again where an instance starts: "
-									+ String.join("; ", clocked.restamps().stream().map(Restamp::said).toList()));
+			said(() -> depends != null ? "the start-up read the clock; " + depends : clocked.restamps().isEmpty()
+					? "the start-up read the clock; the image does not depend on it"
+					: "the start-up read the clock; the image depends on it only through " + clocked.restamps().size()
+							+ " values written again where an instance starts: "
+							+ String.join("; ", clocked.restamps().stream().map(Restamp::said).toList())
+							+ (clocked.remakes().isEmpty() ? "" : ", and " + clocked.remakes().size()
+									+ " objects made again of them: "
+									+ String.join("; ", clocked.remakes().stream().map(Remake::said).toList())));
 			if (depends != null) {
 				String reason = "the start-up depends on the clock: " + depends;
 				if (level != Level.ALL) {
@@ -495,10 +499,11 @@ public final class StartupImage {
 			}
 			else {
 				restamps = clocked.restamps();
+				remakes = clocked.remakes();
 			}
 		}
 		try {
-			Image image = new Image(run, program, entry, restamps);
+			Image image = new Image(run, program, entry, restamps, remakes);
 			List<LispVal> rewritten = image.rewrite();
 			said(() -> "the start-up ran " + ran + " ms; " + image.summary());
 			return new Outcome(rewritten, null, clockWarning);
@@ -523,8 +528,9 @@ public final class StartupImage {
 	 * an instance starts, by class and field path; none where the image does not depend
 	 * on the clock but through those
 	 * @param restamps the values the module writes again from its own clock as it starts
+	 * @param remakes the objects the module makes again of those values, after them
 	 */
-	private record Clocked(List<String> differences, List<Restamp> restamps) {
+	private record Clocked(List<String> differences, List<Restamp> restamps, List<Remake> remakes) {
 	}
 
 	/**
@@ -539,7 +545,8 @@ public final class StartupImage {
 		long ran = (System.nanoTime() - started) / 1_000_000;
 		said(() -> "the second run of the start-up ran " + ran + " ms");
 		if (stopped != null) {
-			return new Clocked(List.of("a second run at another reading of the clock stopped: " + stopped), List.of());
+			return new Clocked(List.of("a second run at another reading of the clock stopped: " + stopped), List.of(),
+					List.of());
 		}
 		return ClockCheck.differences(run, later, program, entry);
 	}
@@ -656,10 +663,17 @@ public final class StartupImage {
 	 * @param second whether the value is the nanoseconds of the reading's second at the
 	 * precision {@code unit}, not the reading in that unit
 	 * @param path the place said, for what the build says
+	 * @param derivation the integer operations both runs made the value of their reading
+	 * by ({@link ClockDerivation}), where it is no reading in a unit: the module computes
+	 * them of its own (the unit 1, no offset); else {@code null}
 	 */
-	record Restamp(Place place, boolean monotonic, long unit, long offset, boolean int32, boolean second, String path) {
+	record Restamp(Place place, boolean monotonic, long unit, long offset, boolean int32, boolean second, String path,
+			ClockDerivation.@Nullable Node derivation) {
 
 		String said() {
+			if (this.derivation != null) {
+				return this.path + " (" + (this.monotonic ? "monotonic " : "") + this.derivation.said() + ")";
+			}
 			String unitSaid = this.unit == 1L ? "ns"
 					: this.unit == 1_000L ? "us" : this.unit == 1_000_000L ? "ms" : "s";
 			return this.path + " (" + (this.monotonic ? "monotonic " : "")
@@ -671,6 +685,37 @@ public final class StartupImage {
 		/** The form of the reading this value is made of. */
 		Form form() {
 			return new Form(this.second, this.unit);
+		}
+
+		/** Whether another run of the check found the same value at the same place. */
+		boolean sameAs(Restamp other) {
+			return this.place.holder() == other.place.holder() && this.place.cell() == other.place.cell()
+					&& Objects.equals(this.place.global(), other.place.global()) && this.monotonic == other.monotonic
+					&& this.unit == other.unit && this.offset == other.offset && this.int32 == other.int32
+					&& this.second == other.second && (this.derivation == null ? other.derivation == null
+							: other.derivation != null && this.derivation.same(other.derivation));
+		}
+
+	}
+
+	/**
+	 * An object of the heap the start-up left that the library computed of a reading of
+	 * the clock held in one of its cells -- a calendar, whose fields are its instant's
+	 * ({@link StartupBuiltins#CALENDAR}): the two runs of the clock check leave it apart
+	 * beyond that cell, and the second run's object given the first's reading by the
+	 * library's function is the first's, nothing else of the heap changed. The module
+	 * calls that function with the object and what the cell holds, after it has written
+	 * the cell again from its own clock.
+	 *
+	 * @param object the object
+	 * @param cell the cell of the reading, a re-stamp
+	 * @param function the library's function, as the program names it
+	 * @param path the place said, for what the build says
+	 */
+	record Remake(LispInstance object, int cell, String function, String path) {
+
+		String said() {
+			return this.path + " (" + this.function + ")";
 		}
 
 	}
@@ -703,9 +748,14 @@ public final class StartupImage {
 	 * program's globals and what they reach, the recorded output left out. A value two
 	 * readings of the clock leave apart by exactly the readings' difference in a unit is
 	 * a re-stamp ({@link Restamp}): where an instance's slot, a cons's car or a global
-	 * holds it, the module writes it again as it starts. Any other difference is named,
-	 * the first objects that differ by the global they are reached by and the classes and
-	 * fields of the path to them ({@code .kb/startup-image.md}).
+	 * holds it, the module writes it again as it starts. So is an integer both runs made
+	 * of their reading by the same integer operations, which the module computes of its
+	 * own ({@link ClockDerivation}). A calendar of the library whose instant is such a
+	 * value, apart otherwise, is made again of it where the second run's, given the
+	 * first's instant by the library's own function, is the first's ({@link Remake}). Any
+	 * other difference is named, the first objects that differ by the global they are
+	 * reached by and the classes and fields of the path to them
+	 * ({@code .kb/startup-image.md}).
 	 */
 	private static final class ClockCheck {
 
@@ -714,9 +764,49 @@ public final class StartupImage {
 		/** The longest path said whole, in characters: the middle is left out past it. */
 		private static final int PATH_SHOWN = 240;
 
-		private final List<String> differences = new ArrayList<>();
+		/**
+		 * How many calls and loop steps the library's function may take making one object
+		 * of the second run again.
+		 */
+		private static final long REMAKE_STEPS = 100_000L;
+
+		/**
+		 * The differences found, but those inside a calendar while it is compared: its
+		 * own list then.
+		 */
+		private List<String> differences = new ArrayList<>();
 
 		private final List<Restamp> restamps = new ArrayList<>();
+
+		/**
+		 * The calendars whose instant is a re-stamp and that the runs leave apart
+		 * otherwise, each with what differs in it.
+		 */
+		private final List<Calendar> calendars = new ArrayList<>();
+
+		/**
+		 * How many calendars the walk is inside: it goes through one whole, however many
+		 * differences it holds.
+		 */
+		private int inCalendar;
+
+		/**
+		 * A calendar of the two runs.
+		 *
+		 * @param first the first run's
+		 * @param second the second run's
+		 * @param cell the cell of its instant
+		 * @param path the place said
+		 * @param differences what the two hold apart beside the instant
+		 */
+		private record Calendar(LispInstance first, LispInstance second, int cell, String path,
+				List<String> differences) {
+		}
+
+		/** What made the integers of each run that are made of its readings. */
+		private final ClockDerivation firstDerivation;
+
+		private final ClockDerivation secondDerivation;
 
 		private final ArrayDeque<String> steps = new ArrayDeque<>();
 
@@ -737,6 +827,8 @@ public final class StartupImage {
 					: new long[] { first.unixNanos };
 			this.secondReadings = twoClocks ? new long[] { second.unixNanos, second.monoNanos }
 					: new long[] { second.unixNanos };
+			this.firstDerivation = first.derivation;
+			this.secondDerivation = second.derivation;
 		}
 
 		static Clocked differences(Run first, Run second, List<LispVal> program, int entry) {
@@ -748,33 +840,105 @@ public final class StartupImage {
 					globals.add(((LispSymbol) ((LispCons) ((LispCons) form).cdr()).car()).name());
 				}
 			}
-			// the run time's own tables (the identity hashes, the monitors) hold every
-			// object the start-up touched: the program's globals name a difference more
-			// directly, and those are walked last
-			for (int pass = 0; pass < 2 && !check.full(); pass++) {
-				for (String name : globals) {
-					if (bookkeeping(name) != (pass == 1)) {
-						continue;
-					}
-					check.root(first, second, name);
-					if (check.full()) {
-						break;
-					}
+			check.walk(first, second, globals);
+			// the calendars, where nothing else keeps the image out -- and under the
+			// debug option whatever does, to say what would be made again
+			List<Remake> remakes = !check.calendars.isEmpty() && (check.differences.isEmpty() || DEBUG)
+					? check.remade(first, second, globals) : null;
+			List<String> differences = new ArrayList<>(check.differences);
+			if (remakes == null) {
+				for (Calendar calendar : check.calendars) {
+					differences.addAll(calendar.differences());
 				}
 			}
 			// under the debug option the walk goes on to the end, and says every
 			// difference and every value it would write again
-			for (String difference : check.differences) {
+			for (String difference : differences) {
 				said(() -> "the clock check: " + difference);
 			}
-			if (!check.differences.isEmpty()) {
+			if (!differences.isEmpty()) {
 				for (Restamp restamp : check.restamps) {
 					said(() -> "the clock check: a re-stamp: " + restamp.said());
 				}
+				if (remakes != null) {
+					for (Remake remake : remakes) {
+						said(() -> "the clock check: made again: " + remake.said());
+					}
+				}
 			}
-			return new Clocked(
-					List.copyOf(check.differences.subList(0, Math.min(MAX_DIFFERENCES, check.differences.size()))),
-					check.differences.isEmpty() ? List.copyOf(check.restamps) : List.of());
+			return new Clocked(List.copyOf(differences.subList(0, Math.min(MAX_DIFFERENCES, differences.size()))),
+					differences.isEmpty() ? List.copyOf(check.restamps) : List.of(),
+					differences.isEmpty() && remakes != null ? remakes : List.of());
+		}
+
+		/** Compares what the program's globals hold in the two runs. */
+		private void walk(Run first, Run second, List<String> globals) {
+			// the run time's own tables (the identity hashes, the monitors) hold every
+			// object the start-up touched: the program's globals name a difference more
+			// directly, and those are walked last
+			for (int pass = 0; pass < 2 && !full(); pass++) {
+				for (String name : globals) {
+					if (bookkeeping(name) != (pass == 1)) {
+						continue;
+					}
+					root(first, second, name);
+					if (full()) {
+						break;
+					}
+				}
+			}
+		}
+
+		/**
+		 * Whether the calendars are their instants' and nothing more: each of the second
+		 * run's given the first run's instant by the library's own function -- what the
+		 * module does with its own, where it starts --, the two heaps are compared again,
+		 * and hold apart only what they held apart before, but nothing of a calendar. The
+		 * second run's heap is no image's, so it is the one changed.
+		 * @return the calendars the module makes again, or {@code null} where one is more
+		 * than its instant's
+		 */
+		private @Nullable List<Remake> remade(Run first, Run second, List<String> globals) {
+			List<Remake> remakes = new ArrayList<>();
+			for (Calendar calendar : this.calendars) {
+				LispVal instant = calendar.first().slot(calendar.cell());
+				if (instant == null || second.evaluates(StartupBuiltins.CALENDAR_INSTANT,
+						List.of(calendar.second(), instant), REMAKE_STEPS) == null) {
+					said(() -> "the clock check: " + StartupBuiltins.CALENDAR_INSTANT + " did not end for "
+							+ calendar.path());
+					return null;
+				}
+				remakes.add(new Remake(calendar.first(), calendar.cell(), StartupBuiltins.CALENDAR_INSTANT,
+						calendar.path()));
+			}
+			ClockCheck again = new ClockCheck(first, second);
+			again.walk(first, second, globals);
+			List<Restamp> kept = new ArrayList<>();
+			for (Restamp restamp : this.restamps) {
+				if (!instantOfACalendar(restamp)) {
+					kept.add(restamp);
+				}
+			}
+			boolean same = again.differences.equals(this.differences) && again.calendars.isEmpty()
+					&& again.restamps.size() == kept.size();
+			for (int i = 0; same && i < kept.size(); i++) {
+				same = kept.get(i).sameAs(again.restamps.get(i));
+			}
+			if (!same) {
+				said(() -> "the clock check: the calendars given the first run's instants are not the first run's: "
+						+ again.differences + again.calendars.stream().map(Calendar::differences).toList());
+				return null;
+			}
+			return remakes;
+		}
+
+		private boolean instantOfACalendar(Restamp restamp) {
+			for (Calendar calendar : this.calendars) {
+				if (restamp.place().holder() == calendar.first() && restamp.place().cell() == calendar.cell()) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 		/**
@@ -793,7 +957,7 @@ public final class StartupImage {
 		}
 
 		private boolean full() {
-			return !DEBUG && this.differences.size() >= MAX_DIFFERENCES;
+			return !DEBUG && this.inCalendar == 0 && this.differences.size() >= MAX_DIFFERENCES;
 		}
 
 		/**
@@ -801,13 +965,18 @@ public final class StartupImage {
 		 * plus one constant: apart by exactly the two readings' difference in that unit,
 		 * or, both of 32 bits, by it in 32 bits -- or the nanoseconds of each run's
 		 * reading's second at a precision, with no constant (one would carry into the
-		 * seconds beside them) -- of one clock and one form alone. Kept as a re-stamp
-		 * where so.
+		 * seconds beside them) -- of one clock and one form alone, and, where a run made
+		 * its value of its reading by integer operations the check knows
+		 * ({@link ClockDerivation}), what those operations, the same in both runs, make
+		 * at other readings too: two readings fit a form by chance where a constant added
+		 * carries at one reading and not at another. Kept as a re-stamp where so.
 		 */
-		private boolean restamp(@Nullable Place place, long first, long second) {
+		private boolean restamp(@Nullable Place place, LispInteger one, LispInteger other) {
 			if (place == null) {
 				return false;
 			}
+			long first = one.value();
+			long second = other.value();
 			Restamp found = null;
 			for (int clock = 0; clock < this.firstReadings.length; clock++) {
 				for (long unit : CLOCK_UNITS) {
@@ -831,7 +1000,7 @@ public final class StartupImage {
 						// the reading of two clocks or in two forms: neither told
 						return false;
 					}
-					found = new Restamp(place, clock == 1, unit, offset, wrapped, false, path());
+					found = new Restamp(place, clock == 1, unit, offset, wrapped, false, path(), null);
 				}
 				for (long precision : SECOND_PRECISIONS) {
 					if (first != ofSecond(this.firstReadings[clock], precision)
@@ -841,13 +1010,79 @@ public final class StartupImage {
 					if (found != null) {
 						return false;
 					}
-					found = new Restamp(place, clock == 1, precision, 0, false, true, path());
+					found = new Restamp(place, clock == 1, precision, 0, false, true, path(), null);
 				}
 			}
 			if (found == null) {
 				return false;
 			}
+			ClockDerivation.Node made = this.firstDerivation.of(one);
+			ClockDerivation.Node again = this.secondDerivation.of(other);
+			if ((made != null || again != null)
+					&& (made == null || again == null || !made.same(again) || !fits(found, made))) {
+				// the operations that made the values say otherwise: no reading in a unit
+				return false;
+			}
 			this.restamps.add(found);
+			return true;
+		}
+
+		/**
+		 * How far from the first run's reading a form two values fit is asked again of
+		 * the operations that made them, in nanoseconds: a step of each unit and beside
+		 * it, a minute, an hour, a day, a year, and past what 32 bits count of
+		 * milliseconds and of seconds.
+		 */
+		private static final long[] FIT_STEPS = { 1L, 999L, 1_000L, 999_999L, 1_000_000L, 1_000_003L, 999_999_999L,
+				1_000_000_000L, 1_000_000_007L, 60_000_000_011L, 3_600_000_000_013L, 86_400_000_000_017L,
+				31_556_952_000_000_019L, 4_294_967_296_000_005L, 4_294_967_296_000_000_007L };
+
+		/**
+		 * Whether a form two values fit is what the operations that made them make, at
+		 * readings other than the two runs'.
+		 */
+		private boolean fits(Restamp fit, ClockDerivation.Node made) {
+			Boolean clock = made.clock();
+			if (clock == null || (clock && this.firstReadings.length > 1) != fit.monotonic()) {
+				return false;
+			}
+			long reading = this.firstReadings[fit.monotonic() ? 1 : 0];
+			for (long step : FIT_STEPS) {
+				long value;
+				long at;
+				try {
+					at = Math.addExact(reading, step);
+					value = fit.second() ? ofSecond(at, fit.unit())
+							: Math.addExact(Math.floorDiv(at, fit.unit()), fit.offset());
+				}
+				catch (ArithmeticException ex) {
+					// past what 64 bits count: no reading
+					continue;
+				}
+				if (!made.value(at).equals(java.math.BigInteger.valueOf(fit.int32() ? (int) value : value))) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/**
+		 * Whether the integers two runs left at a place are made of each run's reading by
+		 * the same integer operations, which nothing compared
+		 * ({@link ClockDerivation#agreed}). Kept as a re-stamp where so.
+		 */
+		private boolean derived(@Nullable Place place, LispInteger first, LispInteger second) {
+			if (place == null) {
+				return false;
+			}
+			ClockDerivation.Node made = ClockDerivation.agreed(this.firstDerivation.of(first),
+					this.secondDerivation.of(second), first.value(), second.value(), this.firstReadings,
+					this.secondReadings);
+			if (made == null) {
+				return false;
+			}
+			boolean monotonic = Boolean.TRUE.equals(made.clock()) && this.firstReadings.length > 1;
+			this.restamps.add(new Restamp(place, monotonic, 1L, 0, false, false, path(), made));
 			return true;
 		}
 
@@ -942,7 +1177,8 @@ public final class StartupImage {
 				}
 				case LispInteger integer -> {
 					long other = ((LispInteger) b).value();
-					if (integer.value() != other && !restamp(place, integer.value(), other)) {
+					if (integer.value() != other && !restamp(place, integer, (LispInteger) b)
+							&& !derived(place, integer, (LispInteger) b)) {
 						differ(a, b);
 					}
 				}
@@ -1144,6 +1380,47 @@ public final class StartupImage {
 				differ(instance, other);
 				return;
 			}
+			if (StartupBuiltins.CALENDAR.equals(instance.layout().tag())) {
+				compareCalendar(instance, other);
+				return;
+			}
+			compareSlots(instance, other);
+		}
+
+		/**
+		 * Compares two calendars, whole: one the runs leave apart beyond its instant, a
+		 * re-stamp, is kept apart from the differences with what differs in it, to be
+		 * made again of the instant or not ({@link #remade}).
+		 */
+		private void compareCalendar(LispInstance instance, LispInstance other) {
+			List<String> outer = this.differences;
+			List<String> inner = new ArrayList<>();
+			int stamped = this.restamps.size();
+			this.differences = inner;
+			this.inCalendar++;
+			try {
+				compareSlots(instance, other);
+			}
+			finally {
+				this.inCalendar--;
+				this.differences = outer;
+			}
+			int cell = instance.layout().slotIndex(StartupBuiltins.CALENDAR_TIME);
+			boolean instant = false;
+			for (int i = stamped; i < this.restamps.size(); i++) {
+				Place place = this.restamps.get(i).place();
+				instant |= place.holder() == instance && place.cell() == cell;
+			}
+			if (instant && !inner.isEmpty()) {
+				this.calendars.add(new Calendar(instance, other, cell, path(), inner));
+			}
+			else {
+				outer.addAll(inner);
+			}
+		}
+
+		private void compareSlots(LispInstance instance, LispInstance other) {
+			int count = instance.slotCount();
 			List<String> names = instance.layout().slotNames();
 			String className = simpleName(instance.layout().printName());
 			for (int i = 0; i < count && !full(); i++) {
@@ -1420,6 +1697,12 @@ public final class StartupImage {
 		/** The monotonic nanoseconds the clock answers. */
 		final long monoNanos;
 
+		/**
+		 * What made each integer the run made of a reading of its clock by integer
+		 * operations alone.
+		 */
+		final ClockDerivation derivation = new ClockDerivation();
+
 		/** The values of the interpreter's own globals before the program ran. */
 		final Map<String, LispVal> before = new HashMap<>();
 
@@ -1463,8 +1746,24 @@ public final class StartupImage {
 			// module answers (StartupBuiltins); any other ends it, before it reads a
 			// clock, entropy or a file of the machine compiling the program.
 			for (String name : this.global.functionNames()) {
-				if (this.global.lookupFunctionOrNull(name) instanceof LispFunction && !StartupBuiltins.same(name)) {
+				if (!(this.global.lookupFunctionOrNull(name) instanceof LispFunction builtin)) {
+					continue;
+				}
+				if (!StartupBuiltins.same(name)) {
 					stop(name, "a built-in not known to answer the same where the program is compiled");
+				}
+				else if (StartupBuiltins.deriving(name)) {
+					// an integer made of a reading of the clock by this operation is one
+					// the module makes again of its own reading (ClockDerivation)
+					this.global.defineFunction(name,
+							new LispFunction(name,
+									args -> this.derivation.derived(name, args, builtin.body().apply(args)),
+									builtin.passesValues()));
+				}
+				else if (StartupBuiltins.comparing(name)) {
+					this.global.defineFunction(name,
+							new LispFunction(name, args -> this.derivation.compared(args, builtin.body().apply(args)),
+									builtin.passesValues()));
 				}
 			}
 			this.global.recordProcessError(new PrintStream(recording(true), true, StandardCharsets.UTF_8));
@@ -1516,8 +1815,8 @@ public final class StartupImage {
 			// for the whole run, and a later reading where the module runs is later --
 			// or the time SOURCE_DATE_EPOCH names, which makes two builds one module. A
 			// second run at another reading shows whether the image depends on it.
-			clock(LispNames.NANO_TIME, new LispInteger(this.monoNanos));
-			clock(LispNames.UNIX_NANO_TIME, new LispInteger(this.unixNanos));
+			clock(LispNames.NANO_TIME, true, this.monoNanos);
+			clock(LispNames.UNIX_NANO_TIME, false, this.unixNanos);
 			remember();
 		}
 
@@ -1534,14 +1833,15 @@ public final class StartupImage {
 		}
 
 		/**
-		 * Makes the clock's function answer one reading for the whole run and marks that
-		 * the start-up read it ({@link #clockRead}).
+		 * Makes the clock's function answer one reading for the whole run, each time an
+		 * integer of its own that is known as the reading ({@link #derivation}), and
+		 * marks that the start-up read it ({@link #clockRead}).
 		 */
-		private void clock(String name, LispVal value) {
+		private void clock(String name, boolean monotonic, long nanos) {
 			if (this.global.lookupFunctionOrNull(name) != null) {
 				this.global.defineFunction(name, new LispFunction(name, args -> {
 					this.clockRead = true;
-					return value;
+					return this.derivation.reading(monotonic, nanos);
 				}));
 			}
 		}
@@ -2228,11 +2528,21 @@ public final class StartupImage {
 		/** How many values the module writes again from its clock as it starts. */
 		private int restampsWritten;
 
-		Image(Run run, List<LispVal> program, int entry, List<Restamp> restamps) {
+		/**
+		 * The objects the module makes again of a value it wrote from its clock, after
+		 * those values ({@link Remake}).
+		 */
+		private final List<Remake> remakes;
+
+		/** How many objects the module makes again as it starts. */
+		private int remakesCalled;
+
+		Image(Run run, List<LispVal> program, int entry, List<Restamp> restamps, List<Remake> remakes) {
 			this.run = run;
 			this.program = program;
 			this.entry = entry;
 			this.restamps = restamps;
+			this.remakes = remakes;
 			for (Restamp restamp : restamps) {
 				Place place = restamp.place();
 				if (place.holder() != null) {
@@ -2352,8 +2662,10 @@ public final class StartupImage {
 					+ " closure functions, " + this.globals.size() + " globals, " + this.bytes.size() + " bytes"
 					+ (this.far ? " (" + this.hot.size() + " hot objects, the strings by a cursor of their own)" : "")
 					+ (this.shortVectors ? " (vectors ending in nils filled up to them)" : "") + ", "
-					+ this.run.written.size() + " writes" + (this.restampsWritten > 0
-							? ", " + this.restampsWritten + " values re-stamped where it starts" : "");
+					+ this.run.written.size() + " writes"
+					+ (this.restampsWritten > 0 ? ", " + this.restampsWritten + " values re-stamped where it starts"
+							: "")
+					+ (this.remakesCalled > 0 ? ", " + this.remakesCalled + " objects made again of them" : "");
 		}
 
 		/** The program that starts from the heap. */
@@ -3372,9 +3684,33 @@ public final class StartupImage {
 		}
 
 		private StartupFold newWalk(Starting start, StartupFold.Prepared prepared) {
-			return new StartupFold(this.program, prepared, definition -> start.frozen().get(definition), start.heap(),
-					closure -> this.lambdaForms.get(closure.body()),
-					start.asked() == null ? null : start.asked().vector(), start.data(), this.restampedCells);
+			return startingWith(new StartupFold(this.program, prepared, definition -> start.frozen().get(definition),
+					start.heap(), closure -> this.lambdaForms.get(closure.body()),
+					start.asked() == null ? null : start.asked().vector(), start.data(), this.restampedCells));
+		}
+
+		/**
+		 * Tells a walk of the fold the calls the module makes as it starts, of the
+		 * functions that make objects of the heap again ({@link Remake}): code that runs,
+		 * given the object and a number the walk does not know, so that what it writes is
+		 * no more what the start-up left and what it calls is kept.
+		 */
+		private StartupFold startingWith(StartupFold analysis) {
+			for (Remake remake : this.remakes) {
+				analysis.startsWith(definitionOf(remake.function()), remake.object(), remake.cell());
+			}
+			return analysis;
+		}
+
+		/** The program's definition of a function, by its name. */
+		private LispVal definitionOf(String function) {
+			for (LispVal form : this.program) {
+				if (LispNames.DEFUN.equals(member(form)) && ((LispCons) form).cdr() instanceof LispCons rest
+						&& rest.car() instanceof LispSymbol name && name.name().equals(function)) {
+					return form;
+				}
+			}
+			throw new Declined("the program does not define " + function);
 		}
 
 		/**
@@ -3485,10 +3821,10 @@ public final class StartupImage {
 						heap(value, seen, heap, new ArrayList<>(), new HashSet<>());
 					}
 				}
-				StartupFold analysis = new StartupFold(this.program, prepared(),
+				StartupFold analysis = startingWith(new StartupFold(this.program, prepared(),
 						definition -> definition.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
 								? frozenGlobal(name) : null,
-						heap, closure -> this.lambdaForms.get(closure.body()), null, null, this.restampedCells);
+						heap, closure -> this.lambdaForms.get(closure.body()), null, null, this.restampedCells));
 				if (asked != null && !analysis.filledAsAsked(asked.vector(), asked.places(), CLASS_OBJECT)) {
 					asked.forgotten();
 					return collect(null, before, texts, fine);
@@ -5169,7 +5505,31 @@ public final class StartupImage {
 						list(new LispSymbol(RONTOLISP + "%STARTUP-VALUE"))));
 			}
 			forms.addAll(restamped(stamped));
+			forms.addAll(remade());
 			forms.add(list(new LispSymbol(RONTOLISP + "%STARTUP-END")));
+			return forms;
+		}
+
+		/**
+		 * The calls that make objects of the heap again of a value the module wrote from
+		 * its clock ({@link Remake}), after those values and while the decoder's objects
+		 * are there: the library's function given the object and what its cell holds
+		 * then. An object the image holds no more is not made again.
+		 */
+		private List<LispVal> remade() {
+			List<LispVal> forms = new ArrayList<>();
+			for (Remake remake : this.remakes) {
+				Integer at = this.index.get(remake.object());
+				LispSymbol function = this.functionSymbols.get(remake.function());
+				if (at == null || function == null) {
+					continue;
+				}
+				LispVal object = list(new LispSymbol(LispNames.SVREF), new LispSymbol(RONTOLISP + "%STARTUP-OBJECTS"),
+						new LispInteger(at));
+				forms.add(list(function, object,
+						list(new LispSymbol(LispNames.OBJ_REF), object, new LispInteger(remake.cell()))));
+				this.remakesCalled++;
+			}
 			return forms;
 		}
 
@@ -5178,16 +5538,22 @@ public final class StartupImage {
 		 * decoder's objects are there ({@link Restamp}): of each clock one reading, and
 		 * of each form of it the values take -- in a unit, the nanoseconds of its second
 		 * -- that form once, then each place given it plus its offset -- in 32 bits where
-		 * the value is so kept --, an instance's slot by {@code %obj-set}, a cons's car
-		 * by {@code rplaca}, a global by {@code setq}. One reading, so that an instant's
-		 * seconds and nanoseconds are of one time. A place the image holds no more (an
-		 * object no kept global reaches, a global no kept code reads) is not written.
+		 * the value is so kept --, or what the integer operations the start-up made the
+		 * value by make of the reading ({@link ClockDerivation}), an instance's slot by
+		 * {@code %obj-set}, a cons's car by {@code rplaca}, a global by {@code setq}. One
+		 * reading, so that an instant's seconds and nanoseconds are of one time. A place
+		 * the image holds no more (an object no kept global reaches, a global no kept
+		 * code reads) is not written.
 		 * @param stamped the globals written so
 		 */
 		private List<LispVal> restamped(Set<String> stamped) {
 			Map<Boolean, Map<Form, List<LispVal>>> writes = new LinkedHashMap<>();
 			for (Restamp restamp : this.restamps) {
 				LispVal value = new LispSymbol(RONTOLISP + "%STARTUP-READING");
+				if (restamp.derivation() != null) {
+					// the operations the start-up made it by, of this reading
+					value = restamp.derivation().form(value);
+				}
 				if (restamp.offset() != 0) {
 					value = list(new LispSymbol("+"), value, new LispInteger(restamp.offset()));
 				}

@@ -248,11 +248,11 @@ public class Application {
 `SERVER_PORT` や `SPRING_APPLICATION_JSON` を設定しても何も変わりません。アプリケーションの設定は
 `application.properties` に書きます
 （[レベルと固定されるもの](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。
-`config` ではなく `all` なのは、開始時に読み直す値では作れない形で、ヒープが時計を残すからです
-（logback が最後に書式化した日時のキャッシュ（`CachingDateFormatter`）、Jackson のシンボルテーブルが
-時刻から作るシード、Jackson の日時の書式がコピーするカレンダー）。別の時計での `config` の 2 回目の
-実行がこれを見つけてイメージを採用せず、`all` は logback の開始時刻や Spring Boot のプロパティの
-キャッシュが持つ `Instant` も含めてビルドの時刻を残します。起動時にデプロイ先の環境を読むアプリケーションでは、`startupImage` を指定しません。既定の
+`config` ではなく `all` なのは、開始時に作り直せない形で、ヒープが時計を残すからです
+（logback が最後に書式化した日時のキャッシュ（`CachingDateFormatter`））。別の時計での `config` の
+2 回目の実行がこれを見つけてイメージを採用せず、`all` は logback の開始時刻、Spring Boot の
+プロパティのキャッシュが持つ `Instant`、Jackson のシンボルテーブルのシードも含めてビルドの時刻を
+残します。起動時にデプロイ先の環境を読むアプリケーションでは、`startupImage` を指定しません。既定の
 `auto` では、そうした起動処理はモジュールに残されます。`closed` のインスタンスはリクエストを 1 つずつ
 処理します。`java.net.http.HttpClient`（`RestClient`）に到達するプログラムは、`size` と同じように
 コンパイルされます。
