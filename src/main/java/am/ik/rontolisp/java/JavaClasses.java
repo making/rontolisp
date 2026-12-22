@@ -1084,6 +1084,16 @@ final class JavaClasses {
 		return this.supertypesUnread.isEmpty() ? this.hierarchy : -1;
 	}
 
+	private int withdrawals;
+
+	/**
+	 * How many times a class was taken out of the table: each takes its methods out of
+	 * {@link #reached} and itself out of {@link #used}, whose other members move up.
+	 */
+	int withdrawals() {
+		return this.withdrawals;
+	}
+
 	Unit unit(JavaClass declaration) {
 		Unit unit = this.units.get(declaration);
 		if (unit == null) {
@@ -6009,6 +6019,7 @@ final class JavaClasses {
 	/** Takes one class out of the table and out of what the program was found to hold. */
 	private void withdrawn(JavaClass declared, LispReadException reason) {
 		this.hierarchy++;
+		this.withdrawals++;
 		this.classes.remove(declared.name);
 		if (declared.intrinsic) {
 			this.intrinsics++;
