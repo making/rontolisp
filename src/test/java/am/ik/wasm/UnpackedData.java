@@ -24,8 +24,8 @@ public final class UnpackedData {
 	/**
 	 * The module's bytes, followed by its last passive data segment decoded from the LZ4
 	 * sequences {@link WasmDataPack} writes where they decode as such: the packed segment
-	 * is the last one. Only the LZ4 stream is read, which every level but
-	 * {@code --optimize=size} packs with.
+	 * is the last one. Only the LZ4 stream is read, which every level but the size levels
+	 * ({@code --optimize=size}, {@code --optimize=closed}) packs with.
 	 * @param module a finished core module
 	 * @return the module's bytes, and its packed data unpacked
 	 */

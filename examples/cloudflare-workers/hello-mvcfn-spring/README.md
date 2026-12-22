@@ -61,11 +61,10 @@ like), as `native-image` would.
 
 ## Size and start-up
 
-The module is 0.93 MB, 0.50 MB with `gzip -9` (`wrangler deploy`: 499 KiB gzip); the lite
-Worker's module is 0.26 MB.
+The module is 0.82 MB, 0.45 MB with `gzip -9`; the lite Worker's module is 0.24 MB.
 It is compiled `--optimize=closed`, which runs the program on one thread: a
 request's thread runs to its end on the host's call, so no function is compiled a second
-time to be suspended and resumed. At `--optimize=size` the module is 5.1 MB, 1.7 MB with
+time to be suspended and resumed. At `--optimize=size` the module is 5.0 MB, 1.6 MB with
 `gzip -9`: that second form, which Spring's synchronized regions make of most of what the
 program reaches, and the start-up are in it.
 
