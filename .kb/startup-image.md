@@ -169,9 +169,9 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   (Boot first run 20.8 s; second 16.6-18.1 s, 25.6-31.7 s on a loaded machine). Boot's whole
   list: "Spring Boot's clock values" below.
 - **The second run runs beside the first** (`SecondRun`, 2026-12-22): on a thread of its own
-  from where the first run first reads its clock (`Run.firstReading`: where a second run is
-  known to be wanted), joined where the first has ended. **Invariant: the outcome and the
-  program are those of one run after the other.** What makes it so:
+  from the first run's start, before one is known to be wanted, joined where the first has
+  ended having read its clock. **Invariant: the outcome and the program are those of one run
+  after the other.** What makes it so:
   - The thread's stack is the compile thread's (`Options.startupStackBytes`, from
     `WasmSourceCompiler.stackBytes` and the CLI's `--stack`): on a smaller one a deep
     start-up ends in `StackOverflowError`, a second run "stopped". 0 (the tests' and the
@@ -181,11 +181,18 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     copy of the table, 254 ms on Boot), warning count and name counters, and the calling
     thread counts the names it numbered where it joins (`NameCounter.Fork.countHere`): what
     is expanded after the runs is numbered as after two runs in a row.
-  - The hook is taken off where the first run ends: a question the fold asks of the run
-    later may read the clock, and starts nothing.
-  - A first run declined after it read its clock leaves the second to end by itself: a
-    daemon, told to stop at its next top-level form or clock read (`Run.abandoned`), its
-    budget otherwise.
+  - A first run declined, or ended having read no clock, leaves the second to end by itself:
+    a daemon, told to stop at its next top-level form or clock read (`Run.abandoned`), its
+    budget otherwise, and none of its names counted. **The cost of starting it unasked**: a
+    start-up that reads no clock is run twice, the second for nothing on another thread
+    (`hello-servlet`'s closed Worker: 1.9 s of 175 CPU s, 0.1 s of wall for the positions'
+    copy). Started where the first run first read its clock it ended 4 s behind the first on
+    Boot, the calling thread waiting.
+  - **The fold's program is resolved on a thread of its own from where the first run has
+    ended** (`PreparedAhead`: `StartupFold.Prepared` reads the program alone, no source
+    position and no name count of the calling thread), beside the clock check and the
+    image's indexing, and waited for where the fold starts; no thread, or a resolution that
+    fails, leaves it to the fold as before. 3.3 to 3.8 s of the calling thread on Boot.
   - **Trap**: the two evaluators run the same form objects, each writing its call-site
     notes on the same symbols (`LispSymbol.evaluatorNote`, valid for its evaluator alone:
     [interpreter-expansion-memo.md](interpreter-expansion-memo.md)): right, and slower

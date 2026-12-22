@@ -1357,8 +1357,8 @@ class StartupImageTest {
 				"1700000000");
 		assertThat(stamped.declined()).isNull();
 		assertThat(stamped.warning()).isNull();
-		// the second run on a thread of its own, beside the first from where the first
-		// reads its clock, leaves the program the two runs leave one after the other
+		// the second run on a thread of its own, beside the first, leaves the program the
+		// two runs leave one after the other
 		StartupImage.Outcome beside = StartupImage.apply(clock.forms(), clock.features(), StartupImage.Level.CONFIG,
 				"1700000000", 16L << 20);
 		assertThat(beside.declined()).isNull();
@@ -1601,6 +1601,13 @@ class StartupImageTest {
 		StartupImage.Outcome hooked = StartupImage.apply(ending.forms(), ending.features(), StartupImage.Level.CONFIG,
 				null);
 		assertThat(hooked.declined()).isNull();
+		// it reads no clock: the second run started beside it is left to end, and the
+		// program is the one run's
+		assertThat(StartupImage.apply(ending.forms(), ending.features(), StartupImage.Level.CONFIG, null, 16L << 20)
+			.program()
+			.stream()
+			.map(LispVal::print)
+			.toList()).isEqualTo(hooked.program().stream().map(LispVal::print).toList());
 		StartupImage.Run ended = new StartupImage.Run(ending.features());
 		assertThat(ended.evaluate(hooked.program(), hooked.program().size() - 1)).isNull();
 		assertThat(ended.valueOf(new LispSymbol("Ending.identity"))).isInstanceOfSatisfying(LispInteger.class,
@@ -1617,7 +1624,7 @@ class StartupImageTest {
 				HEAP.replace("class Heap", "class Entropy")
 					.replace("identity = System.identityHashCode(KEYS[0]);",
 							"identity = (int) (System.currentTimeMillis() % 2 + Math.random() * 8);"));
-		// (its second run, started beside the first where that read the clock, is left)
+		// (its second run, started beside the first, is left)
 		StartupImage.Outcome declined = StartupImage.apply(entropy.forms(), entropy.features(),
 				StartupImage.Level.CONFIG, null, 16L << 20);
 		assertThat(declined.declined()).contains(LispNames.RANDOM);

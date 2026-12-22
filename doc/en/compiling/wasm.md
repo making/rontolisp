@@ -557,10 +557,12 @@ date formatted, a reading divided as a floating-point number, an `Instant` a con
 from the reading, a value the start-up compared (`if (seed == 0)`), a calendar with a field
 set, what the time decided -- names the first objects that differ by the global they are
 reached from and the classes and fields of the path to them, and the image is declined under
-`auto` and `config`, kept with a warning under `all`, nothing written again. A start-up that
-reads no clock is not run again. What a comparison two readings pass alike decided is not
-seen: the second reading is far from the first for that. `-Drontolisp.startup-image.debug=true`
-names every difference, every value written again and every calendar made again.
+`auto` and `config`, kept with a warning under `all`, nothing written again. The second run
+starts with the first, on a thread of its own, before the first is known to read the clock;
+of a start-up that reads no clock it is left to end by itself and nothing of it is read.
+What a comparison two readings pass alike decided is not seen: the second reading is far from
+the first for that. `-Drontolisp.startup-image.debug=true` names every difference, every value
+written again and every calendar made again.
 
 **A component's host does answer, so under `auto` a component's start-up that asks is left to
 it.** One that reads an environment variable, its arguments or whether a file is there runs
