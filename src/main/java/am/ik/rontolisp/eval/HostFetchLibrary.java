@@ -708,7 +708,9 @@ public final class HostFetchLibrary {
 							""");
 		}
 		src.append("  (let ((method (rontolisp::%host-fetch-method options)))\n");
-		src.append("    (rontolisp:json-stringify\n     (rontolisp:plist-hash-table\n      (append (list");
+		// a transport's head, as the response's is: no instance is in it, and
+		// json-stringify's arm for one is a dispatch over every class of the program
+		src.append("    (rontolisp::%json-stringify-head\n     (rontolisp:plist-hash-table\n      (append (list");
 		StringBuilder optional = new StringBuilder();
 		for (FetchResponseShape.Field field : FetchResponseShape.requestFields()) {
 			switch (field.name()) {
