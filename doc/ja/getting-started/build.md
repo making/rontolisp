@@ -4,8 +4,11 @@
 
 ビルド済みの native-image バイナリは
 [GitHub のリリースページ](https://github.com/making/rontolisp/releases/tag/0.1.0-SNAPSHOT)
-で公開されています。即座に起動でき、JVM のインストールも不要です。お使いのプラットフォーム
-向けのアセットを選び、実行権限を付与して、`rontolisp` という名前で `PATH` に配置してください。
+で公開されています。即座に起動でき、JVM のインストールも不要です。ビルド済みバイナリは
+`examples/java/rest-controller` の Worker をコンパイルしたときのプロファイルによる最適化
+（PGO）付きでビルドされており、プロファイルなしのバイナリよりコンパイルが約 15% 速く、
+サイズは約 45 MB 小さいです。お使いのプラットフォーム向けのアセットを選び、実行権限を
+付与して、`rontolisp` という名前で `PATH` に配置してください。
 
 macOS（Apple Silicon）:
 
