@@ -389,12 +389,19 @@ case ends its function — a `case` over integers in tail position, a Java
 `toString()`, `equals` or `hashCode()` over the classes of a large program — is
 one call through a table of functions where that is the fewer bytes, each case
 a function: an engine that compiles a function when it is first called then
-compiles the cases a run takes, where it compiled them all. Nothing the program
+compiles the cases a run takes, where it compiled them all. A call of a function
+value — `funcall`, `apply`, a Java lambda or method reference — reaches a
+function of a fixed parameter count through the same table, by the function's
+own number, where it selected among every function value of the program; a
+wrong argument count is reported as before. The table is the module's only one
+and holds at most 20,000 functions, which `wasmtime serve` instantiates with its
+defaults. Nothing the program
 computes changes, nor
 the order its output and errors happen in — the fast paths only ever existed as
 alternatives to what stays, and a shared run does what it did in its place — but the
 arithmetic now runs through the generic helpers, every `car`/`cdr` and
-every shared run is a call and such a dispatch an indirect one, so the price is
+every shared run is a call, and such a dispatch and a call of a function value
+are indirect ones, so the price is
 real, and how much you pay depends
 on what the program's hot loop is made of (the shared reader alone costs 1-3% on
 a list-traversal loop):

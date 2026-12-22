@@ -58,7 +58,10 @@ import org.jspecify.annotations.Nullable;
  * written by the arm first, or stands in a {@code try_table}, whose handlers a tail call
  * leaves. A test in front of the index that goes to the default's arm (a key that is no
  * fixnum) answers the default's slot. This pass is the last over a module: every other
- * pass leaves a module with a table as it is.
+ * pass leaves a module with a table as it is. The table {@link WasmKeyedCallees} makes in
+ * front of this pass is the one the arms go on in, behind its slots: a module has one
+ * table, of at most {@link #MAX_SLOTS} slots, and a dispatch that would pass them stays
+ * as it is.
  */
 public final class WasmTabledArms {
 
@@ -90,6 +93,14 @@ public final class WasmTabledArms {
 	 */
 	private static final int PAID_PART = 32;
 
+	/**
+	 * The most slots the module's one table holds: what the pooling allocator of
+	 * {@code wasmtime serve} gives a table by default, beside one table an instance
+	 * (wasmtime 51: a table of 20,001 elements, or a second table, and the instance is
+	 * refused).
+	 */
+	static final int MAX_SLOTS = 20_000;
+
 	private WasmTabledArms() {
 	}
 
@@ -99,7 +110,7 @@ public final class WasmTabledArms {
 	 * the module is smaller than it was either way.
 	 * @param module a core WASM module (the 8-byte header followed by sections)
 	 * @return the module with those dispatches through a table; the input itself when
-	 * none pays or the module already holds a table
+	 * none pays or the module holds a table that is none of this pass's shape
 	 */
 	public static byte[] table(byte[] module) {
 		byte[] paying = table(module, -1);
@@ -119,11 +130,10 @@ public final class WasmTabledArms {
 		@Nullable Section codeSec = null;
 		@Nullable Section importSec = null;
 		@Nullable Section elementSec = null;
+		@Nullable Section tableSec = null;
 		for (Section s : sections) {
 			switch (s.id()) {
-				case SEC_TABLE -> {
-					return module;
-				}
+				case SEC_TABLE -> tableSec = s;
 				case SEC_TYPE -> typeSec = s;
 				case SEC_FUNCTION -> functionSec = s;
 				case SEC_CODE -> codeSec = s;
@@ -162,7 +172,13 @@ public final class WasmTabledArms {
 		}
 		System.arraycopy(defTypeIdx, 0, funcType, numImports, defTypeIdx.length);
 
-		Plan plan = new Plan(types, typeKeys, funcType, numImports + entries.size(), credit);
+		// A table the module holds already -- the callees of its ladders over one key,
+		// WasmKeyedCallees -- is the one the arms go on in, behind its slots.
+		int slotsBefore = tableSec == null ? 0 : slots(tableSec.payload());
+		if (slotsBefore < 0) {
+			return module;
+		}
+		Plan plan = new Plan(types, typeKeys, funcType, numImports + entries.size(), credit, slotsBefore);
 		Map<Integer, byte[]> rewritten = new HashMap<>();
 		for (int d = 0; d < entries.size(); d++) {
 			byte[] entry = entries.get(d);
@@ -206,8 +222,8 @@ public final class WasmTabledArms {
 		WasmSections.writeU(table, 1);
 		table.write(0x70); // funcref
 		table.write(0x01); // a minimum and a maximum
-		WasmSections.writeU(table, plan.slots.size());
-		WasmSections.writeU(table, plan.slots.size());
+		WasmSections.writeU(table, slotsBefore + plan.slots.size());
+		WasmSections.writeU(table, slotsBefore + plan.slots.size());
 		ByteArrayOutputStream element = new UnsynchronizedByteArrayOutputStream();
 		int[] p = { 0 };
 		int segments = elementSec == null ? 0 : WasmSections.readU(elementSec.payload(), p);
@@ -217,7 +233,7 @@ public final class WasmTabledArms {
 		}
 		element.write(0x00); // active, table 0, a vector of function indices
 		element.write(Instruction.I32_CONST);
-		element.write(0x00);
+		WasmSections.writeS(element, slotsBefore);
 		element.write(Instruction.END);
 		WasmSections.writeU(element, plan.slots.size());
 		for (int function : plan.slots) {
@@ -225,7 +241,7 @@ public final class WasmTabledArms {
 		}
 
 		List<Section> rebuilt = new ArrayList<>(sections.size() + 2);
-		boolean tableWritten = false;
+		boolean tableWritten = tableSec != null;
 		boolean elementWritten = false;
 		for (Section s : sections) {
 			int id = s.id();
@@ -242,11 +258,24 @@ public final class WasmTabledArms {
 			}
 			switch (id) {
 				case SEC_FUNCTION -> rebuilt.add(new Section(SEC_FUNCTION, functions.toByteArray()));
+				case SEC_TABLE -> rebuilt.add(new Section(SEC_TABLE, table.toByteArray()));
 				case SEC_CODE -> rebuilt.add(new Section(SEC_CODE, code.toByteArray()));
 				default -> rebuilt.add(s);
 			}
 		}
 		return WasmSections.assemble(rebuilt);
+	}
+
+	// The slots of a table section this pass can go on in: one table of functions of a
+	// fixed size, as this pass and WasmKeyedCallees write it. -1 for any other.
+	private static int slots(byte[] payload) {
+		int[] p = { 0 };
+		if (WasmSections.readU(payload, p) != 1 || payload[p[0]++] != 0x70 || payload[p[0]++] != 0x01) {
+			return -1;
+		}
+		int least = WasmSections.readU(payload, p);
+		int most = WasmSections.readU(payload, p);
+		return least == most && p[0] == payload.length ? least : -1;
 	}
 
 	// Whether a code entry can hold a dispatch worth weighing: a br_table's opcode among
@@ -311,7 +340,11 @@ public final class WasmTabledArms {
 		/** The bytes dispatches that grow may still take. */
 		private int credit;
 
-		Plan(TypeSection types, String[] typeKeys, int[] funcType, int functionsBefore, int credit) {
+		/** The slots the module's table holds in front of this pass's. */
+		private final int slotsBefore;
+
+		Plan(TypeSection types, String[] typeKeys, int[] funcType, int functionsBefore, int credit, int slotsBefore) {
+			this.slotsBefore = slotsBefore;
 			this.types = types;
 			this.typeKeys = typeKeys;
 			this.funcType = funcType;
@@ -606,7 +639,10 @@ public final class WasmTabledArms {
 				armFunction[j] = known;
 			}
 			int count = labels.length - 1;
-			int base = this.slots.size();
+			int base = this.slotsBefore + this.slots.size();
+			if (base + count + 1 > MAX_SLOTS) {
+				return null;
+			}
 			boolean argumentsFirst = true;
 			for (int i = site.innermost() + 1; i < site.branch(); i++) {
 				Instr in = code.get(i);
@@ -828,80 +864,8 @@ public final class WasmTabledArms {
 			};
 		}
 
-		// The least and the last count of values on the stack over the instructions
-		// [from, to), counted from `start`; null where an instruction is none this count
-		// knows.
 		private int @Nullable [] stack(List<Instr> code, int from, int to, int start) {
-			int height = start;
-			int least = start;
-			for (int i = from; i < to; i++) {
-				Instr in = code.get(i);
-				int pops;
-				int pushes;
-				if (in.op >= 0x45 && in.op <= 0xC4) {
-					pops = WasmCodeModel.numericPops(in.op);
-					pushes = 1;
-				}
-				else if (in.op >= 0x28 && in.op <= 0x35) {
-					pops = 1; // a load
-					pushes = 1;
-				}
-				else {
-					switch (in.op) {
-						case Instruction.GET_LOCAL, Instruction.GET_GLOBAL, Instruction.I32_CONST,
-								Instruction.I64_CONST, Instruction.F32_CONST, Instruction.F64_CONST,
-								Instruction.REF_NULL, Instruction.REF_FUNC -> {
-							pops = 0;
-							pushes = 1;
-						}
-						case Instruction.SET_LOCAL, Instruction.SET_GLOBAL, Instruction.DROP -> {
-							pops = 1;
-							pushes = 0;
-						}
-						case Instruction.TEE_LOCAL, Instruction.REF_IS_NULL -> {
-							pops = 1;
-							pushes = 1;
-						}
-						case Instruction.REF_EQ -> {
-							pops = 2;
-							pushes = 1;
-						}
-						case Instruction.SELECT -> {
-							pops = 3;
-							pushes = 1;
-						}
-						case Instruction.CALL -> {
-							FuncType callee = this.types.func(this.funcType[(int) in.a]);
-							pops = callee.params().size();
-							pushes = callee.results().size();
-						}
-						case Instruction.GC_PREFIX -> {
-							if (in.sub == 0x00 && this.types.types().get((int) in.a) instanceof StructType made) {
-								pops = made.fields().size(); // struct.new
-							}
-							else if (in.sub == 0x02 || in.sub == 0x03 || in.sub == 0x04 || in.sub == 0x0F
-									|| (in.sub >= 0x14 && in.sub <= 0x17) || in.sub == 0x1C || in.sub == 0x1D
-									|| in.sub == 0x1E) {
-								// a field read, a length, a test, a cast, a fixnum boxed
-								// or
-								// read: one value for one
-								pops = 1;
-							}
-							else {
-								return null;
-							}
-							pushes = 1;
-						}
-						default -> {
-							return null;
-						}
-					}
-				}
-				height -= pops;
-				least = Math.min(least, height);
-				height += pushes;
-			}
-			return new int[] { least, height };
+			return WasmTabledArms.stack(code, from, to, start, this.types, this.funcType);
 		}
 
 		private static boolean straight(Instr in) {
@@ -941,6 +905,82 @@ public final class WasmTabledArms {
 			return bytes;
 		}
 
+	}
+
+	// The least and the last count of values on the stack over the instructions
+	// [from, to), counted from `start`; null where an instruction is none this count
+	// knows.
+	static int @Nullable [] stack(List<Instr> code, int from, int to, int start, TypeSection types, int[] funcType) {
+		int height = start;
+		int least = start;
+		for (int i = from; i < to; i++) {
+			Instr in = code.get(i);
+			int pops;
+			int pushes;
+			if (in.op >= 0x45 && in.op <= 0xC4) {
+				pops = WasmCodeModel.numericPops(in.op);
+				pushes = 1;
+			}
+			else if (in.op >= 0x28 && in.op <= 0x35) {
+				pops = 1; // a load
+				pushes = 1;
+			}
+			else {
+				switch (in.op) {
+					case Instruction.GET_LOCAL, Instruction.GET_GLOBAL, Instruction.I32_CONST, Instruction.I64_CONST,
+							Instruction.F32_CONST, Instruction.F64_CONST, Instruction.REF_NULL,
+							Instruction.REF_FUNC -> {
+						pops = 0;
+						pushes = 1;
+					}
+					case Instruction.SET_LOCAL, Instruction.SET_GLOBAL, Instruction.DROP -> {
+						pops = 1;
+						pushes = 0;
+					}
+					case Instruction.TEE_LOCAL, Instruction.REF_IS_NULL -> {
+						pops = 1;
+						pushes = 1;
+					}
+					case Instruction.REF_EQ -> {
+						pops = 2;
+						pushes = 1;
+					}
+					case Instruction.SELECT -> {
+						pops = 3;
+						pushes = 1;
+					}
+					case Instruction.CALL -> {
+						FuncType callee = types.func(funcType[(int) in.a]);
+						pops = callee.params().size();
+						pushes = callee.results().size();
+					}
+					case Instruction.GC_PREFIX -> {
+						if (in.sub == 0x00 && types.types().get((int) in.a) instanceof StructType made) {
+							pops = made.fields().size(); // struct.new
+						}
+						else if (in.sub == 0x02 || in.sub == 0x03 || in.sub == 0x04 || in.sub == 0x0F
+								|| (in.sub >= 0x14 && in.sub <= 0x17) || in.sub == 0x1C || in.sub == 0x1D
+								|| in.sub == 0x1E) {
+							// a field read, a length, a test, a cast, a fixnum boxed
+							// or
+							// read: one value for one
+							pops = 1;
+						}
+						else {
+							return null;
+						}
+						pushes = 1;
+					}
+					default -> {
+						return null;
+					}
+				}
+			}
+			height -= pops;
+			least = Math.min(least, height);
+			height += pushes;
+		}
+		return new int[] { least, height };
 	}
 
 	/** An appended function by what it is: its type's identity and its code entry. */
