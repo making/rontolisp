@@ -1345,19 +1345,21 @@ public final class LibraryDefunPruner {
 	 *
 	 * @param exact every prunable definition name, matched against a symbol occurrence
 	 * verbatim
-	 * @param substringScanned the bundled-library names only -- the original carve-out,
-	 * where a string literal CONTAINING the name counts. It is deliberately not extended
-	 * to third-party names: measured over the vendored trees its only hits there are
-	 * docstring coincidences ("...use md5sum-string instead..." would keep
+	 * @param scanned the bundled-library names only -- the original carve-out, where a
+	 * string literal CONTAINING the name counts ({@link #namedIn}) --, in the order of
+	 * the hash set they were gathered in. It is deliberately not extended to third-party
+	 * names: measured over the vendored trees its only hits there are docstring
+	 * coincidences ("...use md5sum-string instead..." would keep
 	 * {@code md5:md5sum-string} and, transitively, sixteen more definitions), and keeping
 	 * it at ~230 names is also what keeps the scan linear
+	 * @param scannedQualified whether each of them is package-qualified
 	 * @param thirdPartyByMember member name -> the third-party definitions with that
 	 * member, for the two spellings that name a symbol without naming its package: an
 	 * uninterned {@code '#:foo} designator and a whole string literal
 	 * ({@code (find-symbol
 	 * "FOO" :pkg)}, which is folded at codegen time, after this pass)
 	 */
-	private record Prunable(Set<String> exact, Set<String> substringScanned,
+	private record Prunable(Set<String> exact, String[] scanned, boolean[] scannedQualified,
 			Map<String, List<String>> thirdPartyByMember) {
 
 		static Prunable of(Set<String> all, Predicate<String> bundled, Set<String> thirdParty) {
@@ -1371,7 +1373,33 @@ public final class LibraryDefunPruner {
 			for (String name : thirdParty) {
 				byMember.computeIfAbsent(LispSymbol.memberName(name), k -> new ArrayList<>()).add(name);
 			}
-			return new Prunable(Set.copyOf(all), scanned, byMember);
+			String[] names = scanned.toArray(new String[0]);
+			boolean[] qualified = new boolean[names.length];
+			for (int i = 0; i < names.length; i++) {
+				qualified[i] = names[i].indexOf(':') >= 0;
+			}
+			return new Prunable(Set.copyOf(all), names, qualified, byMember);
+		}
+
+		/**
+		 * Adds the bundled names an upper-cased string literal spells
+		 * ({@link #namesInText}), in their order. A qualified name holds a colon, and an
+		 * unqualified one counts only behind an opening parenthesis or a quote: a text
+		 * with none of the three -- most of a program's strings -- spells no name, and is
+		 * not searched for each.
+		 */
+		void namedIn(String text, Set<String> out) {
+			boolean qualified = text.indexOf(':') >= 0;
+			boolean code = text.indexOf('(') >= 0 || text.indexOf('\'') >= 0;
+			if (!qualified && !code) {
+				return;
+			}
+			for (int i = 0; i < this.scanned.length; i++) {
+				String name = this.scanned[i];
+				if ((this.scannedQualified[i] ? qualified : code) && text.contains(name) && namesInText(text, name)) {
+					out.add(name);
+				}
+			}
 		}
 	}
 
@@ -1704,11 +1732,7 @@ public final class LibraryDefunPruner {
 					// string like "linalg:ndim" fed to read-from-string names
 					// LINALG:NDIM.
 					String value = str.value().toUpperCase(java.util.Locale.ROOT);
-					for (String name : prunable.substringScanned()) {
-						if (value.contains(name) && namesInText(value, name)) {
-							out.add(name);
-						}
-					}
+					prunable.namedIn(value, out);
 					// A WHOLE string literal naming a definition, qualified or not: the
 					// (find-symbol "NAME" :pkg) / (intern "PKG:NAME") idioms. find-symbol
 					// is

@@ -2730,7 +2730,17 @@ which.** Parallel now:
 - Not parallel: the ~50 post-expand scans between `spreadOverArityFuncalls` and the wrappers
   (layered by `usesLoad`/`usesRead`/`usesEval`, interleaved with the WIT/component bindings),
   the pure rewrites, and `JvmLispCompiler`'s same scans.
-- Test: `ParallelScansTest` (ordinal order, threshold, earliest failure, threads used).
+- **Questions answered as asking one after another answers** (`ParallelScans.anyYes`, `any`;
+  2026-12-22): the first in order that says yes, or fails, decides, and one behind a yes may
+  not be asked. `UserMacroExpander.expand`'s 19 activating walks are one group; a fact any
+  one form shows (`LispPreludeLibrary.Spellings.walkedAny`: the prelude's and the pruner's
+  surface facts) is asked of 32 runs of the forms, the first on the calling thread.
+  **Trap: a fact shown early is the cheap one on one thread**: asked of every run at once,
+  `mentionsPrintControlVariable` took 2.8 CPU s where it had taken 10 ms, and the prelude's
+  splice and the pruner were no shorter (JFR, Boot's component); hence the first run alone
+  first and no run started behind a yes.
+- Test: `ParallelScansTest` (ordinal order, threshold, earliest failure, threads used, the
+  first yes or failure of a group and of a list's runs).
 - **Trap: the corpus test's fork heap.** `WasmTreeShakerCorpusTest` compiles the whole
   ci-spec corpus 6 times in flight at `-Xmx6g`; in the combined suite its surefire fork hit
   `OutOfMemoryError` in `WasmUnusedParams.drop`'s assemble while another test class shared the

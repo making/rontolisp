@@ -80,6 +80,50 @@ class ParallelScansTest {
 			});
 			assertThat(error).isInstanceOf(AssertionError.class).hasMessage("error");
 		}
+		// questions asked together: the first in order that says yes or fails decides,
+		// as asking one after another does
+		ParallelScans.Question no = () -> false;
+		ParallelScans.Question yes = () -> true;
+		ParallelScans.Question fails = () -> {
+			throw new IllegalStateException("asked");
+		};
+		for (int size : new int[] { 1, 100000 }) {
+			assertThat(ParallelScans.anyYes(size, no, no, no)).isFalse();
+			assertThat(ParallelScans.anyYes(size, no, yes, fails, no)).isTrue();
+			assertThat(catchThrowable(() -> ParallelScans.anyYes(size, no, fails, yes)))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage("asked");
+		}
+		// a fact any one form shows, asked of runs of the forms: the first run in order
+		// that says yes or fails decides, as asking the whole list does
+		for (int size : new int[] { 10, 100000 }) {
+			java.util.List<Integer> forms = java.util.stream.IntStream.range(0, size).boxed().toList();
+			assertThat(ParallelScans.any(forms, run -> run.contains(size - 1))).isTrue();
+			assertThat(ParallelScans.any(forms, run -> run.contains(-1))).isFalse();
+			assertThat(ParallelScans.any(forms, run -> {
+				for (int form : run) {
+					if (form == size - 1) {
+						throw new IllegalStateException("late");
+					}
+					if (form == 0) {
+						return true;
+					}
+				}
+				return false;
+			})).isTrue();
+			Throwable failed = catchThrowable(() -> ParallelScans.any(forms, run -> {
+				for (int form : run) {
+					if (form == 0) {
+						throw new IllegalStateException("early");
+					}
+					if (form == size - 1) {
+						return true;
+					}
+				}
+				return false;
+			}));
+			assertThat(failed).isInstanceOf(IllegalStateException.class).hasMessage("early");
+		}
 	}
 
 }
