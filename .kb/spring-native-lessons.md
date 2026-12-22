@@ -116,3 +116,70 @@ compile's time on the served corpus -- the difference is recorded in the topic's
   component's), `FetchSpecE2eTest#javaHttpServer` (`spring`: hello-mvcfn, mvcfn,
   rest-controller, and spring-boot-webmvc through Spring Boot's own
   `SpringApplicationAotProcessor`), `ExamplesE2eTest` (spring-di).
+
+## The build's time (2026-12-22, `examples/java/spring-boot-webmvc`)
+
+`mvn -o package` on Oracle GraalVM 25.0.5.1 (its JIT is Graal, 18 compiler threads; G1, 43
+collector threads; 64 logical CPUs on 32 cores), other builds beside it at load 23 to 29:
+645 s wall, 2,057 CPU s (user + sys), 5.7 GB RSS -- `process-aot` 5.4 s, the component's
+execution 355 s, the Worker's 279 s. The modules: component 5,153,858 / 2,495,843 B (raw /
+gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c0235c`).
+
+- **One compile, by phase** (the CLI's, byte-identical to the plugin's, each in a JVM of its
+  own, the two side by side at load 14 to 18; s of wall / process CPU / the compile
+  thread's CPU, from a scratch build printing the three at each phase's end):
+
+  | phase | component | Worker |
+  | --- | --- | --- |
+  | `Java.read` (the lowering's two passes; parsing is 3 s of it) | 49 / 247 / 48 | 52 / 251 / 51 |
+  | splices, user macros, prelude (`CompileFrontend.expand` up to the pruner) | 24 / 51 / 24 | 22 / 49 / 21 |
+  | `LibraryDefunPruner` | 8 / 22 / 8 | 8 / 21 / 8 |
+  | start-up run | 26 / 65 / 25 | 33 / 81 / 32 |
+  | second run (the clock check) | 22 / 38 / 22 | 31 / 47 / 31 |
+  | `Image.<init>` | 3 / 9 / 3 | 3 / 10 / 3 |
+  | fold (the full walk; the fine walk given up) | 57 / 137 / 6 | 55 / 135 / 5 |
+  | image written (`reach` .. `Unmade`) | 9 / 19 / 9 | 10 / 23 / 10 |
+  | backend up to the module (`expandTopLevelDefinitions`, scans, codegen) | 50 / 185 / 47 | 48 / 174 / 46 |
+  | `shakeCore` | 33 / 173 / 28 | 31 / 162 / 27 |
+  | the compile | 282 / 950 / 222 | 294 / 955 / 235 |
+
+  No phase is the build, and no method a phase (JFR `jdk.CPUTimeSample`, 5 ms: the top
+  self frame of a phase is at most 16% of it -- `CompiledForms.arguments` in the runs;
+  `StartupFold.widened` is 10% of the fold). One backend run only: `all` is not sized.
+- **Three quarters of the CPU is the JVM's, not the compile's thread**: of the component's
+  950 CPU s the compile's thread takes 222, the JIT 473 (JFR `jdk.Compilation`: 8,011 top
+  tier compilations 289 s, 664 OSR ones 164 s, C1 30 s; no method above 9 s; 2,885
+  deoptimizations; code cache 92 of 240 MB at most), the collector 82 (`jdk.GCCPUTime`, 125
+  collections, 2.6 s paused), the fold's two walks and the parallel scans the rest. A second
+  compile in the same JVM still compiles for 417 s of JIT (the first 639 s, under Maven):
+  each program takes branches the other left. Flags, one compile each, five at once (load 40
+  to 66), wall / CPU s: default 433 / 1,306; `-XX:-UseJVMCICompiler` 432 / 1,084;
+  `-XX:+UseParallelGC` 420 / 1,211; `-XX:ReservedCodeCacheSize=1g` 450 / 1,307;
+  `-XX:TieredStopAtLevel=1` 670 / 844. None is the plugin's to set.
+- **Trap: CPU time is not independent of the load here** (two logical CPUs a core): the
+  same compile is 950 CPU s at load 15 and 1,306 at load 50, its compile thread 222 and
+  332. A comparison is two builds started together.
+- **What the two executions compute twice is everything, on two programs**: the lowering
+  reads its boundary (`JavaHostBoundary`: a component, a reactor module), so the forms differ
+  from `Java.read` on, and with them the splices, the start-up's heap, the fold and the
+  module. A parse cache would share 3 s. What they share is the JVM.
+- **Kept**: the two executions at once ([jvm-export.md](jvm-export.md), "The plugin's `wasm`
+  goal"), the second run beside the first ([startup-image.md](startup-image.md), "The run"),
+  and `Unmade.program` asking the names kept code spells for a candidate's few
+  (`Collections.disjoint` walked the many: 5 s a compile). `mvn -o package`, a build of
+  each started together, wall s / CPU s / RSS GB, the modules the same bytes in every build:
+
+  | | one execution after the other | now |
+  | --- | --- | --- |
+  | `spring-boot-webmvc`, the executions at once alone, load 50 to 300 | 868 / 2,387 / 5.6 | 501 / 2,128 / 8.4 |
+  | `spring-boot-webmvc`, with the second run beside, load 27 to 48 | 607 / 1,923 / 4.7 | 313 / 1,723 / 9.6 |
+  | `rest-controller` (both executions sized), load 73 to 100 | 407 / 1,508 / 4.8 | 263 / 1,391 / 8.1 |
+  | `spring-di` (Preview 1 and component, default level), load 87 to 112 | 244 / 620 / 4.1 | 163 / 591 / 5.2 |
+  | `yavi` (four executions), load 32 to 71 | 61 / 250 / 2.1 | 43 / 268 / 2.6 |
+
+  The wall is at 52% of the base and the CPU at 90%. **RSS is the heap G1 grew to under a
+  32 GiB limit, not what the two compiles need**: 7.1 GB under `-Xmx8g`, 15.8 GB in a build
+  started beside nine others (load 110).
+- **Not taken**: a cache of parsed files (3 s a compile); any JVM flag (the build's JVM is
+  its user's); the two compiles sharing a front end (the boundary is read by the lowering).
+  What is left is in the item's todo.
