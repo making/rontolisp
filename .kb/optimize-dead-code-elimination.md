@@ -820,6 +820,11 @@ is the same tree without the rule; every Worker beside them is the same bytes):
 | `spring-boot-webmvc` | 4,973,034 / 2,407,212 | 4,518,870 / 2,149,821 |
 | its start-up left to it | 5,337,109 / 2,397,498 | 4,957,228 / 2,172,687 |
 
+A first request under `wasmtime serve -C cache=n` 51.0.0 on those (load 10-45, launches in
+turn, median of 5-6, LZ4 -> smaller, ms): `spring-boot-webmvc` 104 -> 112 (99-129, 109-128),
+its start-up left to it 1,157 -> 1,197, `rest-controller` 64 -> 60, `hello-mvcfn -Pspring`
+25 -> 30; the compile's CPU is the same.
+
 - **Why codes by block, and no adaptive coder**: three coders were built and measured on the
   Boot Worker's image (3,208,784 B at `e59586aca`; a module holding the image alone, raw /
   `gzip -9 -n`): LZ4 1,357,235 / 1,152,377; one table of codes a module over a 64 KB window
