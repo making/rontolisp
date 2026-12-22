@@ -466,6 +466,16 @@ the program's own files refused where written.** Asked for YAVI
     ids they renumber re-encode the seven `_dispatch_*` selectors 50 to 131 B larger each
     (+498, [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "Sparse
     arity ladders") against 409 B less of other code.
+    **Checked at request level** (2026-12-22, the merged tree, the native binary;
+    `FetchSpecE2eTest#javaHttpServer` with `-Drontolisp.fetch-spec.profiles=spring` and
+    `-Drontolisp.fetch-spec.only=<name>`, a program a run, the JDK the oracle, 0 failures
+    and 0 skipped each): hello-mvcfn-spring 8 (1 request, 8 legs), mvcfn-spring 112 (14, 8),
+    rest-controller 120 (15, 8), rest-controller-webmvc 135 (15, 9 with `jdk-aot`),
+    spring-proxies 18 (2, 9). **`spring-boot-webmvc` not run so**: at load 50 its legs do
+    not fit ten minutes. By hand, its twelve requests sent to the component of the
+    integration head and of this tree under `wasmtime serve`: the same answers, the
+    corpus's. Its other legs, the Worker's among them, are not checked. Sizes do not show
+    what a rule made throw: the served programs do, and a default run skips all six.
   Pinned: java-spec `a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs`
   (a JDK class the subset lacks in a type test, a pattern, a cast and a catch clause; a class
   the library was compiled against, absent where the program runs, thrown as under the JDK:
@@ -8199,7 +8209,14 @@ member) or is refused where the request is sent (`deviations.md`, "The HTTP clie
   publisher (3/5)` / `Too many bytes in request body. Expected: 5, got: 7`, a JDK's behind the
   names of its connection and thread (`SocketTube(1) [main] `, not carried); `onError(t)` an
   `IOException` of `t`'s message holding it from `send` and `t` itself from `sendAsync`
-  (`Refusal`, as a cookie handler's); a redirect that keeps the body subscribes again. A
+  (`Refusal`, as a cookie handler's); a redirect that keeps the body subscribes again.
+  **Framing is the transport's, not the body's** (measured 2026-12-22 against an origin
+  echoing what it was sent; `ofString`, `ofByteArray`, `ofInputStream`, `fromPublisher(p)`,
+  `fromPublisher(p, 3)`): JDK 25 a length, a length, chunked, chunked, a length; the
+  interpreter a length for all five; a component under `wasmtime run` chunked for all five,
+  and for the first three at a0434ae41 too -- so Spring's `RestClient`, which gives its
+  publisher a length, reaches an origin with `Content-Length` on a JDK and chunked from a
+  component. The JVM and `--native` legs are not measured. `.todo/o76`. A
   body of `BodyPublishers` subscribed to by the program (`Body.subscribe`, `Whole`): at the
   first request its octets as one item where it has any, then the end; a request for none
   `IllegalArgumentException: non-positive subscription request: N`; a stream's failure that

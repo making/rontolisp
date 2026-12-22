@@ -1156,8 +1156,11 @@ JDK のイテレータは返した要素そのものを取り除きます。
 ストリームは、受信済みのボディを読みます。`BodyPublishers.ofInputStream` のストリームは、
 リクエストを送る前に終わりまで読まれます。`BodyPublishers.fromPublisher` のパブリッシャーも同じで、
 リクエストを送る前にすべての要素を受け取ります。JDK は要素を 1 つずつ要求しますが、ここでは
-すべてを一度に要求します（`request(Long.MAX_VALUE)`）。長さを指定しないボディは、JDK では
-チャンクで送られ、ここでは長さを付けて送られます。`BodyHandler` は `BodySubscribers` の
+すべてを一度に要求します（`request(Long.MAX_VALUE)`）。ボディをどう区切って送るかは、作り方では
+なくトランスポートで決まります。`wasmtime` 上のコンポーネントはどのボディもチャンクで送り、
+インタプリタはどのボディにも長さを付けて送ります。JDK は、文字列、配列、長さを指定した
+パブリッシャーには長さを付け、ストリームと長さを指定しないパブリッシャーはチャンクで送ります。
+`BodyHandler` は `BodySubscribers` の
 サブスクライバーから 1 つを選ぶ関数として書き、リクエストのボディは `BodyPublishers` で作ります。
 プログラムが独自に実装した `BodySubscriber` と `BodyPublisher` は、使われた時点で
 `UnsupportedOperationException` になります。`BodyHandlers.ofString()` は、応答の `Content-Type`

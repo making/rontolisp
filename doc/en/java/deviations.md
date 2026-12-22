@@ -1153,8 +1153,11 @@ other method a builder took (`TRACE`, `get`) and `expectContinue(true)` are an
 the whole reply is in: the stream `BodyHandlers.ofInputStream()` answers reads a body
 already there. `BodyPublishers.ofInputStream` is read to its end before the request is
 sent, and so is the publisher of `BodyPublishers.fromPublisher`: it is asked for all its
-items at once (`request(Long.MAX_VALUE)`) where a JDK asks for one at a time, and a body of
-no length given is sent with its length where a JDK sends it in chunks. A `BodyHandler` is
+items at once (`request(Long.MAX_VALUE)`) where a JDK asks for one at a time. How a body is
+framed is the transport's, whatever made it: a component under `wasmtime` sends every body
+in chunks and the interpreter every body with its length, where a JDK sends a length for a
+string, an array and a publisher given one, and chunks for a stream and a publisher given
+none. A `BodyHandler` is
 a function choosing among the subscribers of `BodySubscribers`, and a body is published by
 `BodyPublishers`; a `BodySubscriber` or a `BodyPublisher` of a program's own class is an
 `UnsupportedOperationException` where it is used. `BodyHandlers.ofString()`
