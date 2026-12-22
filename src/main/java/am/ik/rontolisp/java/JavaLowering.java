@@ -732,8 +732,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * @param passes the passes
 	 * @param orderDecisions how many times the order of the static initializations was
 	 * decided
+	 * @param walks how many bodies the sweeps over what the program reaches went over,
+	 * and how many calls' bodies were found ({@link #lowerReached}, {@link #bodies})
 	 */
-	record Lowered(List<LispVal> forms, int passes, int orderDecisions) {
+	record Lowered(List<LispVal> forms, int passes, int orderDecisions, long walks) {
 	}
 
 	/**
@@ -952,6 +954,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaParser.Trees trees = new JavaParser.Trees();
 		int totalPasses = 0;
 		int totalDecisions = 0;
+		long totalWalks = 0;
 		while (true) {
 			JavaClasses classes = new JavaClasses(JavaIntrinsics.LIBRARY, files, file, root, JavaTypes::new);
 			if (first && session == null) {
@@ -1016,6 +1019,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					throw JavaClasses.error(lowering.unit.source(), 0, Objects.requireNonNull(ex.getMessage()));
 				}
 				totalDecisions += lowering.orderDecisions;
+				totalWalks += lowering.walks;
 				if (classes.rebased()) {
 					// the program has many annotation classes: lowered again, each
 					// extending Annotations.Base (one body, no dispatcher over them)
@@ -1073,7 +1077,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						session.everyRegion = classes.everyRegion;
 					}
 					lowering.reportWarnings(program, warnings);
-					return new Lowered(forms, totalPasses + passes, totalDecisions);
+					return new Lowered(forms, totalPasses + passes, totalDecisions, totalWalks);
 				}
 			}
 			if (rebuild) {
@@ -1845,14 +1849,60 @@ final class JavaLowering implements JavaEmitter.Context {
 			return;
 		}
 		for (Object body : bodies) {
+			// a sweep passes by no body given back: the next one starts at the first
 			if (body instanceof Method method) {
-				this.loweredMethods.remove(method);
+				if (this.loweredMethods.remove(method)) {
+					this.sweptMethods = Math.min(this.sweptMethods, this.sweptPlaces.getOrDefault(method, 0));
+				}
 			}
-			else {
-				this.loweredInits.remove((JavaClass) body);
+			else if (this.loweredInits.remove((JavaClass) body)) {
+				this.sweptInits = Math.min(this.sweptInits, this.sweptPlaces.getOrDefault(body, 0));
 			}
 		}
 	}
+
+	/**
+	 * Goes over every body at each sweep and finds a call's bodies again at each version
+	 * of the table, as a pass whose table changes did before it kept them
+	 * ({@link #sweptMethods}, {@link #bodiesFound}): a test's switch
+	 * ({@code -Drontolisp.java.walks-always}), the same forms in as many passes.
+	 */
+	private static final String WALKS_ALWAYS = "rontolisp.java.walks-always";
+
+	private final boolean walksAlways = Boolean.getBoolean(WALKS_ALWAYS);
+
+	/**
+	 * How many bodies this pass's sweeps went over, and how many calls' bodies it found
+	 * ({@link Lowered#walks}).
+	 */
+	private long walks;
+
+	/**
+	 * How many of the table's reached methods, and of its used classes, from the first, a
+	 * sweep of {@link #lowerReached} has nothing to do for, while the table's withdrawals
+	 * stay at {@link #sweptAt}: each was lowered by a sweep and not given back since
+	 * ({@link #lowerAgain}), or is one no sweep lowers -- a local class's, an abstract
+	 * method, one of a class a JVM refuses to link, none of which it ceases to be. A pass
+	 * that registers classes sweeps hundreds of times (235 in the Spring Boot example's
+	 * first, over 4.9 million methods and 0.9 million classes), each sweep lowering what
+	 * the one before reached: the ones behind are passed by.
+	 */
+	private int sweptMethods;
+
+	private int sweptInits;
+
+	/**
+	 * The place among the reached methods, or among the used classes, of each body a
+	 * sweep went over, while the table's withdrawals stay at {@link #sweptAt}.
+	 */
+	private final Map<Object, Integer> sweptPlaces = new IdentityHashMap<>();
+
+	/**
+	 * The table's withdrawals ({@link JavaClasses#withdrawals}) the counts and the places
+	 * were taken under: a class taken out takes its methods out of the reached ones and
+	 * itself out of the used ones, and those behind move up.
+	 */
+	private int sweptAt = -1;
 
 	/**
 	 * The body of the library's source {@link #lowerReached} is lowering: a method, or a
@@ -2030,6 +2080,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		int hierarchy = this.classes.hierarchy();
 		if (under == null || hierarchy < 0 || hierarchy != this.madeUnderHierarchy || all.size() < this.madeUnderTable
 				|| this.classes.made.size() < this.madeUnderMade) {
+			this.madeUnderWalks++;
 			this.madeUnder = madeUnderFound();
 			this.tableOrder.clear();
 			for (JavaClass declaration : all) {
@@ -2075,6 +2126,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	private int madeUnderTable = -1;
 
 	private int madeUnderMade = -1;
+
+	/**
+	 * How many times {@link #madeUnder} was made by a walk of the whole table: between
+	 * two walks its lists only grow.
+	 */
+	private int madeUnderWalks;
 
 	private int madeUnderHierarchy = -1;
 
@@ -2525,7 +2582,29 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean more = true;
 		while (more) {
 			more = false;
-			for (Method method : List.copyOf(this.classes.reached)) {
+			if (this.classes.withdrawals() != this.sweptAt) {
+				this.sweptMethods = 0;
+				this.sweptInits = 0;
+				this.sweptPlaces.clear();
+				this.sweptAt = this.classes.withdrawals();
+			}
+			List<Method> reached = List.copyOf(this.classes.reached);
+			// a body marked for the class objects found since (reflecting) has its calls
+			// run where the sweep meets it, among the bodies behind too
+			int first = this.reflecting.isEmpty() && !this.walksAlways ? Math.min(this.sweptMethods, reached.size())
+					: 0;
+			if (first > 0 && this.classes.rebased()) {
+				// as the first of the methods passed by would have found
+				return;
+			}
+			int swept = this.sweptMethods;
+			this.sweptMethods = reached.size();
+			this.walks += reached.size() - first;
+			for (int place = first; place < reached.size(); place++) {
+				Method method = reached.get(place);
+				if (place >= swept) {
+					this.sweptPlaces.put(method, place);
+				}
 				if (this.classes.rebased()) {
 					return;
 				}
@@ -2567,7 +2646,18 @@ final class JavaLowering implements JavaEmitter.Context {
 					this.reaching = null;
 				}
 			}
-			for (JavaClass declaration : List.copyOf(this.classes.used)) {
+			List<JavaClass> used = List.copyOf(this.classes.used);
+			boolean moved = this.classes.withdrawals() != this.sweptAt;
+			first = this.reflecting.isEmpty() && !moved && !this.walksAlways ? Math.min(this.sweptInits, used.size())
+					: 0;
+			swept = moved ? used.size() : this.sweptInits;
+			this.sweptInits = used.size();
+			this.walks += used.size() - first;
+			for (int place = first; place < used.size(); place++) {
+				JavaClass declaration = used.get(place);
+				if (place >= swept) {
+					this.sweptPlaces.put(declaration, place);
+				}
 				if (declaration.isLocal || !this.classes.links(declaration)) {
 					continue;
 				}
@@ -5023,10 +5113,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	private boolean searchesClasses() {
 		if (this.searchesVersion != this.classes.version()) {
 			this.searchesVersion = this.classes.version();
+			// the count that answers ends the walk: the table of a program that searches
+			// is walked whole at no version of it
 			int made = 0;
 			for (JavaClass candidate : this.classes.all()) {
-				if (isMade(candidate)) {
-					made++;
+				if (isMade(candidate) && ++made >= STRUCTURE_SEARCH) {
+					break;
 				}
 			}
 			this.searches = made >= STRUCTURE_SEARCH;
@@ -24353,27 +24445,52 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * The bodies found so far, by receiver and method, while the table stays at
-	 * {@link #bodiesVersion}: every change that could change them -- a class added, made,
-	 * given a method -- changes the table's version.
+	 * The bodies a call found, and how many classes were made under its receiver then.
+	 *
+	 * @param bodies the bodies
+	 * @param under the length of the receiver's list of {@link #madeUnder}
 	 */
-	private final Map<JavaClass, Map<Method, List<Body>>> bodiesFound = new HashMap<>();
+	private record Found(List<Body> bodies, int under) {
+	}
 
-	private int bodiesVersion = -1;
+	/**
+	 * The bodies found so far, by receiver and method, while {@link #bodiesAt} holds and
+	 * as many classes are made under the receiver as when they were found. A call's
+	 * bodies are those of the classes made under its receiver ({@link #madeUnder}), read
+	 * off each class's methods and the classes above it, which a class has from where it
+	 * is declared: the lists only grow until the table is walked again
+	 * ({@link #madeUnderWalks}: a class's supertypes changed, a class taken out), so a
+	 * list as long as it was is the list it was. A pass that registers classes moves the
+	 * table's version at nearly every call site, and found the bodies of 146,579 calls
+	 * where the kept pass finds 20,564 (the Spring Boot example's first). Where a class
+	 * nobody has is above one, the table is asked class by class and the bodies stand for
+	 * one version of it.
+	 */
+	private final Map<JavaClass, Map<Method, Found>> bodiesFound = new HashMap<>();
+
+	/**
+	 * The walks of the table {@link #madeUnder} was made by when the bodies were found;
+	 * below zero the table's version, where it has no answer.
+	 */
+	private long bodiesAt = Long.MIN_VALUE;
 
 	/** The bodies a call of a method on a receiver of a static type can run. */
 	private List<Body> bodies(JavaClass receiver, Method method) {
-		if (this.bodiesVersion != this.classes.version()) {
+		Map<JavaClass, List<JavaClass>> under = madeUnder();
+		long at = under == null || this.walksAlways ? -1L - this.classes.version() : this.madeUnderWalks;
+		if (this.bodiesAt != at) {
 			this.bodiesFound.clear();
-			this.bodiesVersion = this.classes.version();
+			this.bodiesAt = at;
 		}
-		Map<Method, List<Body>> known = this.bodiesFound.computeIfAbsent(receiver, type -> new HashMap<>());
-		List<Body> found = known.get(method);
-		if (found == null) {
-			found = bodiesFound(receiver, method);
+		int made = under == null ? -1 : under.getOrDefault(receiver, List.of()).size();
+		Map<Method, Found> known = this.bodiesFound.computeIfAbsent(receiver, type -> new HashMap<>());
+		Found found = known.get(method);
+		if (found == null || found.under() != made) {
+			this.walks++;
+			found = new Found(bodiesFound(receiver, method), made);
 			known.put(method, found);
 		}
-		return found;
+		return found.bodies();
 	}
 
 	private List<Body> bodiesFound(JavaClass receiver, Method method) {

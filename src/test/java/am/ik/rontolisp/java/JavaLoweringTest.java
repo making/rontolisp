@@ -3293,6 +3293,15 @@ class JavaLoweringTest {
 		assertThat(lowered.passes()).isEqualTo(2);
 		assertThat(lowered.forms()).map(LispVal::print)
 			.anyMatch(form -> form.startsWith("(DEFUN |lib.Extra.D.next()|"));
+		// a pass that registers classes passes by the bodies its sweeps lowered and
+		// keeps a call's bodies while no class is made under its receiver: the same
+		// forms in as many passes as going over every body and call again
+		JavaLowering.Lowered again = with("rontolisp.java.walks-always", () -> JavaLowering
+			.lowered(JavaParser.parse(chained, "app/Main.java", "Main"), chained, "app/Main.java", files));
+		assertThat(lowered.walks()).isLessThan(again.walks());
+		assertThat(again.passes()).isEqualTo(2);
+		assertThat(lowered.forms().stream().map(LispVal::print).toList())
+			.isEqualTo(again.forms().stream().map(LispVal::print).toList());
 		// a statement of a body that is reached naming what the subset lacks throws
 		// where it runs, as a JVM links code where it first runs; the compilation says
 		// where, what, and how the program comes there. By default a statement of a

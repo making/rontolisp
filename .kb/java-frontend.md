@@ -5217,9 +5217,39 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   one registered, taken out, found held) and `madeUnder` reads the classes registered and
   made since from the table's end (`registeredSince`, `madeSince`): the first pass 33.6 s
   by the same samples (its thread's CPU 44.5 -> 33.5 s; `bodies` 2.8 s, which asks
-  `madeUnder`), the same bytes. Not taken: `bodies` by the changes under its receiver
-  alone (it reads `madeUnder`, each candidate's methods and `isAbstract`, the superclasses
-  of an interface's default).
+  `madeUnder`), the same bytes.
+- **A call's bodies stand while as many classes are made under its receiver, and a sweep
+  passes by the bodies behind it** (2026-12-23). `bodies` keeps what it found by receiver
+  and method with the length of the receiver's list of `madeUnder` (`Found`), emptied where
+  `madeUnder` walks the table again (`madeUnderWalks`: a class's supertypes changed, one
+  taken out). Between two walks the lists only grow, and what a body is read off -- a
+  class's methods, `isAbstract`, the classes above it -- is its declaration's: the members
+  an intrinsic class is given later (`JavaIntrinsics.meets`) are no body of a made class
+  (`isMade` leaves intrinsics out, `implementation` reads the methods of the classes above
+  and an interface's defaults). `lowerReached` starts a sweep past the reached methods and
+  used classes the sweeps before went over (`sweptMethods`, `sweptInits`): each was lowered,
+  or is one no sweep lowers (a local class's, an abstract method, one of a class a JVM
+  refuses to link, none of which it ceases to be). A body given back (`lowerAgain`) starts
+  the next sweep at its place (`sweptPlaces`), a class taken out (`JavaClasses.withdrawals`:
+  the places move) at the first, and a sweep with bodies marked for the class objects found
+  since (`reflecting`) goes over all. `searchesClasses` ends its walk at the count that
+  answers. `-Drontolisp.java.walks-always` goes over every body and finds every call's
+  bodies again: the same forms in as many passes, `Lowered.walks` the count
+  (`JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`).
+  - Counts of the Spring Boot example's first pass (the Worker): bodies found 146,579 ->
+    51,691 (the kept pass finds 20,564), `implementation` asked 1,065,019 -> 329,514 times,
+    235 sweeps over 4,949,474 methods and 889,348 classes -> 719,367 and 132,126, the table
+    walked whole for `searchesClasses` 1,462 times -> not once past its 64th made class.
+    The pass's thread CPU by the native binary, the two started together in three
+    rounds: 29.5 -> 26.6 s (load 24 falling to 17), 49.0 -> 44.2 s (95 to 56), 33.9 ->
+    30.0 s (55 to 32). The same forms (a digest of the forms `Java.read` answers): the
+    Worker and the component, and the 43 lowerings that the legs of the 23 Java examples
+    and nine closed outputs of theirs differ by; the same bytes by the binary before and
+    after: the Worker's module in the three rounds, and the 73 outputs of those legs (JVM
+    classes, modules, components).
+  - **Trap: a JVM does not show a first pass's seconds**: 28.7 and 29.4 s of thread CPU
+    before and after in a JVM, whose first pass is code not compiled yet; the binary's
+    samples and its thread's CPU are the measure.
 - **Measured** (the Spring Boot example's Worker, compiled by the CLI as the pom's `worker`
   execution, byte-identical to the plugin's; 64 cores, load 5-10; JFR's method tracing,
   `-XX:StartFlightRecording:method-trace=am.ik.rontolisp.java.JavaLowering::program;...`):
