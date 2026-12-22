@@ -209,9 +209,11 @@ spans a file).
   7.5 B an element --; `%jdk-methods` 64,480 is `call` 13,530, `br_table` 10,786 in ten
   tables, `local.get` 10,130, `return_call` 6,790, `block` 4,998 -- ladders whose arms
   unbox and call. The first is one ladder over a class's number and a function a class (or
-  a few) making its members one after another, some 28 B a member (the class's number, the
-  name's literal, the type's number, three globals of flags, a use number, two calls); what
-  the rows are as lines of a text, as the JDK's classes' are, is not measured.
+  a few) making its members one after another: 2,168 rows (`Method.plain` 879,
+  `Method.found` 541, `Field.found` 622, `Constructor.found` 126), 40 B each with what
+  holds them (a row: the class's number, the name's literal, the type's number, three
+  globals of flags, a use number, two calls); what the rows are as lines of a text, as the
+  JDK's classes' are, is not measured.
 - **The dispatchers' selectors** (with the ladders' pass, 154,238 B of dispatch): 56,966 B
   of `br_table`s, 33,132 of their 52,578 labels a wrong-count report; with the reports the
   default 29,563 B less, 0.69%

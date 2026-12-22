@@ -37,15 +37,18 @@ Worker, gzip recorded beside them.
    ladders' pass, 9.9% of the module; by family in the census). The largest, by instruction
    on `9ddbba9b1`: `%class-members%placed%rest` 86,096 B in 240 functions (`global.get`
    26,289 B, 11,330 of them; `call` 23,321; `i32.const` 21,766) -- one ladder over a class's
-   number and a function a class (or a few) that makes its members one after another, a
-   member some 28 B: the class's number boxed, the name's literal (a global), the type's
-   number, three globals of flags, a use number (the next one each time) and two calls --
+   number and a function a class (or a few) that makes its members one after another:
+   2,168 rows (`Method.plain` 879, `Method.found` 541, `Field.found` 622,
+   `Constructor.found` 126), 40 B each with what holds them, a row the class's number
+   boxed, the name's literal (a global), the type's number, three globals of flags, a use
+   number (the next one each time) and two calls --
    and `%jdk-methods` 64,480 in 13, ladders whose arms unbox and call. The JDK's classes'
    members are lines of one text an arm reads for all of them
    (`JavaLowering.jdkMembersText`, `.kb/java-frontend.md`): what the program's classes'
-   rows are as such lines is the measurement to make (a row of the same fields is some 10 B
-   of text against 28 of code), then the methods' arms 36,410 in 231 functions, the
-   constructors' makers 33,087 in 11 and the fields' arms 24,147, which are rows too.
+   rows are as such lines is the measurement to make (an estimate, not a measurement: a
+   row's fields are some 20 characters, 10 B of the stream, and its name's literal a global
+   of its own today), then the methods' arms 36,410 in 231 functions, the constructors'
+   makers 33,087 in 11 and the fields' arms 24,147, which are rows too.
 2. **The dispatchers' selectors**, measured under 1% (2026-12-22, `tools/selectors.py` of
    the artefacts over the Boot Worker with the ladders' pass: the funcall dispatch 154,238 B,
    its `br_table`s 56,966): of 52,578 labels 33,132 name a wrong-count report -- each
