@@ -365,7 +365,11 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     binary; wall s / CPU s / RSS GB, a process's for the binary; load 140 to 179), the same
     bytes in both: `rest-controller` 406 / 1,377 / 10.3 -> 329 / 475 / 5.3; `spring-di`
     226 / 593 / 4.8 -> 145 / 162 / 2.1; `yavi` 105 / 276 / 2.8 -> 64 / 76 / 1.5. The
-    Spring Boot example: [spring-native-lessons.md](spring-native-lessons.md).
+    Spring Boot example: [spring-native-lessons.md](spring-native-lessons.md). A program
+    that fetches, whose module carries the compiler's version and commit
+    (`examples/java/spring-boot-rest-client`, its Worker with `hostFetch`; load 54 to 93):
+    416 / 1,984 / 11.4 -> 411 / 1,068 / 4.2, the same bytes (component 5,187,018 /
+    2,511,274, Worker 4,623,088 / 2,247,236).
   - Pinned by `CompilerBinaryTest` (a local server: kept once, the conditional request, a
     file not read, a release that moves, another platform) and
     `MavenBuildE2eTest#aJavaProgramBuildsToWasmThatPrintsWhatTheJdkPrints` (the plugin's
