@@ -3687,7 +3687,8 @@ and the annotations of members" above.
   component -882; `spring-proxies` Worker -862 / +498; **at the default level
   `spring-proxies` +745 and `spring-boot-runtime-hints` +1,134** (the reader's 340 B and
   more, not traced); guestbook, logging, mustache, reflection, spring-di and yavi (14
-  modules) the same bytes. The lowering does not know the level, so speed pays for size.
+  modules) the same bytes. The lowering did not know the level then, so speed paid for
+  size (see "The level picks the smaller form" below).
   **What the default level pays** (2026-12-22, `mvcfn -Pspring`'s component, the same tree
   with the arms -> the text read by a reader of 121 B): code -48 B in the same 19,555
   functions, the module +337 -- the names. An arm's name is a literal the class's name
@@ -3701,8 +3702,7 @@ and the annotations of members" above.
   to +60), the count read by `%java-text-digits` (114 / 73 B; -147 to -229 / -15 to +22).
   None leaves every size-level module no larger: the last adds 5 to 22 B to eight of nine
   (its reader 73 B against 67), the other two move the packed data hundreds of bytes
-  either way. Left to the level: the arms at the default level, or a backend compiling a
-  cold function as at size (CLHS `(optimize (speed 0))`).
+  either way. Left to the level -- taken 2026-12-23, the next bullet.
   **Measured, not kept: a refusal's words joined where its error is made** (2026-12-22): a
   private static `unsupported(String)` on `NoClassDefFoundError`, `NoSuchMethodError` and
   `NoSuchFieldError` appending " is not supported by the experimental Java subset yet", the
@@ -3712,6 +3712,36 @@ and the annotations of members" above.
   Boot Worker 59 functions more (every refusal's error made at one place: the likely cause,
   not traced). `%class-initialize`'s arms are calls of
   each class's initialization: no text holds them.
+- **The level picks the smaller form, and a speed-0 function is compiled cold** (2026-12-23).
+  `compiler.DeclaredOptimize` reads a defun body head's leading `(declare (optimize
+  (speed 0)))` (docstring skipped, last `(speed n)` wins, exact integer 0 only); the
+  wasm-GC compiler sets `Ctx.declinesSpeedTrades` from it at the speed levels (off and
+  default), declining the two trades `speedTradesEnabled` gates -- integer
+  expression-tree fusion and unboxed dual-representation locals, as a leaf's cold copy
+  does -- and leaves the size levels untouched (byte-identical). `%java-text-named`
+  declares it: default-level components mvcfn -Pspring -208 raw / -35 gzip,
+  spring-proxies -207 / -53, spring-boot-runtime-hints -207 / +129; size levels the same
+  bytes. `Options.prefersSize` (from the wasm compilers' `prefersSizeOverSpeed`, never
+  on the JVM) adds `Features.PREFERS_SIZE` beside `ONE_THREAD` through
+  `CompileFrontend` to `JavaHostBoundary.prefersSizeOverSpeed`, which `classNamedText`
+  reads: the text is emitted only where the level prefers size, the default level
+  keeping the arms (the JVM never reaches `lazyObjects`, so its output is unchanged).
+  Same tree fe67590ec, base -> final, raw / gzip -9: mvcfn -Pspring component
+  9,865,315 / 2,151,363 -> 9,864,761 / 2,151,050 (-554 / -313); spring-proxies
+  component 13,750,768 / 2,881,691 -> 13,750,080 / 2,881,516 (-688 / -175);
+  spring-boot-runtime-hints component 25,959,271 / 5,178,278 -> 25,958,146 / 5,179,821
+  (-1,125 / +1,543: arms grow code +9,851 and globals +1,390 where data falls -12,367,
+  and the code is less gzip-compressible than the text; Workers, which are the
+  gzip-limited output, are closed and unchanged). Every listed Worker (hello-servlet,
+  hello-mvcfn-spring, mvcfn-spring, rest-controller, `rest-controller -Pwebmvc`,
+  spring-boot-rest-client, spring-boot-webmvc, spring-proxies) and closed component,
+  and the default hello-servlet and mvcfn components, are the base's bytes. Probes:
+  a 70-class computed `Class.forName` program default 57,210 / 20,817 -> 52,964 /
+  19,175, size 42,048 / 19,100 the same bytes as base, all four backends print the same
+  answer; cl-colors2's real sources (the one corpus defun head with speed 0 whose cost
+  moves) wasm P1 1,377,758 -> 1,376,157, component 1,380,921 -> 1,379,320, the same
+  answer on four backends; iterate and ironclad's speed-0 defuns compile to the same
+  bytes there (no trade site reached).
 - **`getDeclaredConstructor()`** (`%class-constructor`): **`newInstance` is a native told the
   class calling** (the unit's package and top-level class as constants), a caller-sensitive
   check with no stack, as a JDK answers (corpus). **Static initialization**: these functions are

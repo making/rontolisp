@@ -302,6 +302,8 @@ final class CompileFrontend {
 	 * @param pageHosted whether the module is run by the browser page that compiled it
 	 * (the playground's {@code BrowserModule}), which answers two kinds of the runner's
 	 * imports, a fetch's and the local time zone's, and no other
+	 * @param prefersSize whether a wasm-GC module's level prefers size over speed
+	 * ({@code --optimize=size}, {@code --optimize=closed}); never set for a JVM output
 	 * @param startupImage how much of its host a Java program's start-up may take where
 	 * the program is compiled ({@link StartupImage}, {@link StartupImage.Level}):
 	 * {@code null} for the compile's rule, {@code -Drontolisp.startup-image}
@@ -320,7 +322,7 @@ final class CompileFrontend {
 	record Options(@Nullable String baseDir, boolean wasm, boolean servlet, boolean dynamic, boolean component,
 			boolean noWasi, boolean noGc, boolean hostFetch, boolean hostSockets, boolean hostTimer,
 			boolean wasiLogging, HostBoundary hostBoundary, boolean reentrant, boolean noPrune,
-			@Nullable String nativePlatform, boolean pageHosted, boolean oneThread,
+			@Nullable String nativePlatform, boolean pageHosted, boolean oneThread, boolean prefersSize,
 			StartupImage.@Nullable Level startupImage, @Nullable String sourceDateEpoch, long startupStackBytes,
 			SourceLoader loader) {
 
@@ -393,6 +395,8 @@ final class CompileFrontend {
 			private boolean pageHosted;
 
 			private boolean oneThread;
+
+			private boolean prefersSize;
 
 			private StartupImage.@Nullable Level startupImage;
 
@@ -510,6 +514,18 @@ final class CompileFrontend {
 			}
 
 			/**
+			 * Sets whether the wasm-GC module's level prefers size over speed
+			 * ({@code --optimize=size}, {@code --optimize=closed}), honoured only on a
+			 * wasm-GC output, and never set for a JVM output.
+			 * @param prefersSize whether the level prefers size over speed
+			 * @return this builder
+			 */
+			Builder prefersSize(boolean prefersSize) {
+				this.prefersSize = prefersSize;
+				return this;
+			}
+
+			/**
 			 * Sets how much of its host a Java program's start-up may take where the
 			 * program is compiled ({@link StartupImage}: a {@code --no-wasi} module at
 			 * {@code --optimize=closed}, or a component).
@@ -561,8 +577,8 @@ final class CompileFrontend {
 				return new Options(this.baseDir, this.wasm, this.servlet, this.dynamic, this.component, this.noWasi,
 						this.noGc, this.hostFetch, this.hostSockets, this.hostTimer, this.wasiLogging,
 						this.hostBoundary != null ? this.hostBoundary : HostBoundary.ENVELOPE, this.reentrant,
-						this.noPrune, this.nativePlatform, this.pageHosted, this.oneThread, this.startupImage,
-						this.sourceDateEpoch, this.startupStackBytes,
+						this.noPrune, this.nativePlatform, this.pageHosted, this.oneThread, this.prefersSize,
+						this.startupImage, this.sourceDateEpoch, this.startupStackBytes,
 						this.loader != null ? this.loader : SourceLoader.fileSystem());
 			}
 
@@ -748,6 +764,13 @@ final class CompileFrontend {
 		// thread running waits, and nothing is lowered to be suspended.
 		if (oneThread) {
 			features = features.with(List.of(Features.ONE_THREAD));
+		}
+		// And #+rontolisp-prefers-size names a wasm-GC module built at a size level: a
+		// Java program's search of its computed class names is one text there, where the
+		// default level emits arms. Never on the JVM, whose size level emits the
+		// default's bytes from the lowering.
+		if (options.prefersSize() && wasm && !noGc) {
+			features = features.with(List.of(Features.PREFERS_SIZE));
 		}
 		// And LAST, whatever the user declared with --feature: names a portable library's
 		// #+ chain expects from the HOST implementation and no rontolisp target could

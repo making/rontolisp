@@ -1444,6 +1444,7 @@ public final class RontoLispCli {
 					// accepts an objc: program (.kb/objc.md, "--native").
 					.nativePlatform(nativeTarget != null ? nativeTarget.platform() : null)
 					.oneThread(optimize.assumesOneThread())
+					.prefersSize(wasmOutput && optimize.prefersSizeOverSpeed())
 					.startupStackBytes(this.stackBytes)
 					.build())
 				.build());

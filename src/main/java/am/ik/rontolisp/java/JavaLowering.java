@@ -14724,7 +14724,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		// object not yet made
 		forms.add(list(cl("defun"), CLASS_IS, list(RECEIVER, PLACE),
 				call("if", RECEIVER, call("eq", RECEIVER, call("svref", CLASS_OBJECTS, PLACE)), NIL)));
-		classNamedText(forms, places);
+		classNamedText(forms, places, this.classes.wit.boundary.prefersSizeOverSpeed());
 		this.lazyObjects = places;
 	}
 
@@ -14744,9 +14744,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * the count of digits a place is written with, then each name after a space and
 	 * followed by "!" and its place ({@link #numbersText}'s digits): no binary name holds
 	 * a space or a "!", no digit is either, so a name without a space matches one whole
-	 * name of the text or none.
+	 * name of the text or none. Emitted only where the level prefers size over speed: the
+	 * text holds each name again, so at the default level the arms are the smaller
+	 * ({@code .kb/java-frontend.md}, "A class by a computed name").
 	 */
-	static void classNamedText(List<LispVal> forms, Map<String, Long> places) {
+	static void classNamedText(List<LispVal> forms, Map<String, Long> places, boolean prefersSizeOverSpeed) {
+		if (!prefersSizeOverSpeed) {
+			return;
+		}
 		for (int index = 0; index < forms.size(); index++) {
 			List<LispVal> defun = forms.get(index) instanceof LispCons cons && cons.isProperList() ? cons.toList()
 					: List.of();

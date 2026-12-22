@@ -539,6 +539,7 @@ public final class WasmSourceCompiler {
 			// objc: program (.kb/objc.md, "--native").
 			.nativePlatform(this.nativeTarget != null ? this.nativeTarget.platform() : null)
 			.oneThread(this.optimize.assumesOneThread())
+			.prefersSize(this.optimize.prefersSizeOverSpeed())
 			.startupImage(this.startupImage)
 			.sourceDateEpoch(this.sourceDateEpoch)
 			.startupStackBytes(this.stackBytes);

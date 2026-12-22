@@ -203,7 +203,9 @@ class JavaLoweringTest {
 			.extracting(List::size)
 			.containsExactly(256, 256, 88);
 		// Class.forName's arms of eight classes or more are one text of each name and the
-		// place of its object, searched where the program runs; fewer stay arms
+		// place of its object, searched where the program runs, where the level prefers
+		// size over speed; at the default level (and on the JVM, which never passes the
+		// flag) they stay arms, the smaller of the two; fewer stay arms either way
 		LispSymbol receiver = new LispSymbol("%o");
 		List<LispVal> named = new ArrayList<>(List.of(JavaForms.cl("cond")));
 		Map<String, Long> placed = new java.util.HashMap<>();
@@ -214,8 +216,13 @@ class JavaLoweringTest {
 		}
 		LispVal namedDefun = JavaForms.list(JavaForms.cl("defun"), new LispSymbol("%class-named"),
 				JavaForms.list(receiver), JavaForms.list(named));
+		List<LispVal> arms = new ArrayList<>(List.of(JavaForms.list(JavaForms.cl("defun"),
+				new LispSymbol("%class-named"), JavaForms.list(receiver), JavaForms.list(named))));
+		List<LispVal> armsKept = List.copyOf(arms);
+		JavaLowering.classNamedText(arms, placed, false);
+		assertThat(arms).isEqualTo(armsKept);
 		List<LispVal> searched = new ArrayList<>(List.of(namedDefun));
-		JavaLowering.classNamedText(searched, placed);
+		JavaLowering.classNamedText(searched, placed, true);
 		assertThat(searched).extracting(LispVal::print)
 			.containsExactly("(DEFUN |%class-named| (|%o|) (LET ((|%p| (RONTOLISP::%JAVA-TEXT-NAMED "
 					+ "\"1 p.C0!b p.C1!c p.C2!d p.C3!e p.C4!f p.C5!g p.C6!h p.C7!i\" |%o|))) "
@@ -223,7 +230,7 @@ class JavaLoweringTest {
 		List<LispVal> fewer = new ArrayList<>(List.of(JavaForms.list(JavaForms.cl("defun"),
 				new LispSymbol("%class-named"), JavaForms.list(receiver), JavaForms.list(named.subList(0, 8)))));
 		List<LispVal> kept = List.copyOf(fewer);
-		JavaLowering.classNamedText(fewer, placed);
+		JavaLowering.classNamedText(fewer, placed, true);
 		assertThat(fewer).isEqualTo(kept);
 		// arms testing a few of many places read the arm's number off a text of those
 		// places alone, each with its number, where it and its reader are fewer bytes

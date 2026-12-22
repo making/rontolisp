@@ -550,6 +550,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; name after a space and followed by "!" and its place in digits of a base of 64 from
 ;; #\0. NIL for a name the text does not hold; no name holds a space.
 (defun rontolisp::%java-text-named (text name)
+  (declare (optimize (speed 0)))
   (let ((at
          (if (position #\Space name)
              nil

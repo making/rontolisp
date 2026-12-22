@@ -37,7 +37,9 @@ starts threads or serves on a Preview 1 or `--no-wasi` module its output is `SIZ
 Speed-for-size trades, on at `off` and `default` alike. **wasm-GC**: integer expression-tree fusion
 where it is not the smaller emission (`.kb/wasm-int-fusion.md`) and unboxed dual-representation
 locals (`.kb/wasm-unboxed-locals.md`),
-both switched by `WasmIntFusionCompiler.speedTradesEnabled(ctx)`; the smaller inline fast paths
+both switched by `WasmIntFusionCompiler.speedTradesEnabled(ctx)` (declined too in a defun
+whose head declares `(declare (optimize (speed 0)))` at the speed levels, and in a leaf's
+cold copy: `Ctx.declinesSpeedTrades`); the smaller inline fast paths
 (vector element access, `length`, defstruct predicates/readers, comparison fixnum arms, host string
 copy, `_hash`) each test `prefersSizeOverSpeed()` -- grep that name for the list; and four
 module passes in `shakeCore` (`prefersSize`) call one function where sites repeated a shape: the
