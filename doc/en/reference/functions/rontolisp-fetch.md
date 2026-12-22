@@ -124,6 +124,12 @@ request `:body` from an s-expression.
   [`rontolisp:http-handler`](rontolisp-http-handler.md) serve component (a
   proxy-style handler): run it with `wasmtime serve` —
   the serve host provides `wasi:http/client` by default, no `-S http=y` needed.
+  A `:body` is sent with its `Content-Length`, and a `POST`, `PUT`, `PATCH` or
+  `OPTIONS` without one states 0, as on the JVM; a `DELETE` without one is sent
+  chunked and empty, where the other backends send no framing field. A
+  `content-length` of your own in `:headers` is sent as written, and a request
+  whose body disagrees with it fails; the JVM and a native executable refuse the
+  field.
 - **`--no-wasi` reactor with `--host-fetch`**: the same source compiles on a
   reactor (which imports no WASI), lowered onto two injected host imports —
   `env.fetch(request-json) -> response-head-json` and

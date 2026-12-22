@@ -131,18 +131,55 @@ cases:
     expected: |
       "hello-from-fetch"
       NIL
-  - name: a-bodiless-request-offers-no-upgrade-and-states-no-length
+  - name: a-request-offers-no-upgrade-and-states-the-length-of-its-body
     source: |
       ;; HTTP/1.1 on every leg: no h2c upgrade offer (the JDK client's default),
-      ;; and no Content-Length on a request without a body whose method
-      ;; anticipates none. How a body is framed is the transport's (the component
-      ;; sends one chunked), so no case pins it.
-      (dolist (m (list "GET" "DELETE"))
+      ;; no Content-Length on a request without a body whose method anticipates
+      ;; none, and the length in octets of a body given whole -- 0 for a POST, a
+      ;; PUT or a PATCH without one -- whatever *print-base* says.
+      (rontolisp:async-defun framing (options)
         (print (rontolisp:await
-                (body-text (rontolisp:await (rontolisp:fetch (url "/framing") (list :method m)))))))
+                (body-text (rontolisp:await (rontolisp:fetch (url "/framing") options))))))
+      (dolist (m (list "GET" "DELETE" "POST" "PUT" "PATCH"))
+        (rontolisp:await (framing (list :method m))))
+      (dolist (m (list "GET" "POST" "DELETE"))
+        (rontolisp:await (framing (list :method m :body "héllo"))))
+      (rontolisp:await (framing (list :method "POST" :body "")))
+      (rontolisp:await
+       (framing (list :method "POST"
+                      :body (make-array 3 :element-type '(unsigned-byte 8)
+                                          :initial-contents '(255 0 65)))))
+      (let ((pending (let ((*print-base* 2))
+                       (rontolisp:fetch (url "/framing")
+                                        (list :method "PUT" :body (copy-seq "héllo"))))))
+        (print (rontolisp:await (body-text (rontolisp:await pending)))))
     expected: |
       "GET upgrade=- content-length=-"
       "DELETE upgrade=- content-length=-"
+      "POST upgrade=- content-length=0"
+      "PUT upgrade=- content-length=0"
+      "PATCH upgrade=- content-length=0"
+      "GET upgrade=- content-length=6"
+      "POST upgrade=- content-length=6"
+      "DELETE upgrade=- content-length=6"
+      "POST upgrade=- content-length=0"
+      "POST upgrade=- content-length=3"
+      "PUT upgrade=- content-length=6"
+  # What the component states itself: a JDK client writes a length for a bodiless OPTIONS
+  # too, and only wasi:http takes the caller's own content-length.
+  - name: a-component-states-one-length-the-callers-where-there-is-one
+    source: |
+      (rontolisp:await (framing (list :method "OPTIONS")))
+      (rontolisp:await
+       (framing (list :method "POST" :body "abc"
+                      :headers (list (cons "Content-Length" "3")))))
+    expected: |
+      "OPTIONS upgrade=- content-length=0"
+      "POST upgrade=- content-length=3"
+    skip:
+      interpreter: the JDK client refuses a caller's content-length
+      jvm: the JDK client refuses a caller's content-length
+      native: the runner refuses a caller's content-length and states none for OPTIONS
   - name: the-default-user-agent-and-the-callers-own
     source: |
       (let ((agent (rontolisp:await (body-text (rontolisp:await (rontolisp:fetch (url "/agent")))))))

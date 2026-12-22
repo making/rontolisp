@@ -304,11 +304,24 @@ the runner does:
   writes `Content-Length: 0`, `GET()`/`HEAD()`/`DELETE()` none. Residual: bodiless OPTIONS still
   says 0; empty POST/PUT/PATCH say it on purpose. (A GET with `Content-Length: 0` made Clack's
   `wrap-request-body` read a nil `:raw-body`, `.kb/http-server.md`.)
-- Body framing is the transport's: the component sends chunked, no `Content-Length` even when empty;
-  the JDK backends, the runner and node's `fetch` under `--host-fetch` state the length of a body
-  given whole (measured 2026-12-22, [java-frontend.md](java-frontend.md), "java.net.http"). The
-  component's length for a body it has whole: `.todo/o88`.
-  Pin: `fetch-spec.yaml` `a-bodiless-request-offers-no-upgrade-and-states-no-length`.
+- **Every transport states the length of a body given whole** (an origin may refuse chunked, 411).
+  The JDK backends, the runner and node's `fetch` do it themselves; a component's `%fetch-fields`
+  appends `content-length` where the caller states none, else wasi:http sends the body chunked, and
+  a GET's not at all. Without a body it follows `RontoFetch.request`: 0 except GET / HEAD / DELETE
+  (the runner states none for OPTIONS).
+- **wasmtime 51 takes the field and holds the body to it** (measured 2026-12-22): a smaller value
+  `HTTP-request-body-size`, a larger one `HTTP-protocol-error`, a non-number or two fields
+  `invalid-syntax`. So a caller's own `content-length` is sent by a component and refused by the
+  others.
+- **A component's bodiless DELETE goes out `transfer-encoding: chunked` with no chunk**: only
+  `content-length: 0` would change that, a field no other transport states there.
+- **No source-scan gate leaves the length out of a program naming no `:method` / `:body`**: the
+  Clojure client's kernel spells them in a library spliced after `HttpLibrary` ran, and a gate
+  like `namesTimeout`'s sent its POST chunked. Cost in a fetching component: about +240 bytes raw,
+  +170 gzip -9 (`(fetch url)` alone 178,237 -> 178,475; `--no-wasi` and serve-only unchanged).
+- Pins: `fetch-spec.yaml` `a-request-offers-no-upgrade-and-states-the-length-of-its-body`,
+  `a-component-states-one-length-the-callers-where-there-is-one`; java-http-server-spec
+  `how-the-text-sent-on-is-framed`.
 
 ## The default User-Agent
 
