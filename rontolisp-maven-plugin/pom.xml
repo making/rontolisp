@@ -71,6 +71,13 @@
 		<maven-compiler-plugin.version>3.13.0</maven-compiler-plugin.version>
 		<maven-surefire-plugin.version>3.5.2</maven-surefire-plugin.version>
 		<maven-jar-plugin.version>3.5.0</maven-jar-plugin.version>
+		<!--
+			A directory of resources the deploy adds to the jar: the SHA-256 of each native
+			binary the release of this build holds (am/ik/rontolisp/maven/compiler-binaries.sha256),
+			which the wasm goal checks a downloaded binary against. None by default: a plugin
+			built anywhere else downloads no binary.
+		-->
+		<rontolisp.compilerDigests>${project.build.directory}/no-compiler-digests</rontolisp.compilerDigests>
 		<!-- Publish target. The publish-via-kagami profile overrides these when
 		     KAGAMI_URL is set, so CI publishes through Kagami and waits for the
 		     actual publish there. -->
@@ -172,6 +179,14 @@
 	</dependencyManagement>
 
 	<build>
+		<resources>
+			<resource>
+				<directory>src/main/resources</directory>
+			</resource>
+			<resource>
+				<directory>${rontolisp.compilerDigests}</directory>
+			</resource>
+		</resources>
 		<plugins>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>

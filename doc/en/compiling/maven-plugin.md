@@ -322,26 +322,30 @@ One execution per output; two build a Preview 1 module and a component:
   where the machine has 12 GiB of memory or more; `<concurrent>` says `true` or `false`
   whatever the memory (`-Drontolisp.concurrent=false`). Two executions of which one writes
   a file the other writes or reads compile one after the other.
-- The rontolisp native binary of the plugin's own build can compile each execution, a
-  process of its own, in the place of the JVM running Maven: the same bytes for about half
-  the processor time, because half the processor time of a compile in the JVM is its JIT
-  compiler's. With `<engine>` unset (`embedded`) the JVM compiles: nothing checks a
-  downloaded binary's bytes but TLS and what the binary answers. `<engine>auto</engine>`
-  (`-Drontolisp.engine=auto`) uses the binary on Linux once a compile of the output has
-  taken ten seconds in the JVM: the next build downloads the binary of the plugin's
-  version's release (`rontolisp-linux-amd64` or `rontolisp-linux-arm64`, about 250 MB),
-  once, and keeps it under `~/.rontolisp/compiler` (`RONTOLISP_DIST_HOME` in the place of
-  `~/.rontolisp`), where every later build finds it, an offline one (`-o`) too.
-  `<engine>binary</engine>` downloads it whatever a compile took, and on macOS too;
-  `<binary>` names a binary to use in the place of the release's under `auto` or
-  `binary`. A binary is asked its version, its commit and the digest
-  of its sources (`rontolisp -v`) and compiles only where they are those of the plugin's
-  rontolisp; the release of a `SNAPSHOT` may be of another build. Where there is no such
-  binary, where the output is a native executable or `metadataRepository` is read, and
-  where the binary ends neither as a compile that succeeded nor as one that failed (ended
-  by a signal, out of memory), the JVM compiles: a binary that cannot be had or run fails
-  no build. A binary's heap is bounded by a quarter of the machine's memory, between 2
-  and 8 GiB.
+- Where the rontolisp native binary of the plugin's own build is there for the platform,
+  it compiles each execution, a process of its own, in the place of the JVM running
+  Maven: the same bytes for about half the processor time, because half the processor
+  time of a compile in the JVM is its JIT compiler's. With `<engine>` unset (`auto`) the
+  plugin does so on Linux once a compile of the output has taken ten seconds in the JVM:
+  the next build downloads the binary of the plugin's version's release
+  (`rontolisp-linux-amd64` or `rontolisp-linux-arm64`, about 250 MB), once, and keeps it
+  under `~/.rontolisp/compiler` (`RONTOLISP_DIST_HOME` in the place of `~/.rontolisp`),
+  where every later build finds it, an offline one (`-o`) too. `<engine>binary</engine>`
+  downloads it whatever a compile took, and on macOS too; `embedded` compiles in the JVM
+  whatever the platform (`-Drontolisp.engine=embedded`); `<binary>` names a binary to
+  use in the place of the release's. A downloaded file is kept, and run, only where its
+  SHA-256 is the one the plugin's jar carries: the deploy that publishes the plugin
+  writes the digests of the binaries its release holds, so the release's server is
+  trusted with nothing, and `<binaryReleases>` may name a repository manager's proxy of
+  the releases for a build that reaches no GitHub. A plugin built outside the project's
+  deploy carries no digest and downloads nothing. A binary is asked its version, its
+  commit and the digest of its sources (`rontolisp -v`) and compiles only where they are
+  those of the plugin's rontolisp; the release of a `SNAPSHOT` may be of another build.
+  Where there is no such binary, where the output is a native executable or
+  `metadataRepository` is read, and where the binary ends neither as a compile that
+  succeeded nor as one that failed (ended by a signal, out of memory), the JVM compiles:
+  a binary that cannot be had or run fails no build. A binary's heap is bounded by a
+  quarter of the machine's memory, between 2 and 8 GiB.
 - The program is the one `rontolisp src/main/java/app/Main.java -o target/app.wasm`
   compiles for `<mainClass>app.Main</mainClass>`: the main class's file and the files of
   the tree it names ([A program of several files](../java/index.md#a-program-of-several-files)).
@@ -531,9 +535,9 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `javaParameters` | `rontolisp.javaParameters` | what `maven-compiler-plugin` compiles `src/main/java` with | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): parameters keep their names; on where the compiler plugin's `<parameters>` is `true` or `-parameters` is among its `<compilerArgs>`, as Spring Boot's parent POM sets |
 | `reflectionReport` | `rontolisp.reflectionReport` | `false` | [`--java-reflection-report`](../java/index.md#reporting-unregistered-reflection---java-reflection-report): a Java program reports each reflection question it asks of a class whose members it does not keep, and each computed name `Class.forName` finds no class for, once each on the standard error where it runs |
 | `concurrent` | `rontolisp.concurrent` | where the JVM running Maven may take 6 GiB of heap, or for two compiles by the native binary where the machine has 12 GiB of memory | Whether the `wasm` execution right after this one in the build is compiled while this one compiles: the time of the longer compile, the memory of both, the same outputs. `false` on either execution compiles one after the other |
-| `engine` | `rontolisp.engine` | `embedded` | What compiles: `embedded`, the plugin's rontolisp in the JVM running Maven; `binary`, the rontolisp native binary of the plugin's version, commit and sources, a process an execution, downloaded once from the version's release and kept under `~/.rontolisp/compiler`; `auto`, the binary where `binary` names one and, on Linux, the one kept, downloaded once a compile of the output has taken ten seconds in the JVM. `embedded` is the default: a download is checked by TLS and by what the binary answers alone. The output is the same bytes, and the JVM compiles wherever there is no such binary |
+| `engine` | `rontolisp.engine` | `auto` | What compiles: `embedded`, the plugin's rontolisp in the JVM running Maven; `binary`, the rontolisp native binary of the plugin's version, commit and sources, a process an execution, downloaded once from the version's release and kept under `~/.rontolisp/compiler`; `auto`, the binary where `binary` names one and, on Linux, the one kept, downloaded once a compile of the output has taken ten seconds in the JVM. A download is run only where its SHA-256 is the one the plugin's jar carries. The output is the same bytes, and the JVM compiles wherever there is no such binary |
 | `binary` | `rontolisp.binary` | | The native binary to compile with in the place of the release's, used where it answers the plugin's version, commit and sources |
-| `binaryReleases` | `rontolisp.binaryReleases` | the project's releases | The URL under which `<version>/rontolisp-<system>-<architecture>` is the binary to download |
+| `binaryReleases` | `rontolisp.binaryReleases` | the project's releases | The URL under which `<version>/rontolisp-<system>-<architecture>` is the binary to download, a repository manager's proxy of the releases included: the file is checked against the plugin's digest wherever it comes from |
 | `skip` | `rontolisp.skip` | `false` | Skips the goal |
 
 ### `process-aot`

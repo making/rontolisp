@@ -14728,7 +14728,70 @@ final class JavaLowering implements JavaEmitter.Context {
 		// object not yet made
 		forms.add(list(cl("defun"), CLASS_IS, list(RECEIVER, PLACE),
 				call("if", RECEIVER, call("eq", RECEIVER, call("svref", CLASS_OBJECTS, PLACE)), NIL)));
+		classNamedText(forms, places);
 		this.lazyObjects = places;
+	}
+
+	/**
+	 * The fewest arms of {@link #CLASS_NAMED} that are one text searched where the
+	 * program runs ({@link #classNamedText}): below, the search's code costs more than
+	 * the arms.
+	 */
+	private static final int NAMED_TEXT = 8;
+
+	/**
+	 * {@link #CLASS_NAMED}'s arms as one text searched where the program runs
+	 * ({@code %java-text-named}), where the class objects are made where first asked for
+	 * ({@link #lazyObjects}) and the arms are {@link #NAMED_TEXT} or more: an arm a class
+	 * found (some 12 B of wasm, its name a literal of its own; 4,517 B of the Spring Boot
+	 * Worker's code for 376) is its name and its object's place in the text. The text is
+	 * the count of digits a place is written with, then each name after a space and
+	 * followed by "!" and its place ({@link #numbersText}'s digits): no binary name holds
+	 * a space or a "!", no digit is either, so a name without a space matches one whole
+	 * name of the text or none.
+	 */
+	static void classNamedText(List<LispVal> forms, Map<String, Long> places) {
+		for (int index = 0; index < forms.size(); index++) {
+			List<LispVal> defun = forms.get(index) instanceof LispCons cons && cons.isProperList() ? cons.toList()
+					: List.of();
+			if (defun.size() != 4 || !defun.get(0).equals(DEFUN_OP) || !defun.get(1).equals(CLASS_NAMED)
+					|| !(defun.get(3) instanceof LispCons cond) || !cond.isProperList()
+					|| !cond.car().equals(COND_OP)) {
+				continue;
+			}
+			List<LispVal> arms = cond.toList().subList(1, cond.toList().size());
+			if (arms.size() < NAMED_TEXT) {
+				return;
+			}
+			List<String> names = new ArrayList<>();
+			List<Integer> placed = new ArrayList<>();
+			for (LispVal arm : arms) {
+				List<LispVal> clause = arm instanceof LispCons each && each.isProperList() ? each.toList() : List.of();
+				List<LispVal> test = clause.size() == 2 && clause.get(0) instanceof LispCons asked
+						&& asked.isProperList() ? asked.toList() : List.of();
+				Long place = clause.size() == 2 && clause.get(1) instanceof LispSymbol object
+						? places.get(object.name()) : null;
+				if (place == null || test.size() != 3 || !test.get(0).equals(EQUAL_OP) || !test.get(1).equals(RECEIVER)
+						|| !(test.get(2) instanceof LispString name) || name.value().indexOf(' ') >= 0
+						|| name.value().indexOf('!') >= 0) {
+					return;
+				}
+				names.add(name.value());
+				placed.add(place.intValue());
+			}
+			String digits = numbersText(placed);
+			int width = digits.charAt(0) - '0';
+			StringBuilder text = new StringBuilder().append(digits.charAt(0));
+			for (int at = 0; at < names.size(); at++) {
+				text.append(' ').append(names.get(at)).append('!');
+				text.append(digits, 1 + at * width, 1 + (at + 1) * width);
+			}
+			forms.set(index,
+					list(cl("defun"), CLASS_NAMED, list(RECEIVER),
+							JavaForms.let(PLACE, runtimeCall("text-named", string(text.toString()), RECEIVER),
+									List.of(call("if", PLACE, list(CLASS_OBJECT, PLACE), NIL)))));
+			return;
+		}
 	}
 
 	/**
@@ -14784,6 +14847,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final LispSymbol EQ_OP = cl("eq");
 
 	private static final LispSymbol EQL_OP = cl("eql");
+
+	private static final LispSymbol EQUAL_OP = cl("equal");
 
 	private static final LispSymbol FUNCTION_OP = cl("function");
 
