@@ -571,6 +571,12 @@ grants**:
 | `System.nanoTime()` | 1: every later reading is later; a value that is the reading is the instance's, as above |
 | a file opened, entropy, a sleep, a socket, a WIT interface's function | nothing: the start-up is left to the module, with a warning saying what it asked for |
 
+A component whose program reaches a socket on a request -- a JDBC `DataSource` whose
+handlers connect -- still has its start-up run where it is compiled as long as the start-up
+itself makes no socket: the flush of buffered socket output that ends the program stays,
+and the socket run time is not folded away. A start-up that makes a socket (connects or
+listens) is left to the module, as one that calls a WIT interface's function.
+
 The same answers are a `--no-wasi` module's at start, at every level `auto` included -- no
 environment variable, no argument, no working directory, and no file where it asks whether one
 is there, whatever the compiling machine has: the module has none of them whatever its host, so

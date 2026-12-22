@@ -637,12 +637,34 @@ run. No question of the host is answered silently.
   106-143 ms) and answer the second warm (0.02-0.3 s, 3-5 ms). Two bursts' CPU: default 1.9-2.2 s,
   closed 1.3-1.8, image 1.6-2.0. `hello-mvcfn-spring`: no difference (burst 1 0.55-1.09 s,
   median 54-73 ms). The handlers wait for nothing, so one request at a time costs them nothing.
-- **A program that reaches a socket has no image** (measured 2026-12-21, a served program whose
-  `main` asks a peer through a socket before it starts its server, `closed`, asked): the forms
-  `SocketsLibrary` splices end in `(rontolisp::%sock-flush-all)`, what is buffered sent at the
-  program's end, and "a form after the entry is no definition" declines the run before it
-  starts. The warning names it; the module is the same bytes with the option and without
-  (236,977) and answers alike. `.todo/o78`.
+- **A served program that reaches a socket has an image where its start-up makes none**
+  (2026-12-22): `SocketsLibrary` ends the program in `(rontolisp::%sock-flush-all)`, the one
+  form after the entry that is no definition; `StartupImage` lets it pass in a component
+  (`isEndFlush`) and keeps it in the image. **Trap**: the fold decides `sockets.lisp`'s
+  branches by values a request brings -- without `hasEndFlush` marking every non-Java defun
+  `opaque`, `%SOCK-FLUSH-ALL-F`'s `(while *sock-dirty* ...)`, `%TCP-SOCKET`'s port arm and
+  `%SOCK-REGISTER`'s kinds were cut to the trap (a JDBC request answered "what follows
+  RONTOLISP::*SOCK-DIRTY*"; the un-opaque JDBC image was 351,081 / 159,714 and broken).
+  **A start-up that makes a socket still has none**: `Run.registering` wraps
+  `%sock-register` ("the start-up calls RONTOLISP::%SOCK-REGISTER, which makes a socket"), and
+  a start-up that connects or listens ends before it at `%WAIT-SET-SWAP` ("the start-up calls
+  %WAIT-SET-SWAP, which waits for its host": `new Socket("127.0.0.1", 1)` or
+  `new ServerSocket(0)` in `main`). Measured 2026-12-22 (`wasmtime 51 serve -S cli=y -S
+  inherit-network=y`, PostgreSQL 17 container, SOURCE_DATE_EPOCH 1767225600; raw / gzip -9):
+  a served `HttpServer` component whose handler connects `Lazy` 229,306 / 97,220 -> 226,623 /
+  95,305; `DbServed` (a `PostgresDataSource` made in `main`, `select 42` in the handler)
+  373,440 / 169,544 -> 356,959 / 162,198, first request 0.40-0.52 vs 0.41-0.44 s wall, 0.44-0.52
+  vs 0.43 CPU s; Spring Boot 4.2 with a `DataSource` bean (`examples/java/spring-boot-webmvc`
+  copy with `/db`, `all`) 5,641,489 / 2,567,922 left to the module -> 5,417,411 / 2,601,633
+  (raw -224,078, gzip +33,711), first `/` 1.08-1.27 -> 0.32-0.33 s wall (1.08-1.19 -> 0.32-0.33
+  CPU s), `/db` 0.51-0.57 -> 0.46-0.51; all answer 42, the JDK's too. Pinned by
+  `StartupImageTest` (`Reach`, `Opening`, the synthetic `%sock-register` call; the socket
+  run time's defuns hold no trap). Without the flush the modules are the same bytes (hello-java,
+  http-server, hello-servlet, hello-mvcfn one-source Workers; the plain `HttpServer` component
+  201,840 B either jar; the Spring examples rebuilt by the new plugin and the a15171351 bytes:
+  `spring-boot-webmvc` component 5,153,858 / 2,495,843 and Worker 5,011,998 / 2,458,065,
+  `hello-mvcfn -Pspring` Worker 926,035 / 503,181, `rest-controller` component 2,206,137 /
+  1,080,048 and Worker 2,137,532 / 1,059,007).
 - Pinned: `StartupImageTest` (each question of the strict run, the asked answers, the sleep),
   `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg.
 
