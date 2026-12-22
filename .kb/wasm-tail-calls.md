@@ -170,8 +170,9 @@ output line beside its time; `.kb/measurement-probes.md` rule 5, trap G.
 wasmtime enables the tail-call proposal by default (since 21; 47 verified), V8 since
 Chrome 112 (node 24 verified through `node:wasi`), Firefox 121, Safari 18.2 -- every engine
 that runs the wasm-GC modules the backend already emits. Cranelift's `call_ref` is many
-times a direct call on this box, so the dispatcher must keep its
-`br_table` of direct calls and never become a `call_ref`.
+times a direct call on this box, so the dispatcher keeps its
+`br_table` of direct calls at the default level; the size levels call a function value of
+a fixed count through a table (below).
 
 **A table of functions against a `br_table` of tail calls** (2026-12-22, a hand-written
 module of 1,468 targets, a dispatch `local.get; index bounded by a select;
@@ -183,8 +184,21 @@ table; node 24's optimizing tier 3.2 / 5.3 / 31.2 and 4.3 / 5.2 / 29.6; its base
 a dispatch dearer under Cranelift (2-9 at load 60), nothing under V8 and half the baseline
 tier's `br_table` of many arms: the size levels take it for a dispatch whose arms each
 leave the function ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
-"The arms of a dispatch, a table of functions"), the dispatcher over function values stays
-as it is, and the default level keeps every `br_table`.
+"The arms of a dispatch, a table of functions"), and the default level keeps every
+`br_table`.
+
+**The dispatcher over function values through the table by funcId** (2026-12-23,
+`table.get; br_on_cast_fail; return_call_ref` against the ladder's `br_table` and
+`return_call`, at `size`: a program of closures of zero, one and two parameters, 33 M
+calls, user or thread CPU seconds, median / least of seven, five and three runs in turn
+at load 45-70): wasmtime 51 3.36 / 2.66 -> 3.71 / 3.55, node 24 2.41 / 1.83 -> 2.75 /
+2.57, `--liftoff-only` 6.60 / 6.58 -> 7.68 / 7.23 -- by the medians some 10 ns a call
+dearer under Cranelift and V8's optimizing tier, 30 under its baseline tier. The size
+levels take it for the bytes and for what an
+engine no longer compiles at a dispatcher's first call
+([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The callees of
+function values, a table by funcId"); six requests a round of a Spring Boot Worker once
+optimized are 7.79-8.0 ms least either way.
 
 **2026-10-03, the macro arms and inliner rule (1)** (wasmtime 49, `wasm-tools validate` ok
 on every module, outputs identical): size-report

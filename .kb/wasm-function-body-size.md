@@ -199,6 +199,18 @@ so **the body no longer depends on the function count** — one extra call per l
   `--optimize` level. Both shrink with the cases, so a ladder `narrowLadders` rebuilds never
   needs more pages than its first build placed. Pinned by
   `WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound`.
+- **At the size levels a ladder past the case bound is one body where a table takes its
+  cases** (`buildDispatch`'s `tabled`): where the compiler plans the table by funcId
+  (`calleesFitTable`;
+  [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The callees
+  of function values, a table by funcId") and at most 64 callees of a rest list or
+  optional parameters are left for the dispatcher to select
+  (`DISPATCH_TABLED_MAX_SELECTED`), the case bound counts those alone; the byte gate
+  stays, and the pass leaves a ladder in pages as it is. Measured 2026-12-23: built as
+  one body with thousands left to select, the ci-spec corpus at `size` is 10,580 B
+  larger (5,289,562 -> 5,300,142, a label an id in what is left of each ladder); without
+  the fit, Boot's component at `size`, whose function values no table holds, 3,804 B
+  larger. Pin: `WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound`.
 - **A funcId is always in `[0, defuns + lambdas)`**: one counter hands them out, the
   defuns first (index == funcId), then exactly one per lambda declaration.
   `dispatchTargets` rejects anything else by that bound, because neither dispatcher shape
@@ -273,6 +285,8 @@ so **the body no longer depends on the function count** — one extra call per l
   the Clack and ningle Workers (its frame, and its own copy of the wrong-count report);
   behind the passes some 20 B a page either way. No rule read off the ladder as built told
   the two apart (the reports' naming does not: both name operators).
+  Where the table by funcId is made (2026-12-23) the cases are the table's and nothing
+  is left to page.
 - **A body's cases handing on the closure's environment read once, measured and not made**
   (2026-12-22, on `b69d500d2`): two cases of closures or more reading a local the body
   sets in front of its selector, where each case casts and reads local 0 for itself (nine
@@ -288,7 +302,8 @@ so **the body no longer depends on the function count** — one extra call per l
   arms", reads what the arms begin with once, and this shape changes what they begin
   with). The same read dropped where an arm begins with it and drops it (`local.get;
   ref.cast; struct.get; drop`), tried in that pass alone: not a byte of hello-servlet's or
-  hello-mvcfn's Worker.
+  hello-mvcfn's Worker. Where the table by funcId is made (2026-12-23) the read is the
+  dispatcher's one, in front of its call through the table.
 - **The radix depth is counted from the bit length** (`WasmRuntimeBuilder.dispatchLevels`,
   pinned by `WasmDispatchPagingTest`), never by shifting the id 8 more bits per round:
   Java takes a shift distance mod 32, so the fourth round of such a loop shifts by 0,
