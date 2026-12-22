@@ -90,3 +90,24 @@ for each Spring Worker from its status file (checked again for `hello-mvcfn` `-P
   OUTDIR` instantiates each and compares its memory, in and around the span. 1,500 modules,
   1,127 of them packed, were equal under node 24 as it runs, `--liftoff-only` and
   `--no-liftoff`.
+
+## The levers left, weighed (`tools/`, 2026-12-22 at `b635db6f3` and `9ddbba9b1`)
+
+What `.kb/spring-boot-worker-census.md` ("What the three levers left were worth") and
+`.kb/optimize-dead-code-elimination.md` ("A ladder's arms") were measured with.
+
+| Tool | Reads | Answers |
+| --- | --- | --- |
+| `census2.diff` | -- | `census.diff` and `prepack.diff` as they apply to `9ddbba9b1`, and `FILE.spans` beside the image's bytes map: every object's bytes where it is made and where it is filled (label, first byte, length) |
+| `ZeroProbe.java IMAGE SPANS...` (package `am.ik.wasm`) | an image (`ImageOf`), files of spans (a line a span: first byte in the image, length) | what each file's spans cost the Huffman stream together |
+| `records.py`, `live.py` | an image, the records' block of the data map, the `i32.const`s of the shaken code or the addresses a `struct.new` of the instance type takes (`wasm-tools print --fold-instructions`) | the PACKED layout records: their parts, the slot words, the records no instance can have |
+| `funcwat.py WAT INDEX...` | `wasm-tools print MODULE` | the text of functions by index, a file each |
+| `opbytes.py`, `arms.py`, `marms.py FUNC.wat...` | those files | a function's bytes by instruction; a ladder's arms that are an earlier arm's instructions; what the arms' common pushes are (the estimate the ladders' pass was sized by) |
+| `selectors.py FUNC.wat...` | the dispatchers' functions | their `br_table` labels by what the arm is (a call, a wrong-count report, a page, the default) and the tables' bytes with the reports the default |
+| `LadderDrive.java MODULE OUT` (package `am.ik.wasm`) | a module as the pack receives it (`prepack.diff`) | it through `WasmLadderArms`, then the index order and the last pass, for `wasm-tools validate` |
+
+The first cut of the pass answered 500 from every Spring Worker while its modules
+validated; it was found by halving the functions the pass may touch on `rest-controller`'s
+module as the pack receives it, run under node with its `worker.js` (the index order and
+`WasmUntargetedBlocks` behind the pass make a module that runs without the pack).
+

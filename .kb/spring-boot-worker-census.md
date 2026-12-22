@@ -17,6 +17,11 @@ Tools: `.todo/artefacts/o86-the-spring-boot-worker-s-bytes-where-they-go-and-the
 dump`; `datacensus.py` the packed bytes by what they make, off the string table's map that
 `census.diff` prints; `census.diff` also the start-up image's bytes by object).
 
+**Weighed again 2026-12-22 at `b635db6f3`** (4,381,187 / 2,111,787; 1% of it 43.8 KB): the
+last section, "What the three levers left were worth". The ladders' pass made since takes
+it to 4,266,019 / 2,105,019 on `9ddbba9b1`
+([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A ladder's arms").
+
 ## Sections
 
 | section | bytes | share | |
@@ -158,3 +163,58 @@ vectors 30,821, the globals' values 11,914, closures 6,847, the rest 6,359.
 - **Not levers**: the 16,772 globals' declarations (the format); the instructions'
   spellings; the code no request enters, which the fold's reach decides
   (`java-frontend.md`, "Why those two guards stay undecided").
+
+## What the three levers left were worth (2026-12-22, at `b635db6f3`)
+
+The module: code 3,387,182 B (77.3%; bodies 3,349,913 in 31,771 functions), data 863,310
+(19.7%; the Huffman stream 856,224 of an image of 3,167,965 B), globals 87,900 (2.0%).
+A span's cost is the stream with the span zeroed, less (`tools/ZeroProbe.java`: several
+spans a file).
+
+- **The layout records** (5,684 records, 18,060 slot words, 140,448 B of memory): 57,594 B
+  of the stream, 1.31% of the module. Their headers 33,661 -- the tag's and the name's
+  offsets 22,630 (9,175 and 10,135 alone), kind, lengths and slot count 10,621 --, the slot
+  words 18,782 (1.04 B a word: a class's slots behind its parent's are one match; 4,174
+  distinct words). No part reaches 1%; an offset a record need not hold (its tag written in
+  it, the name the tag's tail) would be the 22.6 KB. Not made.
+- **The records no instance can have** (no `struct.new` of the address in the shaken code,
+  none in the start-up decoder's table): 908 of the 5,684, 28,564 B of memory, 6,775 B of
+  the stream. Their addresses stay what the classes' searches compare; their tags are the
+  class names' text. Not made.
+- **The image's objects** (783,180 B as written on `9ddbba9b1`, 322 KB of the stream; an
+  object's bytes zeroed where it is made and filled, `census2.diff` of the artefacts): the
+  monitor records of no holder 29,573 B as written, 7,577 B of the stream (their table's
+  entries some 6 KB more of the 30,483 the seven tables' entries cost); a
+  `ConcurrentReferenceHashMap`'s segments, managers and queues 28,088 -> 3,637 (2,832
+  objects of one shape: the pack has them); `Method$Found` 27,219 -> 7,537 and `Method`
+  19,047 -> 6,463. For scale: every instance 365,907 -> 134,214, the strings' makers
+  149,307 -> 89,321, the vectors 168,901 -> 44,984, `java.lang.Class` 48,949 -> 21,241.
+  None reaches 1%; the three together 0.7%. A monitor nothing holds and nothing waits in
+  may leave the table where the image is written (java.lisp's own rule where the table
+  grows large), some 14 KB; what `Method` objects a cache of Spring's holds is the program's
+  state. Not made.
+- **The funcall dispatch** (204,639 B in 77 functions, 7,296 arms): `br_table` 58,314,
+  `local.get` 41,490, `return_call` 20,228, `call` 18,064 (the environment's read, outlined),
+  `block` 15,058, `ref.func` 11,045 (the callees a merged body takes), `end` 7,973,
+  `struct.get` and `ref.cast` 12,943. 4,594 arms began with the environment and the
+  arguments in order (43 KB of pushes), 971 were the instructions of an earlier arm (18 KB):
+  the ladders' pass, which took the Object dispatchers' and the tables' arms with them.
+- **The reflection tables** (421,773 B by name): `%class-members%placed%rest` 87,565 in 240
+  functions, `%jdk-methods` 70,241 in 13, `%class-annotated%placed` 43,091, the methods' arms
+  36,410 in 231, the constructors' makers 33,087 in 11, `$Annotations` 27,789 in 1,776,
+  the fields' arms 24,147, `%class-annotation%placed` 17,286, the generics' 13,182,
+  `$Members` 11,526 in 555. By instruction, with the ladders' pass (on `9ddbba9b1`):
+  `%class-members%placed%rest` 86,096 B is `global.get` 26,289 (11,330 of them), `call`
+  23,321 (11,453) and `i32.const` 21,766 (7,281) -- lists made an element at a time, some
+  7.5 B an element --; `%jdk-methods` 64,480 is `call` 13,530, `br_table` 10,786 in ten
+  tables, `local.get` 10,130, `return_call` 6,790, `block` 4,998 -- ladders whose arms
+  unbox and call. The first is one ladder over a class's number and a function a class (or
+  a few) making its members one after another, some 28 B a member (the class's number, the
+  name's literal, the type's number, three globals of flags, a use number, two calls); what
+  the rows are as lines of a text, as the JDK's classes' are, is not measured.
+- **The dispatchers' selectors** (with the ladders' pass, 154,238 B of dispatch): 56,966 B
+  of `br_table`s, 33,132 of their 52,578 labels a wrong-count report; with the reports the
+  default 29,563 B less, 0.69%
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A ladder's
+  arms"). Not made.
+
