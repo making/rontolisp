@@ -127,12 +127,21 @@ vectors 30,821, the globals' values 11,914, closures 6,847, the rest 6,359.
 - **Left of the coding**, each measured on that image: a chain of 1,024 places -3.6 KB (half
   as long again to compile); a third parse by prices -0.9 KB; blocks from runs of 256 tokens
   -1.1 KB (more tables to build where the module starts). The blocks' lengths are 17-20 KB of
-  the stream, some 200 headers. `xz`'s 90 KB less is a coder of decisions again, at the
+  the stream, some 200 headers. A table more a block is not paid back, in ideal bits before
+  its 8-11 KB of headers: the distances' codes by the length's class -3.7 KB, the literals
+  behind a match in a table of their own -7.9 KB, the same against the byte at the distance
+  -10.3 KB. `xz`'s 90 KB less is a coder of decisions again, at the
   range coder's decoding time (`xz -d` takes 50-80 ms on that image where `zstd -d` takes
   under 10); what of it a table of codes could keep was not looked into. Of the decoding's
   time, by the instructions counted and not by a run: a match under eight bytes copied as
   eight (the in-place rule seven bytes tighter and the tail's first bytes written again)
   some 10%, a run of literals read behind one refill 5%. Not made.
+- **What the stream is made of** (877,180 B, 194 blocks): 402,068 literals 356,704 B (7.1
+  bits each), the symbols of 192,158 matches with their distance 109,389 and of 101,693 at
+  a distance kept 62,801, the lengths' plain bits 14,992, the distances' codes 131,019 and
+  plain bits 182,338 (13 bits a distance), the blocks' lengths 19,585. Two fifths are
+  literals; a table for each of the address's low two bits took under 1 KB off them, so
+  what is left of them is in the data (the image as written, the rows), not in the tables.
 - **What a span costs the stream** (the stream with the span zeroed, less;
   `tools/SpanProbe.java`): the start-up image 324,739 B, `%startup-text` 109,099, the layout
   records 55,239, the intern rows 51,395.
