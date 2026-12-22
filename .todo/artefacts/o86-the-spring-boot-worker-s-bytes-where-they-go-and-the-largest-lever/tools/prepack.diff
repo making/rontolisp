@@ -1,0 +1,20 @@
+diff --git a/src/main/java/am/ik/rontolisp/codegen/wasm/WasmLispCompiler.java b/src/main/java/am/ik/rontolisp/codegen/wasm/WasmLispCompiler.java
+index 4e9ffa712..f4c3bcf81 100644
+--- a/src/main/java/am/ik/rontolisp/codegen/wasm/WasmLispCompiler.java
++++ b/src/main/java/am/ik/rontolisp/codegen/wasm/WasmLispCompiler.java
+@@ -11664,6 +11664,15 @@ public final class WasmLispCompiler implements LispCompiler {
+ 		int finalBuild = remap == null ? build : remap[build];
+ 		int finalCounted = remap == null ? counted : remap[counted];
+ 		shaken = am.ik.wasm.WasmLiteralTable.rewrite(shaken, f -> f >= 0 && (f == finalBuild || f == finalCounted));
++		String prepack = System.getProperty("rontolisp.wasm.debug-prepack");
++		if (prepack != null) {
++			try {
++				java.nio.file.Files.write(java.nio.file.Path.of(prepack + "." + shaken.length), shaken);
++			}
++			catch (java.io.IOException ex) {
++				throw new java.io.UncheckedIOException(ex);
++			}
++		}
+ 		if (packData) {
+ 			// Last, the initial memory packed: the active data segments one passive
+ 			// segment of LZ77 sequences the start function writes back first

@@ -168,7 +168,7 @@ does on it, on the interpreter, the JVM, a component and a Cloudflare Worker
 ([`examples/cloudflare-workers/hello-mvcfn-spring/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/hello-mvcfn-spring)),
 which `hello-mvcfn`'s `mvn -Pspring package` writes in `target/worker/`.
 
-The price is size: the hello world's Worker module is 0.80 MB, 0.44 MB with gzip, where
+The price is size: the hello world's Worker module is 0.79 MB, 0.43 MB with gzip, where
 `webmvc-fn-lite`'s is 0.24 MB. It is compiled
 [`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed): at
 `--optimize=size` it is 5.0 MB, 1.6 MB with gzip. There each function a thread can be
@@ -196,11 +196,11 @@ runtime hints then name four defaults, not eleven. The Cloudflare Worker modules
 
 | Program | Worker module | gzip -9 |
 | --- | --- | --- |
-| [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn), MVC.fn | 0.80 MB | 0.44 MB |
-| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn), MVC.fn | 1.67 MB | 0.83 MB |
-| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller), `@RestController` ([Annotated controllers](spring-mvc.md)) | 1.93 MB | 0.96 MB |
+| [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn), MVC.fn | 0.79 MB | 0.43 MB |
+| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn), MVC.fn | 1.66 MB | 0.81 MB |
+| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller), `@RestController` ([Annotated controllers](spring-mvc.md)) | 1.92 MB | 0.94 MB |
 
-So `mvcfn` is some 13% smaller than `rest-controller`, with gzip too, and without the three
+So `mvcfn` is some 14% smaller than `rest-controller`, with gzip too, and without the three
 beans it is some 6% larger. The other defaults (the
 locale resolver, the view resolver, the view name translator, the flash map manager) are
 some 0.03 MB more, not worth four beans of the program's own.
