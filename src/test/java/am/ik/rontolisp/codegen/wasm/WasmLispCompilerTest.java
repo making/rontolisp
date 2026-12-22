@@ -1331,6 +1331,29 @@ class WasmLispCompilerTest {
 		assertThat(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(declaredAtSize).length)
 			.isLessThan(
 					WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(undeclaredAtSize).length);
+		// A function whose head declares (optimize (speed 0)) declines the speed trades
+		// at the speed levels, as CLHS asks of speed 0; the size levels already decline
+		// them, where the declaration changes nothing.
+		String hot = """
+				(defun rol32d (x s) (logand (logior (ash x s) (ash x (- s 32))) 4294967295))
+				(defun mixd (a b)
+				  %s
+				  (let ((acc 0) (i 0))
+				    (tagbody top
+				      (setq acc (+ (logand (rol32d acc 7) 65535) (* a b) i))
+				      (setq i (+ i 1))
+				      (if (< i 64) (go top)))
+				    acc))
+				(print (mixd 12345 6789))
+				""";
+		List<LispVal> speedZero = LispReader.readAllFromString(hot.formatted("(declare (optimize (speed 0)))"));
+		List<LispVal> noDeclaration = LispReader.readAllFromString(hot.formatted(""));
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.NONE)) {
+			assertThat(WasmLispCompiler.builder().optimize(level).build().compile(speedZero).length)
+				.isLessThan(WasmLispCompiler.builder().optimize(level).build().compile(noDeclaration).length);
+		}
+		assertThat(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(speedZero))
+			.isEqualTo(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(noDeclaration));
 	}
 
 	@Test

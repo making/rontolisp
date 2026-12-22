@@ -122,6 +122,33 @@ public final class Field extends AccessibleObject implements Member {
         return made;
     }
 
+    // linedAll, where a library's class's line may hold fields reflection reads: one whose
+    // flags tell a use ('u', then its number among its class's) is read and written through
+    // the lowering's function of its class's uses (AccessibleObject.uses0); any other is
+    // absent
+    static Object[] ranAll(Class<?> declaring, String text, Object[] types, String module, int classFlags,
+            int test) {
+        // the test of owned, written here: what analyzes the program for each class a line is
+        // of then knows which of the two the line is, where one function asked by every reader
+        // answered either
+        if (module.charAt(0) != '~') {
+            return jdkAll(declaring, text, types, module, classFlags, test);
+        }
+        String packageName = ownPackage(declaring);
+        String topLevel = ownTopLevel(declaring, module);
+        int visible = classFlags & VISIBLE;
+        String[] entries = text.isEmpty() ? new String[0] : text.split(";");
+        Object[] made = new Object[entries.length];
+        for (int index = 0; index < made.length; index++) {
+            String[] words = entries[index].split(" ");
+            boolean runs = words[1].indexOf('u') >= 0;
+            made[index] = new Field(declaring, words[0], type(types, words[2]),
+                    flags(words[1], runs ? visible : visible | ABSENT), packageName, topLevel,
+                    runs ? uses0(declaring, use(words[1])) : null);
+        }
+        return made;
+    }
+
     // a field the lowering can tell a class declares, of a class whose members are not
     // kept: a JDK finds it, so the lookup is refused where any other name finds none
     static Field unknown(Class<?> declaring, String name) {

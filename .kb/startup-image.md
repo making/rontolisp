@@ -287,16 +287,21 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
 - **Budgets are counts, not times** (2026-12-14), so that a loaded machine builds the module a
   quiet one does: the run 60,000,000 function calls and loop steps
   (`rontolisp.startup-image.run.budget-steps`, `LispEvaluator.limitSteps`: a run asks no host,
-  so it cannot block), the fold 200,000,000 joins (`.fold.budget-joins`: `join` and `widened`
+  so it cannot block), the fold 300,000,000 joins (`.fold.budget-joins`: `join` and `widened`
   are most of its time); past either the program compiles as it came (an image without its
-  fold is the larger module). Each about a minute on a JVM here: `@EnableWebMvc`'s run
-  3,868,757 steps in 6.6 s (some 3 s of it the definitions), `rest-controller`'s 1,001,408 in
-  4.1 s; their folds 76,951,778 joins in 21.6 s (625,613 walks; the G1 binary 22.1 s) and
-  58,604,811 in 16.8 s. A start-up that never ends is declined after 13 s of compile where the
-  clock took 68. Pinned in `StartupImageTest` (the endless start-up). Of the fold's the fine walk
-  takes 10,000,000 first ("The fine walk first"). The closest of the examples (2026-12-22):
-  `spring-boot-rest-client`, 178.3 M joins (its Worker) and 179.0 M (its component) after the
-  fine walk's 10.0 M -- some 11 M left.
+  fold is the larger module). The run about a minute on a JVM here, the fold a minute and a
+  half: `@EnableWebMvc`'s run 3,868,757 steps in 6.6 s (some 3 s of it the definitions),
+  `rest-controller`'s 1,001,408 in 4.1 s; their folds 76,951,778 joins in 21.6 s (625,613
+  walks; the G1 binary 22.1 s) and 58,604,811 in 16.8 s. A start-up that never ends is declined
+  after 13 s of compile where the clock took 68. Pinned in `StartupImageTest` (the endless
+  start-up). Of the fold's the fine walk takes 10,000,000 first ("The fine walk first").
+  **The fold's budget was 200,000,000 until 2026-12-23**: a library's classes whose members
+  run are lines of a text since ([java-frontend.md](java-frontend.md), "A library's class a
+  member of which reflection runs is a line too"), which the fold reads less of than it read
+  of their arms. The closest of the examples, after the fine walk's 10.0 M: Spring Boot's
+  Worker 239.6 M joins (165.4 M with the arms), `spring-boot-rest-client`'s 224.0 M (178.3 M)
+  -- some 50 M left, where 11 M were. Its time is beside the backend's, not before it: the
+  Boot Worker's compile 1,253 -> 1,277 s of CPU, 7:24 -> 7:35 of wall (both at once, load 80).
 - Java's identity hashes are program state (`%java-identities`, an `eq` table, and its LCG
   count): frozen as they are. So are a weak or soft reference (the library's `Reference`: no
   collector of any target clears one) and a `ThreadLocal`'s values. A Lisp `eq` table is made

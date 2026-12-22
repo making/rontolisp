@@ -21,6 +21,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.clojure.ClojureArms;
 import am.ik.rontolisp.clojure.ClojureCaseMapping;
@@ -79,11 +80,13 @@ public final class ClojureLibrary {
 	 * designator's name, which exists nowhere there), {@code %clojure-host-string}
 	 * ({@code str}), {@code %clojure-host-instance-p} ({@code inst?}, {@code uuid?},
 	 * {@code uri?}, {@code class?}), {@code %clojure-host-class-instance-p} and
-	 * {@code %clojure-host-class-assignable-p} ({@code instance?} of a class value), and
-	 * {@code %clojure-host-throwable} (an exception's view of a value) answer NIL,
-	 * {@code %clojure-host-method} ({@code .getMessage} of a value that is no exception)
-	 * refuses, and {@code %clojure-other-hash} ({@code hash} of a value of no Clojure
-	 * kind) answers its identity hash.
+	 * {@code %clojure-host-class-assignable-p} ({@code instance?} of a class value),
+	 * {@code %clojure-host-throwable} (an exception's view of a value) and
+	 * {@code %clojure-host-duration} (the HTTP client's {@code :timeout} as a
+	 * {@code java.time.Duration}) answer NIL, {@code %clojure-host-method}
+	 * ({@code .getMessage} of a value that is no exception) refuses, and
+	 * {@code %clojure-other-hash} ({@code hash} of a value of no Clojure kind) answers
+	 * its identity hash.
 	 */
 	private static final String HOST_ARMS_WITHOUT_JAVA = """
 			(defun rontolisp::%clojure-host-class (x)
@@ -111,6 +114,9 @@ public final class ClojureLibrary {
 			  (declare (ignore c d))
 			  nil)
 			(defun rontolisp::%clojure-host-throwable (x)
+			  (declare (ignore x))
+			  nil)
+			(defun rontolisp::%clojure-host-duration (x)
 			  (declare (ignore x))
 			  nil)
 			(defun rontolisp::%clojure-host-class-rows (name)
@@ -589,7 +595,8 @@ public final class ClojureLibrary {
 		if (body != program && !referencesAny(body)) {
 			return new Splice(List.of(), body);
 		}
-		return new Splice(library(hostTarget, hostTarget && usesJava(body), made), body);
+		return new Splice(library(hostTarget, hostTarget && usesJava(body), made, ClojureArms.timesARequest(program)),
+				body);
 	}
 
 	/**
@@ -615,9 +622,10 @@ public final class ClojureLibrary {
 	 * The library a program splices: with or without the host arms (and without the
 	 * host's, where it is not), and with the arms of only the families whose values the
 	 * program makes (one that builds no sorted collection takes no sorted-collection
-	 * arm).
+	 * arm), and with the HTTP client's timeout only where the program may send one
+	 * ({@link ClojureArms#timesARequest}).
 	 */
-	private static List<LispVal> library(boolean host, boolean java, Set<ClojureArms.Family> made) {
+	private static List<LispVal> library(boolean host, boolean java, Set<ClojureArms.Family> made, boolean timed) {
 		List<LispVal> library = java ? forms() : host ? formsWithoutHostArms() : formsWithoutHost();
 		StringBuilder key = new StringBuilder(java ? "default" : host ? WITHOUT_HOST_ARMS : WITHOUT_HOST);
 		List<ClojureArms.Family> stripped = new ArrayList<>();
@@ -627,16 +635,83 @@ public final class ClojureLibrary {
 				stripped.add(family);
 			}
 		}
-		if (stripped.isEmpty()) {
+		if (!timed) {
+			key.append(" untimed-http");
+		}
+		if (stripped.isEmpty() && timed) {
 			return library;
 		}
 		return FORMS.computeIfAbsent(key.toString(), ignored -> {
-			List<LispVal> out = library;
+			// untimed first: a family's strip rewrites the refusal it stands in for
+			List<LispVal> out = timed ? library : untimedHttp(library);
 			for (ClojureArms.Family family : stripped) {
 				out = ClojureArms.strip(out, family);
 			}
 			return List.copyOf(out);
 		});
+	}
+
+	/**
+	 * The client's refusal for a program that may send no {@code :timeout}
+	 * ({@link #untimedHttp}): {@code :timeout} is refused by name, as before the client
+	 * took it.
+	 */
+	private static final String UNTIMED_HTTP = """
+			(defun rontolisp::%clojure-http-refuse-options (req)
+			  "Refuses by name an option of REQ no transport here honours."
+			  (dolist (refused
+			           '(("client" .
+			              "a client is the transport rontolisp:fetch picks for the target")
+			             ("interceptors" . "the request and response steps are built in")
+			             ("timeout" . "rontolisp:fetch has no timeout yet")
+			             ("version" . "the transport chooses the HTTP version")
+			             ("raw" . "the response is always the response map")
+			             ("expect-continue" .
+			              "the transport decides whether to expect 100-continue")))
+			    (if (rontolisp::%clojure-truthy
+			         (rontolisp::%clojure-http-option req (car refused)))
+			        (rontolisp::%clojure-unsupported-operation-exception
+			         (concatenate 'string "rontolisp.http-client: :" (car refused)
+			                      " is not supported: " (cdr refused))))))
+			""";
+
+	private static final String HTTP_TIMED = readName("rontolisp::%clojure-http-timed");
+
+	private static final String HTTP_TIMED_FAILURE = readName("rontolisp::%clojure-http-timed-failure");
+
+	// A library name as clojure.lisp's read spells it.
+	private static String readName(String symbol) {
+		return ((LispSymbol) LispReader.readAllFromString(symbol).get(0)).name();
+	}
+
+	/**
+	 * The library without the HTTP client's timeout, for a program naming no
+	 * {@code :timeout}: a call of {@code %clojure-http-timed} (the transport given the
+	 * request's deadline) is its transport, one of {@code %clojure-http-timed-failure} (a
+	 * passed deadline's exception) its condition, the two defuns are left out and the
+	 * refusal is {@link #UNTIMED_HTTP}'s. That is the client as it was before it took
+	 * {@code :timeout}, so no transport carries a timeout arm for it.
+	 */
+	private static List<LispVal> untimedHttp(List<LispVal> library) {
+		List<LispVal> out = new ArrayList<>(library.size());
+		for (LispVal form : standingIn(library, UNTIMED_HTTP)) {
+			String name = definedName(form);
+			if (!name.equals(HTTP_TIMED) && !name.equals(HTTP_TIMED_FAILURE)) {
+				out.add(untimedCalls(form));
+			}
+		}
+		return out;
+	}
+
+	private static LispVal untimedCalls(LispVal form) {
+		return LispTrees.rebuildSpine(form, node -> {
+			if (node instanceof LispCons call && call.car() instanceof LispSymbol head
+					&& (head.name().equals(HTTP_TIMED) || head.name().equals(HTTP_TIMED_FAILURE))
+					&& call.cdr() instanceof LispCons args) {
+				return args.car();
+			}
+			return null;
+		}, ClojureLibrary::untimedCalls);
 	}
 
 	/**

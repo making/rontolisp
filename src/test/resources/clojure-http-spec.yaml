@@ -571,11 +571,46 @@ cases:
       "DIR/missing (No such file or directory)"
   - name: what-no-transport-here-offers-is-refused-by-name
     source: |
-      (prn (try (http/get (url "/hello") {:timeout 1000}) (catch UnsupportedOperationException e (ex-message e))))
+      (prn (try (http/get (url "/hello") {:version :http2}) (catch UnsupportedOperationException e (ex-message e))))
       (prn (try (http/get (url "/lines") {:as :json}) (catch IllegalArgumentException e (ex-message e))))
     expected: |
-      "rontolisp.http-client: :timeout is not supported: rontolisp:fetch has no timeout yet"
+      "rontolisp.http-client: :version is not supported: the transport chooses the HTTP version"
       "No matching clause: :json"
+  # :timeout is the oracle's HttpRequest.Builder timeout: the head of each request is due
+  # within it (/slow answers after a second). Spelling :timeout makes this corpus a
+  # program whose transports carry their timeout arms; the Java `async` program and the
+  # host-fetch octet and proxy programs (ClojureHttpClientHostFetchE2eTest) are the
+  # untimed ones. The oracle's cast message goes on with the classes' modules.
+  - name: a-reply-head-is-due-within-the-timeout
+    source: |
+      (prn (try (http/get (url "/slow") {:timeout 100})
+                (catch java.net.http.HttpTimeoutException e [(instance? java.io.IOException e) (ex-message e)])))
+      (prn (try @(http/get (url "/slow") {:timeout 100 :async true})
+                (catch java.util.concurrent.ExecutionException e
+                  [(instance? java.net.http.HttpTimeoutException (ex-cause e)) (ex-message e)])))
+      (let [m @(http/get (url "/slow") {:timeout 100 :async true :async-catch identity})]
+        (prn [(instance? java.net.http.HttpTimeoutException (:ex-cause m)) (:ex-message m)]))
+      (prn (:body (http/get (url "/slow") {:timeout 60000})))
+      (prn (map #(:body (http/get (url "/hello") {:timeout %})) [nil false]))
+      (doseq [t [0 -1500 -3661001 1.5 "100" :x 100000000000000000000]]
+        (prn (try (http/get (url "/hello") {:timeout t})
+                  (catch IllegalArgumentException e (ex-message e))
+                  (catch ClassCastException e (re-find #"^class \S+ cannot be cast to class \S+" (ex-message e))))))
+      (prn (try (http/get (url "/hello") {:timeout 0 :async true}) (catch IllegalArgumentException e :at-the-call)))
+    expected: |
+      [true "request timed out"]
+      [true "java.net.http.HttpTimeoutException: request timed out"]
+      [true "request timed out"]
+      "slow"
+      ("hello-from-fetch" "hello-from-fetch")
+      "Invalid duration: PT0S"
+      "Invalid duration: PT-1.5S"
+      "Invalid duration: PT-1H-1M-1.001S"
+      "class java.lang.Double cannot be cast to class java.time.Duration"
+      "class java.lang.String cannot be cast to class java.time.Duration"
+      "class clojure.lang.Keyword cannot be cast to class java.time.Duration"
+      "Value out of range for long: 100000000000000000000"
+      :at-the-call
   - name: clojure-java-io-reads-an-http-url-through-fetch
     # clojure.java.io's reads of an http: URL (rontolisp.http-urls makes the program's
     # fetch their transport) are java.net.HttpURLConnection's, diffed against clj

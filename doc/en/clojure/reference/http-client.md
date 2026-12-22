@@ -51,6 +51,7 @@ Ring handler the same program serves on a local port.
 | `:throw` | `false` answers every status |
 | `:async` | `true` answers a future of the response |
 | `:async-then`, `:async-catch` | with `:async`: a function of the response, and of a map of the failure |
+| `:timeout` | how long the head of the reply may take ([Timeouts](#timeouts)) |
 
 A request sends `Accept: */*` and `Accept-Encoding: gzip, deflate` unless `:headers` names
 them, plus fetch's own `User-Agent`. Any other `:body` throws an `ex-info`.
@@ -157,6 +158,31 @@ true 200 true
 In a Preview 1 module (`--native`, `--host-fetch`) the request completes before the call
 returns, so a timed `deref` answers the response.
 
+## Timeouts
+
+`:timeout` limits how long the head of each reply may take, a redirect's included; the body
+is not timed. It is milliseconds, or a `java.time.Duration` where a program makes one (the
+interpreter, the JVM). One that passes throws `java.net.http.HttpTimeoutException`
+(`request timed out`), under `:async` at the `deref`; one that passes during the connect,
+its subclass `HttpConnectTimeoutException` (`HTTP connect timed out`), except under
+`--host-fetch`, where the host makes the connection. Zero or less throws
+`IllegalArgumentException` at the call (`Invalid duration: PT0S`), any other value
+`ClassCastException`.
+
+```clojure
+(ns example (:require [rontolisp.http-client :as http]))
+
+(println (:status (http/get "https://httpbin.ik.am/get" {:timeout 5000})))
+```
+
+```
+200
+```
+
+Only a program that spells the keyword `:timeout` carries the timeout: one that builds it
+at run time, `(keyword "timeout")`, is refused by name, and every other program compiles as
+if the client had no timeout.
+
 ## A reply as a stream
 
 With `:as :stream` the `:body` is a `java.io.InputStream` over the reply's octets, unread:
@@ -223,12 +249,14 @@ $ rontolisp proxy.clj -o src/worker.wasm --no-wasi --host-fetch --host-boundary=
 
 - The response has no `:version`, and its `:uri` is a string (babashka.http-client: a
   `java.net.URI`).
-- Refused by name: the options `:client`, `:interceptors`, `:timeout`, `:version`, `:raw`
-  and `:expect-continue`; the vars `client`, `default-client-opts` and the `->` builders,
+- Refused by name: the options `:client`, `:interceptors`, `:version`, `:raw` and
+  `:expect-continue`; the vars `client`, `default-client-opts` and the `->` builders,
   which make a `java.net.http` client; the namespace `babashka.http-client` itself, which
   points here.
 - A transport failure is a `java.io.IOException` (babashka.http-client: its subclass, such as
   `java.net.ConnectException`).
+- A `:timeout` under a millisecond is one millisecond, and one over 2,147,483,647 (24.8
+  days) is that long.
 - Under `--host-fetch` the host's own `fetch` follows redirects (up to 20), so `:uri` is the
   URL requested, and decompresses a reply itself, so `:headers` lack its
   `content-encoding` and `content-length`.

@@ -2967,6 +2967,10 @@ final class JavaIntrinsics {
 										list(new LispSymbol("%jdk-tests"), test, value))));
 			});
 		}
+		// a member of a library's class whose line of the members' text tells its use:
+		// the lowering's function over the class objects, told the class and the use
+		natives.put("java.lang.reflect.AccessibleObject.uses0(Class,int)",
+				(lowering, call) -> list(new LispSymbol("%class-uses"), call.argument(0), call.argument(1)));
 		// the members of a class in full, a class's modifiers and an instance of its
 		// constructor of no parameter
 		natives.put("java.lang.Class.members0(Class,int)", (lowering, call) -> lowering.classReflection(call, 9));

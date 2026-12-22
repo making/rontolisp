@@ -153,7 +153,7 @@ class ClojureHttpClientTest {
 	}
 
 	@Test
-	void onlyAProgramOpeningAReaderOverAReplyCarriesTheGrayStreams() {
+	void onlyAProgramOpeningAReaderOrNamingATimeoutCarriesIt() {
 		// a reader over a reply is a Gray stream: the protocol, and the rewrite routing
 		// every stream call through its dispatch, come in only where such a reader can
 		// be made, never with the client alone
@@ -164,10 +164,27 @@ class ClojureHttpClientTest {
 		String reading = expanded("(ns a (:require [rontolisp.http-client :as http] [clojure.java.io :as io]))"
 				+ " (println (line-seq (io/reader (:body (http/get \"http://x/\" {:as :stream})))))");
 		assertThat(reading).contains("(DEFCLASS RONTOLISP::%TEXT-PULL-STREAM ").contains("%GRAY-READ-LINE-DISPATCH");
+		// likewise the timeout: the transport's request options and the client's timed
+		// request come in only where the program spells :timeout; any other keeps the
+		// client that refuses it by name
+		String untimed = expanded(REQUIRE + " (println (:body (http/get \"http://x/\")))", true);
+		assertThat(untimed).doesNotContain(":FIRST-BYTE-TIMEOUT")
+			.doesNotContain("%FETCH-REQUEST-OPTIONS")
+			.doesNotContain("%CLOJURE-HTTP-TIMED")
+			.contains("rontolisp:fetch has no timeout yet");
+		String timed = expanded(REQUIRE + " (println (:body (http/get \"http://x/\" {:timeout 100})))", true);
+		assertThat(timed).contains("(DEFUN %FETCH-REQUEST-OPTIONS ")
+			.contains("(RONTOLISP::%CLOJURE-HTTP-TIMED TRANSPORT ")
+			.contains("(RONTOLISP::%CLOJURE-HTTP-TIMED-FAILURE C)")
+			.doesNotContain("rontolisp:fetch has no timeout yet");
 	}
 
 	private static String expanded(String source) {
-		return CompileFrontendAccess.clojure(source, false, false)
+		return expanded(source, false);
+	}
+
+	private static String expanded(String source, boolean component) {
+		return CompileFrontendAccess.clojure(source, component, component)
 			.forms()
 			.stream()
 			.map(LispVal::print)

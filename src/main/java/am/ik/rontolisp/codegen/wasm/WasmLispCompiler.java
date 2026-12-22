@@ -6119,6 +6119,13 @@ public final class WasmLispCompiler implements LispCompiler {
 			// float site takes raw (WasmDeclaredDoubles)
 			funcCtx.declaredIntegers = WasmIntFusionCompiler.functionBodyDeclaredIntegers(defun.bodyExprs, funcCtx);
 			funcCtx.declaredDoubles = WasmDeclaredDoubles.functionBodyDeclared(defun.bodyExprs, funcCtx);
+			// (declare (optimize (speed 0))) at the body head declines the speed trades,
+			// as a leaf's cold copy does; the size levels already decline them, so there
+			// the declaration changes nothing (DeclaredOptimize).
+			if (!funcCtx.optimize.prefersSizeOverSpeed()
+					&& am.ik.rontolisp.compiler.DeclaredOptimize.functionBodyDeclaresSpeedZero(defun.bodyExprs)) {
+				funcCtx.declinesSpeedTrades = true;
+			}
 
 			// Determine which params are captured by nested lambdas, or assigned inside
 			// a landing-pad region (WasmLandingPad): either way they live in a cell.
@@ -13868,7 +13875,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * Whether this copy of a leaf's body declines the speed trades, as
 		 * {@code --optimize=size} does
 		 * ({@link WasmIntFusionCompiler#speedTradesEnabled}): the copy a filled cell runs
-		 * ({@link WasmLeafVersioning}).
+		 * ({@link WasmLeafVersioning}), or a defun whose head declares
+		 * {@code (optimize (speed 0))} at a speed level.
 		 */
 		boolean declinesSpeedTrades;
 
