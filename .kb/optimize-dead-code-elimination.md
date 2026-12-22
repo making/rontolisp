@@ -194,11 +194,17 @@ segment as one active segment per surviving run, **each at the address it alread
   `spring-di` at size 1,799,875 -> 1,799,615, the size report's `zlib` -32 (optimize and size),
   `httpbin` -55, `httpbin-component` -47; the other Java Workers, the size report's other rows
   and the ci-spec corpus as one program (optimize, size) the same bytes. Pinned:
-  `WasmTreeShakerTest#whatAnUnrelatedConstantEqualToABlobsBaseKeeps`. **Left**: a cut splits its
-  segment whatever its length, so a dead run shorter than the new segment's header (flags,
-  address, length: 6-8 B) costs bytes -- the fix took the hello world's segments 85 -> 93, three
-  of them 1-12 B; keeping such a run (never a row probed elsewhere, whose reader takes it as
-  zeros) changes what the tests asserting a short string's absence mean.
+  `WasmTreeShakerTest#whatAnUnrelatedConstantEqualToABlobsBaseKeeps`.
+- **A cut of fewer bytes than the segment it would open costs is written as zeros**
+  (`rebuildDataSection`, 2026-12-22): the run before it goes on through the cut, by the exact
+  bytes of the two shapes (flags, address, length: 6-8 B a segment; a tie splits). The memory
+  is the same -- a cut reads as zeros either way, and a packed module's image is byte for
+  byte what it was -- and a dead string is as absent. What made it due: the intern table's
+  byte of a cut string, a cut of one byte.
+- **A range may follow another** (`DroppableDataRange.followedBy`): cut exactly when its
+  leader is, whatever cites either. For a byte a table holds of a string, which the table's
+  reader must find zero where the string's bytes are. Both pinned by
+  `WasmTreeShakerTest#aRangeProbedElsewhereStaysWhileItsOwnBytesAreStillCited`.
 - **A closure's funcId is such a constant** (the `TYPE_CLOSURE` field is i32): on Preview 1 /
   `--no-wasi` the funcIds (~330 on a small program) fall inside the blob that starts at 256, so each
   live one keeps the string it lands in. Exact size equality across a funcId shift holds only under
@@ -235,12 +241,11 @@ segment as one active segment per surviving run, **each at the address it alread
   into its caller and leave the claim naming a function the shake kills. Pins:
   `anIntegerLiteralEqualToARuntimeTableAddressDoesNotKeepTheTable`,
   `WasmTreeShakerTest.whatAnUnrelatedConstantEqualToABlobsBaseKeeps`.
-- **The runtime intern table**: each candidate's row in `buildInternBlob` (a pair, or a packed word
-  or two: `internRowStarts`) is a droppable range OF ITS OWN, probed on the STRING's interval (the
-  five-argument `DroppableDataRange`; its only reader must tolerate cut bytes reading as zeros).
-  `_intern` skips a row whose first word is 0 (else a zero-length probe matches the first hole -- `'||` is a live
-  zero-length entry); a candidate first interned AFTER the snapshot has no row, which is why `T` is
-  interned before it.
+- **The runtime intern table** (`StringTable.internTable`) names a string by its length, a byte
+  that FOLLOWS the candidate's range: string and byte are zeros together, and `_intern` passes
+  a zero byte's string by ([symbol-runtime-api.md](symbol-runtime-api.md), "`_intern` is a hash
+  table", which has the entry's shapes and which are never cut). A candidate first interned
+  AFTER the snapshot is not in the table, which is why `T` is interned before it.
 - **`_fun_name` is the inverse shape**: a name's bytes are decided by the table's reader, but a
   deduplicated name is also a symbol a live body builds (`VECTOR`, `-`), so `ownCitationKeeps` keeps
   it while any body cites it, and `StringTable.addFunName` claims only a name no OTHER blob pinned
@@ -690,7 +695,8 @@ them and the packed one last; every `array.new_data`/`array.init_data`/`memory.i
 data index is renumbered (`WasmSections.RefKind.DATA`, recorded by `scanFinishedBody`), so no
 empty placeholder segment is left. Not for a served component (decoded per instance); a
 `--no-wasi` module (a Worker) packs too (raw bytes are the target its size is asked in, gzip a
-few percent either way), keeping PACKED layout records and intern rows: WIDE grew modules under
+few percent either way), keeping PACKED layout records (and intern rows, while the intern table
+had rows: [symbol-runtime-api.md](symbol-runtime-api.md)): WIDE grew modules under
 `MIN_SAVING` (hello-java +183 B, Calc +181, httpbin +2,767, httpbin component core +2,612) and
 was 4,997 B larger than PACKED on rest-controller `Application` even packed. Not where it saves
 under `MIN_SAVING` (16 KiB).

@@ -16237,6 +16237,25 @@ class WasmLispCompilerIntegrationTest {
 						(print (symbol-name (intern (aref *rc-names* 31999))))
 						""")), 1_200_000_000L))
 			.isEqualTo("\"RC-31999\"");
+		// The compile-time table names a string by where the one before it ended
+		// (StringTable.internTable): a structure's name is the last bytes of its tag, a
+		// name of 300 bytes is placed by its address, and the names of a function the
+		// tree shaker cut are passed by to the first byte that is no zero.
+		String named = """
+				(defstruct ri-box v)
+				(defun ri-dead () (list 'ri-dead-a 'ri-dead-b "ri dead text"))
+				(print (list (eq (intern "RI-BOX") 'ri-box) (eq (intern "%1$s") '%1$s)
+				             (eq (intern "RI-LIVE") 'ri-live) (ri-box-v (make-ri-box :v 7))))
+				""".formatted("Q".repeat(300));
+		assertThat(compileAndRunPrelude(named)).isEqualTo("(T T T 7)");
+		assertThat(compileAndRunComponent(named)).isEqualTo("(T T T 7)");
+		// The first intern hashes that table, eight bytes a step: with a string of
+		// 3,000,000 bytes in it 29.6 M fuel, 20.0 M of them the module's start
+		// (2026-12-22, wasmtime 51); a byte a step was 74.1 M.
+		assertThat(compileAndRunWithFuel(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(
+				"(defvar *ri-long* \"" + "q".repeat(3_000_000) + "\")\n(print (symbol-name (intern \"RI-FRESH\")))\n")),
+				45_000_000L))
+			.isEqualTo("\"RI-FRESH\"");
 		assertThat(
 				compileAndRunWithFuel(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
 						(defvar *sn-syms* '(alpha beta gamma delta epsilon zeta eta))
