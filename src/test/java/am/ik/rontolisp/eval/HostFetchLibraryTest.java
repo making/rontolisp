@@ -53,8 +53,8 @@ class HostFetchLibraryTest {
 			.contains(":as \"" + HostFetchLibrary.IMPORT_FIELD + "\"");
 		// Request side: every record field a host receives crosses, as its own JSON key.
 		// The two deadlines do not in a program naming neither, which keeps the lowering
-		// it had; one naming a timeout hands its host the first byte's and refuses a
-		// connect timeout at the call.
+		// it had; one naming a timeout hands its host the first byte's and only validates
+		// a connect timeout, which the host's own connection limits stand in for.
 		for (FetchResponseShape.Field field : FetchResponseShape.hostRequestFields()) {
 			assertThat(source).as("request field '%s' is carried", field.name()).contains(field.keyword());
 		}
@@ -64,7 +64,8 @@ class HostFetchLibraryTest {
 		// dispatch over every class of the program (.kb/json.md)
 		assertThat(source).contains("(rontolisp::%json-stringify-head").doesNotContain("rontolisp:json-stringify");
 		assertThat(HostFetchLibrary.source(boundary, false, true))
-			.contains("(when (rontolisp::%host-fetch-timeout options :connect-timeout \":connect-timeout\")")
+			.contains("(rontolisp::%host-fetch-timeout options :connect-timeout \":connect-timeout\")")
+			.doesNotContain("is not supported")
 			.contains("(list :FIRST-BYTE-TIMEOUT timeout)")
 			.doesNotContain(":CONNECT-TIMEOUT");
 		// Response side: every record field is read back by its JSON key, in record

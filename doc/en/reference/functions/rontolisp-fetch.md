@@ -178,8 +178,12 @@ request `:body` from an s-expression.
 - A reply whose transfer fails part-way (the connection closes before the
   body it announced has arrived) signals an error instead of reading as a
   shorter body, when its `:body` is drained.
-- `:connect-timeout` is an error when `fetch` is called on a `--no-wasi` reactor
-  with `--host-fetch` (the host owns the connection); `:first-byte-timeout` is
-  kept there, by the glue `--emit-js-glue` writes. Both fail the request in the
-  browser playground. The words of a timeout's error are the transport's, so
-  they differ between backends; nothing times the body.
+- On a `--no-wasi` reactor with `--host-fetch` and in the browser playground,
+  `:connect-timeout` is accepted and has no effect: the host makes the
+  connection, under its own limits (a platform `fetch` takes no time limit for
+  it). `:first-byte-timeout` is kept there, by the glue `--emit-js-glue` writes
+  and by the playground's page. Where the playground falls back to synchronous
+  requests, and in a program it compiles, `:first-byte-timeout` fails the
+  request: a synchronous request cannot time the start of the response alone.
+  The words of a timeout's error are the transport's, so they differ between
+  backends; nothing times the body.

@@ -851,19 +851,25 @@
 		// into its SharedArrayBuffer as [i32 state, i32 length, payload at byte offset 8],
 		// then wake the worker. State 2 is a reply: the status and the fields as UTF-8
 		// lines, an empty line (CR LF each), then the body's octets as they came. State 1
-		// is "ERR", U+0001 and the words of a failure (BrowserHttp.awaitResponse).
+		// is "ERR", U+0001 and the words of a failure (BrowserHttp.awaitResponse). A
+		// request's firstByteTimeout aborts the fetch unless the head is in by then; the body
+		// is not timed.
 		async function brokerFetch(m) {
 			const i32 = new Int32Array(m.sab, 0, 2);
 			let state = 2;
 			let head;
 			let body;
+			const late = m.firstByteTimeout === undefined ? undefined : new AbortController();
+			const timer = late && setTimeout(() => late.abort(), m.firstByteTimeout);
 			try {
 				const headers = {};
 				const hs = (m.reqHeaders || "").split("\n");
 				for (let i = 0; i + 1 < hs.length; i += 2) {
 					if (hs[i].length > 0) headers[hs[i]] = hs[i + 1];
 				}
-				const resp = await fetch(m.url, { method: m.method, headers, body: m.body === null ? undefined : m.body });
+				const resp = await fetch(m.url, { method: m.method, headers, body: m.body === null ? undefined : m.body,
+					signal: late?.signal });
+				clearTimeout(timer);
 				body = new Uint8Array(await resp.arrayBuffer());
 				// The browser decodes a content coding it knows, so the octets are the decoded
 				// ones: the head drops the field naming the coding, and the length with it.
@@ -877,8 +883,10 @@
 				head = new TextEncoder().encode(resp.status + "\r\n" + fields + "\r\n");
 				if (m.sab.byteLength < 8 + head.length + body.length) m.sab.grow(8 + head.length + body.length);
 			} catch (err) {
+				clearTimeout(timer);
 				state = 1;
-				head = new TextEncoder().encode("ERR\u0001" + (err && err.message ? err.message : "request failed"));
+				head = new TextEncoder().encode("ERR\u0001" + (late?.signal.aborted ? "request timed out"
+					: err && err.message ? err.message : "request failed"));
 				body = new Uint8Array(0);
 			}
 			const view = new Uint8Array(m.sab);

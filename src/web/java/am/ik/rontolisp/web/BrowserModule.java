@@ -177,10 +177,13 @@ final class BrowserModule {
 					  };
 					  // The request the module made (FetchResponseShape's request record), sent at
 					  // once; the reply is the handle the module holds, its head the JSON the
-					  // runner answers, the fields lowercased and in order of name.
+					  // runner answers, the fields lowercased and in order of name. The browser
+					  // makes the connection under its own limits, so a connect timeout has no
+					  // effect; a synchronous request answers when its body is in, so it cannot
+					  // time the head alone.
 					  var send = function (request) {
-					    if (request['connect-timeout'] !== undefined || request['first-byte-timeout'] !== undefined) {
-					      throw new Error(':connect-timeout and :first-byte-timeout are not supported in the browser playground');
+					    if (request['first-byte-timeout'] !== undefined) {
+					      throw new Error('fetch: :first-byte-timeout is not supported by a compiled module in the browser playground, whose requests are synchronous');
 					    }
 					    var xhr = new XMLHttpRequest();
 					    xhr.open(request.method, request.url, false);
