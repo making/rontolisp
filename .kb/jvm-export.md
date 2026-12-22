@@ -276,7 +276,11 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
   - Pinned by `MavenBuildE2eTest#aJavaProgramBuildsToWasmThatPrintsWhatTheJdkPrints`
     (`-Drontolisp.concurrent=true` and `=false`).
 - **The native binary compiles where there is one of the plugin's build** (`engine`,
-  `CompilerBinary`, `BinaryCompile`, 2026-12-22). **Invariant: the output and the status
+  `CompilerBinary`, `BinaryCompile`, 2026-12-22). **`engine` defaults to `embedded`** (user,
+  2026-12-22): a downloaded binary is checked by TLS and its `-v` alone, so a build
+  downloads one only under `auto` or `binary` until a published digest is checked before
+  it runs; `MavenBuildE2eTest` asserts the default leaves a named `<binary>` unused.
+  **Invariant: the output and the status
   file are the JVM compile's, and so is what the build says but for one line naming the
   binary; with no binary of the build, or one that ends as no compile ends, the JVM
   compiles, and nothing of the binary fails a build.** Why: half the CPU of a compile in
