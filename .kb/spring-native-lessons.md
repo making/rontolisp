@@ -372,6 +372,13 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
     files in the jar and `-H:ConfigurationFileDirectories` of copies with `foreign.upcalls`
     emptied (built and run so: the same module as the binary without). The image built
     with the profile keeps the files as they are.
+  - **A profile of an older tree still serves**: the tree `3706912e1` (three items on:
+    the reflection tables' lines of members, the fetch timeouts, a speed-0 defun's cold
+    code, the two levers of 2026-12-23) built with the profile `70390f766`'s instrumented
+    binary wrote, against the same tree built without, the two started together: 246.5 ->
+    218.5 s (load 40 falling to 14), 361.5 -> 327.7 s (100 falling to 27), 496 -> 380 s
+    on a machine booked over (14 rising to 100); the same bytes (4,035,870 / 2,048,890
+    `035faf3d9658ac0a`). 9% to 11% where the tree's own profile gave 15%.
   - **Trap: one phase of one compile moves by a tenth between two binaries of one tree**
     (the fold 44.7 and 47.8 s, the start-up run 37.4 and 39.1 s in the first row's two
     columns without a profile): a lever of 3 s is read off its phase's thread CPU over

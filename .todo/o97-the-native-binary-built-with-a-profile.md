@@ -35,6 +35,10 @@ Nothing measured loses by that one profile: the Java examples' corpus 14% less C
 interpreter 9% to 33% sooner on the bench report's fourteen programs, a Common Lisp and a
 Clojure compile 19% and 7% sooner, every output the same bytes.
 
+A profile of an older tree still serves: `3706912e1` built with the profile of
+`70390f766` (three items older) is 28 and 34 s sooner than built without (9% to 11%,
+where the tree's own profile gave 15%).
+
 ## Plan
 
 1. What trains it: one Spring compile served everything measured. Decide whether an
@@ -42,8 +46,8 @@ Clojure compile 19% and 7% sooner, every output the same bytes.
    against the Spring profile alone).
 2. Where the profile comes from: made in the `native-image` job (an instrumented build, the
    training, the build with the profile: about twice the job, on each platform of the
-   matrix), or kept and made again from time to time (its size, and how a profile of an
-   older tree does: measure one).
+   matrix), or kept and made again from time to time (41.8 MB as written; a profile three
+   items old keeps two thirds of the gain).
 3. The other platforms of the matrix: whether `--pgo-instrument` builds there and what a
    profile of Linux does for them.
 
