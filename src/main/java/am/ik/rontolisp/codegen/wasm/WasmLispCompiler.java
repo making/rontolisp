@@ -11692,6 +11692,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// "Code no path reaches, and blocks no branch names"). Nothing a run executes,
 		// so not only at the size level; in place, renumbering nothing.
 		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(shaken);
+		if (prefersSize) {
+			// At the size level, behind everything: a dispatch whose arms each leave the
+			// function is one call through a table of functions, an arm a slot
+			// (.kb/optimize-dead-code-elimination.md, "The arms of a dispatch, a table
+			// of functions"). An indirect call where a branch and a direct one stood, so
+			// not at the speed level; and the last, since every pass above leaves a
+			// module with a table as it is.
+			shaken = am.ik.wasm.WasmTabledArms.table(shaken);
+		}
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
 		}
