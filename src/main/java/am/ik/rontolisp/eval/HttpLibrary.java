@@ -19,6 +19,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.clojure.ClojureArms;
 import am.ik.rontolisp.compiler.ClackEnv;
 import am.ik.rontolisp.compiler.FetchResponseShape;
 import am.ik.rontolisp.compiler.WitExportDirective;
@@ -126,7 +127,7 @@ public final class HttpLibrary {
 		// with no request-options, by the forms it had before fetch took the two options,
 		// so no request-options member is bound (and a component that serves keeps the
 		// import block without them, WasmServeComponentBuilder.blockFor).
-		List<LispVal> httpForms = FetchResponseShape.namesTimeout(program) ? forms() : untimed(forms());
+		List<LispVal> httpForms = namesTimeout(program) ? forms() : untimed(forms());
 		// The library's defuns by name, in source order.
 		Map<String, LispVal> defunOf = new LinkedHashMap<>();
 		for (LispVal form : httpForms) {
@@ -206,6 +207,20 @@ public final class HttpLibrary {
 					""".formatted(handler, requestBody), Features.INTERPRETER));
 		}
 		return out;
+	}
+
+	/**
+	 * Whether a transport carries its timeout arms for the program, the gate every
+	 * transport's splice asks before a front end's library is spliced: the program names
+	 * {@code :connect-timeout} or {@code :first-byte-timeout}
+	 * ({@link FetchResponseShape#namesTimeout}), or it may send a Clojure HTTP client
+	 * request with a {@code :timeout} ({@link ClojureArms#timesARequest}), which the
+	 * client's library, spliced later, passes on as {@code :first-byte-timeout}.
+	 * @param program the top-level forms
+	 * @return {@code true} when a timeout is to be carried
+	 */
+	public static boolean namesTimeout(List<LispVal> program) {
+		return FetchResponseShape.namesTimeout(program) || ClojureArms.timesARequest(program);
 	}
 
 	/**

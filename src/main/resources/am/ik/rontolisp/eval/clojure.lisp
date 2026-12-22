@@ -1763,6 +1763,20 @@
                      "isInstance" x)
         (error () nil))))
 
+(defun rontolisp::%clojure-host-duration (x)
+  "The milliseconds of X when X is a host java.time.Duration (a :timeout of
+   the HTTP client), else NIL: 0 for zero or less, a part of a millisecond
+   one, and at most what an int holds. A host arm like %clojure-host-class: a
+   program with no java: operator gets a body answering NIL, since no host
+   object exists there."
+  (if (rontolisp::%clojure-host-instance-p x "java.time.Duration")
+      (let ((seconds (java:call x "getSeconds"))
+            (nanos (java:call x "getNano")))
+        (if (or (< seconds 0) (and (= seconds 0) (= nanos 0)))
+            0
+            (min 2147483647
+                 (max 1 (+ (* seconds 1000) (floor nanos 1000000))))))))
+
 (defun rontolisp::%clojure-host-object-p (x class-name)
   "instance?'s host arm: whether X is a host object of the class CLASS-NAME.
    The arm test of the host-object family (clojure/ClojureArms): a program
@@ -23631,7 +23645,6 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
            '(("client" .
               "a client is the transport rontolisp:fetch picks for the target")
              ("interceptors" . "the request and response steps are built in")
-             ("timeout" . "rontolisp:fetch has no timeout yet")
              ("version" . "the transport chooses the HTTP version")
              ("raw" . "the response is always the response map")
              ("expect-continue" .
@@ -23759,6 +23772,114 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
       (concatenate 'string (car (rontolisp::%clojure-condition-chain c)) ": "
                    (princ-to-string c))))
 
+;; The :timeout option, the oracle's HttpRequest.Builder timeout: the head of each
+;; request (each redirect's too) is due within it, the body is not timed. A program
+;; that never spells :timeout splices these without it (eval/ClojureLibrary,
+;; untimedHttp): %clojure-http-timed then answers its transport and
+;; %clojure-http-timed-failure its condition, and :timeout is refused by name.
+
+(defun rontolisp::%clojure-http-duration-text (ms)
+  "java.time.Duration's toString of MS milliseconds, zero or less, as its
+   Javadoc spells it: PT, then the hours, the minutes and the seconds with
+   their fraction, each part that is zero left out, PT0S for zero. MS is a
+   long, so the arithmetic is the machine's."
+  (declare (type (signed-byte 64) ms))
+  (let ((hours (truncate ms 3600000))
+        (minutes (truncate (rem ms 3600000) 60000))
+        (seconds (truncate (rem ms 60000) 1000))
+        (millis (rem ms 1000)))
+    (declare (type (signed-byte 64) hours minutes seconds millis))
+    (if (= ms 0)
+        "PT0S"
+        (concatenate 'string "PT"
+         (if (< hours 0) (concatenate 'string (princ-to-string hours) "H") "")
+         (if (< minutes 0)
+             (concatenate 'string (princ-to-string minutes) "M")
+             "")
+         (if (or (< seconds 0) (< millis 0))
+             (concatenate 'string "-" (princ-to-string (- seconds))
+                          (if (< millis 0)
+                              (string-right-trim "0"
+                                                 (concatenate 'string "."
+                                                              (subseq
+                                                               (princ-to-string
+                                                                (- 1000 millis))
+                                                               1)))
+                              "") "S")
+             "")))))
+
+(defun rontolisp::%clojure-http-timeout-millis (value)
+  "The milliseconds the :timeout VALUE gives a request, nil for none (nil or
+   false): an integer, or a host java.time.Duration, positive -- a part of a
+   millisecond is one, and the longest is what an int holds. A zero or
+   negative one is the builder's IllegalArgumentException, an integer past a
+   long Clojure's, any other value the oracle's ClassCastException."
+  (cond ((not (rontolisp::%clojure-truthy value)) nil)
+        ((integerp value)
+         (cond ((or (> value 9223372036854775807)
+                    (< value -9223372036854775808))
+                (rontolisp::%clojure-illegal-argument-exception
+                 (concatenate 'string "Value out of range for long: "
+                              (princ-to-string value))))
+               ((> value 0) (min value 2147483647))
+               (t (rontolisp::%clojure-illegal-argument-exception
+                   (concatenate 'string "Invalid duration: "
+                    (rontolisp::%clojure-http-duration-text value))))))
+        (t (let ((ms (rontolisp::%clojure-host-duration value)))
+             (cond ((null ms)
+                    (rontolisp::%clojure-class-cast-exception
+                     (concatenate 'string "class "
+                      (rontolisp::%clojure-class-name-of value)
+                      " cannot be cast to class java.time.Duration")))
+                   ((= ms 0)
+                    (rontolisp::%clojure-illegal-argument-exception
+                     (concatenate 'string "Invalid duration: "
+                                  (rontolisp::%clojure-host-string value))))
+                   (t ms))))))
+
+(defun rontolisp::%clojure-http-timed (transport req)
+  "TRANSPORT, or for the request REQ with a :timeout a transport sending each
+   request with that first-byte timeout; a :timeout that is no duration is
+   refused here, at the call."
+  (let ((ms
+         (rontolisp::%clojure-http-timeout-millis
+          (rontolisp::%clojure-http-option req "timeout"))))
+    (if ms
+        (lambda (url options)
+          (funcall transport url (cons :first-byte-timeout (cons ms options))))
+        transport)))
+
+(defun rontolisp::%clojure-http-says (text words)
+  "Whether the string TEXT ends with one of the strings WORDS."
+  (dolist (word words nil)
+    (let ((from (- (length text) (length word))))
+      (if (and (>= from 0) (string= word (subseq text from))) (return t)))))
+
+(defun rontolisp::%clojure-http-timed-failure (c)
+  "The transport failure C, unless its text ends in a passed deadline's words
+   on one of the transports (the JDK's, wasi:http's error codes): then the
+   oracle's HttpConnectTimeoutException for the connection, over one of its
+   own, or its HttpTimeoutException for the head is signalled in its place."
+  (let ((text (princ-to-string c)))
+    (cond ((rontolisp::%clojure-http-says text
+            '("connect timed out" "CONNECTION-TIMEOUT"))
+           (let ((classes
+                  '("java.net.http.HttpConnectTimeoutException"
+                    "java.net.http.HttpTimeoutException" "java.io.IOException"
+                    "java.lang.Exception" "java.lang.Throwable")))
+             (error
+              (c%e-new classes "HTTP connect timed out" nil
+                       (c%e-new classes "HTTP connect timed out" nil nil)))))
+          ((rontolisp::%clojure-http-says text
+                                          '("request timed out"
+                                            "CONNECTION-READ-TIMEOUT"
+                                            "HTTP-RESPONSE-TIMEOUT"))
+           (error
+            (c%e-new '("java.net.http.HttpTimeoutException"
+                       "java.io.IOException" "java.lang.Exception"
+                       "java.lang.Throwable") "request timed out" nil nil)))
+          (t c))))
+
 ;; The exchange's steps are plain defuns answering the future of an async-lambda,
 ;; not async-defuns: the library pruner drops an unreached defun, and keeps every
 ;; other top-level form.
@@ -23773,7 +23894,9 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
                            (funcall transport url
                             (list :method method :headers fields :body body)))))
                      res)
-       (error (c) (rontolisp::%clojure-io-exception (princ-to-string c)))))))
+       (error (c)
+         (rontolisp::%clojure-io-exception
+          (princ-to-string (rontolisp::%clojure-http-timed-failure c))))))))
 
 (defun rontolisp::%clojure-http-follow (request transport)
   "The future of the request (url method fields body) and the redirects it
@@ -24098,7 +24221,9 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
          (async
           (rontolisp::%clojure-truthy
            (rontolisp::%clojure-http-option (car prepared) "async")))
-         (future (rontolisp::%clojure-http-exchange prepared transport async)))
+         (future
+          (rontolisp::%clojure-http-exchange prepared
+           (rontolisp::%clojure-http-timed transport (car prepared)) async)))
     (if async future (rontolisp::%future-force future))))
 
 ;;;; The ring.util kernels: rontolisp.internal.ring, the namespace only the

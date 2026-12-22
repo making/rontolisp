@@ -106,6 +106,50 @@ public final class ClojureArms {
 		return false;
 	}
 
+	/**
+	 * Whether the lowered program may send a {@code rontolisp.http-client} request with a
+	 * {@code :timeout}: it calls the request kernel and spells the keyword
+	 * {@code :timeout} somewhere. Such a program names the fetch timeout option, so the
+	 * transports carry their timeout arms (the gate before the library is spliced, which
+	 * spells it), and splices the client's timed request; any other keeps the untimed
+	 * one, which refuses {@code :timeout} by name. A program that builds the keyword at
+	 * run time without spelling it is one of the others.
+	 * @param program the top-level forms
+	 * @return {@code true} when the client's timeout is to be carried
+	 */
+	public static boolean timesARequest(List<LispVal> program) {
+		boolean request = false;
+		boolean keyword = false;
+		for (LispVal form : program) {
+			request = request || mentions(form, ClojureKernelLowering.HTTP_REQUEST);
+			keyword = keyword || spellsKeyword(form, TIMEOUT);
+			if (request && keyword) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static final String TIMEOUT = "timeout";
+
+	// Whether FORM holds the lowered keyword NAME, a (:c%keyword "name") cell run --
+	// the tail of a (list :c%keyword "name") call or a quoted keyword alike.
+	private static boolean spellsKeyword(LispVal form, String name) {
+		LispVal rest = form;
+		while (rest instanceof LispCons cons) {
+			if (cons.car() instanceof LispSymbol tag && tag.name().equals(":C%KEYWORD")
+					&& cons.cdr() instanceof LispCons tail && tail.car() instanceof LispString string
+					&& string.value().equals(name)) {
+				return true;
+			}
+			if (spellsKeyword(cons.car(), name)) {
+				return true;
+			}
+			rest = cons.cdr();
+		}
+		return false;
+	}
+
 	private static boolean mentions(LispVal form, String name) {
 		LispVal rest = form;
 		while (rest instanceof LispCons cons) {
