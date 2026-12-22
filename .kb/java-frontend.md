@@ -2262,6 +2262,11 @@ Nobody read GraalVM's or OpenJDK's sources
   +119, -553 / -549, +212 / -94 and -659 / -1,001: the pack takes the words cut for less
   than their length, so the raw bytes of three Workers are not paid. Paid by
   `%class-named` as one text ("A class by a computed name").
+  **By function** (2026-12-22, after the text; the source path's names on and off in one
+  jar, `-Drontolisp.wasm.debug-func-sizes`): `rest-controller -Pwebmvc`'s Worker 2,120,710 /
+  1,031,058 -> 2,121,499 / 1,031,995 is code +16 B in the same 16,019 functions and the
+  packed data +773; the component +102. No dispatch ladder moves: the 14 functions and
+  +3,193 B of code the rule cost on its own tree are gone.
   Not followed: `ClassLoader.loadClass`, a name a method builds (`ClassUtils.forName`'s
   nested-class retry), a method that is neither static nor private.
   Pinned: java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
@@ -3683,6 +3688,21 @@ and the annotations of members" above.
   `spring-proxies` +745 and `spring-boot-runtime-hints` +1,134** (the reader's 340 B and
   more, not traced); guestbook, logging, mustache, reflection, spring-di and yavi (14
   modules) the same bytes. The lowering does not know the level, so speed pays for size.
+  **What the default level pays** (2026-12-22, `mvcfn -Pspring`'s component, the same tree
+  with the arms -> the text read by a reader of 121 B): code -48 B in the same 19,555
+  functions, the module +337 -- the names. An arm's name is a literal the class's name
+  elsewhere shares; the text holds it again. The reader is 342 B there, 67 at the size
+  levels, where `(- (char-code (char text 0)) 48)` is a call shared with
+  `%java-class-names` (3 B).
+  **Measured, not taken**: readers with no sum of three and no difference, each against
+  the text above (raw, default-level components / size-level modules): the place as one
+  character after a NUL (121 B; -224 to -232 / -199 to +280, the packed data moved by the
+  bytes above 127), the count of digits as an argument (71 B at size; -162 to -244 / -538
+  to +60), the count read by `%java-text-digits` (114 / 73 B; -147 to -229 / -15 to +22).
+  None leaves every size-level module no larger: the last adds 5 to 22 B to eight of nine
+  (its reader 73 B against 67), the other two move the packed data hundreds of bytes
+  either way. Left to the level: the arms at the default level, or a backend compiling a
+  cold function as at size (CLHS `(optimize (speed 0))`).
   **Measured, not kept: a refusal's words joined where its error is made** (2026-12-22): a
   private static `unsupported(String)` on `NoClassDefFoundError`, `NoSuchMethodError` and
   `NoSuchFieldError` appending " is not supported by the experimental Java subset yet", the

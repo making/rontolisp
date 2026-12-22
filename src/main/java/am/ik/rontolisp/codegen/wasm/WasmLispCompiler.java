@@ -11635,6 +11635,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		byte[] copied = am.ik.wasm.WasmLocalCopies.eliminate(hoisted);
 		byte[] shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce
 			.coalesce(prefersSize ? am.ik.wasm.WasmBracketedCalls.outline(copied) : copied));
+		// Then the ladders -- a dispatcher's, a table's over keys --, over the bodies the
+		// shake made one of: what their arms all read first read once in front of the
+		// blocks, and the arms that are the same instructions one
+		// (.kb/optimize-dead-code-elimination.md, "A ladder's arms"). In front of the
+		// index order, which gives the block types the indices their blocks earn.
+		shaken = am.ik.wasm.WasmLadderArms.rewrite(shaken);
 		// Then the start function's literals as a table, over the finished module: the
 		// shake has taken the dead ones whole (.kb/wasm-gc-strings.md, "A literal is one
 		// object").
