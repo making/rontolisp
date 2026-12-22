@@ -2213,6 +2213,11 @@ final class StartupFold {
 		ArrayDeque<Defun> changed = new ArrayDeque<>();
 		LispVal[] work = new LispVal[64];
 		int depth = 0;
+		// a reader of constants handed a name: its call is evaluated text by text
+		Defun named = this.defuns.get(TEXT_NAMED);
+		if (named != null && named.params.required.size() == 2) {
+			markText(named, 1, changed);
+		}
 		for (Defun defun : this.defuns.values()) {
 			if (defun.typeTest || defun.params.required.isEmpty()) {
 				continue;
@@ -8429,13 +8434,20 @@ final class StartupFold {
 	}
 
 	/**
+	 * The reader answering the place of the class object a binary name finds (its second
+	 * argument), which keys the walks of what hands it the name: {@code Class.forName} of
+	 * a text answers that text's class.
+	 */
+	private static final String TEXT_NAMED = "RONTOLISP::%JAVA-TEXT-NAMED";
+
+	/**
 	 * The run time's readers of the texts the lowering writes its tables as: each answers
 	 * of its arguments alone, reads no global, writes nothing it is handed and calls
 	 * nothing it is handed.
 	 */
 	private static final Set<String> CONSTANT_READERS = Set.of("RONTOLISP::%JAVA-TEXT-LINE",
 			"RONTOLISP::%JAVA-LINE-FIELD", "RONTOLISP::%JAVA-LINE-NUMBER", "RONTOLISP::%JAVA-TEXT-NUMBER",
-			"RONTOLISP::%JAVA-TEXT-PLACED", "RONTOLISP::%JAVA-TEXT-SPARSE");
+			"RONTOLISP::%JAVA-TEXT-PLACED", "RONTOLISP::%JAVA-TEXT-SPARSE", TEXT_NAMED);
 
 	/** The built-ins of the same kind, of what the walk knows as data. */
 	private static final Set<String> CONSTANT_BUILTINS = Set.of("CHAR", "SCHAR", "CHAR-CODE", "%STRING-CODE", "LENGTH");

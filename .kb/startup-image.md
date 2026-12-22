@@ -1229,6 +1229,12 @@ budget's unit.
   uses) 5,080 -> 5,038 functions, `process` opened 12,229 -> 12,223 (63.9 -> 51.0 M joins).
   Pinned there too: `enclosed` dropped, `enclosedKept` kept (a known class's enclosing
   class), failing without it.
+  **And `%java-text-named`** (2026-12-22): `%class-named` of many classes is a search of one
+  text (`java-frontend.md`, "A class by a computed name"). The reader's name parameter keys
+  the walks (`indexTexts` marks it, so `%class-named` and what hands it the name are walked
+  a text each), and its call of the text and that name is evaluated: the place, then the
+  one object. Unkeyed, the names it is handed join (8 texts, then any string), past what a
+  call of constants takes.
 - **An element read is what its container holds** (2026-12-12). The cell of a container the
   walk cannot name (`writtenSomewhere`) is joined into every element read, and it held "handed
   out", so every read did. A write to what is no container (an element of what is no array, a
