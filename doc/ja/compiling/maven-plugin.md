@@ -332,7 +332,7 @@ Hello World!
   コンパイルでは、プロセッサ時間の約半分を JIT コンパイラが使うからです。`<engine>` を
   書かなければ（`auto`）、Linux では、その出力の JVM でのコンパイルに 10 秒以上かかったあとの
   ビルドからバイナリを使います。そのビルドでプラグインは、自分のバージョンのリリースから
-  バイナリ（`rontolisp-linux-amd64` か `rontolisp-linux-arm64`、約 250 MB）を一度だけ
+  バイナリ（`rontolisp-linux-amd64` か `rontolisp-linux-arm64`、約 220 MB）を一度だけ
   ダウンロードし、`~/.rontolisp/compiler`（`RONTOLISP_DIST_HOME` を設定すれば
   `~/.rontolisp` の代わりにそのディレクトリ）に保存します。以後のビルドは、オフライン（`-o`）
   でも保存済みのバイナリを使います。`<engine>binary</engine>` と書くと、コンパイルにかかった

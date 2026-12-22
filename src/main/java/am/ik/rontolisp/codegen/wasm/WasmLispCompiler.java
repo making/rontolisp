@@ -7492,11 +7492,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		// program defining a funcallable class gets the prologue arm.
 		final @Nullable WasmFuncallableInstances ladderFuncallable = WasmFuncallableInstances.of(closRegistry,
 				layoutAddresses, this.usesInstances ? instanceTypeBase() : -1);
+		// At the size levels the finished module calls a function value of a fixed count
+		// through a table its funcId indexes, where the funcIds taken as values fit one
+		// (.kb/optimize-dead-code-elimination.md, "The callees of function values, a
+		// table by funcId"): the ladders are built, and the shake run, for that table.
+		final boolean tablesCallees = this.optimize.prefersSizeOverSpeed()
+				&& WasmRuntimeBuilder.calleesFitTable(defuns, lambdaDecls, dispatchableFuncIds);
 		LadderBuilder ladderBuilder = (ladder, dispatchable, maxPages, routes) -> WasmRuntimeBuilder.buildDispatch(
 				ladder.arity(), defuns, lambdaDecls, ladderNumDefuns, stringTable, ladderUsesEval,
 				ladderProbesNamespace, ladderUserFuncBase, ladder.spread(), dispatchable, ladder.pageBase(),
 				ladderArityReport, ladderArityChkIndex, this.optimize.prefersSizeOverSpeed(), ladderNotFunction,
-				this.usesIdentityHashTables, ladderRawSentinel, ladderFuncallable, routes, maxPages);
+				this.usesIdentityHashTables, ladderRawSentinel, ladderFuncallable, routes, maxPages, tablesCallees);
 		List<Ladder> ladders = new ArrayList<>();
 		for (int arity = 0; arity <= MAX_CALLABLE_ARITY; arity++) {
 			if (indirectCallArities.contains(arity)) {
@@ -10986,7 +10992,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
 						this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-						runtimeFunctions(functions));
+						runtimeFunctions(functions), valueDispatchers(tablesCallees ? ladders : List.of(),
+								hostImports.size(), defuns.size() + lambdaDecls.size()));
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -11078,7 +11085,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
 					this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-					runtimeFunctions(functions));
+					runtimeFunctions(functions), valueDispatchers(tablesCallees ? ladders : List.of(),
+							hostImports.size(), defuns.size() + lambdaDecls.size()));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11111,6 +11119,24 @@ public final class WasmLispCompiler implements LispCompiler {
 			return new Ladder(this.funcIndex, this.arity, this.spread, this.pageBase, count);
 		}
 
+	}
+
+	/**
+	 * The dispatchers over function values as the shake receives them, for the table the
+	 * size levels call a callee of a fixed count through
+	 * ({@code am.ik.wasm.WasmKeyedCallees}); none where no such table is planned.
+	 *
+	 * @param callers the per-arity dispatchers, each calling the callees of its own count
+	 * @param readers the spread dispatcher, which calls none through the table
+	 * @param funcIds one past the largest funcId
+	 */
+	private record ValueDispatchers(int[] callers, int[] readers, int funcIds) {
+	}
+
+	private static ValueDispatchers valueDispatchers(List<Ladder> ladders, int importShift, int funcIds) {
+		return new ValueDispatchers(
+				ladders.stream().filter(l -> !l.spread()).mapToInt(l -> l.funcIndex() + importShift).toArray(),
+				ladders.stream().filter(Ladder::spread).mapToInt(l -> l.funcIndex() + importShift).toArray(), funcIds);
 	}
 
 	/** Builds one {@link Ladder} over a funcId set. */
@@ -11439,7 +11465,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges,
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
-			int mvSpillGlobal, java.util.function.IntPredicate runtime) {
+			int mvSpillGlobal, java.util.function.IntPredicate runtime, ValueDispatchers dispatchers) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11550,7 +11576,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Then the parameters no body reads, with the argument each call pushes for them:
 		// a defun's closure environment, which every direct call passes as ref.null. In
 		// front of the shake, which drops the types the trimmed functions stopped naming.
-		coreModule = am.ik.wasm.WasmUnusedParams.drop(coreModule);
+		// At the size level a function taken as a value that hardly anything else calls
+		// keeps that parameter: it is then the slot of the dispatchers' table as it is.
+		coreModule = am.ik.wasm.WasmUnusedParams.drop(coreModule, dispatchers.callers());
 		// Then an inline slot read's miss takes the value its cast failed on, with the
 		// reader's environment push gone from between the two (.kb/defstruct.md, "A call
 		// of a predicate or a reader is the primitive").
@@ -11700,18 +11728,32 @@ public final class WasmLispCompiler implements LispCompiler {
 		// so not only at the size level; in place, renumbering nothing.
 		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(shaken);
 		if (prefersSize) {
-			// At the size level, behind everything: a dispatch whose arms each leave the
-			// function is one call through a table of functions, an arm a slot
+			// At the size level, behind everything: the dispatchers over function values
+			// call a callee of their own count through a table its funcId indexes
+			// (.kb/optimize-dead-code-elimination.md, "The callees of function values,
+			// a table by funcId"), then a dispatch whose arms each leave the function is
+			// one call through a table of functions, an arm a slot
 			// (.kb/optimize-dead-code-elimination.md, "The arms of a dispatch, a table
 			// of functions"). An indirect call where a branch and a direct one stood, so
 			// not at the speed level; and the last, since every pass above leaves a
 			// module with a table as it is.
+			shaken = am.ik.wasm.WasmKeyedCallees.table(shaken, finished(dispatchers.callers(), finalRemap),
+					finished(dispatchers.readers(), finalRemap), dispatchers.funcIds());
 			shaken = am.ik.wasm.WasmTabledArms.table(shaken);
 		}
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
 		}
 		return shaken;
+	}
+
+	// The functions of the module as the shake received it, by the index the finished
+	// module gives them; one the shake dropped is left out.
+	private static int[] finished(int[] functions, int @Nullable [] remap) {
+		return Arrays.stream(functions)
+			.map(f -> remap == null ? f : f < remap.length ? remap[f] : -1)
+			.filter(f -> f >= 0)
+			.toArray();
 	}
 
 	/**

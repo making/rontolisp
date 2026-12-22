@@ -328,7 +328,7 @@ One execution per output; two build a Preview 1 module and a component:
   time of a compile in the JVM is its JIT compiler's. With `<engine>` unset (`auto`) the
   plugin does so on Linux once a compile of the output has taken ten seconds in the JVM:
   the next build downloads the binary of the plugin's version's release
-  (`rontolisp-linux-amd64` or `rontolisp-linux-arm64`, about 250 MB), once, and keeps it
+  (`rontolisp-linux-amd64` or `rontolisp-linux-arm64`, about 220 MB), once, and keeps it
   under `~/.rontolisp/compiler` (`RONTOLISP_DIST_HOME` in the place of `~/.rontolisp`),
   where every later build finds it, an offline one (`-o`) too. `<engine>binary</engine>`
   downloads it whatever a compile took, and on macOS too; `embedded` compiles in the JVM

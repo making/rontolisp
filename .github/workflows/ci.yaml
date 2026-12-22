@@ -405,7 +405,49 @@ jobs:
         </settings>
         EOF
         echo "MVNW_REPOURL=${KAGAMI_URL%/}/artifacts/central" >> "$GITHUB_ENV"
+    # The published binaries carry a profile (--pgo): an instrumented build, one
+    # compile to record the profile, then the binary built with it
+    # (.kb/spring-native-lessons.md, "The build's time"). Pull requests
+    # build without one.
+    - name: Withhold the FFM upcalls for the instrumented build
+      if: github.event_name != 'pull_request'
+      run: |
+        # --pgo-instrument refuses the registered FFM upcalls (GraalVM 25.0.5.1:
+        # GraalError: mismatched definition in each stub). The instrumented binary only
+        # records the profile, and the training compile calls no upcall; the binary
+        # built with the profile keeps the metadata as it is.
+        for name in rontolisp rontolisp-objc; do
+          mkdir -p "$RUNNER_TEMP/pgo-meta/$name"
+          jq '.foreign.upcalls = []' \
+            "src/main/resources/META-INF/native-image/am.ik.rontolisp/$name/reachability-metadata.json" \
+            > "$RUNNER_TEMP/pgo-meta/$name/reachability-metadata.json"
+        done
+    - name: Build the instrumented binary
+      if: github.event_name != 'pull_request'
+      env:
+        NATIVE_IMAGE_OPTIONS: >-
+          --pgo-instrument
+          --exclude-config .*rontolisp-[^/]*\.jar META-INF/native-image/am\.ik\.rontolisp/rontolisp(-objc)?/reachability-metadata\.json
+          -H:ConfigurationFileDirectories=${{ runner.temp }}/pgo-meta/rontolisp,${{ runner.temp }}/pgo-meta/rontolisp-objc
+      run: |
+        ./mvnw -V --no-transfer-progress -Pnative -Drontolisp.native.required=true clean package -DskipTests
+        mv target/rontolisp "$RUNNER_TEMP/rontolisp-instrumented"
+    - name: Train the profile
+      if: github.event_name != 'pull_request'
+      run: |
+        # rest-controller's closed Worker: the compiler's Spring path.
+        SOURCE_DATE_EPOCH=1767225600 "$RUNNER_TEMP/rontolisp-instrumented" -Xmx8g \
+          -XX:ProfilesDumpFile="$RUNNER_TEMP/default.iprof" \
+          examples/java/rest-controller/src/main/java/com/example/Application.java \
+          --java-source-path examples/java/rest-controller/src/main/resources:servlet-httpserver/src/main/java \
+          --java-source-dep org.springframework:spring-webmvc:7.1.0 \
+          --java-source-dep am.ik.json:tiny-json:0.5.0 \
+          --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 \
+          --java-parameters -o "$RUNNER_TEMP/training.wasm" \
+          --no-wasi --host-output --emit-worker-entry --optimize=closed
     - name: Build native image
+      env:
+        NATIVE_IMAGE_OPTIONS: ${{ github.event_name != 'pull_request' && format('--pgo={0}/default.iprof', runner.temp) || '' }}
       run: ./mvnw -V --no-transfer-progress -Pnative -Drontolisp.native.required=true clean package -DskipTests
     - name: Test the shim and the stub
       working-directory: rontolisp-native
