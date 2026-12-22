@@ -971,8 +971,9 @@ message at the catching end** -- except for the failures the backends report as 
 - **The message a raw host failure reports is rontolisp's, not the host's**:
   `ClosRegistry.TYPE_ERROR_MESSAGE` replaces a `ClassCastException`'s Java class names and
   `INDEX_OUT_OF_BOUNDS_MESSAGE` the JVM's `Index 10 out of bounds for length 3` (whose length counts the
-  layout cell) -- now only for a string's index (`.todo/186`). Per-site texts a built-in writes itself
-  are NOT identical across backends. The numeric operators name themselves at the call, never by
+  layout cell); the compiled string index paths now check their bound before the host throws
+  ([error-handling.md](error-handling.md), "An out-of-range subscript is a type-error naming its bound").
+  Per-site texts a built-in writes itself are NOT identical across backends. The numeric operators name themselves at the call, never by
   message parsing. The substitution does NOT reach the UNCAUGHT line on the JVM -- deliberate.
 - **Restart mode would move a string-datum signal out of the pad's reach**: its `simple-error` is built
   at the SIGNAL point, which is why the undefined-call stub is a raw throw classified at the pad.
@@ -1766,42 +1767,23 @@ LIST `(INTEGER 0 (D))`, byte-identical on all four backends (wasm-GC: in EH mode
   `_str_char_ref` under the place's operator (`(SETF CHAR)`, `(SETF SCHAR)`, `(SETF AREF)`,
   `(SETF ROW-MAJOR-AREF)`) after `%check-string`, `%check-index` and `%check-character`, so the value
   still fails before the bound. Outside EH mode wasm traps rather than returning garbage.
-  Pinned by `ci-spec.yaml`'s `out-of-range-string-subscripts-are-type-errors`.
-- **JVM** (`JvmOperandTypeRuntime`): `_oob(datum, dim)`; `_ckBound(Object, int)` for a boxed subscript
-  (a compare), `_ckBoundJ(long, int)` for a raw one through `Objects.checkIndex`, the JIT's range-check
-  intrinsic. `emitFlatBound` bounds rank-1 accessors against the total. `_opTypeErr` finds the type
-  after `TYPE_INFIX`, not after the last space, and keeps a compound type verbatim. Typed loops
-  (`.kb/jvm-typed-loops.md`) use `_ckBoundJ`; the int-fusion aref leaf bails on a long index past int
-  range.
-- **wasm-GC, EH mode** where the operator table names an access (`Operators.indexed`): a read goes
-  through `_idx_ref(array, subscript, op)` INSTEAD of `_idx_chk`; a store checks after its value; at the
-  speed levels an inline compare calls it only on a miss. `_idx_chk` answers a limb-tier integer rather
-  than trapping. A rank-1 access of an unpinned or `GENERAL` array at the speed levels first asks
-  inline for the general-vector fast case, and a miss runs the calls above unchanged
-  (`.kb/adjustable-arrays.md`, "What an element access costs").
-- **wasm-GC, every mode**: a rank-2+ access checks each axis (`_idx_in`, a trap outside EH mode); a
-  `--simd` block's zero padding is checked (`_idx_bound`), where no engine check reaches. **A rank-1
-  access outside EH mode keeps the engine's own trap and its module byte for byte**, except that a
-  displaced view's out-of-range read still reaches through to its target there.
-- Cost: a few percent of artifact on zlib in EH mode; run time low double-digit percent on wasm EH micro
-  loops, single-digit on the JVM. **A hand-written compare in the typed loop costs far more than the
-  intrinsic**, and the intrinsic in the BOXED `_ckBound` slows a general-vector store (inline depth), so
-  the boxed check stays a compare.
-- Pinned by `ci-spec.yaml`'s `out-of-range-subscripts-are-type-errors-naming-their-bound` and the
-  `standalone:` `uncaught-out-of-range-subscript-report`, and the
-  `outOfRangeSubscriptsAreTypeErrorsNamingTheirBound` triple (`LispEvaluatorTest`,
-  `JvmLispCompilerTest`, `WasmLispCompilerIntegrationTest`).
-- **`#'aref` / `#'array-row-major-index` as a FUNCTION VALUE**: the shared Horner fold
-  (`BuiltinFunctionWrappers.rowMajorFoldBody`) rejects a wrong subscript COUNT ("A rank mismatch"
-  below) and checks each axis inside the loop. Pinned by
-  `LispEvaluatorTest#functionValueArefAndArrayRowMajorIndexCheckRankAndBounds`,
-  `JvmLispCompilerTest#compileAndRunFunctionValueArefChecksRankAndBounds` and
-  `WasmLispCompilerIntegrationTest#compileFunctionValueArefChecksRankAndBounds`.
-- **A rank-1 `aref` over another rank, and a fused aref's subscript**: the JVM int-fusion aref leaf
-  (`.kb/jvm-int-fusion.md`) guards the rank and its fallback runs the ordinary checks; EH-mode
-  `_arr_check_rank` signals a mismatch. Pinned by `ArefRankAndSubscriptChecksFixture`
-  (`LispEvaluatorTest`, `JvmLispCompilerTest` both levels, `WasmLispCompilerIntegrationTest` every level
-  and component).
+  Pinned by `ci-spec.yaml`'s `out-of-range-string-subscripts-are-type-errors`, and
+  `WasmLispCompilerIntegrationTest#anOutOfRangeIndexLeavesTheStringUsable`.
+- **Cost (measured 2026-12-22 on the merged tree, baseline 9ddbba9b1, raw / gzip -9 -n)**: every
+  module grows with the bounds code in the fixed helpers (the `_str_char_ref` rewrite, the string
+  arms of `_idx_ref` / `_idx_bound`, `_str_char_at`'s -1) -- about 200-300 B for a small Worker:
+  hello-servlet lite +242/+83, hello-mvcfn lite +227/+103, httpbin +210/+81, httpbin-component
+  +193/+116, ring-hello +273/+120, btc-ticker +221/+80, hello --no-gc 0/0. The Spring Workers
+  (`mvn -Pspring package` / `mvn package` on a copy, pom's clock fixed): hello-mvcfn-spring +294/+113,
+  rest-controller +290/+1046, spring-boot-webmvc +251/+120. Bigger or EH-mode modules pay more: a
+  string store place (also every `(setf (aref v i) x)`'s string arm) carries 2 `setq` + the
+  `%check-string-slot` call (~15-20 B a site), an EH module that first spells CHAR/SCHAR gains the
+  index arm's text, and at `--optimize=size` the added strings/blocks move the packed data's
+  boundaries: hello-clack +599/+463, hello-tiny-routes +325/+280, hello-ningle +1991/+1580,
+  httpbin-clack +443/+810, httpbin-tiny-routes +296/+292, httpbin-ningle +1350/+776, dog-fetcher
+  +543/+113, dog-relay +422/+156, mvcfn `-Pspring` component (no `optimize` in its pom) +3957/+1280.
+  Alternative not taken: pass a dynamic operator token into `%schar-set-runtime` so the check lives
+  inside the helper and the site adds one argument instead of two `setq`s and a call.
 
 ## A rank mismatch is a type-error over the array
 **Invariant: an `aref`, `(setf aref)`, `#'aref` or `#'array-row-major-index` whose subscript count
