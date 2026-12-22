@@ -221,10 +221,13 @@ HEAD is due, counted from the call; the body is not timed.
   `AbortController` (cleared at the head) and answers `request timed out`. The sync XHR path
   (no broker) and the compiled route (`BrowserModule`, sync XHR) refuse it at the await: a
   synchronous request settles with its body, so it cannot time the head alone (an `xhr.timeout`
-  would be an approximation that aborts a slow body). **Trap**: a broker that does not know
-  `firstByteTimeout` (lispresen's `broker` in `player.lisp`, an earlier deck's) ignores it: no
-  timeout, no error. Pinned by `web/playground-check.js` (a 1 s head under 100 ms, through the
-  playground's broker; the sync refusal; a connect limit kept).
+  would be an approximation that aborts a slow body). lispresen's `broker` (`player.lisp`) mirrors
+  `brokerFetch` in its minified form. **Trap**: a broker that does not know `firstByteTimeout` (a
+  deck rendered before 2026-12-23) ignores it: no timeout, no error. Pinned by
+  `web/playground-check.js` (a 1 s head under 100 ms, through the playground's broker; the sync
+  refusal; a connect limit kept); lispresen's has no pin (its page's `broker` run by hand under
+  node against a local origin, 2026-12-23: a 1 s head under 100 ms `request timed out`, a body
+  dripped past it whole).
 - **The gate**: `HttpLibrary.untimed` substitutes the pre-timeout forms; `HostFetchLibrary` generates
   the timed members only for a timed program. Both ask `HttpLibrary.namesTimeout`: the two keywords,
   or a Clojure program calling the HTTP client's kernel and spelling `:timeout`
