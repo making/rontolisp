@@ -173,8 +173,8 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
   | --- | --- | --- |
   | `spring-boot-webmvc`, the executions at once alone, load 50 to 300 | 868 / 2,387 / 5.6 | 501 / 2,128 / 8.4 |
   | `spring-boot-webmvc`, with the second run beside, load 27 to 48 | 607 / 1,923 / 4.7 | 313 / 1,723 / 9.6 |
-  | `rest-controller` (both executions sized), load 73 to 100 | 407 / 1,508 / 4.8 | 263 / 1,391 / 8.1 |
-  | `spring-di` (Preview 1 and component, default level), load 87 to 112 | 244 / 620 / 4.1 | 163 / 591 / 5.2 |
+  | `rest-controller` (both executions sized), load 73 to 114 | 407 / 1,508 / 4.8 | 263 / 1,391 / 8.1 |
+  | `spring-di` (Preview 1 and component, default level), load 87 to 114 | 244 / 620 / 4.1 | 163 / 591 / 5.2 |
   | `yavi` (four executions), load 32 to 71 | 61 / 250 / 2.1 | 43 / 268 / 2.6 |
 
   The wall is at 52% of the base and the CPU at 90%. **RSS is the heap G1 grew to under a

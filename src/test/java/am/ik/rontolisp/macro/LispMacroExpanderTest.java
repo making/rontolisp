@@ -364,6 +364,15 @@ class LispMacroExpanderTest {
 		// its count stood, and leaves this one's alone: neither depends on how the two
 		// interleave.
 		assertThat(forked[0]).isEqualTo(expanded);
+		// Work forked to another thread in the place of this one's own (a start-up's
+		// second run) is counted here once it has ended: this thread numbers on past
+		// what the work numbered, as if the work had run on it.
+		NameCounter.Fork stoodIn = LispMacroExpander.forkNameCounters();
+		Thread standIn = new Thread(() -> forked[0] = stoodIn.run(() -> LispMacroExpander.expandFlet(form).print()));
+		standIn.start();
+		standIn.join();
+		stoodIn.countHere();
+		assertThat(LispMacroExpander.expandFlet(form).print()).isNotEqualTo(forked[0]);
 	}
 
 	@Test
