@@ -8164,11 +8164,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		final byte[] charAlnumBody = WasmCaseFoldRuntimeBuilder.buildAlnumBody();
 
 		// Final static-data layout. The static data ends after the character-class
-		// tables, so the runtime intern table's base and the bump-allocator heap base can
-		// be derived from that end; both are seeded into fixed cells by active data
-		// segments below. This keeps runtime interning and heap allocation above the
-		// static data no matter how large the program is.
-		int staticEnd = digitOffset + digitBytes.length;
+		// tables, and never below the footprint the former upper/lower/alnum tables
+		// reserved (legacyLayoutBytes): the runtime intern table's base and the
+		// bump-allocator heap base are derived from that end and seeded into fixed cells
+		// by active data segments below, so a program calling no character helper keeps
+		// the addresses (and bytes) it had. This keeps runtime interning and heap
+		// allocation above the static data no matter how large the program is.
+		int staticEnd = Math.max(digitOffset + digitBytes.length,
+				upperFoldOffset + WasmCaseFoldRuntimeBuilder.legacyLayoutBytes());
 		// The env/argv scratch block sits directly above the static data, and the
 		// intern table and heap above the BLOCK, so neither the data (which grows up
 		// from DATA_BASE_OFFSET) nor the bump heap (which grows up from heapBase) can
