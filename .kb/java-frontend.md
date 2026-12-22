@@ -3245,6 +3245,13 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   turn, the LZ4-packed modules of the day before). Pinned by
   `WasmLispCompilerIntegrationTest#compileAndRunInstancePrimitives` (201 runs as one search
   against 101 and 100 as two, at the default and the size level).
+- **And the arms behind the search are one call through a table of functions** at the size
+  levels (`am.ik.wasm.WasmTabledArms`,
+  [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
+  dispatch, a table of functions"): `%string`, `%equals` and `%hash` are the search, the
+  clause for an index and `return_call_indirect`, 133-141 B each in Spring Boot's Worker
+  where the arms' `br_table` was 7-11 KB, and an engine compiling a function at its first
+  call compiles the methods a request calls.
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (a searched predicate, a dispatch of 600 arms, an interface's test of 5 classes) and
   java-spec, whose cases are one program of hundreds of classes, on the four backends.

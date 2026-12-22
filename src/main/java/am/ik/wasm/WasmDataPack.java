@@ -18,8 +18,8 @@ import org.jspecify.annotations.Nullable;
  * byte while they last), the literals, a two-byte little-endian distance, the match four
  * bytes or longer; the last sequence has no match. The decoder reads the segment as a GC
  * byte array ({@code array.new_data}), so it needs no room in linear memory, writes a
- * literal a byte at a time and a match with {@code memory.copy}, doubling the copied span
- * while a match overlaps itself.
+ * sequence's literals out of the segment where they lie ({@code memory.init}) and a match
+ * with {@code memory.copy}, doubling the copied span while a match overlaps itself.
  * <p>
  * The active segments inside the span are dropped and the passive ones keep their order,
  * compacted to the front with every data index a body names renumbered, the packed
@@ -209,9 +209,9 @@ public final class WasmDataPack {
 	}
 
 	/**
-	 * The decoder: the packed segment as a byte array, then each sequence's literals a
-	 * byte at a time and its match by {@code memory.copy}, and last the start function
-	 * the module had.
+	 * The decoder: the packed segment as a byte array, then each sequence's literals by
+	 * {@code memory.init} -- a sequence of none writes nothing -- and its match by
+	 * {@code memory.copy}, and last the start function the module had.
 	 */
 	private static byte[] decoderBody(int bytesType, int segment, int length, int base, int start) {
 		final int src = 0;
@@ -237,9 +237,6 @@ public final class WasmDataPack {
 		w.writeUnsignedLeb128(bytesType);
 		w.writeUnsignedLeb128(segment);
 		set(w, arr);
-		w.write(Instruction.MISC_PREFIX);
-		w.writeUnsignedLeb128(Instruction.DATA_DROP);
-		w.writeUnsignedLeb128(segment);
 		i32(w, base);
 		set(w, dst);
 		w.write(Instruction.BLOCK, 0x40); // $done
@@ -252,23 +249,24 @@ public final class WasmDataPack {
 		w.write(Instruction.I32_SHR_U);
 		set(w, len);
 		extension(w, arr, src, len, x, bytesType);
-		// the literals, a byte at a time
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
+		// the literals, out of the segment where they lie
 		get(w, len);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.BR_IF);
-		w.writeUnsignedLeb128(1);
+		w.write(Instruction.IF, 0x40);
 		get(w, dst);
-		readByte(w, arr, src, bytesType);
-		w.write(Instruction.I32_STORE8);
-		w.writeUnsignedLeb128(0);
-		w.writeUnsignedLeb128(0);
-		add(w, dst, 1);
-		add(w, len, -1);
-		w.write(Instruction.BR);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.END);
+		get(w, src);
+		get(w, len);
+		w.write(Instruction.MISC_PREFIX);
+		w.writeUnsignedLeb128(Instruction.MEMORY_INIT);
+		w.writeUnsignedLeb128(segment);
+		w.write(0x00);
+		get(w, dst);
+		get(w, len);
+		w.write(Instruction.I32_ADD);
+		set(w, dst);
+		get(w, src);
+		get(w, len);
+		w.write(Instruction.I32_ADD);
+		set(w, src);
 		w.write(Instruction.END);
 		// the last sequence has no match
 		get(w, src);
@@ -329,6 +327,9 @@ public final class WasmDataPack {
 		w.writeUnsignedLeb128(0); // $sequence
 		w.write(Instruction.END);
 		w.write(Instruction.END);
+		w.write(Instruction.MISC_PREFIX);
+		w.writeUnsignedLeb128(Instruction.DATA_DROP);
+		w.writeUnsignedLeb128(segment);
 		if (start >= 0) {
 			w.write(Instruction.CALL);
 			w.writeUnsignedLeb128(start);

@@ -1082,12 +1082,10 @@ does not move with the machine is below.
   one search"): the request compiles 3,195 functions, 479,454 B of body and 3,659,868 B of
   machine code -> 3,199, 407,236 and 3,434,952; `%string` 46,823 -> 19,394 B, `%equals` 40,822
   -> 18,105, `%hash` 36,326 -> 14,020.
-- **Left, compiled whole at their first call**: those three's arms, a `br_table` of some
-  1,468 calls each (206,368, 187,172 and 159,572 B of machine code), and `_dispatch_0`, the
-  ladder of a call of no argument (33,656 B, 322,000). Cut into pages each is some 12 B a
-  page; through a table of functions an arm is an element, but a dispatcher stays a
-  `br_table` of direct calls for wasmtime ([wasm-tail-calls.md](wasm-tail-calls.md),
-  "Engines"). Sized in `.todo/o89-a-first-request-s-bodies-still-compiled-whole.md`.
+- **Left then, compiled whole at their first call**: those three's arms, a `br_table` of
+  some 1,468 calls each (206,368, 187,172 and 159,572 B of machine code), and `_dispatch_0`,
+  the ladder of a call of no argument (33,656 B, 322,000): "The bodies compiled whole"
+  below.
 - **The data's unpack is the pack's coder**, the instance's time above: Huffman codes by
   block at the size levels
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The initial
@@ -1100,9 +1098,46 @@ does not move with the machine is below.
   tier's loop), eight bytes a turn what the call does (11.4-17.5). **The literals by
   `memory.init` out of the segment, a sequence of none no call, take 9.9-12.5 ms and 17 B
   less of decoder** (297 -> 280; under wasmtime 51 no slower): the one shape both smaller
-  and faster, not made (the same todo).
+  and faster, and the decoder's (`WasmDataPack.decoderBody`; the segment is dropped behind
+  the last sequence).
 - **`call; global.set` by the thousand**: nothing found short of a global that is no wasm
   global of its own.
+
+**The bodies compiled whole** (2026-12-22, Boot's Worker, node 24.22.3; the first `GET /`
+by `--trace-wasm-compilation-times`: functions, bytes of body, bytes of machine code; raw /
+gzip -9):
+
+| tree | module | functions | body | machine code |
+| --- | --- | ---: | ---: | ---: |
+| `13945c28c` | 4,370,159 / 2,109,841 | 3,198 | 399,650 | 3,376,280 |
+| the ladders' arms read once and merged (`b69d500d2`) | 4,266,019 / 2,105,019 | 3,201 | 357,321 | 3,024,360 |
+| the arms through a table of functions | 4,263,301 / 2,103,322 | 3,204 | 326,452 | 2,653,792 |
+
+- **`Object`'s three dispatchers are a search and one `return_call_indirect`**
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
+  dispatch, a table of functions"): `%string`, `%equals` and `%hash` 122,636, 123,344 and
+  90,556 B of machine code -> 776, 804 and 784, the arms a request calls a function each.
+- **Time** (on `cba0e3744`, with and without the table): the request alone 102 -> 97 ms of
+  thread CPU, the process's CPU for the fetch 631 -> 571 (medians of fifteen fresh
+  processes in turn at load 16-20; the request 94-112 and 89-126). At load 53-69 two
+  series gave 128 -> 103 and 122 -> 132: a loaded machine spreads a series wider than the
+  lever moves it. Six requests a round once the engine has optimized them, median / least:
+  7.999 / 6.931 -> 8.000 / 6.928 ms.
+- **Left, compiled whole** (the request's 2,653,792 B): the dispatchers over function
+  values, 22 functions and 544,972 B (`_dispatch_0` 289,240, the pages a request enters
+  7-47 KB each); the tables over class objects, 40 functions and 192,560 B
+  (`%class-annotations%placed` 50,888 and its `%2` 27,676, `%class-method%placed` 25,416,
+  `%own-annotation` 20,240, `%method-default%placed` 17,724), whose arms are their own
+  instructions: through the table they grow by a seventh and more.
+- **Measured and not made, each for a module it grows**
+  ([wasm-function-body-size.md](wasm-function-body-size.md), "Keeping the dispatch ladder
+  bounded"): a dispatcher's cases handing on the environment read once (Boot's Worker
+  4,250,899 / 2,100,429 with the arms' table, 2,630,336 B of machine code at the first
+  `GET /`, `_dispatch_0` 23,334 B and 243,608; Boot's component at `size` 10,654 B larger);
+  with both every dispatcher of more than 256 cases in pages (4,245,879 / 2,101,144 and
+  2,452,324 B, the request alone 108 -> 96 ms at load 30-40; `hello-ningle`'s and
+  `httpbin-ningle`'s Workers 1,882 and 1,768 B larger). Sized in
+  `.todo/o89-a-first-request-s-bodies-still-compiled-whole.md`.
 
 ## The fold (`eval/StartupFold`)
 

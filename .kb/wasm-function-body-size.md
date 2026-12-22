@@ -258,6 +258,37 @@ so **the body no longer depends on the function count** — one extra call per l
   +86 gzip, compile time unchanged. A Worker's limit is on the compressed size, and what
   the pages save is labels gzip already folds (the flat holes, 2-byte default labels past
   127 cases), so the saving is under 0.25 % compressed and can be a loss.
+- **A ladder past 256 cases paged at the size levels, measured again and not made**
+  (2026-12-22, on `b69d500d2`, 128 for the spread one; raw bytes are what is asked for
+  since 2026-12-18, and V8 compiles of a paged ladder the pages a request's function values
+  fall in, [startup-image.md](startup-image.md), "The first request"). Paged whatever the
+  bytes: Boot's Worker 4,250,899 -> 4,245,879 (both with the environment read once, below,
+  and the arms through their table) and 178 KB less machine code at its first `GET /`,
+  rest-controller's, shiori's and spring-di's modules some 1,000 B smaller -- and the
+  Clack, tiny-routes and ningle Workers 87-3,207 B larger (`hello-ningle` 1,631,676 ->
+  1,633,558). Paged where its pages are the fewer bytes as built: no module larger, and
+  Boot's `_dispatch_0` of 925 cases stays one body. **A page's cost as built is not its
+  cost behind the passes**: as built a ladder's
+  pages are 104 B a page more than its one body in rest-controller's Worker and 116-190 in
+  the Clack and ningle Workers (its frame, and its own copy of the wrong-count report);
+  behind the passes some 20 B a page either way. No rule read off the ladder as built told
+  the two apart (the reports' naming does not: both name operators).
+- **A body's cases handing on the closure's environment read once, measured and not made**
+  (2026-12-22, on `b69d500d2`): two cases of closures or more reading a local the body
+  sets in front of its selector, where each case casts and reads local 0 for itself (nine
+  bytes against two, and an argument of one instruction, which `WasmUnusedParams` takes
+  with the parameter of a callee that reads no environment). The Workers (raw / gzip -9):
+  hello-servlet 203,001 / 88,919 -> 202,676 / 88,884, hello-mvcfn `-Pspring` 756,287 /
+  418,480 -> 754,581 / 418,320, rest-controller 1,858,482 / 915,548 -> 1,850,036 /
+  914,474, Boot 4,266,019 / 2,105,019 -> 4,253,617 / 2,102,402; the ci-spec corpus and 95
+  modules of the examples none larger with it and the arms' table together. But Boot's
+  component at `size` 15,877,796 / 4,237,015 -> 15,888,450 / 4,236,485, and why was not
+  looked into (the ladders' pass,
+  [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A ladder's
+  arms", reads what the arms begin with once, and this shape changes what they begin
+  with). The same read dropped where an arm begins with it and drops it (`local.get;
+  ref.cast; struct.get; drop`), tried in that pass alone: not a byte of hello-servlet's or
+  hello-mvcfn's Worker.
 - **The radix depth is counted from the bit length** (`WasmRuntimeBuilder.dispatchLevels`,
   pinned by `WasmDispatchPagingTest`), never by shifting the id 8 more bits per round:
   Java takes a shift distance mod 32, so the fourth round of such a loop shifts by 0,

@@ -49862,8 +49862,9 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The operator a {@code %check-string-slot} form names ({@link #stringSlotCheckOf}):
-	 * the quoted symbol of its third argument, or null for an unnamed report.
+	 * The operator a {@code %check-string-slot} form names
+	 * ({@link LispNames#CHECK_STRING_SLOT_INTERNAL}): the quoted symbol of its third
+	 * argument, or null for an unnamed report.
 	 * @param cons the form
 	 * @return the operator's symbol name, or null
 	 */
