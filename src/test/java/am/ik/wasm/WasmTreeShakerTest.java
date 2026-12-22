@@ -91,6 +91,20 @@ class WasmTreeShakerTest {
 			.doesNotContain("ABCD")
 			.contains("EFGHIJKL");
 		assertThat(nameLike).as("the body's own citation keeps the name-like form").isSameAs(module);
+		// A range that follows another is cut exactly when that one is: the byte a
+		// table holds for a string, which its reader takes as zero where the string's
+		// bytes are (the intern table's length of a string). And a cut of fewer bytes
+		// than the segment it would open costs is written as the zero it reads as, the
+		// run before it going on: one segment here, where the cut byte made two.
+		WasmTreeShaker.DroppableDataRange string = new WasmTreeShaker.DroppableDataRange(0, 8, 12);
+		byte[] followed = WasmTreeShaker.shake(module, List.of(), List.of(string, string.followedBy(1, 2)));
+		assertThat(dataSectionText(followed)).as("the uncited string and the byte that follows it are zeros")
+			.contains("A\0CDEFGH")
+			.doesNotContain("IJKL");
+		WasmTreeShaker.DroppableDataRange cited = new WasmTreeShaker.DroppableDataRange(0, 0, 4);
+		assertThat(WasmTreeShaker.shake(module, List.of(), List.of(cited, cited.followedBy(5, 6))))
+			.as("a cited string keeps the byte that follows it")
+			.isSameAs(module);
 	}
 
 	@Test
@@ -1050,16 +1064,14 @@ class WasmTreeShakerTest {
 
 	@Test
 	void anInterningProgramOffersPerEntryRangesRowsFallingWithTheirBytes() {
-		// _intern scans a blob citing EVERY interned entry by offset, and that citation
-		// lives in DATA where the i32.const scan cannot see it -- which used to
-		// disqualify every candidate of an interning program wholesale. The citation is
-		// resolved structurally now: each candidate's (offset, length) row is its own
-		// droppable range PROBED on the string's interval, so row and bytes fall
-		// together, and _intern skips the zeroed hole a cut row reads as. An interning
-		// program therefore keeps only what live bodies still address: the program's own
+		// _intern hashes a table naming EVERY interned entry, which lives in DATA where
+		// the i32.const scan cannot see it -- which used to disqualify every candidate
+		// of an interning program wholesale. The table names a string by its length, a
+		// byte that follows the candidate's range (followedBy): the two are zeros
+		// together, and _intern passes a zero byte's string by. An interning program
+		// therefore keeps only what live bodies still address: the program's own
 		// literal stays, while the dead wrapper literals (the sequence keywords, the
-		// find-package alias alist) go, rows included -- the module was over 24 KB of
-		// data before.
+		// find-package alias alist) go -- the module was over 24 KB of data before.
 		// The name is computed behind a defun so nothing folds: a folded
 		// string-upcase would drag the ~16 KB Unicode case-fold tables into a test
 		// that is about the intern blob's rows, and a folded subseq would replace the

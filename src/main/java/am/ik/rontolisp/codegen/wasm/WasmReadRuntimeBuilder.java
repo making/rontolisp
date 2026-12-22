@@ -636,15 +636,26 @@ final class WasmReadRuntimeBuilder {
 	private static final int INTERN_TABLE_MIN_SLOTS = 512;
 
 	/**
-	 * The length a packed compile-time intern row writes for a string of this many bytes
-	 * or more, whose length then follows in a word of its own.
+	 * The byte of the compile-time intern table ahead of a string that is the last bytes
+	 * of the one before it, whose count follows in a byte
+	 * ({@code StringTable.internTable}). A byte under it is a string of that many bytes
+	 * from where the one before it ended.
 	 */
-	static final int INTERN_LONG_ROW = 255;
+	static final int INTERN_TAIL = 254;
+
+	/**
+	 * The byte of the compile-time intern table ahead of a string named by its address
+	 * and its length, a word each.
+	 */
+	static final int INTERN_PLACED = 255;
 
 	/** FNV-1a 32-bit offset basis and prime. */
 	private static final int FNV_BASIS = 0x811c9dc5;
 
 	private static final int FNV_PRIME = 0x01000193;
+
+	/** What a word of eight bytes is multiplied by, its upper half then hashed as one. */
+	private static final long WORD_MIX = 0x9E3779B97F4A7C15L;
 
 	/**
 	 * The initial slot count of the runtime intern hash table for a compile-time table of
@@ -661,44 +672,50 @@ final class WasmReadRuntimeBuilder {
 
 	/**
 	 * Returns the canonical offset for the token at {@code (off, len)} through an
-	 * open-addressing hash table keyed by the token bytes (FNV-1a, linear probing, load
-	 * under one half). The table's address is the {@code RT_INTERN_BASE_ADDR} cell and
-	 * its slots are {@code (offset, length)} pairs, a zero offset marking an empty slot.
-	 * The {@code RT_INTERN_COUNT_ADDR} cell is 0 until the first call and one more than
-	 * the symbols added at run time after it; the slot count follows from it and the
+	 * open-addressing hash table keyed by the token bytes (linear probing, load under one
+	 * half). The table's address is the {@code RT_INTERN_BASE_ADDR} cell and its slots
+	 * are {@code (offset, length)} pairs, a zero offset marking an empty slot. The
+	 * {@code RT_INTERN_COUNT_ADDR} cell is 0 until the first call and one more than the
+	 * symbols added at run time after it; the slot count follows from it and the
 	 * compile-time row count ({@link #internTableSlots} over all the rows), so the table
 	 * needs no header. The initial table sits in the region reserved at the cell's seeded
 	 * address and is EMPTY until the first call, which fills it from the compile-time
-	 * rows (skipping the zeroed rows the tree shaker cut) -- a program that never interns
-	 * at run time pays nothing but the reservation. A miss copies the token into stable
-	 * heap storage, records it in the slot the probe stopped at and counts it; when the
-	 * rows reach half the slots, a table twice as large is carved permanently off the
-	 * heap and every slot rehashed into it. Every permanent heap advance therefore
-	 * happens with a count change, which is what the intern-count guards of the per-call
-	 * heap resets read.
+	 * table -- a program that never interns at run time pays nothing but the reservation.
+	 * A miss copies the token into stable heap storage, records it in the slot the probe
+	 * stopped at and counts it; when the rows reach half the slots, a table twice as
+	 * large is carved permanently off the heap and every slot rehashed into it. Every
+	 * permanent heap advance therefore happens with a count change, which is what the
+	 * intern-count guards of the per-call heap resets read.
+	 * <p>
+	 * <b>One loop puts the pending entries and then looks the token up</b>: the entries
+	 * of the compile-time table on the first call, the slots of the table before after a
+	 * grow, each hashed and put in the first empty slot of its probe (their contents are
+	 * distinct but for the strings the tree shaker cut, which are zero bytes no name
+	 * spells), and with none pending the token, which is compared with the slots its
+	 * probe passes. So the hash and the probe are written once.
+	 * <p>
+	 * <b>The compile-time table is a string's length a byte</b>
+	 * ({@code StringTable.internTable}): the strings lie one after another, so an entry
+	 * is where the one before it ended, and a zero byte a string the tree shaker cut,
+	 * passed by to the first byte that is not zero.
 	 * @param internBase the compile-time intern table's base address
 	 * @param internCount the compile-time intern table's entry count
-	 * @param packedWords the compile-time table's size in words when its rows are packed
-	 * ({@code WasmLispCompiler.buildInternBlob}) -- what the first call counts down, a
-	 * cut long row leaving two zero words -- or -1 when they are {@code (offset, length)}
-	 * pairs like the slots
 	 * @param recordHighWater when true, also record the pool's new top in
 	 * {@code RT_INTERN_HEAP_ADDR}, which is what {@code __ronto_alloc_reset} refuses to
 	 * pop below. Only the host-arena modules need it, so every other module's body stays
 	 * byte-identical.
 	 */
-	static byte[] buildInternBody(int internBase, int internCount, int packedWords, boolean recordHighWater) {
+	static byte[] buildInternBody(int internBase, int internCount, boolean recordHighWater) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// P: 1 while the first call reads the packed compile-time rows
+		// P: 1 while the pending entries are the compile-time table's ; END: where the
+		// last of them ended ; PEND: how many are pending
 		final int OFF = 0, LEN = 1, H = 2, T = 3, MASK = 4, SLOT = 5, EOFF = 6, ELEN = 7, K = 8, POOL = 9, SRC = 10,
-				N = 11, P = 12;
-		boolean packed = packedWords >= 0;
+				N = 11, P = 12, END = 13, PEND = 14;
 		w.write(1);
-		w.write(packed ? 11 : 10);
+		w.write(13);
 		w.write(Type.I32);
-		int initialMask = internTableSlots(internCount) - 1;
-		loop(w); // retry: the first call fills the table, then looks the token up
+		loop(w); // retry: a table that grew is filled from the one before, then searched
 		loadMem32(w, WasmLispCompiler.RT_INTERN_BASE_ADDR);
 		setLocal(w, T);
 		loadMem32(w, WasmLispCompiler.RT_INTERN_COUNT_ADDR);
@@ -706,57 +723,145 @@ final class WasmReadRuntimeBuilder {
 		w.writeUnsignedLeb128(N);
 		w.write(Instruction.I32_EQZ);
 		ifVoid(w);
-		// first call: count = 1 ; fill the initial table from the compile-time rows
+		// first call: count = N = 1 ; the compile-time entries are pending
 		i32(w, WasmLispCompiler.RT_INTERN_COUNT_ADDR);
 		i32(w, 1);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(N);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		i32(w, initialMask);
-		setLocal(w, MASK);
 		i32(w, internBase);
 		setLocal(w, SRC);
-		i32(w, packed ? packedWords : internCount);
-		setLocal(w, N);
-		if (packed) {
-			i32(w, 1);
-			setLocal(w, P);
-		}
-		w.write(Instruction.ELSE);
-		// MASK = max(initial, 0xFFFFFFFF >>> clz((count - 1 + rows) * 2)): the least
-		// power of two above twice the rows, minus one
+		count(w, internCount);
+		setLocal(w, PEND);
+		i32(w, 1);
+		setLocal(w, P);
+		end(w);
+		// MASK = 0xFFFFFFFF >>> clz((count - 1 + rows) * 2 | the least slots - 1): the
+		// least power of two above twice the rows, minus one (internTableSlots)
 		i32(w, -1);
 		getLocal(w, N);
-		i32(w, internCount - 1);
+		count(w, internCount - 1);
 		w.write(Instruction.I32_ADD);
 		i32(w, 1);
 		w.write(Instruction.I32_SHL);
+		i32(w, INTERN_TABLE_MIN_SLOTS - 1);
+		w.write(Instruction.I32_OR);
 		w.write(Instruction.I32_CLZ);
 		w.write(Instruction.I32_SHR_U);
-		w.write(Instruction.TEE_LOCAL);
-		w.writeUnsignedLeb128(MASK);
-		i32(w, initialMask);
-		getLocal(w, MASK);
-		i32(w, initialMask);
-		w.write(Instruction.I32_GT_U);
-		w.write(Instruction.SELECT);
 		setLocal(w, MASK);
-		// lookup: probe from hash(token) until a byte-equal row or an empty slot
-		emitInternHash(w, OFF, LEN, K, H);
-		block(w); // miss
+		loop(w); // each string: the pending entries, then the token
+		getLocal(w, PEND);
+		ifVoid(w);
+		getLocal(w, P);
+		ifVoid(w);
+		// an entry of the compile-time table: ELEN = mem8[SRC++]
+		getLocal(w, SRC);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		setLocal(w, ELEN);
+		add(w, SRC, 1);
+		getLocal(w, ELEN);
+		w.write(Instruction.I32_EQZ);
+		ifVoid(w);
+		// a string the tree shaker cut, its bytes zeros: the next one starts at the
+		// first byte that is not zero, below the table
+		block(w);
 		loop(w);
-		emitInternSlot(w, T, MASK, H, SLOT);
-		// EOFF = mem[SLOT] ; an empty slot ends the probe
-		getLocal(w, SLOT);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+		getLocal(w, END);
+		i32(w, internBase);
+		w.write(Instruction.I32_GE_U);
+		brIf(w, 1);
+		getLocal(w, END);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		brIf(w, 1);
+		add(w, END, 1);
+		br(w, 0);
+		end(w);
+		end(w);
+		add(w, PEND, -1);
+		br(w, 3);
+		end(w);
+		getLocal(w, ELEN);
+		i32(w, INTERN_TAIL);
+		w.write(Instruction.I32_LT_U);
+		ifVoid(w);
+		// from where the last ended: EOFF = END ; END += ELEN
+		getLocal(w, END);
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(EOFF);
+		getLocal(w, ELEN);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, END);
+		w.write(Instruction.ELSE);
+		getLocal(w, ELEN);
+		i32(w, INTERN_TAIL);
+		w.write(Instruction.I32_EQ);
+		ifVoid(w);
+		// the last bytes of the one before: ELEN = mem8[SRC++] ; EOFF = END - ELEN
+		getLocal(w, END);
+		getLocal(w, SRC);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(ELEN);
+		w.write(Instruction.I32_SUB);
+		setLocal(w, EOFF);
+		add(w, SRC, 1);
+		w.write(Instruction.ELSE);
+		// placed: its address and its length ; END = EOFF + ELEN
+		getLocal(w, SRC);
+		w.write(Instruction.I32_LOAD, 0x00, 0x00);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(EOFF);
+		getLocal(w, SRC);
+		w.write(Instruction.I32_LOAD, 0x00, 0x04);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(ELEN);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, END);
+		add(w, SRC, 8);
+		end(w);
+		end(w);
+		w.write(Instruction.ELSE);
+		// a slot of the table before: an empty one is nothing to put
+		getLocal(w, SRC);
+		w.write(Instruction.I32_LOAD, 0x02, 0x04);
+		setLocal(w, ELEN);
+		getLocal(w, SRC);
+		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+		setLocal(w, EOFF);
+		add(w, SRC, 8);
+		getLocal(w, EOFF);
+		w.write(Instruction.I32_EQZ);
+		ifVoid(w);
+		add(w, PEND, -1);
+		br(w, 3);
+		end(w);
+		end(w);
+		w.write(Instruction.ELSE);
+		getLocal(w, OFF);
+		setLocal(w, EOFF);
+		getLocal(w, LEN);
+		setLocal(w, ELEN);
+		end(w);
+		emitInternHash(w, EOFF, ELEN, K, H);
+		block(w); // an empty slot
+		loop(w);
+		emitInternSlot(w, T, MASK, H, SLOT);
+		getLocal(w, SLOT);
+		w.write(Instruction.I32_LOAD, 0x02, 0x00);
 		w.write(Instruction.I32_EQZ);
 		brIf(w, 1);
-		// if mem[SLOT+4] == len: compare the bytes, returning EOFF on a full match
+		// the token: a slot of its length and its bytes is its answer
+		getLocal(w, PEND);
+		w.write(Instruction.I32_EQZ);
+		ifVoid(w);
 		getLocal(w, SLOT);
 		w.write(Instruction.I32_LOAD, 0x02, 0x04);
 		getLocal(w, LEN);
 		w.write(Instruction.I32_EQ);
 		ifVoid(w);
+		getLocal(w, SLOT);
+		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+		setLocal(w, EOFF);
 		i32(w, 0);
 		setLocal(w, K);
 		block(w);
@@ -778,22 +883,30 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
 		w.write(Instruction.I32_NE);
 		brIf(w, 1);
-		getLocal(w, K);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, K);
+		add(w, K, 1);
 		br(w, 0);
 		end(w); // compare loop
 		end(w); // compare block
 		end(w); // if lengths equal
+		end(w); // if the token
 		// H++ (the next slot)
-		getLocal(w, H);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, H);
+		add(w, H, 1);
 		br(w, 0);
 		end(w); // probe loop
-		end(w); // miss block
+		end(w); // an empty slot
+		// a pending entry takes the slot: mem[SLOT] = EOFF ; mem[SLOT+4] = ELEN
+		getLocal(w, PEND);
+		ifVoid(w);
+		getLocal(w, SLOT);
+		getLocal(w, EOFF);
+		w.write(Instruction.I32_STORE, 0x02, 0x00);
+		getLocal(w, SLOT);
+		getLocal(w, ELEN);
+		w.write(Instruction.I32_STORE, 0x02, 0x04);
+		add(w, PEND, -1);
+		br(w, 1);
+		end(w);
+		end(w); // each string
 		// miss: copy the token into stable heap storage at HEAP_PTR (advanced
 		// PERMANENTLY -- an interned symbol's bytes legitimately persist across calls,
 		// unlike a transient string build which stack-pops HEAP_PTR). This makes the
@@ -822,6 +935,10 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, LEN);
 		w.write(Instruction.I32_ADD);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
+		// The token is its pooled copy from here on: a table carved off the heap below
+		// may lie over the caller's bytes, which a retry would read again.
+		getLocal(w, POOL);
+		setLocal(w, OFF);
 		// mem[SLOT] = pool ; mem[SLOT+4] = len
 		getLocal(w, SLOT);
 		getLocal(w, POOL);
@@ -829,31 +946,33 @@ final class WasmReadRuntimeBuilder {
 		getLocal(w, SLOT);
 		getLocal(w, LEN);
 		w.write(Instruction.I32_STORE, 0x02, 0x04);
-		// mem[RT_COUNT] = N = count + 1
+		// mem[RT_COUNT] = N = mem[RT_COUNT] + 1
 		i32(w, WasmLispCompiler.RT_INTERN_COUNT_ADDR);
-		getLocal(w, N);
+		loadMem32(w, WasmLispCompiler.RT_INTERN_COUNT_ADDR);
 		i32(w, 1);
 		w.write(Instruction.I32_ADD);
 		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(N);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		// (N - 1 + rows) * 2 > MASK -> the rows reached half the slots: grow, rehashing
-		// the old slots; else N = 0 (nothing to refill)
+		// (N - 1 + rows) * 2 > MASK -> the rows reached half the slots: a table twice
+		// as large, the slots of this one pending
 		getLocal(w, N);
-		i32(w, internCount - 1);
+		count(w, internCount - 1);
 		w.write(Instruction.I32_ADD);
 		i32(w, 1);
 		w.write(Instruction.I32_SHL);
 		getLocal(w, MASK);
 		w.write(Instruction.I32_GT_U);
 		ifVoid(w);
-		// SRC = T ; N = MASK + 1 (the old slots) ; MASK = MASK * 2 + 1
+		// SRC = T ; PEND = MASK + 1 (the old slots) ; P = 0 ; MASK = MASK * 2 + 1
 		getLocal(w, T);
 		setLocal(w, SRC);
 		getLocal(w, MASK);
 		i32(w, 1);
 		w.write(Instruction.I32_ADD);
-		setLocal(w, N);
+		setLocal(w, PEND);
+		i32(w, 0);
+		setLocal(w, P);
 		getLocal(w, MASK);
 		i32(w, 1);
 		w.write(Instruction.I32_SHL);
@@ -892,9 +1011,6 @@ final class WasmReadRuntimeBuilder {
 		i32(w, WasmLispCompiler.RT_INTERN_BASE_ADDR);
 		getLocal(w, T);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		w.write(Instruction.ELSE);
-		i32(w, 0);
-		setLocal(w, N);
 		end(w); // if grow
 		if (recordHighWater) {
 			// RT_INTERN_HEAP = HEAP_PTR: the floor a host arena reset may not pop below.
@@ -902,124 +1018,75 @@ final class WasmReadRuntimeBuilder {
 			loadMem32(w, WasmLispCompiler.HEAP_PTR_ADDR);
 			w.write(Instruction.I32_STORE, 0x02, 0x00);
 		}
-		end(w); // if first call
-		// insert the N (offset, length) records at SRC (a zero offset is a cut row or an
-		// empty slot) into T: the contents are distinct, so each takes the first empty
-		// slot of its probe
-		block(w);
-		loop(w);
-		getLocal(w, N);
-		w.write(Instruction.I32_EQZ);
-		brIf(w, 1);
-		getLocal(w, SRC);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		w.write(Instruction.TEE_LOCAL);
-		w.writeUnsignedLeb128(EOFF);
-		ifVoid(w);
-		if (packed) {
-			// a packed row: the word length | offset << 8, a long row's length in the
-			// word after it
-			getLocal(w, P);
-			ifVoid(w);
-			getLocal(w, EOFF);
-			i32(w, INTERN_LONG_ROW);
-			w.write(Instruction.I32_AND);
-			setLocal(w, ELEN);
-			getLocal(w, EOFF);
-			i32(w, 8);
-			w.write(Instruction.I32_SHR_U);
-			setLocal(w, EOFF);
-			getLocal(w, ELEN);
-			i32(w, INTERN_LONG_ROW);
-			w.write(Instruction.I32_EQ);
-			ifVoid(w);
-			getLocal(w, SRC);
-			w.write(Instruction.I32_LOAD, 0x02, 0x04);
-			setLocal(w, ELEN);
-			getLocal(w, SRC);
-			i32(w, 4);
-			w.write(Instruction.I32_ADD);
-			setLocal(w, SRC);
-			getLocal(w, N);
-			i32(w, 1);
-			w.write(Instruction.I32_SUB);
-			setLocal(w, N);
-			end(w);
-			w.write(Instruction.ELSE);
-		}
-		getLocal(w, SRC);
-		w.write(Instruction.I32_LOAD, 0x02, 0x04);
-		setLocal(w, ELEN);
-		if (packed) {
-			end(w);
-		}
-		emitInternHash(w, EOFF, ELEN, K, H);
-		block(w);
-		loop(w);
-		emitInternSlot(w, T, MASK, H, SLOT);
-		getLocal(w, SLOT);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		w.write(Instruction.I32_EQZ);
-		brIf(w, 1);
-		getLocal(w, H);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, H);
-		br(w, 0);
-		end(w); // probe loop
-		end(w); // probe block
-		getLocal(w, SLOT);
-		getLocal(w, EOFF);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		getLocal(w, SLOT);
-		getLocal(w, ELEN);
-		w.write(Instruction.I32_STORE, 0x02, 0x04);
-		end(w); // if a row
-		// SRC += 8, or 4 past a packed row
-		getLocal(w, SRC);
-		i32(w, 8);
-		if (packed) {
-			getLocal(w, P);
-			i32(w, 2);
-			w.write(Instruction.I32_SHL);
-			w.write(Instruction.I32_SUB);
-		}
-		w.write(Instruction.I32_ADD);
-		setLocal(w, SRC);
-		getLocal(w, N);
-		i32(w, 1);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, N);
-		br(w, 0);
-		end(w); // insert loop
-		end(w); // insert block
-		if (packed) {
-			// a grow in this call rehashes slots, never packed rows
-			i32(w, 0);
-			setLocal(w, P);
-		}
-		// a miss answers its pooled copy; the first call looks the token up
-		getLocal(w, POOL);
-		ifVoid(w);
+		// a table that grew: its slots from the one before, where the token is found
+		getLocal(w, PEND);
+		brIf(w, 0);
 		getLocal(w, POOL);
 		w.write(Instruction.RETURN);
-		end(w);
-		br(w, 0);
 		end(w); // retry loop
 		w.write(Instruction.UNREACHABLE);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
 
+	// local += delta
+	private static void add(WasmWriter w, int local, int delta) {
+		getLocal(w, local);
+		i32(w, delta);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, local);
+	}
+
+	// A count of rows as an i32, written as an i64: an i32 constant is an address to the
+	// tree shaker, which keeps the string it lands in
+	// (WasmTreeShaker.DroppableDataRange).
+	private static void count(WasmWriter w, int rows) {
+		w.write(Instruction.I64_CONST);
+		w.writeSignedLeb128((long) rows);
+		w.write(Instruction.I32_WRAP_I64);
+	}
+
 	/**
-	 * Emits {@code h = fnv1a(mem[addr .. addr+len)) ^ (fnv1a >>> 15)}: the final shift
-	 * folds the high bits, which carry the earlier bytes, into the masked low ones.
+	 * Emits {@code h} as the hash of {@code mem[addr .. addr+len)}: FNV-1a over the
+	 * bytes, eight at a time while eight are left -- a word's product with
+	 * {@link #WORD_MIX}, whose upper half holds every byte of it, hashed as one -- and
+	 * {@code h ^ (h >>> 15)} last: the final shift folds the high bits, which carry the
+	 * earlier bytes, into the masked low ones. A compile-time table of long names is
+	 * hashed whole on the first call, in the engine's baseline tier.
 	 */
 	private static void emitInternHash(WasmWriter w, int addr, int len, int k, int h) {
 		i32(w, FNV_BASIS);
 		setLocal(w, h);
 		i32(w, 0);
 		setLocal(w, k);
+		block(w);
+		loop(w);
+		getLocal(w, k);
+		i32(w, 8);
+		w.write(Instruction.I32_ADD);
+		getLocal(w, len);
+		w.write(Instruction.I32_GT_U);
+		brIf(w, 1);
+		getLocal(w, h);
+		getLocal(w, addr);
+		getLocal(w, k);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.I64_LOAD, 0x00, 0x00);
+		w.write(Instruction.I64_CONST);
+		w.writeSignedLeb128(WORD_MIX);
+		w.write(Instruction.I64_MUL);
+		w.write(Instruction.I64_CONST);
+		w.writeSignedLeb128(32L);
+		w.write(Instruction.I64_SHR_U);
+		w.write(Instruction.I32_WRAP_I64);
+		w.write(Instruction.I32_XOR);
+		i32(w, FNV_PRIME);
+		w.write(Instruction.I32_MUL);
+		setLocal(w, h);
+		add(w, k, 8);
+		br(w, 0);
+		end(w);
+		end(w);
 		block(w);
 		loop(w);
 		getLocal(w, k);
@@ -1035,10 +1102,7 @@ final class WasmReadRuntimeBuilder {
 		i32(w, FNV_PRIME);
 		w.write(Instruction.I32_MUL);
 		setLocal(w, h);
-		getLocal(w, k);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, k);
+		add(w, k, 1);
 		br(w, 0);
 		end(w);
 		end(w);

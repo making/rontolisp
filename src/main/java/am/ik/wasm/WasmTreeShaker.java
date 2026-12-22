@@ -115,11 +115,11 @@ public final class WasmTreeShaker {
 	 * <p>
 	 * The observed interval may differ from the cut one: a range built with the
 	 * five-argument form is cut when {@code [probeStart, probeEnd)} is uncited, which is
-	 * how a caller ties a RECORD to the bytes it describes (the runtime intern table's
-	 * {@code (offset, length)} row falls with the string it points at). That form is a
-	 * caller CLAIM in the {@code OwnedDataSegment} sense: the only reader of the cut
-	 * bytes must tolerate them reading as zeros once the probed interval is dead --
-	 * citations of the cut interval itself do not keep it.
+	 * how a caller ties a RECORD to the bytes it describes (a table's row of an address
+	 * falls with the string it points at). That form is a caller CLAIM in the
+	 * {@code OwnedDataSegment} sense: the only reader of the cut bytes must tolerate them
+	 * reading as zeros once the probed interval is dead -- citations of the cut interval
+	 * itself do not keep it.
 	 * <p>
 	 * What the caller still owes: a range must not be cited from anywhere the scan cannot
 	 * see -- notably a word inside another DATA blob. Dropping cuts the range out and
@@ -146,6 +146,16 @@ public final class WasmTreeShaker {
 	 * readers must keep their own bodies: a pass that moves one into its caller (the
 	 * single-call-site inliner) must pin it, as for an {@code OwnedDataSegment} owner.
 	 *
+	 * <p>
+	 * A range that {@code follows} another is cut exactly when that one is, whatever
+	 * cites either: a byte a table holds for a string, which its reader must find zero
+	 * where the string's bytes are ({@link #followedBy}).
+	 *
+	 * <p>
+	 * A cut of fewer bytes than the segment it would open costs is not a cut of the
+	 * segment: the run before it goes on through it, the cut bytes written as the zeros
+	 * they read as.
+	 *
 	 * @param segmentIndex index of the segment within the data section
 	 * @param start offset of the range within that segment's bytes
 	 * @param end end offset (exclusive) of the range within that segment's bytes
@@ -155,9 +165,39 @@ public final class WasmTreeShaker {
 	 * well
 	 * @param readerFuncIndices global function indices (pre-shake) whose reachability
 	 * decides the range in place of the probe, or null to decide it by observation
+	 * @param follows the range whose fate this one shares, or null for a range decided on
+	 * its own
 	 */
 	public record DroppableDataRange(int segmentIndex, int start, int end, int probeStart, int probeEnd,
-			boolean ownCitationKeeps, int @Nullable [] readerFuncIndices) {
+			boolean ownCitationKeeps, int @Nullable [] readerFuncIndices, @Nullable DroppableDataRange follows) {
+
+		/**
+		 * A range decided on its own.
+		 * @param segmentIndex index of the segment within the data section
+		 * @param start offset of the range within that segment's bytes
+		 * @param end end offset (exclusive) of the range within that segment's bytes
+		 * @param probeStart offset within the segment's bytes whose citations decide the
+		 * fate
+		 * @param probeEnd end offset (exclusive) of the decided interval
+		 * @param ownCitationKeeps whether a citation of the range's own bytes keeps it as
+		 * well
+		 * @param readerFuncIndices global function indices (pre-shake) whose reachability
+		 * decides the range in place of the probe, or null to decide it by observation
+		 */
+		public DroppableDataRange(int segmentIndex, int start, int end, int probeStart, int probeEnd,
+				boolean ownCitationKeeps, int @Nullable [] readerFuncIndices) {
+			this(segmentIndex, start, end, probeStart, probeEnd, ownCitationKeeps, readerFuncIndices, null);
+		}
+
+		/**
+		 * The following form: bytes of this range's segment cut exactly when it is.
+		 * @param start offset of the following range within the segment's bytes
+		 * @param end end offset (exclusive) of the following range
+		 * @return the range
+		 */
+		public DroppableDataRange followedBy(int start, int end) {
+			return new DroppableDataRange(this.segmentIndex, start, end, start, end, false, null, this);
+		}
 
 		/**
 		 * The observed form, probed on {@code [probeStart, probeEnd)}.
@@ -1033,8 +1073,10 @@ public final class WasmTreeShaker {
 		}
 		int[] sorted = live.toSortedArray();
 		List<DroppableDataRange> dead = new ArrayList<>();
+		Set<DroppableDataRange> deadLeaders = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 		for (DroppableDataRange r : candidates) {
-			if (r.end() <= r.start() || r.probeEnd() <= r.probeStart() || deadSegments.contains(r.segmentIndex())) {
+			if (r.follows() != null || r.end() <= r.start() || r.probeEnd() <= r.probeStart()
+					|| deadSegments.contains(r.segmentIndex())) {
 				continue;
 			}
 			int base = segments.get(r.segmentIndex()).offset();
@@ -1044,6 +1086,13 @@ public final class WasmTreeShaker {
 					: containsInRange(sorted, address, address + (r.probeEnd() - r.probeStart()) - 1);
 			boolean ownCited = r.ownCitationKeeps() && containsInRange(sorted, base + r.start(), base + r.end() - 1);
 			if (!probeCited && !ownCited) {
+				dead.add(r);
+				deadLeaders.add(r);
+			}
+		}
+		for (DroppableDataRange r : candidates) {
+			@Nullable DroppableDataRange leader = r.follows();
+			if (leader != null && r.end() > r.start() && deadLeaders.contains(leader)) {
 				dead.add(r);
 			}
 		}
@@ -1088,16 +1137,41 @@ public final class WasmTreeShaker {
 			}
 			cuts.sort((a, b) -> Integer.compare(a.start(), b.start()));
 			int len = segment.bytes().length;
+			// The runs that stay, each {start, end}.
+			List<int[]> runs = new ArrayList<>();
 			int cursor = 0;
 			for (DroppableDataRange cut : cuts) {
 				if (cut.start() > cursor) {
-					kept.add(activeSegment(segment.offset() + cursor,
-							WasmSections.slice(segment.bytes(), cursor, cut.start())));
+					runs.add(new int[] { cursor, cut.start() });
 				}
 				cursor = Math.max(cursor, cut.end());
 			}
 			if (cursor < len) {
-				kept.add(activeSegment(segment.offset() + cursor, WasmSections.slice(segment.bytes(), cursor, len)));
+				runs.add(new int[] { cursor, len });
+			}
+			// A cut of fewer bytes than the segment it would open costs is written as
+			// the zeros it reads as: the run before it goes on through it.
+			byte[] bytes = segment.bytes().clone();
+			for (DroppableDataRange cut : cuts) {
+				java.util.Arrays.fill(bytes, Math.max(0, cut.start()), Math.min(len, cut.end()), (byte) 0);
+			}
+			int from = -1;
+			int to = -1;
+			for (int[] run : runs) {
+				if (from >= 0 && activeSegmentSize(segment.offset() + from,
+						run[1] - from) < activeSegmentSize(segment.offset() + from, to - from)
+								+ activeSegmentSize(segment.offset() + run[0], run[1] - run[0])) {
+					to = run[1];
+					continue;
+				}
+				if (from >= 0) {
+					kept.add(activeSegment(segment.offset() + from, WasmSections.slice(bytes, from, to)));
+				}
+				from = run[0];
+				to = run[1];
+			}
+			if (from >= 0) {
+				kept.add(activeSegment(segment.offset() + from, WasmSections.slice(bytes, from, to)));
 			}
 		}
 		ByteArrayOutputStream body = new UnsynchronizedByteArrayOutputStream();
@@ -1106,6 +1180,19 @@ public final class WasmTreeShaker {
 			WasmSections.writeRaw(body, segment);
 		}
 		return body.toByteArray();
+	}
+
+	// The bytes of an active mode-0 data segment of so many bytes at an offset.
+	private static int activeSegmentSize(int offset, int length) {
+		return activeSegment(offset, new byte[0]).length - 1 + unsignedLebSize(length) + length;
+	}
+
+	private static int unsignedLebSize(int value) {
+		int size = 1;
+		while ((value >>>= 7) != 0) {
+			size++;
+		}
+		return size;
 	}
 
 	// One active mode-0 data segment: flags 0, an i32.const offset expression, then the
