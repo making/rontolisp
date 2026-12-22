@@ -97,6 +97,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Execution(ExecutionMode.CONCURRENT)
 class JvmDeadMethodEliminationCorpusTest {
 
+	/** The corpus program as a file, so the compile sees the CLI's load pathnames. */
+	@TempDir
+	static Path corpusDir;
+
 	private final AtomicInteger runs = new AtomicInteger();
 
 	private final ExecutorService compiles = Executors.newFixedThreadPool(2);
@@ -156,9 +160,14 @@ class JvmDeadMethodEliminationCorpusTest {
 		// front end with its backend, so a literal form compiled ahead that the backend
 		// refuses is left to the compiled eval as the CLI leaves it.
 		String source = corpusSource();
-		this.plain = CompletableFuture.supplyAsync(() -> compileCorpus(source, OptimizeLevel.NONE), this.compiles);
+		// The CLI reads the program from a file and hands its path to the front end, so
+		// *load-pathname* and *load-truename* answer strings; read it the same way here.
+		Path program = corpusDir.resolve("ci-program.lisp");
+		Files.writeString(program, source);
+		this.plain = CompletableFuture.supplyAsync(() -> compileCorpus(source, program, OptimizeLevel.NONE),
+				this.compiles);
 		// A decoder gap (unrecognized opcode / constant tag) throws here, by design.
-		this.optimized = CompletableFuture.supplyAsync(() -> compileCorpus(source, OptimizeLevel.DEFAULT),
+		this.optimized = CompletableFuture.supplyAsync(() -> compileCorpus(source, program, OptimizeLevel.DEFAULT),
 				this.compiles);
 	}
 
@@ -167,9 +176,9 @@ class JvmDeadMethodEliminationCorpusTest {
 		this.compiles.shutdownNow();
 	}
 
-	private static Compiled compileCorpus(String source, OptimizeLevel level) {
+	private static Compiled compileCorpus(String source, Path program, OptimizeLevel level) {
 		return am.ik.rontolisp.cli.CompileFrontendAccess.compileCorpus(source, am.ik.rontolisp.reader.Features.JVM,
-				false, false, program -> compile(source, program, level));
+				false, false, program.toString(), forms -> compile(source, forms, level));
 	}
 
 	private static Compiled compile(String source, List<LispVal> program, OptimizeLevel level) {
@@ -224,16 +233,44 @@ class JvmDeadMethodEliminationCorpusTest {
 		CompletableFuture<String> plainRun = CompletableFuture.supplyAsync(() -> run(plain, workDir));
 		String optimizedOutput = run(optimized, workDir);
 		assertThat(optimizedOutput).isEqualTo(join(plainRun));
-		// The one ci-spec check ./mvnw test makes: the program ran to its end. A case
-		// that ends the concatenated program (a quit, an uncaught error) cuts every leg
-		// of CiSpecE2eTest short, and only its native run would show it.
+		// The ci-spec check ./mvnw test makes on the JVM: the program ran to its end (a
+		// case that ends the concatenated program -- a quit, an uncaught error -- cuts
+		// every leg of CiSpecE2eTest short, and only its native run would show it) and
+		// every case printed its expected lines on the JVM. The compile is already paid
+		// for by the shake and OSR guards above, which is why the plain test job pins the
+		// JVM leg's per-case output HERE and not by a second corpus compile in
+		// CiSpecE2eTest (.kb/test-execution.md, "The corpus in the plain test job").
 		assertThat(optimizedOutput.lines().count())
 			.as("lines the corpus printed on the JVM against the spec's (a case ended the program early?)")
 			.isEqualTo(expectedJvmLines());
+		assertEachCaseMatchesItsExpectedJvmLines(optimizedOutput);
 		assertThat(am.ik.rontolisp.testsupport.CorpusFixtures.snapshotTopLevel(Path.of(".")))
 			.as("the corpus runs in a private working directory, so the project root -- shared with "
 					+ "the other surefire fork and with every other build on the box -- gains nothing")
 			.containsExactlyInAnyOrderElementsOf(rootBefore);
+	}
+
+	/**
+	 * Checks every case's slice of the JVM run against its expected lines, as
+	 * CiSpecE2eTest does.
+	 */
+	private static void assertEachCaseMatchesItsExpectedJvmLines(String output) throws IOException {
+		List<String> actual = java.util.Arrays.asList(output.split("\n", -1));
+		if (!actual.isEmpty() && actual.get(actual.size() - 1).isEmpty()) {
+			actual = actual.subList(0, actual.size() - 1);
+		}
+		int offset = 0;
+		for (am.ik.rontolisp.testsupport.YamlResources.Case c : am.ik.rontolisp.testsupport.YamlResources.readCiSpec()
+			.cases()) {
+			List<String> expected = am.ik.rontolisp.testsupport.YamlResources.expectedLines(c.expected(),
+					c.expectedByBackend(), "jvm");
+			int from = Math.min(offset, actual.size());
+			int to = Math.min(offset + expected.size(), actual.size());
+			offset += expected.size();
+			List<String> slice = actual.subList(from, to);
+			assertThat(slice).as("case '%s' on the JVM%n--- source ---%n%s--- end source ---", c.name(), c.source())
+				.containsExactlyElementsOf(expected);
+		}
 	}
 
 	/** The number of lines the spec expects of the JVM leg (CiSpecE2eTest's count). */
@@ -296,9 +333,11 @@ class JvmDeadMethodEliminationCorpusTest {
 			// holds
 			// exactly what the driver staged.
 			Path stderr = workDir.resolve("run" + n + "-stderr.txt");
+			// The same program arguments CiSpecE2eTest hands the JVM leg, so the
+			// uiop-image-command-line case prints what the spec expects.
 			Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
 					"--add-modules", "jdk.incubator.vector", "--enable-native-access=ALL-UNNAMED", "-cp", classpath,
-					"Test")
+					"Test", "alpha", "beta")
 				.directory(runDir.toFile())
 				// To a file rather than a pipe: a pipe nobody drains while stdout is
 				// being
