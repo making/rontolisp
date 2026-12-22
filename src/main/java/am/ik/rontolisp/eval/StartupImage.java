@@ -50,10 +50,12 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
+import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
 import am.ik.rontolisp.compiler.ReadBeforeStore;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.NameCounter;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -394,7 +396,7 @@ public final class StartupImage {
 	 * @return the outcome
 	 */
 	public static Outcome apply(List<LispVal> program, Features features) {
-		return apply(program, features, RUN_BUDGET_STEPS, null, Level.AUTO);
+		return apply(program, features, RUN_BUDGET_STEPS, null, Level.AUTO, 0);
 	}
 
 	/**
@@ -411,8 +413,28 @@ public final class StartupImage {
 	 */
 	public static Outcome apply(List<LispVal> program, Features features, Level level,
 			@Nullable String sourceDateEpoch) {
+		return apply(program, features, level, sourceDateEpoch, 0);
+	}
+
+	/**
+	 * Runs a lowered Java program's start-up, as
+	 * {@link #apply(List, Features, Level, String)}, the clock check's second run on a
+	 * thread of its own beside the first from where the first reads its clock: the
+	 * outcome is the same, sooner.
+	 * @param program the program
+	 * @param features the target's reader features
+	 * @param level how much of its host the start-up may take
+	 * @param sourceDateEpoch the build's clock, or {@code null}
+	 * @param secondRunStackBytes the stack of the second run's thread, the calling
+	 * thread's own size, so that it runs as deep there as it would here; 0 for the second
+	 * run after the first, on the calling thread
+	 * @return the outcome
+	 */
+	public static Outcome apply(List<LispVal> program, Features features, Level level, @Nullable String sourceDateEpoch,
+			long secondRunStackBytes) {
 		return apply(program, features, RUN_BUDGET_STEPS,
-				sourceDateEpoch != null ? sourceDateEpoch : System.getenv("SOURCE_DATE_EPOCH"), level);
+				sourceDateEpoch != null ? sourceDateEpoch : System.getenv("SOURCE_DATE_EPOCH"), level,
+				secondRunStackBytes);
 	}
 
 	/**
@@ -423,12 +445,12 @@ public final class StartupImage {
 	 * @return the outcome
 	 */
 	static Outcome apply(List<LispVal> program, Features features, long budgetSteps) {
-		return apply(program, features, budgetSteps, null, Level.AUTO);
+		return apply(program, features, budgetSteps, null, Level.AUTO, 0);
 	}
 
 	private static Outcome apply(List<LispVal> program, Features features, long budgetSteps,
-			@Nullable String sourceDateEpoch, Level level) {
-		Outcome outcome = attempt(program, features, budgetSteps, sourceDateEpoch, level);
+			@Nullable String sourceDateEpoch, Level level, long secondRunStackBytes) {
+		Outcome outcome = attempt(program, features, budgetSteps, sourceDateEpoch, level, secondRunStackBytes);
 		if (outcome.declined() != null) {
 			said(() -> "declined: " + outcome.declined());
 		}
@@ -447,7 +469,7 @@ public final class StartupImage {
 	}
 
 	private static Outcome attempt(List<LispVal> program, Features features, long budgetSteps,
-			@Nullable String sourceDateEpoch, Level level) {
+			@Nullable String sourceDateEpoch, Level level, long secondRunStackBytes) {
 		int entry = -1;
 		for (int i = program.size() - 1; i >= 0; i--) {
 			if (isJavaEntry(program.get(i))) {
@@ -486,9 +508,17 @@ public final class StartupImage {
 			}
 		}
 		Run run = new Run(features, sourceDateEpoch, level);
+		SecondRun second = secondRunStackBytes > 0
+				? new SecondRun(run, program, entry, budgetSteps, secondRunStackBytes) : null;
+		run.firstReading = second;
 		long started = System.nanoTime();
 		String stopped = run.evaluate(program, entry, budgetSteps);
+		// what the fold asks the run later reads no clock for a second run
+		run.firstReading = null;
 		if (stopped != null) {
+			if (second != null) {
+				second.abandon();
+			}
 			return new Outcome(program, stopped);
 		}
 		long ran = (System.nanoTime() - started) / 1_000_000;
@@ -496,7 +526,7 @@ public final class StartupImage {
 		List<Restamp> restamps = List.of();
 		List<Remake> remakes = List.of();
 		if (run.clockRead) {
-			Clocked clocked = clockDependence(run, program, entry, budgetSteps);
+			Clocked clocked = clockDependence(run, second, program, entry, budgetSteps);
 			String depends = clocked.differences().isEmpty() ? null : String.join("; ", clocked.differences());
 			said(() -> depends != null ? "the start-up read the clock; " + depends : clocked.restamps().isEmpty()
 					? "the start-up read the clock; the image does not depend on it"
@@ -554,17 +584,162 @@ public final class StartupImage {
 	 * program at another reading of the clock, compared with the first.
 	 * @return what the two runs left apart
 	 */
-	private static Clocked clockDependence(Run run, List<LispVal> program, int entry, long budgetSteps) {
-		Run later = run.atAnotherClock();
-		long started = System.nanoTime();
-		String stopped = later.evaluate(program, entry, budgetSteps);
-		long ran = (System.nanoTime() - started) / 1_000_000;
+	private static Clocked clockDependence(Run run, @Nullable SecondRun second, List<LispVal> program, int entry,
+			long budgetSteps) {
+		Run later;
+		String stopped;
+		long ran;
+		if (second != null && second.started()) {
+			second.await();
+			later = second.later();
+			stopped = second.stopped;
+			ran = second.ranMillis;
+		}
+		else {
+			later = run.atAnotherClock();
+			long started = System.nanoTime();
+			stopped = later.evaluate(program, entry, budgetSteps);
+			ran = (System.nanoTime() - started) / 1_000_000;
+		}
 		said(() -> "the second run of the start-up ran " + ran + " ms");
 		if (stopped != null) {
 			return new Clocked(List.of("a second run at another reading of the clock stopped: " + stopped), List.of(),
 					List.of());
 		}
 		return ClockCheck.differences(run, later, program, entry);
+	}
+
+	/**
+	 * The clock check's second run on a thread of its own, beside the first: started
+	 * where the first run first reads its clock, which is where a second run is known to
+	 * be wanted, and waited for where the first has ended. It is the run the calling
+	 * thread would make after the first: on a stack of the same size, numbering the names
+	 * its expansions generate on a count of its own, which the calling thread takes over
+	 * where it waits ({@link NameCounter.Fork#countHere}), so that what is compiled after
+	 * the two runs is numbered as after one run following the other. Where the first run
+	 * is declined after it read its clock the second is left to end by itself, told to
+	 * stop at its next top-level form or reading of its clock.
+	 */
+	private static final class SecondRun implements Runnable {
+
+		private final Run first;
+
+		private final List<LispVal> program;
+
+		private final int entry;
+
+		private final long budgetSteps;
+
+		private final long stackBytes;
+
+		private @Nullable Thread thread;
+
+		private NameCounter.@Nullable Fork names;
+
+		private volatile @Nullable Run later;
+
+		private volatile @Nullable String stopped;
+
+		private volatile @Nullable Throwable thrown;
+
+		private volatile long ranMillis;
+
+		private volatile boolean abandoned;
+
+		SecondRun(Run first, List<LispVal> program, int entry, long budgetSteps, long stackBytes) {
+			this.first = first;
+			this.program = program;
+			this.entry = entry;
+			this.budgetSteps = budgetSteps;
+			this.stackBytes = stackBytes;
+		}
+
+		/** Starts the run: called on the first run's thread, at its first reading. */
+		@Override
+		public void run() {
+			if (this.thread != null) {
+				return;
+			}
+			long forking = System.nanoTime();
+			SourceProvenance.Fork positions = SourceProvenance.fork();
+			CompileWarnings.Fork warnings = CompileWarnings.fork();
+			NameCounter.Fork names = LispMacroExpander.forkNameCounters();
+			this.names = names;
+			said(() -> "the second run of the start-up starts beside the first, at its first reading of the clock ("
+					+ (System.nanoTime() - forking) / 1_000_000 + " ms to hand it the source positions)");
+			try {
+				Thread thread = new Thread(null, () -> positions.run(() -> warnings.run(() -> names.run(() -> {
+					long started = System.nanoTime();
+					try {
+						Run later = this.first.atAnotherClock();
+						this.later = later;
+						later.abandoned = this.abandoned;
+						this.stopped = later.evaluate(this.program, this.entry, this.budgetSteps);
+					}
+					catch (Throwable ex) {
+						this.thrown = ex;
+					}
+					this.ranMillis = (System.nanoTime() - started) / 1_000_000;
+					return null;
+				}))), "rontolisp-startup-second-run", this.stackBytes);
+				// a first run declined later does not wait for it
+				thread.setDaemon(true);
+				thread.start();
+				this.thread = thread;
+			}
+			catch (Throwable ex) {
+				// no thread to be had: the second run follows the first on its thread
+			}
+		}
+
+		boolean started() {
+			return this.thread != null;
+		}
+
+		/**
+		 * Waits for the run, and counts the names it numbered on the calling thread. What
+		 * it threw that an evaluation does not catch is thrown here.
+		 */
+		void await() {
+			Thread thread = Objects.requireNonNull(this.thread);
+			boolean interrupted = false;
+			while (true) {
+				try {
+					thread.join();
+					break;
+				}
+				catch (InterruptedException ex) {
+					interrupted = true;
+				}
+			}
+			if (interrupted) {
+				Thread.currentThread().interrupt();
+			}
+			Objects.requireNonNull(this.names).countHere();
+			Throwable thrown = this.thrown;
+			if (thrown instanceof RuntimeException runtime) {
+				throw runtime;
+			}
+			if (thrown instanceof Error error) {
+				throw error;
+			}
+		}
+
+		Run later() {
+			return Objects.requireNonNull(this.later);
+		}
+
+		/**
+		 * Tells a run in flight to stop: the first was declined, and nothing reads it.
+		 */
+		void abandon() {
+			this.abandoned = true;
+			Run later = this.later;
+			if (later != null) {
+				later.abandoned = true;
+			}
+		}
+
 	}
 
 	/**
@@ -1722,6 +1897,15 @@ public final class StartupImage {
 		 */
 		boolean clockRead;
 
+		/** Run once, where the start-up first reads the clock; or {@code null}. */
+		@Nullable Runnable firstReading;
+
+		/**
+		 * Whether nothing reads this run any more ({@link SecondRun#abandon}): it ends at
+		 * its next top-level form or reading of the clock.
+		 */
+		volatile boolean abandoned;
+
 		/** The epoch nanoseconds the clock answers: one reading for the whole run. */
 		final long unixNanos;
 
@@ -1851,6 +2035,15 @@ public final class StartupImage {
 			remember();
 		}
 
+		/** What ends a run nothing reads any more ({@link #abandoned}). */
+		private Barrier abandonedBarrier() {
+			String reason = "the run was abandoned";
+			if (this.barrier == null) {
+				this.barrier = reason;
+			}
+			return new Barrier(reason);
+		}
+
 		/**
 		 * A run of the same program at another reading of the clock, differing in every
 		 * calendar field and in the monotonic clock (the clock check).
@@ -1871,7 +2064,16 @@ public final class StartupImage {
 		private void clock(String name, boolean monotonic, long nanos) {
 			if (this.global.lookupFunctionOrNull(name) != null) {
 				this.global.defineFunction(name, new LispFunction(name, args -> {
-					this.clockRead = true;
+					if (!this.clockRead) {
+						this.clockRead = true;
+						Runnable first = this.firstReading;
+						if (first != null) {
+							first.run();
+						}
+					}
+					if (this.abandoned) {
+						throw abandonedBarrier();
+					}
 					return this.derivation.reading(monotonic, nanos);
 				}));
 			}
@@ -2091,6 +2293,9 @@ public final class StartupImage {
 			}
 			this.functions.addAll(defined);
 			for (int i = 0; i <= entry; i++) {
+				if (this.abandoned) {
+					return abandonedBarrier().getMessage();
+				}
 				LispVal form = program.get(i);
 				if (LispNames.COMPONENT_IMPORT.equals(member(form))) {
 					// the interface is the host's: nothing of it is made here
@@ -3025,6 +3230,21 @@ public final class StartupImage {
 			}
 
 			/**
+			 * Whether a set holds one of a few names, asked name by name of the few: the
+			 * names kept code spells are some hundred thousand and a candidate's a
+			 * handful, and {@code Collections.disjoint} walked the many for each
+			 * candidate (5 s of a Spring Boot application's compile).
+			 */
+			private static boolean holdsAny(Set<String> names, Set<String> few) {
+				for (String name : few) {
+					if (names.contains(name)) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+			/**
 			 * The program, the candidates' tests and makers rewritten where no kept code
 			 * names them otherwise: each named otherwise, and what it includes, is no
 			 * candidate, until none is.
@@ -3050,7 +3270,7 @@ public final class StartupImage {
 				while (true) {
 					List<String> kept = new ArrayList<>();
 					for (Map.Entry<String, Set<String>> candidate : this.names.entrySet()) {
-						if (!java.util.Collections.disjoint(candidate.getValue(), named)) {
+						if (holdsAny(named, candidate.getValue())) {
 							kept.add(candidate.getKey());
 						}
 					}

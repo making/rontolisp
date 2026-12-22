@@ -208,22 +208,28 @@ public final class WasmDataPack {
 	}
 
 	/**
-	 * Packs the module's active data segments at the size level: the Huffman-coded
-	 * alternative of {@code WasmHuffmanDataPack} is built too and the smaller raw module
-	 * of the two is returned, the LZ4 one on a tie. Its decoder is about a kilobyte
-	 * larger, so a small module whose LZ4 stream is already small keeps LZ4.
+	 * Packs the module's active data segments at the size levels: the Huffman-coded
+	 * alternative of {@code WasmHuffmanDataPack} and the range-coded one of
+	 * {@code WasmRangeDataPack} are built too and the smallest raw module of the three is
+	 * returned, the earlier of these on a tie. Their decoders are larger and take longer,
+	 * so a small module whose LZ4 stream is already small keeps LZ4.
 	 * @param module a finished core module
-	 * @param preferHuffman {@code true} at {@code --optimize=size}; every other level
-	 * packs as {@link #pack(byte[])} does
+	 * @param smallest {@code true} where the module's bytes are what is asked for,
+	 * whatever its decoder's time; every other compile packs as {@link #pack(byte[])}
+	 * does
 	 * @return the packed module, or the input itself
 	 */
-	public static byte[] pack(byte[] module, boolean preferHuffman) {
-		if (!preferHuffman) {
+	public static byte[] pack(byte[] module, boolean smallest) {
+		if (!smallest) {
 			return pack(module);
 		}
-		byte[] lz4 = pack(module);
-		byte[] huffman = WasmHuffmanDataPack.pack(module);
-		return huffman.length < lz4.length ? huffman : lz4;
+		byte[] best = pack(module);
+		for (byte[] other : List.of(WasmHuffmanDataPack.pack(module), WasmRangeDataPack.pack(module))) {
+			if (other.length < best.length) {
+				best = other;
+			}
+		}
+		return best;
 	}
 
 	/**

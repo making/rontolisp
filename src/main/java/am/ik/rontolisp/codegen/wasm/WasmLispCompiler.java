@@ -10995,7 +10995,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-						this.optimize.prefersSizeOverSpeed(), this.optimize == OptimizeLevel.SIZE,
+						this.optimize.prefersSizeOverSpeed(), packsSmallest(),
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions));
 			}
 			else if (funcSizeNames != null) {
@@ -11086,7 +11086,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (this.optimize.eliminatesDeadCode()) {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-					this.optimize.prefersSizeOverSpeed(), this.optimize == OptimizeLevel.SIZE,
+					this.optimize.prefersSizeOverSpeed(), packsSmallest(),
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
@@ -11393,6 +11393,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		return !this.serve || closedService();
 	}
 
+	/**
+	 * Whether the pack is the smallest of {@code WasmDataPack}'s three whatever its
+	 * decoder's time: at the size levels, where a module starts once -- not in a
+	 * component serving requests, whose every instance decodes its memory again.
+	 */
+	private boolean packsSmallest() {
+		return this.optimize.prefersSizeOverSpeed() && !this.serve;
+	}
+
 	// -Drontolisp.wasm.debug-func-sizes (the wasm twin of
 	// rontolisp.jvm.debug-method-sizes): dump every SHIPPED function's code-entry size
 	// with its final index and the Lisp definition (or runtime helper) it came from.
@@ -11448,7 +11457,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges,
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
-			boolean huffmanData, int mvSpillGlobal, java.util.function.IntPredicate runtime) {
+			boolean smallestPack, int mvSpillGlobal, java.util.function.IntPredicate runtime) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11662,9 +11671,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// Last, the initial memory packed: the active data segments one passive
 			// segment of LZ77 sequences the start function writes back first
 			// (.kb/optimize-dead-code-elimination.md, "The initial memory, packed").
-			// At --optimize=size only, the Huffman-coded stream competes and the smaller
-			// raw module wins; closed and the default level keep LZ4.
-			shaken = am.ik.wasm.WasmDataPack.pack(shaken, huffmanData);
+			// At the size levels the Huffman-coded and the range-coded streams compete
+			// and the smallest raw module wins; the default level and a component that
+			// serves keep LZ4.
+			shaken = am.ik.wasm.WasmDataPack.pack(shaken, smallestPack);
 		}
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds (.kb/optimize-dead-code-elimination.md, "The indices by

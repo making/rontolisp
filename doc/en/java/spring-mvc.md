@@ -353,15 +353,18 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 | the component with its start-up left to it | 5,506,947 B | 2,509,039 | 1.6-1.7 s, as the instance starts |
 | the component at `<optimize>size</optimize>` | 16,344,611 B | 4,365,622 | 2.5-2.6 s |
 | the component at the default level | 26,646,646 B | 5,314,555 | 1.7-1.8 s |
-| the Worker, `startupImage` `all` | 4,965,841 B | 2,446,996 | its first request under node 24 in 220-346 ms |
-| the Worker with its start-up left to the module | 5,343,198 B | 2,465,112 | 3,132-3,473 ms |
+| the Worker, `startupImage` `all` | 4,524,226 B | 2,210,788 | its first request under node 24 in 220-346 ms with its memory packed as LZ4; range coded as it is, the instance is made in 50-80 ms more |
+| the Worker with its start-up left to the module | 4,967,888 B | 2,256,394 | 1.2-1.3 s |
 
 Jackson makes the Worker's module 1.0 MB larger, 0.45 MB with gzip; it is within the 3 MiB
-of gzip a Worker of Cloudflare's free plan may be, 698 KB short of it. `mvn package` takes
-some 8 minutes for the two modules and 5.3 GB of memory; a build that changes nothing
-compiles nothing again.
+of gzip a Worker of Cloudflare's free plan may be, 935 KB short of it. `mvn package` takes
+some 5 minutes for the two modules, compiled at the same time, and some 10 GB of memory
+(7 GB under `-Xmx8g`; more than 10 where the machine is busy and the JVM's heap may grow);
+one after the other, as where the JVM running Maven may take less than 8 GiB of heap
+([`concurrent`](../compiling/maven-plugin.md#wasm)), some 10 minutes and 5.5 GB. A build
+that changes nothing compiles nothing again.
 The Worker of the controller with a bootstrap written by hand, [the example](#the-example)
-below, is 2.1 MB.
+below, is 1.93 MB.
 
 ## The example
 
@@ -369,14 +372,14 @@ below, is 2.1 MB.
 is the controller and the bootstrap above in a Maven project; on the interpreter, the JVM, a
 component under `wasmtime serve` and a Cloudflare Worker
 ([`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller))
-it answers as a JDK does. The Worker's module is some 2.1 MB, 1.1 MB with gzip
+it answers as a JDK does. The Worker's module is some 1.93 MB, 0.96 MB with gzip
 ([`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed));
-WebMvc.fn's hello world on Spring Framework is 0.90 MB, 0.49 MB with gzip
+WebMvc.fn's hello world on Spring Framework is 0.80 MB, 0.44 MB with gzip
 ([MVC.fn or annotated controllers](webmvc-fn.md#mvcfn-or-annotated-controllers)). Its
 `mvn package` writes the Worker in `target/worker/`, from a second execution of the `wasm`
 goal, as [A Spring Boot application](#a-spring-boot-application)'s does. Its `webmvc`
 profile (`mvn -Pwebmvc package`) serves the same controller through the component scan and
-Spring's AOT engine: a Worker of some 2.4 MB, 1.2 MB with gzip, whose first request under
+Spring's AOT engine: a Worker of some 2.2 MB, 1.1 MB with gzip, whose first request under
 node takes 0.3 s. Each module is smaller for its start-up run where the program is compiled,
 and an instance's first request shorter: the component's execution asks for `config`
 (`startupImage`), the start-up's `PORT` unset, and the Worker's runs it at the default level;

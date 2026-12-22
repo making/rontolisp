@@ -411,12 +411,20 @@ download, a registry with a size limit — unless the program's hot loop is
 integer arithmetic (hashing, crypto, bit twiddling), where the same win costs
 ten times the run time or more.
 
-At this level the module's initial memory — its data segments, when it packs
-them — is compressed as LZ77 tokens with canonical Huffman codes rather than
-LZ4, whenever that makes the raw module smaller: the decoder is about a
-kilobyte larger, so a small module whose LZ4 stream is already small keeps
-LZ4. Decoding takes a little longer at start-up; the program behaves the same.
-`--optimize=closed` and `--optimize=default` keep LZ4.
+At this level, and at `--optimize=closed` below, the module's initial memory —
+its data segments, when it packs them — is compressed in whichever of three
+ways makes the raw module smallest: LZ4; LZ77 tokens with canonical Huffman
+codes; or LZ77 sequences coded by an adaptive binary range coder, which makes
+of a large module's data two thirds of what LZ4 does (the 3.2 MB of memory of
+[a Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
+Worker: 1,357 KB as LZ4, 1,199 KB with Huffman codes, 918 KB range coded). The
+other two decoders are larger than LZ4's 0.3 KB (1.3 KB and 1.9 KB, and the
+range coder leaves 2.5 KB of the data as they are), so a small module whose
+LZ4 stream is already small keeps LZ4. Decoding takes longer where the module
+starts: that Worker's memory, under node 24, in some 60 ms range coded and 25
+with Huffman codes, where LZ4 takes 10. The program behaves the same.
+`--optimize=default` keeps LZ4, and so does a component that serves requests
+at `--optimize=closed`, each of whose instances decodes its memory.
 
 The level is accepted on every backend, so a build script need not know which
 one it targets, but only wasm-GC (Preview 1 and `--component`) has anything to
@@ -449,8 +457,8 @@ that handed it over does next.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 5,118,998 B (gzip -9 1,716,835) | 926,861 B (502,749), **-81.9%** |
-| `mvcfn` | 5,293,098 B (1,766,847) | 1,850,491 B (917,360), **-65.0%** |
+| `hello-mvcfn` | 4,969,587 B (gzip -9 1,622,883) | 799,624 B (437,424), **-83.9%** |
+| `mvcfn` | 5,144,511 B (1,671,671) | 1,672,878 B (826,168), **-67.5%** |
 
 **A served component's instance takes one request at a time under `closed`.** A request
 that arrives while another's threads run or wait is answered after them: a handler that

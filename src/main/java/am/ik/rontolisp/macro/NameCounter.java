@@ -37,6 +37,17 @@ public final class NameCounter {
 		return (own != null) ? own[0] : this.shared.get();
 	}
 
+	/** Counts numbers this thread hands out to nothing. */
+	private void skip(int numbers) {
+		int[] own = this.own.get();
+		if (own != null) {
+			own[0] += numbers;
+		}
+		else {
+			this.shared.addAndGet(numbers);
+		}
+	}
+
 	/**
 	 * Where these counters stand on this thread, for a compile on another
 	 * ({@link Fork#run}).
@@ -60,9 +71,13 @@ public final class NameCounter {
 
 		private final int[] next;
 
+		/** How many numbers of each counter the work took, once it has run. */
+		private final int[] took;
+
 		private Fork(NameCounter[] counters, int[] next) {
 			this.counters = counters;
 			this.next = next;
+			this.took = new int[counters.length];
 		}
 
 		/**
@@ -80,9 +95,22 @@ public final class NameCounter {
 				return work.get();
 			}
 			finally {
-				for (NameCounter counter : this.counters) {
-					counter.own.remove();
+				for (int i = 0; i < this.counters.length; i++) {
+					int[] own = this.counters[i].own.get();
+					this.took[i] = (own != null) ? own[0] - this.next[i] : 0;
+					this.counters[i].own.remove();
 				}
+			}
+		}
+
+		/**
+		 * Counts on the current thread as many numbers as the work took, once it has
+		 * ended: this thread's counts then stand where they would had the work run on it,
+		 * after what it counted itself meanwhile.
+		 */
+		public void countHere() {
+			for (int i = 0; i < this.counters.length; i++) {
+				this.counters[i].skip(this.took[i]);
 			}
 		}
 

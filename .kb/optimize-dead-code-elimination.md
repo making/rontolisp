@@ -789,11 +789,11 @@ changes the decoder and adds start-up instructions.
 **Static-Huffman LZ77 with a table-driven decoder (`--optimize=size`, 2026-12-18)** --
 The shared segment reading, span choice and renumbering live in `am.ik.wasm.DataPackSegments`
 (one-way `WasmDataPack` -> `WasmHuffmanDataPack`, `PackageCycleTest`).
-`WasmDataPack.pack(module, true)` (called by `shakeCore` only when the level is
-`OptimizeLevel.SIZE`; `closed` and the default level call `pack(module)` and keep LZ4) builds
-both the LZ4 module and the `WasmHuffmanDataPack` one and returns the smaller raw module
-(LZ4 on a tie): the Huffman decoder is about 1 KB larger (1,288 B against 297 B in the test
-module; 1,293 against 300 on spring-boot-webmvc), so a small module keeps LZ4. Format: the
+`WasmDataPack.pack(module, true)` (the size levels': "The initial memory, packed: range
+coding" below; the default level calls `pack(module)` and keeps LZ4) builds the LZ4 module,
+the `WasmHuffmanDataPack` one and the `WasmRangeDataPack` one and returns the smallest raw
+module (the earlier on a tie): the Huffman decoder is about 1 KB larger (1,288 B against 297 B
+in the test module; 1,293 against 300 on spring-boot-webmvc), so a small module keeps LZ4. Format: the
 smaller of greedy and lazy LZ77 (window 65535, chain 32 / 256, match length capped 258),
 canonical static Huffman codes per
 module (286 literal/length and 31 distance symbols, bases and extra bits from RFC 1951
@@ -825,6 +825,85 @@ wasmtime 51.0.0, precompiled `.cwasm` via `wasmtime run --allow-precompiled`, 21
 process CPU (load + decode + run): spring-di size component 136.6 -> 144.8 ms (+8.2), a 42.9 -> 22.7
 KB Preview 1 literal module 121.3 -> 122.5 ms (+1.2), same stdout hash. No `wasmtime serve`
 request CPU for packed data: served components do not pack.
+
+### The initial memory, packed: range coding
+`am.ik.wasm.WasmRangeDataPack` (2026-12-22), the third pack `WasmDataPack.pack(module, true)`
+weighs: LZ77 sequences over the whole image as the window, coded by an adaptive binary range
+coder. **The size levels take the smallest raw module of the three**
+(`WasmLispCompiler.packsSmallest`: `size` and `closed`, not a component that serves, whose
+every instance decodes -- it keeps LZ4 and its bytes); the default level keeps LZ4.
+
+- **Why a range coder**: the Boot Worker's 3,208,784 B of memory is LZ4 1,356,869, the static
+  Huffman pack 1,199,480, this 917,660; what pays is probabilities that follow the bytes (the
+  image is texts, digit tables, varints and records by turns) and matches at any distance
+  (a class's name stands in a layout's tag, in the image's text and in the tables' lines,
+  megabytes apart). [spring-boot-worker-census.md](spring-boot-worker-census.md) has the
+  other coders' sizes and what is left of this one.
+- **The format** (the class's documentation has it whole): no header; 11-bit probabilities
+  from 0x0404 moving a sixteenth; a decision literal-or-match and one same-distance-or-new,
+  each by the sequence before; a literal eight decisions down one tree; lengths 2 to 273 by
+  two decisions and a tree of 3, 3 or 8 bits, apart for a match at the distance before; a new
+  distance a 6-bit slot by the length, then up to four bits down the slot's tree or plain
+  bits and a shared tree of four. `WasmDataPackTest`'s decoder restates it.
+- **The scratch is the image's own end**: the probabilities (1,220 of 16 bits) and the
+  coder's five words are read and written at every decision, in linear memory (as GC arrays
+  wasmtime 51 took 130 ms for the Boot image where it takes 70); a pack knows of no memory
+  free outside its span, so the span's last 2,460 B hold them and are written last, from the
+  stream's tail, where they stand as they are. An image no larger than that is not packed.
+- **The decoding function returns every 512 sequences** (`STEP`), every decision in line:
+  V8 takes a function's optimized code at a call, never inside a loop. Node 24 on the Boot
+  image: 61 ms (99 with `--liftoff-only`); as one function a tree and one for plain bits,
+  called 2.75 M times, 67 (136), in 880 B where these two are 1,874. **Trap**: the decision's
+  two arms each store the cell and set the bit; one store behind them and the bit off the
+  comparison (58 B less) took 71 ms, three `select`s and no branch a tenth longer than the
+  arms (a sixth less under `--liftoff-only`); plain bits with no branch the same time.
+- **What it costs where a module starts** (node 24.22.3, the Boot image in a module of its
+  own, median of 9 fresh compiles, load 40-80): LZ4 8-10 ms, Huffman 25, this 61;
+  `wasmtime run` of the precompiled module, the whole process: 0.02-0.03, 0.03-0.04 and
+  0.08-0.09 s. `xz -d` of the same image takes 50-80 ms there, `zstd -d` under 10 (914,627
+  B at `-19`): a static coding by blocks, the image whole as the window, would decode as the
+  Huffman pack does for some 60-80 KB more than this (the estimator: 978-1,009 KB at
+  8-64 K tokens a block). Not built.
+- **The parse** is the hash chains' longest match, 256 places, the distance before taken
+  where it is no more than two bytes shorter, a literal where the next byte matches longer
+  by more than one: 1.5-2 s for the Boot image. A parse by prices is the census's.
+
+Measured 2026-12-22 against `e59586aca` (raw / gzip -9 -n; Workers at `closed`: `mvn package`
+of each pom, hello-servlet's and the lite hello-mvcfn's by their `build.sh` commands, Boot's
+by the CLI of its `worker` execution): hello-servlet 220,172 / 94,753 -> 207,861 / 91,359;
+hello-mvcfn lite 258,188 / 113,391 -> 243,322 / 108,890; hello-mvcfn-spring 926,035 / 503,181
+-> 818,104 / 448,431; mvcfn-spring 1,846,305 / 918,441 -> 1,684,250 / 828,542; rest-controller
+2,137,532 / 1,059,007 -> 1,951,608 / 959,593; spring-boot-webmvc 5,015,992 / 2,458,911 ->
+4,578,374 / 2,222,900 (-8.7% / -9.6%: its data 1,363,951 -> 924,742 B, its code +1,582; with
+its start-up left to the module 4,994,387 / 2,268,056). The served components
+(hello-mvcfn-spring's, rest-controller's, mvcfn's at the default level) are the same bytes.
+At `size`: hello-mvcfn-spring's Worker 4,988,902 / 1,629,462, mvcfn-spring's 5,160,456 /
+1,677,119; spring-di's Preview 1 module 1,658,198 / 805,764 (the Huffman pack's) -> 1,600,420
+/ 749,159, its run under wasmtime 51 (precompiled, the process's CPU, median of 15 in turn)
+121.7 -> 126.8 ms, the line it prints the same. rest-controller's `-Pwebmvc` Worker
+2,210,166 / 1,083,978. Each Worker answers
+its requests as before (Boot's twelve, rest-controller's fifteen, the lite and Spring hello
+worlds', hello-servlet's). Under node 24 (9 to 15 fresh instances a series, the two modules in
+turn, load 50-75): Boot's instance made in 64.8-98.7 ms where 11.5-18.4, its first request's
+median 261-415 ms where 223-432; rest-controller's instance 39.4 where 7.8, its first request
+132 where 73; hello-mvcfn-spring's first request 64 where 59; the lite hello-mvcfn's instance
+2.9 where 0.5.
+
+**On the tree merged the same day** (the image's decoder the backend's own bodies,
+[startup-image.md](startup-image.md), "The decoder's own bodies"; the full-Unicode character
+tables; a pack's floor 1 KiB), every Worker built again: Boot's 4,524,226 / 2,210,788 (the
+other side's LZ4 one 4,965,841 / 2,446,996), its start-up left to the module 4,967,888 /
+2,256,394; rest-controller's 1,933,852 / 955,127, `-Pwebmvc` 2,186,651 / 1,078,728;
+mvcfn-spring's 1,672,878 / 826,168 (5,144,511 / 1,671,671 at `size`); hello-mvcfn-spring's
+799,624 / 437,424 (4,969,587 / 1,622,883 at `size`); the lite hello-mvcfn's 240,202 /
+107,334; hello-servlet's 205,344 / 90,257; the answers the same. **What the decoding is of a
+first request now**: in a fresh node process (the o29 artefacts' `first-request.mjs`, thread
+CPU, five runs in turn, load 95-116) Boot's instance is made in 107-118 ms where the LZ4
+module's is in 31-35, of a first `GET /` of 416-450 ms; at load 40 that request was 233 ms,
+its instance 25. The decoder's first milliseconds run as first compiled there, which the
+in-process series above do not show. Pin: `WasmDataPackTest` (a module through wasmtime
+in each mode, the smallest of the three, the format's decoder over its boundaries),
+`WasmTreeShakerCorpusTest`.
 
 ### A call under the operator register (`--optimize=size`)
 `am.ik.wasm.WasmBracketedCalls.outline`, at the size level, over the shaken module in front of

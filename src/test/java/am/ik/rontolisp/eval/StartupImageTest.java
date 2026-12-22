@@ -1357,6 +1357,13 @@ class StartupImageTest {
 				"1700000000");
 		assertThat(stamped.declined()).isNull();
 		assertThat(stamped.warning()).isNull();
+		// the second run on a thread of its own, beside the first from where the first
+		// reads its clock, leaves the program the two runs leave one after the other
+		StartupImage.Outcome beside = StartupImage.apply(clock.forms(), clock.features(), StartupImage.Level.CONFIG,
+				"1700000000", 16L << 20);
+		assertThat(beside.declined()).isNull();
+		assertThat(beside.program().stream().map(LispVal::print).toList())
+			.isEqualTo(stamped.program().stream().map(LispVal::print).toList());
 		StartupImage.Run later = new StartupImage.Run(clock.features(), "1700000000", StartupImage.Level.CONFIG)
 			.atAnotherClock();
 		assertThat(later.evaluate(stamped.program(), stamped.program().size() - 1)).isNull();
@@ -1608,9 +1615,11 @@ class StartupImageTest {
 			.isNull();
 		CompileFrontendAccess.Program entropy = closedReactor(dir, "Entropy",
 				HEAP.replace("class Heap", "class Entropy")
-					.replace("identity = System.identityHashCode(KEYS[0]);", "identity = (int) (Math.random() * 8);"));
+					.replace("identity = System.identityHashCode(KEYS[0]);",
+							"identity = (int) (System.currentTimeMillis() % 2 + Math.random() * 8);"));
+		// (its second run, started beside the first where that read the clock, is left)
 		StartupImage.Outcome declined = StartupImage.apply(entropy.forms(), entropy.features(),
-				StartupImage.Level.CONFIG, null);
+				StartupImage.Level.CONFIG, null, 16L << 20);
 		assertThat(declined.declined()).contains(LispNames.RANDOM);
 		assertThat(declined.program()).isSameAs(entropy.forms());
 		// so is one calling any built-in not known to answer where the program is
