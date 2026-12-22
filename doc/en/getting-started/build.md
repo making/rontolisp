@@ -4,8 +4,11 @@
 
 Prebuilt native-image binaries are published on the
 [GitHub releases page](https://github.com/making/rontolisp/releases/tag/0.1.0-SNAPSHOT).
-They start instantly and need no JVM installed. Pick the asset for your platform,
-make it executable, and put it on your `PATH` as `rontolisp`.
+They start instantly and need no JVM installed. They are built with profile-guided
+optimization, recorded by compiling `examples/java/rest-controller`'s Worker: they
+compile about 15% faster than a binary built without a profile, and are about 45 MB
+smaller. Pick the asset for your platform, make it executable, and put it on your
+`PATH` as `rontolisp`.
 
 macOS (Apple Silicon):
 

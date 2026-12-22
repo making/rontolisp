@@ -585,8 +585,10 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     together at load 60 to 68: the component 309 and 303 s against 316 and 311, the Worker
     324 against 334, the same CPU and the same bytes, the binary 354,748,824 B against
     232,327,576 -- 3% of a compile for half as much again to download);
-    `--pgo-instrument` does not build (GraalVM 25.0.5.1: `GraalError: mismatched
-    definition`); `-XX:MaxHeapFree=` 1 and 4 GB and `-Xmn4g -Xms6g` (138-147 s either side).
+    `--pgo-instrument` builds only with the FFM upcalls withheld, and CI builds the
+    binaries with a profile: 15% sooner and 45 MB smaller
+    ([spring-native-lessons.md](spring-native-lessons.md), "A binary built with a
+    profile"); `-XX:MaxHeapFree=` 1 and 4 GB and `-Xmn4g -Xms6g` (138-147 s either side).
     **`@EnableWebMvc` keeps the start-up run here** (2026-12-14: 3,993,074 B, 1,495,182
     deflated, against 4,023,164 and 1,466,573 as it came), as `rest-controller` does
     (3,208,071 against 3,285,308): the backend of the program as it came is the one spent for
@@ -1128,6 +1130,8 @@ gzip -9):
 | `13945c28c` | 4,370,159 / 2,109,841 | 3,198 | 399,650 | 3,376,280 |
 | the ladders' arms read once and merged (`b69d500d2`) | 4,266,019 / 2,105,019 | 3,201 | 357,321 | 3,024,360 |
 | the arms through a table of functions | 4,263,301 / 2,103,322 | 3,204 | 326,452 | 2,653,792 |
+| `872e2e57b` (the reflection tables rows of the members' text) | 4,035,870 / 2,048,890 | 3,152 | 330,880 | 2,654,608 |
+| function values through the table by funcId (2026-12-23) | 3,991,630 / 2,044,102 | 3,164 | 277,521 | 2,126,132 |
 
 - **`Object`'s three dispatchers are a search and one `return_call_indirect`**
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
@@ -1145,6 +1149,22 @@ gzip -9):
   (`%class-annotations%placed` 50,888 and its `%2` 27,676, `%class-method%placed` 25,416,
   `%own-annotation` 20,240, `%method-default%placed` 17,724), whose arms are their own
   instructions: through the table they grow by a seventh and more.
+- **The dispatchers over function values call through the table by funcId**
+  (2026-12-23;
+  [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The callees
+  of function values, a table by funcId"): `_dispatch_0` and `_dispatch_2`, 228,848 and
+  224,180 B of machine code at the first `GET /` on `872e2e57b`, and the pages of
+  `_dispatch_1` a request entered (twelve functions, 546,280 B in all) -> two dispatchers
+  a request calls, 11,696 B, and the callees it calls a function each. The request
+  alone, thread CPU, eleven fresh processes in turn at load 64, median / least: 132.0 /
+  94.6 -> 130.1 / 89.4 ms; the process's CPU for the first fetch 531 / 397 -> 513 / 377.
+  rest-controller's first `GET /`: 2,871 functions, 298,612 B and 2,430,692 B of machine
+  code -> 2,890, 284,731 and 2,295,104; hello-mvcfn `-Pspring`'s 1,937, 180,180 and
+  1,412,276 -> 1,958, 176,303 and 1,371,464.
+  **Left, the largest**: the tables over class objects (`%class-uses%placed` 30,884 B,
+  `%class-annotations%placed` 24,696, `%own-annotation` and its three parts 20,980-23,556
+  each, `%method-default%placed` 16,992), two runtime bodies of 36,776 and 27,908 B,
+  `ObjectUtils.arrayEquals` 24,400 and the value printer 23,096.
 - **Measured and not made, each for a module it grows**
   ([wasm-function-body-size.md](wasm-function-body-size.md), "Keeping the dispatch ladder
   bounded"): a dispatcher's cases handing on the environment read once (Boot's Worker

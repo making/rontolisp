@@ -168,8 +168,54 @@ class WasmTabledArmsTest {
 				}
 			}
 		}
-		// a module with a table is left as it is
+		// a module whose dispatches are taken is left as it is
 		assertThat(WasmTabledArms.table(tabled)).isSameAs(tabled);
+		// A table the module holds already is the one the arms go on in, behind its
+		// slots: the segment's offset and each dispatch's index past them.
+		byte[] behind = WasmTabledArms.table(withTable(module, 5));
+		validate(behind);
+		List<WasmSections.Section> behindSections = WasmSections.parseSections(behind);
+		assertThat(Objects.requireNonNull(WasmSections.find(behindSections, 4)).payload()).containsExactly(1, 0x70, 1,
+				slots + 5 & 0x7F | 0x80, slots + 5 >> 7, slots + 5 & 0x7F | 0x80, slots + 5 >> 7);
+		assertThat(Objects.requireNonNull(WasmSections.find(behindSections, 9)).payload()).startsWith(1, 0,
+				Instruction.I32_CONST, 5, Instruction.END, slots & 0x7F | 0x80, slots >> 7, 0, 1, 2, 3, 4, 5);
+		assertThat(
+				WasmSections.parseCodeEntries(Objects.requireNonNull(WasmSections.find(behindSections, 10)).payload())
+					.get(6))
+			.containsExactly(1, 2, Type.I32.code(), Instruction.GET_LOCAL, 0, Instruction.GET_LOCAL, 1,
+					Instruction.GET_LOCAL, 1, Instruction.TEE_LOCAL, 3, Instruction.I32_CONST, 12,
+					Instruction.GET_LOCAL, 3, Instruction.I32_CONST, 12, Instruction.I32_LT_U, Instruction.SELECT,
+					Instruction.I32_CONST, 5, Instruction.I32_ADD, Instruction.RETURN_CALL_INDIRECT, 0, 0,
+					Instruction.END);
+		for (int index : new int[] { 0, 5, 6, 7, 8, 12, 399 }) {
+			@Nullable String answer = invoke(module, "d", 3, index);
+			if (answer != null) {
+				assertThat(invoke(behind, "d", 3, index)).as("d of index %d", index).isEqualTo(answer);
+				assertThat(invoke(behind, "p", 3, index)).as("p of index %d", index)
+					.isEqualTo(invoke(module, "p", 3, index));
+			}
+		}
+		// a table may hold 20,000 slots: a dispatch that would pass them stays as it is
+		byte[] full = withTable(module, WasmTabledArms.MAX_SLOTS - 5);
+		assertThat(WasmTabledArms.table(full)).isSameAs(full);
+	}
+
+	// The module with a table of `slots` empty slots of its own.
+	private static byte[] withTable(byte[] module, int slots) {
+		ByteArrayOutputStream table = new ByteArrayOutputStream();
+		table.write(1);
+		table.write(0x70);
+		table.write(1);
+		WasmSections.writeU(table, slots);
+		WasmSections.writeU(table, slots);
+		List<WasmSections.Section> sections = new ArrayList<>();
+		for (WasmSections.Section s : WasmSections.parseSections(module)) {
+			sections.add(s);
+			if (s.id() == 3) {
+				sections.add(new WasmSections.Section(4, table.toByteArray()));
+			}
+		}
+		return WasmSections.assemble(sections);
 	}
 
 	@Test

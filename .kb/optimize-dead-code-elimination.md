@@ -633,7 +633,8 @@ per-arity dispatcher tables every function value of the other arities by its sha
 "Sparse arity ladders"), 13,853 an arm that calls, 5,323 the default. With the reports the
 default the tables would be 27,403 B, 29,563 less, 0.69% of the module
 (`tools/selectors.py` of the o86 artefacts); not made. An id is baked where each closure is
-made, so the ids are not regrouped by arity.
+made, so the ids are not regrouped by arity. At the size levels the labels and the arms
+go with the table by funcId ("The callees of function values, a table by funcId").
 Pins: `WasmLadderArmsTest` (the reads once and the same arms one, a selector in two digits
 whose page names the kept arm, a read behind no cast and a local the selector writes left
 where they are, a gain under its blocks not taken), `WasmTreeShakerCorpusTest` (the pass
@@ -1588,9 +1589,10 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
 - **Declined**: an arm that goes on in its function (a `br` out, a fall into the next arm;
   the last may fall off the function's end where nothing is handed in), reads a local of
   the dispatcher it has no argument for, branches or catches to a label outside itself; a
-  dispatch in a `try_table` (a tail call leaves its handlers); fewer than 8 labels; a module
-  with a table already. So a dispatcher over function values stays a ladder: its
-  wrong-count reports `br` to the assembly behind the cases.
+  dispatch in a `try_table` (a tail call leaves its handlers); fewer than 8 labels; a
+  dispatch whose slots would pass 20,000 in the module's table. So a dispatcher over
+  function values is not this pass's: its wrong-count reports `br` to the assembly behind
+  the cases ("The callees of function values, a table by funcId" is what takes it).
 - **The gain's rule**: a dispatch is taken where it is fewer bytes through the table
   (counted as written: the site, a slot a label, each appended function's entry and type
   index); then the ones that grow by less than a 32nd of their own bytes (`PAID_PART`),
@@ -1601,7 +1603,9 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
   would grow by a seventh and more and stay.
 - **Every other pass leaves a module with a table as it is**, so this one is the last and
   writes what `wasm-tools` writes back (the round-trip oracle): table `70 01 n n`, segment
-  `00 41 00 0b vec(funcidx)` behind the declarative one, `13 type 00`.
+  `00 41 00 0b vec(funcidx)` behind the declarative one, `13 type 00`. A table
+  `WasmKeyedCallees` made in front of it is the one the arms go on in, behind its slots
+  (below: one table a module, 20,000 slots).
 - **Engines**: 1.4-4.2 ns a dispatch dearer under Cranelift, nothing under V8's optimizing
   tier, half the time of a `br_table` of many arms under its baseline tier
   ([wasm-tail-calls.md](wasm-tail-calls.md), "Engines"), which is why it is the size
@@ -1636,6 +1640,111 @@ Pins: `WasmTabledArmsTest` (the parameters pushed and the values handed in, an a
 local, the values pushed again or dropped, the test in front of the index, a dispatch paid
 for and one not, the declines), `WasmTreeShakerCorpusTest` (the corpus at size validated
 and round-tripped).
+
+### The callees of function values, a table by funcId (`--optimize=size`)
+`am.ik.wasm.WasmKeyedCallees.table`, the last step of `shakeCore` at the size levels but
+for `WasmTabledArms` behind it. A per-arity dispatcher reads the closure's funcId, and
+where the module's table holds a function of the dispatcher's own type under it, calls it
+in front of what is left of its ladder: `block (result funcref) ENV ARGS SLOT table.get 0
+br_on_cast_fail 0 func (ref T) return_call_ref T end drop`. A ladder held a label for
+every function value in every dispatcher and an arm a callee (Boot's Worker: 31,220 labels
+and 2,990 arms, 29 functions of 94,627 B), all compiled at the dispatcher's first call.
+
+- **A slot** is the arm's callee where the arm hands the environment and the parameters
+  on to a function of the dispatcher's type (`TYPE_CALLABLE_BASE + n` is both's), or a
+  null in the environment's place to a callee that names its first parameter nowhere; any
+  other arm that leaves the function is a function appended, the arm's instructions with
+  the environment for local 0 (a body the single-call move put in the arm, a callee
+  without its environment parameter, a callee of merged bodies with its constants). Not
+  an arm that reads local 0 otherwise, the funcId's local, or a local the prologue wrote
+  before the arm writes it: such an arm stays, selected by funcId.
+- **One dispatcher a key.** A callee of a rest list or of optional parameters is an arm
+  of several arities and stays an arm of each (its arm is its own code -- the rest list
+  linked, the markers pushed -- so a function for it would save a block and a label).
+- **What is left of a ladder** is selected again over the keys left -- a test a key, a
+  table, or the two in two digits, the fewest bytes -- and an arm six keys or more of
+  another dispatcher's type come to, a wrong count's report, is chosen by `ref.test` of
+  the function the table holds. The spread dispatcher calls nothing through the table
+  (its type is the arity-1 dispatcher's) and chooses its `_arity_chk` arms so.
+- **Trap: one table, 20,000 slots** (`WasmTabledArms.MAX_SLOTS`). The pooling allocator
+  `wasmtime serve` runs on refuses an instance with a second table (`defined tables count
+  of 2 exceeds the per-instance limit of 1`) and a table of 20,001 elements (`-O
+  pooling-allocator=y` on a module of one table: 20,000 passes; wasmtime 51, probed
+  2026-12-22). So the arms of `WasmTabledArms` go on in this table behind the keys' slots
+  (`i32.const BASE; i32.add` a dispatch), and a dispatch past the limit is declined there.
+- **The slots**: the funcId itself up to 12,000 funcIds (`KEYED_SLOTS`); past them the
+  keys that hold a function stand in at most six runs, cut at the widest gaps (Boot's
+  Worker: the defuns taken as values below 303, the lambdas from 70,313 up, 10,234 slots
+  for 80,243 funcIds, the arms' 4,663 behind them), the slot read once into a local, a
+  key of no run the slot behind them all, which holds nothing. Small gaps in a run hold a
+  function no dispatcher calls.
+- **The compiler plans the table** (`WasmRuntimeBuilder.calleesFitTable` over the funcIds
+  taken as values, which a finished module's are some of): where it fits, (1) a ladder
+  past `DISPATCH_FLAT_MAX_CASES` is built as one body while at most 64 callees are left
+  for it to select (`DISPATCH_TABLED_MAX_SELECTED`) -- the pass leaves a ladder in pages
+  as it is --, and (2) a callee a dispatcher hands its parameters on to behind a null
+  keeps its environment parameter where at most one other call names it
+  (`WasmUnusedParams.drop(module, handing)`, 24 such callees or more), so it is its own
+  slot. Where it does not fit, nothing differs from a module without the pass: Boot's
+  component at `size` (some 29,000 function values, 422,933 B of dispatch in 222
+  functions) and the ci-spec corpus as one program (ladders in pages) are the same bytes.
+- **The module is smaller or as it was**: the pass returns its input where its output is
+  not fewer bytes (a module of few function values; lambdas whose merged bodies are a
+  constant and a call, a function each: 8,621 -> 9,083 B on a probe of 160).
+- **Engines**: a call through a function value is dearer -- 33 M calls of closures of
+  zero, one and two parameters, medians at load 45-70: wasmtime 51 3.36 -> 3.71 s, node
+  24 2.41 -> 2.75, `--liftoff-only` 6.60 -> 7.68 --, some 10 ns a call under Cranelift
+  and V8's optimizing tier and 30 under its baseline tier: the size levels' trade
+  ([wasm-tail-calls.md](wasm-tail-calls.md), "Engines"). Six requests a round of Boot's
+  Worker once optimized: 7.79-8.0 ms least either way.
+
+Measured 2026-12-23 on `872e2e57b` (raw / gzip -9; each module the CLI's build of its
+pom's execution or of its `build.sh`):
+
+| module | before | with the table |
+| --- | --- | --- |
+| spring-boot-webmvc's Worker | 4,035,870 / 2,048,890 | 3,991,630 / 2,044,102 |
+| its component | 4,163,293 / 2,085,497 | 4,119,345 / 2,081,385 |
+| spring-boot-rest-client's Worker | 4,124,310 / 2,084,062 | 4,079,866 / 2,078,520 |
+| rest-controller's Worker | 1,833,015 / 907,966 | 1,813,072 / 905,203 |
+| its component | 1,897,597 / 930,010 | 1,877,552 / 926,981 |
+| mvcfn `-Pspring`'s Worker | 1,613,108 / 792,935 | 1,594,629 / 788,406 |
+| hello-mvcfn `-Pspring`'s Worker | 756,359 / 418,591 | 749,754 / 417,438 |
+| its component | 783,304 / 429,197 | 775,621 / 428,304 |
+| hello-servlet's Worker | 203,109 / 88,944 | 201,950 / 88,584 |
+| hello-clack's Worker | 758,273 / 293,185 | 756,025 / 292,040 |
+| hello-ningle's | 1,632,717 / 569,133 | 1,631,850 / 570,517 |
+| hello-tiny-routes' | 791,999 / 307,173 | 789,185 / 304,790 |
+
+Boot's Worker: 29 dispatch functions of 94,627 B -> 7 of 6,592 (the prologues and the
+report assemblies, some 800 B a dispatcher), 3,979 slots in 24 segments (11.9 KB of
+element section), 1,701 functions appended (27 KB of bodies that were arms); its first
+`GET /` under node 24 3,152 functions, 330,880 B of body and 2,654,608 B of machine code
+-> 3,164, 277,521 and 2,126,132 ([startup-image.md](startup-image.md), "The first
+request"). Each Worker answers its requests as before (twelve, four, fifteen, three, three,
+six a Lisp Worker), the components under `wasmtime serve` too. Of 95 modules (the Java
+examples at the default level and at `size`, size-report's programs and Workers, the
+closed Workers and components) 51 are smaller, 44 the same bytes, none larger: raw
+44,273,152 -> 44,106,445, gzip 16,214,689 -> 16,172,042 (gzip larger on four rows:
+hello-config's Worker +408 B, mvcfn at `size` +424, hello-ningle's +1,384, httpbin-ningle's
++1,956); shiori at `size` 818,649 -> 798,030, spring-di at `size` 1,536,504 -> 1,520,865.
+**A Lisp Worker's dispatch is its variadic arms**: hello-clack's six dispatchers 76,280 ->
+63,910 B of 756 KB, the rest the code of arms that link a rest list or push the markers
+of optional parameters. Its dispatchers are first called as the instance starts: an
+instance, its `_initialize` and a first `GET /` under node 24 compile 800 functions and
+1,778,276 B of machine code -> 801 and 1,640,836 (on the merged tree, 758,113 -> 755,865 B).
+**The kept parameter's bound, measured**: at most one other call, rest-controller's
+Worker 1,813,072 B and hello-clack's 756,025; none, 1,813,079 and 758,832 (larger than
+without the pass); two, 1,813,294 and 755,599; wherever the nulls are fewer bytes than
+the function a slot would hold instead, 1,813,433 and 755,426.
+Pins: `WasmKeyedCalleesTest` (a callee's slot, a null for a parameter never read, the
+functions appended, an arm kept for a local the dispatcher wrote, the report chosen by
+type, the runs of keys and a reader), `WasmTabledArmsTest` (the arms behind a table's
+slots, the 20,000), `WasmUnusedParamsTest#aCalleeAHandingCallerHandsItsParametersOnToKeepsTheFirst`,
+`WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound` (one body beside 64 callees left
+to select, the fit), `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame`
+(closures, defuns and lambdas of zero to two parameters called with zero to two
+arguments at `size`, the default level's answers and reports).
 
 ### The component WRAPPER: adapter + WASI surface
 The adapter and the `wasi:*` declarations follow the core through one chain, every step *observed*

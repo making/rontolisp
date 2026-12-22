@@ -364,15 +364,15 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 
 | | Size | gzip -9 | Start |
 | --- | --- | --- | --- |
-| the component, under `wasmtime serve` | 4,163,293 B | 2,085,497 | an instance's first request in 0.09-0.14 s |
-| the component with its start-up left to it | 4,593,357 B | 2,108,845 | 1.1-1.3 s, as the instance starts |
+| the component, under `wasmtime serve` | 4,119,345 B | 2,081,385 | an instance's first request in 0.09-0.14 s |
+| the component with its start-up left to it | 4,546,000 B | 2,101,865 | 1.1-1.3 s, as the instance starts |
 | the component at `<optimize>size</optimize>` | 15,635,194 B | 4,177,114 | 2.5-2.6 s |
 | the component at the default level | 25,662,119 B | 5,127,021 | 1.7-1.8 s |
-| the Worker, `startupImage` `all` | 4,035,870 B | 2,048,890 | its first request under node 24 in 220-346 ms with its memory packed as LZ4; in Huffman codes as it is, the instance is made in some 6 ms more |
-| the Worker with its start-up left to the module | 4,448,198 B | 2,067,985 | 1.2-1.3 s |
+| the Worker, `startupImage` `all` | 3,991,630 B | 2,044,102 | its first request under node 24 in 220-346 ms with its memory packed as LZ4; in Huffman codes as it is, the instance is made in some 6 ms more |
+| the Worker with its start-up left to the module | 4,399,629 B | 2,061,507 | 1.2-1.3 s |
 
 Jackson makes the Worker's module 1.0 MB larger, 0.45 MB with gzip; it is within the 3 MiB
-of gzip a Worker of Cloudflare's free plan may be, 1,097 KB short of it. `mvn package` takes
+of gzip a Worker of Cloudflare's free plan may be, 1,102 KB short of it. `mvn package` takes
 some 5 minutes for the two modules, compiled at the same time, and some 10 GB of memory
 (7 GB under `-Xmx8g`; more than 10 where the machine is busy and the JVM's heap may grow);
 one after the other, as where the JVM running Maven may take less than 6 GiB of heap
