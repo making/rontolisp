@@ -51,8 +51,11 @@ within the report's own 10%.
 
 ## Native Image E2E (run locally before every push)
 
-`./mvnw test` **skips `CiSpecE2eTest`'s backend legs** (`-Drontolisp.binary` unset), so a stale
-`ci-spec.yaml` expectation only fails in CI. Its SBCL leg runs wherever `sbcl` is on the `PATH`
+`./mvnw test` runs only `CiSpecE2eTest`'s scalar INTERPRETER leg of the shared corpus when
+`-Drontolisp.binary` is unset; the JVM leg's expectations are pinned by
+`JvmDeadMethodEliminationCorpusTest`, and the WASM, COMPONENT, `--simd` and standalone legs
+need the binary ([test-execution.md](test-execution.md), "The corpus in the plain test job").
+Its SBCL leg runs wherever `sbcl` is on the `PATH`
 ([test-execution.md](test-execution.md), "The corpus against SBCL"). Reproduce it after editing `ci-spec.yaml` or
 changing anything that can shift cross-backend output:
 

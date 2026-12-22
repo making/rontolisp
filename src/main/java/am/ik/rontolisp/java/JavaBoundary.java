@@ -162,6 +162,17 @@ public interface JavaBoundary {
 	}
 
 	/**
+	 * Whether the target's level prefers size over speed ({@code --optimize=size},
+	 * {@code --optimize=closed} on a wasm-GC module): a computed name's search is one
+	 * text there, where the default level emits its arms, the smaller of the two at each
+	 * level. Never on the JVM, where the level does not reach the lowering.
+	 * @return {@code true} where the level prefers size over speed
+	 */
+	default boolean prefersSizeOverSpeed() {
+		return false;
+	}
+
+	/**
 	 * The house representation of a WIT type, the compiler's {@code WitTypeMapper.Rep}
 	 * spelled member for member (the implementation maps one onto the other by name).
 	 */

@@ -334,3 +334,87 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
     compiles once.
   What is left is one thread's seconds inside a compile: by phase and candidate in the
   open item of them.
+- **A binary built with a profile compiles the Worker 15% sooner, in every phase**
+  (2026-12-23; measured, CI builds none). `native-image --pgo=` of the profile an
+  instrumented binary (`--pgo-instrument`) wrote while it compiled another program,
+  `rest-controller`'s closed Worker (1:56 of training, 41.8 MB of profile). The Boot
+  Worker by three binaries of the tree `70390f766` started together -- as CI builds it,
+  with the lowering's kept lists of 2026-12-23 ([java-frontend.md](java-frontend.md), "The
+  lowering's passes"), with the profile -- wall s (CPU s):
+
+  | load | as built | the lowering's lists kept | with the profile |
+  | --- | --- | --- | --- |
+  | 24 falling to 17 | 214.0 (353) | 214.6 (366) | 181.8 (305) |
+  | 95 falling to 56 | 342.3 (538) | 345.5 (528) | 307.0 (441) |
+  | 55 falling to 32 | 235.2 (406) | 231.8 (394) | 198.5 (344) |
+
+  32 to 37 s sooner with the profile; the nine modules the same bytes (4,263,456 /
+  2,103,493 `26f4c09093b58469`). By phase in the first row, s of wall:
+
+  | phase | as built | lists kept | with the profile |
+  | --- | --- | --- | --- |
+  | `Java.read` (its first pass's thread CPU) | 43.8 (29.5) | 40.8 (26.6) | 38.0 (26.3) |
+  | splices, user macros, prelude | 12.9 | 12.6 | 11.1 |
+  | `LibraryDefunPruner` | 4.5 | 4.5 | 4.0 |
+  | start-up run | 37.4 | 39.1 | 30.9 |
+  | `Image.<init>` | 3.0 | 2.9 | 2.5 |
+  | fold | 45.4 | 48.5 | 39.9 |
+  | image written | 3.4 | 3.2 | 3.1 |
+  | backend up to the module | 38.2 | 36.7 | 31.2 |
+  | shake | 22.8 | 22.9 | 19.6 |
+
+  The binary with the profile is 195,889,560 B against 241,568,152.
+  - **Trap: `--pgo-instrument` does not build with the FFM upcalls registered** (GraalVM
+    25.0.5.1): `GraalError: mismatched definition: r10|QWORD != r10|QWORD[.]` in each of
+    the 38 `UpcallStubsHolder.upcallLow_*` stubs. The instrumented image is built with the
+    `upcalls` of the two `reachability-metadata.json` that list them (`rontolisp`,
+    `rontolisp-objc`) withheld, which no compile calls: `--exclude-config` of the two
+    files in the jar and `-H:ConfigurationFileDirectories` of copies with `foreign.upcalls`
+    emptied (built and run so: the same module as the binary without). The image built
+    with the profile keeps the files as they are.
+  - **A profile of an older tree still serves**: the tree `3706912e1` (three items on:
+    the reflection tables' lines of members, the fetch timeouts, a speed-0 defun's cold
+    code, the two levers of 2026-12-23) built with the profile `70390f766`'s instrumented
+    binary wrote, against the same tree built without, the two started together: 246.5 ->
+    218.5 s (load 40 falling to 14), 361.5 -> 327.7 s (100 falling to 27), 496 -> 380 s
+    on a machine booked over (14 rising to 100); the same bytes (4,035,870 / 2,048,890
+    `035faf3d9658ac0a`). 9% to 11% where the tree's own profile gave 15%.
+  - **Trap: one phase of one compile moves by a tenth between two binaries of one tree**
+    (the fold 44.7 and 47.8 s, the start-up run 37.4 and 39.1 s in the first row's two
+    columns without a profile): a lever of 3 s is read off its phase's thread CPU over
+    several rounds, not off a compile's wall.
+  - **Nothing measured loses by a profile of that one Spring compile**: the 73 compile
+    legs of the 23 Java examples and of nine closed outputs of theirs (JVM classes,
+    modules, components), the three binaries at once at six jobs each: 1,432 CPU s as
+    built, 1,430 with the lists kept, 1,234 with the profile (5:21, 5:13 and 4:38 of
+    wall), every output the same bytes by the three. The interpreter, each pair started
+    together: the bench report's ten programs and its four held-out ones are 9% to 33%
+    sooner with the same results (`fib` 9.29 -> 6.90 s, `clos` 30.7 -> 23.9, `mandelbrot`
+    16.3 -> 12.3, `collatz` 27.0 -> 18.2, `words` 4.86 -> 4.44). Other front ends to wasm
+    at `--optimize`, the same bytes: `examples/cloudflare-workers/httpbin-ningle/check.lisp`
+    21.1 -> 17.1 s, `examples/clojure/bundled-namespaces.clj` 13.6 -> 12.8 s,
+    `examples/llm/llm.lisp` 3.1 -> 2.5 s.
+- **What a phase is made of, by the binary's samples** (2026-12-23; the tree
+  `aba22a2b9`, the Worker, load 12 rising to 30, 236 s; s of the phase's main thread
+  unless said):
+  - The lowering's first pass 27.6: the functions over the class objects 9.5 (15 rounds
+    over 6,300 class objects on average, 2 in the kept pass: `classMemberFunctions` 2.6,
+    2.0 of it the JDK's named lines, `classMembersFunction` 1.8, `placed` 0.9), the classes
+    registered 4.6 (the parse 2.3), reflection's calls over the class objects 2.4, the
+    library's resource asked for 14,553 names 0.9 (64 microseconds each), the order of the
+    initializations 0.7.
+  - The start-up run 30.4: `CompiledForms.arguments` 4.9 of its own, and the clock's
+    derivation 5.0 around the built-ins its wrappers call
+    ([startup-image.md](startup-image.md), "The run", its cost).
+  - The fold's thread 47.9, flat: `widened` 6.3%, `recorded` 5.4%, `enter` 4.6%, the
+    identity tables 6%, `union` 3.5%, `ItemSet.add` 3.4%.
+  - The backend behind the expansion 17.6 on one thread, no walk above 2:
+    `injectMvSpillGlobal` 2.0, `QuotedSharing.of` 1.7 (an identity set of every code cons,
+    1.0 of it the set growing), the `usesSymbol` walks 1.0, the census of symbols 0.95,
+    `DefvarGuards.collect` 0.85, `anyNameResolvable` 0.8, `ReadBeforeStore.collect` and
+    `usedLayoutTags` 0.74 each. The code 9.4, 1.7 of it the size level's two emissions of
+    an integer site (`WasmSizeChoice.measure`).
+  - `WasmRefTypeFolder` 5.6: the walks 3.7, the decode of each walked body 1.3.
+  - `PackageRegistry.splitQualified` 9.9 CPU s over all threads and phases (3.5% of the
+    compile's samples): `indexOf(':')` over names that hold none, the lowering's long
+    ones most of it.

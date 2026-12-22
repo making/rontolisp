@@ -79,6 +79,24 @@ public final class CompileFrontendAccess {
 	 * @return the expanded, spliced and pruned top-level forms
 	 */
 	public static List<LispVal> corpus(String source, Features features, boolean wasm, boolean noWasi) {
+		return corpus(source, features, wasm, noWasi, null);
+	}
+
+	/**
+	 * Like {@link #corpus(String, Features, boolean, boolean)}, with the entry file the
+	 * CLI reads the program from: {@code *load-pathname*} and {@code *load-truename*}
+	 * answer the CLI's values (the corpus's {@code local-time-enablement-language-group}
+	 * case prints whether they are strings).
+	 * @param source the corpus program text
+	 * @param features the target feature set
+	 * @param wasm whether the target is a {@code .wasm} output
+	 * @param noWasi {@code --no-wasi}
+	 * @param entryFile the path the program text would have been read from, or
+	 * {@code null} for none
+	 * @return the expanded, spliced and pruned top-level forms
+	 */
+	public static List<LispVal> corpus(String source, Features features, boolean wasm, boolean noWasi,
+			@Nullable String entryFile) {
 		// The read is the CLI's (LoadInliner.inlineSource): #. in the corpus rides the
 		// marker read (resolved in UserMacroExpander), and a case that installs a
 		// readtable at compile time is read with it, so neither decision can drift
@@ -88,7 +106,7 @@ public final class CompileFrontendAccess {
 		// filesystem source.
 		List<LispVal> loaded = LoadInliner.inlineSource(source, path -> {
 			throw new FileNotFoundException(path);
-		}, null, List.of(), features, DistClient.createDefault(), SourceStandards.DEFAULT, null);
+		}, null, List.of(), features, DistClient.createDefault(), SourceStandards.DEFAULT, entryFile);
 		return CompileFrontend
 			.expand(new CompileFrontend.Loaded(loaded, features),
 					CompileFrontend.Options.builder().wasm(wasm).noWasi(noWasi).build())
@@ -110,7 +128,25 @@ public final class CompileFrontendAccess {
 	 */
 	public static <T> T compileCorpus(String source, Features features, boolean wasm, boolean noWasi,
 			Function<List<LispVal>, T> backend) {
-		return CompiledAheadForms.compiling(() -> backend.apply(corpus(source, features, wasm, noWasi)));
+		return compileCorpus(source, features, wasm, noWasi, null, backend);
+	}
+
+	/**
+	 * Like {@link #compileCorpus(String, Features, boolean, boolean, Function)}, with the
+	 * entry file the CLI reads the program from.
+	 * @param <T> what the backend answers
+	 * @param source the corpus program text
+	 * @param features the target feature set
+	 * @param wasm whether the target is a {@code .wasm} output
+	 * @param noWasi {@code --no-wasi}
+	 * @param entryFile the path the program text would have been read from, or
+	 * {@code null} for none
+	 * @param backend the backend's compile of the expanded forms
+	 * @return what the last run of the backend answered
+	 */
+	public static <T> T compileCorpus(String source, Features features, boolean wasm, boolean noWasi,
+			@Nullable String entryFile, Function<List<LispVal>, T> backend) {
+		return CompiledAheadForms.compiling(() -> backend.apply(corpus(source, features, wasm, noWasi, entryFile)));
 	}
 
 	/**

@@ -394,13 +394,40 @@ recurrence's SHAPE, not a trained model's weights.
 
 ## A single-backend test the corpus already pins
 
-`ci-spec.yaml` runs every case on all four backends (x `--simd`) in CI's native job, so a
-`JvmLispCompilerTest` / `WasmLispCompilerIntegrationTest` / `LispEvaluatorTest` method whose
-whole program sits inside one case's `source` and whose expected output inside its `expected`
-pins nothing the corpus does not. Keep: methods a `.kb` file or a source comment names, a case
-with `expectedByBackend`, any other assertion. The cost is the local loop: `./mvnw test` skips
-`CiSpecE2eTest`, so a regression there surfaces in CI or in the native E2E run
-(`.kb/running-backends.md`). Add a case to the corpus rather than a per-backend method.
+`ci-spec.yaml` runs every case on all four backends (x `--simd`) in CI's native job (and the
+scalar INTERPRETER and JVM legs in every plain test job, "The corpus in the plain test job"),
+so a `JvmLispCompilerTest` / `WasmLispCompilerIntegrationTest` / `LispEvaluatorTest` method
+whose whole program sits inside one case's `source` and whose expected output inside its
+`expected` pins nothing the corpus does not. Keep: methods a `.kb` file or a source comment
+names, a case with `expectedByBackend`, any other assertion. A regression the cheap legs do
+not cover (WASM output, `--simd`, standalone cases) surfaces in CI's native run or in the
+native E2E run (`.kb/running-backends.md`). Add a case to the corpus rather than a
+per-backend method.
+
+## The corpus in the plain test job
+
+Without `-Drontolisp.binary`, `CiSpecE2eTest` runs the scalar `INTERPRETER` leg of the shared
+corpus (1,429 cases) through an always-present stand-in: `java -Xmx6g -cp <test classpath>
+am.ik.rontolisp.cli.RontoLispCli`, a child process because the corpus needs a working
+directory of its own (`@TempDir`). The rest of the legs -- JVM, WASM, WASM_COMPONENT,
+`--simd`, the 91 standalone cases -- report themselves skipped; the native legs keep the
+full check. The JVM leg's per-case expected output is pinned in the plain test job by
+`JvmDeadMethodEliminationCorpusTest` (it already compiles and runs the corpus at two levels,
+so it passes `alpha beta` and slices the run against each case's `jvm` lines at no compile
+cost). WASM output is not pinned there: one corpus WASM compile costs 463 s CPU through
+the JVM and a wasmtime run of the module peaks ~4.4 GB.
+
+Measured 2026-12-23 through the classpath stand-in on a 64-core box at load ~80 (wall /
+user+sys CPU; a fresh JVM for every command):
+
+- INTERPRETER shared corpus: 28 s / 133 s.
+- JVM shared corpus: compile 120 s / 452 s, run 47 s / 122 s.
+- WASM shared corpus: compile 98 s / 463 s, wasmtime run 44 s / 231 s.
+- WASM_COMPONENT shared corpus: compile 97 s / 448 s, wasmtime run 48 s / 233 s.
+- 91 standalone cases on the INTERPRETER: 158 s / 536 s (a JVM start each).
+
+The native leg spends ~7 min on all 8 legs in `native-image-verify`; CI `test-e2e` takes
+~32 min, so only the INTERPRETER line joined the plain test job.
 
 Moving a method into the corpus, the rules:
 

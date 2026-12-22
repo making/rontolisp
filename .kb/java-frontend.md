@@ -3752,7 +3752,8 @@ and the annotations of members" above.
   component -882; `spring-proxies` Worker -862 / +498; **at the default level
   `spring-proxies` +745 and `spring-boot-runtime-hints` +1,134** (the reader's 340 B and
   more, not traced); guestbook, logging, mustache, reflection, spring-di and yavi (14
-  modules) the same bytes. The lowering does not know the level, so speed pays for size.
+  modules) the same bytes. The lowering did not know the level then, so speed paid for
+  size (see "The level picks the smaller form" below).
   **What the default level pays** (2026-12-22, `mvcfn -Pspring`'s component, the same tree
   with the arms -> the text read by a reader of 121 B): code -48 B in the same 19,555
   functions, the module +337 -- the names. An arm's name is a literal the class's name
@@ -3766,8 +3767,7 @@ and the annotations of members" above.
   to +60), the count read by `%java-text-digits` (114 / 73 B; -147 to -229 / -15 to +22).
   None leaves every size-level module no larger: the last adds 5 to 22 B to eight of nine
   (its reader 73 B against 67), the other two move the packed data hundreds of bytes
-  either way. Left to the level: the arms at the default level, or a backend compiling a
-  cold function as at size (CLHS `(optimize (speed 0))`).
+  either way. Left to the level -- taken 2026-12-23, the next bullet.
   **Measured, not kept: a refusal's words joined where its error is made** (2026-12-22): a
   private static `unsupported(String)` on `NoClassDefFoundError`, `NoSuchMethodError` and
   `NoSuchFieldError` appending " is not supported by the experimental Java subset yet", the
@@ -3777,6 +3777,40 @@ and the annotations of members" above.
   Boot Worker 59 functions more (every refusal's error made at one place: the likely cause,
   not traced). `%class-initialize`'s arms are calls of
   each class's initialization: no text holds them.
+- **The level picks the smaller form, and a speed-0 function is compiled cold** (2026-12-23).
+  `compiler.DeclaredOptimize` reads a defun body head's leading `(declare (optimize
+  (speed 0)))` (docstring skipped, last `(speed n)` wins, exact integer 0 only); the
+  wasm-GC compiler sets `Ctx.declinesSpeedTrades` from it at the speed levels (off and
+  default), declining the two trades `speedTradesEnabled` gates -- integer
+  expression-tree fusion and unboxed dual-representation locals, as a leaf's cold copy
+  does -- and leaves the size levels untouched (byte-identical). `%java-text-named`
+  declares it: default-level components mvcfn -Pspring -208 raw / -35 gzip,
+  spring-proxies -207 / -53, spring-boot-runtime-hints -207 / +129; size levels the same
+  bytes. `Options.prefersSize` (from the wasm compilers' `prefersSizeOverSpeed`, never
+  on the JVM) adds `Features.PREFERS_SIZE` beside `ONE_THREAD` through
+  `CompileFrontend` to `JavaHostBoundary.prefersSizeOverSpeed`, which `classNamedText`
+  reads: the text is emitted only where the level prefers size, the default level
+  keeping the arms (the JVM never reaches `lazyObjects`, so its output is unchanged).
+  Merged tree (171e2b5d2), base -> final, raw / gzip -9: mvcfn -Pspring component
+  9,865,315 / 2,151,363 -> 9,864,761 / 2,151,050 (-554 / -313); spring-proxies
+  component 13,750,727 / 2,881,685 -> 13,750,080 / 2,881,516 (-647 / -169);
+  spring-boot-runtime-hints component 25,959,271 / 5,178,278 -> 25,958,146 / 5,179,821
+  (-1,125 / +1,543: arms grow code +9,851 and globals +1,390 where data falls -12,367,
+  and the code is less gzip-compressible than the text; Workers, which are the
+  gzip-limited output, are closed and unchanged). Every listed Worker (hello-servlet,
+  hello-mvcfn-spring, mvcfn-spring, rest-controller, `rest-controller -Pwebmvc`,
+  spring-boot-rest-client, spring-boot-webmvc, spring-proxies) and closed component,
+  and the default hello-servlet and mvcfn components, are the base's bytes, plus 1 B
+  raw on spring-proxies' Worker: that example's build varies by itself (one spring-proxies
+  Worker and component rebuilt twice from one jar differ 1 and 41 B raw), so its deltas
+  carry that noise. The size levels are byte-identical (the speed-0 program compiles to
+  the same bytes with or without the declaration). Probes:
+  a 70-class computed `Class.forName` program default 57,210 / 20,817 -> 52,964 /
+  19,175, size 42,048 / 19,100 the same bytes as base, all four backends print the same
+  answer; cl-colors2's real sources (the one corpus defun head with speed 0 whose cost
+  moves) wasm P1 1,377,758 -> 1,376,157, component 1,380,921 -> 1,379,320, the same
+  answer on four backends; iterate and ironclad's speed-0 defuns compile to the same
+  bytes there (no trade site reached).
 - **`getDeclaredConstructor()`** (`%class-constructor`): **`newInstance` is a native told the
   class calling** (the unit's package and top-level class as constants), a caller-sensitive
   check with no stack, as a JDK answers (corpus). **Static initialization**: these functions are
@@ -5275,9 +5309,39 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   one registered, taken out, found held) and `madeUnder` reads the classes registered and
   made since from the table's end (`registeredSince`, `madeSince`): the first pass 33.6 s
   by the same samples (its thread's CPU 44.5 -> 33.5 s; `bodies` 2.8 s, which asks
-  `madeUnder`), the same bytes. Not taken: `bodies` by the changes under its receiver
-  alone (it reads `madeUnder`, each candidate's methods and `isAbstract`, the superclasses
-  of an interface's default).
+  `madeUnder`), the same bytes.
+- **A call's bodies stand while as many classes are made under its receiver, and a sweep
+  passes by the bodies behind it** (2026-12-23). `bodies` keeps what it found by receiver
+  and method with the length of the receiver's list of `madeUnder` (`Found`), emptied where
+  `madeUnder` walks the table again (`madeUnderWalks`: a class's supertypes changed, one
+  taken out). Between two walks the lists only grow, and what a body is read off -- a
+  class's methods, `isAbstract`, the classes above it -- is its declaration's: the members
+  an intrinsic class is given later (`JavaIntrinsics.meets`) are no body of a made class
+  (`isMade` leaves intrinsics out, `implementation` reads the methods of the classes above
+  and an interface's defaults). `lowerReached` starts a sweep past the reached methods and
+  used classes the sweeps before went over (`sweptMethods`, `sweptInits`): each was lowered,
+  or is one no sweep lowers (a local class's, an abstract method, one of a class a JVM
+  refuses to link, none of which it ceases to be). A body given back (`lowerAgain`) starts
+  the next sweep at its place (`sweptPlaces`), a class taken out (`JavaClasses.withdrawals`:
+  the places move) at the first, and a sweep with bodies marked for the class objects found
+  since (`reflecting`) goes over all. `searchesClasses` ends its walk at the count that
+  answers. `-Drontolisp.java.walks-always` goes over every body and finds every call's
+  bodies again: the same forms in as many passes, `Lowered.walks` the count
+  (`JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`).
+  - Counts of the Spring Boot example's first pass (the Worker): bodies found 146,579 ->
+    51,691 (the kept pass finds 20,564), `implementation` asked 1,065,019 -> 329,514 times,
+    235 sweeps over 4,949,474 methods and 889,348 classes -> 719,367 and 132,126, the table
+    walked whole for `searchesClasses` 1,462 times -> not once past its 64th made class.
+    The pass's thread CPU by the native binary, the two started together in three
+    rounds: 29.5 -> 26.6 s (load 24 falling to 17), 49.0 -> 44.2 s (95 to 56), 33.9 ->
+    30.0 s (55 to 32). The same forms (a digest of the forms `Java.read` answers): the
+    Worker and the component, and the 43 lowerings that the legs of the 23 Java examples
+    and nine closed outputs of theirs differ by; the same bytes by the binary before and
+    after: the Worker's module in the three rounds, and the 73 outputs of those legs (JVM
+    classes, modules, components).
+  - **Trap: a JVM does not show a first pass's seconds**: 28.7 and 29.4 s of thread CPU
+    before and after in a JVM, whose first pass is code not compiled yet; the binary's
+    samples and its thread's CPU are the measure.
 - **Measured** (the Spring Boot example's Worker, compiled by the CLI as the pom's `worker`
   execution, byte-identical to the plugin's; 64 cores, load 5-10; JFR's method tracing,
   `-XX:StartFlightRecording:method-trace=am.ik.rontolisp.java.JavaLowering::program;...`):

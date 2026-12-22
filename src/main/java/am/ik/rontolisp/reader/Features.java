@@ -205,6 +205,16 @@ public final class Features {
 	 */
 	public static final String ONE_THREAD = "rontolisp-one-thread";
 
+	/**
+	 * The feature naming a wasm-GC module compiled at a size level
+	 * ({@code --optimize=size} or {@code --optimize=closed}): a Java program's
+	 * {@code Class.forName} of a computed name is one text its own code searches there,
+	 * where that is fewer bytes than the arms the default level emits. The JVM never
+	 * carries it, so its size level emits the default's bytes from the lowering. It
+	 * follows the flag, which no target feature can.
+	 */
+	public static final String PREFERS_SIZE = "rontolisp-prefers-size";
+
 	private static final String STATIC_SPELLING = "static";
 
 	private static final String RUNTIME_SPELLING = "runtime";

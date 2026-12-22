@@ -69,6 +69,49 @@ public final class YamlResources {
 	}
 
 	/**
+	 * The output lines a corpus case must print on one backend: the backend's own entry
+	 * in {@code expectedByBackend} when there is one, the shared {@code expected}
+	 * otherwise. A WASI 0.3 component ({@code wasm_component}) mirrors the Preview 1 WASM
+	 * backend's output, so it reuses a {@code wasm} override when it has none of its own.
+	 * @param expected the case's shared expected text, or {@code null}
+	 * @param expectedByBackend the per-backend overrides, or {@code null}
+	 * @param backend the backend key ({@code interpreter}, {@code jvm}, {@code wasm},
+	 * {@code wasm_component})
+	 * @return the expected lines
+	 */
+	public static List<String> expectedLines(@Nullable String expected, @Nullable Map<String, String> expectedByBackend,
+			String backend) {
+		String text = null;
+		if (expectedByBackend != null) {
+			text = expectedByBackend.get(backend);
+			if (text == null && "wasm_component".equals(backend)) {
+				text = expectedByBackend.get("wasm");
+			}
+		}
+		if (text == null) {
+			text = expected;
+		}
+		return splitLines(text == null ? "" : text);
+	}
+
+	/**
+	 * Splits a backend's standard output into lines: a single trailing newline ends the
+	 * last line and is not a line of its own.
+	 * @param text the output text
+	 * @return the lines
+	 */
+	public static List<String> splitLines(String text) {
+		if (text.isEmpty()) {
+			return List.of();
+		}
+		List<String> lines = new java.util.ArrayList<>(List.of(text.split("\n", -1)));
+		if (!lines.isEmpty() && lines.get(lines.size() - 1).isEmpty()) {
+			lines.remove(lines.size() - 1);
+		}
+		return lines;
+	}
+
+	/**
 	 * Wraps {@code text} in a Reader that never completes a read exactly on a high
 	 * surrogate, so snakeyaml-engine 3.0.1 cannot hit its StreamReader crash.
 	 *

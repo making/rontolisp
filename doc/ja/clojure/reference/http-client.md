@@ -51,6 +51,7 @@
 | `:throw` | `false` ならどのステータスもそのまま返す |
 | `:async` | `true` ならレスポンスのフューチャーを返す |
 | `:async-then`、`:async-catch` | `:async` と併用し、レスポンスに適用する関数と、失敗を表すマップに適用する関数 |
+| `:timeout` | 応答のヘッドを待つ時間の上限（[タイムアウト](#timeouts)） |
 
 リクエストは、`:headers` が指定しない限り `Accept: */*` と
 `Accept-Encoding: gzip, deflate` を送り、加えて fetch 自身の `User-Agent` を送ります。
@@ -159,6 +160,32 @@ true 200 true
 Preview 1 モジュール（`--native`、`--host-fetch`）では、呼び出しが戻る前にリクエストが
 完了するため、時間制限つきの `deref` もレスポンスを返します。
 
+
+## タイムアウト
+
+`:timeout` は、各応答のヘッドが届くまでの時間を制限します。リダイレクト先の応答も
+同じです。ボディには制限がかかりません。値はミリ秒か、プログラムが作れる環境
+（インタープリタ、JVM）では `java.time.Duration` です。時間を過ぎると
+`java.net.http.HttpTimeoutException`（`request timed out`）を投げます。`:async` では
+`deref` で投げます。接続中に過ぎた場合はそのサブクラス `HttpConnectTimeoutException`
+（`HTTP connect timed out`）です。ただし `--host-fetch` では接続をホストが行うため、
+この区別はありません。0 以下は呼び出しの時点で `IllegalArgumentException`
+（`Invalid duration: PT0S`）を、それ以外の種類の値は `ClassCastException` を投げます。
+
+```clojure
+(ns example (:require [rontolisp.http-client :as http]))
+
+(println (:status (http/get "https://httpbin.ik.am/get" {:timeout 5000})))
+```
+
+```
+200
+```
+
+タイムアウトを扱うのは、キーワード `:timeout` をソースに書いたプログラムだけです。
+実行時に `(keyword "timeout")` で作ったキーワードは名前を挙げて拒否します。それ以外の
+プログラムは、クライアントにタイムアウトがない場合と同じようにコンパイルされます。
+
 ## ストリームとしての応答
 
 `:as :stream` を指定すると、`:body` は応答のオクテットを読まずに保持する
@@ -225,12 +252,14 @@ $ rontolisp proxy.clj -o src/worker.wasm --no-wasi --host-fetch --host-boundary=
 
 - レスポンスに `:version` はなく、`:uri` は文字列です（babashka.http-client では
   `java.net.URI`）。
-- 名前を挙げて拒否するもの: オプションの `:client`、`:interceptors`、`:timeout`、
-  `:version`、`:raw`、`:expect-continue`、`java.net.http` のクライアントを作る var の
+- 名前を挙げて拒否するもの: オプションの `:client`、`:interceptors`、`:version`、
+  `:raw`、`:expect-continue`、`java.net.http` のクライアントを作る var の
   `client`、`default-client-opts` と `->` で始まるビルダー、そして名前空間
   `babashka.http-client` そのもの（このページを案内します）。
 - トランスポートの失敗は `java.io.IOException` です（babashka.http-client では
   `java.net.ConnectException` などのサブクラス）。
+- 1 ミリ秒未満の `:timeout` は 1 ミリ秒、2,147,483,647（24.8 日）を超えるものはその長さに
+  なります。
 - `--host-fetch` ではホスト自身の `fetch` がリダイレクトを（20 回まで）たどるため、`:uri` は
   リクエストした URL になります。また応答の展開もホストが行うため、`:headers` にはその
   `content-encoding` と `content-length` がありません。

@@ -10,7 +10,10 @@ cast with no bail and an array type makes a fused read or store take its represe
 ("Declared integer ranges", "On the JVM"). A `special` declaration is semantics on
 every backend but `--no-gc`, scoped as CLHS 3.3.4 scopes it
 ([dynamic-special-variables.md](dynamic-special-variables.md)); the interpreter and `--no-gc`
-ignore every other declaration.
+ignore every other declaration. On wasm-GC a function body head's `(declare (optimize
+(speed 0)))` declines the two speed-for-size trades for that function at the speed levels
+(`compiler.DeclaredOptimize`, [java-frontend.md](java-frontend.md), "The level picks the
+smaller form"); the size levels already decline them, so it changes nothing there.
 
 ## The false-declaration policy (all backends)
 **A declaration may change EMISSION, never the RESULT of a correctly-declared program -- and where
