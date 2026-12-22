@@ -120,6 +120,15 @@ final class WasmHuffmanDataPack {
 	/** The parses by prices behind the first. */
 	private static final int PASSES = 2;
 
+	/**
+	 * The matches kept for the priced parses at the most, to a place of the image: 64
+	 * bytes a place. An image of more is one whose parses each find their own.
+	 */
+	static final int MATCHES_KEPT = 8;
+
+	/** An image below this many bytes has its matches found on one thread. */
+	private static final int SMALL_IMAGE = 1 << 16;
+
 	/** The bytes a priced parse looks over before it settles their tokens. */
 	private static final int REACH = 1 << 15;
 
@@ -231,15 +240,45 @@ final class WasmHuffmanDataPack {
 	 * {@link #TAIL} bytes or fewer, or one whose blocks would be as long as their bytes
 	 */
 	static @Nullable Packed compress(byte[] image) {
+		return compress(image, image.length < SMALL_IMAGE ? 1 : WasmParallel.threads(), MATCHES_KEPT);
+	}
+
+	/**
+	 * The stream of an image, as {@link #compress(byte[])}: the same stream whatever the
+	 * threads and whether the matches are kept.
+	 * @param image the bytes
+	 * @param threads the threads the matches of the priced parses are found on
+	 * @param matchesKept the matches kept for those parses at the most, to a place of the
+	 * image ({@link #MATCHES_KEPT} in a compile): past it each parse finds its own
+	 * @return the stream, or null
+	 */
+	static @Nullable Packed compress(byte[] image, int threads, int matchesKept) {
 		int coded = image.length - TAIL;
 		if (coded <= 0) {
 			return null;
 		}
 		int distances = distanceSlots(image.length);
-		Tokens tokens = tokens(image, coded);
-		List<int[]> blocks = blocks(tokens, distances);
+		Finder finder = new Finder(image, coded);
+		// the first parse and the matches of the priced ones read the finder and write
+		// nothing of each other's: side by side
+		Tokens[] firstParse = new Tokens[1];
+		List<List<int[]>> firstBlocks = new ArrayList<>(1);
+		firstBlocks.add(List.of());
+		@Nullable Matches[] found = new Matches[1];
+		WasmParallel.forEach(2, threads, which -> {
+			if (which == 0) {
+				firstParse[0] = tokens(image, coded, finder);
+				firstBlocks.set(0, blocks(firstParse[0], distances));
+			}
+			else {
+				found[0] = Matches.of(finder, coded, threads, matchesKept);
+			}
+		});
+		Tokens tokens = firstParse[0];
+		List<int[]> blocks = firstBlocks.get(0);
+		@Nullable Matches matches = found[0];
 		for (int pass = 0; pass < PASSES; pass++) {
-			tokens = priced(image, coded, new Prices(tokens, blocks, distances));
+			tokens = priced(image, coded, new Prices(tokens, blocks, distances), finder, matches);
 			blocks = blocks(tokens, distances);
 		}
 		BitWriter out = new BitWriter();
@@ -355,16 +394,16 @@ final class WasmHuffmanDataPack {
 	 * where it is no more than two bytes shorter, being told in a few bits; a literal is
 	 * taken where the next byte starts a match more than one byte longer.
 	 */
-	private static Tokens tokens(byte[] in, int n) {
+	private static Tokens tokens(byte[] in, int n, Finder finder) {
 		Tokens tokens = new Tokens();
-		Finder finder = new Finder(in, n, FIRST_CHAIN);
+		int[] found = new int[2 * (FIRST_CHAIN + 1)];
 		int[] kept = new int[REPEATS];
 		int i = 0;
 		while (i < n) {
 			int limit = Math.min(MAX_MATCH, n - i);
-			int count = finder.find(i, limit);
-			int best = count == 0 ? 0 : finder.found[2 * count - 2];
-			int distance = count == 0 ? 0 : finder.found[2 * count - 1];
+			int count = finder.find(i, limit, FIRST_CHAIN, found);
+			int best = count == 0 ? 0 : found[2 * count - 2];
+			int distance = count == 0 ? 0 : found[2 * count - 1];
 			int repeated = 0;
 			int repeatedAt = 0;
 			for (int k = 0; k < REPEATS && kept[k] != 0; k++) {
@@ -386,10 +425,9 @@ final class WasmHuffmanDataPack {
 				// a short match far away costs more than its literals
 				best = 0;
 			}
-			finder.insert(i);
 			if (best >= MIN_REPEAT && !again && best < NICE_MATCH && i + 1 < n) {
-				int next = finder.find(i + 1, Math.min(MAX_MATCH, n - i - 1));
-				if (next > 0 && finder.found[2 * next - 2] > best + 1) {
+				int next = finder.find(i + 1, Math.min(MAX_MATCH, n - i - 1), FIRST_CHAIN, found);
+				if (next > 0 && found[2 * next - 2] > best + 1) {
 					best = 0;
 				}
 			}
@@ -399,9 +437,6 @@ final class WasmHuffmanDataPack {
 				continue;
 			}
 			tokens.add(best, distance);
-			for (int k = i + 1; k < i + best; k++) {
-				finder.insert(k);
-			}
 			i += best;
 			kind(kept, distance);
 		}
@@ -409,64 +444,68 @@ final class WasmHuffmanDataPack {
 	}
 
 	/**
-	 * The places a match may start at: the last place of each hash of three bytes, and
-	 * the places of each hash of four in a chain, the nearest first.
+	 * The places a match may start at, for every place of the image: the nearest place
+	 * before it whose three bytes hash alike, and the places before it whose four do in a
+	 * chain, the nearest first. A parse asks at a place with every place before it
+	 * weighed or passed over, so what {@link #find} answers is of the image alone,
+	 * whichever parse asks, on whatever thread.
 	 */
 	private static final class Finder {
 
 		private final byte[] in;
 
-		private final int n;
+		/** The nearest place before each whose three bytes hash alike, or -1. */
+		private final int[] three;
 
-		private final int chain;
+		/** The nearest place before each whose four bytes hash alike, or -1. */
+		private final int[] four;
 
-		private final int[] three = new int[1 << 16];
-
-		private final int[] four = new int[1 << 18];
-
-		private final int[] before;
-
-		/** A length and a distance for each match found. */
-		final int[] found;
-
-		Finder(byte[] in, int n, int chain) {
+		Finder(byte[] in, int n) {
 			this.in = in;
-			this.n = n;
-			this.chain = chain;
-			this.before = new int[n];
-			this.found = new int[2 * (chain + 1)];
-			Arrays.fill(this.three, -1);
-			Arrays.fill(this.four, -1);
-		}
-
-		void insert(int i) {
-			if (i + 3 <= this.n) {
-				this.three[hash(i, 3) >>> 2] = i;
-			}
-			if (i + 4 <= this.n) {
-				int h = hash(i, 4);
-				this.before[i] = this.four[h];
-				this.four[h] = i;
+			this.three = new int[n];
+			this.four = new int[n];
+			int[] lastThree = new int[1 << 16];
+			int[] lastFour = new int[1 << 18];
+			Arrays.fill(lastThree, -1);
+			Arrays.fill(lastFour, -1);
+			for (int i = 0; i < n; i++) {
+				this.three[i] = -1;
+				this.four[i] = -1;
+				if (i + 3 <= n) {
+					int h = hash(i, 3) >>> 2;
+					this.three[i] = lastThree[h];
+					lastThree[h] = i;
+				}
+				if (i + 4 <= n) {
+					int h = hash(i, 4);
+					this.four[i] = lastFour[h];
+					lastFour[h] = i;
+				}
 			}
 		}
 
 		/**
 		 * The matches at {@code i} of {@link #MIN_MATCH} to {@code limit} bytes worth
 		 * weighing: from the nearest place on, each one longer than all nearer ones.
-		 * @return how many; {@link #found} holds them
+		 * @param i the place
+		 * @param limit the longest match there
+		 * @param chain the places of the chain walked at the most
+		 * @param found receives a length and a distance for each match:
+		 * {@code 2 * (chain + 1)} at the least
+		 * @return how many
 		 */
-		int find(int i, int limit) {
+		int find(int i, int limit, int chain, int[] found) {
 			int best = MIN_MATCH - 1;
 			int count = 0;
 			if (limit < MIN_MATCH) {
 				return 0;
 			}
-			int candidate = this.three[hash(i, 3) >>> 2];
+			int candidate = this.three[i];
 			if (candidate >= 0 && i - candidate <= MAX_DISTANCE) {
 				int length = length(candidate, i, limit);
 				if (length > best) {
-					this.found[0] = length;
-					this.found[1] = i - candidate;
+					found[0] = length;
+					found[1] = i - candidate;
 					count = 1;
 					best = length;
 				}
@@ -474,13 +513,13 @@ final class WasmHuffmanDataPack {
 			if (limit < 4 || best >= NICE_MATCH) {
 				return count;
 			}
-			candidate = this.four[hash(i, 4)];
-			for (int walked = 0; candidate >= 0 && i - candidate <= MAX_DISTANCE && walked < this.chain; walked++) {
+			candidate = this.four[i];
+			for (int walked = 0; candidate >= 0 && i - candidate <= MAX_DISTANCE && walked < chain; walked++) {
 				if (best < limit && this.in[candidate + best] == this.in[i + best]) {
 					int length = length(candidate, i, limit);
 					if (length > best) {
-						this.found[2 * count] = length;
-						this.found[2 * count + 1] = i - candidate;
+						found[2 * count] = length;
+						found[2 * count + 1] = i - candidate;
 						count++;
 						best = length;
 						if (length >= NICE_MATCH) {
@@ -488,7 +527,7 @@ final class WasmHuffmanDataPack {
 						}
 					}
 				}
-				candidate = this.before[candidate];
+				candidate = this.four[candidate];
 			}
 			return count;
 		}
@@ -508,6 +547,98 @@ final class WasmHuffmanDataPack {
 				v |= (this.in[i + 3] & 0xff) << 24;
 			}
 			return (v * -1640531535) >>> 14;
+		}
+
+	}
+
+	/**
+	 * The matches of every place over {@link #MAX_CHAIN} places of its chain, found once
+	 * for the priced parses, which weigh the same ones: each thread finds those of a run
+	 * of places, and they are the same whatever the threads.
+	 */
+	private static final class Matches {
+
+		/** Where each place's matches begin in {@link #found}, and where the last end. */
+		private final int[] at;
+
+		/** A length and a distance for each match. */
+		private final int[] found;
+
+		private Matches(int[] at, int[] found) {
+			this.at = at;
+			this.found = found;
+		}
+
+		/**
+		 * The matches of the first {@code n} places.
+		 * @param kept the matches kept at the most, to a place
+		 * @return the matches, or null where they are more than are kept
+		 */
+		static @Nullable Matches of(Finder finder, int n, int threads, int kept) {
+			long most = Math.min((long) kept * n, (Integer.MAX_VALUE - 8) / 2);
+			if (most <= 0) {
+				return null;
+			}
+			int ranges = WasmParallel.rangeCount(n, threads);
+			int[] at = new int[n + 1];
+			int[][] pieces = new int[ranges][];
+			int[] sizes = new int[ranges];
+			int[] starts = new int[ranges + 1];
+			boolean[] over = new boolean[ranges];
+			WasmParallel.forRanges(n, ranges, (slot, from, to) -> {
+				starts[slot] = from;
+				long share = 2 * (most * (to - from) / n);
+				int[] piece = new int[(int) Math.min(share, Math.max(64, 2L * (to - from)))];
+				int[] found = new int[2 * (MAX_CHAIN + 1)];
+				int size = 0;
+				for (int i = from; i < to; i++) {
+					int count = 2 * finder.find(i, Math.min(MAX_MATCH, n - i), MAX_CHAIN, found);
+					at[i] = size;
+					if (size + count > piece.length) {
+						if (size + count > share) {
+							over[slot] = true;
+							return;
+						}
+						piece = Arrays.copyOf(piece, (int) Math.min(share, Math.max(2L * piece.length, size + count)));
+					}
+					System.arraycopy(found, 0, piece, size, count);
+					size += count;
+				}
+				pieces[slot] = piece;
+				sizes[slot] = size;
+			});
+			starts[ranges] = n;
+			int total = 0;
+			for (int r = 0; r < ranges; r++) {
+				if (over[r]) {
+					return null;
+				}
+				total += sizes[r];
+			}
+			int[] found = new int[total];
+			int base = 0;
+			for (int r = 0; r < ranges; r++) {
+				System.arraycopy(pieces[r], 0, found, base, sizes[r]);
+				if (base != 0) {
+					for (int i = starts[r]; i < starts[r + 1]; i++) {
+						at[i] += base;
+					}
+				}
+				base += sizes[r];
+			}
+			at[n] = total;
+			return new Matches(at, found);
+		}
+
+		/**
+		 * The matches at a place, as {@link Finder#find} gives them.
+		 * @return how many; {@code found} holds them
+		 */
+		int find(int i, int[] found) {
+			int from = this.at[i];
+			int length = this.at[i + 1] - from;
+			System.arraycopy(this.found, from, found, 0, length);
+			return length >> 1;
 		}
 
 	}
@@ -571,9 +702,9 @@ final class WasmHuffmanDataPack {
 	 * A match of {@link #NICE_MATCH} bytes or more is taken whole and the places inside
 	 * it are not weighed.
 	 */
-	private static Tokens priced(byte[] in, int n, Prices prices) {
+	private static Tokens priced(byte[] in, int n, Prices prices, Finder finder, @Nullable Matches matches) {
 		Tokens tokens = new Tokens();
-		Finder finder = new Finder(in, n, MAX_CHAIN);
+		int[] found = new int[2 * (MAX_CHAIN + 1)];
 		int size = REACH + MAX_MATCH + 1;
 		int[] cost = new int[size];
 		// the token a place is reached by: its length (0 a literal) and its distance
@@ -592,7 +723,6 @@ final class WasmHuffmanDataPack {
 			for (int p = 0; p < reach; p++) {
 				int i = base + p;
 				if (cost[p] == Integer.MAX_VALUE || p < inside) {
-					finder.insert(i);
 					continue;
 				}
 				if (p > 0) {
@@ -630,11 +760,11 @@ final class WasmHuffmanDataPack {
 						}
 					}
 				}
-				int count = finder.find(i, limit);
+				int count = matches != null ? matches.find(i, found) : finder.find(i, limit, MAX_CHAIN, found);
 				int from = MIN_MATCH;
 				for (int f = 0; f < count; f++) {
-					int l = finder.found[2 * f];
-					int d = finder.found[2 * f + 1];
+					int l = found[2 * f];
+					int d = found[2 * f + 1];
 					boolean isKept = false;
 					for (int k = 0; k < REPEATS; k++) {
 						isKept |= kept[p * REPEATS + k] == d;
@@ -654,7 +784,6 @@ final class WasmHuffmanDataPack {
 					}
 					from = l + 1;
 				}
-				finder.insert(i);
 				if (longest >= NICE_MATCH) {
 					inside = p + longest;
 				}
@@ -663,9 +792,6 @@ final class WasmHuffmanDataPack {
 			int end = reach;
 			while (cost[end] == Integer.MAX_VALUE) {
 				end++;
-			}
-			for (int p = reach; p < end; p++) {
-				finder.insert(base + p);
 			}
 			int count = 0;
 			for (int p = end; p > 0; p -= Math.max(1, length[p])) {

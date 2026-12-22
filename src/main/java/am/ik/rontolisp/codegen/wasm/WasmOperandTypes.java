@@ -105,7 +105,8 @@ final class WasmOperandTypes {
 	 * any of them gives the shared landing its index arm ({@link Operators#indexed}).
 	 */
 	private static final java.util.List<String> INDEXED = java.util.List.of("AREF", OperandTypes.SETF_AREF,
-			"ROW-MAJOR-AREF", OperandTypes.SETF_ROW_MAJOR_AREF, OperandTypes.MAKE_ARRAY, OperandTypes.MAKE_LIST);
+			"ROW-MAJOR-AREF", OperandTypes.SETF_ROW_MAJOR_AREF, "CHAR", "SCHAR", OperandTypes.SETF_CHAR,
+			OperandTypes.SETF_SCHAR, OperandTypes.MAKE_ARRAY, OperandTypes.MAKE_LIST);
 
 	private static java.util.Map<String, java.util.List<String>> loweredTo() {
 		java.util.Map<String, java.util.List<String>> map = new java.util.HashMap<>();

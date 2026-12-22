@@ -9018,18 +9018,22 @@ cases:
   # fill pointers, and the fill pointer bounds the sequence view only
   # (.kb/adjustable-arrays.md). The interpreter used to bound the index by the fill
   # pointer and signal here, where all three compile backends served the slot.
-  # char / schar past the fill pointer are deliberately NOT covered: the compile backends
-  # have no bounds check there at all and disagree with each other -- see the string
-  # indexing section of .kb/adjustable-arrays.md.
+  # char / schar reach and write an inactive slot (between the fill pointer and the
+  # capacity) like aref, and signal the same type-error naming the capacity past it
+  # (.kb/adjustable-arrays.md). The interpreter used to bound the index by the fill
+  # pointer and signal here, where all three compile backends served the slot; the read
+  # and write past the capacity were unchecked on the compile backends.
   - name: string-fill-pointer-inactive-slots
+    sbcl: 'schar on a fill-pointered string is a SIMPLE-TYPE-ERROR (char and aref read it)'
     source: |
       (defun ci-string-inactive-aref ()
         (let ((s (make-array 6 :element-type 'character :fill-pointer 3 :initial-element #\.)))
           (setf (char s 0) #\a)
           (setf (char s 1) #\b)
           (setf (char s 2) #\c)
-          (print (list (length s) s (aref s 4) (aref s 5)))
+          (print (list (length s) s (aref s 4) (aref s 5) (char s 4) (schar s 5)))
           (setf (aref s 4) #\Z)
+          (setf (schar s 5) #\Q)
           (setf (fill-pointer s) 6)
           (print s)))
       (ci-string-inactive-aref)
@@ -9042,8 +9046,8 @@ cases:
         (setf (schar (car l) 2) #\x)
         (print l))
     expected: |
-      (3 "abc" #\. #\.)
-      "abc.Z."
+      (3 "abc" #\. #\. #\. #\.)
+      "abc.ZQ"
       (#\a "zazzz" 1 2 3)
       ("abx")
 
@@ -27660,6 +27664,90 @@ cases:
       ("(SETF ROW-MAJOR-AREF): The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
       (1 0 0 T)
       ("AREF: The value 3 is not of type (INTEGER 0 (3))" 3.0)
+  - name: out-of-range-string-subscripts-are-type-errors
+    sbcl: 'implementation-dependent: report text and expected type; a string view is implementation-defined'
+    # char / schar / aref / row-major-aref / elt and their setf places on an immutable
+    # string, a mutable character vector and a fill-pointered one: an out-of-range
+    # subscript is the operator's type-error naming (INTEGER 0 (capacity)), after the
+    # subscript's type and a store's value, on all four backends (.kb/error-handling.md,
+    # "An out-of-range subscript is a type-error naming its bound").
+    source: |
+      (defun ci-soob (thunk)
+        (handler-case (funcall thunk)
+          (type-error (e) (list (princ-to-string e) (type-error-datum e) (type-error-expected-type e)))
+          (error (e) (list :not-a-type-error (princ-to-string e)))))
+      (defvar *ci-soob-big* (expt 2 70))
+      (print (ci-soob (lambda () (char "abc" 3))))
+      (print (ci-soob (lambda () (char "abc" -1))))
+      (print (ci-soob (lambda () (schar "abc" 3))))
+      (print (ci-soob (lambda () (char "abcdefghij" *ci-soob-big*))))
+      (print (ci-soob (lambda () (char "abc" "x"))))
+      (print (ci-soob (lambda () (char 5 0))))
+      (print (list (char "abc" 1) (schar "aé😀b" 2) (elt "abc" 2) (aref "abc" 0) (row-major-aref "abc" 2)))
+      (print (ci-soob (lambda () (aref "abc" 3))))
+      (print (ci-soob (lambda () (row-major-aref "abc" 3))))
+      (print (ci-soob (lambda () (elt "abc" 3))))
+      (let ((s (copy-seq "abc")))
+        (print (ci-soob (lambda () (char s 3))))
+        (print (ci-soob (lambda () (aref s -1))))
+        (print (ci-soob (lambda () (row-major-aref s *ci-soob-big*))))
+        (print (list (char s 2) (aref s 1) (elt s 0))))
+      (let ((s "abc"))
+        (print (ci-soob (lambda () (setf (char s 3) #\z))))
+        (print (ci-soob (lambda () (setf (schar s -1) #\z))))
+        (print (ci-soob (lambda () (setf (aref s 3) #\z))))
+        (print (ci-soob (lambda () (setf (row-major-aref s 3) #\z))))
+        (print (ci-soob (lambda () (setf (char s 5) 42))))
+        (print (ci-soob (lambda () (setf (char s 1) #\z) s)))
+        (setf (schar s 0) #\Y)
+        (print s))
+      (let ((s (copy-seq "abc")))
+        (print (ci-soob (lambda () (setf (char s 3) #\z))))
+        (print (ci-soob (lambda () (setf (schar s 3) #\z))))
+        (print (ci-soob (lambda () (setf (aref s 3) #\z))))
+        (print (ci-soob (lambda () (setf (row-major-aref s 3) #\z))))
+        (print (ci-soob (lambda () (setf (char s 3) 42))))
+        (setf (char s 2) #\Z)
+        (print s))
+      (let ((s (make-array 6 :element-type 'character :fill-pointer 3 :initial-element #\.)))
+        (print (list (char s 4) (schar s 5)))
+        (print (ci-soob (lambda () (char s 6))))
+        (print (ci-soob (lambda () (setf (schar s 6) #\Z))))
+        (setf (char s 5) #\Q)
+        (setf (fill-pointer s) 6)
+        (print s))
+    expected: |
+      ("CHAR: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("CHAR: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
+      ("SCHAR: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("CHAR: The value 1180591620717411303424 is not of type (INTEGER 0 (10))" 1180591620717411303424 (INTEGER 0 (10)))
+      ("CHAR: The value \"x\" is not of type INTEGER" "x" INTEGER)
+      ("CHAR: The value 5 is not of type STRING" 5 STRING)
+      (#\b #\😀 #\c #\a #\c)
+      ("AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("ROW-MAJOR-AREF: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("CHAR: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("CHAR: The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("AREF: The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
+      ("ROW-MAJOR-AREF: The value 1180591620717411303424 is not of type (INTEGER 0 (3))" 1180591620717411303424 (INTEGER 0 (3)))
+      (#\c #\b #\a)
+      ("(SETF CHAR): The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("(SETF SCHAR): The value -1 is not of type (INTEGER 0 (3))" -1 (INTEGER 0 (3)))
+      ("(SETF AREF): The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("(SETF ROW-MAJOR-AREF): The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("(SETF CHAR): The value 42 is not of type CHARACTER" 42 CHARACTER)
+      "azc"
+      "Yzc"
+      ("(SETF CHAR): The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("(SETF SCHAR): The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("(SETF AREF): The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("(SETF ROW-MAJOR-AREF): The value 3 is not of type (INTEGER 0 (3))" 3 (INTEGER 0 (3)))
+      ("(SETF CHAR): The value 42 is not of type CHARACTER" 42 CHARACTER)
+      "abZ"
+      (#\. #\.)
+      ("CHAR: The value 6 is not of type (INTEGER 0 (6))" 6 (INTEGER 0 (6)))
+      ("(SETF SCHAR): The value 6 is not of type (INTEGER 0 (6))" 6 (INTEGER 0 (6)))
+      ".....Q"
   - name: a-vector-element-and-a-structure-slot-through-a-parameter
     sbcl: 'implementation-dependent: report text; aref with wrong subscript count, uninitialized elements'
     # A read and a store of whatever a parameter holds: a general vector with storage of its

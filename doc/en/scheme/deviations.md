@@ -19,9 +19,8 @@
   has been left, so when none is taken the object is raised again from the `guard`: a
   handler outside it cannot resume a `raise-continuable` of the body. The handler of a
   `with-exception-handler` runs where `raise`, `raise-continuable` and `error` stand, but
-  for an error a built-in procedure signals it runs after the `thunk` has been left. On
-  WebAssembly a string index out of range is not checked (`string-ref` past the end answers
-  a character). An uncaught `error` ends the program with its
+  for an error a built-in procedure signals it runs after the `thunk` has been left. An
+  uncaught `error` ends the program with its
   message and irritants, an uncaught `raise` with its object.
 - Calling a parameter object with an argument is an error; Gauche sets its value. `eval`
   refuses `parameterize` by name.

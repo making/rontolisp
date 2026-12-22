@@ -5199,6 +5199,20 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   (`JavaClasses.hierarchy()`): walked again at each version, it was a seventh of the Spring
   Boot example's first pass. `immutable` (the order's question of a field's type) reads the
   table's index of the classes under a type (`classesUnder`) where it walked the table.
+- **What the table's version empties is made again at nearly every call site of a pass that
+  registers classes** (2026-12-22; the native binary's samples, `--enable-monitoring=jfr`, of
+  the Spring Boot example's Worker: the first pass 43.7 s, the kept one 10.7 s): `bodies`'
+  found bodies 5.0 s, `madeUnder` 3 s (2.3 s in it and the table's iterators: it walked the
+  table whole to reach the classes added since), `implementation` 2.3 s, `heldIntrinsics`
+  2.1 s, `searchesClasses` 1.5 s; and the library's resource asked for each new name 1.4 s
+  (`Class.getResourceAsStream`, slow in an image), the parse of the library's files 3.6 s.
+  Kept: `heldIntrinsics` follows the intrinsic classes' own changes (`JavaClasses.intrinsics`:
+  one registered, taken out, found held) and `madeUnder` reads the classes registered and
+  made since from the table's end (`registeredSince`, `madeSince`): the first pass 33.6 s
+  by the same samples (its thread's CPU 44.5 -> 33.5 s; `bodies` 2.8 s, which asks
+  `madeUnder`), the same bytes. Not taken: `bodies` by the changes under its receiver
+  alone (it reads `madeUnder`, each candidate's methods and `isAbstract`, the superclasses
+  of an interface's default).
 - **Measured** (the Spring Boot example's Worker, compiled by the CLI as the pom's `worker`
   execution, byte-identical to the plugin's; 64 cores, load 5-10; JFR's method tracing,
   `-XX:StartFlightRecording:method-trace=am.ik.rontolisp.java.JavaLowering::program;...`):

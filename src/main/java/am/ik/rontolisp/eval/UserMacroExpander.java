@@ -129,24 +129,28 @@ public final class UserMacroExpander {
 		// compile-file does: what it makes -- a package -- is there for the forms after
 		// it.
 		boolean asksWhatWasRead = LispPreludeLibrary.asksWhatWasRead(program);
-		if (compileTime.isEmpty() && program.stream().noneMatch(form -> isOperator(form, LispNames.DEFMACRO))
-				&& program.stream().noneMatch(form -> isOperator(form, LispNames.DEFINE_COMPILER_MACRO))
-				&& program.stream().noneMatch(form -> isOperator(form, LispNames.DEFINE_MODIFY_MACRO))
-				&& program.stream().noneMatch(form -> isOperator(form, LispNames.DEFINE_METHOD_COMBINATION))
-				&& program.stream().noneMatch(form -> isOperator(form, LispNames.DEFINE_SETF_EXPANDER))
-				&& program.stream().noneMatch(form -> isOperator(form, LispNames.DEFSETF))
-				&& program.stream().noneMatch(UserMacroExpander::usesNestedSetfDefinition)
-				&& program.stream().noneMatch(UserMacroExpander::writesMacroFunction)
-				&& !LispMacroExpander.usesRuntimeSetfCompilerMacroFunction(program)
-				&& program.stream().noneMatch(UserMacroExpander::usesMacroexpand)
-				&& program.stream().noneMatch(UserMacroExpander::usesMacrolet)
-				&& program.stream().noneMatch(UserMacroExpander::usesNoErrorLambdaList)
-				&& program.stream().noneMatch(form -> isOperator(form, LispNames.SYMBOL_MACROLET))
-				&& program.stream().noneMatch(UserMacroExpander::usesDefineSymbolMacro)
-				&& program.stream().noneMatch(UserMacroExpander::usesReadEvalMarker)
-				&& program.stream().noneMatch(UserMacroExpander::isParameterizedDeftype)
-				&& program.stream().noneMatch(UserMacroExpander::holdsMetaclassDefclass) && !asksWhatWasRead
-				&& program.stream().noneMatch(CompiledAheadForms::spellsCandidate)) {
+		// What activates the pass, each a walk of the program that reads it alone: asked
+		// together where the threads pay, and answered as asking one after another.
+		final List<LispVal> flat = program;
+		if (compileTime.isEmpty() && !am.ik.rontolisp.compiler.ParallelScans.anyYes(flat.size(),
+				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFMACRO)),
+				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_COMPILER_MACRO)),
+				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_MODIFY_MACRO)),
+				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_METHOD_COMBINATION)),
+				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFINE_SETF_EXPANDER)),
+				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.DEFSETF)),
+				() -> flat.stream().anyMatch(UserMacroExpander::usesNestedSetfDefinition),
+				() -> flat.stream().anyMatch(UserMacroExpander::writesMacroFunction),
+				() -> LispMacroExpander.usesRuntimeSetfCompilerMacroFunction(flat),
+				() -> flat.stream().anyMatch(UserMacroExpander::usesMacroexpand),
+				() -> flat.stream().anyMatch(UserMacroExpander::usesMacrolet),
+				() -> flat.stream().anyMatch(UserMacroExpander::usesNoErrorLambdaList),
+				() -> flat.stream().anyMatch(form -> isOperator(form, LispNames.SYMBOL_MACROLET)),
+				() -> flat.stream().anyMatch(UserMacroExpander::usesDefineSymbolMacro),
+				() -> flat.stream().anyMatch(UserMacroExpander::usesReadEvalMarker),
+				() -> flat.stream().anyMatch(UserMacroExpander::isParameterizedDeftype),
+				() -> flat.stream().anyMatch(UserMacroExpander::holdsMetaclassDefclass), () -> asksWhatWasRead,
+				() -> flat.stream().anyMatch(CompiledAheadForms::spellsCandidate))) {
 			return program;
 		}
 		Session session = new Session(false, features);

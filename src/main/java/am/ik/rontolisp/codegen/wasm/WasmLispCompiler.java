@@ -9338,8 +9338,8 @@ public final class WasmLispCompiler implements LispCompiler {
 															// (FUNC_FILE_POSITION_SET)
 				fnDef.addFunction(TYPE_PRINT_VAL); // _type_err_int (FUNC_TYPE_ERR_INT)
 				fnDef.addFunction(TYPE_PRINT_VAL); // _type_err_num (FUNC_TYPE_ERR_NUM)
-				fnDef.addFunction(TYPE_STR_TO_MEM); // _str_char_ref (s, i) -> code point
-													// (FUNC_STR_CHAR_REF)
+				fnDef.addFunction(TYPE_RAT_CMP); // _str_char_ref (s, boxed i) -> code
+													// point (FUNC_STR_CHAR_REF)
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _str_to_cv (str) -> cell
 															// (FUNC_STR_TO_CV)
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 2); // _subseq_str (seq, start,
@@ -10315,7 +10315,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmStringRuntimeBuilder.buildStrCharCountBody());
 				// _str_char_at (FUNC_STR_CHAR_AT): the i-th character's code point in a
 				// UTF-8-encoded string.
-				code.addFunction(WasmStringRuntimeBuilder.buildStrCharAtBody());
+				code.addFunction(WasmStringRuntimeBuilder.buildStrCharAtBody(ehMode));
 				// _str_char_byte_offset (FUNC_STR_CHAR_BYTE_OFFSET): the byte offset of
 				// the i-th character in a UTF-8-encoded string.
 				code.addFunction(WasmStringRuntimeBuilder.buildStrCharByteOffsetBody());

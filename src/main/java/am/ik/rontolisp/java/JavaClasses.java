@@ -248,7 +248,7 @@ final class JavaClasses {
 			List<JavaClass> staticOnDemand, List<JavaSyntax.Span> unchecked, CompilationUnit tree) {
 	}
 
-	private final Map<String, JavaClass> classes = new LinkedHashMap<>();
+	private final java.util.SequencedMap<String, JavaClass> classes = new LinkedHashMap<>();
 
 	/** The program's {@code @WitImport} interfaces and their bindings. */
 	final JavaWitImports wit = new JavaWitImports(this);
@@ -279,6 +279,8 @@ final class JavaClasses {
 	private final Set<ClassDeclaration> numbered = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
 	private int version;
+
+	private int intrinsics;
 
 	private final Function<JavaClasses, Relations> relationsMaker;
 
@@ -401,7 +403,7 @@ final class JavaClasses {
 	final Set<JavaClass.Method> directlyReached = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
 	/** The classes of the library's Java source a pass makes an instance of. */
-	final Set<JavaClass> made = new java.util.LinkedHashSet<>();
+	final java.util.SequencedSet<JavaClass> made = new java.util.LinkedHashSet<>();
 
 	/**
 	 * The {@code new} sites of each class a pass lowered, by the site's node: the
@@ -1019,6 +1021,36 @@ final class JavaClasses {
 	}
 
 	/**
+	 * The classes registered behind the table's first {@code count}, in the table's
+	 * order: read from the table's end, so that a reader that follows the table as it
+	 * grows does not walk it whole at each class added.
+	 */
+	List<JavaClass> registeredSince(int count) {
+		return last(this.classes.sequencedValues(), count);
+	}
+
+	/** The classes made behind the first {@code count} of {@link #made}, in its order. */
+	List<JavaClass> madeSince(int count) {
+		return last(this.made, count);
+	}
+
+	private static List<JavaClass> last(java.util.SequencedCollection<JavaClass> classes, int count) {
+		int more = classes.size() - count;
+		if (more <= 0) {
+			return List.of();
+		}
+		JavaClass[] last = new JavaClass[more];
+		int at = more;
+		for (JavaClass each : classes.reversed()) {
+			last[--at] = each;
+			if (at == 0) {
+				break;
+			}
+		}
+		return java.util.Arrays.asList(last);
+	}
+
+	/**
 	 * How many times the table changed: a class added, a local found to be read by a
 	 * local class. A lowering made while it moved is made again.
 	 */
@@ -1028,6 +1060,15 @@ final class JavaClasses {
 
 	void changed() {
 		this.version++;
+	}
+
+	/**
+	 * How many times the intrinsic classes the table holds changed -- one added, one
+	 * taken out, one found to be held by the program ({@link #held}): of the table's
+	 * changes, the ones a list of its intrinsic classes follows.
+	 */
+	int intrinsics() {
+		return this.intrinsics;
 	}
 
 	/**
@@ -1064,9 +1105,12 @@ final class JavaClasses {
 			throw unsupported(ours.source, ours.declaration == null ? 0 : ours.declaration.pos(),
 					"a class named as " + theirs.name + ", which the program also uses,");
 		}
-		this.classes.put(declaration.name, declaration);
+		JavaClass replaced = this.classes.put(declaration.name, declaration);
 		this.lispNames.put(declaration.lispName(), declaration);
 		this.version++;
+		if (declaration.intrinsic || replaced != null && replaced.intrinsic) {
+			this.intrinsics++;
+		}
 		if (!declaration.intrinsic && (declaration.isInterface || isLibrarySource(declaration))) {
 			for (JavaClass known : List.copyOf(this.classes.values())) {
 				implement(known, declaration);
@@ -3096,6 +3140,7 @@ final class JavaClasses {
 		if (named.intrinsic && !named.held && this.declaringLibrary == 0) {
 			named.held = true;
 			this.version++;
+			this.intrinsics++;
 		}
 		return named;
 	}
@@ -5965,6 +6010,9 @@ final class JavaClasses {
 	private void withdrawn(JavaClass declared, LispReadException reason) {
 		this.hierarchy++;
 		this.classes.remove(declared.name);
+		if (declared.intrinsic) {
+			this.intrinsics++;
+		}
 		this.lispNames.remove(declared.lispName(), declared);
 		declared.absent = reason;
 		this.absent.put(declared.name, declared);

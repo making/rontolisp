@@ -620,8 +620,11 @@ median / least, ms): an instance's making and its first request -- hello-mvcfn-s
 8.6 and 110.0 / 74.1 -> 12.0 / 8.0 and 103.9 / 74.9; mvcfn-spring 20.9 / 14.6 and 216.5 /
 176.0 -> 20.0 / 15.0 and 211.4 / 171.7; rest-controller 20.0 / 16.4 and 188.3 / 141.8 ->
 21.0 / 16.0 and 166.1 / 141.0; Boot 28.9 / 24.4 and 247.7 / 200.4 -> 27.0 / 25.0 and 229.2 /
-201.6 (thirty-one each, at load 26). The pass itself: 1-4 s of wall time over Boot's module
-as the pack receives it (8.3 MB), on eight threads.
+201.6 (thirty-one each, at load 26). Once the engine has optimized them, six requests a
+round of Boot's (`tools/steady.mjs` of the o86 artefacts, 300 rounds, in turn): 8.000 / 6.997
+ms either way on a quiet machine, 14-18 either way at load 50-68. Under `--liftoff-only` and
+under `--no-liftoff` the Workers answer alike. The pass itself: 1-4 s of wall time over
+Boot's module as the pack receives it (8.3 MB), on eight threads.
 **What is left of the funcall dispatch** (154,238 B of Boot's on `9ddbba9b1`): the
 selectors, 56,966 B of `br_table`s. Of 52,578 labels 33,132 name a wrong-count report (a
 per-arity dispatcher tables every function value of the other arities by its shape:
@@ -991,6 +994,18 @@ its start-up left to it 1,157 -> 1,197, `rest-controller` 64 -> 60, `hello-mvcfn
   +3.6 KB; taken whole at 64 bytes +1.6 KB, at 32 +9.8. The pack's thread CPU, a cold JVM at
   load 50-100: Boot's module 14 s of a compile's 1,100, rest-controller's 5 s, hello-servlet's
   0.3 s.
+- **The parse's time** (2026-12-22): a parse asks the finder at a place with every place
+  before it weighed or passed over, so the finder is of the whole image (`Finder`: for each
+  place the nearest place before it of the same three bytes, and of the same four), what it
+  answers is of the image alone, and **the matches of the two priced parses are found once,
+  on up to 8 threads** (`Matches`, each thread a run of places; 1.5 to 2.6 matches a place,
+  kept up to `MATCHES_KEPT` = 8 a place, past which each parse finds its own), beside the
+  first parse; `WasmDataPack.pack(module, true)` builds the two packs side by side, and
+  LZ4's two searches too. The same stream whatever the threads and whether the matches are
+  kept (`WasmDataPackTest`'s round trip asks 1, 3 and 7 threads and none kept). Boot's
+  Worker, the pack in a compile, wall s / CPU s, each pair one load: 11.9 / 33.9 -> 5.5 /
+  31.9 (load 40), 17.3 / 44.0 -> 8.2 / 39.7 (load 45). Left on one thread: the two priced
+  parses' paths (1.6 s) and the blocks' joining (1.6 s over the three parses).
 
 Measured 2026-12-22 against `6be824aa8` (raw / `gzip -9 -n`; Workers at `closed`, each the
 CLI's build of its pom's execution, the same bytes as `mvn package`'s; LZ4's column the same

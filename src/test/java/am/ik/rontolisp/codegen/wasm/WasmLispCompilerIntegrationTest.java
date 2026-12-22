@@ -9097,24 +9097,26 @@ class WasmLispCompilerIntegrationTest {
 				""", 200_000_000L)).isEqualTo(String.valueOf(65536 * 97));
 	}
 
-	// An index outside the string answers whatever it answered before (bounds are
-	// unchecked on this backend) -- what matters here is that it cannot leave
-	// the string's index cursor pointing outside its byte array, which would trap on
-	// every LATER index. A negative index is the dangerous one: it is the only input that
-	// can walk backwards past the opening quote.
+	// An out-of-range index signals CHAR's type-error naming the capacity, and the
+	// caught refusal cannot leave the string's index cursor pointing outside its byte
+	// array, which would trap on every LATER index. A negative index is the dangerous
+	// one: it is the only input that can walk backwards past the opening quote.
 	@Test
 	void anOutOfRangeIndexLeavesTheStringUsable() throws Exception {
 		assertThat(compileAndRun("""
 				(defvar *s* "hello")
-				(char *s* -1)
-				(char *s* -9)
-				(char *s* 99)
+				(defun caught (thunk)
+				  (handler-case (funcall thunk) (type-error (e) (princ-to-string e))))
+				(print (list (caught (lambda () (char *s* -1)))
+				             (caught (lambda () (char *s* -9)))
+				             (caught (lambda () (char *s* 99)))))
 				(princ (char-code (char *s* 1)))
 				(princ " ")
 				(princ (length *s*))
 				(princ " ")
 				(princ (char-code (char *s* 4)))
-				""")).isEqualTo("101 5 111");
+				""")).isEqualTo(
+				"(\"CHAR: The value -1 is not of type (INTEGER 0 (5))\" \"CHAR: The value -9 is not of type (INTEGER 0 (5))\" \"CHAR: The value 99 is not of type (INTEGER 0 (5))\")\n101 5 111");
 	}
 
 	@Test

@@ -14,6 +14,11 @@ pair precedes; WASM UTF-8 `$str_bytes`, quote-framed (`.kb/wasm-gc-strings.md`),
 `1 + i` unless a multi-byte sequence precedes. General fix: **decide the translation
 without walking where the shape allows, and REMEMBER what a walk found.**
 
+Bounds are checked without a length walk on the success path: `_str_char_at` answers -1 for a
+negative or past-the-end index (the callers that decode report it, `_str_char_ref`'s index arm with
+the capacity-typed `type-error`), and a character vector's capacity is its dims[0] read inline
+([error-handling.md](error-handling.md), "An out-of-range subscript is a type-error naming its bound").
+
 ## Character vectors: do not render, just read the element
 The mutable character vector (`.kb/adjustable-arrays.md`) stores code points; index sites
 must not normalize through `_strv` (JVM) / `_charvec_to_str` (WASM), which renders the
