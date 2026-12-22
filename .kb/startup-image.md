@@ -255,6 +255,17 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     mixing after one read 2.6 -> 2.9-3.0 s a run (+10-14%), its module the same bytes; Boot's
     runs, pairs side by side, 20.6 / 25.2 / 25.4 -> 22.1 / 26.8 / 28.4 s (+7-12%: some 4 s of
     a compile of 290); `rest-controller`'s and `hello-mvcfn`'s within noise (2.4-4.4 s).
+    By the native binary's samples (2026-12-23, the Boot Worker's first run, 30.4 s): 5.0 s
+    around the built-ins the wrappers call (2.2 the comparing ones', 2.85 the deriving
+    ones'). The wrappers take 98.5 M calls and look at 193 M integers, 33 M of which have a
+    number a derived integer has (1: 16.3 M, 0: 8.0 M, 3: 3.9 M; 2,379 of the run's 5,391
+    derived integers are zeros, of 52 numbers) and so are asked by their identity, whose
+    hash a new object is given there. A compiled call's arguments are read off the array
+    they were evaluated into (`ArgList`), not through the list: the wrappers' share of
+    the run 25.8% -> 21.8% of its samples, its thread's CPU 35.3 -> 34.8, 36.8 -> 35.7 and
+    34.5 -> 33.5 s in three pairs, the same bytes. Not taken: a derived integer told by
+    its class (`LispInteger` is a record of the sealed `LispVal`, matched as one by the
+    Scheme and the Clojure front ends).
   - Tests: `StartupImageTest`, the clock's test (`seeded`, `calendar`; `Compared`, `Midnight`,
     `Ahead` declined; `Minutes` divides as a double); `FetchSpecE2eTest#javaHttpServer`
     `started-at` on the `closed` and `component-closed` legs, compiled at a clock of 2026-01-01
@@ -2787,6 +2798,15 @@ which.** Parallel now:
   `mentionsPrintControlVariable` took 2.8 CPU s where it had taken 10 ms, and the prelude's
   splice and the pruner were no shorter (JFR, Boot's component); hence the first run alone
   first and no run started behind a yes.
+- **Measured, not kept: a scan started ahead of where its answer is read** (2026-12-23).
+  `QuotedSharing.of` -- an identity set of every code cons, the longest scan between
+  `spreadOverArityFuncalls` and Pass 1, 1.3 to 1.7 s of the Spring Boot Worker's 13 to 18
+  behind the expansion -- run on a thread of its own from where the forms are final and
+  waited for where Pass 1 reads it: the same bytes, and the phase's main thread 0.4, 0.5
+  and 1.1 s shorter in three pairs against the tree's other backend phases (12.8 -> 12.6,
+  12.7 -> 11.6, 12.5 -> 13.1 s as measured: a phase moves by more between two compiles).
+  The walks beside it slow down by about half of what leaves the thread: not worth a
+  thread a compile.
 - Test: `ParallelScansTest` (ordinal order, threshold, earliest failure, threads used, the
   first yes or failure of a group and of a list's runs).
 - **Trap: the corpus test's fork heap.** `WasmTreeShakerCorpusTest` compiles the whole

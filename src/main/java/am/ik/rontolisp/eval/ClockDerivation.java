@@ -288,16 +288,40 @@ final class ClockDerivation {
 		if (this.nodes.isEmpty()) {
 			return result;
 		}
-		for (int i = 0; i < arguments.size(); i++) {
-			Node node = of(arguments.get(i));
-			if (node != null) {
-				node.compared = true;
+		if (arguments instanceof ArgList evaluated) {
+			for (LispVal argument : evaluated.values()) {
+				Node node = of(argument);
+				if (node != null) {
+					node.compared = true;
+				}
+			}
+		}
+		else {
+			for (int i = 0; i < arguments.size(); i++) {
+				Node node = of(arguments.get(i));
+				if (node != null) {
+					node.compared = true;
+				}
 			}
 		}
 		return of(result) != null ? new LispInteger(((LispInteger) result).value()) : result;
 	}
 
+	/**
+	 * Whether an operation was given an integer made of a reading. A compiled call's
+	 * arguments are read off the array they were evaluated into ({@link ArgList}): a
+	 * start-up run asks this of every call of an integer operation or a comparison (98
+	 * million in the Spring Boot example's), and the list's own calls were a share of it.
+	 */
 	private boolean given(List<LispVal> arguments) {
+		if (arguments instanceof ArgList evaluated) {
+			for (LispVal argument : evaluated.values()) {
+				if (of(argument) != null) {
+					return true;
+				}
+			}
+			return false;
+		}
 		for (int i = 0; i < arguments.size(); i++) {
 			if (of(arguments.get(i)) != null) {
 				return true;
