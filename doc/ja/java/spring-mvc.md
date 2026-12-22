@@ -243,7 +243,7 @@ public class Application {
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
 起動処理はコンパイル時に実行されます（`startupImage` は `all`）。インスタンスが開始するときには
 `SpringApplication.run` は終わっているので、最初のリクエストには 0.1 秒で応答します。そうでない場合は
-5.8 秒以上かかります。**Spring Boot が起動時にホストに尋ねるものも、ここで固定されます**（`config` と
+1.1 秒以上かかります。**Spring Boot が起動時にホストに尋ねるものも、ここで固定されます**（`config` と
 `all` の答え）。環境変数も、モジュールの横の設定ファイルも「ない」ものになるため、デプロイ先で
 `SERVER_PORT` や `SPRING_APPLICATION_JSON` を設定しても何も変わりません。アプリケーションの設定は
 `application.properties` に書きます
@@ -347,8 +347,8 @@ JDK との違いはログにあり、レスポンスにはありません。Spri
 
 | | サイズ | gzip -9 | 起動 |
 | --- | --- | --- | --- |
-| コンポーネント（`wasmtime serve`） | 4,973,034 B | 2,407,212 | インスタンスの最初のリクエストは 0.09〜0.14 秒 |
-| 起動処理を残したコンポーネント | 5,337,109 B | 2,397,498 | 1.6〜1.7 秒。このときインスタンスが起動する |
+| コンポーネント（`wasmtime serve`） | 4,518,870 B | 2,149,821 | インスタンスの最初のリクエストは 0.09〜0.14 秒 |
+| 起動処理を残したコンポーネント | 4,957,228 B | 2,172,687 | 1.1〜1.3 秒。このときインスタンスが起動する |
 | `<optimize>size</optimize>` のコンポーネント | 16,110,258 B | 4,240,458 | 2.5〜2.6 秒 |
 | 既定のレベルのコンポーネント | 26,445,679 B | 5,197,594 | 1.7〜1.8 秒 |
 | Worker（`startupImage` `all`） | 4,381,187 B | 2,111,787 | node 24 での最初のリクエストは、メモリを LZ4 で格納したとき 220〜346 ms。Huffman 符号で格納した現在は、インスタンスの生成が約 6 ms 長くなる |
@@ -377,7 +377,7 @@ gzip で 1.0 MB で、node での最初のリクエストは 0.3 秒です。ど
 実行します。Spring のコンテキストが保持する開始時刻（`StaticWebApplicationContext.startupDate`）は、
 インスタンスの開始時に読み直して書き込みます
 （[起動処理をコンパイル時に実行する](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。
-コンポーネントも `closed` でコンパイルし、2.1 MB、gzip で 1.0 MB です（既定のレベルでは 11.6 MB と 2.5 MB）。
+コンポーネントも `closed` でコンパイルし、1.95 MB、gzip で 0.94 MB です（既定のレベルでは 11.6 MB と 2.5 MB）。
 
 [`examples/java/spring-proxies/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-proxies)
 は、そのようなアプリケーションで Spring のプロキシ（プロキシされる `@Configuration` とクラスベースの AOP

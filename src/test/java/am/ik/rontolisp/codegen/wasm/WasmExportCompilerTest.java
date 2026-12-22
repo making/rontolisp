@@ -2,6 +2,8 @@ package am.ik.rontolisp.codegen.wasm;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Random;
+import java.util.stream.Collectors;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.compiler.BoundaryType;
@@ -1105,21 +1107,41 @@ class WasmExportCompilerTest {
 	}
 
 	@Test
-	void serveComponentWitExportsTheIncomingHandlerOnly() {
-		List<LispVal> loaded = am.ik.rontolisp.eval.HttpLibrary.process(LispReader.readAllFromString("""
-				(defun h (env) (list 200 nil (list "x")))
+	void serveComponentExportsTheIncomingHandlerAndAtClosedTakesTheSmallerPack() {
+		String source = """
+				(defun h (env) (list 200 nil (list "%s")))
 				(rontolisp:http-handler 'h)
-				"""), am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT, true);
-		List<LispVal> program = am.ik.rontolisp.eval.WitLibrary
-			.process(am.ik.rontolisp.eval.UserMacroExpander.expand(loaded));
-		WasmLispCompiler compiler = WasmLispCompiler.builder()
-			.component(true)
-			.optimize(OptimizeLevel.NONE)
-			.serve(true)
-			.build();
-		compiler.compile(program);
+				""";
+		WasmLispCompiler compiler = serveCompiler(OptimizeLevel.NONE);
+		compiler.compile(serveProgram(source.formatted("x")));
 		assertThat(compiler.componentWit()).contains("  export wasi:http/handler@0.3.0;")
 			.doesNotContain("http-dispatch");
+		// Sixteen symbols in no order: about four bits a byte in Huffman codes, and too
+		// few matches for LZ4 to take much off.
+		String text = new Random(11).ints(60_000, 0, 16)
+			.mapToObj(i -> String.valueOf(Character.forDigit(i, 16)))
+			.collect(Collectors.joining());
+		int bare = serveCompiler(OptimizeLevel.CLOSED).compile(serveProgram(source.formatted("x"))).length;
+		int carrying = serveCompiler(OptimizeLevel.CLOSED).compile(serveProgram(source.formatted(text))).length;
+		assertThat(carrying - bare).isBetween(text.length() / 2, text.length() * 65 / 100);
+	}
+
+	private static WasmLispCompiler serveCompiler(OptimizeLevel level) {
+		return WasmLispCompiler.builder().component(true).optimize(level).serve(true).build();
+	}
+
+	// The serve pipeline CompileFrontend runs, so the handler is what the module calls.
+	private static List<LispVal> serveProgram(String source) {
+		var backend = am.ik.rontolisp.compiler.WitExportDirective.Backend.WASM_COMPONENT;
+		List<LispVal> loaded = LispReader.readAllFromString(source);
+		boolean bufferBody = am.ik.rontolisp.compiler.ClackEnv.usesBufferedBody(loaded);
+		loaded = am.ik.rontolisp.eval.HttpLibrary.process(loaded, backend, true);
+		loaded = am.ik.rontolisp.eval.HttpServerLibrary.process(loaded, bufferBody,
+				am.ik.rontolisp.reader.Features.WASM);
+		loaded = am.ik.rontolisp.eval.WaitForLibrary.process(loaded, backend);
+		return am.ik.rontolisp.eval.WitLibrary
+			.process(am.ik.rontolisp.eval.GrayStreamsLibrary.process(am.ik.rontolisp.eval.LispPreludeLibrary
+				.process(am.ik.rontolisp.eval.UserMacroExpander.expand(loaded))));
 	}
 
 	// OptimizeLevel.NONE: its one caller matches `call FUNC_P1_FUTURE_AWAIT` as literal

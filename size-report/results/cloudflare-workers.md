@@ -5,8 +5,8 @@ the prose below it is [`../notes/cloudflare-workers.md`](../notes/cloudflare-wor
 What each Worker is: [examples/cloudflare-workers/](../../examples/cloudflare-workers/).
 How the report is built and run: [../README.md](../README.md).
 
-- measured: 2026-12-21
-- rontolisp: 0.1.0-SNAPSHOT (`cea1199`)
+- measured: 2026-12-22
+- rontolisp: 0.1.0-SNAPSHOT (`84a9578`)
 - gzip: `gzip -9 -n` (what Cloudflare counts against the 3 MB compressed bundle limit)
 
 | Worker | Flags | raw (B) | gzip (B) | % of the 3 MB limit |
@@ -32,7 +32,7 @@ How the report is built and run: [../README.md](../README.md).
 | hello-servlet-one-source | `--no-wasi --optimize=size` | 254,807 | 115,675 | 3.7% |
 | hello-mvcfn-one-source | `--no-wasi --optimize=size` | 305,244 | 139,041 | 4.4% |
 | hello-session-one-source | `--no-wasi --host-random --optimize=size` | 289,729 | 131,576 | 4.2% |
-| spring-boot-webmvc (mvn package, start-up image) | `--no-wasi --host-output --optimize=closed --emit-worker-entry` | 5,011,998 | 2,458,065 | 78.1% |
+| spring-boot-webmvc (mvn package, start-up image) | `--no-wasi --host-output --optimize=closed --emit-worker-entry` | 5,015,992 | 2,458,911 | 78.2% |
 
 The component row is the core module alone. Reached through `jco transpile`
 a Worker also imports the generated JavaScript: **101,951 B** of it.

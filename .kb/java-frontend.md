@@ -2260,8 +2260,8 @@ Nobody read GraalVM's or OpenJDK's sources
   (`NestedRuntimeException`'s, 23 B), and what it is used for (the Jackson advice). On the
   tree before the range-coded pack (c3024a058 -> the same change) the four were +149 /
   +119, -553 / -549, +212 / -94 and -659 / -1,001: the pack takes the words cut for less
-  than their length, so the raw bytes of three Workers are not paid. What would pay:
-  `.todo/o90` (`%class-named` is 4,517 B of the Boot Worker's code, 376 arms).
+  than their length, so the raw bytes of three Workers are not paid. Paid by
+  `%class-named` as one text ("A class by a computed name").
   Not followed: `ClassLoader.loadClass`, a name a method builds (`ClassUtils.forName`'s
   nested-class retry), a method that is neither static nor private.
   Pinned: java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
@@ -3660,6 +3660,38 @@ and the annotations of members" above.
   directory share their annotated classes (measured). Rejected: listing every class of the
   program (a class object, its constructor and what it reaches for each); answering a computed
   name (which type is asked is then unknown, and the lookup carries every file).
+  **Eight arms or more are one text where the objects are made where first asked**
+  (`JavaLowering.classNamedText`, `NAMED_TEXT`; `%java-text-named`): the count of a place's
+  digits, then each name after a space, a "!" and its object's place. A name holding a
+  space finds nothing (no binary name holds one; with one, a name could span two entries).
+  An arm was some 17 B of code (`equal`, the place, a call). The fold reads the text by
+  calling the reader with the asked name (`.kb/startup-image.md`, "A call of constants"), so
+  `Class.forName` of a text still answers that one class and the reach is the same (the Boot
+  Worker 31,825 functions before and after). Measured (2026-12-22, `mvn package`, raw /
+  gzip -9, the same tree b635db6f3 without -> with): Workers hello-servlet the same bytes,
+  hello-mvcfn-spring 777,533 / 421,095 -> 777,202 / 420,872, mvcfn-spring 1,629,019 /
+  794,301 -> 1,628,786 / 794,081, rest-controller 1,880,754 / 917,030 -> 1,880,474 /
+  916,079, `spring-boot-webmvc` 4,381,187 / 2,111,813 -> 4,370,159 / 2,109,867 (376 arms:
+  4,532 B of code -> the reader's 69); components hello-mvcfn -27, rest-controller -122,
+  Boot -7,395; **`mvcfn -Pspring`'s component (default level) +561 / +198**: the reader is
+  some 340 B at the speed levels (its arithmetic generic), its 14 arms were 178. Declaring
+  the reader's integers: 75 B at the size levels, 304 at speed. `%java-text-at` (the
+  backend's search) for `search`: the same 67 B at size, 406 at speed.
+  The other examples, the same way: `spring-boot-rest-client` Worker 4,475,823 / 2,147,184 ->
+  4,465,055 / 2,144,606, component -11,849; `rest-controller -Pwebmvc` Worker -1,569 / -290,
+  component -882; `spring-proxies` Worker -862 / +498; **at the default level
+  `spring-proxies` +745 and `spring-boot-runtime-hints` +1,134** (the reader's 340 B and
+  more, not traced); guestbook, logging, mustache, reflection, spring-di and yavi (14
+  modules) the same bytes. The lowering does not know the level, so speed pays for size.
+  **Measured, not kept: a refusal's words joined where its error is made** (2026-12-22): a
+  private static `unsupported(String)` on `NoClassDefFoundError`, `NoSuchMethodError` and
+  `NoSuchFieldError` appending " is not supported by the experimental Java subset yet", the
+  refusal (`throwsWhereItRuns`) calling it with the words before (a call as many bytes as
+  the constructor's). On 634961f28 with the text above, Workers hello-mvcfn-spring -9,
+  rest-controller -42, mvcfn-spring +311, components hello-mvcfn +639, mvcfn -1,466, and the
+  Boot Worker 59 functions more (every refusal's error made at one place: the likely cause,
+  not traced). `%class-initialize`'s arms are calls of
+  each class's initialization: no text holds them.
 - **`getDeclaredConstructor()`** (`%class-constructor`): **`newInstance` is a native told the
   class calling** (the unit's package and top-level class as constants), a caller-sensitive
   check with no stack, as a JDK answers (corpus). **Static initialization**: these functions are

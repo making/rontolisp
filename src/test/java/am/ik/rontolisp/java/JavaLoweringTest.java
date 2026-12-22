@@ -202,6 +202,29 @@ class JavaLoweringTest {
 		assertThat(JavaLowering.segments(java.util.Collections.nCopies(600, JavaForms.list(small, small))))
 			.extracting(List::size)
 			.containsExactly(256, 256, 88);
+		// Class.forName's arms of eight classes or more are one text of each name and the
+		// place of its object, searched where the program runs; fewer stay arms
+		LispSymbol receiver = new LispSymbol("%o");
+		List<LispVal> named = new ArrayList<>(List.of(JavaForms.cl("cond")));
+		Map<String, Long> placed = new java.util.HashMap<>();
+		for (int i = 0; i < 8; i++) {
+			named.add(JavaForms.list(JavaForms.call("equal", receiver, JavaForms.string("p.C" + i)),
+					new LispSymbol("C" + i + "%class")));
+			placed.put("C" + i + "%class", 50L + i);
+		}
+		LispVal namedDefun = JavaForms.list(JavaForms.cl("defun"), new LispSymbol("%class-named"),
+				JavaForms.list(receiver), JavaForms.list(named));
+		List<LispVal> searched = new ArrayList<>(List.of(namedDefun));
+		JavaLowering.classNamedText(searched, placed);
+		assertThat(searched).extracting(LispVal::print)
+			.containsExactly("(DEFUN |%class-named| (|%o|) (LET ((|%p| (RONTOLISP::%JAVA-TEXT-NAMED "
+					+ "\"1 p.C0!b p.C1!c p.C2!d p.C3!e p.C4!f p.C5!g p.C6!h p.C7!i\" |%o|))) "
+					+ "(IF |%p| (|%class-object| |%p|) NIL)))");
+		List<LispVal> fewer = new ArrayList<>(List.of(JavaForms.list(JavaForms.cl("defun"),
+				new LispSymbol("%class-named"), JavaForms.list(receiver), JavaForms.list(named.subList(0, 8)))));
+		List<LispVal> kept = List.copyOf(fewer);
+		JavaLowering.classNamedText(fewer, placed);
+		assertThat(fewer).isEqualTo(kept);
 		// arms testing a few of many places read the arm's number off a text of those
 		// places alone, each with its number, where it and its reader are fewer bytes
 		// than

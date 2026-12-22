@@ -545,6 +545,20 @@ Caused by: " (%substring line 27 (length line)))
       (setq at (+ at 1)))
     value))
 
+;; The place of the class object a binary name NAME finds, of TEXT
+;; (JavaLowering.classNamedText): the count of digits a place is written with, then each
+;; name after a space and followed by "!" and its place in digits of a base of 64 from
+;; #\0. NIL for a name the text does not hold; no name holds a space.
+(defun rontolisp::%java-text-named (text name)
+  (let ((at
+         (if (position #\Space name)
+             nil
+             (search (%string-concat " " (%string-concat name "!")) text))))
+    (if at
+        (rontolisp::%java-text-digits text (+ at (length name) 2)
+                                      (- (char-code (char text 0)) 48))
+        nil)))
+
 ;; The binary names of a program's class objects by their places, from 1, of TEXT
 ;; (JavaClassRecords.namesText): the count of digits a package's number is written with
 ;; and the count of the packages; the packages, each with its dot; the number of each

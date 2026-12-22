@@ -104,7 +104,7 @@ class WasmDataPackTest {
 			assertThat(chosen).isEqualTo(huffman);
 			validate(chosen);
 			assertThat(invoke(chosen)).isEqualTo(invoke(module)).isNotEmpty();
-			// The default level, and a component that serves, keep LZ4.
+			// The default level keeps LZ4.
 			assertThat(WasmDataPack.pack(module, false)).isEqualTo(WasmDataPack.pack(module));
 			sizes[bytes == skew ? 0 : 1] = huffman.length;
 		}
