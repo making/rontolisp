@@ -15,8 +15,8 @@ import am.ik.rontolisp.SpecialDeclarations;
  * Reads {@code (declare (optimize (speed 0)))} out of a function body's head. CLHS
  * 3.3.3.1 makes speed 0 the least speed the optimizer should try for, preferring the
  * other qualities (size among them); a wasm-GC backend that normally spends bytes on
- * speed reads it as asking for the size level's shape ({@code .kb/java-frontend.md}, "A
- * class by a computed name").
+ * speed reads it as asking for the size level's shape ({@code .kb/java-frontend.md},
+ * "Annotations read where the program runs").
  *
  * <p>
  * Only leading declarations count (an optional docstring before or between them is

@@ -14746,7 +14746,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * a space or a "!", no digit is either, so a name without a space matches one whole
 	 * name of the text or none. Emitted only where the level prefers size over speed: the
 	 * text holds each name again, so at the default level the arms are the smaller
-	 * ({@code .kb/java-frontend.md}, "A class by a computed name").
+	 * ({@code .kb/java-frontend.md}, "Annotations read where the program runs").
 	 */
 	static void classNamedText(List<LispVal> forms, Map<String, Long> places, boolean prefersSizeOverSpeed) {
 		if (!prefersSizeOverSpeed) {

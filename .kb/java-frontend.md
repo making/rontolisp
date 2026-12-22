@@ -3733,16 +3733,20 @@ and the annotations of members" above.
   `CompileFrontend` to `JavaHostBoundary.prefersSizeOverSpeed`, which `classNamedText`
   reads: the text is emitted only where the level prefers size, the default level
   keeping the arms (the JVM never reaches `lazyObjects`, so its output is unchanged).
-  Same tree fe67590ec, base -> final, raw / gzip -9: mvcfn -Pspring component
+  Merged tree (171e2b5d2), base -> final, raw / gzip -9: mvcfn -Pspring component
   9,865,315 / 2,151,363 -> 9,864,761 / 2,151,050 (-554 / -313); spring-proxies
-  component 13,750,768 / 2,881,691 -> 13,750,080 / 2,881,516 (-688 / -175);
+  component 13,750,727 / 2,881,685 -> 13,750,080 / 2,881,516 (-647 / -169);
   spring-boot-runtime-hints component 25,959,271 / 5,178,278 -> 25,958,146 / 5,179,821
   (-1,125 / +1,543: arms grow code +9,851 and globals +1,390 where data falls -12,367,
   and the code is less gzip-compressible than the text; Workers, which are the
   gzip-limited output, are closed and unchanged). Every listed Worker (hello-servlet,
   hello-mvcfn-spring, mvcfn-spring, rest-controller, `rest-controller -Pwebmvc`,
   spring-boot-rest-client, spring-boot-webmvc, spring-proxies) and closed component,
-  and the default hello-servlet and mvcfn components, are the base's bytes. Probes:
+  and the default hello-servlet and mvcfn components, are the base's bytes, plus 1 B
+  raw on spring-proxies' Worker: that example's build varies by itself (one spring-proxies
+  Worker and component rebuilt twice from one jar differ 1 and 41 B raw), so its deltas
+  carry that noise. The size levels are byte-identical (the speed-0 program compiles to
+  the same bytes with or without the declaration). Probes:
   a 70-class computed `Class.forName` program default 57,210 / 20,817 -> 52,964 /
   19,175, size 42,048 / 19,100 the same bytes as base, all four backends print the same
   answer; cl-colors2's real sources (the one corpus defun head with speed 0 whose cost
