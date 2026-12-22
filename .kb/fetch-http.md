@@ -208,10 +208,23 @@ HEAD is due, counted from the call; the body is not timed.
   (`HostGlueEmitter.fetchEntries`, `Surface.timedFetch`) aborts the platform fetch through an
   `AbortController` unless the head is in by then (timer cleared at the head, so the body is not
   timed) and reports `request timed out`, the JDK's words (`TimedWire.failure` maps them). An untimed
-  program's glue is unchanged. `:connect-timeout` is refused at the call: a platform fetch has no
-  member for the connection (`hostRequestFields` are the members it does take).
-- **Refused**: `:connect-timeout` on a `--host-fetch` reactor (at the call); both in the browser
-  playground (at the await, `Target_HttpSupport`).
+  program's glue is unchanged. **`:connect-timeout` is validated and then not enforced** (a
+  documented deviation): a platform fetch has no member for the connection
+  (`hostRequestFields` are the members it does take), and the host's own connection limits apply.
+  Accepted rather than refused so that a JDK Spring app's source (`spring.http.client.connect-timeout`,
+  `HttpClient.Builder.connectTimeout`) runs on a Worker unchanged; NOT approximated by the
+  first-byte timer, which would abort a slow head after a fast connect. Against the refusal
+  (2026-12-23): dog-fetcher naming both limits 803,043 -> 803,080 B raw, 311,406 -> 311,363
+  gzip -9; dog-fetcher, dog-relay, btc-ticker (untimed) byte-identical.
+- **Browser playground**: `:connect-timeout` is not enforced, as on the reactor. `:first-byte-timeout`
+  crosses to the broker as the message's `firstByteTimeout`; `brokerFetch` arms the glue's
+  `AbortController` (cleared at the head) and answers `request timed out`. The sync XHR path
+  (no broker) and the compiled route (`BrowserModule`, sync XHR) refuse it at the await: a
+  synchronous request settles with its body, so it cannot time the head alone (an `xhr.timeout`
+  would be an approximation that aborts a slow body). **Trap**: a broker that does not know
+  `firstByteTimeout` (lispresen's `broker` in `player.lisp`, an earlier deck's) ignores it: no
+  timeout, no error. Pinned by `web/playground-check.js` (a 1 s head under 100 ms, through the
+  playground's broker; the sync refusal; a connect limit kept).
 - **The gate**: `HttpLibrary.untimed` substitutes the pre-timeout forms; `HostFetchLibrary` generates
   the timed members only for a timed program. **Trap**: a program that builds the keyword at run time
   (`intern`) and never spells it gets no timeout.
@@ -452,7 +465,7 @@ JavaScript.
   `BrowserHttp.request` does.
 - **The default user-agent stays out** (its value is passed in from
   `FetchResponseShape.defaultUserAgent()`): Chrome refuses the field and Firefox would make it a
-  preflight. A timeout is the error arm in the words of `Target_HttpSupport`.
+  preflight. A first-byte timeout is the error arm ("Timeouts"); a connect timeout is not enforced.
 - Measured in Chrome (2026-11-30, a local origin): octets and a gzip body exact, a POST's body and
   field sent, a redirect followed whatever `followRedirects` says, a refused connection an
   `IOException` with the browser's words (on the interpreter route too).
