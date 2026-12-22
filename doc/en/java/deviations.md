@@ -583,9 +583,8 @@ a name computed where the program runs finds the classes an index of annotated c
 and those GraalVM reachability metadata declares
 ([Reflection from reachability metadata](index.md#reflection-from-reachability-metadata)), and
 is a `ClassNotFoundException` for any other, as under GraalVM's `native-image`; of a constant
-name it finds the class the name names. A constant name a static or private method hands on
-unchanged to `Class.forName` finds a class of the JDK; a class of the source path asked for
-that way is not found without an entry, where a JDK finds it. The index is a resource a program asks its class loader for by a constant
+name it finds the class the name names, and so does a constant name a static or private
+method hands on unchanged to `Class.forName`. The index is a resource a program asks its class loader for by a constant
 name, `META-INF/annotations/<the binary name of an annotation type>`: beside any file of
 that name, rontolisp answers one listing the classes of the program's source tree and one
 for each root of the source path, a binary name a line -- every class there that carries
