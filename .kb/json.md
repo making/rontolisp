@@ -52,6 +52,18 @@ one-argument dispatcher.
   `%json-native-stringify`: the arm is linked anyway, and one serializer is smaller than two.
   No instance reaches a head: a header value is rendered as `princ` renders it before the
   envelope (a Clack app's `defstruct` header answered `#S(THING :NAME x)` before and after).
+- **The request of `--host-fetch` and of a `--native` runner is a head too** (2026-12-22):
+  `HostFetchLibrary`'s `%host-fetch-request` calls `%json-stringify-head`. It called
+  `json-stringify`, so every program that fetched "named `json-stringify` itself"
+  (`stringifies` scans the splice too) and linked the instance arm. Measured on the Worker of
+  `examples/java/spring-boot-rest-client` (`--no-wasi --host-fetch --optimize=closed`, raw /
+  gzip -9, on c3024a058, before the range-coded pack): 8,165,563 / 2,957,667 with its start-up left to it (523 `%SBR-*` functions of
+  `%slot-boundp-runtime`, 1,857,516 B; `%SVR-*` 171,932 B; `%json-native-other` 31,693 B) and
+  its image declined, the fold 195.6 M joins after the fine walk's 10.0 M, past the 200 M
+  budget; without the arm 5,109,294 / 2,492,200, the image kept (175.8 M joins). A request
+  holds a URL, a method, header pairs and a body's text or octets: a header value that is an
+  instance was written as a JSON object, and is `json-stringify: unsupported value` now.
+  Pinned: `HostFetchLibraryTest#generatedLoweringCarriesTheDerivedEnvelope`.
 - **One loop each, no recursion.** The decoder keeps values on one stack, a container opened
   under an i31 marker of the one it is in, and builds a container when it closes; an object's
   pairs are (key, placement hash, value) triples. The encoder keeps a frame per container, the

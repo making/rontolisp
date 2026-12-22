@@ -29347,11 +29347,14 @@ standalone:
               // class literal and a constant name: the lookup written with them
               System.out.println(geo.Formats.method(Rect.class, "corners").invoke(shape) + " "
                       + geo.Formats.method(Rect.class, "area").getName());
-              // ... and whether a class is there, asked by a constant name a library's
+                            // ... and whether a class is there, asked by a constant name a library's
               // method passes on to Class.forName: a class of the JDK's is, as on every
-              // JDK, a name nobody has is not
+              // JDK, and so is a class of the library, as on its class path; a class of
+              // the program is not, which the library's loader does not reach, nor is a
+              // name nobody has
               System.out.println(geo.Formats.present("java.util.concurrent.Flow") + " "
-                      + geo.Formats.present("java.util.concurrent.Ebb"));
+                      + geo.Formats.present("java.util.concurrent.Ebb") + " " + geo.Formats.present("geo.Spare") + " "
+                      + geo.Formats.present("app.Main") + " " + geo.Formats.present("geo.Spared"));
               // a library's class an entry names with no member, the class above it and a
               // class nested in it: each member listed whole, as a JDK lists it, its
               // generic signature too, found by a name; none of them run but the
@@ -30918,6 +30921,10 @@ standalone:
             }
         }
 
+        // a class nothing names but a constant handed on to Class.forName
+        final class Spare {
+        }
+
         // a class in the file of another, which the program never names: the library
         // was compiled whole, so its classes reach it
         final class Cells {
@@ -31042,7 +31049,7 @@ standalone:
       NoSuchMethodException: geo.Rect.close() NoSuchMethodException: geo.Rect.shutdown()
       loaded run ClassNotFoundException: geo.Absent
       4 area
-      true false
+      true false true false false
       public geo.Shelf [] geo.Stand<java.lang.String> [geo.Shelf(java.lang.String,int) throws java.io.IOException / geo.Shelf(java.lang.String,int) throws java.io.IOException, geo.Shelf(java.util.List) / geo.Shelf(java.util.List<java.lang.String>), java.lang.String geo.Shelf.name / java.lang.String geo.Shelf.name, private void geo.Shelf.hidden() throws java.lang.IllegalStateException / private void geo.Shelf.hidden() throws java.lang.IllegalStateException, protected int geo.Shelf.count / protected int geo.Shelf.count, protected static int geo.Shelf.sum(int[]) / protected static int geo.Shelf.sum(int...), public geo.Shelf() / public geo.Shelf(), public java.lang.String geo.Shelf.name() / public java.lang.String geo.Shelf.name(), public static final java.lang.String geo.Shelf.KIND / public static final java.lang.String geo.Shelf.KIND, public static java.lang.Object geo.Shelf.slot() throws java.lang.Exception / public static java.lang.Object geo.Shelf.slot() throws java.lang.Exception]
       public abstract geo.Stand [S] class java.lang.Object [protected geo.Stand() / protected geo.Stand(), protected java.util.List geo.Stand.labels / protected java.util.List<S> geo.Stand.labels, public abstract java.lang.String geo.Stand.name() / public abstract java.lang.String geo.Stand.name(), public java.lang.Comparable geo.Stand.first(java.util.Collection) throws java.lang.IllegalStateException / public <T extends java.lang.Comparable<? super T>> T geo.Stand.first(java.util.Collection<? extends T>) throws java.lang.IllegalStateException, public java.lang.String geo.Stand.toString() / public java.lang.String geo.Stand.toString(), static java.lang.String geo.Stand.kind(java.lang.Object) / static java.lang.String geo.Stand.kind(java.lang.Object)]
       static final geo.Shelf$Slot [] class java.lang.Object [private final int geo.Shelf$Slot.at / private final int geo.Shelf$Slot.at, private geo.Shelf$Slot() / private geo.Shelf$Slot(), private geo.Shelf$Slot(int) / private geo.Shelf$Slot(int), public java.lang.String geo.Shelf$Slot.toString() / public java.lang.String geo.Shelf$Slot.toString()]
@@ -31322,6 +31329,22 @@ standalone:
               }
               catch (NoClassDefFoundError error) {
                   System.out.println(error.getClass().getName() + " outside");
+              }
+              // a class literal of a class a JVM loads and refuses to link is the class's
+              // object: what the head of its declaration says, the classes above it and
+              // under it, no instance of it; a name finds it where nothing initializes it,
+              // and what initializes it or asks its members links it
+              Class<?> adapter = Adapter.class;
+              System.out.println(adapter.getName() + " " + adapter.getSimpleName() + " "
+                      + java.lang.reflect.Modifier.toString(adapter.getModifiers()) + " " + adapter.isInstance("x") + " "
+                      + adapter.isAssignableFrom(String.class) + " " + Guard.class.isAssignableFrom(Watch.class) + " "
+                      + (Watch.class.getSuperclass() == Guard.class) + " " + Holder.loaded("geo.Adapter", adapter) + " "
+                      + Holder.initialized("geo.Adapter") + " " + Holder.literal(Watch.class));
+              try {
+                  System.out.println(adapter.getDeclaredMethods().length);
+              }
+              catch (NoClassDefFoundError error) {
+                  System.out.println(error.getClass().getName() + " members");
               }
               // a library's class no metadata declares lists no member and has none by a
               // name, as a native image's: a name computed where the program runs, which
@@ -31632,6 +31655,30 @@ standalone:
                 return new Guard.Made().outside();
             }
 
+            // a class found by a name that initializes nothing, and one initialized
+            public static String loaded(String name, Class<?> same) {
+                try {
+                    return String.valueOf(Class.forName(name, false, Holder.class.getClassLoader()) == same);
+                }
+                catch (ClassNotFoundException | LinkageError ex) {
+                    return ex.getClass().getSimpleName();
+                }
+            }
+
+            public static String initialized(String name) {
+                try {
+                    return Class.forName(name).getName();
+                }
+                catch (ClassNotFoundException | LinkageError ex) {
+                    return ex.getClass().getSimpleName();
+                }
+            }
+
+            // a library's own class literal of a class a JVM refuses to link
+            public static boolean literal(Class<?> type) {
+                return Guard.class.isAssignableFrom(type) && !Adapter.class.isAssignableFrom(type);
+            }
+
             static Object held(Gone gone) {
                 return gone;
             }
@@ -31723,6 +31770,8 @@ standalone:
       dated
       made by holder [6] geo.Guard$Made made Made java.lang.Object
       java.lang.NoClassDefFoundError outside
+      geo.Adapter Adapter public final false false true true true NoClassDefFoundError true
+      java.lang.NoClassDefFoundError members
       no method, none of a type, no field
   # A library no source declares, read from the class files javac wrote: the subset writes
   # each as Java source, as it does a class Spring's AOT engine generates (a proxied

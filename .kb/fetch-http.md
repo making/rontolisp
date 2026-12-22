@@ -304,7 +304,10 @@ the runner does:
   writes `Content-Length: 0`, `GET()`/`HEAD()`/`DELETE()` none. Residual: bodiless OPTIONS still
   says 0; empty POST/PUT/PATCH say it on purpose. (A GET with `Content-Length: 0` made Clack's
   `wrap-request-body` read a nil `:raw-body`, `.kb/http-server.md`.)
-- Body framing is the transport's: the component sends chunked, no `Content-Length` even when empty.
+- Body framing is the transport's: the component sends chunked, no `Content-Length` even when empty;
+  the JDK backends, the runner and node's `fetch` under `--host-fetch` state the length of a body
+  given whole (measured 2026-12-22, [java-frontend.md](java-frontend.md), "java.net.http"). The
+  component's length for a body it has whole: `.todo/o88`.
   Pin: `fetch-spec.yaml` `a-bodiless-request-offers-no-upgrade-and-states-no-length`.
 
 ## The default User-Agent

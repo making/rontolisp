@@ -276,7 +276,9 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   4.1 s; their folds 76,951,778 joins in 21.6 s (625,613 walks; the G1 binary 22.1 s) and
   58,604,811 in 16.8 s. A start-up that never ends is declined after 13 s of compile where the
   clock took 68. Pinned in `StartupImageTest` (the endless start-up). Of the fold's the fine walk
-  takes 10,000,000 first ("The fine walk first").
+  takes 10,000,000 first ("The fine walk first"). The closest of the examples (2026-12-22):
+  `spring-boot-rest-client`, 178.3 M joins (its Worker) and 179.0 M (its component) after the
+  fine walk's 10.0 M -- some 11 M left.
 - Java's identity hashes are program state (`%java-identities`, an `eq` table, and its LCG
   count): frozen as they are. So are a weak or soft reference (the library's `Reference`: no
   collector of any target clears one) and a `ThreadLocal`'s values. A Lisp `eq` table is made
