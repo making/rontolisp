@@ -238,6 +238,38 @@ final class WasmCharCompiler {
 	 */
 	private static void compileCheck(LispCons cons, WasmLispCompiler.Ctx ctx, OperandTypes.Kind kind,
 			java.util.function.IntConsumer test) {
+		LispVal opForm = LispMacroExpander.checkOperatorForm(cons);
+		if (opForm != null) {
+			// The runtime operator token a helper ({@code %schar-set-runtime}) checks
+			// under:
+			// the register takes its unboxed id, and the report reads the register.
+			WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
+			if (!WasmEmitHelper.checksConsFields(ctx)) {
+				return;
+			}
+			int slot = ctx.allocTemp();
+			ctx.writer.write(Instruction.SET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			WasmExprCompiler.compileExpr(opForm, ctx);
+			int tokenSlot = ctx.allocTemp();
+			ctx.writer.write(Instruction.SET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(tokenSlot);
+			test.accept(slot);
+			ctx.writer.write(Instruction.I32_EQZ);
+			ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(tokenSlot);
+			WasmEmitHelper.castI31GetS(ctx);
+			ctx.writer.write(Instruction.SET_GLOBAL);
+			ctx.writer.writeUnsignedLeb128(ctx.operandOpGlobalIndex);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			WasmOperandTypes.emitLanding(ctx.writer, kind);
+			ctx.writer.write(Instruction.END);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			return;
+		}
 		WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
 		if (!WasmEmitHelper.checksConsFields(ctx)) {
 			return;
@@ -258,9 +290,21 @@ final class WasmCharCompiler {
 	/**
 	 * Compiles {@code (%check-index x 'op)}: {@code x}, checked in EH mode to be an
 	 * integer under {@code op} ({@link WasmEmitHelper#emitIndexCheck}) -- unnamed when
-	 * {@code op} is nil.
+	 * {@code op} is nil. A runtime operator token (a symbol variable) goes to
+	 * {@code _idx_chk} as it is.
 	 */
 	static void compileCheckIndex(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		LispVal opForm = LispMacroExpander.checkOperatorForm(cons);
+		if (opForm != null) {
+			WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
+			if (!WasmEmitHelper.checksConsFields(ctx)) {
+				return;
+			}
+			WasmExprCompiler.compileExpr(opForm, ctx);
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_IDX_CHK);
+			return;
+		}
 		WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
 		WasmOperandTypes.withOperator(ctx, LispMacroExpander.checkOperator(cons),
 				() -> WasmEmitHelper.emitIndexCheck(ctx));
@@ -272,10 +316,36 @@ final class WasmCharCompiler {
 	 * {@code _str_char_ref} under {@code op} ({@code _str_char_ref} answers the code
 	 * point, dropped here, and signals {@code op}'s type-error naming
 	 * {@code (INTEGER 0 (capacity))} on an out-of-range subscript), and the subscript
-	 * answered unchanged for the store that follows.
+	 * answered unchanged for the store that follows. A runtime operator token (a symbol
+	 * variable) is unboxed into the register first.
 	 */
 	static void compileCheckStringSlot(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
+		LispVal opForm = LispMacroExpander.checkOperatorForm(cons);
+		if (opForm != null) {
+			boolean checks = WasmEmitHelper.checksConsFields(ctx);
+			if (checks) {
+				WasmExprCompiler.compileExpr(opForm, ctx);
+				WasmEmitHelper.castI31GetS(ctx);
+				ctx.writer.write(Instruction.SET_GLOBAL);
+				ctx.writer.writeUnsignedLeb128(ctx.operandOpGlobalIndex);
+			}
+			WasmExprCompiler.compileExpr(args.get(1), ctx);
+			WasmExprCompiler.compileExpr(args.get(2), ctx);
+			int indexSlot = ctx.allocTemp();
+			ctx.writer.write(Instruction.SET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(indexSlot);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(indexSlot);
+			// _str_char_ref clears the operator register itself (a landing-calibre
+			// helper).
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_STR_CHAR_REF);
+			ctx.writer.write(Instruction.DROP);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(indexSlot);
+			return;
+		}
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		WasmExprCompiler.compileExpr(args.get(2), ctx);
 		int indexSlot = ctx.allocTemp();
@@ -288,6 +358,35 @@ final class WasmCharCompiler {
 		ctx.writer.write(Instruction.DROP);
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(indexSlot);
+	}
+
+	/**
+	 * The rewrite of a {@code (%schar-set-runtime s i c 'op)} call that replaces the
+	 * literal operator argument with this backend's operator token (the table row id as a
+	 * fixnum, in EH mode), or null when the call is no literal-operator call.
+	 * @param cons the call
+	 * @param ctx the compilation context
+	 * @return the rewritten call, or null
+	 */
+	static @org.jspecify.annotations.Nullable LispCons scharSetRuntimeCall(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() != 5) {
+			return null;
+		}
+		LispVal op = LispMacroExpander.scharSetRuntimeOperatorArg(parts.get(4));
+		if (op == null) {
+			return null;
+		}
+		// A fixnum token in both modes (0 outside EH mode, where no register exists and
+		// the helper's checks are no-ops): the rewritten call is recognisable by it.
+		int id = ctx.operandOpGlobalIndex >= 0
+				? WasmOperandTypes.operatorId(ctx, op instanceof LispSymbol s ? s.name() : null) : 0;
+		LispVal token = new LispInteger(id);
+		LispVal tail = new LispCons(token, LispNil.INSTANCE);
+		for (int k = 3; k >= 0; k--) {
+			tail = new LispCons(parts.get(k), tail);
+		}
+		return (LispCons) tail;
 	}
 
 	/** {@code (char-code ch)}. */

@@ -96,4 +96,35 @@ final class WasmStringpCompiler {
 		w.write(Instruction.END);
 	}
 
+	/**
+	 * Pushes an i32: 1 when the value in {@code slot} is an immutable string -- a
+	 * quote-framed {@code TYPE_STRING} -- for a caller that already ruled out a charvec
+	 * ({@code _str_char_ref}'s arm after {@code _charvec_p}).
+	 * @param w the writer for the function body being emitted
+	 * @param slot the local holding the value to test
+	 */
+	static void emitImmutableStringpI32(WasmWriter w, int slot) {
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		w.write(Instruction.IF, Type.I32.code());
+		// A string struct is a string only when quote-framed (a symbol's name shares
+		// TYPE_STRING without the frame).
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+		WasmEmitHelper.emitStrBytesArray(w);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(0);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(34); // '"'
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.ELSE);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(0);
+		w.write(Instruction.END);
+	}
+
 }

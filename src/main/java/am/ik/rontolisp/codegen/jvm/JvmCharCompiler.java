@@ -7,6 +7,7 @@ import am.ik.jvm.MethodCode;
 import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
+import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
@@ -75,11 +76,17 @@ final class JvmCharCompiler {
 	 * {@code STRING} type-error ({@link #emitSiteTypeError}).
 	 */
 	static void compileCheckString(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		LispVal opForm = LispMacroExpander.checkOperatorForm(cons);
 		JvmExprCompiler.compileExpr(cons.toList().get(1), ctx, className);
 		ctx.body.dup();
 		JvmEmitHelper.emitSharedCall(ctx, className, "_pStringp", 1,
 				helper -> JvmStringpCompiler.emitStringpCheck(helper, 0));
-		emitSiteTypeError(cons, ctx, className, Opcode.IFNONNULL, OperandTypes.Kind.STRING);
+		if (opForm != null) {
+			emitSiteTypeErrorRuntime(opForm, ctx, className, Opcode.IFNONNULL, OperandTypes.Kind.STRING);
+		}
+		else {
+			emitSiteTypeError(cons, ctx, className, Opcode.IFNONNULL, OperandTypes.Kind.STRING);
+		}
 	}
 
 	/**
@@ -88,11 +95,17 @@ final class JvmCharCompiler {
 	 * {@code SYMBOL} type-error ({@link #emitSiteTypeError}).
 	 */
 	static void compileCheckSymbol(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		LispVal opForm = LispMacroExpander.checkOperatorForm(cons);
 		JvmExprCompiler.compileExpr(cons.toList().get(1), ctx, className);
 		ctx.body.dup();
 		JvmEmitHelper.emitSharedCall(ctx, className, "_pSymbolp", 1,
 				helper -> JvmSymbolpCompiler.emitSymbolpCheck(helper, 0));
-		emitSiteTypeError(cons, ctx, className, Opcode.IFNONNULL, OperandTypes.Kind.SYMBOL);
+		if (opForm != null) {
+			emitSiteTypeErrorRuntime(opForm, ctx, className, Opcode.IFNONNULL, OperandTypes.Kind.SYMBOL);
+		}
+		else {
+			emitSiteTypeError(cons, ctx, className, Opcode.IFNONNULL, OperandTypes.Kind.SYMBOL);
+		}
 	}
 
 	/**
@@ -100,10 +113,26 @@ final class JvmCharCompiler {
 	 * to right; the subscript checked against the string's capacity through
 	 * {@code _charRef} under {@code op}'s wrapper (an out-of-range one is {@code op}'s
 	 * {@code type-error} naming {@code (INTEGER 0 (capacity))}), and the subscript
-	 * answered unchanged for the store that follows.
+	 * answered unchanged for the store that follows. A runtime operator token (a symbol
+	 * variable) renames through {@code _charRef$rt} instead.
 	 */
 	static void compileCheckStringSlot(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
 		List<LispVal> args = cons.toList();
+		LispVal opForm = LispMacroExpander.checkOperatorForm(cons);
+		if (opForm != null) {
+			JvmExprCompiler.compileExpr(args.get(1), ctx, className);
+			JvmExprCompiler.compileExpr(args.get(2), ctx, className);
+			int indexSlot = ctx.allocTemp();
+			ctx.body.dup().astore(indexSlot);
+			JvmExprCompiler.compileExpr(opForm, ctx, className);
+			JvmOperandTypeRuntime.Wrappers wrappers = java.util.Objects.requireNonNull(ctx.operandTypeWrappers);
+			ctx.body.invokestatic(wrappers.wrapRuntime(JvmStringIndexRuntimeBuilder.CHARREF_METHOD,
+					JvmStringIndexRuntimeBuilder.CHARREF_DESC, JvmEmitHelper.selfMethod(ctx, className,
+							JvmStringIndexRuntimeBuilder.CHARREF_METHOD, JvmStringIndexRuntimeBuilder.CHARREF_DESC)));
+			ctx.body.pop();
+			ctx.body.aload(indexSlot);
+			return;
+		}
 		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
 		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
 		int indexSlot = ctx.allocTemp();
@@ -124,14 +153,48 @@ final class JvmCharCompiler {
 	}
 
 	/**
+	 * The rewrite of a {@code (%schar-set-runtime s i c 'op)} call that replaces the
+	 * literal operator argument with this backend's operator token (the reported name as
+	 * an unspelled literal, or nil), or null when the call is no literal-operator call.
+	 * @param cons the call
+	 * @return the rewritten call, or null
+	 */
+	static @Nullable LispCons scharSetRuntimeCall(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() != 5) {
+			return null;
+		}
+		LispVal op = LispMacroExpander.scharSetRuntimeOperatorArg(parts.get(4));
+		if (op == null) {
+			return null;
+		}
+		// An unnamed report's token is (quote nil) -- it compiles to null -- so the
+		// rewritten call is recognisable by its argument no longer reading as nil.
+		LispVal token = op instanceof LispSymbol symbol
+				? new LispCons(new LispSymbol(LispNames.UNSPELLED_QUOTE), new LispCons(symbol, LispNil.INSTANCE))
+				: new LispCons(new LispSymbol(LispNames.QUOTE), new LispCons(LispNil.INSTANCE, LispNil.INSTANCE));
+		LispVal tail = new LispCons(token, LispNil.INSTANCE);
+		for (int k = 3; k >= 0; k--) {
+			tail = new LispCons(parts.get(k), tail);
+		}
+		return (LispCons) tail;
+	}
+
+	/**
 	 * Compiles {@code (%check-character x 'op)}: {@code x}, left on the stack when it is
 	 * a character ({@code int[]}) and otherwise {@code op}'s {@code CHARACTER} type-error
 	 * ({@link #emitSiteTypeError}).
 	 */
 	static void compileCheckCharacter(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		LispVal opForm = LispMacroExpander.checkOperatorForm(cons);
 		JvmExprCompiler.compileExpr(cons.toList().get(1), ctx, className);
 		ctx.body.dup().instanceOf(JvmEmitHelper.charArrayClass(ctx));
-		emitSiteTypeError(cons, ctx, className, Opcode.IFNE, OperandTypes.Kind.CHARACTER);
+		if (opForm != null) {
+			emitSiteTypeErrorRuntime(opForm, ctx, className, Opcode.IFNE, OperandTypes.Kind.CHARACTER);
+		}
+		else {
+			emitSiteTypeError(cons, ctx, className, Opcode.IFNE, OperandTypes.Kind.CHARACTER);
+		}
 	}
 
 	/**
@@ -330,11 +393,57 @@ final class JvmCharCompiler {
 	}
 
 	/**
+	 * The runtime operator token variant of {@link #emitSiteTypeError}: the raw report is
+	 * renamed by {@code opForm}'s name (a string, or nil leaving it unnamed) through
+	 * {@code _opTypeErr}.
+	 * @param opForm the form computing the operator token
+	 * @param ctx the emission context
+	 * @param className the class being compiled
+	 * @param ifPass the branch on the test's result that skips the report
+	 * @param kind what the check was for
+	 */
+	private static void emitSiteTypeErrorRuntime(LispVal opForm, JvmLispCompiler.Ctx ctx, String className,
+			Opcode ifPass, OperandTypes.Kind kind) {
+		MethodCode.Label pass = ctx.body.newLabel();
+		ctx.body.branch(ifPass, pass);
+		JvmEmitHelper.compileUnspelledLiteral(kind.name(), ctx);
+		ctx.body.invokestatic(JvmEmitHelper.selfMethod(ctx, className, JvmOperandTypeRuntime.TE_RAW,
+				JvmOperandTypeRuntime.TE_RAW_DESC));
+		int errorSlot = ctx.allocTemp();
+		ctx.body.astore(errorSlot);
+		JvmExprCompiler.compileExpr(opForm, ctx, className);
+		int tokenSlot = ctx.allocTemp();
+		ctx.body.astore(tokenSlot);
+		ctx.body.aload(tokenSlot);
+		MethodCode.Label named = ctx.body.newLabel();
+		ctx.body.ifnonnull(named);
+		ctx.body.aload(errorSlot);
+		ctx.body.athrow();
+		ctx.body.labelBinding(named);
+		ctx.body.aload(errorSlot);
+		ctx.body.aload(tokenSlot).checkcast(ctx.stringClass);
+		JvmEmitHelper.compileUnspelledLiteral(OperandTypes.FUNNEL_TYPE, ctx);
+		ctx.body.invokestatic(JvmEmitHelper.selfMethod(ctx, className, JvmOperandTypeRuntime.OP_TYPE_ERR,
+				JvmOperandTypeRuntime.OP_TYPE_ERR_DESC));
+		ctx.body.athrow();
+		ctx.body.labelBinding(pass);
+	}
+
+	/**
 	 * Compiles {@code (%check-index x 'op)}: {@code x} through {@code _ckIdx} under
-	 * {@code op}'s wrapper -- unnamed when {@code op} is nil.
+	 * {@code op}'s wrapper -- unnamed when {@code op} is nil. A runtime operator token (a
+	 * symbol variable) renames through {@code _ckIdx$rt} instead.
 	 */
 	static void compileCheckIndex(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		LispVal opForm = LispMacroExpander.checkOperatorForm(cons);
 		JvmExprCompiler.compileExpr(cons.toList().get(1), ctx, className);
+		if (opForm != null) {
+			JvmExprCompiler.compileExpr(opForm, ctx, className);
+			JvmOperandTypeRuntime.Wrappers wrappers = java.util.Objects.requireNonNull(ctx.operandTypeWrappers);
+			ctx.body.invokestatic(wrappers.wrapRuntime(JvmOperandTypeRuntime.CK_IDX, JvmOperandTypeRuntime.CK_IDX_DESC,
+					java.util.Objects.requireNonNull(ctx.numOps.get(JvmOperandTypeRuntime.CK_IDX))));
+			return;
+		}
 		@Nullable String outer = ctx.operator;
 		ctx.operator = LispMacroExpander.checkOperator(cons);
 		try {

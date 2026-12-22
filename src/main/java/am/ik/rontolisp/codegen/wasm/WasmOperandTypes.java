@@ -419,12 +419,14 @@ final class WasmOperandTypes {
 	/**
 	 * Whether a helper clears the register itself, so nothing after the call needs to:
 	 * one of the landings, which never return, or a bound check ({@code _idx_in} and the
-	 * {@code _idx_bound} that calls it), which clears it on success.
+	 * helpers that reach it: {@code _idx_bound} and {@code _str_char_ref}), which clears
+	 * it on success.
 	 */
 	private static boolean isLanding(int func) {
 		return func == WasmLispCompiler.FUNC_TYPE_ERR_INT || func == WasmLispCompiler.FUNC_TYPE_ERR_NUM
 				|| func == WasmLispCompiler.FUNC_TYPE_ERR_REAL || func == WasmLispCompiler.FUNC_TYPE_ERR_LIST
-				|| func == WasmLispCompiler.FUNC_IDX_IN || func == WasmLispCompiler.FUNC_IDX_BOUND;
+				|| func == WasmLispCompiler.FUNC_IDX_IN || func == WasmLispCompiler.FUNC_IDX_BOUND
+				|| func == WasmLispCompiler.FUNC_STR_CHAR_REF;
 	}
 
 	/**

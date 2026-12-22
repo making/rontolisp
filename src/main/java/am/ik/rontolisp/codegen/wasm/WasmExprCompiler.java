@@ -1903,6 +1903,13 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandFill(cons, ctx.functions.containsKey(LispNames.FILL_RUNTIME),
 						routesToArrayArm(cons, LispNames.FILL_ARRAY_RUNTIME, ctx)), ctx, tail);
 			case LispNames.SCHAR_SET -> compileExpansion(LispMacroExpander.expandScharSetFunctional(cons), ctx, tail);
+			case LispNames.SCHAR_SET_RUNTIME -> {
+				LispCons rewritten = WasmCharCompiler.scharSetRuntimeCall(cons, ctx);
+				if (rewritten == null) {
+					return false;
+				}
+				compileDispatched(rewritten, ctx, tail);
+			}
 			case LispNames.LOWER_CASE_P -> WasmCharCompiler.compileLowerCaseP(cons, ctx);
 			case LispNames.UPPER_CASE_P -> WasmCharCompiler.compileUpperCaseP(cons, ctx);
 			case LispNames.CONSTANTP ->
