@@ -3218,6 +3218,28 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   examples +5-14 KB), and filled in `<clinit>` beside each layout constant (it pushed the
   layouts' `<clinit>` into segment methods of their own and their strings into parts: YAVI
   `Booking` +47 KB).
+- **At the size levels a search of 128 runs or more is a table in the data** (2026-12-22,
+  `WasmInstanceCompiler.emitRunTable`, `RUN_TABLE_MIN`; wasm-GC alone, the form and the other
+  backends as they were): the runs in address order, five bytes each -- its start in three,
+  its clause in two, `0xFFFF` for none -- halved by a loop, the last run starting at or below
+  the layout's address the answer. A run was a split and its leaf, some sixteen bytes of
+  code, which an engine compiling a function at its first call compiles whole
+  ([startup-image.md](startup-image.md), "The first request"). The table's address is the
+  loop's one `i32.const`, what keeps its bytes through the data's shake; every other constant
+  is an `i64`, no address. The tree stays below 128 runs, in a test position (an interface's
+  test, a class's predicate: a few compares the processor predicts), at the default level, in
+  a resume body (no `i64` local) and where an address passes 2^24 or a clause 65,534.
+  Spring Boot's Worker (raw / gzip -9): 4,488,665 / 2,169,779 -> 4,417,104 / 2,147,333, six
+  functions' searches: `%string` 46,823 -> 19,394 B, `%equals` 40,822 -> 18,105, `%hash`
+  36,326 -> 14,020, `Retention.value()` and `Target.value()` 5,227 -> 1,256 and 5,094 ->
+  1,236, `Iterable.iterator()` 2,467 -> 989 (at `closed` the six loops call two functions of
+  the shared runs: the compare of a run's start with the address, 23 B, and the read of its
+  clause); rest-controller's 1,919,316 / 941,307 -> 1,899,130 / 934,499; hello-mvcfn
+  -Pspring's 790,692 / 429,162 -> 784,071 / 427,727; hello-servlet's the same bytes. Six requests a round, once the engine
+  has optimized them: 6.9-7.0 ms where 6.7-6.9 (the least of 300 rounds, three series in
+  turn, the LZ4-packed modules of the day before). Pinned by
+  `WasmLispCompilerIntegrationTest#compileAndRunInstancePrimitives` (201 runs as one search
+  against 101 and 100 as two, at the default and the size level).
 - **Pinned by** `JavaLoweringTest#aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`
   (a searched predicate, a dispatch of 600 arms, an interface's test of 5 classes) and
   java-spec, whose cases are one program of hundreds of classes, on the four backends.

@@ -21243,6 +21243,46 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (%obj-p p) (%obj-p (cons 1 2)) (%obj-p nil) (%obj-p 5)))
 				(print (eq (%obj-tag p) (%obj-tag (%obj-new '|%struct-POINT| 1 2))))
 				""")).isEqualTo("10\n99\n99\nT\nT\nNIL\n|%struct-POINT|\n(T NIL NIL NIL)\nT");
+		// %obj-which over 200 structures, a clause each but the last: one search of 201
+		// runs of records, and the same clauses as two searches of 101 and 100. At the
+		// size level the long one is a loop over a table in the data
+		// (WasmInstanceCompiler.emitRunTable: five bytes a run where a split and its
+		// leaf are some sixteen of code) and the two short ones stay trees, so the module
+		// of one search is the smaller by more than a kilobyte; at the default level
+		// both are trees. Each answers a structure's clause, and nil for the structure
+		// of no clause and for what is no structure.
+		StringBuilder structures = new StringBuilder();
+		StringBuilder[] clauses = { new StringBuilder(), new StringBuilder(), new StringBuilder() };
+		for (int i = 0; i < 200; i++) {
+			structures.append("(defstruct sw").append(i).append(")\n");
+			if (i < 199) {
+				String clause = " '(|%struct-SW" + i + "|)";
+				clauses[0].append(clause);
+				clauses[i < 100 ? 1 : 2].append(clause);
+			}
+		}
+		String asked = "(print (list (sw-which (make-sw0)) (sw-which (make-sw1)) (sw-which (make-sw77))"
+				+ " (sw-which (make-sw100)) (sw-which (make-sw198)) (sw-which (make-sw199)) (sw-which 5)"
+				+ " (sw-which nil) (sw-which \"s\")))\n";
+		String one = structures + "(defun sw-which (o) (%obj-which o" + clauses[0] + "))\n" + asked;
+		String two = structures + "(defun sw-which (o) (or (%obj-which o" + clauses[1] + ") (let ((w (%obj-which o"
+				+ clauses[2] + "))) (if w (+ w 100) nil))))\n" + asked;
+		String answered = "(0 1 77 100 198 NIL NIL NIL NIL)";
+		int[] sizes = new int[4];
+		int at = 0;
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			for (String program : List.of(one, two)) {
+				byte[] module = WasmLispCompiler.builder()
+					.optimize(level)
+					.build()
+					.compile(LispReader.readAllFromString(program));
+				assertThat(runModule(module, "which-" + at + ".wasm")).as("%s, search %d", level, at % 2 + 1)
+					.isEqualTo(answered);
+				sizes[at++] = module.length;
+			}
+		}
+		assertThat(sizes[3] - sizes[2]).as("two trees against one table").isGreaterThan(1000);
+		assertThat(Math.abs(sizes[1] - sizes[0])).as("two trees against one tree").isLessThan(400);
 	}
 
 	// equalp lives in the spliced prelude, which this harness does not run: the
