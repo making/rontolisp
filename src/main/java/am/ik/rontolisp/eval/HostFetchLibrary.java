@@ -563,11 +563,6 @@ public final class HostFetchLibrary {
 	// the ONE reused receive buffer and the chunk-boundary UTF-8 decode stay in one
 	// place -- a body cut into chunks by a host that knows nothing about code points is
 	// the normal case in this direction too.
-	//
-	// The pull parameter is TOKEN and not `open': a variable of that name is rewritten
-	// into a call to cl:open by the --no-wasi filesystem stub pass, which cannot tell a
-	// binding from a call (compiler/NoWasiFilesystemStubs; http-server.lisp carries the
-	// same note).
 	private static void appendBodyImport(StringBuilder src) {
 		src.append("(rontolisp:wasm-import 'rontolisp::%host-fetch-read-body :from \"")
 			.append(IMPORT_MODULE)

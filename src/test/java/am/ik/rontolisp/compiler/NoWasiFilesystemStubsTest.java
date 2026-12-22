@@ -35,11 +35,22 @@ class NoWasiFilesystemStubsTest {
 				(defun f () (setq open t) open)
 				(defun g (open close) (list open close))
 				(defun h () (let ((open 1)) open))
+				(defun f1 (open) (list open))
+				(let ((open nil)) (list open))
+				(let ((open nil)) (open "x"))
+				(defun f2 (open) (open open))
 				""";
-		assertThat(rewrite(source)).doesNotContain("has no filesystem")
-			.contains("(SETQ OPEN T)")
+		String out = rewrite(source);
+		assertThat(out).contains("(SETQ OPEN T)")
 			.contains("(OPEN CLOSE)")
-			.contains("((OPEN 1))");
+			.contains("((OPEN 1))")
+			.contains("(DEFUN F1 (OPEN) (LIST OPEN))")
+			.contains("(LET ((OPEN NIL)) (LIST OPEN))");
+		// The binding stays; only the genuine call in its body becomes a stub.
+		assertThat(out).contains("(LET ((OPEN NIL)) (PROGN \"x\" (ERROR")
+			.contains("(DEFUN F2 (OPEN) (PROGN OPEN (ERROR");
+		// The two real calls are the only stubs.
+		assertThat(out.split("has no filesystem", -1)).hasSize(3);
 	}
 
 	@Test

@@ -232,8 +232,8 @@ forms are the ones the backends already fuse ([jvm-int-fusion.md](jvm-int-fusion
   a build file appends to mostly hold three elements or fewer. A literal with elements is
   made at their number.
 
-Also: `isalpha`/`isdigit`/`isalnum`/`isspace` test ASCII codes themselves (`alpha-char-p` is
-ASCII-only on wasm), `islower`/`isupper`/`istitle`/`title` tell case by which of
+Also: `isalpha`/`isdigit`/`isalnum`/`isspace` test ASCII codes themselves (Starlark's rule),
+`islower`/`isupper`/`istitle`/`title` tell case by which of
 `char-upcase`/`char-downcase` changes a letter (both: titlecase), the same on four backends
 for the corpus's `ǅ`/`ǉ` lines; a dict walks in insertion order because the host table does
 (`.kb/hash-tables.md`, "Representation"); a key's normal form (`%starlark-key`) makes `1` and

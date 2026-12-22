@@ -145,7 +145,13 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `RONTOLISP::%JAVA-*`
   tables last, pairs objects by identity (aliasing counts), compares cons lists, arrays,
   instance slots, hash table entries, closure body and captured bindings, packed/double
-  arrays; a class the image declines is skipped. Not re-stamped (declined): an array element,
+  arrays; a class the image declines is skipped. **Invariant: a closure whose scope is the
+  global environment is not walked** (a `defun`'s lambda, the last continuation of a
+  compiled regex, `%REGEX-FINAL-ACCEPT`): the globals are the walk's own roots, each at
+  its place. Walking them named a difference under another global's path
+  (`Regex.P -> Pattern.program -> [0] -> NEXT (x2) -> Regex.started`) and turned a
+  re-stamp into a difference (declined). Pinned in `StartupImageTest`'s clock test (`Regex`,
+  `Shadow`). Not re-stamped (declined): an array element,
   a hash table's key or value, a captured binding, a double, an `Instant` a constant away
   from the reading, a formatted date, the replayed output (log lines keep the build's time).
   What integer operations made of a reading, and a calendar of one: the next entry.
@@ -162,6 +168,34 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `hello-mvcfn` lite and `hello-servlet` read none. Second start-up run: ~the first's cost
   (Boot first run 20.8 s; second 16.6-18.1 s, 25.6-31.7 s on a loaded machine). Boot's whole
   list: "Spring Boot's clock values" below.
+- **The second run runs beside the first** (`SecondRun`, 2026-12-22): on a thread of its own
+  from where the first run first reads its clock (`Run.firstReading`: where a second run is
+  known to be wanted), joined where the first has ended. **Invariant: the outcome and the
+  program are those of one run after the other.** What makes it so:
+  - The thread's stack is the compile thread's (`Options.startupStackBytes`, from
+    `WasmSourceCompiler.stackBytes` and the CLI's `--stack`): on a smaller one a deep
+    start-up ends in `StackOverflowError`, a second run "stopped". 0 (the tests' and the
+    playground's: no thread there) is the second run after the first on the calling thread,
+    and so is a thread that cannot be made.
+  - It runs under forks of the compile thread's source positions (`SourceProvenance.fork`: a
+    copy of the table, 254 ms on Boot), warning count and name counters, and the calling
+    thread counts the names it numbered where it joins (`NameCounter.Fork.countHere`): what
+    is expanded after the runs is numbered as after two runs in a row.
+  - The hook is taken off where the first run ends: a question the fold asks of the run
+    later may read the clock, and starts nothing.
+  - A first run declined after it read its clock leaves the second to end by itself: a
+    daemon, told to stop at its next top-level form or clock read (`Run.abandoned`), its
+    budget otherwise.
+  - **Trap**: the two evaluators run the same form objects, each writing its call-site
+    notes on the same symbols (`LispSymbol.evaluatorNote`, valid for its evaluator alone:
+    [interpreter-expansion-memo.md](interpreter-expansion-memo.md)): right, and slower
+    for both than a run alone.
+  Measured (2026-12-22, `spring-boot-webmvc`'s component by the CLI, the jar without it
+  started beside, load 30 to 44): the two runs 34.2 + 34.4 s one after the other, 30.3 s
+  with the second (26.4 s) beside the first; the compile 342 -> 313 s wall, 1,123 -> 1,117
+  CPU s, 5.3 -> 5.1 GB RSS, the module the same bytes (the Worker's too).
+  Pinned by `StartupImageTest` (the clock's test: `beside` prints the program of `stamped`;
+  `Entropy`'s first run is declined with its second in flight).
 - **A value made of a reading by integer operations is computed again, and a calendar of a
   reading made again (2026-12-22, `ClockDerivation`, `StartupImage.Remake`)**. Each run's clock
   answers a NEW `LispInteger` per read, known as the reading; the run wraps the built-ins of
@@ -270,10 +304,10 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
 - **Strings**: one the program's literal is (`LispString.sourceLiteral`, a symbol's name too) is
   that literal (`eq` to every literal of the text, as in the module without the image). One the
   start-up made is a run-time string, of kinds 11-13: a copy of the string of its text that
-  comes before it (`copy-seq`), two such strings joined (`%string-concat`), or characters of
-  **the one text the image holds of its own** (`subseq`; a literal, ASCII only -- a wasm string
-  of one byte a character is indexed without a walk; a text with another character is a literal
-  of its own). `cutStrings` picks, per text, the cut that leaves the most to strings the heap
+  comes before it (`%substring` of the whole), two such strings joined (`%string-concat`), or
+  characters of **the one text the image holds of its own** (`%substring`; a literal, ASCII
+  only -- a wasm string of one byte a character is indexed without a walk; a text with another
+  character is a literal of its own). `cutStrings` picks, per text, the cut that leaves the most to strings the heap
   holds anyway or to a head several texts begin with (`cutOf`: heads and tails up to 96
   characters, a cut costing 6); the own text is the remaining parts, longest first, a part
   another holds found by `indexOf`. **Why**: before, a text no literal spelt was a new literal,
@@ -281,8 +315,14 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   (`%java-classes-by-tag`'s `%struct-` keys, `%java-class-names`) were in the module again whole
   -- 5,511 texts, 286,811 characters on Spring's hello world, which made `rest-controller` LARGER
   with the image (+86 KB). Now 4 new texts, the own text 35,296 characters for 8,345 strings.
-  **Trap**: a joined string is immutable on wasm, a copy or a part a character vector; a Java
-  `char[]` is a packed vector, so the heap's strings are Java `String`s or the runtime's.
+  **Every string the decoder makes is immutable** (2026-12-22): a Java `char[]` is a packed
+  vector, so the heap's strings are Java `String`s or the runtime's, which nothing writes, and
+  java.lisp hands its program immutable strings only. **Trap**: a copy and a part were
+  `copy-seq` and `subseq` until then, which answer a mutable character vector on wasm
+  ([string-write-runtime.md](string-write-runtime.md)): every `String` the start-up computed --
+  Boot's 26,390, of 94,335 characters -- was one, some 100 B a character where a string is 8,
+  walked by each comparison, hash and concatenation, and a join of two converted both
+  (`_charvec_to_str`). Numbers: "The decoder's own bodies".
 - **A literal string no kept form spells is a piece** (2026-12-16, kind 14, `PIECE`): built
   from its own literal it cost some ten bytes of `_str_build(off, len)` in a top-level chunk
   and the literal's quotes in the string table; now, one byte a character and its text spelt
@@ -783,6 +823,129 @@ differ), so the program compiled differs. Its Worker over seven builds: 2,673,35
 once, the new twice, one sha-256), 2,673,374 / 1,308,792 (the new once; the variant "a second
 build" above gave before). Compare it by the variant, not by one build.
 
+## The decoder's own bodies (`codegen/wasm/WasmStartupDecoder`, 2026-12-22)
+
+**Invariant: `startup-image.lisp` is the decoder's definition, and what the interpreter runs
+(`StartupImageTest` makes the heap again there). The wasm backend compiles seven of its
+functions -- `%startup-next`, `-value`, `-make-all`, `-fill-all`, `-fill-tables`, `-new`,
+`-data` -- from bodies of its own, which do what the Lisp does on the Lisp's globals and call
+the rest of the decoder as the Lisp does. A change of the bytes, of a kind, or of what one of
+the seven calls is a change of both.**
+
+- **Why**: `closed` is the size level, where each addition, comparison and element read of
+  the Lisp is a call of a generic helper -- per byte of the image `_idx_ref`, `_int_new` and
+  the generic `+` and `<`, and a `svref` of the objects walks the array's header. Boot's
+  90,521 objects in 790,868 bytes took 201 ms of `_initialize` on node 24 with every function
+  compiled ahead, 190 of them in `%startup-image` (`_idx_ref` 25.7 ms of self time,
+  `_rat_cmp_bits` 12.1, `_rat_add` 11.1, `_arr_get` 9.9). A decoder runs once: the engine's
+  optimizing tier arrives after it.
+- **What a body is**: a number an `i32` or an `i64` in a local; the bytes read where they
+  lie in the data ("The bytes in place"); `objects`, `kinds` and the hot indices by their
+  cells' storage field (`CELL_STORAGE_FIELD`, which `_vec_sync` set where `make-array` made
+  them -- the atoms, a quoted vector, through `_arr_get`); a cons by `struct.set`, an
+  instance's cells and a simple vector's elements by `array.set`, a packed vector's by its
+  width, a table's entries by `_ht_put` over its header. Whatever else -- every kind but a
+  cons made (`%startup-make`), the vectors filled apart (`%startup-fill`), the streams
+  (`%startup-constant`) -- by calling the Lisp's function.
+- **`%startup-new` is a table**: the K-th word of a blob in the data is the tag's layout
+  address with its cells' count above bit 24, what `(%obj-new 'tag)` bakes into its place
+  (`appendShakeableBlob`: the body's `i32.const` is its reader). 4 B a tag, where the Lisp's
+  halves were some 30 B of code a tag in functions of 32 (Boot's 55 functions, 56 KB). The
+  single-call inliner moves the body into `%startup-make`.
+- **The bytes in place**: the Lisp's `%startup-data` answers the octets as a vector, which a
+  module makes by copying each out of its data (Boot: 790,868 turns of a loop, 6.6 of the
+  64 ms `_initialize` ran compiled ahead, and as many bytes of heap). Here the octets are
+  placed once (`StringTable.appendShakeableBlobOnce`, by the literal), the number reader
+  and the value reader load from that address, and `%startup-data` is nil -- where that
+  function is the one literal (as the front end hands it on, `(progn (setq %mv-spill nil)
+  literal)`) and the number reader is the body here (`bytesAddress`, asked alike by the
+  three), else the vector. **Trap: an address boxed at once is no citation.** The data's
+  shake keeps a range a live `i32.const` lands in, but not a constant followed by `ref.i31`
+  (a fixnum): with the address handed over as a fixnum in `%startup-bytes`, the bytes were
+  cut to zeros and the heap decoded from them -- `hello-servlet`'s Worker answered 500, `Not
+  a function: "main"`, while a module where another constant fell into the range answered
+  right (the `start-up-image` program did). So each reader's body holds the constant and
+  adds the cursor to it. **And a constant no longer there unpins what it pinned by
+  chance**: the Lisp's copy loop held the bytes' count, which in `hello-mvcfn -Pspring`'s
+  Worker lay inside a dead text of 21,300 B (the count 108,224 an address of it); without
+  the loop the shake cuts that text.
+- **The hook**: `WasmLispCompiler`'s pass over the defuns asks
+  `WasmStartupDecoder.body(name, params, body, bodies, ctx)`; null compiles the Lisp.
+  Declined: `--reentrant`, `--dynamic`, a global or a function of the decoder missing or of
+  another arity, a `%startup-new` of another shape than `(if (< k n) a b)` over
+  `(%obj-new 'tag)` and the calls of its runs, a layout address past 2^24 or a class of 256
+  cells or more.
+- **A body reads off the Lisp what the image's writer left of it** (`mentions`), since the
+  writer drops the clauses and functions of what an image has none of: `%startup-far` named
+  in `%startup-value` is the far codes; `%startup-fill` named in `%startup-fill-all` a
+  vector filled apart; `%startup-value` in `%startup-fill-tables` a table (without one the
+  pass is nil).
+- **Trap**: the pass's last arm calls `%startup-fill` for every kind it does not fill
+  itself, strings and builders included, so that function keeps its `case` and answers nil
+  for them. Without the `case` a builder (kind 8) was filled as a vector: `(SETF AREF): The
+  value 0 is not of type CHARACTER` in `_initialize`.
+- **Measured** (2026-12-22, node 24.22.3 and wasmtime 51, a machine at load 25-45, so
+  thread CPU, in alternating runs, medians of 9; `SOURCE_DATE_EPOCH` 1767225600). Raw /
+  gzip -9, `dccbd11b6` -> the bodies, the strings and the bytes in place:
+
+  | module | before | after |
+  | --- | --- | --- |
+  | `spring-boot-webmvc` Worker | 5,015,992 / 2,458,911 | 4,972,035 / 2,449,602 |
+  | `spring-boot-webmvc` component | 5,153,071 / 2,496,455 | 5,108,265 / 2,486,844 |
+  | `rest-controller` Worker | 2,137,532 / 1,059,007 | 2,123,059 / 1,056,058 |
+  | `rest-controller` component | 2,206,137 / 1,080,048 | 2,190,880 / 1,077,416 |
+  | `hello-mvcfn -Pspring` Worker | 926,035 / 503,181 | 904,921 / 492,111 |
+  | `hello-mvcfn -Pspring` component | 940,403 / 504,950 | 932,401 / 503,853 |
+  | `hello-servlet` one-source Worker | 220,172 / 94,753 | 218,817 / 94,407 |
+  | `hello-mvcfn` lite one-source Worker | 258,188 / 113,391 | 256,292 / 112,756 |
+  | `hello-session` Worker | 258,230 / 111,047 | 256,715 / 110,676 |
+  | `uploads` Worker | 314,637 / 136,712 | 312,651 / 136,170 |
+  | `hello-blobstore` Worker | 203,751 / 85,700 | 202,871 / 85,531 |
+
+  A module with no image is the same bytes (`hello-config`'s and `hello-java`'s Workers,
+  `hello-servlet`'s component at the default level and at `closed`, `http/Server.java`'s
+  component, `Hello.java` at the default level, `size` and `closed`, `no-wasi/Calc.java`,
+  the Lisp `hello` Worker). By step on Boot's Worker (before the merge, from 5,011,998 /
+  2,458,065): the bodies of the number, the value and the two passes 5,011,117 / 2,458,157;
+  the strings immutable 5,011,127 / 2,458,154; the packed vectors 5,010,862 / 2,458,174;
+  the tables' pass and the makers' table 4,968,236 / 2,448,177 (55 functions of 32 tags
+  for 7 KB of words); the bytes in place some 90 B (`hello-servlet` 218,904 -> 218,817).
+  `hello-mvcfn -Pspring`'s Worker is 13,307 B of its 21,114 smaller by the text the copy
+  loop's constant pinned.
+  On `c3024a058` (Spring's `RestClient` on the JDK's client), the documents' figures: Boot's
+  Worker 4,965,841 / 2,446,996 and component 5,106,571 / 2,484,388 (with the start-up left
+  to the module 5,343,198 / 2,465,112 and 5,506,947 / 2,509,039), `rest-controller`
+  2,121,563 / 1,055,348 and 2,189,554 / 1,077,236, `hello-mvcfn -Pspring` 904,843 / 492,211
+  and 932,351 / 503,833, `hello-servlet`'s Worker the same bytes.
+
+  The Worker's first `GET /` in a fresh node process, thread CPU ms: the instance,
+  `_initialize`, the request, and all of it (wall; the process's CPU, the engine's compile
+  threads included):
+
+  | Worker | before | after |
+  | --- | --- | --- |
+  | `spring-boot-webmvc` | 25, 262, 135: 423 (444; 1,085) | 25, 78, 134: 233 (243; 623) |
+  | `rest-controller` | 15, 72, 116: 204 (208; 554) | 15, 24, 112: 148 (155; 419) |
+  | `hello-mvcfn -Pspring` | 8, 50, 55: 112 (119; 258) | 7, 15, 53: 76 (79; 149) |
+
+  `_initialize` by step (Boot, before the merge, load 55-85): 267 -> 195 with the four
+  bodies -> 90 with the strings immutable -> 72 with the tables' pass, the packed vectors
+  and the makers' table. With every function compiled ahead (`--no-wasm-lazy-compilation`,
+  load 26-35): `_initialize` 307 -> 83, and the request 103 -> 64, its strings no character
+  vectors.
+  The component's first request under `wasmtime serve` (cache warm, the server's CPU ms):
+  Boot 321 -> 104, `rest-controller` 96 -> 50, `hello-mvcfn -Pspring` 60 -> 27. What node
+  compiles for Boot's instance and `_initialize`: 253 functions, 214,380 B of body,
+  2,265,372 B of machine code -> 186, 163,557, 1,942,864. `wrangler dev` 4.176.2 (workerd,
+  four runs in turn, load 36): Boot's first `GET /` 326-349 -> 205-241 ms, the next
+  requests the same (22-27, 24-39). The README's twelve requests answer as before on the
+  Worker and the component, and as `java -jar` does.
+- **Pinned**: `FetchSpecE2eTest#javaHttpServer`'s `start-up-image` (`Kinds.java`: an object
+  of every kind, hot objects and the strings' cursor, written and put back by its handler;
+  the closed legs' image against the JDK's answer and the legs that run the start-up), the
+  examples' closed legs there (`hello-servlet`'s is the one the cut bytes failed),
+  `StartupImageTest` (the Lisp, on the interpreter).
+
 ## The first request
 
 V8 (node 24) compiles a wasm function again, optimized, on another thread once it has charged
@@ -856,6 +1019,38 @@ costs moves to the first request that shares its functions once the image holds 
 same Worker's first request 326-330 ms, the next with a `@PathVariable` 62-74, then 9;
 `rest-controller` 211-217, 19, 8. The scripts:
 `.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/boot-probe/`.
+
+**What a first fetch is made of after the decoder's own bodies** (2026-12-22, Boot's
+Worker of 4,972,035 B, node 24.22.3, load 25-110; thread CPU 233 ms: the instance 25,
+`_initialize` 78, the request 134 -- by a 100 us profile with every function compiled ahead,
+`--trace-wasm-compilation-times` and `--trace-gc`), largest first; none is the decoder's:
+
+- **The request, 134**: Liftoff for 3,252 functions, 485,606 B of body into 3,718,624 B of
+  machine code (the request is 64 ms compiled ahead) -- `%string` 46,827 B,
+  `%equals` 40,844, `%hash` 36,325 and `_dispatch_0` 33,979 are a third of the bytes, each a
+  search over every class's layout address compiled whole at its first call; Spring's own
+  first dispatch 37 ms compiled ahead (`AnnotationsScanner.scan` 24); **the intern table's
+  fill 10-11 ms**: the first run-time `intern` or `symbol-name` (`%http-method-keyword` of
+  the request's method; `getClass()` through `%java-class-of-tag`) hashes the 21,991
+  compile-time rows into 65,536 slots (`_intern`, "EMPTY until the first call"; counted in
+  the module before the merge of `dccbd11b6`), a fifth of the request's own run; the
+  collector's incremental marking, 25 ms in 311 steps before the first mark-compact (the
+  heap 33 MB).
+- **`_initialize`, 78**: three scavenges copying what the image made, 21.8 ms (6.5, 5.4,
+  10.0; 10.6 -> 23.5 MB, all of it live); Liftoff for 186 functions and 1,942,864 B of
+  machine code, of it 815 KB the three chunks of `(setq g (%startup-value))` (44 KB of
+  body: a `global.set` of a reference is some 90 B of machine code a site), 225 KB the chunk
+  calling `%startup-image` and 149 KB five dispatch pages the closures' makers are called
+  through; the decoder's run some 30 ms compiled ahead, `_subseq` and `%string-concat` of
+  the 34,435 strings a third of it, `_ht_put` a fifth.
+- **The instance, 25**: the data's unpack 17 ms -- 1,363,798 B to 3,215,756 B in 219,382
+  sequences, each match (11.6 B on average) a `memory.copy` call -- and the 6,200 literal
+  strings' `call; global.set` (`_func_326`: 30,839 B of body, 550,044 B of machine code).
+
+Levers not taken, with what each costs: an unpack copying short matches inline is bytes in
+every packed module's decoder; the intern rows sorted by hash and searched, with no table
+to fill and no 512 KB reserved, moves every module's bytes; the four searches cut into
+pages (as `_dispatch_page_N`) is some 12 B a page and function.
 
 ## The fold (`eval/StartupFold`)
 

@@ -310,6 +310,10 @@ final class CompileFrontend {
 	 * here, as {@code SOURCE_DATE_EPOCH} writes it (seconds since the epoch):
 	 * {@code null} for that variable of the environment, and the machine's clock where it
 	 * is not set
+	 * @param startupStackBytes the stack of the thread the front end runs on, which a
+	 * second run of such a start-up takes on a thread of its own beside the first
+	 * ({@link StartupImage#apply(List, Features, StartupImage.Level, String, long)}); 0
+	 * for the second run after the first, on the front end's thread
 	 * @param loader where the pipeline reads the files a program names (a WIT world): the
 	 * filesystem, or the browser playground's uploaded files
 	 */
@@ -317,7 +321,8 @@ final class CompileFrontend {
 			boolean noWasi, boolean noGc, boolean hostFetch, boolean hostSockets, boolean hostTimer,
 			boolean wasiLogging, HostBoundary hostBoundary, boolean reentrant, boolean noPrune,
 			@Nullable String nativePlatform, boolean pageHosted, boolean oneThread,
-			StartupImage.@Nullable Level startupImage, @Nullable String sourceDateEpoch, SourceLoader loader) {
+			StartupImage.@Nullable Level startupImage, @Nullable String sourceDateEpoch, long startupStackBytes,
+			SourceLoader loader) {
 
 		/**
 		 * Whether the module is a native executable's -- the WASI command module a runner
@@ -392,6 +397,8 @@ final class CompileFrontend {
 			private StartupImage.@Nullable Level startupImage;
 
 			private @Nullable String sourceDateEpoch;
+
+			private long startupStackBytes;
 
 			private @Nullable SourceLoader loader;
 
@@ -529,6 +536,18 @@ final class CompileFrontend {
 			}
 
 			/**
+			 * Sets the stack a second run of a Java program's start-up takes on a thread
+			 * of its own, beside the first.
+			 * @param startupStackBytes the stack of the thread the front end runs on; 0,
+			 * as when never set, for the second run on that thread after the first
+			 * @return this builder
+			 */
+			Builder startupStackBytes(long startupStackBytes) {
+				this.startupStackBytes = startupStackBytes;
+				return this;
+			}
+
+			/**
 			 * Sets where the pipeline reads the files a program names.
 			 * @param loader the loader; the filesystem when never set
 			 * @return this builder
@@ -543,7 +562,8 @@ final class CompileFrontend {
 						this.noGc, this.hostFetch, this.hostSockets, this.hostTimer, this.wasiLogging,
 						this.hostBoundary != null ? this.hostBoundary : HostBoundary.ENVELOPE, this.reentrant,
 						this.noPrune, this.nativePlatform, this.pageHosted, this.oneThread, this.startupImage,
-						this.sourceDateEpoch, this.loader != null ? this.loader : SourceLoader.fileSystem());
+						this.sourceDateEpoch, this.startupStackBytes,
+						this.loader != null ? this.loader : SourceLoader.fileSystem());
 			}
 
 		}
@@ -1221,7 +1241,7 @@ final class CompileFrontend {
 		if (startupLevel != StartupImage.Level.OFF && (noWasi || component) && features.contains(Features.ONE_THREAD)
 				&& JavaLibrary.runs(program)) {
 			StartupImage.Outcome outcome = StartupImage.apply(program, features, startupLevel,
-					options.sourceDateEpoch());
+					options.sourceDateEpoch(), options.startupStackBytes());
 			if (outcome.declined() == null && StartupImage.sized(startupLevel)) {
 				startupLeft = program;
 			}

@@ -372,16 +372,11 @@ final class WasmCharCompiler {
 		makeChar(ctx);
 	}
 
-	/** {@code (alpha-char-p ch)} (ASCII letters). */
+	/** {@code (alpha-char-p ch)}: full-Unicode letter test via {@code _char_alpha_p}. */
 	static void compileAlphaCharP(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		int t = ctx.allocTemp();
 		pushCheckedCode(cons.toList().get(1), ctx, false);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-		ctx.writer.write(Instruction.SET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(t);
-		inRange(ctx, t, 'A', 'Z');
-		inRange(ctx, t, 'a', 'z');
-		ctx.writer.write(Instruction.I32_OR);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_CHAR_ALPHA_P);
 		WasmEmitHelper.emitBoolFromI32(ctx);
 	}
 
@@ -510,36 +505,10 @@ final class WasmCharCompiler {
 		if (args.size() > 2 && !(args.get(2) instanceof LispInteger radix && isRadix(radix.value()))) {
 			emitRadixCheck(ctx, r);
 		}
-		// d = weight of c (digit / letter), or -1
-		inRange(ctx, c, '0', '9');
-		ctx.writer.write(Instruction.IF);
-		ctx.writer.write(Type.I32);
+		// d = Character.digit(c, 36): the weight of a Unicode digit or letter, or -1
 		getI32(ctx, c);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128('0');
-		ctx.writer.write(Instruction.I32_SUB);
-		ctx.writer.write(Instruction.ELSE);
-		emitLetterWeight(ctx, c, 'A', 'Z');
-		ctx.writer.write(Instruction.IF);
-		ctx.writer.write(Type.I32);
-		getI32(ctx, c);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128('A' - 10);
-		ctx.writer.write(Instruction.I32_SUB);
-		ctx.writer.write(Instruction.ELSE);
-		emitLetterWeight(ctx, c, 'a', 'z');
-		ctx.writer.write(Instruction.IF);
-		ctx.writer.write(Type.I32);
-		getI32(ctx, c);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128('a' - 10);
-		ctx.writer.write(Instruction.I32_SUB);
-		ctx.writer.write(Instruction.ELSE);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(-1);
-		ctx.writer.write(Instruction.END);
-		ctx.writer.write(Instruction.END);
-		ctx.writer.write(Instruction.END);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_CHAR_DIGIT);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(d);
@@ -787,25 +756,6 @@ final class WasmCharCompiler {
 		ctx.writer.write(Instruction.GET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(slot);
 		WasmEmitHelper.castI31GetS(ctx);
-	}
-
-	// Pushes 1 when the i31-boxed code in slot is within [lo, hi], else 0.
-	private static void inRange(WasmLispCompiler.Ctx ctx, int slot, char lo, char hi) {
-		getI32(ctx, slot);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(lo);
-		ctx.writer.write(Instruction.I32_GE_S);
-		getI32(ctx, slot);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(hi);
-		ctx.writer.write(Instruction.I32_LE_S);
-		ctx.writer.write(Instruction.I32_AND);
-	}
-
-	// Pushes 1 when the i31-boxed code in slot is a letter within [lo, hi], else 0
-	// (a synonym for inRange, named for readability at the digit-weight call sites).
-	private static void emitLetterWeight(WasmLispCompiler.Ctx ctx, int slot, char lo, char hi) {
-		inRange(ctx, slot, lo, hi);
 	}
 
 }

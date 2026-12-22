@@ -44,7 +44,7 @@
 | `fill` | `(fill (list 1 2 3) 7)` | `(7 7 7)` -- `:start`/`:end` の範囲の全要素に 1 つの値を格納。ベクタ・リストに対して破壊的で、文字列の扱いは `replace` と同じ |
 | `string=` | `(string= "abc" "abc")`, `(string= "together" "frog" :start1 1 :end1 3 :start2 2)` | `t`(大小文字を区別する文字列等価。`:start1`/`:end1`/`:start2`/`:end2` で比較する部分文字列を指定) |
 | `string<` `string>` `string<=` `string>=` `string/=` | `(string< "abc" "abd")` | `2` -- 大小文字を区別する辞書順比較: `string1` 内の不一致インデックス(等しい場合は `end1`)、成り立たなければ nil。`:start1`/`:end1`/`:start2`/`:end2` も同様に指定可能 |
-| `string-equal` | `(string-equal "ABC" "abc")` | `t`(大小文字を区別しない、ASCII) |
+| `string-equal` | `(string-equal "ABC" "abc")` | `t`(大小文字を区別しない) |
 | `string-lessp` `string-greaterp` `string-not-greaterp` `string-not-lessp` `string-not-equal` | `(string-not-greaterp "Abcde" "abcdE")` | `5` -- `string<` `string>` `string<=` `string>=` `string/=` の大小文字を区別しない版 |
 | `string-trim` | `(string-trim " " "  hi  ")` | `"hi"`(指定した文字集合の文字を両端から取り除きます) |
 | `string-left-trim` | `(string-left-trim "x" "xxhi")` | `"hi"` |
@@ -111,7 +111,7 @@
 | `char-lessp` `char-greaterp` `char-not-lessp` `char-not-greaterp` `char-not-equal` | `(char-lessp #\a #\B)` | `t`(大文字・小文字を区別しない比較の一群) |
 | `char-upcase` `char-downcase` | `(char-upcase #\a)` | `#\A`(すべてのバックエンドで全 Unicode 対応の大小文字変換) |
 | `characterp` | `(characterp #\a)` | `t` |
-| `alpha-char-p` | `(alpha-char-p #\x)`, `(alpha-char-p #\5)` | `t`, `nil`(WASMバックエンドではASCII文字) |
+| `alpha-char-p` | `(alpha-char-p #\x)`, `(alpha-char-p #\5)` | `t`, `nil`(Unicodeの英字) |
 | `alphanumericp` | `(alphanumericp #\x)`, `(alphanumericp #\-)` | `t`, `nil`(英字または10進数字) |
 | `graphic-char-p` `standard-char-p` | `(graphic-char-p #\Space)`, `(standard-char-p #\Newline)` | `t`, `t`(印字可能な文字 / 96 個の標準文字) |
 | `make-load-form` | `(make-load-form obj)` | コード中のリテラル**オブジェクト**に対してコンパイラが参照する総称関数。メソッドが返すフォームがそれを再構築する(`print-object` 同様、システムメソッドなし) |

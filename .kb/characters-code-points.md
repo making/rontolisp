@@ -154,24 +154,46 @@ other side of that line: they DO map as `String` does, in a library helper of th
 - Interpreter: `Environment.caseFoldString` / `capitalizeString` walk code points.
 - JVM: one shared emitter `JvmStringCaseFold`; `JvmStringUpcaseCompiler` and
   `JvmStringCapitalizeCompiler` are thin mode selectors over it.
-- WASM: `_char_upcase`/`_char_downcase` (`WasmCaseFoldRuntimeBuilder`) binary-search a compressed
-  `(from:u32, to:u32, delta:i32)` range table in static data (690 upper / 674 lower
-  ranges at Unicode 15). `_string_upcase`/`_downcase`/`_capitalize`
+- WASM: `_char_upcase`/`_char_downcase`/`_char_canon` (`WasmCaseFoldRuntimeBuilder`)
+  binary-search byte-aligned range tables in static data: `(from u24, len-1 u8, delta i24)`,
+  7 bytes a record (690 upper / 674 lower / 696 canon ranges, 4,830 / 4,718 / 4,872 B on
+  JDK 25). `_string_upcase`/`_downcase`/`_capitalize`
   (`WasmStringRuntimeBuilder.emitCaseFoldCore`) DECODE each UTF-8 sequence, fold the code point,
   re-encode -- they must never fold bytes. `_string_capitalize` finds word boundaries with
-  `_char_alnum_p` over a `(from, to)` PAIR table (728 ranges at Unicode 16); an ASCII
-  test would answer `"AあB"` where the others answer `"Aあb"`. All three tables are their own
-  `WasmTreeShaker.OwnedDataSegment`, so `--optimize` drops each with its helper.
+  `_char_alnum_p` = `_char_alpha_p(cp) || _char_digit(cp) >= 0`: `_char_alpha_p` binary-searches
+  the `Character.isLetter(int)` table as `(from u24, len-1 u16)` 5-byte pairs (677 ranges,
+  3,385 B), `_char_digit` the `Character.digit(cp, 36)` table as 7-byte triples answering
+  `cp + delta` or `-1` (80 ranges, 560 B). Each of the five tables is its own
+  `WasmTreeShaker.OwnedDataSegment` owned by its sole reader helper (`_char_upcase`,
+  `_char_downcase`, `_char_canon`, `_char_alpha_p`, `_char_digit`), so `--optimize` drops each
+  with its helper. Records are byte-aligned on purpose: a bit-packed table compressed worse
+  under the data pack and left httpbin just under its saving floor.
 - **Output-buffer sizing on WASM is derived, not assumed**: a fold can WIDEN a UTF-8 encoding
   (`U+0250` -> `U+2C6F`, two bytes in, three out), so `emitCaseFoldCore` grows the scratch to
   `inputBytes * (1 + WasmCaseFoldRuntimeBuilder.maxUtf8Growth()) + 2`, computed from the baked
   tables at compile time (1 today).
 - `--no-gc` rejects the three at `collectCalls`, so it is not a fifth opinion.
-- **Still ASCII-only on WASM and therefore divergent**: `alpha-char-p`
-  (`WasmCharCompiler.compileAlphaCharP`) and the `string-equal`/`char-equal` case-insensitive
-  compare (`WasmStringRuntimeBuilder.emitMaybeLower`); tracked separately (`.todo/269`). The Scheme
-  `(scheme char)` classifiers go around them, through tables generated from the JDK
-  (`.kb/scheme-frontend.md`).
+- **`alpha-char-p` / `digit-char-p` / `string-equal` are full Unicode on WASM too
+  (2026-12-22, .todo/269).** `alpha-char-p` calls `_char_alpha_p`; `digit-char-p` calls
+  `_char_digit` and keeps its weight when `0 <= w < radix`; `alphanumericp` (prelude `or` of the
+  two) follows. `string-equal` walks both strings one code point at a time between their
+  framing quotes and compares `_char_canon(cp) = toLowerCase(toUpperCase(cp))`, the normal form
+  of `String.equalsIgnoreCase` -- so it agrees with `equalsIgnoreCase` for every code point
+  including `U+0130`/`i`, Kelvin sign, dotless i, `ς`/`σ`, astral Deseret, and when the fold
+  changes the UTF-8 byte length (no length-equality fast path; both ASCII bytes take an inline
+  ASCII fold without a table call). `char-equal` compares `toLowerCase(cp)` (`_char_downcase`,
+  already full Unicode), so `char-equal #\ı #\i` is NIL where `string-equal "ı" "i"` is T on
+  the interpreter, JVM and WASM alike. Verified by a checksum over all 0x110000 code points on all four backends and ci-spec `character-predicates-and-string-equal-full-unicode`.
+  Measured 2026-12-22 against 366e8eebe (raw / `gzip -9 -n`, B), every Lisp Worker and the
+  Spring Workers shrink or hold: hello-clack 819,974 -> 816,179 / 342,775 -> 339,413;
+  hello-ningle 1,767,903 -> 1,764,204; httpbin 146,879 -> 144,003 / 62,823 -> 60,204 (with
+  the data-pack floor 1 KiB, `.kb/optimize-dead-code-elimination.md`); hello-mvcfn-one-source
+  305,244 -> 301,889; hello-servlet-one-source 254,807 -> 251,529; hello-mvcfn-spring
+  926,335 -> 920,841 / 503,436 -> 501,351; rest-controller 2,138,006 -> 2,132,510 /
+  1,059,252 -> 1,057,370 (both Spring ones compiled with the CLI and the pom's dependencies
+  as `--java-source-dep`, not the Maven plugin). hello and hello-java raw unchanged; the
+  other Lisp Workers -3.1 to -4.0 KB. The Scheme `(scheme char)` classifiers still use their
+  own JDK-generated tables (`.kb/scheme-frontend.md`).
 
 ## Character NAMES in `#\`
 - **Short names** (`LispLexer.charByName`, mirrored by the two RUNTIME readers
@@ -311,7 +333,8 @@ over 0..255 plus `#(0xC0 0x41)`, `#(0xC1)`, `#(0xF5 0x41)` in `TokenizersLibrary
 
 ## Tests
 ci-spec `code-point-characters-beyond-ascii`, `eq-on-characters-by-code-point`,
-`string-case-ops-full-unicode`, `character-names-short-and-unicode`, `string-comparison-family`,
+`string-case-ops-full-unicode`, `character-predicates-and-string-equal-full-unicode`,
+`character-names-short-and-unicode`, `string-comparison-family`,
 `octets-string-conversions`, `tokenizer-decode-drops-an-incomplete-trailing-sequence` (all four
 backends). Per-backend: `LispEvaluatorTest#evalStringOrderingPredicates`,
 `#evalStringCaseOpsFoldEveryCharacterIndependently`, `#evalStringCapitalizeIsFullUnicode`;

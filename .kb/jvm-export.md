@@ -227,6 +227,49 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
   stamped against it, stamped before the work. A `.class` is digested as the compile reads it,
   a CGLIB `FastClass` renumbered (`java-frontend.md`, "A `FastClass` is numbered again"). A missing `<javaSourcePath>` entry fails as
   `--java-source-path`'s does.
+- **An execution right after another compiles beside it** (`WasmMojo.concurrent`,
+  `CompileAhead`, 2026-12-22). **Invariant: the output, the status file and the log lines
+  under each execution's header are those of one compile after the other; only the time and
+  the memory differ.** Maven runs executions in sequence, so the earlier one starts the next
+  one's compile on a daemon thread and the later one takes it at its turn:
+  - The next execution is the build plan's (`LifecycleExecutor.calculateExecutionPlan` of
+    the session's goals), taken only where it is the `wasm` goal of this plugin directly
+    after this one; its mojo is the one Maven configures
+    (`BuildPluginManager.getPluginRealm`, then `MavenPluginManager.getConfiguredMojo`: the
+    plan's plugin descriptor is a copy without the class loader), so no parameter is read
+    twice. Whatever of this fails (another Maven, a parameter missing), nothing is started
+    and the execution compiles and fails at its turn.
+  - What it says while it compiles goes to a `BufferedLog`, said again at its turn.
+  - Nothing is started where one of the two would write what the other reads or writes,
+    which one after the other they do in the build's order: one output for both, an output
+    under the other's source tree, classes directory, AOT sources or `javaSourcePath`
+    (`WasmMojo.reads`), a Worker's `index.js` for both in one directory.
+  - A compile is keyed by project directory and execution id, and is its build's
+    (`MavenSession.getRequest()`, held weakly) for one output, source tree and flag line: one
+    left by a build that failed before reaching it (a JVM that outlives the build) is
+    waited for and dropped, never used, and no second compile of a key starts while one is
+    there -- no two compiles write one output.
+  - `concurrent` unset: where `Runtime.maxMemory()` is 8 GiB or more. Measured: one compile
+    of the Spring Boot example holds 2.2 GiB after a collection at its peak (4.3 before);
+    its two at once end under `-Xmx8g` (RSS 7.1 GB) and under `-Xmx32g` (9.1 GB); one alone
+    ends under `-Xmx4g` (3.8 GB). `concurrent` is no part of the status line: turning it
+    on or off rebuilds nothing. An `OutOfMemoryError` of either compile while two run is a
+    `MojoExecutionException` naming `-Drontolisp.concurrent=false` and `-Xmx`.
+  - **Trap: the expander's name counters are the process's** (`NameCounter.shared`), so two
+    compiles at once would number each other's `__flet<N>`/`__mv<N>` names by how their
+    threads interleave. `WasmSourceCompiler.compile` forks them
+    (`LispMacroExpander.forkNameCounters`): an embedded compile numbers from where the
+    process stands and advances nothing, so a build's second compile numbers as its first
+    and as the command line. The modules measured were the same bytes before the fork too
+    (the numbers do not reach them).
+  - Measured (2026-12-22, `examples/java/spring-boot-webmvc`, `mvn -o package`, the two
+    builds of a pair started together): one after the other 868 s wall / 2,387 CPU s /
+    5.6 GB RSS, at once 501 s / 2,128 / 8.4 GB (load 50 to 300); the component
+    `aa0accde797fda26` and the Worker `4f26076736c0235c` (sha-256) in both, and in each
+    later run of the two compiles in one JVM. `examples/java/yavi`'s four executions, each
+    started by the one before it: 61 -> 43 s, the four outputs the same bytes.
+  - Pinned by `MavenBuildE2eTest#aJavaProgramBuildsToWasmThatPrintsWhatTheJdkPrints`
+    (`-Drontolisp.concurrent=true` and `=false`).
 - Any `RuntimeException` (a front-end refusal with `file:line:column`, a flag conflict,
   `WarningsAsErrorsException`) is a `MojoFailureException` with the message verbatim. A class of
   a dependency with no sources jar is refused by name: `@Nullable` is `Main.java:7:9: cannot find

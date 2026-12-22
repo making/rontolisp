@@ -1704,11 +1704,22 @@ public final class WasmLispCompiler implements LispCompiler {
 	// Character.toLowerCase(int). Every (char-downcase ch) call routes through it.
 	static final int FUNC_CHAR_DOWNCASE = FUNC_CHAR_UPCASE + 1;
 
-	// _char_alnum_p (cp) -> 0/1: the same binary search over a (from, to) PAIR table
-	// backed by Character.isLetterOrDigit(int), answering membership instead of a fold.
+	// _char_alnum_p (cp) -> 0/1: _char_alpha_p(cp) or _char_digit(cp) >= 0.
 	// _string_capitalize finds its word boundaries with it, so the WASM word constituents
 	// are the full-Unicode letter-or-digit set the other backends use.
 	static final int FUNC_CHAR_ALNUM_P = FUNC_CHAR_DOWNCASE + 1;
+
+	// _char_canon (cp) -> cp: the same fold shape, backed by toLowerCase(toUpperCase(cp))
+	// -- the normal form of String.equalsIgnoreCase, which _string_equal compares.
+	static final int FUNC_CHAR_CANON = FUNC_CHAR_ALNUM_P + 1;
+
+	// _char_alpha_p (cp) -> 0/1: binary search over a compact (from, len-1) PAIR table
+	// backed by Character.isLetter(int); alpha-char-p calls it.
+	static final int FUNC_CHAR_ALPHA_P = FUNC_CHAR_CANON + 1;
+
+	// _char_digit (cp) -> weight or -1: the fold search returning -1 on a miss, backed by
+	// Character.digit(cp, 36); digit-char-p compares the weight against its radix.
+	static final int FUNC_CHAR_DIGIT = FUNC_CHAR_ALPHA_P + 1;
 
 	// The reader's # dispatch helpers (WasmReadRuntimeBuilder): the frontend lexer's
 	// dispatch set mirrored into the emitted runtime reader -- character literals,
@@ -1717,7 +1728,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// before FUNC_VEC_BASE/FUNC_USER_BASE like the mod/rem helpers, so no
 	// import/FUNC_START index shifts and the component blobs are unaffected; stubs when
 	// the program does not read.
-	static final int FUNC_RD_CHARLIT = FUNC_CHAR_ALNUM_P + 1;
+	static final int FUNC_RD_CHARLIT = FUNC_CHAR_DIGIT + 1;
 
 	static final int FUNC_RD_RADIX = FUNC_RD_CHARLIT + 1;
 
@@ -2643,8 +2654,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	// helpers, the five symbol-API helpers, the read-char helper, the four string
 	// GC helpers (_str_build, _str_fresh, _str_to_mem, _write_str_gc), the
 	// character-vector normalizer (_charvec_to_str), the three UTF-8 walking helpers
-	// (_str_char_count, _str_char_at, _str_char_byte_offset) and the two case-fold
-	// helpers (_char_upcase, _char_downcase), the thirteen reader # dispatch
+	// (_str_char_count, _str_char_at, _str_char_byte_offset), the six character-class
+	// helpers (_char_upcase, _char_downcase, _char_alnum_p, _char_canon, _char_alpha_p,
+	// _char_digit), the thirteen reader # dispatch
 	// helpers, the three bignum helpers (_int_new, _int_val, _print_i64_no_nl), the
 	// limb bigint runtime (_limb_* / _big_*, WasmBigIntRuntimeBuilder) and the
 	// unboxed-fixnum fusion helpers (_fx_*, WasmFxRuntimeBuilder), the fdlibm
@@ -6017,6 +6029,24 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (fdlibmNeeded). Recording them into the module-wide set would give every
 		// program every fdlibm body, since the catalog wraps every transcendental.
 		Map<String, Set<WasmFdlibmRuntimeBuilder.Fn>> injectedFdlibmUses = new HashMap<>();
+		// The bodies by name, made where a start-up image's decoder asks for another
+		// function's (WasmStartupDecoder).
+		java.util.function.Supplier<Map<String, List<LispVal>>> defunBodies = new java.util.function.Supplier<>() {
+			private @Nullable Map<String, List<LispVal>> bodies;
+
+			@Override
+			public Map<String, List<LispVal>> get() {
+				Map<String, List<LispVal>> known = this.bodies;
+				if (known == null) {
+					known = new HashMap<>();
+					for (DefunDecl each : defuns) {
+						known.put(each.name, each.bodyExprs);
+					}
+					this.bodies = known;
+				}
+				return known;
+			}
+		};
 		for (DefunDecl defun : defuns) {
 			// The function this body becomes: the one every value it makes is credited
 			// to.
@@ -6063,6 +6093,16 @@ public final class WasmLispCompiler implements LispCompiler {
 			ByteArrayOutputStream funcBody = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 			WasmWriter funcWriter = new WasmWriter(funcBody);
 			Ctx funcCtx = ctxBuilder.writer(funcWriter).bodyStream(funcBody).build();
+
+			// A function of a start-up image's decoder the backend has a body of its
+			// own for, which does what the Lisp does (WasmStartupDecoder).
+			byte[] decoder = WasmStartupDecoder.body(defun.name,
+					defun.variadic || defun.optionals > 0 ? -1 : defun.paramNames.size(), defun.bodyExprs,
+					name -> defunBodies.get().get(name), funcCtx);
+			if (decoder != null) {
+				userFunctionBodies.add(decoder);
+				continue;
+			}
 
 			// Slot 0 = env (unused for defuns), params start at slot 1
 			funcCtx.closureEnvSlot = 0;
@@ -8103,24 +8143,32 @@ public final class WasmLispCompiler implements LispCompiler {
 		byte[] stringData = stringTable.toByteArray();
 		final byte[] upperFoldBytes = WasmCaseFoldRuntimeBuilder.upperTableBytes();
 		final byte[] lowerFoldBytes = WasmCaseFoldRuntimeBuilder.lowerTableBytes();
-		final byte[] alnumBytes = WasmCaseFoldRuntimeBuilder.alnumTableBytes();
+		final byte[] canonBytes = WasmCaseFoldRuntimeBuilder.canonTableBytes();
+		final byte[] alphaBytes = WasmCaseFoldRuntimeBuilder.alphaTableBytes();
+		final byte[] digitBytes = WasmCaseFoldRuntimeBuilder.digitTableBytes();
 		final int upperFoldOffset = (dataBase + stringData.length + 3) & ~3;
-		// 12-byte triples and 8-byte pairs both keep the 4-alignment for the next table.
 		final int lowerFoldOffset = upperFoldOffset + upperFoldBytes.length;
-		final int alnumOffset = lowerFoldOffset + lowerFoldBytes.length;
+		final int canonOffset = lowerFoldOffset + lowerFoldBytes.length;
+		final int alphaOffset = canonOffset + canonBytes.length;
+		final int digitOffset = alphaOffset + alphaBytes.length;
 		final byte[] charUpcaseBody = WasmCaseFoldRuntimeBuilder.buildBody(upperFoldOffset,
 				WasmCaseFoldRuntimeBuilder.upperTableCount());
 		final byte[] charDowncaseBody = WasmCaseFoldRuntimeBuilder.buildBody(lowerFoldOffset,
 				WasmCaseFoldRuntimeBuilder.lowerTableCount());
-		final byte[] charAlnumBody = WasmCaseFoldRuntimeBuilder.buildAlnumBody(alnumOffset,
-				WasmCaseFoldRuntimeBuilder.alnumTableCount());
+		final byte[] charCanonBody = WasmCaseFoldRuntimeBuilder.buildBody(canonOffset,
+				WasmCaseFoldRuntimeBuilder.canonTableCount());
+		final byte[] charAlphaBody = WasmCaseFoldRuntimeBuilder.buildAlphaBody(alphaOffset,
+				WasmCaseFoldRuntimeBuilder.alphaTableCount());
+		final byte[] charDigitBody = WasmCaseFoldRuntimeBuilder.buildDigitBody(digitOffset,
+				WasmCaseFoldRuntimeBuilder.digitTableCount());
+		final byte[] charAlnumBody = WasmCaseFoldRuntimeBuilder.buildAlnumBody();
 
-		// Final static-data layout. The static data ends after the case-fold tables, so
-		// the runtime intern table's base and the bump-allocator heap base can be derived
-		// from that end; both are seeded into fixed cells by active data segments below.
-		// This keeps runtime interning and heap allocation above the static data no
-		// matter how large the program is.
-		int staticEnd = alnumOffset + alnumBytes.length;
+		// Final static-data layout. The static data ends after the character-class
+		// tables, so the runtime intern table's base and the bump-allocator heap base can
+		// be derived from that end; both are seeded into fixed cells by active data
+		// segments below. This keeps runtime interning and heap allocation above the
+		// static data no matter how large the program is.
+		int staticEnd = digitOffset + digitBytes.length;
 		// The env/argv scratch block sits directly above the static data, and the
 		// intern table and heap above the BLOCK, so neither the data (which grows up
 		// from DATA_BASE_OFFSET) nor the bump heap (which grows up from heapBase) can
@@ -9198,6 +9246,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				fnDef.addFunction(TYPE_LOOKUP); // _char_upcase (FUNC_CHAR_UPCASE)
 				fnDef.addFunction(TYPE_LOOKUP); // _char_downcase (FUNC_CHAR_DOWNCASE)
 				fnDef.addFunction(TYPE_LOOKUP); // _char_alnum_p (FUNC_CHAR_ALNUM_P)
+				fnDef.addFunction(TYPE_LOOKUP); // _char_canon (FUNC_CHAR_CANON)
+				fnDef.addFunction(TYPE_LOOKUP); // _char_alpha_p (FUNC_CHAR_ALPHA_P)
+				fnDef.addFunction(TYPE_LOOKUP); // _char_digit (FUNC_CHAR_DIGIT)
 				// the reader # dispatch helpers (FUNC_RD_CHARLIT .. FUNC_RD_MEMEQ)
 				fnDef.addFunction(TYPE_READ_LINE); // _rd_charlit () -> value
 				fnDef.addFunction(TYPE_READ_LINE_FD); // _rd_radix (radix) -> value
@@ -10289,10 +10340,18 @@ public final class WasmLispCompiler implements LispCompiler {
 				// Character.toLowerCase(int); binary-searches the table at
 				// lowerFoldOffset.
 				code.addFunction(charDowncaseBody);
-				// _char_alnum_p (FUNC_CHAR_ALNUM_P): full-Unicode letter-or-digit
-				// membership backed by Character.isLetterOrDigit(int); binary-searches
-				// the (from, to) pair table at alnumOffset.
+				// _char_alnum_p (FUNC_CHAR_ALNUM_P): _char_alpha_p(cp) or
+				// _char_digit(cp) >= 0.
 				code.addFunction(charAlnumBody);
+				// _char_canon (FUNC_CHAR_CANON): the equalsIgnoreCase normal form
+				// toLowerCase(toUpperCase(cp)); binary-searches the table at canonOffset.
+				code.addFunction(charCanonBody);
+				// _char_alpha_p (FUNC_CHAR_ALPHA_P): Character.isLetter(int)
+				// membership; binary-searches the pair table at alphaOffset.
+				code.addFunction(charAlphaBody);
+				// _char_digit (FUNC_CHAR_DIGIT): Character.digit(cp, 36), -1 on a miss;
+				// binary-searches the triple table at digitOffset.
+				code.addFunction(charDigitBody);
 				// the reader # dispatch helper bodies (FUNC_RD_CHARLIT .. FUNC_RD_MEMEQ),
 				// stubs when the program does not read
 				code.addFunction(rdCharlitBody);
@@ -10849,10 +10908,13 @@ public final class WasmLispCompiler implements LispCompiler {
 					data.addActiveData(0, dataBase, stringData);
 				}
 				// Own segments so the shaker can drop each with its sole reader
-				// (_char_upcase / _char_downcase) -- see caseFoldSegments below.
+				// (_char_upcase / _char_downcase / _char_canon / _char_alpha_p /
+				// _char_digit) -- see caseFoldSegments below.
 				data.addActiveData(0, upperFoldOffset, upperFoldBytes);
 				data.addActiveData(0, lowerFoldOffset, lowerFoldBytes);
-				data.addActiveData(0, alnumOffset, alnumBytes);
+				data.addActiveData(0, canonOffset, canonBytes);
+				data.addActiveData(0, alphaOffset, alphaBytes);
+				data.addActiveData(0, digitOffset, digitBytes);
 			});
 		byte[] coreModule = out.toByteArray();
 		List<Integer> deadRegistryRows = List.of();
@@ -10878,10 +10940,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			// the raw core module.
 			return coreModule;
 		}
-		// The case-fold tables' segments are owned by their sole readers; the injector
-		// (just above) shifted every defined function index up by the injected import
-		// count, so the owners' indices shift with them. Segments 0-1 are the fixed
-		// seed cells, then the string data (when present), then the three tables.
+		// The character-class tables' segments are owned by their sole readers; the
+		// injector (just above) shifted every defined function index up by the injected
+		// import count, so the owners' indices shift with them. Segments 0-1 are the
+		// fixed
+		// seed cells, then the string data (when present), then the five tables.
 		int upperFoldSegIndex = stringData.length > 0 ? 3 : 2;
 		List<am.ik.wasm.WasmTreeShaker.OwnedDataSegment> caseFoldSegments = List.of(
 				new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex,
@@ -10889,7 +10952,11 @@ public final class WasmLispCompiler implements LispCompiler {
 				new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex + 1,
 						new int[] { FUNC_CHAR_DOWNCASE + hostImports.size() }),
 				new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex + 2,
-						new int[] { FUNC_CHAR_ALNUM_P + hostImports.size() }));
+						new int[] { FUNC_CHAR_CANON + hostImports.size() }),
+				new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex + 3,
+						new int[] { FUNC_CHAR_ALPHA_P + hostImports.size() }),
+				new am.ik.wasm.WasmTreeShaker.OwnedDataSegment(upperFoldSegIndex + 4,
+						new int[] { FUNC_CHAR_DIGIT + hostImports.size() }));
 		// A string interned by a body Pass 2a-2c emitted, and by nothing else, goes when
 		// that body does. One blob cites EVERY entry -- the compile-time intern table,
 		// which _intern hashes on its first call -- so under usesIntern each candidate's
@@ -16860,6 +16927,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		/** The reader-owned blobs by base address, for {@link #readBlob}. */
 		private final Map<Integer, ShakeableBlob> readerOwnedBlobs = new HashMap<>();
 
+		/** Where {@link #appendShakeableBlobOnce} placed each owner's bytes. */
+		private final Map<Object, Integer> blobsPlaced = new java.util.IdentityHashMap<>();
+
 		private boolean attributing;
 
 		private int nextOffset;
@@ -17260,6 +17330,22 @@ public final class WasmLispCompiler implements LispCompiler {
 			int offset = appendBlob(blob);
 			this.shakeableBlobs.add(new ShakeableBlob(offset, blob.length, null));
 			return offset;
+		}
+
+		/**
+		 * {@link #appendShakeableBlob} for bytes several bodies read at one place: placed
+		 * where the first of them asks, by the object they are the bytes of.
+		 * @param owner the object the bytes are of, by identity
+		 * @param blob the bytes, made where they are placed
+		 * @return the absolute offset where the blob was placed
+		 */
+		int appendShakeableBlobOnce(Object owner, java.util.function.Supplier<byte[]> blob) {
+			Integer placed = this.blobsPlaced.get(owner);
+			if (placed == null) {
+				placed = appendShakeableBlob(blob.get());
+				this.blobsPlaced.put(owner, placed);
+			}
+			return placed;
 		}
 
 		/**

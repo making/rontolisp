@@ -621,9 +621,9 @@ than through readings written again.
 `rest-controller`'s Worker under `@EnableWebMvc` is then 4,332,958 B (gzip -9 1,575,175)
 against 4,313,863 B (1,512,288), and answers its first request under node 24 in 279-345 ms
 where it takes 602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
-Worker is 5,040,937 B (2,456,277) against 5,401,080 B (2,473,831), and spends 1,151 ms of
-CPU time on its first request against 5,289; its component is 5,153,695 B (2,495,610) against
-5,530,915 B (2,518,327), and answers its first request under `wasmtime serve` in 0.30-0.37 s
+Worker is 4,965,841 B (2,446,996) against 5,343,198 B (2,465,112), and spends 623 ms of
+CPU time on its first request against 5,289; its component is 5,106,571 B (2,484,388) against
+5,506,947 B (2,509,039), and answers its first request under `wasmtime serve` in 0.09-0.14 s
 against 1.6-1.7. The Maven plugin's `wasm` goal takes any level for one execution, as its
 [`startupImage`](maven-plugin.md#wasm) parameter.
 
@@ -650,7 +650,11 @@ alone, the key would have a log line of the instance's first millisecond print t
 date). So
 `config` and `auto` leave it to the module (5,531,050 / 2,518,621 and its Worker 5,369,016 /
 2,476,889), and its pom asks for `all` (5,153,858 / 2,495,843 and 5,011,998 / 2,458,065, the
-same bytes as before, every time the build's).
+same bytes as before, every time the build's). The modules of this measurement that start
+from their objects are smaller since, most of it by what makes the objects again where an
+instance starts: `hello-servlet`'s Worker 218,817 / 94,407, `hello-mvcfn -Pspring` 932,351 /
+503,833 and its Worker 904,843 / 492,211, `rest-controller` 2,189,554 / 1,077,236 and its
+Worker 2,121,563 / 1,055,348, Spring Boot's 5,106,571 / 2,484,388 and 4,965,841 / 2,446,996.
 
 A program that makes a Jackson mapper as it starts and has no such cache keeps its image at
 `auto`, its seed and calendar the instance's (2026-12-22, Workers, raw / gzip -9; before, its

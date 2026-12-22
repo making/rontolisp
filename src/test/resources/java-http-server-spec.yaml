@@ -3551,3 +3551,239 @@ programs:
         expected: |
           200
           the seed is the time's: true, the calendar: true, started within ten minutes: true
+  # A served program whose start-up leaves an object of every kind a start-up image makes
+  # again where an instance starts -- arrays of each element type, one mostly null, boxes,
+  # a builder, an object of no class, maps by text and by identity, records naming two
+  # shades and one text many times, a ring, strings copied, joined and cut, lambdas -- and
+  # whose handler writes each, reads them all and puts them back: the closed legs start
+  # from the image (`startupImage`), which the wasm backend decodes with bodies of its
+  # own, and answer as the JDK and the legs that run the start-up do.
+  - name: start-up-image
+    file: Kinds.java
+    startupImage: true
+    endless: true
+    source: |
+      import com.sun.net.httpserver.HttpServer;
+      import java.net.InetSocketAddress;
+      import java.nio.charset.StandardCharsets;
+      import java.util.ArrayList;
+      import java.util.Arrays;
+      import java.util.HashMap;
+      import java.util.LinkedHashMap;
+      import java.util.List;
+      import java.util.Map;
+      import java.util.function.IntUnaryOperator;
+      import java.util.function.Supplier;
+
+      public class Kinds {
+
+          enum Shade {
+
+              LIGHT, DARK
+
+          }
+
+          record Point(int x, int y, Shade shade, String label) {
+          }
+
+          static final class Node {
+
+              final String name;
+
+              Node next;
+
+              Node(String name) {
+                  this.name = name;
+              }
+
+          }
+
+          static final byte[] BYTES = { 1, -2, 127, -128, 0 };
+
+          static final char[] CHARS = { 'h', '\u00e9', '\u20ac', 'z' };
+
+          static final short[] SHORTS = { 1, -2, 32767, -32768 };
+
+          static final int[] INTS = { 1, -2, 2147483647, -2147483648, 1 << 30 };
+
+          static final long[] LONGS = { 1L, -2L, 9223372036854775807L, -9223372036854775807L - 1, 1L << 35,
+                  (1L << 40) - 1, 1L << 40, -(1L << 40) };
+
+          static final float[] FLOATS = { 1.5f, -0.25f, 8.0f };
+
+          static final double[] DOUBLES = { 1.5, -0.25, 3.141592653589793 };
+
+          static final boolean[] FLAGS = { true, false, true, true, false };
+
+          static final Object[] SPARSE = new Object[600];
+
+          static final String[] WORDS = { "one", "two", "three" };
+
+          static final Object[] BOXES = { 42, 1L << 50, (short) 7, (byte) -3, 2.5f, 0.1, 'x', true, false, null, "text" };
+
+          static final StringBuilder BUILDER = new StringBuilder("built");
+
+          static final Object PLAIN = new Object();
+
+          static final Map<String, Integer> COUNTS = new LinkedHashMap<>();
+
+          static final Map<Object, String> BY_IDENTITY = new HashMap<>();
+
+          static final List<Point> POINTS = new ArrayList<>();
+
+          static final Node RING = new Node("a");
+
+          static final String COPIED = new String("copied");
+
+          static String joined;
+
+          static String sliced;
+
+          static IntUnaryOperator scaled;
+
+          static Supplier<String> named;
+
+          // Every object the start-up left, read; and written first, then put back: an array,
+          // a builder, a map, a list and a field take a write as the ones a request makes do.
+          static String text() {
+              BYTES[0]++;
+              CHARS[0] = 'H';
+              SHORTS[1] = 5;
+              INTS[0] += 10;
+              LONGS[0] += 1L << 41;
+              FLOATS[2] /= 16;
+              DOUBLES[0] *= 2;
+              FLAGS[1] = true;
+              SPARSE[599] = "last";
+              WORDS[1] = "zwei";
+              BOXES[9] = COPIED;
+              BUILDER.append('!');
+              COUNTS.put("late", -1);
+              BY_IDENTITY.put(BUILDER, "builder");
+              POINTS.add(new Point(0, 0, Shade.LIGHT, "late"));
+              RING.next.next = null;
+              StringBuilder out = new StringBuilder();
+              out.append(Arrays.toString(BYTES)).append(' ').append(new String(CHARS)).append(' ')
+                  .append(Arrays.toString(SHORTS)).append('\n');
+              out.append(Arrays.toString(INTS)).append('\n');
+              out.append(Arrays.toString(LONGS)).append('\n');
+              out.append(Arrays.toString(FLOATS)).append(' ').append(Arrays.toString(DOUBLES)).append(' ')
+                  .append(Arrays.toString(FLAGS)).append('\n');
+              int held = 0;
+              for (Object each : SPARSE) {
+                  if (each != null) {
+                      held++;
+                  }
+              }
+              out.append(SPARSE.length).append(' ').append(held).append(' ').append(SPARSE[0]).append(' ')
+                  .append(SPARSE[1]).append(' ').append(SPARSE[2]).append(' ').append(SPARSE[599]).append('\n');
+              out.append(Arrays.toString(WORDS)).append(' ').append(Arrays.toString(BOXES)).append('\n');
+              out.append(BUILDER).append(' ').append(BUILDER.length()).append(' ').append(PLAIN != null).append('\n');
+              long sum = 0;
+              for (int count : COUNTS.values()) {
+                  sum += count;
+              }
+              out.append(COUNTS.size()).append(' ').append(sum).append(' ').append(COUNTS.get("k17")).append(' ')
+                  .append(COUNTS.get("late")).append(' ').append(COUNTS.containsKey("k300")).append('\n');
+              out.append(BY_IDENTITY.size()).append(' ').append(BY_IDENTITY.get(PLAIN)).append(' ')
+                  .append(BY_IDENTITY.get(RING)).append(' ').append(BY_IDENTITY.get(BUILDER)).append(' ')
+                  .append(BY_IDENTITY.get(COPIED)).append('\n');
+              int light = 0;
+              int labels = 0;
+              for (Point point : POINTS) {
+                  if (point.shade() == Shade.LIGHT) {
+                      light += point.x() - point.y();
+                  }
+                  labels += point.label().length() + point.label().charAt(1);
+              }
+              out.append(POINTS.size()).append(' ').append(light).append(' ').append(labels).append(' ')
+                  .append(POINTS.get(299)).append(' ').append(POINTS.get(300)).append(' ')
+                  .append(POINTS.get(7).label() == POINTS.get(14).label()).append(' ')
+                  .append(POINTS.get(7).label().equals(POINTS.get(14).label())).append('\n');
+              out.append(RING.name).append(RING.next.name).append(RING.next.next == null).append(' ').append(COPIED)
+                  .append(' ').append(COPIED == "copied").append(' ').append(COPIED.equals("copied")).append(' ')
+                  .append(joined).append(' ').append(sliced).append(' ').append(sliced.length()).append('\n');
+              out.append(scaled.applyAsInt(14)).append(' ').append(named.get()).append('\n');
+              BYTES[0]--;
+              CHARS[0] = 'h';
+              SHORTS[1] = -2;
+              INTS[0] -= 10;
+              LONGS[0] -= 1L << 41;
+              FLOATS[2] *= 16;
+              DOUBLES[0] /= 2;
+              FLAGS[1] = false;
+              SPARSE[599] = null;
+              WORDS[1] = "two";
+              BOXES[9] = null;
+              BUILDER.setLength(BUILDER.length() - 1);
+              COUNTS.remove("late");
+              BY_IDENTITY.remove(BUILDER);
+              POINTS.remove(POINTS.size() - 1);
+              RING.next.next = RING;
+              return out.toString();
+          }
+
+          public static void main(String[] args) throws Exception {
+              int factor = args.length + 3;
+              String prefix = "n" + factor;
+              scaled = n -> n * factor;
+              named = () -> prefix + ":" + WORDS.length;
+              for (int i = 0; i < 300; i++) {
+                  POINTS.add(new Point(i, -i, i % 2 == 0 ? Shade.LIGHT : Shade.DARK, "p" + i % 7));
+                  COUNTS.put("k" + i, i * i);
+              }
+              SPARSE[0] = "first";
+              SPARSE[1] = Shade.DARK;
+              SPARSE[2] = POINTS.get(1);
+              RING.next = new Node("b");
+              RING.next.next = RING;
+              BY_IDENTITY.put(PLAIN, "plain");
+              BY_IDENTITY.put(RING, "ring");
+              joined = String.join("-", WORDS) + "/" + COPIED;
+              sliced = joined.substring(4, 13);
+              HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", @PORT@), 0);
+              server.createContext("/", exchange -> {
+                  byte[] body = text().getBytes(StandardCharsets.UTF_8);
+                  exchange.sendResponseHeaders(200, body.length);
+                  try (var out = exchange.getResponseBody()) {
+                      out.write(body);
+                  }
+              });
+              server.start();
+              System.out.println("listening " + server.getAddress().getPort());
+          }
+
+      }
+    requests:
+      - name: every-kind-read-and-written
+        request: GET /
+        expected: |
+          200
+          [2, -2, 127, -128, 0] Hé€z [1, 5, 32767, -32768]
+          [11, -2, 2147483647, -2147483648, 1073741824]
+          [2199023255553, -2, 9223372036854775807, -9223372036854775808, 34359738368, 1099511627775, 1099511627776, -1099511627776]
+          [1.5, -0.25, 0.5] [3.0, -0.25, 3.141592653589793] [true, true, true, true, false]
+          600 4 first DARK Point[x=1, y=-1, shade=DARK, label=p1] last
+          [one, zwei, three] [42, 1125899906842624, 7, -3, 2.5, 0.1, x, true, false, copied, text]
+          built! 6 true
+          301 8955049 289 -1 false
+          3 plain ring builder null
+          301 44700 15998 Point[x=299, y=-299, shade=DARK, label=p5] Point[x=0, y=0, shade=LIGHT, label=late] false true
+          abtrue copied false true one-two-three/copied two-three 9
+          42 n3:3
+      - name: put-back-as-the-start-up-left-them
+        request: GET /
+        expected: |
+          200
+          [2, -2, 127, -128, 0] Hé€z [1, 5, 32767, -32768]
+          [11, -2, 2147483647, -2147483648, 1073741824]
+          [2199023255553, -2, 9223372036854775807, -9223372036854775808, 34359738368, 1099511627775, 1099511627776, -1099511627776]
+          [1.5, -0.25, 0.5] [3.0, -0.25, 3.141592653589793] [true, true, true, true, false]
+          600 4 first DARK Point[x=1, y=-1, shade=DARK, label=p1] last
+          [one, zwei, three] [42, 1125899906842624, 7, -3, 2.5, 0.1, x, true, false, copied, text]
+          built! 6 true
+          301 8955049 289 -1 false
+          3 plain ring builder null
+          301 44700 15998 Point[x=299, y=-299, shade=DARK, label=p5] Point[x=0, y=0, shade=LIGHT, label=late] false true
+          abtrue copied false true one-two-three/copied two-three 9
+          42 n3:3

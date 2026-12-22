@@ -1384,8 +1384,8 @@ loads like a project namespace.
 
 - **Shipping mechanism**: pure-Clojure ports were oracle-identical but heavy wherever they
   process bytes or strings (generic `conj`/`apply str`/`throw` and the regex engine per
-  program), and `\p{L}` of `wrap-keyword-params` has no cheap test (`alpha-char-p` is ASCII on
-  wasm; a regex `\p` costs a per-program table, "Regex"). So the namespaces stay Clojure (the
+  program), and `\p{L}` of `wrap-keyword-params` has no cheap test (`alpha-char-p` costs a
+  3,385 B table on wasm, a regex `\p` a per-program table, "Regex"). So the namespaces stay Clojure (the
   oracle's own code where map-shaped) over Common Lisp kernels (`clojure.lisp`, "The ring.util
   kernels") behind `rontolisp.internal.ring`, which only a built-in file may require.
   Rejected: lowering rows per var (the `clojure.set` shape), a cost map-shaped vars do not have

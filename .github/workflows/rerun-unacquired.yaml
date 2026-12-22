@@ -1,0 +1,31 @@
+name: Re-run jobs no runner took
+
+# GitHub cancels a job no hosted runner takes within 15 minutes, which its macOS pool does
+# when it is short, and never retries it: the run ends red and publishes nothing. This
+# re-runs the cancelled jobs and what depends on them
+# (.kb/session-workflow.md, "A job no runner took").
+on:
+  workflow_run:
+    # Every workflow with a macOS job.
+    workflows:
+    - Java CI with Maven
+    - lispresen native executables
+    types:
+    - completed
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  rerun:
+    # A run cancelled by hand concludes `cancelled`, not `failure`.
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Re-run the jobs no runner took
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: .github/scripts/rerun-unacquired.sh "${{ github.event.workflow_run.id }}" "${{ github.event.workflow_run.run_attempt }}"

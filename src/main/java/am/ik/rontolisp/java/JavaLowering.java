@@ -10643,6 +10643,43 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * Refuses a lambda or a method reference of a library the program uses whose function
+	 * -- what its interface's method takes and returns, erased -- names a class missing
+	 * where the program runs: a JVM resolves those classes where the lambda is made and
+	 * throws {@code NoClassDefFoundError} there (JVMS 5.4.3.5; JDK 25 answered so for
+	 * each shape of {@code .kb/java-frontend.md}, "A library from the source path"), so
+	 * its statement throws where it runs ({@link #deferred}). A type an inference has
+	 * still to find names none; the program's own code, which a compiler refuses, and a
+	 * lowering that is dropped are lowered as before.
+	 */
+	private void linksFunction(Descriptor function) {
+		if (this.trying > 0 || !this.unit.source().dependency()) {
+			return;
+		}
+		for (JavaType parameter : function.parameters()) {
+			linksErased(parameter);
+		}
+		linksErased(function.returnType());
+	}
+
+	/**
+	 * Refuses a type whose erasure is, or is an array of, a class missing where the
+	 * program runs.
+	 */
+	private void linksErased(JavaType type) {
+		JavaType erased = this.types.erased(type);
+		while (erased instanceof ArrayType array) {
+			erased = array.element();
+		}
+		if (erased instanceof ClassType named && named.declaration().gone) {
+			named.declaration().present();
+		}
+	}
+
+	/** How many lowerings that are dropped are under way ({@link Late#lowers}). */
+	private int trying;
+
+	/**
 	 * A lambda expression.
 	 * @param expected the functional interface type it is made for
 	 * @param inference the inference of the call it is an argument of when the type of
@@ -10661,6 +10698,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (function.parameters().size() != lambda.parameters().size()) {
 			throw error(lambda.pos(), "incompatible types: incompatible parameter types in lambda expression");
 		}
+		linksFunction(function);
 		JavaClass target = lambdaTarget(function, lambda);
 		// what its body may throw; a call it is an argument of says so again once it
 		// has found its type arguments
@@ -10825,6 +10863,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			throw error(pos, expected == null || isOpen(expected) ? "method reference not expected here"
 					: "incompatible types: " + expected + " is not a functional interface");
 		}
+		linksFunction(function);
 		JavaClass target = lambdaTarget(function, reference);
 		JavaType wanted = function.returnType();
 		boolean inferring = inference != null && JavaTypes.mentions(wanted, inference.variables);
@@ -11616,6 +11655,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean lowers(JavaLowering lowering, int index, Expression argument, JavaType target) {
 			return this.tried.computeIfAbsent(List.of(index, target), key -> {
 				Standing standing = lowering.standing();
+				lowering.trying++;
 				try {
 					lowering.expression(argument, target);
 					return true;
@@ -11624,6 +11664,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					return false;
 				}
 				finally {
+					lowering.trying--;
 					lowering.restore(standing);
 				}
 			});
@@ -13833,6 +13874,48 @@ final class JavaLowering implements JavaEmitter.Context {
 		// a class a JVM refuses to link is found and throws
 		if (named != null && (named.absent == null || named.unlinked) && this.classes.findable.add(named)) {
 			this.classes.changed();
+		}
+	}
+
+	/**
+	 * Notes a name {@code Class.forName} is given, or a method passing a name on to it
+	 * is, where that name is a parameter of the static or private method around it that
+	 * no assignment changes ({@code ClassUtils.forName(name, classLoader)}): a call
+	 * giving a constant there names a class of the JDK's ({@link #forwardedForName}), and
+	 * a caller's own such parameter passes the name on in turn.
+	 */
+	private void forwardsName(Expression written) {
+		Local name = unassignedParameter(written);
+		if (name == null) {
+			return;
+		}
+		Method in = Objects.requireNonNull(name.parameterOf);
+		if (!(in.isStatic || in.isPrivate) || in.isConstructor() || this.unit.source().library()) {
+			return;
+		}
+		if (this.classes.forwardedNames.computeIfAbsent(in, key -> new LinkedHashSet<>())
+			.add(new JavaClasses.ForwardedName(name.parameterIndex, name.key))) {
+			// the calls lowered so far passed it no name
+			this.classes.changed();
+			lowerAgain(this.callersLowered.get(in));
+		}
+	}
+
+	/**
+	 * A constant name a call hands a method that passes it on to {@code Class.forName}
+	 * ({@link #forwardsName}): a public class of the JDK's the library has is found by
+	 * it, as {@link #literalForName} finds one -- a JDK has its own classes whatever its
+	 * class path, so a library asking for one by name asks which JDK it runs on
+	 * ({@code ClassUtils.isPresent("java.net.http.HttpClient", loader)}, which picks the
+	 * client of Spring's {@code RestClient}). A class of the program or of its source
+	 * path is found as before, by metadata or by a constant at the call itself: each one
+	 * found is a class object the program holds, and what a library does where it finds
+	 * one.
+	 */
+	private void forwardedForName(String name) {
+		JavaJdkMembers.Type row = this.classes.isPlatform(name) ? JavaJdkMembers.shipped().of(name) : null;
+		if (row != null && row.listed) {
+			literalForName(name);
 		}
 	}
 
@@ -23737,6 +23820,23 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			this.namingCalls.put(call, named);
 		}
+		else if (namesClass(method) && method.isStatic) {
+			forwardsName(call.arguments().get(0));
+		}
+		Set<JavaClasses.ForwardedName> names = this.classes.forwardedNames.get(method);
+		if (names != null && resolved.arguments().size() == method.parameters.size()) {
+			for (JavaClasses.ForwardedName passed : List.copyOf(names)) {
+				if (this.classes.assignedVariables.contains(passed.key())) {
+					continue;
+				}
+				if (resolved.arguments().get(passed.index()).constant() instanceof String named) {
+					forwardedForName(named);
+				}
+				else {
+					forwardsName(call.arguments().get(passed.index()));
+				}
+			}
+		}
 		if (!method.isStatic && method.owner.name.equals(CLASS) && MEMBER_LOOKUPS.contains(method.name)) {
 			forwardsLookup(call, resolved.arguments());
 			heldLookup(call, method.name, resolved.arguments());
@@ -24989,6 +25089,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaType type = inferred ? null : type(variable.type());
 		LispVal value;
 		Object constant = null;
+		boolean throwing = false;
 		Expression initializer = declarator.initializer();
 		if (initializer == null) {
 			if (type == null) {
@@ -25010,6 +25111,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					throw ex;
 				}
 				initial = new Typed(thrown != null ? thrown : defaultValue(type), type);
+				throwing = thrown != null;
 			}
 			if (type == null) {
 				type = this.types.ground(initial.type());
@@ -25027,13 +25129,28 @@ final class JavaLowering implements JavaEmitter.Context {
 		Local local = bind(declarator.name(), type, declarator.pos(), declarator);
 		local.isFinal = variable.isFinal() && initializer != null;
 		local.constant = constant;
+		// said last: an initializer's own locals said theirs meanwhile
+		this.throwingInitializer = throwing;
 		return new Declared(local, value);
 	}
+
+	/**
+	 * Whether the initializer of the local just declared throws where it runs
+	 * ({@link #declare}).
+	 */
+	private boolean throwingInitializer;
 
 	private LispVal localVariable(LocalVariable variable, List<Statement> statements, int rest, boolean tail) {
 		List<Declared> locals = new ArrayList<>();
 		for (Declarator declarator : variable.declarators()) {
-			locals.add(declare(variable, declarator));
+			Declared declared = declare(variable, declarator);
+			if (this.throwingInitializer) {
+				// what follows a local whose initializer throws where it runs never runs
+				// and is not lowered, as after a statement that does: the locals before
+				// it, then the throw
+				return locals.isEmpty() ? declared.value() : boundInTurn(locals, List.of(declared.value()), "let");
+			}
+			locals.add(declared);
 		}
 		return boundInTurn(locals, sequence(statements, rest, tail), "let");
 	}

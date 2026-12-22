@@ -242,7 +242,7 @@ public class Application {
 コンポーネントは、アプリケーションを 1 本のスレッドで動かします
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
 起動処理はコンパイル時に実行されます（`startupImage` は `all`）。インスタンスが開始するときには
-`SpringApplication.run` は終わっているので、最初のリクエストには 0.3 秒で応答します。そうでない場合は
+`SpringApplication.run` は終わっているので、最初のリクエストには 0.1 秒で応答します。そうでない場合は
 5.8 秒以上かかります。**Spring Boot が起動時にホストに尋ねるものも、ここで固定されます**（`config` と
 `all` の答え）。環境変数も、モジュールの横の設定ファイルも「ない」ものになるため、デプロイ先で
 `SERVER_PORT` や `SPRING_APPLICATION_JSON` を設定しても何も変わりません。アプリケーションの設定は
@@ -254,8 +254,10 @@ public class Application {
 プロパティのキャッシュが持つ `Instant`、Jackson のシンボルテーブルのシードも含めてビルドの時刻を
 残します。起動時にデプロイ先の環境を読むアプリケーションでは、`startupImage` を指定しません。既定の
 `auto` では、そうした起動処理はモジュールに残されます。`closed` のインスタンスはリクエストを 1 つずつ
-処理します。`java.net.http.HttpClient`（`RestClient`）に到達するプログラムは、`size` と同じように
-コンパイルされます。
+処理し、`java.net.http.HttpClient` で送ったリクエストの応答が届くまで、ほかのリクエストを受け取りません
+（[リクエストは 1 つずつ](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
+`RestClient.create()` は、クラスパスにほかの HTTP クライアントのライブラリがない JDK と同じく、
+このクライアントを選びます。
 
 もう 1 つ実行を足すと、Cloudflare Worker ができます。モジュール、グルー、エントリーが 1 つのディレクトリに
 書き出され、`wrangler.jsonc` はそのエントリーを Worker の `main` として指します。
@@ -331,16 +333,16 @@ JDK との違いはログにあり、レスポンスにはありません。Spri
 
 | | サイズ | gzip -9 | 起動 |
 | --- | --- | --- | --- |
-| コンポーネント（`wasmtime serve`） | 5,153,695 B | 2,495,610 | インスタンスの最初のリクエストは 0.30〜0.37 秒 |
-| 起動処理を残したコンポーネント | 5,530,915 B | 2,518,327 | 1.6〜1.7 秒。このときインスタンスが起動する |
+| コンポーネント（`wasmtime serve`） | 5,106,571 B | 2,484,388 | インスタンスの最初のリクエストは 0.09〜0.14 秒 |
+| 起動処理を残したコンポーネント | 5,506,947 B | 2,509,039 | 1.6〜1.7 秒。このときインスタンスが起動する |
 | `<optimize>size</optimize>` のコンポーネント | 16,344,611 B | 4,365,622 | 2.5〜2.6 秒 |
 | 既定のレベルのコンポーネント | 26,646,646 B | 5,314,555 | 1.7〜1.8 秒 |
-| Worker（`startupImage` `all`） | 4,578,374 B | 2,222,900 | node 24 での最初のリクエストは 0.26〜0.42 秒（うち 65〜99 ms がメモリの展開） |
-| 起動処理をモジュールに残した Worker | 4,994,387 B | 2,268,056 | 1.7〜2.4 秒 |
+| Worker（`startupImage` `all`） | 4,965,841 B | 2,446,996 | node 24 での最初のリクエストは 220〜346 ms |
+| 起動処理をモジュールに残した Worker | 5,343,198 B | 2,465,112 | 3,132〜3,473 ms |
 
 Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB）大きくなりますが、Cloudflare の
-無料プランの Worker に許される gzip 後 3 MiB に収まります。残りは 923 KB です。`mvn package` は、2 つのモジュールに約 8 分かかり、メモリを約 5.3 GB 使います。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
-コントローラーの Worker（下の[例](#the-example)）は 1.95 MB です。
+無料プランの Worker に許される gzip 後 3 MiB に収まります。残りは 698 KB です。`mvn package` は 2 つのモジュールを同時にコンパイルし、約 5 分かかり、メモリを約 10 GB 使います（`-Xmx8g` では 7 GB です。マシンの負荷が高く、JVM のヒープを広げられるときは 10 GB を超えます）。Maven を実行する JVM のヒープの上限が 8 GiB に満たないときは 1 つずつコンパイルし、約 10 分かかり、メモリを約 5.5 GB 使います（[`concurrent`](../compiling/maven-plugin.md#wasm) でどちらかに決められます）。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
+コントローラーの Worker（下の[例](#the-example)）は 2.1 MB です。
 
 ## 例
 
@@ -348,14 +350,14 @@ Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB�
 は、上のコントローラーと起動のコードを Maven プロジェクトにしたものです。インタプリタ、JVM、
 `wasmtime serve` のコンポーネント、Cloudflare Worker
 （[`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller)）
-のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 1.95 MB、gzip で 0.96 MB です
+のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 2.1 MB、gzip で 1.1 MB です
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
-Spring Framework の上の WebMvc.fn の hello world は 0.82 MB、gzip で 0.45 MB です
+Spring Framework の上の WebMvc.fn の hello world は 0.90 MB、gzip で 0.49 MB です
 （[MVC.fn かアノテーションのコントローラーか](webmvc-fn.md#mvcfn-or-annotated-controllers)）。
 [Spring Boot のアプリケーション](#a-spring-boot-application)と同じく、`mvn package` が `wasm` ゴールの
 2 つ目の実行で Worker を `target/worker/` に書き出します。`webmvc` プロファイル（`mvn -Pwebmvc package`）は、
-同じコントローラーをコンポーネントスキャンと Spring の AOT エンジンで動かします。その Worker は約 2.2 MB、
-gzip で 1.1 MB で、node での最初のリクエストは 0.15 秒です。どちらのモジュールも、起動処理をコンパイル時に
+同じコントローラーをコンポーネントスキャンと Spring の AOT エンジンで動かします。その Worker は約 2.4 MB、
+gzip で 1.2 MB で、node での最初のリクエストは 0.3 秒です。どちらのモジュールも、起動処理をコンパイル時に
 実行すると小さくなり、インスタンスの最初のリクエストも短くなります。コンポーネントの実行は
 `startupImage` で `config` を指定し（起動処理の `PORT` は未設定）、Worker の実行は既定のレベルで起動処理を
 実行します。Spring のコンテキストが保持する開始時刻（`StaticWebApplicationContext.startupDate`）は、

@@ -106,7 +106,8 @@ literal, the forgery returns. Pins:
   (every backend prints the same Schubfach shortest decimal, `.kb/format.md`), but contagion, zero
   divisor and overflow-to-infinity are not pinned. Trigger: float rows in `FoldDifferential`.
 - **Case-INSENSITIVE operators** (`char-equal`, `string-equal`, `alpha-char-p`, `alphanumericp`):
-  ASCII-only on WASM, full-Unicode elsewhere.
+  full-Unicode on every backend now (`.kb/characters-code-points.md`; they were ASCII-only on
+  WASM until .todo/269), kept out of the table.
 - **Any value with IDENTITY** (cons, general array, hash table, instance) — enforced as a property
   of the RESULT (`isFoldableResult`), not per entry, so `(cdr '(1 2 3))` declines by construction
   while `(nth 1 '(a b c))` folds. A STRING result folds as a PLAIN literal only for producers whose
