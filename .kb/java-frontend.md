@@ -1408,6 +1408,47 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   (`ClassReader` behind `ConfigurationClassParser`'s import by name, the writer behind
   CGLIB), CGLIB 160 KB (behind `proxyBeanMethods = true`): each reached through a value the
   program decides where it runs, which no rule stated against a JDK reads.
+- **SpEL, ASM and CGLIB still standing (measured 2026-12-22, `93374d90a`, exec jar built
+  there; code bytes of the shipped functions by `-Drontolisp.wasm.debug-func-sizes`,
+  parenthesised counts functions; raw / gzip -9 of the module)**:
+
+  | module | ASM | SpEL | CGLIB | all code | module |
+  |---|---|---|---|---|---|
+  | spring-di Preview 1 default | 306,414 (545) | 212,853 (696) | 70,460 (392) | 3,104,624 | 3,544,146 / 1,042,206 |
+  | spring-di Preview 1 `--optimize=size` | 93,785 (491) | 82,264 (636) | 30,178 (341) | 1,281,538 | 1,658,198 / 805,764 |
+  | spring-di component default | 306,434 (545) | 212,961 (696) | 70,507 (392) | 3,107,900 | 3,556,594 / 1,049,631 |
+  | spring-di component size | 93,800 (491) | 82,283 (637) | 30,193 (341) | 1,283,084 | 1,669,139 / 811,561 |
+  | hello-mvcfn-spring Worker (`--optimize=closed`) | 0 | 0 | 0 | 554,318 | 926,035 / 503,182 |
+  | rest-controller `Application` Worker (closed) | 1,473 (18) | 74,405 (571) | 10,343 (109) | 1,489,791 | 2,137,532 / 1,059,005 |
+  | spring-boot-webmvc Worker (closed) | 28,006 (131) | 77,928 (575) | 10,985 (119) | 3,473,542 | 5,011,998 / 2,458,065 |
+  | spring-boot-webmvc component (closed) | 28,673 (138) | 80,126 (586) | 11,603 (122) | 3,601,643 | 5,153,858 / 2,495,843 |
+
+  In spring-di at size, 86% of the 206,227 B is under two entries: 106,949 B (51.9%)
+  `CglibSubclassingInstantiationStrategy.CglibSubclassCreator.createEnhancedSubclass` and
+  70,955 B (34.4%) `StandardBeanExpressionResolver.evaluate`; 623 B its `<init>` (made at
+  run time), 63 functions 5,959 B reached by reflection or interface tables (`equals`/
+  `hashCode`/`toString`, `Type.getType(Class)`), the rest 30 tiny entries. Every chain
+  starts at `AnnotationConfigApplicationContext.<init>(Class[])`. `evaluate` comes through
+  `AbstractBeanFactory.evaluateBeanDefinitionString` (`beanExpressionResolver` set in
+  `prepareBeanFactory`), called by `doResolveBeanClass` only when a bean definition's
+  `beanClassName` is non-null; `createEnhancedSubclass` through
+  `CglibSubclassingInstantiationStrategy.getActualBeanClass` only when
+  `bd.hasMethodOverrides()`, itself reached from `prepareBeanFactory` ->
+  `containsLocalBean(ENVIRONMENT_BEAN_NAME)` -> `isFactoryBean(beanName)` (the `||`
+  operand short-circuited at run time by `isFactoryDereference("environment")`, lowered
+  because a library method is lowered once for its parameter). Both guards are run-time
+  values; `MethodOverrides.addOverride` is not in the lowered set, but proving `isEmpty()`
+  needs an empty-collection object-state analysis. No general compile-time rule drops them;
+  the no-class-file-resource fact reaches only `ConfigurationClassParser`'s
+  `retrieveBeanMethodMetadata` -> `SimpleMetadataReader` (its `ClassReader` is shared with
+  CGLIB's writer). Closed Workers keep their residual in the reachability of the code the
+  start-up fold leaves; only hello-mvcfn-spring loses all three.
+- **JDK 25 never loads ASM or CGLIB for spring-di** (`java -verbose:class`: 0 classes of
+  either, 25 SpEL classes, no AST): spring-core 7.1.0 is a multi-release jar whose
+  `META-INF/versions/24` replaces `MetadataReaderFactoryDelegate` (the base returns
+  `SimpleMetadataReaderFactory`, ASM) with `ClassFileMetadataReaderFactory` (the JDK's
+  `java.lang.classfile`); the sources jar carries only the base variant. So the compiled
+  program's ASM metadata path is the JDK < 24 source, not what a JDK 25 run executes.
 - **Trap: a type of an intrinsic member is read when the intrinsic class is made**:
   `System.getProperties()` declared with `statik(.., libraryType("java.util.Properties"))`
   read `Properties` for every program naming `System` and reordered their classes (the shop
