@@ -282,6 +282,13 @@ warning: geo-sources.jar!/geo/Table.java:42:54: the class java.util.SplittableRa
   reached through geo.Table.column(String,geo.Table.ToMoney)
 ```
 
+A lambda or a method reference made for an interface whose method takes or returns a class
+no root of the source path has (a `Function<Object, Publisher<?>>` where nobody has
+`Publisher`) throws `NoClassDefFoundError` where it is made, as on a JVM, which loads those
+classes there; one whose body alone names the class is made, and throws where it is called.
+What follows such a statement in its block never runs: it is not compiled, and warns of
+nothing.
+
 The compiler prints by default the warnings in the program's own files and the library
 statements the program's classes reach in one step -- a statement in a method they call --
 then one line counting the other library statements. `--warnings-file FILE` writes the
@@ -467,7 +474,11 @@ the metadata says).
   is not found (`ClassNotFoundException`), as GraalVM's `native-image` answers by default,
   where a JDK finds any class of its class path; a class an index of annotated classes
   lists is found as before ([Annotations](servlet.md#annotations)). `Class.forName` of a
-  constant name finds its class without an entry, as `native-image` folds such a call.
+  constant name finds its class without an entry, as `native-image` folds such a call. A
+  constant name a static or private method hands on unchanged to `Class.forName`
+  (`ClassUtils.isPresent("java.net.http.HttpClient", loader)` in Spring) finds a class of
+  the JDK without an entry, as on every JDK; a class of the program or of the source path
+  asked for that way needs its entry.
 - **A library's class an entry names answers reflection as a JDK does**: its members listed
   and looked up by name and types, with their types and modifiers, the class's modifiers.
   It runs the members the entry declares: a method or a constructor (`<init>`) by its name

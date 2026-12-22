@@ -5250,6 +5250,63 @@ cases:
               sort(words, Comparator.<String>naturalOrder().reversed());
               System.out.println(words + " " + Comparator.<Integer>reverseOrder().compare(1, 2));
               conversions();
+              flow();
+          }
+
+          // java.util.concurrent.Flow: a publisher made by a lambda, the subscription it
+          // hands its subscriber, what the subscriber asks for and is given
+          static void flow() {
+              List<String> seen = new ArrayList<>();
+              java.util.concurrent.Flow.Publisher<String> publisher = subscriber -> subscriber
+                  .onSubscribe(new java.util.concurrent.Flow.Subscription() {
+                      int sent;
+
+                      boolean done;
+
+                      public void request(long n) {
+                          for (long i = 0; i < n && !done && sent < 3; i++) {
+                              subscriber.onNext("item" + sent++);
+                          }
+                          if (sent == 3 && !done) {
+                              done = true;
+                              subscriber.onComplete();
+                          }
+                      }
+
+                      public void cancel() {
+                          done = true;
+                          seen.add("cancelled");
+                      }
+                  });
+              publisher.subscribe(new java.util.concurrent.Flow.Subscriber<String>() {
+                  java.util.concurrent.Flow.Subscription asked;
+
+                  public void onSubscribe(java.util.concurrent.Flow.Subscription subscription) {
+                      asked = subscription;
+                      seen.add("subscribed");
+                      subscription.request(2);
+                  }
+
+                  public void onNext(String item) {
+                      seen.add(item);
+                      if (item.equals("item1")) {
+                          asked.request(Long.MAX_VALUE);
+                      }
+                  }
+
+                  public void onError(Throwable throwable) {
+                      seen.add("error");
+                  }
+
+                  public void onComplete() {
+                      seen.add("complete");
+                      asked.cancel();
+                  }
+              });
+              java.util.concurrent.Flow.Processor<String, Integer> none = null;
+              java.util.concurrent.Flow.Subscriber<String> taking = none;
+              java.util.concurrent.Flow.Publisher<Integer> giving = none;
+              System.out.println(seen + " " + java.util.concurrent.Flow.defaultBufferSize() + " " + (taking == giving));
           }
 
           // the interfaces from one primitive to another and of an object beside a primitive
@@ -5279,6 +5336,7 @@ cases:
       [banana, fig, kiwi, pear]
       [pear, kiwi, fig, banana] 1
       i1 l2 d3.5 1.5 8589934592 2 1.5 3 -3
+      [subscribed, item0, item1, item2, complete, cancelled] 256 true
   # A type pattern and a record pattern of a parameterized record take their arguments
   # from the type of the value they test; a sealed parameterized interface is covered by
   # the classes it permits.
@@ -23964,8 +24022,49 @@ standalone:
               System.arraycopy(words, 0, moved, 0, 3);
               words[2] = words[1] + 1;
               System.out.println(words[1] + " " + moved[1] + " " + words[2] + " " + moved[0] + moved[2]);
+              parking();
               // a thread started and not waited for ends before the program does
               new Thread(() -> System.out.println("last")).start();
+          }
+
+          static volatile boolean released;
+
+          // LockSupport: a permit given ahead, twice, is one the next park takes; a
+          // limit of no time and a deadline passed wait for nothing; an interrupt ends a
+          // park and stays set; a thread parks until it is unparked
+          static void parking() throws InterruptedException {
+              Thread main = Thread.currentThread();
+              java.util.concurrent.locks.LockSupport.unpark(main);
+              java.util.concurrent.locks.LockSupport.unpark(main);
+              java.util.concurrent.locks.LockSupport.unpark(null);
+              java.util.concurrent.locks.LockSupport.park();
+              java.util.concurrent.locks.LockSupport.parkNanos(0);
+              java.util.concurrent.locks.LockSupport.parkNanos(main, -5);
+              java.util.concurrent.locks.LockSupport.parkUntil(0);
+              main.interrupt();
+              java.util.concurrent.locks.LockSupport.park(main);
+              boolean kept = Thread.interrupted();
+              Thread parker = new Thread(() -> {
+                  while (!released) {
+                      java.util.concurrent.locks.LockSupport.park();
+                  }
+                  java.util.concurrent.locks.LockSupport.unpark(main);
+              });
+              parker.start();
+              released = true;
+              java.util.concurrent.locks.LockSupport.unpark(parker);
+              parker.join();
+              // the permit the thread gave before it ended
+              java.util.concurrent.locks.LockSupport.park();
+              String refused;
+              try {
+                  refused = String.valueOf(java.util.concurrent.locks.LockSupport.getBlocker(null));
+              }
+              catch (NullPointerException e) {
+                  refused = "no thread";
+              }
+              System.out.println("parked " + kept + " " + parker.isAlive() + " "
+                      + java.util.concurrent.locks.LockSupport.getBlocker(main) + " " + refused);
           }
       }
     stdout: |
@@ -23995,6 +24094,7 @@ standalone:
       rounds stored apart wrong: 0
       first 30 0 20 last
       -9223372036854775808 -9223372036854775808 -9223372036854775807 00
+      parked true false null no thread
       last
   # wait gives up the monitor until a notify, a limit or an interrupt; a thread that
   # does not hold the monitor is refused; an interrupt is found where a thread sleeps
@@ -29154,6 +29254,11 @@ standalone:
               // class literal and a constant name: the lookup written with them
               System.out.println(geo.Formats.method(Rect.class, "corners").invoke(shape) + " "
                       + geo.Formats.method(Rect.class, "area").getName());
+              // ... and whether a class is there, asked by a constant name a library's
+              // method passes on to Class.forName: a class of the JDK's is, as on every
+              // JDK, a name nobody has is not
+              System.out.println(geo.Formats.present("java.util.concurrent.Flow") + " "
+                      + geo.Formats.present("java.util.concurrent.Ebb"));
               // a library's class an entry names with no member, the class above it and a
               // class nested in it: each member listed whole, as a JDK lists it, its
               // generic signature too, found by a name; none of them run but the
@@ -30704,6 +30809,20 @@ standalone:
                     throw new IllegalStateException(ex);
                 }
             }
+
+            public static boolean present(String name) {
+                try {
+                    named(name, Formats.class.getClassLoader());
+                    return true;
+                }
+                catch (ClassNotFoundException ex) {
+                    return false;
+                }
+            }
+
+            private static Class<?> named(String name, ClassLoader loader) throws ClassNotFoundException {
+                return Class.forName(name, false, loader);
+            }
         }
 
         // a class in the file of another, which the program never names: the library
@@ -30830,6 +30949,7 @@ standalone:
       NoSuchMethodException: geo.Rect.close() NoSuchMethodException: geo.Rect.shutdown()
       loaded run ClassNotFoundException: geo.Absent
       4 area
+      true false
       public geo.Shelf [] geo.Stand<java.lang.String> [geo.Shelf(java.lang.String,int) throws java.io.IOException / geo.Shelf(java.lang.String,int) throws java.io.IOException, geo.Shelf(java.util.List) / geo.Shelf(java.util.List<java.lang.String>), java.lang.String geo.Shelf.name / java.lang.String geo.Shelf.name, private void geo.Shelf.hidden() throws java.lang.IllegalStateException / private void geo.Shelf.hidden() throws java.lang.IllegalStateException, protected int geo.Shelf.count / protected int geo.Shelf.count, protected static int geo.Shelf.sum(int[]) / protected static int geo.Shelf.sum(int...), public geo.Shelf() / public geo.Shelf(), public java.lang.String geo.Shelf.name() / public java.lang.String geo.Shelf.name(), public static final java.lang.String geo.Shelf.KIND / public static final java.lang.String geo.Shelf.KIND, public static java.lang.Object geo.Shelf.slot() throws java.lang.Exception / public static java.lang.Object geo.Shelf.slot() throws java.lang.Exception]
       public abstract geo.Stand [S] class java.lang.Object [protected geo.Stand() / protected geo.Stand(), protected java.util.List geo.Stand.labels / protected java.util.List<S> geo.Stand.labels, public abstract java.lang.String geo.Stand.name() / public abstract java.lang.String geo.Stand.name(), public java.lang.Comparable geo.Stand.first(java.util.Collection) throws java.lang.IllegalStateException / public <T extends java.lang.Comparable<? super T>> T geo.Stand.first(java.util.Collection<? extends T>) throws java.lang.IllegalStateException, public java.lang.String geo.Stand.toString() / public java.lang.String geo.Stand.toString(), static java.lang.String geo.Stand.kind(java.lang.Object) / static java.lang.String geo.Stand.kind(java.lang.Object)]
       static final geo.Shelf$Slot [] class java.lang.Object [private final int geo.Shelf$Slot.at / private final int geo.Shelf$Slot.at, private geo.Shelf$Slot() / private geo.Shelf$Slot(), private geo.Shelf$Slot(int) / private geo.Shelf$Slot(int), public java.lang.String geo.Shelf$Slot.toString() / public java.lang.String geo.Shelf$Slot.toString()]
@@ -31058,6 +31178,19 @@ standalone:
               catch (NoClassDefFoundError error) {
                   System.out.println(error.getClass().getName() + " named");
               }
+              // a lambda made for a function of a class nobody has, where it runs
+              StringBuilder functions = new StringBuilder(Linked.function(0));
+              for (int asked = 1; asked <= 4; asked++) {
+                  String made;
+                  try {
+                      made = Linked.function(asked);
+                  }
+                  catch (NoClassDefFoundError error) {
+                      made = error.getClass().getSimpleName();
+                  }
+                  functions.append(" | ").append(made);
+              }
+              System.out.println(functions);
               try {
                   System.out.println(Adapter.name());
               }
@@ -31191,6 +31324,33 @@ standalone:
                 return "not named";
             }
 
+            // a lambda and a method reference made for an interface whose method returns
+            // or takes a class nobody has, as a type argument gives it: a JVM loads the
+            // class where the lambda is made. One whose body alone names the class is
+            // made, and throws where it is called
+            public static String function(int asked) {
+                if (asked == 1) {
+                    java.util.function.Supplier<Gone> maker = () -> null;
+                    return "made " + (maker != null);
+                }
+                if (asked == 2) {
+                    java.util.function.Function<Gone, String> taker = String::valueOf;
+                    return "made " + (taker != null);
+                }
+                if (asked == 3) {
+                    return "made " + taken(gone -> gone == null);
+                }
+                if (asked == 4) {
+                    java.util.function.Supplier<Object> late = () -> Gone.made();
+                    return "late " + (late != null);
+                }
+                return "no function";
+            }
+
+            private static boolean taken(java.util.function.Predicate<? super Gone[]> test) {
+                return test != null;
+            }
+
             static final class Under extends Kept {
             }
 
@@ -31262,9 +31422,9 @@ standalone:
         package geo;
 
         import java.awt.Point;
+        import java.awt.event.ActionListener;
         import java.awt.event.MouseAdapter;
         import java.util.Collections;
-        import java.util.concurrent.Flow;
 
         public final class Kinds {
 
@@ -31278,7 +31438,7 @@ standalone:
                 if (asked) {
                     Object linked = new Loader().linked(String.class);
                     Object empty = Collections.EMPTY_SET;
-                    Flow.Publisher<Object> none = subscriber -> {
+                    ActionListener none = event -> {
                     };
                     Object adapter = new MouseAdapter() {
                     };
@@ -31462,6 +31622,7 @@ standalone:
       java.lang.NoClassDefFoundError under
       not named
       java.lang.NoClassDefFoundError named
+      no function | NoClassDefFoundError | NoClassDefFoundError | NoClassDefFoundError | late true
       java.lang.NoClassDefFoundError adapter
       java.lang.NoClassDefFoundError guard
       java.lang.NoClassDefFoundError watch

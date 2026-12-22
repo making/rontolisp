@@ -12,6 +12,7 @@
 package rontolisp.internal;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -24,6 +25,7 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -36,6 +38,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Flow;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -61,6 +64,13 @@ public final class Http {
 
     public static HttpRequest.BodyPublisher body(Supplier<? extends InputStream> stream) {
         return new Body(null, stream);
+    }
+
+    public static HttpRequest.BodyPublisher body(Flow.Publisher<? extends ByteBuffer> publisher, long length) {
+        if (publisher == null) {
+            throw new NullPointerException();
+        }
+        return new Published(publisher, length);
     }
 
     public static <T> HttpResponse.BodySubscriber<T> reader(Function<byte[], T> made) {
@@ -308,8 +318,9 @@ public final class Http {
     }
 
     /**
-     * What a cookie handler threw: a blocking send throws an IOException of its message
-     * holding it, the future of sendAsync fails with it, as a JDK 25's do.
+     * What a cookie handler threw, or a body's publisher failed with: a blocking send
+     * throws an IOException of its message holding it, the future of sendAsync fails with
+     * it, as a JDK 25's do.
      */
     private static final class Refusal extends RuntimeException {
 
@@ -334,7 +345,7 @@ public final class Http {
         return duration;
     }
 
-    private static final class Body implements HttpRequest.BodyPublisher {
+    private static class Body implements HttpRequest.BodyPublisher {
 
         private final byte[] octets;
 
@@ -347,6 +358,10 @@ public final class Http {
 
         public long contentLength() {
             return octets == null ? -1 : octets.length;
+        }
+
+        public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
+            subscriber.onSubscribe(new Whole(this, subscriber));
         }
 
         byte[] octets() throws IOException {
@@ -363,6 +378,155 @@ public final class Http {
             finally {
                 in.close();
             }
+        }
+    }
+
+    /**
+     * What a body of BodyPublishers hands a subscriber of the program's own, as a JDK 25's
+     * answered for a string, an array, a stream and no body: at the first request its
+     * octets as one item where it has any, then the end; a request for no item the
+     * error of the Flow API in the JDK's words, a stream's failure that error; nothing
+     * once it was cancelled.
+     */
+    private static final class Whole implements Flow.Subscription {
+
+        private final Body body;
+
+        private final Flow.Subscriber<? super ByteBuffer> subscriber;
+
+        private boolean done;
+
+        Whole(Body body, Flow.Subscriber<? super ByteBuffer> subscriber) {
+            this.body = body;
+            this.subscriber = subscriber;
+        }
+
+        public void request(long n) {
+            if (done) {
+                return;
+            }
+            done = true;
+            if (n <= 0) {
+                subscriber.onError(new IllegalArgumentException("non-positive subscription request: " + n));
+                return;
+            }
+            byte[] octets;
+            try {
+                octets = body.octets();
+            }
+            catch (IOException failed) {
+                subscriber.onError(failed);
+                return;
+            }
+            if (octets.length > 0) {
+                subscriber.onNext(ByteBuffer.wrap(octets));
+            }
+            subscriber.onComplete();
+        }
+
+        public void cancel() {
+            done = true;
+        }
+    }
+
+    /**
+     * A body a publisher gives (BodyPublishers.fromPublisher): every item it has, asked
+     * for at once and taken before the request leaves -- a JDK's client asks for one at a
+     * time and sends each as it comes. Of a length given, fewer or more octets fail the
+     * request in a JDK 25's words, without the names of its connection and thread; what
+     * the publisher fails with fails the request as what a cookie handler throws does.
+     * A body under Body, so that a program publishing none sends as it did.
+     */
+    private static final class Published extends Body {
+
+        private final Flow.Publisher<? extends ByteBuffer> publisher;
+
+        private final long length;
+
+        Published(Flow.Publisher<? extends ByteBuffer> publisher, long length) {
+            super(null, null);
+            this.publisher = publisher;
+            this.length = length;
+        }
+
+        public long contentLength() {
+            return length;
+        }
+
+        @SuppressWarnings("unchecked")
+        public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
+            ((Flow.Publisher<ByteBuffer>) publisher).subscribe(subscriber);
+        }
+
+        byte[] octets() throws IOException {
+            Taker taker = new Taker(length);
+            subscribe(taker);
+            taker.ended.join();
+            if (taker.refused != null) {
+                throw taker.refused;
+            }
+            if (taker.failed != null) {
+                throw new Refusal(taker.failed);
+            }
+            return taker.octets.toByteArray();
+        }
+    }
+
+    /** The subscriber taking a published body. */
+    private static final class Taker implements Flow.Subscriber<ByteBuffer> {
+
+        final CompletableFuture<Boolean> ended = new CompletableFuture<>();
+
+        final ByteArrayOutputStream octets = new ByteArrayOutputStream();
+
+        IOException refused;
+
+        Throwable failed;
+
+        private final long expected;
+
+        private Flow.Subscription subscription;
+
+        Taker(long expected) {
+            this.expected = expected;
+        }
+
+        public void onSubscribe(Flow.Subscription subscription) {
+            this.subscription = subscription;
+            subscription.request(Long.MAX_VALUE);
+        }
+
+        public void onNext(ByteBuffer item) {
+            if (ended.isDone()) {
+                return;
+            }
+            byte[] part = new byte[item.remaining()];
+            item.get(part);
+            octets.write(part, 0, part.length);
+            if (expected > 0 && octets.size() > expected) {
+                refused = new IOException(
+                        "Too many bytes in request body. Expected: " + expected + ", got: " + octets.size());
+                subscription.cancel();
+                ended.complete(false);
+            }
+        }
+
+        public void onError(Throwable throwable) {
+            if (!ended.isDone()) {
+                failed = throwable;
+                ended.complete(false);
+            }
+        }
+
+        public void onComplete() {
+            if (ended.isDone()) {
+                return;
+            }
+            if (expected > 0 && octets.size() < expected) {
+                refused = new IOException(
+                        "Too few bytes returned by the publisher (" + octets.size() + "/" + expected + ")");
+            }
+            ended.complete(refused == null);
         }
     }
 

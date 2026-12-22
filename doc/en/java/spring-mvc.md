@@ -269,8 +269,10 @@ the image, and `all` keeps the build's times, logback's start time and the `Inst
 Boot's property caches among them. An application that reads
 its deployment's environment as it starts leaves `startupImage` out: at `auto`, the default,
 such a start-up is left to the module. At `closed` an instance answers one request at a time,
-and a program that reaches `java.net.http.HttpClient` (a `RestClient`) is compiled as at
-`size`.
+and a request it sends through `java.net.http.HttpClient` holds it until the reply is in
+([one request at a time](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)).
+`RestClient.create()` picks that client, as on a JDK with no other HTTP client library on
+its class path.
 
 A second execution writes a Cloudflare Worker -- the module, its glue and its entry in one
 directory, which `wrangler.jsonc` names as the Worker's `main`:

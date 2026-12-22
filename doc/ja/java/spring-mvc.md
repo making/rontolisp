@@ -254,8 +254,10 @@ public class Application {
 実行がこれを見つけてイメージを採用せず、`all` は logback の開始時刻や Spring Boot のプロパティの
 キャッシュが持つ `Instant` も含めてビルドの時刻を残します。起動時にデプロイ先の環境を読むアプリケーションでは、`startupImage` を指定しません。既定の
 `auto` では、そうした起動処理はモジュールに残されます。`closed` のインスタンスはリクエストを 1 つずつ
-処理します。`java.net.http.HttpClient`（`RestClient`）に到達するプログラムは、`size` と同じように
-コンパイルされます。
+処理し、`java.net.http.HttpClient` で送ったリクエストの応答が届くまで、ほかのリクエストを受け取りません
+（[リクエストは 1 つずつ](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
+`RestClient.create()` は、クラスパスにほかの HTTP クライアントのライブラリがない JDK と同じく、
+このクライアントを選びます。
 
 もう 1 つ実行を足すと、Cloudflare Worker ができます。モジュール、グルー、エントリーが 1 つのディレクトリに
 書き出され、`wrangler.jsonc` はそのエントリーを Worker の `main` として指します。

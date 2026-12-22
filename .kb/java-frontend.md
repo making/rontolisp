@@ -392,8 +392,8 @@ the program's own files refused where written.** Asked for YAVI
     with that arity, `ClassLoader.resolveClass(..) is not supported`); a field of a JDK class
     the library lacks (`Collections.EMPTY_SET`, `Integer.TYPE`: `NoSuchFieldError`, a class
     of the library now); a lambda or a method reference made for an interface that could
-    not be read (`Flow.Publisher`: `presentTarget`, where it said `.. is not a functional
-    interface`); an anonymous class of a class that could not be read (`present()` before
+    not be read (`java.awt.event.ActionListener`: `presentTarget`, where it said `.. is not a
+    functional interface`); an anonymous class of a class that could not be read (`present()` before
     `JavaClasses.local` registers it: registered, a whole-program `isSubclassOf` walk met
     it and the `Absent` escaped as `<last unit>:1:1`); the class of an array of such a class
     where the program asks arrays' classes (`presentElement` in `classValue` and
@@ -418,13 +418,62 @@ the program's own files refused where written.** Asked for YAVI
     a `super(..)` the subset lacks, then read `this`, which was refused as before the
     supertype's constructor. Spring programs shrink with it (2026-12-14: spring-di -2,983 B,
     `rest-controller`'s Worker -10,643 B).
+  - **Nor after a local whose initializer throws where it runs** (2026-12-22, `localVariable`,
+    `throwingInitializer`): `declare` gave such a local the throw as its value and the rest of
+    its block was the `let`'s body (spring-core's `MutinyRegistrar.registerAdapters`: two
+    locals of `io.smallrye.mutiny.Uni`, then eleven statements). The fold cut that tail
+    already; what lowering it registered stayed (class values, lambdas' classes, the classes
+    used, a warning each). So a fixture pinning several refusals of one method keeps each in
+    a block of its own (`lib.Kinds`).
+  - **A lambda or a method reference whose function names a class GONE throws where it is
+    made** (2026-12-22, `linksFunction`): what the interface's method takes and returns,
+    erased, as the target's type arguments give it (`Function<Object, Publisher<?>>`, a
+    wildcard's bound, an array's element). JVMS 5.4.3.5: the call site's method type and
+    method handle resolve the classes of their descriptors. JDK 25, a probe of 30 shapes with
+    the class's file taken away: `NoClassDefFoundError: Gone` where the lambda is made for a
+    parameter or a return of the class through a type argument, `? extends` / `? super`, an
+    array (`[LGone;`), a non-generic interface, a cast lambda, a nested lambda where the outer
+    is called; MADE, and thrown where called, where only the body names the class, where the
+    erasure does not (`Function<Object, List<Gone>>`) and for an anonymous class. Only gone
+    classes (a JDK class the subset lacks is one a JVM has), dependencies only, not in a
+    lowering that is dropped (`trying`, `Late.lowers`: a candidate not chosen would throw the
+    statement), not a type an inference has still to find. **Not made** (a JDK throws, here
+    the lambda is made): a method reference whose own method names the class where the
+    function does not (`Supplier<Object> s = Holder::made`), a captured variable of such a
+    type, an inferred type argument (`pass(() -> (Gone) null)`).
+    Measured with `java.util.concurrent.Flow` added (2026-12-22, closed Workers by
+    `mvn package`, raw / gzip -9; base a0434ae41 -> `Flow` alone -> + this rule -> + the
+    local's -> as committed, the JDK's table with its new rows): hello-mvcfn-spring 926,035 /
+    503,207 -> 927,673 -> 926,205 -> 925,915 -> 925,923 / 503,192; mvcfn-spring 1,846,305 /
+    918,457 -> 1,846,978 -> 1,846,192 -> 1,845,632 -> 1,845,693 / 918,462 (gzip +5);
+    rest-controller 2,137,532 / 1,059,033 -> 2,137,731 -> 2,136,622 -> 2,136,058 -> 2,136,048
+    / 1,058,352; `spring-boot-webmvc` 5,011,998 / 2,458,091 -> 5,013,334 -> (not built) ->
+    5,006,669 -> 5,006,859 / 2,454,469; hello-servlet identical. `Flow` made spring-core's `ReactiveAdapterRegistry`
+    registrars real code where each statement threw (behind `REACTIVE_STREAMS_PRESENT`, which
+    the fold does not decide where the class is initialized by a request: `ClassUtils.forName`
+    asks `commonClassCache.get(name)` first, a `HashMap` walked for every key); with the two
+    rules `FlowAdaptersRegistrar.registerAdapters` throws at its lambdas of
+    `org.reactivestreams.Publisher` and `MutinyRegistrar`'s at its first local. Other targets
+    (same builds): mvcfn-spring's default component 10,056,191 -> 10,024,568, spring-di
+    3,544,146 -> 3,541,338 (component 3,556,594 -> 3,553,858), `spring-boot-runtime-hints`
+    26,555,281 -> 26,452,000, spring-proxies 14,042,014 -> 13,990,829 (Worker 2,673,361 ->
+    2,672,267), the Boot component 5,153,858 -> 5,146,868. Every Java example that reaches
+    no Spring is byte-identical (the 22 poms and the size report's Java rows). **One grows**:
+    rest-controller's `-Pwebmvc` Worker 2,433,250 / 1,207,956 -> 2,433,576 / 1,207,102 (+326
+    / -854), 12 functions fewer: `Flow` alone +177 (two classes more in the class tables,
+    `%class-annotations%placed` +120: the anonymous `Flow.Subscription` and the lambda's
+    class `FlowAdaptersRegistrar`'s eager initialization makes), the two rules +89 where the
+    ids they renumber re-encode the seven `_dispatch_*` selectors 50 to 131 B larger each
+    (+498, [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "Sparse
+    arity ladders") against 409 B less of other code.
   Pinned: java-spec `a-library-s-code-naming-what-the-subset-lacks-throws-only-where-it-runs`
   (a JDK class the subset lacks in a type test, a pattern, a cast and a catch clause; a class
   the library was compiled against, absent where the program runs, thrown as under the JDK:
   `JavaSpecE2eTest` compiles a case's `provided:` apart, off the JDK leg's class path; a method
   the subset lacks never run), `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`
   (the warning's words, the throwing function, the class withdrawn under another; `geo.Kinds`
-  and `lib.Kinds` the n47 kinds; `geo.Dated` the o34 ones).
+  and `lib.Kinds` the n47 kinds; `geo.Dated` the o34 ones; `Linked.function` the lambdas of a
+  class gone, the JDK leg their oracle).
 - **Missing where the program runs (`JavaClass.gone`) vs lacking from the subset**
   (2026-11-30): a class no root has and no JDK package holds (`JavaClasses.NotFound`), or one
   under such a class, is GONE -- a JVM cannot load it either. A JDK class the subset lacks, or
@@ -1981,6 +2030,36 @@ Nobody read GraalVM's or OpenJDK's sources
   - **The two `resources` entries** bound the table more than they name files: without
     them hello-mvcfn-spring's Worker is 2,088,472 / 1,109,603 (+274,656 / +216,298), every
     file carried ("Resources": no static bound reaches Spring's lookups).
+- **A constant name handed on to `Class.forName` finds a class of the JDK's** (2026-12-22,
+  `forwardsName`, `forwardedForName`, `JavaClasses.forwardedNames`): a parameter of a static
+  or private method, of the program or a dependency, that the method passes unassigned to
+  `Class.forName` or to such a parameter of another (`ClassUtils.isPresent` -> `forName` ->
+  `Class.forName(name, false, loader)`); a call giving a constant there makes the class
+  findable where the JDK's table lists it (`JavaJdkMembers`, `listed`). A JDK has its own
+  classes whatever its class path, and `findable` only ever answers what a JDK finds, so
+  the rule cannot answer otherwise than a JDK. Why: `DefaultRestClientBuilder`'s
+  `JDK_CLIENT_PRESENT` ("One thread of a component", `RestClient`).
+  **Why not every class the program has** (the same rule with no JDK test, measured
+  2026-12-22 over the two lowering rules of "A library from the source path"; closed Workers,
+  raw): the three MVC Workers find one name more, `RestClientException`
+  (`DisconnectedClientHelper`): hello-mvcfn-spring 925,915 -> 926,153 (+118 over base
+  a0434ae41), mvcfn-spring 1,845,632 -> 1,845,828, rest-controller 2,136,058 -> 2,136,264. The
+  Boot example finds nine -- `tools.jackson.databind.ObjectMapper` (`WebMvcConfigurationSupport`,
+  `DefaultHttpMessageConverters`, Boot's `JsonParserFactory`), `RestClientException`,
+  `OncePerRequestFilter` (`AbstractFilterRegistrationBean`), `StandardServletEnvironment`,
+  `ConfigurableWebEnvironment`, `ServletContextResource`, `JacksonAnnotation`
+  (`BindingReflectionHintsRegistrar`), `jakarta.servlet.Servlet` (log4j-api's `Constants`),
+  `org.apache.logging.slf4j.SLF4JProvider` (Commons Logging) --: 5,006,669 -> 5,008,277, and
+  every request a 500: with `jacksonPresent` Spring MVC registers its Jackson advice, which
+  asks `AbstractJackson2HttpMessageConverter.class.isAssignableFrom(..)`, a class literal of
+  a class the subset takes as unlinked, which throws here where a JDK's `ldc` loads the
+  class without linking it. Each of the names is a JDK's answer and a native image's with
+  no metadata today (`ch.qos.logback.classic.LoggerContext`, `SLF4JBridgeHandler` and
+  `java.util.logging.LogManager` are found by the AOT output's and the starter's entries).
+  Not followed: `ClassLoader.loadClass`, a name a method builds (`ClassUtils.forName`'s
+  nested-class retry), a method that is neither static nor private.
+  Pinned: java-spec `a-program-uses-a-library-read-as-source-from-its-source-path`
+  (`geo.Formats.present`: `java.util.concurrent.Flow` and a name nobody has).
 - **A condition the classes the program has decide: measured, not kept** (2026-12-18 on
   2440a8732; the diff: `.todo/artefacts/o27-spring-aot-output-compiled-to-wasm-no-hand-written-metadata/class-presence-outcomes.diff`).
   Spring's `PreComputeFieldFeature` computes every `org.springframework..*Present`
@@ -8021,6 +8100,31 @@ member) or is refused where the request is sent (`deviations.md`, "The HTTP clie
   cookies of one path length by its store's own structure (one `.example.com` cookie came
   second among the host's in one probe, third in another), ours by the order kept, domain matches first; its
   `getURIs` order; its log of a field `put` cannot read.
+- **A body a publisher gives** (2026-12-22; `BodyPublishers.fromPublisher`, `Http.Published`,
+  `Taker`): every `BodyPublisher` is a `Flow.Publisher<ByteBuffer>`, as the API has it. All of
+  a published body is taken before the request leaves, as `ofInputStream`'s: the client asks
+  for everything at once (`request(Long.MAX_VALUE)`) and waits for the end on a future. A JDK
+  25 asks for one item at a time (two requests more than the items it is given) and sends
+  each, in chunks where no length was given. **Why all at once**: Spring's
+  `OutputStreamPublisher` writes on a thread of its own and parks it while nothing is asked
+  for -- on one thread of a component a wait for the thread below, refused. JDK 25, probes
+  (`PubProbe`, `Zero`, the corpus case their record): `(null)` a `NullPointerException`, a
+  length under 1 `IllegalArgumentException: non-positive contentLength: N` ahead of the null;
+  fewer or more octets than the length an `IOException`, `Too few bytes returned by the
+  publisher (3/5)` / `Too many bytes in request body. Expected: 5, got: 7`, a JDK's behind the
+  names of its connection and thread (`SocketTube(1) [main] `, not carried); `onError(t)` an
+  `IOException` of `t`'s message holding it from `send` and `t` itself from `sendAsync`
+  (`Refusal`, as a cookie handler's); a redirect that keeps the body subscribes again. A
+  body of `BodyPublishers` subscribed to by the program (`Body.subscribe`, `Whole`): at the
+  first request its octets as one item where it has any, then the end; a request for none
+  `IllegalArgumentException: non-positive subscription request: N`; a stream's failure that
+  error; nothing after `cancel`. **`Published` is a class under `Body`**, which lost its
+  `final`: with a class beside it (`Sent`, both under it) a client that publishes nothing
+  grew (`examples/java/http`'s `Client` component 545,079 -> 545,196, closed 271,477 ->
+  271,527); under `Body` both are byte-identical. A `BodyPublisher` of a program's own class
+  stays refused: taking any publisher would put the taker in every program that sends a body.
+  Pinned: java-http-spec `async`, `a-body-a-publisher-gives` (a publisher giving in the
+  thread asking and in one of its own), `subset` (the refusal).
 - **Not made** (`.todo/k95`): bodies as they arrive, the `--host-fetch` reactor as a leg,
   `URI`'s constructors of several parts.
 
@@ -10024,6 +10128,19 @@ as it does on a host.**
 - **What is there**: `doc/en/java/classes.md`; the atomics, the adders and the accumulators
   are `Number`s ("The decisions"); what a pool is not, `ThreadGroup` and the rest:
   `.todo/k21`. Each member's behaviour is a JDK 25's answer to a probe run on four backends.
+- **`Flow` is its four interfaces and `defaultBufferSize()`** (256, JDK 25's answer; no
+  `SubmissionPublisher`): what a program reaches it for is a library's types (Spring's
+  `OutputStreamPublisher`, `ReactiveAdapterRegistry`), and what it costs a program that names
+  none is "A library from the source path", the lambda rule's measurements.
+- **`LockSupport` is a permit a thread: an object waited on as any monitor** (2026-12-22; a
+  `WeakHashMap` by thread, so `park` waits where `Object.wait` does on every target and one
+  thread of a component runs the started threads above it). From the API alone: a permit
+  given ahead is taken by the next `park`, there is one at most, an interrupt ends a park and
+  stays set, a limit of no time waits for nothing, `park` may return early. A limit is whole
+  milliseconds, a part counted as one (`Object.wait(long)`). Why: Spring's
+  `OutputStreamPublisher` parks its writer for demand ("java.net.http", a body a publisher
+  gives). Pinned: java-spec `threads-are-started-joined-and-hold-monitors` (`parking`, the
+  `WASM_CLOSED` leg too).
 - **`PriorityBlockingQueue` and `DelayQueue` are a `PriorityQueue` under the queue's monitor**
   (k21, the `queues/` probes of its artefacts): a JDK's of each answered as its `PriorityQueue`
   under the same seeded operations (400 seeds of 120 steps, no difference), so the text,
@@ -10880,44 +10997,25 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   `sendAsync(request, ofInputStream())` then an untimed `get()`; a read timeout is
   `new CompletableFuture<Void>().completeOnTimeout(null, ms).thenRun(cancel)`, a delayer resting
   that wakes in the reply's wait and ends the request thread's wait, held until the reply or
-  thirty seconds. A request body is `BodyPublishers.fromPublisher` over `OutputStreamPublisher` on
-  the factory's executor, which the library does not have (refused where it runs).
-  Measured 2026-12-21 (the Boot example plus a `@RestController` relaying through a
-  `RestClient`, `mvn package`, `closed` + `startupImage`, wasmtime 51.0.0; probe sources in no
-  tree):
-  - **`RestClient.create()` picks `SimpleClientHttpRequestFactory` here**, a JDK
-    `JdkClientHttpRequestFactory`: `DefaultRestClientBuilder.JDK_CLIENT_PRESENT` is
-    `ClassUtils.isPresent("java.net.http.HttpClient")`, a `Class.forName` of a parameter, which
-    finds what metadata or a constant at the call names only (a native image is told `true` by
-    Spring's `PreComputeFieldFeature`). Its first call is a 500, `NoSuchMethodError:
-    URL.openConnection(Proxy)` (one statement holds both arms of `proxy != null ? ..`; the
-    subset has no `HttpURLConnection` either).
-  - **Tried, not kept: a constant passed to `Class.forName` through an unassigned parameter**
-    of a static or private method, found as `literalForName` finds one (`ClassUtils.isPresent`,
-    `forName`, `resolveClassName`, Commons Logging's `isClassAvailable`): the JDK's answer, but
-    in the Boot example it flips 15 names (`ch.qos.logback.classic.LoggerContext`,
-    `java.util.logging.LogManager`, `tools.jackson.databind.ObjectMapper`,
-    `org.slf4j.bridge.SLF4JBridgeHandler`, `org.apache.commons.logging.impl.LogFactoryImpl`,
-    `java.net.http.HttpClient`, ..), and every request was a 500: Spring MVC's Jackson body
-    advice asks `AbstractJackson2HttpMessageConverter.class.isAssignableFrom(..)`, a class
-    literal of a class the subset takes as unlinked (no jackson-core 2), which throws here where
-    a JDK's `ldc` loads the class without linking it. Each flipped name changes what the program
-    runs (the logging system first).
-  - **`java.util.concurrent.Flow`, not kept** (the API's names; JDK 25 probe: `defaultBufferSize()`
-    256, `Publisher` a `@FunctionalInterface`, one private constructor): raw / gzip -9, base ->
-    with it, hello-mvcfn-spring's Worker 926,000 / 503,162 -> 927,645 / 503,969, mvcfn-spring's
-    1,846,305 / 918,457 -> 1,846,937 / 919,700, rest-controller's 2,137,496 / 1,059,002 ->
-    2,137,718 / 1,059,138, the Boot example's 5,011,998 / 2,458,091 -> 5,012,619 / 2,458,728;
-    hello-servlet identical. What grows is `ReactiveAdapterRegistry`'s registrars
-    (`FlowAdaptersRegistrar`'s anonymous `Flow.Subscription` and lambda, `ReactorRegistrar`'s
-    `EMPTY_FLOW`), lowered where they threw, behind `REACTIVE_STREAMS_PRESENT` (no
-    `org.reactivestreams`: false on a JDK and here), so never run.
-  - **With `Flow` and `requestFactory(new JdkClientHttpRequestFactory())`** the GET answers as a
-    JDK's at `component-closed`: the origin's body (21-35 ms after the first request), an
-    origin's 404 a 500 (`HttpClientErrorException$NotFound`). 5,618,132 / 2,559,126 B beside
-    the example's 5,154,908 / 2,497,156; first request of a fresh `wasmtime serve` 1.19-1.24 s
-    (`/` or the relay) beside the example's 0.32-0.34 s: its build warns `the fold of the
-    start-up's heap had not ended within its budget`, so the start-up runs where it starts.
+  thirty seconds. A request body is `BodyPublishers.fromPublisher` over `OutputStreamPublisher`,
+  which writes on the factory's executor (a `SimpleAsyncTaskExecutor`: a thread a body) and
+  parks it for demand (`LockSupport`); the client asks for everything at once, so the writer
+  runs to its end above the request thread's wait ("java.net.http", a body a publisher gives).
+  - **`RestClient.create()` picks the JDK's client, as on a JDK** (2026-12-22):
+    `DefaultRestClientBuilder.JDK_CLIENT_PRESENT` is `ClassUtils.isPresent(
+    "java.net.http.HttpClient", loader)`, a constant handed on to `Class.forName`, which finds
+    a class of the JDK's ("Reflection from reachability metadata"). Before, it picked
+    `SimpleClientHttpRequestFactory`, whose first call was a 500 (`NoSuchMethodError:
+    URL.openConnection(Proxy)`). What it needed besides: `java.util.concurrent.Flow`
+    (`JdkClientHttpRequest` names `OutputStreamPublisher`), which costs a Spring Worker
+    nothing with the two rules of "A library from the source path".
+  - **A Worker that reaches the client needs `hostFetch`**: its `--no-wasi` build refuses
+    `rontolisp:fetch` otherwise (the relay probe's `worker` execution, which built while the
+    client picked was the one that never ran).
+  - **Not a JDK's yet: `RestClient.create()`'s converters** (`DefaultHttpMessageConverters`
+    asks `ClassUtils.isPresent("tools.jackson.databind.ObjectMapper", ..)`, a class of the
+    source path: found with an entry of metadata only). A JSON body through it has no
+    converter here where a JDK has Jackson's; `.todo/o76`.
 - **What is refused beyond a reactor's `closed`**: nothing. `main` waiting for ever after
   `start()` is, as there. A program's own thread waiting with a deadline above a sleeping one is
   too, so an asynchronous servlet whose task sleeps is: servlet-httpserver's `Timeouts` is such a

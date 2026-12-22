@@ -289,6 +289,13 @@ warning: geo-sources.jar!/geo/Table.java:42:54: the class java.util.SplittableRa
   reached through geo.Table.column(String,geo.Table.ToMoney)
 ```
 
+インタフェースのメソッドが、ソースパスのどのルートにも無いクラスを引数か戻り値に取る場合
+（どこにも `Publisher` が無いときの `Function<Object, Publisher<?>>`）、そのインタフェースのラムダや
+メソッド参照は、作る時点で `NoClassDefFoundError` を投げます。JVM がその時点でこれらのクラスを
+ロードするためで、JVM でも同じ結果になります。本体の中だけでそのクラスを参照するラムダは作られ、
+呼び出した時点で投げます。こうした文の後ろにある同じブロックの文は実行されないので、コンパイルせず、
+警告も出しません。
+
 コンパイラが既定で表示するのは、プログラム自身のファイルの警告と、プログラムのクラスが
 1 ステップで（そのクラスが呼ぶメソッドの中で）到達するライブラリの文で、それ以外の
 ライブラリの文は件数 1 行にまとめます。完全な一覧は `--warnings-file FILE` が書き出し、
@@ -474,7 +481,10 @@ ResourceBundle messages = ResourceBundle.getBundle("app.messages", Locale.UK);
   既定ではそう答えます。JDK はクラスパスにあるどのクラスも見つけます。アノテーション付きクラスの索引が
   挙げるクラスは、これまでどおり見つかります（[アノテーション](servlet.md#annotations)）。定数の名前を
   渡す `Class.forName` は、項目がなくてもそのクラスを見つけます。`native-image` がこの呼び出しを
-  コンパイル時に畳み込むのと同じです。
+  コンパイル時に畳み込むのと同じです。static または private のメソッドが定数の名前をそのまま
+  `Class.forName` に渡す場合（Spring の `ClassUtils.isPresent("java.net.http.HttpClient", loader)`）、
+  JDK のクラスは項目がなくても見つかります。どの JDK にもそのクラスがあるためです。プログラムや
+  ソースパスのクラスをこの形で探すときは、項目が必要です。
 - **項目が名前を挙げるライブラリのクラスは、JDK と同じようにリフレクションに答えます。** メンバーを
   一覧にし、名前と型で検索し、メンバーの型と修飾子、クラスの修飾子を返します。実行するのは項目が
   宣言するメンバーです。メソッドとコンストラクタ（`<init>`）は名前と引数の型で、フィールドは名前で
