@@ -256,7 +256,7 @@ The component runs the application on one thread
 ([`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)),
 its start-up run where the module is compiled (`startupImage` `all`): `SpringApplication.run`
 has ended when an instance starts, so a first request is answered in 0.1 s where it takes
-5.8 s or more otherwise. **What Spring Boot asks its host as it starts is fixed with it**
+1.1 s or more otherwise. **What Spring Boot asks its host as it starts is fixed with it**
 (`config` and `all`'s answers): no environment variable and no configuration file beside the
 module is there then, so `SERVER_PORT` or `SPRING_APPLICATION_JSON` in the deployment changes
 nothing; `application.properties` configures the application
@@ -364,8 +364,8 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 
 | | Size | gzip -9 | Start |
 | --- | --- | --- | --- |
-| the component, under `wasmtime serve` | 4,973,034 B | 2,407,212 | an instance's first request in 0.09-0.14 s |
-| the component with its start-up left to it | 5,337,109 B | 2,397,498 | 1.6-1.7 s, as the instance starts |
+| the component, under `wasmtime serve` | 4,518,870 B | 2,149,821 | an instance's first request in 0.09-0.14 s |
+| the component with its start-up left to it | 4,957,228 B | 2,172,687 | 1.1-1.3 s, as the instance starts |
 | the component at `<optimize>size</optimize>` | 16,110,258 B | 4,240,458 | 2.5-2.6 s |
 | the component at the default level | 26,445,679 B | 5,197,594 | 1.7-1.8 s |
 | the Worker, `startupImage` `all` | 4,381,187 B | 2,111,787 | its first request under node 24 in 220-346 ms with its memory packed as LZ4; in Huffman codes as it is, the instance is made in some 6 ms more |
@@ -404,7 +404,7 @@ and an instance's first request shorter: the component's execution asks for `con
 the start time Spring's context keeps (`StaticWebApplicationContext.startupDate`) is written
 again where an instance starts
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
-The component is compiled at `closed` too: 2.1 MB, 1.0 MB with gzip, against 11.6 MB and 2.5 MB
+The component is compiled at `closed` too: 1.95 MB, 0.94 MB with gzip, against 11.6 MB and 2.5 MB
 at the default level.
 
 [`examples/java/spring-proxies/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-proxies)

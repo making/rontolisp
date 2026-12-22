@@ -45,10 +45,9 @@ of body and 628,808 B of machine code.
    bytes (`.kb/symbol-runtime-api.md`, "`_intern` is a hash table").
 5. **The LZ4 decoder's literals by `memory.init`** out of the segment, a sequence of none no
    call: 17 B less of decoder and 2 of its 12 ms on Boot's stream, measured in o87 and not
-   made. A default-level module and a served component keep LZ4
-   (`.kb/optimize-dead-code-elimination.md`, "The initial memory, packed: Huffman codes by
-   block"), so it stands by itself; whether a served component at `closed` keeps it is todo
-   o92's.
+   made. A default-level module keeps LZ4, and so does a size level where LZ4's module is the
+   smaller (`.kb/optimize-dead-code-elimination.md`, "The initial memory, packed: Huffman codes
+   by block"), so it stands by itself.
 
 ## Exit
 

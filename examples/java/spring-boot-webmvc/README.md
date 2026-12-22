@@ -80,7 +80,7 @@ subset follows.
 The component's start-up and the Worker's run where the module is compiled
 ([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)),
 which `<startupImage>all</startupImage>` asks for: the component answers its first request in
-0.1 s, not in 5.8. The times of those lines are the build's, and so is the configuration: an
+0.1 s, not in 1.2. The times of those lines are the build's, and so is the configuration: an
 environment variable set for `wasmtime serve` (`SPRING_APPLICATION_JSON`, `SERVER_PORT`) or a
 file beside the module is not read as the application starts. Without `startupImage` the
 component reads them, and starts in its first request. `all` rather than `config` because

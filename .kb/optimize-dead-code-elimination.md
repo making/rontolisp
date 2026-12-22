@@ -801,12 +801,24 @@ The segment reading, the span's choice, the renumbering and the module made agai
 `am.ik.wasm.WasmHuffmanDataPack` (2026-12-22), the second pack `WasmDataPack.pack(module, true)`
 weighs: LZ77 tokens over the whole image as the window, canonical Huffman codes that change by
 block, decoded where the image stands. **The size levels take the smaller raw module of the
-two** (`WasmLispCompiler.packsSmallest`: `size` and `closed`, not a component that serves,
-whose every instance decodes -- it keeps LZ4 and its bytes); the default level keeps LZ4.
-That rule was set against the range coder's decoding; with this pack a served component at
-`closed` is 8-9% smaller and its first request under `wasmtime serve` the same within the
-noise, measured and left to the user's decision
-(`.todo/o92-a-served-component-at-closed-in-huffman-codes.md`).
+two** (`size` and `closed`, a component serving requests at `closed` included, though each
+of its instances decodes its memory: the user's decision, 2026-12-22); the default level
+keeps LZ4. At `size` a served component packs nothing (`WasmLispCompiler.packsData`). Pins:
+`WasmExportCompilerTest#serveComponentExportsTheIncomingHandlerAndAtClosedTakesTheSmallerPack`;
+the components run by `FetchSpecE2eTest`'s `component-closed` legs.
+
+Served components at `closed` (2026-12-22, merged with `1f85c7162`, raw / `gzip -9 -n`; LZ4
+is the same tree without the rule; every Worker beside them is the same bytes):
+
+| component | LZ4 | the smaller of the two |
+| --- | --- | --- |
+| `hello-mvcfn` (lite) | 262,166 / 115,374 | 252,055 / 113,273 |
+| `hello-mvcfn -Pspring` | 907,801 / 488,439 | 804,124 / 431,579 |
+| `rest-controller` | 2,133,862 / 1,041,145 | 1,949,091 / 937,741 |
+| `rest-controller -Pwebmvc` | 2,419,672 / 1,183,958 | 2,195,740 / 1,054,642 |
+| `spring-boot-rest-client` | 5,060,214 / 2,438,899 | 4,598,979 / 2,177,491 |
+| `spring-boot-webmvc` | 4,973,034 / 2,407,212 | 4,518,870 / 2,149,821 |
+| its start-up left to it | 5,337,109 / 2,397,498 | 4,957,228 / 2,172,687 |
 
 - **Why codes by block, and no adaptive coder**: three coders were built and measured on the
   Boot Worker's image (3,208,784 B at `e59586aca`; a module holding the image alone, raw /
@@ -920,8 +932,7 @@ mvcfn-spring's 1,658,813 / 812,922 (5,128,393 / 1,656,282 at `size`); hello-mvcf
 790,692 / 429,162 (4,953,463 / 1,607,383 at `size`); the lite hello-mvcfn's 239,660 /
 107,744; hello-servlet's 204,632 / 90,562. **What keeps LZ4 is the same bytes there**
 against the tree without the pack: the default level's hello-clack Worker, postgres-hello's
-component, mlp, nn-vec and ironclad-demo, and rest-controller's served component at
-`closed` (2,457,814; Boot's 5,097,550 / 2,480,290). `doc/en/compiling/wasm.md`'s size
+component, mlp, nn-vec and ironclad-demo. `doc/en/compiling/wasm.md`'s size
 table measured again there (default -> `size`): ironclad-demo 1,357,816 -> 586,277, nn-vec
 46,883 -> 23,076, mlp 32,074 -> 19,778, postgres-hello's component 3,002,282 -> 1,239,255,
 hello-clack's Worker 1,520,995 -> 774,609; its run times are 2026-12-10's (at load 35-220
