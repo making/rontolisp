@@ -161,8 +161,10 @@ write one linear-memory cell, when no surviving function reads that cell. Claima
 `WasmTreeShaker.OwnedDataSegment(segmentIndex, ownerFuncIndices)` names a segment whose bytes are
 referenced exclusively by those functions, dropped when every owner is unreachable. **The shaker
 cannot verify the exclusivity claim** (a linear-memory reference is an indistinguishable
-`i32.const`), so it is the CALLER's invariant. Only claimants: the two Unicode case-fold range
-tables (~16.4 KB, `WasmCaseFoldRuntimeBuilder`), owned by `_char_upcase`/`_char_downcase` -- owner
+`i32.const`), so it is the CALLER's invariant. Only claimants: the five Unicode character-class range
+tables (`WasmCaseFoldRuntimeBuilder`: upper 4,830, lower 4,718, canon 4,872, isLetter 3,385,
+digit 560 B; 18.4 KB total on JDK 25), each owned by its sole reader
+(`_char_upcase`/`_char_downcase`/`_char_canon`/`_char_alpha_p`/`_char_digit`) -- owner
 indices shifted by the injected host-import count, because the shake runs after
 `WasmImportInjector`. Pinned by `orphanedCaseFoldTableSegmentsAreDropped`.
 
@@ -713,6 +715,15 @@ component packs nothing). The gzip move is alignment noise (-790 to +500 B). A W
 their data indices renumbered, the decoder's own index, the memory read back, a far segment
 left active, the module left alone under the saving), `WasmTreeShakerCorpusTest`,
 `JavaSpecE2eTest`.
+
+**The saving floor lowered 16 KiB -> 1 KiB (2026-12-22).** `DataPackSegments.MIN_SAVING`
+counted the decoder in `after`, so packing below it never grows raw; the 16 KiB floor made a
+module whose data SHRANK stop packing: compact character tables (.todo/269) moved httpbin's
+saving to 13.6 KiB, it stayed unpacked, and raw grew 146,879 -> 160,261 B (+13,382). At
+1 KiB it packs again: httpbin 144,003 B raw / 60,204 gzip (base 146,879 / 62,823), its
+component core the same; Workers under the old floor now pack where they save (numbers in the
+.todo/269 commit). `WasmDataPackTest`'s floor assertion still holds (its module saves far more
+than 1 KiB); a module whose saving is negative stays unpacked.
 
 **The Worker's data packed (2026-12-18)** -- raw / `gzip -9 -n` (B). Every non-served target
 packs its initial memory with `WasmDataPack`, a `--no-wasi` module (a Worker) included, and a

@@ -806,10 +806,11 @@ class WasmTreeShakerTest {
 
 	@Test
 	void orphanedCaseFoldTableSegmentsAreDropped() {
-		// The ~16 KB Unicode case-fold tables ride in their own data segments owned by
-		// _char_upcase/_char_downcase. A program that never case-folds loses both
-		// segments with the helpers; one that folds keeps them and still works (behavior
-		// pinned by WasmLispCompilerIntegrationTest).
+		// The two compact (~9.5 KB together) Unicode case-fold tables ride in their own
+		// data segments owned by _char_upcase/_char_downcase. A program that never
+		// case-folds loses both segments with the helpers; one that folds keeps them (the
+		// data pack then packs them into its one segment, still over 4 KB) and still
+		// works (behavior pinned by WasmLispCompilerIntegrationTest).
 		// The case fold has to be over a value the COMPILER cannot know, or the
 		// pure-builtin literal fold evaluates it and the helpers are unreachable after
 		// all (.kb/pure-builtin-fold.md) -- which is the third case asserted below.
@@ -821,7 +822,7 @@ class WasmTreeShakerTest {
 		Module.parse(folding).assertWellFormed();
 		Module.parse(literalFolded).assertWellFormed();
 		assertThat(dataSectionSize(hello)).isLessThan(512);
-		assertThat(dataSectionSize(folding)).isGreaterThan(16000);
+		assertThat(dataSectionSize(folding)).isGreaterThan(4000);
 		assertThat(dataSectionSize(literalFolded)).isLessThan(512);
 		// 1024 also pins the literal-print specialization (WasmLiteralPrint): without
 		// it the generic printer family alone puts the module near 6 KB.

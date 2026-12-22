@@ -357,11 +357,10 @@ reconstructs `(complex (realpart x) (imagpart x))` so the wasm site takes the st
 ## `(scheme char)` (2026-09-19, `.todo/879`)
 
 **Invariant: every answer is the JDK's Unicode data (Unicode 16 on Java 25), identical on all
-four backends by construction.** Common Lisp's classifiers are not: `alpha-char-p` and
-`digit-char-p` are ASCII-only on wasm (141,028 alphabetic code points on the interpreter and
-the JVM, 52 on wasm), and `upper-case-p`/`lower-case-p` answer "has a mapping", not the
-Unicode `Uppercase`/`Lowercase` property (`ǅ` is both there, neither in Unicode; `ª`, `ℂ`,
-`𝐀` have no mapping and are cased). `char-upcase`/`char-downcase` ARE uniform
+four backends by construction.** Common Lisp's `alpha-char-p`/`digit-char-p` are Unicode's
+on all four backends too (`.kb/characters-code-points.md`; 141,028 alphabetic code points),
+but `upper-case-p`/`lower-case-p` answer "has a mapping", not the Unicode `Uppercase`/`Lowercase`
+property (`ǅ` is both there, neither in Unicode; `ª`, `ℂ`, `𝐀` have no mapping and are cased). `char-upcase`/`char-downcase` ARE uniform
 (`.kb/characters-code-points.md`) and are used as is.
 
 - **Tables are generated, not written** (`scheme/SchemeCharacters`, appended by

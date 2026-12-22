@@ -5474,8 +5474,9 @@ measured programs.
   JDK writes `xnull` (the last line of
   `the-standard-input-is-read-as-bytes-and-through-a-reader`).
 - **`Character`'s tests are the Unicode tables' on every backend.** The host's `alpha-char-p`
-  and `digit-char-p` are ASCII-only on wasm (`.todo/269`): over them `isLetter('é')` was
-  `false` on wasm alone, and `isUpperCase` meant "has a mapping" (`ª`, `ǅ`). The tests read
+  and `digit-char-p` are full Unicode on every backend now (.todo/269 fixed the wasm side,
+  2026-12-22: `isLetter('é')` was `false` on wasm alone), and `upper-case-p` means "has a
+  mapping" (`ª`, `ǅ`) rather than Java's `isUpperCase`. The tests read
   the regex engine's table (`%regex-uni-combo`, a running JDK's answers:
   [regex-engine.md](regex-engine.md), "Tables") through `%java-char-combo`, the first 256 code
   points kept in a vector, each filled where first asked from their own runs

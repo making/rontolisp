@@ -13,8 +13,12 @@ import org.jspecify.annotations.Nullable;
  */
 final class DataPackSegments {
 
-	/** The least a pack must save to be worth its decoder and the start-up it costs. */
-	static final int MIN_SAVING = 16 * 1024;
+	/**
+	 * The least a pack must save (raw bytes, decoder included). A floor of 16 KiB made
+	 * any shrink of the data that left a module just under it stop packing and grow the
+	 * module by the whole unpacked image (httpbin 2026-12-22).
+	 */
+	static final int MIN_SAVING = 1024;
 
 	/** A gap of this many bytes between active segments splits them into runs. */
 	static final int CLUSTER_GAP = 65536;

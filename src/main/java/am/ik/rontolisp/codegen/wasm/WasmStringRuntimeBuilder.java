@@ -3923,10 +3923,15 @@ final class WasmStringRuntimeBuilder {
 	 * Builds {@code _string_eq} ({@code ignoreCase} false) or {@code _string_equal}
 	 * ({@code ignoreCase} true). Params 0 and 1 are strings. Returns the symbol {@code t}
 	 * on equality -- {@code _t_sym}'s, so a comparison builds nothing -- otherwise nil.
-	 * @param ignoreCase whether the comparison is case-insensitive (ASCII)
+	 * @param ignoreCase whether the comparison is case-insensitive (by code point)
 	 * @return the function body
 	 */
 	static byte[] buildStringEqBody(boolean ignoreCase) {
+		return ignoreCase ? buildStringEqualBody() : buildExactStringEqBody();
+	}
+
+	// _string_eq: byte-for-byte equality of two strings of the same byte length.
+	private static byte[] buildExactStringEqBody() {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// Locals 2..5: i, n, ca, cb (i32); 6..7: aArr, bArr ($str_bytes).
@@ -3962,9 +3967,9 @@ final class WasmStringRuntimeBuilder {
 		set(w, ca);
 		arrGetLocal(w, bArr, i);
 		set(w, cb);
-		// if (norm(ca) != norm(cb)) return nil
-		emitMaybeLower(w, ca, ignoreCase);
-		emitMaybeLower(w, cb, ignoreCase);
+		// if (ca != cb) return nil
+		emitMaybeLower(w, ca, false);
+		emitMaybeLower(w, cb, false);
 		w.write(Instruction.I32_NE);
 		w.write(Instruction.IF, 0x40);
 		w.write(Instruction.REF_NULL);
@@ -3981,6 +3986,127 @@ final class WasmStringRuntimeBuilder {
 		// all bytes equal -> t
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_T_SYM);
+		w.write(Instruction.END); // result block
+		w.write(Instruction.END); // function
+		return body.toByteArray();
+	}
+
+	// _string_equal: walks both strings ONE CODE POINT AT A TIME between their framing
+	// quotes and compares the equalsIgnoreCase normal form _char_canon(cp) -- so the
+	// result equals Java's String.equalsIgnoreCase for every code point (U+0130 vs "i",
+	// Kelvin sign vs "k", dotless i vs "I", astral Deseret, ...), even when the fold
+	// changes a sequence's UTF-8 byte width and the strings differ in byte length. Two
+	// ASCII bytes compare through an inline ASCII fold with no table call; a non-ASCII
+	// byte on either side routes the pair through UTF-8 decode and _char_canon. Equal
+	// only when both strings run out at the same character. Pinned by ci-spec
+	// character-predicates-and-string-equal-full-unicode.
+	private static byte[] buildStringEqualBody() {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		// Locals 2..13 (i32): pa, pb, ea, eb, ca, cb, sa, sb, cpA, cpB, kA, kB;
+		// 14..15: aArr, bArr ($str_bytes).
+		declareI32AndStrArrayLocals(w, 12, 2);
+		int pa = 2, pb = 3, ea = 4, eb = 5, ca = 6, cb = 7, sa = 8, sb = 9, cpA = 10, cpB = 11, kA = 12, kB = 13,
+				aArr = 14, bArr = 15;
+		// Result block: a string struct (t) or null (nil).
+		w.write(Instruction.BLOCK);
+		w.writeRefType(true, Type.EQ.code());
+		// aArr = a.data; bArr = b.data; pa = pb = 1; ea = len(a) - 1; eb = len(b) - 1
+		setStrArray(w, 0, aArr);
+		setStrArray(w, 1, bArr);
+		i32(w, 1);
+		set(w, pa);
+		i32(w, 1);
+		set(w, pb);
+		emitStrLen(w, 0);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		set(w, ea);
+		emitStrLen(w, 1);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		set(w, eb);
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.LOOP, 0x40);
+		// while (pa < ea && pb < eb)
+		get(w, pa);
+		get(w, ea);
+		w.write(Instruction.I32_GE_U);
+		w.write(Instruction.BR_IF, 1);
+		get(w, pb);
+		get(w, eb);
+		w.write(Instruction.I32_GE_U);
+		w.write(Instruction.BR_IF, 1);
+		// ca = aArr[pa]; cb = bArr[pb]
+		arrGetLocal(w, aArr, pa);
+		set(w, ca);
+		arrGetLocal(w, bArr, pb);
+		set(w, cb);
+		// both bytes ASCII: inline fold, one byte each; else decode + _char_canon
+		get(w, ca);
+		i32(w, 0x80);
+		w.write(Instruction.I32_LT_U);
+		get(w, cb);
+		i32(w, 0x80);
+		w.write(Instruction.I32_LT_U);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.IF, 0x40);
+		emitMaybeLower(w, ca, true);
+		set(w, cpA);
+		emitMaybeLower(w, cb, true);
+		set(w, cpB);
+		i32(w, 1);
+		set(w, sa);
+		i32(w, 1);
+		set(w, sb);
+		w.write(Instruction.ELSE);
+		emitUtf8DecodeAt(w, aArr, pa, cpA, sa, kA);
+		emitUtf8DecodeAt(w, bArr, pb, cpB, sb, kB);
+		get(w, cpA);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_CHAR_CANON);
+		set(w, cpA);
+		get(w, cpB);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_CHAR_CANON);
+		set(w, cpB);
+		w.write(Instruction.END);
+		// if (cpA != cpB) return nil
+		get(w, cpA);
+		get(w, cpB);
+		w.write(Instruction.I32_NE);
+		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ.code());
+		w.write(Instruction.BR, 3);
+		w.write(Instruction.END);
+		get(w, pa);
+		get(w, sa);
+		w.write(Instruction.I32_ADD);
+		set(w, pa);
+		get(w, pb);
+		get(w, sb);
+		w.write(Instruction.I32_ADD);
+		set(w, pb);
+		w.write(Instruction.BR, 0);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		// both exhausted -> t, else nil
+		get(w, pa);
+		get(w, ea);
+		w.write(Instruction.I32_EQ);
+		get(w, pb);
+		get(w, eb);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.IF);
+		w.writeRefType(true, Type.EQ.code());
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_T_SYM);
+		w.write(Instruction.ELSE);
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ.code());
+		w.write(Instruction.END);
 		w.write(Instruction.END); // result block
 		w.write(Instruction.END); // function
 		return body.toByteArray();
