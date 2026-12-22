@@ -316,7 +316,8 @@ jobs:
   native-image:
     needs: [test-e2e, test-rest, native-stubs]
     # native-stubs is skipped on a pull request, which would skip this job too.
-    if: ${{ !cancelled() && needs.test-e2e.result == 'success' && needs.test-rest.result == 'success' && needs.native-stubs.result != 'failure' }}
+    # Any other result but success (`cancelled`: no runner took a leg) leaves a stub missing.
+    if: ${{ !cancelled() && needs.test-e2e.result == 'success' && needs.test-rest.result == 'success' && (needs.native-stubs.result == 'success' || github.event_name == 'pull_request') }}
     strategy:
       # Every leg runs to its end: "Re-run failed jobs" re-runs the cancelled legs too, so
       # one failure under fail-fast rebuilds every platform, and the
