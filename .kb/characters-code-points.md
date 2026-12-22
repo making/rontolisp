@@ -184,16 +184,22 @@ other side of that line: they DO map as `String` does, in a library helper of th
   ASCII fold without a table call). `char-equal` compares `toLowerCase(cp)` (`_char_downcase`,
   already full Unicode), so `char-equal #\ı #\i` is NIL where `string-equal "ı" "i"` is T on
   the interpreter, JVM and WASM alike. Verified by a checksum over all 0x110000 code points on all four backends and ci-spec `character-predicates-and-string-equal-full-unicode`.
-  Measured 2026-12-22 against 366e8eebe (raw / `gzip -9 -n`, B), every Lisp Worker and the
-  Spring Workers shrink or hold: hello-clack 819,974 -> 816,179 / 342,775 -> 339,413;
-  hello-ningle 1,767,903 -> 1,764,204; httpbin 146,879 -> 144,003 / 62,823 -> 60,204 (with
-  the data-pack floor 1 KiB, `.kb/optimize-dead-code-elimination.md`); hello-mvcfn-one-source
-  305,244 -> 301,889; hello-servlet-one-source 254,807 -> 251,529; hello-mvcfn-spring
-  926,335 -> 920,841 / 503,436 -> 501,351; rest-controller 2,138,006 -> 2,132,510 /
-  1,059,252 -> 1,057,370 (both Spring ones compiled with the CLI and the pom's dependencies
-  as `--java-source-dep`, not the Maven plugin). hello and hello-java raw unchanged; the
-  other Lisp Workers -3.1 to -4.0 KB. The Scheme `(scheme char)` classifiers still use their
-  own JDK-generated tables (`.kb/scheme-frontend.md`).
+  Measured 2026-12-22 against 366e8eebe (raw / `gzip -9 -n`, B), every Lisp Worker shrinks or
+  is byte-identical: hello-clack 819,974 -> 816,179 / 342,775 -> 339,413; hello-ningle
+  1,767,903 -> 1,764,202; httpbin 146,879 -> 144,003 / 62,823 -> 60,191 (with the data-pack
+  floor 1 KiB, `.kb/optimize-dead-code-elimination.md`); hello-mvcfn-one-source 305,244 ->
+  301,889; hello-servlet-one-source 254,807 -> 251,530; the other Lisp Workers -3.1 to
+  -4.0 KB raw; hello and hello-java byte-identical (staticEnd keeps the former tables'
+  footprint, `WasmCaseFoldRuntimeBuilder.legacyLayoutBytes`, so addresses do not move for
+  a program calling none of the helpers). Before the start-up-decoder and range-coded pack
+  commits merged right after (`.kb/optimize-dead-code-elimination.md`), the Spring Workers
+  compiled with the CLI and the pom's dependencies as `--java-source-dep` were
+  hello-mvcfn-spring 926,335 -> 899,650 / 503,436 -> 490,069 and rest-controller 2,138,006
+  -> 2,116,590 / 1,059,252 -> 1,053,909; on the merged tree (o86's measurement) they are
+  hello-mvcfn-spring 799,624 / 437,424, rest-controller 1,933,852 / 955,127, lite
+  hello-mvcfn 240,202 / 107,334, hello-servlet 205,344 / 90,257, mvcfn-spring 1,672,878 /
+  826,168, spring-boot-webmvc 4,524,226 / 2,210,788. The Scheme `(scheme char)` classifiers
+  still use their own JDK-generated tables (`.kb/scheme-frontend.md`).
 
 ## Character NAMES in `#\`
 - **Short names** (`LispLexer.charByName`, mirrored by the two RUNTIME readers

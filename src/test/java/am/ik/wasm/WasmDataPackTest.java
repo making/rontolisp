@@ -17,6 +17,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The initial memory packed into one passive segment the start function writes back, on a
@@ -35,7 +36,7 @@ class WasmDataPackTest {
 	private static final int FAR_AT = 200_000;
 
 	@ParameterizedTest(name = "mode={0}")
-	@ValueSource(strings = { "lz4", "huffman", "size" })
+	@ValueSource(strings = { "lz4", "huffman", "range", "size" })
 	void theStartFunctionWritesTheMemoryBackAndThePassiveSegmentsAreRenumbered(String mode) throws Exception {
 		byte[] text = "(defun f (x) (* x 2)) ".repeat(1200).getBytes(StandardCharsets.US_ASCII);
 		byte[] noise = new byte[END - NOISE_AT];
@@ -73,19 +74,20 @@ class WasmDataPackTest {
 	}
 
 	@Test
-	void sizeLevelPicksTheSmallerOfLz4AndHuffmanRaw() throws Exception {
-		// Repeated text: LZ4's decoder is smaller and both streams are tiny, so LZ4 wins.
+	void theSizeLevelsPickTheSmallestOfTheThreeRaw() throws Exception {
+		// Repeated text: LZ4's decoder is the smallest and every stream is tiny, so LZ4
+		// wins.
 		byte[] text = "(defun f (x) (* x 2)) ".repeat(1200).getBytes(StandardCharsets.US_ASCII);
 		byte[] noise = new byte[END - NOISE_AT];
 		new Random(7).nextBytes(noise);
 		byte[] repeated = module(List.of(active(TEXT_AT, text), active(NOISE_AT, noise),
 				passive("a".getBytes(StandardCharsets.US_ASCII)), passive("b".getBytes(StandardCharsets.US_ASCII))));
 		byte[] lz4 = WasmDataPack.pack(repeated);
-		byte[] huffman = WasmHuffmanDataPack.pack(repeated);
-		assertThat(lz4.length).isLessThan(huffman.length);
+		assertThat(lz4.length).isLessThan(WasmHuffmanDataPack.pack(repeated).length)
+			.isLessThan(WasmRangeDataPack.pack(repeated).length);
 		assertThat(WasmDataPack.pack(repeated, true)).isEqualTo(lz4);
 		// Random bytes over eight symbols: no match for LZ4, about three bits a byte for
-		// Huffman, which wins by more than the decoder costs.
+		// the other two, which win by more than their decoders cost.
 		byte[] skew = new byte[END - TEXT_AT];
 		Random random = new Random(11);
 		for (int i = 0; i < skew.length; i++) {
@@ -93,17 +95,70 @@ class WasmDataPackTest {
 		}
 		byte[] skewed = module(List.of(active(TEXT_AT, skew), passive("a".getBytes(StandardCharsets.US_ASCII)),
 				passive("b".getBytes(StandardCharsets.US_ASCII))));
-		byte[] skewedHuffman = WasmHuffmanDataPack.pack(skewed);
 		byte[] skewedLz4 = WasmDataPack.pack(skewed);
-		System.err
-			.println("DBG skewed orig=" + skewed.length + " lz4=" + skewedLz4.length + " huff=" + skewedHuffman.length);
-		assertThat(skewedHuffman.length).isLessThan(skewedLz4.length);
-		byte[] chosen = WasmDataPack.pack(skewed, true);
-		assertThat(chosen).isEqualTo(skewedHuffman);
-		validate(chosen);
-		assertThat(invoke(chosen)).isEqualTo(invoke(skewed)).isNotEmpty();
-		// Closed and default keep LZ4.
-		assertThat(WasmDataPack.pack(skewed, false)).isEqualTo(skewedLz4);
+		assertThat(smallest(skewed).length).isLessThan(skewedLz4.length);
+		// Eight symbols in no order, then eight others, four times: one table of codes
+		// pays two bits more a byte for the thirty-two, the probabilities that follow
+		// the bytes do not.
+		byte[] shift = new byte[END - TEXT_AT];
+		for (int i = 0; i < shift.length; i++) {
+			shift[i] = (byte) (random.nextInt(8) + 60 * (4 * i / shift.length));
+		}
+		byte[] shifted = module(List.of(active(TEXT_AT, shift), passive("a".getBytes(StandardCharsets.US_ASCII)),
+				passive("b".getBytes(StandardCharsets.US_ASCII))));
+		byte[] shiftedRange = WasmRangeDataPack.pack(shifted);
+		assertThat(shiftedRange.length).isLessThan(WasmDataPack.pack(shifted).length)
+			.isLessThan(WasmHuffmanDataPack.pack(shifted).length);
+		for (byte[] module : List.of(skewed, shifted)) {
+			byte[] chosen = WasmDataPack.pack(module, true);
+			assertThat(chosen).isEqualTo(smallest(module));
+			validate(chosen);
+			assertThat(invoke(chosen)).isEqualTo(invoke(module)).isNotEmpty();
+			// The default level, and a component that serves, keep LZ4.
+			assertThat(WasmDataPack.pack(module, false)).isEqualTo(WasmDataPack.pack(module));
+		}
+	}
+
+	@Test
+	void theRangeCoderRoundTripsEveryBoundary() {
+		int scratch = WasmRangeDataPack.SCRATCH;
+		// No byte before the scratch holds no scratch; one byte before it is one literal.
+		assertThatThrownBy(() -> WasmRangeDataPack.compress(new byte[scratch]))
+			.isInstanceOf(IllegalArgumentException.class);
+		Random random = new Random(19);
+		byte[] one = new byte[scratch + 1];
+		random.nextBytes(one);
+		assertRangeRoundTrip(one);
+		// One distinct byte: matches at the distance one overlapping themselves, the
+		// longest length and the distance before again.
+		byte[] run = new byte[scratch + 5000];
+		Arrays.fill(run, (byte) 0x41);
+		assertRangeRoundTrip(run);
+		// Every literal value, then a short repeating pattern: the three length trees.
+		byte[] mixed = new byte[scratch + 512 + 4500];
+		for (int i = 0; i < 512; i++) {
+			mixed[i] = (byte) i;
+		}
+		byte[] pattern = "abcabcabd".repeat(500).getBytes(StandardCharsets.US_ASCII);
+		System.arraycopy(pattern, 0, mixed, 512, pattern.length);
+		assertRangeRoundTrip(mixed);
+		// Incompressible bytes: literals only.
+		byte[] noise = new byte[scratch + 4096];
+		random.nextBytes(noise);
+		assertRangeRoundTrip(noise);
+		// Matches at every distance up to past 2^17: each slot, the trees of the short
+		// ones, the plain bits of the long ones.
+		byte[] far = new byte[scratch + 400_000];
+		random.nextBytes(far);
+		int to = 200_000;
+		for (int distance = 1; distance < 140_000; distance += 1 + distance / 3) {
+			int length = 3 + random.nextInt(40);
+			for (int i = 0; i < length; i++) {
+				far[to + i] = far[to + i - distance];
+			}
+			to += length + 2;
+		}
+		assertRangeRoundTrip(far);
 	}
 
 	@Test
@@ -179,8 +234,134 @@ class WasmDataPackTest {
 		return switch (mode) {
 			case "lz4" -> WasmDataPack.pack(module);
 			case "huffman" -> WasmHuffmanDataPack.pack(module);
+			case "range" -> WasmRangeDataPack.pack(module);
 			default -> WasmDataPack.pack(module, true);
 		};
+	}
+
+	private static byte[] smallest(byte[] module) {
+		byte[] best = WasmDataPack.pack(module);
+		for (byte[] other : List.of(WasmHuffmanDataPack.pack(module), WasmRangeDataPack.pack(module))) {
+			if (other.length < best.length) {
+				best = other;
+			}
+		}
+		return best;
+	}
+
+	private static void assertRangeRoundTrip(byte[] bytes) {
+		assertThat(decodeRange(WasmRangeDataPack.compress(bytes), bytes.length)).isEqualTo(bytes);
+	}
+
+	// The stream decoded by the format's definition: a range of 32 bits over decisions of
+	// 11-bit probabilities that start at 0x0404 and move a sixteenth; the cells in the
+	// order the class lays them out (a tree's node n at base + n); the image's last
+	// SCRATCH bytes (five words and the cells) as they are behind the coded ones.
+	private static byte[] decodeRange(byte[] stream, int length) {
+		final int isMatch = 0;
+		final int isRepeat = 6;
+		final int literal = 12;
+		final int lengths = 268;
+		final int lengthSize = 276;
+		final int slots = 820;
+		final int slotBits = 1076;
+		final int lowBits = 1204;
+		final int cellCount = 1220;
+		assertThat(WasmRangeDataPack.SCRATCH).isEqualTo(20 + 2 * cellCount);
+		int coded = length - WasmRangeDataPack.SCRATCH;
+		byte[] out = new byte[length];
+		int[] cells = new int[cellCount];
+		Arrays.fill(cells, 0x0404);
+		// {range, code, the place read}
+		long[] coder = { 0xFFFFFFFFL, 0, 4 };
+		for (int i = 0; i < 4; i++) {
+			coder[1] = coder[1] << 8 | (stream[i] & 0xff);
+		}
+		int n = 0;
+		int state = 0;
+		int distance = 0;
+		while (n < coded) {
+			if (tree(stream, coder, cells, isMatch + 2 * state, 1) == 0) {
+				out[n++] = (byte) tree(stream, coder, cells, literal, 8);
+				state = 0;
+				continue;
+			}
+			int repeated = tree(stream, coder, cells, isRepeat + 2 * state, 1);
+			int coderAt = lengths + repeated * lengthSize;
+			int len;
+			if (tree(stream, coder, cells, coderAt, 1) == 0) {
+				len = 2 + tree(stream, coder, cells, coderAt + 4, 3);
+			}
+			else if (tree(stream, coder, cells, coderAt + 2, 1) == 0) {
+				len = 10 + tree(stream, coder, cells, coderAt + 12, 3);
+			}
+			else {
+				len = 18 + tree(stream, coder, cells, coderAt + 20, 8);
+			}
+			if (repeated == 0) {
+				int slot = tree(stream, coder, cells, slots + Math.min(len - 2, 3) * 64, 6);
+				if (slot < 4) {
+					distance = slot + 1;
+				}
+				else {
+					int follow = (slot >>> 1) - 1;
+					int rest;
+					if (follow <= 4) {
+						rest = tree(stream, coder, cells, slotBits + (slot - 4) * 16, follow);
+					}
+					else {
+						rest = 0;
+						for (int i = 0; i < follow - 4; i++) {
+							coder[0] >>>= 1;
+							rest <<= 1;
+							if (coder[1] >= coder[0]) {
+								coder[1] -= coder[0];
+								rest |= 1;
+							}
+							shiftIn(stream, coder);
+						}
+						rest = rest << 4 | tree(stream, coder, cells, lowBits, 4);
+					}
+					distance = ((2 | (slot & 1)) << follow) + rest + 1;
+				}
+			}
+			state = repeated == 1 ? 2 : 1;
+			for (int i = 0; i < len; i++) {
+				out[n] = out[n - distance];
+				n++;
+			}
+		}
+		assertThat(n).isEqualTo(coded);
+		System.arraycopy(stream, stream.length - WasmRangeDataPack.SCRATCH, out, coded, WasmRangeDataPack.SCRATCH);
+		return out;
+	}
+
+	private static int tree(byte[] stream, long[] coder, int[] cells, int base, int bits) {
+		int node = 1;
+		for (int i = 0; i < bits; i++) {
+			int p = cells[base + node];
+			long bound = (coder[0] >>> 11) * p;
+			if (coder[1] < bound) {
+				coder[0] = bound;
+				cells[base + node] = p + ((2048 - p) >>> 4);
+				node <<= 1;
+			}
+			else {
+				coder[0] -= bound;
+				coder[1] -= bound;
+				cells[base + node] = p - (p >>> 4);
+				node = node << 1 | 1;
+			}
+			shiftIn(stream, coder);
+		}
+		return node - (1 << bits);
+	}
+
+	private static void shiftIn(byte[] stream, long[] coder) {
+		if (coder[0] < 1 << 24) {
+			coder[0] <<= 8;
+			coder[1] = (coder[1] << 8 | (stream[(int) coder[2]++] & 0xff)) & 0xFFFFFFFFL;
+		}
 	}
 
 	private static void assertHuffmanRoundTrip(byte[] bytes) {

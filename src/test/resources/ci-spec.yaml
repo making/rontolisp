@@ -21991,6 +21991,7 @@ cases:
       "foo"
       ("HELLO, WORLD 123 {|}~" "hello, world 123 @[]^_`" 4 "STREAM TEXT" #\C "")
   - name: character-predicates-and-string-equal-full-unicode
+    sbcl: 'implementation-dependent: the Unicode letters and digits alpha-char-p and digit-char-p accept, the value alphanumericp answers for a digit, and the case pairings string-equal takes'
     source: |
       ;; alpha-char-p is Character.isLetter(int) on every backend
       (print (list (alpha-char-p #\é) (alpha-char-p #\É) (alpha-char-p #\あ) (alpha-char-p #\漢)

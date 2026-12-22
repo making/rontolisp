@@ -8164,11 +8164,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		final byte[] charAlnumBody = WasmCaseFoldRuntimeBuilder.buildAlnumBody();
 
 		// Final static-data layout. The static data ends after the character-class
-		// tables, so the runtime intern table's base and the bump-allocator heap base can
-		// be derived from that end; both are seeded into fixed cells by active data
-		// segments below. This keeps runtime interning and heap allocation above the
-		// static data no matter how large the program is.
-		int staticEnd = digitOffset + digitBytes.length;
+		// tables, and never below the footprint the former upper/lower/alnum tables
+		// reserved (legacyLayoutBytes): the runtime intern table's base and the
+		// bump-allocator heap base are derived from that end and seeded into fixed cells
+		// by active data segments below, so a program calling no character helper keeps
+		// the addresses (and bytes) it had. This keeps runtime interning and heap
+		// allocation above the static data no matter how large the program is.
+		int staticEnd = Math.max(digitOffset + digitBytes.length,
+				upperFoldOffset + WasmCaseFoldRuntimeBuilder.legacyLayoutBytes());
 		// The env/argv scratch block sits directly above the static data, and the
 		// intern table and heap above the BLOCK, so neither the data (which grows up
 		// from DATA_BASE_OFFSET) nor the bump heap (which grows up from heapBase) can
@@ -10992,7 +10995,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-						this.optimize.prefersSizeOverSpeed(), this.optimize == OptimizeLevel.SIZE,
+						this.optimize.prefersSizeOverSpeed(), packsSmallest(),
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions));
 			}
 			else if (funcSizeNames != null) {
@@ -11083,7 +11086,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (this.optimize.eliminatesDeadCode()) {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-					this.optimize.prefersSizeOverSpeed(), this.optimize == OptimizeLevel.SIZE,
+					this.optimize.prefersSizeOverSpeed(), packsSmallest(),
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
@@ -11390,6 +11393,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		return !this.serve || closedService();
 	}
 
+	/**
+	 * Whether the pack is the smallest of {@code WasmDataPack}'s three whatever its
+	 * decoder's time: at the size levels, where a module starts once -- not in a
+	 * component serving requests, whose every instance decodes its memory again.
+	 */
+	private boolean packsSmallest() {
+		return this.optimize.prefersSizeOverSpeed() && !this.serve;
+	}
+
 	// -Drontolisp.wasm.debug-func-sizes (the wasm twin of
 	// rontolisp.jvm.debug-method-sizes): dump every SHIPPED function's code-entry size
 	// with its final index and the Lisp definition (or runtime helper) it came from.
@@ -11445,7 +11457,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges,
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
-			boolean huffmanData, int mvSpillGlobal, java.util.function.IntPredicate runtime) {
+			boolean smallestPack, int mvSpillGlobal, java.util.function.IntPredicate runtime) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11659,9 +11671,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// Last, the initial memory packed: the active data segments one passive
 			// segment of LZ77 sequences the start function writes back first
 			// (.kb/optimize-dead-code-elimination.md, "The initial memory, packed").
-			// At --optimize=size only, the Huffman-coded stream competes and the smaller
-			// raw module wins; closed and the default level keep LZ4.
-			shaken = am.ik.wasm.WasmDataPack.pack(shaken, huffmanData);
+			// At the size levels the Huffman-coded and the range-coded streams compete
+			// and the smallest raw module wins; the default level and a component that
+			// serves keep LZ4.
+			shaken = am.ik.wasm.WasmDataPack.pack(shaken, smallestPack);
 		}
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds (.kb/optimize-dead-code-elimination.md, "The indices by

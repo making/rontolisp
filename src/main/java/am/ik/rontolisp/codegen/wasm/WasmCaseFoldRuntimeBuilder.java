@@ -71,6 +71,12 @@ final class WasmCaseFoldRuntimeBuilder {
 
 	private static final int DIGIT_TABLE_COUNT;
 
+	// The isLetterOrDigit range count of the table the compact tables replaced; the
+	// static-data end stays reserved to the footprint the old upper/lower/alnum tables
+	// occupied so heap, intern and scratch addresses (hence every module's bytes) stay
+	// what they were for a program calling no character helper.
+	private static final int ALNUM_RANGE_COUNT;
+
 	private static final int MAX_UTF8_GROWTH;
 
 	static {
@@ -84,6 +90,7 @@ final class WasmCaseFoldRuntimeBuilder {
 		CANON_TABLE_COUNT = canon.size();
 		ALPHA_TABLE_COUNT = alpha.size();
 		DIGIT_TABLE_COUNT = digit.size();
+		ALNUM_RANGE_COUNT = countAlnumRanges();
 		UPPER_TABLE_BYTES = serializeTriples(upper);
 		LOWER_TABLE_BYTES = serializeTriples(lower);
 		CANON_TABLE_BYTES = serializeTriples(canon);
@@ -138,6 +145,16 @@ final class WasmCaseFoldRuntimeBuilder {
 
 	static int digitTableCount() {
 		return DIGIT_TABLE_COUNT;
+	}
+
+	/**
+	 * The static-data bytes the former upper/lower triples (12 B each) and alnum pairs (8
+	 * B each) occupied, kept as the layout floor so addresses above the tables do not
+	 * move for programs that call none of the character helpers.
+	 * @return the reserved byte count
+	 */
+	static int legacyLayoutBytes() {
+		return (UPPER_TABLE_COUNT + LOWER_TABLE_COUNT) * 12 + ALNUM_RANGE_COUNT * 8;
 	}
 
 	/**
@@ -422,6 +439,21 @@ final class WasmCaseFoldRuntimeBuilder {
 			out.add(new Range(rangeStart, rangeEnd, 0));
 		}
 		return out;
+	}
+
+	// Counts the ranges Character.isLetterOrDigit(int) covers: the size of the table the
+	// compact isLetter and digit tables replaced.
+	private static int countAlnumRanges() {
+		int count = 0;
+		boolean in = false;
+		for (int cp = Character.MIN_CODE_POINT; cp <= Character.MAX_CODE_POINT; cp++) {
+			boolean member = Character.isLetterOrDigit(cp);
+			if (member && !in) {
+				count++;
+			}
+			in = member;
+		}
+		return count;
 	}
 
 	// Builds the compressed delta range table for Character.digit(cp, 36): a digit
