@@ -221,8 +221,8 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
 - **Staleness is all-or-nothing over every `.java` of the tree** (`maven/WasmProgram`): only the
   compile knows which files the program reads. The status file is per output
   (`target/rontolisp/<output name>.status`, so two executions -- Preview 1 and `--component` --
-  do not share one) and holds the configuration line (the compiler's version and git commit
-  included, so a new SNAPSHOT rebuilds) plus the sorted source list and each source-path root
+  do not share one) and holds the configuration line (the compiler's version, git commit and
+  source digest included, so a new SNAPSHOT rebuilds, and so does a compiler changed in place) plus the sorted source list and each source-path root
   (`sourcePath <absolute>`, a directory's `.java` files under it); every listed file and jar is
   stamped against it, stamped before the work. A `.class` is digested as the compile reads it,
   a CGLIB `FastClass` renumbered (`java-frontend.md`, "A `FastClass` is numbered again"). A missing `<javaSourcePath>` entry fails as
@@ -249,11 +249,16 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     left by a build that failed before reaching it (a JVM that outlives the build) is
     waited for and dropped, never used, and no second compile of a key starts while one is
     there -- no two compiles write one output.
-  - `concurrent` unset: where `Runtime.maxMemory()` is 8 GiB or more. Measured: one compile
-    of the Spring Boot example holds 2.2 GiB after a collection at its peak (4.3 before);
-    its two at once end under `-Xmx8g` (RSS 7.1 GB) and under `-Xmx32g` (9.1 GB); one alone
-    ends under `-Xmx4g` (3.8 GB). `concurrent` is no part of the status line: turning it
-    on or off rebuilds nothing. An `OutOfMemoryError` of either compile while two run is a
+  - `concurrent` unset: where `Runtime.maxMemory()` is 6 GiB or more (two compiles by the
+    native binary: below). Measured: one compile of the Spring Boot example holds 2.2 GiB
+    after a collection at its peak (4.3 before); its two at once end under `-Xmx8g` (RSS
+    7.1 GB) and under `-Xmx32g` (9.1 GB); one alone ends under `-Xmx4g` (3.8 GB). At once
+    against one after the other under less heap (2026-12-22, four builds started together,
+    load 138 falling to 65 and back to 153; wall s / CPU s / RSS GB): `-Xmx6g` 683 /
+    2,419 / 7.4 against 1,135 / 2,601 / 5.0; `-Xmx4g` 614 / 2,432 / 5.4 against 1,330 /
+    2,836 / 4.6, the same bytes in the four. Not lowered to 4 GiB: the two peaks are 4.4
+    GiB together, and it was run once. `concurrent` is no part of the status line: turning
+    it on or off rebuilds nothing. An `OutOfMemoryError` of either compile while two run is a
     `MojoExecutionException` naming `-Drontolisp.concurrent=false` and `-Xmx`.
   - **Trap: the expander's name counters are the process's** (`NameCounter.shared`), so two
     compiles at once would number each other's `__flet<N>`/`__mv<N>` names by how their
@@ -270,6 +275,93 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     started by the one before it: 61 -> 43 s, the four outputs the same bytes.
   - Pinned by `MavenBuildE2eTest#aJavaProgramBuildsToWasmThatPrintsWhatTheJdkPrints`
     (`-Drontolisp.concurrent=true` and `=false`).
+- **The native binary compiles where there is one of the plugin's build** (`engine`,
+  `CompilerBinary`, `BinaryCompile`, 2026-12-22). **Invariant: the output and the status
+  file are the JVM compile's, and so is what the build says but for one line naming the
+  binary; with no binary of the build, or one that ends as no compile ends, the JVM
+  compiles, and nothing of the binary fails a build.** Why: half the CPU of a compile in
+  the JVM is its JIT's, and the binary has none
+  ([spring-native-lessons.md](spring-native-lessons.md), "The build's time").
+  - **The compile is the command line**: `<binary> <options> <entry> -o <output> <flags>
+    --java-source-path <roots> --warnings-file <status dir>/<output>.warnings`, the flags
+    spelt by `WasmMojo.flags` from the parameters `configure` sets, the start-up level as
+    `-Drontolisp.startup-image=`, the build's clock as `SOURCE_DATE_EPOCH`, every
+    `rontolisp.*` system property of Maven's JVM as a `-D`; the working directory and the
+    environment are Maven's.
+  - **What the binary writes on its standard error is what the JVM compile tells the
+    build**: `rontolisp: X` is the notice X; `warning: the full list is in <the file
+    given>` says statements were left out (the goal words its own line); the lines from
+    the last `error: ` on are the failure of a status other than 0, a
+    `MojoFailureException` of the same words; every other line is a `[WARNING]`.
+  - **Left to the JVM** (`BinaryCompile.compile` answers `null`; `WasmProgram.compiledHere`
+    then, one such compile at a time, the binaries having started without asking for the
+    JVM's heap): `<native>` (the toolchain is the plugin's jar's), `metadataRepository`
+    (the command line reads it for `--java-source-dep`'s coordinates alone), an output
+    not named `.wasm` (the command line takes the backend from the extension), a
+    source-path entry holding the path separator or named twice (the command line's is
+    one argument, each entry once), a binary that does not start, and a status other
+    than 0 with no `error: ` line (ended by a signal, out of memory: an `Error`'s trace
+    is no such line).
+  - **Trap: an option the binary does not know is an `error: ` line of its own** (`error:
+    Could not find option 'G1NewSizePercent'`, status 1), which would read as the
+    compile's failure. The options of the binary's own run are `-Xmx` and `-D`, which
+    every binary takes, and the collector's (below), given only where the binary answers
+    `-v` with them.
+  - **Which binary** (`CompilerBinary`): `<binary>`; else, on Linux under `auto` and on
+    any platform a release has a file for under `binary`,
+    `~/.rontolisp/compiler/<version>/<source digest>/<asset>`
+    (`ArtifactCache.defaultRoot()`), downloaded from `<binaryReleases>/<version>/<asset>`
+    -- the GitHub release's `rontolisp-linux-amd64`, `rontolisp-linux-arm64`,
+    `rontolisp-darwin-arm64` -- unless the build is offline. It is asked `-v` at each use
+    (30 ms) and taken only where its version and `sourceDigest` are `Version`'s.
+  - **Trap: the commit does not name the compiler.** A tree with changes not committed
+    is of its commit, and in a linked worktree `git-commit-id` (JGit) reads the main
+    checkout's `HEAD`: every build of every worktree of one machine said `b4433f6`. A
+    binary matched by its commit would compile with the released compiler the program
+    a changed one was asked to, and nothing would say so. Hence
+    `Version.getSourceDigest()`: the SHA-256 of every file of `src/main` (path, length,
+    content, in the paths' order), taken by `src/build-info/SourceDigest.java` at
+    `generate-resources` (`gen-build-info`, about a second), in `version.properties`,
+    `-v` and the goal's status line -- a changed compiler now rebuilds an output its
+    commit left up to date.
+  - **Trap: a `SNAPSHOT`'s release is one file that moves**, so what it holds may be of
+    other sources. That file is kept under its own digest (the plugin of that build finds
+    it there; the binaries of other digests are removed), and `<asset>.release` notes what
+    the server said of it (`ETag`, `Last-Modified`, `Content-Length`) and for which digest
+    the release was asked: the next request is conditional (`If-None-Match`), an answer
+    200 with the headers noted is not read, and the release is not asked twice in six
+    hours for one digest. Measured against a local server, the Linux binary (252,184,984
+    B): 6 s in a JVM of `-Xmx256m` (the body goes to a file), 60 ms for the 304.
+  - **`auto` downloads for a program worth it**: with no binary kept, the release is asked
+    only once a compile of the output has taken 10 s in the JVM (`SLOW_COMPILE_SECONDS`;
+    `<output>.took` beside the status file, written by a compile in the JVM alone), so a
+    build's first compile is what it was and a program of seconds downloads nothing;
+    `binary` asks whatever a compile took. Measured (2026-12-22, `examples/java/yavi`'s
+    four executions, load 106 to 150, a local server in the release's place, Maven online
+    with every repository mirrored to a directory that is not there): the first build 73 s
+    in the JVM (24 to 38 s an execution), the next 28 s with the download of 221 MiB in
+    it, the one after, offline, 19 s; the same bytes in the three.
+  - **Not `auto` on macOS**: its binary collects with the serial collector (no G1 there),
+    under which a Spring compile was a sixth longer than the JVM's
+    ([startup-image.md](startup-image.md), "The image"); not measured since.
+  - **Memory**: a binary's heap is bounded by `-Xmx`, a quarter of the machine's memory
+    between 2 and 8 GiB (`binaryHeapBytes`; why a bound and how many collector threads:
+    [spring-native-lessons.md](spring-native-lessons.md), "The build's time"), and two
+    executions are compiled at once by binaries where the machine has 12 GiB
+    (`CONCURRENT_MEMORY_BYTES`): a process of the Spring Boot example is 3.0 GB under
+    `-Xmx4g`, 3.4 under `-Xmx8g`. A compile in the JVM beside another keeps the JVM's rule.
+  - Measured (2026-12-22, `mvn -o package`, the two builds of an example started together,
+    the integration branch's plugin with the executions at once in the JVM against the
+    binary; wall s / CPU s / RSS GB, a process's for the binary; load 140 to 179), the same
+    bytes in both: `rest-controller` 406 / 1,377 / 10.3 -> 329 / 475 / 5.3; `spring-di`
+    226 / 593 / 4.8 -> 145 / 162 / 2.1; `yavi` 105 / 276 / 2.8 -> 64 / 76 / 1.5. The
+    Spring Boot example: [spring-native-lessons.md](spring-native-lessons.md).
+  - Pinned by `CompilerBinaryTest` (a local server: kept once, the conditional request, a
+    file not read, a release that moves, another platform) and
+    `MavenBuildE2eTest#aJavaProgramBuildsToWasmThatPrintsWhatTheJdkPrints` (the plugin's
+    rontolisp on the JDK behind the binary's command line: the JVM compile's bytes, a
+    refusal's words, a status of 137 left to the JVM); `RontoLispCliTest#versionOption`
+    for the digest. No test runs the binary itself: the plugin's CI job has none.
 - Any `RuntimeException` (a front-end refusal with `file:line:column`, a flag conflict,
   `WarningsAsErrorsException`) is a `MojoFailureException` with the message verbatim. A class of
   a dependency with no sources jar is refused by name: `@Nullable` is `Main.java:7:9: cannot find

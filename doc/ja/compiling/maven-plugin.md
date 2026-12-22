@@ -321,9 +321,31 @@ Hello World!
   それぞれ別のスレッドでコンパイルされます。2 つの出力にかかる時間は長いほうのコンパイルの
   時間になり、メモリは両方の分を使います。出力は、1 つずつコンパイルした場合とバイト単位で
   同じです。同時にコンパイルするのは、Maven を実行する JVM のヒープの上限（`-Xmx`。既定では
-  マシンのメモリの 4 分の 1）が 8 GiB 以上のときです。`<concurrent>` に `true` か `false` を
-  書くと、ヒープの上限にかかわらずそのとおりになります（`-Drontolisp.concurrent=false`）。
-  一方が書き出すファイルを他方が書き出すか読む 2 つの execution は、1 つずつコンパイルします。
+  マシンのメモリの 4 分の 1）が 6 GiB 以上のときです。2 つともネイティブバイナリ（次項）で
+  コンパイルする場合は、マシンのメモリが 12 GiB 以上のときです。`<concurrent>` に `true` か
+  `false` を書くと、メモリの量にかかわらずそのとおりになります
+  （`-Drontolisp.concurrent=false`）。一方が書き出すファイルを他方が書き出すか読む 2 つの
+  execution は、1 つずつコンパイルします。
+- プラグインが持つ rontolisp と同じビルドのネイティブバイナリがそのプラットフォームにあれば、
+  プラグインは各 execution を、Maven を実行する JVM の中ではなく、そのバイナリのプロセスで
+  コンパイルします。出力はバイト単位で同じで、プロセッサ時間はおよそ半分になります。JVM での
+  コンパイルでは、プロセッサ時間の約半分を JIT コンパイラが使うからです。`<engine>` を
+  書かなければ、Linux では、その出力の JVM でのコンパイルに 10 秒以上かかったあとのビルドから
+  バイナリを使います。そのビルドでプラグインは、自分のバージョンのリリースからバイナリ
+  （`rontolisp-linux-amd64` か `rontolisp-linux-arm64`、約 250 MB）を一度だけダウンロードし、
+  `~/.rontolisp/compiler`（`RONTOLISP_DIST_HOME` を設定すれば `~/.rontolisp` の代わりに
+  そのディレクトリ）に保存します。以後のビルドは、オフライン（`-o`）でも保存済みのバイナリを
+  使います。`<engine>binary</engine>` と書くと、コンパイルにかかった時間にかかわらず
+  ダウンロードし、macOS でもバイナリを使います。`embedded` と書くと、どのプラットフォームでも
+  JVM でコンパイルします（`-Drontolisp.engine=embedded`）。`<binary>` には、リリースの
+  バイナリの代わりに使うバイナリのパスを書きます。プラグインはバイナリにバージョンとソースの
+  ダイジェストを尋ね（`rontolisp -v`）、プラグインの rontolisp と一致するときだけそのバイナリで
+  コンパイルします。`SNAPSHOT` のリリースは、別のソースからビルドしたバイナリに置き換わって
+  いることがあります。一致するバイナリがないとき、出力がネイティブ実行ファイルのとき、
+  `metadataRepository` を読むとき、バイナリがコンパイルの成功でも失敗でもない形で終了した
+  とき（シグナルによる終了やメモリ不足）は、JVM でコンパイルします。バイナリを入手できない
+  ことや実行できないことが理由で、ビルドが失敗することはありません。バイナリのヒープの上限は、
+  マシンのメモリの 4 分の 1（2 GiB 以上 8 GiB 以下）です。
 - プログラムは、`<mainClass>app.Main</mainClass>` なら
   `rontolisp src/main/java/app/Main.java -o target/app.wasm` がコンパイルするものと同じです。
   メインクラスのファイルと、それが名前を挙げるツリー内のファイルです
@@ -516,7 +538,10 @@ $ mvn test
 | `metadataRepository` | `rontolisp.metadataRepository` | | [`--java-metadata-repository`](../java/index.md#reflection-from-reachability-metadata): 依存について読む GraalVM の到達可能性メタデータの共有リポジトリ。`org.graalvm.buildtools:graalvm-reachability-metadata` のバージョン（プロジェクトのリポジトリから取得）か、そのディレクトリか zip |
 | `javaParameters` | `rontolisp.javaParameters` | `maven-compiler-plugin` が `src/main/java` をコンパイルする設定 | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): パラメータの名前を残す。コンパイラプラグインの `<parameters>` が `true` か、`<compilerArgs>` に `-parameters` があれば有効（Spring Boot の親 POM の設定） |
 | `reflectionReport` | `rontolisp.reflectionReport` | `false` | [`--java-reflection-report`](../java/index.md#reporting-unregistered-reflection---java-reflection-report): メンバーを保持しないクラスへのリフレクションの質問と、`Class.forName` がクラスを見つけられなかった計算された名前を、実行時に標準エラーへそれぞれ一度だけ報告する |
-| `concurrent` | `rontolisp.concurrent` | Maven を実行する JVM のヒープの上限が 8 GiB 以上なら有効 | ビルドでこの execution の直後に続く `wasm` の execution を、この execution と同時にコンパイルするかどうか。時間は長いほうのコンパイルの時間、メモリは両方の分になり、出力は変わらない。どちらかの execution で `false` にすると 1 つずつコンパイルする |
+| `concurrent` | `rontolisp.concurrent` | Maven を実行する JVM のヒープの上限が 6 GiB 以上なら有効。2 つともネイティブバイナリでコンパイルする場合は、マシンのメモリが 12 GiB 以上なら有効 | ビルドでこの execution の直後に続く `wasm` の execution を、この execution と同時にコンパイルするかどうか。時間は長いほうのコンパイルの時間、メモリは両方の分になり、出力は変わらない。どちらかの execution で `false` にすると 1 つずつコンパイルする |
+| `engine` | `rontolisp.engine` | `auto` | コンパイルを実行するもの。`embedded` は、プラグインが持つ rontolisp を Maven を実行する JVM の中で使う。`binary` は、プラグインと同じバージョンとソースの rontolisp ネイティブバイナリを execution ごとに 1 プロセスとして使う。バイナリはそのバージョンのリリースから一度だけダウンロードし、`~/.rontolisp/compiler` に保存する。`auto` は、`binary` パラメータがバイナリを指すときにそれを使い、Linux では保存済みのバイナリを使う。保存済みのバイナリがなければ、その出力の JVM でのコンパイルに 10 秒以上かかったあとのビルドでダウンロードする。出力はどれでもバイト単位で同じで、一致するバイナリがなければ JVM でコンパイルする |
+| `binary` | `rontolisp.binary` | | リリースのバイナリの代わりに使うネイティブバイナリ。プラグインのバージョンとソースに一致するときに使う |
+| `binaryReleases` | `rontolisp.binaryReleases` | プロジェクトのリリース | ダウンロードするバイナリが `<version>/rontolisp-<system>-<architecture>` として置かれている URL |
 | `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |
 
 ### `process-aot`
