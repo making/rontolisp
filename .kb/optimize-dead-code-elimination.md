@@ -882,6 +882,18 @@ noise, measured and left to the user's decision
   +3.6 KB; taken whole at 64 bytes +1.6 KB, at 32 +9.8. The pack's thread CPU, a cold JVM at
   load 50-100: Boot's module 14 s of a compile's 1,100, rest-controller's 5 s, hello-servlet's
   0.3 s.
+- **The parse's time** (2026-12-22): a parse asks the finder at a place with every place
+  before it weighed or passed over, so the finder is of the whole image (`Finder`: for each
+  place the nearest place before it of the same three bytes, and of the same four), what it
+  answers is of the image alone, and **the matches of the two priced parses are found once,
+  on up to 8 threads** (`Matches`, each thread a run of places; 1.5 to 2.6 matches a place,
+  kept up to `MATCHES_KEPT` = 8 a place, past which each parse finds its own), beside the
+  first parse; `WasmDataPack.pack(module, true)` builds the two packs side by side, and
+  LZ4's two searches too. The same stream whatever the threads and whether the matches are
+  kept (`WasmDataPackTest`'s round trip asks 1, 3 and 7 threads and none kept). Boot's
+  Worker, the pack in a compile, wall s / CPU s, each pair one load: 11.9 / 33.9 -> 5.5 /
+  31.9 (load 40), 17.3 / 44.0 -> 8.2 / 39.7 (load 45). Left on one thread: the two priced
+  parses' paths (1.6 s) and the blocks' joining (1.6 s over the three parses).
 
 Measured 2026-12-22 against `6be824aa8` (raw / `gzip -9 -n`; Workers at `closed`, each the
 CLI's build of its pom's execution, the same bytes as `mvn package`'s; LZ4's column the same
