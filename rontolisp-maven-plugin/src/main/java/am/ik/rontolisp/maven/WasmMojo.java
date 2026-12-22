@@ -337,10 +337,18 @@ public class WasmMojo extends AbstractMojo {
 		File output = output();
 		CompileAhead ahead = startedAhead(output);
 		WasmProgram program = ahead != null ? ahead.program() : program(output);
-		startNext(output);
+		boolean beside = startNext(output) || ahead != null;
 		boolean compiled;
 		try {
 			compiled = ahead != null ? ahead.await() : program.compile();
+		}
+		catch (OutOfMemoryError ex) {
+			if (!beside) {
+				throw ex;
+			}
+			throw new MojoExecutionException("rontolisp compilation ran out of heap while two executions compiled"
+					+ " at the same time: -Drontolisp.concurrent=false compiles one after the other, and -Xmx in"
+					+ " MAVEN_OPTS gives the build more", ex);
 		}
 		catch (IOException ex) {
 			throw new MojoExecutionException("rontolisp compilation failed: " + ex.getMessage(), ex);
@@ -409,20 +417,22 @@ public class WasmMojo extends AbstractMojo {
 	 * ({@link #concurrent}). The mojo of that execution is the one Maven configures for
 	 * it, so its compile is the one it runs at its turn; what it says goes to a log kept
 	 * for that turn. Where Maven does not give the plan or the mojo, the execution cannot
-	 * be prepared or it writes this execution's output, nothing is started and the
-	 * execution compiles at its turn, failing there if it must.
+	 * be prepared or one of the two would write what the other reads or writes
+	 * ({@link #startAhead}), nothing is started and the execution compiles at its turn,
+	 * failing there if it must.
+	 * @return whether a compile was started
 	 */
-	private void startNext(File output) {
+	private boolean startNext(File output) {
 		if (Boolean.FALSE.equals(this.concurrent)
 				|| this.concurrent == null && Runtime.getRuntime().maxMemory() < CONCURRENT_HEAP_BYTES) {
-			return;
+			return false;
 		}
 		try {
 			MavenSession session = required(this.session, "session");
 			MavenPluginManager manager = required(this.pluginManager, "pluginManager");
 			MojoExecution next = next(session);
 			if (next == null) {
-				return;
+				return false;
 			}
 			// the plan's descriptor of the plugin is a copy: given the plugin's class
 			// loader, the mojo is of this class
@@ -433,7 +443,7 @@ public class WasmMojo extends AbstractMojo {
 			boolean started = false;
 			try {
 				started = configured instanceof WasmMojo mojo
-						&& mojo.startAhead(output, () -> manager.releaseMojo(configured, next));
+						&& mojo.startAhead(this, output, () -> manager.releaseMojo(configured, next));
 			}
 			finally {
 				if (!started) {
@@ -444,30 +454,63 @@ public class WasmMojo extends AbstractMojo {
 				getLog().info("Compiling the execution " + next.getExecutionId()
 						+ " at the same time (rontolisp.concurrent=false compiles one after the other)");
 			}
+			return started;
 		}
 		catch (Exception | LinkageError ex) {
 			getLog().debug("the next execution compiles at its turn: " + ex, ex);
+			return false;
 		}
 	}
 
 	/**
-	 * Starts this execution's compile before its turn.
-	 * @param earlier the output of the execution it is compiled beside
+	 * Starts this execution's compile before its turn, beside an earlier execution's.
+	 * @param earlier the execution it is compiled beside
+	 * @param earlierOutput that execution's output
 	 * @param after run when the compile has ended
 	 * @return whether it started: not where the goal is skipped, {@link #concurrent} is
-	 * {@code false}, the two executions write one output, or a compile of this execution
-	 * is still there
+	 * {@code false}, a compile of this execution is still there, or one of the two would
+	 * write what the other reads or writes -- one output for both, an output under the
+	 * other's source tree or source path, a Worker's entry for both in one directory --,
+	 * which one after the other they do in the build's order
 	 */
-	private boolean startAhead(File earlier, Runnable after) throws MojoExecutionException, MojoFailureException {
+	private boolean startAhead(WasmMojo earlier, File earlierOutput, Runnable after)
+			throws MojoExecutionException, MojoFailureException {
 		File output = output();
 		if (this.skip || Boolean.FALSE.equals(this.concurrent)
-				|| output.getAbsoluteFile().equals(earlier.getAbsoluteFile())) {
+				|| output.getAbsoluteFile().equals(earlierOutput.getAbsoluteFile()) || reads(earlierOutput)
+				|| earlier.reads(output) || this.emitWorkerEntry && earlier.emitWorkerEntry && Objects.equals(
+						output.getAbsoluteFile().getParentFile(), earlierOutput.getAbsoluteFile().getParentFile())) {
 			return false;
 		}
 		BufferedLog log = new BufferedLog();
 		setLog(log);
 		return CompileAhead.start("rontolisp-wasm-" + required(this.execution, "execution").getExecutionId(),
 				aheadKey(), build(), identity(output), program(output), log, after);
+	}
+
+	/**
+	 * Whether a file is among what this execution's compile may read: under its source
+	 * tree, its classes directory, what {@code process-aot} generated or an entry of
+	 * {@link #javaSourcePath}.
+	 */
+	private boolean reads(File file) {
+		Path path = file.toPath().toAbsolutePath().normalize();
+		List<Path> roots = new ArrayList<>(ProcessAotMojo.generated(required(this.project, "project")));
+		for (File root : this.javaSourcePath) {
+			roots.add(root.toPath());
+		}
+		if (this.sourceDirectory != null) {
+			roots.add(this.sourceDirectory.toPath());
+		}
+		if (this.classesDirectory != null) {
+			roots.add(this.classesDirectory.toPath());
+		}
+		for (Path root : roots) {
+			if (path.startsWith(root.toAbsolutePath().normalize())) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

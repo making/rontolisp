@@ -240,6 +240,10 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     twice. Whatever of this fails (another Maven, a parameter missing), nothing is started
     and the execution compiles and fails at its turn.
   - What it says while it compiles goes to a `BufferedLog`, said again at its turn.
+  - Nothing is started where one of the two would write what the other reads or writes,
+    which one after the other they do in the build's order: one output for both, an output
+    under the other's source tree, classes directory, AOT sources or `javaSourcePath`
+    (`WasmMojo.reads`), a Worker's `index.js` for both in one directory.
   - A compile is keyed by project directory and execution id, and is its build's
     (`MavenSession.getRequest()`, held weakly) for one output, source tree and flag line: one
     left by a build that failed before reaching it (a JVM that outlives the build) is
@@ -249,7 +253,8 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     of the Spring Boot example holds 2.2 GiB after a collection at its peak (4.3 before);
     its two at once end under `-Xmx8g` (RSS 7.1 GB) and under `-Xmx32g` (9.1 GB); one alone
     ends under `-Xmx4g` (3.8 GB). `concurrent` is no part of the status line: turning it
-    on or off rebuilds nothing.
+    on or off rebuilds nothing. An `OutOfMemoryError` of either compile while two run is a
+    `MojoExecutionException` naming `-Drontolisp.concurrent=false` and `-Xmx`.
   - **Trap: the expander's name counters are the process's** (`NameCounter.shared`), so two
     compiles at once would number each other's `__flet<N>`/`__mv<N>` names by how their
     threads interleave. `WasmSourceCompiler.compile` forks them

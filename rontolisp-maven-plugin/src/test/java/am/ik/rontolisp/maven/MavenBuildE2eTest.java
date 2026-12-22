@@ -205,10 +205,11 @@ class MavenBuildE2eTest {
 	 * builds with javac as ever and, at {@code package}, to a Preview 1 module and a
 	 * component, each printing what {@code java} prints from javac's classes: the
 	 * component's execution, right after the module's, compiled while that one compiles
-	 * ({@code concurrent}), or after it where the build says so. YAVI is read from the
-	 * sources jar of the project's dependency. A changed resource rebuilds. A dependency
-	 * with no sources jar is a warning, and a class of it the program names is refused by
-	 * name at its position.
+	 * ({@code concurrent}), or after it where the build says so or the component reads
+	 * what the module's execution writes. YAVI is read from the sources jar of the
+	 * project's dependency. A changed resource rebuilds. A dependency with no sources jar
+	 * is a warning, and a class of it the program names is refused by name at its
+	 * position.
 	 */
 	@Test
 	void aJavaProgramBuildsToWasmThatPrintsWhatTheJdkPrints() throws Exception {
@@ -238,6 +239,14 @@ class MavenBuildE2eTest {
 		assertThat(run(this.project, ready.maven("-o", "-Drontolisp.concurrent=false", "package")))
 			.doesNotContain("at the same time");
 		assertThat(run(this.project, List.of(wasmtime, "run", "target/javaapp-1.0.0.wasm"))).contains("shop v1.0.0!");
+		// and an execution whose output the next one reads -- a module in the classes
+		// directory, first on the source path -- compiles before it, whatever the build
+		// says
+		assertThat(run(this.project,
+				ready.maven("-o", "-Drontolisp.concurrent=true",
+						"-Drontolisp.outputFile=" + this.project.resolve("target/classes/shop.wasm"), "package")))
+			.doesNotContain("at the same time");
+		assertThat(run(this.project, List.of(wasmtime, "run", "target/classes/shop.wasm"))).contains("shop v1.0.0!");
 
 		Files.writeString(this.project.resolve("src/main/java/app/Main.java"), """
 				package app;

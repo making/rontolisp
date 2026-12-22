@@ -323,6 +323,7 @@ Hello World!
   同じです。同時にコンパイルするのは、Maven を実行する JVM のヒープの上限（`-Xmx`。既定では
   マシンのメモリの 4 分の 1）が 8 GiB 以上のときです。`<concurrent>` に `true` か `false` を
   書くと、ヒープの上限にかかわらずそのとおりになります（`-Drontolisp.concurrent=false`）。
+  一方が書き出すファイルを他方が書き出すか読む 2 つの execution は、1 つずつコンパイルします。
 - プログラムは、`<mainClass>app.Main</mainClass>` なら
   `rontolisp src/main/java/app/Main.java -o target/app.wasm` がコンパイルするものと同じです。
   メインクラスのファイルと、それが名前を挙げるツリー内のファイルです

@@ -319,7 +319,8 @@ One execution per output; two build a Preview 1 module and a component:
   compile and the memory of both, and are the same bytes as compiled one after the other.
   It is so where the JVM running Maven may take 8 GiB of heap or more (`-Xmx`; by default
   a quarter of the machine's memory); `<concurrent>` says `true` or `false` whatever the
-  heap (`-Drontolisp.concurrent=false`).
+  heap (`-Drontolisp.concurrent=false`). Two executions of which one writes a file the
+  other writes or reads compile one after the other.
 - The program is the one `rontolisp src/main/java/app/Main.java -o target/app.wasm`
   compiles for `<mainClass>app.Main</mainClass>`: the main class's file and the files of
   the tree it names ([A program of several files](../java/index.md#a-program-of-several-files)).
