@@ -1138,8 +1138,9 @@ its own carries rontolisp's.
 [`rontolisp:fetch`](../reference/functions/rontolisp-fetch.md)'s `:first-byte-timeout` and
 `:connect-timeout`: a part of a millisecond counts as one, and the body of a reply is not
 timed. In a component the limit of `timeout` is counted once for the connection and
-once more for the start of the reply. A component under `wasmtime serve` cannot time a
-request: one with a time limit is an `IOException` there.
+once more for the start of the reply. On a `--no-wasi` reactor whose host fetches
+(`--host-fetch`) a client's `connectTimeout` is an `IOException` where the request is sent:
+the connection is the host's.
 The `timeout()` of an `HttpRequest` of a program's own class is an
 `UnsupportedOperationException` where the request is sent, in a program that gives no
 builder a time limit.

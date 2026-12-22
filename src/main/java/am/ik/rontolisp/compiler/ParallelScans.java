@@ -1,6 +1,8 @@
 package am.ik.rontolisp.compiler;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 
 /**
  * Runs a group of independent read-only scans on several threads.
@@ -109,6 +111,117 @@ public final class ParallelScans {
 			}
 		}
 		return results;
+	}
+
+	/** The runs of forms a thread of {@link #any} takes, so that long forms spread. */
+	private static final int RUNS_A_THREAD = 4;
+
+	/** A question that failed, kept in its place among the answers. */
+	private record Failed(Throwable thrown) {
+	}
+
+	/** The answer of a question not asked: one in front of it said yes. */
+	private static final Object NOT_ASKED = new Object();
+
+	/**
+	 * A question a scan answers.
+	 */
+	@FunctionalInterface
+	public interface Question {
+
+		/**
+		 * @return the scan's answer
+		 */
+		boolean ask() throws Exception;
+
+	}
+
+	/**
+	 * Whether one of the questions is answered yes, as asking them one after another
+	 * until one says yes answers: the first in their order that says yes, or fails,
+	 * decides. Where the threads pay they are asked together, each on whatever thread
+	 * takes it, and one behind a yes may not be asked at all; so each reads the program
+	 * alone and writes nothing another reads.
+	 * @param size the program's size in top-level forms: below {@link #PARALLEL_FORMS}
+	 * the calling thread asks them in their order
+	 * @param questions the questions, in their order
+	 * @return whether one says yes
+	 */
+	public static boolean anyYes(int size, Question... questions) {
+		int threads = Math.min(questions.length, Math.min(MAX_THREADS, Runtime.getRuntime().availableProcessors()));
+		if (threads <= 1 || size < PARALLEL_FORMS) {
+			for (Question question : questions) {
+				try {
+					if (question.ask()) {
+						return true;
+					}
+				}
+				catch (Throwable ex) {
+					throw rethrow(ex);
+				}
+			}
+			return false;
+		}
+		// the first question that said yes so far: one behind it decides nothing
+		AtomicInteger yes = new AtomicInteger(Integer.MAX_VALUE);
+		Task[] tasks = new Task[questions.length];
+		for (int k = 0; k < questions.length; k++) {
+			int ordinal = k;
+			tasks[k] = () -> {
+				if (yes.get() < ordinal) {
+					return NOT_ASKED;
+				}
+				try {
+					boolean answer = questions[ordinal].ask();
+					if (answer) {
+						yes.accumulateAndGet(ordinal, Math::min);
+					}
+					return answer;
+				}
+				catch (Throwable ex) {
+					return new Failed(ex);
+				}
+			};
+		}
+		for (Object answer : run(size, tasks)) {
+			if (answer instanceof Failed failed) {
+				throw rethrow(failed.thrown());
+			}
+			if (Boolean.TRUE.equals(answer)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether some form of a list shows a fact any one form shows by itself, as asking
+	 * the whole list answers: the fact is asked of runs of the forms, the first run on
+	 * the calling thread -- a fact shown is mostly shown early -- and the rest as
+	 * {@link #anyYes} asks questions. A list below {@link #PARALLEL_FORMS} forms is asked
+	 * whole.
+	 * @param forms the forms
+	 * @param fact whether some form of a list shows it: true of a list exactly where it
+	 * is true of one of its forms alone, and reading nothing it or another thread writes
+	 * @param <T> the forms' type
+	 * @return whether some form shows it
+	 */
+	public static <T> boolean any(List<T> forms, Predicate<List<T>> fact) {
+		int size = forms.size();
+		int threads = Math.min(MAX_THREADS, Runtime.getRuntime().availableProcessors());
+		if (threads <= 1 || size < PARALLEL_FORMS) {
+			return fact.test(forms);
+		}
+		int runs = threads * RUNS_A_THREAD;
+		if (fact.test(forms.subList(0, size / runs))) {
+			return true;
+		}
+		Question[] questions = new Question[runs - 1];
+		for (int k = 1; k < runs; k++) {
+			List<T> run = forms.subList((int) ((long) k * size / runs), (int) ((long) (k + 1) * size / runs));
+			questions[k - 1] = () -> fact.test(run);
+		}
+		return anyYes(size, questions);
 	}
 
 	private static void drain(Task[] tasks, Object[] results, Throwable[] thrown, AtomicInteger next) {

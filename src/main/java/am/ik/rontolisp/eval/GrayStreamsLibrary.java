@@ -238,9 +238,14 @@ public final class GrayStreamsLibrary {
 		if (!hostProtocol && !usesProtocol(program)) {
 			return program;
 		}
-		RewriteContext ctx = new RewriteContext(new java.util.LinkedHashSet<>(), ownedOperators(program),
-				hostProtocol || binds(program, STANDARD_OUTPUT), hostProtocol || binds(program, STANDARD_INPUT),
-				StreamOperandChecks.formatTakesStrings(program));
+		java.util.Set<String> owned = ownedOperators(program);
+		// whether each standard stream is bound: two walks that read the program alone,
+		// side by side where the threads pay
+		final List<LispVal> scanned = program;
+		Object[] bound = hostProtocol ? new Object[] { true, true } : am.ik.rontolisp.compiler.ParallelScans
+			.run(scanned.size(), () -> binds(scanned, STANDARD_OUTPUT), () -> binds(scanned, STANDARD_INPUT));
+		RewriteContext ctx = new RewriteContext(new java.util.LinkedHashSet<>(), owned, (Boolean) bound[0],
+				(Boolean) bound[1], StreamOperandChecks.formatTakesStrings(program));
 		program = takeOverClearInput(program, ctx);
 		java.util.List<LispVal> rewritten = new java.util.ArrayList<>();
 		for (LispVal form : program) {

@@ -86,7 +86,7 @@ class ComponentImportBlockTest {
 		assertThat(block.interfaceIds()).containsExactly("wasi:clocks/types@0.3.0", "wasi:http/types@0.3.0",
 				"wasi:http/client@0.3.0", "wasi:random/random@0.3.0", SYSTEM_CLOCK, "wasi:clocks/monotonic-clock@0.3.0",
 				CLI_TYPES, STDOUT, STDERR);
-		assertThat(block.typeCount()).isEqualTo(15);
+		assertThat(block.typeCount()).isEqualTo(16);
 	}
 
 	@Test
@@ -142,6 +142,22 @@ class ComponentImportBlockTest {
 		assertThat(pruned.typeCount()).isEqualTo(base.typeCount() - 1);
 		assertThat(pruned.members().get(FS_TYPES)).contains("directory-entry", "open-flags")
 			.doesNotContain("descriptor-stat", "new-timestamp", "link-count", "instant", method("stat"));
+		// And in the serve block, without the request-options members a fetch with a
+		// timeout binds: import-block-http-server-untimed.bin is the tool's block for the
+		// serve stub without them. wasi:http/types no longer projects wasi:clocks/types'
+		// `duration`, so every component type from it on moves down one.
+		ComponentImportBlock serve = ComponentImportBlock.parse(embedded("import-block-http-server.bin"));
+		Map<String, Set<String>> untimed = new LinkedHashMap<>(serve.members());
+		String httpTypes = "wasi:http/types@0.3.0";
+		Set<String> http = new LinkedHashSet<>(java.util.Objects.requireNonNull(serve.members().get(httpTypes)));
+		http.removeAll(Set.of("[constructor]request-options", "[method]request-options.set-connect-timeout",
+				"[method]request-options.set-first-byte-timeout", "request-options-error", "duration"));
+		untimed.put(httpTypes, http);
+
+		ComponentImportBlock.Pruned untimedBlock = serve.prune(untimed);
+
+		assertThat(untimedBlock.bytes()).isEqualTo(blob("import-block-http-server-untimed.bin"));
+		assertThat(untimedBlock.typeCount()).isEqualTo(serve.typeCount() - 1);
 	}
 
 	@Test

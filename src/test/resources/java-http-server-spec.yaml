@@ -2520,7 +2520,8 @@ programs:
   # Work a handler hands to a pool and waits for: java.net.http's sendAsync, a task of the
   # common pool, one of a pool of its own and one of a pool the requests share, whose
   # worker idles between them -- on the closed leg it rests, and the next request finds the
-  # same thread --, and orTimeout, whose thread idles once the future is in time.
+  # same thread --, and orTimeout, whose thread idles once the future is in time. And a
+  # request's time limit, which makes this the corpus' one program naming a timeout.
   - name: async-handlers
     file: AsyncHandlers.java
     endless: true
@@ -2534,6 +2535,7 @@ programs:
       import java.net.http.HttpRequest;
       import java.net.http.HttpResponse;
       import java.nio.charset.StandardCharsets;
+      import java.time.Duration;
       import java.util.concurrent.Callable;
       import java.util.concurrent.CompletableFuture;
       import java.util.concurrent.ExecutorService;
@@ -2591,6 +2593,13 @@ programs:
               }).get());
               route(server, "/in-time",
                       () -> CompletableFuture.supplyAsync(() -> "in time").orTimeout(1, TimeUnit.MINUTES).join());
+              // the origin's /slow answers after a second
+              route(server, "/timed-out", () -> CLIENT.send(HttpRequest.newBuilder(URI.create(ORIGIN + "/slow"))
+                  .timeout(Duration.ofMillis(100)).build(), HttpResponse.BodyHandlers.ofString()).body());
+              route(server, "/answered-in-time", () -> CLIENT.send(HttpRequest.newBuilder(URI.create(ORIGIN + "/slow"))
+                  .timeout(Duration.ofMinutes(1)).build(), HttpResponse.BodyHandlers.ofString()).body());
+              route(server, "/connected-in-time", () -> HttpClient.newBuilder().connectTimeout(Duration.ofMinutes(1))
+                  .build().send(hello(), HttpResponse.BodyHandlers.ofString()).body());
               server.start();
               System.out.println("listening " + server.getAddress().getPort());
           }
@@ -2626,6 +2635,26 @@ programs:
         expected: |
           200
           in time
+      - name: a-reply-head-is-due-within-the-requests-timeout
+        request: GET /timed-out
+        expected: |
+          200
+          java.net.http.HttpTimeoutException: request timed out
+      - name: a-reply-head-in-time-is-read
+        request: GET /answered-in-time
+        expected: |
+          200
+          slow
+      - name: a-connection-in-time-is-used
+        request: GET /connected-in-time
+        expected: |
+          200
+          hello-from-fetch
+        deviates:
+          # the platform's fetch takes no limit for the connection, which is the host's
+          reactor: |
+            200
+            java.io.IOException: fetch: :connect-timeout is not supported by the --host-fetch transport, whose host owns the connection
       - name: a-shared-pool-again
         request: GET /a-shared-pool
         expected: |

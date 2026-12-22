@@ -39,6 +39,8 @@ package wasi:clocks@0.3.0 {
 
 package wasi:http@0.3.0 {
   interface types {
+    use wasi:clocks/types@0.3.0.{duration};
+
     resource fields {
       constructor();
       append: func(name: field-name, value: field-value) -> result<_, header-error>;
@@ -130,7 +132,11 @@ package wasi:http@0.3.0 {
       internal-error(option<string>),
     }
 
-    resource request-options;
+    resource request-options {
+      constructor();
+      set-connect-timeout: func(duration: option<duration>) -> result<_, request-options-error>;
+      set-first-byte-timeout: func(duration: option<duration>) -> result<_, request-options-error>;
+    }
 
     variant method {
       get,
@@ -160,6 +166,12 @@ package wasi:http@0.3.0 {
     }
 
     type status-code = u16;
+
+    variant request-options-error {
+      not-supported,
+      immutable,
+      other(option<string>),
+    }
   }
   interface client {
     use types.{request, response, error-code};

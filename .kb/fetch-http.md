@@ -178,7 +178,7 @@ Component traps the corpus found:
 ## Timeouts
 
 **`:connect-timeout` and `:first-byte-timeout`, positive integers of milliseconds; a transport carries
-its timeout arm only in a program that NAMES one of the two keywords (`HttpLibrary.namesTimeout`), so
+its timeout arm only in a program that NAMES one of the two keywords (`FetchResponseShape.namesTimeout`), so
 every other program compiles to the same bytes.** A non-positive-integer is refused at the call in the
 same words everywhere (`expects a positive integer of milliseconds`); an expired timeout fails the
 future (signals at the await). `:first-byte-timeout` is the JDK's `HttpRequest.Builder.timeout`: the
@@ -190,18 +190,34 @@ HEAD is due, counted from the call; the body is not timed.
   ns). wasmtime counts the first byte from the connection, so the connection gets no longer than
   the first byte (a blackholed address gives up at the first-byte timeout, the head may take it once
   more). Errors: `:CONNECTION-TIMEOUT` / `:CONNECTION-READ-TIMEOUT`. wasmtime 51 answers as 49.
+  A component that SERVES makes them alike: `import-block-http-server.bin` declares the three
+  `request-options` members, and `WasmServeComponentBuilder.blockFor` prunes them (with `duration`
+  and `request-options-error`, and the top-level `duration` projection -- every component type from
+  `wasi:http/types` on moves down one) for a program naming no timeout. That prune is `wasm-tools`'
+  block for the stub without them byte for byte (`ComponentImportBlockTest`, oracle
+  `import-block-http-server-untimed.bin`), so every untimed served component is unchanged (9 served
+  examples compared, 2026-12-22). A timed one: block 3,378 -> 3,652 B; a minimal timed Lisp handler
+  257,060 -> 258,696 B raw, 74,108 -> 74,625 gzip -9 (against the build that refused at the call).
+  `--emit-wit` cuts the http-server template to the block's members (`wasiMembers`); its fixture
+  `http-server.wit` is a timed program's (`regen-wit.sh`).
 - **`--native`**: the request JSON carries `connect-timeout` / `first-byte-timeout`
   (`%host-fetch-timeout` validates); `wire.rs` uses `TcpStream::connect_timeout` against the earlier
   instant and a `Deadline` arming read timeouts through TLS handshake and head. A first-byte deadline
   passing during connect reports `connect timed out`, as the JDK does.
-- **Refused by name**: a `--host-fetch` reactor at the call (its host owns the connection;
-  `FetchResponseShape.hostRequestFields`); a component that SERVES at the call (`%fetch-untimed`:
-  `import-block-http-server.bin` states no `request-options`); the browser playground at the await
-  (`Target_HttpSupport`). Each is `.todo/148`.
+- **`--host-fetch` reactor**: a timed program's request JSON carries `first-byte-timeout`; the glue
+  (`HostGlueEmitter.fetchEntries`, `Surface.timedFetch`) aborts the platform fetch through an
+  `AbortController` unless the head is in by then (timer cleared at the head, so the body is not
+  timed) and reports `request timed out`, the JDK's words (`TimedWire.failure` maps them). An untimed
+  program's glue is unchanged. `:connect-timeout` is refused at the call: a platform fetch has no
+  member for the connection (`hostRequestFields` are the members it does take).
+- **Refused**: `:connect-timeout` on a `--host-fetch` reactor (at the call); both in the browser
+  playground (at the await, `Target_HttpSupport`).
 - **The gate**: `HttpLibrary.untimed` substitutes the pre-timeout forms; `HostFetchLibrary` generates
   the timed members only for a timed program. **Trap**: a program that builds the keyword at run time
   (`intern`) and never spells it gets no timeout.
-- **Pinned by** `fetch-spec.yaml` `a-reply-head-is-due-within-its-first-byte-timeout` (four legs; it
+- **Pinned by** `java-http-server-spec.yaml` `async-handlers` (a request's limit passed and kept, a
+  client's connect limit kept, on every served leg, reactor included), `fetch-spec.yaml`
+  `a-reply-head-is-due-within-its-first-byte-timeout` (four legs; it
   makes that corpus timed, so the untimed forms are covered by the Clojure corpus and the Java
   `async` program), `java-http-spec.yaml` `a-request-and-a-connection-have-time-limits`,
   `HttpLibraryTest`, `HostFetchLibraryTest`, `FetchResponseShapeTest`, the runner's

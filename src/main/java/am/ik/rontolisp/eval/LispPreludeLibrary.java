@@ -7574,7 +7574,7 @@ public final class LispPreludeLibrary {
 		// expansion the expression compilers build, so it is needed wherever such a
 		// call can reach -- a direct call, a raw-alias call, or a first-class
 		// reference (whose injected wrapper body re-enters the expansion after this
-		// selection; referencesName sees the (function name) spelling's symbol).
+		// selection; the walk of the names sees the (function name) spelling's symbol).
 		// The Gray sequence dispatchers call it too, so a program using the Gray
 		// protocol carries it like %stream-target below.
 		if (LispNames.CHECK_SEQUENCE_BOUNDS_INTERNAL.equals(entry)) {
@@ -7701,13 +7701,17 @@ public final class LispPreludeLibrary {
 	 * @return whether the names the program read must reach the compilers
 	 */
 	static boolean asksWhatWasRead(List<LispVal> program) {
-		return referencesName(program, LispNames.DO_SYMBOLS, false)
-				|| referencesName(program, LispNames.DO_ALL_SYMBOLS, false)
-				|| referencesName(program, LispNames.FIND_ALL_SYMBOLS, false)
-				|| referencesName(program, LispNames.APROPOS, false)
-				|| referencesName(program, LispNames.APROPOS_LIST, false)
-				|| referencesName(program, LispNames.WITH_PACKAGE_ITERATOR, false)
-				|| referencesName(program, "PACKAGE-DEFINITION-FORM", false)
+		// the names the program's symbols spell, from one walk: a walk a name where
+		// each was asked by itself
+		java.util.Set<String> spelled = new java.util.HashSet<>();
+		for (LispVal form : program) {
+			collectSymbolNames(form, false, spelled);
+		}
+		return spelled.contains(member(LispNames.DO_SYMBOLS)) || spelled.contains(member(LispNames.DO_ALL_SYMBOLS))
+				|| spelled.contains(member(LispNames.FIND_ALL_SYMBOLS)) || spelled.contains(member(LispNames.APROPOS))
+				|| spelled.contains(member(LispNames.APROPOS_LIST))
+				|| spelled.contains(member(LispNames.WITH_PACKAGE_ITERATOR))
+				|| spelled.contains(member("PACKAGE-DEFINITION-FORM"))
 				|| am.ik.rontolisp.macro.LispMacroExpander.loopIteratesPackageSymbols(program, false)
 				|| program.stream().anyMatch(LispPreludeLibrary::foldsLiteralFindSymbol);
 	}
@@ -7888,12 +7892,6 @@ public final class LispPreludeLibrary {
 	private static final Map<String, java.util.Set<String>> READTABLE_MEMBER_NAMES = new ConcurrentHashMap<>();
 
 	/**
-	 * The name of every symbol anywhere in the program -- exactly what
-	 * {@link #referencesName(List, String, boolean)} can match, as the symbols themselves
-	 * when {@code canonical}, as member names otherwise -- so that one walk answers any
-	 * number of its questions.
-	 */
-	/**
 	 * The names a program's symbols spell, as {@link #matches} compares them, gathered by
 	 * one walk at the first ask: a surface fact asking whether the program names an
 	 * operator ({@link #referencedBySurfaceForm}) is a look-up, not a walk of the program
@@ -7943,7 +7941,8 @@ public final class LispPreludeLibrary {
 		}
 
 		/**
-		 * Whether a symbol of the program names {@code name} ({@link #referencesName}).
+		 * Whether a symbol of the program, anywhere in it, names {@code name}
+		 * ({@link #matches}).
 		 */
 		boolean spells(String name) {
 			java.util.Set<String> spelled = this.names;
@@ -7984,9 +7983,10 @@ public final class LispPreludeLibrary {
 
 		/**
 		 * Whether some form says yes to an "any form" fact: the fact is asked of the
-		 * forms not yet walked, and a yes stays shown.
+		 * forms not yet walked, runs of them on several threads where they are many
+		 * ({@code ParallelScans.any}), and a yes stays shown.
 		 * @param walk the walk's name, one per walk
-		 * @param fact whether some of the forms says yes
+		 * @param fact whether some of the forms says yes, each by itself
 		 * @return whether any form walked says yes
 		 */
 		boolean walkedAny(String walk, java.util.function.Predicate<List<LispVal>> fact) {
@@ -7995,7 +7995,8 @@ public final class LispPreludeLibrary {
 			int covered = known == null ? 0 : known.covered();
 			int size = this.program.size();
 			if (covered < size) {
-				answer = answer || fact.test(this.program.subList(covered, size));
+				answer = answer
+						|| am.ik.rontolisp.compiler.ParallelScans.any(this.program.subList(covered, size), fact);
 				this.walks.put(walk, new Walked(answer, size));
 			}
 			return answer;
@@ -8187,34 +8188,6 @@ public final class LispPreludeLibrary {
 			return 1;
 		}
 		return size == 4 && matches(head, LispNames.MAP, canonical) ? 2 : -1;
-	}
-
-	private static boolean referencesName(List<LispVal> program, String name, boolean canonical) {
-		for (LispVal form : program) {
-			if (referencesName(form, name, canonical)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static boolean referencesName(LispVal form, String name, boolean canonical) {
-		while (true) {
-			switch (form) {
-				case LispSymbol sym -> {
-					return matches(sym.name(), name, canonical);
-				}
-				case LispCons cons -> {
-					if (referencesName(cons.car(), name, canonical)) {
-						return true;
-					}
-					form = cons.cdr();
-				}
-				default -> {
-					return false;
-				}
-			}
-		}
 	}
 
 	/**

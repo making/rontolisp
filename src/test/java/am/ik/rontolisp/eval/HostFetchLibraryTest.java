@@ -52,8 +52,9 @@ class HostFetchLibraryTest {
 		assertThat(source).contains(":from \"" + HostFetchLibrary.IMPORT_MODULE + "\"")
 			.contains(":as \"" + HostFetchLibrary.IMPORT_FIELD + "\"");
 		// Request side: every record field a host receives crosses, as its own JSON key.
-		// The two deadlines do not: a program naming one is refused at the call, and one
-		// naming none keeps the lowering it had.
+		// The two deadlines do not in a program naming neither, which keeps the lowering
+		// it had; one naming a timeout hands its host the first byte's and refuses a
+		// connect timeout at the call.
 		for (FetchResponseShape.Field field : FetchResponseShape.hostRequestFields()) {
 			assertThat(source).as("request field '%s' is carried", field.name()).contains(field.keyword());
 		}
@@ -63,7 +64,8 @@ class HostFetchLibraryTest {
 		// dispatch over every class of the program (.kb/json.md)
 		assertThat(source).contains("(rontolisp::%json-stringify-head").doesNotContain("rontolisp:json-stringify");
 		assertThat(HostFetchLibrary.source(boundary, false, true))
-			.contains("(when (or (getf options :connect-timeout) (getf options :first-byte-timeout))")
+			.contains("(when (rontolisp::%host-fetch-timeout options :connect-timeout \":connect-timeout\")")
+			.contains("(list :FIRST-BYTE-TIMEOUT timeout)")
 			.doesNotContain(":CONNECT-TIMEOUT");
 		// Response side: every record field is read back by its JSON key, in record
 		// order inside the result plist, plus the reserved error arm. The body's key is

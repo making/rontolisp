@@ -1140,8 +1140,9 @@ JDK のイテレータは返した要素そのものを取り除きます。
 [`rontolisp:fetch`](../reference/functions/rontolisp-fetch.md) の `:first-byte-timeout` と
 `:connect-timeout` です。1 ミリ秒に満たない時間は 1 ミリ秒として扱い、応答のボディの受信に
 時間制限はありません。コンポーネントでは、`timeout` の時間を接続に対して一度、応答の開始に
-対してもう一度数えます。`wasmtime serve` の下のコンポーネントはリクエストに時間制限を
-付けられず、時間制限のあるリクエストは `IOException` になります。
+対してもう一度数えます。ホストが取得する (`--host-fetch`) `--no-wasi` のリアクターでは、
+クライアントの `connectTimeout` はリクエストを送る時点で `IOException` になります。
+接続はホストのものだからです。
 どのビルダーにも時間制限を渡していないプログラムでは、プログラム自身のクラスの
 `HttpRequest` が `timeout()` で時間を返すと、リクエストを送る時点で
 `UnsupportedOperationException` になります。

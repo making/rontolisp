@@ -41,6 +41,9 @@ public final class WasmDataPack {
 	/** The places a lazy search walks per position. */
 	private static final int LAZY_CHAIN = 256;
 
+	/** An image below this many bytes is searched on one thread. */
+	private static final int SMALL_IMAGE = 1 << 16;
+
 	private WasmDataPack() {
 	}
 
@@ -77,11 +80,15 @@ public final class WasmDataPack {
 	 * @return the packed module, or the input itself
 	 */
 	public static byte[] pack(byte[] module, boolean smallest) {
-		byte[] lz4 = pack(module);
 		if (!smallest) {
-			return lz4;
+			return pack(module);
 		}
-		byte[] huffman = WasmHuffmanDataPack.pack(module);
+		// the two packs read the module and write nothing: each on a thread of its own
+		byte[][] packs = new byte[2][];
+		WasmParallel.forEach(2, WasmParallel.threads(),
+				which -> packs[which] = which == 0 ? pack(module) : WasmHuffmanDataPack.pack(module));
+		byte[] lz4 = packs[0];
+		byte[] huffman = packs[1];
 		return huffman.length < lz4.length ? huffman : lz4;
 	}
 
@@ -94,8 +101,13 @@ public final class WasmDataPack {
 	 * @return their sequences
 	 */
 	static byte[] compress(byte[] in) {
-		byte[] greedy = compress(in, MAX_CHAIN, false);
-		byte[] lazy = compress(in, LAZY_CHAIN, true);
+		// the two searches read the bytes and write nothing: each on a thread of its own
+		byte[][] searches = new byte[2][];
+		WasmParallel.forEach(2, in.length < SMALL_IMAGE ? 1 : WasmParallel.threads(),
+				which -> searches[which] = which == 0 ? compress(in, MAX_CHAIN, false)
+						: compress(in, LAZY_CHAIN, true));
+		byte[] greedy = searches[0];
+		byte[] lazy = searches[1];
 		return lazy.length < greedy.length ? lazy : greedy;
 	}
 

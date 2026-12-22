@@ -83,13 +83,12 @@ class HttpLibraryTest {
 		assertThat(timed).contains("(%FETCH-REQUEST-OPTIONS OPTIONS)")
 			.contains("(%FETCH-TIMED OPTS)")
 			.contains("REQUEST-OPTIONS-SET-FIRST-BYTE-TIMEOUT");
-		// A component that serves has the members of wasi:http/types fixed by its import
-		// block: a timeout named there is refused at the call.
+		// A component that serves makes them the same way.
 		String served = printAll(HttpLibrary.process(LispReader.readAllFromString("""
 				(defun my-handler (req) (rl:await (rl:fetch "https://example.com" (list :connect-timeout 500))))
 				(rontolisp:http-handler 'my-handler 8080)
 				"""), WitExportDirective.Backend.WASM_COMPONENT, true));
-		assertThat(served).contains("(%FETCH-UNTIMED OPTS)").doesNotContain("REQUEST-OPTIONS");
+		assertThat(served).contains("(%FETCH-REQUEST-OPTIONS OPTIONS)").contains("(%FETCH-TIMED OPTS)");
 
 		List<LispVal> serving = HttpLibrary.process(LispReader.readAllFromString("""
 				(defun my-handler (req) req)

@@ -254,6 +254,65 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
   backend and the shake, whose code a JVM meets cold late in a compile, and behind in the
   start-up run, an interpreter's dispatch a JIT has profiles for. The fold is a quarter of
   the wall, one thread's walk while the compile's thread waits (5 s of its own).
+- **The seconds a thread waited, and the walks asked a second time** (2026-12-22, by the
+  native binary; the tree `20a8c4ed5` with the phase marks against the tree with them, the
+  four compiles together, load 72 to 88; s of wall / process CPU / the compile thread's
+  CPU; the modules the same bytes, component 4,973,034 / 2,407,212, Worker 4,381,187 /
+  2,111,787):
+
+  | phase | component, before | after | Worker, before | after |
+  | --- | --- | --- | --- | --- |
+  | `Java.read` | 60 / 87 / 58 | 62 / 82 / 60 | 63 / 90 / 61 | 62 / 78 / 60 |
+  | splices, user macros, prelude | 19 / 21 / 19 | 16 / 22 / 15 | 19 / 23 / 18 | 17 / 27 / 16 |
+  | `LibraryDefunPruner` | 11 / 12 / 11 | 6 / 10 / 6 | 12 / 14 / 12 | 7 / 11 / 7 |
+  | start-up run | 37 / 79 / 35 | 38 / 87 / 36 | 61 / 142 / 58 | 62 / 153 / 60 |
+  | clock check, the fold's program resolved | 15 / 19 / 5 | 2 / 6 / 1 | 15 / 20 / 6 | 1 / 4 / 1 |
+  | `Image.<init>` | 4 / 4 / 3 | 3 / 5 / 3 | 4 / 4 / 4 | 4 / 9 / 4 |
+  | fold | 91 / 119 / 3 | 97 / 128 / 2 | 94 / 112 / 3 | 88 / 113 / 3 |
+  | image written | 5 / 8 / 5 | 6 / 11 / 6 | 6 / 13 / 6 | 5 / 6 / 5 |
+  | backend up to the module | 56 / 72 / 51 | 58 / 74 / 53 | 56 / 73 / 52 | 55 / 76 / 50 |
+  | shake | 29 / 47 / 25 | 33 / 55 / 28 | 50 / 71 / 44 | 32 / 55 / 25 |
+  | the compile | 326 / 468 / 215 | 320 / 482 / 210 | 380 / 561 / 264 | 334 / 532 / 230 |
+
+  What moved, each in its topic's file: the clock check's second run starts with the first
+  and the fold's program is resolved on a thread ([startup-image.md](startup-image.md),
+  "The run": the binary's second run ended 8 to 10 s behind the first); the pruner's and
+  the prelude's surface facts and the user-macro pass's 19 gates are asked together
+  ([startup-image.md](startup-image.md), "The backend's read-only scans on threads"), the
+  pruner searches a string literal for the bundled names only where it holds a colon, a
+  parenthesis or a quote (1.2 s of its `collectReferences`); the Worker's memory is packed
+  with its matches found once on threads (17.4 -> 3.3 s:
+  [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The initial
+  memory, packed: Huffman codes by block"); a source-path root is asked once whether it is
+  a directory (2 s of 38 roots' `stat`). The Worker's same compile at load 26 to 56, the
+  binary recording samples: 232 s, its fold 45 s.
+  - **Trap: the fold's seconds are the load's**: one thread's walk, 45 s at load 26 to 56
+    and 87 to 97 at load 72 to 88 in the same binary, which moved a compile's wall by more
+    than everything above saved (the component's two columns).
+  - **The binary is profiled by its own samples**: `perf` is closed on this machine
+    (`perf_event_paranoid` 4) and the image has no symbols; `NATIVE_IMAGE_OPTIONS=--enable-monitoring=jfr`
+    builds one that takes `-XX:StartFlightRecording=filename=..,settings=..` with
+    `jdk.ExecutionSample` (10 ms), read as a JVM's recording. Its fold is as flat as a
+    JVM's (`widened` 7%, the identity tables of the walk's notes 8%, `recorded` 5%).
+- **By the native binary the build is at most half of the base in four pairs of five**
+  (2026-12-22; `mvn -o package` of `spring-boot-webmvc`, the base the integration branch
+  `9ddbba9b1` one execution after the other in the JVM, beside it builds of the tree with
+  the two executions at once by its binary, one after another until the base ends: the
+  first is the one started with the base; wall s / CPU s / RSS GB; the modules the same
+  bytes in every build, component 4,509,867 / 2,148,365 `69f12c2bee010321`, Worker
+  4,370,159 / 2,109,841 `64f64c25836f6529`):
+
+  | pair, load | the base | the binary's builds beside it |
+  | --- | --- | --- |
+  | `7c191641e`, 13 to 35 | 524 / 1,901 / 5.3 | 252 / 846 / 3.9 (48%), then 227 / 717 / 4.1 (43%) |
+  | the same, 24 to 52 | 630 / 2,167 / 5.4 | 307 / 969 / 3.6 (49%), then 241 / 782 / 3.7 (38%) |
+  | the same, 30 to 69, this tree's corpus tests beside the first build | 605 / 2,098 / 5.7 | 315 / 952 / 3.5 (52%), then 233 / 757 / 3.6 (38%) |
+  | `9abb2a949` (the lowering's two lists kept), 21 to 28 | 490 / 1,859 / 6.0 | 220 / 754 / 3.5 (45%), then 247 / 804 / 3.8 (50%) |
+  | the same, 24 to 54 | 599 / 2,056 / 6.3 | 295 / 927 / 3.5 (49%), then 229 / 755 / 3.5 (38%) |
+
+  The builds beside one base are 44% to 48% of it on average, 38% to 52% each: a build of
+  two processes of few threads moves with the load more than the base's JVM does (the
+  trap above), so one build is no measurement.
 - **Not taken**: a cache of parsed files (3 s a compile); any JVM flag, and a JVM the
   plugin would start for them (a third less CPU at best, above); the two compiles sharing
   a front end (the boundary is read by the lowering).
@@ -273,4 +332,5 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
     came). What would skip the run is a guess of the rule's answer, and the answer is the
     output: a wrong guess is another module of the same source. `all` is the level that
     compiles once.
-  What is left is in the item's todo.
+  What is left is one thread's seconds inside a compile: by phase and candidate in the
+  open item of them.

@@ -26,6 +26,12 @@
   (import "wasi:http/types@0.3.0" "[method]response.set-status-code" (func (param i32 i32) (result i32)))
   (import "wasi:http/types@0.3.0" "[method]response.get-headers" (func (param i32) (result i32)))
   (import "wasi:http/types@0.3.0" "[static]response.consume-body" (func (param i32 i32 i32)))
+  ;; request-options: what a fetch with a timeout is made with. The block pruned without
+  ;; these three (a program naming no timeout) is the tool's block for this stub without
+  ;; them, byte for byte (regen.sh: import-block-http-server-untimed.bin).
+  (import "wasi:http/types@0.3.0" "[constructor]request-options" (func (result i32)))
+  (import "wasi:http/types@0.3.0" "[method]request-options.set-connect-timeout" (func (param i32 i32 i64 i32)))
+  (import "wasi:http/types@0.3.0" "[method]request-options.set-first-byte-timeout" (func (param i32 i32 i64 i32)))
   ;; wasi:http/client 0.3 (the outgoing half; sync-shape here -- the block's instance
   ;; type declares `send` async from the WIT either way)
   (import "wasi:http/client@0.3.0" "send" (func (param i32 i32)))

@@ -95,6 +95,17 @@ wasm-tools component new embedded-http-server.wasm -o uni-http-server.wasm
 wasm-tools validate -f component-model -f cm-async uni-http-server.wasm
 slice_import_block uni-http-server.wasm "$OUT/import-block-http-server.bin"
 
+echo "== the serve pruner's oracle: the serve block of a stub making no request-options =="
+# WasmServeComponentBuilder prunes the serve block without the request-options members for
+# a program naming no timeout; ComponentImportBlockTest pins that prune to these bytes.
+grep -v 'request-options' core-http-server.wat > core-http-server-untimed.wat
+[ "$(grep -c '(import ' core-http-server.wat)" -eq "$(( $(grep -c '(import ' core-http-server-untimed.wat) + 3 ))" ]
+wasm-tools parse core-http-server-untimed.wat -o core-http-server-untimed.wasm
+wasm-tools component embed . core-http-server-untimed.wasm -o embedded-http-server-untimed.wasm --world uni-http-server
+wasm-tools component new embedded-http-server-untimed.wasm -o uni-http-server-untimed.wasm
+wasm-tools validate -f component-model -f cm-async uni-http-server-untimed.wasm
+slice_import_block uni-http-server-untimed.wasm ../test/resources/am/ik/wasm/import-block-http-server-untimed.bin
+
 echo "== unified import block (--no-gc print micro-adapter) =="
 wasm-tools parse core-nogc-print.wat -o core-nogc-print.wasm
 wasm-tools component embed . core-nogc-print.wasm -o embedded-nogc-print.wasm --world uni-nogc-print
@@ -105,5 +116,7 @@ slice_import_block uni-nogc-print.wasm "$OUT/import-block-nogc-print.bin"
 rm -f core-nogc-print.wasm embedded-nogc-print.wasm uni-nogc-print.wasm \
       core.wasm embedded.wasm uni.wasm \
       core-no-stat.wat core-no-stat.wasm embedded-no-stat.wasm uni-no-stat.wasm \
-      core-http-server.wasm embedded-http-server.wasm uni-http-server.wasm
+      core-http-server.wasm embedded-http-server.wasm uni-http-server.wasm \
+      core-http-server-untimed.wat core-http-server-untimed.wasm \
+      embedded-http-server-untimed.wasm uni-http-server-untimed.wasm
 echo "== done =="

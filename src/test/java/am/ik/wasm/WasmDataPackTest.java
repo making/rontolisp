@@ -251,6 +251,15 @@ class WasmDataPackTest {
 	private static int[] huffmanRoundTrip(byte[] bytes) {
 		WasmHuffmanDataPack.Packed packed = WasmHuffmanDataPack.compress(bytes);
 		assertThat(packed).isNotNull();
+		// The same stream whatever the threads the matches are found on, and where each
+		// parse finds its own: none kept, or more of them than are kept.
+		for (int[] found : new int[][] { { 1, WasmHuffmanDataPack.MATCHES_KEPT },
+				{ 3, WasmHuffmanDataPack.MATCHES_KEPT }, { 7, 1 }, { 3, 0 } }) {
+			WasmHuffmanDataPack.Packed same = WasmHuffmanDataPack.compress(bytes, found[0], found[1]);
+			assertThat(same).isNotNull();
+			assertThat(same.stream()).as("%d threads, %d matches kept", found[0], found[1]).isEqualTo(packed.stream());
+			assertThat(same.tail()).isEqualTo(packed.tail());
+		}
 		assertThat(packed.stream().length).isLessThan(bytes.length);
 		assertThat(packed.tail()).isGreaterThanOrEqualTo(WasmHuffmanDataPack.TAIL);
 		int[] seen = new int[SEEN_BLOCKS + 1];

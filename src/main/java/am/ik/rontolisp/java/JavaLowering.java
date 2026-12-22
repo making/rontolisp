@@ -2040,18 +2040,14 @@ final class JavaLowering implements JavaEmitter.Context {
 			// the classes registered since are the table's last; each made is added where
 			// the table holds it, as the walk of the whole table adds it
 			List<JavaClass> added = new ArrayList<>();
-			int at = 0;
-			for (JavaClass declaration : all) {
-				if (at++ >= this.madeUnderTable) {
-					this.tableOrder.put(declaration, this.tableOrder.size());
-					if (isMade(declaration) && !this.classes.made.contains(declaration)) {
-						added.add(declaration);
-					}
+			for (JavaClass declaration : this.classes.registeredSince(this.madeUnderTable)) {
+				this.tableOrder.put(declaration, this.tableOrder.size());
+				if (isMade(declaration) && !this.classes.made.contains(declaration)) {
+					added.add(declaration);
 				}
 			}
-			at = 0;
-			for (JavaClass made : this.classes.made) {
-				if (at++ >= this.madeUnderMade && isMade(made)) {
+			for (JavaClass made : this.classes.madeSince(this.madeUnderMade)) {
+				if (isMade(made)) {
 					added.add(made);
 				}
 			}
@@ -24410,16 +24406,18 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/**
 	 * The classes of the library whose values are Lisp values and the program can hold,
-	 * interfaces left out, in the table's order, while the table stays at
-	 * {@link #heldIntrinsicsVersion}: {@link #target} asks them at every call site.
+	 * interfaces left out, in the table's order, while the table's intrinsic classes stay
+	 * at {@link #heldIntrinsicsVersion} ({@link JavaClasses#intrinsics}: a pass that
+	 * registers classes moves the table's version at nearly every call site, and
+	 * {@link #target} asks them at each).
 	 */
 	private List<JavaClass> heldIntrinsics = List.of();
 
 	private int heldIntrinsicsVersion = -1;
 
 	private List<JavaClass> heldIntrinsics() {
-		if (this.heldIntrinsicsVersion != this.classes.version()) {
-			this.heldIntrinsicsVersion = this.classes.version();
+		if (this.heldIntrinsicsVersion != this.classes.intrinsics()) {
+			this.heldIntrinsicsVersion = this.classes.intrinsics();
 			this.heldIntrinsics = this.classes.all()
 				.stream()
 				.filter(candidate -> candidate.intrinsic && candidate.held && !candidate.isInterface)

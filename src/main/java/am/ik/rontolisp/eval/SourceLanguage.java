@@ -453,6 +453,11 @@ public enum SourceLanguage {
 		// a jar's entries read, by jar: a package searched is read in one opening of
 		// its jar, and a file of it read later is not read again
 		Map<String, Map<String, String>> archiveTexts = new java.util.HashMap<>();
+		// whether a root is a directory, asked of the file system once a read as a jar's
+		// entries are listed once: every search of the path asks it of each root
+		Map<String, Boolean> directories = new java.util.HashMap<>();
+		java.util.function.Predicate<String> directoryRoot = root -> directories.computeIfAbsent(root,
+				loader::isDirectory);
 		return new JavaFiles() {
 			@Override
 			public JavaFiles.@Nullable Source find(String from, String path) {
@@ -474,7 +479,7 @@ public enum SourceLanguage {
 			@Override
 			public JavaFiles.@Nullable Source library(String path) {
 				for (String root : sourcePath) {
-					if (loader.isDirectory(root)) {
+					if (directoryRoot.test(root)) {
 						String text = text(loader, SourceLoader.resolve(root, path));
 						if (text != null) {
 							return new JavaFiles.Source(path, text);
@@ -504,7 +509,7 @@ public enum SourceLanguage {
 			public List<JavaFiles.Source> libraryPackage(String directory) {
 				Map<String, JavaFiles.Source> files = new java.util.LinkedHashMap<>();
 				for (String root : sourcePath) {
-					if (loader.isDirectory(root)) {
+					if (directoryRoot.test(root)) {
 						List<String> listed = loader.listDirectory(SourceLoader.resolve(root, directory));
 						for (String name : listed == null ? List.<String>of() : listed) {
 							String path = directory + name;
@@ -573,7 +578,7 @@ public enum SourceLanguage {
 			@Override
 			public String libraryPath(int root, String path) {
 				String top = sourcePath.get(root);
-				return loader.isDirectory(top) ? SourceLoader.resolve(top, path) : top + WitFiles.ENTRY + path;
+				return directoryRoot.test(top) ? SourceLoader.resolve(top, path) : top + WitFiles.ENTRY + path;
 			}
 
 			@Override
@@ -583,13 +588,13 @@ public enum SourceLanguage {
 
 			@Override
 			public boolean libraryArchive(int root) {
-				return !loader.isDirectory(sourcePath.get(root));
+				return !directoryRoot.test(sourcePath.get(root));
 			}
 
 			@Override
 			public @Nullable List<String> libraryListing(int root, String path) {
 				String top = sourcePath.get(root);
-				if (loader.isDirectory(top)) {
+				if (directoryRoot.test(top)) {
 					return loader.listDirectory(SourceLoader.resolve(top, path));
 				}
 				// a jar's entries one level below the directory, a directory's once
@@ -606,7 +611,7 @@ public enum SourceLanguage {
 			@Override
 			public byte @Nullable [] libraryResource(int root, String path) {
 				String top = sourcePath.get(root);
-				if (loader.isDirectory(top)) {
+				if (directoryRoot.test(top)) {
 					return bytes(loader, SourceLoader.resolve(top, path));
 				}
 				if (path.endsWith("/") || !entries.apply(top).contains(path)) {
@@ -624,7 +629,7 @@ public enum SourceLanguage {
 			@Override
 			public boolean libraryEntry(int root, String path) {
 				String top = sourcePath.get(root);
-				return !loader.isDirectory(top) && entries.apply(top).contains(path);
+				return !directoryRoot.test(top) && entries.apply(top).contains(path);
 			}
 
 			@Override

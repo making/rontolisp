@@ -151,7 +151,7 @@ public final class HostFetchLibrary {
 			return program;
 		}
 		List<LispVal> out = new java.util.ArrayList<>(program);
-		out.addAll(forms(boundary, reentrant, HttpLibrary.namesTimeout(program)));
+		out.addAll(forms(boundary, reentrant, FetchResponseShape.namesTimeout(program)));
 		return out;
 	}
 
@@ -206,8 +206,10 @@ public final class HostFetchLibrary {
 		return forms(boundary, reentrant, false);
 	}
 
-	// timed: the program names a timeout option (HttpLibrary.namesTimeout), which this
-	// transport refuses at the call; a program naming none keeps the forms it had.
+	// timed: the program names a timeout option (FetchResponseShape.namesTimeout): its
+	// request
+	// carries the first-byte deadline to the host, and a connect timeout is refused at
+	// the call; a program naming none keeps the forms it had.
 	private static List<LispVal> forms(HostBoundary boundary, boolean reentrant, boolean timed) {
 		// The envelope source ignores the flag, so both spellings share one entry --
 		// keyed on the shape that is really generated, not on the arguments.
@@ -244,7 +246,9 @@ public final class HostFetchLibrary {
 	 * @param boundary which shape of the reply body was asked for
 	 * @param reentrant whether the module overlaps calls ({@code --reentrant})
 	 * @param timed whether the program names {@code :connect-timeout} or
-	 * {@code :first-byte-timeout}: this transport then refuses one at the call
+	 * {@code :first-byte-timeout}: the request then carries the first-byte deadline,
+	 * which the host's glue arms, and this transport refuses a connect timeout at the
+	 * call
 	 * @return the Lisp source of the lowering
 	 */
 	public static String source(HostBoundary boundary, boolean reentrant, boolean timed) {
@@ -316,7 +320,7 @@ public final class HostFetchLibrary {
 			return program;
 		}
 		List<LispVal> out = new java.util.ArrayList<>(program);
-		out.addAll(runnerForms(HttpLibrary.namesTimeout(program), executable && waitsAmongThreads(program)));
+		out.addAll(runnerForms(FetchResponseShape.namesTimeout(program), executable && waitsAmongThreads(program)));
 		return out;
 	}
 
@@ -685,10 +689,12 @@ public final class HostFetchLibrary {
 	// agent: the transport is ours, not a host's, so the request carries the default
 	// User-Agent unless the caller's :headers name the field (%host-fetch-agent).
 	// timed: the program names a timeout option. The runner (agent) takes the two
-	// deadlines as members of the request; the reactor's host is handed a request by a
-	// platform fetch that has no place for them, so a timeout is refused there by name.
+	// deadlines as members of the request. The reactor's takes the first byte's, which
+	// its host's glue times the platform fetch by (an AbortController aborted unless the
+	// head is in by then); the platform fetch has no place for a connection's, so a
+	// connect timeout is refused there by name.
 	private static void appendRequestBuilder(StringBuilder src, boolean agent, boolean timed) {
-		if (timed && agent) {
+		if (timed) {
 			src.append("""
 					(defun rontolisp::%host-fetch-timeout (options key name)
 					  ;; A timeout option's milliseconds, nil when absent; anything but a
@@ -703,8 +709,8 @@ public final class HostFetchLibrary {
 		if (timed && !agent) {
 			src.append(
 					"""
-							  (when (or (getf options :connect-timeout) (getf options :first-byte-timeout))
-							    (error "fetch: :connect-timeout and :first-byte-timeout are not supported by the --host-fetch transport, whose host owns the connection"))
+							  (when (rontolisp::%host-fetch-timeout options :connect-timeout ":connect-timeout")
+							    (error "fetch: :connect-timeout is not supported by the --host-fetch transport, whose host owns the connection"))
 							""");
 		}
 		src.append("  (let ((method (rontolisp::%host-fetch-method options)))\n");
@@ -732,10 +738,12 @@ public final class HostFetchLibrary {
 					.append("                (if (and body (not (stringp body))) (list ")
 					.append(field.keyword())
 					.append(" (map 'string #'code-char body)) nil))");
-				// option<u32>: a deadline in milliseconds, carried to the runner by a
-				// program that names the option and absent from every other request.
+				// option<u32>: a deadline in milliseconds, carried by a program that
+				// names
+				// the option and absent from every other request; a reactor's host is
+				// handed the first byte's alone.
 				case "connect-timeout", "first-byte-timeout" -> {
-					if (timed && agent) {
+					if (timed && (agent || field.name().equals("first-byte-timeout"))) {
 						optional.append("\n              (let ((timeout (rontolisp::%host-fetch-timeout options ")
 							.append(field.keyword().toLowerCase(java.util.Locale.ROOT))
 							.append(" \"")

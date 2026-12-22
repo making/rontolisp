@@ -510,18 +510,26 @@ public final class StartupImage {
 		Run run = new Run(features, sourceDateEpoch, level);
 		SecondRun second = secondRunStackBytes > 0
 				? new SecondRun(run, program, entry, budgetSteps, secondRunStackBytes) : null;
-		run.firstReading = second;
+		if (second != null) {
+			second.start();
+		}
 		long started = System.nanoTime();
 		String stopped = run.evaluate(program, entry, budgetSteps);
-		// what the fold asks the run later reads no clock for a second run
-		run.firstReading = null;
-		if (stopped != null) {
+		if (stopped != null || !run.clockRead) {
+			// declined, or no clock read: no second run is wanted, and the one started
+			// ends by itself
 			if (second != null) {
 				second.abandon();
 			}
+		}
+		if (stopped != null) {
 			return new Outcome(program, stopped);
 		}
 		long ran = (System.nanoTime() - started) / 1_000_000;
+		// what the fold reads of the program alone, made beside the clock check and the
+		// image's own indexing
+		PreparedAhead prepared = FOLD && secondRunStackBytes > 0 ? PreparedAhead.start(program, secondRunStackBytes)
+				: null;
 		String clockWarning = null;
 		List<Restamp> restamps = List.of();
 		List<Remake> remakes = List.of();
@@ -550,6 +558,7 @@ public final class StartupImage {
 		}
 		try {
 			Image image = new Image(run, program, entry, restamps, remakes);
+			image.preparedAhead = prepared;
 			List<LispVal> rewritten = image.rewrite();
 			said(() -> "the start-up ran " + ran + " ms; " + image.summary());
 			return new Outcome(rewritten, null, clockWarning);
@@ -563,6 +572,71 @@ public final class StartupImage {
 			CompileWarnings.note("warning: " + reason + ": the start-up runs where the module starts");
 			return new Outcome(program, reason);
 		}
+	}
+
+	/**
+	 * The program resolved for the fold ({@link StartupFold.Prepared}) on a thread of its
+	 * own, from where the start-up has run: it reads the program alone and nothing the
+	 * calling thread keeps for itself (source positions, name counts), so it is made
+	 * beside the clock check and the image's indexing and waited for where the fold
+	 * starts. Where no thread can be made, or the resolution fails, the fold makes it
+	 * itself, and fails as it did.
+	 */
+	private static final class PreparedAhead implements Runnable {
+
+		private final List<LispVal> program;
+
+		private final Thread thread;
+
+		private volatile StartupFold.@Nullable Prepared prepared;
+
+		private PreparedAhead(List<LispVal> program, long stackBytes) {
+			this.program = program;
+			this.thread = new Thread(null, this, "rontolisp-startup-fold-prepared", stackBytes);
+			// a start-up declined later does not wait for it
+			this.thread.setDaemon(true);
+		}
+
+		static @Nullable PreparedAhead start(List<LispVal> program, long stackBytes) {
+			try {
+				PreparedAhead ahead = new PreparedAhead(program, stackBytes);
+				ahead.thread.start();
+				return ahead;
+			}
+			catch (Throwable ex) {
+				// no thread to be had: the fold makes it
+				return null;
+			}
+		}
+
+		@Override
+		public void run() {
+			try {
+				this.prepared = new StartupFold.Prepared(this.program);
+			}
+			catch (Throwable ex) {
+				// left to the fold, which fails as it did
+			}
+		}
+
+		/** Waits for the thread: what it made, or {@code null}. */
+		StartupFold.@Nullable Prepared await() {
+			boolean interrupted = false;
+			while (true) {
+				try {
+					this.thread.join();
+					break;
+				}
+				catch (InterruptedException ex) {
+					interrupted = true;
+				}
+			}
+			if (interrupted) {
+				Thread.currentThread().interrupt();
+			}
+			return this.prepared;
+		}
+
 	}
 
 	/**
@@ -610,17 +684,18 @@ public final class StartupImage {
 	}
 
 	/**
-	 * The clock check's second run on a thread of its own, beside the first: started
-	 * where the first run first reads its clock, which is where a second run is known to
-	 * be wanted, and waited for where the first has ended. It is the run the calling
-	 * thread would make after the first: on a stack of the same size, numbering the names
-	 * its expansions generate on a count of its own, which the calling thread takes over
-	 * where it waits ({@link NameCounter.Fork#countHere}), so that what is compiled after
-	 * the two runs is numbered as after one run following the other. Where the first run
-	 * is declined after it read its clock the second is left to end by itself, told to
-	 * stop at its next top-level form or reading of its clock.
+	 * The clock check's second run on a thread of its own, beside the first: started with
+	 * it, before a second run is known to be wanted, so that the two end together, and
+	 * waited for where the first has ended having read its clock. It is the run the
+	 * calling thread would make after the first: on a stack of the same size, numbering
+	 * the names its expansions generate on a count of its own, which the calling thread
+	 * takes over where it waits ({@link NameCounter.Fork#countHere}), so that what is
+	 * compiled after the two runs is numbered as after one run following the other. Where
+	 * the first run is declined, or ends having read no clock, the second is left to end
+	 * by itself, told to stop at its next top-level form or reading of its clock, and
+	 * nothing of it is counted.
 	 */
-	private static final class SecondRun implements Runnable {
+	private static final class SecondRun {
 
 		private final Run first;
 
@@ -654,18 +729,14 @@ public final class StartupImage {
 			this.stackBytes = stackBytes;
 		}
 
-		/** Starts the run: called on the first run's thread, at its first reading. */
-		@Override
-		public void run() {
-			if (this.thread != null) {
-				return;
-			}
+		/** Starts the run: called on the first run's thread, before the first run. */
+		void start() {
 			long forking = System.nanoTime();
 			SourceProvenance.Fork positions = SourceProvenance.fork();
 			CompileWarnings.Fork warnings = CompileWarnings.fork();
 			NameCounter.Fork names = LispMacroExpander.forkNameCounters();
 			this.names = names;
-			said(() -> "the second run of the start-up starts beside the first, at its first reading of the clock ("
+			said(() -> "the second run of the start-up starts beside the first ("
 					+ (System.nanoTime() - forking) / 1_000_000 + " ms to hand it the source positions)");
 			try {
 				Thread thread = new Thread(null, () -> positions.run(() -> warnings.run(() -> names.run(() -> {
@@ -1897,9 +1968,6 @@ public final class StartupImage {
 		 */
 		boolean clockRead;
 
-		/** Run once, where the start-up first reads the clock; or {@code null}. */
-		@Nullable Runnable firstReading;
-
 		/**
 		 * Whether nothing reads this run any more ({@link SecondRun#abandon}): it ends at
 		 * its next top-level form or reading of the clock.
@@ -2064,13 +2132,7 @@ public final class StartupImage {
 		private void clock(String name, boolean monotonic, long nanos) {
 			if (this.global.lookupFunctionOrNull(name) != null) {
 				this.global.defineFunction(name, new LispFunction(name, args -> {
-					if (!this.clockRead) {
-						this.clockRead = true;
-						Runnable first = this.firstReading;
-						if (first != null) {
-							first.run();
-						}
-					}
+					this.clockRead = true;
 					if (this.abandoned) {
 						throw abandonedBarrier();
 					}
@@ -2588,6 +2650,9 @@ public final class StartupImage {
 		 * The program resolved, and its forms beside the forms resolved: every walk's.
 		 */
 		private StartupFold.@Nullable Prepared prepared;
+
+		/** The same, under way on a thread of its own; or {@code null}. */
+		private @Nullable PreparedAhead preparedAhead;
 
 		private final int entry;
 
@@ -3658,7 +3723,11 @@ public final class StartupImage {
 		private StartupFold.Prepared prepared() {
 			StartupFold.Prepared made = this.prepared;
 			if (made == null) {
-				made = new StartupFold.Prepared(this.program);
+				PreparedAhead ahead = this.preparedAhead;
+				made = ahead != null ? ahead.await() : null;
+				if (made == null) {
+					made = new StartupFold.Prepared(this.program);
+				}
 				this.prepared = made;
 			}
 			return made;
