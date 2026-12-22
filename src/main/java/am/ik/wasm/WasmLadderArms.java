@@ -250,7 +250,10 @@ public final class WasmLadderArms {
 
 	}
 
-	/** A read an arm begins with: its bytes, its instructions, the value's type. */
+	/**
+	 * A read an arm begins with: where its bytes end in the code entry, how many
+	 * instructions it is, the value's type.
+	 */
 	private record Read(int end, int instructions, ValType type) {
 	}
 
