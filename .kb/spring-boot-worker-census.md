@@ -7,9 +7,9 @@ levers sized from it. Measure again before trusting a row: the module moves with
 start-up image `all`), 2026-12-22 at `e59586aca`: 5,015,992 B raw, 2,458,911 `gzip -9 -n`. The
 CLI's build of the pom's `worker` execution is `mvn package`'s byte for byte (the source path
 is the `sourcePath` lines of `target/rontolisp/worker.wasm.status`). **The tables are of that
-module; the range-coded pack made since takes its data to 924,742 B and the module to
-4,578,374 / 2,222,900**, every other row as it stands (4,524,226 / 2,210,788 on the tree
-merged that day, whose image decoder and character tables moved the code too).
+module; the pack of Huffman codes by block made since takes its image's stream from 1,356,869
+to 877,180 B**, every other row as it stands (the module is 4,486,570 / 2,170,039 at
+`6be824aa8`, whose image decoder and character tables moved the code too).
 
 Tools: `.todo/artefacts/o86-the-spring-boot-worker-s-bytes-where-they-go-and-the-largest-lever/`
 (`tools/wasmsec.py` the sections; `origin.py` the code by origin off
@@ -115,25 +115,31 @@ vectors 30,821, the globals' values 11,914, closures 6,847, the rest 6,359.
 
 ## The levers, sized
 
-- **The pack's coding is the largest** (made, -438 KB:
+- **The pack's coding is the largest** (made, -480 KB:
   [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The initial
-  memory, packed: range coding"). The same image: LZ4 1,356,869; the static Huffman pack
-  1,199,480; the range-coded pack 917,660; `gzip -9` 1,082,420; `zstd -19` 914,627 (1,007,467
-  at a 64 KB window); `xz -9e` 788,936 (854,556 at a 64 KB dictionary, 792,773 with no literal
-  context). What pays is the adaptive probabilities and the whole image as the window, not
-  the literals' context.
-- **Left of the coding**, by the estimator of the artefacts' `lab/` (the model's own bits):
-  a parse by prices, the cheapest path over the positions, -38.6 KB (915,940 -> 877,368; 8 s
-  of compile, and 10% more sequences to decode); four distances kept in the place of one
-  -14 KB; a literal behind a match coded against the byte at the distance -8 KB; three bits of
-  the byte before choosing the literal's tree -6 KB. The last three change the decoder.
-- **What a span costs the range-coded stream** (the stream with the span zeroed, less;
-  `tools/RangeProbe.java`): the start-up image 327,957 B, `%startup-text` 120,050, the layout
-  records 55,947, the intern rows 54,886.
+  memory, packed: Huffman codes by block"). The same image: LZ4 1,356,869; the pack 877,180;
+  one table of codes over a 64 KB window 1,199,480; an adaptive binary range coder over a
+  lazy parse 917,660; `gzip -9` 1,082,420; `zstd -19` 914,627 (1,007,467 at a 64 KB window);
+  `xz -9e` 788,936 (854,556 at a 64 KB dictionary, 792,773 with no literal context). What
+  pays is the whole image as the window, codes that follow the image by block and the parse
+  by prices; probabilities that adapt took less than that parse, and the literals' context
+  nothing.
+- **Left of the coding**, each measured on that image: a chain of 1,024 places -3.6 KB (half
+  as long again to compile); a third parse by prices -0.9 KB; blocks from runs of 256 tokens
+  -1.1 KB (more tables to build where the module starts). The blocks' lengths are 17-20 KB of
+  the stream, some 200 headers. `xz`'s 90 KB less is a coder of decisions again, at the
+  range coder's decoding time (`xz -d` takes 50-80 ms on that image where `zstd -d` takes
+  under 10); what of it a table of codes could keep was not looked into. Of the decoding's
+  time, by the instructions counted and not by a run: a match under eight bytes copied as
+  eight (the in-place rule seven bytes tighter and the tail's first bytes written again)
+  some 10%, a run of literals read behind one refill 5%. Not made.
+- **What a span costs the stream** (the stream with the span zeroed, less;
+  `tools/SpanProbe.java`): the start-up image 324,739 B, `%startup-text` 109,099, the layout
+  records 55,239, the intern rows 51,395.
 - **The intern rows**: a word `length | offset << 8` a string, sorted by offset, so an offset
-  is the one before plus its length; LZ4 kept 87,525 of 88,216 B, the range coder 54,886.
-  Rows as lengths, made whole where the module starts: some 20 KB. Not made.
-- **The layout records**: 55,947 B of the stream for 5,694 structures; their slot words are
+  is the one before plus its length; LZ4 kept 87,525 of 88,216 B, the pack 51,395. Rows as
+  lengths, made whole where the module starts: some 20 KB. Not made.
+- **The layout records**: 55,239 B of the stream for 5,694 structures; their slot words are
   rows of the same shape.
 - **Not levers**: the 16,772 globals' declarations (the format); the instructions'
   spellings; the code no request enters, which the fold's reach decides

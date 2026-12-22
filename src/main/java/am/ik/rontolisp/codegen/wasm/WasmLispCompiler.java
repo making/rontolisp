@@ -11394,9 +11394,10 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/**
-	 * Whether the pack is the smallest of {@code WasmDataPack}'s three whatever its
-	 * decoder's time: at the size levels, where a module starts once -- not in a
-	 * component serving requests, whose every instance decodes its memory again.
+	 * Whether the pack is the smaller of {@code WasmDataPack}'s two: at the size levels,
+	 * where a module starts once -- not in a component serving requests, whose every
+	 * instance decodes its memory again and which keeps the pack its bytes were measured
+	 * with.
 	 */
 	private boolean packsSmallest() {
 		return this.optimize.prefersSizeOverSpeed() && !this.serve;
@@ -11671,9 +11672,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			// Last, the initial memory packed: the active data segments one passive
 			// segment of LZ77 sequences the start function writes back first
 			// (.kb/optimize-dead-code-elimination.md, "The initial memory, packed").
-			// At the size levels the Huffman-coded and the range-coded streams compete
-			// and the smallest raw module wins; the default level and a component that
-			// serves keep LZ4.
+			// At the size levels the Huffman-coded stream competes and the smaller raw
+			// module wins; the default level and a component that serves keep LZ4.
 			shaken = am.ik.wasm.WasmDataPack.pack(shaken, smallestPack);
 		}
 		// Last, the indices themselves: what the code names most takes the indices a

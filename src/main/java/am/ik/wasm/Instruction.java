@@ -607,6 +607,13 @@ public interface Instruction {
 	int I64_TRUNC_SAT_F64_S = 0x06;
 
 	/**
+	 * {@code MEMORY_INIT} (0xFC 0x08): a data segment index and a memory index follow;
+	 * copies {@code n} bytes of a passive segment into linear memory. Stack: destination
+	 * address, offset in the segment, {@code n}.
+	 */
+	int MEMORY_INIT = 0x08;
+
+	/**
 	 * {@code DATA_DROP} (0xFC 0x09): a data segment index follows; a passive segment's
 	 * bytes are the engine's to free.
 	 */
