@@ -228,8 +228,32 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
   In CPU the binary's build is at 41% to 51% of the base, in wall at 49% to 58%; the two at
   once in the JVM are at 81% to 91% and 48% to 57%. **The wall is one compile's**, which
   by the binary is as long as in the JVM under one load (2% shorter over the four builds
-  of the first row; 8% for one compile alone, above) and longer on a machine booked twice
-  over: what is left of the wall is inside a compile (the table of phases above).
+  of the first row; 7% to 8% for one compile alone) and longer on a machine booked twice
+  over: what is left of the wall is inside a compile.
+- **One compile by the binary, by phase: the JVM's wall, phase for phase** (2026-12-22,
+  the merged tree `e66f52c03` with a mark at each phase's end, the times the kernel's of
+  `/proc`; the four compiles together, load 27 to 35; s of wall / process CPU / the
+  compile thread's CPU; the modules the same bytes by both, component 5,099,332 /
+  2,481,852 `33ce0240e62d12cb`, Worker 4,524,226 / 2,210,805 `53590199e2559fcd`):
+
+  | phase | component, binary | component, JVM | Worker, binary | Worker, JVM |
+  | --- | --- | --- | --- | --- |
+  | `Java.read` | 50 / 66 / 48 | 55 / 261 / 53 | 53 / 75 / 51 | 49 / 244 / 48 |
+  | splices, user macros, prelude | 20 / 21 / 20 | 21 / 47 / 20 | 16 / 19 / 16 | 19 / 45 / 19 |
+  | `LibraryDefunPruner` | 8 / 9 / 8 | 7 / 20 / 7 | 8 / 9 / 8 | 8 / 20 / 8 |
+  | start-up run | 27 / 59 / 26 | 25 / 96 / 25 | 40 / 96 / 38 | 33 / 118 / 32 |
+  | clock check (the second run is beside the first) | 5 / 6 / 0 | 3 / 6 / 0 | 4 / 6 / 0 | 5 / 8 / 0 |
+  | `Image.<init>` | 3 / 6 / 3 | 3 / 4 / 3 | 3 / 3 / 3 | 3 / 4 / 3 |
+  | fold | 62 / 84 / 5 | 61 / 152 / 5 | 56 / 82 / 6 | 55 / 129 / 5 |
+  | image written | 4 / 4 / 4 | 5 / 17 / 5 | 3 / 5 / 3 | 5 / 22 / 5 |
+  | backend up to the module | 43 / 61 / 40 | 52 / 190 / 49 | 41 / 58 / 38 | 50 / 176 / 45 |
+  | shake | 23 / 43 / 20 | 32 / 172 / 28 | 23 / 42 / 21 | 37 / 184 / 33 |
+  | the compile | 245 / 360 / 173 | 264 / 965 / 195 | 247 / 395 / 183 | 262 / 951 / 198 |
+
+  The front end and the fold are the same seconds in both; the binary is ahead in the
+  backend and the shake, whose code a JVM meets cold late in a compile, and behind in the
+  start-up run, an interpreter's dispatch a JIT has profiles for. The fold is a quarter of
+  the wall, one thread's walk while the compile's thread waits (5 s of its own).
 - **Not taken**: a cache of parsed files (3 s a compile); any JVM flag, and a JVM the
   plugin would start for them (a third less CPU at best, above); the two compiles sharing
   a front end (the boundary is read by the lowering).
