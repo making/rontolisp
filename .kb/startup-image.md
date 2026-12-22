@@ -145,7 +145,13 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `RONTOLISP::%JAVA-*`
   tables last, pairs objects by identity (aliasing counts), compares cons lists, arrays,
   instance slots, hash table entries, closure body and captured bindings, packed/double
-  arrays; a class the image declines is skipped. Not re-stamped (declined): an array element,
+  arrays; a class the image declines is skipped. **Invariant: a closure whose scope is the
+  global environment is not walked** (a `defun`'s lambda, the last continuation of a
+  compiled regex, `%REGEX-FINAL-ACCEPT`): the globals are the walk's own roots, each at
+  its place. Walking them named a difference under another global's path
+  (`Regex.P -> Pattern.program -> [0] -> NEXT (x2) -> Regex.started`) and turned a
+  re-stamp into a difference (declined). Pinned in `StartupImageTest`'s clock test (`Regex`,
+  `Shadow`). Not re-stamped (declined): an array element,
   a hash table's key or value, a captured binding, a double, an `Instant` a constant away
   from the reading, a formatted date, the replayed output (log lines keep the build's time).
   What integer operations made of a reading, and a calendar of one: the next entry.
