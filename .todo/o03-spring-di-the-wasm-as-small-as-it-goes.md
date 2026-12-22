@@ -48,11 +48,7 @@ Left, each sized on today's modules:
    spring-di, yavi and mvcfn component unchanged. Left: nothing of the old -25 KB
    prediction; a resume whose tail settled one value still clears then stores nil, which
    would need a way to store nil without the clear (not sized).
-3. **What the program reaches**: SpEL, ASM, CGLIB (some 400 KB of code at the size level), no
-   JDK run of this program calls them, all reached through values decided where it runs
-   (`ConfigurationClassParser` reads `AppConfig.class` through ASM for the `@Bean` order and
-   falls back to reflection where no class file is a resource, as in a compiled program).
-4. **The literal globals' start** (measured 2026-12-17): spring-di `--optimize=size` 5,501
+3. **The literal globals' start** (measured 2026-12-17): spring-di `--optimize=size` 5,501
    literal globals: start `call N; global.set g` 27,402 B, table 6,343 B, declarations 27,505 B
    (5 B each), reads 29,367 B over 10,609 sites (4,107 literals read once, 16 never);
    hello-mvcfn-spring's Worker 4,652 (6,001 eqref globals): 23,173 / 5,208 / 23,260 / 23,797 B
@@ -63,11 +59,18 @@ Left, each sized on today's modules:
    Worker (a 128-field struct adds 2 B of field type each: still a loss). Left: the per-literal
    `call; global.set` pair has no smaller encoding (one call builds one value, each set names a
    distinct global); the table's 6,343 B is ~1.15 B an entry.
-5. **The empty passive segments** (done 2026-12-17, `.kb/optimize-dead-code-elimination.md`):
+4. **The empty passive segments** (done 2026-12-17, `.kb/optimize-dead-code-elimination.md`):
    142 in spring-di (284 B) / 53 yavi / 79 mvcfn; dropped with the data indices renumbered:
    spring-di -288/-296 B raw (Preview 1 / component), yavi Member -106/-102, Booking -100/-96,
    mvcfn -158; Workers (`--no-wasi`) byte-identical.
-6. **gzip**: the packed memory costs +38 KB gzip; its sequences compress worse than the text.
+5. **gzip**: the packed memory costs +38 KB gzip; its sequences compress worse than the text.
+
+The former Left 3 (SpEL, ASM, CGLIB reached through run-time values) was measured 2026-12-22
+at `93374d90a`: code left is spring-di 589,727 B default / 206,227 B size (Preview 1) and
+589,902 / 206,276 B (component), zero on hello-mvcfn-spring's closed Worker, 86,221 B on
+rest-controller `Application`'s, 116,919 B on spring-boot-webmvc's; 86% of spring-di's sits
+behind two run-time guards and no general compile-time rule drops it. Numbers and paths:
+`.kb/java-frontend.md`, "SpEL, ASM and CGLIB still standing".
 
 Every change: the four backends' output the same, spring-di's `Hello, Spring!` on Preview 1,
 the component and `--native`; the other Java examples' and `size-report/`'s wasm not larger

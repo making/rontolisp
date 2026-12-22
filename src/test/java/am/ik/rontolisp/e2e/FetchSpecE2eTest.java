@@ -515,7 +515,11 @@ class FetchSpecE2eTest {
 	 * group each, whose text a response's lines show as {@code ...}: what changes from
 	 * one answer to the next (a time). {@code startupImage} compiles the closed legs with
 	 * the start-up run where it is compiled ({@code -Drontolisp.startup-image=true}), as
-	 * the example's Worker is, each in a process of its own. {@code compileSeconds} and
+	 * the example's Worker is, each in a process of its own, and {@code buildClock} is
+	 * the clock that start-up reads there, a count of seconds since the epoch
+	 * ({@code SOURCE_DATE_EPOCH} of those compiles, as a pom's
+	 * {@code project.build.outputTimestamp} is): what a module still holds of it is told
+	 * from what it made again where it started. {@code compileSeconds} and
 	 * {@code startSeconds} are how long a leg's compile and its start until it listens
 	 * may take, where a program needs more than the corpus's 300 and 120.
 	 */
@@ -526,15 +530,15 @@ class FetchSpecE2eTest {
 			@Nullable Boolean keyvalue, @Nullable Boolean blobstore, @Nullable Boolean tcp, @Nullable Boolean hostTimer,
 			@Nullable Boolean fetches, @Nullable List<String> profiles, @Nullable String profile,
 			@Nullable Map<String, String> mains, @Nullable List<String> aotMains, @Nullable Boolean aot,
-			@Nullable List<String> masked, @Nullable Boolean startupImage, @Nullable Integer compileSeconds,
-			@Nullable Integer startSeconds, List<Asked> requests) {
+			@Nullable List<String> masked, @Nullable Boolean startupImage, @Nullable Long buildClock,
+			@Nullable Integer compileSeconds, @Nullable Integer startSeconds, List<Asked> requests) {
 
 		/** The program under a profile of its example's pom: {@code <name>-<profile>}. */
 		Served under(String profile) {
 			return new Served(this.name + "-" + profile, this.file, this.source, this.example, this.log,
 					this.logDeviates, this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath,
 					this.sourceDep, this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer,
-					this.fetches, null, profile, null, null, this.aot, this.masked, this.startupImage,
+					this.fetches, null, profile, null, null, this.aot, this.masked, this.startupImage, this.buildClock,
 					this.compileSeconds, this.startSeconds, this.requests);
 		}
 
@@ -549,7 +553,7 @@ class FetchSpecE2eTest {
 					this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath, this.sourceDep,
 					this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer, this.fetches,
 					this.profiles, this.profile, null, null, this.aotMains != null && this.aotMains.contains(suffix),
-					this.masked, this.startupImage, this.compileSeconds, this.startSeconds,
+					this.masked, this.startupImage, this.buildClock, this.compileSeconds, this.startSeconds,
 					this.requests.stream()
 						.filter(asked -> asked.main() == null || asked.main().equals(suffix))
 						.toList());
@@ -561,7 +565,7 @@ class FetchSpecE2eTest {
 					this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath, this.sourceDep,
 					this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer, this.fetches,
 					this.profiles, this.profile, this.mains, this.aotMains, this.aot, this.masked, this.startupImage,
-					this.compileSeconds, this.startSeconds,
+					this.buildClock, this.compileSeconds, this.startSeconds,
 					this.requests.stream().filter(asked -> asked.main() == null).toList());
 		}
 
@@ -2150,16 +2154,18 @@ class FetchSpecE2eTest {
 	/**
 	 * How a leg compiles: {@code apart}, by a process of its own where no binary is
 	 * named, a JVM with its own heap; within {@code seconds}; with the system properties
-	 * {@code properties} ({@code -Dname=value}), which only a process of its own takes.
+	 * {@code properties} ({@code -Dname=value}), which only a process of its own takes,
+	 * as it does {@code buildClock}, its {@code SOURCE_DATE_EPOCH}.
 	 */
-	private record Compile(boolean apart, int seconds, List<String> properties) {
+	private record Compile(boolean apart, int seconds, List<String> properties, @Nullable Long buildClock) {
 
-		static final Compile IN_PROCESS = new Compile(false, 300, List.of());
+		static final Compile IN_PROCESS = new Compile(false, 300, List.of(), null);
 
 		static Compile of(Served program, String leg) {
-			List<String> properties = (oneThread(leg) && Boolean.TRUE.equals(program.startupImage()))
-					? List.of("-Drontolisp.startup-image=true") : List.of();
-			return new Compile(program.profile() != null || !properties.isEmpty(), program.compileLimit(), properties);
+			boolean started = oneThread(leg) && Boolean.TRUE.equals(program.startupImage());
+			List<String> properties = started ? List.of("-Drontolisp.startup-image=true") : List.of();
+			return new Compile(program.profile() != null || !properties.isEmpty(), program.compileLimit(), properties,
+					started ? program.buildClock() : null);
 		}
 
 	}
@@ -2185,11 +2191,14 @@ class FetchSpecE2eTest {
 		}
 		args.addAll(0, launch);
 		Path dir = Objects.requireNonNull(source.getParent());
-		Process process = new ProcessBuilder(args).directory(dir.toFile())
+		ProcessBuilder builder = new ProcessBuilder(args).directory(dir.toFile())
 			.redirectInput(ProcessBuilder.Redirect.from(Path.of("/dev/null").toFile()))
 			.redirectOutput(dir.resolve("compile.out").toFile())
-			.redirectError(dir.resolve("compile.err").toFile())
-			.start();
+			.redirectError(dir.resolve("compile.err").toFile());
+		if (how.buildClock() != null) {
+			builder.environment().put("SOURCE_DATE_EPOCH", Long.toString(how.buildClock()));
+		}
+		Process process = builder.start();
 		if (!process.waitFor(how.seconds(), TimeUnit.SECONDS)) {
 			process.destroyForcibly().waitFor();
 			throw new IllegalStateException("compile timed out: " + String.join(" ", args));

@@ -148,6 +148,7 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   arrays; a class the image declines is skipped. Not re-stamped (declined): an array element,
   a hash table's key or value, a captured binding, a double, an `Instant` a constant away
   from the reading, a formatted date, the replayed output (log lines keep the build's time).
+  What integer operations made of a reading, and a calendar of one: the next entry.
   **Trap**: a packed vector's differing element was compared as the vector again, which the
   pairing answered "seen": a `char[]` of the time passed the check (fixed 2026-12-22,
   `Digits` in `StartupImageTest`). **Trap**: names and paths never call
@@ -161,6 +162,66 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `hello-mvcfn` lite and `hello-servlet` read none. Second start-up run: ~the first's cost
   (Boot first run 20.8 s; second 16.6-18.1 s, 25.6-31.7 s on a loaded machine). Boot's whole
   list: "Spring Boot's clock values" below.
+- **A value made of a reading by integer operations is computed again, and a calendar of a
+  reading made again (2026-12-22, `ClockDerivation`, `StartupImage.Remake`)**. Each run's clock
+  answers a NEW `LispInteger` per read, known as the reading; the run wraps the built-ins of
+  `StartupBuiltins.DERIVING` (`+ - * 1+ 1- abs ash floor logand logior lognot logxor max min mod
+  rem truncate %mask-signed-field`), and one given such an object answers a new object with the
+  expression. **The key is the object's identity, never its number**: a value keeps its making
+  through a variable, an argument, a field, and loses it through anything else (a text, a
+  table, a float, a packed vector). A divisor, a shift's count and a field's width are
+  constants, so the expression signals at no reading; `max`/`min`/`abs` are operations because
+  they answer an operand itself. `COMPARING` (the comparisons, `eq`..`equalp`, and every other
+  numeric built-in but the type tests) marks the objects it is given as compared and answers
+  none of them. Limits: 256 operations an expression (as a tree: that is how it is written),
+  100,000 objects a run; past either the value is a plain integer.
+  - **A differing integer at a place the fit does not take** is a re-stamp with a
+    `derivation` where both runs made it by the same expression of one clock, nothing compared
+    it or an operand of it, and the expression (evaluated over `BigInteger`) is each run's
+    value at its reading. The module writes the expression of its raw reading
+    (`Form(false, 1)`'s group, so the one reading of the other re-stamps). So a reading in
+    minutes, a hash seed (`((int) ms + (int) (ms >>> 32)) | 1`) are the instance's.
+  - **A known making vetoes the fit** (`ClockCheck.fits`). **Trap that found it**:
+    `Instant.now().plusMillis(500)` was declined only because its `nanos` fit no form; with
+    `nanos` derived, its `seconds` fit `s + 0` or `s + 1` wherever both runs carry or neither
+    does -- 13.4% of a machine clock's millisecond digits (the second reading's are the
+    first's + 567) --, an image one second off for half its starts. Where either run knows
+    the making of a value that fits, the two must be one expression that gives the fit's
+    value at 15 other readings (`FIT_STEPS`: beside each unit's step, past 2^32 ms and s);
+    else it is no fit, and, compared as an `Instant`'s seconds are, no derivation: declined.
+    A value neither run knows the making of fits as before.
+  - **A calendar** (`%struct-java.util.GregorianCalendar` exactly; a subclass is not asked):
+    one whose `time` is a re-stamp and that the runs leave apart otherwise is kept apart from
+    the differences (`compareCalendar`, walked whole whatever the count). Then, in the SECOND
+    run's interpreter -- no image's heap --, each is given the first run's `time` by
+    `java.util.Calendar.setTimeInMillis(long)` and the two heaps are compared again: they must
+    hold apart exactly what they did, without the calendars and their `time` (`remade`). So the
+    rule is tested by running it, in the direction the module does not take. The module then
+    calls `(setTimeInMillis object (%obj-ref object cell))` after its re-stamps, and **the fold
+    walks that call as a root** (`StartupFold.startsWith`: the quoted heap object, the cell's
+    read `OTHER` as a re-stamp's), so what it writes is no more what the start-up left and
+    what it calls is kept (a Java function the fold does not reach is dropped). A calendar
+    the program set a field of, or left with fields of another zone, is not its instant's:
+    declined by name.
+  - Not made again: an array element, a table's value (as the re-stamps), a `java.time` value
+    of a reading other than an `Instant` (none in the measured programs), a value a comparison
+    took (`if (seed == 0) seed = 1`: what the time decided is no expression of it).
+    **The mark is a function's, not a proof**: a test the interpreter runs without a built-in
+    function (`typep`, a table's own key comparison) marks nothing, and what a test the two
+    readings pass alike decided is unseen, as everywhere in this check.
+  - Cost: every call of a wrapped built-in after the first read (a second dispatch, a probe
+    of a table of numbers an integer argument). A start-up of 1,500,000 turns of integer
+    mixing after one read 2.6 -> 2.9-3.0 s a run (+10-14%), its module the same bytes; Boot's
+    runs, pairs side by side, 20.6 / 25.2 / 25.4 -> 22.1 / 26.8 / 28.4 s (+7-12%: some 4 s of
+    a compile of 290); `rest-controller`'s and `hello-mvcfn`'s within noise (2.4-4.4 s).
+  - Tests: `StartupImageTest`, the clock's test (`seeded`, `calendar`; `Compared`, `Midnight`,
+    `Ahead` declined; `Minutes` divides as a double); `FetchSpecE2eTest#javaHttpServer`
+    `started-at` on the `closed` and `component-closed` legs, compiled at a clock of 2026-01-01
+    (`buildClock`: those compiles' `SOURCE_DATE_EPOCH`). **Trap of such a case**: a module's own
+    values agree with each other whether all are the build's (`all` keeps a clock-dependent
+    image whole) or all the instance's, so what tells them apart is the build's clock being
+    far from the run's: a module that holds the build's values (the image kept whole at `all`
+    without these rules) answers "started within ten minutes: false" there.
 - **Entropy ends the run for good** (every instance would draw one sequence): `random`,
   `make-random-state`, `%random-byte` are not listed. **An unseeded `java.util.Random` ends it
   too** though it reads only the clock (`java/util/Random.java` seeds from it): the run wraps
@@ -581,12 +642,34 @@ run. No question of the host is answered silently.
   106-143 ms) and answer the second warm (0.02-0.3 s, 3-5 ms). Two bursts' CPU: default 1.9-2.2 s,
   closed 1.3-1.8, image 1.6-2.0. `hello-mvcfn-spring`: no difference (burst 1 0.55-1.09 s,
   median 54-73 ms). The handlers wait for nothing, so one request at a time costs them nothing.
-- **A program that reaches a socket has no image** (measured 2026-12-21, a served program whose
-  `main` asks a peer through a socket before it starts its server, `closed`, asked): the forms
-  `SocketsLibrary` splices end in `(rontolisp::%sock-flush-all)`, what is buffered sent at the
-  program's end, and "a form after the entry is no definition" declines the run before it
-  starts. The warning names it; the module is the same bytes with the option and without
-  (236,977) and answers alike. `.todo/o78`.
+- **A served program that reaches a socket has an image where its start-up makes none**
+  (2026-12-22): `SocketsLibrary` ends the program in `(rontolisp::%sock-flush-all)`, the one
+  form after the entry that is no definition; `StartupImage` lets it pass in a component
+  (`isEndFlush`) and keeps it in the image. **Trap**: the fold decides `sockets.lisp`'s
+  branches by values a request brings -- without `hasEndFlush` marking every non-Java defun
+  `opaque`, `%SOCK-FLUSH-ALL-F`'s `(while *sock-dirty* ...)`, `%TCP-SOCKET`'s port arm and
+  `%SOCK-REGISTER`'s kinds were cut to the trap (a JDBC request answered "what follows
+  RONTOLISP::*SOCK-DIRTY*"; the un-opaque JDBC image was 351,081 / 159,714 and broken).
+  **A start-up that makes a socket still has none**: `Run.registering` wraps
+  `%sock-register` ("the start-up calls RONTOLISP::%SOCK-REGISTER, which makes a socket"), and
+  a start-up that connects or listens ends before it at `%WAIT-SET-SWAP` ("the start-up calls
+  %WAIT-SET-SWAP, which waits for its host": `new Socket("127.0.0.1", 1)` or
+  `new ServerSocket(0)` in `main`). Measured 2026-12-22 (`wasmtime 51 serve -S cli=y -S
+  inherit-network=y`, PostgreSQL 17 container, SOURCE_DATE_EPOCH 1767225600; raw / gzip -9):
+  a served `HttpServer` component whose handler connects `Lazy` 229,306 / 97,220 -> 226,623 /
+  95,305; `DbServed` (a `PostgresDataSource` made in `main`, `select 42` in the handler)
+  373,440 / 169,544 -> 356,959 / 162,198, first request 0.40-0.52 vs 0.41-0.44 s wall, 0.44-0.52
+  vs 0.43 CPU s; Spring Boot 4.2 with a `DataSource` bean (`examples/java/spring-boot-webmvc`
+  copy with `/db`, `all`) 5,641,489 / 2,567,922 left to the module -> 5,417,411 / 2,601,633
+  (raw -224,078, gzip +33,711), first `/` 1.08-1.27 -> 0.32-0.33 s wall (1.08-1.19 -> 0.32-0.33
+  CPU s), `/db` 0.51-0.57 -> 0.46-0.51; all answer 42, the JDK's too. Pinned by
+  `StartupImageTest` (`Reach`, `Opening`, the synthetic `%sock-register` call; the socket
+  run time's defuns hold no trap). Without the flush the modules are the same bytes (hello-java,
+  http-server, hello-servlet, hello-mvcfn one-source Workers; the plain `HttpServer` component
+  201,840 B either jar; the Spring examples rebuilt by the new plugin and the a15171351 bytes:
+  `spring-boot-webmvc` component 5,153,858 / 2,495,843 and Worker 5,011,998 / 2,458,065,
+  `hello-mvcfn -Pspring` Worker 926,035 / 503,181, `rest-controller` component 2,206,137 /
+  1,080,048 and Worker 2,137,532 / 1,059,007).
 - Pinned: `StartupImageTest` (each question of the strict run, the asked answers, the sleep),
   `FetchSpecE2eTest#javaHttpServer`'s `component-closed` leg.
 
@@ -632,7 +715,7 @@ repository); "same" = the same sha-256:
 | `hello-mvcfn` lite component (config) | 272,823 / 120,354 (all) | same | no clock |
 | `hello-mvcfn -Pspring` component (config) / Worker (auto) | 940,368 / 502,893, 926,000 / 503,136 (all) | 940,403 / 504,950, 926,035 / 503,181 | 1 re-stamp (`startupDate`, ms); the component's GNU `gzip -9` +2,057 is gzip's own: zlib -9 +15, the core module alone `gzip -9` +31 |
 | `rest-controller` component (config) / Worker (auto) | 2,206,101 / 1,080,009, 2,137,496 / 1,058,976 (all) | 2,206,137 / 1,080,048, 2,137,532 / 1,059,007 | 1 re-stamp |
-| `spring-proxies` Worker (auto) | 2,673,321 / 1,308,736 (all) | 2,673,357 / 1,308,783 | 1 re-stamp; a second build 2,673,374 / 1,308,792: the image's object order varies across builds |
+| `spring-proxies` Worker (auto) | 2,673,321 / 1,308,736 (all) | 2,673,357 / 1,308,783 | 1 re-stamp; a second build 2,673,374 / 1,308,792: Spring's AOT output varies across builds ("A Jackson mapper made at start-up" below) |
 | `spring-boot-webmvc` component / Worker (all, kept) | 5,153,858 / 2,495,843, 5,011,998 / 2,458,065 | same | config / auto decline: 5,531,050 / 2,518,621, 5,369,016 / 2,476,889 |
 
 The re-stamp's code is 35-36 B (code section; the image's bytes the same). What the poms and
@@ -644,37 +727,59 @@ build.sh ask now: `hello-mvcfn` component and
 ### Spring Boot's clock values (measured 2026-12-22; it stays at `all`)
 
 `spring-boot-webmvc` (Boot 4.2.0, logback 1.6.6, Jackson 3.1.8), the whole list under the
-debug option, component and Worker alike. Before the `Instant` form: 18 differences -- 15
-`SoftReferenceConfigurationPropertyCache.lastAccessed -> Instant.nanos` and the three below.
-After: 59 re-stamps -- 15 `Instant.seconds` (s) and 15 `Instant.nanos` (ns of the second), 22
-logback `InfoStatus.timestamp`, `LoggerContext.birthTime` and `LoggerContextVO.birthTime`, 2
+debug option, component and Worker alike: 60 re-stamps -- 15 `Instant.seconds` (s) and 15
+`Instant.nanos` (ns of the second), 22 logback `InfoStatus.timestamp`,
+`LoggerContext.birthTime` and `LoggerContextVO.birthTime`, 2
 `AvailabilityChangeEvent.timestamp`, `ServletWebServerApplicationContext.startupDate`,
-`CacheTuple.lastTimestamp`, `GregorianCalendar.time` (ms each) -- and three differences no
-re-stamp makes, so `config` / `auto` decline (5,531,050 / 5,369,016 B, as before) and the pom
-keeps `all`, where nothing is written again:
+`CacheTuple.lastTimestamp`, `GregorianCalendar.time` (ms each), and Jackson's
+`ByteQuadsCanonicalizer._seed` by its derivation (`createRoot()`: `((int) ms + (int) (ms >>>
+32)) | 1`) --, one object made again (Jackson's `StdDateFormat.CALENDAR`, a static
+`GregorianCalendar` of the time that each format clones), and ONE difference no rule makes, so
+`config` / `auto` decline (5,531,050 / 5,369,016 B) and the pom keeps `all`, where nothing is
+written again (the same bytes as before the derivations: 5,153,858 / 2,495,843 and 5,011,998 /
+2,458,065):
 
 - **logback's `CachingDateFormatter$CacheTuple`** (`lastTimestamp`, `cachedStr`: the text of
   the last millisecond formatted). Writing the key alone, a log event at the instance's
   starting millisecond prints the build's text. Left whole, the pair is right for its key,
   but only by logback's code: every read of `cachedStr` is under `now == lastTimestamp`, and
   the text is a pure function of the key (`format(long)`); neither shows in two heaps.
-  Making the text again needs the formatter's code run where the instance starts. Beyond a
-  re-stamp.
-- **Jackson's `ByteQuadsCanonicalizer._seed`** (`createRoot()`: `((int) ms + (int) (ms >>> 32))
-  | 1` of `System.currentTimeMillis()`, the root table otherwise empty after the start-up). A
-  32-bit hash of the reading: no form fitted on two values recovers it. Made again only by
-  the program's own arithmetic on the module's reading, which the run would have to record
-  (integer operations on a reading kept as an expression).
-- **Jackson's `StdDateFormat.CALENDAR`** (a static `GregorianCalendar` of the time, cloned by
-  each format and then set): `time` is a re-stamp, `fields` the time's calendar fields. Made
-  again only by the library's `Calendar` computing the fields of the written time as the
-  instance starts -- the library's own code, so possible; not done, the two above keep Boot
-  at `all` regardless.
+  Making the text again needs the formatter's code run where the instance starts, or the
+  cache emptied -- either a rule about logback's class. Beyond a re-stamp.
 
-A Jackson mapper made at start-up brings the last two into any program. Rejected: writing at
-`all` what can be written beside what cannot (each object whole) -- a value derived across
-two objects (a key in one, its text in another) would leave a pair no run makes; the
-soundness rule says no.
+Rejected: writing at `all` what can be written beside what cannot (each object whole) -- a
+value derived across two objects (a key in one, its text in another) would leave a pair no
+run makes; the soundness rule says no.
+
+### A Jackson mapper made at start-up (measured 2026-12-22; it keeps its image at `auto`)
+
+Its two clock values are the seed and the calendar above. Raw / gzip -9; Workers by the CLI,
+`--no-wasi --host-output --optimize=closed`, `SOURCE_DATE_EPOCH` 1767225600; "left" = the
+module its start-up is left to, what `auto` gave before; `all` before = the image with the
+build's seed and calendar.
+
+| program | left (`auto` before) | `all` before | `auto` now |
+| --- | --- | --- | --- |
+| a `static final JsonMapper`, a handler writing a record | 1,178,806 / 565,268 | 974,059 / 490,112 | 974,390 / 490,302 |
+| the same, writing a `Date` and reading a record | 1,797,540 / 834,486 | | 1,551,193 / 737,701 |
+| `rest-controller` with `JacksonJsonHttpMessageConverter` for tiny-json's (a scratch copy) | 3,487,316 / 1,623,570 | 3,003,765 / 1,440,148 | 3,004,090 / 1,440,478 |
+
+What the instance's seed and calendar cost: some 330 B (the derivation's expression, the
+call, the `time` re-stamp). The answers are a JDK's (the scratch `rest-controller`'s ten
+requests, the mapper program's four; under node 24, the instance started now and in 2050),
+but a JSON number with a fraction: `NumberInput.parseDouble` reaches
+`ch.randelshofer.fastdoubleparser.JavaDoubleParser`, shaded into `jackson-core`'s jar and in
+no sources jar, so the request is a 500 (`NoClassDefFoundError`) with or without an image.
+The examples are the same bytes as before (sha-256, `mvn package` with each jar in a private
+repository): `rest-controller` component and Worker, `hello-mvcfn -Pspring`'s two,
+`spring-boot-webmvc`'s two, `mvcfn -Pspring`'s Worker (a worker execution added in the
+copy), and the five one-source Workers by their build.sh commands. **`spring-proxies` is
+not one module build after build, with either jar**: Spring's AOT engine writes
+`WebConfig$$SpringCGLIB$$0` and its `FastClass` differently from run to run (the class files
+differ), so the program compiled differs. Its Worker over seven builds: 2,673,357 /
+1,308,783 (the old jar twice, the new once, one sha-256), 2,673,361 / 1,308,854 (the old
+once, the new twice, one sha-256), 2,673,374 / 1,308,792 (the new once; the variant "a second
+build" above gave before). Compare it by the variant, not by one build.
 
 ## The first request
 
@@ -2696,13 +2801,17 @@ text of an object of a class with no `toString` among what the heap holds; a lit
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the
 fold drops; the bytes naming hot objects (an array of one gate in each element), a map's table
 as kind 15, the structure of a class only a dropped function makes left out; a start-up reading
-the clock frozen with the build's time where it keeps minutes (declined at `config`), its
+the clock frozen with the build's time where it keeps minutes it divided as a `double`
+(declined at `config`), its
 readings in a unit -- seconds in an `int` past 2038, a deadline in a field, nanoseconds boxed,
 milliseconds in an `int` -- and two `Instant`s of it (`now()`, `ofEpochMilli`) written again from
-another instance's clock and no test of them decided (`restamped()` kept), a reading's digits in
-a `char[]` and an `Instant` half a second on declined (`Digits`, `Ahead`), a `--no-wasi`
+another instance's clock, a seed it made of the reading by integer operations computed again
+and a calendar of the reading made again there (`seeded`, `calendar`), and no test of them
+decided (`restamped()` kept), a reading's digits in
+a `char[]`, an `Instant` half a second on, a value it compared and a calendar it set a field of
+declined (`Digits`, `Ahead`, `Compared`, `Midnight`), a `--no-wasi`
 module's `PORT` and file questions answered at `auto`, a component's `(int) nanoTime()` written
-again from its monotonic clock and its minutes declined; declined: one drawing entropy, one making an unseeded
+again from its monotonic clock and its minutes as a `double` declined; declined: one drawing entropy, one making an unseeded
 `Random`, one that does not end; the module of a program whose heap outweighs its code byte for
 byte the one of its start-up left, the first program's smaller than that, and the smaller
 stored kept whatever it deflates to.
@@ -2711,7 +2820,10 @@ placed and counted where released), `SourceProvenanceTest#theInnermostFrameToNot
 (a rewrite's position its own, a failure placed where adopted),
 `LispMacroExpanderTest#fletDropsAnUnreferencedLocal` (its names those of the forking thread).
 `FetchSpecE2eTest#javaHttpServer`'s
-`closed` leg serves every program of the corpus from its image under node, and under
+`closed` leg serves every program of the corpus from its image under node -- `started-at`,
+compiled at a clock of years ago, answers there, and under `wasmtime serve`
+(`component-closed`), that its seed and its calendar are those of the time the instance
+started at, minutes ago at most --, and under
 `-Drontolisp.fetch-spec.profiles=spring` Spring's six (`hello-mvcfn-spring`, `mvcfn-spring`,
 `rest-controller`, `rest-controller-webmvc`, whose start-up is left to the module,
 `spring-proxies` and `spring-boot-webmvc`).

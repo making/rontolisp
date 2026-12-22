@@ -261,12 +261,11 @@ has ended when an instance starts, so a first request is answered in 0.3 s where
 module is there then, so `SERVER_PORT` or `SPRING_APPLICATION_JSON` in the deployment changes
 nothing; `application.properties` configures the application
 ([the levels and what is fixed](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
-`all` and not `config`, because the heap keeps the clock in a form no reading written again
-where an instance starts makes -- the date logback formatted last (`CachingDateFormatter`'s
-cache), the seed Jackson's symbol table makes of the time and the calendar Jackson's date
-format copies: `config`'s second run at another reading of the clock finds them and declines
-the image, and `all` keeps the build's times, logback's start time and the `Instant`s of Spring
-Boot's property caches among them. An application that reads
+`all` and not `config`, because the heap keeps the clock in a form nothing made again where
+an instance starts makes -- the date logback formatted last (`CachingDateFormatter`'s cache):
+`config`'s second run at another reading of the clock finds it and declines the image, and
+`all` keeps the build's times, logback's start time, the `Instant`s of Spring Boot's property
+caches and the seed of Jackson's symbol table among them. An application that reads
 its deployment's environment as it starts leaves `startupImage` out: at `auto`, the default,
 such a start-up is left to the module. At `closed` an instance answers one request at a time,
 and a request it sends through `java.net.http.HttpClient` holds it until the reply is in

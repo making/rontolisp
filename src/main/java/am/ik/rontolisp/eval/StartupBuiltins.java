@@ -88,6 +88,48 @@ final class StartupBuiltins {
 			"RONTOLISP:MAKE-MUTEX");
 
 	/**
+	 * The integer operations a value made of a reading of the clock stays one through
+	 * ({@link ClockDerivation}): each a function of its operands alone, the same on every
+	 * backend, which the module of the start-up computes again from its own reading. A
+	 * division, a shift and a field are such only by a constant divisor, count and width.
+	 */
+	private static final Set<String> DERIVING = Set.of("+", "-", "*", "1+", "1-", "ABS", "ASH", "FLOOR", "LOGAND",
+			"LOGIOR", "LOGNOT", "LOGXOR", "MAX", "MIN", "MOD", "REM", "TRUNCATE", "%MASK-SIGNED-FIELD");
+
+	/**
+	 * The built-ins that read the number of an integer given them and are none of
+	 * {@link #DERIVING}: the comparisons, and every other built-in of numbers but the
+	 * tests of a value's type. An integer made of a reading that one of them is given is
+	 * one the start-up compared, and what it answers is none made of a reading
+	 * ({@link ClockDerivation}).
+	 */
+	private static final Set<String> COMPARING = Set.of("/", "<", "<=", "=", ">", ">=", "ACOS", "ACOSH", "ASIN",
+			"ASINH", "ATAN", "ATANH", "BYTE", "BYTE-POSITION", "BYTE-SIZE", "CEILING", "COS", "COSH", "DENOMINATOR",
+			"DEPOSIT-FIELD", "DPB", "EQ", "EQL", "EQUAL", "EQUALP", "EVENP", "EXP", "EXPT", "FCEILING", "FFLOOR",
+			"FLOAT", "FROUND", "FTRUNCATE", "GCD", "INTEGER-LENGTH", "ISQRT", "LCM", "LDB", "LOG", "LOGANDC1",
+			"LOGANDC2", "LOGBITP", "LOGEQV", "LOGNAND", "LOGNOR", "LOGORC1", "LOGORC2", "LOGTEST", "MASK-FIELD",
+			"MINUSP", "NUMERATOR", "ODDP", "PLUSP", "RATIONAL", "ROUND", "SCALE-FLOAT", "SIGNUM", "SIN", "SINH", "SQRT",
+			"TAN", "TANH", "ZEROP", "%IEEE754-DOUBLE-BITS", "%IEEE754-DOUBLE-FROM-BITS", "%IEEE754-SINGLE-BITS",
+			"%IEEE754-SINGLE-FROM-BITS", "%SINGLE-FLOAT", "%STRICT-MATH");
+
+	/**
+	 * The library's calendar of the Julian and Gregorian days, by its instances' tag: an
+	 * instance whose instant is a reading of the clock holds the fields of that instant,
+	 * which {@link #CALENDAR_INSTANT} computes of the instant it is given.
+	 */
+	static final String CALENDAR = "%struct-java.util.GregorianCalendar";
+
+	/** The slot of a calendar's instant, epoch milliseconds. */
+	static final String CALENDAR_TIME = "time";
+
+	/**
+	 * The library's {@code Calendar.setTimeInMillis(long)}, as its lowering names it: the
+	 * instant set and its fields computed at once (the library's
+	 * {@code java/util/Calendar.java}).
+	 */
+	static final String CALENDAR_INSTANT = "java.util.Calendar.setTimeInMillis(long)";
+
+	/**
 	 * The interpreter's global variables a program may name: the standard streams, the
 	 * printer's controls, the features (the run sets the module's) -- and {@code *},
 	 * {@code +} and {@code /}, named as functions. Another is the host's or the
@@ -145,6 +187,26 @@ final class StartupBuiltins {
 	 */
 	static Set<String> sameNames() {
 		return SAME;
+	}
+
+	/**
+	 * Whether a built-in is an integer operation a value made of a reading of the clock
+	 * stays one through.
+	 * @param name the function's name
+	 * @return whether what it answers of such a value is such a value
+	 */
+	static boolean deriving(String name) {
+		return DERIVING.contains(name);
+	}
+
+	/**
+	 * Whether a built-in reads the number of an integer given it without being an
+	 * operation of {@link #deriving}.
+	 * @param name the function's name
+	 * @return whether an integer made of a reading it is given is compared
+	 */
+	static boolean comparing(String name) {
+		return COMPARING.contains(name);
 	}
 
 	/**

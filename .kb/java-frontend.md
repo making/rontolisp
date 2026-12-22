@@ -1457,6 +1457,91 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   (`ClassReader` behind `ConfigurationClassParser`'s import by name, the writer behind
   CGLIB), CGLIB 160 KB (behind `proxyBeanMethods = true`): each reached through a value the
   program decides where it runs, which no rule stated against a JDK reads.
+- **SpEL, ASM and CGLIB still standing (measured 2026-12-22, `93374d90a`, exec jar built
+  there; code bytes of the shipped functions by `-Drontolisp.wasm.debug-func-sizes`,
+  parenthesised counts functions; raw / gzip -9 of the module)**:
+
+  | module | ASM | SpEL | CGLIB | all code | module |
+  |---|---|---|---|---|---|
+  | spring-di Preview 1 default | 306,414 (545) | 212,853 (696) | 70,460 (392) | 3,104,624 | 3,544,146 / 1,042,206 |
+  | spring-di Preview 1 `--optimize=size` | 93,785 (491) | 82,264 (636) | 30,178 (341) | 1,281,538 | 1,658,198 / 805,764 |
+  | spring-di component default | 306,434 (545) | 212,961 (696) | 70,507 (392) | 3,107,900 | 3,556,594 / 1,049,631 |
+  | spring-di component size | 93,800 (491) | 82,283 (637) | 30,193 (341) | 1,283,084 | 1,669,139 / 811,561 |
+  | hello-mvcfn-spring Worker (`--optimize=closed`) | 0 | 0 | 0 | 554,318 | 926,035 / 503,182 |
+  | rest-controller `Application` Worker (closed) | 1,473 (18) | 74,405 (571) | 10,343 (109) | 1,489,791 | 2,137,532 / 1,059,005 |
+  | spring-boot-webmvc Worker (closed) | 28,006 (131) | 77,928 (575) | 10,985 (119) | 3,473,542 | 5,011,998 / 2,458,065 |
+  | spring-boot-webmvc component (closed) | 28,673 (138) | 80,126 (586) | 11,603 (122) | 3,601,643 | 5,153,858 / 2,495,843 |
+
+  In spring-di at size, 86% of the 206,227 B is under two entries: 106,949 B (51.9%)
+  `CglibSubclassingInstantiationStrategy.CglibSubclassCreator.createEnhancedSubclass` and
+  70,955 B (34.4%) `StandardBeanExpressionResolver.evaluate`; 623 B its `<init>` (made at
+  run time), 63 functions 5,959 B reached by reflection or interface tables (`equals`/
+  `hashCode`/`toString`, `Type.getType(Class)`), the rest 30 tiny entries. Every chain
+  starts at `AnnotationConfigApplicationContext.<init>(Class[])`. `evaluate` comes through
+  `AbstractBeanFactory.evaluateBeanDefinitionString` (`beanExpressionResolver` set in
+  `prepareBeanFactory`), called by `doResolveBeanClass` only when a bean definition's
+  `beanClassName` is non-null; `createEnhancedSubclass` through
+  `CglibSubclassingInstantiationStrategy.getActualBeanClass` only when
+  `bd.hasMethodOverrides()`, itself reached from `prepareBeanFactory` ->
+  `containsLocalBean(ENVIRONMENT_BEAN_NAME)` -> `isFactoryBean(beanName)` (the `||`
+  operand short-circuited at run time by `isFactoryDereference("environment")`, lowered
+  because a library method is lowered once for its parameter). Both guards are run-time
+  values; `MethodOverrides.addOverride` is not in the lowered set, but proving `isEmpty()`
+  needs an empty-collection object-state analysis. No general compile-time rule drops them;
+  the no-class-file-resource fact reaches only `ConfigurationClassParser`'s
+  `retrieveBeanMethodMetadata` -> `SimpleMetadataReader` (its `ClassReader` is shared with
+  CGLIB's writer). Closed Workers keep their residual in the reachability of the code the
+  start-up fold leaves; only hello-mvcfn-spring loses all three.
+- **Why those two guards stay undecided (measured 2026-12-22 at `3c42fbc24`; the pom's
+  Worker builds with `--java-parameters` and `SOURCE_DATE_EPOCH=1767225600`; `.fold.why`,
+  `.fold.edges`, `.fold.reached`, `--dump-ir`; rest-controller `Application` module
+  2,137,532 / code 1,489,791 in 14,229 functions, fold 62,143,510 joins, 608,729 walks,
+  17,311 of 20,964 reached; Boot Worker 5,011,998 / 3,473,542 in 31,828, fold 179,101,860
+  joins, 1,375,260 walks, 46,422 of 54,914, 20.9 M of its budget left; the fine walk is
+  given up at 10.0 M in both)**:
+  - `bd.hasMethodOverrides()`: `{nil, t}` on every walk (Boot 163; `MethodOverrides.isEmpty()`
+    `{nil, t}` -> `CopyOnWriteArraySet.isEmpty()` -> `CopyOnWriteArrayList.isEmpty()` ->
+    `size()` = `(LENGTH (slot items))` answers `other`). A `Ref`/`New` slot read joins
+    `byClass` (`slotOf`), and `items` is reassigned by `add(int,Object)`/`remove(int)`
+    through receivers widened to `any`/`anything` (`writeSlotOf`'s default); `LENGTH` of a
+    vector a walk makes is `other` too (`heapLengths` sizes only a heap `LispArray`). So
+    `getActualBeanClass` and `instantiate` walk `createEnhancedSubclass`: rest-controller
+    from `InstantiationStrategy.getActualBeanClass%v` (`determineTargetType` ->
+    `predictBeanType` -> `isFactoryBean` -> `containsBean` <- `ApplicationListenerDetector
+    .postProcessAfterInitialization`) and `instantiateWithMethodInjection`; Boot also from
+    `AbstractBeanDefinition.<init>(BeanDefinition)` in `RootBeanDefinition
+    .cloneBeanDefinition` (`getMergedLocalBeanDefinition`). Sound only with the instances a
+    widened receiver stands for (the o64 marks: past 200 M joins there).
+  - `doResolveBeanClass`: `getBeanClassName()` answers `{nil, other}` (rest-controller and
+    Boot 13 walks each): `beanClass` holds a Class (`Class.getName()` -> `Class.name`, a
+    heap string the start-up made) or null, and `valueOf` knows no heap-made string by its
+    characters (8,800 computed strings in rest-controller's image, 26,390 in Boot's).
+    `parseTemplate`/`parseExpressions` then ask `%JAVA-INDEX-OF text "#{" 0`, a built-in
+    answered handed out, so both `>=` arms walk `doParseExpression` -> parser/AST.
+    rest-controller SpEL 74,405: `spel.ast` 44,838, `spel.standard` 12,201, `spel.support`
+    10,410 (`StandardEvaluationContext`, built on a JDK too), `TemplateAwareExpressionParser`
+    1,541. Boot's `evaluate` gets `{nil, other}` from `evaluateBeanDefinitionString`,
+    `EmbeddedValueResolver.resolveStringValue` and `AbstractNamedValueMethodArgumentResolver
+    .resolveEmbeddedValuesAndExpressions` (the `@RequestParam` name). A sound rule needs
+    heap-made strings known by characters (excluded: a start-up string may be written), `==`
+    not collapsing distinct strings, and `%JAVA-INDEX-OF` on texts.
+  - Boot's ASM 28,006 (131: `ClassReader.readCode` 8,244, `readElementValue` 2,306,
+    `accept` 2,178): `SpringApplication.handleRunFailure` -> `FailureAnalyzers.analyze` ->
+    `FailureAnalyzer.analyze%v` -> `NoSuchBeanDefinitionFailureAnalyzer` ->
+    `BeanMethods.findBeanMethods` -> `AbstractMetadataReaderFactory.getMetadataReader(String)`
+    -> `SimpleMetadataReader.<init>` -> `getClassReader` -> `ClassReader.new(InputStream)`;
+    its `ClassPathResource`/`ClassPathAllResource` (made after start-up) answer `{new
+    ClassReader}` (`UrlResource` `{}`), the resource lookup being a built-in answered handed
+    out; the failure path is a `catch` of `run`. Boot's `CglibAopProxy` is "What keeps the
+    AOP proxy factories reached" (`AbstractAutoProxyCreator.wrapIfNecessary` walked with its
+    bean handed out; the same failure-analyzer chain reaches `getBean`). Nothing kept: no
+    rule the fold can afford decides either guard.
+- **JDK 25 never loads ASM or CGLIB for spring-di** (`java -verbose:class`: 0 classes of
+  either, 25 SpEL classes, no AST): spring-core 7.1.0 is a multi-release jar whose
+  `META-INF/versions/24` replaces `MetadataReaderFactoryDelegate` (the base returns
+  `SimpleMetadataReaderFactory`, ASM) with `ClassFileMetadataReaderFactory` (the JDK's
+  `java.lang.classfile`); the sources jar carries only the base variant. So the compiled
+  program's ASM metadata path is the JDK < 24 source, not what a JDK 25 run executes.
 - **Trap: a type of an intrinsic member is read when the intrinsic class is made**:
   `System.getProperties()` declared with `statik(.., libraryType("java.util.Properties"))`
   read `Properties` for every program naming `System` and reordered their classes (the shop

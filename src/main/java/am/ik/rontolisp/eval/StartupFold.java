@@ -2021,6 +2021,52 @@ final class StartupFold {
 		declare();
 		indexCallables();
 		indexTexts();
+		if (hasEndFlush(program)) {
+			// SocketsLibrary spliced sockets.lisp: its run time -- the provider's Lisp
+			// and the library's socket helpers -- is walked as code called by anything,
+			// its branches none decided, so an image for a program that reaches a socket
+			// on a request keeps every path the request takes
+			for (Defun defun : this.defuns.values()) {
+				if (!isJavaName(defun.name)) {
+					defun.opaque = true;
+				}
+			}
+		}
+	}
+
+	/**
+	 * The flush of buffered socket output SocketsLibrary appends at a served component's
+	 * end.
+	 */
+	private static final String END_FLUSH = "RONTOLISP::%SOCK-FLUSH-ALL";
+
+	/**
+	 * Whether a program ends in the flush SocketsLibrary appends: it was spliced
+	 * {@code sockets.lisp}.
+	 */
+	private static boolean hasEndFlush(List<LispVal> program) {
+		if (program.isEmpty()) {
+			return false;
+		}
+		return program.getLast() instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& END_FLUSH.equals(head.name()) && cons.cdr() instanceof LispNil;
+	}
+
+	/**
+	 * Whether a function is one of the lowered Java program's: its name has a letter the
+	 * reader would have upcased. A function of the run-time library may be named by the
+	 * backend where no form does, so only these are dropped.
+	 */
+	static boolean isJavaName(String name) {
+		if (name.contains("::") || name.startsWith(":")) {
+			return false;
+		}
+		for (int i = 0; i < name.length(); i++) {
+			if (Character.isLowerCase(name.charAt(i))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -11427,6 +11473,27 @@ final class StartupFold {
 	 */
 	boolean readsUnknown() {
 		return this.readsUnknown || this.globalsUnknown || this.abandoned;
+	}
+
+	/**
+	 * A call the module makes as it starts, before any code of an export runs: a function
+	 * of the program given an object of the heap and what a cell of that object holds
+	 * then ({@code StartupImage.Remake}). The walk takes it for code that runs whatever
+	 * the heap holds.
+	 * @param definition the function's definition, a form of the program
+	 * @param object the object, an instance of the heap
+	 * @param cell the cell's index among the instance's slots
+	 */
+	void startsWith(LispVal definition, LispInstance object, int cell) {
+		String name = resolvedName(definition);
+		if (name == null) {
+			throw new IllegalStateException("the function the module starts with is no definition of the program");
+		}
+		LispVal quoted = new LispCons(new LispSymbol("QUOTE"), new LispCons(object, LispNil.INSTANCE));
+		LispVal held = new LispCons(new LispSymbol("%OBJ-REF"),
+				new LispCons(quoted, new LispCons(new LispInteger(cell), LispNil.INSTANCE)));
+		LispVal call = new LispCons(new LispSymbol(name), new LispCons(quoted, new LispCons(held, LispNil.INSTANCE)));
+		this.alwaysRun.add(new LispCons(call, LispNil.INSTANCE));
 	}
 
 	/** The resolved name of a definition form of the program. */
