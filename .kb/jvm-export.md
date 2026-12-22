@@ -276,9 +276,9 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
   - Pinned by `MavenBuildE2eTest#aJavaProgramBuildsToWasmThatPrintsWhatTheJdkPrints`
     (`-Drontolisp.concurrent=true` and `=false`).
 - **The native binary compiles where there is one of the plugin's build** (`engine`,
-  `CompilerBinary`, `BinaryCompile`, 2026-12-22). **`engine` defaults to `embedded`** (user,
-  2026-12-22) until a published digest is checked before a downloaded binary runs;
-  `MavenBuildE2eTest` asserts the default leaves a named `<binary>` unused.
+  `CompilerBinary`, `BinaryCompile`, 2026-12-22). **`engine` defaults to `auto` only
+  because a downloaded binary runs where its digest is the one the plugin carries**
+  (below; user, 2026-12-22): without that check the default is `embedded`.
   **Invariant: the output and the status
   file are the JVM compile's, and so is what the build says but for one line naming the
   binary; with no binary of the build, or one that ends as no compile ends, the JVM
@@ -329,7 +329,10 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     download (Java's SHA-256, 252 MB: 1.2-1.5 s at load 60; `sha256sum` 0.7 s), not at each
     use: the cache is trusted as `~/.m2` is. `.release` notes the file's `sha256` in the
     place of its build, and a file of another build is no longer kept for that build's
-    plugin (it could not check it).
+    plugin (it could not check it). Checked by hand (2026-12-22, `examples/java/yavi`,
+    `engine=binary`, a local server, a plugin packaged with a stand-in's digest): the
+    published file kept and compiling the four executions; one line appended, not run, the
+    JVM compiling, one request for the four.
   - **Not published to Maven Central** (measured 2026-12-22): three binaries are 750 MB a
     deploy (a third of it compressed); the Central Portal takes a bundle of 1 GB, and its
     monthly limits per organisation are set at the 90th percentile of publishers (78 MB of

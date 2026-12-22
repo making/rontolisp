@@ -72,11 +72,10 @@ import org.jspecify.annotations.Nullable;
  * Cloudflare Worker after its component -- is compiled while the first compiles
  * ({@link #concurrent}, {@link CompileAhead}).
  * <p>
- * Asked to ({@link #engine}), and where the rontolisp native binary of the plugin's own
- * build is there for the platform, it compiles, a process of its own, in the place of the
- * JVM running the build ({@link CompilerBinary}, {@link BinaryCompile}): the same output
- * for about half the processor time, half of a compile's in the JVM being its JIT
- * compiler's.
+ * Where the rontolisp native binary of the plugin's own build is there for the platform,
+ * it compiles, a process of its own, in the place of the JVM running the build
+ * ({@link #engine}, {@link CompilerBinary}, {@link BinaryCompile}): the same output for
+ * about half the processor time, half of a compile's in the JVM being its JIT compiler's.
  */
 @Mojo(name = "wasm", defaultPhase = LifecyclePhase.PACKAGE, threadSafe = true,
 		requiresDependencyResolution = ResolutionScope.COMPILE)
@@ -155,15 +154,15 @@ public class WasmMojo extends AbstractMojo {
 	 * the one the plugin's jar publishes ({@link CompilerBinary#PUBLISHED}; a plugin
 	 * built elsewhere publishes none and downloads none); {@code auto}, the binary where
 	 * {@link #binary} names one, and on Linux, whose binary collects with G1, the one
-	 * kept, downloaded once a compile of the output has taken ten seconds in the JVM.
-	 * {@code embedded} is the default. The output is the same bytes whatever compiles.
-	 * Where there is no binary of this build -- another platform, an offline build with
-	 * none kept, a {@code SNAPSHOT} whose release is of other sources --, where the
-	 * output is a native executable or {@link #metadataRepository} is read, and where the
-	 * binary does not end as a compile ends, the JVM compiles.
+	 * kept, downloaded once a compile of the output has taken ten seconds in the JVM (the
+	 * default). The output is the same bytes whatever compiles. Where there is no binary
+	 * of this build -- another platform, an offline build with none kept, a
+	 * {@code SNAPSHOT} whose release is of other sources --, where the output is a native
+	 * executable or {@link #metadataRepository} is read, and where the binary does not
+	 * end as a compile ends, the JVM compiles.
 	 */
-	@Parameter(property = "rontolisp.engine", defaultValue = EMBEDDED)
-	private String engine = EMBEDDED;
+	@Parameter(property = "rontolisp.engine", defaultValue = AUTO)
+	private String engine = AUTO;
 
 	/**
 	 * The rontolisp native binary to compile with ({@link #engine}), in the place of the
@@ -484,7 +483,7 @@ public class WasmMojo extends AbstractMojo {
 	 */
 	private @Nullable BinaryCompile binaryCompile(@Nullable String repository, Path statusFile)
 			throws MojoFailureException {
-		String engine = this.engine == null ? EMBEDDED : this.engine.strip().toLowerCase(Locale.ROOT);
+		String engine = this.engine == null ? AUTO : this.engine.strip().toLowerCase(Locale.ROOT);
 		if (!Set.of(AUTO, EMBEDDED, BINARY).contains(engine)) {
 			throw new MojoFailureException("engine: expected auto, embedded or binary: " + this.engine);
 		}
