@@ -31,11 +31,12 @@ AOT mode.
   component under `wasmtime serve` and the Worker under node 24 and `wrangler dev` give the
   same statuses and bodies to the README's requests; the JVM backend's jar too (13,395,720 B,
   8:34 min, 13.1 GB). Logback with SnakeYAML is refused by the JVM backend (o47).
-- **Sizes and start** (2026-12-14, raw / gzip -9, `doc/en/java/spring-mvc.md`): the component
-  28,721,983 / 5,690,039, first request 4.5-5.1 s; at `optimize` `size` 18,424,733 /
-  4,676,667, 8.3-9.3 s; the Worker 8,342,669 / 2,862,635, first request under node 24
-  402-450 ms (283 KB under the free plan's 3 MiB of gzip); with its start-up left to the
-  module 8,092,436 / 2,654,392, 1,914-2,121 ms.
+- **Sizes and start** (2026-12-22, raw / gzip -9, `doc/en/java/spring-mvc.md`; `closed`,
+  `startupImage` `all`): the component 5,106,571 / 2,484,388, an instance's first request
+  under `wasmtime serve` in 0.09-0.14 s (104 ms of CPU); the Worker 4,965,841 / 2,446,996
+  (698 KB under the free plan's 3 MiB of gzip), its first request under node 24 in 220-346
+  ms, 233 ms of the thread's CPU: the instance 25, `_initialize` 78, the request 134. What
+  each is made of: `.kb/startup-image.md`, "The first request".
 - **Pinned**: `MavenBuildE2eTest#aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage`
   (the plugin's CI job): the JDK's jar and the component, three requests; the Worker's files
   exist. `FetchSpecE2eTest#javaHttpServer`'s `spring-boot-webmvc` (`profile: spring`, the
@@ -51,20 +52,18 @@ AOT mode.
 - **The size report**: the Worker's row, built by Maven as the README builds it
   (`size-report/measure.sh`, daily).
 
-## Left, in this order (each measured first)
+## Left (measured first)
 
-1. **The server's stop in two steps** -- stop accepting and wait, then destroy -- for Spring
-   Boot's graceful shutdown (today `WebServer`'s default: an immediate one) and a start after
-   a stop (refused today). Worth it on a JDK only: a Worker or `wasmtime serve` never stops
-   the application, so measure first what a graceful stop adds to the Worker's bytes (no bean
-   definition of `process-aot`'s output names a shutdown, 2026-12-15).
-2. **The first request**: the Worker's 402-450 ms against `rest-controller`'s 177-186
-   (`.kb/startup-image.md`, "The first request"; the tables' compile is o33), the
-   component's 4.5-5.1 s start under `wasmtime serve` and 8.3-9.3 s at `optimize` `size`.
+**The server's stop in two steps** -- stop accepting and wait, then destroy -- for Spring
+Boot's graceful shutdown (today `WebServer`'s default: an immediate one) and a start after
+a stop (refused today). Worth it on a JDK only: a Worker or `wasmtime serve` never stops
+the application, so measure first what a graceful stop adds to the Worker's bytes (no bean
+definition of `process-aot`'s output names a shutdown, 2026-12-15).
 
 Beside this item: o28 (a proxied `@Configuration`), o31 (what reflection answered of a class
 nothing registers), o32 (a method invoked reflectively that waits where threads take turns),
 o33 (the member tables at their first call), o36 (thread groups), o37 (the build's warnings),
 o46 (`application.yaml`'s Worker without its image), o47
 (the JVM backend with logback and SnakeYAML), o48 (`@ImportRuntimeHints` keeps its registrar),
-o49 (the build's repeated work).
+o49 (the build's repeated work), o87 (the first request: what the image's decoder left --
+the intern table's fill, the universal methods' searches, the data's unpack).
