@@ -883,6 +883,56 @@ in both of the library's styles** (`ValidatorBuilder`; the schema, `Yavi.schema(
   whether the name is called, taken by `#'` or quoted, or a place written
   (`compiler/FunctionNameUses`).
 
+## FastDoubleParser, which jackson-core shades (2026-12-22)
+
+**Decided: the library has the four parsers of FastDoubleParser that Jackson calls
+(`library/ch/randelshofer/fastdoubleparser/`: `JavaDoubleParser`, `JavaFloatParser`,
+`JavaBigDecimalParser`, `JavaBigIntegerParser`, their documented parsing methods), the JDK's
+parsers behind FastDoubleParser's names. The library's class wins over the source path
+(`JavaClasses.qualified` asks the library first), so a `ch.randelshofer:fastdoubleparser` on
+it is not read for them.** jackson-core 3.1.8's jar shades FastDoubleParser 2.0.1 (as
+`tools.jackson.core.internal.shaded.fdp`; the published pom is the dependency-reduced one, the
+jar's own `META-INF/maven/../pom.xml` names 2.0.1); its sources jar imports
+`ch.randelshofer.fastdoubleparser` and holds none of it. Jackson 3's defaults take the fast
+parsers: a fraction, a `BigDecimal` of 500 characters or more or through
+`parseWithFastParser`, an integer past a `long`.
+
+- **Measured** (`Probe.java`: a `Map` with `2.5`, `-0.0`, `1e300`; a `float`; an integer past a
+  `long`; a 22-digit `BigDecimal`; `USE_BIG_DECIMAL_FOR_FLOATS`; a `byte[]` source. Its `.wasm`
+  by `-o`, raw / gzip -9):
+
+  | route | answers | `.wasm` |
+  | --- | --- | --- |
+  | nothing added (before) | `NoClassDefFoundError` at the first fraction; 51 library statements warned | 3,467,856 / 984,052 |
+  | `--java-source-dep ch.randelshofer:fastdoubleparser:2.0.1` | refused where compiled: `cannot find symbol: variable FastDoubleSwar` -- its sources jar has `FastDoubleSwar.java` under `ch.randelshofer.fastdoubleparser/`, a module directory beside its `module-info.java`, not at the root | -- |
+  | that sources jar unpacked, the module directory a second root | `double`, `float`, a short `BigDecimal` as a JDK; an integer past a `long` and a long `BigDecimal` `NoSuchMethodError`: `FastDoubleSwar`'s static initializer makes `MethodHandles.byteArrayViewVarHandle` handles | 3,576,767 / 1,018,693 (+108,911 / +34,641) |
+  | the library's part | every line a JDK's; 42 statements warned | 3,471,499 / 985,323 (+3,643 / +1,271) |
+
+  `spring-boot-webmvc`'s Worker (`mvn package`, each jar in a private repository): 5,011,998 /
+  2,458,077 -> 5,015,992 / 2,458,923 (+3,994 / +846). A program naming none of the four is the
+  same bytes (sha-256: YAVI's `Member`, `hello-java`'s Worker).
+
+- **Rejected**: compiling FastDoubleParser (a `VarHandle` subset to make, a sources-jar layout
+  to read, +109 KB to parse what the JDK's parsers already parse); the resolver inferring a
+  shaded dependency from the jar's own pom (three places build a source path -- the CLI, the
+  Maven plugin's goals, the tests' harness -- and it would compile FastDoubleParser whole);
+  refusing the program where compiled (every Jackson program reaches the parsers, the Boot
+  examples included).
+- **What the four answer** (probed on JDK 25 through jackson-core's shaded copy;
+  `.todo/artefacts/o83-fastdoubleparser-probes/`): the value of the JDK's parser wherever
+  FastDoubleParser's grammar takes the text (white space trimmed for a `double` and a `float`,
+  none for the others). Refused: `NumberFormatException` `illegal syntax` for any text the
+  grammar does not take -- the empty one, digits not ASCII, which `BigDecimal` and
+  `BigInteger` take; `value exceeds limits` for a `BigDecimal` whose exponent or scale is past
+  an `int` (`1e2147483648`, `0.1e-2147483647`; `10e2147483647` is taken);
+  `IllegalArgumentException` `offset < 0 or length > str.length` for a part outside the text.
+  `JavaBigIntegerParser` reads the text's first character before anything else (an empty text
+  throws that read's index exception), answers 0 for an empty part of a longer text, and in a
+  radix other than 10 and 16 is `new BigInteger(text, radix)`, its words included.
+- **Pinned**: java-spec `a-number-jackson-reads-through-fastdoubleparser-is-the-library-s-parsers`
+  (standalone, Jackson 3.1.8 and FastDoubleParser 2.0.1 as dependencies; the JDK leg runs the
+  real one; 87 s for its five legs, run alone).
+
 ## pgjdbc measured (2026-11-22, l01)
 
 **pgjdbc 42.7.14 (`org.postgresql:postgresql`, BSD-2) does not compile from its sources jar,
@@ -1443,6 +1493,50 @@ project's metadata ("The host's log, and SLF4J and Commons Logging through it").
   `retrieveBeanMethodMetadata` -> `SimpleMetadataReader` (its `ClassReader` is shared with
   CGLIB's writer). Closed Workers keep their residual in the reachability of the code the
   start-up fold leaves; only hello-mvcfn-spring loses all three.
+- **Why those two guards stay undecided (measured 2026-12-22 at `3c42fbc24`; the pom's
+  Worker builds with `--java-parameters` and `SOURCE_DATE_EPOCH=1767225600`; `.fold.why`,
+  `.fold.edges`, `.fold.reached`, `--dump-ir`; rest-controller `Application` module
+  2,137,532 / code 1,489,791 in 14,229 functions, fold 62,143,510 joins, 608,729 walks,
+  17,311 of 20,964 reached; Boot Worker 5,011,998 / 3,473,542 in 31,828, fold 179,101,860
+  joins, 1,375,260 walks, 46,422 of 54,914, 20.9 M of its budget left; the fine walk is
+  given up at 10.0 M in both)**:
+  - `bd.hasMethodOverrides()`: `{nil, t}` on every walk (Boot 163; `MethodOverrides.isEmpty()`
+    `{nil, t}` -> `CopyOnWriteArraySet.isEmpty()` -> `CopyOnWriteArrayList.isEmpty()` ->
+    `size()` = `(LENGTH (slot items))` answers `other`). A `Ref`/`New` slot read joins
+    `byClass` (`slotOf`), and `items` is reassigned by `add(int,Object)`/`remove(int)`
+    through receivers widened to `any`/`anything` (`writeSlotOf`'s default); `LENGTH` of a
+    vector a walk makes is `other` too (`heapLengths` sizes only a heap `LispArray`). So
+    `getActualBeanClass` and `instantiate` walk `createEnhancedSubclass`: rest-controller
+    from `InstantiationStrategy.getActualBeanClass%v` (`determineTargetType` ->
+    `predictBeanType` -> `isFactoryBean` -> `containsBean` <- `ApplicationListenerDetector
+    .postProcessAfterInitialization`) and `instantiateWithMethodInjection`; Boot also from
+    `AbstractBeanDefinition.<init>(BeanDefinition)` in `RootBeanDefinition
+    .cloneBeanDefinition` (`getMergedLocalBeanDefinition`). Sound only with the instances a
+    widened receiver stands for (the o64 marks: past 200 M joins there).
+  - `doResolveBeanClass`: `getBeanClassName()` answers `{nil, other}` (rest-controller and
+    Boot 13 walks each): `beanClass` holds a Class (`Class.getName()` -> `Class.name`, a
+    heap string the start-up made) or null, and `valueOf` knows no heap-made string by its
+    characters (8,800 computed strings in rest-controller's image, 26,390 in Boot's).
+    `parseTemplate`/`parseExpressions` then ask `%JAVA-INDEX-OF text "#{" 0`, a built-in
+    answered handed out, so both `>=` arms walk `doParseExpression` -> parser/AST.
+    rest-controller SpEL 74,405: `spel.ast` 44,838, `spel.standard` 12,201, `spel.support`
+    10,410 (`StandardEvaluationContext`, built on a JDK too), `TemplateAwareExpressionParser`
+    1,541. Boot's `evaluate` gets `{nil, other}` from `evaluateBeanDefinitionString`,
+    `EmbeddedValueResolver.resolveStringValue` and `AbstractNamedValueMethodArgumentResolver
+    .resolveEmbeddedValuesAndExpressions` (the `@RequestParam` name). A sound rule needs
+    heap-made strings known by characters (excluded: a start-up string may be written), `==`
+    not collapsing distinct strings, and `%JAVA-INDEX-OF` on texts.
+  - Boot's ASM 28,006 (131: `ClassReader.readCode` 8,244, `readElementValue` 2,306,
+    `accept` 2,178): `SpringApplication.handleRunFailure` -> `FailureAnalyzers.analyze` ->
+    `FailureAnalyzer.analyze%v` -> `NoSuchBeanDefinitionFailureAnalyzer` ->
+    `BeanMethods.findBeanMethods` -> `AbstractMetadataReaderFactory.getMetadataReader(String)`
+    -> `SimpleMetadataReader.<init>` -> `getClassReader` -> `ClassReader.new(InputStream)`;
+    its `ClassPathResource`/`ClassPathAllResource` (made after start-up) answer `{new
+    ClassReader}` (`UrlResource` `{}`), the resource lookup being a built-in answered handed
+    out; the failure path is a `catch` of `run`. Boot's `CglibAopProxy` is "What keeps the
+    AOP proxy factories reached" (`AbstractAutoProxyCreator.wrapIfNecessary` walked with its
+    bean handed out; the same failure-analyzer chain reaches `getBean`). Nothing kept: no
+    rule the fold can afford decides either guard.
 - **JDK 25 never loads ASM or CGLIB for spring-di** (`java -verbose:class`: 0 classes of
   either, 25 SpEL classes, no AST): spring-core 7.1.0 is a multi-release jar whose
   `META-INF/versions/24` replaces `MetadataReaderFactoryDelegate` (the base returns

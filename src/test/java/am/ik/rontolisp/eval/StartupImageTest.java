@@ -1484,6 +1484,51 @@ class StartupImageTest {
 		assertThat(
 				StartupImage.apply(midnight.forms(), midnight.features(), StartupImage.Level.CONFIG, null).declined())
 			.startsWith("the start-up depends on the clock: Midnight.KEYS -> [1] -> GregorianCalendar.fields -> [");
+		// a function object the heap holds -- here the last continuation of a compiled
+		// regex, a defun's lambda -- closes over the global environment: the walk does
+		// not go on through it, so a global is not met under another global's name and
+		// is re-stamped at its own place (the pattern's declared ahead)
+		String regex = """
+				import com.sun.net.httpserver.HttpServer;
+				import java.net.InetSocketAddress;
+				import java.util.regex.Pattern;
+
+				public class Regex {
+				    static final Pattern P = Pattern.compile("[a-z][0-9]");
+				    static final long started = System.currentTimeMillis();
+
+				    public static void main(String[] args) throws Exception {
+				        HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0);
+				        server.createContext("/", exchange -> {
+				            byte[] body = Long.toString(started).getBytes();
+				            exchange.sendResponseHeaders(200, body.length);
+				            exchange.getResponseBody().write(body);
+				            exchange.close();
+				        });
+				        server.start();
+				    }
+				}
+				""";
+		CompileFrontendAccess.Program pattern = closedReactor(dir, "Regex", regex);
+		StartupImage.Outcome clocked = StartupImage.apply(pattern.forms(), pattern.features(),
+				StartupImage.Level.CONFIG, "1700000000");
+		assertThat(clocked.declined()).isNull();
+		assertThat(clocked.warning()).isNull();
+		StartupImage.Run laterPattern = new StartupImage.Run(pattern.features(), "1700000000",
+				StartupImage.Level.CONFIG)
+			.atAnotherClock();
+		assertThat(laterPattern.evaluate(clocked.program(), clocked.program().size() - 1)).isNull();
+		assertThat(laterPattern.valueOf(new LispSymbol("Regex.started")))
+			.isEqualTo(new LispInteger(laterNanos / 1_000_000L));
+		CompileFrontendAccess.Program shadow = closedReactor(dir, "Shadow",
+				regex.replace("class Regex", "class Shadow")
+					.replace("static final long started",
+							"static final long[] ARR = { System.currentTimeMillis() };" + " static final long started")
+					.replace("Long.toString(started)", "Long.toString(started + ARR[0])"));
+		assertThat(StartupImage.apply(shadow.forms(), shadow.features(), StartupImage.Level.CONFIG, "1700000000")
+			.declined())
+			.isEqualTo("the start-up depends on the clock: Shadow.ARR -> [0] (LispInteger 1700000000000 vs LispInteger "
+					+ laterNanos / 1_000_000L + ")");
 		// a compile told the clock (the Maven plugin's project.build.outputTimestamp)
 		// reads that, whatever the environment's -- and what ALL keeps of such a value is
 		// the build's clock

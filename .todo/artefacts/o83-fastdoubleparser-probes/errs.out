@@ -1,0 +1,172 @@
+double "2.5" = 2.5 Double
+  jdk double "2.5" = 2.5 Double
+float "2.5" = 2.5 Float
+  jdk float "2.5" = 2.5 Float
+double " 2.5 " = 2.5 Double
+  jdk double " 2.5 " = 2.5 Double
+float " 2.5 " = 2.5 Float
+  jdk float " 2.5 " = 2.5 Float
+double "\t1e3\n" = 1000.0 Double
+  jdk double "\t1e3\n" = 1000.0 Double
+float "\t1e3\n" = 1000.0 Float
+  jdk float "\t1e3\n" = 1000.0 Float
+double "1x" ! java.lang.NumberFormatException: illegal syntax
+  jdk double "1x" ! java.lang.NumberFormatException: For input string: "1x"
+float "1x" ! java.lang.NumberFormatException: illegal syntax
+  jdk float "1x" ! java.lang.NumberFormatException: For input string: "1x"
+double "" ! java.lang.NumberFormatException: illegal syntax
+  jdk double "" ! java.lang.NumberFormatException: empty String
+float "" ! java.lang.NumberFormatException: illegal syntax
+  jdk float "" ! java.lang.NumberFormatException: empty String
+double " " ! java.lang.NumberFormatException: illegal syntax
+  jdk double " " ! java.lang.NumberFormatException: empty String
+float " " ! java.lang.NumberFormatException: illegal syntax
+  jdk float " " ! java.lang.NumberFormatException: empty String
+double "NaN" = NaN Double
+  jdk double "NaN" = NaN Double
+float "NaN" = NaN Float
+  jdk float "NaN" = NaN Float
+double "-Infinity" = -Infinity Double
+  jdk double "-Infinity" = -Infinity Double
+float "-Infinity" = -Infinity Float
+  jdk float "-Infinity" = -Infinity Float
+double "0x1p3" = 8.0 Double
+  jdk double "0x1p3" = 8.0 Double
+float "0x1p3" = 8.0 Float
+  jdk float "0x1p3" = 8.0 Float
+double "1d" = 1.0 Double
+  jdk double "1d" = 1.0 Double
+float "1d" = 1.0 Float
+  jdk float "1d" = 1.0 Float
+double "1f" = 1.0 Double
+  jdk double "1f" = 1.0 Double
+float "1f" = 1.0 Float
+  jdk float "1f" = 1.0 Float
+double "+.5" = 0.5 Double
+  jdk double "+.5" = 0.5 Double
+float "+.5" = 0.5 Float
+  jdk float "+.5" = 0.5 Float
+double "5." = 5.0 Double
+  jdk double "5." = 5.0 Double
+float "5." = 5.0 Float
+  jdk float "5." = 5.0 Float
+double "." ! java.lang.NumberFormatException: illegal syntax
+  jdk double "." ! java.lang.NumberFormatException: For input string: "."
+float "." ! java.lang.NumberFormatException: illegal syntax
+  jdk float "." ! java.lang.NumberFormatException: For input string: "."
+double "e5" ! java.lang.NumberFormatException: illegal syntax
+  jdk double "e5" ! java.lang.NumberFormatException: For input string: "e5"
+float "e5" ! java.lang.NumberFormatException: illegal syntax
+  jdk float "e5" ! java.lang.NumberFormatException: For input string: "e5"
+double "1e" ! java.lang.NumberFormatException: illegal syntax
+  jdk double "1e" ! java.lang.NumberFormatException: For input string: "1e"
+float "1e" ! java.lang.NumberFormatException: illegal syntax
+  jdk float "1e" ! java.lang.NumberFormatException: For input string: "1e"
+double "--1" ! java.lang.NumberFormatException: illegal syntax
+  jdk double "--1" ! java.lang.NumberFormatException: For input string: "--1"
+float "--1" ! java.lang.NumberFormatException: illegal syntax
+  jdk float "--1" ! java.lang.NumberFormatException: For input string: "--1"
+double "1_0" ! java.lang.NumberFormatException: illegal syntax
+  jdk double "1_0" ! java.lang.NumberFormatException: For input string: "1_0"
+float "1_0" ! java.lang.NumberFormatException: illegal syntax
+  jdk float "1_0" ! java.lang.NumberFormatException: For input string: "1_0"
+double " 1" ! java.lang.NumberFormatException: illegal syntax
+  jdk double " 1" ! java.lang.NumberFormatException: For input string: " 1"
+float " 1" ! java.lang.NumberFormatException: illegal syntax
+  jdk float " 1" ! java.lang.NumberFormatException: For input string: " 1"
+double "1e400" = Infinity Double
+  jdk double "1e400" = Infinity Double
+float "1e400" = Infinity Float
+  jdk float "1e400" = Infinity Float
+double "1e-400" = 0.0 Double
+  jdk double "1e-400" = 0.0 Double
+float "1e-400" = 0.0 Float
+  jdk float "1e-400" = 0.0 Float
+double "4.9e-324" = 4.9E-324 Double
+  jdk double "4.9e-324" = 4.9E-324 Double
+float "4.9e-324" = 0.0 Float
+  jdk float "4.9e-324" = 0.0 Float
+double "0.1" = 0.1 Double
+  jdk double "0.1" = 0.1 Double
+float "0.1" = 0.1 Float
+  jdk float "0.1" = 0.1 Float
+bigdec "2.50" = 2.50 BigDecimal
+  jdk bigdec "2.50" = 2.50 BigDecimal
+bigdec " 2.5" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigdec " 2.5" ! java.lang.NumberFormatException: Character   is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+bigdec "1e5" = 1E+5 BigDecimal
+  jdk bigdec "1e5" = 1E+5 BigDecimal
+bigdec "1E+5" = 1E+5 BigDecimal
+  jdk bigdec "1E+5" = 1E+5 BigDecimal
+bigdec "-0.0" = 0.0 BigDecimal
+  jdk bigdec "-0.0" = 0.0 BigDecimal
+bigdec "1x" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigdec "1x" ! java.lang.NumberFormatException: Character x is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+bigdec "" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigdec "" ! java.lang.NumberFormatException
+bigdec "." ! java.lang.NumberFormatException: illegal syntax
+  jdk bigdec "." ! java.lang.NumberFormatException: No digits found.
+bigdec "+.5" = 0.5 BigDecimal
+  jdk bigdec "+.5" = 0.5 BigDecimal
+bigdec "5." = 5 BigDecimal
+  jdk bigdec "5." = 5 BigDecimal
+bigdec "1e2147483648" ! java.lang.NumberFormatException: value exceeds limits
+  jdk bigdec "1e2147483648" = 1E+2147483648 BigDecimal
+bigdec "0x10" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigdec "0x10" ! java.lang.NumberFormatException: Character x is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+bigdec "NaN" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigdec "NaN" ! java.lang.NumberFormatException: Character N is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+bigdec "1_0" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigdec "1_0" ! java.lang.NumberFormatException: Character _ is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+bigdec "1d" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigdec "1d" ! java.lang.NumberFormatException: Character d is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+bigint "123" = 123 BigInteger
+  jdk bigint "123" = 123 BigInteger
+bigint16 "123" = 291 BigInteger
+  jdk bigint16 "123" = 291 BigInteger
+bigint "-0" = 0 BigInteger
+  jdk bigint "-0" = 0 BigInteger
+bigint16 "-0" = 0 BigInteger
+  jdk bigint16 "-0" = 0 BigInteger
+bigint "+7" = 7 BigInteger
+  jdk bigint "+7" = 7 BigInteger
+bigint16 "+7" = 7 BigInteger
+  jdk bigint16 "+7" = 7 BigInteger
+bigint " 1" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigint " 1" ! java.lang.NumberFormatException: For input string: " 1"
+bigint16 " 1" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigint16 " 1" ! java.lang.NumberFormatException: For input string: " 1" under radix 16
+bigint "1x" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigint "1x" ! java.lang.NumberFormatException: For input string: "1x"
+bigint16 "1x" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigint16 "1x" ! java.lang.NumberFormatException: For input string: "1x" under radix 16
+bigint "" ! java.lang.StringIndexOutOfBoundsException: Index 0 out of bounds for length 0
+  jdk bigint "" ! java.lang.NumberFormatException: Zero length BigInteger
+bigint16 "" ! java.lang.StringIndexOutOfBoundsException: Index 0 out of bounds for length 0
+  jdk bigint16 "" ! java.lang.NumberFormatException: Zero length BigInteger
+bigint "-" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigint "-" ! java.lang.NumberFormatException: Zero length BigInteger
+bigint16 "-" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigint16 "-" ! java.lang.NumberFormatException: Zero length BigInteger
+bigint "1.0" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigint "1.0" ! java.lang.NumberFormatException: For input string: "1.0"
+bigint16 "1.0" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigint16 "1.0" ! java.lang.NumberFormatException: For input string: "1.0" under radix 16
+bigint "ff" ! java.lang.NumberFormatException: illegal syntax
+  jdk bigint "ff" ! java.lang.NumberFormatException: For input string: "ff"
+bigint16 "ff" = 255 BigInteger
+  jdk bigint16 "ff" = 255 BigInteger
+bigint radix 7 = 9 BigInteger
+  jdk bigint radix 7 = 9 BigInteger
+bigint radix 99 ! java.lang.NumberFormatException: Radix out of range
+  jdk bigint radix 99 ! java.lang.NumberFormatException: Radix out of range
+double chars = 3.25 Double
+double chars bad off ! java.lang.IllegalArgumentException: offset < 0 or length > str.length
+double chars neg len ! java.lang.IllegalArgumentException: offset < 0 or length > str.length
+bigdec chars = 3.25 BigDecimal
+bigdec chars bad off ! java.lang.IllegalArgumentException: offset < 0 or length > str.length
+float chars = 3.25 Float
+double null ! java.lang.NullPointerException: Cannot invoke "java.lang.CharSequence.length()" because "str" is null
+bigdec null ! java.lang.NullPointerException: Cannot invoke "java.lang.CharSequence.length()" because "str" is null
+bigint null ! java.lang.NullPointerException: Cannot invoke "java.lang.CharSequence.length()" because "str" is null
+double sb = 6.5 Double
