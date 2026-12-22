@@ -14005,6 +14005,10 @@ m 9 privilegedThreadFactory java.util.concurrent.ThreadFactory - -
 A @java.lang.Deprecated(forRemoval=true, since="17")
 m 9 unconfigurableExecutorService java.util.concurrent.ExecutorService java.util.concurrent.ExecutorService -
 m 9 unconfigurableScheduledExecutorService java.util.concurrent.ScheduledExecutorService java.util.concurrent.ScheduledExecutorService -
+C java.util.concurrent.Flow 17 java.base java.lang.Object -
+m 9 defaultBufferSize int - -
+C java.util.concurrent.Flow$Processor 1545 java.base - java.util.concurrent.Flow$Subscriber,java.util.concurrent.Flow$Publisher
+G <T:Ljava/lang/Object;R:Ljava/lang/Object;>-Ljava/util/concurrent/Flow$Subscriber<TT;>;Ljava/util/concurrent/Flow$Publisher<TR;>;
 C java.util.concurrent.Flow$Publisher 1545 java.base - -
 G <T:Ljava/lang/Object;>-
 A @java.lang.FunctionalInterface()
@@ -14017,6 +14021,9 @@ m 1025 onError void java.lang.Throwable -
 m 1025 onNext void java.lang.Object -
 g (TT;)V
 m 1025 onSubscribe void java.util.concurrent.Flow$Subscription -
+C java.util.concurrent.Flow$Subscription 1545 java.base - -
+m 1025 cancel void - -
+m 1025 request void long -
 C java.util.concurrent.ForkJoinPool 1 java.base java.util.concurrent.AbstractExecutorService java.util.concurrent.ScheduledExecutorService
 m 1 awaitQuiescence boolean long,java.util.concurrent.TimeUnit -
 m 1 awaitTermination boolean long,java.util.concurrent.TimeUnit java.lang.InterruptedException
@@ -15210,6 +15217,16 @@ m 1025 newCondition java.util.concurrent.locks.Condition - -
 m 1025 tryLock boolean - -
 m 1025 tryLock boolean long,java.util.concurrent.TimeUnit java.lang.InterruptedException
 m 1025 unlock void - -
+C java.util.concurrent.locks.LockSupport 17 java.base java.lang.Object -
+m 9 getBlocker java.lang.Object java.lang.Thread -
+m 9 park void - -
+m 9 park void java.lang.Object -
+m 9 parkNanos void java.lang.Object,long -
+m 9 parkNanos void long -
+m 9 parkUntil void java.lang.Object,long -
+m 9 parkUntil void long -
+m 9 setCurrentBlocker void java.lang.Object -
+m 9 unpark void java.lang.Thread -
 C java.util.concurrent.locks.ReadWriteLock 1537 java.base - -
 m 1025 readLock java.util.concurrent.locks.Lock - -
 m 1025 writeLock java.util.concurrent.locks.Lock - -
@@ -16943,8 +16960,6 @@ N java.text.NumberFormat$Style 16409 java.base
 N java.util.Locale$FilteringMode 16409 java.base
 N java.util.Locale$IsoCountryCode 17417 java.base
 N java.util.Locale$LanguageRange 25 java.base
-N java.util.concurrent.Flow 17 java.base
-N java.util.concurrent.Flow$Subscription 1545 java.base
 N java.util.concurrent.ForkJoinPool$ForkJoinWorkerThreadFactory 1545 java.base
 N java.util.logging.LoggingMXBean 1537 java.logging
 N javax.crypto.MacSpi 1025 java.base

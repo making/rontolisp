@@ -3178,18 +3178,19 @@ class JavaLoweringTest {
 				// a JDK class above, a field, an interface a lambda is made for, a class
 				// an
 				// anonymous class extends, an array's element class
-				"lib/Kinds.java", """
+				"lib/Kinds.java",
+				"""
 						package lib;
 						public final class Kinds {
 						    public static String reached(boolean asked) {
 						        if (asked) {
-						            Object linked = new Loader().linked(String.class);
-						            Object empty = java.nio.charset.StandardCharsets.UTF_32;
-						            java.util.concurrent.Flow.Publisher<Object> none = s -> { };
-						            Object adapter = new java.awt.event.MouseAdapter() { };
-						            Object money = java.util.Currency.getInstance(java.util.Locale.JAPAN);
-						            Object points = new java.awt.Point[0];
-						            return "" + linked + empty + none + adapter + points + money;
+						            String all = "" + new Loader().linked(String.class);
+						            { Object empty = java.nio.charset.StandardCharsets.UTF_32; all += empty; }
+						            { java.awt.event.ActionListener none = event -> { }; all += none; }
+						            { Object adapter = new java.awt.event.MouseAdapter() { }; all += adapter; }
+						            { Object money = java.util.Currency.getInstance(java.util.Locale.JAPAN); all += money; }
+						            { Object points = new java.awt.Point[0]; all += points; }
+						            return all;
 						        }
 						        return "kinds";
 						    }
@@ -3319,21 +3320,21 @@ class JavaLoweringTest {
 				+ "        Object held = a; IO.println(lib.Kinds.reached(false) + (held instanceof String[])); } }",
 				"app/Main.java", files, warned);
 		String through = "\n  reached through lib.Kinds.reached(boolean)\n";
-		// one text of the warnings, each once: the last statement's string of the
-		// lambda's
-		// value names Flow.Publisher again
-		String direct = "warning: lib.jar!/lib/Kinds.java:6:62: StandardCharsets.UTF_32 is not"
+		// one text of the warnings, a block each: what follows a local whose
+		// initializer throws where it runs is not lowered, so the statement after it,
+		// which names its class again, warns of nothing
+		String direct = "warning: lib.jar!/lib/Kinds.java:6:64: StandardCharsets.UTF_32 is not"
 				+ " supported by the experimental Java subset yet; where it runs, it throws java.lang.NoSuchFieldError"
 				+ through
-				+ "warning: lib.jar!/lib/Kinds.java:7:64: the class java.util.concurrent.Flow.Publisher is not supported"
+				+ "warning: lib.jar!/lib/Kinds.java:7:52: the class java.awt.event.ActionListener is not supported"
 				+ " by the experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError"
 				+ through
-				+ "warning: lib.jar!/lib/Kinds.java:8:30: the class java.awt.event.MouseAdapter is not supported by the"
+				+ "warning: lib.jar!/lib/Kinds.java:8:32: the class java.awt.event.MouseAdapter is not supported by the"
 				+ " experimental Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError" + through
 				// an overload of a JDK's the library lacks beside one it has
-				+ "warning: lib.jar!/lib/Kinds.java:9:47: Currency.getInstance(Locale) is not supported by the"
+				+ "warning: lib.jar!/lib/Kinds.java:9:49: Currency.getInstance(Locale) is not supported by the"
 				+ " experimental Java subset yet; where it runs, it throws java.lang.NoSuchMethodError" + through
-				+ "warning: lib.jar!/lib/Kinds.java:10:13: the class java.awt.Point is not supported by the experimental"
+				+ "warning: lib.jar!/lib/Kinds.java:10:15: the class java.awt.Point is not supported by the experimental"
 				+ " Java subset yet; where it runs, it throws java.lang.NoClassDefFoundError" + through;
 		String linked = "warning: lib.jar!/lib/Kinds.java:16:52: ClassLoader.resolveClass(Class<String>) is not"
 				+ " supported by the experimental Java subset yet; where it runs, it throws"
