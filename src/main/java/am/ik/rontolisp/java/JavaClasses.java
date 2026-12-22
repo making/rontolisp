@@ -4547,6 +4547,21 @@ final class JavaClasses {
 	final Map<JavaClass.Method, Set<Forwarded>> forwardedLookups = new IdentityHashMap<>();
 
 	/**
+	 * A parameter of a static or private method that the method passes on, unassigned, to
+	 * {@code Class.forName} or to such a parameter of another: a call giving a constant
+	 * there names a class of the JDK's as {@code Class.forName} of the constant does
+	 * ({@code JavaLowering.forwardedForName}).
+	 *
+	 * @param index the parameter's place
+	 * @param key what declares it, which an assignment to it makes it no longer what a
+	 * call passes ({@link #assignedVariables})
+	 */
+	record ForwardedName(int index, Object key) {
+	}
+
+	final Map<JavaClass.Method, Set<ForwardedName>> forwardedNames = new IdentityHashMap<>();
+
+	/**
 	 * The class of a binary name an entry of the metadata or a constant name names: one
 	 * of the program's source tree, of a library on its source path or of the JDK the
 	 * library has, declared where it was not; {@code null} for a name of none of them.

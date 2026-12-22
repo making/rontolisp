@@ -5,9 +5,11 @@ package java.net.http;
 
 import java.io.InputStream;
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.Flow;
 import java.util.function.Supplier;
 import rontolisp.internal.Http;
 
@@ -47,7 +49,7 @@ public abstract class HttpRequest {
     }
 
     /** What a request's body is; the ones BodyPublishers makes are the ones a client sends. */
-    public interface BodyPublisher {
+    public interface BodyPublisher extends Flow.Publisher<ByteBuffer> {
 
         long contentLength();
     }
@@ -88,6 +90,18 @@ public abstract class HttpRequest {
 
         public static BodyPublisher noBody() {
             return Http.body(new byte[0]);
+        }
+
+        public static BodyPublisher fromPublisher(Flow.Publisher<? extends ByteBuffer> publisher) {
+            return Http.body(publisher, -1);
+        }
+
+        // JDK 25 refuses the length ahead of a null publisher (probed)
+        public static BodyPublisher fromPublisher(Flow.Publisher<? extends ByteBuffer> publisher, long contentLength) {
+            if (contentLength < 1) {
+                throw new IllegalArgumentException("non-positive contentLength: " + contentLength);
+            }
+            return Http.body(publisher, contentLength);
         }
     }
 

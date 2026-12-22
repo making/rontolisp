@@ -615,6 +615,8 @@ programs:
       import java.net.http.HttpClient;
       import java.net.http.HttpRequest;
       import java.net.http.HttpResponse;
+      import java.nio.ByteBuffer;
+      import java.nio.charset.StandardCharsets;
       import java.util.ArrayList;
       import java.util.List;
       import java.util.concurrent.CompletableFuture;
@@ -622,6 +624,7 @@ programs:
       import java.util.concurrent.CountDownLatch;
       import java.util.concurrent.ExecutionException;
       import java.util.concurrent.Executor;
+      import java.util.concurrent.Flow;
 
       public class Async {
 
@@ -752,11 +755,210 @@ programs:
                       + !ran.isEmpty());
           }
 
+          // A publisher of chunks that gives as many as it is asked for, in the thread
+          // asking or in one of its own, and then ends or fails.
+          static final class Chunks implements Flow.Publisher<ByteBuffer> {
+
+              final boolean threaded;
+
+              final Throwable failing;
+
+              final String[] chunks;
+
+              int subscribed;
+
+              Chunks(boolean threaded, Throwable failing, String... chunks) {
+                  this.threaded = threaded;
+                  this.failing = failing;
+                  this.chunks = chunks;
+              }
+
+              public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
+                  subscribed++;
+                  Giving giving = new Giving(this, subscriber);
+                  subscriber.onSubscribe(giving);
+                  if (threaded) {
+                      new Thread(giving).start();
+                  }
+              }
+          }
+
+          static final class Giving implements Flow.Subscription, Runnable {
+
+              final Chunks from;
+
+              final Flow.Subscriber<? super ByteBuffer> to;
+
+              long asked;
+
+              int given;
+
+              boolean ended;
+
+              Giving(Chunks from, Flow.Subscriber<? super ByteBuffer> to) {
+                  this.from = from;
+                  this.to = to;
+              }
+
+              public synchronized void request(long n) {
+                  asked = asked + n < 0 ? Long.MAX_VALUE : asked + n;
+                  if (from.threaded) {
+                      notifyAll();
+                      return;
+                  }
+                  while (!ended && asked > 0 && given < from.chunks.length) {
+                      asked--;
+                      to.onNext(ByteBuffer.wrap(from.chunks[given++].getBytes(StandardCharsets.UTF_8)));
+                  }
+                  end();
+              }
+
+              public synchronized void cancel() {
+                  ended = true;
+                  notifyAll();
+              }
+
+              private void end() {
+                  if (!ended && given == from.chunks.length) {
+                      ended = true;
+                      if (from.failing != null) {
+                          to.onError(from.failing);
+                      }
+                      else {
+                          to.onComplete();
+                      }
+                  }
+              }
+
+              public void run() {
+                  while (true) {
+                      String chunk;
+                      synchronized (this) {
+                          while (!ended && asked == 0 && given < from.chunks.length) {
+                              try {
+                                  wait();
+                              }
+                              catch (InterruptedException e) {
+                                  return;
+                              }
+                          }
+                          if (ended || given == from.chunks.length) {
+                              end();
+                              return;
+                          }
+                          asked--;
+                          chunk = from.chunks[given++];
+                      }
+                      to.onNext(ByteBuffer.wrap(chunk.getBytes(StandardCharsets.UTF_8)));
+                  }
+              }
+          }
+
+          static String echoed(HttpClient client, String path, HttpRequest.BodyPublisher body) throws InterruptedException {
+              try {
+                  HttpResponse<String> response = client.send(
+                          HttpRequest.newBuilder(URI.create(ORIGIN + path)).POST(body).build(),
+                          HttpResponse.BodyHandlers.ofString());
+                  return response.statusCode() + " [" + response.body() + "]";
+              }
+              catch (IOException e) {
+                  // a JDK's words start with the names of its connection and thread
+                  String words = String.valueOf(e.getMessage());
+                  return e.getClass().getSimpleName() + ": " + words.substring(Math.max(0, words.indexOf("Too ")));
+              }
+          }
+
+          static String subscribed(HttpRequest.BodyPublisher body, long asked) throws InterruptedException {
+              List<String> seen = new ArrayList<>();
+              CountDownLatch ended = new CountDownLatch(1);
+              body.subscribe(new Flow.Subscriber<ByteBuffer>() {
+                  public void onSubscribe(Flow.Subscription subscription) {
+                      seen.add("subscribed");
+                      subscription.request(asked);
+                  }
+
+                  public void onNext(ByteBuffer item) {
+                      seen.add("item " + item.remaining());
+                  }
+
+                  public void onError(Throwable throwable) {
+                      seen.add("error " + throwable);
+                      ended.countDown();
+                  }
+
+                  public void onComplete() {
+                      seen.add("complete");
+                      ended.countDown();
+                  }
+              });
+              ended.await();
+              return seen.toString();
+          }
+
+          static void published() throws Exception {
+              System.out.println("== a-body-a-publisher-gives");
+              // the items in their order, given in the thread asking and in another; none
+              Chunks plain = new Chunks(false, null, "ab", "", "cde");
+              System.out.println(echoed(CLIENT, "/echo", HttpRequest.BodyPublishers.fromPublisher(plain)) + " "
+                      + echoed(CLIENT, "/echo",
+                              HttpRequest.BodyPublishers.fromPublisher(new Chunks(true, null, "from ", "a ", "thread")))
+                      + " " + echoed(CLIENT, "/echo", HttpRequest.BodyPublishers.fromPublisher(new Chunks(false, null)))
+                      + " " + plain.subscribed);
+              // of a length: as many octets, fewer, more
+              HttpRequest.BodyPublisher exact = HttpRequest.BodyPublishers.fromPublisher(new Chunks(true, null, "ab", "cde"),
+                      5);
+              System.out.println(exact.contentLength() + " " + HttpRequest.BodyPublishers.fromPublisher(plain).contentLength()
+                      + " " + echoed(CLIENT, "/echo", exact));
+              System.out.println(
+                      echoed(CLIENT, "/echo", HttpRequest.BodyPublishers.fromPublisher(new Chunks(false, null, "abc"), 5)));
+              System.out.println(echoed(CLIENT, "/echo",
+                      HttpRequest.BodyPublishers.fromPublisher(new Chunks(false, null, "abc", "defg"), 5)));
+              // what the publisher fails with fails the request
+              HttpRequest failing = HttpRequest.newBuilder(URI.create(ORIGIN + "/echo"))
+                  .POST(HttpRequest.BodyPublishers
+                      .fromPublisher(new Chunks(false, new IllegalStateException("publisher failed"), "abc")))
+                  .build();
+              try {
+                  CLIENT.send(failing, HttpResponse.BodyHandlers.ofString());
+              }
+              catch (IOException e) {
+                  System.out.println(e + " / " + e.getCause());
+              }
+              try {
+                  CLIENT.sendAsync(failing, HttpResponse.BodyHandlers.ofString()).get();
+              }
+              catch (ExecutionException e) {
+                  System.out.println(e.getCause());
+              }
+              // a redirect that keeps the body asks the publisher again
+              Chunks again = new Chunks(false, null, "again");
+              System.out.println(echoed(HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build(),
+                      "/redirect-307", HttpRequest.BodyPublishers.fromPublisher(again)) + " " + again.subscribed);
+              for (int i = 0; i < 3; i++) {
+                  int n = i;
+                  try {
+                      System.out.println(n == 0 ? HttpRequest.BodyPublishers.fromPublisher(null)
+                              : HttpRequest.BodyPublishers.fromPublisher(n == 1 ? plain : null, 1 - n));
+                  }
+                  catch (RuntimeException e) {
+                      System.out.println(e);
+                  }
+              }
+              // a body of BodyPublishers is a publisher too: what a subscriber of the program's is given
+              Flow.Publisher<ByteBuffer> none = HttpRequest.BodyPublishers.noBody();
+              System.out.println(subscribed(HttpRequest.BodyPublishers.ofString("héllo"), 1) + " "
+                      + subscribed(HttpRequest.BodyPublishers.noBody(), Long.MAX_VALUE) + " " + (none != null));
+              System.out.println(subscribed(HttpRequest.BodyPublishers.ofString("x"), 0));
+              System.out.println(subscribed(HttpRequest.BodyPublishers.ofInputStream(() -> null), 1));
+              System.out.println(subscribed(HttpRequest.BodyPublishers.fromPublisher(new Chunks(false, null, "ab", "c")), 2));
+          }
+
           public static void main(String[] args) throws Exception {
               futures();
               failures();
               overlapping();
               threads();
+              published();
           }
       }
     expected: |
@@ -781,6 +983,21 @@ programs:
       == a-thread-sends-and-waits-for-its-reply
       thread=0 thread=1 thread=2
       true hello-from-fetch true
+      == a-body-a-publisher-gives
+      200 [POST:abcde] 200 [POST:from a thread] 200 [POST:] 1
+      5 -1 200 [POST:abcde]
+      IOException: Too few bytes returned by the publisher (3/5)
+      IOException: Too many bytes in request body. Expected: 5, got: 7
+      java.io.IOException: publisher failed / java.lang.IllegalStateException: publisher failed
+      java.lang.IllegalStateException: publisher failed
+      200 [POST:again] 2
+      java.lang.NullPointerException
+      java.lang.IllegalArgumentException: non-positive contentLength: 0
+      java.lang.IllegalArgumentException: non-positive contentLength: -1
+      [subscribed, item 6, complete] [subscribed, complete] true
+      [subscribed, error java.lang.IllegalArgumentException: non-positive subscription request: 0]
+      [subscribed, error java.io.IOException: streamSupplier returned null]
+      [subscribed, item 2, item 1, complete]
   # a thread waiting for a reply leaves the others their turns: one asleep wakes and
   # sends what ends the reply
   - name: waiting
@@ -965,7 +1182,14 @@ programs:
               refused(to("/echo").method("TRACE", HttpRequest.BodyPublishers.noBody()).build(), text);
               refused(to("/echo").method("get", HttpRequest.BodyPublishers.noBody()).build(), text);
               refused(to("/echo").expectContinue(true).POST(HttpRequest.BodyPublishers.ofString("x")).build(), text);
-              refused(to("/echo").POST(() -> 1L).build(), text);
+              refused(to("/echo").POST(new HttpRequest.BodyPublisher() {
+                  public long contentLength() {
+                      return 1L;
+                  }
+
+                  public void subscribe(java.util.concurrent.Flow.Subscriber<? super java.nio.ByteBuffer> subscriber) {
+                  }
+              }).build(), text);
               refused(new Timed(), text);
               refused(to("/hello").build(), info -> new HttpResponse.BodySubscriber<String>() {
                   public CompletionStage<String> getBody() {

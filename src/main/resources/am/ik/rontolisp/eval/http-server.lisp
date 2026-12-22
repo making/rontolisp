@@ -67,9 +67,6 @@
   ;; less than END when the tail bytes lead a sequence the range does not
   ;; finish, which is exactly the state a CHUNKED body source has to carry over
   ;; to its next chunk.
-  ;; SPLIT, not `open': a variable named OPEN is rewritten as a call to cl:open
-  ;; by the --no-wasi filesystem stub pass, which cannot tell a binding from a
-  ;; call (compiler/NoWasiFilesystemStubs).
   (let ((i start) (split nil))
     (while (and (< i end) (not split))
       (let ((len (rontolisp::%http-utf8-length (aref v i))))
