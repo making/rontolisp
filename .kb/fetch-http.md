@@ -158,6 +158,9 @@ A skipping case names the divergence. Not pinned (the corpus looks fields up by 
 - **Component** `:headers` lack `transfer-encoding` (the host strips it).
 - **JDK backends over HTTPS** negotiate HTTP/2 where offered, so no hop-by-hop fields; the runner
   reports `connection` / `transfer-encoding` as sent.
+- **A `:body` of octets that is no simple vector** (a fill pointer, adjustable, displaced) is sent by
+  `--native` and `--host-fetch` alone; the interpreter and the JVM signal, a component traps, as it
+  does for a list or a general vector, which signal elsewhere (`.todo/p08`).
 
 Component traps the corpus found:
 - **The readable end of the request's transmission future must stay open until the reply body is

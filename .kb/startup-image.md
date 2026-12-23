@@ -319,7 +319,9 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
 - **The forms**: the definitions stay; the top-level forms the image stands for are left out,
   and only assignments and lets over them may be such -- another kind before the entry, or one
   holding a definition, declines. The forms after the entry must be definitions (the served
-  corpus's `async-handlers` declines on a `defvar` there).
+  corpus's `async-handlers` declines on a `defvar` there, and a Worker that fetches on the streaming
+  boundary on `HostFetchLibrary`'s: `spring-boot-rest-client` 4,352,973 B for the envelope's
+  3,913,836, its first request 2.7 s for 0.48 s, 2026-12-24, `.todo/p09`).
 - **Program globals**: the names top-level `defvar`/`defparameter` forms define before the
   entry. An immediate value becomes the definition's value, so the backends may fold it; an
   object is `(setq g (%startup-value))`, a top-level form of its own (one function setting 2,995
