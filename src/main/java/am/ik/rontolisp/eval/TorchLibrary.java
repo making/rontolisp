@@ -7,9 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
-import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
@@ -110,62 +108,12 @@ public final class TorchLibrary {
 	 * @return the program with the torch library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
-		Walker walker = new Walker();
-		for (LispVal form : program) {
-			walker.trackTopLevelInPackage(form);
-			walker.detect(form);
-		}
-		if (!walker.found) {
+		if (!PackageReferences.any(program, LispNames.TORCH_PKG, PackageRegistry.torchFunctionNames())) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(forms());
 		out.addAll(program);
 		return out;
-	}
-
-	private static final class Walker {
-
-		private boolean found;
-
-		private String currentPackage = LispNames.CL_USER_PKG;
-
-		private void trackTopLevelInPackage(LispVal form) {
-			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
-				String name = switch (argCell.car()) {
-					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
-					case LispString str -> str.value();
-					default -> this.currentPackage;
-				};
-				this.currentPackage = PackageRegistry.canonicalBuiltinName(name);
-			}
-		}
-
-		private void detect(LispVal form) {
-			while (true) {
-				if (this.found) {
-					return;
-				}
-				switch (form) {
-					case LispSymbol sym -> {
-						if (isTorchQualified(sym) || (LispNames.TORCH_PKG.equals(this.currentPackage)
-								&& PackageRegistry.torchFunctionNames()
-									.contains(sym.name().toUpperCase(java.util.Locale.ROOT)))) {
-							this.found = true;
-						}
-					}
-					case LispCons cons -> {
-						detect(cons.car());
-						form = cons.cdr();
-						continue;
-					}
-					default -> {
-					}
-				}
-				return;
-			}
-		}
-
 	}
 
 }

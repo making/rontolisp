@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
@@ -19,6 +20,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -174,17 +176,21 @@ public final class OperandArgumentChecks {
 	 * @return the forms with their string and symbol arguments checked
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
+		SymbolCensus census = SymbolCensus.of(program);
 		Set<String> defined = new HashSet<>();
-		for (LispVal form : program) {
+		for (LispVal form : census.formsHolding(0, CHECKS.keySet().toArray(String[]::new))) {
 			collectDefined(form, defined);
 		}
 		Rewriter rewriter = new Rewriter(Set.copyOf(defined));
-		List<LispVal> out = new ArrayList<>(program.size());
-		for (LispVal form : program) {
-			out.add(isInternalDefun(form) ? form : CallSiteWalk.walk(form, rewriter));
-		}
-		return out;
+		return census.rewrite(program, form -> isInternalDefun(form) ? form : CallSiteWalk.walk(form, rewriter),
+				REWRITTEN);
 	}
+
+	/** What a form the rewrite changes names: every other form is left as it is. */
+	private static final String[] REWRITTEN = Stream
+		.of(CHECKS.keySet(), HELPERS.keySet(), Set.of(LispNames.SYMBOL_VALUE))
+		.flatMap(Set::stream)
+		.toArray(String[]::new);
 
 	/**
 	 * Adds the checks to the wrappers that make built-ins function values

@@ -36,6 +36,9 @@ public final class LispAsync {
 	 * @throws IllegalArgumentException on an illegally placed await
 	 */
 	public static void checkTopLevel(List<LispVal> forms) {
+		if (!SymbolCensus.of(forms).lists(LispNames.AWAIT_QUALIFIED) && !holdsAsyncForm(forms)) {
+			return;
+		}
 		for (LispVal form : forms) {
 			check(form, true);
 		}
@@ -150,11 +153,16 @@ public final class LispAsync {
 	 * @return the program with every async defining form lowered
 	 */
 	public static List<LispVal> lowerProgram(List<LispVal> program) {
-		List<LispVal> out = new java.util.ArrayList<>(program.size());
-		for (LispVal form : program) {
-			out.add(lowerForm(form));
-		}
-		return out;
+		return SymbolCensus.of(program)
+			.rewrite(program, LispAsync::lowerForm, LispNames.ASYNC_QUALIFIED, LispNames.ASYNC_DEFUN_QUALIFIED,
+					LispNames.ASYNC_LAMBDA_QUALIFIED);
+	}
+
+	/** Whether the program holds one of the async defining forms, or a list like one. */
+	private static boolean holdsAsyncForm(List<LispVal> program) {
+		SymbolCensus census = SymbolCensus.of(program);
+		return census.lists(LispNames.ASYNC_QUALIFIED) || census.lists(LispNames.ASYNC_DEFUN_QUALIFIED)
+				|| census.lists(LispNames.ASYNC_LAMBDA_QUALIFIED);
 	}
 
 	/**

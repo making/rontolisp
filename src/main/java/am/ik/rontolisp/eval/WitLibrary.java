@@ -12,6 +12,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -159,6 +160,11 @@ public final class WitLibrary {
 	}
 
 	private static boolean references(List<LispVal> program) {
+		if (!SymbolCensus.of(program)
+			.holdsMember(LispNames.WIT_CALL, LispNames.WIT_PROVIDE, LispNames.WIT_ERROR, LispNames.WIT_ERROR_PAYLOAD,
+					LispNames.WIT_RESULT, LispNames.WIT_COERCE)) {
+			return false;
+		}
 		for (LispVal form : program) {
 			if (references(form)) {
 				return true;

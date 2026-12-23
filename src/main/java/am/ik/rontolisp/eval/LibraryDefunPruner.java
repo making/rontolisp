@@ -16,6 +16,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.FormatRenderer;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispPackageException;
 import am.ik.rontolisp.LispString;
@@ -139,7 +140,7 @@ public final class LibraryDefunPruner {
 		// A runtime load/require (a non-literal one the LoadInliner could not inline)
 		// can call any function by name, so reachability is unknowable: keep everything
 		// except the markers, which are this pass's own bookkeeping.
-		if (usesAnySymbol(forms, Set.of(LispNames.LOAD, LispNames.REQUIRE))) {
+		if (SymbolCensus.of(forms).holdsMember(LispNames.LOAD, LispNames.REQUIRE)) {
 			return provenance.withoutMarkers(forms);
 		}
 		// Analyze a resolved copy (index-aligned 1:1 with the original) so user-source
@@ -329,7 +330,7 @@ public final class LibraryDefunPruner {
 		// the synthesized entries rooted so far: a fact the live forms showed stays shown
 		Set<String> rooted = new HashSet<>();
 		// The live forms' facts are read once and grow as forms go live (rootSynthesized)
-		LispPreludeLibrary.Spellings spelled = new LispPreludeLibrary.Spellings(new ArrayList<>(), true);
+		LispPreludeLibrary.Spellings spelled = LispPreludeLibrary.Spellings.among(SymbolCensus.of(resolved), true);
 		boolean[] walkedLive = new boolean[resolved.size()];
 		do {
 			while (!queue.isEmpty()) {
@@ -455,8 +456,6 @@ public final class LibraryDefunPruner {
 			LispNames.OPERATOR_FUNCTION_INTERNAL, LispNames.SET_MACRO_FUNCTION, LispNames.SET_COMPILER_MACRO_FUNCTION,
 			LispNames.WRITE, LispNames.FORMAT_DESTINATION_INTERNAL, LispNames.FORMAT_WRITE_INTERNAL);
 
-	private static final Set<String> EVALUATING_OPERATORS = Set.of(LispNames.EVAL, LispNames.COMPILE, LispNames.COERCE);
-
 	private static final List<String> EVAL_TABLE_ENTRIES = List.of(LispNames.EVAL_EXPANSION,
 			LispNames.EVAL_PLACE_EXPANSION, LispNames.EVAL_SPECIAL_LET);
 
@@ -488,7 +487,7 @@ public final class LibraryDefunPruner {
 		spelled.add(newForms);
 		boolean added = false;
 		// The run-time macro table is reached from _eval alone, by name.
-		if (spelled.walkedAny("eval-operators", forms -> usesAnySymbol(forms, EVALUATING_OPERATORS))) {
+		if (spelled.spellsMember(LispNames.EVAL, LispNames.COMPILE, LispNames.COERCE)) {
 			for (String entry : EVAL_TABLE_ENTRIES) {
 				if (live.add(entry)) {
 					queue.add(entry);
@@ -1089,8 +1088,8 @@ public final class LibraryDefunPruner {
 			// metaobject it finds. Name-level reachability is unsound for classes then,
 			// so they all stay roots; defstructs (not enumerable) and the method/generic
 			// gates keep working.
-			boolean subclassEnumeration = usesAnySymbol(resolved,
-					Set.of(LispNames.CLASS_DIRECT_SUBCLASSES, LispNames.CLASS_DIRECT_SUBCLASSES_INTERNAL));
+			boolean subclassEnumeration = provenance.hasSystems() && SymbolCensus.of(resolved)
+				.holdsMember(LispNames.CLASS_DIRECT_SUBCLASSES, LispNames.CLASS_DIRECT_SUBCLASSES_INTERNAL);
 			// Sweep 1: the class-shaped definitions, their instantiator gates, and the
 			// generics the trees own (a defgeneric present in prunable provenance).
 			Map<String, LispMacroExpander.StructDefinedNames> structBySpelling = new HashMap<>();
@@ -2025,38 +2024,6 @@ public final class LibraryDefunPruner {
 			return null;
 		}
 		return anyLiteral ? java.util.regex.Pattern.compile(regex.toString()) : null;
-	}
-
-	/**
-	 * Returns whether any of the given symbol names occurs anywhere in the program,
-	 * compared by member name so pre-resolution spellings like {@code cl:load} match.
-	 */
-	private static boolean usesAnySymbol(List<LispVal> program, Set<String> names) {
-		for (LispVal form : program) {
-			if (usesAnySymbol(form, names)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static boolean usesAnySymbol(LispVal form, Set<String> names) {
-		while (true) {
-			switch (form) {
-				case LispSymbol sym -> {
-					return names.contains(sym.unqualifiedName());
-				}
-				case LispCons cons -> {
-					if (usesAnySymbol(cons.car(), names)) {
-						return true;
-					}
-					form = cons.cdr();
-				}
-				default -> {
-					return false;
-				}
-			}
-		}
 	}
 
 }

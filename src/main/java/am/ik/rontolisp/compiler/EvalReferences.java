@@ -17,6 +17,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.macro.EvalMacroRows;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
 import org.jspecify.annotations.Nullable;
 
@@ -156,10 +157,12 @@ public final class EvalReferences {
 				userForms.add(form);
 			}
 		}
+		SymbolCensus spelledByUser = SymbolCensus.of(userForms);
 		boolean readForms = user.loads
-				|| user.evaluates && (user.reads || RuntimeNameProducers.anySymbolBuilder(userForms));
-		Set<String> stringNamed = !user.stringNamed.isEmpty() && (RuntimeNameProducers.anyNameResolvable(userForms)
-				|| RuntimeNameProducers.anySymbolBuilder(userForms)) ? user.stringNamed : Set.of();
+				|| user.evaluates && (user.reads || RuntimeNameProducers.anySymbolBuilder(spelledByUser));
+		Set<String> stringNamed = !user.stringNamed.isEmpty()
+				&& (RuntimeNameProducers.anyNameResolvable(spelledByUser::holds)
+						|| RuntimeNameProducers.anySymbolBuilder(spelledByUser)) ? user.stringNamed : Set.of();
 		if (!readForms && !user.evaluates && !library.evaluates && !user.compiles && !library.compiles
 				&& stringNamed.isEmpty()) {
 			return program;

@@ -344,14 +344,31 @@ public final class SpecialVarCollector {
 	 * @return those specials, in {@code specials} order
 	 */
 	public static LinkedHashSet<String> collectValueless(Collection<LispVal> forms, SequencedSet<String> specials) {
-		LinkedHashSet<String> out = new LinkedHashSet<>();
-		if (specials.isEmpty()) {
-			return out;
-		}
+		return specials.isEmpty() ? new LinkedHashSet<>() : valueless(valuedNames(forms), specials);
+	}
+
+	/**
+	 * The names a definer with a value gives one in some of the forms: what
+	 * {@link #collectValueless} leaves out.
+	 * @param forms the forms
+	 * @return the names, the caller's to add to
+	 */
+	public static Set<String> valuedNames(Collection<LispVal> forms) {
 		Set<String> valued = new HashSet<>();
 		for (LispVal form : forms) {
 			collectValued(form, valued);
 		}
+		return valued;
+	}
+
+	/**
+	 * {@link #collectValueless} of forms whose {@link #valuedNames} are known.
+	 * @param valued the names a definer gives a value
+	 * @param specials the program's special-variable names
+	 * @return those specials, in {@code specials} order
+	 */
+	public static LinkedHashSet<String> valueless(Set<String> valued, SequencedSet<String> specials) {
+		LinkedHashSet<String> out = new LinkedHashSet<>();
 		for (String name : specials) {
 			if (!valued.contains(name) && !isClName(name)) {
 				out.add(name);

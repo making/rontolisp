@@ -340,7 +340,7 @@ public final class ObjcLibrary {
 	 * @return the program with the library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
-		if (!references(program)) {
+		if (!spliced(program)) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(forms());
@@ -362,7 +362,7 @@ public final class ObjcLibrary {
 	 * @return the program with the macros in front when used
 	 */
 	public static List<LispVal> withMacros(List<LispVal> program) {
-		if (!references(program)) {
+		if (!spliced(program)) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(macroForms());
@@ -430,6 +430,13 @@ public final class ObjcLibrary {
 			}
 			return false;
 		}
+	}
+
+	// Asked of a whole program, twice a compile; the interpreter asks {@link #references}
+	// of the form at hand.
+	private static boolean spliced(List<LispVal> program) {
+		return PackageReferences.possible(program, LispNames.OBJC_PKG, LispNames.COCOA_PKG, LispNames.FLI_PKG)
+				&& references(program);
 	}
 
 	/**

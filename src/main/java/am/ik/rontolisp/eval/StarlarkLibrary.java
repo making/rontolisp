@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.starlark.Starlark;
@@ -142,25 +143,12 @@ public final class StarlarkLibrary {
 	 * @return the program with the library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
-		for (LispVal form : program) {
-			if (references(form)) {
-				List<LispVal> out = new ArrayList<>(forms());
-				out.addAll(program);
-				return out;
-			}
+		if (!SymbolCensus.of(program).holdsAny(StarlarkLibrary::isStarlarkFunction)) {
+			return program;
 		}
-		return program;
-	}
-
-	private static boolean references(LispVal form) {
-		LispVal rest = form;
-		while (rest instanceof LispCons cons) {
-			if (references(cons.car())) {
-				return true;
-			}
-			rest = cons.cdr();
-		}
-		return rest instanceof LispSymbol symbol && isStarlarkFunction(symbol.name());
+		List<LispVal> out = new ArrayList<>(forms());
+		out.addAll(program);
+		return out;
 	}
 
 }

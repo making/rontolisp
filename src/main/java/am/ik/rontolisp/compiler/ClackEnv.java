@@ -7,6 +7,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.runtime.RontoClackEnv;
 
 /**
@@ -154,6 +155,9 @@ public final class ClackEnv {
 	 * @return {@code true} when the buffered body was asked for
 	 */
 	public static boolean usesBufferedBody(List<LispVal> program) {
+		if (!SymbolCensus.of(program).listsMember(LispNames.HTTP_HANDLER, LispNames.HTTP_SERVER_START)) {
+			return false;
+		}
 		for (LispVal form : program) {
 			if (bufferedBodyIn(form)) {
 				return true;

@@ -432,6 +432,21 @@ public final class BuiltinFunctionWrappers {
 		}
 		Set<String> spelled = functionDesignatorNames(program);
 		spelled.addAll(functionDesignatorNames(extraForms));
+		return designatedValueProducers(false, spelled);
+	}
+
+	/**
+	 * {@link #designatedValueProducers(List, java.util.Collection)} of a program these
+	 * were read off.
+	 * @param formsRun {@link LispMacroExpander#runsFormsAtRunTime}
+	 * @param spelled {@link #functionDesignatorNames} of the program and of further forms
+	 * that count as its own
+	 * @return the producers a designator of the program can name
+	 */
+	public static Set<String> designatedValueProducers(boolean formsRun, Set<String> spelled) {
+		if (formsRun) {
+			return VALUE_PUBLISHING_PRODUCERS;
+		}
 		Set<String> named = new java.util.HashSet<>();
 		for (String op : VALUE_PUBLISHING_PRODUCERS) {
 			if (spelled.contains(op)) {
@@ -455,10 +470,18 @@ public final class BuiltinFunctionWrappers {
 	 * @return whether it can
 	 */
 	public static boolean reachesFreshLineValue(List<LispVal> program, java.util.Collection<LispVal> extraForms) {
+		return RuntimeNameProducers.anySymbolBuilder(program) || namesFreshLine(program) || namesFreshLine(extraForms);
+	}
+
+	/**
+	 * Whether forms spell {@code fresh-line} as a symbol constant: the part of
+	 * {@link #reachesFreshLineValue} a symbol builder has no say in.
+	 * @param forms the forms
+	 * @return whether one does
+	 */
+	public static boolean namesFreshLine(java.util.Collection<LispVal> forms) {
 		Set<String> names = Set.of(LispNames.FRESH_LINE);
-		return RuntimeNameProducers.anySymbolBuilder(program)
-				|| program.stream().anyMatch(form -> spellsSymbolConstant(form, names))
-				|| extraForms.stream().anyMatch(form -> spellsSymbolConstant(form, names));
+		return forms.stream().anyMatch(form -> spellsSymbolConstant(form, names));
 	}
 
 	/**

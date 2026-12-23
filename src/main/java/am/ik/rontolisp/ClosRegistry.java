@@ -642,6 +642,14 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * The names {@link #ensureMethodMetaobjectClassesSeeded} seeds a family for.
+	 * @return the upcased, package-stripped class names
+	 */
+	public static Set<String> methodMetaobjectClassNames() {
+		return METHOD_METAOBJECT_FAMILY_BY_MEMBER.keySet();
+	}
+
+	/**
 	 * Whether the name (a package-stripped member spelling) is a class of a
 	 * method-metaobject family ({@link #METHOD_METAOBJECT_FAMILIES}).
 	 * @param member the upcased member name

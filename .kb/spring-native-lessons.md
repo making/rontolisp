@@ -332,8 +332,7 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
     came). What would skip the run is a guess of the rule's answer, and the answer is the
     output: a wrong guess is another module of the same source. `all` is the level that
     compiles once.
-  What is left is one thread's seconds inside a compile: by phase and candidate in the
-  open item of them.
+  What is left is one thread's seconds inside a compile: "What a phase is made of" below.
 - **A binary built with a profile compiles the Worker 15% sooner, in every phase**
   (2026-12-23; built by CI's `native-image` job on non-PR runs). `native-image --pgo=` of the profile an
   instrumented binary (`--pgo-instrument`) wrote while it compiled another program,
@@ -502,3 +501,49 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
   detection walks upcase a bare name only under their own packages (`String.toUpperCase`
   from them 82 samples of 10 ms -> none; 185 -> 78 in all, the rest
   `PackageResolver.resolveUnqualified`'s case retries).
+- **Kept, what the passes ask of the whole program (2026-12-23)**: the arms over the class
+  objects a pass thrown away leaves standing and the jar asked only under the library's roots
+  ([java-frontend.md](java-frontend.md), "The lowering's passes", "The library"), what a name
+  reads as noted while the package registry stands ([packages.md](packages.md)), the pairs of
+  the start-up run's resolution, one census of the program's names and the backend's settled
+  questions asked once ([startup-image.md](startup-image.md), "The backend's read-only scans
+  on threads"). Binaries built alike (phase marks, no profile) and started together, the
+  Worker; wall s (the main thread's CPU s, the process's user s):
+
+  | load | `70390f766` | `38aa7cce0`, the tree before these | with these |
+  | --- | --- | --- | --- |
+  | 47 rising to 189, falling to 101 | 539.5 (229.9, 514) | 538.8 (203.6, 462) | 508.4 (170.7, 425) |
+  | 80 falling to 41 | 273.3 (205.0, 439) | | 225.3 (141.5, 393) |
+  | 39 rising to 100, falling to 51 | 344.0 (227.0, 446) | | 279.0 (151.7, 428) |
+
+  31, 48 and 65 s sooner than by `70390f766`. The module is `38aa7cce0`'s byte for byte
+  (3,897,466 / 2,020,170 `5f5e3c99c3a17b13`; `70390f766`'s 4,263,456 / 2,103,493 differs by the
+  items between), and so are its component, the examples' other closed Workers and served
+  components (`WebMvcApplication`, `spring-boot-rest-client`, the Spring ones), the 73 legs of
+  the Java examples, the 488 of all examples but the one that carries the compiler, and each
+  ci-spec case but where it prints the compiler's build time. The main thread by phase,
+  medians of the three rounds:
+
+  | phase | `70390f766` | with these |
+  | --- | --- | --- |
+  | the lowering's first pass, its kept pass | 34.6, 14.3 | 19.0, 11.0 |
+  | the front end behind it (splices, user macros, prelude, pruner) | 25.6 | 8.4 |
+  | `Image.<init>` | 3.7 | 0.7 |
+  | the backend: package resolution, the scans, the expansion, the scans behind it | 2.1, 5.5, 5.5, 15.6 | 1.0, 2.2, 3.4, 5.5 |
+
+  - **The fold's wall went the other way**, 181.9 -> 244.5, 52.2 -> 68.5 and 70.0 -> 97.2 s
+    between the two binaries for the same work (165.4 and 162.7 M joins): the walk over larger
+    sets, and of the 1,252 samples more on its thread (4,636 -> 5,888) 294 the start-up's
+    interpreter answering what a class's members are. The rounds are ahead of the order that
+    halves the joins ([startup-image.md](startup-image.md), "The order of the walks").
+  - **A new pass or question about the whole program asks the census or `SettledProgram`,
+    never a walk of its own**: the some fifty walks they stand for were, in the round with
+    `38aa7cce0`, 15 of the main thread's 27 s around the backend's expansion and 9.5 of the
+    17 of the front end behind the lowering.
+  - **Left, each measured, none above 1.5 s** (profile of the compile, load 100): the three
+    resolutions of the whole program (the prelude splice's 1.45, the pruner's 1.4, the
+    backend's 1.3: the registry differs between them, so one's answers are not another's);
+    `GrayStreamsLibrary`'s two walks, which expand each form's built-in macros, 1.4; the JDK's
+    lines of members read for the class objects in the first pass 1.2; `JavaLibrary`'s forms
+    read to learn what they define 0.6. The parse of the files registered, 3.4 s, one after
+    another as the classes are met: read ahead on threads it would read files no pass meets.

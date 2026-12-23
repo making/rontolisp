@@ -6,12 +6,8 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
-import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
-import am.ik.rontolisp.LispString;
-import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.reader.Features;
@@ -100,85 +96,12 @@ public final class CheckpointLibrary {
 	 * @return the program with the library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
-		if (!references(program, LispNames.CHECKPOINT_PKG, PackageRegistry.checkpointFunctionNames())) {
+		if (!PackageReferences.any(program, LispNames.CHECKPOINT_PKG, PackageRegistry.checkpointFunctionNames())) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(forms());
 		out.addAll(program);
 		return out;
-	}
-
-	/**
-	 * Whether {@code program} references package {@code pkg}: a {@code pkg:}-qualified
-	 * symbol anywhere, or one of {@code exportedNames} bare while {@code (in-package
-	 * pkg)} is in effect. Shared with {@link SafetensorsLibrary}.
-	 * @param program the top-level forms
-	 * @param pkg the canonical package name
-	 * @param exportedNames the package's exported names, upper-case
-	 * @return {@code true} when the program reaches the package
-	 */
-	static boolean references(List<LispVal> program, String pkg, List<String> exportedNames) {
-		Walker walker = new Walker(pkg, exportedNames);
-		for (LispVal form : program) {
-			walker.trackTopLevelInPackage(form);
-			walker.detect(form);
-		}
-		return walker.found;
-	}
-
-	private static final class Walker {
-
-		private final String pkg;
-
-		private final List<String> exportedNames;
-
-		private boolean found;
-
-		private String currentPackage = LispNames.CL_USER_PKG;
-
-		Walker(String pkg, List<String> exportedNames) {
-			this.pkg = pkg;
-			this.exportedNames = exportedNames;
-		}
-
-		private void trackTopLevelInPackage(LispVal form) {
-			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
-				String name = switch (argCell.car()) {
-					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
-					case LispString str -> str.value();
-					default -> this.currentPackage;
-				};
-				this.currentPackage = PackageRegistry.canonicalBuiltinName(name);
-			}
-		}
-
-		private void detect(LispVal form) {
-			while (true) {
-				if (this.found) {
-					return;
-				}
-				switch (form) {
-					case LispSymbol sym -> {
-						PackageRegistry.QualifiedName qn = sym.qualifiedName();
-						boolean qualified = qn != null && this.pkg.equals(qn.pkg());
-						if (qualified || (this.pkg.equals(this.currentPackage)
-								&& this.exportedNames.contains(sym.name().toUpperCase(Locale.ROOT)))) {
-							this.found = true;
-						}
-					}
-					case LispCons cons -> {
-						detect(cons.car());
-						form = cons.cdr();
-						continue;
-					}
-					default -> {
-					}
-				}
-				return;
-			}
-		}
-
 	}
 
 }
