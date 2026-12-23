@@ -48,6 +48,15 @@ import org.jspecify.annotations.Nullable;
  * that type is that function; any other is a function appended to the module, its
  * instructions the arm's, the same arm of two labels or two dispatches one function.
  * <p>
+ * Where the blocks are bare, the arms may make the call themselves: two or more but the
+ * default's pushing the same reads of locals and constants in front of a tail call of
+ * functions of one type make that type the call's and those pushes its arguments,
+ * whatever the function's own type -- a table over the keys of functions of none. The
+ * default's arm no function of that type can be (it reads what the pushes do not) then
+ * stays in the function behind the call, an index past the labels branching to it, where
+ * no other label names it. Of the function's own call and the arms', the one of fewer
+ * bytes.
+ * <p>
  * An arm was a block, its instructions and a label where a slot is a function index, and
  * an engine that compiles a function at its first call compiled every arm of the
  * dispatcher for the one a call takes. A dispatch is taken where it is fewer bytes
@@ -311,9 +320,48 @@ public final class WasmTabledArms {
 	/**
 	 * How a dispatch calls its arms: the type of the call, the arguments it finds on the
 	 * stack (the values the blocks handed in) or pushes itself (the function's
-	 * parameters), and which of the function's locals an arm may read as which argument.
+	 * parameters, or the instructions {@code [pushFrom, pushTo)} the arms push in front
+	 * of their tail calls), and which of the function's locals an arm may read as which
+	 * argument.
 	 */
-	private record Call(int type, int arguments, boolean pushed, Map<Integer, Integer> argumentOf) {
+	private record Call(int type, int arguments, boolean pushed, Map<Integer, Integer> argumentOf, int pushFrom,
+			int pushTo) {
+
+		Call(int type, int arguments, boolean pushed, Map<Integer, Integer> argumentOf) {
+			this(type, arguments, pushed, argumentOf, -1, -1);
+		}
+
+		/** Whether the arguments are what the arms push themselves. */
+		boolean armsPush() {
+			return this.pushFrom >= 0;
+		}
+
+	}
+
+	/**
+	 * A dispatch through the table as it would be written: its bytes, what the module
+	 * gains by them, and the functions and slots it adds.
+	 */
+	private record Candidate(byte[] out, int bytes, int before, int type, List<byte[]> fresh,
+			Map<ArmKey, Integer> freshByBody, List<Integer> slots) {
+	}
+
+	/**
+	 * What an arm pushes in front of its tail call -- the bytes of locals' reads and of
+	 * constants -- and the identity of the callee's type.
+	 */
+	private record Pushes(byte[] bytes, String typeKey) {
+
+		@Override
+		public boolean equals(Object other) {
+			return other instanceof Pushes p && p.typeKey.equals(this.typeKey) && Arrays.equals(p.bytes, this.bytes);
+		}
+
+		@Override
+		public int hashCode() {
+			return 31 * this.typeKey.hashCode() + Arrays.hashCode(this.bytes);
+		}
+
 	}
 
 	/** What the module gains as dispatches are taken. */
@@ -596,33 +644,78 @@ public final class WasmTabledArms {
 
 		// The dispatch's bytes through the table, its slots and functions added to the
 		// plan; or null, the plan as it was, where an arm cannot be a function or the
-		// table is more bytes than the plan's credit pays.
+		// table is more bytes than the plan's credit pays. Of the two calls a dispatch of
+		// bare blocks can make -- the function's own type over its parameters, and the
+		// call its arms make themselves (ownCall) -- the one of fewer bytes.
 		private byte @Nullable [] dispatch(byte[] entry, Body body, Site site, int type, int scratch,
 				int localsGrowth) {
-			List<Instr> code = body.code();
+			@Nullable Candidate best = null;
 			@Nullable Call call = call(body, site, type);
-			if (call == null) {
+			if (call != null) {
+				best = candidate(entry, body, site, type, scratch, localsGrowth, call);
+			}
+			@Nullable Call own = site.handed().isEmpty() ? ownCall(entry, body.code(), site) : null;
+			if (own != null) {
+				@Nullable Candidate other = candidate(entry, body, site, type, scratch, localsGrowth, own);
+				if (other != null && (best == null || other.bytes() < best.bytes())) {
+					best = other;
+				}
+			}
+			if (best == null) {
 				return null;
 			}
+			int growth = best.bytes() - best.before();
+			if (growth >= 0) {
+				// No fewer bytes: taken where the dispatches that shrink pay for it and
+				// it is small beside what an engine no longer compiles for one arm.
+				if (growth > this.credit || growth * PAID_PART > best.before()) {
+					return null;
+				}
+				this.credit -= growth;
+			}
+			this.addedByBody.putAll(best.freshByBody());
+			for (byte[] function : best.fresh()) {
+				this.added.add(function);
+				this.addedTypes.add(best.type());
+			}
+			this.slots.addAll(best.slots());
+			return best.out();
+		}
+
+		// The dispatch through the table by one call, or null where an arm cannot be a
+		// function of the call's type or the table has no room for its slots. Where the
+		// arms push their own arguments and the default's arm cannot be such a function,
+		// it stays in the function behind a test of the index, if no other label names
+		// it.
+		private @Nullable Candidate candidate(byte[] entry, Body body, Site site, int type, int scratch,
+				int localsGrowth, Call call) {
+			List<Instr> code = body.code();
 			int params = this.types.func(type).params().size();
 			int[] labels = site.labels();
+			int count = labels.length - 1;
+			int defaultArm = labels[count];
 			@Nullable Arm[] arms = site.arms();
 			int[] armFunction = new int[arms.length];
 			List<byte[]> fresh = new ArrayList<>();
 			Map<ArmKey, Integer> freshByBody = new HashMap<>();
 			int bytes = 0;
+			boolean inline = false;
 			for (int j = 0; j < arms.length; j++) {
 				@Nullable Arm arm = arms[j];
 				if (arm == null) {
 					continue;
 				}
-				int direct = handedOn(code, arm, call);
+				int direct = handedOn(entry, code, arm, call);
 				if (direct >= 0) {
 					armFunction[j] = direct;
 					continue;
 				}
 				byte @Nullable [] function = function(entry, body, arm, call, this.types.func(type).params());
 				if (function == null) {
+					if (call.armsPush() && j == defaultArm && !namedBefore(labels, defaultArm)) {
+						inline = true;
+						continue;
+					}
 					return null;
 				}
 				ArmKey key = new ArmKey(this.typeKeys[call.type()], function);
@@ -638,50 +731,96 @@ public final class WasmTabledArms {
 				}
 				armFunction[j] = known;
 			}
-			int count = labels.length - 1;
+			int slotCount = inline ? count : count + 1;
 			int base = this.slotsBefore + this.slots.size();
-			if (base + count + 1 > MAX_SLOTS) {
+			if (base + slotCount > MAX_SLOTS) {
 				return null;
 			}
-			boolean argumentsFirst = true;
-			for (int i = site.innermost() + 1; i < site.branch(); i++) {
-				Instr in = code.get(i);
-				if ((in.op == Instruction.SET_LOCAL || in.op == Instruction.TEE_LOCAL) && in.a < params) {
-					argumentsFirst = false;
-				}
-			}
 			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-			if (!call.pushed() || argumentsFirst) {
-				if (call.pushed()) {
+			if (inline) {
+				// block TEST br_if 0 INDEX local.tee $i i32.const n i32.ge_u br_if 0
+				// PUSHES local.get $i return_call_indirect end DEFAULT
+				out.write(Instruction.BLOCK);
+				out.write(0x40);
+				guardedIndex(out, entry, code, site);
+				out.write(Instruction.TEE_LOCAL);
+				WasmSections.writeU(out, scratch);
+				out.write(Instruction.I32_CONST);
+				WasmSections.writeS(out, count);
+				out.write(Instruction.I32_GE_U);
+				out.write(Instruction.BR_IF);
+				out.write(0x00);
+				pushes(out, entry, code, call);
+				out.write(Instruction.GET_LOCAL);
+				WasmSections.writeU(out, scratch);
+				slot(out, base, call);
+				out.write(Instruction.END);
+				Arm arm = Objects.requireNonNull(arms[defaultArm]);
+				out.write(entry, code.get(arm.from()).start, code.get(arm.to()).end - code.get(arm.from()).start);
+			}
+			else {
+				if (call.armsPush()) {
+					if (pushesFirst(code, site, call)) {
+						pushes(out, entry, code, call);
+						index(out, entry, code, site, count);
+						out.write(Instruction.TEE_LOCAL);
+						WasmSections.writeU(out, scratch);
+					}
+					else {
+						index(out, entry, code, site, count);
+						out.write(Instruction.SET_LOCAL);
+						WasmSections.writeU(out, scratch);
+						pushes(out, entry, code, call);
+						out.write(Instruction.GET_LOCAL);
+						WasmSections.writeU(out, scratch);
+					}
+				}
+				else if (!call.pushed() || argumentsFirst(code, site, params)) {
+					if (call.pushed()) {
+						for (int i = 0; i < params; i++) {
+							out.write(Instruction.GET_LOCAL);
+							WasmSections.writeU(out, i);
+						}
+					}
+					index(out, entry, code, site, count);
+					out.write(Instruction.TEE_LOCAL);
+					WasmSections.writeU(out, scratch);
+				}
+				else {
+					index(out, entry, code, site, count);
+					out.write(Instruction.SET_LOCAL);
+					WasmSections.writeU(out, scratch);
 					for (int i = 0; i < params; i++) {
 						out.write(Instruction.GET_LOCAL);
 						WasmSections.writeU(out, i);
 					}
-				}
-				index(out, entry, code, site, count);
-				out.write(Instruction.TEE_LOCAL);
-				WasmSections.writeU(out, scratch);
-			}
-			else {
-				index(out, entry, code, site, count);
-				out.write(Instruction.SET_LOCAL);
-				WasmSections.writeU(out, scratch);
-				for (int i = 0; i < params; i++) {
 					out.write(Instruction.GET_LOCAL);
-					WasmSections.writeU(out, i);
+					WasmSections.writeU(out, scratch);
 				}
+				// An index past the labels is the default's slot, as br_table has it.
+				out.write(Instruction.I32_CONST);
+				WasmSections.writeS(out, count);
 				out.write(Instruction.GET_LOCAL);
 				WasmSections.writeU(out, scratch);
+				out.write(Instruction.I32_CONST);
+				WasmSections.writeS(out, count);
+				out.write(Instruction.I32_LT_U);
+				out.write(Instruction.SELECT);
+				slot(out, base, call);
 			}
-			// An index past the labels is the default's slot, as br_table has it.
-			out.write(Instruction.I32_CONST);
-			WasmSections.writeS(out, count);
-			out.write(Instruction.GET_LOCAL);
-			WasmSections.writeU(out, scratch);
-			out.write(Instruction.I32_CONST);
-			WasmSections.writeS(out, count);
-			out.write(Instruction.I32_LT_U);
-			out.write(Instruction.SELECT);
+			bytes += out.size() + localsGrowth;
+			List<Integer> slots = new ArrayList<>(slotCount);
+			for (int i = 0; i < slotCount; i++) {
+				slots.add(armFunction[labels[i]]);
+				bytes += size(armFunction[labels[i]]);
+			}
+			int before = code.get(site.last()).end - code.get(site.first()).start;
+			return new Candidate(out.toByteArray(), bytes, before, call.type(), fresh, freshByBody, slots);
+		}
+
+		// The slot's index past the table's slots in front of the dispatch's, and the
+		// call through it.
+		private static void slot(ByteArrayOutputStream out, int base, Call call) {
 			if (base != 0) {
 				out.write(Instruction.I32_CONST);
 				WasmSections.writeS(out, base);
@@ -690,31 +829,155 @@ public final class WasmTabledArms {
 			out.write(Instruction.RETURN_CALL_INDIRECT);
 			WasmSections.writeU(out, call.type());
 			out.write(0x00); // the table
-			bytes += out.size() + localsGrowth;
-			for (int label : labels) {
-				bytes += size(armFunction[label]);
+		}
+
+		// Whether a label but the last names the arm.
+		private static boolean namedBefore(int[] labels, int arm) {
+			for (int i = 0; i < labels.length - 1; i++) {
+				if (labels[i] == arm) {
+					return true;
+				}
 			}
-			int before = code.get(site.last()).end - code.get(site.first()).start;
-			int growth = bytes - before;
-			if (growth >= 0) {
-				// No fewer bytes: taken where the dispatches that shrink pay for it and
-				// it is small beside what an engine no longer compiles for one arm.
-				if (growth > this.credit || growth * PAID_PART > before) {
+			return false;
+		}
+
+		// Whether the function's parameters can be pushed in front of the index: the
+		// index writes none of them.
+		private static boolean argumentsFirst(List<Instr> code, Site site, int params) {
+			for (int i = site.innermost() + 1; i < site.branch(); i++) {
+				Instr in = code.get(i);
+				if ((in.op == Instruction.SET_LOCAL || in.op == Instruction.TEE_LOCAL) && in.a < params) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// Whether what the arms push can be pushed in front of the index: the index
+		// writes
+		// no local they read, and where they read a global, calls nothing and writes no
+		// global.
+		private static boolean pushesFirst(List<Instr> code, Site site, Call call) {
+			boolean globals = false;
+			java.util.Set<Long> read = new java.util.HashSet<>();
+			for (int i = call.pushFrom(); i < call.pushTo(); i++) {
+				Instr in = code.get(i);
+				if (in.op == Instruction.GET_LOCAL) {
+					read.add(in.a);
+				}
+				else if (in.op == Instruction.GET_GLOBAL) {
+					globals = true;
+				}
+			}
+			for (int i = site.innermost() + 1; i < site.branch(); i++) {
+				Instr in = code.get(i);
+				if ((in.op == Instruction.SET_LOCAL || in.op == Instruction.TEE_LOCAL) && read.contains(in.a)) {
+					return false;
+				}
+				if (globals && (in.op == Instruction.CALL || in.op == Instruction.CALL_INDIRECT
+						|| in.op == Instruction.CALL_REF || in.op == Instruction.SET_GLOBAL)) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// What the arms push in front of their tail calls, as they push it.
+		private static void pushes(ByteArrayOutputStream out, byte[] entry, List<Instr> code, Call call) {
+			if (call.pushFrom() < call.pushTo()) {
+				int from = code.get(call.pushFrom()).start;
+				out.write(entry, from, code.get(call.pushTo()).start - from);
+			}
+		}
+
+		// The index as the dispatch computed it, a test in front of it going to the block
+		// around it (the default's arm behind it).
+		private static void guardedIndex(ByteArrayOutputStream out, byte[] entry, List<Instr> code, Site site) {
+			int from = code.get(site.innermost() + 1).start;
+			int to = code.get(site.branch()).start;
+			if (site.guard() < 0) {
+				out.write(entry, from, to - from);
+				return;
+			}
+			Instr guard = code.get(site.guard());
+			out.write(entry, from, guard.start - from);
+			out.write(Instruction.BR_IF);
+			out.write(0x00);
+			out.write(entry, guard.end, to - guard.end);
+		}
+
+		// The call the arms make themselves, where the dispatch's blocks are bare: the
+		// commonest of the arms but the default's that push the function's locals or
+		// constants in front of a tail call -- those pushes and the callee's type --,
+		// where two arms or more are it. Each such arm is its callee's slot, whatever the
+		// function's own type; any other arm a function of the callee's type, the values
+		// pushed its parameters. Null where no two arms push alike.
+		private @Nullable Call ownCall(byte[] entry, List<Instr> code, Site site) {
+			int[] labels = site.labels();
+			int defaultArm = labels[labels.length - 1];
+			@Nullable Arm[] arms = site.arms();
+			Map<Pushes, Integer> counts = new HashMap<>();
+			@Nullable Pushes best = null;
+			int bestCount = 0;
+			int bestArm = -1;
+			for (int j = 0; j < arms.length; j++) {
+				@Nullable Arm arm = arms[j];
+				if (arm == null || j == defaultArm) {
+					continue;
+				}
+				@Nullable Pushes pushes = pushes(entry, code, arm);
+				if (pushes == null) {
+					continue;
+				}
+				int n = counts.merge(pushes, 1, Integer::sum);
+				if (n > bestCount) {
+					best = pushes;
+					bestCount = n;
+					bestArm = j;
+				}
+			}
+			if (best == null || bestCount < 2) {
+				return null;
+			}
+			Arm arm = Objects.requireNonNull(arms[bestArm]);
+			Map<Integer, Integer> argumentOf = new HashMap<>();
+			for (int i = arm.from(); i < arm.to(); i++) {
+				Instr in = code.get(i);
+				if (in.op == Instruction.GET_LOCAL) {
+					argumentOf.putIfAbsent((int) in.a, i - arm.from());
+				}
+			}
+			int callee = (int) code.get(arm.to()).a;
+			return new Call(this.funcType[callee], arm.to() - arm.from(), true, argumentOf, arm.from(), arm.to());
+		}
+
+		// What an arm pushes in front of a tail call -- nothing but locals' reads and
+		// constants, as many values as its callee takes -- or null.
+		private @Nullable Pushes pushes(byte[] entry, List<Instr> code, Arm arm) {
+			if (arm.fallsOff() || code.get(arm.to()).op != Instruction.RETURN_CALL) {
+				return null;
+			}
+			for (int i = arm.from(); i < arm.to(); i++) {
+				if (!pushesOne(code.get(i))) {
 					return null;
 				}
-				this.credit -= growth;
 			}
-			for (Map.Entry<ArmKey, Integer> made : freshByBody.entrySet()) {
-				this.addedByBody.put(made.getKey(), made.getValue());
+			int calleeType = this.funcType[(int) code.get(arm.to()).a];
+			if (this.types.func(calleeType).params().size() != arm.to() - arm.from()) {
+				return null;
 			}
-			for (byte[] function : fresh) {
-				this.added.add(function);
-				this.addedTypes.add(call.type());
-			}
-			for (int label : labels) {
-				this.slots.add(armFunction[label]);
-			}
-			return out.toByteArray();
+			int from = code.get(arm.from()).start;
+			return new Pushes(Arrays.copyOfRange(entry, from, code.get(arm.to()).start), this.typeKeys[calleeType]);
+		}
+
+		// An instruction that pushes one value and does nothing else.
+		private static boolean pushesOne(Instr in) {
+			return switch (in.op) {
+				case Instruction.GET_LOCAL, Instruction.GET_GLOBAL, Instruction.I32_CONST, Instruction.I64_CONST,
+						Instruction.F32_CONST, Instruction.F64_CONST, Instruction.REF_NULL, Instruction.REF_FUNC ->
+					true;
+				default -> false;
+			};
 		}
 
 		// The index as the dispatch computed it; where a test in front of it went to the
@@ -738,9 +1001,23 @@ public final class WasmTabledArms {
 		}
 
 		// The function an arm hands the call's arguments on to, in a tail call of the
-		// call's type: the parameters it pushes itself, or nothing where the blocks
-		// handed them in. Else -1.
-		private int handedOn(List<Instr> code, Arm arm, Call call) {
+		// call's type: the parameters it pushes itself, what the arms push where the
+		// call is theirs, or nothing where the blocks handed them in. Else -1.
+		private int handedOn(byte[] entry, List<Instr> code, Arm arm, Call call) {
+			if (call.armsPush()) {
+				if (arm.fallsOff() || code.get(arm.to()).op != Instruction.RETURN_CALL) {
+					return -1;
+				}
+				int from = code.get(arm.from()).start;
+				int to = code.get(arm.to()).start;
+				int pushedFrom = code.get(call.pushFrom()).start;
+				int pushedTo = code.get(call.pushTo()).start;
+				if (!Arrays.equals(entry, from, to, entry, pushedFrom, pushedTo)) {
+					return -1;
+				}
+				int callee = (int) code.get(arm.to()).a;
+				return this.typeKeys[this.funcType[callee]].equals(this.typeKeys[call.type()]) ? callee : -1;
+			}
 			int pushes = call.pushed() ? call.arguments() : 0;
 			if (arm.fallsOff() || arm.to() - arm.from() != pushes || code.get(arm.to()).op != Instruction.RETURN_CALL) {
 				return -1;
