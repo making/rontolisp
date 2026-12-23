@@ -20026,7 +20026,8 @@ cases:
   - name: landing-pads-read-fresh-references-after-a-collection
     # .kb/wasm-landing-pad-refresh.md: the reference a handler-case clause, an
     # unwind-protect cleanup or the code after a catch reads must be the one the
-    # collector left behind, not the one the throwing call was entered with. 5M conses
+    # collector left behind, not the one the throwing call was entered with, and so must
+    # the condition an unwind-protect sends on once its cleanup has collected. 5M conses
     # exceed every wasm GC pre-grow size, so a collection during lp-churn is certain.
     # They are made 250 at a time by make-list: the same cells, allocated in the same
     # call, in 20,000 iterations instead of 5M -- each iteration costs the interpreter
@@ -20084,11 +20085,20 @@ cases:
                     (lp-churn))
                 (setq *lp-cleanup* (if (eq s *lp-saved*) "fresh" "stale")))
             (error (e) *lp-cleanup*))))
+      (defun lp-sent-on ()
+        (let ((s (list 5 6)))
+          (setq *lp-saved* s)
+          (handler-case
+              (unwind-protect (error 'type-error :datum s :expected-type 'integer)
+                (dotimes (i 20000) (make-list 250)))
+            (type-error (e) (if (eq (type-error-datum e) *lp-saved*) "fresh" "stale")))))
       (print (lp-handler-case))
       (print (lp-unwind-protect))
       (print (lp-catch))
       (print (lp-assigned-inside))
+      (print (lp-sent-on))
     expected: |
+      "fresh"
       "fresh"
       "fresh"
       "fresh"

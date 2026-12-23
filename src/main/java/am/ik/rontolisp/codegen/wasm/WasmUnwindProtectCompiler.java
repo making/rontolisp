@@ -8,6 +8,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Compiles {@code (unwind-protect protected cleanup...)} on the wasm-GC backend (EH mode
@@ -19,25 +20,25 @@ import am.ik.wasm.Type;
  * Layout, outermost first: {@code block $done (result (ref null eq))} holds the whole
  * form's value; an optional {@code block $tramp (result (ref null eq))} is the
  * return-exit trampoline (emitted only when an enclosing {@code %block} exists, i.e. a
- * {@code return} could escape); {@code block $u (result (ref null eq))} is the
- * {@code $lisp-cond} landing pad of a {@code try_table (catch $lisp-cond $u)} over the
- * protected form, joined -- in a program that lowers cross-lambda exits -- by a
- * {@code block $bx} landing for the block-exit tag, both funnelling into a
- * {@code block $rethrow (result i32)} whose value names the tag to rethrow on. On normal
- * completion the value is stashed in a local, the cleanups run and a {@code br $done}
- * skips the landing pads. On an exception the landing stashes the payload, runs the
- * cleanups and rethrows the payload on its tag (a cleanup that itself throws replaces the
- * pending unwind -- the CL "newer exit wins"). The cleanups read the function's locals as
- * the throw left them, an assignment the protected form made included. On an escaped
- * {@code return} the trampoline landing receives the return value, runs the cleanups and
- * branches onward to the next escaped scope's trampoline (or the target {@code %block}),
- * innermost first -- the CL unwinding order. Because the trampoline is lexically outside
- * the try_table, a throw from an inlined cleanup cannot re-enter this scope's own
- * handler: the structural equivalent of the JVM {@code holes} mechanism. A protected form
- * holding a named {@code return-from} gets a second one, {@code block $ntramp}, inside
- * {@code $tramp}: the exit stores its target block in a selector local and branches
- * there, and the landing runs the cleanups and goes on toward each target the exits named
- * ({@link WasmReturnFromCompiler#exit}).
+ * {@code return} could escape); {@code block $u (result (ref null eq) (ref null exn))} is
+ * the landing pad of a {@code try_table (catch_ref $lisp-cond $u)} over the protected
+ * form, joined -- in a program that lowers cross-lambda exits -- by a {@code catch_ref}
+ * of the block-exit tag on the same label. On normal completion the cleanups run over the
+ * value on the operand stack and a {@code br $done} skips the landing pad. On an
+ * exception the payload and the exception it came with stay on the stack while the
+ * cleanups run, and {@code throw_ref} sends the same exception on (a cleanup that itself
+ * throws replaces the pending unwind -- the CL "newer exit wins"). The cleanups read the
+ * function's locals as the throw left them, an assignment the protected form made
+ * included. Any other exception, a JavaScript host's, passes the region by, as an exit a
+ * host makes of one has to. On an escaped {@code return} the trampoline landing receives
+ * the return value, runs the cleanups and branches onward to the next escaped scope's
+ * trampoline (or the target {@code %block}), innermost first -- the CL unwinding order.
+ * Because the trampoline is lexically outside the try_table, a throw from an inlined
+ * cleanup cannot re-enter this scope's own handler: the structural equivalent of the JVM
+ * {@code holes} mechanism. A protected form holding a named {@code return-from} gets a
+ * second one, {@code block $ntramp}, inside {@code $tramp}: the exit stores its target
+ * block in a selector local and branches there, and the landing runs the cleanups and
+ * goes on toward each target the exits named ({@link WasmReturnFromCompiler#exit}).
  *
  * <p>
  * The region is also how a special {@code let} restores its dynamic bindings on every
@@ -108,10 +109,6 @@ final class WasmUnwindProtectCompiler {
 			compileCleanups(cleanups, ctx);
 			return;
 		}
-		// A special let's restores are stack-neutral (local.get; global.set per binding),
-		// so the body's value stays on the operand stack under them and the result slot
-		// is spent only on user cleanups, whose forms may push anything.
-		int resultSlot = dynRestoresOnly(cleanups) ? -1 : ctx.allocTemp();
 		// block $done (result (ref null eq)) -- the region's value.
 		ctx.writer.write(Instruction.BLOCK);
 		ctx.writer.writeRefType(true, Type.EQ.code());
@@ -137,47 +134,28 @@ final class WasmUnwindProtectCompiler {
 			ctx.wasmCtrlDepth++;
 			namedDepth = ctx.wasmCtrlDepth;
 		}
-		// One landing block per tag the program can throw: $lisp-cond always, and the
-		// block-exit tag when a cross-lambda exit is lowered. Both pads funnel into one
-		// copy of the cleanups through block $rethrow, whose i32 result says which tag
-		// to rethrow on -- the payload (an eqref) is what crosses, so no exnref needs
-		// stashing; rethrowing the payload on its own tag is what every catcher observes
-		// anyway.
-		boolean twoTags = catching && ctx.blockExitTag;
-		int rethrowDepth = -1;
-		int blockExitDepth = -1;
-		int payloadSlot = -1;
-		int landingDepth = -1;
-		if (catching) {
-			if (twoTags) {
-				ctx.writer.write(Instruction.BLOCK);
-				ctx.writer.write(Type.I32);
-				ctx.wasmCtrlDepth++;
-				rethrowDepth = ctx.wasmCtrlDepth;
-				ctx.writer.write(Instruction.BLOCK);
-				ctx.writer.writeRefType(true, Type.EQ.code());
-				ctx.wasmCtrlDepth++;
-				blockExitDepth = ctx.wasmCtrlDepth;
-			}
-			payloadSlot = ctx.allocTemp();
-			// block $u (result (ref null eq)) -- the $lisp-cond landing pad.
+		@Nullable NotedLanding noted = null;
+		if (catching && ctx.ucFrame != null) {
+			noted = openNotedLanding(ctx);
+		}
+		else if (catching) {
+			// block $u (result (ref null eq) (ref null exn)) -- the landing pad; then
+			// try_table (result (ref null eq)) (catch_ref $lisp-cond $u) [(catch_ref
+			// $block-exit $u)]. Catch labels are resolved without the try_table's own
+			// label, so label 0 is block $u.
 			ctx.writer.write(Instruction.BLOCK);
-			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.writer.writeSignedLeb128(ctx.caughtTypeIndex);
 			ctx.wasmCtrlDepth++;
-			landingDepth = ctx.wasmCtrlDepth;
-			// try_table (result (ref null eq)) (catch $lisp-cond $u) [(catch $block-exit
-			// $bx)]. Catch labels are resolved without the try_table's own label, so
-			// label 0 is block $u here and $bx (one level out) is label 1.
 			ctx.writer.write(Instruction.TRY_TABLE);
 			ctx.writer.writeRefType(true, Type.EQ.code());
-			ctx.writer.writeUnsignedLeb128(twoTags ? 2 : 1);
-			ctx.writer.write(Instruction.CATCH);
+			ctx.writer.writeUnsignedLeb128(ctx.blockExitTag ? 2 : 1);
+			ctx.writer.write(Instruction.CATCH_REF);
 			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
-			ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - landingDepth);
-			if (twoTags) {
-				ctx.writer.write(Instruction.CATCH);
+			ctx.writer.writeUnsignedLeb128(0);
+			if (ctx.blockExitTag) {
+				ctx.writer.write(Instruction.CATCH_REF);
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_BLOCK_EXIT);
-				ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - blockExitDepth);
+				ctx.writer.writeUnsignedLeb128(0);
 			}
 			ctx.wasmCtrlDepth++;
 		}
@@ -190,66 +168,21 @@ final class WasmUnwindProtectCompiler {
 			ctx.wasmCtrlDepth--;
 			ctx.writer.write(Instruction.END); // try_table
 		}
-		// Normal exit: stash the value, run the cleanups, skip the landing pads.
-		if (resultSlot >= 0) {
-			ctx.writer.write(Instruction.SET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(resultSlot);
-		}
+		// Normal exit: the cleanups over the value, then past the landing pad.
 		compileCleanups(cleanups, ctx);
-		if (resultSlot >= 0) {
-			ctx.writer.write(Instruction.GET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(resultSlot);
-		}
 		ctx.writer.write(Instruction.BR);
 		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
-		if (catching) {
+		if (noted != null) {
+			closeNotedLanding(noted, cleanups, ctx);
+		}
+		else if (catching) {
 			ctx.wasmCtrlDepth--;
-			ctx.writer.write(Instruction.END); // block $u -- the payload is on the stack
-			// $lisp-cond landing: stash the payload, then the cleanups and the rethrow.
-			// A throw from a cleanup propagates outward instead (it cannot re-enter this
-			// scope's try_table, which is already exited).
-			ctx.writer.write(Instruction.SET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(payloadSlot);
-			WasmUncaughtLocations.notePad(ctx, payloadSlot);
-			if (twoTags) {
-				ctx.writer.write(Instruction.I32_CONST);
-				ctx.writer.writeSignedLeb128(0);
-				ctx.writer.write(Instruction.BR);
-				ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - rethrowDepth);
-				ctx.wasmCtrlDepth--;
-				ctx.writer.write(Instruction.END); // block $bx -- the payload is on the
-													// stack
-				ctx.writer.write(Instruction.SET_LOCAL);
-				ctx.writer.writeUnsignedLeb128(payloadSlot);
-				WasmUncaughtLocations.resyncPad(ctx);
-				ctx.writer.write(Instruction.I32_CONST);
-				ctx.writer.writeSignedLeb128(1);
-				ctx.wasmCtrlDepth--;
-				ctx.writer.write(Instruction.END); // block $rethrow -- the tag kind is on
-													// the stack
-				compileCleanups(cleanups, ctx);
-				ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
-				ctx.wasmCtrlDepth++;
-				ctx.writer.write(Instruction.GET_LOCAL);
-				ctx.writer.writeUnsignedLeb128(payloadSlot);
-				ctx.writer.write(Instruction.THROW);
-				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_BLOCK_EXIT);
-				ctx.writer.write(Instruction.ELSE);
-				ctx.writer.write(Instruction.GET_LOCAL);
-				ctx.writer.writeUnsignedLeb128(payloadSlot);
-				ctx.writer.write(Instruction.THROW);
-				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
-				ctx.wasmCtrlDepth--;
-				ctx.writer.write(Instruction.END); // if
-				ctx.writer.write(Instruction.UNREACHABLE);
-			}
-			else {
-				compileCleanups(cleanups, ctx);
-				ctx.writer.write(Instruction.GET_LOCAL);
-				ctx.writer.writeUnsignedLeb128(payloadSlot);
-				ctx.writer.write(Instruction.THROW);
-				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
-			}
+			ctx.writer.write(Instruction.END); // block $u
+			// The payload and the exception are on the stack, and stay under the
+			// cleanups. A throw from a cleanup propagates outward instead (it cannot
+			// re-enter this scope's try_table, which is already exited).
+			compileCleanups(cleanups, ctx);
+			ctx.writer.write(Instruction.THROW_REF);
 		}
 		if (named) {
 			ctx.wasmCtrlDepth--;
@@ -269,6 +202,106 @@ final class WasmUnwindProtectCompiler {
 		}
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // block $done
+	}
+
+	/**
+	 * What {@link #openNotedLanding} opened: the depth markers of the blocks around its
+	 * landing pad ({@code -1} in a program without the block-exit tag), and the local
+	 * that takes the payload.
+	 */
+	private record NotedLanding(int rethrowDepth, int blockExitDepth, int payloadSlot) {
+	}
+
+	/**
+	 * Opens the {@code try_table} of a region in a {@code --report-locations} frame. Its
+	 * pad notes the payload of a condition before the cleanups move the position locals
+	 * ({@link WasmUncaughtLocations#notePad}), so it takes the payload in a local: one
+	 * landing block per tag the program can throw, both going on in {@code block $rethrow
+	 * (result i32)}, whose value names the tag the payload is thrown on again.
+	 */
+	private static NotedLanding openNotedLanding(WasmLispCompiler.Ctx ctx) {
+		boolean twoTags = ctx.blockExitTag;
+		int rethrowDepth = -1;
+		int blockExitDepth = -1;
+		if (twoTags) {
+			ctx.writer.write(Instruction.BLOCK);
+			ctx.writer.write(Type.I32);
+			ctx.wasmCtrlDepth++;
+			rethrowDepth = ctx.wasmCtrlDepth;
+			ctx.writer.write(Instruction.BLOCK);
+			ctx.writer.writeRefType(true, Type.EQ.code());
+			ctx.wasmCtrlDepth++;
+			blockExitDepth = ctx.wasmCtrlDepth;
+		}
+		int payloadSlot = ctx.allocTemp();
+		// block $u (result (ref null eq)) -- the $lisp-cond landing pad.
+		ctx.writer.write(Instruction.BLOCK);
+		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.wasmCtrlDepth++;
+		// try_table (result (ref null eq)) (catch $lisp-cond $u) [(catch $block-exit
+		// $bx)]: label 0 is block $u here and $bx (one level out) is label 1.
+		ctx.writer.write(Instruction.TRY_TABLE);
+		ctx.writer.writeRefType(true, Type.EQ.code());
+		ctx.writer.writeUnsignedLeb128(twoTags ? 2 : 1);
+		ctx.writer.write(Instruction.CATCH);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
+		ctx.writer.writeUnsignedLeb128(0);
+		if (twoTags) {
+			ctx.writer.write(Instruction.CATCH);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_BLOCK_EXIT);
+			ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - blockExitDepth);
+		}
+		ctx.wasmCtrlDepth++;
+		return new NotedLanding(rethrowDepth, blockExitDepth, payloadSlot);
+	}
+
+	/**
+	 * The landing of {@link #openNotedLanding}'s region, behind its normal exit: the
+	 * payload in its local and noted, one copy of the cleanups, and the payload thrown
+	 * again on its tag. Never falls through.
+	 */
+	private static void closeNotedLanding(NotedLanding landing, List<LispVal> cleanups, WasmLispCompiler.Ctx ctx) {
+		int payloadSlot = landing.payloadSlot();
+		ctx.wasmCtrlDepth--;
+		ctx.writer.write(Instruction.END); // block $u -- the payload is on the stack
+		ctx.writer.write(Instruction.SET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(payloadSlot);
+		WasmUncaughtLocations.notePad(ctx, payloadSlot);
+		if (landing.rethrowDepth() < 0) {
+			compileCleanups(cleanups, ctx);
+			rethrow(payloadSlot, WasmLispCompiler.TAG_LISP_COND, ctx);
+			return;
+		}
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(0);
+		ctx.writer.write(Instruction.BR);
+		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - landing.rethrowDepth());
+		ctx.wasmCtrlDepth--;
+		ctx.writer.write(Instruction.END); // block $bx -- the payload is on the stack
+		ctx.writer.write(Instruction.SET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(payloadSlot);
+		WasmUncaughtLocations.resyncPad(ctx);
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(1);
+		ctx.wasmCtrlDepth--;
+		ctx.writer.write(Instruction.END); // block $rethrow -- the tag kind is on the
+											// stack
+		compileCleanups(cleanups, ctx);
+		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		ctx.wasmCtrlDepth++;
+		rethrow(payloadSlot, WasmLispCompiler.TAG_BLOCK_EXIT, ctx);
+		ctx.writer.write(Instruction.ELSE);
+		rethrow(payloadSlot, WasmLispCompiler.TAG_LISP_COND, ctx);
+		ctx.wasmCtrlDepth--;
+		ctx.writer.write(Instruction.END); // if
+		ctx.writer.write(Instruction.UNREACHABLE);
+	}
+
+	private static void rethrow(int payloadSlot, int tag, WasmLispCompiler.Ctx ctx) {
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(payloadSlot);
+		ctx.writer.write(Instruction.THROW);
+		ctx.writer.writeUnsignedLeb128(tag);
 	}
 
 	/**
@@ -379,26 +412,6 @@ final class WasmUnwindProtectCompiler {
 			ctx.writer.write(Instruction.SET_GLOBAL);
 			ctx.writer.writeUnsignedLeb128(spillGlobal);
 		}
-	}
-
-	/**
-	 * Whether every cleanup is a special {@code let}'s {@code %dyn-restore} -- the one
-	 * cleanup kind emitted stack-neutrally, so the region's value can stay on the operand
-	 * stack while they run.
-	 * @param cleanups the cleanup forms
-	 * @return whether all are binding restores
-	 */
-	private static boolean dynRestoresOnly(List<LispVal> cleanups) {
-		if (cleanups.isEmpty()) {
-			return false;
-		}
-		for (LispVal form : cleanups) {
-			if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)
-					|| !LispNames.DYN_RESTORE_INTERNAL.equals(head.name())) {
-				return false;
-			}
-		}
-		return true;
 	}
 
 	/**

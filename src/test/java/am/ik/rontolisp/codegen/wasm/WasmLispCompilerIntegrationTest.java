@@ -5913,7 +5913,8 @@ class WasmLispCompilerIntegrationTest {
 		// pregrow size, so the collection during lp-churn is certain. lp-nop stores what
 		// it is given: the wasm passes drop a call of a pure function whose value goes
 		// unread, and without those calls the shape is gone. The fourth probe assigns
-		// the variable INSIDE the body: the pad must see the assignment.
+		// the variable INSIDE the body: the pad must see the assignment. In the fifth
+		// the cleanup collects, with the condition it is to send on under it.
 		String source = """
 				(defvar *lp-saved* nil)
 				(defvar *lp-cleanup* nil)
@@ -5965,12 +5966,21 @@ class WasmLispCompilerIntegrationTest {
 				              (lp-churn))
 				          (setq *lp-cleanup* (if (eq s *lp-saved*) "fresh" "stale")))
 				      (error (e) *lp-cleanup*))))
+				(define-condition lp-condition (error) ((held :initarg :held)))
+				(defun lp-sent-on ()
+				  (let ((s (list 5 6)))
+				    (setq *lp-saved* s)
+				    (handler-case
+				        (unwind-protect (error 'lp-condition :held s)
+				          (dotimes (i 5000000) (cons i i)))
+				      (lp-condition (e) (if (eq (slot-value e 'held) *lp-saved*) "fresh" "stale")))))
 				(print (lp-handler-case))
 				(print (lp-unwind-protect))
 				(print (lp-catch))
 				(print (lp-assigned-inside))
+				(print (lp-sent-on))
 				""";
-		String expected = "\"fresh\"\n\"fresh\"\n\"fresh\"\n\"fresh\"";
+		String expected = "\"fresh\"\n\"fresh\"\n\"fresh\"\n\"fresh\"\n\"fresh\"";
 		assertThat(compileAndRunEh(source)).isEqualTo(expected);
 		assertThat(compileAndRunComponent(source)).isEqualTo(expected);
 	}

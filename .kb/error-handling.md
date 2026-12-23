@@ -31,8 +31,8 @@ a build that never knew about EH -- unless `--report-locations` asks for the unc
 
 ## Phase 1 -- unwind-protect
 `LispEvaluator.evalUnwindProtect`, `JvmUnwindProtectCompiler` (method exception table),
-`WasmUnwindProtectCompiler` (`try_table (catch $lisp-cond $u)`, landing = cleanups, then the payload
-thrown again on its tag).
+`WasmUnwindProtectCompiler` (`try_table (catch_ref $lisp-cond $u)`, landing = cleanups over the payload
+and its `exnref`, then `throw_ref`; [wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md), "The rethrow").
 A cleanup that signals replaces the pending unwind (CL: newer exit wins).
 
 - JVM handler frames are computed as the class is written ([stack-map-frames.md](stack-map-frames.md));
@@ -134,7 +134,10 @@ the condition under the throwable again first). `:no-error` runs OUTSIDE the han
 - **JVM** `JvmHandlerCaseCompiler` and **WASM** `WasmHandlerCaseCompiler` share the layout: the
   landing synthesizes the simple-error and compiles clause tests and bodies as ORDINARY Lisp over a
   `__hc_cond$<slot>` pseudo-local. Depth: `_hcDepthTl` (JVM), a depth global (wasm); a `return`
-  inside decrements it through the internal `%hc-depth-dec` cleanup.
+  inside decrements it through the internal `%hc-depth-dec` cleanup. On wasm the condition of a
+  payload, synthesized or not, is one function's answer (`%payload-condition`,
+  `WasmHandlerCaseCompiler.payloadConditionRuntime`): inline it was 22 B at each of the Boot
+  Worker's 1,354 pads.
 - **The JVM operand-stack spill (why handler-case works in an ARGUMENT position).** The handler
   MERGES back into the normal path and the JVM discards the operand stack on handler entry, so
   `Ctx.spillOperandStack()` saves live operands into locals before the region and `Spill.restore`

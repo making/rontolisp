@@ -22,7 +22,7 @@ four backends); a region across a suspension,
 
 - The first two check the engine as much as the compiler: their modules (default,
   `--optimize=size`, component) print `"stale" "stale"` and trap `cast failure` on 49.0.0 and
-  49.0.1, and print four `"fresh"` on 50.0.0 and 51.0.0 (2026-12-23).
+  49.0.1, and print five `"fresh"` on 50.0.0 and 51.0.0 (2026-12-23).
 - **Trap: a pass can blind them.** The defect needs a call ahead of the loop, a two-way merge in
   the loop, and a call behind the merge. The passes drop a call of a function that only returns
   its argument when nothing reads the value; with such an `lp-nop` both had come to pass on
@@ -137,6 +137,35 @@ user CPU instead of 1,272.3 and 1,236.5 (two pairs, each side by side, load 65 t
 
 ## The rethrow
 
-`unwind-protect` catches `$lisp-cond`, plus `$block-exit` in a program that lowers a cross-lambda
-exit, and rethrows the eqref payload on its tag. `catch_all_ref` / `throw_ref` was not taken: an
-exnref fits no eqref local or cell, and the module throws no other tag.
+`unwind-protect` and a special `let`'s restores catch `$lisp-cond`, plus `$block-exit` in a program
+that lowers a cross-lambda exit, by a `catch_ref` on one label. The payload and the `exnref` stay on
+the operand stack under the cleanups, as the region's value does on the normal exit, and `throw_ref`
+sends the exception on: one landing whatever the tags, no local. A collection in a cleanup moves
+what the stack holds with everything else (the fifth `"fresh"` of the two pins).
+
+- Not `catch_all_ref`, 4 B a region less: a JavaScript host makes `proc_exit` of an exception, and
+  the cleanups of a program that exits do not run.
+- Under `--report-locations` the pad notes a condition before its cleanups move the position locals
+  ([error-handling.md](error-handling.md), "Location lines on wasm-GC"): there the payload goes
+  through a local, each tag has its landing, and the payload is thrown again on its tag.
+- `handler-case`, `%hb-guard` and `catch` read the payload, so theirs is in a local, and one they do
+  not take is thrown again on its tag. A `catch` of the other tag whose landing does nothing but
+  that goes with the last pass (`WasmUntargetedBlocks`): the `$block-exit` clause of each
+  `handler-case` in a program that never counts its handlers.
+
+Measured 2026-12-23 on `spring-boot-webmvc`'s Worker, over the table's right column (raw / gzip -9):
+a payload's condition asked of one function (`%payload-condition`) instead of read and synthesized
+in each of 1,354 pads, -19,130 B; one landing and the `exnref` on the stack, -14,840; the
+`$block-exit` clauses, -10,878; the region's value on the stack, -2,798. Together:
+
+| Worker | before | after |
+| --- | ---: | ---: |
+| hello-servlet's | 199,253 / 87,773 | 198,711 / 87,874 |
+| hello-mvcfn-spring's | 740,321 / 413,264 | 735,573 / 413,559 |
+| mvcfn-spring's | 1,546,013 / 778,305 | 1,527,566 / 775,365 |
+| rest-controller's | 1,749,963 / 883,360 | 1,728,162 / 879,864 |
+| spring-boot-webmvc's | 3,863,948 / 2,006,276 | 3,816,302 / 1,999,275 |
+| spring-boot-rest-client's | 3,953,267 / 2,043,291 | 3,904,593 / 2,035,711 |
+
+Of the 92 programs 69 shrink and none grows raw (40,898,680 / 14,830,313 -> 40,644,317 / 14,793,044
+in all; eleven gain gzipped, at most 512 B).

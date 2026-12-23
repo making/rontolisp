@@ -920,8 +920,22 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @return the index of the first export wrapper type
 	 */
 	private int fixedTypeCount() {
+		return caughtTypeIndex() + (this.catches ? 1 : 0);
+	}
+
+	/**
+	 * The index of {@code () -> ((ref null eq), (ref null exn))}, the block type of a
+	 * protected region's landing pad ({@link WasmUnwindProtectCompiler}): the payload and
+	 * the exception a {@code catch_ref} of either tag hands its label. Right after the
+	 * host-reference box, so adding it moves no existing type index. Only meaningful in
+	 * EH mode ({@link #catches}).
+	 */
+	private int caughtTypeIndex() {
 		return hostRefTypeIndex() + (this.usesHostRefs ? 1 : 0);
 	}
+
+	/** Whether this compilation is in EH mode, so the module declares the type above. */
+	private boolean catches;
 
 	/**
 	 * The index of the host-reference box, {@code (struct (field externref))}: right
@@ -4540,6 +4554,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// for a module that has none: its signals carry no message.
 			throw new UncaughtReportUnforeseen();
 		}
+		this.catches = ehMode;
 		// Whether the entry function gets the uncaught-condition landing pad. It writes
 		// fd 2 through a %warn call the compiler SYNTHESIZES in pass 2, so it is a
 		// producer of the reserved *error-output* handle that no scan of the user's text
@@ -5191,6 +5206,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		// resolves through GLOBAL_FENV, and a registry row would answer the forwarder
 		// before the setf ran.
 		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
+		// What every landing pad reads its condition with. A pad has the instance
+		// representation on, and a module without a pad drops the function again.
+		if (ehMode && this.usesInstances && !this.handlersReadNoClass) {
+			inject(WasmHandlerCaseCompiler.payloadConditionRuntime(this.unreadReports), defuns, injectedRuntimeDefuns,
+					injectedForms, specialVars);
+			callOnlyRuntimes.add(defuns.getLast().name);
+		}
 		boolean usesSet = programSets || LispMacroExpander.programUsesSet(injectedForms);
 		// A computed symbol-value reads through the shared accessor injected with the
 		// global set below (LispMacroExpander.dynamicFirstSymbolValue).
@@ -5966,6 +5988,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.p1StreamTypeIndex(this.usesP1Streams ? p1StreamTypeBase() : -1)
 			.p1StreamFuncBase(this.usesP1Streams ? p1StreamFuncBase() : -1)
 			.instanceTypeIndex(this.usesInstances ? instanceTypeBase() : -1)
+			.caughtTypeIndex(this.catches ? caughtTypeIndex() : -1)
 			.usesSynonymStreams(programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM))
 			.asksStreamDirection(programUsesSymbol(program, LispNames.INPUT_STREAM_P)
 					|| programUsesSymbol(program, LispNames.OUTPUT_STREAM_P))
@@ -8914,6 +8937,17 @@ public final class WasmLispCompiler implements LispCompiler {
 				if (this.usesHostRefs) {
 					types.addRecGroup(rec -> rec
 						.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.EXTERNREF))));
+				}
+				// A protected region's landing pad at caughtTypeIndex(): () -> ((ref null
+				// eq), (ref null exn)).
+				if (this.catches) {
+					types.add(w -> {
+						w.write(Type.FUNC);
+						w.write(0);
+						w.write(2);
+						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EXNREF.code());
+					});
 				}
 				// Export wrapper signatures (host-callable), appended after the last
 				// fixed type (TYPE_F32ARR, or the --simd block's TYPE_V_SET). One per
@@ -15109,6 +15143,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		int instanceTypeIndex = -1;
 
 		/**
+		 * The block type of a protected region's landing pad,
+		 * {@code () -> ((ref null eq),
+		 * (ref null exn))}; -1 outside EH mode, where nothing catches.
+		 */
+		int caughtTypeIndex = -1;
+
+		/**
 		 * Instance tag to the absolute linear address of its baked layout record (see
 		 * {@code WasmInstanceLayouts}); empty when the program uses no instance.
 		 */
@@ -15492,6 +15533,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.p1StreamTypeIndex = builder.p1StreamTypeIndex;
 			this.p1StreamFuncBase = builder.p1StreamFuncBase;
 			this.instanceTypeIndex = builder.instanceTypeIndex;
+			this.caughtTypeIndex = builder.caughtTypeIndex;
 			this.layoutAddresses = builder.layoutAddresses;
 			this.layoutFormat = builder.layoutFormat;
 			this.asyncFuncBase = builder.asyncFuncBase;
@@ -15758,6 +15800,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private int instanceTypeIndex = -1;
 
+			private int caughtTypeIndex = -1;
+
 			private Map<String, Integer> layoutAddresses = Map.of();
 
 			private WasmInstanceLayouts.Format layoutFormat = WasmInstanceLayouts.Format.WIDE;
@@ -15901,6 +15945,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.p1StreamTypeIndex = proto.p1StreamTypeIndex;
 				this.p1StreamFuncBase = proto.p1StreamFuncBase;
 				this.instanceTypeIndex = proto.instanceTypeIndex;
+				this.caughtTypeIndex = proto.caughtTypeIndex;
 				this.layoutAddresses = proto.layoutAddresses;
 				this.layoutFormat = proto.layoutFormat;
 				this.asyncFuncBase = proto.asyncFuncBase;
@@ -16439,6 +16484,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder wasiStreamTypeIndex(int wasiStreamTypeIndex) {
 				this.wasiStreamTypeIndex = wasiStreamTypeIndex;
+				return this;
+			}
+
+			Builder caughtTypeIndex(int caughtTypeIndex) {
+				this.caughtTypeIndex = caughtTypeIndex;
 				return this;
 			}
 
