@@ -204,6 +204,12 @@ requires it.
   `simple-condition`), and `error`/`warn`/`cerror` with a quoted type, a literal `(make-condition
   ...)` datum, or -- for `error` -- a runtime datum carrying initargs. **That case split must stay in
   step with `expandSignalDesignator`**; the same analysis written twice.
+- **Quoted data names nothing that runs.** Both walks -- the instance one (`mayCreateInstance`)
+  and the condition one (`mayCreateCondition`) -- answer false for the datum of `quote` /
+  `%unspelled-quote`; only a folded instance literal inside the datum (`#P"..."`, `#S(...)`) still
+  counts for the instance walk. Reading a quoted list's head as a call made gray.lisp's
+  `(%check-sequence sequence 'write-sequence)` -- and `(print 'write-sequence)` by itself -- route
+  condition reports. Pin: `LispMacroExpanderTest#quotedOperatorNamesAreDataNotCallsForTheGate`.
 - Do NOT gate on `closRegistry.classes().isEmpty()` / `layouts().isEmpty()`: the registry seeds 21
   built-in condition classes, so it is never empty. The scan also answers true for
   `read`/`read-from-string`/`load` heads (the emitted runtime reader can construct a PATHNAME

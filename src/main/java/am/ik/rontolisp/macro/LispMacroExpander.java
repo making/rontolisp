@@ -27610,6 +27610,12 @@ public final class LispMacroExpander {
 	private static boolean mayCreateInstance(LispVal form, boolean handlersReadNoClass) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol head) {
+				if (LispNames.isQuote(head.memberName())) {
+					// The quoted datum is data, not code: its conses name nothing that
+					// runs. A folded instance literal inside it (#P"..." or #S(...)) is a
+					// value the program holds, so that alone still counts.
+					return cons.cdr() instanceof LispCons datum && holdsInstanceLiteral(datum.car());
+				}
 				boolean catching = handlersReadNoClass
 						&& (LispNames.HANDLER_CASE.equals(head.name()) || LispNames.IGNORE_ERRORS.equals(head.name()));
 				if (!catching && constructsInstance(head.name(), cons)) {
@@ -27647,6 +27653,32 @@ public final class LispMacroExpander {
 				}
 			}
 			return false;
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a QUOTED datum holds a folded instance literal ({@code #P"..."} reads as
+	 * one, and a {@code #S(...)} folds into one) directly or inside a list or vector.
+	 * Nothing else in quoted data -- its symbols and list heads -- can construct
+	 * anything.
+	 */
+	private static boolean holdsInstanceLiteral(LispVal datum) {
+		while (datum instanceof LispCons cons) {
+			if (holdsInstanceLiteral(cons.car())) {
+				return true;
+			}
+			datum = cons.cdr();
+		}
+		if (datum instanceof LispInstance) {
+			return true;
+		}
+		if (datum instanceof LispArray array) {
+			for (LispVal element : array.data()) {
+				if (holdsInstanceLiteral(element)) {
+					return true;
+				}
+			}
 		}
 		return false;
 	}
@@ -28165,6 +28197,11 @@ public final class LispMacroExpander {
 			if (cons.car() instanceof LispSymbol head) {
 				PackageRegistry.QualifiedName qn = head.qualifiedName();
 				String member = qn == null ? head.name() : qn.member();
+				if (LispNames.isQuote(head.name()) || LispNames.isQuote(member)) {
+					// Quoted data is data, not code: none of its heads names a signal
+					// site.
+					return false;
+				}
 				if (constructsCondition(head.name(), member, cons, closRegistry, multipleValues, holdOnly)) {
 					return true;
 				}
