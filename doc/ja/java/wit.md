@@ -391,8 +391,8 @@ try (WitStream<List<DbValue>> rows = started.rows(); WitFuture<Void> done = star
 読み取り側の端を返します。プログラムがホストに渡す `stream<u8>` は `Consumer<OutputStream>` 型の
 引数です。ホストが読み取り側の端を受け取ると、バインディングは書き込み側の端の `OutputStream` を
 その consumer に渡します。プログラムはそれを持っておき、呼び出しの後で書けます。書き込みはホストが
-すべて読むまで待ち、`close()` で stream が終わります。ホストが端を捨てた後に書くと `IOException`
-を投げます。
+すべて読むまで待ち、`close()` で stream が終わります。書く前か、書き込みが待つ間にホストが端を
+捨てていると `IOException` を投げます。
 
 ```console
 // tcp-socket の send: func(data: stream<u8>) -> future<result<_, error-code>>

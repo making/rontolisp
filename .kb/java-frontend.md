@@ -3904,14 +3904,17 @@ and the annotations of members" above.
   class calling** (the unit's package and top-level class as constants), a caller-sensitive
   check with no stack, as a JDK answers (corpus). **Static initialization**: these functions are
   lowered with their effects dropped; the call sites carry them.
-- **Three questions a library asks are answered while the program is compiled**
+- **Four questions a library asks are answered while the program is compiled**
   (`JavaLowering.answered`, in a `partial` source only: a program's own file keeps its flow
   analysis), so what the answer does not take is not lowered: `System.getProperty` of a key no
   target has `== null`; `isAnnotationPresent(T.class)` of a variable of type `Class` where no
   class carries `T`, of any other variable (a member, a parameter, an annotated type, a
   package) where no file of a class the program has writes an annotation named as `T`'s
   simple name; a `ClassLoader`'s `getResource` / `getResourceAsStream` of a constant name no
-  place holds `== null`. **Trap (2026-12-10)**: the second was once asked of a class's
+  place holds `== null`; `x instanceof C` of a variable and a class of Java source of which the
+  program makes no instance, nor of one under it (`isLive`), a class made later lowering the
+  asking body again (2026-12-23: hello-mvcfn-spring's Worker 743,400 -> 742,758 B raw, 415,956 ->
+  415,323 `gzip -9`; the JDK's own library tests a list's kind so at no cost). **Trap (2026-12-10)**: the second was once asked of a class's
   annotations alone, so Spring's `Nullness` asking a parameter's annotated type for JSpecify's
   `TYPE_USE` `@Nullable` was answered `false`, and `@EnableWebMvc`'s `@Qualifier(..) @Nullable
   ApiVersionStrategy` parameter injected as required (no bean). Cost of the wider census (raw /
@@ -4176,7 +4179,7 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   came (20 s), and a busy end cannot be dropped, so the end could come only after `send`
   returned. Rejected with it a buffering `OutputStream`: every later wait of every binding
   would have to feed it, and a sync-lowered call feeds nothing. Kept: a write waits for the
-  host's read (one write of 1 MiB was taken whole), so `flush()` does nothing, `close()`
+  host's read, however many it takes (`.kb/wasi-component.md`), so `flush()` does nothing, `close()`
   ends the body. The scaffold writes an imported async func handed a stream started.
   Sizes: the test's HTTP client 300,526 -> 303,218 B (GET, waiting -> started; gzip
   91,204 -> 91,880), 307,528 B with the POST; Lisp under `:blocking t`, a POST 45,110 B
@@ -6079,16 +6082,23 @@ measured programs.
 
 ## The sorted collections (2026-11-20, k47)
 
-**Invariant: a `TreeMap` is a tree balanced as AVL trees are; what a program sees of it --
-the order, every answer and refusal of the map and of its views, what each spliterator
-reports -- is a JDK 25's, learned from probes; which pairs of keys its comparator is asked
-about is the tree's own.** Written from the API documentation and JDK 25's answers
-([java-frontend-provenance.md](java-frontend-provenance.md)).
+**Invariant: a `TreeMap` is the red-black tree its documentation names (Cormen, Leiserson and
+Rivest); what a program sees of it -- the order, every answer and refusal of the map and of its
+views, what each spliterator reports, which pairs of keys its comparator is asked about, in
+their order -- is a JDK 25's, learned from probes.** Written from the API documentation and
+JDK 25's answers ([java-frontend-provenance.md](java-frontend-provenance.md)).
 
 - **The tree** relinks the next node into a removed node's place, never taking its key, so an
   entry a program holds and an iterator's next node survive a removal. As a JDK's, a put into
   an empty map compares the key with itself (refusing `null` and a key with no order), and a
-  copy of a sorted map compares nothing (`Calls.java`).
+  copy of a sorted map compares nothing (`Calls.java`): it is the balanced tree of its size
+  whose nodes below the last full level are red.
+- **The comparator's calls** (`TreeSeq.java`, `TreeViews.java` of the k95 artefacts, seeded):
+  0 of 440 rounds over a map and a set differ from JDK 25's; of 2,351 lines over views 57, all of a
+  range's: a JDK's view counts its size once until the map changes, and its `keySet()` asks
+  for the size before and after a `remove` (left: `deviations.md`). A key is passed down with
+  its own static type, never read back from the node: `node.key` loses the type flow, and the
+  comparisons of a map of strings go through the dispatcher (+232 B).
 - **A view is the tree and its bounds** (`TreeMap.View`, one class for the four kinds; its
   refusals `Bounds.java`, its spliterators `SplitGrid.java`). A JDK keeps one `keySet`,
   `entrySet` and `descendingMap` of a map (`==`); here each call makes one, as `HashMap`'s do
@@ -6102,7 +6112,8 @@ about is the tree's own.** Written from the API documentation and JDK 25's answe
 - **Measured and not made**: a JDK's unmodifiable map entry refuses `setValue`, and an
   unmodifiable view's iterator `remove`, with no message, where these say `not supported` and
   `remove`: the JDK's words were 2,282 B of wasm in a program walking an unmodifiable map's
-  entries (a second entry class in the dispatchers), 301 B walking an unmodifiable set.
+  entries (a second entry class in the dispatchers), and are 106 to 113 B in every program walking
+  a `Set.of`, a `Map.of` or a wrapper of either (a slot of the iterator; 2026-12-23).
 - `AbstractSet.removeAll` walks the smaller of the two, as documented: a set under a
   case-insensitive order loses `A` to `removeAll(List.of("a"))`.
 - **Measured**: a program naming none is unchanged to the byte; 200,000 puts and gets, a walk
@@ -6196,8 +6207,7 @@ probes ([java-frontend-provenance.md](java-frontend-provenance.md)).
   spliterators as five arms were 1.3 KB of YAVI's schema example. `Objects.requireNonNull(o)`
   is `native`, `(or o (%java-npe))`, so no exception object is made where nothing is null.
 - **`List.of`'s list** (`ListN`): `get` is the array's read, the JDK's
-  `ArrayIndexOutOfBoundsException` for 0 and 3+ elements (577 -> 240 B of wasm); the words of
-  a list of one or two, 440 B more in every `List.of` program, are not made.
+  `ArrayIndexOutOfBoundsException` for 0 and 3+ elements (577 -> 240 B of wasm).
   `CopyOnWriteArrayList.reversed()` hands the list the index of the other end unchecked, as a
   JDK's (`get(-1)` of six: `Index 6 out of bounds for length 6`).
 - **A bridge's cast** (`JavaLowering.bridged`; `Integer.compareTo(Integer)` for
@@ -6228,13 +6238,33 @@ probes ([java-frontend-provenance.md](java-frontend-provenance.md)).
   time ([wasm-int-fusion.md](wasm-int-fusion.md), "Profiling trap"). What a level of
   the heap still costs: the boxed `int` slots and parameters unboxed at each read, and four
   calls a comparison (`order`, `Comparable%is`, the dispatcher, `%java-compare`).
-- **Measured and not made** (wasm bytes): `Set.of` and `Map.of` refusing a null asked for
-  (some 300 B in a program asking), `Map.of`'s keys and values as `AbstractMap`'s views (500
-  B), `Arrays.asList`'s iterator of its own for the JDK's words `remove` (0.9 to 1.4 KB).
-- **Left** (`deviations.md`, `.todo/k95`): `List.of`'s iterator's `remove()` before `next()`
-  is `IllegalStateException`; `Map.of`'s views refuse a change that changes nothing; the empty
-  `List.of()` is a new object; an `AbstractList` iterator past the end has no cause (a `catch`
-  there would be in every program walking such a list); a map's views are new at each call.
+- **A null asked of `Set.of`'s and `Map.of`'s** is refused as a JDK's refuse it, but by the
+  entries of a map of none or of two and more (`OneEntry.java`): +88 B (default), +20 (`size`) in a
+  program of a `Set.of`, +333 and +36 in one walking a `Map.of`.
+- **An iterator of a list nothing changes** refuses `remove()` and `set` before `next()` too, and
+  `Arrays.asList`'s says `remove` (`AbstractList.fixed`): what tells the list is an
+  `instanceof` of a class the program makes none of, answered while it is compiled ("Four
+  questions a library asks"), so a program without such lists pays nothing.
+- **`List.of()`, `Set.of()` and `Map.of()` are one object each**, a static field of a class of
+  its own (`ImmutableCollections.NoList` ..), initialized only where a program reads it: +118 B
+  (`List.of()`), -19,691 (`Map.of()`, which built a `HashMap` of varargs). As fields of
+  `ImmutableCollections` itself they were in every program calling any static of it (+4,693 B of
+  a `Map.of` program). `List.of` of an empty array and `copyOf` of an empty collection are
+  still new ones.
+- **A sort of fewer than 32 elements makes a JDK's comparisons**: the published list sort (Peters'
+  `listsort.txt`) sorts so few by a binary insertion after the run it finds, +1,384 B
+  (default), +260 (`size`) in a program sorting objects over the plain insertion of eight. From 32
+  on the merge is our own and the pairs differ. The whole published sort -- runs, their
+  minimum by halving below 32, galloping from 7, the invariant of the top four runs, the
+  refusal of a comparator contradicting itself -- asks exactly a JDK 25's pairs
+  (`SortSeq*.java`: 0 of 9,000 seeded rounds differ) and weighs +12.3 to 15.3 KB (default), +4.9 to
+  6.8 (`size`) in every program that sorts: not made for all (`.todo/k95`).
+- **Measured and not made** (wasm bytes): the array's words of `List.of` of one or two as a
+  JDK's (+632 default, +264 `size` in every `List.of(..).get` program), `Map.of`'s keys and
+  values as `AbstractMap`'s views (500 B), the cause of an `AbstractList` iterator past its end
+  (a `catch`: +7.1 KB default, +3.5 `size` in a program walking such a list).
+- **Left** (`deviations.md`, `.todo/k95`): `Map.of`'s views refuse a change that changes
+  nothing; a map's views are new at each call.
 - Pins: `a-deque-an-optional-the-utilities-and-the-older-classes` (`immutables()`,
   `priorities()`), `JavaLoweringTest#typeParametersLambdasAndBoxes` (the bridged arms).
 
@@ -6317,10 +6347,6 @@ a low one is the one character the two spell, on every backend, as a JVM string 
 - **`copyOf`** keeps a list of `List.of`, `List.copyOf` or `Collectors.toUnmodifiableList` and
   copies a part of one, a list holding nulls (`Stream.toList()`) and a view (a `Map.of` map's
   keys), as a JDK (`CopyOf2.java`).
-- **Measured and not made: the empty `List.of()`, `Set.of()` and `Map.of()` as one object each**
-  (a JDK's are): every `List.of` program +150 to +500 B, `SzAsList` +812 -- a global's value set
-  holds its default ahead of the initialization, so the fold keeps a cast in every `toArray` a
-  `List.of` list reaches.
 - **The halves of a pair** are joined where each backend makes a string (`Seams.java`), on wasm
   only in a module holding this front end's run time
   ([characters-code-points.md](characters-code-points.md), "The two halves of a surrogate pair

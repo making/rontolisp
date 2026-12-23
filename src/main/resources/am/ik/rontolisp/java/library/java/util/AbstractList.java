@@ -152,6 +152,11 @@ public abstract class AbstractList<E> extends AbstractCollection<E> implements L
         return hash;
     }
 
+    // a list that refuses a change itself, an iterator's that gave no element too
+    static boolean fixed(AbstractList<?> list) {
+        return list instanceof ImmutableCollections.ListN || list instanceof ImmutableCollections.ListView;
+    }
+
     static final class IndexIterator<E> implements Iterator<E> {
 
         private final AbstractList<E> list;
@@ -183,7 +188,10 @@ public abstract class AbstractList<E> extends AbstractCollection<E> implements L
         }
 
         public void remove() {
-            if (last < 0) {
+            if (list instanceof Arrays.ArrayList) {
+                throw new UnsupportedOperationException("remove");
+            }
+            if (last < 0 && !fixed(list)) {
                 throw new IllegalStateException();
             }
             if (list.modCount != expected) {
@@ -255,7 +263,7 @@ public abstract class AbstractList<E> extends AbstractCollection<E> implements L
         }
 
         public void remove() {
-            if (last < 0) {
+            if (last < 0 && !fixed(list)) {
                 throw new IllegalStateException();
             }
             unchanged();
@@ -266,7 +274,7 @@ public abstract class AbstractList<E> extends AbstractCollection<E> implements L
         }
 
         public void set(E e) {
-            if (last < 0) {
+            if (last < 0 && !fixed(list)) {
                 throw new IllegalStateException();
             }
             unchanged();

@@ -404,7 +404,8 @@ gives the readable end back. A `stream<u8>` the program hands the host is a para
 type `Consumer<OutputStream>`: once the host holds the readable end, the binding hands the
 consumer an `OutputStream` over the writable end, which the program may keep and write
 after the call; a write waits until the host has read it all, and `close()` ends the
-stream. A write after the host has dropped its end throws `IOException`.
+stream. A write throws `IOException` when the host has dropped its end, before the write
+or while it waits.
 
 ```console
 // tcp-socket's send: func(data: stream<u8>) -> future<result<_, error-code>>

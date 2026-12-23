@@ -88,27 +88,29 @@ public interface Map<K, V> {
         return held;
     }
 
+    private boolean holds(Object key, Object value) {
+        V held = get(key);
+        return Objects.equals(held, value) && (held != null || containsKey(key));
+    }
+
     default boolean remove(Object key, Object value) {
-        if (containsKey(key) && Objects.equals(get(key), value)) {
-            remove(key);
-            return true;
+        if (!holds(key, value)) {
+            return false;
         }
-        return false;
+        remove(key);
+        return true;
     }
 
     default boolean replace(K key, V oldValue, V newValue) {
-        if (containsKey(key) && Objects.equals(get(key), oldValue)) {
-            put(key, newValue);
-            return true;
+        if (!holds(key, oldValue)) {
+            return false;
         }
-        return false;
+        put(key, newValue);
+        return true;
     }
 
     default V replace(K key, V value) {
-        if (containsKey(key)) {
-            return put(key, value);
-        }
-        return null;
+        return get(key) != null || containsKey(key) ? put(key, value) : null;
     }
 
     default V computeIfAbsent(K key, Function<? super K, ? extends V> function) {
@@ -197,7 +199,7 @@ public interface Map<K, V> {
     }
 
     static <K, V> Map<K, V> of() {
-        return ImmutableCollections.map();
+        return (Map<K, V>) ImmutableCollections.NoMap.IT;
     }
 
     static <K, V> Map<K, V> of(K k1, V v1) {
