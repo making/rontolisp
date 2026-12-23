@@ -237,6 +237,11 @@ the war and the reactor keep the chunks and send the response whole.**
   faster than its client reads, holding neither the instance nor memory; nil on the JDK legs,
   whose write blocks a thread of its own, and where chunks are kept, which `await` passes on.
   +5 raw / +26 gzip of a component.
+- **A delayed response's state is conses, `((live . sink) (response . chunks) . answer)`, not a
+  vector** (`%http-delayed-begin`): an `aref` of a value of no known type is some 100 bytes inline
+  at the default level, a `car` 20, and a `reverse` of the kept chunks was 450 (the loop that
+  counts them turns them). `examples/net/http-handler.lisp` as a component 133,135 / 42,291 ->
+  128,512 / 41,436 raw / gzip -9 (2026-12-23).
 - **A reactor and a native executable carry no sink** (`#-(or rontolisp-reactor
   rontolisp-native)` in the writer, the responder, the shut and the end). A Worker streaming through the writer 91,426 / 39,172 -> 91,194 /
   39,081, one of Java's `HttpExchange` 166,693 / 73,912 -> 166,424 / 73,858.
