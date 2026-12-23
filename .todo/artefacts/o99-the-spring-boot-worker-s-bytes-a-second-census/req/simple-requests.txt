@@ -1,0 +1,3 @@
+GET /
+GET /hello?name=Spring
+GET /nope
