@@ -1364,16 +1364,15 @@ raw (16 unchanged), gzip -347 to +263 B. The boxed-constant pass leaves 181 `ref
 sites on `Application` of the 697 before it (167 of 618 on hello-mvcfn-spring).
 
 ### A copy the forward propagation takes (every level)
-`am.ik.wasm.WasmLocalCopies.eliminate`, in `shakeCore` right after the boxed constants, at
-every level, and behind the last single-call-site move: a `local.get A; local.set B` adjacent at any
-block depth, nothing writing A
-anywhere in the function, nothing else writing B (a `tee` is a write), and the copy dominates
-every read of B over the function's flow graph (Cooper-Harvey-Kennedy immediate dominators;
-an `if` to its arms, a branch to its label's target -- a loop's opener, else after its end --,
-terminators nowhere, a `try_table` body's calls and throws to its catch labels resolved
+`am.ik.wasm.WasmLocalCopies.eliminate`, in `shakeCore` right after the boxed constants, at every
+level, and behind the last single-call-site move: a `local.get A; local.set B` adjacent at any block
+depth, nothing writing A anywhere in the function, nothing else writing B (a `tee` is a write), and
+the copy dominates every read of B over the function's flow graph (Cooper-Harvey-Kennedy immediate
+dominators; an `if` to its arms, a branch to its label's target -- a loop's opener, else after its
+end --, terminators nowhere, a `try_table` body's calls and throws to its catch labels resolved
 without the try_table's own label): each read of B takes A and the two instructions go. A read
-before the copy, in another arm, before a loop's copy or reached by an exception thrown before
-it, a second write or a write of A leaves it.
+before the copy, in another arm, before a loop's copy or reached by an exception thrown before it, a
+second write or a write of A leaves it.
 
 Measured 2026-12-18 (before fc6df91bd, raw / gzip -9): rest-controller Worker 2,930,516 /
 1,055,543 -> 2,927,042 / 1,052,799 (-3,474 / -2,744), hello-mvcfn-spring Worker 2,419,231 /
@@ -1389,16 +1388,16 @@ hello-mvcfn-spring 2,450,182 / 887,565 -> 2,448,269 / 887,626. Pin: `WasmLocalCo
 ### The indices by use
 `am.ik.wasm.WasmIndexOrder.reorder`, the last step of `shakeCore` (at the size levels also behind
 `WasmDataPack`, for the passes that weigh an index, and behind each that adds functions): an index
-is a LEB128 wherever it is named -- one byte below 128, two below 16,384 -- so the defined
-functions and globals the code names most take the short ones; imports keep theirs, a global
-follows any its initializer reads. A recursion group nothing names, or only such groups, goes: the
-passes behind the shake take the last use of a block type (`WasmTreeShakerTest#shakesEhModeModules`
-shakes a finished module again; 697 B over 100 modules, 2026-12-24). **The ones that take indices of one length keep the order
-they had**: sorted whole by use, spring-di's default module was the same 4,615,432 B but gzip
-1,632,468 (+50 KB: bodies moved away from the ones they resemble); by length, 1,578,292 (-4 KB).
-`WasmSections.scanFinishedBody` reads the `array.new_data`, `memory.init` and `data.drop` the
-literal table and the packed memory leave, their data indices kept; the shake still refuses
-them. `-Drontolisp.wasm.debug-func-sizes` composes the order with the shake's renumbering.
+is a LEB128 wherever it is named -- one byte below 128, two below 16,384 -- so the defined functions
+and globals the code names most take the short ones; imports keep theirs, a global follows any its
+initializer reads. A recursion group nothing names, or only such groups, goes: the passes behind the
+shake take the last use of a block type (`WasmTreeShakerTest#shakesEhModeModules` shakes a finished
+module again; 697 B over 100 modules, 2026-12-24). **The ones that take indices of one length keep
+the order they had**: sorted whole by use, spring-di's default module was the same 4,615,432 B but
+gzip 1,632,468 (+50 KB: bodies moved away from the ones they resemble); by length, 1,578,292 (-4
+KB). `WasmSections.scanFinishedBody` reads the `array.new_data`, `memory.init` and `data.drop` the
+literal table and the packed memory leave, their data indices kept; the shake still refuses them.
+`-Drontolisp.wasm.debug-func-sizes` composes the order with the shake's renumbering.
 
 **Types too**, a recursion group at a time (its members keep their order: a group's identity
 is positional), each group after every group it names; uses counted apart as unsigned (a
@@ -1739,10 +1738,10 @@ Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`.
 
 ### A null test as the branch (every level)
 `am.ik.wasm.WasmNullBranches.rewrite`, behind `WasmLocalCopies` and in front of the merge of the
-locals, which gives the local other values, both times (the second behind the last
-single-call-site move): `X; local.tee L; ref.is_null; if ...`, where the other
-arm only reads L again, is `X; br_on_non_null` over what a null does, or `br_on_null` out of a block
-that ends in what the reference does. L goes where nothing else reads it.
+locals, which gives the local other values, both times (the second behind the last single-call-site
+move): `X; local.tee L; ref.is_null; if ...`, where the other arm only reads L again, is `X;
+br_on_non_null` over what a null does, or `br_on_null` out of a block that ends in what the
+reference does. L goes where nothing else reads it.
 
 - **An arm that stores another reference into L and may branch out keeps the `tee`**: a read of L
   behind the label sees the null.
@@ -1764,11 +1763,10 @@ nothing sees which came first. `WasmLocalSink` moves the other kind, a P that do
 It runs in front of the single-call-site move, whose budgets a shorter body meets, and over what the
 move leaves: in every round of the ends (above), and at the default level behind `WasmLocalCopies`
 too, where a local has no other's reads yet (2,086 B of the ci-spec corpus, 239 of spring-di). At
-the size levels not there: the outliner finds more in
-the order the front end wrote: with the second time in front of it the ci-spec corpus at size is
-6,477 B larger than without the pass, behind it 4,712 B smaller. rest-controller's Worker
-(2026-12-24): 1,632,647 B without the pass, 1,602,539 in front of the move alone, 1,601,441 with
-`WasmLocalCopies`' place, 1,598,226 once behind the tables.
+the size levels not there: the outliner finds more in the order the front end wrote: with the second
+time in front of it the ci-spec corpus at size is 6,477 B larger than without the pass, behind it
+4,712 B smaller. rest-controller's Worker (2026-12-24): 1,632,647 B without the pass, 1,602,539 in
+front of the move alone, 1,601,441 with `WasmLocalCopies`' place, 1,598,226 once behind the tables.
 
 - **P is computed over at most 16 values of the operand stack** (`MAX_HELD`). The local between two
   runs of a quoted list is there to keep the stack shallow ([quoted-data.md](quoted-data.md), "A
