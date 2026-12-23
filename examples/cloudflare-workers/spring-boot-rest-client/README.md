@@ -42,7 +42,7 @@ the instance takes no other request.
 
 ## Size and start-up
 
-The module is 3.8 MB, 2.0 MB with `gzip -9`, within the 3 MiB of gzip a Worker of the free
+The module is 3.6 MB, 2.0 MB with `gzip -9`, within the 3 MiB of gzip a Worker of the free
 plan may be: [`../spring-boot-webmvc`](../spring-boot-webmvc)'s and what the client adds,
 `java.net.http.HttpClient`, Spring's `RestClient` and its JDK request factory. Its start-up
 runs where the module is compiled (`startupImage` `all`), as that Worker's does, so

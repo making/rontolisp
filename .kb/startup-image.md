@@ -324,11 +324,11 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   needs them too.
 - **A Worker that fetches has its image on either body boundary** (2026-12-24,
   `spring-boot-rest-client`'s, `startupImage` `all`, raw / gzip -9; its first request, a `GET`
-  relayed, under node 24, medians of processes started in pairs): envelope 3,768,199 / 2,010,368,
-  303 ms; `streaming` 3,767,984 / 2,012,263, 317 ms (20 pairs, +8 ms the median pair, 14
-  slower). With its start-up left to the module the streaming one was 4,167,471 / 2,035,250 and
-  2,007 ms (11 pairs, 305 beside it). So the example's is on `streaming`: the envelope hands a
-  request's body over as text, and `PUT /relay` sends on octets.
+  relayed, under node 24, medians of processes started in pairs): envelope 3,631,028 / 1,997,680,
+  339 ms; `streaming` 3,631,896 / 1,999,313, 324 ms (25 pairs, +6 ms the median pair, 14
+  slower). What the image is to the streaming one, on the tree before: 4,167,471 / 2,035,250 ->
+  3,767,984 / 2,012,263 and 2,007 -> 305 ms (11 pairs). So the example's is on `streaming`: the
+  envelope hands a request's body over as text, and `PUT /relay` sends on octets.
 - **Program globals**: the names top-level `defvar`/`defparameter` forms define before the
   entry. An immediate value becomes the definition's value, so the backends may fold it; an
   object is `(setq g (%startup-value))`, a top-level form of its own (one function setting 2,995
@@ -3439,5 +3439,4 @@ compiled at a clock of years ago, answers there, and under `wasmtime serve`
 (`component-closed`), that its seed and its calendar are those of the time the instance
 started at, minutes ago at most --, and under
 `-Drontolisp.fetch-spec.profiles=spring` Spring's six (`hello-mvcfn-spring`, `mvcfn-spring`,
-`rest-controller`, `rest-controller-webmvc`, whose start-up is left to the module,
-`spring-proxies` and `spring-boot-webmvc`).
+`rest-controller`, `rest-controller-webmvc`, `spring-proxies` and `spring-boot-webmvc`).
