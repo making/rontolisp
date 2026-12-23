@@ -931,8 +931,14 @@ class WitOracleE2eTest {
 				  size: func(s: string) -> u32;
 				}
 
+				interface idle {
+				  nap: async func(ms: u32);
+				  size: func(s: string) -> u32;
+				}
+
 				world provider {
 				  export host;
+				  export idle;
 				}
 
 				world waiter {
@@ -952,6 +958,8 @@ class WitOracleE2eTest {
 				""";
 		Path provider = Files.writeString(this.tempDir.resolve("provider.lisp"), """
 				(defun slow-echo (s ms) (sleep (/ ms 1000.0)) %s)
+				(defun nap (ms) (sleep (/ ms 1000.0)))
+				(defun size (s) (length s))
 				(rontolisp:wit-export "waiting.wit" :world provider)
 				""".formatted(repeated));
 		compileFileViaCli(provider, "provider", List.of("--component"));
@@ -1006,6 +1014,38 @@ class WitOracleE2eTest {
 			assertThat(printed.lines().map(String::strip).filter(line -> !line.isEmpty())).as(call.toString())
 				.containsExactly("10", "NIL");
 		}
+		// A call that answers while another waits: the host lowers a started call's
+		// answer when the callee returns, so inside whatever wrapper waits then -- here
+		// a :blocking call's, which pops to its mark on its way out. The answers of a
+		// call awaited and of one waited for in two halves stay where they were lowered
+		// until they are lifted: a string staged after the pop goes above them.
+		Path starter = Files.writeString(this.tempDir.resolve("starter.lisp"), """
+				(rontolisp:wit-import "waiting.wit" :interface "example:waiting/host@0.1.0" :package host)
+				(rontolisp:wit-import "waiting.wit" :interface "example:waiting/idle@0.1.0" :package idle
+				  :blocking t)
+				(defun repeated (s) %s)
+				(let ((pending (host:slow-echo "ab" 50))
+				      (call (host:slow-echo-start "cd" 60)))
+				  (idle:nap 300)
+				  (print (idle:size (make-string 6000 :initial-element #\\Z)))
+				  (print (mismatch (rontolisp:await pending) (repeated "ab")))
+				  (print (mismatch (host:slow-echo-wait call) (repeated "cd"))))
+				""".formatted(repeated));
+		compileFileViaCli(starter, "starter", List.of("--component"));
+		Process compose = new ProcessBuilder("wasm-tools", "compose", this.tempDir.resolve("starter.wasm").toString(),
+				"-d", this.tempDir.resolve("provider.wasm").toString(), "-o",
+				this.tempDir.resolve("started.wasm").toString())
+			.redirectErrorStream(true)
+			.start();
+		String composing = new String(compose.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+		assertThat(compose.waitFor()).as(composing).isZero();
+		Process run = new ProcessBuilder("wasmtime", "run", this.tempDir.resolve("started.wasm").toString())
+			.redirectErrorStream(true)
+			.start();
+		String printed = new String(run.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+		assertThat(run.waitFor()).as(printed).isZero();
+		assertThat(printed.lines().map(String::strip).filter(line -> !line.isEmpty())).containsExactly("6000", "NIL",
+				"NIL");
 	}
 
 	@Test

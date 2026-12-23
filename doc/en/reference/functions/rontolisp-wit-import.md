@@ -449,9 +449,10 @@ the async canonical ABI's, and they make no future: a program that does not awai
     (client:send-wait call)))                            ; the response
 ```
 
-A token is waited for once, and what its start staged in linear memory goes with the
-wait when nothing kept was staged above it meanwhile; a program may end with a call it
-never waited for. Only a component binds them: compiling a program that names one for
+A token is waited for once. What its start staged in linear memory goes with the wait,
+the answer too, when nothing kept was staged above it meanwhile and every other call that
+answers a string or a list was read already or answered as it started; a program may end
+with a call it never waited for. Only a component binds them: compiling a program that names one for
 another target is refused, and the interpreter leaves both unbound. A WIT function of
 either name keeps it, and a `:blocking t` directive binding the function itself refuses
 the two, which would lower it a second time.

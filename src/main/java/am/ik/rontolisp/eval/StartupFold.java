@@ -1775,8 +1775,32 @@ final class StartupFold {
 	// --- the walk
 	// -------------------------------------------------------------------------
 
-	private final java.util.PriorityQueue<Item> queue = new java.util.PriorityQueue<>(
-			(a, b) -> a.level != b.level ? b.level - a.level : a.id - b.id);
+	/**
+	 * A walk waiting to be made again, with how many times it had been made when it was
+	 * woken: made since, at once by a call, it waits no more.
+	 */
+	private record Waiting(Item item, int walks) {
+	}
+
+	/**
+	 * The walks to be made again: the least made first, of those the deepest first
+	 * entered. What many calls feed waits for them all, where walked as each of them
+	 * comes it wakes its callers each time ({@code .kb/startup-image.md}, "The fold": the
+	 * order of the walks).
+	 */
+	private final java.util.PriorityQueue<Waiting> queue = new java.util.PriorityQueue<>((a, b) -> {
+		if (a.walks != b.walks) {
+			return Integer.compare(a.walks, b.walks);
+		}
+		return a.item.level != b.item.level ? b.item.level - a.item.level : a.item.id - b.item.id;
+	});
+
+	/**
+	 * How often a walk is made before a call handing it something new no more has it made
+	 * again at once, the caller going on with what it answers then, but leaves it to its
+	 * turn.
+	 */
+	private static final int AT_ONCE = 4;
 
 	private Item current;
 
@@ -3471,7 +3495,8 @@ final class StartupFold {
 	 * are those instances' own; the rest is handed out, as before. Code the walk does not
 	 * see finds such an instance only where it is handed to it: a container handed out
 	 * hands out what is put in it ({@link #writeMade}, {@link #writeElement}), so does a
-	 * call of it.
+	 * call of it. A class kept so stands for each of its instances: one known apart
+	 * joined with it is not handed out.
 	 */
 	private Value handedJoin(Value a, Value b) {
 		boolean anyApart = false;
@@ -3523,7 +3548,9 @@ final class StartupFold {
 			if (apart(el)) {
 				kept[n++] = el;
 			}
-			else {
+		}
+		for (El el : all) {
+			if (!apart(el) && !stoodFor(kept, n, el)) {
 				handOut(el);
 			}
 		}
@@ -3552,6 +3579,19 @@ final class StartupFold {
 	 */
 	private static boolean apart(El el) {
 		return el instanceof AnyOf any && !any.handed && !any.struct.allHanded;
+	}
+
+	/** Whether one of the first classes stands for an instance known apart. */
+	private static boolean stoodFor(El[] classes, int count, El el) {
+		Struct struct = el instanceof AnyOf ? null : classOf(el);
+		if (struct != null) {
+			for (int i = 0; i < count; i++) {
+				if (classOf(classes[i]) == struct) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -4053,8 +4093,19 @@ final class StartupFold {
 		return cell.value;
 	}
 
+	/**
+	 * What a cell holds comes to hold a value too, its readers walked again. A cell a
+	 * walk may find is written here alone: a join hands out, and an instance handed out
+	 * is written to what those handed out hold -- the very cell, where a slot of the
+	 * class holds one of it --, which a join made before that has not seen.
+	 */
 	private boolean write(Cell cell, Value value) {
-		Value joined = join(cell.value, value);
+		Value held = cell.value;
+		Value joined = join(held, value);
+		while (cell.value != held) {
+			held = cell.value;
+			joined = join(held, joined);
+		}
 		if (joined.same(cell.value)) {
 			return false;
 		}
@@ -4498,11 +4549,10 @@ final class StartupFold {
 				this.queue.clear();
 				break;
 			}
-			Item item = this.queue.poll();
-			if (!item.queued) {
-				continue;
+			Waiting next = this.queue.poll();
+			if (next.item.queued && next.walks == next.item.walks) {
+				walk(next.item);
 			}
-			walk(item);
 		}
 		if (this.cancelled) {
 			this.abandoned = true;
@@ -4630,7 +4680,7 @@ final class StartupFold {
 	private void enqueue(Item item) {
 		if (!item.queued && !this.cancelled) {
 			item.queued = true;
-			this.queue.add(item);
+			this.queue.add(new Waiting(item, item.walks));
 		}
 	}
 
@@ -7958,7 +8008,12 @@ final class StartupFold {
 			walkNow(item);
 		}
 		else if (changed) {
-			walkNow(item);
+			if (item.walks < AT_ONCE) {
+				walkNow(item);
+			}
+			else {
+				enqueue(item);
+			}
 		}
 		if (discarded) {
 			Readers discards = item.discards;
@@ -9409,7 +9464,7 @@ final class StartupFold {
 			for (int k = 0; k < place.each.size(); k++) {
 				Cell own = place.each.get(k).cells[index];
 				if (own != null) {
-					cell.value = join(cell.value, own.value);
+					write(cell, own.value);
 				}
 			}
 		}
@@ -9446,7 +9501,7 @@ final class StartupFold {
 					break;
 				}
 			}
-			cell.value = join(cell.value, frozen);
+			write(cell, frozen);
 		}
 		return read(cell);
 	}
@@ -9615,11 +9670,9 @@ final class StartupFold {
 		if (cell == null) {
 			cell = new Cell();
 			cells[index] = cell;
-			Value held = Value.BOTTOM;
 			for (LispVal member : group.members) {
-				held = join(held, cell(ref(member), index).value);
+				write(cell, cell(ref(member), index).value);
 			}
-			cell.value = held;
 		}
 		return cell;
 	}
