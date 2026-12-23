@@ -1357,6 +1357,34 @@ class WasmLispCompilerTest {
 	}
 
 	@Test
+	void aFunctionThatOnlyHandsItsParametersOnIsNoneAtTheOptimizingLevels() {
+		// A defun's closure environment stands in front of its parameters, so handing
+		// them on is a forwarder only once the parameter no body reads is gone.
+		String program = """
+				(defun work (x) (if (consp x) (list (car x) x) (vector x x)))
+				(defun hand (x) (work x))
+				(print (list (%1$s 1) (%1$s (list 2)) (%1$s "3")))
+				""";
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			assertThat(compiled(level, program.formatted("hand")))
+				.isEqualTo(compiled(level, program.formatted("work")));
+		}
+	}
+
+	@Test
+	void aFunctionCalledOnceIsPartOfItsCallerAtTheSizeLevel() {
+		// More bytes than the move in front of the shake takes.
+		String body = "(if (consp x) (list (car x) (cdr x) x (list x x) (vector x (car x))) (vector x (list x x)))";
+		String program = "(defun twice (x) (list %s x)) (print (twice (list 1 2))) (print (twice 3))";
+		assertThat(compiled(OptimizeLevel.SIZE, "(defun work (x) " + body + ")" + program.formatted("(work x)")))
+			.isEqualTo(compiled(OptimizeLevel.SIZE, program.formatted(body)));
+	}
+
+	private static byte[] compiled(OptimizeLevel level, String program) {
+		return WasmLispCompiler.builder().optimize(level).build().compile(LispReader.readAllFromString(program));
+	}
+
+	@Test
 	void theRuntimesFunctionsAndTheOnesAPassMadeKeepTheirBodiesAtTheSizeLevel() throws Exception {
 		// One import, then the compiler's functions 0 to 5 at the indices 1 to 6 of the
 		// emitted module, and at 7 a function a pass appended in front of the shake. The

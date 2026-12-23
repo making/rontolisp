@@ -149,7 +149,7 @@ final class WasmBodyFolder {
 	 * @param taken the functions that may stand for others, by index
 	 * @return the functions, by index
 	 */
-	static int[] firstOf(byte[] module, int total, IntPredicate taken) {
+	private static int[] firstOf(byte[] module, int total, IntPredicate taken) {
 		int[] first = new int[total];
 		for (int f = 0; f < total; f++) {
 			first[f] = f;

@@ -1067,7 +1067,11 @@ costs moves to the first request that shares its functions once the image holds 
 `DispatcherServlet`: 40 ms of run and as much of compilation; the first request with a
 `@PathVariable` then 80 ms for 20). `wrangler dev` 4.173 shows the same shape (load 3): the
 same Worker's first request 326-330 ms, the next with a `@PathVariable` 62-74, then 9;
-`rest-controller` 211-217, 19, 8. The scripts:
+`rest-controller` 211-217, 19, 8. V8's one full mark-compact (the heap some 25 MB, `perf_hooks`'
+`gc` entries) falls into Boot's `_initialize` or behind the first answer, whatever the change: two
+builds of one behaviour differed by 13 ms there and 75-100 ms of process CPU, and by nothing with
+`--initial-old-space-size=256` (21 pairs each, 2026-12-23). A small difference is measured both
+ways. The scripts:
 `.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/boot-probe/`.
 
 **What a first fetch is made of after the decoder's own bodies** (2026-12-22, Boot's
@@ -1219,18 +1223,19 @@ gzip -9):
   (24,696 and 9,924; through the table they grow by 651 B of 3,751), `ObjectUtils.arrayEquals`
   and the value printer.
 - **The arms still the same instructions but for one operand** (every `br_table` of Boot's
-  finished module of 3,851,153 B, 2026-12-23), and what reading the operand off a table by the
+  finished module of 3,552,199 B, 2026-12-23), and what reading the operand off a table by the
   key would save, computed, none made:
-  - A callee: 2,963 arms, 26,736 B (`%jdk-methods`' parts, the makers), which
+  - A callee: 2,664 arms, 24,182 B (`%jdk-methods`' parts, the makers), which
     `WasmTabledArms` asked slot by slot.
-  - A global: 471, 3,975 B. 304 are `%jdk-fields`', the static fields a program writes; 40
+  - A constant: 1,420, 14,042 B (`i32.const K; return_call F`; 349 and 3,538 B before the
+    forwarders' second run). A table of them in the data, at most some 10 KB: it must stand
+    in front of `WasmDataPack.pack`, where the arms are ladders still.
+  - A global: 503, 4,318 B. 304 are `%jdk-fields`', the static fields a program writes; 40
     `%class-annotations%placed`'s, each written once by the image where the instance starts:
     an array in the globals' place saves some 0.5 KB, its writes nine bytes for four.
-  - A function's reference: 132, 1,580 B; 128 are `%class-annotations%placed`'s and its
-    `%2`'s (`ref.func X; ref.func X; return_call F`), two thirds of their arms: X the slot,
-    `table.get` at the key, some 1.1 KB.
-  - A constant: 141, 1,458 B, `%jdk-tests`' 80 arms of them, some 0.5 KB as a table in the
-    data; the 158 stubs of `%class-uses%placed`'s slots the same way some 1.9 KB.
+  - A function's reference: 140, 1,270 B; 132 are `%class-annotations%placed`'s and its
+    `%2`'s (`ref.func X; return_call F`, 266 keys): X the slot, `table.get` at the key, some
+    0.3 KB, a slot being a key's and not an arm's.
 - **Measured and not made, each for a module it grows**
   ([wasm-function-body-size.md](wasm-function-body-size.md), "Keeping the dispatch ladder
   bounded"): a dispatcher's cases handing on the environment read once (Boot's Worker
@@ -1786,9 +1791,9 @@ budget's unit.
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A boxed constant
   once"; `mvn package` on integration 4f042c60f): `rest-controller` 2,941,070 / 1,054,210,
   `hello-mvcfn-spring` 2,448,268 / 887,611, deployed so (2026-12-17, wrangler 4.173.1:
-  2,877.99 KiB / gzip 1,045.79, 2,396.73 / 878.14; the same answers). With the callee merge, a
-  boxed constant no citation and classes kept apart (below; `mvn package` on integration
-  8c05e5e98): `rest-controller` 2,930,516 / 1,055,543 (gzip +1,333), `hello-mvcfn-spring`
+  2,877.99 KiB / gzip 1,045.79, 2,396.73 / 878.14; the same answers). With the bodies the
+  same but for their callees merged, a boxed constant no citation and classes kept apart
+  (below; `mvn package` on integration 8c05e5e98): `rest-controller` 2,930,516 / 1,055,543 (gzip +1,333), `hello-mvcfn-spring`
   2,419,231 / 876,838, deployed so (2026-12-17, wrangler 4.173.1: 2,867.58 KiB / gzip
   1,045.98, 2,368.26 / 870.27; the same answers). The tables
   `%java-monitor` and `%java-record-array` keep are keyed the same way.
@@ -2794,8 +2799,8 @@ budget's unit.
     38, putVal 40, resize 40, containsKey 12); `join` inclusive 1715 (widened 1202, union
     173).
   - **the backend** (7623 samples under JFR): `shakeCore` 2638 (~29 s:
-    `WasmRefTypeFolder` 497, `WasmOutliner` 431, `WasmCalleeParams` 418,
-    `WasmConstantParams` 290, `decode` 275, `WasmDataPack.compress` 85);
+    `WasmRefTypeFolder` 497, `WasmOutliner` 431, the merge of callees (since then
+    `WasmOperandParams`) 418, `WasmConstantParams` 290, `decode` 275, `WasmDataPack.compress` 85);
     `expandTopLevelDefinitions` 905 (~10 s: `isProperList` 144, `usesSymbol` 132,
     `LispNames.isQuote` 102, `toList` 97, `RuntimeNameProducers.scan` 94, `rebuildSpine` 72,
     `GlobalVarCollector` 72, `BuiltinFunctionWrappers` 69); the expression, let and if
@@ -2814,7 +2819,7 @@ budget's unit.
     `WasmArityBundler.bundle` 0.78, `WasmArityBundler.bundleLambdas` 0.66, reading the
     defun forms 1.9, ...), Pass 2a defuns 9.2, lambdas 1.7, module emit 0.1, narrow and
     host-import injection 0.7, `shakeCore` 31.2: `WasmRefTypeFolder` + `WasmCallForwarding`
-    6.5, `WasmConstantParams` + `WasmCalleeParams` 6.5, `WasmOutliner` + `WasmI31Arguments`
+    6.5, `WasmConstantParams` + the merge of callees 6.5, `WasmOutliner` + `WasmI31Arguments`
     + `WasmIndexOrder` (the size level's) 6.4, `WasmDeadGlobalStores` 1.8,
     `WasmLocalSink` 1.7, `WasmInliner` 1.2, `WasmPeephole` 1.2, `WasmUnusedParams` 0.9,
     `WasmDataPack` 0.9, `WasmLocalOrder`/`Coalesce`/`BracketedCalls` 0.9,
@@ -2825,15 +2830,15 @@ budget's unit.
     the defined functions into contiguous ranges on up to 8 threads (stack 16 MiB, the
     CLI's); each item writes its own ordinal's slot or its range's accumulator and the
     pass merges in ordinal order, so the answer is what one thread gives whatever the
-    thread count (`WasmOutlinerTest`, `WasmConstantParamsTest`, `WasmCalleeParamsTest`: the
-    same bytes and members at 1, 2, 3 and 8 threads). Done for: `WasmOutliner`'s
+    thread count (`WasmOutlinerTest`, `WasmConstantParamsTest`, `WasmOperandParamsTest`: the
+    same bytes at 1, 2, 3 and 8 threads). Done for: `WasmOutliner`'s
     `analyze`, reference scan and both `windows` passes (`outline` and
-    `savingByFunction`), and the candidate scan and reference scan of
-    `WasmConstantParams` (each round) and `WasmCalleeParams`. `WasmOutliner`'s counts and
+    `savingByFunction`), the candidate scan and reference scan of `WasmConstantParams`
+    (each round), and the decode and the keys of `WasmOperandParams`. `WasmOutliner`'s counts and
     places are per range and merged in range order, so the greedy selection sees the same
     place order. Worker probe build, f2f486ca6 plus this, load 2-8: `shakeCore` 31.2 ->
     26.0 s wall (`WasmOutliner` + `WasmI31Arguments` + `WasmIndexOrder` 6.4 -> 4.0,
-    `WasmConstantParams` + `WasmCalleeParams` 6.5 -> 5.1), backend 81.3 -> 77.1 s, module
+    `WasmConstantParams` + the merge of callees 6.5 -> 5.1), backend 81.3 -> 77.1 s, module
     the same bytes (`d7eb6b36be43be94`, 5,040,949 B, gzip -9 -n 2,456,291).
   - **The shake's per-body rewrites on threads (kept 2026-12-20)**: the same split on the
     body loops of `WasmPeephole` (both passes), `WasmDeadGlobalStores` (decode, `Fn`,
@@ -3116,7 +3121,7 @@ which.** Parallel now:
   binaries started together at load 97-111: `correspond` pairs only what the resolution made
   another of, and a form it hands back as read, nearly every one, is the program's own).
 - **The shake's rest** (`shakeCore` ~25.5 s): `WasmRefTypeFolder` + `WasmCallForwarding`
-  5.6 s (whole-module fixpoint), `WasmConstantParams` + `WasmCalleeParams` 4.8 s (rounds),
+  5.6 s (whole-module fixpoint), `WasmConstantParams` + the merge of callees 4.8 s (rounds),
   size-level `WasmOutliner` + `WasmI31Arguments` + `WasmIndexOrder` 4.0 s (greedy selection
   and index orders sequential), `WasmDeadGlobalStores` 2.1, `WasmLocalSink` 1.1,
   `WasmPeephole` 1.1, `WasmInliner` 1.1, `WasmDataPack` 0.9.

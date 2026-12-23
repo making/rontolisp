@@ -1116,7 +1116,7 @@ observed).
     (2026-12-17, wrangler 4.173.1: 6,997.09 KiB, gzip 2,422.59 KiB), the same answers. With the
     callee merge and a boxed constant no citation
     ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "Functions the same
-    but for their callees, one body", "String blob: droppable ranges") and classes kept apart by
+    but for their operands, one body", "String blob: droppable ranges") and classes kept apart by
     the fold ([startup-image.md](startup-image.md), "The fold"): 7,095,424 / 2,443,099 by `mvn
     package` on integration 8c05e5e98, deployed so (2026-12-17, wrangler 4.173.1: 6,934.99 KiB,
     gzip 2,421.55 KiB), the same answers. By the library classes' annotations as lines

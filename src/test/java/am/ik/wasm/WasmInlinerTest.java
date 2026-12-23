@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.IntPredicate;
 
 import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.Instr;
@@ -456,25 +457,53 @@ class WasmInlinerTest {
 	}
 
 	@Test
-	void aBodyBiggerThanTheBudgetStaysWhereItIs() {
+	void aBodyBiggerThanTheBudgetStaysWhereItIsUntilTheLastMove() {
 		// 64 bytes is the measured budget: what the move reclaims is the per-function
 		// overhead, never a function of the body's size, and relocating more than that
 		// costs the artifact more compressed bytes than it saves raw ones.
-		byte[] big = body(0, w -> {
-			op(w, Instruction.GET_LOCAL, 0);
-			for (int i = 0; i < 40; i++) {
-				constant(w, 1);
-				w.write(Instruction.I32_ADD);
-			}
-		});
-		assertThat(big.length).isGreaterThan(64);
+		byte[] big = steps(40);
+		assertThat(big.length).isBetween(65, 256);
 		byte[] caller = body(0, w -> {
 			constant(w, 7);
 			op(w, Instruction.CALL, 0);
 		});
 		byte[] module = module(new int[] { 1, 2 }, List.of(big, caller), Map.of("g", 1));
-
 		assertThat(WasmInliner.inline(module)).isSameAs(module);
+
+		// The last move takes it for good, up to 2,048 bytes with its caller.
+		assertMovesLast(true, big, caller, new int[0], f -> false);
+		assertMovesLast(true, steps(600), caller, new int[0], f -> false);
+		assertMovesLast(false, steps(700), caller, new int[0], f -> false);
+		// A dispatcher takes none, and no function that is to stay whole.
+		assertMovesLast(false, big, caller, new int[] { 1 }, f -> false);
+		assertMovesLast(false, big, caller, new int[0], f -> f == 1);
+	}
+
+	/** {@code local 0 + 1 + 1 ...}, {@code count} times. */
+	private static byte[] steps(int count) {
+		return body(0, w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			for (int i = 0; i < count; i++) {
+				constant(w, 1);
+				w.write(Instruction.I32_ADD);
+			}
+		});
+	}
+
+	/**
+	 * Whether the first body, called from the second alone, moves there for good: the
+	 * operands' merge drops the function it leaves.
+	 */
+	private static void assertMovesLast(boolean moves, byte[] callee, byte[] caller, int[] dispatchers,
+			IntPredicate whole) {
+		byte[] module = module(new int[] { 1, 2 }, List.of(callee, caller), Map.of("g", 1));
+		validate(module);
+		byte[] moved = WasmInliner.inlineLast(module, dispatchers, whole);
+		assertThat(moved != module).isEqualTo(moves);
+		validate(moved);
+		byte[] merged = WasmOperandParams.merge(moved, -1).module();
+		validate(merged);
+		assertThat(definedFunctions(merged)).isEqualTo(moves ? 1 : 2);
 	}
 
 	/** {@code block { try_table (catch_all 0) { GUARDED } }}. */
@@ -670,12 +699,21 @@ class WasmInlinerTest {
 		// caller, the tail call is a plain call followed by the branch a `return` gets
 		// -- the callee's frame is gone either way, so the stack is exactly as deep as
 		// the tail call left it. Function 2 is exported so it stays a call target.
+		assertBecomesACall(w -> op(w, Instruction.RETURN_CALL, 2), Instruction.CALL, 2);
+		// And one through a reference, of type 1.
+		assertBecomesACall(w -> {
+			op(w, Instruction.REF_FUNC, 2);
+			op(w, Instruction.RETURN_CALL_REF, 1);
+		}, Instruction.CALL_REF, 1);
+	}
+
+	private static void assertBecomesACall(Consumer<WasmWriter> tailCall, int opcode, long immediate) {
 		byte[] early = body(0, w -> {
 			op(w, Instruction.GET_LOCAL, 0);
 			w.write(Instruction.IF);
 			w.write(0x40); // (void)
 			constant(w, 1);
-			op(w, Instruction.RETURN_CALL, 2);
+			tailCall.accept(w);
 			w.write(Instruction.END);
 			constant(w, 0);
 		});
@@ -691,15 +729,16 @@ class WasmInlinerTest {
 		// type (the stack hand-over), so the block is the second instruction.
 		List<Instr> code = decode(inlined, 1).code();
 		assertThat(code.get(1).op).isEqualTo(Instruction.BLOCK);
-		assertThat(code.stream().map(in -> in.op)).doesNotContain(Instruction.RETURN_CALL, Instruction.RETURN);
+		assertThat(code.stream().map(in -> in.op)).doesNotContain(Instruction.RETURN_CALL, Instruction.RETURN_CALL_REF,
+				Instruction.RETURN);
 		int call = -1;
 		for (int i = 0; i < code.size(); i++) {
-			if (code.get(i).op == Instruction.CALL) {
+			if (code.get(i).op == opcode) {
 				call = i;
 			}
 		}
 		assertThat(call).isPositive();
-		assertThat(code.get(call).a).isEqualTo(2L);
+		assertThat(code.get(call).a).isEqualTo(immediate);
 		assertThat(code.get(call + 1).op).isEqualTo(Instruction.BR);
 		assertThat(code.get(call + 1).a).isEqualTo(1L);
 		assertThat(definedFunctions(WasmTreeShaker.shake(inlined))).isEqualTo(2);
