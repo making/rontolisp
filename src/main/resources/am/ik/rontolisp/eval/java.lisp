@@ -4882,10 +4882,10 @@ Caused by: " (%substring line 27 (length line)))
 ;; Threads that go on turning give the host a moment once in a while, when it may
 ;; have something for the program: one holder holds a timer of one millisecond, and
 ;; the threads take their turns again when it fires.
-#+(and rontolisp-component (not rontolisp-one-thread))
+#+(and rontolisp-component (not rontolisp-one-thread) rontolisp-java-wait)
 (defvar rontolisp::%java-napping nil)
 
-#+(and rontolisp-component (not rontolisp-one-thread))
+#+(and rontolisp-component (not rontolisp-one-thread) rontolisp-java-wait)
 (rontolisp:async-defun rontolisp::%java-thread-nap (holder)
   (setq rontolisp::%java-napping holder)
   (rontolisp::%java-hold holder 1)
@@ -4924,6 +4924,7 @@ Caused by: " (%substring line 27 (length line)))
                          ((> (- (%nano-time) since) 10000000)
                           (setq going nil)
                           (rontolisp::%java-thread-timed soonest)
+                          #+rontolisp-java-wait
                           (if (or (null rontolisp::%java-napping)
                                   (aref rontolisp::%java-napping 8))
                               (rontolisp::%java-thread-nap

@@ -34,6 +34,23 @@ class WaitForLibraryTest {
 	}
 
 	@Test
+	void processSplicesWaitLibraryForAThreadedJavaProgramThatServes() {
+		// A thread that goes on turning gives the host a moment through a timer
+		// (%java-thread-nap) while a server runs or a reply or socket wait is held.
+		List<LispVal> program = LispReader
+			.readAllFromString("(rontolisp::%java-thread-start f) (rontolisp::%java-http-turn g)");
+		List<LispVal> out = WaitForLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
+		assertThat(HttpLibraryTest.definesDefun(out, "RONTOLISP:WAIT-FOR")).isTrue();
+	}
+
+	@Test
+	void processDoesNotSpliceWaitLibraryForAServedJavaProgramWithoutThreads() {
+		List<LispVal> program = LispReader.readAllFromString("(rontolisp::%java-http-turn g)");
+		List<LispVal> out = WaitForLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
+		assertThat(out).isEqualTo(program);
+	}
+
+	@Test
 	void processDoesNotSpliceWhenProgramDefinesWaitForUnderNickname() {
 		// The dedup guard must also recognize a user defun spelled through the
 		// nickname, or the splice would collide with it.
