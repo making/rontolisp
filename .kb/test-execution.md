@@ -273,15 +273,21 @@ move:
 Lower bounds on a sleep (`(sleep 0.05)` took at least 40 ms) stay: the platform guarantees
 them.
 
-**`ExamplesE2eTest`'s per-process cap (`TIMEOUT_SECONDS` = 240) is NOT generous for the
+**`ExamplesE2eTest`'s per-process cap (`TIMEOUT_SECONDS` = 240) stays a hang guard: a leg that
+is slow with nothing hung declares `timeoutSeconds` in `examples/examples.yaml`** (pinned by
+`ExamplesE2eTest#theLegsOptionsGoAheadOfACommandLineAndAfterAFile`). One does, at 600: the
 scalar interpreter leg of
-`examples/deep-learning-from-scratch/ch06/weight-init-activation-histogram.lisp`** (measured
-2026-12-23, 64 cores, load 8-60, two trees started together, 3 pairs each):
-native binary 180-203 s wall = CPU (one thread), exec jar 129-147 s wall / 139-154 s user. The
-cost is `linalg.lisp` interpreted without `--simd`: a 1000x100 . 100x100 `matmul` ~10 s (22 s
-the first), a 1000x100 `randn` ~5 s; the program runs 15 products. The cap is 1.2-1.3x the
-binary's idle time, so the periodic run's load (30-120 on 64 cores) fails the leg with no code
-change (the two trees timed within 4 % of each other).
+`examples/deep-learning-from-scratch/ch06/weight-init-activation-histogram.lisp` (2026-12-23,
+64 cores, load 8-60: native binary 180-203 s wall = CPU, one thread; exec jar 129-147 s wall,
+234 s at load 70-85). The cost is `linalg.lisp` interpreted without `--simd`: a 1000x100 .
+100x100 `matmul` ~10 s (22 s the first), a 1000x100 `randn` ~5 s; the program runs 15
+products.
+
+Longest legs under the default (exec jar, 2026-12-23, whole legs, compile and run; only
+`java/`, `deep-learning-from-scratch/` and `llm/` timed): `java/spring-di` component 184 s,
+JVM 115 s, Preview 1 108 s at load 60-160; then `java/reflection` 52 s, `java/mustache` 48 s;
+the next outside `java/` 22 s. The suite prints no leg's time: read the `testcase` times of its
+surefire XML.
 
 ## Determinism a test assumes but the JVM does not owe it
 

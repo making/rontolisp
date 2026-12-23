@@ -1110,6 +1110,54 @@ programs:
         expected: |
           200
           bye
+  # A thread turning in a loop -- never waiting -- lets the server take its next
+  # request: a --native executable took a request only where no thread could go on, so
+  # a loop that never waits held every later request back.
+  - name: turning
+    file: Turning.java
+    endless: true
+    skip:
+      reactor: a reactor's start hands back to the host only where no thread can go on, and a loop that never waits holds it
+      closed: a started thread runs to its end where the request runs, so the loop never ends
+      component-closed: a started thread runs to its end where the request runs, so the loop never ends
+    source: |
+      import com.sun.net.httpserver.HttpServer;
+      import java.io.IOException;
+      import java.io.OutputStream;
+      import java.net.InetSocketAddress;
+      import java.nio.charset.StandardCharsets;
+      import java.util.concurrent.atomic.AtomicLong;
+
+      public class Turning {
+
+          static final AtomicLong TURNS = new AtomicLong();
+
+          public static void main(String[] args) throws IOException {
+              Thread spinner = new Thread(() -> {
+                  while (true) {
+                      TURNS.incrementAndGet();
+                  }
+              });
+              spinner.setDaemon(true);
+              spinner.start();
+              HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", @PORT@), 0);
+              server.createContext("/hello", exchange -> {
+                  byte[] body = ("hello " + (TURNS.get() > 0)).getBytes(StandardCharsets.UTF_8);
+                  exchange.sendResponseHeaders(200, body.length);
+                  try (OutputStream out = exchange.getResponseBody()) {
+                      out.write(body);
+                  }
+              });
+              server.start();
+              System.out.println("listening " + server.getAddress().getPort());
+          }
+      }
+    requests:
+      - name: a-request-where-a-thread-turns-in-a-loop
+        request: GET /hello
+        expected: |
+          200
+          hello true
   # examples/java/httpbin: the five echo endpoints, a wrong method and a path of
   # none. The fields the client and the transports add on their own are left out --
   # Host, which wasi:http does not hand a handler, and the client's User-Agent -- so

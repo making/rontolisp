@@ -2473,12 +2473,16 @@ public final class StartupImage {
 		}
 
 		/**
-		 * The program asked questions after the start-up, for the fold's fine walk
-		 * ({@link StartupFold#finely}): while this is open, a table a global holds is a
-		 * copy of it and an initializer of a class the start-up left uninitialized ends
-		 * the question, so that what a question writes -- the run time's records of the
-		 * arrays and the identity hashes it makes -- is none of the heap the image holds.
-		 * Closed, every global holds what the start-up left again.
+		 * The program asked questions after the start-up, for a walk of the fold
+		 * ({@link StartupFold#finely}, {@link StartupFold#telling}): while one is asked,
+		 * a table a global holds is a copy of it, an initializer of a class the start-up
+		 * left uninitialized ends the question and the class objects' vector holds the
+		 * objects the walk knows; once it is answered every global, that vector and what
+		 * a class object keeps of a question hold what the start-up left again. So what a
+		 * question writes -- the run time's records of the arrays and the identity hashes
+		 * it makes, the methods a class object listed -- is none of the heap the image
+		 * holds, nor of what the other walk's questions find: two walks side by side ask
+		 * in whatever order their threads run.
 		 */
 		final class Questions implements StartupFold.Evaluator, AutoCloseable {
 
@@ -2489,38 +2493,70 @@ public final class StartupImage {
 
 			private final List<LispVal> left = new ArrayList<>();
 
+			/** Those of them holding a table, by their place among the names. */
+			private final List<Integer> tables = new ArrayList<>();
+
 			/**
-			 * What each holds while a question is asked: what was left, of a table a
-			 * copy.
+			 * What each table's global holds while a question is asked: a copy, made at
+			 * the first question and again after one that was not answered.
 			 */
 			private final List<LispVal> lent = new ArrayList<>();
 
+			private boolean lentFresh;
+
+			/** The initializers, and what stands for each while a question is asked. */
 			private final Map<String, LispVal> initializers = new LinkedHashMap<>();
+
+			private final Map<String, LispVal> stubs = new LinkedHashMap<>();
+
+			/**
+			 * The class objects' vector, what it holds for the walk asking and what the
+			 * start-up left in it; null where it holds the walk's as it stands.
+			 */
+			private final @Nullable LispArray objects;
+
+			private final LispVal @Nullable [] asked;
+
+			private final LispVal @Nullable [] kept;
+
+			/**
+			 * The class objects the walk knows: what each keeps of a question is emptied.
+			 */
+			private final List<LispInstance> classes = new ArrayList<>();
 
 			/**
 			 * @param globals the program's globals
 			 * @param functions the names of the program's functions
 			 * @param budgetSteps the calls and loop steps one question may take
+			 * @param objects the class objects' vector where the walk knows other objects
+			 * than it holds, or null
+			 * @param asked what that vector holds for the walk, or null
+			 * @param heap the objects of the heap the walk knows
 			 */
-			Questions(Collection<LispSymbol> globals, Collection<String> functions, long budgetSteps) {
+			Questions(Collection<LispSymbol> globals, Collection<String> functions, long budgetSteps,
+					@Nullable LispArray objects, LispVal @Nullable [] asked, List<LispVal> heap) {
 				this.budgetSteps = budgetSteps;
+				this.objects = asked == null ? null : objects;
+				this.asked = asked;
 				synchronized (Run.this.evaluator) {
+					this.kept = this.objects == null ? null : this.objects.data().clone();
 					for (LispSymbol symbol : globals) {
 						String name = named(symbol);
 						LispVal value = name == null ? null : Run.this.global.lookupOrNull(name);
 						if (name != null && value != null) {
+							if (value instanceof LispHashTable) {
+								this.tables.add(this.names.size());
+							}
 							this.names.add(name);
 							this.left.add(value);
-							this.lent.add(value);
 						}
 					}
-					lend();
 					for (String name : functions) {
 						LispVal initializer = name.endsWith(INITIALIZER) ? Run.this.global.lookupFunctionOrNull(name)
 								: null;
 						if (initializer != null) {
 							this.initializers.put(name, initializer);
-							Run.this.global.defineFunction(name, new LispFunction(name, args -> {
+							this.stubs.put(name, new LispFunction(name, args -> {
 								// what a class initialized without a failure is left with
 								if (Run.this.global.lookupOrNull(name + INITIALIZED) instanceof LispTrue) {
 									return LispNil.INSTANCE;
@@ -2530,23 +2566,84 @@ public final class StartupImage {
 						}
 					}
 				}
+				if (!globals.isEmpty()) {
+					for (LispVal object : heap) {
+						if (object instanceof LispInstance instance
+								&& StartupFold.CLASS_STRUCTURE.equals(instance.layout().tag())) {
+							this.classes.add(instance);
+						}
+					}
+				}
 			}
 
 			/**
 			 * Gives each global that holds a table a copy of what the start-up left
-			 * there.
+			 * there, the initializers their stand-ins and the class objects' vector the
+			 * objects the walk knows.
 			 */
 			private void lend() {
-				for (int i = 0; i < this.left.size(); i++) {
-					if (this.left.get(i) instanceof LispHashTable table) {
+				if (!this.lentFresh) {
+					this.lent.clear();
+					for (int at : this.tables) {
+						LispHashTable table = (LispHashTable) this.left.get(at);
 						LispHashTable copy = new LispHashTable(table.testCode());
 						for (LispHashTable.Entry entry : table.entries()) {
 							copy.put(entry.key(), entry.value());
 						}
-						this.lent.set(i, copy);
-						Run.this.global.set(this.names.get(i), copy);
+						this.lent.add(copy);
+					}
+					this.lentFresh = true;
+				}
+				for (int i = 0; i < this.tables.size(); i++) {
+					Run.this.global.set(this.names.get(this.tables.get(i)), this.lent.get(i));
+				}
+				this.stubs.forEach(Run.this.global::defineFunction);
+				if (this.objects != null && this.asked != null) {
+					System.arraycopy(this.asked, 0, this.objects.data(), 0, this.asked.length);
+				}
+			}
+
+			/**
+			 * Leaves everything a question was lent, or wrote, as the start-up left it.
+			 * @return whether the question left the globals as it found them, but for a
+			 * table the run time makes at its first use
+			 */
+			private boolean takeBack() {
+				boolean same = true;
+				int table = 0;
+				for (int i = 0; i < this.names.size(); i++) {
+					LispVal was = this.left.get(i);
+					boolean lentOne = table < this.tables.size() && this.tables.get(table) == i;
+					LispVal held = lentOne ? this.lent.get(table++) : was;
+					LispVal is = Run.this.global.lookupOrNull(this.names.get(i));
+					if (is != held) {
+						// a table the run time makes at its first use says nothing of the
+						// answer, nor does the vector of the class objects the members'
+						// texts name by number; a count it kept, an identity hash's, may
+						// be in it
+						same &= held instanceof LispNil
+								&& (is instanceof LispHashTable || JDK_TYPES_MADE.equals(this.names.get(i)));
+					}
+					if (is != was) {
+						Run.this.global.set(this.names.get(i), was);
 					}
 				}
+				this.initializers.forEach(Run.this.global::defineFunction);
+				if (this.objects != null && this.kept != null) {
+					System.arraycopy(this.kept, 0, this.objects.data(), 0, this.kept.length);
+				}
+				for (LispInstance type : this.classes) {
+					for (String cache : StartupFold.CLASS_CACHES) {
+						int slot = type.layout().slotIndex(cache);
+						if (slot >= 0 && !(type.slot(slot) instanceof LispNil)) {
+							type.setSlot(slot, LispNil.INSTANCE);
+						}
+					}
+				}
+				if (!same) {
+					this.lentFresh = false;
+				}
+				return same;
 			}
 
 			@Override
@@ -2558,25 +2655,27 @@ public final class StartupImage {
 
 			@Override
 			public @Nullable LispVal ask(String function, List<LispVal> arguments) {
+				return asks(function, arguments, this.budgetSteps);
+			}
+
+			@Override
+			public @Nullable LispVal tell(String function, List<LispVal> arguments) {
+				return asks(function, arguments, TABLE_STEPS);
+			}
+
+			private @Nullable LispVal asks(String function, List<LispVal> arguments, long steps) {
 				synchronized (Run.this.evaluator) {
 					List<Written> written = new ArrayList<>(Run.this.written);
-					LispVal answer = evaluates(function, arguments, this.budgetSteps);
-					Run.this.written.clear();
-					Run.this.written.addAll(written);
-					boolean same = true;
-					for (int i = 0; i < this.names.size(); i++) {
-						LispVal was = this.lent.get(i);
-						LispVal is = Run.this.global.lookupOrNull(this.names.get(i));
-						if (is != was) {
-							// a table the run time makes at its first use says nothing of
-							// the
-							// answer; a count it kept, an identity hash's, may be in it
-							same &= was instanceof LispNil && is instanceof LispHashTable;
-							Run.this.global.set(this.names.get(i), was);
-						}
+					LispVal answer = null;
+					boolean same = false;
+					lend();
+					try {
+						answer = evaluates(function, arguments, steps);
 					}
-					if (!same) {
-						lend();
+					finally {
+						Run.this.written.clear();
+						Run.this.written.addAll(written);
+						same = takeBack();
 					}
 					return same ? answer : null;
 				}
@@ -2584,15 +2683,23 @@ public final class StartupImage {
 
 			@Override
 			public void close() {
-				synchronized (Run.this.evaluator) {
-					for (int i = 0; i < this.names.size(); i++) {
-						Run.this.global.set(this.names.get(i), this.left.get(i));
-					}
-					this.initializers.forEach(Run.this.global::defineFunction);
-				}
+				// each question left the run as the start-up left it
 			}
 
 		}
+
+		/**
+		 * The global holding the class objects the texts of the JDK's members name by
+		 * number, a vector made at its first use ({@code JavaLowering.JDK_TYPES_MADE}):
+		 * of the class objects alone, whenever it is made.
+		 */
+		private static final String JDK_TYPES_MADE = "%jdk-types%made";
+
+		/**
+		 * How many calls and loop steps a table of a class's members may take
+		 * ({@code StartupFold.MEMBER_TABLES}): it splits its class's line.
+		 */
+		private static final long TABLE_STEPS = 2_000_000L;
 
 		/** What the function running a class's static initialization is named by. */
 		private static final String INITIALIZER = ".<clinit>";
@@ -2897,6 +3004,9 @@ public final class StartupImage {
 				if (!LispNames.LAMBDA.equals(member(source.getKey()))) {
 					continue;
 				}
+				if (this.lambdaHomes.containsKey(source.getValue())) {
+					this.ranLambdas.add(new LispCons[] { source.getKey(), source.getValue() });
+				}
 				LispEvaluator.LambdaSite site = this.run.evaluator.lambdaSite(source.getKey());
 				if (site != null && this.lambdaHomes.containsKey(source.getValue())) {
 					this.lambdaForms.putIfAbsent(site.shape().body(), source.getValue());
@@ -2922,6 +3032,47 @@ public final class StartupImage {
 				work.push(new LispVal[] { original.car(), made.car() });
 			}
 		}
+
+		/**
+		 * The program's form of a closure, for a walk of the fold: also of one a question
+		 * of the walk made ({@link Run.Questions}), whose form the interpreter may have
+		 * run first there -- the forms it ran are then asked again.
+		 */
+		private @Nullable LispCons lambdaFormOf(LispLambda closure) {
+			synchronized (this.lambdaForms) {
+				LispCons form = this.lambdaForms.get(closure.body());
+				if (form != null || this.formless.containsKey(closure.body())) {
+					return form;
+				}
+				synchronized (this.run.evaluator) {
+					for (LispCons cons : this.lambdaHomes.keySet()) {
+						LispEvaluator.LambdaSite site = this.run.evaluator.lambdaSite(cons);
+						if (site != null) {
+							this.lambdaForms.putIfAbsent(site.shape().body(), cons);
+						}
+					}
+					for (LispCons[] ran : this.ranLambdas) {
+						LispEvaluator.LambdaSite site = this.run.evaluator.lambdaSite(ran[0]);
+						if (site != null) {
+							this.lambdaForms.putIfAbsent(site.shape().body(), ran[1]);
+						}
+					}
+				}
+				form = this.lambdaForms.get(closure.body());
+				if (form == null) {
+					this.formless.put(closure.body(), Boolean.TRUE);
+				}
+				return form;
+			}
+		}
+
+		/** The bodies of the closures no form of the program is the form of. */
+		private final IdentityHashMap<List<LispVal>, Boolean> formless = new IdentityHashMap<>();
+
+		/**
+		 * The lambda forms as the interpreter resolved them, each beside the program's.
+		 */
+		private final List<LispCons[]> ranLambdas = new ArrayList<>();
 
 		private void indexLambdas(LispVal form, int home) {
 			ArrayDeque<LispVal> work = new ArrayDeque<>();
@@ -3596,15 +3747,6 @@ public final class StartupImage {
 		}
 
 		/**
-		 * The structure of a class object of the Java library ({@code java.lang.Class})
-		 * and its slots holding the methods its first questions listed, which the next
-		 * ones copy from ({@code Class.publicListed}, {@code Class.declaredListed}).
-		 */
-		private static final String CLASS_STRUCTURE = LispLayout.STRUCT_TAG_PREFIX + "java.lang.Class";
-
-		private static final List<String> CLASS_CACHES = List.of("publicMethods", "declaredMethods");
-
-		/**
 		 * Empties what a class object kept of the questions the start-up asked of it and
 		 * the annotations lines and string hashes kept once asked: the module asks its
 		 * first question again, as one without the image does, so the image holds none of
@@ -3621,8 +3763,9 @@ public final class StartupImage {
 				}
 			}
 			for (LispVal object : heap) {
-				if (object instanceof LispInstance instance && CLASS_STRUCTURE.equals(instance.layout().tag())) {
-					for (String cache : CLASS_CACHES) {
+				if (object instanceof LispInstance instance
+						&& StartupFold.CLASS_STRUCTURE.equals(instance.layout().tag())) {
+					for (String cache : StartupFold.CLASS_CACHES) {
 						int slot = instance.layout().slotIndex(cache);
 						if (slot >= 0) {
 							instance.setSlot(slot, LispNil.INSTANCE);
@@ -3644,7 +3787,12 @@ public final class StartupImage {
 		 */
 		private void fold() {
 			long started = System.nanoTime();
+			IdentityHashMap<LispVal, List<@Nullable LispVal>> held = CHECK_HEAP ? holdings() : null;
 			StartupFold analysis = walked(classObjects());
+			if (held != null) {
+				System.err.println("startup-image: the fold's questions left " + changes(held, holdings())
+						+ " objects of the heap other than the start-up left them");
+			}
 			if (analysis.abandoned()) {
 				// what the image adds is paid by what the fold drops: without it the
 				// module is the larger one
@@ -3717,6 +3865,85 @@ public final class StartupImage {
 			this.foldSummary = analysis.summary() + ", " + this.deadDefuns.size() + " functions dropped, "
 					+ (this.keptGlobals == null ? "every global" : this.keptGlobals.size() + " globals") + " kept, "
 					+ (System.nanoTime() - started) / 1_000_000 + " ms";
+		}
+
+		/**
+		 * Whether the heap is compared before and after the fold's walks
+		 * ({@code -Drontolisp.startup-image.fold.check-heap=true}): what a question of a
+		 * walk writes ({@link Run.Questions}) must be none of it. A measurement, for a
+		 * question added to those a walk asks.
+		 */
+		private static final boolean CHECK_HEAP = Boolean.getBoolean("rontolisp.startup-image.fold.check-heap");
+
+		/**
+		 * What each object the globals reach holds, by identity: an instance's slots, a
+		 * vector's elements, a cons's parts, a table's keys and values.
+		 */
+		private IdentityHashMap<LispVal, List<@Nullable LispVal>> holdings() {
+			IdentityHashMap<LispVal, Boolean> seen = new IdentityHashMap<>();
+			List<LispVal> heap = new ArrayList<>();
+			for (LispSymbol global : this.globals.values()) {
+				LispVal value = this.run.valueOf(global);
+				if (value != null) {
+					heap(value, seen, heap, new ArrayList<>(), new HashSet<>());
+				}
+			}
+			IdentityHashMap<LispVal, List<@Nullable LispVal>> held = new IdentityHashMap<>();
+			for (LispVal object : heap) {
+				List<@Nullable LispVal> parts = new ArrayList<>();
+				switch (object) {
+					case LispInstance instance -> {
+						for (int i = 0; i < instance.cellCount(); i++) {
+							parts.add(instance.slot(i));
+						}
+					}
+					case LispArray array -> {
+						for (LispVal element : array.data()) {
+							parts.add(element);
+						}
+					}
+					case LispCons cons -> {
+						parts.add(cons.car());
+						parts.add(cons.cdr());
+					}
+					case LispHashTable table -> {
+						for (LispHashTable.Entry entry : table.entries()) {
+							parts.add(entry.key());
+							parts.add(entry.value());
+						}
+					}
+					default -> {
+					}
+				}
+				held.put(object, parts);
+			}
+			return held;
+		}
+
+		/** How many objects are in one of two holdings alone, or hold another thing. */
+		private static int changes(IdentityHashMap<LispVal, List<@Nullable LispVal>> before,
+				IdentityHashMap<LispVal, List<@Nullable LispVal>> after) {
+			int changed = 0;
+			for (Map.Entry<LispVal, List<@Nullable LispVal>> entry : after.entrySet()) {
+				List<@Nullable LispVal> was = before.get(entry.getKey());
+				List<@Nullable LispVal> is = entry.getValue();
+				if (was == null || was.size() != is.size()) {
+					changed++;
+					continue;
+				}
+				for (int i = 0; i < was.size(); i++) {
+					if (was.get(i) != is.get(i)) {
+						changed++;
+						break;
+					}
+				}
+			}
+			for (LispVal object : before.keySet()) {
+				if (!after.containsKey(object)) {
+					changed++;
+				}
+			}
+			return changed;
 		}
 
 		/** The program resolved, and its forms beside the forms resolved, made once. */
@@ -4016,8 +4243,8 @@ public final class StartupImage {
 
 		private StartupFold newWalk(Starting start, StartupFold.Prepared prepared) {
 			return startingWith(new StartupFold(this.program, prepared, definition -> start.frozen().get(definition),
-					start.heap(), closure -> this.lambdaForms.get(closure.body()),
-					start.asked() == null ? null : start.asked().vector(), start.data(), this.restampedCells));
+					start.heap(), this::lambdaFormOf, start.asked() == null ? null : start.asked().vector(),
+					start.data(), this.restampedCells));
 		}
 
 		/**
@@ -4077,8 +4304,10 @@ public final class StartupImage {
 				return null;
 			}
 			analysis.finely(interned, classObjectsMade);
+			analysis.telling(TABLES && classObjectsMade);
 			try (Run.Questions questions = this.run.new Questions(this.globals.values(), this.functionNames,
-					CONSTANT_STEPS)) {
+					CONSTANT_STEPS, start.asked() == null ? null : start.asked().vector(), start.data(),
+					start.heap())) {
 				if (CONSTANTS) {
 					analysis.evaluatesWith(questions, true);
 				}
@@ -4106,7 +4335,11 @@ public final class StartupImage {
 				self.fallback = true;
 				return null;
 			}
-			try (Run.Questions questions = this.run.new Questions(List.of(), List.of(), CONSTANT_STEPS)) {
+			boolean tells = TABLES && classObjectsMade(start.data());
+			analysis.telling(tells);
+			try (Run.Questions questions = this.run.new Questions(tells ? this.globals.values() : List.of(),
+					tells ? this.functionNames : List.of(), CONSTANT_STEPS,
+					start.asked() == null ? null : start.asked().vector(), start.data(), start.heap())) {
 				if (CONSTANTS) {
 					analysis.evaluatesWith(questions, true);
 				}
@@ -4114,6 +4347,14 @@ public final class StartupImage {
 			}
 			return analysis;
 		}
+
+		/**
+		 * Whether a walk of the fold asks the start-up's interpreter what the tables of a
+		 * class's members answer ({@code StartupFold.MEMBER_TABLES};
+		 * {@code -Drontolisp.startup-image.fold.tables=false} for none).
+		 */
+		private static final boolean TABLES = !"false"
+			.equals(System.getProperty("rontolisp.startup-image.fold.tables"));
 
 		/** The fold, its strings of constants texts where no code it finds writes one. */
 		private StartupFold texts(@Nullable Asked asked, @Nullable StartupFold before, boolean fine) {
@@ -4155,7 +4396,7 @@ public final class StartupImage {
 				StartupFold analysis = startingWith(new StartupFold(this.program, prepared(),
 						definition -> definition.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
 								? frozenGlobal(name) : null,
-						heap, closure -> this.lambdaForms.get(closure.body()), null, null, this.restampedCells));
+						heap, this::lambdaFormOf, null, null, this.restampedCells));
 				if (asked != null && !analysis.filledAsAsked(asked.vector(), asked.places(), CLASS_OBJECT)) {
 					asked.forgotten();
 					return collect(null, before, texts, fine);
@@ -4163,11 +4404,14 @@ public final class StartupImage {
 				if (before != null) {
 					analysis.after(before);
 				}
+				boolean made = classObjectsMade(null);
 				if (fine) {
-					analysis.finely(interned(), classObjectsMade(null));
+					analysis.finely(interned(), made);
 				}
-				try (Run.Questions questions = this.run.new Questions(fine ? this.globals.values() : List.of(),
-						fine ? this.functionNames : List.of(), CONSTANT_STEPS)) {
+				boolean tells = TABLES && made;
+				analysis.telling(tells);
+				try (Run.Questions questions = this.run.new Questions(fine || tells ? this.globals.values() : List.of(),
+						fine || tells ? this.functionNames : List.of(), CONSTANT_STEPS, null, null, heap)) {
 					if (CONSTANTS) {
 						analysis.evaluatesWith(questions, texts);
 					}

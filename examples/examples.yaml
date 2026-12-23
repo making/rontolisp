@@ -50,6 +50,10 @@
 #                every example is. It gates the RUN legs ONLY -- a COMPILE leg
 #                never executes the program, so it stays green on every machine.
 #                A gated-out leg is a skip, not a failure.
+#   timeoutSeconds
+#                wall-clock cap on each process of the entry's legs (compile and
+#                run alike) in place of the suite's default, for one that is slow
+#                with nothing hung.
 #   stdin        text fed to the program's standard input (inline)
 #   stdinFile    ...or from a file, resolved under examples/
 #   expect       how to check RUN output -- exactly one of:
@@ -939,6 +943,8 @@ examples:
     note: reads dataset/train-*-ubyte (./download-mnist.sh)
   - path: deep-learning-from-scratch/ch06/weight-init-activation-histogram.lisp
     backends: [interpreter, jvm, wasm]
+    # the native binary's interpreter leg: 180-200 s of scalar matmul on an idle host
+    timeoutSeconds: 600
     expect:
       file: .expected/dlfs-weight-init-activation-histogram.txt
   - path: deep-learning-from-scratch/ch06/weight-init-compare.lisp

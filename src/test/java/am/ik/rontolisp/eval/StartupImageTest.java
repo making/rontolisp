@@ -1049,6 +1049,71 @@ class StartupImageTest {
 		return classes.append(instances).append(" };\n").append(picked).append(" };").toString();
 	}
 
+	// A program whose handler looks two methods of the JDK's interfaces up by their
+	// names,
+	// calls each on an object of its own class, and lists the methods of a class
+	private static final String LOOKED = """
+			import com.sun.net.httpserver.HttpServer;
+			import java.lang.reflect.Method;
+			import java.net.InetSocketAddress;
+			import java.util.Iterator;
+			import java.util.List;
+
+			public class Looked {
+
+			    static final class Both implements Iterable<String>, AutoCloseable {
+
+			        public Iterator<String> iterator() {
+			            return listed().iterator();
+			        }
+
+			        public void close() {
+			            shut();
+			        }
+
+			    }
+
+			    static final class Other implements AutoCloseable {
+
+			        public void close() {
+			        }
+
+			    }
+
+			    static List<String> listed() {
+			        return List.of("listed");
+			    }
+
+			    static void shut() {
+			        System.out.println("shut");
+			    }
+
+			    public static void main(String[] args) throws Exception {
+			        HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+			        server.createContext("/", exchange -> {
+			            StringBuilder out = new StringBuilder();
+			            try {
+			                Method iterator = Iterable.class.getMethod("iterator");
+			                out.append(iterator.invoke(new Both()) != null);
+			                Method close = AutoCloseable.class.getMethod("close");
+			                close.invoke(new Other());
+			                out.append(String.class.getMethods().length);
+			            }
+			            catch (Exception ex) {
+			                out.append(ex);
+			            }
+			            byte[] body = out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+			            exchange.sendResponseHeaders(200, body.length);
+			            exchange.getResponseBody().write(body);
+			            exchange.close();
+			        });
+			        server.start();
+			        System.out.println("listening");
+			    }
+
+			}
+			""";
+
 	@Test
 	void theHeapAStartUpLeftIsMadeAgainFromTheImage(@TempDir Path dir) throws Exception {
 		CompileFrontendAccess.Program program = closedReactor(dir, "Heap",
@@ -1309,6 +1374,22 @@ class StartupImageTest {
 		assertThat(forgotten).isPositive();
 		assertThat(globals).contains("Heap.COUNTS", "Heap.BY_IDENTITY", "Heap.MADE", "Heap.HOLDERS");
 		assertThat(leftOut).isNotEmpty().doesNotContain("Heap.COUNTS", "Heap.BY_IDENTITY", "Heap.MADE", "Heap.HOLDERS");
+		// A table over the class objects answering a class's members reads a text where
+		// the program runs, so of a class object of the heap it answers what the
+		// start-up's interpreter answers: a method looked up by its name in a known class
+		// is that method, called through its use alone -- what another method of the
+		// object it is called on calls is dropped, what its own calls and what the other
+		// lookup's calls are kept. And what a class object keeps of a question a walk
+		// asked, the methods the handler lists of a class, is none of the image's: it is
+		// made as the start-up left it
+		CompileFrontendAccess.Program looked = closedReactor(dir, "Looked", LOOKED);
+		StartupImage.Outcome told = StartupImage.apply(looked.forms(), looked.features(), StartupImage.Level.CONFIG,
+				null);
+		assertThat(told.declined()).isNull();
+		assertThat(told.program().stream().map(LispVal::print).toList())
+			.anyMatch(form -> form.startsWith("(DEFUN |Looked.listed()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Looked.Other.close()|"))
+			.noneMatch(form -> form.startsWith("(DEFUN |Looked.shut()|"));
 	}
 
 	@Test

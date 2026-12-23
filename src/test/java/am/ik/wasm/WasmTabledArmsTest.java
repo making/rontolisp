@@ -30,10 +30,13 @@ class WasmTabledArmsTest {
 	Path tempDir;
 
 	// Type 0: (i32, i32) -> i32; type 1: (i32, i32) -> (i32, i32), a block's that hands
-	// two values on.
+	// two values on; type 2: () -> i32 and type 3: (i32) -> i32, callees of arms that
+	// push their own arguments.
 	private static final Consumer<TypeDef> TYPES = types -> types
 		.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 })
-		.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32, Type.I32 });
+		.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32, Type.I32 })
+		.addFunc(new Type[] {}, new Type[] { Type.I32 })
+		.addFunc(new Type[] { Type.I32 }, new Type[] { Type.I32 });
 
 	private static final int[] LABELS = { 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3 };
 
@@ -109,7 +112,52 @@ class WasmTabledArmsTest {
 		// not taken.
 		bodies.add(body(0, w -> dispatch(w, arms.subList(0, 1), new int[400], 0, 0x40, -1)));
 		bodies.add(body(0, w -> dispatch(w, arms.subList(0, 1), new int[200], 0, 0x40, -1)));
-		byte[] module = module(new int[10], bodies, Map.of("d", 6, "h", 7, "p", 8, "q", 9));
+		// 10: arms that are tail calls of functions of another type, () -> i32, pushing
+		// nothing: each its callee's slot. The default's arm reads the index, which no
+		// such function has: it stays in the function, behind a test of the index, as
+		// the test in front of it goes to it.
+		List<Consumer<WasmWriter>> own = new ArrayList<>();
+		for (int k = 0; k < 8; k++) {
+			int callee = 12 + k % 4;
+			own.add(w -> op(w, Instruction.RETURN_CALL, callee));
+		}
+		own.add(w -> {
+			op(w, Instruction.GET_LOCAL, 1);
+			constant(w, 1000);
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.RETURN);
+		});
+		bodies.add(body(0, w -> dispatch(w, own, new int[] { 0, 1, 2, 3, 4, 5, 6, 7 }, 8, 0x40, 6)));
+		// 11: arms pushing the first parameter to functions of (i32) -> i32, labels that
+		// name the default's arm, which is a function of that type too.
+		List<Consumer<WasmWriter>> pushing = new ArrayList<>();
+		for (int k = 0; k < 8; k++) {
+			int callee = 16 + k % 2;
+			pushing.add(w -> {
+				op(w, Instruction.GET_LOCAL, 0);
+				op(w, Instruction.RETURN_CALL, callee);
+			});
+		}
+		pushing.add(w -> {
+			constant(w, 5);
+			w.write(Instruction.RETURN);
+		});
+		bodies.add(body(0, w -> dispatch(w, pushing, new int[] { 0, 1, 8, 2, 3, 8, 4, 5, 6, 7 }, 8, 0x40, -1)));
+		// 12..15: () -> 200 + k; 16, 17: x -> x + 300 + k.
+		for (int k = 0; k < 4; k++) {
+			int value = 200 + k;
+			bodies.add(body(0, w -> constant(w, value)));
+		}
+		for (int k = 0; k < 2; k++) {
+			int value = 300 + k;
+			bodies.add(body(0, w -> {
+				op(w, Instruction.GET_LOCAL, 0);
+				constant(w, value);
+				w.write(Instruction.I32_ADD);
+			}));
+		}
+		byte[] module = module(new int[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 3, 3 }, bodies,
+				Map.of("d", 6, "h", 7, "p", 8, "q", 9, "o", 10, "r", 11));
 		validate(module);
 
 		byte[] tabled = WasmTabledArms.table(module);
@@ -117,20 +165,23 @@ class WasmTabledArmsTest {
 		assertThat(tabled.length).isLessThan(module.length);
 		validate(tabled);
 		List<WasmSections.Section> sections = WasmSections.parseSections(tabled);
-		// one table: a slot a label and the default's, of 6, 7 and 8
-		int slots = 13 + 13 + 401;
+		// one table: a slot a label and the default's, of 6, 7, 8 and 11, a label's of 10
+		int slots = 13 + 13 + 401 + 8 + 11;
 		assertThat(Objects.requireNonNull(WasmSections.find(sections, 4)).payload()).containsExactly(1, 0x70, 1,
 				slots & 0x7F | 0x80, slots >> 7, slots & 0x7F | 0x80, slots >> 7);
 		// the slots: a callee where the arm handed the arguments on, else the function
 		// appended for the arm
 		byte[] element = Objects.requireNonNull(WasmSections.find(sections, 9)).payload();
 		assertThat(java.util.Arrays.copyOf(element, 7 + 26)).containsExactly(1, 0, Instruction.I32_CONST, 0,
-				Instruction.END, slots & 0x7F | 0x80, slots >> 7, 0, 1, 2, 3, 4, 5, 10, 11, 0, 1, 2, 3, 12, 0, 1, 2, 3,
-				4, 5, 13, 14, 0, 1, 2, 3, 15);
-		assertThat(java.util.Arrays.copyOfRange(element, 7 + 26, element.length)).hasSize(401).containsOnly(0);
+				Instruction.END, slots & 0x7F | 0x80, slots >> 7, 0, 1, 2, 3, 4, 5, 18, 19, 0, 1, 2, 3, 20, 0, 1, 2, 3,
+				4, 5, 21, 22, 0, 1, 2, 3, 23);
+		assertThat(java.util.Arrays.copyOfRange(element, 7 + 26, 7 + 26 + 401)).containsOnly(0);
+		// the callees of the arms that push their own arguments, whatever the type; the
+		// default's arm a function of their type
+		assertThat(java.util.Arrays.copyOfRange(element, 7 + 26 + 401, element.length)).containsExactly(12, 13, 14, 15,
+				12, 13, 14, 15, 16, 17, 24, 16, 17, 24, 16, 17, 16, 17, 24);
 		assertThat(WasmSections.parseFunctionSection(Objects.requireNonNull(WasmSections.find(sections, 3)).payload()))
-			.hasSize(16)
-			.containsOnly(0);
+			.containsExactly(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 3);
 		List<byte[]> entries = WasmSections
 			.parseCodeEntries(Objects.requireNonNull(WasmSections.find(sections, 10)).payload());
 		// the parameters, the index kept for the bound, an index past the labels the
@@ -147,20 +198,34 @@ class WasmTabledArmsTest {
 				Instruction.I32_CONST, 12, Instruction.I32_LT_U, Instruction.SELECT, Instruction.I32_CONST, 13,
 				Instruction.I32_ADD, Instruction.RETURN_CALL_INDIRECT, 0, 0, Instruction.END);
 		assertThat(entries.get(9)).isEqualTo(bodies.get(9));
-		assertThat(entries.get(10)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.I32_CONST, 0xE4, 0x00,
+		// the test in front of the index and the index past the labels go to the
+		// default's arm behind the call
+		assertThat(entries.get(10)).containsExactly(1, 1, Type.I32.code(), Instruction.BLOCK, 0x40,
+				Instruction.GET_LOCAL, 1, Instruction.I32_CONST, 6, Instruction.I32_GT_U, Instruction.BR_IF, 0,
+				Instruction.GET_LOCAL, 1, Instruction.TEE_LOCAL, 2, Instruction.I32_CONST, 8, Instruction.I32_GE_U,
+				Instruction.BR_IF, 0, Instruction.GET_LOCAL, 2, Instruction.I32_CONST, 0xAB, 0x03, Instruction.I32_ADD,
+				Instruction.RETURN_CALL_INDIRECT, 2, 0, Instruction.END, Instruction.GET_LOCAL, 1,
+				Instruction.I32_CONST, 0xE8, 0x07, Instruction.I32_ADD, Instruction.RETURN, Instruction.END);
+		// what the arms push in front of the index
+		assertThat(entries.get(11)).containsExactly(1, 1, Type.I32.code(), Instruction.GET_LOCAL, 0,
+				Instruction.GET_LOCAL, 1, Instruction.TEE_LOCAL, 2, Instruction.I32_CONST, 10, Instruction.GET_LOCAL, 2,
+				Instruction.I32_CONST, 10, Instruction.I32_LT_U, Instruction.SELECT, Instruction.I32_CONST, 0xB3, 0x03,
+				Instruction.I32_ADD, Instruction.RETURN_CALL_INDIRECT, 3, 0, Instruction.END);
+		assertThat(entries.get(18)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.I32_CONST, 0xE4, 0x00,
 				Instruction.I32_ADD, Instruction.END);
-		assertThat(entries.get(11)).containsExactly(1, 1, Type.I32.code(), Instruction.GET_LOCAL, 1,
+		assertThat(entries.get(19)).containsExactly(1, 1, Type.I32.code(), Instruction.GET_LOCAL, 1,
 				Instruction.SET_LOCAL, 2, Instruction.GET_LOCAL, 2, Instruction.GET_LOCAL, 0, Instruction.I32_MUL,
 				Instruction.END);
-		assertThat(entries.get(12)).containsExactly(0, Instruction.I32_CONST, 7, Instruction.END);
+		assertThat(entries.get(20)).containsExactly(0, Instruction.I32_CONST, 7, Instruction.END);
 		// the values handed in pushed again for the arm that takes them, not for the one
 		// that drops them nor the one that reaches under nothing
-		assertThat(entries.get(13)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.GET_LOCAL, 1,
+		assertThat(entries.get(21)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.GET_LOCAL, 1,
 				Instruction.I32_ADD, Instruction.END);
-		assertThat(entries.get(14)).containsExactly(0, Instruction.I32_CONST, 9, Instruction.END);
-		assertThat(entries.get(15)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.I32_CONST, 0xE8, 0x07,
+		assertThat(entries.get(22)).containsExactly(0, Instruction.I32_CONST, 9, Instruction.END);
+		assertThat(entries.get(23)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.I32_CONST, 0xE8, 0x07,
 				Instruction.I32_ADD, Instruction.END);
-		for (String export : List.of("d", "h", "p", "q")) {
+		assertThat(entries.get(24)).containsExactly(0, Instruction.I32_CONST, 5, Instruction.END);
+		for (String export : List.of("d", "h", "p", "q", "o", "r")) {
 			for (int index : new int[] { 0, 5, 6, 7, 8, 10, 11, 12, 399, 400, 1000, -1 }) {
 				@Nullable String answer = invoke(module, export, 3, index);
 				if (answer != null) {
@@ -242,7 +307,8 @@ class WasmTabledArmsTest {
 			op(w, Instruction.BR, 0);
 		});
 		bodies.add(body(1, w -> dispatch(w, branching, LABELS, 8, 0x40, -1)));
-		// 9: an arm reads a local the dispatcher wrote in front of the dispatch
+		// 9: an arm reads a local the dispatcher wrote in front of the dispatch (not the
+		// default's, which would stay in the function)
 		List<Consumer<WasmWriter>> reading = new ArrayList<>(handingOn);
 		reading.add(w -> {
 			op(w, Instruction.GET_LOCAL, 2);
@@ -251,7 +317,7 @@ class WasmTabledArmsTest {
 		bodies.add(body(1, w -> {
 			constant(w, 42);
 			op(w, Instruction.SET_LOCAL, 2);
-			dispatch(w, reading, LABELS, 8, 0x40, -1);
+			dispatch(w, reading, new int[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3 }, 0, 0x40, -1);
 		}));
 		// 10: the dispatch stands in a try_table, whose handlers a tail call leaves
 		List<Consumer<WasmWriter>> returning = new ArrayList<>(handingOn);
