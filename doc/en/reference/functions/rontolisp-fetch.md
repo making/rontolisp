@@ -34,7 +34,9 @@ The optional second argument is an options property list. Recognized keys:
   case-insensitively; any other method is an error.
 - `:headers` — request headers, an alist of `(name . value)` string pairs.
 - `:body` — the request body: a string, sent as its UTF-8, or an `(unsigned-byte 8)`
-  vector, sent as its octets (omit for no body).
+  vector, sent as its octets, up to the fill pointer where it has one (omit for no
+  body); a value of any other kind is an error. The contents are taken at the call:
+  a later change to the vector is not sent.
 - `:connect-timeout` — how long the connection may take to be established, a
   positive integer of milliseconds (omit, or `nil`, for no limit).
 - `:first-byte-timeout` — how long the response may take to start arriving,

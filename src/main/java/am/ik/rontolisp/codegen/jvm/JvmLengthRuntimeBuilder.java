@@ -20,8 +20,8 @@ import am.ik.rontolisp.compiler.OperandTypes;
  * <p>
  * A string returns its character count (the stored length minus the two surrounding
  * quotes); a vector (rank-1 array) returns its element count; a list's cons cells are
- * counted (Common Lisp sequences). A rank-2+ array is not a sequence, so it throws; any
- * other value -- a symbol, a number, a hash table, a dotted list's tail -- is
+ * counted (Common Lisp sequences). A rank-2+ array is not a sequence either; it and any
+ * other value -- a symbol, a number, a hash table, a dotted list's tail -- signal
  * {@code LENGTH}'s {@code SEQUENCE} type-error ({@link JvmOperandTypeRuntime}). An array
  * is an {@link java.util.ArrayList} whose slot 0 holds the {@code {dims, fillPointer,
  * adjustable}} header (see {@link JvmArrayRuntimeBuilder}), so its element count is the
@@ -68,7 +68,6 @@ final class JvmLengthRuntimeBuilder {
 			MethodRefEntry longValueOf, ClassEntry selfClass, @Nullable MethodRefEntry lispArray,
 			JvmOperandTypeRuntime.ConsShape consShape) {
 		ClassEntry arrayListClass = cp.classEntry("java/util/ArrayList");
-		ClassEntry rtExClass = cp.classEntry("java/lang/RuntimeException");
 		// _scount(s) returns the CHARACTER-visible length of the content inside the
 		// surrounding quote framing, so a supplementary code point in it counts as one
 		// character -- and answers without re-counting a string it has already proven
@@ -78,7 +77,6 @@ final class JvmLengthRuntimeBuilder {
 		MethodRefEntry alGet = cp.methodRef(arrayListClass, "get", "(I)Ljava/lang/Object;");
 		MethodRefEntry alSize = cp.methodRef(arrayListClass, "size", "()I");
 		MethodRefEntry startsWith = cp.methodRef(stringClass, "startsWith", "(Ljava/lang/String;)Z");
-		MethodRefEntry rtExInit = cp.methodRef(rtExClass, "<init>", "(Ljava/lang/String;)V");
 
 		// Slots: 0 = v, 1/2 = count (long accumulator for the list case), 3 = the
 		// array's slot-0 header (Object[]) or the walk's cell, 4 = the cell's car.
@@ -135,11 +133,7 @@ final class JvmLengthRuntimeBuilder {
 		a.loadConstant(1);
 		a.if_icmpeq(rank1);
 		// rank 2+: not a sequence.
-		a.new_(rtExClass);
-		a.dup();
-		a.ldc(cp.stringEntry("length: argument is not a sequence (multidimensional array)"));
-		a.invokespecial(rtExInit);
-		a.athrow();
+		a.goto_(notSequence);
 		a.labelBinding(rank1);
 		MethodCode.Label noFillPointer = a.newLabel();
 		a.aload(3);

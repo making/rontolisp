@@ -161,9 +161,6 @@ A skipping case names the divergence. Not pinned (the corpus looks fields up by 
 - **Component** `:headers` lack `transfer-encoding` (the host strips it).
 - **JDK backends over HTTPS** negotiate HTTP/2 where offered, so no hop-by-hop fields; the runner
   reports `connection` / `transfer-encoding` as sent.
-- **A `:body` of octets that is no simple vector** (a fill pointer, adjustable, displaced) is sent by
-  `--native` and `--host-fetch` alone; the interpreter and the JVM signal, a component traps, as it
-  does for a list or a general vector, which signal elsewhere (`.todo/p08`).
 
 Component traps the corpus found:
 - **The readable end of the request's transmission future must stay open until the reply body is
@@ -330,12 +327,23 @@ header/trailer messages, concatenated members, a zlib preset dictionary read as 
 
 ## The request body
 
-**`:body` is a string (sent as UTF-8) or an `(unsigned-byte 8)` vector (sent as its octets) on every
-transport.** Interpreter `Environment.fetchBody` (anything else signals naming both kinds); JVM hands
-the vector's `byte[]` to `RontoFetch`; component `%http-write-body`, awaited a piece at a time
-behind the future `fetch` answered, so an origin that reads the body late holds neither the call nor
-the program (as on the JDK backends and the runner); playground `BrowserHttp` as ISO-8859-1 tagged
-`hasBody` "2".
+**`:body` is a string (sent as UTF-8) or an `(unsigned-byte 8)` vector of any shape (its octets up to
+the fill pointer) on every transport; any other value signals at the CALL, `fetch: :body expects a
+string or an (unsigned-byte 8) vector`.** What is sent is a copy made at the call: the JDK client and
+a component read the body as they send it, after the program may have written the vector anew. The
+copy is also what packs one with a fill pointer, an adjustable or a displaced one, each a general
+array.
+- Interpreter `Environment.fetchBody`; JVM `_fetchOctets` packs (`%array-alike`, `_rmGet`),
+  `RontoFetch.start` copies or refuses (a symbol is a `String` too, with no quotes framing it);
+  playground `BrowserHttp` as ISO-8859-1 tagged `hasBody` "2".
+- Component: `rontolisp:fetch` checks -- raised in `%fetch-run`, a refusal would signal at the await
+  -- and `%fetch-send` copies (`-write-behind` copies a string alone for a caller that awaits). What
+  the origin has yet to take is written on behind the future `fetch` answered, so one that reads the
+  body late holds neither the call nor the program (as on the JDK backends and the runner).
+- Size: the check and the copy are 0.3 to 0.5 KB of a component whose `fetch` takes options at
+  `--optimize=size`, 0.8 to 1.1 KB at the default (`gzip -9` up to 0.3), nearly all of it the
+  `typep` spelled out where it stands. Where every call names the URL alone, `(getf nil ...)` folds
+  them and the method's check away; a `getf` helper of the library's own stops the fold (+0.3 KB).
 
 **`--host-fetch` and `--native` hand the host the body's octets BESIDE the request JSON**
 (`%host-fetch-octets`, an `:octets` argument, whichever the body boundary); the record's `body` says
@@ -353,9 +361,11 @@ refuses a GET given one).
   (`HostGlueEmitter.fetchEntries`), the browser's (`web/BrowserModule`) -- and a hand-written
   `env.fetch`.
 
-Pins: `fetch-spec.yaml` `an-octet-vector-body-is-sent-as-it-is` and
+Pins: `fetch-spec.yaml` `an-octet-vector-body-is-sent-as-it-is`,
+`an-unsupported-method-or-body-signals-at-the-call` and
 `a-large-body-arrives-whole-across-chunks` (16,777,216 characters, then as many octets no text
-holds, that the origin reads only once the program's next request has come; four legs),
+holds, that the origin reads only once the program's next request has come, the last element written
+anew in between; four legs),
 `WasmHostFetchBodyE2eTest` (every kind of body at a hand-written host, 1,200,000 octets among them),
 `WasmHostGlueE2eTest` (the glue's: no `Content-Type` added),
 `ClojureHttpClientHostFetchE2eTest#anOctetBodyLeavesThroughTheHostsFetchAsItsOctets`,

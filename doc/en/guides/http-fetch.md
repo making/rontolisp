@@ -82,7 +82,7 @@ general [overlapping-work](async.md#overlapping-work) behavior of futures:
 
 The optional second argument is an options property list with `:method`
 (a string, default `"GET"`), `:headers` (an alist of `(name . value)` string
-pairs) and `:body` (a string):
+pairs) and `:body` (a string, or an `(unsigned-byte 8)` vector for a binary body):
 
 ```lisp
 ;; GET with request headers (an alist of (name . value) string pairs)

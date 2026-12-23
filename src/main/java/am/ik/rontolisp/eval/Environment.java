@@ -99,6 +99,7 @@ import am.ik.rontolisp.reader.LispReadException;
 import am.ik.rontolisp.runtime.RontoCharFileReader;
 import am.ik.rontolisp.runtime.RontoCharFileWriter;
 import am.ik.rontolisp.runtime.RontoConditionVariable;
+import am.ik.rontolisp.runtime.RontoFetch;
 import am.ik.rontolisp.runtime.RontoInflate;
 import am.ik.rontolisp.runtime.RontoIoFileStream;
 import am.ik.rontolisp.runtime.RontoProcess;
@@ -3604,22 +3605,26 @@ public final class Environment implements Scope {
 				LispNames.FETCH + ": " + key.toLowerCase(Locale.ROOT) + " expects a positive integer of milliseconds");
 	}
 
-	// Resolves the :body option (default none). Must be a string when present.
-	// The request body: a string's text, a packed octet vector's octets (copied: the
-	// request outlives the call, the vector may not stay as it is), or null for none.
+	// The request body: a string's text, an (unsigned-byte 8) vector's octets, or null
+	// for none. Anything else is refused at the call, in the words every transport uses.
+	// The octets are a copy: the request outlives the call, the vector may not stay as
+	// it is. Copying is also what packs a vector with a fill pointer, an adjustable or a
+	// displaced one, each a general array.
 	private static @Nullable Object fetchBody(LispVal options) {
-		LispVal bodyVal = plistGet(options, ":BODY");
-		if (bodyVal instanceof LispNil) {
-			return null;
-		}
-		if (bodyVal instanceof LispString str) {
-			return str.value();
-		}
-		if (bodyVal instanceof LispIntVector octets && octets.width() == 8) {
-			return octets.octets().clone();
-		}
-		throw new LispEvalException(
-				LispNames.FETCH + " :body must be a string or an (unsigned-byte 8) vector, got: " + bodyVal.print());
+		return switch (plistGet(options, ":BODY")) {
+			case LispNil ignored -> null;
+			case LispString text -> text.value();
+			case LispIntVector packed when packed.width() == 8 -> packed.octets().clone();
+			case LispArray general when general.dimensions().length == 1
+					&& general.elementTypeCode() == ArrayElementTypes.UNSIGNED_BYTE_8 -> {
+				byte[] octets = new byte[general.effectiveLength()];
+				for (int i = 0; i < octets.length; i++) {
+					octets[i] = (byte) exactIntElement(LispNames.FETCH, general.readFlat(i));
+				}
+				yield octets;
+			}
+			default -> throw new LispEvalException(RontoFetch.BODY_REFUSAL);
+		};
 	}
 
 	private static List<HttpSupport.Header> parseHeaderAlist(LispVal headers) {
@@ -5064,15 +5069,13 @@ public final class Environment implements Scope {
 			}
 			if (args.get(0) instanceof LispArray array) {
 				if (array.dimensions().length != 1) {
-					throw new LispEvalException(LispNames.LENGTH + ": argument is not a sequence (rank-"
-							+ array.dimensions().length + " array)");
+					throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SEQUENCE, LispNames.LENGTH);
 				}
 				return new LispInteger(array.effectiveLength());
 			}
 			if (args.get(0) instanceof LispFloatArray fa) {
 				if (fa.rank() != 1) {
-					throw new LispEvalException(
-							LispNames.LENGTH + ": argument is not a sequence (rank-" + fa.rank() + " array)");
+					throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SEQUENCE, LispNames.LENGTH);
 				}
 				return new LispInteger(fa.totalSize());
 			}
@@ -5083,8 +5086,7 @@ public final class Environment implements Scope {
 				// A rank-1 quantized matrix is a sequence of its dequantized values, as
 				// a packed vector is; a rank-2 one is not.
 				if (qm.rank() != 1) {
-					throw new LispEvalException(
-							LispNames.LENGTH + ": argument is not a sequence (rank-" + qm.rank() + " array)");
+					throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SEQUENCE, LispNames.LENGTH);
 				}
 				return new LispInteger(qm.totalSize());
 			}

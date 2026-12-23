@@ -1218,6 +1218,7 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 | `(endp 5)`, `(dolist (x 5))`, `(dolist (x '(1 2 . 3)))` | `ENDP: ... LIST` |
 | `(char "ab" nil)`, `(schar "ab" 1.5)` | `CHAR:` / `SCHAR: ... INTEGER` |
 | `(length 5)`, `(length 'foo)`, `(length (make-hash-table))` | `LENGTH: ... SEQUENCE` |
+| `(length m)`, `(subseq m 0)`, `(copy-seq m)`, `(loop for x across m ...)`, `(write-sequence m s)` (`m` a rank-2 array) | `LENGTH:` / `SUBSEQ:` / `SUBSEQ:` (copy-seq expands to subseq) / `LENGTH:` / `WRITE-SEQUENCE: ... SEQUENCE` |
 | `(last 5)`, `(mapcar #'1+ 5)` and `mapc`/`mapcan`/`maplist`/`mapl`/`mapcon` | `LAST:` / `MAPCAR: ... LIST` |
 | `(rplaca 5 0)`, `(rplacd nil 0)`, `(setf (car 5) 0)` | `RPLACA:` / `RPLACD: ... CONS` |
 | `(loop for x in 5 ...)`, `(loop for x in '(1 2 . 3) ...)` | `ENDP: ... LIST` |
@@ -1236,6 +1237,17 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 | `(get-output-stream-string (make-string-input-stream "a"))`, of `*error-output*` | `GET-OUTPUT-STREAM-STRING: ... (AND STRING-STREAM (SATISFIES OUTPUT-STREAM-P))` |
 | `(rontolisp:stream-read 1)`, `(rontolisp:stream-close nil)`, `(rontolisp:stream-write 1 "x")` | `STREAM-READ:` / `STREAM-CLOSE:` / `STREAM-WRITE: ... (SATISFIES RONTOLISP:STREAMP)` |
 
+- **A rank-2+ array is no sequence** (2026-12-24): `length`, `subseq`, `copy-seq`, `loop ... across`
+  (through `length`) and `write-sequence` signal the operator's `SEQUENCE` type-error on all four
+  backends (wasm-GC: EH mode; outside it they trap, byte-identical). Wasm `_seq_len`'s general-array
+  and `TYPE_FARRAY` rank arms `emitNotSequence`; JVM `_length` jumps to `notSequence`, `_fvLength`
+  refuses packed rank-n with the packed value as datum, `_qmLength` calls `_teRaw`/`_opTypeErr`;
+  the interpreter's rank checks throw `OperandTypeException`. `subseqDispatch` tests `(and (%arrayp x)
+  (eq (array-rank x) 1))` -- not `vectorp`, whose string arm cost ~1.7 KB a program. `write-sequence`
+  checks `%check-sequence` under `WRITE-SEQUENCE` in its array arm (after `%write-sequence-packed`
+  declines, so a packed rank-2 buffer still moves raw bytes) and in `%gray-write-sequence-dispatch`
+  (after the bounds check; `WRITE-SEQUENCE` is a named sequence operator for wasm's table). Pinned by
+  `WrongTypeArgumentFixture` and ci-spec `sequence-and-accessor-operators-name-their-wrong-type-argument`.
 - **`copy-list` of a non-list**: FUNNEL-TYPED (`Environment.requireListArgument`; `%copy-list-runtime`'s
   `(%check-list x 'copy-list)`, the shared instance-free funnel).
 - **The stream operators that take a stream, not a designator** (SBCL 2.2.9): `close` and

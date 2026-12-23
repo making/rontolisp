@@ -18,6 +18,11 @@ Same lesson as `.kb/wasm-shared-coercion.md`, `.kb/sequence-op-runtimes.md`.
 - **The `DeclaredArrayTypes` short-circuit stays at the site**: an argument pinned to a
   packed integer vector compiles to a trapping `ref.cast` + `array.len` and never calls
   (`.kb/declarations-type-checks.md`).
+- **A rank-2+ array is no sequence** (2026-12-24): `_seq_len`'s general-array and `TYPE_FARRAY`
+  rank arms emit the `LENGTH` `SEQUENCE` type-error (`emitNotSequence`; in EH mode only, outside it
+  the same `unreachable`); `_length` jumps to its `notSequence` error, `_fvLength` refuses packed
+  rank-n with the packed value as datum, `_qmLength` calls `_teRaw`/`_opTypeErr`, and the
+  interpreter's rank checks throw `OperandTypeException`.
 - Both optimize levels emit the call; not a `prefersSizeOverSpeed()` trade, except at a
   site pinned to the general kind (below).
 - Marginal cost of one more generic site: single-digit bytes. Rows:

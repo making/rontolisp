@@ -21,8 +21,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * The JVM backend's {@code rontolisp:fetch} transport, called from the emitted
  * {@code _fetch}: the request is built, sent and its reply converted as real Java here
  * instead of hand-assembled bytecode. The emitted method keeps only what must be bytecode
- * -- reading the options plist, refusing an unsupported method AT THE CALL, and rendering
- * each argument to its text through the program's own {@code _strv}.
+ * -- reading the options plist, refusing an unsupported method AT THE CALL, and what
+ * reads the program's own array representation: a character vector rendered to its text,
+ * an octet vector packed.
  *
  * <p>
  * {@link #start} answers a future that settles ONCE to the response plist, so every await
@@ -61,6 +62,13 @@ public final class RontoFetch {
 	 */
 	public static final String USER_AGENT_HEADER = "User-Agent";
 
+	/**
+	 * What {@code fetch} signals at the call for a {@code :body} it does not send, in the
+	 * words of the transports written in Lisp ({@code http.lisp},
+	 * {@code HostFetchLibrary}).
+	 */
+	public static final String BODY_REFUSAL = "fetch: :body expects a string or an (unsigned-byte 8) vector";
+
 	private RontoFetch() {
 	}
 
@@ -69,22 +77,25 @@ public final class RontoFetch {
 	 * @param url the request URL
 	 * @param method the canonical (upper-case) method, already validated
 	 * @param headers the caller's request fields as a flat name, value, ... list
-	 * @param body the request body -- its text, sent as UTF-8, or an octet vector (a
-	 * {@code byte[]}), sent as it is -- or {@code null} for none
+	 * @param body the {@code :body} option as the program's value, a character vector
+	 * rendered and an octet vector packed: a string is sent as its UTF-8 octets, a
+	 * {@code byte[]} as it is at the call, and {@code null} is no body
 	 * @param defaultUserAgent the user-agent a request whose fields name none carries
 	 * @param connectTimeout the {@code :connect-timeout} option as the program wrote it
 	 * (milliseconds, a {@code Long}), or {@code null} for none
 	 * @param firstByteTimeout the {@code :first-byte-timeout} option, the same way
 	 * @return a {@link CompletableFuture} settling to the response plist
-	 * @throws RuntimeException at the call, when a timeout is no positive integer
+	 * @throws RuntimeException at the call, when the body is of another kind or a timeout
+	 * is no positive integer
 	 */
 	public static Object start(String url, String method, List<String> headers, Object body, String defaultUserAgent,
 			Object connectTimeout, Object firstByteTimeout) {
+		Object content = content(body);
 		long connectMillis = millis(connectTimeout, ":connect-timeout");
 		long firstByteMillis = millis(firstByteTimeout, ":first-byte-timeout");
 		HttpRequest request;
 		try {
-			request = request(url, method, headers, body, defaultUserAgent, firstByteMillis);
+			request = request(url, method, headers, content, defaultUserAgent, firstByteMillis);
 		}
 		catch (RuntimeException ex) {
 			return RontoFuture.of(CompletableFuture
@@ -96,6 +107,21 @@ public final class RontoFetch {
 		// A RontoFuture, so an await that resolved it lets the next one go on
 		return RontoFuture.of(client(connectMillis).sendAsync(request, HttpResponse.BodyHandlers.ofPublisher())
 			.thenApply(RontoFetch::plist));
+	}
+
+	// What the request sends of the :body option: a string's text, or a copy of the
+	// octets, which the client reads after the call, where the program may already have
+	// written them anew. A symbol is a String too, without the frame of a string's
+	// quotes. Null is no body; this package cannot import the annotation that would say
+	// so (it would travel with the class).
+	@SuppressWarnings("NullAway")
+	private static Object content(Object body) {
+		return switch (body) {
+			case null -> null;
+			case byte[] octets -> octets.clone();
+			case String framed when framed.startsWith("\"") -> framed.substring(1, framed.length() - 1);
+			default -> throw new RuntimeException(BODY_REFUSAL);
+		};
 	}
 
 	/**

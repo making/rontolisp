@@ -1804,8 +1804,9 @@ Of 96 programs of the size report, the Java examples and the Workers 89 shrink, 
 none grows; two gain gzipped (shop at size 147 B, a hello world's component 3). The first request
 under node 24 takes the same (thread CPU, the order the processes start in rotated, the median of the
 rounds' differences and its 95 % interval): spring-boot-webmvc's -3.6 ms [-10.0, +5.6] of 255 over 99
-rounds, a copy of the module before beside it -3.1 [-11.8, +2.9]; rest-controller's 209 of 211, the
-copy 208 (medians of 24). Medians of 24 rounds alone had put Boot's 13 ms behind.
+rounds, a copy of the module before beside it -3.1 [-11.8, +2.9]; rest-controller's -1.8 [-4.9, +2.4]
+of 211 over 24, the copy -1.0 [-3.1, +1.8]. The medians of 24 rounds, unpaired, had put Boot's 13 ms
+behind.
 
 Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`,
 `WasmLispCompilerTest#aLongQuotedListKeepsNoMoreThanOneRunOfCellsOnTheOperandStack`.

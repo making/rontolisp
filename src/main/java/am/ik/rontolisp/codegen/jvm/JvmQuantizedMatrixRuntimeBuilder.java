@@ -17,6 +17,7 @@ import am.ik.jvm.MethodCode;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.codegen.jvm.JvmArrayRuntimeBuilder.ArrayMethod;
+import am.ik.rontolisp.compiler.OperandTypes;
 
 /**
  * The JVM-compiled arm of the {@code rontolisp:quantized-matrix} type
@@ -152,7 +153,7 @@ final class JvmQuantizedMatrixRuntimeBuilder {
 			MethodRefEntry sbAppendStr, MethodRefEntry sbAppendInt, MethodRefEntry sbToString,
 			MethodRefEntry stringLastIndexOf, MethodRefEntry stringSubstring, MethodRefEntry stringEquals,
 			MethodRefEntry bf16Value, MethodRefEntry bf16Bits, MethodRefEntry systemArraycopy, MethodRefEntry ckBound,
-			MethodRefEntry rankErr) {
+			MethodRefEntry rankErr, MethodRefEntry teRaw, MethodRefEntry opTypeErr) {
 
 	}
 
@@ -214,7 +215,9 @@ final class JvmQuantizedMatrixRuntimeBuilder {
 				cp.methodRef(cp.classEntry("java/lang/System"), "arraycopy",
 						"(Ljava/lang/Object;ILjava/lang/Object;II)V"),
 				self(cp, selfClass, JvmOperandTypeRuntime.CK_BOUND, JvmOperandTypeRuntime.CK_BOUND_DESC),
-				self(cp, selfClass, JvmArrayRuntimeBuilder.RANK_ERR, JvmArrayRuntimeBuilder.RANK_ERR_DESC));
+				self(cp, selfClass, JvmArrayRuntimeBuilder.RANK_ERR, JvmArrayRuntimeBuilder.RANK_ERR_DESC),
+				self(cp, selfClass, JvmOperandTypeRuntime.TE_RAW, JvmOperandTypeRuntime.TE_RAW_DESC),
+				self(cp, selfClass, JvmOperandTypeRuntime.OP_TYPE_ERR, JvmOperandTypeRuntime.OP_TYPE_ERR_DESC));
 		List<ArrayMethod> methods = new ArrayList<>();
 		methods.add(buildInt(r));
 		methods.add(buildPutInt(r));
@@ -580,7 +583,7 @@ final class JvmQuantizedMatrixRuntimeBuilder {
 		return method(r, DIMS, UNARY_DESC, 9, 4, a);
 	}
 
-	// _qmLength(arr): dim 0 at rank 1; a rank-2 matrix is no sequence.
+	// _qmLength(arr): dim 0 at rank 1; a rank-2 matrix is LENGTH's SEQUENCE type-error.
 	private static ArrayMethod buildLength(Refs r) {
 		MethodCode a = new MethodCode();
 		a.aload(0);
@@ -590,7 +593,13 @@ final class JvmQuantizedMatrixRuntimeBuilder {
 		headerInt(a, r, 1, 4);
 		a.loadConstant(1);
 		a.if_icmpeq(rank1);
-		throwMessage(a, r, "length: argument is not a sequence (rank-2 array)");
+		a.aload(0);
+		a.ldc(r.cp().stringEntry(OperandTypes.Kind.SEQUENCE.name()));
+		a.invokestatic(r.teRaw());
+		a.ldc(r.cp().stringEntry(LispNames.LENGTH));
+		a.ldc(r.cp().stringEntry(OperandTypes.Kind.SEQUENCE.name()));
+		a.invokestatic(r.opTypeErr());
+		a.athrow();
 		a.labelBinding(rank1);
 		headerInt(a, r, 1, 8);
 		a.i2l();

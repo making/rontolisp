@@ -725,6 +725,7 @@
   (let ((target (%stream-target stream)))
     (if (%obj-p target)
         (progn
+          (%check-sequence sequence 'write-sequence)
           (rontolisp:stream-write-sequence target sequence start
                                            (if end end (length sequence)))
           sequence)

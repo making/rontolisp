@@ -4916,12 +4916,10 @@ public final class JvmLispCompiler implements LispCompiler {
 		Utf8Entry gensymCtrFieldName = cp.utf8Entry(JvmGensymCompiler.CTR_FIELD);
 		Utf8Entry gensymCtrFieldDesc = cp.utf8Entry(JvmGensymCompiler.CTR_DESC);
 
-		// fetch runtime helper body (only when the program uses rontolisp:fetch; the
+		// fetch runtime helper bodies (only when the program uses rontolisp:fetch; the
 		// generic _await lives in the async runtime).
-		final JvmFetchRuntimeBuilder.@Nullable FetchRuntime fetchRuntimeBodies = usesFetch ? JvmFetchRuntimeBuilder
-			.build(cp, objectArrayClass, stringClass, stringLength, stringSubstring, usesArrays
-					? cp.methodRef(thisClass, JvmArrayRuntimeBuilder.STRV, JvmArrayRuntimeBuilder.STRV_DESC) : null)
-				: null;
+		final List<JvmFetchRuntimeBuilder.FetchMethod> fetchRuntimeBodies = usesFetch ? JvmFetchRuntimeBuilder.build(cp,
+				thisClass, objectArrayClass, stringClass, stringLength, stringSubstring) : List.of();
 
 		// The sized-stack launcher (.kb/interpreter-stack.md): main runs the program on a
 		// thread of its own, sized by -Drontolisp.stack, and the old main body becomes
@@ -6147,8 +6145,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, geomRuntime.readyName(),
 					geomRuntime.readyDesc(), geomRuntime.readyCode());
 		}
-		if (fetchRuntimeBodies != null) {
-			JvmFetchRuntimeBuilder.FetchMethod fm = fetchRuntimeBodies.fetch();
+		for (JvmFetchRuntimeBuilder.FetchMethod fm : fetchRuntimeBodies) {
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, fm.name(), fm.desc(), fm.code());
 		}
 		if (asyncRuntimeBodies != null) {
