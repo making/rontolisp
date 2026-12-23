@@ -1383,7 +1383,9 @@ budget's unit.
 
     `hello-mvcfn` `-Pspring` (749,754 / 417,438, closed by the fine walk), the lite hello
     world, `hello-servlet` and the eight other closed Java Workers and components of the
-    corpus the same bytes; the eight Workers' answers under node 24 the same (3 to 15
+    corpus the same bytes, as are its 82 other modules (the Java examples at default and
+    `size`, the Workers at `size`, the components, size-report's rows) and ci-spec's cases
+    as one program at three levels; the eight Workers' answers under node 24 the same (3 to 15
     requests each). The Boot Worker's compile, pairs started together (three on
     `e4ac09c14`, one on the merged tree; load 8 to 40): its fold 57.0, 88.2, 62.8 -> 49.0,
     56.8, 63.5 s; the process's user CPU 990, 1,107, 1,085, 976 -> 941, 1,140, 1,110, 947
