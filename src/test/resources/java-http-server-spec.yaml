@@ -20,7 +20,8 @@
 # --host-sockets, the host's connect() one over node:net.
 #
 # A request's `expected` is what a JDK 25 answers -- the status, the fields `show`
-# names, the body -- and the JDK leg checks that it still is. `deviates` holds, by leg,
+# names, the body (its length and SHA-256 where `digest`) -- and the JDK leg checks that
+# it still is. `deviates` holds, by leg,
 # what a leg answers instead (each a difference doc/*/java/deviations.md states), and
 # `skip` the legs a request is not sent on, with the reason; `unanswered` is how many
 # seconds a leg waits for an answer it is not to give. `log` is what the program
@@ -309,6 +310,19 @@ programs:
               out.close();
           }
 
+          // More than the sockets on the way hold, and no more than a component's writer
+          // may be ahead of its client by; the one buffer is another chunk each time.
+          static void flood(HttpExchange exchange) throws IOException {
+              exchange.sendResponseHeaders(200, 0);
+              OutputStream out = exchange.getResponseBody();
+              byte[] chunk = new byte[2000000];
+              for (int i = 0; i < 8; i++) {
+                  chunk[0] = (byte) ('a' + i);
+                  out.write(chunk);
+              }
+              out.close();
+          }
+
           static void count(HttpExchange exchange) throws IOException {
               synchronized (LOCK) {
                   counting++;
@@ -510,6 +524,7 @@ programs:
               });
               server.createContext("/chunked", Server::chunked);
               server.createContext("/stream", Server::stream);
+              server.createContext("/flood", Server::flood);
               server.createContext("/count", Server::count);
               server.createContext("/counted", exchange -> text(exchange, 200,
                   "count " + count + " within the pool's bound " + (most >= 1 && most <= 4)));
@@ -929,6 +944,15 @@ programs:
           reactor: |
             200
             first|unseen
+      # the test reads one octet, and the others once /hello was answered
+      - name: a-client-that-reads-slowly-holds-up-nobody
+        request: GET /flood
+        first: "a"
+        meanwhile: GET /hello
+        digest: true
+        expected: |
+          200
+          16000000 octets of SHA-256 20c4709f84fd7d674404f954d330e475e365b68a3c2fe1412230c1fa733849c0
       - name: handlers-at-once-under-an-executor
         request: GET /count
         times: 16

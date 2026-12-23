@@ -1244,7 +1244,7 @@ public final class WasmComponentBuilder {
 			if (!imported.calls().isEmpty() || !imported.asyncs().isEmpty()) {
 				// async calls await through the waitable-set; the async (non-blocking)
 				// stream/future built-in wrappers park on it when BLOCKED
-				for (String field : WasmComponentImportCompiler.WAITABLE_FIELDS) {
+				for (String field : WasmComponentImportCompiler.waitableFields(imported)) {
 					if (!seen.add(field)) {
 						continue;
 					}
@@ -1431,7 +1431,7 @@ public final class WasmComponentBuilder {
 			if (!imported.calls().isEmpty() || !imported.asyncs().isEmpty()) {
 				// async calls await through the waitable-set; the async (non-blocking)
 				// stream/future built-in wrappers park on it when BLOCKED
-				for (String field : WasmComponentImportCompiler.WAITABLE_FIELDS) {
+				for (String field : WasmComponentImportCompiler.waitableFields(imported)) {
 					if (!seen.add(field)) {
 						continue;
 					}
@@ -1491,10 +1491,11 @@ public final class WasmComponentBuilder {
 					: (WasmComponentImportCompiler.asyncReadNeedsRealloc(async)
 							? ComponentWriter.canonFutureReadAsync(type, 0, 0)
 							: ComponentWriter.canonFutureReadAsync(type, 0));
-			case WRITE, WRITE_START, WRITE_FROM -> async.stream() ? ComponentWriter.canonStreamWriteAsync(type, 0)
+			case WRITE, WRITE_START, WRITE_BEHIND -> async.stream() ? ComponentWriter.canonStreamWriteAsync(type, 0)
 					: ComponentWriter.canonFutureWriteAsync(type, 0);
 			// the SYNCHRONOUS variant: what the write completed with, or its withdrawal
 			case WRITE_SETTLE -> ComponentWriter.canonFutureCancelWrite(type);
+			case WRITE_PLACE -> ComponentWriter.canonStreamCancelWrite(type);
 			case DROP_READABLE -> async.stream() ? ComponentWriter.canonStreamDropReadable(type)
 					: ComponentWriter.canonFutureDropReadable(type);
 			case DROP_WRITABLE -> async.stream() ? ComponentWriter.canonStreamDropWritable(type)
@@ -1514,6 +1515,7 @@ public final class WasmComponentBuilder {
 			case WasmComponentImportCompiler.FIELD_WAITABLE_SET_DROP -> ComponentWriter.canonWaitableSetDrop();
 			case WasmComponentImportCompiler.FIELD_WAITABLE_JOIN -> ComponentWriter.canonWaitableJoin();
 			case WasmComponentImportCompiler.FIELD_SUBTASK_DROP -> ComponentWriter.canonSubtaskDrop();
+			case WasmComponentImportCompiler.FIELD_THREAD_YIELD -> ComponentWriter.canonThreadYield();
 			default -> throw new IllegalStateException("not a waitable builtin field: " + field);
 		};
 	}

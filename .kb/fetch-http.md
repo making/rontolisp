@@ -337,11 +337,11 @@ array.
   `RontoFetch.start` copies or refuses (a symbol is a `String` too, with no quotes framing it);
   playground `BrowserHttp` as ISO-8859-1 tagged `hasBody` "2".
 - Component: `rontolisp:fetch` checks -- raised in `%fetch-run`, a refusal would signal at the await
-  -- and `%fetch-send` copies. `%http-write-body` is awaited a piece at a time behind the future
-  `fetch` answered, so an origin that reads the body late holds neither the call nor the program (as
-  on the JDK backends and the runner).
+  -- and `%fetch-send` copies (`-write-behind` copies a string alone for a caller that awaits). What
+  the origin has yet to take is written on behind the future `fetch` answered, so one that reads the
+  body late holds neither the call nor the program (as on the JDK backends and the runner).
 - Size: the check and the copy are 0.3 to 0.5 KB of a component whose `fetch` takes options at
-  `--optimize=size`, 0.8 to 1.1 KB at the default (`gzip -9` 0.2 to 0.6), nearly all of it the
+  `--optimize=size`, 0.8 to 1.1 KB at the default (`gzip -9` up to 0.3), nearly all of it the
   `typep` spelled out where it stands. Where every call names the URL alone, `(getf nil ...)` folds
   them and the method's check away; a `getf` helper of the library's own stops the fold (+0.3 KB).
 

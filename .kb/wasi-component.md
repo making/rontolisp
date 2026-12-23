@@ -137,17 +137,44 @@ Lisp component byte-identical; a Java `Files.copy` 214,052 -> 214,494, its link 
   10,613,713 to one that began a second late, 15,998,982 of 16,000,006 in writes of 10,000 and
   less; stdout, stderr and a file all of 80,000,000 (the adapters' ignored counts lose
   nothing). A caller that ignored the count cut the body at status 200.
-- **A wait in a wrapper holds the instance; an awaited piece does not**: a host enters an
-  instance for another request only between a callback task's turns. Measured (2026-12-23,
-  wasmtime 51.0.0 / Spin 4.3.0): 20,000,000 octets to a client taking 4,000,000 a second, five
-  requests sent beside it from 0.4 to 2.4 s: written by `-write` each was answered when the body
-  had ended, 3.71 to 1.68 s / 3.76 to 1.83 s later; written by `-write-from` with an await a piece,
-  0.00 / 0.02 s later, by the same instance. At 200,000 a second a request beside it took 13.3 s.
-  So `http.lisp` awaits every body it is given whole, served and fetched (`%http-write-body`); a
-  chunk of a streaming writer waits in the wrapper (`%http-write-chunk`: its caller is an
-  application's function, no coroutine) and holds the instance. A piece is a 64 KiB chunk buffer
-  where the host took 1 MiB: 0.18 ms each, 20,000,000 octets served in 148 ms for 92, 100,000 in
-  0.85 for 0.63, a body of one piece the same.
+- **A wait in a wrapper holds the instance; a write left in flight does not**: a host enters an
+  instance for another request only between a callback task's turns. So every body `http.lisp`
+  writes, served or fetched, whole or in chunks, goes through `-write-behind`
+  ([async-await.md](async-await.md), "A write in flight is a queue"): what the peer has yet to take
+  waits in memory, and the scheduler's dispatch writes on. Measured (2026-12-23, wasmtime serve
+  51.0.0 / Spin 4.3.0): 20,000,000 octets to a client taking 4,000,000 a second, five requests
+  sent beside it from 0.4 to 2.4 s, how many seconds late the first and the last were answered:
+
+  | the body | waiting in the wrapper | behind |
+  | --- | --- | --- |
+  | Lisp, whole | 3.71-1.68 / 3.76-1.83 | 0 / 0.02-0.05 |
+  | Lisp, 20 chunks to Clack's writer | 3.69-1.69 / 4.05-2.05 | 0 / 0 |
+  | Java `HttpExchange`, whole | 3.75-1.75 / 0-2.02 | 0 / 0 |
+  | Java, 20 chunks | 3.46-1.46 / 3.96-1.96 | 0.05-0.01 / 0.04-0 |
+  | Java `--optimize=closed`, 20 chunks | 4.45-2.43 / 6.81-4.81 | 3.38-1.38 / 4.01-2.01 |
+
+  What is left at `closed` is the handler's own time (its `Arrays.fill`s took 3.8 s there, under
+  0.4 elsewhere), and a wait of a thread on the stack holds the instance as ever; the client's
+  time is gone from it.
+- **The host takes a write that found no reader only while the guest waits or yields** (measured
+  2026-12-23): on wasmtime 51 withdrawing it and writing again, or `waitable-set.poll`, moved
+  nothing in 60 s without a `thread.yield`; on Spin 4.3.0 the withdrawal did. So a caller that
+  goes on without awaiting (Clack's writer, `write0`) gives turns -- yield, out of the set, the
+  synchronous `stream.cancel-write` (joined it traps), what is left written again: 1 or 2 mostly,
+  30-60 us each; a first piece's worst was 41 to 150 (0.3-1.2 ms) at load 100, Spin's 244 (1.7).
+  Hence at most 256 for an idle stream's first piece (a first chunk leaves when it is written, a
+  handler computing on or not), 16 after a piece taken, 1 with one in flight. 20,000,000 octets to
+  a client that takes them: 188-205 ms, 174-185 waiting on the stack. Both built-ins run on
+  wasmtime 50.0.0 and 51.0.0, Spin 4.2.2 and 4.3.0 and wash 2.11.0.
+- **What a caller that does not await is ahead by is memory, at most 16 MiB before a call, which
+  then waits where it is** (`AHEAD_MOST`): 60,000,000 octets written at once to a client taking
+  12,000,000 a second made a request beside it 2.95 s late (4.43 waiting in the wrapper), and none
+  once 16 MiB were left; peak RSS 101 MB for 33. A caller that awaits the writer's answer holds
+  neither (Clack's writer answers the future: `.kb/http-server.md`).
+- **Not taken: Java's `write0` as a wait of a coroutine** (measured 2026-12-23, components at
+  `--optimize`, raw / gzip): every method that reaches a write becomes one, +5,070 / +1,520
+  (hello-config) to +15,834 / +3,846 (guestbook), spin-postgres +89,865 / +19,252 (8.5%), and
+  `closed`, which has no coroutines, gains nothing.
 - **A write after the reader has gone traps the instance** (`cannot write to stream after being
   notified that the readable end dropped`; every request on it answered 500), so the completion
   that says so latches the end and a later write answers 0 (`.kb/async-await.md`, "A DROPPED
@@ -157,7 +184,10 @@ Lisp component byte-identical; a Java `Files.copy` 214,052 -> 214,494, its link 
   fails the send with `HTTP-protocol-error` in the host, whatever the guest does; 1,000,000 is
   answered 200, as both are on the JDK's client.
 - Pins: `WasmLispCompilerIntegrationTest#httpHandlerServesResponseLargerThanIoChunkUnderWasmtimeServe`
-  (a body, a request beside a slow client, a Clack chunk, a client that leaves), `fetch-spec.yaml`'s
+  (a request beside a slow client of a body whole, in chunks, in chunks awaited and in chunks
+  another request writes; a client that leaves), `java-http-server-spec.yaml`'s
+  `a-client-that-reads-slowly-holds-up-nobody`, `#componentStreamReadLatches..` (`-write-behind` of two
+  aliases at once, a reader that leaves), `fetch-spec.yaml`'s
   `a-large-body-arrives-whole-across-chunks`, `TcpOutputBufferFixture` (a peer that reads late,
   one that has gone), `JavaWitImportTest#everyKindOfValueCrossesWasmtimesOwnInterfaces`. A
   stream both of whose ends the program holds waits for its own read: write no more than the
@@ -169,7 +199,10 @@ Lisp component byte-identical; a Java `Files.copy` 214,052 -> 214,494, its link 
   fetches +355 raw (the awaiting loop), one with sockets -86 to +50 raw and
   `examples/net/dexador-client.lisp` +268 (the signals); the Spring components of
   `examples/java` -59 to -334 raw, 0 to +122 gzip. Workers and components without a stream
-  byte-identical.
+  byte-identical. The queue in place of the awaiting loop and the waiting chunk: +123 to +852 raw,
+  +179 to +416 gzip over the 29 served examples (a Java one +143 to +319), a program that only
+  fetches +95 / +131, 77 other examples byte-identical; the state in conses that came with it is
+  worth more ([http-server.md](http-server.md), "Clack's streaming writer").
 - **No preopened directory is an ERRNO, not a trap**: `$ensure_preopens` caches `-1` for an
   empty preopens list and `$path_open` returns errno 76, so `probe-file` can answer nil. The
   adapter is compensating for the host; a host making an empty preopen list impossible retires
