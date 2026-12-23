@@ -3140,6 +3140,44 @@ final class WasmRuntimeBuilder {
 
 		private WasmLispCompiler.StringTable.@Nullable StringEntry undefinedSuffix;
 
+		/**
+		 * The index of the function both reports are made in
+		 * ({@link #buildDispatchMissBody}), or -1 where each reporter assembles them for
+		 * itself.
+		 */
+		private int sharedIndex = -1;
+
+		/**
+		 * Makes the reports the function at {@code index} throws for every reporter that
+		 * follows.
+		 * @param index the function's module index
+		 */
+		void sharedAt(int index) {
+			this.sharedIndex = index;
+		}
+
+		/**
+		 * The index of the function both reports are made in, or -1.
+		 * @return the index
+		 */
+		int sharedIndex() {
+			return this.sharedIndex;
+		}
+
+		/**
+		 * A call of the shared function over the value in local 0: {@code kind} 0 for the
+		 * {@code $undefined} arm, 1 for {@code $notFunction}.
+		 */
+		void emitSharedCall(WasmWriter w, int kind) {
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(0);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(kind);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(this.sharedIndex);
+			w.write(Instruction.UNREACHABLE);
+		}
+
 		NotFunctionReport(WasmLispCompiler.StringTable stringTable, @Nullable ConditionInstance typeError,
 				@Nullable ConditionInstance undefinedFunction, int undefinedNameSlot, boolean identityHash,
 				boolean unread) {
@@ -4436,6 +4474,11 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.IF, 0x40);
 		notFunction.emitUndefinedSetfThrow(w, msgLocal);
 		w.write(Instruction.END);
+		if (notFunction.sharedIndex() >= 0) {
+			notFunction.emitSharedCall(w, 0);
+			w.write(Instruction.END);
+			return body.toByteArray();
+		}
 		w.write(Instruction.BLOCK, 0x40); // $notFunction
 		notFunction.emitUndefinedThrow(w, msgLocal, byteLocal);
 		w.write(Instruction.END); // $notFunction
@@ -4486,9 +4529,58 @@ final class WasmRuntimeBuilder {
 		int argListLocal = dispatchArgs + 2;
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END); // $undefined
+		if (notFunction.sharedIndex() >= 0) {
+			notFunction.emitSharedCall(w, 0);
+			w.write(Instruction.END); // $notFunction
+			notFunction.emitSharedCall(w, 1);
+			return;
+		}
 		notFunction.emitUndefinedThrow(w, argListLocal, funcIdLocal);
 		w.write(Instruction.END); // $notFunction
 		notFunction.emitNotFunctionThrow(w, argListLocal);
+	}
+
+	/**
+	 * The bytes the two reports' arms of a dispatcher take, assembled in it.
+	 * @param notFunction the reports
+	 * @return the bytes
+	 */
+	static int inlineReportBytes(NotFunctionReport notFunction) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		notFunction.emitUndefinedThrow(w, 3, 2);
+		notFunction.emitNotFunctionThrow(w, 3);
+		return body.size();
+	}
+
+	/**
+	 * Builds {@code _dispatch_miss (value, kind) -> i32}: the reports a dispatcher's
+	 * {@code $undefined} (kind 0) and {@code $notFunction} (kind 1) arms throw for the
+	 * value, assembled once for every dispatcher and {@code _undefined_function}. Never
+	 * returns. A symbol whose name is quote-framed reports as no function, as in the
+	 * dispatcher.
+	 * @param notFunction the reports
+	 * @return the function body
+	 */
+	static byte[] buildDispatchMissBody(NotFunctionReport notFunction) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		// Locals after (value, kind): the message. The kind, read first, is the name's
+		// first byte after.
+		int msgLocal = 2;
+		w.write(1);
+		w.write(1);
+		w.writeRefType(true, Type.EQ.code());
+		w.write(Instruction.BLOCK, 0x40); // $notFunction
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(1);
+		w.write(Instruction.BR_IF);
+		w.writeUnsignedLeb128(0);
+		notFunction.emitUndefinedThrow(w, msgLocal, 1);
+		w.write(Instruction.END); // $notFunction
+		notFunction.emitNotFunctionThrow(w, msgLocal);
+		w.write(Instruction.END);
+		return body.toByteArray();
 	}
 
 	/**

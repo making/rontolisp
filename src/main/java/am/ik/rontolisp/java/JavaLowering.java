@@ -20083,12 +20083,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The constructor of no parameter a class declares, whoever may call it, or
 	 * {@code null}: an interface, an enum, an inner and a local class have none a class
-	 * object answers.
+	 * object answers, nor has a class written for annotations -- an annotation's, whose
+	 * class a JDK makes a proxy class of no such constructor, or one making annotations,
+	 * which no JDK has ({@code JavaClasses.annotationValueSource}).
 	 */
 	private @Nullable Method nullaryConstructor(JavaClass declaration) {
 		if (declaration.intrinsic || declaration.source == null || declaration.source.library()
 				|| declaration.isInterface || declaration.isEnum || declaration.isLocal
-				|| declaration.hasOuterInstance()) {
+				|| declaration.hasOuterInstance() || this.classes.annotationValueSource(declaration.topLevel())) {
 			return null;
 		}
 		for (Method candidate : constructors(declaration)) {
