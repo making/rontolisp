@@ -108,6 +108,9 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
  * legs (the two that have threads; the wasm legs refuse the flag and run serially), so a
  * {@code simd: true} example also pins that the row-parallel kernels print the same
  * story.</li>
+ * <li>{@code timeoutSeconds} -- the wall-clock cap on each process of the example's legs
+ * (compile and run alike) in place of {@link #TIMEOUT_SECONDS}, for one that is slow with
+ * nothing hung.</li>
  * <li>{@code stdin} / {@code stdinFile} -- text fed to the program's standard input
  * (inline, or from a file resolved under {@code examples/}).</li>
  * <li>{@code expect} -- how to check RUN output; exactly one of:
@@ -210,7 +213,12 @@ class ExamplesE2eTest {
 
 	private static final Path MANIFEST = EXAMPLES_DIR.resolve("examples.yaml");
 
-	/** Per-process wall-clock cap; the slowest interpreter examples take ~20s. */
+	/**
+	 * The default per-process wall-clock cap, a hang guard. The longest legs under it are
+	 * {@code java/spring-di}'s compiles, 100-200 s (compile and run) on a loaded host. An
+	 * example that comes nearer declares {@code timeoutSeconds}; this one is not raised
+	 * for it.
+	 */
 	private static final long TIMEOUT_SECONDS = 240;
 
 	/** Per example, why its {@code javaSourceDep} cannot be had: resolved once a run. */
@@ -255,7 +263,12 @@ class ExamplesE2eTest {
 			@Nullable List<String> library, @Nullable List<String> cli, @Nullable List<String> compileFlags,
 			@Nullable List<String> javaSources, @Nullable List<String> javaSourcePath,
 			@Nullable List<String> javaSourceDep, @Nullable Boolean javaInterop, @Nullable List<String> wasmtime,
-			@Nullable String note) {
+			@Nullable Long timeoutSeconds, @Nullable String note) {
+
+		/** The wall-clock cap on each process of the example's legs. */
+		long processTimeoutSeconds() {
+			return this.timeoutSeconds == null ? TIMEOUT_SECONDS : this.timeoutSeconds;
+		}
 
 		List<String> argsOrEmpty() {
 			return this.args == null ? List.of() : this.args;
@@ -284,7 +297,7 @@ class ExamplesE2eTest {
 			return new Example(this.path, this.backends, this.os, this.args, this.stdin, this.stdinFile, this.expect,
 					this.systemPath, this.workDir, this.workFiles, this.env, this.simd, this.parallel, this.library,
 					this.cli, this.compileFlags, this.javaSources, sourcePath, sourceDep, this.javaInterop,
-					this.wasmtime, this.note);
+					this.wasmtime, this.timeoutSeconds, this.note);
 		}
 
 		/** The container's name: the path, and the command line when it has one. */
@@ -468,6 +481,7 @@ class ExamplesE2eTest {
 				    wasmtime: [-S, inherit-network=y]
 				    env: {GREETING: hi}
 				    compileFlags: [--host-sockets]
+				    timeoutSeconds: 600
 				""", Manifest.class);
 		List<String> legFlags = List.of("-o", "Prog.class");
 
@@ -482,6 +496,9 @@ class ExamplesE2eTest {
 		assertThat(manifest.examples().get(2).wasmtimeFlags()).containsExactly("-S", "inherit-network=y", "--env",
 				"GREETING=hi");
 		assertThat(manifest.examples().get(0).wasmtimeFlags()).isEmpty();
+		// the per-process cap: the entry's own, else the suite's
+		assertThat(manifest.examples().get(2).processTimeoutSeconds()).isEqualTo(600);
+		assertThat(manifest.examples().get(0).processTimeoutSeconds()).isEqualTo(TIMEOUT_SECONDS);
 	}
 
 	/**
@@ -819,14 +836,14 @@ class ExamplesE2eTest {
 				// -- asdf:load-system resolves the .asd at run time here. Under a `cli`
 				// the arguments follow it bare: -M has already ended the options.
 				List<String> ownArguments = (args.isEmpty() || cli) ? args : concat(List.of("--"), args);
-				Result run = exec(runDir,
+				Result run = exec(example, runDir,
 						concat(vectorApiDriver(driver, example),
 								concat(example.invocation(src, concat(flags, example.parallelFlag())), ownArguments)),
 						stdin, env);
 				assertRan(run, example, "interpreter");
 			}
 			case JVM -> {
-				Result compile = exec(runDir,
+				Result compile = exec(example, runDir,
 						concat(driver,
 								example.invocation(src,
 										concat(List.of("-o", "Prog.class"), concat(flags, example.parallelFlag())))),
@@ -835,18 +852,18 @@ class ExamplesE2eTest {
 				assertNoOsrHostileBackedges(runDir, example, "jvm (compile)");
 				List<String> java = example.simdOn() ? List.of("java", "--add-modules", "jdk.incubator.vector")
 						: List.of("java");
-				Result run = exec(runDir,
+				Result run = exec(example, runDir,
 						concat(java, concat(List.of("-cp", jvmClasspath(runDir, javaClasses), "Prog"), args)), stdin,
 						env);
 				assertRan(run, example, "jvm (run)");
 			}
 			case WASM -> {
-				Result compile = exec(runDir,
+				Result compile = exec(example, runDir,
 						concat(driver,
 								example.invocation(src, concat(List.of("-o", "prog.wasm", "--optimize"), flags))),
 						null, Map.of());
 				assertCompiled(compile, example, "wasm (compile)", runDir.resolve("prog.wasm"));
-				Result run = exec(runDir, concat(concat(List.of("wasmtime", "run", "--dir", "."),
+				Result run = exec(example, runDir, concat(concat(List.of("wasmtime", "run", "--dir", "."),
 						concat(example.wasmtimeFlags(), List.of("prog.wasm"))), args), stdin, Map.of());
 				assertRan(run, example, "wasm (run)");
 			}
@@ -858,18 +875,18 @@ class ExamplesE2eTest {
 				// and directory surface built on WASI 0.3 streams rather than the
 				// Preview 1 syscalls the `wasm` leg exercises. An example that only
 				// compiled here could (and did) trap on that adapter for years.
-				Result compile = exec(runDir,
+				Result compile = exec(example, runDir,
 						concat(driver,
 								example.invocation(src,
 										concat(List.of("-o", "prog.wasm", "--component", "--optimize"), flags))),
 						null, Map.of());
 				assertCompiled(compile, example, "wasm-component-run (compile)", runDir.resolve("prog.wasm"));
-				Result run = exec(runDir, concat(concat(List.of("wasmtime", "run", "--dir", "."),
+				Result run = exec(example, runDir, concat(concat(List.of("wasmtime", "run", "--dir", "."),
 						concat(example.wasmtimeFlags(), List.of("prog.wasm"))), args), stdin, Map.of());
 				assertRan(run, example, "wasm-component-run (run)");
 			}
 			case JVM_COMPILE -> {
-				Result compile = exec(runDir,
+				Result compile = exec(example, runDir,
 						concat(driver, example.invocation(src, concat(List.of("-o", "Prog.class"), flags))), null,
 						Map.of());
 				assertCompiled(compile, example, "jvm-compile", runDir.resolve("Prog.class"));
@@ -879,13 +896,13 @@ class ExamplesE2eTest {
 				// The Servlet transport: the container owns the port, so there is
 				// nothing to run here -- the war is deployed, and the deployment
 				// itself is pinned by WarE2eTest / ClackE2eTest.
-				Result compile = exec(runDir,
+				Result compile = exec(example, runDir,
 						concat(driver, example.invocation(src, concat(List.of("-o", "app.war"), flags))), null,
 						Map.of());
 				assertCompiled(compile, example, "war-compile", runDir.resolve("app.war"));
 			}
 			case WASM_COMPONENT -> {
-				Result compile = exec(runDir,
+				Result compile = exec(example, runDir,
 						concat(driver,
 								example.invocation(src,
 										concat(List.of("-o", "prog.wasm", "--component", "--optimize"), flags))),
@@ -896,7 +913,7 @@ class ExamplesE2eTest {
 				// The host CALLS the module (a Cloudflare Worker, a browser page,
 				// node) rather than running it, so this leg builds the reactor shape
 				// the directory's own build.sh deploys.
-				Result compile = exec(runDir,
+				Result compile = exec(example, runDir,
 						concat(driver,
 								example.invocation(src,
 										concat(List.of("-o", "prog.wasm", "--no-wasi", "--optimize"), flags))),
@@ -904,7 +921,7 @@ class ExamplesE2eTest {
 				assertCompiled(compile, example, "wasm-reactor", runDir.resolve("prog.wasm"));
 			}
 			case NO_GC -> {
-				Result compile = exec(runDir,
+				Result compile = exec(example, runDir,
 						concat(driver,
 								example.invocation(src,
 										concat(List.of("-o", "prog.wasm", "--no-gc", "--optimize"), flags))),
@@ -912,7 +929,7 @@ class ExamplesE2eTest {
 				assertCompiled(compile, example, "no-gc", runDir.resolve("prog.wasm"));
 			}
 			case NO_GC_SIMD -> {
-				Result compile = exec(runDir,
+				Result compile = exec(example, runDir,
 						concat(driver,
 								example.invocation(src,
 										concat(List.of("-o", "prog.wasm", "--no-gc", "--simd", "--optimize"), flags))),
@@ -1086,15 +1103,18 @@ class ExamplesE2eTest {
 		return null;
 	}
 
-	private record Result(int exit, String stdout, String stderr, boolean timedOut) {
+	/**
+	 * @param timedOutAfter the cap that killed the process, in seconds; else zero
+	 */
+	private record Result(int exit, String stdout, String stderr, long timedOutAfter) {
 		String diagnostics() {
-			String out = this.timedOut ? "TIMED OUT after " + TIMEOUT_SECONDS + "s\n" : "";
+			String out = this.timedOutAfter > 0 ? "TIMED OUT after " + this.timedOutAfter + "s\n" : "";
 			return out + "--- stdout ---\n" + this.stdout + "\n--- stderr ---\n" + this.stderr;
 		}
 	}
 
-	private static Result exec(Path work, List<String> command, byte @Nullable [] stdin, Map<String, String> env)
-			throws IOException, InterruptedException {
+	private static Result exec(Example example, Path work, List<String> command, byte @Nullable [] stdin,
+			Map<String, String> env) throws IOException, InterruptedException {
 		ProcessBuilder builder = new ProcessBuilder(command).directory(work.toFile());
 		builder.environment().putAll(env);
 		Process process = builder.start();
@@ -1108,13 +1128,14 @@ class ExamplesE2eTest {
 		// for it to be read, and the time limit counts while they are
 		CompletableFuture<byte[]> out = CompletableFuture.supplyAsync(() -> drained(process.getInputStream()));
 		CompletableFuture<byte[]> err = CompletableFuture.supplyAsync(() -> drained(process.getErrorStream()));
-		boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+		long limit = example.processTimeoutSeconds();
+		boolean finished = process.waitFor(limit, TimeUnit.SECONDS);
 		if (!finished) {
 			process.destroyForcibly();
 			process.waitFor();
-			return new Result(-1, str(out.join()), str(err.join()), true);
+			return new Result(-1, str(out.join()), str(err.join()), limit);
 		}
-		return new Result(process.exitValue(), str(out.join()), str(err.join()), false);
+		return new Result(process.exitValue(), str(out.join()), str(err.join()), 0);
 	}
 
 	private static byte[] drained(InputStream stream) {

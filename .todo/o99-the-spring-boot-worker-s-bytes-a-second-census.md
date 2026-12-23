@@ -20,7 +20,7 @@ bytes are now is not known. Raw bytes come first, gzip recorded beside them.
    Worker larger (hello-servlet, hello-mvcfn-spring, mvcfn-spring, rest-controller,
    spring-boot-rest-client, Boot) and the corpus (the Java examples, size-report, ci-spec)
    no larger. Already measured and not worth it: o86's "under 1%" list, o03's Left, o89's
-   Levers (`.todo/o89-...`); SpEL, ASM and CGLIB still standing (`.kb/java-frontend.md`)
+   Levers (`.todo/o89-a-first-request-s-bodies-still-compiled-whole.md`); SpEL, ASM and CGLIB still standing (`.kb/java-frontend.md`)
    is 116,919 B on this Worker and needs a rule no one has found.
 
 ## Exit

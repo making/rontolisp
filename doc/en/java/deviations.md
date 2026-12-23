@@ -1237,13 +1237,15 @@ is `0.0.0.0:0`, and the port of `getLocalAddress()` is 80.
 
 **On one stack a request is a thread taking turns with the program's others**
 ([Threads](#threads)): in a `--native` executable and a component a handler may wait for a
-thread, and `main` may wait for ever after `start()`. A thread that never waits keeps
-every request from being answered.
+thread, and `main` may wait for ever after `start()`. A thread that never gives up its
+turn keeps every request from being answered.
 
-- A `--native` executable takes the next request where no thread can go on: a handler that
-  waits -- asleep, for a thread, for the reply to a request it sent -- lets it in, and a
-  thread that goes on without waiting, a loop taking its turns included, holds it back
-  until it waits. With no thread left that can go on, the executable waits for the next
+- A `--native` executable takes the next request at a thread's turn, and where no thread
+  can go on: a handler that waits -- asleep, for a thread, for the reply to a request it
+  sent -- lets it in, and a thread turning in a loop lets it in at its turn. Once a thread
+  has waited for a socket, a turn waits for sockets instead and takes no request there: a
+  loop turning in a program that had one then holds the next request back until no thread
+  can go on. With no thread left that can go on, the executable waits for the next
   request.
 - Under `wasmtime serve` a handler that waits -- asleep, for a thread, for the reply to a
   request it sent, for what another request brings -- leaves its instance to the host,

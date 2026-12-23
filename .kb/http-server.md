@@ -69,7 +69,9 @@ beside the program's sockets (pinned by `tcp::tests`'s
   subset's threads on one stack, `.kb/java-frontend.md`, "com.sun.net.httpserver", whose timed
   threads are why the wait has a limit). Where its threads wait for replies or sockets too,
   the scheduler waits for the request in `awaitReply` or `rltcp.wait` beside them, and takes
-  it with a step of no time. Pinned by `FetchSpecE2eTest#javaHttpServer`'s native leg and
+  it with a step of no time; a serving thread's turn takes a request that arrived too
+  (`%java-taking`, `.kb/java-frontend.md`, "A reply waited for among the threads on
+  --native"). Pinned by `FetchSpecE2eTest#javaHttpServer`'s native leg and
   `serve.rs`'s tests.
 - **Never returns**: no second thread, so `join`/`:use-thread`/`:join? false` are ignored. An
   exchange the collector drops unanswered answers 500.
