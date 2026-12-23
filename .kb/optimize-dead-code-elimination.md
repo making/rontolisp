@@ -1679,6 +1679,21 @@ the speed levels too.
 - A `try_table`'s catch labels resolve against the frames around it, not its own.
 - A body the code model does not decode stays as it is.
 
+Since 2026-12-23 it takes the other leftovers too (the class lists the rules): a store next to its
+load, which the merge of the locals and the blocks gone from between them make long after
+`WasmPeephole` ran; a negation in front of an `if` with two arms; an `else` behind an arm that
+leaves; a `br` to the function's end; a `catch` whose landing only throws on. What the source does
+not say:
+
+- An arm leaves too where a frame that goes stands last in it and leaves. Decided at the `end`s,
+  inner before outer: from the outside in, a chain of `if`s lost one level a round (59 rounds on
+  mvcfn-spring's Worker), and four rounds are enough now.
+- **A `return`, or a `br` whose label ends right behind it, stays in front of its `end`**: both
+  may leave values under their results, and an `end` may not. Dropping them (1,494 and 269 on the
+  Boot Worker, 1 and 2 B) takes the operand stack's height, which the pass does not have.
+- Run a second time in front of the index order it also changes what the outliner finds:
+  hello-servlet's Worker -77 B, hello-mvcfn-spring's +509. Not made.
+
 Measured 2026-12-12 (raw / gzip -9) on the boxed arguments: rest-controller `Application`
 with its image 3,492,248 / 1,289,824 -> 3,487,416 / 1,288,278 (the module had 1,441 such
 blocks and 157 runs behind a transfer), `WebMvcApplication` 4,235,698 / 1,508,517 ->
@@ -1690,7 +1705,20 @@ corpus 13,308,624 / 3,282,728 -> 13,225,961 / 3,276,299 at the default level and
 B at the default level, -14,363 at size; `size-report`'s rows -25,497 (one row +1 B gzip).
 113 ms on `Application`'s module, 520 ms on the corpus's at the default level; the first
 request the same (233.5 -> 237 ms, the process's CPU 656.5 -> 651 ms, medians of 20 at load
-19-34). Pin: `WasmTreeShakerCorpusTest` (every body validated and round-tripped).
+19-34).
+
+The rules of 2026-12-23, the same tree with and without them: `spring-boot-webmvc`'s Worker
+3,816,302 / 1,999,275 -> 3,743,195 / 1,987,412 (17,606 elses, 16,205 negations, 12,036 stores
+with their load, 3,682 returns, 1,646 values stored twice), `spring-boot-rest-client`'s 3,904,593 /
+2,035,711 -> 3,830,199 / 2,024,435, rest-controller's 1,728,162 / 879,864 -> 1,696,596 / 874,889,
+mvcfn-spring's 1,527,566 / 775,365 -> 1,500,792 / 770,944, hello-mvcfn-spring's 735,573 / 413,559 ->
+726,743 / 412,082, hello-servlet's 198,711 / 87,874 -> 196,696 / 87,478; of 92 programs of the size
+report, the Java examples and the Workers 73 shrink and none grows raw (40,644,317 / 14,793,044 ->
+40,276,262 / 14,760,733 in all; seven gain gzipped, at most 811 B). The pass takes some 300 ms of
+the Boot Worker's compile.
+
+Pins: `WasmUntargetedBlocksTest` (a body a rule), `WasmTreeShakerCorpusTest` (every body validated
+and round-tripped).
 
 ### The arms of a dispatch, a table of functions (`--optimize=size`)
 `am.ik.wasm.WasmTabledArms.table`, the last step of `shakeCore` at the size

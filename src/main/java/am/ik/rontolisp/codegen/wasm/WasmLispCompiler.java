@@ -11843,9 +11843,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 		// Every level's last step: the code behind a transfer and the blocks no branch
-		// names, which the folds above leave (.kb/optimize-dead-code-elimination.md,
-		// "Code no path reaches, and blocks no branch names"). Nothing a run executes,
-		// so not only at the size level; in place, renumbering nothing.
+		// names, which the folds above leave, and what the blocks gone from between them
+		// make adjacent (.kb/optimize-dead-code-elimination.md, "Code no path reaches,
+		// and blocks no branch names"). A run executes no more for it, so not only at
+		// the size level; in place, renumbering nothing.
 		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(shaken);
 		if (prefersSize) {
 			// At the size level, behind everything: the dispatchers over function values
