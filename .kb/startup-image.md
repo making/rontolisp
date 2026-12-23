@@ -1262,6 +1262,13 @@ budget's unit.
     who asked keeps the receiver it asked of.
   - A class of exceptions is handed out whole when it comes to exist: a caught exception is any
     instance of its class.
+  - **A join writes** (2026-12-23): it hands out, and an instance handed out is written to what
+    those handed out hold. So a cell a walk may find changes by `write` alone, which joins again
+    where the join wrote that very cell. Overwritten, what it wrote was lost: a chain `y -> x ->
+    z` with `y` handed out, its slot (it holds `x`) then given what was handed out: `x` is handed
+    out inside the join, `z` written to the slot and lost, and what only `z` calls was a trap --
+    500 for the JDK's answer, a Worker's and a component's with its image. Pinned:
+    `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`linked` kept).
 - **A text is an element** (2026-12-12): a string no code writes -- a literal of the program, a
   heap string that was a literal of its source (`sourceLiteral()`), a symbol's name -- is known
   by its characters, not by which object it is. `equal` of two values of texts is decided pair
@@ -1409,7 +1416,14 @@ budget's unit.
     classes written for annotations lost their makers (2026-12-23: `rest-controller`
     1,800,667 B, `mvcfn` 1,591,076, [java-frontend.md](java-frontend.md), "A class written
     for annotations answers no constructor of no parameter"); the checks stay lost, the
-    joins 61.0 M and 79.3 M.
+    joins are the order's ("The order of the walks").
+    - Not taken: those vectors as containers made after the start-up, one standing for all a
+      slot's (2026-12-23; no such vector is the heap's, which is what broke "Rejected: the
+      vectors a slot of many instances holds as one container"). It decides no test more (`mvcfn`
+      1,087, `rest-controller` 1,349 with it and without), and of `mvcfn`'s 6.0 M more joins it
+      gave back 2.4 M; of the others 2.1 M are `%jdk-methods`', each use number the answers tell
+      apart a walk of its own. On the walks' new order: `mvcfn` +91 B and +2.6 M joins,
+      `rest-controller` -6 B (gzip +83), Boot's two Workers the same files.
   - Measured on `50460e588` against `f00811627` (`SOURCE_DATE_EPOCH` set; raw / gzip -9
     -n; the fold's joins; the CLI's build of each pom's execution):
 
@@ -1764,7 +1778,11 @@ budget's unit.
     `writeElement`, `puthash`, a heap cons), as code the walk does not see must still find what
     a join no longer hands out; an element, a part, a call of a value handed out is what was
     handed out alone (an instance kept apart beside it is no container, no list, no function);
-    `owned`, `refine` and `testValue` take the instances kept apart one by one.
+    `owned`, `refine` and `testValue` take the instances kept apart one by one; the class
+    stands for each of its instances, so one known apart joined with it is not handed out
+    (`stoodFor`, 2026-12-23: joined twice, a value was not what it was joined once, and what a
+    walk made again joined was handed out one by one -- Boot's Worker -1,622 / -1,942 B, four
+    other Spring Workers the same bytes, `mvcfn`'s joins -4%; `spread` dropped).
   - The place summary: a walk for no receiver in particular (`Ctx.EMPTY`) makes one more
     container of its place (`Ctx.WILD`), not the one standing for every container of it, and
     that one takes what was handed out or anything only once a walk reads the part (`toPlace`,
@@ -2470,6 +2488,44 @@ budget's unit.
     Boot made 484,290 contexts for 484,169, the module the same bytes. Pinned:
     `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`lateCaught` without
     `catches`, `afterWait` without the first answer's wake).
+- **The order of the walks** (2026-12-23). Of those waiting the least walked goes first, then
+  the deepest; a call handing a walk something new has it made at once while it was made under
+  four times (`AT_ONCE`), after that it waits its turn. Deepest first and every call at once, as
+  before, what many calls feed (`%jdk-methods`, `%equals`, the dispatchers) was walked as each
+  of them came and woke its callers each time. Base and this on one tree (raw / gzip -9), the
+  eight Workers' answers the same, the two hello Workers without Spring and 92 corpus programs,
+  `ci-spec.yaml`'s among them, the same bytes:
+
+  | module | joins, M | before | after |
+  | --- | --- | --- | --- |
+  | `hello-mvcfn-spring` | 6.8 -> 3.5 | 743,387 / 415,923 | the same bytes |
+  | `mvcfn` | 79.3 -> 28.3 | 1,558,213 / 783,162 | 1,557,973 / 783,082 |
+  | `rest-controller` | 61.0 -> 40.4 | 1,764,683 / 890,130 | 1,763,610 / 888,880 |
+  | its `WebMvcApplication` | 80.0 -> 39.5 | 1,969,852 / 1,005,137 | 1,968,963 / 1,004,903 |
+  | `spring-boot-rest-client` | 170.6 -> 83.0 | 3,987,340 / 2,056,656 | 3,987,522 / 2,056,722 |
+  | `spring-boot-webmvc` | 162.7 -> 80.4 | 3,897,466 / 2,020,170 | 3,895,978 / 2,018,220 |
+  | `rest-controller` component | 61.1 -> 37.0 | 1,839,333 / 920,915 | 1,839,198 / 920,935 |
+  | `spring-boot-webmvc` component | 165.1 -> 83.8 | 4,024,430 / 2,057,884 | 4,023,197 / 2,058,494 |
+
+  - The walk's own thread, s of CPU, medians of three pairs started together (load 40-75;
+    `mvcfn` one, at 140): `mvcfn` 45.2 -> 23.2, `rest-controller` 28.4 -> 24.6, Boot's Worker
+    70.6 -> 43.9; the fold's wall 31.1 -> 27.9 s and 81.6 -> 53.2; Boot's whole compile
+    1,182 -> 1,142 s of CPU. `rest-controller` gains least: made in breadth, more classes come
+    to `NEWS` instances, each a context of its own (203 -> 240 thousand). The fine walk given
+    up beside costs its thread more there, 8.0 -> 11.9 s: 10 M joins are more walks. No first
+    request told apart (Boot's, node 24, medians of 25 fresh processes in turn: 213.6 and
+    221.1 ms of thread CPU, 238.7 and 232.7 of wall).
+  - **An order moves bytes, either way**: it decides which instances and contexts are the ones
+    kept apart where a limit is met. Of the orders measured on every module each grew one. This
+    one: the rest client's Worker 182 B, `ServletParametersMap`'s `clear`, `put` and `remove`
+    reached for three methods of `Constructor`. `AT_ONCE` 2: that Worker -622 B, but the
+    components of Boot +2,258 and `rest-controller` +534. On fewer modules: 3 and 8, that
+    Worker +2,363 and +3,546; with the containers not taken above ("What an answer costs"), no
+    call at once `rest-controller` +1,467 B, first in first out +923 and `mvcfn` 49.0 M joins,
+    every call at once Boot 127.4 M.
+  - No less is found: every walk made once more at the end (`mvcfn`, a measurement build), 193
+    find something new, with the order before 129 -- an `ArrayList` past `NEWS` made as its
+    class for most, and 12 where the instance known is kept.
 - **The fold walks faster without another answer** (2026-12-21, `spring-boot-webmvc` component
   `-Drontolisp.startup-image=true` `.debug=true`, `SOURCE_DATE_EPOCH=1767225600`, base
   `12182a6cd` as `base.jar` against this tree, 2 alternating runs each): fold
@@ -2564,7 +2620,8 @@ budget's unit.
   where it made an instance before, so what it answers is handed out: `Class.getConstructors()`
   for any class fills an `ArrayList` instance at 264 made and the class at 512. Asking for the
   known instance first: the reach the same, the hello world -9 B (gzip +9), `rest-controller`
-  -12 (+88), `mvcfn` -21 (+15), the lite one the same bytes.
+  -12 (+88), `mvcfn` -21 (+15), the lite one the same bytes. Again with the walks' new order
+  (2026-12-23): `spring-boot-rest-client`'s Worker +3,414 B, 1,242 more slots in its table.
 - **What the constructor tables are reached through** (re-measured 2026-12-17, the hello
   world, the other 30 of the 31 held: all held 5,398). `%class-constructor%placed%make`
   opened alone 5,453: no flood. `LogFactory.getFactory()` still walks `newFactory` with any
@@ -2832,6 +2889,8 @@ them it is given up for the walk without them, whose budget is what the 200,000,
 - **Not closed, and compiled as before** (the same switches):
   - `mvcfn`: its first request initializes its `DispatcherServlet` (`ServletEntry.servlet()`: the
     example sets no `loadOnStartup`), so `refresh` and `createBean` are what a run calls.
+    With the walks' order of 2026-12-23 and no limit the five end at 30.5 M joins and cut no
+    more: 13,487 functions reached for 13,479, 1,557,662 B for 1,558,012 (`AT_ONCE` 2).
   - `rest-controller`: "The four gates of the rest-controller Worker" below. This list was measured
     with the fault its trap names (a closure with no form).
   - Spring Boot: every switch on, past 200 M joins at 44,875 of 54,912, and the 26 start-up functions
@@ -2981,7 +3040,9 @@ which.** Parallel now:
 ### What is left of the Worker's compile (2026-12-21, measured 2026-12-20 on load 10-15)
 
 - **The start-up run** 30.8-35 s: `CompiledForms.arguments` (~8 s under JFR), the per-form
-  preamble ~3 s, `Image.<init>` ~2.6 s.
+  preamble ~3 s, `Image.<init>` ~2.6 s (2026-12-23: 3.7 -> 0.6 s of the main thread's CPU, two
+  binaries started together at load 97-111: `correspond` pairs only what the resolution made
+  another of, and a form it hands back as read, nearly every one, is the program's own).
 - **The shake's rest** (`shakeCore` ~25.5 s): `WasmRefTypeFolder` + `WasmCallForwarding`
   5.6 s (whole-module fixpoint), `WasmConstantParams` + `WasmCalleeParams` 4.8 s (rounds),
   size-level `WasmOutliner` + `WasmI31Arguments` + `WasmIndexOrder` 4.0 s (greedy selection
@@ -3268,8 +3329,9 @@ parameter kept (`wordTold`, `binTold`, `markTold`; `noneKept`, `lentKept`, `anyK
 test of a match's text as a `String`, and a method taking it for one, lead to kept (`matchKept`,
 `matchedKept`), what the fine walk's rules decide dropped, each by one function that stays where its rule
 is off (`thrownAway`, `pickedAway`, `givenAway`, `keyedAway`, `askedAway`), what they may not decide kept
-(`givenKept`, `unkeyedKept`: a key a run may take out, `anewKept`: two answers to one question), and the
-call letting a waiting thread into a monitor a trap in `%java-monitor-exit`; the clock's program runs
+(`givenKept`, `unkeyedKept`: a key a run may take out, `anewKept`: two answers to one question), what the
+last link of a chain a join hands out calls kept (`linked`), and the call letting a waiting thread
+into a monitor a trap in `%java-monitor-exit`; the clock's program runs
 `intern()` of a text whose entry the image left out (`rareAgain`); the lowest long and the
 text of an object of a class with no `toString` among what the heap holds; a literal no code
 spells a piece of the decoder's text; `intern()`'s table without the constant of a function the

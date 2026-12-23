@@ -188,8 +188,8 @@ final class WasmServeComponentBuilder {
 		// Core modules: 0 = shared memory, 1 = preview1 bridge, 2 = rontolisp core (serve
 		// mode). The handler function IS the core's `handle` wasm-export (http.lisp),
 		// lifted directly.
-		c.rawSection(ComponentWriter.SEC_CORE_MODULE,
-				WasmComponentBuilder.memModuleFor(BRIDGE_MEMORY_PAGES, coreModule));
+		c.rawSection(ComponentWriter.SEC_CORE_MODULE, WasmComponentBuilder.memModuleFor(BRIDGE_MEMORY_PAGES, coreModule,
+				WasmComponentBuilder.answersStageMemory(imports)));
 		c.rawSection(ComponentWriter.SEC_CORE_MODULE, ADAPTER_HTTP_SERVER_P1);
 		c.rawSection(ComponentWriter.SEC_CORE_MODULE, coreModule);
 		// Instantiate the shared memory module (core instance 0).
@@ -255,13 +255,14 @@ final class WasmServeComponentBuilder {
 		instanceOf.put("wasi:http/types@0.3.0", INST_HTTP_TYPES);
 		instanceOf.put("wasi:http/client@0.3.0", INST_HTTP_CLIENT);
 		instanceOf.put("wasi:clocks/monotonic-clock@0.3.0", INST_MONO_CLOCK);
+		final WasmComponentBuilder.AnswerRealloc answers = new WasmComponentBuilder.AnswerRealloc();
 		final WasmComponentBuilder.FixedIo io = WasmComponentBuilder.lowerFixedFromBlock(c, serveFixed, instanceOf,
-				projected, 5, 14, firstFreeType + 3, 3);
+				projected, 5, 14, firstFreeType + 3, 3, answers);
 		// Additional user imports (rontolisp:wit-import): component types / import
 		// instances / component funcs / core funcs / core instances continue right after
 		// the fixed serve surface. Emits nothing when there are none.
 		final WasmComponentBuilder.Appended user = WasmComponentBuilder.appendUserImports(c, userImports, io.nextType(),
-				FIRST_IMPORT_INSTANCE, io.nextComponentFunc(), io.nextCoreFunc());
+				FIRST_IMPORT_INSTANCE, io.nextComponentFunc(), io.nextCoreFunc(), answers);
 		// --- the $sched core instance: the callback-task built-ins the core imports
 		// (the context slot, the u64 doorbell stream, its own waitable-set new/join).
 		// One defined type (stream<u64>) + seven canon-built core funcs, grouped into

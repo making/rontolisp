@@ -166,9 +166,10 @@ boundary").
   too, no scheduler entry), drops the subtask, lifts, and pops down to the start's mark when
   its own mark is where the start's staging ended, nothing kept above it since: 31 calls one
   after another kept one span, `(429672 . 429712)` (2026-11-28, wasmtime 51), where a
-  scheduled call keeps its staging for good. A result's wait signals the error arm,
-  `-wait%raw` answers the envelope. A subtask whose result is lowered during another
-  wrapper's wait is `.todo/178`'s case 1. Pins:
+  scheduled call keeps its staging for good. An answer holding a string or a list is
+  lowered above a floor, which the wait takes down when no such answer is left pending
+  ([wasi-component.md](wasi-component.md), "Shared-memory map"). A result's wait signals the
+  error arm, `-wait%raw` answers the envelope. Pins:
   `WitImportDirectiveTest.lowersAnAsyncFuncMemberWithAsyncTOnPreview1`,
   `WasmComponentImportCompilerTest.twoBindingsOfOneMemberDeclareItOnce`,
   `WasmLispCompilerIntegrationTest#componentImportDropsResourcesSoALispRequestCanCarryABody`

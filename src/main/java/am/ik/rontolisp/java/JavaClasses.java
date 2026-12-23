@@ -373,12 +373,29 @@ final class JavaClasses {
 	 * @return whether it was not there
 	 */
 	boolean reach(JavaClass.Method method) {
-		if (!this.reached.add(method)) {
+		if (method.reachedIn == this) {
 			return false;
 		}
+		method.reachedIn = this;
+		this.reached.add(method);
 		this.reachedNames.add(method.owner.name + "." + method.name);
+		if (method.owner.name.startsWith("java.lang.reflect.") || method.owner.name.equals("java.lang.Class")) {
+			this.reflectionReached++;
+		}
 		return true;
 	}
+
+	/**
+	 * How many methods of reflection's own classes were reached: what the program can ask
+	 * of a class object follows them.
+	 */
+	int reflectionReached;
+
+	/**
+	 * How many times the classes whose members reflection answers
+	 * ({@code JavaLowering.reflected}) were found to be others than before.
+	 */
+	int reflectedMoves;
 
 	/**
 	 * Whether a method of a name of a class is among {@link #reached}.
@@ -850,6 +867,14 @@ final class JavaClasses {
 	 */
 	final Set<JavaClass> used = new java.util.LinkedHashSet<>();
 
+	/** Adds a class to {@link #used}. */
+	void use(JavaClass declaration) {
+		if (declaration.usedIn != this) {
+			declaration.usedIn = this;
+			this.used.add(declaration);
+		}
+	}
+
 	/**
 	 * Whether the program compares two strings by reference: its constant strings are
 	 * then one object a text.
@@ -1063,6 +1088,30 @@ final class JavaClasses {
 	}
 
 	/**
+	 * How many of the table's changes only add to it: a class registered or made, a
+	 * member, a lambda's interface, what is declared of a class
+	 * ({@code JavaLowering.moved} asks a class what of it moved).
+	 */
+	private int growth;
+
+	/**
+	 * {@link #changed()} by a change that only adds to the table ({@link #growth}): it
+	 * answers no question of the whole program otherwise.
+	 */
+	void grown() {
+		this.version++;
+		this.growth++;
+	}
+
+	/**
+	 * How many times the table changed otherwise than by growing ({@link #growth}): a
+	 * fact of the program found, a class taken out.
+	 */
+	int facts() {
+		return this.version - this.growth;
+	}
+
+	/**
 	 * How many times the intrinsic classes the table holds changed -- one added, one
 	 * taken out, one found to be held by the program ({@link #held}): of the table's
 	 * changes, the ones a list of its intrinsic classes follows.
@@ -1117,7 +1166,7 @@ final class JavaClasses {
 		}
 		JavaClass replaced = this.classes.put(declaration.name, declaration);
 		this.lispNames.put(declaration.lispName(), declaration);
-		this.version++;
+		grown();
 		if (declaration.intrinsic || replaced != null && replaced.intrinsic) {
 			this.intrinsics++;
 		}
@@ -1165,7 +1214,7 @@ final class JavaClasses {
 			declaration.parameterized.put(implemented, new ClassType(implemented, List.of(enumeration
 					? new Variable(declaration.typeParameters.get(0)) : new ClassType(declaration, List.of()))));
 		}
-		this.version++;
+		grown();
 	}
 
 	/**
@@ -2636,7 +2685,7 @@ final class JavaClasses {
 					type(java.util.Objects.requireNonNull(method.returnType()), made, unit), true, false, method, null,
 					false));
 		}
-		this.version++;
+		grown();
 	}
 
 	/** The member type of a name a class has: its own, or one it inherits. */
@@ -3149,7 +3198,7 @@ final class JavaClasses {
 	private JavaClass held(JavaClass named) {
 		if (named.intrinsic && !named.held && this.declaringLibrary == 0) {
 			named.held = true;
-			this.version++;
+			grown();
 			this.intrinsics++;
 		}
 		return named;
@@ -3234,6 +3283,7 @@ final class JavaClasses {
 					declared.annotationValueOnly = true;
 				}
 			}
+			this.reflectedMoves++;
 		}
 		return loaded;
 	}
@@ -4885,6 +4935,7 @@ final class JavaClasses {
 			}
 		}
 		if (changed) {
+			this.reflectedMoves++;
 			changed();
 		}
 	}
@@ -5989,9 +6040,10 @@ final class JavaClasses {
 		withdrawUnder();
 		// what an earlier pass found of them: their code runs no more, no value is of
 		// them
-		this.reached.removeIf(method -> method.owner.absent != null);
-		this.reachedNames.clear();
-		this.reached.forEach(method -> this.reachedNames.add(method.owner.name + "." + method.name));
+		if (this.reached.removeIf(JavaClasses::gone)) {
+			this.reachedNames.clear();
+			this.reached.forEach(method -> this.reachedNames.add(method.owner.name + "." + method.name));
+		}
 		this.reachedFrom.keySet().removeIf(method -> method.owner.absent != null);
 		if (this.classValues.removeIf(type -> type instanceof ClassType named && named.declaration().absent != null)) {
 			this.classValuesCut++;
@@ -6000,6 +6052,15 @@ final class JavaClasses {
 		this.classOfs.removeIf(type -> type.absent != null);
 		this.universes.removeIf(type -> type.absent != null);
 		this.version++;
+	}
+
+	/** Whether a method's class was taken out, and with it the method. */
+	private static boolean gone(JavaClass.Method method) {
+		if (method.owner.absent == null) {
+			return false;
+		}
+		method.reachedIn = null;
+		return true;
 	}
 
 	/** Whether a class of a library was taken out as one a JVM refuses to link. */
@@ -6031,6 +6092,7 @@ final class JavaClasses {
 		this.taggedLambdas.remove(declared);
 		this.made.remove(declared);
 		this.used.remove(declared);
+		declared.usedIn = null;
 		this.supertypesUnread.remove(declared);
 	}
 

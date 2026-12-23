@@ -1055,6 +1055,12 @@ public final class PackageRegistry {
 	private long modifications;
 
 	/**
+	 * Bumped by every change of the registry a name can read otherwise for
+	 * ({@link #changes}).
+	 */
+	private long changes;
+
+	/**
 	 * The canonical names of the packages the constructor seeds (plus {@code keyword},
 	 * the designator of the keyword package accepted by {@code intern}). Kept in sync
 	 * with the constructor by hand -- except the 15 uiop sub-packages, which come from
@@ -1858,7 +1864,24 @@ public final class PackageRegistry {
 	 */
 	public void define(LispPackage pkg) {
 		this.packages.put(pkg.name(), pkg);
+		modified();
+	}
+
+	private void modified() {
 		this.modifications++;
+		this.changes++;
+	}
+
+	/**
+	 * A count that changes whenever a name read in a package may read otherwise than
+	 * before: what {@link #modifications} counts, a package's own nickname, a member
+	 * recorded, homed or taken out, a package sealed. What tells {@code PackageResolver}
+	 * that the readings it noted still hold. A member a caller adds to a package's record
+	 * is {@linkplain #rehome homed} too.
+	 * @return the count
+	 */
+	long changes() {
+		return this.changes;
 	}
 
 	/**
@@ -1907,7 +1930,7 @@ public final class PackageRegistry {
 	 */
 	public void defineNickname(String nickname, String packageName) {
 		this.nicknames.put(nickname, packageName);
-		this.modifications++;
+		modified();
 	}
 
 	/**
@@ -1930,6 +1953,7 @@ public final class PackageRegistry {
 	 * @return {@code true} when the package had the nickname before
 	 */
 	public boolean putLocalNickname(String canonicalName, String nickname, @Nullable String target) {
+		this.changes++;
 		if (target == null) {
 			SortedMap<String, String> table = this.localNicknames.get(canonicalName);
 			return table != null && table.remove(nickname) != null;
@@ -1943,6 +1967,7 @@ public final class PackageRegistry {
 	 * @param canonicalName the canonical package name
 	 */
 	public void clearLocalNicknames(String canonicalName) {
+		this.changes++;
 		this.localNicknames.remove(canonicalName);
 	}
 
@@ -2012,7 +2037,7 @@ public final class PackageRegistry {
 		if (this.packages.remove(canonicalName) == null) {
 			return false;
 		}
-		this.modifications++;
+		modified();
 		this.nicknames.entrySet().removeIf(entry -> entry.getValue().equals(canonicalName));
 		this.localNicknames.remove(canonicalName);
 		this.localNicknames.values().forEach(table -> table.values().removeIf(canonicalName::equals));
@@ -2030,6 +2055,7 @@ public final class PackageRegistry {
 	 * @param canonicalName the canonical package name
 	 */
 	public void markSealed(String canonicalName) {
+		this.changes++;
 		this.sealed.add(canonicalName);
 	}
 
@@ -2060,6 +2086,7 @@ public final class PackageRegistry {
 	 * @param name the member name
 	 */
 	public void markRecorded(String canonicalName, String name) {
+		this.changes++;
 		this.recorded.computeIfAbsent(canonicalName, k -> new HashSet<>()).add(name);
 	}
 
@@ -2083,6 +2110,7 @@ public final class PackageRegistry {
 	 * @param name the member name
 	 */
 	public void unrecord(String canonicalName, String name) {
+		this.changes++;
 		Set<String> names = this.recorded.get(canonicalName);
 		if (names != null) {
 			names.remove(name);
@@ -2109,6 +2137,7 @@ public final class PackageRegistry {
 	 * @param name the member name
 	 */
 	public void markUnhomed(String canonicalName, String name) {
+		this.changes++;
 		this.unhomed.computeIfAbsent(canonicalName, k -> new HashSet<>()).add(name);
 	}
 
@@ -2118,6 +2147,7 @@ public final class PackageRegistry {
 	 * @param name the member name
 	 */
 	public void rehome(String canonicalName, String name) {
+		this.changes++;
 		Set<String> names = this.unhomed.get(canonicalName);
 		if (names != null) {
 			names.remove(name);
@@ -2150,7 +2180,7 @@ public final class PackageRegistry {
 		if (pkg == null) {
 			throw new LispPackageException("No such package: " + oldName);
 		}
-		this.modifications++;
+		modified();
 		this.nicknames.entrySet().removeIf(entry -> entry.getValue().equals(oldName));
 		boolean runtime = this.runtimePackages.remove(oldName);
 		this.packages.put(newName,

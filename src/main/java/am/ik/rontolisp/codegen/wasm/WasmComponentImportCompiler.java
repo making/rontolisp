@@ -295,6 +295,17 @@ final class WasmComponentImportCompiler {
 			return octets() && liftsListU8(func().def().func().result(), abi());
 		}
 
+		/**
+		 * Whether the host lowers the answer through the allocator: a string or a list
+		 * anywhere in the result. It lowers it when the callee returns, which can be
+		 * while another wrapper waits, so such a call names the memory module's held
+		 * allocator ({@code WasmComponentBuilder.ASYNC_REALLOC}).
+		 */
+		boolean answerStagesMemory() {
+			WitType result = abi().resultType(func());
+			return result != null && stagesMemory(result, abi());
+		}
+
 	}
 
 	/**
@@ -1170,6 +1181,21 @@ final class WasmComponentImportCompiler {
 	static final int CALLBACK_CODE_WAIT = 2;
 
 	/**
+	 * Whether a module counts its answers pending: the calls started whose answer the
+	 * host lowers through the allocator ({@link AsyncCall#answerStagesMemory}) and no
+	 * lift has read yet. The memory module's held allocator raises the floor no wrapper's
+	 * pop crosses past each such answer, and only a wait wrapper pops below its own mark
+	 * -- down to its start's, past its own answer lowered while it waited -- so a module
+	 * keeps the count when one of its wait wrappers answers so: the wait that leaves none
+	 * pending takes the floor down, so what it lifted goes with its staging.
+	 * @param waits the wait wrappers' calls
+	 * @return whether to keep the count
+	 */
+	static boolean countsAnswersPending(java.util.Collection<AsyncCall> waits) {
+		return waits.stream().anyMatch(AsyncCall::answerStagesMemory);
+	}
+
+	/**
 	 * Builds the code entry of an async call's START wrapper: lower the arguments,
 	 * allocate the return area, make the async-lowered call and hand back the
 	 * {@code (packed . retptr)} token cons. The staging is deliberately NOT popped -- the
@@ -1182,25 +1208,29 @@ final class WasmComponentImportCompiler {
 	 * @param ordinal the import's ordinal (shared with the function imports)
 	 * @param allocFuncIndex the function index of {@code __ronto_alloc}
 	 * @param strFromMemFuncIndex the function index of {@code _str_from_mem}
+	 * @param answersPendingGlobal the global counting the answers pending
+	 * ({@link #countsAnswersPending}), or -1 in a module that keeps no count
 	 * @return the code entry bytes
 	 */
 	static byte[] buildAsyncStartBody(WasmLispCompiler.Ctx.Builder ctxBuilder, AsyncCall call, int ordinal,
-			int allocFuncIndex, int strFromMemFuncIndex) {
+			int allocFuncIndex, int strFromMemFuncIndex, int answersPendingGlobal) {
 		int numParams = lispArity(call);
 		Body probe = emitAsyncStart(ctxBuilder, call, numParams, ordinal, allocFuncIndex, strFromMemFuncIndex,
-				MAX_SCRATCH, MAX_SCRATCH);
+				answersPendingGlobal, MAX_SCRATCH, MAX_SCRATCH);
 		Body body = emitAsyncStart(ctxBuilder, call, numParams, ordinal, allocFuncIndex, strFromMemFuncIndex,
-				probe.i32Pool(), probe.i64Pool());
+				answersPendingGlobal, probe.i32Pool(), probe.i64Pool());
 		return wrapEntry(body);
 	}
 
 	private static Body emitAsyncStart(WasmLispCompiler.Ctx.Builder ctxBuilder, AsyncCall call, int numParams,
-			int ordinal, int allocFuncIndex, int strFromMemFuncIndex, int i32Pool, int i64Pool) {
+			int ordinal, int allocFuncIndex, int strFromMemFuncIndex, int answersPendingGlobal, int i32Pool,
+			int i64Pool) {
 		ByteArrayOutputStream bodyStream = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		am.ik.wasm.WasmWriter writer = new am.ik.wasm.WasmWriter(bodyStream);
 		WasmLispCompiler.Ctx ctx = ctxBuilder.writer(writer).bodyStream(bodyStream).build();
 		Gen gen = new Gen(ctx, call.startName(), numParams, ordinal, allocFuncIndex, strFromMemFuncIndex, i32Pool,
 				i64Pool);
+		gen.answersPendingGlobal = call.answerStagesMemory() ? answersPendingGlobal : -1;
 		gen.emitAsyncStartBody(call);
 		int eqTemps = ctx.nextLocal - (numParams + 1 + i32Pool + i64Pool);
 		return new Body(bodyStream.toByteArray(), gen.i32High, gen.i64High, eqTemps);
@@ -1217,16 +1247,18 @@ final class WasmComponentImportCompiler {
 	 * @param strFromMemFuncIndex the function index of {@code _str_from_mem}
 	 * @param bytesFromMemFuncIndex the function index of {@code _bytes_from_mem}, which
 	 * an {@link AsyncCall#liftsOctets} binding needs, or -1
+	 * @param answersPendingGlobal the global counting the answers pending
+	 * ({@link #countsAnswersPending}), or -1 in a module that keeps no count
 	 * @return the code entry bytes
 	 */
 	static byte[] buildAsyncLiftBody(WasmLispCompiler.Ctx.Builder ctxBuilder, AsyncCall call, int allocFuncIndex,
-			int strFromMemFuncIndex, int bytesFromMemFuncIndex) {
+			int strFromMemFuncIndex, int bytesFromMemFuncIndex, int answersPendingGlobal) {
 		String name = Objects.requireNonNull(call.liftName());
 		int octetsFromMem = octetsLift(call.liftsOctets(), bytesFromMemFuncIndex, name);
 		Body probe = emitAsyncLift(ctxBuilder, call, name, null, allocFuncIndex, strFromMemFuncIndex, octetsFromMem,
-				MAX_SCRATCH, MAX_SCRATCH);
+				answersPendingGlobal, MAX_SCRATCH, MAX_SCRATCH);
 		Body body = emitAsyncLift(ctxBuilder, call, name, null, allocFuncIndex, strFromMemFuncIndex, octetsFromMem,
-				probe.i32Pool(), probe.i64Pool());
+				answersPendingGlobal, probe.i32Pool(), probe.i64Pool());
 		return wrapEntry(body);
 	}
 
@@ -1244,16 +1276,18 @@ final class WasmComponentImportCompiler {
 	 * @param strFromMemFuncIndex the function index of {@code _str_from_mem}
 	 * @param bytesFromMemFuncIndex the function index of {@code _bytes_from_mem}, which
 	 * an {@link AsyncCall#liftsOctets} binding needs, or -1
+	 * @param answersPendingGlobal the global counting the answers pending
+	 * ({@link #countsAnswersPending}), or -1 in a module that keeps no count
 	 * @return the code entry bytes
 	 */
 	static byte[] buildAsyncWaitBody(WasmLispCompiler.Ctx.Builder ctxBuilder, AsyncCall call, WaitOrdinals waitOrdinals,
-			int allocFuncIndex, int strFromMemFuncIndex, int bytesFromMemFuncIndex) {
+			int allocFuncIndex, int strFromMemFuncIndex, int bytesFromMemFuncIndex, int answersPendingGlobal) {
 		String name = Objects.requireNonNull(call.waitName());
 		int octetsFromMem = octetsLift(call.liftsOctets(), bytesFromMemFuncIndex, name);
 		Body probe = emitAsyncLift(ctxBuilder, call, name, waitOrdinals, allocFuncIndex, strFromMemFuncIndex,
-				octetsFromMem, MAX_SCRATCH, MAX_SCRATCH);
+				octetsFromMem, answersPendingGlobal, MAX_SCRATCH, MAX_SCRATCH);
 		Body body = emitAsyncLift(ctxBuilder, call, name, waitOrdinals, allocFuncIndex, strFromMemFuncIndex,
-				octetsFromMem, probe.i32Pool(), probe.i64Pool());
+				octetsFromMem, answersPendingGlobal, probe.i32Pool(), probe.i64Pool());
 		return wrapEntry(body);
 	}
 
@@ -1261,13 +1295,14 @@ final class WasmComponentImportCompiler {
 	// given (the wait wrapper).
 	private static Body emitAsyncLift(WasmLispCompiler.Ctx.Builder ctxBuilder, AsyncCall call, String name,
 			@Nullable WaitOrdinals waitOrdinals, int allocFuncIndex, int strFromMemFuncIndex, int octetsFromMem,
-			int i32Pool, int i64Pool) {
+			int answersPendingGlobal, int i32Pool, int i64Pool) {
 		ByteArrayOutputStream bodyStream = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		am.ik.wasm.WasmWriter writer = new am.ik.wasm.WasmWriter(bodyStream);
 		WasmLispCompiler.Ctx ctx = ctxBuilder.writer(writer).bodyStream(bodyStream).build();
 		Gen gen = new Gen(ctx, name, 1, -1, allocFuncIndex, strFromMemFuncIndex, i32Pool, i64Pool);
 		gen.octetsFromMemFuncIndex = octetsFromMem;
 		gen.waitOrdinals = waitOrdinals;
+		gen.answersPendingGlobal = call.answerStagesMemory() ? answersPendingGlobal : -1;
 		gen.emitAsyncLiftBody(call);
 		int eqTemps = ctx.nextLocal - (1 + 1 + i32Pool + i64Pool);
 		return new Body(bodyStream.toByteArray(), gen.i32High, gen.i64High, eqTemps);
@@ -1557,6 +1592,10 @@ final class WasmComponentImportCompiler {
 		// The alias's future.write import, which a WRITE_SETTLE wrapper calls beside the
 		// cancel-write it imports; -1 elsewhere.
 		private int writeOrdinal = -1;
+
+		// The global counting the answers pending (countsAnswersPending), in a start,
+		// lift or wait wrapper of a call whose answer stages memory; -1 elsewhere.
+		private int answersPendingGlobal = -1;
 
 		// An import's wrapper: a defun, whose slot 0 is the closure environment.
 		Gen(WasmLispCompiler.Ctx ctx, String lispName, int numParams, int ordinal, int allocFuncIndex,
@@ -1929,6 +1968,16 @@ final class WasmComponentImportCompiler {
 				this.w.writeUnsignedLeb128(rp);
 			}
 			callImport();
+			if (this.answersPendingGlobal >= 0) {
+				// a call still running answers later: one more answer pending
+				int packed = allocI32();
+				this.w.write(Instruction.TEE_LOCAL);
+				this.w.writeUnsignedLeb128(packed);
+				emitIfStillRunning();
+				addAnswersPending(1);
+				this.w.write(Instruction.END);
+				getLocal(packed);
+			}
 			// packed on the stack -> the token's car
 			boxI31();
 			if (rp >= 0) {
@@ -1962,6 +2011,15 @@ final class WasmComponentImportCompiler {
 			if (waited != null) {
 				emitSubtaskWait(waited);
 			}
+			else if (this.answersPendingGlobal >= 0) {
+				// the answer of a call that was still running when it started
+				getLocal(1);
+				structGet(WasmLispCompiler.TYPE_CONS, 0);
+				WasmEmitHelper.castI31GetS(this.ctx);
+				emitIfStillRunning();
+				addAnswersPending(-1);
+				this.w.write(Instruction.END);
+			}
 			int rp = allocI32();
 			WitCanonicalAbi.FlatSig sig = call.sig();
 			if (sig.retptr()) {
@@ -1982,6 +2040,17 @@ final class WasmComponentImportCompiler {
 			}
 			int resultTmp = this.ctx.allocTemp();
 			setLocal(resultTmp);
+			if (waited != null && this.answersPendingGlobal >= 0) {
+				// no answer pending: what the floor held up is lifted, so the pop below
+				// need not stop at it
+				globalGet(this.answersPendingGlobal);
+				this.w.write(Instruction.I32_EQZ);
+				this.w.write(Instruction.IF, 0x40);
+				i32Const(WasmLispCompiler.RT_INTERN_HEAP_ADDR);
+				i32Const(0);
+				this.w.write(Instruction.I32_STORE, 0x02, 0x00);
+				this.w.write(Instruction.END);
+			}
 			if (waited != null) {
 				// the subtask has returned and its answer is lifted, so what its start
 				// staged goes with this wrapper's own staging -- when nothing was kept
@@ -2062,7 +2131,27 @@ final class WasmComponentImportCompiler {
 			callOrdinal(ordinals.setDrop());
 			getLocal(subtask);
 			callOrdinal(ordinals.subtaskDrop());
+			if (this.answersPendingGlobal >= 0) {
+				addAnswersPending(-1);
+			}
 			this.w.write(Instruction.END);
+		}
+
+		// With a call's packed status on the stack, opens a block run when the call had
+		// not returned yet -- its answer lowered later, when the callee returns.
+		private void emitIfStillRunning() {
+			i32Const(0xF);
+			this.w.write(Instruction.I32_AND);
+			i32Const(SUBTASK_STATUS_RETURNED);
+			this.w.write(Instruction.I32_NE);
+			this.w.write(Instruction.IF, 0x40);
+		}
+
+		private void addAnswersPending(int delta) {
+			globalGet(this.answersPendingGlobal);
+			i32Const(delta);
+			this.w.write(Instruction.I32_ADD);
+			globalSet(this.answersPendingGlobal);
 		}
 
 		// task-return: lower the Lisp value to the declared result type's flats and

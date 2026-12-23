@@ -300,9 +300,9 @@ public final class PackageResolver {
 	 * @return the resolved forms
 	 */
 	public synchronized List<LispVal> resolveProgram(List<LispVal> program) {
-		this.runtimePackagesMutable = programUsesRuntimePackageMutation(program);
-		this.programDeletesPackages = programDeletesPackages(program);
+		notePackageMutations(program);
 		this.definedClInternals = definedClInternals(program);
+		this.readingsAt = -1;
 		Set<String> nicknames = new HashSet<>();
 		boolean[] computed = new boolean[1];
 		for (LispVal form : program) {
@@ -360,6 +360,7 @@ public final class PackageResolver {
 				if (!definedInClUser(definition)) {
 					this.definedClInternals.computeIfAbsent(definition.name(), key -> new HashSet<>())
 						.add(definition.pkg());
+					this.readingsAt = -1;
 				}
 			});
 		}
@@ -730,32 +731,37 @@ public final class PackageResolver {
 	// value, anywhere outside quoted data (a defun of the same name counts: it is
 	// still a program that spells the operator, and staying dynamic there is only
 	// less folding, never a wrong answer).
-	private static boolean programUsesRuntimePackageMutation(List<LispVal> program) {
+	private void notePackageMutations(List<LispVal> program) {
+		boolean[] found = new boolean[2];
 		for (LispVal form : program) {
-			if (referencesRuntimePackageMutation(form, false)) {
-				return true;
+			// a delete-package tells both
+			if (anySymbol(form, false, (sym, inQuote) -> {
+				found[0] = found[0] || mutatesPackages(sym, inQuote);
+				found[1] = found[1] || !inQuote && LispNames.DELETE_PACKAGE.equals(operatorMember(sym));
+				return found[1];
+			})) {
+				break;
 			}
 		}
-		return false;
-	}
-
-	private static boolean programDeletesPackages(List<LispVal> program) {
-		for (LispVal form : program) {
-			if (anySymbol(form, false,
-					(sym, inQuote) -> !inQuote && LispNames.DELETE_PACKAGE.equals(operatorMember(sym)))) {
-				return true;
-			}
-		}
-		return false;
+		this.runtimePackagesMutable = found[0];
+		this.programDeletesPackages = found[1];
 	}
 
 	private static boolean referencesRuntimePackageMutation(LispVal form, boolean quoted) {
+		return anySymbol(form, quoted, PackageResolver::mutatesPackages);
+	}
+
+	private static boolean mutatesPackages(LispSymbol sym, boolean inQuote) {
 		// %defpackage-run in any position: eval's defpackage row quotes it.
-		return anySymbol(form, quoted,
-				(sym, inQuote) -> LispNames.DEFPACKAGE_RUN_INTERNAL.equals(sym.name())
-						|| !inQuote && (LispNames.MAKE_PACKAGE.equals(operatorMember(sym))
-								|| LispNames.DELETE_PACKAGE.equals(operatorMember(sym))
-								|| LispNames.RENAME_PACKAGE.equals(operatorMember(sym))));
+		if (LispNames.DEFPACKAGE_RUN_INTERNAL.equals(sym.name())) {
+			return true;
+		}
+		if (inQuote) {
+			return false;
+		}
+		String member = operatorMember(sym);
+		return LispNames.MAKE_PACKAGE.equals(member) || LispNames.DELETE_PACKAGE.equals(member)
+				|| LispNames.RENAME_PACKAGE.equals(member);
 	}
 
 	// Whether a symbol of the form answers the test, told whether it stands in quoted
@@ -1336,6 +1342,7 @@ public final class PackageResolver {
 		// symbols keep the colon they were declared with, whichever way the external set
 		// moves (see declaredExternals).
 		this.declaredExternals.putIfAbsent(target, Set.copyOf(pkg.externals()));
+		this.readingsAt = -1;
 		Set<String> externals = new HashSet<>(pkg.externals());
 		Set<String> owned = new HashSet<>(pkg.symbols());
 		Map<String, String> imports = new HashMap<>(pkg.imports());
@@ -3499,13 +3506,49 @@ public final class PackageResolver {
 	}
 
 	private LispVal resolveSymbol(LispSymbol sym) {
+		if (sym.isKeyword() || ReaderSymbols.contains(sym)) {
+			return sym;
+		}
+		boolean noted = !this.recordsReadSymbols && !this.exactCase && !this.probing && !this.resolvingDatum;
+		if (noted) {
+			String reading = readings().get(sym.name());
+			if (reading != null) {
+				return reading.equals(sym.name()) ? sym : new LispSymbol(reading);
+			}
+		}
 		LispVal resolved = resolveSymbolName(sym);
+		if (noted && resolved instanceof LispSymbol out) {
+			readings().put(sym.name(), out.name());
+		}
 		// A name that resolves to itself hands back the symbol AS READ. Symbols carry no
 		// identity in this implementation (there is no intern table -- see
 		// .kb/symbol-runtime-api.md), so a fresh copy is indistinguishable in behavior;
 		// what it is NOT indistinguishable in is the cons rebuild it forces on the
 		// enclosing form, which erases that form's SourceProvenance position.
 		return resolved instanceof LispSymbol out && out.name().equals(sym.name()) ? sym : resolved;
+	}
+
+	/**
+	 * What the names read in {@link #readingsPackage} resolved to while the registry
+	 * stays at {@link #readingsAt}: a program spells each of its names many times over,
+	 * and most of them no package provides, which is told by every used package in three
+	 * spellings. Not where a name read is recorded, or probed.
+	 */
+	private Map<String, String> readings = new HashMap<>();
+
+	private long readingsAt = -1;
+
+	private String readingsPackage = "";
+
+	private Map<String, String> readings() {
+		long at = this.registry.changes();
+		String current = current();
+		if (at != this.readingsAt || !current.equals(this.readingsPackage)) {
+			this.readingsAt = at;
+			this.readingsPackage = current;
+			this.readings = new HashMap<>();
+		}
+		return this.readings;
 	}
 
 	private LispVal resolveSymbolName(LispSymbol sym) {
@@ -4274,6 +4317,7 @@ public final class PackageResolver {
 				}
 			}
 			this.declaredExternals.put(name, Set.copyOf(strings(row.get(5))));
+			this.readingsAt = -1;
 			for (String member : strings(row.get(8))) {
 				this.registry.markRecorded(name, member);
 			}
