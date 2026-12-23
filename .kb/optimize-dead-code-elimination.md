@@ -519,6 +519,38 @@ first request CPU the same or less (5 runs each, node 24, load 22: 1.89-2.07 s a
 first, `eq`, and subjects of no key -- a fixnum past the table, a bignum, a float, a ratio, a
 character, a string, nil -- in tail, value and effect position, on the four backends and SBCL).
 
+**At the size levels, keys too spread for a table are searched** (`WasmKeyDispatchCompiler`,
+`Form.SEARCH`): where the span passes `MAX_SPAN` or the table is not fewer bytes, the keys
+less the smallest are three bytes each in the data, in order (a byte of padding behind the
+last, which a four-byte read takes), and a halving loop in front of the arms' blocks leaves
+the subject's place in an i64 local -- the keys' count, the `br_table`'s default, for a
+subject that is no fixnum or no key. The index is that local's read, so where the arms
+leave the function they are a table of functions ("The arms of a dispatch"); a search inside
+the blocks kept them out (`site` takes straight code in front of the index). Weighed against
+the chain as written (the data as its raw bytes, some 130 B of code, a local's index two
+bytes); a probe's 44 keys stay a chain, its 69 are searched. The table's address is the
+two reads' `i32.const`, every other constant an `i64`. The default level, the interpreter, the JVM and `--no-gc` are as
+they were, and so is the ci-spec corpus as one program at every level (no chain of it pays).
+Measured 2026-12-23 behind the arms' own call (raw / gzip -9): Boot's Worker 3,984,134 /
+2,044,083 -> 3,969,431 / 2,042,157 (`%class-constructor%placed%make` 4,687 -> 141 B,
+`%method-default%placed` 2,625 -> 136, `%jdk-methods`, `%3` and `%4` 21,086 -> 11,751,
+`%class-uses%placed` 5,351 -> 2,747), its component 4,111,849 / 2,081,677 -> 4,098,048 /
+2,082,240, spring-boot-rest-client's Worker 4,070,769 / 2,079,886 -> 4,057,809 /
+2,079,834, rest-controller's 1,811,844 / 905,441 -> 1,809,451 / 905,892, its component
+1,876,325 / 927,481 -> 1,874,288 / 927,600, mvcfn `-Pspring`'s 1,594,595 / 788,454 ->
+1,592,610 / 789,753. Both, against `3e04cf0ab`: of 95 modules (the Java examples at the
+default level and at size, size-report's programs and Workers, the closed Workers and
+components) 4 smaller, 91 the same bytes, none larger, raw 44,104,727 -> 44,093,083, gzip
+16,170,270 -> 16,170,612 (gzip larger: rest-controller's Worker +689, the shiori at size
++37; spring-di at size 1,520,865 / 718,872 -> 1,517,092 / 718,680). **Trap of the measure**:
+a compiler built at another time writes another `:build-timestamp` into a program that
+reads its version (the ci-spec corpus), and the packed data then moves by some hundred
+bytes either way; compare compilers of one `version.properties`.
+Pinned by `WasmLispCompilerTest#aChainOverIntegerKeysIsATable` (at size the 1,000-apart keys
+3-5 B a key above the dense ones, 884 B where 2,145 were) and
+`WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame` (64 keys over 2.5 M at
+size: each key, its neighbours, a key of two, the extreme fixnums, no fixnum).
+
 ### The spread dispatcher hands a short list to a per-arity one
 `WasmRuntimeBuilder.buildDispatch`'s routes (`emitSpreadRoutes`): where the module reports a wrong
 count (an `ArityReport` and `_arity_chk`), the spread dispatcher is also built ROUTED -- the list
@@ -1584,6 +1616,20 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
   front of the blocks read it into (while the index does not write it), any other local the
   arm's own, which it must write, outside every block of its own, before it reads; a
   `return` goes where what is left is exactly the results.
+- **The call the arms make themselves** (bare blocks; `ownCall`): where two arms or more
+  but the default's push the same reads of locals and constants, nothing else, in front of
+  a tail call of functions of one type, the call is that type over those pushes, whatever
+  the dispatcher's own: such an arm is its callee's slot, any other a function of that
+  type, the pushed values its parameters. The pushes go in front of the index unless it
+  writes a local they read (or, where they read a global, calls or writes one). Of the
+  dispatcher's own call and this one, the fewer bytes. The tables over class objects
+  are these: `%own-annotation`'s holder calls, the constructor makers' and `%jdk-methods`'
+  arms, `() -> eqref` callees of a dispatcher of the key.
+- **The default's arm that no function of the call's type can be** (it reads the key: a
+  segment of a table handing it on to the next) stays in the function behind the call,
+  where no other label names it: `block TEST br_if 0 INDEX local.tee $i i32.const n
+  i32.ge_u br_if 0 PUSHES local.get $i return_call_indirect end DEFAULT`. With holes it is
+  declined.
 - **A test in front of the index that goes to the default's arm** (`KeyDispatch`'s key that
   is no fixnum) answers the default's slot: `TEST; if (result i32) N else INDEX end`.
 - **Declined**: an arm that goes on in its function (a `br` out, a fall into the next arm;
@@ -1599,7 +1645,8 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
   while what the first saved pays for them. The module is smaller, or as it was. With the
   same arms one (`WasmLadderArms`) a slot is its label and one or two bytes more, so
   Boot's `%equals` and `%hash` grow by 57 and 27 B of 9,720 and 7,295 and are paid by
-  `%string`'s 509; its tables over class objects, whose arms are their own instructions,
+  `%string`'s 509. The arms of a table over class objects that are their own
+  instructions (`%class-annotations%placed`'s, the same but for the global they read)
   would grow by a seventh and more and stay.
 - **Every other pass leaves a module with a table as it is**, so this one is the last and
   writes what `wasm-tools` writes back (the round-trip oracle): table `70 01 n n`, segment
@@ -1636,10 +1683,21 @@ smaller, 69 the same bytes, none larger, raw 44,363,128 -> 44,356,838, gzip 16,2
 374,809, spring-di at size -1,413 B, the ningle Workers -167 B); the ci-spec corpus as one
 program at size 5,290,444 / 1,441,775 -> 5,288,534 / 1,442,306 (12 dispatchers), the
 component at size 5,557,765 / 1,460,527 -> 5,555,179 / 1,461,324, the default level its 17 B.
+The arms' own call, measured 2026-12-23 on `3e04cf0ab` (raw / gzip -9): Boot's Worker
+3,991,630 / 2,044,102 -> 3,984,134 / 2,044,083 (`%own-annotation`'s four parts 7,084 B ->
+193, the makers' dense segments 2,210 -> 49 each), its component 4,119,345 / 2,081,385 ->
+4,111,849 / 2,081,677, spring-boot-rest-client's Worker 4,079,866 / 2,078,520 -> 4,070,769
+/ 2,079,886, rest-controller's 1,813,072 / 905,203 -> 1,811,844 / 905,441, its component
+1,877,552 / 926,981 -> 1,876,325 / 927,481, mvcfn `-Pspring`'s 1,594,629 / 788,406 ->
+1,594,595 / 788,454; hello-mvcfn `-Pspring`'s Worker and component, hello-servlet's and
+the three Lisp Workers the same bytes. **gzip grows where raw shrinks**: a dispatch's
+labels and arms (`end`, `return_call`, the label's depth in order) are what deflate packs
+best, a slot's function index what it packs least.
 Pins: `WasmTabledArmsTest` (the parameters pushed and the values handed in, an arm's own
 local, the values pushed again or dropped, the test in front of the index, a dispatch paid
-for and one not, the declines), `WasmTreeShakerCorpusTest` (the corpus at size validated
-and round-tripped).
+for and one not, the arms' own call with no pushes and with a parameter pushed, the
+default's arm behind the call and a function of the callees' type, the declines),
+`WasmTreeShakerCorpusTest` (the corpus at size validated and round-tripped).
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
 `am.ik.wasm.WasmKeyedCallees.table`, the last step of `shakeCore` at the size levels but

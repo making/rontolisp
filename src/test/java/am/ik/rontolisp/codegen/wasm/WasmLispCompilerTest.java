@@ -2236,6 +2236,22 @@ class WasmLispCompilerTest {
 						" (t nil)))\n(print (kdt (parse-integer \"7\")))\n"))).length;
 		}
 		assertThat(sizes[1] - sizes[0]).isGreaterThan(256 * 5);
+		// At the size level the keys too spread for a table are searched in the data,
+		// three bytes a key and its place's label where a test was eleven: some 1,000 B
+		// apart where 2,140 were.
+		int[] searched = new int[2];
+		for (int i = 0; i < searched.length; i++) {
+			int step = i == 0 ? 1 : 1000;
+			searched[i] = WasmLispCompiler.builder()
+				.optimize(OptimizeLevel.SIZE)
+				.build()
+				.compile(am.ik.rontolisp.eval.LispPreludeLibrary
+					.process(LispReader.readAllFromString(java.util.stream.IntStream.range(0, 256)
+						.mapToObj(k -> "(" + k * step + " " + k * 3 + ")")
+						.collect(java.util.stream.Collectors.joining(" ", "(defun kdt (x) (case x ",
+								" (t nil)))\n(print (kdt (parse-integer \"7\")))\n"))))).length;
+		}
+		assertThat(searched[1] - searched[0]).isBetween(256 * 3, 256 * 5);
 		// The same chain over a declared integer binding, the Java front end's arm
 		// search: the declaration does not keep the subject out of the table.
 		int[] declared = new int[2];
