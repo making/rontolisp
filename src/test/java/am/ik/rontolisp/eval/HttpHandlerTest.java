@@ -8,6 +8,7 @@ import am.ik.rontolisp.runtime.RontoHttpServer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -351,6 +352,26 @@ class HttpHandlerTest {
 		waitForPort(port);
 	}
 
+	// The same, reading the program from a NAMED file so its forms carry locations (the
+	// Lisp location lines of a failure report).
+	private static void serveFileInBackground(Path source, int port) throws Exception {
+		Thread thread = new Thread(() -> {
+			LispEvaluator evaluator = new LispEvaluator(new PrintStream(new ByteArrayOutputStream()));
+			try {
+				for (var expr : LispReader.readAllFromString(Files.readString(source),
+						am.ik.rontolisp.reader.Features.INTERPRETER, source.toString())) {
+					evaluator.eval(expr);
+				}
+			}
+			catch (IOException ex) {
+				throw new IllegalStateException(ex);
+			}
+		});
+		thread.setDaemon(true);
+		thread.start();
+		waitForPort(port);
+	}
+
 	private static void waitForPort(int port) throws InterruptedException {
 		long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
 		while (System.nanoTime() < deadline) {
@@ -431,19 +452,45 @@ class HttpHandlerTest {
 	}
 
 	@Test
-	void directiveServesClackEnvironment() throws Exception {
+	void directiveServesClackEnvironment(@TempDir Path tempDir) throws Exception {
 		int port = freePort();
-		serveInBackground("""
+		Path source = tempDir.resolve("serve.lisp");
+		Files.writeString(source, """
+				(defun explode (env)
+				  (error "secret detail"))
 				(defun handle (env)
-				  (list 200
-				        '(:content-type "text/plain")
-				        (list "path=" (getf env :path-info))))
+				  (if (equal (getf env :path-info) "/boom")
+				      (explode env)
+				      (list 200
+				            '(:content-type "text/plain")
+				            (list "path=" (getf env :path-info)))))
 				(rontolisp:http-handler 'handle %d)
-				""".formatted(port), port);
+				""".formatted(port));
+		serveFileInBackground(source, port);
 		HttpResponse<String> response = get(port, "/hello");
 		assertThat(response.statusCode()).isEqualTo(200);
 		assertThat(response.body()).isEqualTo("path=/hello");
 		assertThat(response.headers().firstValue("content-type")).hasValue("text/plain");
+		// A handler that dies answers 500 and reports its cause, its stack trace and
+		// the Lisp location on standard error, never to the client.
+		ByteArrayOutputStream err = new ByteArrayOutputStream();
+		PrintStream previous = System.err;
+		System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+		HttpResponse<String> failed;
+		try {
+			failed = get(port, "/boom");
+		}
+		finally {
+			System.setErr(previous);
+		}
+		assertThat(failed.statusCode()).isEqualTo(500);
+		assertThat(failed.headers().firstValue("content-type")).hasValue("text/plain");
+		assertThat(failed.body()).isEqualTo("Internal Server Error");
+		String report = err.toString(StandardCharsets.UTF_8);
+		assertThat(report).contains("HTTP-HANDLER: handler failed: ")
+			.contains("secret detail")
+			.contains("\tat ")
+			.contains(" at serve.lisp:2 in EXPLODE");
 	}
 
 	@Test

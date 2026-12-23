@@ -904,6 +904,7 @@ public final class RontoHttpServer {
 			// vanish either: without this the only trace of a broken handler (or of a
 			// response the shared normalizer rejected) was a bare 500.
 			System.err.println(WHERE + ": handler failed: " + ex);
+			ex.printStackTrace(System.err);
 			response = Response.of(500, List.of(new Header("content-type", "text/plain")), "Internal Server Error");
 			if (reply.taken()) {
 				reply.finish(true);
