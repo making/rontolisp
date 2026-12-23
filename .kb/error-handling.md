@@ -869,6 +869,9 @@ SBCL 2.2.9's answers on ci-spec `warn-signals-to-a-handler-case`.
   write and pays nothing. A program a warning clause holds pays the walk: `(handler-case (f) (warning ()
   1))` wasm-GC 3,297 -> 9,883 B, class 10,932 -> 15,727 B.
 - The interpreter always asks (`evalSignalCond`).
+- `(handler-case (warn "w1") (warning (c) (list :caught (princ-to-string c))))` answers `(:CAUGHT "w1")`
+  with an empty stderr on all four backends (interpreter, JVM, wasm-GC preview 1 and component,
+  wasmtime 51.0.0; 2026-12-23), and so do the `signal` and `cerror` arms.
 
 ### `warn` of what is no warning is a `type-error`
 **Invariant: `warn` signals nothing but a warning. Anything else is a `type-error` with that datum and
