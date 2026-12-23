@@ -95,6 +95,13 @@ final class WasmJsonRuntimeBuilder {
 
 	static final int ERR_OBJECT_SEPARATOR = 16;
 
+	/**
+	 * What follows the backslash of a control character from 8 to 13, a byte each, the
+	 * lowest byte 8's: b, t, n, u (11 has no letter of its own), f, r.
+	 */
+	private static final long CONTROL_LETTERS = 'b' | 't' << 8 | 'n' << 16 | 'u' << 24 | (long) 'f' << 32
+			| (long) 'r' << 40;
+
 	/** The encoder's one error: a list whose last cdr is no list. */
 	static final int ERR_IMPROPER_LIST = 0;
 
@@ -1354,7 +1361,10 @@ final class WasmJsonRuntimeBuilder {
 
 		private final int b;
 
-		private final int nibble;
+		private final int letter;
+
+		// whether the value of x is a string already written
+		private final int written;
 
 		private final int iv;
 
@@ -1402,7 +1412,8 @@ final class WasmJsonRuntimeBuilder {
 			this.run = a.local(Kind.I32);
 			this.need = a.local(Kind.I32);
 			this.b = a.local(Kind.I32);
-			this.nibble = a.local(Kind.I32);
+			this.letter = a.local(Kind.I32);
+			this.written = a.local(Kind.I32);
 			this.iv = a.local(Kind.I64);
 			this.u = a.local(Kind.I64);
 			this.digits = a.local(Kind.I32);
@@ -1426,16 +1437,25 @@ final class WasmJsonRuntimeBuilder {
 			// the innermost frame is the top's (kind 0) until a container opens
 			this.a.get(this.v).set(this.x);
 			this.a.loop("main");
+			this.a.block("string");
 			this.a.block("pair");
 			this.a.block("next");
+			this.a.get(this.written).brIf("next");
 			emitValue();
 			this.a.end();
+			this.a.i32(0).set(this.written);
 			emitNext();
 			this.a.end();
 			// An object's key in y and its value in x: the key and its colon, then the
 			// value.
 			key();
+			this.a.end();
+			// The one place a string is written: the value x, which is then done, or a
+			// key.
+			escaped();
+			this.a.get(this.written).op(Instruction.I32_EQZ).ifVoid();
 			text(":");
+			this.a.end();
 			this.a.br("main");
 			this.a.end();
 			this.a.op(Instruction.UNREACHABLE);
@@ -1486,18 +1506,19 @@ final class WasmJsonRuntimeBuilder {
 		}
 
 		private void emitValue() {
-			// Past this, a value writes at most a sign and 20 digits, or a literal, or an
-			// opening bracket; a string or the other function's text reserves its own.
+			// Past this, a value writes at most a sign and 20 digits, a literal, or an
+			// opening bracket and a key's opening quote; a string's text and the other
+			// function's reserve their own.
 			room(24, -1);
 			this.a.block("other");
+			this.a.block("integer");
 			this.a.get(this.x).isNull().ifVoid();
 			text("false");
 			this.a.br("next");
 			this.a.end();
 			this.a.get(this.x).refTest(I31).ifVoid();
 			this.a.get(this.x).unI31().op(Instruction.I64_EXTEND_S_I32).set(this.iv);
-			integer();
-			this.a.br("next");
+			this.a.br("integer");
 			this.a.end();
 			this.a.get(this.x).refTest(STRING).ifVoid();
 			this.a.get(this.x).refCast(STRING).structGet(STRING, 0).set(this.at);
@@ -1512,14 +1533,12 @@ final class WasmJsonRuntimeBuilder {
 			this.a.get(this.x).refCast(STRING).structGet(STRING, 2).refCast(BYTES).set(this.str);
 			// a symbol, unframed
 			this.a.get(this.str).i32(0).arrayGetU(BYTES).i32(QUOTE).op(Instruction.I32_NE).brIf("other");
-			escaped();
-			this.a.br("next");
+			stringValue();
 			this.a.end();
 			this.a.get(this.x).refTest(WasmLispCompiler.TYPE_BIGNUM).ifVoid();
 			this.a.get(this.x).refCast(WasmLispCompiler.TYPE_BIGNUM).structGet(WasmLispCompiler.TYPE_BIGNUM, 0);
 			this.a.set(this.iv);
-			integer();
-			this.a.br("next");
+			this.a.br("integer");
 			this.a.end();
 			this.a.get(this.x).refTest(CELL).ifVoid();
 			cellValue();
@@ -1532,6 +1551,10 @@ final class WasmJsonRuntimeBuilder {
 			this.a.get(this.x).refCast(CONS).structGet(CONS, 0).set(this.x);
 			this.a.br("main");
 			this.a.end();
+			this.a.br("other");
+			this.a.end();
+			integer();
+			this.a.br("next");
 			this.a.end();
 			// Anything else is the text the Lisp side answers for it.
 			this.a.get(this.other).get(this.x).call(WasmLispCompiler.FUNC_DISPATCH_BASE + 1).set(this.y);
@@ -1542,6 +1565,12 @@ final class WasmJsonRuntimeBuilder {
 			this.a.get(this.out).get(this.pos).get(this.str).i32(1).get(this.run).arrayCopy(BYTES, BYTES);
 			this.a.get(this.pos).get(this.run).op(Instruction.I32_ADD).set(this.pos);
 			this.a.br("next");
+		}
+
+		// The value of x is the string in str.
+		private void stringValue() {
+			this.a.i32(1).set(this.written);
+			this.a.br("string");
 		}
 
 		// A TYPE_CELL: a hash table, a character vector, or a vector of its own
@@ -1592,8 +1621,7 @@ final class WasmJsonRuntimeBuilder {
 				this.a.get(this.x).call(WasmLispCompiler.FUNC_CHARVEC_P).ifVoid();
 				this.a.get(this.x).call(WasmLispCompiler.FUNC_CHARVEC_TO_STR).refCast(STRING).structGet(STRING, 2);
 				this.a.refCast(BYTES).set(this.str);
-				escaped();
-				this.a.br("next");
+				stringValue();
 				this.a.end();
 			}
 			// header (dims . (meta . data)), meta (fill-pointer . (adjustable . marker))
@@ -1683,7 +1711,7 @@ final class WasmJsonRuntimeBuilder {
 		// it is in -- or the text, once the outermost closed.
 		private void emitNext() {
 			this.a.loop("pop");
-			// a closer or a separator; a key reserves its own
+			// a closer, or a separator and a key's opening quote
 			room(8, -1);
 			this.a.get(this.kind).i32(ARRAY).op(Instruction.I32_EQ).ifVoid();
 			inc(this.i, 1);
@@ -1788,7 +1816,7 @@ final class WasmJsonRuntimeBuilder {
 			this.a.br("pair");
 		}
 
-		// The key in y as a JSON string: a string as it is, anything else through
+		// The key in y as the string in str: a string as it is, anything else through
 		// key-name first.
 		private void key() {
 			this.a.block("key-bytes");
@@ -1807,7 +1835,6 @@ final class WasmJsonRuntimeBuilder {
 			WasmEmitHelper.emitCharvecToStrLocal(this.a.w, this.y, this.flags.charvecPossible());
 			this.a.get(this.y).refCast(STRING).structGet(STRING, 2).refCast(BYTES).set(this.str);
 			this.a.end();
-			escaped();
 		}
 
 		// The string in str, quoted, its quote, backslash and control characters
@@ -1842,17 +1869,7 @@ final class WasmJsonRuntimeBuilder {
 			this.a.get(this.pos).get(this.run).op(Instruction.I32_ADD).set(this.pos);
 			// the frame's closing quote ends the content
 			this.a.get(this.at).get(this.str).arrayLen().op(Instruction.I32_EQ).brIf("escaped");
-			this.a.block("escape-done");
-			this.a.get(this.b).i32(QUOTE).op(Instruction.I32_EQ).ifVoid();
-			text("\\\"");
-			this.a.br("escape-done");
-			this.a.end();
-			this.a.get(this.b).i32(BACKSLASH).op(Instruction.I32_EQ).ifVoid();
-			text("\\\\");
-			this.a.br("escape-done");
-			this.a.end();
-			control();
-			this.a.end();
+			escape();
 			this.a.br("more");
 			this.a.end();
 			this.a.end();
@@ -1860,42 +1877,32 @@ final class WasmJsonRuntimeBuilder {
 			inc(this.pos, 1);
 		}
 
-		// A control character in b: backslash and b, f, n, r or t, or backslash-u 00XX
-		// in lower-case hex.
-		private void control() {
+		// The byte b escaped: a backslash, then the quote or the backslash itself, the
+		// letter of 8 to 13 (CONTROL_LETTERS), or u and the code as 00XX in lower-case
+		// hex.
+		private void escape() {
 			put(0, BACKSLASH);
-			this.a.block("control-done");
-			this.a.block("u");
-			this.a.block("t");
-			this.a.block("r");
-			this.a.block("n");
-			this.a.block("f");
-			this.a.block("bs");
-			this.a.get(this.b).brTable("u", Map.of(8, "bs", 12, "f", 10, "n", 13, "r", 9, "t"), 14);
+			this.a.get(this.out).get(this.pos).i32(1).op(Instruction.I32_ADD);
+			this.a.get(this.b).i32(32).op(Instruction.I32_GE_U).ifI32();
+			this.a.get(this.b);
+			this.a.elseArm();
+			this.a.get(this.b).i32(8).op(Instruction.I32_SUB).tee(this.letter).i32(6).op(Instruction.I32_LT_U).ifI32();
+			this.a.i64(CONTROL_LETTERS).get(this.letter).i32(3).op(Instruction.I32_SHL);
+			this.a.op(Instruction.I64_EXTEND_U_I32).op(Instruction.I64_SHR_U).op(Instruction.I32_WRAP_I64);
+			this.a.i32(255).op(Instruction.I32_AND);
+			this.a.elseArm();
+			this.a.i32('u');
 			this.a.end();
-			twoCharEscape('b');
 			this.a.end();
-			twoCharEscape('f');
-			this.a.end();
-			twoCharEscape('n');
-			this.a.end();
-			twoCharEscape('r');
-			this.a.end();
-			twoCharEscape('t');
-			this.a.end();
-			put(1, 'u');
-			put(2, '0');
-			put(3, '0');
-			hexDigit(4, 4);
-			hexDigit(5, 0);
-			inc(this.pos, 6);
-			this.a.end();
-		}
-
-		private void twoCharEscape(char c) {
-			put(1, c);
+			this.a.tee(this.letter).arraySet(BYTES);
 			inc(this.pos, 2);
-			this.a.br("control-done");
+			this.a.get(this.letter).i32('u').op(Instruction.I32_EQ).ifVoid();
+			put(0, '0');
+			put(1, '0');
+			hexDigit(2, 4);
+			hexDigit(3, 0);
+			inc(this.pos, 4);
+			this.a.end();
 		}
 
 		private void hexDigit(int offset, int shift) {
@@ -1904,12 +1911,9 @@ final class WasmJsonRuntimeBuilder {
 			if (shift > 0) {
 				this.a.i32(shift).op(Instruction.I32_SHR_U);
 			}
-			this.a.i32(15).op(Instruction.I32_AND).tee(this.nibble).i32(10).op(Instruction.I32_LT_U).ifI32();
-			this.a.get(this.nibble).i32('0').op(Instruction.I32_ADD);
-			this.a.elseArm();
-			this.a.get(this.nibble).i32('a' - 10).op(Instruction.I32_ADD);
-			this.a.end();
-			this.a.arraySet(BYTES);
+			this.a.i32(15).op(Instruction.I32_AND).tee(this.letter).i32('0').op(Instruction.I32_ADD);
+			this.a.get(this.letter).i32(9).op(Instruction.I32_GT_U).i32('a' - '9' - 1).op(Instruction.I32_MUL);
+			this.a.op(Instruction.I32_ADD).arraySet(BYTES);
 		}
 
 		// The decimal digits of the integer in iv, in the value step's room.

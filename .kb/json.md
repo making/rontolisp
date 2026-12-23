@@ -94,6 +94,10 @@ one-argument dispatcher.
   what is in it, so asking for the rest spilled a nearly empty chunk at nearly every escape, kept
   to the end, the square of their count (wasmtime 51, load 110 to 140, 2026-12-23: 100,000 control
   characters 5.0 s / 2.2 GB, 200,000 out of the 4 GB; linear since, 200,000 in 26 ms / 77 MB).
+- **One string writer**, a value's and a key's, and one integer writer, a fixnum's and a bignum's:
+  the second copies were 1.3 KB (with the escapes' letters in one i64, a module that writes JSON
+  1,725 B smaller, gzip -9 about 35: hello-clack 694,115 -> 692,390, hello-mvcfn-spring 736,273 ->
+  734,548; 2026-12-24).
 
 Measured 2026-11-06, sluice's `json_plugin` (parse a response body, add a field, stringify it,
 `--no-wasi`) on Endive 1.2.0's interpreter, an object of `{"id":N,"name":"item-N"}` items, one
