@@ -265,6 +265,18 @@ final class JavaClass {
 		 */
 		boolean lispEntry;
 
+		/**
+		 * Whether reaching it can answer a question of the program, or {@code null}
+		 * before it is asked: each call of it asks ({@code JavaLowering.reach}).
+		 */
+		@Nullable Boolean answers;
+
+		/**
+		 * The table whose {@link JavaClasses#reached} holds it, or {@code null}: every
+		 * call of it asks, and the set is as large as what the program holds.
+		 */
+		@Nullable JavaClasses reachedIn;
+
 		/** The types of its {@code throws} clause: classes and type variables. */
 		List<JavaType> thrown = List.of();
 
@@ -477,6 +489,12 @@ final class JavaClass {
 	 * annotation, but its members are lowered only if something else reaches it.
 	 */
 	boolean annotationValueOnly;
+
+	/**
+	 * The table whose {@link JavaClasses#used} holds it, or {@code null}: asked wherever
+	 * a method of it is called.
+	 */
+	@Nullable JavaClasses usedIn;
 
 	/** The type parameters it declares. */
 	final List<TypeParameter> typeParameters = new ArrayList<>();
