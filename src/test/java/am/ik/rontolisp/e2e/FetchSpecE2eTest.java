@@ -526,13 +526,14 @@ class FetchSpecE2eTest {
 	 * group each, whose text a response's lines show as {@code ...}: what changes from
 	 * one answer to the next (a time). {@code startupImage} compiles the closed legs with
 	 * the start-up run where it is compiled ({@code -Drontolisp.startup-image=true}), as
-	 * the example's Worker is, each in a process of its own, and {@code buildClock} is
-	 * the clock that start-up reads there, a count of seconds since the epoch
-	 * ({@code SOURCE_DATE_EPOCH} of those compiles, as a pom's
-	 * {@code project.build.outputTimestamp} is): what a module still holds of it is told
-	 * from what it made again where it started. {@code compileSeconds} and
-	 * {@code startSeconds} are how long a leg's compile and its start until it listens
-	 * may take, where a program needs more than the corpus's 300 and 120.
+	 * the example's Worker is, each in a process of its own -- a leg whose start-up the
+	 * build says it left to the module fails --, and {@code buildClock} is the clock that
+	 * start-up reads there, a count of seconds since the epoch ({@code SOURCE_DATE_EPOCH}
+	 * of those compiles, as a pom's {@code project.build.outputTimestamp} is): what a
+	 * module still holds of it is told from what it made again where it started.
+	 * {@code compileSeconds} and {@code startSeconds} are how long a leg's compile and
+	 * its start until it listens may take, where a program needs more than the corpus's
+	 * 300 and 120.
 	 */
 	record Served(String name, String file, @Nullable String source, @Nullable String example, @Nullable String log,
 			@Nullable Map<String, String> logDeviates, @Nullable List<String> reactorReports, @Nullable Boolean endless,
@@ -2269,6 +2270,13 @@ class FetchSpecE2eTest {
 				throw new UnsupportedOperationException(stderr.strip());
 			}
 			throw new IllegalStateException("compile failed (" + process.exitValue() + "): " + stderr);
+		}
+		// a leg asked to start from its image does: the build says where one does not
+		if (!how.properties().isEmpty()) {
+			String stderr = Files.readString(dir.resolve("compile.err"));
+			if (stderr.contains("warning: the start-up runs where ")) {
+				throw new IllegalStateException("compiled without its start-up image: " + stderr);
+			}
 		}
 	}
 

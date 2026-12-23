@@ -549,6 +549,12 @@ the command line, `-Drontolisp.startupImage` and the plugin's
 | `all` | as `config` | as `auto`, and an image depending on it otherwise is kept, with a warning naming where; the start-up run's module is used whatever its size, compiled once |
 | `off` | no start-up runs where the program is compiled | |
 
+`config` and `all` ask for it, so a start-up left to its module all the same is a warning of
+the build, whatever left it there -- what the start-up asked for, the clock, the size of the
+module at `config`, a flag or an output that has none:
+`warning: the start-up runs where the module starts, not where it is compiled: ` and why.
+`auto` says so where the clock left it there.
+
 **Under `auto`, `config` and `all`, a start-up that read the clock runs a second time where it
 is compiled**, at another reading that differs in every calendar field -- year, month, day,
 weekday, hour, minute, second, millisecond -- and in its microseconds and nanoseconds, is more

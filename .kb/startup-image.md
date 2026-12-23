@@ -694,9 +694,15 @@ run. No question of the host is answered silently.
   (localtime.lisp's `/etc/localtime`), else ends the run. `%nano-time` is 1 -- wasi's
   monotonic clock counts from a moment of the host's choosing (wasmtime: near 0 as the
   instance starts), so a deadline made of the build's would lie centuries ahead. A sleep ends
-  the run (`%wait-set-swap`). A run declined under CONFIG or ALL is a warning naming the
-  question; a clock-dependent one is declined under CONFIG and kept under ALL, with the
-  warning naming the path.
+  the run (`%wait-set-swap`). A clock-dependent run is declined under CONFIG and kept under
+  ALL, with a warning naming the path.
+- **What the build says of a start-up left to its module** (one sentence,
+  `StartupImage.leftToTheModule`; Maven's `[WARNING]`): at CONFIG and ALL (`Level.asksForIt`)
+  whatever left it there -- a decline, flags or an output that have no image
+  (`CompileFrontend.startupLeftWhateverItDoes`), the size rule at CONFIG
+  (`WasmSourceCompiler.smaller`, after the kept compile's own lines). AUTO, which nobody asked
+  for, says the clock's and a defect of the image's alone. Pinned by `StartupImageTest`; a
+  `startupImage` leg of the served corpus fails on the line (`FetchSpecE2eTest`).
 - **What is fixed for Boot**: no variable (`SERVER_PORT`, `SPRING_APPLICATION_JSON`), no file
   beside the application, UTC, the log's times of the start. The README's twelve requests answer a
   JDK's. Doc: `doc/*/compiling/wasm.md`, the table of the fixed answers.
