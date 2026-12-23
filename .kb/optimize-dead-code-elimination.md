@@ -1979,11 +1979,14 @@ functions and the parts -23,566; hello-mvcfn `-Pspring`'s is the parts alone (-6
 tables over class objects are nine tenths default.
 **The first request** (node 24, the thread's CPU of the first fetch, two processes started
 together, the median of the differences): Boot's -10.9 ms of 277 (31 pairs), rest-controller's
--7.5 of 162 (61), spring-boot-rest-client's -1.1 of 289 (61), hello-mvcfn `-Pspring`'s -2.6 of 85,
-mvcfn `-Pspring`'s +1.6 of 151, hello-clack's -1.0 of 80, hello-ningle's +5.4 of 194,
-hello-servlet's -1.0 of 24 (21 each). Its machine code: Boot's 2,195,324 -> 2,077,904 B,
-rest-controller's 2,316,120 -> 2,077,108, hello-mvcfn `-Pspring`'s 1,409,800 -> 1,292,492. A key
-in the last of a table's parts passes 12 comparisons at the most.
+-7.5 of 162 (61), spring-boot-rest-client's -1.1 of 289 (61), mvcfn `-Pspring`'s -1.4 of 212 (61),
+hello-mvcfn `-Pspring`'s -2.6 of 85, hello-clack's -1.0 of 80, hello-servlet's -1.0 of 24 (21
+each). hello-ningle's, whose start-up runs in the module: +2.0 and +1.5 of 200 (150 rounds twice,
+the order the processes start in rotated), a copy of the module before beside it -0.2 and +0.9.
+In a fixed order it had come out +5.4, +6.6 and +1.0 (21 to 81 pairs): a difference under some
+5 ms needs the rotation and the copy. The machine code of a first request: Boot's 2,195,324 ->
+2,077,904 B, rest-controller's 2,316,120 -> 2,077,108, hello-mvcfn `-Pspring`'s 1,409,800 ->
+1,292,492. A key in the last of a table's parts passes 12 comparisons at the most.
 Pins: `WasmKeyedConstantsTest`, `WasmKeyedFunctionsTest`, `WasmTablePartsTest`,
 `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame` (the numbers a dispatcher's
 arms push in the data), `WasmTreeShakerCorpusTest`.
