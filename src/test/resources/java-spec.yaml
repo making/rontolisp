@@ -22852,6 +22852,18 @@ standalone:
                   }
               }
               System.out.println(nullary.toString().trim());
+              // an annotation's class, a JDK's proxy class: in no class, no member, not
+              // static, final
+              StringBuilder shape = new StringBuilder();
+              for (Object annotation : List.of(spec, base, Annotated.class.getAnnotation(Kept.class),
+                      Below.class.getDeclaredField("field").getAnnotation(Deprecated.class))) {
+                  Class<?> type = annotation.getClass();
+                  shape.append(type.getEnclosingClass() == null).append(' ').append(type.getDeclaringClass() == null)
+                          .append(' ').append(type.isMemberClass()).append(' ')
+                          .append(Modifier.isStatic(type.getModifiers())).append(' ')
+                          .append(Modifier.isFinal(type.getModifiers())).append(" / ");
+              }
+              System.out.println(shape.toString().trim());
               Route route = Routed.class.getAnnotation(Route.class);
               for (String element : List.of("tones", "paths", "types", "nums", "one")) {
                   Method read = Route.class.getDeclaredMethod(element);
@@ -23595,6 +23607,7 @@ standalone:
       Spot [] / [] / [] [] [] / null null
       true true 1337074142 1337074142 false true false Spec sub [p, q] 2032954826
       NoSuchMethodException NoSuchMethodException NoSuchMethodException
+      true true false false true / true true false false true / true true false false true / true true false false true /
       tones [LClasses$Tone; true
       paths [Ljava.lang.String; true
       types [Ljava.lang.Class; true

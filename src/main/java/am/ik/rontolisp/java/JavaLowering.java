@@ -16873,6 +16873,11 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (declaration.outer != null && declaration.outer.isInterface) {
 			modifiers |= 9;
 		}
+		// a class written for annotations is in no class, as a JDK's proxy class, and
+		// not static
+		if (this.classes.annotationValueSource(declaration.topLevel())) {
+			modifiers &= ~8;
+		}
 		return modifiers & ~0x800;
 	}
 
@@ -19396,9 +19401,13 @@ final class JavaLowering implements JavaEmitter.Context {
 					continue;
 				}
 				more = true;
-				// a class around that could not be read has no class object: none is told
-				JavaClass outer = object.getKey() instanceof ClassType named ? named.declaration().outer : null;
-				if (outer != null && outer.absent == null) {
+				// a class around that could not be read has no class object: none is
+				// told;
+				// a class written for annotations is in no class, as a JDK's proxy class
+				JavaClass declaration = object.getKey() instanceof ClassType named ? named.declaration() : null;
+				JavaClass outer = declaration != null ? declaration.outer : null;
+				if (declaration != null && outer != null && outer.absent == null
+						&& !this.classes.annotationValueSource(declaration.topLevel())) {
 					arms.add(list(call("eq", RECEIVER, object.getValue()), classObject(raw(outer), making)));
 				}
 			}
