@@ -12857,7 +12857,7 @@ public final class LispEvaluator {
 			case LispNames.ASYNC_LAMBDA_QUALIFIED:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandAsyncLambda);
 			case LispNames.CCASE:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandCcase);
+				return LispMacroExpander.expandCcase(cons, this.restartRuntimeLoaded);
 			case LispNames.RESTART_BIND:
 				ensureRestartRuntimeLoaded();
 				return builtinMacroExpansion(cons, LispMacroExpander::expandRestartBind, false);
@@ -13083,15 +13083,15 @@ public final class LispEvaluator {
 				ensureGeomClassesFor(cons);
 				ensureObjcTypesFor(cons);
 				ensureUiopTypesFor(cons);
-				return LispMacroExpander.expandCtypecase(cons, this.closRegistry);
+				return LispMacroExpander.expandCtypecase(cons, this.closRegistry, this.restartRuntimeLoaded);
 			case LispNames.CHECK_TYPE:
 				ensureAsdfClassesFor(cons);
 				ensureGeomClassesFor(cons);
 				ensureObjcTypesFor(cons);
 				ensureUiopTypesFor(cons);
-				return LispMacroExpander.expandCheckType(cons, this.closRegistry);
+				return LispMacroExpander.expandCheckType(cons, this.closRegistry, true, this.restartRuntimeLoaded);
 			case LispNames.ASSERT:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandAssert);
+				return LispMacroExpander.expandAssert(cons, this.restartRuntimeLoaded);
 			case LispNames.DECLARE:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDeclare);
 			case LispNames.DEFPACKAGE:

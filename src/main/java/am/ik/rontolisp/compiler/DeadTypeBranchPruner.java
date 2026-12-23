@@ -110,6 +110,19 @@ public final class DeadTypeBranchPruner {
 	 * @return the rewritten program, or {@code program} itself when nothing was prunable
 	 */
 	public static List<LispVal> prune(List<LispVal> program) {
+		return prune(program, false);
+	}
+
+	/**
+	 * {@link #prune(List)} with whether the program uses the restart system: in restart
+	 * mode a {@code ctypecase}'s clause types are observable through the
+	 * {@code type-error-expected-type} of its {@code store-value} no-match error, so its
+	 * clauses are kept.
+	 * @param program the resolved, flattened top-level forms
+	 * @param restartMode whether the program uses the restart system
+	 * @return the rewritten program, or {@code program} itself when nothing was prunable
+	 */
+	public static List<LispVal> prune(List<LispVal> program, boolean restartMode) {
 		if (RuntimeNameProducers.anyNameResolvable(program)) {
 			return program;
 		}
@@ -122,7 +135,7 @@ public final class DeadTypeBranchPruner {
 		Uses uses = new Uses(Set.copyOf(lambdaLists.keySet()), globals, returns);
 		program.forEach(uses::scan);
 		lambdaLists.keySet().removeAll(uses.escaped);
-		Pruner pruner = new Pruner(globals, returns, uses.callShapes, macroNames(program));
+		Pruner pruner = new Pruner(globals, returns, uses.callShapes, macroNames(program), restartMode);
 		List<LispVal> out = new ArrayList<>(program.size());
 		boolean changed = false;
 		for (LispVal form : program) {
@@ -338,12 +351,15 @@ public final class DeadTypeBranchPruner {
 
 		private final Set<String> macros;
 
+		private final boolean restartMode;
+
 		private Pruner(Map<String, Shape> globals, Map<String, Shape> returns, Map<String, List<Shape>> callShapes,
-				Set<String> macros) {
+				Set<String> macros, boolean restartMode) {
 			this.globals = globals;
 			this.returns = returns;
 			this.callShapes = callShapes;
 			this.macros = macros;
+			this.restartMode = restartMode;
 		}
 
 		/**
@@ -402,7 +418,7 @@ public final class DeadTypeBranchPruner {
 							LispCons.rebuilt(rest, rest.car(), this.forms(rest.cdr(), inner)));
 				}
 				if (LispNames.TYPECASE.equals(name) || LispNames.ETYPECASE.equals(name)
-						|| LispNames.CTYPECASE.equals(name)) {
+						|| LispNames.CTYPECASE.equals(name) && !this.restartMode) {
 					return this.typecase(cons, head, rest, env);
 				}
 				if (PAIR_BINDING_HEADS.contains(name)) {

@@ -1404,7 +1404,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			// A typecase clause whose type no call site's argument can have is dead code
 			// the class shaker cannot see, because its reachability is by NAME
 			// (compiler/DeadTypeBranchPruner, .kb/optimize-dead-code-elimination.md).
-			program = DeadTypeBranchPruner.prune(program);
+			program = DeadTypeBranchPruner.prune(program, LispMacroExpander.usesRestartSystem(program));
 		}
 		// The (rontolisp:async (defun ...)) wrapper expands first (the CLI already did;
 		// this keeps direct compiler invocations and the playground equivalent), so the
@@ -1617,7 +1617,7 @@ public final class JvmLispCompiler implements LispCompiler {
 				(form, failure) -> CompiledAheadSite.markForm(failure, form));
 		// Create the %mv-spill global (a top-level setq) when the program uses a
 		// multiple-value operator: the expansions read/write it across functions.
-		program = LispMacroExpander.injectMvSpillGlobal(program, this.runtimeFeatures);
+		program = LispMacroExpander.injectMvSpillGlobal(program, this.runtimeFeatures, restartMode);
 		// Special (dynamically bound) variables -- the program's own and the standard
 		// ones injectMvSpillGlobal just declared. Collected over the WHOLE program: a
 		// local (declare (special x)) inside a defun body (cl-ppcre's remove-registers-p)

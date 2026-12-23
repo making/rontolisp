@@ -160,7 +160,7 @@ final class WasmHandlerCaseCompiler {
 				errorClauses.stream().map(clauseParts -> clauseParts.get(0)).toList(), ctx.closRegistry,
 				ctx.restartMode || ctx.signalClauseMatch);
 		if (noErrorClause != null) {
-			protectedForm = LispMacroExpander.settleMvTail(protectedForm);
+			protectedForm = LispMacroExpander.settleMvTail(protectedForm, ctx.restartMode);
 		}
 		WasmAsyncEmit.spine(protectedForm, ctx);
 		ctx.unwindScopes.pop();

@@ -122,7 +122,7 @@ final class JvmHandlerCaseCompiler {
 				errorClauses.stream().map(clauseParts -> clauseParts.get(0)).toList(), ctx.closRegistry,
 				ctx.restartMode || ctx.signalClauseMatch);
 		if (noErrorClause != null) {
-			protectedForm = LispMacroExpander.settleMvTail(protectedForm);
+			protectedForm = LispMacroExpander.settleMvTail(protectedForm, ctx.restartMode);
 		}
 		JvmExprCompiler.compileExpr(protectedForm, ctx, className);
 		MethodCode.Label end = ctx.body.newBoundLabel();

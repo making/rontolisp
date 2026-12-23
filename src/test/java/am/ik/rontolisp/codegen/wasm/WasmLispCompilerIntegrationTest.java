@@ -9790,6 +9790,14 @@ class WasmLispCompilerIntegrationTest {
 	void ccaseForm() throws Exception {
 		assertThat(compileAndRun("(print (ccase 1 (1 \"one\") (2 \"two\")))")).isEqualTo("\"one\"");
 		compileAndExpectTrap("(print (ccase 9 (1 \"one\")))");
+		// Restart mode: store-value stores into the keyform place and retries.
+		assertThat(compileAndRun("(print (let ((x \"x\")) (handler-bind ((error (lambda (c) (declare (ignore c))"
+				+ " (store-value 7)))) (list (ccase x (7 :seven)) x))))"))
+			.isEqualTo("(:SEVEN 7)");
+		assertThat(compileAndRunPrelude(
+				"(print (handler-bind ((warning (lambda (c) (declare (ignore c)) nil))) (handler-case (let ((x \"x\")) (ccase x ((1 2) :a)))"
+						+ " (type-error (c) (list (type-error-datum c) (type-error-expected-type c))))))"))
+			.isEqualTo("(\"x\" (MEMBER 1 2))");
 	}
 
 	@Test
@@ -9806,6 +9814,14 @@ class WasmLispCompilerIntegrationTest {
 				"(print (ctypecase 42 (string \"s\") (integer \"i\"))) (print (ctypecase \"x\" (string \"s\") (integer \"i\")))"))
 			.isEqualTo("\"i\"\n\"s\"");
 		compileAndExpectTrap("(print (ctypecase 'sym (string \"s\") (integer \"i\")))");
+		// Restart mode: a compound keyform place is stored through.
+		assertThat(compileAndRun("(print (let ((xs (list \"x\"))) (handler-bind ((type-error (lambda (c)"
+				+ " (declare (ignore c)) (store-value 7)))) (list (ctypecase (car xs) (integer :int)) (car xs)))))"))
+			.isEqualTo("(:INT 7)");
+		assertThat(compileAndRunPrelude(
+				"(print (handler-bind ((warning (lambda (c) (declare (ignore c)) nil))) (handler-case (let ((x 'sym)) (ctypecase x (integer :i) (string :s)))"
+						+ " (type-error (c) (list (type-error-datum c) (type-error-expected-type c))))))"))
+			.isEqualTo("(SYM (OR INTEGER STRING))");
 	}
 
 	@Test
@@ -9832,6 +9848,15 @@ class WasmLispCompilerIntegrationTest {
 			.isEqualTo("\"ok\"\n\"ok2\"");
 		compileAndExpectTrap("(let ((n \"5\")) (check-type n integer))");
 		compileAndExpectTrap("(assert (= 1 2))");
+		// Restart mode: check-type re-checks the stored value; assert stores into every
+		// place.
+		assertThat(compileAndRun("(print (let ((n \"5\") (k 0)) (handler-bind ((type-error (lambda (c)"
+				+ " (declare (ignore c)) (incf k) (store-value (if (= k 1) :still 3)))))"
+				+ " (check-type n (integer 0 9)) (list n k))))"))
+			.isEqualTo("(3 2)");
+		assertThat(compileAndRun("(print (let ((x 1) (y 2)) (handler-bind ((error (lambda (c) (declare (ignore c))"
+				+ " (store-value 5)))) (assert (= (+ x y) 10) (x y)) (list x y))))"))
+			.isEqualTo("(5 5)");
 	}
 
 	@Test

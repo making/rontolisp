@@ -737,24 +737,7 @@ public final class LispMacroExpander {
 			List<LispVal> clauseParts = clause.toList();
 			LispVal keys = clauseParts.get(0);
 			List<LispVal> body = clauseParts.subList(1, clauseParts.size());
-			LispVal test;
-			// ecase does not treat t/otherwise specially: they are ordinary keys.
-			if (keys instanceof LispCons keyList) {
-				List<LispVal> orParts = new java.util.ArrayList<>();
-				orParts.add(new LispSymbol(LispNames.OR));
-				for (LispVal k : keyList.toList()) {
-					orParts.add(makeCaseEq(keyVar, k));
-				}
-				test = listToCons(orParts);
-			}
-			else if (keys instanceof LispNil) {
-				// The atom nil designates the EMPTY key list, so this clause can never
-				// be selected and the exhaustive error clause can fire instead.
-				test = LispNil.INSTANCE;
-			}
-			else {
-				test = makeCaseEq(keyVar, keys);
-			}
+			LispVal test = makeCaseTest(keyVar, keys);
 			List<LispVal> condClause = new java.util.ArrayList<>();
 			condClause.add(test);
 			if (body.isEmpty()) {
@@ -770,6 +753,27 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * The clause test of {@code case}/{@code ecase}/{@code ccase}: {@code eql} against
+	 * each key of the clause's key designator (an atom {@code nil} designates the empty
+	 * key list, so its clause never matches). {@code t}/{@code otherwise} are ordinary
+	 * keys here.
+	 */
+	private static LispVal makeCaseTest(LispSymbol keyVar, LispVal keys) {
+		if (keys instanceof LispCons keyList) {
+			List<LispVal> orParts = new java.util.ArrayList<>();
+			orParts.add(new LispSymbol(LispNames.OR));
+			for (LispVal k : keyList.toList()) {
+				orParts.add(makeCaseEq(keyVar, k));
+			}
+			return listToCons(orParts);
+		}
+		if (keys instanceof LispNil) {
+			return LispNil.INSTANCE;
+		}
+		return makeCaseEq(keyVar, keys);
+	}
+
+	/**
 	 * Expands {@code (ccase keyform ...)}. No {@code store-value} restart is established
 	 * around the unmatched-key error, so {@code ccase} behaves exactly like
 	 * {@code ecase}: an unmatched key signals an error.
@@ -777,7 +781,106 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandCcase(LispCons cons) {
-		return expandEcase(cons);
+		return expandCcase(cons, false);
+	}
+
+	/**
+	 * Expands {@code (ccase ...)} with the restart-mode split: outside restart mode it is
+	 * {@link #expandEcase}; in restart mode the unmatched-key error -- a
+	 * {@code type-error} carrying the key and the {@code (member ...)} of all clause keys
+	 * -- is signalled inside a {@code store-value} restart whose clause stores the new
+	 * value into the {@code keyform} place and retries the dispatch (CLHS {@code ccase}).
+	 * A keyform that cannot be stored with {@code setf} keeps the lite expansion.
+	 * @param cons the ccase expression
+	 * @param restartMode whether the program uses the restart system
+	 * @return the expanded expression
+	 */
+	public static LispVal expandCcase(LispCons cons, boolean restartMode) {
+		if (!restartMode) {
+			return expandEcase(cons);
+		}
+		List<LispVal> parts = cons.toList();
+		if (parts.size() < 2) {
+			throw new IllegalArgumentException("ccase expects a keyform");
+		}
+		LispVal keyform = parts.get(1);
+		if (!isSettablePlace(keyform)) {
+			return expandEcase(cons);
+		}
+		return expandCorrectableCase(cons, keyform, parts.subList(2, parts.size()), false, EMPTY_CLOS_REGISTRY);
+	}
+
+	/**
+	 * Whether a form can be the place of a correctable operator's store. A symbol other
+	 * than a keyword, or a proper call form whose head is not {@code quote}/{@code
+	 * function}. Anything else keeps the lite expansion.
+	 */
+	private static boolean isSettablePlace(LispVal place) {
+		if (place instanceof LispSymbol sym) {
+			return !sym.isKeyword();
+		}
+		return place instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol head
+				&& !LispNames.isQuote(head.name()) && !LispNames.FUNCTION.equals(head.name());
+	}
+
+	/**
+	 * The retry loop shared by {@code ccase}/{@code ctypecase} in restart mode: the place
+	 * is read into {@code keyVar}, the clauses dispatch on it with their value leaving
+	 * through the block, and the unmatched error is signalled inside a
+	 * {@code store-value} restart whose clause stores into the place and goes back to the
+	 * tag.
+	 */
+	private static LispVal expandCorrectableCase(LispCons cons, LispVal keyform, List<LispVal> clauses,
+			boolean typeClauses, ClosRegistry closRegistry) {
+		java.util.function.Supplier<LispSymbol> temps = freshTemps("__ccase_", cons);
+		LispSymbol blockName = temps.get();
+		LispSymbol retryTag = temps.get();
+		LispSymbol keyVar = temps.get();
+		LispSymbol newVar = temps.get();
+		LispSymbol reportVar = temps.get();
+		String label = typeClauses ? "ETYPECASE" : "ECASE";
+		List<LispVal> condParts = new java.util.ArrayList<>();
+		condParts.add(new LispSymbol(LispNames.COND));
+		List<LispVal> expected = new java.util.ArrayList<>();
+		expected.add(new LispSymbol(typeClauses ? LispNames.OR : LispNames.MEMBER));
+		for (LispVal clauseVal : clauses) {
+			if (!(clauseVal instanceof LispCons clause)) {
+				throw new IllegalArgumentException(
+						(typeClauses ? "ctypecase" : "ccase") + " clause must be a list, got: " + clauseVal.print());
+			}
+			List<LispVal> clauseParts = clause.toList();
+			LispVal head = clauseParts.get(0);
+			List<LispVal> body = clauseParts.subList(1, clauseParts.size());
+			LispVal test;
+			if (typeClauses) {
+				test = makeTypeTest(keyVar, head, closRegistry);
+				expected.add(head);
+			}
+			else {
+				test = makeCaseTest(keyVar, head);
+				if (head instanceof LispCons keyList && keyList.isProperList()) {
+					expected.addAll(keyList.toList());
+				}
+				else if (!(head instanceof LispNil)) {
+					expected.add(head);
+				}
+			}
+			LispVal result = listToCons(List.of(new LispSymbol(LispNames.RETURN_FROM), blockName, prognOrNil(body)));
+			condParts.add(listToCons(List.of(test, result)));
+		}
+		LispVal errorCall = listToCons(List.of(new LispSymbol(LispNames.ERROR), quoteOf("TYPE-ERROR"),
+				new LispSymbol(":DATUM"), keyVar, new LispSymbol(":EXPECTED-TYPE"), quoteOf(listToCons(expected)),
+				new LispSymbol(":FORMAT-CONTROL"), textControlForm(reportVar)));
+		LispVal errorForm = makeLet(reportVar.name(),
+				formatMessagePieces(label + ": no clause matches ~s", List.of(keyVar)), errorCall);
+		LispVal store = listToCons(List.of(new LispSymbol(LispNames.SETF), keyform, newVar));
+		LispVal restartClause = listToCons(List.of(new LispSymbol(LispNames.STORE_VALUE), listToCons(List.of(newVar)),
+				store, listToCons(List.of(new LispSymbol(LispNames.GO), retryTag))));
+		condParts.add(listToCons(List.of(LispTrue.INSTANCE,
+				listToCons(List.of(new LispSymbol(LispNames.RESTART_CASE), errorForm, restartClause)))));
+		LispVal dispatch = makeLet(keyVar.name(), keyform, listToCons(condParts));
+		LispVal tagbody = listToCons(List.of(new LispSymbol(LispNames.TAGBODY), retryTag, dispatch));
+		return listToCons(List.of(new LispSymbol(LispNames.BLOCK), blockName, tagbody));
 	}
 
 	/**
@@ -34188,7 +34291,7 @@ public final class LispMacroExpander {
 		// the tags the program can actually construct, with the runtime format
 		// renderer declined when no site can hand it an unrendered control.
 		if (closRegistry.routesConditionReports()) {
-			ConditionNarrowing narrowing = conditionNarrowing(out, closRegistry, dynamic);
+			ConditionNarrowing narrowing = conditionNarrowing(out, closRegistry, dynamic, restartMode);
 			// A declined renderer means no site can hand the report a control that is not
 			// a literal string, so a FUNCTION control cannot reach it either -- and its
 			// arm is a funcall of a runtime value, which in a program that can make a
@@ -43276,6 +43379,21 @@ public final class LispMacroExpander {
 	 */
 	public static ConditionNarrowing conditionNarrowing(List<LispVal> program, ClosRegistry closRegistry,
 			boolean dynamic) {
+		return conditionNarrowing(program, closRegistry, dynamic, false);
+	}
+
+	/**
+	 * {@link #conditionNarrowing(List, ClosRegistry, boolean)} knowing whether the
+	 * program uses the restart system, whose {@code ccase}/{@code ctypecase} signal a
+	 * {@code type-error} built during the expression expansion.
+	 * @param program the expanded program (post definition walk, pre report splice)
+	 * @param closRegistry the completed registry
+	 * @param dynamic whether the compile is {@code --dynamic} (never narrows)
+	 * @param restartMode whether the program uses the restart system
+	 * @return the narrowing, or {@link ConditionNarrowing#none()} when unknowable
+	 */
+	public static ConditionNarrowing conditionNarrowing(List<LispVal> program, ClosRegistry closRegistry,
+			boolean dynamic, boolean restartMode) {
 		if (dynamic) {
 			return ConditionNarrowing.none();
 		}
@@ -43350,6 +43468,11 @@ public final class LispMacroExpander {
 		// #<END-OF-FILE :STREAM NIL> on the compiled backends instead of its report.
 		if (scan.endOfFileSite) {
 			scan.tags.add(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.END_OF_FILE_CLASS_NAME);
+		}
+		// A restart-mode ccase/ctypecase signals its no-match type-error during the
+		// expression expansion (expandCcase/expandCtypecase), after this scan.
+		if (restartMode && scan.correctableCaseSite) {
+			scan.tags.add(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.TYPE_ERROR_CLASS_NAME);
 		}
 		return new ConditionNarrowing(java.util.Set.copyOf(scan.tags), programTags, !scan.rendererForced);
 	}
@@ -43517,7 +43640,16 @@ public final class LispMacroExpander {
 		 */
 		boolean readFromStringFailureSite;
 
+		/**
+		 * Whether a {@code ccase}/{@code ctypecase} occurs: in restart mode its no-match
+		 * error is a {@code type-error} built by the expression expansion.
+		 */
+		boolean correctableCaseSite;
+
 		private void noteSite(String member) {
+			if (LispNames.CCASE.equals(member) || LispNames.CTYPECASE.equals(member)) {
+				this.correctableCaseSite = true;
+			}
 			if (PACKAGE_ERROR_SITES.contains(member)) {
 				this.packageErrorSite = true;
 			}
@@ -43640,8 +43772,9 @@ public final class LispMacroExpander {
 				walk(expandCheckType(cons), false);
 				return;
 			}
-			if (LispNames.CASE.equals(member) || LispNames.ECASE.equals(member) || LispNames.TYPECASE.equals(member)
-					|| LispNames.ETYPECASE.equals(member) || LispNames.CTYPECASE.equals(member)) {
+			if (LispNames.CASE.equals(member) || LispNames.ECASE.equals(member) || LispNames.CCASE.equals(member)
+					|| LispNames.TYPECASE.equals(member) || LispNames.ETYPECASE.equals(member)
+					|| LispNames.CTYPECASE.equals(member)) {
 				// A clause's keys / type-specifier head are compared, never called or
 				// funcalled -- only the subject and the clause bodies are code.
 				if (parts.size() > 1) {
@@ -44840,7 +44973,7 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandCtypecase(LispCons cons) {
-		return expandEtypecase(cons);
+		return expandCtypecase(cons, EMPTY_CLOS_REGISTRY, false);
 	}
 
 	/**
@@ -44851,7 +44984,34 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandCtypecase(LispCons cons, ClosRegistry closRegistry) {
-		return expandEtypecase(cons, closRegistry);
+		return expandCtypecase(cons, closRegistry, false);
+	}
+
+	/**
+	 * Expands {@code (ctypecase ...)} with a class registry and the restart-mode split:
+	 * outside restart mode it is {@link #expandEtypecase}; in restart mode the no-match
+	 * error -- a {@code type-error} carrying the value and the {@code (or ...)} of the
+	 * clause types -- is signalled inside a {@code store-value} restart whose clause
+	 * stores into the {@code keyform} place and retries (CLHS {@code ctypecase}). A
+	 * keyform that cannot be stored with {@code setf} keeps the lite expansion.
+	 * @param cons the ctypecase expression
+	 * @param closRegistry the class registry
+	 * @param restartMode whether the program uses the restart system
+	 * @return the expanded expression
+	 */
+	public static LispVal expandCtypecase(LispCons cons, ClosRegistry closRegistry, boolean restartMode) {
+		if (!restartMode) {
+			return expandEtypecase(cons, closRegistry);
+		}
+		List<LispVal> parts = cons.toList();
+		if (parts.size() < 2) {
+			throw new IllegalArgumentException("ctypecase expects a keyform");
+		}
+		LispVal keyform = parts.get(1);
+		if (!isSettablePlace(keyform)) {
+			return expandEtypecase(cons, closRegistry);
+		}
+		return expandCorrectableCase(cons, keyform, parts.subList(2, parts.size()), true, closRegistry);
 	}
 
 	/**
@@ -45746,6 +45906,24 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandCheckType(LispCons cons, ClosRegistry closRegistry, boolean rendered) {
+		return expandCheckType(cons, closRegistry, rendered, false);
+	}
+
+	/**
+	 * Expands {@code (check-type ...)} as above, with the restart-mode split: in restart
+	 * mode the failed check is signalled inside a {@code store-value} restart whose
+	 * clause stores the new value into the place and re-tests (CLHS {@code check-type});
+	 * outside restart mode, or for a place no {@code setf} can store, the expansion is
+	 * unchanged.
+	 * @param cons the check-type expression
+	 * @param closRegistry the class registry
+	 * @param rendered false on a wasm-GC module outside EH mode, whose signal is a bare
+	 * trap ({@link SignalMessages#LAZY}): the condition carries no report there
+	 * @param restartMode whether the program uses the restart system
+	 * @return the expanded expression
+	 */
+	public static LispVal expandCheckType(LispCons cons, ClosRegistry closRegistry, boolean rendered,
+			boolean restartMode) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3 || parts.size() > 4) {
 			throw new IllegalArgumentException("check-type expects a place and a type specifier, got: " + cons.print());
@@ -45780,7 +45958,26 @@ public final class LispMacroExpander {
 			// compile the whole program.
 			test = LispTrue.INSTANCE;
 		}
-		return makeLet(CHECK_TYPE_VAR, place, makeIf(test, LispNil.INSTANCE, errorCall));
+		if (!restartMode || !isSettablePlace(place)) {
+			return makeLet(CHECK_TYPE_VAR, place, makeIf(test, LispNil.INSTANCE, errorCall));
+		}
+		java.util.function.Supplier<LispSymbol> temps = freshTemps("__check_type_", cons);
+		LispSymbol retryTag = temps.get();
+		LispSymbol newVar = temps.get();
+		LispVal restartClause = storeValueClause(newVar, place,
+				listToCons(List.of(new LispSymbol(LispNames.GO), retryTag)));
+		LispVal retry = makeLet(CHECK_TYPE_VAR, place, makeIf(test, LispNil.INSTANCE,
+				listToCons(List.of(new LispSymbol(LispNames.RESTART_CASE), errorCall, restartClause))));
+		return listToCons(List.of(new LispSymbol(LispNames.TAGBODY), retryTag, retry));
+	}
+
+	/**
+	 * A {@code restart-case} clause {@code (store-value (newVar) (setf place newVar)
+	 * then...)}: stores the supplied value into the place, then runs {@code then}.
+	 */
+	private static LispVal storeValueClause(LispSymbol newVar, LispVal place, LispVal then) {
+		LispVal store = listToCons(List.of(new LispSymbol(LispNames.SETF), place, newVar));
+		return listToCons(List.of(new LispSymbol(LispNames.STORE_VALUE), listToCons(List.of(newVar)), store, then));
 	}
 
 	/**
@@ -45826,6 +46023,20 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandAssert(LispCons cons) {
+		return expandAssert(cons, false);
+	}
+
+	/**
+	 * Expands {@code (assert ...)} with the restart-mode split: in restart mode, when the
+	 * places list names at least one settable place, the failure is signalled inside a
+	 * {@code store-value} restart whose clause stores the new value into every place and
+	 * re-tests (CLHS {@code assert}'s store-value correction); outside restart mode, or
+	 * with no settable place, the expansion is unchanged.
+	 * @param cons the assert expression
+	 * @param restartMode whether the program uses the restart system
+	 * @return the expanded expression
+	 */
+	public static LispVal expandAssert(LispCons cons, boolean restartMode) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2) {
 			throw new IllegalArgumentException("assert expects a test form");
@@ -45842,7 +46053,44 @@ public final class LispMacroExpander {
 			// doubled: it reads back as itself, not as a directive with no argument.
 			errorParts.add(new LispString("The assertion " + test.print().replace("~", "~~") + " failed."));
 		}
-		return makeIf(test, LispNil.INSTANCE, listToCons(errorParts));
+		LispVal errorForm = listToCons(errorParts);
+		List<LispVal> places = restartMode ? assertPlaces(parts) : null;
+		if (places == null || places.isEmpty()) {
+			return makeIf(test, LispNil.INSTANCE, errorForm);
+		}
+		java.util.function.Supplier<LispSymbol> temps = freshTemps("__assert_", cons);
+		LispSymbol retryTag = temps.get();
+		LispSymbol newVar = temps.get();
+		List<LispVal> stores = new java.util.ArrayList<>(places.size());
+		for (LispVal place : places) {
+			stores.add(listToCons(List.of(new LispSymbol(LispNames.SETF), place, newVar)));
+		}
+		stores.add(listToCons(List.of(new LispSymbol(LispNames.GO), retryTag)));
+		LispVal restartClause = listToCons(
+				List.of(new LispSymbol(LispNames.STORE_VALUE), listToCons(List.of(newVar)), prognOrNil(stores)));
+		LispVal retry = makeIf(test, LispNil.INSTANCE,
+				listToCons(List.of(new LispSymbol(LispNames.RESTART_CASE), errorForm, restartClause)));
+		return listToCons(List.of(new LispSymbol(LispNames.TAGBODY), retryTag, retry));
+	}
+
+	/**
+	 * The places of an {@code assert}, or {@code null} when the places form is neither an
+	 * empty list nor a proper list of settable places.
+	 */
+	private static @org.jspecify.annotations.Nullable List<LispVal> assertPlaces(List<LispVal> parts) {
+		if (parts.size() < 3 || parts.get(2) == LispNil.INSTANCE) {
+			return List.of();
+		}
+		if (!(parts.get(2) instanceof LispCons placeList) || !placeList.isProperList()) {
+			return null;
+		}
+		List<LispVal> places = placeList.toList();
+		for (LispVal place : places) {
+			if (!isSettablePlace(place)) {
+				return null;
+			}
+		}
+		return places;
 	}
 
 	/**
@@ -51237,7 +51485,7 @@ public final class LispMacroExpander {
 		// a quote, a call of a single-valued built-in, a let/if/progn whose every tail
 		// is one -- needs no spill round-trip: the extra variables read nil, and the
 		// original form is kept, clears and all being pointless where nothing reads.
-		SettledTail settled = settleTail(producer, TailMode.PUBLISH_AND_CLEAR);
+		SettledTail settled = settleTail(producer, TailMode.PUBLISH_AND_CLEAR, false);
 		if (settled.single()) {
 			LispSymbol tmp = new LispSymbol(prefix + "_0");
 			bindings.add(new MvBinding(tmp, producer));
@@ -51422,7 +51670,7 @@ public final class LispMacroExpander {
 	 * @return the rewritten form, or {@code form} itself when nothing changed
 	 */
 	public static LispVal spillEscapingMvProducers(LispVal form) {
-		return settleTail(form, TailMode.PUBLISH).form();
+		return settleTail(form, TailMode.PUBLISH, false).form();
 	}
 
 	/**
@@ -51435,7 +51683,7 @@ public final class LispMacroExpander {
 	 * data is left alone; a list of that shape in a macro's own syntax only gets a
 	 * publish its macro's expansion has no reader for.
 	 */
-	private static LispVal settleExits(LispVal form) {
+	private static LispVal settleExits(LispVal form, boolean restartMode) {
 		if (!(form instanceof LispCons cons) || !cons.isProperList()
 				|| (cons.car() instanceof LispSymbol quote && LispNames.isQuote(quote.name()))) {
 			return form;
@@ -51444,7 +51692,7 @@ public final class LispMacroExpander {
 		List<LispVal> settled = new java.util.ArrayList<>(parts.size());
 		boolean changed = false;
 		for (LispVal part : parts) {
-			LispVal walked = settleExits(part);
+			LispVal walked = settleExits(part, restartMode);
 			changed = changed || walked != part;
 			settled.add(walked);
 		}
@@ -51457,7 +51705,7 @@ public final class LispMacroExpander {
 				default -> -1;
 			};
 			if (value >= 0) {
-				return settleAt(walked, walked.toList(), value, TailMode.PUBLISH_AND_CLEAR).form();
+				return settleAt(walked, walked.toList(), value, TailMode.PUBLISH_AND_CLEAR, restartMode).form();
 			}
 		}
 		return walked;
@@ -51492,7 +51740,19 @@ public final class LispMacroExpander {
 	 * @return the settled form, or {@code form} itself when nothing changed
 	 */
 	public static LispVal settleMvTail(LispVal form) {
-		return settleTail(form, TailMode.PUBLISH_AND_CLEAR).form();
+		return settleMvTail(form, false);
+	}
+
+	/**
+	 * {@link #settleMvTail(LispVal)} for a compile path that knows whether the program
+	 * uses the restart system: a restart-mode {@code ccase} keeps its form (its clause
+	 * bodies settle like a tail) so the expression expansion sees it.
+	 * @param form a form in tail position
+	 * @param restartMode whether the program uses the restart system
+	 * @return the settled form, or {@code form} itself when nothing changed
+	 */
+	public static LispVal settleMvTail(LispVal form, boolean restartMode) {
+		return settleTail(form, TailMode.PUBLISH_AND_CLEAR, restartMode).form();
 	}
 
 	/**
@@ -51510,11 +51770,23 @@ public final class LispMacroExpander {
 	 * changed
 	 */
 	public static List<LispVal> settleFunctionBody(List<LispVal> body) {
+		return settleFunctionBody(body, false);
+	}
+
+	/**
+	 * {@link #settleFunctionBody(List)} for a compile path that knows whether the program
+	 * uses the restart system; see {@link #settleMvTail(LispVal, boolean)}.
+	 * @param body the body forms
+	 * @param restartMode whether the program uses the restart system
+	 * @return the body with its last form settled, or {@code body} itself when nothing
+	 * changed
+	 */
+	public static List<LispVal> settleFunctionBody(List<LispVal> body, boolean restartMode) {
 		if (body.isEmpty()) {
 			return List.of(clearedNil());
 		}
 		LispVal last = body.get(body.size() - 1);
-		LispVal settled = settleTail(last, TailMode.CLEAR).form();
+		LispVal settled = settleTail(last, TailMode.CLEAR, restartMode).form();
 		if (settled == last) {
 			return body;
 		}
@@ -51557,7 +51829,7 @@ public final class LispMacroExpander {
 					// (op a b) / (op a) tail publishes the second value, which the
 					// clear-only settle below passes along.
 					int last = body.size() - 1;
-					body.set(last, settleTail(body.get(last), TailMode.PUBLISH).form());
+					body.set(last, settleTail(body.get(last), TailMode.PUBLISH, false).form());
 				}
 				body = settleFunctionBody(body);
 				List<LispVal> newLambda = new java.util.ArrayList<>(lambdaParts.subList(0, 2));
@@ -51639,7 +51911,7 @@ public final class LispMacroExpander {
 
 	}
 
-	private static SettledTail settleTail(LispVal form, TailMode mode) {
+	private static SettledTail settleTail(LispVal form, TailMode mode, boolean restartMode) {
 		if (isMvProducerForm(form)) {
 			LispCons producer = (LispCons) form;
 			if (LispNames.VALUES.equals(((LispSymbol) producer.car()).name())) {
@@ -51683,20 +51955,20 @@ public final class LispMacroExpander {
 			// Statements that answer nil on their normal exit; a return/go/throw out of
 			// them carries its own values past the trailing clear.
 			case LispNames.WHILE, LispNames.TAGBODY ->
-				new SettledTail(mode.clears() ? clearAfterStatement(settleExits(form)) : form, true);
-			case LispNames.DOTIMES -> settleDotimes(cons, parts, mode);
+				new SettledTail(mode.clears() ? clearAfterStatement(settleExits(form, restartMode)) : form, true);
+			case LispNames.DOTIMES -> settleDotimes(cons, parts, mode, restartMode);
 			case LispNames.PROGN, LispNames.LOCALLY, LispNames.WITH_STANDARD_IO_SYNTAX ->
-				settleLast(cons, parts, 1, mode);
+				settleLast(cons, parts, 1, mode, restartMode);
 			// One that does not run leaves its nil, and nothing on the channel.
-			case LispNames.EVAL_WHEN ->
-				evalWhenExecutes(cons) ? settleLast(cons, parts, 2, mode) : settleTail(LispNil.INSTANCE, mode);
+			case LispNames.EVAL_WHEN -> evalWhenExecutes(cons) ? settleLast(cons, parts, 2, mode, restartMode)
+					: settleTail(LispNil.INSTANCE, mode, restartMode);
 			case LispNames.LET, LispNames.LET_STAR, LispNames.FLET, LispNames.LABELS, LispNames.MACROLET,
 					LispNames.SYMBOL_MACROLET, LispNames.HANDLER_BIND, LispNames.WITH_OPEN_FILE,
 					LispNames.WITH_INPUT_FROM_STRING, LispNames.WITH_OPEN_STREAM, LispNames.WITH_HASH_TABLE_ITERATOR,
 					LispNames.WITH_PACKAGE_ITERATOR, LispNames.WITH_COMPILATION_UNIT, LispNames.WITH_SIMPLE_RESTART,
 					LispNames.WITH_MUTEX_QUALIFIED, LispNames.WITH_LOCK_HELD_QUALIFIED,
 					LispNames.WITH_RECURSIVE_LOCK_HELD_QUALIFIED, LispNames.WITH_ARENA_QUALIFIED ->
-				settleLast(cons, parts, 2, mode);
+				settleLast(cons, parts, 2, mode, restartMode);
 			// A block or catch may answer through a return-from / throw fired anywhere
 			// inside it -- (loop ... finally (return (values a b c))) is one -- so it is
 			// never single-valued for sure however its tail classifies: the consumer
@@ -51704,26 +51976,27 @@ public final class LispMacroExpander {
 			// it (the tail's clear is skipped by the exit). A block a cross-lambda exit
 			// leaves is a %nlx-catch by now.
 			case LispNames.BLOCK, LispNames.FN_BLOCK_INTERNAL, LispNames.CATCH, LispNames.NLX_CATCH_INTERNAL ->
-				notSingle(settleLast(cons, parts, 2, mode));
-			case LispNames.BLOCK_INTERNAL -> notSingle(settleLast(cons, parts, 1, mode));
+				notSingle(settleLast(cons, parts, 2, mode, restartMode));
+			case LispNames.BLOCK_INTERNAL -> notSingle(settleLast(cons, parts, 1, mode, restartMode));
 			case LispNames.PROGV, LispNames.MULTIPLE_VALUE_BIND, LispNames.DESTRUCTURING_BIND, LispNames.WITH_SLOTS,
 					LispNames.WITH_ACCESSORS ->
-				settleLast(cons, parts, 3, mode);
-			case LispNames.IF -> settleIf(cons, parts, mode);
+				settleLast(cons, parts, 3, mode, restartMode);
+			case LispNames.IF -> settleIf(cons, parts, mode, restartMode);
 			case LispNames.UNWIND_PROTECT, LispNames.RESTART_CASE ->
-				parts.size() >= 2 ? settleAt(cons, parts, 1, mode) : new SettledTail(form, false);
+				parts.size() >= 2 ? settleAt(cons, parts, 1, mode, restartMode) : new SettledTail(form, false);
 			case LispNames.RETURN ->
-				parts.size() == 2 ? settleAt(cons, parts, 1, mode) : parts.size() == 1 && mode.clears()
+				parts.size() == 2 ? settleAt(cons, parts, 1, mode, restartMode) : parts.size() == 1 && mode.clears()
 						? new SettledTail(SourceProvenance.inherit(cons, listToCons(List.of(op, clearedNil()))), true)
 						: new SettledTail(form, true);
-			case LispNames.RETURN_FROM -> parts.size() == 3 ? settleAt(cons, parts, 2, mode)
+			case LispNames.RETURN_FROM -> parts.size() == 3 ? settleAt(cons, parts, 2, mode, restartMode)
 					: parts.size() == 2 && mode.clears() ? new SettledTail(
 							SourceProvenance.inherit(cons, listToCons(List.of(op, parts.get(1), clearedNil()))), true)
 							: new SettledTail(form, true);
 			case LispNames.THROW, LispNames.THE ->
-				parts.size() == 3 ? settleAt(cons, parts, 2, mode) : new SettledTail(form, false);
-			case LispNames.HANDLER_CASE -> settleHandlerCase(cons, parts, mode);
-			case LispNames.TYPECASE, LispNames.ETYPECASE, LispNames.CTYPECASE -> settleTypecase(cons, parts, mode);
+				parts.size() == 3 ? settleAt(cons, parts, 2, mode, restartMode) : new SettledTail(form, false);
+			case LispNames.HANDLER_CASE -> settleHandlerCase(cons, parts, mode, restartMode);
+			case LispNames.TYPECASE, LispNames.ETYPECASE, LispNames.CTYPECASE ->
+				settleTypecase(cons, parts, mode, restartMode);
 			// Macros both compile backends expand exactly this way: in clear mode the
 			// expansion is what they would have compiled, with its tails settled -- the
 			// only way to reach a cond's fall-through nil or a prog1's temporary. The
@@ -51732,48 +52005,61 @@ public final class LispMacroExpander {
 			// its tails, the rest is left alone): a defun body it stores must stay the
 			// shape the source has, which the macro-time purity walks read
 			// (UserMacroExpander.isPure).
-			case LispNames.COND -> mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandCond(cons)), mode)
-					: settleClauseTails(cons, parts, 1);
-			case LispNames.CASE -> mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandCase(cons)), mode)
+			case LispNames.COND ->
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandCond(cons)), mode, restartMode)
+						: settleClauseTails(cons, parts, 1);
+			case LispNames.CASE ->
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandCase(cons)), mode, restartMode)
+						: settleClauseTails(cons, parts, 2);
+			case LispNames.ECASE ->
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandEcase(cons)), mode, restartMode)
+						: settleClauseTails(cons, parts, 2);
+			case LispNames.CCASE -> mode.clears()
+					? (restartMode ? settleCase(cons, parts, mode)
+							: settleTail(SourceProvenance.inherit(cons, expandCcase(cons)), mode, restartMode))
 					: settleClauseTails(cons, parts, 2);
-			case LispNames.ECASE -> mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandEcase(cons)), mode)
-					: settleClauseTails(cons, parts, 2);
-			case LispNames.CCASE -> mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandCcase(cons)), mode)
-					: settleClauseTails(cons, parts, 2);
-			case LispNames.AND -> mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandAnd(cons)), mode)
-					: settleLast(cons, parts, 1, mode);
-			case LispNames.OR -> mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandOr(cons)), mode)
-					: settleLast(cons, parts, 1, mode);
-			case LispNames.WHEN -> mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandWhen(cons)), mode)
-					: settleLast(cons, parts, 2, mode);
+			case LispNames.AND ->
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandAnd(cons)), mode, restartMode)
+						: settleLast(cons, parts, 1, mode, restartMode);
+			case LispNames.OR ->
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandOr(cons)), mode, restartMode)
+						: settleLast(cons, parts, 1, mode, restartMode);
+			case LispNames.WHEN ->
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandWhen(cons)), mode, restartMode)
+						: settleLast(cons, parts, 2, mode, restartMode);
 			case LispNames.UNLESS ->
-				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandUnless(cons)), mode)
-						: settleLast(cons, parts, 2, mode);
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandUnless(cons)), mode, restartMode)
+						: settleLast(cons, parts, 2, mode, restartMode);
 			case LispNames.DOLIST ->
-				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandDolist(cons)), mode)
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandDolist(cons)), mode, restartMode)
 						: new SettledTail(form, false);
-			case LispNames.DO -> mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandDo(cons)), mode)
-					: new SettledTail(form, false);
+			case LispNames.DO ->
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandDo(cons)), mode, restartMode)
+						: new SettledTail(form, false);
 			case LispNames.DO_STAR ->
-				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandDoStar(cons)), mode)
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandDoStar(cons)), mode, restartMode)
 						: new SettledTail(form, false);
-			case LispNames.LOOP -> mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandLoop(cons)), mode)
-					: new SettledTail(form, false);
-			case LispNames.PROG1 -> mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandProg1(cons)), mode)
-					: new SettledTail(form, false);
-			case LispNames.PROG2 -> mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandProg2(cons)), mode)
-					: new SettledTail(form, false);
+			case LispNames.LOOP ->
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandLoop(cons)), mode, restartMode)
+						: new SettledTail(form, false);
+			case LispNames.PROG1 ->
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandProg1(cons)), mode, restartMode)
+						: new SettledTail(form, false);
+			case LispNames.PROG2 ->
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandProg2(cons)), mode, restartMode)
+						: new SettledTail(form, false);
 			case LispNames.PROG ->
-				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandProg(cons, false)), mode)
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandProg(cons, false)), mode, restartMode)
 						: new SettledTail(form, false);
 			case LispNames.PROG_STAR ->
-				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandProg(cons, true)), mode)
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandProg(cons, true)), mode, restartMode)
 						: new SettledTail(form, false);
 			case LispNames.IGNORE_ERRORS ->
-				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandIgnoreErrors(cons)), mode)
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandIgnoreErrors(cons)), mode, restartMode)
 						: new SettledTail(form, false);
-			case LispNames.TIME -> mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandTime(cons)), mode)
-					: new SettledTail(form, false);
+			case LispNames.TIME ->
+				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandTime(cons)), mode, restartMode)
+						: new SettledTail(form, false);
 			default -> {
 				// (funcall #'name ...) / (apply #'name ...) over a LITERAL designator
 				// answers what a direct call of the name does -- and the compile paths
@@ -52030,7 +52316,8 @@ public final class LispMacroExpander {
 	 * Settles the last body form, {@code firstBody} being the index of the first one; a
 	 * bodyless form answers nil, which gets a clearing nil in clear mode.
 	 */
-	private static SettledTail settleLast(LispCons original, List<LispVal> parts, int firstBody, TailMode mode) {
+	private static SettledTail settleLast(LispCons original, List<LispVal> parts, int firstBody, TailMode mode,
+			boolean restartMode) {
 		if (parts.size() <= firstBody) {
 			if (!mode.clears()) {
 				return new SettledTail(original, true);
@@ -52046,19 +52333,20 @@ public final class LispMacroExpander {
 			List<LispVal> settled = new java.util.ArrayList<>(parts);
 			boolean changed = false;
 			for (int i = firstBody; i < parts.size() - 1; i++) {
-				settled.set(i, settleExits(parts.get(i)));
+				settled.set(i, settleExits(parts.get(i), restartMode));
 				changed = changed || settled.get(i) != parts.get(i);
 			}
 			if (changed) {
-				return settleAt((LispCons) rebuilt(original, settled), settled, settled.size() - 1, mode);
+				return settleAt((LispCons) rebuilt(original, settled), settled, settled.size() - 1, mode, restartMode);
 			}
 		}
-		return settleAt(original, parts, parts.size() - 1, mode);
+		return settleAt(original, parts, parts.size() - 1, mode, restartMode);
 	}
 
 	/** Settles the element at {@code index}, keeping the original cons when unchanged. */
-	private static SettledTail settleAt(LispCons original, List<LispVal> parts, int index, TailMode mode) {
-		SettledTail settled = settleTail(parts.get(index), mode);
+	private static SettledTail settleAt(LispCons original, List<LispVal> parts, int index, TailMode mode,
+			boolean restartMode) {
+		SettledTail settled = settleTail(parts.get(index), mode, restartMode);
 		if (settled.form() == parts.get(index)) {
 			return new SettledTail(original, settled.single());
 		}
@@ -52068,16 +52356,16 @@ public final class LispMacroExpander {
 	}
 
 	/** Both branches of an {@code if}; a missing else branch is the one value nil. */
-	private static SettledTail settleIf(LispCons original, List<LispVal> parts, TailMode mode) {
+	private static SettledTail settleIf(LispCons original, List<LispVal> parts, TailMode mode, boolean restartMode) {
 		if (parts.size() < 3 || parts.size() > 4) {
 			return new SettledTail(original, false);
 		}
 		List<LispVal> out = new java.util.ArrayList<>(parts);
-		SettledTail then = settleTail(parts.get(2), mode);
+		SettledTail then = settleTail(parts.get(2), mode, restartMode);
 		out.set(2, then.form());
 		boolean single = then.single();
 		if (parts.size() == 4) {
-			SettledTail otherwise = settleTail(parts.get(3), mode);
+			SettledTail otherwise = settleTail(parts.get(3), mode, restartMode);
 			out.set(3, otherwise.form());
 			single = single && otherwise.single();
 		}
@@ -52096,7 +52384,8 @@ public final class LispMacroExpander {
 	 * runs after a {@code return} -- when one can. The loop itself keeps its shape either
 	 * way (the backends compile it natively, a typed loop only with a trivial result).
 	 */
-	private static SettledTail settleDotimes(LispCons original, List<LispVal> parts, TailMode mode) {
+	private static SettledTail settleDotimes(LispCons original, List<LispVal> parts, TailMode mode,
+			boolean restartMode) {
 		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons spec) || !spec.isProperList()) {
 			return new SettledTail(original, false);
 		}
@@ -52121,7 +52410,7 @@ public final class LispMacroExpander {
 			single = false;
 		}
 		else {
-			SettledTail result = settleTail(specParts.get(2), mode);
+			SettledTail result = settleTail(specParts.get(2), mode, restartMode);
 			single = result.single() && !returns;
 			if (result.form() == specParts.get(2)) {
 				return new SettledTail(original, single);
@@ -52160,19 +52449,20 @@ public final class LispMacroExpander {
 	 * A {@code handler-case} answers its protected form or a clause body: both are tails,
 	 * and a bodyless clause answers nil.
 	 */
-	private static SettledTail settleHandlerCase(LispCons original, List<LispVal> parts, TailMode mode) {
+	private static SettledTail settleHandlerCase(LispCons original, List<LispVal> parts, TailMode mode,
+			boolean restartMode) {
 		if (parts.size() < 2) {
 			return new SettledTail(original, false);
 		}
 		List<LispVal> out = new java.util.ArrayList<>(parts);
-		SettledTail protectedForm = settleTail(parts.get(1), mode);
+		SettledTail protectedForm = settleTail(parts.get(1), mode, restartMode);
 		out.set(1, protectedForm.form());
 		boolean single = protectedForm.single();
 		for (int i = 2; i < parts.size(); i++) {
 			if (!(parts.get(i) instanceof LispCons clause) || !clause.isProperList()) {
 				continue;
 			}
-			SettledTail body = settleLast(clause, clause.toList(), 2, mode);
+			SettledTail body = settleLast(clause, clause.toList(), 2, mode, restartMode);
 			out.set(i, body.form());
 			single = single && body.single();
 		}
@@ -52195,7 +52485,7 @@ public final class LispMacroExpander {
 			if (clauseParts.size() < 2) {
 				continue;
 			}
-			SettledTail body = settleAt(clause, clauseParts, clauseParts.size() - 1, TailMode.PUBLISH);
+			SettledTail body = settleAt(clause, clauseParts, clauseParts.size() - 1, TailMode.PUBLISH, false);
 			if (body.form() != clause) {
 				out.set(i, body.form());
 				changed = true;
@@ -52205,12 +52495,36 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * A restart-mode {@code ccase} kept as written: its clause bodies are the form's
+	 * tails and every clause is reachable (the exhaustive error clause is the t case).
+	 * Leaving the form unexpanded lets the expression expansion apply the restart mode.
+	 */
+	private static SettledTail settleCase(LispCons original, List<LispVal> parts, TailMode mode) {
+		List<LispVal> out = new java.util.ArrayList<>(parts);
+		boolean single = true;
+		for (int i = 2; i < parts.size(); i++) {
+			if (!(parts.get(i) instanceof LispCons clause) || !clause.isProperList()) {
+				continue;
+			}
+			List<LispVal> clauseParts = clause.toList();
+			if (clauseParts.isEmpty()) {
+				continue;
+			}
+			SettledTail body = settleLast(clause, clauseParts, 1, mode, true);
+			out.set(i, body.form());
+			single = single && body.single();
+		}
+		return new SettledTail(rebuilt(original, out), single);
+	}
+
+	/**
 	 * A {@code typecase} clause body is a tail; a bodyless clause answers nil, and so
 	 * does a plain {@code typecase} no clause of which matched, which gets an
 	 * {@code otherwise} clause answering a cleared nil. The form is not expanded here
 	 * because its expansion needs the class registry; the backends expand it.
 	 */
-	private static SettledTail settleTypecase(LispCons original, List<LispVal> parts, TailMode mode) {
+	private static SettledTail settleTypecase(LispCons original, List<LispVal> parts, TailMode mode,
+			boolean restartMode) {
 		List<LispVal> out = new java.util.ArrayList<>(parts);
 		boolean single = true;
 		boolean exhaustive = !LispNames.TYPECASE.equals(((LispSymbol) parts.get(0)).name());
@@ -52224,7 +52538,7 @@ public final class LispMacroExpander {
 					|| (key instanceof LispSymbol keySym && LispNames.OTHERWISE.equals(keySym.name()))) {
 				exhaustive = true;
 			}
-			SettledTail body = settleLast(clause, clauseParts, 1, mode);
+			SettledTail body = settleLast(clause, clauseParts, 1, mode, restartMode);
 			out.set(i, body.form());
 			single = single && body.single();
 		}
@@ -52240,7 +52554,7 @@ public final class LispMacroExpander {
 	 * when the program uses a multiple-value operator (no consumer means no observer, and
 	 * the emitted output stays byte-identical).
 	 */
-	private static List<LispVal> settleDefunTails(List<LispVal> program) {
+	private static List<LispVal> settleDefunTails(List<LispVal> program, boolean restartMode) {
 		List<LispVal> out = new java.util.ArrayList<>(program.size());
 		boolean changed = false;
 		for (LispVal form : program) {
@@ -52249,7 +52563,7 @@ public final class LispMacroExpander {
 					&& LispNames.DEFUN.equals(head.name()) && cons.isProperList()) {
 				List<LispVal> parts = cons.toList();
 				if (parts.size() >= 4) {
-					rewritten = settleAt(cons, parts, parts.size() - 1, TailMode.PUBLISH_AND_CLEAR).form();
+					rewritten = settleAt(cons, parts, parts.size() - 1, TailMode.PUBLISH_AND_CLEAR, restartMode).form();
 				}
 			}
 			changed = changed || rewritten != form;
@@ -52272,7 +52586,7 @@ public final class LispMacroExpander {
 	 * @param form any form
 	 * @return the rewritten form, or {@code form} itself when nothing changed
 	 */
-	private static LispVal settleLambdaTails(LispVal form) {
+	private static LispVal settleLambdaTails(LispVal form, boolean restartMode) {
 		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
 			return form;
 		}
@@ -52291,13 +52605,13 @@ public final class LispMacroExpander {
 			LispVal part = parts.get(i);
 			LispVal rewritten;
 			if (i == 1 && (LispNames.FLET.equals(head) || LispNames.LABELS.equals(head))) {
-				rewritten = settleLocalFunctionTails(part);
+				rewritten = settleLocalFunctionTails(part, restartMode);
 			}
 			else if (i == 1 && LispNames.MACROLET.equals(head)) {
 				rewritten = part;
 			}
 			else {
-				rewritten = settleLambdaTails(part);
+				rewritten = settleLambdaTails(part, restartMode);
 			}
 			changed = changed || rewritten != part;
 			out.add(rewritten);
@@ -52316,7 +52630,7 @@ public final class LispMacroExpander {
 	 * gets its body walked and its tail published, like a lambda's
 	 * ({@link #settleLambdaTails}).
 	 */
-	private static LispVal settleLocalFunctionTails(LispVal definitions) {
+	private static LispVal settleLocalFunctionTails(LispVal definitions, boolean restartMode) {
 		if (!(definitions instanceof LispCons defsCons) || !defsCons.isProperList()) {
 			return definitions;
 		}
@@ -52329,7 +52643,7 @@ public final class LispMacroExpander {
 				List<LispVal> defParts = new java.util.ArrayList<>(defCons.toList());
 				boolean defChanged = false;
 				for (int i = 2; i < defParts.size(); i++) {
-					LispVal body = settleLambdaTails(defParts.get(i));
+					LispVal body = settleLambdaTails(defParts.get(i), restartMode);
 					defChanged = defChanged || body != defParts.get(i);
 					defParts.set(i, body);
 				}
@@ -56149,8 +56463,8 @@ public final class LispMacroExpander {
 	@Nullable private static List<LispVal> evaluatedClauseForms(String member, LispCons cons) {
 		boolean handlerCase = LispNames.HANDLER_CASE.equals(member);
 		boolean caseFamily = handlerCase || LispNames.CASE.equals(member) || LispNames.ECASE.equals(member)
-				|| LispNames.TYPECASE.equals(member) || LispNames.ETYPECASE.equals(member)
-				|| LispNames.CTYPECASE.equals(member);
+				|| LispNames.CCASE.equals(member) || LispNames.TYPECASE.equals(member)
+				|| LispNames.ETYPECASE.equals(member) || LispNames.CTYPECASE.equals(member);
 		boolean handlerBind = LispNames.HANDLER_BIND.equals(member);
 		if (!(caseFamily || handlerBind) || !cons.isProperList()) {
 			return null;
@@ -59159,6 +59473,19 @@ public final class LispMacroExpander {
 	 * @return the program with the required global initializers prepended
 	 */
 	public static List<LispVal> injectMvSpillGlobal(List<LispVal> program, List<String> runtimeFeatures) {
+		return injectMvSpillGlobal(program, runtimeFeatures, usesRestartSystem(program));
+	}
+
+	/**
+	 * {@link #injectMvSpillGlobal(List, List)} with the compiler's restart-mode answer.
+	 * @param program the top-level forms
+	 * @param runtimeFeatures the feature names the program's {@code *features*} starts
+	 * out holding
+	 * @param restartMode whether the program uses the restart system
+	 * @return the program with the required global initializers prepended
+	 */
+	public static List<LispVal> injectMvSpillGlobal(List<LispVal> program, List<String> runtimeFeatures,
+			boolean restartMode) {
 		boolean usesMv = false;
 		// The printer-mode variables the program actually mentions, in PRINTER_MODE_VARS
 		// order so the emitted program stays deterministic
@@ -59195,7 +59522,7 @@ public final class LispMacroExpander {
 			// A return, return-from or throw leaves with its value however deep it sits.
 			List<LispVal> exitsSettled = new java.util.ArrayList<>(program.size());
 			for (LispVal form : program) {
-				exitsSettled.add(settleExits(form));
+				exitsSettled.add(settleExits(form, restartMode));
 			}
 			program = exitsSettled;
 			// Every defun's tail settles the spill: a syntactic producer publishes its
@@ -59203,12 +59530,12 @@ public final class LispMacroExpander {
 			// defuns by this point), a single-valued tail clears what a non-tail form
 			// published. Gated on usesMv: without a consumer nothing can observe the
 			// spill, and the emitted output stays byte-identical.
-			program = settleDefunTails(program);
+			program = settleDefunTails(program, restartMode);
 			// A lambda's or a flet/labels function's tail publishes the same way
 			// (the interpreter's evalLambdaForm runs the same rewrite).
 			List<LispVal> lambdaSettled = new java.util.ArrayList<>(program.size());
 			for (LispVal form : program) {
-				lambdaSettled.add(settleLambdaTails(form));
+				lambdaSettled.add(settleLambdaTails(form, restartMode));
 			}
 			program = lambdaSettled;
 		}
