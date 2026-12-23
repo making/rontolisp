@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -271,7 +272,7 @@ class WasmKeyedCalleesTest {
 		byte[] module = module(true);
 		validate(module);
 
-		byte[] tabled = WasmKeyedCallees.table(module, new int[] { 3, 4 }, new int[0], KEYS);
+		byte[] tabled = WasmKeyedCallees.table(module, new int[] { 3, 4 }, new int[0], upTo(KEYS));
 
 		assertThat(tabled.length).isLessThan(module.length);
 		validate(tabled);
@@ -348,8 +349,8 @@ class WasmKeyedCalleesTest {
 		}
 		// a module with a table is left as it is, and so is one whose ladders are not
 		// among the functions named
-		assertThat(WasmKeyedCallees.table(tabled, new int[] { 3, 4 }, new int[0], KEYS)).isSameAs(tabled);
-		assertThat(WasmKeyedCallees.table(module, new int[] { 5 }, new int[0], KEYS)).isSameAs(module);
+		assertThat(WasmKeyedCallees.table(tabled, new int[] { 3, 4 }, new int[0], upTo(KEYS))).isSameAs(tabled);
+		assertThat(WasmKeyedCallees.table(module, new int[] { 5 }, new int[0], upTo(KEYS))).isSameAs(module);
 	}
 
 	@Test
@@ -362,7 +363,7 @@ class WasmKeyedCalleesTest {
 		byte[] module = far(module(), far);
 		validate(module);
 
-		byte[] tabled = WasmKeyedCallees.table(module, new int[] { 3 }, new int[] { 4 }, far + KEYS);
+		byte[] tabled = WasmKeyedCallees.table(module, new int[] { 3 }, new int[] { 4 }, upTo(far + KEYS));
 
 		assertThat(tabled.length).isLessThan(module.length);
 		validate(tabled);
@@ -375,15 +376,238 @@ class WasmKeyedCalleesTest {
 				RUN + 2);
 		assertThat(java.util.Arrays.copyOfRange(element, 6, 6 + RUN)).containsOnly(0);
 		assertThat(java.util.Arrays.copyOfRange(element, 6 + RUN, element.length)).containsExactly(7, 8);
+		// Where no key outside the two runs is handed, the slot is one choice of two
+		// places: the slot of any other key is another key's.
+		BitSet held = upTo(RUN);
+		held.set(far + RUN, far + RUN + 2);
+		byte[] chosen = WasmKeyedCallees.table(module, new int[] { 3 }, new int[] { 4 }, held);
+		validate(chosen);
+		assertThat(selects(tabled)).isZero();
+		assertThat(selects(chosen)).isEqualTo(2);
 		for (String export : List.of("one", "two")) {
 			for (int key : new int[] { 0, RUN - 1, far + RUN, far + RUN + 1, far + RUN + 2, far + RUN + 3,
 					far + KEYS - 2 }) {
 				@Nullable String answer = invoke(module, export, key, 5);
 				if (answer != null) {
 					assertThat(invoke(tabled, export, key, 5)).as("%s of key %d", export, key).isEqualTo(answer);
+					if (held.get(key)) {
+						assertThat(invoke(chosen, export, key, 5)).as("%s of key %d", export, key).isEqualTo(answer);
+					}
 				}
 			}
 		}
+	}
+
+	// The choices of a slot by one comparison.
+	private static int selects(byte[] module) {
+		int selects = 0;
+		for (int i = 0; i + 2 < module.length; i++) {
+			if (module[i] == Instruction.I32_LT_U && module[i + 1] == Instruction.SELECT
+					&& module[i + 2] == Instruction.SET_LOCAL) {
+				selects++;
+			}
+		}
+		return selects;
+	}
+
+	@Test
+	void keysWhoseArmsDifferInTheirCalleeAloneShareOneByAType() throws Exception {
+		// Both dispatchers hold an arm for each key 0..11: the environment and a struct
+		// of the last argument, a call of the key's own function -- a rest list bound,
+		// as the arms of a variadic callee differ. Key 12's callee stands in its arm.
+		// Key 13 is the first dispatcher's own (its environment and argument handed on)
+		// and shares function 12 with key 14, whose arms are the others'.
+		int shapes = 12;
+		byte[] module = grouped(shapes, false);
+		validate(module);
+
+		byte[] tabled = WasmKeyedCallees.table(module, new int[] { shapes + 1, shapes + 2 }, new int[0],
+				upTo(shapes + 3));
+
+		assertThat(tabled.length).isLessThan(module.length);
+		validate(tabled);
+		List<WasmSections.Section> sections = WasmSections.parseSections(tabled);
+		// a type of the group's own, of the callees' parameters: a member of a recursion
+		// group is none of the plain types, however equal, and a group of one is, so
+		// another stands beside it
+		byte[] types = Objects.requireNonNull(WasmSections.find(sections, 1)).payload();
+		assertThat(java.util.Arrays.copyOfRange(types, types.length - 11, types.length)).containsExactly(0x4E, 2, 0x60,
+				2, 0x6D, 0x6D, 1, 0x6D, 0x60, 0, 0);
+		// the callees are of it, function 12 is not -- key 13 is called by its own type
+		// --, and the two appended functions are: key 12's instructions behind the ones
+		// it shares, and a call of function 12
+		int[] functions = WasmSections
+			.parseFunctionSection(Objects.requireNonNull(WasmSections.find(sections, 3)).payload());
+		assertThat(java.util.Arrays.copyOf(functions, shapes)).containsOnly(4);
+		assertThat(java.util.Arrays.copyOfRange(functions, shapes, functions.length)).containsExactly(1, 1, 2, 3, 3, 4,
+				4);
+		List<byte[]> entries = WasmSections
+			.parseCodeEntries(Objects.requireNonNull(WasmSections.find(sections, 10)).payload());
+		int added = shapes + 5;
+		assertThat(entries.get(added + 1)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.GET_LOCAL, 1,
+				Instruction.RETURN_CALL, shapes, Instruction.END);
+		byte[] element = Objects.requireNonNull(WasmSections.find(sections, 9)).payload();
+		assertThat(java.util.Arrays.copyOfRange(element, element.length - 3, element.length)).containsExactly(added,
+				shapes, added + 1);
+		// one arm in each dispatcher, chosen by the type of the key's function
+		for (int dispatcher = shapes + 1; dispatcher <= shapes + 2; dispatcher++) {
+			byte[] entry = entries.get(dispatcher);
+			int calls = 0;
+			for (int i = 0; i + 2 < entry.length; i++) {
+				if (entry[i] == Instruction.RETURN_CALL_INDIRECT && entry[i + 1] == 4 && entry[i + 2] == 0) {
+					calls++;
+				}
+			}
+			assertThat(calls).as("the calls of dispatcher %d through the table", dispatcher).isEqualTo(1);
+			assertThat(entry.length).isLessThan(100);
+		}
+		for (String export : List.of("one", "two")) {
+			for (int key = 0; key < shapes + 3; key++) {
+				if (key == shapes + 1 && export.equals("two")) {
+					continue; // the first dispatcher's key: the second's default, a trap
+				}
+				@Nullable String answer = invoke(module, export, key, 5);
+				if (answer != null) {
+					assertThat(invoke(tabled, export, key, 5)).as("%s of key %d", export, key).isEqualTo(answer);
+				}
+			}
+		}
+		// Blocks that hand in two values the arms leave under their own, but key 12's
+		// callee, which answers one: no function of the group's, whose call hands on
+		// what its arm pushed, but an arm still.
+		byte[] handing = grouped(shapes, true);
+		validate(handing);
+		byte[] kept = WasmKeyedCallees.table(handing, new int[] { shapes + 1, shapes + 2 }, new int[0],
+				upTo(shapes + 3));
+		assertThat(kept.length).isLessThan(handing.length);
+		validate(kept);
+		assertThat(WasmSections.parseFunctionSection(
+				Objects.requireNonNull(WasmSections.find(WasmSections.parseSections(kept), 3)).payload()).length)
+			.isEqualTo(added + 1);
+		for (String export : List.of("one", "two")) {
+			for (int key : new int[] { 0, shapes - 1, shapes, shapes + 2 }) {
+				@Nullable String answer = invoke(handing, export, key, 5);
+				if (answer != null) {
+					assertThat(invoke(kept, export, key, 5)).as("%s of key %d", export, key).isEqualTo(answer);
+				}
+			}
+		}
+	}
+
+	private static BitSet upTo(int keys) {
+		BitSet handed = new BitSet();
+		handed.set(0, keys);
+		return handed;
+	}
+
+	// The module of the test above. Types: 0 the function value, 1 and 2 the dispatchers'
+	// of one and two arguments, 3 the exports'. Functions 0..shapes: callees of type 1,
+	// (environment, struct or argument); then the two dispatchers and the two exports.
+	// With `handing`, blocks of type 5, behind another, hand two values in.
+	private static byte[] grouped(int shapes, boolean handing) {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		new WasmWriter(out).write("\0asm").writeLittleEndian4(1).writeTypeSection(types -> {
+			types
+				.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.I32))
+					.addField(false, w -> w.writeRefType(true, Type.EQ.code()))))
+				.addFunc(new Type[] { Type.EQ, Type.EQ }, new Type[] { Type.EQ })
+				.addFunc(new Type[] { Type.EQ, Type.EQ, Type.EQ }, new Type[] { Type.EQ })
+				.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 });
+			if (handing) {
+				types.addFunc(new Type[] { Type.EQ }, new Type[] { Type.EQ })
+					.addFunc(new Type[] { Type.EQ, Type.EQ }, new Type[] { Type.EQ, Type.EQ });
+			}
+		}).writeFunction(functions -> {
+			for (int f = 0; f <= shapes + 1; f++) {
+				functions.addFunction(1);
+			}
+			functions.addFunction(2);
+			functions.addFunction(3);
+			functions.addFunction(3);
+		})
+			.writeExport(exports -> exports.addExport("one", ExternalKind.FUNCTION, shapes + 3)
+				.addExport("two", ExternalKind.FUNCTION, shapes + 4))
+			.writeCode(code -> {
+				for (int f = 0; f < shapes; f++) {
+					int own = f;
+					code.addFunction(body(w -> listed(w, own)));
+				}
+				// 0 for a struct and 1 for a fixnum, plus the environment
+				code.addFunction(body(w -> {
+					number(w, 0);
+					local(w, 1);
+					w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+					w.writeHeapType(Type.I31.code());
+					w.write(Instruction.I32_ADD);
+					box(w);
+				}));
+				code.addFunction(binding(shapes, 1, handing));
+				code.addFunction(binding(shapes, 2, handing));
+				code.addFunction(export(shapes + 1, 1));
+				code.addFunction(export(shapes + 2, 2));
+			});
+		return out.toByteArray();
+	}
+
+	// The environment, 10 times `own` and the argument the struct in local 1 holds.
+	private static void listed(WasmWriter w, int own) {
+		number(w, 0);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(10 * own);
+		w.write(Instruction.I32_ADD);
+		local(w, 1);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(0);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET, 0, 1);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(Type.I31.code());
+		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		w.write(Instruction.I32_ADD);
+		box(w);
+	}
+
+	// A dispatcher of `arguments` whose arms bind the last one in a struct.
+	private static byte[] binding(int shapes, int arguments, boolean handing) {
+		List<Consumer<WasmWriter>> arms = new ArrayList<>();
+		Consumer<WasmWriter> bound = w -> {
+			field(w, 1);
+			w.write(Instruction.I32_CONST, 0);
+			local(w, arguments);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW, 0);
+		};
+		for (int f = 0; f < shapes; f++) {
+			int callee = f;
+			arms.add(bound.andThen(w -> op(w, Instruction.RETURN_CALL, callee)));
+		}
+		// a callee folded in: a call of the first key's; or both values dropped, the
+		// argument the blocks handed in answered
+		arms.add(bound.andThen(w -> {
+			if (handing) {
+				w.write(Instruction.DROP, Instruction.DROP);
+			}
+			else {
+				op(w, Instruction.CALL, 0);
+			}
+			w.write(Instruction.RETURN);
+		}));
+		arms.add(bound.andThen(w -> op(w, Instruction.RETURN_CALL, shapes)));
+		int[] labels = new int[shapes + 3];
+		for (int key = 0; key <= shapes; key++) {
+			labels[key] = key;
+		}
+		labels[shapes + 2] = shapes + 1;
+		if (arguments == 1) {
+			arms.add(w -> {
+				field(w, 1);
+				local(w, 1);
+				op(w, Instruction.RETURN_CALL, shapes);
+			});
+			labels[shapes + 1] = shapes + 2;
+		}
+		else {
+			labels[shapes + 1] = arms.size();
+		}
+		return dispatcher(arguments + 1, arms, labels, -1, handing);
 	}
 
 	// The module with the keys from 40 on moved up by `far`: each dispatcher's table

@@ -14,6 +14,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -116,6 +117,9 @@ public final class UrlLibrary {
 	 * @return the program with the URL library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
+		if (!SymbolCensus.of(program).holdsMember(URL_FUNCTIONS.toArray(String[]::new))) {
+			return program;
+		}
 		Walker walker = new Walker();
 		for (LispVal form : program) {
 			walker.trackTopLevelInPackage(form);

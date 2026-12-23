@@ -14,6 +14,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.compiler.WitExportDirective;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -80,6 +81,9 @@ public final class InflateLibrary {
 	}
 
 	private static boolean references(List<LispVal> program) {
+		if (!SymbolCensus.of(program).holdsMember(ENTRIES.toArray(String[]::new))) {
+			return false;
+		}
 		for (LispVal form : program) {
 			if (mentions(form)) {
 				return true;

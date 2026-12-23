@@ -217,9 +217,11 @@ remove-what-is-new pair for anyone to reach for.
 The slowest classes were each one long method, so neither fork could overlap their work:
 
 - `WasmTreeShakerCorpusTest`: a parameterized method per WASI mode, concurrent; the three
-  levels compile side by side (`COMPILE_THREADS`, a quarter of the cores, 1..3) and every
-  `wasm-tools` check is its own child process. Six in flight fit the 6 GB fork only because
-  `WasmRefTypeFolder` does not cache decoded bodies (`.kb/wasm-ref-type-fold.md`).
+  levels compile side by side (`COMPILE_THREADS`, a quarter of the cores, 1..2) and every
+  `wasm-tools` check is its own child process. **Trap: a compile of the corpus holds a
+  gigabyte live** (2026-12-23): six at once in 6 GB made 65 and 68 full collections, a median
+  of 6.1 and 5.9 GB left behind them, and died of `OutOfMemoryError` in three runs of four,
+  alone in the fork too; four at once made one full collection.
 - `JvmDeadMethodEliminationCorpusTest` absorbed the OSR backedge guard (it compiled the
   identical program at the identical two levels): one front end, the two compiles side by
   side, the two runs side by side (each owns its directory).

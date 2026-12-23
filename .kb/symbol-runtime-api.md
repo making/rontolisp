@@ -171,15 +171,21 @@ depend on. A scan cost O(table) per call (ci-spec `runtime-package-api` halved p
   address.
 - **A count in the body is an `i64.const` wrapped**: an `i32.const` is an address to the tree
   shaker, which keeps the string it lands in.
-- **The first call hashes the whole table, eight bytes a step** (a word's product with a 64-bit
-  constant, its upper half one FNV-1a step; then the bytes left, a step each): the engine's
-  baseline tier runs it. A Spring Boot Worker's 21,952 entries are 2.5 MB of names, the
-  longest a text of 464 KB: 14-43 ms of its first request a byte a step, 4.4-8.7 a word
-  (node 24, seven runs in turn at load 165; 10-11 ms at load 40 before); under wasmtime 51 a
-  string of 3,000,000 bytes 54.1 M fuel -> 9.6 M. Rows sorted and searched where they lie
-  (no table to fill, by length then bytes; a cut row closing up in the shaker) were tried
-  first: 72 B more code than the fill, and a module's rows no longer repeat its layout
-  records' slot words in their order, 392 B of hello-servlet's LZ4-packed data.
+- **The first call hashes the whole table: of each entry the length and the last 32 bytes**
+  (`(h ^ byte) * 33`; no final mix, an odd multiplier brings every byte to the masked low bits), in
+  the engine's baseline tier. A Spring Boot Worker's 19,056 entries are 2.5 MB of names, the longest
+  a text of 478 KB. Slots looked at an entry on its table, rest-controller's and hello-clack's
+  (2026-12-23): every byte, eight a step, 1.21, 1.26 and 1.33; the last 32 1.22, 1.27 and 1.32; the
+  last 16 1.26, 1.38 and 1.36; the last 8 1.80, 1.64 and 1.54. **The front of a name is no key**: the
+  names of a package share it (the first 32 bytes 3.10, 2.11 and 1.37, the first 16 14.65). The one
+  loop is 73 B less than the two it replaced (a word's product a step, then the bytes left), in
+  every module that interns, and the first call takes what it did: 3.34 / 2.43 -> 3.41 / 2.54 ms on
+  Boot's table (median / least of eleven, node 24, compiled ahead, load 117). What is left is
+  memory's, an entry's name and its slot each out of the cache; a byte a step over whole names was
+  14-43 ms. Under wasmtime 51 a string of 3,000,000 bytes 9.6 M fuel -> none. Rows sorted and
+  searched where they lie (no table to fill, by length then bytes; a cut row closing up in the
+  shaker) were tried first: 72 B more code than the fill, and a module's rows no longer repeat its
+  layout records' slot words in their order, 392 B of hello-servlet's LZ4-packed data.
 - **Measured** (2026-12-22, raw / gzip -9): an entry is a
   byte where it was a word, 87.8 KB of a Boot Worker's memory -> 28.1 KB. With the table
   search of [java-frontend.md](java-frontend.md) ("A class's test and a dispatch over many

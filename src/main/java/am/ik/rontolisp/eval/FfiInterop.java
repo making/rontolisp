@@ -92,6 +92,9 @@ public final class FfiInterop {
 	 * @return the symbol as written, or {@code null}
 	 */
 	public static @Nullable String firstFfiReference(List<LispVal> program) {
+		if (!PackageReferences.possible(program, LispNames.FFI_PKG)) {
+			return null;
+		}
 		String currentPackage = LispNames.CL_USER_PKG;
 		for (LispVal form : program) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op

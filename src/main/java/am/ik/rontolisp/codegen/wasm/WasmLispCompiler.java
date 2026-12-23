@@ -40,6 +40,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.macro.SignalMessages;
 import am.ik.rontolisp.macro.SpecialVarCollector;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.AstOutliner;
@@ -75,6 +76,8 @@ import am.ik.rontolisp.compiler.LispCompiler;
 import am.ik.rontolisp.compiler.NoWasiFilesystemStubs;
 import am.ik.rontolisp.compiler.NoWasiLoadPathRefusals;
 import am.ik.rontolisp.compiler.OptimizeLevel;
+import am.ik.rontolisp.compiler.ParallelScans;
+import am.ik.rontolisp.compiler.ParallelScans.Asked;
 import am.ik.rontolisp.compiler.ReactorEnvelope;
 import am.ik.rontolisp.compiler.RuntimeNameProducers;
 import am.ik.rontolisp.compiler.ShadowedBuiltins;
@@ -3614,7 +3617,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			finally {
 				// The census is a per-compilation answer; do not keep the program alive.
-				SymbolCensus.LAST.remove();
+				SymbolCensus.forget();
 			}
 		}
 	}
@@ -3983,18 +3986,18 @@ public final class WasmLispCompiler implements LispCompiler {
 		// below read it alone: they run together where the threads pay
 		// (ParallelScans), in the same order whatever thread ran which.
 		final List<LispVal> scannedProgram = program;
-		Object[] scanned = am.ik.rontolisp.compiler.ParallelScans.run(scannedProgram.size(),
-				() -> programUsesSymbol(scannedProgram, LispNames.STREAM_NEW_INTERNAL_QUALIFIED),
-				() -> programUsesSymbol(scannedProgram, LispNames.FUTURE_DEFERRED_QUALIFIED),
-				() -> programUsesSymbol(scannedProgram, LispNames.ASYNC_RUN_QUALIFIED),
+		SymbolCensus scannedNames = SymbolCensus.of(program);
+		Object[] scanned = ParallelScans.run(scannedProgram.size(),
+				() -> scannedNames.lists(LispNames.STREAM_NEW_INTERNAL_QUALIFIED),
+				() -> scannedNames.lists(LispNames.FUTURE_DEFERRED_QUALIFIED),
+				() -> scannedNames.lists(LispNames.ASYNC_RUN_QUALIFIED),
 				() -> LispMacroExpander.usesRestartSystem(scannedProgram),
 				() -> LispMacroExpander.needsSignalClauseMatch(scannedProgram),
 				() -> LispMacroExpander.establishesLandingPad(scannedProgram),
 				() -> LispMacroExpander.runtimeErrorDispatchReports(scannedProgram, closRegistry),
-				() -> programUsesEhForm(scannedProgram), () -> programUsesSymbol(scannedProgram, LispNames.CATCH),
-				() -> programUsesSymbol(scannedProgram, LispNames.THROW),
-				() -> WasmUncaughtLocations.readsAnyFile(scannedProgram),
-				() -> RuntimeNameProducers.anyNameResolvable(scannedProgram),
+				() -> programUsesEhForm(scannedProgram), () -> scannedNames.lists(LispNames.CATCH),
+				() -> scannedNames.lists(LispNames.THROW), () -> WasmUncaughtLocations.readsAnyFile(scannedProgram),
+				() -> RuntimeNameProducers.anyNameResolvable(scannedNames::holds),
 				() -> LispMacroExpander.mayHoldConditions(scannedProgram, closRegistry),
 				() -> RedefinedDefuns.names(scannedProgram));
 		// Whether the degenerate tier's first-class stream value can exist: the program
@@ -4145,7 +4148,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// deftype alias of the string family the way the CONCATENATE lowering will.
 		// The pure scans of this program version run together where the threads pay.
 		final List<LispVal> postProgram = program;
-		Object[] post = am.ik.rontolisp.compiler.ParallelScans.run(postProgram.size(),
+		Object[] post = ParallelScans.run(postProgram.size(),
 				() -> ConcatenateForms.needsSeqString(postProgram, closRegistry),
 				() -> MutableStringProducers.programUsesAny(postProgram),
 				() -> postProgram.stream()
@@ -4219,7 +4222,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The gates decided on this snapshot: each reads the program and the registry
 		// alone, so they run together where the threads pay.
 		final List<LispVal> gatesProgram = program;
-		Object[] gates = am.ik.rontolisp.compiler.ParallelScans.run(gatesProgram.size(),
+		Object[] gates = ParallelScans.run(gatesProgram.size(),
 				() -> LispMacroExpander.mayCreateInstances(gatesProgram, closRegistry, this.handlersReadNoClass)
 						|| restartMode,
 				() -> am.ik.rontolisp.compiler.ComplexCapability.mayObserveComplex(gatesProgram, closRegistry),
@@ -4331,6 +4334,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		this.extraCallArity = widestDispatch > MAX_CALLABLE_ARITY + MAX_EXTRA_CALL_ARITY ? 0
 				: Math.max(0, widestDispatch - MAX_CALLABLE_ARITY);
 		program = WasmArityBundler.spreadOverArityFuncalls(program, callArityCeiling());
+		// No pass rewrites the program from here on: what the rest of the compile asks of
+		// it is asked once each, ahead of the gates that read it where the threads pay.
+		final SettledProgram settled = new SettledProgram(program, closRegistry);
+		settled.askAhead();
 		// Special (dynamically bound) variables -- the program's own and the standard
 		// ones injectMvSpillGlobal declared. Collected over the WHOLE program: a local
 		// (declare (special x)) inside a defun body (cl-ppcre's remove-registers-p) must
@@ -4340,9 +4347,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// and collectDynamicallyBound copies it wholesale when the program has a progv,
 		// so an unordered set here makes the emitted module differ per JVM run
 		// (.kb/emitted-output-determinism.md).
-		SequencedSet<String> specialVars = SpecialVarCollector.collect(program);
+		SequencedSet<String> specialVars = settled.specials.get();
 		// What constantp answers t for at run time (LispMacroExpander.expandConstantp).
-		closRegistry.registerConstantNames(SpecialVarCollector.collectConstants(program));
+		closRegistry.registerConstantNames(settled.constants.get());
 		// Detect whether the program uses (eval ...). When it does, a runtime
 		// interpreter (_eval) and a function-name registry are emitted, and dispatch
 		// functions are generated for every registered arity so _eval can apply them.
@@ -4435,18 +4442,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// run
 		// time (compiler/DefvarGuards): its name starts as the UNBOUND marker, and a
 		// literal boundp of it reads that variable.
-		SequencedSet<String> guardedDefvars = DefvarGuards.collect(program);
-		SequencedSet<String> probedBeforeInjection = programUsesSymbol(program, LispNames.BOUNDP)
-				? GlobalVarCollector.collectProbedUnboundBeforeInjection(program,
-						closRegistry.conditionReports().values(), specialVars, false, guardedDefvars)
-				: new LinkedHashSet<>();
+		SequencedSet<String> guardedDefvars = settled.guardedDefvars.get();
+		SequencedSet<String> probedBeforeInjection = settled.probedBeforeInjection.get();
 		boolean boundpReadsMirror = programUsesSymbol(program, LispNames.BOUNDP)
 				&& LispMacroExpander.boundpReachesMirror(program, probedBeforeInjection);
 		// The globals that are no special and that a read can reach before their first
 		// store (compiler/ReadBeforeStore) start as the UNBOUND marker too. Read off
 		// the program here: no pass changes it before the globals are collected below.
-		SequencedSet<String> readBeforeStore = ReadBeforeStore.collect(program,
-				closRegistry.conditionReports().values(), specialVars, closRegistry);
+		SequencedSet<String> readBeforeStore = settled.readBeforeStore.get();
 		// Once an attempt refused a read of a name nothing defines or assigns, each such
 		// name gets a global holding the marker for good
 		// (ReadBeforeStore.collectUndefined).
@@ -4459,8 +4462,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// or a special a progv short of values binds.
 		boolean readsUnboundGlobal = !readBeforeStore.isEmpty() || !undefinedGlobals.isEmpty()
 				|| !probedBeforeInjection.isEmpty() || !guardedDefvars.isEmpty()
-				|| !SpecialVarCollector.collectValueless(program, specialVars).isEmpty()
-				|| !SpecialVarCollector.collectUnbindable(program, specialVars).isEmpty();
+				|| !SpecialVarCollector.valueless(settled.valued.get(), specialVars).isEmpty()
+				|| !settled.unbindable.get().isEmpty();
 		// Every reason for the runtime except the four pure READERS: the program can
 		// write GLOBAL_FENV (eval's defun, load, fmakunbound, a (setf (symbol-function
 		// ...)) whose raw place shape is scanned, since the %set-symbol-function
@@ -4468,19 +4471,19 @@ public final class WasmLispCompiler implements LispCompiler {
 		// namespace holds), so the dispatchers probe it before the registry. A
 		// reader-only program's GLOBAL_FENV stays empty.
 		boolean writesFunctionNamespace = programUsesEval(program) || usesLoad || this.dynamic
-				|| programUsesSymbol(program, LispNames.FMAKUNBOUND)
-				|| LispMacroExpander.usesSymbolFunctionWrite(program) || !namespaceNestedDefuns.isEmpty()
-				|| !redefinedDefuns.isEmpty() || computedFunctionWrites || !celledDefuns.isEmpty();
+				|| programUsesSymbol(program, LispNames.FMAKUNBOUND) || settled.symbolFunctionWritten.get()
+				|| !namespaceNestedDefuns.isEmpty() || !redefinedDefuns.isEmpty() || computedFunctionWrites
+				|| !celledDefuns.isEmpty();
 		// Of those writers, the ones that can bind a name no definition in the program
 		// has: a call of such a name reads GLOBAL_FENV instead of compiling to the
 		// undefined-function signal alone (fmakunbound only retires, and a quoted
 		// (setf (symbol-function 'n) ...) name has its forwarder defun).
 		boolean bindsRuntimeFunctionNames = programUsesEval(program) || usesLoad
-				|| LispMacroExpander.writesComputedFunctionName(program);
+				|| settled.computedFunctionNameWritten.get();
 		// A computed make-synonym-stream reads its variable through a symbol-value the
 		// lowering synthesizes after this scan.
-		boolean usesEval = writesFunctionNamespace || boundpReadsMirror || takesSymbolReaderAsFunction(program)
-				|| LispMacroExpander.makesComputedSynonymStream(program);
+		boolean usesEval = writesFunctionNamespace || boundpReadsMirror || settled.symbolReaderTaken.get()
+				|| settled.computedSynonymStream.get();
 		// Whether the standard input gets its buffer (WasmStdinBufferRuntimeBuilder): a
 		// program naming a reader that can take it, or resolving names at run time.
 		boolean usesStdinBuffer = this.dynamic || usesEval;
@@ -4497,28 +4500,18 @@ public final class WasmLispCompiler implements LispCompiler {
 		// unconditional catalog entries plus the reference-gated group (the #'name
 		// spelling is the reference), minus every group behind a program-scan gate the
 		// #'name spelling does not fire.
-		java.util.Set<String> applyGateWrappers = BuiltinFunctionWrappers.wrapperNames();
-		applyGateWrappers.removeAll(BuiltinFunctionWrappers.WASM_UNSUPPORTED);
-		applyGateWrappers.removeAll(BuiltinFunctionWrappers.HASH_FUNCTIONS);
-		applyGateWrappers.removeAll(BuiltinFunctionWrappers.ARRAY_FILL_POINTER_FUNCTIONS);
-		applyGateWrappers.remove(LispNames.PARSE_INTEGER);
-		applyGateWrappers.remove(LispNames.READ_FROM_STRING);
-		applyGateWrappers.remove(LispNames.INTERN);
-		applyGateWrappers.remove(LispNames.SEQ_STRING);
-		applyGateWrappers.remove(LispNames.SEQ_INT_VECTOR);
-		applyGateWrappers.remove(LispNames.SEQ_FLOAT_VECTOR);
-		boolean usesApplyRuntime = usesEval || LispMacroExpander.needsApplyRuntime(program, applyGateWrappers)
+		boolean usesApplyRuntime = usesEval || settled.applyRuntimeNeeded.get()
 		// An INJECTED wrapper whose body calls apply -- the map* family,
 		// every/some, funcall -- is reachable as soon as the program takes that
 		// operator as a first-class value. The wrappers are added after this
 		// scan, so without this clause _apply stayed a nil-answering stub and
 		// (funcall #'mapcar #'list '(1 2) '(3 4)) answered (NIL NIL) here while
 		// the interpreter and the JVM answered ((1 3) (2 4)).
-				|| !java.util.Collections.disjoint(BuiltinFunctionWrappers.functionValueNames(program),
+				|| !java.util.Collections.disjoint(settled.functionValues.get(),
 						BuiltinFunctionWrappers.APPLY_USING_FUNCTIONS);
 		// A funcall/apply through a RUNTIME designator resolves a symbol late through
 		// the name registry (see the _lookup emission gate below).
-		boolean usesRuntimeDesignator = LispMacroExpander.usesRuntimeFunctionDesignator(program);
+		boolean usesRuntimeDesignator = settled.runtimeDesignator.get();
 		// rontolisp:fetch is component-only: it is the spliced http.lisp defun over the
 		// canon-lowered wasi:http user import. In Preview 1 mode it raises a compile
 		// error (WasmFetchCompiler). await/futurep are generic future operations that
@@ -4570,7 +4563,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				|| bundlesWideLambdas;
 		// Whether this module carries _funcref (see emitsFuncref): decided here for
 		// the same reason, over the same pre-pass program the registry gate reads.
-		this.emitsFuncref = LispMacroExpander.usesRuntimeFunctionBox(program) || usesEval;
+		this.emitsFuncref = settled.runtimeFunctionBox.get() || usesEval;
 		// Whether this module carries the JSON codec (see emitsJsonCodec).
 		this.emitsJsonCodec = programUsesSymbol(program, LispNames.JSON_DECODE_INTERNAL_QUALIFIED)
 				|| programUsesSymbol(program, LispNames.JSON_ENCODE_INTERNAL_QUALIFIED);
@@ -4578,7 +4571,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The instance layouts this module bakes (null: every one), decided here because
 		// the gate below reads them, and baked in front of Pass 2a.
 		java.util.@Nullable Set<String> bakedLayoutTags = this.usesInstances
-				? usedLayoutTags(program, closRegistry, usesEval || usesRead, readsUnboundGlobal, restartMode)
+				? usedLayoutTags(settled, closRegistry, usesEval || usesRead, readsUnboundGlobal, restartMode)
 				: java.util.Set.of();
 		// Whether this module carries _undefined_function: for a name fmakunbound
 		// retired,
@@ -4600,7 +4593,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// both are just user imports of different interfaces.
 		// The nodes two literals of the program reach: one object across their sites
 		// (.kb/quoted-data.md), so the sites have to be known before any body compiles.
-		am.ik.rontolisp.compiler.QuotedSharing quotedSharing = am.ik.rontolisp.compiler.QuotedSharing.of(program);
+		am.ik.rontolisp.compiler.QuotedSharing quotedSharing = settled.quotedSharing.get().orElse(null);
 		// Pass 1: Collect defun declarations and top-level expressions. Lisp-2: only a
 		// real (defun ...) form defines a function; a top-level (setq name (lambda ...))
 		// binds a variable to a closure like any other setq.
@@ -4905,7 +4898,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// INTERN_SITES is a package-error site as well: the #'intern wrapper the gate
 		// injects constructs one.
 		boolean usesIntern = usesRead || programUsesSymbol(program, LispNames.UIOP_SYMBOL_CALL)
-				|| !java.util.Collections.disjoint(SymbolCensus.of(program).names(), LispMacroExpander.INTERN_SITES);
+				|| LispMacroExpander.INTERN_SITES.stream().anyMatch(SymbolCensus.of(program)::lists);
 
 		// Whether a mutable CHARACTER VECTOR can exist at run time
 		// (Ctx.charvecPossible). The question is decided by an ALLOWLIST -- the gate
@@ -4918,7 +4911,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// constructor-name gate turned them into a cast-failure trap at the boundary).
 		// An operator this list has never heard of therefore OPENS the gate.
 		this.charvecPossible = usesEval || anyNameResolvable(program, usesRead, usesLoad)
-				|| !charvecFreeProgram(program, defunNames(program, defuns));
+				|| !charvecFreeProgram(program, defunNames(settled.nestedDefuns.get(), defuns));
 		this.pairsJoined = defuns.stream().anyMatch(defun -> defun.name.startsWith(JAVA_RUN_TIME_PREFIX));
 
 		// Inject built-in function wrappers (user defuns take priority)
@@ -4942,8 +4935,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// fresh-line's wrapper would compile a _fresh_line_stream call, and with it the
 		// line start every character write owes it, in a module that cannot reach the
 		// wrapper.
-		if (!(this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad)
-				|| BuiltinFunctionWrappers.reachesFreshLineValue(program, closRegistry.conditionReports().values()))) {
+		if (!(this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad) || settled.symbolBuilder.get()
+				|| settled.freshLineNamed.get())) {
 			wrapperExcludes.add(LispNames.FRESH_LINE);
 		}
 		// The intern wrapper body calls _intern_sym -> _intern, which is a stub unless
@@ -4956,7 +4949,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// site make the module carry _intern (Ctx.symbolNameCompiled), as the shaker
 		// drops it otherwise. A call compiles in place without it.
 		final boolean symbolNameValueLive = this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad)
-				|| namedAsValue(program, LispNames.SYMBOL_NAME);
+				|| settled.symbolNameNamed.get();
 		// Hash-table wrappers compile inline hash code (and register maphash's arity-2
 		// dispatch); only inject them when the program uses a hash table, gating the
 		// whole
@@ -4991,16 +4984,16 @@ public final class WasmLispCompiler implements LispCompiler {
 		// in the class registry (define-condition is rewritten out of the program) but
 		// are re-injected by the error/signal expansions, so they count as references
 		// too.
-		Set<String> takenAsValues = BuiltinFunctionWrappers.functionValueNames(program);
+		Set<String> takenAsValues = new HashSet<>(settled.functionValues.get());
 		takenAsValues.addAll(BuiltinFunctionWrappers.functionValueNames(closRegistry.conditionReports().values()));
 		// A place (apply #'aref ...) / (apply #'svref ...) lowers lazily, during codegen
 		// (WasmExprCompiler's SETF case), to a (function array-row-major-index) reference
 		// no scan of the surface program above can see coming -- the scan has to be told,
 		// the JVM gate mirrored.
-		if (LispMacroExpander.appliesArrayAccessor(program)) {
+		if (settled.arrayAccessorApplied.get()) {
 			takenAsValues.add(LispNames.ARRAY_ROW_MAJOR_INDEX);
 		}
-		if (LispMacroExpander.computesMakeSequenceType(program)) {
+		if (settled.sequenceTypeComputed.get()) {
 			takenAsValues.add(LispNames.MAKE_SEQUENCE);
 		}
 		for (String op : BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS) {
@@ -5025,18 +5018,18 @@ public final class WasmLispCompiler implements LispCompiler {
 		Set<String> injectedRuntimeDefuns = new HashSet<>();
 		// gethash/find-symbol/... publish their second value only in a program that
 		// names them as a designator.
-		Set<String> designatedProducers = BuiltinFunctionWrappers.designatedValueProducers(program,
-				closRegistry.conditionReports().values());
+		Set<String> designatedNames = new HashSet<>(settled.designatedFunctions.get());
+		designatedNames
+			.addAll(BuiltinFunctionWrappers.functionDesignatorNames(closRegistry.conditionReports().values()));
+		Set<String> designatedProducers = BuiltinFunctionWrappers.designatedValueProducers(settled.formsRun.get(),
+				designatedNames);
 		// A keyword-taking built-in's value judges its keyword tail as the call does,
 		// where the program can reach it: a wrapper no program reaches is compiled
 		// still, and its check's strings would move every module's data.
 		boolean anyWrapperReached = this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad);
-		Set<String> designatedNames = BuiltinFunctionWrappers.functionDesignatorNames(program);
-		designatedNames
-			.addAll(BuiltinFunctionWrappers.functionDesignatorNames(closRegistry.conditionReports().values()));
 		List<LispVal> generated = am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
 				wrapperExcludes, dataCalledNames);
-		if (!anyWrapperReached && !BuiltinFunctionWrappers.takesStringFunction(program)) {
+		if (!anyWrapperReached && !settled.stringFunctionTaken.get()) {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
@@ -5047,10 +5040,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			// name the program spells, or of any name where one can be resolved at run
 			// time -- every other wrapper is shaken, and its checks would name rows of
 			// the operator table it never reports.
-			final List<LispVal> spelledWrappers = program;
-			boolean anyWrapper = this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad);
+			SymbolCensus spelled = SymbolCensus.of(program);
 			wrappers = am.ik.rontolisp.compiler.OperandArgumentChecks.processWrappers(wrappers,
-					name -> anyWrapper || programUsesSymbol(spelledWrappers, name));
+					name -> anyWrapperReached || spelled.lists(name));
 		}
 		if (LispMacroExpander.declaresMvSpill(program)) {
 			// A wrapper is a function body like any other: its tail settles the
@@ -5062,7 +5054,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The pure scans of the program and the final wrappers run together where the
 		// threads pay: each reads both lists alone.
 		final List<LispVal> sharedProgram = program;
-		Object[] shared = am.ik.rontolisp.compiler.ParallelScans.run(sharedProgram.size() + finalWrappers.size(),
+		Object[] shared = ParallelScans.run(sharedProgram.size() + finalWrappers.size(),
 				() -> LispMacroExpander.programUsesSort(sharedProgram)
 						|| LispMacroExpander.programUsesSort(finalWrappers),
 				() -> LispMacroExpander.sharesPositionRuntime(sharedProgram),
@@ -5232,11 +5224,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (setq name (lambda ...)) like every other non-top-level defun, and a top-level
 		// defun is not among topLevelExprs, so this is the one spelling collect() cannot
 		// see.
-		globals.addAll(GlobalVarCollector.collectNestedInDefunBodies(program));
+		globals.addAll(settled.nestedInDefuns.get());
 		// Both spellings of a non-top-level defun, for the call sites: the function value
 		// of such a name is only ever in its global variable, so a call and a #'name have
 		// to reach the variable before the --dynamic late-binding fallback does.
-		Set<String> nestedDefunNames = GlobalVarCollector.collectAllNestedDefunNames(program);
+		Set<String> nestedDefunNames = settled.nestedDefuns.get();
 		// Special (dynamically bound) variables, collected before Pass 1, need the same
 		// module-global backing store (a let of a special save/restores over it), so
 		// union them in before indices are assigned; a let/let* of one of these names
@@ -5255,7 +5247,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// scope is a global, as on the interpreter and in SBCL. Last, so a name already a
 		// global (a special a local declaration proclaims) keeps its place and a program
 		// with none its indices.
-		globals.addAll(GlobalVarCollector.collectFreeAssigned(program));
+		globals.addAll(settled.freeAssigned.get());
 		// A name read that nothing defines, after every other global for the same reason.
 		undefinedGlobals.removeAll(globals);
 		globals.addAll(undefinedGlobals);
@@ -5330,7 +5322,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				.addAll(GlobalVarCollector.collectProbedUnbound(probedForms, program, globals, guardedDefvars));
 			LispMacroExpander.requireBoundpOffMirror(compiledForms, probedUnboundGlobals);
 		}
-		SequencedSet<String> unboundGlobals = SpecialVarCollector.collectValueless(probedForms, specialVars);
+		Set<String> valued = SpecialVarCollector.valuedNames(injectedForms);
+		valued.addAll(SpecialVarCollector.valuedNames(closRegistry.conditionReports().values()));
+		valued.addAll(settled.valued.get());
+		SequencedSet<String> unboundGlobals = SpecialVarCollector.valueless(valued, specialVars);
 		unboundGlobals.addAll(probedUnboundGlobals);
 		readBeforeStore.retainAll(globals);
 		unboundGlobals.addAll(readBeforeStore);
@@ -5341,7 +5336,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// that calls progv every read of a special is checked, the ones that start with a
 		// value included -- which keep their plain start.
 		SequencedSet<String> checkedGlobals = new LinkedHashSet<>(unboundGlobals);
-		checkedGlobals.addAll(SpecialVarCollector.collectUnbindable(program, specialVars));
+		checkedGlobals.addAll(settled.unbindable.get());
 		this.emitsUnboundVariable = ehMode && !checkedGlobals.isEmpty();
 		if (!probedUnboundGlobals.isEmpty() && LispMacroExpander.programUsesComputedBoundp(probedForms)
 				&& !LispMacroExpander.definesRuntimeName(userDefinedNames, LispNames.BOUNDP_DYNAMIC)) {
@@ -5638,7 +5633,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// table's import-redirect cells spell every cl name that way -- so the tables
 		// must be placed for that shape as well, or the wrapper body compiles against
 		// an unplaced blob.
-		boolean symbolBuildersForTrig = RuntimeNameProducers.anySymbolBuilder(program);
+		boolean symbolBuildersForTrig = settled.symbolBuilder.get();
 		// A package walk arms every name the baked universes carry (registryFuncIds
 		// reads walkSpellings), the trig names among them.
 		Set<String> walkSpellings = RuntimeNameProducers.packageWalkSpellings(program);
@@ -5866,7 +5861,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						this.asyncMode || programUsesSymbol(program, LispNames.ASYNC_RUN_QUALIFIED),
 						this.asyncMode || this.usesFailedFutures)
 				: null;
-		int typedArrayCodes = LispMacroExpander.makeArrayElementTypeCodes(program, closRegistry);
+		int typedArrayCodes = settled.arrayElementTypes.get();
 		this.bitVectorsPossible = (typedArrayCodes & (1 << am.ik.rontolisp.ArrayElementTypes.BIT)) != 0;
 		Ctx.Builder ctxBuilder = Ctx.builder()
 			.stringTable(stringTable)
@@ -5951,7 +5946,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// maintains the eval env mirror from any position, while the top-level-only
 			// consumers keep their own ctx.topLevel guard.
 			.usesEval(usesEval)
-			.unbindsSpecials(LispMacroExpander.programUnbindsSpecials(program))
+			.unbindsSpecials(settled.unbindsSpecials.get())
 			.packageTable(packageResolver.runtimePackageTable())
 			.packageUseTable(packageResolver.runtimePackageUseTable())
 			.bakedSymbolAccess(symbolAccess)
@@ -7354,7 +7349,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// callable. See buildNameRegistrySet -- and note it runs BEFORE the registry
 		// blob is built, since building it interns every surviving name.
 		boolean nameResolvable = anyNameResolvable(program, usesRead, usesLoad);
-		boolean symbolBuilders = RuntimeNameProducers.anySymbolBuilder(program);
+		boolean symbolBuilders = settled.symbolBuilder.get();
 		// A package walk interns the baked universes' spellings at run time: names the
 		// program holds without emitting them, which the probes read like its own.
 		spelledLiterals.addAll(walkSpellings);
@@ -7379,7 +7374,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// designator (or a computed result type, which can name FUNCTION at run
 		// time) lowers to the same box -- so the name registry has to be live even
 		// when no funcall/apply call site spell it.
-		boolean runtimeFunctionBox = LispMacroExpander.usesRuntimeFunctionBox(program);
+		boolean runtimeFunctionBox = settled.runtimeFunctionBox.get();
 		boolean registryLive = usesEval || usesRuntimeDesignator || usesApplyRuntime || designatorSymbolArrives
 				|| runtimeFunctionBox;
 		// The registry's rows are the names a runtime designator can carry; the ladders
@@ -7394,9 +7389,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		// registry, or named as #'op in the user's program (the apply-direct-call
 		// shape). Every other wrapper is dead code the shaker drops, and its callees
 		// keep their stubs.
-		// The program's #'name references, walked once and only when a wrapper asks.
-		Set<String> programFunctionValues = Set.of();
-		boolean programFunctionValuesScanned = false;
 		for (int i = 0; i < defuns.size(); i++) {
 			String name = defuns.get(i).name;
 			Set<WasmFdlibmRuntimeBuilder.Fn> uses = injectedFdlibmUses.get(name);
@@ -7407,11 +7399,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				fdlibmUsed.addAll(uses);
 				continue;
 			}
-			if (!programFunctionValuesScanned) {
-				programFunctionValues = BuiltinFunctionWrappers.functionValueNames(program);
-				programFunctionValuesScanned = true;
-			}
-			if (programFunctionValues.contains(name)) {
+			if (settled.functionValues.get().contains(name)) {
 				fdlibmUsed.addAll(uses);
 			}
 		}
@@ -7453,6 +7441,29 @@ public final class WasmLispCompiler implements LispCompiler {
 						&& (!indirectCallArities.isEmpty() || usesApplyRuntime || this.emitsArityChk),
 				closRegistry, stringTable, layoutAddresses, arityNamedFuncIds, arityDeclaredFuncIds,
 				unbackedArityOperators);
+		// The report made and thrown in one function the dispatchers and _arity_chk call,
+		// where that is fewer bytes than each assembling it: appended in front of the
+		// dispatch pages, as _dispatch_miss below.
+		if (arityReport != null) {
+			int reporting = this.emitsArityChk ? 1 : 0;
+			for (int arity : indirectCallArities) {
+				if (arity <= callArityCeiling()
+						&& WasmRuntimeBuilder.reportsCount(arity, defuns, lambdaDecls, dispatchableFuncIds)) {
+					reporting++;
+				}
+			}
+			if (reporting > 1) {
+				byte[] errBody = WasmRuntimeBuilder.buildArityErrBody(arityReport);
+				int index = dispatchPageFuncBase + dispatchPageBodies.size();
+				// local.get shape, the count, call, unreachable
+				int call = 2 + 2 + 1 + (index < 1 << 7 ? 1 : index < 1 << 14 ? 2 : 3) + 1;
+				if (reporting * (errBody.length - call) > errBody.length + (errBody.length < 1 << 7 ? 1 : 2) + 1) {
+					arityReport.sharedAt(index);
+					dispatchPageBodies.add(errBody);
+					dispatchPageTypes.add(TYPE_RAT_NEW);
+				}
+			}
+		}
 		// The guard the SPREAD cases and the literal apply call sites share. Its slot was
 		// reserved in the pre-pass (userFuncBase() shifts by it); a module with no
 		// program-error to throw gets the body that traps on a wrong count.
@@ -7537,17 +7548,19 @@ public final class WasmLispCompiler implements LispCompiler {
 		// table by funcId"): the ladders are built, and the shake run, for that table.
 		final boolean tablesCallees = this.optimize.prefersSizeOverSpeed()
 				&& WasmRuntimeBuilder.calleesFitTable(defuns, lambdaDecls, dispatchableFuncIds);
-		LadderBuilder ladderBuilder = (ladder, dispatchable, maxPages, routes) -> WasmRuntimeBuilder.buildDispatch(
-				ladder.arity(), defuns, lambdaDecls, ladderNumDefuns, stringTable, ladderUsesEval,
-				ladderProbesNamespace, ladderUserFuncBase, ladder.spread(), dispatchable, ladder.pageBase(),
-				ladderArityReport, ladderArityChkIndex, this.optimize.prefersSizeOverSpeed(), ladderNotFunction,
-				this.usesIdentityHashTables, ladderRawSentinel, ladderFuncallable, routes, maxPages, tablesCallees);
+		LadderBuilder ladderBuilder = (ladder, dispatchable, maxPages, routes, central) -> WasmRuntimeBuilder
+			.buildDispatch(ladder.arity(), defuns, lambdaDecls, ladderNumDefuns, stringTable, ladderUsesEval,
+					ladderProbesNamespace, ladderUserFuncBase, ladder.spread(), dispatchable, ladder.pageBase(),
+					ladderArityReport, ladderArityChkIndex, this.optimize.prefersSizeOverSpeed(), ladderNotFunction,
+					this.usesIdentityHashTables, ladderRawSentinel, ladderFuncallable, routes, maxPages, tablesCallees,
+					central);
 		List<Ladder> ladders = new ArrayList<>();
 		for (int arity = 0; arity <= MAX_CALLABLE_ARITY; arity++) {
 			if (indirectCallArities.contains(arity)) {
 				Ladder ladder = new Ladder(FUNC_DISPATCH_BASE + arity, arity, false,
 						dispatchPageFuncBase + dispatchPageBodies.size(), 0);
-				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null);
+				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null,
+						false);
 				ladders.add(ladder.withPages(built.pages().size()));
 				dispatchBodies.add(built.body());
 				for (byte[] page : built.pages()) {
@@ -7571,7 +7584,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (usesApplyRuntime) {
 			Ladder ladder = new Ladder(FUNC_DISPATCH_SPREAD, 0, true, dispatchPageFuncBase + dispatchPageBodies.size(),
 					0);
-			WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null);
+			WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null,
+					false);
 			ladders.add(ladder.withPages(built.pages().size()));
 			dispatchBodies.add(built.body());
 			for (byte[] page : built.pages()) {
@@ -7600,7 +7614,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (indirectCallArities.contains(arity)) {
 				Ladder ladder = new Ladder(extraDispatchFuncBase() + (arity - MAX_CALLABLE_ARITY - 1), arity, false,
 						dispatchPageFuncBase + dispatchPageBodies.size(), 0);
-				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null);
+				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null,
+						false);
 				ladders.add(ladder.withPages(built.pages().size()));
 				extraDispatchBodies.add(built.body());
 				for (byte[] page : built.pages()) {
@@ -10968,15 +10983,17 @@ public final class WasmLispCompiler implements LispCompiler {
 			});
 		byte[] coreModule = out.toByteArray();
 		List<Integer> deadRegistryRows = List.of();
+		Set<Integer> liveFuncIds = dispatchableFuncIds;
 		// Before the injection below, whose renumbering a rebuilt ladder body would miss.
 		if (this.optimize.eliminatesDeadCode() && !this.rawCoreForTest) {
 			NarrowedLadders narrowed = narrowLadders(coreModule, ladders, ladderBuilder, dispatchableFuncIds,
 					valueFuncIds, valueMakers, registryLive ? registryFuncIds : Set.of(), registryRows,
 					new RowSpellings(this.dynamic || nameResolvable, symbolBuilders, definesSetfNameMapper(defuns),
 							runTimeDispatchers),
-					defuns, lambdaDecls, stringTable);
+					defuns, lambdaDecls, stringTable, tablesCallees && this.emitsArityChk);
 			coreModule = narrowed.module();
 			deadRegistryRows = narrowed.deadRows();
+			liveFuncIds = narrowed.live();
 		}
 		// Resolve (rontolisp:wasm-import ...) directives: prepend the host imports and
 		// renumber every function reference (incl. the placeholder call indices). Must
@@ -11040,13 +11057,16 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (funcSizeNames != null && notFunctionReport != null && notFunctionReport.sharedIndex() >= 0) {
 			funcSizeNames.put(notFunctionReport.sharedIndex(), "_dispatch_miss");
 		}
+		if (funcSizeNames != null && arityReport != null && arityReport.sharedIndex() >= 0) {
+			funcSizeNames.put(arityReport.sharedIndex(), "_arity_err");
+		}
 		if (this.component) {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
 						this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-						runtimeFunctions(functions), valueDispatchers(tablesCallees ? ladders : List.of(),
-								hostImports.size(), defuns.size() + lambdaDecls.size()));
+						runtimeFunctions(functions),
+						valueDispatchers(tablesCallees ? ladders : List.of(), hostImports.size(), liveFuncIds));
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -11138,8 +11158,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
 					this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-					runtimeFunctions(functions), valueDispatchers(tablesCallees ? ladders : List.of(),
-							hostImports.size(), defuns.size() + lambdaDecls.size()));
+					runtimeFunctions(functions),
+					valueDispatchers(tablesCallees ? ladders : List.of(), hostImports.size(), liveFuncIds));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11181,12 +11201,14 @@ public final class WasmLispCompiler implements LispCompiler {
 	 *
 	 * @param callers the per-arity dispatchers, each calling the callees of its own count
 	 * @param readers the spread dispatcher, which calls none through the table
-	 * @param funcIds one past the largest funcId
+	 * @param funcIds the funcIds of the values the module can make
 	 */
-	private record ValueDispatchers(int[] callers, int[] readers, int funcIds) {
+	private record ValueDispatchers(int[] callers, int[] readers, java.util.BitSet funcIds) {
 	}
 
-	private static ValueDispatchers valueDispatchers(List<Ladder> ladders, int importShift, int funcIds) {
+	private static ValueDispatchers valueDispatchers(List<Ladder> ladders, int importShift, Set<Integer> live) {
+		java.util.BitSet funcIds = new java.util.BitSet();
+		live.forEach(funcIds::set);
 		return new ValueDispatchers(
 				ladders.stream().filter(l -> !l.spread()).mapToInt(l -> l.funcIndex() + importShift).toArray(),
 				ladders.stream().filter(Ladder::spread).mapToInt(l -> l.funcIndex() + importShift).toArray(), funcIds);
@@ -11202,9 +11224,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * or -1 for any number
 		 * @param routes the per-arity dispatchers the spread one may hand a list to, or
 		 * {@code null}
+		 * @param central whether the per-arity ones hand the spread one every call their
+		 * table does not answer
 		 */
 		WasmRuntimeBuilder.DispatchFunctions build(Ladder ladder, Set<Integer> dispatchable, int maxPages,
-				java.util.@Nullable SortedSet<Integer> routes);
+				java.util.@Nullable SortedSet<Integer> routes, boolean central);
 
 	}
 
@@ -11249,8 +11273,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	 *
 	 * @param module the module, with its ladders swapped when some funcId is never made
 	 * @param deadRows the indices of the {@code _lookup} rows no symbol can hit
+	 * @param live the funcIds the ladders are over: the ones some kept function makes
 	 */
-	private record NarrowedLadders(byte[] module, List<Integer> deadRows) {
+	private record NarrowedLadders(byte[] module, List<Integer> deadRows, Set<Integer> live) {
 	}
 
 	/**
@@ -11276,9 +11301,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	private NarrowedLadders narrowLadders(byte[] coreModule, List<Ladder> ladders, LadderBuilder ladderBuilder,
 			Set<Integer> dispatchable, Set<Integer> valueFuncIds, WasmValueMakers valueMakers,
 			Set<Integer> registryFuncIds, List<RegistryRow> registryRows, RowSpellings rowSpellings,
-			List<DefunDecl> defuns, List<LambdaInfo> lambdaDecls, StringTable stringTable) {
+			List<DefunDecl> defuns, List<LambdaInfo> lambdaDecls, StringTable stringTable, boolean centralizes) {
 		if (ladders.isEmpty() && registryRows.isEmpty()) {
-			return new NarrowedLadders(coreModule, List.of());
+			return new NarrowedLadders(coreModule, List.of(), dispatchable);
 		}
 		Set<Integer> dispatchers = new HashSet<>();
 		for (Ladder ladder : ladders) {
@@ -11361,18 +11386,24 @@ public final class WasmLispCompiler implements LispCompiler {
 		// every function it calls (the Clack Workers +120 KB).
 		java.util.SortedSet<Integer> routes = new java.util.TreeSet<>();
 		boolean spreads = false;
+		boolean applies = false;
 		for (Ladder ladder : ladders) {
 			spreads |= ladder.spread();
-			if (!ladder.spread() && ladder.arity() <= MAX_CALLABLE_ARITY
-					&& reach.reached().contains(ladder.funcIndex())) {
+			boolean reached = reach.reached().contains(ladder.funcIndex());
+			applies |= ladder.spread() && reached;
+			if (!ladder.spread() && ladder.arity() <= MAX_CALLABLE_ARITY && reached) {
 				routes.add(ladder.arity());
 			}
 		}
+		// An apply the module runs keeps the spread dispatcher and every callee it can
+		// name: the per-arity ones then hand it what their table does not answer. Where
+		// none runs, that hand-over would bring all of them back.
+		boolean central = centralizes && applies && !routes.isEmpty();
 		if (live.size() != dispatchable.size() || spreads && !routes.isEmpty()) {
 			int interned = stringTable.entries().size();
 			for (Ladder ladder : ladders) {
 				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, live, ladder.pages(),
-						ladder.spread() && !routes.isEmpty() ? routes : null);
+						ladder.spread() && !routes.isEmpty() ? routes : null, central);
 				if (built.pages().size() > ladder.pages()) {
 					// Fewer cases never need more pages; keep the ladder as it was if one
 					// did.
@@ -11393,7 +11424,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			rebuilt.put(FUNC_LOOKUP, WasmEvalRuntimeBuilder.buildLookupStub());
 		}
 		return new NarrowedLadders(
-				rebuilt.isEmpty() ? coreModule : am.ik.wasm.WasmSections.replaceBodies(coreModule, rebuilt), deadRows);
+				rebuilt.isEmpty() ? coreModule : am.ik.wasm.WasmSections.replaceBodies(coreModule, rebuilt), deadRows,
+				live);
 	}
 
 	/**
@@ -11621,7 +11653,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 		int[] pinned = pinnedSet.stream().mapToInt(Integer::intValue).toArray();
-		coreModule = am.ik.wasm.WasmInliner.inline(coreModule, pinned);
+		// At the size level the functions the constants' merge below makes one of in
+		// fewer bytes stay (.kb/optimize-dead-code-elimination.md, "The single-call-site
+		// move").
+		coreModule = prefersSize ? am.ik.wasm.WasmInliner.inlineForSize(coreModule, pinned, dispatchers.callers())
+				: am.ik.wasm.WasmInliner.inline(coreModule, pinned);
 		// Then the single-use local sink, over the residue the move's argument hand-over
 		// and the emitter's own temporaries leave: a function's own locals only, so it
 		// is invisible to every index-addressed claim the shake reads.
@@ -11652,7 +11688,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		int emittedOrHeld = emitted;
 		if (prefersSize) {
 			am.ik.wasm.WasmConstantParams.Merged merged = am.ik.wasm.WasmConstantParams.merge(coreModule,
-					f -> f == build || f == counted || pinnedSet.contains(f));
+					f -> f == build || f == counted || pinnedSet.contains(f), dispatchers.callers());
 			coreModule = merged.module();
 			int[][] members = merged.members();
 			java.util.BitSet runtimeHeld = new java.util.BitSet();
@@ -12443,7 +12479,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	private static boolean anyNameResolvable(List<LispVal> program, boolean usesRead, boolean usesLoad) {
 		// RuntimeNameProducers first, so the -Drontolisp.debug.dispatchgate report names
 		// every operator holding the gate open rather than only the first one.
-		boolean producer = RuntimeNameProducers.anyNameResolvable(program);
+		boolean producer = RuntimeNameProducers.anyNameResolvable(SymbolCensus.of(program)::holds);
 		if ((usesRead || usesLoad) && Boolean.getBoolean("rontolisp.debug.dispatchgate")) {
 			System.err.println("[dispatch-gate] every function stays dispatchable because of: "
 					+ (usesRead ? "read/read-from-string" : "load"));
@@ -12452,25 +12488,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	private static boolean programUsesEval(List<LispVal> program) {
-		for (LispVal expr : program) {
-			if (usesEval(expr)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static boolean usesEval(LispVal val) {
-		while (val instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol sym && LispNames.EVAL.equals(sym.name())) {
-				return true;
-			}
-			if (usesEval(cons.car())) {
-				return true;
-			}
-			val = cons.cdr();
-		}
-		return false;
+		return programUsesSymbol(program, LispNames.EVAL);
 	}
 
 	/**
@@ -12540,9 +12558,8 @@ public final class WasmLispCompiler implements LispCompiler {
 	// Whether the program calls, references or designates set, symbol-value or
 	// fboundp, which resolve a symbol at run time against the eval runtime's mirror and
 	// registry. A variable named like one (eval/uri.lisp's set) is no use of it.
-	private static boolean takesSymbolReaderAsFunction(List<LispVal> program) {
-		return (programUsesSymbol(program, LispNames.SET) || programUsesSymbol(program, LispNames.SYMBOL_VALUE)
-				|| programUsesSymbol(program, LispNames.FBOUNDP)) && FunctionNameUses.any(program, SYMBOL_READERS);
+	private static boolean takesSymbolReaderAsFunction(List<LispVal> program, SymbolCensus census) {
+		return SYMBOL_READERS.stream().anyMatch(census::lists) && FunctionNameUses.any(program, SYMBOL_READERS);
 	}
 
 	private static final Set<String> SYMBOL_READERS = Set.of(LispNames.SET, LispNames.SYMBOL_VALUE, LispNames.FBOUNDP);
@@ -12588,7 +12605,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// Whether some cons of the program -- any list element, at any depth, quoted data
 	// included -- is the named symbol.
 	private static boolean programUsesSymbol(List<LispVal> program, String name) {
-		return SymbolCensus.of(program).names().contains(name);
+		return SymbolCensus.of(program).lists(name);
 	}
 
 	/**
@@ -12633,58 +12650,196 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	/**
-	 * Every name {@link #programUsesSymbol} can find in a program, from one walk: the
-	 * compile asks it some seventy questions, and each used to walk the whole program
-	 * again. Kept for the last program asked about on this thread, and reused only while
-	 * that list still holds the very same forms -- the forms themselves are never mutated
-	 * during a compilation.
-	 *
-	 * @param program the list the census was taken of
-	 * @param forms its elements when the census was taken
-	 * @param names every symbol name some cons of the program has as its car
+	 * The program once no pass rewrites it any more, and what the rest of the compile
+	 * asks of it: each question asked once, by the first gate that reads it, or ahead of
+	 * them all beside the others where the threads pay ({@link ParallelScans#ahead}). One
+	 * whose operator the census does not hold walks nothing.
 	 */
-	private record SymbolCensus(List<LispVal> program, LispVal[] forms, Set<String> names) {
+	private static final class SettledProgram {
 
-		static final ThreadLocal<@Nullable SymbolCensus> LAST = new ThreadLocal<>();
+		private final List<Asked<?>> questions = new ArrayList<>();
 
-		static SymbolCensus of(List<LispVal> program) {
-			@Nullable SymbolCensus last = LAST.get();
-			if (last != null && last.describes(program)) {
-				return last;
-			}
-			Set<String> names = new HashSet<>();
-			for (LispVal form : program) {
-				collect(form, names);
-			}
-			SymbolCensus census = new SymbolCensus(program, program.toArray(new LispVal[0]), names);
-			LAST.set(census);
-			return census;
+		private final int size;
+
+		/** {@link SymbolCensus#of}, which {@link #programUsesSymbol} reads. */
+		final Asked<SymbolCensus> census;
+
+		/** {@link SpecialVarCollector#collect}. */
+		final Asked<LinkedHashSet<String>> specials;
+
+		/** {@link DefvarGuards#collect}. */
+		final Asked<LinkedHashSet<String>> guardedDefvars;
+
+		/** {@link am.ik.rontolisp.compiler.QuotedSharing#of}. */
+		final Asked<java.util.Optional<am.ik.rontolisp.compiler.QuotedSharing>> quotedSharing;
+
+		/** {@link #takesSymbolReaderAsFunction}. */
+		final Asked<Boolean> symbolReaderTaken;
+
+		/** {@link GlobalVarCollector#collectFreeAssigned}. */
+		final Asked<LinkedHashSet<String>> freeAssigned;
+
+		/** {@link GlobalVarCollector#collectNestedInDefunBodies}. */
+		final Asked<LinkedHashSet<String>> nestedInDefuns;
+
+		/** {@link GlobalVarCollector#collectAllNestedDefunNames}. */
+		final Asked<LinkedHashSet<String>> nestedDefuns;
+
+		/** {@link ReadBeforeStore#collect}. */
+		final Asked<LinkedHashSet<String>> readBeforeStore;
+
+		/** {@link RuntimeNameProducers#anySymbolBuilder}. */
+		final Asked<Boolean> symbolBuilder;
+
+		/** {@link LispMacroExpander#signalCanSignalTypeError}. */
+		final Asked<Boolean> typeErrorSignalled;
+
+		/** {@link LispMacroExpander#usesRuntimeFunctionBox}. */
+		final Asked<Boolean> runtimeFunctionBox;
+
+		/** {@link LispMacroExpander#appliesArrayAccessor}. */
+		final Asked<Boolean> arrayAccessorApplied;
+
+		/** {@link LispMacroExpander#makeArrayElementTypeCodes}. */
+		final Asked<Integer> arrayElementTypes;
+
+		/** {@link SpecialVarCollector#valuedNames}. */
+		final Asked<Set<String>> valued;
+
+		/** {@link BuiltinFunctionWrappers#takesStringFunction}. */
+		final Asked<Boolean> stringFunctionTaken;
+
+		/** {@link BuiltinFunctionWrappers#functionValueNames}. */
+		final Asked<Set<String>> functionValues;
+
+		/** {@link BuiltinFunctionWrappers#functionDesignatorNames}. */
+		final Asked<Set<String>> designatedFunctions;
+
+		/** {@link LispMacroExpander#runsFormsAtRunTime}. */
+		final Asked<Boolean> formsRun;
+
+		/** {@link BuiltinFunctionWrappers#namesFreshLine}, the reports read too. */
+		final Asked<Boolean> freshLineNamed;
+
+		/** {@link #namedAsValue} of {@code symbol-name}. */
+		final Asked<Boolean> symbolNameNamed;
+
+		/** {@link LispMacroExpander#needsApplyRuntime}. */
+		final Asked<Boolean> applyRuntimeNeeded;
+
+		/** {@link LispMacroExpander#usesRuntimeFunctionDesignator}. */
+		final Asked<Boolean> runtimeDesignator;
+
+		/** {@link LispMacroExpander#establishesLandingPad}. */
+		final Asked<Boolean> landingPad;
+
+		/** {@link SpecialVarCollector#collectConstants}. */
+		final Asked<LinkedHashSet<String>> constants;
+
+		/** {@link LispMacroExpander#programUnbindsSpecials}. */
+		final Asked<Boolean> unbindsSpecials;
+
+		/** {@link SpecialVarCollector#collectUnbindable}. */
+		final Asked<LinkedHashSet<String>> unbindable;
+
+		/** {@link LispMacroExpander#usesSymbolFunctionWrite}. */
+		final Asked<Boolean> symbolFunctionWritten;
+
+		/** {@link LispMacroExpander#writesComputedFunctionName}. */
+		final Asked<Boolean> computedFunctionNameWritten;
+
+		/** {@link LispMacroExpander#makesComputedSynonymStream}. */
+		final Asked<Boolean> computedSynonymStream;
+
+		/** {@link LispMacroExpander#computesMakeSequenceType}. */
+		final Asked<Boolean> sequenceTypeComputed;
+
+		/** {@link GlobalVarCollector#collectProbedUnboundBeforeInjection}. */
+		final Asked<LinkedHashSet<String>> probedBeforeInjection;
+
+		SettledProgram(List<LispVal> program, ClosRegistry closRegistry) {
+			java.util.Collection<LispVal> reports = closRegistry.conditionReports().values();
+			this.size = program.size();
+			// the longest first, one that reads another's answer behind it
+			this.census = asked(() -> SymbolCensus.of(program));
+			this.specials = asked(() -> SpecialVarCollector.collect(program));
+			this.guardedDefvars = asked(() -> DefvarGuards.collect(program));
+			this.quotedSharing = asked(
+					() -> java.util.Optional.ofNullable(am.ik.rontolisp.compiler.QuotedSharing.of(program)));
+			this.symbolReaderTaken = asked(() -> takesSymbolReaderAsFunction(program, this.census.get()));
+			this.freeAssigned = asked(() -> GlobalVarCollector.collectFreeAssigned(program));
+			this.nestedInDefuns = asked(() -> GlobalVarCollector.collectNestedInDefunBodies(program));
+			this.nestedDefuns = asked(() -> GlobalVarCollector.collectAllNestedDefunNames(program));
+			this.symbolBuilder = asked(() -> RuntimeNameProducers.anySymbolBuilder(program));
+			this.typeErrorSignalled = asked(() -> LispMacroExpander.signalCanSignalTypeError(program, closRegistry));
+			this.runtimeFunctionBox = asked(() -> LispMacroExpander.usesRuntimeFunctionBox(program));
+			this.arrayAccessorApplied = asked(() -> (uses(LispNames.AREF) || uses(LispNames.SVREF))
+					&& LispMacroExpander.appliesArrayAccessor(program));
+			this.arrayElementTypes = asked(() -> LispMacroExpander.makeArrayElementTypeCodes(program, closRegistry));
+			this.valued = asked(() -> SpecialVarCollector.valuedNames(program));
+			this.stringFunctionTaken = asked(() -> BuiltinFunctionWrappers.takesStringFunction(program));
+			this.functionValues = asked(() -> BuiltinFunctionWrappers.functionValueNames(program));
+			this.designatedFunctions = asked(() -> BuiltinFunctionWrappers.functionDesignatorNames(program));
+			this.formsRun = asked(() -> LispMacroExpander.runsFormsAtRunTime(program));
+			this.freshLineNamed = asked(() -> BuiltinFunctionWrappers.namesFreshLine(program)
+					|| BuiltinFunctionWrappers.namesFreshLine(reports));
+			this.symbolNameNamed = asked(() -> this.census.get().holds(LispNames.SYMBOL_NAME)
+					&& namedAsValue(program, LispNames.SYMBOL_NAME));
+			this.applyRuntimeNeeded = asked(() -> LispMacroExpander.needsApplyRuntime(program, applyGateWrappers()));
+			this.runtimeDesignator = asked(() -> LispMacroExpander.usesRuntimeFunctionDesignator(program));
+			this.landingPad = asked(() -> LispMacroExpander.establishesLandingPad(program));
+			this.constants = asked(() -> SpecialVarCollector.collectConstants(program));
+			this.readBeforeStore = asked(
+					() -> ReadBeforeStore.collect(program, reports, this.specials.get(), closRegistry));
+			this.unbindsSpecials = asked(() -> (uses(LispNames.PROGV) || uses(LispNames.MAKUNBOUND))
+					&& LispMacroExpander.programUnbindsSpecials(program));
+			this.unbindable = asked(() -> this.unbindsSpecials.get()
+					? SpecialVarCollector.collectUnbindable(program, this.specials.get()) : new LinkedHashSet<>());
+			this.symbolFunctionWritten = asked(
+					() -> this.census.get().listsMember(LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION)
+							&& LispMacroExpander.usesSymbolFunctionWrite(program));
+			this.computedFunctionNameWritten = asked(
+					() -> this.symbolFunctionWritten.get() && LispMacroExpander.writesComputedFunctionName(program));
+			this.computedSynonymStream = asked(
+					() -> uses(LispNames.MAKE_SYNONYM_STREAM) && LispMacroExpander.makesComputedSynonymStream(program));
+			this.sequenceTypeComputed = asked(
+					() -> uses(LispNames.MAKE_SEQUENCE) && LispMacroExpander.computesMakeSequenceType(program));
+			this.probedBeforeInjection = asked(
+					() -> uses(LispNames.BOUNDP) ? GlobalVarCollector.collectProbedUnboundBeforeInjection(program,
+							reports, this.specials.get(), false, this.guardedDefvars.get()) : new LinkedHashSet<>());
 		}
 
-		private boolean describes(List<LispVal> list) {
-			if (list != this.program || list.size() != this.forms.length) {
-				return false;
-			}
-			for (int i = 0; i < this.forms.length; i++) {
-				if (list.get(i) != this.forms[i]) {
-					return false;
-				}
-			}
-			return true;
+		private <T> Asked<T> asked(java.util.concurrent.Callable<T> question) {
+			Asked<T> asked = new Asked<>(question);
+			this.questions.add(asked);
+			return asked;
 		}
 
-		// Every cons reachable through car and cdr.
-		private static void collect(LispVal val, Set<String> names) {
-			LispVal cur = val;
-			while (cur instanceof LispCons cons) {
-				if (cons.car() instanceof LispSymbol sym) {
-					names.add(sym.name());
-				}
-				else {
-					collect(cons.car(), names);
-				}
-				cur = cons.cdr();
-			}
+		private boolean uses(String name) {
+			return this.census.get().lists(name);
+		}
+
+		/** Asks what a gate may read, where the threads pay. */
+		void askAhead() {
+			// on this thread, whose last census it starts from
+			this.census.get();
+			ParallelScans.ahead(this.size, this.questions);
+		}
+
+		/**
+		 * The wrappers whose injection an {@code (apply #'name ...)} site itself
+		 * guarantees: unconditional catalog entries plus the reference-gated group (the
+		 * {@code #'name} spelling is the reference), minus every group behind a
+		 * program-scan gate the {@code #'name} spelling does not fire.
+		 */
+		private static Set<String> applyGateWrappers() {
+			Set<String> wrappers = BuiltinFunctionWrappers.wrapperNames();
+			wrappers.removeAll(BuiltinFunctionWrappers.WASM_UNSUPPORTED);
+			wrappers.removeAll(BuiltinFunctionWrappers.HASH_FUNCTIONS);
+			wrappers.removeAll(BuiltinFunctionWrappers.ARRAY_FILL_POINTER_FUNCTIONS);
+			wrappers.removeAll(Set.of(LispNames.PARSE_INTEGER, LispNames.READ_FROM_STRING, LispNames.INTERN,
+					LispNames.SEQ_STRING, LispNames.SEQ_INT_VECTOR, LispNames.SEQ_FLOAT_VECTOR));
+			return wrappers;
 		}
 
 	}
@@ -12884,17 +13039,17 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * standard {@code cl} operator, not to the user's body, so trusting the definition
 	 * would read code that never runs. Such a name is left out here and falls back to
 	 * {@link #charvecFreeName}, which reads it as the operator it actually dispatches to.
-	 * @param program the top-level forms
+	 * @param nestedDefuns the names of the program's nested defuns
 	 * @param defuns the declarations collected so far
 	 * @return every name the program defines as a function, minus any the backend
 	 * intercepts as a {@code cl} operator instead of dispatching to
 	 */
-	private static Set<String> defunNames(List<LispVal> program, List<DefunDecl> defuns) {
+	private static Set<String> defunNames(Set<String> nestedDefuns, List<DefunDecl> defuns) {
 		Set<String> names = new HashSet<>();
 		for (DefunDecl defun : defuns) {
 			names.add(defun.name);
 		}
-		names.addAll(GlobalVarCollector.collectAllNestedDefunNames(program));
+		names.addAll(nestedDefuns);
 		Set<String> allDefined = Set.copyOf(names);
 		names.removeIf(name -> ClRedefinitionWarnings.redefinesClFunction(name, allDefined));
 		return names;
@@ -16669,14 +16824,19 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * it enumerates subclasses / resolves classes by computed name -- the same openings
 	 * the pruner's class gates bail on.
 	 */
-	private java.util.@Nullable Set<String> usedLayoutTags(List<LispVal> program, ClosRegistry closRegistry,
+	private java.util.@Nullable Set<String> usedLayoutTags(SettledProgram program, ClosRegistry closRegistry,
 			boolean open, boolean readsUnboundGlobal, boolean restartMode) {
 		if (open || this.dynamic) {
 			return null;
 		}
 		java.util.Set<String> symbols = new java.util.HashSet<>();
-		for (LispVal form : program) {
-			collectSymbolNames(form, symbols);
+		SymbolCensus census = program.census.get();
+		for (String name : census.names()) {
+			symbols.add(name);
+			symbols.add(LispSymbol.memberName(name));
+		}
+		for (LispVal literal : census.literals()) {
+			collectSymbolNames(literal, symbols);
 		}
 		for (String bail : LAYOUT_TAG_BAILS) {
 			if (symbols.contains(bail)) {
@@ -16718,7 +16878,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			used.add(LispLayout.CLASS_TAG_PREFIX + am.ik.rontolisp.ClosRegistry.TYPE_ERROR_CLASS_NAME);
 		}
 		// So does a literal signal of a name it cannot signal its type-error.
-		if (LispMacroExpander.signalCanSignalTypeError(program, closRegistry)) {
+		if (program.typeErrorSignalled.get()) {
 			used.add(LispLayout.CLASS_TAG_PREFIX + am.ik.rontolisp.ClosRegistry.TYPE_ERROR_CLASS_NAME);
 		}
 		// #'aref / #'array-row-major-index construct a type-error instance in
@@ -16731,15 +16891,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// array-row-major-index) reference injected lazily, after this scan, by the
 		// setf place's own expansion -- invisible to a plain symbol scan, so
 		// it needs its own check.
-		java.util.Set<String> arefFunctionValues = BuiltinFunctionWrappers.functionValueNames(program);
+		java.util.Set<String> arefFunctionValues = program.functionValues.get();
 		if (arefFunctionValues.contains(LispNames.AREF) || arefFunctionValues.contains(LispNames.ARRAY_ROW_MAJOR_INDEX)
-				|| LispMacroExpander.appliesArrayAccessor(program)) {
+				|| program.arrayAccessorApplied.get()) {
 			used.add(LispLayout.CLASS_TAG_PREFIX + am.ik.rontolisp.ClosRegistry.TYPE_ERROR_CLASS_NAME);
 		}
 		// A %program-error signal constructs its program-error instance during BODY
 		// compilation (lowerProgramError) -- after this scan, and only behind a handler
 		// landing pad -- so the pad stands in for the tag.
-		if (LispMacroExpander.establishesLandingPad(program) && !this.handlersReadNoClass) {
+		if (program.landingPad.get() && !this.handlersReadNoClass) {
 			used.add(LispLayout.CLASS_TAG_PREFIX + am.ik.rontolisp.ClosRegistry.PROGRAM_ERROR_CLASS_NAME);
 			// The same for a wrong-type operand's type-error, which the fixed
 			// _type_err_* landings build (WasmOperandTypes.buildLandingBody).

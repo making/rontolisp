@@ -2557,8 +2557,7 @@ public final class StartupImage {
 						if (initializer != null) {
 							this.initializers.put(name, initializer);
 							this.stubs.put(name, new LispFunction(name, args -> {
-								// what a class initialized without a failure is left with
-								if (Run.this.global.lookupOrNull(name + INITIALIZED) instanceof LispTrue) {
+								if (initialized(name)) {
 									return LispNil.INSTANCE;
 								}
 								throw new Barrier("a question of the fold initializes a class: " + name);
@@ -2706,6 +2705,21 @@ public final class StartupImage {
 
 		/** What the variable telling that it ran is named by, after the function's. */
 		private static final String INITIALIZED = "%done";
+
+		/**
+		 * What that variable holds then in a program of threads, where others hold true.
+		 */
+		private static final String ENDED = ":ENDED";
+
+		/**
+		 * Whether a function runs the static initialization of a class the start-up left
+		 * initialized without a failure: called again it answers nil and does nothing.
+		 * @param function the function's name
+		 */
+		private boolean initialized(String function) {
+			LispVal state = function.endsWith(INITIALIZER) ? this.global.lookupOrNull(function + INITIALIZED) : null;
+			return state instanceof LispTrue || state instanceof LispSymbol symbol && symbol.name().equals(ENDED);
+		}
 
 		/** The name a global of the program is bound by, or null where it is not. */
 		private @Nullable String named(LispSymbol symbol) {
@@ -3787,8 +3801,9 @@ public final class StartupImage {
 		/**
 		 * Runs {@link StartupFold} over the program and the heap: the arms it finds no
 		 * run takes become a trap, a function of the Java program it finds no run calls
-		 * is dropped where no kept code names it, and a global no kept code -- or kept
-		 * closure -- reads is left out of the image.
+		 * is dropped where no kept code names it, and so is the initializer of a class
+		 * the start-up initialized, whose calls are none ({@link #initializes}); a global
+		 * no kept code -- or kept closure -- reads is left out of the image.
 		 */
 		private void fold() {
 			long started = System.nanoTime();
@@ -3815,7 +3830,8 @@ public final class StartupImage {
 			for (LispVal form : this.program) {
 				if (LispNames.DEFUN.equals(member(form))) {
 					String resolved = analysis.resolvedName(form);
-					if (resolved != null && !reached.contains(resolved) && StartupFold.isJavaName(resolved)) {
+					if (resolved != null && StartupFold.isJavaName(resolved)
+							&& (!reached.contains(resolved) || this.run.initialized(resolved))) {
 						candidates.computeIfAbsent(memberName(resolved), key -> new ArrayList<>()).add(form);
 					}
 				}
@@ -4579,6 +4595,15 @@ public final class StartupImage {
 			}
 		}
 
+		/**
+		 * Whether a form is the call a use of a class begins with, of a class the
+		 * start-up initialized: nil, whenever a run comes to it.
+		 */
+		private boolean initializes(LispCons form) {
+			return form.cdr() instanceof LispNil && form.car() instanceof LispSymbol initializer
+					&& this.run.initialized(initializer.name());
+		}
+
 		/** The names a form spells, past dead arms, by member; and its strings' texts. */
 		private List<String> names(LispVal form, boolean strings) {
 			List<String> out = new ArrayList<>();
@@ -4593,6 +4618,8 @@ public final class StartupImage {
 							out.add(string.value());
 							out.add(string.value().toUpperCase(java.util.Locale.ROOT));
 						}
+					}
+					case LispCons cons when initializes(cons) -> {
 					}
 					case LispCons cons -> {
 						// a form: its elements, but a decided if's dead arm, and of a
@@ -4631,8 +4658,11 @@ public final class StartupImage {
 		 * that takes one is no run the build saw, and fails by name.
 		 */
 		private LispVal folded(LispVal form) {
-			if (this.deadArms.isEmpty() && this.deadCalls.isEmpty() || !(form instanceof LispCons cons)) {
+			if (!(form instanceof LispCons cons)) {
 				return form;
+			}
+			if (initializes(cons)) {
+				return LispNil.INSTANCE;
 			}
 			Integer dead = this.deadArms.get(cons);
 			if (dead != null) {
@@ -6192,6 +6222,9 @@ public final class StartupImage {
 			LispVal replacement = this.replacements.get(cons);
 			if (replacement != null) {
 				return replacement;
+			}
+			if (initializes(cons)) {
+				return LispNil.INSTANCE;
 			}
 			Integer dead = this.deadArms.get(cons);
 			if (dead != null) {

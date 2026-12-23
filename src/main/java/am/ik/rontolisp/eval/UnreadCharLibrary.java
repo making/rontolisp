@@ -19,6 +19,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.IgnoredArgument;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -176,47 +177,11 @@ public final class UnreadCharLibrary {
 	 * @return whether the pushback must be spliced
 	 */
 	public static boolean usesUnreadChar(List<LispVal> program) {
-		for (LispVal form : program) {
-			if (names(form)) {
-				return true;
-			}
-		}
-		return false;
+		return SymbolCensus.of(program).holdsMember(LispNames.UNREAD_CHAR);
 	}
 
 	private static boolean namesFilePosition(List<LispVal> program) {
-		for (LispVal form : program) {
-			if (namesFilePosition(form)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static boolean namesFilePosition(LispVal form) {
-		while (form instanceof LispCons cons) {
-			if (namesFilePosition(cons.car())) {
-				return true;
-			}
-			form = cons.cdr();
-		}
-		if (form instanceof LispSymbol sym) {
-			return LispNames.FILE_POSITION.equals(sym.unqualifiedName());
-		}
-		return false;
-	}
-
-	private static boolean names(LispVal form) {
-		while (form instanceof LispCons cons) {
-			if (names(cons.car())) {
-				return true;
-			}
-			form = cons.cdr();
-		}
-		if (form instanceof LispSymbol sym) {
-			return LispNames.UNREAD_CHAR.equals(sym.unqualifiedName());
-		}
-		return false;
+		return SymbolCensus.of(program).holdsMember(LispNames.FILE_POSITION);
 	}
 
 	private static LispVal rewrite(LispVal form) {

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -94,6 +95,18 @@ class UserMacroExpanderTest {
 				(defmacro my-when2 (test &body body) `(if ,test (progn ,@body) nil))
 				(print (my-when2 (> 3 1) 10 20))
 				""")).isEqualTo("(PRINT (IF (> 3 1) (PROGN 10 20) NIL))");
+		// One that makes its call the expansion in place leaves the form the call stood
+		// in: what a pass read of that before is not what it spells now.
+		List<LispVal> program = LispReader.readAllFromString("""
+				(defmacro become (&whole call) (setf (car call) 'became) call)
+				(print (become))
+				""");
+		assertThat(SymbolCensus.of(program).holds("BECAME")).isTrue();
+		assertThat(SymbolCensus.of(program.subList(1, 2)).holds("BECAME")).isFalse();
+		List<LispVal> expanded = UserMacroExpander.expand(program);
+		assertThat(expanded).singleElement().isSameAs(program.getLast());
+		assertThat(SymbolCensus.of(expanded).holds("BECAME")).isTrue();
+		SymbolCensus.forget();
 	}
 
 	@ParameterizedTest

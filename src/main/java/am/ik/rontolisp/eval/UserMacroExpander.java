@@ -13,6 +13,7 @@ import am.ik.rontolisp.macro.CompiledTemplates;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.MethodCombinations;
 import am.ik.rontolisp.macro.MopEvalCapture;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
@@ -200,6 +201,9 @@ public final class UserMacroExpander {
 		if (readSymbols != null) {
 			expanded.add(readSymbols);
 		}
+		// The code that ran here may have changed a form in place, which what was read of
+		// it before does not show.
+		SymbolCensus.forget();
 		return expanded;
 	}
 

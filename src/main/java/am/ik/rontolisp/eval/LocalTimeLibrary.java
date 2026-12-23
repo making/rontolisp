@@ -17,6 +17,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.compiler.WitExportDirective;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -91,12 +92,15 @@ public final class LocalTimeLibrary {
 	 */
 	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend, boolean noWasi,
 			boolean runnerHosted) {
-		if ((backend != WitExportDirective.Backend.WASM_GC && backend != WitExportDirective.Backend.WASM_COMPONENT)
-				|| defines(program)) {
+		if (backend != WitExportDirective.Backend.WASM_GC && backend != WitExportDirective.Backend.WASM_COMPONENT) {
+			return program;
+		}
+		List<LispVal> naming = SymbolCensus.of(program).formsHolding(0, TRIGGERS.toArray(String[]::new));
+		if (naming.isEmpty() || defines(program)) {
 			return program;
 		}
 		Use use = new Use();
-		for (LispVal form : program) {
+		for (LispVal form : naming) {
 			scan(form, use);
 		}
 		if (!use.named) {

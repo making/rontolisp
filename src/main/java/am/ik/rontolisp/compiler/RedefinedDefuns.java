@@ -20,6 +20,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.WrittenPlaces;
 
 /**
@@ -89,6 +90,10 @@ public final class RedefinedDefuns {
 	 * @return true when such a write is in the program
 	 */
 	public static boolean writesComputedNames(List<LispVal> program) {
+		if (!SymbolCensus.of(program)
+			.holdsMember(LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION, LispNames.FMAKUNBOUND)) {
+			return false;
+		}
 		for (LispVal form : program) {
 			if (writesComputedName(form)) {
 				return true;

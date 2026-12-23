@@ -10,6 +10,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.SymbolCensus;
 
 /**
  * Lowers the file-opening forms to call-time error stubs on a {@code --no-wasi} module,
@@ -63,14 +64,8 @@ public final class NoWasiFilesystemStubs {
 	 */
 	public static List<LispVal> rewrite(List<LispVal> program) {
 		boolean userOpen = definesOpen(program);
-		List<LispVal> out = new ArrayList<>(program.size());
-		boolean changed = false;
-		for (LispVal form : program) {
-			LispVal rewritten = rewriteForm(form, userOpen);
-			changed |= rewritten != form;
-			out.add(rewritten);
-		}
-		return changed ? out : program;
+		return SymbolCensus.of(program)
+			.rewrite(program, form -> rewriteForm(form, userOpen), LispNames.WITH_OPEN_FILE, LispNames.OPEN);
 	}
 
 	/** Whether the program defines its own {@code (defun open ...)}. */

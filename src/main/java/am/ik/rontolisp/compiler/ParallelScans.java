@@ -1,8 +1,11 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * Runs a group of independent read-only scans on several threads.
@@ -222,6 +225,69 @@ public final class ParallelScans {
 			questions[k - 1] = () -> fact.test(run);
 		}
 		return anyYes(size, questions);
+	}
+
+	/**
+	 * A question asked once: by the first that reads its answer, or ahead of that beside
+	 * others ({@link #ahead}). It reads what nothing writes any more, and may read
+	 * another question's answer, which it waits for. One that fails is asked again by
+	 * whoever reads it next, so asked ahead it fails where it would have been asked, or
+	 * nowhere.
+	 *
+	 * @param <T> what it answers
+	 */
+	public static final class Asked<T> {
+
+		private final Callable<T> question;
+
+		private @Nullable T answer;
+
+		/**
+		 * @param question the question
+		 */
+		public Asked(Callable<T> question) {
+			this.question = question;
+		}
+
+		/**
+		 * @return the answer, asked for where it is not there yet
+		 */
+		public synchronized T get() {
+			T made = this.answer;
+			if (made == null) {
+				try {
+					made = this.question.call();
+				}
+				catch (Throwable ex) {
+					throw rethrow(ex);
+				}
+				this.answer = made;
+			}
+			return made;
+		}
+
+	}
+
+	/**
+	 * Asks questions ahead of where their answers are read, each on whatever thread takes
+	 * it. Where the threads do not pay it asks none: each is asked where it is read, or
+	 * not at all.
+	 * @param size the program's size in top-level forms: below {@link #PARALLEL_FORMS}
+	 * none is asked
+	 * @param questions the questions, one that reads another's answer behind it
+	 */
+	public static void ahead(int size, List<Asked<?>> questions) {
+		if (size < PARALLEL_FORMS || Runtime.getRuntime().availableProcessors() <= 1) {
+			return;
+		}
+		run(size, questions.stream().<Task>map(question -> () -> {
+			try {
+				return question.get();
+			}
+			catch (Throwable ex) {
+				return NOT_ASKED;
+			}
+		}).toArray(Task[]::new));
 	}
 
 	private static void drain(Task[] tasks, Object[] results, Throwable[] thrown, AtomicInteger next) {

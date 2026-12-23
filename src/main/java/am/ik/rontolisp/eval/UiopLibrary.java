@@ -26,6 +26,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -334,10 +335,9 @@ public final class UiopLibrary {
 			// cannot be recognised at all, so select nothing.
 			return program;
 		}
-		Set<String> occurring = new LinkedHashSet<>();
+		Set<String> occurring = SymbolCensus.of(resolved).names();
 		Set<String> alreadyDefined = new LinkedHashSet<>();
 		for (LispVal form : resolved) {
-			collectSymbols(form, occurring);
 			String defined = definedName(form);
 			if (defined != null) {
 				alreadyDefined.add(defined);

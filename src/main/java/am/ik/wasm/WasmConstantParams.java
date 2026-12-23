@@ -3,6 +3,7 @@ package am.ik.wasm;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -106,7 +107,21 @@ public final class WasmConstantParams {
 	 * @return the merged module, the input itself when no group pays
 	 */
 	public static Merged merge(byte[] module, IntPredicate kept) {
-		return merge(module, kept, WasmParallel.threads());
+		return merge(module, kept, new int[0]);
+	}
+
+	/**
+	 * Merges as {@link #merge(byte[], IntPredicate)} does, a function one of the
+	 * dispatchers calls being a stub or as it was: its call there is a slot of a table
+	 * holding it ({@link WasmKeyedCallees}), and one pushing constants would be a
+	 * function appended to push them, a stub again.
+	 * @param module a core WASM module
+	 * @param kept the functions that stay as they are, by index
+	 * @param dispatchers the functions whose callees a table holds in the finished module
+	 * @return the merged module
+	 */
+	public static Merged merge(byte[] module, IntPredicate kept, int[] dispatchers) {
+		return merge(module, kept, dispatchers, WasmParallel.threads());
 	}
 
 	/**
@@ -114,20 +129,59 @@ public final class WasmConstantParams {
 	 * scans over {@code threads} threads: the answer is the same whatever the count.
 	 * @param module the module
 	 * @param kept the functions that stay as they are
+	 * @param dispatchers the functions whose callees a table holds
 	 * @param threads the threads the per-function work may use
 	 * @return the merged module
 	 */
-	static Merged merge(byte[] module, IntPredicate kept, int threads) {
+	static Merged merge(byte[] module, IntPredicate kept, int[] dispatchers, int threads) {
 		List<int[]> members = new ArrayList<>();
 		byte[] merged = module;
 		for (int r = 0; r < ROUNDS; r++) {
-			byte @Nullable [] next = round(merged, kept, members, threads);
-			if (next == null) {
+			@Nullable Round round = planned(merged, kept, dispatchers, f -> false, Integer.MAX_VALUE, threads);
+			if (round == null) {
 				break;
 			}
-			merged = next;
+			merged = merged(merged, round, members);
 		}
 		return new Merged(merged, members.toArray(new int[0][]));
+	}
+
+	/**
+	 * The functions {@link #merge} would make one body of, round by round, asked in front
+	 * of a pass that moves a function called once into its caller ({@link WasmInliner}):
+	 * such a function counts what its moved body does, so that a group holding it is one
+	 * that is fewer bytes merged than moved.
+	 * @param module a core WASM module
+	 * @param kept the functions that stay as they are, by index
+	 * @param dispatchers the functions whose callees a table holds in the finished module
+	 * @param moved the functions that pass would move
+	 * @param longest the longest code entry to look at
+	 * @return the members of the groups that pay, by function index
+	 */
+	static BitSet members(byte[] module, IntPredicate kept, int[] dispatchers, IntPredicate moved, int longest) {
+		int own = -1;
+		BitSet members = new BitSet();
+		byte[] merged = module;
+		for (int r = 0; r < ROUNDS; r++) {
+			int before = own;
+			@Nullable Round round = planned(merged, f -> (before < 0 || f < before) && kept.test(f), dispatchers,
+					f -> (before < 0 || f < before) && moved.test(f), longest, WasmParallel.threads());
+			if (round == null) {
+				break;
+			}
+			if (own < 0) {
+				own = WasmSections.importedFunctionCount(module) + round.entries().size();
+			}
+			for (Plan plan : round.plans()) {
+				for (Candidate c : plan.members()) {
+					if (c.function() < own) {
+						members.set(c.function());
+					}
+				}
+			}
+			merged = merged(merged, round, new ArrayList<>());
+		}
+		return members;
 	}
 
 	/**
@@ -203,13 +257,19 @@ public final class WasmConstantParams {
 	private record Keyed(Shape shape, Candidate candidate) {
 	}
 
+	/** A round's groups, with what was read off the module to find them. */
+	private record Round(List<Section> sections, TypeSection types, int[] defTypes, List<byte[]> entries,
+			List<List<Ref>> refs, List<byte[]> appendedTypes, List<Plan> plans) {
+	}
+
 	@SuppressWarnings("unchecked")
 	private static List<Ref> refsOf(Object scanned) {
 		return (List<Ref>) scanned;
 	}
 
-	// One round: the module with this round's groups merged, or null when none pays.
-	private static byte @Nullable [] round(byte[] module, IntPredicate kept, List<int[]> made, int threads) {
+	// The groups that pay, or null when there is none.
+	private static @Nullable Round planned(byte[] module, IntPredicate kept, int[] dispatchers, IntPredicate moved,
+			int longest, int threads) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = null;
 		@Nullable Section functionSec = null;
@@ -246,8 +306,8 @@ public final class WasmConstantParams {
 		int total = imported + entries.size();
 		boolean[] reachable = WasmTreeShaker.reachableBodies(sections, entries);
 
-		// named[f]: something other than a call names f, so it keeps its index. calls[f]:
-		// the calls of f the bodies the shake may keep make.
+		// named[f]: something other than a call names f, or a dispatcher calls it, so it
+		// keeps its index. calls[f]: the calls of f the bodies the shake may keep make.
 		boolean[] named = new boolean[total];
 		int start = startSec == null ? -1 : WasmSections.readU(startSec.payload(), new int[] { 0 });
 		mark(named, start);
@@ -268,6 +328,10 @@ public final class WasmConstantParams {
 		for (int d = 0; d < bodies; d++) {
 			reach[d] = reachable[d];
 		}
+		boolean[] dispatches = new boolean[bodies];
+		for (int f : dispatchers) {
+			dispatches[f - imported] = true;
+		}
 		WasmParallel.forEach(bodies, threads, d -> scanned[d] = WasmSections.scanBody(entries.get(d)));
 		List<List<Ref>> refs = new ArrayList<>(bodies);
 		for (int d = 0; d < bodies; d++) {
@@ -279,7 +343,7 @@ public final class WasmConstantParams {
 				if (r.kind() != RefKind.FUNC || r.index() < 0 || r.index() >= total) {
 					continue;
 				}
-				if (!isCall(entry, r)) {
+				if (!isCall(entry, r) || dispatches[d] && reach[d]) {
 					named[r.index()] = true;
 				}
 				else if (reach[d]) {
@@ -299,10 +363,10 @@ public final class WasmConstantParams {
 			int f = imported + d;
 			// The start function keeps its body: a pass behind this one reads it
 			// (WasmLiteralTable).
-			if (!reach[d] || f == start || keptFlag[d]) {
+			byte[] entry = entries.get(d);
+			if (!reach[d] || f == start || keptFlag[d] || entry.length > longest) {
 				return;
 			}
-			byte[] entry = entries.get(d);
 			List<Instr> code;
 			try {
 				code = WasmCodeModel.decode(entry, types).code();
@@ -361,14 +425,23 @@ public final class WasmConstantParams {
 				continue;
 			}
 			@Nullable Plan plan = plan(group.getKey().type, group.getValue(), types, typeIndex, appendedTypes, defTypes, imported,
-					named, calls, total + plans.size());
+					named, calls, moved, total + plans.size());
 			if (plan != null) {
 				plans.add(plan);
 			}
 		}
-		if (plans.isEmpty()) {
-			return null;
-		}
+		return plans.isEmpty() ? null : new Round(sections, types, defTypes, entries, refs, appendedTypes, plans);
+	}
+
+	// The module with a round's groups merged, what each function made holds the body of
+	// added to those made before.
+	private static byte[] merged(byte[] module, Round round, List<int[]> made) {
+		TypeSection types = round.types();
+		int[] defTypes = round.defTypes();
+		List<byte[]> entries = round.entries();
+		List<Plan> plans = round.plans();
+		int imported = WasmSections.importedFunctionCount(module);
+		int total = imported + entries.size();
 
 		// The stubs, and the constants each call of a function that is gone pushes.
 		List<byte[]> rewritten = new ArrayList<>(entries);
@@ -408,17 +481,17 @@ public final class WasmConstantParams {
 		WasmSections.writeU(codes, rewritten.size() + plans.size());
 		for (int d = 0; d < rewritten.size(); d++) {
 			byte[] entry = rewritten.get(d);
-			List<Ref> found = changed[d] ? WasmSections.scanBody(entry) : refs.get(d);
+			List<Ref> found = changed[d] ? WasmSections.scanBody(entry) : round.refs().get(d);
 			writeEntry(codes, redirect(entry, found, pushed, target));
 		}
 		for (Plan plan : plans) {
 			writeEntry(codes, redirect(plan.entry(), WasmSections.scanBody(plan.entry()), pushed, target));
 		}
-		List<Section> rebuilt = new ArrayList<>(sections.size());
-		for (Section s : sections) {
+		List<Section> rebuilt = new ArrayList<>(round.sections().size());
+		for (Section s : round.sections()) {
 			switch (s.id()) {
 				case SEC_TYPE ->
-					rebuilt.add(new Section(SEC_TYPE, WasmSections.appendTypes(s.payload(), appendedTypes)));
+					rebuilt.add(new Section(SEC_TYPE, WasmSections.appendTypes(s.payload(), round.appendedTypes())));
 				case SEC_FUNCTION -> rebuilt.add(new Section(SEC_FUNCTION, functions.toByteArray()));
 				case SEC_CODE -> rebuilt.add(new Section(SEC_CODE, codes.toByteArray()));
 				default -> rebuilt.add(s);
@@ -433,12 +506,14 @@ public final class WasmConstantParams {
 	 * ({@link WasmBodyFolder}): each such set is counted once, and is a stub or gone as
 	 * one -- a stub where one of them is named, or where that is fewer bytes than the
 	 * calls of all of them pushing their constants. The sets whose stub or calls are
-	 * fewer bytes than their body join, while two or more of them remain.
+	 * fewer bytes than their body join, while two or more of them remain. The body of a
+	 * function to be moved into its caller is without its locals' count, its end and its
+	 * call there.
 	 * @param shared the index the shared body takes
 	 */
 	private static @Nullable Plan plan(FuncType type, List<Candidate> group, TypeSection types,
 			Map<FuncType, Integer> typeIndex, List<byte[]> appendedTypes, int[] defTypes, int imported, boolean[] named,
-			int[] calls, int shared) {
+			int[] calls, IntPredicate moved, int shared) {
 		Map<java.nio.ByteBuffer, List<Candidate>> sets = new LinkedHashMap<>();
 		for (Candidate c : group) {
 			sets.computeIfAbsent(java.nio.ByteBuffer.wrap(c.entry()), e -> new ArrayList<>()).add(c);
@@ -472,7 +547,8 @@ public final class WasmConstantParams {
 			for (List<Candidate> set : chosen) {
 				Candidate c = set.get(0);
 				int typeBytes = sizeU(defTypes[c.function() - imported]);
-				int whole = c.entry().length + sizeU(c.entry().length) + typeBytes;
+				int whole = moved.test(c.function()) && !named[c.function()] ? c.entry().length - 2 - 1 - CALLEE_BYTES
+						: c.entry().length + sizeU(c.entry().length) + typeBytes;
 				int push = c.pushBytes(varies);
 				int stubLength = 1 + localGetsBytes(params) + push + 1 + CALLEE_BYTES + 1;
 				int stub = stubLength + sizeU(stubLength) + typeBytes;

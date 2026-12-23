@@ -52,6 +52,13 @@ final class JavaClasses {
 			"java.nio.file", "java.nio.file.attribute", "javax.net", "javax.crypto", "javax.crypto.interfaces",
 			"javax.crypto.spec", "javax.security.auth");
 
+	/**
+	 * What the qualified name of a class with a file of the library starts with
+	 * ({@link #libraryFile}).
+	 */
+	private static final List<String> LIBRARY_ROOTS = List.of("java.", "javax.", "rontolisp.", "ch.randelshofer.",
+			"com.sun.net.httpserver.", "org.assertj.", "org.opentest4j.", "org.w3c.dom.", "org.xml.sax.");
+
 	/** The one package of the module {@code java.net.http}. */
 	private static final String HTTP_MODULE = "java.net.http";
 
@@ -2945,12 +2952,32 @@ final class JavaClasses {
 				|| this.files.library(path) != null || declaring(name) != null) {
 			return true;
 		}
-		try (InputStream in = JavaClasses.class.getResourceAsStream(JavaParser.LIBRARY + path)) {
+		try (InputStream in = libraryFile(name)) {
 			return in != null;
 		}
 		catch (IOException ex) {
 			throw new UncheckedIOException(ex);
 		}
+	}
+
+	/**
+	 * The library's file of a class of a qualified name, or {@code null}. The jar -- the
+	 * table of a native binary's resources -- is asked only for a name under one of the
+	 * library's roots: nearly every name a framework's source reaches is of its own.
+	 */
+	private static @Nullable InputStream libraryFile(String name) {
+		return underLibraryRoot(name)
+				? JavaClasses.class.getResourceAsStream(JavaParser.LIBRARY + name.replace('.', '/') + ".java") : null;
+	}
+
+	/** Whether the library may have a file of a class of a qualified name. */
+	static boolean underLibraryRoot(String name) {
+		for (String root : LIBRARY_ROOTS) {
+			if (name.startsWith(root)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** The classes {@link #unfound} answered, by name. */
@@ -3153,8 +3180,7 @@ final class JavaClasses {
 		}
 		String path = JavaParser.LIBRARY + name.replace('.', '/') + ".java";
 		String text;
-		try (InputStream in = testLibrary(name) && this.files.ownAssertj() ? null
-				: JavaClasses.class.getResourceAsStream(path)) {
+		try (InputStream in = testLibrary(name) && this.files.ownAssertj() ? null : libraryFile(name)) {
 			if (in == null) {
 				JavaClass found = programClass(name);
 				if (found == null) {

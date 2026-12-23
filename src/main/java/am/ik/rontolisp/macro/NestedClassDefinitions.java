@@ -1,6 +1,7 @@
 package am.ik.rontolisp.macro;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -100,6 +101,8 @@ final class NestedClassDefinitions {
 	 */
 	static Split split(List<LispVal> program) {
 		NestedClassDefinitions state = new NestedClassDefinitions();
+		BitSet definers = SymbolCensus.of(program)
+			.placesHolding(LispNames.DEFCLASS, LispNames.DEFINE_CONDITION, LispNames.DEFSTRUCT, LispNames.DEFTYPE);
 		List<LispVal> out = null;
 		Set<LispVal> marked = Collections.newSetFromMap(new IdentityHashMap<>());
 		Map<LispVal, LispVal> containers = new IdentityHashMap<>();
@@ -109,7 +112,8 @@ final class NestedClassDefinitions {
 			int before = state.hoisted.size();
 			LispVal rewritten;
 			try {
-				rewritten = walksBelow(form) && holdsClassDefinition(form) ? state.walk(form, Set.of(), false) : form;
+				rewritten = definers.get(i) && walksBelow(form) && holdsClassDefinition(form)
+						? state.walk(form, Set.of(), false) : form;
 			}
 			catch (RuntimeException ex) {
 				// A definition a form handed to eval holds is left to the compiled eval

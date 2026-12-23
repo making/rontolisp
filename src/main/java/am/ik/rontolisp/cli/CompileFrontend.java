@@ -74,6 +74,7 @@ import am.ik.rontolisp.eval.WitExportInliner;
 import am.ik.rontolisp.eval.WitImportInliner;
 import am.ik.rontolisp.eval.WitLibrary;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.UserMacroRows;
 import am.ik.rontolisp.reader.Features;
 import org.jspecify.annotations.Nullable;
@@ -1298,6 +1299,8 @@ final class CompileFrontend {
 				startupLeft = HostTimerLibrary.process(startupLeft);
 			}
 		}
+		// the backend's lists hold other forms
+		SymbolCensus.forget();
 		// A program holding a lowered Java program's run time is one, whatever its entry
 		// language; the scalar backend alone asks.
 		return new Result(program, serve, witWorld, reactor, features, noGc && JavaLibrary.runs(program), startupLeft);

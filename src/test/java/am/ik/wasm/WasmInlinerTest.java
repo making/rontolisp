@@ -363,6 +363,96 @@ class WasmInlinerTest {
 	}
 
 	@Test
+	void aBodyTheMergeOfConstantsSharesInFewerBytesIsNotWorthMoving() {
+		// ((n * n + K) * n) xor 13, one function a K, each called once: merged, a call
+		// is its constant and the shared body's index. Two of them are fewer bytes
+		// moved.
+		byte[] two = sumOfCalls(2, 0);
+		assertThat(WasmInliner.inlineForSize(two, new int[0], new int[0])).isEqualTo(inlineAndValidate(two));
+		byte[] six = sumOfCalls(6, 0);
+		assertLeftForTheMerge(six, 2);
+		// One pinned keeps its body, and the others are a group without it.
+		assertThat(WasmInliner.inlineForSize(six, new int[] { 0 }, new int[0])).isSameAs(six);
+		// Each called by a function of its own, which is one body with the others' once
+		// its callee is, a round later.
+		assertLeftForTheMerge(sumOfCalls(6, 1), 3);
+		// Each calling a function of its own, the same body six times: one callee.
+		byte[] callingTwins = sumOfCalls(6, 2);
+		byte[] left = assertLeftForTheMerge(callingTwins, 3);
+		boolean[] reachable = new boolean[definedFunctions(callingTwins)];
+		java.util.Arrays.fill(reachable, true);
+		assertThat(left).isEqualTo(WasmBodyFolder.redirectCalls(callingTwins, reachable, f -> false))
+			.isNotEqualTo(callingTwins);
+	}
+
+	// What the size levels' inliner leaves of a module every function of which the merge
+	// of constants shares, `functions` bodies in the end and fewer bytes than moved.
+	private byte[] assertLeftForTheMerge(byte[] module, int functions) {
+		byte[] left = WasmInliner.inlineForSize(module, new int[0], new int[0]);
+		validate(left);
+		assertThat(definedFunctions(left)).isEqualTo(definedFunctions(module));
+		byte[] merged = WasmTreeShaker.shake(WasmConstantParams.merge(left, f -> false).module());
+		validate(merged);
+		assertThat(definedFunctions(merged)).isEqualTo(functions);
+		assertThat(merged.length).isLessThan(
+				WasmTreeShaker.shake(WasmConstantParams.merge(inlineAndValidate(module), f -> false).module()).length);
+		return left;
+	}
+
+	// An export adding up what `count` functions the same but for a constant answer, each
+	// called once: by the export; by a function of its own the export calls (between 1);
+	// or by the export, calling a function of its own itself, those one body (between 2).
+	private static byte[] sumOfCalls(int count, int between) {
+		List<byte[]> bodies = new ArrayList<>();
+		int layers = between == 0 ? 1 : 2;
+		int[] types = new int[count * layers + 1];
+		java.util.Arrays.fill(types, 1);
+		for (int f = 0; f < count; f++) {
+			int k = f + 1;
+			int callee = count + f;
+			bodies.add(body(0, w -> {
+				op(w, Instruction.GET_LOCAL, 0);
+				if (between == 2) {
+					op(w, Instruction.CALL, callee);
+				}
+				op(w, Instruction.GET_LOCAL, 0);
+				w.write(Instruction.I32_MUL);
+				constant(w, k);
+				w.write(Instruction.I32_ADD);
+				op(w, Instruction.GET_LOCAL, 0);
+				w.write(Instruction.I32_MUL);
+				constant(w, 13);
+				w.write(Instruction.I32_XOR);
+			}));
+		}
+		for (int f = 0; f < count * (layers - 1); f++) {
+			int callee = f;
+			bodies.add(body(0, w -> {
+				op(w, Instruction.GET_LOCAL, 0);
+				if (between == 1) {
+					op(w, Instruction.CALL, callee);
+				}
+				op(w, Instruction.GET_LOCAL, 0);
+				w.write(Instruction.I32_ADD);
+				constant(w, 77);
+				w.write(Instruction.I32_XOR);
+				op(w, Instruction.GET_LOCAL, 0);
+				w.write(Instruction.I32_MUL);
+			}));
+		}
+		types[count * layers] = 2;
+		bodies.add(body(0, w -> {
+			constant(w, 0);
+			for (int f = 0; f < count; f++) {
+				constant(w, 100 + f);
+				op(w, Instruction.CALL, between == 1 ? count + f : f);
+				w.write(Instruction.I32_ADD);
+			}
+		}));
+		return module(types, bodies, Map.of("g", count * layers));
+	}
+
+	@Test
 	void aBodyBiggerThanTheBudgetStaysWhereItIs() {
 		// 64 bytes is the measured budget: what the move reclaims is the per-function
 		// overhead, never a function of the body's size, and relocating more than that

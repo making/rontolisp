@@ -21,6 +21,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.scheme.Scheme;
@@ -272,44 +273,41 @@ public final class SchemeLibrary {
 	 * @return the program with the library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program, Features features, SourceStandards standards) {
-		for (LispVal form : program) {
-			if (references(form)) {
-				Set<String> symbols = new HashSet<>();
-				List<String> strings = new ArrayList<>();
-				for (LispVal spelled : program) {
-					collectSpellings(spelled, symbols, strings);
-				}
-				Predicate<String> spelled = name -> symbols.contains(name)
-						|| strings.stream().anyMatch(string -> string.contains(name));
-				List<LispVal> generated = Scheme.runtimeForms(spelled, standards.scheme());
-				List<String> selected = new ArrayList<>();
-				boolean files = makesFiles(program, features) || makesFiles(generated, features);
-				// A file port's binary reads make a bytevector, so the fixpoint over the
-				// library's functions counts them only in a program that has file ports.
-				Features makers = files ? features.with(List.of(FILES_FEATURE)) : features;
-				if (makesBytevectors(program, makers) || makesBytevectors(generated, makers)) {
-					selected.add(BYTEVECTORS_FEATURE);
-				}
-				if (files || makesPorts(program, features) || makesPorts(generated, features)) {
-					selected.add(PORTS_FEATURE);
-				}
-				if (files) {
-					selected.add(FILES_FEATURE);
-				}
-				if (makesBarSymbols(program, features) || makesBarSymbols(generated, features)) {
-					selected.add(BAR_SYMBOLS_FEATURE);
-				}
-				if (spelled.test("cond-expand")) {
-					selected.add(COND_EXPAND_FEATURE);
-				}
-				List<LispVal> out = new ArrayList<>(
-						sourceForms(selected.isEmpty() ? features : features.with(selected)));
-				out.addAll(generated);
-				out.addAll(program);
-				return out;
-			}
+		if (!SymbolCensus.of(program).holdsAny(SchemeLibrary::isSchemeFunction)) {
+			return program;
 		}
-		return program;
+		Set<String> symbols = new HashSet<>();
+		List<String> strings = new ArrayList<>();
+		for (LispVal spelled : program) {
+			collectSpellings(spelled, symbols, strings);
+		}
+		Predicate<String> spelled = name -> symbols.contains(name)
+				|| strings.stream().anyMatch(string -> string.contains(name));
+		List<LispVal> generated = Scheme.runtimeForms(spelled, standards.scheme());
+		List<String> selected = new ArrayList<>();
+		boolean files = makesFiles(program, features) || makesFiles(generated, features);
+		// A file port's binary reads make a bytevector, so the fixpoint over the
+		// library's functions counts them only in a program that has file ports.
+		Features makers = files ? features.with(List.of(FILES_FEATURE)) : features;
+		if (makesBytevectors(program, makers) || makesBytevectors(generated, makers)) {
+			selected.add(BYTEVECTORS_FEATURE);
+		}
+		if (files || makesPorts(program, features) || makesPorts(generated, features)) {
+			selected.add(PORTS_FEATURE);
+		}
+		if (files) {
+			selected.add(FILES_FEATURE);
+		}
+		if (makesBarSymbols(program, features) || makesBarSymbols(generated, features)) {
+			selected.add(BAR_SYMBOLS_FEATURE);
+		}
+		if (spelled.test("cond-expand")) {
+			selected.add(COND_EXPAND_FEATURE);
+		}
+		List<LispVal> out = new ArrayList<>(sourceForms(selected.isEmpty() ? features : features.with(selected)));
+		out.addAll(generated);
+		out.addAll(program);
+		return out;
 	}
 
 	/**
@@ -530,17 +528,6 @@ public final class SchemeLibrary {
 			default -> {
 			}
 		}
-	}
-
-	private static boolean references(LispVal form) {
-		LispVal rest = form;
-		while (rest instanceof LispCons cons) {
-			if (references(cons.car())) {
-				return true;
-			}
-			rest = cons.cdr();
-		}
-		return rest instanceof LispSymbol symbol && isSchemeFunction(symbol.name());
 	}
 
 }
