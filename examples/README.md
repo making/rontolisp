@@ -165,7 +165,8 @@ jar only, while the native binary still compiles it for the `jvm` leg. A `.java`
 program that compiles a library from its sources jar names the coordinate under
 `javaSourceDep`, passed to every leg as `--java-source-dep`; the suite resolves
 the jar first (`~/.m2`, then Maven Central) and skips the legs, saying why, on a
-machine that has neither.
+machine that has neither. An entry slow enough to come near the suite's per-process
+cap, a hang guard, declares its own `timeoutSeconds`.
 
 The suite is opt-in, so a plain `./mvnw test` skips it:
 

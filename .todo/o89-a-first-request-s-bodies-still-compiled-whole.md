@@ -2,7 +2,7 @@
 
 Difficulty: High
 
-Filed 2026-12-22 out of o87; rewritten 2026-12-23 around what its second round left. Raw
+Filed 2026-12-22 out of o87; rewritten 2026-12-23 around what its third round left. Raw
 bytes first: a lever that grows a module is listed with what it buys and not made; the
 corpus (the Java examples, size-report, ci-spec) with each, no Worker larger, the answers
 the same on the four backends.
@@ -21,60 +21,57 @@ the same on the four backends.
   functions of 94,627 B seven of 6,592, its first `GET /` 2,654,608 B of machine code ->
   2,126,132. The environment read once and the ladders in pages (the levers 2 and 3 of the
   first round) went with the ladders.
+- (2026-12-23, third round) An arm that tail-calls a function of another type than its
+  dispatcher's is the callee's slot (the arms' own call; a default's arm that reads the key
+  stays behind the call), and at the size levels integer keys too spread for a table are
+  searched in the data in front of the arms' blocks (`.kb/optimize-dead-code-elimination.md`,
+  "The arms of a dispatch, a table of functions" and "A chain over integer keys, a
+  table"): Boot's Worker 3,991,630 / 2,044,102 -> 3,969,431 / 2,042,157, its first `GET /`
+  2,126,132 B of machine code -> 2,017,740 (`%own-annotation` and `%method-default%placed`
+  gone from it).
 
-## Measured (2026-12-23, `spring-boot-webmvc`'s Worker of 3,991,630 B, node 24.22.3)
+## Measured (2026-12-23, `spring-boot-webmvc`'s Worker of 3,969,431 B, node 24.22.3)
 
-The first `GET /` compiles 3,164 functions: 277,521 B of body, 2,126,132 B of machine code
-(`.kb/startup-image.md`, "The first request": "The bodies compiled whole"). The largest
-bodies still compiled whole for one of their arms:
+The first `GET /` compiles 3,168 functions: 265,532 B of body, 2,017,740 B of machine code
+(`.kb/startup-image.md`, "The first request"). The largest bodies left:
 
 | what | body | machine code |
 | --- | ---: | ---: |
-| `%class-uses%placed` | 5,351 | 30,884 |
-| `%class-annotations%placed` and its `%2` | 3,153 | 35,428 |
-| `%own-annotation` and its three parts | 7,084 | 88,604 |
-| `%method-default%placed` | 2,625 | 16,992 |
 | two runtime bodies (`_func_358`, `_func_359` of the listing) | 11,735 | 64,684 |
+| `%class-annotations%placed` and its `%2` (arms the same but for the global they read) | 3,153 | 35,428 |
+| `%class-uses%placed` (searched; 158 of 234 arms `i32.const K; return_call F`) | 2,747 | 27,104 |
+| `ObjectUtils.arrayEquals` | 4,235 | 24,400 |
+| the value printer (`FUNC_PRINC_VAL`) | 3,770 | 23,096 |
 
 ## Levers
 
-1. **The tables over class objects**: their arms are their own instructions, so through
-   the arms' table each is a function appended and the table grows by a seventh and more
-   (`%class-annotations%placed` and the like, 600-2,900 B a table of 257 arms).
-   `JavaLowering.armFunctions` makes an arm a function where a sparse text's saving pays
-   8 B for it; what the arms cost as functions from the start, against the machine code
-   above, is not measured. The module's one table holds 20,000 slots, of which Boot's
-   Worker has 14,897 taken (10,234 by funcId, 4,663 arms).
-2. **What the table by funcId leaves**, each with what it is worth:
-   - **A module whose function values fit no table keeps its ladders.** Boot's component
-     at `size` (no `closed`: some 29,000 function values) has 422,933 B of dispatch in 222
-     functions of 15,635,194. The slots are 20,000 because `wasmtime serve`'s pooling
-     allocator gives a table that many and an instance one table; a table of the keys of
-     the densest runs alone, the others left to the ladder, is not tried. Its cases
-     handing on the environment read once made this module 10,654 B larger in the first
-     round (`.kb/wasm-function-body-size.md`, "Keeping the dispatch ladder bounded"), and
-     why is still not looked into: the modules that shipped that lever's gain are the
-     table's now.
-   - **A ladder in pages is left as it is**: the ci-spec corpus as one program, thousands
-     of callees of a rest list or optional parameters. Built as one body there it was
-     10,580 B larger (`.kb/wasm-function-body-size.md`).
-   - **A callee of a rest list or optional parameters stays an arm of each arity.** A Lisp
-     Worker's dispatch is these arms: hello-clack's six dispatchers are 63,910 B of
-     756,025 with the table (76,280 before). An arm is its own code, so a function for it
-     saves a block and a label and costs an entry and a slot: bytes about even, what an
-     engine compiles at a dispatcher's first call the gain (hello-clack's instance,
-     `_initialize` and first `GET /` compile 1,640,836 B of machine code with the table,
-     1,778,276 before; what of it is these arms is not measured).
-   - **The reports a dispatcher assembles**: what is left of Boot's seven dispatchers is
-     6,592 B, some 800 B each, most of it the not-a-function and undefined-function
-     messages each assembles for itself. One function they call would take some 4 KB of
-     Boot's and of rest-controller's Worker; it needs an index among the runtime's.
-   - **A callee without its environment parameter is a function appended to pass the
-     others on** (some 350 of Boot's 1,701 appended functions, nine bytes each).
-     `WasmUnusedParams` keeps the parameter where at most one other call pushes a null
-     for it; with two, rest-controller's Worker was 222 B larger and hello-clack's 426 B
-     smaller.
-3. **The intern table's slots**: 512 KB of memory reserved for 21,952 entries hashed at the
+1. **Arms the same but for a constant**: 846 arms in 11 dispatches of Boot's Worker push
+   one `i32.const` in front of the same instructions (the constructor makers'
+   `i32.const K; call; return`, `%class-uses%placed`'s `i32.const K; return_call F`,
+   `%jdk-tests`). The constants as a table in the data read by the index, and one call,
+   would be some 8 B an arm less and take `%class-uses%placed` from the first request.
+   Not tried; gzip grew on every Worker whose arms became slots, and a table of constants
+   in the packed data may again.
+2. **Arms the same but for the global they read** (`%class-annotations%placed`): a global
+   is nothing the data can hold, and a second table (of `eqref`) is refused by `wasmtime
+   serve`'s pooling allocator. An array of the globals, made once, is the candidate; its
+   cost is not measured.
+3. **The reports a dispatcher assembles**: what is left of Boot's seven dispatchers is
+   some 420 B each of not-a-function, undefined-function and wrong-count reports each
+   assembles for itself (`_dispatch_0`: the three, 110, 230 and 80 B). One function each
+   (`_undefined_function` holds the first two for a name in hand, `_arity_chk` the third
+   for a list) would take some 2.8 KB of Boot's and of rest-controller's Worker; a new one
+   needs an index among the runtime's optional functions and a type of `(eqref, i32)`, or
+   its `i32` as an `i31`.
+4. **What the table by funcId leaves** (each measured in the second round): a module whose
+   function values fit no table keeps its ladders (Boot's component at `size`: 422,933 B
+   of dispatch in 222 functions); a ladder in pages is left as it is (the ci-spec corpus
+   as one program); a callee of a rest list or optional parameters stays an arm of each
+   arity (hello-clack's six dispatchers 63,910 B of 756,025); a callee without its
+   environment parameter is a function appended to pass the others on (some 350 of Boot's
+   1,701, nine bytes each; `WasmUnusedParams` keeps the parameter where at most one other
+   call pushes a null for it).
+5. **The intern table's slots**: 512 KB of memory reserved for 21,952 entries hashed at the
    first `intern` (4.4-8.7 ms left of it). Rows sorted and searched take both away and cost
    bytes (`.kb/symbol-runtime-api.md`, "`_intern` is a hash table").
 

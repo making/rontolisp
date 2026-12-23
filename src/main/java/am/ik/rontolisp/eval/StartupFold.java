@@ -1274,6 +1274,12 @@ final class StartupFold {
 		/** Whether its name is one of the questions of a class's members. */
 		final boolean classQuestion;
 
+		/**
+		 * How many arguments it takes where it is one of the lowering's tables of a
+		 * class's members ({@link StartupFold#MEMBER_TABLES}), else 0.
+		 */
+		final int memberTable;
+
 		/** Whether its name is the stream target. */
 		final boolean streamTarget;
 
@@ -1291,6 +1297,7 @@ final class StartupFold {
 			this.intrinsic = INTRINSICS.contains(name);
 			this.constantReader = CONSTANT_READERS.contains(name);
 			this.classQuestion = CLASS_QUESTIONS.contains(name);
+			this.memberTable = MEMBER_TABLES.getOrDefault(name, 0);
 			this.streamTarget = STREAM_TARGET.equals(name);
 		}
 
@@ -1823,7 +1830,7 @@ final class StartupFold {
 	 * about a minute and a half's fold on a JVM ({@code .kb/startup-image.md}, "The
 	 * run").
 	 */
-	private static final long BUDGET_JOINS = Long.getLong("rontolisp.startup-image.fold.budget-joins", 300_000_000L);
+	private static final long BUDGET_JOINS = Long.getLong("rontolisp.startup-image.fold.budget-joins", 200_000_000L);
 
 	/**
 	 * How many values the fine walk ({@link #finely}) may join before it gives way to the
@@ -8136,6 +8143,13 @@ final class StartupFold {
 				answer = asked;
 			}
 		}
+		if (this.tells && site != null && !discarded && defun.memberTable != 0 && defun.memberTable == args.size()) {
+			// walked all the same, for what it reaches and throws
+			Value told = told(defun, args);
+			if (told != null) {
+				answer = told;
+			}
+		}
 		if (site != null && !answer.isBottom() && IDENTITY_NUMBER.equals(defun.name) && !args.isEmpty()) {
 			// walked all the same: the number of an object the start-up numbered
 			Value numbered = identityNumbers(args.get(0));
@@ -8215,6 +8229,13 @@ final class StartupFold {
 		 */
 		@Nullable LispVal ask(String function, List<LispVal> arguments);
 
+		/**
+		 * As {@link #ask}, of one of the lowering's tables of a class's members
+		 * ({@link StartupFold#MEMBER_TABLES}), which reads a line of a text: in more
+		 * steps than a question may take.
+		 */
+		@Nullable LispVal tell(String function, List<LispVal> arguments);
+
 	}
 
 	private @Nullable Evaluator evaluator;
@@ -8234,6 +8255,123 @@ final class StartupFold {
 			"Class.getAnnotations()", "Class.getDeclaredAnnotation(Class)", "Class.getAnnotation(Class)",
 			"Class.getTypeParameters()", "Class.getGenericSuperclass()", "Class.getGenericInterfaces()",
 			"Class.getRecordComponents()", "Class.isAssignableFrom(Class)");
+
+	/**
+	 * The lowering's tables over the class objects that answer a class's members
+	 * ({@code JavaLowering}), each with how many arguments it takes: the members of a
+	 * kind ({@code %class-members}: 0 its methods, 1 its fields, 2 its constructors, 3
+	 * its public methods with those of the classes above), the method of no parameter and
+	 * the field of a name, the constructor of no parameter. Each answers of a class
+	 * object and immediates what the tables' texts and arms say of the class -- a run
+	 * changes none of them --, made anew for each call. A table reads its class's line of
+	 * a text where the program runs, which the walk reads nothing of: so of a class
+	 * object of the heap its answer is the one the start-up's interpreter gives
+	 * ({@link #told}).
+	 */
+	static final Map<String, Integer> MEMBER_TABLES = Map.of("%class-members", 2, "%class-method", 2, "%class-field", 2,
+			"%class-constructor", 1);
+
+	/**
+	 * The kinds of {@code %class-members} that are members; the others the walk reads.
+	 */
+	private static final int MEMBER_KINDS = 3;
+
+	/** Whether the tables of {@link #MEMBER_TABLES} are asked. */
+	private boolean tells;
+
+	private int told;
+
+	/**
+	 * Has the walk ask the start-up's interpreter what the tables of a class's members
+	 * answer ({@link #MEMBER_TABLES}).
+	 * @param tells whether every class object is made: one a question made would be
+	 * another than the one a run makes
+	 */
+	void telling(boolean tells) {
+		this.tells = tells;
+		this.classStruct = this.structs.get("java.lang.Class");
+	}
+
+	/**
+	 * What a table of {@link #MEMBER_TABLES} answers of each class object of the heap it
+	 * may be asked of, and each immediate beside it, evaluated where the program is
+	 * compiled; the walk of it finds what it reaches and throws.
+	 * @return the answers joined, or {@code null} where one is not so evaluated
+	 */
+	private @Nullable Value told(Defun defun, List<Value> args) {
+		if (this.evaluator == null) {
+			return null;
+		}
+		int combinations = 1;
+		for (int i = 0; i < args.size(); i++) {
+			Value arg = args.get(i);
+			combinations *= arg.els.length;
+			if (arg.top || combinations == 0 || combinations > CLASS_OBJECTS) {
+				return null;
+			}
+			for (El el : arg.els) {
+				if (i == 0 ? !(isClassObject(el) && !((Ref) el).anew)
+						: !(el instanceof Imm imm && (imm.value instanceof LispInteger || imm.isText()))) {
+					return null;
+				}
+			}
+		}
+		if (args.size() == 2 && "%class-members".equals(defun.name)) {
+			for (El el : args.get(1).els) {
+				if (!(((Imm) el).value instanceof LispInteger kind) || kind.value() < 0
+						|| kind.value() > MEMBER_KINDS) {
+					return null;
+				}
+			}
+		}
+		Value result = Value.BOTTOM;
+		int[] at = new int[args.size()];
+		while (true) {
+			List<Object> key = new ArrayList<>(at.length + 1);
+			key.add(defun.name);
+			List<LispVal> values = new ArrayList<>(at.length);
+			for (int i = 0; i < at.length; i++) {
+				El el = args.get(i).els[at[i]];
+				key.add(el);
+				values.add(el instanceof Ref ref ? ref.object : ((Imm) el).value);
+			}
+			LispVal answer = this.constants.get(key);
+			if (answer == null) {
+				LispVal made = this.evaluator.tell(defun.name, values);
+				answer = made == null ? UNEVALUATED : made;
+				this.constants.put(key, answer);
+				if (made != null) {
+					anew(made);
+				}
+				else if (STATS) {
+					note("a table of a class's members not evaluated: " + defun.name);
+				}
+			}
+			if (answer == UNEVALUATED) {
+				return null;
+			}
+			result = join(result, valueOf(answer));
+			int i = 0;
+			while (i < at.length && ++at[i] == args.get(i).els.length) {
+				at[i] = 0;
+				i++;
+			}
+			if (i == at.length) {
+				break;
+			}
+		}
+		this.told++;
+		return result;
+	}
+
+	/**
+	 * The structure of a class object of the Java library ({@code java.lang.Class}) and
+	 * its slots holding the methods its first questions listed, which the next ones copy
+	 * from ({@code Class.publicListed}, {@code Class.declaredListed}).
+	 */
+	static final String CLASS_STRUCTURE = am.ik.rontolisp.LispLayout.STRUCT_TAG_PREFIX + "java.lang.Class";
+
+	static final List<String> CLASS_CACHES = List.of("publicMethods", "declaredMethods");
 
 	/** The structure of the class objects, or null. */
 	private @Nullable Struct classStruct;
@@ -9282,6 +9420,11 @@ final class StartupFold {
 		int at = instance.layout().slotIndex(slot);
 		if (at < 0 || at >= instance.cellCount()) {
 			return Value.BOTTOM;
+		}
+		if (CLASS_CACHES.contains(slot) && CLASS_STRUCTURE.equals(instance.layout().tag())) {
+			// emptied before the fold, and after each question that fills one: a question
+			// under way on the other walk's thread may hold one filled
+			return NIL;
 		}
 		if (restamped(instance, at)) {
 			return OTHER;
@@ -11557,6 +11700,7 @@ final class StartupFold {
 				+ (this.fine
 						? ", walked finely" + (this.questions > 0 ? ", " + this.questions + " questions asked" : "")
 						: "")
+				+ (this.told > 0 ? ", " + this.told + " tables of members answered" : "")
 				+ (this.textWritten ? ", a text of constants written in " + this.textWrittenIn : "")
 				+ (this.anythingCalled ? ", a call of anything" : "")
 				+ (this.globalsUnknown ? ", globals written by computed names" : "")

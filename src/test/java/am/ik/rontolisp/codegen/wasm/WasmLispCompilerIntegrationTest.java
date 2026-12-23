@@ -21063,7 +21063,18 @@ class WasmLispCompilerIntegrationTest {
 		src.append(" #'d1999))))\n");
 		src.append("(let ((fs (list (lambda (x) (* x 2))))) (print (funcall (car fs) 21)))\n");
 		src.append("(print (apply (car (list #'d150)) nil))\n");
-		String expected = "(7 299)\n42779\n42\n150";
+		// A case over keys too spread for a table, searched in the data at the size
+		// level: each key, its neighbours, a key of two, the least and the greatest
+		// fixnum, and no fixnum at all.
+		src.append("(defun kds (x) (case x");
+		for (int k = 0; k < 64; k++) {
+			src.append(k % 9 == 4 ? " ((" + (k * 40009 - 700000) + " " + (k * 40009 - 699999) + ") " + k + ")"
+					: " (" + (k * 40009 - 700000) + " " + k + ")");
+		}
+		src.append(" (t :none)))\n");
+		src.append("(print (mapcar #'kds (list -700000 -700001 -659991 -659990 -539964 -539963 -539962 1820567");
+		src.append(" 1820568 1073741823 -1073741824 1.5 nil \"x\")))\n");
+		String expected = "(7 299)\n42779\n42\n150\n(0 :NONE 1 :NONE 4 4 :NONE 63 :NONE :NONE :NONE :NONE :NONE :NONE)";
 		byte[] small = WasmLispCompiler.builder()
 			.optimize(OptimizeLevel.SIZE)
 			.build()
