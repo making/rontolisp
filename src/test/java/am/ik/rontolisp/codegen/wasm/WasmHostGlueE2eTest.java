@@ -245,8 +245,8 @@ class WasmHostGlueE2eTest {
 	// comes out of the QUERY STRING because the stub server below binds an ephemeral port
 	// (surefire runs two forks with intra-class parallelism 16; a fixed port is a flake).
 	private static final String ENVELOPE_MODULE = """
-			(rontolisp:async-defun grab (url)
-			  (let* ((res (rontolisp:await (rontolisp:fetch url)))
+			(rontolisp:async-defun grab (url options)
+			  (let* ((res (rontolisp:await (rontolisp:fetch url options)))
 			         (body (rontolisp:await (rontolisp:read-all (getf res :body)))))
 			    (list (getf res :status) body)))
 			(rontolisp:async-defun app (env)
@@ -263,7 +263,8 @@ class WasmHostGlueE2eTest {
 			              (rontolisp:await
 			               (grab
 			                (concatenate 'string "http://127.0.0.1:"
-			                             (getf env :query-string) "/up")))))
+			                             (getf env :query-string) "/up")
+			                (if raw (list :method "POST" :body sent))))))
 			        (list 200 (list :content-type "text/plain")
 			              (list (format nil "~a ~a ~a [~a] ~a ~a"
 			                            (if (eq (getf env :request-method) :post) "POST"
@@ -285,10 +286,12 @@ class WasmHostGlueE2eTest {
 			import { worker } from "./glue.js";
 
 			const server = createServer((request, response) => {
-			  request.resume();
+			  const chunks = [];
+			  request.on("data", (chunk) => chunks.push(chunk));
 			  request.on("end", () => {
 			    response.writeHead(200, { "content-type": "text/plain" });
-			    response.end("\\u3053\\u3093\\u306b\\u3061\\u306f");
+			    const said = request.method === "GET" ? "" : `${request.headers["content-type"]} ${Buffer.concat(chunks)} `;
+			    response.end(said + "\\u3053\\u3093\\u306b\\u3061\\u306f");
 			  });
 			});
 			await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -306,7 +309,8 @@ class WasmHostGlueE2eTest {
 			);
 			console.log(get.status, get.headers.get("content-type"), (await get.text()).trim());
 
-			// A request BODY, through the envelope's own "body" key.
+			// A request BODY, through the envelope's own "body" key, and sent on: the
+			// upstream gets the text and no Content-Type nobody stated.
 			const post = await app.fetch(
 			  new Request(`http://x.test/echo?${port}`, { method: "POST", body: "\\u307b\\u3052" }),
 			);
@@ -349,7 +353,7 @@ class WasmHostGlueE2eTest {
 		Path driver = this.tempDir.resolve("envelope.mjs");
 		Files.writeString(driver, ENVELOPE_DRIVER, StandardCharsets.UTF_8);
 		assertThat(runNode(driver).lines().toList()).containsExactly("imports env.fetch",
-				"200 text/plain GET /hello 203.0.113.7 [] 200 こんにちは", "POST /echo NIL [ほげ] 200 こんにちは",
+				"200 text/plain GET /hello 203.0.113.7 [] 200 こんにちは", "POST /echo NIL [ほげ] 200 undefined ほげ こんにちは",
 				"overlapped GET /a NIL [] 200 こんにちは | GET /b NIL [] 200 こんにちは", "empty 204 0",
 				"boom 500 text/plain Internal Server Error HTTP-HANDLER: handler failed: secret 42");
 	}

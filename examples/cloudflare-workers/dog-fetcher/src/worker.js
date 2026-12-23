@@ -17,7 +17,7 @@
 //
 //   const lisp = instantiate(module, {
 //     env: {
-//       fetch: (text) => text,   // or leave it to defaultHost()
+//       fetch: (text, octets2) => text,   // or leave it to defaultHost()
 //       readResponseBody: () => chunk,   // or leave it to defaultHost()
 //       readRequestBody: () => chunk,   // or leave it to worker()
 //       writeResponseBody: (chunk) => {},   // or leave it to worker()
@@ -232,10 +232,10 @@ export function instantiate(module, host = {}) {
 
   const imports = {
     env: {
-      // (:string) -> :string
+      // (:string, :octets) -> :string
       fetch: bind("env", "fetch", (what, call) => {
-        return (p0, p0Len) =>
-          settle(what, call(readString(p0, p0Len)), writeString);
+        return (p0, p0Len, p1, p1Len) =>
+          settle(what, call(readString(p0, p0Len), readBytes(p1, p1Len)), writeString);
       }),
       // () -> :bytes
       readResponseBody: bind("env", "readResponseBody", (what, call) => {
@@ -381,7 +381,7 @@ export function defaultHost(lisp) {
   let upstream = null;
   return {
     env: {
-      fetch: suspending(async (head) => {
+      fetch: suspending(async (head, body) => {
         const request = JSON.parse(head);
         upstream = null;
         lisp?.()?.drop("env.readResponseBody");
@@ -389,7 +389,7 @@ export function defaultHost(lisp) {
           const response = await fetch(request.url, {
             method: request.method,
             headers: request.headers,
-            body: request.body ?? (request.octets === undefined ? undefined : Uint8Array.from(request.octets, (c) => c.charCodeAt(0))),
+            body: request.body ? body : undefined,
           });
           // The reader IS the body; the module pulls it after this returns.
           upstream = response.body ? response.body.getReader() : null;

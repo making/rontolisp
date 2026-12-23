@@ -50,7 +50,8 @@ class HostFetchLibraryTest {
 		String source = HostFetchLibrary.source(boundary);
 		// The head's import, under the documented host module/field.
 		assertThat(source).contains(":from \"" + HostFetchLibrary.IMPORT_MODULE + "\"")
-			.contains(":as \"" + HostFetchLibrary.IMPORT_FIELD + "\"");
+			.contains(":as \"" + HostFetchLibrary.IMPORT_FIELD + "\"")
+			.contains(":params '(:string :octets) :returns :string)");
 		// Request side: every record field a host receives crosses, as its own JSON key.
 		// The two deadlines do not in a program naming neither, which keeps the lowering
 		// it had; one naming a timeout hands its host the first byte's and only validates
@@ -221,7 +222,7 @@ class HostFetchLibraryTest {
 		assertThat(source).contains("(gethash \"" + FetchResponseShape.HOST_ENVELOPE_ERROR_KEY + "\" envelope)");
 		// The reply is a HANDLE the runner answers at once (an externref the collector
 		// releases), every body pull names it, and there is no one-cursor counter.
-		assertThat(source).contains(":params '(:string) :returns :extern)")
+		assertThat(source).contains(":params '(:string :octets) :returns :extern)")
 			.contains(":params '(:extern) :returns :bytes)")
 			.contains("(rontolisp::%host-fetch-read-body reply buf)")
 			.doesNotContain("%host-fetch-open")

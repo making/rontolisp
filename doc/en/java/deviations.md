@@ -254,7 +254,8 @@ Caused by: java.lang.IllegalStateException: insufficient funds: 30
 `protected` field is reached from every class under its class (one of a JDK class from
 every class), where the language allows an instance field only through a reference of that
 class's own type, and a `protected` constructor by `new` from a class under its class,
-where the language allows only `super(..)`. Of the warnings a compiler prints, only the
+where the language allows only `super(..)`. A `case` label dominated by a pattern written
+before it is no error, and its body never runs. Of the warnings a compiler prints, only the
 [unchecked ones](index.md#unchecked-warnings) of a call, a conversion, a cast and a
 variable arity parameter and the one of a `catch` clause nothing reaches are.
 
@@ -553,7 +554,8 @@ object's and `toString` is refused where the program runs. An annotation where i
 metadata declares and of a class of the JDK (as a JDK 25's: its own, and its members' where
 it answers its members), the types the declaration names; of any other class of a library,
 its own type parameters, superclass and interfaces, as `native-image` answers them with no
-metadata. A class of the subset's own under a JDK's package that is no public class of the
+metadata. `Class.toGenericString()` leaves out the words `sealed` and `non-sealed`, which
+`isSealed()` answers. A class of the subset's own under a JDK's package that is no public class of the
 JDK's (a `List.of(..)`'s, the `values()` of a map) and the class of an interface's lambdas name
 no generic type: `getGenericSuperclass` and `getGenericInterfaces` answer the classes
 `getSuperclass` and `getInterfaces` do, and `getTypeParameters` none, where a JDK answers what

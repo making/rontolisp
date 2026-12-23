@@ -41,7 +41,8 @@ const PLACED = `void main() throws Exception {
 
 const NEVER_ENDS = (answer) => answer.startsWith("ERROR:") && answer.includes("this wait would never end");
 
-// The client example of doc/*/java/index.md: sendAsync reaches a pool, so it runs compiled.
+// The client example of doc/*/java/index.md, and a request with a body of octets:
+// sendAsync reaches a pool, so it runs compiled.
 const CLIENT = `import module java.net.http;
 
 void main() throws IOException, InterruptedException {
@@ -55,17 +56,22 @@ void main() throws IOException, InterruptedException {
     IO.println(client.sendAsync(missing, HttpResponse.BodyHandlers.discarding())
         .thenApply(HttpResponse::statusCode)
         .join());
+    HttpRequest octets = HttpRequest.newBuilder(URI.create("https://httpbin.ik.am/post"))
+        .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[] { -1, 0, 65 }))
+        .build();
+    IO.println(client.send(octets, HttpResponse.BodyHandlers.ofString()).body());
 }
 `;
 
-// node has no XMLHttpRequest: a synchronous one answering the two addresses of CLIENT
-// stands in for a worker's, its fields in no order and of either case, and keeps what
-// it was asked.
+// node has no XMLHttpRequest: a synchronous one answering the addresses of CLIENT stands
+// in for a worker's, its fields in no order and of either case, and keeps what it was
+// asked.
 const SENT = [];
 const REPLIES = {
 	"https://httpbin.ik.am/get": [200, { "Date": "Sun, 29 Nov 2026 00:00:00 GMT", "Content-Type": "application/json",
 		"access-control-allow-origin": "*" }, "{\"url\": \"https://httpbin.ik.am/get\"}\n"],
 	"https://httpbin.ik.am/status/404": [404, { "access-control-allow-origin": "*" }, ""],
+	"https://httpbin.ik.am/post": [200, {}, "posted"],
 	// octets no charset reads, and a field whose value holds U+0001 (named as a browser's
 	// XHR names it to the interpreter, which takes the names as they come)
 	"https://httpbin.ik.am/octets": [200, { "content-type": "application/octet-stream", "x-mark": "a\u0001b" },
@@ -81,6 +87,7 @@ globalThis.XMLHttpRequest = class {
 	overrideMimeType(type) { this.request.mime = type; }
 	setRequestHeader(name, value) { this.request.fields.push([name.toLowerCase(), value]); }
 	send(body) {
+		this.request.body = body instanceof Uint8Array ? [...body].join(" ") : body;
 		SENT.push(this.request);
 		const reply = REPLIES[this.request.url];
 		if (this.request.asynchronous !== false || !reply) throw new Error("NetworkError: " + this.request.url);
@@ -241,8 +248,9 @@ const CHECKS = [
 	["and sends its requests through the page: the client example prints what it prints on the CLI", "java",
 		"rontoRunProgram", [CLIENT, ""], (answer) => {
 			const sent = SENT.splice(0);
-			return answer === "200 application/json\n404\n" && sent.length === 2
-				&& sent.every((r) => r.method === "GET" && r.asynchronous === false && r.responseType === "arraybuffer"
+			return answer === "200 application/json\n404\nposted\n"
+				&& sent.map((r) => r.method + " " + r.body).join() === "GET null,GET null,POST 255 0 65"
+				&& sent.every((r) => r.asynchronous === false && r.responseType === "arraybuffer"
 					&& !r.fields.some(([name]) => name === "user-agent"))
 				&& sent[0].fields.some(([name, value]) => name === "accept" && value === "application/json");
 		}],

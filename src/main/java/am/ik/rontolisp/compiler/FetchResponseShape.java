@@ -90,24 +90,22 @@ public final class FetchResponseShape {
 			  /// url. On a --no-wasi --host-fetch reactor this record IS the JSON the
 			  /// injected env.fetch import carries (field name = JSON key; headers as an
 			  /// array of [name, value] pairs; an absent option crosses as an absent key),
-			  /// and the response record above is the success arm of what comes back --
-			  /// its body left OUT, a second import (env.readResponseBody) carrying the
-			  /// octets, so the reply's `body` key there is a fallback a host may fill
-			  /// rather than the way a body normally crosses.
+			  /// the body's octets its second argument, and the response record above is
+			  /// the success arm of what comes back -- its body left OUT, a second import
+			  /// (env.readResponseBody) carrying the octets, so the reply's `body` key
+			  /// there is a fallback a host may fill rather than the way a body normally
+			  /// crosses.
 			  record request {
 			    url: string,
 			    method: string,
 			    headers: list<tuple<string, string>>,
-			    /// A text body, which the host sends as its UTF-8 octets.
-			    body: option<string>,
-			    /// An (unsigned-byte 8) body, which the host sends as it is: one
-			    /// character an octet, each below 256, so the octets cross a JSON
-			    /// string unchanged. At most one of body and octets is present.
-			    octets: option<string>,
-			    /// How long the connection may take, in milliseconds. The two
-			    /// deadlines cross to the --native runner only: a --host-fetch
-			    /// reactor refuses a timeout at the call, its host owning the
-			    /// connection, so no host of one reads these keys.
+			    /// True when the request has a body. Its octets -- a string's UTF-8, an
+			    /// (unsigned-byte 8) vector's own -- cross beside this record, never in
+			    /// it; an empty body is a body, and a request without one has no key.
+			    body: option<bool>,
+			    /// How long the connection may take, in milliseconds: the --native
+			    /// runner's alone, a --host-fetch reactor's host owning its
+			    /// connections. A deadline crosses only in a program naming one.
 			    connect-timeout: option<u32>,
 			    /// How long the reply's head may take, in milliseconds.
 			    first-byte-timeout: option<u32>,
@@ -133,9 +131,10 @@ public final class FetchResponseShape {
 
 	/**
 	 * The field carrying the request and the reply HEAD: the {@code request} record above
-	 * as JSON in, the {@code response} record (or the {@link #HOST_ENVELOPE_ERROR_KEY}
-	 * arm) as JSON out. Both shapes are fixed by this class, which is what lets a
-	 * generated host implement it rather than be asked for it.
+	 * as JSON and the octets of the body in, the {@code response} record (or the
+	 * {@link #HOST_ENVELOPE_ERROR_KEY} arm) as JSON out. Both shapes are fixed by this
+	 * class, which is what lets a generated host implement it rather than be asked for
+	 * it.
 	 */
 	public static final String HOST_IMPORT_FIELD = "fetch";
 
@@ -164,17 +163,18 @@ public final class FetchResponseShape {
 	 * The import module a {@code --native} output's runner answers fetch through
 	 * ({@code rontolisp-native/runner/src/http}): the runner's own, the way
 	 * {@code rlobjc} is its Objective-C host's. Its three fields carry the same two
-	 * records as the reactor's {@code env} pair -- the request JSON in, the reply head
-	 * JSON (or the {@link #HOST_ENVELOPE_ERROR_KEY} arm) out, the body through
-	 * {@link #HOST_BODY_IMPORT_FIELD} -- but split at a different place: the request is
-	 * STARTED by {@link #RUNNER_START_FIELD}, which answers a handle at once (an
-	 * {@code externref}, so the reply is released when the module lets go of it), and the
-	 * head is waited for by {@link #RUNNER_HEAD_FIELD} at the first await.
+	 * records as the reactor's {@code env} pair -- the request JSON and its body's octets
+	 * in, the reply head JSON (or the {@link #HOST_ENVELOPE_ERROR_KEY} arm) out, the body
+	 * through {@link #HOST_BODY_IMPORT_FIELD} -- but split at a different place: the
+	 * request is STARTED by {@link #RUNNER_START_FIELD}, which answers a handle at once
+	 * (an {@code externref}, so the reply is released when the module lets go of it), and
+	 * the head is waited for by {@link #RUNNER_HEAD_FIELD} at the first await.
 	 */
 	public static final String RUNNER_IMPORT_MODULE = "rlhttp";
 
 	/**
-	 * {@code start(request-json) -> reply handle}: the request is in flight on return.
+	 * {@code start(request-json, body) -> reply handle}: the request is in flight on
+	 * return.
 	 */
 	public static final String RUNNER_START_FIELD = "start";
 

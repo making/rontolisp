@@ -31,12 +31,12 @@ a shorter body.
 program so user import ordinals are unchanged:
 
 ```
-env.fetch(headPtr, headLen) -> (ptr, len)   ; request head JSON -> response HEAD json
+env.fetch(headPtr, headLen, bodyPtr, bodyLen) -> (ptr, len)  ; request head JSON, body octets -> response HEAD json
 env.readResponseBody(ptr, cap) -> i32       ; :bytes, :async t; 0 = EOF, <0 = failed
 ```
 
-Envelope JSON keys are DERIVED from `FetchResponseShape`'s records (`body` an `option<string>` so an
-absent `:body` is an absent key; `octets` likewise, "The request body"; the error arm
+Envelope JSON keys are DERIVED from `FetchResponseShape`'s records (the request's `body` is whether
+there is one, "The request body"; the error arm
 `FetchResponseShape.HOST_ENVELOPE_ERROR_KEY` signals at the fetch). `fetch` answers the settled
 `TYPE_P1_FUTURE` (the host call blocks the wasm stack; a failure before the head signals at the CALL).
 
@@ -83,7 +83,7 @@ A native executable's module is the Preview 1 command module and its runner is t
 (`FetchResponseShape.RUNNER_*`):
 
 ```
-rlhttp.start(request-json) -> externref      ; the request is in flight on return
+rlhttp.start(request-json, body) -> externref  ; body: octets; the request is in flight on return
 rlhttp.head(reply) -> head-json               ; blocks until the head (or its "error" arm)
 rlhttp.readResponseBody(reply, ptr, cap) -> i32  ; 0 = end, -1 = failed mid-body
 ```
@@ -158,6 +158,9 @@ A skipping case names the divergence. Not pinned (the corpus looks fields up by 
 - **Component** `:headers` lack `transfer-encoding` (the host strips it).
 - **JDK backends over HTTPS** negotiate HTTP/2 where offered, so no hop-by-hop fields; the runner
   reports `connection` / `transfer-encoding` as sent.
+- **A `:body` of octets that is no simple vector** (a fill pointer, adjustable, displaced) is sent by
+  `--native` and `--host-fetch` alone; the interpreter and the JVM signal, a component traps, as it
+  does for a list or a general vector, which signal elsewhere (`.todo/p08`).
 
 Component traps the corpus found:
 - **The readable end of the request's transmission future must stay open until the reply body is
@@ -328,13 +331,32 @@ header/trailer messages, concatenated members, a zlib preset dictionary read as 
 transport.** Interpreter `Environment.fetchBody` (anything else signals naming both kinds); JVM hands
 the vector's `byte[]` to `RontoFetch`; component `%http-write-body`, awaited a piece at a time
 behind the future `fetch` answered, so an origin that reads the body late holds neither the call nor
-the program (as on the JDK backends and the runner); `--host-fetch` and `--native`
-the request record's `octets` key, one character per octet (below 256, so it stays JSON text);
-playground `BrowserHttp` as ISO-8859-1 tagged `hasBody` "2". Pins: `fetch-spec.yaml`
-`an-octet-vector-body-is-sent-as-it-is` and `a-large-body-arrives-whole-across-chunks` (17,825,792
-characters the origin reads only once the program's next request has come; four legs),
-`ClojureHttpClientHostFetchE2eTest#anOctetBodyLeavesThroughTheHostsFetchAsItsOctets`, the runner's
-`reads_the_request_record_the_module_writes`.
+the program (as on the JDK backends and the runner); playground `BrowserHttp` as ISO-8859-1 tagged
+`hasBody` "2".
+
+**`--host-fetch` and `--native` hand the host the body's octets BESIDE the request JSON**
+(`%host-fetch-octets`, an `:octets` argument, whichever the body boundary); the record's `body` says
+only whether there is one: no key for none, `true` for an empty body too (a JavaScript `fetch`
+refuses a GET given one).
+- **Not in the JSON text**: it has no form for octets but a character each. 1,200,000 octets
+  (`i mod 251`) as that text cost the module alone 4.4 s / 420 MB with the escapes linear
+  (`.kb/json.md`; `(map 'string #'code-char v)` all but 55 ms of it), out of the 4 GB before;
+  beside it the whole `--native` process takes 0.12 s / 25 MB. 16,000,000 of `q` 39 s / 4.27 GB ->
+  0.42 s / 112 MB, a string of 16,000,000 1.3 s / 222 MB -> 0.89 s / 206 MB, the executable 16 KB
+  (octets) and 12 KB smaller (load 90 to 170, 2026-12-24).
+- **A Worker's request has the fields the program stated**, as elsewhere: a JavaScript `fetch` adds
+  `Content-Type: text/plain;charset=UTF-8` to a string body, nothing to a `Uint8Array`.
+- **Changing it changes three hosts**: the runner (`runner/src/http`), the generated glue
+  (`HostGlueEmitter.fetchEntries`), the browser's (`web/BrowserModule`) -- and a hand-written
+  `env.fetch`.
+
+Pins: `fetch-spec.yaml` `an-octet-vector-body-is-sent-as-it-is` and
+`a-large-body-arrives-whole-across-chunks` (16,777,216 characters, then as many octets no text
+holds, that the origin reads only once the program's next request has come; four legs),
+`WasmHostFetchBodyE2eTest` (every kind of body at a hand-written host, 1,200,000 octets among them),
+`WasmHostGlueE2eTest` (the glue's: no `Content-Type` added),
+`ClojureHttpClientHostFetchE2eTest#anOctetBodyLeavesThroughTheHostsFetchAsItsOctets`,
+`web/playground-check.js`, the runner's `reads_the_request_record_the_module_writes`.
 
 ## The request on the wire (JDK backends)
 

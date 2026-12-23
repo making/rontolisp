@@ -15,15 +15,23 @@ import am.ik.rontolisp.reader.LispReader;
 
 /**
  * The {@code --host-fetch} lowering of {@code rontolisp:fetch} on a {@code --no-wasi}
- * reactor: the transport is an injected host import {@code env.fetch(request-json) ->
- * response-json} for the request and the reply HEAD — joined, under
+ * reactor: the transport is an injected host import {@code env.fetch(request-json, body)
+ * -> response-json} for the request and the reply HEAD — joined, under
  * {@link am.ik.rontolisp.compiler.HostBoundary#STREAMING}, by
  * {@code env.readResponseBody(ptr, cap) -> i32} for the reply BODY — and this class
  * generates the Lisp that carries {@code fetch}'s public contract across them: the
  * request/response JSON envelope derived from {@link FetchResponseShape}'s records (field
- * name = JSON key, in record order, never hand-written per host), the method validation
- * at fetch time, and the {@code (:status :headers :body)} result plist every other
- * backend answers.
+ * name = JSON key, in record order, never hand-written per host), the method and body
+ * validation at fetch time, and the {@code (:status :headers :body)} result plist every
+ * other backend answers.
+ *
+ * <p>
+ * The REQUEST's body is the import's second argument, octets in linear memory whichever
+ * the boundary ({@code :octets}: a string's UTF-8, a vector's own), never text of the
+ * JSON: a JSON string has no form for octets but a character each, so a vector would be
+ * made into a string, escaped and read back a character at a time, and a host that is
+ * handed octets sends what every other backend does, no {@code Content-Type} of its own
+ * added to a text.
  *
  * <p>
  * <strong>The plist's {@code :body} is a STREAM on both boundaries; what the boundary
@@ -259,13 +267,13 @@ public final class HostFetchLibrary {
 			.append(IMPORT_MODULE)
 			.append("\" :as \"")
 			.append(IMPORT_FIELD)
-			.append("\"\n                       :params '(:string) :returns :string)\n");
+			.append("\"\n                       :params '(:string :octets) :returns :string)\n");
 		appendBody(src, boundary, withId);
 		appendEnvelopeHelpers(src);
 		appendRequestBuilder(src, false, timed);
 		appendResponseParser(src, withId, false);
 		src.append("""
-				(rontolisp:async-defun rontolisp::%host-fetch-run (request-json)
+				(rontolisp:async-defun rontolisp::%host-fetch-run (request-json body)
 				  ;; The async frame is what makes fetch answer a future; the host call
 				  ;; blocks the wasm stack (JSPI or a synchronous host), so the future is
 				  ;; settled at creation and await never suspends.
@@ -292,11 +300,12 @@ public final class HostFetchLibrary {
 				""");
 		src.append("""
 				  (rontolisp::%host-fetch-parse
-				   (rontolisp::%host-fetch-send request-json)))
+				   (rontolisp::%host-fetch-send request-json body)))
 				(defun rontolisp:fetch (url &optional options)
 				  ;; The options are validated here, at fetch time, like every backend.
 				  (rontolisp::%host-fetch-run
-				   (rontolisp::%host-fetch-request url options)))
+				   (rontolisp::%host-fetch-request url options)
+				   (rontolisp::%host-fetch-octets (getf options :body))))
 				""");
 		return src.toString();
 	}
@@ -423,7 +432,7 @@ public final class HostFetchLibrary {
 			.append(module)
 			.append("\" :as \"")
 			.append(FetchResponseShape.RUNNER_START_FIELD)
-			.append("\"\n                       :params '(:string) :returns :extern)\n");
+			.append("\"\n                       :params '(:string :octets) :returns :extern)\n");
 		src.append("(rontolisp:wasm-import 'rontolisp::%host-fetch-head :from \"")
 			.append(module)
 			.append("\" :as \"")
@@ -509,7 +518,8 @@ public final class HostFetchLibrary {
 				  ;; the request is in flight when the call returns. The head is waited
 				  ;; for at the first await, where a transport failure signals.
 				  (let ((reply (rontolisp::%host-fetch-start
-				                (rontolisp::%host-fetch-request url options)))
+				                (rontolisp::%host-fetch-request url options)
+				                (rontolisp::%host-fetch-octets (getf options :body))))
 				        (head nil)
 				        (settled nil))
 				""");
@@ -650,8 +660,8 @@ public final class HostFetchLibrary {
 	}
 
 	// The helpers both transports share: the header alist <-> JSON pairs conversions and
-	// the method validation, which is what makes an unsupported :method signal at the
-	// fetch call on every transport.
+	// the validation of the method and the body, which is what makes an unsupported one
+	// signal at the fetch call on every transport.
 	private static void appendEnvelopeHelpers(StringBuilder src) {
 		src.append("""
 				(defun rontolisp::%host-fetch-pairs (alist)
@@ -679,6 +689,17 @@ public final class HostFetchLibrary {
 		}
 		src.append(")\n");
 		src.append("      (error \"fetch: unsupported method: ~a\" method))\n    method))\n");
+		src.append("""
+				(defun rontolisp::%host-fetch-octets (body)
+				  ;; The :body as the :octets argument beside the request, which takes a string
+				  ;; (its UTF-8) or a packed vector and traps on anything else. The copy packs
+				  ;; a vector with a fill pointer, or a displaced one; asking first whether it
+				  ;; is packed already would be 0.35 KB more of every module that fetches.
+				  (cond ((null body) "")
+				        ((stringp body) body)
+				        ((typep body '(vector (unsigned-byte 8))) (subseq body 0))
+				        (t (error "fetch: :body expects a string or an (unsigned-byte 8) vector"))))
+				""");
 	}
 
 	// (defun rontolisp::%host-fetch-request (url options) ...) -> the request JSON, its
@@ -724,17 +745,12 @@ public final class HostFetchLibrary {
 					.append(agent
 							? " (rontolisp::%host-fetch-pairs (rontolisp::%host-fetch-agent (getf options :headers)))"
 							: " (rontolisp::%host-fetch-pairs (getf options :headers))");
-				// option<string>: an absent :body crosses as an ABSENT key -- a GET
-				// with any body key (even "") is a TypeError in the host's fetch.
-				case "body" -> optional.append("\n              (let ((body (getf options :body)))\n")
-					.append("                (if (stringp body) (list ")
+				// option<bool>: whether a body crosses beside the request. No :body is
+				// an ABSENT key -- a GET given a body, even an empty one, is a TypeError
+				// in the host's fetch.
+				case "body" -> optional.append("\n              (if (getf options :body) (list ")
 					.append(field.keyword())
-					.append(" body) nil))");
-				// An (unsigned-byte 8) :body crosses beside it, one character an octet.
-				case "octets" -> optional.append("\n              (let ((body (getf options :body)))\n")
-					.append("                (if (and body (not (stringp body))) (list ")
-					.append(field.keyword())
-					.append(" (map 'string #'code-char body)) nil))");
+					.append(" t) nil)");
 				// option<u32>: a deadline in milliseconds, carried by a program that
 				// names
 				// the option and absent from every other request; a reactor's host is

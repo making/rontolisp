@@ -195,4 +195,37 @@ class WasmIndexOrderTest {
 		assertThat(WasmIndexOrder.reorder(out).module()).isEqualTo(out);
 	}
 
+	// A slot of a table and a declaration are a use each: 160 in five slots and 170
+	// declared go in front of 126, no one's; the slots keep their order, a function a
+	// slot names is declared by it, and the declarations are sorted.
+	@Test
+	void theFunctionsASegmentNamesFollow() {
+		List<WasmSections.Section> sections = new ArrayList<>(WasmSections.parseSections(module()));
+		sections.add(2, new WasmSections.Section(4, new byte[] { 1, 0x70, 0, 7 }));
+		sections
+			.add(sections.size() - 1,
+					new WasmSections.Section(9,
+							WasmSections.elementPayload(List.of(
+									new WasmSections.ElementSegment(1, new int[] { 160, 3, 160, 160, 160, 160 }),
+									new WasmSections.ElementSegment(-1, new int[] { 170, 3, 0, 170 })))));
+		byte[] module = WasmSections.assemble(sections);
+		validate(module);
+
+		WasmIndexOrder.Reordered reordered = WasmIndexOrder.reorder(module);
+
+		validate(reordered.module());
+		int[] remap = Objects.requireNonNull(reordered.funcRemap());
+		assertThat(remap[150]).isEqualTo(125);
+		assertThat(remap[160]).isEqualTo(126);
+		assertThat(remap[170]).isEqualTo(127);
+		List<WasmSections.ElementSegment> elements = Objects.requireNonNull(WasmSections
+			.parseElements(Objects.requireNonNull(WasmSections.find(WasmSections.parseSections(reordered.module()), 9))
+				.payload()));
+		assertThat(elements).hasSize(2);
+		assertThat(elements.get(0).offset()).isEqualTo(1);
+		assertThat(elements.get(0).funcs()).containsExactly(126, 3, 126, 126, 126, 126);
+		assertThat(elements.get(1).declares()).isTrue();
+		assertThat(elements.get(1).funcs()).containsExactly(0, 127);
+	}
+
 }

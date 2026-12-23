@@ -23,7 +23,16 @@ whole before anything is written, with no check in a program whose constant cont
 JDK takes; `%c` of a byte, a short and a number that is no code point; `%#0Nx`; the
 boxes' `TYPE`, `Locale`'s extension keys, `translateEscapes`' high surrogate
 (`.kb/java-frontend.md`, "A format's control refused as a JDK refuses it"; `fmt/` of the
-k95 artefacts).
+k95 artefacts). 2026-12-24, done (`.kb/java-frontend.md`; the directory of the k95 artefacts in
+brackets): a JDK's pairs asked of a comparator by a sort of fewer than 32 elements (`sort/`) and
+by `TreeMap` and `TreeSet` (`tree/`); the empty collections one object each, a null asked of a
+`Set.of` or a `Map.of` refused, the words of a refused removal (`imm/`); type arguments found
+from what a call is given to (`infer/`); a collector's marks and its finisher (`coll/`); the
+halves of a pair written alone (`half/`); an enum leaving an interface's method to its
+constants, a constant named in full as a label over a type above its enum, `sealed` and
+`static` where the language implies them, `Collections.disjoint` and `copy`,
+`BinaryOperator.minBy` and `maxBy`, `binarySearch` and `fill` of a range (`idiom/`: 62 programs
+of everyday idioms answer as a JDK).
 
 **How a member's answer is learned**: a Java program printing a transcript, run under a
 JDK and under the four backends and compared -- a grid where the cases can be listed, a
@@ -33,27 +42,24 @@ checked exception, and a line that differs from a JDK by decision can be in no c
 
 ## The collections
 
-- **What k60 measured and left** (`deviations.md`): `List.of` of one or two refuses an
-  index with the array's words (a check in `ListN.get` was 440 B in every `List.of`
-  program); `List.of`'s iterator's `remove()` before `next()` is `IllegalStateException`
-  (an iterator class of its own); `Set.of` and `Map.of` answer a null asked for (some 300 B
-  in a program asking them) and `Map.of`'s views refuse a change that changes nothing
-  (`AbstractMap`'s views were 500 B); `Arrays.asList` refuses a removal with no message, a
-  JDK's says `remove` (its own iterator was 0.9 to 1.4 KB);
-  `List.of()`, `Set.of()`, `Map.of()` are new objects (k82 made them one object each as
-  static fields of `ListN` and two holders: +277 B in a `List.of` program, +812 B in
-  `SzAsList`, the global's default keeping a cast in every `toArray` a `List.of` list
-  reaches; a form the fold can read past is the lead); an `AbstractList` iterator past its
-  end has no cause (a `catch` would be in every program walking such a list); a map's
-  views are new at each call, so `m.values().equals(m.values())` is `false` (a field a
+- **What is left of the collections nothing changes** (`deviations.md`): `List.of` of one or two
+  refuses an index with the array's words (+632 B default, +264 `size` in every
+  `List.of(..).get` program, 2026-12-23); `Map.of`'s views refuse a change that changes
+  nothing (`AbstractMap`'s views were 500 B), and its entries answer a null asked for in a map
+  of none or of two and more (`imm/OneEntry.java`: 10 of 77 lines); `List.of` of an empty array
+  and `copyOf` of an empty collection are new objects; an `AbstractList` iterator past its
+  end has no cause (a `catch`: +7.1 KB default, +3.5 `size` in a program walking such a list);
+  a map's views are new at each call, so `m.values().equals(m.values())` is `false` (a field a
   view in every `HashMap` is some 275 B each).
-- **A sort and a `TreeMap` ask their comparator about other pairs than a JDK's**
-  (`SortCalls.java`; `deviations.md`): `Arrays.sortObjects` is a merge sort of our own; a
-  JDK's call sequence is its documented adaptive merge sort's. Matching it is writing that
-  sort from its published description and comparing call sequences on seeded runs. What
-  the sort a program pays for weighs: `Arrays.merge` is 2,976 B of wasm for some 45 lines
-  and `sortObjects` 296 B (`SzSortCmp` of the k82 work, 140,240 B); at that rate a sort with
-  runs and galloping is some 15 KB, in every program that sorts objects.
+- **A sort of 32 elements or more asks its comparator about other pairs than a JDK's**
+  (`deviations.md`). The whole published sort is written and asks exactly a JDK 25's
+  (`sort/Sorting.java`, `SortLib.java`: 0 of 9,000 seeded rounds differ), refusing a comparator that
+  contradicts itself; it is +12.3 to 15.3 KB of wasm (default), +4.9 to 6.8 (`size`) in every
+  program sorting objects. Lead: a question answered while the program is compiled, whether its
+  comparators can be seen asking (one prints, counts or stores) -- no analysis says that yet.
+- **A view of a range of a `TreeMap`** counts its size at each call, where a JDK's does once until
+  the map changes, and its `keySet()` asks about fewer pairs in a removal
+  (`tree/TreeViews.java`: 57 of 2,351 lines).
 - **A bridge's cast is made in a dispatcher's arms only**: a call going straight to its one
   body and a lambda take a value of another class unchecked (`deviations.md`). A dispatcher
   made for the one body was 2.6 KB in a program putting into an `EnumMap` through `Map`.
@@ -106,8 +112,9 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   parallel `sorted().skip(n).count()` runs its stages where a sequential one does not, the
   one line of the count grid that differs. `trySplit` answers `null` everywhere (a JDK's
   `Random.ints()`, `AbstractIntSpliterator` and `PriorityQueue`'s split).
-- A collector's `finisher` is always called and the marks of a collector of the program's
-  own class are not read by the collectors wrapping it (`Collected.marks`).
+- A collector made of one of the program's own class asks for that one's members in another
+  order (`coll/OwnColl.java`: 32 of 130 lines) and refuses a `null` for one when it is used
+  (`coll/Nulls.java`: 14 of 201).
 - `unordered()` of a source in no order is a new stream here and the stream itself under a
   JDK; `String.lines()`' spliterator estimates `Long.MAX_VALUE`, a JDK's the characters left
   plus one.
@@ -197,17 +204,14 @@ checked exception, and a line that differs from a JDK by decision can be in no c
 
 ## The members met and left
 
-- **A surrogate written alone on wasm** (`deviations.md` names it beside the threads of a
-  `.wasm`): written to the standard output, a surrogate with no partner is `?` and two
-  halves printed one after the other are their character on the interpreter and the JVM
-  (the host's encoder holds a high surrogate for the next write), as under a JDK, and three
-  bytes each on wasm (`PrintHalves.java`, `Seams.java` of the k82 artefacts;
-  `s.chars().forEach(c -> System.out.print((char) c))` meets it since `chars()` answers the
-  units). The write of `_write_str` (P1) and of the component's output stream would hold a
-  high surrogate's three bytes and turn a lone one into `?` -- a scan of every write, in
-  every program that prints; measure that first. And `getBytes` of such a string is its
-  three bytes on every backend where a JDK writes `?` (`%java-utf8-bytes` is the host's
-  `string-to-octets`).
+- **The half of a surrogate pair a program is not told to hold** (`deviations.md`;
+  `half/Half.java`): one cast from a computed number (`(char) n`: in every other program), one
+  only appended to a builder, one a dependency makes is its three bytes in `getBytes`, and on
+  wasm on the standard output. Asking every program is a scan of each write (+1,275 B default,
+  +493 `size`). A string read back to front by `charAt` gives code points.
+- **Type arguments not found** (`infer/`, 4 of 205 lines): a `List<Object>` wanted of
+  `filtering`, `mapping` or `partitioningBy` over `toList()`; a block lambda's `return new
+  TreeSet<>(comparing(s -> ..))`.
 - **`getNumericValue` of a number that is no digit** (`'Ⅷ'`, `'²'`, `'½'`) is -1 where a JDK
   answers 8, 2 and -2: 1,159 code points in some 520 runs (`NumericValues.java` of the k71
   probes), 4 KB as text, which would be in every program calling `getNumericValue` -- and
@@ -233,9 +237,19 @@ checked exception, and a line that differs from a JDK by decision can be in no c
 - **Members met and left refused** (each refused by name; add where one is met):
   `Runtime.totalMemory` / `freeMemory` / `maxMemory` (the interpreter and the JVM can answer
   their host's; a `.wasm` has no measure of its collector's heap: what it answers is a
-  decision to make); the charsets' `aliases()`, `UTF-32` and the other names a JDK has;
+  decision to make -- `maxMemory` documents `Long.MAX_VALUE` for no limit); the charsets' `aliases()`, `UTF-32` and the other names a JDK has;
   `Random.nextGaussian(mean, stddev)` and `nextExponential`, which a JDK draws by an algorithm
-  of its own (k47's `Rand.java`).
+  of its own (k47's `Rand.java`). **What else the library's classes lack**
+  (`idiom/missing.py` lists a class's from `jdk-members.txt`, 2026-12-24), the likeliest met first:
+  `ThreadLocalRandom`; `Arrays.mismatch`, `compare`, `equals` of ranges, `parallelPrefix`,
+  `parallelSort`, `sort` of a `byte[]`, a `short[]` or a `float[]`, `copyOf` of the last two;
+  `ExecutorCompletionService`; `Collections.checkedList` and its kin, `asLifoQueue`; the plain,
+  opaque, acquire and release forms of the atomics; `Reader.readAllLines` and its kin (JDK 25);
+  `Class.getPermittedSubclasses`; `SplittableRandom`, `StreamTokenizer`, `PipedInputStream`,
+  `SimpleDateFormat`, `Collator`, `BreakIterator`, `ScopedValue`, `ObjectOutputStream`.
+- **`Class.toGenericString()` leaves out `sealed` and `non-sealed`** (`deviations.md`): written,
+  they were +705 to +788 B in the Spring programs, whose libraries reach the member
+  (2026-12-24); a form only the program's own call pays for is the lead.
 - **What a format writes otherwise than a JDK** (`deviations.md`; `fmt/Lit.java`): a
   `MissingFormatArgumentException` names its specifier as the control writes it, where a JDK
   writes the flags in its order, the index after them and a `T`'s letter in capitals (from

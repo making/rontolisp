@@ -152,6 +152,7 @@ HTTP リアクター — ホストがエントリポイントを呼ぶ `--no-was
 | --- | --- | --- |
 | リクエストボディ | エンベロープの `"body"` キー | `env.readRequestBody(ptr, cap) -> i32`、1 回の呼び出しで 1 チャンク |
 | レスポンスボディ | ヘッドの `"body"` キー | `env.writeResponseBody(ptr, len)`、1 回の呼び出しで 1 チャンク |
+| `rontolisp:fetch` のリクエストボディ (`--host-fetch`) | `env.fetch` の第 2 引数、オクテット | 同じ |
 | `rontolisp:fetch` の応答ボディ (`--host-fetch`) | 応答ヘッドの `"body"` キー | `env.readResponseBody(ptr, cap) -> i32` |
 | ホスト側の状態 | なし | 読み取りインポートごとに 1 カーソル |
 | バイナリボディ | 生き残らない — `ff fe 41` は `ef bf bd ef bf bd 41` になる | 正確に渡る |
@@ -200,7 +201,7 @@ import { instantiate, suspending } from "./worker.js";
 
 const lisp = instantiate(module, {
   env: {
-    fetch: suspending(async (request) => hostFetch(request)),
+    fetch: suspending(async (request, body) => hostFetch(request, body)),
     readResponseBody: suspending(async () => nextChunk()),
     readRequestBody: () => take(requestBody),
     writeResponseBody: (chunk) => chunks.push(chunk),
