@@ -32,6 +32,11 @@ the SNAPSHOTs into the own directory and reads everything else from the shared o
 `MavenBuildE2eTest`'s child builds get only `-Dmaven.repo.local`; export
 `MAVEN_ARGS=-Dmaven.repo.local.tail=$HOME/.m2/repository` and they inherit the tail too.
 
+**`git-commit-id` in a linked worktree walks the main one's untracked files** (JGit, for its dirty
+flag): over five minutes with the scratch directories of `.claude/` there (2026-12-23).
+`-Dmaven.gitcommitid.skip=true -Dgit.commit.id.abbrev=<id> -Dgit.branch=<name>` gives the build
+the two values it reads.
+
 `MavenBuildE2eTest` shells out to the Maven running it (`${maven.home}`) on its local repository
 (`${settings.localRepository}`), and its offline jar fixture declares the
 `maven-{resources,compiler,surefire,jar}-plugin.version` the module's pom pins -- all passed by
