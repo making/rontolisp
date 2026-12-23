@@ -96,13 +96,13 @@ public final class InflateLibrary {
 			}
 			rest = cons.cdr();
 		}
-		return rest instanceof LispSymbol symbol && isEntry(symbol.name());
+		return rest instanceof LispSymbol symbol && isEntry(symbol);
 	}
 
 	// Whether the symbol names one of the three entries, in any spelling: the scan runs
 	// before PackageResolver, so it normalizes the qualifier itself.
-	private static boolean isEntry(String symbolName) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
+	private static boolean isEntry(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
 		return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && ENTRIES.contains(qn.member());
 	}
 
@@ -112,7 +112,7 @@ public final class InflateLibrary {
 		for (LispVal form : program) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 					&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons rest
-					&& rest.car() instanceof LispSymbol name && isEntry(name.name())) {
+					&& rest.car() instanceof LispSymbol name && isEntry(name)) {
 				return true;
 			}
 		}
