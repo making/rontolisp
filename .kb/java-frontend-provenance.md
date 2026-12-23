@@ -473,9 +473,11 @@ own" is a number of our own, not a JDK's.
   calendar (`rontolisp.internal.Dates`). `Timestamp`'s split of an instant is floor
   division, checked against the grid.
 - **k47 the sorted collections** (`TreeMap`, `TreeSet`, the navigable interfaces, their
-  `Collections` wrappers, `ConcurrentSkipListMap`/`Set`, `EnumSet`, `EnumMap`): the tree is
-  Adelson-Velsky and Landis's (1962), balanced by heights, where a JDK's is red-black; the
-  skip list is that tree under a monitor. `AbstractSet.removeAll` and `Map.remove` /
+  `Collections` wrappers, `ConcurrentSkipListMap`/`Set`, `EnumSet`, `EnumMap`): the tree is the
+  red-black one of Cormen, Leiserson and Rivest, *Introduction to Algorithms*, which `TreeMap`'s
+  documentation names; what the book leaves open (the colours of a tree made of sorted keys, which
+  comparisons a member makes beside the search) was read off the pairs a JDK's comparator is
+  asked about (`TreeSeq.java`, `TreeViews.java`); the skip list is that tree under a monitor. `AbstractSet.removeAll` and `Map.remove` /
   `replace` of a value are the documentation's own statements. `Random`'s `nextBytes` and
   `nextFloat()` are the algorithms the documentation states; its draws between bounds the
   streams' (k26) and, for bounds too far apart, the one of five candidate formulas giving a
@@ -495,7 +497,10 @@ own" is a number of our own, not a JDK's.
   (`JavaFormatControls`, `%java-format-check`): which flags, widths and precisions a
   conversion takes is the `Formatter` documentation's table; the order of the refusals, their
   words, the text after a `%` that is no specifier and a number past an int are JDK 25's
-  answers (`fmt/`), as the Clojure front end's table of steps was.
+  answers (`fmt/`), as the Clojure front end's table of steps was. **The sort of fewer than 32
+  elements**: the description of the list sort `Arrays.sort`'s documentation names (Tim Peters,
+  `listsort.txt`, a text of CPython's source, read as text), what it leaves open settled by
+  the pairs a JDK's comparator is asked about (`SortSeq*.java`).
 - **k85 `Formatter`, `Formattable`, `%g` `%a` `%t`**.
 - **k72 `StringJoiner`, `StringTokenizer`, `BitSet`, `Scanner`, `Readable`, `Buffer`,
   `CharBuffer`, hexadecimal floats**:

@@ -226,7 +226,7 @@ rontolisp fetch-post.lisp -o FetchPost.class
 java FetchPost
 ```
 
-WASM componentにコンパイルして (wasmtime 46+。外向きHTTPを許可する
+WASM componentにコンパイルして (wasmtime 50+。外向きHTTPを許可する
 `-S http=y` に注意 — これがないと `wasi:http` のimportが提供されず、
 インスタンス化に失敗します):
 

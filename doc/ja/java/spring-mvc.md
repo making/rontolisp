@@ -347,16 +347,16 @@ JDK との違いはログにあり、レスポンスにはありません。Spri
 
 | | サイズ | gzip -9 | 起動 |
 | --- | --- | --- | --- |
-| コンポーネント（`wasmtime serve`） | 3,951,116 B | 2,043,769 | インスタンスの最初のリクエストは 0.09〜0.14 秒 |
-| 起動処理を残したコンポーネント | 4,393,507 B | 2,075,822 | 1.1〜1.3 秒。このときインスタンスが起動する |
-| `<optimize>size</optimize>` のコンポーネント | 15,054,984 B | 4,130,780 | 2.5〜2.6 秒 |
-| 既定のレベルのコンポーネント | 25,450,662 B | 5,081,956 | 1.7〜1.8 秒 |
-| Worker（`startupImage` `all`） | 3,832,167 B | 2,004,923 | node 24 での最初のリクエストは、メモリを LZ4 で格納したとき 220〜346 ms。Huffman 符号で格納した現在は、インスタンスの生成が約 6 ms 長くなる |
-| 起動処理をモジュールに残した Worker | 4,251,897 B | 2,035,079 | 1.2〜1.3 秒 |
+| コンポーネント（`wasmtime serve`） | 3,804,783 B | 2,012,906 | インスタンスの最初のリクエストは 0.09〜0.14 秒 |
+| 起動処理を残したコンポーネント | 4,215,065 B | 2,039,020 | 1.1〜1.3 秒。このときインスタンスが起動する |
+| `<optimize>size</optimize>` のコンポーネント | 14,731,954 B | 4,037,063 | 2.5〜2.6 秒 |
+| 既定のレベルのコンポーネント | 24,740,824 B | 4,960,183 | 1.7〜1.8 秒 |
+| Worker（`startupImage` `all`） | 3,683,920 B | 1,972,593 | node 24 での最初のリクエストは、メモリを LZ4 で格納したとき 220〜346 ms。Huffman 符号で格納した現在は、インスタンスの生成が約 6 ms 長くなる |
+| 起動処理をモジュールに残した Worker | 4,072,023 B | 1,997,056 | 1.2〜1.3 秒 |
 
 Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB）大きくなりますが、Cloudflare の
-無料プランの Worker に許される gzip 後 3 MiB に収まります。残りは 1,141 KB です。`mvn package` は 2 つのモジュールを同時にコンパイルし、約 5 分かかり、メモリを約 10 GB 使います（`-Xmx8g` では 7 GB です。マシンの負荷が高く、JVM のヒープを広げられるときは 10 GB を超えます）。Maven を実行する JVM のヒープの上限が 6 GiB に満たないときは 1 つずつコンパイルし、約 10 分かかり、メモリを約 5.5 GB 使います（[`concurrent`](../compiling/maven-plugin.md#wasm) でどちらかに決められます）。Linux では、2 回目以降のビルドを rontolisp のネイティブバイナリでコンパイルします（[`engine`](../compiling/maven-plugin.md#wasm)）。モジュールは同じで、時間も約 5 分のままですが、プロセッサ時間は約半分になり、メモリはモジュールごとのプロセスが約 4 GB ずつ使います。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
-コントローラーの Worker（下の[例](#the-example)）は 1.83 MB です。
+無料プランの Worker に許される gzip 後 3 MiB に収まります。残りは 1,173 KB です。`mvn package` は 2 つのモジュールを同時にコンパイルし、約 5 分かかり、メモリを約 10 GB 使います（`-Xmx8g` では 7 GB です。マシンの負荷が高く、JVM のヒープを広げられるときは 10 GB を超えます）。Maven を実行する JVM のヒープの上限が 6 GiB に満たないときは 1 つずつコンパイルし、約 10 分かかり、メモリを約 5.5 GB 使います（[`concurrent`](../compiling/maven-plugin.md#wasm) でどちらかに決められます）。Linux では、2 回目以降のビルドを rontolisp のネイティブバイナリでコンパイルします（[`engine`](../compiling/maven-plugin.md#wasm)）。モジュールは同じで、時間も約 5 分のままですが、プロセッサ時間は約半分になり、メモリはモジュールごとのプロセスが約 4 GB ずつ使います。何も変えないビルドは何も再コンパイルしません。起動のコードを手で書いた同じ種類の
+コントローラーの Worker（下の[例](#the-example)）は 1.68 MB です。
 
 ## 例
 
@@ -364,20 +364,20 @@ Jackson によって Worker のモジュールは 1.0 MB（gzip 後で 0.45 MB�
 は、上のコントローラーと起動のコードを Maven プロジェクトにしたものです。インタプリタ、JVM、
 `wasmtime serve` のコンポーネント、Cloudflare Worker
 （[`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller)）
-のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 1.83 MB、gzip で 0.91 MB です
+のどれでも、JDK と同じレスポンスを返します。Worker のモジュールは約 1.68 MB、gzip で 0.87 MB です
 （[`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed)）。
-Spring Framework の上の WebMvc.fn の hello world は 0.76 MB、gzip で 0.42 MB です
+Spring Framework の上の WebMvc.fn の hello world は 0.72 MB、gzip で 0.41 MB です
 （[MVC.fn かアノテーションのコントローラーか](webmvc-fn.md#mvcfn-or-annotated-controllers)）。
 [Spring Boot のアプリケーション](#a-spring-boot-application)と同じく、`mvn package` が `wasm` ゴールの
 2 つ目の実行で Worker を `target/worker/` に書き出します。`webmvc` プロファイル（`mvn -Pwebmvc package`）は、
-同じコントローラーをコンポーネントスキャンと Spring の AOT エンジンで動かします。その Worker は約 2.0 MB、
+同じコントローラーをコンポーネントスキャンと Spring の AOT エンジンで動かします。その Worker は約 1.9 MB、
 gzip で 1.0 MB で、node での最初のリクエストは 0.3 秒です。どちらのモジュールも、起動処理をコンパイル時に
 実行すると小さくなり、インスタンスの最初のリクエストも短くなります。コンポーネントの実行は
 `startupImage` で `config` を指定し（起動処理の `PORT` は未設定）、Worker の実行は既定のレベルで起動処理を
 実行します。Spring のコンテキストが保持する開始時刻（`StaticWebApplicationContext.startupDate`）は、
 インスタンスの開始時に読み直して書き込みます
 （[起動処理をコンパイル時に実行する](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)）。
-コンポーネントも `closed` でコンパイルし、1.90 MB、gzip で 0.93 MB です（既定のレベルでは 11.6 MB と 2.5 MB）。
+コンポーネントも `closed` でコンパイルし、1.75 MB、gzip で 0.90 MB です（既定のレベルでは 10.9 MB と 2.3 MB）。
 
 [`examples/java/spring-proxies/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-proxies)
 は、そのようなアプリケーションで Spring のプロキシ（プロキシされる `@Configuration` とクラスベースの AOP

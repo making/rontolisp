@@ -41,7 +41,7 @@
   [`rontolisp:tcp-connect`](rontolisp-tcp-connect.md) と同じく解決します
   (`-S allow-ip-name-lookup=y` を付けます)。`--component` でコンパイルし、
   `wasmtime run -S inherit-network=y` で
-  実行します(wasmtime 46+)。バインド失敗は `nil` を返します。
+  実行します(wasmtime 50+)。バインド失敗は `nil` を返します。
   Preview 1(コアモジュール)モードでは呼び出し時エラーです。
 - **ネイティブ実行ファイル**(`--native`): インタープリタ/JVM と同じです --
   ランナーがポートをバインドし、`host` にはホスト名も IP リテラルも指定でき、

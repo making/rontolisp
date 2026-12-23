@@ -88,9 +88,9 @@ What stays inline in the resume is the await-bearing statements, bounded twice:
   (`Frame.ownerSlot`), and a name still in `ctx.locals`. The prologue restores only the parameters
   and what some site needs (`spilledSlots`); where a needed local is stored, at its sites or behind
   its writes: [async-await.md](async-await.md), "What a suspend site costs"; the closure environment
-  comes back from the frame, not the spill. A liveness pass over the bytes (`WasmCarriedLocals`'
-  kind) cannot find this: it does not know `$rt`, so every guarded binder reads as a conditional
-  write and every local as live at the prologue.
+  comes back from the frame, not the spill. A liveness pass over the bytes cannot find this: it
+  does not know `$rt`, so every guarded binder reads as a conditional write and every local as live
+  at the prologue.
 - **Past `CHUNK_TARGET_BYTES` the top level continues in resumes of its own**
   (`WasmAsyncEmit.compileTopLevelPieces`): body, its sites' stores as if made at the sites, and
   prologue measured before each await-bearing statement. The first resume then only awaits the

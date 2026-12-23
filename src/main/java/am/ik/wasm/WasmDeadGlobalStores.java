@@ -530,36 +530,11 @@ public final class WasmDeadGlobalStores {
 			this.same = new boolean[n];
 			// The save slots: a local written only by `global.get G; local.set S`, read
 			// only by `local.get S; global.set G`.
-			// A local carried across a block on the operand stack -- a run of local.get
-			// in
-			// front of a block of one result, the same locals written back in reverse
-			// behind the local.set taking its result -- keeps its value through it.
-			boolean[] carried = new boolean[n];
-			for (int b = 0; b < n; b++) {
-				Instr opener = code.get(b);
-				if (opener.op != Instruction.BLOCK || opener.blockType == null || !opener.blockType.params().isEmpty()
-						|| opener.blockType.results().size() != 1 || opener.match + 1 >= n
-						|| code.get(opener.match + 1).op != Instruction.SET_LOCAL) {
-					continue;
-				}
-				for (int k = 0; b - 1 - k >= 0 && opener.match + 2 + k < n; k++) {
-					Instr push = code.get(b - 1 - k);
-					Instr pop = code.get(opener.match + 2 + k);
-					if (push.op != Instruction.GET_LOCAL || pop.op != Instruction.SET_LOCAL || push.a != pop.a) {
-						break;
-					}
-					carried[b - 1 - k] = true;
-					carried[opener.match + 2 + k] = true;
-				}
-			}
 			BitSet written = new BitSet();
 			BitSet foul = new BitSet();
 			for (int i = 0; i < n; i++) {
 				Instr in = code.get(i);
 				int local = (int) in.a;
-				if (carried[i]) {
-					continue;
-				}
 				switch (in.op) {
 					case Instruction.SET_LOCAL -> {
 						written.set(local);

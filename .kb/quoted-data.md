@@ -130,12 +130,9 @@ time. Across every GC-wasm leg of `examples/`:
   5,813 allocations in the ningle Worker's `%asdf-registry%`, 4,692 in its
   `%class-meta-table`, and 3,493 in tiny-routes.
 - In tiny-routes and clack a different function compiles for as long or longer. In ningle that
-  was fast-http's `parse-request`, until the
-  landing-pad refresh was narrowed to the live locals (`.kb/wasm-landing-pad-refresh.md`,
-  "Cost"). Since then
-  ningle's slowest function IS the `%asdf-registry%` datum. The datum's body did not change; the
-  earlier ordering was
-  measured with the unnarrowed `parse-request` compiled before it in the same process.
+  was fast-http's `parse-request`, while landing pads wrote back every local (gone,
+  `.kb/wasm-landing-pad-refresh.md`). Since then
+  ningle's slowest function IS the `%asdf-registry%` datum, whose body did not change.
 
 Parallel compilation hides the datum's cost: on ningle the split would shave only a small
 part of the wall time, and nothing on a machine whose cores are all busy. That is not worth a new emission shape, so the split is not built. It becomes

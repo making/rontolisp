@@ -4,7 +4,7 @@ Give `rontolisp` an output path ending in `.wasm` with `-o`, and it compiles the
 source to a WebAssembly binary instead of interpreting it. As with the JVM
 backend, the output extension selects the target, and the binary is emitted by
 hand without a third-party assembler. Examples below assume
-[wasmtime](https://wasmtime.dev/) 47+, which enables wasm-GC and
+[wasmtime](https://wasmtime.dev/) 50+, which enables wasm-GC and
 exception-handling by default:
 
 ```bash
@@ -21,6 +21,13 @@ wasmtime run hello.wasm
 3
 ```
 
+An older wasmtime is not a substitute. Releases before 48.0.4, and 49.0.0 and
+49.0.1, can lose a value held across a call that exits by a condition or a
+`throw`, and the program then traps or reads another object
+([GHSA-hw8m-q44c-ggrf](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-hw8m-q44c-ggrf)).
+A host that embeds wasmtime needs the fix too: Spin has it from 4.2.2 on, and
+wasmCloud's `wash` from 2.11.0 on.
+
 ## Choosing an Output
 
 Two independent choices determine the shape of the output:
@@ -28,7 +35,7 @@ Two independent choices determine the shape of the output:
 - **Value model.** By default, values live on the WebAssembly **GC heap**
   (integers as `i31ref`, boxed as a signed 64-bit struct past the fixnum
   range and as a limb-based big integer past that, floats boxed in a struct), which supports the **full
-  language** but requires a wasm-GC capable runtime (wasmtime 14+, Node 22+,
+  language** but requires a wasm-GC capable runtime (wasmtime 50+, Node 22+,
   current browsers). `--no-gc` instead lowers a **pure-compute subset** of the
   language onto unboxed `i64`/`f64` scalars and linear-memory strings — the
   result is a plain MVP module that runs on **any** WebAssembly engine and is
@@ -48,7 +55,7 @@ Crossing the two axes gives the six shapes:
 | --- | --- | --- | --- | --- |
 | WASI command module | (none) | full | wasm-GC engine with WASI Preview 1 (`wasmtime run`) | [wasm-GC core module](../guides/wasm-gc-module.md) |
 | Library (reactor) module | `--no-wasi` | full (pure-compute exports) | any wasm-GC engine, no imports needed (Node 22+, current browsers; `--host-random` and `--host-output` add one host import each, `--host-fetch` two, `--host-sockets` the socket functions, `--host-timer` up to four that only a JSPI host answers) | [`--no-wasi` reactor mode](../guides/wasm-gc-module.md#no-wasi-reactor-mode) |
-| WASI 0.3 component | `--component` | full, plus component-only I/O (`rontolisp:fetch`, TCP sockets) | wasmtime 46+ or another component host with wasm-GC | [WASI 0.3 component](../guides/wasm-component.md) |
+| WASI 0.3 component | `--component` | full, plus component-only I/O (`rontolisp:fetch`, TCP sockets) | wasmtime 50+ or another component host with wasm-GC | [WASI 0.3 component](../guides/wasm-component.md) |
 | Reactor component | `--component --no-wasi` | full (pure-compute exports) | any component host with wasm-GC, empty import object | [Reactor components](../guides/wasm-component.md#reactor-components---component---no-wasi) |
 | Plain core module | `--no-gc` | numeric/string [subset](../guides/wasm-nogc.md#eligible-subset) | **any** WebAssembly engine, even without wasm-GC or SIMD | [Non-GC output](../guides/wasm-nogc.md) |
 | Compact typed component | `--no-gc --component` | numeric/string [subset](../guides/wasm-nogc.md#eligible-subset) | any component host, **zero flags** | [Compact component output](../guides/wasm-nogc.md#compact-component-output---no-gc---component) |
@@ -68,7 +75,7 @@ call, a call through a function value or `apply`, a call in the tail of a `cond`
 `((lambda ...) ...)`, and the value of a `return-from`/`return` that leaves the
 function, from a loop body too. A call inside a special binding,
 an `unwind-protect` or a `handler-case` keeps its frame. The engine must support
-tail calls (wasmtime 21+, Chrome 112+, Firefox 121+, Safari 18.2+).
+tail calls (wasmtime, Chrome 112+, Firefox 121+, Safari 18.2+).
 
 ## Host Boundaries
 
@@ -498,7 +505,7 @@ A served component of any language grows the engine's heap by the size of its co
 instance starts, at every level (1 to 64 MiB; a small program stays at 1 MiB), and packs its
 data at `closed` as every other module does.
 [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application) under
-`wasmtime serve` is 4,393,507 B (gzip -9 2,075,822) against 15,054,984 B (4,130,780) at
+`wasmtime serve` is 4,215,065 B (gzip -9 2,039,020) against 14,731,954 B (4,037,063) at
 `size`, and answers its first request in 1.1-1.3 s against 2.5-2.6.
 
 Where the host has events of its own to hand among the threads -- `--native`,
@@ -623,9 +630,9 @@ the other, the memory of two --, and keeps the smaller module: a start-up that l
 objects and decides little of the code after it is left to its module. The measure is the
 module as it is stored. Compressed, the objects take more than the code they stand for, so the
 two modules are nearer there, and the module kept can be the larger one:
-[`rest-controller`](../java/spring-mvc.md)'s Worker is 1,740,652 B (gzip -9 882,281)
+[`rest-controller`](../java/spring-mvc.md)'s Worker is 1,675,202 B (gzip -9 869,183)
 with its start-up run where it is compiled, and spends 658 ms of CPU time on its first
-request under node 24, against 2,002,457 B (963,752) and 720 ms with it left to the
+request under node 24, against 1,922,107 B (944,762) and 720 ms with it left to the
 module.
 `rontolisp -Drontolisp.startup-image.debug=true ...` says on standard error what came of a
 start-up, whether it read the clock and what the second run found, and the two modules' sizes,
@@ -634,12 +641,12 @@ stored and deflated.
 `all` keeps the module of the start-up run here whatever its size, compiled once: for the
 time of an instance's first request, and for a start-up whose heap depends on the clock other
 than through readings written again.
-`rest-controller`'s Worker under `@EnableWebMvc` is then 1,940,360 B (gzip -9 997,966)
-against 2,198,761 B (1,055,644) with its start-up left to the module, and answers its first
+`rest-controller`'s Worker under `@EnableWebMvc` is then 1,869,446 B (gzip -9 983,565)
+against 2,112,081 B (1,035,504) with its start-up left to the module, and answers its first
 request under node 24 in 279-345 ms where that one takes 602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
-Worker is 3,832,167 B (2,004,923) against 4,251,897 B (2,035,079), and spends 623 ms of
-CPU time on its first request against 5,289; its component is 3,951,116 B (2,043,769) against
-4,393,507 B (2,075,822), and answers its first request under `wasmtime serve` in 0.09-0.14 s
+Worker is 3,683,920 B (1,972,593) against 4,072,023 B (1,997,056), and spends 623 ms of
+CPU time on its first request against 5,289; its component is 3,804,783 B (2,012,906) against
+4,215,065 B (2,039,020), and answers its first request under `wasmtime serve` in 0.09-0.14 s
 against 1.1-1.3. The Maven plugin's `wasm` goal takes any level for one execution, as its
 [`startupImage`](maven-plugin.md#wasm) parameter.
 
@@ -706,7 +713,7 @@ It works on Preview 1, `--component` and `--native` alike, and is off by
 default. A program without a catching form (`handler-case`, `ignore-errors`,
 `unwind-protect`, ...) otherwise stops on a bare trap with no report at all;
 the option gives it the `Unhandled condition:` line as well, and with it the
-exception-handling proposal a catching form needs (wasmtime 37+), except under
+exception-handling proposal a catching form needs, except under
 `--no-wasi`, whose standard error goes nowhere. It adds nothing to a program
 given with `-e`, which has no file to point into. Each file is named by its simple
 name (no directory), as a JDK stack trace names a source file, so the module does not

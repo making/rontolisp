@@ -57,7 +57,7 @@ final class WasmLambdaCompiler {
 		// so a consumer behind a funcall reads the closure's own values and nothing
 		// older. Only in a program whose spill global exists.
 		List<LispVal> bodyExprs = ctx.globalIndices.containsKey(LispNames.MV_SPILL)
-				? LispMacroExpander.settleFunctionBody(nf.body()) : nf.body();
+				? LispMacroExpander.settleFunctionBody(nf.body(), ctx.restartMode) : nf.body();
 
 		// Free variable analysis. A global, function or built-in name shadowed by a
 		// lexical binding visible at this lambda's creation site (an enclosing let
@@ -162,7 +162,7 @@ final class WasmLambdaCompiler {
 		// The body is a function body however it is called: its tail settles the
 		// multiple-value channel (see compileValue).
 		List<LispVal> bodyExprs = ctx.globalIndices.containsKey(LispNames.MV_SPILL)
-				? LispMacroExpander.settleFunctionBody(nf.body()) : nf.body();
+				? LispMacroExpander.settleFunctionBody(nf.body(), ctx.restartMode) : nf.body();
 		List<LispVal> callArgs = call.toList();
 		int required = nf.required();
 		int positional = required + nf.optionals();
@@ -186,7 +186,6 @@ final class WasmLambdaCompiler {
 		// (.kb/core-representation.md).
 		Set<String> capturedParams = FreeVarAnalyzer.findCapturedVars(bodyExprs, new HashSet<>(paramNames),
 				ctx.functions.keySet(), ctx.captureMemo);
-		capturedParams.addAll(WasmLandingPad.regionAssignedVars(bodyExprs, new HashSet<>(paramNames), ctx.regionMemo));
 		// What an outer binding of a parameter's name was -- a raw local, a declared
 		// range or array kind, a cell -- stops answering for the body.
 		WasmShadowedNames outer = WasmShadowedNames.shadow(paramNames, ctx);

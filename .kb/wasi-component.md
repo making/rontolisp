@@ -10,8 +10,9 @@ Preview 1 core module (no regression).
 `canon lift` (no callback), so the synchronous `stream.*`/`future.*` built-ins block
 cooperatively and the adapter stays straight-line. A SERVE component's `handle` is instead a
 CALLBACK async lift against the core's real `async_cb` (`.kb/async-await.md`). Hosts:
-`wasmtime run` 46+, `wasmtime serve`, wasmCloud (wash 2.5.2, `dev.wasm_proposals: [gc,
-exception-handling, component-model-async]`).
+`wasmtime run` and `serve` 50+, wasmCloud (wash 2.11.0+, `dev.wasm_proposals: [gc,
+exception-handling, component-model-async]`), Spin 4.2.2+; what the floor rests on is
+[running-backends.md](running-backends.md), "The documented floor".
 
 Assembly: `WasmComponentBuilder` (codegen.wasm) over `am.ik.wasm.ComponentWriter`. Fixed byte
 blobs (`import-block.bin`, `mem.wasm`, `adapter.wasm`) load from classpath resources under
@@ -27,10 +28,12 @@ put a collection inside the throwing call: the pre-grow scales with code bytes, 
 size change moved the collection, and the module was correct all along. The cause --
 Cranelift handing the landing pad a wasm local as an exceptional-edge argument evaluated
 before the call, so a copying collection during the call left it stale -- is in
-`.kb/wasm-landing-pad-refresh.md` with the 30-line wat that reproduces it on any wasm-GC
-engine build, and the backend now refreshes every local at the top of every landing pad.
-A `cast failure` from a case you did not touch is still worth a `-C collector=drc` run
-first, but a green `drc` now means a NEW stale-reference path, not this one; run it in a
+`.kb/wasm-landing-pad-refresh.md` with the 30-line wat that reproduces it. wasmtime fixed it in
+48.0.4 and 49.0.2; the documented floor (`.kb/running-backends.md`) is past both, and nothing in
+the module works around it.
+A `cast failure` from a case you did not touch: the wasmtime's version first (below the floor it is
+this defect), then a `-C collector=drc` run, whose green means a stale-reference path of our own or
+a new one of the engine's; run it in a
 FRESH directory (`CiSpecE2eTest` does), because a corpus case counts directory entries and
 a leftover one shifts every collection.
 

@@ -100,9 +100,12 @@ rontolisp の Common Lisp フロントエンドは意図的に小さくした Co
 (`find-restart`/`compute-restarts` の省略可能なコンディション引数は無視されます)。
 [`check-type`](../reference/macros/check-type.md) /
 [`assert`](../reference/macros/assert.md) /
-[`ccase`](../reference/macros/ccase.md) は依然として `store-value` リスタートを
-提供せずにエラーを通知します。`--no-gc` ではリスタートフォームは主フォームへ
-退化します(そのバックエンドにはコンディションオブジェクトがありません)。
+[`ccase`](../reference/macros/ccase.md) /
+[`ctypecase`](../reference/macros/ctypecase.md) が `store-value` リスタートを
+提供するのは、リスタートシステムを使うプログラムだけです(渡された値は place に
+格納され、テストがやり直されます)。それを使わないプログラムでは、リスタートを
+確立せずにエラーを通知するライト展開のままです。`--no-gc` ではリスタートフォームは
+主フォームへ退化します(そのバックエンドにはコンディションオブジェクトがありません)。
 wasm-GC バックエンドで捕捉できるのは**シグナルされた**コンディションのみです —
 ランタイムトラップは依然として中断させます。
 

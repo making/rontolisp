@@ -120,3 +120,34 @@ Measured and not kept: a missing argument spelled as a JDK spells it from `%java
 +560 B in every program that formats; a program's class named in a mismatch, +580 B; the
 check with undeclared integers, 6.4 KB in `SzComputed` (4.6 KB declared); the getters'
 fields and a parse in `raised`, +2.1 KB in `SzCatchFormat` (+0.8 KB reading the message).
+
+## sort/, tree/, imm/ (2026-12-23, JDK 25.0.5.1)
+
+Programs written here. `sort/`: `Cand.java` is the sort of Tim Peters' `listsort.txt`, each thing the
+text leaves open a setting; `SortSeq.java` .. `SortSeq4.java` sort seeded arrays of nine shapes by it
+and by a JDK and compare the comparator's calls.
+
+| Probe | What it asks | What the library took from it |
+|---|---|---|
+| `SortSeq.java`, `SortSeq2.java` | The settings: the count below which one run is made by insertion, the elements in a row that start the galloping, what leaving it adds, the invariant asked of the fourth run | 32, 7, 2, asked: 0 of 9,000 rounds differ (at 16: 891, 64: 874; 6: 949, 8: 894; 1: 3,092, 3: 3,090; not asked: 8) |
+| `SortSeq3.java`, `SortSeq4.java` | The natural order, a part of an array, `List.sort`, `Collections.sort`, `Stream.sorted`; comparators that contradict themselves; one that throws | The same calls; `IllegalArgumentException: Comparison method violates its general contract!` where a merge uses up the run it took out; the same array left |
+| `Sorting.java`, `SortLib.java` | That sort in the library's Java: the same calls as a JDK's, 12.3 to 15.3 KB of wasm (default), 4.9 to 6.8 (`size`) in every sorting program | Its part below 32 elements (`Arrays.merge`) |
+| `TreeSeq.java` | 440 seeded rounds of every member of a map and a set, the comparator's calls hashed | The red-black tree: 0 rounds differ |
+| `TreeViews.java` | The same of views | 57 of 2,351 lines differ (a range's cached size) |
+| `Imm.java`, `ImmSet.java`, `OneEntry.java` | Every member of the lists, sets and maps nothing changes, with a null, a change that changes nothing, an iterator before `next()` | `Set.of` and `Map.of` refuse a null asked for, but for the entries of a map of none or many; an iterator's `remove()` and `set` before `next()`; one object for `List.of()`, `Set.of()`, `Map.of()` |
+
+wasm (Preview 1), default / `size`, B, before (`09ec775fa`) and after:
+
+| Program | before | after |
+|---|---|---|
+| `SzHello.java`, `SzHashMap.java`, `SzListGet.java`, `SzListOf.java` | 1,426 / 1,214 .. 104,097 / 71,564 | the same bytes |
+| `SzSortCmp.java` (`Arrays.sort` by a comparator) | 57,214 / 39,566 | 58,598 / 39,826 |
+| `SzStreamSort.java` | 115,716 / 75,842 | 117,100 / 76,130 |
+| `SzTree.java` | 94,609 / 66,666 | 94,541 / 66,816 |
+| `SzTreeSet.java` | 103,060 / 71,454 | 101,810 / 71,062 |
+| `SzAsList.java` (`Arrays.asList` sorted) | 107,592 / 72,442 | 109,377 / 72,916 |
+| `SzRemove.java` (an iterator's `remove()`) | 100,607 / 69,308 | 100,798 / 69,378 |
+| `SzSetOf.java` | 107,683 / 72,730 | 107,771 / 72,750 |
+| `SzMapOf.java` | 117,527 / 76,778 | 117,860 / 76,814 |
+| `SzListEmpty.java` (`List.of()`) | 42,599 / 32,694 | 42,717 / 32,760 |
+| `SzMapEmpty.java` (`Map.of()`) | 125,559 / 79,321 | 105,870 / 72,337 |

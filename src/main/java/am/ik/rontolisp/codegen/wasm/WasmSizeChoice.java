@@ -299,8 +299,6 @@ final class WasmSizeChoice {
 
 		private final java.util.EnumSet<WasmLispCompiler.Ctx.Scratch> usedScratch;
 
-		private final int carries;
-
 		private final int lambdas;
 
 		private final int quotedBuildNodes;
@@ -317,7 +315,6 @@ final class WasmSizeChoice {
 			this.maxI64Locals = ctx.maxI64Locals;
 			this.fxLitTempSlot = ctx.fxLitTempSlot;
 			this.usedScratch = java.util.EnumSet.copyOf(ctx.usedScratch);
-			this.carries = ctx.carries.size();
 			this.lambdas = ctx.lambdaDecls.size();
 			this.quotedBuildNodes = ctx.quotedBuildNodes;
 			this.tailPosition = ctx.tailPosition;
@@ -354,7 +351,6 @@ final class WasmSizeChoice {
 			ctx.maxI64Locals = this.maxI64Locals;
 			ctx.fxLitTempSlot = this.fxLitTempSlot;
 			ctx.usedScratch.retainAll(this.usedScratch);
-			ctx.carries.subList(this.carries, ctx.carries.size()).clear();
 			ctx.quotedBuildNodes = this.quotedBuildNodes;
 			ctx.tailPosition = this.tailPosition;
 			ctx.operator = this.operator;

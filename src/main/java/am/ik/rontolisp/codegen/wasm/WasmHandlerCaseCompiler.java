@@ -107,11 +107,6 @@ final class WasmHandlerCaseCompiler {
 			ctx.wasmCtrlDepth++;
 			blockExitDepth = ctx.wasmCtrlDepth;
 		}
-		// The landing-pad discipline (WasmLandingPad): the live locals ride the operand
-		// stack beneath block $h and the pad pops them back before it reads anything.
-		WasmLandingPad.Kept kept = WasmLandingPad.keepLocalsAlive(ctx);
-		// Allocated AFTER the push: a slot among the kept ones would be popped back over
-		// the payload just stashed in it.
 		int payloadSlot = ctx.allocTemp();
 		int condSlot = ctx.allocTemp();
 		// block $h (result (ref null eq)) -- the landing pad, receiving the payload.
@@ -160,7 +155,7 @@ final class WasmHandlerCaseCompiler {
 				errorClauses.stream().map(clauseParts -> clauseParts.get(0)).toList(), ctx.closRegistry,
 				ctx.restartMode || ctx.signalClauseMatch);
 		if (noErrorClause != null) {
-			protectedForm = LispMacroExpander.settleMvTail(protectedForm);
+			protectedForm = LispMacroExpander.settleMvTail(protectedForm, ctx.restartMode);
 		}
 		WasmAsyncEmit.spine(protectedForm, ctx);
 		ctx.unwindScopes.pop();
@@ -181,12 +176,11 @@ final class WasmHandlerCaseCompiler {
 		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // block $h
-		// Landing pad: the payload cons is on the stack. Stash it, pop the kept locals
-		// back, depth--, split it into the condition instance (car) and the message
-		// (cdr), synthesize a simple-error from the message when the instance is nil.
+		// Landing pad: the payload cons is on the stack. Stash it, depth--, split it
+		// into the condition instance (car) and the message (cdr), synthesize a
+		// simple-error from the message when the instance is nil.
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(payloadSlot);
-		WasmLandingPad.refresh(ctx, kept);
 		WasmUncaughtLocations.notePad(ctx, payloadSlot);
 		emitDepthAdjust(ctx, false);
 		if (ctx.handlersReadNoClass) {
@@ -207,23 +201,7 @@ final class WasmHandlerCaseCompiler {
 			closeLanding(ctx, blockExitDepth >= 0, needTrampoline, depthDecForm, continueDepth);
 			return;
 		}
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(payloadSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		ctx.writer.writeUnsignedLeb128(0);
-		ctx.writer.write(Instruction.SET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(condSlot);
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(condSlot);
-		ctx.writer.write(Instruction.REF_IS_NULL);
-		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
-		ctx.wasmCtrlDepth++;
-		emitSynthesizeSimpleError(payloadSlot, condSlot, ctx);
-		ctx.wasmCtrlDepth--;
-		ctx.writer.write(Instruction.END);
+		emitCondition(payloadSlot, condSlot, ctx);
 		// Dispatch: the condition rides a pseudo-local so the type tests and clause
 		// bodies compile as ordinary Lisp forms.
 		String condVarName = "__hc_cond$" + condSlot;
@@ -320,9 +298,6 @@ final class WasmHandlerCaseCompiler {
 		ctx.writer.writeRefType(true, Type.EQ.code());
 		ctx.wasmCtrlDepth++;
 		int doneDepth = ctx.wasmCtrlDepth;
-		// The landing-pad discipline (WasmLandingPad), as in compile(); the payload and
-		// condition temps are allocated after the push so the pops leave them alone.
-		WasmLandingPad.Kept kept = WasmLandingPad.keepLocalsAlive(ctx);
 		int payloadSlot = ctx.allocTemp();
 		int condSlot = ctx.allocTemp();
 		// block $h (result (ref null eq)) -- the landing pad, receiving the payload.
@@ -346,12 +321,11 @@ final class WasmHandlerCaseCompiler {
 		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // block $h
-		// Landing pad: stash the payload, pop the kept locals back, pass on a payload
-		// saying the handlers ran -- its cdr opens on nil -- as it came, split any other,
-		// synthesize when the instance is nil.
+		// Landing pad: stash the payload, pass on a payload saying the handlers ran --
+		// its cdr opens on nil -- as it came, split any other, synthesize when the
+		// instance is nil.
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(payloadSlot);
-		WasmLandingPad.refresh(ctx, kept);
 		WasmUncaughtLocations.notePad(ctx, payloadSlot);
 		int messageSlot = ctx.allocTemp();
 		emitPayloadHalf(payloadSlot, 1, ctx);
@@ -366,23 +340,7 @@ final class WasmHandlerCaseCompiler {
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END);
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(payloadSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		ctx.writer.writeUnsignedLeb128(0);
-		ctx.writer.write(Instruction.SET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(condSlot);
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(condSlot);
-		ctx.writer.write(Instruction.REF_IS_NULL);
-		ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
-		ctx.wasmCtrlDepth++;
-		emitSynthesizeSimpleError(payloadSlot, condSlot, ctx);
-		ctx.wasmCtrlDepth--;
-		ctx.writer.write(Instruction.END);
+		emitCondition(payloadSlot, condSlot, ctx);
 		// Run the cluster stack, as an ordinary Lisp form over the condition
 		// pseudo-local.
 		String condVarName = "__hc_cond$" + condSlot;
@@ -613,52 +571,55 @@ final class WasmHandlerCaseCompiler {
 	}
 
 	/**
-	 * Synthesizes the {@code simple-error} instance of a condition-less throw:
-	 * {@code (%obj-new '%class-SIMPLE-ERROR message nil)} over the payload's message (the
-	 * cdr, already a quote-framed runtime string -- or nil), stored into
-	 * {@code condSlot}. A condition-less payload never says the handlers ran: only a
-	 * payload with an instance does.
+	 * Stores the condition a pad received into {@code condSlot}: the
+	 * {@link #payloadConditionRuntime} of the payload in {@code payloadSlot}, one call
+	 * from every pad.
 	 */
-	private static void emitSynthesizeSimpleError(int payloadSlot, int condSlot, WasmLispCompiler.Ctx ctx) {
-		LispVal quotedClass = new LispCons(new LispSymbol(LispNames.QUOTE),
-				new LispCons(new LispSymbol(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-ERROR"), LispNil.INSTANCE));
-		if (ctx.unreadReports) {
-			// What only names a class to the clauses: the cdr holds no text, and a read
-			// of it would hand the fold every value any cdr holds.
-			WasmExprCompiler.compileExpr(
-					new LispCons(new LispSymbol(LispNames.OBJ_NEW),
-							new LispCons(quotedClass,
-									new LispCons(LispNil.INSTANCE, new LispCons(LispNil.INSTANCE, LispNil.INSTANCE)))),
-					ctx);
-			ctx.writer.write(Instruction.SET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(condSlot);
-			return;
-		}
-		int msgSlot = ctx.allocTemp();
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(payloadSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		ctx.writer.writeUnsignedLeb128(1);
-		ctx.writer.write(Instruction.SET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(msgSlot);
-		String msgVarName = "__hc_msg$" + msgSlot;
-		ctx.locals.put(msgVarName, msgSlot);
+	private static void emitCondition(int payloadSlot, int condSlot, WasmLispCompiler.Ctx ctx) {
+		String payloadVarName = "__hc_payload$" + payloadSlot;
+		ctx.locals.put(payloadVarName, payloadSlot);
 		try {
-			// (%obj-new '%class-SIMPLE-ERROR (%text-control __hc_msg) nil)
-			LispVal instance = new LispCons(new LispSymbol(LispNames.OBJ_NEW),
-					new LispCons(quotedClass,
-							new LispCons(LispMacroExpander.textControlForm(new LispSymbol(msgVarName)),
-									new LispCons(LispNil.INSTANCE, LispNil.INSTANCE))));
-			WasmExprCompiler.compileExpr(instance, ctx);
+			WasmExprCompiler.compileExpr(new LispCons(new LispSymbol(LispNames.PAYLOAD_CONDITION_INTERNAL),
+					new LispCons(new LispSymbol(payloadVarName), LispNil.INSTANCE)), ctx);
 		}
 		finally {
-			ctx.locals.remove(msgVarName);
+			ctx.locals.remove(payloadVarName);
 		}
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(condSlot);
+	}
+
+	/**
+	 * {@code (setq %payload-condition (lambda (payload) (or (car payload) (%obj-new
+	 * '%class-SIMPLE-ERROR (%text-control (cdr payload)) nil))))}: the condition a
+	 * {@code $lisp-cond} payload carries, or the {@code simple-error} of a condition-less
+	 * throw, over the message the cdr holds (already a quote-framed runtime string -- or
+	 * nil). A condition-less payload never says the handlers ran: only a payload with an
+	 * instance does.
+	 * @param unreadReports whether nothing in the module reads a report
+	 * ({@link WasmLispCompiler.Ctx#unreadReports}): the instance then only names a class
+	 * to the clauses. The cdr holds no text, and a read of it would hand the fold every
+	 * value any cdr holds.
+	 * @return the form {@link WasmLispCompiler} injects
+	 */
+	static LispVal payloadConditionRuntime(boolean unreadReports) {
+		LispSymbol payload = new LispSymbol("__payload");
+		LispVal quotedClass = list(new LispSymbol(LispNames.QUOTE),
+				new LispSymbol(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-ERROR"));
+		LispVal control = unreadReports ? LispNil.INSTANCE
+				: LispMacroExpander.textControlForm(list(new LispSymbol(LispNames.CDR), payload));
+		return list(new LispSymbol(LispNames.SETQ), new LispSymbol(LispNames.PAYLOAD_CONDITION_INTERNAL),
+				list(new LispSymbol(LispNames.LAMBDA), list(payload),
+						list(new LispSymbol(LispNames.OR), list(new LispSymbol(LispNames.CAR), payload),
+								list(new LispSymbol(LispNames.OBJ_NEW), quotedClass, control, LispNil.INSTANCE))));
+	}
+
+	private static LispVal list(LispVal... elements) {
+		LispVal list = LispNil.INSTANCE;
+		for (int i = elements.length - 1; i >= 0; i--) {
+			list = new LispCons(elements[i], list);
+		}
+		return list;
 	}
 
 	/**

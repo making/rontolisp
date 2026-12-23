@@ -220,7 +220,7 @@ rontolisp fetch-post.lisp -o FetchPost.class
 java FetchPost
 ```
 
-Compiled to a WASM component (wasmtime 46+; note `-S http=y`, which grants
+Compiled to a WASM component (wasmtime 50+; note `-S http=y`, which grants
 outgoing HTTP — without it instantiation fails because the `wasi:http`
 imports are unavailable):
 

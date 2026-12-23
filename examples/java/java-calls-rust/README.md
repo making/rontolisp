@@ -30,7 +30,7 @@ The Java language read here is the **experimental** subset of
   `rontolisp-java-wit`); from a checkout, install them first (§1)
 - the Rust toolchain, [`cargo-component`](https://github.com/bytecodealliance/cargo-component)
   and [`wac`](https://github.com/bytecodealliance/wac) (`cargo install wac-cli`)
-- `wasmtime` 46+
+- `wasmtime` 50+
 
 [`build.sh`](build.sh) runs the whole thing end to end:
 

@@ -2,8 +2,10 @@
 
 `(ctypecase x (integer body...) (string body...))`
 
-The exhaustive variant of `typecase`: it dispatches on the type of `x` over the same set of type specifiers, but has no default clause. If `x` matches none of the clauses, `ctypecase` signals an `error` instead of returning nil, making it the right choice when every expected type should be handled explicitly. In full Common Lisp `ctypecase` is *correctable* -- it offers a `store-value` restart to supply a new value -- but rontolisp's `ctypecase` establishes no `store-value` restart, so it behaves identically to `etypecase` and is provided mainly for source compatibility.
+The exhaustive variant of `typecase`: it dispatches on the type of `x` over the same set of type specifiers, but has no default clause. `x` is a place. If no type matches the value, `ctypecase` signals a `type-error` (`type-error-datum` is the value, `type-error-expected-type` the `(or ...)` of the clause types) instead of returning nil, inside a `store-value` restart: a [`handler-bind`](handler-bind.md) handler invoking [`store-value`](../functions/store-value.md) with a new value stores it into `x` and retries the dispatch. A program that uses no restart system keeps the lite expansion, where `ctypecase` behaves like `etypecase`; so does a keyform that no `setf` can store.
 
 ```lisp
 (let ((x 42)) (ctypecase x (integer 'int) (string 'str))) ; => INT
+(handler-bind ((type-error (lambda (c) (store-value "s"))))
+  (let ((x 42)) (list (ctypecase x (string :str)) x))) ; => (:STR "s")
 ```

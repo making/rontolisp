@@ -168,8 +168,6 @@ and `CONCURRENT_PROGRAM`, sixty bodies consuming values in parallel.
   draw parks the generator in an i64 scratch). What is LONG-LIVED in an i64 local (`dotimes`, fixnum
   versions, an unboxed `let`) still declines a resume body (`ctx.asyncResume != null`): a suspension
   spills only the eq locals. Pinned by java-spec `threads-wait-are-notified-and-interrupted`.
-- **Trap**: a region's landing pad must not restore the resume target `$rt`
-  (`.kb/wasm-landing-pad-refresh.md`, "`$rt`").
 - An `async func` wit-import member returns a pending `TYPE_FUTURE` via `rontolisp::%subtask-future`;
   events dispatch through the shared core `_sched_dispatch` under TWO drivers.
 - **Blocking driver `_sched_loop`** (`waitable-set.wait`, wasmCloud-legal) at `_start` and at a
@@ -213,23 +211,17 @@ and `CONCURRENT_PROGRAM`, sixty bodies consuming values in parallel.
 **Invariant: a local a suspend site needs is in its spill slot there, stored either at each site
 that needs it or behind each of its writes -- the place with fewer stores, decided once the body is
 complete (`am.ik.wasm.WasmMirroredLocals`) -- so a local bound once costs no site.** A site claims
-the locals still read after it (`AsyncResume.sites`); the stores go in before the landing pads are
-narrowed, so the narrowing sees them.
+the locals still read after it (`AsyncResume.sites`), a landing pad's reads among them.
 - **Stays at its sites**: a local with at least as many writes as sites (a tie is the same bytes,
   and a site's store runs only when the body suspends), one written inside a loop (a write's store
-  would run every iteration), one written inside a block a landing pad carries it across. A carry's
-  write-back is no write: it puts back what its push read, which the slot holds as long as the block
-  writes the local nowhere. A captured parameter's boxing on the first segment is a write (the
+  would run every iteration). A captured parameter's boxing on the first segment is a write (the
   prologue stores the box behind it).
-- **Trap**: the store behind the set of a carried block's result goes behind the write-back, which
-  must follow that set directly (`WasmCarriedLocals` refuses the carry otherwise).
-- The future every await polls is one local declared before the body, so a pad keeps it like any
-  local declared ahead of it (`.kb/wasm-landing-pad-refresh.md`). Only a resumed segment restores
-  the locals other than the parameters: the first finds null in both.
+- The future every await polls is one local, written before each read. Only a resumed segment
+  restores the locals other than the parameters: the first finds null in both.
 - **The frame and its spill array are typed locals** (2026-12-07): the prologue reads `local 0` as
   `TYPE_ASYNC_FRAME` into slot 3 and the frame's spill array as `$buckets` into slot 4
   (`FRAME_SLOT`, `ARRAY_SLOT`; `SPILL_BASE` 5, the array's slots 3 and 4 empty), so a store, a
-  restore and a field read cast nothing (3 B each). A pad leaves both, as it leaves `$rt`.
+  restore and a field read cast nothing (3 B each).
 - **A guard is `$rt <= hi`** (2026-12-07): where a region's guard is read, `$rt` is 0 or at least
   the region's first state -- states are numbered in the order regions are emitted, and a target
   before `lo` lies in a region read earlier, whose guard entered it and whose await zeroed `$rt` --

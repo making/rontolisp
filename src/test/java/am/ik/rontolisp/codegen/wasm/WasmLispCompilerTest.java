@@ -264,7 +264,7 @@ class WasmLispCompilerTest {
 	@Test
 	void unwindProtectCompilesInEhMode() {
 		// The wasm exception-handling proposal: unwind-protect compiles into
-		// a try_table (catch_all_ref) whose landing runs the cleanups and rethrows.
+		// a try_table (catch_ref) whose landing runs the cleanups and rethrows.
 		assertThat(compile("(unwind-protect 1 2)")).isNotEmpty();
 		assertThat(compileComponent("(unwind-protect 1 2)")).isNotEmpty();
 	}

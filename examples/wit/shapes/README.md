@@ -75,4 +75,4 @@ RONTOLISP=../../../target/rontolisp ./build.sh
 ```
 
 It needs [`wac`](https://github.com/bytecodealliance/wac) (`cargo install wac-cli`)
-and `wasmtime` 46+.
+and `wasmtime` 50+.

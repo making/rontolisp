@@ -6,7 +6,7 @@ compile time** (no condition objects in its value model).
 
 wasm-GC catching uses the WebAssembly exception-handling proposal and is GATED: only a program
 containing one of the three catching forms is compiled in **EH mode** (one `$lisp-cond` tag,
-`try_table`/`throw`) and only such a program needs wasmtime 37+. Anything else is byte-identical to
+`try_table`/`throw`). Anything else is byte-identical to
 a build that never knew about EH -- unless `--report-locations` asks for the uncaught report
 ("Location lines on wasm-GC" below).
 
@@ -31,7 +31,8 @@ a build that never knew about EH -- unless `--report-locations` asks for the unc
 
 ## Phase 1 -- unwind-protect
 `LispEvaluator.evalUnwindProtect`, `JvmUnwindProtectCompiler` (method exception table),
-`WasmUnwindProtectCompiler` (`try_table (catch_all_ref $u)`, landing = cleanups then `throw_ref`).
+`WasmUnwindProtectCompiler` (`try_table (catch_ref $lisp-cond $u)`, landing = cleanups over the payload
+and its `exnref`, then `throw_ref`; [wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md), "The rethrow").
 A cleanup that signals replaces the pending unwind (CL: newer exit wins).
 
 - JVM handler frames are computed as the class is written ([stack-map-frames.md](stack-map-frames.md));
@@ -133,7 +134,10 @@ the condition under the throwable again first). `:no-error` runs OUTSIDE the han
 - **JVM** `JvmHandlerCaseCompiler` and **WASM** `WasmHandlerCaseCompiler` share the layout: the
   landing synthesizes the simple-error and compiles clause tests and bodies as ORDINARY Lisp over a
   `__hc_cond$<slot>` pseudo-local. Depth: `_hcDepthTl` (JVM), a depth global (wasm); a `return`
-  inside decrements it through the internal `%hc-depth-dec` cleanup.
+  inside decrements it through the internal `%hc-depth-dec` cleanup. On wasm the condition of a
+  payload, synthesized or not, is one function's answer (`%payload-condition`,
+  `WasmHandlerCaseCompiler.payloadConditionRuntime`): inline it was 22 B at each of the Boot
+  Worker's 1,354 pads.
 - **The JVM operand-stack spill (why handler-case works in an ARGUMENT position).** The handler
   MERGES back into the normal path and the JVM discards the operand stack on handler entry, so
   `Ctx.spillOperandStack()` saves live operands into locals before the region and `Spill.restore`
@@ -584,10 +588,9 @@ by `cli/WasmReportLocationsTest` (each case against the interpreter's own output
   rethrow keeps the inner frames' note. Rules = `ConditionTrace`'s (`Ctx.ucWrittenIn`). So every
   rethrow keeps the payload: `%hb-guard` stores into the payload it caught rather than consing a new
   one (under the option only) -- a fresh payload lost the handler frame's lines.
-- **A landing pad inside a frame notes first** (`notePad`): its refresh
-  ([wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md)) would put the line local back to the
-  region's entry. The position locals stay out of the pad's push (`positionSlot`); `resyncPad`
-  resets them after.
+- **A landing pad inside a frame notes first** (`notePad`), while the position locals hold the
+  throw's place: the pad's own code moves them, and the frame's catch would see that once the pad
+  rethrows. `resyncPad` then sets them to the region's entry, where the compile-time track goes on.
 - **An await rewinds the note** (`_uncaught_reawait(future, payload)`): the first await records a
   snapshot keyed by the future, each later one restores it.
 - **Texts ride with their frame**: name and hop text are unspelled literals in the frame's own landing
@@ -799,8 +802,39 @@ products -- that is why the gate is a separate surface scan.**
   type tests.
 - Lite deviations (on the doc pages): `&optional` clause parameters take nil rather than their
   default, no condition-restart association, restart records print as plain lists,
-  `:report`/`:interactive` rendered/run only by `rontolisp --swank`'s debugger ([swank.md](swank.md)),
-  `check-type`/`assert`/`ccase`/`ctypecase` offer no `store-value` restart.
+  `:report`/`:interactive` rendered/run only by `rontolisp --swank`'s debugger ([swank.md](swank.md)).
+
+### The correctable operators in restart mode
+`ccase`, `ctypecase`, `check-type` and `assert` take `restartMode` (the gate above); outside it
+their expansions are unchanged, byte for byte. In restart mode each establishes a `store-value`
+restart and loops with `tagbody`/`go`: the clause stores the supplied value into the place with
+`setf` and retries. A place `setf` cannot store (`quote`, `function`, a literal, a keyword) keeps
+the lite expansion, as does an `assert` with no places.
+
+- `ccase`/`ctypecase`: the no-match error is a `type-error` whose `:datum` is the key and
+  `:expected-type` the `(member ...)` of all clause keys / `(or ...)` of the clause types, its
+  `:format-control` rendered text unchanged ("ECASE: no clause matches ~s"). The lite
+  error was a `simple-error` from a string datum. Matching clause bodies leave through a
+  `(block ... (return-from ...))` so multiple values survive; `settleTail` in restart mode keeps
+  the `ccase` form and settles its clause bodies (`settleCase`), and `settleMvTail` /
+  `settleFunctionBody` / `injectMvSpillGlobal` carry `restartMode` -- otherwise the
+  multiple-value pass expanded the lite form and lost the restart.
+- `check-type`: the existing `simple-type-error` error call sits inside the restart-case
+  primary; the place is re-read each attempt.
+- `assert`: the stored value is written to EVERY place; no `continue` restart (SBCL prompts
+  under continue instead; deviation).
+- Tags built after the scans: `type-error` joins `conditionNarrowing` and wasm's
+  `usedLayoutTags` only when `restartMode` and the program names `ccase`/`ctypecase` -- programs
+  using neither stay byte-identical. The interpreter's `ccase`/`ctypecase`/`check-type`/`assert`
+  arms read `restartRuntimeLoaded` directly and are not memoized.
+- Pinned by ci-spec `correctable-operators-store-value-restart` and the four operator tests in
+  `LispEvaluatorTest` / `JvmLispCompilerTest` / `WasmLispCompilerIntegrationTest`.
+- Cost (2026-12-23): all four operators in restart mode (`correctable.lisp`): Preview 1
+  19,892 -> 34,443 B raw, gzip -9 7,588 -> 11,462; component 21,652 -> 36,342 / 8,457 -> 12,453;
+  with `--optimize=size` 17,910 -> 28,175 / 7,671 -> 10,866. `ccase` alone (restart mode):
+  15,202 -> 21,773 / 5,990 -> 8,468; component 16,688 -> 23,537 / 6,646 -> 9,311. Programs
+  without these operators (a handler-bind/restart-case program) and lite-mode programs stay
+  byte-identical. ANSI suite not run locally (suite absent, no network).
 - `use-value`/`store-value` share `LispMacroExpander.valueRestartDefun` (nil when none is active). In
   `RESTART_RUNTIME_FUNCTION_NAMES` and `PackageRegistry.CL_FUNCTIONS`.
 - **ci-spec `restart-system` puts the whole concatenated program into restart mode**, so a hook
@@ -2322,10 +2356,9 @@ an `undefined-function` reporting `The function NAME is undefined`, on all four 
 
 ## Out of scope (still)
 A program's interactive debugger (`break`, `*debugger-hook*`; only `rontolisp --swank` has one,
-SLIME's, [swank.md](swank.md)), condition-restart association, a `store-value` restart for
-`check-type`/`assert`/`ccase`/`ctypecase` (`expandCcase` -> `expandEcase`, `expandCtypecase` ->
-`expandEtypecase`), `--no-gc` catching (the GC path's `$lisp-cond` tag has no MVP equivalent, which
-is why `--no-gc` rejects the forms outright rather than degrading). Postmodern is the real restart customer
+SLIME's, [swank.md](swank.md)), condition-restart association, `--no-gc` catching (the GC path's
+`$lisp-cond` tag has no MVP equivalent, which is why `--no-gc` rejects the forms outright rather
+than degrading). Postmodern is the real restart customer
 (`prepare.lisp:54-66`, `transaction.lisp:63-70`); verbatim cl-postgres needs no restart system at
 all, so **`restart-case` alone unblocks nothing real**.
 
@@ -2384,6 +2417,6 @@ all, so **`restart-case` alone unblocks nothing real**.
   `runtime-type-dispatch-residue`,
   `runtime-type-dispatch-and-symbol-designators`, `postmodern-language-incidentals`, plus the
   `standalone:` list. Their presence puts the concatenated program in EH mode; wasmtime
-  47+ enables exception handling by default, so `CiSpecE2eTest.runBackend` passes no
+  enables exception handling by default, so `CiSpecE2eTest.runBackend` passes no
   `-W` flag to either invocation.
   `ParseNumberE2eTest` and `JzonE2eTest` cover the report text and the runtime dispatch.

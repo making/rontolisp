@@ -7328,11 +7328,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * program it is lowered into ({@link JavaIntrinsics#answered}), or that such answers
 	 * decide: its negation, a conditional and or or whose first operand decides it or
 	 * leaves it to a second that is decided; {@code null} for any other condition. What
-	 * the answer does not take is not lowered. A library the program uses asks three
+	 * the answer does not take is not lowered. A library the program uses asks four
 	 * questions so: whether a system property no target has ({@code java.class.path}) is
 	 * {@code null} (the native image's key is not), whether a class object carries an
-	 * annotation that no class of the program carries, and whether a class loader finds a
-	 * resource of a name no place of the program holds.
+	 * annotation that no class of the program carries, whether a class loader finds a
+	 * resource of a name no place of the program holds, and whether a variable holds an
+	 * instance of a class the program makes none of, the JDK's own library too.
 	 */
 	private @Nullable Boolean answered(Expression condition) {
 		if (condition instanceof Unary not && not.operator().equals("!")) {
@@ -7370,6 +7371,34 @@ final class JavaLowering implements JavaEmitter.Context {
 					&& (name.value().startsWith("/") || this.classes.located(name.value(), true, false).isEmpty())) {
 				return compared.operator().equals("==");
 			}
+		}
+		if (condition instanceof InstanceOf test && this.unit.source().partial() && (test.operand() instanceof This
+				|| test.operand() instanceof Name held && variable(held.identifier(), 0, true) != null)) {
+			// whether a variable, or this, is an instance of a class the program makes
+			// none of, nor of a class under it: what a library does then is not lowered.
+			// A
+			// class made later has the bodies that asked lowered again, an exception of
+			// the run time's too, which the catch that takes it makes
+			TypeName written = test.type();
+			if (test.pattern() instanceof JavaSyntax.TypePattern typed) {
+				written = typed.type();
+			}
+			else if (test.pattern() instanceof JavaSyntax.RecordPattern components) {
+				written = components.type();
+			}
+			try {
+				if (written != null && type(written) instanceof ClassType named && named.declaration().absent == null) {
+					JavaClass declaration = named.declaration().present();
+					if (!declaration.intrinsic && !declaration.isInterface && !this.classes.session
+							&& !asked("live " + declaration.name, () -> isLive(declaration))) {
+						return Boolean.FALSE;
+					}
+				}
+			}
+			catch (LispReadException | JavaClass.Absent ex) {
+				return null;
+			}
+			return null;
 		}
 		if (condition instanceof Call present && present.name().equals("isAnnotationPresent")
 				&& present.arguments().size() == 1

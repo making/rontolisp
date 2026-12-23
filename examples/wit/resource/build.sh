@@ -6,7 +6,7 @@
 # counters the first one keeps.
 #
 # Prerequisites on PATH: a rontolisp binary (or set RONTOLISP), wac
-# (cargo install wac-cli) and wasmtime 46+.
+# (cargo install wac-cli) and wasmtime 50+.
 #
 #   RONTOLISP=../../../target/rontolisp ./build.sh
 #   RONTOLISP=../../../target/rontolisp COUNTERS=Counters.java ./build.sh

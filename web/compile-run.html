@@ -299,7 +299,7 @@
 					<p>The file bundles your definitions with a <code>(print (eval (read)))</code> driver,
 						so you run it by piping a call expression to its stdin. Replace
 						<code class="run-call">(fib 20)</code> with any call.</p>
-					<p><strong>wasmtime</strong> (47+; WebAssembly GC is on by default):</p>
+					<p><strong>wasmtime</strong> (50+; WebAssembly GC is on by default):</p>
 					<pre>echo '<span class="run-call">(fib 20)</span>' | wasmtime run loaded.wasm</pre>
 					<p><strong>Node.js 22+</strong> — save this as <code>run.mjs</code>:</p>
 					<pre>import { readFile } from "node:fs/promises";

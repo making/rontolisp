@@ -160,7 +160,7 @@ serve コンポーネントのハンドラ内でも `random`、時刻系の組�
 毎回空で読み戻されますが、`wasi:keyvalue` のストアはその外側に生きています。
 
 serve コンポーネントは非同期の `wasi:http@0.3.0`（`service` world）を
-ターゲットとします。ハンドラは wasmtime 46+ でデフォルト有効な基本の
+ターゲットとします。ハンドラは wasmtime 50+ でデフォルト有効な基本の
 コンポーネントモデル非同期 ABI 上のコールバック非同期リフトであり、
 `wasmtime serve` にゲートされた機能フラグは不要です。唯一の例外が
 `wasi:sockets` です。TCP ソケット層に届くハンドラ（`rontolisp:tcp-*`、
@@ -168,12 +168,10 @@ serve コンポーネントは非同期の `wasi:http@0.3.0`（`service` world�
 `wasmtime serve -S cli=y -S inherit-network=y …` で serve します
 ([TCP ソケット](../../guides/tcp-sockets.md))。
 wasmCloud もホスト
-します: リリース版の `wash`（2.5.2）が、
+します: `wash` 2.11.0 以降が、
 `dev.wasm_proposals: [gc, exception-handling, component-model-async]` を
 指定した `wash dev` で実行します。**Spin** も
-4.1.0 以降なら、素の `spin.toml` だけでフラグ無しに実行できます。
-Spin 4.0.2 では動作しません — 組み込みの wasmtime 44 がリリース版の 0.3.0 では
-なく `wasi:http@0.3.0-rc-2026-03-15` スナップショットを話すためです。
+4.2.2 以降なら、素の `spin.toml` だけでフラグ無しに実行できます。
 jco は 0.3 の非同期 ABI を実装していません。
 
 完全な例とランタイムごとのコマンドは

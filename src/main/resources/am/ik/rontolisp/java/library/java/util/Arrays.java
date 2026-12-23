@@ -188,6 +188,9 @@ public final class Arrays {
     }
 
     // A stable merge sort of a range: by the comparator, or by compareTo when it is null.
+    // Fewer than 32 elements are sorted by the comparisons of the published list sort a JDK's
+    // Arrays.sort names, the pairs a JDK asks about: the run the range starts with, one that
+    // descends reversed, then each further element put after its equals by a binary search.
     static void sortObjects(Object[] a, int from, int to, Comparator c) {
         if (to - from < 2) {
             return;
@@ -202,15 +205,35 @@ public final class Arrays {
 
     private static void merge(Object[] a, Object[] spare, int from, int to, Comparator c) {
         int n = to - from;
-        if (n < 8) {
-            for (int i = from + 1; i < to; i++) {
-                Object moved = a[i];
-                int j = i - 1;
-                while (j >= from && order(a[j], moved, c) > 0) {
-                    a[j + 1] = a[j];
-                    j--;
+        if (n < 32) {
+            int end = from + 1;
+            boolean down = order(a[end], a[from], c) < 0;
+            while (++end < to && order(a[end], a[end - 1], c) < 0 == down) {
+            }
+            if (down) {
+                for (int i = from, j = end; i < --j; i++) {
+                    Object moved = a[i];
+                    a[i] = a[j];
+                    a[j] = moved;
                 }
-                a[j + 1] = moved;
+            }
+            for (; end < to; end++) {
+                Object moved = a[end];
+                int left = from;
+                int right = end;
+                while (left < right) {
+                    int middle = left + right >> 1;
+                    if (order(moved, a[middle], c) < 0) {
+                        right = middle;
+                    }
+                    else {
+                        left = middle + 1;
+                    }
+                }
+                for (int i = end; i > left; i--) {
+                    a[i] = a[i - 1];
+                }
+                a[left] = moved;
             }
             return;
         }

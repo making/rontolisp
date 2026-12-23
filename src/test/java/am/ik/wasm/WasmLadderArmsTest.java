@@ -211,7 +211,7 @@ class WasmLadderArmsTest {
 		return out;
 	}
 
-	private static void validate(byte[] module) {
+	static void validate(byte[] module) {
 		try {
 			if (new ProcessBuilder("which", "wasm-tools").start().waitFor() != 0) {
 				return;

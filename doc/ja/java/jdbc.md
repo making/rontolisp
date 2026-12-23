@@ -129,7 +129,7 @@ rontolisp Visits.java $LIBS -o src/worker.wasm --no-wasi --host-sockets --host-r
 
 [`jdbc-spin-postgres`](https://github.com/making/rontolisp/tree/develop/jdbc-spin-postgres)
 は、同じ URL を受け取るもう 1 つのドライバです。このドライバはソケットを開きません。文はすべて、ホストである
-[Spin](https://spinframework.dev)（4.1.0 以降）の [WIT インタフェース](wit.md)
+[Spin](https://spinframework.dev)（4.2.2 以降）の [WIT インタフェース](wit.md)
 `spin:postgres/postgres` で実行します。接続を開き、プールし、サーバーの証明書を検証して TLS で話すのは
 Spin です。JDBC のプログラムはドライバを替えるだけで、ほかは変わりません。
 

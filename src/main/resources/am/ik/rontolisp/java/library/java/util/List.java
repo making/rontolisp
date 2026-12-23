@@ -93,6 +93,10 @@ public interface List<E> extends SequencedCollection<E> {
         return ReversedList.of(this, true);
     }
 
+    static <E> List<E> of() {
+        return (List<E>) ImmutableCollections.NoList.IT;
+    }
+
     @SafeVarargs
     static <E> List<E> of(E... elements) {
         Object[] held = new Object[elements.length];

@@ -84,7 +84,7 @@ run a program on each backend.
 
 - Java 25+ (for building and running the JAR)
 - [GraalVM](https://www.graalvm.org/) 25+ (optional, for native image build)
-- [wasmtime](https://wasmtime.dev/) 47+ (for running `.wasm` output, optional; wasm-GC and exception-handling are enabled by default)
+- [wasmtime](https://wasmtime.dev/) 50+ (for running `.wasm` output, optional; wasm-GC and exception-handling are enabled by default)
 
 ## Install
 

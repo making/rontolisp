@@ -437,7 +437,7 @@ connection answers it another way: Spin's `spin:postgres/postgres`, imported by
 first, a host transport under this driver the user's decision after it -- decided
 2026-11-25, m24: a second driver, [jdbc-spin-postgres.md](jdbc-spin-postgres.md), which
 holds the declaration since and under which the example is plain JDBC). Measured on
-Spin 4.3.0 (wasmtime 50.0.1), 4.1.0 (48.0.0, the first with wasmtime 46+) and canary
+Spin 4.3.0 (wasmtime 50.0.1), 4.1.0 (48.0.0) and canary
 4.4.0-pre0 (51.0.0), PostgreSQL 17.12, load 18-70; Spin installed under the scratchpad.
 
 - **The interface** is `spin:postgres@4.2.0` (Spin's `wit/deps`, served from 4.1.0): a

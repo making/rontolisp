@@ -58,7 +58,7 @@ listen し、ループバック経由で自分自身へ接続して、
   `wasi:sockets/ip-name-lookup@0.3.0` で解決し、その答えのうち最初の IPv4
   アドレスに接続します(接続は IPv4 のみ)。`--component`
   でコンパイルし、`wasmtime run
-  -S inherit-network=y` で実行します(wasmtime 46+)。ホスト名には
+  -S inherit-network=y` で実行します(wasmtime 50+)。ホスト名には
   `-S allow-ip-name-lookup=y` も付けます(IPv4 リテラルと `localhost` は解決を
   要しません)。接続失敗や IPv4 アドレスに解決できないホスト名は、ハンドルの代わりに `nil` を返します。`-S` フラグなしでも
   コンポーネントは起動しますが、すべてのソケット操作が失敗して `nil` になります。

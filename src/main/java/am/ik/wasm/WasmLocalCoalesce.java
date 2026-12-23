@@ -30,9 +30,9 @@ import org.jspecify.annotations.Nullable;
  * ({@code local.get b; local.set a}: they hold one value there). The liveness is a
  * backward data flow over the body's basic blocks, with an EXCEPTIONAL edge from every
  * call and throw inside a {@code try_table} to the catch labels of that {@code try_table}
- * and of every one around it, as {@link WasmCarriedLocals} has it. Every local holds its
- * type's default where the function starts, so two locals read there before any write
- * hold one value, and interfere only by the writes above.
+ * and of every one around it: a catch's code reads each local as the throw left it. Every
+ * local holds its type's default where the function starts, so two locals read there
+ * before any write hold one value, and interfere only by the writes above.
  * <p>
  * The locals are coloured greedily in the order the body first names them, a local taking
  * the colour of one it copies where it can, else the lowest of its type no neighbour has;
@@ -43,8 +43,8 @@ import org.jspecify.annotations.Nullable;
  * {@link WasmI31Arguments} leaves alone. A body is left byte-for-byte as it is where no
  * two locals share, where its solution would take more than {@link #MAX_BITS}, or where
  * it has an opcode {@link WasmCodeModel} does not decode ({@code call_indirect},
- * {@code call_ref}, {@code br_on_null}, ...): the flow graph follows every branch, call
- * and throw of that subset and of no other.
+ * {@code br_on_null}, ...): the flow graph follows every branch, call and throw of that
+ * subset and of no other.
  * <p>
  * A pass over a shaken module, in front of {@link WasmLocalOrder}, which then sees the
  * frame it leaves. What it is worth: rontolisp's {@code .kb/startup-image.md}, "The first
@@ -422,10 +422,10 @@ public final class WasmLocalCoalesce {
 						}
 					}
 					case Instruction.BR, Instruction.BR_IF, Instruction.BR_TABLE, Instruction.RETURN,
-							Instruction.UNREACHABLE, Instruction.THROW, Instruction.THROW_REF,
-							Instruction.RETURN_CALL ->
+							Instruction.UNREACHABLE, Instruction.THROW, Instruction.THROW_REF, Instruction.RETURN_CALL,
+							Instruction.RETURN_CALL_REF ->
 						leader[i + 1] = true;
-					case Instruction.CALL -> {
+					case Instruction.CALL, Instruction.CALL_REF -> {
 						if (tryDepth > 0) {
 							leader[i + 1] = true;
 						}

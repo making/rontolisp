@@ -205,8 +205,7 @@ The [Maven plugin](../compiling/maven-plugin.md#a-war-project) builds the same w
 ## Compiled to a WASI HTTP component
 
 It also compiles to a **WASI HTTP component** that runs under
-`wasmtime serve` (wasmtime 47+ — 46 also serves it, but collapses under
-concurrent load; see the throughput section below):
+`wasmtime serve` (wasmtime 50+):
 
 ```console
 $ rontolisp app.lisp -o app.wasm --component
@@ -220,11 +219,11 @@ There the module exports `wasi:http/handler@0.3.0` (the async WASI 0.3 HTTP
 world) and the host owns the socket, so the `port` argument is ignored. The
 component uses the WebAssembly GC proposal and the exception-handling
 proposal (the Lisp-written HTTP glue uses it to detect end-of-body), both
-default-on in wasmtime 47+. The handler is lifted as a
+default-on in wasmtime 50+. The handler is lifted as a
 **callback async** export: a handler that suspends (awaiting a timer, a fetch
 or a body read) hands control back to the host, which delivers each completion
 event through the component's callback — all of it part of the base
-component-model async ABI, which is default-on in wasmtime 46+, so no gated
+component-model async ABI, default-on as well, so no gated
 feature flags are needed. The response is still delivered mid-task through
 `canon task.return`, and the body streams after it.
 
@@ -244,17 +243,17 @@ type`. See [TCP sockets](tcp-sockets.md).
 ## Other WASI HTTP runtimes
 
 The component asks its host for `wasi:http` **0.3** (async) plus wasm-GC.
-wasmtime 46+ serves it, and so does **wasmCloud**: `wash` 2.5.2 runs it with
-`wash dev`, given
+wasmtime 50+ serves it, and so does **wasmCloud**: `wash` 2.11.0 or later runs
+it with `wash dev`, given
 `dev.wasm_proposals: [gc, exception-handling, component-model-async]` in the
 project manifest. Install it with
-`curl -fsSL https://wasmcloud.com/sh | bash` — verified on wash 2.6.1. (Binaries
+`curl -fsSL https://wasmcloud.com/sh | bash` — verified on wash 2.11.0. (Binaries
 picked by tag from the separate `wasmCloud/wash` repository are a different, older
 line: 2.0.0-rc.x offers `wasi:http` **0.2** only and rejects the component while
 extracting its interfaces.)
 
-**Spin** runs it too, from 4.1.0 on — its embedded wasmtime is 48 (4.3.0's
-is 50), which enables the WebAssembly GC and exception-handling
+**Spin** runs it too, from 4.2.2 on — its embedded wasmtime is 49.0.2 (4.3.0's
+is 50.0.1), which enables the WebAssembly GC and exception-handling
 proposals by default, so no flag is needed. Drop a `spin.toml` beside the
 program:
 
@@ -295,11 +294,10 @@ source = "app.wasm"
 allowed_outbound_hosts = ["https://dog.ceo"]
 ```
 
-Spin **4.0.2 cannot** run the component. Its embedded wasmtime is 44,
-which speaks the `wasi:http@0.3.0-rc-2026-03-15` snapshot rather than the
-released `wasi:http@0.3.0`, so the imports fail to link even with GC turned on
-(and the 4.0.2 binary has no switch to turn GC on: the
-`--experimental-wasm-feature` option is compiled into canary builds only).
+An older Spin does not do: the wasmtime 4.1.0 to 4.2.1 embed lacks
+[the fix a caught condition needs](../compiling/wasm.md), and 4.0.2's, 44,
+speaks the `wasi:http@0.3.0-rc-2026-03-15` snapshot rather than the released
+`wasi:http@0.3.0`, so the imports fail to link.
 **jco** cannot run it either — it does not implement the 0.3 async ABI.
 
 ## Graceful shutdown
@@ -464,14 +462,6 @@ machine (16 concurrent connections, 10 s closed loop, a handler that answers
 | interpreter | 33 900 | 0.47 ms | 0.99 ms |
 | JVM class | 36 600 | 0.44 ms | 0.88 ms |
 | WASI component | 24 500 | 0.65 ms | 1.19 ms |
-
-The component row needs **wasmtime 47 or newer**. On wasmtime 46 a *failing*
-runtime type test — the ordinary misses of a dynamic language's type dispatch —
-is a call into the host that takes an engine-global lock. One connection merely
-pays it (about 10%); concurrent connections contend for it, and throughput
-*falls* as connections are added — to roughly a fifteenth at 16 connections.
-wasmtime 47 checks these types inline (every type rontolisp emits is final,
-which is exactly the shape its fast path needs), and the collapse disappears.
 
 The component's gap is **instantiation**, not the handler: the host runs the
 whole top level (`_start`) once per instance, and it retires an instance every

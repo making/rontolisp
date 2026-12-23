@@ -20008,6 +20008,61 @@ cases:
       :OUTER-RAN
       :OUTER-RAN
       (TYPE-ERROR (TYPE-ERROR :INNER))
+  # The correctable family establishes a store-value restart in restart mode:
+  # ccase/ctypecase store into the keyform place, check-type/assert into the
+  # place, and re-test in a retry loop (.kb/error-handling.md).
+  - name: correctable-operators-store-value-restart
+    sbcl: 'deviation: assert establishes store-value at the signal and the report wording is rontolisp''s (macros/ccase.md)'
+    source: |
+      ;; ccase: the restart stores into the keyform place and retries
+      (print (let ((x "x"))
+               (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value 7))))
+                 (list (ccase x (7 :seven)) x))))
+      ;; ctypecase: a compound keyform place is stored through
+      (print (let ((xs (list "x")))
+               (handler-bind ((type-error (lambda (c) (declare (ignore c)) (store-value 7))))
+                 (list (ctypecase (car xs) (integer :int)) (car xs)))))
+      ;; check-type: a stored value that still fails is checked again
+      (print (let ((n "5") (k 0))
+               (handler-bind ((type-error (lambda (c) (declare (ignore c))
+                                            (incf k) (store-value (if (= k 1) :still 3)))))
+                 (check-type n (integer 0 9))
+                 (list n k))))
+      ;; assert: the stored value goes into every place
+      (print (let ((x 1) (y 2))
+               (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value 5))))
+                 (assert (= (+ x y) 10) (x y))
+                 (list x y))))
+      ;; the no-match error is a type-error naming the value and expected type
+      (print (handler-case (let ((x "x")) (ccase x ((1 2) :a)))
+               (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
+      (print (handler-case (let ((x 'sym)) (ctypecase x (integer :int) (string :str)))
+               (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
+      ;; the report text is unchanged
+      (print (handler-case (let ((x "x")) (ccase x (7 :seven))) (error (c) (princ-to-string c))))
+      (print (handler-case (let ((x 'sym)) (ctypecase x (integer :i))) (error (c) (princ-to-string c))))
+      ;; a matching clause's multiple values leave the loop
+      (print (multiple-value-list (let ((x 1)) (ccase x (1 (values :a :b))))))
+      (print (multiple-value-list (let ((x "s")) (ctypecase x (string (values :c :d))))))
+      ;; a non-place keyform and a place-less assert keep the lite expansion
+      (print (handler-case (ccase "x" (7 :seven)) (error (c) (princ-to-string c))))
+      (print (handler-case (assert nil) (error (c) (princ-to-string c))))
+      ;; a successful check-type and assert still answer nil
+      (print (let ((n 3)) (list (check-type n integer) (assert (= n 3)))))
+    expected: |
+      (:SEVEN 7)
+      (:INT 7)
+      (3 2)
+      (5 5)
+      ("x" (MEMBER 1 2))
+      (SYM (OR INTEGER STRING))
+      "ECASE: no clause matches \"x\""
+      "ETYPECASE: no clause matches SYM"
+      (:A :B)
+      (:C :D)
+      "ECASE: no clause matches \"x\""
+      "The assertion NIL failed."
+      (NIL NIL)
   # A handler-bind handler is called with the condition, so ~a prints its report,
   # not the #<TYPE-ERROR ...> slot syntax.
   - name: handler-bind-handler-prints-report
@@ -20029,15 +20084,19 @@ cases:
   - name: landing-pads-read-fresh-references-after-a-collection
     # .kb/wasm-landing-pad-refresh.md: the reference a handler-case clause, an
     # unwind-protect cleanup or the code after a catch reads must be the one the
-    # collector left behind, not the one the throwing call was entered with. 5M conses
+    # collector left behind, not the one the throwing call was entered with, and so must
+    # the condition an unwind-protect sends on once its cleanup has collected. 5M conses
     # exceed every wasm GC pre-grow size, so a collection during lp-churn is certain.
     # They are made 250 at a time by make-list: the same cells, allocated in the same
     # call, in 20,000 iterations instead of 5M -- each iteration costs the interpreter
-    # leg ~1 us, which made this case half of that leg's run.
+    # leg ~1 us, which made this case half of that leg's run. lp-nop stores what it is
+    # given: the wasm passes drop a call of a pure function whose value goes unread, and
+    # without a call before the loop and one after its merge the case checks nothing.
     source: |
       (defvar *lp-saved* nil)
       (defvar *lp-cleanup* nil)
-      (defun lp-nop (x) x)
+      (defvar *lp-seen* nil)
+      (defun lp-nop (x) (setq *lp-seen* (cons x *lp-seen*)) x)
       (defun lp-churn ()
         (dotimes (i 20000) (make-list 250))
         (error "lp-boom"))
@@ -20084,11 +20143,20 @@ cases:
                     (lp-churn))
                 (setq *lp-cleanup* (if (eq s *lp-saved*) "fresh" "stale")))
             (error (e) *lp-cleanup*))))
+      (defun lp-sent-on ()
+        (let ((s (list 5 6)))
+          (setq *lp-saved* s)
+          (handler-case
+              (unwind-protect (error 'type-error :datum s :expected-type 'integer)
+                (dotimes (i 20000) (make-list 250)))
+            (type-error (e) (if (eq (type-error-datum e) *lp-saved*) "fresh" "stale")))))
       (print (lp-handler-case))
       (print (lp-unwind-protect))
       (print (lp-catch))
       (print (lp-assigned-inside))
+      (print (lp-sent-on))
     expected: |
+      "fresh"
       "fresh"
       "fresh"
       "fresh"
