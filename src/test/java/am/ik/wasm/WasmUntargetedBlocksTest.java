@@ -17,8 +17,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * What the last pass over a body takes and what it has to leave, each on one function
- * {@code (i32) -> i32} with an i32 local besides, in a module whose tags 0 and 1 carry an
- * i32.
+ * {@code (i32) -> i32} with an i32 local and two of a reference besides, in a module
+ * whose tags 0 and 1 carry an i32.
  */
 class WasmUntargetedBlocksTest {
 
@@ -68,16 +68,23 @@ class WasmUntargetedBlocksTest {
 								+ "br 2, end, i32.const 1, i32.add, br 1, end, throw 1, end, i32.const 7, i32.add, end",
 						"block i32, block i32, try_table i32 catch 0 0, local.get 0, call 0, end, br 1, end, i32.const 1, "
 								+ "i32.add, br 0, end, i32.const 7, i32.add, end"),
+				Arguments.of("under a null test's branch",
+						"block, block eqref, block, ref.null, br_on_null 2, br_on_non_null 1, end, ref.null, end, drop, "
+								+ "end, local.get 0, end",
+						"block, block eqref, ref.null, br_on_null 1, br_on_non_null 0, ref.null, end, drop, end, "
+								+ "local.get 0, end"),
 				Arguments.of("not one a later clause would take", laterClause, laterClause),
 				Arguments.of("not one a frame on the way would take", frameBetween, frameBetween));
 	}
 
-	private static byte[] module(String code) {
+	static byte[] module(String code) {
 		ByteArrayOutputStream body = new ByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		w.write(1);
+		w.write(2);
 		w.write(1);
 		w.write(Type.I32);
+		w.write(2);
+		w.write(Type.EQ);
 		for (String instruction : code.split(", ")) {
 			assemble(w, instruction.split(" "));
 		}
@@ -95,6 +102,7 @@ class WasmUntargetedBlocksTest {
 	private static void assemble(WasmWriter w, String[] words) {
 		int opcode = switch (words[0]) {
 			case "block" -> Instruction.BLOCK;
+			case "loop" -> Instruction.LOOP;
 			case "if" -> Instruction.IF;
 			case "try_table" -> Instruction.TRY_TABLE;
 			case "else" -> Instruction.ELSE;
@@ -104,17 +112,28 @@ class WasmUntargetedBlocksTest {
 			case "return" -> Instruction.RETURN;
 			case "throw" -> Instruction.THROW;
 			case "call" -> Instruction.CALL;
+			case "return_call" -> Instruction.RETURN_CALL;
 			case "local.get" -> Instruction.GET_LOCAL;
 			case "local.set" -> Instruction.SET_LOCAL;
 			case "local.tee" -> Instruction.TEE_LOCAL;
 			case "i32.const" -> Instruction.I32_CONST;
 			case "i32.add" -> Instruction.I32_ADD;
 			case "i32.eqz" -> Instruction.I32_EQZ;
+			case "i32.and" -> Instruction.I32_AND;
+			case "drop" -> Instruction.DROP;
+			case "ref.null" -> Instruction.REF_NULL;
+			case "ref.is_null" -> Instruction.REF_IS_NULL;
+			case "br_on_null" -> Instruction.BR_ON_NULL;
+			case "br_on_non_null" -> Instruction.BR_ON_NON_NULL;
 			default -> throw new IllegalArgumentException(words[0]);
 		};
 		w.write(opcode);
-		if (opcode == Instruction.BLOCK || opcode == Instruction.IF || opcode == Instruction.TRY_TABLE) {
-			w.write(words.length > 1 ? Type.I32.code() : 0x40);
+		if (opcode == Instruction.REF_NULL) {
+			w.writeHeapType(Type.EQ.code());
+		}
+		else if (opcode == Instruction.BLOCK || opcode == Instruction.LOOP || opcode == Instruction.IF
+				|| opcode == Instruction.TRY_TABLE) {
+			w.write(words.length == 1 ? 0x40 : (words[1].equals("eqref") ? Type.EQ : Type.I32).code());
 			if (opcode == Instruction.TRY_TABLE) {
 				catches(w, List.of(words).subList(2, words.length));
 			}
@@ -136,7 +155,7 @@ class WasmUntargetedBlocksTest {
 	}
 
 	/** The function's instructions as {@link #assemble} reads them. */
-	private static String code(byte[] module) {
+	static String code(byte[] module) {
 		List<WasmSections.Section> sections = WasmSections.parseSections(module);
 		WasmCodeModel.TypeSection types = WasmCodeModel
 			.parseTypeSection(Objects.requireNonNull(WasmSections.find(sections, 1)).payload());
@@ -152,6 +171,7 @@ class WasmUntargetedBlocksTest {
 	private static String name(Instr in) {
 		return switch (in.op) {
 			case Instruction.BLOCK -> "block" + result(in);
+			case Instruction.LOOP -> "loop" + result(in);
 			case Instruction.IF -> "if" + result(in);
 			case Instruction.TRY_TABLE -> {
 				StringBuilder name = new StringBuilder("try_table" + result(in));
@@ -168,19 +188,26 @@ class WasmUntargetedBlocksTest {
 			case Instruction.RETURN -> "return";
 			case Instruction.THROW -> "throw " + in.a;
 			case Instruction.CALL -> "call " + in.a;
+			case Instruction.RETURN_CALL -> "return_call " + in.a;
 			case Instruction.GET_LOCAL -> "local.get " + in.a;
 			case Instruction.SET_LOCAL -> "local.set " + in.a;
 			case Instruction.TEE_LOCAL -> "local.tee " + in.a;
 			case Instruction.I32_CONST -> "i32.const " + in.a;
 			case Instruction.I32_ADD -> "i32.add";
 			case Instruction.I32_EQZ -> "i32.eqz";
+			case Instruction.I32_AND -> "i32.and";
+			case Instruction.DROP -> "drop";
+			case Instruction.REF_NULL -> "ref.null";
+			case Instruction.REF_IS_NULL -> "ref.is_null";
+			case Instruction.BR_ON_NULL -> "br_on_null " + in.a;
+			case Instruction.BR_ON_NON_NULL -> "br_on_non_null " + in.a;
 			default -> String.format("0x%02X", in.op);
 		};
 	}
 
 	private static String result(Instr in) {
 		BlockType type = Objects.requireNonNull(in.blockType);
-		return type.results().isEmpty() ? "" : " i32";
+		return type.results().isEmpty() ? "" : type.results().get(0).isRef() ? " eqref" : " i32";
 	}
 
 }

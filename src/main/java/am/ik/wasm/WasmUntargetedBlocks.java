@@ -9,6 +9,7 @@ import java.util.Objects;
 
 import am.ik.wasm.WasmCodeModel.BlockType;
 import am.ik.wasm.WasmCodeModel.Catch;
+import am.ik.wasm.WasmCodeModel.FuncType;
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
 import am.ik.wasm.WasmSections.Section;
@@ -73,14 +74,7 @@ public final class WasmUntargetedBlocks {
 			byte[] entry = entries.get(d);
 			byte[] out = entry;
 			try {
-				int results = types.func(functionTypes[d]).results().size();
-				for (int round = 0; round < ROUNDS; round++) {
-					byte[] next = rewriteEntry(out, WasmCodeModel.decode(out, types).code(), results);
-					if (next == out) {
-						break;
-					}
-					out = next;
-				}
+				out = unwrap(entry, types.func(functionTypes[d]), types);
 			}
 			catch (RuntimeException ex) {
 				// A body outside the code model's subset stays as it is.
@@ -109,6 +103,25 @@ public final class WasmUntargetedBlocks {
 			rebuilt.add(s.id() == SEC_CODE ? new Section(SEC_CODE, code.toByteArray()) : s);
 		}
 		return WasmSections.assemble(rebuilt);
+	}
+
+	/**
+	 * Removes them from one body.
+	 * @param entry the code entry
+	 * @param type the function's type
+	 * @param types the module's types
+	 * @return the entry without them; the input itself when it has none
+	 */
+	static byte[] unwrap(byte[] entry, FuncType type, TypeSection types) {
+		byte[] out = entry;
+		for (int round = 0; round < ROUNDS; round++) {
+			byte[] next = rewriteEntry(out, WasmCodeModel.decode(out, types).code(), type.results().size());
+			if (next == out) {
+				break;
+			}
+			out = next;
+		}
+		return out;
 	}
 
 	private static byte[] rewriteEntry(byte[] entry, List<Instr> code, int results) {
@@ -149,7 +162,7 @@ public final class WasmUntargetedBlocks {
 				retyped[i] = true;
 				any = true;
 			}
-			else if (in.op == Instruction.BR || in.op == Instruction.BR_IF || in.isCastBranch()) {
+			else if (in.isBranch()) {
 				name(named, frames, depth, (int) in.a);
 			}
 			else if (in.op == Instruction.BR_TABLE) {
@@ -225,32 +238,8 @@ public final class WasmUntargetedBlocks {
 					out.write(entry, in.start + 1, in.end - in.start - 1);
 				}
 			}
-			else if (in.op == Instruction.BR || in.op == Instruction.BR_IF) {
-				int label = adjusted((int) in.a, frames, depth, bare);
-				if (label == in.a) {
-					out.write(entry, in.start, in.end - in.start);
-				}
-				else {
-					out.write(in.op);
-					WasmSections.writeU(out, label);
-				}
-			}
-			else if (in.isCastBranch()) {
-				int label = adjusted((int) in.a, frames, depth, bare);
-				if (label == in.a) {
-					out.write(entry, in.start, in.end - in.start);
-				}
-				else {
-					// 0xFB, the sub-opcode, the flags, the label, the two heap types.
-					int[] p = { in.start + 1 };
-					WasmSections.readU(entry, p);
-					p[0]++;
-					int labelStart = p[0];
-					WasmSections.readU(entry, p);
-					out.write(entry, in.start, labelStart - in.start);
-					WasmSections.writeU(out, label);
-					out.write(entry, p[0], in.end - p[0]);
-				}
+			else if (in.isBranch()) {
+				WasmCodeModel.writeBranch(out, entry, in, adjusted((int) in.a, frames, depth, bare));
 			}
 			else if (in.op == Instruction.BR_TABLE) {
 				int[] labels = Objects.requireNonNull(in.labels);

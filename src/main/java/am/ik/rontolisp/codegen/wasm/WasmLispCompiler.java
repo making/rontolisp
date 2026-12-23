@@ -11679,7 +11679,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			// emission of each site").
 			coreModule = am.ik.wasm.WasmCheckedReads.outline(coreModule);
 		}
-		// Then the single-call-site move, which needs both of those in front of it (the
+		// Then an operand computed into a local ahead of the ones in front of it, where it
+		// is taken (.kb/optimize-dead-code-elimination.md, "The order of the operands"):
+		// here for the budgets of the move, and again over what the move leaves.
+		coreModule = am.ik.wasm.WasmOperandOrder.order(coreModule, true);
+		// Then the single-call-site move, which needs all of those in front of it (the
 		// fold is what leaves a helper with one caller) and the shake behind it (it
 		// unreferences the callee rather than deleting it). The case-fold owners and the
 		// reader-owned blobs' readers are pinned: their claims name them by index, so a
@@ -11808,6 +11812,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (.kb/optimize-dead-code-elimination.md, "A copy the forward propagation
 		// takes").
 		byte[] copied = am.ik.wasm.WasmLocalCopies.eliminate(hoisted);
+		// Then the order of the operands again, at the size level behind the runs.
+		if (!prefersSize) {
+			copied = am.ik.wasm.WasmOperandOrder.order(copied, false);
+		}
+		// Then a local that keeps a reference while it is tested for null, as the branch
+		// that keeps it on the stack (.kb/optimize-dead-code-elimination.md, "A null test
+		// as the branch"): in front of the merge, which gives such a local other values.
+		copied = am.ik.wasm.WasmNullBranches.rewrite(copied);
 		byte[] shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce
 			.coalesce(prefersSize ? am.ik.wasm.WasmBracketedCalls.outline(copied) : copied));
 		// Then the ladders -- a dispatcher's, a table's over keys --, over the bodies the
@@ -11869,19 +11881,26 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the size level; in place, renumbering nothing.
 		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(shaken);
 		if (prefersSize) {
-			// At the size level, behind everything: the dispatchers over function values
+			// At the size level, behind all of those: the dispatchers over function values
 			// call a callee of their own count through a table its funcId indexes
 			// (.kb/optimize-dead-code-elimination.md, "The callees of function values,
 			// a table by funcId"), then a dispatch whose arms each leave the function is
 			// one call through a table of functions, an arm a slot
 			// (.kb/optimize-dead-code-elimination.md, "The arms of a dispatch, a table
 			// of functions"). An indirect call where a branch and a direct one stood, so
-			// not at the speed level; and the last, since every pass above leaves a
+			// not at the speed level; and behind them, since every pass above leaves a
 			// module with a table as it is.
 			shaken = am.ik.wasm.WasmKeyedCallees.table(shaken, finished(dispatchers.callers(), finalRemap),
 					finished(dispatchers.readers(), finalRemap), dispatchers.funcIds());
 			shaken = am.ik.wasm.WasmTabledArms.table(shaken);
+			// Then the order of the operands again: the runs above find more in the one
+			// the front end wrote.
+			shaken = am.ik.wasm.WasmOperandOrder.order(shaken, false);
 		}
+		// Then what stands at the end of a body's frames, in fewer bytes
+		// (.kb/optimize-dead-code-elimination.md, "The end of a frame"): the last of all,
+		// since the two above read an arm by the `return` it ends in.
+		shaken = am.ik.wasm.WasmFrameEnds.shorten(shaken);
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
 		}

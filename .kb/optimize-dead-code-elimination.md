@@ -433,7 +433,7 @@ The pass: 0.5 s warm (1.8 cold) over the Boot module, 0.15 over `rest-controller
 - **Parameters keep their slots and take no local's**: a written parameter makes
   `WasmI31Arguments` skip its callee.
 - **The flow follows exactly `WasmCodeModel`'s subset**: the decoder throws on the rest
-  (`call_indirect`, `br_on_null`, the legacy `try`) and the body stays as it is. A decoder that
+  (`call_indirect`, the legacy `try`) and the body stays as it is. A decoder that
   learns a branch or a call has to teach this flow.
 - A body whose solution would take more than 2^27 bits (candidates x flow nodes, candidates
   squared) stays as it is.
@@ -1669,9 +1669,9 @@ one set to the duplicate-body fold (counted, stubbed or dropped as one).
   (the corpus at size validates, no module grows).
 
 ### Code no path reaches, and blocks no branch names (every level)
-`am.ik.wasm.WasmUntargetedBlocks.unwrap`, the last step of `WasmLispCompiler.shakeCore` at
-every optimizing level (at the size levels the arms' table follows it, below): the
-instructions behind an unconditional transfer (`unreachable`,
+`am.ik.wasm.WasmUntargetedBlocks.unwrap`, in `WasmLispCompiler.shakeCore` at every
+optimizing level, ahead of the ends of the frames (at the size levels the arms' table stands
+between them, below): the instructions behind an unconditional transfer (`unreachable`,
 `br`, `br_table`, `return`, `throw`, `throw_ref`, `return_call`) up to the frame's `else` or
 `end`, and a `block` or `loop` no live branch or catch names, its instructions kept and each
 label across it one less. Again, at most four rounds, while a body changes: a block whose
@@ -1691,9 +1691,9 @@ not say:
 - An arm leaves too where a frame that goes stands last in it and leaves. Decided at the `end`s,
   inner before outer: from the outside in, a chain of `if`s lost one level a round (59 rounds on
   mvcfn-spring's Worker), and four rounds are enough now.
-- **A `return`, or a `br` whose label ends right behind it, stays in front of its `end`**: both
-  may leave values under their results, and an `end` may not. Dropping them (1,494 and 269 on the
-  Boot Worker, 1 and 2 B) takes the operand stack's height, which the pass does not have.
+- A `return`, or a `br` whose label ends right behind it, stays in front of its `end` here: both
+  may leave values under their results, and an `end` may not. The next section's pass knows the
+  operand stack's height.
 - Run a second time in front of the index order it also changes what the outliner finds:
   hello-servlet's Worker -77 B, hello-mvcfn-spring's +509. Not made.
 
@@ -1723,9 +1723,79 @@ the Boot Worker's compile.
 Pins: `WasmUntargetedBlocksTest` (a body a rule), `WasmTreeShakerCorpusTest` (every body validated
 and round-tripped).
 
+### The end of a frame (every level)
+`am.ik.wasm.WasmFrameEnds.shorten`, the last step of `shakeCore` at every optimizing level: a
+`return` or `br` control takes anyway, a tail call, what both arms (or an arm that leaves and the
+code behind it) end in written once, a condition two tests make, an `if` instead of a block a
+`br_if` leaves, drops. The class lists the rules. It works on `WasmBodyTree` (frames in frames,
+branches naming frames) with the operand stack's heights. What the source does not say:
+
+- **Last, because `WasmKeyedCallees` and `WasmTabledArms` read an arm by the `return` it ends in.**
+  In front of the inliner or of the shake as well it costs: rest-controller's Worker +14,813 and
+  +14,019 B.
+- **A height is what an instruction reaches down to, and a conditional branch with values and a
+  transfer reach further than their operand**: they take the label's values along. Miss it and a
+  constant slides under them.
+- A branch a rule writes counts among its frame's before the next rule asks whether the frame has any.
+- `if A then B else 200` is not `A and B`: only 0 and 1 are truth values.
+- Drops in front of a transfer go, the values left under its results, but at most eight of them
+  (`KEPT`): 4, 16 and 64 give +670, -306 and -436 B on rest-controller's Worker.
+- The order of the rules is worth 0.04 % at most (twelve tried).
+
+What each rule is worth, bytes the module grows by without it (2026-12-24):
+
+| | rest-controller | spring-boot-webmvc | ci-spec corpus |
+| --- | ---: | ---: | ---: |
+| all | 32,095 | 66,097 | 317,436 |
+| the arms' common end | 6,822 | 14,382 | 93,923 |
+| values left under a transfer | 6,276 | 14,308 | 11,205 |
+| a condition two tests make | 4,383 | 7,966 | 18,477 |
+| transfers and tail calls | 3,771 | 8,425 | 132,718 |
+| a value nothing takes | 3,003 | 5,733 | 6,076 |
+| an `if` for a block a `br_if` leaves | 2,899 | 4,446 | 31,406 |
+| `if`s in a row that leave with one constant | 2,029 | 3,353 | 7,743 |
+| a value dropped behind a frame | 1,535 | 4,184 | 10,325 |
+| exits that push the same value | 689 | 1,197 | 408 |
+
+Not made: results no call uses (rest-controller's Worker: 591 functions, 1,222 calls, 168 of them
+tail calls; 662 of the exits are tail calls into functions whose results are used, which would
+have to return: 346 B net, 1,068 taking only those that gain). An arms' common end that takes two
+values, 311 sites, 807 B, needs a block type of two results each. A body with a
+`return_call_indirect` is not decoded.
+
+Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`.
+
+### A null test as the branch (every level)
+`am.ik.wasm.WasmNullBranches.rewrite`, behind `WasmLocalCopies` and in front of the merge of the
+locals, which gives the local other values: `X; local.tee L; ref.is_null; if ...`, where the other
+arm only reads L again, is `X; br_on_non_null` over what a null does, or `br_on_null` out of a block
+that ends in what the reference does. L goes where nothing else reads it.
+
+- **An arm that stores another reference into L and may branch out keeps the `tee`**: a read of L
+  behind the label sees the null.
+- Behind the shake it is worth 6,875 B of rest-controller's Worker and 11,843 of
+  spring-boot-webmvc's; in front of the inliner as well, 251 B more, at a third decode: not made.
+- Every pass that follows branches knows both opcodes (`Instr.isBranch`, `isNullBranch`,
+  `isConditionalBranch`): a flow asks those, not the opcode.
+
+Pins: `WasmFrameEndsTest`, and a branch on null in the tests of the passes that follow one.
+
+### The order of the operands (every level)
+`am.ik.wasm.WasmOperandOrder.order`: `P; local.set A; Q; local.get A`, where Q only pushes what P
+does not change (locals, constants, globals no call is in P for, a comparison, an allocation), is
+`Q; P`, with a `local.tee A` where something else reads A. P may call and throw; Q does neither, so
+nothing sees which came first. `WasmLocalSink` moves the other kind, a P that does nothing else.
+
+It runs in front of the single-call-site move, whose budgets a shorter body meets, and again
+behind `WasmLocalCopies`. rest-controller's Worker (2026-12-24): 1,632,647 B without it, 1,602,539 in
+front of the move alone, 1,610,437 behind the copies alone, 1,601,441 at both, 1,613,542 in front of
+the shake.
+
+Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`.
+
 ### The arms of a dispatch, a table of functions (`--optimize=size`)
-`am.ik.wasm.WasmTabledArms.table`, the last step of `shakeCore` at the size
-levels, behind `WasmUntargetedBlocks`: a `br_table` whose every arm leaves the function (a
+`am.ik.wasm.WasmTabledArms.table`, in `shakeCore` at the size levels, between
+`WasmKeyedCallees` and `WasmFrameEnds`: a `br_table` whose every arm leaves the function (a
 `return`, a tail call, a trap) is `INDEX; return_call_indirect` through the module's one
 table (`funcref`, an active element segment of function indices), slot `BASE + i` the
 function of label `i`'s arm and the slot behind the labels the default's. An arm was a
@@ -1836,8 +1906,8 @@ default's arm behind the call and a function of the callees' type, the declines)
 `WasmTreeShakerCorpusTest` (the corpus at size validated and round-tripped).
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
-`am.ik.wasm.WasmKeyedCallees.table`, the last step of `shakeCore` at the size levels but
-for `WasmTabledArms` behind it. A per-arity dispatcher reads the closure's funcId, and
+`am.ik.wasm.WasmKeyedCallees.table`, in `shakeCore` at the size levels, between
+`WasmUntargetedBlocks` and `WasmTabledArms`. A per-arity dispatcher reads the closure's funcId, and
 where the module's table holds a function of the dispatcher's own type under it, calls it
 in front of what is left of its ladder: `block (result funcref) ENV ARGS SLOT table.get 0
 br_on_cast_fail 0 func (ref T) return_call_ref T end drop`. A ladder held a label for

@@ -1,0 +1,177 @@
+package am.ik.wasm;
+
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * What {@link WasmFrameEnds}, {@link WasmNullBranches} and {@link WasmOperandOrder} spell
+ * in fewer bytes and what they have to leave, each on the one function of
+ * {@link WasmUntargetedBlocksTest#module(String)}.
+ */
+class WasmFrameEndsTest {
+
+	private static final UnaryOperator<byte[]> ENDS = WasmFrameEnds::shorten;
+
+	private static final UnaryOperator<byte[]> NULLS = WasmNullBranches::rewrite;
+
+	private static final UnaryOperator<byte[]> ORDER = module -> WasmOperandOrder.order(module, false);
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource({ "ends", "nulls", "order" })
+	void spellsAFramesEndInFewerBytes(String what, UnaryOperator<byte[]> pass, String body, String left) {
+		byte[] module = WasmUntargetedBlocksTest.module(body);
+		assertThat(WasmUntargetedBlocksTest.code(module)).isEqualTo(body);
+		WasmLadderArmsTest.validate(module);
+
+		byte[] rewritten = pass.apply(module);
+
+		WasmLadderArmsTest.validate(rewritten);
+		assertThat(WasmUntargetedBlocksTest.code(rewritten)).isEqualTo(left);
+	}
+
+	static Stream<Arguments> ends() {
+		return Stream.of(
+				Arguments.of("a branch where control goes, and one an if ends in", ENDS,
+						"block i32, local.get 0, if, i32.const 1, local.set 1, i32.const 4, br 1, end, i32.const 5, "
+								+ "local.set 1, i32.const 6, br 0, end, local.get 1, i32.add, end",
+						"local.get 0, if i32, i32.const 1, local.set 1, i32.const 4, else, i32.const 5, "
+								+ "local.set 1, i32.const 6, end, local.get 1, i32.add, end"),
+				Arguments.of("a call in front of a return, outside a try_table", ENDS,
+						"block, block i32, try_table i32 catch 1 0, local.get 0, if, local.get 0, call 0, return, end, "
+								+ "i32.const 1, call 0, end, end, local.set 1, end, local.get 1, if, local.get 1, call 0, "
+								+ "return, end, i32.const 2, end",
+						"block i32, try_table i32 catch 1 0, local.get 0, if, local.get 0, call 0, return, end, "
+								+ "i32.const 1, call 0, end, end, local.tee 1, if, local.get 1, return_call 0, end, "
+								+ "i32.const 2, end"),
+				Arguments.of("what both arms end in, over a value each computes", ENDS,
+						"local.get 0, if i32, i32.const 1, call 0, i32.const 9, i32.add, call 0, else, i32.const 2, "
+								+ "i32.const 9, i32.add, call 0, end, end",
+						"local.get 0, if i32, i32.const 1, call 0, else, i32.const 2, end, i32.const 9, i32.add, "
+								+ "call 0, end"),
+				Arguments.of("what an arm that leaves and the frame behind it end in", ENDS,
+						"local.get 0, if, i32.const 1, local.set 1, local.get 1, call 0, i32.const 3, i32.add, return, end, "
+								+ "i32.const 2, local.set 1, local.get 1, call 0, i32.const 3, i32.add, end",
+						"local.get 0, if i32, i32.const 1, else, i32.const 2, end, local.tee 1, call 0, "
+								+ "i32.const 3, i32.add, end"),
+				Arguments.of("a value dropped behind a frame", ENDS,
+						"block i32, local.get 0, if, i32.const 1, br 1, end, i32.const 0, call 0, local.tee 1, end, drop, "
+								+ "loop i32, local.get 1, br_if 0, i32.const 2, end, drop, local.get 1, end",
+						"local.get 0, if, else, i32.const 0, call 0, local.set 1, end, loop, local.get 1, "
+								+ "br_if 0, end, local.get 1, end"),
+				Arguments.of("a value nothing but a drop takes", ENDS,
+						"local.get 0, local.get 1, i32.add, drop, local.get 0, call 0, drop, local.get 1, end",
+						"local.get 0, call 0, drop, local.get 1, end"),
+				Arguments.of("a condition two tests make, asked by an if", ENDS,
+						"local.get 0, if i32, local.get 1, call 0, else, i32.const 0, end, if, i32.const 5, local.set 1, end, "
+								+ "local.get 1, end",
+						"local.get 0, if, local.get 1, call 0, if, i32.const 5, local.set 1, end, end, "
+								+ "local.get 1, end"),
+				Arguments.of("a condition two tests make, asked by a br_if", ENDS,
+						"block, local.get 0, if i32, i32.const 1, else, local.get 1, call 0, end, br_if 0, i32.const 5, "
+								+ "local.set 1, end, local.get 1, end",
+						"block, local.get 0, br_if 0, local.get 1, call 0, br_if 0, i32.const 5, local.set 1, "
+								+ "end, local.get 1, end"),
+				Arguments.of("two tests of which the second does nothing else", ENDS,
+						"local.get 0, i32.eqz, if i32, local.get 1, i32.eqz, else, i32.const 0, end, end",
+						"local.get 0, i32.eqz, local.get 1, i32.eqz, i32.and, end"),
+				Arguments.of("not joined where the constant is another number", ENDS,
+						"local.get 0, i32.eqz, if i32, local.get 1, i32.eqz, else, i32.const 200, end, end",
+						"i32.const 200, local.get 0, br_if 0, drop, local.get 1, i32.eqz, end"),
+				Arguments.of("tests nested in each other's arms, answering the same", ENDS,
+						"local.get 0, call 0, if i32, local.get 0, call 0, if i32, local.get 0, call 0, if i32, "
+								+ "local.get 1, call 0, else, i32.const 200, end, else, i32.const 200, end, else, "
+								+ "i32.const 200, end, end",
+						"i32.const 200, local.get 0, call 0, i32.eqz, br_if 0, local.get 0, call 0, i32.eqz, "
+								+ "br_if 0, local.get 0, call 0, i32.eqz, br_if 0, local.get 1, return_call 0, end"),
+				Arguments.of("ifs that leave with the same constant", ENDS,
+						"local.get 0, call 0, if, i32.const 7, return, end, local.get 1, call 0, if, i32.const 7, return, end, "
+								+ "local.get 1, call 0, local.set 1, i32.const 7, end",
+						"local.get 0, call 0, if, else, i32.const 7, local.get 1, call 0, br_if 1, drop, "
+								+ "local.get 1, call 0, local.set 1, end, i32.const 7, end"),
+				Arguments.of("a loop a br_if of the negation leaves", ENDS,
+						"block, loop, local.get 0, i32.eqz, br_if 1, local.get 0, call 0, local.set 0, br 0, end, end, "
+								+ "local.get 1, end",
+						"loop, local.get 0, if, local.get 0, call 0, local.set 0, br 1, end, end, local.get 1, "
+								+ "end"),
+				Arguments.of("drops in front of a transfer, but where one takes from under them", ENDS,
+						"local.get 0, call 0, drop, local.get 0, local.get 1, call 0, drop, local.get 1, call 0, i32.add, "
+								+ "local.get 0, call 0, drop, call 0, end",
+						"local.get 0, call 0, local.get 0, local.get 1, call 0, drop, local.get 1, call 0, "
+								+ "i32.add, local.get 0, call 0, drop, return_call 0, end"));
+	}
+
+	static Stream<Arguments> order() {
+		return Stream.of(
+				Arguments.of("an operand computed ahead of the ones in front of it", ORDER,
+						"local.get 0, call 0, local.set 1, i32.const 7, local.get 0, i32.eqz, i32.add, local.get 1, "
+								+ "i32.add, end",
+						"i32.const 7, local.get 0, i32.eqz, i32.add, local.get 0, call 0, i32.add, end"),
+				Arguments.of("the local read again, and what stands in a frame", ORDER,
+						"local.get 0, if i32, local.get 0, call 0, else, i32.const 5, end, local.set 1, local.get 0, "
+								+ "local.get 1, i32.add, local.get 1, i32.add, end",
+						"local.get 0, local.get 0, if i32, local.get 0, call 0, else, i32.const 5, end, local.tee 1, "
+								+ "i32.add, local.get 1, i32.add, end"),
+				Arguments.of("two operands ahead, of which the body reads one's local elsewhere", ORDER,
+						"local.get 0, call 0, local.set 1, i32.const 4, call 0, local.set 0, local.get 1, local.get 0, "
+								+ "i32.add, end",
+						"local.get 0, call 0, i32.const 4, call 0, local.tee 0, i32.add, end"),
+				Arguments.of("not where an operand in front reads what the value stores", ORDER,
+						"i32.const 3, local.tee 0, call 0, local.set 1, local.get 0, local.get 1, i32.add, end",
+						"i32.const 3, local.tee 0, call 0, local.set 1, local.get 0, local.get 1, i32.add, end"),
+				Arguments.of("nor where one of them calls", ORDER,
+						"local.get 0, call 0, local.set 1, i32.const 4, call 0, local.get 1, i32.add, end",
+						"local.get 0, call 0, local.set 1, i32.const 4, call 0, local.get 1, i32.add, end"));
+	}
+
+	static Stream<Arguments> nulls() {
+		String x = "block eqref, ref.null, local.get 0, br_if 0, drop, ref.null, end, ";
+		return Stream.of(
+				Arguments.of("the reference or another", NULLS,
+						x + "local.tee 2, ref.is_null, if eqref, ref.null, else, local.get 2, end, ref.is_null, end",
+						"block eqref, block eqref, ref.null, local.get 0, br_if 0, drop, ref.null, end, "
+								+ "br_on_non_null 0, ref.null, end, ref.is_null, end"),
+				Arguments.of("an arm that leaves, the local read later too", NULLS,
+						x + "local.tee 2, ref.is_null, if, i32.const 1, return, end, local.get 2, drop, local.get 2, "
+								+ "ref.is_null, end",
+						"block eqref, block eqref, ref.null, local.get 0, br_if 0, drop, ref.null, end, "
+								+ "local.tee 2, br_on_non_null 0, i32.const 1, return, end, drop, local.get 2, "
+								+ "ref.is_null, end"),
+				Arguments.of("an arm that stores another", NULLS,
+						x + "local.tee 2, ref.is_null, if, ref.null, local.set 2, end, local.get 2, drop, local.get 2, "
+								+ "ref.is_null, end",
+						"block eqref, block eqref, ref.null, local.get 0, br_if 0, drop, ref.null, end, "
+								+ "br_on_non_null 0, ref.null, end, local.tee 2, drop, local.get 2, ref.is_null, end"),
+				Arguments.of("the null a branch out of the arm takes to a read of the local", NULLS,
+						"block, " + x
+								+ "local.tee 2, ref.is_null, if, local.get 0, br_if 1, ref.null, local.set 2, end, "
+								+ "local.get 2, drop, end, local.get 2, ref.is_null, end",
+						"block, block eqref, block eqref, ref.null, local.get 0, br_if 0, drop, ref.null, end, "
+								+ "local.tee 2, br_on_non_null 0, local.get 0, br_if 1, ref.null, end, local.tee 2, drop, "
+								+ "end, local.get 2, ref.is_null, end"),
+				Arguments.of("a constant for a null, the reference used", NULLS, x
+						+ "local.tee 2, ref.is_null, if i32, i32.const 0, else, local.get 2, drop, i32.const 4, call 0, end, "
+						+ "end",
+						"i32.const 0, block eqref, ref.null, local.get 0, br_if 0, drop, ref.null, end, "
+								+ "br_on_null 0, drop, i32.const 4, call 0, return, end"),
+				Arguments.of("another answer for a null, the reference used", NULLS,
+						x + "local.tee 2, ref.is_null, i32.eqz, if i32, local.get 2, drop, i32.const 4, call 0, else, "
+								+ "i32.const 3, call 0, end, end",
+						"block, block eqref, ref.null, local.get 0, br_if 0, drop, ref.null, end, br_on_null 0, "
+								+ "drop, i32.const 4, call 0, return, end, i32.const 3, call 0, end"),
+				Arguments.of("in arms of each other", NULLS, x
+						+ "local.tee 2, ref.is_null, if i32, i32.const 0, else, local.get 2, drop, " + x
+						+ "local.tee 3, ref.is_null, if i32, i32.const 0, else, local.get 3, drop, i32.const 4, "
+						+ "call 0, end, end, i32.const 1, i32.add, end",
+						"block eqref, ref.null, local.get 0, br_if 0, drop, ref.null, end, local.tee 2, "
+								+ "ref.is_null, if i32, i32.const 0, else, local.get 2, drop, i32.const 0, block eqref, "
+								+ "ref.null, local.get 0, br_if 0, drop, ref.null, end, br_on_null 0, drop, i32.const 4, "
+								+ "call 0, br 0, end, i32.const 1, i32.add, end"));
+	}
+
+}
