@@ -1132,6 +1132,8 @@ gzip -9):
 | the arms through a table of functions | 4,263,301 / 2,103,322 | 3,204 | 326,452 | 2,653,792 |
 | `872e2e57b` (the reflection tables rows of the members' text) | 4,035,870 / 2,048,890 | 3,152 | 330,880 | 2,654,608 |
 | function values through the table by funcId (2026-12-23) | 3,991,630 / 2,044,102 | 3,164 | 277,521 | 2,126,132 |
+| the arms' own call: a callee of another type a slot | 3,984,134 / 2,044,083 | 3,164 | 270,513 | 2,036,888 |
+| and the spread keys searched in the data | 3,969,431 / 2,042,157 | 3,168 | 265,532 | 2,017,740 |
 
 - **`Object`'s three dispatchers are a search and one `return_call_indirect`**
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
@@ -1165,6 +1167,21 @@ gzip -9):
   `%class-annotations%placed` 24,696, `%own-annotation` and its three parts 20,980-23,556
   each, `%method-default%placed` 16,992), two runtime bodies of 36,776 and 27,908 B,
   `ObjectUtils.arrayEquals` 24,400 and the value printer 23,096.
+- **The tables over class objects whose arms are tail calls** (2026-12-23;
+  [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
+  dispatch, a table of functions" and "A chain over integer keys, a table"):
+  `%own-annotation`'s four parts, 89,804 B of machine code, are the call alone, 49 B of
+  body each, a holder a slot; `%method-default%placed`'s chain of 114 keys is searched and
+  its arms slots, 16,992 B -> gone from the first `GET /`. The request alone, thread CPU,
+  21 fresh processes in turn at load 62, median / least: 103.2 / 84.2 -> 101.0 / 86.6 ms;
+  the process's CPU for the first fetch 529.6 / 441.7 -> 449.2 / 349.7. rest-controller's
+  first `GET /`: 2,890 functions, 284,731 B and 2,295,104 B of machine code -> 2,892,
+  283,472 and 2,276,608; the request alone 100.2 -> 93.4 ms (15 in turn).
+  **Left, the largest**: `%class-uses%placed` (searched, 2,747 B of body, 27,104 of
+  machine code: 158 of its 234 arms push a constant to one callee, "the same but for
+  constants"), `%class-annotations%placed` and its `%2` (24,696 and 10,732: arms the same
+  but for the global they read), the two runtime bodies, `ObjectUtils.arrayEquals` and the
+  value printer.
 - **Measured and not made, each for a module it grows**
   ([wasm-function-body-size.md](wasm-function-body-size.md), "Keeping the dispatch ladder
   bounded"): a dispatcher's cases handing on the environment read once (Boot's Worker
