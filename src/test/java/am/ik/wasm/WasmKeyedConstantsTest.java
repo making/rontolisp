@@ -53,12 +53,26 @@ class WasmKeyedConstantsTest {
 		List<Consumer<WasmWriter>> spread = pushing(12, k -> 1_000_003 * k - 3);
 		spread.add(returning(7));
 		bodies.add(dispatch(spread, labels(12), 12, false));
-		// 4: three arms save less than a table costs. 5: a test in front of the table
-		// comes to its arms with no key of theirs. 6: nine arms of a hundred.
+		// 4: three arms save less than a table costs. 5, 6: tests in front of the table
+		// come to its arms with no key of theirs, by br_if and by br_on_null, which no
+		// pass has to know to leave the arms alone. 7: nine arms of a hundred.
 		List<Consumer<WasmWriter>> few = pushing(3, k -> 58_628 + 12 * k);
 		few.add(returning(7));
 		bodies.add(dispatch(few, new int[] { 0, 1, 2, 0, 1, 2, 0, 1 }, 3, false));
 		bodies.add(dispatch(mixed, labels(9), 10, true));
+		bodies.add(dispatch(mixed, labels(9), 10, 0x40, w -> {
+			for (int i = 0; i < mixed.size(); i++) {
+				op(w, Instruction.GET_LOCAL, 1);
+				constant(w, 10 + i);
+				w.write(Instruction.I32_EQ);
+				w.write(Instruction.IF, Type.FUNCREF.code(), Instruction.REF_NULL, Type.FUNCREF.code(),
+						Instruction.ELSE);
+				op(w, Instruction.REF_FUNC, 8);
+				w.write(Instruction.END);
+				op(w, 0xD5, i);
+				w.write(Instruction.DROP);
+			}
+		}));
 		List<Consumer<WasmWriter>> others = pushing(9, k -> 58_628 + 12 * k);
 		for (int k = 0; k < 91; k++) {
 			int alone = k;
@@ -73,7 +87,7 @@ class WasmKeyedConstantsTest {
 		}
 		others.add(returning(7));
 		bodies.add(dispatch(others, labels(100), 100, false));
-		bodies.add(answers(1, 6, f -> f == 6 ? 101 : 14));
+		bodies.add(answers(1, 7, f -> f == 7 ? 101 : 21));
 		byte[] module = module(bodies);
 		WasmLadderArmsTest.validate(module);
 
@@ -107,7 +121,7 @@ class WasmKeyedConstantsTest {
 		assertThat(entries.get(1)).containsExactly(1, 1, Type.I32.code(), Instruction.BLOCK, 0x40, Instruction.BLOCK,
 				0x40, Instruction.BLOCK, 0x40, Instruction.GET_LOCAL, 1, Instruction.TEE_LOCAL, 2, Instruction.BR_TABLE,
 				12, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0, 0, 2, Instruction.END, Instruction.GET_LOCAL, 0,
-				Instruction.GET_LOCAL, 2, Instruction.CALL, 10, Instruction.RETURN_CALL, 0, Instruction.END,
+				Instruction.GET_LOCAL, 2, Instruction.CALL, 11, Instruction.RETURN_CALL, 0, Instruction.END,
 				Instruction.I32_CONST, 5, Instruction.RETURN, Instruction.END, Instruction.I32_CONST, 7,
 				Instruction.RETURN, Instruction.END);
 		// one arm but the default's: a comparison
@@ -115,20 +129,20 @@ class WasmKeyedConstantsTest {
 			assertThat(entries.get(f)).containsExactly(1, 1, Type.I32.code(), Instruction.BLOCK, 0x40,
 					Instruction.BLOCK, 0x40, Instruction.GET_LOCAL, 1, Instruction.TEE_LOCAL, 2, Instruction.I32_CONST,
 					12, Instruction.I32_LT_U, Instruction.BR_IF, 0, Instruction.BR, 1, Instruction.END,
-					Instruction.GET_LOCAL, 0, Instruction.GET_LOCAL, 2, Instruction.CALL, 6 + f,
+					Instruction.GET_LOCAL, 0, Instruction.GET_LOCAL, 2, Instruction.CALL, 7 + f,
 					Instruction.RETURN_CALL, 0, Instruction.END, Instruction.I32_CONST, 7, Instruction.RETURN,
 					Instruction.END);
 		}
-		for (int f = 4; f < 8; f++) {
+		for (int f = 4; f < 9; f++) {
 			assertThat(WasmSections.parseCodeEntries(section(tabled, 10)).get(f)).as("function %d", f)
 				.isEqualTo(bodies.get(f));
 		}
-		assertThat(entries.get(8)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.I32_CONST, 1,
+		assertThat(entries.get(9)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.I32_CONST, 1,
 				Instruction.I32_SHL, Instruction.I32_LOAD16_U, 1, 0x80, 0x20, Instruction.I32_CONST, 3,
 				Instruction.I32_SHL, Instruction.I32_CONST, 0x80, 0x80, 0x18, Instruction.I32_ADD, Instruction.END);
-		assertThat(entries.get(9)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.I32_CONST, 2,
+		assertThat(entries.get(10)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.I32_CONST, 2,
 				Instruction.I32_SHL, Instruction.I32_LOAD, 1, 0x98, 0x20, Instruction.END);
-		assertThat(entries.get(10)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.I32_CONST, 1,
+		assertThat(entries.get(11)).containsExactly(0, Instruction.GET_LOCAL, 0, Instruction.I32_CONST, 1,
 				Instruction.I32_SHL, Instruction.I32_LOAD16_U, 1, 0xC8, 0x20, Instruction.END);
 		assertThat(WasmOperandParamsTest.invoke(this.tempDir, unwrapped, "f"))
 			.isEqualTo(WasmOperandParamsTest.invoke(this.tempDir, module, "f"));
