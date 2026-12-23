@@ -15,7 +15,7 @@ A value that is no symbol, a `(setf name)` list included, signals a `type-error`
   (funcall fn '(1 2 3))) ; => 1
 ```
 
-`symbol-function` is also a `setf` place: `(setf (symbol-function 'name) fn)` installs `fn` as the symbol's global function definition -- defining an alias for an existing function, or replacing one. After a write of a quoted name every reference sees `fn`, on every backend ([`fdefinition`](fdefinition.md) has the case of a computed name); a name bound ONLY this way is fully late-bound: before the assignment runs, a call, `#'name`, `symbol-function` and `fdefinition` signal `undefined-function` naming it and `fboundp` answers false, on every backend; afterwards `#'name` is the installed function itself.
+`symbol-function` is also a `setf` place: `(setf (symbol-function 'name) fn)` installs `fn` as the symbol's global function definition -- defining an alias for an existing function, or replacing one. After a write of a quoted name every reference sees `fn`, on every backend ([`fdefinition`](fdefinition.md) has the case of a computed name); a name bound ONLY this way is fully late-bound: before the assignment runs, a call, `#'name`, `symbol-function` and `fdefinition` signal `undefined-function` naming it and `fboundp` answers false, on every backend; afterwards `#'name` is the installed function itself. A value that is not a function signals a `type-error` naming the place (`setf SYMBOL-FUNCTION expects a function, got ~S`, as SBCL does) and stores nothing.
 
 ```lisp
 (defun double (x) (* x 2))
