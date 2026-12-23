@@ -1367,7 +1367,11 @@ budget's unit.
     arrays); more `TypeMappedAnnotations` in one value than it keeps (24) are any of the
     class there, so `scan` keeps the arm of an instance made with annotations: +20 B.
     `mvcfn` on Spring loses four and wins one (+6 B), and joins 9% more (73.1 -> 79.4 M)
-    for the same reach.
+    for the same reach. Both Workers are below their size before the answers since the
+    classes written for annotations lost their makers (2026-12-23: `rest-controller`
+    1,800,667 B, `mvcfn` 1,591,076, [java-frontend.md](java-frontend.md), "A class written
+    for annotations answers no constructor of no parameter"); the checks stay lost, the
+    joins 61.0 M and 79.3 M.
   - Measured on `50460e588` against `f00811627` (`SOURCE_DATE_EPOCH` set; raw / gzip -9
     -n; the fold's joins; the CLI's build of each pom's execution):
 
