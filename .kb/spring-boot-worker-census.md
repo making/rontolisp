@@ -360,7 +360,7 @@ rows, raw smaller on each: `jdbc` +206 B, the `httpbin-clack` Worker +382, `hell
 12,521,283 -> 12,518,536, `size` 5,290,648 -> 5,289,351, the component at `size` 5,558,370 ->
 5,557,044, its 3,939 lines the same.
 
-**Left under 1%**: a `handler-case`'s catch of the block-exit tag whose landing only rethrows
-it (the depth it restored a write-only global `WasmWriteOnlyGlobals` took): 1,353 landings of
-`end; throw 1` in the Boot Worker, some 8 B each with the catch and the block, 10.8 KB
-(0.27%). Not made.
+**Made since**: a `handler-case`'s catch of the block-exit tag whose landing only rethrows it (the
+depth it restored a write-only global `WasmWriteOnlyGlobals` took), 1,353 landings of
+`end; throw 1` in the Boot Worker, some 8 B each with the catch and the block: `WasmUntargetedBlocks`
+drops the catch, -10,878 B ([wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md), "The rethrow").
