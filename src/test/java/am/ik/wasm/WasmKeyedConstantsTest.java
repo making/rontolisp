@@ -17,9 +17,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The constants of a dispatch's arms in a table of the static data, on a hand-assembled
  * module: arms the same but for one constant are one arm reading it by the key, whatever
  * the constants' width, the arms of another kind stay, and a dispatch stays as it is
- * where the table does not pay, where a branch besides the table's comes to its arms --
- * a test's or a null test's --, where few of its arms push a constant, where they leave
- * for blocks of their own and where the room is taken.
+ * where the table does not pay, where a branch besides the table's comes to its arms -- a
+ * test's or a null test's --, where few of its arms push a constant, where they leave for
+ * blocks of their own and where the room is taken.
  */
 class WasmKeyedConstantsTest {
 

@@ -2,8 +2,10 @@ package am.ik.wasm;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 import am.ik.wasm.WasmBodyTree.Frame;
 import am.ik.wasm.WasmBodyTree.Node;
@@ -38,7 +40,10 @@ import org.jspecify.annotations.Nullable;
  * {@code b} is a few instructions doing nothing else, and each test asking for itself
  * where an {@code if} without an {@code else} or a {@code br_if} asks;</li>
  * <li>a constant the {@code if}s of a frame leave with, or tests nested in each other's
- * arms answer with: pushed once in front of the first, and a {@code br_if} each.</li>
+ * arms answer with: pushed once in front of the first, and a {@code br_if} each;</li>
+ * <li>a store into a local nothing reads, not made, and an operand another waits for in a
+ * local, computed where it is taken ({@link WasmOperandOrder}): the rules leave more of
+ * both.</li>
  * </ul>
  * The last pass over a body: the ones that look for the shape of an arm run in front of
  * it.
@@ -51,7 +56,8 @@ public final class WasmFrameEnds {
 
 	private static final int SEC_CODE = 10;
 
-	private static final int ROUNDS = 6;
+	/** More than a body takes: each round leaves fewer bytes than the one before it. */
+	private static final int ROUNDS = 64;
 
 	/** More bytes than a drop saves. */
 	private static final int MANY = 1 << 16;
@@ -125,23 +131,33 @@ public final class WasmFrameEnds {
 	private static byte[] shorten(byte[] entry, FuncType type, Context context) {
 		byte[] out = entry;
 		for (int round = 0; round < ROUNDS; round++) {
-			WasmBodyTree tree = WasmBodyTree.of(out, type, context.types(), context.functionTypes());
-			if (tree == null || !new Body(tree, context).shorten()) {
-				break;
+			byte[] next = round(out, type, context, Body::shorten);
+			if (next == out) {
+				// Where the rules find no more: they compare heights, which a value that
+				// stays on the stack changes. The drop that goes may have kept two
+				// instructions apart that they read together.
+				next = round(out, type, context, Body::leave);
 			}
-			byte[] next = WasmUntargetedBlocks.unwrap(tree.write(), type, context.types());
-			if (next.length >= out.length) {
+			if (next == out) {
 				break;
 			}
 			out = next;
 		}
-		// The rules above compare heights, which what stays on the stack changes.
-		WasmBodyTree tree = WasmBodyTree.of(out, type, context.types(), context.functionTypes());
-		if (tree != null && new Body(tree, context).leave()) {
-			byte[] next = tree.write();
-			out = next.length < out.length ? next : out;
-		}
 		return out;
+	}
+
+	private static byte[] round(byte[] entry, FuncType type, Context context, Predicate<Body> rules) {
+		WasmBodyTree tree = WasmBodyTree.of(entry, type, context.types(), context.functionTypes());
+		if (tree == null || !tree.measure()) {
+			return entry;
+		}
+		boolean changed = rules.test(new Body(tree, context));
+		tree.measure();
+		if (!WasmOperandOrder.order(tree, context.globals()) && !changed) {
+			return entry;
+		}
+		byte[] next = WasmUntargetedBlocks.unwrap(tree.write(), type, context.types());
+		return next.length < entry.length ? next : entry;
 	}
 
 	/** One round over one body. */
@@ -161,10 +177,9 @@ public final class WasmFrameEnds {
 		boolean shorten() {
 			Frame root = this.tree.root;
 			// Each rule reads heights and ends as the ones before it left them.
-			if (!this.tree.measure()) {
-				return false;
-			}
-			unused(root.body);
+			BitSet read = new BitSet();
+			reads(root.body, read);
+			unused(root.body, read);
 			conditions(root.body);
 			this.tree.measure();
 			ends(root, root.body, false);
@@ -184,9 +199,6 @@ public final class WasmFrameEnds {
 		// --- values a transfer takes along ------------------------------------------
 
 		boolean leave() {
-			if (!this.tree.measure()) {
-				return false;
-			}
 			leave(this.tree.root, this.tree.root.body, false);
 			return this.changed;
 		}
@@ -212,9 +224,10 @@ public final class WasmFrameEnds {
 			boolean call = returns && !inTry && end.is(Instruction.CALL) && end.in.a >= this.context.imported()
 					&& this.context.function((int) end.in.a).results().equals(this.tree.root.results);
 			int floor = end.transfers() || call ? end.least : frame.base;
+			int kept = KEPT - (floor - frame.base);
 			List<Integer> drops = new ArrayList<>();
 			// The last ones, which stand there the shortest.
-			for (int i = last - 1; i >= 0 && drops.size() < KEPT; i--) {
+			for (int i = last - 1; i >= 0 && drops.size() < kept; i--) {
 				Node node = nodes.get(i);
 				if (node.is(Instruction.DROP) && node.least <= floor) {
 					drops.add(i);
@@ -243,12 +256,37 @@ public final class WasmFrameEnds {
 
 		// --- values nothing takes ---------------------------------------------------
 
-		// A drop goes with what computed its value, where that does nothing else.
-		private void unused(List<Node> nodes) {
+		private static void reads(List<Node> nodes, BitSet read) {
+			for (Node node : nodes) {
+				if (node.is(Instruction.GET_LOCAL)) {
+					read.set((int) node.in.a);
+				}
+				if (node.frame != null) {
+					node.frame.arms().forEach(arm -> reads(arm, read));
+				}
+			}
+		}
+
+		// A store into a local nothing reads is a drop, and a drop goes with what
+		// computed its value, where that does nothing else.
+		private void unused(List<Node> nodes, BitSet read) {
 			for (int i = 0; i < nodes.size(); i++) {
 				Node node = nodes.get(i);
 				if (node.frame != null) {
-					node.frame.arms().forEach(this::unused);
+					node.frame.arms().forEach(arm -> unused(arm, read));
+				}
+				else if (node.is(Instruction.TEE_LOCAL) && !read.get((int) node.in.a)) {
+					nodes.remove(i--);
+					this.changed = true;
+					continue;
+				}
+				else if (node.is(Instruction.SET_LOCAL) && !read.get((int) node.in.a)) {
+					Node drop = Node.of(Instruction.DROP, -1);
+					drop.before = node.before;
+					drop.least = node.least;
+					nodes.set(i, drop);
+					node = drop;
+					this.changed = true;
 				}
 				if (!node.is(Instruction.DROP) || i == 0 || node.before == WasmBodyTree.UNREACHABLE) {
 					continue;
@@ -732,8 +770,7 @@ public final class WasmFrameEnds {
 				case 0xFB -> switch (in.sub) {
 					case 0x02, 0x03, 0x04, 0x05, 0x0B, 0x0C, 0x0D, 0x0E -> {
 						// struct.get*, struct.set, array.get*, array.set: the object
-						// under
-						// the index and the value.
+						// under the index and the value.
 						int object = in.sub == 0x05 ? 1 : in.sub == 0x0E ? 2 : in.sub >= 0x0B ? 1 : 0;
 						if (fromTop == object) {
 							yield new ValType(0x63, (int) in.a, true);

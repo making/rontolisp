@@ -129,6 +129,9 @@ public interface Instruction {
 	/** {@code SET_GLOBAL} (0x24). */
 	int SET_GLOBAL = 0X24;
 
+	/** {@code TABLE_GET} (0x25): the reference in a table's slot. */
+	int TABLE_GET = 0x25;
+
 	/** {@code I32_LOAD} (0x28). */
 	int I32_LOAD = 0X28;
 

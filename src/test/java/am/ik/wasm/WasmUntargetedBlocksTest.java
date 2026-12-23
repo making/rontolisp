@@ -95,8 +95,12 @@ class WasmUntargetedBlocksTest {
 				.addFunc(new Type[] { Type.I32 }, new Type[] {}))
 			.writeFunction(functions -> functions.addFunction(0))
 			.writeTagSection(tags -> tags.addTag(1).addTag(1))
+			.writeGlobal(
+					globals -> globals.addGlobal(Type.I32, Mutability.VAR, w0 -> w0.write(Instruction.I32_CONST, 0)))
 			.writeCode(bodies -> bodies.addFunction(body.toByteArray()));
-		return out.toByteArray();
+		List<WasmSections.Section> sections = WasmSections.parseSections(out.toByteArray());
+		WasmSections.put(sections, new WasmSections.Section(4, WasmTabledArms.tableOf(1)));
+		return WasmSections.assemble(sections);
 	}
 
 	private static void assemble(WasmWriter w, String[] words) {
@@ -113,6 +117,9 @@ class WasmUntargetedBlocksTest {
 			case "throw" -> Instruction.THROW;
 			case "call" -> Instruction.CALL;
 			case "return_call" -> Instruction.RETURN_CALL;
+			case "call_indirect" -> Instruction.CALL_INDIRECT;
+			case "return_call_indirect" -> Instruction.RETURN_CALL_INDIRECT;
+			case "global.get" -> Instruction.GET_GLOBAL;
 			case "local.get" -> Instruction.GET_LOCAL;
 			case "local.set" -> Instruction.SET_LOCAL;
 			case "local.tee" -> Instruction.TEE_LOCAL;
@@ -140,6 +147,9 @@ class WasmUntargetedBlocksTest {
 		}
 		else if (words.length > 1) {
 			w.writeUnsignedLeb128(Integer.parseInt(words[1]));
+			if (opcode == Instruction.CALL_INDIRECT || opcode == Instruction.RETURN_CALL_INDIRECT) {
+				w.write(0);
+			}
 		}
 	}
 
@@ -189,6 +199,9 @@ class WasmUntargetedBlocksTest {
 			case Instruction.THROW -> "throw " + in.a;
 			case Instruction.CALL -> "call " + in.a;
 			case Instruction.RETURN_CALL -> "return_call " + in.a;
+			case Instruction.CALL_INDIRECT -> "call_indirect " + in.a;
+			case Instruction.RETURN_CALL_INDIRECT -> "return_call_indirect " + in.a;
+			case Instruction.GET_GLOBAL -> "global.get " + in.a;
 			case Instruction.GET_LOCAL -> "local.get " + in.a;
 			case Instruction.SET_LOCAL -> "local.set " + in.a;
 			case Instruction.TEE_LOCAL -> "local.tee " + in.a;

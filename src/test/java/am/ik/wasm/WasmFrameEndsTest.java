@@ -57,8 +57,7 @@ class WasmFrameEndsTest {
 				Arguments.of("what an arm that leaves and the frame behind it end in", ENDS,
 						"local.get 0, if, i32.const 1, local.set 1, local.get 1, call 0, i32.const 3, i32.add, return, end, "
 								+ "i32.const 2, local.set 1, local.get 1, call 0, i32.const 3, i32.add, end",
-						"local.get 0, if i32, i32.const 1, else, i32.const 2, end, local.tee 1, call 0, "
-								+ "i32.const 3, i32.add, end"),
+						"local.get 0, if i32, i32.const 1, else, i32.const 2, end, call 0, i32.const 3, i32.add, end"),
 				Arguments.of("a value dropped behind a frame", ENDS,
 						"block i32, local.get 0, if, i32.const 1, br 1, end, i32.const 0, call 0, local.tee 1, end, drop, "
 								+ "loop i32, local.get 1, br_if 0, i32.const 2, end, drop, local.get 1, end",
@@ -103,7 +102,19 @@ class WasmFrameEndsTest {
 						"local.get 0, call 0, drop, local.get 0, local.get 1, call 0, drop, local.get 1, call 0, i32.add, "
 								+ "local.get 0, call 0, drop, call 0, end",
 						"local.get 0, call 0, local.get 0, local.get 1, call 0, drop, local.get 1, call 0, "
-								+ "i32.add, local.get 0, call 0, drop, return_call 0, end"));
+								+ "i32.add, local.get 0, call 0, drop, return_call 0, end"),
+				Arguments.of("drops in front of a tail call through the table, a store and its load around one", ENDS,
+						"local.get 0, call 0, local.get 0, local.get 0, call_indirect 0, local.set 1, drop, local.get 1, "
+								+ "i32.const 0, return_call_indirect 0, end",
+						"local.get 0, call 0, local.get 0, local.get 0, call_indirect 0, i32.const 0, "
+								+ "return_call_indirect 0, end"),
+				Arguments.of("of ten drops the last eight, however many rounds", ENDS,
+						"local.get 0, call 0, drop, ".repeat(10) + "local.get 0, call 0, end",
+						"local.get 0, call 0, drop, ".repeat(2) + "local.get 0, call 0, ".repeat(8)
+								+ "local.get 0, return_call 0, end"),
+				Arguments.of("stores nothing reads", ENDS,
+						"local.get 0, call 0, local.set 1, local.get 0, local.tee 1, end",
+						"local.get 0, call 0, drop, local.get 0, end"));
 	}
 
 	static Stream<Arguments> order() {
@@ -126,7 +137,13 @@ class WasmFrameEndsTest {
 						"i32.const 3, local.tee 0, call 0, local.set 1, local.get 0, local.get 1, i32.add, end"),
 				Arguments.of("nor where one of them calls", ORDER,
 						"local.get 0, call 0, local.set 1, i32.const 4, call 0, local.get 1, i32.add, end",
-						"local.get 0, call 0, local.set 1, i32.const 4, call 0, local.get 1, i32.add, end"));
+						"local.get 0, call 0, local.set 1, i32.const 4, call 0, local.get 1, i32.add, end"),
+				Arguments.of("a value the table's function computes", ORDER,
+						"local.get 0, local.get 0, call_indirect 0, local.set 1, local.get 0, local.get 1, i32.add, end",
+						"local.get 0, local.get 0, local.get 0, call_indirect 0, i32.add, end"),
+				Arguments.of("which may store the global an operand reads", ORDER,
+						"local.get 0, local.get 0, call_indirect 0, local.set 1, global.get 0, local.get 1, i32.add, end",
+						"local.get 0, local.get 0, call_indirect 0, local.set 1, global.get 0, local.get 1, i32.add, end"));
 	}
 
 	static Stream<Arguments> nulls() {

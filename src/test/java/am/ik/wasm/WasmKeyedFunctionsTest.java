@@ -116,8 +116,8 @@ class WasmKeyedFunctionsTest {
 				7, Instruction.RETURN, Instruction.END);
 		assertThat(entries.get(CALLEES + 2)).endsWith(Instruction.END, Instruction.GET_LOCAL, 0, Instruction.GET_LOCAL,
 				2, Instruction.I32_CONST, 1, Instruction.I32_ADD, Instruction.RETURN_CALL_INDIRECT, 2, 0,
-				Instruction.END, Instruction.GET_LOCAL, 1, Instruction.RETURN, Instruction.END, Instruction.I32_CONST, 7,
-				Instruction.RETURN, Instruction.END);
+				Instruction.END, Instruction.GET_LOCAL, 1, Instruction.RETURN, Instruction.END, Instruction.I32_CONST,
+				7, Instruction.RETURN, Instruction.END);
 		assertThat(entries.get(CALLEES + 3)).endsWith(Instruction.END, Instruction.GET_LOCAL, 2, Instruction.I32_CONST,
 				24, Instruction.I32_ADD, 0x25, 0, Instruction.GC_PREFIX, Instruction.REF_CAST, 2,
 				Instruction.RETURN_CALL, CALLEES, Instruction.END, Instruction.I32_CONST, 7, Instruction.RETURN,

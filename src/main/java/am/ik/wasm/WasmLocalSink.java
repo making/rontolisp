@@ -35,8 +35,8 @@ import org.jspecify.annotations.Nullable;
  * closure built once would be rebuilt, cell and all, every time.</li>
  * <li><strong>Its inputs are unchanged between where it was and where it goes</strong>:
  * no {@code local.set}/{@code local.tee} of a local it reads, and -- when it reads a
- * global -- no {@code global.set} and no {@code call} (which may set any global). The
- * scanned range runs from the expression to the read, extended to the {@code end} of the
+ * global -- no {@code global.set} and no call (which may set any global). The scanned
+ * range runs from the expression to the read, extended to the {@code end} of the
  * outermost {@code loop} opened after the write that is still open at the read, because a
  * later iteration of that loop reaches the read again without passing the write.</li>
  * <li><strong>The write dominates the read</strong>: under structured control flow, no
@@ -62,8 +62,9 @@ import org.jspecify.annotations.Nullable;
  * what a round leaves: a copy or a dead write that read a moved local.
  * <p>
  * The pass renumbers a function's OWN locals only -- nothing that another section or an
- * out-of-band claim addresses -- so it runs anywhere after the peepholes and the inliner
- * and before {@link WasmLocalOrder}, which then sees the frame it has left.
+ * out-of-band claim addresses -- so it runs anywhere: after the peepholes and the inliner
+ * and before {@link WasmLocalOrder}, which then sees the frame it has left, and again
+ * where a move or the merge of the locals has left a local written and read once.
  */
 public final class WasmLocalSink {
 
@@ -271,7 +272,7 @@ public final class WasmLocalSink {
 			for (int k = n - 1; k >= 0; k--) {
 				int op = code.get(k).op;
 				boolean clobbers = op == Instruction.SET_GLOBAL || op == Instruction.CALL
-						|| op == Instruction.RETURN_CALL;
+						|| op == Instruction.CALL_INDIRECT || op == Instruction.CALL_REF;
 				this.nextClobber[k] = clobbers ? k : this.nextClobber[k + 1];
 			}
 			this.writeStart = new int[writes.length + 1];

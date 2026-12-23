@@ -73,7 +73,7 @@ public final class WasmOperandOrder {
 			try {
 				FuncType type = types.func(functionTypes[imported + d]);
 				WasmBodyTree tree = WasmBodyTree.of(entry, type, types, functionTypes);
-				if (tree != null && tree.measure() && new Body(tree, globals).order()) {
+				if (tree != null && tree.measure() && order(tree, globals)) {
 					done[d] = tree.write();
 				}
 			}
@@ -97,6 +97,16 @@ public final class WasmOperandOrder {
 			rebuilt.add(s.id() == SEC_CODE ? new Section(SEC_CODE, code.toByteArray()) : s);
 		}
 		return WasmSections.assemble(rebuilt);
+	}
+
+	/**
+	 * Orders the operands of one body.
+	 * @param tree the body, measured
+	 * @param globals the module's globals
+	 * @return whether it changed
+	 */
+	static boolean order(WasmBodyTree tree, List<GlobalType> globals) {
+		return new Body(tree, globals).order();
 	}
 
 	/** One body. */
@@ -182,7 +192,8 @@ public final class WasmOperandOrder {
 			if (j == nodes.size()) {
 				return -1;
 			}
-			int from = WasmBodyTree.start(nodes, i);
+			// With nothing waiting, what computes the value stays where it is.
+			int from = j == i + 1 ? i : WasmBodyTree.start(nodes, i);
 			if (from < 0) {
 				return -1;
 			}
@@ -241,7 +252,7 @@ public final class WasmOperandOrder {
 				case Instruction.SET_LOCAL, Instruction.TEE_LOCAL -> {
 					return read.get((int) node.in.a);
 				}
-				case Instruction.SET_GLOBAL, Instruction.CALL, Instruction.CALL_REF -> {
+				case Instruction.SET_GLOBAL, Instruction.CALL, Instruction.CALL_REF, Instruction.CALL_INDIRECT -> {
 					return global;
 				}
 				default -> {

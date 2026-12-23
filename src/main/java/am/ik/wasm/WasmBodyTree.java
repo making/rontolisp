@@ -397,7 +397,8 @@ final class WasmBodyTree {
 			case Instruction.BR, Instruction.RETURN -> node.targets[0].carries().size();
 			case Instruction.BR_TABLE -> 1 + node.targets[0].carries().size();
 			case Instruction.RETURN_CALL -> this.types.func(this.functionTypes[(int) node.in.a]).params().size();
-			case Instruction.RETURN_CALL_REF -> this.types.func((int) node.in.a).params().size() + 1;
+			case Instruction.RETURN_CALL_REF, Instruction.RETURN_CALL_INDIRECT ->
+				this.types.func((int) node.in.a).params().size() + 1;
 			default -> all;
 		};
 	}

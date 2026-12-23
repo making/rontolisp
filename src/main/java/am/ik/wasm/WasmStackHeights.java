@@ -139,13 +139,13 @@ final class WasmStackHeights {
 	static int @Nullable [] effect(Instr in, TypeSection types, int[] functionTypes) {
 		return switch (in.op) {
 			case Instruction.UNREACHABLE, Instruction.BR, Instruction.RETURN, Instruction.THROW, Instruction.THROW_REF,
-					Instruction.RETURN_CALL, Instruction.RETURN_CALL_REF ->
+					Instruction.RETURN_CALL, Instruction.RETURN_CALL_REF, Instruction.RETURN_CALL_INDIRECT ->
 				new int[] { 0, 0 };
 			case Instruction.BR_IF, Instruction.BR_TABLE, Instruction.BR_ON_NON_NULL -> new int[] { 1, 0 };
-			case Instruction.BR_ON_NULL -> new int[] { 1, 1 };
+			case Instruction.BR_ON_NULL, Instruction.TABLE_GET -> new int[] { 1, 1 };
 			case Instruction.REF_FUNC -> new int[] { 0, 1 };
 			case Instruction.CALL -> effect(types.func(functionTypes[(int) in.a]), 0);
-			case Instruction.CALL_REF -> effect(types.func((int) in.a), 1);
+			case Instruction.CALL_REF, Instruction.CALL_INDIRECT -> effect(types.func((int) in.a), 1);
 			default -> in.isCastBranch() ? new int[] { 1, 1 } : WasmCodeModel.stackEffect(in, types);
 		};
 	}
