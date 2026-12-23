@@ -228,7 +228,7 @@ public final class WitExportDirective {
 	 */
 	public static boolean isDirective(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			PackageRegistry.QualifiedName qn = sym.qualifiedName();
 			return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && LispNames.WIT_EXPORT.equals(qn.member());
 		}
 		return false;
@@ -302,7 +302,7 @@ public final class WitExportDirective {
 			case LispSymbol sym when !sym.isKeyword() -> {
 				// A SYMBOL world designator lowercases (WIT worlds are lower-kebab and
 				// the reader upcases unescaped symbols); a string stays verbatim.
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+				PackageRegistry.QualifiedName qn = sym.qualifiedName();
 				yield (qn == null ? sym.name() : qn.member()).toLowerCase(java.util.Locale.ROOT);
 			}
 			default -> throw new UnsupportedOperationException(

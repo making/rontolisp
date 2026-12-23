@@ -220,7 +220,7 @@ final class MethodGenerations {
 			cursor = cons.cdr();
 		}
 		if (cursor instanceof LispSymbol symbol) {
-			names.add(plain(symbol.name()));
+			names.add(symbol.unqualifiedName());
 		}
 	}
 
@@ -253,7 +253,7 @@ final class MethodGenerations {
 				}
 				else if (isDefinition(form, LispNames.DEFUN) && ((LispCons) form).cdr() instanceof LispCons named
 						&& named.car() instanceof LispSymbol defined) {
-					String function = plain(defined.name());
+					String function = defined.unqualifiedName();
 					names.forEach(name -> edge(function, name));
 				}
 			}

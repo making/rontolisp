@@ -267,7 +267,7 @@ public final class WitImportDirective {
 	 */
 	public static boolean isDirective(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			PackageRegistry.QualifiedName qn = sym.qualifiedName();
 			return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && LispNames.WIT_IMPORT.equals(qn.member());
 		}
 		return false;
@@ -359,7 +359,7 @@ public final class WitImportDirective {
 		return switch (value) {
 			case LispString str -> str.value();
 			case LispSymbol sym when !sym.isKeyword() -> {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+				PackageRegistry.QualifiedName qn = sym.qualifiedName();
 				yield qn == null ? sym.name() : qn.member();
 			}
 			default -> throw new UnsupportedOperationException("rontolisp:wit-import " + keyword + " expects a name in "

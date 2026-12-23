@@ -191,7 +191,7 @@ public final class UsocketLibrary {
 
 		private void trackTopLevelInPackage(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case LispString str -> str.value();
@@ -201,11 +201,6 @@ public final class UsocketLibrary {
 			}
 		}
 
-		private static String member(String name) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-			return qn == null ? name : qn.member();
-		}
-
 		private void detect(LispVal form) {
 			while (true) {
 				if (this.found && this.names) {
@@ -213,7 +208,7 @@ public final class UsocketLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+						PackageRegistry.QualifiedName qn = sym.qualifiedName();
 						String bare = sym.name().toUpperCase(java.util.Locale.ROOT);
 						if (qn != null && LispNames.USOCKET_PKG.equals(qn.pkg())) {
 							this.found = true;

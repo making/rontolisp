@@ -166,7 +166,7 @@ public final class AppKitLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+						PackageRegistry.QualifiedName qn = sym.qualifiedName();
 						if (qn != null) {
 							if (MACOS_PACKAGES.contains(qn.pkg())) {
 								this.found = sym.name();
@@ -222,7 +222,7 @@ public final class AppKitLibrary {
 
 	private static String trackInPackage(LispVal form, String current) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-				&& LispNames.IN_PACKAGE.equals(memberName(op.name())) && cons.cdr() instanceof LispCons argCell) {
+				&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 			String name = switch (argCell.car()) {
 				case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 				case LispString str -> str.value();
@@ -231,11 +231,6 @@ public final class AppKitLibrary {
 			return PackageRegistry.canonicalBuiltinName(name);
 		}
 		return current;
-	}
-
-	private static String memberName(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 	/**
@@ -282,7 +277,7 @@ public final class AppKitLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+						PackageRegistry.QualifiedName qn = sym.qualifiedName();
 						if (qn != null) {
 							if (LispNames.APPKIT_PKG.equals(qn.pkg())) {
 								this.appkit = true;

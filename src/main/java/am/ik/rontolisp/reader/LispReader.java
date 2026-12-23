@@ -1535,8 +1535,7 @@ public final class LispReader {
 	 */
 	private static boolean isListOfForms(LispVal form) {
 		return form instanceof LispCons cons && cons.car() instanceof LispCons head
-				&& !(head.car() instanceof LispSymbol sym
-						&& LispNames.LAMBDA.equals(LispSymbol.memberName(sym.name())));
+				&& !(head.car() instanceof LispSymbol sym && LispNames.LAMBDA.equals(sym.memberName()));
 	}
 
 	/** Records every {@code !n} argument symbol reachable in a {@code #L} body. */
@@ -1546,7 +1545,7 @@ public final class LispReader {
 			form = cons.cdr();
 		}
 		if (form instanceof LispSymbol symbol) {
-			String name = LispSymbol.memberName(symbol.name());
+			String name = symbol.memberName();
 			if (name.length() > 1 && name.charAt(0) == '!') {
 				int n = 0;
 				for (int i = 1; i < name.length(); i++) {

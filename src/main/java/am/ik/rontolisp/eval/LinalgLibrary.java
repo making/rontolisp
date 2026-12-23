@@ -90,6 +90,17 @@ public final class LinalgLibrary {
 	}
 
 	/**
+	 * As {@link #isLinalgQualified(String)}, of a symbol: read off its
+	 * {@link LispSymbol#qualifiedName()}.
+	 * @param symbol the symbol
+	 * @return whether it is one
+	 */
+	public static boolean isLinalgQualified(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
+		return qn != null && LispNames.LINALG_PKG.equals(qn.pkg());
+	}
+
+	/**
 	 * The compile-path pre-pass: when the program references the {@code linalg} package
 	 * (a {@code linalg:}/{@code linalg::} qualified symbol anywhere, or a bare exported
 	 * name while {@code (in-package linalg)} is in effect), prepends the library
@@ -119,7 +130,7 @@ public final class LinalgLibrary {
 
 		private void trackTopLevelInPackage(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case LispString str -> str.value();
@@ -129,11 +140,6 @@ public final class LinalgLibrary {
 			}
 		}
 
-		private static String member(String name) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-			return qn == null ? name : qn.member();
-		}
-
 		private void detect(LispVal form) {
 			while (true) {
 				if (this.found) {
@@ -141,7 +147,7 @@ public final class LinalgLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						if (isLinalgQualified(sym.name()) || (LispNames.LINALG_PKG.equals(this.currentPackage)
+						if (isLinalgQualified(sym) || (LispNames.LINALG_PKG.equals(this.currentPackage)
 								&& PackageRegistry.linalgFunctionNames()
 									.contains(sym.name().toUpperCase(java.util.Locale.ROOT)))) {
 							this.found = true;

@@ -112,13 +112,13 @@ final class IroncladNative {
 			return null;
 		}
 		if (!symbol.isKeyword()) {
-			PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(symbol.name());
+			PackageRegistry.QualifiedName qualified = symbol.qualifiedName();
 			if (qualified != null && !"IRONCLAD".equalsIgnoreCase(qualified.pkg())
 					&& !"CRYPTO".equalsIgnoreCase(qualified.pkg())) {
 				return null;
 			}
 		}
-		return switch (LispSymbol.memberName(symbol.name()).toUpperCase(Locale.ROOT)) {
+		return switch (symbol.memberName().toUpperCase(Locale.ROOT)) {
 			case "SHA256" -> Boolean.FALSE;
 			case "SHA224" -> Boolean.TRUE;
 			default -> null;

@@ -98,14 +98,14 @@ public final class DeclaredIntegerTypes {
 				continue;
 			}
 			if (!(form instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol head)
-					|| !LispNames.DECLARE.equals(plainName(head.name()))) {
+					|| !LispNames.DECLARE.equals(head.unqualifiedName())) {
 				break;
 			}
 			List<LispVal> specifiers = cons.toList();
 			for (int i = 1; i < specifiers.size(); i++) {
 				if (!(specifiers.get(i) instanceof LispCons specifier) || !specifier.isProperList()
 						|| !(specifier.car() instanceof LispSymbol specHead)
-						|| !"TYPE".equals(plainName(specHead.name()))) {
+						|| !"TYPE".equals(specHead.unqualifiedName())) {
 					continue;
 				}
 				List<LispVal> parts = specifier.toList();
@@ -400,7 +400,7 @@ public final class DeclaredIntegerTypes {
 			resolved = unquoted(expansion);
 		}
 		if (depth < ALIAS_HOPS && resolved instanceof LispCons cons && cons.isProperList()
-				&& cons.car() instanceof LispSymbol head && "AND".equals(plainName(head.name()))) {
+				&& cons.car() instanceof LispSymbol head && "AND".equals(head.unqualifiedName())) {
 			List<LispVal> parts = cons.toList();
 			List<LispVal> conjuncts = new ArrayList<>(parts.size());
 			conjuncts.add(head);
@@ -426,12 +426,7 @@ public final class DeclaredIntegerTypes {
 	}
 
 	private static boolean isFixnum(LispVal spec) {
-		return spec instanceof LispSymbol sym && "FIXNUM".equals(plainName(sym.name()));
-	}
-
-	private static String plainName(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
+		return spec instanceof LispSymbol sym && "FIXNUM".equals(sym.unqualifiedName());
 	}
 
 }

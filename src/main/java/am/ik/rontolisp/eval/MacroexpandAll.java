@@ -207,7 +207,7 @@ final class MacroexpandAll {
 
 		// A cl symbol's member name, so an explicit cl:macrolet is a macrolet.
 		private static String standardName(LispSymbol head) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+			PackageRegistry.QualifiedName qn = head.qualifiedName();
 			return qn != null && (LispNames.CL_PKG.equals(qn.pkg()) || "COMMON-LISP".equals(qn.pkg())) ? qn.member()
 					: head.name();
 		}

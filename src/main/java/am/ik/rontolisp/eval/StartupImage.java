@@ -1849,7 +1849,7 @@ public final class StartupImage {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
 		return qn != null ? qn.member() : head.name();
 	}
 

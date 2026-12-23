@@ -18,12 +18,31 @@ import org.jspecify.annotations.Nullable;
  * stays 16 bytes) and costs 8 bytes on HotSpot's default layout; a side table keyed by
  * the form was measured at 6% of an interpreted coalton load, its probes cache misses on
  * a table of a million entries.
+ *
+ * <p>
+ * <b>The name's parts.</b> A symbol object keeps what
+ * {@link PackageRegistry#splitQualified} answers for its name once it is asked
+ * ({@link #qualifiedName()}): the compile path's walks ask it of every symbol they meet,
+ * dozens of walks over the same objects, and the answer is a function of the name.
  */
 public final class LispSymbol implements LispVal {
+
+	/**
+	 * What {@link #split} holds for a name {@link PackageRegistry#splitQualified} splits
+	 * into nothing.
+	 */
+	private static final Object UNQUALIFIED = new Object();
 
 	private final String name;
 
 	private @Nullable Object evaluatorNote;
+
+	/**
+	 * The name's {@link PackageRegistry.QualifiedName}, or {@link #UNQUALIFIED}, from the
+	 * first {@link #qualifiedName()} on; {@code null} before. Racing first askers each
+	 * store the same answer.
+	 */
+	private @Nullable Object split;
 
 	/**
 	 * Creates a symbol.
@@ -39,6 +58,42 @@ public final class LispSymbol implements LispVal {
 	 */
 	public String name() {
 		return this.name;
+	}
+
+	/**
+	 * The name split into its package and member parts:
+	 * {@link PackageRegistry#splitQualified} of {@link #name()}, made once a symbol
+	 * object.
+	 * @return the parts, or {@code null} when the name is not package-qualified
+	 */
+	public PackageRegistry.@Nullable QualifiedName qualifiedName() {
+		Object parts = this.split;
+		if (parts == null) {
+			PackageRegistry.QualifiedName split = PackageRegistry.splitQualified(this.name);
+			parts = (split != null) ? split : UNQUALIFIED;
+			this.split = parts;
+		}
+		return (parts == UNQUALIFIED) ? null : (PackageRegistry.QualifiedName) parts;
+	}
+
+	/**
+	 * The name without its package qualifier: the member of a package-qualified name,
+	 * else the name as it is, a keyword's or an uninterned symbol's marker kept.
+	 * @return the member, or the name
+	 */
+	public String unqualifiedName() {
+		PackageRegistry.QualifiedName parts = qualifiedName();
+		return (parts != null) ? parts.member() : this.name;
+	}
+
+	/**
+	 * The {@code symbol-name} spelling of this symbol: {@link #memberName(String)} of its
+	 * name, read off {@link #qualifiedName()}.
+	 * @return the package-stripped, marker-stripped name
+	 */
+	public String memberName() {
+		PackageRegistry.QualifiedName parts = qualifiedName();
+		return (parts != null) ? parts.member() : displayName(this.name);
 	}
 
 	/**
@@ -394,7 +449,7 @@ public final class LispSymbol implements LispVal {
 	 */
 	@Override
 	public String display() {
-		return memberName(this.name);
+		return memberName();
 	}
 
 }

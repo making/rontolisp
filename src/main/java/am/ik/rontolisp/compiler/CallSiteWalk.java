@@ -122,7 +122,7 @@ public final class CallSiteWalk {
 	// A CL symbol's spelling, unqualified, or the name as it stands: a front end that
 	// runs before package resolution still sees the explicit cl:let a program wrote.
 	private static String standardName(LispSymbol head) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
 		return qn != null && (LispNames.CL_PKG.equals(qn.pkg()) || "COMMON-LISP".equals(qn.pkg())) ? qn.member()
 				: head.name();
 	}
@@ -226,7 +226,7 @@ public final class CallSiteWalk {
 	}
 
 	private static boolean isLoopBindingKeyword(LispSymbol key) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(key.name());
+		PackageRegistry.QualifiedName qn = key.qualifiedName();
 		String name = qn == null ? key.name() : qn.member();
 		return "FOR".equals(name) || "AS".equals(name) || "WITH".equals(name);
 	}

@@ -213,7 +213,7 @@ public record IntegerTypeRange(@Nullable BigInteger lo, @Nullable BigInteger hi)
 	}
 
 	static String plainName(LispSymbol sym) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		return qn == null ? sym.name() : qn.member();
 	}
 

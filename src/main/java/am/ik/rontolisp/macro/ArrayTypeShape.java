@@ -174,7 +174,7 @@ record ArrayTypeShape(int element, @Nullable List<Integer> dimensions, boolean s
 
 	/** The member of a symbol of {@code cl}, the empty name for another package's. */
 	private static String standardName(LispSymbol sym) {
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qualified = sym.qualifiedName();
 		if (qualified == null) {
 			return sym.name();
 		}

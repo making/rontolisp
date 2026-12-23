@@ -242,7 +242,7 @@ public final class FeaturePushes {
 
 	/** The symbol's name with any package qualifier removed ({@code cl:pushnew}). */
 	private static String memberName(LispSymbol symbol) {
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(symbol.name());
+		PackageRegistry.QualifiedName qualified = symbol.qualifiedName();
 		return qualified == null ? symbol.name() : qualified.member();
 	}
 

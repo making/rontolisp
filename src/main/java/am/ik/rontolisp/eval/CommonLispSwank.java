@@ -1791,7 +1791,7 @@ public final class CommonLispSwank implements SwankLisp {
 	static String arglistText(LispVal item, boolean upcase) {
 		return switch (item) {
 			case LispSymbol symbol -> {
-				String member = LispSymbol.memberName(symbol.name());
+				String member = symbol.memberName();
 				yield upcase ? member.toUpperCase(Locale.ROOT) : member.toLowerCase(Locale.ROOT);
 			}
 			case LispCons cons -> {
@@ -1923,9 +1923,9 @@ public final class CommonLispSwank implements SwankLisp {
 		LispVal rest = null;
 		String mode = "";
 		for (LispVal item = arglist; item instanceof LispCons cell; item = cell.cdr()) {
-			if (cell.car() instanceof LispSymbol symbol && PackageRegistry
-				.isClLambdaListKeyword(LispSymbol.memberName(symbol.name()).toUpperCase(Locale.ROOT))) {
-				mode = LispSymbol.memberName(symbol.name()).toUpperCase(Locale.ROOT);
+			if (cell.car() instanceof LispSymbol symbol
+					&& PackageRegistry.isClLambdaListKeyword(symbol.memberName().toUpperCase(Locale.ROOT))) {
+				mode = symbol.memberName().toUpperCase(Locale.ROOT);
 				continue;
 			}
 			switch (mode) {
@@ -1991,7 +1991,7 @@ public final class CommonLispSwank implements SwankLisp {
 		if (name instanceof LispCons pair) {
 			name = pair.car();
 		}
-		return name instanceof LispSymbol symbol ? LispSymbol.memberName(symbol.name()) : "";
+		return name instanceof LispSymbol symbol ? symbol.memberName() : "";
 	}
 
 	private static void appendArglist(StringBuilder text, LispVal arglist, @Nullable Object highlight) {
@@ -2389,7 +2389,7 @@ public final class CommonLispSwank implements SwankLisp {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)) {
 			return null;
 		}
-		if (!PackageRegistry.ansiSpecialOperatorNames().contains(LispSymbol.memberName(head.name()))
+		if (!PackageRegistry.ansiSpecialOperatorNames().contains(head.memberName())
 				&& this.evaluator.macroexpand1(cons) != cons) {
 			return "macro";
 		}
@@ -2686,8 +2686,7 @@ public final class CommonLispSwank implements SwankLisp {
 
 	/** A restart's name as SWANK lists it: {@code ~a} of the symbol. */
 	private static String restartName(LispVal restart) {
-		return slot(restart, 1) instanceof LispSymbol name ? LispSymbol.memberName(name.name())
-				: slot(restart, 1).display();
+		return slot(restart, 1) instanceof LispSymbol name ? name.memberName() : slot(restart, 1).display();
 	}
 
 	/** The evaluator's debugger seam over a thread's SLDB. */
