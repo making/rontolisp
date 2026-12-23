@@ -859,8 +859,9 @@ Pins: `WasmInlinerTest#aBodyTheMergeOfConstantsSharesInFewerBytesIsNotWorthMovin
 callees that are twins, a pinned one).
 
 **At the size levels the move is made once more, over the finished module**
-(`WasmInliner.inlineLast`, behind the merges, the factoring and the unboxing, the locals coalesced and
-ordered again behind it): no pass behind it makes one body of two, so a body moves whatever its size.
+(`WasmInliner.inlineLast`, behind the merges, the factoring and the unboxing; behind it the locals
+sunk, copied, tested, coalesced and ordered again): no pass behind it makes one body of two, so a
+body moves whatever its size.
 What it leaves is a function nothing names, which `WasmOperandParams.merge` drops.
 
 - **Caller and callee together at most 2,048 B** (`MAX_CALLER`): an engine compiles a function whole
@@ -916,9 +917,11 @@ re-encoding locals across the whole function afterwards).
 
 ### The single-use local
 `am.ik.wasm.WasmLocalSink.sink` runs behind `WasmInliner.inline` and in front of the shake on BOTH
-wasm backends, at every `eliminatesDeadCode()` level. A local written ONCE, by a pure expression,
-and read ONCE, at a point the write dominates, is removed: the expression moves to the read, and
-every local above it moves down an index. One decode pays for three things:
+wasm backends, at every `eliminatesDeadCode()` level; on the GC backend again behind the last
+single-call-site move and in front of the ends of the frames (below), over the locals those left. A
+local written ONCE, by a pure expression, and read ONCE, at a point the write dominates, is removed:
+the expression moves to the read, and every local above it moves down an index. One decode pays for
+three things:
 
 It also deletes dead writes and untouched locals, and writes an adjacent `set N; get N` as `tee N`;
 the real programs' frames shed a third or more of their locals BEFORE `WasmLocalOrder` sees them.
@@ -941,11 +944,11 @@ all the pass's time. The peepholes and the move cannot skip dead bodies: the mov
 and looks for byte-identical twins in EVERY body.
 
 Pins: `WasmLocalSinkTest` (the unreachable body left alone, the sink, the gap, the renumbering, the
-loop-carried input, the undominated read, the global across a call, the tee copy, the allocation
-that is never copied nor sunk into a loop, the dead writes, the chained round, the adjacent pair, a
-2,000-link hand-over chain collected in ONE round), `WideListStackTest`'s backquote leg on `.wasm`
-(50,000 links), `WasmTreeShakerCorpusTest` (the whole `ci-spec` corpus at every level validates and
-round-trips) and `WasmLispCompilerIntegrationTest.mapcanMapconLongInput` /
+loop-carried input, the undominated read, the global across a call, direct or not, the tee copy,
+the allocation that is never copied nor sunk into a loop, the dead writes, the chained round, the
+adjacent pair, a 2,000-link hand-over chain collected in ONE round), `WideListStackTest`'s backquote
+leg on `.wasm` (50,000 links), `WasmTreeShakerCorpusTest` (the whole `ci-spec` corpus at every level
+validates and round-trips) and `WasmLispCompilerIntegrationTest.mapcanMapconLongInput` /
 `sequenceBoundingKeywords` (a closure's cell mutated across iterations -- the two that caught the
 allocation rule).
 
@@ -1362,7 +1365,8 @@ sites on `Application` of the 697 before it (167 of 618 on hello-mvcfn-spring).
 
 ### A copy the forward propagation takes (every level)
 `am.ik.wasm.WasmLocalCopies.eliminate`, in `shakeCore` right after the boxed constants, at
-every level: a `local.get A; local.set B` adjacent at any block depth, nothing writing A
+every level, and behind the last single-call-site move: a `local.get A; local.set B` adjacent at any
+block depth, nothing writing A
 anywhere in the function, nothing else writing B (a `tee` is a write), and the copy dominates
 every read of B over the function's flow graph (Cooper-Harvey-Kennedy immediate dominators;
 an `if` to its arms, a branch to its label's target -- a loop's opener, else after its end --,
@@ -1683,8 +1687,10 @@ and round-tripped).
 optimizing level (the operands' merge, at the size levels, and the indices by use follow it): a
 `return` or `br` control takes anyway, a tail call, what both arms (or an arm that leaves and the
 code behind it) end in written once, a condition two tests make, an `if` instead of a block a
-`br_if` leaves, drops. The class lists the rules. It works on `WasmBodyTree` (frames in frames,
-branches naming frames) with the operand stack's heights. What the source does not say:
+`br_if` leaves, drops, stores nothing reads. The class lists the rules. It works on `WasmBodyTree`
+(frames in frames, branches naming frames) with the operand stack's heights, and goes round until a
+round saves nothing: the rules, the order of the operands (below), and, where those find no more,
+the values a transfer takes along. What the source does not say:
 
 - **Last, because `WasmKeyedCallees` and `WasmTabledArms` read an arm by the `return` it ends in.**
   In front of the inliner or of the shake as well it costs: rest-controller's Worker +14,813 and
@@ -1695,10 +1701,12 @@ branches naming frames) with the operand stack's heights. What the source does n
 - A branch a rule writes counts among its frame's before the next rule asks whether the frame has any.
 - `if A then B else 200` is not `A and B`: only 0 and 1 are truth values.
 - Drops in front of a transfer go, the values left under its results, but at most eight of them
-  (`KEPT`): 4, 16 and 64 give +670, -306 and -436 B on rest-controller's Worker.
+  (`KEPT`), those an earlier round left counted, or every round leaves eight more: 4, 16 and 64
+  give +670, -306 and -436 B on rest-controller's Worker.
 - The order of the rules is worth 0.04 % at most (twelve tried).
 
-What each rule is worth, bytes the module grows by without it (2026-12-24):
+What each rule is worth, bytes the module grows by without it (2026-12-24, the rules alone going
+round):
 
 | | rest-controller | spring-boot-webmvc | ci-spec corpus |
 | --- | ---: | ---: | ---: |
@@ -1717,13 +1725,22 @@ Not made: results no call uses (rest-controller's Worker: 591 functions, 1,222 c
 tail calls; 662 of the exits are tail calls into functions whose results are used, which would
 have to return: 346 B net, 1,068 taking only those that gain). An arms' common end that takes two
 values, 311 sites, 807 B, needs a block type of two results each. `i32.eqz; if A end B` where A and B
-both leave, turned round: 1 B at some 700 sites. A body with a `return_call_indirect` is not decoded.
+both leave, turned round: 1 B at some 700 sites. `call_indirect; return` and `call_ref; return` as
+tail calls: two sites each in rest-controller's Worker, 4 B.
+
+Going round over all of it, and what runs again in front (spring-boot-webmvc's Worker, 3,345,548 ->
+3,333,983 B, each over the ones before): the order in every round 129 B, the values left inside the
+loop 2,352, no order of its own behind the tables 231, 64 rounds for six 32; heights over indirect
+calls 526; the single-use local behind the last single-call-site move and in front of the ends 5,267,
+the copies 911 and the null tests 53 behind that move; stores nothing reads, and a store next to its
+load whatever computes the value, 2,064.
 
 Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`.
 
 ### A null test as the branch (every level)
 `am.ik.wasm.WasmNullBranches.rewrite`, behind `WasmLocalCopies` and in front of the merge of the
-locals, which gives the local other values: `X; local.tee L; ref.is_null; if ...`, where the other
+locals, which gives the local other values, both times (the second behind the last
+single-call-site move): `X; local.tee L; ref.is_null; if ...`, where the other
 arm only reads L again, is `X; br_on_non_null` over what a null does, or `br_on_null` out of a block
 that ends in what the reference does. L goes where nothing else reads it.
 
@@ -1732,7 +1749,7 @@ that ends in what the reference does. L goes where nothing else reads it.
 - Behind the shake it is worth 6,875 B of rest-controller's Worker and 11,843 of
   spring-boot-webmvc's; in front of the inliner as well, 251 B more, at a third decode: not made.
 - Every pass that follows branches knows both opcodes (`Instr.isBranch`, `isNullBranch`,
-  `isConditionalBranch`): a flow asks those, not the opcode.
+  `isConditionalBranch`, the labels in `named()`): a flow asks those, not the opcode.
 - Not made: `ref.is_null; br_if T` as `br_on_null T` where what is behind ends in a transfer, which
   takes the reference away with it: some 400 B of rest-controller's Worker.
 
@@ -1744,13 +1761,14 @@ does not change (locals, constants, globals no call is in P for, a comparison, a
 `Q; P`, with a `local.tee A` where something else reads A. P may call and throw; Q does neither, so
 nothing sees which came first. `WasmLocalSink` moves the other kind, a P that does nothing else.
 
-It runs in front of the single-call-site move, whose budgets a shorter body meets, and once more
-over what the move leaves: behind `WasmLocalCopies` at the default level, where a local has no
-other's reads yet, and behind the runs and the tables at the size levels. The outliner finds more in
+It runs in front of the single-call-site move, whose budgets a shorter body meets, and over what the
+move leaves: in every round of the ends (above), and at the default level behind `WasmLocalCopies`
+too, where a local has no other's reads yet (2,086 B of the ci-spec corpus, 239 of spring-di). At
+the size levels not there: the outliner finds more in
 the order the front end wrote: with the second time in front of it the ci-spec corpus at size is
 6,477 B larger than without the pass, behind it 4,712 B smaller. rest-controller's Worker
 (2026-12-24): 1,632,647 B without the pass, 1,602,539 in front of the move alone, 1,601,441 with
-`WasmLocalCopies`' place, 1,598,226 as it is.
+`WasmLocalCopies`' place, 1,598,226 once behind the tables.
 
 - **P is computed over at most 16 values of the operand stack** (`MAX_HELD`). The local between two
   runs of a quoted list is there to keep the stack shallow ([quoted-data.md](quoted-data.md), "A
@@ -1759,27 +1777,35 @@ the order the front end wrote: with the second time in front of it the ci-spec c
 - Not made: at the size levels the merge of the locals has given A's slot to other values, and the
   `tee` stays although none of its reads is of this one: that takes the locals' liveness.
 
-Measured 2026-12-24 against `a6444a924`, a region's cleanups once
+Measured 2026-12-24 against integration's `98c6e6251`, a region's cleanups once
 ([wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md), "The rethrow"), the ends, the null tests
 and this order together, raw / gzip -9:
 
 | | before | after |
 | --- | ---: | ---: |
-| hello-servlet's Worker | 188,518 / 87,211 | 180,952 / 86,825 |
-| hello-mvcfn-spring's | 702,992 / 409,831 | 675,562 / 404,320 |
-| mvcfn-spring's | 1,450,022 / 766,449 | 1,383,513 / 754,480 |
-| rest-controller's | 1,632,123 / 868,866 | 1,556,812 / 855,246 |
-| spring-boot-webmvc's | 3,556,046 / 1,962,529 | 3,381,633 / 1,927,543 |
-| spring-boot-rest-client's | 3,631,028 / 1,997,680 | 3,455,341 / 1,963,010 |
-| spring-boot-webmvc's component | 3,670,125 / 1,998,718 | 3,494,116 / 1,963,898 |
-| ci-spec corpus in one program, Preview 1 | 12,232,632 / 2,013,706 | 11,385,380 / 1,981,702 |
-| the same, `--optimize=size` | 3,921,032 / 1,318,235 | 3,728,707 / 1,304,769 |
+| hello-servlet's Worker | 187,383 / 87,136 | 179,455 / 86,568 |
+| hello-mvcfn `-Pspring`'s | 694,769 / 409,664 | 665,658 / 403,383 |
+| mvcfn `-Pspring`'s | 1,432,624 / 765,413 | 1,361,766 / 750,960 |
+| rest-controller's | 1,611,501 / 867,183 | 1,531,598 / 850,981 |
+| under `@EnableWebMvc` | 1,796,835 / 978,099 | 1,709,333 / 961,995 |
+| spring-boot-webmvc's | 3,520,401 / 1,959,835 | 3,333,983 / 1,920,794 |
+| its start-up left to the module | 3,874,540 / 1,973,443 | 3,662,117 / 1,934,293 |
+| spring-boot-rest-client's | 3,592,263 / 1,995,279 | 3,405,865 / 1,958,570 |
+| rest-controller's component | 1,685,162 / 899,707 | 1,606,402 / 883,999 |
+| spring-boot-webmvc's | 3,640,598 / 2,001,781 | 3,454,330 / 1,961,662 |
+| at `--optimize=size` | 13,851,928 / 4,037,125 | 13,474,112 / 3,991,477 |
+| at the default level | 24,703,919 / 4,950,101 | 23,989,124 / 4,892,719 |
+| spring-boot-rest-client's | 3,698,655 / 2,027,687 | 3,511,051 / 1,991,501 |
+| ci-spec corpus in one program, Preview 1 | 12,230,880 / 2,013,670 | 11,379,880 / 1,981,054 |
+| the same, `--optimize=size` | 3,916,148 / 1,315,362 | 3,721,193 / 1,302,390 |
+| the same, a component | 12,300,910 / 2,038,828 | 11,444,415 / 2,004,127 |
 
-Of 92 programs of the size report, the Java examples and the Workers 85 shrink, 7 are identical and
-none grows; four gain gzipped (`examples/java/http/Server.java` with `--no-wasi` 809 B, shop at size
-211, hello-config's Worker 105, a hello world's component 3). The first request under node 24 takes the
-same (thread CPU, 12 instances each in turn: rest-controller 211 and 211 ms, spring-boot-webmvc 308
-and 318, the least 288 and 274).
+Of 96 programs of the size report, the Java examples and the Workers 89 shrink, 7 are identical and
+none grows; two gain gzipped (shop at size 147 B, a hello world's component 3). The first request
+under node 24 takes the same (thread CPU, the order the processes start in rotated, the median of the
+rounds' differences and its 95 % interval): spring-boot-webmvc's -3.6 ms [-10.0, +5.6] of 255 over 99
+rounds, a copy of the module before beside it -3.1 [-11.8, +2.9]; rest-controller's 209 of 211, the
+copy 208 (medians of 24). Medians of 24 rounds alone had put Boot's 13 ms behind.
 
 Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`,
 `WasmLispCompilerTest#aLongQuotedListKeepsNoMoreThanOneRunOfCellsOnTheOperandStack`.

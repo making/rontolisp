@@ -11735,10 +11735,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// emission of each site").
 			coreModule = am.ik.wasm.WasmCheckedReads.outline(coreModule);
 		}
-		// Then an operand computed into a local ahead of the ones in front of it, computed
-		// where it is taken (.kb/optimize-dead-code-elimination.md, "The order of the
-		// operands"): here for the budgets of the move, and again over what the move
-		// leaves.
+		// Then an operand computed into a local ahead of the ones in front of it,
+		// computed where it is taken (.kb/optimize-dead-code-elimination.md, "The order
+		// of the operands"): here for the budgets of the move, and again over what the
+		// move leaves.
 		coreModule = am.ik.wasm.WasmOperandOrder.order(coreModule, true);
 		// Then the single-call-site move, which needs all of those in front of it (the
 		// fold is what leaves a helper with one caller) and the shake behind it (it
