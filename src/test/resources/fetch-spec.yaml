@@ -12,7 +12,8 @@
 # "-" for an absent field), /agent (the User-Agent values, joined by "|"), /status/404 (404,
 # "missing"), /status/204, /redirect (302 to /hello), /chunked ("first-", then after a
 # pause "second", chunked), /octets (ff fe 41 00 80 7f), /utf8 (UTF-8 text), /big
-# (300000 octets, i mod 251), /cut-short (Content-Length: 1000, ten octets, then the
+# (300000 octets, i mod 251), /json (a POST's body as it came), /cut-short
+# (Content-Length: 1000, ten octets, then the
 # connection closes) and /cookies (two Set-Cookie fields).
 #
 # A case a leg must not run says why under skip:, by leg (interpreter, jvm, native,
@@ -237,15 +238,26 @@ cases:
       9
   - name: a-large-body-arrives-whole-across-chunks
     source: |
-      (let ((octets (rontolisp:await (body-octets (rontolisp:await (rontolisp:fetch (url "/big")))))))
+      (defun check-octets (octets)
         (print (length octets))
         (let ((i 0) (bad nil))
           (dolist (o octets)
             (unless (= o (mod i 251)) (setq bad (or bad i)))
             (setq i (+ i 1)))
           (print bad)))
+      (check-octets (rontolisp:await (body-octets (rontolisp:await (rontolisp:fetch (url "/big"))))))
+      ;; and one sent: a component's host takes 1 MiB of a write at a time
+      (let ((sent (make-array 1200000 :element-type '(unsigned-byte 8))))
+        (dotimes (i (length sent)) (setf (aref sent i) (mod i 251)))
+        (check-octets
+         (rontolisp:await
+          (body-octets
+           (rontolisp:await
+            (rontolisp:fetch (url "/json") (list :method "POST" :body sent)))))))
     expected: |
       300000
+      NIL
+      1200000
       NIL
   - name: a-body-cut-short-signals-rather-than-reading-short
     source: |

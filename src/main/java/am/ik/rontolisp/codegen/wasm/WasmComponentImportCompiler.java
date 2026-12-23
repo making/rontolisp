@@ -1131,21 +1131,21 @@ final class WasmComponentImportCompiler {
 	 * with it, a {@code stream.read} the host reports BLOCKED returns a pending
 	 * {@code TYPE_FUTURE} registered with the scheduler instead of parking the whole task
 	 * on a blocking wait
-	 * @param streamEndedGlobal the global index of the ended-stream latch (a cons list of
-	 * the i31 readable-end handles whose read completed DROPPED), or -1 when the module
-	 * reads no stream
+	 * @param latch the module's ended-stream latch, or {@code null} when it reads and
+	 * writes no stream
 	 * @param writeOrdinal the ordinal of the alias's {@code future.write} import, which a
 	 * {@code WRITE_SETTLE} wrapper calls beside its own; -1 for every other
 	 * @return the code entry bytes
 	 */
 	static byte[] buildAsyncBody(WasmLispCompiler.Ctx.Builder ctxBuilder, Async async, int ordinal,
 			WaitOrdinals waitOrdinals, int allocFuncIndex, int strFromMemFuncIndex, int bytesFromMemFuncIndex,
-			WasmFutureRuntimeBuilder.@Nullable Sched sched, int streamEndedGlobal, int writeOrdinal) {
+			WasmFutureRuntimeBuilder.@Nullable Sched sched, WasmFutureRuntimeBuilder.@Nullable StreamLatch latch,
+			int writeOrdinal) {
 		int numParams = lispArity(async);
 		Body probe = emitAsync(ctxBuilder, async, numParams, ordinal, waitOrdinals, allocFuncIndex, strFromMemFuncIndex,
-				bytesFromMemFuncIndex, sched, streamEndedGlobal, writeOrdinal, MAX_SCRATCH, MAX_SCRATCH);
+				bytesFromMemFuncIndex, sched, latch, writeOrdinal, MAX_SCRATCH, MAX_SCRATCH);
 		Body body = emitAsync(ctxBuilder, async, numParams, ordinal, waitOrdinals, allocFuncIndex, strFromMemFuncIndex,
-				bytesFromMemFuncIndex, sched, streamEndedGlobal, writeOrdinal, probe.i32Pool(), probe.i64Pool());
+				bytesFromMemFuncIndex, sched, latch, writeOrdinal, probe.i32Pool(), probe.i64Pool());
 		return wrapEntry(body);
 	}
 
@@ -1164,7 +1164,8 @@ final class WasmComponentImportCompiler {
 	/**
 	 * The DROPPED status in the low 4 bits of a stream/future copy result
 	 * ({@code (count << 4) | status}): the other end is gone. It takes precedence over
-	 * COMPLETED, so a stream read can report items AND the end together.
+	 * COMPLETED, so a stream read can report items AND the end together, and a write the
+	 * items taken before it. The low bit is its alone: COMPLETED is 0, CANCELLED 2.
 	 */
 	static final int COPY_RESULT_DROPPED = 1;
 
@@ -1341,8 +1342,8 @@ final class WasmComponentImportCompiler {
 
 	private static Body emitAsync(WasmLispCompiler.Ctx.Builder ctxBuilder, Async async, int numParams, int ordinal,
 			WaitOrdinals waitOrdinals, int allocFuncIndex, int strFromMemFuncIndex, int bytesFromMemFuncIndex,
-			WasmFutureRuntimeBuilder.@Nullable Sched sched, int streamEndedGlobal, int writeOrdinal, int i32Pool,
-			int i64Pool) {
+			WasmFutureRuntimeBuilder.@Nullable Sched sched, WasmFutureRuntimeBuilder.@Nullable StreamLatch latch,
+			int writeOrdinal, int i32Pool, int i64Pool) {
 		ByteArrayOutputStream bodyStream = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		am.ik.wasm.WasmWriter writer = new am.ik.wasm.WasmWriter(bodyStream);
 		WasmLispCompiler.Ctx ctx = ctxBuilder.writer(writer).bodyStream(bodyStream).build();
@@ -1353,7 +1354,7 @@ final class WasmComponentImportCompiler {
 		gen.sched = sched;
 		gen.bytesFromMemFuncIndex = bytesFromMemFuncIndex;
 		gen.octetsFromMemFuncIndex = octetsLift(async.liftsOctets(), bytesFromMemFuncIndex, async.lispName());
-		gen.streamEndedGlobal = streamEndedGlobal;
+		gen.latch = latch;
 		gen.emitAsyncBody(async);
 		int eqTemps = ctx.nextLocal - (numParams + 1 + i32Pool + i64Pool);
 		return new Body(bodyStream.toByteArray(), gen.i32High, gen.i64High, eqTemps);
@@ -1584,10 +1585,10 @@ final class WasmComponentImportCompiler {
 		// -1 lifts each through _str_from_mem as text.
 		private int octetsFromMemFuncIndex = -1;
 
-		// The ended-stream latch global (a cons list of i31 readable-end handles whose
-		// read completed DROPPED); set for the async built-in wrappers of a module that
-		// reads a stream, -1 elsewhere.
-		private int streamEndedGlobal = -1;
+		// The latch of the stream ends whose read or write completed DROPPED; set for the
+		// async built-in wrappers of a module that reads or writes a stream, null
+		// elsewhere.
+		private WasmFutureRuntimeBuilder.@Nullable StreamLatch latch;
 
 		// The alias's future.write import, which a WRITE_SETTLE wrapper calls beside the
 		// cancel-write it imports; -1 elsewhere.
@@ -2177,8 +2178,7 @@ final class WasmComponentImportCompiler {
 		void emitAsyncBody(Async async) {
 			switch (async.op()) {
 				case NEW -> emitAsyncNew();
-				case DROP_READABLE, DROP_WRITABLE ->
-					emitAsyncDrop(async.op() == AsyncOp.DROP_READABLE && async.stream());
+				case DROP_READABLE, DROP_WRITABLE -> emitAsyncDrop(async.stream());
 				case READ -> {
 					if (async.valueElement()) {
 						emitValueStreamRead(async);
@@ -2223,17 +2223,29 @@ final class WasmComponentImportCompiler {
 		}
 
 		// drop-readable / drop-writable: unbox the end's handle, hand it back, nil. A
-		// stream's drop-readable first takes the handle off the ended-stream latch: the
-		// latch dies with the handle, because the host reuses handle numbers.
-		private void emitAsyncDrop(boolean streamReadable) {
-			if (streamReadable && this.streamEndedGlobal >= 0) {
-				emitUnlatchEnded();
+		// stream's end first gives its entry in the ended-stream latch up: the latch dies
+		// with the handle, because the host reuses handle numbers.
+		private void emitAsyncDrop(boolean stream) {
+			int handle = unboxHandleParam();
+			if (stream && this.latch != null) {
+				getLocal(handle);
+				i32Const(-1);
+				callFunc(this.latch.renameFuncIndex());
+				this.w.write(Instruction.DROP);
 			}
-			getLocal(1);
-			WasmEmitHelper.castI31GetS(this.ctx);
+			getLocal(handle);
 			callImport();
 			refNullEq();
 			this.w.write(Instruction.END);
+		}
+
+		// The stream or future end's handle in parameter 1, in an i32 local of its own.
+		private int unboxHandleParam() {
+			int handle = allocI32();
+			getLocal(1);
+			WasmEmitHelper.castI31GetS(this.ctx);
+			setLocal(handle);
+			return handle;
 		}
 
 		// stream.read into a staged chunk: the ASYNC (non-blocking) built-in; one chunk
@@ -2256,32 +2268,23 @@ final class WasmComponentImportCompiler {
 		// A completion whose status is DROPPED ends the stream even when it carries
 		// elements (Dropped(n), n > 0: the last chunk and the writer's drop together),
 		// and another stream.read of the handle traps -- so every completion path
-		// latches the handle (streamEndedGlobal), and a read of a latched handle
-		// answers nil without touching it.
+		// latches the handle, and a read of a latched handle answers nil without
+		// touching it.
 		private void emitStreamRead(boolean handleElem, boolean blocking) {
-			if (this.streamEndedGlobal >= 0) {
-				emitEndedReadReturnsNil();
-			}
+			int handle = unboxHandleParam();
+			emitReturnIfEnded(handle, this::refNullEq);
 			WasmFutureRuntimeBuilder.Sched wiring = this.sched;
 			if (wiring == null || blocking) {
 				emitStagingPrologue();
 				int buf = allocRetArea(ASYNC_READ_CHUNK);
 				int n = allocI32();
-				int handle = allocI32();
-				getLocal(1);
-				WasmEmitHelper.castI31GetS(this.ctx);
-				setLocal(handle);
 				getLocal(handle);
 				getLocal(buf);
 				i32Const(handleElem ? 1 : ASYNC_READ_CHUNK);
 				callImport();
-				emitBlockedWait(handle);
-				if (this.streamEndedGlobal >= 0) {
-					int ret = allocI32();
-					setLocal(ret);
-					emitLatchIfDropped(ret, handle);
-					getLocal(ret);
-				}
+				int ret = emitBlockedWait(handle);
+				emitLatchIfDropped(ret, handle);
+				getLocal(ret);
 				i32Const(4);
 				this.w.write(Instruction.I32_SHR_U);
 				this.w.write(Instruction.TEE_LOCAL);
@@ -2299,13 +2302,9 @@ final class WasmComponentImportCompiler {
 			}
 			WaitOrdinals ordinals = Objects.requireNonNull(this.waitOrdinals,
 					"async built-in wrapper emitted without waitable-set ordinals");
-			int handle = allocI32();
 			int buf = allocI32();
 			int ret = allocI32();
 			int n = allocI32();
-			getLocal(1);
-			WasmEmitHelper.castI31GetS(this.ctx);
-			setLocal(handle);
 			// buf = pop the free list, or a fresh (permanent) allocation.
 			globalGet(wiring.readFreeGlobal());
 			this.w.write(Instruction.REF_IS_NULL);
@@ -2370,9 +2369,7 @@ final class WasmComponentImportCompiler {
 			this.w.write(Instruction.ELSE);
 			// Completed immediately: lift the element (count 0 = EOF -> nil) and
 			// recycle the buffer.
-			if (this.streamEndedGlobal >= 0) {
-				emitLatchIfDropped(ret, handle);
-			}
+			emitLatchIfDropped(ret, handle);
 			getLocal(ret);
 			i32Const(4);
 			this.w.write(Instruction.I32_SHR_U);
@@ -2407,18 +2404,12 @@ final class WasmComponentImportCompiler {
 		// A DROPPED completion latches the handle as the byte read's does.
 		private void emitValueStreamRead(Async async) {
 			WitType element = Objects.requireNonNull(async.element(), "stream element");
-			if (this.streamEndedGlobal >= 0) {
-				emitEndedReadReturnsNil();
-			}
+			int handle = unboxHandleParam();
+			emitReturnIfEnded(handle, this::refNullEq);
 			emitStagingPrologue();
-			int handle = allocI32();
 			int max = allocI32();
 			int buf = allocI32();
-			int ret = allocI32();
 			int n = allocI32();
-			getLocal(1);
-			WasmEmitHelper.castI31GetS(this.ctx);
-			setLocal(handle);
 			// max = the count asked for, at least one: a read of none is no read
 			getLocal(2);
 			WasmEmitHelper.castI31GetS(this.ctx);
@@ -2440,11 +2431,8 @@ final class WasmComponentImportCompiler {
 			getLocal(buf);
 			getLocal(max);
 			callImport();
-			emitBlockedWait(handle);
-			setLocal(ret);
-			if (this.streamEndedGlobal >= 0) {
-				emitLatchIfDropped(ret, handle);
-			}
+			int ret = emitBlockedWait(handle);
+			emitLatchIfDropped(ret, handle);
 			getLocal(ret);
 			i32Const(4);
 			this.w.write(Instruction.I32_SHR_U);
@@ -2480,16 +2468,13 @@ final class WasmComponentImportCompiler {
 			}
 			WaitOrdinals ordinals = Objects.requireNonNull(this.waitOrdinals,
 					"async built-in wrapper emitted without waitable-set ordinals");
-			int handle = allocI32();
+			int handle = unboxHandleParam();
 			int ret = allocI32();
 			int n = allocI32();
 			int buf = allocI32();
 			int prev = this.ctx.allocTemp();
 			int cur = this.ctx.allocTemp();
 			int entry = this.ctx.allocTemp();
-			getLocal(1);
-			WasmEmitHelper.castI31GetS(this.ctx);
-			setLocal(handle);
 			// Find the registry entry (handle . (kind . (future . (buf . stream)))) of
 			// the handle; none means no read is in flight.
 			refNullEq();
@@ -2558,9 +2543,7 @@ final class WasmComponentImportCompiler {
 			structGet(WasmLispCompiler.TYPE_CONS, 0);
 			WasmEmitHelper.castI31GetS(this.ctx);
 			setLocal(buf);
-			if (this.streamEndedGlobal >= 0) {
-				emitLatchIfDropped(ret, handle);
-			}
+			emitLatchIfDropped(ret, handle);
 			// entry = what the read delivered (count 0 -> nil).
 			getLocal(ret);
 			i32Const(4);
@@ -2592,121 +2575,36 @@ final class WasmComponentImportCompiler {
 			this.w.write(Instruction.END);
 		}
 
-		// --- the ended-stream latch (streamEndedGlobal: a cons list of i31 handles) ---
+		// --- the ended-stream latch (WasmFutureRuntimeBuilder.StreamLatch) ---
 
-		// Returns nil from the wrapper, before anything is staged, when the readable
-		// end in parameter 1 is latched.
-		private void emitEndedReadReturnsNil() {
-			int handle = allocI32();
-			int found = allocI32();
-			int cur = this.ctx.allocTemp();
-			getLocal(1);
-			WasmEmitHelper.castI31GetS(this.ctx);
-			setLocal(handle);
-			i32Const(0);
-			setLocal(found);
-			globalGet(this.streamEndedGlobal);
-			setLocal(cur);
-			this.w.write(Instruction.BLOCK, 0x40); // $done
-			this.w.write(Instruction.LOOP, 0x40); // $walk
-			getLocal(cur);
-			this.w.write(Instruction.REF_IS_NULL);
-			this.w.write(Instruction.BR_IF);
-			this.w.writeUnsignedLeb128(1);
-			getLocal(cur);
-			structGet(WasmLispCompiler.TYPE_CONS, 0);
-			WasmEmitHelper.castI31GetS(this.ctx);
+		// Returns what emitAnswer pushes from the wrapper, before anything is
+		// staged, when the stream end is latched.
+		private void emitReturnIfEnded(int handle, Runnable emitAnswer) {
+			if (this.latch == null) {
+				return;
+			}
 			getLocal(handle);
-			this.w.write(Instruction.I32_EQ);
+			getLocal(handle);
+			callFunc(this.latch.renameFuncIndex());
 			this.w.write(Instruction.IF, 0x40);
-			i32Const(1);
-			setLocal(found);
-			this.w.write(Instruction.BR);
-			this.w.writeUnsignedLeb128(2);
-			this.w.write(Instruction.END);
-			getLocal(cur);
-			structGet(WasmLispCompiler.TYPE_CONS, 1);
-			setLocal(cur);
-			this.w.write(Instruction.BR);
-			this.w.writeUnsignedLeb128(0);
-			this.w.write(Instruction.END); // loop $walk
-			this.w.write(Instruction.END); // block $done
-			getLocal(found);
-			this.w.write(Instruction.IF, 0x40);
-			refNullEq();
+			emitAnswer.run();
 			this.w.write(Instruction.RETURN);
 			this.w.write(Instruction.END);
 		}
 
-		// Latches the handle when the packed copy result in ret reports DROPPED.
+		// Latches the stream end when the packed copy result in ret reports DROPPED.
 		private void emitLatchIfDropped(int ret, int handle) {
+			if (this.latch == null) {
+				return;
+			}
 			getLocal(ret);
-			i32Const(0xF);
-			this.w.write(Instruction.I32_AND);
-			i32Const(COPY_RESULT_DROPPED);
-			this.w.write(Instruction.I32_EQ);
-			this.w.write(Instruction.IF, 0x40);
 			getLocal(handle);
-			boxI31();
-			globalGet(this.streamEndedGlobal);
-			newCons();
-			globalSet(this.streamEndedGlobal);
-			this.w.write(Instruction.END);
+			callFunc(this.latch.latchFuncIndex());
 		}
 
-		// Unlinks the readable end in parameter 1 from the latch (a no-op when it is
-		// not there).
-		private void emitUnlatchEnded() {
-			int handle = allocI32();
-			int prev = this.ctx.allocTemp();
-			int cur = this.ctx.allocTemp();
-			getLocal(1);
-			WasmEmitHelper.castI31GetS(this.ctx);
-			setLocal(handle);
-			refNullEq();
-			setLocal(prev);
-			globalGet(this.streamEndedGlobal);
-			setLocal(cur);
-			this.w.write(Instruction.BLOCK, 0x40); // $done
-			this.w.write(Instruction.LOOP, 0x40); // $walk
-			getLocal(cur);
-			this.w.write(Instruction.REF_IS_NULL);
-			this.w.write(Instruction.BR_IF);
-			this.w.writeUnsignedLeb128(1);
-			getLocal(cur);
-			structGet(WasmLispCompiler.TYPE_CONS, 0);
-			WasmEmitHelper.castI31GetS(this.ctx);
-			getLocal(handle);
-			this.w.write(Instruction.I32_EQ);
-			this.w.write(Instruction.IF, 0x40);
-			getLocal(prev);
-			this.w.write(Instruction.REF_IS_NULL);
-			this.w.write(Instruction.IF, 0x40);
-			getLocal(cur);
-			structGet(WasmLispCompiler.TYPE_CONS, 1);
-			globalSet(this.streamEndedGlobal);
-			this.w.write(Instruction.ELSE);
-			getLocal(prev);
-			this.w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			this.w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-			getLocal(cur);
-			structGet(WasmLispCompiler.TYPE_CONS, 1);
-			this.w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
-			this.w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-			this.w.writeUnsignedLeb128(1);
-			this.w.write(Instruction.END);
-			this.w.write(Instruction.BR);
-			this.w.writeUnsignedLeb128(2);
-			this.w.write(Instruction.END);
-			getLocal(cur);
-			setLocal(prev);
-			getLocal(cur);
-			structGet(WasmLispCompiler.TYPE_CONS, 1);
-			setLocal(cur);
-			this.w.write(Instruction.BR);
-			this.w.writeUnsignedLeb128(0);
-			this.w.write(Instruction.END); // loop $walk
-			this.w.write(Instruction.END); // block $done
+		private void callFunc(int funcIndex) {
+			this.w.write(Instruction.CALL);
+			this.w.writeUnsignedLeb128(funcIndex);
 		}
 
 		// The completed-read lift: a byte chunk becomes a packed (unsigned-byte 8)
@@ -2733,27 +2631,68 @@ final class WasmComponentImportCompiler {
 		}
 
 		// stream.write of a whole Lisp payload: the async built-in plus the BLOCKED
-		// park, so one call carries the whole payload (the rendezvous the sync variant
-		// used to provide). Returns the accepted byte count. A stream<u8> takes a
-		// packed (unsigned-byte 8) vector as its raw octets, which is what carries a
-		// BINARY response body out of a serve component unencoded.
+		// park, again from where the reader stopped until it has taken everything
+		// (a host takes a write in pieces: a served body 1 MiB at a time, a socket's
+		// bytes as its send buffer has room). Returns the bytes taken, fewer than
+		// the payload's only where the reader has gone. The completion that says so
+		// latches the end, since the host traps another stream.write of it; a later
+		// write answers 0. A stream<u8> takes a packed (unsigned-byte 8) vector as
+		// its raw octets, which is what carries a BINARY response body out of a
+		// serve component unencoded.
 		private void emitStreamWrite(boolean handleElement) {
+			int handle = unboxHandleParam();
+			emitReturnIfEnded(handle, () -> {
+				i32Const(0);
+				boxI31();
+			});
 			emitStagingPrologue();
-			int handle = allocI32();
-			getLocal(1);
-			WasmEmitHelper.castI31GetS(this.ctx);
-			setLocal(handle);
-			getLocal(handle);
+			int start = allocI32();
+			int at = allocI32();
+			int left = allocI32();
+			int taken = allocI32();
 			if (handleElement) {
 				emitStageStringParam(2);
 			}
 			else {
 				emitStageBytesParam(2);
 			}
+			setLocal(left);
+			this.w.write(Instruction.TEE_LOCAL);
+			this.w.writeUnsignedLeb128(at);
+			setLocal(start);
+			int event = allocRetArea(8);
+			this.w.write(Instruction.LOOP, 0x40);
+			getLocal(handle);
+			getLocal(at);
+			getLocal(left);
 			callImport();
-			emitBlockedWait(handle);
+			int ret = emitBlockedWait(handle, event);
+			getLocal(ret);
 			i32Const(4);
 			this.w.write(Instruction.I32_SHR_U);
+			this.w.write(Instruction.TEE_LOCAL);
+			this.w.writeUnsignedLeb128(taken);
+			getLocal(at);
+			this.w.write(Instruction.I32_ADD);
+			setLocal(at);
+			// on while something is left and the reader is there
+			i32Const(0);
+			getLocal(left);
+			getLocal(taken);
+			this.w.write(Instruction.I32_SUB);
+			this.w.write(Instruction.TEE_LOCAL);
+			this.w.writeUnsignedLeb128(left);
+			getLocal(ret);
+			i32Const(0xF);
+			this.w.write(Instruction.I32_AND);
+			this.w.write(Instruction.SELECT);
+			this.w.write(Instruction.BR_IF);
+			this.w.writeUnsignedLeb128(0);
+			this.w.write(Instruction.END);
+			emitLatchIfDropped(ret, handle);
+			getLocal(at);
+			getLocal(start);
+			this.w.write(Instruction.I32_SUB);
 			boxI31();
 			int resultTmp = this.ctx.allocTemp();
 			setLocal(resultTmp);
@@ -2776,7 +2715,7 @@ final class WasmComponentImportCompiler {
 			getLocal(handle);
 			getLocal(rp);
 			callImport();
-			emitBlockedWait(handle);
+			getLocal(emitBlockedWait(handle));
 			i32Const(0xF);
 			this.w.write(Instruction.I32_AND);
 			this.w.write(Instruction.I32_EQZ);
@@ -2807,7 +2746,7 @@ final class WasmComponentImportCompiler {
 			getLocal(handle);
 			getLocal(rp);
 			callImport();
-			emitBlockedWait(handle);
+			getLocal(emitBlockedWait(handle));
 			i32Const(0xF);
 			this.w.write(Instruction.I32_AND);
 			this.w.write(Instruction.I32_EQZ);
@@ -2940,20 +2879,26 @@ final class WasmComponentImportCompiler {
 			this.w.write(Instruction.END);
 		}
 
-		// The BLOCKED (-1) park shared by the four async built-in wrappers: with the
-		// operation's packed result on the stack, leaves the FINAL packed result on
-		// the stack -- immediately when the built-in completed, or the completion
+		// The BLOCKED (-1) park shared by the four async built-in wrappers: takes the
+		// operation's packed result off the stack and answers the local holding the
+		// FINAL one -- immediately when the built-in completed, or the completion
 		// event's payload after a blocking waitable-set.wait (legal from any
 		// async-typed task under base component-model-async). The handle is unjoined
 		// (waitable.join with set 0) and the throwaway set dropped, so the
 		// stream/future handle survives for later operations.
-		private void emitBlockedWait(int handleLocal) {
+		private int emitBlockedWait(int handleLocal) {
+			return emitBlockedWait(handleLocal, -1);
+		}
+
+		// The same with the event's 8 bytes at the pointer in local event, for a wait a
+		// loop repeats; -1 allocates them here.
+		private int emitBlockedWait(int handleLocal, int event) {
 			WaitOrdinals ordinals = Objects.requireNonNull(this.waitOrdinals,
 					"async built-in wrapper emitted without waitable-set ordinals");
 			int ret = allocI32();
 			int set = allocI32();
 			setLocal(ret);
-			int evtp = allocRetArea(8);
+			int evtp = (event >= 0) ? event : allocRetArea(8);
 			getLocal(ret);
 			i32Const(-1);
 			this.w.write(Instruction.I32_EQ);
@@ -2986,7 +2931,7 @@ final class WasmComponentImportCompiler {
 			getLocal(set);
 			callOrdinal(ordinals.setDrop());
 			this.w.write(Instruction.END);
-			getLocal(ret);
+			return ret;
 		}
 
 		// --- shared scaffolding ---

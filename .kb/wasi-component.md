@@ -126,6 +126,28 @@ Lisp component byte-identical; a Java `Files.copy` 214,052 -> 214,494, its link 
   `reading-past-end-of-file-answers-eof-every-time` and by the example's
   `wasm-component-run` leg (that RUN token exists because of this bug -- see
   `examples/examples.yaml`'s header).
+- **A `stream.write` takes what the host has room for; the wrapper writes on until the host
+  has it all** (`emitStreamWrite`), so its answer is short of the length only where the reader
+  has gone. Taken of one write (2026-12-23, wasmtime 51.0.0 `run` and `serve`, Spin 4.3.0): a
+  served body and a fetched request body 1,048,576 octets of any more; a TCP socket what its
+  send buffer held -- 14,769,714 of 16,000,038 in two writes to a peer reading at once,
+  10,613,713 to one that began a second late, 15,998,982 of 16,000,006 in writes of 10,000 and
+  less; stdout, stderr and a file all of 80,000,000 (the adapters' ignored counts lose
+  nothing). A caller that ignored the count cut the body at status 200.
+- **A write after the reader has gone traps the instance** (`cannot write to stream after being
+  notified that the readable end dropped`; every request on it answered 500), so the completion
+  that says so latches the end and a later write answers 0 (`.kb/async-await.md`, "A DROPPED
+  completion"). Callers: `http.lisp` ignores the short count (a client that left is no failure
+  on any transport), `sockets.lisp` signals (`.kb/tcp-sockets.md`), the Java binding's
+  `OutputStream` throws. An origin that answers and closes without reading a body of 8,000,000
+  fails the send with `HTTP-protocol-error` in the host, whatever the guest does; 1,000,000 is
+  answered 200, as both are on the JDK's client.
+- Pins: `WasmLispCompilerIntegrationTest#httpHandlerServesResponseLargerThanIoChunkUnderWasmtimeServe`
+  (a body, a Clack chunk, a client that leaves), `fetch-spec.yaml`'s
+  `a-large-body-arrives-whole-across-chunks`, `TcpOutputBufferFixture` (a peer that reads late,
+  one that has gone), `JavaWitImportTest#everyKindOfValueCrossesWasmtimesOwnInterfaces`. A
+  stream both of whose ends the program holds waits for its own read: write no more than the
+  read pending takes.
 - **No preopened directory is an ERRNO, not a trap**: `$ensure_preopens` caches `-1` for an
   empty preopens list and `$path_open` returns errno 76, so `probe-file` can answer nil. The
   adapter is compensating for the host; a host making an empty preopen list impossible retires

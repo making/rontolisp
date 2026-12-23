@@ -390,7 +390,7 @@ stream 型や future 型の `type` エイリアス (WIT 自身のもの、また
 | `<alias>-drop-readable` | `(rows-drop-readable h)` | `nil`。読み取り側の端をホストに返します |
 | `<alias>-cancel-read` (stream のもの) | `(body-cancel-read h)` | まだ進行中の読み取りを取り下げます |
 | `<alias>-new` | `(body-new)` | `(readable . writable)`。新しい stream または future の 2 つの端で、片方を引数としてホストに渡します |
-| `stream<u8>` の `<alias>-write` | `(body-write w "hello")` | 読み手が受け取った数。受け取るまで待ちます。値は文字列か `(unsigned-byte 8)` ベクタ |
+| `stream<u8>` の `<alias>-write` | `(body-write w "hello")` | 読み手が受け取ったオクテットの数。すべて受け取るまで待ちます。少なくなるのは読み手が去ったときだけで、その後の書き込みは 0 を返します。値は文字列か `(unsigned-byte 8)` ベクタ |
 | `future<T>` の `<alias>-write` | `(done-write w :ok)` | 読み手が値を受け取ると `t`、読み手が去っていたら `nil`。読み手を待ちます |
 | `<alias>-resolve` (future のもの) | `(done-resolve w :ok)` | すぐに `nil`。値は読み手が受け取るときまで置かれ、書き込み側の端は以後バインディングのものです |
 | `<alias>-drop-writable` | `(body-drop-writable w)` | `nil`。stream が終わります。future の書き込み側の端を捨てられるのは、書いた後だけです |

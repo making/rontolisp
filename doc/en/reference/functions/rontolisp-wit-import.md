@@ -381,7 +381,7 @@ named after the alias, when the program names them:
 | `<alias>-drop-readable` | `(rows-drop-readable h)` | `nil`; the readable end goes back to the host |
 | `<alias>-cancel-read` (a stream's) | `(body-cancel-read h)` | withdraws a read still in flight |
 | `<alias>-new` | `(body-new)` | `(readable . writable)`, the two ends of a new stream or future; one end is handed to the host as an argument |
-| `<alias>-write` of a `stream<u8>` | `(body-write w "hello")` | the count the reader took, having waited for it; the value is a string or an `(unsigned-byte 8)` vector |
+| `<alias>-write` of a `stream<u8>` | `(body-write w "hello")` | the count of octets the reader took, having waited until it took them all: fewer only when it has gone, and 0 at every write after that; the value is a string or an `(unsigned-byte 8)` vector |
 | `<alias>-write` of a `future<T>` | `(done-write w :ok)` | `t` once the reader has taken the value, `nil` when the reader had gone; it waits for the reader |
 | `<alias>-resolve` (a future's) | `(done-resolve w :ok)` | `nil` at once: the value is there for whenever the reader takes it, and the writable end is the binding's from then on |
 | `<alias>-drop-writable` | `(body-drop-writable w)` | `nil`; a stream ends. A future's writable end is dropped only after its write |

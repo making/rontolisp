@@ -135,6 +135,9 @@ final class WasmFutureRuntimeBuilder {
 
 	}
 
+	/** {@code ref.cast} to a nullable reference (0x17). */
+	private static final int REF_CAST_NULL = 0x17;
+
 	static final int OFF_NEW = 0;
 
 	static final int OFF_SETTLE = 1;
@@ -328,16 +331,31 @@ final class WasmFutureRuntimeBuilder {
 	 * @param bytesFromMemFuncIndex the function index of {@code _bytes_from_mem} (lifts a
 	 * completed byte-stream read's chunk as a packed {@code (unsigned-byte 8)} vector --
 	 * the raw octets, no decode), or -1 when the module reads no byte stream
-	 * @param streamEndedGlobal the global index of the ended-stream latch (a cons list of
-	 * i31 readable-end handles whose read completed DROPPED; the read wrappers answer nil
-	 * for them without touching the handle), or -1 when the module reads no stream
+	 * @param latch the module's ended-stream latch, or {@code null} when it reads and
+	 * writes no stream
 	 * @param nextTurnGlobal the global index of the next-turn list (a cons list of
 	 * {@code (future . value)} pairs, newest first, of the host calls that returned at
 	 * once; {@link #emitNextTurn} settles them)
 	 */
 	record Sched(WasmComponentImportCompiler.WaitOrdinals ordinals, int registryGlobal, int setGlobal,
 			int readFreeGlobal, int allocFuncIndex, int strFromMemFuncIndex, int bytesFromMemFuncIndex,
-			int streamEndedGlobal, int nextTurnGlobal) {
+			@org.jspecify.annotations.Nullable StreamLatch latch, int nextTurnGlobal) {
+	}
+
+	/**
+	 * The ended-stream latch: a cons list, in a global, of the i31 handles of the stream
+	 * ends whose read or write completed DROPPED. That status can come WITH the last
+	 * items ({@code Dropped(n)}, n > 0), and the host traps the next copy of the end, so
+	 * the wrappers answer for a latched one -- a read nil, a write 0 -- without touching
+	 * it. The readable and the writable ends share the instance's one handle space, so
+	 * one list holds both.
+	 *
+	 * @param renameFuncIndex the function index of {@code _stream_rename}
+	 * ({@link #buildStreamRenameBody})
+	 * @param latchFuncIndex the function index of {@code _stream_latch}
+	 * ({@link #buildStreamLatchBody})
+	 */
+	record StreamLatch(int renameFuncIndex, int latchFuncIndex) {
 	}
 
 	/**
@@ -1569,25 +1587,16 @@ final class WasmFutureRuntimeBuilder {
 		refNullEq(w);
 		w.write(Instruction.END);
 		setLocal(w, VAL);
-		// A DROPPED completion ends the stream even when it carries items (DROPPED takes
-		// precedence over COMPLETED: Dropped(n) delivers the last chunk and the writer's
-		// drop together), and another stream.read of the handle traps -- so latch it,
-		// and the read wrappers answer the next read nil without touching it. (No
-		// latch exists when the module reads no stream, and then no kind 1/2 entry can
-		// be registered either.)
-		if (sched.streamEndedGlobal() >= 0) {
+		// A DROPPED completion ends the stream even when it carries items, and another
+		// stream.read of the handle traps -- so latch it, and the read wrappers answer
+		// the next read nil without touching it. (No latch exists when the module reads
+		// no stream, and then no kind 1/2 entry can be registered either.)
+		StreamLatch latch = sched.latch();
+		if (latch != null) {
 			getLocal(w, CODE);
-			i32(w, 0xF);
-			w.write(Instruction.I32_AND);
-			i32(w, WasmComponentImportCompiler.COPY_RESULT_DROPPED);
-			w.write(Instruction.I32_EQ);
-			w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
 			getLocal(w, WAITABLE);
-			w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-			globalGet(w, sched.streamEndedGlobal());
-			newCons(w, identityHash);
-			globalSet(w, sched.streamEndedGlobal());
-			w.write(Instruction.END);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(latch.latchFuncIndex());
 		}
 		// readFree = (buf . readFree)
 		castCons(w, DATA);
@@ -1624,6 +1633,94 @@ final class WasmFutureRuntimeBuilder {
 		w.write(Instruction.END); // block $miss
 		w.write(Instruction.END); // if interesting
 		i32(w, 0);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	/**
+	 * Builds {@code _stream_rename(from i32, to i32) -> i32} over the ended-stream latch
+	 * ({@link StreamLatch}): the latched handle {@code from} becomes {@code to} and the
+	 * answer is 1, or 0 when it is not latched. One walk for every question asked of the
+	 * list: {@code (h, h)} whether an end is latched, {@code (h, -1)} gives its entry up
+	 * as the end is dropped -- the host reuses handle numbers -- and {@code (-1, h)}
+	 * takes an entry given up, so the list is as long as the ends latched at one time.
+	 * @param listGlobal the global index of the list
+	 * @return the function body bytes (reuses TYPE_INTERN)
+	 */
+	static byte[] buildStreamRenameBody(int listGlobal) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		final int FROM = 0, TO = 1, CUR = 2;
+		// locals: 1x (ref null TYPE_CONS)
+		w.write(1);
+		w.writeUnsignedLeb128(1);
+		w.writeRefType(true, WasmLispCompiler.TYPE_CONS);
+		globalGet(w, listGlobal);
+		w.write(Instruction.GC_PREFIX, REF_CAST_NULL);
+		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+		setLocal(w, CUR);
+		w.write(Instruction.LOOP, WasmLispCompiler.BLOCKTYPE_EMPTY); // $walk
+		getLocal(w, CUR);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		i32(w, 0);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
+		getLocal(w, CUR);
+		structGet(w, WasmLispCompiler.TYPE_CONS, 0);
+		unboxI31(w);
+		getLocal(w, FROM);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		getLocal(w, CUR);
+		getLocal(w, TO);
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		structSet(w, WasmLispCompiler.TYPE_CONS, 0);
+		i32(w, 1);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
+		getLocal(w, CUR);
+		structGet(w, WasmLispCompiler.TYPE_CONS, 1);
+		w.write(Instruction.GC_PREFIX, REF_CAST_NULL);
+		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+		setLocal(w, CUR);
+		w.write(Instruction.BR, 0); // -> $walk
+		w.write(Instruction.END); // loop $walk
+		w.write(Instruction.UNREACHABLE);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	/**
+	 * Builds {@code _stream_latch(result i32, handle i32)}: latches the stream end when
+	 * its copy's packed result reports DROPPED ({@link StreamLatch}).
+	 * @param listGlobal the global index of the list
+	 * @param renameFuncIndex the function index of {@code _stream_rename}
+	 * @param identityHash whether the module's conses carry the identity-hash slot
+	 * @return the function body bytes (reuses TYPE_WRITE_STR)
+	 */
+	static byte[] buildStreamLatchBody(int listGlobal, int renameFuncIndex, boolean identityHash) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		final int RESULT = 0, HANDLE = 1;
+		w.write(0); // no locals
+		getLocal(w, RESULT);
+		i32(w, WasmComponentImportCompiler.COPY_RESULT_DROPPED);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		i32(w, -1);
+		getLocal(w, HANDLE);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(renameFuncIndex);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		getLocal(w, HANDLE);
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		globalGet(w, listGlobal);
+		newCons(w, identityHash);
+		globalSet(w, listGlobal);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}

@@ -137,9 +137,10 @@
 ;;; --- body writing (shared): stream the bytes, close, resolve the trailers ---
 
 (defun %http-write-body (writable body)
-  ;; The synchronous stream.write built-in blocks until the peer has taken the bytes
-  ;; (rendezvous), so one call carries the whole body; dropping the writable end is the
-  ;; end-of-stream signal.
+  ;; One stream write carries the whole body: it goes on until the host has taken every
+  ;; byte or its reader has gone (a client that left, an origin that answered without
+  ;; reading), which is no failure here. Dropping the writable end is the end-of-stream
+  ;; signal.
   (when (> (length body) 0) (%http:body-stream-write writable body))
   (%http:body-stream-drop-writable writable))
 
@@ -409,7 +410,8 @@
   ;; A response whose body follows its head, in chunks (http-server.lisp's
   ;; streaming writer): the head is DELIVERED here, from inside the handler, and
   ;; the function answered writes one chunk -- the synchronous stream.write,
-  ;; which returns once the host has taken the bytes -- and, called with nil,
+  ;; which returns once the host has taken the bytes, or at once where the
+  ;; client has left -- and, called with nil,
   ;; ends the body: short where FAILED, its trailers an error-code, on which
   ;; wasmtime serve closes the connection with no last chunk. SENT,
   ;; #(writable trailers transmission), is how the task

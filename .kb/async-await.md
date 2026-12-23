@@ -194,13 +194,15 @@ and `CONCURRENT_PROGRAM`, sixty bodies consuming values in parallel.
   49). Outside asyncMode a read parks until done, so the wrapper calls nothing and the core module
   keeps no import of it. sockets.lisp's deadline, `listen` probe and close rest on it
   ([tcp-sockets.md](tcp-sockets.md), "Read deadlines").
-- **A DROPPED read completion is LATCHED per readable handle.** DROPPED beats COMPLETED in `(n << 4)
-  | code`, so one read can deliver its last items AND the end (`Dropped(n)`, n > 0); the host then
-  traps any further `stream.read`. Every completion path pushes the handle onto one global list on
-  DROPPED, and the read wrapper answers a listed handle nil without touching it; `drop-readable`
-  unlinks it (handle numbers are reused). wasmtime 49 produces `Dropped(n)` intra-component (an
-  undelivered `Completed(n)` merges with the writer's drop). Pinned by
-  `WasmLispCompilerIntegrationTest.componentStreamRead*`.
+- **A DROPPED completion is LATCHED per stream end, a read's and a write's alike.** DROPPED beats
+  COMPLETED in `(n << 4) | code`, so one read can deliver its last items AND the end (`Dropped(n)`,
+  n > 0), as a write its last taken; the host then traps any further copy of that end. Every
+  completion path puts the handle on one global list on DROPPED (both ends share the instance's one
+  handle space), and the wrappers answer a listed handle -- a read nil, a write 0 -- without touching
+  it; dropping the end gives its entry up (handle numbers are reused).
+  `WasmFutureRuntimeBuilder.StreamLatch`: two shared functions, so each site is a call. wasmtime 49
+  produces `Dropped(n)` intra-component (an undelivered `Completed(n)` merges with the writer's
+  drop). Pinned by `WasmLispCompilerIntegrationTest.componentStreamRead*`.
 
 ## What a suspend site costs
 **Invariant: a local a suspend site needs is in its spill slot there, stored either at each site

@@ -15,7 +15,8 @@ standard input, a fetch, another thread) reaches the peer at the next of those
 points, so call `force-output` before such a wait. (Written through, each
 piece of a message would wait for the peer's delayed ACK of the one before
 under the kernel's Nagle algorithm.) `read-line`
-returns `nil` once the peer has closed the connection. A socket carries BYTES:
+returns `nil` once the peer has closed the connection. A write that sends, or a flush,
+signals an error once the peer has gone; `close` does not. A socket carries BYTES:
 `write-string` puts the string's UTF-8 bytes on the wire and `read-char` reads
 one character back out of them, so `read-byte` and `read-char` can be mixed on
 the same handle; `peek-char` leaves the character's bytes for the next read,
