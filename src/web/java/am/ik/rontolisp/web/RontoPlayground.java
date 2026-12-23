@@ -17,7 +17,6 @@ import am.ik.rontolisp.cli.PlaygroundFrontend;
 import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
 import am.ik.rontolisp.eval.CompiledAheadForms;
-import am.ik.rontolisp.eval.SourceLoader;
 import am.ik.rontolisp.eval.PlaygroundRepl;
 import am.ik.rontolisp.eval.SourceLanguage;
 import am.ik.rontolisp.eval.UploadedFiles;
@@ -74,7 +73,7 @@ public final class RontoPlayground {
 	 * a Java program's source tree, and {@code (rontolisp:wit-export "w.wit")} on both
 	 * compile paths, so a WIT world is dropped onto the page like any other companion file.
 	 */
-	private static final SourceLoader uploads = new UploadedFiles(uploadedFiles);
+	private static final UploadedFiles uploads = new UploadedFiles(uploadedFiles);
 
 	/** The page's persistent interpreter, whose pick every call reads. */
 	private static final PlaygroundRepl repl = new PlaygroundRepl(uploads, "", source -> runCompiled(source, ""));
@@ -84,7 +83,7 @@ public final class RontoPlayground {
 
 	/** Register (or replace) an uploaded file so that {@code load} can resolve it. */
 	static String putFile(String name, String content) {
-		uploadedFiles.put(name, content);
+		uploads.put(name, content);
 		return String.join("\n", uploadedFiles.keySet());
 	}
 
