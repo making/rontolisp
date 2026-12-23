@@ -330,9 +330,10 @@ NAME, so the survivor set needs its own soundness argument.
 ### The adjacent-instruction peepholes
 `am.ik.wasm.WasmPeephole.rewrite` runs between `WasmCallForwarding.redirect` and
 `WasmInliner.inline` on BOTH wasm backends (`WasmLispCompiler.shakeCore`;
-`NoGcWasmCompiler.compile`), at every `eliminatesDeadCode()` level. Every rewrite is decided by two
-or three ADJACENT instructions in one block -- no dataflow, no renumbering -- and all DELETE bytes,
-so raw and gzip move together (`size-measurement.md`).
+`NoGcWasmCompiler.compile`), at every `eliminatesDeadCode()` level, and on the wasm-GC backend
+once more behind `WasmLocalSink`. Every rewrite is decided by two or three ADJACENT
+instructions in one block -- no dataflow, no renumbering -- and all DELETE bytes, so raw and
+gzip move together (`size-measurement.md`).
 
 The rules are listed in `WasmPeephole`. What the source does not say:
 
@@ -343,6 +344,16 @@ The rules are listed in `WasmPeephole`. What the source does not say:
   boxed into t/nil (`WasmEmitHelper.emitBoolFromI32`), not an error signal.
 - `i32.eqz; i32.eqz` is removed only in front of an `if` or `br_if` -- an `i32.and` would see the
   value.
+- `call F; drop` of a function whose whole body is one pure value -- a constant, `ref.null`, a
+  `local.get` or a `global.get`, as the first pass leaves the body -- goes, and the drops of its
+  arguments with it. **Why a second run, behind `WasmLocalSink`**: what the passes between
+  leave. `%java-volatile` (the lock every Java `volatile` access names) clears the
+  multiple-value channel at the first run; `WasmDeadGlobalStores` takes the clear and
+  `WasmLocalSink` the local it went through. And a `_str_build` the sink leaves dropped is the
+  vouched-for call's rule: size-report's hello world at `size` 484 -> 349, the string it built
+  for nobody. Measured 2026-12-23 behind the `with-mutex` lever ([mutexes.md](mutexes.md)): the
+  Boot Worker 3,951,833 -> 3,945,943 (71 functions fewer, 805 calls of `%java-volatile` among
+  what went), a Lisp Worker some 300 B; none larger.
 - `call F` of a function whose whole body is `i32.const K` is a SECOND pass (the fold's debris hides
   the constant). The case is `_eql_tail` in a module with no boxed number or character
   (`.kb/eq-numbers.md`): **a never-taken call still costs the caller ~8-10% in a tight loop**
@@ -358,7 +369,8 @@ The rules are listed in `WasmPeephole`. What the source does not say:
   (`WasmRefTypeFolderTest.theIntegerOnlyReactorLosesTheFloatAndRationalTiers`).
 
 Pins: `WasmPeepholeTest` (one hand-assembled body per shape, including the two the loop-tail rule
-must refuse and the box the pass must keep when nobody vouches for the call), and
+must refuse and the box the pass must keep when nobody vouches for the call;
+`foldsACallOfAFunctionWhoseWholeBodyIsAConstantOrAPureValue`), and
 `WasmTreeShakerCorpusTest`, which runs the pass over the whole `ci-spec` corpus in the compile
 path's position with the same pure-call predicate -- it must shrink the module, and what it leaves
 must validate and re-encode to itself.

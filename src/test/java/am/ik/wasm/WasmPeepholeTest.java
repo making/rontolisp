@@ -163,8 +163,9 @@ class WasmPeepholeTest {
 	void foldsALiteralBoxedForAParameterThatUnboxesIt() {
 		// A cast of an i31 just boxed needs no check, a constant the box holds comes back
 		// out as itself, and a call the caller vouches for is only there for its value --
-		// one that takes an argument too, whose push then goes with it. A constant past
-		// 31 bits is what the unboxing changes, so it stays.
+		// one that takes an argument too, whose push then goes with it; a call nobody
+		// vouches for, of a body more than one pure value, stays. A constant past 31 bits
+		// is what the unboxing changes, so it stays.
 		byte[] literal = body(0, w -> {
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(7);
@@ -196,9 +197,17 @@ class WasmPeepholeTest {
 			w.write(Instruction.REF_NULL);
 			w.writeHeapType(Type.EQ.code());
 		});
-		byte[] made = body(0, w -> local(w, Instruction.GET_LOCAL, 0));
+		byte[] boxed = body(0, w -> {
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(7);
+			w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		});
+		byte[] made = body(0, w -> {
+			local(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.I32_EQZ);
+		});
 		byte[] rewritten = WasmPeephole.rewrite(
-				module(new int[] { 2, 2, 1, 3, 3, 0 }, List.of(literal, wide, vouched, value, value, made)),
+				module(new int[] { 2, 2, 1, 3, 3, 0 }, List.of(literal, wide, vouched, value, boxed, made)),
 				f -> f == 3 || f == 5);
 
 		assertThat(code(rewritten, 0)).containsExactly("i32.const", "end");
@@ -260,10 +269,11 @@ class WasmPeepholeTest {
 	}
 
 	@Test
-	void foldsACallOfAFunctionWhoseWholeBodyIsAConstant() {
+	void foldsACallOfAFunctionWhoseWholeBodyIsAConstantOrAPureValue() {
 		// The call only consumes its argument: it becomes a drop and the constant, and
-		// the drop takes the argument's pure push with it. A callee with anything else in
-		// its body -- here one more instruction -- is a real call and stays.
+		// the drop takes the argument's pure push with it. A call of a body that is one
+		// pure value, dropped, goes the same way. A callee with anything else in its body
+		// -- here one more instruction -- is a real call and stays.
 		byte[] caller = body(0, w -> {
 			local(w, Instruction.GET_LOCAL, 0);
 			w.write(Instruction.CALL);
@@ -272,6 +282,17 @@ class WasmPeepholeTest {
 			w.write(Instruction.CALL);
 			w.writeUnsignedLeb128(2);
 			w.write(Instruction.I32_ADD);
+			local(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(3);
+			w.write(Instruction.DROP);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(4);
+			w.write(Instruction.DROP);
+			local(w, Instruction.GET_LOCAL, 0);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(2);
+			w.write(Instruction.DROP);
 		});
 		byte[] constant = body(0, w -> {
 			w.write(Instruction.I32_CONST);
@@ -281,9 +302,16 @@ class WasmPeepholeTest {
 			local(w, Instruction.GET_LOCAL, 0);
 			w.write(Instruction.I32_EQZ);
 		});
-		byte[] rewritten = WasmPeephole.rewrite(module(new int[] { 0, 0, 0 }, List.of(caller, constant, computed)));
+		byte[] parameter = body(0, w -> local(w, Instruction.GET_LOCAL, 0));
+		byte[] nil = body(0, w -> {
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ.code());
+		});
+		byte[] rewritten = WasmPeephole
+			.rewrite(module(new int[] { 0, 0, 0, 0, 3 }, List.of(caller, constant, computed, parameter, nil)));
 
-		assertThat(code(rewritten, 0)).containsExactly("i32.const", "local.get 0", "call 2", "i32.add", "end");
+		assertThat(code(rewritten, 0)).containsExactly("i32.const", "local.get 0", "call 2", "i32.add", "local.get 0",
+				"call 2", "drop", "end");
 	}
 
 	@Test
