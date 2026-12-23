@@ -5457,6 +5457,15 @@ and the report of what nothing caught (four passes before 2026-12-16) by
 - **A tree parsed is kept for the table made in the first's stead** (`JavaParser.Trees`),
   each parse of a file a tree of its own within a table: what a table knows of a tree it
   knows by identity.
+- **A look-ahead's failed guess is one exception, made once** (`JavaParser.GUESS_FAILED`,
+  2026-12-23): the five look-aheads that answer no where the grammar does not fit (a method,
+  a declaration, a pattern, a cast, a referenced type) caught a `LispReadException` made for
+  each failed guess, its position a scan of the source up to the token
+  (`SourceLocation.at`) and its stack trace filled in: 102 samples of 10 ms under
+  `JavaParser.error` in the Spring Boot Worker's compile by the native binary, a fifth of the
+  parser's. While one runs (`speculating`) a syntax error is that one exception without
+  either, which the look-ahead reads nothing of; outside them an error is as it was. In the
+  same compile after: none.
 - **Many annotation classes foreseen** (`JavaClasses.foreseesAnnotations`,
   `annotationClasses`): where the metadata of the source tree and of the source path's
   directories has 64 reflection entries or more, the first pass writes annotation classes
