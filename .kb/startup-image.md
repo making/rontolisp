@@ -1209,20 +1209,12 @@ gzip -9):
   **Left, the largest**: the two runtime bodies, `%class-annotations%placed` and its `%2`
   (24,696 and 9,924; through the table they grow by 651 B of 3,751), `ObjectUtils.arrayEquals`
   and the value printer.
-- **The arms still the same instructions but for one operand** (every `br_table` of Boot's
-  finished module of 3,552,199 B, 2026-12-23), and what reading the operand off a table by the
-  key would save, computed, none made:
-  - A callee: 2,664 arms, 24,182 B (`%jdk-methods`' parts, the makers), which
-    `WasmTabledArms` asked slot by slot.
-  - A constant: 1,420, 14,042 B (`i32.const K; return_call F`; 349 and 3,538 B before the
-    forwarders' second run). A table of them in the data, at most some 10 KB: it must stand
-    in front of `WasmDataPack.pack`, where the arms are ladders still.
-  - A global: 503, 4,318 B. 304 are `%jdk-fields`', the static fields a program writes; 40
-    `%class-annotations%placed`'s, each written once by the image where the instance starts:
-    an array in the globals' place saves some 0.5 KB, its writes nine bytes for four.
-  - A function's reference: 140, 1,270 B; 132 are `%class-annotations%placed`'s and its
-    `%2`'s (`ref.func X; return_call F`, 266 keys): X the slot, `table.get` at the key, some
-    0.3 KB, a slot being a key's and not an arm's.
+- **The arms the same instructions but for one operand** are one reading it by the key where that is
+  a constant or a function ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
+  "The constants of a dispatch's arms, a table by the key" and the section behind it). A global
+  stays (of Boot's 503 such arms, 4,318 B, 304 are `%jdk-fields`', the static fields a program
+  writes, and 40 `%class-annotations%placed`'s, each written once by the image where the instance
+  starts: an array in the globals' place saves some 0.5 KB, its writes nine bytes for four).
 - **Measured and not made, each for a module it grows**
   ([wasm-function-body-size.md](wasm-function-body-size.md), "Keeping the dispatch ladder
   bounded"): a dispatcher's cases handing on the environment read once (Boot's Worker

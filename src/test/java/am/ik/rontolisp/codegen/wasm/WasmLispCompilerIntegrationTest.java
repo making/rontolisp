@@ -21147,6 +21147,14 @@ class WasmLispCompilerIntegrationTest {
 			.build()
 			.compile(LispReader.readAllFromString(src.toString()));
 		assertThat(runModule(small, "sparse-ladder-size.wasm")).isEqualTo(expected);
+		// There the arms of a page, a number each, are one reading it from the static
+		// data by the key: two bytes a number.
+		byte[] numbers = new byte[2 * 24];
+		for (int k = 0; k < 24; k++) {
+			numbers[2 * k] = (byte) (1000 + k);
+			numbers[2 * k + 1] = (byte) (1000 + k >> 8);
+		}
+		assertThat(small).containsSequence(numbers);
 		assertThat(compileAndRun(src.toString())).isEqualTo(expected);
 		// The spread dispatcher where a report exists hands a proper list of a length a
 		// funcall of the program has (0, 1 and 2 here) to that arity's dispatcher, and

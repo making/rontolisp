@@ -174,6 +174,30 @@ public final class WasmSections {
 		return null;
 	}
 
+	/** The non-custom sections by id, in the order a module has them. */
+	private static final List<Integer> ORDER = List.of(1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 10, 11);
+
+	/**
+	 * Puts a section in the place of the one of its id, or where a module without one has
+	 * it.
+	 * @param sections a module's sections
+	 * @param section the section
+	 */
+	static void put(List<Section> sections, Section section) {
+		int at = 0;
+		for (int i = 0; i < sections.size(); i++) {
+			int id = sections.get(i).id();
+			if (id == section.id()) {
+				sections.set(i, section);
+				return;
+			}
+			if (id != 0 && ORDER.indexOf(id) < ORDER.indexOf(section.id())) {
+				at = i + 1;
+			}
+		}
+		sections.add(at, section);
+	}
+
 	/**
 	 * One {@code rectype} entry of the type section: its byte span within the payload,
 	 * the type indices it defines ({@code typeCount} consecutive indices from
@@ -1150,6 +1174,16 @@ public final class WasmSections {
 			}
 			out.write(b | 0x80);
 		}
+	}
+
+	/** The bytes {@link #writeU} writes. */
+	static int sizeU(int value) {
+		return (38 - Integer.numberOfLeadingZeros(value | 1)) / 7;
+	}
+
+	/** The bytes {@link #writeS} writes. */
+	static int sizeS(int value) {
+		return (39 - Integer.numberOfLeadingZeros(value ^ value >> 31)) / 7;
 	}
 
 	/** A growable {@code int} buffer: the scanned {@code i32.const} immediates. */

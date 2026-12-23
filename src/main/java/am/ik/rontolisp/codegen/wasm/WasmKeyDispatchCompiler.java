@@ -196,6 +196,7 @@ final class WasmKeyDispatchCompiler {
 			ctx.writer.write(Instruction.BLOCK, 0x40);
 			ctx.wasmCtrlDepth++;
 		}
+		ctx.stringTable.addKeyedDispatch(searched ? keys.length : (int) (hi - lo + 1));
 		if (searched) {
 			// the place found, the keys' count for a miss: the table's default
 			getI64(ctx, place);

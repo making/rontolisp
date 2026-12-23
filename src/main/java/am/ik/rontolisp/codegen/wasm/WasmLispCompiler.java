@@ -8245,7 +8245,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		// by active data segments below, so a program calling no character helper keeps
 		// the addresses (and bytes) it had. This keeps runtime interning and heap
 		// allocation above the static data no matter how large the program is.
-		int staticEnd = Math.max(digitOffset + digitBytes.length,
+		// At the size levels it holds the constants of the dispatches over keys as well,
+		// which a pass over the finished module writes there (WasmKeyedConstants): behind
+		// the tables, up to staticEnd, nothing else stands.
+		int keyedConstantsBase = digitOffset + digitBytes.length;
+		int staticEnd = Math.max(
+				keyedConstantsBase + (this.optimize.prefersSizeOverSpeed() ? stringTable.keyedConstantsBytes() : 0),
 				upperFoldOffset + WasmCaseFoldRuntimeBuilder.legacyLayoutBytes());
 		// The env/argv scratch block sits directly above the static data, and the
 		// intern table and heap above the BLOCK, so neither the data (which grows up
@@ -11111,8 +11116,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-						this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-						runtimeFunctions(functions),
+						this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
+						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 						valueDispatchers(tablesCallees ? ladders : List.of(), hostImports.size(), liveFuncIds));
 			}
 			else if (funcSizeNames != null) {
@@ -11204,8 +11209,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (this.optimize.eliminatesDeadCode()) {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-					this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-					runtimeFunctions(functions),
+					this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
+					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 					valueDispatchers(tablesCallees ? ladders : List.of(), hostImports.size(), liveFuncIds));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
@@ -11597,7 +11602,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges,
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
-			int mvSpillGlobal, java.util.function.IntPredicate runtime, ValueDispatchers dispatchers) {
+			int keyedConstantsBase, int keyedConstantsEnd, int mvSpillGlobal, java.util.function.IntPredicate runtime,
+			ValueDispatchers dispatchers) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11782,6 +11788,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		byte[] copied = am.ik.wasm.WasmLocalCopies.eliminate(hoisted);
 		byte[] shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce
 			.coalesce(prefersSize ? am.ik.wasm.WasmBracketedCalls.outline(copied) : copied));
+		// At the size level, the arms of a dispatch that are the same but for a constant
+		// are one reading it from the static data by the key
+		// (.kb/optimize-dead-code-elimination.md, "The constants of a dispatch's arms, a
+		// table by the key"): a load and a call more there, so not at the speed level.
+		// In front of the pack, which takes the tables with the rest.
+		if (prefersSize) {
+			shaken = am.ik.wasm.WasmKeyedConstants.table(shaken, keyedConstantsBase, keyedConstantsEnd, packData);
+		}
 		// Then the ladders -- a dispatcher's, a table's over keys --, over the bodies the
 		// shake made one of: what their arms all read first read once in front of the
 		// blocks, and the arms that are the same instructions one
@@ -11871,6 +11885,17 @@ public final class WasmLispCompiler implements LispCompiler {
 			shaken = am.ik.wasm.WasmKeyedCallees.table(shaken, finished(dispatchers.callers(), finalRemap),
 					finished(dispatchers.readers(), finalRemap), dispatchers.funcIds());
 			shaken = am.ik.wasm.WasmTabledArms.table(shaken);
+			// Then the arms of the dispatches left as branches that are the same but for
+			// a
+			// function, one naming it by that table
+			// (.kb/optimize-dead-code-elimination.md,
+			// "The functions of a dispatch's arms, a table by the key").
+			shaken = am.ik.wasm.WasmKeyedFunctions.table(shaken);
+			// Then the tables of labels still there, over keys far apart mostly the
+			// default's, in the parts that say something
+			// (.kb/optimize-dead-code-elimination.md, "A table of labels in parts"): a
+			// comparison more a part, so not at the speed level.
+			shaken = am.ik.wasm.WasmTableParts.cut(shaken);
 			// Last, the operands' merge again, over bodies no pass changes any more, and
 			// the indices by use with the functions and types the passes since the first
 			// order added.
@@ -17165,6 +17190,15 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		private boolean attributing;
 
+		/**
+		 * The most room the constants of the dispatches over keys take: a Spring Boot
+		 * Worker's take ten kilobytes of it.
+		 */
+		private static final int KEYED_CONSTANTS_ROOM = 16 * 1024;
+
+		/** The labels of the dispatches over keys, {@link #addKeyedDispatch}. */
+		private int keyedLabels;
+
 		private int nextOffset;
 
 		final StringEntry nil;
@@ -17596,6 +17630,24 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.data.write(blob, 0, blob.length);
 			this.nextOffset += blob.length;
 			return offset;
+		}
+
+		/**
+		 * Counts a dispatch over keys, whose arms' constants
+		 * {@code am.ik.wasm.WasmKeyedConstants} may write behind the static data.
+		 * @param labels its table's labels
+		 */
+		void addKeyedDispatch(int labels) {
+			this.keyedLabels += labels;
+		}
+
+		/**
+		 * The bytes those constants may take: an entry a label, up to
+		 * {@link #KEYED_CONSTANTS_ROOM}.
+		 * @return the bytes to leave free behind the static data
+		 */
+		int keyedConstantsBytes() {
+			return Math.min(this.keyedLabels * am.ik.wasm.WasmKeyedConstants.ENTRY_BYTES, KEYED_CONSTANTS_ROOM);
 		}
 
 		/**
