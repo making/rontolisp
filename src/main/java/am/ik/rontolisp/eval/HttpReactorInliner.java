@@ -15,6 +15,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.ReactorEnvelope;
 import am.ik.rontolisp.compiler.WitExportDirective;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -163,6 +164,9 @@ public final class HttpReactorInliner {
 	 * @return the program with every directive lowered; unchanged when none is present
 	 */
 	public static List<LispVal> lowerHttpHandler(List<LispVal> program) {
+		if (!SymbolCensus.of(program).listsMember(LispNames.HTTP_HANDLER)) {
+			return program;
+		}
 		boolean[] found = new boolean[1];
 		List<LispVal> out = new ArrayList<>(program.size());
 		for (LispVal form : program) {
@@ -214,6 +218,9 @@ public final class HttpReactorInliner {
 	 * @return the program with every directive lowered; unchanged when none is present
 	 */
 	public static List<LispVal> lowerHttpHandlerForRunner(List<LispVal> program) {
+		if (!SymbolCensus.of(program).listsMember(LispNames.HTTP_HANDLER)) {
+			return program;
+		}
 		boolean[] found = new boolean[1];
 		List<LispVal> out = new ArrayList<>(program.size());
 		for (LispVal form : program) {
@@ -329,7 +336,8 @@ public final class HttpReactorInliner {
 	 */
 	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend, boolean reactor,
 			HostBoundary boundary, boolean reentrant) {
-		if (backend == WitExportDirective.Backend.OTHER) {
+		if (backend == WitExportDirective.Backend.OTHER
+				|| !SymbolCensus.of(program).listsMember(LispNames.HTTP_REACTOR)) {
 			return program;
 		}
 		String[] marker = new String[2];

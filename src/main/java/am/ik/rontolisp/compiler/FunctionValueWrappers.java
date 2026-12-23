@@ -9,6 +9,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.SymbolCensus;
 
 /**
  * The {@code (setq name (lambda ...))} forms a compile path injects so built-ins work as
@@ -65,7 +66,7 @@ public final class FunctionValueWrappers {
 			.sorted()
 			.forEach(name -> wrappers.add(BuiltinFunctionWrappers.setqLambda(name, List.of("x"),
 					List.of(BuiltinFunctionWrappers.call(name, "x")))));
-		return StreamOperandChecks.process(wrappers);
+		return StreamOperandChecks.process(wrappers, SymbolCensus.apart(wrappers));
 	}
 
 	/**

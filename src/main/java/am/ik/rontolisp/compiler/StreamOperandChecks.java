@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
@@ -21,6 +22,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -353,23 +355,36 @@ public final class StreamOperandChecks {
 	 * @return the forms with their stream arguments checked
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
+		return process(program, SymbolCensus.of(program));
+	}
+
+	/**
+	 * {@link #process(List)} of forms whose census is taken.
+	 * @param program the resolved top-level forms
+	 * @param census their census
+	 * @return the forms with their stream arguments checked
+	 */
+	static List<LispVal> process(List<LispVal> program, SymbolCensus census) {
 		Set<String> defined = new HashSet<>();
-		for (LispVal form : program) {
+		for (LispVal form : census.formsHolding(0, CHECKED_OPERATORS.keySet().toArray(String[]::new))) {
 			collectDefined(form, defined);
 		}
 		Set<String> rebound = new HashSet<>();
 		if (LispMacroExpander.mayCreateStreamValues(program)) {
-			for (LispVal form : program) {
+			for (LispVal form : census.formsHolding(0, STANDARD_STREAM_VARS.toArray(String[]::new))) {
 				collectRebound(form, rebound);
 			}
 		}
 		Rewriter rewriter = new Rewriter(Set.copyOf(defined), formatTakesStrings(program), Set.copyOf(rebound));
-		List<LispVal> out = new ArrayList<>(program.size());
-		for (LispVal form : program) {
-			out.add(isInternalDefun(form) ? form : CallSiteWalk.walk(form, rewriter));
-		}
-		return out;
+		return census.rewrite(program, form -> isInternalDefun(form) ? form : CallSiteWalk.walk(form, rewriter),
+				REWRITTEN);
 	}
+
+	/** What a form the rewrite changes names: every other form is left as it is. */
+	private static final String[] REWRITTEN = Stream
+		.of(SITES.keySet(), STANDARD_STREAM_VARS, Set.of(LispNames.PRINT_UNREADABLE_OBJECT))
+		.flatMap(Set::stream)
+		.toArray(String[]::new);
 
 	private static void collectDefined(LispVal form, Set<String> defined) {
 		LispVal rest = form;

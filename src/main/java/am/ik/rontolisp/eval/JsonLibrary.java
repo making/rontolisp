@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 
 import am.ik.rontolisp.LispCons;
@@ -16,6 +17,7 @@ import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.compiler.WitExportDirective;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -241,19 +243,26 @@ public final class JsonLibrary {
 	 * @return the program with the JSON library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend) {
+		SymbolCensus census = SymbolCensus.of(program);
+		BitSet named = census.placesHolding(LispNames.JSON_PARSE, LispNames.JSON_STRINGIFY, "%JSON-STRINGIFY-HEAD",
+				LispNames.JSON_SPAN, LispNames.JSON_VALUE);
+		if (named.isEmpty()) {
+			return program;
+		}
 		boolean nativeCodec = backend == WitExportDirective.Backend.WASM_GC
 				|| backend == WitExportDirective.Backend.WASM_COMPONENT;
 		// a head's stringify shares the program's own, instances and all, where the
 		// program names json-stringify: the arm is linked anyway, and one serializer is
 		// smaller than two
-		String head = !nativeCodec ? HELPER_STRINGIFY_HEAD : stringifies(program) ? NATIVE_STRINGIFY : NATIVE_HEAD;
+		String head = !nativeCodec ? HELPER_STRINGIFY_HEAD
+				: stringifies(program, census.placesHolding(LispNames.JSON_STRINGIFY)) ? NATIVE_STRINGIFY : NATIVE_HEAD;
 		Walker walker = new Walker(nativeCodec ? NATIVE_PARSE : HELPER_PARSE,
 				nativeCodec ? NATIVE_STRINGIFY : HELPER_STRINGIFY, nativeCodec ? NATIVE_SPAN : HELPER_SPAN,
 				nativeCodec ? NATIVE_VALUE : HELPER_VALUE, head);
 		List<LispVal> rewritten = new ArrayList<>(program.size());
 		for (LispVal form : program) {
 			walker.trackTopLevelInPackage(form);
-			rewritten.add(walker.rewrite(form));
+			rewritten.add(named.get(rewritten.size()) ? walker.rewrite(form) : form);
 		}
 		if (!walker.found) {
 			return program;
@@ -267,12 +276,15 @@ public final class JsonLibrary {
 	/**
 	 * Whether a program names {@code json-stringify} anywhere -- a call, a function
 	 * value, quoted data -- so that it may hand the serializer an instance.
+	 * @param program the top-level forms
+	 * @param spelling the places of those that spell the name, in whatever package
 	 */
-	private static boolean stringifies(List<LispVal> program) {
+	private static boolean stringifies(List<LispVal> program, BitSet spelling) {
 		Walker scan = new Walker(HELPER_PARSE, HELPER_STRINGIFY, HELPER_SPAN, HELPER_VALUE, HELPER_STRINGIFY_HEAD);
+		int place = 0;
 		for (LispVal form : program) {
 			scan.trackTopLevelInPackage(form);
-			if (scan.mentionsStringify(form)) {
+			if (spelling.get(place++) && scan.mentionsStringify(form)) {
 				return true;
 			}
 		}

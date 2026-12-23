@@ -2052,6 +2052,12 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
   `_prin1_to_str` over an `i31`) and throws the `program-error` payload. EH mode behind a handler
   landing pad only; outside it the arm is `unreachable`, byte for byte. The pieces are interned on FIRST
   USE: eager interning costs a module whose dispatchers are all dead an extra data-segment header.
+  Where fewer bytes, the report is made and thrown in one function (`_arity_err (shape, got)`,
+  `buildArityErrBody`) every reporting dispatcher and `_arity_chk` call. At the size levels a per-arity
+  dispatcher may report nothing itself: a wrong count goes to the spread dispatcher with its arguments
+  in a list, and the report is `_arity_chk`'s
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The spread dispatcher hands
+  a short list to a per-arity one").
 - **`apply` is covered by a COUNT GUARD, not by a dispatch miss**. Neither of its shapes can miss: a
   literal `(apply #'f ... list)` is a direct call, and the SPREAD dispatcher reads parameters with
   car/cdr, so a short list BINDS nil and a long one drops its tail. Both sites call a shared helper that
@@ -2277,7 +2283,8 @@ an `undefined-function` reporting `The function NAME is undefined`, on all four 
   sends a miss to `_notFn(Object) -> RuntimeException` (`JvmRuntimeBuilder.buildNotFnBody`); the pad
   recovers `type-error` from the prefix. wasm-GC: `emitDispatchPrologue` in EH mode tests the CLOSURE
   first (testing it after the symbol -- three checks -- measured slower); the failure arms sit AFTER the
-  dispatch (`emitDispatchEpilogue`). `_apply` hands every value it cannot call to the spread dispatcher.
+  dispatch (`emitDispatchEpilogue`). `_apply` calls an interpreted closure and hands every other value,
+  a symbol too, to the spread dispatcher, whose prologue resolves or reports it.
   A quote-framed string shares `TYPE_STRING` with a symbol, so the undefined arm re-tests the first byte.
 - **Class on wasm rides on a layout the module already has**: a program naming `type-error` /
   `undefined-function` has it baked (`usedLayoutTags`) and gets the typed instance

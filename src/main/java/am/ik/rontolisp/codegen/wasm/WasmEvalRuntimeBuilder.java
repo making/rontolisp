@@ -2055,11 +2055,12 @@ final class WasmEvalRuntimeBuilder {
 	 * {@code ((ref null eq) fn, (ref null eq) argList) -> (ref null
 	 * eq)}. {@code argList} is a proper list of already-evaluated argument values.
 	 * Interpreted closures (sentinel {@code funcId == -1}) bind their parameters to the
-	 * arguments over their captured environment and evaluate their body; compiled
-	 * closures are dispatched through the arity dispatch function matching the argument
-	 * count.
+	 * arguments over their captured environment and evaluate their body. Everything else
+	 * is the spread dispatcher's: a compiled closure, and a value it resolves or reports
+	 * -- a symbol, a funcallable instance --, which comes back here where it stands for
+	 * an interpreted one.
 	 * @param usesEval whether the {@code _eval} interpreter exists (and with it the
-	 * {@code $fenv} and interpreted-closure arms)
+	 * interpreted-closure arm)
 	 * @param arityChkIndex the {@code _arity_chk} function index an interpreted closure's
 	 * wrong count is reported (or trapped) through, or -1 where the module carries none
 	 * @param lambdaListKeywordOffsets the string-table offsets of the names in
@@ -2073,171 +2074,95 @@ final class WasmEvalRuntimeBuilder {
 		WasmWriter w = new WasmWriter(body);
 
 		// params: 0 = FN, 1 = ARGLIST
-		// ref locals: 2..14 (PARAMS, NEWENV, BODY, PAIR, TMP, ARGCUR, ARG0..ARG6)
-		// i32 locals: 15..16 (FUNCID, LEN)
-		w.write(2);
-		w.write(13);
-		w.writeRefType(true, Type.EQ.code());
-		w.write(2);
-		w.write(Type.I32);
-
-		final int FN = 0, ARGLIST = 1, PARAMS = 2, NEWENV = 3, BODY = 4, PAIR = 5, TMP = 6, ARGCUR = 7, ARG0 = 8;
-		final int FUNCID = 15, LEN = 16;
-
-		// fn is null: NIL names no function. The spread dispatcher's prologue is where
-		// a value that names none is reported (a throw in EH mode, a trap outside it),
-		// so every such arm below hands the ORIGINAL value over to it.
-		getLocal(w, FN);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.IF, 0x40);
-		emitSpreadDispatch(w, FN, ARGLIST);
-		w.write(Instruction.END);
-
-		// symbol designator (CL-style): a symbol resolves in the function namespace
-		// ($fenv then the compiled registry; without the _eval interpreter no $fenv
-		// binding can exist, so the registry is probed directly) and the result
-		// replaces fn
-		getLocal(w, FN);
-		refTest(w, WasmLispCompiler.TYPE_STRING);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, FN);
-		refCast(w, WasmLispCompiler.TYPE_STRING);
-		structGet(w, WasmLispCompiler.TYPE_STRING, 0);
-		setLocal(w, FUNCID); // scratch: name offset
-		if (usesEval) {
-			// $fenv binding?
-			getLocal(w, FUNCID);
-			emitGetGlobalFenv(w);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_ENV_LOOKUP);
-			setLocal(w, TMP);
-			getLocal(w, TMP);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.IF, 0x40);
-			emitCdrOf(w, TMP);
-			setLocal(w, TMP);
-			// fmakunbound's tombstone (a nil cell) shadows the registry: the SYMBOL goes
-			// to the spread dispatcher, whose namespace probe reports it undefined (not
-			// the nil the cell holds).
-			getLocal(w, TMP);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.IF, 0x40);
+		final int FN = 0, ARGLIST = 1;
+		if (!usesEval) {
+			// Only _eval creates an interpreted closure.
+			w.write(0);
 			emitSpreadDispatch(w, FN, ARGLIST);
 			w.write(Instruction.END);
-			getLocal(w, TMP);
-			setLocal(w, FN);
-			w.write(Instruction.ELSE);
+			return body.toByteArray();
 		}
-		// compiled registry?
-		getLocal(w, FUNCID);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LOOKUP);
-		setLocal(w, LEN); // scratch: record address
-		getLocal(w, LEN);
-		i32(w, 0);
-		w.write(Instruction.I32_GE_S);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, LEN);
-		w.write(Instruction.I32_LOAD, 0x02, 0x04);
-		emitNull(w);
-		WasmEmitHelper.emitNewClosure(w, identityHash);
-		setLocal(w, FN);
-		w.write(Instruction.ELSE);
-		// A symbol that resolves in neither $fenv nor the registry is an undefined
-		// function: fail LOUDLY through the funcall dispatchers' own miss arm
-		// (returning nil here silently swallowed (apply (intern "NOSUCH") ...)).
-		emitSpreadDispatch(w, FN, ARGLIST);
-		w.write(Instruction.END);
-		if (usesEval) {
-			w.write(Instruction.END);
-		}
-		w.write(Instruction.END);
+		// ref locals: 2..8 (PARAMS, NEWENV, BODY, PAIR, TMP, ARGCUR, ARG0)
+		// i32 local: 9 (LEN)
+		w.write(2);
+		w.write(7);
+		w.writeRefType(true, Type.EQ.code());
+		w.write(1);
+		w.write(Type.I32);
 
-		// if fn is a closure struct
+		final int PARAMS = 2, NEWENV = 3, BODY = 4, PAIR = 5, TMP = 6, ARGCUR = 7, ARG0 = 8;
+		final int LEN = 9;
+
+		// interpreted closure?
 		getLocal(w, FN);
 		refTest(w, WasmLispCompiler.TYPE_CLOSURE);
 		w.write(Instruction.IF, 0x40);
-
 		getLocal(w, FN);
 		refCast(w, WasmLispCompiler.TYPE_CLOSURE);
 		structGet(w, WasmLispCompiler.TYPE_CLOSURE, 0);
-		setLocal(w, FUNCID);
-
-		// interpreted closure? (only _eval creates the funcId == -1 sentinel, so the
-		// arm exists only with the interpreter)
-		if (usesEval) {
-			getLocal(w, FUNCID);
-			i32(w, -1);
-			w.write(Instruction.I32_EQ);
-			w.write(Instruction.IF, 0x40);
-			// envField = fn.env = cons(lambdaTail, capturedEnv)
-			getLocal(w, FN);
-			refCast(w, WasmLispCompiler.TYPE_CLOSURE);
-			structGet(w, WasmLispCompiler.TYPE_CLOSURE, 1);
-			setLocal(w, TMP);
-			emitCarOf(w, TMP);
-			setLocal(w, PAIR); // lambdaTail = ((params) body...)
-			emitCdrOf(w, TMP);
-			setLocal(w, NEWENV); // capturedEnv
-			emitCarOf(w, PAIR);
-			setLocal(w, PARAMS); // (params)
-			emitCdrOf(w, PAIR);
-			setLocal(w, BODY); // (body...)
-			if (arityChkIndex >= 0) {
-				emitClosureArityCheck(w, PARAMS, ARGLIST, ARGCUR, ARG0, LEN, arityChkIndex, lambdaListKeywordOffsets);
-			}
-			// bind params to args
-			getLocal(w, ARGLIST);
-			setLocal(w, ARGCUR);
-			w.write(Instruction.BLOCK, 0x40);
-			w.write(Instruction.LOOP, 0x40);
-			getLocal(w, PARAMS);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.BR_IF, 1);
-			// pval = argcur null ? null : car(argcur)
-			emitArgcurHeadOrNull(w, ARGCUR, true);
-			setLocal(w, TMP);
-			// pair = cons(car(params), pval)
-			emitCarOf(w, PARAMS);
-			getLocal(w, TMP);
-			WasmEmitHelper.emitNewCons(w, identityHash);
-			setLocal(w, PAIR);
-			// newEnv = cons(pair, newEnv)
-			getLocal(w, PAIR);
-			getLocal(w, NEWENV);
-			WasmEmitHelper.emitNewCons(w, identityHash);
-			setLocal(w, NEWENV);
-			// params = cdr(params); argcur = argcur null ? null : cdr(argcur)
-			emitCdrOf(w, PARAMS);
-			setLocal(w, PARAMS);
-			emitArgcurHeadOrNull(w, ARGCUR, false);
-			setLocal(w, ARGCUR);
-			w.write(Instruction.BR, 0);
-			w.write(Instruction.END); // loop
-			w.write(Instruction.END); // block
-			// evaluate body as progn in newEnv
-			emitClearValues(w, valueChannel);
-			emitPrognLoop(w, BODY, NEWENV, TMP);
-			getLocal(w, TMP);
-			w.write(Instruction.RETURN);
-			w.write(Instruction.END); // if interpreted
+		i32(w, -1);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.IF, 0x40);
+		// envField = fn.env = cons(lambdaTail, capturedEnv)
+		getLocal(w, FN);
+		refCast(w, WasmLispCompiler.TYPE_CLOSURE);
+		structGet(w, WasmLispCompiler.TYPE_CLOSURE, 1);
+		setLocal(w, TMP);
+		emitCarOf(w, TMP);
+		setLocal(w, PAIR); // lambdaTail = ((params) body...)
+		emitCdrOf(w, TMP);
+		setLocal(w, NEWENV); // capturedEnv
+		emitCarOf(w, PAIR);
+		setLocal(w, PARAMS); // (params)
+		emitCdrOf(w, PAIR);
+		setLocal(w, BODY); // (body...)
+		if (arityChkIndex >= 0) {
+			emitClosureArityCheck(w, PARAMS, ARGLIST, ARGCUR, ARG0, LEN, arityChkIndex, lambdaListKeywordOffsets);
 		}
-
-		// compiled closure. One call, any argument count: the SPREAD dispatcher takes the
-		// list whole and each case reads its target's required parameters out of it,
-		// handing a variadic target the remaining tail; its _arity_chk judges the count
-		// and the list's properness. (A length walk here, left over from the per-arity
-		// ladder, cast every cell and trapped on an improper list before the dispatcher
-		// could report it.) The per-arity dispatchers cannot serve apply -- they
-		// take one WASM parameter per Lisp argument, so they stop at MAX_CALLABLE_ARITY,
-		// and an apply past it used to fall off the ladder and trap. A tail call, like
-		// every dispatch: an (apply f ...) in tail position whose target applies again
-		// otherwise leaves one _apply frame per round.
-		emitSpreadDispatch(w, FN, ARGLIST);
+		// bind params to args
+		getLocal(w, ARGLIST);
+		setLocal(w, ARGCUR);
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.LOOP, 0x40);
+		getLocal(w, PARAMS);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.BR_IF, 1);
+		// pval = argcur null ? null : car(argcur)
+		emitArgcurHeadOrNull(w, ARGCUR, true);
+		setLocal(w, TMP);
+		// pair = cons(car(params), pval)
+		emitCarOf(w, PARAMS);
+		getLocal(w, TMP);
+		WasmEmitHelper.emitNewCons(w, identityHash);
+		setLocal(w, PAIR);
+		// newEnv = cons(pair, newEnv)
+		getLocal(w, PAIR);
+		getLocal(w, NEWENV);
+		WasmEmitHelper.emitNewCons(w, identityHash);
+		setLocal(w, NEWENV);
+		// params = cdr(params); argcur = argcur null ? null : cdr(argcur)
+		emitCdrOf(w, PARAMS);
+		setLocal(w, PARAMS);
+		emitArgcurHeadOrNull(w, ARGCUR, false);
+		setLocal(w, ARGCUR);
+		w.write(Instruction.BR, 0);
+		w.write(Instruction.END); // loop
+		w.write(Instruction.END); // block
+		// evaluate body as progn in newEnv
+		emitClearValues(w, valueChannel);
+		emitPrognLoop(w, BODY, NEWENV, TMP);
+		getLocal(w, TMP);
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END); // if interpreted
 		w.write(Instruction.END); // if closure
 
-		// not callable: the dispatcher reports it
+		// Any other value, any argument count: the SPREAD dispatcher takes the list whole
+		// and each case reads its target's required parameters out of it, handing a
+		// variadic target the remaining tail; its _arity_chk judges the count and the
+		// list's properness. (The per-arity dispatchers cannot serve apply -- they take
+		// one WASM parameter per Lisp argument, so they stop at MAX_CALLABLE_ARITY.) A
+		// tail call, like every dispatch: an (apply f ...) in tail position whose target
+		// applies again otherwise leaves one _apply frame per round.
 		emitSpreadDispatch(w, FN, ARGLIST);
 		w.write(Instruction.END); // function
 		return body.toByteArray();

@@ -1012,6 +1012,9 @@ public final class LispMacroExpander {
 	 * @return the program with every wrapper expanded
 	 */
 	public static List<LispVal> rewriteAsyncSugar(List<LispVal> program) {
+		if (!SymbolCensus.of(program).listsMember(LispNames.ASYNC)) {
+			return program;
+		}
 		List<LispVal> out = new ArrayList<>(program.size());
 		for (LispVal form : program) {
 			out.add(rewriteAsyncSugarForm(form));
@@ -14042,12 +14045,13 @@ public final class LispMacroExpander {
 	 * the run-time classifier ({@code %open-element-entry}) and of the registry and wide
 	 * helpers it needs; a program it says no about keeps the octet-only dispatch and its
 	 * bytes.
-	 * @param program the top-level forms
+	 * @param program the census of the top-level forms, of which only those that hold an
+	 * opening operator, and then those that hold such a {@code defun}'s name, are read
 	 * @return whether a computed element type can open a wide stream
 	 */
-	public static boolean opensComputedWideElementStream(List<LispVal> program) {
+	public static boolean opensComputedWideElementStream(SymbolCensus program) {
 		List<LispVal> units = new ArrayList<>();
-		topLevelUnits(program, units);
+		topLevelUnits(program.formsHolding(0, LispNames.OPEN, LispNames.WITH_OPEN_FILE), units);
 		Set<String> openers = new HashSet<>();
 		for (LispVal unit : units) {
 			boolean[] found = new boolean[2];
@@ -14064,7 +14068,9 @@ public final class LispMacroExpander {
 		if (openers.isEmpty()) {
 			return false;
 		}
-		for (LispVal unit : units) {
+		List<LispVal> callers = new ArrayList<>();
+		topLevelUnits(program.formsHolding(0, openers.toArray(String[]::new)), callers);
+		for (LispVal unit : callers) {
 			if (passesWideTypeTo(unit, openers)) {
 				return true;
 			}
@@ -17822,16 +17828,9 @@ public final class LispMacroExpander {
 		// A program that can delete a package of its own asks every lookup through the
 		// helper, which leaves out the packages deleted (%package-deleted-p).
 		boolean deletes = deletesPackages(program);
-		boolean needed = deletes;
-		for (LispVal form : program) {
-			if (needed) {
-				break;
-			}
-			if (usesSymbol(form, LispNames.FIND_PACKAGE) || usesSymbol(form, LispNames.PACKAGE_USE_LIST)
-					|| usesSymbol(form, LispNames.PACKAGE_USED_BY_LIST)) {
-				needed = true;
-			}
-		}
+		boolean needed = deletes || programUsesSymbol(program, LispNames.FIND_PACKAGE)
+				|| programUsesSymbol(program, LispNames.PACKAGE_USE_LIST)
+				|| programUsesSymbol(program, LispNames.PACKAGE_USED_BY_LIST);
 		if (!needed && !localNicknames) {
 			return program;
 		}
@@ -18084,17 +18083,15 @@ public final class LispMacroExpander {
 	public static List<LispVal> injectLocalNicknames(List<LispVal> program, boolean localNicknames, boolean asked) {
 		if (!localNicknames) {
 			// Nobody has a nickname: the query answers nil, and nothing else asks.
-			for (LispVal form : program) {
-				if (usesSymbol(form, LispNames.PACKAGE_LOCAL_NICKNAMES_INTERNAL)) {
-					List<LispVal> out = new java.util.ArrayList<>(program.size() + 1);
-					out.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN),
-							new LispSymbol(LispNames.PACKAGE_LOCAL_NICKNAMES_INTERNAL),
-							listToCons(List.of(new LispSymbol("%PLN-K"))), LispNil.INSTANCE)));
-					out.addAll(program);
-					return out;
-				}
+			if (!programUsesSymbol(program, LispNames.PACKAGE_LOCAL_NICKNAMES_INTERNAL)) {
+				return program;
 			}
-			return program;
+			List<LispVal> out = new java.util.ArrayList<>(program.size() + 1);
+			out.add(listToCons(
+					List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.PACKAGE_LOCAL_NICKNAMES_INTERNAL),
+							listToCons(List.of(new LispSymbol("%PLN-K"))), LispNil.INSTANCE)));
+			out.addAll(program);
+			return out;
 		}
 		if (!asked) {
 			return dropLocalNicknameEvents(program);
@@ -18188,6 +18185,11 @@ public final class LispMacroExpander {
 		boolean reads = false;
 		boolean moves = resolver.definesPackages() || resolver.programHasLocalNicknames()
 				|| !resolver.clUserIsPristine();
+		SymbolCensus census = SymbolCensus.of(program);
+		if (!census.holdsMember(LispNames.READ_FROM_STRING, LispNames.READ, LispNames.LOAD)
+				|| !moves && !census.holdsMember(LispNames.PACKAGE_VAR)) {
+			return false;
+		}
 		for (LispVal form : program) {
 			reads = reads || usesSymbol(form, LispNames.READ_FROM_STRING) || usesSymbol(form, LispNames.READ)
 					|| usesSymbol(form, LispNames.LOAD);
@@ -19160,12 +19162,7 @@ public final class LispMacroExpander {
 	 * @return {@code true} when the baked package table must be injected
 	 */
 	public static boolean needsBakedPackageTable(List<LispVal> program) {
-		for (LispVal form : program) {
-			if (usesSymbol(form, LispNames.BAKED_PACKAGES_INTERNAL)) {
-				return true;
-			}
-		}
-		return false;
+		return programUsesSymbol(program, LispNames.BAKED_PACKAGES_INTERNAL);
 	}
 
 	/**
@@ -33489,7 +33486,8 @@ public final class LispMacroExpander {
 		}
 		// And the method metaobject classes, family by family, so a find-class of one
 		// finds it in the class tables built after the walk.
-		for (LispVal form : program) {
+		for (LispVal form : SymbolCensus.of(program)
+			.formsHolding(0, ClosRegistry.methodMetaobjectClassNames().toArray(String[]::new))) {
 			seedMethodMetaobjectClassesNamedIn(form, closRegistry);
 		}
 		// A find-class or class-of reference compiles to the generated metaobject
@@ -33543,9 +33541,15 @@ public final class LispMacroExpander {
 		// backend passes; the defun and its table are injected below once the registry
 		// is complete.
 		boolean classSlotDefsRuntime = modified ? needsClassSlotDefsRuntime(program) : scans.classSlotDefsRuntime;
+		// No form is prepended from here on: what no symbol of the program spells, no
+		// scan
+		// of it below finds.
+		SymbolCensus census = modified ? SymbolCensus.of(program) : scans.census;
 		// Every change-class target, recorded BEFORE the walk so the capacity reservation
 		// below can widen its ancestors the moment the whole registry is known.
-		registerChangeClassTargets(program, closRegistry);
+		if (census.lists(LispNames.CHANGE_CLASS)) {
+			registerChangeClassTargets(program, closRegistry);
+		}
 		// A change-class with a COMPUTED class argument: any registered class can be
 		// the runtime target, so the shared dispatch is generated after the walk and
 		// every class joins the capacity reservation.
@@ -33829,7 +33833,7 @@ public final class LispMacroExpander {
 		// method on it (upstream ASDF applies reinitialize-instance as a matter of
 		// course) still needs its system default and a dispatcher: CL supplies both.
 		for (String initName : CALLABLE_SYSTEM_GENERICS) {
-			if (closRegistry.findGeneric(initName) == null && program.stream().anyMatch(f -> usesSymbol(f, initName))) {
+			if (closRegistry.findGeneric(initName) == null && usesSymbol(census, program, initName)) {
 				out.addAll(synthesizeCalledSystemGeneric(initName, closRegistry));
 				for (ClosRegistry.GenericInfo info : closRegistry.generics().values()) {
 					String genericName = ClosRegistry.normalize(info.name());
@@ -33932,7 +33936,8 @@ public final class LispMacroExpander {
 				out.addAll(classDirectSubclassesDefuns(closRegistry));
 			}
 		}
-		if (program.stream().anyMatch(f -> referencesFunction(f, LispNames.CLASS_DEFAULT_INITARGS_INTERNAL))) {
+		if (census.listsMember(LispNames.CLASS_DEFAULT_INITARGS_INTERNAL)
+				&& program.stream().anyMatch(f -> referencesFunction(f, LispNames.CLASS_DEFAULT_INITARGS_INTERNAL))) {
 			out.addAll(classDefaultInitargsDefuns(closRegistry));
 		}
 		if (allocateInstanceRuntime) {
@@ -34035,7 +34040,9 @@ public final class LispMacroExpander {
 			closRegistry.outlineClassSlotAccess();
 		}
 		boolean slotNameFold = false;
-		if (needsRuntimeSlotNameDispatch(program, closRegistry)) {
+		if ((closRegistry.slotProtocol()
+				|| census.listsMember(LispNames.SLOT_VALUE, LispNames.SLOT_BOUNDP, LispNames.WITH_SLOTS))
+				&& needsRuntimeSlotNameDispatch(program, closRegistry)) {
 			// The shared runtime-slot-name dispatch defuns: the slot-value/slot-boundp
 			// call sites lower to them during the backend passes, and the bodies are
 			// built HERE, once the registry is complete -- position-independent defuns,
@@ -34044,13 +34051,15 @@ public final class LispMacroExpander {
 			out.addAll(runtimeSlotBoundpDefuns(closRegistry));
 			slotNameFold = true;
 		}
-		if (needsRuntimeSlotExistsDispatch(program)) {
+		if (census.listsMember(LispNames.SLOT_EXISTS_P) && needsRuntimeSlotExistsDispatch(program)) {
 			// The existence twin, separately gated so programs without a runtime-name
 			// slot-exists-p stay byte-identical.
 			out.addAll(runtimeSlotExistsPDefuns(closRegistry));
 			slotNameFold = true;
 		}
-		if (needsRuntimeSlotSetDispatch(program, closRegistry)) {
+		if ((closRegistry.slotProtocol()
+				|| census.listsMember(LispNames.SLOT_VALUE, LispNames.SLOT_MAKUNBOUND, LispNames.WITH_SLOTS))
+				&& needsRuntimeSlotSetDispatch(program, closRegistry)) {
 			// The write-side twin, separately gated so read-only programs stay
 			// byte-identical.
 			out.addAll(runtimeSlotValueSetDefuns(closRegistry));
@@ -34130,7 +34139,8 @@ public final class LispMacroExpander {
 					signalSites.rendersArguments(operator), restartMode, signalClauseMatch,
 					signalMessages != SignalMessages.LAZY));
 		}
-		if (program.stream().anyMatch(f -> containsFunctionReference(f, LispNames.CERROR))) {
+		if (census.lists(LispNames.CERROR)
+				&& program.stream().anyMatch(f -> containsFunctionReference(f, LispNames.CERROR))) {
 			out.add(runtimeCerrorDefun(restartMode));
 		}
 		if (restartMode) {
@@ -34204,8 +34214,9 @@ public final class LispMacroExpander {
 		// or routes condition reports. Emitted here so the tag list is the COMPLETE
 		// method set, whatever order the defmethods came in.
 		if (!printObjectTags(closRegistry).isEmpty() || closRegistry.printsConditionReports()) {
-			boolean printReadably = program.stream()
-				.anyMatch(form -> mentionsPrinterVariable(form, LispNames.PRINT_READABLY_VAR));
+			boolean printReadably = (census.holdsMember(LispNames.PRINT_READABLY_VAR)
+					|| census.lists(LispNames.WRITE_TO_STRING))
+					&& program.stream().anyMatch(form -> mentionsPrinterVariable(form, LispNames.PRINT_READABLY_VAR));
 			for (LispVal form : printObjectStrDefuns(closRegistry, usesPrintControls(program),
 					programUsesGeneralArrayOp(out),
 					!printObjectTags(closRegistry).isEmpty() || closRegistry.definesInstanceTypes(), printReadably)) {
@@ -34312,7 +34323,10 @@ public final class LispMacroExpander {
 
 		final boolean spliceableDefinition;
 
-		private Scans(Object[] r) {
+		final SymbolCensus census;
+
+		private Scans(SymbolCensus census, Object[] r) {
+			this.census = census;
 			this.gfProtocol = (Boolean) r[0];
 			this.asksApplicableMethods = (Boolean) r[1];
 			this.slotProtocol = (Boolean) r[2];
@@ -34350,7 +34364,9 @@ public final class LispMacroExpander {
 			java.util.Set<String> applicable = java.util.Set.of(LispNames.COMPUTE_APPLICABLE_METHODS,
 					"COMMON-LISP:" + LispNames.COMPUTE_APPLICABLE_METHODS);
 			java.util.Set<String> systemGenerics = java.util.Set.copyOf(CALLABLE_SYSTEM_GENERICS);
-			return new Scans(parallelScans(program.size(), new java.util.function.Supplier<?>[] {
+			// on this thread, whose last census it starts from
+			SymbolCensus census = SymbolCensus.of(program);
+			return new Scans(census, parallelScans(program.size(), new java.util.function.Supplier<?>[] {
 					() -> usesGenericFunctionProtocol(program),
 					() -> program.stream().anyMatch(f -> usesAnySymbol(f, applicable)),
 					() -> program.stream().anyMatch(LispMacroExpander::namesSlotProtocolGeneric),
@@ -47130,7 +47146,7 @@ public final class LispMacroExpander {
 	 * {@code prin1}, for {@link #printsReadably}: {@link #PRIN1_SURFACE_OPERATORS} less
 	 * the signalling ones, whose message binds {@code *print-readably*} to nil.
 	 */
-	private static final List<String> READABLE_SURFACE_OPERATORS = List.of(LispNames.PRINT, LispNames.PRIN1,
+	public static final List<String> READABLE_SURFACE_OPERATORS = List.of(LispNames.PRINT, LispNames.PRIN1,
 			LispNames.PRIN1_TO_STRING, LispNames.WRITE_TO_STRING, LispNames.WRITE, LispNames.PPRINT, LispNames.FORMAT,
 			LispNames.PRINT_OBJECT, LispNames.PRINT_UNREADABLE_OBJECT, LispNames.PRIN1_PIECE_INTERNAL);
 
@@ -47156,21 +47172,13 @@ public final class LispMacroExpander {
 	/**
 	 * What {@link #printsReadably} reads off the forms it keeps: whether they name a
 	 * variable that can make a print readable, and whether they name an operator that
-	 * prints under {@code prin1}. Each fact is a union over the forms, so a walk over a
-	 * growing form list folds them form by form.
+	 * prints under {@code prin1}. Any one form shows a fact, whichever forms stand beside
+	 * it.
 	 *
 	 * @param variable whether a readable-print variable is named
 	 * @param surface whether a printing surface operator is named
 	 */
 	public record ReadableFacts(boolean variable, boolean surface) {
-
-		/** No form names either. */
-		public static final ReadableFacts NONE = new ReadableFacts(false, false);
-
-		/** The facts of both form lists together. */
-		public ReadableFacts or(ReadableFacts other) {
-			return new ReadableFacts(this.variable || other.variable, this.surface || other.surface);
-		}
 
 		/** Whether both facts hold: the printer can be asked for a readable print. */
 		public boolean possible() {
@@ -47400,7 +47408,18 @@ public final class LispMacroExpander {
 	 * @return true when the printer must consult the current package
 	 */
 	public static boolean printsUnderAPackage(List<LispVal> program) {
-		for (LispVal form : program) {
+		return printsUnderAPackage(SymbolCensus.of(program));
+	}
+
+	/**
+	 * {@link #printsUnderAPackage(List)} of forms whose census is taken: each shows it by
+	 * itself.
+	 * @param program the census of the resolved top-level forms
+	 * @return true when the printer must consult the current package
+	 */
+	public static boolean printsUnderAPackage(SymbolCensus program) {
+		for (LispVal form : program.formsHolding(0, LispNames.PACKAGE_VAR, LispNames.WITH_STANDARD_IO_SYNTAX,
+				LispNames.LOCAL_NICKNAME_PUT_INTERNAL, LispNames.LOCAL_NICKNAME_DEFINE_INTERNAL)) {
 			if (isTopLevelPackageAssignment(form)) {
 				if (!assignsClUser((LispCons) form)) {
 					return true;
@@ -53527,16 +53546,12 @@ public final class LispMacroExpander {
 	 */
 	public static List<LispVal> hoistLoadTimeValues(List<LispVal> program) {
 		LoadTimeSlots slots = new LoadTimeSlots();
-		List<LispVal> out = new ArrayList<>(program.size() + 1);
-		boolean changed = false;
-		for (LispVal form : program) {
-			LispVal hoisted = hoistLoadTimeValues(form, slots);
-			changed = changed || hoisted != form;
-			out.add(hoisted);
-		}
-		if (!changed) {
+		List<LispVal> hoisted = SymbolCensus.of(program)
+			.rewrite(program, form -> hoistLoadTimeValues(form, slots), LispNames.LOAD_TIME_VALUE);
+		if (hoisted == program) {
 			return program;
 		}
+		List<LispVal> out = new ArrayList<>(hoisted);
 		out.add(0,
 				listToCons(List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.LOAD_TIME_VALUE_SLOTS),
 						listToCons(List.of(new LispSymbol(LispNames.MAKE_ARRAY), new LispInteger(slots.count),
@@ -59185,11 +59200,10 @@ public final class LispMacroExpander {
 			// operators where the program has the channel, their primary-value
 			// spellings where it does not -- the choice the scan above just made, which
 			// they do not take part in.
-			List<LispVal> spelled = new java.util.ArrayList<>(program.size());
-			for (LispVal form : program) {
-				spelled.add(spellQuietMultipleValues(form, usesMv));
-			}
-			program = spelled;
+			boolean channel = usesMv;
+			program = SymbolCensus.of(program)
+				.rewrite(program, form -> spellQuietMultipleValues(form, channel),
+						QUIET_MV_OPERATORS.toArray(String[]::new));
 		}
 		if (usesMv) {
 			// A return, return-from or throw leaves with its value however deep it sits.
@@ -59212,11 +59226,9 @@ public final class LispMacroExpander {
 			}
 			program = lambdaSettled;
 		}
-		// Every symbol name the program mentions, collected in ONE walk: each question
-		// below is "does the program name X anywhere", asked for some forty names, and
-		// asking each as its own whole-program walk was measured (2026-09-24) at ~5% of
-		// a ci-spec corpus compile -- almost all of it walks for names that are absent.
-		java.util.Set<String> mentioned = symbolNames(program);
+		// Every symbol name the program mentions: each question below is "does the
+		// program name X anywhere", asked for some forty names.
+		java.util.Set<String> mentioned = SymbolCensus.of(program).names();
 		boolean writeDirective = FormatRenderer.spellsWriteDirective(program);
 		java.util.Set<String> clSpelled = null;
 		java.util.Set<String> keywords = null;
@@ -59442,32 +59454,6 @@ public final class LispMacroExpander {
 				&& valueCell.cdr() instanceof LispNil;
 	}
 
-	/** True when the form mentions the symbol name anywhere (quote included). */
-	/**
-	 * Every symbol name {@code usesSymbol} can find in the program, so that one walk
-	 * answers any number of its questions.
-	 */
-	private static java.util.Set<String> symbolNames(List<LispVal> program) {
-		java.util.Set<String> names = new java.util.HashSet<>();
-		for (LispVal form : program) {
-			collectSymbolNames(form, names);
-		}
-		return names;
-	}
-
-	private static void collectSymbolNames(LispVal form, java.util.Set<String> names) {
-		if (form instanceof LispSymbol sym) {
-			names.add(sym.name());
-			return;
-		}
-		for (LispVal cur = form; cur instanceof LispCons cell; cur = cell.cdr()) {
-			collectSymbolNames(cell.car(), names);
-			if (!(cell.cdr() instanceof LispCons)) {
-				collectSymbolNames(cell.cdr(), names);
-			}
-		}
-	}
-
 	/**
 	 * The names whose presence registers {@code java:java-exception} on every backend:
 	 * the class and its reader.
@@ -59554,6 +59540,16 @@ public final class LispMacroExpander {
 			}
 		}
 		return false;
+	}
+
+	/** Whether {@link #usesSymbol(LispVal, String)} finds the name in some form. */
+	private static boolean programUsesSymbol(List<LispVal> program, String name) {
+		return usesSymbol(SymbolCensus.of(program), program, name);
+	}
+
+	private static boolean usesSymbol(SymbolCensus census, List<LispVal> program, String name) {
+		return census.holds(name)
+				|| census.holdsMember(name) && program.stream().anyMatch(form -> usesSymbol(form, name));
 	}
 
 	private static boolean usesSymbol(LispVal form, String name) {

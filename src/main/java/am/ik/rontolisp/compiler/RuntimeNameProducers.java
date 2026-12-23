@@ -2,6 +2,8 @@ package am.ik.rontolisp.compiler;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 
@@ -14,6 +16,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.macro.FormatRenderer;
+import am.ik.rontolisp.macro.SymbolCensus;
 
 /**
  * Whether a program can name a function at run time with a spelling this compile never
@@ -132,6 +135,23 @@ public final class RuntimeNameProducers {
 	}
 
 	/**
+	 * {@link #anyNameResolvable(List)} of a program whose names were collected.
+	 * @param holds whether a symbol of a name stands anywhere in the program, its quoted
+	 * data and the ends of its dotted lists included
+	 * @return true when the funcall-dispatch gate must keep every function dispatchable
+	 */
+	public static boolean anyNameResolvable(Predicate<String> holds) {
+		boolean any = false;
+		for (String name : EVALUATES_DATA) {
+			if (holds.test(name)) {
+				report(name);
+				any = true;
+			}
+		}
+		return any;
+	}
+
+	/**
 	 * Whether the program contains a symbol BUILDER, i.e. whether a string or keyword
 	 * constant it holds can become a function designator at run time. Decides whether
 	 * {@code registryFuncIds} applies its framed-string-literal and keyword probes (both
@@ -162,6 +182,20 @@ public final class RuntimeNameProducers {
 		}
 		return false;
 	}
+
+	/**
+	 * {@link #anySymbolBuilder(List)} of a program whose names were collected: only the
+	 * forms that hold a builder's name are read.
+	 * @param census the program's census
+	 * @return true when the widened designator-spelling probes apply
+	 */
+	public static boolean anySymbolBuilder(SymbolCensus census) {
+		return anySymbolBuilder(census.formsHolding(0, BUILDER_SPELLINGS));
+	}
+
+	private static final String[] BUILDER_SPELLINGS = Stream
+		.concat(BUILDS_SYMBOLS.stream(), Stream.of(LispNames.SYMBOL_CALL))
+		.toArray(String[]::new);
 
 	private static boolean scanBuilders(LispVal val) {
 		if (val instanceof LispSymbol sym) {

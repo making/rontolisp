@@ -1095,8 +1095,8 @@ A series spreads wider than the levers move it (the request 197-225 and 179-204 
 does not move with the machine is below.
 
 - **The intern table's fill is a quarter**: the first `intern` still hashes every
-  compile-time entry, eight bytes a step, 14-43 ms -> 4.4-8.7 (seven runs in turn, every
-  function compiled ahead), and an entry is a byte of its length where it was a word
+  compile-time entry, its last 32 bytes, 14-43 ms a byte a step over whole names -> 2.4-4.6
+  (every function compiled ahead), and an entry is a byte of its length where it was a word
   ([symbol-runtime-api.md](symbol-runtime-api.md), "`_intern` is a hash table", with what the
   rows sorted and searched cost). The 512 KB of slots stay reserved.
 - **The three searches are tables in the data** at the size levels
@@ -1139,6 +1139,12 @@ gzip -9):
 | the arms' own call: a callee of another type a slot | 3,984,134 / 2,044,083 | 3,164 | 270,513 | 2,036,888 |
 | and the spread keys searched in the data | 3,969,431 / 2,042,157 | 3,168 | 265,532 | 2,017,740 |
 | and the dispatchers' two reports one function | 3,967,852 / 2,041,724 | 3,168 | 264,899 | 2,012,516 |
+| `38aa7cce0` | 3,897,466 / 2,020,170 | 3,151 | 261,869 | 1,988,832 |
+| the spread dispatcher answers for the per-arity ones | 3,889,281 / 2,019,081 | 3,144 | 261,231 | 1,985,996 |
+| what the merge of constants shares left in place | 3,850,094 / 2,012,948 | 3,163 | 264,662 | 2,048,724 |
+| and a dispatch that grows by up to a sixth through the table | 3,851,226 / 2,014,002 | 3,164 | 257,196 | 1,956,808 |
+| and a name hashed by its last 32 bytes | 3,851,153 / 2,013,909 | 3,164 | 257,123 | 1,956,696 |
+| on `4afe64c9a`, and no call initializes a class the start-up initialized | 3,832,167 / 2,004,923 | 3,103 | 255,693 | 1,939,820 |
 
 - **`Object`'s three dispatchers are a search and one `return_call_indirect`**
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
@@ -1182,11 +1188,34 @@ gzip -9):
   the process's CPU for the first fetch 529.6 / 441.7 -> 449.2 / 349.7. rest-controller's
   first `GET /`: 2,890 functions, 284,731 B and 2,295,104 B of machine code -> 2,892,
   283,472 and 2,276,608; the request alone 100.2 -> 93.4 ms (15 in turn).
-  **Left, the largest**: `%class-uses%placed` (searched, 2,747 B of body, 27,104 of
-  machine code: 158 of its 234 arms push a constant to one callee, "the same but for
-  constants"), `%class-annotations%placed` and its `%2` (24,696 and 10,732: arms the same
-  but for the global they read), the two runtime bodies, `ObjectUtils.arrayEquals` and the
-  value printer.
+- **The functions the same but for constants kept functions** (2026-12-23;
+  [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The single-call-site
+  move"): `%class-uses%placed`'s arms are slots, 27,104 B of machine code -> 656. More of
+  `%hash`'s arms are small bodies then: it grows by 1,130 B through the table where it grew by
+  27, and left a ladder it is 92,936 B of machine code ("The arms of a dispatch", the gain's
+  rule). Thread CPU of the first fetch, median / least, fresh processes in turn at load 35-45:
+  Boot's 230.2 / 182.1 -> 229.6 / 172.0 ms (60 each), rest-controller's 161.6 / 119.9 -> 144.8 / 120.3 (25),
+  mvcfn `-Pspring`'s 127.8 / 117.1 -> 128.1 / 115.0 (40), hello-mvcfn `-Pspring`'s 69.7 / 59.3 ->
+  72.8 / 60.0 (40), hello-servlet's 17.6 / 15.0 -> 16.6 / 15.0 (25). Machine code of the first
+  `GET /`: rest-controller's 2,251,244 -> 2,237,308 B, mvcfn `-Pspring`'s 2,370,056 -> 2,320,132,
+  hello-mvcfn `-Pspring`'s 1,354,888 -> 1,346,504, spring-boot-rest-client's 2,756,436 ->
+  2,626,516, hello-servlet's 405,544 -> 401,528.
+  **Left, the largest**: the two runtime bodies, `%class-annotations%placed` and its `%2`
+  (24,696 and 9,924; through the table they grow by 651 B of 3,751), `ObjectUtils.arrayEquals`
+  and the value printer.
+- **The arms still the same instructions but for one operand** (every `br_table` of Boot's
+  finished module of 3,851,153 B, 2026-12-23), and what reading the operand off a table by the
+  key would save, computed, none made:
+  - A callee: 2,963 arms, 26,736 B (`%jdk-methods`' parts, the makers), which
+    `WasmTabledArms` asked slot by slot.
+  - A global: 471, 3,975 B. 304 are `%jdk-fields`', the static fields a program writes; 40
+    `%class-annotations%placed`'s, each written once by the image where the instance starts:
+    an array in the globals' place saves some 0.5 KB, its writes nine bytes for four.
+  - A function's reference: 132, 1,580 B; 128 are `%class-annotations%placed`'s and its
+    `%2`'s (`ref.func X; ref.func X; return_call F`), two thirds of their arms: X the slot,
+    `table.get` at the key, some 1.1 KB.
+  - A constant: 141, 1,458 B, `%jdk-tests`' 80 arms of them, some 0.5 KB as a table in the
+    data; the 158 stubs of `%class-uses%placed`'s slots the same way some 1.9 KB.
 - **Measured and not made, each for a module it grows**
   ([wasm-function-body-size.md](wasm-function-body-size.md), "Keeping the dispatch ladder
   bounded"): a dispatcher's cases handing on the environment read once (Boot's Worker
@@ -1194,8 +1223,7 @@ gzip -9):
   `GET /`, `_dispatch_0` 23,334 B and 243,608; Boot's component at `size` 10,654 B larger);
   with both every dispatcher of more than 256 cases in pages (4,245,879 / 2,101,144 and
   2,452,324 B, the request alone 108 -> 96 ms at load 30-40; `hello-ningle`'s and
-  `httpbin-ningle`'s Workers 1,882 and 1,768 B larger). Sized in
-  `.todo/o89-a-first-request-s-bodies-still-compiled-whole.md`.
+  `httpbin-ningle`'s Workers 1,882 and 1,768 B larger).
 
 ## The fold (`eval/StartupFold`)
 
@@ -1232,6 +1260,19 @@ budget's unit.
   value until a clause takes it. The roots are the module's exports (`%reactor-dispatch`) --
   not the heap's closures: one is walked when reached code calls it, all of them only where a
   call of anything is found.
+- **The call a use of a lazy class begins with is nil where the start-up initialized the class**
+  (`Image.initializes`: its `%done` variable is true, `:ENDED` in a program of threads, which a
+  Spring one is), and the initializer is dropped: nothing writes that variable again. The walk
+  decides the initializer's test, but a decided test, its call and the trap of its other arm
+  stay in the module: 201 functions of 31 B, 1,271 calls and a global each in Boot's Worker.
+  Raw / gzip -9 and the first `GET /`'s functions and machine code (2026-12-23, `4afe64c9a`):
+  Boot's Worker 3,849,834 / 2,012,168 -> 3,832,167 / 2,004,923, 3,166 and 1,958,904 B -> 3,103
+  and 1,939,820; its component 3,969,539 / 2,050,881 -> 3,951,116 / 2,043,769;
+  spring-boot-rest-client's Worker 3,933,625 / 2,051,473 -> 3,916,348 / 2,043,615;
+  rest-controller's 1,746,689 / 885,112 -> 1,740,652 / 882,281, 2,896 and 2,236,628 -> 2,847 and
+  2,223,208, its component 1,819,919 / 917,437 -> 1,813,644 / 915,216; mvcfn `-Pspring`'s
+  1,546,737 / 780,757 -> 1,544,887 / 779,923; hello-mvcfn `-Pspring`'s 737,880 / 414,344 ->
+  736,263 / 413,618. A program without an image is the same bytes.
 - **A value handed out is, of the instances, one handed out** (2026-12-11): the instance held in
   a container handed out, given to a built-in the walk knows nothing of, joined past what a
   value keeps is marked, and "handed out" never stands for an instance the walk kept to itself.
@@ -2984,9 +3025,45 @@ which.** Parallel now:
   wrappers are final (sort, position, parse-integer, copy-list, keyword checkers, sequence-op
   helpers, seq conversion, sequence check, stream checks, subseq, set, computed symbol-value,
   progv).
-- Not parallel: the ~50 post-expand scans between `spreadOverArityFuncalls` and the wrappers
-  (layered by `usesLoad`/`usesRead`/`usesEval`, interleaved with the WIT/component bindings),
-  the pure rewrites, and `JvmLispCompiler`'s same scans.
+- **What the backend asks of the program behind its last rewrite** (`spreadOverArityFuncalls`)
+  is `WasmLispCompiler.SettledProgram`: 32 questions, each a `ParallelScans.Asked` -- asked
+  once, by its first reader or ahead of it. Ahead they are asked all together, right behind
+  that rewrite (`askAhead`; below the threshold none is). One reads another's answer and waits
+  for it; one that fails ahead is asked again where it is read, and fails there or nowhere.
+  **Invariant: nothing rewrites the program behind it, and an answer that is a set is copied
+  before a name is added to it.**
+- Not parallel: the pure rewrites, the walks over the expansion's own output, and
+  `JvmLispCompiler`'s same scans.
+- **A question of names is a look-up** (`macro/SymbolCensus`): one walk collects the names a
+  program's symbols spell and the forms each stands in. A pass or a question none of whose
+  operators is spelled hands the program back, or answers no, without a walk of its own, and
+  one for an operator reads only the forms that hold it (`rewrite`, `formsHolding`,
+  `placesHolding`): the front end's library splices (`eval/PackageReferences` for the
+  bundled packages), `boundp`, the async and package passes, the pruner, and every
+  `programUsesSymbol` of both backends. The last program's census is kept (`of`), known by
+  its form objects, and the census of the program a pass makes of that one reads only the
+  forms the pass made. **Invariants**:
+  - a guard names every spelling the walk behind it matches -- `lists` for a walk that
+    compares an operator's whole name, `listsMember` its unqualified one, `holds` and
+    `holdsMember` where a dotted list's end or a bare form counts -- so it is only ever a
+    necessary condition and the output is what the walk gives;
+  - a form that was read is not read again: no pass changes one in place, and behind the
+    program's own code, which may (a macro that makes its `&whole` form the expansion), the
+    census is let go (`UserMacroExpander.expand`;
+    `UserMacroExpanderTest#defmacroIsConsumedAndCallSitesExpanded`);
+  - the census kept is its thread's: a scan on another thread is handed the census, never
+    asks `of`, and forms beside the program (the wrappers) are counted `apart`, or the
+    next question about the program reads the whole of it again;
+  - the front end and each backend's compile let it go at their ends (`forget`), or the
+    program would stay alive.
+
+  Test: `SymbolCensusTest` (each answer against a walk's, a census begun from another's).
+  On the Spring Boot Worker (2026-12-23) the front end's first census reads 90,946 forms in
+  0.41 s and the nine behind it 2 to 477 each; the backend's first 91,723, then 30,558 behind
+  the expansion, 56,570 behind `injectMvSpillGlobal` (0.43 s, the forms its settling made
+  again), at most 62 any other. The main thread of the two sections it shortens, against the
+  binary before it: [spring-native-lessons.md](spring-native-lessons.md), "What a phase is
+  made of".
 - **Questions answered as asking one after another answers** (`ParallelScans.anyYes`, `any`;
   2026-12-22): the first in order that says yes, or fails, decides, and one behind a yes may
   not be asked. `UserMacroExpander.expand`'s 19 activating walks are one group; a fact any
@@ -3004,14 +3081,9 @@ which.** Parallel now:
   and 1.1 s shorter in three pairs against the tree's other backend phases (12.8 -> 12.6,
   12.7 -> 11.6, 12.5 -> 13.1 s as measured: a phase moves by more between two compiles).
   The walks beside it slow down by about half of what leaves the thread: not worth a
-  thread a compile.
+  thread a compile by itself. It is one of `SettledProgram`'s questions since.
 - Test: `ParallelScansTest` (ordinal order, threshold, earliest failure, threads used, the
   first yes or failure of a group and of a list's runs).
-- **Trap: the corpus test's fork heap.** `WasmTreeShakerCorpusTest` compiles the whole
-  ci-spec corpus 6 times in flight at `-Xmx6g`; in the combined suite its surefire fork hit
-  `OutOfMemoryError` in `WasmUnusedParams.drop`'s assemble while another test class shared the
-  fork (JUnit parallelism 2). A run of that test alone on the same tree passes (2 tests,
-  158 s); these scans add transient heap per compile while they run.
 - **Trap: the threshold pays for the threads.** Spawning and joining 8 threads costs about
   1-3 ms on this host (2 measurements: 1.2-5.3 ms at load 60); four groups per compile,
   so a program under `PARALLEL_FORMS` = 512 forms stays on one thread. A tiny program
@@ -3033,8 +3105,7 @@ which.** Parallel now:
   size-level `WasmOutliner` + `WasmI31Arguments` + `WasmIndexOrder` 4.0 s (greedy selection
   and index orders sequential), `WasmDeadGlobalStores` 2.1, `WasmLocalSink` 1.1,
   `WasmPeephole` 1.1, `WasmInliner` 1.1, `WasmDataPack` 0.9.
-- **The post-expand scans** listed above (~50) and `Java.read` (45-70 s depending on load; the
-  Java lowering is outside this item's scope).
+- `Java.read` (45-70 s depending on load; the Java lowering is outside this item's scope).
 
 ### The four gates of the rest-controller Worker (measured 2026-12-20 on 567038e78; nothing kept)
 
@@ -3310,7 +3381,9 @@ dropped (`numbered`, `sized`, `remmed`; their `Kept` twins kept), what a test af
 of a class the cast's type excludes leads to dropped and a test of nil kept (`castAway`,
 `castKept`), what a test of a class a string's, a class's or an interface's parameter excludes
 leads to dropped and tests of null, of a class implementing the interface and of an `Object`
-parameter kept (`wordTold`, `binTold`, `markTold`; `noneKept`, `lentKept`, `anyKept`), what a
+parameter kept (`wordTold`, `binTold`, `markTold`; `noneKept`, `lentKept`, `anyKept`), the call
+initializing a class the start-up initialized dropped with the initializer and one only the
+handler uses kept (`Early`, `Later`), what a
 test of a match's text as a `String`, and a method taking it for one, lead to kept (`matchKept`,
 `matchedKept`), what the fine walk's rules decide dropped, each by one function that stays where its rule
 is off (`thrownAway`, `pickedAway`, `givenAway`, `keyedAway`, `askedAway`), what they may not decide kept

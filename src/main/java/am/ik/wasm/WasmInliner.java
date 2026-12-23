@@ -2,7 +2,9 @@ package am.ik.wasm;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
+import java.util.function.IntPredicate;
 
 import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.FuncType;
@@ -155,6 +157,46 @@ public final class WasmInliner {
 	 * when nothing paid
 	 */
 	public static byte[] inline(byte[] module, int[] pinnedFuncIndices) {
+		return inline(module, pinnedFuncIndices, null);
+	}
+
+	/**
+	 * Inlines as {@link #inline(byte[], int[])} does, in front of the passes of the size
+	 * levels: the functions the same but for their integer constants are made one behind
+	 * this one ({@link WasmConstantParams}), and a function that is fewer bytes as a call
+	 * of such a body than moved stays a function. The functions the shake's fold makes
+	 * one are one callee in every call here already, so that two functions calling them
+	 * are the same.
+	 * @param module a core WASM module
+	 * @param pinnedFuncIndices function indices that must keep their own body
+	 * @param dispatchers the functions whose callees a table holds in the finished
+	 * module, for that pass
+	 * @return the module with those bodies moved to their call sites
+	 */
+	public static byte[] inlineForSize(byte[] module, int[] pinnedFuncIndices, int[] dispatchers) {
+		BitSet pinned = new BitSet();
+		for (int f : pinnedFuncIndices) {
+			pinned.set(f);
+		}
+		List<Section> sections = WasmSections.parseSections(module);
+		@Nullable Section codeSec = WasmSections.find(sections, SEC_CODE);
+		if (codeSec == null) {
+			return module;
+		}
+		boolean[] reachable = WasmTreeShaker.reachableBodies(sections,
+				WasmSections.parseCodeEntries(codeSec.payload()));
+		return inline(WasmBodyFolder.redirectCalls(module, reachable, pinned::get), pinnedFuncIndices, (called,
+				moved) -> WasmConstantParams.members(called, pinned::get, dispatchers, moved, 2 * MAX_MOVED_BODY));
+	}
+
+	/** The functions to leave although they would be moved. */
+	private interface Left {
+
+		BitSet of(byte[] module, IntPredicate moved);
+
+	}
+
+	private static byte[] inline(byte[] module, int[] pinnedFuncIndices, @Nullable Left left) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = null;
 		@Nullable Section functionSec = null;
@@ -241,6 +283,14 @@ public final class WasmInliner {
 		// A body the shake's duplicate fold is going to reclaim anyway is worth nothing
 		// here and costs the caller its whole size: see the note on WasmBodyFolder above.
 		boolean[] twinned = twinnedBodies(entries, defTypeIdx, typeSec.payload(), numImports, total);
+		if (left != null) {
+			boolean[] moved = new boolean[total];
+			for (int f = numImports; f < total; f++) {
+				moved[f] = !blocked[f] && !twinned[f] && callCount[f] == 1 && callerOf[f] >= numImports
+						&& callerOf[f] != f && entries.get(f - numImports).length <= MAX_MOVED_BODY;
+			}
+			left.of(module, f -> moved[f]).stream().forEach(f -> twinned[f] = true);
+		}
 
 		List<Integer> candidates = new ArrayList<>();
 		for (int f = numImports; f < total; f++) {

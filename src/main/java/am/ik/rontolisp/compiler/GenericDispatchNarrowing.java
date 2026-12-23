@@ -20,6 +20,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.compiler.ArgumentShapes.Shape;
 import am.ik.rontolisp.macro.DispatchNarrower;
+import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -136,38 +137,14 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 
 	@Override
 	public void analyze(List<LispVal> program, ClosRegistry registry, Map<String, Integer> structAccessors) {
-		if (RuntimeNameProducers.anyNameResolvable(program) || usesAsync(program)) {
+		SymbolCensus census = SymbolCensus.of(program);
+		// The async operators are those whose lowering this AST-level analysis cannot
+		// follow.
+		if (RuntimeNameProducers.anyNameResolvable(census::holds)
+				|| census.listsMember(LispNames.ASYNC_DEFUN, LispNames.ASYNC_LAMBDA, LispNames.AWAIT)) {
 			return;
 		}
 		this.narrowed = new Analysis(program, registry, structAccessors).run();
-	}
-
-	/** The async operators whose lowering this AST-level analysis cannot follow. */
-	private static boolean usesAsync(List<LispVal> program) {
-		for (LispVal form : program) {
-			if (mentionsAsyncHead(form)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static boolean mentionsAsyncHead(LispVal form) {
-		LispVal node = form;
-		while (node instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head) {
-				String member = head.unqualifiedName();
-				if (LispNames.ASYNC_DEFUN.equals(member) || LispNames.ASYNC_LAMBDA.equals(member)
-						|| LispNames.AWAIT.equals(member)) {
-					return true;
-				}
-			}
-			if (mentionsAsyncHead(cons.car())) {
-				return true;
-			}
-			node = cons.cdr();
-		}
-		return false;
 	}
 
 	private static String memberOf(String name) {
@@ -229,7 +206,7 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 			this.registry = registry;
 			this.returns = ArgumentShapes.returnShapes(program);
 			this.globals = ArgumentShapes.globals(program, this.returns);
-			this.symbolBuilder = RuntimeNameProducers.anySymbolBuilder(program);
+			this.symbolBuilder = RuntimeNameProducers.anySymbolBuilder(SymbolCensus.of(program));
 			this.collectUnits();
 			this.rootShadowed = ArgumentShapes.shadowedNames(this.rootForms);
 			this.collectCandidates(structAccessors);

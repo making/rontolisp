@@ -364,15 +364,15 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 
 | | Size | gzip -9 | Start |
 | --- | --- | --- | --- |
-| the component, under `wasmtime serve` | 4,090,639 B | 2,078,660 | an instance's first request in 0.09-0.14 s |
-| the component with its start-up left to it | 4,521,975 B | 2,101,171 | 1.1-1.3 s, as the instance starts |
-| the component at `<optimize>size</optimize>` | 15,609,596 B | 4,177,490 | 2.5-2.6 s |
-| the component at the default level | 25,656,340 B | 5,127,327 | 1.7-1.8 s |
-| the Worker, `startupImage` `all` | 3,963,198 B | 2,039,956 | its first request under node 24 in 220-346 ms with its memory packed as LZ4; in Huffman codes as it is, the instance is made in some 6 ms more |
-| the Worker with its start-up left to the module | 4,374,050 B | 2,059,965 | 1.2-1.3 s |
+| the component, under `wasmtime serve` | 3,951,116 B | 2,043,769 | an instance's first request in 0.09-0.14 s |
+| the component with its start-up left to it | 4,393,507 B | 2,075,822 | 1.1-1.3 s, as the instance starts |
+| the component at `<optimize>size</optimize>` | 15,054,984 B | 4,130,780 | 2.5-2.6 s |
+| the component at the default level | 25,450,662 B | 5,081,956 | 1.7-1.8 s |
+| the Worker, `startupImage` `all` | 3,832,167 B | 2,004,923 | its first request under node 24 in 220-346 ms with its memory packed as LZ4; in Huffman codes as it is, the instance is made in some 6 ms more |
+| the Worker with its start-up left to the module | 4,251,897 B | 2,035,079 | 1.2-1.3 s |
 
 Jackson makes the Worker's module 1.0 MB larger, 0.45 MB with gzip; it is within the 3 MiB
-of gzip a Worker of Cloudflare's free plan may be, 1,106 KB short of it. `mvn package` takes
+of gzip a Worker of Cloudflare's free plan may be, 1,141 KB short of it. `mvn package` takes
 some 5 minutes for the two modules, compiled at the same time, and some 10 GB of memory
 (7 GB under `-Xmx8g`; more than 10 where the machine is busy and the JVM's heap may grow);
 one after the other, as where the JVM running Maven may take less than 6 GiB of heap

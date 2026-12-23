@@ -217,8 +217,8 @@ where the unboxed counter is never boxed. Outputs identical on wasmtime.
 
 A body is decoded for each walk and dropped with it; only the per-body tables stay for the
 fixpoint. Kept for the whole pass, the decoded instructions were most of its heap:
-`WasmTreeShakerCorpusTest`, run alone on the 64-core box, compiles the concatenated corpus
-six times at once (two modes, three levels each, `COMPILE_THREADS`), and its live heap held
+`WasmTreeShakerCorpusTest`, run alone on the 64-core box, then compiled the concatenated
+corpus six times at once (two modes, three levels each), and its live heap held
 53.2M `Instr` (3.65 GB) of about 5.4 GB. It took 204 s and 151 full collections in `-Xmx6g`,
 and died with `OutOfMemoryError` beside other classes in two of three full runs. Decoding per
 walk: live heap at the same point 1.8 GB, 118 s, the only full collections those the
@@ -235,6 +235,11 @@ holds (admitted at the first decode, none evicted: 1 MB of code 18% of the decod
 some 140 MB held through the fold. Not taken; nor a decode ahead on threads, which would
 allocate the same and contend as `QuotedSharing.of` on a thread did
 ([startup-image.md](startup-image.md), "The backend's read-only scans on threads").
+
+Its walks, 3.7 s of the 5.6, stay on one thread: a set's growth walks all its readers again,
+and a sweep on threads needs every write of a walk held back until the sweep ends (the joins,
+`reads`, `calls`, `live`, `dirty`, `targeted`, the loop sets, a callee's sets made on first
+use). Neither fewer walks nor the sweep was tried.
 
 ## Traps
 

@@ -314,7 +314,7 @@ with its spans zeroed, less, so the rows overlap):
 
 - The start-up image and its text, 439 KB of the stream (11.0%): `StartupImage`'s, Todo o96.
 - The class objects' texts, 151 KB (3.8%), and the reflection tables' code, 251 KB (6.3%):
-  Todos o89 and o96 (the members' text is what o96's fold reads).
+  Todo p03 (their arms); the members' text is what the fold reads.
 - The libraries' code as the fold reaches it (Spring 18.8%, Jackson 13.4%, the Java subset
   13.1%): the reach, `java-frontend.md`, "Why those two guards stay undecided".
 - The layout records, 57 KB (1.43%): no part reaches 1% ("What the three levers left were

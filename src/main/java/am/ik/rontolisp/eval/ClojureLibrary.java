@@ -26,6 +26,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.clojure.ClojureArms;
 import am.ik.rontolisp.clojure.ClojureCaseMapping;
 import am.ik.rontolisp.macro.FormatRenderer;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
 
@@ -610,12 +611,7 @@ public final class ClojureLibrary {
 	}
 
 	private static boolean referencesAny(List<LispVal> program) {
-		for (LispVal form : program) {
-			if (references(form)) {
-				return true;
-			}
-		}
-		return false;
+		return SymbolCensus.of(program).holdsAny(name -> isClojureFunction(name) || ClojureArms.isFamilyName(name));
 	}
 
 	/**
@@ -783,18 +779,6 @@ public final class ClojureLibrary {
 			rest = cons.cdr();
 		}
 		return rest instanceof LispSymbol symbol && names.contains(symbol.name());
-	}
-
-	private static boolean references(LispVal form) {
-		LispVal rest = form;
-		while (rest instanceof LispCons cons) {
-			if (references(cons.car())) {
-				return true;
-			}
-			rest = cons.cdr();
-		}
-		return rest instanceof LispSymbol symbol
-				&& (isClojureFunction(symbol.name()) || ClojureArms.isFamilyName(symbol.name()));
 	}
 
 }

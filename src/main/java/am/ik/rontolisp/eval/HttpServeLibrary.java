@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -142,12 +143,9 @@ public final class HttpServeLibrary {
 	 * @return the features to read the serving libraries with
 	 */
 	public static Features serving(List<LispVal> program, Features features) {
-		boolean fields = false;
-		boolean address = false;
-		for (LispVal form : program) {
-			fields = fields || names(form, FIELDS);
-			address = address || names(form, ADDRESS);
-		}
+		SymbolCensus census = SymbolCensus.of(program);
+		boolean fields = census.holds(FIELDS);
+		boolean address = census.holds(ADDRESS);
 		List<String> extra = new ArrayList<>();
 		if (fields) {
 			extra.add(FIELDS_APART);
@@ -156,17 +154,6 @@ public final class HttpServeLibrary {
 			extra.add(ADDRESS_ASKED);
 		}
 		return extra.isEmpty() ? features : features.with(extra);
-	}
-
-	private static boolean names(LispVal form, String name) {
-		LispVal rest = form;
-		while (rest instanceof LispCons cons) {
-			if (names(cons.car(), name)) {
-				return true;
-			}
-			rest = cons.cdr();
-		}
-		return rest instanceof LispSymbol symbol && name.equals(symbol.name());
 	}
 
 	/**
@@ -178,16 +165,17 @@ public final class HttpServeLibrary {
 	 * @return the program with the library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program, Features features) {
+		if (ENTRY_POINTS.stream().noneMatch(SymbolCensus.of(program)::holds)) {
+			return program;
+		}
 		Set<String> defined = new HashSet<>();
-		boolean referenced = false;
 		for (LispVal form : program) {
 			String name = definedName(form);
 			if (name != null) {
 				defined.add(name);
 			}
-			referenced = referenced || references(form);
 		}
-		if (!referenced || defined.contains(SERVE) || defined.contains(STOP) || defined.contains(BEGIN)) {
+		if (defined.contains(SERVE) || defined.contains(STOP) || defined.contains(BEGIN)) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(forms(features));
@@ -201,17 +189,6 @@ public final class HttpServeLibrary {
 			return name.name();
 		}
 		return null;
-	}
-
-	private static boolean references(LispVal form) {
-		LispVal rest = form;
-		while (rest instanceof LispCons cons) {
-			if (references(cons.car())) {
-				return true;
-			}
-			rest = cons.cdr();
-		}
-		return rest instanceof LispSymbol symbol && isServeFunction(symbol.name());
 	}
 
 }

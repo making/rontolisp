@@ -199,6 +199,30 @@ class StartupImageTest {
 
 			    static final Mark KEPT = new Kept();
 
+			    static int begun;
+
+			    static final class Early {
+
+			        static final int AT;
+
+			        static {
+			            begun++;
+			            AT = begun;
+			        }
+
+			    }
+
+			    static final class Later {
+
+			        static final int AT;
+
+			        static {
+			            begun++;
+			            AT = begun;
+			        }
+
+			    }
+
 			    static final class Unseen {
 
 			        final String name;
@@ -753,6 +777,7 @@ class StartupImageTest {
 			            spreads = new Spreads(spreads);
 			        }
 			        SPARSE.put(2, "two");
+			        begun += Early.AT;
 			        for (int i = 0; i < FIRST_BINS.length; i++) {
 			            FIRST_BINS[i] = new Bin();
 			            OTHER_BINS[i] = new Bin();
@@ -978,6 +1003,7 @@ class StartupImageTest {
 			                out.append(thrownAway());
 			            }
 			            late = "set";
+			            out.append(Early.AT).append(Later.AT);
 			            // lambdas made
 			            if (length > 6) {
 			                if (failing().isEmpty()) {
@@ -1302,7 +1328,9 @@ class StartupImageTest {
 		// instances, and a walk every class of exception it ends with: what the tests of
 		// them no run passes lead to is dropped; what the test of a key a run may take
 		// out, that of two such arrays being one and that of the class object given lead
-		// to is kept
+		// to is kept. The call a use of a class begins with is none where the start-up
+		// initialized the class, and its initializer dropped; that of a class only the
+		// handler uses is kept
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -1331,6 +1359,8 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.givenKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.linked()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.mixed(String)|") && form.contains("|Heap.xoredKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Later.<clinit>|"))
+			.noneMatch(form -> form.contains("|Heap.Early.<clinit>|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.xored()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.main(String[])|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.seldom()|"))
