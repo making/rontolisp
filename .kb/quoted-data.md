@@ -190,6 +190,13 @@ With neither `QuotedSharing.of` answers null and nothing else changes; a unit co
 reference over what each literal built on its own. The walk is one identity pass, about 1 s on ci-spec's
 program on a loaded machine.
 
+**The code conses the walk has met are a top-level form's own** (`QuotedSharing.literals`,
+2026-12-23): code two forms share is walked again by the second, its literals found already, and an
+array in code position is opened once (the units are the same as with one set). One identity set over
+every code cons of the Spring Boot Worker's program was 1.7 s of the native binary's main thread, 1.0
+of it the table growing and rehashing; a form's own set, 188 samples of the walk down to 51 (10 ms
+each, the compile's JFR).
+
 A unit's build is one function each read calls when the slot is empty (`_qu$SLOT` on the JVM through
 `JvmEmitHelper.emitSharedCall`, an arity-0 function on wasm, `WasmQuoteCompiler.unitBuilder`), so `k` reads
 of a unit of `n` nodes cost `k` calls and `n` nodes once (2026-11-06). The read held the build inline until

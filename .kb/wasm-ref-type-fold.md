@@ -224,6 +224,18 @@ and died with `OutOfMemoryError` beside other classes in two of three full runs.
 walk: live heap at the same point 1.8 GB, 118 s, the only full collections those the
 histograms asked for.
 
+**A body is decoded five times a fold, and a cache buys by its heap (2026-12-23).** The Spring
+Boot Worker's core module as `shakeCore` hands it over (`-Drontolisp.wasm.debug-core`): 80,597
+functions, 65,995 walked, 329,024 decodes (2: 7,454 functions, 3: 16,410, 4: 8,083, 5: 8,474,
+6: 8,750, 7 and more: 16,824, at most 57), 55.6 MB of code decoded for 8.25 MB of bodies. The
+decode is 1.3 s of the fold's 5.6 on the native binary's main thread. A cache of decoded
+bodies, simulated over the fold's own sequence of decodes, saves in proportion to what it
+holds (admitted at the first decode, none evicted: 1 MB of code 18% of the decoded bytes, 4 MB
+55%, all of it 85%), and an `Instr` is about 70 bytes of heap for two of code: the 4 MB are
+some 140 MB held through the fold. Not taken; nor a decode ahead on threads, which would
+allocate the same and contend as `QuotedSharing.of` on a thread did
+([startup-image.md](startup-image.md), "The backend's read-only scans on threads").
+
 ## Traps
 
 - **The analysis must stay a superset at every point.** A `Val`'s set is never mutated;

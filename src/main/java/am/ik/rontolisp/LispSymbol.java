@@ -14,16 +14,17 @@ import org.jspecify.annotations.Nullable;
  * the last time it met this object, such as the function a call of it reaches
  * ({@code .kb/interpreter-expansion-memo.md}, "The call-site note"). A fact about a name
  * holds for every object of that name, so an object shared by several forms keeps one
- * note for all of them. The slot is free in the native image the CLI ships as (its object
- * stays 16 bytes) and costs 8 bytes on HotSpot's default layout; a side table keyed by
- * the form was measured at 6% of an interpreted coalton load, its probes cache misses on
- * a table of a million entries.
+ * note for all of them. A side table keyed by the form was measured at 6% of an
+ * interpreted coalton load, its probes cache misses on a table of a million entries.
  *
  * <p>
  * <b>The name's parts.</b> A symbol object keeps what
  * {@link PackageRegistry#splitQualified} answers for its name once it is asked
  * ({@link #qualifiedName()}): the compile path's walks ask it of every symbol they meet,
- * dozens of walks over the same objects, and the answer is a function of the name.
+ * dozens of walks over the same objects, and the answer is a function of the name. With
+ * the note's slot and this one a symbol is 24 bytes in the native image the CLI ships as,
+ * where the name and the note made 16, and 24 on HotSpot's default layout either way
+ * ({@code .kb/packages.md}, "A symbol keeps its split").
  */
 public final class LispSymbol implements LispVal {
 
