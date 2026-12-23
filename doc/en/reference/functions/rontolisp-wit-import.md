@@ -382,6 +382,7 @@ named after the alias, when the program names them:
 | `<alias>-cancel-read` (a stream's) | `(body-cancel-read h)` | withdraws a read still in flight |
 | `<alias>-new` | `(body-new)` | `(readable . writable)`, the two ends of a new stream or future; one end is handed to the host as an argument |
 | `<alias>-write` of a `stream<u8>` | `(body-write w "hello")` | the count of octets the reader took, having waited until it took them all: fewer only when it has gone, and 0 at every write after that; the value is a string or an `(unsigned-byte 8)` vector |
+| `<alias>-write-from` of a `stream<u8>` | `(body-write-from w payload 0 nil)` | writes one piece of the payload (a string or an `(unsigned-byte 8)` vector), from the index of its octets given: the index behind what the reader took, where the next piece starts, or `nil` once nothing is left or the reader has gone |
 | `<alias>-write` of a `future<T>` | `(done-write w :ok)` | `t` once the reader has taken the value, `nil` when the reader had gone; it waits for the reader |
 | `<alias>-resolve` (a future's) | `(done-resolve w :ok)` | `nil` at once: the value is there for whenever the reader takes it, and the writable end is the binding's from then on |
 | `<alias>-drop-writable` | `(body-drop-writable w)` | `nil`; a stream ends. A future's writable end is dropped only after its write |
@@ -392,6 +393,22 @@ popped once the values are lifted: what a reader keeps in linear memory is one
 read's values, whatever the stream holds. Such a stream is read-only for the
 guest (no `-new` or `-write` binds). A stream that ended is answered `nil` again
 without asking the host.
+
+A stream's `-write` waits where it is, and while it waits the component does nothing
+else: a served one answers no other request. While the reader has taken nothing,
+`-write-from` answers a pending future instead, so a loop that awaits each piece lets the
+other tasks run:
+
+```console
+(rontolisp:async-defun send (w payload)
+  (let ((at 0))
+    (while at
+      (setq at (rontolisp:await (types:body-write-from w payload at nil))))))
+```
+
+A true last argument makes it wait where it is, for a function that cannot await. Only a
+program that awaits something can use `-write-from`; in any other it is refused at
+compile time.
 
 A future's `-write` returns once the reader has the value, so it suits a reader that is
 already reading. Where the host reads only within a later call the program makes --

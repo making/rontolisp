@@ -216,7 +216,8 @@ final class WasmFutureRuntimeBuilder {
 	 * ({@code _async_cb}). A subtask that reports RETURNED lifts its registry entry's
 	 * result and drops the subtask (kind 0); a stream-read completion lifts the chunk out
 	 * of the staged buffer, recycles the buffer, unjoins the stream handle and runs the
-	 * close protocol at EOF (kind 1); the entry's future is settled (waking waiters,
+	 * close protocol at EOF (kind 1); a stream-write completion gives the buffer back the
+	 * same way ({@link #KIND_WRITE_FROM}); the entry's future is settled (waking waiters,
 	 * possibly across tasks). Every other event is ignored.
 	 */
 	static final int OFF_SCHED_DISPATCH = 11;
@@ -244,10 +245,10 @@ final class WasmFutureRuntimeBuilder {
 
 	/**
 	 * {@code _task_finish(ignored) -> code}: drains the CURRENT task's ready list, then
-	 * inspects its root future: pending = the packed {@code WAIT | (waitable-set << 4)}
-	 * code, fulfilled = unlink the task record and EXIT (0) -- {@code task.return}
-	 * already delivered the result mid-task -- and rejected = trap (the
-	 * uncaught-condition shape of an exported function).
+	 * inspects its root future, followed through the futures it settled to: pending = the
+	 * packed {@code WAIT | (waitable-set << 4)} code, fulfilled = unlink the task record
+	 * and EXIT (0) -- {@code task.return} already delivered the result mid-task -- and
+	 * rejected = trap (the uncaught-condition shape of an exported function).
 	 */
 	static final int OFF_TASK_FINISH = 14;
 
@@ -313,7 +314,9 @@ final class WasmFutureRuntimeBuilder {
 	 * in-flight stream read whose {@code data} is {@code (buf . stream)} -- the staged
 	 * chunk buffer (an i31 pointer, alive until the completion event) and the owning
 	 * {@code TYPE_WASI_STREAM} (or nil for a raw read), whose close protocol the
-	 * settlement runs at EOF.
+	 * settlement runs at EOF; kind 2 = a read of one resource handle and
+	 * {@link #KIND_WRITE_FROM} and above = a write, whose {@code data} is
+	 * {@code (buf . nil)}.
 	 *
 	 * @param ordinals the chosen interface's waitable builtin import-slot ordinals (any
 	 * interface's trio works: they alias the same canonical built-ins)
@@ -321,9 +324,9 @@ final class WasmFutureRuntimeBuilder {
 	 * entries as above)
 	 * @param setGlobal the global index of the task waitable-set handle (0 = not yet
 	 * created)
-	 * @param readFreeGlobal the global index of the read-buffer free list (a cons list of
-	 * i31 buffer pointers; every completed read returns its buffer here, so the
-	 * linear-memory cost is bounded by the maximum number of CONCURRENT reads)
+	 * @param readFreeGlobal the global index of the chunk-buffer free list (a cons list
+	 * of i31 buffer pointers; every completed read and write returns its buffer here, so
+	 * the linear-memory cost is bounded by the maximum number of CONCURRENT copies)
 	 * @param allocFuncIndex the function index of {@code __ronto_alloc} (the event
 	 * payload scratch)
 	 * @param strFromMemFuncIndex the function index of {@code _str_from_mem} (lifts a
@@ -336,11 +339,19 @@ final class WasmFutureRuntimeBuilder {
 	 * @param nextTurnGlobal the global index of the next-turn list (a cons list of
 	 * {@code (future . value)} pairs, newest first, of the host calls that returned at
 	 * once; {@link #emitNextTurn} settles them)
+	 * @param writesFrom whether the module binds a stream alias's {@code -write-from},
+	 * the one write left in flight
 	 */
 	record Sched(WasmComponentImportCompiler.WaitOrdinals ordinals, int registryGlobal, int setGlobal,
 			int readFreeGlobal, int allocFuncIndex, int strFromMemFuncIndex, int bytesFromMemFuncIndex,
-			@org.jspecify.annotations.Nullable StreamLatch latch, int nextTurnGlobal) {
+			@org.jspecify.annotations.Nullable StreamLatch latch, int nextTurnGlobal, boolean writesFrom) {
 	}
+
+	/**
+	 * The registry kind of a {@code stream.write} in flight, added to the index its piece
+	 * of the payload starts at; the future settles to the index behind what was taken.
+	 */
+	static final int KIND_WRITE_FROM = 3;
 
 	/**
 	 * The ended-stream latch: a cons list, in a global, of the i31 handles of the stream
@@ -1441,13 +1452,15 @@ final class WasmFutureRuntimeBuilder {
 	}
 
 	// _sched_dispatch (event, waitable, code) -> 0: the event-dispatch core. A subtask
-	// that reports RETURNED and a stream-read completion settle their registry entries;
-	// every other event (a STARTED transition, an unknown waitable) is ignored. A
-	// subtask's result is lifted and the subtask dropped (kind 0); a stream-read
+	// that reports RETURNED and a stream-read or -write completion settle their registry
+	// entries; every other event (a STARTED transition, an unknown waitable) is ignored.
+	// A subtask's result is lifted and the subtask dropped (kind 0); a stream-read
 	// completion lifts the chunk out of the staged buffer (0 bytes = EOF), recycles the
 	// buffer, unjoins the stream handle (it survives for the next read) and runs the
-	// stream's close protocol when the completion is EOF (kind 1). Settling wakes the
-	// entry's waiters -- possibly deferring cross-task ones through their doorbells.
+	// stream's close protocol when the completion is EOF (kind 1); a stream-write
+	// completion answers the index behind the bytes taken (KIND_WRITE_FROM and above).
+	// Settling wakes the entry's waiters -- possibly deferring cross-task ones through
+	// their doorbells.
 	private static byte[] buildSchedDispatch(int base, int streamType, Sched sched, boolean identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -1469,7 +1482,15 @@ final class WasmFutureRuntimeBuilder {
 		w.write(Instruction.I32_AND);
 		getLocal(w, EV);
 		i32(w, WasmComponentImportCompiler.EVENT_STREAM_READ);
-		w.write(Instruction.I32_EQ);
+		if (sched.writesFrom()) {
+			// ... or EVENT_STREAM_WRITE, the event behind it
+			w.write(Instruction.I32_SUB);
+			i32(w, 2);
+			w.write(Instruction.I32_LT_U);
+		}
+		else {
+			w.write(Instruction.I32_EQ);
+		}
 		w.write(Instruction.I32_OR);
 		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		// Find (and unlink) the registry entry whose waitable == WAITABLE.
@@ -1576,6 +1597,20 @@ final class WasmFutureRuntimeBuilder {
 			w.writeUnsignedLeb128(sched.bytesFromMemFuncIndex());
 		}
 		w.write(Instruction.ELSE);
+		if (sched.writesFrom()) {
+			// a write: KIND_WRITE_FROM + the index its piece started at
+			getLocal(w, KIND);
+			getLocal(w, N);
+			w.write(Instruction.I32_ADD);
+			i32(w, KIND_WRITE_FROM);
+			w.write(Instruction.I32_SUB);
+			w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+			getLocal(w, KIND);
+			i32(w, 2);
+			w.write(Instruction.I32_NE);
+			w.write(Instruction.BR_IF, 0);
+			w.write(Instruction.DROP);
+		}
 		castCons(w, DATA);
 		structGet(w, WasmLispCompiler.TYPE_CONS, 0);
 		unboxI31(w);
@@ -1858,18 +1893,17 @@ final class WasmFutureRuntimeBuilder {
 	}
 
 	// _task_finish (ignored) -> code: drain the ready list and the next-turn list until
-	// both are empty, then WAIT (root pending) / EXIT after unlinking the record (root
-	// fulfilled) / trap (root rejected). The next-turn list is the module's, not the
-	// task's: settling an entry hands another task's waiter to that task's ready list.
+	// both are empty, then WAIT (root pending, or settled to a future that is) / EXIT
+	// after unlinking the record (root fulfilled) / trap (root rejected). The next-turn
+	// list is the module's, not the task's: settling an entry hands another task's waiter
+	// to that task's ready list.
 	private static byte[] buildTaskFinish(int base, int futureType, int currentTaskGlobal, Cb cb,
 			@org.jspecify.annotations.Nullable Sched sched, boolean identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		final int STATE = 1, REC = 2, CELL = 3, PREV = 4, CUR = 5;
-		// locals: 1x i32, 4x (ref null eq)
-		w.write(2);
-		w.writeUnsignedLeb128(1);
-		w.write(Type.I32);
+		final int REC = 1, CELL = 2, PREV = 3, CUR = 4;
+		// locals: 4x (ref null eq)
+		w.write(1);
 		w.writeUnsignedLeb128(4);
 		w.writeRefType(true, Type.EQ.code());
 		globalGet(w, currentTaskGlobal);
@@ -1908,19 +1942,18 @@ final class WasmFutureRuntimeBuilder {
 			w.write(Instruction.END);
 		}
 		w.write(Instruction.END); // loop $turn
-		// STATE = root.state
+		// The root followed through: a rejection signals here, which traps the export
+		// as an error in one does (task.return never happened).
 		castCons(w, REC);
 		structGet(w, WasmLispCompiler.TYPE_CONS, 1);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
 		structGet(w, WasmLispCompiler.TYPE_CONS, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(base + OFF_POLL);
+		// Pending, or settled to a future that is: keep the task alive, wait on its set.
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(futureType);
-		structGet(w, futureType, 0);
-		setLocal(w, STATE);
-		// Pending: keep the task alive, wait on its set.
-		getLocal(w, STATE);
-		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
 		i32(w, WasmComponentImportCompiler.CALLBACK_CODE_WAIT);
 		globalGet(w, cb.setGlobal());
@@ -1928,13 +1961,6 @@ final class WasmFutureRuntimeBuilder {
 		w.write(Instruction.I32_SHL);
 		w.write(Instruction.I32_OR);
 		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		// Rejected: the export-boundary trap shape (task.return never happened).
-		getLocal(w, STATE);
-		i32(w, 2);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
-		w.write(Instruction.UNREACHABLE);
 		w.write(Instruction.END);
 		// Fulfilled: unlink the record (a task that never suspended is not registered),
 		// clear CURRENT, EXIT.

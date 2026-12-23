@@ -5476,7 +5476,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean copiesComponentStream = componentAsyncWrappers.values()
 			.stream()
 			.anyMatch(async -> async.stream() && (async.op() == WasmComponentImportCompiler.AsyncOp.READ
-					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE));
+					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE
+					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_FROM));
 		int streamEndedGlobalIndex = copiesComponentStream
 				? (operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex) + 1 : -1;
 		// The count of the answers pending of a module whose call waited for in two
@@ -6736,7 +6737,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				String schedIface = imported.ifaceId();
 				schedWiring = new WasmFutureRuntimeBuilder.Sched(waitOrdinals(importSlotIndex, schedIface),
 						schedRegistryGlobalIndex, schedSetGlobalIndex, schedReadFreeGlobalIndex, allocFuncIndex,
-						strFromMemFuncIndex, bytesFromMemFuncIndex, streamLatch, schedNextTurnGlobalIndex);
+						strFromMemFuncIndex, bytesFromMemFuncIndex, streamLatch, schedNextTurnGlobalIndex,
+						componentAsyncWrappers.values()
+							.stream()
+							.anyMatch(async -> async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_FROM));
 				break;
 			}
 		}

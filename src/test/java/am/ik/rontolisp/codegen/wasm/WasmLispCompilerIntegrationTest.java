@@ -6985,9 +6985,11 @@ class WasmLispCompilerIntegrationTest {
 		// a time, a TCP socket what its send buffer has room for), so a body, or one
 		// chunk of a delayed response, past a piece is written on from where the host
 		// stopped. The 17 characters repeated do not divide the piece, so a piece sent
-		// twice shows. A client that leaves ends the write under way, and the ones after
-		// it write nothing: a stream.write of an end whose reader has gone traps, which
-		// would take down the instance and the request waiting for it.
+		// twice shows. The instance answers another request while a client has read one
+		// octet of a body the sockets do not hold. A client that leaves ends the write
+		// under way, and the ones after it write nothing: a stream.write of an end whose
+		// reader has gone traps, which would take down the instance and the request
+		// waiting for it.
 		byte[] componentBytes = compileServeComponent("""
 				(defvar *body*
 				  (let ((s "0123456789abcdef-"))
@@ -6996,6 +6998,8 @@ class WasmLispCompilerIntegrationTest {
 				(defun handle (env)
 				  (let ((path (getf env :path-info)))
 				    (cond ((equal path "/whole") (list 200 nil (list *body*)))
+				          ((equal path "/slow")
+				           (list 200 nil (make-array 20000000 :element-type '(unsigned-byte 8))))
 				          ((equal path "/chunks")
 				           (lambda (responder)
 				             (let ((writer (funcall responder (list 200 nil))))
@@ -7019,11 +7023,13 @@ class WasmLispCompilerIntegrationTest {
 				+ " for i in $(seq 1 60); do " + curl + "/ >/dev/null && break; sleep 0.25; done; " + curl + "/whole >"
 				+ path("whole.out") + "; " + body + " | cmp - " + path("whole.out") + " && echo whole; " + curl
 				+ "/chunks >" + path("chunks.out") + "; { " + body + "; printf end; } | cmp - " + path("chunks.out")
-				+ " && echo chunks; " + curl + "/left | head -c 1000 | wc -c | tr -d ' '; " + curl
-				+ "/; echo; grep -c 'wasm trap' " + path("serve-big.log") + "; exit 0");
+				+ " && echo chunks; " + curl + "/slow | { dd bs=1 count=1 of=/dev/null 2>/dev/null; "
+				+ "curl -s -m 10 http://127.0.0.1:$port/; echo; wc -c | tr -d ' '; }; " + curl
+				+ "/left | head -c 1000 | wc -c | tr -d ' '; " + curl + "/; echo; grep -c 'wasm trap' "
+				+ path("serve-big.log") + "; exit 0");
 		assertThat(result.getExitCode()).as("wasmtime serve large response; log: %s", result.getStderr()).isZero();
 		assertThat(result.getStdout()).as("stderr: %s", result.getStderr())
-			.isEqualTo("whole\nchunks\n1000\nafter\n0\n");
+			.isEqualTo("whole\nchunks\nafter\n19999999\n1000\nafter\n0\n");
 	}
 
 	@Test
@@ -26139,10 +26145,9 @@ class WasmLispCompilerIntegrationTest {
 	void componentStreamReadOutsideAsyncModeLatchesTheEnd() throws Exception {
 		// The same latch on the blocking read of a module with no async-defun: the
 		// writer's drop is reported once, and a read after it answers nil instead of
-		// trapping. A write whose reader has gone answers the 0 bytes it took, each time
-		// it is asked; the pair made next, whose ends may reuse the handles, is latched
-		// on
-		// its own.
+		// trapping. A write whose reader has gone answers the 0 bytes it took, each
+		// time it is asked; the pair made next, whose ends may reuse the handles, is
+		// latched on its own.
 		byte[] bytes = compileWitImportComponent(vendoredWasiHttpWit(), """
 				(rontolisp:wit-import "iface.wit" :interface "wasi:http/types@0.3.0" :package http)
 

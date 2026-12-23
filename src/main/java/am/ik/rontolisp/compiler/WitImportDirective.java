@@ -1661,13 +1661,14 @@ public final class WitImportDirective {
 	// The operations an async (stream/future) type alias binds. `new` returns the
 	// (readable . writable) handle pair; the rest take an end. The set is the same for
 	// both kinds -- a future is a one-shot stream as far as its handle lifecycle goes --
-	// but for `cancel-read`, a stream's alone: it withdraws a read the async scheduler
-	// left in flight, and only a stream read is ever left so.
+	// but for `cancel-read` and `write-from`, a stream's alone: the one withdraws a read
+	// the async scheduler left in flight, the other writes one piece of a payload and may
+	// be left in flight itself.
 	// A future's alone too: `resolve`, the write that does not wait for its reader.
 	private static final List<String> ASYNC_OPS = List.of("new", "read", "write", "drop-readable", "drop-writable",
 			"resolve");
 
-	private static final List<String> STREAM_ASYNC_OPS = List.of("new", "read", "write", "drop-readable",
+	private static final List<String> STREAM_ASYNC_OPS = List.of("new", "read", "write", "write-from", "drop-readable",
 			"drop-writable", "cancel-read");
 
 	private static List<String> asyncOps(boolean stream) {

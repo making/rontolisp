@@ -136,13 +136,26 @@
 
 ;;; --- body writing (shared): stream the bytes, close, resolve the trailers ---
 
-(defun %http-write-body (writable body)
-  ;; One stream write carries the whole body: it goes on until the host has taken every
-  ;; byte or its reader has gone (a client that left, an origin that answered without
-  ;; reading), which is no failure here. Dropping the writable end is the end-of-stream
-  ;; signal.
-  (when (> (length body) 0) (%http:body-stream-write writable body))
-  (%http:body-stream-drop-writable writable))
+(rontolisp:async-defun %http-write-body (body writable end)
+  ;; A body given whole (nil: none), a piece at a time with an await between. The host
+  ;; takes what its peer has room for, so a task that waited in the write would hold the
+  ;; instance, and every other request on it, for as long as the peer reads slowly. No
+  ;; piece is left once the host has taken every byte or its reader has gone (a client
+  ;; that left, an origin that answered without reading), which is no failure here. END,
+  ;; a function of nil, then closes the body; what it answers this future settles to,
+  ;; another future included.
+  (let ((at (if body 0 nil)))
+    (while at
+      (setq at
+       (rontolisp:await (%http:body-stream-write-from writable body at nil)))))
+  (funcall end nil))
+
+(defun %http-write-chunk (writable chunk)
+  ;; One chunk of a body written in chunks, by a function that cannot await: the wait is
+  ;; here, and holds the instance until the host has taken every byte or the client has
+  ;; left. Rendered once, as each piece would render a mutable string whole.
+  (let ((chunk (%normalize-string chunk)) (at 0))
+    (while at (setq at (%http:body-stream-write-from writable chunk at t)))))
 
 ;;; --- fetch (outgoing): build request -> async send -> read the response ---
 
@@ -262,10 +275,10 @@
 
 (defun %fetch-send (url options method)
   ;; scheme://authority/path -- the scheme's colon is the first colon. Answers
-  ;; (send-future . transmission): the request in flight -- the async-lowered send
-  ;; starts the subtask at once, and the body / trailers writes below rendezvous with
-  ;; the host's eager reads before this returns -- and the readable end of the future
-  ;; request.new answered for the request's transmission.
+  ;; (reply-future . transmission): the request in flight -- the async-lowered send
+  ;; starts the subtask at once -- as a future that settles once the body is written and
+  ;; the response head is in, and the readable end of the future request.new answered
+  ;; for the request's transmission.
   ;;
   ;; That readable end stays OPEN until the reply body is released
   ;; (%fetch-body-finish): wasmtime (49) keeps the connection's I/O task alive only
@@ -322,9 +335,15 @@
                                        "fetch: not a URL the host can request: "
                                        url))))
       (let ((future (%http-client:send req)))
-        (when bodypair (%http-write-body (cdr bodypair) body))
-        (%http:trailers-future-write (cdr trailers) (cons :ok nil))
-        (cons future transmission)))))
+        (cons (%http-write-body (%normalize-string body) (cdr bodypair)
+                                (lambda (chunk)
+                                  (declare (ignore chunk))
+                                  (when bodypair
+                                    (%http:body-stream-drop-writable
+                                     (cdr bodypair)))
+                                  (%http:trailers-future-write (cdr trailers)
+                                                               (cons :ok nil))
+                                  future)) transmission)))))
 
 (defun %fetch-body-finish (trailers whole transmission)
   ;; A fetched reply body's part of the release. At the END it reads the trailers
@@ -407,16 +426,13 @@
 ;; no UTF-8 encoder -- instead of carrying it behind a runtime flag.
 
 (defun %serve-respond (sent stream status headers)
-  ;; A response whose body follows its head, in chunks (http-server.lisp's
-  ;; streaming writer): the head is DELIVERED here, from inside the handler, and
-  ;; the function answered writes one chunk -- the synchronous stream.write,
-  ;; which returns once the host has taken the bytes, or at once where the
-  ;; client has left -- and, called with nil,
-  ;; ends the body: short where FAILED, its trailers an error-code, on which
-  ;; wasmtime serve closes the connection with no last chunk. SENT,
-  ;; #(writable trailers transmission), is how the task
-  ;; knows its response went out. The request body's close protocol runs first,
-  ;; as it does ahead of a response delivered whole.
+  ;; A response's head, DELIVERED through task.return -- only then can the host start
+  ;; reading the contents stream. Its body is the caller's to write: the cell SENT
+  ;; takes the writable end, which is also how the task knows its response went out,
+  ;; and the function answered writes one chunk (http-server.lisp's streaming writer,
+  ;; called from inside the handler) and, called with nil, ends the body: short where
+  ;; FAILED, its trailers an error-code, on which wasmtime serve closes the connection
+  ;; with no last chunk. The request body's close protocol runs first.
   (let ((fields (%http:fields-new)))
     (%http-add-headers fields headers)
     (rontolisp:stream-close stream)
@@ -427,20 +443,18 @@
            (writable (cdr bodypair)))
       (%http:response-set-status-code response status)
       (%http:handle-result-task-return (cons :ok response))
-      (setf (aref sent 0) writable)
-      (setf (aref sent 1) (cdr trailers))
-      (setf (aref sent 2) (car (cdr rpair)))
+      (rplaca sent writable)
       (lambda (chunk &optional failed)
         (if chunk
-            (%http:body-stream-write writable chunk)
+            (%http-write-chunk writable chunk)
             (progn
               (%http:body-stream-drop-writable writable)
-              (%http:trailers-future-write (aref sent 1)
+              (%http:trailers-future-write (cdr trailers)
                                            (if failed
                                                (cons :error
                                                      (cons :internal-error nil))
                                                (cons :ok nil)))
-              (%http:transmit-future-drop-readable (aref sent 2))))
+              (%http:transmit-future-drop-readable (car (cdr rpair)))))
         nil))))
 
 (rontolisp:async-defun %serve-handle (request)
@@ -448,12 +462,12 @@
   ;; facts, hand them to the SHARED server model (rontolisp::%http-serve-responding
   ;; in http-server.lisp, which builds the Clack environment, runs the handler --
   ;; awaiting its future, so the handler itself may be an async-defun -- and
-  ;; normalizes its Clack response), then DELIVER the response through task.return
-  ;; -- only then can the host start reading the contents stream -- and stream the
-  ;; body after it (the rendezvous order verified on wasmtime 46). A handler that
-  ;; writes its body through Clack's streaming writer has its head delivered and
-  ;; each chunk written while it runs (%serve-respond); nothing is left to do
-  ;; here then.
+  ;; normalizes its Clack response), then deliver the head and stream the body after
+  ;; it (the rendezvous order verified on wasmtime 46). The task answers the future of
+  ;; that writing, so it lives until the body is out, suspended wherever the client is
+  ;; slow. A handler that writes its body through Clack's streaming writer has its head
+  ;; delivered and each chunk written while it runs (%serve-respond); nothing is left
+  ;; to do here then.
   ;;
   ;; The request body is the one thing decided at compile time: by default it stays
   ;; a LAZY stream (nothing is buffered; the handler awaits it), and under
@@ -479,7 +493,7 @@
            (raw
             (list method target headers body "HTTP/1.1" "http" nil 80 nil nil
                   ""))
-           (sent (vector nil nil nil))
+           (sent (list nil))
            ;; an application that fails with its head already out has ended its
            ;; body there, short: the task has nothing else to answer; one that
            ;; fails before answers the other transports' 500
@@ -489,20 +503,8 @@
                             (function %serve-dispatch) raw
                             (lambda (status fields)
                               (%serve-respond sent stream status fields))))
-              (error (c) (if (aref sent 0) nil (rontolisp::%http-failed c))))))
-      (if (aref sent 0)
+              (error (c) (if (car sent) nil (rontolisp::%http-failed c))))))
+      (if (car sent)
           nil
-          (let ((fields (%http:fields-new)))
-            (%http-add-headers fields (car (cdr res)))
-            (rontolisp:stream-close stream)
-            (let* ((bodypair (%http:body-stream-new))
-                   (trailers (%http:trailers-future-new))
-                   (rpair
-                    (%http:response-new fields (car bodypair) (car trailers)))
-                   (response (car rpair)))
-              (%http:response-set-status-code response (car res))
-              (%http:handle-result-task-return (cons :ok response))
-              (%http-write-body (cdr bodypair) (car (cdr (cdr res))))
-              (%http:trailers-future-write (cdr trailers) (cons :ok nil))
-              (%http:transmit-future-drop-readable (car (cdr rpair)))
-              nil))))))
+          (let ((end (%serve-respond sent stream (car res) (car (cdr res)))))
+            (%http-write-body (car (cdr (cdr res))) (car sent) end))))))

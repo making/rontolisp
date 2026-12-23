@@ -126,7 +126,7 @@ Lisp component byte-identical; a Java `Files.copy` 214,052 -> 214,494, its link 
   `reading-past-end-of-file-answers-eof-every-time` and by the example's
   `wasm-component-run` leg (that RUN token exists because of this bug -- see
   `examples/examples.yaml`'s header).
-- **A `stream.write` takes what the host has room for; the wrapper writes on until the host
+- **A `stream.write` takes what the host has room for; `-write` writes on until the host
   has it all** (`emitStreamWrite`), so its answer is short of the length only where the reader
   has gone. Taken of one write (2026-12-23, wasmtime 51.0.0 `run` and `serve`, Spin 4.3.0): a
   served body and a fetched request body 1,048,576 octets of any more; a TCP socket what its
@@ -134,6 +134,17 @@ Lisp component byte-identical; a Java `Files.copy` 214,052 -> 214,494, its link 
   10,613,713 to one that began a second late, 15,998,982 of 16,000,006 in writes of 10,000 and
   less; stdout, stderr and a file all of 80,000,000 (the adapters' ignored counts lose
   nothing). A caller that ignored the count cut the body at status 200.
+- **A wait in a wrapper holds the instance; an awaited piece does not**: a host enters an
+  instance for another request only between a callback task's turns. Measured (2026-12-23,
+  wasmtime 51.0.0 / Spin 4.3.0): 20,000,000 octets to a client taking 4,000,000 a second, five
+  requests sent beside it from 0.4 to 2.4 s: written by `-write` each was answered when the body
+  had ended, 3.71 to 1.68 s / 3.76 to 1.83 s later; written by `-write-from` with an await a piece,
+  0.00 / 0.02 s later, by the same instance. At 200,000 a second a request beside it took 13.3 s.
+  So `http.lisp` awaits every body it is given whole, served and fetched (`%http-write-body`); a
+  chunk of a streaming writer waits in the wrapper (`%http-write-chunk`: its caller is an
+  application's function, no coroutine) and holds the instance. A piece is a 64 KiB chunk buffer
+  where the host took 1 MiB: 0.18 ms each, 20,000,000 octets served in 148 ms for 92, 100,000 in
+  0.85 for 0.63, a body of one piece the same.
 - **A write after the reader has gone traps the instance** (`cannot write to stream after being
   notified that the readable end dropped`; every request on it answered 500), so the completion
   that says so latches the end and a later write answers 0 (`.kb/async-await.md`, "A DROPPED
@@ -143,11 +154,19 @@ Lisp component byte-identical; a Java `Files.copy` 214,052 -> 214,494, its link 
   fails the send with `HTTP-protocol-error` in the host, whatever the guest does; 1,000,000 is
   answered 200, as both are on the JDK's client.
 - Pins: `WasmLispCompilerIntegrationTest#httpHandlerServesResponseLargerThanIoChunkUnderWasmtimeServe`
-  (a body, a Clack chunk, a client that leaves), `fetch-spec.yaml`'s
+  (a body, a request beside a slow client, a Clack chunk, a client that leaves), `fetch-spec.yaml`'s
   `a-large-body-arrives-whole-across-chunks`, `TcpOutputBufferFixture` (a peer that reads late,
   one that has gone), `JavaWitImportTest#everyKindOfValueCrossesWasmtimesOwnInterfaces`. A
   stream both of whose ends the program holds waits for its own read: write no more than the
   read pending takes.
+- Sizes of it (2026-12-23, raw / gzip -9, before -> after, `--optimize`): served
+  `examples/net/http-handler.lisp` 134,574 / 42,972 -> 133,171 / 42,786 (one `%serve-respond` for
+  every response, the latch two shared functions), fetching and serving
+  `examples/net/dog-fetcher.lisp` 303,041 / 83,853 -> 301,951 / 83,751, a program that only
+  fetches +355 raw (the awaiting loop), one with sockets -86 to +50 raw and
+  `examples/net/dexador-client.lisp` +268 (the signals); the Spring components of
+  `examples/java` -59 to -334 raw, 0 to +122 gzip. Workers and components without a stream
+  byte-identical.
 - **No preopened directory is an ERRNO, not a trap**: `$ensure_preopens` caches `-1` for an
   empty preopens list and `$path_open` returns errno 76, so `probe-file` can answer nil. The
   adapter is compensating for the host; a host making an empty preopen list impossible retires

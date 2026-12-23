@@ -1525,6 +1525,9 @@
           (setq rontolisp::*sock-last-stream* nil)
           (setq rontolisp::*sock-last-entry* nil)
           (rontolisp::%sock-set-eof e)
+          ;; what a peer that has gone left unsent goes with the socket: the entry may
+          ;; be among *sock-dirty*, whose next flush would write to its dropped stream
+          (rontolisp::%sock-set-out-fill e 0)
           (cond ((= (rontolisp::%sock-e-kind e) 2)
                  (%sock:accept-stream-cancel-read (rontolisp::%sock-e-recv e))
                  (%sock:accept-stream-drop-readable (rontolisp::%sock-e-recv e))
