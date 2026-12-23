@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import am.ik.jvm.ConstantPool;
-import org.jspecify.annotations.Nullable;
 import am.ik.jvm.MethodCode;
 import am.ik.rontolisp.compiler.FetchResponseShape;
 import am.ik.rontolisp.runtime.RontoFetch;
@@ -26,14 +25,16 @@ import am.ik.rontolisp.runtime.RontoFetch;
  * The optional {@code options} argument is a property list; {@code :method} (default
  * {@code "GET"}; one of GET/HEAD/POST/PUT/DELETE/OPTIONS/PATCH, matched
  * case-insensitively and sent in canonical upper case -- anything else throws AT THE
- * CALL), {@code :headers} (a request-header alist), {@code :body} (a request body string)
- * and the two timeouts, {@code :connect-timeout} and {@code :first-byte-timeout}
- * (milliseconds, handed to the transport as written), are recognized. Each value is
- * rendered to its text here, through the program's own {@code _strv} (a mutable character
- * vector is this class's representation, not the transport's).
- * {@link FetchResponseShape#defaultUserAgent()} is baked in at codegen time and set by
- * the transport when the caller's fields name no user-agent. The transport class travels
- * with the compiled output ({@link #RUNTIME_CLASS_FILES}).
+ * CALL), {@code :headers} (a request-header alist), {@code :body} (a request body, a
+ * string or octets) and the two timeouts, {@code :connect-timeout} and
+ * {@code :first-byte-timeout} (milliseconds), are recognized; the transport takes the
+ * last three as written and refuses, at the call, what they cannot be. What a value is in
+ * the program's own array representation is resolved here: a mutable character vector
+ * rendered through {@code _strv}, a vector that only remembers {@code (unsigned-byte 8)}
+ * packed ({@code _fetchOctets}). {@link FetchResponseShape#defaultUserAgent()} is baked
+ * in at codegen time and set by the transport when the caller's fields name no
+ * user-agent. The transport class travels with the compiled output
+ * ({@link #RUNTIME_CLASS_FILES}).
  */
 final class JvmFetchRuntimeBuilder {
 
@@ -42,6 +43,16 @@ final class JvmFetchRuntimeBuilder {
 
 	/** The {@code _fetch} method descriptor. */
 	static final String METHOD_DESC = "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;";
+
+	/**
+	 * {@code _fetchOctets(Object v) -> Object}: a vector of element type
+	 * {@code (unsigned-byte 8)} that is a general array -- one with a fill pointer, an
+	 * adjustable or a displaced one -- as the {@code byte[]} of its active elements; any
+	 * other value as it is.
+	 */
+	static final String OCTETS_NAME = "_fetchOctets";
+
+	static final String OCTETS_DESC = "(Ljava/lang/Object;)Ljava/lang/Object;";
 
 	/** The transport class {@code _fetch} calls, in internal form. */
 	static final String TRANSPORT_CLASS = "am/ik/rontolisp/runtime/RontoFetch";
@@ -66,24 +77,20 @@ final class JvmFetchRuntimeBuilder {
 	}
 
 	/**
-	 * The emitted method body ({@code _fetch}; {@code _await} lives in the async
-	 * runtime).
-	 */
-	record FetchRuntime(FetchMethod fetch) {
-	}
-
-	/**
-	 * Builds the {@code _fetch} method body and the constant-pool entries it references.
+	 * Builds the {@code _fetch} and {@code _fetchOctets} method bodies ({@code _await}
+	 * lives in the async runtime) and the constant-pool entries they reference. A program
+	 * that fetches holds octet vectors, its replies' bodies, so its class always has the
+	 * array runtime they call.
 	 * @param cp the constant pool
+	 * @param thisClass the generated program class
 	 * @param objectArrayClass {@code [Ljava/lang/Object;}
 	 * @param stringClass {@code java/lang/String}
 	 * @param stringLength {@code String.length()}
 	 * @param stringSubstring {@code String.substring(II)}
-	 * @param strvRef the program's {@code _strv}, or null without the array runtime
-	 * @return the method body
+	 * @return the method bodies
 	 */
-	static FetchRuntime build(ConstantPool cp, ClassEntry objectArrayClass, ClassEntry stringClass,
-			MethodRefEntry stringLength, MethodRefEntry stringSubstring, @Nullable MethodRefEntry strvRef) {
+	static List<FetchMethod> build(ConstantPool cp, ClassEntry thisClass, ClassEntry objectArrayClass,
+			ClassEntry stringClass, MethodRefEntry stringLength, MethodRefEntry stringSubstring) {
 		// The transport builds the response plist in its own key order; the shape every
 		// backend derives from the http-plist WIT record must still be that order, or the
 		// compile fails here rather than a key going missing at run time.
@@ -104,7 +111,8 @@ final class JvmFetchRuntimeBuilder {
 
 		MethodRefEntry stringEqualsIgnoreCase = cp.methodRef(stringClass, "equalsIgnoreCase", "(Ljava/lang/String;)Z");
 
-		ClassEntry byteArrayClass = cp.classEntry("[B");
+		MethodRefEntry strvRef = cp.methodRef(thisClass, JvmArrayRuntimeBuilder.STRV, JvmArrayRuntimeBuilder.STRV_DESC);
+		MethodRefEntry octetsRef = cp.methodRef(thisClass, OCTETS_NAME, OCTETS_DESC);
 		ClassEntry runtimeExceptionClass = cp.classEntry("java/lang/RuntimeException");
 		MethodRefEntry runtimeExceptionInit = cp.methodRef(runtimeExceptionClass, "<init>", "(Ljava/lang/String;)V");
 
@@ -126,8 +134,7 @@ final class JvmFetchRuntimeBuilder {
 
 		// Local slots: 0 url, 1 options, 3 cursor, 9 request headers, 10 method value,
 		// 11 plist cursor, 15 request-body value, 16 canonical method (String),
-		// 17 method scratch (unquoted String), 18 body (its text, a packed octet vector
-		// as it is, null = none),
+		// 17 method scratch (unquoted String),
 		// 19 flattened request fields (ArrayList), 20 the current field pair,
 		// 21 the connect timeout, 22 the first-byte timeout (each as written: the
 		// transport refuses what is no positive integer, at this call).
@@ -175,26 +182,6 @@ final class JvmFetchRuntimeBuilder {
 		a.athrow();
 		a.labelBinding(methodDone);
 
-		// --- the request body into slot 18: nil stays null (no body), an octet vector
-		// (a byte[]) is passed as it is, anything else is its text.
-		MethodCode.Label bodyDone = a.newLabel();
-		MethodCode.Label bodyText = a.newLabel();
-		a.aconst_null();
-		a.astore(18);
-		a.aload(15);
-		a.ifnull(bodyDone);
-		a.aload(15);
-		a.instanceOf(byteArrayClass);
-		a.ifeq(bodyText);
-		a.aload(15);
-		a.astore(18);
-		a.goto_(bodyDone);
-		a.labelBinding(bodyText);
-		a.aload(15);
-		stripQuotesValue(a, stringClass, stringLength, stringSubstring, strvRef); // [bodyStr]
-		a.astore(18);
-		a.labelBinding(bodyDone);
-
 		// --- the request-header alist (slot 9) flattened into name, value, ... (slot 19)
 		a.new_(arrayListClass);
 		a.dup();
@@ -235,22 +222,66 @@ final class JvmFetchRuntimeBuilder {
 
 		// return RontoFetch.start(url, method, headers, body, defaultUserAgent,
 		// connectTimeout, firstByteTimeout): the request starts NOW, and what comes back
-		// is the future of the response plist.
+		// is the future of the response plist. The body goes as the value it is, in the
+		// two shapes the transport reads: a string rendered, octets packed.
 		stripQuotes(a, 0, stringClass, stringLength, stringSubstring, strvRef); // [url]
 		a.aload(16);
 		a.aload(19);
-		a.aload(18);
+		a.aload(15);
+		a.invokestatic(strvRef);
+		a.invokestatic(octetsRef);
 		a.ldc(userAgentValue);
 		a.aload(21);
 		a.aload(22);
 		a.invokestatic(fetchStart);
 		a.areturn();
 
-		Utf8Entry nameUtf8 = cp.utf8Entry(METHOD_NAME);
-		Utf8Entry descUtf8 = cp.utf8Entry(METHOD_DESC);
-		FetchMethod fetch = new FetchMethod(nameUtf8, descUtf8, a);
+		return List.of(new FetchMethod(cp.utf8Entry(METHOD_NAME), cp.utf8Entry(METHOD_DESC), a), new FetchMethod(
+				cp.utf8Entry(OCTETS_NAME), cp.utf8Entry(OCTETS_DESC), buildOctets(cp, thisClass, objectArrayClass)));
+	}
 
-		return new FetchRuntime(fetch);
+	// _fetchOctets(v): an ArrayList with an Object[] header of rank 1 whose %array-alike
+	// is a byte[] -- the element type, through a displaced chain -- fills that byte[]
+	// with its elements up to the fill pointer. Locals: 0 = v, 1 = header, 2 = n,
+	// 3 = the octets, 4 = i.
+	private static MethodCode buildOctets(ConstantPool cp, ClassEntry thisClass, ClassEntry objectArrayClass) {
+		ClassEntry arrayListClass = cp.classEntry("java/util/ArrayList");
+		ClassEntry byteArrayClass = cp.classEntry("[B");
+		ClassEntry longClass = cp.classEntry("java/lang/Long");
+		ClassEntry numberClass = cp.classEntry("java/lang/Number");
+		MethodRefEntry alIsEmpty = cp.methodRef(arrayListClass, "isEmpty", "()Z");
+		MethodRefEntry alGet = cp.methodRef(arrayListClass, "get", "(I)Ljava/lang/Object;");
+		MethodRefEntry longIntValue = cp.methodRef(longClass, "intValue", "()I");
+		MethodRefEntry longValueOf = cp.methodRef(longClass, "valueOf", "(J)Ljava/lang/Long;");
+		MethodRefEntry numberByteValue = cp.methodRef(numberClass, "byteValue", "()B");
+		MethodRefEntry alike = cp.methodRef(thisClass, JvmArrayRuntimeBuilder.ALIKE, JvmArrayRuntimeBuilder.ALIKE_DESC);
+		MethodRefEntry rmGet = cp.methodRef(thisClass, JvmArrayRuntimeBuilder.RM_GET,
+				JvmArrayRuntimeBuilder.RM_GET_DESC);
+		MethodCode a = new MethodCode();
+		MethodCode.Label asItIs = a.newLabel();
+		a.aload(0).instanceOf(arrayListClass).ifeq(asItIs);
+		a.aload(0).checkcast(arrayListClass).invokevirtual(alIsEmpty).ifne(asItIs);
+		a.aload(0).checkcast(arrayListClass).loadConstant(0).invokevirtual(alGet).astore(1);
+		a.aload(1).instanceOf(objectArrayClass).ifeq(asItIs);
+		a.aload(1).checkcast(objectArrayClass).astore(1);
+		a.aload(1).loadConstant(0).aaload().checkcast(objectArrayClass).arraylength();
+		a.loadConstant(1).if_icmpne(asItIs);
+		JvmArrayRuntimeBuilder.emitActiveLength(a, longClass, objectArrayClass, longIntValue, 1, 2);
+		a.aload(0).iload(2).i2l().invokestatic(longValueOf).invokestatic(alike).astore(3);
+		a.aload(3).instanceOf(byteArrayClass).ifeq(asItIs);
+		a.loadConstant(0).istore(4);
+		MethodCode.Label loop = a.newBoundLabel();
+		MethodCode.Label done = a.newLabel();
+		a.iload(4).iload(2).if_icmpge(done);
+		a.aload(3).checkcast(byteArrayClass).iload(4);
+		a.aload(0).iload(4).loadConstant(1).iadd().invokestatic(rmGet);
+		a.checkcast(numberClass).invokevirtual(numberByteValue).bastore();
+		a.iinc(4, 1).goto_(loop);
+		a.labelBinding(done);
+		a.aload(3).areturn();
+		a.labelBinding(asItIs);
+		a.aload(0).areturn();
+		return a;
 	}
 
 	/**
@@ -306,7 +337,7 @@ final class JvmFetchRuntimeBuilder {
 
 	/** Loads local {@code slot} (a quoted runtime String) and strips the quotes. */
 	private static void stripQuotes(MethodCode a, int slot, ClassEntry stringClass, MethodRefEntry stringLength,
-			MethodRefEntry stringSubstring, @Nullable MethodRefEntry strvRef) {
+			MethodRefEntry stringSubstring, MethodRefEntry strvRef) {
 		a.aload(slot);
 		stripQuotesValue(a, stringClass, stringLength, stringSubstring, strvRef);
 	}
@@ -314,15 +345,12 @@ final class JvmFetchRuntimeBuilder {
 	/**
 	 * Strips the surrounding quotes off the String on top of the stack. A mutable
 	 * character vector renders to its quote-framed string first through {@code _strv} (a
-	 * concatenate/subseq/format-built URL, method, header or body -- the relay-handler
-	 * shape builds its upstream URL with {@code concatenate}); null without the array
-	 * runtime, where no character vector can exist.
+	 * concatenate/subseq/format-built URL, method or header -- the relay-handler shape
+	 * builds its upstream URL with {@code concatenate}).
 	 */
 	private static void stripQuotesValue(MethodCode a, ClassEntry stringClass, MethodRefEntry stringLength,
-			MethodRefEntry stringSubstring, @Nullable MethodRefEntry strvRef) {
-		if (strvRef != null) {
-			a.invokestatic(strvRef);
-		}
+			MethodRefEntry stringSubstring, MethodRefEntry strvRef) {
+		a.invokestatic(strvRef);
 		a.checkcast(stringClass); // [s]
 		a.dup(); // [s, s]
 		a.invokevirtual(stringLength); // [s, len]

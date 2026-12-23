@@ -99,6 +99,7 @@ import am.ik.rontolisp.reader.LispReadException;
 import am.ik.rontolisp.runtime.RontoCharFileReader;
 import am.ik.rontolisp.runtime.RontoCharFileWriter;
 import am.ik.rontolisp.runtime.RontoConditionVariable;
+import am.ik.rontolisp.runtime.RontoFetch;
 import am.ik.rontolisp.runtime.RontoInflate;
 import am.ik.rontolisp.runtime.RontoIoFileStream;
 import am.ik.rontolisp.runtime.RontoProcess;
@@ -3604,22 +3605,26 @@ public final class Environment implements Scope {
 				LispNames.FETCH + ": " + key.toLowerCase(Locale.ROOT) + " expects a positive integer of milliseconds");
 	}
 
-	// Resolves the :body option (default none). Must be a string when present.
-	// The request body: a string's text, a packed octet vector's octets (copied: the
-	// request outlives the call, the vector may not stay as it is), or null for none.
+	// The request body: a string's text, an (unsigned-byte 8) vector's octets, or null
+	// for none. Anything else is refused at the call, in the words every transport uses.
+	// The octets are a copy: the request outlives the call, the vector may not stay as
+	// it is. Copying is also what packs a vector with a fill pointer, an adjustable or a
+	// displaced one, each a general array.
 	private static @Nullable Object fetchBody(LispVal options) {
-		LispVal bodyVal = plistGet(options, ":BODY");
-		if (bodyVal instanceof LispNil) {
-			return null;
-		}
-		if (bodyVal instanceof LispString str) {
-			return str.value();
-		}
-		if (bodyVal instanceof LispIntVector octets && octets.width() == 8) {
-			return octets.octets().clone();
-		}
-		throw new LispEvalException(
-				LispNames.FETCH + " :body must be a string or an (unsigned-byte 8) vector, got: " + bodyVal.print());
+		return switch (plistGet(options, ":BODY")) {
+			case LispNil ignored -> null;
+			case LispString text -> text.value();
+			case LispIntVector packed when packed.width() == 8 -> packed.octets().clone();
+			case LispArray general when general.dimensions().length == 1
+					&& general.elementTypeCode() == ArrayElementTypes.UNSIGNED_BYTE_8 -> {
+				byte[] octets = new byte[general.effectiveLength()];
+				for (int i = 0; i < octets.length; i++) {
+					octets[i] = (byte) exactIntElement(LispNames.FETCH, general.readFlat(i));
+				}
+				yield octets;
+			}
+			default -> throw new LispEvalException(RontoFetch.BODY_REFUSAL);
+		};
 	}
 
 	private static List<HttpSupport.Header> parseHeaderAlist(LispVal headers) {

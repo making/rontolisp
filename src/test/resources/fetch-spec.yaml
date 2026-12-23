@@ -94,10 +94,17 @@ cases:
       "DELETE:"
   - name: an-octet-vector-body-is-sent-as-it-is
     source: |
-      (dolist (body (list (make-array 6 :element-type '(unsigned-byte 8)
-                                        :initial-contents '(255 254 65 0 128 127))
+      (defvar *octets* (make-array 6 :element-type '(unsigned-byte 8)
+                                     :initial-contents '(255 254 65 0 128 127)))
+      (dolist (body (list *octets*
                           (make-array 0 :element-type '(unsigned-byte 8))
-                          "é"))
+                          "é"
+                          (make-array 6 :element-type '(unsigned-byte 8) :fill-pointer 3
+                                        :initial-contents *octets*)
+                          (make-array 6 :element-type '(unsigned-byte 8) :adjustable t
+                                        :initial-contents *octets*)
+                          (make-array 3 :element-type '(unsigned-byte 8) :displaced-to *octets*
+                                        :displaced-index-offset 1)))
         (print (rontolisp:await
                 (body-text
                  (rontolisp:await
@@ -108,6 +115,9 @@ cases:
       "application/octet-stream|fffe4100807f"
       "application/octet-stream|"
       "application/octet-stream|c3a9"
+      "application/octet-stream|fffe41"
+      "application/octet-stream|fffe4100807f"
+      "application/octet-stream|fe4100"
   - name: two-requests-in-flight-settle-independently
     source: |
       (let ((p1 (rontolisp:fetch (url "/echo") (list :method "POST" :body "one")))
@@ -247,10 +257,12 @@ cases:
             (setq i (+ i 1)))
           (print bad)))
       ;; and one sent, longer than the sockets on its way hold: a component's host takes a
-      ;; piece at a time, and the origin reads none before the program's next request
-      (rontolisp:async-defun taken (key body)
+      ;; piece at a time, and the origin reads none before the program's next request. What
+      ;; is sent is the body as the call found it: a store after it (OTHER) comes too late
+      (rontolisp:async-defun taken (key body other)
         (let ((sent (rontolisp:fetch (url (concatenate 'string "/taken?" key))
                                      (list :method "POST" :body body))))
+          (setf (aref body (- (length body) 1)) other)
           (rontolisp:await (rontolisp:fetch (url (concatenate 'string "/release?" key))))
           (rontolisp:await (body-text (rontolisp:await sent)))))
       ;; as a text, and as octets that no text holds as they are
@@ -260,8 +272,8 @@ cases:
         (dotimes (i 20)
           (setq text (concatenate 'string text text)
                 octets (concatenate '(vector (unsigned-byte 8)) octets octets)))
-        (print (rontolisp:await (taken "@LEG@-text" text)))
-        (print (rontolisp:await (taken "@LEG@-octets" octets))))
+        (print (rontolisp:await (taken "@LEG@-text" text #\x)))
+        (print (rontolisp:await (taken "@LEG@-octets" octets 1))))
     expected: |
       300000
       NIL
@@ -293,13 +305,28 @@ cases:
     expected: |
       T
       ("a=1" "b=2")
-  - name: an-unsupported-method-signals-at-the-call
+  - name: an-unsupported-method-or-body-signals-at-the-call
     source: |
       (print (handler-case (progn (rontolisp:fetch (url "/hello") (list :method (string-upcase "bogus")))
                                   :no-signal)
                (error () :signalled-at-fetch)))
+      (dolist (body (list 42 #\a 'abc :abc t (list 1 2 3) (vector 1 2 3)
+                          (make-array 3 :element-type '(unsigned-byte 16))
+                          (make-array '(2 2) :element-type '(unsigned-byte 8))))
+        (print (handler-case (progn (rontolisp:fetch (url "/hello") (list :method "POST" :body body))
+                                    :no-signal)
+                 (error (c) (princ-to-string c)))))
     expected: |
       :SIGNALLED-AT-FETCH
+      "fetch: :body expects a string or an (unsigned-byte 8) vector"
+      "fetch: :body expects a string or an (unsigned-byte 8) vector"
+      "fetch: :body expects a string or an (unsigned-byte 8) vector"
+      "fetch: :body expects a string or an (unsigned-byte 8) vector"
+      "fetch: :body expects a string or an (unsigned-byte 8) vector"
+      "fetch: :body expects a string or an (unsigned-byte 8) vector"
+      "fetch: :body expects a string or an (unsigned-byte 8) vector"
+      "fetch: :body expects a string or an (unsigned-byte 8) vector"
+      "fetch: :body expects a string or an (unsigned-byte 8) vector"
   - name: a-transport-failure-signals-at-the-await
     source: |
       (defvar *refused* (rontolisp:fetch "http://127.0.0.1:1/refused"))

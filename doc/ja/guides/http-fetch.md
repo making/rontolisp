@@ -84,7 +84,7 @@ Clojure のプログラムは [`rontolisp.http-client`](../clojure/reference/htt
 
 省略可能な第2引数はオプションのプロパティリストで、`:method`
 (文字列、デフォルト `"GET"`)、`:headers` (`(name . value)` の文字列ペアの
-alist)、`:body` (文字列) を指定できます:
+alist)、`:body` (文字列、バイナリなら `(unsigned-byte 8)` のベクター) を指定できます:
 
 ```lisp
 ;; GETリクエスト（ヘッダーは (name . value) 文字列ペアの alist）
