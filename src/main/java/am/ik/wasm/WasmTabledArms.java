@@ -69,11 +69,11 @@ import org.jspecify.annotations.Nullable;
  * next arm), reads a local of the function that is neither an argument of the call nor
  * written by the arm first, or stands in a {@code try_table}, whose handlers a tail call
  * leaves. A test in front of the index that goes to the default's arm (a key that is no
- * fixnum) answers the default's slot. This pass is the last over a module: every other
- * pass leaves a module with a table as it is. The table {@link WasmKeyedCallees} makes in
- * front of this pass is the one the arms go on in, behind its slots: a module has one
- * table, of at most {@link #MAX_SLOTS} slots, and a dispatch that would pass them stays
- * as it is.
+ * fixnum) answers the default's slot. Behind this pass only {@link WasmOperandParams} and
+ * {@link WasmIndexOrder} read a module with a table; any other leaves it as it is. The
+ * table {@link WasmKeyedCallees} makes in front of this pass is the one the arms go on
+ * in, behind its slots: a module has one table, of at most {@link #MAX_SLOTS} slots, and
+ * a dispatch that would pass them stays as it is.
  */
 public final class WasmTabledArms {
 

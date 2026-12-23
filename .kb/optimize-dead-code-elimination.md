@@ -1319,8 +1319,9 @@ hello-mvcfn-spring 2,450,182 / 887,565 -> 2,448,269 / 887,626. Pin: `WasmLocalCo
 `WasmTreeShakerCorpusTest`.
 
 ### The indices by use
-`am.ik.wasm.WasmIndexOrder.reorder`, the last step of `shakeCore` (behind `WasmDataPack`): an
-index is a LEB128 wherever it is named -- one byte below 128, two below 16,384 -- so the defined
+`am.ik.wasm.WasmIndexOrder.reorder`, the last step of `shakeCore` (behind `WasmDataPack`; at
+the size levels again behind each pass that adds functions, the tables included): an index is
+a LEB128 wherever it is named -- one byte below 128, two below 16,384 -- so the defined
 functions and globals the code names most take the short ones; imports keep theirs, a global
 follows any its initializer reads. **The ones that take indices of one length keep the order
 they had**: sorted whole by use, spring-di's default module was the same 4,615,432 B but gzip
@@ -1485,188 +1486,62 @@ No module is larger raw; gzip is larger for most (the two bytes deflate had fold
 new bytes): the Java examples +1 to +246 B, `size-report`'s rows +1 to +184 B.
 Pins: `WasmI31ArgumentsTest`, `WasmTreeShakerCorpusTest`.
 
-### Functions the same but for their callees, one body (`--optimize=size`)
-`am.ik.wasm.WasmCalleeParams.merge`, at the size level, in front of the shake, after
-`WasmConstantParams`: two or more defined functions of one type whose code entries differ
-only in the callee immediates of some `call`/`return_call` instructions share an appended
-function taking one extra `(ref null $calleeType)` parameter per varying call site, behind
-the function's own parameters; the shared body pushes the parameter and uses `call_ref` /
-`return_call_ref` (the type index the callees canonically share, checked with
-`WasmBodyFolder.typeEquivalenceKeys`; callees of different signatures decline the group). A
-member is a stub (`local.get` its parameters, `ref.func` its callees, `return_call` the
-shared function) or gone, every call of it pushing its callees' `ref.func`s and calling the
-shared function, only where nothing but a call names it. Members with the same callees are
-one set to the duplicate-body fold (counted, stubbed or dropped as one).
+### Functions the same but for their operands, one body (`--optimize=size`)
+`am.ik.wasm.WasmOperandParams`, at the size levels, twice in `WasmLispCompiler.shakeCore`:
+`mergeAhead` over the ordered module in front of the runs, `merge` behind the tables, then
+`WasmIndexOrder` once more. Functions of one type whose instructions are the same but for
+what some of them push or name -- a number, the global a `global.get` reads, the function a
+`ref.func` names or a call calls -- share an appended body reading each operand that differs
+from a parameter (a callee through `call_ref`), the operands that differ alike one parameter.
+A member is a stub (the parameters the body reads, its operands, a `return_call`) or gone,
+every call of it pushing its operands; functions the same in every operand are one. A group
+is parted by the values of an operand where the parts save more; four rounds at most.
+`WasmConstantParams` stays in front of the shake: without it Boot's Worker is 17,009 B larger.
 
-- **A declarative element segment is required**: every function `ref.func` names must be
-  declared in an element segment. The pass appends one (`flags 3`, elemkind `0x00`,
-  `vec(funcidx)`) naming each varying callee of every accepted plan, sorted and unique;
-  imported functions may be declared (validated: `elem declare func $imp`; an exported
-  function needs none, but the pass declares uniformly). The shake rebuilds the segment
-  with the surviving function remap and drops entries whose function dies (nothing executes
-  them) and names a function several entries fold into once (sorted, unique); the segment
-  is not a root. Every pass after the merge reads the form:
-  `WasmCodeModel`/`WasmSections` decode `0x14`/`0x15` (`call_ref`/`return_call_ref`,
-  typeidx), `0xD2` (`ref.func`, funcidx); `WasmOutliner`'s stack walk gives `ref.func` its
-  `(ref $type)` and `call_ref`/`return_call_ref` their pop/push (without it its windows
-  declined every rewritten body: +62 KB on rest-controller); `WasmI31Arguments` treats
-  only a table as `tables` (a declarative element holds no indirect target; `ref.func`
-  sites mark their targets named so an in-place rebox never changes a referenced
-  signature); `WasmLiteralTable` no longer bails on an element section (it counts
-  `ref.func` sites, not the declaration); `WasmLocalCoalesce` gives `call_ref` the
-  throwing edge of a call.
-- **A function a call does not name is not gone when a `ref.func` names it**: the shake
-  follows `ref.func` as an edge; `WasmCalleeParams` marks any function named by anything
-  but a call as named (no drop, stub only), and a function that appears as a varying
-  callee of an accepted plan stays (a stub, or untouched when not a member) -- a call of a
-  dropped member pushes `ref.func` of its callees, which must name live functions; the
-  plans are re-planned with those funcs named until fixed. `WasmInliner` counts only
-  `call`/`return_call` as call sites and blocks `ref.func`-named callees from being moved
-  or treated as unreferenced.
-- **Roots are the shake's, not `reachableBodies`' alone**: a function reachable only from
-  an unread host-cell hook export is dropped by the shake; merging it would count bytes
-  already free and its `ref.func`s could keep it alive. `WasmTreeShaker.reachableBodies`
-  has an overload taking `hostCellHooks`; the compiler passes the same list.
-- **Callees the fold makes one are one callee**: the merge keys each call on the first
-  reachable function `WasmBodyFolder.fold` makes its callee one with (the fold the shake
-  runs behind the merge), so members whose callees fold are one set and a site whose
-  callees fold does not vary. Counting them apart was the loss the floors stood in for: a
-  group of 48 forwarders in `yavi/Booking.java` counted at 0 B made the shaken module
-  218 B larger (its 48 callees fold into 3); the declarative segment also listed each
-  folded survivor once per name it had. With both fixed, the same groups with no floor
-  grew no Java example (37 smaller, 0 larger). The fold costs 0.45-0.65 s on the Spring
-  closed modules (a build of some 4 min).
-- **The outliner's runs are charged, and a group must count a floor**: the outliner runs
-  after the shake over the bodies the merge replaces, so the runs it would share across
-  them are bytes this pass does not win; its later rounds share the calls of the
-  functions it made over the same bodies. `WasmOutliner.savingByFunction(module, only)`
-  runs the outliner's window selection over the candidate bodies alone and gives each
-  function its share of a run's saving. A group of k distinct bodies is charged that sum
-  times `1 + 1/(k-1)` (a pair twice), and must count 0 B as a pair,
-  `MIN_SAVING_PER_MEMBER` 1 B a member otherwise. With the callees folded, what is left
-  is the outliner's: in `httpbin-ningle` a group of 8 counted at 1 B was 7 B smaller
-  through the index order and 108 B larger after the outliner, 71 B of it the function
-  section: measured with the types not ordered by use (since then they are, "The
-  indices by use"), the merge's new type moves one of the outliner's appended types from index
-  127 to 128 and each function of it pays a byte. With the types ordered: no floor at all
-  made `httpbin-ningle` 12 B larger (every other measured module the same or smaller), the
-  pair's floor 16 -> 0 with 1 B a member grew none (numbers below).
-- **What the estimate predicts** (measured 2026-12-21, each group at the margin flipped
-  alone; L = the group's counted net minus the module bytes it saved): for a pair L is
-  1.5-2.7 times the estimate (`hello-jdbc/Visits` 863 / 320, `jdbc/Notes` 873 / 404,
-  `http/Server` 271 / 186) but a pair estimated at 2 lost 61 (`Greeting`) and six of
-  `logging/App` at 14-56 saved 175-206 more than counted; for the seven
-  `HelloController$Members.A$..hashCode()` of rest-controller's closed component L is
-  some 650 at an estimate of 509-781. Two other estimates predict worse: the outliner
-  over the group's bodies alone (L 1.2-4.2 times it), and the places a merge takes from
-  the runs chosen over every body (a place at one instruction in every member kept once,
-  others lost; L 2.3-4.6 times it). A pair's bodies past the shared one lose what the
-  outliner's later rounds share and, with the parameters the merge appends, their
-  locals' indices move, so windows they shared with other bodies no longer match.
-- **Trap, a group at the margin flips with any change of the program**: the estimate over a
-  group moves with the bodies elsewhere. Under the pair's charge for every group, a change
-  of 20 B in `java.lang.Class` took the seven `hashCode()` above (saved 1,764, shared 306)
-  from 509 to 781 estimated and declined them, the module some 800 B larger than merged.
-  At `1 + 1/6` they are charged 905 and merged either way. A group still flips at its
-  margin; where the charge is near what the module shows, a flip there costs little.
-- Measured 2026-12-21 against f27c76b54 (raw / gzip -9 -n change; CLI, `SOURCE_DATE_EPOCH`
-  set): rest-controller closed component 2,483,809 -> 2,480,608 (-3,201 / +552), its
-  Worker 2,145,963 -> 2,143,703 (-2,260 / +791), Boot closed component 5,568,256 ->
-  5,562,086 (-6,170 / +1,436), Boot Worker (start-up image) 5,039,833 -> 5,037,628
-  (-2,205 / +2,278), mvcfn-spring Worker 1,850,951 -> 1,849,843 (-1,108 / +646),
-  hello-mvcfn-spring Worker 926,895 -> 926,807 (-88 / +57), hello-servlet Worker
-  220,175 the same. The Java examples at size (P1 or reactor, and component; 46
-  modules): 22 smaller, 24 the same, 0 larger (raw -6,678, gzip +1,818). `size-report`'s
-  size rows, its Lisp and Java Worker rows and the ci-spec corpus at size (5,549,291 ->
-  5,548,854): 16 smaller, 16 the same, 0 larger (raw -1,429, gzip +414). Not taken: no
-  charge with the 64 B floor (14 Java examples larger, up to +339).
-- Measured 2026-12-21 against 052a0bb20, the callees folded, the segment unique and the
-  floors 16 / 1 (raw / gzip -9 -n; same CLI): Boot closed component 5,562,086 / 2,526,462
-  -> 5,534,543 / 2,527,137, Boot Worker 5,037,628 / 2,458,898 -> 5,015,126 / 2,458,367,
-  rest-controller closed 2,480,608 / 1,164,060 -> 2,475,350 / 1,163,662, its Worker
-  2,143,703 / 1,058,072 -> 2,139,004 / 1,058,978, mvcfn-spring Worker 1,849,843 /
-  918,224 -> 1,847,555 / 918,240, hello-mvcfn-spring Worker 926,807 / 502,895 -> 926,399
-  / 503,128, hello-servlet Worker 220,175 the same. Java examples at size: 34 smaller, 12
-  the same, 0 larger (raw -14,602, gzip +731); `size-report` rows and the corpus
-  (5,548,854 -> 5,548,595): 7 smaller, 25 the same, 0 larger (raw -743, gzip +172); the
-  default level byte-identical; wasmtime output of every P1 example and the corpus the
-  same. The unique segment alone: Java examples 23 smaller, 0 larger (raw -1,248, gzip
-  -596). Not taken: no floor (Boot closed -3,322, Boot Worker -2,279, rest Worker -1,211
-  more, Java examples -4,104 more, but `httpbin-ningle` +125 and `httpbin-tiny-routes`
-  +53 against 052a0bb20).
-- Measured 2026-12-21 against 74b4bf0b3 (the types ordered by use), the pair's floor 16 ->
-  0, 1 B a member kept (raw / gzip -9 -n; same CLI): Boot closed component 5,533,010 /
-  2,526,579 -> 5,531,343 / 2,526,950, Boot Worker 5,013,536 / 2,457,626 -> 5,012,533 /
-  2,458,631, rest-controller closed 2,474,309 / 1,163,700 -> 2,473,680 / 1,163,832, its
-  Worker 2,138,158 / 1,058,761 -> 2,137,499 / 1,059,005, mvcfn-spring Worker 1,846,757 /
-  917,835 -> 1,846,306 / 918,461, hello-mvcfn-spring Worker 926,083 / 503,105 -> 926,005 /
-  503,132, hello-servlet Worker the same. Java examples at size: 31 smaller, 15 the same, 0
-  larger (raw -3,469, gzip +1,680); `size-report` rows and the corpus: 12 smaller, 20 the
-  same, 0 larger (raw -547, gzip +367); the default level byte-identical; wasmtime output of
-  every P1 example and the corpus the same. Not taken: no floor at all (Boot closed -1,717,
-  rest Worker -554 more, Java examples -723 more, gzip +431 more; `httpbin-ningle` +12).
-- Limits: `MAX_PARAMS` 1,000; one round; a table section declines the pass (no table is
-  emitted). Costs count stub bytes (`sizeU(shared)`), or calls times pushed `ref.func`
-  bytes plus any growth of the call's index operand, the declarative segment each newly
-  named callee adds (`1 + sizeU(callee)`, 4 B header for the first), and the outliner's
-  share above: without the segment, a module of 7-byte forwarders grew 14 B
-  (`wit/shapes/Shapes.java`), and charging it declines both of its plans (back to
-  109,158 B).
-- Group counts on the 2026-12-17 integration (raw modules, all defined functions; groups
-  with no mixed callee signatures in parentheses): rest-controller `Application` 532
-  groups / 2,549 functions / 61,314 body B (491 / 2,061 / 55,398), hello-mvcfn-spring 449
-  / 1,962 / 43,895 (416 / 1,561 / 39,173). Uncharged, `Application` accepted 268 plans
-  (1,912 members: 1,608 dropped, 304 stubbed) and declared 1,999 functions; with the
-  outliner priced and the 64 B floor it accepts fewer and the module is 2,931,796 B.
-- Measured 2026-12-17 (CLI, raw / gzip -9 -n; unmerged -> priced; the uncharged merge in
-  parentheses where it differs): rest-controller `Application` 2,941,070 / 1,054,206 ->
-  2,931,796 / 1,055,822 (uncharged 2,927,239 / 1,057,067), `WebMvcApplication` 2,397,488
-  / 843,317 -> 2,392,285 / 843,565 (uncharged 2,387,746 / 847,099), hello-mvcfn-spring
-  2,448,269 / 887,614 -> 2,443,264 / 888,281 (uncharged 2,440,745 / 889,365), mvcfn-spring
-  2,527,617 / 914,047 -> 2,522,355 / 913,746 (uncharged 2,518,876 / 915,855),
-  spring-proxies 4,629,298 / 1,131,328 -> 4,624,095 / 1,131,519 (uncharged 4,619,556 /
-  1,134,819), spring-di at size 1,799,875 / 838,830 -> 1,793,076 / 839,856 (uncharged
-  1,788,572 / 841,658), its component 1,810,590 / 844,699 -> 1,803,793 / 844,762
-  (uncharged 1,799,360 / 846,911), the lite Worker 303,526 / 117,423 unchanged, the
-  spring-boot-webmvc Worker (`mvn package`) 7,158,931 / 2,444,686 -> 7,097,922 /
-  2,445,374 (uncharged 7,081,148 / 2,452,280); the default level is unchanged. The Java
-  examples at size: priced 17 smaller, 14 the same, 0 larger (raw -21,267, gzip +2,796),
-  uncharged 21 smaller, 9 the same, 1 larger (`Uploads.java` 254,107 -> 254,121, raw
-  -34,696, gzip +13,926). The ci-spec corpus at size: wasi 5,646,637 / 1,593,714 ->
-  5,644,228 / 1,593,599, nowasi 7,366,127 / 1,532,614 -> 7,363,564 / 1,531,639 (uncharged
-  wasi -5,397, nowasi -5,420); default modules differ only in the embedded build
-  timestamp; wasmtime output identical. `size-report`'s 39 rows: priced 15 smaller, 24 the
-  same, 0 larger (raw -6,542, gzip +1,454); uncharged 22 smaller, 17 the same, 0 larger
-  (raw -26,035, gzip +7,921). The raw win is smaller than the pass's own estimate: the
-  index of an appended shared body is a three-byte LEB before the index order, the cost
-  counts neither that nor the calls' operand growth, the outliner's later rounds and
-  greedy choices move, and the floor declines marginal groups. The gzip loss is the
-  repetition the shared bodies no longer carry: on `Application` the code section is
-  10,705 B smaller raw and its own gzip 498 B smaller, while the declarative element
-  segment adds 1,210 raw / 828 gzip and the file's gzip grows 1,616 B; gzip is not the
-  minimized number.
-- First-request `call_ref` counts (node 24.22.3, `--emit-js-glue`, GET `/`, counters added
-  by instrumentation): 207 merged bodies in `Application` (423 static
-  `call_ref`/`return_call_ref` sites) execute 19,424 instructions in 9,427 shared-body
-  invocations, 49 bodies called (top 2,802 `Reflective$Plain.toString`, 1,674
-  `Hashtable.forEach`, 1,211 `TypeMappedAnnotations.get`, 632, 619, 542, 357, 305, 255,
-  208); hello-mvcfn-spring 343 bodies / 280 sites expose 559 instructions in 348
-  invocations, 32 bodies called (top 78 `HashMap.containsKey`, 66 `Hashtable.get`, 39
-  `Properties.forEach`). None reaches 10,000 in the first request; no group is unmerged
-  on call count.
-- Served corpus closed lane (`FetchSpecE2eTest#javaHttpServer
-  -Drontolisp.fetch-spec.profiles=spring`, 2026-12-17, uncharged merge): 1,280 tests, 0
-  failures, 0 errors, 26 skipped (16 native legs without a linux-x86_64 precompile shim,
-  3 closed legs kept as size where host-timer/sockets keep the scheduler, 2 no-wasi
-  filesystem, 2 WIT-native, 1 keyvalue, 1 serve file, 1 blobstore). Reactor and closed
-  legs ran on node v24.22.3 (the closed Workers carry `call_ref`/`return_call_ref` and
-  the declarative element segment); component legs ran on wasmtime 51.0.0.
-- Pins: `WasmCalleeParamsTest` (a `call` group and a `return_call` group whose bodies
-  write a local each step so the outliner cannot share them: stub, pushes, declarative
-  segment, validate, wasmtime answer, shake/index-order round trips; and shareable bodies
-  stay apart with `WasmOutliner.savingByFunction` positive; three short bodies merge, the
-  same pair does not, three whose callees fold do not; a folded survivor declared once), `WasmTreeShakerCorpusTest`
-  (the corpus at size validates, no module grows).
+- **A global pushed at the entry is the one the body would read** where it is immutable;
+  where only the start writes it (the start function, the function the host enters once, what
+  only these call) and the reader is no part of the start and does not reach the function
+  entered once; or in front of the body's first call and first write of a global. An exported
+  global, and one a body the model does not read names, count as written anywhere.
+- **In front of the runs a group is charged what they would save of its members**
+  (`WasmOutliner.savingByFunction`, once; a factor for a pair saves less): uncharged, the
+  ci-spec corpus grew 2,916 B. Behind the tables the bytes are counted as they stay, so no
+  module grows. The second merge alone saves four fifths of what the two do.
+- **A group at the margin flips with any change of the program**: its charge moves with the
+  bodies elsewhere, so a small change can show a few hundred bytes that are not its own.
+- **No operand where a table takes the call, or the first request pays**: an arm that pushes
+  is a function of its own, and two of Boot's dispatches whose arms pushed were no longer
+  tabled: 203 KB of machine code more at the first `GET /`, the first fetch 311.8 -> 330.7
+  ms (21 pairs). In front of the tables, then, the callees of the type most of a dispatch's
+  arms call, and a value dispatcher's, are stubs or as they were; and no member pushes a
+  dispatcher's callee of another type, which `WasmKeyedCallees` retypes only while nothing
+  but calls name it (else 94-110 forwarders more compiled by `_initialize`).
+- **A stub is a hop**: only where at most 32 calls name the function and the stub is 4 B
+  under its body. Boot's first request enters 2,873,695 functions, 3,141,529 with every stub
+  that saves a byte (two helpers of 168,137 and 41,007 entries) and 2,904,383 with these, for
+  0.7 KB of the 62.
+- **What `ref.func` names is declared**: a declarative segment (`flags 3`) of the functions
+  no export, slot or global's initializer names. A pass behind the first merge reads
+  `ref.func`, `call_ref` and the segment; a stack walk that does not declines every body
+  rewritten.
+- node 24 and wasmtime refuse a function type of more than 1,000 parameters.
+
+Measured 2026-12-23 on `be56aca7a` (raw / gzip -9), the index order behind the tables in it
+(alone Boot's Worker -3,364 B, hello-ningle's -1,421) and the merge of callees alone it
+replaced in the figures before: Boot's Worker 3,832,106 / 2,005,108 -> 3,769,992 /
+2,007,929, spring-boot-rest-client's 3,915,544 / 2,043,433 -> 3,853,302 / 2,045,301,
+rest-controller's 1,741,269 / 882,988 -> 1,729,440 / 884,496, mvcfn `-Pspring`'s 1,544,899 /
+779,878 -> 1,534,195 / 781,610, hello-mvcfn `-Pspring`'s 736,273 / 413,718 -> 733,720 /
+413,886, hello-servlet's 197,151 / 87,301 -> 196,500 / 87,506, hello-clack's 694,120 /
+280,661 -> 687,145 / 281,161, hello-ningle's 1,405,415 / 531,517 -> 1,376,944 / 532,617, the
+ci-spec corpus 4,168,305 / 1,323,806 -> 4,080,169 / 1,329,810. Of 88 modules (the Java
+examples, size-report's, the corpus, the Workers and the served components' cores) 78
+smaller, 10 the same, none larger: -769,787 / +41,835. The first fetch under node 24, two
+builds started together, the median of the differences: Boot's +0.5 ms of 316 (81 pairs),
+rest-controller's +1.3 of 206 (41), hello-ningle's -3.4 of 199 (41). `shakeCore` of Boot's
+Worker 271 -> 291 s of CPU (medians of three pairs).
+Pins: `WasmOperandParamsTest`, `WasmIndexOrderTest` (a table's segments follow),
+`WasmTreeShakerCorpusTest`.
 
 ### Code no path reaches, and blocks no branch names (every level)
 `am.ik.wasm.WasmUntargetedBlocks.unwrap`, the last step of `WasmLispCompiler.shakeCore` at
@@ -1724,8 +1599,8 @@ Pins: `WasmUntargetedBlocksTest` (a body a rule), `WasmTreeShakerCorpusTest` (ev
 and round-tripped).
 
 ### The arms of a dispatch, a table of functions (`--optimize=size`)
-`am.ik.wasm.WasmTabledArms.table`, the last step of `shakeCore` at the size
-levels, behind `WasmUntargetedBlocks`: a `br_table` whose every arm leaves the function (a
+`am.ik.wasm.WasmTabledArms.table`, in `shakeCore` at the size levels, behind
+`WasmUntargetedBlocks` and `WasmKeyedCallees`: a `br_table` whose every arm leaves the function (a
 `return`, a tail call, a trap) is `INDEX; return_call_indirect` through the module's one
 table (`funcref`, an active element segment of function indices), slot `BASE + i` the
 function of label `i`'s arm and the slot behind the labels the default's. An arm was a
@@ -1783,8 +1658,9 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
   to a third 3,851,946-3,853,432 and no less machine code. The arms of a table over class
   objects that are the same but for the global they read (`%class-annotations%placed`'s,
   651 B of 3,751) stay.
-- **Every other pass leaves a module with a table as it is**, so this one is the last and
-  writes what `wasm-tools` writes back (the round-trip oracle): table `70 01 n n`, segment
+- **Only `WasmOperandParams` and `WasmIndexOrder` read a module with a table**; every other
+  pass leaves it as it is, so these two alone run behind this one. It writes what
+  `wasm-tools` writes back (the round-trip oracle): table `70 01 n n`, segment
   `00 41 00 0b vec(funcidx)` behind the declarative one, `13 type 00`. A table
   `WasmKeyedCallees` made in front of it is the one the arms go on in, behind its slots
   (below: one table a module, 20,000 slots).
@@ -1836,8 +1712,8 @@ default's arm behind the call and a function of the callees' type, the declines)
 `WasmTreeShakerCorpusTest` (the corpus at size validated and round-tripped).
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
-`am.ik.wasm.WasmKeyedCallees.table`, the last step of `shakeCore` at the size levels but
-for `WasmTabledArms` behind it. A per-arity dispatcher reads the closure's funcId, and
+`am.ik.wasm.WasmKeyedCallees.table`, in `shakeCore` at the size levels, in front of
+`WasmTabledArms`. A per-arity dispatcher reads the closure's funcId, and
 where the module's table holds a function of the dispatcher's own type under it, calls it
 in front of what is left of its ladder: `block (result funcref) ENV ARGS SLOT table.get 0
 br_on_cast_fail 0 func (ref T) return_call_ref T end drop`. A ladder held a label for

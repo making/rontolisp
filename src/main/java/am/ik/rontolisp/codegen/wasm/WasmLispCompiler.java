@@ -11754,36 +11754,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			runtimeOrHeld = f -> f + importShift >= emitted ? runtimeHeld.get(f + importShift - emitted)
 					: runtime.test(f);
 			emittedOrHeld = emitted + members.length;
-			// Then the functions the same but for the functions they call, one body
-			// taking
-			// those callees as funcref parameters through call_ref
-			// (.kb/optimize-dead-code-elimination.md, "Functions the same but for their
-			// callees, one body"): a declarative element segment declares what ref.func
-			// names, and the shake drops the ones no call names any more.
-			am.ik.wasm.WasmCalleeParams.Merged calleeMerged = am.ik.wasm.WasmCalleeParams.merge(coreModule,
-					f -> f == build || f == counted || pinnedSet.contains(f), hostCellHooks);
-			int[][] calleeMembers = calleeMerged.members();
-			if (calleeMembers.length > 0) {
-				coreModule = calleeMerged.module();
-				int base = emittedOrHeld;
-				java.util.function.IntPredicate before = runtimeOrHeld;
-				java.util.BitSet calleeRuntime = new java.util.BitSet();
-				for (int i = 0; i < calleeMembers.length; i++) {
-					for (int m : calleeMembers[i]) {
-						if (before.test(m - importShift)) {
-							calleeRuntime.set(i);
-						}
-					}
-					if (funcNames != null) {
-						int first = calleeMembers[i][0] - importShift;
-						funcNames.put(base + i - importShift,
-								funcNames.getOrDefault(first, "_func_" + first) + "%callees");
-					}
-				}
-				runtimeOrHeld = f -> f + importShift >= base ? calleeRuntime.get(f + importShift - base)
-						: before.test(f);
-				emittedOrHeld = base + calleeMembers.length;
-			}
 		}
 		// Last, over the shaken bodies, the locals: the ones of a type never live at once
 		// share a slot (Ctx.allocTemp never recycles one, and V8's baseline compiler
@@ -11838,14 +11808,21 @@ public final class WasmLispCompiler implements LispCompiler {
 		shaken = ordered.module();
 		int @Nullable [] finalRemap = composed(remap, ordered.funcRemap());
 		if (prefersSize) {
-			// At the size level, over the ordered module, the runs of instructions the
-			// module repeats, each a function its places call
-			// (.kb/optimize-dead-code-elimination.md, "A run of instructions, once"): a
-			// frame more wherever one stood, so not at the speed level, and not in the
-			// runtime's functions nor in the ones the passes above made, which every
-			// path of a program runs through.
-			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outline(shaken,
+			// At the size level, over the ordered module, the functions the same but for
+			// what their instructions push or name are one body taking those operands
+			// (.kb/optimize-dead-code-elimination.md, "Functions the same but for their
+			// operands, one body"), where that saves more than the runs behind it would.
+			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.mergeAhead(shaken,
+					finished(FUNC_START + importShift, finalRemap), finished(dispatchers.callers(), finalRemap),
 					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld));
+			finalRemap = composed(finalRemap, merged.funcRemap());
+			// Then the runs of instructions the module repeats, each a function that is
+			// called where one stood (.kb/optimize-dead-code-elimination.md, "A run of
+			// instructions, once"): a frame more there, so not at the speed level, and
+			// not in the runtime's functions nor in the ones the passes in front of the
+			// shake made, which every path of a program runs through.
+			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outline(merged.module(),
+					merged.whole()::get);
 			shaken = outlined.module();
 			finalRemap = composed(finalRemap, outlined.funcRemap());
 			// Then the calls that box a function's last argument pass the i32, the callee
@@ -11876,11 +11853,19 @@ public final class WasmLispCompiler implements LispCompiler {
 			// one call through a table of functions, an arm a slot
 			// (.kb/optimize-dead-code-elimination.md, "The arms of a dispatch, a table
 			// of functions"). An indirect call where a branch and a direct one stood, so
-			// not at the speed level; and the last, since every pass above leaves a
-			// module with a table as it is.
+			// not at the speed level; and behind the passes that read no table.
 			shaken = am.ik.wasm.WasmKeyedCallees.table(shaken, finished(dispatchers.callers(), finalRemap),
 					finished(dispatchers.readers(), finalRemap), dispatchers.funcIds());
 			shaken = am.ik.wasm.WasmTabledArms.table(shaken);
+			// Last, the operands' merge again, over bodies no pass changes any more, and
+			// the indices by use with the functions and types the passes since the first
+			// order added.
+			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,
+					finished(FUNC_START + importShift, finalRemap));
+			finalRemap = composed(finalRemap, merged.funcRemap());
+			am.ik.wasm.WasmIndexOrder.Reordered last = am.ik.wasm.WasmIndexOrder.reorder(merged.module());
+			shaken = last.module();
+			finalRemap = composed(finalRemap, last.funcRemap());
 		}
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
@@ -11891,10 +11876,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	// The functions of the module as the shake received it, by the index the finished
 	// module gives them; one the shake dropped is left out.
 	private static int[] finished(int[] functions, int @Nullable [] remap) {
-		return Arrays.stream(functions)
-			.map(f -> remap == null ? f : f < remap.length ? remap[f] : -1)
-			.filter(f -> f >= 0)
-			.toArray();
+		return Arrays.stream(functions).map(f -> finished(f, remap)).filter(f -> f >= 0).toArray();
+	}
+
+	// One of them, -1 where the shake dropped it.
+	private static int finished(int function, int @Nullable [] remap) {
+		return remap == null ? function : function < remap.length ? remap[function] : -1;
 	}
 
 	/**

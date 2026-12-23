@@ -1773,9 +1773,9 @@ budget's unit.
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A boxed constant
   once"; `mvn package` on integration 4f042c60f): `rest-controller` 2,941,070 / 1,054,210,
   `hello-mvcfn-spring` 2,448,268 / 887,611, deployed so (2026-12-17, wrangler 4.173.1:
-  2,877.99 KiB / gzip 1,045.79, 2,396.73 / 878.14; the same answers). With the callee merge, a
-  boxed constant no citation and classes kept apart (below; `mvn package` on integration
-  8c05e5e98): `rest-controller` 2,930,516 / 1,055,543 (gzip +1,333), `hello-mvcfn-spring`
+  2,877.99 KiB / gzip 1,045.79, 2,396.73 / 878.14; the same answers). With the bodies the
+  same but for their callees merged, a boxed constant no citation and classes kept apart
+  (below; `mvn package` on integration 8c05e5e98): `rest-controller` 2,930,516 / 1,055,543 (gzip +1,333), `hello-mvcfn-spring`
   2,419,231 / 876,838, deployed so (2026-12-17, wrangler 4.173.1: 2,867.58 KiB / gzip
   1,045.98, 2,368.26 / 870.27; the same answers). The tables
   `%java-monitor` and `%java-record-array` keep are keyed the same way.
@@ -2781,8 +2781,8 @@ budget's unit.
     38, putVal 40, resize 40, containsKey 12); `join` inclusive 1715 (widened 1202, union
     173).
   - **the backend** (7623 samples under JFR): `shakeCore` 2638 (~29 s:
-    `WasmRefTypeFolder` 497, `WasmOutliner` 431, `WasmCalleeParams` 418,
-    `WasmConstantParams` 290, `decode` 275, `WasmDataPack.compress` 85);
+    `WasmRefTypeFolder` 497, `WasmOutliner` 431, the merge of callees (since then
+    `WasmOperandParams`) 418, `WasmConstantParams` 290, `decode` 275, `WasmDataPack.compress` 85);
     `expandTopLevelDefinitions` 905 (~10 s: `isProperList` 144, `usesSymbol` 132,
     `LispNames.isQuote` 102, `toList` 97, `RuntimeNameProducers.scan` 94, `rebuildSpine` 72,
     `GlobalVarCollector` 72, `BuiltinFunctionWrappers` 69); the expression, let and if
@@ -2801,7 +2801,7 @@ budget's unit.
     `WasmArityBundler.bundle` 0.78, `WasmArityBundler.bundleLambdas` 0.66, reading the
     defun forms 1.9, ...), Pass 2a defuns 9.2, lambdas 1.7, module emit 0.1, narrow and
     host-import injection 0.7, `shakeCore` 31.2: `WasmRefTypeFolder` + `WasmCallForwarding`
-    6.5, `WasmConstantParams` + `WasmCalleeParams` 6.5, `WasmOutliner` + `WasmI31Arguments`
+    6.5, `WasmConstantParams` + the merge of callees 6.5, `WasmOutliner` + `WasmI31Arguments`
     + `WasmIndexOrder` (the size level's) 6.4, `WasmDeadGlobalStores` 1.8,
     `WasmLocalSink` 1.7, `WasmInliner` 1.2, `WasmPeephole` 1.2, `WasmUnusedParams` 0.9,
     `WasmDataPack` 0.9, `WasmLocalOrder`/`Coalesce`/`BracketedCalls` 0.9,
@@ -2812,15 +2812,15 @@ budget's unit.
     the defined functions into contiguous ranges on up to 8 threads (stack 16 MiB, the
     CLI's); each item writes its own ordinal's slot or its range's accumulator and the
     pass merges in ordinal order, so the answer is what one thread gives whatever the
-    thread count (`WasmOutlinerTest`, `WasmConstantParamsTest`, `WasmCalleeParamsTest`: the
-    same bytes and members at 1, 2, 3 and 8 threads). Done for: `WasmOutliner`'s
+    thread count (`WasmOutlinerTest`, `WasmConstantParamsTest`, `WasmOperandParamsTest`: the
+    same bytes at 1, 2, 3 and 8 threads). Done for: `WasmOutliner`'s
     `analyze`, reference scan and both `windows` passes (`outline` and
-    `savingByFunction`), and the candidate scan and reference scan of
-    `WasmConstantParams` (each round) and `WasmCalleeParams`. `WasmOutliner`'s counts and
+    `savingByFunction`), the candidate scan and reference scan of `WasmConstantParams`
+    (each round), and the decode and the keys of `WasmOperandParams`. `WasmOutliner`'s counts and
     places are per range and merged in range order, so the greedy selection sees the same
     place order. Worker probe build, f2f486ca6 plus this, load 2-8: `shakeCore` 31.2 ->
     26.0 s wall (`WasmOutliner` + `WasmI31Arguments` + `WasmIndexOrder` 6.4 -> 4.0,
-    `WasmConstantParams` + `WasmCalleeParams` 6.5 -> 5.1), backend 81.3 -> 77.1 s, module
+    `WasmConstantParams` + the merge of callees 6.5 -> 5.1), backend 81.3 -> 77.1 s, module
     the same bytes (`d7eb6b36be43be94`, 5,040,949 B, gzip -9 -n 2,456,291).
   - **The shake's per-body rewrites on threads (kept 2026-12-20)**: the same split on the
     body loops of `WasmPeephole` (both passes), `WasmDeadGlobalStores` (decode, `Fn`,
@@ -3103,7 +3103,7 @@ which.** Parallel now:
   binaries started together at load 97-111: `correspond` pairs only what the resolution made
   another of, and a form it hands back as read, nearly every one, is the program's own).
 - **The shake's rest** (`shakeCore` ~25.5 s): `WasmRefTypeFolder` + `WasmCallForwarding`
-  5.6 s (whole-module fixpoint), `WasmConstantParams` + `WasmCalleeParams` 4.8 s (rounds),
+  5.6 s (whole-module fixpoint), `WasmConstantParams` + the merge of callees 4.8 s (rounds),
   size-level `WasmOutliner` + `WasmI31Arguments` + `WasmIndexOrder` 4.0 s (greedy selection
   and index orders sequential), `WasmDeadGlobalStores` 2.1, `WasmLocalSink` 1.1,
   `WasmPeephole` 1.1, `WasmInliner` 1.1, `WasmDataPack` 0.9.
