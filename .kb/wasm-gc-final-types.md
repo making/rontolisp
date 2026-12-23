@@ -14,9 +14,9 @@ declares or permits subtypes.
   `RwLock<TypeRegistryInner>` (`TypeRegistry::is_subtype_slow`), so concurrent serving degrades
   ~quadratically with the connection count (observed on 46.0.1 and 47.0.3).
   wasmtime 47+ (PR #13572) skips the libcall for a FINAL target, so no emitted check reaches it.
-- Consequence: wasmtime floor for RUNNING a component stays 46, but concurrent load says
-  **47+** (http-handler guide, `.github/docker/wasmtime/Dockerfile`). Declaring a supertype
-  hierarchy would put every cast to the parent back on the libcall path even on 47+.
+- Consequence: the documented floor (50+, [running-backends.md](running-backends.md)) is past
+  the releases that take the lock. Declaring a supertype hierarchy would put every cast to
+  the parent back on the libcall path on those too.
 - Cross-refs: `.kb/wasm-shortest-encoding.md` (rule 3),
   `.kb/concurrent-served-requests.md` (interpreter/JVM side).
 

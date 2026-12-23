@@ -3184,6 +3184,13 @@ public final class LispNames {
 	public static final String HB_GUARD_INTERNAL = "%HB-GUARD";
 
 	/**
+	 * {@code (%payload-condition payload)}: the condition the payload of a throw carries,
+	 * or the {@code simple-error} of one that carries none. The wasm-GC landing pads call
+	 * it; the function is {@code WasmHandlerCaseCompiler.payloadConditionRuntime}'s.
+	 */
+	public static final String PAYLOAD_CONDITION_INTERNAL = "%PAYLOAD-CONDITION";
+
+	/**
 	 * The internal top-level form {@code (%reporting-uncaught #'line after body...)}:
 	 * {@code body} as a {@code progn}, where a condition nothing caught is reported by
 	 * the program's own line instead of {@code Unhandled condition: ...}. {@code line} is

@@ -37,8 +37,12 @@ public final class HostWasmtime {
 	/** The runner; a host process needs no per-JVM instance state. */
 	public static final HostWasmtime INSTANCE = new HostWasmtime();
 
-	/** The {@code --component} / WASI 0.3 tests need wasmtime 46 or newer. */
-	public static final int MINIMUM_MAJOR = 46;
+	/**
+	 * The documented floor: every release from 50 on keeps a GC reference held across a
+	 * call that throws, which a landing pad reads with nothing refreshed for it. 48.0.3,
+	 * 49.0.0 and 49.0.1 lose it (GHSA-hw8m-q44c-ggrf).
+	 */
+	public static final int MINIMUM_MAJOR = 50;
 
 	// A guest that never exits would otherwise hang the whole build. Every test that
 	// waits on something bounds itself well below this (the longest poll loop is 15 s),
@@ -146,7 +150,7 @@ public final class HostWasmtime {
 		}
 	}
 
-	// "wasmtime 47.0.2 (90fed3c6a 2026-07-21)" -> 47
+	// "wasmtime 50.0.1 (c307ec81d 2026-10-29)" -> 50
 	private static int major(String version) {
 		String[] words = version.split("\\s+");
 		if (words.length < 2) {

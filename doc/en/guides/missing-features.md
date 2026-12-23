@@ -101,10 +101,14 @@ restarts are not associated with conditions (the optional condition argument of
 `find-restart`/`compute-restarts` is ignored).
 [`check-type`](../reference/macros/check-type.md) /
 [`assert`](../reference/macros/assert.md) /
-[`ccase`](../reference/macros/ccase.md) still signal without offering a
-`store-value` restart. Under `--no-gc` the restart forms degrade to the primary
-form (that backend has no condition objects at all); on the wasm-GC backends
-only **signaled** conditions are catchable — a runtime trap still aborts.
+[`ccase`](../reference/macros/ccase.md) /
+[`ctypecase`](../reference/macros/ctypecase.md) offer a `store-value` restart
+only in a program that uses the restart system (the supplied value is stored
+into the place and the test repeated); a program without one keeps the lite
+expansion that signals without a restart. Under `--no-gc` the restart forms
+degrade to the primary form (that backend has no condition objects at all); on
+the wasm-GC backends only **signaled** conditions are catchable — a runtime trap
+still aborts.
 
 ## The `loop` macro
 

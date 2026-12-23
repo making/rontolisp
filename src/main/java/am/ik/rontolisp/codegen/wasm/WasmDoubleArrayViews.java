@@ -37,11 +37,9 @@ import org.jspecify.annotations.Nullable;
  * the subscripts and a store's value are evaluated.
  *
  * <p>
- * Not where a landing pad could follow in the scope: the storage's local is a reference
- * no pad carries ({@link WasmLandingPad}). Not under {@code --simd}, whose packed arrays
- * hold their elements in lane blocks; not under {@code --optimize=size}, where the
- * subscripts are no raw locals and the unpacking grows the module; not at top level,
- * under {@code --dynamic} or in an async body.
+ * Not under {@code --simd}, whose packed arrays hold their elements in lane blocks; not
+ * under {@code --optimize=size}, where the subscripts are no raw locals and the unpacking
+ * grows the module; not at top level, under {@code --dynamic} or in an async body.
  */
 final class WasmDoubleArrayViews {
 
@@ -105,9 +103,6 @@ final class WasmDoubleArrayViews {
 				continue;
 			}
 			if (assigned == null) {
-				if (WasmLandingPad.containsRegion(body)) {
-					return;
-				}
 				assigned = new HashSet<>();
 				for (LispVal form : body) {
 					WasmLetCompiler.collectAssignedNames(form, assigned);

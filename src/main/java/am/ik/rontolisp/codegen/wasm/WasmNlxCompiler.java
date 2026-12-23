@@ -22,7 +22,7 @@ import am.ik.wasm.Type;
  * frame.</li>
  * <li>{@code (%nlx-throw id value)} conses {@code (id . value)} and {@code throw}s it on
  * the dedicated {@code $block-exit} tag; the wasm stack unwind runs every intervening
- * {@code unwind-protect} (its {@code catch_all_ref} reraises with
+ * {@code unwind-protect} (its {@code catch_ref} of the tag reraises with
  * {@code throw_ref}).</li>
  * <li>{@code (%nlx-catch id body...)} runs {@code body} inside a {@code try_table (catch
  * $block-exit)}; when the caught payload's id {@code ref.eq}s {@code id}, its value
@@ -74,8 +74,7 @@ final class WasmNlxCompiler {
 			throw new IllegalArgumentException(LispNames.NLX_THROW_INTERNAL + " expects (%nlx-throw id value)");
 		}
 		// (id . value) on the $block-exit tag. Intervening unwind-protect cleanups run
-		// via
-		// their catch_all_ref; the throw is stack-polymorphic so the call site is
+		// via their catch_ref of it; the throw is stack-polymorphic so the call site is
 		// unchanged.
 		WasmExprCompiler.compileExpr(parts.get(1), ctx);
 		WasmExprCompiler.compileExpr(parts.get(2), ctx);
@@ -161,12 +160,6 @@ final class WasmNlxCompiler {
 		ctx.writer.writeRefType(true, Type.EQ.code());
 		ctx.wasmCtrlDepth++;
 		int doneDepth = ctx.wasmCtrlDepth;
-		// The landing-pad discipline (WasmLandingPad): the live locals -- the tag
-		// snapshot among them -- ride the operand stack beneath block $h and the pad
-		// pops them back before it reads anything.
-		WasmLandingPad.Kept kept = WasmLandingPad.keepLocalsAlive(ctx);
-		// Allocated AFTER the push: a slot among the kept ones would be popped back over
-		// the payload just stashed in it.
 		int payloadSlot = ctx.allocTemp();
 		// block $h (result (ref null eq)) -- the landing pad, receiving the payload cons.
 		ctx.writer.write(Instruction.BLOCK);
@@ -209,7 +202,6 @@ final class WasmNlxCompiler {
 		ctx.writer.write(Instruction.END); // block $h -- the payload cons is on the stack
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(payloadSlot);
-		WasmLandingPad.refresh(ctx, kept);
 		WasmUncaughtLocations.resyncPad(ctx);
 		// car(payload) is the block-instance id (an i31) for %nlx-catch and the (tag)
 		// wrapper cons for catch; either way, when it is ours deliver cdr(payload).

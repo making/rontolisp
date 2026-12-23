@@ -284,7 +284,7 @@ everything programmatically.
 ## HTTP server variant (`rontolisp:http-handler`) — async wasi:http@0.3.0
 
 A program using `rontolisp:http-handler` compiles to the http-server variant: a
-`wasi:http/handler@0.3.0` component for `wasmtime serve` (wasmtime 46+). ONE shape serves
+`wasi:http/handler@0.3.0` component for `wasmtime serve` (wasmtime 50+). ONE shape serves
 plain serve AND serve+fetch — the 0.3 `service` world always imports `client`, so the
 block declares it either way and a handler that never fetches simply binds no `send`. Run
 with `wasmtime serve` (the handle export is a CALLBACK async

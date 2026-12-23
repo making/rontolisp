@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * <p>
  * Opt-in and gated as {@link ServeComponentE2eSupport} describes: it needs a driver
  * ({@code -Drontolisp.binary=<native binary>}, or the built {@code target/*-exec.jar}
- * when {@code -Drontolisp.examples=true}) and a {@code wasmtime} 46+ on {@code PATH}; the
+ * when {@code -Drontolisp.examples=true}) and a {@code wasmtime} 50+ on {@code PATH}; the
  * first compile also downloads clack into {@code ~/.rontolisp/quicklisp}. A plain
  * {@code mvn test} skips it.
  */

@@ -9,7 +9,7 @@ core module** over the wasm-GC value model:
   Floating-point numbers are boxed in a `float_struct { f64 }`. All values on the stack are typed as
   `(ref eq)`. This is what supports the full language (cons cells, symbols,
   closures, hash tables, `eval`, ...), and why the module needs a wasm-GC
-  capable runtime such as wasmtime 14+, Node 22+, or a current
+  capable runtime such as wasmtime 50+, Node 22+, or a current
   browser.
 - **WASI Preview 1** — the module imports the eight `wasi_snapshot_preview1`
   functions (`fd_write` for stdout, `random_get`, clocks, environment, ...)

@@ -44,7 +44,7 @@ bignum-safe.
 
 **`result<T, E>` = a condition on EVERY backend.** Ok arm = the return value (payload-less ok ->
 `nil`); the error arm **signals a condition** carrying the mapped `E`, catchable with
-`handler-case` everywhere except `--no-gc` (`.kb/error-handling.md`; wasmtime 37+). Rejected:
+`handler-case` everywhere except `--no-gc` (`.kb/error-handling.md`). Rejected:
 `(values ok err)` -- a bare call silently swallows the error arm, it bypasses the condition system,
 `--no-gc` has no spill channel, and migrating later breaks user code.
 

@@ -18,8 +18,8 @@ opens no socket, speaks no PostgreSQL protocol and names no class of a driver.
 
 ## The host
 
-**Spin 4.1.0 or later** (measured: 4.1.0, 4.3.0 and canary 4.4.0-pre0). Its wasmtime
-(48 and later) runs the component's `wasi:http@0.3.0`, and it serves
+**Spin 4.2.2 or later** (measured: 4.3.0 and canary 4.4.0-pre0). Its wasmtime
+(49.0.2 and later) runs the component's `wasi:http@0.3.0`, and it serves
 `spin:postgres/postgres@4.2.0`. No other host implements the interface: `wasmtime serve`
 refuses the component at its start (`component imports instance
 spin:postgres/postgres@4.2.0, but a matching implementation was not found`).

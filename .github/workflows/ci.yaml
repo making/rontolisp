@@ -98,7 +98,7 @@ jobs:
     - name: Verify wasmtime
       run: |
         wasmtime --version
-        test "$(wasmtime --version | awk '{print $2}' | cut -d. -f1)" -ge 46
+        test "$(wasmtime --version | awk '{print $2}' | cut -d. -f1)" -ge 50
     # JavaSpecE2eTest's host-log leg builds a host of wasi:logging from WAT and composes it
     # with a program's component (wasm-tools parse, component embed/new, compose); without
     # the tool the leg is skipped. Pinned: `compose` is deprecated upstream.
@@ -229,7 +229,7 @@ jobs:
     - name: Verify wasmtime
       run: |
         wasmtime --version
-        test "$(wasmtime --version | awk '{print $2}' | cut -d. -f1)" -ge 46
+        test "$(wasmtime --version | awk '{print $2}' | cut -d. -f1)" -ge 50
     - name: Cache the wasmtime compiled modules
       uses: actions/cache@v6
       with:

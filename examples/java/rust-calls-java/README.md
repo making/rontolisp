@@ -32,7 +32,7 @@ The Java language read here is the **experimental** subset of
 - the Rust toolchain with the `wasm32-unknown-unknown` target,
   [`cargo-component`](https://github.com/bytecodealliance/cargo-component)
   and [`wac`](https://github.com/bytecodealliance/wac) (`cargo install wac-cli`)
-- `wasmtime` 46+
+- `wasmtime` 50+
 
 [`build.sh`](build.sh) runs the whole thing end to end:
 

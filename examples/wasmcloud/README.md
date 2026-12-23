@@ -46,7 +46,7 @@ rontolisp examples/wasmcloud/http-hello-world/app.lisp
 rontolisp examples/wasmcloud/http-hello-world/app.lisp -o App.class
 java -cp . App
 
-# WASI HTTP component under wasmtime serve (wasmtime 47+ for concurrent throughput)
+# WASI HTTP component under wasmtime serve (wasmtime 50+)
 rontolisp examples/wasmcloud/http-hello-world/app.lisp -o app.wasm --component
 wasmtime serve app.wasm
 ```
@@ -59,17 +59,18 @@ component needs.
 `http-client` additionally sets `workload.allowedHosts` -- wash denies all
 outgoing HTTP unless the upstream host is allowlisted.
 
-## wasmCloud status (checked 2026-07-16): WORKS
+## wasmCloud status (checked 2026-12-23): WORKS
 
 Since the callback-async cutover the serve component uses only **base
 `component-model-async`**: the handle export is a callback async lift, and every
 stream/future body operation is the asynchronous (non-blocking) built-in variant
 with a blocking `waitable-set.wait` park -- no synchronous built-ins, no stackful
-lift, so none of the gated wasmtime features. **Released `wash` (2.5.2) hosts the
+lift, so none of the gated wasmtime features. **`wash` 2.11.0 or later hosts the
 components** with `dev.wasm_proposals: [gc, exception-handling,
 component-model-async]` (each template's `.wash/config.yaml` sets them): `wash dev`
-in `http-handler/` serves and answers
-`curl http://127.0.0.1:8000/` with "Hello from wasmCloud!".
+in `http-hello-world/` serves and answers
+`curl http://127.0.0.1:8000/` with "Hello from wasmCloud!". The wasmtime an older
+`wash` embeds can lose a value the handler of a caught condition reads.
 
 (Historical note: the pre-cutover 0.3 components were rejected at parse time with
 "synchronous stream.write requires the component model more async builtins

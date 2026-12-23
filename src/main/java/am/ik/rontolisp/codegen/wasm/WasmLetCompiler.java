@@ -107,10 +107,6 @@ final class WasmLetCompiler {
 		}
 		Set<String> capturedInLet = FreeVarAnalyzer.findCapturedVars(bodyExprs, letVarNames, ctx.functions.keySet(),
 				ctx.captureMemo);
-		// A binding some landing-pad region in the body assigns lives in a cell too, so
-		// the pad's refresh restores the cell and reads the latest value through it
-		// (WasmLandingPad).
-		capturedInLet.addAll(WasmLandingPad.regionAssignedVars(bodyExprs, letVarNames, ctx.regionMemo));
 
 		// Float declarations (WasmDeclaredDoubles): the ones the body's head makes, bound
 		// and free, take effect for the body; a bound one read mostly in float arithmetic
@@ -676,14 +672,9 @@ final class WasmLetCompiler {
 			// return-from/go escape, which inline the escaped scopes' cleanups in CL's
 			// innermost-first order (.kb/dynamic-special-variables.md). Catching only
 			// in EH mode: outside it an error is a trap and nothing can cross the
-			// region, so only the return trampoline remains. The pads read nothing but
-			// the save slots, so those are the locals they refresh. The tail form
-			// always produces the region's value; a forEffect let drops it after.
+			// region, so only the return trampoline remains. The tail form always
+			// produces the region's value; a forEffect let drops it after.
 			List<int[]> restores = dynamicRestores;
-			int[] saveSlots = new int[restores.size()];
-			for (int i = 0; i < restores.size(); i++) {
-				saveSlots[i] = restores.get(i)[1];
-			}
 			WasmUnwindProtectCompiler.compileRegion(() -> {
 				for (int i = 2; i < parts.size(); i++) {
 					if (i < parts.size() - 1) {
@@ -693,7 +684,7 @@ final class WasmLetCompiler {
 						WasmExprCompiler.compileExpr(parts.get(i), ctx);
 					}
 				}
-			}, restoreForms(restores), ctx, ctx.ehMode, saveSlots, false);
+			}, restoreForms(restores), ctx, ctx.ehMode, false);
 			if (forEffect) {
 				ctx.writer.write(Instruction.DROP);
 			}

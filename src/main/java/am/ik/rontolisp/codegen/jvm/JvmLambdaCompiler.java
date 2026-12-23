@@ -40,7 +40,7 @@ final class JvmLambdaCompiler {
 		// so a consumer behind a funcall reads the closure's own values and nothing
 		// older. Only in a program whose spill global exists.
 		List<LispVal> bodyExprs = ctx.globalFields.containsKey(LispNames.MV_SPILL)
-				? LispMacroExpander.settleFunctionBody(nf.body()) : nf.body();
+				? LispMacroExpander.settleFunctionBody(nf.body(), ctx.restartMode) : nf.body();
 		Set<String> boundVars = new HashSet<>(paramNames);
 		// A global, function or built-in name shadowed by a lexical binding visible at
 		// this lambda's creation site (an enclosing let variable, defun parameter, or
@@ -129,7 +129,7 @@ final class JvmLambdaCompiler {
 		// The body is a function body however it is called: its tail settles the
 		// multiple-value channel (see compileValue).
 		List<LispVal> bodyExprs = ctx.globalFields.containsKey(LispNames.MV_SPILL)
-				? LispMacroExpander.settleFunctionBody(nf.body()) : nf.body();
+				? LispMacroExpander.settleFunctionBody(nf.body(), ctx.restartMode) : nf.body();
 		List<LispVal> callArgs = call.toList();
 		int required = nf.required();
 		int positional = required + nf.optionals();

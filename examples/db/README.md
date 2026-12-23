@@ -108,7 +108,7 @@ that should not sit in the YAML in the clear. Either way this reaches
 `uiop:getenv` unmodified — wash links the same `wasi:cli/environment@0.3.0`
 interface `wasmtime serve --env` satisfies.
 
-**Spin** (4.1.0+) runs the same component with no flags at all and serves it on
+**Spin** (4.2.2+) runs the same component with no flags at all and serves it on
 `:3000`. Its sandbox is deny-by-default, so the manifest carries both the
 environment and the database address:
 

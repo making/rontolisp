@@ -7,7 +7,8 @@ suite SEQUENCES and what it assumes; this file covers how to RUN each leg by han
 
 A program is "verified" only when it has run on **all four**. The component path uses a
 different I/O adapter (and entropy/clock source), so it can diverge from Preview 1.
-Assumes wasmtime 47+, which enables wasm-GC and exception-handling by default.
+Assumes wasmtime 50+, the documented floor, which enables wasm-GC and exception-handling by
+default ("The documented floor" below).
 
 ```bash
 JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
@@ -31,8 +32,8 @@ One version everywhere, moved by one commit: `ci.yaml` (every `wasmtime/setup` s
 `wasmtime run` under `NativeOutputE2eTest` with no commit), `bench-report.yaml`,
 `size-report.yaml`, `ansi-report.yaml`, `wasmtime-image.yaml` with `.github/docker/wasmtime/Dockerfile`, and
 `rontolisp-native` (`Cargo.toml`'s two `=` pins, `precomp/Cargo.toml`'s Cranelift,
-`abi`'s `wasmtime_version!`: `.kb/native-output.md`). The documented floor (`47+`) is a
-separate statement. What a bump re-measures, with what l24 found on 51.0.0 (2026-11-22):
+`abi`'s `wasmtime_version!`: `.kb/native-output.md`). The documented floor is a
+separate statement (below). What a bump re-measures, with what l24 found on 51.0.0 (2026-11-22):
 the TLS write tail and `serve`'s wasi:tls and the draft's WIT ([tcp-sockets.md](tcp-sockets.md),
 "WASM TLS"), the landing-pad wat ([wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md)), the
 semi-space band ([wasm-gc-heap-pregrow.md](wasm-gc-heap-pregrow.md)), stack switching and the
@@ -48,6 +49,27 @@ against 49.0.0 (the same `.wasm`, best of five, two rounds each, ms): startup 41
 146 / 141, mandelbrot 750 / 793, matmul 1109 / 1134, sieve 281 / 309, sort 384 / 383, hash
 508 / 459, string 671 / 663, clos 220 / 206, bignum 925 / 975, list 176 / 169 -- every row
 within the report's own 10%.
+
+## The documented floor
+
+**wasmtime 50+, Spin 4.2.2+, wasmCloud's `wash` 2.11.0+** (2026-12-23). Said with its reason in
+`doc/{en,ja}/compiling/wasm.md`, as a bare version by `README.md` and every page that names a
+host; enforced by `HostWasmtime.MINIMUM_MAJOR` and `ci.yaml`'s two version checks.
+
+- **What it rests on**: a landing pad reads its locals with nothing refreshed for it, so the
+  engine must root a reference held across a throwing call. That is GHSA-hw8m-q44c-ggrf's fix,
+  in 48.0.4 and 49.0.2 ([wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md)): every 50.x
+  has it, so "50+" needs no list of patch releases. The older bounds lie below it: the base
+  component-model async ABI (46), exception handling by default and a final type's cast inlined
+  (47, [wasm-gc-final-types.md](wasm-gc-final-types.md)).
+- **Measured**, the pin's four probes with the refresh taken out, as a command and as a served
+  component: `cast failure` on wasmtime 48.0.3, 49.0.0 and 49.0.1, Spin 4.2.1 and wash 2.10.3;
+  right on wasmtime 48.0.5, 49.0.2, 50.0.0, 50.0.1 and 51.0.0, Spin 4.2.2 and 4.3.0, wash 2.11.0.
+- The wasmtime a host embeds (its release's `Cargo.lock`): Spin 4.1.0 48.0.0, 4.2.0 and 4.2.1
+  49.0.1, 4.2.2 49.0.2, 4.2.4 50.0.0, 4.3.0 50.0.1; wash 2.5.2 46.0.0, 2.10.3 48.0.3, 2.11.0
+  48.0.7, 2.12.3 48.0.10. `--native` embeds the pin.
+- A `--no-gc` module holds no GC reference: the floor of its printing component stays the
+  async ABI's 46 (`doc/en/guides/wasm-nogc.md`).
 
 ## Native Image E2E (run locally before every push)
 

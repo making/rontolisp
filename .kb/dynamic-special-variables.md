@@ -119,8 +119,7 @@ preempting inside a synchronous handler body. Not a claim of general concurrency
   reads in the binding's own function skip the UNBOUND test), `setq` of the global
   (`WasmSetqCompiler`), the same protected region (`WasmUnwindProtectCompiler.compileRegion` with
   `%dyn-restore`, one `UnwindScope` kind that exists outside EH mode too): in EH mode a landing pad
-  that restores and rethrows, refreshing only SAVE slots (`wasm-landing-pad-refresh.md`); in every
-  mode the `return` trampoline cascade and `return-from`/`go` inlining. Outside EH mode with no
+  that restores and rethrows; in every mode the `return` trampoline cascade and `return-from`/`go` inlining. Outside EH mode with no
   enclosing `return` boundary the emission is bare (body then restores). `--no-gc` rejects
   `defvar`/`declaim` at top level.
 

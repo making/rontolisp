@@ -319,7 +319,7 @@ outside the `throw` (it is made at the throw now, which decides no turn). Check 
   lines the model does not make: a jsonb's text and the octets of a `point`.
 - `ClPostgresE2eTest#theJdbcProgramAnswersThroughSpinsConnection`: the example compiled to
   a component and served by `spin up` against the test's PostgreSQL (a SCRAM login the
-  host makes), six requests. It runs where `-Drontolisp.spin` names a Spin 4.1 or later or
+  host makes), six requests. It runs where `-Drontolisp.spin` names a Spin 4.2.2 or later or
   one is on PATH (`ci.yaml`'s e2e job installs 4.3.0) and is skipped elsewhere. TLS is by
   hand: the example's README has the server and the certificate.
 - `ExamplesE2eTest` compiles the example (`jvm-compile`, `wasm-component`).

@@ -27,8 +27,8 @@ import org.testcontainers.utility.DockerImageName;
  * The image tracks the {@code :latest} tag and is always re-pulled: the wasmtime version
  * is managed at the source ({@code WASMTIME_VERSION} in the image workflow and the
  * {@code Dockerfile} ARG), so bumping it there and re-running the workflow rolls every
- * test onto the new wasmtime with no change here. Keep that version {@code >= 46} (the
- * {@code --component}/WASI 0.3 tests need wasmtime 46+).
+ * test onto the new wasmtime with no change here. Keep that version at the documented
+ * floor or above ({@link HostWasmtime#MINIMUM_MAJOR}).
  */
 public final class WasmtimeSupport {
 

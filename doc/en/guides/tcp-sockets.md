@@ -58,7 +58,7 @@ take a socket; render with `(format nil ...)` and send the result with
 > and runs under `wasmtime serve` — add `-S cli=y` to the flags above
 > (without it the serve linker reports the `wasi:sockets@0.3.0`
 > `tcp-socket` resource as missing at instantiation). wasmCloud's
-> `wash dev` (2.5.2) hosts that component too and provides
+> `wash dev` (2.11.0+) hosts that component too and provides
 > `wasi:sockets` 0.3, with one difference: a loopback destination names a
 > per-workload virtual network, not the machine's real 127.0.0.1 — a
 > connect to a loopback address only reaches a listener inside the same
@@ -149,7 +149,7 @@ rontolisp echo-server.lisp -o EchoServer.class
 java EchoServer
 ```
 
-Compiled to a WASM component (wasmtime 46+; note the `-S` flag that grants
+Compiled to a WASM component (wasmtime 50+; note the `-S` flag that grants
 network access — without it the component still starts, but `tcp-listen`
 returns `nil`):
 

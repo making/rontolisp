@@ -877,12 +877,12 @@ class ClPostgresE2eTest {
 	 * {@code spin:postgres/postgres} the driver runs every statement on: a SCRAM login
 	 * the host makes, rows written with their keys returned, a transaction rolled back, a
 	 * refusal's SQLSTATE read out of the host's text, a query with a parameter. No other
-	 * host implements the interface, so the leg runs where a Spin 4.1 or later is named
+	 * host implements the interface, so the leg runs where a Spin 4.2.2 or later is named
 	 * ({@code -Drontolisp.spin}) or on PATH, and is skipped elsewhere.
 	 */
 	@Test
 	void theJdbcProgramAnswersThroughSpinsConnection(@TempDir Path workDir) throws Exception {
-		Assumptions.assumeTrue(spinServesTheInterface(workDir), "no Spin 4.1 or later: " + SPIN);
+		Assumptions.assumeTrue(spinServesTheInterface(workDir), "no Spin 4.2.2 or later: " + SPIN);
 		Files.createDirectories(workDir.resolve("target"));
 		runCli(workDir,
 				concat(SPIN_NOTES_PROJECT.options().toArray(String[]::new),
@@ -965,15 +965,17 @@ class ClPostgresE2eTest {
 					.replaceAll("PostgreSQL 17\\.\\d+", "PostgreSQL 17");
 	}
 
-	// spin:postgres/postgres@4.2.0 and a wasmtime that runs wasi:http@0.3.0 came with
-	// Spin 4.1.0.
+	// spin:postgres/postgres@4.2.0 came with Spin 4.1.0, a wasmtime at the documented
+	// floor's level (HostWasmtime.MINIMUM_MAJOR) with 4.2.2.
 	private static boolean spinServesTheInterface(Path workDir) {
 		try {
 			Result version = run(workDir, Map.of(), SPIN, "--version");
-			java.util.regex.Matcher numbers = java.util.regex.Pattern.compile("^spin (\\d+)\\.(\\d+)")
+			java.util.regex.Matcher numbers = java.util.regex.Pattern.compile("^spin (\\d+)\\.(\\d+)\\.(\\d+)")
 				.matcher(version.out());
-			return version.exitCode() == 0 && numbers.find() && (Integer.parseInt(numbers.group(1)) > 4
-					|| Integer.parseInt(numbers.group(1)) == 4 && Integer.parseInt(numbers.group(2)) >= 1);
+			return version.exitCode() == 0 && numbers.find()
+					&& java.util.Arrays.compare(new int[] { Integer.parseInt(numbers.group(1)),
+							Integer.parseInt(numbers.group(2)), Integer.parseInt(numbers.group(3)) },
+							new int[] { 4, 2, 2 }) >= 0;
 		}
 		catch (Exception ex) {
 			return false;

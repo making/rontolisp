@@ -1,71 +1,66 @@
-# A wasm landing pad refreshes every local live after it
+# A wasm landing pad reads its locals as the throw left them
 
-**Invariant**: on the wasm-GC backend, no wasm local's value may reach a `try_table`
-landing pad through the catch block. Every region whose landing runs user code -- or
-continues into it -- pushes locals onto the operand stack immediately before its landing
-block (`WasmLandingPad.keepLocalsAlive`: every local declared so far, save an async resume's
-`$rt` -- "`$rt`" below) and pops them back
-into the locals as the pad's first act (`WasmLandingPad.refresh`). Once the body is a
-complete code entry, both runs are narrowed to the locals LIVE after the pad
-(`WasmLandingPad.narrowCarries` -> `am.ik.wasm.WasmCarriedLocals`, from `buildLocalsAndPatch`
-and from `WasmAsyncEmit.compileResume`'s assembly). A variable the protected body
-assigns is boxed (`WasmLandingPad.regionAssignedVars`, folded into every binder's boxed
-set beside the closure-capture answer). Regions: `WasmUnwindProtectCompiler`,
-`WasmHandlerCaseCompiler.compile` and `compileGuard` (`%hb-guard`),
-`WasmNlxCompiler.emitCatch` (`catch`, `%nlx-catch`), `WasmAsyncRunCompiler` (Preview 1's
-failed-future capture, [async-await.md](async-await.md)), and a special `let`'s binding-restore region
-(`WasmLetCompiler` through `WasmUnwindProtectCompiler.compileRegion`), whose pad pushes ONLY its
-save slots (`WasmLandingPad.keepSlotsAlive`): it reads nothing else, rethrows, and
-no user code runs in or after it, so the invariant is kept at a fraction of the push
-(`.kb/dynamic-special-variables.md`). `am.ik.wasm.WasmInliner` never moves a body that holds a
-`try_table`: moved, it would put the caller's live locals across the catch edge, and the body's
-pad refreshes only its own. Pinned by
-`WasmLispCompilerIntegrationTest.landingPadsReadFreshReferencesAfterACollectionDuringTheUnwind`
-(Preview 1 and component) and ci-spec `landing-pads-read-fresh-references-after-a-collection`
-(all four backends); the narrowing by `WasmCarriedLocalsTest` (hand-assembled pads, and
-`aCompiledPadAfterManyDeadLetScopesRefreshesOnlyWhatItReads` end to end), the inliner rule by
-`WasmInlinerTest.aBodyHoldingATryTableStaysOutOfLine`. Compiler-internal pads whose body is a
-single call (the async entry wrapper, the future runtime's resume, the export prologues) are
-exempt by construction: one predecessor, no block parameter. A `--report-locations` frame's
-position locals (line, file, inlined-function owner) are left out of every push
-(`WasmUncaughtLocations.positionSlot`): they hold i31s or null, which no collection moves, and the
-pad READS their value at the throw -- it notes it, then resets them to the compile-time track
-([error-handling.md](error-handling.md), "Location lines on wasm-GC").
+**Invariant**: on the wasm-GC backend a `try_table` landing pad reads the function's wasm locals
+directly, and each holds what was set last before the throw. Nothing is pushed in front of a
+region or written back in its pad, a variable the protected body assigns lives in a cell only if a
+closure captures it, and an async resume's `$rt` is a local like any other. Regions:
+`WasmUnwindProtectCompiler` (a special `let`'s restores too), `WasmHandlerCaseCompiler.compile` and
+`compileGuard` (`%hb-guard`), `WasmNlxCompiler.emitCatch` (`catch`, `%nlx-catch`),
+`WasmAsyncRunCompiler` (Preview 1's failed-future capture).
 
-## Why: the exceptional edge carries a pre-call value
+It rests on the engine: a reference a local holds across a throwing call is a root of a collection
+inside that call, and the pad reads the moved object. A wasmtime below 48.0.4 / 49.0.2 hands the
+pad the reference from before the call ("The engine defect" below); the documented floor of 50+
+([running-backends.md](running-backends.md), "The documented floor") is there for that. Until
+2026-12-23 each pad refreshed the live locals itself ("Cost").
 
-Cranelift's frontend (`cranelift-frontend` SSA builder + safepoint spiller, wasmtime 47.0.3
-through 49.0.1; fixed in 48.0.4, 49.0.2 and 50+, "Upstream" below) resolves a wasm local read in a
-landing pad by looking the variable up through the catch block's predecessors -- one per
-call inside the `try_table` body, since every such call is a `try_call` whose exception
-table names the catch block. When all predecessors agree, the parameter is removed and the
-pad's use is rewritten to a reload from the stack-mapped slot, in the pad -- correct. They
-DISAGREE whenever the body contains a loop with a two-predecessor merge inside it (an
-`if ... else ... end` with a result, e.g. the inlined `gethash`/`assoc` bucket walk) and a
-call after the merge: the loop header acquires a block parameter for every variable live
-around it that the builder's nested trivial-phi removal never revisits
-(`finish_predecessors_lookup` aliases the inner phi after the outer one was judged), so
-calls before the loop resolve the local to its definition and calls inside or after the
-loop to the header's parameter. The catch block then keeps its own parameter and each
-`try_call` passes the value as `default: blockN(exn0, vK)` -- an ARGUMENT, evaluated before
-the call, that the safepoint pass reloads *before* the `try_call` and regalloc keeps alive
-in a spill slot the stack map does not list (`gguf:read`: `movq %rdx, 0xc8(%rsp)` before
-the call, `movq 0xc8(%rsp), %rcx` in the pad; the stack map covered `0x20`/`0x28` only).
-A copying collection during the call moves the object and updates every stack-mapped
-slot; the handler receives the pre-move reference. In the corpus that was `s` in
-`with-open-file`'s cleanup: `%io-close`'s `ref.test` failed on the stale header, the raw
-path handed the struct to `FUNC_CLOSE`, and `ref.cast (ref i31)` trapped `cast failure`
-3587 lines into a 3590-line run.
+Pins: `WasmLispCompilerIntegrationTest.landingPadsReadFreshReferencesAfterACollectionDuringTheUnwind`
+(Preview 1 and component) and ci-spec `landing-pads-read-fresh-references-after-a-collection` (all
+four backends); a region across a suspension,
+`componentBodyGoesOnPastARegionThatCaughtAfterASuspension` and the fetch corpus's
+`a-failed-reply-signals-again-at-the-next-await`.
 
-What decided pass or trap was only whether a collection fell inside that call: the
-pre-grow scales with emitted code bytes (16x), so any code-size change -- reordering
-`linalg::%la-make`'s arms, one more ci-spec case, a directory with more entries -- moved
-the collection and flipped the coin. `-C collector=drc` passes because it does not move
-objects; `-O opt-level=0` still traps (it is the frontend, not the mid-end).
+- The first two check the engine as much as the compiler: their modules (default,
+  `--optimize=size`, component) print `"stale" "stale"` and trap `cast failure` on 49.0.0 and
+  49.0.1, and print five `"fresh"` on 50.0.0 and 51.0.0 (2026-12-23).
+- **Trap: a pass can blind them.** The defect needs a call ahead of the loop, a two-way merge in
+  the loop, and a call behind the merge. The passes drop a call of a function that only returns
+  its argument when nothing reads the value; with such an `lp-nop` both had come to pass on
+  49.0.0 with nothing refreshed. It stores its argument for that reason. A new pass that drops
+  calls: run the case once on a 49.0.0 and see it fail.
 
-Minimal reproducer, 30 lines of wat, no rontolisp (traps under
-`wasmtime run`, passes with `-C collector=drc`; the one-definition
-variant without the pre-loop call passes, which is the agreement case above):
+## What the wasm passes owe a pad
+
+- Every flow over locals or a global has an edge from each `call`, `call_ref` and `throw` in a
+  `try_table` body to every enclosing catch target
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md)). The refresh, a write of
+  every live local in the pad, had hidden one that was missing: `WasmLocalCoalesce` went on past a
+  `call_ref`, so a local set behind it in the same block shared its slot with one the pad reads
+  (fixed 2026-12-23; `WasmLocalCoalesceTest`).
+- `WasmInliner` moves a body that holds a `try_table`. What it leaves is a `return_call` whose
+  handler the move would change (same file, "The single-call-site move").
+- A `--report-locations` pad notes the position locals before its own code moves them
+  ([error-handling.md](error-handling.md), "Location lines on wasm-GC").
+
+## The engine defect
+
+GHSA-hw8m-q44c-ggrf, "Rooting for GC values live across `try_call` may be missing, causing GC heap
+corruption" (2026-10-02; wasmtime #14478). Affected: 47.0.0 to 48.0.3, 49.0.0, 49.0.1. 47.x has no
+patched release.
+
+Cranelift resolves a local read in a landing pad through the catch block's predecessors, one per
+call in the `try_table` body. Calls ahead of a loop with a two-way merge in it and calls behind that
+merge give different answers, so the catch block takes the value as a parameter and each
+`try_call` passes it as an argument: evaluated before the call, in a slot no stack map lists. A
+copying collection inside the call moves the object, and the pad reads the old reference.
+
+What it looks like: a `cast failure`, or a wrong answer, that comes and goes with the program's size,
+since the pre-grown heap decides whether a collection falls inside the call; gone under
+`-C collector=drc`, which moves nothing; still there at `-O opt-level=0`.
+[wasm-gc-heap-pregrow.md](wasm-gc-heap-pregrow.md)'s band of bad sizes was the same defect.
+
+The wat that tells whether a host has it (traps on 48.0.3, 49.0.0 and 49.0.1; runs on 48.0.5, 49.0.2 and
+every 50.x and 51.x measured; without the call ahead of the loop it runs everywhere):
 
 ```wat
 (module
@@ -101,113 +96,76 @@ variant without the pre-loop call passes, which is the agreement case above):
     (if (i32.eqz (ref.eq (local.get $c) (global.get $g))) (then (unreachable)))))
 ```
 
-`wasmtime compile --emit-clif DIR` shows the catch block as `block11(v78: i64, v118: i32)`
-with three different `default: block11(exn0, vN)` arguments; the mitigated shape shows
-`block16(v197: i64)` and every `default: block16(exn0)` bare. `wasmtime objdump --stack-maps
---exception-tables --addrmap` on a `.cwasm` gives the machine-code view.
+In `wasmtime compile --emit-clif DIR` the defect is an argument on the exceptional edge,
+`default: block11(exn0, v149)`; the fixed engine gives each edge a block that loads the value from
+its stack slot after the call (`default: block28(exn0)`, `block28: v152 = load ...`).
+`wasmtime objdump --stack-maps --exception-tables --addrmap` on a `.cwasm` is the machine-code view.
 
-## Why this shape
-
-Values on the wasm operand stack are not variables: a `local.get` before the landing
-block yields the current SSA value, the frontend spills it to a stack-mapped slot at its
-definition and reloads it at every use, and the pad's use is a use -- so the reload lands
-in the pad, after the collection. Popping them into the locals defines each local inside
-the pad, so every later read resolves locally and the catch block carries nothing. The
-normal exit and the return trampolines `br` out of the block, which discards the pushed
-values; they cost the non-exceptional path nothing. Each landing block needs its own push
-inside the innermost block enclosing it -- a catch branch unwinds the stack to its target
-block's entry height, so values pushed inside the landing block are gone and values
-pushed outside an enclosing block are unreachable within it. The payload temp is
-allocated AFTER the push: a slot among the kept ones would be popped back over the
-payload just stashed in it.
-
-**Only a local LIVE after the pad needs the round trip.** Cranelift resolves a variable
-where it is used, so a local that every path from the pad writes before it reads is never
-looked up through the catch block and gets no block parameter. What is live is known only
-once the body is complete, so emission pushes every local declared so far and
-`WasmCarriedLocals` narrows both runs afterwards: a backward liveness over the whole body,
-with an edge from every call and throw inside a `try_table` to every enclosing catch
-target. A kept local is READ by its push, so keeping it at one pad can make it live after
-an earlier one whose continuation reaches that region's entry: the kept set is the least
-fixed point. Push and refresh drop the same locals, so the operand stack stays balanced.
-The full push was worse than wasteful: a pad's push READ locals that had reached an
-earlier pad without being refreshed there (declared after that pad's push), the very read
-the invariant forbids. 586 of the ci-spec corpus module's 1,777 pads had a reference-typed
-local live on entry that way. The narrowed module has none, and neither do the ningle
-modules below (`padcheck.py` in the artefacts).
-
-The snapshot is entry-time, so a variable the body assigns must not be refreshed from it
--- boxing keeps the local (the cell reference) constant and reads the latest value through
-the heap. Alternatives weighed and rejected: a shadow table or per-task array (a second
-root store with write-through and async-interleaving hazards), outlining the body into a
-closure (changes `return-from`/`go`/await semantics), or waiting for upstream
-(wasmtime 49.0.0 still traps). `unwind-protect` catches `$lisp-cond` -- plus
-`$block-exit` when the program lowers a cross-lambda exit -- and rethrows the eqref payload
-on its tag, instead of `catch_all_ref`/`throw_ref`: an exnref cannot be stashed in an
-eqref local or cell, and the module throws no other tag.
-
-## `$rt`: the one local the refresh skips
-
-An async resume function (`WasmAsyncEmit.compileResume`) keeps its resume target in the i32
-`$rt` (`WasmAsyncEmit.RT_SLOT`), and `$rt` changes INSIDE a region without a box: a resume
-routes through the region's head with `$rt` still naming the target state, and the await
-landing inside clears it to 0. Refreshed from the entry snapshot, a catch on a resumed frame
-put the target state back, every later statement's guard read "a later segment", and the rest
-of the body was skipped -- at the top level the program simply exited 0 after the first
-`handler-case` that caught a rejection delivered through the scheduler (found 2026-09-26 as the
-fetch corpus's "a rejected future awaited again answers NIL", `.kb/fetch-http.md`). So
-`WasmLandingPad.allSlots` leaves `$rt` out in a resume context. Nothing is lost: the refresh
-exists for GC references a copying collection moves, and an i32 on the catch edge is exactly
-the value the throwing call saw. Pinned by
-`WasmLispCompilerIntegrationTest.componentBodyGoesOnPastARegionThatCaughtAfterASuspension`
-(`handler-case` in an async body and at the top level, `catch`) and the fetch corpus case
-`a-failed-reply-signals-again-at-the-next-await`.
+What worked below the floor, should one ever be needed again: the live locals pushed on the operand
+stack in front of the landing block and set again as the pad's first act (an operand is reloaded where
+it is used, in the pad), and a cell for each variable the body assigns. A second root store beside
+the locals and the body outlined into a closure were the alternatives, worse on interleaved tasks
+and on `return-from` / `go` / `await`.
 
 ## Cost
 
-A region entry emits one `local.get` per kept local and the pad one `local.set` each;
-the values are already SSA values, so the normal path gains no instructions -- only the
-liveness (and stack-map entries) of locals that would otherwise be dead across the body.
-On the ci-spec corpus module every one of the 19 functions that carried a handler-block
-argument lost it and nothing else changed.
+What the refresh and the boxes cost, the same tree with and without (2026-12-23, raw bytes / `gzip -9`):
 
-**Unnarrowed, the push and the refresh were most of a large function** (measured
-2026-09-24, wasmtime 49.0.0, 64 cores). The hello-ningle Worker's fast-http
-`parse-request` has its parser helpers inlined and 120 pads, with 1,599 locals in the
-size-report build and 1,848 in the `--optimize` one: pushing and refreshing every declared
-local blew that one function's body, and the module with it, up several fold, and made it
-dominate `wasmtime compile` -- serial Cranelift included -- for both the Worker build
-(`worker.lisp --no-wasi --optimize=size`, the size-report row) and the examples `wasm` leg's
-`check.lisp --optimize`. Narrowed to the 80 locals that are live, the function, the module
-and `wasmtime run` of the check program all collapse to a fraction, nearly all of the
-difference compile time, which a `--native` build pays too (its shim precompiles with
-Cranelift); the ci-spec corpus module shrinks the same way. A positional rule (keep a local read after the
-pad or inside an enclosing loop) does not find the 80: the parser's state loop encloses every
-pad. The count first recorded as live, 156, came from a tool that took wasm-tools' `@N` labels
--- nesting depths -- for unique names. An independent Python fixed point over the printed
-function agrees with the pass on 80.
+| Module | with | without |
+| --- | ---: | ---: |
+| hello-servlet's Worker | 199,908 / 88,104 | 199,253 / 87,773 |
+| hello-mvcfn's, webmvc-fn-lite | 230,350 / 104,530 | 229,673 / 104,189 |
+| hello-mvcfn-spring's | 743,387 / 415,923 | 740,321 / 413,264 |
+| mvcfn-spring's | 1,558,213 / 783,162 | 1,546,013 / 778,305 |
+| rest-controller's | 1,764,683 / 890,130 | 1,749,963 / 883,360 |
+| spring-boot-webmvc's | 3,897,466 / 2,020,170 | 3,863,948 / 2,006,276 |
+| spring-boot-rest-client's | 3,987,340 / 2,056,656 | 3,953,267 / 2,043,291 |
+| rest-controller, served component | 1,839,318 / 920,912 | 1,824,348 / 915,399 |
+| spring-boot-webmvc, served component | 4,024,415 / 2,057,879 | 3,991,284 / 2,044,523 |
+| hello-ningle's Worker | 1,627,091 / 568,316 | 1,622,489 / 566,589 |
+| ci-spec corpus in one program, Preview 1 | 12,525,173 / 2,022,330 | 12,470,205 / 2,019,558 |
+| the same, component | 12,592,183 / 2,049,184 | 12,541,380 / 2,044,429 |
+| the same, `--optimize=size` | 5,288,690 / 1,442,815 | 5,242,464 / 1,439,606 |
 
-## Upstream
+Of 92 programs of the size report, the Java examples and the Workers 69 shrink, 23 are identical and
+none grows; one gains 431 B gzipped (dog-fetcher, 1,455 B smaller raw). `wasmtime compile` of
+hello-ningle's Worker (51.0.0, no cache, one thread) takes 13.1 to 14.0 s of CPU either way: the
+refresh had been narrowed to the live locals. Before that (2026-09-24) every pad wrote back every
+declared local, 1,599 of them at 120 pads in fast-http's `parse-request`, and that one function was
+most of the compile. Our own compile of spring-boot-webmvc's Worker takes 1,241.4 and 1,223.4 s of
+user CPU instead of 1,272.3 and 1,236.5 (two pairs, each side by side, load 65 to 144).
 
-Fixed upstream without our report: GHSA-hw8m-q44c-ggrf ("Rooting for GC values live across
-`try_call` may be missing, causing GC heap corruption", 2026-10-02; wasmtime #14478, "Fix stack
-map entries for values live across a `try_call`"), patched in 48.0.4 and 49.0.2 and in every
-release since. 47.x has no patched release; the advisory names every version with GC and
-exceptions on before those.
+## The rethrow
 
-Measured 2026-11-22. The wat above traps on 49.0.0 and 49.0.1 and runs on 49.0.2, 49.0.5,
-49.0.7 and 51.0.0. On 51 `--emit-clif` gives each `try_call`'s exceptional edge a block of its
-own that loads the value from its stack slot after the call and jumps to the old catch block
-(`default: block28(exn0)`, `block28: v152 = load ...; jump block11(v150, v152)`), where 49.0.0
-passed `default: block11(exn0, v149)`. A scratch compiler whose `keepLocalsAlive` pushes
-nothing compiled the ci-spec case `landing-pads-read-fresh-references-after-a-collection`: on
-49.0.0 it printed `"stale"` and then trapped, Preview 1 and component alike; on 51.0.0 it
-printed the four `"fresh"` of the real compiler. The refresh is 16 bytes of that module.
+`unwind-protect` and a special `let`'s restores catch `$lisp-cond`, plus `$block-exit` in a program
+that lowers a cross-lambda exit, by a `catch_ref` on one label. The payload and the `exnref` stay on
+the operand stack under the cleanups, as the region's value does on the normal exit, and `throw_ref`
+sends the exception on: one landing whatever the tags, no local. A collection in a cleanup moves
+what the stack holds with everything else (the fifth `"fresh"` of the two pins).
 
-So on the pin the discipline is dead weight, and it stays while the documented floor
-(wasmtime 47+, and 46+ in places) takes unpatched hosts. The hosts in use are past the fix:
-Spin v4.3.0 embeds wasmtime 50.0.1 and wasmCloud v2.12.3 48.0.10. Removing it is
-`.todo/731`: raise the floor to the patched releases first, then take the refresh, the
-region boxing and the inliner rule out with the ci-spec case and
-`landingPadsReadFreshReferencesAfterACollectionDuringTheUnwind` kept as the pins.
-`.kb/wasm-gc-heap-pregrow.md`'s band was the same defect.
+- Not `catch_all_ref`, 4 B a region less: a JavaScript host makes `proc_exit` of an exception, and
+  the cleanups of a program that exits do not run.
+- Under `--report-locations` the pad notes a condition before its cleanups move the position locals
+  ([error-handling.md](error-handling.md), "Location lines on wasm-GC"): there the payload goes
+  through a local, each tag has its landing, and the payload is thrown again on its tag.
+- `handler-case`, `%hb-guard` and `catch` read the payload, so theirs is in a local, and one they do
+  not take is thrown again on its tag. A `catch` of the other tag whose landing does nothing but
+  that goes with the last pass (`WasmUntargetedBlocks`): the `$block-exit` clause of each
+  `handler-case` in a program that never counts its handlers.
+
+Measured 2026-12-23 on `spring-boot-webmvc`'s Worker, over the table's right column (raw / gzip -9):
+a payload's condition asked of one function (`%payload-condition`) instead of read and synthesized
+in each of 1,354 pads, -19,130 B; one landing and the `exnref` on the stack, -14,840; the
+`$block-exit` clauses, -10,878; the region's value on the stack, -2,798. Together:
+
+| Worker | before | after |
+| --- | ---: | ---: |
+| hello-servlet's | 199,253 / 87,773 | 198,711 / 87,874 |
+| hello-mvcfn-spring's | 740,321 / 413,264 | 735,573 / 413,559 |
+| mvcfn-spring's | 1,546,013 / 778,305 | 1,527,566 / 775,365 |
+| rest-controller's | 1,749,963 / 883,360 | 1,728,162 / 879,864 |
+| spring-boot-webmvc's | 3,863,948 / 2,006,276 | 3,816,302 / 1,999,275 |
+| spring-boot-rest-client's | 3,953,267 / 2,043,291 | 3,904,593 / 2,035,711 |
+
+Of the 92 programs 69 shrink and none grows raw (40,898,680 / 14,830,313 -> 40,644,317 / 14,793,044
+in all; eleven gain gzipped, at most 512 B).

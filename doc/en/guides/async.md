@@ -285,7 +285,7 @@ streams lower directly onto them:
   task's timer or fetch keeps running.
 
 This rides the base component-model async support enabled by default in
-wasmtime 46+ — no experimental feature flags remain. See the
+wasmtime 50+ — no experimental feature flags remain. See the
 [WASI 0.3 Component guide](wasm-component.md) for the component runtime as a
 whole.
 

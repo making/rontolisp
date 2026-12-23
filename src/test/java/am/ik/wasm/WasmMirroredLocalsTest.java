@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 
-import am.ik.wasm.WasmCarriedLocals.Carry;
 import am.ik.wasm.WasmMirroredLocals.Placement;
 import am.ik.wasm.WasmMirroredLocals.Site;
 import org.junit.jupiter.api.Test;
@@ -27,8 +26,6 @@ class WasmMirroredLocalsTest {
 		final WasmWriter w = new WasmWriter(this.out);
 
 		final List<Site> sites = new ArrayList<>();
-
-		final List<Carry> carries = new ArrayList<>();
 
 		int size() {
 			return this.out.size();
@@ -65,37 +62,6 @@ class WasmMirroredLocalsTest {
 			return this;
 		}
 
-		/**
-		 * A protected region as the compilers lay it out: the push of {@code carried} in
-		 * front of a landing block, {@code body} in a {@code try_table} inside it, the
-		 * set of the payload into {@code payload} behind it, and the write-back -- then
-		 * {@code behind}, a test's expected stores.
-		 */
-		Asm region(int[] carried, int payload, Runnable body, Runnable behind) {
-			raw(Instruction.BLOCK, Type.I32.code());
-			int pushStart = size();
-			for (int local : carried) {
-				op(Instruction.GET_LOCAL, local);
-			}
-			int pushEnd = size();
-			raw(Instruction.BLOCK, Type.I32.code());
-			raw(Instruction.TRY_TABLE, Type.I32.code(), 1, Instruction.CATCH, 0, 0);
-			body.run();
-			op(Instruction.CALL, 0);
-			raw(Instruction.I32_CONST, 0, Instruction.END);
-			op(Instruction.BR, 1);
-			raw(Instruction.END);
-			op(Instruction.SET_LOCAL, payload);
-			int popStart = size();
-			for (int i = carried.length - 1; i >= 0; i--) {
-				op(Instruction.SET_LOCAL, carried[i]);
-			}
-			this.carries.add(new Carry(pushStart, pushEnd, popStart, size()));
-			behind.run();
-			raw(Instruction.I32_CONST, 0, Instruction.END, Instruction.DROP);
-			return this;
-		}
-
 		byte[] code() {
 			raw(Instruction.END);
 			return this.out.toByteArray();
@@ -108,7 +74,7 @@ class WasmMirroredLocalsTest {
 	}
 
 	private static Placement place(Asm a, int... writesElsewhere) {
-		return WasmMirroredLocals.place(a.code(), a.sites, a.carries, writesElsewhere, WasmMirroredLocalsTest::storeOf);
+		return WasmMirroredLocals.place(a.code(), a.sites, writesElsewhere, WasmMirroredLocalsTest::storeOf);
 	}
 
 	private static BitSet locals(int... locals) {
@@ -133,32 +99,21 @@ class WasmMirroredLocalsTest {
 	}
 
 	@Test
-	void aWriteALoopRepeatsOrACarriedBlockMakesKeepsTheStoresAtTheSites() {
-		// 1 is written in a loop, 4 inside a block that carries it: their stores stay at
-		// the two sites. 3 is carried but written outside, so its write-back is no write,
-		// and the store behind 5 -- the set of the block's result -- goes behind the
-		// write-back, which must follow that set directly.
+	void aWriteALoopRepeatsKeepsTheStoresAtTheSites() {
+		// 1 is written in a loop, 2 behind it, 4 is needed at no site. What stands behind
+		// the loop moves by the store of 3 in front of it.
 		Asm given = new Asm().set(3, 1).raw(Instruction.LOOP, 0x40).set(1, 1).raw(Instruction.END);
-		given.region(new int[] { 3, 4 }, 5, () -> given.set(4, 2), () -> {
-		}).site(1, 3, 4, 5).site(1, 3, 4, 5);
+		int behindTheLoop = given.size();
+		given.set(2, 1).set(4, 1).site(1, 2, 3).site(1, 2, 3);
 		Asm placed = new Asm().set(3, 1).store(3).raw(Instruction.LOOP, 0x40).set(1, 1).raw(Instruction.END);
-		placed.region(new int[] { 3, 4 }, 5, () -> placed.set(4, 2), () -> placed.store(5)).store(1, 4).store(1, 4);
+		int moved = placed.size();
+		placed.set(2, 1).store(2).set(4, 1).store(1).store(1);
 
 		Placement placement = place(given);
 
-		assertThat(placement.writeThrough()).isEqualTo(locals(3, 5));
+		assertThat(placement.writeThrough()).isEqualTo(locals(2, 3));
 		assertThat(placement.code()).isEqualTo(placed.code());
-		// The carry, moved through the maps, is still one: its push in front of the
-		// block, its write-back right behind the set of the block's result.
-		Carry carry = given.carries.get(0);
-		Carry moved = new Carry(placement.start().applyAsInt(carry.pushStart()),
-				placement.end().applyAsInt(carry.pushEnd()), placement.start().applyAsInt(carry.popStart()),
-				placement.end().applyAsInt(carry.popEnd()));
-		assertThat(moved).isEqualTo(placed.carries.get(0));
-		byte[] entry = new byte[placement.code().length + 1];
-		System.arraycopy(placement.code(), 0, entry, 1, placement.code().length);
-		WasmCarriedLocals.narrow(entry, List
-			.of(new Carry(moved.pushStart() + 1, moved.pushEnd() + 1, moved.popStart() + 1, moved.popEnd() + 1)));
+		assertThat(placement.moved().applyAsInt(behindTheLoop)).isEqualTo(moved);
 	}
 
 }

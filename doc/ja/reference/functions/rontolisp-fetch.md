@@ -117,7 +117,7 @@ JSON のレスポンスボディは
   サブタスクをラップしているので、複数のリクエストが実際に並行します。
   `--component` でコンパイルし、
   `wasmtime run -S http=y`
-  で実行してください (wasmtime 46+。`-S http=y` はホストに `wasi:http` を提供させる
+  で実行してください (wasmtime 50+。`-S http=y` はホストに `wasi:http` を提供させる
   フラグです)。ホストの `wasi:http` を持たない Preview 1 (コアモジュール) の
   `.wasm` では fetch はコンパイルエラーのままです。汎用の future 操作 (`await`、`then`、
   `futurep`) はどのモードでもコンパイルできます。fetch は
