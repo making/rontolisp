@@ -11170,9 +11170,11 @@ for among the threads on --native").
 
 **Invariant: a `--native` module never waits in the runner while a thread of the program
 could go on: a thread waiting for a reply parks until the runner says its transfer has
-ended (all of it in, or failed), and where no thread can go on the scheduler waits in ONE
+ended (all of it in, or failed), where no thread can go on the scheduler waits in ONE
 call of the runner for whatever its threads wait on -- a reply's end, a socket, its
-server's next request -- until the soonest time a thread waits for.**
+server's next request -- until the soonest time a thread waits for, and at a thread's
+turn a request that has arrived is taken, its thread joining the line of threads that
+can go on.**
 
 - **The runner** reads every reply whole on a thread of its own, so "ended" is a state it
   holds. `rlhttp.ended(reply)` asks it, never waiting, and makes the replies' bell (a socket
@@ -11195,7 +11197,17 @@ server's next request -- until the soonest time a thread waits for.**
 - **The pollers** (`java.lisp`, `#+rontolisp-native`): `%java-reply-poll` while only
   replies are waited for; `%java-socket-poll` covers them too while `%java-replying` holds
   the reply poller -- a variable, so a socket program reaches nothing of the replies --,
-  calling it with no time to look at the replies once a reply ended.
+  calling it with no time to look at the replies once a reply ended. `%java-server-poll`
+  while a server runs and no thread waits for a socket or a reply: set as `%java-polling`
+  by `%java-http-turn`'s start (`%java-taking`, the function it sets, is the look's take:
+  `%http-serve-step server 0`; both nil at stop). Its look (no time, no server) calls
+  `%java-taking` -- the take queues the request's thread and runs only the transport's
+  glue (`%java-http-request` makes the request's own carrier and swaps the task) -- and
+  `%java-replying 0 nil`; a wait where no thread can go on delegates to `%java-replying`
+  with the server number, else awaits the request (no limit: 2^30-1 ms, after which the
+  caller waits again). `%java-suspending-http-reply` leaves a non-nil `%java-polling` be,
+  so replies keep the server poller dispatching. Only served modules name these: no
+  other change to java.lisp.
 - **Measured** (2026-11-30, linux-x86_64, wasmtime 51.0.0, load 30-60, a local origin like
   the test's): the `waiting` program 30.04 s and `never released` (the origin's 30 s) ->
   0.10 s and `released` (JDK 25 1.39 s); a `main` asking its own server
@@ -11210,14 +11222,29 @@ server's next request -- until the soonest time a thread waits for.**
   Byte-identical: threads alone, a program reaching no member of `Thread`,
   `examples/java/http/Server.java`, a blocking client with no thread, a Lisp program that
   fetches, and every Preview 1, component, `--host-sockets` and browser page module of them.
-- **Not made: a request taken at a turn.** The server is asked only where no thread can go
-  on (the serving closure), so a thread going on without waiting -- a loop taking its turns
-  included -- holds the next request back until it waits (measured: a daemon spinning on an
-  atomic kept every later request out; a component counts the host as another thread while
-  a server runs). A handler that waits lets the next request in: two requests to a handler
-  sleeping 500 ms took 0.51 s with an executor and 1.02 s without, JDK 25 0.60 / 1.12 s.
-  `.todo/k18`.
-- **Pinned by** `FetchSpecE2eTest#javaHttpClient` (`waiting` and `own` on the native leg),
+- **A request taken at a turn** (2026-12-23, k18): a daemon incrementing an `AtomicLong` in
+  a loop kept every later request out (curl timed out after 5 s; JDK 25 answered at once);
+  the server poller's look at the loop's turn (every 1,024 rounds) takes it. Measured
+  (linux-x86_64, load ~10-20, the local runner): requests answered in 1 ms one by one, 10
+  at once in 0.28 s; a handler waiting 0.5 s on an origin reply, a second request answered
+  in 0.39 s meanwhile; a component counts the host as another thread while a server runs;
+  a handler that waits lets the next request in: two requests to a handler sleeping 500 ms
+  took 0.51 s with an executor and 1.02 s without, JDK 25 0.60 / 1.12 s.
+  **Trap: a thread waiting for a socket overwrites `%java-polling` with `%java-socket-poll`
+  (`%java-suspending-http-reply` leaves it, `%java-socket-ready` does not), which restores
+  `%java-replying`/nil when the socket wait ends; the server poller is not set again, so
+  a loop turning in a program that had a socket wait holds the next request back until no
+  thread can go on (probe: 300 ms socket read in a daemon, then GET /hello timed out
+  after 4 s). Fixing it needs a change in socket-waiting modules' bytes.** Sizes (native
+  executable bytes, precompiled module bytes in its trailer): `turning` 6,409,200 /
+  2,946,616 -> 6,413,432 / 2,950,848 (+4,232), the server-spec `server` 4,887,464 ->
+  4,887,560 (+96); byte-identical `waiting` 2,407,448, socket `threads` 2,293,816, a
+  threads-only program 644,168, and Preview 1, component, Worker and `.class` outputs.
+  `.todo/k18` (socket wait left).
+- **Pinned by** `java-http-server-spec.yaml` `turning` (native, interpreter, JVM,
+  component; reactor and the closed legs skip: a reactor's start hands back to the host
+  only where no thread can go on, a closed thread runs to its end where the request runs),
+  `FetchSpecE2eTest#javaHttpClient` (`waiting` and `own` on the native leg),
   `NativeFetchTest#aFetchingProgramImportsTheRunnersHostAndNothingAHostWouldSupply` (a Java
   program whose threads send: the three imports on native, none on a page),
   `HostFetchLibraryTest#theRunnerLoweringIsSplicedExactlyWhenTheProgramFetches`, and the
