@@ -145,6 +145,41 @@ static data / intern table / heap.
   `%component-import` wrapper's call had lowered is popped with its staging. A ringed fixed
   window was tried and reverted: "every canonical-ABI allocation is per-call transient" is false
   (the free-listed 8 KB socket/stdin read buffers are retained).
+- **An async-lowered call's answer goes through mem.wat's `async`, above a floor no pop
+  crosses.** The host lowers the answer when the callee returns (CanonicalABI.md,
+  `canon_lower`'s `on_resolve`), so inside whatever wrapper waits then -- a `:blocking` call, a
+  stream write, a future read, another call's `-wait` -- and that wrapper's pop to its mark
+  handed the bytes out again before the lift. Measured 2026-12-23 on wasmtime 51 (`run` and
+  `serve`) and Spin 4.3.0, a composed Lisp provider answering 2,005 characters after 50 ms
+  while a `:blocking` call of 300 ms waited, then a 3,000-character argument staged: the answer
+  read back as Z's, awaited and waited for in two halves alike. A call whose result holds a
+  string or a list (`AsyncCall.answerStagesMemory`) names `async`: `cabi_realloc`'s bump, then
+  cell 172 raised to the new top -- the interned-symbol high-water, which a component's core
+  never writes, and where every wrapper's pop already stops (`align8(max(mark, cell 172))`).
+  Only such a call's lowering raises it; the others keep `cabi_realloc`, which they never call.
+- **A `-wait` takes the floor down when no such answer is pending** (`countsAnswersPending`, a
+  core `(mut i32)`, only in a module with a `-wait` of such a call): +1 at a start whose call
+  is still running, -1 at the lift or the wait that reads its answer, and a wait leaving 0
+  stores 0 in cell 172 before its pop. Without it a `-wait` kept every answer it lifted: 100,000
+  `-start`/`-wait` calls answering 2,800 characters, max RSS 1,095 MB before the floor,
+  1,373 MB with it alone, 1,096 MB with the count. A future's answer is lifted by the scheduler
+  outside any wrapper, so nothing pops it either way (a scheduled call keeps its staging).
+- **Which tasks run while a served wrapper waits: none** (measured 2026-12-23, wasmtime serve 51
+  and Spin 4.3.0). `handle` is a callback lift, which holds the instance's exclusive lock for
+  each turn of its event loop (CanonicalABI.md, `Task.needs_exclusive`, `canon_lift`); a
+  `waitable-set.wait` or a sync lowering inside a wrapper is inside the turn. A request arriving
+  during a `:blocking` call of 1 s, or during a body write the client left unread for 3 s,
+  queued on the instance and ran after (same instance, the next hit); one arriving during an
+  await, the scheduler back at the event loop, ran at once on the same instance. A stackful
+  `run` holds no lock, but `wasmtime run` calls nothing of the instance beside it.
+- Cost (2026-12-23, raw / gzip -9): the 111 component legs of `examples.yaml` -- 13 with such a
+  call (sockets' `resolve-addresses`, `rontolisp:fetch`, the JDBC examples over sockets) +29 B /
+  +11 to +22 B, 70 with an allocator -15 B / -3 to -17 B (mem.wat names no local, so no name
+  section), 23 byte-identical; the ci-spec corpus -15 / -64; the size-report programs
+  identical. A module counting: +75 B in all for a call bound in two halves (24,652 ->
+  24,727), +125 B for one bound both ways (32,675 -> 32,800). Pins: `WitOracleE2eTest#aComponentCallsWhatAnotherExportsOverCompoundTypes` (the starter: an
+  awaited answer and one waited for in two halves, 2,800 characters each, 6,000 bytes staged
+  after the pop), `WasmComponentHelperModulesTest`.
 - **A served component has the same module** (2026-11-26), raised to the 16 pages its preview1
   bridge imports (`WasmComponentBuilder.memModuleFor(pages, core)`). It had a window of its own
   from 0x10008, never grown, reset at the top of every `handle`: what one request lowered past
@@ -157,8 +192,7 @@ static data / intern table / heap.
   200 KB back (`wasi:keyvalue`) on one instance under `-W max-memory-size=4MiB` (the cap counts
   the GC heap too) hit no linear-memory trap. Pinned by
   `WasmLispCompilerIntegrationTest#httpHandlerCallsAUserWitImportUnderWasmtimeServe` (a 1.5 MB
-  value read back). Not measured: whether a wrapper's pop can free what was lowered for another
-  task or another subtask while the wrapper waited (`.todo/178-component-shared-memory-map-collision.md`).
+  value read back).
 - **Every memory module is sized for its core** (`WasmComponentBuilder.memModuleFor`): raised to
   the core's `"mem"/"memory"` import minimum when that is larger, never shrunk below the
   module's own (the serve bridge imports 16 pages). The core's minimum grows with
@@ -240,9 +274,13 @@ note under `Task.enter_implicit_thread`):
   meanwhile takes its own mark at the heap top and pops to it. +56 B per canonical export, +75
   for a flat `:string` one (`examples/wit/world/analyzer.lisp` 24,757 -> 24,819 B); a sync
   export and an async one of scalars keep their bytes.
-- Not measured (`.todo/178-component-shared-memory-map-collision.md`): whether a waiting call
-  holds anything else the call made meanwhile can write over -- bytes staged past the heap
-  top, the adapter's page-5 cells.
+- **A print does not overlap a call made meanwhile on `wasmtime run`** (measured 2026-12-23,
+  wasmtime 51): an async export printing 300,000 bytes into a pipe whose reader slept 1 s / 2 s,
+  called by a composed command that then called a sync export of the same instance: the async
+  call answered the command only after 980 / 1,946 ms -- the host's stdout write holds the
+  store -- and the sync export ran after it; the output intact. So the core's print bytes above
+  HEAP_PTR and the adapter's page-5 cells are one call's at a time there. A host whose stdout
+  answers BLOCKED and runs other calls meanwhile (an embedder of its own) is not measured.
 - **`--no-gc --component` pops to a floor** (`NoGcWasmComponentBuilder.heapFloor`): where a
   `:blocking t` import is reached and a sync-typed export has a post-return, a global floor
   (init: heap base) is what the post-return pops to. The import's wrapper raises it to the heap

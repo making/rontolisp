@@ -81,13 +81,29 @@ public final class WasmComponentBuilder {
 	private static final ComponentImportBlock IMPORT_BLOCK = ComponentImportBlock.parse(resource("import-block.bin"));
 
 	/**
-	 * A core module exporting a linear {@code memory} (6 pages) and a bump-allocator
+	 * A core module exporting a linear {@code memory} (6 pages), a bump-allocator
 	 * {@code cabi_realloc}, shared by the canonical lowering, the canonical built-ins and
-	 * the main modules. The allocator half is dropped again for a component whose
-	 * canonical options never name it ({@link #memModuleFor(byte[], boolean)}). Source:
+	 * the main modules, and the {@link #ASYNC_REALLOC} that answers of async-lowered
+	 * calls are lowered through. What no canonical option of a component names is dropped
+	 * again ({@link #memModuleFor(byte[], boolean, boolean)}). Source:
 	 * {@code src/wasm-component/mem.wat}.
 	 */
 	private static final byte[] MEM_MODULE = resource("mem.wasm");
+
+	/**
+	 * The memory module's allocator for the answer of an async-lowered call: the bump of
+	 * {@code cabi_realloc}, and the floor no wrapper's pop crosses raised past what it
+	 * handed out. The host lowers such an answer when the callee returns, which can be
+	 * while the guest waits inside another call's wrapper, whose pop to its mark would
+	 * hand the bytes out again before the answer is lifted.
+	 */
+	static final String ASYNC_REALLOC = "async";
+
+	/** {@link #MEM_MODULE} without the allocators. */
+	private static final byte[] MEM_PLAIN = memModuleExporting("memory");
+
+	/** {@link #MEM_MODULE} without {@link #ASYNC_REALLOC}. */
+	private static final byte[] MEM_REALLOC = memModuleExporting("memory", "cabi_realloc");
 
 	/**
 	 * The preview1-to-WASI-0.3 adapter core module: it imports the shared memory, the
@@ -496,6 +512,49 @@ public final class WasmComponentBuilder {
 	 * declaring that it does.
 	 */
 	private static final int SHARED_REALLOC = 0;
+
+	/**
+	 * The allocator each async-lowered call of a component names: the memory module's
+	 * {@link #ASYNC_REALLOC} for a call whose answer stages memory, aliased once by the
+	 * first lowering that has such a call, at the core function index that lowering has
+	 * reached; {@code cabi_realloc} for the others, which never call it.
+	 */
+	static final class AnswerRealloc {
+
+		private int index = -1;
+
+		/**
+		 * Aliases {@link #ASYNC_REALLOC} into {@code aliases} at core function
+		 * {@code coreFunc} when one of these imports' calls needs it and it is not
+		 * aliased yet.
+		 * @return whether it took {@code coreFunc}
+		 */
+		boolean aliasFor(List<WasmComponentImportCompiler.Import> imports, List<byte[]> aliases, int coreFunc) {
+			if (this.index >= 0 || !answersStageMemory(imports)) {
+				return false;
+			}
+			aliases.add(ComponentWriter.aliasCoreFunc(0, ASYNC_REALLOC));
+			this.index = coreFunc;
+			return true;
+		}
+
+		int of(WasmComponentImportCompiler.AsyncCall call) {
+			return call.answerStagesMemory() ? this.index : SHARED_REALLOC;
+		}
+
+	}
+
+	/** Whether an async-lowered call of these imports answers through the allocator. */
+	static boolean answersStageMemory(List<WasmComponentImportCompiler.Import> imports) {
+		for (WasmComponentImportCompiler.Import imported : imports) {
+			for (WasmComponentImportCompiler.AsyncCall call : imported.calls()) {
+				if (call.answerStagesMemory()) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
 
 	/**
 	 * Encodes a {@code canon} entry that stages host-owned bytes through an allocator.
@@ -949,7 +1008,7 @@ public final class WasmComponentBuilder {
 	}
 
 	static Appended appendUserImports(ComponentWriter c, List<WasmComponentImportCompiler.Import> imports, int nextType,
-			int firstImportInstance, int nextComponentFunc, int nextCoreFunc) {
+			int firstImportInstance, int nextComponentFunc, int nextCoreFunc, AnswerRealloc answers) {
 		if (imports.isEmpty()) {
 			return Appended.NONE;
 		}
@@ -994,6 +1053,9 @@ public final class WasmComponentBuilder {
 		int typeIdx = nextType;
 		int compFunc = nextComponentFunc;
 		int coreFunc = nextCoreFunc;
+		if (answers.aliasFor(imports, funcAliases, coreFunc)) {
+			coreFunc++;
+		}
 		for (WasmComponentImportCompiler.Import imported : imports) {
 			// Project every resource this interface USES from another one out of that
 			// interface's instance, into this component's type index space. The instance
@@ -1049,7 +1111,7 @@ public final class WasmComponentBuilder {
 			// the always-indirect result.
 			for (WasmComponentImportCompiler.AsyncCall call : imported.distinctCalls()) {
 				funcAliases.add(ComponentWriter.aliasInstanceFunc(instance, call.field()));
-				lowers.add(ComponentWriter.canonLowerAsyncMemoryReallocUtf8(compFunc, 0, 0));
+				lowers.add(ComponentWriter.canonLowerAsyncMemoryReallocUtf8(compFunc, 0, answers.of(call)));
 				fields.add(call.field());
 				coreIndices.add(coreFunc);
 				compFunc++;
@@ -1244,7 +1306,7 @@ public final class WasmComponentBuilder {
 	 */
 	static FixedIo lowerFixedFromBlock(ComponentWriter c, List<WasmComponentImportCompiler.Import> fixed,
 			java.util.Map<String, Integer> instanceOf, java.util.Map<String, Integer> projected, int firstComponentFunc,
-			int firstCoreFunc, int firstType, int firstCoreInstance) {
+			int firstCoreFunc, int firstType, int firstCoreInstance, AnswerRealloc answers) {
 		if (fixed.isEmpty()) {
 			// Emit nothing and shift nothing, so a component without a block-bound
 			// interface stays byte-identical.
@@ -1260,6 +1322,9 @@ public final class WasmComponentBuilder {
 		int compFunc = firstComponentFunc;
 		int coreFunc = firstCoreFunc;
 		int typeIdx = firstType;
+		if (answers.aliasFor(fixed, funcAliases, coreFunc)) {
+			coreFunc++;
+		}
 		// Pass A: the bound functions (sync then async), deduplicated by field within
 		// each interface.
 		for (WasmComponentImportCompiler.Import imported : fixed) {
@@ -1285,7 +1350,7 @@ public final class WasmComponentBuilder {
 					continue;
 				}
 				funcAliases.add(ComponentWriter.aliasInstanceFunc(instance, call.field()));
-				lowers.add(ComponentWriter.canonLowerAsyncMemoryReallocUtf8(compFunc, 0, 0));
+				lowers.add(ComponentWriter.canonLowerAsyncMemoryReallocUtf8(compFunc, 0, answers.of(call)));
 				fieldNames.add(call.field());
 				coreIndices.add(coreFunc);
 				compFunc++;
@@ -1732,7 +1797,8 @@ public final class WasmComponentBuilder {
 		// data segment does not trap on the very first data-segment write when the
 		// mem module is instantiated with only its default six pages.
 		final boolean sharedRealloc = needsSharedRealloc(surface, fixed, imports);
-		c.rawSection(ComponentWriter.SEC_CORE_MODULE, memModuleFor(coreModule, sharedRealloc));
+		c.rawSection(ComponentWriter.SEC_CORE_MODULE,
+				memModuleFor(coreModule, sharedRealloc, answersStageMemory(fixed) || answersStageMemory(imports)));
 		c.rawSection(ComponentWriter.SEC_CORE_MODULE, surface.adapter());
 		c.rawSection(ComponentWriter.SEC_CORE_MODULE, coreModule);
 		// Instantiate the shared memory module (core instance 0).
@@ -1821,8 +1887,11 @@ public final class WasmComponentBuilder {
 				projected.put(projection.getValue().iface() + "#" + projection.getValue().member(), type);
 			}
 		}
+		// An async-lowered call answering through the allocator names the memory
+		// module's held one, aliased by the first of the two lowerings with such a call.
+		final AnswerRealloc answers = new AnswerRealloc();
 		final FixedIo io = lowerFixedFromBlock(c, fixed, instanceOf, projected, nextComponentFunc, nextCoreFunc,
-				nextType, 3);
+				nextType, 3, answers);
 		// User WIT-interface imports (rontolisp:wit-import): instance types, import
 		// instances (right after the block's own), function aliases and lowered core
 		// funcs
@@ -1831,7 +1900,7 @@ public final class WasmComponentBuilder {
 		// comes back as `user`, the single source every downstream fixed index shifts by.
 		final int blockInstances = instanceOf.size();
 		final Appended user = appendUserImports(c, imports, io.nextType(), blockInstances, io.nextComponentFunc(),
-				io.nextCoreFunc());
+				io.nextCoreFunc(), answers);
 		// Instantiate rontolisp (core instance 3 + one per fixed/user interface): mem =
 		// instance 0, wasi_snapshot_preview1 = adapter instance 2, plus each fixed
 		// interface's block-lowered core instance and each user interface's
@@ -1928,37 +1997,41 @@ public final class WasmComponentBuilder {
 	 * {@code _start} is too late.
 	 * @param coreModule the rontolisp core module whose memory-import minimum drives the
 	 * mem module's initial size
-	 * @return a fresh copy of {@link #MEM_MODULE} with the memory section rewritten, or
-	 * the unchanged resource when the core module asks for six pages or fewer
+	 * @return the memory module with {@code cabi_realloc}, its memory section rewritten
+	 * where the core module asks for more than six pages
 	 */
 	static byte[] memModuleFor(byte[] coreModule) {
-		return memModuleFor(coreModule, true);
+		return memModuleFor(coreModule, true, false);
 	}
 
 	/**
-	 * {@link #memModuleFor(byte[])}, additionally dropping the allocator when nothing in
-	 * the component stages host-owned bytes through it ({@link #needsSharedRealloc}).
+	 * {@link #memModuleFor(byte[])}, keeping of the allocators only those the component's
+	 * canonical options name: {@code cabi_realloc} when anything stages host-owned bytes
+	 * through it ({@link #needsSharedRealloc}), {@link #ASYNC_REALLOC} when an
+	 * async-lowered call's answer does
+	 * ({@link WasmComponentImportCompiler.AsyncCall#answerStagesMemory}).
 	 * <p>
 	 * The module exists for its MEMORY: the canonical options of the {@code "w"}
 	 * lowerings name a core memory, and that memory has to belong to an instance older
-	 * than the adapter they are grouped for -- which is why the allocator sits here
-	 * beside it rather than in the adapter or the core. Its allocator half is a different
-	 * question, answered by the canonical options that actually reference it, so it is
-	 * retained and shaken like any other over-provisioned helper module
+	 * than the adapter they are grouped for -- which is why the allocators sit here
+	 * beside it rather than in the adapter or the core. Its allocators are a different
+	 * question, answered by the canonical options that actually reference them, so they
+	 * are retained and shaken like any other over-provisioned helper module
 	 * ({@link WasmExports#retain}).
 	 * @param coreModule the rontolisp core module whose memory-import minimum drives the
 	 * mem module's initial size
 	 * @param realloc whether the component aliases the module's {@code cabi_realloc}
+	 * @param asyncRealloc whether it aliases {@link #ASYNC_REALLOC} (which calls
+	 * {@code cabi_realloc}, so the two are kept together)
 	 * @return the mem module bytes
 	 */
-	static byte[] memModuleFor(byte[] coreModule, boolean realloc) {
-		byte[] mem = realloc ? MEM_MODULE
-				: WasmTreeShaker.shake(WasmExports.retain(MEM_MODULE, java.util.Map.of("memory", "memory")));
-		return memModuleAtLeast(mem, requiredMemPagesFromCore(coreModule));
+	static byte[] memModuleFor(byte[] coreModule, boolean realloc, boolean asyncRealloc) {
+		return memModuleAtLeast(asyncRealloc ? MEM_MODULE : realloc ? MEM_REALLOC : MEM_PLAIN,
+				requiredMemPagesFromCore(coreModule));
 	}
 
 	/**
-	 * The memory module of a served component: {@link #MEM_MODULE}, whose
+	 * The memory module of a served component: {@link #MEM_MODULE}'s, whose
 	 * {@code cabi_realloc} bumps the core's own HEAP_PTR as a non-serve component's does,
 	 * sized to at least {@code pages} -- what the serve preview1 bridge imports -- and to
 	 * what the core's {@code "mem"/"memory"} import asks for: the core's minimum grows
@@ -1966,10 +2039,21 @@ public final class WasmComponentBuilder {
 	 * declaring less fails instantiation with "mismatch in memory limits".
 	 * @param pages the bridge's memory-import minimum
 	 * @param coreModule the rontolisp core module importing the memory
+	 * @param asyncRealloc whether the component aliases {@link #ASYNC_REALLOC}
 	 * @return the memory module to embed
 	 */
-	static byte[] memModuleFor(int pages, byte[] coreModule) {
-		return memModuleAtLeast(MEM_MODULE, Math.max(pages, requiredMemPagesFromCore(coreModule)));
+	static byte[] memModuleFor(int pages, byte[] coreModule, boolean asyncRealloc) {
+		return memModuleAtLeast(asyncRealloc ? MEM_MODULE : MEM_REALLOC,
+				Math.max(pages, requiredMemPagesFromCore(coreModule)));
+	}
+
+	// MEM_MODULE keeping only the named exports, in this order, and what they reach.
+	private static byte[] memModuleExporting(String... names) {
+		java.util.Map<String, String> keep = new java.util.LinkedHashMap<>();
+		for (String name : names) {
+			keep.put(name, name);
+		}
+		return WasmTreeShaker.shake(WasmExports.retain(MEM_MODULE, keep));
 	}
 
 	private static byte[] memModuleAtLeast(byte[] mem, int pages) {

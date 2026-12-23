@@ -433,7 +433,8 @@ class WasmComponentImportCompilerTest {
 		// with, and every component ever emitted would have changed shape.
 		ComponentWriter writer = new ComponentWriter();
 		byte[] preamble = writer.toByteArray();
-		WasmComponentBuilder.Appended appended = WasmComponentBuilder.appendUserImports(writer, List.of(), 0, 0, 0, 0);
+		WasmComponentBuilder.Appended appended = WasmComponentBuilder.appendUserImports(writer, List.of(), 0, 0, 0, 0,
+				new WasmComponentBuilder.AnswerRealloc());
 		assertThat(writer.toByteArray()).isEqualTo(preamble);
 		assertThat(appended).isEqualTo(WasmComponentBuilder.Appended.NONE);
 	}
@@ -449,8 +450,9 @@ class WasmComponentImportCompilerTest {
 		WasmComponentImportCompiler.Import kv = parseImport("wasi:keyvalue/store@0.2.0-draft", KV_WIT,
 				"(\"open\" \"KV::%OPEN\")", "(\"bucket-get\" \"KV::%BUCKET-GET\")");
 		assertThat(WitComponentTypeEncoder.foreignResourcesOf(kv)).isEmpty();
-		assertThat(WasmComponentBuilder.appendUserImports(new ComponentWriter(), List.of(kv), 0, 0, 0, 0).types())
-			.isEqualTo(1);
+		assertThat(WasmComponentBuilder
+			.appendUserImports(new ComponentWriter(), List.of(kv), 0, 0, 0, 0, new WasmComponentBuilder.AnswerRealloc())
+			.types()).isEqualTo(1);
 		// Its `bucket` is its own, so the instance type DECLARES the resource rather than
 		// aliasing one in from the enclosing component.
 		List<Section> sections = sections(keyvalueComponent());
@@ -1089,7 +1091,7 @@ class WasmComponentImportCompilerTest {
 		assertThat(tokens.decls()).hasSize(1);
 		assertThat(tokens.drops()).hasSize(1);
 		WasmComponentBuilder.Appended appended = WasmComponentBuilder.appendUserImports(new ComponentWriter(),
-				List.of(tokens), 0, 0, 0, 0);
+				List.of(tokens), 0, 0, 0, 0, new WasmComponentBuilder.AnswerRealloc());
 		assertThat(appended.componentFuncs()).isEqualTo(1);
 		assertThat(appended.coreFuncs()).isEqualTo(2);
 		// The TYPE space grows too: the instance type, plus the `token` the drop's canon

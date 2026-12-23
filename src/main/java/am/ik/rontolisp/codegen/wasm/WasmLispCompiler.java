@@ -3315,7 +3315,11 @@ public final class WasmLispCompiler implements LispCompiler {
 	// (a memory-exporting non-component module), so every other module's _intern body is
 	// byte-identical to before. Zero-initialized memory means "nothing
 	// permanent above heapBase yet", which is exactly what __ronto_alloc_reset's
-	// max(mark, high-water) pop wants.
+	// max(mark, high-water) pop wants. In a component it is the floor a wrapper's pop
+	// stops at instead: the memory module's "async" allocator raises it past an answer
+	// the host lowered while a wrapper waited (WasmComponentBuilder.ASYNC_REALLOC), and
+	// a wait leaving no such answer pending takes it down
+	// (WasmComponentImportCompiler.countsAnswersPending).
 	static final int RT_INTERN_HEAP_ADDR = 172;
 
 	// Doorbell scratch of the callback-task runtime (asyncMode with a callback-lifted
@@ -5482,14 +5486,25 @@ public final class WasmLispCompiler implements LispCompiler {
 			.anyMatch(async -> async.stream() && async.op() == WasmComponentImportCompiler.AsyncOp.READ);
 		int streamEndedGlobalIndex = readsComponentStream
 				? (operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex) + 1 : -1;
+		// The count of the answers pending of a module whose call waited for in two
+		// halves answers through the allocator
+		// (WasmComponentImportCompiler.countsAnswersPending), a (mut i32) = 0. After the
+		// ended-stream latch, so every module without one keeps the globals it had.
+		int answersPendingGlobalIndex = WasmComponentImportCompiler
+			.countsAnswersPending(componentCallWaitWrappers.values())
+					? (streamEndedGlobalIndex >= 0 ? streamEndedGlobalIndex
+							: operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex) + 1
+					: -1;
 		// The quoted-datum constants (.kb/quoted-data.md): one (mut (ref null eq)) =
 		// null per quoted aggregate the bodies compile, discovered DURING body
 		// compilation, so they are appended after every fixed-index global above --
 		// the render-guard pair included -- and nothing renumbers. A program with no
 		// quoted aggregate allocates none and is byte-identical to a build that never
 		// knew about them.
-		int functionCellGlobalBase = (streamEndedGlobalIndex >= 0 ? streamEndedGlobalIndex
-				: operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex) + 1;
+		int functionCellGlobalBase = (answersPendingGlobalIndex >= 0 ? answersPendingGlobalIndex
+				: streamEndedGlobalIndex >= 0 ? streamEndedGlobalIndex
+						: operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex)
+				+ 1;
 		// The function-namespace cells (WasmFunctionCells), one (mut (ref null eq)) =
 		// null
 		// per name a literal reference reads, by each spelling that names it at compile
@@ -6863,18 +6878,18 @@ public final class WasmLispCompiler implements LispCompiler {
 			for (WasmComponentImportCompiler.AsyncCall call : componentCallStartWrappers.values()) {
 				int ordinal = Objects.requireNonNull(importSlotIndex.get(call.module() + "\0" + call.field()));
 				byte[] body = WasmComponentImportCompiler.buildAsyncStartBody(ctxBuilder, call, ordinal, allocFuncIndex,
-						strFromMemFuncIndex);
+						strFromMemFuncIndex, answersPendingGlobalIndex);
 				userFunctionBodies.set(Objects.requireNonNull(importBodySlots.get(call.startName())), body);
 			}
 			for (WasmComponentImportCompiler.AsyncCall call : componentCallLiftWrappers.values()) {
 				byte[] body = WasmComponentImportCompiler.buildAsyncLiftBody(ctxBuilder, call, allocFuncIndex,
-						strFromMemFuncIndex, bytesFromMemFuncIndex);
+						strFromMemFuncIndex, bytesFromMemFuncIndex, answersPendingGlobalIndex);
 				userFunctionBodies.set(Objects.requireNonNull(importBodySlots.get(call.liftName())), body);
 			}
 			for (WasmComponentImportCompiler.AsyncCall call : componentCallWaitWrappers.values()) {
 				byte[] body = WasmComponentImportCompiler.buildAsyncWaitBody(ctxBuilder, call,
 						waitOrdinals(importSlotIndex, call.module()), allocFuncIndex, strFromMemFuncIndex,
-						bytesFromMemFuncIndex);
+						bytesFromMemFuncIndex, answersPendingGlobalIndex);
 				userFunctionBodies.set(Objects.requireNonNull(importBodySlots.get(call.waitName())), body);
 			}
 			for (WasmComponentImportCompiler.TaskReturn tr : componentTaskReturnWrappers.values()) {
@@ -9951,6 +9966,17 @@ public final class WasmLispCompiler implements LispCompiler {
 						g.write(am.ik.wasm.Mutability.VAR.code());
 						g.write(Instruction.REF_NULL);
 						g.writeHeapType(Type.EQ.code());
+						g.write(Instruction.END);
+					});
+				}
+				// The count of the answers pending at answersPendingGlobalIndex, a
+				// (mut i32) = 0.
+				if (answersPendingGlobalIndex >= 0) {
+					gs.add(g -> {
+						g.write(Type.I32);
+						g.write(am.ik.wasm.Mutability.VAR.code());
+						g.write(Instruction.I32_CONST);
+						g.writeSignedLeb128(0);
 						g.write(Instruction.END);
 					});
 				}
