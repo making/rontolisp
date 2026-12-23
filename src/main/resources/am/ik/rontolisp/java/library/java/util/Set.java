@@ -15,6 +15,10 @@ public interface Set<E> extends Collection<E> {
         return Splits.of(this, Spliterator.DISTINCT | Spliterator.SIZED | Spliterator.SUBSIZED);
     }
 
+    static <E> Set<E> of() {
+        return (Set<E>) ImmutableCollections.NoSet.IT;
+    }
+
     @SafeVarargs
     static <E> Set<E> of(E... elements) {
         HashSet<E> held = new HashSet<>();

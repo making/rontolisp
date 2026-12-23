@@ -283,24 +283,30 @@ collector has cleared them, and a cache keyed by objects the program drops grows
 The null key of a `WeakHashMap` is walked first, where a JDK's place for it changes from run to
 run.
 
-**A `TreeMap` and a sort ask their comparator about other pairs than a JDK's.** The tree is
-balanced another way and a sort of objects is a merge sort of rontolisp's own, so a comparator
-that counts or prints its calls sees other pairs and another number of them; the order and
-what the map answers are a JDK's. A map's `keySet()`, `values()`, `entrySet()` and
-`descendingMap()` are a new view at each call, where a JDK's map answers the same object every
-time: `m.values().equals(m.values())` is `false`.
+**A sort of 32 elements or more asks its comparator about other pairs than a JDK's.** Such a
+sort is a merge sort of rontolisp's own, so a comparator that counts or prints its calls sees
+other pairs and another number of them, and one that contradicts itself leaves another order,
+where a JDK's sort may refuse it (`Comparison method violates its general contract!`). The order
+of any other comparator is a JDK's, and fewer elements are sorted by the comparisons a JDK makes.
+A `TreeMap` and a `TreeSet` ask about a JDK's pairs too, but for a view of a range (`subMap`,
+`headMap`, `tailMap`, `subSet` ..): its `size()` asks about its bounds at each call, where a JDK's
+asks once until the map changes, and a removal through its `keySet()` asks about fewer pairs.
+
+**A map's views are made at each call.** `keySet()`, `values()`, `entrySet()` and
+`descendingMap()` answer a new view, where a JDK's map answers the same object every time:
+`m.values().equals(m.values())` is `false`.
 
 **A few answers of the unmodifiable collections differ.** A list of `List.of` of one or two
 elements refuses an index outside it with `ArrayIndexOutOfBoundsException: Index 2 out of
-bounds for length 2`, a JDK's with `IndexOutOfBoundsException: Index: 2 Size: 2`. The iterator
-of a list of `List.of`, of `Stream.toList()` and of a gatherer's window throws
-`IllegalStateException` for a `remove()` before `next()`, a JDK's
-`UnsupportedOperationException`. A set of `Set.of` and a map of `Map.of` answer a `null` asked
-for (`contains(null)` is `false`), where a JDK's throw `NullPointerException`, and the views of
-such a map refuse even a change that changes nothing. A list of `Arrays.asList` refuses a
-removal with no message, a JDK's with `remove`. `List.of()`, `Set.of()`, `Map.of()` and
-the list `toList()` makes of an empty stream are a new object at each call. An iterator of a list of `AbstractList`'s past its end throws `NoSuchElementException`
-with no cause, where a JDK's has the list's `IndexOutOfBoundsException` as its cause.
+bounds for length 2`, a JDK's with `IndexOutOfBoundsException: Index: 2 Size: 2`. The views of
+a map of `Map.of` refuse even a change that changes nothing. The iterators of
+`Collections.unmodifiableSet`, of `unmodifiableCollection` and of the views of `unmodifiableMap`
+refuse a removal with the message `remove`, a JDK's with none. `List.of()`, `Set.of()` and
+`Map.of()` answer one object each, as a JDK's do; `List.of` of an empty array, `Map.ofEntries()`,
+`copyOf` of an empty collection and the list `toList()` or `toUnmodifiableList()` makes of an
+empty stream are a new object at each call. An iterator of a list of `AbstractList`'s past its
+end throws `NoSuchElementException` with no cause, where a JDK's has the list's
+`IndexOutOfBoundsException` as its cause.
 
 **A part of a list (`subList`) and an iterator of a list refuse a change made behind them**,
 as a JDK's do, through the count `AbstractList.modCount` which `ArrayList`, `LinkedList` and
