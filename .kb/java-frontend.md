@@ -5861,6 +5861,11 @@ measured programs.
   instance of (`made`; a first instance lowers the program again); the sets persist over the
   passes. A structure is emitted for a made class, the classes above it and one whose predicate
   or slot the forms name. A program's own classes are lowered whole.
+- **The jar is asked for a class's source only under a root of the library**
+  (`JavaClasses.LIBRARY_ROOTS`, 2026-12-23): of the 14,553 names the Spring Boot example's
+  Worker asks for nearly all are the framework's own, 64 microseconds each in a native
+  binary's table of resources (0.9 s of the lowering's first pass). A file under a new root
+  is not found until the root is listed (`JavaLoweringTest#theLibrarysSourceIsJavaAJdkCompiles`).
 - **A missing member of a library class is refused by name** (`Random.nextExponential()`),
   never `cannot find symbol`. **Decided: a class we do not have never falls through to the
   host's.** Probed 2026-11-17: `java:call` of `TreeMap.put` with a boxed `long` fails on the
