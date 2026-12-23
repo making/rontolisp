@@ -432,8 +432,9 @@ final class CliOptionTable {
 		flag("--host-fetch", List.of(WASM), """
 				With --no-wasi (core module only): route rontolisp:fetch at the
 				HOST's own HTTP client. The module then imports
-				env.fetch(request-json) -> response-json (strings via the
-				wasm-import ABI) -- plus, on the streaming boundary below,
+				env.fetch(request-json, body) -> response-json (a string and
+				octets via the wasm-import ABI; the request's "body" key says
+				whether it has one) -- plus, on the streaming boundary below,
 				env.readResponseBody(ptr, cap) -> i32 for the reply's body (a
 				chunk per call into a buffer the module passes; 0 ends it), and
 				fetch answers the same (:status :headers :body) plist as every
@@ -476,8 +477,9 @@ final class CliOptionTable {
 				             seven bytes), LARGE (the envelope costs linear
 				             memory proportional to it) or RELAYED from an
 				             upstream reply you would forward a chunk at a time
-				Either way --emit-js-glue writes the whole host half, so the
-				JavaScript is three lines on both"""),
+				Either way a fetch's request body is octets beside its JSON, and
+				--emit-js-glue writes the whole host half, so the JavaScript is
+				three lines on both"""),
 		flag("--reentrant", List.of(WASM), """
 				With --no-wasi (core module only, and a suspending import: an
 				:async t wasm-import or --host-fetch with fetch used): let a JSPI

@@ -169,19 +169,19 @@ final class BrowserModule {
 					    fd_readdir: function () { return 52; },
 					    proc_exit: function (status) { exit.status = status; exit.done = true; throw exit; }
 					  };
-					  // One octet a character, each below 256, and back.
+					  // One octet a character, each below 256.
 					  var octets = function (chars) {
 					    var out = new Uint8Array(chars.length);
 					    for (var i = 0; i < chars.length; i++) { out[i] = chars.charCodeAt(i) & 0xff; }
 					    return out;
 					  };
-					  // The request the module made (FetchResponseShape's request record), sent at
-					  // once; the reply is the handle the module holds, its head the JSON the
-					  // runner answers, the fields lowercased and in order of name. The browser
-					  // makes the connection under its own limits, so a connect timeout has no
-					  // effect; a synchronous request answers when its body is in, so it cannot
-					  // time the head alone.
-					  var send = function (request) {
+					  // The request the module made (FetchResponseShape's request record) and the
+					  // octets of its body, sent at once; the reply is the handle the module holds,
+					  // its head the JSON the runner answers, the fields lowercased and in order of
+					  // name. The browser makes the connection under its own limits, so a connect
+					  // timeout has no effect; a synchronous request answers when its body is in, so
+					  // it cannot time the head alone.
+					  var send = function (request, body) {
 					    if (request['first-byte-timeout'] !== undefined) {
 					      throw new Error('fetch: :first-byte-timeout is not supported by a compiled module in the browser playground, whose requests are synchronous');
 					    }
@@ -204,8 +204,7 @@ final class BrowserModule {
 					      if (String(fields[i][0]).toLowerCase() === 'user-agent' && fields[i][1] === agent) { continue; }
 					      try { xhr.setRequestHeader(fields[i][0], fields[i][1]); } catch (e) { }
 					    }
-					    xhr.send(request.body !== undefined ? request.body
-					      : request.octets !== undefined ? octets(request.octets) : null);
+					    xhr.send(request.body ? body : null);
 					    // The browser decodes a content coding it knows: the octets are the decoded
 					    // ones, so the head drops the field naming the coding and the length.
 					    var coding = xhr.getResponseHeader('content-encoding');
@@ -221,13 +220,14 @@ final class BrowserModule {
 					      }
 					    });
 					    pairs.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
-					    var body = whole ? new Uint8Array(xhr.response || new ArrayBuffer(0)) : octets(xhr.responseText);
-					    return { head: JSON.stringify({ status: xhr.status, headers: pairs }), body: body, at: 0 };
+					    var reply = whole ? new Uint8Array(xhr.response || new ArrayBuffer(0)) : octets(xhr.responseText);
+					    return { head: JSON.stringify({ status: xhr.status, headers: pairs }), body: reply, at: 0 };
 					  };
 					  var rlhttp = {
-					    start: function (at, length) {
+					    start: function (at, length, body, size) {
 					      try {
-					        return send(JSON.parse(new TextDecoder().decode(new Uint8Array(memory.buffer, at, length))));
+					        return send(JSON.parse(new TextDecoder().decode(new Uint8Array(memory.buffer, at, length))),
+					          new Uint8Array(memory.buffer, body, size));
 					      } catch (e) {
 					        var failure = String(e && e.message ? e.message : e).split('\\n')[0];
 					        return { head: JSON.stringify({ error: failure }), body: new Uint8Array(0), at: 0 };

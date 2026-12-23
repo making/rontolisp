@@ -212,8 +212,9 @@ impl Drop for Handle {
     }
 }
 
-/// The request record the module wrote (`FetchResponseShape`'s `request`).
-fn request(text: &str) -> Result<Request, String> {
+/// The request record the module wrote (`FetchResponseShape`'s `request`) and the octets of
+/// its body, which cross beside it.
+fn request(text: &str, body: Vec<u8>) -> Result<Request, String> {
     let v = json::parse(text)?;
     let field = |name: &str| v.get(name).and_then(json::Value::as_str).map(str::to_owned);
     // A timeout is a count of milliseconds the module checked to be a positive integer.
@@ -237,11 +238,8 @@ fn request(text: &str) -> Result<Request, String> {
         method: field("method").unwrap_or_else(|| "GET".into()),
         url: field("url").ok_or("the request names no url")?,
         headers,
-        // A text body is its UTF-8; an (unsigned-byte 8) one crosses as "octets", one
-        // character an octet, each below 256.
-        body: field("body")
-            .map(String::into_bytes)
-            .or_else(|| field("octets").map(|s| s.chars().map(|c| c as u32 as u8).collect())),
+        // An empty body is not none, and the record tells the two apart.
+        body: matches!(v.get("body"), Some(json::Value::Bool(true))).then_some(body),
         connect_timeout: millis("connect-timeout"),
         first_byte_timeout: millis("first-byte-timeout"),
     })
@@ -405,13 +403,22 @@ fn reply_of(caller: &Caller<'_, WasiP1Ctx>, handle: Option<Rooted<ExternRef>>) -
 }
 
 pub(crate) fn memory_string(caller: &mut Caller<'_, WasiP1Ctx>, ptr: i32, len: i32) -> wasmtime::Result<String> {
+    Ok(String::from_utf8_lossy(memory_bytes(caller, ptr, len)?).into_owned())
+}
+
+/// The octets of a `:string` or `:octets` argument, where they lie in linear memory.
+pub(crate) fn memory_bytes<'a>(
+    caller: &'a mut Caller<'_, WasiP1Ctx>,
+    ptr: i32,
+    len: i32,
+) -> wasmtime::Result<&'a [u8]> {
     let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
         wasmtime::bail!("the module exports no memory");
     };
     let (start, end) = (ptr as u32 as usize, ptr as u32 as usize + len as u32 as usize);
-    match memory.data(&caller).get(start..end) {
-        Some(bytes) => Ok(String::from_utf8_lossy(bytes).into_owned()),
-        None => wasmtime::bail!("a string argument lies outside linear memory"),
+    match memory.data(caller).get(start..end) {
+        Some(bytes) => Ok(bytes),
+        None => wasmtime::bail!("an argument lies outside linear memory"),
     }
 }
 
@@ -436,15 +443,21 @@ pub(crate) fn return_octets(caller: &mut Caller<'_, WasiP1Ctx>, octets: &[u8]) -
 
 /// Binds every `rlhttp` import.
 pub fn add_to_linker(linker: &mut Linker<WasiP1Ctx>) -> wasmtime::Result<()> {
-    // start(request-json) -> handle: the request is in flight when this returns.
+    // start(request-json, body) -> handle: the request is in flight when this returns.
     linker.func_wrap(
         MODULE,
         "start",
-        |mut caller: Caller<'_, WasiP1Ctx>, p: i32, n: i32| -> wasmtime::Result<Option<Rooted<ExternRef>>> {
+        |mut caller: Caller<'_, WasiP1Ctx>,
+         p: i32,
+         n: i32,
+         body: i32,
+         size: i32|
+         -> wasmtime::Result<Option<Rooted<ExternRef>>> {
             maybe_collect(&mut caller)?;
             let text = memory_string(&mut caller, p, n)?;
+            let octets = memory_bytes(&mut caller, body, size)?.to_vec();
             let reply = Arc::new(Reply::default());
-            match request(&text) {
+            match request(&text, octets) {
                 Ok(req) => {
                     let serving = reply.clone();
                     let spawned = std::thread::Builder::new()
@@ -551,7 +564,8 @@ mod tests {
     #[test]
     fn reads_the_request_record_the_module_writes() {
         let req = request(
-            r#"{"url":"http://127.0.0.1:1/x","method":"POST","headers":[["X-A","1"],["User-Agent","ua"]],"body":"hé"}"#,
+            r#"{"url":"http://127.0.0.1:1/x","method":"POST","headers":[["X-A","1"],["User-Agent","ua"]],"body":true}"#,
+            vec![0xff, 0x00, 0x41, 0x80],
         )
         .unwrap();
         assert_eq!(
@@ -562,20 +576,23 @@ mod tests {
             req.headers,
             vec![("X-A".into(), "1".into()), ("User-Agent".into(), "ua".into())]
         );
-        assert_eq!(req.body.as_deref(), Some("hé".as_bytes()));
-        let octets = request(r#"{"url":"http://h/","headers":[],"octets":"ÿ\u0000A\u0080"}"#).unwrap();
-        assert_eq!(octets.body.as_deref(), Some(&[0xff, 0x00, 0x41, 0x80][..]));
-        let bare = request(r#"{"url":"http://h/","headers":[]}"#).unwrap();
+        assert_eq!(req.body.as_deref(), Some(&[0xff, 0x00, 0x41, 0x80][..]));
+        let empty = request(r#"{"url":"http://h/","headers":[],"body":true}"#, vec![]).unwrap();
+        assert_eq!(empty.body.as_deref(), Some(&[][..]));
+        let bare = request(r#"{"url":"http://h/","headers":[]}"#, vec![]).unwrap();
         assert_eq!((bare.method.as_str(), bare.body), ("GET", None));
         assert_eq!((bare.connect_timeout, bare.first_byte_timeout), (None, None));
-        let timed =
-            request(r#"{"url":"http://h/","headers":[],"connect-timeout":250,"first-byte-timeout":1500}"#).unwrap();
+        let timed = request(
+            r#"{"url":"http://h/","headers":[],"connect-timeout":250,"first-byte-timeout":1500}"#,
+            vec![],
+        )
+        .unwrap();
         assert_eq!(
             (timed.connect_timeout, timed.first_byte_timeout),
             (Some(Duration::from_millis(250)), Some(Duration::from_millis(1500)))
         );
-        assert!(request(r#"{"method":"GET"}"#).is_err());
-        assert!(request(r#"{"url":"http://h/","headers":[["X"]]}"#).is_err());
+        assert!(request(r#"{"method":"GET"}"#, vec![]).is_err());
+        assert!(request(r#"{"url":"http://h/","headers":[["X"]]}"#, vec![]).is_err());
     }
 
     #[test]
@@ -619,9 +636,12 @@ mod tests {
         let bell = replies().unwrap();
         let reply = Reply::default();
         assert!(!reply.lock().ended());
-        let req = request(&format!(
-            r#"{{"url":"http://127.0.0.1:{port}/p?q=1","method":"POST","headers":[["X-A","1"]],"body":"ping"}}"#
-        ))
+        let req = request(
+            &format!(
+                r#"{{"url":"http://127.0.0.1:{port}/p?q=1","method":"POST","headers":[["X-A","1"]],"body":true}}"#
+            ),
+            b"ping".to_vec(),
+        )
         .unwrap();
         serve(&reply, &req);
         assert!(bell.take(), "the end rang the bell");
@@ -642,7 +662,7 @@ mod tests {
         let refused = Reply::default();
         serve(
             &refused,
-            &request(r#"{"url":"http://127.0.0.1:1/","headers":[]}"#).unwrap(),
+            &request(r#"{"url":"http://127.0.0.1:1/","headers":[]}"#, vec![]).unwrap(),
         );
         let e = refused.lock().head.clone().unwrap().unwrap_err();
         assert!(e.starts_with("cannot connect to 127.0.0.1:1"), "{e}");
@@ -650,7 +670,7 @@ mod tests {
         let restricted = Reply::default();
         serve(
             &restricted,
-            &request(r#"{"url":"http://h/","headers":[["Host","x"]]}"#).unwrap(),
+            &request(r#"{"url":"http://h/","headers":[["Host","x"]]}"#, vec![]).unwrap(),
         );
         assert!(
             restricted
@@ -682,9 +702,10 @@ mod tests {
             s.write_all(b"cd").unwrap();
         });
         let timed = move |millis: u32| {
-            request(&format!(
-                r#"{{"url":"http://127.0.0.1:{port}/","headers":[],"first-byte-timeout":{millis}}}"#
-            ))
+            request(
+                &format!(r#"{{"url":"http://127.0.0.1:{port}/","headers":[],"first-byte-timeout":{millis}}}"#),
+                vec![],
+            )
             .unwrap()
         };
         let late = Reply::default();
@@ -724,7 +745,7 @@ mod tests {
         });
         let reply = Arc::new(Reply::default());
         let handle = Handle::new(reply.clone());
-        let req = request(&format!(r#"{{"url":"http://127.0.0.1:{port}/","headers":[]}}"#)).unwrap();
+        let req = request(&format!(r#"{{"url":"http://127.0.0.1:{port}/","headers":[]}}"#), vec![]).unwrap();
         let serving = reply.clone();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {

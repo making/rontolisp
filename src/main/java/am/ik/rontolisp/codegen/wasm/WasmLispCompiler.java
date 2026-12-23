@@ -510,7 +510,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * {@link #component}. When {@code true}, {@code rontolisp:fetch} compiles on the
 		 * reactor: the call falls through to the {@code HostFetchLibrary} splice, whose
 		 * transport is one injected host import
-		 * {@code env.fetch(request-json) -> response-json} riding the ordinary
+		 * {@code env.fetch(request-json, body) -> response-json} riding the ordinary
 		 * {@code wasm-import} machinery. The zero-import default is unchanged -- a
 		 * program that never fetches gets no splice and no import.
 		 * @param hostFetch whether {@code rontolisp:fetch} lowers to the host import
@@ -3875,7 +3875,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// one shape: with the reply body in band there is no second import, no
 				// pull and no mid-body failure to warn about.
 				boolean split = declaresImport(program, FetchResponseShape.HOST_BODY_IMPORT_FIELD);
-				CompileWarnings.note("--host-fetch: this module imports env.fetch(request-json) -> " + (split
+				CompileWarnings.note("--host-fetch: this module imports env.fetch(request-json, body) -> " + (split
 						? "response-head-json and env.readResponseBody(" + (this.reentrant ? "reply-id, " : "")
 								+ "ptr, cap) -> i32, and every rontolisp:fetch crosses both"
 								+ " -- the head with the call, the reply BODY pulled out of band afterwards (0 = end"

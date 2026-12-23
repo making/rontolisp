@@ -132,7 +132,7 @@ request `:body` from an s-expression.
   field.
 - **`--no-wasi` reactor with `--host-fetch`**: the same source compiles on a
   reactor (which imports no WASI), lowered onto two injected host imports —
-  `env.fetch(request-json) -> response-head-json` and
+  `env.fetch(request-json, body) -> response-head-json` and
   `env.readResponseBody(ptr, cap) -> i32` — over the host's own HTTP client
   (a Cloudflare Worker's `fetch` behind JSPI, or any synchronous
   implementation). The result plist is the same, `:body` the same asynchronous
