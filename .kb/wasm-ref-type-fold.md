@@ -236,6 +236,11 @@ some 140 MB held through the fold. Not taken; nor a decode ahead on threads, whi
 allocate the same and contend as `QuotedSharing.of` on a thread did
 ([startup-image.md](startup-image.md), "The backend's read-only scans on threads").
 
+Its walks, 3.7 s of the 5.6, stay on one thread: a set's growth walks all its readers again,
+and a sweep on threads needs every write of a walk held back until the sweep ends (the joins,
+`reads`, `calls`, `live`, `dirty`, `targeted`, the loop sets, a callee's sets made on first
+use). Neither fewer walks nor the sweep was tried.
+
 ## Traps
 
 - **The analysis must stay a superset at every point.** A `Val`'s set is never mutated;
