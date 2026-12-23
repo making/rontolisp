@@ -282,8 +282,12 @@ public class Application {
 ほかのサーバーにリクエストを送るアプリケーション（Spring の `RestClient` や
 `java.net.http.HttpClient` を使うもの）では、Worker の実行に `<hostFetch>true</hostFetch>` を
 加えます。WASI のないモジュールには `wasi:http` がないので、クライアントのリクエストは Worker 自身の
-`fetch` で送られます。コンポーネントには何も加えません。コンポーネントのリクエストは `wasi:http` で
-送られるからです。`RestClient.create()` は JDK と同じく Jackson で JSON を読み書きします。JDK では
+`fetch` で送られます。コントローラーがテキストでないボディ（アップロードや、そのまま転送するバイト列）を
+受け取る場合は、`<hostBoundary>streaming</hostBoundary>` も加えます。既定の境界はどのボディもテキストと
+して渡すからです
+（[ボディ境界の選択](../guides/wasm-host-boundary.md#choosing-the-body-boundary---host-boundary)）。
+コンポーネントにはどちらも加えません。リクエストもボディも `wasi:http` で扱うからです。
+`RestClient.create()` は JDK と同じく Jackson で JSON を読み書きします。JDK では
 クラスパスにあるクラスからコンバーターを選び、ここではソースパスにあるクラスから選びます。
 [`examples/java/spring-boot-rest-client/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-rest-client)
 はそうしたアプリケーションで、コントローラーが受け取ったリクエストをほかのサーバーに送り、その応答を

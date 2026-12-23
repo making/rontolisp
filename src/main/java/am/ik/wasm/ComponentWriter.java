@@ -1752,6 +1752,27 @@ public final class ComponentWriter {
 	}
 
 	/**
+	 * Encode {@code canon thread.yield} (opcode {@code 0x0c}, non-cancellable): a core
+	 * function {@code () -> i32} giving the host, and what else can run, a turn. Golden
+	 * bytes: {@code 0c 00}.
+	 * @return the encoded canonical entry
+	 */
+	public static byte[] canonThreadYield() {
+		return enc(w -> w.write(0x0c).write(0x00));
+	}
+
+	/**
+	 * Encode {@code canon stream.cancel-write} (opcode {@code 0x12}, synchronous
+	 * variant): a core function {@code (handle) -> i32} withdrawing a pending write.
+	 * Golden bytes: {@code 12 <ty> 00}.
+	 * @param streamTypeIndex the component type index of the {@code stream<u8>} type
+	 * @return the encoded canonical entry
+	 */
+	public static byte[] canonStreamCancelWrite(int streamTypeIndex) {
+		return enc(w -> w.write(0x12).writeUnsignedLeb128(streamTypeIndex).write(0x00));
+	}
+
+	/**
 	 * Encode {@code canon future.cancel-read} (opcode {@code 0x18}, synchronous variant):
 	 * a core function {@code (handle) -> i32} withdrawing a pending read. Golden bytes:
 	 * {@code 18 <ty> 00}.

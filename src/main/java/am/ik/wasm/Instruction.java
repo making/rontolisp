@@ -664,6 +664,9 @@ public interface Instruction {
 	/** {@code STRUCT_NEW} (0x00). */
 	int STRUCT_NEW = 0x00;
 
+	/** {@code STRUCT_NEW_DEFAULT} (0x01). */
+	int STRUCT_NEW_DEFAULT = 0x01;
+
 	/** {@code STRUCT_GET} (0x02). */
 	int STRUCT_GET = 0x02;
 
@@ -708,6 +711,9 @@ public interface Instruction {
 
 	/** {@code REF_CAST} (0x16). */
 	int REF_CAST = 0x16;
+
+	/** {@code REF_CAST_NULL} (0x17): {@link #REF_CAST} to a nullable reference. */
+	int REF_CAST_NULL = 0x17;
 
 	/**
 	 * {@code BR_ON_CAST} (0x18 flags label ht1 ht2): branch to the label with the operand

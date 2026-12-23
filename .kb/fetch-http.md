@@ -61,7 +61,10 @@ point 0x1FE062) and a Worker cannot forward a streamed upstream reply.
   EOF at the first pull.
 - **One live reply body, no handle -- in the SERIALISED shape**: the host has ONE read cursor, so a
   module-side counter (`%host-fetch-open`) makes draining a SUPERSEDED body signal instead of
-  reading the next reply's octets. Under `--reentrant` the handle exists:
+  reading the next reply's octets. A variable of a lowering is defined AHEAD of the program
+  (`HostFetchLibrary.spliced`): behind it, a top-level form that fetches as the module loads read
+  nil, and no start-up image was made ([startup-image.md](startup-image.md), "The image"). Under
+  `--reentrant` the handle exists:
   `env.readResponseBody(id, ptr, cap)`, the id in `FetchResponseShape.HOST_BODY_ID_KEY`, one reader
   per reply in `defaultHost()`, no counter. The serialised shape is byte-unchanged.
 - **A NEGATIVE count is the error channel** (else a transport dying mid-body looks like a short
@@ -72,7 +75,7 @@ The host half is GENERATED (`--emit-js-glue`, `.kb/wasm-import.md`; `defaultHost
 `HostFetchLibraryTest`, `FetchResponseShapeTest`, `WasmImportCompilerTest` and
 `WasmHostFetchBodyE2eTest` (node host sharing memory: portable drain, `ff fe 41` exact, in-band
 fallback, a 256 KiB undrained reply not growing `memory.buffer.byteLength`, mid-body failure,
-superseded-body guard).
+superseded-body guard, a fetch as the module loads).
 
 ## `--native` (the runner transport)
 

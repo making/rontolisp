@@ -382,7 +382,8 @@ named after the alias, when the program names them:
 | `<alias>-cancel-read` (a stream's) | `(body-cancel-read h)` | withdraws a read still in flight |
 | `<alias>-new` | `(body-new)` | `(readable . writable)`, the two ends of a new stream or future; one end is handed to the host as an argument |
 | `<alias>-write` of a `stream<u8>` | `(body-write w "hello")` | the count of octets the reader took, having waited until it took them all: fewer only when it has gone, and 0 at every write after that; the value is a string or an `(unsigned-byte 8)` vector |
-| `<alias>-write-from` of a `stream<u8>` | `(body-write-from w payload 0 nil)` | writes one piece of the payload (a string or an `(unsigned-byte 8)` vector), from the index of its octets given: the index behind what the reader took, where the next piece starts, or `nil` once nothing is left or the reader has gone |
+| `<alias>-write-behind` of a `stream<u8>` | `(body-write-behind w "hello" nil)` | at once, a future: it settles when the reader has taken everything written so far or has gone, to `nil`. The value is a string, an `(unsigned-byte 8)` vector, `nil` (nothing more: the future alone) or a cons, which the future then settles to |
+| `<alias>-write-place` of a `stream<u8>` | `(body-write-place)` | the last argument of a `-write-behind` by a function that cannot await |
 | `<alias>-write` of a `future<T>` | `(done-write w :ok)` | `t` once the reader has taken the value, `nil` when the reader had gone; it waits for the reader |
 | `<alias>-resolve` (a future's) | `(done-resolve w :ok)` | `nil` at once: the value is there for whenever the reader takes it, and the writable end is the binding's from then on |
 | `<alias>-drop-writable` | `(body-drop-writable w)` | `nil`; a stream ends. A future's writable end is dropped only after its write |
@@ -395,20 +396,24 @@ guest (no `-new` or `-write` binds). A stream that ended is answered `nil` again
 without asking the host.
 
 A stream's `-write` waits where it is, and while it waits the component does nothing
-else: a served one answers no other request. While the reader has taken nothing,
-`-write-from` answers a pending future instead, so a loop that awaits each piece lets the
-other tasks run:
+else: a served one answers no other request. `-write-behind` queues what the reader has
+yet to take, and the queue is written on from while the other tasks run. A writer that
+awaits the future is never ahead of its reader by more than one value:
 
 ```console
-(rontolisp:async-defun send (w payload)
-  (let ((at 0))
-    (while at
-      (setq at (rontolisp:await (types:body-write-from w payload at nil))))))
+(rontolisp:async-defun send (w values)
+  (dolist (value values)
+    (rontolisp:await (types:body-write-behind w value nil)))
+  (types:body-drop-writable w))
 ```
 
-A true last argument makes it wait where it is, for a function that cannot await. Only a
-program that awaits something can use `-write-from`; in any other it is refused at
-compile time.
+The queue is written on from by the task that called, which has to live until the future
+settles; until then the writable end is not dropped, and a vector given is not changed. A
+function that cannot await names another task instead: the last argument is what
+`(types:body-write-place)` answered in the task that awaits the future in the end. What
+it writes is copied, so it may fill its buffer again, and a call that finds more than
+16 MiB ahead of the reader waits where it is. Only a program that awaits something can
+use `-write-behind`; in any other it is refused at compile time.
 
 A future's `-write` returns once the reader has the value, so it suits a reader that is
 already reading. Where the host reads only within a later call the program makes --

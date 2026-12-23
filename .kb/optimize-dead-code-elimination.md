@@ -1141,6 +1141,11 @@ its start-up left to it 1,157 -> 1,197, `rest-controller` 64 -> 60, `hello-mvcfn
   distance's low two bits (-1.0 KB), a block's lengths as the differences from the block
   before (+1.9 KB: the blocks joined are the ones that differ). Without the run of the length
   before in the lengths' coding: +0.7 KB.
+- **Trap: the size moves by up to 0.6% with a few octets of the image** (2026-12-23):
+  `spring-boot-webmvc`'s 3,155,937 octets pack to 858,528, and to 862,793 without one message of 44
+  and with nine numbers changed (zlib 1,041,213 and 1,041,214); 50 changed at random gave 858,823 to
+  864,017. So a Boot module 4 KB larger or smaller says nothing of a change: compare the module as
+  it goes into the pack, or the code and the image's length.
 - **Decoded in place.** The stream is copied (`memory.init`) to the end of the span and the
   image written from the span's start: a pack knows of no memory free outside its span, and
   the stream as a GC array is read a byte and a bounds check at a time. The decoder holds 56

@@ -3,9 +3,11 @@ package am.ik.rontolisp.cli;
 import java.io.FileNotFoundException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.JavaClassLookup;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.eval.CompiledAheadForms;
@@ -261,6 +263,26 @@ public final class CompileFrontendAccess {
 	 */
 	public static boolean keepsTheStartUpRunHere(byte[] started, byte[] left) {
 		return WasmSourceCompiler.keepsStarted(started, left);
+	}
+
+	/**
+	 * The front end's half of a compile: the program the backend is handed for a source
+	 * text read from a file, and what the build says by then.
+	 * @param flags the compiler whose flags it is compiled under
+	 * @param source the program text
+	 * @param entryFile the path the text was read from
+	 * @param said what each line the build says is told
+	 * @return the expanded, spliced and pruned top-level forms, with their features
+	 */
+	public static Program frontEndOf(WasmSourceCompiler flags, String source, String entryFile, Consumer<String> said) {
+		try (CompileWarnings.RedirectedOutput output = CompileWarnings.output(said)) {
+			CompileFrontend.Result result = CompileFrontend.run(CompileFrontend.Request.builder()
+				.source(source)
+				.entryFile(entryFile)
+				.options(flags.frontendOptions(null).build())
+				.build());
+			return new Program(result.program(), result.features());
+		}
 	}
 
 	private static Program moduleFile(String source, String entryFile, boolean reactor, boolean oneThread) {
