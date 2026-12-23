@@ -140,16 +140,11 @@ public final class PrettyPrinterLibrary {
 			form = cons.cdr();
 		}
 		if (form instanceof LispSymbol symbol) {
-			String member = member(symbol.name());
+			String member = symbol.unqualifiedName();
 			return member.startsWith(LispNames.PP_PREFIX) && definesFunction(member)
 					|| LispNames.PPRINT_LOGICAL_BLOCK.equals(member);
 		}
 		return false;
-	}
-
-	private static String member(String name) {
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
-		return qualified == null ? name : qualified.member();
 	}
 
 }

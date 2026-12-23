@@ -838,7 +838,7 @@ public final class JavaDeclarations {
 	 */
 	private static void readTypeSpecifier(LispVal specifier, Map<String, @Nullable LispVal> types) {
 		if (!(specifier instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol kind)
-				|| !"TYPE".equals(plainName(kind.name()))) {
+				|| !"TYPE".equals(kind.unqualifiedName())) {
 			return;
 		}
 		List<LispVal> parts = cons.toList();
@@ -851,11 +851,6 @@ public final class JavaDeclarations {
 				types.put(var.name(), spec);
 			}
 		}
-	}
-
-	private static String plainName(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 	/** Every name a let's bindings bind. */

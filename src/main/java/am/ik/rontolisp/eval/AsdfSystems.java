@@ -2538,7 +2538,7 @@ public final class AsdfSystems {
 		if (sym.isKeyword()) {
 			return lower(sym.name().substring(1));
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		return lower(qn == null ? sym.name() : qn.member());
 	}
 
@@ -2919,12 +2919,12 @@ public final class AsdfSystems {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)) {
 			return false;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		return member.equals(qn == null ? op.name() : qn.member());
 	}
 
 	private static boolean isAsdfMember(LispSymbol op, String member) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		return qn != null && AsdfExports.isAsdfFamily(qn.pkg()) && member.equals(qn.member());
 	}
 

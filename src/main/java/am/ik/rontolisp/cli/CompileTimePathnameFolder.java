@@ -213,7 +213,7 @@ final class CompileTimePathnameFolder {
 	private static void addName(LispVal place, java.util.Set<String> names) {
 		if (place instanceof LispSymbol sym) {
 			names.add(sym.name());
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			PackageRegistry.QualifiedName qn = sym.qualifiedName();
 			if (qn != null) {
 				names.add(qn.member());
 			}
@@ -223,7 +223,7 @@ final class CompileTimePathnameFolder {
 	// The operator's MEMBER name: `foo:bar` and `foo::bar` both answer `bar`, an
 	// unqualified name answers itself.
 	private static String operatorMember(LispSymbol op) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		return qn == null ? op.name() : qn.member();
 	}
 
@@ -1067,7 +1067,7 @@ final class CompileTimePathnameFolder {
 		if (!(arg instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op) || !cons.isProperList()) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		if (qn == null || !LispNames.ASDF_PKG.equals(qn.pkg()) || !LispNames.FIND_SYSTEM.equals(qn.member())) {
 			return null;
 		}
@@ -1103,7 +1103,7 @@ final class CompileTimePathnameFolder {
 			if (stored instanceof LispString storedStr) {
 				return normalizeDesignator(storedStr.value());
 			}
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			PackageRegistry.QualifiedName qn = sym.qualifiedName();
 			return normalizeDesignator(qn == null ? sym.name() : qn.member());
 		}
 		if (val instanceof LispCons quoted && quoted.car() instanceof LispSymbol quoteOp

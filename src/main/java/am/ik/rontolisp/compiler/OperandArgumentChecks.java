@@ -224,7 +224,7 @@ public final class OperandArgumentChecks {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons args
 				&& args.car() instanceof LispSymbol name) {
-			PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name.name());
+			PackageRegistry.QualifiedName qualified = name.qualifiedName();
 			return (qualified == null ? name.name() : qualified.member()).startsWith("%");
 		}
 		return false;

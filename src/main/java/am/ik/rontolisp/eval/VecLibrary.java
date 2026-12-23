@@ -92,6 +92,17 @@ public final class VecLibrary {
 	}
 
 	/**
+	 * As {@link #isVecQualified(String)}, of a symbol: read off its
+	 * {@link LispSymbol#qualifiedName()}.
+	 * @param symbol the symbol
+	 * @return whether it is one
+	 */
+	public static boolean isVecQualified(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
+		return qn != null && LispNames.VEC_PKG.equals(qn.pkg());
+	}
+
+	/**
 	 * The compile-path pre-pass (JVM / wasm-GC): when the program references the
 	 * {@code vec} package (a {@code vec:}/{@code vec::} qualified symbol anywhere, or a
 	 * bare exported name while {@code (in-package vec)} is in effect), prepends the
@@ -121,7 +132,7 @@ public final class VecLibrary {
 
 		private void trackTopLevelInPackage(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case LispString str -> str.value();
@@ -131,11 +142,6 @@ public final class VecLibrary {
 			}
 		}
 
-		private static String member(String name) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-			return qn == null ? name : qn.member();
-		}
-
 		private void detect(LispVal form) {
 			while (true) {
 				if (this.found) {
@@ -143,7 +149,7 @@ public final class VecLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						if (isVecQualified(sym.name())
+						if (isVecQualified(sym)
 								|| (LispNames.VEC_PKG.equals(this.currentPackage) && PackageRegistry.vecFunctionNames()
 									.contains(sym.name().toUpperCase(java.util.Locale.ROOT)))) {
 							this.found = true;

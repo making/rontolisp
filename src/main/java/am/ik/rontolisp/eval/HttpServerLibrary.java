@@ -185,7 +185,8 @@ public final class HttpServerLibrary {
 		while (true) {
 			switch (form) {
 				case LispSymbol sym -> {
-					return BODY_STREAM.equals(member(sym.name())) || "%HTTP-UTF8-ENCODE".equals(member(sym.name()));
+					return BODY_STREAM.equals(sym.unqualifiedName())
+							|| "%HTTP-UTF8-ENCODE".equals(sym.unqualifiedName());
 				}
 				case LispCons cons -> {
 					if (mentionsBufferedConstructor(cons.car())) {
@@ -205,8 +206,8 @@ public final class HttpServerLibrary {
 	// the UTF-8 encoder only that constructor calls.
 	private static boolean isBufferedBodyForm(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-				&& LispNames.DEFUN.equals(member(op.name())) && cons.cdr() instanceof LispCons rest
-				&& rest.car() instanceof LispSymbol name && "%HTTP-UTF8-ENCODE".equals(member(name.name()))) {
+				&& LispNames.DEFUN.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol name && "%HTTP-UTF8-ENCODE".equals(name.unqualifiedName())) {
 			return true;
 		}
 		return mentionsBodyStreamClass(form);
@@ -216,7 +217,7 @@ public final class HttpServerLibrary {
 		while (true) {
 			switch (form) {
 				case LispSymbol sym -> {
-					return "HTTP-REQUEST-BODY-STREAM".equals(member(sym.name()));
+					return "HTTP-REQUEST-BODY-STREAM".equals(sym.unqualifiedName());
 				}
 				case LispCons cons -> {
 					if (mentionsBodyStreamClass(cons.car())) {
@@ -251,18 +252,14 @@ public final class HttpServerLibrary {
 	private static boolean definesServeRequest(List<LispVal> program) {
 		for (LispVal form : program) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& (LispNames.DEFUN.equals(member(op.name())) || LispNames.ASYNC_DEFUN.equals(member(op.name())))
+					&& (LispNames.DEFUN.equals(op.unqualifiedName())
+							|| LispNames.ASYNC_DEFUN.equals(op.unqualifiedName()))
 					&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
-					&& SERVE_REQUEST.equals(member(name.name()))) {
+					&& SERVE_REQUEST.equals(name.unqualifiedName())) {
 				return true;
 			}
 		}
 		return false;
-	}
-
-	private static String member(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 	private static final class Walker {
@@ -273,7 +270,7 @@ public final class HttpServerLibrary {
 
 		private void trackTopLevelInPackage(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case LispString str -> str.value();
@@ -290,7 +287,7 @@ public final class HttpServerLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+						PackageRegistry.QualifiedName qn = sym.qualifiedName();
 						String name = qn == null ? sym.name() : qn.member();
 						boolean rontolispQualified = qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg());
 						boolean inRontolisp = qn == null && LispNames.RONTOLISP_PKG.equals(this.currentPackage);

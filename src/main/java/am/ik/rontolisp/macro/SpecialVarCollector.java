@@ -678,7 +678,7 @@ public final class SpecialVarCollector {
 				if (LispNames.isQuote(head.name())) {
 					return;
 				}
-				if (LispNames.DECLARE.equals(member(head.name()))) {
+				if (LispNames.DECLARE.equals(head.unqualifiedName())) {
 					List<LispVal> parts = cons.toList();
 					for (int i = 1; i < parts.size(); i++) {
 						addSpecialClause(parts.get(i), out);
@@ -705,7 +705,7 @@ public final class SpecialVarCollector {
 	 */
 	private static void addSpecialClause(LispVal spec, Set<String> out) {
 		if (spec instanceof LispCons clause && clause.car() instanceof LispSymbol op
-				&& LispNames.SPECIAL.equals(member(op.name()))) {
+				&& LispNames.SPECIAL.equals(op.unqualifiedName())) {
 			List<LispVal> names = clause.toList();
 			for (int i = 1; i < names.size(); i++) {
 				if (names.get(i) instanceof LispSymbol name) {

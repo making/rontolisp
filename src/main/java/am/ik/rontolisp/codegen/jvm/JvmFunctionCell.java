@@ -76,7 +76,7 @@ record JvmFunctionCell(FieldRefEntry field, MethodRefEntry named, @Nullable Meth
 				continue;
 			}
 			List<LispVal> items = cons.toList();
-			String op = member(head.name());
+			String op = head.unqualifiedName();
 			if (LispNames.PROGN.equals(op)) {
 				for (int i = items.size() - 1; i >= 1; i--) {
 					pending.push(items.get(i));
@@ -85,7 +85,7 @@ record JvmFunctionCell(FieldRefEntry field, MethodRefEntry named, @Nullable Meth
 			else if (LispNames.DECLAIM.equals(op)) {
 				for (LispVal spec : items.subList(1, items.size())) {
 					if (spec instanceof LispCons declaration && declaration.car() instanceof LispSymbol kind
-							&& declaration.isProperList() && "NOTINLINE".equals(member(kind.name()))) {
+							&& declaration.isProperList() && "NOTINLINE".equals(kind.unqualifiedName())) {
 						List<LispVal> named = declaration.toList();
 						for (LispVal name : named.subList(1, named.size())) {
 							if (name instanceof LispSymbol sym) {
@@ -97,12 +97,6 @@ record JvmFunctionCell(FieldRefEntry field, MethodRefEntry named, @Nullable Meth
 			}
 		}
 		return names;
-	}
-
-	/** The package-stripped member of a possibly qualified name. */
-	private static String member(String name) {
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
-		return qualified == null ? name : qualified.member();
 	}
 
 	/**

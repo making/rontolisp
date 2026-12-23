@@ -1482,6 +1482,19 @@ class JavaLoweringTest {
 					form -> form.startsWith("(DEFUN |rontolisp.internal.HttpServing.Server.dispatch(Object,Object)| "))
 			.anyMatch(form -> form.startsWith("(DEFUN |L9.hit()|") && form.contains("%JAVA-MONITOR-ENTER"))
 			.noneMatch(form -> form.contains("HttpServing.serve()"));
+		// On --native a program that starts a server reads java.lisp with the served
+		// feature: a socket wait's look takes a request and its end hands back to the
+		// server poller. A program without a server keeps the plain socket wait.
+		am.ik.rontolisp.reader.Features nativeFeatures = am.ik.rontolisp.reader.Features.WASM
+			.with(List.of(am.ik.rontolisp.reader.Features.NATIVE));
+		String serverPoll = "(IF RONTOLISP::%JAVA-TAKING #'RONTOLISP::%JAVA-SERVER-POLL RONTOLISP::%JAVA-REPLYING)";
+		assertThat(JavaLibrary.process(Java.read(server, "L9.java", JavaFiles.NONE, null, true), nativeFeatures)
+			.stream()
+			.map(LispVal::print))
+			.anyMatch(form -> form.startsWith("(RONTOLISP:ASYNC-DEFUN RONTOLISP::%JAVA-SOCKET-READY ")
+					&& form.contains(serverPoll))
+			.anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-SOCKET-POLL ") && form.contains(serverPoll)
+					&& form.contains("(TOOK (IF (AND (EQL MILLIS 0) (NULL SERVER) RONTOLISP::%JAVA-TAKING)"));
 		// Naming the server's file is not serving: the fields Headers.of makes are a
 		// class of it, and a program making them and no server holds no monitor, waits
 		// for no server at its end and, on one stack, has no scheduler.
@@ -1499,6 +1512,13 @@ class JavaLoweringTest {
 			.noneMatch(form -> form.contains("HttpServing.serve()") || form.contains("%HTTP-SERVE"));
 		assertThat(Java.read(fields, "L9.java", JavaFiles.NONE, null, true).stream().map(LispVal::print).toList())
 			.noneMatch(form -> form.contains("%JAVA-THREAD-MAIN") || form.contains("%JAVA-MONITOR-ENTER"));
+		assertThat(JavaLibrary.process(Java.read(fields, "L9.java", JavaFiles.NONE, null, true), nativeFeatures)
+			.stream()
+			.map(LispVal::print))
+			.anyMatch(form -> form.startsWith("(RONTOLISP:ASYNC-DEFUN RONTOLISP::%JAVA-SOCKET-READY ")
+					&& !form.contains("%JAVA-TAKING"))
+			.anyMatch(
+					form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-SOCKET-POLL ") && !form.contains("%JAVA-TAKING"));
 		// A reactor, which a host calls, has no process to end: the exit a Java program
 		// ends through -- what main left uncaught, System.exit -- is there the trap
 		// that ends the instance, and a program that is none is refused its quit.

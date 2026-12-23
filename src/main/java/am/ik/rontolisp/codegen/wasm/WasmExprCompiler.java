@@ -617,7 +617,7 @@ final class WasmExprCompiler {
 				WasmLinalgSimdCompiler.compile(sym.name(), cons, ctx);
 				return;
 			}
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			PackageRegistry.QualifiedName qn = sym.qualifiedName();
 			if (qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg())) {
 				if (LispNames.VERSION.equals(qn.member())) {
 					WasmVersionCompiler.compile(cons, ctx);

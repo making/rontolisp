@@ -172,8 +172,8 @@ public final class LocalTimeLibrary {
 	// literal number cannot reach the local zone; any other mention of a trigger can.
 	private static void scan(LispVal form, Use use) {
 		LispVal rest = form;
-		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && isTrigger(head.name())
-				&& literalZone(member(head.name()), cons)) {
+		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && isTrigger(head)
+				&& literalZone(head.unqualifiedName(), cons)) {
 			use.named = true;
 			rest = cons.cdr();
 		}
@@ -181,7 +181,7 @@ public final class LocalTimeLibrary {
 			scan(cons.car(), use);
 			rest = cons.cdr();
 		}
-		if (rest instanceof LispSymbol symbol && isTrigger(symbol.name())) {
+		if (rest instanceof LispSymbol symbol && isTrigger(symbol)) {
 			use.named = true;
 			use.local = true;
 		}
@@ -201,17 +201,12 @@ public final class LocalTimeLibrary {
 				|| parts.get(zoneAt) instanceof LispRatio || parts.get(zoneAt) instanceof LispDouble);
 	}
 
-	private static String member(String symbolName) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
-		return qn == null ? symbolName : qn.member();
-	}
-
 	// Whether the symbol names a trigger, bare or cl-qualified: the scan runs before
 	// PackageResolver, so it normalizes the qualifier itself.
-	private static boolean isTrigger(String symbolName) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
+	private static boolean isTrigger(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
 		if (qn == null) {
-			return TRIGGERS.contains(symbolName);
+			return TRIGGERS.contains(symbol.name());
 		}
 		return LispNames.CL_PKG.equals(qn.pkg()) && TRIGGERS.contains(qn.member());
 	}

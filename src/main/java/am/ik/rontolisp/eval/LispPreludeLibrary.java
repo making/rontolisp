@@ -7251,15 +7251,16 @@ public final class LispPreludeLibrary {
 
 	private static void collectMethodedNames(LispVal form, boolean canonical, java.util.Set<String> names) {
 		if (form instanceof LispCons head && head.car() instanceof LispSymbol op
-				&& (LispNames.DEFMETHOD.equals(member(op.name())) || LispNames.DEFGENERIC.equals(member(op.name())))
+				&& (LispNames.DEFMETHOD.equals(op.unqualifiedName())
+						|| LispNames.DEFGENERIC.equals(op.unqualifiedName()))
 				&& head.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
-			names.add(canonical ? name.name() : member(name.name()));
+			names.add(canonical ? name.name() : name.unqualifiedName());
 		}
 		LispVal cur = form;
 		while (cur instanceof LispCons cons) {
 			if ((":READER".equals(symbolName(cons.car())) || ":ACCESSOR".equals(symbolName(cons.car())))
 					&& cons.cdr() instanceof LispCons next && next.car() instanceof LispSymbol name) {
-				names.add(canonical ? name.name() : member(name.name()));
+				names.add(canonical ? name.name() : name.unqualifiedName());
 			}
 			collectMethodedNames(cons.car(), canonical, names);
 			cur = cons.cdr();
@@ -7719,7 +7720,7 @@ public final class LispPreludeLibrary {
 	/** Whether a form holds a {@code (find-symbol "NAME")} call. */
 	private static boolean foldsLiteralFindSymbol(LispVal form) {
 		if (form instanceof LispCons call && call.car() instanceof LispSymbol op
-				&& LispNames.FIND_SYMBOL.equals(member(op.name())) && call.cdr() instanceof LispCons argument
+				&& LispNames.FIND_SYMBOL.equals(op.unqualifiedName()) && call.cdr() instanceof LispCons argument
 				&& argument.car() instanceof LispString && argument.cdr() instanceof LispNil) {
 			return true;
 		}
@@ -7866,7 +7867,7 @@ public final class LispPreludeLibrary {
 
 	@Nullable private static String defunName(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-				&& (LispNames.DEFUN.equals(member(op.name())) || LispNames.ASYNC_DEFUN.equals(member(op.name())))
+				&& (LispNames.DEFUN.equals(op.unqualifiedName()) || LispNames.ASYNC_DEFUN.equals(op.unqualifiedName()))
 				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol defName) {
 			return defName.name();
 		}
@@ -8088,7 +8089,7 @@ public final class LispPreludeLibrary {
 			cur = cons.cdr();
 		}
 		if (cur instanceof LispSymbol sym) {
-			names.add(canonical ? sym.name() : member(sym.name()));
+			names.add(canonical ? sym.name() : sym.unqualifiedName());
 		}
 	}
 

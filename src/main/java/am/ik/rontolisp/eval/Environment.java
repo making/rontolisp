@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.OutputStreamWriter;
 import java.io.PrintStream;
 import java.io.Reader;
 import java.io.StringWriter;
@@ -395,6 +396,15 @@ public final class Environment implements Scope {
 		private @Nullable Runnable openStreamFlusher;
 
 		/**
+		 * Where the interpreter's file operations ({@code open}, {@code %delete-file},
+		 * {@code %rename-file} and the sizes {@code file-length} / {@code file-position}
+		 * read) go. The host filesystem unless the evaluator installed another loader
+		 * ({@link Environment#setSourceLoader}); the browser playground's in-memory map
+		 * answers those from its uploads.
+		 */
+		private SourceLoader files = SourceLoader.fileSystem();
+
+		/**
 		 * Resolves {@code (%read-eval datum)} markers in a runtime-read datum -- the
 		 * {@code #.} read-time-eval hook. Set by the evaluator (on the global
 		 * environment) to {@code LispEvaluator.resolveReadTimeEval}, so the runtime
@@ -589,6 +599,15 @@ public final class Environment implements Scope {
 		if (flusher != null) {
 			flusher.run();
 		}
+	}
+
+	/**
+	 * Installs the loader the file primitives go through: the host filesystem by default,
+	 * an in-memory map on a host without one.
+	 * @param loader the loader
+	 */
+	void setSourceLoader(SourceLoader loader) {
+		this.globals.files = java.util.Objects.requireNonNull(loader);
 	}
 
 	/**
@@ -5294,7 +5313,7 @@ public final class Environment implements Scope {
 		LispFunction symbolName = new LispFunction(LispNames.SYMBOL_NAME, args -> {
 			requireArgCount(LispNames.SYMBOL_NAME, args, 1);
 			return switch (args.get(0)) {
-				case LispSymbol sym -> LispString.symbolName(LispSymbol.memberName(sym.name()));
+				case LispSymbol sym -> LispString.symbolName(sym.memberName());
 				// nil and t are the SYMBOLS NIL and T, so they coerce like any other
 				// symbol -- upcase-canonical, matching CL and the three compile backends
 				// (the interpreter used to answer "t"/"nil").
@@ -5322,7 +5341,7 @@ public final class Environment implements Scope {
 				// so (string :html) is "html" and (string 'pkg::sym) is "sym"
 				// (matches CL, and is what cl-who's maybe-downcase relies on to emit
 				// <html> not <:html>). Same spelling as symbol-name.
-				case LispSymbol sym -> LispString.symbolName(LispSymbol.memberName(sym.name()));
+				case LispSymbol sym -> LispString.symbolName(sym.memberName());
 				case LispChar c -> new LispString(new String(Character.toChars(c.codePoint())));
 				// nil and t are the SYMBOLS NIL and T: they coerce upcase-canonical like
 				// any other symbol, matching CL and the three compile backends (the
@@ -6030,7 +6049,7 @@ public final class Environment implements Scope {
 			case LispString str -> str.value();
 			// The symbol-name spelling: markers and package qualifiers are not part
 			// of the name.
-			case LispSymbol sym -> LispSymbol.memberName(sym.name());
+			case LispSymbol sym -> sym.memberName();
 			case LispChar c -> new String(Character.toChars(c.codePoint()));
 			// nil and t are SYMBOLS, so they designate strings like any other -- the same
 			// spelling the (string ...) builtin above gives them. quri's
@@ -6418,6 +6437,11 @@ public final class Environment implements Scope {
 			if (path == null) {
 				return LispNil.INSTANCE;
 			}
+			if (!env.globals.files.hasFileSystem()) {
+				// An in-memory stream has no channel to reposition: its query answers
+				// the byte count, its set answers nil ("position cannot be determined").
+				return LispNil.INSTANCE;
+			}
 			try {
 				Closeable entry = streams.get(handle);
 				if (entry instanceof java.io.Flushable flushable) {
@@ -6783,7 +6807,7 @@ public final class Environment implements Scope {
 							if (streams.get(h) instanceof java.io.Flushable buffered) {
 								buffered.flush();
 							}
-							length = Files.size(Path.of(named));
+							length = env.globals.files.fileSize(named);
 						}
 					}
 					catch (IOException ignored) {
@@ -6892,7 +6916,7 @@ public final class Environment implements Scope {
 				}
 			}
 			try {
-				return new LispInteger(Files.size(Path.of(path)));
+				return new LispInteger(env.globals.files.fileSize(path));
 			}
 			catch (IOException | RuntimeException ex) {
 				return LispNil.INSTANCE;
@@ -7289,7 +7313,8 @@ public final class Environment implements Scope {
 			// output open that supersedes, nil for :probe and :error everywhere else --
 			// including an APPENDING output open, which CLHS does not let create the
 			// file.
-			boolean exists = keywordForm && Files.exists(Path.of(path.value()));
+			boolean exists = keywordForm && (env.globals.files.hasFileSystem() ? Files.exists(Path.of(path.value()))
+					: env.globals.files.exists(path.value()));
 			if (exists && ifExists != null) {
 				switch (ifExists) {
 					case ":ERROR" -> throw openGuardError(args.get(0), LispMacroExpander.OPEN_EXISTS_MESSAGE);
@@ -7323,7 +7348,12 @@ public final class Environment implements Scope {
 					case ":CREATE" -> {
 						if (!output) {
 							try {
-								Files.newOutputStream(Path.of(path.value())).close();
+								if (env.globals.files.hasFileSystem()) {
+									Files.newOutputStream(Path.of(path.value())).close();
+								}
+								else {
+									env.globals.files.openOutput(path.value(), false).close();
+								}
 							}
 							catch (IOException ex) {
 								throw new UncheckedIOException(ex);
@@ -7344,12 +7374,34 @@ public final class Environment implements Scope {
 								java.nio.file.StandardOpenOption.WRITE, java.nio.file.StandardOpenOption.APPEND }
 						: new java.nio.file.OpenOption[0];
 				if (bidirectional || overwrite) {
+					if (!env.globals.files.hasFileSystem()) {
+						// The one-cursor stream needs a seekable file; an in-memory host
+						// has none (answered as a host with no file system to write to).
+						throw new UnsupportedOperationException("a bidirectional open needs a seekable file");
+					}
 					// One cursor for both directions and for file-position: a
 					// Reader/Writer pair over the same path cannot answer what was just
 					// written, and an :overwrite open is the same "write where the
 					// cursor is, keep the rest" stream with the read half unused. The
 					// compile paths run this very class (runtime/RontoIoFileStream).
 					stream = new RontoIoFileStream(path.value(), directionMode);
+				}
+				else if (!env.globals.files.hasFileSystem()) {
+					// The page's in-memory files: the same buffered Reader/Writer and
+					// binary streams a decoded/encoded copy of the bytes gives, so every
+					// stream dispatch (read-line, write-string, read-byte, ...) takes
+					// them.
+					if (binary) {
+						stream = output ? new BufferedOutputStream(env.globals.files.openOutput(path.value(), append))
+								: new BufferedInputStream(env.globals.files.openInput(path.value()));
+					}
+					else {
+						stream = output
+								? new BufferedWriter(new OutputStreamWriter(
+										env.globals.files.openOutput(path.value(), append), StandardCharsets.UTF_8))
+								: new BufferedReader(new InputStreamReader(env.globals.files.openInput(path.value()),
+										StandardCharsets.UTF_8));
+					}
 				}
 				else if (binary) {
 					stream = output
@@ -7369,7 +7421,8 @@ public final class Environment implements Scope {
 					streamElementTypes.put(handle, elementType);
 					if (append && output) {
 						// An appending stream starts at the end of the file (sbcl).
-						streamPositions.put(handle, Files.size(Path.of(path.value())));
+						streamPositions.put(handle, env.globals.files.hasFileSystem()
+								? Files.size(Path.of(path.value())) : env.globals.files.fileSize(path.value()));
 					}
 				}
 				if (probe) {
@@ -7405,9 +7458,10 @@ public final class Environment implements Scope {
 			}
 		}));
 		// %make-directories: the ONE directory-CREATING primitive, the write-side sibling
-		// of %list-directory. Uses Files directly, like open -- the SourceLoader seam is
-		// the read side, and a host that cannot open a file for writing cannot create a
-		// directory either. Answers nil rather than signalling when the host refuses, the
+		// of %list-directory. Uses Files directly -- a host that cannot open a file for
+		// writing cannot create a directory either (an in-memory host's directories are
+		// the names' slashes). Answers nil rather than signalling when the host refuses,
+		// the
 		// %delete-file / %rename-file shape: the "a refused directory is a file-error"
 		// decision lives once, in the Lisp ensure-directories-exist above it
 		// (LispPreludeLibrary), which is also where "which part of the namestring is the
@@ -7426,40 +7480,28 @@ public final class Environment implements Scope {
 			}
 		}));
 		// %delete-file: the ONE file-REMOVING primitive, the other write-side sibling of
-		// %list-directory, and Files-based for the same reason as %make-directories.
-		// Answers nil rather than signalling when the file is not there or cannot be
-		// removed, so the "a missing file is a file-error" decision lives once, in the
-		// Lisp delete-file above it (LispPreludeLibrary).
+		// %list-directory, and SourceLoader-mediated like it. Answers nil rather than
+		// signalling when the file is not there or cannot be removed, so the "a missing
+		// file is a file-error" decision lives once, in the Lisp delete-file above it
+		// (LispPreludeLibrary).
 		env.defineFunction(LispNames.DELETE_FILE_INTERNAL, new LispFunction(LispNames.DELETE_FILE_INTERNAL, args -> {
 			requireArgCount(LispNames.DELETE_FILE_INTERNAL, args, 1);
 			if (!(args.get(0) instanceof LispString path)) {
 				throw new LispEvalException(LispNames.DELETE_FILE_INTERNAL + " expects a string pathname");
 			}
-			try {
-				return Files.deleteIfExists(Path.of(path.value())) ? LispTrue.INSTANCE : LispNil.INSTANCE;
-			}
-			catch (IOException | RuntimeException ex) {
-				return LispNil.INSTANCE;
-			}
+			return env.globals.files.deleteFile(path.value()) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}));
 		// %rename-file: the third write-side sibling of %list-directory /
-		// %make-directories / %delete-file, and Files-based for the same reason. Answers
-		// nil rather than signalling when the source is not there or the host refused,
-		// so the "a missing file is a file-error" decision lives once, in the Lisp
-		// rename-file above it (LispPreludeLibrary).
+		// %make-directories / %delete-file, and SourceLoader-mediated like %delete-file.
+		// Answers nil rather than signalling when the source is not there or the host
+		// refused, so the "a missing file is a file-error" decision lives once, in the
+		// Lisp rename-file above it (LispPreludeLibrary).
 		env.defineFunction(LispNames.RENAME_FILE_INTERNAL, new LispFunction(LispNames.RENAME_FILE_INTERNAL, args -> {
 			requireArgCount(LispNames.RENAME_FILE_INTERNAL, args, 2);
 			if (!(args.get(0) instanceof LispString from) || !(args.get(1) instanceof LispString to)) {
 				throw new LispEvalException(LispNames.RENAME_FILE_INTERNAL + " expects two string pathnames");
 			}
-			try {
-				Files.move(Path.of(from.value()), Path.of(to.value()),
-						java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-				return LispTrue.INSTANCE;
-			}
-			catch (IOException | RuntimeException ex) {
-				return LispNil.INSTANCE;
-			}
+			return env.globals.files.renameFile(from.value(), to.value()) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}));
 		env.defineFunction(LispNames.CLOSE, new LispFunction(LispNames.CLOSE, args -> {
 			// (close stream) or (close stream :abort expr) -- every rontolisp close is

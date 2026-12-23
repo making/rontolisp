@@ -127,7 +127,10 @@ public final class WitLibrary {
 	 * @return {@code true} when the name belongs to the WIT runtime
 	 */
 	public static boolean isWitRuntimeName(String symbolName) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
+		return isWitRuntimeName(PackageRegistry.splitQualified(symbolName));
+	}
+
+	private static boolean isWitRuntimeName(PackageRegistry.@Nullable QualifiedName qn) {
 		if (qn == null || !LispNames.RONTOLISP_PKG.equals(qn.pkg())) {
 			return false;
 		}
@@ -183,7 +186,7 @@ public final class WitLibrary {
 		while (true) {
 			switch (form) {
 				case LispSymbol sym -> {
-					return isWitRuntimeName(sym.name());
+					return isWitRuntimeName(sym.qualifiedName());
 				}
 				case LispCons cons -> {
 					if (references(cons.car())) {

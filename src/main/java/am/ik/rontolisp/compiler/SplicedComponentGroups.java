@@ -126,7 +126,7 @@ public final class SplicedComponentGroups {
 		if (!(name instanceof LispSymbol sym) || sym.name().startsWith(":")) {
 			return false;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		if (qn == null) {
 			return LispNames.PERFORM.equals(sym.name());
 		}
@@ -134,7 +134,7 @@ public final class SplicedComponentGroups {
 	}
 
 	private static String member(LispSymbol sym) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		return qn == null ? sym.name() : qn.member();
 	}
 

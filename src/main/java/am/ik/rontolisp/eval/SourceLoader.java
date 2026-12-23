@@ -2,6 +2,7 @@ package am.ik.rontolisp.eval;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -457,6 +458,89 @@ public interface SourceLoader {
 	 */
 	default byte[] loadBytes(String path) throws IOException {
 		return load(path).getBytes(StandardCharsets.UTF_8);
+	}
+
+	/**
+	 * Whether paths name files of a host filesystem the interpreter opens, writes and
+	 * removes with {@code java.nio.file.Files}. The default is {@code true}; a loader
+	 * that is not a filesystem (the browser playground's in-memory map) overrides it to
+	 * {@code false} and answers {@link #openInput}, {@link #openOutput},
+	 * {@link #fileSize}, {@link #deleteFile} and {@link #renameFile} from its own
+	 * storage.
+	 * @return {@code true} when the loader is backed by a real filesystem
+	 */
+	default boolean hasFileSystem() {
+		return true;
+	}
+
+	/**
+	 * Opens a file for reading its octets. The default reads the host filesystem.
+	 * @param path the path
+	 * @return the input stream
+	 * @throws IOException if the file cannot be opened
+	 */
+	default InputStream openInput(String path) throws IOException {
+		return Files.newInputStream(Path.of(path));
+	}
+
+	/**
+	 * Opens a file for writing its octets, creating it when missing: truncated, or
+	 * keeping its content and writing at its end when {@code append}. The default writes
+	 * the host filesystem.
+	 * @param path the path
+	 * @param append whether the existing content is kept
+	 * @return the output stream
+	 * @throws IOException if the file cannot be opened
+	 */
+	default OutputStream openOutput(String path, boolean append) throws IOException {
+		if (append) {
+			return Files.newOutputStream(Path.of(path), java.nio.file.StandardOpenOption.CREATE,
+					java.nio.file.StandardOpenOption.WRITE, java.nio.file.StandardOpenOption.APPEND);
+		}
+		return Files.newOutputStream(Path.of(path));
+	}
+
+	/**
+	 * The size of a file in octets, after the writer flushed what it wrote. The default
+	 * stats the host filesystem.
+	 * @param path the path
+	 * @return the size
+	 * @throws IOException if the size cannot be read
+	 */
+	default long fileSize(String path) throws IOException {
+		return Files.size(Path.of(path));
+	}
+
+	/**
+	 * Removes a file. Like {@link #exists} it must never throw; the default removes it
+	 * from the host filesystem.
+	 * @param path the path
+	 * @return {@code true} when a file was removed
+	 */
+	default boolean deleteFile(String path) {
+		try {
+			return Files.deleteIfExists(Path.of(path));
+		}
+		catch (IOException | RuntimeException ex) {
+			return false;
+		}
+	}
+
+	/**
+	 * Renames a file, replacing what a destination already holds. Like {@link #exists} it
+	 * must never throw; the default renames it on the host filesystem.
+	 * @param from the source path
+	 * @param to the destination path
+	 * @return {@code true} when it was renamed
+	 */
+	default boolean renameFile(String from, String to) {
+		try {
+			Files.move(Path.of(from), Path.of(to), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			return true;
+		}
+		catch (IOException | RuntimeException ex) {
+			return false;
+		}
 	}
 
 	/**

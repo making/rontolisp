@@ -162,7 +162,7 @@ public final class WaitForLibrary {
 					if (LispNames.SLEEP.equals(sym.name())) {
 						return true;
 					}
-					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+					PackageRegistry.QualifiedName qn = sym.qualifiedName();
 					return qn != null && LispNames.CL_PKG.equals(qn.pkg()) && LispNames.SLEEP.equals(qn.member());
 				}
 				case LispCons cons -> {
@@ -245,7 +245,7 @@ public final class WaitForLibrary {
 					// record the lowercase twin too, so the member filter matches every
 					// referenced binding (mirrors WitImportInliner.collectNames).
 					names.add(sym.name().toLowerCase(java.util.Locale.ROOT));
-					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+					PackageRegistry.QualifiedName qn = sym.qualifiedName();
 					if (qn != null) {
 						names.add(qn.member());
 						names.add(qn.member().toLowerCase(java.util.Locale.ROOT));

@@ -98,6 +98,17 @@ public final class TokenizersLibrary {
 	}
 
 	/**
+	 * As {@link #isTokenizerQualified(String)}, of a symbol: read off its
+	 * {@link LispSymbol#qualifiedName()}.
+	 * @param symbol the symbol
+	 * @return whether it is one
+	 */
+	public static boolean isTokenizerQualified(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
+		return qn != null && LispNames.TOKENIZER_PKG.equals(qn.pkg());
+	}
+
+	/**
 	 * The compile-path pre-pass: when the program references the {@code tokenizer}
 	 * package (a {@code tokenizer:}/{@code tokenizer::} qualified symbol anywhere, or a
 	 * bare exported name while {@code (in-package tokenizer)} is in effect), prepends the
@@ -127,7 +138,7 @@ public final class TokenizersLibrary {
 
 		private void trackTopLevelInPackage(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case LispString str -> str.value();
@@ -137,11 +148,6 @@ public final class TokenizersLibrary {
 			}
 		}
 
-		private static String member(String name) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-			return qn == null ? name : qn.member();
-		}
-
 		private void detect(LispVal form) {
 			while (true) {
 				if (this.found) {
@@ -149,7 +155,7 @@ public final class TokenizersLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						if (isTokenizerQualified(sym.name()) || (LispNames.TOKENIZER_PKG.equals(this.currentPackage)
+						if (isTokenizerQualified(sym) || (LispNames.TOKENIZER_PKG.equals(this.currentPackage)
 								&& PackageRegistry.tokenizerFunctionNames()
 									.contains(sym.name().toUpperCase(Locale.ROOT)))) {
 							this.found = true;

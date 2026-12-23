@@ -636,7 +636,7 @@ public final class CrossLambdaExitLowering {
 		/** The label name of a tagbody body atom (symbol or integer), null for a form. */
 		private static @Nullable String labelName(LispVal part) {
 			if (part instanceof LispSymbol sym) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+				PackageRegistry.QualifiedName qn = sym.qualifiedName();
 				return qn == null ? sym.name() : qn.member();
 			}
 			if (part instanceof LispInteger n) {

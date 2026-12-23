@@ -737,7 +737,7 @@ public final class SwankInspector {
 		docstring(out, "Function documentation", definition == null ? null : definition.documentation());
 		LispVal pkg = facts.get(7);
 		if (truthy(pkg)) {
-			String status = facts.get(8) instanceof LispSymbol s ? LispSymbol.memberName(s.name()) : "internal";
+			String status = facts.get(8) instanceof LispSymbol s ? s.memberName() : "internal";
 			out.add(new RText("It is "));
 			out.add(new RText(status.toLowerCase(Locale.ROOT)));
 			out.add(new RText(" to the package: "));
@@ -1585,7 +1585,7 @@ public final class SwankInspector {
 		out.add(new RText("Used by list: "));
 		separated(out, elements(facts.get(5)), each -> new RValue(each, packageName(each)));
 		out.add(new RNewline());
-		String canonical = this.lisp.guessPackage(LispSymbol.memberName(pkg.name()));
+		String canonical = this.lisp.guessPackage(pkg.memberName());
 		List<String> present = new ArrayList<>();
 		List<String> external = new ArrayList<>();
 		List<String> internal = new ArrayList<>();
