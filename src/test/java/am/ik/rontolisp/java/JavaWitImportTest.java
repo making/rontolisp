@@ -606,11 +606,21 @@ class JavaWitImportTest {
 						                WitFuture.of(Optional.empty()));
 						        System.out.println(exchange(plain));
 						        System.out.println(exchange(refused));
-						        // a request never sent: its reader goes with it
-						        Types.Sent unsent = request(new Types.Method.Get(), "/unsent", Optional.empty(),
-						                WitFuture.of(Optional.empty()));
+						        // a request never sent: its readers go with it, and each write of its
+						        // body says so
+						        Types.Sent unsent = request(new Types.Method.Get(), "/unsent",
+						                Optional.of(out -> writer[0] = out), WitFuture.of(Optional.empty()));
 						        unsent.transmission().close();
 						        unsent.request().close();
+						        for (int i = 0; i < 2; i++) {
+						            try {
+						                writer[0].write("unread".getBytes(StandardCharsets.UTF_8));
+						            }
+						            catch (IOException e) {
+						                System.out.println(e.getMessage());
+						            }
+						        }
+						        writer[0].close();
 						        // a call's future closed unread: the call goes on, its answer unread
 						        WitFuture<Types.Response> left = CLIENT.send(request(new Types.Method.Get(), "/left",
 						                Optional.empty(), WitFuture.of(Optional.empty())).request());
@@ -659,6 +669,8 @@ class JavaWitImportTest {
 				200 probed POST /posted and its body false, sent
 				200 probed POST /plain false, sent
 				an internal error, the first trailers, not sent: InternalError[value=Optional[the first trailers]]
+				The reader of stream<u8> of wasi:http/types@0.3.0 has gone
+				The reader of stream<u8> of wasi:http/types@0.3.0 has gone
 				The future of send of wasi:http/client@0.3.0 is closed
 				an internal error, other trailers, longer than the first ones were, not sent: \
 				InternalError[value=Optional[other trailers, longer than the first ones were]]

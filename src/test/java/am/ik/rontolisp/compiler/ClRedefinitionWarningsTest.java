@@ -196,8 +196,9 @@ class ClRedefinitionWarningsTest {
 
 	private static final Pattern NAME_CONSTANT = Pattern.compile("static final String \\w+ = \"(%[^\"\\s]*)\";");
 
-	private static final Pattern FUNCTION_DEFINITION = Pattern
-		.compile("\\((?:defun|defmacro|defgeneric|defmethod)\\s+(%[^\\s()]+)", Pattern.CASE_INSENSITIVE);
+	private static final Pattern FUNCTION_DEFINITION = Pattern.compile(
+			"\\((?:defun|rontolisp:async-defun|defmacro|defgeneric|defmethod)\\s+(%[^\\s()]+)",
+			Pattern.CASE_INSENSITIVE);
 
 	private static final Pattern IN_PACKAGE = Pattern.compile("^\\s*\\(in-package\\s+[#:\"]*([^)\\s\"]+)",
 			Pattern.CASE_INSENSITIVE);

@@ -5,8 +5,9 @@ Handles are bidirectional stream VALUES in the file-stream handle space (`LispLa
 part of the surface anywhere; `read` does not work on sockets. Blocking and synchronous, except
 that on `--component` a read inside an ASYNC body is a real suspension point. Errors:
 interpreter/JVM and `--native` signal (one text), the WASM component returns `nil` -- but a read past
-its deadline signals the interpreter's text everywhere ("Read deadlines"), and
-`usocket:socket-connect` signals on all four. A plain Preview 1 `.wasm` has no sockets (call-time
+its deadline signals the interpreter's text everywhere ("Read deadlines"), a write or flush whose
+peer has gone signals on all four (the component `Broken pipe`: a stream write short of its length
+says no more), and `usocket:socket-connect` signals on all four. A plain Preview 1 `.wasm` has no sockets (call-time
 error); a `--no-wasi` module has its host's under `--host-sockets` ("A reactor's sockets").
 
 ## Argument refusals (interpreter and JVM, one condition and text)
@@ -49,7 +50,9 @@ unpinned. Both groups pinned by `HandleOperandFixture` ([error-handling.md](erro
 - **Every connected socket BUFFERS its writes, on all four backends**: 8 KiB; flushed before every
   wait on ANY socket (a read its input buffer cannot answer, `listen`, accept, connect), by
   `force-output`/`finish-output`, by `close` (a failed send does not stop the close), when full, and
-  on every way out of the program -- `uiop:quit` included except on the component.
+  on every way out of the program -- `uiop:quit` included except on the component. A send that
+  failed while the program waited on another socket is reported by the socket's own next write that
+  sends, or flush.
   **Trap (threads, interpreter/JVM)**: a thread that writes and then waits on something that is no
   socket (a join, a condition, `sleep`) leaves its bytes buffered until any thread next waits on a
   socket -- as SBCL's buffered fd-streams; such a program owes a `force-output`.

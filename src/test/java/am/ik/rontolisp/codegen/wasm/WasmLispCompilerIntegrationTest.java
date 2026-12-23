@@ -6981,31 +6981,55 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void httpHandlerServesResponseLargerThanIoChunkUnderWasmtimeServe() throws Exception {
-		// wasi:io's blocking-write-and-flush accepts at most 4096 bytes per call, so the
-		// serve adapter must chunk the response body (adapter-http-server.wat, like
-		// adapter-http-client.wat's request-body loop). 64 chars doubled 7 times = 8192
-		// bytes.
+		// A host takes a stream.write in pieces (wasmtime serve and Spin a body 1 MiB at
+		// a time, a TCP socket what its send buffer has room for), so a body, or one
+		// chunk of a delayed response, past a piece is written on from where the host
+		// stopped. The 17 characters repeated do not divide the piece, so a piece sent
+		// twice shows. The instance answers another request while a client has read one
+		// octet of a body the sockets do not hold. A client that leaves ends the write
+		// under way, and the ones after it write nothing: a stream.write of an end whose
+		// reader has gone traps, which would take down the instance and the request
+		// waiting for it.
 		byte[] componentBytes = compileServeComponent("""
+				(defvar *body*
+				  (let ((s "0123456789abcdef-"))
+				    (dotimes (i 17) (setq s (concatenate 'string s s)))
+				    s))
 				(defun handle (env)
-				  (let ((s "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"))
-				    (dotimes (i 7)
-				      (setq s (concatenate 'string s s)))
-				    (list 200 nil (list s))))
+				  (let ((path (getf env :path-info)))
+				    (cond ((equal path "/whole") (list 200 nil (list *body*)))
+				          ((equal path "/slow")
+				           (list 200 nil (make-array 20000000 :element-type '(unsigned-byte 8))))
+				          ((equal path "/chunks")
+				           (lambda (responder)
+				             (let ((writer (funcall responder (list 200 nil))))
+				               (funcall writer *body*)
+				               (funcall writer "end" :close t))))
+				          ((equal path "/left")
+				           (lambda (responder)
+				             (let ((writer (funcall responder (list 200 nil))))
+				               (dotimes (i 9) (funcall writer *body*)))))
+				          (t (list 200 nil (list "after"))))))
 				(rontolisp:http-handler 'handle)
 				""", null);
 		wasmtime.copyFileToContainer(Transferable.of(componentBytes), path("serve-big.wasm"));
+		String curl = "curl -s -m 60 http://127.0.0.1:$port";
+		String body = "yes 0123456789abcdef- | tr -d '\\n' | head -c 2228224";
 		ExecResult result = wasmtime.execInContainer("bash", "-c", "wasmtime serve --addr 127.0.0.1:0 "
 				+ path("serve-big.wasm") + " >" + path("serve-big.log") + " 2>&1 &"
 				+ " pid=$!; trap 'kill $pid 2>/dev/null' EXIT;"
 				+ " sleep 0.3; kill -0 $pid 2>/dev/null || { echo 'wasmtime serve exited immediately; log:' 1>&2;"
 				+ " cat " + path("serve-big.log") + " 1>&2; exit 1; };" + awaitServePort("port", path("serve-big.log"))
-				+ " for i in $(seq 1 60); do code=$(curl -s -m 20 -o " + path("big.out") + " -w '%{http_code}'"
-				+ " http://127.0.0.1:$port/big) && [ \"$code\" != 000 ]" + " && { echo \"$code $(wc -c < "
-				+ path("big.out") + ")\"; exit 0; }; sleep 0.25; done;" + " cat " + path("serve-big.log") + "; exit 1");
+				+ " for i in $(seq 1 60); do " + curl + "/ >/dev/null && break; sleep 0.25; done; " + curl + "/whole >"
+				+ path("whole.out") + "; " + body + " | cmp - " + path("whole.out") + " && echo whole; " + curl
+				+ "/chunks >" + path("chunks.out") + "; { " + body + "; printf end; } | cmp - " + path("chunks.out")
+				+ " && echo chunks; " + curl + "/slow | { dd bs=1 count=1 of=/dev/null 2>/dev/null; "
+				+ "curl -s -m 10 http://127.0.0.1:$port/; echo; wc -c | tr -d ' '; }; " + curl
+				+ "/left | head -c 1000 | wc -c | tr -d ' '; " + curl + "/; echo; grep -c 'wasm trap' "
+				+ path("serve-big.log") + "; exit 0");
 		assertThat(result.getExitCode()).as("wasmtime serve large response; log: %s", result.getStderr()).isZero();
-		// wc -c right-pads its count on some coreutils builds, so the two fields are
-		// compared with the run of spaces between them collapsed.
-		assertThat(result.getStdout().trim().replaceAll("\\s+", " ")).isEqualTo("200 8192");
+		assertThat(result.getStdout()).as("stderr: %s", result.getStderr())
+			.isEqualTo("whole\nchunks\nafter\n19999999\n1000\nafter\n0\n");
 	}
 
 	@Test
@@ -26121,23 +26145,31 @@ class WasmLispCompilerIntegrationTest {
 	void componentStreamReadOutsideAsyncModeLatchesTheEnd() throws Exception {
 		// The same latch on the blocking read of a module with no async-defun: the
 		// writer's drop is reported once, and a read after it answers nil instead of
-		// trapping.
+		// trapping. A write whose reader has gone answers the 0 bytes it took, each
+		// time it is asked; the pair made next, whose ends may reuse the handles, is
+		// latched on its own.
 		byte[] bytes = compileWitImportComponent(vendoredWasiHttpWit(), """
 				(rontolisp:wit-import "iface.wit" :interface "wasi:http/types@0.3.0" :package http)
 
 				;; the interface is bound only when the program calls one of its functions
 				(http:fields-new)
-				(let ((ends (http:body-stream-new)))
-				  (http:body-stream-drop-writable (cdr ends))
-				  (print (http:body-stream-read (car ends)))
-				  (print (http:body-stream-read (car ends)))
-				  (http:body-stream-drop-readable (car ends)))
+				(dotimes (i 2)
+				  (let ((ends (http:body-stream-new)))
+				    (http:body-stream-drop-writable (cdr ends))
+				    (print (http:body-stream-read (car ends)))
+				    (print (http:body-stream-read (car ends)))
+				    (http:body-stream-drop-readable (car ends)))
+				  (let ((ends (http:body-stream-new)))
+				    (http:body-stream-drop-readable (car ends))
+				    (print (http:body-stream-write (cdr ends) "gone"))
+				    (print (http:body-stream-write (cdr ends) "gone"))
+				    (http:body-stream-drop-writable (cdr ends))))
 				""");
 		wasmtime.copyFileToContainer(Transferable.of(bytes), path("stream-dropped-sync.component.wasm"));
 		ExecResult result = wasmtime.execInContainer("bash", "-c",
 				"wasmtime run -S http=y " + path("stream-dropped-sync.component.wasm"));
 		assertThat(result.getExitCode()).as("stderr: %s", result.getStderr()).isZero();
-		assertThat(result.getStdout().trim()).isEqualTo("NIL\nNIL");
+		assertThat(result.getStdout().trim()).isEqualTo("NIL\nNIL\n0\n0\nNIL\nNIL\n0\n0");
 	}
 
 	// --- the intra-instance multi-task probe: two tasks in ONE component instance ---

@@ -4179,7 +4179,7 @@ that `javac` and a JDK build and run. User-facing: `doc/*/java/wit.md`.
   came (20 s), and a busy end cannot be dropped, so the end could come only after `send`
   returned. Rejected with it a buffering `OutputStream`: every later wait of every binding
   would have to feed it, and a sync-lowered call feeds nothing. Kept: a write waits for the
-  host's read (one write of 1 MiB was taken whole), so `flush()` does nothing, `close()`
+  host's read, however many it takes (`.kb/wasi-component.md`), so `flush()` does nothing, `close()`
   ends the body. The scaffold writes an imported async func handed a stream started.
   Sizes: the test's HTTP client 300,526 -> 303,218 B (GET, waiting -> started; gzip
   91,204 -> 91,880), 307,528 B with the POST; Lisp under `:blocking t`, a POST 45,110 B
