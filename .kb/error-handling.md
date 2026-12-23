@@ -826,6 +826,12 @@ the lite expansion, as does an `assert` with no places.
   arms read `restartRuntimeLoaded` directly and are not memoized.
 - Pinned by ci-spec `correctable-operators-store-value-restart` and the four operator tests in
   `LispEvaluatorTest` / `JvmLispCompilerTest` / `WasmLispCompilerIntegrationTest`.
+- Cost (2026-12-23): all four operators in restart mode (`correctable.lisp`): Preview 1
+  19,892 -> 34,443 B raw, gzip -9 7,588 -> 11,462; component 21,652 -> 36,342 / 8,457 -> 12,453;
+  with `--optimize=size` 17,910 -> 28,175 / 7,671 -> 10,866. `ccase` alone (restart mode):
+  15,202 -> 21,773 / 5,990 -> 8,468; component 16,688 -> 23,537 / 6,646 -> 9,311. Programs
+  without these operators (a handler-bind/restart-case program) and lite-mode programs stay
+  byte-identical. ANSI suite not run locally (suite absent, no network).
 - `use-value`/`store-value` share `LispMacroExpander.valueRestartDefun` (nil when none is active). In
   `RESTART_RUNTIME_FUNCTION_NAMES` and `PackageRegistry.CL_FUNCTIONS`.
 - **ci-spec `restart-system` puts the whole concatenated program into restart mode**, so a hook
