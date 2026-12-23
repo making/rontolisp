@@ -879,6 +879,12 @@ public final class WasmKeyedCallees {
 					}
 				}
 			}
+			else if (own > 0 && ignores(full, own)) {
+				// The environment handed in with the others, which an arm pushing its own
+				// arguments leaves under them: the arm alone, as where the blocks are
+				// bare.
+				at = own;
+			}
 			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
 			List<ValType> locals = new ArrayList<>();
 			Map<Integer, Integer> local = new HashMap<>();

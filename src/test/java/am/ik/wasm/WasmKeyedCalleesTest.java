@@ -19,10 +19,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The callees of two ladders over one key through a table the key indexes, on a
  * hand-assembled module: an arm handing the environment and the parameters on is its
- * callee's slot, as is one handing a null on to a callee that reads no environment, any
- * other arm that leaves a function appended, an arm reading what the dispatcher wrote
- * stays selected by its key, and the arm the other ladder's keys come to is chosen by the
- * type of the function the table holds.
+ * callee's slot, as is one handing a null on to a callee that reads no environment
+ * (behind values the blocks hand in, which it leaves where they are), any other arm that
+ * leaves a function appended, an arm reading what the dispatcher wrote stays selected by
+ * its key, and the arm the other ladder's keys come to is chosen by the type of the
+ * function the table holds.
  */
 class WasmKeyedCalleesTest {
 
@@ -38,11 +39,19 @@ class WasmKeyedCalleesTest {
 	// Type 0: struct {i32 key, eqref environment}, a function value. Type 1: (eqref,
 	// eqref) -> eqref, the dispatcher of one argument and its callees. Type 2: the same
 	// of two arguments. Type 3: (eqref) -> eqref, a callee taking no environment. Type
-	// 4: (i32, i32) -> i32, the exports.
+	// 4: (i32, i32) -> i32, the exports. Type 5: (eqref, eqref) -> (eqref, eqref), a
+	// block handing two values on.
 	//
 	// Functions 0..2 are callees, 3 and 4 the dispatchers, 5 and 6 the exports calling
 	// them with a function value of the key and the environment 1000.
 	private static byte[] module() {
+		return module(false);
+	}
+
+	// With `handing`, the dispatcher of two arguments reads the environment and its
+	// first argument once in front of blocks that hand them on, as the arms' first reads
+	// once (WasmLadderArms).
+	private static byte[] module(boolean handing) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		new WasmWriter(out).write("\0asm")
 			.writeLittleEndian4(1)
@@ -52,7 +61,8 @@ class WasmKeyedCalleesTest {
 				.addFunc(new Type[] { Type.EQ, Type.EQ }, new Type[] { Type.EQ })
 				.addFunc(new Type[] { Type.EQ, Type.EQ, Type.EQ }, new Type[] { Type.EQ })
 				.addFunc(new Type[] { Type.EQ }, new Type[] { Type.EQ })
-				.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 }))
+				.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 })
+				.addFunc(new Type[] { Type.EQ, Type.EQ }, new Type[] { Type.EQ, Type.EQ }))
 			.writeFunction(functions -> {
 				for (int type : new int[] { 1, 3, 2, 1, 2, 4, 4 }) {
 					functions.addFunction(type);
@@ -71,7 +81,7 @@ class WasmKeyedCalleesTest {
 				}));
 				code.addFunction(body(w -> sum(w, 1, 2)));
 				code.addFunction(one());
-				code.addFunction(two());
+				code.addFunction(two(handing));
 				code.addFunction(export(3, 1));
 				code.addFunction(export(4, 2));
 			});
@@ -112,13 +122,14 @@ class WasmKeyedCalleesTest {
 		labels[RUN + 1] = 2;
 		labels[RUN + 2] = 3;
 		java.util.Arrays.fill(labels, RUN + 3, KEYS - 1, 4);
-		return dispatcher(2, arms, labels, -1);
+		return dispatcher(2, arms, labels, -1, false);
 	}
 
 	// The dispatcher of two arguments. Keys 43..82: handed on to function 2 behind a
-	// null in the place of the environment, which that function never reads. Every key
-	// of the other dispatcher: the report, -2.
-	private static byte[] two() {
+	// null in the place of the environment, which that function never reads -- over the
+	// values handed in, where they are, which the arm leaves under its own. Every key of
+	// the other dispatcher: the report, -2.
+	private static byte[] two(boolean handing) {
 		List<Consumer<WasmWriter>> arms = new ArrayList<>();
 		arms.add(w -> {
 			w.write(Instruction.REF_NULL);
@@ -130,14 +141,17 @@ class WasmKeyedCalleesTest {
 		arms.add(w -> op(w, Instruction.BR, 1));
 		int[] labels = new int[KEYS - 1];
 		java.util.Arrays.fill(labels, 0, RUN + 3, 1);
-		return dispatcher(3, arms, labels, -2);
+		return dispatcher(3, arms, labels, -2, handing);
 	}
 
 	// A dispatcher as the compiler writes one: the key read off the first parameter
 	// into the first local, the second parameter kept in the next (a local written in
 	// front of the ladder), then the report's block, the default's and the arms', a
-	// table over the key in the innermost, each arm behind its block's end.
-	private static byte[] dispatcher(int keyLocal, List<Consumer<WasmWriter>> arms, int[] labels, int report) {
+	// table over the key in the innermost, each arm behind its block's end. With
+	// `handing` the environment and the first argument are read in front of the blocks,
+	// which hand them on, and the report drops them.
+	private static byte[] dispatcher(int keyLocal, List<Consumer<WasmWriter>> arms, int[] labels, int report,
+			boolean handing) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(out);
 		w.write(2, 1);
@@ -148,8 +162,12 @@ class WasmKeyedCalleesTest {
 		op(w, Instruction.SET_LOCAL, keyLocal);
 		local(w, 1);
 		op(w, Instruction.SET_LOCAL, keyLocal + 1);
+		if (handing) {
+			field(w, 1);
+			local(w, 1);
+		}
 		for (int block = 0; block < arms.size() + 2; block++) {
-			w.write(Instruction.BLOCK, 0x40);
+			w.write(Instruction.BLOCK, handing ? 5 : 0x40);
 		}
 		local(w, keyLocal);
 		w.write(Instruction.BR_TABLE);
@@ -165,6 +183,10 @@ class WasmKeyedCalleesTest {
 		w.write(Instruction.END);
 		w.write(Instruction.UNREACHABLE);
 		w.write(Instruction.END);
+		if (handing) {
+			w.write(Instruction.DROP);
+			w.write(Instruction.DROP);
+		}
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(report);
 		box(w);
@@ -246,7 +268,7 @@ class WasmKeyedCalleesTest {
 
 	@Test
 	void theCalleesOfTwoLaddersGoThroughOneTableByKey() throws Exception {
-		byte[] module = module();
+		byte[] module = module(true);
 		validate(module);
 
 		byte[] tabled = WasmKeyedCallees.table(module, new int[] { 3, 4 }, new int[0], KEYS);
