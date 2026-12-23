@@ -4607,9 +4607,11 @@ public final class LispMacroExpander {
 				// (setf (symbol-function 'f) fn) / (setf (fdefinition 'f) fn): install
 				// fn as f's global function binding in the runtime function namespace
 				// (the write-side twin of fmakunbound's tombstone); the primitive
-				// returns fn, the setf value.
-				case LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION -> listToCons(
-						List.of(new LispSymbol(LispNames.SET_SYMBOL_FUNCTION_INTERNAL), placeParts.get(1), value));
+				// returns fn, the setf value. CLHS declares fn a function: a value that
+				// may not be one is checked where it is stored, as SBCL does, and a
+				// non-function signals a type-error and stores nothing.
+				case LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION ->
+					setfSymbolFunction(cons, accessor, placeParts.get(1), value);
 				// (setf (symbol-value name) val) -> (set name val): the store both
 				// spell -- the name is evaluated once, the value once, and set answers
 				// it, so the two are indistinguishable.
@@ -5043,6 +5045,43 @@ public final class LispMacroExpander {
 			};
 		}
 		throw new UnsupportedOperationException("setf expects a symbol or accessor form as place");
+	}
+
+	/**
+	 * {@code (setf (symbol-function name) value)} / {@code (setf (fdefinition name)
+	 * value)}: {@code (%set-symbol-function name value)}, with the value checked as CLHS
+	 * declares it -- a function -- unless the form is a function literal ({@code #'x} or
+	 * {@code (lambda ...)}). A non-function signals a {@code simple-type-error} naming
+	 * the place and stores nothing.
+	 * @param cons the whole setf form, which the temporaries' names must not capture
+	 * @param accessor the place's operator ({@code SYMBOL-FUNCTION} or
+	 * {@code FDEFINITION})
+	 * @param name the name form (evaluated once)
+	 * @param value the value form (evaluated once)
+	 * @return the expansion
+	 */
+	private static LispVal setfSymbolFunction(LispCons cons, String accessor, LispVal name, LispVal value) {
+		if (isFunctionValueForm(value)) {
+			return listToCons(List.of(new LispSymbol(LispNames.SET_SYMBOL_FUNCTION_INTERNAL), name, value));
+		}
+		java.util.function.Supplier<LispSymbol> temps = freshTemps("__setf_symbol_function_", cons);
+		LispSymbol nameVar = temps.get();
+		LispSymbol valueVar = temps.get();
+		LispSymbol reportVar = temps.get();
+		LispVal store = listToCons(List.of(new LispSymbol(LispNames.SET_SYMBOL_FUNCTION_INTERNAL), nameVar, valueVar));
+		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.ERROR), quoteOf("SIMPLE-TYPE-ERROR"),
+				new LispSymbol(":DATUM"), valueVar, new LispSymbol(":EXPECTED-TYPE"),
+				quoteOf(new LispSymbol("FUNCTION")), new LispSymbol(":FORMAT-CONTROL"), textControlForm(reportVar)));
+		LispVal checked = makeIf(callOf(LispNames.FUNCTIONP, valueVar), store, makeLet(reportVar.name(),
+				formatMessagePieces("setf " + accessor + " expects a function, got ~S", List.of(valueVar)), signal));
+		return listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(
+				List.of((LispVal) listToCons(List.of(nameVar, name)), (LispVal) listToCons(List.of(valueVar, value)))),
+				checked));
+	}
+
+	private static boolean isFunctionValueForm(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op
+				&& (LispNames.FUNCTION.equals(op.name()) || LispNames.LAMBDA.equals(op.name()));
 	}
 
 	private static final String SETF_ARG_VAR = "__setf_arg";
