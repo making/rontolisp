@@ -11763,7 +11763,9 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   program 2.8-4.1 KB ("One thread"): more than `Timeouts` costs. Choosing by target needs a
   condition the Java source cannot state; a reactor's `Timer` without the rest would end the
   Worker timer programs that run now. So `component-closed` keeps its `/later/held` deviation.
-- **A chunk goes out as it is written** (a request's threads run in its own task's pump).
+- **A chunk goes out as it is written** (a request's threads run in its own task's pump), and
+  what its client has yet to take waits in memory: a slow client holds the instance no more than
+  a quick one (`.kb/wasi-component.md`, "A wait in a wrapper holds the instance").
 - **Measured** (2026-12-21, `examples/java/spring-boot-webmvc`, raw / gzip -9; first request of an
   instance, compile cache warm, load 3-16): default 26,844,447 / 5,319,804, 12.6-13.0 s; size
   16,484,768 / 4,369,346, 14.4-14.8 s; closed 5,569,096 / 2,524,379, 5.7-5.8 s; with its start-up

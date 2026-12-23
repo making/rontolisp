@@ -232,9 +232,20 @@ ABI の一部であり、ゲートされた機能フラグは不要です。レ�
 ストリームされます。
 
 クライアントがレスポンスのボディをゆっくり読んでも、ほかのリクエストは待たされません。
-そのあいだもインスタンスは応答します。例外は Clack の streaming writer に渡した
-チャンクです。チャンクは writer の呼び出しの中で書かれるので、クライアントが受け取り終わるまで、
-そのインスタンスはほかのリクエストに応答しません。
+そのあいだもインスタンスは応答します。Clack の streaming writer にクライアントが読むより速く
+渡したチャンクは、インスタンスのメモリで順番を待ちます。コンポーネントの writer は、
+クライアントがすべて受け取ると解決する future を返します (ほかのバックエンドでは `nil`)。
+その戻り値を await するハンドラは、クライアントが読むより速くは書きません:
+
+```console
+(lambda (env)
+  (rontolisp:async-lambda (responder)
+    (let ((writer (funcall responder (list 200 nil))))
+      (dotimes (i 1000) (rontolisp:await (funcall writer (chunk i)))))))
+```
+
+await しないハンドラでは、16 MiB を超えて待っているときの writer の呼び出しはその場で待ちます。
+クライアントが読み進めるまで、そのインスタンスはほかのリクエストに応答しません。
 
 上の例にホスト側フラグは不要です。唯一ゲートされる表面は `wasi:sockets`
 です。TCP ソケット層に届くプログラム — `rontolisp:tcp-*`、`usocket`、

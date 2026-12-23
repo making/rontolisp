@@ -461,13 +461,14 @@ class FetchSpecE2eTest {
 	 * {@code unanswered} is for how many seconds a leg waits for an answer it is not to
 	 * give. {@code meanwhile} is a request asked while this one is in hand: once
 	 * {@code first} was read of its reply where a leg sends a chunk as it is written, so
-	 * that its handler is waiting by then, and beside it elsewhere. {@code main} is the
-	 * suffix of the one main of the program's {@code mains} it is asked of, or
-	 * {@code null} for every one.
+	 * that its handler is waiting by then -- the rest of the reply is read once that
+	 * request was answered --, and beside it elsewhere. {@code digest} shows the length
+	 * and the SHA-256 of the body for it. {@code main} is the suffix of the one main of
+	 * the program's {@code mains} it is asked of, or {@code null} for every one.
 	 */
 	record Asked(String name, String request, @Nullable Map<String, String> headers, @Nullable String body,
 			@Nullable String hex, @Nullable List<String> show, @Nullable Integer times, @Nullable String first,
-			@Nullable String meanwhile, @Nullable Integer unanswered, String expected,
+			@Nullable String meanwhile, @Nullable Integer unanswered, @Nullable Boolean digest, String expected,
 			@Nullable Map<String, String> deviates, @Nullable Map<String, String> skip, @Nullable String main) {
 
 		boolean sentOn(String leg) {
@@ -1939,6 +1940,7 @@ class FetchSpecE2eTest {
 			boolean streamed = !leg.equals(Leg.NATIVE.key()) && !reactorKind(leg);
 			int told = streamed ? Objects.requireNonNull(first).getBytes(StandardCharsets.UTF_8).length : 0;
 			CountDownLatch waiting = new CountDownLatch(1);
+			CountDownLatch answered = new CountDownLatch(streamed ? 1 : 0);
 			Callable<List<String>> held = started("held-" + leg, () -> answered(why, () -> {
 				try {
 					java.net.http.HttpResponse<InputStream> response = client.send(request,
@@ -1947,6 +1949,7 @@ class FetchSpecE2eTest {
 						ByteArrayOutputStream whole = new ByteArrayOutputStream();
 						whole.write(in.readNBytes(told));
 						waiting.countDown();
+						answered.await();
 						in.transferTo(whole);
 						return shown(asked, response.statusCode(), response.headers(), whole.toByteArray());
 					}
@@ -1959,11 +1962,16 @@ class FetchSpecE2eTest {
 				waiting.await();
 			}
 			int method = meanwhile.indexOf(' ');
-			client.send(java.net.http.HttpRequest
-				.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + meanwhile.substring(method + 1)))
-				.timeout(java.time.Duration.ofSeconds(120))
-				.method(meanwhile.substring(0, method), java.net.http.HttpRequest.BodyPublishers.noBody())
-				.build(), java.net.http.HttpResponse.BodyHandlers.discarding());
+			try {
+				client.send(java.net.http.HttpRequest
+					.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + meanwhile.substring(method + 1)))
+					.timeout(java.time.Duration.ofSeconds(120))
+					.method(meanwhile.substring(0, method), java.net.http.HttpRequest.BodyPublishers.noBody())
+					.build(), java.net.http.HttpResponse.BodyHandlers.discarding());
+			}
+			finally {
+				answered.countDown();
+			}
 			return held.call();
 		}
 		if (first != null) {
@@ -2014,7 +2022,8 @@ class FetchSpecE2eTest {
 		}
 	}
 
-	private static List<String> shown(Asked asked, int status, java.net.http.HttpHeaders headers, byte[] body) {
+	private static List<String> shown(Asked asked, int status, java.net.http.HttpHeaders headers, byte[] body)
+			throws java.security.GeneralSecurityException {
 		List<String> shown = new ArrayList<>();
 		shown.add(Integer.toString(status));
 		if (asked.show() != null) {
@@ -2024,7 +2033,11 @@ class FetchSpecE2eTest {
 				}
 			}
 		}
-		if (body.length > 0) {
+		if (Boolean.TRUE.equals(asked.digest())) {
+			shown.add(body.length + " octets of SHA-256 " + java.util.HexFormat.of()
+				.formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(body)));
+		}
+		else if (body.length > 0) {
 			shown.addAll((asked.hex() != null) ? List.of(java.util.HexFormat.of().formatHex(body))
 					: lines(new String(body, StandardCharsets.UTF_8)));
 		}

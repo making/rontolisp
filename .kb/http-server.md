@@ -222,13 +222,24 @@ the war and the reactor keep the chunks and send the response whole.**
 - A kept body mixing strings and octets is refused (the octet join needs no encoder, which a
   default-mode program does not carry).
 - **The component streams**: the head goes by `task.return` from INSIDE the handler, each
-  chunk by `%http-write-chunk`, which waits and holds the instance while the client is slow (a
-  body answered whole does not: `.kb/wasi-component.md`, "A wait in a wrapper holds the
-  instance"). Measured (wasmtime 49 and 51.0.0): a handler that wrote
+  chunk by `-write-behind` (`.kb/wasi-component.md`, "A wait in a wrapper holds the instance"),
+  whatever task calls the writer: what the client has yet to take comes to the set of the
+  response's own task (`-write-place`, asked where the responder is called), which awaits the
+  body's end (`%http-write-body`). So another request of the instance may write and close, its
+  own task over before the client has read. Measured (wasmtime 49 and 51.0.0): a handler that wrote
   a chunk and asked an origin whether the client had read it was told yes
   (`java-http-server-spec.yaml` `/stream`), as the Java subset's taken exchange and Clack's
   writer on the interpreter and the JVM are ("An exchange the application takes" below);
   `--native` answers no.
+- **The writer answers what the transport's function does of the chunk**, a contract Clack does
+  not have (decided 2026-12-23): in a component the future of the client having taken all that
+  was written, so a function that answers a future (`async-lambda`) may await it and write no
+  faster than its client reads, holding neither the instance nor memory; nil on the JDK legs,
+  whose write blocks a thread of its own, and where chunks are kept, which `await` passes on.
+  +5 raw / +26 gzip of a component.
+- **A reactor and a native executable carry no sink** (`#-(or rontolisp-reactor
+  rontolisp-native)` in the writer, the responder, the shut and the end). A Worker streaming through the writer 91,426 / 39,172 -> 91,194 /
+  39,081, one of Java's `HttpExchange` 166,693 / 73,912 -> 166,424 / 73,858.
 - `HttpServerLibrary.ENTRY_POINTS`: a harness splicing `http.lisp` first
   (`WasmLispCompilerIntegrationTest#compileServeComponent`) finds the library by
   `%http-serve-responding`.

@@ -974,7 +974,16 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * no existing type index. Only meaningful when {@link #usesP1Streams} is set.
 	 */
 	private int p1StreamTypeBase() {
-		return asyncTypeBase() + (this.asyncMode ? ASYNC_TYPE_COUNT : 0);
+		return asyncTypeBase() + (this.asyncMode ? ASYNC_TYPE_COUNT : 0) + (this.writesStreamsBehind ? 1 : 0);
+	}
+
+	/**
+	 * The index of {@code TYPE_STREAM_WRITES} ({@link WasmStreamWriteBuilder}), right
+	 * after the async block's types, in a module that writes to a stream behind what is
+	 * in flight only.
+	 */
+	private int streamWritesTypeIndex() {
+		return asyncTypeBase() + ASYNC_TYPE_COUNT;
 	}
 
 	/**
@@ -1047,6 +1056,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * test code every count read agrees on.
 	 */
 	private boolean usesIdentityHashTables;
+
+	// Whether an async program binds a stream alias's -write-behind.
+	private boolean writesStreamsBehind;
 
 	/**
 	 * Whether {@code _read_line} records missing-newline-p for {@code %read-line-pair}
@@ -5499,16 +5511,24 @@ public final class WasmLispCompiler implements LispCompiler {
 			.stream()
 			.anyMatch(async -> async.stream() && (async.op() == WasmComponentImportCompiler.AsyncOp.READ
 					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE
-					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_FROM));
+					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_BEHIND));
 		int streamEndedGlobalIndex = copiesComponentStream
 				? (operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex) + 1 : -1;
+		// The queues of the writes in flight (WasmStreamWriteBuilder), a global of each
+		// alias with a -write-behind, right behind the latch such a module has.
+		final List<WasmComponentImportCompiler.Async> streamWriters = componentAsyncWrappers.values()
+			.stream()
+			.filter(async -> async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_BEHIND)
+			.toList();
+		this.writesStreamsBehind = this.asyncMode && !streamWriters.isEmpty();
+		int streamLastGlobalIndex = streamEndedGlobalIndex >= 0 ? streamEndedGlobalIndex + streamWriters.size() : -1;
 		// The count of the answers pending of a module whose call waited for in two
 		// halves answers through the allocator
 		// (WasmComponentImportCompiler.countsAnswersPending), a (mut i32) = 0. After the
 		// ended-stream latch, so every module without one keeps the globals it had.
 		int answersPendingGlobalIndex = WasmComponentImportCompiler
 			.countsAnswersPending(componentCallWaitWrappers.values())
-					? (streamEndedGlobalIndex >= 0 ? streamEndedGlobalIndex
+					? (streamLastGlobalIndex >= 0 ? streamLastGlobalIndex
 							: operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex) + 1
 					: -1;
 		// The quoted-datum constants (.kb/quoted-data.md): one (mut (ref null eq)) =
@@ -5518,7 +5538,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// quoted aggregate allocates none and is byte-identical to a build that never
 		// knew about them.
 		int functionCellGlobalBase = (answersPendingGlobalIndex >= 0 ? answersPendingGlobalIndex
-				: streamEndedGlobalIndex >= 0 ? streamEndedGlobalIndex
+				: streamLastGlobalIndex >= 0 ? streamLastGlobalIndex
 						: operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex)
 				+ 1;
 		// The function-namespace cells (WasmFunctionCells), one (mut (ref null eq)) =
@@ -6726,7 +6746,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// async calls await through the waitable-set, and the async (non-blocking)
 			// stream/future built-in wrappers park on it when BLOCKED -- so any
 			// interface with either binds the trio.
-			for (String field : WasmComponentImportCompiler.WAITABLE_FIELDS) {
+			for (String field : WasmComponentImportCompiler.waitableFields(imported)) {
 				if (importSlotIndex.putIfAbsent(imported.ifaceId() + "\0" + field, importSlots.size()) == null) {
 					importSlots.add(new ImportSlot(imported.ifaceId(), field,
 							WasmComponentImportCompiler.waitableParamTypes(field),
@@ -6756,9 +6776,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				schedWiring = new WasmFutureRuntimeBuilder.Sched(waitOrdinals(importSlotIndex, schedIface),
 						schedRegistryGlobalIndex, schedSetGlobalIndex, schedReadFreeGlobalIndex, allocFuncIndex,
 						strFromMemFuncIndex, bytesFromMemFuncIndex, streamLatch, schedNextTurnGlobalIndex,
-						componentAsyncWrappers.values()
-							.stream()
-							.anyMatch(async -> async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_FROM));
+						streamWriters.stream()
+							.map(async -> Objects.requireNonNull(functions.get(async.lispName())).callIndex())
+							.toList());
 				break;
 			}
 		}
@@ -6884,6 +6904,29 @@ public final class WasmLispCompiler implements LispCompiler {
 				int ordinal = Objects.requireNonNull(importSlotIndex.get(async.module() + "\0" + async.field()));
 				WasmComponentImportCompiler.WaitOrdinals asyncWaitOrdinals = waitOrdinals(importSlotIndex,
 						async.module());
+				if (async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_BEHIND
+						|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_PLACE) {
+					if (sched == null) {
+						throw new UnsupportedOperationException("'" + async.lispName()
+								+ "' leaves a write in flight, which the program has to await; the alias's -write waits"
+								+ " where it is");
+					}
+					byte[] body;
+					if (async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_PLACE) {
+						body = WasmStreamWriteBuilder.buildPlace(asyncWaitOrdinals, sched.setGlobal());
+					}
+					else {
+						// a call that may give a place withdraws its write
+						String cancel = async.module() + "\0" + WasmComponentImportCompiler
+							.asyncField(WasmComponentImportCompiler.AsyncOp.WRITE_PLACE, async.alias());
+						body = WasmStreamWriteBuilder.build(new WasmStreamWriteBuilder.Wiring(streamWritesTypeIndex(),
+								streamEndedGlobalIndex + 1 + streamWriters.indexOf(async), streamWriters.size() > 1,
+								ordinal, importSlotIndex.getOrDefault(cancel, -1), asyncWaitOrdinals, sched,
+								asyncFuncBase(), asyncTypeBase(), this.usesIdentityHashTables, this.charvecPossible));
+					}
+					userFunctionBodies.set(Objects.requireNonNull(importBodySlots.get(async.lispName())), body);
+					continue;
+				}
 				// a settling wrapper writes again what its cancel-write withdrew
 				int writeOrdinal = async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_SETTLE
 						? Objects.requireNonNull(
@@ -8881,6 +8924,9 @@ public final class WasmLispCompiler implements LispCompiler {
 						w.write(Type.I32);
 					});
 				}
+				if (this.writesStreamsBehind) {
+					WasmStreamWriteBuilder.addType(types, streamWritesTypeIndex());
+				}
 				if (this.usesP1Streams) {
 					// TYPE_P1_STREAM {mut i32 eof, mut readFn, mut closeFn} in its OWN
 					// rec group: the degenerate tier's stream value, the same shape the
@@ -10048,6 +10094,9 @@ public final class WasmLispCompiler implements LispCompiler {
 						g.writeHeapType(Type.EQ.code());
 						g.write(Instruction.END);
 					});
+				}
+				for (int i = 0; i < streamWriters.size(); i++) {
+					gs.add(g -> WasmStreamWriteBuilder.addList(g, streamWritesTypeIndex()));
 				}
 				// The count of the answers pending at answersPendingGlobalIndex, a
 				// (mut i32) = 0.
@@ -11527,7 +11576,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				ordinal.applyAsInt(WasmComponentImportCompiler.FIELD_WAITABLE_SET_WAIT),
 				ordinal.applyAsInt(WasmComponentImportCompiler.FIELD_WAITABLE_SET_DROP),
 				ordinal.applyAsInt(WasmComponentImportCompiler.FIELD_WAITABLE_JOIN),
-				ordinal.applyAsInt(WasmComponentImportCompiler.FIELD_SUBTASK_DROP));
+				ordinal.applyAsInt(WasmComponentImportCompiler.FIELD_SUBTASK_DROP),
+				importSlotIndex.getOrDefault(module + "\0" + WasmComponentImportCompiler.FIELD_THREAD_YIELD, -1));
 	}
 
 	/**

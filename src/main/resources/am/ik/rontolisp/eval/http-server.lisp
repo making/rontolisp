@@ -655,14 +655,17 @@
 ;;; one chunk (a string or octets) taking :start, :end and :close, as Clack's
 ;;; handlers do. Where the transport can send a head ahead of its body it hands
 ;;; RESPOND, a function of the status and the header alist answering a function
-;;; of one chunk, called with nil at the body's end: a chunk is then on its way
-;;; when the writer returns. Every other transport sends a response whole, so the
-;;; chunks are kept and joined. The body ends where the application closes the
-;;; writer, or else where the delayed function returns: no transport here goes on
-;;; writing once its request was answered. An application that unwinds with a
-;;; body on its way ends it short -- the transport's function is called with nil
-;;; and t --, so its client does not read a failure as a whole body; where the
-;;; response is kept, the unwind reaches the transport, which answers it.
+;;; of a chunk, nil at the body's end, and whether it ends short: a chunk is then on
+;;; its way when the writer returns, and the writer answers what that function does --
+;;; nil where it waited for the client, in a component the future of the client having
+;;; taken what was written, which an application may await to write no faster than its
+;;; client reads. Every other transport sends a response whole, so the chunks are kept
+;;; and joined; a reactor and a native executable carry nothing of RESPOND. The body
+;;; ends where the application closes the writer, or else where the delayed function
+;;; returns: no transport here goes on writing once its request was answered. An
+;;; application that unwinds with a body on its way ends it short, so its client does
+;;; not read a failure as a whole body; where the response is kept, the unwind reaches
+;;; the transport, which answers it.
 
 (defun rontolisp::%http-writer-refused ()
   (error "http-handler: a response delivered whole has no writer"))
@@ -710,19 +713,24 @@
   (if (aref state 3)
       (progn
         (setf (aref state 3) nil)
+        #-(or rontolisp-reactor rontolisp-native)
         (if (aref state 2) (funcall (aref state 2) nil failed)))))
 
 (defun rontolisp::%http-delayed-writer (state)
-  ;; The writer of a response whose head the responder was handed alone.
+  ;; The writer of a response whose head the responder was handed alone. Answers what
+  ;; the transport's function does of a chunk, nil for a chunk kept.
   (lambda (chunk &rest options)
-    (let ((part (rontolisp::%http-writer-part chunk options)))
+    (let ((part (rontolisp::%http-writer-part chunk options)) (taken nil))
       (if (and (aref state 3) part (> (length part) 0))
+          #-(or rontolisp-reactor rontolisp-native)
           (if (aref state 2)
-              (funcall (aref state 2) part)
-              (setf (aref state 1) (cons part (aref state 1))))))
-    (if (and (aref state 3) (getf options :close))
-        (rontolisp::%http-delayed-shut state nil))
-    nil))
+              (setq taken (funcall (aref state 2) part nil))
+              (setf (aref state 1) (cons part (aref state 1))))
+          #+(or rontolisp-reactor rontolisp-native)
+          (setf (aref state 1) (cons part (aref state 1))))
+      (if (and (aref state 3) (getf options :close))
+          (rontolisp::%http-delayed-shut state nil))
+      taken)))
 
 (defun rontolisp::%http-delayed-responder (state respond)
   ;; The responder a delayed response is called with.
@@ -732,6 +740,7 @@
         (progn
           (setf (aref state 0) r)
           (setf (aref state 3) t)
+          #-(or rontolisp-reactor rontolisp-native)
           (if respond
               (let ((sink
                      (funcall respond (car r)
@@ -770,6 +779,7 @@
   (let ((captured (aref state 0)))
     (cond ((null captured)
            (error "http-handler: a delayed response delivered no response"))
+          #-(or rontolisp-reactor rontolisp-native)
           ((aref state 2) (list (car captured) nil ""))
           ((aref state 1)
            (rontolisp::%http-normalize-response
@@ -809,7 +819,7 @@
   (if reply
       (lambda (status fields)
         (rontolisp::%http-server-head reply status fields t)
-        (lambda (chunk &optional failed)
+        (lambda (chunk failed)
           (if chunk
               (rontolisp::%http-server-write reply
                (if (stringp chunk) (%normalize-string chunk) chunk))
