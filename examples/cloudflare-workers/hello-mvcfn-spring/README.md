@@ -61,17 +61,17 @@ like), as `native-image` would.
 
 ## Size and start-up
 
-The module is 0.68 MB, 0.40 MB with `gzip -9`; the lite Worker's module is 0.21 MB.
+The module is 0.67 MB, 0.40 MB with `gzip -9`; the lite Worker's module is 0.21 MB.
 It is compiled `--optimize=closed`, which runs the program on one thread: a
 request's thread runs to its end on the host's call, so no function is compiled a second
-time to be suspended and resumed. At `--optimize=size` the module is 4.9 MB, 1.6 MB with
+time to be suspended and resumed. At `--optimize=size` the module is 4.3 MB, 1.5 MB with
 `gzip -9`: that second form, which Spring's synchronized regions make of most of what the
 program reaches, and the start-up are in it.
 
 At `closed` the compiler also runs `main` and the servlet's initialization itself, and the
 module begins from the objects they left
 ([The Start-Up Run Where the Program Is Compiled](../../../doc/en/compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)):
-what only they ran, and what they decided for good, is not in it (1.15 MB), and the time in
+what only they ran, and what they decided for good, is not in it (0.88 MB), and the time in
 the two log lines of the start-up is the compilation's. The instance is made on a request:
 the first request of an isolate makes those objects again and answers, in 0.15 s under node
 24 (0.33 s of CPU time), every later one in a few milliseconds.
