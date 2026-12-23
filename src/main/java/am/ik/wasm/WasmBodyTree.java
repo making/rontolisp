@@ -118,7 +118,8 @@ final class WasmBodyTree {
 			}
 			return pushes() || op == Instruction.REF_IS_NULL || op == Instruction.REF_EQ
 					|| op == 0xFB && switch (this.in.sub) {
-						// struct.new, struct.new_default, array.new_fixed, ref.test, ref.i31
+						// struct.new, struct.new_default, array.new_fixed, ref.test,
+						// ref.i31
 						case 0x00, 0x01, 0x08, 0x14, 0x15, 0x1C -> true;
 						default -> false;
 					};

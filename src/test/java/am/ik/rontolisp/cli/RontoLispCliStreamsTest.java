@@ -1293,6 +1293,59 @@ class RontoLispCliStreamsTest {
 	}
 
 	@Test
+	void aServedJavaComponentThatDoesNotSleepCompilesWithoutAnUndefinedWaitForWarning() throws Exception {
+		// A server with no thread never makes the threads give the host its turns
+		// (java.lisp's %java-thread-nap), and one with a thread that only yields needs
+		// the timer: neither compiles to a call of an undefined wait-for.
+		String head = """
+				import com.sun.net.httpserver.HttpServer;
+				import java.io.OutputStream;
+				import java.net.InetSocketAddress;
+
+				public class %s {
+
+				    public static void main(String[] args) throws Exception {
+				        HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0);
+				""";
+		String tail = """
+				        server.createContext("/", exchange -> {
+				            byte[] body = "ok\\n".getBytes();
+				            exchange.sendResponseHeaders(200, body.length);
+				            try (OutputStream out = exchange.getResponseBody()) {
+				                out.write(body);
+				            }
+				        });
+				        server.start();
+				    }
+
+				}
+				""";
+		String spinning = """
+				        Thread spinner = new Thread(() -> {
+				            while (true) {
+				                Thread.yield();
+				            }
+				        });
+				        spinner.setDaemon(true);
+				        spinner.start();
+				""";
+		for (String[] source : new String[][] { { "Server", "" }, { "Spin", spinning } }) {
+			Path file = this.tempDir.resolve(source[0] + ".java");
+			Files.writeString(file, head.formatted(source[0]) + source[1] + tail);
+			ByteArrayOutputStream captured = new ByteArrayOutputStream();
+			PrintStream savedErr = System.err;
+			try {
+				System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+				runCli("", file.toString(), "-o", this.tempDir.resolve(source[0] + ".wasm").toString(), "--component");
+			}
+			finally {
+				System.setErr(savedErr);
+			}
+			assertThat(captured.toString(StandardCharsets.UTF_8)).as(source[0]).doesNotContain("warning:");
+		}
+	}
+
+	@Test
 	void mainRunsTheProgramOnItsOwnStackNotTheLaunchersOne() throws Exception {
 		// So the depth ceiling is one number on every platform and every launcher: main
 		// is called here on a thread with exactly what linux-x64 gives thread 0, and runs

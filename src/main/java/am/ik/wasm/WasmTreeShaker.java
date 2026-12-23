@@ -1221,12 +1221,6 @@ public final class WasmTreeShaker {
 	 * @return one flag per code entry
 	 */
 	static boolean[] reachableBodies(List<Section> sections, List<byte[]> bodies) {
-		return reachableBodies(sections, bodies, List.of());
-	}
-
-	// As reachableBodies, with the host-cell hooks a pass in front of the shake must
-	// account for: an export naming a hook nothing else reads is no root.
-	static boolean[] reachableBodies(List<Section> sections, List<byte[]> bodies, List<HostCellHook> hostCellHooks) {
 		@Nullable Section importSec = WasmSections.find(sections, SEC_IMPORT);
 		int numImportedFuncs = 0;
 		if (importSec != null) {
@@ -1237,57 +1231,32 @@ public final class WasmTreeShaker {
 			}
 		}
 		int totalFuncs = numImportedFuncs + bodies.size();
-		@Nullable Section exportSec = WasmSections.find(sections, SEC_EXPORT);
-		@Nullable Section startSec = WasmSections.find(sections, SEC_START);
-		List<List<Ref>> bodyRefs = new ArrayList<>(bodies.size());
-		List<@Nullable IntList> bodyConstants = new ArrayList<>(bodies.size());
-		boolean needConstants = !hostCellHooks.isEmpty();
-		for (byte[] body : bodies) {
-			@Nullable IntList constants = needConstants ? new IntList() : null;
-			bodyRefs.add(WasmSections.scanBody(body, constants));
-			bodyConstants.add(constants);
+		boolean[] reachable = new boolean[totalFuncs];
+		Deque<Integer> work = new ArrayDeque<>();
+		for (int root : exportFuncRoots(WasmSections.find(sections, SEC_EXPORT))) {
+			if (root >= 0 && root < totalFuncs && !reachable[root]) {
+				reachable[root] = true;
+				work.push(root);
+			}
 		}
-		int[] hookFuncs = hookFunctions(hostCellHooks, exportSec);
-		boolean[] hookLive = new boolean[hostCellHooks.size()];
-		boolean[] reachable;
-		while (true) {
-			reachable = new boolean[totalFuncs];
-			Deque<Integer> work = new ArrayDeque<>();
-			for (int root : exportFuncRoots(exportSec)) {
-				if (root >= 0 && root < totalFuncs && !reachable[root] && !suppressedHook(root, hookFuncs, hookLive)) {
-					reachable[root] = true;
-					work.push(root);
-				}
+		@Nullable Section startSec = WasmSections.find(sections, SEC_START);
+		if (startSec != null) {
+			int root = WasmSections.readU(startSec.payload(), new int[] { 0 });
+			if (root >= 0 && root < totalFuncs && !reachable[root]) {
+				reachable[root] = true;
+				work.push(root);
 			}
-			if (startSec != null) {
-				int root = WasmSections.readU(startSec.payload(), new int[] { 0 });
-				if (root >= 0 && root < totalFuncs && !reachable[root]) {
-					reachable[root] = true;
-					work.push(root);
-				}
+		}
+		while (!work.isEmpty()) {
+			int defIndex = work.pop() - numImportedFuncs;
+			if (defIndex < 0) {
+				continue;
 			}
-			while (!work.isEmpty()) {
-				int defIndex = work.pop() - numImportedFuncs;
-				if (defIndex < 0) {
-					continue;
+			for (Ref r : WasmSections.scanBody(bodies.get(defIndex))) {
+				if (r.kind() == RefKind.FUNC && r.index() >= 0 && r.index() < totalFuncs && !reachable[r.index()]) {
+					reachable[r.index()] = true;
+					work.push(r.index());
 				}
-				for (Ref r : bodyRefs.get(defIndex)) {
-					if (r.kind() == RefKind.FUNC && r.index() >= 0 && r.index() < totalFuncs && !reachable[r.index()]) {
-						reachable[r.index()] = true;
-						work.push(r.index());
-					}
-				}
-			}
-			boolean grew = false;
-			for (int i = 0; i < hostCellHooks.size(); i++) {
-				if (!hookLive[i] && hookFuncs[i] >= 0 && cellRead(hostCellHooks.get(i).cellAddress(), hookFuncs[i],
-						reachable, numImportedFuncs, bodyConstants)) {
-					hookLive[i] = true;
-					grew = true;
-				}
-			}
-			if (!grew) {
-				break;
 			}
 		}
 		return Arrays.copyOfRange(reachable, numImportedFuncs, totalFuncs);
@@ -1408,36 +1377,11 @@ public final class WasmTreeShaker {
 	// --- Export / start sections ---
 
 	static int[] exportGlobalRoots(@Nullable Section exportSec) {
-		return exportRoots(exportSec, WasmSections.KIND_GLOBAL);
+		return WasmSections.exported(exportSec, WasmSections.KIND_GLOBAL);
 	}
 
 	private static int[] exportFuncRoots(@Nullable Section exportSec) {
-		return exportRoots(exportSec, WasmSections.KIND_FUNC);
-	}
-
-	// The indices the export section names for one descriptor kind: the module's roots
-	// for that index space.
-	private static int[] exportRoots(@Nullable Section exportSec, int wantedKind) {
-		if (exportSec == null) {
-			return new int[0];
-		}
-		byte[] payload = exportSec.payload();
-		int[] p = { 0 };
-		int count = WasmSections.readU(payload, p);
-		List<Integer> roots = new ArrayList<>();
-		for (int i = 0; i < count; i++) {
-			WasmSections.skipName(payload, p);
-			int kind = payload[p[0]++] & 0xff;
-			int index = WasmSections.readU(payload, p);
-			if (kind == wantedKind) {
-				roots.add(index);
-			}
-		}
-		int[] result = new int[roots.size()];
-		for (int i = 0; i < result.length; i++) {
-			result[i] = roots.get(i);
-		}
-		return result;
+		return WasmSections.exportedFunctions(exportSec);
 	}
 
 }

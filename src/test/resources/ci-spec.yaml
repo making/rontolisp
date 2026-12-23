@@ -12875,8 +12875,9 @@ cases:
   # a repeated key's last value at its first key's place, a parsed table that keeps
   # working as a table (its keys pooled on wasm-GC), a fill-pointered vector, an empty
   # one, a keyword, a character, an integer past 64 bits, a ratio, a structure, an
-  # improper list's error, integers in decimal under *print-base* 16 (jzon's ~D), and
-  # nesting past what a recursive walk on any of them would want to hold.
+  # improper list's error, integers in decimal under *print-base* 16 (jzon's ~D),
+  # nesting past what a recursive walk on any of them would want to hold, and a text of
+  # nothing but escapes, whose cost is what it writes.
   - name: json-codec-edges
     sbcl: 'extension: the rontolisp package'
     source: |
@@ -12917,6 +12918,7 @@ cases:
       (let ((deep "1"))
         (dotimes (i 300) (setq deep (concatenate 'string "[" deep "]")))
         (print (length (rontolisp:json-stringify (rontolisp:json-parse deep)))))
+      (print (length (rontolisp:json-stringify (make-string 200000 :initial-element (code-char 1)))))
     expected: |
       "json-parse: unexpected end of input"
       "json-parse: unexpected trailing characters"
@@ -12950,6 +12952,7 @@ cases:
       "json-stringify: improper list"
       "{\"255\":[255,1099511627776,1180591620717411303424]}"
       601
+      1200002
   # rontolisp:json-span / json-value over a document's bytes (.kb/json.md, "json-span"): the
   # interpreter's and the JVM's walk over octets and wasm-GC's native scan answer the same
   # offsets, counts and cut ranges -- byte offsets past a multi-byte character, a repeated

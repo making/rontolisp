@@ -1,0 +1,17 @@
+Object o = Stream.of("a", "bb").collect(Collectors.toCollection(() -> new TreeSet<>(Comparator.comparing(s -> -s.length())))); System.out.println(o);
+var o = Stream.of("a", "bb").collect(Collectors.toCollection(() -> new TreeSet<>(Comparator.comparing(s -> -s.length())))); System.out.println(o + o.first().toUpperCase());
+System.out.println(Stream.of("a", "bb").collect(Collectors.toCollection(() -> new TreeSet<>())).first().length());
+System.out.println(Stream.of("a", "bb").collect(Collectors.toCollection(TreeSet::new)).first().length());
+List<String> o = Stream.of("a", "bb", "c").collect(Collectors.collectingAndThen(Collectors.toCollection(() -> new TreeSet<>(Comparator.comparing(s -> s.length()))), ArrayList::new)); System.out.println(o);
+List<String> o = Stream.of("a", "bb", "c").collect(Collectors.collectingAndThen(Collectors.toCollection(() -> new TreeSet<>(Comparator.comparing(String::length))), l -> new ArrayList<>(l))); System.out.println(o);
+Object o = Stream.of("a", "bb").collect(Collectors.toCollection(() -> { Set<String> s = new TreeSet<>(Comparator.reverseOrder()); return s; })); System.out.println(o);
+Object o = Stream.of("a", "bb").collect(Collectors.toCollection(() -> { return new TreeSet<>(Comparator.comparing(s -> -s.length())); })); System.out.println(o);
+Map<Integer, TreeSet<String>> o = Stream.of("a", "bb").collect(Collectors.groupingBy(s -> s.length(), Collectors.toCollection(() -> new TreeSet<>(Comparator.comparing(s -> -s.length()))))); System.out.println(o);
+Object o = Stream.of("a", "bb").collect(Collectors.toMap(s -> s, s -> s.length(), (a, b) -> a, () -> new TreeMap<>(Comparator.comparing(k -> -k.length())))); System.out.println(o);
+Object o = Stream.of("a", "bb").collect(Collectors.groupingBy(s -> s.charAt(0), () -> new TreeMap<>(Comparator.reverseOrder()), Collectors.counting())); System.out.println(o);
+Object o = Optional.of("x").map(s -> new ArrayList<>(List.of(s))).orElseGet(() -> new ArrayList<>()); System.out.println(o);
+Object o = Stream.of("a", "bb").collect(Collectors.groupingBy(s -> s.length(), Collectors.maxBy(Comparator.comparing(s -> s.length())))); System.out.println(o);
+Object o = Stream.of("a", "bb").collect(Collectors.reducing(0, s -> s.length(), (a, b) -> a + b)); System.out.println(o);
+Object o = Stream.of("a", "bb").collect(Collectors.collectingAndThen(Collectors.reducing((a, b) -> a + b), x -> x.get())); System.out.println(o);
+Object o = Stream.of("a", "bb").toArray(String[]::new).length + 0; System.out.println(o);
+Object o = Stream.of("a", "bb").collect(Collectors.flatMapping(s -> s.chars().boxed(), Collectors.toCollection(() -> new TreeSet<>(Comparator.reverseOrder())))); System.out.println(o);

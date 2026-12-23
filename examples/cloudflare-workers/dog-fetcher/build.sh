@@ -4,7 +4,7 @@
 # --no-wasi: the Worker calls the exported entry point directly, so the module
 #   needs no WASI imports -- it becomes a reactor (`_initialize`, not `_start`).
 # --host-fetch: rontolisp:fetch is lowered onto the host's own fetch, imported
-#   as env.fetch(request-json) -> response-head-json.
+#   as env.fetch(request-json, body) -> response-head-json.
 # --host-boundary=streaming: the bodies leave the JSON envelope and cross as
 #   octets through imports of their own -- env.readRequestBody,
 #   env.writeResponseBody, and env.readResponseBody for the reply of that fetch.

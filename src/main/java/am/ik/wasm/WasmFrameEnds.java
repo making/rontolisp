@@ -66,8 +66,7 @@ public final class WasmFrameEnds {
 	}
 
 	/** A body's module: what its instructions' indices mean. */
-	private record Context(TypeSection types, int[] functionTypes, int imported,
-			List<GlobalType> globals) {
+	private record Context(TypeSection types, int[] functionTypes, int imported, List<GlobalType> globals) {
 
 		FuncType function(int index) {
 			return this.types.func(this.functionTypes[index]);

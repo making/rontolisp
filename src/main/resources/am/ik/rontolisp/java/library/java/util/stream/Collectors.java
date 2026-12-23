@@ -416,7 +416,8 @@ public final class Collectors {
         Supplier<A> made = downstream.supplier();
         BiConsumer<A, ? super T> accumulator = downstream.accumulator();
         BinaryOperator<A> combiner = downstream.combiner();
-        Function<A, D> finisher = downstream.finisher();
+        Function<A, D> finisher = Collected.own() && (Collected.marks(downstream) & Collected.IDENTITY) != 0
+                ? container -> (D) container : downstream.finisher();
         return new Collected<T, Map<K, Object>, M>(() -> (Map<K, Object>) mapFactory.get(), (groups, item) -> {
             K key = classifier.apply(item);
             if (key == null) {
@@ -447,7 +448,8 @@ public final class Collectors {
         Supplier<A> made = downstream.supplier();
         BiConsumer<A, ? super T> accumulator = downstream.accumulator();
         BinaryOperator<A> combiner = downstream.combiner();
-        Function<A, D> finisher = downstream.finisher();
+        Function<A, D> finisher = Collected.own() && (Collected.marks(downstream) & Collected.IDENTITY) != 0
+                ? container -> (D) container : downstream.finisher();
         return new Collected<T, Halves<A>, Map<Boolean, D>>(() -> new Halves<A>(made.get(), made.get()),
                 (halves, item) -> accumulator.accept(predicate.test(item) ? halves.met : halves.unmet, item),
                 (left, right) -> {

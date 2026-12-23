@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1078,8 +1079,9 @@ class FetchSpecE2eTest {
 			answer(exchange, 200, "released");
 		});
 		// The other direction: /taken?<key> reads the request's body once /release?<key>
-		// has arrived, and answers how much of it is the 17 characters repeated. A
-		// client that has to have sent the whole of it first reads "never released".
+		// has arrived, and answers how much of it repeats its first 16 octets, and
+		// those. A client that has to have sent the whole of it first reads "never
+		// released".
 		server.createContext("/taken", exchange -> {
 			boolean released = false;
 			try {
@@ -1093,10 +1095,11 @@ class FetchSpecE2eTest {
 			}
 			byte[] body = exchange.getRequestBody().readAllBytes();
 			int whole = 0;
-			while (whole < body.length && body[whole] == "0123456789abcdef-".charAt(whole % 17)) {
+			while (whole < body.length && body[whole] == body[whole % 16]) {
 				whole++;
 			}
-			answer(exchange, 200, (released ? "released " : "never released ") + whole + " of " + body.length);
+			answer(exchange, 200, (released ? "released " : "never released ") + whole + " of " + body.length + ": "
+					+ HexFormat.of().formatHex(body, 0, Math.min(16, body.length)));
 		});
 		// UTF-8 as a reader decodes it while the reply arrives: a sequence cut across two
 		// writes, then malformed octets -- a lone lead, a truncated sequence, an encoded

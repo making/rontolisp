@@ -15,7 +15,7 @@
 # (300000 octets, i mod 251), /cut-short (Content-Length: 1000, ten octets, then the
 # connection closes), /cookies (two Set-Cookie fields) and /taken?<key> (reads the request's
 # body once /release?<key> has come -- @LEG@ is the leg's name -- and answers "released <how
-# much of it is 0123456789abcdef- repeated> of <its length>").
+# much of it repeats its first 16 octets> of <its length>: <those octets in hex>").
 #
 # A case a leg must not run says why under skip:, by leg (interpreter, jvm, native,
 # component). Every skip is a divergence .kb/fetch-http.md lists ("Known divergences"),
@@ -248,15 +248,25 @@ cases:
           (print bad)))
       ;; and one sent, longer than the sockets on its way hold: a component's host takes a
       ;; piece at a time, and the origin reads none before the program's next request
-      (let ((body "0123456789abcdef-"))
-        (dotimes (i 20) (setq body (concatenate 'string body body)))
-        (let ((sent (rontolisp:fetch (url "/taken?@LEG@") (list :method "POST" :body body))))
-          (rontolisp:await (rontolisp:fetch (url "/release?@LEG@")))
-          (print (rontolisp:await (body-text (rontolisp:await sent))))))
+      (rontolisp:async-defun taken (key body)
+        (let ((sent (rontolisp:fetch (url (concatenate 'string "/taken?" key))
+                                     (list :method "POST" :body body))))
+          (rontolisp:await (rontolisp:fetch (url (concatenate 'string "/release?" key))))
+          (rontolisp:await (body-text (rontolisp:await sent)))))
+      ;; as a text, and as octets that no text holds as they are
+      (let ((text "0123456789abcdef")
+            (octets (make-array 16 :element-type '(unsigned-byte 8)
+                                   :initial-contents '(0 1 7 8 10 13 27 31 34 92 127 128 195 169 254 255))))
+        (dotimes (i 20)
+          (setq text (concatenate 'string text text)
+                octets (concatenate '(vector (unsigned-byte 8)) octets octets)))
+        (print (rontolisp:await (taken "@LEG@-text" text)))
+        (print (rontolisp:await (taken "@LEG@-octets" octets))))
     expected: |
       300000
       NIL
-      "released 17825792 of 17825792"
+      "released 16777216 of 16777216: 30313233343536373839616263646566"
+      "released 16777216 of 16777216: 000107080a0d1b1f225c7f80c3a9feff"
   - name: a-body-cut-short-signals-rather-than-reading-short
     source: |
       (print (handler-case

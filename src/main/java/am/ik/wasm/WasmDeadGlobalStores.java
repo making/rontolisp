@@ -78,7 +78,9 @@ public final class WasmDeadGlobalStores {
 	/** The first try node, and the next ones below it, until the nodes are counted. */
 	private static final int TRY = -4;
 
-	/** How many times its instructions a body's nodes may be, its landings' ways apart. */
+	/**
+	 * How many times its instructions a body's nodes may be, its landings' ways apart.
+	 */
 	private static final int WAYS = 4;
 
 	private static final byte OTHER = 0;

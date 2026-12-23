@@ -54,20 +54,6 @@ public final class WasmUnusedParams {
 	/** A stack value no single deletable instruction stands for. */
 	private static final int OPAQUE = -1;
 
-	/**
-	 * The fewest callees the handing callers hand their parameters on to for those
-	 * callees to keep theirs: below, no table of them pays for itself.
-	 */
-	private static final int MIN_HANDED = 24;
-
-	/**
-	 * The most other calls of a callee that keeps its first parameter for a handing
-	 * caller: each goes on pushing a null for it, two bytes. One is where a Spring Worker
-	 * and a Clack one are both smaller (rest-controller's 1,813,072 B with one, 1,813,294
-	 * with two; hello-clack's 756,025 against 758,832 with none).
-	 */
-	private static final int KEPT_SITES = 1;
-
 	private WasmUnusedParams() {
 	}
 
@@ -77,25 +63,6 @@ public final class WasmUnusedParams {
 	 * @return the module without those parameters; the input itself when none qualifies
 	 */
 	public static byte[] drop(byte[] module) {
-		return drop(module, new int[0]);
-	}
-
-	/**
-	 * Drops every parameter the rules above allow, but the ones the callees of the
-	 * handing callers keep. A handing caller is a function whose tail calls of callees of
-	 * its own type, its parameters handed on behind a null or a constant in the place of
-	 * the first, become slots of a table once the module is finished
-	 * ({@link WasmKeyedCallees}: a dispatcher over function values, a callee a function
-	 * taken as a value that reads no environment). Such a callee is its own slot only
-	 * while it takes the caller's parameters, the first among them; without it the table
-	 * holds a function appended to pass the others on. So the callee keeps its first
-	 * parameter where at most one other call goes on pushing a null for it, and the
-	 * module has callees enough for the table to be made.
-	 * @param module a core WASM module (the 8-byte header followed by sections)
-	 * @param handing the functions whose callees are slots of a table to be
-	 * @return the module without those parameters; the input itself when none qualifies
-	 */
-	public static byte[] drop(byte[] module, int[] handing) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = null;
 		@Nullable Section functionSec = null;
@@ -229,12 +196,8 @@ public final class WasmUnusedParams {
 		}
 		long[] dropped = new long[total];
 		boolean any = false;
-		boolean[] slots = handing.length == 0 ? new boolean[0] : handedOn(bodies, defTypeIdx, types, imported, handing);
 		for (int f = imported; f < total; f++) {
 			dropped[f] = unread[f] & ~kept[f];
-			if (f < slots.length && slots[f]) {
-				dropped[f] &= ~1L;
-			}
 			any |= dropped[f] != 0;
 		}
 		if (!any) {
@@ -339,67 +302,6 @@ public final class WasmUnusedParams {
 			out.write(entry, in.start, in.end - in.start);
 		}
 		return out.toByteArray();
-	}
-
-	// The callees that keep their first parameter: the ones a handing caller tail-calls
-	// with its own parameters behind a null, of the caller's type, that at most one
-	// other call names -- two bytes for its null against the function a table would
-	// hold in the callee's place (its entry, the parameters pushed again, the call).
-	private static boolean[] handedOn(@Nullable Body[] bodies, int[] defTypeIdx, TypeSection types, int imported,
-			int[] handing) {
-		int total = imported + bodies.length;
-		int[] sites = new int[total];
-		int[] handed = new int[total];
-		boolean[] hands = new boolean[total];
-		for (int f : handing) {
-			if (f >= imported && f < total) {
-				hands[f] = true;
-			}
-		}
-		for (int d = 0; d < bodies.length; d++) {
-			Body body = bodies[d];
-			if (body == null) {
-				continue;
-			}
-			List<Instr> code = body.code();
-			int params = types.func(defTypeIdx[d]).params().size();
-			for (int i = 0; i < code.size(); i++) {
-				Instr in = code.get(i);
-				if ((in.op != 0x10 && in.op != 0x12) || in.a < imported || in.a >= total) {
-					continue;
-				}
-				int callee = (int) in.a;
-				sites[callee]++;
-				if (!hands[imported + d] || in.op != 0x12 || params == 0 || i < params
-						|| !types.func(defTypeIdx[callee - imported]).equals(types.func(defTypeIdx[d]))
-						|| (code.get(i - params).op != 0xD0 && code.get(i - params).op != 0x41)) {
-					continue;
-				}
-				boolean handsOn = true;
-				for (int k = 1; k < params && handsOn; k++) {
-					Instr argument = code.get(i - params + k);
-					handsOn = argument.op == 0x20 && argument.a == k;
-				}
-				if (handsOn) {
-					handed[callee] = params;
-					sites[callee]--;
-				}
-			}
-		}
-		int callees = 0;
-		for (int f = imported; f < total; f++) {
-			if (handed[f] > 0) {
-				callees++;
-			}
-		}
-		boolean[] slots = new boolean[total];
-		if (callees < MIN_HANDED) {
-			return slots;
-		}
-		for (int f = imported; f < total; f++) {
-			slots[f] = handed[f] > 0 && sites[f] <= KEPT_SITES;
-		}
-		return slots;
 	}
 
 	private static void keepCallees(byte[] entry, long[] kept, int total) {

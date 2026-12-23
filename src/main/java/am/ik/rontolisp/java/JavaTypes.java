@@ -382,22 +382,37 @@ final class JavaTypes implements JavaClasses.Relations {
 	 * it found none.
 	 */
 	JavaType ground(JavaType type) {
+		return ground(type, true);
+	}
+
+	/**
+	 * A type with each open variable a type was found for read as that type, those
+	 * nothing was found of left open.
+	 */
+	JavaType least(JavaType type) {
+		return ground(type, false);
+	}
+
+	/**
+	 * @param all whether a variable nothing was found of is read as its bound, too
+	 */
+	private JavaType ground(JavaType type, boolean all) {
 		return switch (type) {
 			case Variable variable when variable.parameter().open -> variable.parameter().lower != null
-					? ground(variable.parameter().lower)
-					: variable.parameter().bounds.isEmpty() ? this.object : ground(variable.parameter().bounds.get(0));
+					? ground(variable.parameter().lower, all) : !all ? type : variable.parameter().bounds.isEmpty()
+							? this.object : ground(variable.parameter().bounds.get(0), true);
 			case ClassType named -> {
 				if (named.arguments().isEmpty()) {
 					yield type;
 				}
 				List<JavaType> arguments = new ArrayList<>();
 				for (JavaType argument : named.arguments()) {
-					arguments.add(ground(argument));
+					arguments.add(ground(argument, all));
 				}
 				yield arguments.equals(named.arguments()) ? type : new ClassType(named.declaration(), arguments);
 			}
 			case ArrayType array -> {
-				JavaType element = ground(array.element());
+				JavaType element = ground(array.element(), all);
 				yield element == array.element() ? type : new ArrayType(element);
 			}
 			default -> type;
@@ -912,6 +927,14 @@ final class JavaTypes implements JavaClasses.Relations {
 				// above the parameter: the parameter is the least it can be
 				tied.putIfAbsent(((Variable) given).parameter(), wildcard.lower());
 			}
+			else if (isOpen(given)
+					&& (formal instanceof Wildcard wildcard ? wildcard.lower() : formal) instanceof JavaType type
+					&& settles((Variable) given, type)) {
+				// a type stands there: toList() given to the collect of a Stream<String>
+				// is a list of a type above String
+				TypeParameter parameter = ((Variable) given).parameter();
+				tied.putIfAbsent(parameter, formal instanceof Wildcard ? open(parameter, Map.of(), type) : type);
+			}
 			else if (formal instanceof ClassType wanted && given instanceof ClassType named
 					&& wanted.declaration() == named.declaration()
 					&& wanted.arguments().size() == named.arguments().size()) {
@@ -919,6 +942,12 @@ final class JavaTypes implements JavaClasses.Relations {
 					tie(wanted.arguments().get(i), named.arguments().get(i), tied);
 				}
 			}
+		}
+
+		/** Whether a type that stands where an open variable does is one it may be. */
+		private boolean settles(Variable open, JavaType type) {
+			JavaType least = open.parameter().lower;
+			return !mentions(type, this.variables) && !isOpen(type) && (least == null || isSubtype(least, type));
 		}
 
 		/** A formal type argument takes a given one. */
@@ -1086,9 +1115,68 @@ final class JavaTypes implements JavaClasses.Relations {
 			return null;
 		}
 
+		private boolean unsettled;
+
+		/** A parameter nothing was said of is taken for a type a lambda needs. */
+		void byDefault(TypeParameter parameter, JavaType type) {
+			exactly(parameter, type);
+			this.unsettled = true;
+		}
+
+		/**
+		 * Whether a type was settled on that names a parameter nothing was said of: a
+		 * lambda took it for an {@code Object}, or the value made for {@code C extends
+		 * Collection<T>} holds a {@code T} not found. What the call is given to may say.
+		 */
+		boolean unsettled() {
+			if (this.unsettled) {
+				return true;
+			}
+			for (TypeParameter parameter : this.variables) {
+				if (isFree(parameter)) {
+					Set<TypeParameter> only = Set.of(parameter);
+					for (TypeParameter other : this.variables) {
+						if (!isFree(other) && other.bounds.stream().anyMatch(bound -> mentions(bound, only))) {
+							return true;
+						}
+					}
+				}
+			}
+			return false;
+		}
+
+		/**
+		 * Whether a type is a parameter nothing was said of whose bound names another
+		 * such: the {@code M extends Map<K, D>} a {@code Supplier<M>} makes.
+		 */
+		boolean boundUnfound(JavaType type) {
+			return type instanceof Variable variable && isVariable(type) && isFree(variable.parameter())
+					&& bounds(variable.parameter()).stream().anyMatch(bound -> mentions(bound, this.variables))
+					&& foundBound(variable.parameter()) == null;
+		}
+
 		/** Whether nothing was said of a parameter. */
 		boolean isFree(TypeParameter parameter) {
 			return resolved(parameter) == null;
+		}
+
+		/**
+		 * What the parameters are found to be, without those a function returns, does not
+		 * take, and may still say something of by what its body gives: the ones values
+		 * were given for, or a type they are wanted under.
+		 * @return {@code null} where the function returns no such parameter
+		 */
+		@Nullable Map<TypeParameter, JavaType> returning(Map<TypeParameter, JavaType> found, JavaType returned,
+				List<JavaType> taken) {
+			Map<TypeParameter, JavaType> open = new HashMap<>(found);
+			for (TypeParameter parameter : found.keySet()) {
+				Set<TypeParameter> only = Set.of(parameter);
+				if (!this.exact.containsKey(parameter) && mentions(returned, only)
+						&& taken.stream().noneMatch(type -> mentions(type, only))) {
+					open.remove(parameter);
+				}
+			}
+			return open.size() == found.size() ? null : open;
 		}
 
 		/**
@@ -1196,7 +1284,13 @@ final class JavaTypes implements JavaClasses.Relations {
 				for (TypeParameter parameter : this.variables) {
 					JavaType type = found.get(parameter);
 					if (type == null) {
-						found.put(parameter, open(parameter, withSite(found), null));
+						// at least another parameter nothing was said of: that one, as K
+						// is T in groupingBy(Function.identity(), counting())
+						List<JavaType> given = this.lower.getOrDefault(parameter, List.of());
+						JavaType shared = given.size() == 1 && given.get(0) instanceof Variable least
+								&& isVariable(least) ? found.get(least.parameter()) : null;
+						found.put(parameter,
+								shared != null && isOpen(shared) ? shared : open(parameter, withSite(found), null));
 					}
 					else if (flexible && !this.exact.containsKey(parameter) && !isOpen(type)) {
 						// above the values given; with none, what it is under (an

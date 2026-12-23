@@ -371,8 +371,10 @@ class HostGlueEmitterTest {
 			.doesNotContain("const readers = new Map()")
 			.doesNotContain("drop,");
 		assertThat(glue).contains("export function defaultHost() {")
-			.contains("fetch: suspending(async (head) => {")
+			.contains("fetch: suspending(async (head, body) => {")
 			.contains("const response = await fetch(request.url, {")
+			// The request's does not: its octets are the second argument.
+			.contains("body: request.body ? body : undefined,")
 			// The reply's whole body rides the head here -- that IS this boundary.
 			.contains("body: await response.text(),")
 			.contains("return JSON.stringify({ error: String(error) });");

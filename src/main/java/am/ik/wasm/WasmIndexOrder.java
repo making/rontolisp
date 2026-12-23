@@ -2,10 +2,14 @@ package am.ik.wasm;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.stream.IntStream;
 
+import am.ik.wasm.WasmSections.ElementSegment;
 import am.ik.wasm.WasmSections.Ref;
 import am.ik.wasm.WasmSections.RefKind;
 import am.ik.wasm.WasmSections.Section;
@@ -63,14 +67,16 @@ public final class WasmIndexOrder {
 	 * Renumbers the module's defined functions, globals and types.
 	 * @param module a core WASM module (the 8-byte header followed by sections)
 	 * @return the renumbered module; the input itself when nothing moves or the module
-	 * holds a table or an element section, whose function indices this pass does not read
+	 * holds a table or an element segment of a form the passes do not write
 	 */
 	public static Reordered reorder(byte[] module) {
 		List<Section> sections = WasmSections.parseSections(module);
-		for (Section s : sections) {
-			if (s.id() == SEC_TABLE) {
-				return new Reordered(module, null);
-			}
+		@Nullable Section tableSec = WasmSections.find(sections, SEC_TABLE);
+		@Nullable Section elementSec = WasmSections.find(sections, SEC_ELEMENT);
+		@Nullable List<ElementSegment> elements = elementSec == null ? List.of()
+				: WasmSections.parseElements(elementSec.payload());
+		if (elements == null || tableSec != null && !WasmSections.isFunctionTable(tableSec.payload())) {
+			return new Reordered(module, null);
 		}
 		@Nullable Section functionSec = WasmSections.find(sections, SEC_FUNCTION);
 		@Nullable Section codeSec = WasmSections.find(sections, SEC_CODE);
@@ -125,6 +131,12 @@ public final class WasmIndexOrder {
 			count(refs, funcUses, globalUses);
 			typeUses.count(refs);
 		}
+		elements = declaredOnce(elements);
+		for (ElementSegment segment : elements) {
+			for (int f : segment.funcs()) {
+				funcUses[f]++;
+			}
+		}
 		// A global's initializer may read only a global before it.
 		List<List<Integer>> readers = new ArrayList<>(globals.size());
 		int[] pending = new int[globals.size()];
@@ -150,9 +162,11 @@ public final class WasmIndexOrder {
 			return new Reordered(module, null);
 		}
 		Remaps remaps = new Remaps(funcRemap, globalRemap, typeRemap);
-		@Nullable Section elementSec = WasmSections.find(sections, SEC_ELEMENT);
-		int[] declaredFuncs = elementSec == null ? new int[0]
-				: WasmSections.scanDeclarativeElementSection(elementSec.payload());
+		List<ElementSegment> renamed = new ArrayList<>(elements.size());
+		for (ElementSegment segment : elements) {
+			IntStream funcs = Arrays.stream(segment.funcs()).map(f -> funcRemap[f]);
+			renamed.add(new ElementSegment(segment.offset(), (segment.declares() ? funcs.sorted() : funcs).toArray()));
+		}
 		int[] defOf = inverse(funcRemap, importedFuncs);
 		ByteArrayOutputStream functions = new UnsynchronizedByteArrayOutputStream();
 		ByteArrayOutputStream code = new UnsynchronizedByteArrayOutputStream();
@@ -188,12 +202,32 @@ public final class WasmIndexOrder {
 						WasmSections.rebuildExportSection(s.payload(), funcRemap, globalRemap, Set.of())));
 				case SEC_START ->
 					rebuilt.add(new Section(SEC_START, WasmSections.rebuildStartSection(s.payload(), funcRemap)));
-				case SEC_ELEMENT -> rebuilt.add(new Section(SEC_ELEMENT,
-						WasmSections.rebuildDeclarativeElementSection(declaredFuncs, funcRemap)));
+				case SEC_ELEMENT -> rebuilt.add(new Section(SEC_ELEMENT, WasmSections.elementPayload(renamed)));
 				default -> rebuilt.add(s);
 			}
 		}
 		return new Reordered(WasmSections.assemble(rebuilt), identity(funcRemap) ? null : funcRemap);
+	}
+
+	// The segments, a function declared once: not where a slot names it too, which
+	// declares it as well.
+	private static List<ElementSegment> declaredOnce(List<ElementSegment> elements) {
+		BitSet named = new BitSet();
+		for (ElementSegment segment : elements) {
+			if (!segment.declares()) {
+				Arrays.stream(segment.funcs()).forEach(named::set);
+			}
+		}
+		List<ElementSegment> once = new ArrayList<>(elements.size());
+		for (ElementSegment segment : elements) {
+			once.add(!segment.declares() ? segment
+					: new ElementSegment(segment.offset(), Arrays.stream(segment.funcs()).filter(f -> {
+						boolean first = !named.get(f);
+						named.set(f);
+						return first;
+					}).toArray()));
+		}
+		return once;
 	}
 
 	private static void count(List<Ref> refs, long[] funcUses, long[] globalUses) {
@@ -218,7 +252,7 @@ public final class WasmIndexOrder {
 		for (int d = 0; d < defined; d++) {
 			byUse[d] = d;
 		}
-		java.util.Arrays.sort(byUse, (a, b) -> Long.compare(uses[imported + b], uses[imported + a]));
+		Arrays.sort(byUse, (a, b) -> Long.compare(uses[imported + b], uses[imported + a]));
 		int[] length = new int[defined];
 		for (int rank = 0; rank < defined; rank++) {
 			length[byUse[rank]] = sizeU(imported + rank);
@@ -417,7 +451,7 @@ public final class WasmIndexOrder {
 			priority[g] = (double) n / e.typeCount();
 		}
 		for (int g = 0; g < groups; g++) {
-			java.util.BitSet named = new java.util.BitSet();
+			BitSet named = new BitSet();
 			for (Ref r : entries.get(g).refs()) {
 				int h = groupOf[r.index()];
 				if (h != g && !named.get(h)) {
@@ -471,11 +505,10 @@ public final class WasmIndexOrder {
 		for (int g = 0; g < groups; g++) {
 			tiered[g] = g;
 		}
-		java.util.Arrays.sort(tiered, (a, b) -> tier[a] != tier[b] ? Integer.compare(tier[a], tier[b]) : a - b);
+		Arrays.sort(tiered, (a, b) -> tier[a] != tier[b] ? Integer.compare(tier[a], tier[b]) : a - b);
 		int[] best = same;
 		long bestBytes = typeBytes(same, uses);
-		for (int[] order : List.of(
-				remapOf(java.util.Arrays.stream(tiered).mapToInt(Integer::intValue).toArray(), entries, types),
+		for (int[] order : List.of(remapOf(Arrays.stream(tiered).mapToInt(Integer::intValue).toArray(), entries, types),
 				remapOf(byUse, entries, types))) {
 			long bytes = typeBytes(order, uses);
 			if (bytes < bestBytes) {
@@ -518,7 +551,7 @@ public final class WasmIndexOrder {
 		for (int g = 0; g < order.length; g++) {
 			order[g] = g;
 		}
-		java.util.Arrays.sort(order, (a, b) -> Integer.compare(firstOf[a], firstOf[b]));
+		Arrays.sort(order, (a, b) -> Integer.compare(firstOf[a], firstOf[b]));
 		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
 		WasmSections.writeU(out, entries.size());
 		for (int g : order) {

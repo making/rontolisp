@@ -50,15 +50,15 @@ case that is not the upstream's own answer.
 
 No hand-written import and no bespoke envelope: `--host-fetch` (build.sh)
 injects two imports and lowers every `rontolisp:fetch` onto them —
-`env.fetch(request-json) -> response-head-json` for the request and the reply's
-head, and `env.readResponseBody(ptr, cap) -> i32` for the reply's body, pulled a
-chunk at a time. Same options, same
+`env.fetch(request-json, body) -> response-head-json` for the request, its body's
+octets and the reply's head, and `env.readResponseBody(ptr, cap) -> i32` for the
+reply's body, pulled a chunk at a time. Same options, same
 `(:status <int> :headers <alist> :body <stream>)` answer as every other backend.
 Beside them the reactor transport declares two more,
 `env.readRequestBody` / `env.writeResponseBody`, so the request and response
 bodies leave the envelope the same way. **That is what
-`--host-boundary=streaming` (the default) means**, and it is the whole difference
-to [`../btc-ticker`](../btc-ticker), which declines it.
+`--host-boundary=streaming` (build.sh) means**, and it is the whole difference
+to [`../btc-ticker`](../btc-ticker), which stays on the default `envelope`.
 
 **And the JavaScript half is not hand-written either — none of it.**
 `--emit-worker-entry` (build.sh; it implies `--emit-js-glue`) writes

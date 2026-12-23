@@ -15,7 +15,7 @@
 //
 //   const lisp = instantiate(module, {
 //     env: {
-//       fetch: (text) => text,   // or leave it to defaultHost()
+//       fetch: (text, octets2) => text,   // or leave it to defaultHost()
 //     },
 //   });
 //   await lisp.handleRequest(text);
@@ -78,6 +78,11 @@ export function instantiate(module, host = {}) {
   // suspending host resumes after growths it never saw.
   const readString = (ptr, len) =>
     decoder.decode(new Uint8Array(exports.memory.buffer, ptr, len));
+
+  // Octets, COPIED: the module pops the staging behind the pointer the moment
+  // the call returns, so a chunk not taken by then is one the host never gets.
+  const readBytes = (ptr, len) =>
+    new Uint8Array(exports.memory.buffer.slice(ptr, ptr + len));
 
   // Bytes the HOST hands over live in the module's own bump allocator, and
   // cross as the (ptr, len) pair every memory-typed value is.
@@ -158,10 +163,10 @@ export function instantiate(module, host = {}) {
 
   const imports = {
     env: {
-      // (:string) -> :string
+      // (:string, :octets) -> :string
       fetch: bind("env", "fetch", (what, call) => {
-        return (p0, p0Len) =>
-          settle(what, call(readString(p0, p0Len)), writeString);
+        return (p0, p0Len, p1, p1Len) =>
+          settle(what, call(readString(p0, p0Len), readBytes(p1, p1Len)), writeString);
       }),
     },
   };
@@ -282,13 +287,13 @@ export function instantiate(module, host = {}) {
 export function defaultHost() {
   return {
     env: {
-      fetch: suspending(async (head) => {
+      fetch: suspending(async (head, body) => {
         const request = JSON.parse(head);
         try {
           const response = await fetch(request.url, {
             method: request.method,
             headers: request.headers,
-            body: request.body ?? (request.octets === undefined ? undefined : Uint8Array.from(request.octets, (c) => c.charCodeAt(0))),
+            body: request.body ? body : undefined,
           });
           // The platform's fetch decodes a content coding it knows, so the octets
           // the module reads are the decoded ones -- and the head says so, as

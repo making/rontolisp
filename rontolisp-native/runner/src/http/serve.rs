@@ -34,7 +34,7 @@ use std::time::Duration;
 use wasmtime::{Caller, ExternRef, Linker, Rooted};
 use wasmtime_wasi::p1::WasiP1Ctx;
 
-use super::{MODULE, json, memory_string, return_octets, return_string};
+use super::{MODULE, json, memory_bytes, memory_string, return_octets, return_string};
 use crate::tcp::{self, Bell};
 
 /// How long a kept-alive connection may wait for its next request.
@@ -715,13 +715,7 @@ pub fn add_to_linker(linker: &mut Linker<WasiP1Ctx>) -> wasmtime::Result<()> {
          ptr: i32,
          len: i32|
          -> wasmtime::Result<()> {
-            let Some(wasmtime::Extern::Memory(memory)) = caller.get_export("memory") else {
-                wasmtime::bail!("the module exports no memory");
-            };
-            let (start, end) = (ptr as u32 as usize, ptr as u32 as usize + len as u32 as usize);
-            let Some(bytes) = memory.data(&caller).get(start..end).map(<[u8]>::to_vec) else {
-                wasmtime::bail!("a response chunk lies outside linear memory");
-            };
+            let bytes = memory_bytes(&mut caller, ptr, len)?.to_vec();
             with_exchange(&caller, handle, |ex| ex.out.extend_from_slice(&bytes))
         },
     )?;

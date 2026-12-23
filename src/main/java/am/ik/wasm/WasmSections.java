@@ -469,23 +469,33 @@ public final class WasmSections {
 	 * @return their indices, in the section's order
 	 */
 	static int[] exportedFunctions(@Nullable Section exportSec) {
+		return exported(exportSec, KIND_FUNC);
+	}
+
+	/**
+	 * The items of one kind an export section names, by index.
+	 * @param exportSec the section, or null
+	 * @param of the kind
+	 * @return their indices, an export each
+	 */
+	static int[] exported(@Nullable Section exportSec, int of) {
 		if (exportSec == null) {
 			return new int[0];
 		}
 		byte[] payload = exportSec.payload();
 		int[] p = { 0 };
 		int count = readU(payload, p);
-		int[] functions = new int[count];
+		int[] items = new int[count];
 		int n = 0;
 		for (int i = 0; i < count; i++) {
 			skipName(payload, p);
 			int kind = payload[p[0]++] & 0xff;
 			int index = readU(payload, p);
-			if (kind == KIND_FUNC) {
-				functions[n++] = index;
+			if (kind == of) {
+				items[n++] = index;
 			}
 		}
-		return java.util.Arrays.copyOf(functions, n);
+		return java.util.Arrays.copyOf(items, n);
 	}
 
 	static List<byte[]> parseCodeEntries(byte[] payload) {
@@ -624,6 +634,94 @@ public final class WasmSections {
 		writeU(body, funcs.length);
 		for (int f : funcs) {
 			writeU(body, f);
+		}
+		return body.toByteArray();
+	}
+
+	/**
+	 * A segment of an element section as the passes write one: the functions table 0
+	 * holds from the slot {@code offset} on, or -- the offset negative -- the ones a
+	 * {@code ref.func} names, declared.
+	 */
+	record ElementSegment(int offset, int[] funcs) {
+
+		boolean declares() {
+			return this.offset < 0;
+		}
+
+	}
+
+	/**
+	 * Whether a table section holds one table, of functions of any type: the one the
+	 * passes make.
+	 * @param payload the section
+	 * @return whether it does
+	 */
+	static boolean isFunctionTable(byte[] payload) {
+		return payload.length > 1 && payload[0] == 1 && payload[1] == 0x70;
+	}
+
+	/**
+	 * The segments of an element section, both forms the passes write: active over table
+	 * 0 from a constant slot (flags 0) and declarative (flags 3), each a vector of
+	 * function indices.
+	 * @param payload the section
+	 * @return the segments, or null where the section holds one of another form
+	 */
+	static @Nullable List<ElementSegment> parseElements(byte[] payload) {
+		int[] p = { 0 };
+		int count = readU(payload, p);
+		List<ElementSegment> segments = new ArrayList<>(count);
+		for (int s = 0; s < count; s++) {
+			int flags = readU(payload, p);
+			int offset = -1;
+			if (flags == 0) {
+				if (payload[p[0]++] != Instruction.I32_CONST) {
+					return null;
+				}
+				offset = readS(payload, p);
+				if (offset < 0 || payload[p[0]++] != Instruction.END) {
+					return null;
+				}
+			}
+			else if (flags != 3 || payload[p[0]++] != 0x00) {
+				return null;
+			}
+			int[] funcs = new int[readU(payload, p)];
+			for (int i = 0; i < funcs.length; i++) {
+				funcs[i] = readU(payload, p);
+			}
+			segments.add(new ElementSegment(offset, funcs));
+		}
+		return segments;
+	}
+
+	/**
+	 * An element section of these segments, those of no function left out.
+	 * @param segments the segments
+	 * @return the section's payload
+	 */
+	static byte[] elementPayload(List<ElementSegment> segments) {
+		ByteArrayOutputStream body = new UnsynchronizedByteArrayOutputStream();
+		writeU(body, (int) segments.stream().filter(segment -> segment.funcs().length > 0).count());
+		for (ElementSegment segment : segments) {
+			if (segment.funcs().length == 0) {
+				continue;
+			}
+			if (segment.declares()) {
+				writeU(body, 3); // declarative, elemkind + funcidx vector
+				body.write(0x00); // elemkind: funcref
+			}
+			else {
+				writeU(body, 0); // active, table 0, a funcidx vector
+				body.write(Instruction.I32_CONST);
+				writeS(body, segment.offset());
+				body.write(Instruction.END);
+			}
+			writeU(body, segment.funcs().length);
+			for (int f : segment.funcs()) {
+				writeU(body, f);
+			}
 		}
 		return body.toByteArray();
 	}

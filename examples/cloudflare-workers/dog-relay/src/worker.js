@@ -17,7 +17,7 @@
 //
 //   const lisp = instantiate(module, {
 //     env: {
-//       fetch: (text) => text,   // or leave it to defaultHost()
+//       fetch: (text, octets2) => text,   // or leave it to defaultHost()
 //       readResponseBody: (number) => chunk,   // or leave it to defaultHost()
 //       readRequestBody: (number) => chunk,   // or leave it to worker()
 //       writeResponseBody: (number, chunk2) => {},   // or leave it to worker()
@@ -229,10 +229,10 @@ export function instantiate(module, host = {}) {
 
   const imports = {
     env: {
-      // (:string) -> :string
+      // (:string, :octets) -> :string
       fetch: bind("env", "fetch", (what, call) => {
-        return (p0, p0Len) =>
-          settle(what, call(readString(p0, p0Len)), writeParkString);
+        return (p0, p0Len, p1, p1Len) =>
+          settle(what, call(readString(p0, p0Len), readBytes(p1, p1Len)), writeParkString);
       }),
       // (:s32) -> :bytes
       readResponseBody: bind("env", "readResponseBody", (what, call) => {
@@ -346,13 +346,13 @@ export function defaultHost() {
   const upstreams = new Map();
   return {
     env: {
-      fetch: suspending(async (head) => {
+      fetch: suspending(async (head, body) => {
         const request = JSON.parse(head);
         try {
           const response = await fetch(request.url, {
             method: request.method,
             headers: request.headers,
-            body: request.body ?? (request.octets === undefined ? undefined : Uint8Array.from(request.octets, (c) => c.charCodeAt(0))),
+            body: request.body ? body : undefined,
           });
           const id = ++replySerial;
           // The reader IS the body; the module pulls it BY THIS ID afterwards.

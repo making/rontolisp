@@ -212,12 +212,12 @@ fn bare_stub_reports_the_missing_module() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("no module"), "{out:?}");
 }
 
-/// `(module (import "rlhttp" "start" (func (param i32 i32) (result externref)))
+/// `(module (import "rlhttp" "start" (func (param i32 i32 i32 i32) (result externref)))
 /// (func (export "_start")))`: a module importing what a fetch imports
 /// (`eval/HostFetchLibrary`'s runner shape), with the signature `http::add_to_linker` binds.
 const FETCHING_MODULE: &[u8] = &[
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // magic, version
-    0x01, 0x0a, 0x02, 0x60, 0x02, 0x7f, 0x7f, 0x01, 0x6f, 0x60, 0x00, 0x00, // types
+    0x01, 0x0c, 0x02, 0x60, 0x04, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x6f, 0x60, 0x00, 0x00, // types
     0x02, 0x10, 0x01, 0x06, b'r', b'l', b'h', b't', b't', b'p', 0x05, b's', b't', b'a', b'r', b't', 0x00,
     0x00, // import rlhttp.start
     0x03, 0x02, 0x01, 0x01, // one function of type 1

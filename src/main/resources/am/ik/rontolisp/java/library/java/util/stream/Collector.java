@@ -42,7 +42,6 @@ public interface Collector<T, A, R> {
                 || characteristics == null) {
             throw new NullPointerException();
         }
-        return new Collected<T, A, R>(supplier, accumulator, combiner, finisher,
-                Collected.marks(characteristics));
+        return Collected.given(supplier, accumulator, combiner, finisher, characteristics);
     }
 }

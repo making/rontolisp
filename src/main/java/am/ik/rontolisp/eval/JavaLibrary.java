@@ -10,8 +10,10 @@ import java.util.List;
 import java.util.Set;
 
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -116,6 +118,15 @@ public final class JavaLibrary {
 
 		@Nullable private volatile List<LispVal> servedGrouped;
 
+		/**
+		 * The forms of a component of more than one thread whose program may call
+		 * {@code rontolisp:wait-for} through {@code %java-thread-nap}: the one that
+		 * sleeps or starts threads beside a server or a host wait. Read only when asked.
+		 */
+		@Nullable private volatile List<LispVal> timerPlain;
+
+		@Nullable private volatile List<LispVal> timerGrouped;
+
 		Variant(Features features) {
 			this.features = features;
 		}
@@ -165,14 +176,29 @@ public final class JavaLibrary {
 		 */
 		private static final String HASH_CACHE_FEATURE = "rontolisp-java-hash-cache";
 
+		/**
+		 * The feature a component of more than one thread reads java.lisp with when the
+		 * timer it may call is spliced ({@link WaitForLibrary}):
+		 * {@code %java-thread-nap}, the only function of the library that calls
+		 * {@code rontolisp:wait-for} outside a one-thread target, is defined only then --
+		 * a program that cannot reach it is not warned of an undefined {@code wait-for}
+		 * and carries none of its code.
+		 */
+		private static final String WAIT_FEATURE = "rontolisp-java-wait";
+
 		List<LispVal> forms(boolean groups, boolean served) {
+			return forms(groups, served, false);
+		}
+
+		List<LispVal> forms(boolean groups, boolean served, boolean timer) {
 			boolean withService = served && this == NATIVE;
-			List<LispVal> cached = withService ? (groups ? this.servedGrouped : this.servedPlain)
-					: (groups ? this.grouped : this.plain);
+			boolean withTimer = timer && this == COMPONENT;
+			List<LispVal> cached = withTimer ? (groups ? this.timerGrouped : this.timerPlain) : withService
+					? (groups ? this.servedGrouped : this.servedPlain) : (groups ? this.grouped : this.plain);
 			if (cached == null) {
 				synchronized (this) {
-					cached = withService ? (groups ? this.servedGrouped : this.servedPlain)
-							: (groups ? this.grouped : this.plain);
+					cached = withTimer ? (groups ? this.timerGrouped : this.timerPlain) : withService
+							? (groups ? this.servedGrouped : this.servedPlain) : (groups ? this.grouped : this.plain);
 					if (cached == null) {
 						Features read = groups ? this.features.with(List.of(GROUPS_FEATURE)) : this.features;
 						if (!read.contains("rontolisp-reactor")) {
@@ -181,8 +207,19 @@ public final class JavaLibrary {
 						if (withService) {
 							read = read.with(List.of(SERVED_FEATURE));
 						}
+						if (withTimer) {
+							read = read.with(List.of(WAIT_FEATURE));
+						}
 						cached = List.copyOf(LispReader.readAllFromString(readSource(), read));
-						if (withService) {
+						if (withTimer) {
+							if (groups) {
+								this.timerGrouped = cached;
+							}
+							else {
+								this.timerPlain = cached;
+							}
+						}
+						else if (withService) {
 							if (groups) {
 								this.servedGrouped = cached;
 							}
@@ -248,6 +285,9 @@ public final class JavaLibrary {
 			all.addAll(variant.forms(false, true));
 			all.addAll(variant.forms(true, true));
 		}
+		// The definitions a component of more than one thread reads only with the timer.
+		all.addAll(Variant.COMPONENT.forms(false, false, true));
+		all.addAll(Variant.COMPONENT.forms(true, false, true));
 		return all;
 	}
 
@@ -315,14 +355,44 @@ public final class JavaLibrary {
 	public static List<LispVal> process(List<LispVal> program, Features target) {
 		boolean groups = usesGroups(program);
 		boolean served = usesServed(program);
+		// wait.lisp is spliced ahead of this pass (WaitForLibrary), a user defun stands
+		// as it is: either way a timer exists for %java-thread-nap to call.
+		boolean timer = Variant.of(target) == Variant.COMPONENT && definesWaitFor(program);
 		for (LispVal form : program) {
 			if (references(form)) {
-				List<LispVal> out = new ArrayList<>(Variant.of(target).forms(groups, served));
+				List<LispVal> out = new ArrayList<>(Variant.of(target).forms(groups, served, timer));
 				out.addAll(program);
 				return out;
 			}
 		}
 		return program;
+	}
+
+	// Whether the program defines rontolisp:wait-for (WaitForLibrary's splice, or the
+	// program's own), so %java-thread-nap has a function to call.
+	private static boolean definesWaitFor(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && isDefunHead(head.name())
+					&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
+					&& namesRontolispMember(name.name(), LispNames.WAIT_FOR)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isDefunHead(String name) {
+		if (LispNames.DEFUN.equals(name)) {
+			return true;
+		}
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
+		return qn != null && ((LispNames.CL_PKG.equals(qn.pkg()) && LispNames.DEFUN.equals(qn.member()))
+				|| (LispNames.RONTOLISP_PKG.equals(qn.pkg()) && LispNames.ASYNC_DEFUN.equals(qn.member())));
+	}
+
+	private static boolean namesRontolispMember(String symbolName, String member) {
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
+		return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && member.equals(qn.member());
 	}
 
 	/**
@@ -404,6 +474,36 @@ public final class JavaLibrary {
 
 	/** What {@code Thread.start()} is lowered over, on every target. */
 	private static final Set<String> STARTING = Set.of("RONTOLISP::%JAVA-THREAD-START");
+
+	/**
+	 * What a lowered component program names when the host may have something for it
+	 * while its threads go on: a server, a reply or a socket wait the host delivers.
+	 */
+	private static final Set<String> AWAITED = Set.of("RONTOLISP::%JAVA-HTTP-TURN", "RONTOLISP::%JAVA-HTTP-LAUNCHED",
+			"RONTOLISP::%JAVA-HTTP-REPLY", "RONTOLISP::%JAVA-HTTP-EXCHANGE", "RONTOLISP::%JAVA-SUSPENDING-HTTP-REPLY",
+			"RONTOLISP::%JAVA-SOCKET-CONNECT", "RONTOLISP::%JAVA-SOCKET-ACCEPT", "RONTOLISP::%JAVA-SOCKET-READ",
+			"RONTOLISP::%JAVA-SUSPENDING-SOCKET-CONNECT", "RONTOLISP::%JAVA-SUSPENDING-SOCKET-ACCEPT",
+			"RONTOLISP::%JAVA-SUSPENDING-SOCKET-READ");
+
+	/**
+	 * Whether a lowered component program can reach {@code %java-thread-nap}: a thread
+	 * that goes on turning gives the host its turns through that timer while a server
+	 * runs or a reply or socket wait is held ({@code %java-thread-pump}). The timer
+	 * ({@link WaitForLibrary}) takes that call.
+	 * @param program the top-level forms, before the library is spliced
+	 * @return {@code true} when the program starts threads and names what the host awaits
+	 */
+	static boolean naps(List<LispVal> program) {
+		if (!startsThreads(program)) {
+			return false;
+		}
+		for (LispVal form : program) {
+			if (names(form, AWAITED)) {
+				return true;
+			}
+		}
+		return false;
+	}
 
 	/**
 	 * Whether a lowered program can start a thread: its forms hold {@code Thread.start()}

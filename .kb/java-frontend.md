@@ -1165,9 +1165,6 @@ of `.todo/artefacts/l22-pgjdbc-on-rontolisp/`, `examples/java/shop` and `Ladder`
   Collections::unmodifiableMap)`** (`ScramMechanism`; "Inference", the tie through `? super
   T`): `toMap`'s `U`, found by nothing, stayed open and the finisher grounded it to `Object`
   (`inference variable R has incompatible bounds`).
-- **Left**: `toMap(identity(), identity())` inside
-  `collectingAndThen`, whose `T` is the stream's alone (a joint inference over the nested
-  calls, which the front end does not make: "Inference").
 
 ## Spring Framework's spring-context (2026-12-01, n47)
 
@@ -2723,8 +2720,10 @@ bytecode" ("A library from the source path") stands: a class with a source is re
     and method reference true; anonymous, local, member, program class, array, primitive,
     void, interface, enum, record, annotation, dynamic proxy false. `Class.isSealed()`
     (`%class-sealed`, the sealed declarations the program and its libraries write): JDK 25
-    probe: `sealed interface` and `sealed class` true, their permitted subtypes, array,
-    primitive, void and other classes false.
+    probe: `sealed interface`, `sealed class` and an enum with a constant of a body true,
+    their permitted subtypes, array, primitive, void and other classes false. The words
+    `sealed` and `non-sealed` of `Class.toGenericString()` are not written: +705 to +788 B in
+    the Spring programs, whose libraries reach it (2026-12-24).
   - Pinned by `FetchSpecE2eTest`'s `spring-proxies` (`GET /proxy` on the AOT-processed
     `Application`: `hello lazy advised:hello`, on the legs the compiler reaches) and java-spec
     `a-lambda-is-a-function-until-the-program-can-tell-its-interface` and
@@ -5305,7 +5304,18 @@ JDK in the front end's semantics, the library and the host.
 - **What patterns cover** (`JavaPatterns.covers`): a sealed type when every type it permits
   is, a record when its record patterns cover its components together; a switch
   expression, and a statement with a pattern or `null`, must cover, and then ends in
-  `%java-no-match`.
+  `%java-no-match`. The constants of an enum named in full over a type above it
+  (`qualifiedConstant`) cover the enum once all are named. Such a label initializes no enum
+  (JDK probe), so its test asks the selector for `null` first: an enum not initialized has
+  `null` in its constants' globals.
+- **An enum that leaves an interface's method to its constants' bodies is abstract** (JLS
+  8.9; `leavesToConstants`, settled before any body is lowered: `getModifiers()`, a constant
+  without a body refused as `abstract; cannot be instantiated`); one with a constant of a
+  body is sealed, which a sealed interface's `permits` asks for. A constant's class is
+  `final` with the enum bit, a local enum and a local record `static` (JDK probes,
+  `idiom/` of the k95 artefacts). Spring's libraries ask for these marks: rest-controller's
+  Worker +315 B raw and -5 `gzip -9`, spring-di +57 (default) and -1,093 (`size`), 90 of 95
+  example programs the same bytes (2026-12-24).
 - **`this(..)` / `super(..)` after statements**: ahead of the call the instance is refused
   (`early`) but for a field's store and the instance around. A `final` local with a
   constant initializer is a constant variable (`while (DONE)`, a `case` label).
@@ -5703,6 +5713,30 @@ upper, else OPEN.
   nesting depth; the switch expression's two passes are bounded) and javac's joint
   inference of nested calls (JLS 18.5.2; the forms depend on no type argument, only the
   conversions do).
+- **What the call an argument is given to says of its type parameters** (JLS 18.5.2.1, in part;
+  2026-12-23; until then `stream.collect(toList()).get(0).length()` was `Object.length() is not
+  supported`):
+  - an open variable met at a type is above it (`tie`, `settles`): the `? super String` of the
+    `collect` of a `Stream<String>` makes `toList()`'s `T` one; in the value of a call that is
+    no argument it is that type, unless the target wants another (`JavaTypes.least`);
+  - an argument that lowers but settled on a type naming a parameter nothing was said of
+    (`Inference.unsettled`: a lambda or a `Type::name` took it by default, or what was made for
+    `C extends Collection<T>` holds it) waits for its parameter's type where one candidate has
+    the arity (`Waits`): `collect(toCollection(TreeSet::new)).first().length()`. A call that then
+    fails is resolved as before, so nothing that lowered is refused;
+  - a type the value is wanted as that the arguments contradict is dropped (`untargeted`, once a
+    chain): it says what a parameter is under, not what it is (`Object o =
+    s.collect(groupingBy(f, TreeMap::new, counting()))`).
+  - No program's forms change but one's that was refused: 95 programs (the Java examples,
+    Spring's too) byte-identical at default and `size`, +2 % of CPU time to compile them.
+  - Left: `List<Object> o = s.collect(filtering(p, toList()))` (`toList()` learns the `Object`
+    only through `filtering`'s `R`), and a block lambda's `return new
+    TreeSet<>(comparing(s -> ..))`.
+- **A parameter an argument gave a value for takes what a lambda beside it gives** (JLS
+  18.5.2.2; `returning`): `pick(new Round(1), () -> new Flat(2))`. The body is lowered against
+  the type found, then against none; the other way round where that type is a `Byte`, a `Short`
+  or a `Character`, which would narrow a constant (`kind(() -> 1, 'c')` is an `Integer`). What a
+  lambda writes its parameters as is said before any argument that waits is lowered.
 - **An exact method reference says what the function takes** (`exact`, JLS 15.13.1);
   `this::name` is exact in a generic class too, its receiver bound (else
   `PropertyView.of(this::write, ..)` in YAVI's `ObjectInputValidator.Reversible<X>` erases
@@ -5721,10 +5755,10 @@ upper, else OPEN.
   candidate's return type (`tried`; else
   `new PriorityQueue<>(Comparator.comparingInt(p -> p.rank()))` is `Object.rank() is not
   supported`); and a call is resolved once more with its lambda-holding arguments waiting
-  (`eager`; failing again, the first error stands). A failure, not a success, marks each,
-  so a program that lowered keeps its forms and its cost, and a failing path pays one more
-  lowering of the call's lambdas, linear in the nesting depth. Rejected: lowering every
-  such argument twice.
+  (`Waits.lowered`; failing again, the first error stands). A failure marks each, or an
+  argument left unsettled (above), so a program that lowered keeps its forms and its cost, and a
+  failing path pays one more lowering of the call's lambdas, linear in the nesting depth.
+  Rejected: lowering every such argument twice.
 - **A lambda for a parameter typed by the call's type variable waits** for it
   (`pick(() -> "p", () -> "q")`); found by nothing, javac's `cannot infer type-variable(s)
   T`. So do a conditional and a switch expression of lambdas, an arm that is no lambda
@@ -5749,6 +5783,9 @@ upper, else OPEN.
   as a `Set<Entry<..>>` (Spring's `ReadOnlyHttpHeaders.headerSet()`) was `inference variable
   R has incompatible bounds`: the constructor's open element type grounded to `Object` in the
   finisher. The eager pass still fails; the retry with the argument waiting finds `T`.
+  The expression a lambda gives there has the same target (`found`: `() -> new
+  TreeSet<>(comparing(s -> s.length()))`), and both come after an argument that waits and says
+  what the bound names (`boundUnfound`: `groupingBy(f, TreeMap::new, toCollection(..))`).
   Pinned: java-spec `a-collector-gathers-..` (`own()`: `held`, `sorted`).
 - **A creation with `<>` compares its constructors with the class's type parameters among
   each one's own** (JLS 15.9.3; `resolve`'s most specific, `inferred`):
@@ -6356,15 +6393,25 @@ a low one is the one character the two spell, on every backend, as a JVM string 
   every module (every language paid them).
 - **`chars()`** is `toCharArray`'s units (`Chars.java`): code points lose a supplementary
   character's high bits under `(char)`.
-- **Left** (`.todo/k95`): written to the standard output, a lone surrogate is `?` and two halves
-  printed apart are one character on the interpreter and the JVM (the host's encoder holds a
-  high surrogate), as under a JDK, three bytes each on wasm (`PrintHalves.java`); `getBytes` of
-  a lone one is three bytes on every backend, `?` under a JDK.
+- **A half written alone** (2026-12-24; `half/Half.java` of the k95 artefacts): under a JDK, and by
+  the host's encoder on the interpreter and the JVM, a stream holds a high surrogate ending a
+  print for the next print (an empty one and a flush leave it held, the program's end drops it)
+  and writes any other lone half as `?`. On wasm `%java-written` does that, and `getBytes` is
+  `?` for a lone half on every backend (`%java-encodable`), **only in a program that can hold one
+  alone** (`halvesPairs`): its own source takes text apart into units (`toCharArray`,
+  `toChars`, `highSurrogate`, `lowSurrogate`; `chars()` wherever reached) AND makes a text or an
+  object of one computed `char`, or a constant of it holds a half. There +1,275 B of wasm
+  (default), +493 (`size`); the 95 example programs are the same bytes. Not told, and three
+  bytes as before (`deviations.md`): a half cast from a computed number (`(char) n` is in every
+  other program), one only appended to a builder, one a dependency makes. A `PrintStream` of the
+  program's own over another stream encodes each print by itself.
+  Trap: a variable NAMED `error` in a `java.lisp` function counted as a use of `cl:error` and
+  kept the condition reports, 16 KB.
 - **A `StringBuilder` as a `Comparable`** (a JDK's since 11) was measured here and left
   (+385 B in every program dispatching `compareTo` that makes a builder); k21 made it ("The
   decisions": an intrinsic class counts only where the program can hold its values).
 - Pins: java-spec `a-deque-an-optional-the-utilities-and-the-older-classes` (`immutables()`),
-  `a-string-has-its-everyday-surface-and-two-constants-of-a-text-are-one` (`halves()`).
+  `a-string-has-its-everyday-surface-and-two-constants-of-a-text-are-one` (`halves()`, `written()`).
 
 ## What k82 left: four members and what a format costs (2026-12-03, k95)
 
@@ -6596,7 +6643,8 @@ documentation and JDK 25's answers to probes
   and `BuiltinSystems` announces `:little-endian` everywhere; a JDK on a big-endian host answers
   otherwise (`deviations.md`, "Buffers").
 - **`Charset.encode` / `decode` are `getBytes` / `new String`** (`Codec.java`: identical over
-  six charsets, malformed and unmappable input too, but the documented lone surrogate in UTF-8),
+  six charsets, malformed and unmappable input too, but where a lone surrogate in UTF-8 is not
+  told, "The copies of `copyOf` and the halves of a surrogate pair"),
   their capacity a JDK's coder's: the length times the average in `float`, then `2n + 1` until
   it fits (every length up to 40, and 1,572,869 characters, where the float and the double
   product differ).
@@ -8106,10 +8154,10 @@ it.** The classes: `doc/en/java/classes.md`; files: "Files" below.
   `PrintStream` swap their charset for the rest's, so `PrintStream.charset()` after the first
   print is another object named `UTF-16` (`deviations.md`). A writer closed on a high
   surrogate writes `?`, U+FFFD in UTF-16.
-- **Open**: a string holding a surrogate with no partner encodes to its three bytes where a
-  JDK writes `?` (`.todo/k95`). A pair's halves appended one `char` at a time are one
-  character on every backend (a JDK: 2 units); a string constant holding a lone surrogate
-  keeps it on wasm ("The copies of `copyOf` and the halves of a surrogate pair").
+- A surrogate with no partner encodes to `?`, as a JDK's, only in a program told to hold one; a
+  pair's halves appended one `char` at a time are one character on every backend (a JDK: 2
+  units); a string constant holding a lone surrogate keeps it on wasm ("The copies of `copyOf`
+  and the halves of a surrogate pair").
 
 ## Files (2026-11-21, k86)
 
@@ -8547,10 +8595,15 @@ JDK 25's answers to probes ([java-frontend-provenance.md](java-frontend-provenan
 - **The collectors**, measured where the documentation leaves it open (`Ch.java`, the
   corpus): the order keys sharing a bucket are walked in, `toMap`'s `Duplicate key ..
   (attempted merging values .. and ..)`, the FIRST of equal elements kept by `min` / `max`,
-  `characteristics()`. **Decided: the finisher is always called** and a program's own
-  collector's marks are not read: that is `characteristics()` of every collector made -- a
-  set and a dispatcher in every program that groups -- for a mark only a `finisher()` that is
-  no identity under `IDENTITY_FINISH` would show (`.todo/k95`).
+  `characteristics()`. **The marks are read only where one can say something**
+  (`Collected.own()`, a question: the program makes a collector of a class of its own, or gives
+  `Collector.of` a finisher): a finisher is not applied under `IDENTITY_FINISH` (such classes
+  answer `null` or throw there), and `mapping`, `groupingBy` .. report the marks of the
+  collector they are made of (`coll/Nulls.java` of the k95 artefacts: 88 of 201 lines differed
+  from JDK 25, 14 do: a `null` member refused later). +3.2 KB (default), +1.3 (`size`) of wasm
+  in a program with such a class, +18 and +15 B beside a `Collector.of` with a finisher, any other
+  byte-identical. The set `characteristics()` answers is one class of an `int`: as an
+  unmodifiable list under an `AbstractSet` it was +16.6 KB in such a program.
 - **A string's `chars` and `codePoints` are one stream, of code points.** `Matcher.results`
   starts where the matcher stands when the stream is READ and leaves it there (measured).
 - **Measured** (2026-11-19, ns an element, JVM class / wasm / JDK 25): `Arrays.stream(a).sum()`
@@ -9646,9 +9699,7 @@ once.
 - **Not copied: a JDK 25 leaves a lone high surrogate out** when it is the 7th, 14th, 21st ..
   character of a run it encodes together (`~~~~~~` and one is `%7E` six times, nothing for it;
   elsewhere `%3F`): the 300 comparisons that differ are all that. Here it is the charset's
-  replacement wherever it stands -- and a surrogate with no partner is its three UTF-8 bytes
-  anyway ("A string's elements are code points", `deviations.md`), so the corpus case holds
-  none.
+  replacement wherever it stands, so the corpus case holds none.
 - **Pinned by** java-spec `a-form-s-text-is-encoded-and-decoded-as-html-sends-it` (UTF-8,
   ISO-8859-1 and US-ASCII, each decoder's replacements, the refusals in order).
 
@@ -11297,6 +11348,25 @@ for among the threads on --native").
   pump that has run 64 turns and 10 ms stops with one 1 ms timer on its holder
   (`%java-thread-nap`; one per request leaked a task each, +50 ms a request). A served program
   with a spinning daemon answers in 40 to 120 ms.
+- **The timer is spliced where `%java-thread-nap` is reachable** (2026-12-24): a component
+  program of more than one thread reaches it with a thread started (`%java-thread-start`) and
+  a server or a host wait (`%java-http-turn`, `%java-http-launched`, `%java-http-reply`,
+  `%java-http-exchange`, the suspending http and socket calls) named -- `JavaLibrary.naps`,
+  the trigger in `WaitForLibrary`; a served handler that only yields does not (0 calls of a
+  spy print in 4 s; a served daemon yielding thread did, 150 in 5 s). Without the splice
+  (no timer) `java.lisp` is read without `rontolisp-java-wait`, which leaves out
+  `%java-thread-nap` and its call in `%java-thread-pump`: a served program without threads
+  warns no undefined `RONTOLISP:WAIT-FOR` and its wasm is smaller (component wasm, wasmtime
+  51.0.0, raw / gzip -9: `http/Server.java` 393,088 -> 391,706 / 108,319 -> 107,993,
+  `httpbin` 460,024 -> 458,537 / 125,313 -> 124,692, `hello-config` (component)
+  424,576 -> 422,894 / 115,383 -> 115,077); the Worker builds (`--no-wasi --optimize=closed`)
+  of `hello-config` and `hello-blobstore` are byte-identical (191,359 / 83,896 and
+  182,962 / 79,509 B); `spring-boot-webmvc`'s one-thread component and its Worker
+  (`--optimize=closed`) are byte-identical to `origin/integration` bd1092fa4
+  (3,801,510 / 2,010,337 and 3,685,399 / 1,974,614 B). The threaded served program grows
+  by the timer (spin probe 351,025 -> 352,313 / 99,390 -> 99,743 B). Pinned by
+  `WaitForLibraryTest#processSplicesWaitLibraryForAThreadedJavaProgramThatServes` and
+  `RontoLispCliStreamsTest#aServedJavaComponentThatDoesNotSleepCompilesWithoutAnUndefinedWaitForWarning`.
 - **A request under `serve`** (`%java-http-request`) answers the future of `%java-http-held`, a
   frame of the request's OWN task that pumps and awaits its bell until the thread ended, the
   response ended (an exchange outlives its handler) and nothing is held. The transport awaits it

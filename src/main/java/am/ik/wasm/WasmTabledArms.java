@@ -3,6 +3,7 @@ package am.ik.wasm;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -69,11 +70,12 @@ import org.jspecify.annotations.Nullable;
  * next arm), reads a local of the function that is neither an argument of the call nor
  * written by the arm first, or stands in a {@code try_table}, whose handlers a tail call
  * leaves. A test in front of the index that goes to the default's arm (a key that is no
- * fixnum) answers the default's slot. This pass is the last over a module: every other
- * pass leaves a module with a table as it is. The table {@link WasmKeyedCallees} makes in
- * front of this pass is the one the arms go on in, behind its slots: a module has one
- * table, of at most {@link #MAX_SLOTS} slots, and a dispatch that would pass them stays
- * as it is.
+ * fixnum) answers the default's slot. Behind this pass only {@link WasmOperandOrder},
+ * {@link WasmFrameEnds}, {@link WasmOperandParams} and {@link WasmIndexOrder} read a
+ * module with a table; any other leaves it as it is. The table {@link WasmKeyedCallees}
+ * makes in front of this pass is the one the arms go on in, behind its slots: a module
+ * has one table, of at most {@link #MAX_SLOTS} slots, and a dispatch that would pass them
+ * stays as it is.
  */
 public final class WasmTabledArms {
 
@@ -219,7 +221,8 @@ public final class WasmTabledArms {
 		if (slotsBefore < 0) {
 			return module;
 		}
-		Plan plan = new Plan(types, typeKeys, funcType, numImports + entries.size(), paid, grown, slotsBefore);
+		Plan plan = new Plan(types, typeKeys, funcType, numImports + entries.size(), paid, grown, slotsBefore,
+				WasmInstanceRoom.referenced(sections), WasmInstanceRoom.left(WasmInstanceRoom.globals(sections), 0));
 		Map<Integer, byte[]> rewritten = new HashMap<>();
 		for (int d = 0; d < entries.size(); d++) {
 			byte[] entry = entries.get(d);
@@ -426,9 +429,17 @@ public final class WasmTabledArms {
 		/** The slots the module's table holds in front of this pass's. */
 		private final int slotsBefore;
 
+		/** The functions the module imports or names by anything but a call. */
+		private final BitSet referenced;
+
+		/** The most of them its instance has room for ({@link WasmInstanceRoom}). */
+		private final int mostReferenced;
+
 		Plan(TypeSection types, String[] typeKeys, int[] funcType, int functionsBefore, Set<Place> paid,
-				List<Grown> grown, int slotsBefore) {
+				List<Grown> grown, int slotsBefore, BitSet referenced, int mostReferenced) {
 			this.slotsBefore = slotsBefore;
+			this.referenced = referenced;
+			this.mostReferenced = mostReferenced;
 			this.types = types;
 			this.typeKeys = typeKeys;
 			this.funcType = funcType;
@@ -715,6 +726,7 @@ public final class WasmTabledArms {
 				this.addedTypes.add(best.type());
 			}
 			this.slots.addAll(best.slots());
+			best.slots().forEach(this.referenced::set);
 			return best.out();
 		}
 
@@ -770,6 +782,11 @@ public final class WasmTabledArms {
 			int slotCount = inline ? count : count + 1;
 			int base = this.slotsBefore + this.slots.size();
 			if (base + slotCount > MAX_SLOTS) {
+				return null;
+			}
+			BitSet named = (BitSet) this.referenced.clone();
+			Arrays.stream(labels, 0, slotCount).forEach(label -> named.set(armFunction[label]));
+			if (named.cardinality() > this.mostReferenced) {
 				return null;
 			}
 			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();

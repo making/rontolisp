@@ -2,8 +2,8 @@
 
 The subset is partial by design. Where a program that the subset accepts behaves
 differently from the language specification is listed here, and it is the same on every
-backend but for the [threads](#threads) of a `.wasm` and the half of a surrogate pair it
-writes alone (with the strings, below).
+backend but for the [threads](#threads) of a `.wasm` and some halves of a surrogate pair it
+writes (with the strings, below).
 
 ## What differs
 
@@ -16,10 +16,12 @@ followed by a low one is the one character the two spell, so the text is the one
 came from. A `StringBuilder` holds a unit appended alone as it came: its `length` and
 `charAt` count the two halves of a pair appended one by one as two. `toUpperCase` and
 `toLowerCase` change one character into one: `"ß".toUpperCase()` is `ß`, where a JDK answers
-`SS`. A surrogate with no partner in a string is its three bytes in UTF-8, where a JDK writes
-`?`. Written to the standard output, such a surrogate is `?` and the two halves of a pair
-printed one after the other are the character they spell, as under a JDK, but on wasm,
-where each is its three bytes. `Character.getNumericValue` of a character that is a number
+`SS`. A surrogate with no partner is `?` in UTF-8 and on the standard output, and the two
+halves of a pair printed one after the other are the character they spell, as under a JDK.
+Whether a program can meet one is read off its source: where its only halves are cast from a
+number it computes, or only appended to a `StringBuilder`, a surrogate with no partner is its
+three bytes in `getBytes`, and on wasm on the standard output too.
+`Character.getNumericValue` of a character that is a number
 and no digit (`'Ⅷ'`, `'²'`, `'½'`) is -1, where a JDK answers 8, 2 and -2.
 
 ```java
@@ -252,7 +254,8 @@ Caused by: java.lang.IllegalStateException: insufficient funds: 30
 `protected` field is reached from every class under its class (one of a JDK class from
 every class), where the language allows an instance field only through a reference of that
 class's own type, and a `protected` constructor by `new` from a class under its class,
-where the language allows only `super(..)`. Of the warnings a compiler prints, only the
+where the language allows only `super(..)`. A `case` label dominated by a pattern written
+before it is no error, and its body never runs. Of the warnings a compiler prints, only the
 [unchecked ones](index.md#unchecked-warnings) of a call, a conversion, a cast and a
 variable arity parameter and the one of a `catch` clause nothing reaches are.
 
@@ -551,7 +554,8 @@ object's and `toString` is refused where the program runs. An annotation where i
 metadata declares and of a class of the JDK (as a JDK 25's: its own, and its members' where
 it answers its members), the types the declaration names; of any other class of a library,
 its own type parameters, superclass and interfaces, as `native-image` answers them with no
-metadata. A class of the subset's own under a JDK's package that is no public class of the
+metadata. `Class.toGenericString()` leaves out the words `sealed` and `non-sealed`, which
+`isSealed()` answers. A class of the subset's own under a JDK's package that is no public class of the
 JDK's (a `List.of(..)`'s, the `values()` of a map) and the class of an interface's lambdas name
 no generic type: `getGenericSuperclass` and `getGenericInterfaces` answer the classes
 `getSuperclass` and `getInterfaces` do, and `getTypeParameters` none, where a JDK answers what
@@ -835,13 +839,13 @@ the third argument of `collect` and `reduce` are never called. A stream made ins
 `flatMap` is closed once its last element is taken or the stream stops asking (`findFirst`,
 `limit`, a match, `takeWhile`), as under a JDK; it is not closed where a later stage throws,
 where a JDK closes it. `iterator()` and `Stream.concat` take the elements of such a stream
-one at a time, where a JDK takes all of them before it hands on the first. A collector's
-`finisher` is always called, whatever its `characteristics()` say, and a collector made of a
-collector of the program's own class (`mapping`, `groupingBy`) reports none of that one's
-characteristics. A spliterator of the subset's classes never splits: `trySplit` answers
-`null`. A collection changed while its spliterator is read throws
-`ConcurrentModificationException` before the next element, where a JDK hands that element on
-first.
+one at a time, where a JDK takes all of them before it hands on the first. A collector made
+of a collector of the program's own class (`groupingBy`, `partitioningBy`,
+`collectingAndThen`, `teeing`) asks for that one's members in another order than a JDK's, and
+does not refuse a `null` it answers for one before the collector is used. A spliterator of the
+subset's classes never splits: `trySplit` answers `null`. A collection changed while its
+spliterator is read throws `ConcurrentModificationException` before the next element, where a
+JDK hands that element on first.
 
 **`mapMulti` and a gatherer hold what they give for one element until the later stages
 ask for it.** The function of `mapMulti` runs to its end for an element before a later
@@ -1005,9 +1009,9 @@ memory is; a JDK on a big-endian machine answers `BIG_ENDIAN`.
 through `charAt`, so a character outside the Basic Multilingual Plane is one element of it,
 where a JDK's is two.
 
-**`Charset.encode` writes the bytes `getBytes` writes**: a surrogate with no partner is its
-three bytes in UTF-8 ([What differs](#what-differs)), where a JDK writes `?`. A
-`CharsetEncoder` counts it malformed and writes its replacement, `?`, as a JDK's does.
+**`Charset.encode` writes the bytes `getBytes` writes**, the three of a surrogate with no
+partner too where `getBytes` does ([What differs](#what-differs)). A `CharsetEncoder` counts it
+malformed and writes its replacement, `?`, as a JDK's does.
 
 **A direct buffer starts at an address every unit size divides.** `alignmentOffset` and
 `alignedSlice` of a direct buffer answer as if it did, so they answer a JDK's for a unit of up
