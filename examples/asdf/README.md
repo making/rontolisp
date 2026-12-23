@@ -65,11 +65,11 @@ rontolisp examples/asdf/split-sequence-demo.lisp --system-path $SYS
 # 2. JVM (the class is named after the output file, so keep it path-free)
 rontolisp examples/asdf/split-sequence-demo.lisp -o Prog.class --system-path $SYS && java Prog
 
-# 3. WASM Preview 1 (requires wasmtime 14+)
+# 3. WASM Preview 1 (requires wasmtime 50+)
 rontolisp examples/asdf/split-sequence-demo.lisp -o demo.wasm --system-path $SYS && \
   wasmtime run demo.wasm
 
-# 4. WASM component / WASI 0.3 (requires wasmtime 46+)
+# 4. WASM component / WASI 0.3 (requires wasmtime 50+)
 rontolisp examples/asdf/split-sequence-demo.lisp -o demo-comp.wasm --component --system-path $SYS && \
   wasmtime run demo-comp.wasm
 ```

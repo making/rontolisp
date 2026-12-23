@@ -3,7 +3,7 @@
 #
 # --no-wasi: a program with no main is a reactor -- the public static methods
 #   of Calc are its exports, and the module imports nothing. It is wasm-GC,
-#   which wasmtime 47+ runs without a flag.
+#   which wasmtime 50+ runs without a flag.
 # Needs the JAR (from the repository root: ./mvnw clean package) and wasmtime.
 set -euo pipefail
 

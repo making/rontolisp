@@ -1,7 +1,7 @@
 # Spin manifest for the notes servlet: `mvn package`, then `spin up` (README.md).
 #
-# Needs Spin 4.1.0 or later: its wasmtime (48+) runs the component's wasi:http@0.3.0
-# imports, and it serves spin:postgres/postgres@4.2.0.
+# Needs Spin 4.2.2 or later: its wasmtime (49.0.2+) runs the component's
+# wasi:http@0.3.0 imports, and it serves spin:postgres/postgres@4.2.0.
 spin_manifest_version = 2
 
 [application]

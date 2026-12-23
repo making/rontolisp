@@ -167,11 +167,10 @@ class WasmGcHeapPregrowTest {
 	}
 
 	/**
-	 * The size follows the program. wasmtime 47's copying collector does not merely slow
-	 * a program down when the heap has no headroom over the live set -- it loses a live
-	 * reference when it collects during an exception unwind (.kb/wasm-gc-heap-pregrow.md)
-	 * -- so a program that carries a library stack must pre-grow more than the floor a
-	 * library-free program does.
+	 * The size follows the program: the copying collector grows its heap only for an
+	 * allocation a collection cannot fit, so with no headroom over the live set it
+	 * collects without end (.kb/wasm-gc-heap-pregrow.md), and a program that carries a
+	 * library stack pre-grows more than the floor a library-free program does.
 	 */
 	@Test
 	void aProgramCarryingMuchCodePregrowsMoreThanTheFloor() {
@@ -207,12 +206,8 @@ class WasmGcHeapPregrowTest {
 	 * one of three reviewed values rather than a number redrawn from the emitted byte
 	 * count on every build.
 	 * <p>
-	 * wasmtime 47.3's copying collector breaks for narrow BANDS of GC-heap size -- a few
-	 * KB wide, moving with the program, reporting either "there should always be enough
-	 * room in the active semi-space" as an injected trap or a panic on a zeroed object
-	 * header. The ci-spec corpus landed on one such band on 2026-09-11 purely by adding
-	 * corpus cases: the emitted code grew, the unquantized size followed it onto the
-	 * band, and the WASM {@code --simd} leg went red with no compiler change. Quantized,
+	 * The ci-spec corpus once landed, purely by growing, on a size an engine defect made
+	 * fatal, and the WASM {@code --simd} leg went red with no compiler change. Quantized,
 	 * the same edit cannot move the size at all, and each of the three values the
 	 * compiler can emit is covered by the corpus run. See
 	 * {@code .kb/wasm-gc-heap-pregrow.md}.

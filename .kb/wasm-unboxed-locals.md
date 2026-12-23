@@ -158,8 +158,8 @@ A `(declare (type double-float ...))` (the float names `DeclaredScalarTypes` rea
 set) holds wherever it is read: `Ctx.declaredDoubles` (bound and free names, scoped like
 `declaredIntegers`, in `WasmShadowedNames`) makes a variable a proven double
 (`WasmLispCompiler.isDefinitelyDouble` with the declared names). A `let` binding or required
-parameter so declared lives in an f64 local (`Ctx.f64Locals`) when nothing captures it (cell,
-landing-pad region), it is bound once in its `let`, and `DeclaredScalarTypes.readMostlyRaw`
+parameter so declared lives in an f64 local (`Ctx.f64Locals`) when no closure captures it, it is
+bound once in its `let`, and `DeclaredScalarTypes.readMostlyRaw`
 counts more raw uses (an operand of `+ - * /` or a comparison, a store of arithmetic or a
 number, `incf`/`decf`) than boxed reads, each of which allocates. Every level, `--optimize=size`
 included (the raw emission is the smaller); not at top level, under `--dynamic` or in an async
@@ -219,10 +219,8 @@ declaration of those and the general shape (the existing packed pins trap on it,
   (`unreachable`), each dimension into an i64 local, the storage into a `(ref null TYPE_F64ARR)`
   local -- a run behind the f64 one (`Ctx.writeF64ArrLocalIndex`). A false declaration traps
   there, not at an access (SBCL checks a parameter's declaration at the entry too).
-- **Not where the scope holds a region** (`WasmLandingPad.containsRegion`): the storage local is a
-  reference no landing pad carries, the moved-object hazard `WasmLandingPad` describes (wasmtime
-  47-49.0.1). Not under `--optimize=size` (matmul 7,188 -> 7,510 B and 894 -> 999 ms: its
-  subscripts are no raw locals there), `--simd` (lane blocks), top level, `--dynamic`, async.
+- **Not** under `--optimize=size` (matmul 7,188 -> 7,510 B and 894 -> 999 ms: its subscripts are
+  no raw locals there), `--simd` (lane blocks), top level, `--dynamic`, async.
 - **An access** `(aref v s...)` / `(%aset v s... x)` of the declared rank whose every subscript has
   a `knownRange`: the subscripts raw (`compileKnownRaw`) in order, a store's value through
   `pushF64` (`_as_f64`'s conversion, so an integer or a ratio stores as the generic store converts
@@ -263,15 +261,13 @@ restored per fused site; `maxI64Locals` is the declaration's high-water mark.
 and only in a body that names it (a negative slot in `i64LocalRefs`). An inline arm holds a value
 there between a test and a read, because a `(ref null eq)` local is cast again at each use and
 Cranelift does not merge the casts (`.kb/adjustable-arrays.md`, "What an element access costs").
-Never live across a call or a branch out of the arm, so one of each serves every site of a body and
-no landing pad carries it (`WasmLandingPad` pushes the `(ref null eq)` locals only). Like an i64
-local, only where `buildLocalsAndPatch` finishes the body: not in an async resume body.
+Never live across a call or a branch out of the arm, so one of each serves every site of a body.
+Like an i64 local, only where `buildLocalsAndPatch` finishes the body: not in an async resume body.
 
 **The f64 locals are one run behind those** (`writeF64LocalIndex`, slots recorded at
-`Ctx.F64_SLOT_BASE` and up in the same list), declared only in a body that has one. Nothing
-refreshes them at a landing pad: a pad's stale value is a reference's problem. The unpacked arrays'
-storage locals, `(ref null TYPE_F64ARR)`, are one run behind those (`writeF64ArrLocalIndex`,
-`Ctx.F64ARR_SLOT_BASE`): a reference, so only where no region is ("Declared arrays of doubles").
+`Ctx.F64_SLOT_BASE` and up in the same list), declared only in a body that has one. The unpacked
+arrays' storage locals, `(ref null TYPE_F64ARR)`, are one run behind those (`writeF64ArrLocalIndex`,
+`Ctx.F64ARR_SLOT_BASE`; "Declared arrays of doubles").
 
 ## Tests
 

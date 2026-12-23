@@ -587,8 +587,7 @@ final class WasmCountedLoopCompiler {
 			// A declaration would move from the limit's binding to the variable's.
 			return false;
 		}
-		if (mentions(limitForm, var.name()) || FreeVarAnalyzer.createsAClosure(body) || assignsName(body, limit)
-				|| !WasmLandingPad.regionAssignedVars(body, Set.of(var.name()), ctx.regionMemo).isEmpty()) {
+		if (mentions(limitForm, var.name()) || FreeVarAnalyzer.createsAClosure(body) || assignsName(body, limit)) {
 			return false;
 		}
 		WasmIntFusionCompiler.Range known = WasmIntFusionCompiler.knownRange(limitForm, ctx);

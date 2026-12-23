@@ -47,7 +47,7 @@ from stdin, you run it by piping a call expression in. The same module works on
 either runtime:
 
 ```bash
-# wasmtime 47+ (WebAssembly GC is on by default)
+# wasmtime 50+ (WebAssembly GC is on by default)
 echo '(fib 20)' | wasmtime run loaded.wasm
 
 # Node.js 22+ — save run.mjs (node:wasi over the preview1 imports),

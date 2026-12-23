@@ -264,7 +264,7 @@ class WasmLispCompilerTest {
 	@Test
 	void unwindProtectCompilesInEhMode() {
 		// The wasm exception-handling proposal: unwind-protect compiles into
-		// a try_table (catch_all_ref) whose landing runs the cleanups and rethrows.
+		// a try_table (catch_ref) whose landing runs the cleanups and rethrows.
 		assertThat(compile("(unwind-protect 1 2)")).isNotEmpty();
 		assertThat(compileComponent("(unwind-protect 1 2)")).isNotEmpty();
 	}
@@ -1354,6 +1354,34 @@ class WasmLispCompilerTest {
 		}
 		assertThat(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(speedZero))
 			.isEqualTo(WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(noDeclaration));
+	}
+
+	@Test
+	void aFunctionThatOnlyHandsItsParametersOnIsNoneAtTheOptimizingLevels() {
+		// A defun's closure environment stands in front of its parameters, so handing
+		// them on is a forwarder only once the parameter no body reads is gone.
+		String program = """
+				(defun work (x) (if (consp x) (list (car x) x) (vector x x)))
+				(defun hand (x) (work x))
+				(print (list (%1$s 1) (%1$s (list 2)) (%1$s "3")))
+				""";
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			assertThat(compiled(level, program.formatted("hand")))
+				.isEqualTo(compiled(level, program.formatted("work")));
+		}
+	}
+
+	@Test
+	void aFunctionCalledOnceIsPartOfItsCallerAtTheSizeLevel() {
+		// More bytes than the move in front of the shake takes.
+		String body = "(if (consp x) (list (car x) (cdr x) x (list x x) (vector x (car x))) (vector x (list x x)))";
+		String program = "(defun twice (x) (list %s x)) (print (twice (list 1 2))) (print (twice 3))";
+		assertThat(compiled(OptimizeLevel.SIZE, "(defun work (x) " + body + ")" + program.formatted("(work x)")))
+			.isEqualTo(compiled(OptimizeLevel.SIZE, program.formatted(body)));
+	}
+
+	private static byte[] compiled(OptimizeLevel level, String program) {
+		return WasmLispCompiler.builder().optimize(level).build().compile(LispReader.readAllFromString(program));
 	}
 
 	@Test

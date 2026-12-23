@@ -3262,6 +3262,14 @@ class JavaLoweringTest {
 						package lib;
 						public class Walk {
 						    public static String run(Object o) { return o instanceof Base ? "base" : "none"; }
+						    // a class nothing makes, and one a body lowered after this one makes
+						    public static String held(Object o) {
+						        if (!(o instanceof Unmade unmade)) { return o instanceof Late ? "late" : "none"; }
+						        return Hidden.three() + unmade.toString();
+						    }
+						    public static Object late() { return new Late(); }
+						    static class Unmade { }
+						    static class Late { }
 						}
 						""",
 				// a class whose code takes a value of a class under one nobody has as
@@ -3343,19 +3351,22 @@ class JavaLoweringTest {
 		// method whose parameters name classes nobody has is called while nothing asks
 		// what they are. An annotation of the library's own type is dropped. A static
 		// final field a native image's property decides is decided where the program is
-		// compiled, what the other answer runs not lowered.
+		// compiled, what the other answer runs not lowered; nor is what is done with an
+		// instance of a class the program makes none of.
 		List<String> forms = Java.read("""
 				package app;
 				import lib.Lists;
 				import lib.Mark;
 				@Mark(value = "m", at = { 1, 2 })
 				public class Main { public static void main(String[] a) {
-				    IO.println(Lists.twice(4) + Lists.describe(null, null) + Lists.imaged()); } }
+				    IO.println(Lists.twice(4) + Lists.describe(null, null) + Lists.imaged()
+				            + lib.Walk.held("x") + lib.Walk.held(lib.Walk.late())); } }
 				""", "app/Main.java", files).stream().map(LispVal::print).toList();
 		assertThat(forms)
 			.contains("(DEFUN |lib.Lists.twice(int)| (|x|) (DECLARE (TYPE (SIGNED-BYTE 32) |x|)) (%MASK-SIGNED-FIELD "
 					+ "32 (* 2 |x|)))");
-		assertThat(String.join("\n", forms)).doesNotContain("lib.Lists.unused", "lib.Hidden", "lib.Lists.today");
+		assertThat(String.join("\n", forms)).contains("(|lib.Walk.Late?| |o|)")
+			.doesNotContain("lib.Lists.unused", "lib.Hidden", "lib.Lists.today", "lib.Walk.Unmade");
 		// what the program reaches is found in one pass, which the next confirms: the
 		// body each class implements a call over its interface with, the class made by
 		// the body before it; a lookup by the names a method's parameters give, which its

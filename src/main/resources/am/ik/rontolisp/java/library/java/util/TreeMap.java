@@ -9,13 +9,13 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import rontolisp.internal.Splits;
 
-// The keys in their order, in a binary tree kept balanced as Adelson-Velsky and Landis
-// published it: the heights of the two subtrees of a node differ by one at most, and a
-// put or a remove that breaks that turns a node or two on the way back to the root. A
+// The keys in their order, in the red-black tree the API specification names: no red node
+// has a red parent, and every way down from a node meets as many black ones. A put or a
+// remove that breaks that recolours nodes on the way up and turns two or three, the cases
+// of Cormen, Leiserson and Rivest's book, whose tree's shape is what a comparator can see. A
 // node leaves the tree unlinked, never by taking another node's key, so an entry a
 // program holds and the node an iterator stands on stay what they were. A view -- a
 // range of keys, the keys against their order, or both -- is the tree and its bounds.
-// Which keys a comparator is asked about follows this tree's shape, not a JDK's.
 public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, V>, Cloneable, Serializable {
 
     static final class Entry<K, V> implements Map.Entry<K, V> {
@@ -30,13 +30,29 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
 
         Entry<K, V> up;
 
-        int height;
+        boolean red;
 
-        Entry(K key, V value, Entry<K, V> up) {
+        Entry(K key, V value, Entry<K, V> up, boolean red) {
             this.key = key;
             this.value = value;
             this.up = up;
-            this.height = 1;
+            this.red = red;
+        }
+
+        Entry<K, V> child(boolean onRight) {
+            return onRight ? right : left;
+        }
+
+        void link(boolean onRight, Entry<K, V> child) {
+            if (onRight) {
+                right = child;
+            }
+            else {
+                left = child;
+            }
+            if (child != null) {
+                child.up = this;
+            }
         }
 
         public K getKey() {
@@ -118,8 +134,8 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
         return order.compare((K) a, (K) b);
     }
 
-    private static int height(Entry<?, ?> n) {
-        return n == null ? 0 : n.height;
+    private static boolean red(Entry<?, ?> n) {
+        return n != null && n.red;
     }
 
     static <K, V> Entry<K, V> successor(Entry<K, V> n) {
@@ -233,138 +249,136 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
         }
     }
 
-    private static <K, V> void measure(Entry<K, V> n) {
-        int left = height(n.left);
-        int right = height(n.right);
-        n.height = (left > right ? left : right) + 1;
-    }
-
-    private Entry<K, V> turnLeft(Entry<K, V> n) {
-        Entry<K, V> raised = n.right;
-        Entry<K, V> moved = raised.left;
-        n.right = moved;
-        if (moved != null) {
-            moved.up = n;
-        }
+    // Turns n with its child on a side: the child takes n's place, n goes below it.
+    private void turn(Entry<K, V> n, boolean onRight) {
+        Entry<K, V> raised = n.child(onRight);
+        n.link(onRight, raised.child(!onRight));
         replace(n, raised);
-        raised.left = n;
-        n.up = raised;
-        measure(n);
-        measure(raised);
-        return raised;
+        raised.link(!onRight, n);
     }
 
-    private Entry<K, V> turnRight(Entry<K, V> n) {
-        Entry<K, V> raised = n.left;
-        Entry<K, V> moved = raised.right;
-        n.left = moved;
-        if (moved != null) {
-            moved.up = n;
+    // After the red node n was added, below a parent that may be red.
+    private void added(Entry<K, V> n) {
+        Entry<K, V> parent = n.up;
+        while (red(parent)) {
+            Entry<K, V> above = parent.up;
+            boolean onRight = parent == above.right;
+            Entry<K, V> beside = above.child(!onRight);
+            above.red = true;
+            if (!red(beside)) {
+                if (n != parent.child(onRight)) {
+                    turn(parent, !onRight);
+                    parent = n;
+                }
+                parent.red = false;
+                turn(above, onRight);
+                return;
+            }
+            parent.red = false;
+            beside.red = false;
+            n = above;
+            parent = n.up;
         }
-        replace(n, raised);
-        raised.right = n;
-        n.up = raised;
-        measure(n);
-        measure(raised);
-        return raised;
+        root.red = false;
     }
 
-    // From a node whose subtree changed up to the root: each height again, a node whose
-    // subtrees differ by two turned, and nothing more once a height is what it was.
-    private void rebalance(Entry<K, V> n) {
-        while (n != null) {
-            int left = height(n.left);
-            int right = height(n.right);
-            if (left > right + 1) {
-                Entry<K, V> child = n.left;
-                if (height(child.left) < height(child.right)) {
-                    turnLeft(child);
-                }
-                n = turnRight(n);
+    // After a black node left the tree: n, null or the node that took its place below
+    // parent, has one black node too few on every way down.
+    private void removed(Entry<K, V> n, Entry<K, V> parent) {
+        while (parent != null && !red(n)) {
+            boolean onRight = n != parent.left;
+            Entry<K, V> beside = parent.child(!onRight);
+            if (beside.red) {
+                beside.red = false;
+                parent.red = true;
+                turn(parent, !onRight);
+                beside = parent.child(!onRight);
             }
-            else if (right > left + 1) {
-                Entry<K, V> child = n.right;
-                if (height(child.right) < height(child.left)) {
-                    turnRight(child);
+            Entry<K, V> near = beside.child(onRight);
+            Entry<K, V> far = beside.child(!onRight);
+            if (red(far) || red(near)) {
+                if (!red(far)) {
+                    near.red = false;
+                    turn(beside, onRight);
+                    far = beside;
+                    beside = near;
                 }
-                n = turnLeft(n);
+                beside.red = parent.red;
+                parent.red = false;
+                far.red = false;
+                turn(parent, !onRight);
+                return;
             }
-            else {
-                int now = (left > right ? left : right) + 1;
-                if (now == n.height) {
-                    return;
-                }
-                n.height = now;
-            }
-            n = n.up;
+            beside.red = true;
+            n = parent;
+            parent = n.up;
+        }
+        if (n != null) {
+            n.red = false;
         }
     }
 
     // Unlinks a node; a node with two children gives its place to the next node.
     final void delete(Entry<K, V> node) {
-        Entry<K, V> from;
-        if (node.left != null && node.right != null) {
+        Entry<K, V> from = node.up;
+        Entry<K, V> rest = node.left;
+        boolean red = node.red;
+        if (rest == null || node.right == null) {
+            if (rest == null) {
+                rest = node.right;
+            }
+            replace(node, rest);
+        }
+        else {
             Entry<K, V> next = node.right;
             while (next.left != null) {
                 next = next.left;
             }
-            if (next.up == node) {
+            red = next.red;
+            next.red = node.red;
+            rest = next.right;
+            from = next.up;
+            if (from == node) {
                 from = next;
             }
             else {
-                from = next.up;
-                Entry<K, V> rest = next.right;
-                from.left = rest;
-                if (rest != null) {
-                    rest.up = from;
-                }
-                next.right = node.right;
-                node.right.up = next;
+                from.link(false, rest);
+                next.link(true, node.right);
             }
-            next.left = node.left;
-            node.left.up = next;
-            next.height = node.height;
+            next.link(false, node.left);
             replace(node, next);
-        }
-        else {
-            from = node.up;
-            replace(node, node.left != null ? node.left : node.right);
         }
         node.left = null;
         node.right = null;
         node.up = null;
         count--;
         changes++;
-        rebalance(from);
+        if (!red) {
+            removed(rest, from);
+        }
     }
 
     // A tree of so many items an iterator gives in order: entries, or keys of one value.
-    // The middle one is the root and each half a tree of its own.
-    private Entry<K, V> built(Iterator<?> items, int n, boolean keys, V value) {
+    // The middle one is the root and each half a tree of its own; the nodes below the last
+    // full level are red.
+    private Entry<K, V> built(Iterator<?> items, int n, boolean keys, V value, int full) {
         if (n == 0) {
             return null;
         }
         int lower = (n - 1) / 2;
-        Entry<K, V> left = built(items, lower, keys, value);
+        Entry<K, V> left = built(items, lower, keys, value, full >> 1);
         Object item = items.next();
         Entry<K, V> node;
         if (keys) {
-            node = new Entry<>((K) item, value, null);
+            node = new Entry<>((K) item, value, null, full == 0);
         }
         else {
             Map.Entry<K, V> entry = (Map.Entry<K, V>) item;
-            node = new Entry<>(entry.getKey(), entry.getValue(), null);
+            node = new Entry<>(entry.getKey(), entry.getValue(), null, full == 0);
         }
-        Entry<K, V> right = built(items, n - 1 - lower, keys, value);
-        node.left = left;
-        node.right = right;
-        if (left != null) {
-            left.up = node;
-        }
-        if (right != null) {
-            right.up = node;
-        }
-        measure(node);
+        Entry<K, V> right = built(items, n - 1 - lower, keys, value, full >> 1);
+        node.link(false, left);
+        node.link(true, right);
         return node;
     }
 
@@ -382,7 +396,7 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
 
     final void fill(Iterator<?> items, int n, boolean keys, V value) {
         if (n > 0) {
-            root = built(items, n, keys, value);
+            root = built(items, n, keys, value, n + 1 >> 1);
             count = n;
             changes++;
         }
@@ -418,48 +432,75 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
         return node == null ? null : node.value;
     }
 
-    public V getOrDefault(Object key, V other) {
-        Entry<K, V> node = find(key);
-        return node == null ? other : node.value;
+    // The node of a key, or one made for it that is not in the tree yet: its own left
+    // child, below the node it goes under, red where it goes on the right.
+    private Entry<K, V> place(K key) {
+        Entry<K, V> under = null;
+        Entry<K, V> at = root;
+        boolean onRight = false;
+        while (at != null) {
+            int order = compare(key, at.key);
+            if (order == 0) {
+                return at;
+            }
+            under = at;
+            onRight = order > 0;
+            at = at.child(onRight);
+        }
+        Entry<K, V> made = new Entry<>(key, null, under, onRight);
+        made.left = made;
+        return made;
     }
 
-    public V put(K key, V value) {
-        Entry<K, V> at = root;
-        if (at == null) {
+    // Puts a node place made into the tree.
+    private void add(Entry<K, V> made, K key, V value) {
+        made.left = null;
+        made.value = value;
+        Entry<K, V> under = made.up;
+        if (under == null) {
             // a key nothing can be compared with is refused as a comparison of it would be
             compare(key, key);
-            root = new Entry<>(key, value, null);
-            count = 1;
-            changes++;
-            return null;
-        }
-        Entry<K, V> parent;
-        int order;
-        do {
-            parent = at;
-            order = compare(key, at.key);
-            if (order < 0) {
-                at = at.left;
-            }
-            else if (order > 0) {
-                at = at.right;
-            }
-            else {
-                return at.setValue(value);
-            }
-        }
-        while (at != null);
-        Entry<K, V> added = new Entry<>(key, value, parent);
-        if (order < 0) {
-            parent.left = added;
+            root = made;
         }
         else {
-            parent.right = added;
+            under.link(made.red, made);
+            made.red = true;
         }
         count++;
         changes++;
-        rebalance(parent);
+        added(made);
+    }
+
+    public V put(K key, V value) {
+        Entry<K, V> node = place(key);
+        if (node.left != node) {
+            return node.setValue(value);
+        }
+        add(node, key, value);
         return null;
+    }
+
+    public V putIfAbsent(K key, V value) {
+        Entry<K, V> node = place(key);
+        if (node.left == node) {
+            add(node, key, value);
+            return null;
+        }
+        return node.value == null ? node.setValue(value) : node.value;
+    }
+
+    public V replace(K key, V value) {
+        Entry<K, V> node = find(key);
+        return node == null ? null : node.setValue(value);
+    }
+
+    public boolean replace(K key, V oldValue, V newValue) {
+        Entry<K, V> node = find(key);
+        if (node == null || !Objects.equals(oldValue, node.value)) {
+            return false;
+        }
+        node.value = newValue;
+        return true;
     }
 
     public void putAll(Map<? extends K, ? extends V> m) {
@@ -490,26 +531,33 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
 
     // A function given the map may not change it: what it changed stays, what it
     // answered is not put.
+    private V settled(Entry<K, V> node, K key, int before, V made) {
+        if (changes != before) {
+            throw new ConcurrentModificationException();
+        }
+        if (node.left == node) {
+            if (made != null) {
+                add(node, key, made);
+            }
+        }
+        else if (made == null) {
+            delete(node);
+        }
+        else {
+            node.value = made;
+        }
+        return made;
+    }
+
     public V computeIfAbsent(K key, Function<? super K, ? extends V> function) {
         Objects.requireNonNull(function);
-        Entry<K, V> node = find(key);
-        if (node != null && node.value != null) {
+        Entry<K, V> node = place(key);
+        if (node.value != null) {
             return node.value;
         }
         int before = changes;
         V made = function.apply(key);
-        if (changes != before) {
-            throw new ConcurrentModificationException();
-        }
-        if (made != null) {
-            if (node != null) {
-                node.value = made;
-            }
-            else {
-                put(key, made);
-            }
-        }
-        return made;
+        return made == null && changes == before ? null : settled(node, key, before, made);
     }
 
     public V computeIfPresent(K key, BiFunction<? super K, ? super V, ? extends V> function) {
@@ -519,60 +567,22 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
             return null;
         }
         int before = changes;
-        V made = function.apply(key, node.value);
-        if (changes != before) {
-            throw new ConcurrentModificationException();
-        }
-        settle(node, made);
-        return made;
+        return settled(node, key, before, function.apply(key, node.value));
     }
 
     public V compute(K key, BiFunction<? super K, ? super V, ? extends V> function) {
         Objects.requireNonNull(function);
-        Entry<K, V> node = find(key);
+        Entry<K, V> node = place(key);
         int before = changes;
-        V made = function.apply(key, node == null ? null : node.value);
-        if (changes != before) {
-            throw new ConcurrentModificationException();
-        }
-        if (node != null) {
-            settle(node, made);
-        }
-        else if (made != null) {
-            put(key, made);
-        }
-        return made;
+        return settled(node, key, before, function.apply(key, node.value));
     }
 
     public V merge(K key, V value, BiFunction<? super V, ? super V, ? extends V> function) {
         Objects.requireNonNull(value);
         Objects.requireNonNull(function);
-        Entry<K, V> node = find(key);
-        if (node == null) {
-            put(key, value);
-            return value;
-        }
-        if (node.value == null) {
-            node.value = value;
-            return value;
-        }
+        Entry<K, V> node = place(key);
         int before = changes;
-        V made = function.apply(node.value, value);
-        if (changes != before) {
-            throw new ConcurrentModificationException();
-        }
-        settle(node, made);
-        return made;
-    }
-
-    // a node's new value, or the node gone where there is none
-    private void settle(Entry<K, V> node, V made) {
-        if (made == null) {
-            delete(node);
-        }
-        else {
-            node.value = made;
-        }
+        return settled(node, key, before, node.value == null ? value : function.apply(node.value, value));
     }
 
     public void forEach(BiConsumer<? super K, ? super V> action) {
@@ -1034,7 +1044,7 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
             if (inclusive) {
                 return inRange(key);
             }
-            return (fromStart || tree.compare(key, lo) >= 0) && (toEnd || tree.compare(key, hi) <= 0);
+            return (fromStart || tree.compare(key, lo) >= 0) && (toEnd || tree.compare(hi, key) >= 0);
         }
 
         private TreeMap.Entry<K, V> low() {
@@ -1095,16 +1105,20 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
                 return tree.count;
             }
             int n = 0;
-            TreeMap.Entry<K, V> at = low();
-            TreeMap.Entry<K, V> fence = highFence();
-            for (; at != null && at != fence; at = successor(at)) {
+            Walk<K, V, ?> walk = walk(KEYS, false);
+            while (walk.hasNext()) {
+                walk.next();
                 n++;
             }
             return n;
         }
 
         public boolean isEmpty() {
-            return fromStart && toEnd ? tree.count == 0 : low() == null;
+            if (fromStart && toEnd) {
+                return tree.count == 0;
+            }
+            TreeMap.Entry<K, V> n = low();
+            return n == null || tooHigh(n.key);
         }
 
         public boolean containsKey(Object key) {
@@ -1126,17 +1140,55 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
             return inRange(key) ? tree.remove(key) : null;
         }
 
+        private void inside(Object key, Object value) {
+            if (value != null && !inRange(key)) {
+                throw new IllegalArgumentException("key out of range");
+            }
+        }
+
+        public V putIfAbsent(K key, V value) {
+            inside(key, key);
+            return tree.putIfAbsent(key, value);
+        }
+
+        public V merge(K key, V value, BiFunction<? super V, ? super V, ? extends V> function) {
+            inside(key, key);
+            return tree.merge(key, value, function);
+        }
+
+        public V computeIfAbsent(K key, Function<? super K, ? extends V> function) {
+            if (inRange(key)) {
+                return tree.computeIfAbsent(key, function);
+            }
+            if (function.apply(key) != null) {
+                throw new IllegalArgumentException("key out of range");
+            }
+            return null;
+        }
+
+        public V compute(K key, BiFunction<? super K, ? super V, ? extends V> function) {
+            if (inRange(key)) {
+                return tree.compute(key, function);
+            }
+            if (function.apply(key, null) != null) {
+                throw new IllegalArgumentException("key out of range");
+            }
+            return null;
+        }
+
+        public V computeIfPresent(K key, BiFunction<? super K, ? super V, ? extends V> function) {
+            return inRange(key) ? tree.computeIfPresent(key, function) : null;
+        }
+
         public void clear() {
             if (fromStart && toEnd) {
                 tree.clear();
                 return;
             }
-            TreeMap.Entry<K, V> at = low();
-            TreeMap.Entry<K, V> fence = highFence();
-            while (at != null && at != fence) {
-                TreeMap.Entry<K, V> next = successor(at);
-                tree.delete(at);
-                at = next;
+            Walk<K, V, ?> walk = walk(KEYS, false);
+            while (walk.hasNext()) {
+                walk.next();
+                walk.remove();
             }
         }
 
@@ -1225,7 +1277,7 @@ public class TreeMap<K, V> extends AbstractMap<K, V> implements NavigableMap<K, 
         }
 
         public NavigableMap<K, V> descendingMap() {
-            return new View<>(tree, !descending, fromStart, lo, loInclusive, toEnd, hi, hiInclusive, false);
+            return ranged(tree, !descending, fromStart, lo, loInclusive, toEnd, hi, hiInclusive);
         }
 
         // A view of this view, its bounds named as this view's order names them.

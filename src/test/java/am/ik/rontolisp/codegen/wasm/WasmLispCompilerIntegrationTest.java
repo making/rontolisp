@@ -3872,7 +3872,7 @@ class WasmLispCompilerIntegrationTest {
 		// wasi:cli/stdout.write-via-stream + the async stream/future built-ins, parking
 		// on a blocking waitable-set.wait) with ZERO wasmtime flags -- the exports are
 		// async lifts (only an async-typed task may block), which is base
-		// component-model-async, default-on in wasmtime 46+. Interpreter-identical
+		// component-model-async, on by default in wasmtime. Interpreter-identical
 		// print output ahead of the WAVE-printed return value. A :string export (with
 		// its heap-popping post-return) composes in the same component.
 		String program = """
@@ -5903,20 +5903,23 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void landingPadsReadFreshReferencesAfterACollectionDuringTheUnwind() throws Exception {
-		// .kb/wasm-landing-pad-refresh.md: a local read in a handler-case clause, an
-		// unwind-protect cleanup, or after a catch used to reach the landing pad as a
-		// Cranelift exceptional-edge ARGUMENT -- evaluated before the throwing call --
-		// whenever the protected body had calls both before and inside a loop with a
-		// two-way merge. A collection during that call moved the object and the pad read
-		// the pre-move reference (a cast failure in the whole-corpus run, "stale" here:
-		// eq against the same object through a global). 5M conses exceed every pregrow
-		// size, so the collection during lp-churn is certain. The fourth probe assigns
-		// the variable INSIDE the body: the pad must see the assignment, not the entry
-		// snapshot, which is what boxes such a variable.
+		// .kb/wasm-landing-pad-refresh.md: below the documented wasmtime floor a local
+		// read in a handler-case clause, an unwind-protect cleanup, or after a catch
+		// reaches the landing pad as a Cranelift exceptional-edge ARGUMENT -- evaluated
+		// before the throwing call -- whenever the protected body has calls both before
+		// and inside a loop with a two-way merge. A collection during that call moves the
+		// object and the pad reads the pre-move reference ("stale" here: eq against the
+		// same object through a global, then a cast failure). 5M conses exceed every
+		// pregrow size, so the collection during lp-churn is certain. lp-nop stores what
+		// it is given: the wasm passes drop a call of a pure function whose value goes
+		// unread, and without those calls the shape is gone. The fourth probe assigns
+		// the variable INSIDE the body: the pad must see the assignment. In the fifth
+		// the cleanup collects, with the condition it is to send on under it.
 		String source = """
 				(defvar *lp-saved* nil)
 				(defvar *lp-cleanup* nil)
-				(defun lp-nop (x) x)
+				(defvar *lp-seen* nil)
+				(defun lp-nop (x) (setq *lp-seen* (cons x *lp-seen*)) x)
 				(defun lp-churn ()
 				  (dotimes (i 5000000) (cons i i))
 				  (error "lp-boom"))
@@ -5963,12 +5966,21 @@ class WasmLispCompilerIntegrationTest {
 				              (lp-churn))
 				          (setq *lp-cleanup* (if (eq s *lp-saved*) "fresh" "stale")))
 				      (error (e) *lp-cleanup*))))
+				(define-condition lp-condition (error) ((held :initarg :held)))
+				(defun lp-sent-on ()
+				  (let ((s (list 5 6)))
+				    (setq *lp-saved* s)
+				    (handler-case
+				        (unwind-protect (error 'lp-condition :held s)
+				          (dotimes (i 5000000) (cons i i)))
+				      (lp-condition (e) (if (eq (slot-value e 'held) *lp-saved*) "fresh" "stale")))))
 				(print (lp-handler-case))
 				(print (lp-unwind-protect))
 				(print (lp-catch))
 				(print (lp-assigned-inside))
+				(print (lp-sent-on))
 				""";
-		String expected = "\"fresh\"\n\"fresh\"\n\"fresh\"\n\"fresh\"";
+		String expected = "\"fresh\"\n\"fresh\"\n\"fresh\"\n\"fresh\"\n\"fresh\"";
 		assertThat(compileAndRunEh(source)).isEqualTo(expected);
 		assertThat(compileAndRunComponent(source)).isEqualTo(expected);
 	}
@@ -6981,31 +6993,55 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void httpHandlerServesResponseLargerThanIoChunkUnderWasmtimeServe() throws Exception {
-		// wasi:io's blocking-write-and-flush accepts at most 4096 bytes per call, so the
-		// serve adapter must chunk the response body (adapter-http-server.wat, like
-		// adapter-http-client.wat's request-body loop). 64 chars doubled 7 times = 8192
-		// bytes.
+		// A host takes a stream.write in pieces (wasmtime serve and Spin a body 1 MiB at
+		// a time, a TCP socket what its send buffer has room for), so a body, or one
+		// chunk of a delayed response, past a piece is written on from where the host
+		// stopped. The 17 characters repeated do not divide the piece, so a piece sent
+		// twice shows. The instance answers another request while a client has read one
+		// octet of a body the sockets do not hold. A client that leaves ends the write
+		// under way, and the ones after it write nothing: a stream.write of an end whose
+		// reader has gone traps, which would take down the instance and the request
+		// waiting for it.
 		byte[] componentBytes = compileServeComponent("""
+				(defvar *body*
+				  (let ((s "0123456789abcdef-"))
+				    (dotimes (i 17) (setq s (concatenate 'string s s)))
+				    s))
 				(defun handle (env)
-				  (let ((s "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"))
-				    (dotimes (i 7)
-				      (setq s (concatenate 'string s s)))
-				    (list 200 nil (list s))))
+				  (let ((path (getf env :path-info)))
+				    (cond ((equal path "/whole") (list 200 nil (list *body*)))
+				          ((equal path "/slow")
+				           (list 200 nil (make-array 20000000 :element-type '(unsigned-byte 8))))
+				          ((equal path "/chunks")
+				           (lambda (responder)
+				             (let ((writer (funcall responder (list 200 nil))))
+				               (funcall writer *body*)
+				               (funcall writer "end" :close t))))
+				          ((equal path "/left")
+				           (lambda (responder)
+				             (let ((writer (funcall responder (list 200 nil))))
+				               (dotimes (i 9) (funcall writer *body*)))))
+				          (t (list 200 nil (list "after"))))))
 				(rontolisp:http-handler 'handle)
 				""", null);
 		wasmtime.copyFileToContainer(Transferable.of(componentBytes), path("serve-big.wasm"));
+		String curl = "curl -s -m 60 http://127.0.0.1:$port";
+		String body = "yes 0123456789abcdef- | tr -d '\\n' | head -c 2228224";
 		ExecResult result = wasmtime.execInContainer("bash", "-c", "wasmtime serve --addr 127.0.0.1:0 "
 				+ path("serve-big.wasm") + " >" + path("serve-big.log") + " 2>&1 &"
 				+ " pid=$!; trap 'kill $pid 2>/dev/null' EXIT;"
 				+ " sleep 0.3; kill -0 $pid 2>/dev/null || { echo 'wasmtime serve exited immediately; log:' 1>&2;"
 				+ " cat " + path("serve-big.log") + " 1>&2; exit 1; };" + awaitServePort("port", path("serve-big.log"))
-				+ " for i in $(seq 1 60); do code=$(curl -s -m 20 -o " + path("big.out") + " -w '%{http_code}'"
-				+ " http://127.0.0.1:$port/big) && [ \"$code\" != 000 ]" + " && { echo \"$code $(wc -c < "
-				+ path("big.out") + ")\"; exit 0; }; sleep 0.25; done;" + " cat " + path("serve-big.log") + "; exit 1");
+				+ " for i in $(seq 1 60); do " + curl + "/ >/dev/null && break; sleep 0.25; done; " + curl + "/whole >"
+				+ path("whole.out") + "; " + body + " | cmp - " + path("whole.out") + " && echo whole; " + curl
+				+ "/chunks >" + path("chunks.out") + "; { " + body + "; printf end; } | cmp - " + path("chunks.out")
+				+ " && echo chunks; " + curl + "/slow | { dd bs=1 count=1 of=/dev/null 2>/dev/null; "
+				+ "curl -s -m 10 http://127.0.0.1:$port/; echo; wc -c | tr -d ' '; }; " + curl
+				+ "/left | head -c 1000 | wc -c | tr -d ' '; " + curl + "/; echo; grep -c 'wasm trap' "
+				+ path("serve-big.log") + "; exit 0");
 		assertThat(result.getExitCode()).as("wasmtime serve large response; log: %s", result.getStderr()).isZero();
-		// wc -c right-pads its count on some coreutils builds, so the two fields are
-		// compared with the run of spaces between them collapsed.
-		assertThat(result.getStdout().trim().replaceAll("\\s+", " ")).isEqualTo("200 8192");
+		assertThat(result.getStdout()).as("stderr: %s", result.getStderr())
+			.isEqualTo("whole\nchunks\nafter\n19999999\n1000\nafter\n0\n");
 	}
 
 	@Test
@@ -9790,6 +9826,14 @@ class WasmLispCompilerIntegrationTest {
 	void ccaseForm() throws Exception {
 		assertThat(compileAndRun("(print (ccase 1 (1 \"one\") (2 \"two\")))")).isEqualTo("\"one\"");
 		compileAndExpectTrap("(print (ccase 9 (1 \"one\")))");
+		// Restart mode: store-value stores into the keyform place and retries.
+		assertThat(compileAndRun("(print (let ((x \"x\")) (handler-bind ((error (lambda (c) (declare (ignore c))"
+				+ " (store-value 7)))) (list (ccase x (7 :seven)) x))))"))
+			.isEqualTo("(:SEVEN 7)");
+		assertThat(compileAndRunPrelude(
+				"(print (handler-bind ((warning (lambda (c) (declare (ignore c)) nil))) (handler-case (let ((x \"x\")) (ccase x ((1 2) :a)))"
+						+ " (type-error (c) (list (type-error-datum c) (type-error-expected-type c))))))"))
+			.isEqualTo("(\"x\" (MEMBER 1 2))");
 	}
 
 	@Test
@@ -9806,6 +9850,14 @@ class WasmLispCompilerIntegrationTest {
 				"(print (ctypecase 42 (string \"s\") (integer \"i\"))) (print (ctypecase \"x\" (string \"s\") (integer \"i\")))"))
 			.isEqualTo("\"i\"\n\"s\"");
 		compileAndExpectTrap("(print (ctypecase 'sym (string \"s\") (integer \"i\")))");
+		// Restart mode: a compound keyform place is stored through.
+		assertThat(compileAndRun("(print (let ((xs (list \"x\"))) (handler-bind ((type-error (lambda (c)"
+				+ " (declare (ignore c)) (store-value 7)))) (list (ctypecase (car xs) (integer :int)) (car xs)))))"))
+			.isEqualTo("(:INT 7)");
+		assertThat(compileAndRunPrelude(
+				"(print (handler-bind ((warning (lambda (c) (declare (ignore c)) nil))) (handler-case (let ((x 'sym)) (ctypecase x (integer :i) (string :s)))"
+						+ " (type-error (c) (list (type-error-datum c) (type-error-expected-type c))))))"))
+			.isEqualTo("(SYM (OR INTEGER STRING))");
 	}
 
 	@Test
@@ -9832,6 +9884,15 @@ class WasmLispCompilerIntegrationTest {
 			.isEqualTo("\"ok\"\n\"ok2\"");
 		compileAndExpectTrap("(let ((n \"5\")) (check-type n integer))");
 		compileAndExpectTrap("(assert (= 1 2))");
+		// Restart mode: check-type re-checks the stored value; assert stores into every
+		// place.
+		assertThat(compileAndRun("(print (let ((n \"5\") (k 0)) (handler-bind ((type-error (lambda (c)"
+				+ " (declare (ignore c)) (incf k) (store-value (if (= k 1) :still 3)))))"
+				+ " (check-type n (integer 0 9)) (list n k))))"))
+			.isEqualTo("(3 2)");
+		assertThat(compileAndRun("(print (let ((x 1) (y 2)) (handler-bind ((error (lambda (c) (declare (ignore c))"
+				+ " (store-value 5)))) (assert (= (+ x y) 10) (x y)) (list x y))))"))
+			.isEqualTo("(5 5)");
 	}
 
 	@Test
@@ -17211,18 +17272,23 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void componentBodyGoesOnPastARegionThatCaughtAfterASuspension() throws Exception {
 		// A region (handler-case, catch) whose protected await SUSPENDED lands on the
-		// RESUMED frame -- and the body must go on past it. The landing pad used to
-		// restore the resume-target local ($rt) to the state the resume had routed
-		// through, so every statement after the region read as "a later segment" and
-		// was skipped: the rest of an async body, and at the top level the rest of the
-		// program, silently never ran (the process exited 0 after the first catch).
+		// RESUMED frame -- and the body must go on past it: a pad that put the
+		// resume-target local ($rt) back to the state the resume had routed through made
+		// every statement after the region read as "a later segment" -- the rest of an
+		// async body, and at the top level the rest of the program, silently never ran.
+		// What the region assigned before and after the suspension is what the clause
+		// reads.
 		assertThat(compileAndRunComponent("""
 				(defvar *f* (rontolisp::%future-new))
 				(rontolisp:async-defun task ()
-				  (let ((first (handler-case (rontolisp:await *f*) (error (e) :caught))))
+				  (let* ((stage nil)
+				         (first (handler-case (progn (push :entered stage) (rontolisp:await *f*))
+				                  (error (e) (push :caught stage)))))
 				    (print first)
 				    (print :after-the-handler)
-				    (print (handler-case (rontolisp:await *f*) (error (e) :caught-again)))
+				    (print (handler-case (progn (rontolisp:await (rontolisp:wait-for 1)) (push :resumed stage)
+				                                (rontolisp:await *f*))
+				             (error (e) (push :caught-again stage))))
 				    :done))
 				(defvar *tf* (task))
 				(print 20)
@@ -17246,9 +17312,9 @@ class WasmLispCompilerIntegrationTest {
 				(print (handler-case (rontolisp:await *g*) (error (e) :caught-again-at-top-level)))
 				""")).isEqualTo("""
 				20
-				:CAUGHT
+				(:CAUGHT :ENTERED)
 				:AFTER-THE-HANDLER
-				:CAUGHT-AGAIN
+				(:CAUGHT-AGAIN :RESUMED :CAUGHT :ENTERED)
 				:DONE
 				:THROWN
 				:AFTER-THE-CATCH
@@ -26121,23 +26187,31 @@ class WasmLispCompilerIntegrationTest {
 	void componentStreamReadOutsideAsyncModeLatchesTheEnd() throws Exception {
 		// The same latch on the blocking read of a module with no async-defun: the
 		// writer's drop is reported once, and a read after it answers nil instead of
-		// trapping.
+		// trapping. A write whose reader has gone answers the 0 bytes it took, each
+		// time it is asked; the pair made next, whose ends may reuse the handles, is
+		// latched on its own.
 		byte[] bytes = compileWitImportComponent(vendoredWasiHttpWit(), """
 				(rontolisp:wit-import "iface.wit" :interface "wasi:http/types@0.3.0" :package http)
 
 				;; the interface is bound only when the program calls one of its functions
 				(http:fields-new)
-				(let ((ends (http:body-stream-new)))
-				  (http:body-stream-drop-writable (cdr ends))
-				  (print (http:body-stream-read (car ends)))
-				  (print (http:body-stream-read (car ends)))
-				  (http:body-stream-drop-readable (car ends)))
+				(dotimes (i 2)
+				  (let ((ends (http:body-stream-new)))
+				    (http:body-stream-drop-writable (cdr ends))
+				    (print (http:body-stream-read (car ends)))
+				    (print (http:body-stream-read (car ends)))
+				    (http:body-stream-drop-readable (car ends)))
+				  (let ((ends (http:body-stream-new)))
+				    (http:body-stream-drop-readable (car ends))
+				    (print (http:body-stream-write (cdr ends) "gone"))
+				    (print (http:body-stream-write (cdr ends) "gone"))
+				    (http:body-stream-drop-writable (cdr ends))))
 				""");
 		wasmtime.copyFileToContainer(Transferable.of(bytes), path("stream-dropped-sync.component.wasm"));
 		ExecResult result = wasmtime.execInContainer("bash", "-c",
 				"wasmtime run -S http=y " + path("stream-dropped-sync.component.wasm"));
 		assertThat(result.getExitCode()).as("stderr: %s", result.getStderr()).isZero();
-		assertThat(result.getStdout().trim()).isEqualTo("NIL\nNIL");
+		assertThat(result.getStdout().trim()).isEqualTo("NIL\nNIL\n0\n0\nNIL\nNIL\n0\n0");
 	}
 
 	// --- the intra-instance multi-task probe: two tasks in ONE component instance ---

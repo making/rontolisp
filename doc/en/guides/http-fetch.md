@@ -220,7 +220,7 @@ rontolisp fetch-post.lisp -o FetchPost.class
 java FetchPost
 ```
 
-Compiled to a WASM component (wasmtime 46+; note `-S http=y`, which grants
+Compiled to a WASM component (wasmtime 50+; note `-S http=y`, which grants
 outgoing HTTP — without it instantiation fails because the `wasi:http`
 imports are unavailable):
 
@@ -243,8 +243,8 @@ A [`--no-wasi` reactor](wasm-gc-module.md#no-wasi-reactor-mode) imports no
 WASI, so it has no `wasi:http` to fetch through — but the hosts that drive one
 (a Cloudflare Worker, node, a browser page) have an HTTP client of their own.
 `--host-fetch` routes `rontolisp:fetch` at it, as two injected imports —
-`env.fetch(request-json) -> response-head-json` for the request and the reply's
-head, and `env.readResponseBody(ptr, cap) -> i32` for the reply's body:
+`env.fetch(request-json, body) -> response-head-json` for the request and the
+reply's head, and `env.readResponseBody(ptr, cap) -> i32` for the reply's body:
 
 ```bash
 rontolisp worker.lisp -o worker.wasm --no-wasi --host-fetch --optimize=size
@@ -252,7 +252,7 @@ rontolisp worker.lisp -o worker.wasm --no-wasi --host-fetch --optimize=size
 
 Nothing in the Lisp changes — same options, same
 `(:status :headers :body)` answer, `:body` an asynchronous stream like
-everywhere else — but three things are particular to this backend:
+everywhere else — but four things are particular to this backend:
 
 - **The fetch belongs inside an export, not at the top level.** A reactor has
   no `_start`: the host instantiates it and calls an exported function. A
@@ -260,6 +260,12 @@ everywhere else — but three things are particular to this backend:
   which parks the whole wasm stack until the promise settles, and
   `_initialize` is the one stack it may not park — so a fetch the *load path*
   reaches is refused there. The build prints a warning naming it.
+- **The request's body crosses beside its JSON, as octets**: a string's UTF-8,
+  an `(unsigned-byte 8)` vector's own. The JSON says only whether there is one —
+  `"body": true`, or no such key — because a JavaScript `fetch` refuses a `GET`
+  given even an empty body. A `Uint8Array` body gets no `Content-Type` from
+  JavaScript's `fetch`, where a string would, so the request leaves with the
+  headers the program stated, as on every other backend.
 - **The body arrives after the head, one chunk at a time.** `env.fetch`
   answers status and headers; the octets are pulled through
   `env.readResponseBody` as the drain asks for them, into a buffer the module

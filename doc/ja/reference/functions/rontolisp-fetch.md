@@ -117,7 +117,7 @@ JSON のレスポンスボディは
   サブタスクをラップしているので、複数のリクエストが実際に並行します。
   `--component` でコンパイルし、
   `wasmtime run -S http=y`
-  で実行してください (wasmtime 46+。`-S http=y` はホストに `wasi:http` を提供させる
+  で実行してください (wasmtime 50+。`-S http=y` はホストに `wasi:http` を提供させる
   フラグです)。ホストの `wasi:http` を持たない Preview 1 (コアモジュール) の
   `.wasm` では fetch はコンパイルエラーのままです。汎用の future 操作 (`await`、`then`、
   `futurep`) はどのモードでもコンパイルできます。fetch は
@@ -132,7 +132,7 @@ JSON のレスポンスボディは
   JVM とネイティブ実行ファイルは、このフィールドを拒否します。
 - **`--no-wasi` リアクタ + `--host-fetch`**: 同じソースが (WASI を一切インポート
   しない) リアクタでもコンパイルできます。注入される 2 つのホストインポート
-  `env.fetch(request-json) -> response-head-json` と
+  `env.fetch(request-json, body) -> response-head-json` と
   `env.readResponseBody(ptr, cap) -> i32` — ホスト自身の HTTP クライアント
   (JSPI 越しの Cloudflare Worker の `fetch`、あるいは任意の同期実装) — に
   下ろされます。結果の plist は同一で、`:body` も同じ非同期ストリームです:

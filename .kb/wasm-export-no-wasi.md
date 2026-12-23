@@ -273,7 +273,7 @@ sequence, which is inside the CL contract. The entropy API is deliberately NOT s
   "A server's waits through its host".
 - **`--host-fetch`** (second opt-in): splices a LISP lowering (`eval/HostFetchLibrary`) whose
   `rontolisp:wasm-import`s ride the ordinary synthetic-defun machinery, appended after the program so
-  program import ordinals are unchanged -- `env.fetch` (`:string`->`:string`) and
+  program import ordinals are unchanged -- `env.fetch` (`:string :octets`->`:string`) and
   `env.readResponseBody(ptr, cap) -> i32` (`:bytes`, `:async t`), the reply BODY out of band. Same
   guards as `--host-random`; the BUILD prints the standing host obligation (a synchronous `env.fetch`
   is always valid; a `WebAssembly.Suspending` one requires `promising`-entered exports and serialised

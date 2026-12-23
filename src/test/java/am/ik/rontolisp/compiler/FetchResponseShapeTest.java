@@ -58,10 +58,9 @@ class FetchResponseShapeTest {
 		// loudly (the host halves are pinned against it in HostFetchLibraryTest). The
 		// --native runner's request carries the two deadlines after them.
 		assertThat(FetchResponseShape.hostRequestFields()).extracting(FetchResponseShape.Field::name)
-			.containsExactly("url", "method", "headers", "body", "octets");
+			.containsExactly("url", "method", "headers", "body");
 		assertThat(FetchResponseShape.requestFields()).extracting(FetchResponseShape.Field::keyword)
-			.containsExactly(":URL", ":METHOD", ":HEADERS", ":BODY", ":OCTETS", ":CONNECT-TIMEOUT",
-					":FIRST-BYTE-TIMEOUT");
+			.containsExactly(":URL", ":METHOD", ":HEADERS", ":BODY", ":CONNECT-TIMEOUT", ":FIRST-BYTE-TIMEOUT");
 		assertThat(FetchResponseShape.HOST_ENVELOPE_ERROR_KEY).isEqualTo("error");
 	}
 

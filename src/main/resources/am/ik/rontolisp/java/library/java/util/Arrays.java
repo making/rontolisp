@@ -188,6 +188,9 @@ public final class Arrays {
     }
 
     // A stable merge sort of a range: by the comparator, or by compareTo when it is null.
+    // Fewer than 32 elements are sorted by the comparisons of the published list sort a JDK's
+    // Arrays.sort names, the pairs a JDK asks about: the run the range starts with, one that
+    // descends reversed, then each further element put after its equals by a binary search.
     static void sortObjects(Object[] a, int from, int to, Comparator c) {
         if (to - from < 2) {
             return;
@@ -202,15 +205,35 @@ public final class Arrays {
 
     private static void merge(Object[] a, Object[] spare, int from, int to, Comparator c) {
         int n = to - from;
-        if (n < 8) {
-            for (int i = from + 1; i < to; i++) {
-                Object moved = a[i];
-                int j = i - 1;
-                while (j >= from && order(a[j], moved, c) > 0) {
-                    a[j + 1] = a[j];
-                    j--;
+        if (n < 32) {
+            int end = from + 1;
+            boolean down = order(a[end], a[from], c) < 0;
+            while (++end < to && order(a[end], a[end - 1], c) < 0 == down) {
+            }
+            if (down) {
+                for (int i = from, j = end; i < --j; i++) {
+                    Object moved = a[i];
+                    a[i] = a[j];
+                    a[j] = moved;
                 }
-                a[j + 1] = moved;
+            }
+            for (; end < to; end++) {
+                Object moved = a[end];
+                int left = from;
+                int right = end;
+                while (left < right) {
+                    int middle = left + right >> 1;
+                    if (order(moved, a[middle], c) < 0) {
+                        right = middle;
+                    }
+                    else {
+                        left = middle + 1;
+                    }
+                }
+                for (int i = end; i > left; i--) {
+                    a[i] = a[i - 1];
+                }
+                a[left] = moved;
             }
             return;
         }
@@ -299,6 +322,63 @@ public final class Arrays {
             hash = 31 * hash + (a[i] == null ? 0 : a[i].hashCode());
         }
         return hash;
+    }
+
+    public static void fill(Object[] a, int from, int to, Object value) {
+        range(a.length, from, to);
+        for (int i = from; i < to; i++) {
+            a[i] = value;
+        }
+    }
+
+    // The index in a range of the element whose order to the key is 0, or -(where the key
+    // would go) - 1.
+    private static int search(int length, int from, int to, IntUnaryOperator order) {
+        range(length, from, to);
+        int low = from;
+        int high = to - 1;
+        while (low <= high) {
+            int middle = (low + high) >>> 1;
+            int found = order.applyAsInt(middle);
+            if (found < 0) {
+                low = middle + 1;
+            }
+            else if (found > 0) {
+                high = middle - 1;
+            }
+            else {
+                return middle;
+            }
+        }
+        return -(low + 1);
+    }
+
+    public static int binarySearch(Object[] a, int from, int to, Object key) {
+        return search(a.length, from, to, i -> ((Comparable) a[i]).compareTo(key));
+    }
+
+    public static <T> int binarySearch(T[] a, T key, Comparator<? super T> c) {
+        return search(a.length, 0, a.length, i -> order(a[i], key, c));
+    }
+
+    public static <T> int binarySearch(T[] a, int from, int to, T key, Comparator<? super T> c) {
+        return search(a.length, from, to, i -> order(a[i], key, c));
+    }
+
+    public static int binarySearch(int[] a, int from, int to, int key) {
+        return search(a.length, from, to, i -> Integer.compare(a[i], key));
+    }
+
+    public static int binarySearch(long[] a, int from, int to, long key) {
+        return search(a.length, from, to, i -> Long.compare(a[i], key));
+    }
+
+    public static int binarySearch(double[] a, int from, int to, double key) {
+        return search(a.length, from, to, i -> Double.compare(a[i], key));
+    }
+
+    public static int binarySearch(char[] a, int from, int to, char key) {
+        return search(a.length, from, to, i -> a[i] - key);
     }
 
     public static int binarySearch(Object[] a, Object key) {

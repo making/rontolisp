@@ -28,14 +28,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>
  * All of it is opt-in the same way {@link ExamplesE2eTest} is: a driver comes from
  * {@code -Drontolisp.binary=<native binary>} or, under {@code -Drontolisp.examples=true},
- * the newest {@code target/*-exec.jar}; {@code wasmtime} 46+ must be on {@code PATH}. A
+ * the newest {@code target/*-exec.jar}; {@code wasmtime} 50+ must be on {@code PATH}. A
  * plain {@code mvn test} skips the callers.
  */
 final class ServeComponentE2eSupport {
 
 	static final Path PROJECT_DIR = Path.of("").toAbsolutePath();
 
-	/** wasmtime 46 needs a moment to compile the GC module and bind the socket. */
+	/** wasmtime needs a moment to compile the GC module and bind the socket. */
 	private static final Duration BIND_TIMEOUT = Duration.ofSeconds(30);
 
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);

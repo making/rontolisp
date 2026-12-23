@@ -71,7 +71,7 @@ wasmtime run --invoke fact fact.wasm 5
 
 | | GC core module (default / `--no-wasi`) | GC `--component` | `--no-gc` core module | `--no-gc --component` |
 | --- | --- | --- | --- | --- |
-| ホスト要件 | wasm-GC エンジン(wasmtime、Node 22+、現行ブラウザ) | wasmtime 46+ または wasm-GC + JSPI 対応のコンポーネントホスト([jco 経由のブラウザ](wasm-browser.md)ではロードと計算はできるが、まだ印字はできない) | **任意の** WebAssembly エンジン | 任意のコンポーネントモデルホスト、**フラグ不要** — 依存ゼロで動く [jco 経由のブラウザ](wasm-browser.md)を含む |
+| ホスト要件 | wasm-GC エンジン(wasmtime、Node 22+、現行ブラウザ) | wasmtime 50+ または wasm-GC + JSPI 対応のコンポーネントホスト([jco 経由のブラウザ](wasm-browser.md)ではロードと計算はできるが、まだ印字はできない) | **任意の** WebAssembly エンジン | 任意のコンポーネントモデルホスト、**フラグ不要** — 依存ゼロで動く [jco 経由のブラウザ](wasm-browser.md)を含む |
 | エクスポートの形 | 生のコア関数 | 型付きコンポーネントモデルエクスポート(WAVE `--invoke`、jco) | 生のコア関数 | 型付きコンポーネントモデルエクスポート(WAVE `--invoke`、jco) |
 | スカラー | `:int`/`:long`/`:float`/`:bool`/void | `:int`/`:long`/`:float`/`:bool`/void | `:int`/`:long`/`:float`/`:bool`/void | `:int`/`:long`/`:float`/`:bool`/void |
 | `:string` | 手動の `(ptr,len)` + `__ronto_alloc` | コンポーネントモデル `string`(正準 ABI) | 手動の `(ptr,len)` + `__ronto_alloc` | コンポーネントモデル `string`(正準 ABI) |
@@ -152,6 +152,7 @@ HTTP リアクター — ホストがエントリポイントを呼ぶ `--no-was
 | --- | --- | --- |
 | リクエストボディ | エンベロープの `"body"` キー | `env.readRequestBody(ptr, cap) -> i32`、1 回の呼び出しで 1 チャンク |
 | レスポンスボディ | ヘッドの `"body"` キー | `env.writeResponseBody(ptr, len)`、1 回の呼び出しで 1 チャンク |
+| `rontolisp:fetch` のリクエストボディ (`--host-fetch`) | `env.fetch` の第 2 引数、オクテット | 同じ |
 | `rontolisp:fetch` の応答ボディ (`--host-fetch`) | 応答ヘッドの `"body"` キー | `env.readResponseBody(ptr, cap) -> i32` |
 | ホスト側の状態 | なし | 読み取りインポートごとに 1 カーソル |
 | バイナリボディ | 生き残らない — `ff fe 41` は `ef bf bd ef bf bd 41` になる | 正確に渡る |
@@ -200,7 +201,7 @@ import { instantiate, suspending } from "./worker.js";
 
 const lisp = instantiate(module, {
   env: {
-    fetch: suspending(async (request) => hostFetch(request)),
+    fetch: suspending(async (request, body) => hostFetch(request, body)),
     readResponseBody: suspending(async () => nextChunk()),
     readRequestBody: () => take(requestBody),
     writeResponseBody: (chunk) => chunks.push(chunk),

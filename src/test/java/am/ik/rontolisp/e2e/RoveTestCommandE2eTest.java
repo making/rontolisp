@@ -220,7 +220,7 @@ class RoveTestCommandE2eTest {
 		String path = "/tmp/" + this.workDir.getFileName() + "-" + artifact.getFileName();
 		wasmtime.copyFileToContainer(Transferable.of(Files.readAllBytes(artifact)), path);
 		// The value representation needs GC, and rove records a failing test through
-		// handler-bind, which puts the module in EH mode; wasmtime 47+ enables both.
+		// handler-bind, which puts the module in EH mode; wasmtime enables both.
 		String flags = "run";
 		ExecResult result = wasmtime.execInContainer("bash", "-c", "wasmtime " + flags + " " + path);
 		assertThat(result.getStdout()).as("stderr: %s", result.getStderr()).containsOnlyOnce("Summary:");

@@ -158,6 +158,43 @@ public final class Collections {
         return found;
     }
 
+    // A set among the two is asked for the other's elements, the first when both are sets;
+    // of two that are no sets the longer is asked, the second when they are as long.
+    public static boolean disjoint(Collection<?> c1, Collection<?> c2) {
+        Collection<?> asked = c2;
+        Collection<?> walked = c1;
+        boolean turned = c1 instanceof Set;
+        if (!turned && !(c2 instanceof Set)) {
+            int first = c1.size();
+            int second = c2.size();
+            if (first == 0 || second == 0) {
+                return true;
+            }
+            turned = first > second;
+        }
+        if (turned) {
+            asked = c1;
+            walked = c2;
+        }
+        for (Object e : walked) {
+            if (asked.contains(e)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static <T> void copy(List<? super T> dest, List<? extends T> src) {
+        if (src.size() > dest.size()) {
+            throw new IndexOutOfBoundsException("Source does not fit in dest");
+        }
+        ListIterator<? super T> into = dest.listIterator();
+        for (T e : src) {
+            into.next();
+            into.set(e);
+        }
+    }
+
     @SafeVarargs
     public static <T> boolean addAll(Collection<? super T> c, T... elements) {
         boolean changed = false;

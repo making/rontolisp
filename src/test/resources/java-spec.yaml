@@ -2672,6 +2672,17 @@ cases:
           static EnumLevel valueOf(int ordinal) { return values()[ordinal]; }
       }
 
+      // an interface's method left to the constants' bodies, as a method of the enum's own is
+      // left; the enum is sealed, so that a sealed interface permits it
+      sealed interface EnumRule extends IntUnaryOperator permits EnumStep { }
+
+      enum EnumStep implements EnumRule {
+          UP { public int applyAsInt(int n) { return n + 1; } },
+          DOUBLE { public int applyAsInt(int n) { return n * 2; } };
+
+          int twice(int n) { return applyAsInt(applyAsInt(n)); }
+      }
+
       class Enums {
           static EnumLevel next(EnumLevel level) {
               return switch (level) {
@@ -2692,6 +2703,11 @@ cases:
               EnumLevel[] copy = EnumLevel.values();
               copy[0] = null;
               System.out.println(EnumLevel.values()[0] + " " + copy.length + " " + EnumLevel.valueOf("HIGH").ordinal() + " " + EnumLevel.valueOf(1));
+              EnumRule rule = EnumStep.valueOf("DOUBLE");
+              System.out.println(rule.applyAsInt(5) + " " + EnumStep.UP.twice(5) + " " + EnumStep.UP.andThen(rule).applyAsInt(5) + " " + switch (rule) {
+                  case EnumStep.UP -> "up";
+                  case EnumStep.DOUBLE -> "double";
+              });
           }
       }
     expected: |
@@ -2700,6 +2716,7 @@ cases:
       No enum constant EnumOp.DIV
       MID HIGH true true true * HIGH true MID EnumOp$3 EnumLevel
       LOW 3 2 MID
+      10 7 12 double
   # A record's components are final fields with an accessor each, a canonical
   # constructor -- a compact one runs ahead of the stores -- and equals, hashCode and
   # toString over the components, unless the record declares its own. A last component of
@@ -4530,7 +4547,39 @@ cases:
               return Written.of(List.of(Part.of("first", first), Part.of("second", second)));
           }
 
+          interface Shape {
+          }
+
+          record Round(int r) implements Shape {
+          }
+
+          record Flat(int w) implements Shape {
+          }
+
+          static <T> T late(T other, Supplier<? extends T> made) {
+              return made.get();
+          }
+
+          static <T> String kind(Supplier<T> made, T other) {
+              return made.get().getClass().getSimpleName();
+          }
+
+          static <T> boolean holds(Supplier<? extends Collection<T>> made, T one) {
+              return made.get().contains(one);
+          }
+
+          // a type parameter an argument gave a value for takes what a lambda beside it
+          // gives too (JLS 18.5.2.2), but a constant its type would narrow
+          static void beside() {
+              Shape flat = late(new Round(1), () -> new Flat(2));
+              CharSequence text = late(new StringBuilder("sb"), () -> "string");
+              System.out.println(flat + " " + text + " " + late("a", () -> 1) + " " + late(List.of("a"), () -> new ArrayList<>()) + " "
+                      + kind(() -> 1, 'c') + " " + kind(() -> 'c', 1) + " " + kind(() -> 1, 2L) + " "
+                      + holds(() -> List.<Shape>of(new Round(1)), new Round(1)) + " " + late(1, () -> late("a", () -> late(2.0, () -> 'z'))));
+          }
+
           public static void main(String[] args) {
+              beside();
               Map<String, List<Integer>> groups = new HashMap<>();
               groups.put("a", new ArrayList<>());
               groups.get("a").add(1);
@@ -4597,6 +4646,7 @@ cases:
           }
       }
     expected: |
+      Flat[w=2] string 1 [] Integer Character Integer true z
       [1] [n0, n1, n2] 2 0 0 0
       [0, 4, 16] [0.5, 1.5, 4.5, 9.5, 16.5] [2, 2, 2, 2, 3] 30 014916
       fallback 1 3 true s 10 f 3 8
@@ -6148,6 +6198,59 @@ cases:
       }
 
       class TreeOrder {
+          // the pairs the order is asked about, in turn: which they are is the tree's shape,
+          // and a JDK's is the red-black tree its specification names
+          static int calls;
+          static long pairs;
+          static StringBuilder few = new StringBuilder();
+
+          static int asked(int x, int y) {
+              calls++;
+              pairs = pairs * 31 + x * 1000 + y;
+              if (few.length() < 150) {
+                  few.append(x).append(':').append(y).append(' ');
+              }
+              return Integer.compare(x, y);
+          }
+
+          static void shape() {
+              int state = 3;
+              TreeMap<Integer, Integer> m = new TreeMap<>(TreeOrder::asked);
+              for (int i = 0; i < 1500; i++) {
+                  state = state * 1103515245 + 12345;
+                  int k = (state >>> 8) % 120;
+                  switch ((state >>> 16) % 16) {
+                      case 0, 1, 2 -> m.put(k, i);
+                      case 3, 4 -> m.remove(k);
+                      case 5 -> m.merge(k, 1, (a, b) -> k % 2 == 0 ? null : a + b);
+                      case 6 -> m.computeIfAbsent(k, x -> x % 3 == 0 ? null : x);
+                      case 7 -> m.compute(k, (x, v) -> v == null ? 7 : null);
+                      case 8 -> pairs += m.putIfAbsent(k, 1) == null ? 1 : 2;
+                      case 9 -> pairs += m.getOrDefault(k, -1) + (m.replace(k, 5) == null ? 0 : 3);
+                      case 10 -> pairs += (m.remove(k, 5) ? 1 : 0) + (m.containsKey(k) ? 1 : 0) + (m.replace(k, 1, 2) ? 1 : 0);
+                      case 11 -> pairs += Objects.hash(m.floorKey(k), m.higherKey(k), m.pollFirstEntry());
+                      case 12 -> m.keySet().removeIf(x -> x % 11 == k % 11);
+                      case 13 -> {
+                          NavigableMap<Integer, Integer> part = m.subMap(k, true, k + 30, false);
+                          part.merge(k + 3, 4, Integer::sum);
+                          pairs += part.size() + (part.isEmpty() ? 0 : part.lastKey()) + Objects.hash(part.ceilingKey(k + 9), part.descendingMap().firstEntry());
+                      }
+                      case 14 -> {
+                          if (i % 5 == 0) {
+                              // a tree of the same keys, made of them in their order
+                              m = new TreeMap<>(m);
+                          }
+                      }
+                      default -> {
+                          TreeSet<Integer> set = new TreeSet<>(m.navigableKeySet());
+                          set.headSet(k).clear();
+                          pairs += set.size() + (set.descendingSet().contains(k) ? 1 : 0);
+                      }
+                  }
+              }
+              System.out.println(few + "" + calls + " " + pairs + " " + m.size());
+          }
+
           static void attempt(String label, Supplier<Object> s) {
               try {
                   System.out.println(label + " = " + s.get());
@@ -6157,6 +6260,7 @@ cases:
           }
 
           public static void main(String[] args) {
+              shape();
               // the keys in their order, and the members that find a neighbour
               TreeMap<String, Integer> m = new TreeMap<>();
               for (String w : "pear fig apple kiwi date banana cherry fig apple".split(" ")) {
@@ -6290,6 +6394,7 @@ cases:
           }
       }
     expected: |
+      93:123 96:93 96:123 96:96 93:96 96:123 123:96 93:96 96:123 96:123 123:96 96:93 102:93 102:96 93:123 123:96 96:93 73:96 52:96 52:73 20:50 23:20 23:50 23:96 12791 -3310859056503124761 45
       {apple=2, banana=1, cherry=1, date=1, fig=2, kiwi=1, pear=1} apple pear 2 2 null 1 true null
       apple=2 cherry=1 date fig=10 null kiwi=1 {apple=2, banana=1, cherry=1, date=1, fig=10, grape=3}
       {apple=2, banana=1, cherry=1} {fig=10, grape=3} {banana=1, cherry=1, date=1, fig=10} {grape=3, fig=10, date=1, cherry=1, banana=1, apple=2} [grape, fig, date, cherry, banana, apple] {grape=3, fig=10} grape
@@ -7400,6 +7505,23 @@ cases:
               String[] strings = new String[3];
               Arrays.setAll(strings, i -> "s" + i);
               System.out.println(array.length + array[2] + " " + Arrays.toString(new ArrayDeque<>(names).toArray(n -> new String[n])) + " " + Arrays.toString(ints) + Arrays.toString(longs) + Arrays.toString(doubles) + Arrays.toString(strings) + " " + Arrays.hashCode(longs) + " " + Arrays.hashCode(doubles) + " " + Arrays.hashCode(new double[] {0.0, -0.0, Double.NaN}) + " " + Arrays.hashCode(new char[] {'a', 'b'}) + " " + Arrays.hashCode(new boolean[] {true, false}) + " " + Arrays.hashCode(new short[] {1, -2}) + " " + Arrays.hashCode(new float[] {1.5f, -0.0f}) + " " + Arrays.hashCode((long[]) null));
+              List<Integer> into = new ArrayList<>(List.of(9, 9, 9, 9));
+              Collections.copy(into, List.of(1, 2, 3));
+              Integer[] held = {1, 3, 5, 7, 9};
+              Comparator<String> byLength = Comparator.comparingInt(String::length);
+              BinaryOperator<String> longer = BinaryOperator.maxBy(byLength), shorter = BinaryOperator.minBy(byLength);
+              BinaryOperator<Integer> most = BinaryOperator.maxBy(Comparator.naturalOrder());
+              System.out.println(into + " " + Collections.disjoint(into, List.of(4, 9)) + Collections.disjoint(Set.of(1, 2), List.of(3)) + Collections.disjoint(List.of(), into) + " " + longer.apply("a", "bb") + longer.apply("x", "y") + shorter.apply("bb", "a") + shorter.apply("x", "y") + most.apply(3, 4)
+                      + " " + Arrays.binarySearch(held, 1, 4, 9) + Arrays.binarySearch(held, 7, Comparator.reverseOrder()) + Arrays.binarySearch(held, 0, 3, 5, null) + Arrays.binarySearch(ints, 1, 4, 4) + Arrays.binarySearch(longs, 0, 2, 5L) + Arrays.binarySearch(doubles, 1, 3, 1.0) + Arrays.binarySearch("ace".toCharArray(), 0, 2, 'e'));
+              Arrays.fill(held, 1, 3, 0);
+              System.out.println(Arrays.toString(held));
+              for (Runnable each : List.<Runnable>of(() -> Collections.copy(new ArrayList<>(List.of(1)), into), () -> Collections.copy(List.of(1, 2, 3, 4), into), () -> Arrays.binarySearch(held, 3, 2, 1), () -> Arrays.fill(held, 2, 6, null), () -> BinaryOperator.minBy(null))) {
+                  try {
+                      each.run();
+                  } catch (RuntimeException ex) {
+                      System.out.println(ex);
+                  }
+              }
               Object[] a = {1, "two", new int[] {3, 4}, new Object[] {"five", new long[] {6L}}, null, new double[] {1.5}, new char[] {'c'}};
               Object[] b = {1, "two", new int[] {3, 4}, new Object[] {"five", new long[] {6L}}, null, new double[] {1.5}, new char[] {'c'}};
               Object[] c = {1, "two", new int[] {3, 5}, new Object[] {"five", new long[] {6L}}, null, new double[] {1.5}, new char[] {'c'}};
@@ -7452,6 +7574,7 @@ cases:
                   System.out.println(ex);
               }
               immutables();
+              asking();
               priorities();
           }
 
@@ -7472,7 +7595,10 @@ cases:
               }, () -> List.of(1, 2, 3).removeIf(x -> false), () -> List.of(1, 2, 3).contains(null), () -> List.of(1, 2, 3).get(3), () -> List.of(1, 2, 3).subList(1, 3).get(2), () -> Arrays.asList(1, 2).addAll(5, List.of()), () -> Collections.unmodifiableList(new ArrayList<>(List.of(1))).addAll(List.of()), () -> new java.util.concurrent.CopyOnWriteArrayList<>(List.of(1, 2)).reversed().get(-1), () -> Arrays.asList(1, 2, 3).reversed().retainAll(List.of(1, 3)), () -> ((Comparable) 1).compareTo("a"), () -> new TreeSet<Object>(List.of(1, "b")), () -> Stream.of(1, null, 2).toList().get(3), () -> Stream.of(1, null, 2).toList().reversed().set(0, 1), () -> {
                   List<Integer> listed = Stream.of(1, null, 2).toList();
                   return listed.contains(null) + " " + listed.subList(0, 2).indexOf(null) + " " + listed.getClass().getName();
-              }};
+              }, () -> removed(List.of(1).iterator()), () -> removed(Arrays.asList(1, 2).iterator()), () -> Arrays.asList(1, 2).remove(Integer.valueOf(2)), () -> {
+                  Collections.unmodifiableList(new ArrayList<>(List.of(1))).listIterator().set(2);
+                  return "set";
+              }, () -> Set.of(1).contains(null), () -> Map.of(1, 2).get(null), () -> Map.of(1, 2).containsValue(null), () -> Map.of().getOrDefault(null, 3), () -> Map.of(1, 2).keySet().contains(null), () -> Map.of(1, 2).entrySet().contains(null), () -> (List.of() == List.of()) + " " + (Set.of() == Set.of()) + " " + (Map.of() == Map.of())};
               StringBuilder answers = new StringBuilder();
               for (Supplier<?> each : asked) {
                   try {
@@ -7501,6 +7627,59 @@ cases:
               Map<Integer, Integer> map = Map.of(1, 2), entries = Map.ofEntries(Map.entry(3, 4));
               Set<Integer> keys = map.keySet();
               System.out.println((List.copyOf(listed) == listed) + " " + (List.copyOf(single) == single) + " " + (List.copyOf(collected) == collected) + " " + (List.copyOf(part) == part) + " " + (List.copyOf(nulls) == nulls) + " " + (List.copyOf(Collections.unmodifiableList(listed)) == listed) + " " + (Set.copyOf(set) == set) + " " + (Set.copyOf(copied) == copied) + " " + (Set.copyOf(keys) == keys) + " " + (Set.copyOf(Collections.unmodifiableSet(set)) == set) + " " + (Map.copyOf(map) == map) + " " + (Map.copyOf(entries) == entries) + " " + (Map.copyOf(Collections.unmodifiableMap(map)) == map) + " " + List.copyOf(part) + Set.copyOf(keys) + Map.copyOf(Collections.unmodifiableMap(map)));
+          }
+
+          static String removed(Iterator<?> it) {
+              it.remove();
+              return "removed";
+          }
+
+          // fewer than 32 elements are sorted by the comparisons a JDK makes: the pairs a
+          // comparator is asked about, in their order, of runs up and down and of none, and the
+          // order an answer that contradicts itself leaves
+          static void asking() {
+              int[] state = {7};
+              long pairs = 0;
+              int calls = 0;
+              StringBuilder few = new StringBuilder();
+              for (int round = 0; round < 400; round++) {
+                  int n = round % 32, shape = round % 5;
+                  List<int[]> sorted = new ArrayList<>();
+                  for (int i = 0; i < n; i++) {
+                      state[0] = state[0] * 1103515245 + 12345;
+                      int any = (state[0] >>> 8) % (shape < 2 ? 1000 : 6);
+                      sorted.add(new int[] {shape == 3 ? -i + any / 5 : shape == 4 ? i / 9 * -9 + i : any, i});
+                  }
+                  List<Integer> asked = new ArrayList<>();
+                  Comparator<int[]> noted = (a, b) -> {
+                      asked.add(a[1] * 100 + b[1]);
+                      return round(shape) ? a[0] > b[0] ? 1 : -1 : Integer.compare(a[0], b[0]);
+                  };
+                  if (round % 3 == 0) {
+                      sorted.sort(noted);
+                  } else if (round % 3 == 1) {
+                      int[][] array = sorted.toArray(new int[0][]);
+                      Arrays.sort(array, n / 4, n, noted);
+                      sorted = Arrays.asList(array);
+                  } else {
+                      sorted = sorted.stream().sorted(noted).toList();
+                  }
+                  calls += asked.size();
+                  for (int each : asked) {
+                      pairs = pairs * 31 + each;
+                  }
+                  for (int[] each : sorted) {
+                      pairs = pairs * 31 + each[1];
+                  }
+                  if (round == 7 || round == 8) {
+                      few.append(asked).append(' ');
+                  }
+              }
+              System.out.println(few + "" + calls + " " + pairs);
+          }
+
+          static boolean round(int shape) {
+              return shape == 2;
           }
 
           // a priority queue is a binary heap in an array: its text and its walk are the
@@ -7776,6 +7955,13 @@ cases:
       java.lang.NullPointerException: key can't be null
       made x [2, 3, 4, 5, 1] 0 7 -1 9 true[9, 2, 3, 9, 2, 3, 4, 9, 2] false
       3zzz [x, yy, zzz] [0, 1, 4, 9, 16][1, 1048576, 1099511627776][0.0, 0.5, 1.0][s0, s1, s2] 32536864 -66030497 -494497 4066 40359 990 943719361 0
+      [1, 2, 3, 9] falsetruetrue bbxax4 -5-122-22-3
+      [1, 0, 0, 7, 9]
+      java.lang.IndexOutOfBoundsException: Source does not fit in dest
+      java.lang.UnsupportedOperationException
+      java.lang.IllegalArgumentException: fromIndex(3) > toIndex(2)
+      java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 6
+      java.lang.NullPointerException
       true false false true false false -480553787 -479630266 0 true true false
       k=1 1 k=5 110 false true k1 null=null false
       [1.0, -1.0][1.0, 2.5][1.0, NaN][2.0, 0.25][2.0, 0.5] -1.0 1 null fallback /: UTF-8 true true 25 25
@@ -7784,10 +7970,11 @@ cases:
       OptionalLong[42] OptionalLong.empty truefalsetrue 42 7 8 42 truefalse 420 42+none null
       true null false unset UnsupportedOperationException UnsupportedOperationException UnsupportedOperationException NullPointerException NullPointerException ClassCastException java.util
       java.util.NoSuchElementException: No value present
-      false, false, [2], false, false false, null null, UnsupportedOperationException, UnsupportedOperationException, IndexOutOfBoundsException Index 2 out of bounds for length 2, IndexOutOfBoundsException Index: 0, IndexOutOfBoundsException Index: 1, Size: 1, UnsupportedOperationException, UnsupportedOperationException, NoSuchElementException, IllegalStateException, UnsupportedOperationException, NullPointerException, ArrayIndexOutOfBoundsException Index 3 out of bounds for length 3, IndexOutOfBoundsException Index 2 out of bounds for length 2, IndexOutOfBoundsException Index: 5, Size: 2, UnsupportedOperationException, ArrayIndexOutOfBoundsException Index 2 out of bounds for length 2, UnsupportedOperationException, ClassCastException, ClassCastException, ArrayIndexOutOfBoundsException Index 3 out of bounds for length 3, UnsupportedOperationException, true 1 java.util.ImmutableCollections$ListN, 
+      false, false, [2], false, false false, null null, UnsupportedOperationException, UnsupportedOperationException, IndexOutOfBoundsException Index 2 out of bounds for length 2, IndexOutOfBoundsException Index: 0, IndexOutOfBoundsException Index: 1, Size: 1, UnsupportedOperationException, UnsupportedOperationException, NoSuchElementException, IllegalStateException, UnsupportedOperationException, NullPointerException, ArrayIndexOutOfBoundsException Index 3 out of bounds for length 3, IndexOutOfBoundsException Index 2 out of bounds for length 2, IndexOutOfBoundsException Index: 5, Size: 2, UnsupportedOperationException, ArrayIndexOutOfBoundsException Index 2 out of bounds for length 2, UnsupportedOperationException, ClassCastException, ClassCastException, ArrayIndexOutOfBoundsException Index 3 out of bounds for length 3, UnsupportedOperationException, true 1 java.util.ImmutableCollections$ListN, UnsupportedOperationException, UnsupportedOperationException remove, UnsupportedOperationException remove, UnsupportedOperationException, NullPointerException, NullPointerException, NullPointerException, NullPointerException, NullPointerException, NullPointerException, true true true, 
       {k=1} 1 0 [k][1][k=1] true 106 true true falsefalse 12false 2[x, x] -1
       [] [] {} true true true true true false 0 true java.util.Collections$EmptyList
       true true true false false false true true false false true true false [1][1]{1=2}
+      [201, 302, 302, 301, 403, 401, 503, 502, 603, 602, 605] [100, 201, 302, 301, 302, 401, 403, 402, 503, 502, 504, 603, 604, 605, 702, 705, 706] 16220 -1733259348792263468
       [1, 1, 2, 3, 3, 8, 7, 5, 6, 9] 1 1123356789 true [1, 1, 2, 5, 3, 8, 7, 9, 6] true [1, 1, 5, 3, 7, 9] [1, 2, 3, 6, 5, 4, 7, 8, 9] true6
       1 3 2 5 9 7x 8x 6 4x | [1, 3, 2, 5, 9, 6] hightop[Chore[name=mid, rank=5], Chore[name=low, rank=1]] [c, b, a]c true
       IllegalArgumentException, NullPointerException, NoSuchElementException, IllegalStateException, ConcurrentModificationException, ClassCastException, IllegalArgumentException, 
@@ -9619,7 +9806,82 @@ cases:
                   System.out.println(counts);
               }
 
+          static Stream<String> fruit() {
+              return Stream.of("pear", "fig", "apple", "fig");
+          }
+
+          // a member called on what was collected: the stream says what the type
+          // parameters of the collector are (JLS 18.5.2)
+          static void chained() {
+              int[] told = {fruit().collect(Collectors.toList()).get(2).length(),
+                      fruit().collect(Collectors.toSet()).stream().mapToInt(String::length).sum(),
+                      fruit().collect(Collectors.toCollection(TreeSet::new)).last().length(),
+                      fruit().collect(Collectors.toCollection(() -> new TreeSet<>(Comparator.comparing(s -> -s.length())))).first().length(),
+                      fruit().collect(Collectors.mapping(s -> s + "!", Collectors.toCollection(ArrayDeque::new))).peekLast().length(),
+                      fruit().collect(Collectors.groupingBy(Function.identity(), TreeMap::new, Collectors.counting())).firstKey().length(),
+                      fruit().collect(Collectors.groupingBy(String::length, TreeMap::new, Collectors.toCollection(TreeSet::new))).lastEntry().getValue().first().length(),
+                      fruit().collect(Collectors.partitioningBy(s -> s.length() > 3)).get(true).get(1).length(),
+                      fruit().collect(Collectors.toMap(s -> s, String::length, (a, b) -> a, LinkedHashMap::new)).entrySet().iterator().next().getKey().length(),
+                      fruit().collect(Collectors.collectingAndThen(Collectors.toCollection(ArrayList::new), l -> {
+                          Collections.reverse(l);
+                          return l;
+                      })).get(1).length(),
+                      Stream.of(3, 1, 2).collect(Collectors.toCollection(TreeSet::new)).descendingSet().first() + 1};
+              System.out.println(Arrays.toString(told));
+              for (var e : fruit().collect(Collectors.groupingBy(String::length)).entrySet()) {
+                  System.out.print(e.getKey() + 1 + e.getValue().get(0).length() + " ");
+              }
+              fruit().collect(Collectors.groupingBy(Function.identity(), Collectors.counting())).entrySet().stream()
+                      .sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey())).limit(2)
+                      .forEach(e -> System.out.print(e.getKey().length() + e.getValue() + " "));
+              // wanted as a type above the one collected
+              Object sizes = fruit().collect(Collectors.groupingBy(s -> s.length(), TreeMap::new, Collectors.counting()));
+              Map<?, ? extends Number> wild = fruit().collect(Collectors.toMap(s -> s, s -> s.length(), (a, b) -> a, TreeMap::new));
+              List<Object> objects = fruit().collect(Collectors.toList());
+              objects.add(1);
+              System.out.println(sizes + " " + wild + " " + objects);
+          }
+
+          // a collector of the program's own class: its finisher is applied only where its
+          // characteristics have no IDENTITY_FINISH, and those made of it report them
+          record Own(boolean whole) implements Collector<String, StringBuilder, Object> {
+              public Supplier<StringBuilder> supplier() {
+                  return StringBuilder::new;
+              }
+
+              public BiConsumer<StringBuilder, String> accumulator() {
+                  return StringBuilder::append;
+              }
+
+              public BinaryOperator<StringBuilder> combiner() {
+                  return StringBuilder::append;
+              }
+
+              public Function<StringBuilder, Object> finisher() {
+                  return whole ? null : text -> "<" + text + ">";
+              }
+
+              public Set<Characteristics> characteristics() {
+                  return whole ? Set.of(Characteristics.IDENTITY_FINISH) : Set.of(Characteristics.UNORDERED);
+              }
+          }
+
+          static void owned() {
+              for (Own own : List.of(new Own(true), new Own(false))) {
+                  System.out.println(fruit().collect(own) + " " + fruit().collect(Collectors.groupingBy(String::length, own)) + " "
+                          + fruit().collect(Collectors.partitioningBy(s -> s.length() > 3, own)) + " "
+                          + fruit().collect(Collectors.mapping(s -> s + ".", own)) + " " + Collectors.mapping((String s) -> s, own).characteristics()
+                          + Collectors.groupingBy((String s) -> s, own).characteristics());
+              }
+              Collector<String, StringBuilder, Object> given = Collector.of(StringBuilder::new, StringBuilder::append, StringBuilder::append,
+                      text -> "<" + text + ">", Collector.Characteristics.IDENTITY_FINISH);
+              System.out.println(fruit().collect(given) + " " + fruit().collect(Collectors.groupingBy(String::length, given)) + " "
+                      + fruit().collect(Collectors.collectingAndThen(given, text -> text)) + " " + given.characteristics().contains(null));
+          }
+
           public static void main(String[] args) {
+              chained();
+              owned();
               List<String> words = List.of("apple", "fig", "kiwi", "plum", "pear", "banana", "fig");
               List<Person> people = people();
               // the lists and sets
@@ -9993,6 +10255,11 @@ cases:
           }
       }
     expected: |
+      [5, 12, 4, 5, 4, 5, 5, 5, 4, 5, 4]
+      7 9 11 5 6 {3=2, 4=1, 5=1} {apple=5, fig=3, pear=4} [pear, fig, apple, fig, 1]
+      pearfigapplefig {3=figfig, 4=pear, 5=apple} {false=figfig, true=pearapple} pear.fig.apple.fig. [IDENTITY_FINISH][IDENTITY_FINISH]
+      <pearfigapplefig> {3=<figfig>, 4=<pear>, 5=<apple>} {false=<figfig>, true=<pearapple>} <pear.fig.apple.fig.> [UNORDERED][]
+      pearfigapplefig {3=figfig, 4=pear, 5=apple} <pearfigapplefig> false
       [apple, fig, kiwi, plum, pear, banana, fig, more]
       [plum, banana, apple, kiwi, pear, fig] 6
       [apple, fig, kiwi, plum, pear, banana, fig]
@@ -14425,6 +14692,37 @@ cases:
               StringBuilder cut = new StringBuilder().append((char) 0xD83D).append('x').append(low).deleteCharAt(1);
               StringBuilder turned = new StringBuilder().append(low).append(high).reverse();
               System.out.println(appended + " " + added + " " + streamed + " " + put + " " + cut + " " + turned + " " + (high + low) + high.concat(low) + String.join("", high, low) + " " + appended.toString().equals(smile) + added.equals(smile) + streamed.toString().equals(smile) + (high + low).equals("\uD83D\uDE00") + " " + smile.chars().count() + " " + smile.chars().sum() + " " + added.codePointCount(0, added.length()) + " " + added.hashCode() + " " + added.codePointAt(1) + " " + new String(smile.toCharArray()).equals(smile));
+              written(smile);
+          }
+
+          // a half written alone is a question mark, and two written one after the other
+          // the character they spell: a high one waits for the next print to its stream
+          static void written(String smile) {
+              for (char unit : smile.toCharArray()) {
+                  System.out.print(unit);
+              }
+              smile.chars().forEach(unit -> System.out.print((char) unit));
+              smile.chars().mapToObj(unit -> (char) unit).forEach(System.out::print);
+              System.out.println();
+              for (char unit : smile.toCharArray()) {
+                  System.out.print(unit + " ");
+              }
+              char high = smile.toCharArray()[1], low = smile.toCharArray()[2];
+              System.out.print(high);
+              System.out.print("x");
+              System.out.print(low);
+              System.out.print(high);
+              System.out.print(high);
+              System.out.print("");
+              System.out.flush();
+              System.out.printf("%c|", low);
+              System.out.println(high);
+              System.out.println(low + "|" + low + high + high + low + low);
+              PrintStream out = System.out;
+              out.print(high);
+              out.append(low).println(high);
+              System.out.println(Arrays.toString(String.valueOf(high).getBytes())
+                      + Arrays.toString((high + "" + low + low).getBytes(StandardCharsets.UTF_8)));
           }
       }
     expected: |
@@ -14459,6 +14757,11 @@ cases:
       java.lang.IndexOutOfBoundsException: Range [2, 1) out of bounds for length 3
       d83d \\uD83D
       a😀b a😀b a😀b a😀b 😀 😀 😀😀😀 truetruetruetrue 4 112384 3 57849694 128512 true
+      a😀ba😀ba😀b
+      a ? ? b ?x??😀|?
+      ?|??😀?
+      😀?
+      [63][-16, -97, -104, -128, 63]
   # java.util.regex is the engine every front end shares (eval/regex.lisp): Pattern and
   # Matcher over it, the String members that take a pattern, the refusals as the
   # library's exceptions. A split by a constant text with no operator needs no engine.
@@ -22498,6 +22801,24 @@ standalone:
           record Pair<A, B extends List<A>>(A first, B second, int[] counts) {
           }
 
+          sealed interface Rated permits Rate, Loose {
+              int rate();
+          }
+
+          enum Rate implements Rated {
+              ONE {
+                  public int rate() {
+                      return 1;
+                  }
+              }
+          }
+
+          non-sealed class Loose implements Rated {
+              public int rate() {
+                  return 0;
+              }
+          }
+
           class Held {
               <V> Held(V value, List<V> more) {
               }
@@ -22508,6 +22829,11 @@ standalone:
                       int.class, String[].class, ArrayList.class, Map.Entry.class, Integer.class, Comparable.class)) {
                   System.out.println(type.toGenericString() + " | " + typeKind(type.getGenericSuperclass()) + " | "
                           + typeKinds(type.getGenericInterfaces()) + " | " + typeKinds(type.getTypeParameters()));
+              }
+              record Here(int at) {
+              }
+              for (Class<?> type : List.of(Rated.class, Rate.class, Rate.ONE.getClass(), Loose.class, Here.class)) {
+                  System.out.println(type.getName() + " " + Modifier.toString(type.getModifiers()) + " " + type.isEnum() + type.isSealed());
               }
               for (String name : List.of("value", "numbers", "sinks", "values", "lists", "entry")) {
                   Field field = Box.class.getDeclaredField(name);
@@ -23579,6 +23905,11 @@ standalone:
       public abstract static interface java.util.Map$Entry<K,V> | none | [] | [variable K, variable V]
       public final class java.lang.Integer | class java.lang.Number | [parameterized java.lang.Comparable<java.lang.Integer>, class java.lang.constant.Constable, class java.lang.constant.ConstantDesc] | []
       public abstract interface java.lang.Comparable<T> | none | [] | [variable T]
+      Classes$Rated abstract static interface falsetrue
+      Classes$Rate abstract static truetrue
+      Classes$Rate$1 final falsefalse
+      Classes$Loose  falsefalse
+      Classes$1Here static final falsefalse
       variable T / T Classes$Box.value
       parameterized java.util.List<? extends java.lang.Number> / java.util.List<? extends java.lang.Number> Classes$Box.numbers
       parameterized java.util.Map<java.lang.String, ? super java.lang.Integer> / java.util.Map<java.lang.String, ? super java.lang.Integer> Classes$Box.sinks
@@ -46633,6 +46964,9 @@ refused:
     - name: a-class-leaving-out-abstract-methods-is-told-the-last-declared
       body: 'abstract class Above { abstract int a(); abstract int b(); abstract int c(); } class Under extends Above { int b() { return 0; } }'
       error: "Under is not abstract and does not override abstract method c() in Above"
+    - name: a-constant-with-no-body-of-an-enum-leaving-out-a-method
+      body: 'enum Mixed implements java.util.function.IntSupplier { A { public int getAsInt() { return 1; } }, B; }'
+      error: "Mixed is abstract; cannot be instantiated"
     - name: an-abstract-method-is-not-called-through-super
       body: 'abstract class Above { abstract int a(); } class Under extends Above { int a() { return super.a(); } }'
       error: "abstract method a() in Above cannot be accessed directly"

@@ -1,8 +1,8 @@
 # 言語との差異
 
 サブセットであることは設計上の選択です。サブセットが受け付けるプログラムの動作が言語仕様と
-異なる箇所はここに挙げたとおりで、`.wasm` の[スレッド](#threads)と、`.wasm` が単独で書き出す
-サロゲートペアの片割れ（後述の文字列の項）を除けば、どのバックエンドでも同じです。
+異なる箇所はここに挙げたとおりで、`.wasm` の[スレッド](#threads)と、`.wasm` が書き出す
+サロゲートペアの片割れの一部（後述の文字列の項）を除けば、どのバックエンドでも同じです。
 
 ## 動作が異なる点
 
@@ -14,11 +14,13 @@
 下位サロゲートは 2 つが表す 1 文字になり、元の文字列に戻ります。`StringBuilder` は 1 つずつ
 追加されたコード単位をそのまま保持するので、ペアの 2 つを 1 つずつ追加すると、`length` と
 `charAt` は 2 つと数えます。`toUpperCase` と `toLowerCase` は 1 文字を 1 文字に変えます。
-`"ß".toUpperCase()` は `ß` です（JDK は `SS` を返します）。相手のないサロゲートは、UTF-8
-では 3 バイトになります（JDK は `?` を書きます）。標準出力に書くと、相手のないサロゲートは
-`?` になり、続けて出力したペアの 2 つは 2 つが表す文字になります。ここまでは JDK と同じですが、
-wasm ではそれぞれが 3 バイトになります。`Character.getNumericValue` は、数を表すが数字では
-ない文字（`'Ⅷ'`、`'²'`、`'½'`）に -1 を返します（JDK は 8、2、-2 を返します）。
+`"ß".toUpperCase()` は `ß` です（JDK は `SS` を返します）。相手のないサロゲートは UTF-8 でも
+標準出力でも `?` になり、続けて出力したペアの 2 つは 2 つが表す文字になります。ここまでは JDK と
+同じです。片割れが現れうるかどうかは、プログラムのソースから判断します。片割れが、計算した
+数値からキャストしたものか、`StringBuilder` に追加しただけのものしかないプログラムでは、相手の
+ないサロゲートは `getBytes` で 3 バイトになり、wasm では標準出力でも 3 バイトになります。
+`Character.getNumericValue` は、数を表すが数字ではない文字（`'Ⅷ'`、`'²'`、`'½'`）に -1 を
+返します（JDK は 8、2、-2 を返します）。
 
 ```java
 void main() {
@@ -251,7 +253,8 @@ Caused by: java.lang.IllegalStateException: insufficient funds: 30
 `protected` のフィールドには、そのクラスのサブクラスならどこからでもアクセスできます（JDK の
 クラスのフィールドにはどのクラスからでも）。言語仕様では、インスタンスフィールドにはサブクラス
 自身の型の参照を通してだけアクセスできます。`protected` のコンストラクタには、サブクラスから
-`new` でアクセスできます。言語仕様では `super(..)` を通してだけアクセスできます。コンパイラが表示する警告のうち、
+`new` でアクセスできます。言語仕様では `super(..)` を通してだけアクセスできます。それより前に書いた
+パターンに支配される `case` ラベルもエラーにならず、その本体は実行されません。コンパイラが表示する警告のうち、
 表示するのは呼び出し、変換、キャスト、可変長引数の
 [unchecked の警告](index.md#unchecked-warnings)と、到達しない `catch` 節の警告だけです。
 
@@ -281,23 +284,30 @@ rontolisp が割り当てる識別番号と、`Name@` にその番号の 16 進�
 大きくなります。`WeakHashMap` の null キーは最初にたどられます。JDK では、その位置は実行のたびに
 変わります。
 
-**`TreeMap` とソートがコンパレータに比べさせる組は JDK と異なります。** 木の均衡の取り方が違い、
-オブジェクトのソートは rontolisp 独自のマージソートであるため、呼び出しを数えたり表示したりする
-コンパレータには、別の組が別の回数で渡されます。順序とマップの答えは JDK と同じです。マップの
-`keySet()`、`values()`、`entrySet()`、`descendingMap()` は呼ぶたびに新しいビューです。JDK のマップは
-毎回同じオブジェクトを返します。そのため `m.values().equals(m.values())` は `false` です。
+**32 要素以上のソートがコンパレータに比べさせる組は JDK と異なります。** そのようなソートは
+rontolisp 独自のマージソートであるため、呼び出しを数えたり表示したりするコンパレータには、別の組が
+別の回数で渡されます。答えが矛盾するコンパレータでは順序も異なり、JDK のソートなら
+`Comparison method violates its general contract!` で拒むことがあります。それ以外のコンパレータでは
+順序は JDK と同じです。32 要素未満のソートは、JDK と同じ組を同じ順に比べます。`TreeMap` と
+`TreeSet` が比べる組も JDK と同じですが、範囲のビュー（`subMap`、`headMap`、`tailMap`、`subSet`
+など）は異なります。ビューの `size()` は呼ぶたびに範囲の端を比べます。JDK のものは、マップが変わるまで
+1 度しか比べません。ビューの `keySet()` を通した削除が比べる組は JDK より少なくなります。
+
+**マップのビューは呼ぶたびに作られます。** `keySet()`、`values()`、`entrySet()`、`descendingMap()` は
+新しいビューを返します。JDK のマップは毎回同じオブジェクトを返します。そのため
+`m.values().equals(m.values())` は `false` です。
 
 **変更できないコレクションの答えのいくつかは JDK と異なります。** 要素が 1 個か 2 個の
 `List.of` のリストは、範囲外の添字を `ArrayIndexOutOfBoundsException: Index 2 out of bounds for
-length 2` で拒みます。JDK は `IndexOutOfBoundsException: Index: 2 Size: 2` です。`List.of` のリスト、
-`Stream.toList()` のリスト、ギャザラーの窓のイテレータは、`next()` 前の `remove()` で
-`IllegalStateException` を投げます。JDK は `UnsupportedOperationException` です。`Set.of` のセットと `Map.of` のマップは、`null` を問われても
-答えます（`contains(null)` は `false`）。JDK は `NullPointerException` を投げます。そのマップの
-ビューは、何も変えない変更も拒みます。`Arrays.asList` のリストは削除をメッセージなしで拒みます。
-JDK のメッセージは `remove` です。`List.of()`、`Set.of()`、`Map.of()` と、空のストリームの
-`toList()` が作るリストは、呼ぶたびに新しいオブジェクトです。`AbstractList` 系のリストのイテレータが
-末尾を越えると `NoSuchElementException` を投げ、その原因は空です。JDK ではリストの
-`IndexOutOfBoundsException` が原因になります。
+length 2` で拒みます。JDK は `IndexOutOfBoundsException: Index: 2 Size: 2` です。`Map.of` のマップの
+ビューは、何も変えない変更も拒みます。`Collections.unmodifiableSet` と `unmodifiableCollection` の
+イテレータ、`unmodifiableMap` のビューのイテレータは、削除をメッセージ `remove` で拒みます。JDK では
+メッセージがありません。`List.of()`、`Set.of()`、`Map.of()` は JDK と同じくそれぞれ 1 つの
+オブジェクトを返します。空の配列の `List.of`、`Map.ofEntries()`、空のコレクションの `copyOf`、
+空のストリームの `toList()` と `toUnmodifiableList()` が作るリストは、呼ぶたびに新しい
+オブジェクトです。
+`AbstractList` 系のリストのイテレータが末尾を越えると `NoSuchElementException` を投げ、その原因は
+空です。JDK ではリストの `IndexOutOfBoundsException` が原因になります。
 
 **リストの一部（`subList`）とリストのイテレータは、背後で行われた変更を JDK と同じように拒みます。**
 `AbstractList.modCount` という変更回数を使います。`ArrayList`、`LinkedList`、`Vector` はこれを
@@ -532,7 +542,8 @@ JDK 25 と同じアノテーションを持ちます（`Runnable` の `@Function
 プログラムのクラス、到達可能性メタデータが宣言するライブラリのクラス、JDK のクラス（JDK 25 と同じ。
 クラス自身の分と、メンバーを答えるクラスではメンバーの分）について、宣言が名指す型を返します。
 それ以外のライブラリのクラスは、`native-image` がメタデータなしで答えるのと同じく、クラス自身の
-型パラメータ、スーパークラス、インターフェースを返します。
+型パラメータ、スーパークラス、インターフェースを返します。`Class.toGenericString()` は `sealed` と
+`non-sealed` を書きません（シールされているかどうかは `isSealed()` が返します）。
 JDK のパッケージにあるこのサブセット独自のクラスのうち JDK の公開クラスでないもの（`List.of(..)` が
 作るもの、マップの `values()` など）と、インターフェースのラムダ式のクラスには、ジェネリックな型の
 情報がありません。`getGenericSuperclass` と `getGenericInterfaces` は `getSuperclass` と
@@ -828,9 +839,10 @@ JDK にあるドメインのコンストラクタと、パーミッションは�
 閉じられます。ここまでは JDK と同じです。後の段が例外を投げた場合は閉じられません。JDK は
 この場合も閉じます。`iterator()` と `Stream.concat` は、このストリームの要素を 1 つずつ
 取り出します。JDK は全部を取り出してから最初の要素を渡します。
-コレクターの `finisher` は、`characteristics()` の内容にかかわらず必ず呼ばれます。
-プログラム自身のクラスのコレクターから作ったコレクター（`mapping`、`groupingBy`）は、
-元のコレクターの特性を引き継ぎません。このサブセットのクラスのスプリッテレーターは分割しません。
+プログラム自身のクラスのコレクターから作ったコレクター（`groupingBy`、`partitioningBy`、
+`collectingAndThen`、`teeing`）は、元のコレクターのメンバーを JDK とは異なる順で呼びます。元の
+コレクターのメンバーが返す `null` は、コレクターを使うまで拒みません。このサブセットのクラスの
+スプリッテレーターは分割しません。
 `trySplit` は `null` を返します。スプリッテレーターで読んでいる途中にコレクションを変更すると、
 次の要素を渡す前に `ConcurrentModificationException` が投げられます。JDK はその要素を
 渡してから投げます。
@@ -991,9 +1003,9 @@ initial attribute`）。ファイルとコピーのビットはホストの既�
 **`CharBuffer` はテキストをそのままラップします。** `String` ではない `CharSequence` は `charAt`
 で読むので、基本多言語面の外の文字は 1 要素です。JDK では 2 要素です。
 
-**`Charset.encode` は `getBytes` と同じバイトを書きます。** 対のないサロゲートは UTF-8 では
-3 バイトです（[動作が異なる点](#what-differs)）。JDK は `?` を書きます。`CharsetEncoder` は
-JDK と同じく、これを不正な入力とみなして置換値の `?` を書きます。
+**`Charset.encode` は `getBytes` と同じバイトを書きます。** `getBytes` が相手のないサロゲートを
+3 バイトにする場合は（[動作が異なる点](#what-differs)）、`encode` も 3 バイトにします。
+`CharsetEncoder` は JDK と同じく、これを不正な入力とみなして置換値の `?` を書きます。
 
 **ダイレクトバッファーは、どの単位サイズでも割り切れるアドレスから始まります。**
 ダイレクトバッファーの `alignmentOffset` と `alignedSlice` はそのように答えるので、16 バイト

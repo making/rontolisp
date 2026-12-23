@@ -510,7 +510,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * {@link #component}. When {@code true}, {@code rontolisp:fetch} compiles on the
 		 * reactor: the call falls through to the {@code HostFetchLibrary} splice, whose
 		 * transport is one injected host import
-		 * {@code env.fetch(request-json) -> response-json} riding the ordinary
+		 * {@code env.fetch(request-json, body) -> response-json} riding the ordinary
 		 * {@code wasm-import} machinery. The zero-import default is unchanged -- a
 		 * program that never fetches gets no splice and no import.
 		 * @param hostFetch whether {@code rontolisp:fetch} lowers to the host import
@@ -920,8 +920,22 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @return the index of the first export wrapper type
 	 */
 	private int fixedTypeCount() {
+		return caughtTypeIndex() + (this.catches ? 1 : 0);
+	}
+
+	/**
+	 * The index of {@code () -> ((ref null eq), (ref null exn))}, the block type of a
+	 * protected region's landing pad ({@link WasmUnwindProtectCompiler}): the payload and
+	 * the exception a {@code catch_ref} of either tag hands its label. Right after the
+	 * host-reference box, so adding it moves no existing type index. Only meaningful in
+	 * EH mode ({@link #catches}).
+	 */
+	private int caughtTypeIndex() {
 		return hostRefTypeIndex() + (this.usesHostRefs ? 1 : 0);
 	}
+
+	/** Whether this compilation is in EH mode, so the module declares the type above. */
+	private boolean catches;
 
 	/**
 	 * The index of the host-reference box, {@code (struct (field externref))}: right
@@ -3191,12 +3205,11 @@ public final class WasmLispCompiler implements LispCompiler {
 	// amount of code loaded, and a copying collector needs roughly twice the live set as
 	// headroom before it stops collecting every few hundred KB. A fixed 16 MiB covered
 	// the biggest stack while that was cl-postgres alone; rove on top of it pushed the
-	// live set past what 16 MiB buys, and on wasmtime 47 that is not merely slow but
-	// WRONG -- the copying collector loses a live reference when it runs during an
-	// exception unwind (.kb/wasm-gc-heap-pregrow.md) -- so the size follows the program
-	// instead of being guessed once. Measured on that stack: 3.3 MB of emitted defuns
-	// still collects at a 26.5 MiB heap and stops at 32 MiB, i.e. ~9x; 16x leaves the
-	// same ~2x margin over the live set that the heap-size sweep found the plateau at.
+	// live set past what 16 MiB buys, so the size follows the program instead of being
+	// guessed once (.kb/wasm-gc-heap-pregrow.md). Measured on that stack: 3.3 MB of
+	// emitted defuns still collects at a 26.5 MiB heap and stops at 32 MiB, i.e. ~9x;
+	// 16x leaves the same ~2x margin over the live set that the heap-size sweep found
+	// the plateau at.
 	static final int GC_HEAP_PREGROW_CODE_FACTOR = 16;
 
 	/** The bump heap a program with no static data of its own still gets, in pages. */
@@ -3875,7 +3888,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// one shape: with the reply body in band there is no second import, no
 				// pull and no mid-body failure to warn about.
 				boolean split = declaresImport(program, FetchResponseShape.HOST_BODY_IMPORT_FIELD);
-				CompileWarnings.note("--host-fetch: this module imports env.fetch(request-json) -> " + (split
+				CompileWarnings.note("--host-fetch: this module imports env.fetch(request-json, body) -> " + (split
 						? "response-head-json and env.readResponseBody(" + (this.reentrant ? "reply-id, " : "")
 								+ "ptr, cap) -> i32, and every rontolisp:fetch crosses both"
 								+ " -- the head with the call, the reply BODY pulled out of band afterwards (0 = end"
@@ -3917,7 +3930,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// (compiler/DeadTypeBranchPruner, .kb/optimize-dead-code-elimination.md).
 			// After the rewrite above: it is what closes the funcall-dispatch gate on a
 			// clack Worker, and the pruner declines while the gate is open.
-			program = DeadTypeBranchPruner.prune(program);
+			program = DeadTypeBranchPruner.prune(program, LispMacroExpander.usesRestartSystem(program));
 		}
 		// rontolisp:await placement is checked on the raw forms; then every
 		// async-defun/async-lambda lowers to an ordinary defun/lambda over the
@@ -4294,7 +4307,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				(form, failure) -> CompiledAheadSite.markForm(failure, form));
 		// Create the %mv-spill global (a top-level setq) when the program uses a
 		// multiple-value operator: the expansions read/write it across functions.
-		program = LispMacroExpander.injectMvSpillGlobal(program, this.runtimeFeatures);
+		program = LispMacroExpander.injectMvSpillGlobal(program, this.runtimeFeatures, restartMode);
 		// %read-line-pair, the read under a read-line producer's multiple-value lowering,
 		// exists only where one was lowered: a settled defun tail already spells it, and
 		// a consumer lowers its producer during Pass 2 -- in a program with the channel
@@ -4541,6 +4554,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// for a module that has none: its signals carry no message.
 			throw new UncaughtReportUnforeseen();
 		}
+		this.catches = ehMode;
 		// Whether the entry function gets the uncaught-condition landing pad. It writes
 		// fd 2 through a %warn call the compiler SYNTHESIZES in pass 2, so it is a
 		// producer of the reserved *error-output* handle that no scan of the user's text
@@ -4571,7 +4585,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The instance layouts this module bakes (null: every one), decided here because
 		// the gate below reads them, and baked in front of Pass 2a.
 		java.util.@Nullable Set<String> bakedLayoutTags = this.usesInstances
-				? usedLayoutTags(settled, closRegistry, usesEval || usesRead, readsUnboundGlobal) : java.util.Set.of();
+				? usedLayoutTags(settled, closRegistry, usesEval || usesRead, readsUnboundGlobal, restartMode)
+				: java.util.Set.of();
 		// Whether this module carries _undefined_function: for a name fmakunbound
 		// retired,
 		// and for a direct call of a name no definition has (WasmFunctionCallCompiler's
@@ -5192,6 +5207,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		// resolves through GLOBAL_FENV, and a registry row would answer the forwarder
 		// before the setf ran.
 		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
+		// What every landing pad reads its condition with. A pad has the instance
+		// representation on, and a module without a pad drops the function again.
+		if (ehMode && this.usesInstances && !this.handlersReadNoClass) {
+			inject(WasmHandlerCaseCompiler.payloadConditionRuntime(this.unreadReports), defuns, injectedRuntimeDefuns,
+					injectedForms, specialVars);
+			callOnlyRuntimes.add(defuns.getLast().name);
+		}
 		boolean usesSet = programSets || LispMacroExpander.programUsesSet(injectedForms);
 		// A computed symbol-value reads through the shared accessor injected with the
 		// global set below (LispMacroExpander.dynamicFirstSymbolValue).
@@ -5470,16 +5492,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The operator register (WasmOperandTypes), EH mode only: outside it a
 		// wrong-type operand traps with no message to name an operator in.
 		int operandOpGlobalIndex = ehMode ? renderDepthGlobalIndex + 1 : -1;
-		// The ended-stream latch of a module that binds a component stream.read: a cons
-		// list of the i31 readable-end handles whose read completed DROPPED. That status
-		// can come WITH the last items (Dropped(n), n > 0), and the host traps the next
-		// stream.read of the handle, so the read wrappers answer a latched handle nil
-		// without touching it; its drop-readable unlinks it. After the operator register,
-		// so every module without a stream read keeps the globals it had.
-		boolean readsComponentStream = componentAsyncWrappers.values()
+		// The ended-stream latch (WasmFutureRuntimeBuilder.StreamLatch) of a module that
+		// binds a component stream.read or stream.write. After the operator register, so
+		// every module without either keeps the globals it had.
+		boolean copiesComponentStream = componentAsyncWrappers.values()
 			.stream()
-			.anyMatch(async -> async.stream() && async.op() == WasmComponentImportCompiler.AsyncOp.READ);
-		int streamEndedGlobalIndex = readsComponentStream
+			.anyMatch(async -> async.stream() && (async.op() == WasmComponentImportCompiler.AsyncOp.READ
+					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE
+					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_FROM));
+		int streamEndedGlobalIndex = copiesComponentStream
 				? (operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex) + 1 : -1;
 		// The count of the answers pending of a module whose call waited for in two
 		// halves answers through the allocator
@@ -5967,6 +5988,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.p1StreamTypeIndex(this.usesP1Streams ? p1StreamTypeBase() : -1)
 			.p1StreamFuncBase(this.usesP1Streams ? p1StreamFuncBase() : -1)
 			.instanceTypeIndex(this.usesInstances ? instanceTypeBase() : -1)
+			.caughtTypeIndex(this.catches ? caughtTypeIndex() : -1)
 			.usesSynonymStreams(programUsesSymbol(program, LispNames.MAKE_SYNONYM_STREAM))
 			.asksStreamDirection(programUsesSymbol(program, LispNames.INPUT_STREAM_P)
 					|| programUsesSymbol(program, LispNames.OUTPUT_STREAM_P))
@@ -6137,12 +6159,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				funcCtx.declinesSpeedTrades = true;
 			}
 
-			// Determine which params are captured by nested lambdas, or assigned inside
-			// a landing-pad region (WasmLandingPad): either way they live in a cell.
+			// Determine which params are captured by nested lambdas: they live in a cell.
 			Set<String> capturedVars = FreeVarAnalyzer.findCapturedVars(defun.bodyExprs,
 					new HashSet<>(defun.paramNames), functions.keySet(), funcCtx.captureMemo);
-			capturedVars.addAll(WasmLandingPad.regionAssignedVars(defun.bodyExprs, new HashSet<>(defun.paramNames),
-					funcCtx.regionMemo));
 			funcCtx.boxedVars = capturedVars;
 			// Box captured params
 			for (String paramName : defun.paramNames) {
@@ -6449,8 +6468,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			Set<String> lambdaLocalVars = new HashSet<>(lambda.paramNames);
 			Set<String> capturedVars = FreeVarAnalyzer.findCapturedVars(lambda.bodyExprs, lambdaLocalVars,
 					functions.keySet(), lambdaCtx.captureMemo);
-			capturedVars
-				.addAll(WasmLandingPad.regionAssignedVars(lambda.bodyExprs, lambdaLocalVars, lambdaCtx.regionMemo));
 			lambdaCtx.boxedVars = capturedVars;
 			// Box captured params of this lambda
 			for (String paramName : lambda.paramNames) {
@@ -6600,15 +6617,22 @@ public final class WasmLispCompiler implements LispCompiler {
 		int bytesCopyFuncIndex = bytesBoundary ? exportHelperBase + memoryHelperCount + 1 : -1;
 		int bytesFillFuncIndex = bytesBoundary ? exportHelperBase + memoryHelperCount + 2 : -1;
 		int bytesHelperCount = bytesBoundary ? 3 : (bytesFromMem ? 1 : 0);
+		// The ended-stream latch's _stream_rename and _stream_latch, after the bytes
+		// helpers: in a module with the latch's list.
+		int latchHelperBase = exportHelperBase + memoryHelperCount + bytesHelperCount;
+		int latchHelperCount = streamEndedGlobalIndex >= 0 ? 2 : 0;
+		final WasmFutureRuntimeBuilder.StreamLatch streamLatch = latchHelperCount > 0
+				? new WasmFutureRuntimeBuilder.StreamLatch(latchHelperBase, latchHelperBase + 1) : null;
 		// The --reentrant park-block allocator
 		// (WasmExportRuntimeBuilder.buildParkAllocBody):
 		// _park_alloc / _park_free (both exported -- the host's cross-call staging must
 		// come from park blocks too) and _park_str_result (the export wrappers'
-		// :string/:s-expr result staging, host-freed). Appended after the bytes helpers;
+		// :string/:s-expr result staging, host-freed). Appended after the latch's
+		// helpers;
 		// present exactly when a reentrant module has any memory-typed boundary, so
 		// every other module is byte-identical.
 		boolean parkHelpers = this.reentrant && memoryHelpers;
-		int parkAllocFuncIndex = parkHelpers ? exportHelperBase + memoryHelperCount + bytesHelperCount : -1;
+		int parkAllocFuncIndex = parkHelpers ? latchHelperBase + latchHelperCount : -1;
 		int parkFreeFuncIndex = parkHelpers ? parkAllocFuncIndex + 1 : -1;
 		int parkStrResultFuncIndex = parkHelpers ? parkAllocFuncIndex + 2 : -1;
 		int parkHelperCount = parkHelpers ? 3 : 0;
@@ -6625,8 +6649,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the hook is not emitted at all rather than exported as a no-op that a host
 		// could reasonably read as "seeding still matters here".
 		boolean seedRandom = this.noWasi && !this.component && !this.hostRandom;
-		int seedRandomFuncIndex = seedRandom ? exportHelperBase + memoryHelperCount + bytesHelperCount + parkHelperCount
-				: -1;
+		int seedRandomFuncIndex = seedRandom ? latchHelperBase + latchHelperCount + parkHelperCount : -1;
 		// __ronto_set_time (i64) -> (): the same move for the clock -- the host hands
 		// over the one value it really knows and the module could never invent
 		// (WasmIoRuntimeBuilder.buildSetTimeBody). Emitted on every --no-wasi CORE
@@ -6635,10 +6658,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		// same reason: its top level runs at instantiation, so there is no window in
 		// which a host could set the time before the load-time reads.
 		boolean setTime = this.noWasi && !this.component;
-		int setTimeFuncIndex = setTime
-				? exportHelperBase + memoryHelperCount + bytesHelperCount + parkHelperCount + (seedRandom ? 1 : 0) : -1;
-		int helperFuncCount = memoryHelperCount + bytesHelperCount + parkHelperCount + (seedRandom ? 1 : 0)
-				+ (setTime ? 1 : 0);
+		int setTimeFuncIndex = setTime ? latchHelperBase + latchHelperCount + parkHelperCount + (seedRandom ? 1 : 0)
+				: -1;
+		int helperFuncCount = memoryHelperCount + bytesHelperCount + latchHelperCount + parkHelperCount
+				+ (seedRandom ? 1 : 0) + (setTime ? 1 : 0);
 		// Unique host-import slots. Two Lisp wrappers can bind the SAME host function --
 		// a serve+fetch program's two spliced halves may each call
 		// wasi:http/types.fields-append, body-stream-read, ... in their own
@@ -6732,7 +6755,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				String schedIface = imported.ifaceId();
 				schedWiring = new WasmFutureRuntimeBuilder.Sched(waitOrdinals(importSlotIndex, schedIface),
 						schedRegistryGlobalIndex, schedSetGlobalIndex, schedReadFreeGlobalIndex, allocFuncIndex,
-						strFromMemFuncIndex, bytesFromMemFuncIndex, streamEndedGlobalIndex, schedNextTurnGlobalIndex);
+						strFromMemFuncIndex, bytesFromMemFuncIndex, streamLatch, schedNextTurnGlobalIndex,
+						componentAsyncWrappers.values()
+							.stream()
+							.anyMatch(async -> async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_FROM));
 				break;
 			}
 		}
@@ -6866,8 +6892,7 @@ public final class WasmLispCompiler implements LispCompiler {
 											.asyncField(WasmComponentImportCompiler.AsyncOp.WRITE, async.alias())))
 						: -1;
 				byte[] body = WasmComponentImportCompiler.buildAsyncBody(ctxBuilder, async, ordinal, asyncWaitOrdinals,
-						allocFuncIndex, strFromMemFuncIndex, bytesFromMemFuncIndex, sched, streamEndedGlobalIndex,
-						writeOrdinal);
+						allocFuncIndex, strFromMemFuncIndex, bytesFromMemFuncIndex, sched, streamLatch, writeOrdinal);
 				userFunctionBodies.set(Objects.requireNonNull(importBodySlots.get(async.lispName())), body);
 			}
 			for (WasmComponentImportCompiler.AsyncCall call : componentCallStartWrappers.values()) {
@@ -8921,6 +8946,17 @@ public final class WasmLispCompiler implements LispCompiler {
 					types.addRecGroup(rec -> rec
 						.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.EXTERNREF))));
 				}
+				// A protected region's landing pad at caughtTypeIndex(): () -> ((ref null
+				// eq), (ref null exn)).
+				if (this.catches) {
+					types.add(w -> {
+						w.write(Type.FUNC);
+						w.write(0);
+						w.write(2);
+						w.writeRefType(true, Type.EQ.code());
+						w.writeRefType(true, Type.EXNREF.code());
+					});
+				}
 				// Export wrapper signatures (host-callable), appended after the last
 				// fixed type (TYPE_F32ARR, or the --simd block's TYPE_V_SET). One per
 				// (rontolisp:wasm-export ...) directive.
@@ -9659,6 +9695,11 @@ public final class WasmLispCompiler implements LispCompiler {
 					fnDef.addFunction(abiTypeBase + (hostArena ? 2 : 0));
 					fnDef.addFunction(abiTypeBase + (hostArena ? 2 : 0));
 				}
+				// The ended-stream latch: _stream_rename, _stream_latch.
+				if (streamLatch != null) {
+					fnDef.addFunction(TYPE_INTERN);
+					fnDef.addFunction(TYPE_WRITE_STR);
+				}
 				// The --reentrant park helpers: _park_alloc ((i32)->i32, TYPE_LOOKUP),
 				// _park_free ((i32)->(), the arena-reset signature) and _park_str_result
 				// (the one appended park signature).
@@ -9997,7 +10038,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					});
 				}
 				// The ended-stream latch at streamEndedGlobalIndex, a (mut (ref null eq))
-				// = null (the empty list), present only when a stream.read is bound.
+				// = null (the empty list), present only when a stream.read or a
+				// stream.write is bound.
 				if (streamEndedGlobalIndex >= 0) {
 					gs.add(g -> {
 						g.writeRefType(true, Type.EQ.code());
@@ -10920,6 +10962,12 @@ public final class WasmLispCompiler implements LispCompiler {
 					code.addFunction(WasmExportRuntimeBuilder.buildBytesCopyBody());
 					code.addFunction(WasmExportRuntimeBuilder.buildBytesFillBody());
 				}
+				// The ended-stream latch's bodies, same order.
+				if (streamLatch != null) {
+					code.addFunction(WasmFutureRuntimeBuilder.buildStreamRenameBody(streamEndedGlobalIndex));
+					code.addFunction(WasmFutureRuntimeBuilder.buildStreamLatchBody(streamEndedGlobalIndex,
+							streamLatch.renameFuncIndex(), this.usesIdentityHashTables));
+				}
 				// The --reentrant park-block allocator bodies, matching the
 				// function-section order.
 				if (parkHelpers) {
@@ -11668,13 +11716,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Then the parameters no body reads, with the argument each call pushes for them:
 		// a defun's closure environment, which every direct call passes as ref.null. In
 		// front of the shake, which drops the types the trimmed functions stopped naming.
-		// At the size level a function taken as a value that hardly anything else calls
-		// keeps that parameter: it is then the slot of the dispatchers' table as it is.
-		coreModule = am.ik.wasm.WasmUnusedParams.drop(coreModule, dispatchers.callers());
+		coreModule = am.ik.wasm.WasmUnusedParams.drop(coreModule);
 		// Then an inline slot read's miss takes the value its cast failed on, with the
 		// reader's environment push gone from between the two (.kb/defstruct.md, "A call
 		// of a predicate or a reader is the primitive").
 		coreModule = am.ik.wasm.WasmCastMisses.rewrite(coreModule);
+		// Then the calls through the forwarders again: a defun that only hands its
+		// parameters on is one now that neither it nor its target takes an environment
+		// (.kb/wasm-ref-type-fold.md, "What follows it").
+		coreModule = am.ik.wasm.WasmCallForwarding.redirect(coreModule);
 		// At the size level, the functions the same but for their integer constants are
 		// one body taking those constants (.kb/optimize-dead-code-elimination.md,
 		// "Functions the same but for constants, one body"), in front of the shake, which
@@ -11706,36 +11756,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			runtimeOrHeld = f -> f + importShift >= emitted ? runtimeHeld.get(f + importShift - emitted)
 					: runtime.test(f);
 			emittedOrHeld = emitted + members.length;
-			// Then the functions the same but for the functions they call, one body
-			// taking
-			// those callees as funcref parameters through call_ref
-			// (.kb/optimize-dead-code-elimination.md, "Functions the same but for their
-			// callees, one body"): a declarative element segment declares what ref.func
-			// names, and the shake drops the ones no call names any more.
-			am.ik.wasm.WasmCalleeParams.Merged calleeMerged = am.ik.wasm.WasmCalleeParams.merge(coreModule,
-					f -> f == build || f == counted || pinnedSet.contains(f), hostCellHooks);
-			int[][] calleeMembers = calleeMerged.members();
-			if (calleeMembers.length > 0) {
-				coreModule = calleeMerged.module();
-				int base = emittedOrHeld;
-				java.util.function.IntPredicate before = runtimeOrHeld;
-				java.util.BitSet calleeRuntime = new java.util.BitSet();
-				for (int i = 0; i < calleeMembers.length; i++) {
-					for (int m : calleeMembers[i]) {
-						if (before.test(m - importShift)) {
-							calleeRuntime.set(i);
-						}
-					}
-					if (funcNames != null) {
-						int first = calleeMembers[i][0] - importShift;
-						funcNames.put(base + i - importShift,
-								funcNames.getOrDefault(first, "_func_" + first) + "%callees");
-					}
-				}
-				runtimeOrHeld = f -> f + importShift >= base ? calleeRuntime.get(f + importShift - base)
-						: before.test(f);
-				emittedOrHeld = base + calleeMembers.length;
-			}
 		}
 		// Last, over the shaken bodies, the locals: the ones of a type never live at once
 		// share a slot (Ctx.allocTemp never recycles one, and V8's baseline compiler
@@ -11790,14 +11810,21 @@ public final class WasmLispCompiler implements LispCompiler {
 		shaken = ordered.module();
 		int @Nullable [] finalRemap = composed(remap, ordered.funcRemap());
 		if (prefersSize) {
-			// At the size level, over the ordered module, the runs of instructions the
-			// module repeats, each a function its places call
-			// (.kb/optimize-dead-code-elimination.md, "A run of instructions, once"): a
-			// frame more wherever one stood, so not at the speed level, and not in the
-			// runtime's functions nor in the ones the passes above made, which every
-			// path of a program runs through.
-			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outline(shaken,
+			// At the size level, over the ordered module, the functions the same but for
+			// what their instructions push or name are one body taking those operands
+			// (.kb/optimize-dead-code-elimination.md, "Functions the same but for their
+			// operands, one body"), where that saves more than the runs behind it would.
+			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.mergeAhead(shaken,
+					finished(FUNC_START + importShift, finalRemap), finished(dispatchers.callers(), finalRemap),
 					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld));
+			finalRemap = composed(finalRemap, merged.funcRemap());
+			// Then the runs of instructions the module repeats, each a function that is
+			// called where one stood (.kb/optimize-dead-code-elimination.md, "A run of
+			// instructions, once"): a frame more there, so not at the speed level, and
+			// not in the runtime's functions nor in the ones the passes in front of the
+			// shake made, which every path of a program runs through.
+			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outline(merged.module(),
+					merged.whole()::get);
 			shaken = outlined.module();
 			finalRemap = composed(finalRemap, outlined.funcRemap());
 			// Then the calls that box a function's last argument pass the i32, the callee
@@ -11813,11 +11840,24 @@ public final class WasmLispCompiler implements LispCompiler {
 				shaken = again.module();
 				finalRemap = composed(finalRemap, again.funcRemap());
 			}
+			// Then the single-call-site move again, whatever the size of the body, no
+			// pass behind it making one of two (.kb/optimize-dead-code-elimination.md,
+			// "The single-call-site move"): not into the runtime's functions, which every
+			// path of a program runs through, and not where the tables below read.
+			byte[] moved = am.ik.wasm.WasmInliner.inlineLast(shaken,
+					finished(java.util.stream.IntStream
+						.concat(Arrays.stream(dispatchers.callers()), Arrays.stream(dispatchers.readers()))
+						.toArray(), finalRemap),
+					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld));
+			if (moved != shaken) {
+				shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(moved));
+			}
 		}
 		// Every level's last step: the code behind a transfer and the blocks no branch
-		// names, which the folds above leave (.kb/optimize-dead-code-elimination.md,
-		// "Code no path reaches, and blocks no branch names"). Nothing a run executes,
-		// so not only at the size level; in place, renumbering nothing.
+		// names, which the folds above leave, and what the blocks gone from between them
+		// make adjacent (.kb/optimize-dead-code-elimination.md, "Code no path reaches,
+		// and blocks no branch names"). A run executes no more for it, so not only at
+		// the size level; in place, renumbering nothing.
 		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(shaken);
 		if (prefersSize) {
 			// At the size level, behind everything: the dispatchers over function values
@@ -11827,11 +11867,19 @@ public final class WasmLispCompiler implements LispCompiler {
 			// one call through a table of functions, an arm a slot
 			// (.kb/optimize-dead-code-elimination.md, "The arms of a dispatch, a table
 			// of functions"). An indirect call where a branch and a direct one stood, so
-			// not at the speed level; and the last, since every pass above leaves a
-			// module with a table as it is.
+			// not at the speed level; and behind the passes that read no table.
 			shaken = am.ik.wasm.WasmKeyedCallees.table(shaken, finished(dispatchers.callers(), finalRemap),
 					finished(dispatchers.readers(), finalRemap), dispatchers.funcIds());
 			shaken = am.ik.wasm.WasmTabledArms.table(shaken);
+			// Last, the operands' merge again, over bodies no pass changes any more, and
+			// the indices by use with the functions and types the passes since the first
+			// order added.
+			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,
+					finished(FUNC_START + importShift, finalRemap));
+			finalRemap = composed(finalRemap, merged.funcRemap());
+			am.ik.wasm.WasmIndexOrder.Reordered last = am.ik.wasm.WasmIndexOrder.reorder(merged.module());
+			shaken = last.module();
+			finalRemap = composed(finalRemap, last.funcRemap());
 		}
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
@@ -11842,10 +11890,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	// The functions of the module as the shake received it, by the index the finished
 	// module gives them; one the shake dropped is left out.
 	private static int[] finished(int[] functions, int @Nullable [] remap) {
-		return Arrays.stream(functions)
-			.map(f -> remap == null ? f : f < remap.length ? remap[f] : -1)
-			.filter(f -> f >= 0)
-			.toArray();
+		return Arrays.stream(functions).map(f -> finished(f, remap)).filter(f -> f >= 0).toArray();
+	}
+
+	// One of them, -1 where the shake dropped it.
+	private static int finished(int function, int @Nullable [] remap) {
+		return remap == null ? function : function < remap.length ? remap[function] : -1;
 	}
 
 	/**
@@ -13430,8 +13480,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		int siteStoreBytes;
 
 		/**
-		 * The local the prologue reads the spill array into, declared before any region
-		 * so a landing pad keeps it like any other; never itself spilled.
+		 * The local the prologue reads the spill array into; never itself spilled.
 		 */
 		int spillArraySlot = -1;
 
@@ -13579,16 +13628,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * <p>
 	 * The scaled size is QUANTIZED UP to a power of two, so that the only heap sizes any
 	 * program can ask for are the floor, the ceiling and the powers of two between them
-	 * -- three values today. That is not a tidiness rule: wasmtime's copying collector
-	 * (47.0.3 through 49.0.1) breaks for narrow BANDS of GC-heap size (it either injects
-	 * "there should always be enough room in the active semi-space" into the guest or
-	 * panics on a zeroed object header), the bands are a few KB wide and move with the
-	 * program, and an unquantized size is recomputed from the emitted byte count on every
-	 * commit. One corpus case added to {@code ci-spec.yaml} moved the size onto a band
-	 * and turned the WASM {@code --simd} leg red with no change to the compiler at all.
-	 * Quantized, the size is a reviewed value that the corpus run covers rather than a
-	 * fresh draw per build; the measurements and the bands are in
-	 * {@code .kb/wasm-gc-heap-pregrow.md}.
+	 * -- three values today. An unquantized size is recomputed from the emitted byte
+	 * count on every commit: one corpus case added to {@code ci-spec.yaml} moved it onto
+	 * a size an engine defect made fatal (wasmtime before 49.0.2) and turned the WASM
+	 * {@code --simd} leg red with no change to the compiler at all. Quantized, the size
+	 * is a reviewed value that the corpus run covers rather than a fresh draw per build;
+	 * the measurements are in {@code .kb/wasm-gc-heap-pregrow.md}.
 	 * @param serve whether this is a served component (per-instance, latency-bound)
 	 * @param codeBytes the emitted user function bodies' total size
 	 * @return the allocation size in bytes
@@ -13653,12 +13698,6 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * instead of the fixed placeholder width. That is what makes the emitted encoding
 	 * minimal, and it is why the references must be ascending -- they are, being appended
 	 * by one forward emission walk, and the loop says so rather than trusting it.
-	 * <p>
-	 * Last, the landing-pad pushes and refreshes the body recorded are narrowed to the
-	 * locals live after each pad ({@link WasmLandingPad#narrowCarries}) -- on the
-	 * finished entry, where an i64 reference names its real local rather than a
-	 * placeholder that decodes as local 0, so the recorded offsets are carried through
-	 * the splice.
 	 * @param ctx the function's compilation context after its body was emitted
 	 * @param predeclaredSlots slots covered by the signature (params, closure env),
 	 * excluded from the declared runs
@@ -13738,35 +13777,20 @@ public final class WasmLispCompiler implements LispCompiler {
 			writer.writeRefType(true, TYPE_F64ARR);
 		}
 		writer.write((Object) prologue);
-		int header = out.size();
-		// Per placeholder: its body offset, and the bytes the splice has saved up to and
-		// including it -- what moves a later body offset in the entry.
-		int[] placeholderAt = new int[ctx.i64LocalRefs.size()];
-		int[] savedThrough = new int[placeholderAt.length];
-		int saved = 0;
 		int cursor = 0;
-		for (int r = 0; r < placeholderAt.length; r++) {
-			int[] ref = ctx.i64LocalRefs.get(r);
+		for (int[] ref : ctx.i64LocalRefs) {
 			if (ref[0] < cursor) {
 				throw new IllegalStateException(
 						"i64 local placeholders out of order at " + ref[0] + " (cursor " + cursor + ")");
 			}
 			writer.write((Object) Arrays.copyOfRange(body, cursor, ref[0]));
-			int before = out.size();
 			writer.writeUnsignedLeb128(ref[1] < 0 ? scratchAt[-1 - ref[1]] : ref[1] >= Ctx.F64ARR_SLOT_BASE
 					? f64ArrAt + ref[1] - Ctx.F64ARR_SLOT_BASE
 					: ref[1] >= Ctx.F64_SLOT_BASE ? f64At + ref[1] - Ctx.F64_SLOT_BASE : ctx.nextLocal + ref[1]);
-			saved += Ctx.I64_LOCAL_PLACEHOLDER_WIDTH - (out.size() - before);
-			placeholderAt[r] = ref[0];
-			savedThrough[r] = saved;
 			cursor = ref[0] + Ctx.I64_LOCAL_PLACEHOLDER_WIDTH;
 		}
 		writer.write((Object) Arrays.copyOfRange(body, cursor, body.length));
-		return WasmLandingPad.narrowCarries(out.toByteArray(), ctx, offset -> {
-			int found = Arrays.binarySearch(placeholderAt, offset);
-			int before = found >= 0 ? found : -found - 1;
-			return header + offset - (before == 0 ? 0 : savedThrough[before - 1]);
-		});
+		return out.toByteArray();
 	}
 
 	/**
@@ -14984,12 +15008,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		final FreeVarAnalyzer.CaptureMemo captureMemo;
 
 		/**
-		 * {@link WasmLandingPad#regionAssignedVars}' answers so far, shared across every
-		 * context of one compilation for the same reason as {@link #captureMemo}.
-		 */
-		final WasmLandingPad.RegionMemo regionMemo;
-
-		/**
 		 * Names of top-level global variables; each has a wasm global in
 		 * {@link #globalIndices}.
 		 */
@@ -15145,6 +15163,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * primitive.
 		 */
 		int instanceTypeIndex = -1;
+
+		/**
+		 * The block type of a protected region's landing pad,
+		 * {@code () -> ((ref null eq),
+		 * (ref null exn))}; -1 outside EH mode, where nothing catches.
+		 */
+		int caughtTypeIndex = -1;
 
 		/**
 		 * Instance tag to the absolute linear address of its baked layout record (see
@@ -15515,7 +15540,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.structAccessors = builder.structAccessors;
 			this.closRegistry = builder.closRegistry != null ? builder.closRegistry : new ClosRegistry();
 			this.captureMemo = builder.captureMemo;
-			this.regionMemo = builder.regionMemo;
 			this.globals = builder.globals;
 			this.nestedDefunNames = builder.nestedDefunNames;
 			this.specialVars = builder.specialVars;
@@ -15531,6 +15555,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.p1StreamTypeIndex = builder.p1StreamTypeIndex;
 			this.p1StreamFuncBase = builder.p1StreamFuncBase;
 			this.instanceTypeIndex = builder.instanceTypeIndex;
+			this.caughtTypeIndex = builder.caughtTypeIndex;
 			this.layoutAddresses = builder.layoutAddresses;
 			this.layoutFormat = builder.layoutFormat;
 			this.asyncFuncBase = builder.asyncFuncBase;
@@ -15767,8 +15792,6 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private FreeVarAnalyzer.CaptureMemo captureMemo = new FreeVarAnalyzer.CaptureMemo();
 
-			private WasmLandingPad.RegionMemo regionMemo = new WasmLandingPad.RegionMemo();
-
 			private Set<String> globals = Set.of();
 
 			private Set<String> nestedDefunNames = Set.of();
@@ -15798,6 +15821,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			private int p1StreamFuncBase = -1;
 
 			private int instanceTypeIndex = -1;
+
+			private int caughtTypeIndex = -1;
 
 			private Map<String, Integer> layoutAddresses = Map.of();
 
@@ -15927,7 +15952,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.structAccessors = proto.structAccessors;
 				this.closRegistry = proto.closRegistry;
 				this.captureMemo = proto.captureMemo;
-				this.regionMemo = proto.regionMemo;
 				this.globals = proto.globals;
 				this.nestedDefunNames = proto.nestedDefunNames;
 				this.specialVars = proto.specialVars;
@@ -15943,6 +15967,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.p1StreamTypeIndex = proto.p1StreamTypeIndex;
 				this.p1StreamFuncBase = proto.p1StreamFuncBase;
 				this.instanceTypeIndex = proto.instanceTypeIndex;
+				this.caughtTypeIndex = proto.caughtTypeIndex;
 				this.layoutAddresses = proto.layoutAddresses;
 				this.layoutFormat = proto.layoutFormat;
 				this.asyncFuncBase = proto.asyncFuncBase;
@@ -16419,11 +16444,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				return this;
 			}
 
-			Builder regionMemo(WasmLandingPad.RegionMemo regionMemo) {
-				this.regionMemo = regionMemo;
-				return this;
-			}
-
 			Builder closRegistry(ClosRegistry closRegistry) {
 				this.closRegistry = closRegistry;
 				return this;
@@ -16486,6 +16506,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder wasiStreamTypeIndex(int wasiStreamTypeIndex) {
 				this.wasiStreamTypeIndex = wasiStreamTypeIndex;
+				return this;
+			}
+
+			Builder caughtTypeIndex(int caughtTypeIndex) {
+				this.caughtTypeIndex = caughtTypeIndex;
 				return this;
 			}
 
@@ -16748,8 +16773,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * only when the body names it. An inline arm holds a value in one between a test
 		 * and a read, since a {@code (ref null eq)} local would have it cast again -- a
 		 * type test, about a nanosecond. Never live across an instruction that can call
-		 * or branch away, so one of each serves every site of a body and no landing pad
-		 * carries it.
+		 * or branch away, so one of each serves every site of a body.
 		 */
 		enum Scratch {
 
@@ -16798,14 +16822,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.writer.write(0x80, 0x80, 0x00);
 		}
 
-		/**
-		 * The landing-pad push/refresh pairs this body emitted
-		 * ({@link WasmLandingPad#refresh}): {pushStart, pushEnd, popStart, popEnd} as
-		 * {@link #bodyStream} offsets, narrowed to the locals live after each pad once
-		 * the body is a complete code entry ({@link WasmLandingPad#narrowCarries}).
-		 */
-		final List<int[]> carries = new ArrayList<>();
-
 	}
 
 	/**
@@ -16824,7 +16840,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * the pruner's class gates bail on.
 	 */
 	private java.util.@Nullable Set<String> usedLayoutTags(SettledProgram program, ClosRegistry closRegistry,
-			boolean open, boolean readsUnboundGlobal) {
+			boolean open, boolean readsUnboundGlobal, boolean restartMode) {
 		if (open || this.dynamic) {
 			return null;
 		}
@@ -16870,6 +16886,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// expansion (expandCheckType) -- after this scan -- so the operator stands in.
 		if (symbols.contains(LispNames.CHECK_TYPE)) {
 			used.add(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-TYPE-ERROR");
+		}
+		// A restart-mode ccase/ctypecase signals its no-match type-error during the
+		// EXPRESSION expansion (expandCcase/expandCtypecase) -- after this scan.
+		if (restartMode && (symbols.contains(LispNames.CCASE) || symbols.contains(LispNames.CTYPECASE))) {
+			used.add(LispLayout.CLASS_TAG_PREFIX + am.ik.rontolisp.ClosRegistry.TYPE_ERROR_CLASS_NAME);
 		}
 		// So does a literal signal of a name it cannot signal its type-error.
 		if (program.typeErrorSignalled.get()) {

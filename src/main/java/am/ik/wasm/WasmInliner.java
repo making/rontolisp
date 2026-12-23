@@ -53,10 +53,13 @@ import org.jspecify.annotations.Nullable;
  * {@code .kb/optimize-dead-code-elimination.md}, "The single-call-site move".
  * <p>
  * Out of scope: a callee that is exported, named by the start section, pinned by the
- * caller, recursive, its own caller, or holding a {@code try_table} (the caller's live
- * locals would cross its catch edge, see {@code shapeOf}). A callee reached through
- * {@code ref.func} would be too -- {@link WasmCodeModel} refuses to decode one, which
- * takes the whole module out.
+ * caller, recursive or its own caller; and one its place would change -- a tail call to
+ * it out of a {@code try_table} of the caller, or a tail call out of one of its own where
+ * the site is no tail call, either of which leaves the handler the moved code would run
+ * under, and a local it reads before writing it, at a site in a loop: that local is the
+ * type's default at every entry of the function, not at every pass of the loop. A callee
+ * reached through {@code ref.func} would be too -- {@link WasmCodeModel} refuses to
+ * decode one, which takes the whole module out.
  * <p>
  * Chains are handled bottom-up: the candidate set is computed ONCE, from the untouched
  * module, and ordered so that a callee is filled in before it is itself moved. The stale
@@ -80,6 +83,8 @@ public final class WasmInliner {
 
 	private static final int SEC_CODE = 10;
 
+	private static final int SEC_GLOBAL = 6;
+
 	private static final int SEC_EXPORT = 7;
 
 	private static final int OP_LOCAL_GET = 0x20;
@@ -89,6 +94,12 @@ public final class WasmInliner {
 	private static final int OP_LOCAL_TEE = 0x22;
 
 	private static final int OP_BLOCK = 0x02;
+
+	private static final int OP_LOOP = 0x03;
+
+	private static final int OP_IF = 0x04;
+
+	private static final int OP_ELSE = 0x05;
 
 	private static final int OP_END = 0x0B;
 
@@ -103,6 +114,10 @@ public final class WasmInliner {
 	private static final int OP_CALL = 0x10;
 
 	private static final int OP_RETURN_CALL = 0x12;
+
+	private static final int OP_CALL_REF = Instruction.CALL_REF;
+
+	private static final int OP_RETURN_CALL_REF = Instruction.RETURN_CALL_REF;
 
 	private static final int OP_TRY_TABLE = 0x1F;
 
@@ -127,6 +142,16 @@ public final class WasmInliner {
 	private static final int MAX_MOVED_BODY = 64;
 
 	/**
+	 * The most bytes the code entries of a caller and of the body {@link #inlineLast}
+	 * relocates there are together: an engine compiles a function whole at its first
+	 * call, whichever of its arms the call takes.
+	 */
+	private static final int MAX_CALLER = 2048;
+
+	/** The code entry of a function whose body is gone for good. */
+	private static final byte[] GONE = { 0, Instruction.UNREACHABLE, OP_END };
+
+	/**
 	 * Inlines every single-call-site function the module's shape allows.
 	 * @param module a core WASM module (the 8-byte header followed by sections)
 	 * @return the module with those bodies moved to their call sites; the input itself
@@ -148,7 +173,7 @@ public final class WasmInliner {
 	 * when nothing paid
 	 */
 	public static byte[] inline(byte[] module, int[] pinnedFuncIndices) {
-		return inline(module, pinnedFuncIndices, null);
+		return inline(module, pinnedFuncIndices, null, null);
 	}
 
 	/**
@@ -177,7 +202,30 @@ public final class WasmInliner {
 		boolean[] reachable = WasmTreeShaker.reachableBodies(sections,
 				WasmSections.parseCodeEntries(codeSec.payload()));
 		return inline(WasmBodyFolder.redirectCalls(module, reachable, pinned::get), pinnedFuncIndices, (called,
-				moved) -> WasmConstantParams.members(called, pinned::get, dispatchers, moved, 2 * MAX_MOVED_BODY));
+				moved) -> WasmConstantParams.members(called, pinned::get, dispatchers, moved, 2 * MAX_MOVED_BODY),
+				null);
+	}
+
+	/**
+	 * Inlines as {@link #inline(byte[], int[])} does over the finished module, in front
+	 * of the passes that make tables of it: nothing behind this makes one body of two any
+	 * more, so a body is moved whatever its size, up to {@link #MAX_CALLER} bytes with
+	 * its caller. It leaves a function of one {@code unreachable} nothing names, which
+	 * {@link WasmOperandParams#merge} drops.
+	 * @param module a core WASM module with no table
+	 * @param dispatchers functions that neither move nor take a body: the ones
+	 * {@link WasmKeyedCallees} reads
+	 * @param whole functions that take no body: hot ones, which an engine optimizes with
+	 * whatever they hold
+	 * @return the module with those bodies moved to their call sites; the input itself
+	 * when nothing paid
+	 */
+	public static byte[] inlineLast(byte[] module, int[] dispatchers, IntPredicate whole) {
+		BitSet dispatching = new BitSet();
+		for (int f : dispatchers) {
+			dispatching.set(f);
+		}
+		return inline(module, dispatchers, null, f -> dispatching.get(f) || whole.test(f));
 	}
 
 	/** The functions to leave although they would be moved. */
@@ -187,17 +235,22 @@ public final class WasmInliner {
 
 	}
 
-	private static byte[] inline(byte[] module, int[] pinnedFuncIndices, @Nullable Left left) {
+	// `last`: the functions that take no body in the last move, null for the one in front
+	// of the shake.
+	private static byte[] inline(byte[] module, int[] pinnedFuncIndices, @Nullable Left left,
+			@Nullable IntPredicate last) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = null;
 		@Nullable Section functionSec = null;
 		@Nullable Section codeSec = null;
 		@Nullable Section exportSec = null;
 		@Nullable Section startSec = null;
+		@Nullable Section globalSec = null;
 		for (Section s : sections) {
-			if (s.id() == SEC_TABLE || s.id() == SEC_ELEMENT) {
+			if (s.id() == SEC_TABLE || s.id() == SEC_ELEMENT && last == null) {
 				// A function reachable other than by a direct call: this pass cannot see
-				// that call site, so it cannot know a callee has only one.
+				// that call site, so it cannot know a callee has only one. A finished
+				// module without a table declares what its `ref.func`s name there.
 				return module;
 			}
 			switch (s.id()) {
@@ -206,6 +259,7 @@ public final class WasmInliner {
 				case SEC_CODE -> codeSec = s;
 				case SEC_EXPORT -> exportSec = s;
 				case SEC_START -> startSec = s;
+				case SEC_GLOBAL -> globalSec = s;
 				default -> {
 				}
 			}
@@ -232,7 +286,7 @@ public final class WasmInliner {
 		boolean[] refFuncNamed = new boolean[total];
 		for (int d = 0; d < entries.size(); d++) {
 			byte[] entry = entries.get(d);
-			for (Ref r : WasmSections.scanBody(entry)) {
+			for (Ref r : last == null ? WasmSections.scanBody(entry) : WasmSections.scanFinishedBody(entry)) {
 				if (r.kind() != RefKind.FUNC || r.index() < 0 || r.index() >= total) {
 					continue;
 				}
@@ -242,6 +296,14 @@ public final class WasmInliner {
 					callerOf[r.index()] = numImports + d;
 				}
 				else {
+					refFuncNamed[r.index()] = true;
+				}
+			}
+		}
+
+		if (globalSec != null) {
+			for (Ref r : WasmSections.scanGlobalSection(globalSec.payload())) {
+				if (r.kind() == RefKind.FUNC) {
 					refFuncNamed[r.index()] = true;
 				}
 			}
@@ -302,7 +364,8 @@ public final class WasmInliner {
 			int caller = callerOf[callee];
 			byte[] callerEntry = entries.get(caller - numImports);
 			byte[] calleeEntry = entries.get(callee - numImports);
-			if (calleeEntry.length > MAX_MOVED_BODY) {
+			if (last == null ? calleeEntry.length > MAX_MOVED_BODY
+					: callerEntry.length + calleeEntry.length > MAX_CALLER || last.test(caller)) {
 				// never moved, whatever the move would save: no merge, which decodes both
 				// bodies, is made for it
 				continue;
@@ -327,6 +390,9 @@ public final class WasmInliner {
 				continue;
 			}
 			entries.set(caller - numImports, merged);
+			if (last != null) {
+				entries.set(callee - numImports, GONE);
+			}
 			rewritten[caller] = true;
 			changed = true;
 		}
@@ -416,13 +482,35 @@ public final class WasmInliner {
 			int calleeTypeIdx, TypeSection types, int callee) {
 		Caller callerCode = rewritten ? Caller.scanned(callerEntry, types) : Caller.decoded(callerEntry, types);
 		int at = -1;
+		// What is open at the call site.
+		boolean underHandler = false;
+		boolean inLoop = false;
+		int[] openers = new int[16];
+		int depth = 0;
+		int handlers = 0;
+		int loops = 0;
 		for (int i = 0; i < callerCode.size(); i++) {
 			int op = callerCode.op(i);
-			if ((op == OP_CALL || op == OP_RETURN_CALL) && callerCode.immediate(i) == callee) {
+			if (op == OP_BLOCK || op == OP_LOOP || op == OP_IF || op == OP_TRY_TABLE) {
+				if (depth == openers.length) {
+					openers = java.util.Arrays.copyOf(openers, depth * 2);
+				}
+				openers[depth++] = op;
+				handlers += op == OP_TRY_TABLE ? 1 : 0;
+				loops += op == OP_LOOP ? 1 : 0;
+			}
+			else if (op == OP_END && depth > 0) {
+				int opener = openers[--depth];
+				handlers -= opener == OP_TRY_TABLE ? 1 : 0;
+				loops -= opener == OP_LOOP ? 1 : 0;
+			}
+			else if ((op == OP_CALL || op == OP_RETURN_CALL) && callerCode.immediate(i) == callee) {
 				if (at >= 0) {
 					return null; // not the single call site this pass was promised
 				}
 				at = i;
+				underHandler = handlers > 0;
+				inLoop = loops > 0;
 			}
 		}
 		if (at < 0) {
@@ -441,12 +529,16 @@ public final class WasmInliner {
 		// calling
 		// back through the dispatcher).
 		boolean tailSite = callerCode.op(at) == OP_RETURN_CALL;
+		if (tailSite && underHandler) {
+			// The tail call leaves the caller's frame, and its handler with it.
+			return null;
+		}
 		Body calleeBody = WasmCodeModel.decode(calleeEntry, types);
 		List<Instr> moved = calleeBody.code();
 		FuncType calleeType = types.func(calleeTypeIdx);
 		int params = calleeType.params().size();
 		Shape shape = shapeOf(moved, params, callee, tailSite);
-		if (shape == null) {
+		if (shape == null || inLoop && readsADefault(moved, params)) {
 			return null;
 		}
 
@@ -542,7 +634,7 @@ public final class WasmInliner {
 			out.write(OP_END);
 		}
 		// A body ending in a tail call kept as one has nothing left to fall off its end.
-		if (tailSite && !(moved.size() >= 2 && moved.get(moved.size() - 2).op == OP_RETURN_CALL)) {
+		if (tailSite && !(moved.size() >= 2 && isTailCall(moved.get(moved.size() - 2).op))) {
 			out.write(OP_RETURN);
 		}
 		out.write(callerEntry, callerCode.end(at), callerEntry.length - callerCode.end(at));
@@ -633,10 +725,12 @@ public final class WasmInliner {
 		int[] writes = new int[params];
 		boolean needsBlock = false;
 		int depth = 0;
+		int handlers = 0;
 		for (int k = 0; k < code.size(); k++) {
 			Instr in = code.get(k);
 			if (in.op == OP_END && in.match >= 0) {
 				depth--;
+				handlers -= code.get(in.match).op == OP_TRY_TABLE ? 1 : 0;
 			}
 			switch (in.op) {
 				case OP_LOCAL_GET -> {
@@ -661,10 +755,14 @@ public final class WasmInliner {
 				// the caller at a plain call site it becomes a plain call and a branch
 				// out of the wrapping block (writeMovedBody), which keeps the stack
 				// exactly as deep as the tail call kept it: the callee's frame is gone
-				// either way. At a tail site it stays a tail call (merge).
-				case OP_RETURN_CALL -> {
-					if (in.a == callee) {
+				// either way. At a tail site it stays a tail call (merge). Out of a
+				// handler it stays where it is: the plain call would run under it.
+				case OP_RETURN_CALL, OP_RETURN_CALL_REF -> {
+					if (in.op == OP_RETURN_CALL && in.a == callee) {
 						return null; // recursive: the moved body would call a dead entry
+					}
+					if (handlers > 0 && !tailSite) {
+						return null;
 					}
 					// A tail call that is the body's LAST instruction (before the final
 					// end, at depth 0) falls off the end as a plain call would: no block.
@@ -680,14 +778,12 @@ public final class WasmInliner {
 						needsBlock |= label >= depth;
 					}
 				}
-				// A body with a try_table stays out of line: moved, it would put
-				// every caller local live across the call site across its catch
-				// edge, where wasmtime's Cranelift can hand the landing pad a value
-				// from BEFORE a call that moved the object (rontolisp's
-				// .kb/wasm-landing-pad-refresh.md). The body's own pad refreshes
-				// its own locals, never the caller's.
+				// A catch's label counts from outside its try_table.
 				case OP_TRY_TABLE -> {
-					return null;
+					for (WasmCodeModel.Catch c : java.util.Objects.requireNonNull(in.catches)) {
+						needsBlock |= c.label() >= depth;
+					}
+					handlers++;
 				}
 				case OP_CALL -> {
 					if (in.a == callee) {
@@ -707,6 +803,29 @@ public final class WasmInliner {
 			stackHandOver = in.op == OP_LOCAL_GET && in.a == i && reads[i] == 1 && writes[i] == 0;
 		}
 		return new Shape(reads, writes, stackHandOver, needsBlock);
+	}
+
+	// Whether the body may read a local of its own that nothing wrote since its entry,
+	// so its type's default. A write counts for the reads behind it up to the end of the
+	// construct it stands in, as it does for the validator where a type has no default.
+	private static boolean readsADefault(List<Instr> code, int params) {
+		java.util.BitSet written = new java.util.BitSet();
+		java.util.Deque<java.util.BitSet> outer = new java.util.ArrayDeque<>();
+		for (Instr in : code) {
+			if (in.op == OP_ELSE || in.op == OP_END && in.match >= 0) {
+				written = outer.pop();
+			}
+			if (in.op == OP_ELSE || in.isOpener()) {
+				outer.push((java.util.BitSet) written.clone());
+			}
+			else if (in.op == OP_LOCAL_SET || in.op == OP_LOCAL_TEE) {
+				written.set((int) in.a);
+			}
+			else if (in.op == OP_LOCAL_GET && in.a >= params && !written.get((int) in.a)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	// The callee's instructions, renumbered into the caller: a parameter read becomes its
@@ -745,12 +864,12 @@ public final class WasmInliner {
 					out.write(OP_BR);
 					WasmSections.writeU(out, depth);
 				}
-				else if (in.op == OP_RETURN_CALL && !tailSite) {
+				else if (isTailCall(in.op) && !tailSite) {
 					// The callee's frame is gone either way: as a plain call here the
 					// stack is exactly as deep as the tail call left it. Only a
 					// non-trailing one needs the branch out (shapeOf); a trailing one
 					// falls off the end, block or no block.
-					out.write(OP_CALL);
+					out.write(in.op == OP_RETURN_CALL ? OP_CALL : OP_CALL_REF);
 					WasmSections.writeU(out, (int) in.a);
 					if (needsBlock && !isTrailing(code, k, depth)) {
 						out.write(OP_BR);
@@ -765,6 +884,10 @@ public final class WasmInliner {
 				depth++;
 			}
 		}
+	}
+
+	private static boolean isTailCall(int op) {
+		return op == OP_RETURN_CALL || op == OP_RETURN_CALL_REF;
 	}
 
 	// Whether the instruction at `k` is the body's last one (before the terminating end)

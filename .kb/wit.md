@@ -44,7 +44,7 @@ bignum-safe.
 
 **`result<T, E>` = a condition on EVERY backend.** Ok arm = the return value (payload-less ok ->
 `nil`); the error arm **signals a condition** carrying the mapped `E`, catchable with
-`handler-case` everywhere except `--no-gc` (`.kb/error-handling.md`; wasmtime 37+). Rejected:
+`handler-case` everywhere except `--no-gc` (`.kb/error-handling.md`). Rejected:
 `(values ok err)` -- a bare call silently swallows the error arm, it bypasses the condition system,
 `--no-gc` has no spill channel, and migrating later breaks user code.
 
@@ -90,9 +90,10 @@ boundary").
   `WitRoundTripTest.printsAsyncFuncAndStreamFutureCanonically`.
 - **A `stream<u8>` READ answers a packed byte vector** (raw octets, no decode) in both places a
   completion is lifted; `WasmLispCompiler.streamReadsBytes` gates the helper.
-- **A stream alias binds `-cancel-read` too, a future alias does not** (`WitImportDirective
-  .asyncOps`): it withdraws a read the async scheduler left in flight, and no future read is ever
-  left so. Bound only when named; [async-await.md](async-await.md).
+- **A stream alias binds `-cancel-read` and `-write-from` too, a future alias does not**
+  (`WitImportDirective.asyncOps`): the one withdraws a read the async scheduler left in flight, the
+  other writes one piece and may be left in flight; no future read or write is ever left so. Bound
+  only when named; [async-await.md](async-await.md).
 - **A stream of values** (neither `u8` nor a resource handle: `stream<directory-entry>`,
   `stream<row>`) crosses as its handle; its alias's `-read` takes `(handle max)` and answers a
   list of at most `max` values lifted as results are (`emitValueStreamRead`), nil at the end;

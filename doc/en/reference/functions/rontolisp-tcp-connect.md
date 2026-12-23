@@ -57,7 +57,7 @@ the server closes:
   resolves through `wasi:sockets/ip-name-lookup@0.3.0` and the first IPv4
   address it answers is the one connected to (the connection is IPv4 only).
   Compile with `--component` and run with `wasmtime run
-  -S inherit-network=y` (wasmtime 46+), plus `-S allow-ip-name-lookup=y` for a
+  -S inherit-network=y` (wasmtime 50+), plus `-S allow-ip-name-lookup=y` for a
   hostname (an IPv4 literal and `localhost` need no lookup). A
   failed connection, or a hostname that does not resolve to an IPv4 address,
   returns `nil` instead of a handle; without the `-S` flags

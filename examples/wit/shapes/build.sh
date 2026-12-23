@@ -4,7 +4,7 @@
 # wac, run the result.
 #
 # Prerequisites on PATH: a rontolisp binary (or set RONTOLISP), wac
-# (cargo install wac-cli) and wasmtime 46+.
+# (cargo install wac-cli) and wasmtime 50+.
 #
 #   RONTOLISP=../../../target/rontolisp ./build.sh
 #   RONTOLISP=../../../target/rontolisp SHAPES=Shapes.java ./build.sh

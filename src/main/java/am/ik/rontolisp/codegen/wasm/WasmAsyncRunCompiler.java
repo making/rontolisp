@@ -64,15 +64,13 @@ final class WasmAsyncRunCompiler {
 	// In an exception-handling module a condition the body signals settles a FAILED
 	// future over its payload, which every await signals again: the interpreter's and
 	// the JVM's errored future, re-signalled at the await -- not at the call, where a
-	// handler around the await could never see it. The landing pad follows the
-	// WasmLandingPad discipline, since the caller's code continues after it.
+	// handler around the await could never see it.
 	private static void compileCapturingFailure(Runnable settle, WasmLispCompiler.Ctx ctx) {
 		WasmWriter w = ctx.writer;
 		w.write(Instruction.BLOCK);
 		w.writeRefType(true, Type.EQ.code());
 		ctx.wasmCtrlDepth++;
 		int doneDepth = ctx.wasmCtrlDepth;
-		WasmLandingPad.Kept kept = WasmLandingPad.keepLocalsAlive(ctx);
 		int payloadSlot = ctx.allocTemp();
 		w.write(Instruction.BLOCK);
 		w.writeRefType(true, Type.EQ.code());
@@ -94,7 +92,6 @@ final class WasmAsyncRunCompiler {
 		w.write(Instruction.END); // block $h
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(payloadSlot);
-		WasmLandingPad.refresh(ctx, kept);
 		WasmUncaughtLocations.resyncPad(ctx);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(WasmP1FutureRuntimeBuilder.KIND_FAILED);

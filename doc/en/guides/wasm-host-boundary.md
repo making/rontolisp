@@ -95,7 +95,7 @@ the `--no-gc` / `--component` flags:
 
 | | GC core module (default / `--no-wasi`) | GC `--component` | `--no-gc` core module | `--no-gc --component` |
 | --- | --- | --- | --- | --- |
-| Host requirements | wasm-GC engine (wasmtime, Node 22+, current browsers) | wasmtime 46+ or a component host with wasm-GC + JSPI (a [browser via jco](wasm-browser.md) loads and computes, but cannot print yet) | **any** WebAssembly engine | any component-model host, **no flags** — including a [browser via jco](wasm-browser.md), with no dependencies at all |
+| Host requirements | wasm-GC engine (wasmtime, Node 22+, current browsers) | wasmtime 50+ or a component host with wasm-GC + JSPI (a [browser via jco](wasm-browser.md) loads and computes, but cannot print yet) | **any** WebAssembly engine | any component-model host, **no flags** — including a [browser via jco](wasm-browser.md), with no dependencies at all |
 | Export shape | raw core function | typed component-model export (WAVE `--invoke`, jco) | raw core function | typed component-model export (WAVE `--invoke`, jco) |
 | Scalars | `:int`/`:long`/`:float`/`:bool`/void | `:int`/`:long`/`:float`/`:bool`/void | `:int`/`:long`/`:float`/`:bool`/void | `:int`/`:long`/`:float`/`:bool`/void |
 | `:string` | manual `(ptr,len)` + `__ronto_alloc` | component-model `string` (canonical ABI) | manual `(ptr,len)` + `__ronto_alloc` | component-model `string` (canonical ABI) |
@@ -253,6 +253,7 @@ of its own rather than a value on `--emit-js-glue`.
 | --- | --- | --- |
 | Request body | the envelope's `"body"` key | `env.readRequestBody(ptr, cap) -> i32`, a chunk per call |
 | Response body | the head's `"body"` key | `env.writeResponseBody(ptr, len)`, a chunk per call |
+| `rontolisp:fetch` request body (`--host-fetch`) | `env.fetch`'s second argument, its octets | the same |
 | `rontolisp:fetch` reply body (`--host-fetch`) | the reply head's `"body"` key | `env.readResponseBody(ptr, cap) -> i32` |
 | Host-side state | none | a cursor per reading import |
 | Binary body | does NOT survive — `ff fe 41` arrives as `ef bf bd ef bf bd 41` | crosses exactly |
@@ -334,7 +335,7 @@ import { instantiate, suspending } from "./worker.js";
 
 const lisp = instantiate(module, {
   env: {
-    fetch: suspending(async (request) => hostFetch(request)),
+    fetch: suspending(async (request, body) => hostFetch(request, body)),
     readResponseBody: suspending(async () => nextChunk()),
     readRequestBody: () => take(requestBody),
     writeResponseBody: (chunk) => chunks.push(chunk),

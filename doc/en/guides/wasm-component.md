@@ -25,7 +25,7 @@ variants: when one reports BLOCKED, the task parks on a blocking
 straight-line code. The component's `wasi:cli/run@0.3.0` export (an
 `async func`) is lifted as an async-typed export, from which that blocking
 wait is legal. All of this sits on the base component-model async ABI,
-enabled by default in wasmtime 46+ — no gated feature flags remain.
+enabled by default in wasmtime 50+ — no gated feature flags remain.
 
 The wasmtime invocation does **not** select the output kind. `wasmtime run`
 is wasmtime's default subcommand and auto-detects a core module vs a

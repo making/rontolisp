@@ -56,7 +56,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * semantic the split forces and what the other three backends have always done -- the
  * fetch future now settles when the HEADERS arrive;</li>
  * <li>one live body at a time: a second fetch supersedes the first one's, and draining
- * the superseded one says so instead of answering the second reply's octets.</li>
+ * the superseded one says so instead of answering the second reply's octets;</li>
+ * <li>the REQUEST's body crosses beside its head, as octets whatever it is -- a megabyte
+ * of them no JSON text could hold -- and an empty one is told from none.</li>
  * </ul>
  */
 @EnabledIf("am.ik.rontolisp.codegen.wasm.WasmHostFetchBodyE2eTest#nodeIsAvailable")
@@ -111,13 +113,25 @@ class WasmHostFetchBodyE2eTest {
 			        (rontolisp::%future-force (rontolisp:read-all (getf res :body)))
 			      (error (e) (format nil "~a" e)))))
 			(rontolisp:wasm-export 'superseded :params '(:string) :returns :string)
+
+			;; The request's own body, of every kind the option takes, and of one it does not.
+			(defun sent (url)
+			  (let ((octets (make-array 4 :element-type '(unsigned-byte 8) :fill-pointer 3
+			                              :initial-contents '(255 0 65 66))))
+			    (dolist (body (list nil "" "h\u00e9" (subseq octets 0) octets
+			                        (make-array 1200000 :element-type '(unsigned-byte 8)
+			                                            :initial-element 7)))
+			      (rontolisp::%future-force (rontolisp:fetch url (list :method "POST" :body body))))
+			    (handler-case (rontolisp:fetch url (list :method "POST" :body 42))
+			      (error (e) (format nil "~a" e)))))
+			(rontolisp:wasm-export 'sent :params '(:string) :returns :string)
 			""";
 
 	private static final String DRIVER = """
 			const fs = require('fs');
 			const enc = new TextEncoder(), dec = new TextDecoder();
 			const mod = new WebAssembly.Module(fs.readFileSync(process.argv[2]));
-			let inst, chunks = [], rest = null, fail = false, pulls = 0;
+			let inst, chunks = [], rest = null, fail = false, pulls = 0, sent = [];
 			const split = (bytes, size) => {
 			  const out = [];
 			  for (let i = 0; i < bytes.length; i += size) out.push(bytes.subarray(i, i + size));
@@ -137,9 +151,12 @@ class WasmHostFetchBodyE2eTest {
 			  half: { head: { status: 200, headers: [] }, chunks: [enc.encode('taken')], fail: true },
 			};
 			const env = {
-			  // The request head in, the response head out -- no "body" key either way.
-			  fetch: (ptr, len) => {
+			  // The request head and its body's octets in, the response head out -- "body" is
+			  // whether there is one on the way in, and no key on the way out.
+			  fetch: (ptr, len, body, size) => {
 			    const request = JSON.parse(dec.decode(new Uint8Array(inst.exports.memory.buffer, ptr, len)));
+			    const octets = new Uint8Array(inst.exports.memory.buffer, body, size);
+			    sent.push([request.body, size, ...octets.subarray(0, 3)].join(' '));
 			    const reply = replies[request.url];
 			    chunks = reply.chunks.slice(); rest = null; fail = !!reply.fail; pulls = 0;
 			    const bytes = enc.encode(JSON.stringify(reply.head));
@@ -200,6 +217,10 @@ class WasmHostFetchBodyE2eTest {
 			console.log(call('caught', 'half'));
 			// 7. one live body: a second fetch supersedes the first one's.
 			console.log(call('superseded', 'text'));
+			// 8. a request's body crosses beside its head, an empty one apart from none.
+			sent = [];
+			console.log(call('sent', 'empty'));
+			console.log(sent.join(' | '));
 			""";
 
 	@Test
@@ -211,7 +232,9 @@ class WasmHostFetchBodyE2eTest {
 		assertThat(runNode(driver, wasmFile).lines().toList()).containsExactly("200 1 こんにちは 9", "255 254 65",
 				"200 0 the head carried it 0", "\"204 0 \" 1", "200 true", "262150 65 true",
 				"fetch: the response body failed mid-transfer",
-				"fetch: the response body was superseded by a later fetch");
+				"fetch: the response body was superseded by a later fetch",
+				"fetch: :body expects a string or an (unsigned-byte 8) vector",
+				" 0 | true 0 | true 3 104 195 169 | true 3 255 0 65 | true 3 255 0 65 | true 1200000 7 7 7");
 	}
 
 	// The CLI's --no-wasi --host-fetch pipeline, in its order: the fetch lowering (the

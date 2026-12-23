@@ -117,7 +117,7 @@ request `:body` from an s-expression.
   `client.send` subtask, so multiple requests genuinely overlap. Compile with
   `--component` and run with
   `wasmtime run -S http=y`
-  (wasmtime 46+; `-S http=y` makes the host provide `wasi:http`). fetch remains
+  (wasmtime 50+; `-S http=y` makes the host provide `wasi:http`). fetch remains
   a compile error in a Preview 1 (core-module) `.wasm`, which has no host
   `wasi:http`; the generic future operations (`await`, `then`, `futurep`)
   compile in every mode. fetch also works inside a
@@ -132,7 +132,7 @@ request `:body` from an s-expression.
   field.
 - **`--no-wasi` reactor with `--host-fetch`**: the same source compiles on a
   reactor (which imports no WASI), lowered onto two injected host imports —
-  `env.fetch(request-json) -> response-head-json` and
+  `env.fetch(request-json, body) -> response-head-json` and
   `env.readResponseBody(ptr, cap) -> i32` — over the host's own HTTP client
   (a Cloudflare Worker's `fetch` behind JSPI, or any synchronous
   implementation). The result plist is the same, `:body` the same asynchronous

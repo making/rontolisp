@@ -2,7 +2,7 @@
 
 デフォルトの出力 — `-o file.wasm` 以外のフラグなし — は、wasm-GC 値モデル上の **WASI Preview 1 コアモジュール**です:
 
-- **wasm-GC** — 整数は `i31ref` として表現されます (fixnum 範囲を超える値は符号付き 64 ビット構造体に、それも超える値はリム表現の多倍長整数にボックス化され、算術は任意の大きさで正確です)。浮動小数点数は `float_struct { f64 }` にボックス化されます。スタック上のすべての値は `(ref eq)` として型付けされます。これが言語全機能(cons セル、シンボル、クロージャ、ハッシュテーブル、`eval` など)を支えるものであり、モジュールが wasmtime 14+、Node 22+、現行ブラウザといった wasm-GC 対応ランタイムを必要とする理由です。
+- **wasm-GC** — 整数は `i31ref` として表現されます (fixnum 範囲を超える値は符号付き 64 ビット構造体に、それも超える値はリム表現の多倍長整数にボックス化され、算術は任意の大きさで正確です)。浮動小数点数は `float_struct { f64 }` にボックス化されます。スタック上のすべての値は `(ref eq)` として型付けされます。これが言語全機能(cons セル、シンボル、クロージャ、ハッシュテーブル、`eval` など)を支えるものであり、モジュールが wasmtime 50+、Node 22+、現行ブラウザといった wasm-GC 対応ランタイムを必要とする理由です。
 - **WASI Preview 1** — モジュールは 8 つの `wasi_snapshot_preview1` 関数(標準出力の `fd_write`、`random_get`、クロック、環境変数など)をインポートし、`_start` エントリポイントを公開するため、`wasmtime run` はプログラムのトップレベルをコマンドのように実行します。
 
 ```bash
@@ -103,7 +103,7 @@ WASI インポートスロットは内部のスタブで埋められるため、
 
 `--component` と組み合わせると、同じ契約が**リアクターコンポーネント**を生成します — 何もインポートせず、トップレベルフォームをインスタンス化時に実行するコンポーネントです。[コンポーネントガイド](wasm-component.md#reactor-components---component---no-wasi)を参照してください。
 
-**外向き HTTP** も時計・乱数と同じ形です: ホストにしか生成できない値。`--host-fetch` は [`rontolisp:fetch`](../reference/functions/rontolisp-fetch.md) を注入される 2 つのホストインポート — リクエストとレスポンスのヘッドを運ぶ `env.fetch(request-json) -> response-head-json` と、ボディをモジュールが渡すバッファへ 1 チャンクずつ引き込む `env.readResponseBody(ptr, cap) -> i32` — へ経路付けします。オプションも `(:status :headers :body)` の答えも他のバックエンドと同一で、`:body` も同じ非同期ストリームです。JavaScript ホストは自身の `fetch()` を `WebAssembly.Suspending` (JSPI — promise が確定するまで wasm スタック全体が停止するため、Lisp 側は普通の同期的な `(await (fetch ...))` のまま) の背後で実装し、その場合はすべてのエクスポートを `WebAssembly.promising` 経由で呼び、呼び出しを直列化しなければなりません([`--reentrant`](wasm-host-boundary.md#overlapping-calls---reentrant) でコンパイルすればオーバーラップできます) — 再入されたエクスポートは両方の呼び出しを壊す代わりにトラップで拒否します。同期ホスト (JSPI のない node、テストスタブ) はそのまま答えれば済みます。ビルドはこの義務をそのまま出力します。実例は [`examples/cloudflare-workers/dog-fetcher`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/dog-fetcher) です。
+**外向き HTTP** も時計・乱数と同じ形です: ホストにしか生成できない値。`--host-fetch` は [`rontolisp:fetch`](../reference/functions/rontolisp-fetch.md) を注入される 2 つのホストインポート — リクエストとレスポンスのヘッドを運ぶ `env.fetch(request-json, body) -> response-head-json` と、レスポンスのボディをモジュールが渡すバッファへ 1 チャンクずつ引き込む `env.readResponseBody(ptr, cap) -> i32` — へ経路付けします。オプションも `(:status :headers :body)` の答えも他のバックエンドと同一で、`:body` も同じ非同期ストリームです。JavaScript ホストは自身の `fetch()` を `WebAssembly.Suspending` (JSPI — promise が確定するまで wasm スタック全体が停止するため、Lisp 側は普通の同期的な `(await (fetch ...))` のまま) の背後で実装し、その場合はすべてのエクスポートを `WebAssembly.promising` 経由で呼び、呼び出しを直列化しなければなりません([`--reentrant`](wasm-host-boundary.md#overlapping-calls---reentrant) でコンパイルすればオーバーラップできます) — 再入されたエクスポートは両方の呼び出しを壊す代わりにトラップで拒否します。同期ホスト (JSPI のない node、テストスタブ) はそのまま答えれば済みます。ビルドはこの義務をそのまま出力します。実例は [`examples/cloudflare-workers/dog-fetcher`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/dog-fetcher) です。
 
 `--no-wasi` コンパイルはソースを `:rontolisp-reactor` フィーチャー有効で読みます。`clack:clackup ... :server :rontolisp` のプログラムがここで **serve する**リアクターになるのはこの仕組みです: ハンドラバックエンドがアプリケーションを保存し、コンパイラがホストがリクエストごとに呼ぶ `handle-request` エクスポートを合成します — [Clack ガイド](clack.md)の「ホストから呼ばれる場合」を参照してください。素の [`rontolisp:http-handler`](../reference/functions/rontolisp-http-handler.md) ディレクティブも同じトランスポートに下ろされます (リアクターはソケットを持たないため、「このハンドラで serve する」はホスト駆動のエンベロープしか意味し得ません)。つまり 1 つの `http-handler` ソースが、インタプリタ／JVM ではソケットを、`--component` では `wasi:http` を、ここでは `handle-request` エクスポートを serve します。
 

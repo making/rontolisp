@@ -47,7 +47,8 @@ Seven `LispMacroExpander` expansions (no per-backend codegen), in `PackageRegist
   `.class` reaching `integer-decode-float`). Outside EH mode on wasm-GC no report is built. The
   expansion runs AFTER the whole-program gates, so the gates name `check-type` themselves
   (`constructsInstance`, `constructsCondition`, `ConditionTagScan`, wasm's `usedLayoutTags`). Pin:
-  `LispMacroExpanderTest#conditionNarrowingCollectsLiteralTagsAndDeclinesTheRenderer`.
+  `LispMacroExpanderTest#conditionNarrowingCollectsLiteralTagsAndDeclinesTheRenderer`. In restart
+  mode the same error sits inside a `store-value` retry loop (see the section above).
 - **Its test is the literal `typep`'s** (`expandCheckType(cons, registry)`, the compilers'
   `ctx.closRegistry` or the interpreter's live one, [interpreter-expansion-memo.md](interpreter-expansion-memo.md));
   the no-registry overload serves passes that run no class test. A false refusal is the risk, so
@@ -58,8 +59,10 @@ Seven `LispMacroExpander` expansions (no per-backend codegen), in `PackageRegist
   all four against SBCL 2.2.9. Deliberate differences from SBCL: the binary32 float subset, the
   string name collapse, `standard-class` on a struct's class, `standard-object` on a condition, the
   `t` stream designator, a package being a keyword.
-- `assert` -> `(if test nil (error ...))`; the places list is dropped (no `continue`/`store-value`
-  restart, though the restart system exists).
+- `assert` -> `(if test nil (error ...))`; in restart mode with places it is a `tagbody` retry
+  whose `store-value` restart stores into every place ([error-handling.md](error-handling.md),
+  "The correctable operators in restart mode"); no `continue` restart; the lite form drops the
+  places list.
 
 ## Declaration-driven array emission (wasm-GC only)
 A rank-1 `aref`/`(setf aref)`/`length` site whose array representation is pinned emits that ONE

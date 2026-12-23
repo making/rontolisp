@@ -12,18 +12,18 @@ code past `GC_HEAP_PREGROW_SERVE_FREE_CODE_BYTES` (512 KiB), at every level
 (`GC_HEAP_PREGROW_SERVE_BYTES` is the floor; "Why serve is different"). Emitted at
 Pass 2b in `WasmLispCompiler.compile`, pinned by `WasmGcHeapPregrowTest`.
 
-The quantization is not tidiness: an unquantized size is redrawn from the emitted byte
-count on every commit, and wasmtime 47.3's copying collector breaks for narrow BANDS of
-GC-heap size — see "The size is drawn from a lottery" below (through 49.0.1; the `try_call`
-rooting fix of 48.0.4 / 49.0.2 ended it). Three values the corpus run
-covers beats a fresh draw per build.
+An unquantized size is redrawn from the emitted byte count on every commit, and a wasmtime
+before 48.0.4 / 49.0.2, all below the documented floor since 2026-12-23
+([running-backends.md](running-backends.md)), breaks for narrow BANDS of GC-heap size — see "The
+size is drawn from a lottery" below. Three values the corpus run covers still beats a fresh draw
+per build.
 
 **The size is a performance knob** (again, since 2026-09-07): from 2026-08-16 to that date
 it was held to be a correctness matter, because a `cast failure` that a larger heap made
 disappear was read as the collector losing a reference. The defect was Cranelift's
 frontend handing a landing pad a pre-collection reference, and the heap size only decided
-whether a collection fell inside the throwing call; the wasm backend now sidesteps it
-structurally (`.kb/wasm-landing-pad-refresh.md`), so the floor, ceiling and factor may move
+whether a collection fell inside the throwing call; the documented wasmtime floor is past its fix
+(`.kb/wasm-landing-pad-refresh.md`), so the floor, ceiling and factor may move
 on measurement alone.
 
 - Why: wasmtime's copying collector grows only when a SINGLE allocation cannot fit in the
@@ -34,10 +34,9 @@ on measurement alone.
 - Not one constant: the live set follows what the program LOADS. The floor covers
   cl-postgres alone, not `rove` on top; the factor's 16 leaves roughly a 2x margin over
   the live set of cl-postgres + rove.
-- The emitted bytes stopped counting dead landing-pad refreshes on 2026-09-24
-  (`.kb/wasm-landing-pad-refresh.md`, "Cost"). cl-postgres + rove stays at the ceiling; the
-  ningle Worker's `check.lisp --optimize`, whose largest function was mostly refresh runs,
-  dropped a quantization step and runs green.
+- The emitted bytes hold no landing-pad refresh since 2026-12-23, and no dead one since
+  2026-09-24 (`.kb/wasm-landing-pad-refresh.md`). cl-postgres + rove stays at the ceiling; the
+  ningle Worker's `check.lisp --optimize` dropped a quantization step in September and runs green.
 
 ## The size is drawn from a lottery, and on 2026-09-11 it lost
 Measured 2026-09-11/12 (linux-x86-64, 64 cores, wasmtime 47.0.3 `5554cc1a6`). The
@@ -103,10 +102,9 @@ line 921 on 49.0.0 and 49.0.1, runs to its end (4,015 lines, byte-identical to t
 the green 65,193,616) on 49.0.2, 49.0.5, 49.0.6, 49.0.7 and 51.0.0. 49.0.2 fixed two GC heap
 defects: GHSA-cfhf-m2cr-62wj needs a mis-typed tag IMPORT (the module imports 17 functions and
 no tag), so it is GHSA-hw8m-q44c-ggrf, a GC reference live across a `try_call` left unrooted -- the defect of
-[wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md), "Upstream", which the same 49.0.2
+[wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md), "The engine defect", which the same 49.0.2
 fixes for the landing-pad wat. So "What was NOT established" above has its answer: no object
-the collector failed to place, but a stale reference written back after a collection. The
-size stays quantized: the floor still takes hosts without the fix.
+the collector failed to place, but a stale reference written back after a collection.
 
 Two things follow for anyone changing the size:
 
@@ -138,8 +136,8 @@ reference", not whose fault it is: the reference was a wasm local that Cranelift
 passed into the landing pad as an exceptional-edge argument evaluated before the throwing
 call, outside every stack map (`.kb/wasm-landing-pad-refresh.md`, with the 30-line wat).
 `drc` never moves, so it cannot show it; a bigger heap only moves the collection out of
-that call. The backend's landing pads no longer read locals that way, and the size here
-went back to being about pause time.
+that call. The engine roots that reference since 48.0.4 / 49.0.2, and the size here
+is about pause time.
 
 ## Why serve is different
 `_start` runs **once per INSTANCE**, and a served component is instantiated many times

@@ -8,7 +8,7 @@
 #   ../../../mvnw -f rontolisp-maven-plugin/pom.xml install -DskipTests
 # On PATH:
 # a Rust toolchain with wasm32-unknown-unknown, wac (cargo install wac-cli),
-# cargo-component and wasmtime 46+.
+# cargo-component and wasmtime 50+.
 #
 set -euo pipefail
 cd "$(dirname "$0")"

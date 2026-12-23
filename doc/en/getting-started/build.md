@@ -41,7 +41,7 @@ rontolisp --version
 ```
 
 A prebuilt binary needs nothing else installed. To run `.wasm` output you also
-need a wasm-GC capable runtime such as [wasmtime](https://wasmtime.dev/) 14+
+need a wasm-GC capable runtime such as [wasmtime](https://wasmtime.dev/) 50+
 (optional).
 
 The rest of the documentation uses the `rontolisp` command. If you build from

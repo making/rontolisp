@@ -15,7 +15,8 @@
 時点なので、そうした待ちの前には `force-output` を呼んでください。(書いたそばから
 送ると、カーネルの Nagle アルゴリズムの下で、メッセージの各断片が直前の断片への
 相手の遅延 ACK を待つことになります。) 相手が接続を
-閉じると `read-line` は `nil` を返します。ソケットが運ぶのはバイトです:
+閉じると `read-line` は `nil` を返します。相手がいなくなった後に、実際に送る書き込みや
+フラッシュを行うとエラーをシグナルします。`close` はシグナルしません。ソケットが運ぶのはバイトです:
 `write-string` は文字列のUTF-8バイトをワイヤーに書き出し、`read-char` はそこから
 1文字を読み戻すため、同じハンドルに対して `read-byte` と `read-char` を混在
 させられます。`peek-char` は文字のバイトを次の読み込みに残し、`read-byte` も
@@ -60,7 +61,7 @@
 > コンパイルでき、`wasmtime serve` で動きます — 上のフラグに `-S cli=y` を
 > 追加してください (これがないとserveのリンカがインスタンス化時に
 > `wasi:sockets@0.3.0` の `tcp-socket` リソースを missing と報告します)。
-> wasmCloudの `wash dev` (2.5.2) もこのcomponentをホストでき、
+> wasmCloudの `wash dev` (2.11.0+) もこのcomponentをホストでき、
 > `wasi:sockets` 0.3 を提供します。1つ違いがあります: loopback宛の接続先は
 > マシンの実際の127.0.0.1ではなく、workloadごとの仮想ネットワークを指します —
 > loopbackアドレスへの接続は同じwasmCloud workload内のリスナー
@@ -154,7 +155,7 @@ rontolisp echo-server.lisp -o EchoServer.class
 java EchoServer
 ```
 
-WASM componentにコンパイルして (wasmtime 46+。ネットワークアクセスを許可する
+WASM componentにコンパイルして (wasmtime 50+。ネットワークアクセスを許可する
 `-S` フラグに注意 — これがなくてもcomponentは起動しますが、
 `tcp-listen` が `nil` を返します):
 

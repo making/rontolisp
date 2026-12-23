@@ -1,0 +1,17 @@
+System.out.println(Stream.of("a", "bb").collect(Collectors.toList()).get(0).length());
+System.out.println(Stream.of("a", "bb").collect(Collectors.toSet()).iterator().next().length() > 0);
+System.out.println(Stream.of("a", "bb").collect(Collectors.toList()).iterator().next().length() > 0);
+System.out.println(Stream.of("a", "bb").collect(Collectors.toUnmodifiableSet()).stream().mapToInt(String::length).sum());
+System.out.println(Stream.of("a", "bb").collect(Collectors.toUnmodifiableSet()).stream().mapToInt(s -> s.length()).sum());
+List<String> l = List.of("a", "bb"); System.out.println(l.stream().collect(Collectors.toList()).get(0).length());
+Stream<String> l = Stream.of("a", "bb"); System.out.println(l.collect(Collectors.toList()).get(0).length());
+for (String s : Stream.of("a", "bb").collect(Collectors.toSet())) System.out.println(s.length());
+Stream<? extends Number> l = Stream.of(1, 2.5); System.out.println(l.collect(Collectors.toList()).get(0).intValue());
+System.out.println(Stream.of("a", "bb").collect(Collectors.groupingBy(s -> s.toString(), Collectors.toList())).get("a").get(0).length());
+System.out.println(Stream.of("a", "bb").collect(Collectors.groupingBy(s -> s.toString())).get("a").get(0).length());
+System.out.println(Stream.of("a", "bb").collect(Collectors.partitioningBy(s -> s.equals("a"))).get(true).get(0).length());
+List<Object> o = Stream.of("a", "bb").collect(Collectors.toList()); System.out.println(o);
+List<Object> o = Stream.of("a", "bb").collect(Collectors.toCollection(ArrayList::new)); System.out.println(o);
+Set<Object> o = Stream.of("a", "bb").collect(Collectors.toCollection(TreeSet::new)); System.out.println(o);
+Collection<Object> o = new ArrayList<>(Stream.of("a", "bb").collect(Collectors.toList())); System.out.println(o);
+var o = Stream.of("a", "bb").collect(Collectors.toList()); List<String> p = o; System.out.println(p.get(0).length());

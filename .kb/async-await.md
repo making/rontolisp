@@ -168,8 +168,6 @@ and `CONCURRENT_PROGRAM`, sixty bodies consuming values in parallel.
   draw parks the generator in an i64 scratch). What is LONG-LIVED in an i64 local (`dotimes`, fixnum
   versions, an unboxed `let`) still declines a resume body (`ctx.asyncResume != null`): a suspension
   spills only the eq locals. Pinned by java-spec `threads-wait-are-notified-and-interrupted`.
-- **Trap**: a region's landing pad must not restore the resume target `$rt`
-  (`.kb/wasm-landing-pad-refresh.md`, "`$rt`").
 - An `async func` wit-import member returns a pending `TYPE_FUTURE` via `rontolisp::%subtask-future`;
   events dispatch through the shared core `_sched_dispatch` under TWO drivers.
 - **Blocking driver `_sched_loop`** (`waitable-set.wait`, wasmCloud-legal) at `_start` and at a
@@ -187,6 +185,11 @@ and `CONCURRENT_PROGRAM`, sixty bodies consuming values in parallel.
 - Component streams: a read of an in-flight chunk is a PENDING future on the scheduler registry,
   settled by `_sched_loop`'s EVENT_STREAM_READ. A SECOND read before the first settles is a host
   trap; interpreter/JVM queue. Guest `make-stream`/`stream-write` stay compile errors.
+- **A write in flight is a registry entry too** (a stream alias's `-write-from handle payload at
+  wait`, `emitStreamWriteFrom`): one piece of the payload from index `at`, copied into a chunk
+  buffer of the reads' free list; kind 3 + `at`, settled to the index behind what was taken, nil
+  with nothing left or the reader gone. asyncMode only; `wait` true waits in the wrapper instead.
+  Why `http.lisp` awaits with it: `.kb/wasi-component.md`, "A wait in a wrapper holds the instance".
 - **A read in flight can be WITHDRAWN** (a stream alias's `-cancel-read`,
   `WasmComponentImportCompiler.emitStreamCancelRead`): it unlinks the registry entry, takes the
   handle out of the task waitable-set and THEN calls the SYNCHRONOUS `stream.cancel-read` -- joined,
@@ -194,35 +197,31 @@ and `CONCURRENT_PROGRAM`, sixty bodies consuming values in parallel.
   49). Outside asyncMode a read parks until done, so the wrapper calls nothing and the core module
   keeps no import of it. sockets.lisp's deadline, `listen` probe and close rest on it
   ([tcp-sockets.md](tcp-sockets.md), "Read deadlines").
-- **A DROPPED read completion is LATCHED per readable handle.** DROPPED beats COMPLETED in `(n << 4)
-  | code`, so one read can deliver its last items AND the end (`Dropped(n)`, n > 0); the host then
-  traps any further `stream.read`. Every completion path pushes the handle onto one global list on
-  DROPPED, and the read wrapper answers a listed handle nil without touching it; `drop-readable`
-  unlinks it (handle numbers are reused). wasmtime 49 produces `Dropped(n)` intra-component (an
-  undelivered `Completed(n)` merges with the writer's drop). Pinned by
-  `WasmLispCompilerIntegrationTest.componentStreamRead*`.
+- **A DROPPED completion is LATCHED per stream end, a read's and a write's alike.** DROPPED beats
+  COMPLETED in `(n << 4) | code`, so one read can deliver its last items AND the end (`Dropped(n)`,
+  n > 0), as a write its last taken; the host then traps any further copy of that end. Every
+  completion path puts the handle on one global list on DROPPED (both ends share the instance's one
+  handle space), and the wrappers answer a listed handle -- a read and a `-write-from` nil, a write
+  0 -- without touching it; dropping the end gives its entry up (handle numbers are reused).
+  `WasmFutureRuntimeBuilder.StreamLatch`: two shared functions, so each site is a call. wasmtime 49
+  produces `Dropped(n)` intra-component (an undelivered `Completed(n)` merges with the writer's
+  drop). Pinned by `WasmLispCompilerIntegrationTest.componentStreamRead*`.
 
 ## What a suspend site costs
 **Invariant: a local a suspend site needs is in its spill slot there, stored either at each site
 that needs it or behind each of its writes -- the place with fewer stores, decided once the body is
 complete (`am.ik.wasm.WasmMirroredLocals`) -- so a local bound once costs no site.** A site claims
-the locals still read after it (`AsyncResume.sites`); the stores go in before the landing pads are
-narrowed, so the narrowing sees them.
+the locals still read after it (`AsyncResume.sites`), a landing pad's reads among them.
 - **Stays at its sites**: a local with at least as many writes as sites (a tie is the same bytes,
   and a site's store runs only when the body suspends), one written inside a loop (a write's store
-  would run every iteration), one written inside a block a landing pad carries it across. A carry's
-  write-back is no write: it puts back what its push read, which the slot holds as long as the block
-  writes the local nowhere. A captured parameter's boxing on the first segment is a write (the
+  would run every iteration). A captured parameter's boxing on the first segment is a write (the
   prologue stores the box behind it).
-- **Trap**: the store behind the set of a carried block's result goes behind the write-back, which
-  must follow that set directly (`WasmCarriedLocals` refuses the carry otherwise).
-- The future every await polls is one local declared before the body, so a pad keeps it like any
-  local declared ahead of it (`.kb/wasm-landing-pad-refresh.md`). Only a resumed segment restores
-  the locals other than the parameters: the first finds null in both.
+- The future every await polls is one local, written before each read. Only a resumed segment
+  restores the locals other than the parameters: the first finds null in both.
 - **The frame and its spill array are typed locals** (2026-12-07): the prologue reads `local 0` as
   `TYPE_ASYNC_FRAME` into slot 3 and the frame's spill array as `$buckets` into slot 4
   (`FRAME_SLOT`, `ARRAY_SLOT`; `SPILL_BASE` 5, the array's slots 3 and 4 empty), so a store, a
-  restore and a field read cast nothing (3 B each). A pad leaves both, as it leaves `$rt`.
+  restore and a field read cast nothing (3 B each).
 - **A guard is `$rt <= hi`** (2026-12-07): where a region's guard is read, `$rt` is 0 or at least
   the region's first state -- states are numbered in the order regions are emitted, and a target
   before `lo` lies in a region read earlier, whose guard entered it and whose await zeroed `$rt` --
@@ -401,8 +400,11 @@ that on its task.
 
 **A task that exits loses its pending waitables** (measured on wasmtime 49 and 51):
 under `wasmtime serve` a handler that answered while an unawaited body awaited a timer never ran the
-rest of that body -- the callback driver answers EXIT once the root future is fulfilled. A handler
-that AWAITS is suspended instead, and the host enters the instance for other requests meanwhile.
+rest of that body -- the callback driver answers EXIT once the root future is fulfilled. A root
+settled to a FUTURE is followed (`_task_finish` polls it as an await does): work left to the end of a
+task is the export's own answer (`%serve-handle` answers its body's writing), no await and so no
+suspend site. A handler that AWAITS is suspended too, and the host enters the instance for other
+requests meanwhile.
 Keeping a task until its set is empty was not made: a losing `%future-race` timer would hold every
 such task for its whole deadline.
 

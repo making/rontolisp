@@ -51,6 +51,10 @@ public class TreeSet<E> extends AbstractSet<E> implements NavigableSet<E>, Clone
     }
 
     public Iterator<E> descendingIterator() {
+        if (map instanceof TreeMap.View && !(this instanceof TreeMap.KeySet)) {
+            // the bounds of the view against this one are asked about, as descendingSet() does
+            map.descendingMap();
+        }
         return TreeMap.keys(map, true);
     }
 
@@ -84,7 +88,7 @@ public class TreeSet<E> extends AbstractSet<E> implements NavigableSet<E>, Clone
 
     // Into an empty set, the elements of a set in the same order are taken as they come.
     public boolean addAll(Collection<? extends E> c) {
-        if (map.isEmpty() && !c.isEmpty() && c instanceof SortedSet<?> sorted && map instanceof TreeMap
+        if (map.size() == 0 && c.size() > 0 && c instanceof SortedSet<?> sorted && map instanceof TreeMap
                 && Objects.equals(sorted.comparator(), map.comparator())) {
             TreeMap<E, Object> tree = (TreeMap<E, Object>) map;
             tree.fill(c.iterator(), c.size(), true, Boolean.TRUE);

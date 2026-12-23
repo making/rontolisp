@@ -1315,7 +1315,7 @@ public final class HostGlueEmitter {
 		out.append("    ").append(jsKey(FetchResponseShape.HOST_IMPORT_MODULE)).append(": {\n");
 		out.append("      ")
 			.append(jsKey(FetchResponseShape.HOST_IMPORT_FIELD))
-			.append(": suspending(async (head) => {\n");
+			.append(": suspending(async (head, body) => {\n");
 		out.append("        const request = JSON.parse(head);\n");
 		if (pulled && !perReply) {
 			out.append("        upstream = null;\n");
@@ -1333,18 +1333,14 @@ public final class HostGlueEmitter {
 		out.append("        try {\n");
 		out.append("          const response = await fetch(request.").append(requestField("url")).append(", {\n");
 		for (FetchResponseShape.Field field : FetchResponseShape.hostRequestFields()) {
-			if ("octets".equals(field.name())) {
-				// An octet body arrives one character an octet: the platform sends a
-				// Uint8Array as it is.
+			if ("body".equals(field.name())) {
+				// The octets beside the head, where the request has a body at all: a GET
+				// given one, an empty one included, is refused by the platform.
 				out.append("            body: request.")
-					.append(requestField("body"))
-					.append(" ?? (request.")
-					.append(requestField("octets"))
-					.append(" === undefined ? undefined : Uint8Array.from(request.")
-					.append(requestField("octets"))
-					.append(", (c) => c.charCodeAt(0))),\n");
+					.append(requestField(field.name()))
+					.append(" ? body : undefined,\n");
 			}
-			else if (!"url".equals(field.name()) && !"body".equals(field.name())) {
+			else if (!"url".equals(field.name())) {
 				out.append("            ")
 					.append(field.name())
 					.append(": request.")
@@ -2117,7 +2113,7 @@ public final class HostGlueEmitter {
 	// rather than crossing as undefined.
 	private static String requestField(String name) {
 		return switch (name) {
-			case "url", "method", "headers", "body", "octets" -> name;
+			case "url", "method", "headers", "body" -> name;
 			default -> throw new UnsupportedOperationException(
 					"--emit-js-glue: the http-plist request record grew a field this host half does not send: " + name);
 		};

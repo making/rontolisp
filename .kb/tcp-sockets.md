@@ -5,8 +5,9 @@ Handles are bidirectional stream VALUES in the file-stream handle space (`LispLa
 part of the surface anywhere; `read` does not work on sockets. Blocking and synchronous, except
 that on `--component` a read inside an ASYNC body is a real suspension point. Errors:
 interpreter/JVM and `--native` signal (one text), the WASM component returns `nil` -- but a read past
-its deadline signals the interpreter's text everywhere ("Read deadlines"), and
-`usocket:socket-connect` signals on all four. A plain Preview 1 `.wasm` has no sockets (call-time
+its deadline signals the interpreter's text everywhere ("Read deadlines"), a write or flush whose
+peer has gone signals on all four (the component `Broken pipe`: a stream write short of its length
+says no more), and `usocket:socket-connect` signals on all four. A plain Preview 1 `.wasm` has no sockets (call-time
 error); a `--no-wasi` module has its host's under `--host-sockets` ("A reactor's sockets").
 
 ## Argument refusals (interpreter and JVM, one condition and text)
@@ -49,7 +50,9 @@ unpinned. Both groups pinned by `HandleOperandFixture` ([error-handling.md](erro
 - **Every connected socket BUFFERS its writes, on all four backends**: 8 KiB; flushed before every
   wait on ANY socket (a read its input buffer cannot answer, `listen`, accept, connect), by
   `force-output`/`finish-output`, by `close` (a failed send does not stop the close), when full, and
-  on every way out of the program -- `uiop:quit` included except on the component.
+  on every way out of the program -- `uiop:quit` included except on the component. A send that
+  failed while the program waited on another socket is reported by the socket's own next write that
+  sends, or flush.
   **Trap (threads, interpreter/JVM)**: a thread that writes and then waits on something that is no
   socket (a join, a condition, `sleep`) leaves its bytes buffered until any thread next waits on a
   socket -- as SBCL's buffered fd-streams; such a program owes a `force-output`.
@@ -317,7 +320,7 @@ so fetch+tcp and serve+tcp compose in one component.
   for p3), wasmCloud `wash dev` gives each request a FRESH instance. Rule: treat top-level side
   effects as idempotent-or-per-request and keep durable state in the store, not in a global. The
   per-instance cost is why serve mode pre-grows a smaller GC heap (`.kb/wasm-gc-heap-pregrow.md`).
-- wasmCloud `wash dev` (2.5.2+) provides `wasi:sockets@0.3` (its "Host provides interfaces" log is a
+- wasmCloud `wash dev` (2.11.0+, the documented floor) provides `wasi:sockets@0.3` (its "Host provides interfaces" log is a
   stale list naming 0.2). Loopback routes to a per-workload virtual network, so a host-side listener
   is refused (`nil`) and a nil sock reaching `(read-line nil)` is an uncatchable cast-failure TRAP;
   the listen host must be an explicit `"127.0.0.1"`. Install with

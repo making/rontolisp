@@ -226,7 +226,7 @@ rontolisp fetch-post.lisp -o FetchPost.class
 java FetchPost
 ```
 
-WASM componentにコンパイルして (wasmtime 46+。外向きHTTPを許可する
+WASM componentにコンパイルして (wasmtime 50+。外向きHTTPを許可する
 `-S http=y` に注意 — これがないと `wasi:http` のimportが提供されず、
 インスタンス化に失敗します):
 
@@ -250,7 +250,7 @@ importしないため、fetchを通す `wasi:http` を持ちません — しか
 駆動するホスト (Cloudflare Worker、node、ブラウザページ) は自前のHTTP
 クライアントを持っています。`--host-fetch` は `rontolisp:fetch` をそこへ、
 2つの注入importとして経路付けします — リクエストとレスポンスのヘッドを運ぶ
-`env.fetch(request-json) -> response-head-json` と、ボディを運ぶ
+`env.fetch(request-json, body) -> response-head-json` と、レスポンスのボディを運ぶ
 `env.readResponseBody(ptr, cap) -> i32` です:
 
 ```bash
@@ -259,7 +259,7 @@ rontolisp worker.lisp -o worker.wasm --no-wasi --host-fetch --optimize=size
 
 Lisp側は何も変わりません — オプションも `(:status :headers :body)` の答えも
 同一で、`:body` は他と同じく非同期ストリームです — が、このバックエンドに
-固有な点が3つあります:
+固有な点が4つあります:
 
 - **fetchはトップレベルではなくエクスポートの中に置く。** リアクタには
   `_start` がありません: ホストがインスタンス化し、エクスポートされた関数を
@@ -268,6 +268,12 @@ Lisp側は何も変わりません — オプションも `(:status :headers :bo
   `_initialize` だけは停止できない唯一のスタックです — したがって
   *ロードパス* が到達するfetchはそこで拒否されます。ビルドはそれを名指しで
   警告します。
+- **リクエストのボディは、JSONの隣をオクテットで渡る。** 文字列はUTF-8として、
+  `(unsigned-byte 8)` ベクタはそのまま渡ります。JSONが示すのはボディの有無だけです
+  (`"body": true`、なければキー自体がありません)。JavaScriptの `fetch` は、空の
+  ボディでも `GET` に付けると拒否するためです。JavaScriptの `fetch` は文字列の
+  ボディに `Content-Type` を付けますが、`Uint8Array` には付けません。したがって、
+  他のバックエンドと同じく、プログラムが指定したヘッダだけが送られます。
 - **ボディはヘッドの後から、1チャンクずつ届く。** `env.fetch` が答えるのは
   ステータスとヘッダで、オクテットは読み尽くしが要求するたびに
   `env.readResponseBody` 経由で、モジュールが渡すバッファへ引き込まれます

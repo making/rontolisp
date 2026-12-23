@@ -562,6 +562,22 @@ final class JavaClasses {
 	boolean messageTyped;
 
 	/**
+	 * Whether the program's own source takes a text apart into UTF-16 units: a call of
+	 * {@code toCharArray}, {@code toChars}, {@code highSurrogate} or
+	 * {@code lowSurrogate}.
+	 */
+	boolean textSplit;
+
+	/**
+	 * Whether the program's own source makes a text or an object of one {@code char}
+	 * computed where it runs.
+	 */
+	boolean unitTold;
+
+	/** Whether a constant text of the program holds half a surrogate pair. */
+	boolean halfWritten;
+
+	/**
 	 * Whether a format of the program can be given a {@code long} or a {@code Date},
 	 * which {@code %t} reads in the host's zone: an argument of a type that can hold one,
 	 * or an array of arguments given as it is.
@@ -1923,9 +1939,10 @@ final class JavaClasses {
 		made.isEnum = declaration.kind() == JavaSyntax.Kind.ENUM;
 		made.isRecord = declaration.kind() == JavaSyntax.Kind.RECORD;
 		made.isAnnotation = modifiers.contains(JavaSyntax.ANNOTATION_TYPE);
-		made.isSealed = modifiers.contains("sealed");
-		made.isFinal = modifiers.contains("final") || made.isRecord
-				|| (made.isEnum && declaration.constants().stream().noneMatch(constant -> constant.body() != null));
+		// JLS 8.9: an enum is sealed where a constant has a body and final where none has
+		boolean bodied = made.isEnum && declaration.constants().stream().anyMatch(constant -> constant.body() != null);
+		made.isSealed = modifiers.contains("sealed") || bodied;
+		made.isFinal = modifiers.contains("final") || made.isRecord || (made.isEnum && !bodied);
 		this.units.put(made, unit);
 		this.unitsRead.add(unit);
 		this.supertypesUnread.put(made, unit);

@@ -41,7 +41,7 @@ rontolisp --version
 ```
 
 ビルド済みバイナリは他に何もインストールする必要はありません。`.wasm` 出力を実行するには、
-[wasmtime](https://wasmtime.dev/) 14 以降のような wasm-GC 対応ランタイムが追加で必要です
+[wasmtime](https://wasmtime.dev/) 50 以降のような wasm-GC 対応ランタイムが追加で必要です
 （オプション）。
 
 このドキュメントの残りの部分では `rontolisp` コマンドを使用します。代わりにソースから

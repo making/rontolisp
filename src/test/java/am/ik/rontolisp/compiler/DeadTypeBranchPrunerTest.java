@@ -31,7 +31,11 @@ class DeadTypeBranchPrunerTest {
 			""";
 
 	private static String pruned(String source) {
-		List<LispVal> program = DeadTypeBranchPruner.prune(LispReader.readAllFromString(source));
+		return pruned(source, false);
+	}
+
+	private static String pruned(String source, boolean restartMode) {
+		List<LispVal> program = DeadTypeBranchPruner.prune(LispReader.readAllFromString(source), restartMode);
 		StringBuilder out = new StringBuilder();
 		program.forEach(form -> out.append(form.print()).append('\n'));
 		return out.toString();
@@ -73,6 +77,15 @@ class DeadTypeBranchPrunerTest {
 		// (eval (read)) calls a function whose name is in the input, with arguments that
 		// are in the input too -- the one case no scan of the source can bound.
 		assertThat(pruned(LIBRARY + "(start #'handler)\n(eval (read))\n")).contains("EVAL-FILE APP");
+	}
+
+	@Test
+	void aRestartModeCtypecaseKeepsItsClauses() {
+		// The clause types are observable through the store-value error's expected-type,
+		// so restart-mode ctypecase clauses are never pruned.
+		String source = "(defun dispatch (x) (ctypecase x (integer :i) (string :s)))\n(dispatch 'sym)\n";
+		assertThat(pruned(source)).contains("(CTYPECASE X)").doesNotContain("(INTEGER :I)");
+		assertThat(pruned(source, true)).contains("(INTEGER :I)").contains("(STRING :S)");
 	}
 
 	@Test

@@ -120,3 +120,91 @@ Measured and not kept: a missing argument spelled as a JDK spells it from `%java
 +560 B in every program that formats; a program's class named in a mismatch, +580 B; the
 check with undeclared integers, 6.4 KB in `SzComputed` (4.6 KB declared); the getters'
 fields and a parse in `raised`, +2.1 KB in `SzCatchFormat` (+0.8 KB reading the message).
+
+## sort/, tree/, imm/ (2026-12-23, JDK 25.0.5.1)
+
+Programs written here. `sort/`: `Cand.java` is the sort of Tim Peters' `listsort.txt`, each thing the
+text leaves open a setting; `SortSeq.java` .. `SortSeq4.java` sort seeded arrays of nine shapes by it
+and by a JDK and compare the comparator's calls.
+
+| Probe | What it asks | What the library took from it |
+|---|---|---|
+| `SortSeq.java`, `SortSeq2.java` | The settings: the count below which one run is made by insertion, the elements in a row that start the galloping, what leaving it adds, the invariant asked of the fourth run | 32, 7, 2, asked: 0 of 9,000 rounds differ (at 16: 891, 64: 874; 6: 949, 8: 894; 1: 3,092, 3: 3,090; not asked: 8) |
+| `SortSeq3.java`, `SortSeq4.java` | The natural order, a part of an array, `List.sort`, `Collections.sort`, `Stream.sorted`; comparators that contradict themselves; one that throws | The same calls; `IllegalArgumentException: Comparison method violates its general contract!` where a merge uses up the run it took out; the same array left |
+| `Sorting.java`, `SortLib.java` | That sort in the library's Java: the same calls as a JDK's, 12.3 to 15.3 KB of wasm (default), 4.9 to 6.8 (`size`) in every sorting program | Its part below 32 elements (`Arrays.merge`) |
+| `TreeSeq.java` | 440 seeded rounds of every member of a map and a set, the comparator's calls hashed | The red-black tree: 0 rounds differ |
+| `TreeViews.java` | The same of views | 57 of 2,351 lines differ (a range's cached size) |
+| `Imm.java`, `ImmSet.java`, `OneEntry.java` | Every member of the lists, sets and maps nothing changes, with a null, a change that changes nothing, an iterator before `next()` | `Set.of` and `Map.of` refuse a null asked for, but for the entries of a map of none or many; an iterator's `remove()` and `set` before `next()`; one object for `List.of()`, `Set.of()`, `Map.of()` |
+
+wasm (Preview 1), default / `size`, B, before (`09ec775fa`) and after:
+
+| Program | before | after |
+|---|---|---|
+| `SzHello.java`, `SzHashMap.java`, `SzListGet.java`, `SzListOf.java` | 1,426 / 1,214 .. 104,097 / 71,564 | the same bytes |
+| `SzSortCmp.java` (`Arrays.sort` by a comparator) | 57,214 / 39,566 | 58,598 / 39,826 |
+| `SzStreamSort.java` | 115,716 / 75,842 | 117,100 / 76,130 |
+| `SzTree.java` | 94,609 / 66,666 | 94,541 / 66,816 |
+| `SzTreeSet.java` | 103,060 / 71,454 | 101,810 / 71,062 |
+| `SzAsList.java` (`Arrays.asList` sorted) | 107,592 / 72,442 | 109,377 / 72,916 |
+| `SzRemove.java` (an iterator's `remove()`) | 100,607 / 69,308 | 100,798 / 69,378 |
+| `SzSetOf.java` | 107,683 / 72,730 | 107,771 / 72,750 |
+| `SzMapOf.java` | 117,527 / 76,778 | 117,860 / 76,814 |
+| `SzListEmpty.java` (`List.of()`) | 42,599 / 32,694 | 42,717 / 32,760 |
+| `SzMapEmpty.java` (`Map.of()`) | 125,559 / 79,321 | 105,870 / 72,337 |
+
+The 95 programs of the examples (Java, Clojure, components; default and `size`): 44 the same bytes, 30
+smaller (`c-component-spring-di` -5,996, `j-spring-di` -5,744, `j-shiori` -3,563), 21 larger: `j-httpbin`
++1,723, `j-shop` +1,386, `j-mvcfn` +1,323 (a sort by the published comparisons; +203 to +370 at `size`),
+`j-mustache` +336, the Spring components +293 and +303, `j-reflection` +206, `j-yavi-booking` +110, the
+others +15 to +92 (`Set.of` refusing a null).
+
+## infer/, coll/ (2026-12-23, JDK 25.0.5.1)
+
+Programs written here. `infer/`: each line of a `bodies` file is the body of `main` in a template at the
+line `A` (`Grp2.java` for `bodies6.txt`, `Grp1.java` for the others), run under a JDK and here.
+
+205 lines, 97 the same as a JDK before and 192 after. Of the 13 left javac refuses 9 (a few run here) and
+this front end 4: `() -> { return new TreeSet<>(comparing(s -> ..)); }`, and a `List<Object>` wanted of
+`filtering`, `mapping` or `partitioningBy` over `toList()`.
+
+`coll/`: `OwnColl.java` says in what order a stream and each collector ask a program's own collector for
+its members, and which it applies: 32 of 130 lines differ, the order alone. `Nulls.java` has each member
+answer `null`: 14 of 201 differ (`teeing`, `collectingAndThen` refuse at once under a JDK), 88 before.
+wasm (Preview 1), default / `size`, B:
+
+| Program | before | after |
+|---|---|---|
+| `SzColl.java` (`groupingBy`, `mapping`, `toSet`) | 133,645 / 83,169 | the same bytes |
+| `SzCollOf.java` (`Collector.of` with a finisher) | 113,300 / 75,848 | 113,318 / 75,863 |
+| `SzOwnColl.java` (a collector class) | 116,368 / 77,446 | 119,568 / 78,753 |
+
+## half/ (2026-12-24, JDK 25.0.5.1)
+
+`Half.java` prints the halves of a surrogate pair in 24 ways (one by one, as boxes, through `split`, around
+an empty print, a flush, a line's end, `printf`, `append`, bytes, the standard error); on wasm 19 of its
+lines differed from a JDK's and one does (a string read back to front by `charAt`, whose elements are code
+points here). wasm (Preview 1), default / `size`, B: `SzPutChars.java` 24,080 / 19,504 -> 25,355 / 19,997,
+`SzPrintLine.java` 21,525 / 19,148 before and after.
+
+## idiom/ (2026-12-24, JDK 25.0.5.1)
+
+Programs written here. `Idm1.java` with the 42 lines of `bodies10.txt` and `Idm2.java` with the 20 of
+`bodies11.txt` (templates as in `infer/`) are everyday idioms: every line prints what a JDK prints. Before,
+an enum whose constants' bodies alone implement an interface's method was refused (it is in `Idm1.java`, so
+all 42), `BinaryOperator.maxBy` and `Collections.disjoint` were missing. The probes the rest was read off:
+
+| Probe | What it asks |
+|---|---|
+| `EnumFlags.java`, `EnumBits.java` | The modifiers of an enum and of its constants' classes, by where the enum is written and what it leaves to them |
+| `LocalBits.java`, `SealedText.java` | A local enum's and a local record's `static`; `isSealed()` of an enum; `sealed` and `non-sealed` in `Class.toGenericString()`, which the library leaves out (written, they were +705 to +788 B in the Spring programs, whose libraries reach it) |
+| `EnumLabels.java` | An enum's constant named in full in a switch over a type above the enum; that a label initializes no enum. Its last line stops here: `getClass()` of a lambda |
+| `Met.java` | `minBy` and `maxBy` of equal elements; which of its two collections `disjoint` asks; `copy`; `Arrays` searched, filled, compared in a range (`mismatch`, `compare` and `equals` of a range are not in the library) |
+
+`missing.py` and `Jrt.java` list the methods and the classes of a JDK the library has not.
+
+Of the 95 example programs 90 compile to the same bytes. The others hold Spring, whose libraries ask classes
+for their modifiers and `isSealed()`, raw / `gzip -9`, B: rest-controller's Worker 1,763,151 / 887,939 ->
+1,763,466 / 887,934, `spring-di` 3,437,960 / 1,010,006 -> 3,438,017 / 1,010,025 (default) and 1,476,292 / 707,578 ->
+1,475,199 / 706,170 (`size`), its component 3,450,108 / 1,015,503 -> 3,450,165 / 1,015,538. The Boot Worker
+(`spring-boot-webmvc`) is 3,897,518 / 2,020,190 with all of the above from `infer/` on, 3,897,431 / 2,020,763
+before.
