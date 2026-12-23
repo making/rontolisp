@@ -1939,9 +1939,10 @@ final class JavaClasses {
 		made.isEnum = declaration.kind() == JavaSyntax.Kind.ENUM;
 		made.isRecord = declaration.kind() == JavaSyntax.Kind.RECORD;
 		made.isAnnotation = modifiers.contains(JavaSyntax.ANNOTATION_TYPE);
-		made.isSealed = modifiers.contains("sealed");
-		made.isFinal = modifiers.contains("final") || made.isRecord
-				|| (made.isEnum && declaration.constants().stream().noneMatch(constant -> constant.body() != null));
+		// JLS 8.9: an enum is sealed where a constant has a body and final where none has
+		boolean bodied = made.isEnum && declaration.constants().stream().anyMatch(constant -> constant.body() != null);
+		made.isSealed = modifiers.contains("sealed") || bodied;
+		made.isFinal = modifiers.contains("final") || made.isRecord || (made.isEnum && !bodied);
 		this.units.put(made, unit);
 		this.unitsRead.add(unit);
 		this.supertypesUnread.put(made, unit);

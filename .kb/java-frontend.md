@@ -2720,8 +2720,10 @@ bytecode" ("A library from the source path") stands: a class with a source is re
     and method reference true; anonymous, local, member, program class, array, primitive,
     void, interface, enum, record, annotation, dynamic proxy false. `Class.isSealed()`
     (`%class-sealed`, the sealed declarations the program and its libraries write): JDK 25
-    probe: `sealed interface` and `sealed class` true, their permitted subtypes, array,
-    primitive, void and other classes false.
+    probe: `sealed interface`, `sealed class` and an enum with a constant of a body true,
+    their permitted subtypes, array, primitive, void and other classes false. The words
+    `sealed` and `non-sealed` of `Class.toGenericString()` are not written: +705 to +788 B in
+    the Spring programs, whose libraries reach it (2026-12-24).
   - Pinned by `FetchSpecE2eTest`'s `spring-proxies` (`GET /proxy` on the AOT-processed
     `Application`: `hello lazy advised:hello`, on the legs the compiler reaches) and java-spec
     `a-lambda-is-a-function-until-the-program-can-tell-its-interface` and
@@ -5302,7 +5304,18 @@ JDK in the front end's semantics, the library and the host.
 - **What patterns cover** (`JavaPatterns.covers`): a sealed type when every type it permits
   is, a record when its record patterns cover its components together; a switch
   expression, and a statement with a pattern or `null`, must cover, and then ends in
-  `%java-no-match`.
+  `%java-no-match`. The constants of an enum named in full over a type above it
+  (`qualifiedConstant`) cover the enum once all are named. Such a label initializes no enum
+  (JDK probe), so its test asks the selector for `null` first: an enum not initialized has
+  `null` in its constants' globals.
+- **An enum that leaves an interface's method to its constants' bodies is abstract** (JLS
+  8.9; `leavesToConstants`, settled before any body is lowered: `getModifiers()`, a constant
+  without a body refused as `abstract; cannot be instantiated`); one with a constant of a
+  body is sealed, which a sealed interface's `permits` asks for. A constant's class is
+  `final` with the enum bit, a local enum and a local record `static` (JDK probes,
+  `idiom/` of the k95 artefacts). Spring's libraries ask for these marks: rest-controller's
+  Worker +315 B raw and -5 `gzip -9`, spring-di +57 (default) and -1,093 (`size`), 90 of 95
+  example programs the same bytes (2026-12-24).
 - **`this(..)` / `super(..)` after statements**: ahead of the call the instance is refused
   (`early`) but for a field's store and the instance around. A `final` local with a
   constant initializer is a constant variable (`while (DONE)`, a `case` label).

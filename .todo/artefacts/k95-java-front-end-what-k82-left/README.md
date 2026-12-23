@@ -185,3 +185,26 @@ an empty print, a flush, a line's end, `printf`, `append`, bytes, the standard e
 lines differed from a JDK's and one does (a string read back to front by `charAt`, whose elements are code
 points here). wasm (Preview 1), default / `size`, B: `SzPutChars.java` 24,080 / 19,504 -> 25,355 / 19,997,
 `SzPrintLine.java` 21,525 / 19,148 before and after.
+
+## idiom/ (2026-12-24, JDK 25.0.5.1)
+
+Programs written here. `Idm1.java` with the 42 lines of `bodies10.txt` and `Idm2.java` with the 20 of
+`bodies11.txt` (templates as in `infer/`) are everyday idioms: every line prints what a JDK prints. Before,
+an enum whose constants' bodies alone implement an interface's method was refused (it is in `Idm1.java`, so
+all 42), `BinaryOperator.maxBy` and `Collections.disjoint` were missing. The probes the rest was read off:
+
+| Probe | What it asks |
+|---|---|
+| `EnumFlags.java`, `EnumBits.java` | The modifiers of an enum and of its constants' classes, by where the enum is written and what it leaves to them |
+| `LocalBits.java`, `SealedText.java` | A local enum's and a local record's `static`; `isSealed()` of an enum; `sealed` and `non-sealed` in `Class.toGenericString()`, which the library leaves out (written, they were +705 to +788 B in the Spring programs, whose libraries reach it) |
+| `EnumLabels.java` | An enum's constant named in full in a switch over a type above the enum; that a label initializes no enum. Its last line stops here: `getClass()` of a lambda |
+| `Met.java` | `minBy` and `maxBy` of equal elements; which of its two collections `disjoint` asks; `copy`; `Arrays` searched, filled, compared in a range (`mismatch`, `compare` and `equals` of a range are not in the library) |
+
+`missing.py` and `Jrt.java` list the methods and the classes of a JDK the library has not.
+
+Of the 95 example programs 90 compile to the same bytes. The others hold Spring, whose libraries ask classes
+for their modifiers and `isSealed()`, raw / `gzip -9`, B: rest-controller's Worker 1,763,151 / 887,939 ->
+1,763,466 / 887,934, `spring-di` 3,437,960 / 1,010,006 -> 3,438,017 / 1,010,025 (default) and 1,476,292 / 707,578 ->
+1,475,199 / 706,170 (`size`), its component 3,450,108 / 1,015,503 -> 3,450,165 / 1,015,538. The Boot Worker
+(`spring-boot-webmvc`) is 3,897,518 / 2,020,190 with all of the above from `infer/` on, 3,897,431 / 2,020,763
+before.

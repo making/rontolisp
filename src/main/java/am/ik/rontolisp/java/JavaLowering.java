@@ -3085,9 +3085,34 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** A class that can be instantiated implements every abstract method above it. */
 	private void implementations(JavaClass declaration) {
-		if (declaration.isAbstract) {
-			return;
+		Unimplemented left = declaration.isAbstract ? null : unimplemented(declaration);
+		if (left != null && !leavesToConstants(declaration)) {
+			String name = declaration.simpleName().isEmpty() ? "<anonymous " + declaration.binaryName + ">"
+					: declaration.simpleName();
+			throw JavaClasses.error(declaration.source, Objects.requireNonNull(declaration.declaration).pos(),
+					name + " is not abstract and does not override abstract method " + left.method().signature()
+							+ " in " + left.type().simpleName());
 		}
+	}
+
+	/**
+	 * Whether a class that leaves a method above it unimplemented is an enum with a
+	 * constant of a body (JLS 8.9): it is abstract, as one that declares the method so
+	 * is, and each constant's class is asked for the method.
+	 */
+	private static boolean leavesToConstants(JavaClass declaration) {
+		if (declaration.isEnum && declaration.isSealed) {
+			declaration.isAbstract = true;
+		}
+		return declaration.isAbstract;
+	}
+
+	/** An abstract method and the type above a class that declares it. */
+	private record Unimplemented(JavaClass type, Method method) {
+	}
+
+	/** An abstract method above a class that it has no body for, or {@code null}. */
+	private @Nullable Unimplemented unimplemented(JavaClass declaration) {
 		Set<JavaClass> above = new LinkedHashSet<>();
 		supertypes(declaration, above);
 		// as a compiler names it: of the first type that has one -- the superclass ahead
@@ -3095,14 +3120,11 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass type : above) {
 			for (Method method : type.methods.reversed()) {
 				if (method.isAbstract && implementation(declaration, method) == null) {
-					String name = declaration.simpleName().isEmpty() ? "<anonymous " + declaration.binaryName + ">"
-							: declaration.simpleName();
-					throw JavaClasses.error(declaration.source, Objects.requireNonNull(declaration.declaration).pos(),
-							name + " is not abstract and does not override abstract method " + method.signature()
-									+ " in " + type.simpleName());
+					return new Unimplemented(type, method);
 				}
 			}
 		}
+		return null;
 	}
 
 	private static void supertypes(JavaClass declaration, Set<JavaClass> into) {
@@ -3307,6 +3329,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private boolean lowerTrees() {
 		boolean any = false;
+		for (JavaClass declaration : List.copyOf(this.classes.all())) {
+			if (declaration.isEnum && !declaration.isAbstract && lowered(declaration)
+					&& unimplemented(declaration) != null) {
+				leavesToConstants(declaration);
+			}
+		}
 		for (JavaClass declaration : List.copyOf(this.classes.all())) {
 			if (lowered(declaration) && (declaration.outer == null || !lowered(declaration.outer))
 					&& this.loweredTrees.add(declaration)) {
@@ -17029,13 +17057,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * class written as source, the modifiers its declaration writes and the language
 	 * gives it as a JDK's reflection answers them -- a member class {@code static} where
 	 * it is, an interface {@code abstract} and an interface, an enum or a record
-	 * {@code static} and {@code final} where nothing under it is, an enum's bit (0x4000),
-	 * a local or an anonymous class none but {@code final}, {@code abstract} and
-	 * {@code static} --; an array type's {@code public abstract final}, with its
-	 * element's access, and a primitive type's {@code public abstract final}; a class of
-	 * the JDK's as its table has them, a class of a library the program uses and the
-	 * library's own that is no public class of the JDK's (a {@code List.of(..)}'s) as a
-	 * program's.
+	 * {@code static} and {@code final} where nothing under it is, an enum's bit (0x4000)
+	 * and {@code abstract} where it leaves a method to its constants, whose classes are
+	 * {@code final} with that bit, a local or an anonymous class none but {@code final},
+	 * {@code abstract} and {@code static} --; an array type's
+	 * {@code public abstract final}, with its element's access, and a primitive type's
+	 * {@code public abstract final}; a class of the JDK's as its table has them, a class
+	 * of a library the program uses and the library's own that is no public class of the
+	 * JDK's (a {@code List.of(..)}'s) as a program's.
 	 */
 	private LispVal classModifiersFunction(Map<JavaType, LispVal> made) {
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
@@ -17097,13 +17126,16 @@ final class JavaLowering implements JavaEmitter.Context {
 			modifiers |= 0x600 | (declaration.outer != null ? 8 : 0) | (declaration.isAnnotation ? 0x2000 : 0);
 		}
 		if (declaration.isEnum || declaration.isRecord) {
-			modifiers |= declaration.outer != null && !declaration.isLocal ? 8 : 0;
+			modifiers |= declaration.outer != null || declaration.isLocal ? 8 : 0;
 			if (!extended.contains(declaration)) {
 				modifiers |= 16;
 			}
 		}
 		if (declaration.isEnum) {
-			modifiers |= 0x4000;
+			modifiers |= 0x4000 | (declaration.isAbstract ? 0x400 : 0);
+		}
+		else if (declaration.superclass != null && declaration.superclass.isEnum) {
+			modifiers |= 0x4010;
 		}
 		if (declaration.outer != null && declaration.outer.isInterface) {
 			modifiers |= 9;
@@ -27193,6 +27225,27 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * The enum constant a label names in full where the selector's type is no enum (JLS
+	 * 14.11.1), or {@code null} for a label that is none.
+	 */
+	private @Nullable Field qualifiedConstant(Expression label, JavaType selector) {
+		JavaClass named = label instanceof Select select ? classNamed(select.target()) : null;
+		Field constant = named != null && named.isEnum ? field(named, ((Select) label).name()) : null;
+		if (constant == null || !constant.isConstant) {
+			return null;
+		}
+		if (!isSubtype(constant.type, selector)) {
+			throw error(label.pos(), "incompatible types: " + constant.type + " cannot be converted to " + selector);
+		}
+		return constant;
+	}
+
+	/** Whether the labels of a switch name every constant of an enum. */
+	private static boolean namesAll(Set<Object> labels, JavaClass named) {
+		return named.fields.stream().filter(field -> field.isConstant).allMatch(labels::contains);
+	}
+
+	/**
 	 * Lowers a switch's selector and the tests of its cases: an {@code int} or a
 	 * {@code char} by {@code eql}, a string by {@code equal}, an enum constant by
 	 * {@code eq} to its field, a pattern by its own test.
@@ -27216,6 +27269,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal subject = held != null ? held : value;
 		List<Arm> arms = new ArrayList<>();
 		Set<Object> seen = new HashSet<>();
+		Set<JavaClass> qualified = new LinkedHashSet<>();
 		List<List<JavaPatterns.Shape>> rows = new ArrayList<>();
 		boolean hasDefault = false;
 		boolean hasNull = false;
@@ -27231,7 +27285,14 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			for (Expression constant : written.constants()) {
 				Object key;
-				if (constants != null) {
+				Field full = constants == null && !integral && !strings ? qualifiedConstant(constant, type) : null;
+				if (full != null) {
+					// a label initializes no enum: a null is none of its constants before
+					key = full;
+					qualified.add(full.owner);
+					tests.add(call("and", subject, call("eq", subject, JavaNames.global(full))));
+				}
+				else if (constants != null) {
 					Field named = constant instanceof Name name ? field(constants, name.identifier())
 							: constant instanceof Select select && classNamed(select.target()) == constants
 									? field(constants, select.name()) : null;
@@ -27283,19 +27344,22 @@ final class JavaLowering implements JavaEmitter.Context {
 			hasDefault |= written.hasDefault();
 			arms.add(new Arm(written, written.hasDefault() ? T : test, bindings, written.hasDefault()));
 		}
-		boolean covered = hasDefault;
-		if (!covered && constants != null) {
-			covered = constants.fields.stream().filter(field -> field.isConstant).allMatch(seen::contains);
+		for (JavaClass named : qualified) {
+			if (namesAll(seen, named)) {
+				rows.add(List.of(new JavaPatterns.OfType(named.self())));
+			}
 		}
+		boolean covered = hasDefault || (constants != null && namesAll(seen, constants));
 		if (!covered && !rows.isEmpty()) {
 			covered = JavaPatterns.covers(rows, List.of(type), this.types);
 		}
-		if ((mustCover || patterns || hasNull) && !covered) {
+		boolean enhanced = patterns || hasNull || !(integral || strings || constants != null);
+		if ((mustCover || enhanced) && !covered) {
 			throw error(block.pos(), "the switch " + (mustCover ? "expression" : "statement")
 					+ " does not cover all possible input values");
 		}
-		if (patterns || hasNull || !(integral || strings || constants != null)) {
-			// an enhanced switch takes every value (JavaFlow)
+		if (enhanced) {
+			// it takes every value (JavaFlow)
 			this.facts.enhanced.add(block);
 		}
 		LispVal refusesNull = type.isReference() && !hasNull ? list(call("null", subject), runtimeCall("null-switch"))
