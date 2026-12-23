@@ -11348,6 +11348,25 @@ for among the threads on --native").
   pump that has run 64 turns and 10 ms stops with one 1 ms timer on its holder
   (`%java-thread-nap`; one per request leaked a task each, +50 ms a request). A served program
   with a spinning daemon answers in 40 to 120 ms.
+- **The timer is spliced where `%java-thread-nap` is reachable** (2026-12-24): a component
+  program of more than one thread reaches it with a thread started (`%java-thread-start`) and
+  a server or a host wait (`%java-http-turn`, `%java-http-launched`, `%java-http-reply`,
+  `%java-http-exchange`, the suspending http and socket calls) named -- `JavaLibrary.naps`,
+  the trigger in `WaitForLibrary`; a served handler that only yields does not (0 calls of a
+  spy print in 4 s; a served daemon yielding thread did, 150 in 5 s). Without the splice
+  (no timer) `java.lisp` is read without `rontolisp-java-wait`, which leaves out
+  `%java-thread-nap` and its call in `%java-thread-pump`: a served program without threads
+  warns no undefined `RONTOLISP:WAIT-FOR` and its wasm is smaller (component wasm, wasmtime
+  51.0.0, raw / gzip -9: `http/Server.java` 393,088 -> 391,706 / 108,319 -> 107,993,
+  `httpbin` 460,024 -> 458,537 / 125,313 -> 124,692, `hello-config` (component)
+  424,576 -> 422,894 / 115,383 -> 115,077); the Worker builds (`--no-wasi --optimize=closed`)
+  of `hello-config` and `hello-blobstore` are byte-identical (191,359 / 83,896 and
+  182,962 / 79,509 B); `spring-boot-webmvc`'s one-thread component and its Worker
+  (`--optimize=closed`) are byte-identical to `origin/integration` bd1092fa4
+  (3,801,510 / 2,010,337 and 3,685,399 / 1,974,614 B). The threaded served program grows
+  by the timer (spin probe 351,025 -> 352,313 / 99,390 -> 99,743 B). Pinned by
+  `WaitForLibraryTest#processSplicesWaitLibraryForAThreadedJavaProgramThatServes` and
+  `RontoLispCliStreamsTest#aServedJavaComponentThatDoesNotSleepCompilesWithoutAnUndefinedWaitForWarning`.
 - **A request under `serve`** (`%java-http-request`) answers the future of `%java-http-held`, a
   frame of the request's OWN task that pumps and awaits its bell until the thread ended, the
   response ended (an exchange outlives its handler) and nothing is held. The transport awaits it

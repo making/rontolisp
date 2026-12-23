@@ -106,6 +106,10 @@ public final class WaitForLibrary {
 		// A Java program's thread that sleeps, or waits with a limit, passes the time by
 		// sleep in java.lisp, spliced later as well.
 		referenced |= JavaLibrary.sleeps(program) || target.contains(Features.ONE_THREAD) && JavaLibrary.runs(program);
+		// A Java program whose threads give the host its turns while a server runs or a
+		// host wait is held passes the time by a timer of the host's (java.lisp's
+		// %java-thread-nap), spliced later too.
+		referenced |= JavaLibrary.naps(program);
 		if (!referenced || definesWaitFor(program)) {
 			return program;
 		}
