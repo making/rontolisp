@@ -529,8 +529,9 @@ leave the function they are a table of functions ("The arms of a dispatch"); a s
 the blocks kept them out (`site` takes straight code in front of the index). Weighed against
 the chain as written (the data as its raw bytes, some 130 B of code, a local's index two
 bytes); a probe's 44 keys stay a chain, its 69 are searched. The table's address is the
-two reads' `i32.const`, every other constant an `i64`. The default level, the interpreter, the JVM and `--no-gc` are as
-they were, and so is the ci-spec corpus as one program at every level (no chain of it pays).
+two reads' `i32.const`, every other constant an `i64`. The default level, the interpreter,
+the JVM and `--no-gc` are as they were, and so is the ci-spec corpus as one program at
+every level (no chain of it pays).
 Measured 2026-12-23 behind the arms' own call (raw / gzip -9): Boot's Worker 3,984,134 /
 2,044,083 -> 3,969,431 / 2,042,157 (`%class-constructor%placed%make` 4,687 -> 141 B,
 `%method-default%placed` 2,625 -> 136, `%jdk-methods`, `%3` and `%4` 21,086 -> 11,751,
@@ -1801,8 +1802,9 @@ Worker 1,813,072 B and hello-clack's 756,025; none, 1,813,079 and 758,832 (large
 without the pass); two, 1,813,294 and 755,599; wherever the nulls are fewer bytes than
 the function a slot would hold instead, 1,813,433 and 755,426.
 Pins: `WasmKeyedCalleesTest` (a callee's slot, a null for a parameter never read -- behind
-values the blocks hand in, which the arm leaves where they are --, the functions appended, an arm kept for a local the dispatcher wrote, the report chosen by
-type, the runs of keys and a reader), `WasmTabledArmsTest` (the arms behind a table's
+values the blocks hand in, which the arm leaves where they are --, the functions appended,
+an arm kept for a local the dispatcher wrote, the report chosen by type, the runs of keys
+and a reader), `WasmTabledArmsTest` (the arms behind a table's
 slots, the 20,000), `WasmUnusedParamsTest#aCalleeAHandingCallerHandsItsParametersOnToKeepsTheFirst`,
 `WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound` (one body beside 64 callees left
 to select, the fit), `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame`
