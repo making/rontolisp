@@ -185,6 +185,11 @@ and `CONCURRENT_PROGRAM`, sixty bodies consuming values in parallel.
 - Component streams: a read of an in-flight chunk is a PENDING future on the scheduler registry,
   settled by `_sched_loop`'s EVENT_STREAM_READ. A SECOND read before the first settles is a host
   trap; interpreter/JVM queue. Guest `make-stream`/`stream-write` stay compile errors.
+- **A write in flight is a registry entry too** (a stream alias's `-write-from handle payload at
+  wait`, `emitStreamWriteFrom`): one piece of the payload from index `at`, copied into a chunk
+  buffer of the reads' free list; kind 3 + `at`, settled to the index behind what was taken, nil
+  with nothing left or the reader gone. asyncMode only; `wait` true waits in the wrapper instead.
+  Why `http.lisp` awaits with it: `.kb/wasi-component.md`, "A wait in a wrapper holds the instance".
 - **A read in flight can be WITHDRAWN** (a stream alias's `-cancel-read`,
   `WasmComponentImportCompiler.emitStreamCancelRead`): it unlinks the registry entry, takes the
   handle out of the task waitable-set and THEN calls the SYNCHRONOUS `stream.cancel-read` -- joined,
@@ -192,13 +197,15 @@ and `CONCURRENT_PROGRAM`, sixty bodies consuming values in parallel.
   49). Outside asyncMode a read parks until done, so the wrapper calls nothing and the core module
   keeps no import of it. sockets.lisp's deadline, `listen` probe and close rest on it
   ([tcp-sockets.md](tcp-sockets.md), "Read deadlines").
-- **A DROPPED read completion is LATCHED per readable handle.** DROPPED beats COMPLETED in `(n << 4)
-  | code`, so one read can deliver its last items AND the end (`Dropped(n)`, n > 0); the host then
-  traps any further `stream.read`. Every completion path pushes the handle onto one global list on
-  DROPPED, and the read wrapper answers a listed handle nil without touching it; `drop-readable`
-  unlinks it (handle numbers are reused). wasmtime 49 produces `Dropped(n)` intra-component (an
-  undelivered `Completed(n)` merges with the writer's drop). Pinned by
-  `WasmLispCompilerIntegrationTest.componentStreamRead*`.
+- **A DROPPED completion is LATCHED per stream end, a read's and a write's alike.** DROPPED beats
+  COMPLETED in `(n << 4) | code`, so one read can deliver its last items AND the end (`Dropped(n)`,
+  n > 0), as a write its last taken; the host then traps any further copy of that end. Every
+  completion path puts the handle on one global list on DROPPED (both ends share the instance's one
+  handle space), and the wrappers answer a listed handle -- a read and a `-write-from` nil, a write
+  0 -- without touching it; dropping the end gives its entry up (handle numbers are reused).
+  `WasmFutureRuntimeBuilder.StreamLatch`: two shared functions, so each site is a call. wasmtime 49
+  produces `Dropped(n)` intra-component (an undelivered `Completed(n)` merges with the writer's
+  drop). Pinned by `WasmLispCompilerIntegrationTest.componentStreamRead*`.
 
 ## What a suspend site costs
 **Invariant: a local a suspend site needs is in its spill slot there, stored either at each site
@@ -393,8 +400,11 @@ that on its task.
 
 **A task that exits loses its pending waitables** (measured on wasmtime 49 and 51):
 under `wasmtime serve` a handler that answered while an unawaited body awaited a timer never ran the
-rest of that body -- the callback driver answers EXIT once the root future is fulfilled. A handler
-that AWAITS is suspended instead, and the host enters the instance for other requests meanwhile.
+rest of that body -- the callback driver answers EXIT once the root future is fulfilled. A root
+settled to a FUTURE is followed (`_task_finish` polls it as an await does): work left to the end of a
+task is the export's own answer (`%serve-handle` answers its body's writing), no await and so no
+suspend site. A handler that AWAITS is suspended too, and the host enters the instance for other
+requests meanwhile.
 Keeping a task until its set is empty was not made: a losing `%future-race` timer would hold every
 such task for its whole deadline.
 

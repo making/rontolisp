@@ -5491,16 +5491,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The operator register (WasmOperandTypes), EH mode only: outside it a
 		// wrong-type operand traps with no message to name an operator in.
 		int operandOpGlobalIndex = ehMode ? renderDepthGlobalIndex + 1 : -1;
-		// The ended-stream latch of a module that binds a component stream.read: a cons
-		// list of the i31 readable-end handles whose read completed DROPPED. That status
-		// can come WITH the last items (Dropped(n), n > 0), and the host traps the next
-		// stream.read of the handle, so the read wrappers answer a latched handle nil
-		// without touching it; its drop-readable unlinks it. After the operator register,
-		// so every module without a stream read keeps the globals it had.
-		boolean readsComponentStream = componentAsyncWrappers.values()
+		// The ended-stream latch (WasmFutureRuntimeBuilder.StreamLatch) of a module that
+		// binds a component stream.read or stream.write. After the operator register, so
+		// every module without either keeps the globals it had.
+		boolean copiesComponentStream = componentAsyncWrappers.values()
 			.stream()
-			.anyMatch(async -> async.stream() && async.op() == WasmComponentImportCompiler.AsyncOp.READ);
-		int streamEndedGlobalIndex = readsComponentStream
+			.anyMatch(async -> async.stream() && (async.op() == WasmComponentImportCompiler.AsyncOp.READ
+					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE
+					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_FROM));
+		int streamEndedGlobalIndex = copiesComponentStream
 				? (operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex) + 1 : -1;
 		// The count of the answers pending of a module whose call waited for in two
 		// halves answers through the allocator
@@ -6617,15 +6616,22 @@ public final class WasmLispCompiler implements LispCompiler {
 		int bytesCopyFuncIndex = bytesBoundary ? exportHelperBase + memoryHelperCount + 1 : -1;
 		int bytesFillFuncIndex = bytesBoundary ? exportHelperBase + memoryHelperCount + 2 : -1;
 		int bytesHelperCount = bytesBoundary ? 3 : (bytesFromMem ? 1 : 0);
+		// The ended-stream latch's _stream_rename and _stream_latch, after the bytes
+		// helpers: in a module with the latch's list.
+		int latchHelperBase = exportHelperBase + memoryHelperCount + bytesHelperCount;
+		int latchHelperCount = streamEndedGlobalIndex >= 0 ? 2 : 0;
+		final WasmFutureRuntimeBuilder.StreamLatch streamLatch = latchHelperCount > 0
+				? new WasmFutureRuntimeBuilder.StreamLatch(latchHelperBase, latchHelperBase + 1) : null;
 		// The --reentrant park-block allocator
 		// (WasmExportRuntimeBuilder.buildParkAllocBody):
 		// _park_alloc / _park_free (both exported -- the host's cross-call staging must
 		// come from park blocks too) and _park_str_result (the export wrappers'
-		// :string/:s-expr result staging, host-freed). Appended after the bytes helpers;
+		// :string/:s-expr result staging, host-freed). Appended after the latch's
+		// helpers;
 		// present exactly when a reentrant module has any memory-typed boundary, so
 		// every other module is byte-identical.
 		boolean parkHelpers = this.reentrant && memoryHelpers;
-		int parkAllocFuncIndex = parkHelpers ? exportHelperBase + memoryHelperCount + bytesHelperCount : -1;
+		int parkAllocFuncIndex = parkHelpers ? latchHelperBase + latchHelperCount : -1;
 		int parkFreeFuncIndex = parkHelpers ? parkAllocFuncIndex + 1 : -1;
 		int parkStrResultFuncIndex = parkHelpers ? parkAllocFuncIndex + 2 : -1;
 		int parkHelperCount = parkHelpers ? 3 : 0;
@@ -6642,8 +6648,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the hook is not emitted at all rather than exported as a no-op that a host
 		// could reasonably read as "seeding still matters here".
 		boolean seedRandom = this.noWasi && !this.component && !this.hostRandom;
-		int seedRandomFuncIndex = seedRandom ? exportHelperBase + memoryHelperCount + bytesHelperCount + parkHelperCount
-				: -1;
+		int seedRandomFuncIndex = seedRandom ? latchHelperBase + latchHelperCount + parkHelperCount : -1;
 		// __ronto_set_time (i64) -> (): the same move for the clock -- the host hands
 		// over the one value it really knows and the module could never invent
 		// (WasmIoRuntimeBuilder.buildSetTimeBody). Emitted on every --no-wasi CORE
@@ -6652,10 +6657,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		// same reason: its top level runs at instantiation, so there is no window in
 		// which a host could set the time before the load-time reads.
 		boolean setTime = this.noWasi && !this.component;
-		int setTimeFuncIndex = setTime
-				? exportHelperBase + memoryHelperCount + bytesHelperCount + parkHelperCount + (seedRandom ? 1 : 0) : -1;
-		int helperFuncCount = memoryHelperCount + bytesHelperCount + parkHelperCount + (seedRandom ? 1 : 0)
-				+ (setTime ? 1 : 0);
+		int setTimeFuncIndex = setTime ? latchHelperBase + latchHelperCount + parkHelperCount + (seedRandom ? 1 : 0)
+				: -1;
+		int helperFuncCount = memoryHelperCount + bytesHelperCount + latchHelperCount + parkHelperCount
+				+ (seedRandom ? 1 : 0) + (setTime ? 1 : 0);
 		// Unique host-import slots. Two Lisp wrappers can bind the SAME host function --
 		// a serve+fetch program's two spliced halves may each call
 		// wasi:http/types.fields-append, body-stream-read, ... in their own
@@ -6749,7 +6754,10 @@ public final class WasmLispCompiler implements LispCompiler {
 				String schedIface = imported.ifaceId();
 				schedWiring = new WasmFutureRuntimeBuilder.Sched(waitOrdinals(importSlotIndex, schedIface),
 						schedRegistryGlobalIndex, schedSetGlobalIndex, schedReadFreeGlobalIndex, allocFuncIndex,
-						strFromMemFuncIndex, bytesFromMemFuncIndex, streamEndedGlobalIndex, schedNextTurnGlobalIndex);
+						strFromMemFuncIndex, bytesFromMemFuncIndex, streamLatch, schedNextTurnGlobalIndex,
+						componentAsyncWrappers.values()
+							.stream()
+							.anyMatch(async -> async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_FROM));
 				break;
 			}
 		}
@@ -6883,8 +6891,7 @@ public final class WasmLispCompiler implements LispCompiler {
 											.asyncField(WasmComponentImportCompiler.AsyncOp.WRITE, async.alias())))
 						: -1;
 				byte[] body = WasmComponentImportCompiler.buildAsyncBody(ctxBuilder, async, ordinal, asyncWaitOrdinals,
-						allocFuncIndex, strFromMemFuncIndex, bytesFromMemFuncIndex, sched, streamEndedGlobalIndex,
-						writeOrdinal);
+						allocFuncIndex, strFromMemFuncIndex, bytesFromMemFuncIndex, sched, streamLatch, writeOrdinal);
 				userFunctionBodies.set(Objects.requireNonNull(importBodySlots.get(async.lispName())), body);
 			}
 			for (WasmComponentImportCompiler.AsyncCall call : componentCallStartWrappers.values()) {
@@ -9687,6 +9694,11 @@ public final class WasmLispCompiler implements LispCompiler {
 					fnDef.addFunction(abiTypeBase + (hostArena ? 2 : 0));
 					fnDef.addFunction(abiTypeBase + (hostArena ? 2 : 0));
 				}
+				// The ended-stream latch: _stream_rename, _stream_latch.
+				if (streamLatch != null) {
+					fnDef.addFunction(TYPE_INTERN);
+					fnDef.addFunction(TYPE_WRITE_STR);
+				}
 				// The --reentrant park helpers: _park_alloc ((i32)->i32, TYPE_LOOKUP),
 				// _park_free ((i32)->(), the arena-reset signature) and _park_str_result
 				// (the one appended park signature).
@@ -10025,7 +10037,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					});
 				}
 				// The ended-stream latch at streamEndedGlobalIndex, a (mut (ref null eq))
-				// = null (the empty list), present only when a stream.read is bound.
+				// = null (the empty list), present only when a stream.read or a
+				// stream.write is bound.
 				if (streamEndedGlobalIndex >= 0) {
 					gs.add(g -> {
 						g.writeRefType(true, Type.EQ.code());
@@ -10947,6 +10960,12 @@ public final class WasmLispCompiler implements LispCompiler {
 				if (bytesBoundary) {
 					code.addFunction(WasmExportRuntimeBuilder.buildBytesCopyBody());
 					code.addFunction(WasmExportRuntimeBuilder.buildBytesFillBody());
+				}
+				// The ended-stream latch's bodies, same order.
+				if (streamLatch != null) {
+					code.addFunction(WasmFutureRuntimeBuilder.buildStreamRenameBody(streamEndedGlobalIndex));
+					code.addFunction(WasmFutureRuntimeBuilder.buildStreamLatchBody(streamEndedGlobalIndex,
+							streamLatch.renameFuncIndex(), this.usesIdentityHashTables));
 				}
 				// The --reentrant park-block allocator bodies, matching the
 				// function-section order.

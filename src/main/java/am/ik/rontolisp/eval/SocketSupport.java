@@ -124,12 +124,16 @@ final class SocketSupport {
 	/**
 	 * Sends what one socket's buffer holds: {@code force-output}/{@code finish-output}.
 	 * @param socket the connected socket
-	 * @throws IOException if the bytes cannot be sent
 	 */
-	static void flush(Socket socket) throws IOException {
+	static void flush(Socket socket) {
 		OutputStream buffer = OUTPUT_BUFFERS.get(socket);
 		if (buffer != null) {
-			buffer.flush();
+			try {
+				buffer.flush();
+			}
+			catch (IOException ex) {
+				throw new LispEvalException("force-output: " + ex.getMessage());
+			}
 		}
 	}
 

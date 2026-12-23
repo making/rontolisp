@@ -1240,8 +1240,9 @@
             seq)
           (rontolisp::%write-sequence-raw seq s :start a :end end)))))
 
-;;; --- writes (the synchronous stream.write built-in blocks until the peer has
-;;; taken the bytes; FIN = dropping the write end at close) ---
+;;; --- writes (the synchronous stream.write built-in blocks until the host has
+;;; taken every byte, which it does as its send buffer has room; FIN = dropping the
+;;; write end at close) ---
 
 (defun rontolisp::%sock-payload-length (s)
   ;; A payload's byte count: a string's, not its char count (a %str-from-byte
@@ -1271,17 +1272,28 @@
 ;;; and starts a fresh budget, so rustls can pass the whole record on.
 ;;; (.kb/tcp-sockets.md, "WASM TLS".) ---
 
+(defun rontolisp::%sock-send (e payload n)
+  ;; PAYLOAD's N bytes to the host; whether the peer had gone instead, which is the
+  ;; one time a stream write takes fewer (a later one of the stream takes none).
+  ;; %sock-ensure-tx makes the write pair (and calls the at-most-once
+  ;; tcp-socket.send) on the first write that goes out -- the deferral tls-upgrade
+  ;; rests on.
+  (< (%sock:sock-stream-write (rontolisp::%sock-ensure-tx e) payload) n))
+
+(defun rontolisp::%sock-gone ()
+  ;; What a write or a flush of a socket whose peer has gone signals, as on every
+  ;; other backend.
+  (error "Broken pipe"))
+
 (defun rontolisp::%sock-write-string (e s)
   ;; S is a string or an octet vector (%sock-seq-payload); the stream write takes
-  ;; either as its bytes. %sock-ensure-tx makes the write pair (and calls the
-  ;; at-most-once tcp-socket.send) on the first write that goes out -- the
-  ;; deferral tls-upgrade rests on. A listener has no buffer and writes through,
-  ;; as every socket did before the buffer.
+  ;; either as its bytes. A listener has no buffer and writes through, as every
+  ;; socket did before the buffer.
   (let ((n (rontolisp::%sock-payload-length s))
         (out (rontolisp::%sock-e-out e)))
     (when (> n 0)
       (if (null out)
-          (%sock:sock-stream-write (rontolisp::%sock-ensure-tx e) s)
+          (rontolisp::%sock-send e s n)
           (if (or (rontolisp::%sock-e-paced e) (< n (length out)))
               (rontolisp::%sock-buffer-bytes e s)
               (progn
@@ -1291,8 +1303,9 @@
                     (rontolisp::%sock-buffer-bytes e s)
                     (progn
                       (rontolisp::%sock-set-flushing e t)
-                      (%sock:sock-stream-write (rontolisp::%sock-ensure-tx e) s)
-                      (rontolisp::%sock-set-flushing e nil))))))))
+                      (let ((gone (rontolisp::%sock-send e s n)))
+                        (rontolisp::%sock-set-flushing e nil)
+                        (if gone (rontolisp::%sock-gone))))))))))
   s)
 
 (defun rontolisp::%sock-pace-output (e)
@@ -1329,29 +1342,38 @@
   ;; Sends the buffered bytes, one piece at a time. A piece is copied out and the
   ;; buffer emptied BEFORE it goes, so writes made meanwhile by another task land
   ;; behind it; while one task has a piece in flight, any other flusher waits its
-  ;; turn, which keeps the pieces in buffer order.
-  (while (> (rontolisp::%sock-e-out-fill e) 0)
-    (if (rontolisp::%sock-e-flushing e)
-        (rontolisp:await (rontolisp:wait-for 1))
-        (let* ((out (rontolisp::%sock-e-out e))
-               (fill (rontolisp::%sock-e-out-fill e))
-               (piece (make-array fill :element-type '(unsigned-byte 8)))
-               (i 0))
-          (while (< i fill)
-            (setf (aref piece i) (aref out i))
-            (setq i (+ i 1)))
-          (rontolisp::%sock-set-out-fill e 0)
-          (rontolisp::%sock-set-flushing e t)
-          (when (rontolisp::%sock-e-paced e)
-            (rontolisp:await (rontolisp:wait-for 1)))
-          (%sock:sock-stream-write (rontolisp::%sock-ensure-tx e) piece)
-          (rontolisp::%sock-set-flushing e nil))))
-  nil)
+  ;; turn, which keeps the pieces in buffer order. Answers whether the peer has
+  ;; gone: the buffer then stays filled, so the socket's own next flush says so
+  ;; again, whoever's flush this was.
+  (let ((gone nil))
+    (while (and (not gone) (> (rontolisp::%sock-e-out-fill e) 0))
+      (if (rontolisp::%sock-e-flushing e)
+          (rontolisp:await (rontolisp:wait-for 1))
+          (let* ((out (rontolisp::%sock-e-out e))
+                 (fill (rontolisp::%sock-e-out-fill e))
+                 (piece (make-array fill :element-type '(unsigned-byte 8)))
+                 (i 0))
+            (while (< i fill)
+              (setf (aref piece i) (aref out i))
+              (setq i (+ i 1)))
+            (rontolisp::%sock-set-out-fill e 0)
+            (rontolisp::%sock-set-flushing e t)
+            (when (rontolisp::%sock-e-paced e)
+              (rontolisp:await (rontolisp:wait-for 1)))
+            (setq gone (rontolisp::%sock-send e piece fill))
+            (when gone (rontolisp::%sock-set-out-fill e fill))
+            (rontolisp::%sock-set-flushing e nil))))
+    gone))
 
-(defun rontolisp::%sock-flush (e)
+(defun rontolisp::%sock-flush-quietly (e)
+  ;; Whether the peer has gone, without a signal: a close goes on, and the program's
+  ;; wait on another socket is not this one's to end.
   (if (rontolisp::%sock-e-out e)
       (rontolisp::%future-force (rontolisp::%sock-flush-f e))
       nil))
+
+(defun rontolisp::%sock-flush (e)
+  (if (rontolisp::%sock-flush-quietly e) (rontolisp::%sock-gone)))
 
 (rontolisp:async-defun rontolisp::%sock-flush-all-f ()
   ;; Every socket's buffered output, before the program waits on a socket.
@@ -1494,7 +1516,8 @@
   ;; dropped. The withdrawal answers nil, touching nothing, when none is in flight.
   ;; The buffered output goes out first; the flush may wait, so the entry is
   ;; looked up again after it (another task may have closed it).
-  (let ((e (rontolisp::%sock-entry stream))) (if e (rontolisp::%sock-flush e)))
+  (let ((e (rontolisp::%sock-entry stream)))
+    (if e (rontolisp::%sock-flush-quietly e)))
   (let ((e (rontolisp::%sock-entry stream)))
     (if e
         (progn
@@ -1502,6 +1525,9 @@
           (setq rontolisp::*sock-last-stream* nil)
           (setq rontolisp::*sock-last-entry* nil)
           (rontolisp::%sock-set-eof e)
+          ;; what a peer that has gone left unsent goes with the socket: the entry may
+          ;; be among *sock-dirty*, whose next flush would write to its dropped stream
+          (rontolisp::%sock-set-out-fill e 0)
           (cond ((= (rontolisp::%sock-e-kind e) 2)
                  (%sock:accept-stream-cancel-read (rontolisp::%sock-e-recv e))
                  (%sock:accept-stream-drop-readable (rontolisp::%sock-e-recv e))

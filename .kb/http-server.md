@@ -222,7 +222,9 @@ the war and the reactor keep the chunks and send the response whole.**
 - A kept body mixing strings and octets is refused (the octet join needs no encoder, which a
   default-mode program does not carry).
 - **The component streams**: the head goes by `task.return` from INSIDE the handler, each
-  chunk is the blocking `stream.write`. Measured (wasmtime 49 and 51.0.0): a handler that wrote
+  chunk by `%http-write-chunk`, which waits and holds the instance while the client is slow (a
+  body answered whole does not: `.kb/wasi-component.md`, "A wait in a wrapper holds the
+  instance"). Measured (wasmtime 49 and 51.0.0): a handler that wrote
   a chunk and asked an origin whether the client had read it was told yes
   (`java-http-server-spec.yaml` `/stream`), as the Java subset's taken exchange and Clack's
   writer on the interpreter and the JVM are ("An exchange the application takes" below);

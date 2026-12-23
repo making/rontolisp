@@ -1728,9 +1728,9 @@ final class JavaWitImports {
 		/**
 		 * A {@code stream<u8>} the program hands the host: the expression making the pair
 		 * of its ends, and the class of the writable end the program writes, an
-		 * {@code OutputStream} written once. A write waits until the host has read it, as
-		 * the Lisp side's does, and goes on until the host has read all of it; the close
-		 * ends the stream.
+		 * {@code OutputStream} written once. A write waits until the host has read all of
+		 * it, as the Lisp side's does, and fails where that answers less: the host's
+		 * reader has gone. The close ends the stream.
 		 */
 		private String[] writer(JavaBoundary.Type wit) {
 			String alias = alias(wit);
@@ -1761,8 +1761,7 @@ final class JavaWitImports {
 				.append("            if (this.handle < 0) {\n                throw new java.io.IOException(\"")
 				.append(what)
 				.append(" is closed\");\n            }\n")
-				.append("            byte[] left = java.util.Arrays.copyOfRange(b, off, off + len);\n")
-				.append("            while (left.length > 0) {\n                int n = (int) ")
+				.append("            if (len > 0 && ")
 				.append(v)
 				.append(".inLong(")
 				.append(write)
@@ -1770,12 +1769,10 @@ final class JavaWitImports {
 				.append(v)
 				.append(".outHandle(this.handle), ")
 				.append(v)
-				.append(".outBytes(left)));\n")
-				// a write the host took none of: the reader has gone
-				.append("                if (n == 0) {\n                    throw new java.io.IOException(\"The reader of ")
+				.append(".outBytes(java.util.Arrays.copyOfRange(b, off, off + len)))) < len) {\n")
+				.append("                throw new java.io.IOException(\"The reader of ")
 				.append(what)
-				.append(" has gone\");\n                }\n")
-				.append("                left = java.util.Arrays.copyOfRange(left, n, left.length);\n            }\n")
+				.append(" has gone\");\n            }\n")
 				.append("        }\n        public void close() {\n            if (this.handle >= 0) {\n")
 				.append("                int held = this.handle;\n                this.handle = -1;\n                ")
 				.append(drop)

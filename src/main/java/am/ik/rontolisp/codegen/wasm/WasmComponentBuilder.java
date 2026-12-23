@@ -1491,7 +1491,7 @@ public final class WasmComponentBuilder {
 					: (WasmComponentImportCompiler.asyncReadNeedsRealloc(async)
 							? ComponentWriter.canonFutureReadAsync(type, 0, 0)
 							: ComponentWriter.canonFutureReadAsync(type, 0));
-			case WRITE, WRITE_START -> async.stream() ? ComponentWriter.canonStreamWriteAsync(type, 0)
+			case WRITE, WRITE_START, WRITE_FROM -> async.stream() ? ComponentWriter.canonStreamWriteAsync(type, 0)
 					: ComponentWriter.canonFutureWriteAsync(type, 0);
 			// the SYNCHRONOUS variant: what the write completed with, or its withdrawal
 			case WRITE_SETTLE -> ComponentWriter.canonFutureCancelWrite(type);

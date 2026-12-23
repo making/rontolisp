@@ -326,10 +326,13 @@ header/trailer messages, concatenated members, a zlib preset dictionary read as 
 
 **`:body` is a string (sent as UTF-8) or an `(unsigned-byte 8)` vector (sent as its octets) on every
 transport.** Interpreter `Environment.fetchBody` (anything else signals naming both kinds); JVM hands
-the vector's `byte[]` to `RontoFetch`; component `%http-write-body`; `--host-fetch` and `--native`
+the vector's `byte[]` to `RontoFetch`; component `%http-write-body`, awaited a piece at a time
+behind the future `fetch` answered, so an origin that reads the body late holds neither the call nor
+the program (as on the JDK backends and the runner); `--host-fetch` and `--native`
 the request record's `octets` key, one character per octet (below 256, so it stays JSON text);
 playground `BrowserHttp` as ISO-8859-1 tagged `hasBody` "2". Pins: `fetch-spec.yaml`
-`an-octet-vector-body-is-sent-as-it-is` (four legs),
+`an-octet-vector-body-is-sent-as-it-is` and `a-large-body-arrives-whole-across-chunks` (17,825,792
+characters the origin reads only once the program's next request has come; four legs),
 `ClojureHttpClientHostFetchE2eTest#anOctetBodyLeavesThroughTheHostsFetchAsItsOctets`, the runner's
 `reads_the_request_record_the_module_writes`.
 

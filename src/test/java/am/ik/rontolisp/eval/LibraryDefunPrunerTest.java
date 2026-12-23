@@ -50,7 +50,8 @@ class LibraryDefunPrunerTest {
 
 	@Nullable private static String definitionName(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-				&& (op.name().equals("DEFUN") || op.name().equals("DEFPARAMETER") || op.name().equals("DEFVAR")
+				&& (op.name().equals("DEFUN") || op.name().equals("RONTOLISP:ASYNC-DEFUN")
+						|| op.name().equals("DEFPARAMETER") || op.name().equals("DEFVAR")
 						|| op.name().equals("DEFCONSTANT"))
 				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
 			return name.name();
