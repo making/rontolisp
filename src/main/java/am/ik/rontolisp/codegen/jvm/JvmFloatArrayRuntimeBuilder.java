@@ -11,7 +11,9 @@ import org.jspecify.annotations.Nullable;
 
 import am.ik.jvm.ConstantPool;
 import am.ik.jvm.MethodCode;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.codegen.jvm.JvmArrayRuntimeBuilder.ArrayMethod;
+import am.ik.rontolisp.compiler.OperandTypes;
 
 import static am.ik.rontolisp.codegen.jvm.JvmPackedFloatWidth.BFLOAT16;
 import static am.ik.rontolisp.codegen.jvm.JvmPackedFloatWidth.DOUBLE;
@@ -192,7 +194,6 @@ final class JvmFloatArrayRuntimeBuilder {
 		// Self-referencing static helpers to delegate to / reuse.
 		MethodRefEntry dbl = self(cp, selfClass, JvmNumericRuntimeBuilder.DBL, "(" + OBJ + ")" + OBJ);
 		MethodRefEntry lengthHelper = self(cp, selfClass, JvmLengthRuntimeBuilder.METHOD, JvmLengthRuntimeBuilder.DESC);
-		MethodRefEntry toGeneral = self(cp, selfClass, TO_GENERAL, TO_GENERAL_DESC);
 		MethodRefEntry aref1 = self(cp, selfClass, JvmArrayRuntimeBuilder.AREF1, JvmArrayRuntimeBuilder.AREF1_DESC);
 		MethodRefEntry aref2 = self(cp, selfClass, JvmArrayRuntimeBuilder.AREF2, JvmArrayRuntimeBuilder.AREF2_DESC);
 		MethodRefEntry arefN = self(cp, selfClass, JvmArrayRuntimeBuilder.AREFN, JvmArrayRuntimeBuilder.AREFN_DESC);
@@ -245,7 +246,9 @@ final class JvmFloatArrayRuntimeBuilder {
 		methods.add(buildCheckRank(cp, refs, longClass, longIntValue,
 				self(cp, selfClass, JvmArrayRuntimeBuilder.RANK_ERR, JvmArrayRuntimeBuilder.RANK_ERR_DESC),
 				arrayCheckRank));
-		methods.add(buildLength(cp, refs, longValueOf, toGeneral, lengthHelper));
+		methods.add(buildLength(cp, refs, longValueOf, lengthHelper,
+				self(cp, selfClass, JvmOperandTypeRuntime.TE_RAW, JvmOperandTypeRuntime.TE_RAW_DESC),
+				self(cp, selfClass, JvmOperandTypeRuntime.OP_TYPE_ERR, JvmOperandTypeRuntime.OP_TYPE_ERR_DESC)));
 		MethodRefEntry dimsTotal = cp.methodRef(selfClass, JvmArrayRuntimeBuilder.DIMS_TOTAL,
 				JvmArrayRuntimeBuilder.DIMS_TOTAL_DESC);
 		methods.add(buildMake(cp, DOUBLE, MAKE, refs, objectArrayClass, longClass, numberClass, longIntValue,
@@ -877,11 +880,10 @@ final class JvmFloatArrayRuntimeBuilder {
 		return new ArrayMethod(cp.utf8Entry(CHECK_RANK), cp.utf8Entry(CHECK_RANK_DESC), a);
 	}
 
-	// _fvLength(arr): packed rank-1 -> Long.valueOf(count); packed rank-n -> delegate via
-	// _length(_fvToGeneral(arr)) for exact parity with the general array; else _length.
-	// Locals: 0=arr, 1=d, 2=rank.
+	// _fvLength(arr): packed rank-1 -> Long.valueOf(count); packed rank-n -> LENGTH's
+	// SEQUENCE type-error; else _length. Locals: 0=arr, 1=d, 2=rank.
 	private static ArrayMethod buildLength(ConstantPool cp, Refs refs, MethodRefEntry longValueOf,
-			MethodRefEntry toGeneral, MethodRefEntry lengthHelper) {
+			MethodRefEntry lengthHelper, MethodRefEntry teRaw, MethodRefEntry opTypeErr) {
 		int arr = 0, d = 1, rank = 2;
 		MethodCode a = new MethodCode();
 		emitQuantizedArm(a, refs, arr, qm -> {
@@ -912,9 +914,12 @@ final class JvmFloatArrayRuntimeBuilder {
 			asm.areturn();
 			asm.labelBinding(rankN);
 			asm.aload(arr);
-			asm.invokestatic(toGeneral);
-			asm.invokestatic(lengthHelper);
-			asm.areturn();
+			asm.ldc(cp.stringEntry(OperandTypes.Kind.SEQUENCE.name()));
+			asm.invokestatic(teRaw);
+			asm.ldc(cp.stringEntry(LispNames.LENGTH));
+			asm.ldc(cp.stringEntry(OperandTypes.Kind.SEQUENCE.name()));
+			asm.invokestatic(opTypeErr);
+			asm.athrow();
 		});
 		a.aload(arr);
 		a.invokestatic(lengthHelper);

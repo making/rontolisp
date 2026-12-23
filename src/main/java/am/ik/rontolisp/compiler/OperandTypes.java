@@ -288,7 +288,7 @@ public final class OperandTypes {
 			"REMOVE", "REMOVE-IF", "REMOVE-IF-NOT", "DELETE", "DELETE-IF", "DELETE-IF-NOT", "SUBSTITUTE",
 			"SUBSTITUTE-IF", "SUBSTITUTE-IF-NOT", "NSUBSTITUTE", "NSUBSTITUTE-IF", "NSUBSTITUTE-IF-NOT",
 			"REMOVE-DUPLICATES", "DELETE-DUPLICATES", "REDUCE", "SUBSEQ", "FILL", "REPLACE", "CONCATENATE", "COERCE",
-			"MAP", "MAP-INTO", "MISMATCH", "SEARCH");
+			"MAP", "MAP-INTO", "MISMATCH", "SEARCH", LispNames.WRITE_SEQUENCE);
 
 	/**
 	 * The accessors of an array's shape and of a hash table, funnel-typed like

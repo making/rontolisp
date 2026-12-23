@@ -10859,7 +10859,7 @@ cases:
       3
   # length is a sequence operation: it returns the element count of a vector (rank-1
   # array) just as for a list or string. A rank-2 array is not a sequence, so length
-  # signals an error on it (not covered here, since the cases share one program).
+  # signals a type-error on it (see sequence-and-accessor-operators-name-their-wrong-type-argument).
   - name: length-of-vector-cross-backend
     source: |
       (defun ci-vector-length ()
@@ -27459,6 +27459,11 @@ cases:
       (print (ci-wt (lambda () (symbol-function *ci-wt-five*))))
       (print (ci-wt (lambda () (fboundp *ci-wt-five*))))
       (print (ci-wt (lambda () (code-char (- *ci-wt-five* 6)))))
+      (print (ci-wt (lambda () (length *ci-wt-grid*))))
+      (print (ci-wt (lambda () (subseq *ci-wt-grid* 0))))
+      (print (ci-wt (lambda () (copy-seq *ci-wt-grid*))))
+      (print (ci-wt (lambda () (loop for x across *ci-wt-grid* collect x))))
+      (print (ci-wt (lambda () (write-sequence *ci-wt-grid* *standard-output*))))
       (print (list (find 2 (vector 1 2)) (coerce #(1 2) 'list) (sort (vector 3 1 2) #'<) (subseq "abc" 1)
                    (coerce '(1 2) 'vector) (aref *ci-wt-grid* 1 1) (gethash 1 *ci-wt-table* :none)))
     expected: |
@@ -27492,6 +27497,11 @@ cases:
       ("SYMBOL-FUNCTION: The value 5 is not of type SYMBOL" 5 SYMBOL)
       ("FBOUNDP: The value 5 is not of type (OR SYMBOL (CONS (EQL SETF) (CONS SYMBOL NULL)))" 5 (OR SYMBOL (CONS (EQL SETF) (CONS SYMBOL NULL))))
       ("CODE-CHAR: The value -1 is not of type (MOD 1114112)" -1 (MOD 1114112))
+      ("LENGTH: The value #2A((0 0) (0 0)) is not of type SEQUENCE" #2A((0 0) (0 0)) SEQUENCE)
+      ("SUBSEQ: The value #2A((0 0) (0 0)) is not of type SEQUENCE" #2A((0 0) (0 0)) SEQUENCE)
+      ("SUBSEQ: The value #2A((0 0) (0 0)) is not of type SEQUENCE" #2A((0 0) (0 0)) SEQUENCE)
+      ("LENGTH: The value #2A((0 0) (0 0)) is not of type SEQUENCE" #2A((0 0) (0 0)) SEQUENCE)
+      ("WRITE-SEQUENCE: The value #2A((0 0) (0 0)) is not of type SEQUENCE" #2A((0 0) (0 0)) SEQUENCE)
       (2 (1 2) #(1 2 3) "bc" #(1 2) 0 :NONE)
   - name: fill-pointer-surface-refuses-a-vector-without-one
     sbcl: 'implementation-dependent: report text and expected type; #d printing (reference/data-types.md)'

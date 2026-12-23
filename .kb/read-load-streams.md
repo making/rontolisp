@@ -758,6 +758,11 @@ backends (sbcl-checked):
   any corpus program, reading a general vector or a list from a character FILE stream.
 - The first-class `#'read-sequence` / `#'write-sequence` / `#'write-string` wrappers
   (`BuiltinFunctionWrappers.boundedSequenceIo`) expand ONE call with `:end (getf kw :end)`.
+- **A rank-2+ general array** (2026-12-24) is refused by `write-sequence` as `WRITE-SEQUENCE: The
+  value ... is not of type SEQUENCE` -- `%check-sequence` in its array arm after
+  `%write-sequence-packed` declines (a packed rank-2 buffer is still the bulk arm's), and in
+  `%gray-write-sequence-dispatch`. `length`, `subseq`, `copy-seq` and `loop ... across` refuse it the
+  same way (`.kb/error-handling.md`, "A wrong-type argument names its operator").
 - **The argument check**: every expansion first calls `%check-sequence-bounds`, on all four backends
   -- a dotted-list buffer, a bad bound, or a range outside the buffer is a `type-error`, as in SBCL.
   One defun for the per-site reason above; the Gray dispatchers (and the interpreter's

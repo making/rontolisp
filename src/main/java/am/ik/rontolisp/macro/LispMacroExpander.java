@@ -14878,6 +14878,9 @@ public final class LispMacroExpander {
 		}
 		LispVal loopBindings = listToCons(loopBindingList);
 		LispVal arrayBranch = listToCons(List.of(new LispSymbol(LispNames.LET), loopBindings, loop, seq));
+		if (!byteOnly) {
+			arrayBranch = makeProgn(List.of(checkedSequenceOf(seq, LispNames.WRITE_SEQUENCE), arrayBranch));
+		}
 		LispVal dispatch = byteOnly ? arrayBranch : makeIf(callOf(LispNames.STRINGP, seq), stringBranch, arrayBranch);
 		LispVal packed = listToCons(List.of(new LispSymbol(LispNames.WRITE_SEQUENCE_PACKED), seq, st, i, end));
 		LispSymbol wchk = new LispSymbol("__wseq_chk");
@@ -20682,7 +20685,12 @@ public final class LispMacroExpander {
 		// is SUBSEQ's SEQUENCE type-error (the core walked it as an empty list).
 		LispVal listDispatch = makeIf(callOf(LispNames.LISTP, seqVar), coreCall,
 				sequenceTypeErrorOf(seqVar, LispNames.SUBSEQ));
-		LispVal arrayDispatch = makeIf(callOf(LispNames.ARRAYP_INTERNAL, seqVar), vectorBody, listDispatch);
+		// A rank-1 array only: the outer stringp already answered strings, so this
+		// avoids vectorp's own string arm and its heavier test.
+		LispVal rank1Array = listToCons(List
+			.of(new LispSymbol(LispNames.AND), callOf(LispNames.ARRAYP_INTERNAL, seqVar), listToCons(
+					List.of(new LispSymbol(LispNames.EQ), callOf(LispNames.ARRAY_RANK, seqVar), new LispInteger(1)))));
+		LispVal arrayDispatch = makeIf(rank1Array, vectorBody, listDispatch);
 		return makeIf(callOf(LispNames.STRINGP, seqVar), coreCall, arrayDispatch);
 	}
 

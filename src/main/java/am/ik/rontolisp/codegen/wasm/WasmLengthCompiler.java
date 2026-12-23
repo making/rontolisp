@@ -17,10 +17,10 @@ import am.ik.wasm.WasmWriter;
  * sequences). A symbol (which shares the string struct representation but lacks the
  * leading quote), a hash table, any other non-list and a dotted list's tail are no
  * sequence: {@code LENGTH}'s type-error in EH mode, a trap outside it. A rank-2 array is
- * not a sequence and traps. An array and a hash table are both {@code TYPE_CELL} boxes;
- * the header's car distinguishes them (a bucket array for an array, an i31 count for a
- * hash table). A packed float vector ({@code TYPE_FARRAY}): a rank-1 one yields its
- * {@code dims[0]}, a higher-rank one traps like a general rank-n array.
+ * not a sequence and signals the same type-error. An array and a hash table are both
+ * {@code TYPE_CELL} boxes; the header's car distinguishes them (a bucket array for an
+ * array, an i31 count for a hash table). A packed float vector ({@code TYPE_FARRAY}): a
+ * rank-1 one yields its {@code dims[0]}, a higher-rank one signals the same type-error.
  *
  * <p>
  * The dispatch is ONE shared function, {@code _seq_len}
@@ -269,7 +269,7 @@ final class WasmLengthCompiler {
 		w.write(Instruction.END);
 		w.write(Instruction.ELSE);
 		// rank 2+: not a sequence.
-		w.write(Instruction.UNREACHABLE);
+		emitNotSequence(w, valSlot, operatorGlobal, operatorId);
 		w.write(Instruction.END);
 		w.write(Instruction.ELSE);
 		// hash table: not a sequence.
@@ -332,7 +332,7 @@ final class WasmLengthCompiler {
 		w.write(Instruction.ELSE);
 
 		// A packed float array (TYPE_FARRAY): a rank-1 vector's length is dims[0]; a
-		// higher-rank array is not a sequence and traps (like a general rank-n array).
+		// higher-rank array is not a sequence (like a general rank-n array).
 		get(w, valSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 		w.writeHeapType(WasmLispCompiler.TYPE_FARRAY);
@@ -347,7 +347,7 @@ final class WasmLengthCompiler {
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(dimsSlot);
-		// rank != 1 -> trap
+		// rank != 1 -> not a sequence
 		get(w, dimsSlot);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
@@ -355,8 +355,8 @@ final class WasmLengthCompiler {
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(1);
 		w.write(Instruction.I32_NE);
-		w.write(Instruction.IF, 0x40);
-		w.write(Instruction.UNREACHABLE);
+		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		emitNotSequence(w, valSlot, operatorGlobal, operatorId);
 		w.write(Instruction.END);
 		// dims[0] (already an i31)
 		get(w, dimsSlot);
