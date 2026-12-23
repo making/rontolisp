@@ -35,6 +35,14 @@ beside the program's sockets (pinned by `tcp::tests`'s
   before any response went out answers, on all four backends, `500` `text/plain` `Internal
   Server Error`, the report on stderr as `HTTP-HANDLER: handler failed: <report>`
   (interpreter / JVM: `RontoHttpServer.dispatch`; `--native` and the component: `%http-failed`).
+  On the interpreter and JVM transports the report line is followed by
+  `ex.printStackTrace(System.err)` (the war's `RontoHttpServlet` too); a
+  `LispEvalException`'s `printStackTrace` ends with its Lisp location lines
+  (`locationLines`), since the Java frames name the interpreter. Measured 2026-12-23:
+  before this the interpreter and JVM already printed the one-line report (toString
+  only); the trace was the missing half. Pins:
+  `HttpHandlerTest#directiveServesClackEnvironment`,
+  `HttpHandlerJvmTest#compiledDirectiveReturnsCustomStatusPerRequest`.
   `--native` calls `%http-reactor-answer` (the reactor handle without its catch) in a
   `handler-case` of its own; the failure head's in-band body replaces chunks that crossed.
   Before, `--native` leaked the report to the client as JSON and the component trapped. A

@@ -85,7 +85,8 @@ The handler returns Clack's positional response list `(status headers body)`:
   was sent yet, and the failure is a 500. A handler that
   signals before any of its response went out is a 500 `text/plain`
   `Internal Server Error` on every backend; the condition's report goes to
-  standard error, never to the client.
+  standard error, never to the client (on the interpreter and the JVM the
+  exception's stack trace follows it).
 
 One migration hazard is worth spelling out for handlers written against the
 pre-Clack contract: the response side fails loudly (the errors above), but

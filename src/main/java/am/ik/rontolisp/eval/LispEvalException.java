@@ -1,6 +1,9 @@
 package am.ik.rontolisp.eval;
 
+import java.io.PrintStream;
+import java.io.PrintWriter;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import am.ik.rontolisp.ClosRegistry;
@@ -215,6 +218,41 @@ public class LispEvalException extends RuntimeException {
 	 */
 	public synchronized List<String> locationLines() {
 		return this.trace == null ? List.of() : this.trace.lines();
+	}
+
+	/**
+	 * Prints the Java trace, then the Lisp location lines: the Java frames name the
+	 * interpreter, so the lines name the program's function and position.
+	 * @param stream where the trace goes
+	 */
+	@Override
+	public void printStackTrace(PrintStream stream) {
+		super.printStackTrace(stream);
+		printLocations(stream::println);
+	}
+
+	/**
+	 * Prints the Java trace and the Lisp location lines.
+	 * @param writer where the trace goes
+	 */
+	@Override
+	public void printStackTrace(PrintWriter writer) {
+		super.printStackTrace(writer);
+		printLocations(writer::println);
+	}
+
+	/**
+	 * Prints the Java trace and the Lisp location lines to standard error.
+	 */
+	@Override
+	public void printStackTrace() {
+		printStackTrace(System.err);
+	}
+
+	private void printLocations(Consumer<String> sink) {
+		for (String location : locationLines()) {
+			sink.accept(location);
+		}
 	}
 
 	/**
