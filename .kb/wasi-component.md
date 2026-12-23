@@ -279,8 +279,14 @@ note under `Task.enter_implicit_thread`):
   called by a composed command that then called a sync export of the same instance: the async
   call answered the command only after 980 / 1,946 ms -- the host's stdout write holds the
   store -- and the sync export ran after it; the output intact. So the core's print bytes above
-  HEAP_PTR and the adapter's page-5 cells are one call's at a time there. A host whose stdout
+  HEAP_PTR and the adapter's page-5 cells are one call's at a time there. `wasmtime serve` 51
+  takes a print whole: a handler printing 2 MB into a pipe read after 4 s answered in 68 ms, a
+  started call's answer lowered meanwhile and the print both intact. A host whose stdout
   answers BLOCKED and runs other calls meanwhile (an embedder of its own) is not measured.
+  The other way round, what the call made meanwhile keeps: a sync export interning a new
+  symbol (a keyword by `intern`, a symbol by `read-from-string`) while an async export waited
+  inside a `:blocking` call, then 3,000 bytes staged after that wrapper's pop -- the symbol
+  still found (wasmtime 51).
 - **`--no-gc --component` pops to a floor** (`NoGcWasmComponentBuilder.heapFloor`): where a
   `:blocking t` import is reached and a sync-typed export has a post-return, a global floor
   (init: heap base) is what the post-return pops to. The import's wrapper raises it to the heap
