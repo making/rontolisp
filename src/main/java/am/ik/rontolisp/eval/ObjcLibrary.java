@@ -527,7 +527,11 @@ public final class ObjcLibrary {
 						if (definesName(qn)) {
 							this.found = true;
 						}
-						else if (qn == null) {
+						else if (qn == null && (LispNames.OBJC_PKG.equals(this.currentPackage)
+								|| LispNames.COCOA_PKG.equals(this.currentPackage)
+								|| LispNames.FLI_PKG.equals(this.currentPackage))) {
+							// a bare name only these packages read as theirs: upcased
+							// only under one of them
 							String upper = name.toUpperCase(Locale.ROOT);
 							this.found = (LispNames.OBJC_PKG.equals(this.currentPackage)
 									&& PackageRegistry.objcBaseNames().contains(upper))

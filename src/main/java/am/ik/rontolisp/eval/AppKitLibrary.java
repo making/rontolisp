@@ -198,6 +198,10 @@ public final class AppKitLibrary {
 
 	/** Whether {@code name} is an exported name of {@code pkg}, one of the four above. */
 	private static boolean exportedBy(String pkg, String name) {
+		if (!MACOS_PACKAGES.contains(pkg)) {
+			// the name is no export of these packages: not upcased for that
+			return false;
+		}
 		String upper = name.toUpperCase(Locale.ROOT);
 		if (LispNames.OBJC_PKG.equals(pkg)) {
 			return LispNames.OBJC_ON_MAIN.equals(upper) || PackageRegistry.objcBaseNames().contains(upper);
