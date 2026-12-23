@@ -320,7 +320,7 @@ final class JavaProxies {
 		for (Handed handed : methods.values()) {
 			this.declaring.add(handed.first.owner);
 		}
-		this.classes.changed();
+		this.classes.grown();
 		return new Made(declaration, null);
 	}
 
