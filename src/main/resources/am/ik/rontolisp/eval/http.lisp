@@ -170,17 +170,12 @@
   ;; interpreter/JVM -- and like theirs, any other method (or a :method that is not a
   ;; string) signals at the fetch CALL, which validates its options before anything
   ;; starts.
-  (unless (or (null method) (stringp method))
-    (error "fetch: :method must be a string, got ~s" method))
-  (let ((m (if method (string-upcase method) "GET")))
-    (cond ((string= m "GET") :get)
-          ((string= m "HEAD") :head)
-          ((string= m "POST") :post)
-          ((string= m "PUT") :put)
-          ((string= m "DELETE") :delete)
-          ((string= m "OPTIONS") :options)
-          ((string= m "PATCH") :patch)
-          (t (error "fetch: unsupported method: ~a" m)))))
+  (cond ((null method) :get)
+        ((not (stringp method))
+         (error "fetch: :method must be a string, got ~s" method))
+        ((find method '(:get :head :post :put :delete :options :patch)
+               :test (function string-equal)))
+        (t (error "fetch: unsupported method: ~a" method))))
 
 ;; Whether the caller's alist already names a field. HTTP field names are
 ;; case-insensitive, so ("user-agent" . "x") is the caller setting User-Agent just as
@@ -307,6 +302,10 @@
            (authority (if slash (subseq rest 0 slash) rest))
            (path (if slash (subseq rest slash) "/"))
            (body (getf options :BODY))
+           ;; A copy: the host takes a body piece by piece, and the program may write
+           ;; its vector anew meanwhile. It is packed, as the stream takes it: a vector
+           ;; with a fill pointer, an adjustable or a displaced one is not.
+           (body (if (stringp body) (%normalize-string body) (subseq body 0)))
            (fields (%fetch-fields (getf options :HEADERS) body method))
            (bodypair (if body (%http:body-stream-new) nil))
            (trailers (%http:trailers-future-new))
@@ -335,7 +334,7 @@
                                        "fetch: not a URL the host can request: "
                                        url))))
       (let ((future (%http-client:send req)))
-        (cons (%http-write-body (%normalize-string body) (cdr bodypair)
+        (cons (%http-write-body body (cdr bodypair)
                                 (lambda (chunk)
                                   (declare (ignore chunk))
                                   (when bodypair
@@ -402,10 +401,14 @@
 (defun rontolisp:fetch (url &optional opts)
   ;; Returns a future at once, the request already in flight; await it for the
   ;; (:status :headers :body) plist. The options are validated HERE, so an
-  ;; unsupported method signals at the call (a literal one is a compile error);
-  ;; everything after that fails the future and signals at the await, as on every
-  ;; other backend. The lambda list is the built-in's own (1 or 2 arguments), so a
-  ;; direct call with a wrong count reports as FETCH does everywhere.
+  ;; unsupported method (a literal one is a compile error) or a body of another kind
+  ;; signals at the call; everything after that fails the future and signals at the
+  ;; await, as on every other backend. The lambda list is the built-in's own (1 or 2
+  ;; arguments), so a direct call with a wrong count reports as FETCH does everywhere.
+  (let ((body (getf opts :BODY)))
+    (unless (or (null body) (stringp body)
+                (typep body '(vector (unsigned-byte 8))))
+      (error "fetch: :body expects a string or an (unsigned-byte 8) vector")))
   (%fetch-run url (%fetch-timed opts)
               (%fetch-method-variant (getf opts :METHOD))))
 

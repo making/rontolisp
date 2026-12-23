@@ -4283,7 +4283,7 @@ final class JvmArrayRuntimeBuilder {
 	// Stores the array's ACTIVE length into nSlot: the header's fill pointer (slot 1)
 	// when it carries one, otherwise dimension 0. Shared by every reader that stops at
 	// the fill pointer -- and a DISPLACED view's header carries the slot too.
-	private static void emitActiveLength(MethodCode a, ClassEntry longClass, ClassEntry objectArrayClass,
+	static void emitActiveLength(MethodCode a, ClassEntry longClass, ClassEntry objectArrayClass,
 			MethodRefEntry longIntValue, int headerSlot, int nSlot) {
 		MethodCode.Label useDim = a.newLabel();
 		MethodCode.Label haveN = a.newLabel();

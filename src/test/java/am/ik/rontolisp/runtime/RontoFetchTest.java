@@ -102,11 +102,12 @@ class RontoFetchTest {
 		}
 	}
 
-	// A GET with no timeout: the transport takes an absent option as null, which the
-	// runtime package cannot annotate (its classes travel with a compiled program).
+	// A GET with no body and no timeout: the transport takes an absent option as null,
+	// which the runtime package cannot annotate (its classes travel with a compiled
+	// program).
 	@SuppressWarnings("NullAway")
 	private static Object start(String url) {
-		return RontoFetch.start(url, "GET", List.of(), "", "rontolisp/test", null, null);
+		return RontoFetch.start(url, "GET", List.of(), null, "rontolisp/test", null, null);
 	}
 
 	// The body stream's queue in the response plist the fetch future settles to: the
