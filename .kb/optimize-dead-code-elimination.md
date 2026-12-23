@@ -589,6 +589,47 @@ spring-di and size-report byte-identical. Pins: `WasmDispatchPagingTest#aLadderI
 the `return_call`), `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame` (each
 route's hit and miss, a count no route takes, an improper list).
 
+**At the size levels the spread dispatcher answers for the per-arity ones** (`narrowLadders`'
+`central`: the callees fit the table by funcId, "The callees of function values" below, the module
+has `_arity_chk`, and a kept function reaches the spread dispatcher -- an `apply` -- and a
+per-arity one). A per-arity dispatcher then holds the callees of exactly its count and, of one
+argument or two, the variadic ones (`DISPATCH_VARIADIC_MAX_ARITY`). Any other call -- a symbol, a
+funcallable instance, an interpreted closure, no function at all, another variadic callee, a
+wrong count -- goes on with its arguments in a list, to `_apply` in a module that interprets and
+to the spread dispatcher in any other (`countedDispatchBody`): the resolution, the reports and
+the binding of a variadic callee are in the module once, not once a dispatcher. The spread
+dispatcher checks the count in front of every callee and hands one of a fixed count to that
+count's dispatcher, whose table holds it, so no call comes back.
+
+- **The arms of one lambda-list shape are the same instructions but for the callee**
+  (`SpreadShapes`): a shape the report names an operator for takes the funcId off the
+  dispatcher's local, not a constant of its own, so they are one group of the table.
+- **Where no `apply` runs nothing is central**: the hand-over would bring back every callee an
+  `apply` could name.
+- **Trap: an interpreted closure's funcId is -1**, no slot of the table: it leaves in front of
+  every selector, the spread dispatcher's too, which hands it back to `_apply`. A funcallable
+  instance holding one and applied to twelve arguments, more than any route takes, trapped at
+  every level without that.
+- **Which variadic arms a per-arity dispatcher keeps** (hello-clack's / hello-ningle's Worker,
+  raw): none 694,567 / 1,407,139 B, those of one and two arguments 694,492 / 1,406,186, of up to
+  three 694,966 / 1,406,914, all 697,385 / 1,415,425; no hand-over but the arms of one shape one,
+  709,596 / 1,435,993. A call at size, ns, before | with the arm gone | kept: `#'<` of two 14 | 36
+  | 15 on node 24 and 25 | 57 | 29 on wasmtime 51, an optional lambda 13 | 33 | 11 and 22 | 54 |
+  21, `sort` by `#'<` an element 300 | 800 | 300 and 600 | 1,150 | 600.
+
+Measured 2026-12-23 with the groups of the table and the report's one function
+([error-handling.md](error-handling.md), "A wrong argument COUNT through a function value"), raw /
+gzip -9: hello-clack's Worker 753,689 / 291,611 -> 694,422 / 280,548, hello-ningle's 1,627,084 /
+568,296 -> 1,406,085 / 531,281, hello-tiny-routes' 786,993 / 304,452 -> 723,962 / 293,681, Boot's
+3,897,466 / 2,020,170 -> 3,889,281 / 2,019,081, rest-controller's 1,764,683 / 890,130 ->
+1,760,484 / 888,914; the ci-spec corpus as one program at size 5,284,718 / 1,440,823 ->
+4,165,577 / 1,323,337, its component 5,551,381 / 1,461,676 -> 4,419,219 / 1,343,777 (with the
+passes below), at the default level 12,505,364 -> 12,438,830 (the report's one function above
+all).
+Pins: `WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound`,
+`WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame`, ci-spec
+`funcallable-instances-call-their-installed-function` (the twelve arguments).
+
 ### A ladder's arms: what they read first read once, the same arms one (every level)
 `am.ik.wasm.WasmLadderArms.rewrite` (2026-12-22), behind `WasmLocalOrder` and in front of the
 literal table, the pack and `WasmIndexOrder`. A ladder is what `emitDispatchCases` and
@@ -1734,9 +1775,25 @@ and 2,990 arms, 29 functions of 94,627 B), all compiled at the dispatcher's firs
   of each such arm was hello-tiny-routes' 346 functions and 3,956 B once its dispatchers'
   reports stopped writing local 0 ([error-handling.md](error-handling.md), "Applying a value
   that names no function").
-- **One dispatcher a key.** A callee of a rest list or of optional parameters is an arm
-  of several arities and stays an arm of each (its arm is its own code -- the rest list
-  linked, the markers pushed -- so a function for it would save a block and a label).
+- **One dispatcher a key, or a group.** A callee of a rest list or of optional parameters
+  is an arm of several dispatchers, each binding the arguments its own way, so it is no
+  slot of one's type. The arms of a dispatcher that are the same instructions up to the
+  function they tail-call are a `Group`: that function is each key's slot, under a type of
+  the group's own, and each dispatcher keeps one such arm for them all, chosen by
+  `ref.test` of the type, whose call is a `return_call_indirect` of it. The groups' types
+  are one recursion group -- a function type alone is every type of its structure, another
+  dispatcher's among them, and so is a recursion group of one: a second member stands
+  beside it. A function something but a call names, or that stands in a slot already,
+  keeps its type. An arm that is none of a group's (its callee moved into it) is a function
+  of the group's type appended, where that is fewer bytes.
+- **Trap: a call of a group hands on what its arm pushed, not what lies under it.** An arm
+  taking a value the blocks hand in, which the group's arm leaves under its own, cannot be
+  such a function (`takesNoMore`): made one, it takes a value off an empty stack, an
+  invalid module -- four of the Java examples at size, and no Worker, component or
+  ci-spec program, so a change here is checked by `wasm-tools validate` over them all.
+- **The keys a dispatcher is handed are the funcIds of the values a kept function makes**
+  (`NarrowedLadders.live`): of those the slot is a choice of two places where they stand
+  in two runs, any other key reads another's slot.
 - **What is left of a ladder** is selected again over the keys left -- a test a key, a
   table, or the two in two digits, the fewest bytes -- and an arm six keys or more of
   another dispatcher's type come to, a wrong count's report, is chosen by `ref.test` of
@@ -1806,7 +1863,9 @@ hello-config's Worker +408 B, mvcfn at `size` +424, hello-ningle's +1,384, httpb
 +1,956); shiori at `size` 818,649 -> 798,030, spring-di at `size` 1,536,504 -> 1,520,865.
 **A Lisp Worker's dispatch is its variadic arms**: hello-clack's six dispatchers 76,280 ->
 63,910 B of 756 KB, the rest the code of arms that link a rest list or push the markers
-of optional parameters. Its dispatchers are first called as the instance starts: an
+of optional parameters: one arm a shape since, and those of three arguments and more in
+the spread dispatcher alone ("The spread dispatcher hands a short list to a per-arity
+one"). Its dispatchers are first called as the instance starts: an
 instance, its `_initialize` and a first `GET /` under node 24 compile 800 functions and
 1,778,276 B of machine code -> 801 and 1,640,836 (on the merged tree, 758,113 -> 755,865 B).
 **The kept parameter's bound, measured**: at most one other call, rest-controller's
@@ -1816,7 +1875,8 @@ the function a slot would hold instead, 1,813,433 and 755,426.
 Pins: `WasmKeyedCalleesTest` (a callee's slot, a null for a parameter never read -- behind
 values the blocks hand in, which the arm leaves where they are --, the functions appended,
 an arm kept for a local the dispatcher wrote, the report chosen by type, the runs of keys
-and a reader), `WasmTabledArmsTest` (the arms behind a table's
+and a reader, two dispatchers' arms the same but for their callee one by a type and an arm
+taking what the blocks hand in left out), `WasmTabledArmsTest` (the arms behind a table's
 slots, the 20,000), `WasmUnusedParamsTest#aCalleeAHandingCallerHandsItsParametersOnToKeepsTheFirst`,
 `WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound` (one body beside 64 callees left
 to select, the fit), `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame`

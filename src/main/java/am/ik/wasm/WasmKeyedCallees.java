@@ -50,12 +50,26 @@ import org.jspecify.annotations.Nullable;
  * of the dispatcher's type -- or a null in the environment's place, to a callee that
  * never reads that parameter --, else a function appended to the module, the arm's
  * instructions over the environment and the parameters. A key is tabled by the one ladder
- * whose arm for it leaves the function; a key two ladders would table stays an arm of
- * both. What a ladder keeps is selected again over the keys left: the arms that go on in
- * their function (a wrong count's report), the ones reading a local the ladder wrote, and
- * the keys the table answers for no ladder. An arm most keys of one other ladder's type
- * come to is chosen by that type, a test of the function the table holds, in the place of
- * a label a key.
+ * whose arm for it leaves the function; what a ladder keeps is selected again over the
+ * keys left: the arms that go on in their function (a wrong count's report), the ones
+ * reading a local the ladder wrote, and the keys the table answers for no ladder. An arm
+ * most keys of one other ladder's type come to is chosen by that type, a test of the
+ * function the table holds, in the place of a label a key.
+ * <p>
+ * <b>Arms that differ in their callee alone.</b> A callee of a rest list is called by
+ * several ladders, each binding the list its own way: no slot of one ladder's type. The
+ * arms of one ladder that are the same instructions up to the function they tail-call are
+ * a {@link Group}: that function in each key's slot, retyped to a type of the group's own
+ * -- equal to the one it had, and in a recursion group with the other groups', which
+ * makes it none of the module's others --, and one arm in every ladder that holds such
+ * arms for the keys, chosen by that type, whose last instruction is a
+ * {@code return_call_indirect} of it. An arm that differs from a group's by more is a
+ * function of the group's type appended for it, where that is fewer bytes than its arms
+ * and the arm takes nothing but what the group's call hands on: a value the blocks hand
+ * in stays under what that arm pushes. The slots go to the keys whose callee stands in
+ * one as it is first, then to the groups, last to functions appended for one ladder. A
+ * function something other than a call names (an export, the start, a declared segment, a
+ * global) and one that stands in a slot already keep their type.
  * <p>
  * <b>The slots.</b> A key is its own slot while every key fits the keys' part of a table
  * ({@link #KEYED_SLOTS}); past it the keys that hold a function stand in a few runs, one
@@ -69,13 +83,14 @@ import org.jspecify.annotations.Nullable;
  * A ladder held a label for every key in every dispatcher and an arm a callee, and an
  * engine that compiles a function at its first call compiled every arm for the one a call
  * takes. Nothing changes what a call does: a key the table has no function of this
- * ladder's type for goes on to the selector as it did, and one past every key traps in
- * the table's bounds where it reached the ladder's {@code unreachable}. A ladder is read
- * only where it can be followed -- the key read off the first parameter with nothing
- * computed on it, a selector of reads, constants, arithmetic and branches -- and any
- * other stays as it is; the module is the input itself where it would not be smaller.
- * This pass and {@link WasmTabledArms} behind it are the last over a module: every other
- * pass leaves a module with a table as it is.
+ * ladder's type for goes on to the selector as it did. The keys a ladder is handed are
+ * the caller's to name: any other reads another key's slot or traps in the table's
+ * bounds, so a value with no function (an id of -1) has to leave in front of the
+ * selector. A ladder is read only where it can be followed -- the key read off the first
+ * parameter with nothing computed on it, a selector of reads, constants, arithmetic and
+ * branches -- and any other stays as it is; the module is the input itself where it would
+ * not be smaller. This pass and {@link WasmTabledArms} behind it are the last over a
+ * module: every other pass leaves a module with a table as it is.
  */
 public final class WasmKeyedCallees {
 
@@ -86,6 +101,12 @@ public final class WasmKeyedCallees {
 	private static final int SEC_FUNCTION = 3;
 
 	private static final int SEC_TABLE = 4;
+
+	private static final int SEC_GLOBAL = 6;
+
+	private static final int SEC_EXPORT = 7;
+
+	private static final int SEC_START = 8;
 
 	private static final int SEC_ELEMENT = 9;
 
@@ -102,6 +123,37 @@ public final class WasmKeyedCallees {
 
 	/** The fewest keys of one type an arm is chosen by that type for. */
 	private static final int TYPED_KEYS = 6;
+
+	/** The fewest types tested that the slot's function is read into a local for. */
+	private static final int HELD_TESTS = 5;
+
+	/** A test of the type of the function in that local. */
+	private static final int HELD_TEST_BYTES = 8;
+
+	/**
+	 * What an arm is besides its instructions in front of its call: the call, its block
+	 * and its end.
+	 */
+	private static final int ARM_BYTES = 6;
+
+	/** A label of a selector's table, and a test of one key. */
+	private static final int LABEL_BYTES = 2;
+
+	private static final int TEST_BYTES = 6;
+
+	/** A slot's function. */
+	private static final int SLOT_BYTES = 2;
+
+	/**
+	 * The test of a type, and what a call through the table is more than one of its own.
+	 */
+	private static final int TYPED_BYTES = 11;
+
+	/** A function type besides its parameters. */
+	private static final int TYPE_BYTES = 4;
+
+	/** What an appended function is besides its code entry: its size and its type. */
+	private static final int ADAPTER_BYTES = 3;
 
 	/**
 	 * The widest run of empty slots a segment bridges with a function no ladder calls.
@@ -150,12 +202,13 @@ public final class WasmKeyedCallees {
 	 * @param readers the functions holding a ladder over the same key that calls none of
 	 * its callees through the table, but chooses an arm by the type of the function the
 	 * table holds
-	 * @param keys one past the largest key
+	 * @param handed the keys a ladder is handed: any other reads some slot of the table
 	 * @return the module with the callees tabled; the input itself where no ladder is
 	 * found, the module already holds a table, or it would not be smaller
 	 */
-	public static byte[] table(byte[] module, int[] callers, int[] readers, int keys) {
-		if (callers.length == 0 || keys <= 0) {
+	public static byte[] table(byte[] module, int[] callers, int[] readers, BitSet handed) {
+		int keys = handed.length();
+		if (callers.length == 0 || keys == 0) {
 			return module;
 		}
 		List<Section> sections = WasmSections.parseSections(module);
@@ -164,6 +217,8 @@ public final class WasmKeyedCallees {
 		@Nullable Section codeSec = null;
 		@Nullable Section importSec = null;
 		@Nullable Section elementSec = null;
+		// The functions something but a call names: their type is not a group's to give.
+		BitSet pinned = new BitSet();
 		for (Section s : sections) {
 			switch (s.id()) {
 				case SEC_TABLE -> {
@@ -174,8 +229,26 @@ public final class WasmKeyedCallees {
 				case SEC_CODE -> codeSec = s;
 				case SEC_IMPORT -> importSec = s;
 				case SEC_ELEMENT -> elementSec = s;
+				case SEC_EXPORT -> {
+					for (int f : WasmSections.exportedFunctions(s)) {
+						pinned.set(f);
+					}
+				}
+				case SEC_START -> pinned.set(WasmSections.readU(s.payload(), new int[] { 0 }));
+				case SEC_GLOBAL -> {
+					for (WasmSections.Ref ref : WasmSections.scanGlobalSection(s.payload())) {
+						if (ref.kind() == WasmSections.RefKind.FUNC) {
+							pinned.set(ref.index());
+						}
+					}
+				}
 				default -> {
 				}
+			}
+		}
+		if (elementSec != null) {
+			for (int f : WasmSections.scanDeclarativeElementSection(elementSec.payload())) {
+				pinned.set(f);
 			}
 		}
 		if (typeSec == null || functionSec == null || codeSec == null) {
@@ -205,6 +278,10 @@ public final class WasmKeyedCallees {
 			funcType[i] = importTypes.get(i);
 		}
 		System.arraycopy(defTypeIdx, 0, funcType, numImports, defTypeIdx.length);
+		// The same with the groups' types, which the ladders' bodies are not read by:
+		// what
+		// a call takes and answers is what the function was declared as.
+		int[] retyped = funcType.clone();
 
 		// Whether a function never names its first parameter: any value is that
 		// parameter's then.
@@ -250,7 +327,9 @@ public final class WasmKeyedCallees {
 				}
 			}
 		}
-		// A key is tabled by the one ladder that would: its slot is that ladder's.
+		// A key is tabled by the one ladder that would: its slot is that ladder's, or
+		// that
+		// of a group of the arms several have for it.
 		int[] owner = new int[keys];
 		Arrays.fill(owner, -1);
 		for (int l = 0; l < ladders.size(); l++) {
@@ -271,33 +350,75 @@ public final class WasmKeyedCallees {
 				}
 			}
 		}
+		pinned.set(0, numImports);
 		int functionsBefore = numImports + entries.size();
 		List<byte[]> added = new ArrayList<>();
 		List<Integer> addedTypes = new ArrayList<>();
-		Map<AddedKey, Integer> addedByBody = new HashMap<>();
 		int[] slot = new int[keys];
 		Arrays.fill(slot, -1);
 		int tabled = 0;
+		// The one ladder that would table a key through a function appended for it.
+		int[] appending = new int[keys];
+		Arrays.fill(appending, -1);
 		for (int key = 0; key < keys; key++) {
 			if (owner[key] < 0) {
+				owner[key] = -1;
 				continue;
 			}
 			Ladder ladder = ladders.get(owner[key]);
 			Callee callee = Objects.requireNonNull(ladder.callee[ladder.landing[key]]);
 			if (callee.function() >= 0) {
+				// Its slot is called by the ladder's type: the function of another key
+				// too, a body two share, is none a group retypes.
 				slot[key] = callee.function();
+				pinned.set(callee.function());
+				tabled++;
 			}
 			else {
-				AddedKey added1 = new AddedKey(typeKeys[ladder.type], Objects.requireNonNull(callee.body()));
-				@Nullable Integer index = addedByBody.get(added1);
-				if (index == null) {
-					index = functionsBefore + added.size();
-					addedByBody.put(added1, index);
-					added.add(callee.body());
-					addedTypes.add(ladder.type);
-				}
-				slot[key] = index;
+				appending[key] = owner[key];
+				owner[key] = -1;
 			}
+		}
+		// The keys whose function stands in no slot, in groups of the arms they come to:
+		// a group's functions are of a type of their own, and so are the ones appended
+		// for the arms that differ from the group's by more than their callee.
+		List<Group> groups = new ArrayList<>();
+		for (Ladder ladder : ladders) {
+			for (Group group : ladder.groups(ladders, owner, appending, typeKeys, pinned)) {
+				group.type = types.count() + groups.size();
+				int id = ladders.size() + groups.size();
+				groups.add(group);
+				for (Map.Entry<Integer, Integer> e : group.functions.entrySet()) {
+					owner[e.getKey()] = id;
+					slot[e.getKey()] = e.getValue();
+					retyped[e.getValue()] = group.type;
+					pinned.set(e.getValue());
+				}
+				Map<TypedCode, Integer> own = new HashMap<>();
+				for (Map.Entry<Integer, byte[]> e : group.adapters.entrySet()) {
+					owner[e.getKey()] = id;
+					slot[e.getKey()] = own.computeIfAbsent(new TypedCode("", e.getValue()), k -> {
+						added.add(k.code());
+						addedTypes.add(group.type);
+						return functionsBefore + added.size() - 1;
+					});
+				}
+				tabled += group.functions.size() + group.adapters.size();
+			}
+		}
+		Map<TypedCode, Integer> addedByBody = new HashMap<>();
+		for (int key = 0; key < keys; key++) {
+			if (owner[key] >= 0 || appending[key] < 0) {
+				continue;
+			}
+			Ladder ladder = ladders.get(appending[key]);
+			byte[] body = Objects.requireNonNull(Objects.requireNonNull(ladder.callee[ladder.landing[key]]).body());
+			owner[key] = appending[key];
+			slot[key] = addedByBody.computeIfAbsent(new TypedCode(typeKeys[ladder.type], body), k -> {
+				added.add(k.code());
+				addedTypes.add(ladder.type);
+				return functionsBefore + added.size() - 1;
+			});
 			tabled++;
 		}
 		if (tabled == 0) {
@@ -310,7 +431,7 @@ public final class WasmKeyedCallees {
 		Map<Integer, byte[]> rewritten = new HashMap<>();
 		for (int l = 0; l < ladders.size(); l++) {
 			Ladder ladder = ladders.get(l);
-			byte @Nullable [] out = ladder.rewrite(l, owner, ladders, typeKeys, slots);
+			byte @Nullable [] out = ladder.rewrite(l, owner, ladders, groups, slot, slots, handed);
 			if (out != null) {
 				rewritten.put(ladder.function - numImports, out);
 			}
@@ -323,9 +444,9 @@ public final class WasmKeyedCallees {
 		// its type is none a ladder casts to or tests.
 		int filler = -1;
 		for (int f = 0; f < funcType.length && filler < 0; f++) {
-			boolean called = false;
+			boolean called = retyped[f] >= types.count();
 			for (Ladder ladder : ladders) {
-				called |= ladder.calls && typeKeys[ladder.type].equals(typeKeys[funcType[f]]);
+				called |= !called && ladder.calls && typeKeys[ladder.type].equals(typeKeys[funcType[f]]);
 			}
 			if (!called) {
 				filler = f;
@@ -366,8 +487,8 @@ public final class WasmKeyedCallees {
 
 		ByteArrayOutputStream functions = new UnsynchronizedByteArrayOutputStream();
 		WasmSections.writeU(functions, defTypeIdx.length + added.size());
-		for (int t : defTypeIdx) {
-			WasmSections.writeU(functions, t);
+		for (int d = 0; d < defTypeIdx.length; d++) {
+			WasmSections.writeU(functions, retyped[numImports + d]);
 		}
 		for (int t : addedTypes) {
 			WasmSections.writeU(functions, t);
@@ -415,6 +536,7 @@ public final class WasmKeyedCallees {
 				}
 			}
 			switch (id) {
+				case SEC_TYPE -> rebuilt.add(new Section(SEC_TYPE, withGroups(s.payload(), types, groups)));
 				case SEC_FUNCTION -> rebuilt.add(new Section(SEC_FUNCTION, functions.toByteArray()));
 				case SEC_CODE -> rebuilt.add(new Section(SEC_CODE, code.toByteArray()));
 				default -> rebuilt.add(s);
@@ -422,6 +544,25 @@ public final class WasmKeyedCallees {
 		}
 		byte[] out = WasmSections.assemble(rebuilt);
 		return out.length < module.length ? out : module;
+	}
+
+	// The type section with a type a group behind its own: the type its functions had, in
+	// one recursion group, whose members are types of their own however equal to another
+	// they are written. One alone would be the plain type again.
+	private static byte[] withGroups(byte[] payload, TypeSection types, List<Group> groups) {
+		if (groups.isEmpty()) {
+			return payload;
+		}
+		ByteArrayOutputStream rec = new UnsynchronizedByteArrayOutputStream();
+		rec.write(0x4E);
+		WasmSections.writeU(rec, Math.max(2, groups.size()));
+		for (Group group : groups) {
+			WasmSections.writeRaw(rec, WasmCodeModel.encodeFuncType(types.func(group.calleeType)));
+		}
+		if (groups.size() == 1) {
+			WasmSections.writeRaw(rec, WasmCodeModel.encodeFuncType(new FuncType(List.of(), List.of())));
+		}
+		return WasmSections.appendTypes(payload, List.of(rec.toByteArray()));
 	}
 
 	// The widest gap a segment bridges: a filler's index a slot against a segment's own
@@ -526,9 +667,38 @@ public final class WasmKeyedCallees {
 			throw new IllegalStateException("a key in front of every run: " + key);
 		}
 
+		// Whether a key stands in a run.
+		private boolean holds(int key) {
+			for (int r = 0; r < this.starts.length; r++) {
+				if (key >= this.starts[r] && key < this.starts[r] + this.lengths[r]) {
+					return true;
+				}
+			}
+			return false;
+		}
+
 		// The slot of the key in `keyLocal` into `slotLocal`: its place in the run it
-		// stands in, else the slot behind every run.
-		void read(ByteArrayOutputStream out, int keyLocal, int slotLocal) {
+		// stands in, else the slot behind every run. Two runs, the first from key 0,
+		// that hold every key handed are one choice of two places.
+		void read(ByteArrayOutputStream out, int keyLocal, int slotLocal, BitSet handed) {
+			if (this.starts.length == 2 && this.starts[0] == 0 && handed.stream().allMatch(this::holds)) {
+				out.write(Instruction.GET_LOCAL);
+				WasmSections.writeU(out, keyLocal);
+				out.write(Instruction.GET_LOCAL);
+				WasmSections.writeU(out, keyLocal);
+				out.write(Instruction.I32_CONST);
+				WasmSections.writeS(out, this.starts[1] - this.offsets[1]);
+				out.write(Instruction.I32_SUB);
+				out.write(Instruction.GET_LOCAL);
+				WasmSections.writeU(out, keyLocal);
+				out.write(Instruction.I32_CONST);
+				WasmSections.writeS(out, this.lengths[0]);
+				out.write(Instruction.I32_LT_U);
+				out.write(Instruction.SELECT);
+				out.write(Instruction.SET_LOCAL);
+				WasmSections.writeU(out, slotLocal);
+				return;
+			}
 			for (int r = this.starts.length - 1; r >= 0; r--) {
 				out.write(Instruction.GET_LOCAL);
 				WasmSections.writeU(out, keyLocal);
@@ -571,17 +741,55 @@ public final class WasmKeyedCallees {
 	private record Callee(int function, byte @Nullable [] body) {
 	}
 
-	/** An appended function by what it is: its type's identity and its code entry. */
-	private record AddedKey(String typeKey, byte[] body) {
+	/**
+	 * Code by what it is: a type's identity and the bytes, of an appended function's code
+	 * entry or of an arm in front of the function it calls.
+	 */
+	private record TypedCode(String typeKey, byte[] code) {
 
 		@Override
 		public boolean equals(Object other) {
-			return other instanceof AddedKey k && k.typeKey.equals(this.typeKey) && Arrays.equals(k.body, this.body);
+			return other instanceof TypedCode k && k.typeKey.equals(this.typeKey) && Arrays.equals(k.code, this.code);
 		}
 
 		@Override
 		public int hashCode() {
-			return 31 * this.typeKey.hashCode() + Arrays.hashCode(this.body);
+			return 31 * this.typeKey.hashCode() + Arrays.hashCode(this.code);
+		}
+
+	}
+
+	/**
+	 * Keys one arm of a ladder serves: their arms are the same instructions up to the
+	 * tail call of a function of one type, which the arm that stays makes through the
+	 * table. The functions are given a type no other function has, so that the test of
+	 * the function a key's slot holds chooses the arm. An arm that shares the front of a
+	 * group's and goes on with instructions of its own -- a callee's, folded in -- is an
+	 * appended function of the group's type.
+	 */
+	private static final class Group {
+
+		final Ladder ladder;
+
+		/** The arm that stays. */
+		final int segment;
+
+		/** The type the functions called have in the module received. */
+		final int calleeType;
+
+		/** The group's own type. */
+		int type = -1;
+
+		/** Each key's function. */
+		final Map<Integer, Integer> functions = new TreeMap<>();
+
+		/** Each key's code entry of a function to append. */
+		final Map<Integer, byte[]> adapters = new TreeMap<>();
+
+		Group(Ladder ladder, int segment, int calleeType) {
+			this.ladder = ladder;
+			this.segment = segment;
+			this.calleeType = calleeType;
 		}
 
 	}
@@ -647,6 +855,11 @@ public final class WasmKeyedCallees {
 		/** The field the arms read off the first parameter to hand on, or -1. */
 		private int handedField = -1;
 
+		/** The segments {@link #closes} answers for, and how many keys come to each. */
+		private final BitSet closed = new BitSet();
+
+		private final int[] landed;
+
 		private Ladder(int function, int type, boolean calls, byte[] entry, Body body, TypeSection types,
 				int[] funcType, int first, int innermost, int handedFrom, int keyLocal, int keyStruct, boolean[] piece,
 				int[] landing, int defaultLanding) {
@@ -670,6 +883,17 @@ public final class WasmKeyedCallees {
 			this.landing = landing;
 			this.defaultLanding = defaultLanding;
 			this.callee = new Callee[this.arms];
+			this.landed = new int[this.arms];
+			for (int at : landing) {
+				if (at < this.arms) {
+					this.landed[at]++;
+				}
+			}
+			for (int s = 0; s < this.arms; s++) {
+				if (this.landed[s] > 0 && closes(s)) {
+					this.closed.set(s);
+				}
+			}
 		}
 
 		// The first instruction of the segment behind block `i` of the run (0 the
@@ -988,6 +1212,398 @@ public final class WasmKeyedCallees {
 			return new Callee(-1, function.toByteArray());
 		}
 
+		// Whether a segment is an arm nothing branches out of, up to a transfer out of
+		// the function: one that stays the same instructions wherever it stands.
+		private boolean closes(int segment) {
+			int from = from(segment);
+			int to = to(segment);
+			if (this.piece[segment] || segment == this.defaultLanding || to <= from || !leaves(this.code.get(to - 1))) {
+				return false;
+			}
+			int nested = 0;
+			for (int i = from; i < to; i++) {
+				Instr in = this.code.get(i);
+				for (int label : labels(in)) {
+					if (label >= nested) {
+						return false;
+					}
+				}
+				if (in.isOpener()) {
+					nested++;
+				}
+				else if (in.op == Instruction.END) {
+					nested--;
+				}
+			}
+			return true;
+		}
+
+		// The function a closed segment's arm hands its call to, or -1.
+		private int tailCalled(int segment) {
+			Instr last = this.code.get(to(segment) - 1);
+			return last.op == Instruction.RETURN_CALL ? (int) last.a : -1;
+		}
+
+		private int start(int segment) {
+			return this.code.get(from(segment)).start;
+		}
+
+		// Where a segment's last instruction starts.
+		private int last(int segment) {
+			return this.code.get(to(segment) - 1).start;
+		}
+
+		private boolean sameFront(int a, int b) {
+			return Arrays.equals(this.entry, start(a), last(a), this.entry, start(b), last(b));
+		}
+
+		/**
+		 * The groups of this ladder's arms ({@link Group}): of the arms only keys without
+		 * a slot come to, the ones that are the same up to the function they call, where
+		 * one arm in each ladder, a type and a slot a key are fewer bytes than the arms.
+		 * @param owner which ladder's or group's a key's slot is, -1 for none
+		 * @param appending the ladder that would append a function for a key, or -1
+		 * @param pinned the functions whose type is not to change
+		 */
+		List<Group> groups(List<Ladder> ladders, int[] owner, int[] appending, String[] typeKeys, BitSet pinned) {
+			Map<Integer, List<Integer>> keysOf = new TreeMap<>();
+			BitSet slotted = new BitSet();
+			for (int key = 0; key < this.landing.length; key++) {
+				if (this.landing[key] >= this.arms) {
+					continue;
+				}
+				if (owner[key] < 0) {
+					keysOf.computeIfAbsent(this.landing[key], k -> new ArrayList<>()).add(key);
+				}
+				else {
+					slotted.set(this.landing[key]);
+				}
+			}
+			keysOf.keySet().removeIf(segment -> slotted.get(segment) || !this.closed.get(segment));
+			Map<TypedCode, List<Integer>> alike = new java.util.LinkedHashMap<>();
+			for (int segment : keysOf.keySet()) {
+				int function = tailCalled(segment);
+				if (function >= 0 && !pinned.get(function)) {
+					alike
+						.computeIfAbsent(
+								new TypedCode(typeKeys[this.funcType[function]],
+										Arrays.copyOfRange(this.entry, start(segment), last(segment))),
+								k -> new ArrayList<>())
+						.add(segment);
+				}
+			}
+			List<Group> groups = new ArrayList<>();
+			BitSet claimed = new BitSet();
+			for (List<Integer> segments : alike.values()) {
+				segments.removeIf(segment -> claimed.get(tailCalled(segment)));
+				if (segments.isEmpty()) {
+					continue;
+				}
+				Group group = new Group(this, segments.get(0), this.funcType[tailCalled(segments.get(0))]);
+				BitSet functions = new BitSet();
+				for (int segment : segments) {
+					functions.set(tailCalled(segment));
+					for (int key : Objects.requireNonNull(keysOf.get(segment))) {
+						group.functions.put(key, tailCalled(segment));
+					}
+				}
+				int saved = -TYPE_BYTES - this.types.func(group.calleeType).params().size() - functions.cardinality()
+						- group.functions.size() * SLOT_BYTES;
+				for (Ladder ladder : ladders) {
+					saved += ladder.saved(group.functions, ladder == this ? appended(segments, keysOf, appending) : -1);
+				}
+				if (saved > 0) {
+					claimed.or(functions);
+					groups.add(group);
+					segments.forEach(keysOf::remove);
+				}
+			}
+			// What is left, as a function of the group whose arm it shares the most with.
+			for (Map.Entry<Integer, List<Integer>> e : keysOf.entrySet()) {
+				int segment = e.getKey();
+				List<Integer> keys = e.getValue();
+				int least = appended(List.of(segment), keysOf, appending);
+				for (Ladder ladder : ladders) {
+					if (ladder != this || least < 0) {
+						least = Math.max(least, 0) + ladder.own(keys);
+					}
+				}
+				@Nullable Group best = null;
+				byte @Nullable [] adapter = null;
+				for (Group group : groups) {
+					byte @Nullable [] entry = adapter(segment, group.segment, this.types.func(group.calleeType));
+					if (entry != null && entry.length + ADAPTER_BYTES + keys.size() * SLOT_BYTES < least) {
+						least = entry.length + ADAPTER_BYTES + keys.size() * SLOT_BYTES;
+						best = group;
+						adapter = entry;
+					}
+				}
+				if (best != null) {
+					for (int key : keys) {
+						best.adapters.put(key, Objects.requireNonNull(adapter));
+					}
+				}
+			}
+			return groups;
+		}
+
+		// What these segments are as functions appended for this ladder alone, or -1
+		// where a key of theirs is no such function's.
+		private int appended(List<Integer> segments, Map<Integer, List<Integer>> keysOf, int[] appending) {
+			int bytes = 0;
+			for (int segment : segments) {
+				@Nullable Callee callee = this.callee[segment];
+				List<Integer> keys = Objects.requireNonNull(keysOf.get(segment));
+				if (callee == null || callee.body() == null || appending[keys.get(0)] < 0) {
+					return -1;
+				}
+				bytes += callee.body().length + ADAPTER_BYTES + keys.size() * SLOT_BYTES;
+			}
+			return bytes;
+		}
+
+		// What one arm that calls through the table saves this ladder in the place of
+		// these keys' arms, 0 where those are not the same instructions up to the
+		// function each calls. `appended`: what the keys are without the group where that
+		// is no arm of this ladder's, or -1.
+		private int saved(Map<Integer, Integer> functions, int appended) {
+			BitSet own = new BitSet();
+			for (Map.Entry<Integer, Integer> e : functions.entrySet()) {
+				int at = this.landing[e.getKey()];
+				if (at >= this.arms || !this.closed.get(at) || tailCalled(at) != e.getValue()
+						|| !own.isEmpty() && !sameFront(at, own.nextSetBit(0))) {
+					return 0;
+				}
+				own.set(at);
+			}
+			int arm = last(own.nextSetBit(0)) - start(own.nextSetBit(0)) + ARM_BYTES;
+			int before = own.cardinality() * arm + functions.size() * LABEL_BYTES;
+			if (appended >= 0) {
+				before = Math.min(before, appended);
+			}
+			return Math.max(0, before - arm - TYPED_BYTES);
+		}
+
+		// What these keys' own arm is in this ladder, 0 where they have none that no
+		// other
+		// key comes to.
+		private int own(List<Integer> keys) {
+			int at = this.landing[keys.get(0)];
+			for (int key : keys) {
+				if (this.landing[key] != at) {
+					return 0;
+				}
+			}
+			if (at >= this.arms || !this.closed.get(at) || this.landed[at] != keys.size()) {
+				return 0;
+			}
+			return this.code.get(to(at) - 1).end - start(at) + ARM_BYTES + keys.size() * TEST_BYTES;
+		}
+
+		// The code entry of a function that does what a segment's arm does behind the
+		// instructions it shares with `serving`, the arm that calls it: of the type
+		// `serving` calls, or null where it reads what that arm does not hand on.
+		private byte @Nullable [] adapter(int segment, int serving, FuncType type) {
+			int groupFrom = from(serving);
+			int groupTo = to(serving) - 1;
+			int from = from(segment);
+			int to = to(segment);
+			// The shared front, up to where no block of it is open.
+			int common = 0;
+			int nested = 0;
+			BitSet dirty = new BitSet();
+			for (int i = 0; groupFrom + i < groupTo && from + i < to - 1; i++) {
+				Instr a = this.code.get(groupFrom + i);
+				Instr b = this.code.get(from + i);
+				if (!Arrays.equals(this.entry, a.start, a.end, this.entry, b.start, b.end)) {
+					break;
+				}
+				if (a.isOpener()) {
+					nested++;
+				}
+				else if (a.op == Instruction.END) {
+					nested--;
+				}
+				if (nested == 0) {
+					common = i + 1;
+				}
+			}
+			for (int i = 0; i < from + common; i++) {
+				if ((i < this.handedFrom || i >= from) && writes(this.code.get(i))) {
+					dirty.set((int) this.code.get(i).a);
+				}
+			}
+			// What the arm that calls pushes behind them, each a parameter: the local it
+			// is the value of, or -1. The ones in front of them it has pushed already.
+			List<Integer> behind = new ArrayList<>();
+			for (int i = groupFrom + common; i < groupTo; i++) {
+				Instr in = this.code.get(i);
+				if (handsOn(this.code, i)) {
+					behind.add(-1);
+					i += 2;
+				}
+				else if (in.op == Instruction.GET_LOCAL) {
+					behind.add((int) in.a);
+				}
+				else if (in.op == Instruction.REF_NULL || in.op == Instruction.I32_CONST
+						|| in.op == Instruction.GET_GLOBAL) {
+					behind.add(-1);
+				}
+				else if (isGc(in, Instruction.STRUCT_NEW)
+						&& this.types.types().get((int) in.a) instanceof WasmCodeModel.StructType struct
+						&& struct.fields().size() <= behind.size()) {
+					behind.subList(behind.size() - struct.fields().size(), behind.size()).clear();
+					behind.add(-1);
+				}
+				else {
+					return null;
+				}
+			}
+			int pushed = type.params().size() - behind.size();
+			if (pushed < 0 || !takesNoMore(from + common, to, pushed)) {
+				return null;
+			}
+			Map<Integer, Integer> local = new HashMap<>();
+			for (int i = 0; i < behind.size(); i++) {
+				if (behind.get(i) >= 0) {
+					local.putIfAbsent(behind.get(i), pushed + i);
+				}
+			}
+			for (int i = groupFrom + common - 1, parameter = pushed - 1; i >= groupFrom && parameter >= 0; i--) {
+				Instr in = this.code.get(i);
+				if (in.op != Instruction.GET_LOCAL && in.op != Instruction.TEE_LOCAL) {
+					break;
+				}
+				local.putIfAbsent((int) in.a, parameter--);
+				if (in.op == Instruction.TEE_LOCAL) {
+					break;
+				}
+			}
+			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
+			for (int parameter = 0; parameter < pushed; parameter++) {
+				out.write(Instruction.GET_LOCAL);
+				WasmSections.writeU(out, parameter);
+			}
+			List<ValType> locals = new ArrayList<>();
+			nested = 0;
+			for (int i = from + common; i < to; i++) {
+				Instr in = this.code.get(i);
+				if (in.isOpener()) {
+					nested++;
+				}
+				else if (in.op == Instruction.END) {
+					nested--;
+				}
+				else if (in.op == Instruction.GET_LOCAL || in.op == Instruction.SET_LOCAL
+						|| in.op == Instruction.TEE_LOCAL) {
+					int index = (int) in.a;
+					@Nullable Integer mapped = local.get(index);
+					if (in.op != Instruction.GET_LOCAL && mapped != null && mapped < type.params().size()
+							&& !type.params().get(mapped).equals(localType(index))) {
+						return null;
+					}
+					if (mapped == null) {
+						// Another local is the arm's own only where the arm writes it
+						// before
+						// it reads it.
+						if (index < this.params
+								|| dirty.get(index) && (in.op == Instruction.GET_LOCAL || nested != 0)) {
+							return null;
+						}
+						mapped = type.params().size() + locals.size();
+						local.put(index, mapped);
+						locals.add(localType(index));
+					}
+					out.write(in.op);
+					WasmSections.writeU(out, mapped);
+					continue;
+				}
+				out.write(this.entry, in.start, in.end - in.start);
+			}
+			out.write(Instruction.END);
+			ByteArrayOutputStream function = new UnsynchronizedByteArrayOutputStream();
+			WasmCodeModel.writeLocals(function, locals);
+			WasmSections.writeRaw(function, out.toByteArray());
+			return function.toByteArray();
+		}
+
+		// Whether an arm's instructions [from, to) take none of the values under the
+		// `given` ones on the stack in front of them: a value the blocks handed in is
+		// under the ones a call takes where the arm that makes it pushes its own.
+		private boolean takesNoMore(int from, int to, int given) {
+			int height = given;
+			for (int i = from; i < to - 1; i++) {
+				Instr in = this.code.get(i);
+				if (in.isOpener()) {
+					// A block by its type.
+					WasmCodeModel.BlockType block = Objects.requireNonNull(in.blockType);
+					height -= block.params().size() + (in.op == Instruction.IF ? 1 : 0);
+					if (height < 0) {
+						return false;
+					}
+					height += block.results().size();
+					i = in.match;
+					continue;
+				}
+				int @Nullable [] step = WasmTabledArms.stack(this.code, i, i + 1, height, this.types, this.funcType);
+				if (step == null || step[0] < 0) {
+					return false;
+				}
+				height = step[1];
+			}
+			Instr transfer = this.code.get(to - 1);
+			return switch (transfer.op) {
+				case Instruction.RETURN -> height >= this.types.func(this.type).results().size();
+				case Instruction.RETURN_CALL ->
+					height >= this.types.func(this.funcType[(int) transfer.a]).params().size();
+				case Instruction.RETURN_CALL_REF -> height > this.types.func((int) transfer.a).params().size();
+				case Instruction.UNREACHABLE -> true;
+				default -> false;
+			};
+		}
+
+		private ValType localType(int index) {
+			return index < this.params ? this.types.func(this.type).params().get(index)
+					: this.body.locals().get(index - this.params);
+		}
+
+		// The arm of this ladder that serves a group another ladder made, or -1: the one
+		// its first key comes to, where every key that does calls the function its slot
+		// holds.
+		private int serving(Group group, int id, int[] owner, int[] slot) {
+			if (group.functions.isEmpty()) {
+				return -1;
+			}
+			int at = this.landing[group.functions.keySet().iterator().next()];
+			if (at >= this.arms || !this.closed.get(at) || tailCalled(at) < 0) {
+				return -1;
+			}
+			for (int key = 0; key < this.landing.length; key++) {
+				if (this.landing[key] == at && (owner[key] != id || slot[key] != tailCalled(at))) {
+					return -1;
+				}
+			}
+			return at;
+		}
+
+		// Whether the arm that serves a group does for a key what the key's own does: the
+		// same instructions up to the function they call, the one the key's slot holds,
+		// or the ones the function appended for the key has.
+		private boolean served(int key, int at, Group group) {
+			int own = this.landing[key];
+			if (own == at) {
+				return true;
+			}
+			if (own >= this.arms || !this.closed.get(own)) {
+				return false;
+			}
+			byte @Nullable [] adapter = group.adapters.get(key);
+			if (adapter != null) {
+				return Arrays.equals(adapter, adapter(own, at, this.types.func(group.calleeType)));
+			}
+			return tailCalled(own) == Objects.requireNonNull(group.functions.get(key)) && sameFront(own, at);
+		}
+
 		// Whether the instructions at `i` read, off the first parameter cast to the
 		// key's struct, the field the arms hand on: the first such read names the field.
 		private boolean handsOn(List<Instr> full, int i) {
@@ -1024,26 +1640,35 @@ public final class WasmKeyedCallees {
 
 		// The entry with the callees of this ladder's own keys called through the table
 		// and the selector over the keys left, or null where nothing of it changes.
-		byte @Nullable [] rewrite(int self, int[] owner, List<Ladder> ladders, String[] typeKeys, Slots slots) {
+		byte @Nullable [] rewrite(int self, int[] owner, List<Ladder> ladders, List<Group> groups, int[] slot,
+				Slots slots, BitSet handed) {
 			int keys = this.landing.length;
 			boolean calling = false;
-			// The arms the others' types choose: of the keys another ladder tabled, the
-			// landing most keys of one type share.
-			Map<String, Map<Integer, Integer>> byType = new TreeMap<>();
-			Map<String, Integer> typeIndex = new HashMap<>();
+			// The arms the others' types choose: of the keys another ladder or a group
+			// tabled, the landing most keys of one type share, or the arm a group's calls
+			// are made from.
+			Map<Integer, Map<Integer, Integer>> byType = new TreeMap<>();
 			for (int key = 0; key < keys; key++) {
 				if (owner[key] == self) {
 					calling = true;
 				}
 				else if (owner[key] >= 0) {
-					Ladder other = ladders.get(owner[key]);
-					String typeKey = typeKeys[other.type];
-					typeIndex.putIfAbsent(typeKey, other.type);
-					byType.computeIfAbsent(typeKey, k -> new TreeMap<>()).merge(this.landing[key], 1, Integer::sum);
+					byType.computeIfAbsent(owner[key], k -> new TreeMap<>()).merge(this.landing[key], 1, Integer::sum);
 				}
 			}
-			Map<String, Integer> typed = new TreeMap<>();
-			for (Map.Entry<String, Map<Integer, Integer>> e : byType.entrySet()) {
+			Map<Integer, Integer> typed = new TreeMap<>();
+			Map<Integer, Integer> few = new TreeMap<>();
+			Map<Integer, Group> grouped = new HashMap<>();
+			for (Map.Entry<Integer, Map<Integer, Integer>> e : byType.entrySet()) {
+				if (e.getKey() >= ladders.size()) {
+					Group group = groups.get(e.getKey() - ladders.size());
+					int at = group.ladder == this ? group.segment : serving(group, e.getKey(), owner, slot);
+					if (at >= 0) {
+						typed.put(e.getKey(), at);
+						grouped.put(at, group);
+						continue;
+					}
+				}
 				int best = -1;
 				int most = 0;
 				for (Map.Entry<Integer, Integer> at : e.getValue().entrySet()) {
@@ -1052,30 +1677,35 @@ public final class WasmKeyedCallees {
 						best = at.getKey();
 					}
 				}
-				if (most >= TYPED_KEYS && best != this.defaultLanding) {
+				if (best == this.defaultLanding) {
+					continue;
+				}
+				if (most >= TYPED_KEYS) {
 					typed.put(e.getKey(), best);
+				}
+				else if (most > 1) {
+					few.put(e.getKey(), best);
+				}
+			}
+			// The type of a few keys, where the test of it is fewer bytes than theirs.
+			List<int[]> selected = selected(self, owner, typed, grouped);
+			for (Map.Entry<Integer, Integer> e : few.entrySet()) {
+				typed.put(e.getKey(), e.getValue());
+				List<int[]> without = selected(self, owner, typed, grouped);
+				if (selectorBytes(without) + HELD_TEST_BYTES < selectorBytes(selected)) {
+					selected = without;
+				}
+				else {
+					typed.remove(e.getKey());
 				}
 			}
 			if (!calling && typed.isEmpty()) {
 				return null;
 			}
-			// The keys left to the selector: the ones that land where neither the table's
-			// type nor the default says.
-			List<int[]> selected = new ArrayList<>();
 			BitSet wanted = new BitSet();
-			for (int key = 0; key < keys; key++) {
-				if (owner[key] == self) {
-					continue;
-				}
-				int predicted = this.defaultLanding;
-				if (owner[key] >= 0) {
-					predicted = typed.getOrDefault(typeKeys[ladders.get(owner[key]).type], this.defaultLanding);
-				}
-				if (this.landing[key] != predicted) {
-					selected.add(new int[] { key, this.landing[key] });
-					if (this.landing[key] < this.arms) {
-						wanted.set(this.landing[key]);
-					}
+			for (int[] entry : selected) {
+				if (entry[1] < this.arms) {
+					wanted.set(entry[1]);
 				}
 			}
 			for (int at : typed.values()) {
@@ -1146,19 +1776,29 @@ public final class WasmKeyedCallees {
 			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
 			Instr producer = this.code.get(this.handedFrom);
 			// The slot the table is read at: the key, or its place among the runs of
-			// keys, read once into a local of its own.
+			// keys, read once into a local of its own; and the function it holds, in one
+			// too where tests enough read it.
 			int slotLocal = this.keyLocal;
-			if (slots.direct()) {
+			int heldLocal = -1;
+			List<ValType> locals = new ArrayList<>(this.body.locals());
+			if (!slots.direct()) {
+				slotLocal = this.params + locals.size();
+				locals.add(ValType.I32);
+			}
+			if (typed.size() >= HELD_TESTS) {
+				heldLocal = this.params + locals.size();
+				locals.add(ValType.abstractRef(0x70));
+			}
+			if (locals.size() == this.body.locals().size()) {
 				out.write(this.entry, 0, producer.start);
 			}
 			else {
-				slotLocal = this.params + this.body.locals().size();
-				List<ValType> locals = new ArrayList<>(this.body.locals());
-				locals.add(new ValType(0x7F, 0, false));
 				WasmCodeModel.writeLocals(out, locals);
 				int start = this.code.get(0).start;
 				out.write(this.entry, start, producer.start - start);
-				slots.read(out, this.keyLocal, slotLocal);
+			}
+			if (!slots.direct()) {
+				slots.read(out, this.keyLocal, slotLocal, handed);
 			}
 			if (calling) {
 				// The call through the table: what the arms handed on first, the
@@ -1216,16 +1856,37 @@ public final class WasmKeyedCallees {
 				selector(out, entries, fallback, this.keyLocal, Arrays.copyOfRange(this.entry, block.start, block.end));
 				if (chained) {
 					out.write(Instruction.END);
-					for (Map.Entry<String, Integer> e : typed.entrySet()) {
+					if (heldLocal >= 0) {
 						out.write(Instruction.GET_LOCAL);
 						WasmSections.writeU(out, slotLocal);
 						out.write(TABLE_GET);
 						out.write(0x00);
+						out.write(Instruction.SET_LOCAL);
+						WasmSections.writeU(out, heldLocal);
+					}
+					// the type of the most keys first
+					List<Integer> order = new ArrayList<>(typed.keySet());
+					order.sort(java.util.Comparator.comparingInt((Integer id) -> -Objects.requireNonNull(byType.get(id))
+						.values()
+						.stream()
+						.mapToInt(Integer::intValue)
+						.sum()));
+					for (int id : order) {
+						out.write(Instruction.GET_LOCAL);
+						if (heldLocal >= 0) {
+							WasmSections.writeU(out, heldLocal);
+						}
+						else {
+							WasmSections.writeU(out, slotLocal);
+							out.write(TABLE_GET);
+							out.write(0x00);
+						}
 						out.write(Instruction.GC_PREFIX);
 						out.write(Instruction.REF_TEST);
-						WasmSections.writeS(out, Objects.requireNonNull(typeIndex.get(e.getKey())));
+						WasmSections.writeS(out,
+								id < ladders.size() ? ladders.get(id).type : groups.get(id - ladders.size()).type);
 						out.write(Instruction.BR_IF);
-						int at = e.getValue();
+						int at = Objects.requireNonNull(typed.get(id));
 						WasmSections.writeU(out, at < this.arms ? position[at] : count + at - this.arms);
 					}
 					int label = this.defaultLanding < this.arms ? position[this.defaultLanding]
@@ -1238,7 +1899,7 @@ public final class WasmKeyedCallees {
 				int index = 0;
 				for (int s = kept.nextSetBit(0); s >= 0; s = kept.nextSetBit(s + 1)) {
 					out.write(Instruction.END);
-					segment(out, s, index++, count, position);
+					segment(out, s, index++, count, position, grouped.get(s), slotLocal);
 				}
 				out.write(Instruction.END);
 			}
@@ -1247,15 +1908,59 @@ public final class WasmKeyedCallees {
 			return out.toByteArray();
 		}
 
+		// The keys left to the selector, each with its landing: the ones that land where
+		// neither the table's type nor the default says.
+		private List<int[]> selected(int self, int[] owner, Map<Integer, Integer> typed, Map<Integer, Group> grouped) {
+			List<int[]> selected = new ArrayList<>();
+			for (int key = 0; key < this.landing.length; key++) {
+				if (owner[key] == self) {
+					continue;
+				}
+				int predicted = owner[key] < 0 ? this.defaultLanding
+						: typed.getOrDefault(owner[key], this.defaultLanding);
+				@Nullable Group group = grouped.get(predicted);
+				boolean served = group == null || owner[key] < 0 ? this.landing[key] == predicted
+						: group.ladder == this || served(key, predicted, group);
+				if (!served) {
+					selected.add(new int[] { key, this.landing[key] });
+				}
+			}
+			return selected;
+		}
+
+		private int selectorBytes(List<int[]> selected) {
+			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
+			Instr block = this.code.get(this.innermost);
+			selector(out, selected.toArray(int[][]::new), 0, this.keyLocal,
+					Arrays.copyOfRange(this.entry, block.start, block.end));
+			return out.size();
+		}
+
 		// A kept segment's instructions, the labels that leave it renumbered: the block
 		// of a kept segment behind it by that segment's new place, a block outside the
-		// run by the blocks the run has now.
-		private void segment(ByteArrayOutputStream out, int s, int index, int count, int[] position) {
+		// run by the blocks the run has now. A group's arm ends in the call of the
+		// function its key's slot holds.
+		private void segment(ByteArrayOutputStream out, int s, int index, int count, int[] position,
+				@Nullable Group group, int slotLocal) {
 			int from = from(s);
 			int to = to(s);
 			int nested = 0;
 			for (int i = from; i < to; i++) {
 				Instr in = this.code.get(i);
+				if (handsOn(this.code, i) && i + 3 < to && this.code.get(i + 3).op == Instruction.DROP) {
+					// The environment read for a callee, folded in, that takes none: the
+					// cast is the one the key was read behind.
+					i += 3;
+					continue;
+				}
+				if (group != null && i == to - 1) {
+					out.write(Instruction.GET_LOCAL);
+					WasmSections.writeU(out, slotLocal);
+					out.write(Instruction.RETURN_CALL_INDIRECT);
+					WasmSections.writeU(out, group.type);
+					out.write(0x00);
+					return;
+				}
 				int[] labels = labels(in);
 				boolean leaving = false;
 				for (int label : labels) {

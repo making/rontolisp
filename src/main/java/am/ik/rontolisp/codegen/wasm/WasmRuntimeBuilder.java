@@ -3,6 +3,7 @@ package am.ik.rontolisp.codegen.wasm;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -2469,6 +2470,14 @@ final class WasmRuntimeBuilder {
 	private static final int DISPATCH_TABLED_MAX_SELECTED = 64;
 
 	/**
+	 * The most arguments a per-arity dispatcher of a module whose spread dispatcher
+	 * answers for it still binds a rest list or optional parameters for: through the
+	 * spread one a call of {@code #'<} is some twice the time (15 to 36 ns on V8, 25 to
+	 * 57 on wasmtime; .kb/optimize-dead-code-elimination.md).
+	 */
+	static final int DISPATCH_VARIADIC_MAX_ARITY = 2;
+
+	/**
 	 * One callable a dispatcher can reach: which {@code br_table} slot selects it, which
 	 * module function it is, and how its parameters are filled -- {@code required}
 	 * arguments, then {@code optionals} physical optionals (an argument or the UNSUPPLIED
@@ -2620,8 +2629,63 @@ final class WasmRuntimeBuilder {
 			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
 			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, @Nullable SortedSet<Integer> routes,
 			int maxPages, boolean tabled) {
+		return buildDispatch(arity, defuns, lambdaDecls, numDefuns, st, usesEval, probesNamespace, userFuncBase, spread,
+				dispatchable, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction, identityHash,
+				unsuppliedGlobal, funcallable, routes, maxPages, tabled, false);
+	}
+
+	/**
+	 * As the dispatcher builder above, for a module whose spread dispatcher is where
+	 * every call goes that a per-arity one's table does not answer ({@code central}: the
+	 * finished module tables the callees of a fixed count, and an {@code apply} it runs
+	 * reaches the spread dispatcher anyway). A per-arity dispatcher then holds the
+	 * callees of exactly its count -- and, of one argument or two, the ones of a rest
+	 * list or of optional parameters, which a {@code sort} or a {@code reduce} calls in a
+	 * loop ({@link #DISPATCH_VARIADIC_MAX_ARITY}) -- and hands any other call -- a
+	 * symbol, a value that names no function, an interpreted closure, any other variadic
+	 * callee, a wrong count -- to {@code _apply}, or the spread dispatcher where nothing
+	 * is interpreted, with its arguments in a list: the resolution, the reports and the
+	 * binding are written once in the module, not once a dispatcher. The spread one
+	 * checks the count in front of every callee, then hands a callee of a fixed count to
+	 * the per-arity dispatcher of it ({@code routes}), whose table holds it, so no call
+	 * comes back.
+	 * @param central whether the spread dispatcher answers for the per-arity ones
+	 * @return the dispatcher body and its pages
+	 */
+	static DispatchFunctions buildDispatch(int arity, List<WasmLispCompiler.DefunDecl> defuns,
+			List<WasmLispCompiler.LambdaInfo> lambdaDecls, int numDefuns, WasmLispCompiler.StringTable st,
+			boolean usesEval, boolean probesNamespace, int userFuncBase, boolean spread,
+			@Nullable Set<Integer> dispatchable, int pageFuncBase, @Nullable ArityReport report, int arityChkIndex,
+			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
+			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, @Nullable SortedSet<Integer> routes,
+			int maxPages, boolean tabled, boolean central) {
 		int dispatchArgs = spread ? 1 : arity;
 		List<DispatchTarget> targets = dispatchTargets(arity, defuns, lambdaDecls, spread, dispatchable, userFuncBase);
+		if (central && !spread) {
+			if (arity == 0 || arity > DISPATCH_VARIADIC_MAX_ARITY) {
+				targets.removeIf(DispatchTarget::variadic);
+			}
+			return new DispatchFunctions(countedDispatchBody(arity, targets, usesEval, identityHash, unsuppliedGlobal),
+					List.of());
+		}
+		if (central) {
+			// A callee of a fixed count some per-arity dispatcher takes is that count's
+			// arm, one for them all; any other is an arm of its own.
+			SpreadShapes shapes = SpreadShapes.of(targets, report);
+			List<DispatchTarget> own = new ArrayList<>();
+			SortedMap<Integer, Integer> counted = new TreeMap<>();
+			for (DispatchTarget target : targets) {
+				if (target.variadic() || routes == null || !routes.contains(target.required())) {
+					own.add(target);
+				}
+				else {
+					counted.put(target.funcId(), shapes.of(target));
+				}
+			}
+			return dispatchOver(arity, dispatchArgs, own, counted, null, usesEval, probesNamespace, true, pageFuncBase,
+					report, arityChkIndex, sharedConsReaders, notFunction, identityHash, unsuppliedGlobal, funcallable,
+					tabled, shapes);
+		}
 		// The callables this dispatcher CANNOT serve: their funcId reaching it is a call
 		// with the wrong number of arguments, not an unknown function, and the arm
 		// reports it (ArityReport). The spread dispatcher serves every callable, so it
@@ -2630,7 +2694,7 @@ final class WasmRuntimeBuilder {
 				: missShapes(arity, defuns, lambdaDecls, dispatchable);
 		DispatchFunctions whole = dispatchOver(arity, dispatchArgs, targets, missShapes, null, usesEval,
 				probesNamespace, spread, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction,
-				identityHash, unsuppliedGlobal, funcallable, tabled);
+				identityHash, unsuppliedGlobal, funcallable, tabled, null);
 		if (!spread || routes == null || routes.isEmpty() || report == null || arityChkIndex < 0) {
 			return whole;
 		}
@@ -2647,10 +2711,174 @@ final class WasmRuntimeBuilder {
 		}
 		DispatchFunctions through = dispatchOver(arity, dispatchArgs, unrouted, routed, routes, usesEval,
 				probesNamespace, spread, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction,
-				identityHash, unsuppliedGlobal, funcallable, tabled);
+				identityHash, unsuppliedGlobal, funcallable, tabled, null);
 		boolean wholeFits = maxPages < 0 || whole.pages().size() <= maxPages;
 		boolean throughFits = maxPages < 0 || through.pages().size() <= maxPages;
 		return throughFits && (!wholeFits || bytes(through) < bytes(whole)) ? through : whole;
+	}
+
+	/**
+	 * A per-arity dispatcher of a module whose spread dispatcher answers for it
+	 * ({@link #buildDispatch}, {@code central}): the callees it is given, and any other
+	 * call handed on with the arguments in a list.
+	 *
+	 * <pre>
+	 * block $other
+	 *   fn a closure?  else br $other
+	 *   SELECTOR over its funcId  (default: br $other)  ARM ..   ;; a callee an arm
+	 * end
+	 * fn  (cons a_1 .. (cons a_n nil))  return_call _apply | _dispatch_spread
+	 * </pre>
+	 *
+	 * An interpreted closure's funcId of -1 leaves in front of the selector: the finished
+	 * module reads its table at the funcId, which is to be one a callable has.
+	 */
+	private static byte[] countedDispatchBody(int arity, List<DispatchTarget> targets, boolean usesEval,
+			boolean identityHash, int unsuppliedGlobal) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		int funcIdLocal = arity + 1;
+		int numCases = targets.size();
+		if (numCases == 0) {
+			w.write(0); // no locals
+		}
+		else {
+			w.write(1);
+			w.write(1);
+			w.write(Type.I32);
+			w.write(Instruction.BLOCK, 0x40); // $other
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(0);
+			w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			w.writeHeapType(WasmLispCompiler.TYPE_CLOSURE);
+			w.write(Instruction.I32_EQZ);
+			w.write(Instruction.BR_IF);
+			w.writeUnsignedLeb128(0);
+			emitClosureFuncId(w, funcIdLocal);
+			if (usesEval) {
+				w.write(Instruction.GET_LOCAL);
+				w.writeUnsignedLeb128(funcIdLocal);
+				w.write(Instruction.I32_CONST);
+				w.writeSignedLeb128(-1);
+				w.write(Instruction.I32_EQ);
+				w.write(Instruction.BR_IF);
+				w.writeUnsignedLeb128(0);
+			}
+			w.write(Instruction.BLOCK, 0x40); // the default: falls out of $other
+			Map<Integer, Integer> funcIdToCase = new HashMap<>();
+			int maxFuncId = 0;
+			for (int j = 0; j < numCases; j++) {
+				w.write(Instruction.BLOCK, 0x40);
+				funcIdToCase.put(targets.get(j).funcId(), j);
+				maxFuncId = Math.max(maxFuncId, targets.get(j).funcId());
+			}
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(funcIdLocal);
+			emitCaseSelector(w, funcIdToCase, maxFuncId, numCases, funcIdLocal);
+			for (int k = numCases - 1; k >= 0; k--) {
+				w.write(Instruction.END);
+				DispatchTarget target = targets.get(k);
+				emitTargetEnvironment(w, target);
+				for (int a = 1; a <= arity; a++) {
+					w.write(Instruction.GET_LOCAL);
+					w.writeUnsignedLeb128(a);
+				}
+				for (int a = arity; a < target.positional(); a++) {
+					WasmPhysicalArgs.emitUnsupplied(w, unsuppliedGlobal);
+				}
+				if (target.variadic()) {
+					w.write(Instruction.REF_NULL);
+					w.writeHeapType(Type.EQ.code());
+					for (int a = target.positional(); a < arity; a++) {
+						WasmEmitHelper.emitNewCons(w, identityHash);
+					}
+				}
+				w.write(Instruction.RETURN_CALL);
+				w.writeUnsignedLeb128(targets.get(k).funcIndex());
+			}
+			w.write(Instruction.END);
+			w.write(Instruction.END); // $other
+		}
+		for (int a = 0; a <= arity; a++) {
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(a);
+		}
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(Type.EQ.code());
+		for (int a = 0; a < arity; a++) {
+			WasmEmitHelper.emitNewCons(w, identityHash);
+		}
+		w.write(Instruction.RETURN_CALL);
+		w.writeUnsignedLeb128(usesEval ? WasmLispCompiler.FUNC_APPLY : WasmLispCompiler.FUNC_DISPATCH_SPREAD);
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	// The environment a case hands its callee: a defun's value is {funcId, null}, no
+	// environment to read off it, and a ref.null is an argument WasmUnusedParams can drop
+	// with the parameter; a lambda's is its closure's.
+	private static void emitTargetEnvironment(WasmWriter w, DispatchTarget target) {
+		if (target.defun()) {
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ.code());
+			return;
+		}
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(0); // funcval
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_CLOSURE);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CLOSURE);
+		w.writeUnsignedLeb128(1); // field 1: env
+	}
+
+	/**
+	 * The shapes a central spread dispatcher ({@link #buildDispatch}) checks a list by,
+	 * the same for every callee of one count, so that their arms are the same
+	 * instructions but for the function they call: where the report names one of them,
+	 * each carries a funcId -- 0 stands for the callee's, which {@link #emitSpreadShape}
+	 * reads off the dispatcher's local --, {@code _arity_message} answering
+	 * {@code Function expects ...} for the ones it has no name of.
+	 *
+	 * @param named the plain shapes some callee is named in
+	 */
+	private record SpreadShapes(Set<Integer> named) {
+
+		static SpreadShapes of(List<DispatchTarget> targets, @Nullable ArityReport report) {
+			Set<Integer> named = new HashSet<>();
+			for (DispatchTarget target : targets) {
+				if (report != null && report.names(target.funcId())) {
+					named.add(arityShape(target.required(), target.variadic(), -1));
+				}
+			}
+			return new SpreadShapes(named);
+		}
+
+		int of(DispatchTarget target) {
+			int plain = arityShape(target.required(), target.variadic(), -1);
+			return this.named.contains(plain)
+					&& arityShape(target.required(), target.variadic(), target.funcId()) != plain
+							? arityShape(target.required(), target.variadic(), 0) : plain;
+		}
+
+	}
+
+	// Pushes a shape of SpreadShapes', the funcId (the page's bias and the digit in the
+	// local) put above the ones a report names a callee by.
+	private static void emitSpreadShape(WasmWriter w, int shape, int funcIdLocal, int funcIdBias) {
+		if (shape < 1 << ARITY_FUNC_ID_SHIFT) {
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(shape);
+			return;
+		}
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(funcIdLocal);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(ARITY_FUNC_ID_SHIFT);
+		w.write(Instruction.I32_SHL);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128((funcIdBias << ARITY_FUNC_ID_SHIFT) + shape);
+		w.write(Instruction.I32_ADD);
 	}
 
 	/**
@@ -2695,7 +2923,8 @@ final class WasmRuntimeBuilder {
 			SortedMap<Integer, Integer> missShapes, @Nullable SortedSet<Integer> routes, boolean usesEval,
 			boolean probesNamespace, boolean spread, int pageFuncBase, @Nullable ArityReport report, int arityChkIndex,
 			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
-			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, boolean tabled) {
+			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, boolean tabled,
+			@Nullable SpreadShapes central) {
 		int routedArguments = routes == null ? 0 : routes.last();
 		int maxFuncId = 0;
 		for (DispatchTarget t : targets) {
@@ -2737,6 +2966,17 @@ final class WasmRuntimeBuilder {
 				cases = selected;
 			}
 		}
+		else if (central != null) {
+			// The finished module's arms are the callees' shapes, the callees of one
+			// called through its table.
+			Set<List<Integer>> shapes = new HashSet<>();
+			for (DispatchTarget t : targets) {
+				shapes.add(List.of(central.of(t), t.optionals()));
+			}
+			if (shapes.size() <= DISPATCH_TABLED_MAX_SELECTED) {
+				cases = shapes.size();
+			}
+		}
 		if (maxFuncId < DISPATCH_PAGE_BUDGET_BYTES && cases <= flatMaxCases) {
 			ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 			WasmWriter w = new WasmWriter(body);
@@ -2747,7 +2987,7 @@ final class WasmRuntimeBuilder {
 						sharedConsReaders);
 			}
 			emitDispatchCases(w, targets, missShapes, arity, dispatchArgs, spread, 0, report, arityChkIndex,
-					sharedConsReaders, identityHash, unsuppliedGlobal);
+					sharedConsReaders, identityHash, unsuppliedGlobal, central);
 			emitDispatchEpilogue(w, dispatchArgs, notFunction);
 			w.write(Instruction.END); // end function
 			byte[] single = body.toByteArray();
@@ -2776,7 +3016,7 @@ final class WasmRuntimeBuilder {
 			SortedMap<Integer, Integer> pageMisses = missShapes.subMap(leaf.getKey() << DISPATCH_PAGE_BITS,
 					((leaf.getKey() + 1) << DISPATCH_PAGE_BITS));
 			pages.add(buildDispatchLeafPage(leaf.getValue(), pageMisses, leaf.getKey(), arity, dispatchArgs, spread,
-					report, arityChkIndex, sharedConsReaders, identityHash, unsuppliedGlobal));
+					report, arityChkIndex, sharedConsReaders, identityHash, unsuppliedGlobal, central));
 		}
 		for (int level = 1; level <= levels - 2; level++) {
 			Map<Integer, Map<Integer, Integer>> parents = new TreeMap<>();
@@ -3020,6 +3260,13 @@ final class WasmRuntimeBuilder {
 		/** {@code _arity_message}'s module index, or -1 when the module has none. */
 		private final int messageIndex;
 
+		/**
+		 * The index of the function the report is made and thrown in
+		 * ({@link #buildArityErrBody}), or -1 where each reporter assembles it for
+		 * itself.
+		 */
+		private int sharedIndex = -1;
+
 		/** Whether nothing reads the text ({@code Ctx.unreadReports}). */
 		private final boolean unread;
 
@@ -3041,6 +3288,23 @@ final class WasmRuntimeBuilder {
 			this.namedFuncIds = operators;
 			this.unbackedOperators = messageIndex >= 0 ? unbackedOperators : new TreeMap<>();
 			this.messageIndex = messageIndex;
+		}
+
+		/**
+		 * Makes the report the function at {@code index} throws for every reporter that
+		 * follows.
+		 * @param index the function's module index
+		 */
+		void sharedAt(int index) {
+			this.sharedIndex = index;
+		}
+
+		/**
+		 * The index of the function the report is made in, or -1.
+		 * @return the index
+		 */
+		int sharedIndex() {
+			return this.sharedIndex;
 		}
 
 		/**
@@ -3604,10 +3868,20 @@ final class WasmRuntimeBuilder {
 	 * {@code program-error} clause matches and the entry landing pad reports it.
 	 * {@code named}: the shape may carry a funcId, and the message is
 	 * {@code _arity_message}'s; otherwise the assembly is the one a module that named
-	 * nothing emitted, byte for byte.
+	 * nothing emitted. Where one function makes the report for all of them
+	 * ({@link #buildArityErrBody}), a call of it.
 	 */
 	private static void emitArityThrow(WasmWriter w, ArityReport report, int shapeLocal, boolean named, int slotsLocal,
 			int msgLocal, Runnable pushGot) {
+		if (report.sharedIndex >= 0) {
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(shapeLocal);
+			pushGot.run();
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(report.sharedIndex);
+			w.write(Instruction.UNREACHABLE);
+			return;
+		}
 		if (report.unread) {
 			emitUnreadThrow(w, report.layoutAddress < 0 ? null : new ConditionInstance(report.layoutAddress,
 					report.instanceTypeIndex, report.slotCapacity, report.formatControlSlot, report.identityHash),
@@ -3632,6 +3906,37 @@ final class WasmRuntimeBuilder {
 		w.writeUnsignedLeb128(msgLocal);
 		emitConditionThrow(w, new ConditionInstance(report.layoutAddress, report.instanceTypeIndex, report.slotCapacity,
 				report.formatControlSlot, report.identityHash), slotsLocal, msgLocal);
+	}
+
+	/**
+	 * Builds {@code _arity_err (shape, got) -> (ref null eq)}: the wrong-count report,
+	 * made and thrown once for every per-arity dispatcher and {@code _arity_chk}. Never
+	 * returns.
+	 * @param report the report
+	 * @return the function body
+	 */
+	static byte[] buildArityErrBody(ArityReport report) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		// Locals after (shape, got): the slots and the message.
+		w.write(1);
+		w.write(2);
+		w.writeRefType(true, Type.EQ.code());
+		emitArityThrow(w, report, 0, report.namesOperators(), 2, 3, () -> {
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(1);
+		});
+		w.write(Instruction.END);
+		return body.toByteArray();
+	}
+
+	/**
+	 * Whether a per-arity dispatcher over these callables reports a wrong count: one of
+	 * them is no callee of its count.
+	 */
+	static boolean reportsCount(int arity, List<WasmLispCompiler.DefunDecl> defuns,
+			List<WasmLispCompiler.LambdaInfo> lambdaDecls, @Nullable Set<Integer> dispatchable) {
+		return !missShapes(arity, defuns, lambdaDecls, dispatchable).isEmpty();
 	}
 
 	/**
@@ -4270,9 +4575,10 @@ final class WasmRuntimeBuilder {
 
 	/**
 	 * The dispatcher preamble, identical for a one-body dispatcher and for the root of a
-	 * paged one: the locals, the SYMBOL designator's late resolution, and the interpreted
-	 * closure's hand-over to {@code _apply}. Leaves {@code funcId} in the local after the
-	 * parameters, and local 0 holding a CLOSURE struct whatever the caller passed.
+	 * paged one: the locals, the late resolution of a SYMBOL designator and of a
+	 * funcallable instance, and the interpreted closure's hand-over to {@code _apply}.
+	 * Leaves {@code funcId} in the local after the parameters, and local 0 holding a
+	 * CLOSURE struct whatever the caller passed.
 	 */
 	private static void emitDispatchPrologue(WasmWriter w, int arity, int dispatchArgs, boolean spread,
 			boolean usesEval, boolean probesNamespace, boolean reporting, @Nullable NotFunctionReport notFunction,
@@ -4407,14 +4713,26 @@ final class WasmRuntimeBuilder {
 		}
 
 		// Interpreted closure (funcId == -1, created by the eval runtime's lambda):
-		// delegate to _apply with the arguments collected into a cons list
-		if (usesEval && !spread) {
+		// delegate to _apply with the arguments collected into a cons list. The spread
+		// dispatcher holds the list: _apply hands it a symbol and a funcallable instance
+		// unresolved, and gets back the interpreted closure one stands for.
+		if (usesEval) {
 			w.write(Instruction.GET_LOCAL);
 			w.writeUnsignedLeb128(funcIdLocal);
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(-1);
 			w.write(Instruction.I32_EQ);
 			w.write(Instruction.IF, 0x40);
+			if (spread) {
+				w.write(Instruction.GET_LOCAL);
+				w.writeUnsignedLeb128(0);
+				w.write(Instruction.GET_LOCAL);
+				w.writeUnsignedLeb128(1);
+				w.write(Instruction.RETURN_CALL);
+				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
+				w.write(Instruction.END);
+				return;
+			}
 			w.write(Instruction.REF_NULL);
 			w.writeHeapType(Type.EQ.code());
 			w.write(Instruction.SET_LOCAL);
@@ -4705,7 +5023,7 @@ final class WasmRuntimeBuilder {
 	private static void emitDispatchCases(WasmWriter w, List<DispatchTarget> targets,
 			SortedMap<Integer, Integer> missShapes, int arity, int dispatchArgs, boolean spread, int funcIdBias,
 			@Nullable ArityReport report, int arityChkIndex, boolean sharedConsReaders, boolean identityHash,
-			int unsuppliedGlobal) {
+			int unsuppliedGlobal, @Nullable SpreadShapes central) {
 		int funcIdLocal = dispatchArgs + 1;
 		int argListLocal = dispatchArgs + 2;
 		if (targets.isEmpty() && missShapes.isEmpty()) {
@@ -4778,6 +5096,34 @@ final class WasmRuntimeBuilder {
 		for (int k = 0; k < numCases; k++) {
 			w.write(Instruction.END); // end of $case_{numCases-1-k}
 			int targetIdx = numCases - 1 - k;
+			if (targetIdx >= targets.size() && central != null) {
+				// The callees of one fixed count: the list checked, then handed to the
+				// count's own dispatcher, the function cast as emitSpreadRoutes casts it.
+				int shape = armShapes.get(targetIdx - targets.size());
+				int required = (shape & (1 << ARITY_FUNC_ID_SHIFT) - 1) >>> 1;
+				w.write(Instruction.GET_LOCAL);
+				w.writeUnsignedLeb128(1);
+				emitSpreadShape(w, shape, funcIdLocal, funcIdBias);
+				w.write(Instruction.CALL);
+				w.writeUnsignedLeb128(arityChkIndex);
+				w.write(Instruction.DROP);
+				w.write(Instruction.GET_LOCAL);
+				w.writeUnsignedLeb128(0);
+				w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+				w.writeHeapType(WasmLispCompiler.TYPE_CLOSURE);
+				for (int a = 0; a < required; a++) {
+					int cell = a == 0 ? 1 : argListLocal;
+					emitNullSafeCell(w, cell, true, sharedConsReaders);
+					if (a + 1 < required) {
+						emitNullSafeCell(w, cell, false, sharedConsReaders);
+						w.write(Instruction.SET_LOCAL);
+						w.writeUnsignedLeb128(argListLocal);
+					}
+				}
+				w.write(Instruction.RETURN_CALL);
+				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_DISPATCH_BASE + required);
+				continue;
+			}
 			if (targetIdx >= targets.size() && spread) {
 				// A routed spread dispatcher's miss: a callee a route serves, so this
 				// list
@@ -4829,9 +5175,14 @@ final class WasmRuntimeBuilder {
 				if (arityChkIndex >= 0) {
 					w.write(Instruction.GET_LOCAL);
 					w.writeUnsignedLeb128(1);
-					w.write(Instruction.I32_CONST);
-					w.writeSignedLeb128(arityShape(target.required(), target.variadic(),
-							report != null && report.names(target.funcId()) ? target.funcId() : -1));
+					if (central != null) {
+						emitSpreadShape(w, central.of(target), funcIdLocal, funcIdBias);
+					}
+					else {
+						w.write(Instruction.I32_CONST);
+						w.writeSignedLeb128(arityShape(target.required(), target.variadic(),
+								report != null && report.names(target.funcId()) ? target.funcId() : -1));
+					}
 					w.write(Instruction.CALL);
 					w.writeUnsignedLeb128(arityChkIndex);
 					w.write(Instruction.DROP);
@@ -4859,22 +5210,7 @@ final class WasmRuntimeBuilder {
 					w.writeUnsignedLeb128(argListLocal);
 				}
 			}
-			if (target.defun()) {
-				// A defun's value is {funcId, null}: no environment to read off it, and a
-				// ref.null is an argument WasmUnusedParams can drop with the parameter.
-				w.write(Instruction.REF_NULL);
-				w.writeHeapType(Type.EQ.code());
-			}
-			else {
-				// Extract env from closure struct
-				w.write(Instruction.GET_LOCAL);
-				w.writeUnsignedLeb128(0); // funcval
-				w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-				w.writeHeapType(WasmLispCompiler.TYPE_CLOSURE);
-				w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-				w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CLOSURE);
-				w.writeUnsignedLeb128(1); // field 1: env
-			}
+			emitTargetEnvironment(w, target);
 			if (spread) {
 				// Push car(cursor) per required parameter, stepping the cursor; a short
 				// argument list yields nil rather than trapping, like car/cdr do. A
@@ -4958,13 +5294,13 @@ final class WasmRuntimeBuilder {
 	 */
 	private static byte[] buildDispatchLeafPage(List<DispatchTarget> targets, SortedMap<Integer, Integer> missShapes,
 			int page, int arity, int dispatchArgs, boolean spread, @Nullable ArityReport report, int arityChkIndex,
-			boolean sharedConsReaders, boolean identityHash, int unsuppliedGlobal) {
+			boolean sharedConsReaders, boolean identityHash, int unsuppliedGlobal, @Nullable SpreadShapes central) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		emitPageLocals(w, report != null);
 		emitPageFuncIdDigit(w, dispatchArgs, 0);
 		emitDispatchCases(w, targets, missShapes, arity, dispatchArgs, spread, page << DISPATCH_PAGE_BITS, report,
-				arityChkIndex, sharedConsReaders, identityHash, unsuppliedGlobal);
+				arityChkIndex, sharedConsReaders, identityHash, unsuppliedGlobal, central);
 		w.write(Instruction.END); // end function
 		return body.toByteArray();
 	}

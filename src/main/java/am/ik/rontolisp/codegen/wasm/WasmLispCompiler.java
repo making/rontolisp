@@ -7437,6 +7437,29 @@ public final class WasmLispCompiler implements LispCompiler {
 						&& (!indirectCallArities.isEmpty() || usesApplyRuntime || this.emitsArityChk),
 				closRegistry, stringTable, layoutAddresses, arityNamedFuncIds, arityDeclaredFuncIds,
 				unbackedArityOperators);
+		// The report made and thrown in one function the dispatchers and _arity_chk call,
+		// where that is fewer bytes than each assembling it: appended in front of the
+		// dispatch pages, as _dispatch_miss below.
+		if (arityReport != null) {
+			int reporting = this.emitsArityChk ? 1 : 0;
+			for (int arity : indirectCallArities) {
+				if (arity <= callArityCeiling()
+						&& WasmRuntimeBuilder.reportsCount(arity, defuns, lambdaDecls, dispatchableFuncIds)) {
+					reporting++;
+				}
+			}
+			if (reporting > 1) {
+				byte[] errBody = WasmRuntimeBuilder.buildArityErrBody(arityReport);
+				int index = dispatchPageFuncBase + dispatchPageBodies.size();
+				// local.get shape, the count, call, unreachable
+				int call = 2 + 2 + 1 + (index < 1 << 7 ? 1 : index < 1 << 14 ? 2 : 3) + 1;
+				if (reporting * (errBody.length - call) > errBody.length + (errBody.length < 1 << 7 ? 1 : 2) + 1) {
+					arityReport.sharedAt(index);
+					dispatchPageBodies.add(errBody);
+					dispatchPageTypes.add(TYPE_RAT_NEW);
+				}
+			}
+		}
 		// The guard the SPREAD cases and the literal apply call sites share. Its slot was
 		// reserved in the pre-pass (userFuncBase() shifts by it); a module with no
 		// program-error to throw gets the body that traps on a wrong count.
@@ -7521,17 +7544,19 @@ public final class WasmLispCompiler implements LispCompiler {
 		// table by funcId"): the ladders are built, and the shake run, for that table.
 		final boolean tablesCallees = this.optimize.prefersSizeOverSpeed()
 				&& WasmRuntimeBuilder.calleesFitTable(defuns, lambdaDecls, dispatchableFuncIds);
-		LadderBuilder ladderBuilder = (ladder, dispatchable, maxPages, routes) -> WasmRuntimeBuilder.buildDispatch(
-				ladder.arity(), defuns, lambdaDecls, ladderNumDefuns, stringTable, ladderUsesEval,
-				ladderProbesNamespace, ladderUserFuncBase, ladder.spread(), dispatchable, ladder.pageBase(),
-				ladderArityReport, ladderArityChkIndex, this.optimize.prefersSizeOverSpeed(), ladderNotFunction,
-				this.usesIdentityHashTables, ladderRawSentinel, ladderFuncallable, routes, maxPages, tablesCallees);
+		LadderBuilder ladderBuilder = (ladder, dispatchable, maxPages, routes, central) -> WasmRuntimeBuilder
+			.buildDispatch(ladder.arity(), defuns, lambdaDecls, ladderNumDefuns, stringTable, ladderUsesEval,
+					ladderProbesNamespace, ladderUserFuncBase, ladder.spread(), dispatchable, ladder.pageBase(),
+					ladderArityReport, ladderArityChkIndex, this.optimize.prefersSizeOverSpeed(), ladderNotFunction,
+					this.usesIdentityHashTables, ladderRawSentinel, ladderFuncallable, routes, maxPages, tablesCallees,
+					central);
 		List<Ladder> ladders = new ArrayList<>();
 		for (int arity = 0; arity <= MAX_CALLABLE_ARITY; arity++) {
 			if (indirectCallArities.contains(arity)) {
 				Ladder ladder = new Ladder(FUNC_DISPATCH_BASE + arity, arity, false,
 						dispatchPageFuncBase + dispatchPageBodies.size(), 0);
-				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null);
+				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null,
+						false);
 				ladders.add(ladder.withPages(built.pages().size()));
 				dispatchBodies.add(built.body());
 				for (byte[] page : built.pages()) {
@@ -7555,7 +7580,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (usesApplyRuntime) {
 			Ladder ladder = new Ladder(FUNC_DISPATCH_SPREAD, 0, true, dispatchPageFuncBase + dispatchPageBodies.size(),
 					0);
-			WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null);
+			WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null,
+					false);
 			ladders.add(ladder.withPages(built.pages().size()));
 			dispatchBodies.add(built.body());
 			for (byte[] page : built.pages()) {
@@ -7584,7 +7610,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (indirectCallArities.contains(arity)) {
 				Ladder ladder = new Ladder(extraDispatchFuncBase() + (arity - MAX_CALLABLE_ARITY - 1), arity, false,
 						dispatchPageFuncBase + dispatchPageBodies.size(), 0);
-				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null);
+				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, dispatchableFuncIds, -1, null,
+						false);
 				ladders.add(ladder.withPages(built.pages().size()));
 				extraDispatchBodies.add(built.body());
 				for (byte[] page : built.pages()) {
@@ -10941,15 +10968,17 @@ public final class WasmLispCompiler implements LispCompiler {
 			});
 		byte[] coreModule = out.toByteArray();
 		List<Integer> deadRegistryRows = List.of();
+		Set<Integer> liveFuncIds = dispatchableFuncIds;
 		// Before the injection below, whose renumbering a rebuilt ladder body would miss.
 		if (this.optimize.eliminatesDeadCode() && !this.rawCoreForTest) {
 			NarrowedLadders narrowed = narrowLadders(coreModule, ladders, ladderBuilder, dispatchableFuncIds,
 					valueFuncIds, valueMakers, registryLive ? registryFuncIds : Set.of(), registryRows,
 					new RowSpellings(this.dynamic || nameResolvable, symbolBuilders, definesSetfNameMapper(defuns),
 							runTimeDispatchers),
-					defuns, lambdaDecls, stringTable);
+					defuns, lambdaDecls, stringTable, tablesCallees && this.emitsArityChk);
 			coreModule = narrowed.module();
 			deadRegistryRows = narrowed.deadRows();
+			liveFuncIds = narrowed.live();
 		}
 		// Resolve (rontolisp:wasm-import ...) directives: prepend the host imports and
 		// renumber every function reference (incl. the placeholder call indices). Must
@@ -11013,13 +11042,16 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (funcSizeNames != null && notFunctionReport != null && notFunctionReport.sharedIndex() >= 0) {
 			funcSizeNames.put(notFunctionReport.sharedIndex(), "_dispatch_miss");
 		}
+		if (funcSizeNames != null && arityReport != null && arityReport.sharedIndex() >= 0) {
+			funcSizeNames.put(arityReport.sharedIndex(), "_arity_err");
+		}
 		if (this.component) {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
 						this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-						runtimeFunctions(functions), valueDispatchers(tablesCallees ? ladders : List.of(),
-								hostImports.size(), defuns.size() + lambdaDecls.size()));
+						runtimeFunctions(functions),
+						valueDispatchers(tablesCallees ? ladders : List.of(), hostImports.size(), liveFuncIds));
 			}
 			else if (funcSizeNames != null) {
 				dumpFuncSizes(coreModule, funcSizeNames, hostImports.size(),
@@ -11111,8 +11143,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
 					this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-					runtimeFunctions(functions), valueDispatchers(tablesCallees ? ladders : List.of(),
-							hostImports.size(), defuns.size() + lambdaDecls.size()));
+					runtimeFunctions(functions),
+					valueDispatchers(tablesCallees ? ladders : List.of(), hostImports.size(), liveFuncIds));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
 			HostGlueEmitter.Surface surface = this.hostGlue;
@@ -11154,12 +11186,14 @@ public final class WasmLispCompiler implements LispCompiler {
 	 *
 	 * @param callers the per-arity dispatchers, each calling the callees of its own count
 	 * @param readers the spread dispatcher, which calls none through the table
-	 * @param funcIds one past the largest funcId
+	 * @param funcIds the funcIds of the values the module can make
 	 */
-	private record ValueDispatchers(int[] callers, int[] readers, int funcIds) {
+	private record ValueDispatchers(int[] callers, int[] readers, java.util.BitSet funcIds) {
 	}
 
-	private static ValueDispatchers valueDispatchers(List<Ladder> ladders, int importShift, int funcIds) {
+	private static ValueDispatchers valueDispatchers(List<Ladder> ladders, int importShift, Set<Integer> live) {
+		java.util.BitSet funcIds = new java.util.BitSet();
+		live.forEach(funcIds::set);
 		return new ValueDispatchers(
 				ladders.stream().filter(l -> !l.spread()).mapToInt(l -> l.funcIndex() + importShift).toArray(),
 				ladders.stream().filter(Ladder::spread).mapToInt(l -> l.funcIndex() + importShift).toArray(), funcIds);
@@ -11175,9 +11209,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * or -1 for any number
 		 * @param routes the per-arity dispatchers the spread one may hand a list to, or
 		 * {@code null}
+		 * @param central whether the per-arity ones hand the spread one every call their
+		 * table does not answer
 		 */
 		WasmRuntimeBuilder.DispatchFunctions build(Ladder ladder, Set<Integer> dispatchable, int maxPages,
-				java.util.@Nullable SortedSet<Integer> routes);
+				java.util.@Nullable SortedSet<Integer> routes, boolean central);
 
 	}
 
@@ -11222,8 +11258,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	 *
 	 * @param module the module, with its ladders swapped when some funcId is never made
 	 * @param deadRows the indices of the {@code _lookup} rows no symbol can hit
+	 * @param live the funcIds the ladders are over: the ones some kept function makes
 	 */
-	private record NarrowedLadders(byte[] module, List<Integer> deadRows) {
+	private record NarrowedLadders(byte[] module, List<Integer> deadRows, Set<Integer> live) {
 	}
 
 	/**
@@ -11249,9 +11286,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	private NarrowedLadders narrowLadders(byte[] coreModule, List<Ladder> ladders, LadderBuilder ladderBuilder,
 			Set<Integer> dispatchable, Set<Integer> valueFuncIds, WasmValueMakers valueMakers,
 			Set<Integer> registryFuncIds, List<RegistryRow> registryRows, RowSpellings rowSpellings,
-			List<DefunDecl> defuns, List<LambdaInfo> lambdaDecls, StringTable stringTable) {
+			List<DefunDecl> defuns, List<LambdaInfo> lambdaDecls, StringTable stringTable, boolean centralizes) {
 		if (ladders.isEmpty() && registryRows.isEmpty()) {
-			return new NarrowedLadders(coreModule, List.of());
+			return new NarrowedLadders(coreModule, List.of(), dispatchable);
 		}
 		Set<Integer> dispatchers = new HashSet<>();
 		for (Ladder ladder : ladders) {
@@ -11334,18 +11371,24 @@ public final class WasmLispCompiler implements LispCompiler {
 		// every function it calls (the Clack Workers +120 KB).
 		java.util.SortedSet<Integer> routes = new java.util.TreeSet<>();
 		boolean spreads = false;
+		boolean applies = false;
 		for (Ladder ladder : ladders) {
 			spreads |= ladder.spread();
-			if (!ladder.spread() && ladder.arity() <= MAX_CALLABLE_ARITY
-					&& reach.reached().contains(ladder.funcIndex())) {
+			boolean reached = reach.reached().contains(ladder.funcIndex());
+			applies |= ladder.spread() && reached;
+			if (!ladder.spread() && ladder.arity() <= MAX_CALLABLE_ARITY && reached) {
 				routes.add(ladder.arity());
 			}
 		}
+		// An apply the module runs keeps the spread dispatcher and every callee it can
+		// name: the per-arity ones then hand it what their table does not answer. Where
+		// none runs, that hand-over would bring all of them back.
+		boolean central = centralizes && applies && !routes.isEmpty();
 		if (live.size() != dispatchable.size() || spreads && !routes.isEmpty()) {
 			int interned = stringTable.entries().size();
 			for (Ladder ladder : ladders) {
 				WasmRuntimeBuilder.DispatchFunctions built = ladderBuilder.build(ladder, live, ladder.pages(),
-						ladder.spread() && !routes.isEmpty() ? routes : null);
+						ladder.spread() && !routes.isEmpty() ? routes : null, central);
 				if (built.pages().size() > ladder.pages()) {
 					// Fewer cases never need more pages; keep the ladder as it was if one
 					// did.
@@ -11366,7 +11409,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			rebuilt.put(FUNC_LOOKUP, WasmEvalRuntimeBuilder.buildLookupStub());
 		}
 		return new NarrowedLadders(
-				rebuilt.isEmpty() ? coreModule : am.ik.wasm.WasmSections.replaceBodies(coreModule, rebuilt), deadRows);
+				rebuilt.isEmpty() ? coreModule : am.ik.wasm.WasmSections.replaceBodies(coreModule, rebuilt), deadRows,
+				live);
 	}
 
 	/**
