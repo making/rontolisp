@@ -397,7 +397,29 @@ class WasmTabledArmsTest {
 		// 11: twelve bytes more through the table, a 34th of its own, and nothing to pay
 		// for it
 		bodies.add(body(0, w -> dispatch(w, handingOn.subList(0, 1), new int[400], 0, 0x40, -1)));
-		byte[] module = module(new int[12], bodies, Map.of("a", 8, "b", 9, "c", 10, "p", 11));
+		// 12: arms that push their own arguments, and the default's in front of the last
+		// one, whose block it names: outside the dispatch that is another
+		List<Consumer<WasmWriter>> between = new ArrayList<>();
+		for (int k = 0; k < 8; k++) {
+			between.add(w -> {
+				op(w, Instruction.GET_LOCAL, 0);
+				op(w, Instruction.RETURN_CALL, 13);
+			});
+		}
+		between.add(w -> {
+			op(w, Instruction.GET_LOCAL, 1);
+			op(w, Instruction.BR_IF, 0);
+			constant(w, 1000);
+			w.write(Instruction.RETURN);
+		});
+		between.add(w -> {
+			constant(w, 7);
+			w.write(Instruction.RETURN);
+		});
+		bodies.add(body(0, w -> dispatch(w, between, new int[] { 0, 1, 2, 3, 4, 5, 6, 7, 9 }, 8, 0x40, -1)));
+		bodies.add(body(0, w -> op(w, Instruction.GET_LOCAL, 0)));
+		byte[] module = module(new int[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3 }, bodies,
+				Map.of("a", 8, "b", 9, "c", 10, "p", 11, "m", 12));
 		validate(module);
 
 		assertThat(WasmTabledArms.table(module)).isSameAs(module);

@@ -478,8 +478,8 @@ that handed it over does next.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 4,862,535 B (gzip -9 1,584,582) | 756,287 B (418,480), **-84.4%** |
-| `mvcfn` | 5,031,296 B (1,631,420) | 1,614,421 B (792,209), **-67.9%** |
+| `hello-mvcfn` | 4,437,356 B (gzip -9 1,519,334) | 694,769 B (409,664), **-84.3%** |
+| `mvcfn` | 4,596,520 B (1,567,192) | 1,432,624 B (765,413), **-68.8%** |
 
 **A served component's instance takes one request at a time under `closed`.** A request
 that arrives while another's threads run or wait is answered after them: a handler that
@@ -505,7 +505,7 @@ A served component of any language grows the engine's heap by the size of its co
 instance starts, at every level (1 to 64 MiB; a small program stays at 1 MiB), and packs its
 data at `closed` as every other module does.
 [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application) under
-`wasmtime serve` is 3,849,218 B (gzip -9 1,988,153) against 13,598,858 B (3,991,513) at
+`wasmtime serve` is 4,017,494 B (gzip -9 2,019,650) against 13,851,928 B (4,037,125) at
 `size`, and answers its first request in 1.1-1.3 s against 2.5-2.6.
 
 Where the host has events of its own to hand among the threads -- `--native`,
@@ -636,9 +636,9 @@ the other, the memory of two --, and keeps the smaller module: a start-up that l
 objects and decides little of the code after it is left to its module. The measure is the
 module as it is stored. Compressed, the objects take more than the code they stand for, so the
 two modules are nearer there, and the module kept can be the larger one:
-[`rest-controller`](../java/spring-mvc.md)'s Worker is 1,556,812 B (gzip -9 855,246)
+[`rest-controller`](../java/spring-mvc.md)'s Worker is 1,611,501 B (gzip -9 867,183)
 with its start-up run where it is compiled, and spends 658 ms of CPU time on its first
-request under node 24, against 1,774,276 B (923,236) and 720 ms with it left to the
+request under node 24, against 1,844,323 B (937,231) and 720 ms with it left to the
 module.
 `rontolisp -Drontolisp.startup-image.debug=true ...` says on standard error what came of a
 start-up, whether it read the clock and what the second run found, and the two modules' sizes,
@@ -647,12 +647,12 @@ stored and deflated.
 `all` keeps the module of the start-up run here whatever its size, compiled once: for the
 time of an instance's first request, and for a start-up whose heap depends on the clock other
 than through readings written again.
-`rest-controller`'s Worker under `@EnableWebMvc` is then 1,737,939 B (gzip -9 965,149)
-against 1,947,456 B (1,012,691) with its start-up left to the module, and answers its first
+`rest-controller`'s Worker under `@EnableWebMvc` is then 1,796,835 B (gzip -9 978,099)
+against 2,023,493 B (1,028,792) with its start-up left to the module, and answers its first
 request under node 24 in 279-345 ms where that one takes 602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
-Worker is 3,381,633 B (1,927,543) against 3,711,203 B (1,943,506), and spends 623 ms of
-CPU time on its first request against 5,289; its component is 3,494,116 B (1,963,898) against
-3,849,218 B (1,988,153), and answers its first request under `wasmtime serve` in 0.09-0.14 s
+Worker is 3,520,401 B (1,959,835) against 3,874,540 B (1,973,443), and spends 623 ms of
+CPU time on its first request against 5,289; its component is 3,640,598 B (2,001,781) against
+4,017,494 B (2,019,650), and answers its first request under `wasmtime serve` in 0.09-0.14 s
 against 1.1-1.3. The Maven plugin's `wasm` goal takes any level for one execution, as its
 [`startupImage`](maven-plugin.md#wasm) parameter.
 

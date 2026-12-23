@@ -54,12 +54,26 @@ class WasmKeyedConstantsTest {
 		List<Consumer<WasmWriter>> spread = pushing(12, k -> 1_000_003 * k - 3);
 		spread.add(returning(7));
 		bodies.add(dispatch(spread, labels(12), 12, false));
-		// 4: three arms save less than a table costs. 5: a test in front of the table
-		// comes to its arms with no key of theirs. 6: nine arms of a hundred.
+		// 4: three arms save less than a table costs. 5, 6: tests in front of the table
+		// come to its arms with no key of theirs, by br_if and by br_on_null. 7: nine
+		// arms of a hundred.
 		List<Consumer<WasmWriter>> few = pushing(3, k -> 58_628 + 12 * k);
 		few.add(returning(7));
 		bodies.add(dispatch(few, new int[] { 0, 1, 2, 0, 1, 2, 0, 1 }, 3, false));
 		bodies.add(dispatch(mixed, labels(9), 10, true));
+		bodies.add(dispatch(mixed, labels(9), 10, 0x40, w -> {
+			for (int i = 0; i < mixed.size(); i++) {
+				op(w, Instruction.GET_LOCAL, 1);
+				constant(w, 10 + i);
+				w.write(Instruction.I32_EQ);
+				w.write(Instruction.IF, Type.FUNCREF.code(), Instruction.REF_NULL, Type.FUNCREF.code(),
+						Instruction.ELSE);
+				op(w, Instruction.REF_FUNC, 10);
+				w.write(Instruction.END);
+				op(w, Instruction.BR_ON_NULL, i);
+				w.write(Instruction.DROP);
+			}
+		}));
 		List<Consumer<WasmWriter>> others = pushing(9, k -> 58_628 + 12 * k);
 		for (int k = 0; k < 91; k++) {
 			int alone = k;
@@ -74,20 +88,8 @@ class WasmKeyedConstantsTest {
 		}
 		others.add(returning(7));
 		bodies.add(dispatch(others, labels(100), 100, false));
-		// 7: 5's test, of a null. 8: arms a null test leaves for a block of each one's
-		// own, by one label. 9: five it leaves for one block, by a label each.
-		bodies.add(dispatch(mixed, labels(9), 10, 0x40, w -> {
-			for (int i = 0; i < mixed.size(); i++) {
-				op(w, Instruction.GET_LOCAL, 1);
-				constant(w, 100 + i);
-				w.write(Instruction.I32_EQ);
-				w.write(Instruction.IF, Type.I31.code(), Instruction.REF_NULL, Type.I31.code(), Instruction.ELSE);
-				reference(w);
-				w.write(Instruction.END);
-				op(w, Instruction.BR_ON_NULL, i);
-				w.write(Instruction.DROP);
-			}
-		}));
+		// 8: arms a null test leaves for a block of each one's own, by one label. 9: five
+		// it leaves for one block, by a label each.
 		List<Consumer<WasmWriter>> apart = new ArrayList<>();
 		List<Consumer<WasmWriter>> together = new ArrayList<>();
 		for (int k = 0; k < 9; k++) {
@@ -101,7 +103,7 @@ class WasmKeyedConstantsTest {
 		together.add(returning(7));
 		bodies.add(dispatch(apart, new int[] { 0, 2, 4, 6, 8, 10, 12, 14, 16 }, 18, false));
 		bodies.add(dispatch(together, new int[] { 0, 1, 2, 3, 4, 5, 5, 5 }, 5, false));
-		bodies.add(answers(1, 9, f -> f == 6 || f == 7 ? 112 : 14));
+		bodies.add(answers(1, 9, f -> f == 7 ? 101 : 21));
 		byte[] module = module(bodies);
 		WasmLadderArmsTest.validate(module);
 
