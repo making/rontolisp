@@ -3145,7 +3145,12 @@ bytecode" ("A library from the source path") stands: a class with a source is re
 
   The Boot Worker's makers 22,246 -> 9,028 B of code in 12 -> 6 functions, the table's
   slots 35,280 -> 34,677 B; two segments whose arms are mostly an allocation inlined
-  (`i32.const`, a call, `return`: no tail call to table) stay arms, 7.5 KB. Pinned by
+  (`i32.const`, a call, `return`: no tail call to table) stay arms, 7.5 KB. Its compile,
+  three pairs started together (load 5 to 53): wall 4:38, 5:50, 5:53 -> 4:38, 5:53, 6:00,
+  the process's user CPU 1,047, 1,251, 1,222 -> 1,043, 1,220, 1,195 s, the fold 54.1, 75.6,
+  76.6 -> 56.7, 76.2, 81.5 s; its first `GET /` under node 24 (eleven fresh processes each
+  in turn, load 84 to 112) 312.6 / 284.0 -> 308.5 / 290.3 ms thread CPU (median / least),
+  `_initialize` 107.9 -> 108.1; the seven Workers' answers the same. Pinned by
   java-spec `a-class-is-a-value` (`annotated()`: `Spec`'s, `Label`'s and `Kept`'s, which
   `$Plain` makes), failing on the four backends without it.
   - **One maker with no body a class is not to be had**: wasm-GC allocates a structure of a
