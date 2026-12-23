@@ -876,8 +876,8 @@ public final class WasmSourceCompiler {
 			// A defect of the image's own, and said so: the module is the program's as it
 			// came.
 			leftDone.lines().release();
-			CompileWarnings.note("warning: the program starting from the heap its start-up left could not be"
-					+ " compiled (" + failure + "): the start-up runs where the module starts");
+			StartupImage.leftToTheModule(this.component,
+					"the program starting from the heap it left could not be compiled (" + failure + ")");
 			return leftModule;
 		}
 		boolean keep = keepsStarted(startedModule.bytes(), leftModule.bytes());
@@ -886,6 +886,10 @@ public final class WasmSourceCompiler {
 				+ leftModule.bytes().length + " (" + deflated(leftModule.bytes()) + ") with it left to the module: "
 				+ (keep ? "run here" : "left to the module"));
 		(keep ? startedRun : leftDone).lines().release();
+		if (!keep && ((this.startupImage != null) ? this.startupImage : StartupImage.level()).asksForIt()) {
+			StartupImage.leftToTheModule(this.component, "that module is the smaller one, " + leftModule.bytes().length
+					+ " bytes for " + startedModule.bytes().length);
+		}
 		return keep ? startedModule : leftModule;
 	}
 

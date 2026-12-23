@@ -35,6 +35,9 @@ class WasmLadderArmsTest {
 		/** The selector writes the local the arms read. */
 		WRITES,
 
+		/** The default's arm, behind the outermost block, is the first one's again. */
+		ENDED_ALIKE,
+
 		/** A table of two pages, each page a table of its own over two of four arms. */
 		PAGED
 
@@ -172,15 +175,17 @@ class WasmLadderArmsTest {
 			for (int k = 0; k <= arms; k++) {
 				w.writeUnsignedLeb128(k);
 			}
-			for (int k = 0; k < arms; k++) {
+			for (int k = 0; k < (shape == Shape.ENDED_ALIKE ? arms + 1 : arms); k++) {
 				w.write(Instruction.END);
 				field(w, 1);
 				local(w, 1);
 				w.write(Instruction.RETURN_CALL);
-				w.writeUnsignedLeb128(k % 2);
+				w.writeUnsignedLeb128(k == arms ? 0 : k % 2);
 			}
-			w.write(Instruction.END);
-			w.write(Instruction.UNREACHABLE);
+			if (shape != Shape.ENDED_ALIKE) {
+				w.write(Instruction.END);
+				w.write(Instruction.UNREACHABLE);
+			}
 		});
 	}
 
@@ -251,6 +256,15 @@ class WasmLadderArmsTest {
 		validate(unwrapped);
 		assertThat(code(unwrapped)).containsExactly("20", "fb", "fb", "21", "20", "fb", "fb", "20", "block 2",
 				"block 2", "block 2", "20", "br_table 0 1 0 1 0 1 2", "0b", "12", "0b", "12", "0b", "00", "0b");
+		// The arm behind the outermost block is the first one's as any other: a trap ends
+		// in its place the function's body, which leaves a value.
+		byte[] alike = module(Shape.ENDED_ALIKE, 6);
+		validate(alike);
+		byte[] ended = WasmLadderArms.rewrite(alike);
+		validate(ended);
+		assertThat(code(ended)).containsExactly("20", "fb", "fb", "21", "20", "fb", "fb", "20", "block 2", "block 2",
+				"block 2", "block 2", "block 2", "block 2", "block 2", "20", "br_table 0 1 0 1 0 1 0", "0b", "12", "0b",
+				"12", "0b", "0b", "0b", "0b", "0b", "00", "0b");
 		// A selector in two digits: a page's table is the selector's too, its blocks
 		// hand the values on, and it names the arm kept where it named the one gone.
 		byte[] paged = module(Shape.PAGED, 4);

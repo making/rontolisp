@@ -54,11 +54,16 @@ runs `target/worker/` as a Cloudflare Worker.
 
 ## What the pom adds to `spring-boot-webmvc/`'s
 
-One line: `<hostFetch>true</hostFetch>` in the Worker's execution of the `wasm` goal. A
-module with no WASI has no `wasi:http`, so what the client asks is a function its host
-gives it, which the generated glue answers with the Worker's `fetch`
-([Maven Plugin](../../../doc/en/compiling/maven-plugin.md)). The component needs nothing:
-`wasmtime serve` gives it `wasi:http`.
+Two lines, both in the Worker's execution of the `wasm` goal:
+
+- `<hostFetch>true</hostFetch>`. A module with no WASI has no `wasi:http`, so what the client
+  asks is a function its host gives it, which the generated glue answers with the Worker's
+  `fetch` ([Maven Plugin](../../../doc/en/compiling/maven-plugin.md)).
+- `<hostBoundary>streaming</hostBoundary>`. The bodies cross as octets. On the default
+  boundary they are text, so octets that are no UTF-8 reach `PUT /relay` as others
+  ([Choosing the Body Boundary](../../../doc/en/guides/wasm-host-boundary.md#choosing-the-body-boundary---host-boundary)).
+
+The component needs neither: `wasmtime serve` gives it `wasi:http`, whose bodies are octets.
 
 ## What differs from the JDK
 

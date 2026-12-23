@@ -38,9 +38,9 @@ import org.jspecify.annotations.Nullable;
  * <b>An arm the same instructions as an earlier one is that one.</b> Whatever names its
  * block -- the selector, an arm that selects again -- names the earlier arm's, and its
  * instructions go; its block, which nothing names any more, is
- * {@link WasmUntargetedBlocks}' to take. An arm stays where a branch cannot name the kept
- * arm's block in its place, where something runs into it, and behind the outermost block,
- * where its transfer ends the block the ladder stands in.
+ * {@link WasmUntargetedBlocks}' to take, as the trap standing where the outermost block's
+ * arm ended the block around the ladder. An arm stays where a branch cannot name the kept
+ * arm's block in its place and where something runs into it.
  *
  * <p>
  * Neither changes what a program does. A read that moves is a {@code local.get} of a
@@ -176,7 +176,7 @@ public final class WasmLadderArms {
 
 		private final boolean[] skip;
 
-		// The reads written in front of an instruction.
+		// The instructions written in front of one.
 		private final Map<Integer, byte[]> insert = new HashMap<>();
 
 		// The blocks that take a block type, in the body's order.
@@ -326,7 +326,7 @@ public final class WasmLadderArms {
 			this.locals = body.locals();
 			this.code = body.code();
 			this.n = this.code.size();
-			this.parent = new int[this.n];
+			this.parent = WasmCodeModel.parents(this.code);
 			this.edits = new Edits(this.code);
 		}
 
@@ -334,21 +334,9 @@ public final class WasmLadderArms {
 			if (this.n < 8) {
 				return null;
 			}
-			int[] open = new int[16];
-			int depth = 0;
 			for (int i = 0; i < this.n; i++) {
 				Instr in = this.code.get(i);
-				if (in.op == Instruction.END && in.match >= 0) {
-					depth--;
-				}
-				this.parent[i] = depth == 0 ? -1 : open[depth - 1];
-				if (in.isOpener()) {
-					if (depth == open.length) {
-						open = java.util.Arrays.copyOf(open, depth * 2);
-					}
-					open[depth++] = i;
-				}
-				else if (in.op == Instruction.SET_LOCAL || in.op == Instruction.TEE_LOCAL) {
+				if (in.op == Instruction.SET_LOCAL || in.op == Instruction.TEE_LOCAL) {
 					this.lastWrite.put((int) in.a, i);
 				}
 			}
@@ -409,7 +397,7 @@ public final class WasmLadderArms {
 				int from = this.code.get(t).match + 1;
 				int to = armEnd(t, first);
 				// The selector ends in a transfer, and so does an arm that selects again.
-				arms.add(new Arm(t, from, to, to > from && transfers(this.code.get(to - 1)), selects[t - first],
+				arms.add(new Arm(t, from, to, to > from && this.code.get(to - 1).transfers(), selects[t - first],
 						arms.isEmpty() || arms.get(arms.size() - 1).ended()));
 			}
 			// Who names each block: a branch of the selector, of an arm.
@@ -443,9 +431,7 @@ public final class WasmLadderArms {
 			Map<Integer, Integer> same = new HashMap<>();
 			Map<String, Integer> seen = new HashMap<>();
 			boolean[] dropped = new boolean[arms.size()];
-			// The arm behind the outermost block stays: its transfer is what ends the
-			// block the ladder stands in, whatever that one leaves.
-			for (int a = 0; a < arms.size() - 1; a++) {
+			for (int a = 0; a < arms.size(); a++) {
 				Arm arm = arms.get(a);
 				// Nothing may run into an arm that goes: what stands in front of it ends
 				// in a transfer, as it does itself.
@@ -473,6 +459,11 @@ public final class WasmLadderArms {
 				if (dropped[a]) {
 					for (int i = arm.from(); i < arm.to(); i++) {
 						this.edits.skip[i] = true;
+					}
+					if (a == arms.size() - 1) {
+						// Its transfer ended the block the ladder stands in, which may
+						// leave a value.
+						this.edits.insert.put(arm.from(), new byte[] { Instruction.UNREACHABLE });
 					}
 				}
 				else if (shared != null && begins(arm, shared)) {
@@ -749,23 +740,12 @@ public final class WasmLadderArms {
 
 		// The block a branch at `at` names by `label`, -1 for the body's own.
 		private int target(int at, int label) {
-			int block = this.parent[at];
-			for (int k = 0; k < label && block >= 0; k++) {
-				block = this.parent[block];
-			}
-			return block;
+			return WasmCodeModel.target(this.parent, at, label);
 		}
 
 		// The label by which a branch at `at` names `block`.
 		private int label(int at, int block) {
-			int label = 0;
-			for (int up = this.parent[at]; up != block; up = this.parent[up]) {
-				if (up < 0) {
-					throw new IllegalStateException("the block does not hold the branch");
-				}
-				label++;
-			}
-			return label;
+			return WasmCodeModel.label(this.parent, at, block);
 		}
 
 		// Where the arm behind block t ends: the end of the block around it, or of
@@ -788,13 +768,6 @@ public final class WasmLadderArms {
 				}
 			}
 			return i;
-		}
-
-		private static boolean transfers(Instr in) {
-			int op = in.op;
-			return op == Instruction.UNREACHABLE || op == Instruction.BR || op == Instruction.BR_TABLE
-					|| op == Instruction.RETURN || op == Instruction.THROW || op == Instruction.THROW_REF
-					|| op == Instruction.RETURN_CALL || op == Instruction.RETURN_CALL_REF;
 		}
 
 		/**

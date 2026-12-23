@@ -152,6 +152,16 @@ public final class StartupImage {
 			};
 		}
 
+		/**
+		 * Whether the level asks for the start-up to run where the program is compiled,
+		 * where {@link #AUTO} is the rule nobody asked for: a start-up left to its module
+		 * is then said, whatever left it there ({@link StartupImage#leftToTheModule}).
+		 * @return whether it is {@link #CONFIG} or {@link #ALL}
+		 */
+		public boolean asksForIt() {
+			return this == CONFIG || this == ALL;
+		}
+
 	}
 
 	/** The property naming the level ({@code -Drontolisp.startup-image}). */
@@ -165,6 +175,17 @@ public final class StartupImage {
 	public static Level level() {
 		String value = System.getProperty(LEVEL_PROPERTY);
 		return value == null || value.isBlank() ? Level.AUTO : Level.parse(value);
+	}
+
+	/**
+	 * Says, as the build's warning, that a start-up runs where the module starts and not
+	 * where the program is compiled.
+	 * @param component whether the module is a component
+	 * @param reason what left it there
+	 */
+	public static void leftToTheModule(boolean component, String reason) {
+		CompileWarnings.note("warning: the start-up runs where the " + (component ? "component" : "module")
+				+ " starts, not where it is compiled: " + reason);
 	}
 
 	/**
@@ -369,10 +390,13 @@ public final class StartupImage {
 
 	/**
 	 * What came of a program: the forms the backend compiles, why the start-up still runs
-	 * where the program starts when it does, and what the build should warn of.
+	 * where the program starts when it does, and what the build warns of at every level.
 	 *
 	 * @param program the program
 	 * @param declined why its start-up was not run here, or {@code null} when it was
+	 * @param warning what the build warns of whoever asked: {@code declined} itself where
+	 * the clock or a defect of the image declined it, what an image kept depends on of
+	 * the clock, or {@code null}
 	 */
 	public record Outcome(List<LispVal> program, @Nullable String declined, @Nullable String warning) {
 
@@ -568,9 +592,8 @@ public final class StartupImage {
 		}
 		catch (RuntimeException | StackOverflowError ex) {
 			// A defect of the image's own, and said so: the program is whole as it came.
-			String reason = "the heap its start-up left could not be written (" + ex + ")";
-			CompileWarnings.note("warning: " + reason + ": the start-up runs where the module starts");
-			return new Outcome(program, reason);
+			String reason = "the heap it left could not be written (" + ex + ")";
+			return new Outcome(program, reason, reason);
 		}
 	}
 

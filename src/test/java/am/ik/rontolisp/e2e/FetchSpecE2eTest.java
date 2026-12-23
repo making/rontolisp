@@ -527,13 +527,14 @@ class FetchSpecE2eTest {
 	 * group each, whose text a response's lines show as {@code ...}: what changes from
 	 * one answer to the next (a time). {@code startupImage} compiles the closed legs with
 	 * the start-up run where it is compiled ({@code -Drontolisp.startup-image=true}), as
-	 * the example's Worker is, each in a process of its own, and {@code buildClock} is
-	 * the clock that start-up reads there, a count of seconds since the epoch
-	 * ({@code SOURCE_DATE_EPOCH} of those compiles, as a pom's
-	 * {@code project.build.outputTimestamp} is): what a module still holds of it is told
-	 * from what it made again where it started. {@code compileSeconds} and
-	 * {@code startSeconds} are how long a leg's compile and its start until it listens
-	 * may take, where a program needs more than the corpus's 300 and 120.
+	 * the example's Worker is, each in a process of its own -- a leg whose start-up the
+	 * build says it left to the module fails --, and {@code buildClock} is the clock that
+	 * start-up reads there, a count of seconds since the epoch ({@code SOURCE_DATE_EPOCH}
+	 * of those compiles, as a pom's {@code project.build.outputTimestamp} is): what a
+	 * module still holds of it is told from what it made again where it started.
+	 * {@code compileSeconds} and {@code startSeconds} are how long a leg's compile and
+	 * its start until it listens may take, where a program needs more than the corpus's
+	 * 300 and 120.
 	 */
 	record Served(String name, String file, @Nullable String source, @Nullable String example, @Nullable String log,
 			@Nullable Map<String, String> logDeviates, @Nullable List<String> reactorReports, @Nullable Boolean endless,
@@ -1910,7 +1911,7 @@ class FetchSpecE2eTest {
 
 	// One request, or the same one several times at once, and what came back: the
 	// status, the fields the request shows, the body's lines (its octets in hex where
-	// the request's are); WHY is told why no response came back.
+	// the request's are and they are no text); WHY is told why no response came back.
 	private static List<String> ask(java.net.http.HttpClient client, int port, Asked asked, String leg,
 			java.util.function.Consumer<String> why) throws Exception {
 		int space = asked.request().indexOf(' ');
@@ -2038,10 +2039,20 @@ class FetchSpecE2eTest {
 				.formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(body)));
 		}
 		else if (body.length > 0) {
-			shown.addAll((asked.hex() != null) ? List.of(java.util.HexFormat.of().formatHex(body))
+			shown.addAll((asked.hex() != null && !isText(body)) ? List.of(java.util.HexFormat.of().formatHex(body))
 					: lines(new String(body, StandardCharsets.UTF_8)));
 		}
 		return shown;
+	}
+
+	private static boolean isText(byte[] body) {
+		try {
+			StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(body));
+			return true;
+		}
+		catch (java.nio.charset.CharacterCodingException ex) {
+			return false;
+		}
 	}
 
 	private static Stream<DynamicNode> corpus(String resource, String fileName) throws Exception {
@@ -2282,6 +2293,13 @@ class FetchSpecE2eTest {
 				throw new UnsupportedOperationException(stderr.strip());
 			}
 			throw new IllegalStateException("compile failed (" + process.exitValue() + "): " + stderr);
+		}
+		// a leg asked to start from its image does: the build says where one does not
+		if (!how.properties().isEmpty()) {
+			String stderr = Files.readString(dir.resolve("compile.err"));
+			if (stderr.contains("warning: the start-up runs where ")) {
+				throw new IllegalStateException("compiled without its start-up image: " + stderr);
+			}
 		}
 	}
 

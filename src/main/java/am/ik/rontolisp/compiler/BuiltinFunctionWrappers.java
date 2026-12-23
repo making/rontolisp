@@ -2307,13 +2307,39 @@ public final class BuiltinFunctionWrappers {
 				List.of(body));
 	}
 
-	// Variadic wrapper for append, the same shape as nconc's below. It has to be
-	// variadic, not binary: CL's (append) with ZERO arguments is nil, and that call is
-	// REACHABLE -- reduce over an empty sequence with no :initial-value calls its
-	// function with no arguments, which is exactly how esrap's
-	// (reduce #'append all-children) answers nil for a result node with no children.
+	// Variadic wrapper for append. It has to be variadic, not binary: CL's (append)
+	// with ZERO arguments is nil, and that call is REACHABLE -- reduce over an empty
+	// sequence with no :initial-value calls its function with no arguments, which is
+	// exactly how esrap's (reduce #'append all-children) answers nil for a result
+	// node with no children. It folds RIGHT, as the call position and the interpreter's
+	// built-in do: with more than one non-list argument a left fold reported a
+	// different one than the call position (CLHS only requires a type-error).
 	private static WrapperDef variadicAppend() {
-		return foldReturningLone(LispNames.APPEND);
+		// (lambda (&optional a (b nil bp) &rest r)
+		// (if bp
+		// (let ((l (nreverse (cons a (cons b r)))))
+		// (do ((v (car l) (append (car tail) v))
+		// (tail (cdr l) (cdr tail)))
+		// ((null tail) v)))
+		// a))
+		LispSymbol l = new LispSymbol("l");
+		LispSymbol v = new LispSymbol("v");
+		LispSymbol tail = new LispSymbol("tail");
+		LispVal all = callV(LispNames.CONS, new LispSymbol("a"),
+				callV(LispNames.CONS, new LispSymbol("b"), new LispSymbol("r")));
+		LispVal fold = listToCons(List.of(new LispSymbol(LispNames.DO),
+				listToCons(List.of(
+						listToCons(List.of(v, call(LispNames.CAR, "l"),
+								callV(LispNames.APPEND, call(LispNames.CAR, "tail"), v))),
+						listToCons(List.of(tail, call(LispNames.CDR, "l"), call(LispNames.CDR, "tail"))))),
+				listToCons(List.of(call(LispNames.NULL, "tail"), v))));
+		LispVal reversed = listToCons(List.of(new LispSymbol(LispNames.LET),
+				listToCons(List.of((LispVal) listToCons(List.of(l, callV(LispNames.NREVERSE, all))))), fold));
+		LispVal body = listToCons(
+				List.of(new LispSymbol(LispNames.IF), new LispSymbol("bp"), reversed, new LispSymbol("a")));
+		return new WrapperDef(LispNames.APPEND,
+				List.of(LispNames.LAMBDA_OPTIONAL, "a", "b" + SUPPLIED_P + "bp", LispNames.LAMBDA_REST, "r"),
+				List.of(body));
 	}
 
 	// Variadic wrapper for nconc, append's shape. A left fold over the 2-arg nconc yields

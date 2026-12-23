@@ -22,6 +22,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.cli.WasmSourceCompiler;
+import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -2020,14 +2021,93 @@ class StartupImageTest {
 			.startupImage(StartupImage.Level.CONFIG);
 		String tableFile = dir.resolve("Table.java").toString();
 		byte[] left = CompileFrontendAccess.closedModuleWithItsStartUp(filled, tableFile);
-		assertThat(closed.compile(filled, tableFile).module()).isEqualTo(left);
+		List<String> said = new ArrayList<>();
+		assertThat(closed.warnings(said::add).compile(filled, tableFile).module()).isEqualTo(left);
 		// asked to run the start-up here whatever its module's size (the build's
 		// startupImage), the compiler keeps that module, the larger of this program's two
-		assertThat(new WasmSourceCompiler().noWasi(true)
+		int kept = new WasmSourceCompiler().noWasi(true)
 			.optimize(OptimizeLevel.CLOSED)
 			.startupImage(StartupImage.Level.ALL)
 			.compile(filled, tableFile)
-			.module().length).isGreaterThan(left.length);
+			.module().length;
+		assertThat(kept).isGreaterThan(left.length);
+		// a build that names a level asks for the start-up to run here: one left to its
+		// module is said, whatever left it there (the module's size, what the start-up
+		// did, the program's language, the flags), where the rule leaves it in silence
+		String leftThere = "warning: the start-up runs where the module starts, not where it is compiled: ";
+		assertThat(said).filteredOn(line -> line.contains("start-up"))
+			.containsExactly(leftThere + "that module is the smaller one, " + left.length + " bytes for " + kept);
+		String relay = """
+				import com.sun.net.httpserver.HttpServer;
+				import java.net.InetSocketAddress;
+				import java.net.URI;
+				import java.net.http.HttpClient;
+				import java.net.http.HttpRequest;
+				import java.net.http.HttpResponse;
+
+				public class Relay {
+				    static final HttpClient CLIENT = HttpClient.newHttpClient();
+				    static double asked = 1;
+
+				    public static void main(String[] args) throws Exception {
+				        HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0);
+				        server.createContext("/", exchange -> {
+				            byte[] body = Double.toString(asked).getBytes();
+				            try {
+				                body = CLIENT.send(HttpRequest.newBuilder(URI.create("http://origin.test/")).build(),
+				                        HttpResponse.BodyHandlers.ofByteArray()).body();
+				            }
+				            catch (InterruptedException ex) {
+				                Thread.currentThread().interrupt();
+				            }
+				            exchange.sendResponseHeaders(200, body.length);
+				            exchange.getResponseBody().write(body);
+				            exchange.close();
+				        });
+				        server.start();
+				    }
+				}
+				""";
+		String drawing = relay.replace("asked = 1", "asked = Math.random()");
+		java.util.function.Supplier<WasmSourceCompiler> fetching = () -> new WasmSourceCompiler().noWasi(true)
+			.hostFetch(true)
+			.optimize(OptimizeLevel.CLOSED)
+			.startupImage(StartupImage.Level.ALL);
+		record Build(WasmSourceCompiler flags, String file, String source, String left) {
+		}
+		for (Build build : List.of(
+				// a module that fetches keeps its image on either boundary of the bodies
+				new Build(fetching.get().hostBoundary(HostBoundary.STREAMING), "Relay.java", relay, ""),
+				new Build(fetching.get().hostBoundary(HostBoundary.ENVELOPE), "Relay.java", relay, ""),
+				new Build(fetching.get(), "Relay.java", drawing, leftThere + "the start-up calls RANDOM, "),
+				new Build(fetching.get().startupImage(StartupImage.Level.CONFIG), "Relay.java",
+						relay.replace("asked = 1", "asked = System.currentTimeMillis() / 3.0"),
+						leftThere + "the start-up depends on the clock: Relay.asked "),
+				new Build(fetching.get().startupImage(StartupImage.Level.AUTO), "Relay.java", drawing, ""),
+				new Build(
+						new WasmSourceCompiler().component(true)
+							.optimize(OptimizeLevel.CLOSED)
+							.startupImage(StartupImage.Level.CONFIG),
+						"Relay.java", drawing,
+						leftThere.replace("module", "component") + "the start-up calls RANDOM, "),
+				new Build(fetching.get().optimize(OptimizeLevel.SIZE), "Relay.java", relay,
+						leftThere + "it runs there at --optimize=closed alone"),
+				new Build(fetching.get().hostTimer(true), "Relay.java", relay,
+						leftThere + "it runs there where the program has one thread, which --host-timer does not"),
+				new Build(new WasmSourceCompiler().optimize(OptimizeLevel.CLOSED).startupImage(StartupImage.Level.ALL),
+						"Relay.java", relay, leftThere + "only a --no-wasi module's or a component's runs there"),
+				new Build(fetching.get(), "relay.lisp", "(defun relay () 1)",
+						leftThere + "only a Java program's runs there"))) {
+			said.clear();
+			CompileFrontendAccess.Program program = CompileFrontendAccess.frontEndOf(build.flags(), build.source(),
+					dir.resolve(build.file()).toString(), said::add);
+			assertThat(said.stream().filter(line -> line.contains("start-up")).toList()).as(build.toString())
+				.hasSize(build.left().isEmpty() ? 0 : 1)
+				.allMatch(line -> line.startsWith(build.left()));
+			if (build.left().isEmpty() && build.source().equals(relay)) {
+				assertThat(program.forms()).anyMatch(form -> form.print().startsWith("(RONTOLISP::%STARTUP-IMAGE "));
+			}
+		}
 		String clockFile = dir.resolve("Clock.java").toString();
 		String clockSource = Files.readString(Path.of(clockFile));
 		assertThat(new WasmSourceCompiler().noWasi(true)

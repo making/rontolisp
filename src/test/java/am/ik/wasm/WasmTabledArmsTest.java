@@ -263,6 +263,9 @@ class WasmTabledArmsTest {
 		// a table may hold 20,000 slots: a dispatch that would pass them stays as it is
 		byte[] full = withTable(module, WasmTabledArms.MAX_SLOTS - 5);
 		assertThat(WasmTabledArms.table(full)).isSameAs(full);
+		// and so does one whose functions an instance has no room for beside its globals
+		byte[] crowded = WasmOperandParamsTest.withGlobals(module, 65_024);
+		assertThat(WasmTabledArms.table(crowded)).isSameAs(crowded);
 	}
 
 	@Test

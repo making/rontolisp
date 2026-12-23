@@ -120,6 +120,8 @@
 						The Cloudflare Worker: the module, its glue (worker.js) and its entry
 						(index.js) in target/worker, the start-up run where it is compiled.
 						hostFetch: what RestClient asks is the Worker's own fetch.
+						hostBoundary: a request's body reaches the module as its octets, where
+						the default boundary hands it over as text (PUT /relay).
 					-->
 					<execution>
 						<id>worker</id>
@@ -131,6 +133,7 @@
 							<noWasi>true</noWasi>
 							<hostOutput>true</hostOutput>
 							<hostFetch>true</hostFetch>
+							<hostBoundary>streaming</hostBoundary>
 							<optimize>closed</optimize>
 							<emitWorkerEntry>true</emitWorkerEntry>
 							<startupImage>all</startupImage>

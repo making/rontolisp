@@ -3,6 +3,7 @@ package am.ik.wasm;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -69,11 +70,11 @@ import org.jspecify.annotations.Nullable;
  * next arm), reads a local of the function that is neither an argument of the call nor
  * written by the arm first, or stands in a {@code try_table}, whose handlers a tail call
  * leaves. A test in front of the index that goes to the default's arm (a key that is no
- * fixnum) answers the default's slot. This pass is the last over a module: every other
- * pass leaves a module with a table as it is. The table {@link WasmKeyedCallees} makes in
- * front of this pass is the one the arms go on in, behind its slots: a module has one
- * table, of at most {@link #MAX_SLOTS} slots, and a dispatch that would pass them stays
- * as it is.
+ * fixnum) answers the default's slot. Behind this pass only {@link WasmOperandParams} and
+ * {@link WasmIndexOrder} read a module with a table; any other leaves it as it is. The
+ * table {@link WasmKeyedCallees} makes in front of this pass is the one the arms go on
+ * in, behind its slots: a module has one table, of at most {@link #MAX_SLOTS} slots, and
+ * a dispatch that would pass them stays as it is.
  */
 public final class WasmTabledArms {
 
@@ -94,7 +95,7 @@ public final class WasmTabledArms {
 	private static final int SEC_DATA_COUNT = 12;
 
 	/** The fewest labels of a dispatch the pass weighs: below, a table never pays. */
-	private static final int MIN_LABELS = 8;
+	static final int MIN_LABELS = 8;
 
 	/**
 	 * The part of its own bytes a dispatch may grow by where the ones that shrink pay for
@@ -219,7 +220,8 @@ public final class WasmTabledArms {
 		if (slotsBefore < 0) {
 			return module;
 		}
-		Plan plan = new Plan(types, typeKeys, funcType, numImports + entries.size(), paid, grown, slotsBefore);
+		Plan plan = new Plan(types, typeKeys, funcType, numImports + entries.size(), paid, grown, slotsBefore,
+				WasmInstanceRoom.referenced(sections), WasmInstanceRoom.left(WasmInstanceRoom.globals(sections), 0));
 		Map<Integer, byte[]> rewritten = new HashMap<>();
 		for (int d = 0; d < entries.size(); d++) {
 			byte[] entry = entries.get(d);
@@ -259,12 +261,7 @@ public final class WasmTabledArms {
 			WasmSections.writeU(code, entry.length);
 			WasmSections.writeRaw(code, entry);
 		}
-		ByteArrayOutputStream table = new UnsynchronizedByteArrayOutputStream();
-		WasmSections.writeU(table, 1);
-		table.write(0x70); // funcref
-		table.write(0x01); // a minimum and a maximum
-		WasmSections.writeU(table, slotsBefore + plan.slots.size());
-		WasmSections.writeU(table, slotsBefore + plan.slots.size());
+		byte[] table = tableOf(slotsBefore + plan.slots.size());
 		ByteArrayOutputStream element = new UnsynchronizedByteArrayOutputStream();
 		int[] p = { 0 };
 		int segments = elementSec == null ? 0 : WasmSections.readU(elementSec.payload(), p);
@@ -287,7 +284,7 @@ public final class WasmTabledArms {
 		for (Section s : sections) {
 			int id = s.id();
 			if (!tableWritten && id != 0 && id != SEC_TYPE && id != SEC_IMPORT && id != SEC_FUNCTION) {
-				rebuilt.add(new Section(SEC_TABLE, table.toByteArray()));
+				rebuilt.add(new Section(SEC_TABLE, table));
 				tableWritten = true;
 			}
 			if (!elementWritten && (id == SEC_ELEMENT || id == SEC_DATA_COUNT || id == SEC_CODE || id == SEC_DATA)) {
@@ -299,7 +296,7 @@ public final class WasmTabledArms {
 			}
 			switch (id) {
 				case SEC_FUNCTION -> rebuilt.add(new Section(SEC_FUNCTION, functions.toByteArray()));
-				case SEC_TABLE -> rebuilt.add(new Section(SEC_TABLE, table.toByteArray()));
+				case SEC_TABLE -> rebuilt.add(new Section(SEC_TABLE, table));
 				case SEC_CODE -> rebuilt.add(new Section(SEC_CODE, code.toByteArray()));
 				default -> rebuilt.add(s);
 			}
@@ -307,9 +304,20 @@ public final class WasmTabledArms {
 		return WasmSections.assemble(rebuilt);
 	}
 
+	// A table section of one table of functions, of that many slots.
+	static byte[] tableOf(int slots) {
+		ByteArrayOutputStream table = new UnsynchronizedByteArrayOutputStream();
+		WasmSections.writeU(table, 1);
+		table.write(0x70); // funcref
+		table.write(0x01); // a minimum and a maximum
+		WasmSections.writeU(table, slots);
+		WasmSections.writeU(table, slots);
+		return table.toByteArray();
+	}
+
 	// The slots of a table section this pass can go on in: one table of functions of a
 	// fixed size, as this pass and WasmKeyedCallees write it. -1 for any other.
-	private static int slots(byte[] payload) {
+	static int slots(byte[] payload) {
 		int[] p = { 0 };
 		if (WasmSections.readU(payload, p) != 1 || payload[p[0]++] != 0x70 || payload[p[0]++] != 0x01) {
 			return -1;
@@ -321,7 +329,7 @@ public final class WasmTabledArms {
 
 	// Whether a code entry can hold a dispatch worth weighing: a br_table's opcode among
 	// its bytes (an immediate's byte reads as one too, so this only passes bodies by).
-	private static boolean mayDispatch(byte[] entry) {
+	static boolean mayDispatch(byte[] entry) {
 		if (entry.length < 4 * MIN_LABELS) {
 			return false;
 		}
@@ -426,9 +434,17 @@ public final class WasmTabledArms {
 		/** The slots the module's table holds in front of this pass's. */
 		private final int slotsBefore;
 
+		/** The functions the module imports or names by anything but a call. */
+		private final BitSet referenced;
+
+		/** The most of them its instance has room for ({@link WasmInstanceRoom}). */
+		private final int mostReferenced;
+
 		Plan(TypeSection types, String[] typeKeys, int[] funcType, int functionsBefore, Set<Place> paid,
-				List<Grown> grown, int slotsBefore) {
+				List<Grown> grown, int slotsBefore, BitSet referenced, int mostReferenced) {
 			this.slotsBefore = slotsBefore;
+			this.referenced = referenced;
+			this.mostReferenced = mostReferenced;
 			this.types = types;
 			this.typeKeys = typeKeys;
 			this.funcType = funcType;
@@ -715,6 +731,7 @@ public final class WasmTabledArms {
 				this.addedTypes.add(best.type());
 			}
 			this.slots.addAll(best.slots());
+			best.slots().forEach(this.referenced::set);
 			return best.out();
 		}
 
@@ -770,6 +787,11 @@ public final class WasmTabledArms {
 			int slotCount = inline ? count : count + 1;
 			int base = this.slotsBefore + this.slots.size();
 			if (base + slotCount > MAX_SLOTS) {
+				return null;
+			}
+			BitSet named = (BitSet) this.referenced.clone();
+			Arrays.stream(labels, 0, slotCount).forEach(label -> named.set(armFunction[label]));
+			if (named.cardinality() > this.mostReferenced) {
 				return null;
 			}
 			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();

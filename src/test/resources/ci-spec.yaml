@@ -18067,11 +18067,26 @@ cases:
       (setf (fdefinition 'csf-alias) (lambda (x) (list :new x)))
       (print (csf-alias 5))
       (print (fboundp 'csf-alias))
+      ;; CLHS declares the new value a function: a non-function signals a type-error
+      ;; where it is stored, as SBCL does, and stores nothing.
+      (print (handler-case (setf (symbol-function 'csf-bad) 'csf-orig)
+               (type-error (e) (list (type-error-datum e) (type-error-expected-type e) (princ-to-string e)))
+               (error (e) (list :not-a-type-error (princ-to-string e)))))
+      (print (handler-case (setf (fdefinition 'csf-bad) 5)
+               (type-error (e) (list (type-error-datum e) (type-error-expected-type e) (princ-to-string e)))))
+      (print (fboundp 'csf-bad))
+      (print (progn (setf (symbol-function 'csf-bad) (lambda (x) (list :ok x))) :stored))
+      (print (csf-bad 7))
     expected: |
       42
       6
       (:NEW 5)
       T
+      (CSF-ORIG FUNCTION "setf SYMBOL-FUNCTION expects a function, got CSF-ORIG")
+      (5 FUNCTION "setf FDEFINITION expects a function, got 5")
+      NIL
+      :STORED
+      (:OK 7)
   - name: a-defun-the-program-replaces-by-name-answers-the-new-definition
     source: |
       ;; Every spelling of the name reads the current definition, after a compile or
@@ -26986,6 +27001,16 @@ cases:
       (print (ci-at (lambda () (lcm *ci-at-n*))))
       (print (ci-at (lambda () (gcd 1.5))))
       (print (ci-at (lambda () (complex #c(1 2) 3))))
+      ;; append through a function value folds right, as the call position does:
+      ;; with more than one non-list argument, the first argument of the rightmost
+      ;; failing pair is reported -- CLHS leaves which argument unspecified.
+      (print (ci-at (lambda () (append 1 2 3))))
+      (print (ci-at (lambda () (append '(1) 2 3))))
+      (print (ci-at (lambda () (append 1 2 '(3)))))
+      (print (ci-at (lambda () (append '(1) '(2) 3 4))))
+      (print (ci-at (lambda () (funcall #'append 1 2 3))))
+      (print (ci-at (lambda () (apply #'append 1 2 '(3)))))
+      (print (ci-at (lambda () (append '(1 . 2) '(3)))))
     expected: |
       ("CAR: The value 5 is not of type LIST" 5 LIST)
       ("CDR: The value \"s\" is not of type LIST" "s" LIST)
@@ -27001,6 +27026,13 @@ cases:
       ("LCM: The value NIL is not of type INTEGER" NIL INTEGER)
       ("GCD: The value 1.5 is not of type INTEGER" 1.5 INTEGER)
       ("COMPLEX: The value #C(1 2) is not of type REAL" #C(1 2) REAL)
+      ("APPEND: The value 2 is not of type LIST" 2 LIST)
+      ("APPEND: The value 2 is not of type LIST" 2 LIST)
+      ("APPEND: The value 2 is not of type LIST" 2 LIST)
+      ("APPEND: The value 3 is not of type LIST" 3 LIST)
+      ("APPEND: The value 2 is not of type LIST" 2 LIST)
+      ("APPEND: The value 2 is not of type LIST" 2 LIST)
+      ("APPEND: The value 2 is not of type LIST" 2 LIST)
   # .kb/error-handling.md, "One argument is still checked": a one-argument call
   # compares or folds nothing, but its argument is checked like any other -- the
   # arithmetic and bitwise ones used to answer it unexamined on the compiled

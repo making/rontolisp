@@ -1223,6 +1223,7 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 | `(loop for x in 5 ...)`, `(loop for x in '(1 2 . 3) ...)` | `ENDP: ... LIST` |
 | `(reverse 5)`, `(nreverse 5)`, `(reverse '(1 . 2))`, `(length '(1 . 2))` | `REVERSE:` / `NREVERSE:` / `LENGTH: ... SEQUENCE` |
 | `(append 5 nil)`, `(append '(1 . 2) nil)`, `(list-length 5)` | `APPEND:` / `LIST-LENGTH: ... LIST` |
+| `(append 1 2 3)`, `(funcall #'append 1 2 3)`, `(apply #'append 1 2 '(3))` | `APPEND: The value 2 is not of type LIST` -- the right fold's first bad argument, the same through the function-value wrapper (`BuiltinFunctionWrappers.variadicAppend`, a right fold like the call position; CLHS leaves which argument unspecified) |
 | `(member 1 5)`, `(member 9 '(1 . 2))`, `member-if`/`assoc`/`assoc-if`/`rassoc`/`rassoc-if` | `MEMBER: ... LIST` |
 | `(mapcar #'1+ '(1 . 2))` and the other five, `(mapcan (lambda (x) 5) '(1))` | `MAPCAR:` / `MAPCAN: ... LIST` |
 | `(char 5 0)`, `(schar 'foo 0)`, `(char (vector #\a) 0)` | `CHAR:` / `SCHAR: ... STRING` |
