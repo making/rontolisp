@@ -5764,9 +5764,10 @@ Caused by: " (%substring line 27 (length line)))
 ;; for; at a thread's turn (no time, no server) it takes a request that has arrived --
 ;; its thread joins the line of threads that can go on, so the turning thread lets it
 ;; in -- and looks at the replies, as the reply poller does. A thread waiting for a
-;; socket sets the socket poller as the poller instead, and this one is not set again
-;; until a server is started (.kb/java-frontend.md, "A reply waited for among the
-;; threads on --native").
+;; socket sets the socket poller as the poller instead; a served module
+;; (rontolisp-java-served) takes requests in that wait's look and sets this poller
+;; again once no socket is waited for (.kb/java-frontend.md, "A reply waited for among
+;; the threads on --native").
 #+rontolisp-native
 (defun rontolisp::%java-server-poll (millis server)
   (cond
@@ -6078,6 +6079,11 @@ Caused by: " (%substring line 27 (length line)))
                     (remove entry rontolisp::%java-sockets))
               (if (null rontolisp::%java-sockets)
                   (setq rontolisp::%java-polling
+                        #+(and rontolisp-native rontolisp-java-served)
+                        (if rontolisp::%java-taking
+                            (function rontolisp::%java-server-poll)
+                            rontolisp::%java-replying)
+                        #-(and rontolisp-native rontolisp-java-served)
                         #+rontolisp-native rontolisp::%java-replying
                         #-rontolisp-native nil))
               nil)
@@ -6092,14 +6098,22 @@ Caused by: " (%substring line 27 (length line)))
 ;; have something, or for SERVER's next request -- on a --native module also for a
 ;; reply a thread waits for to end, whose threads then go on --; the thread waiting
 ;; longest on a socket that has goes on, and the answer is whether one had or a reply
-;; ended, :request when the request came first.
+;; ended, :request when the request came first. In a served --native module the look
+;; takes a request that has arrived and the end hands over to the server poller while
+;; a server runs.
 #+(or rontolisp-native rontolisp-host-sockets)
 (defun rontolisp::%java-socket-poll (millis server)
   (let* ((sockets (mapcar (function cdr) rontolisp::%java-sockets))
+         #+(and rontolisp-native rontolisp-java-served)
+         (took
+          (if (and (eql millis 0) (null server) rontolisp::%java-taking)
+              (funcall rontolisp::%java-taking)))
          (at
           (rontolisp::%sock-wait sockets millis server
                                  #+rontolisp-native rontolisp::%java-replying)))
-    (cond ((null at) nil)
+    (cond ((null at)
+           #+(and rontolisp-native rontolisp-java-served) took
+           #-(and rontolisp-native rontolisp-java-served) nil)
           ((= at (length sockets)) :request)
           #+rontolisp-native
           ((> at (length sockets))
@@ -6110,6 +6124,11 @@ Caused by: " (%substring line 27 (length line)))
                      (remove entry rontolisp::%java-sockets))
                (if (null rontolisp::%java-sockets)
                    (setq rontolisp::%java-polling
+                         #+(and rontolisp-native rontolisp-java-served)
+                         (if rontolisp::%java-taking
+                             (function rontolisp::%java-server-poll)
+                             rontolisp::%java-replying)
+                         #-(and rontolisp-native rontolisp-java-served)
                          #+rontolisp-native rontolisp::%java-replying
                          #-rontolisp-native nil))
                (rontolisp::%java-thread-ready (car entry))

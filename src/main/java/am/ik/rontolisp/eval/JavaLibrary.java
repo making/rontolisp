@@ -112,6 +112,10 @@ public final class JavaLibrary {
 
 		@Nullable private volatile List<LispVal> grouped;
 
+		@Nullable private volatile List<LispVal> servedPlain;
+
+		@Nullable private volatile List<LispVal> servedGrouped;
+
 		Variant(Features features) {
 			this.features = features;
 		}
@@ -143,6 +147,17 @@ public final class JavaLibrary {
 		private static final String GROUPS_FEATURE = "rontolisp-java-groups";
 
 		/**
+		 * The feature a {@code --native} program that starts a server reads java.lisp
+		 * with: in a socket wait the scheduler's look takes a request and the socket
+		 * poller hands over to the server poller once no socket is waited for, so a
+		 * thread turning in a loop keeps taking requests after a socket wait. Other
+		 * programs keep the socket wait's plain look and end
+		 * ({@code .kb/java-frontend.md}, "A reply waited for among the threads on
+		 * --native").
+		 */
+		private static final String SERVED_FEATURE = "rontolisp-java-served";
+
+		/**
 		 * The feature a program reads java.lisp with where a string's hash is kept once
 		 * the string object asks it: every target but a {@code --no-wasi} module (a
 		 * Worker), whose bytes are sized for its host's limit and keep the plain read
@@ -150,18 +165,32 @@ public final class JavaLibrary {
 		 */
 		private static final String HASH_CACHE_FEATURE = "rontolisp-java-hash-cache";
 
-		List<LispVal> forms(boolean groups) {
-			List<LispVal> cached = groups ? this.grouped : this.plain;
+		List<LispVal> forms(boolean groups, boolean served) {
+			boolean withService = served && this == NATIVE;
+			List<LispVal> cached = withService ? (groups ? this.servedGrouped : this.servedPlain)
+					: (groups ? this.grouped : this.plain);
 			if (cached == null) {
 				synchronized (this) {
-					cached = groups ? this.grouped : this.plain;
+					cached = withService ? (groups ? this.servedGrouped : this.servedPlain)
+							: (groups ? this.grouped : this.plain);
 					if (cached == null) {
 						Features read = groups ? this.features.with(List.of(GROUPS_FEATURE)) : this.features;
 						if (!read.contains("rontolisp-reactor")) {
 							read = read.with(List.of(HASH_CACHE_FEATURE));
 						}
+						if (withService) {
+							read = read.with(List.of(SERVED_FEATURE));
+						}
 						cached = List.copyOf(LispReader.readAllFromString(readSource(), read));
-						if (groups) {
+						if (withService) {
+							if (groups) {
+								this.servedGrouped = cached;
+							}
+							else {
+								this.servedPlain = cached;
+							}
+						}
+						else if (groups) {
 							this.grouped = cached;
 						}
 						else {
@@ -189,7 +218,7 @@ public final class JavaLibrary {
 	 * @see #forms(Features)
 	 */
 	public static List<LispVal> forms() {
-		return Variant.HOST.forms(true);
+		return Variant.HOST.forms(true, false);
 	}
 
 	/**
@@ -204,7 +233,7 @@ public final class JavaLibrary {
 	 * @return the library forms
 	 */
 	public static List<LispVal> forms(Features target) {
-		return Variant.of(target).forms(false);
+		return Variant.of(target).forms(false, false);
 	}
 
 	/**
@@ -214,8 +243,10 @@ public final class JavaLibrary {
 	public static List<LispVal> everyVariantForms() {
 		List<LispVal> all = new ArrayList<>();
 		for (Variant variant : Variant.values()) {
-			all.addAll(variant.forms(false));
-			all.addAll(variant.forms(true));
+			all.addAll(variant.forms(false, false));
+			all.addAll(variant.forms(true, false));
+			all.addAll(variant.forms(false, true));
+			all.addAll(variant.forms(true, true));
 		}
 		return all;
 	}
@@ -283,9 +314,10 @@ public final class JavaLibrary {
 	 */
 	public static List<LispVal> process(List<LispVal> program, Features target) {
 		boolean groups = usesGroups(program);
+		boolean served = usesServed(program);
 		for (LispVal form : program) {
 			if (references(form)) {
-				List<LispVal> out = new ArrayList<>(Variant.of(target).forms(groups));
+				List<LispVal> out = new ArrayList<>(Variant.of(target).forms(groups, served));
 				out.addAll(program);
 				return out;
 			}
@@ -303,6 +335,19 @@ public final class JavaLibrary {
 	private static boolean usesGroups(List<LispVal> program) {
 		for (LispVal form : program) {
 			if (names(form, Set.of(REGISTER_DISPATCH))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** What a program that starts a server of {@code com.sun.net.httpserver} names. */
+	private static final Set<String> SERVING = Set.of("RONTOLISP::%JAVA-HTTP-TURN");
+
+	/** Whether the lowered program starts a server (the transport's turn names it). */
+	private static boolean usesServed(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (names(form, SERVING)) {
 				return true;
 			}
 		}

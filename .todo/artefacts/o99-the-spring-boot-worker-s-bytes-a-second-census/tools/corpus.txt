@@ -1,0 +1,95 @@
+j-hello-java|examples/java/hello-java/src/main/java/Hello.java|||
+j-hello-java@size|examples/java/hello-java/src/main/java/Hello.java||--optimize=size|
+j-shop|examples/java/shop/Main.java|||
+j-shop@size|examples/java/shop/Main.java||--optimize=size|
+j-http-server|examples/java/http/Server.java|||
+j-http-server@size|examples/java/http/Server.java||--optimize=size|
+j-http-client|examples/java/http/Client.java||--component|
+j-http-client@size|examples/java/http/Client.java||--component --optimize=size|
+j-calc|examples/java/no-wasi/Calc.java||--no-wasi|
+j-calc@size|examples/java/no-wasi/Calc.java||--no-wasi --optimize=size|
+j-httpbin|examples/java/httpbin/src/main/java/httpbin/Httpbin.java|--java-source-dep am.ik.json:tiny-json:0.4.1||
+j-httpbin@size|examples/java/httpbin/src/main/java/httpbin/Httpbin.java|--java-source-dep am.ik.json:tiny-json:0.4.1|--optimize=size|
+j-mustache|examples/java/mustache/src/main/java/Shelf.java|--java-source-path examples/java/mustache/src/main/resources --java-source-dep com.samskivert:jmustache:1.16||
+j-mustache@size|examples/java/mustache/src/main/java/Shelf.java|--java-source-path examples/java/mustache/src/main/resources --java-source-dep com.samskivert:jmustache:1.16|--optimize=size|
+j-yavi-member|examples/java/yavi/src/main/java/yavi/Member.java|--java-source-dep am.ik.yavi:yavi:0.18.1||
+j-yavi-member@size|examples/java/yavi/src/main/java/yavi/Member.java|--java-source-dep am.ik.yavi:yavi:0.18.1|--optimize=size|
+j-yavi-booking|examples/java/yavi/src/main/java/yavi/Booking.java|--java-source-dep am.ik.yavi:yavi:0.18.1||
+j-yavi-booking@size|examples/java/yavi/src/main/java/yavi/Booking.java|--java-source-dep am.ik.yavi:yavi:0.18.1|--optimize=size|
+j-reflection|examples/java/reflection/src/main/java/com/example/reflection/Reflection.java|--java-source-path examples/java/reflection/src/main/resources --java-source-dep am.ik.yavi:yavi:0.18.1||
+j-reflection@size|examples/java/reflection/src/main/java/com/example/reflection/Reflection.java|--java-source-path examples/java/reflection/src/main/resources --java-source-dep am.ik.yavi:yavi:0.18.1|--optimize=size|
+j-logging|examples/java/logging/src/main/java/com/example/logging/App.java|--java-source-dep org.slf4j:slf4j-api:2.0.20 --java-source-dep org.slf4j:slf4j-jdk14:2.0.20 --java-source-dep commons-logging:commons-logging:1.3.6||
+j-logging@size|examples/java/logging/src/main/java/com/example/logging/App.java|--java-source-dep org.slf4j:slf4j-api:2.0.20 --java-source-dep org.slf4j:slf4j-jdk14:2.0.20 --java-source-dep commons-logging:commons-logging:1.3.6|--optimize=size|
+j-spring-di|examples/java/spring-di/src/main/java/com/example/spring/Application.java|--java-source-path examples/java/spring-di/src/main/resources --java-source-dep org.springframework:spring-context:7.1.0||
+j-spring-di@size|examples/java/spring-di/src/main/java/com/example/spring/Application.java|--java-source-path examples/java/spring-di/src/main/resources --java-source-dep org.springframework:spring-context:7.1.0|--optimize=size|
+j-hello-servlet|examples/java/hello-servlet/src/main/java/HelloServlet.java|--java-source-path servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0||
+j-hello-servlet@size|examples/java/hello-servlet/src/main/java/HelloServlet.java|--java-source-path servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--optimize=size|
+j-hello-mvcfn|examples/java/hello-mvcfn/src/main/java/HelloMvcfn.java|--java-source-path servlet-httpserver/src/main/java:webmvc-fn-lite/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0||
+j-hello-mvcfn@size|examples/java/hello-mvcfn/src/main/java/HelloMvcfn.java|--java-source-path servlet-httpserver/src/main/java:webmvc-fn-lite/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--optimize=size|
+j-mvcfn|examples/java/mvcfn/src/main/java/com/example/Application.java|--java-source-path servlet-httpserver/src/main/java:webmvc-fn-lite/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 --java-source-dep am.ik.json:tiny-json:0.5.0||
+j-mvcfn@size|examples/java/mvcfn/src/main/java/com/example/Application.java|--java-source-path servlet-httpserver/src/main/java:webmvc-fn-lite/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 --java-source-dep am.ik.json:tiny-json:0.5.0|--optimize=size|
+j-guestbook|examples/java/guestbook/src/main/java/guestbook/Guestbook.java|--java-source-path servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 --java-source-dep am.ik.json:tiny-json:0.4.1||
+j-guestbook@size|examples/java/guestbook/src/main/java/guestbook/Guestbook.java|--java-source-path servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 --java-source-dep am.ik.json:tiny-json:0.4.1|--optimize=size|
+j-jdbc|examples/java/jdbc/src/main/java/jdbc/Notes.java|--java-source-path jdbc-postgresql/src/main/java||
+j-jdbc@size|examples/java/jdbc/src/main/java/jdbc/Notes.java|--java-source-path jdbc-postgresql/src/main/java|--optimize=size|
+j-shiori|examples/java/shiori/src/main/java/com/example/shiori/Shiori.java|--java-source-path examples/java/shiori/src/main/resources:servlet-httpserver/src/main/java:webmvc-fn-lite/src/main/java:jdbc-postgresql/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 --java-source-dep am.ik.json:tiny-json:0.4.1 --java-source-dep com.samskivert:jmustache:1.16 --java-source-dep am.ik.yavi:yavi:0.18.1||
+j-shiori@size|examples/java/shiori/src/main/java/com/example/shiori/Shiori.java|--java-source-path examples/java/shiori/src/main/resources:servlet-httpserver/src/main/java:webmvc-fn-lite/src/main/java:jdbc-postgresql/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 --java-source-dep am.ik.json:tiny-json:0.4.1 --java-source-dep com.samskivert:jmustache:1.16 --java-source-dep am.ik.yavi:yavi:0.18.1|--optimize=size|
+j-w-hello-java|examples/cloudflare-workers/hello-java/Worker.java||--no-wasi --optimize=size|
+j-w-server|examples/java/http/Server.java||--no-wasi --optimize=size|
+j-w-hello-servlet|examples/java/hello-servlet/src/main/java/HelloServlet.java|--java-source-path servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--no-wasi --optimize=size|
+j-w-hello-mvcfn|examples/java/hello-mvcfn/src/main/java/HelloMvcfn.java|--java-source-path servlet-httpserver/src/main/java:webmvc-fn-lite/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--no-wasi --optimize=size|
+j-w-hello-mvcfn-closed|examples/java/hello-mvcfn/src/main/java/HelloMvcfn.java|--java-source-path servlet-httpserver/src/main/java:webmvc-fn-lite/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--no-wasi --host-output --optimize=closed --emit-worker-entry|
+j-w-hello-session|examples/java/hello-session/src/main/java/HelloSession.java|--java-source-path servlet-httpserver/src/main/java:servlet-httpserver-keyvalue/src/main/java:servlet-httpserver-keyvalue/src/main/resources:rontolisp-java-wasi-keyvalue/src/main/java:rontolisp-java-wasi-keyvalue/src/main/resources:rontolisp-java-wit/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--no-wasi --host-random --optimize=size|
+j-spring-di-size|examples/java/spring-di/src/main/java/com/example/spring/Application.java|--java-source-path examples/java/spring-di/src/main/resources --java-source-dep org.springframework:spring-context:7.1.0|--optimize=size|
+j-w-hello-mvcfn-spring|examples/java/hello-mvcfn/src/main/java/HelloMvcfn.java|--java-source-path examples/java/hello-mvcfn/src/main/resources:servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 --java-source-dep org.springframework:spring-webmvc:7.1.0|--no-wasi --host-output --optimize=closed --emit-worker-entry|
+j-w-rest-controller|examples/java/rest-controller/src/main/java/com/example/Application.java|--java-source-path examples/java/rest-controller/src/main/resources:servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 --java-source-dep org.springframework:spring-webmvc:7.1.0 --java-source-dep am.ik.json:tiny-json:0.5.0 --java-parameters|--no-wasi --host-output --optimize=closed --emit-worker-entry|-Drontolisp.startup-image=true
+s-hello_world_plain|size-report/programs/hello_world/hello_world.lisp||--optimize=off|
+s-hello_world_optimize|size-report/programs/hello_world/hello_world.lisp||--optimize|
+s-hello_world_size|size-report/programs/hello_world/hello_world.lisp||--optimize=size|
+s-hello_world_component|size-report/programs/hello_world/hello_world.lisp||--component --optimize=size|
+s-hello_world_nogc|size-report/programs/hello_world/hello_world-nogc.lisp||--no-gc --optimize=size|
+s-pi_approx_plain|size-report/programs/pi_approx/pi_approx.lisp||--optimize=off|
+s-pi_approx_optimize|size-report/programs/pi_approx/pi_approx.lisp||--optimize|
+s-pi_approx_size|size-report/programs/pi_approx/pi_approx.lisp||--optimize=size|
+s-pi_approx_component|size-report/programs/pi_approx/pi_approx.lisp||--component --optimize=size|
+s-pi_approx_nogc|size-report/programs/pi_approx/pi_approx-nogc.lisp||--no-gc --optimize=size|
+s-zlib_plain|size-report/programs/zlib/zlib.lisp||--optimize=off|
+s-zlib_optimize|size-report/programs/zlib/zlib.lisp||--optimize|
+s-zlib_size|size-report/programs/zlib/zlib.lisp||--optimize=size|
+s-zlib_component|size-report/programs/zlib/zlib.lisp||--component --optimize=size|
+s-dom_reactor_plain|size-report/programs/dom_reactor/dom_reactor.lisp||--no-wasi --optimize=off|
+s-dom_reactor_optimize|size-report/programs/dom_reactor/dom_reactor.lisp||--no-wasi --optimize|
+s-dom_reactor_size|size-report/programs/dom_reactor/dom_reactor.lisp||--no-wasi --optimize=size|
+s-dom_reactor_nogc|size-report/programs/dom_reactor/dom_reactor.lisp||--no-gc --no-wasi --optimize=size|
+sw-hello|examples/cloudflare-workers/hello/worker.lisp||--no-gc --optimize|
+sw-hello-java|examples/cloudflare-workers/hello-java/Worker.java||--no-wasi --optimize=size|
+sw-hello-clack|examples/cloudflare-workers/hello-clack/worker.lisp||--no-wasi --optimize=size|
+sw-hello-tiny-routes|examples/cloudflare-workers/hello-tiny-routes/worker.lisp||--no-wasi --optimize=size|
+sw-hello-tiny-routes-full-tiny-routes|sed/w4.lisp||--no-wasi --optimize=size|
+sw-hello-ningle|examples/cloudflare-workers/hello-ningle/worker.lisp||--no-wasi --optimize=size|
+sw-httpbin|examples/cloudflare-workers/httpbin/worker.lisp||--no-wasi --host-boundary=streaming --optimize=size|
+sw-httpbin-clack|examples/cloudflare-workers/httpbin-clack/worker.lisp||--no-wasi --host-boundary=streaming --optimize=size|
+sw-httpbin-clack-one-source|examples/net/httpbin-clack.lisp||--no-wasi --host-boundary=streaming --optimize=size|
+sw-httpbin-tiny-routes|examples/cloudflare-workers/httpbin-tiny-routes/worker.lisp||--no-wasi --host-boundary=streaming --optimize=size|
+sw-httpbin-tiny-routes-full-tiny-routes|sed/w10.lisp||--no-wasi --host-boundary=streaming --optimize=size|
+sw-httpbin-ningle|examples/cloudflare-workers/httpbin-ningle/worker.lisp||--no-wasi --host-boundary=streaming --optimize=size|
+sw-dog-fetcher|examples/cloudflare-workers/dog-fetcher/worker.lisp||--no-wasi --host-fetch --host-boundary=streaming --optimize=size|
+sw-dog-relay|examples/cloudflare-workers/dog-relay/worker.lisp||--no-wasi --host-fetch --host-boundary=streaming --reentrant --optimize=size|
+sw-btc-ticker|examples/cloudflare-workers/btc-ticker/worker.lisp||--no-wasi --host-fetch --optimize=size|
+sw-btc-ticker-streaming-boundary|examples/cloudflare-workers/btc-ticker/worker.lisp||--no-wasi --host-fetch --host-boundary=streaming --optimize=size|
+sw-httpbin-component-core-module|examples/cloudflare-workers/httpbin/worker.lisp||--component --no-wasi --optimize=size|
+sw-java-http-server-no-container|examples/java/http/Server.java||--no-wasi --optimize=size|
+sw-hello-servlet-one-source|examples/java/hello-servlet/src/main/java/HelloServlet.java|--java-source-path servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--no-wasi --optimize=size|
+sw-hello-mvcfn-one-source|examples/java/hello-mvcfn/src/main/java/HelloMvcfn.java|--java-source-path servlet-httpserver/src/main/java:webmvc-fn-lite/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--no-wasi --optimize=size|
+sw-hello-session-one-source|examples/java/hello-session/src/main/java/HelloSession.java|--java-source-path servlet-httpserver/src/main/java:servlet-httpserver-keyvalue/src/main/java:servlet-httpserver-keyvalue/src/main/resources:rontolisp-java-wasi-keyvalue/src/main/java:rontolisp-java-wasi-keyvalue/src/main/resources:rontolisp-java-wit/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--no-wasi --host-random --optimize=size|
+c-worker-hello-servlet|examples/java/hello-servlet/src/main/java/HelloServlet.java|--java-source-path servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--no-wasi --host-output --optimize=closed --emit-worker-entry|
+c-worker-hello-session|examples/java/hello-session/src/main/java/HelloSession.java|--java-source-path servlet-httpserver/src/main/java:servlet-httpserver-keyvalue/src/main/java:servlet-httpserver-keyvalue/src/main/resources:rontolisp-java-wasi-keyvalue/src/main/java:rontolisp-java-wasi-keyvalue/src/main/resources:rontolisp-java-wit/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--no-wasi --host-random --host-output --optimize=closed --emit-worker-entry|
+c-worker-uploads|examples/java/uploads/src/main/java/uploads/Uploads.java|--java-source-path servlet-httpserver/src/main/java:servlet-httpserver-blobstore/src/main/java:servlet-httpserver-blobstore/src/main/resources:rontolisp-java-wasi-blobstore/src/main/java:rontolisp-java-wasi-blobstore/src/main/resources:rontolisp-java-wit/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--no-wasi --host-boundary=streaming --host-output --optimize=closed --emit-worker-entry|
+c-worker-hello-blobstore|examples/cloudflare-workers/hello-blobstore/Uploads.java|--java-source-path rontolisp-java-wit/src/main/java:rontolisp-java-wasi-blobstore/src/main/java:rontolisp-java-wasi-blobstore/src/main/resources|--no-wasi --host-boundary=streaming --host-output --optimize=closed --emit-worker-entry|
+c-worker-hello-config|examples/cloudflare-workers/hello-config/Greeting.java|--java-source-path rontolisp-java-wit/src/main/java:rontolisp-java-wasi-config/src/main/java:rontolisp-java-wasi-config/src/main/resources|--no-wasi --host-output --optimize=closed --emit-worker-entry|
+c-worker-hello-java-closed|examples/cloudflare-workers/hello-java/Worker.java||--no-wasi --emit-js-glue --optimize=closed|
+c-component-hello-servlet-closed|examples/java/hello-servlet/src/main/java/HelloServlet.java|--java-source-path servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--component --optimize=closed|
+c-component-hello-servlet|examples/java/hello-servlet/src/main/java/HelloServlet.java|--java-source-path servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0|--component|
+c-component-http-server|examples/java/http/Server.java||--component|
+c-hello-java-closed|examples/java/hello-java/src/main/java/Hello.java||--optimize=closed|
+c-component-spring-di|examples/java/spring-di/src/main/java/com/example/spring/Application.java|--java-source-path examples/java/spring-di/src/main/resources --java-source-dep org.springframework:spring-context:7.1.0|--component|

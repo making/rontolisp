@@ -13548,6 +13548,27 @@ public final class LispMacroExpander {
 				callOf(btLock ? ACQUIRE_LOCK_QUALIFIED : MUTEX_ACQUIRE_QUALIFIED, var), guarded));
 	}
 
+	/**
+	 * Expands {@code (rontolisp:with-mutex (mutex-form) body...)} where taking and giving
+	 * up a mutex do nothing -- the WASM backends, single-threaded by construction, whose
+	 * acquire and release are the identity: the mutex form for its effects, then the
+	 * body, whose values are the form's as {@link #expandWithMutex}'s
+	 * {@code unwind-protect} hands them back. With no release to run no exit needs a
+	 * handler.
+	 * @param cons the with-mutex expression
+	 * @return the expanded expression
+	 */
+	public static LispVal expandWithMutexUncontended(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		String name = parts.get(0).print();
+		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons spec) || !(spec.cdr() instanceof LispNil)) {
+			throw new UnsupportedOperationException(
+					name + " expects a one-element lock spec: (" + name + " (mutex-form) body...)");
+		}
+		return listToCons(
+				List.of(new LispSymbol(LispNames.PROGN), spec.car(), prognOrNil(parts.subList(2, parts.size()))));
+	}
+
 	private static final String USOCKET_SOCKET_CONNECT_QUALIFIED = LispNames.USOCKET_PKG + ":"
 			+ LispNames.USOCKET_SOCKET_CONNECT;
 
