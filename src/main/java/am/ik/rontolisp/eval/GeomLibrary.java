@@ -98,6 +98,17 @@ public final class GeomLibrary {
 	}
 
 	/**
+	 * As {@link #isGeomQualified(String)}, of a symbol: read off its
+	 * {@link LispSymbol#qualifiedName()}.
+	 * @param symbol the symbol
+	 * @return whether it is one
+	 */
+	public static boolean isGeomQualified(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
+		return qn != null && LispNames.GEOM_PKG.equals(qn.pkg());
+	}
+
+	/**
 	 * The four CLOS classes {@code geom.lisp} defines, in every spelling that names one.
 	 * A form may reach a geom class without calling a geom function -- a
 	 * {@code defmethod} specializer, a {@code typep}, a {@code typecase} clause, a
@@ -167,7 +178,7 @@ public final class GeomLibrary {
 
 		private void trackTopLevelInPackage(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case LispString str -> str.value();
@@ -177,11 +188,6 @@ public final class GeomLibrary {
 			}
 		}
 
-		private static String member(String name) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-			return qn == null ? name : qn.member();
-		}
-
 		private void detect(LispVal form) {
 			while (true) {
 				if (this.found) {
@@ -189,7 +195,7 @@ public final class GeomLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						if (isGeomQualified(sym.name()) || (LispNames.GEOM_PKG.equals(this.currentPackage)
+						if (isGeomQualified(sym) || (LispNames.GEOM_PKG.equals(this.currentPackage)
 								&& PackageRegistry.geomFunctionNames().contains(sym.name().toUpperCase(Locale.ROOT)))) {
 							this.found = true;
 						}

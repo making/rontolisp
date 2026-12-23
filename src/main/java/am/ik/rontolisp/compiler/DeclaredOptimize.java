@@ -64,10 +64,10 @@ public final class DeclaredOptimize {
 			for (LispVal spec : ((LispCons) form).cdr() instanceof LispCons specs ? specs.toList()
 					: List.<LispVal>of()) {
 				if (spec instanceof LispCons specifier && specifier.isProperList()
-						&& specifier.car() instanceof LispSymbol head && "OPTIMIZE".equals(plainName(head.name()))) {
+						&& specifier.car() instanceof LispSymbol head && "OPTIMIZE".equals(head.unqualifiedName())) {
 					for (LispVal option : specifier.toList().subList(1, specifier.toList().size())) {
 						if (option instanceof LispCons quality && quality.isProperList() && quality.toList().size() == 2
-								&& quality.car() instanceof LispSymbol name && "SPEED".equals(plainName(name.name()))
+								&& quality.car() instanceof LispSymbol name && "SPEED".equals(name.unqualifiedName())
 								&& quality.toList().get(1) instanceof LispInteger value) {
 							speed = value;
 						}
@@ -76,11 +76,6 @@ public final class DeclaredOptimize {
 			}
 		}
 		return speed != null && speed.value() == 0;
-	}
-
-	private static String plainName(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 }

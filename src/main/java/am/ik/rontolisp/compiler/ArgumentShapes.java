@@ -226,7 +226,7 @@ public final class ArgumentShapes {
 
 	/** A type-specifier symbol's name with any package qualifier stripped. */
 	private static String plainName(LispSymbol sym) {
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qualified = sym.qualifiedName();
 		return qualified == null ? sym.name() : qualified.member();
 	}
 

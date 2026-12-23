@@ -191,7 +191,7 @@ public final class EnvironmentLibrary {
 					// matches every referenced binding (mirrors
 					// WitImportInliner.collectNames).
 					names.add(sym.name().toLowerCase(java.util.Locale.ROOT));
-					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+					PackageRegistry.QualifiedName qn = sym.qualifiedName();
 					if (qn != null) {
 						names.add(qn.member());
 						names.add(qn.member().toLowerCase(java.util.Locale.ROOT));

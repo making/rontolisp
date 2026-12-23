@@ -14521,7 +14521,7 @@ public final class LispNames {
 		if (elementType instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& cons.cdr() instanceof LispCons widthCell && widthCell.car() instanceof LispInteger width
 				&& widthCell.cdr() instanceof LispNil) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+			PackageRegistry.QualifiedName qn = head.qualifiedName();
 			if (UNSIGNED_BYTE.equals(qn == null ? head.name() : qn.member())
 					&& (width.value() == 8 || width.value() == 16 || width.value() == 32)) {
 				return (int) width.value();
@@ -14569,7 +14569,7 @@ public final class LispNames {
 				|| !(spec.cdr() instanceof LispCons rest)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
 		boolean carriesElementType = switch (qn == null ? head.name() : qn.member()) {
 			case "VECTOR", "ARRAY", "SIMPLE-ARRAY" -> true;
 			default -> false;

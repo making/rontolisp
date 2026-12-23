@@ -79,8 +79,9 @@ public final class SlotProtocol {
 	 * @return true for a protocol generic
 	 */
 	public static boolean isProtocolGenericName(LispVal name) {
-		if (name instanceof LispCons setf && setf.car() instanceof LispSymbol head && "SETF".equals(member(head.name()))
-				&& setf.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol place) {
+		if (name instanceof LispCons setf && setf.car() instanceof LispSymbol head
+				&& "SETF".equals(head.unqualifiedName()) && setf.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol place) {
 			return isProtocolGenericName(place.name());
 		}
 		return name instanceof LispSymbol sym && isProtocolGenericName(sym.name());
@@ -96,11 +97,6 @@ public final class SlotProtocol {
 				? name.substring(ClosRegistry.SETF_FUNCTION_PREFIX.length()) : name;
 		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(spelled);
 		return qualified != null && PACKAGE.equals(qualified.pkg()) && GENERIC_MEMBERS.contains(qualified.member());
-	}
-
-	private static String member(String name) {
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
-		return qualified == null ? name : qualified.member();
 	}
 
 	private static String readSource() {

@@ -192,7 +192,7 @@ public final class ClackEnv {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol sym)) {
 			return false;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg())
 				&& (LispNames.HTTP_HANDLER.equals(qn.member()) || LispNames.HTTP_SERVER_START.equals(qn.member()));
 	}

@@ -751,7 +751,7 @@ public final class ReadBeforeStore {
 		if (head.name().equals(PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, LispNames.COMPONENT_IMPORT))) {
 			return true;
 		}
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(head.name());
+		PackageRegistry.QualifiedName qualified = head.qualifiedName();
 		return qualified != null && LispNames.RONTOLISP_PKG.equals(qualified.pkg())
 				&& (LispNames.WASM_IMPORT.equals(qualified.member()) || LispNames.WASM_EXPORT.equals(qualified.member())
 						|| LispNames.JVM_EXPORT.equals(qualified.member()));

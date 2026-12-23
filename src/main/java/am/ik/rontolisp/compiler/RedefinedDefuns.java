@@ -244,7 +244,7 @@ public final class RedefinedDefuns {
 			return false;
 		}
 		if (cons.car() instanceof LispSymbol head) {
-			String op = member(head.name());
+			String op = head.unqualifiedName();
 			if (LispNames.isQuote(op) || LispNames.FUNCTION.equals(op)) {
 				return namesFmakunbound(cons.cdr());
 			}
@@ -267,7 +267,7 @@ public final class RedefinedDefuns {
 	/** Whether a datum or a {@code #'} form names {@code fmakunbound} as a value. */
 	private static boolean namesFmakunbound(LispVal datum) {
 		if (datum instanceof LispSymbol symbol) {
-			return LispNames.FMAKUNBOUND.equals(member(symbol.name()));
+			return LispNames.FMAKUNBOUND.equals(symbol.unqualifiedName());
 		}
 		LispVal node = datum;
 		while (node instanceof LispCons cell) {
@@ -283,7 +283,7 @@ public final class RedefinedDefuns {
 		if (!(place instanceof LispCons cons) || !(cons.car() instanceof LispSymbol accessor) || !cons.isProperList()) {
 			return false;
 		}
-		String op = member(accessor.name());
+		String op = accessor.unqualifiedName();
 		return (LispNames.SYMBOL_FUNCTION.equals(op) || LispNames.FDEFINITION.equals(op)) && cons.toList().size() > 1
 				&& literalName(cons.toList().get(1)) == null;
 	}
@@ -292,7 +292,7 @@ public final class RedefinedDefuns {
 		LispVal node = form;
 		while (node instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol head) {
-				String op = member(head.name());
+				String op = head.unqualifiedName();
 				if (LispNames.isQuote(op)) {
 					return;
 				}
@@ -327,7 +327,7 @@ public final class RedefinedDefuns {
 
 	private static void addPlaceName(LispVal place, Set<String> written) {
 		if (place instanceof LispCons cons && cons.car() instanceof LispSymbol accessor && cons.isProperList()) {
-			String op = member(accessor.name());
+			String op = accessor.unqualifiedName();
 			if (LispNames.SYMBOL_FUNCTION.equals(op) || LispNames.FDEFINITION.equals(op)) {
 				addLiteralName(cons.toList(), written);
 			}
@@ -346,13 +346,13 @@ public final class RedefinedDefuns {
 
 	private static @Nullable String literalName(LispVal arg) {
 		return arg instanceof LispCons quote && quote.car() instanceof LispSymbol head
-				&& LispNames.isQuote(member(head.name())) && quote.cdr() instanceof LispCons datum
+				&& LispNames.isQuote(head.unqualifiedName()) && quote.cdr() instanceof LispCons datum
 						? functionName(datum.car()) : null;
 	}
 
 	private static @Nullable String topLevelDefunName(LispVal form) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
-				&& LispNames.DEFUN.equals(member(head.name())) && cons.cdr() instanceof LispCons nameCell
+				&& LispNames.DEFUN.equals(head.unqualifiedName()) && cons.cdr() instanceof LispCons nameCell
 				&& nameCell.cdr() instanceof LispCons ? functionName(nameCell.car()) : null;
 	}
 
@@ -366,7 +366,7 @@ public final class RedefinedDefuns {
 		}
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& cons.cdr() instanceof LispCons nameCell) {
-			String op = member(head.name());
+			String op = head.unqualifiedName();
 			if (LispNames.DEFGENERIC.equals(op) || LispNames.DEFMETHOD.equals(op)) {
 				return functionName(nameCell.car());
 			}

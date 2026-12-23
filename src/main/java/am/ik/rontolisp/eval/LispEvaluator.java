@@ -2318,7 +2318,7 @@ public final class LispEvaluator {
 			// time under the caller's handlers: register it the way a nested
 			// defpackage does, so its clause errors are catchable conditions.
 			if (args.get(0) instanceof LispCons form && form.car() instanceof LispSymbol head
-					&& LispNames.DEFPACKAGE.equals(LispSymbol.memberName(head.name()))) {
+					&& LispNames.DEFPACKAGE.equals(head.memberName())) {
 				return registerRuntimeDefpackage(form);
 			}
 			return evalDatum(args.get(0), true);
@@ -6433,7 +6433,7 @@ public final class LispEvaluator {
 		}
 		List<LispVal> parts = cons.toList();
 		if (parts.size() == 3 && parts.get(2) instanceof LispCons quoted && quoted.car() instanceof LispSymbol head
-				&& LispNames.QUOTE.equals(plainName(head.name())) && quoted.cdr() instanceof LispCons specCell) {
+				&& LispNames.QUOTE.equals(head.unqualifiedName()) && quoted.cdr() instanceof LispCons specCell) {
 			seedMopClassesForTypeSpecifier(specCell.car());
 		}
 	}
@@ -6451,7 +6451,7 @@ public final class LispEvaluator {
 			switch (specifier) {
 				case LispSymbol sym -> this.closRegistry.ensureMopClassesSeededFor(sym.name());
 				case LispCons cons -> {
-					if (!(cons.car() instanceof LispSymbol head) || !LispNames.QUOTE.equals(plainName(head.name()))) {
+					if (!(cons.car() instanceof LispSymbol head) || !LispNames.QUOTE.equals(head.unqualifiedName())) {
 						seedMopClassesForTypeSpecifier(cons.car());
 						specifier = cons.cdr();
 						continue;
@@ -6462,12 +6462,6 @@ public final class LispEvaluator {
 			}
 			return;
 		}
-	}
-
-	/** The package-stripped member name of a possibly qualified symbol name. */
-	private static String plainName(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 	/**
@@ -6730,7 +6724,7 @@ public final class LispEvaluator {
 	@org.jspecify.annotations.Nullable
 	static String goTagKey(@org.jspecify.annotations.Nullable LispVal tag) {
 		if (tag instanceof LispSymbol tagSym) {
-			return plainName(tagSym.name());
+			return tagSym.unqualifiedName();
 		}
 		if (tag instanceof LispInteger tagInt) {
 			return String.valueOf(tagInt.value());
@@ -6868,7 +6862,7 @@ public final class LispEvaluator {
 			return !(slotNames instanceof LispNil);
 		}
 		for (LispVal cursor = slotNames; cursor instanceof LispCons cell; cursor = cell.cdr()) {
-			if (cell.car() instanceof LispSymbol name && plainName(name.name()).equalsIgnoreCase(slot.baseName())) {
+			if (cell.car() instanceof LispSymbol name && name.unqualifiedName().equalsIgnoreCase(slot.baseName())) {
 				return true;
 			}
 		}
@@ -6890,7 +6884,7 @@ public final class LispEvaluator {
 		if (!(instance instanceof LispInstance inst) || !(slotName instanceof LispSymbol slotSym)) {
 			return null;
 		}
-		String base = plainName(slotSym.name());
+		String base = slotSym.unqualifiedName();
 		// A :allocation :class slot answers its shared cell, never the instance
 		// mirror -- the registry's effective spec (inherited or re-declared) names the
 		// cell the instance's own class shares.
@@ -7188,8 +7182,7 @@ public final class LispEvaluator {
 			}
 			return new LispCons(cons.car(), new LispCons(datum, LispNil.INSTANCE));
 		}
-		if (inCode && cons.car() instanceof LispSymbol dataOp
-				&& LispNames.DEFPACKAGE.equals(LispSymbol.memberName(dataOp.name()))) {
+		if (inCode && cons.car() instanceof LispSymbol dataOp && LispNames.DEFPACKAGE.equals(dataOp.memberName())) {
 			// defpackage's clauses are unevaluated data: alexandria-2 splices its
 			// re-export list as (:export . #.(let ...)).
 			LispVal rest = resolveReadTimeEval(cons.cdr(), false, values);
@@ -10670,7 +10663,7 @@ public final class LispEvaluator {
 		while (true) {
 			switch (form) {
 				case LispSymbol sym -> {
-					return TorchLibrary.isTorchQualified(sym.name());
+					return TorchLibrary.isTorchQualified(sym);
 				}
 				case LispCons cons -> {
 					if (referencesTorch(cons.car())) {
@@ -10697,7 +10690,7 @@ public final class LispEvaluator {
 		while (true) {
 			switch (form) {
 				case LispSymbol sym -> {
-					return GeomLibrary.isGeomQualified(sym.name());
+					return GeomLibrary.isGeomQualified(sym);
 				}
 				case LispCons cons -> {
 					if (referencesGeom(cons.car())) {
@@ -13568,7 +13561,7 @@ public final class LispEvaluator {
 			return new LispVal[] { parts.get(1), parts.get(2) };
 		}
 		if (parts.size() == 2 && parts.get(1) instanceof LispCons inner && inner.isProperList()
-				&& inner.car() instanceof LispSymbol op && LispNames.DIV.equals(plainName(op.name()))) {
+				&& inner.car() instanceof LispSymbol op && LispNames.DIV.equals(op.unqualifiedName())) {
 			List<LispVal> divParts = inner.toList();
 			if (divParts.size() == 3) {
 				return new LispVal[] { divParts.get(1), divParts.get(2) };
@@ -14067,7 +14060,7 @@ public final class LispEvaluator {
 	}
 
 	private static Definition definition(LispCons source, LispVal lambdaList, @Nullable String documentation) {
-		String operator = source.car() instanceof LispSymbol head ? LispSymbol.memberName(head.name()) : "DEFUN";
+		String operator = source.car() instanceof LispSymbol head ? head.memberName() : "DEFUN";
 		return source instanceof LocatedCons located && located.line() >= 1
 				? new Definition(operator, lambdaList, documentation, located.file(), located.line())
 				: new Definition(operator, lambdaList, documentation, null, 0);
@@ -14340,7 +14333,7 @@ public final class LispEvaluator {
 	 */
 	private static boolean isEnsureClassDriverCall(LispVal form) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-				&& LispNames.ENSURE_CLASS_WITH_METACLASS.equals(plainName(op.name()));
+				&& LispNames.ENSURE_CLASS_WITH_METACLASS.equals(op.unqualifiedName());
 	}
 
 	/**
@@ -15360,7 +15353,7 @@ public final class LispEvaluator {
 	private LispVal evalMacroletForm(LispVal form, Environment env, boolean topLevel) {
 		LispVal expanded = inSitePackage(env, () -> UserMacroExpander.expandMacroCall(form, this));
 		if (expanded instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol head) {
-			switch (memberName(head.name())) {
+			switch (head.unqualifiedName()) {
 				case LispNames.PROGN:
 					return evalMacroletMembers(cons.toList().subList(1, cons.toList().size()), env, topLevel);
 				case LispNames.EVAL_WHEN:
@@ -16116,7 +16109,7 @@ public final class LispEvaluator {
 		if (this.setfExpanders.isEmpty() || !form.isProperList() || !(form.car() instanceof LispSymbol head)) {
 			return null;
 		}
-		String operator = memberName(head.name());
+		String operator = head.unqualifiedName();
 		boolean pushes = LispNames.PUSH.equals(operator) || LispNames.PUSHNEW.equals(operator);
 		List<LispVal> parts = form.toList();
 		int placeAt = pushes ? 2 : 1;
@@ -16797,7 +16790,7 @@ public final class LispEvaluator {
 	private LispVal compileLambdaExpression(LispVal lambdaExpression) {
 		LispVal definition = MopEvalCapture.foldClassMetaobjects(lambdaExpression, this.closRegistry);
 		if (!(definition instanceof LispCons defCons) || !(defCons.car() instanceof LispSymbol head)
-				|| !LispNames.LAMBDA.equals(memberName(head.name())) || !defCons.isProperList()) {
+				|| !LispNames.LAMBDA.equals(head.unqualifiedName()) || !defCons.isProperList()) {
 			throw new LispEvalException(
 					LispNames.COMPILE + " expects a (lambda ...) definition, got " + lambdaExpression.print());
 		}
@@ -17079,7 +17072,7 @@ public final class LispEvaluator {
 			// qualified spelling (CL: the qualifier says where the symbol lives, not
 			// what it names). A #.*package* splice re-resolved as quoted data arrives
 			// qualified (rte-pkg::rte-pkg) and still designates RTE-PKG.
-			case LispSymbol sym -> LispSymbol.memberName(sym.name());
+			case LispSymbol sym -> sym.memberName();
 			// nil is the symbol named "NIL", so it designates a package by that name --
 			// which no image has, so (find-package nil) is nil rather than a type error.
 			case LispNil ignored -> "NIL";
@@ -20420,7 +20413,7 @@ public final class LispEvaluator {
 				|| !(rest.cdr() instanceof LispNil) || !(rest.car() instanceof LispSymbol name)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name.name());
+		PackageRegistry.QualifiedName qualified = name.qualifiedName();
 		String member = qualified == null ? name.name() : qualified.member();
 		return switch (member) {
 			case "LIST" -> "LIST";

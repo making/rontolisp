@@ -1813,7 +1813,7 @@ public final class ClosRegistry {
 			if (named instanceof LispCons explicit && explicit.car() instanceof LispSymbol keyword) {
 				return keyword.name();
 			}
-			return named instanceof LispSymbol var ? ":" + plainNameOf(var.name()) : null;
+			return named instanceof LispSymbol var ? ":" + var.unqualifiedName() : null;
 		}
 
 		/**

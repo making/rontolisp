@@ -5294,7 +5294,7 @@ public final class Environment implements Scope {
 		LispFunction symbolName = new LispFunction(LispNames.SYMBOL_NAME, args -> {
 			requireArgCount(LispNames.SYMBOL_NAME, args, 1);
 			return switch (args.get(0)) {
-				case LispSymbol sym -> LispString.symbolName(LispSymbol.memberName(sym.name()));
+				case LispSymbol sym -> LispString.symbolName(sym.memberName());
 				// nil and t are the SYMBOLS NIL and T, so they coerce like any other
 				// symbol -- upcase-canonical, matching CL and the three compile backends
 				// (the interpreter used to answer "t"/"nil").
@@ -5322,7 +5322,7 @@ public final class Environment implements Scope {
 				// so (string :html) is "html" and (string 'pkg::sym) is "sym"
 				// (matches CL, and is what cl-who's maybe-downcase relies on to emit
 				// <html> not <:html>). Same spelling as symbol-name.
-				case LispSymbol sym -> LispString.symbolName(LispSymbol.memberName(sym.name()));
+				case LispSymbol sym -> LispString.symbolName(sym.memberName());
 				case LispChar c -> new LispString(new String(Character.toChars(c.codePoint())));
 				// nil and t are the SYMBOLS NIL and T: they coerce upcase-canonical like
 				// any other symbol, matching CL and the three compile backends (the
@@ -6030,7 +6030,7 @@ public final class Environment implements Scope {
 			case LispString str -> str.value();
 			// The symbol-name spelling: markers and package qualifiers are not part
 			// of the name.
-			case LispSymbol sym -> LispSymbol.memberName(sym.name());
+			case LispSymbol sym -> sym.memberName();
 			case LispChar c -> new String(Character.toChars(c.codePoint()));
 			// nil and t are SYMBOLS, so they designate strings like any other -- the same
 			// spelling the (string ...) builtin above gives them. quri's

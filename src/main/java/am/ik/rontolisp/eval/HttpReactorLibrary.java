@@ -117,9 +117,9 @@ public final class HttpReactorLibrary {
 
 	private static @Nullable String defunName(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-				&& LispNames.DEFUN.equals(member(op.name())) && cons.cdr() instanceof LispCons rest
+				&& LispNames.DEFUN.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons rest
 				&& rest.car() instanceof LispSymbol name) {
-			return member(name.name());
+			return name.unqualifiedName();
 		}
 		return null;
 	}
@@ -151,11 +151,6 @@ public final class HttpReactorLibrary {
 		return false;
 	}
 
-	private static String member(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
-	}
-
 	private static final class Walker {
 
 		private boolean found;
@@ -164,7 +159,7 @@ public final class HttpReactorLibrary {
 
 		private void trackTopLevelInPackage(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case am.ik.rontolisp.LispString str -> str.value();
@@ -181,7 +176,7 @@ public final class HttpReactorLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+						PackageRegistry.QualifiedName qn = sym.qualifiedName();
 						String name = qn == null ? sym.name() : qn.member();
 						boolean rontolispQualified = qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg());
 						boolean inRontolisp = qn == null && LispNames.RONTOLISP_PKG.equals(this.currentPackage);

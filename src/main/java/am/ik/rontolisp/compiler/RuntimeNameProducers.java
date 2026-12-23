@@ -108,11 +108,11 @@ public final class RuntimeNameProducers {
 	 * resolution -- {@code GenericDispatchNarrowing} runs before it, the backends' gate
 	 * after.
 	 */
-	private static boolean buildsSymbols(String name) {
-		if (BUILDS_SYMBOLS.contains(name)) {
+	private static boolean buildsSymbols(LispSymbol symbol) {
+		if (BUILDS_SYMBOLS.contains(symbol.name())) {
 			return true;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
 		return qn != null && UiopExports.denotes(qn.pkg(), qn.member(), LispNames.SYMBOL_CALL);
 	}
 
@@ -165,7 +165,7 @@ public final class RuntimeNameProducers {
 
 	private static boolean scanBuilders(LispVal val) {
 		if (val instanceof LispSymbol sym) {
-			return buildsSymbols(sym.name());
+			return buildsSymbols(sym);
 		}
 		LispVal cur = val;
 		if (isKeywordPackageIntern(cur)) {

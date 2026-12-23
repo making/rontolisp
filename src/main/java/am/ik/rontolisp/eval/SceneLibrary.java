@@ -120,6 +120,17 @@ public final class SceneLibrary {
 	}
 
 	/**
+	 * As {@link #isSceneQualified(String)}, of a symbol: read off its
+	 * {@link LispSymbol#qualifiedName()}.
+	 * @param symbol the symbol
+	 * @return whether it is one
+	 */
+	public static boolean isSceneQualified(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
+		return qn != null && LispNames.SCENE_PKG.equals(qn.pkg());
+	}
+
+	/**
 	 * The compile-path pre-pass: when the program references the {@code scene} package (a
 	 * {@code scene:}/{@code scene::} qualified symbol anywhere, or a bare exported name
 	 * while {@code (in-package scene)} is in effect), prepends the library definitions. A
@@ -149,7 +160,7 @@ public final class SceneLibrary {
 
 		private void trackTopLevelInPackage(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case LispString str -> str.value();
@@ -159,11 +170,6 @@ public final class SceneLibrary {
 			}
 		}
 
-		private static String member(String name) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-			return qn == null ? name : qn.member();
-		}
-
 		private void detect(LispVal form) {
 			while (true) {
 				if (this.found) {
@@ -171,7 +177,7 @@ public final class SceneLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						if (isSceneQualified(sym.name()) || (LispNames.SCENE_PKG.equals(this.currentPackage)
+						if (isSceneQualified(sym) || (LispNames.SCENE_PKG.equals(this.currentPackage)
 								&& PackageRegistry.sceneFunctionNames()
 									.contains(sym.name().toUpperCase(Locale.ROOT)))) {
 							this.found = true;

@@ -364,7 +364,7 @@ final class ConstantCaseArmPruner {
 				form = cons.cdr();
 			}
 			if (form instanceof LispSymbol sym) {
-				String member = LispSymbol.memberName(sym.name());
+				String member = sym.memberName();
 				return "READ".equals(member) || "READ-FROM-STRING".equals(member)
 						|| "READ-PRESERVING-WHITESPACE".equals(member);
 			}
@@ -426,7 +426,7 @@ final class ConstantCaseArmPruner {
 									markers = true;
 									break;
 								}
-								required.add(LispSymbol.memberName(param.name()));
+								required.add(param.memberName());
 							}
 							else {
 								// A non-symbol in the required section: unmappable.
@@ -548,7 +548,7 @@ final class ConstantCaseArmPruner {
 					}
 					case LispNames.DEFGENERIC -> {
 						if (parts.size() < 2 || !(parts.get(1) instanceof LispSymbol generic)
-								|| PackageRegistry.isClSymbol(LispSymbol.memberName(generic.name()))) {
+								|| PackageRegistry.isClSymbol(generic.memberName())) {
 							continue;
 						}
 						methodNames.add(generic.name());
@@ -561,7 +561,7 @@ final class ConstantCaseArmPruner {
 					}
 					case LispNames.DEFMETHOD -> {
 						if (parts.size() < 2 || !(parts.get(1) instanceof LispSymbol generic)
-								|| PackageRegistry.isClSymbol(LispSymbol.memberName(generic.name()))) {
+								|| PackageRegistry.isClSymbol(generic.memberName())) {
 							continue;
 						}
 						methodNames.add(generic.name());
@@ -710,15 +710,14 @@ final class ConstantCaseArmPruner {
 						return;
 					}
 					List<LispVal> parts = cons.toList();
-					switch (LispSymbol.memberName(op.name())) {
+					switch (op.memberName()) {
 						case LispNames.QUOTE -> scanEscapes(parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE, true);
 						case LispNames.FUNCTION -> {
 							if (parts.size() > 1 && parts.get(1) instanceof LispSymbol fnName) {
 								escapeName(fnName.name());
 							}
 							else if (parts.size() > 1 && parts.get(1) instanceof LispCons setter
-									&& setter.car() instanceof LispSymbol setf
-									&& "SETF".equals(LispSymbol.memberName(setf.name()))
+									&& setter.car() instanceof LispSymbol setf && "SETF".equals(setf.memberName())
 									&& setter.cdr() instanceof LispCons cell
 									&& cell.car() instanceof LispSymbol place) {
 								// #'(setf acc): a first-class writer this walk cannot see
@@ -908,7 +907,7 @@ final class ConstantCaseArmPruner {
 				return ValueSet.ofTop();
 			}
 			List<LispVal> parts = cons.toList();
-			String member = LispSymbol.memberName(op.name());
+			String member = op.memberName();
 			switch (member) {
 				case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE -> {
 					return quotedValue(parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE);
@@ -1352,7 +1351,7 @@ final class ConstantCaseArmPruner {
 				}
 				return;
 			}
-			switch (LispSymbol.memberName(op.name())) {
+			switch (op.memberName()) {
 				case "SLOT-VALUE" -> {
 					walkSequence(parts, 1, env, deadArms);
 					String member = parts.size() > 2 ? quotedSymbolMember(parts.get(2)) : null;
@@ -1494,7 +1493,7 @@ final class ConstantCaseArmPruner {
 
 		private static boolean isCaseDefaultHead(LispVal head) {
 			return head instanceof LispTrue || head instanceof LispSymbol sym
-					&& ("T".equals(sym.name()) || LispNames.OTHERWISE.equals(LispSymbol.memberName(sym.name())));
+					&& ("T".equals(sym.name()) || LispNames.OTHERWISE.equals(sym.memberName()));
 		}
 
 		/** The eql-comparable constants of one case-clause head (a key or a key list). */
@@ -1603,7 +1602,7 @@ final class ConstantCaseArmPruner {
 		private static void poisonSetqTargets(LispVal form, Env env) {
 			while (form instanceof LispCons cons) {
 				if (cons.car() instanceof LispSymbol op && cons.isProperList()) {
-					String member = LispSymbol.memberName(op.name());
+					String member = op.memberName();
 					List<LispVal> parts = cons.toList();
 					switch (member) {
 						case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE -> {
@@ -1668,7 +1667,7 @@ final class ConstantCaseArmPruner {
 			}
 			if (place instanceof LispCons cons && cons.car() instanceof LispSymbol op && cons.isProperList()) {
 				List<LispVal> parts = cons.toList();
-				switch (LispSymbol.memberName(op.name())) {
+				switch (op.memberName()) {
 					case "LDB", "MASK-FIELD", "THE" -> {
 						if (parts.size() > 2) {
 							poisonPlace(parts.get(2), env);
@@ -1712,7 +1711,7 @@ final class ConstantCaseArmPruner {
 			while (true) {
 				switch (form) {
 					case LispSymbol sym -> {
-						return names.contains(LispSymbol.memberName(sym.name()));
+						return names.contains(sym.memberName());
 					}
 					case LispCons cons -> {
 						if (containsAnySymbol(cons.car(), names)) {

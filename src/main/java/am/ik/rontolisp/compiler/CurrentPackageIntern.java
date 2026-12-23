@@ -180,7 +180,7 @@ public final class CurrentPackageIntern {
 	}
 
 	private static int designatorArgument(LispSymbol head) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
 		if (qn == null) {
 			return FunctionDesignators.designatorArgument(head.name());
 		}
@@ -203,7 +203,7 @@ public final class CurrentPackageIntern {
 	// The operator spelled bare or cl-qualified, as the reader leaves it before package
 	// resolution.
 	private static boolean isClOperator(LispSymbol head, String member) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
 		if (qn == null) {
 			return member.equals(head.name());
 		}

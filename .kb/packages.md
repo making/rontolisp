@@ -332,6 +332,19 @@ the interpreter, prelude defuns elsewhere. `runtimePackageNicknames` keeps the r
 SWANK's prompt; a package row keeps `COMMON-LISP` as a designator, so
 `uiop:package-definition-form`'s `(:USE "COMMON-LISP")` reads back.
 
+## A symbol keeps its split
+**`LispSymbol.qualifiedName()` is `splitQualified` of the name, kept in the symbol object from the
+first ask** (`unqualifiedName()`, the member or the name as it is; `memberName()`, the
+`symbol-name` spelling): the split is a function of the name, and the compile path's walks ask it
+of every symbol they meet, dozens of walks over the same objects. A walk that holds a symbol asks
+the symbol; `splitQualified(String)` stays for a name with no object. Measured on the Spring Boot
+Worker by the native binary (2026-12-23): `splitQualified` was 9.9 to 11.4 CPU s of a compile
+over all threads, the `indexOf(':')` stub 45% of it and the load of the string's fields as much
+again. Cost: a symbol is 24 bytes in the native image where it was 16 (24 on HotSpot either way);
+that compile holds 3.1 M symbols at most (`jcmd GC.class_histogram` of it on a JVM every 30 s),
+so 25 MB. The compile's numbers: [spring-native-lessons.md](spring-native-lessons.md), "What a
+phase is made of".
+
 ## Package-local nicknames
 SBCL's extension, on all four backends. `PackageRegistry.localNicknames`: per package, nickname to
 target, compared verbatim. Follows SBCL 2.2.9: the refusals (`CL`, `COMMON-LISP`, `KEYWORD`, the

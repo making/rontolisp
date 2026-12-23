@@ -145,7 +145,7 @@ public final class StdinLibrary {
 		while (true) {
 			switch (form) {
 				case LispSymbol sym -> {
-					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+					PackageRegistry.QualifiedName qn = sym.qualifiedName();
 					return qn != null && pkg.equals(qn.pkg()) && members.contains(qn.member());
 				}
 				case LispCons cons -> {
@@ -190,7 +190,7 @@ public final class StdinLibrary {
 					if (READ_NAMES.contains(sym.name())) {
 						return true;
 					}
-					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+					PackageRegistry.QualifiedName qn = sym.qualifiedName();
 					return qn != null && LispNames.CL_PKG.equals(qn.pkg()) && READ_NAMES.contains(qn.member());
 				}
 				case LispCons cons -> {
@@ -224,7 +224,7 @@ public final class StdinLibrary {
 		for (LispVal form : program) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && isDefunHead(head.name())
 					&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name.name());
+				PackageRegistry.QualifiedName qn = name.qualifiedName();
 				if (qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && member.equals(qn.member())) {
 					return true;
 				}
@@ -243,7 +243,7 @@ public final class StdinLibrary {
 					// record the lowercase twin too, so the member filter matches every
 					// referenced binding (mirrors WitImportInliner.collectNames).
 					names.add(sym.name().toLowerCase(java.util.Locale.ROOT));
-					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+					PackageRegistry.QualifiedName qn = sym.qualifiedName();
 					if (qn != null) {
 						names.add(qn.member());
 						names.add(qn.member().toLowerCase(java.util.Locale.ROOT));
