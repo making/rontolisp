@@ -1144,6 +1144,7 @@ gzip -9):
 | what the merge of constants shares left in place | 3,850,094 / 2,012,948 | 3,163 | 264,662 | 2,048,724 |
 | and a dispatch that grows by up to a sixth through the table | 3,851,226 / 2,014,002 | 3,164 | 257,196 | 1,956,808 |
 | and a name hashed by its last 32 bytes | 3,851,153 / 2,013,909 | 3,164 | 257,123 | 1,956,696 |
+| on `4afe64c9a`, and no call initializes a class the start-up initialized | 3,832,167 / 2,004,923 | 3,103 | 255,693 | 1,939,820 |
 
 - **`Object`'s three dispatchers are a search and one `return_call_indirect`**
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
@@ -1200,8 +1201,21 @@ gzip -9):
   hello-mvcfn `-Pspring`'s 1,354,888 -> 1,346,504, spring-boot-rest-client's 2,756,436 ->
   2,626,516, hello-servlet's 405,544 -> 401,528.
   **Left, the largest**: the two runtime bodies, `%class-annotations%placed` and its `%2`
-  (24,696 and 9,924: arms the same but for the global they read; through the table they grow by
-  651 B of 3,751), `ObjectUtils.arrayEquals` and the value printer.
+  (24,696 and 9,924; through the table they grow by 651 B of 3,751), `ObjectUtils.arrayEquals`
+  and the value printer.
+- **The arms still the same instructions but for one operand** (every `br_table` of Boot's
+  finished module of 3,851,153 B, 2026-12-23), and what reading the operand off a table by the
+  key would save, computed, none made:
+  - A callee: 2,963 arms, 26,736 B (`%jdk-methods`' parts, the makers), which
+    `WasmTabledArms` asked slot by slot.
+  - A global: 471, 3,975 B. 304 are `%jdk-fields`', the static fields a program writes; 40
+    `%class-annotations%placed`'s, each written once by the image where the instance starts:
+    an array in the globals' place saves some 0.5 KB, its writes nine bytes for four.
+  - A function's reference: 132, 1,580 B; 128 are `%class-annotations%placed`'s and its
+    `%2`'s (`ref.func X; ref.func X; return_call F`), two thirds of their arms: X the slot,
+    `table.get` at the key, some 1.1 KB.
+  - A constant: 141, 1,458 B, `%jdk-tests`' 80 arms of them, some 0.5 KB as a table in the
+    data; the 158 stubs of `%class-uses%placed`'s slots the same way some 1.9 KB.
 - **Measured and not made, each for a module it grows**
   ([wasm-function-body-size.md](wasm-function-body-size.md), "Keeping the dispatch ladder
   bounded"): a dispatcher's cases handing on the environment read once (Boot's Worker
@@ -1209,8 +1223,7 @@ gzip -9):
   `GET /`, `_dispatch_0` 23,334 B and 243,608; Boot's component at `size` 10,654 B larger);
   with both every dispatcher of more than 256 cases in pages (4,245,879 / 2,101,144 and
   2,452,324 B, the request alone 108 -> 96 ms at load 30-40; `hello-ningle`'s and
-  `httpbin-ningle`'s Workers 1,882 and 1,768 B larger). Sized in
-  `.todo/o89-a-first-request-s-bodies-still-compiled-whole.md`.
+  `httpbin-ningle`'s Workers 1,882 and 1,768 B larger).
 
 ## The fold (`eval/StartupFold`)
 
@@ -1247,6 +1260,19 @@ budget's unit.
   value until a clause takes it. The roots are the module's exports (`%reactor-dispatch`) --
   not the heap's closures: one is walked when reached code calls it, all of them only where a
   call of anything is found.
+- **The call a use of a lazy class begins with is nil where the start-up initialized the class**
+  (`Image.initializes`: its `%done` variable is true, `:ENDED` in a program of threads, which a
+  Spring one is), and the initializer is dropped: nothing writes that variable again. The walk
+  decides the initializer's test, but a decided test, its call and the trap of its other arm
+  stay in the module: 201 functions of 31 B, 1,271 calls and a global each in Boot's Worker.
+  Raw / gzip -9 and the first `GET /`'s functions and machine code (2026-12-23, `4afe64c9a`):
+  Boot's Worker 3,849,834 / 2,012,168 -> 3,832,167 / 2,004,923, 3,166 and 1,958,904 B -> 3,103
+  and 1,939,820; its component 3,969,539 / 2,050,881 -> 3,951,116 / 2,043,769;
+  spring-boot-rest-client's Worker 3,933,625 / 2,051,473 -> 3,916,348 / 2,043,615;
+  rest-controller's 1,746,689 / 885,112 -> 1,740,652 / 882,281, 2,896 and 2,236,628 -> 2,847 and
+  2,223,208, its component 1,819,919 / 917,437 -> 1,813,644 / 915,216; mvcfn `-Pspring`'s
+  1,546,737 / 780,757 -> 1,544,887 / 779,923; hello-mvcfn `-Pspring`'s 737,880 / 414,344 ->
+  736,263 / 413,618. A program without an image is the same bytes.
 - **A value handed out is, of the instances, one handed out** (2026-12-11): the instance held in
   a container handed out, given to a built-in the walk knows nothing of, joined past what a
   value keeps is marked, and "handed out" never stands for an instance the walk kept to itself.
@@ -3325,7 +3351,9 @@ dropped (`numbered`, `sized`, `remmed`; their `Kept` twins kept), what a test af
 of a class the cast's type excludes leads to dropped and a test of nil kept (`castAway`,
 `castKept`), what a test of a class a string's, a class's or an interface's parameter excludes
 leads to dropped and tests of null, of a class implementing the interface and of an `Object`
-parameter kept (`wordTold`, `binTold`, `markTold`; `noneKept`, `lentKept`, `anyKept`), what a
+parameter kept (`wordTold`, `binTold`, `markTold`; `noneKept`, `lentKept`, `anyKept`), the call
+initializing a class the start-up initialized dropped with the initializer and one only the
+handler uses kept (`Early`, `Later`), what a
 test of a match's text as a `String`, and a method taking it for one, lead to kept (`matchKept`,
 `matchedKept`), what the fine walk's rules decide dropped, each by one function that stays where its rule
 is off (`thrownAway`, `pickedAway`, `givenAway`, `keyedAway`, `askedAway`), what they may not decide kept
