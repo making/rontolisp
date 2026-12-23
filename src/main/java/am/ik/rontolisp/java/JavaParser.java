@@ -90,6 +90,28 @@ final class JavaParser {
 
 	}
 
+	/**
+	 * What a guess of a look-ahead throws where it fails ({@link #speculating}): the
+	 * look-ahead answers no and reads nothing of it, so it carries no position -- a scan
+	 * of the source up to the token -- and no stack trace.
+	 */
+	private static final class GuessFailed extends LispReadException {
+
+		private static final long serialVersionUID = 1L;
+
+		GuessFailed() {
+			super("a guess of the parser failed");
+		}
+
+		@Override
+		public synchronized Throwable fillInStackTrace() {
+			return this;
+		}
+
+	}
+
+	private static final LispReadException GUESS_FAILED = new GuessFailed();
+
 	private static final Set<String> RESERVED = Set.of("abstract", "assert", "boolean", "break", "byte", "case",
 			"catch", "char", "class", "const", "continue", "default", "do", "double", "else", "enum", "extends",
 			"final", "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int", "interface",
@@ -126,6 +148,12 @@ final class JavaParser {
 	private final List<JavaToken> tokens;
 
 	private int p;
+
+	/**
+	 * How many look-aheads that answer no where the grammar does not fit are running: a
+	 * syntax error inside one is {@link #GUESS_FAILED}, never read.
+	 */
+	private int speculating;
 
 	/** How many tokens the operator {@link #operator} last answered spans. */
 	private int operatorWidth;
@@ -337,7 +365,8 @@ final class JavaParser {
 
 	private JavaToken expect(String spelling) {
 		if (!at(spelling)) {
-			throw error("expected '" + spelling + "' but found " + current().shown());
+			throw this.speculating > 0 ? GUESS_FAILED
+					: error("expected '" + spelling + "' but found " + current().shown());
 		}
 		return this.tokens.get(this.p++);
 	}
@@ -352,7 +381,7 @@ final class JavaParser {
 					+ " or a pattern is declared");
 		}
 		if (!atIdentifier()) {
-			throw error("expected an identifier but found " + current().shown());
+			throw this.speculating > 0 ? GUESS_FAILED : error("expected an identifier but found " + current().shown());
 		}
 		return this.tokens.get(this.p++).text();
 	}
@@ -362,6 +391,9 @@ final class JavaParser {
 	}
 
 	private LispReadException error(String message) {
+		if (this.speculating > 0) {
+			return GUESS_FAILED;
+		}
 		return new LispReadException(message, location(current().offset()), current().kind() == Kind.END);
 	}
 
@@ -631,6 +663,7 @@ final class JavaParser {
 	/** Whether a method is declared here; the position is left as it was. */
 	private boolean atMethod() {
 		int save = this.p;
+		this.speculating++;
 		try {
 			modifiers();
 			typeParameters();
@@ -647,6 +680,7 @@ final class JavaParser {
 		}
 		finally {
 			this.p = save;
+			this.speculating--;
 		}
 	}
 
@@ -1581,6 +1615,7 @@ final class JavaParser {
 	 */
 	private boolean atDeclaration() {
 		int save = this.p;
+		this.speculating++;
 		try {
 			finalModifier();
 			typeName();
@@ -1598,6 +1633,7 @@ final class JavaParser {
 		}
 		finally {
 			this.p = save;
+			this.speculating--;
 		}
 	}
 
@@ -1964,6 +2000,7 @@ final class JavaParser {
 			return true;
 		}
 		int save = this.p;
+		this.speculating++;
 		try {
 			typeName();
 			return atIdentifier() || at("_") || at("(");
@@ -1973,6 +2010,7 @@ final class JavaParser {
 		}
 		finally {
 			this.p = save;
+			this.speculating--;
 		}
 	}
 
@@ -2260,6 +2298,7 @@ final class JavaParser {
 
 	private boolean atCast() {
 		int save = this.p;
+		this.speculating++;
 		try {
 			this.p++;
 			TypeName type = typeName();
@@ -2293,6 +2332,7 @@ final class JavaParser {
 		}
 		finally {
 			this.p = save;
+			this.speculating--;
 		}
 	}
 
@@ -2521,6 +2561,7 @@ final class JavaParser {
 			return null;
 		}
 		int save = this.p;
+		this.speculating++;
 		try {
 			TypeName type = typeName();
 			if (at("::") && (type.dimensions() > 0 || !type.arguments().isEmpty() || type.enclosing() != null)) {
@@ -2532,6 +2573,9 @@ final class JavaParser {
 		}
 		catch (LispReadException ex) {
 			// no type stands here
+		}
+		finally {
+			this.speculating--;
 		}
 		this.p = save;
 		return null;

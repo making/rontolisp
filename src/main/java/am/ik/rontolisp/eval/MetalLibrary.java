@@ -100,6 +100,17 @@ public final class MetalLibrary {
 	}
 
 	/**
+	 * As {@link #isMetalQualified(String)}, of a symbol: read off its
+	 * {@link LispSymbol#qualifiedName()}.
+	 * @param symbol the symbol
+	 * @return whether it is one
+	 */
+	public static boolean isMetalQualified(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
+		return qn != null && LispNames.METAL_PKG.equals(qn.pkg());
+	}
+
+	/**
 	 * The compile-path pre-pass: when the program references the {@code metal} package (a
 	 * {@code metal:}/{@code metal::} qualified symbol anywhere, or a bare exported name
 	 * while {@code (in-package metal)} is in effect), prepends the library definitions. A
@@ -146,7 +157,7 @@ public final class MetalLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						if (isMetalQualified(sym.name()) || (LispNames.METAL_PKG.equals(this.currentPackage)
+						if (isMetalQualified(sym) || (LispNames.METAL_PKG.equals(this.currentPackage)
 								&& PackageRegistry.metalFunctionNames()
 									.contains(sym.name().toUpperCase(Locale.ROOT)))) {
 							this.found = true;

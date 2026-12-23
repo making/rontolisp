@@ -472,3 +472,29 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
   `splitQualified` was 1,138, `QuotedSharing.of` 51 where it was 188, `spelledTexts` 40
   where it was 112. **Measured, not taken**: `LispTrees.rebuildSpine`'s two lists and
   their arrays as one array (209 samples against 232, within a run's spread).
+- **Kept beside them (2026-12-23)**: the walks still asking a name for its split ask the
+  symbol (`splitQualified` 78 -> 67 samples), and the Java parser's failed guesses are one
+  exception made once ([java-frontend.md](java-frontend.md), "The lowering's passes":
+  `JavaParser.error` 102 samples -> none). Three binaries started together, three rounds
+  each, the Worker; wall s (the main thread's CPU s), the modules the same bytes:
+
+  | load | `70390f766` | `ae2f3ec29` | with all of the above |
+  | --- | --- | --- | --- |
+  | 10 rising to 50 | 289.9 (197.7) | 256.3 (171.3) | 270.4 (176.2) |
+  | 47 rising to 52 | 340.6 (246.6) | 319.2 (221.9) | 338.9 (233.0) |
+  | 52 rising to 74 | 326.2 (225.5) | 326.2 (215.8) | 317.1 (206.2) |
+
+  | load | `ae2f3ec29` | with all of the above | the same, the split asked anew each time |
+  | --- | --- | --- | --- |
+  | 30 rising to 48 | 265.2 (187.4) | 257.3 (182.3) | 264.9 (186.6) |
+  | 48 rising to 74 | 310.8 (208.1) | 309.1 (202.3) | 328.5 (213.8) |
+  | 64 falling to 46 | 277.0 (183.2) | 261.0 (174.9) | 264.7 (178.5) |
+
+  Against `70390f766` 2 to 20 s of wall, 14 to 22 of the main thread; against `ae2f3ec29`
+  the main thread 5 to 8 s shorter in the second rounds, the phases the walks run in by
+  the same medians as above (the splices -2.0, the backend behind the expansion -2.0, the
+  pruner -1.0, the image's order -0.7), while in the first rounds the untouched phases
+  moved by more (the fold 71.0 -> 79.1 and 75.5 -> 83.0 s, the lowering's first pass +2):
+  **trap: three binaries at once at load 50 move a compile's wall by up to 20 s either way**. The
+  split kept in the symbol is the gain: asked anew it gives back 4.3 s of the main thread
+  (median; the splices +2.2, the pruner +1.0).

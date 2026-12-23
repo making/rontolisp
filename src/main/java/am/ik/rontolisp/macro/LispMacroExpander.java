@@ -34928,7 +34928,7 @@ public final class LispMacroExpander {
 						|| LispNames.FORMATTER.equals(head.name())) {
 					return true;
 				}
-				if (signalRendersRuntimeControl(head.name(), cons) || reportRendersRuntimeControl(head.name(), cons)) {
+				if (signalRendersRuntimeControl(head, cons) || reportRendersRuntimeControl(head, cons)) {
 					return true;
 				}
 			}
@@ -34945,13 +34945,12 @@ public final class LispMacroExpander {
 	 * {@code with-simple-restart}'s format control and {@code cerror}'s continue control,
 	 * when not a literal string ({@link #expandWithSimpleRestart},
 	 * {@link #expandCerror}).
-	 * @param head the call's operator name, qualified or plain
+	 * @param head the call's operator, qualified or plain
 	 * @param cons the call
 	 * @return true when the expansion of this call may contain a renderer call
 	 */
-	private static boolean reportRendersRuntimeControl(String head, LispCons cons) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head);
-		String member = qn == null ? head : qn.member();
+	private static boolean reportRendersRuntimeControl(LispSymbol head, LispCons cons) {
+		String member = head.unqualifiedName();
 		LispVal control = null;
 		if (LispNames.CERROR.equals(member) && cons.cdr() instanceof LispCons controlCell) {
 			control = controlCell.car();
@@ -34978,13 +34977,12 @@ public final class LispMacroExpander {
 	 * </ul>
 	 * The scan runs on the SOURCE program, before the designator expansion, so it has to
 	 * repeat that case split rather than look for the renderer call.
-	 * @param head the call's operator name, qualified or plain
+	 * @param head the call's operator, qualified or plain
 	 * @param cons the call
 	 * @return true when the expansion of this call contains a renderer call
 	 */
-	private static boolean signalRendersRuntimeControl(String head, LispCons cons) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head);
-		String member = qn == null ? head : qn.member();
+	private static boolean signalRendersRuntimeControl(LispSymbol head, LispCons cons) {
+		String member = head.unqualifiedName();
 		boolean signalOperator = LispNames.ERROR.equals(member) || LispNames.WARN.equals(member)
 				|| LispNames.SIGNAL.equals(member) || LispNames.CERROR.equals(member);
 		if (!signalOperator || !cons.isProperList()) {
@@ -47870,7 +47868,7 @@ public final class LispMacroExpander {
 			if (LispNames.isQuote(name)) {
 				return false;
 			}
-			if (!name.startsWith(":") && operators.contains(memberOf(name))) {
+			if (!name.startsWith(":") && operators.contains(head.unqualifiedName())) {
 				return true;
 			}
 			if (functionValues && LispNames.FUNCTION.equals(name) && cons.cdr() instanceof LispCons fnCons
@@ -47909,7 +47907,7 @@ public final class LispMacroExpander {
 			if (LispNames.isQuote(name)) {
 				return false;
 			}
-			String member = memberOf(name);
+			String member = head.unqualifiedName();
 			if (!name.startsWith(":") && CONDITION_SIGNAL_FAMILY.contains(member)
 					&& cons.cdr() instanceof LispCons args) {
 				LispVal datum = LispNames.CERROR.equals(member) && args.cdr() instanceof LispCons next ? next.car()
@@ -47944,7 +47942,7 @@ public final class LispMacroExpander {
 			if (LispNames.isQuote(name)) {
 				return false;
 			}
-			if (!name.startsWith(":") && LispNames.HANDLER_CASE.equals(memberOf(name))
+			if (!name.startsWith(":") && LispNames.HANDLER_CASE.equals(head.unqualifiedName())
 					&& cons.cdr() instanceof LispCons protectedForm) {
 				for (LispVal rest = protectedForm.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
 					if (cell.car() instanceof LispCons clause && clauseTypeCanHoldWarning(clause.car())) {
