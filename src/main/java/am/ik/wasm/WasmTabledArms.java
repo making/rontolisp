@@ -3,6 +3,7 @@ package am.ik.wasm;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -219,7 +220,8 @@ public final class WasmTabledArms {
 		if (slotsBefore < 0) {
 			return module;
 		}
-		Plan plan = new Plan(types, typeKeys, funcType, numImports + entries.size(), paid, grown, slotsBefore);
+		Plan plan = new Plan(types, typeKeys, funcType, numImports + entries.size(), paid, grown, slotsBefore,
+				WasmInstanceRoom.referenced(sections), WasmInstanceRoom.left(WasmInstanceRoom.globals(sections), 0));
 		Map<Integer, byte[]> rewritten = new HashMap<>();
 		for (int d = 0; d < entries.size(); d++) {
 			byte[] entry = entries.get(d);
@@ -426,9 +428,17 @@ public final class WasmTabledArms {
 		/** The slots the module's table holds in front of this pass's. */
 		private final int slotsBefore;
 
+		/** The functions the module imports or names by anything but a call. */
+		private final BitSet referenced;
+
+		/** The most of them its instance has room for ({@link WasmInstanceRoom}). */
+		private final int mostReferenced;
+
 		Plan(TypeSection types, String[] typeKeys, int[] funcType, int functionsBefore, Set<Place> paid,
-				List<Grown> grown, int slotsBefore) {
+				List<Grown> grown, int slotsBefore, BitSet referenced, int mostReferenced) {
 			this.slotsBefore = slotsBefore;
+			this.referenced = referenced;
+			this.mostReferenced = mostReferenced;
 			this.types = types;
 			this.typeKeys = typeKeys;
 			this.funcType = funcType;
@@ -715,6 +725,7 @@ public final class WasmTabledArms {
 				this.addedTypes.add(best.type());
 			}
 			this.slots.addAll(best.slots());
+			best.slots().forEach(this.referenced::set);
 			return best.out();
 		}
 
@@ -770,6 +781,11 @@ public final class WasmTabledArms {
 			int slotCount = inline ? count : count + 1;
 			int base = this.slotsBefore + this.slots.size();
 			if (base + slotCount > MAX_SLOTS) {
+				return null;
+			}
+			BitSet named = (BitSet) this.referenced.clone();
+			Arrays.stream(labels, 0, slotCount).forEach(label -> named.set(armFunction[label]));
+			if (named.cardinality() > this.mostReferenced) {
 				return null;
 			}
 			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();

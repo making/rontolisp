@@ -23,9 +23,10 @@ import org.jspecify.annotations.Nullable;
  * Such forwarders are what {@link WasmRefTypeFolder} leaves of a dispatching runtime
  * helper once every arm but one is proved dead ({@code _rat_add} reduced to
  * {@code _big_add}, {@code _rat_cmp_bits} to {@code _rat_cmp}): the fold cannot delete
- * the function, but nothing needs the hop. Same-type is decided canonically, as
- * {@link WasmBodyFolder} decides it, so a redirected call validates against the target's
- * signature exactly as it did against the forwarder's.
+ * the function, but nothing needs the hop. {@link WasmUnusedParams} leaves others: a
+ * function that handed its parameters on behind one neither body reads. Same-type is
+ * decided canonically, as {@link WasmBodyFolder} decides it, so a redirected call
+ * validates against the target's signature exactly as it did against the forwarder's.
  */
 public final class WasmCallForwarding {
 

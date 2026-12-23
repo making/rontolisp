@@ -1054,7 +1054,11 @@ costs moves to the first request that shares its functions once the image holds 
 `DispatcherServlet`: 40 ms of run and as much of compilation; the first request with a
 `@PathVariable` then 80 ms for 20). `wrangler dev` 4.173 shows the same shape (load 3): the
 same Worker's first request 326-330 ms, the next with a `@PathVariable` 62-74, then 9;
-`rest-controller` 211-217, 19, 8. The scripts:
+`rest-controller` 211-217, 19, 8. V8's one full mark-compact (the heap some 25 MB, `perf_hooks`'
+`gc` entries) falls into Boot's `_initialize` or behind the first answer, whatever the change: two
+builds of one behaviour differed by 13 ms there and 75-100 ms of process CPU, and by nothing with
+`--initial-old-space-size=256` (21 pairs each, 2026-12-23). A small difference is measured both
+ways. The scripts:
 `.todo/artefacts/o29-spring-boot-webmvc-application-on-wasm/boot-probe/`.
 
 **What a first fetch is made of after the decoder's own bodies** (2026-12-22, Boot's
@@ -1206,18 +1210,19 @@ gzip -9):
   (24,696 and 9,924; through the table they grow by 651 B of 3,751), `ObjectUtils.arrayEquals`
   and the value printer.
 - **The arms still the same instructions but for one operand** (every `br_table` of Boot's
-  finished module of 3,851,153 B, 2026-12-23), and what reading the operand off a table by the
+  finished module of 3,552,199 B, 2026-12-23), and what reading the operand off a table by the
   key would save, computed, none made:
-  - A callee: 2,963 arms, 26,736 B (`%jdk-methods`' parts, the makers), which
+  - A callee: 2,664 arms, 24,182 B (`%jdk-methods`' parts, the makers), which
     `WasmTabledArms` asked slot by slot.
-  - A global: 471, 3,975 B. 304 are `%jdk-fields`', the static fields a program writes; 40
+  - A constant: 1,420, 14,042 B (`i32.const K; return_call F`; 349 and 3,538 B before the
+    forwarders' second run). A table of them in the data, at most some 10 KB: it must stand
+    in front of `WasmDataPack.pack`, where the arms are ladders still.
+  - A global: 503, 4,318 B. 304 are `%jdk-fields`', the static fields a program writes; 40
     `%class-annotations%placed`'s, each written once by the image where the instance starts:
     an array in the globals' place saves some 0.5 KB, its writes nine bytes for four.
-  - A function's reference: 132, 1,580 B; 128 are `%class-annotations%placed`'s and its
-    `%2`'s (`ref.func X; ref.func X; return_call F`), two thirds of their arms: X the slot,
-    `table.get` at the key, some 1.1 KB.
-  - A constant: 141, 1,458 B, `%jdk-tests`' 80 arms of them, some 0.5 KB as a table in the
-    data; the 158 stubs of `%class-uses%placed`'s slots the same way some 1.9 KB.
+  - A function's reference: 140, 1,270 B; 132 are `%class-annotations%placed`'s and its
+    `%2`'s (`ref.func X; return_call F`, 266 keys): X the slot, `table.get` at the key, some
+    0.3 KB, a slot being a key's and not an arm's.
 - **Measured and not made, each for a module it grows**
   ([wasm-function-body-size.md](wasm-function-body-size.md), "Keeping the dispatch ladder
   bounded"): a dispatcher's cases handing on the environment read once (Boot's Worker

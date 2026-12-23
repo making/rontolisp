@@ -77,6 +77,11 @@ class WasmOperandParamsTest {
 		for (int threads : new int[] { 1, 2, 3, 8 }) {
 			assertThat(WasmOperandParams.merge(module, -1, new int[0], null, threads).module()).isEqualTo(out);
 		}
+		// An instance has room for so many functions named by reference beside its
+		// globals: with 65,014 of them for two more and not the three callees.
+		assertThat(WasmOperandParams.merge(withGlobals(module, 65_012), -1).funcRemap()).isEqualTo(merged.funcRemap());
+		assertThat(WasmOperandParams.merge(withGlobals(module, 65_014), -1).funcRemap()).containsExactly(0, 1, 2, 3, 4,
+				5, 6, 7, 1);
 		// A dispatcher's callees are stubs, its calls of them slots of a table to be.
 		assertThat(WasmOperandParams.mergeAhead(module, -1, new int[] { 6 }, f -> true).funcRemap()).containsExactly(0,
 				1, 2, 3, 4, 5, 6, 7, 1);
@@ -84,9 +89,10 @@ class WasmOperandParamsTest {
 		// What writes the globals is no start function: a callee could write them, so a
 		// read behind the call stays, and the functions are not the same. Entered once
 		// by the host, it is one again; called by what the host enters, 9, too, but not
-		// where 9 is a function value any function may call.
+		// where 9 is a function value any function may call. Nothing names 8 here: it is
+		// gone.
 		byte[] written = module(types, bodies, Map.of("run", 6, "init", 7), -1, 0);
-		assertThat(WasmOperandParams.merge(written, -1).funcRemap()).containsExactly(0, 1, 2, 3, 4, 5, 6, 7, 1);
+		assertThat(WasmOperandParams.merge(written, -1).funcRemap()).containsExactly(0, 1, 2, 3, 4, 5, 6, 7, -1);
 		assertThat(WasmOperandParams.merge(written, 7).funcRemap()).containsExactly(0, -1, -1, 1, 2, 3, 4, 5, -1);
 		int[] entered = { 0, 0, 0, 0, 0, 0, 1, 2, 0, 2 };
 		List<byte[]> entering = new ArrayList<>(bodies);
@@ -94,7 +100,7 @@ class WasmOperandParamsTest {
 		byte[] called = module(entered, entering, Map.of("run", 6, "handle", 9), -1, 0);
 		assertThat(WasmOperandParams.merge(called, 7).funcRemap()).containsExactly(0, -1, -1, 1, 2, 3, 4, 5, -1, 6);
 		byte[] valued = module(entered, entering, Map.of("run", 6), -1, 0, 9);
-		assertThat(WasmOperandParams.merge(valued, 7).funcRemap()).containsExactly(0, 1, 2, 3, 4, 5, 6, 7, 1, 8);
+		assertThat(WasmOperandParams.merge(valued, 7).funcRemap()).containsExactly(0, 1, 2, 3, 4, 5, 6, 7, -1, 8);
 	}
 
 	@Test
@@ -243,6 +249,29 @@ class WasmOperandParamsTest {
 			}
 		});
 		return out.toByteArray();
+	}
+
+	// The module with i32 globals appended until it defines `count`.
+	static byte[] withGlobals(byte[] module, int count) {
+		byte @Nullable [] before = section(module, 6);
+		int[] p = { 0 };
+		int defined = before == null ? 0 : WasmSections.readU(before, p);
+		ByteArrayOutputStream globals = new ByteArrayOutputStream();
+		WasmSections.writeU(globals, count);
+		if (before != null) {
+			globals.write(before, p[0], before.length - p[0]);
+		}
+		for (int g = defined; g < count; g++) {
+			globals.writeBytes(new byte[] { (byte) Type.I32.code(), 0, Instruction.I32_CONST, 0, Instruction.END });
+		}
+		List<WasmSections.Section> sections = new ArrayList<>(WasmSections.parseSections(module));
+		sections.removeIf(s -> s.id() == 6);
+		int at = 0;
+		while (at < sections.size() && sections.get(at).id() < 6) {
+			at++;
+		}
+		sections.add(at, new WasmSections.Section(6, globals.toByteArray()));
+		return WasmSections.assemble(sections);
 	}
 
 	private static byte[] body(int i32Locals, Consumer<WasmWriter> instructions) {

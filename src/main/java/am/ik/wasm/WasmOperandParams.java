@@ -270,6 +270,10 @@ public final class WasmOperandParams {
 			FuncType type, int saved) {
 	}
 
+	/** The functions a plan's members push that nothing names by reference yet. */
+	private record Pushing(BitSet functions, int saved) {
+	}
+
 	/**
 	 * One round over a module: what was read off it, and the module with its groups
 	 * merged.
@@ -300,6 +304,9 @@ public final class WasmOperandParams {
 		/** The function each is the same as, itself where none in front of it is. */
 		private final int[] survivor;
 
+		/** The functions nothing names. */
+		private final BitSet unused = new BitSet();
+
 		private boolean folds;
 
 		private final Map<Shape, List<Candidate>> shapes = new LinkedHashMap<>();
@@ -317,6 +324,12 @@ public final class WasmOperandParams {
 
 		/** What the outliner's runs would save of each function; null where none run. */
 		private int @Nullable [] outlined;
+
+		/** The functions the module imports or names by anything but a call. */
+		private final BitSet referenced;
+
+		/** How many more its instance has room for ({@link WasmInstanceRoom}). */
+		private int room;
 
 		static @Nullable Round of(byte[] module, int once, int threads) {
 			List<Section> sections = WasmSections.parseSections(module);
@@ -414,8 +427,16 @@ public final class WasmOperandParams {
 			}
 			valued.stream().forEach(f -> this.named[f] = true);
 			this.declared.stream().forEach(f -> this.named[f] = true);
+			this.referenced = (BitSet) valued.clone();
+			this.referenced.or(this.declared);
+			this.referenced.set(0, this.imported);
+			this.room = WasmInstanceRoom.left(globals.type.length - importedGlobals, this.referenced.cardinality());
 			@Nullable Section startSec = WasmSections.find(sections, SEC_START);
 			int start = startSec == null ? -1 : WasmSections.readU(startSec.payload(), new int[] { 0 });
+			IntStream.range(this.imported, total)
+				.filter(f -> this.calls[f] == 0 && !this.named[f] && f != start)
+				.forEach(this.unused::set);
+			this.folds = !this.unused.isEmpty();
 			BitSet entering = entering(once, callers, valued);
 			BitSet starting = starting(start, entering.isEmpty() ? -1 : once, callers, valued, exported);
 			for (int d = 0; d < bodies; d++) {
@@ -444,10 +465,10 @@ public final class WasmOperandParams {
 			});
 			Map<Object, Integer> bodiesSeen = new HashMap<>();
 			for (int d = 0; d < bodies; d++) {
-				if (!(keyed[d] instanceof Keyed k)) {
+				int f = this.imported + d;
+				if (!(keyed[d] instanceof Keyed k) || this.unused.get(f)) {
 					continue;
 				}
-				int f = this.imported + d;
 				@Nullable Integer first = bodiesSeen
 					.putIfAbsent(List.of(typeNumber[this.funcType[f]], ByteBuffer.wrap(this.entries.get(d))), f);
 				if (first == null) {
@@ -646,14 +667,15 @@ public final class WasmOperandParams {
 			for (Object code : this.decoded) {
 				armsKeep(instructions(code));
 			}
-			// A dispatcher's callee of the dispatcher's own type is its slot as it is,
-			// one
-			// of another type gets a type of its own there, which only a function nothing
-			// but calls name can (WasmKeyedCallees).
+			// A dispatcher's callee of its own type is its slot as it is, one of another
+			// type gets a type of its own there, which only a function nothing but calls
+			// name can (WasmKeyedCallees).
 			for (int f : dispatchers) {
 				FuncType type = this.types.func(this.funcType[f]);
 				for (Instr in : instructions(this.decoded[f - this.imported])) {
 					if (in.op == Instruction.CALL || in.op == Instruction.RETURN_CALL) {
+						// a slot, or a function made of the arm
+						this.room--;
 						int callee = (int) in.a;
 						if (!this.named[callee] && !this.types.func(this.funcType[callee]).equals(type)) {
 							this.unpushed.set(callee);
@@ -716,10 +738,48 @@ public final class WasmOperandParams {
 						}
 					}
 				}
-				if (!again) {
+				if (!again && haveRoom(plans)) {
 					return plans;
 				}
 			}
+		}
+
+		// Whether an instance has room for the functions the plans' members push; where
+		// not, the plans that save the least a function push none any more.
+		private boolean haveRoom(List<Plan> plans) {
+			List<Pushing> pushing = new ArrayList<>();
+			for (Plan plan : plans) {
+				BitSet functions = new BitSet();
+				for (Candidate c : plan.members()) {
+					for (int i : plan.first()) {
+						if (c.operands()[i].kind() == Kind.FUNCTION) {
+							functions.set((int) c.operands()[i].value());
+						}
+					}
+				}
+				functions.andNot(this.referenced);
+				if (!functions.isEmpty()) {
+					pushing.add(new Pushing(functions, plan.saved()));
+				}
+			}
+			pushing.sort(Comparator.comparingDouble(p -> -p.saved() / (double) p.functions().cardinality()));
+			BitSet taken = new BitSet();
+			List<Pushing> refused = new ArrayList<>();
+			for (Pushing p : pushing) {
+				BitSet with = (BitSet) taken.clone();
+				with.or(p.functions());
+				if (with.cardinality() <= this.room) {
+					taken = with;
+				}
+				else {
+					refused.add(p);
+				}
+			}
+			for (Pushing p : refused) {
+				p.functions().andNot(taken);
+				this.unpushed.or(p.functions());
+			}
+			return refused.isEmpty();
 		}
 
 		// The group as one, or parted by the values of an operand where the parts save
@@ -975,7 +1035,7 @@ public final class WasmOperandParams {
 			int[] remap = new int[total + plans.size()];
 			int next = 0;
 			for (int f = 0; f < remap.length; f++) {
-				remap[f] = f < total && (shared[f] >= 0 || this.survivor[f] != f) ? -1 : next++;
+				remap[f] = f < total && (shared[f] >= 0 || this.survivor[f] != f || this.unused.get(f)) ? -1 : next++;
 			}
 			int[] defined = IntStream.range(this.imported, remap.length).filter(f -> remap[f] >= 0).toArray();
 			for (int f = 0; f < total; f++) {

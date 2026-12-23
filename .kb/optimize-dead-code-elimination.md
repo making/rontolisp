@@ -68,7 +68,8 @@ DOMINATED on both axes (larger than declining both, slower than keeping both).
 and `WasmPeephole.rewrite` run in that order in `WasmLispCompiler.shakeCore` ahead of
 `WasmTreeShaker.shake` at every level but `off` (`.kb/wasm-ref-type-fold.md`: the licence, the
 lattice, the numbers). All rewrite bodies in place and renumber nothing, so the claims below still
-speak in pre-shake indices.
+speak in pre-shake indices. `WasmCallForwarding.redirect` runs again behind `WasmUnusedParams` (same
+file, "What follows it").
 
 ## Before the shakers: a `typecase` clause no call can select
 Both shakers are name reachability, so neither can see a clause dead because of what the CALLER
@@ -851,6 +852,58 @@ functions calling two twins are the same.
 Pins: `WasmInlinerTest#aBodyTheMergeOfConstantsSharesInFewerBytesIsNotWorthMoving` (one round, two,
 callees that are twins, a pinned one).
 
+**At the size levels the move is made once more, over the finished module**
+(`WasmInliner.inlineLast`, behind the merges, the factoring and the unboxing, the locals coalesced and
+ordered again behind it): no pass behind it makes one body of two, so a body moves whatever its size.
+What it leaves is a function nothing names, which `WasmOperandParams.merge` drops.
+
+- **Caller and callee together at most 2,048 B** (`MAX_CALLER`): an engine compiles a function whole
+  at its first call. Without a bound Boot's first `GET /` took 317 ms for 255. Seven modules' sum
+  against the "before" below: -347,114 B at 512, -377,567 at 1,024 (-363,973 where a body moved inside
+  a construct is at most 256 B), -396,000 at 2,048.
+- **None into the runtime's functions** (`keptWhole`), which every path runs through: one hot start-up
+  function of 376 -> 824 B was 5,160 -> 23,836 B of optimized code, `_initialize` 5 ms longer and the
+  process 20-29. The rule costs 0.6-0.85 KB a module.
+- **None into or out of the functions `WasmKeyedCallees` reads** (the dispatchers of function values,
+  the readers).
+- In front of `WasmUntargetedBlocks.unwrap`: behind it a module is 1.2-1.4 KB larger.
+- A `return_call_ref` in a body moved to a plain site is a `call_ref` and the branch out, as a
+  `return_call` is a `call`. The merge's declarative segment does not decline the module as a table
+  does; a function a global's initializer names stays.
+
+Measured 2026-12-23 (raw / gzip -9), from `bd1092fa4` with the merge of operands below, the second run
+of the forwarders and this move:
+
+| module | before | after |
+| --- | --- | --- |
+| spring-boot-webmvc's Worker | 3,685,399 / 1,974,602 | 3,552,199 / 1,960,395 |
+| its start-up left to the module | 4,066,457 / 1,994,909 | 3,913,534 / 1,978,884 |
+| its component | 3,801,510 / 2,010,313 | 3,663,618 / 1,997,405 |
+| spring-boot-rest-client's Worker | 3,768,269 / 2,011,216 | 3,630,615 / 1,998,371 |
+| rest-controller's Worker | 1,673,991 / 867,899 | 1,633,558 / 868,846 |
+| under `@EnableWebMvc` | 1,867,858 / 982,249 | 1,821,909 / 979,792 |
+| mvcfn `-Pspring`'s Worker | 1,486,580 / 767,315 | 1,451,546 / 766,420 |
+| hello-mvcfn `-Pspring`'s Worker | 719,091 / 409,388 | 704,717 / 409,861 |
+| hello-servlet's Worker | 193,949 / 87,322 | 190,243 / 87,257 |
+| hello-clack's Worker | 688,041 / 279,254 | 679,537 / 279,657 |
+| hello-ningle's | 1,389,762 / 531,155 | 1,358,433 / 530,474 |
+| hello-tiny-routes' | 718,782 / 293,063 | 710,162 / 292,951 |
+| the ci-spec corpus at `size` | 4,011,741 / 1,315,854 | 3,918,250 / 1,317,236 |
+
+Of Boot's 133,200 B the merge of operands is 58,578 (gzip +3,050), the second forwarding 16,431
+(-13,574), this move and the environment parameters no slot keeps ("The callees of function values")
+58,191 (-3,683). 94 modules at the size levels (the Java examples, size-report's, the corpus, the
+Workers, the components' cores): none larger, 93,879,829 -> 91,111,664 / 40,706,374 -> 40,647,585,
+gzip larger on 57 (at most +2,794, the corpus as a component). 28 at the default level, the
+forwarding's alone: none larger, -23,931 / -14,024. The first fetch under node 24, two builds started
+together, the median of the differences: Boot's +2.4 ms of 321 (41 pairs, load 50-190) and +3.1 of 199
+(45, load 28), -0.6 of 195 with no full collection in the window ([startup-image.md](startup-image.md),
+"Traps of the measure"; 41 pairs, process CPU -3.4 of 421); rest-controller's -1.9 of 216, hello-ningle's
+-6.7 of 211, hello-clack's -1.9 of 86 (31 each). `shakeCore`'s CPU for Boot's Worker 268 -> 265 s
+(medians of three pairs).
+Pins: `WasmInlinerTest#aBodyBiggerThanTheBudgetStaysWhereItIsUntilTheLastMove`,
+`WasmLispCompilerTest#aFunctionCalledOnceIsPartOfItsCallerAtTheSizeLevel`.
+
 **The prize is the small host-facing module, not the library** (on the GC backend's library
 programs the win is a rounding error by design; binaryen recovers more on `zlib` only by
 re-encoding locals across the whole function afterwards).
@@ -1494,8 +1547,9 @@ what some of them push or name -- a number, the global a `global.get` reads, the
 `ref.func` names or a call calls -- share an appended body reading each operand that differs
 from a parameter (a callee through `call_ref`), the operands that differ alike one parameter.
 A member is a stub (the parameters the body reads, its operands, a `return_call`) or gone,
-every call of it pushing its operands; functions the same in every operand are one. A group
-is parted by the values of an operand where the parts save more; four rounds at most.
+every call of it pushing its operands; functions the same in every operand are one, and one
+nothing names is none. A group is parted by the values of an operand where the parts save
+more; four rounds at most.
 `WasmConstantParams` stays in front of the shake: without it Boot's Worker is 17,009 B larger.
 
 - **A global pushed at the entry is the one the body would read** where it is immutable;
@@ -1525,6 +1579,19 @@ is parted by the values of an operand where the parts save more; four rounds at 
   `ref.func`, `call_ref` and the segment; a stack walk that does not declines every body
   rewritten.
 - node 24 and wasmtime refuse a function type of more than 1,000 parameters.
+- **Trap: an instance of 1 MiB** (`WasmInstanceRoom`). The pooling allocator `wasmtime serve`
+  runs on refuses a module whose instance needs more, valid as it is: 32 B a function imported
+  or named by anything but a call, 16 a global (wasmtime 51's own breakdown). Each callee pushed
+  is such a function: Boot's component at `size` named 24,627 beside 20,988 globals, 1,128,656 B,
+  and did not start (972,688 before this pass). So the merge pushes the callees that save the
+  most a function while there is room, some left for the slots of the function values'
+  dispatchers, and `WasmTabledArms` takes no dispatch past it: that component 17,850 B larger
+  than without the bound, no other module changed (the next, the ci-spec corpus as a component,
+  688,032 B). A change that names functions is checked by serving that component, not by
+  `wasm-tools validate`.
+- **Measured and not made**: the callees of a dispatch's arms kept functions in
+  `WasmConstantParams` too, where they are now arms pushing constants: machine code at Boot's
+  first `GET /` 2,031,416 -> 1,921,504 B, the module 4.5 KB larger, its time the same.
 
 Measured 2026-12-23 on `be56aca7a` (raw / gzip -9), the index order behind the tables in it
 (alone Boot's Worker -3,364 B, hello-ningle's -1,421) and the merge of callees alone it
@@ -1770,15 +1837,14 @@ and 2,990 arms, 29 functions of 94,627 B), all compiled at the dispatcher's firs
   key of no run the slot behind them all, which holds nothing. Small gaps in a run hold a
   function no dispatcher calls.
 - **The compiler plans the table** (`WasmRuntimeBuilder.calleesFitTable` over the funcIds
-  taken as values, which a finished module's are some of): where it fits, (1) a ladder
+  taken as values, which a finished module's are some of): where it fits, a ladder
   past `DISPATCH_FLAT_MAX_CASES` is built as one body while at most 64 callees are left
   for it to select (`DISPATCH_TABLED_MAX_SELECTED`) -- the pass leaves a ladder in pages
-  as it is --, and (2) a callee a dispatcher hands its parameters on to behind a null
-  keeps its environment parameter where at most one other call names it
-  (`WasmUnusedParams.drop(module, handing)`, 24 such callees or more), so it is its own
-  slot. Where it does not fit, nothing differs from a module without the pass: Boot's
+  as it is. Where it does not fit, nothing differs from a module without the pass: Boot's
   component at `size` (some 29,000 function values, 422,933 B of dispatch in 222
   functions) and the ci-spec corpus as one program (ladders in pages) are the same bytes.
+  A table for part of that component's keys has no room: the merge of operands names all but
+  33 of the 22,018 functions its instance can hold by reference ("Trap: an instance of 1 MiB").
 - **The module is smaller or as it was**: the pass returns its input where its output is
   not fewer bytes (a module of few function values; lambdas whose merged bodies are a
   constant and a call, a function each: 8,621 -> 9,083 B on a probe of 160).
@@ -1826,17 +1892,17 @@ the spread dispatcher alone ("The spread dispatcher hands a short list to a per-
 one"). Its dispatchers are first called as the instance starts: an
 instance, its `_initialize` and a first `GET /` under node 24 compile 800 functions and
 1,778,276 B of machine code -> 801 and 1,640,836 (on the merged tree, 758,113 -> 755,865 B).
-**The kept parameter's bound, measured**: at most one other call, rest-controller's
-Worker 1,813,072 B and hello-clack's 756,025; none, 1,813,079 and 758,832 (larger than
-without the pass); two, 1,813,294 and 755,599; wherever the nulls are fewer bytes than
-the function a slot would hold instead, 1,813,433 and 755,426.
+**No callee keeps its environment parameter to be its own slot** (2026-12-23): the pass
+retypes a callee only calls name, and the merges share the functions appended for the
+others. Kept where at most N other calls push a null for it, five modules' sum (hello-clack,
+hello-ningle, spring-di at `size`, hello-mvcfn, rest-controller) is -111,330 B at N = 4,
+-112,151 at 2, -113,555 at 1, -117,977 at 0, and -118,328 with no such rule.
 Pins: `WasmKeyedCalleesTest` (a callee's slot, a null for a parameter never read -- behind
 values the blocks hand in, which the arm leaves where they are --, the functions appended,
 an arm kept for a local the dispatcher wrote, the report chosen by type, the runs of keys
 and a reader, two dispatchers' arms the same but for their callee one by a type and an arm
 taking what the blocks hand in left out), `WasmTabledArmsTest` (the arms behind a table's
-slots, the 20,000), `WasmUnusedParamsTest#aCalleeAHandingCallerHandsItsParametersOnToKeepsTheFirst`,
-`WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound` (one body beside 64 callees left
+slots, the 20,000), `WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound` (one body beside 64 callees left
 to select, the fit), `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame`
 (closures, defuns and lambdas of zero to two parameters called with zero to two
 arguments at `size`, the default level's answers and reports).

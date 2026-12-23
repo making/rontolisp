@@ -11716,13 +11716,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Then the parameters no body reads, with the argument each call pushes for them:
 		// a defun's closure environment, which every direct call passes as ref.null. In
 		// front of the shake, which drops the types the trimmed functions stopped naming.
-		// At the size level a function taken as a value that hardly anything else calls
-		// keeps that parameter: it is then the slot of the dispatchers' table as it is.
-		coreModule = am.ik.wasm.WasmUnusedParams.drop(coreModule, dispatchers.callers());
+		coreModule = am.ik.wasm.WasmUnusedParams.drop(coreModule);
 		// Then an inline slot read's miss takes the value its cast failed on, with the
 		// reader's environment push gone from between the two (.kb/defstruct.md, "A call
 		// of a predicate or a reader is the primitive").
 		coreModule = am.ik.wasm.WasmCastMisses.rewrite(coreModule);
+		// Then the calls through the forwarders again: a defun that only hands its
+		// parameters on is one now that neither it nor its target takes an environment
+		// (.kb/wasm-ref-type-fold.md, "What follows it").
+		coreModule = am.ik.wasm.WasmCallForwarding.redirect(coreModule);
 		// At the size level, the functions the same but for their integer constants are
 		// one body taking those constants (.kb/optimize-dead-code-elimination.md,
 		// "Functions the same but for constants, one body"), in front of the shake, which
@@ -11837,6 +11839,18 @@ public final class WasmLispCompiler implements LispCompiler {
 				am.ik.wasm.WasmIndexOrder.Reordered again = am.ik.wasm.WasmIndexOrder.reorder(unboxed);
 				shaken = again.module();
 				finalRemap = composed(finalRemap, again.funcRemap());
+			}
+			// Then the single-call-site move again, whatever the size of the body, no
+			// pass behind it making one of two (.kb/optimize-dead-code-elimination.md,
+			// "The single-call-site move"): not into the runtime's functions, which every
+			// path of a program runs through, and not where the tables below read.
+			byte[] moved = am.ik.wasm.WasmInliner.inlineLast(shaken,
+					finished(java.util.stream.IntStream
+						.concat(Arrays.stream(dispatchers.callers()), Arrays.stream(dispatchers.readers()))
+						.toArray(), finalRemap),
+					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld));
+			if (moved != shaken) {
+				shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(moved));
 			}
 		}
 		// Every level's last step: the code behind a transfer and the blocks no branch
