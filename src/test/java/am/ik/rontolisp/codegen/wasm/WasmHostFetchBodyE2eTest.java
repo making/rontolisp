@@ -58,7 +58,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <li>one live body at a time: a second fetch supersedes the first one's, and draining
  * the superseded one says so instead of answering the second reply's octets;</li>
  * <li>the REQUEST's body crosses beside its head, as octets whatever it is -- a megabyte
- * of them no JSON text could hold -- and an empty one is told from none.</li>
+ * of them no JSON text could hold -- and an empty one is told from none;</li>
+ * <li>a top-level form fetches as the module loads, against a host that answers at once:
+ * what the lowering counts its replies in is defined ahead of the program.</li>
  * </ul>
  */
 @EnabledIf("am.ik.rontolisp.codegen.wasm.WasmHostFetchBodyE2eTest#nodeIsAvailable")
@@ -125,6 +127,11 @@ class WasmHostFetchBodyE2eTest {
 			    (handler-case (rontolisp:fetch url (list :method "POST" :body 42))
 			      (error (e) (format nil "~a" e)))))
 			(rontolisp:wasm-export 'sent :params '(:string) :returns :string)
+
+			;; Asked for as the module loads, ahead of any export's call.
+			(defvar *loaded* (reply "text"))
+			(defun loaded () *loaded*)
+			(rontolisp:wasm-export 'loaded :returns :string)
 			""";
 
 	private static final String DRIVER = """
@@ -180,7 +187,7 @@ class WasmHostFetchBodyE2eTest {
 			};
 			inst = new WebAssembly.Instance(mod, { env });
 			inst.exports._initialize();
-			function call(name, url) {
+			function call(name, url = '') {
 			  const x = inst.exports;
 			  const mark = x.__ronto_alloc_mark();
 			  const bytes = enc.encode(url);
@@ -221,6 +228,8 @@ class WasmHostFetchBodyE2eTest {
 			sent = [];
 			console.log(call('sent', 'empty'));
 			console.log(sent.join(' | '));
+			// 9. and what the module fetched as it loaded.
+			console.log(call('loaded'));
 			""";
 
 	@Test
@@ -234,7 +243,8 @@ class WasmHostFetchBodyE2eTest {
 				"fetch: the response body failed mid-transfer",
 				"fetch: the response body was superseded by a later fetch",
 				"fetch: :body expects a string or an (unsigned-byte 8) vector",
-				" 0 | true 0 | true 3 104 195 169 | true 3 255 0 65 | true 3 255 0 65 | true 1200000 7 7 7");
+				" 0 | true 0 | true 3 104 195 169 | true 3 255 0 65 | true 3 255 0 65 | true 1200000 7 7 7",
+				"200 1 こんにちは");
 	}
 
 	// The CLI's --no-wasi --host-fetch pipeline, in its order: the fetch lowering (the

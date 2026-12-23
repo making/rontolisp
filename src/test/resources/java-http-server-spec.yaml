@@ -2584,11 +2584,13 @@ programs:
   # common pool, one of a pool of its own and one of a pool the requests share, whose
   # worker idles between them -- on the closed leg it rests, and the next request finds the
   # same thread --, and orTimeout, whose thread idles once the future is in time. And a
-  # request's time limit, which makes this the corpus' one program naming a timeout.
+  # request's time limit, which makes this the corpus' one program naming a timeout. The
+  # reactor legs fetch on the streaming boundary, the closed one from its start-up image.
   - name: async-handlers
     file: AsyncHandlers.java
     endless: true
     fetches: true
+    startupImage: true
     source: |
       import com.sun.net.httpserver.HttpServer;
       import java.io.OutputStream;

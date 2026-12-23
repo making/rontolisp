@@ -318,10 +318,17 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
 
 - **The forms**: the definitions stay; the top-level forms the image stands for are left out,
   and only assignments and lets over them may be such -- another kind before the entry, or one
-  holding a definition, declines. The forms after the entry must be definitions (the served
-  corpus's `async-handlers` declines on a `defvar` there, and a Worker that fetches on the streaming
-  boundary on `HostFetchLibrary`'s: `spring-boot-rest-client` 4,352,973 B for the envelope's
-  3,913,836, its first request 2.7 s for 0.48 s, 2026-12-24, `.todo/p09`).
+  holding a definition, declines. The forms after the entry must be definitions: a splice
+  that goes behind the program for its import ordinals (`HostFetchLibrary`) defines its
+  variables ahead of it (`spliced`), where a top-level form that fetches as the module loads
+  needs them too.
+- **A Worker that fetches has its image on either body boundary** (2026-12-24,
+  `spring-boot-rest-client`'s, `startupImage` `all`, raw / gzip -9; its first request, a `GET`
+  relayed, under node 24, medians of processes started in pairs): envelope 3,768,199 / 2,010,368,
+  303 ms; `streaming` 3,767,984 / 2,012,263, 317 ms (20 pairs, +8 ms the median pair, 14
+  slower). With its start-up left to the module the streaming one was 4,167,471 / 2,035,250 and
+  2,007 ms (11 pairs, 305 beside it). So the example's is on `streaming`: the envelope hands a
+  request's body over as text, and `PUT /relay` sends on octets.
 - **Program globals**: the names top-level `defvar`/`defparameter` forms define before the
   entry. An immediate value becomes the definition's value, so the backends may fold it; an
   object is `(setq g (%startup-value))`, a top-level form of its own (one function setting 2,995
@@ -3294,8 +3301,8 @@ once the table of the names each class declares had left them (`.kb/java-fronten
   two Spring ones but the build's time). Every program kept is smaller deflated too but that
   one.
 - Declined, and why: `hello-config` (reads a WIT config import as it starts), the served
-  corpus's `files` (an unseeded `Random`) and `async-handlers` (a `defvar` after the entry),
-  `shiori` (`%host-exit`); a program that starts no thread and serves nothing has no entry
+  corpus's `files` (an unseeded `Random`), `shiori` (`%host-exit`); a program that starts no
+  thread and serves nothing has no entry
   form (`hello-java`, `spring-di`). `hello-jdbc`'s Worker is compiled at `size`.
 
 ## What the non-Spring blocks cost and what pulls them (2026-12-18)

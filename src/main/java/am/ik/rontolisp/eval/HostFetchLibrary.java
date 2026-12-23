@@ -35,18 +35,18 @@ import am.ik.rontolisp.reader.LispReader;
  *
  * <p>
  * <strong>The plist's {@code :body} is a STREAM on both boundaries; what the boundary
- * decides is what feeds it.</strong> Under {@code --host-boundary=streaming} (the
- * default) the body is OUT OF BAND, through the import above: it used to ride the
- * response envelope as one JSON string, which cost the reply a full copy in linear memory
- * before any Lisp ran, made a BINARY reply impossible (the {@code :string} decoder is
- * non-validating, so the three octets {@code ff}/{@code fe}/{@code 41} came back as code
- * point 0x1FE062 and two NULs) and left a Worker unable to forward a streamed upstream
- * response. The body import is the mirror of the reactor's {@code env.readRequestBody}
- * ({@link HttpReactorInliner}) — the {@code read(2)} shape, where the CALLER passes the
- * buffer and the host answers a count — so both directions of that reactor boundary say
- * the same thing, and the pull thunk over it rides the same reused buffer and
- * chunk-boundary UTF-8 decode ({@code %http-reactor-buffer} / {@code -chunk} /
- * {@code -body-stream}, {@code .kb/clack.md}).
+ * decides is what feeds it.</strong> Under {@code --host-boundary=streaming} the body is
+ * OUT OF BAND, through the import above: it used to ride the response envelope as one
+ * JSON string, which cost the reply a full copy in linear memory before any Lisp ran,
+ * made a BINARY reply impossible (the {@code :string} decoder is non-validating, so the
+ * three octets {@code ff}/{@code fe}/{@code 41} came back as code point 0x1FE062 and two
+ * NULs) and left a Worker unable to forward a streamed upstream response. The body import
+ * is the mirror of the reactor's {@code env.readRequestBody} ({@link HttpReactorInliner})
+ * — the {@code read(2)} shape, where the CALLER passes the buffer and the host answers a
+ * count — so both directions of that reactor boundary say the same thing, and the pull
+ * thunk over it rides the same reused buffer and chunk-boundary UTF-8 decode
+ * ({@code %http-reactor-buffer} / {@code -chunk} / {@code -body-stream},
+ * {@code .kb/clack.md}).
  *
  * <p>
  * Under {@code --host-boundary=envelope} the reply arrives whole, in the head's own
@@ -91,7 +91,8 @@ import am.ik.rontolisp.reader.LispReader;
  * {@code json-stringify} / {@code plist-hash-table} call sites), and compiler tests
  * mirror it. The import rides the ordinary {@code rontolisp:wasm-import} synthetic-defun
  * machinery, appended after the program so a program's own import ordinals are unchanged
- * (the {@code --host-random} appended-LAST precedent). No splice happens when the program
+ * (the {@code --host-random} appended-LAST precedent); a variable of the lowering is
+ * defined ahead of the program ({@link #spliced}). No splice happens when the program
  * never references {@code rontolisp:fetch}: a build that does not fetch still imports
  * nothing.
  */
@@ -158,9 +159,28 @@ public final class HostFetchLibrary {
 		if (!referencesFetch(program)) {
 			return program;
 		}
-		List<LispVal> out = new java.util.ArrayList<>(program);
-		out.addAll(forms(boundary, reentrant, HttpLibrary.namesTimeout(program)));
+		return spliced(program, forms(boundary, reentrant, HttpLibrary.namesTimeout(program)));
+	}
+
+	/**
+	 * The program with a lowering of {@code fetch} around it: the imports and the
+	 * functions after the program, whose own import ordinals are unchanged, and the
+	 * variables ahead of it, as every spliced library's are. A top-level form of the
+	 * program may fetch as the module loads, where a variable defined after the program
+	 * has no value yet; and a start-up run where the program is compiled
+	 * ({@link StartupImage}) takes nothing but definitions after the program's entry.
+	 */
+	private static List<LispVal> spliced(List<LispVal> program, List<LispVal> lowering) {
+		List<LispVal> out = new java.util.ArrayList<>(program.size() + lowering.size());
+		lowering.stream().filter(HostFetchLibrary::definesVariable).forEach(out::add);
+		out.addAll(program);
+		lowering.stream().filter(form -> !definesVariable(form)).forEach(out::add);
 		return out;
+	}
+
+	private static boolean definesVariable(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.DEFVAR.equals(head.name());
 	}
 
 	/**
@@ -327,9 +347,8 @@ public final class HostFetchLibrary {
 		if (!referencesFetch(program)) {
 			return program;
 		}
-		List<LispVal> out = new java.util.ArrayList<>(program);
-		out.addAll(runnerForms(HttpLibrary.namesTimeout(program), executable && waitsAmongThreads(program)));
-		return out;
+		return spliced(program,
+				runnerForms(HttpLibrary.namesTimeout(program), executable && waitsAmongThreads(program)));
 	}
 
 	/**
