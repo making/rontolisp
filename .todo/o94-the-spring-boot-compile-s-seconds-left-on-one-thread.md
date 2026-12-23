@@ -23,10 +23,16 @@ bytes:
   (`.kb/startup-image.md`, "The run", its cost): the start-up run's thread about 1 s
   shorter of 35;
 - a symbol keeps its package split, the walk for the literals two sites share and the
-  image's walk for the texts it spells meet a form's own conses
-  (`.kb/spring-native-lessons.md`, "What a phase is made of", the kept walks): against
-  `ae2f3ec29` in three pairs at load 121 to 283, 11 to 16 s of wall, the main thread's
-  CPU 266.1 -> 256.3, 236.5 -> 228.0, 272.5 -> 253.1 s.
+  image's walk for the texts it spells meet a form's own conses, the Java parser's failed
+  guesses are one exception made once, the objc, appkit and usocket splices upcase a name
+  only under their own packages (`.kb/spring-native-lessons.md`, "What a phase is made
+  of", the kept walks).
+
+By the tree with all of them against `70390f766`, three binaries started together in
+three rounds at load 10 to 74: 2 to 20 s of wall, 14 to 22 s of the main thread's CPU
+(289.9 -> 270.4, 340.6 -> 338.9, 326.2 -> 317.1 s). A round of three binaries at once
+moves a compile's wall by up to 20 s either way: a comparison is the main thread's CPU by
+phase over three rounds, then the wall.
 
 **The 30 s are a build option's, not a phase's**: a binary built with a profile
 (`--pgo`) is 32 to 37 s sooner in the same three rounds, every phase of it: o97 holds
@@ -49,7 +55,8 @@ the examples' corpus).
    - the library's resource asked for 14,553 names 0.9 s: an index of the library's files
      made where the jar is built answers it (a pattern more in `resource-config.json`:
      the native and the Web Image checks);
-   - the parse of the files registered 2.3 s, one after another as the classes are met.
+   - the parse of the files registered 2.3 s, one after another as the classes are met
+     (its failed guesses' exceptions, a fifth of it, gone 2026-12-23).
 2. `WasmRefTypeFolder` 5.6 s on one thread: the walks 3.7 s, the decode of each walked
    body 1.3 s. Measured 2026-12-23 (`.kb/wasm-ref-type-fold.md`, "Measured 2026-11-05 (its
    heap)"): a body is decoded five times a fold (329,024 decodes of 65,995 bodies), and a
@@ -61,21 +68,28 @@ the examples' corpus).
 3. The fold's walk 48 s on one thread, flat (`widened` 6.3%, `recorded` 5.4%, `enter`
    4.6%; its identity tables 651 samples of 10 ms on its thread by the tree `ae2f3ec29`).
    Its answer is its order's.
-4. The backend behind the expansion 17.6 s on one thread, 2.6 s less since in the pairs
-   above (`QuotedSharing.of`'s set a form's own, the splits), some fifty walks none above
-   2 s (`injectMvSpillGlobal` 2.0, the `usesSymbol` walks 1.0, the census
-   of symbols 0.95, `DefvarGuards.collect` 0.85, `anyNameResolvable` 0.8, asked of the
-   same program at seven places of `compileProgram`, `ReadBeforeStore.collect` 0.74). The
-   code of the defuns 9.4 s, over shared tables.
+4. The backend behind the expansion 17.6 s on one thread, 2.0 to 2.6 s less since
+   (`QuotedSharing.of`'s set a form's own, the splits), some fifty walks none above 2 s
+   (`injectMvSpillGlobal` 2.0, the `usesSymbol` walks 1.0, the census of symbols 0.95,
+   `DefvarGuards.collect` 0.85, `anyNameResolvable` 0.8, asked of the same program at
+   seven places of `compileProgram`, `ReadBeforeStore.collect` 0.74). The code of the
+   defuns 9.4 s, over shared tables.
 5. The start-up run 35 s: the clock's derivation still about 4 s of it (`given`, 435
-   samples over the two runs' threads, some 98 M calls; 33 M integers asked by their
-   identity because their number is 0, 1 or 3: a derived integer told by its class would
-   need `LispInteger` to be no record), `CompiledForms.arguments` 4.9 s of its own (its
-   samples carry no line), `ValueCountRegister.clear` 290 samples over the two threads.
+   samples over the two runs' threads, some 98 M calls; most asks are of 0 and 1, the
+   numbers of up to 2,379 and 36 derived integers: `.kb/startup-image.md`, "The run", its
+   cost), `CompiledForms.arguments` 4.9 s of its own (its samples carry no line),
+   `ValueCountRegister.clear` 290 samples over the two threads.
 6. `StartupImage.Image.correspond` 1.0 s of `Image.<init>`'s 3: an identity map of every
    cons the run resolved to the program's, grown and rehashed, of which only the lambda
    forms' pairs are read. A form's own set is not the same answer where two resolved
    forms share a cons (the walk stops at a cons the first form paired).
+7. `PackageResolver.resolveUnqualified` 450 samples of 10 ms over all threads (2026-12-23,
+   load 50 to 100): the two case retries' `toLowerCase`/`toUpperCase` 120 of them (a new
+   string each for a name of mixed case, as the Java lowering's are; 76 samples of
+   `toUpperCase` the retry's once the splices upcase no more), `isClSymbol`'s set probe 71,
+   `owns` 31. A package that holds no member of the other case cannot answer a retry; what
+   says so is a flag its member and export tables keep, which every way a name enters
+   them would have to set.
 
 ## Exit
 
