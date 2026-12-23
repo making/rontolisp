@@ -18,6 +18,7 @@ import am.ik.rontolisp.eval.WitLibrary;
 import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import am.ik.wasm.Instruction;
+import am.ik.wasm.Type;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -264,8 +265,15 @@ class WasmLispCompilerTest {
 	@Test
 	void unwindProtectCompilesInEhMode() {
 		// The wasm exception-handling proposal: unwind-protect compiles into
-		// a try_table (catch_ref) whose landing runs the cleanups and rethrows.
-		assertThat(compile("(unwind-protect 1 2)")).isNotEmpty();
+		// a try_table (catch_ref) whose landing runs the cleanups and rethrows. The
+		// normal exit goes the same way, so the cleanups stand once; a form without any
+		// is its protected form.
+		byte[] region = { Instruction.TRY_TABLE, (byte) Type.EQ.code(), 1, Instruction.CATCH_REF, 0, 0 };
+		byte[] seven = { Instruction.I32_CONST, (byte) 0xE1, 0x3C }; // 7777
+		byte[] module = compile("(unwind-protect 1 (princ (list 7777)))");
+		assertThat(count(module, region)).isOne();
+		assertThat(count(module, seven)).isOne();
+		assertThat(count(compile("(unwind-protect (princ 7777))"), region)).isZero();
 		assertThat(compileComponent("(unwind-protect 1 2)")).isNotEmpty();
 	}
 

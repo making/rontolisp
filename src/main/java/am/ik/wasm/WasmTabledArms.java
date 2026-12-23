@@ -1123,7 +1123,7 @@ public final class WasmTabledArms {
 				else if (in.op == Instruction.END) {
 					nested--;
 				}
-				else if (in.op == Instruction.BR || in.op == Instruction.BR_IF || in.isCastBranch()) {
+				else if (in.isBranch()) {
 					if (in.a >= nested) {
 						return null;
 					}
@@ -1182,8 +1182,8 @@ public final class WasmTabledArms {
 		}
 
 		private static boolean straight(Instr in) {
-			return !in.isOpener() && !transfers(in) && !in.isCastBranch() && in.op != Instruction.ELSE
-					&& in.op != Instruction.END && in.op != Instruction.BR_IF;
+			return !in.isOpener() && !transfers(in) && !in.isConditionalBranch() && in.op != Instruction.ELSE
+					&& in.op != Instruction.END;
 		}
 
 		// An instruction nothing in its frame runs behind.

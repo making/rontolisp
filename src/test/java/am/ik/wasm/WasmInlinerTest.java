@@ -14,6 +14,8 @@ import java.util.function.Consumer;
 import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.Instr;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -266,11 +268,13 @@ class WasmInlinerTest {
 		assertThat(code.stream().filter(in -> in.op == Instruction.BR).findFirst().orElseThrow().a).isEqualTo(1L);
 	}
 
-	@Test
-	void aCastBranchToTheCalleesOwnLabelLeavesAWrappingBlock() {
-		// `local.get 0; ref.i31; br_on_cast_fail 0 eqref (ref i31); drop; ref.null eq`:
-		// the branch names the callee's function body -- moved, it names the block that
-		// wraps the body, not the caller's.
+	@ParameterizedTest
+	@ValueSource(ints = { Instruction.BR_ON_CAST_FAIL, Instruction.BR_ON_NON_NULL })
+	void aReferenceBranchToTheCalleesOwnLabelLeavesAWrappingBlock(int opcode) {
+		// `local.get 0; ref.i31; br_on_cast_fail 0 eqref (ref i31); drop; ref.null eq`,
+		// or `br_on_non_null 0; ref.null eq` behind the i31: the branch names the
+		// callee's function body -- moved, it names the block that wraps the body, not
+		// the caller's.
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		new WasmWriter(out).write("\0asm")
 			.writeLittleEndian4(1)
@@ -281,12 +285,17 @@ class WasmInlinerTest {
 			.writeCode(code -> code.addFunction(body(0, w -> {
 				op(w, Instruction.GET_LOCAL, 0);
 				w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-				w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
-				w.write(0x01);
-				w.writeUnsignedLeb128(0);
-				w.writeHeapType(Type.EQ.code());
-				w.writeHeapType(Type.I31.code());
-				w.write(Instruction.DROP);
+				if (opcode == Instruction.BR_ON_NON_NULL) {
+					op(w, opcode, 0);
+				}
+				else {
+					w.write(Instruction.GC_PREFIX, opcode);
+					w.write(0x01);
+					w.writeUnsignedLeb128(0);
+					w.writeHeapType(Type.EQ.code());
+					w.writeHeapType(Type.I31.code());
+					w.write(Instruction.DROP);
+				}
 				w.write(Instruction.REF_NULL);
 				w.writeHeapType(Type.EQ.code());
 			})).addFunction(body(0, w -> {
@@ -301,7 +310,7 @@ class WasmInlinerTest {
 		List<Instr> code = decode(inlined, 1).code();
 		assertThat(code.stream().map(in -> in.op)).doesNotContain(Instruction.CALL);
 		assertThat(code.get(1).op).isEqualTo(Instruction.BLOCK);
-		Instr branch = code.stream().filter(Instr::isCastBranch).findFirst().orElseThrow();
+		Instr branch = code.stream().filter(Instr::isBranch).findFirst().orElseThrow();
 		assertThat(branch.a).isZero();
 		assertThat(code.indexOf(branch)).isGreaterThan(1);
 	}

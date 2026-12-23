@@ -128,6 +128,23 @@ class WasmLocalCoalesceTest {
 			w.write(Instruction.BR_IF);
 			w.writeUnsignedLeb128(0);
 			w.write(Instruction.END);
+		}), Arguments.of("read again where a null test goes on", (Consumer<WasmWriter>) w -> {
+			// block { 0 = 1; br_on_null (null) block; drop; 1 = 2; read 1; 0 = 3 } read 0
+			w.write(Instruction.BLOCK, 0x40);
+			set(w, 0, 1);
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ.code());
+			w.write(Instruction.BR_ON_NULL, 0);
+			w.write(Instruction.DROP);
+			set(w, 1, 2);
+			read(w, 1);
+			set(w, 0, 3);
+			w.write(Instruction.END);
+			read(w, 0);
+			set(w, 0, 4);
+			set(w, 1, 5);
+			read(w, 0);
+			read(w, 1);
 		}), Arguments.of("read by a catch's code after a call that may throw", caught(w -> {
 			w.write(Instruction.CALL);
 			w.writeUnsignedLeb128(0);

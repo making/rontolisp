@@ -242,7 +242,7 @@ public final class WasmLocalCopies {
 			else if (op == Instruction.BR) {
 				succ[i] = new int[] { target(stack, (int) in.a) };
 			}
-			else if (op == Instruction.BR_IF) {
+			else if (in.isConditionalBranch()) {
 				succ[i] = new int[] { target(stack, (int) in.a), i + 1 };
 			}
 			else if (op == Instruction.BR_TABLE) {
@@ -252,9 +252,6 @@ public final class WasmLocalCopies {
 					s[k] = target(stack, labels[k]);
 				}
 				succ[i] = s;
-			}
-			else if (op == Instruction.BR_ON_CAST || op == Instruction.BR_ON_CAST_FAIL) {
-				succ[i] = new int[] { target(stack, (int) in.a), i + 1 };
 			}
 			else if (op == Instruction.RETURN || op == Instruction.UNREACHABLE || op == Instruction.THROW
 					|| op == Instruction.THROW_REF || op == Instruction.RETURN_CALL

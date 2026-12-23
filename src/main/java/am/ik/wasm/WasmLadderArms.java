@@ -418,7 +418,7 @@ public final class WasmLadderArms {
 			int end = armEnd(outer, first);
 			for (int i = last + 1; i < end; i++) {
 				Instr in = this.code.get(i);
-				if (in.op == Instruction.BR || in.op == Instruction.BR_IF) {
+				if (in.op == Instruction.BR || in.op == Instruction.BR_IF || in.isNullBranch()) {
 					namers.computeIfAbsent(target(i, (int) in.a), k -> new ArrayList<>()).add(i);
 				}
 				else if (in.op == Instruction.BR_TABLE) {
@@ -556,7 +556,7 @@ public final class WasmLadderArms {
 				}
 				for (int i = arm.from(); i < arm.to(); i++) {
 					Instr in = this.code.get(i);
-					if (in.op == Instruction.BR || in.op == Instruction.BR_IF || in.isCastBranch()) {
+					if (in.isBranch()) {
 						if (inside(target(i, (int) in.a), outer, last)) {
 							return null;
 						}
@@ -712,7 +712,7 @@ public final class WasmLadderArms {
 			StringBuilder key = new StringBuilder(withoutReads ? "r" : "w");
 			for (int i = arm.from(); i < arm.to(); i++) {
 				Instr in = this.code.get(i);
-				if (in.op == Instruction.BR || in.op == Instruction.BR_IF) {
+				if (in.op == Instruction.BR || in.op == Instruction.BR_IF || in.isNullBranch()) {
 					int target = target(i, (int) in.a);
 					if (target < arm.from()) {
 						key.append('b').append((char) in.op).append((char) (target >>> 16)).append((char) target);

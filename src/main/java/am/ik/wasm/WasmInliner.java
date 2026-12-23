@@ -713,7 +713,7 @@ public final class WasmInliner {
 					// move saves.
 					needsBlock |= !tailSite && !isTrailing(code, k, depth);
 				}
-				case OP_BR, OP_BR_IF -> needsBlock |= in.a >= depth;
+				case OP_BR, OP_BR_IF, Instruction.BR_ON_NULL, Instruction.BR_ON_NON_NULL -> needsBlock |= in.a >= depth;
 				// br_on_cast / br_on_cast_fail: a conditional branch like br_if.
 				case OP_GC -> needsBlock |= in.isCastBranch() && in.a >= depth;
 				case OP_BR_TABLE -> {

@@ -75,6 +75,16 @@ class WasmOutlinerTest {
 		return out.toByteArray();
 	}
 
+	// The same with an eqref local.
+	private static byte[] withEqrefLocal(byte[] body) {
+		byte[] out = new byte[body.length + 2];
+		out[0] = 1;
+		out[1] = 1;
+		out[2] = EQREF;
+		System.arraycopy(body, 1, out, 3, body.length - 1);
+		return out;
+	}
+
 	private static int[] bytes(int... bytes) {
 		return bytes;
 	}
@@ -218,26 +228,31 @@ class WasmOutlinerTest {
 
 	@Test
 	void aValueAConditionalBranchLeavesHasTheTypeItsLabelGivesIt() {
-		// An i31 under a br_if to a block of eqref: past the branch it is an eqref, what
-		// a validator has there, and the run that takes it is a function of an eqref.
+		// An i31 under a br_if to a block of eqref, or a null test's branch: past the
+		// branch it is an eqref, what a validator has there, and the run that takes it is
+		// a function of an eqref.
 		int[] run = bytes(0xFB, 0x14, 0x6C, 0x41, 0xE8, 0x07, 0x6C, 0x41, 0xCD, 0x00, 0x6B, 0x1A, 0xD0, EQREF);
-		List<byte[]> bodies = new ArrayList<>();
-		for (int k = 0; k < 4; k++) {
-			bodies.add(body(bytes(0x02, EQREF, 0x41, 5 + k, 0xFB, 0x1C, GET, 0, 0x0D, 0), run, bytes(0x0B, 0xD1)));
-		}
-		byte[] module = module(all(1, 4), bodies);
-		validate(module);
-
-		byte[] outlined = WasmOutliner.outline(module, f -> false).module();
-
-		validate(outlined);
 		ValType eqref = new ValType(0x63, WasmCodeModel.HEAP_EQ, true);
-		assertThat(typeOf(outlined, 4)).isEqualTo(new FuncType(List.of(eqref), List.of(eqref)));
-		List<byte[]> entries = entries(outlined);
-		assertThat(entries.get(4)).isEqualTo(body(bytes(GET, 0), run));
-		for (int k = 0; k < 4; k++) {
-			assertThat(entries.get(k))
-				.isEqualTo(body(bytes(0x02, EQREF, 0x41, 5 + k, 0xFB, 0x1C, GET, 0, 0x0D, 0, CALL, 4, 0x0B, 0xD1)));
+		for (int[] branch : List.of(bytes(GET, 0, 0x0D, 0),
+				bytes(0xD0, EQREF, Instruction.BR_ON_NULL, 0, Instruction.SET_LOCAL, 1))) {
+			List<byte[]> bodies = new ArrayList<>();
+			for (int k = 0; k < 4; k++) {
+				bodies.add(withEqrefLocal(
+						body(bytes(0x02, EQREF, 0x41, 5 + k, 0xFB, 0x1C), branch, run, bytes(0x0B, 0xD1))));
+			}
+			byte[] module = module(all(1, 4), bodies);
+			validate(module);
+
+			byte[] outlined = WasmOutliner.outline(module, f -> false).module();
+
+			validate(outlined);
+			assertThat(typeOf(outlined, 4)).isEqualTo(new FuncType(List.of(eqref), List.of(eqref)));
+			List<byte[]> entries = entries(outlined);
+			assertThat(entries.get(4)).isEqualTo(body(bytes(GET, 0), run));
+			for (int k = 0; k < 4; k++) {
+				assertThat(entries.get(k)).isEqualTo(withEqrefLocal(
+						body(bytes(0x02, EQREF, 0x41, 5 + k, 0xFB, 0x1C), branch, bytes(CALL, 4, 0x0B, 0xD1))));
+			}
 		}
 	}
 

@@ -29,8 +29,10 @@ class WasmDeadGlobalStoresTest {
 		new WasmWriter(out).write("\0asm")
 			.writeLittleEndian4(1)
 			// Type 0: () -> (); type 1: () -> i32.
+			// Type 2: () -> (exnref), a landing's.
 			.writeTypeSection(types -> types.addFunc(new Type[] {}, new Type[] {})
-				.addFunc(new Type[] {}, new Type[] { Type.I32 }))
+				.addFunc(new Type[] {}, new Type[] { Type.I32 })
+				.addFunc(new Type[] {}, new Type[] { Type.EXNREF }))
 			.writeFunction(functions -> {
 				for (int i = 0; i < bodies.size(); i++) {
 					functions.addFunction(0);
@@ -288,6 +290,80 @@ class WasmDeadGlobalStoresTest {
 		validate(unread);
 		assertThat(code(unread, 1)).containsExactly("0b");
 		assertThat(code(unread, 2)).isEqualTo(code(unreached, 2));
+	}
+
+	@Test
+	void whatAnExceptionLeavesIsNotReadByTheNormalExitItSharesACleanupWith() {
+		// block { block (exnref) { try_table (catch_ref 0) { store 1; call 1; store 2 }
+		// ref.null exn } save; block { try_table (catch_all 0) { call 2 } } restore;
+		// br_on_null 0; throw_ref } read: the first store is seen by an exception's way
+		// alone, on which nothing reads what the restore puts back.
+		Consumer<WasmWriter> region = w -> {
+			w.write(Instruction.BLOCK, 0x40);
+			w.write(Instruction.BLOCK);
+			w.writeSignedLeb128(2);
+			w.write(Instruction.TRY_TABLE, 0x40);
+			w.writeUnsignedLeb128(1);
+			w.write(Instruction.CATCH_REF);
+			w.writeUnsignedLeb128(0);
+			w.writeUnsignedLeb128(0);
+			store(w, 0, 1);
+			op(w, Instruction.CALL, 1);
+			store(w, 0, 2);
+			w.write(Instruction.END);
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EXNREF.code());
+			w.write(Instruction.END);
+			op(w, Instruction.GET_GLOBAL, 0);
+			op(w, Instruction.SET_LOCAL, 0);
+			w.write(Instruction.BLOCK, 0x40);
+			w.write(Instruction.TRY_TABLE, 0x40);
+			w.writeUnsignedLeb128(1);
+			w.write(Instruction.CATCH_ALL);
+			w.writeUnsignedLeb128(0);
+			op(w, Instruction.CALL, 2);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.SET_GLOBAL, 0);
+			op(w, Instruction.BR_ON_NULL, 0);
+			w.write(Instruction.THROW_REF);
+			w.write(Instruction.END);
+		};
+		byte[] mayThrow = body(0, w -> {
+			op(w, Instruction.GET_GLOBAL, 1);
+			w.write(Instruction.IF, 0x40);
+			op(w, Instruction.THROW, 0);
+			w.write(Instruction.END);
+		});
+		byte[] cleanup = body(0, w -> store(w, 0, 3));
+		byte[] normal = module(List.of(body(1, region.andThen(w -> {
+			op(w, Instruction.GET_GLOBAL, 0);
+			w.write(Instruction.DROP);
+		})), mayThrow, cleanup), 0);
+		byte[] dropped = WasmDeadGlobalStores.drop(normal, 0);
+		validate(dropped);
+		List<String> whole = code(normal, 0);
+		assertThat(whole).startsWith("02 0", "02 0", "1f 0", "41 1", "24 0", "10 1", "41 2", "24 0", "0b");
+		List<String> left = new ArrayList<>(whole);
+		left.subList(3, 5).clear();
+		assertThat(code(dropped, 0)).isEqualTo(left);
+		// A catch around the region that reads the global reads what the first left.
+		byte[] caught = module(List.of(body(1, w -> {
+			w.write(Instruction.BLOCK, 0x40);
+			w.write(Instruction.TRY_TABLE, 0x40);
+			w.writeUnsignedLeb128(1);
+			w.write(Instruction.CATCH_ALL);
+			w.writeUnsignedLeb128(0);
+			region.accept(w);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+			op(w, Instruction.GET_GLOBAL, 0);
+			w.write(Instruction.DROP);
+		}), mayThrow, cleanup), 0);
+		byte[] kept = WasmDeadGlobalStores.drop(caught, 0);
+		validate(kept);
+		assertThat(code(kept, 0)).isEqualTo(code(caught, 0));
 	}
 
 	@Test

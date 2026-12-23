@@ -624,6 +624,15 @@ public final class WasmOutliner {
 					pop(1);
 					carry(carried((int) in.a));
 				}
+				case Instruction.BR_ON_NULL -> {
+					ValType tested = popType();
+					carry(carried((int) in.a));
+					push(tested.isRef() ? new ValType(0x64, tested.heap(), false) : UNKNOWN);
+				}
+				case Instruction.BR_ON_NON_NULL -> {
+					pop(1);
+					carryBelow((int) in.a);
+				}
 				case Instruction.DROP, Instruction.SET_LOCAL, Instruction.SET_GLOBAL -> pop(1);
 				case Instruction.CALL -> {
 					FuncType ft = this.cx.funcTypes()[(int) in.a];
@@ -788,11 +797,11 @@ public final class WasmOutliner {
 			return true;
 		}
 
-		// The values a cast branch carries below the reference it tests.
+		// The values a branch carries below the reference it tests and takes along.
 		private void carryBelow(int label) {
 			List<ValType> values = carried(label);
 			if (values.isEmpty()) {
-				throw new IllegalStateException("a cast branch to a label that takes nothing");
+				throw new IllegalStateException("a branch taking a reference to a label that takes nothing");
 			}
 			carry(values.subList(0, values.size() - 1));
 		}
@@ -900,7 +909,7 @@ public final class WasmOutliner {
 								break scan;
 							}
 						}
-						case Instruction.BR, Instruction.BR_IF -> {
+						case Instruction.BR, Instruction.BR_IF, Instruction.BR_ON_NULL, Instruction.BR_ON_NON_NULL -> {
 							if (in.a >= depth) {
 								break scan;
 							}

@@ -86,6 +86,51 @@ final class WasmCodeModel {
 
 	static final int HEAP_NONE = 0x71 - 0x80;
 
+	static final int HEAP_EXN = 0x69 - 0x80;
+
+	// --- Globals ---
+
+	private static final int SEC_IMPORT = 2;
+
+	private static final int SEC_GLOBAL = 6;
+
+	/** A global's type, and whether an instruction may set it. */
+	record GlobalType(ValType type, boolean mutable) {
+
+		static GlobalType read(byte[] buf, int[] p) {
+			return new GlobalType(readValType(buf, p), buf[p[0]] != 0);
+		}
+
+	}
+
+	/**
+	 * The type of every global of the index space, the imported ones first.
+	 * @param sections the module's sections
+	 * @return the types, by global index
+	 */
+	static List<GlobalType> globalTypes(List<WasmSections.Section> sections) {
+		List<GlobalType> types = new ArrayList<>();
+		WasmSections.@Nullable Section importSec = WasmSections.find(sections, SEC_IMPORT);
+		if (importSec != null) {
+			for (WasmSections.ImportEntry e : WasmSections.parseImports(importSec.payload())) {
+				if (e.kind() == WasmSections.KIND_GLOBAL) {
+					int[] p = { 0 };
+					WasmSections.skipName(e.raw(), p);
+					WasmSections.skipName(e.raw(), p);
+					p[0]++;
+					types.add(GlobalType.read(e.raw(), p));
+				}
+			}
+		}
+		WasmSections.@Nullable Section globalSec = WasmSections.find(sections, SEC_GLOBAL);
+		if (globalSec != null) {
+			for (WasmSections.GlobalEntry e : WasmSections.scanGlobalEntries(globalSec.payload())) {
+				types.add(GlobalType.read(globalSec.payload(), new int[] { e.start() }));
+			}
+		}
+		return types;
+	}
+
 	// --- Type definitions ---
 
 	sealed interface TypeDef permits FuncType, StructType, ArrayType {
@@ -293,6 +338,48 @@ final class WasmCodeModel {
 			return this.cast != null;
 		}
 
+		/**
+		 * Whether this is a {@code br_on_null} or {@code br_on_non_null}: a conditional
+		 * branch to label {@link #a} decided by whether its reference operand is null.
+		 */
+		boolean isNullBranch() {
+			return this.op == Instruction.BR_ON_NULL || this.op == Instruction.BR_ON_NON_NULL;
+		}
+
+		/**
+		 * Whether this is a branch to the one label {@link #a} that may fall through: a
+		 * {@code br_if}, a cast's or a null test's.
+		 */
+		boolean isConditionalBranch() {
+			return this.op == Instruction.BR_IF || isCastBranch() || isNullBranch();
+		}
+
+		/** Whether this is a branch to the one label {@link #a}, taken always or not. */
+		boolean isBranch() {
+			return this.op == Instruction.BR || isConditionalBranch();
+		}
+
+	}
+
+	/**
+	 * Writes a branch to one label ({@link Instr#isBranch()}) naming another.
+	 * @param out the destination
+	 * @param entry the code entry the branch was decoded from
+	 * @param in the branch
+	 * @param label the label to name
+	 */
+	static void writeBranch(java.io.ByteArrayOutputStream out, byte[] entry, Instr in, int label) {
+		int[] p = { in.start + 1 };
+		if (in.isCastBranch()) {
+			// 0xFB, the sub-opcode and the flags in front of the label, the two heap
+			// types behind it.
+			WasmSections.readU(entry, p);
+			p[0]++;
+		}
+		out.write(entry, in.start, p[0] - in.start);
+		WasmSections.readU(entry, p);
+		WasmSections.writeU(out, label);
+		out.write(entry, p[0], in.end - p[0]);
 	}
 
 	/** A decoded code entry: its locals (parameters excluded) and its instructions. */
@@ -504,8 +591,9 @@ final class WasmCodeModel {
 				}
 				// return_call (0x12) carries a function index exactly as call does;
 				// ref.func (0xD2) names its function, call_ref / return_call_ref (0x14 /
-				// 0x15) their type, table.get (0x25) its table.
-				case 0x08, 0x0C, 0x0D, 0x10, 0x12, 0x14, 0x15, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0xD2 -> {
+				// 0x15) their type, table.get (0x25) its table, br_on_null /
+				// br_on_non_null (0xD5 / 0xD6) their label.
+				case 0x08, 0x0C, 0x0D, 0x10, 0x12, 0x14, 0x15, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0xD2, 0xD5, 0xD6 -> {
 					Instr i = new Instr(op, -1, start);
 					i.a = WasmSections.readU(buf, p);
 					yield i;
@@ -689,6 +777,64 @@ final class WasmCodeModel {
 			return 2;
 		}
 		return 1; // conversions and sign extensions
+	}
+
+	/**
+	 * The stack effect of an instruction that is no branch, no call and opens or ends no
+	 * frame: {@code {pops, pushes}}, or null for one whose operands are not known here.
+	 */
+	static int @Nullable [] stackEffect(Instr in, TypeSection types) {
+		if (in.op >= 0x45 && in.op <= 0xC4) {
+			return new int[] { numericPops(in.op), 1 };
+		}
+		return switch (in.op) {
+			case Instruction.NOP -> new int[] { 0, 0 };
+			case Instruction.DROP, Instruction.SET_LOCAL, Instruction.SET_GLOBAL -> new int[] { 1, 0 };
+			case Instruction.SELECT -> new int[] { 3, 1 };
+			case Instruction.GET_LOCAL, Instruction.GET_GLOBAL, Instruction.I32_CONST, Instruction.I64_CONST,
+					Instruction.F32_CONST, Instruction.F64_CONST, Instruction.REF_NULL, Instruction.CURRENT_MEMORY ->
+				new int[] { 0, 1 };
+			case Instruction.TEE_LOCAL, Instruction.REF_IS_NULL, Instruction.GROW_MEMORY -> new int[] { 1, 1 };
+			case Instruction.REF_EQ -> new int[] { 2, 1 };
+			case 0xFB -> gcEffect(in, types);
+			case 0xFC -> switch (in.sub) {
+				case 0x0A, 0x0B -> new int[] { 3, 0 }; // memory.copy / memory.fill
+				default -> in.sub <= 0x07 ? new int[] { 1, 1 } : null;
+			};
+			case 0xFD -> simdArity(in.sub);
+			default -> {
+				if (in.op >= 0x28 && in.op <= 0x35) {
+					yield new int[] { 1, 1 }; // loads
+				}
+				if (in.op >= 0x36 && in.op <= 0x3E) {
+					yield new int[] { 2, 0 }; // stores
+				}
+				yield null;
+			}
+		};
+	}
+
+	private static int @Nullable [] gcEffect(Instr in, TypeSection types) {
+		return switch (in.sub) {
+			case 0x00 -> { // struct.new
+				TypeDef t = types.types().get((int) in.a);
+				yield t instanceof StructType s ? new int[] { s.fields().size(), 1 } : null;
+			}
+			case 0x01 -> new int[] { 0, 1 }; // struct.new_default
+			case 0x02, 0x03, 0x04 -> new int[] { 1, 1 }; // struct.get*
+			case 0x05 -> new int[] { 2, 0 }; // struct.set
+			case 0x06 -> new int[] { 2, 1 }; // array.new
+			case 0x07 -> new int[] { 1, 1 }; // array.new_default
+			case 0x08 -> new int[] { (int) in.b, 1 }; // array.new_fixed
+			case 0x0B, 0x0C, 0x0D -> new int[] { 2, 1 }; // array.get*
+			case 0x0E -> new int[] { 3, 0 }; // array.set
+			case 0x0F -> new int[] { 1, 1 }; // array.len
+			case 0x10 -> new int[] { 4, 0 }; // array.fill
+			case 0x11 -> new int[] { 5, 0 }; // array.copy
+			case 0x14, 0x15, 0x16, 0x17 -> new int[] { 1, 1 }; // ref.test / ref.cast
+			case 0x1C, 0x1D, 0x1E -> new int[] { 1, 1 }; // ref.i31 / i31.get_*
+			default -> null;
+		};
 	}
 
 	/**
