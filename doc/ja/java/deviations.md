@@ -746,7 +746,9 @@ JDK が拒否する呼び出しを JDK と同じメッセージで拒否しま�
 `null` を渡したときのメッセージもありません。プログラムが読む
 アノテーションはそれ自身のクラスのオブジェクトであり、JDK のアノテーションはプロキシクラスの
 インスタンスです。そのクラスに対する `Proxy.isProxyClass` は `false` を返し、アノテーションを渡した
-`Proxy.getInvocationHandler` は `IllegalArgumentException` を投げます。アノテーション
+`Proxy.getInvocationHandler` は `IllegalArgumentException` を投げます。そのクラスはリフレクションが
+返すコンストラクタを宣言しません。JDK のプロキシクラスは `InvocationHandler` を受け取るコンストラクタを
+宣言します。`getDeclaredConstructor()` は JDK と同じく `NoSuchMethodException` を投げます。アノテーション
 インタフェースの並びのうち、どの呼び出しもクラスリテラルで書かず、どの項目も宣言しない並びの
 プロキシクラスは、呼び出しのたびに `Method` を検索してハンドラーに渡します。渡す `Method` は前回のものと
 `equals` で等しい別のオブジェクトで、JDK のプロキシクラスは毎回同じオブジェクトを渡します。このクラスの

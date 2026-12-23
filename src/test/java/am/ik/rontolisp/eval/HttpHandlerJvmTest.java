@@ -1,6 +1,8 @@
 package am.ik.rontolisp.eval;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.lang.reflect.Method;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -9,6 +11,7 @@ import java.net.URLClassLoader;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -449,16 +452,38 @@ class HttpHandlerJvmTest {
 	void compiledDirectiveReturnsCustomStatusPerRequest() throws Exception {
 		int port = freePort();
 		compileAndServeInBackground("""
+				(defun explode (env)
+				  (error "secret detail"))
 				(defun handle (env)
-				  (if (equal (getf env :path-info) "/found")
-				      (list 200 nil (list "yes"))
-				      (list 404 nil (list "no"))))
+				  (cond ((equal (getf env :path-info) "/found") (list 200 nil (list "yes")))
+				        ((equal (getf env :path-info) "/boom") (explode env))
+				        (t (list 404 nil (list "no")))))
 				(rontolisp:http-handler 'handle %d)
 				""".formatted(port), port);
 		assertThat(get(port, "/found").statusCode()).isEqualTo(200);
 		HttpResponse<String> notFound = get(port, "/missing");
 		assertThat(notFound.statusCode()).isEqualTo(404);
 		assertThat(notFound.body()).isEqualTo("no");
+		// A handler that dies answers 500 and reports its cause and stack trace on
+		// standard error, never to the client.
+		ByteArrayOutputStream err = new ByteArrayOutputStream();
+		PrintStream previous = System.err;
+		System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+		HttpResponse<String> failed;
+		try {
+			failed = get(port, "/boom");
+		}
+		finally {
+			System.setErr(previous);
+		}
+		assertThat(failed.statusCode()).isEqualTo(500);
+		assertThat(failed.headers().firstValue("content-type")).hasValue("text/plain");
+		assertThat(failed.body()).isEqualTo("Internal Server Error");
+		String report = err.toString(StandardCharsets.UTF_8);
+		assertThat(report).contains("HTTP-HANDLER: handler failed: ")
+			.contains("secret detail")
+			.contains("\tat ")
+			.contains(".EXPLODE(");
 	}
 
 	@Test

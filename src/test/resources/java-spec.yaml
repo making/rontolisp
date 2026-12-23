@@ -22840,6 +22840,18 @@ standalone:
                       + " " + base.hashCode() + " " + ((127 * "value".hashCode()) ^ "base".hashCode()) + " " + base.equals(Below.class.getDeclaredField("field").getAnnotation(Label.class))
                       + " " + base.equals(Annotated.class.getAnnotation(Label.class)) + " " + base.equals("base") + " " + spec.annotationType().getSimpleName()
                       + " " + spec.name() + " " + Arrays.toString(spec.names()) + " " + Below.class.getAnnotation(Odd.class).hashCode());
+              // an annotation's class, a JDK's proxy class, declares no constructor of no
+              // parameter: one of elements written, of none, of every default
+              StringBuilder nullary = new StringBuilder();
+              for (Object annotation : List.of(spec, base, Annotated.class.getAnnotation(Kept.class))) {
+                  try {
+                      nullary.append(annotation.getClass().getDeclaredConstructor().getParameterCount()).append(' ');
+                  }
+                  catch (NoSuchMethodException ex) {
+                      nullary.append(ex.getClass().getSimpleName()).append(' ');
+                  }
+              }
+              System.out.println(nullary.toString().trim());
               Route route = Routed.class.getAnnotation(Route.class);
               for (String element : List.of("tones", "paths", "types", "nums", "one")) {
                   Method read = Route.class.getDeclaredMethod(element);
@@ -23582,6 +23594,7 @@ standalone:
       Under [@Classes.Roles({@Classes.Role("x"), @Classes.Role("y")})] / [] / [] [] [] / null @Classes.Roles({@Classes.Role("x"), @Classes.Role("y")})
       Spot [] / [] / [] [] [] / null null
       true true 1337074142 1337074142 false true false Spec sub [p, q] 2032954826
+      NoSuchMethodException NoSuchMethodException NoSuchMethodException
       tones [LClasses$Tone; true
       paths [Ljava.lang.String; true
       types [Ljava.lang.Class; true

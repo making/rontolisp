@@ -747,7 +747,9 @@ a JDK names after a class that is no box given for a primitive parameter, and th
 a `null` given for one (none here). An annotation the program reads is
 an object of a class of its own, where a JDK's is an instance of a proxy class:
 `Proxy.isProxyClass` of its class is `false` and `Proxy.getInvocationHandler` of it throws
-an `IllegalArgumentException`. The proxy class of an annotation interface's list that no
+an `IllegalArgumentException`. Its class declares no constructor reflection answers, where a
+JDK's proxy class declares one taking an `InvocationHandler`: `getDeclaredConstructor()`
+throws a `NoSuchMethodException` as a JDK's does. The proxy class of an annotation interface's list that no
 call writes and no entry declares hands its handler a `Method` it looks up at each call,
 equal to the one of the call before and not the same object, where a JDK's hands the same
 one; its own members are not answered by reflection, `Proxy.getProxyClass` called or not.

@@ -128,9 +128,10 @@ public final class RontoHttpServlet extends HttpServlet {
 			response = this.handler.handle(toRequest(req));
 		}
 		catch (RuntimeException ex) {
-			// A handler that dies must not vanish: the same one-line report the JDK
-			// transport's dispatch prints for the same reason.
+			// A handler that dies must not vanish: the same report the JDK transport's
+			// dispatch prints for the same reason.
 			System.err.println("HTTP-HANDLER: handler failed: " + ex);
+			ex.printStackTrace(System.err);
 			write(RontoHttpServer.Response.of(500, List.of(new RontoHttpServer.Header("content-type", "text/plain")),
 					"Internal Server Error"), res);
 			return;
@@ -140,6 +141,7 @@ public final class RontoHttpServlet extends HttpServlet {
 
 	private static void fail(AsyncContext context, Throwable ex) {
 		System.err.println("HTTP-HANDLER: handler failed: " + ex);
+		ex.printStackTrace(System.err);
 		try {
 			HttpServletResponse failed = (HttpServletResponse) context.getResponse();
 			if (!failed.isCommitted()) {

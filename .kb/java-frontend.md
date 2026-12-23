@@ -3095,6 +3095,81 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   `Method.invoke` on an instance, through the interface declaring a default method, of a
   static method of variable arity, `Field.get` and `set` of an instance's final field, a
   static one and a constant, the refusals), the JDK's lines on the four backends.
+- **A class written for annotations answers no constructor of no parameter** (2026-12-23,
+  `JavaLowering.nullaryConstructor`; `JavaClasses.annotationValueSource`): an annotation's
+  class (`$Plain`, one nested in `$Annotations`, `$Members` or `$Defaults`) and the classes
+  making annotations. A JDK's annotation is an instance of a proxy class whose one
+  constructor takes an `InvocationHandler` (probed on JDK 25.0.5.1: `getDeclaredConstructor()`
+  throws `NoSuchMethodException`, `newInstance()` `InstantiationException`); the classes
+  making them no JDK has. `%class-constructor` answered each one's implicit constructor where
+  `getDeclaredConstructors()` answered none, and a reflective construction over any class
+  object (`Reflection.NULLARY`) kept a maker of each: 1,504 of the Spring Boot Worker's 2,649
+  (1,017 annotations' classes, 487 classes making them). Measured on 56f85a5d8 (raw / gzip -9
+  -n, the fold's joins; the CLI's build of each pom's execution):
+
+  | module | before | after |
+  | --- | --- | --- |
+  | `spring-boot-webmvc`'s Worker | 3,986,925 / 2,039,462, 163.9 M | 3,964,262 / 2,027,948, 162.7 M |
+  | its component | 4,114,583 / 2,079,636, 168.7 M | 4,089,551 / 2,065,839, 165.1 M |
+  | `spring-boot-rest-client`'s Worker | 4,077,359 / 2,078,407, 167.9 M | 4,052,602 / 2,066,134, 170.6 M |
+  | `rest-controller`'s Worker | 1,813,092 / 905,255, 60.4 M | 1,800,667 / 895,359, 61.0 M |
+  | its component | 1,877,571 / 927,015, 60.2 M | 1,872,836 / 924,685, 61.1 M |
+  | `mvcfn` `-Pspring` | 1,594,635 / 788,408, 79.4 M | 1,591,076 / 786,836, 79.3 M |
+  | `hello-mvcfn` `-Pspring` | 749,754 / 417,438 | 749,774 / 417,535 |
+
+  The Boot Worker: code -13,733 B (315 functions), data -8,537. `hello-mvcfn` `-Pspring`'s
+  code is the same bytes; its image holds 41 objects less (287 B as written) and the pack's
+  stream is 20 B more. `examples/java/spring-di` -5,892 / -2,882, at `size` -4,715 / -2,678,
+  its component -5,893 / -3,169; `hello-servlet`, the lite hello world, 87 of the corpus's 96
+  modules (the Java examples at default and size, the Workers at size, the components,
+  size-report's rows) and ci-spec's cases as one program at three levels the same bytes. The
+  seven Workers' answers under node 24 the same (3 to 15 requests each); the Boot Worker's
+  first `GET /`, eleven fresh processes each in turn at load 250, 348.5 / 335.3 -> 353.2 /
+  329.7 ms thread CPU (median / least), `_initialize` 136.2 -> 136.7. The makers left are
+  real classes' (1,145 on the Boot Worker): 18,923 B in five chains, 31,670 in eleven
+  before -- their places spread over 1 to 7,394 at 0.08 to 0.22 of each range, where the
+  annotations' classes, numbered together, had made eight of the eleven tables.
+  On f0a09efc9, whose wasm backend searches spread keys and tables the arms that tail-call
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md)), one pair each
+  started together:
+
+  | module | before | after |
+  | --- | --- | --- |
+  | `spring-boot-webmvc`'s Worker | 3,964,777 / 2,040,482 | 3,944,400 / 2,028,856 |
+  | its component | 4,092,237 / 2,078,816 | 4,068,616 / 2,064,231 |
+  | `spring-boot-rest-client`'s Worker | 4,054,048 / 2,078,167 | 4,033,735 / 2,065,000 |
+  | `rest-controller`'s Worker | 1,809,471 / 905,921 | 1,796,364 / 895,674 |
+  | its component | 1,874,307 / 927,561 | 1,869,734 / 925,300 |
+  | `mvcfn` `-Pspring` | 1,592,616 / 789,759 | 1,588,575 / 787,610 |
+  | `hello-mvcfn` `-Pspring` | 749,754 / 417,438 | 749,774 / 417,535 |
+
+  The Boot Worker's makers 22,246 -> 9,028 B of code in 12 -> 6 functions, the table's
+  slots 35,280 -> 34,677 B; two segments whose arms are mostly an allocation inlined
+  (`i32.const`, a call, `return`: no tail call to table) stay arms, 7.5 KB. Its compile,
+  three pairs started together (load 5 to 53): wall 4:38, 5:50, 5:53 -> 4:38, 5:53, 6:00,
+  the process's user CPU 1,047, 1,251, 1,222 -> 1,043, 1,220, 1,195 s, the fold 54.1, 75.6,
+  76.6 -> 56.7, 76.2, 81.5 s; its first `GET /` under node 24 (eleven fresh processes each
+  in turn, load 84 to 112) 312.6 / 284.0 -> 308.5 / 290.3 ms thread CPU (median / least),
+  `_initialize` 107.9 -> 108.1; the seven Workers' answers the same. Pinned by
+  java-spec `a-class-is-a-value` (`annotated()`: `Spec`'s, `Label`'s and `Kept`'s, which
+  `$Plain` makes), failing on the four backends without it.
+  - **One maker with no body a class is not to be had**: wasm-GC allocates a structure of a
+    type the instruction names, so each class's instance is made by code of its own (a
+    `return_call` of its creator, or the allocation inlined, some 8 B) wherever the arm is.
+  - **Measured, not taken: the makers' classes placed first** (`placed()` numbering the
+    objects `%class-constructor` makes an instance of 1 to 1,145, so their arms are one range
+    of tables; on 56f85a5d8 with the makers above, before the search of spread keys; raw /
+    gzip -9): the Boot Worker -5,066 / +174 (the makers 18,923 -> 12,365 B, the data +817),
+    its component -5,649 / -2,180, `spring-boot-rest-client` -2,795 / +1,810,
+    `rest-controller` -3,072 / -1,017, `mvcfn` -1,345 / -276, and `hello-mvcfn` `-Pspring`
+    +3,628 / +3,811 (its makers the fold's to cut, its data the texts by place in another
+    order).
+  - **Measured, not taken: an annotation's class in no class** (`classEnclosingFunction`
+    answering no enclosing class of one, as a JDK's proxy class: `getEnclosingClass()` and
+    `getDeclaringClass()` null, `isMemberClass()` false, where the subset answers the class
+    making it): the Boot Worker -611 / -497, `rest-controller` -542 / -338, `mvcfn` -63,
+    `spring-boot-rest-client` +107 / +761, `hello-mvcfn` `-Pspring` +13 / +34; the fold's
+    joins and the image's objects the same.
 - **A table's arms of one body are one arm** (2026-12-02, `JavaLowering.merged`): in a
   table of 64 arms or more, each but the last testing kinds, an arm answering what the
   table answers past its arms is left out, and the arms of one body of 24 characters or
@@ -5457,6 +5532,15 @@ and the report of what nothing caught (four passes before 2026-12-16) by
 - **A tree parsed is kept for the table made in the first's stead** (`JavaParser.Trees`),
   each parse of a file a tree of its own within a table: what a table knows of a tree it
   knows by identity.
+- **A look-ahead's failed guess is one exception, made once** (`JavaParser.GUESS_FAILED`,
+  2026-12-23): the five look-aheads that answer no where the grammar does not fit (a method,
+  a declaration, a pattern, a cast, a referenced type) caught a `LispReadException` made for
+  each failed guess, its position a scan of the source up to the token
+  (`SourceLocation.at`) and its stack trace filled in: 102 samples of 10 ms under
+  `JavaParser.error` in the Spring Boot Worker's compile by the native binary, a fifth of the
+  parser's. While one runs (`speculating`) a syntax error is that one exception without
+  either, which the look-ahead reads nothing of; outside them an error is as it was. In the
+  same compile after: none.
 - **Many annotation classes foreseen** (`JavaClasses.foreseesAnnotations`,
   `annotationClasses`): where the metadata of the source tree and of the source path's
   directories has 64 reflection entries or more, the first pass writes annotation classes

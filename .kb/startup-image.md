@@ -265,7 +265,12 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     the run 25.8% -> 21.8% of its samples, its thread's CPU 35.3 -> 34.8, 36.8 -> 35.7 and
     34.5 -> 33.5 s in three pairs, the same bytes. Not taken: a derived integer told by
     its class (`LispInteger` is a record of the sealed `LispVal`, matched as one by the
-    Scheme and the Clojure front ends).
+    Scheme and the Clojure front ends). Nor a table by number scanned by identity
+    (2026-12-23, counted in the two runs of one compile): of 205 M and 216 M integers
+    looked at, 47.0 M and 39.5 M have a derived number and 9,493 and 9,553 are found; the
+    asks are mostly 1 (17.9 M, 19.0 M), 0 (7.6 M, 8.8 M) and 3; 0 is the number of 93 and
+    2,379 derived integers, 1 of 35 in the one run and at most 36 in the other: a scan
+    below some dozen would leave 0's and 1's asks to the identity map.
   - Tests: `StartupImageTest`, the clock's test (`seeded`, `calendar`; `Compared`, `Midnight`,
     `Ahead` declined; `Minutes` divides as a double); `FetchSpecE2eTest#javaHttpServer`
     `started-at` on the `closed` and `component-closed` legs, compiled at a clock of 2026-01-01
@@ -1133,6 +1138,7 @@ gzip -9):
 | function values through the table by funcId (2026-12-23) | 3,991,630 / 2,044,102 | 3,164 | 277,521 | 2,126,132 |
 | the arms' own call: a callee of another type a slot | 3,984,134 / 2,044,083 | 3,164 | 270,513 | 2,036,888 |
 | and the spread keys searched in the data | 3,969,431 / 2,042,157 | 3,168 | 265,532 | 2,017,740 |
+| and the dispatchers' two reports one function | 3,967,852 / 2,041,724 | 3,168 | 264,899 | 2,012,516 |
 
 - **`Object`'s three dispatchers are a search and one `return_call_indirect`**
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
@@ -1384,7 +1390,11 @@ budget's unit.
     arrays); more `TypeMappedAnnotations` in one value than it keeps (24) are any of the
     class there, so `scan` keeps the arm of an instance made with annotations: +20 B.
     `mvcfn` on Spring loses four and wins one (+6 B), and joins 9% more (73.1 -> 79.4 M)
-    for the same reach.
+    for the same reach. Both Workers are below their size before the answers since the
+    classes written for annotations lost their makers (2026-12-23: `rest-controller`
+    1,800,667 B, `mvcfn` 1,591,076, [java-frontend.md](java-frontend.md), "A class written
+    for annotations answers no constructor of no parameter"); the checks stay lost, the
+    joins 61.0 M and 79.3 M.
   - Measured on `50460e588` against `f00811627` (`SOURCE_DATE_EPOCH` set; raw / gzip -9
     -n; the fold's joins; the CLI's build of each pom's execution):
 

@@ -28,7 +28,10 @@ the same on the four backends.
   "The arms of a dispatch, a table of functions" and "A chain over integer keys, a
   table"): Boot's Worker 3,991,630 / 2,044,102 -> 3,969,431 / 2,042,157, its first `GET /`
   2,126,132 B of machine code -> 2,017,740 (`%own-annotation` and `%method-default%placed`
-  gone from it).
+  gone from it). The dispatchers' not-a-function and undefined-function reports are one
+  function where that pays (`.kb/error-handling.md`, "Applying a value that names no
+  function"): every Worker and served component 1.4-2.6 KB smaller, Boot's 3,967,852 /
+  2,041,724.
 
 ## Measured (2026-12-23, `spring-boot-webmvc`'s Worker of 3,969,431 B, node 24.22.3)
 
@@ -56,13 +59,11 @@ The first `GET /` compiles 3,168 functions: 265,532 B of body, 2,017,740 B of ma
    is nothing the data can hold, and a second table (of `eqref`) is refused by `wasmtime
    serve`'s pooling allocator. An array of the globals, made once, is the candidate; its
    cost is not measured.
-3. **The reports a dispatcher assembles**: what is left of Boot's seven dispatchers is
-   some 420 B each of not-a-function, undefined-function and wrong-count reports each
-   assembles for itself (`_dispatch_0`: the three, 110, 230 and 80 B). One function each
-   (`_undefined_function` holds the first two for a name in hand, `_arity_chk` the third
-   for a list) would take some 2.8 KB of Boot's and of rest-controller's Worker; a new one
-   needs an index among the runtime's optional functions and a type of `(eqref, i32)`, or
-   its `i32` as an `i31`.
+3. **The wrong-count report a dispatcher assembles**: some 110 B of each of Boot's seven
+   dispatchers (the message through `_arity_message` where the module names operators,
+   the pieces otherwise, then the `program-error` and the throw). One function
+   `(shape, got)` for every dispatcher and `_arity_chk` needs the shape's two encodings
+   (a funcId above it where `namedArms`) read alike; not measured.
 4. **What the table by funcId leaves** (each measured in the second round): a module whose
    function values fit no table keeps its ladders (Boot's component at `size`: 422,933 B
    of dispatch in 222 functions); a ladder in pages is left as it is (the ci-spec corpus
