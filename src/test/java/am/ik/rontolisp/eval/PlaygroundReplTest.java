@@ -253,6 +253,46 @@ class PlaygroundReplTest {
 				(newline)
 				(write (read-line))
 				""")).isEqualTo("hello, first line\n\"second\"");
+		// The page's files are the uploads map: what a program writes is a file there --
+		// read back, probed, loaded and deleted in it, text and binary alike -- and no
+		// file of the host is touched.
+		PlaygroundRepl page = new PlaygroundRepl(files(Map.of())).pick(SourceLanguage.SCHEME);
+		assertThat(page.run("""
+				(with-output-to-file "out.txt" (lambda () (display "hi")))
+				(write (file-exists? "out.txt"))
+				(newline)
+				(write (call-with-input-file "out.txt" read-line))
+				(newline)
+				(delete-file "out.txt")
+				(write (file-exists? "out.txt"))
+				""")).isEqualTo("#t\n\"hi\"\n#f");
+		assertThat(page.run("""
+				(with-output-to-file "cfg.scm" (lambda () (display "(define mode 1)")))
+				(load "cfg.scm")
+				(write mode)
+				(newline)
+				(delete-file "cfg.scm")
+				(write (file-exists? "cfg.scm"))
+				""")).isEqualTo("1\n#f");
+		assertThat(page.run("""
+				(let ((p (open-binary-output-file "bytes.bin")))
+				  (write-bytevector #u8(1 2 255) p)
+				  (close-port p))
+				(write (call-with-port (open-binary-input-file "bytes.bin")
+				                       (lambda (in) (read-bytevector 10 in))))
+				(delete-file "bytes.bin")
+				""")).isEqualTo("#u8(1 2 255)");
+		// Common Lisp's file cells read and write the same map, binary streams too.
+		assertThat(new PlaygroundRepl(files(Map.of())).run("""
+				(with-open-file (s "out.txt" :direction :output) (write-line "hello" s))
+				(with-open-file (s "out.txt" :direction :input) (write (read-line s)))
+				(with-open-file (s "out.bin" :direction :output :element-type '(unsigned-byte 8))
+				  (write-byte 255 s))
+				(with-open-file (s "out.bin" :direction :input :element-type '(unsigned-byte 8))
+				  (write (read-byte s)))
+				(delete-file "out.txt")
+				(delete-file "out.bin")
+				""")).isEqualTo("\"hello\"255");
 	}
 
 	@Test

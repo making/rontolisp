@@ -209,15 +209,17 @@ public final class UsocketLibrary {
 				switch (form) {
 					case LispSymbol sym -> {
 						PackageRegistry.QualifiedName qn = sym.qualifiedName();
-						String bare = sym.name().toUpperCase(java.util.Locale.ROOT);
 						if (qn != null && LispNames.USOCKET_PKG.equals(qn.pkg())) {
 							this.found = true;
 							this.names |= NAME_MEMBERS.contains(qn.member());
 						}
-						else if (LispNames.USOCKET_PKG.equals(this.currentPackage)
-								&& PackageRegistry.usocketExportedNames().contains(bare)) {
-							this.found = true;
-							this.names |= NAME_MEMBERS.contains(bare);
+						else if (LispNames.USOCKET_PKG.equals(this.currentPackage)) {
+							// a bare name, upcased only where usocket is the package
+							String bare = sym.name().toUpperCase(java.util.Locale.ROOT);
+							if (PackageRegistry.usocketExportedNames().contains(bare)) {
+								this.found = true;
+								this.names |= NAME_MEMBERS.contains(bare);
+							}
 						}
 					}
 					case LispCons cons -> {

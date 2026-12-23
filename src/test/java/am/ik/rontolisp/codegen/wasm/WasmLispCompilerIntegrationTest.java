@@ -26934,7 +26934,7 @@ class WasmLispCompilerIntegrationTest {
 	// handle is opaque, so only its identity through acquire/release is asserted.
 	@Test
 	void mutexPrimitivesAreNoOpsThatStillCompose() throws Exception {
-		assertThat(compileAndRun("""
+		String program = """
 				(defvar *m* (rontolisp:make-mutex))
 				(defvar *c* 0)
 				(defun bump (n)
@@ -26944,7 +26944,25 @@ class WasmLispCompilerIntegrationTest {
 				(print *c*)
 				(print (rontolisp:with-mutex ((rontolisp:make-mutex)) 'held))
 				(print (eq (rontolisp:mutex-release (rontolisp:mutex-acquire *m*)) *m*))
-				""")).isEqualTo("3\nHELD\nT");
+				""";
+		assertThat(compileAndRun(program)).isEqualTo("3\nHELD\nT");
+		// Nor is there a release for an exit to run: in a module of exception handling
+		// too, a with-mutex is its mutex form for effect, then its body.
+		String handled = program
+				+ "(print (handler-case (rontolisp:with-mutex (*m*) (error \"no\")) (error () :caught)))";
+		assertThat(compileAndRunEh(handled)).isEqualTo("3\nHELD\nT\n:CAUGHT");
+		assertThat(new WasmLispCompiler().compile(LispReader.readAllFromString(handled)))
+			.isEqualTo(new WasmLispCompiler().compile(LispReader.readAllFromString("""
+					(defvar *m* (rontolisp:make-mutex))
+					(defvar *c* 0)
+					(defun bump (n)
+					  (dotimes (i n)
+					    (progn *m* (setq *c* (+ *c* 1)))))
+					(bump 3)
+					(print *c*)
+					(print (progn (rontolisp:make-mutex) 'held))
+					(print (eq (rontolisp:mutex-release (rontolisp:mutex-acquire *m*)) *m*))
+					(print (handler-case (progn *m* (error "no")) (error () :caught)))""")));
 	}
 
 	// Thread creation does not exist on WASM (single-threaded by construction): the

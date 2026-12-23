@@ -1,0 +1,4 @@
+GET /nope
+GET /relay
+GET /greeting
+POST /relay hello

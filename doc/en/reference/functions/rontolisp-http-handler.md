@@ -58,7 +58,8 @@ as is (see [Clack Web Applications](../../guides/clack.md)):
   was sent yet, and the failure is a 500. A handler that
   signals before any of its response went out is a 500 `text/plain`
   `Internal Server Error` on every backend; the condition's report goes to
-  standard error, never to the client.
+  standard error, never to the client (on the interpreter and the JVM the
+  exception's stack trace follows it).
 
 On the **interpreter** and **JVM** backends `http-handler` starts a blocking
 embedded HTTP server on `port` (default `8080`, one virtual thread per request)
