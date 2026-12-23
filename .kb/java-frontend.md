@@ -5514,8 +5514,35 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   - **Trap: most makers of forms find something too**: `library(..)` in `placed` reaches
     `Method.linedAll`, `Class.made`, ...; left out, the kept pass reaches them later, in
     another order ("the kept pass's output follows the history of the passes").
-- **What the tables over the class objects read**, which a reuse of an old object's arm would
-  have to find unmoved (read off the source, 2026-12-20):
+- **In a pass thrown away an arm of a class object stands while nothing it reads moved**
+  (`standing`, `Part`, `making`; 2026-12-23): the functions over the class objects are made
+  again while they reach more, 15 times in the first pass of the Spring Boot example's
+  Worker, and an arm made again over the same facts finds what it found, which is all such a
+  pass keeps. What an arm reads is of three kinds:
+  - of the whole program (`making`): the members of `Class` reached, `Asked`, the kinds of
+    tables made, the methods of reflection's own classes reached, whether annotations are
+    answered in full, their base, and `JavaClasses.facts()`, the version less the changes that
+    only add to the table (`grown()`: a class registered or made, a member, a lambda's
+    interface, what is declared of a class). One of them moved, every arm is made again.
+  - of its class and the classes above it (`ClassFacts`, `moved`): what metadata declares of
+    it, whether reflection answers its members or a row of the JDK's does, how many members it
+    has, a lambda made for it or for an interface under it. One moved, its arms and those of
+    the classes under it that read it are made again.
+  - a count of the pass's own (`stamp`): the constructors held of a JDK's class.
+
+  A kind of arm the table below gives a reading of the whole table (`classObject`,
+  `classOfFunction`, `classModifiersFunction`, `arrayOfFunction`, `classProxyFunction`) is made
+  every time. An arm that stood reaches nothing again, so what an arm notes for the pass beside
+  what it answers (`jdkMembers`, `ownUses`, a line of a text) is noted from the answer, outside
+  `standing`. A wrong `standing` cannot make a wrong form -- the kept pass makes every arm --
+  but another order of the output or a pass more; `-Drontolisp.java.arms-always` makes every
+  arm: the same forms in as many passes, `Lowered.arms` the count
+  (`JavaLoweringTest#theSameSourceLoweredTwiceGivesTheSameForms`).
+  - That Worker's arms: 502,020 made -> 200,710. Its first pass by the native binary, two
+    binaries started together: main-thread CPU 42.6 -> 32.0 s (load 56-80), 47.9 -> 33.7 s
+    (load 90-111). The same forms (a digest of what `Java.read` answers) and the same bytes:
+    the 73 legs of the Java examples and their closed outputs, the Worker, the component.
+- **What the tables over the class objects read** (read off the source, 2026-12-20):
 
   | the arm | reads, past the declaration and what of `Class` is reached |
   | --- | --- |
@@ -5573,10 +5600,11 @@ and the report of what nothing caught (four passes before 2026-12-16) by
   table copied and sorted for each of 138 `classOfs`), `declaredMethodList`,
   `classAnnotationFunction` (the objects for each annotation of a JDK's class). Each is an
   index made once a call, or kept while the class has as many methods.
-- **Left out: reusing the arms of old class objects.** Of the 14 s, the rounds from the fourth
-  on, where few objects are new, are 6; in them the arms of classes not the JDK's, which the
-  facts above could tell unmoved, some 2.3 s (estimated from the profile, not measured). A
-  JDK's class's follow `inProgram`, whose facts every round moves.
+- **A question every call asks is answered by its method** (2026-12-23): `reach` and `uses`
+  read a mark of the method and the class (`reachedIn`, `usedIn`) before the set, and
+  `answers`, whether reaching a method can move an answer (`lowerAgain`), is a fact of the
+  method. What a reflective call runs of a class (`Run`) is kept while what metadata declares of
+  the class, its members and whether a call gives arguments stay.
 
 ## The flow (2026-11-17, j77)
 

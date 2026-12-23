@@ -345,6 +345,19 @@ that compile holds 3.1 M symbols at most (`jcmd GC.class_histogram` of it on a J
 so 25 MB. The compile's numbers: [spring-native-lessons.md](spring-native-lessons.md), "What a
 phase is made of".
 
+**What a name reads as is noted while the registry stands** (`PackageResolver.readings`,
+2026-12-23): name to spelling, for the current package. A program spells each of its names many
+times over, and most of them no package provides, which every used package is asked in three
+spellings. **Invariant: every write of `PackageRegistry` a reading depends on moves
+`changes()`** -- a package defined, renamed or deleted, a nickname or a local one, a member
+recorded, unrecorded, unhomed or homed, a package sealed -- and `PackageResolver` drops the notes
+where its own state does (`definedClInternals`, `declaredExternals`). A member put into a
+package's record directly is `rehome`d too, which tells. Nothing is noted while reads are
+recorded, probed, of a datum or of the exact case. `PackageResolverTest` reads a name before and
+after a `use-package`, an import, an `unuse-package`, an export and a local nickname's removal.
+Measured on the Spring Boot Worker by the native binary, the two started together at load 97 to
+111: the backend's resolve 2.7 -> 1.3 s of the main thread's CPU.
+
 ## Package-local nicknames
 SBCL's extension, on all four backends. `PackageRegistry.localNicknames`: per package, nickname to
 target, compared verbatim. Follows SBCL 2.2.9: the refusals (`CL`, `COMMON-LISP`, `KEYWORD`, the

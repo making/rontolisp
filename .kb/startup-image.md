@@ -2966,7 +2966,9 @@ which.** Parallel now:
 ### What is left of the Worker's compile (2026-12-21, measured 2026-12-20 on load 10-15)
 
 - **The start-up run** 30.8-35 s: `CompiledForms.arguments` (~8 s under JFR), the per-form
-  preamble ~3 s, `Image.<init>` ~2.6 s.
+  preamble ~3 s, `Image.<init>` ~2.6 s (2026-12-23: 3.7 -> 0.6 s of the main thread's CPU, two
+  binaries started together at load 97-111: `correspond` pairs only what the resolution made
+  another of, and a form it hands back as read, nearly every one, is the program's own).
 - **The shake's rest** (`shakeCore` ~25.5 s): `WasmRefTypeFolder` + `WasmCallForwarding`
   5.6 s (whole-module fixpoint), `WasmConstantParams` + `WasmCalleeParams` 4.8 s (rounds),
   size-level `WasmOutliner` + `WasmI31Arguments` + `WasmIndexOrder` 4.0 s (greedy selection

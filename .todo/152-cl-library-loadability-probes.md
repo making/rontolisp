@@ -142,9 +142,10 @@ verification against the actual Quicklisp dist at probe time)
     `cl-containers`/`cl-pdf` (h35), `jonathan`/`cl-redis`/`parenscript` (h53),
     `cl-store` (implementation guard), `screamer` (not in the dist).
 - **Probe round 3 (2026-10-31), interpreter first; SBCL 2.2.9 loads all ten over the same tree.**
-  - Load and run on all four: `cl-dot` (`generate-graph-from-roots` + `print-graph`).
-  - Interpreter only: `cl-heap` (JVM/WASM: h84), `lquery` (`$ ... (text)` answers `#("x")` as
-    SBCL; JVM/WASM: `plump:node` not external, the computed re-export of 386).
+  - Load and run on all four: `cl-dot` (`generate-graph-from-roots` + `print-graph`), `cl-heap`
+    (priority-queue + fibonacci-heap, h84).
+  - Interpreter only: `lquery` (`$ ... (text)` answers `#("x")` as SBCL; JVM/WASM: `plump:node`
+    not external, the computed re-export of 386).
   - Load, report fails: `trivial-benchmark` (`with-timing`, n96).
   - Do not load: `cl-qrencode` (h82, then h83 compiled), `cl-ansi-text` (h81), `cl-graph`
     (h79), `fare-quasiquote` (no `:asdf3`; loads as of 2026-11-05), `contextl`, `lisp-binary` (h80).

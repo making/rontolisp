@@ -2778,7 +2778,10 @@ public final class StartupImage {
 		/** The top-level form each lambda form lies in. */
 		private final IdentityHashMap<LispCons, Integer> lambdaHomes = new IdentityHashMap<>();
 
-		/** The program's cons of each cons the interpreter ran. */
+		/**
+		 * The program's cons of each cons the interpreter ran, where the resolution made
+		 * another of it.
+		 */
 		private final IdentityHashMap<LispCons, LispCons> sources = new IdentityHashMap<>();
 
 		/** The form a lambda form is evaluated as: itself or its (function ...). */
@@ -3016,14 +3019,16 @@ public final class StartupImage {
 
 		/**
 		 * Pairs each cons of a form as the interpreter resolved it with the program's,
-		 * the two walked together while their shapes agree.
+		 * the two walked together while their shapes agree. One the resolution handed
+		 * back as it was read is the program's own, and so is everything in it: nearly
+		 * every form.
 		 */
 		private void correspond(LispVal source, LispVal resolved) {
 			ArrayDeque<LispVal[]> work = new ArrayDeque<>();
 			work.push(new LispVal[] { source, resolved });
 			while (!work.isEmpty()) {
 				LispVal[] pair = work.pop();
-				if (!(pair[0] instanceof LispCons original) || !(pair[1] instanceof LispCons made)
+				if (pair[0] == pair[1] || !(pair[0] instanceof LispCons original) || !(pair[1] instanceof LispCons made)
 						|| this.sources.containsKey(made)) {
 					continue;
 				}

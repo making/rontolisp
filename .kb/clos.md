@@ -467,6 +467,15 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
   `%json-out-instance` treat a struct like an instance. Inline it hit the 65535-byte ceiling;
   chunked by `nodeBudgetedTableForms`.
 - A non-literal slot name falls to `expandRuntimeSlotValue` / `expandRuntimeSlotBoundp`.
+- **The write gate** (`needsRuntimeSlotSetDispatch`) sees a runtime-name or ambiguous slot-value
+  place through every modifier macro's place (`setf`, `psetf`, `rotatef`, `shiftf`, `push`,
+  `pushnew`, `pop`, `incf`, `decf`, `remf`), `slot-makunbound`, `#'slot-makunbound`, and an
+  ambiguous name in a `with-slots` spec list. `psetf` leaves `(quote ...)` place subforms
+  written out (like `PlaceTemps`), or a `with-slots` slot place would arrive as a variable slot
+  name and need the runtime dispatch. Residual: a user `symbol-macrolet` whose expansion is a
+  runtime-name slot-value place is not seen by the gate. Pinned by ci-spec
+  `setf-slot-value-with-a-runtime-slot-name`, `with-slots-write-through` and
+  `slot-value-of-a-name-two-unrelated-classes-place-differently`.
 
 ## A RUNTIME class designator: both colon spellings
 The compile paths carry no package registry at run time, so `intern` assembles `PKG:MEMBER`
