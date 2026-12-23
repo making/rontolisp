@@ -237,6 +237,8 @@ final class WasmCodeModel {
 	/** One decoded instruction: opcode, immediates, byte span and block structure. */
 	static final class Instr {
 
+		private static final int[] NONE = {};
+
 		/** The opcode byte (the prefix for prefixed instructions). */
 		final int op;
 
@@ -291,6 +293,49 @@ final class WasmCodeModel {
 		 */
 		boolean isCastBranch() {
 			return this.cast != null;
+		}
+
+		/**
+		 * The labels this names, a {@code try_table}'s counted from outside it.
+		 * @return the labels, none for an instruction that names no block
+		 * @throws IllegalStateException for an instruction listed neither here nor as
+		 * {@linkplain #isPlain() plain}: it may name one, so that a pass leaves a body
+		 * holding it as it is
+		 */
+		int[] named() {
+			if (this.op == Instruction.BR || this.op == Instruction.BR_IF || isCastBranch()) {
+				return new int[] { (int) this.a };
+			}
+			if (this.labels != null) {
+				return this.labels;
+			}
+			if (this.catches != null) {
+				return this.catches.stream().mapToInt(Catch::label).toArray();
+			}
+			if (isPlain() || isOpener() || this.op == Instruction.ELSE || this.op == Instruction.END) {
+				return NONE;
+			}
+			throw new IllegalStateException(
+					String.format("WasmCodeModel: no telling which blocks opcode 0x%02X names", this.op));
+		}
+
+		/**
+		 * Whether this names no block and is no part of their structure, so that its
+		 * bytes say the same in any frame.
+		 */
+		boolean isPlain() {
+			return switch (this.op) {
+				case Instruction.UNREACHABLE, Instruction.NOP, Instruction.THROW, Instruction.THROW_REF,
+						Instruction.RETURN, Instruction.DROP, Instruction.SELECT, Instruction.REF_NULL,
+						Instruction.REF_IS_NULL, Instruction.REF_FUNC, Instruction.REF_EQ, Instruction.MISC_PREFIX,
+						Instruction.SIMD_PREFIX ->
+					true;
+				case Instruction.GC_PREFIX -> this.sub <= 0x17 || this.sub >= 0x1C && this.sub <= 0x1E;
+				// the calls, the locals, globals and tables, then memory, constants and
+				// numbers
+				default -> this.op >= 0x10 && this.op <= 0x15 || this.op >= 0x20 && this.op <= 0x25
+						|| this.op >= 0x28 && this.op <= 0xC4;
+			};
 		}
 
 		/**
@@ -365,6 +410,33 @@ final class WasmCodeModel {
 			label++;
 		}
 		return label;
+	}
+
+	/**
+	 * Whether instructions name no block but the ones they open, so that they say the
+	 * same in any frame.
+	 * @param code a body's instructions
+	 * @param from the first of them
+	 * @param to the one behind the last
+	 * @return whether they stand alone
+	 */
+	static boolean standAlone(List<Instr> code, int from, int to) {
+		int nested = 0;
+		for (int i = from; i < to; i++) {
+			Instr in = code.get(i);
+			for (int label : in.named()) {
+				if (label >= nested) {
+					return false;
+				}
+			}
+			if (in.isOpener()) {
+				nested++;
+			}
+			else if (in.op == Instruction.END) {
+				nested--;
+			}
+		}
+		return true;
 	}
 
 	/**

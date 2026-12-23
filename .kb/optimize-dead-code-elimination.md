@@ -46,7 +46,9 @@ module passes in `shakeCore` (`prefersSize`) call one function where sites repea
 operator register's, a null test's, a trusted read's and, last, any run of instructions (below);
 a fifth makes functions the same but for their constants one, a sixth lets the calls that box
 a last argument pass the `i32` (below), and a seventh makes functions the same but for their
-callees one body taking those callees as `funcref` parameters (below).
+callees one body taking those callees as `funcref` parameters (below). Six more turn dispatches
+into tables: `WasmKeyedConstants`, `WasmLadderArms`, `WasmKeyedCallees`, `WasmTabledArms`,
+`WasmKeyedFunctions`, `WasmTableParts` (below).
 **JVM**: typed numeric loops (`.kb/jvm-typed-loops.md`), integer fusion + unboxed locals
 (`.kb/jvm-int-fusion.md`) -- `Ctx.typedLoops`, `Ctx.intFusion` -- and the value tails' dispatcher
 copy `_vtcd<n>` (`.kb/jvm-tail-bounce.md`). **`--no-gc`** accepts the level and emits byte-identical
@@ -1708,7 +1710,8 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
   segment of a table handing it on to the next) stays in the function behind the call,
   where no other label names it: `block TEST br_if 0 INDEX local.tee $i i32.const n
   i32.ge_u br_if 0 PUSHES local.get $i return_call_indirect end DEFAULT`. With holes it is
-  declined.
+  declined, and so is one that is not the last arm and branches out of itself: it stood in more
+  blocks (`WasmCodeModel.standAlone`).
 - **A test in front of the index that goes to the default's arm** (`KeyDispatch`'s key that
   is no fixnum) answers the default's slot: `TEST; if (result i32) N else INDEX end`.
 - **Declined**: an arm that goes on in its function (a `br` out, a fall into the next arm;
@@ -1820,7 +1823,10 @@ each, are these, and `%class-annotations%placed` (`ref.func X; return_call F`).
   Worker has 4,847 slots left of the 20,000 and 29 dispatches of 4,385 keys, a dispatch's up to
   1,700 apart: one behind the other 3,525,105 B, between each other 3,515,479 with 22 of them.
   A distance a kind of arms instead of a dispatch packs worse (18). The seven left are some
-  2.2 KB.
+  2.2 KB. More slots are the callees' to free ("The callees of function values" below: 3,798
+  functions in 10,225): their one key far from every other left to its ladder frees 3,696,
+  spring-boot-rest-client's Worker -3,678 B, Boot's -463, each dispatcher's read of a slot some
+  26 B longer for it. Not made: function values numbered without the dead ones free 6,400.
 - The functions stay within `WasmInstanceRoom` ("Trap: an instance of 1 MiB"), checked by
   serving Boot's component at `size`.
 
@@ -1862,11 +1868,14 @@ functions and the parts -23,566; hello-mvcfn `-Pspring`'s is the parts alone (-6
 tables over class objects are nine tenths default.
 **The first request** (node 24, the thread's CPU of the first fetch, two processes started
 together, the median of the differences): Boot's -10.9 ms of 277 (31 pairs), rest-controller's
--7.5 of 162 (61), spring-boot-rest-client's -1.1 of 289 (61), hello-mvcfn `-Pspring`'s -2.6 of 85,
-mvcfn `-Pspring`'s +1.6 of 151, hello-clack's -1.0 of 80, hello-ningle's +5.4 of 194,
-hello-servlet's -1.0 of 24 (21 each). Its machine code: Boot's 2,195,324 -> 2,077,904 B,
-rest-controller's 2,316,120 -> 2,077,108, hello-mvcfn `-Pspring`'s 1,409,800 -> 1,292,492. A key
-in the last of a table's parts passes 12 comparisons at the most.
+-7.5 of 162 (61), spring-boot-rest-client's -1.1 of 289 (61), mvcfn `-Pspring`'s -1.4 of 212 (61),
+hello-mvcfn `-Pspring`'s -2.6 of 85, hello-clack's -1.0 of 80, hello-servlet's -1.0 of 24 (21
+each). hello-ningle's, whose start-up runs in the module: +2.0 and +1.5 of 200 (150 rounds twice,
+the order the processes start in rotated), a copy of the module before beside it -0.2 and +0.9.
+In a fixed order it had come out +5.4, +6.6 and +1.0 (21 to 81 pairs): a difference under some
+5 ms needs the rotation and the copy. The machine code of a first request: Boot's 2,195,324 ->
+2,077,904 B, rest-controller's 2,316,120 -> 2,077,108, hello-mvcfn `-Pspring`'s 1,409,800 ->
+1,292,492. A key in the last of a table's parts passes 12 comparisons at the most.
 Pins: `WasmKeyedConstantsTest`, `WasmKeyedFunctionsTest`, `WasmTablePartsTest`,
 `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame` (the numbers a dispatcher's
 arms push in the data), `WasmTreeShakerCorpusTest`.

@@ -89,9 +89,8 @@ import org.jspecify.annotations.Nullable;
  * selector. A ladder is read only where it can be followed -- the key read off the first
  * parameter with nothing computed on it, a selector of reads, constants, arithmetic and
  * branches -- and any other stays as it is; the module is the input itself where it would
- * not be smaller. Behind this pass and {@link WasmTabledArms} only
- * {@link WasmOperandParams} and {@link WasmIndexOrder} read a module with a table; any
- * other leaves it as it is.
+ * not be smaller. Behind this pass run only {@link WasmTabledArms} and the ones that read
+ * a module with a table behind it.
  */
 public final class WasmKeyedCallees {
 

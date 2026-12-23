@@ -14,7 +14,6 @@ import java.util.Set;
 
 import am.ik.wasm.WasmCodeModel.BlockType;
 import am.ik.wasm.WasmCodeModel.Body;
-import am.ik.wasm.WasmCodeModel.Catch;
 import am.ik.wasm.WasmCodeModel.FuncType;
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.StructType;
@@ -70,11 +69,12 @@ import org.jspecify.annotations.Nullable;
  * next arm), reads a local of the function that is neither an argument of the call nor
  * written by the arm first, or stands in a {@code try_table}, whose handlers a tail call
  * leaves. A test in front of the index that goes to the default's arm (a key that is no
- * fixnum) answers the default's slot. Behind this pass only {@link WasmOperandParams} and
- * {@link WasmIndexOrder} read a module with a table; any other leaves it as it is. The
- * table {@link WasmKeyedCallees} makes in front of this pass is the one the arms go on
- * in, behind its slots: a module has one table, of at most {@link #MAX_SLOTS} slots, and
- * a dispatch that would pass them stays as it is.
+ * fixnum) answers the default's slot. Behind this pass run only the ones that read a
+ * module with a table: {@link WasmKeyedFunctions}, {@link WasmTableParts},
+ * {@link WasmOperandParams} and {@link WasmIndexOrder}. The table
+ * {@link WasmKeyedCallees} makes in front of this pass is the one the arms go on in,
+ * behind its slots: a module has one table, of at most {@link #MAX_SLOTS} slots, and a
+ * dispatch that would pass them stays as it is.
  */
 public final class WasmTabledArms {
 
@@ -765,7 +765,10 @@ public final class WasmTabledArms {
 				}
 				byte @Nullable [] function = function(entry, body, arm, call, this.types.func(type).params());
 				if (function == null) {
-					if (call.armsPush() && j == defaultArm && !namedBefore(labels, defaultArm)) {
+					// Behind the test it stands where the last arm does: in fewer blocks
+					// than any other, whose names of blocks around it would be off.
+					if (call.armsPush() && j == defaultArm && !namedBefore(labels, defaultArm)
+							&& (j == arms.length - 1 || WasmCodeModel.standAlone(code, arm.from(), arm.to() + 1))) {
 						inline = true;
 						continue;
 					}
@@ -1102,6 +1105,9 @@ public final class WasmTabledArms {
 			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
 			int from = arm.from();
 			int to = arm.to();
+			if (!WasmCodeModel.standAlone(code, from, to + 1)) {
+				return null;
+			}
 			int results = this.types.func(call.type()).results().size();
 			int start = 0;
 			if (!call.pushed()) {
@@ -1133,29 +1139,10 @@ public final class WasmTabledArms {
 			for (int i = from; i <= to; i++) {
 				Instr in = code.get(i);
 				if (in.isOpener()) {
-					if (in.op == Instruction.TRY_TABLE) {
-						for (Catch c : Objects.requireNonNull(in.catches)) {
-							if (c.label() >= nested) {
-								return null;
-							}
-						}
-					}
 					nested++;
 				}
 				else if (in.op == Instruction.END) {
 					nested--;
-				}
-				else if (in.op == Instruction.BR || in.op == Instruction.BR_IF || in.isCastBranch()) {
-					if (in.a >= nested) {
-						return null;
-					}
-				}
-				else if (in.op == Instruction.BR_TABLE) {
-					for (int label : Objects.requireNonNull(in.labels)) {
-						if (label >= nested) {
-							return null;
-						}
-					}
 				}
 				else if (in.op == Instruction.GET_LOCAL || in.op == Instruction.SET_LOCAL
 						|| in.op == Instruction.TEE_LOCAL) {
@@ -1204,8 +1191,7 @@ public final class WasmTabledArms {
 		}
 
 		private static boolean straight(Instr in) {
-			return !in.isOpener() && !transfers(in) && !in.isCastBranch() && in.op != Instruction.ELSE
-					&& in.op != Instruction.END && in.op != Instruction.BR_IF;
+			return in.isPlain() && !in.transfers();
 		}
 
 		// An instruction nothing in its frame runs behind.
