@@ -2,8 +2,8 @@
 
 The subset is partial by design. Where a program that the subset accepts behaves
 differently from the language specification is listed here, and it is the same on every
-backend but for the [threads](#threads) of a `.wasm` and the half of a surrogate pair it
-writes alone (with the strings, below).
+backend but for the [threads](#threads) of a `.wasm` and some halves of a surrogate pair it
+writes (with the strings, below).
 
 ## What differs
 
@@ -16,10 +16,12 @@ followed by a low one is the one character the two spell, so the text is the one
 came from. A `StringBuilder` holds a unit appended alone as it came: its `length` and
 `charAt` count the two halves of a pair appended one by one as two. `toUpperCase` and
 `toLowerCase` change one character into one: `"ß".toUpperCase()` is `ß`, where a JDK answers
-`SS`. A surrogate with no partner in a string is its three bytes in UTF-8, where a JDK writes
-`?`. Written to the standard output, such a surrogate is `?` and the two halves of a pair
-printed one after the other are the character they spell, as under a JDK, but on wasm,
-where each is its three bytes. `Character.getNumericValue` of a character that is a number
+`SS`. A surrogate with no partner is `?` in UTF-8 and on the standard output, and the two
+halves of a pair printed one after the other are the character they spell, as under a JDK.
+Whether a program can meet one is read off its source: where its only halves are cast from a
+number it computes, or only appended to a `StringBuilder`, a surrogate with no partner is its
+three bytes in `getBytes`, and on wasm on the standard output too.
+`Character.getNumericValue` of a character that is a number
 and no digit (`'Ⅷ'`, `'²'`, `'½'`) is -1, where a JDK answers 8, 2 and -2.
 
 ```java
@@ -1005,9 +1007,9 @@ memory is; a JDK on a big-endian machine answers `BIG_ENDIAN`.
 through `charAt`, so a character outside the Basic Multilingual Plane is one element of it,
 where a JDK's is two.
 
-**`Charset.encode` writes the bytes `getBytes` writes**: a surrogate with no partner is its
-three bytes in UTF-8 ([What differs](#what-differs)), where a JDK writes `?`. A
-`CharsetEncoder` counts it malformed and writes its replacement, `?`, as a JDK's does.
+**`Charset.encode` writes the bytes `getBytes` writes**, the three of a surrogate with no
+partner too where `getBytes` does ([What differs](#what-differs)). A `CharsetEncoder` counts it
+malformed and writes its replacement, `?`, as a JDK's does.
 
 **A direct buffer starts at an address every unit size divides.** `alignmentOffset` and
 `alignedSlice` of a direct buffer answer as if it did, so they answer a JDK's for a unit of up

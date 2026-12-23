@@ -177,3 +177,11 @@ wasm (Preview 1), default / `size`, B:
 | `SzColl.java` (`groupingBy`, `mapping`, `toSet`) | 133,645 / 83,169 | the same bytes |
 | `SzCollOf.java` (`Collector.of` with a finisher) | 113,300 / 75,848 | 113,318 / 75,863 |
 | `SzOwnColl.java` (a collector class) | 116,368 / 77,446 | 119,568 / 78,753 |
+
+## half/ (2026-12-24, JDK 25.0.5.1)
+
+`Half.java` prints the halves of a surrogate pair in 24 ways (one by one, as boxes, through `split`, around
+an empty print, a flush, a line's end, `printf`, `append`, bytes, the standard error); on wasm 19 of its
+lines differed from a JDK's and one does (a string read back to front by `charAt`, whose elements are code
+points here). wasm (Preview 1), default / `size`, B: `SzPutChars.java` 24,080 / 19,504 -> 25,355 / 19,997,
+`SzPrintLine.java` 21,525 / 19,148 before and after.

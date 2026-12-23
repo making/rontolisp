@@ -41,6 +41,12 @@ final class StandardOutput extends PrintStream {
 
     private static native void put0(boolean error, int character);
 
+    // whether a text of the program can hold half a surrogate pair alone, and what
+    // writes such a text as the host's encoder does
+    private static native boolean halves();
+
+    private static native void text0(boolean error, String text, boolean line);
+
     private static native void flush0(boolean error);
 
     void text(String s) {
@@ -48,9 +54,14 @@ final class StandardOutput extends PrintStream {
     }
 
     void text(String s, boolean line) {
-        write0(error, s);
-        if (line) {
-            put0(error, '\n');
+        if (halves()) {
+            text0(error, s, line);
+        }
+        else {
+            write0(error, s);
+            if (line) {
+                put0(error, '\n');
+            }
         }
     }
 

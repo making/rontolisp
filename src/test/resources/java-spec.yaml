@@ -14651,6 +14651,37 @@ cases:
               StringBuilder cut = new StringBuilder().append((char) 0xD83D).append('x').append(low).deleteCharAt(1);
               StringBuilder turned = new StringBuilder().append(low).append(high).reverse();
               System.out.println(appended + " " + added + " " + streamed + " " + put + " " + cut + " " + turned + " " + (high + low) + high.concat(low) + String.join("", high, low) + " " + appended.toString().equals(smile) + added.equals(smile) + streamed.toString().equals(smile) + (high + low).equals("\uD83D\uDE00") + " " + smile.chars().count() + " " + smile.chars().sum() + " " + added.codePointCount(0, added.length()) + " " + added.hashCode() + " " + added.codePointAt(1) + " " + new String(smile.toCharArray()).equals(smile));
+              written(smile);
+          }
+
+          // a half written alone is a question mark, and two written one after the other
+          // the character they spell: a high one waits for the next print to its stream
+          static void written(String smile) {
+              for (char unit : smile.toCharArray()) {
+                  System.out.print(unit);
+              }
+              smile.chars().forEach(unit -> System.out.print((char) unit));
+              smile.chars().mapToObj(unit -> (char) unit).forEach(System.out::print);
+              System.out.println();
+              for (char unit : smile.toCharArray()) {
+                  System.out.print(unit + " ");
+              }
+              char high = smile.toCharArray()[1], low = smile.toCharArray()[2];
+              System.out.print(high);
+              System.out.print("x");
+              System.out.print(low);
+              System.out.print(high);
+              System.out.print(high);
+              System.out.print("");
+              System.out.flush();
+              System.out.printf("%c|", low);
+              System.out.println(high);
+              System.out.println(low + "|" + low + high + high + low + low);
+              PrintStream out = System.out;
+              out.print(high);
+              out.append(low).println(high);
+              System.out.println(Arrays.toString(String.valueOf(high).getBytes())
+                      + Arrays.toString((high + "" + low + low).getBytes(StandardCharsets.UTF_8)));
           }
       }
     expected: |
@@ -14685,6 +14716,11 @@ cases:
       java.lang.IndexOutOfBoundsException: Range [2, 1) out of bounds for length 3
       d83d \\uD83D
       a😀b a😀b a😀b a😀b 😀 😀 😀😀😀 truetruetruetrue 4 112384 3 57849694 128512 true
+      a😀ba😀ba😀b
+      a ? ? b ?x??😀|?
+      ?|??😀?
+      😀?
+      [63][-16, -97, -104, -128, 63]
   # java.util.regex is the engine every front end shares (eval/regex.lisp): Pattern and
   # Matcher over it, the String members that take a pattern, the refusals as the
   # library's exceptions. A split by a constant text with no operator needs no engine.

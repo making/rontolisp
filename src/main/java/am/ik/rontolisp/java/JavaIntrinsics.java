@@ -751,6 +751,12 @@ final class JavaIntrinsics {
 	/** The class a program that registers something for its end ends through. */
 	static final String SHUTDOWN = "rontolisp.internal.Shutdown";
 
+	/** What {@code chars()} of a text is: its UTF-16 units. */
+	static final String UNITS = "rontolisp.internal.Flows.chars";
+
+	/** Whether a text of the program can hold half a surrogate pair alone. */
+	private static final String HALVES = "java.io.StandardOutput.halves()";
+
 	/** What registers something for the end: a hook, a file to delete. */
 	static final List<String> ENDING = List.of(SHUTDOWN + ".addHook", SHUTDOWN + ".deleteOnExit");
 
@@ -769,7 +775,7 @@ final class JavaIntrinsics {
 	static boolean watched(String member) {
 		return REACHES.containsValue(member) || member.equals(LOCALE_MADE) || ENDING.contains(member)
 				|| member.equals(ANNOTATIONS_LISTED) || member.equals(REST) || GROUP_ASKING.contains(member)
-				|| member.startsWith("java.lang.ThreadGroup.") || SOCKETS_MADE.contains(member);
+				|| member.startsWith("java.lang.ThreadGroup.") || SOCKETS_MADE.contains(member) || member.equals(UNITS);
 	}
 
 	/**
@@ -854,6 +860,9 @@ final class JavaIntrinsics {
 		}
 		if (member.equals(MILLIS)) {
 			return lowering.formatsMillis();
+		}
+		if (member.equals(HALVES)) {
+			return lowering.halvesPairs();
 		}
 		if (RESTS.contains(member)) {
 			return lowering.oneThread();
@@ -1790,10 +1799,10 @@ final class JavaIntrinsics {
 				ClassType object = classes.libraryType(OBJECT);
 				return new Builder(name, false, classes)
 					.any("println", false, Primitive.VOID, object,
-							(lowering, call) -> print(lowering, call, "write-line", call.self()))
-					.method("println", Primitive.VOID, (lowering, call) -> newline(call.self()))
+							(lowering, call) -> print(lowering, call, true, call.self()))
+					.method("println", Primitive.VOID, (lowering, call) -> newline(lowering, call.self()))
 					.any("print", false, Primitive.VOID, object,
-							(lowering, call) -> print(lowering, call, "write-string", call.self()))
+							(lowering, call) -> print(lowering, call, false, call.self()))
 					.method("printf", Primitive.VOID, JavaIntrinsics::printf, classes.libraryType(STRING),
 							new ArrayType(object))
 					.varargs()
@@ -1806,15 +1815,13 @@ final class JavaIntrinsics {
 				ClassType object = classes.libraryType(OBJECT);
 				ClassType string = classes.libraryType(STRING);
 				return new Builder(name, false, classes)
-					.any("println", true, Primitive.VOID, object,
-							(lowering, call) -> print(lowering, call, "write-line", OUT))
-					.statik("println", Primitive.VOID, (lowering, call) -> newline(OUT))
-					.any("print", true, Primitive.VOID, object,
-							(lowering, call) -> print(lowering, call, "write-string", OUT))
+					.any("println", true, Primitive.VOID, object, (lowering, call) -> print(lowering, call, true, OUT))
+					.statik("println", Primitive.VOID, (lowering, call) -> newline(lowering, OUT))
+					.any("print", true, Primitive.VOID, object, (lowering, call) -> print(lowering, call, false, OUT))
 					.statik("readln", string, runtime("readln"))
 					.nullable()
 					.statik("readln", string,
-							(lowering, call) -> call("progn", call("write-string", call.argument(0)),
+							(lowering, call) -> call("progn", write(lowering, call.argument(0), false, OUT),
 									call("finish-output"), runtimeCall("readln")),
 							string)
 					.nullable().made;
@@ -1824,13 +1831,42 @@ final class JavaIntrinsics {
 		}
 	}
 
-	private static LispVal newline(LispVal stream) {
-		return stream.equals(OUT) ? call("terpri") : call("terpri", stream);
+	private static LispVal newline(Context lowering, LispVal stream) {
+		return lowering.halvesPairs() ? write(lowering, JavaForms.string(""), true, stream)
+				: stream.equals(OUT) ? call("terpri") : call("terpri", stream);
 	}
 
-	private static LispVal print(Context lowering, Invocation call, String writer, LispVal stream) {
-		LispVal text = text(lowering, call, 0);
+	private static LispVal print(Context lowering, Invocation call, boolean line, LispVal stream) {
+		return write(lowering, text(lowering, call, 0), line, stream);
+	}
+
+	/**
+	 * A text written to a standard stream, ending its line or not: through the run time's
+	 * encoder where it can hold half a surrogate pair alone.
+	 */
+	private static LispVal write(Context lowering, LispVal text, boolean line, LispVal stream) {
+		if (lowering.halvesPairs()) {
+			LispVal written = runtimeCall("written", text, line ? JavaForms.T : JavaForms.NIL,
+					stream.equals(OUT) ? JavaForms.NIL : JavaForms.T);
+			return stream.equals(OUT) ? call("write-string", written) : call("write-string", written, stream);
+		}
+		String writer = line ? "write-line" : "write-string";
 		return stream.equals(OUT) ? call(writer, text) : call(writer, text, stream);
+	}
+
+	/**
+	 * The bytes of a text in UTF-8, half a surrogate pair alone in it a question mark.
+	 */
+	private static LispVal utf8(Context lowering, LispVal text) {
+		return runtimeCall("utf8-bytes", lowering.halvesPairs() ? runtimeCall("encodable", text) : text);
+	}
+
+	/** An emitter of what takes a text apart into UTF-16 units. */
+	private static JavaEmitter units(JavaEmitter taken) {
+		return (lowering, call) -> {
+			lowering.takesUnits();
+			return taken.emit(lowering, call);
+		};
 	}
 
 	private static LispVal printf(Context lowering, Invocation call) {
@@ -1843,7 +1879,7 @@ final class JavaIntrinsics {
 			return after(locale.form(), printf(lowering, call, null));
 		}
 		LispVal text = formatted(lowering, call.arguments().get(0), call.arguments().get(1), locale);
-		return call.self().equals(OUT) ? call("write-string", text) : call("write-string", text, call.self());
+		return write(lowering, text, false, call.self());
 	}
 
 	/**
@@ -1931,7 +1967,7 @@ final class JavaIntrinsics {
 			.throwing(UNSUPPORTED_ENCODING)
 			.constructor(support("decodeNamed"), bytes, i, i, string)
 			.throwing(UNSUPPORTED_ENCODING)
-			.method("getBytes", bytes, runtime("utf8-bytes"))
+			.method("getBytes", bytes, (lowering, call) -> utf8(lowering, call.self()))
 			.method("getBytes", bytes, support("encodeNamed"), string)
 			.throwing(UNSUPPORTED_ENCODING)
 			.method("length", i, host("length"))
@@ -2004,7 +2040,7 @@ final class JavaIntrinsics {
 							text(lowering, call, 1)),
 					object, object)
 			.method("concat", string, (lowering, call) -> call("%string-concat", call.self(), call.argument(0)), string)
-			.method("toCharArray", characters, runtime("to-chars"))
+			.method("toCharArray", characters, units(runtime("to-chars")))
 			.method("split", new ArrayType(string), (lowering, call) -> split(lowering, call, integer(0)), string)
 			.method("split", new ArrayType(string), (lowering, call) -> split(lowering, call, call.argument(1)), string,
 					i)
@@ -2588,8 +2624,8 @@ final class JavaIntrinsics {
 			.field("MAX_SURROGATE", c, integer(0xDFFF))
 			.statik("toString", string,
 					(lowering, call) -> runtimeCall("char-string", runtimeCall("code-point", call.argument(0))), i)
-			.statik("toChars", new ArrayType(c), runtime("code-point-chars"), i)
-			.statik("toChars", i, support("toChars"), i, new ArrayType(c), i)
+			.statik("toChars", new ArrayType(c), units(runtime("code-point-chars")), i)
+			.statik("toChars", i, units(support("toChars")), i, new ArrayType(c), i)
 			.statik("codePointAt", i, support("codePointAt"), new ArrayType(c), i)
 			.statik("reverseBytes", c,
 					(lowering, call) -> call("logior",
@@ -2615,11 +2651,13 @@ final class JavaIntrinsics {
 							integer(0x10000 - (0xD800 << 10) - 0xDC00)),
 					c, c)
 			.statik("highSurrogate", c,
-					(lowering, call) -> call("+", integer(0xD800 - (0x10000 >> 10)),
-							call("ash", call.argument(0), integer(-10))),
+					units((lowering, call) -> call("+", integer(0xD800 - (0x10000 >> 10)),
+							call("ash", call.argument(0), integer(-10)))),
 					i)
 			.statik("lowSurrogate", c,
-					(lowering, call) -> call("+", integer(0xDC00), call("logand", call.argument(0), integer(0x3FF))), i)
+					units((lowering, call) -> call("+", integer(0xDC00),
+							call("logand", call.argument(0), integer(0x3FF)))),
+					i)
 			.statik("getNumericValue", i, runtime("numeric-value"), i)
 			.statik("digit", i, runtime("digit"), i, i)
 			.statik("toUpperCase", i, runtime("char-upcase"), i)
@@ -2846,7 +2884,7 @@ final class JavaIntrinsics {
 		natives.put("rontolisp.internal.Support.copy(Object)",
 				(lowering, call) -> call("copy-structure", call.argument(0)));
 		natives.put("rontolisp.internal.Support.readDouble(String)", runtime("read-double"));
-		natives.put("rontolisp.internal.Support.utf8(String)", runtime("utf8-bytes"));
+		natives.put("rontolisp.internal.Support.utf8(String)", (lowering, call) -> utf8(lowering, call.argument(0)));
 		// the constants an enum's class object holds for a set or a map made over it
 		natives.put("rontolisp.internal.Support.universe(Class)",
 				(lowering, call) -> lowering.library("java.lang.Class", "universe", List.of(call.argument(0))));
@@ -2857,6 +2895,11 @@ final class JavaIntrinsics {
 		// the standard streams: the host's, which are streams of characters
 		natives.put("java.io.StandardOutput.write0(boolean,String)",
 				(lowering, call) -> call("write-string", call.argument(1), standard(call.argument(0))));
+		natives.put(HALVES, (lowering, call) -> lowering.halvesPairs() ? JavaForms.T : JavaForms.NIL);
+		natives.put("java.io.StandardOutput.text0(boolean,String,boolean)",
+				(lowering, call) -> call("write-string",
+						runtimeCall("written", call.argument(1), call.argument(2), call.argument(0)),
+						standard(call.argument(0))));
 		natives.put("java.io.StandardOutput.put0(boolean,int)", (lowering, call) -> call("write-char",
 				call("code-char", call.argument(1)), standard(call.argument(0))));
 		natives.put("java.io.StandardOutput.flush0(boolean)",

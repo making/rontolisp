@@ -352,6 +352,17 @@ interface JavaEmitter {
 		 */
 		boolean formatsMillis();
 
+		/** Notes that a text is taken apart into UTF-16 units where this is called. */
+		void takesUnits();
+
+		/**
+		 * Whether a text of the program can hold half a surrogate pair alone: it takes a
+		 * text apart into UTF-16 units and makes a text or an object of one, or a
+		 * constant of it holds a half. A text only appended back together holds none. One
+		 * a number is cast to is not told.
+		 */
+		boolean halvesPairs();
+
 		/**
 		 * Whether a control of the program can name a conversion: {@code h}, {@code g},
 		 * {@code a}, {@code t}, {@code f}, {@code e} or {@code c} of either case,

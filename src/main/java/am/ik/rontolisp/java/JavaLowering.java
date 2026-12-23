@@ -6066,6 +6066,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	private Typed constantString(String value) {
+		if (!this.classes.halfWritten && this.unit.source().origin() == JavaClass.Origin.PROGRAM
+				&& value.codePoints().anyMatch(code -> code >= 0xD800 && code < 0xE000)) {
+			this.classes.halfWritten = true;
+			this.classes.changed();
+		}
 		LispVal form = this.classes.identicalStrings
 				? this.interned.computeIfAbsent(value, text -> new LispSymbol("%string" + this.interned.size()))
 				: string(value);
@@ -6087,6 +6092,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			form = form == T ? T : form == NIL ? JavaForms.BOXED_FALSE : call("if", form, T, JavaForms.BOXED_FALSE);
 		}
 		else if (primitive == Primitive.CHAR) {
+			if (value.constant() == null) {
+				tellsUnit();
+			}
 			form = call("code-char", form);
 		}
 		else if (JavaForms.boxTag(primitive) instanceof LispSymbol tag) {
@@ -6610,6 +6618,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			text = runtimeCall("float-string", form);
 		}
 		else if (type == Primitive.CHAR) {
+			tellsUnit();
 			text = runtimeCall("char-string", form);
 		}
 		else if (type == Primitive.BOOLEAN) {
@@ -6841,6 +6850,28 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public boolean formatsMillis() {
 		return asked("formatsMillis", () -> this.classes.session || this.classes.formatsMillis);
+	}
+
+	@Override
+	public void takesUnits() {
+		if (!this.classes.textSplit && this.unit.source().origin() == JavaClass.Origin.PROGRAM) {
+			this.classes.textSplit = true;
+			this.classes.changed();
+		}
+	}
+
+	/** Notes that a text or an object is made of one {@code char} here. */
+	private void tellsUnit() {
+		if (!this.classes.unitTold && this.unit.source().origin() == JavaClass.Origin.PROGRAM) {
+			this.classes.unitTold = true;
+			this.classes.changed();
+		}
+	}
+
+	@Override
+	public boolean halvesPairs() {
+		return asked("halvesPairs", () -> this.classes.session || this.classes.halfWritten || this.classes.unitTold
+				&& (this.classes.textSplit || this.classes.reachedMembers.contains(JavaIntrinsics.UNITS)));
 	}
 
 	@Override

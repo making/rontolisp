@@ -6380,15 +6380,25 @@ a low one is the one character the two spell, on every backend, as a JVM string 
   every module (every language paid them).
 - **`chars()`** is `toCharArray`'s units (`Chars.java`): code points lose a supplementary
   character's high bits under `(char)`.
-- **Left** (`.todo/k95`): written to the standard output, a lone surrogate is `?` and two halves
-  printed apart are one character on the interpreter and the JVM (the host's encoder holds a
-  high surrogate), as under a JDK, three bytes each on wasm (`PrintHalves.java`); `getBytes` of
-  a lone one is three bytes on every backend, `?` under a JDK.
+- **A half written alone** (2026-12-24; `half/Half.java` of the k95 artefacts): under a JDK, and by
+  the host's encoder on the interpreter and the JVM, a stream holds a high surrogate ending a
+  print for the next print (an empty one and a flush leave it held, the program's end drops it)
+  and writes any other lone half as `?`. On wasm `%java-written` does that, and `getBytes` is
+  `?` for a lone half on every backend (`%java-encodable`), **only in a program that can hold one
+  alone** (`halvesPairs`): its own source takes text apart into units (`toCharArray`,
+  `toChars`, `highSurrogate`, `lowSurrogate`; `chars()` wherever reached) AND makes a text or an
+  object of one computed `char`, or a constant of it holds a half. There +1,275 B of wasm
+  (default), +493 (`size`); the 95 example programs are the same bytes. Not told, and three
+  bytes as before (`deviations.md`): a half cast from a computed number (`(char) n` is in every
+  other program), one only appended to a builder, one a dependency makes. A `PrintStream` of the
+  program's own over another stream encodes each print by itself.
+  Trap: a variable NAMED `error` in a `java.lisp` function counted as a use of `cl:error` and
+  kept the condition reports, 16 KB.
 - **A `StringBuilder` as a `Comparable`** (a JDK's since 11) was measured here and left
   (+385 B in every program dispatching `compareTo` that makes a builder); k21 made it ("The
   decisions": an intrinsic class counts only where the program can hold its values).
 - Pins: java-spec `a-deque-an-optional-the-utilities-and-the-older-classes` (`immutables()`),
-  `a-string-has-its-everyday-surface-and-two-constants-of-a-text-are-one` (`halves()`).
+  `a-string-has-its-everyday-surface-and-two-constants-of-a-text-are-one` (`halves()`, `written()`).
 
 ## What k82 left: four members and what a format costs (2026-12-03, k95)
 
@@ -6620,7 +6630,8 @@ documentation and JDK 25's answers to probes
   and `BuiltinSystems` announces `:little-endian` everywhere; a JDK on a big-endian host answers
   otherwise (`deviations.md`, "Buffers").
 - **`Charset.encode` / `decode` are `getBytes` / `new String`** (`Codec.java`: identical over
-  six charsets, malformed and unmappable input too, but the documented lone surrogate in UTF-8),
+  six charsets, malformed and unmappable input too, but where a lone surrogate in UTF-8 is not
+  told, "The copies of `copyOf` and the halves of a surrogate pair"),
   their capacity a JDK's coder's: the length times the average in `float`, then `2n + 1` until
   it fits (every length up to 40, and 1,572,869 characters, where the float and the double
   product differ).
@@ -8130,10 +8141,10 @@ it.** The classes: `doc/en/java/classes.md`; files: "Files" below.
   `PrintStream` swap their charset for the rest's, so `PrintStream.charset()` after the first
   print is another object named `UTF-16` (`deviations.md`). A writer closed on a high
   surrogate writes `?`, U+FFFD in UTF-16.
-- **Open**: a string holding a surrogate with no partner encodes to its three bytes where a
-  JDK writes `?` (`.todo/k95`). A pair's halves appended one `char` at a time are one
-  character on every backend (a JDK: 2 units); a string constant holding a lone surrogate
-  keeps it on wasm ("The copies of `copyOf` and the halves of a surrogate pair").
+- A surrogate with no partner encodes to `?`, as a JDK's, only in a program told to hold one; a
+  pair's halves appended one `char` at a time are one character on every backend (a JDK: 2
+  units); a string constant holding a lone surrogate keeps it on wasm ("The copies of `copyOf`
+  and the halves of a surrogate pair").
 
 ## Files (2026-11-21, k86)
 
@@ -9675,9 +9686,7 @@ once.
 - **Not copied: a JDK 25 leaves a lone high surrogate out** when it is the 7th, 14th, 21st ..
   character of a run it encodes together (`~~~~~~` and one is `%7E` six times, nothing for it;
   elsewhere `%3F`): the 300 comparisons that differ are all that. Here it is the charset's
-  replacement wherever it stands -- and a surrogate with no partner is its three UTF-8 bytes
-  anyway ("A string's elements are code points", `deviations.md`), so the corpus case holds
-  none.
+  replacement wherever it stands, so the corpus case holds none.
 - **Pinned by** java-spec `a-form-s-text-is-encoded-and-decoded-as-html-sends-it` (UTF-8,
   ISO-8859-1 and US-ASCII, each decoder's replacements, the refusals in order).
 
