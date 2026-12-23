@@ -281,23 +281,30 @@ rontolisp が割り当てる識別番号と、`Name@` にその番号の 16 進�
 大きくなります。`WeakHashMap` の null キーは最初にたどられます。JDK では、その位置は実行のたびに
 変わります。
 
-**`TreeMap` とソートがコンパレータに比べさせる組は JDK と異なります。** 木の均衡の取り方が違い、
-オブジェクトのソートは rontolisp 独自のマージソートであるため、呼び出しを数えたり表示したりする
-コンパレータには、別の組が別の回数で渡されます。順序とマップの答えは JDK と同じです。マップの
-`keySet()`、`values()`、`entrySet()`、`descendingMap()` は呼ぶたびに新しいビューです。JDK のマップは
-毎回同じオブジェクトを返します。そのため `m.values().equals(m.values())` は `false` です。
+**32 要素以上のソートがコンパレータに比べさせる組は JDK と異なります。** そのようなソートは
+rontolisp 独自のマージソートであるため、呼び出しを数えたり表示したりするコンパレータには、別の組が
+別の回数で渡されます。答えが矛盾するコンパレータでは順序も異なり、JDK のソートなら
+`Comparison method violates its general contract!` で拒むことがあります。それ以外のコンパレータでは
+順序は JDK と同じです。32 要素未満のソートは、JDK と同じ組を同じ順に比べます。`TreeMap` と
+`TreeSet` が比べる組も JDK と同じですが、範囲のビュー（`subMap`、`headMap`、`tailMap`、`subSet`
+など）は異なります。ビューの `size()` は呼ぶたびに範囲の端を比べます。JDK のものは、マップが変わるまで
+1 度しか比べません。ビューの `keySet()` を通した削除が比べる組は JDK より少なくなります。
+
+**マップのビューは呼ぶたびに作られます。** `keySet()`、`values()`、`entrySet()`、`descendingMap()` は
+新しいビューを返します。JDK のマップは毎回同じオブジェクトを返します。そのため
+`m.values().equals(m.values())` は `false` です。
 
 **変更できないコレクションの答えのいくつかは JDK と異なります。** 要素が 1 個か 2 個の
 `List.of` のリストは、範囲外の添字を `ArrayIndexOutOfBoundsException: Index 2 out of bounds for
-length 2` で拒みます。JDK は `IndexOutOfBoundsException: Index: 2 Size: 2` です。`List.of` のリスト、
-`Stream.toList()` のリスト、ギャザラーの窓のイテレータは、`next()` 前の `remove()` で
-`IllegalStateException` を投げます。JDK は `UnsupportedOperationException` です。`Set.of` のセットと `Map.of` のマップは、`null` を問われても
-答えます（`contains(null)` は `false`）。JDK は `NullPointerException` を投げます。そのマップの
-ビューは、何も変えない変更も拒みます。`Arrays.asList` のリストは削除をメッセージなしで拒みます。
-JDK のメッセージは `remove` です。`List.of()`、`Set.of()`、`Map.of()` と、空のストリームの
-`toList()` が作るリストは、呼ぶたびに新しいオブジェクトです。`AbstractList` 系のリストのイテレータが
-末尾を越えると `NoSuchElementException` を投げ、その原因は空です。JDK ではリストの
-`IndexOutOfBoundsException` が原因になります。
+length 2` で拒みます。JDK は `IndexOutOfBoundsException: Index: 2 Size: 2` です。`Map.of` のマップの
+ビューは、何も変えない変更も拒みます。`Collections.unmodifiableSet` と `unmodifiableCollection` の
+イテレータ、`unmodifiableMap` のビューのイテレータは、削除をメッセージ `remove` で拒みます。JDK では
+メッセージがありません。`List.of()`、`Set.of()`、`Map.of()` は JDK と同じくそれぞれ 1 つの
+オブジェクトを返します。空の配列の `List.of`、`Map.ofEntries()`、空のコレクションの `copyOf`、
+空のストリームの `toList()` と `toUnmodifiableList()` が作るリストは、呼ぶたびに新しい
+オブジェクトです。
+`AbstractList` 系のリストのイテレータが末尾を越えると `NoSuchElementException` を投げ、その原因は
+空です。JDK ではリストの `IndexOutOfBoundsException` が原因になります。
 
 **リストの一部（`subList`）とリストのイテレータは、背後で行われた変更を JDK と同じように拒みます。**
 `AbstractList.modCount` という変更回数を使います。`ArrayList`、`LinkedList`、`Vector` はこれを

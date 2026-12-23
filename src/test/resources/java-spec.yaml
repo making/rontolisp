@@ -6148,6 +6148,59 @@ cases:
       }
 
       class TreeOrder {
+          // the pairs the order is asked about, in turn: which they are is the tree's shape,
+          // and a JDK's is the red-black tree its specification names
+          static int calls;
+          static long pairs;
+          static StringBuilder few = new StringBuilder();
+
+          static int asked(int x, int y) {
+              calls++;
+              pairs = pairs * 31 + x * 1000 + y;
+              if (few.length() < 150) {
+                  few.append(x).append(':').append(y).append(' ');
+              }
+              return Integer.compare(x, y);
+          }
+
+          static void shape() {
+              int state = 3;
+              TreeMap<Integer, Integer> m = new TreeMap<>(TreeOrder::asked);
+              for (int i = 0; i < 1500; i++) {
+                  state = state * 1103515245 + 12345;
+                  int k = (state >>> 8) % 120;
+                  switch ((state >>> 16) % 16) {
+                      case 0, 1, 2 -> m.put(k, i);
+                      case 3, 4 -> m.remove(k);
+                      case 5 -> m.merge(k, 1, (a, b) -> k % 2 == 0 ? null : a + b);
+                      case 6 -> m.computeIfAbsent(k, x -> x % 3 == 0 ? null : x);
+                      case 7 -> m.compute(k, (x, v) -> v == null ? 7 : null);
+                      case 8 -> pairs += m.putIfAbsent(k, 1) == null ? 1 : 2;
+                      case 9 -> pairs += m.getOrDefault(k, -1) + (m.replace(k, 5) == null ? 0 : 3);
+                      case 10 -> pairs += (m.remove(k, 5) ? 1 : 0) + (m.containsKey(k) ? 1 : 0) + (m.replace(k, 1, 2) ? 1 : 0);
+                      case 11 -> pairs += Objects.hash(m.floorKey(k), m.higherKey(k), m.pollFirstEntry());
+                      case 12 -> m.keySet().removeIf(x -> x % 11 == k % 11);
+                      case 13 -> {
+                          NavigableMap<Integer, Integer> part = m.subMap(k, true, k + 30, false);
+                          part.merge(k + 3, 4, Integer::sum);
+                          pairs += part.size() + (part.isEmpty() ? 0 : part.lastKey()) + Objects.hash(part.ceilingKey(k + 9), part.descendingMap().firstEntry());
+                      }
+                      case 14 -> {
+                          if (i % 5 == 0) {
+                              // a tree of the same keys, made of them in their order
+                              m = new TreeMap<>(m);
+                          }
+                      }
+                      default -> {
+                          TreeSet<Integer> set = new TreeSet<>(m.navigableKeySet());
+                          set.headSet(k).clear();
+                          pairs += set.size() + (set.descendingSet().contains(k) ? 1 : 0);
+                      }
+                  }
+              }
+              System.out.println(few + "" + calls + " " + pairs + " " + m.size());
+          }
+
           static void attempt(String label, Supplier<Object> s) {
               try {
                   System.out.println(label + " = " + s.get());
@@ -6157,6 +6210,7 @@ cases:
           }
 
           public static void main(String[] args) {
+              shape();
               // the keys in their order, and the members that find a neighbour
               TreeMap<String, Integer> m = new TreeMap<>();
               for (String w : "pear fig apple kiwi date banana cherry fig apple".split(" ")) {
@@ -6290,6 +6344,7 @@ cases:
           }
       }
     expected: |
+      93:123 96:93 96:123 96:96 93:96 96:123 123:96 93:96 96:123 96:123 123:96 96:93 102:93 102:96 93:123 123:96 96:93 73:96 52:96 52:73 20:50 23:20 23:50 23:96 12791 -3310859056503124761 45
       {apple=2, banana=1, cherry=1, date=1, fig=2, kiwi=1, pear=1} apple pear 2 2 null 1 true null
       apple=2 cherry=1 date fig=10 null kiwi=1 {apple=2, banana=1, cherry=1, date=1, fig=10, grape=3}
       {apple=2, banana=1, cherry=1} {fig=10, grape=3} {banana=1, cherry=1, date=1, fig=10} {grape=3, fig=10, date=1, cherry=1, banana=1, apple=2} [grape, fig, date, cherry, banana, apple] {grape=3, fig=10} grape
@@ -7452,6 +7507,7 @@ cases:
                   System.out.println(ex);
               }
               immutables();
+              asking();
               priorities();
           }
 
@@ -7472,7 +7528,10 @@ cases:
               }, () -> List.of(1, 2, 3).removeIf(x -> false), () -> List.of(1, 2, 3).contains(null), () -> List.of(1, 2, 3).get(3), () -> List.of(1, 2, 3).subList(1, 3).get(2), () -> Arrays.asList(1, 2).addAll(5, List.of()), () -> Collections.unmodifiableList(new ArrayList<>(List.of(1))).addAll(List.of()), () -> new java.util.concurrent.CopyOnWriteArrayList<>(List.of(1, 2)).reversed().get(-1), () -> Arrays.asList(1, 2, 3).reversed().retainAll(List.of(1, 3)), () -> ((Comparable) 1).compareTo("a"), () -> new TreeSet<Object>(List.of(1, "b")), () -> Stream.of(1, null, 2).toList().get(3), () -> Stream.of(1, null, 2).toList().reversed().set(0, 1), () -> {
                   List<Integer> listed = Stream.of(1, null, 2).toList();
                   return listed.contains(null) + " " + listed.subList(0, 2).indexOf(null) + " " + listed.getClass().getName();
-              }};
+              }, () -> removed(List.of(1).iterator()), () -> removed(Arrays.asList(1, 2).iterator()), () -> Arrays.asList(1, 2).remove(Integer.valueOf(2)), () -> {
+                  Collections.unmodifiableList(new ArrayList<>(List.of(1))).listIterator().set(2);
+                  return "set";
+              }, () -> Set.of(1).contains(null), () -> Map.of(1, 2).get(null), () -> Map.of(1, 2).containsValue(null), () -> Map.of().getOrDefault(null, 3), () -> Map.of(1, 2).keySet().contains(null), () -> Map.of(1, 2).entrySet().contains(null), () -> (List.of() == List.of()) + " " + (Set.of() == Set.of()) + " " + (Map.of() == Map.of())};
               StringBuilder answers = new StringBuilder();
               for (Supplier<?> each : asked) {
                   try {
@@ -7501,6 +7560,59 @@ cases:
               Map<Integer, Integer> map = Map.of(1, 2), entries = Map.ofEntries(Map.entry(3, 4));
               Set<Integer> keys = map.keySet();
               System.out.println((List.copyOf(listed) == listed) + " " + (List.copyOf(single) == single) + " " + (List.copyOf(collected) == collected) + " " + (List.copyOf(part) == part) + " " + (List.copyOf(nulls) == nulls) + " " + (List.copyOf(Collections.unmodifiableList(listed)) == listed) + " " + (Set.copyOf(set) == set) + " " + (Set.copyOf(copied) == copied) + " " + (Set.copyOf(keys) == keys) + " " + (Set.copyOf(Collections.unmodifiableSet(set)) == set) + " " + (Map.copyOf(map) == map) + " " + (Map.copyOf(entries) == entries) + " " + (Map.copyOf(Collections.unmodifiableMap(map)) == map) + " " + List.copyOf(part) + Set.copyOf(keys) + Map.copyOf(Collections.unmodifiableMap(map)));
+          }
+
+          static String removed(Iterator<?> it) {
+              it.remove();
+              return "removed";
+          }
+
+          // fewer than 32 elements are sorted by the comparisons a JDK makes: the pairs a
+          // comparator is asked about, in their order, of runs up and down and of none, and the
+          // order an answer that contradicts itself leaves
+          static void asking() {
+              int[] state = {7};
+              long pairs = 0;
+              int calls = 0;
+              StringBuilder few = new StringBuilder();
+              for (int round = 0; round < 400; round++) {
+                  int n = round % 32, shape = round % 5;
+                  List<int[]> sorted = new ArrayList<>();
+                  for (int i = 0; i < n; i++) {
+                      state[0] = state[0] * 1103515245 + 12345;
+                      int any = (state[0] >>> 8) % (shape < 2 ? 1000 : 6);
+                      sorted.add(new int[] {shape == 3 ? -i + any / 5 : shape == 4 ? i / 9 * -9 + i : any, i});
+                  }
+                  List<Integer> asked = new ArrayList<>();
+                  Comparator<int[]> noted = (a, b) -> {
+                      asked.add(a[1] * 100 + b[1]);
+                      return round(shape) ? a[0] > b[0] ? 1 : -1 : Integer.compare(a[0], b[0]);
+                  };
+                  if (round % 3 == 0) {
+                      sorted.sort(noted);
+                  } else if (round % 3 == 1) {
+                      int[][] array = sorted.toArray(new int[0][]);
+                      Arrays.sort(array, n / 4, n, noted);
+                      sorted = Arrays.asList(array);
+                  } else {
+                      sorted = sorted.stream().sorted(noted).toList();
+                  }
+                  calls += asked.size();
+                  for (int each : asked) {
+                      pairs = pairs * 31 + each;
+                  }
+                  for (int[] each : sorted) {
+                      pairs = pairs * 31 + each[1];
+                  }
+                  if (round == 7 || round == 8) {
+                      few.append(asked).append(' ');
+                  }
+              }
+              System.out.println(few + "" + calls + " " + pairs);
+          }
+
+          static boolean round(int shape) {
+              return shape == 2;
           }
 
           // a priority queue is a binary heap in an array: its text and its walk are the
@@ -7784,10 +7896,11 @@ cases:
       OptionalLong[42] OptionalLong.empty truefalsetrue 42 7 8 42 truefalse 420 42+none null
       true null false unset UnsupportedOperationException UnsupportedOperationException UnsupportedOperationException NullPointerException NullPointerException ClassCastException java.util
       java.util.NoSuchElementException: No value present
-      false, false, [2], false, false false, null null, UnsupportedOperationException, UnsupportedOperationException, IndexOutOfBoundsException Index 2 out of bounds for length 2, IndexOutOfBoundsException Index: 0, IndexOutOfBoundsException Index: 1, Size: 1, UnsupportedOperationException, UnsupportedOperationException, NoSuchElementException, IllegalStateException, UnsupportedOperationException, NullPointerException, ArrayIndexOutOfBoundsException Index 3 out of bounds for length 3, IndexOutOfBoundsException Index 2 out of bounds for length 2, IndexOutOfBoundsException Index: 5, Size: 2, UnsupportedOperationException, ArrayIndexOutOfBoundsException Index 2 out of bounds for length 2, UnsupportedOperationException, ClassCastException, ClassCastException, ArrayIndexOutOfBoundsException Index 3 out of bounds for length 3, UnsupportedOperationException, true 1 java.util.ImmutableCollections$ListN, 
+      false, false, [2], false, false false, null null, UnsupportedOperationException, UnsupportedOperationException, IndexOutOfBoundsException Index 2 out of bounds for length 2, IndexOutOfBoundsException Index: 0, IndexOutOfBoundsException Index: 1, Size: 1, UnsupportedOperationException, UnsupportedOperationException, NoSuchElementException, IllegalStateException, UnsupportedOperationException, NullPointerException, ArrayIndexOutOfBoundsException Index 3 out of bounds for length 3, IndexOutOfBoundsException Index 2 out of bounds for length 2, IndexOutOfBoundsException Index: 5, Size: 2, UnsupportedOperationException, ArrayIndexOutOfBoundsException Index 2 out of bounds for length 2, UnsupportedOperationException, ClassCastException, ClassCastException, ArrayIndexOutOfBoundsException Index 3 out of bounds for length 3, UnsupportedOperationException, true 1 java.util.ImmutableCollections$ListN, UnsupportedOperationException, UnsupportedOperationException remove, UnsupportedOperationException remove, UnsupportedOperationException, NullPointerException, NullPointerException, NullPointerException, NullPointerException, NullPointerException, NullPointerException, true true true, 
       {k=1} 1 0 [k][1][k=1] true 106 true true falsefalse 12false 2[x, x] -1
       [] [] {} true true true true true false 0 true java.util.Collections$EmptyList
       true true true false false false true true false false true true false [1][1]{1=2}
+      [201, 302, 302, 301, 403, 401, 503, 502, 603, 602, 605] [100, 201, 302, 301, 302, 401, 403, 402, 503, 502, 504, 603, 604, 605, 702, 705, 706] 16220 -1733259348792263468
       [1, 1, 2, 3, 3, 8, 7, 5, 6, 9] 1 1123356789 true [1, 1, 2, 5, 3, 8, 7, 9, 6] true [1, 1, 5, 3, 7, 9] [1, 2, 3, 6, 5, 4, 7, 8, 9] true6
       1 3 2 5 9 7x 8x 6 4x | [1, 3, 2, 5, 9, 6] hightop[Chore[name=mid, rank=5], Chore[name=low, rank=1]] [c, b, a]c true
       IllegalArgumentException, NullPointerException, NoSuchElementException, IllegalStateException, ConcurrentModificationException, ClassCastException, IllegalArgumentException, 

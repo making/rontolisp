@@ -7,7 +7,9 @@ an arm not listed may join the memo only if its expander takes nothing but the f
 compile-time-constant flags.**
 
 ## Arms that MUST re-expand (state read)
-- `error`, `cerror`, `warn`, `signal` — `restartRuntimeLoaded`, `closRegistry`
+- `error`, `cerror`, `warn`, `signal`, `ccase`, `ctypecase`, `check-type`, `assert` —
+  `restartRuntimeLoaded`, `closRegistry` (the last four also read whether the restart system is
+  loaded: their restart-mode expansions establish `store-value`)
 - `make-instance`, `change-class`, `make-condition`, `define-condition`, `handler-bind`,
   `typep`, `typecase`, `etypecase`, `ctypecase`, `check-type`, `coerce` — `closRegistry` (`streamp` is no
   arm at all: the function value reads the registry after its argument ran, `.kb/gray-streams.md`)

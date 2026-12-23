@@ -31,6 +31,22 @@ final class ImmutableCollections {
     // a part of a list of List.of's kind, which reports as OWN
     static final int PART = 4;
 
+    // what List.of(), Set.of() and Map.of() answer, each made where a program asks for it
+    static final class NoList {
+
+        static final ListN<?> IT = new ListN<>(new Object[0]);
+    }
+
+    static final class NoSet {
+
+        static final SetN<?> IT = new SetN<>(new HashSet<>(), OWN);
+    }
+
+    static final class NoMap {
+
+        static final MapN<?, ?> IT = new MapN<>(new HashMap<>());
+    }
+
     private ImmutableCollections() {
     }
 
@@ -229,8 +245,12 @@ final class ImmutableCollections {
             return held.size();
         }
 
+        // List.of's kin refuse a null asked for, but for the entries of a map of none or many
         public boolean contains(Object o) {
-            return held.contains(o);
+            if (this instanceof Entries && how != ONE) {
+                return held.contains(o);
+            }
+            return held.contains(how == HELD ? o : Objects.requireNonNull(o));
         }
 
         public Iterator<E> iterator() {
@@ -377,17 +397,22 @@ final class ImmutableCollections {
             return held.size();
         }
 
+        // Map.of's refuses a null asked for
+        private Object asked(Object o) {
+            return how == HELD ? o : Objects.requireNonNull(o);
+        }
+
         public boolean containsKey(Object key) {
-            return held.containsKey(key);
+            return held.containsKey(asked(key));
         }
 
         // a query reads through to the map held, which answers it as it does
         public boolean containsValue(Object value) {
-            return held.containsValue(value);
+            return held.containsValue(asked(value));
         }
 
         public V get(Object key) {
-            return held.get(key);
+            return held.get(asked(key));
         }
 
         public V remove(Object key) {

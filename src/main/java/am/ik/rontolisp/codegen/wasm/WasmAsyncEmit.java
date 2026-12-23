@@ -970,7 +970,7 @@ final class WasmAsyncEmit {
 		// future at completion. A top-level async-defun's body was settled with the
 		// defuns (settleDefunTails).
 		List<LispVal> bodyExprs = ctx.globalIndices.containsKey(LispNames.MV_SPILL)
-				? LispMacroExpander.settleFunctionBody(nf.body()) : nf.body();
+				? LispMacroExpander.settleFunctionBody(nf.body(), ctx.restartMode) : nf.body();
 		Set<String> enclosingLexicals = new HashSet<>(ctx.locals.keySet());
 		enclosingLexicals.addAll(ctx.captures.keySet());
 		List<String> freeVars = new ArrayList<>(FreeVarAnalyzer.findFreeVars(bodyExprs, new HashSet<>(paramNames),

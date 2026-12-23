@@ -8260,6 +8260,18 @@ class LispEvaluatorTest {
 		assertThat(eval("(ccase 1 (1 \"one\") (2 \"two\"))").print()).isEqualTo("\"one\"");
 		assertThatThrownBy(() -> eval("(ccase 9 (1 \"one\"))")).isInstanceOf(LispEvalException.class)
 			.hasMessageContaining("ECASE");
+		// Restart mode: the store-value restart stores into the keyform place and
+		// retries.
+		assertThat(eval("(let ((x \"x\")) (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value 7))))"
+				+ " (list (ccase x (7 :seven)) x)))")
+			.print()).isEqualTo("(:SEVEN 7)");
+		assertThat(eval("(let ((x \"x\") (k 0)) (handler-bind ((type-error (lambda (c) (declare (ignore c))"
+				+ " (incf k) (store-value (if (= k 1) :still 3))))) (ccase x (3 :three)) (list x k)))")
+			.print()).isEqualTo("(3 2)");
+		assertThat(eval(
+				"(handler-bind ((warning (lambda (c) (declare (ignore c)) nil))) (handler-case (let ((x \"x\")) (ccase x ((1 2) :a)))"
+						+ " (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))")
+			.print()).isEqualTo("(\"x\" (MEMBER 1 2))");
 	}
 
 	@Test
@@ -8298,6 +8310,14 @@ class LispEvaluatorTest {
 		assertThatThrownBy(() -> eval("(ctypecase 'sym (string \"s\") (integer \"i\"))"))
 			.isInstanceOf(LispEvalException.class)
 			.hasMessageContaining("ETYPECASE");
+		// Restart mode: the restart stores into the (car xs) place and retries.
+		assertThat(eval("(let ((xs (list \"x\"))) (handler-bind ((type-error (lambda (c) (declare (ignore c))"
+				+ " (store-value 7)))) (list (ctypecase (car xs) (integer :int)) (car xs))))")
+			.print()).isEqualTo("(:INT 7)");
+		assertThat(eval(
+				"(handler-bind ((warning (lambda (c) (declare (ignore c)) nil))) (handler-case (let ((x 'sym)) (ctypecase x (integer :i) (string :s)))"
+						+ " (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))")
+			.print()).isEqualTo("(SYM (OR INTEGER STRING))");
 	}
 
 	@Test
@@ -8454,6 +8474,10 @@ class LispEvaluatorTest {
 				+ " (type-error (c) (list (type-error-datum c) (type-error-expected-type c) (princ-to-string c))))")
 			.print())
 			.isEqualTo("(\"5\" (INTEGER 0 9) \"The value of N is \\\"5\\\", which is not of type (INTEGER 0 9).\")");
+		// Restart mode: the stored value is checked again until it matches.
+		assertThat(eval("(let ((n \"5\") (k 0)) (handler-bind ((type-error (lambda (c) (declare (ignore c))"
+				+ " (incf k) (store-value (if (= k 1) :still 3))))) (check-type n (integer 0 9)) (list n k)))")
+			.print()).isEqualTo("(3 2)");
 	}
 
 	@Test
@@ -8473,6 +8497,10 @@ class LispEvaluatorTest {
 		assertThatThrownBy(() -> eval("(let ((x 0)) (assert (> x 0) (x) \"x must be positive, got ~a\" x))"))
 			.isInstanceOf(LispEvalException.class)
 			.hasMessageContaining("x must be positive, got 0");
+		// Restart mode: store-value writes the new value into every place and re-tests.
+		assertThat(eval("(let ((x 1) (y 2)) (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value 5))))"
+				+ " (assert (= (+ x y) 10) (x y)) (list x y)))")
+			.print()).isEqualTo("(5 5)");
 	}
 
 	@Test

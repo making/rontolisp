@@ -20005,6 +20005,61 @@ cases:
       :OUTER-RAN
       :OUTER-RAN
       (TYPE-ERROR (TYPE-ERROR :INNER))
+  # The correctable family establishes a store-value restart in restart mode:
+  # ccase/ctypecase store into the keyform place, check-type/assert into the
+  # place, and re-test in a retry loop (.kb/error-handling.md).
+  - name: correctable-operators-store-value-restart
+    sbcl: 'deviation: assert establishes store-value at the signal and the report wording is rontolisp''s (macros/ccase.md)'
+    source: |
+      ;; ccase: the restart stores into the keyform place and retries
+      (print (let ((x "x"))
+               (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value 7))))
+                 (list (ccase x (7 :seven)) x))))
+      ;; ctypecase: a compound keyform place is stored through
+      (print (let ((xs (list "x")))
+               (handler-bind ((type-error (lambda (c) (declare (ignore c)) (store-value 7))))
+                 (list (ctypecase (car xs) (integer :int)) (car xs)))))
+      ;; check-type: a stored value that still fails is checked again
+      (print (let ((n "5") (k 0))
+               (handler-bind ((type-error (lambda (c) (declare (ignore c))
+                                            (incf k) (store-value (if (= k 1) :still 3)))))
+                 (check-type n (integer 0 9))
+                 (list n k))))
+      ;; assert: the stored value goes into every place
+      (print (let ((x 1) (y 2))
+               (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value 5))))
+                 (assert (= (+ x y) 10) (x y))
+                 (list x y))))
+      ;; the no-match error is a type-error naming the value and expected type
+      (print (handler-case (let ((x "x")) (ccase x ((1 2) :a)))
+               (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
+      (print (handler-case (let ((x 'sym)) (ctypecase x (integer :int) (string :str)))
+               (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
+      ;; the report text is unchanged
+      (print (handler-case (let ((x "x")) (ccase x (7 :seven))) (error (c) (princ-to-string c))))
+      (print (handler-case (let ((x 'sym)) (ctypecase x (integer :i))) (error (c) (princ-to-string c))))
+      ;; a matching clause's multiple values leave the loop
+      (print (multiple-value-list (let ((x 1)) (ccase x (1 (values :a :b))))))
+      (print (multiple-value-list (let ((x "s")) (ctypecase x (string (values :c :d))))))
+      ;; a non-place keyform and a place-less assert keep the lite expansion
+      (print (handler-case (ccase "x" (7 :seven)) (error (c) (princ-to-string c))))
+      (print (handler-case (assert nil) (error (c) (princ-to-string c))))
+      ;; a successful check-type and assert still answer nil
+      (print (let ((n 3)) (list (check-type n integer) (assert (= n 3)))))
+    expected: |
+      (:SEVEN 7)
+      (:INT 7)
+      (3 2)
+      (5 5)
+      ("x" (MEMBER 1 2))
+      (SYM (OR INTEGER STRING))
+      "ECASE: no clause matches \"x\""
+      "ETYPECASE: no clause matches SYM"
+      (:A :B)
+      (:C :D)
+      "ECASE: no clause matches \"x\""
+      "The assertion NIL failed."
+      (NIL NIL)
   # A handler-bind handler is called with the condition, so ~a prints its report,
   # not the #<TYPE-ERROR ...> slot syntax.
   - name: handler-bind-handler-prints-report

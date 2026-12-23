@@ -3930,7 +3930,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// (compiler/DeadTypeBranchPruner, .kb/optimize-dead-code-elimination.md).
 			// After the rewrite above: it is what closes the funcall-dispatch gate on a
 			// clack Worker, and the pruner declines while the gate is open.
-			program = DeadTypeBranchPruner.prune(program);
+			program = DeadTypeBranchPruner.prune(program, LispMacroExpander.usesRestartSystem(program));
 		}
 		// rontolisp:await placement is checked on the raw forms; then every
 		// async-defun/async-lambda lowers to an ordinary defun/lambda over the
@@ -4307,7 +4307,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				(form, failure) -> CompiledAheadSite.markForm(failure, form));
 		// Create the %mv-spill global (a top-level setq) when the program uses a
 		// multiple-value operator: the expansions read/write it across functions.
-		program = LispMacroExpander.injectMvSpillGlobal(program, this.runtimeFeatures);
+		program = LispMacroExpander.injectMvSpillGlobal(program, this.runtimeFeatures, restartMode);
 		// %read-line-pair, the read under a read-line producer's multiple-value lowering,
 		// exists only where one was lowered: a settled defun tail already spells it, and
 		// a consumer lowers its producer during Pass 2 -- in a program with the channel
@@ -4585,7 +4585,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The instance layouts this module bakes (null: every one), decided here because
 		// the gate below reads them, and baked in front of Pass 2a.
 		java.util.@Nullable Set<String> bakedLayoutTags = this.usesInstances
-				? usedLayoutTags(settled, closRegistry, usesEval || usesRead, readsUnboundGlobal) : java.util.Set.of();
+				? usedLayoutTags(settled, closRegistry, usesEval || usesRead, readsUnboundGlobal, restartMode)
+				: java.util.Set.of();
 		// Whether this module carries _undefined_function: for a name fmakunbound
 		// retired,
 		// and for a direct call of a name no definition has (WasmFunctionCallCompiler's
@@ -16838,7 +16839,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * the pruner's class gates bail on.
 	 */
 	private java.util.@Nullable Set<String> usedLayoutTags(SettledProgram program, ClosRegistry closRegistry,
-			boolean open, boolean readsUnboundGlobal) {
+			boolean open, boolean readsUnboundGlobal, boolean restartMode) {
 		if (open || this.dynamic) {
 			return null;
 		}
@@ -16884,6 +16885,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// expansion (expandCheckType) -- after this scan -- so the operator stands in.
 		if (symbols.contains(LispNames.CHECK_TYPE)) {
 			used.add(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-TYPE-ERROR");
+		}
+		// A restart-mode ccase/ctypecase signals its no-match type-error during the
+		// EXPRESSION expansion (expandCcase/expandCtypecase) -- after this scan.
+		if (restartMode && (symbols.contains(LispNames.CCASE) || symbols.contains(LispNames.CTYPECASE))) {
+			used.add(LispLayout.CLASS_TAG_PREFIX + am.ik.rontolisp.ClosRegistry.TYPE_ERROR_CLASS_NAME);
 		}
 		// So does a literal signal of a name it cannot signal its type-error.
 		if (program.typeErrorSignalled.get()) {
