@@ -37,7 +37,7 @@ class HugeMethodTest {
 	private static final int HUGE_METHOD_LIMIT = 8000;
 
 	private static final Set<String> RUN_ONCE = Set.of("am.ik.rontolisp.PackageRegistry.<clinit>",
-			"am.ik.rontolisp.codegen.jvm.JvmLispCompiler.compile",
+			"am.ik.rontolisp.ImplementationNames.<clinit>", "am.ik.rontolisp.codegen.jvm.JvmLispCompiler.compile",
 			"am.ik.rontolisp.codegen.wasm.WasmLispCompiler.compileProgram",
 			"am.ik.rontolisp.codegen.jvm.JvmArrayRuntimeBuilder.build");
 
