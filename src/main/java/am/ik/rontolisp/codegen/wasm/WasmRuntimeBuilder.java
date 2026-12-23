@@ -2457,6 +2457,18 @@ final class WasmRuntimeBuilder {
 	private static final int DISPATCH_FLAT_MAX_CASES = 4 * DISPATCH_PAGE_SIZE;
 
 	/**
+	 * The most callees a per-arity dispatcher still selects by funcId -- the ones taking
+	 * a rest list or optional parameters, which the table of
+	 * {@code am.ik.wasm.WasmKeyedCallees} cannot hold -- for its ladder to be built as
+	 * one body past {@link #DISPATCH_FLAT_MAX_CASES} where the finished module tables the
+	 * others: a test a callee, some nine bytes, in every dispatcher. With more, the
+	 * ladder is paged as at any other level, and the table leaves a ladder in pages as it
+	 * is (the ci-spec corpus as one program, thousands of such callees: 10 KB larger
+	 * built as one body).
+	 */
+	private static final int DISPATCH_TABLED_MAX_SELECTED = 64;
+
+	/**
 	 * One callable a dispatcher can reach: which {@code br_table} slot selects it, which
 	 * module function it is, and how its parameters are filled -- {@code required}
 	 * arguments, then {@code optionals} physical optionals (an argument or the UNSUPPLIED
@@ -2585,6 +2597,29 @@ final class WasmRuntimeBuilder {
 			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
 			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, @Nullable SortedSet<Integer> routes,
 			int maxPages) {
+		return buildDispatch(arity, defuns, lambdaDecls, numDefuns, st, usesEval, probesNamespace, userFuncBase, spread,
+				dispatchable, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction, identityHash,
+				unsuppliedGlobal, funcallable, routes, maxPages, false);
+	}
+
+	/**
+	 * As the dispatcher builder above, for a module whose finished ladders call the
+	 * callees of a fixed count through a table their funcId indexes
+	 * ({@code am.ik.wasm.WasmKeyedCallees}, the size levels, where
+	 * {@link #calleesFitTable} says the table can be made): where few callees are left
+	 * for a per-arity dispatcher to select ({@link #DISPATCH_TABLED_MAX_SELECTED}), its
+	 * case bound counts those alone, since the others are no case of the finished body,
+	 * and a ladder in pages is one the table is not made for.
+	 * @param tabled whether the finished module tables the callees of a fixed count
+	 * @return the dispatcher body and its pages
+	 */
+	static DispatchFunctions buildDispatch(int arity, List<WasmLispCompiler.DefunDecl> defuns,
+			List<WasmLispCompiler.LambdaInfo> lambdaDecls, int numDefuns, WasmLispCompiler.StringTable st,
+			boolean usesEval, boolean probesNamespace, int userFuncBase, boolean spread,
+			@Nullable Set<Integer> dispatchable, int pageFuncBase, @Nullable ArityReport report, int arityChkIndex,
+			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
+			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, @Nullable SortedSet<Integer> routes,
+			int maxPages, boolean tabled) {
 		int dispatchArgs = spread ? 1 : arity;
 		List<DispatchTarget> targets = dispatchTargets(arity, defuns, lambdaDecls, spread, dispatchable, userFuncBase);
 		// The callables this dispatcher CANNOT serve: their funcId reaching it is a call
@@ -2595,7 +2630,7 @@ final class WasmRuntimeBuilder {
 				: missShapes(arity, defuns, lambdaDecls, dispatchable);
 		DispatchFunctions whole = dispatchOver(arity, dispatchArgs, targets, missShapes, null, usesEval,
 				probesNamespace, spread, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction,
-				identityHash, unsuppliedGlobal, funcallable);
+				identityHash, unsuppliedGlobal, funcallable, tabled);
 		if (!spread || routes == null || routes.isEmpty() || report == null || arityChkIndex < 0) {
 			return whole;
 		}
@@ -2612,10 +2647,37 @@ final class WasmRuntimeBuilder {
 		}
 		DispatchFunctions through = dispatchOver(arity, dispatchArgs, unrouted, routed, routes, usesEval,
 				probesNamespace, spread, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction,
-				identityHash, unsuppliedGlobal, funcallable);
+				identityHash, unsuppliedGlobal, funcallable, tabled);
 		boolean wholeFits = maxPages < 0 || whole.pages().size() <= maxPages;
 		boolean throughFits = maxPages < 0 || through.pages().size() <= maxPages;
 		return throughFits && (!wholeFits || bytes(through) < bytes(whole)) ? through : whole;
+	}
+
+	/**
+	 * Whether the callables taken as values fit the table a finished module calls the
+	 * ones of a fixed count through by funcId ({@code am.ik.wasm.WasmKeyedCallees}): what
+	 * the compiler plans that table on, for the ladders built as one body ({@code tabled}
+	 * of {@link #buildDispatch}) and the callees that keep their environment parameter. A
+	 * finished module's function values are some of these, and fit where these do.
+	 * @param dispatchable the funcIds reachable as a function value, or {@code null} for
+	 * every one
+	 * @return whether the table can be made
+	 */
+	static boolean calleesFitTable(List<WasmLispCompiler.DefunDecl> defuns,
+			List<WasmLispCompiler.LambdaInfo> lambdaDecls, @Nullable Set<Integer> dispatchable) {
+		java.util.TreeSet<Integer> ids = new java.util.TreeSet<>();
+		for (int i = 0; i < defuns.size(); i++) {
+			if (dispatchable == null || dispatchable.contains(i)) {
+				ids.add(i);
+			}
+		}
+		for (WasmLispCompiler.LambdaInfo lambda : lambdaDecls) {
+			if (dispatchable == null || dispatchable.contains(lambda.funcId())) {
+				ids.add(lambda.funcId());
+			}
+		}
+		return am.ik.wasm.WasmKeyedCallees.fits(ids.stream().mapToInt(Integer::intValue).toArray(),
+				defuns.size() + lambdaDecls.size());
 	}
 
 	// A dispatcher's bytes: its body and its pages, each a function of its own.
@@ -2633,7 +2695,7 @@ final class WasmRuntimeBuilder {
 			SortedMap<Integer, Integer> missShapes, @Nullable SortedSet<Integer> routes, boolean usesEval,
 			boolean probesNamespace, boolean spread, int pageFuncBase, @Nullable ArityReport report, int arityChkIndex,
 			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
-			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable) {
+			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, boolean tabled) {
 		int routedArguments = routes == null ? 0 : routes.last();
 		int maxFuncId = 0;
 		for (DispatchTarget t : targets) {
@@ -2655,7 +2717,27 @@ final class WasmRuntimeBuilder {
 		// (`.kb/wasm-function-body-size.md`). Past the case bound it is paged whatever
 		// its size; `levels == 1` means at most 256 cases, under the bound.
 		int flatMaxCases = spread ? DISPATCH_FLAT_MAX_CASES / 2 : DISPATCH_FLAT_MAX_CASES;
-		if (maxFuncId < DISPATCH_PAGE_BUDGET_BYTES && targets.size() <= flatMaxCases) {
+		// Where the finished module calls the callees of a fixed count through a table,
+		// the keys that stay a per-arity dispatcher's to select are the others': the
+		// callees it serves that take a rest list or optional parameters, and the ones
+		// of such a shape it reports. With few of them the finished body is small
+		// whatever the callees of a fixed count number, and is built as one.
+		int cases = targets.size();
+		if (tabled && !spread) {
+			int selected = 0;
+			for (DispatchTarget t : targets) {
+				if (t.variadic() || t.optionals() > 0) {
+					selected++;
+				}
+			}
+			for (int shape : missShapes.values()) {
+				selected += shape & 1;
+			}
+			if (selected <= DISPATCH_TABLED_MAX_SELECTED) {
+				cases = selected;
+			}
+		}
+		if (maxFuncId < DISPATCH_PAGE_BUDGET_BYTES && cases <= flatMaxCases) {
 			ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 			WasmWriter w = new WasmWriter(body);
 			emitDispatchPrologue(w, arity, dispatchArgs, spread, usesEval, probesNamespace, report != null, notFunction,
