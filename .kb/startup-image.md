@@ -265,7 +265,12 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
     the run 25.8% -> 21.8% of its samples, its thread's CPU 35.3 -> 34.8, 36.8 -> 35.7 and
     34.5 -> 33.5 s in three pairs, the same bytes. Not taken: a derived integer told by
     its class (`LispInteger` is a record of the sealed `LispVal`, matched as one by the
-    Scheme and the Clojure front ends).
+    Scheme and the Clojure front ends). Nor a table by number scanned by identity
+    (2026-12-23, counted in the two runs of one compile): of 205 M and 216 M integers
+    looked at, 47.0 M and 39.5 M have a derived number and 9,493 and 9,553 are found; the
+    asks are mostly 1 (17.9 M, 19.0 M), 0 (7.6 M, 8.8 M) and 3; 0 is the number of 93 and
+    2,379 derived integers, 1 of 35 in the one run and at most 36 in the other: a scan
+    below some dozen would leave 0's and 1's asks to the identity map.
   - Tests: `StartupImageTest`, the clock's test (`seeded`, `calendar`; `Compared`, `Midnight`,
     `Ahead` declined; `Minutes` divides as a double); `FetchSpecE2eTest#javaHttpServer`
     `started-at` on the `closed` and `component-closed` legs, compiled at a clock of 2026-01-01

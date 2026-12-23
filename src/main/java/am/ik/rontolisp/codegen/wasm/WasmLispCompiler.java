@@ -11599,6 +11599,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		// and the emitter's own temporaries leave: a function's own locals only, so it
 		// is invisible to every index-addressed claim the shake reads.
 		coreModule = am.ik.wasm.WasmLocalSink.sink(coreModule, true);
+		// Then the peepholes again, over what the passes since the first left: a getter
+		// whose clear of the multiple-value channel no read saw is one pure value now,
+		// and a call of it whose value is dropped goes (a Java volatile field's lock).
+		coreModule = am.ik.wasm.WasmPeephole.rewrite(coreModule, peepholePureNonNullCalls(importShift));
 		// Then the parameters no body reads, with the argument each call pushes for them:
 		// a defun's closure environment, which every direct call passes as ref.null. In
 		// front of the shake, which drops the types the trimmed functions stopped naming.

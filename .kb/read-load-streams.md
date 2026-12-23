@@ -405,6 +405,23 @@ Pinned by `ReadFromStringLambdaListFixture` (`.PROGRAM`, sbcl's answers, ci-spec
   installed **`SourceLoader.exists`**, never `Files`, so the playground's in-memory loader answers
   (`fileSystem()` OVERRIDES with `Files.exists` — a read is wrong for a file that is not decodable
   text). JVM `JvmProbeFileCompiler`; WASM `_probe_file` closes the fd (`probeFileLeaksNoDescriptor`).
+- **The interpreter's write side is the SourceLoader too** (2026-12-23). `SourceLoader` carries
+  `hasFileSystem()` (default true), `openInput`/`openOutput(path, append)`/`fileSize`/
+  `deleteFile`/`renameFile`, whose defaults use `Files`; `LispEvaluator.setSourceLoader` installs
+  the loader into `Environment.globals.files`, where the interpreter's `open` (char and binary
+  streams), `%delete-file`, `%rename-file`, `file-length` and `file-position`'s `:end` read it.
+  A loader with `hasFileSystem() == false` (the playground's `UploadedFiles`) gets plain
+  `BufferedReader`/`BufferedWriter` char streams and `BufferedInputStream`/`BufferedOutputStream`
+  binary ones; `file-position`'s binary query answers `streamPositions`, its set nil, and
+  `:io`/`:overwrite` answers the no-seekable-file message. The Web Image's
+  `Files.newInputStream`/`newOutputStream`/`deleteIfExists`/`move` work (on an image-private
+  store invisible to `UploadedFiles` and to `probe-file`), while `FileOutputStream`/
+  `FileInputStream`/`FileChannel`/`RandomAccessFile` throw `UnsupportedOperationException` —
+  so binary `open` ran before this and char `open` did not. `UploadedFiles` keeps a `written`
+  byte map shadowing the uploads map, with a tombstone set for a deleted upload (`put` clears
+  it); a written file is in `exists`/`load`/`listDirectory`/`fileSize`, binary octets
+  round-trip, and a flush or close commits it. Pinned by
+  `PlaygroundReplTest#aProgramReadsItsStandardInputAndTheFilesItIncludes`.
 - **`truename` resolves symbolic links on all four**: prelude `%real-path`, a realpath(3) walk over
   ONE primitive per backend, `%read-link` (WASM: the injected `path_readlink`; the adapter's over
   `readlink-at`, the serve bridge errno 76). The `bufused` cell must be 4-aligned (wasmtime:

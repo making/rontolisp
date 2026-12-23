@@ -1,0 +1,15 @@
+GET /
+GET /hello/Spring
+GET /hello/Spring?greeting=Hi
+GET /add?a=2&b=3
+GET /add?a=2
+GET /add
+GET /add?a=x
+GET /fail
+GET /nope
+POST /echo {"x":1,"y":"z","a":[true,null,2.5]}
+POST /kind [1]
+POST /map {"i":1,"l":12345678901,"b":123456789012345678901234567890,"d":2.5,"e":1E3,"s":"é","t":true,"n":null,"a":[1,0.1],"o":{"k":"v"}}
+POST /map [1]
+POST /echo {"x":
+POST /echo @text/plain x

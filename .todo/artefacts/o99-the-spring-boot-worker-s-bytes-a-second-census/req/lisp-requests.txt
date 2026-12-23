@@ -1,0 +1,6 @@
+GET /
+GET /hello?name=Lisp
+GET /hello/Lisp
+GET /nope
+POST /echo {"x":1}
+GET /?name=q

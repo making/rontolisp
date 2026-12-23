@@ -79,8 +79,13 @@ playground's WebAssembly runtime, so `lisp` and `scheme` examples run in-page.
   JavaScript exception (9 pages did, an `Error` of the image escaping `RontoPlayground.shown`).
   What still does not run says why in words: 42 Java interop cells (`.kb/java-interop.md`,
   "Browser playground"), 17 sockets and serving, 13 `ffi:`. Node has no synchronous XHR, so its
-  14 fetch cells fail there only; in Chrome a fetch's await answers. 9 Scheme file cells say
-  only `cannot open file` (`.todo/k23`). The Clojure future pages run.
+  14 fetch cells fail there only; in Chrome a fetch's await answers. Measured again 2026-12-23
+  (2,939 Run cells of `doc/en`, node, a cell runner walking the fences as `docs.js` does): 112
+  ERROR answers, the 9 Scheme file cells among the 121 before included and gone. The
+  interpreter's file primitives go through the SourceLoader and `UploadedFiles` is their
+  writable in-memory store (`.kb/read-load-streams.md`), so every Scheme file cell runs; the
+  image's `Files.newOutputStream`/`newInputStream` already worked for binary, which is why
+  `open-binary-output-file` ran before. The Clojure future pages run.
 - ` ```starlark ` = a whole Starlark program on a fresh evaluator, stdout asserted by a
   following plain block (`DocExamplesTest`, through `PlaygroundRepl.run`), and a Run cell
   doing the same (`rontoRunProgram`; the stdin block rule as scheme). No annotation: its

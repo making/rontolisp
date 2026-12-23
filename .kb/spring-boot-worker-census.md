@@ -23,7 +23,9 @@ it to 4,266,019 / 2,105,019 on `9ddbba9b1`
 ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A ladder's arms"),
 and the Object dispatchers' arms through a table of functions to 4,263,301 / 2,103,322 on
 `b69d500d2` (the same file, "The arms of a dispatch, a table of functions"). The members'
-rows as lines take it to 4,035,870 / 2,048,890 on `171e2b5d2`: the last section here.
+rows as lines take it to 4,035,870 / 2,048,890 on `171e2b5d2` ("The members' rows as
+lines"). **Weighed a third time 2026-12-23 at `3e04cf0ab`** (3,991,630 / 2,044,102): the
+last section, "The third census".
 
 ## Sections
 
@@ -259,3 +261,106 @@ uses 36,218 in 190 (`%class-uses`, a closure a class), `%class-annotated%placed`
 the constructors' makers 31,637 in 11 (0.8% of the module: a body a class of the 2,700 with
 a constructor of no parameter), `$Annotations` 25,273 in 1,366, `$Members` 11,815 in 556.
 
+
+## The third census (2026-12-23, at `3e04cf0ab`)
+
+3,991,630 / 2,044,102 (1% 39.9 KB), the same tools with
+`.todo/artefacts/o99-the-spring-boot-worker-s-bytes-a-second-census/` (`datacat.py`: the
+string table's entries by what placed them, a span file a kind for `ZeroProbe`).
+
+| section | bytes | share | |
+| --- | ---: | ---: | --- |
+| code | 2,973,533 | 74.49% | 32,830 functions; bodies 2,935,560, the size prefixes 37,965 |
+| data | 873,974 | 21.90% | the Huffman stream 868,850, the literal table 5,112 |
+| global | 77,005 | 1.93% | 15,166 |
+| function | 33,177 | 0.83% | |
+| element | 30,253 | 0.76% | the slots by funcId and the arms', the `ref.func`s |
+| type, the rest | 3,688 | 0.09% | 365 types |
+
+**Code by origin** (bodies 2,935,560 B): Spring Framework 750,321 (core 194,442, web 137,881,
+beans 117,966, webmvc 96,813, SpEL 77,108, context 64,866, ASM 27,902, aop 20,078, CGLIB
+10,741, objenesis 2,524), Jackson 536,364, the Java library subset 522,534, the reflection
+tables 250,669, Spring Boot 226,367, the run time's Lisp 159,684, the kernel 102,997, the
+top-level chunks and quoted data 97,671, the pass-made bodies 88,348 (4,937 functions),
+logback 59,331, slf4j and its kin 49,756, servlet-httpserver 47,045, the image's decoder
+and makers 22,608, jakarta.servlet 10,025, the dispatchers 6,592, the program 3,705.
+
+**Code by instruction** (2,973,528 B): `call` 737,265, `local.get` 667,916, `local.set` and
+`tee` 232,754, `if`/`else`/`end`/`block`/`loop` 390,191, `i32.const` 139,012, `global.get`
+126,607, `return_call` 115,385, the locals' declarations 69,160, `i64.const` 48,853,
+`ref.null` 45,725, `global.set` 45,684, `try_table` 26,440 (2,939), `br_table` 26,153.
+
+**The stream by what it makes** (868,850 B of an image of 3,214,573; a kind's cost the stream
+with its spans zeroed, less, so the rows overlap):
+
+| what | memory B | stream B | of the module |
+| --- | ---: | ---: | ---: |
+| the start-up image (and its instances' table, 6,976) | 794,407 | 327,599 | 8.21% |
+| -- its strings' makers / instances but the four below / vectors / tables' entries | 548,073 | 237,258 | |
+| -- `Class`, `Method` and `Method$Found`, a `ConcurrentReferenceHashMap`'s parts, monitors | 164,967 | 51,631 | |
+| `%startup-text` | 478,823 | 111,450 | 2.79% |
+| the class objects' texts: the members' lines 400,837 -> 78,923, `Class.made`'s records 90,419 -> 30,650, `%array-of%placed`'s 111,426 -> 23,017, the constructors' lines 48,077 -> 7,228, six more | 791,629 | 151,233 | 3.79% |
+| the layout records | 140,476 | 57,183 | 1.43% |
+| zone names and rules | 127,398 | 29,727 | 0.74% |
+| tags and slot names | 399,923 | 24,587 | 0.62% |
+| literals under 256 B (4,441) | 146,923 | 23,167 | 0.58% |
+| Unicode's and the regex engine's tables (normalization 21,300 -> 10,067) | 50,621 | 19,249 | 0.48% |
+| the function names and symbols | 55,462 | 15,280 | 0.38% |
+| the intern rows and four blobs | 28,591 | 15,213 | 0.38% |
+| the classes' searches (six run tables) | 28,585 | 12,040 | 0.30% |
+| resources (the table 89,770, `mime.types` 26,977) | 116,747 | 8,651 | 0.22% |
+
+**Over 1%, and whose**:
+
+- The start-up image and its text, 439 KB of the stream (11.0%): `StartupImage`'s, Todo o96.
+- The class objects' texts, 151 KB (3.8%), and the reflection tables' code, 251 KB (6.3%):
+  Todos o89 and o96 (the members' text is what o96's fold reads).
+- The libraries' code as the fold reaches it (Spring 18.8%, Jackson 13.4%, the Java subset
+  13.1%): the reach, `java-frontend.md`, "Why those two guards stay undecided".
+- The layout records, 57 KB (1.43%): no part reaches 1% ("What the three levers left were
+  worth").
+- The globals, 77 KB, and their start: the literals' `call; global.set` 21,270 B (4,254), the
+  image's values' 41,584 B in three chunks (some 8,300): o03's Left 3, the format's.
+- **A `with-mutex` around every Java `volatile` access, 780 of the 2,939 `try_table`s**: the
+  `unwind-protect` of a release that does nothing on WASM, some 52 B each. Made, below.
+
+**Made: a `with-mutex` on WASM is its mutex form for effect, then its body**
+([mutexes.md](mutexes.md)), and the peepholes once more behind `WasmLocalSink`, which take a
+dropped call of a body that is one pure value -- `%java-volatile`'s, once its clear of the
+multiple-value channel went ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
+"The adjacent-instruction peepholes"). Raw / gzip -9, the CLI's build of each execution:
+
+| module | before | after |
+| --- | --- | --- |
+| spring-boot-webmvc's Worker | 3,991,630 / 2,044,102 | 3,945,943 / 2,035,091 |
+| its component | 4,119,345 / 2,081,385 | 4,076,680 / 2,074,117 |
+| spring-boot-rest-client's Worker | 4,079,866 / 2,078,520 | 4,034,777 / 2,072,416 |
+| rest-controller's Worker | 1,813,072 / 905,203 | 1,782,919 / 899,826 |
+| its component | 1,877,552 / 926,981 | 1,848,787 / 922,835 |
+| mvcfn `-Pspring`'s Worker | 1,594,629 / 788,406 | 1,565,785 / 783,541 |
+| hello-mvcfn `-Pspring`'s Worker | 749,754 / 417,438 | 744,847 / 416,045 |
+| its component | 775,621 / 428,304 | 770,943 / 427,459 |
+| hello-servlet's Worker | 201,950 / 88,584 | 201,406 / 88,380 |
+| hello-clack's Worker | 755,864 / 291,889 | 755,570 / 291,807 |
+| hello-ningle's | 1,630,032 / 568,663 | 1,629,677 / 568,677 |
+| hello-tiny-routes' | 789,113 / 304,644 | 788,819 / 304,595 |
+
+The Boot Worker: 2,939 -> 2,139 `try_table`s, 32,830 -> 32,759 functions; its first `GET /`
+under node 24 compiles 3,164 functions, 277,521 B of body and 2,126,132 B of machine code ->
+3,155, 274,475 and 2,103,580; thread CPU, medians of eleven fresh processes in turn at load
+68: the first fetch 323.6 -> 318.3 ms, the request alone 160.8 -> 151.0. Every Worker
+answers as before (twelve, fifteen, four, three, three, three, six a Lisp Worker), the
+three components under `wasmtime serve` too. Of the corpus's 95 modules (the Java examples
+at the default level and at `size`, size-report's programs and Workers, the closed Workers
+and components) 83 smaller, 12 the same bytes, none larger: raw 44,104,659 -> 43,861,190,
+gzip 16,170,233 -> 16,113,387; spring-di Preview 1 3,495,405 -> 3,456,109, at `size`
+1,520,865 -> 1,486,977, size-report's hello world at `size` 484 -> 349. gzip larger on four
+rows, raw smaller on each: `jdbc` +206 B, the `httpbin-clack` Worker +382, `hello-ningle`'s
++14, `http` Server at `size` +13. The ci-spec corpus as one program: the default level
+12,521,283 -> 12,518,536, `size` 5,290,648 -> 5,289,351, the component at `size` 5,558,370 ->
+5,557,044, its 3,939 lines the same.
+
+**Left under 1%**: a `handler-case`'s catch of the block-exit tag whose landing only rethrows
+it (the depth it restored a write-only global `WasmWriteOnlyGlobals` took): 1,353 landings of
+`end; throw 1` in the Boot Worker, some 8 B each with the catch and the block, 10.8 KB
+(0.27%). Not made.

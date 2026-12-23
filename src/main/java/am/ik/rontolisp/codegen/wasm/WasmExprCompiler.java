@@ -989,10 +989,13 @@ final class WasmExprCompiler {
 					return;
 				}
 				if (LispNames.WITH_MUTEX.equals(qn.member())) {
-					// unwindProtect = ctx.ehMode, like the usocket with-* family --
-					// except that with-mutex does NOT flip the module into EH mode (see
-					// programUsesEhForm): the release it would guarantee is a no-op here.
-					WasmExprCompiler.compileExpr(LispMacroExpander.expandWithMutex(cons, ctx.ehMode), ctx);
+					// The mutex form for its effects, then the body: acquire and release
+					// are the identity here (WasmMutexCompiler), so no exit needs the
+					// release an unwind-protect would run -- in a module of exception
+					// handling a try_table and a rethrow around every volatile field's
+					// access of a Java program. Nor does it flip the module into EH mode
+					// (programUsesEhForm).
+					compileExpansion(LispMacroExpander.expandWithMutexUncontended(cons), ctx, tail);
 					return;
 				}
 				if (LispNames.BFLOAT16_BITS.equals(qn.member())) {

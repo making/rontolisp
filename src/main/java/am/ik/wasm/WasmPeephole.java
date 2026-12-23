@@ -56,8 +56,9 @@ import org.jspecify.annotations.Nullable;
  * {@code drop}: a unary test that cannot trap, computed for nobody -- so the operand's
  * own push can then go with the drop.</li>
  * <li>{@code call F; drop} -&gt; one {@code drop} per parameter of {@code F}, when the
- * caller names {@code F} a pure producer of a non-null reference: a constant built from
- * constant arguments for nobody goes whole.</li>
+ * caller names {@code F} a pure producer of a non-null reference, or when F's whole body
+ * is one pure value, as the first pass leaves it: a constant built from constant
+ * arguments, or a global read, for nobody goes whole.</li>
  * <li>{@code ref.i31; ref.cast (ref i31)} -&gt; {@code ref.i31}: the operand's type says
  * so, and {@code i32.const K; ref.i31; i31.get_s} -&gt; {@code i32.const K} for a K the
  * box holds: a literal boxed for a parameter that unboxes it.</li>
@@ -135,7 +136,11 @@ public final class WasmPeephole {
 		// slot of its own ordinal.
 		int bodies = entries.size();
 		int imported = WasmSections.importedFunctionCount(module);
-		PureCalls pure = new PureCalls(pureNonNullCall,
+		boolean[] pureBodies = new boolean[bodies];
+		for (int d = 0; d < bodies; d++) {
+			pureBodies[d] = pureBody(entries.get(d));
+		}
+		PureCalls pure = new PureCalls(pureNonNullCall, f -> f >= imported && pureBodies[f - imported],
 				f -> f < imported ? -1 : types.func(defTypeIdx[f - imported]).params().size());
 		// The functions each body the first pass left alone calls (null for a body it
 		// changed): such a body can only change again at a call of a constant function.
@@ -156,17 +161,23 @@ public final class WasmPeephole {
 			rewritten.add((byte[]) first[d]);
 			untouchedCallees[d] = (int @Nullable []) firstCallees[d];
 		}
-		// A second pass for the calls of a constant function, decided over the bodies
-		// the first pass left (the fold's debris in a helper is what hides its constant).
+		// A second pass for the calls of a constant function, and of one the first pass
+		// left one pure value, decided over the bodies the first pass left (the fold's
+		// debris in a helper is what hides its constant).
 		int numImports = imported;
 		Map<Integer, byte[]> constants = new HashMap<>();
+		java.util.Set<Integer> madePure = new java.util.HashSet<>();
 		for (int d = 0; d < rewritten.size(); d++) {
 			byte[] constant = constantBody(rewritten.get(d));
 			if (constant != null) {
 				constants.put(numImports + d, constant);
 			}
+			else if (!pureBodies[d] && pureBody(rewritten.get(d))) {
+				pureBodies[d] = true;
+				madePure.add(numImports + d);
+			}
 		}
-		if (!constants.isEmpty()) {
+		if (!constants.isEmpty() || !madePure.isEmpty()) {
 			ConstantCalls calls = new ConstantCalls(constants,
 					f -> types.func(defTypeIdx[f - numImports]).params().size());
 			Object[] second = new Object[bodies];
@@ -174,7 +185,8 @@ public final class WasmPeephole {
 				// A body the first pass left alone that calls no constant function is
 				// the same input to the same rules, so it comes out the same again.
 				int @Nullable [] calleeList = untouchedCallees[d];
-				if (calleeList != null && !callsAny(calleeList, constants)) {
+				if (calleeList != null && !callsAny(calleeList, constants.keySet())
+						&& !callsAny(calleeList, madePure)) {
 					second[d] = rewritten.get(d);
 					return;
 				}
@@ -243,18 +255,53 @@ public final class WasmPeephole {
 	}
 
 	/**
-	 * The calls a caller named pure producers of a non-null reference, with each
-	 * function's parameter count (-1 for an import, which is never one).
+	 * The calls a caller named pure producers of a non-null reference, the functions
+	 * whose whole body is one pure value, and each function's parameter count (-1 for an
+	 * import, which is never either).
 	 */
-	private record PureCalls(java.util.function.IntPredicate pure, IntUnaryOperator paramCount) {
+	private record PureCalls(java.util.function.IntPredicate pure, java.util.function.IntPredicate pureBody,
+			IntUnaryOperator paramCount) {
 
 		boolean test(int function) {
 			return this.pure.test(function);
 		}
 
+		// A call that only consumes its arguments, when its value is dropped.
+		boolean dropped(int function) {
+			return this.pure.test(function) || this.pureBody.test(function);
+		}
+
 	}
 
 	private static final ConstantCalls NO_CONSTANTS = new ConstantCalls(Map.of(), f -> 0);
+
+	// Whether the code entry is exactly: its local declarations, one instruction that
+	// cannot trap and cannot store (isPure's), `end`.
+	private static boolean pureBody(byte[] entry) {
+		if (entry.length < 3 || entry[entry.length - 1] != (byte) Instruction.END) {
+			return false;
+		}
+		int at = WasmCodeModel.readLocals(entry, new ArrayList<>());
+		if (at >= entry.length - 1) {
+			return false;
+		}
+		int p = at + 1;
+		switch (entry[at] & 0xFF) {
+			case Instruction.GET_LOCAL, Instruction.GET_GLOBAL, Instruction.I32_CONST, Instruction.I64_CONST,
+					Instruction.REF_NULL -> {
+				while (p < entry.length && (entry[p] & 0x80) != 0) {
+					p++;
+				}
+				p++;
+			}
+			case Instruction.F32_CONST -> p += 4;
+			case Instruction.F64_CONST -> p += 8;
+			default -> {
+				return false;
+			}
+		}
+		return p == entry.length - 1;
+	}
 
 	// The `i32.const K` bytes when the code entry is exactly: no local declarations,
 	// `i32.const K`, `end`; null otherwise.
@@ -292,9 +339,9 @@ public final class WasmPeephole {
 		return out;
 	}
 
-	private static boolean callsAny(int[] callees, Map<Integer, byte[]> constants) {
+	private static boolean callsAny(int[] callees, java.util.Set<Integer> functions) {
 		for (int callee : callees) {
-			if (constants.containsKey(callee)) {
+			if (functions.contains(callee)) {
 				return true;
 			}
 		}
@@ -389,7 +436,8 @@ public final class WasmPeephole {
 			return true;
 		}
 		if (b.opcode == Instruction.DROP && a.opcode == Instruction.CALL && a.bytes == null
-				&& pureNonNullCall.test((int) a.in.a) && pureNonNullCall.paramCount().applyAsInt((int) a.in.a) >= 0) {
+				&& pureNonNullCall.dropped((int) a.in.a)
+				&& pureNonNullCall.paramCount().applyAsInt((int) a.in.a) >= 0) {
 			// The call only consumed its arguments: each is dropped where it was
 			// passed, and a pure push in front of a drop goes with it.
 			out.remove(n - 1);

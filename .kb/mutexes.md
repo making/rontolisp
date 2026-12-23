@@ -18,10 +18,20 @@ portable; never print, order or do arithmetic on one.
 
 ## `with-mutex`
 `LispMacroExpander.expandWithMutex`, dispatched on the qualified name from
-`LispEvaluator.rareOperatorExpansion`, `JvmExprCompiler`, `WasmExprCompiler`; binds the mutex form
-ONCE to `__mutex_lock`, releases under `unwind-protect`. WASM passes
-`unwindProtect = ctx.ehMode` but does NOT flip the module into EH mode (absent from
-`WasmLispCompiler.programUsesEhForm`). In `WasmAwaitNormalizer`'s non-strict head list.
+`LispEvaluator.rareOperatorExpansion` and `JvmExprCompiler`; binds the mutex form ONCE to
+`__mutex_lock`, releases under `unwind-protect`. **WASM compiles `(progn mutex-form body...)`**
+(`expandWithMutexUncontended`): acquire and release are the identity there, so no exit needs
+the release, the body's values are the form's, and the module is not put into EH mode (absent
+from `WasmLispCompiler.programUsesEhForm`). In EH mode the `unwind-protect` was a `try_table`
+and a rethrow of each tag, some 52 B, around every Java `volatile` field's access
+(`(rontolisp:with-mutex ((rontolisp::%java-volatile)) access)` where the program has threads):
+780 of the Spring Boot Worker's 2,939, -45,687 B with the peepholes' second run
+([spring-boot-worker-census.md](spring-boot-worker-census.md), "The third census").
+`bt:with-lock-held` keeps `expandWithMutex(cons, ctx.ehMode)`: its acquire and release are the
+shim's defuns, which check their lock. Pinned by
+`WasmLispCompilerIntegrationTest#mutexPrimitivesAreNoOpsThatStillCompose` (an error through a
+`with-mutex` in EH mode, and the module the same bytes as with a `progn`). In
+`WasmAwaitNormalizer`'s non-strict head list.
 
 ## `bordeaux-threads` (nickname `bt`)
 Tier-1 shim (`ShimLibraries` + `BuiltinSystems` + a `PackageRegistry` package): bordeaux-threads

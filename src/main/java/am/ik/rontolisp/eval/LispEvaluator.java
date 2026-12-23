@@ -1771,6 +1771,7 @@ public final class LispEvaluator {
 	 */
 	public void setSourceLoader(SourceLoader loader) {
 		this.sourceLoader = java.util.Objects.requireNonNull(loader);
+		this.globalEnv.setSourceLoader(loader);
 		ClassLoader classes = loader.javaClassLoader();
 		if (classes != this.javaClasses.loader()) {
 			this.javaClasses = am.ik.rontolisp.compiler.ReflectiveJavaClasses.over(classes);
