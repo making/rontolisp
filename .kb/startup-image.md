@@ -1139,6 +1139,10 @@ gzip -9):
 | the arms' own call: a callee of another type a slot | 3,984,134 / 2,044,083 | 3,164 | 270,513 | 2,036,888 |
 | and the spread keys searched in the data | 3,969,431 / 2,042,157 | 3,168 | 265,532 | 2,017,740 |
 | and the dispatchers' two reports one function | 3,967,852 / 2,041,724 | 3,168 | 264,899 | 2,012,516 |
+| `38aa7cce0` | 3,897,466 / 2,020,170 | 3,151 | 261,869 | 1,988,832 |
+| the spread dispatcher answers for the per-arity ones | 3,889,281 / 2,019,081 | 3,144 | 261,231 | 1,985,996 |
+| what the merge of constants shares left in place | 3,850,094 / 2,012,948 | 3,163 | 264,662 | 2,048,724 |
+| and a dispatch that grows by up to a sixth through the table | 3,851,226 / 2,014,002 | 3,164 | 257,196 | 1,956,808 |
 
 - **`Object`'s three dispatchers are a search and one `return_call_indirect`**
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
@@ -1182,11 +1186,21 @@ gzip -9):
   the process's CPU for the first fetch 529.6 / 441.7 -> 449.2 / 349.7. rest-controller's
   first `GET /`: 2,890 functions, 284,731 B and 2,295,104 B of machine code -> 2,892,
   283,472 and 2,276,608; the request alone 100.2 -> 93.4 ms (15 in turn).
-  **Left, the largest**: `%class-uses%placed` (searched, 2,747 B of body, 27,104 of
-  machine code: 158 of its 234 arms push a constant to one callee, "the same but for
-  constants"), `%class-annotations%placed` and its `%2` (24,696 and 10,732: arms the same
-  but for the global they read), the two runtime bodies, `ObjectUtils.arrayEquals` and the
-  value printer.
+- **The functions the same but for constants kept functions** (2026-12-23;
+  [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The single-call-site
+  move"): `%class-uses%placed`'s arms are slots, 27,104 B of machine code -> 656. More of
+  `%hash`'s arms are small bodies then: it grows by 1,130 B through the table where it grew by
+  27, and left a ladder it is 92,936 B of machine code ("The arms of a dispatch", the gain's
+  rule). Thread CPU of the first fetch, median / least, fresh processes in turn at load 35-45:
+  Boot's 230.2 / 182.1 -> 229.6 / 172.0 ms (60 each), rest-controller's 161.6 / 119.9 -> 144.8 / 120.3 (25),
+  mvcfn `-Pspring`'s 127.8 / 117.1 -> 128.1 / 115.0 (40), hello-mvcfn `-Pspring`'s 69.7 / 59.3 ->
+  72.8 / 60.0 (40), hello-servlet's 17.6 / 15.0 -> 16.6 / 15.0 (25). Machine code of the first
+  `GET /`: rest-controller's 2,251,244 -> 2,237,308 B, mvcfn `-Pspring`'s 2,370,056 -> 2,320,132,
+  hello-mvcfn `-Pspring`'s 1,354,888 -> 1,346,504, spring-boot-rest-client's 2,756,436 ->
+  2,626,516, hello-servlet's 405,544 -> 401,528.
+  **Left, the largest**: the two runtime bodies, `%class-annotations%placed` and its `%2`
+  (24,696 and 9,924: arms the same but for the global they read; through the table they grow by
+  651 B of 3,751), `ObjectUtils.arrayEquals` and the value printer.
 - **Measured and not made, each for a module it grows**
   ([wasm-function-body-size.md](wasm-function-body-size.md), "Keeping the dispatch ladder
   bounded"): a dispatcher's cases handing on the environment read once (Boot's Worker

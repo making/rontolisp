@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Functions the same but for their integer constants as one body taking those constants,
  * on a hand-assembled module: an exported member is a stub, the others go with each call
  * pushing their constants, callers that leaves the same but for a constant merge in the
- * next round, and the module answers what it did.
+ * next round, a dispatcher's callee is a stub, and the module answers what it did.
  */
 class WasmConstantParamsTest {
 
@@ -78,6 +78,14 @@ class WasmConstantParamsTest {
 		if (answer != null) {
 			assertThat(invoke(shaken, "g")).isEqualTo(answer).isEqualTo("5763759");
 		}
+
+		// A dispatcher's callee is a slot of the finished module's table: 1 is a stub
+		// for the call in 3, where 2 is gone, 4 pushing its constant.
+		WasmConstantParams.Merged tabled = WasmConstantParams.merge(module, f -> f == 6, new int[] { 3 });
+		assertThat(tabled.members()).isDeepEqualTo(new int[][] { { 0, 1, 2 } });
+		assertThat(code(tabled.module(), 1)).containsExactly("20 0", "41 5", "12 7", "0b");
+		assertThat(code(tabled.module(), 3)).isEqualTo(code(module, 3));
+		assertThat(code(tabled.module(), 4)).startsWith("20 0", "41 300", "10 7");
 	}
 
 	@Test
@@ -85,9 +93,9 @@ class WasmConstantParamsTest {
 		byte[] module = module(new int[] { 0, 0, 0, 0, 0, 1, 0 },
 				List.of(scaled(3), scaled(5), scaled(300), caller(1), caller(2), scaled(11), scaled(9)),
 				Map.of("f", 0, "g", 5));
-		WasmConstantParams.Merged one = WasmConstantParams.merge(module, f -> f == 6, 1);
+		WasmConstantParams.Merged one = WasmConstantParams.merge(module, f -> f == 6, new int[0], 1);
 		for (int threads : new int[] { 2, 3, 8 }) {
-			WasmConstantParams.Merged merged = WasmConstantParams.merge(module, f -> f == 6, threads);
+			WasmConstantParams.Merged merged = WasmConstantParams.merge(module, f -> f == 6, new int[0], threads);
 			assertThat(merged.members()).isDeepEqualTo(one.members());
 			assertThat(merged.module()).isEqualTo(one.module());
 		}

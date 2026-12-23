@@ -11638,7 +11638,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 		int[] pinned = pinnedSet.stream().mapToInt(Integer::intValue).toArray();
-		coreModule = am.ik.wasm.WasmInliner.inline(coreModule, pinned);
+		// At the size level the functions the constants' merge below makes one of in
+		// fewer bytes stay (.kb/optimize-dead-code-elimination.md, "The single-call-site
+		// move").
+		coreModule = prefersSize ? am.ik.wasm.WasmInliner.inlineForSize(coreModule, pinned, dispatchers.callers())
+				: am.ik.wasm.WasmInliner.inline(coreModule, pinned);
 		// Then the single-use local sink, over the residue the move's argument hand-over
 		// and the emitter's own temporaries leave: a function's own locals only, so it
 		// is invisible to every index-addressed claim the shake reads.
@@ -11669,7 +11673,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		int emittedOrHeld = emitted;
 		if (prefersSize) {
 			am.ik.wasm.WasmConstantParams.Merged merged = am.ik.wasm.WasmConstantParams.merge(coreModule,
-					f -> f == build || f == counted || pinnedSet.contains(f));
+					f -> f == build || f == counted || pinnedSet.contains(f), dispatchers.callers());
 			coreModule = merged.module();
 			int[][] members = merged.members();
 			java.util.BitSet runtimeHeld = new java.util.BitSet();

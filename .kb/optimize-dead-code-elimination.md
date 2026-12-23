@@ -804,6 +804,46 @@ rewritten is still decoded, so a body the decoder refuses keeps its pairs out as
 callers, and of the 60 MB of callers decoded 58 MB were callers already rewritten (dispatchers);
 2.67 -> 0.68 GB allocated, 0.85 -> 0.35 s (the fastest of seven), the output byte-identical.
 
+**At the size levels a body the merge of constants shares in fewer bytes stays a function**
+(`WasmInliner.inlineForSize`). `WasmConstantParams.members` runs that merge's rounds ("Functions the
+same but for constants" below) over a module it throws away, a function this pass would move
+counted at the bytes its moved body has, and what is a member of a group that pays is left where it
+is. Every call names the first of its callee's identical twins before that
+(`WasmBodyFolder.redirectCalls`; the shake's fold made them one only behind both passes): two
+functions calling two twins are the same.
+
+- **Trap: every round is asked for.** One round's members alone (Boot's Worker 3,889,281 ->
+  3,873,802 B) left the functions the second round merges to be moved into the arms of a dispatch
+  whose arms were callees: 500 `X$Annotations.a<N>()` into `%own-annotation`'s four parts, no table
+  of functions then, and the first `GET /` compiled 2,040,312 B of machine code for 1,985,996; with
+  the twins one and one round 2,134,572. With every round they are calls of one body.
+- Boot's Worker, the pass alone: 3,889,281 / 2,019,081 -> 3,850,094 / 2,012,948; rest-controller's
+  1,760,484 / 888,914 -> 1,747,494 / 885,814; the Lisp Workers -0.2 to -0.6 KB.
+- **Measured** (2026-12-23, raw / gzip -9, from `38aa7cce0` with the spread dispatcher's part above,
+  the bound of "The arms of a dispatch" and the hash of
+  [symbol-runtime-api.md](symbol-runtime-api.md)): of 95 modules (the Java examples at the default
+  level and at size, size-report's programs and Workers, the closed Workers and components) 69
+  smaller, 26 the same size, none larger, raw 43,683,883 -> 42,263,131, gzip 16,080,300 ->
+  15,830,772 (gzip larger: yavi-booking at size +356, yavi-member at the default level +377).
+
+  | module | before | after |
+  | --- | --- | --- |
+  | spring-boot-webmvc's Worker | 3,897,466 / 2,020,170 | 3,851,153 / 2,013,909 |
+  | its component | 4,024,430 / 2,057,884 | 3,968,377 / 2,051,647 |
+  | spring-boot-rest-client's Worker | 3,987,340 / 2,056,656 | 3,933,463 / 2,051,554 |
+  | rest-controller's Worker | 1,764,683 / 890,130 | 1,747,695 / 886,372 |
+  | its component | 1,839,333 / 920,915 | 1,819,498 / 916,980 |
+  | mvcfn `-Pspring`'s Worker | 1,558,213 / 783,162 | 1,546,973 / 780,988 |
+  | hello-mvcfn `-Pspring`'s Worker | 743,387 / 415,923 | 737,880 / 414,344 |
+  | its component | 769,333 / 427,124 | 763,508 / 425,303 |
+  | hello-servlet's Worker | 199,908 / 88,104 | 197,151 / 87,301 |
+  | hello-clack's Worker | 753,689 / 291,611 | 694,122 / 280,663 |
+  | hello-ningle's | 1,627,084 / 568,296 | 1,405,416 / 531,517 |
+  | hello-tiny-routes' | 786,993 / 304,452 | 723,573 / 293,521 |
+
+Pins: `WasmInlinerTest#aBodyTheMergeOfConstantsSharesInFewerBytesIsNotWorthMoving` (one round, two,
+callees that are twins, a pinned one).
+
 **The prize is the small host-facing module, not the library** (on the GC backend's library
 programs the win is a rounding error by design; binaryen recovers more on `zlib` only by
 re-encoding locals across the whole function afterwards).
@@ -1378,6 +1418,8 @@ the pushed calls can leave two callers the same but for constants.
   readers of 64 slot indices on rest-controller paid for their 5,577 calls pushing the index
   -- code -24 KB raw but +2.3 KB gzip, the module +1.4 KB gzip (+4.3 KB under
   `@EnableWebMvc`); costed by set they are 64 stubs and the module shrinks either way.
+- **A callee of a dispatcher whose callees a table holds is a stub or as it was** (`dispatchers`):
+  gone, its slot would be a function appended to push its constants, a stub again.
 - **A forwarder is never a member** (a body that passes its parameters and constants on to
   one call, `return` allowed): rounds 2-4 merged round 1's stubs into chains of hops, paid
   only by the call index estimate (`CALLEE_BYTES`). Such a function's calls are the
@@ -1695,13 +1737,17 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
   the cases ("The callees of function values, a table by funcId" is what takes it).
 - **The gain's rule**: a dispatch is taken where it is fewer bytes through the table
   (counted as written: the site, a slot a label, each appended function's entry and type
-  index); then the ones that grow by less than a 32nd of their own bytes (`PAID_PART`),
-  while what the first saved pays for them. The module is smaller, or as it was. With the
-  same arms one (`WasmLadderArms`) a slot is its label and one or two bytes more, so
-  Boot's `%equals` and `%hash` grow by 57 and 27 B of 9,720 and 7,295 and are paid by
-  `%string`'s 509. The arms of a table over class objects that are their own
-  instructions (`%class-annotations%placed`'s, the same but for the global they read)
-  would grow by a seventh and more and stay.
+  index); then the ones that grow by at most a sixth of their own bytes (`PAID_PART`), the
+  least growth beside the bytes first, while what the first saved pays for them. The module
+  is smaller, or as it was. With the same arms one (`WasmLadderArms`) a slot is its label
+  and one or two bytes more, so a dispatch of callees grows by a hundredth; one whose arms
+  are their own instructions by what a function is more than an arm. Boot's `%hash`, 330 of
+  its 563 arms small bodies moved into it, grows by 1,130 B of 7,510 and is 92,936 B of
+  machine code at the first `GET /` as a ladder, so the bound is what takes it: a 32nd to an
+  eighth 3,850,094 B and 2,048,724 of machine code, a sixth 3,851,226 and 1,956,808, a fifth
+  to a third 3,851,946-3,853,432 and no less machine code. The arms of a table over class
+  objects that are the same but for the global they read (`%class-annotations%placed`'s,
+  651 B of 3,751) stay.
 - **Every other pass leaves a module with a table as it is**, so this one is the last and
   writes what `wasm-tools` writes back (the round-trip oracle): table `70 01 n n`, segment
   `00 41 00 0b vec(funcidx)` behind the declarative one, `13 type 00`. A table
@@ -1749,7 +1795,8 @@ labels and arms (`end`, `return_call`, the label's depth in order) are what defl
 best, a slot's function index what it packs least.
 Pins: `WasmTabledArmsTest` (the parameters pushed and the values handed in, an arm's own
 local, the values pushed again or dropped, the test in front of the index, a dispatch paid
-for and one not, the arms' own call with no pushes and with a parameter pushed, the
+for and one not, the least growth paid first, the arms' own call with no pushes and with a
+parameter pushed, the
 default's arm behind the call and a function of the callees' type, the declines),
 `WasmTreeShakerCorpusTest` (the corpus at size validated and round-tripped).
 

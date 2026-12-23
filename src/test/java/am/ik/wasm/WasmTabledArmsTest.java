@@ -108,10 +108,10 @@ class WasmTabledArmsTest {
 			dispatch(w, handed, LABELS, 8, 1, 10);
 		}));
 		// 8: 400 labels of one arm, twelve bytes more through the table, a 34th of its
-		// own: what the two above save pays for it. 9: 200 labels, twelve bytes a 17th:
-		// not taken.
+		// own: what the two above save pays for it. 9: 40 labels, more than a sixth: not
+		// taken.
 		bodies.add(body(0, w -> dispatch(w, arms.subList(0, 1), new int[400], 0, 0x40, -1)));
-		bodies.add(body(0, w -> dispatch(w, arms.subList(0, 1), new int[200], 0, 0x40, -1)));
+		bodies.add(body(0, w -> dispatch(w, arms.subList(0, 1), new int[40], 0, 0x40, -1)));
 		// 10: arms that are tail calls of functions of another type, () -> i32, pushing
 		// nothing: each its callee's slot. The default's arm reads the index, which no
 		// such function has: it stays in the function, behind a test of the index, as
@@ -263,6 +263,67 @@ class WasmTabledArmsTest {
 		// a table may hold 20,000 slots: a dispatch that would pass them stays as it is
 		byte[] full = withTable(module, WasmTabledArms.MAX_SLOTS - 5);
 		assertThat(WasmTabledArms.table(full)).isSameAs(full);
+	}
+
+	@Test
+	void whatTheDispatchesThatShrinkSavePaysForTheLeastGrowthFirst() {
+		// 0: x + i. 1: nine arms handing their parameters on to 0, fewer bytes through
+		// the table. 2: 26 arms handing other values on, a function each and a byte
+		// more. 3: 400 labels of one arm, twelve bytes more, a smaller part of its own:
+		// taken first, and what is left does not pay for 2.
+		Consumer<WasmWriter> handing = w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.GET_LOCAL, 1);
+			op(w, Instruction.RETURN_CALL, 0);
+		};
+		List<Consumer<WasmWriter>> shrinking = new ArrayList<>();
+		for (int k = 0; k < 9; k++) {
+			shrinking.add(handing);
+		}
+		List<Consumer<WasmWriter>> own = new ArrayList<>();
+		for (int k = 0; k < 26; k++) {
+			int value = k;
+			own.add(w -> {
+				op(w, Instruction.GET_LOCAL, 0);
+				constant(w, value);
+				w.write(Instruction.I32_ADD);
+				op(w, Instruction.GET_LOCAL, 1);
+				op(w, Instruction.RETURN_CALL, 0);
+			});
+		}
+		List<byte[]> bodies = new ArrayList<>();
+		bodies.add(body(0, w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.GET_LOCAL, 1);
+			w.write(Instruction.I32_ADD);
+		}));
+		bodies.add(body(0, w -> dispatch(w, shrinking, labels(8), 8, 0x40, -1)));
+		bodies.add(body(0, w -> dispatch(w, own, labels(25), 25, 0x40, -1)));
+
+		assertThat(tabled(bodies)).containsExactly(1, 2);
+
+		bodies.add(body(0, w -> dispatch(w, shrinking.subList(0, 1), new int[400], 0, 0x40, -1)));
+
+		assertThat(tabled(bodies)).containsExactly(1, 3);
+	}
+
+	// The functions of a module of these bodies whose dispatch goes through a table.
+	private static List<Integer> tabled(List<byte[]> bodies) {
+		byte[] module = module(new int[bodies.size()], bodies, Map.of("d", 1));
+		List<byte[]> entries = WasmSections.parseCodeEntries(
+				Objects.requireNonNull(WasmSections.find(WasmSections.parseSections(WasmTabledArms.table(module)), 10))
+					.payload());
+		List<Integer> tabled = new ArrayList<>();
+		for (int f = 0; f < bodies.size(); f++) {
+			if (!java.util.Arrays.equals(entries.get(f), bodies.get(f))) {
+				tabled.add(f);
+			}
+		}
+		return tabled;
+	}
+
+	private static int[] labels(int count) {
+		return java.util.stream.IntStream.range(0, count).toArray();
 	}
 
 	// The module with a table of `slots` empty slots of its own.
