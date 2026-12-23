@@ -1,47 +1,50 @@
-# k18. Java front end, `--native`: a request is taken only where no thread can go on
+# k18. Java front end, `--native`: a request taken at a thread's turn (a socket wait left)
 
 Difficulty: Medium
 
 **Important -- licence and naming: read `.kb/java-frontend-provenance.md` before writing
 anything.**
 
-State (2026-11-30, `.kb/java-frontend.md`, "A reply waited for among the threads on
---native"): a thread waiting for a reply waits among the others, and where no thread can go
-on the scheduler waits in the runner for a reply's end, a socket and the server's next
-request at once. The `waiting` program and a `main` asking its own server run on the native
-leg (`java-http-spec.yaml`'s `waiting` and `own`), and the client's deviation is gone. What
-is left is the server's: `doc/*/java/deviations.md`, "The HTTP server", "A `--native`
-executable takes the next request where no thread can go on".
+State (2026-12-23, `.kb/java-frontend.md`, "A reply waited for among the threads on
+--native"): a `--native` module with a server started and no thread waiting for a socket
+or a reply sets `%java-polling` to `%java-server-poll` (`%java-http-turn`'s start; the
+take is `%java-taking`, `%http-serve-step server 0`; both nil at stop). At a thread's
+turn `%java-thread-due`'s look takes a request that has arrived: its thread joins the
+line of threads that can go on, so the turning thread lets it in. Replies keep the
+server poller dispatching (`%java-suspending-http-reply` leaves a non-nil
+`%java-polling`). Measured (linux-x86_64): a daemon incrementing an `AtomicLong` in a
+loop answered requests in 1 ms (10 at once in 0.28 s); a second request arriving during
+a handler's 0.5 s origin wait was answered in 0.39 s. `java-http-server-spec.yaml`
+`turning` passes on the native leg (timed out before) and skips reactor and the closed
+legs (reasons in its `skip`). The `--native` bullet in `doc/*/java/deviations.md` is
+rewritten to what still holds.
 
-- **The server is asked only where no thread can go on**: `%java-http-turn`'s serving
-  closure, which `%java-thread-finish` calls. So a thread that goes on without waiting -- a
-  loop taking its turns included -- holds the next request back until it waits. Measured
-  (2026-11-30): a daemon incrementing an `AtomicLong` in a loop kept every later request out
-  (curl gave up after 5 s); JDK 25 answered at once. A component lets the host in at a turn:
-  `%java-thread-others` counts the host as another thread while a server runs.
-- A handler that waits already lets the next request in: two requests to a handler sleeping
-  500 ms took 0.51 s with an executor and 1.02 s without (JDK 25: 0.60 / 1.12 s).
+Left: a thread waiting for a socket. `%java-socket-ready` sets `%java-polling` to
+`%java-socket-poll`, and `%java-socket-poll` restores `%java-replying` or nil when the
+socket wait ends; the server poller is not set again. So while a thread waits for a
+socket a turn takes no request, and after any socket wait in a served program a loop
+turning in the program holds requests back until no thread can go on (measured: a
+300 ms socket read in a daemon, then GET /hello timed out after 4 s). Changing
+`%java-socket-ready`/`%java-socket-poll` changes socket-waiting modules' bytes, which
+this work kept byte-identical when the program serves nothing. What it takes:
 
-What it takes, as far as k18 read it (nothing measured):
+- a per-program read-time feature of java.lisp for programs that serve (as
+  `JavaLibrary.usesGroups` does for `rontolisp-java-groups`), restoring the server
+  poller (or taking a request) in the socket wait's look and end only for served
+  programs; or
+- a measured decision to accept the growth in socket modules and change the socket
+  pollers everywhere.
 
-- A turn asks the runner in `%java-thread-due`'s look with no time
-  (`(funcall %java-polling 0 nil)`). While a server runs, that look could take a request
-  that has arrived: its thread joins the line, so `%java-thread-others` answers t and the
-  turning thread lets it in. Needed: a poller while a server runs and no thread waits for a
-  socket or a reply; the pollers' look taking the request, through a function the server's
-  start sets (so that a socket program reaches nothing of the server); and the take running
-  inside a thread's turn, which runs only the transport's glue (`%java-http-request` makes
-  the request's own carrier and swaps the task).
-- Weighed: an arm reading `%java-serving` in `%java-thread-others` or `%java-thread-finish`
-  changes every threaded native module, server or not; the look through `%java-polling`
-  changes only the served ones.
-- Cost to measure: one look at the server (`awaitRequest(server, 0)`, two system calls) at
-  every turn while a server runs, a turn coming every 1,024 rounds of a loop; then the
-  native leg of `java-http-server-spec.yaml` whole, whose logs may depend on when a request
-  is taken.
+Sizes of the part done (native executable bytes, precompiled module bytes in its
+trailer): `turning` 6,409,200 / 2,946,616 -> 6,413,432 / 2,950,848 (+4,232), the
+server-spec `server` module 4,887,464 -> 4,887,560 (+96). Byte-identical: `waiting`
+2,407,448, socket `threads` 2,293,816, a threads-only program 644,168, and Preview 1,
+component, Worker and `.class` outputs of `turning`.
 
 ## Done when
 
-A thread turning in a loop lets a `--native` server's next request in (a case of
-`java-http-server-spec.yaml` on the native leg), and the bullet is out of
-`doc/*/java/deviations.md` -- or the numbers say why not, in `.kb/java-frontend.md`.
+A thread turning in a loop lets a `--native` server's next request in even after a
+thread has waited for a socket (a case of `java-http-server-spec.yaml` on the native
+leg), with socket-waiting modules without a server still byte-identical, and the
+remaining sentence out of `doc/*/java/deviations.md` -- or the numbers say why not, in
+`.kb/java-frontend.md`.

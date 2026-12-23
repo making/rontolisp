@@ -5752,6 +5752,38 @@ Caused by: " (%substring line 27 (length line)))
                t)
               (t nil)))))
 
+;; While a server runs (rontolisp::%java-serving): a function of no arguments that
+;; takes a request that has arrived, waiting not at all, and answers t when it took
+;; one -- set by the server's start (rontolisp::%java-http-turn) and nil once it
+;; stopped, so a program without a server reaches nothing of the server's.
+#+rontolisp-native (defvar rontolisp::%java-taking nil)
+
+;; A --native module with a server started and no thread waiting for a socket or a
+;; reply: the poller (rontolisp::%java-polling). Where no thread can go on it waits
+;; in the runner for the server's next request, beside the replies a thread waits
+;; for; at a thread's turn (no time, no server) it takes a request that has arrived --
+;; its thread joins the line of threads that can go on, so the turning thread lets it
+;; in -- and looks at the replies, as the reply poller does. A thread waiting for a
+;; socket sets the socket poller as the poller instead, and this one is not set again
+;; until a server is started (.kb/java-frontend.md, "A reply waited for among the
+;; threads on --native").
+#+rontolisp-native
+(defun rontolisp::%java-server-poll (millis server)
+  (cond
+   ((and (eql millis 0) (null server))
+    (let ((took
+           (and rontolisp::%java-taking (funcall rontolisp::%java-taking))))
+      (if rontolisp::%java-replying (funcall rontolisp::%java-replying 0 nil))
+      took))
+   (rontolisp::%java-replying (funcall rontolisp::%java-replying millis server))
+   ;; a count past 2^30 is no fixnum at an :s32 import, and traps: the most
+   ;; awaitRequest takes, past which the caller waits again
+   ((eql 1
+         (rontolisp::%http-serve-await server
+          (if (< millis 0) 1073741823 (min millis 1073741823))))
+    :request)
+   (t nil)))
+
 ;; A component, a program whose threads take turns: the exchange is
 ;; #(future reply waiting), and its reply is read as the host delivers it, from the
 ;; request on, whatever the threads do meanwhile -- the reply once all of it is in,
@@ -6505,6 +6537,19 @@ Caused by: " (%substring line 27 (length line)))
 #+(and rontolisp-wasm (not rontolisp-component))
 (defun rontolisp::%java-http-turn (gate server state)
   (%aset gate 0 state)
+  #+rontolisp-native
+  (if (eq state :started)
+      (progn
+        (setq rontolisp::%java-taking
+              (lambda () (rontolisp::%http-serve-step server 0)))
+        (if (null rontolisp::%java-polling)
+            (setq rontolisp::%java-polling
+                  (function rontolisp::%java-server-poll))))
+      (progn
+        (setq rontolisp::%java-taking nil)
+        (if (eq rontolisp::%java-polling
+                (function rontolisp::%java-server-poll))
+            (setq rontolisp::%java-polling nil))))
   (setq rontolisp::%java-serving
         (if (eq state :started)
             (lambda (soonest)
