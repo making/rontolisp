@@ -1165,9 +1165,6 @@ of `.todo/artefacts/l22-pgjdbc-on-rontolisp/`, `examples/java/shop` and `Ladder`
   Collections::unmodifiableMap)`** (`ScramMechanism`; "Inference", the tie through `? super
   T`): `toMap`'s `U`, found by nothing, stayed open and the finisher grounded it to `Object`
   (`inference variable R has incompatible bounds`).
-- **Left**: `toMap(identity(), identity())` inside
-  `collectingAndThen`, whose `T` is the stream's alone (a joint inference over the nested
-  calls, which the front end does not make: "Inference").
 
 ## Spring Framework's spring-context (2026-12-01, n47)
 
@@ -5703,6 +5700,30 @@ upper, else OPEN.
   nesting depth; the switch expression's two passes are bounded) and javac's joint
   inference of nested calls (JLS 18.5.2; the forms depend on no type argument, only the
   conversions do).
+- **What the call an argument is given to says of its type parameters** (JLS 18.5.2.1, in part;
+  2026-12-23; until then `stream.collect(toList()).get(0).length()` was `Object.length() is not
+  supported`):
+  - an open variable met at a type is above it (`tie`, `settles`): the `? super String` of the
+    `collect` of a `Stream<String>` makes `toList()`'s `T` one; in the value of a call that is
+    no argument it is that type, unless the target wants another (`JavaTypes.least`);
+  - an argument that lowers but settled on a type naming a parameter nothing was said of
+    (`Inference.unsettled`: a lambda or a `Type::name` took it by default, or what was made for
+    `C extends Collection<T>` holds it) waits for its parameter's type where one candidate has
+    the arity (`Waits`): `collect(toCollection(TreeSet::new)).first().length()`. A call that then
+    fails is resolved as before, so nothing that lowered is refused;
+  - a type the value is wanted as that the arguments contradict is dropped (`untargeted`, once a
+    chain): it says what a parameter is under, not what it is (`Object o =
+    s.collect(groupingBy(f, TreeMap::new, counting()))`).
+  - No program's forms change but one's that was refused: 95 programs (the Java examples,
+    Spring's too) byte-identical at default and `size`, +2 % of CPU time to compile them.
+  - Left: `List<Object> o = s.collect(filtering(p, toList()))` (`toList()` learns the `Object`
+    only through `filtering`'s `R`), and a block lambda's `return new
+    TreeSet<>(comparing(s -> ..))`.
+- **A parameter an argument gave a value for takes what a lambda beside it gives** (JLS
+  18.5.2.2; `returning`): `pick(new Round(1), () -> new Flat(2))`. The body is lowered against
+  the type found, then against none; the other way round where that type is a `Byte`, a `Short`
+  or a `Character`, which would narrow a constant (`kind(() -> 1, 'c')` is an `Integer`). What a
+  lambda writes its parameters as is said before any argument that waits is lowered.
 - **An exact method reference says what the function takes** (`exact`, JLS 15.13.1);
   `this::name` is exact in a generic class too, its receiver bound (else
   `PropertyView.of(this::write, ..)` in YAVI's `ObjectInputValidator.Reversible<X>` erases
@@ -5721,10 +5742,10 @@ upper, else OPEN.
   candidate's return type (`tried`; else
   `new PriorityQueue<>(Comparator.comparingInt(p -> p.rank()))` is `Object.rank() is not
   supported`); and a call is resolved once more with its lambda-holding arguments waiting
-  (`eager`; failing again, the first error stands). A failure, not a success, marks each,
-  so a program that lowered keeps its forms and its cost, and a failing path pays one more
-  lowering of the call's lambdas, linear in the nesting depth. Rejected: lowering every
-  such argument twice.
+  (`Waits.lowered`; failing again, the first error stands). A failure marks each, or an
+  argument left unsettled (above), so a program that lowered keeps its forms and its cost, and a
+  failing path pays one more lowering of the call's lambdas, linear in the nesting depth.
+  Rejected: lowering every such argument twice.
 - **A lambda for a parameter typed by the call's type variable waits** for it
   (`pick(() -> "p", () -> "q")`); found by nothing, javac's `cannot infer type-variable(s)
   T`. So do a conditional and a switch expression of lambdas, an arm that is no lambda
@@ -5749,6 +5770,9 @@ upper, else OPEN.
   as a `Set<Entry<..>>` (Spring's `ReadOnlyHttpHeaders.headerSet()`) was `inference variable
   R has incompatible bounds`: the constructor's open element type grounded to `Object` in the
   finisher. The eager pass still fails; the retry with the argument waiting finds `T`.
+  The expression a lambda gives there has the same target (`found`: `() -> new
+  TreeSet<>(comparing(s -> s.length()))`), and both come after an argument that waits and says
+  what the bound names (`boundUnfound`: `groupingBy(f, TreeMap::new, toCollection(..))`).
   Pinned: java-spec `a-collector-gathers-..` (`own()`: `held`, `sorted`).
 - **A creation with `<>` compares its constructors with the class's type parameters among
   each one's own** (JLS 15.9.3; `resolve`'s most specific, `inferred`):
@@ -8547,10 +8571,15 @@ JDK 25's answers to probes ([java-frontend-provenance.md](java-frontend-provenan
 - **The collectors**, measured where the documentation leaves it open (`Ch.java`, the
   corpus): the order keys sharing a bucket are walked in, `toMap`'s `Duplicate key ..
   (attempted merging values .. and ..)`, the FIRST of equal elements kept by `min` / `max`,
-  `characteristics()`. **Decided: the finisher is always called** and a program's own
-  collector's marks are not read: that is `characteristics()` of every collector made -- a
-  set and a dispatcher in every program that groups -- for a mark only a `finisher()` that is
-  no identity under `IDENTITY_FINISH` would show (`.todo/k95`).
+  `characteristics()`. **The marks are read only where one can say something**
+  (`Collected.own()`, a question: the program makes a collector of a class of its own, or gives
+  `Collector.of` a finisher): a finisher is not applied under `IDENTITY_FINISH` (such classes
+  answer `null` or throw there), and `mapping`, `groupingBy` .. report the marks of the
+  collector they are made of (`coll/Nulls.java` of the k95 artefacts: 88 of 201 lines differed
+  from JDK 25, 14 do: a `null` member refused later). +3.2 KB (default), +1.3 (`size`) of wasm
+  in a program with such a class, +18 and +15 B beside a `Collector.of` with a finisher, any other
+  byte-identical. The set `characteristics()` answers is one class of an `int`: as an
+  unmodifiable list under an `AbstractSet` it was +16.6 KB in such a program.
 - **A string's `chars` and `codePoints` are one stream, of code points.** `Matcher.results`
   starts where the matcher stands when the stream is READ and leaves it there (measured).
 - **Measured** (2026-11-19, ns an element, JVM class / wasm / JDK 25): `Arrays.stream(a).sum()`

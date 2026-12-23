@@ -719,9 +719,33 @@ public final class ObjectFlow<T> extends Flow implements Stream<T> {
         return result;
     }
 
+    // whether a collector may say of itself that its container is the result
+    // (Collected.own)
+    private static native boolean collectors();
+
+    // a collector's members asked for as a JDK asks for them, and its finisher only
+    // where its characteristics have no IDENTITY_FINISH
+    private <R, A> R collected(Collector<? super T, A, R> collector) {
+        Supplier<A> supplier = collector.supplier();
+        BiConsumer<A, ? super T> accumulator = collector.accumulator();
+        collector.combiner();
+        collector.characteristics();
+        Pull<T> pull = this.pull;
+        Ending ending = this.ending;
+        A container = supplier.get();
+        for (T item = pull.next(); !ending.reached; item = pull.next()) {
+            accumulator.accept(container, item);
+        }
+        return collector.characteristics().contains(Collector.Characteristics.IDENTITY_FINISH) ? (R) container
+                : collector.finisher().apply(container);
+    }
+
     public <R, A> R collect(Collector<? super T, A, R> collector) {
         given(collector);
         link();
+        if (collectors()) {
+            return collected(collector);
+        }
         Pull<T> pull = this.pull;
         Ending ending = this.ending;
         A container = collector.supplier().get();

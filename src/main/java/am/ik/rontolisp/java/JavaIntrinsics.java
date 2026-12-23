@@ -578,6 +578,19 @@ final class JavaIntrinsics {
 
 	private static final String ADJUSTER = "java.time.temporal.TemporalAdjuster";
 
+	/**
+	 * Whether a stream may meet a collector whose finisher its marks say not to apply:
+	 * one of a class of the program's own, or one {@code Collector.of} is given a
+	 * finisher for. In a program making neither, each finisher is applied unasked.
+	 */
+	private static final Set<String> COLLECTORS = Set.of("java.util.stream.Collected.own()",
+			"rontolisp.internal.ObjectFlow.collectors()");
+
+	private static boolean collectors(JavaEmitter.Context lowering) {
+		return lowering.reaches("java.util.stream.Collected.given")
+				|| lowering.makesOther("java.util.stream.Collector", "java.util.stream.Collected");
+	}
+
 	private static final String WANTED = "java.time.format.DateTimeFormatter.wanted()";
 
 	/**
@@ -853,6 +866,9 @@ final class JavaIntrinsics {
 		}
 		if (member.equals(GROUPS)) {
 			return groups(lowering);
+		}
+		if (COLLECTORS.contains(member)) {
+			return collectors(lowering);
 		}
 		return switch (member) {
 			case REGIONAL, STEP_REGIONAL, UTIL_REGIONAL -> lowering.holdsRegions();
@@ -3508,6 +3524,8 @@ final class JavaIntrinsics {
 		// formatter reads a zone's name through ZoneId's own lookup, which notes none
 		natives.put(FOREIGN, (lowering, call) -> lowering.foreignTemporals() ? JavaForms.T : JavaForms.NIL);
 		natives.put(ADJUSTERS, (lowering, call) -> lowering.makesOwn(ADJUSTER) ? JavaForms.T : JavaForms.NIL);
+		COLLECTORS.forEach(question -> natives.put(question,
+				(lowering, call) -> collectors(lowering) ? JavaForms.T : JavaForms.NIL));
 		natives.put(WANTED, (lowering, call) -> lowering.wantedField() ? JavaForms.T : JavaForms.NIL);
 		// the conversions of a format the run time leaves to the library: each branch of
 		// java.util.Conversions where a control of the program can name it, or the

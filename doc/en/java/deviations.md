@@ -835,13 +835,13 @@ the third argument of `collect` and `reduce` are never called. A stream made ins
 `flatMap` is closed once its last element is taken or the stream stops asking (`findFirst`,
 `limit`, a match, `takeWhile`), as under a JDK; it is not closed where a later stage throws,
 where a JDK closes it. `iterator()` and `Stream.concat` take the elements of such a stream
-one at a time, where a JDK takes all of them before it hands on the first. A collector's
-`finisher` is always called, whatever its `characteristics()` say, and a collector made of a
-collector of the program's own class (`mapping`, `groupingBy`) reports none of that one's
-characteristics. A spliterator of the subset's classes never splits: `trySplit` answers
-`null`. A collection changed while its spliterator is read throws
-`ConcurrentModificationException` before the next element, where a JDK hands that element on
-first.
+one at a time, where a JDK takes all of them before it hands on the first. A collector made
+of a collector of the program's own class (`groupingBy`, `partitioningBy`,
+`collectingAndThen`, `teeing`) asks for that one's members in another order than a JDK's, and
+does not refuse a `null` it answers for one before the collector is used. A spliterator of the
+subset's classes never splits: `trySplit` answers `null`. A collection changed while its
+spliterator is read throws `ConcurrentModificationException` before the next element, where a
+JDK hands that element on first.
 
 **`mapMulti` and a gatherer hold what they give for one element until the later stages
 ask for it.** The function of `mapMulti` runs to its end for an element before a later

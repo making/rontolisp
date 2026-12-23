@@ -151,3 +151,29 @@ wasm (Preview 1), default / `size`, B, before (`09ec775fa`) and after:
 | `SzMapOf.java` | 117,527 / 76,778 | 117,860 / 76,814 |
 | `SzListEmpty.java` (`List.of()`) | 42,599 / 32,694 | 42,717 / 32,760 |
 | `SzMapEmpty.java` (`Map.of()`) | 125,559 / 79,321 | 105,870 / 72,337 |
+
+The 95 programs of the examples (Java, Clojure, components; default and `size`): 44 the same bytes, 30
+smaller (`c-component-spring-di` -5,996, `j-spring-di` -5,744, `j-shiori` -3,563), 21 larger: `j-httpbin`
++1,723, `j-shop` +1,386, `j-mvcfn` +1,323 (a sort by the published comparisons; +203 to +370 at `size`),
+`j-mustache` +336, the Spring components +293 and +303, `j-reflection` +206, `j-yavi-booking` +110, the
+others +15 to +92 (`Set.of` refusing a null).
+
+## infer/, coll/ (2026-12-23, JDK 25.0.5.1)
+
+Programs written here. `infer/`: each line of a `bodies` file is the body of `main` in a template at the
+line `A` (`Grp2.java` for `bodies6.txt`, `Grp1.java` for the others), run under a JDK and here.
+
+205 lines, 97 the same as a JDK before and 192 after. Of the 13 left javac refuses 9 (a few run here) and
+this front end 4: `() -> { return new TreeSet<>(comparing(s -> ..)); }`, and a `List<Object>` wanted of
+`filtering`, `mapping` or `partitioningBy` over `toList()`.
+
+`coll/`: `OwnColl.java` says in what order a stream and each collector ask a program's own collector for
+its members, and which it applies: 32 of 130 lines differ, the order alone. `Nulls.java` has each member
+answer `null`: 14 of 201 differ (`teeing`, `collectingAndThen` refuse at once under a JDK), 88 before.
+wasm (Preview 1), default / `size`, B:
+
+| Program | before | after |
+|---|---|---|
+| `SzColl.java` (`groupingBy`, `mapping`, `toSet`) | 133,645 / 83,169 | the same bytes |
+| `SzCollOf.java` (`Collector.of` with a finisher) | 113,300 / 75,848 | 113,318 / 75,863 |
+| `SzOwnColl.java` (a collector class) | 116,368 / 77,446 | 119,568 / 78,753 |

@@ -1,0 +1,11 @@
+System.out.println(Collector.of(ArrayList::new, (List<Integer> l, Integer x) -> l.add(x), (a, b) -> a).characteristics());
+Collector<Integer, ?, Object> of = Collector.of(ArrayList::new, (List<Integer> l, Integer x) -> l.add(x), (a, b) -> a, l -> "finished" + l, Collector.Characteristics.IDENTITY_FINISH); System.out.println(Stream.of(1, 2).collect(of));
+Collector<Integer, ?, List<Integer>> of = Collector.of(ArrayList::new, (List<Integer> l, Integer x) -> l.add(x), (a, b) -> a); System.out.println(Stream.of(1, 2).collect(of));
+Collector<Integer, ?, List<Integer>> of = Collector.of(ArrayList::new, List::add, (a, b) -> a); System.out.println(Stream.of(1, 2).collect(of));
+Collector<Integer, ?, Integer> of = Collector.of(() -> new int[1], (a, x) -> a[0] += x, (a, b) -> a, a -> a[0]); System.out.println(Stream.of(1, 2).collect(of));
+System.out.println(Stream.of(1, 2).collect(Collector.of(() -> new int[1], (a, x) -> a[0] += x, (a, b) -> a, a -> a[0])));
+System.out.println(Stream.of(1, 2).collect(Collector.of(ArrayList<Integer>::new, ArrayList::add, (a, b) -> a)));
+System.out.println(Stream.of("a", "b").collect(Collector.of(StringBuilder::new, StringBuilder::append, StringBuilder::append, StringBuilder::toString)));
+System.out.println(Stream.of("a", "b").collect(Collector.of(() -> new StringJoiner(","), (j, s) -> j.add(s), (a, b) -> a.merge(b), StringJoiner::toString)).length());
+System.out.println(Stream.of("a", "b").collect(Collector.of(() -> new StringJoiner(","), StringJoiner::add, StringJoiner::merge, StringJoiner::toString)).length());
+System.out.println(Stream.of("a", "b").collect(Collector.<String, StringBuilder>of(StringBuilder::new, StringBuilder::append, StringBuilder::append)).length());
