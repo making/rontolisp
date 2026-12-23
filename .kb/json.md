@@ -89,7 +89,11 @@ one-argument dispatcher.
   beside the key).
 - **Output in chunks**, each as large as all before it, joined once into the result: about 2.5
   times the text allocated, where a doubling buffer took about 4 (32 bytes a byte of JSON on
-  Endive at 64 KiB, the largest single item).
+  Endive at 64 KiB, the largest single item). **Room is asked for what is written next** -- a run
+  and one escape --, never for what the string still holds: a spilled chunk is only as long as
+  what is in it, so asking for the rest spilled a nearly empty chunk at nearly every escape, kept
+  to the end, the square of their count (wasmtime 51, load 110 to 140, 2026-12-23: 100,000 control
+  characters 5.0 s / 2.2 GB, 200,000 out of the 4 GB; linear since, 200,000 in 26 ms / 77 MB).
 
 Measured 2026-11-06, sluice's `json_plugin` (parse a response body, add a field, stringify it,
 `--no-wasi`) on Endive 1.2.0's interpreter, an object of `{"id":N,"name":"item-N"}` items, one
@@ -213,8 +217,9 @@ The tree plugin's largest body stays 256 KiB. Module 74,846 / 24,892 gzip, the t
 put back, the copy at the memory's end, code 18, the scan's fuel bound;
 `plistHashTableAndClosObjectsInPreview1Mode`,
 `equalAndHashTablesAcceptRuntimeBuiltStringKeys`); ci-spec `json-parse-and-stringify`,
-`json-codec-edges` (every error, escape and number form, pooled keys, structures, deep nesting,
-objects either side of eight keys stored into and removed from, on all four),
+`json-codec-edges` (every error, escape and number form, 200,000 escapes in one string, pooled
+keys, structures, deep nesting, objects either side of eight keys stored into and removed from, on
+all four),
 `json-span-and-value` (offsets, counts and cuts past multi-byte characters, repeated and escaped
 keys, nesting past the kind stack, every error, on all four),
 `string-equal-content-and-hash-keys`, `alist-plist-conversions`.

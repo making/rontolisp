@@ -1346,8 +1346,6 @@ final class WasmJsonRuntimeBuilder {
 
 		private final int at;
 
-		private final int last;
-
 		private final int from;
 
 		private final int run;
@@ -1400,7 +1398,6 @@ final class WasmJsonRuntimeBuilder {
 			this.entry = a.local(Kind.ARR);
 			this.str = a.local(Kind.BYTES);
 			this.at = a.local(Kind.I32);
-			this.last = a.local(Kind.I32);
 			this.from = a.local(Kind.I32);
 			this.run = a.local(Kind.I32);
 			this.need = a.local(Kind.I32);
@@ -1815,17 +1812,17 @@ final class WasmJsonRuntimeBuilder {
 
 		// The string in str, quoted, its quote, backslash and control characters
 		// escaped as %json-out-string escapes them; each run between them one copy. The
-		// room taken covers the string unescaped and 6 bytes after it; an escape takes
-		// what it adds.
+		// opening quote is in the step's room. A run takes its own bytes and 6 more: the
+		// escape after it, or the closing quote and a key's colon. Never what the string
+		// still holds: every escape would then ask for the rest again, and the chunks,
+		// kept until the text is made, would hold the square of the string.
 		private void escaped() {
-			this.a.get(this.str).arrayLen().i32(1).op(Instruction.I32_SUB).tee(this.last);
-			this.a.i32(7).op(Instruction.I32_ADD).set(this.need);
-			room(0, this.need);
 			put(0, QUOTE);
 			inc(this.pos, 1);
-			this.a.i32(1).tee(this.at).set(this.from);
+			this.a.i32(1).set(this.at);
 			this.a.block("escaped");
 			this.a.loop("more");
+			this.a.get(this.at).set(this.from);
 			this.a.block("special");
 			this.a.loop("scan");
 			this.a.get(this.str).get(this.at).arrayGetU(BYTES).tee(this.b);
@@ -1837,10 +1834,14 @@ final class WasmJsonRuntimeBuilder {
 			this.a.brTable("scan", specials, BACKSLASH + 1);
 			this.a.end();
 			this.a.end();
-			// the special byte b at at - 1; the frame's closing quote ends the content
-			this.a.get(this.at).get(this.last).op(Instruction.I32_GT_U).brIf("escaped");
-			escapeRoom();
-			flush();
+			// the special byte b is at at - 1, and the run before it starts at from
+			this.a.get(this.at).get(this.from).op(Instruction.I32_SUB).i32(1).op(Instruction.I32_SUB).tee(this.run);
+			this.a.i32(6).op(Instruction.I32_ADD).set(this.need);
+			room(0, this.need);
+			this.a.get(this.out).get(this.pos).get(this.str).get(this.from).get(this.run).arrayCopy(BYTES, BYTES);
+			this.a.get(this.pos).get(this.run).op(Instruction.I32_ADD).set(this.pos);
+			// the frame's closing quote ends the content
+			this.a.get(this.at).get(this.str).arrayLen().op(Instruction.I32_EQ).brIf("escaped");
 			this.a.block("escape-done");
 			this.a.get(this.b).i32(QUOTE).op(Instruction.I32_EQ).ifVoid();
 			text("\\\"");
@@ -1852,28 +1853,11 @@ final class WasmJsonRuntimeBuilder {
 			this.a.end();
 			control();
 			this.a.end();
-			this.a.get(this.at).set(this.from);
 			this.a.br("more");
 			this.a.end();
 			this.a.end();
-			// the content's last run: up to the frame's quote, at - 1
-			flush();
 			put(0, QUOTE);
 			inc(this.pos, 1);
-		}
-
-		// Room for the run not yet copied, an escape of up to 6 bytes, the content past
-		// it, the closing quote and the 6 bytes after.
-		private void escapeRoom() {
-			this.a.get(this.last).get(this.from).op(Instruction.I32_SUB).i32(12).op(Instruction.I32_ADD).set(this.need);
-			room(0, this.need);
-		}
-
-		// The run [from, at - 1) copied.
-		private void flush() {
-			this.a.get(this.at).i32(1).op(Instruction.I32_SUB).get(this.from).op(Instruction.I32_SUB).set(this.run);
-			this.a.get(this.out).get(this.pos).get(this.str).get(this.from).get(this.run).arrayCopy(BYTES, BYTES);
-			this.a.get(this.pos).get(this.run).op(Instruction.I32_ADD).set(this.pos);
 		}
 
 		// A control character in b: backslash and b, f, n, r or t, or backslash-u 00XX
