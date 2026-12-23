@@ -161,6 +161,9 @@ A skipping case names the divergence. Not pinned (the corpus looks fields up by 
 - **Component** `:headers` lack `transfer-encoding` (the host strips it).
 - **JDK backends over HTTPS** negotiate HTTP/2 where offered, so no hop-by-hop fields; the runner
   reports `connection` / `transfer-encoding` as sent.
+- **A `:body` octet vector that is a general array takes any store**: with a non-integer in it the
+  packing copy signals on the interpreter and the JVM and traps on wasm, as the same store into a
+  packed vector does ([packed-integer-vectors.md](packed-integer-vectors.md)).
 
 Component traps the corpus found:
 - **The readable end of the request's transmission future must stay open until the reply body is
