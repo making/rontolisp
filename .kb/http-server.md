@@ -241,10 +241,18 @@ the war and the reactor keep the chunks and send the response whole.**
   vector** (`%http-delayed-begin`): an `aref` of a value of no known type is some 100 bytes inline
   at the default level, a `car` 20, and a `reverse` of the kept chunks was 450 (the loop that
   counts them turns them). `examples/net/http-handler.lisp` as a component 133,135 / 42,291 ->
-  128,512 / 41,436 raw / gzip -9 (2026-12-23).
+  128,512 / 41,436 raw / gzip -9 (2026-12-23). With the writer's queue over it, before -> after
+  over the served examples: 29 components at the default level -3,291 to -6,859 raw / -319 to
+  -1,457 gzip, 27 Workers (`--no-wasi --optimize=closed`) -554 to -2,127 / -65 to -809. Spring at
+  `closed`: `rest-controller` -480 / -184 and its Worker -1,464 / -129, `spring-boot-webmvc`'s Worker
+  -1,476 / -204, `spring-boot-rest-client`'s -1,475 / -485; the two Boot components come out of the
+  pack +4,675 / +4,862 and +723 / -261, the first having gone into it 5.7 KB smaller (its search:
+  [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The initial memory, packed").
 - **A reactor and a native executable carry no sink** (`#-(or rontolisp-reactor
-  rontolisp-native)` in the writer, the responder, the shut and the end). A Worker streaming through the writer 91,426 / 39,172 -> 91,194 /
-  39,081, one of Java's `HttpExchange` 166,693 / 73,912 -> 166,424 / 73,858.
+  rontolisp-native)` in the writer, the responder, the shut and the end). A Worker streaming
+  through the writer 91,426 / 39,172 -> 91,194 / 39,081, one of Java's `HttpExchange` 166,693 /
+  73,912 -> 166,424 / 73,858. Not `#+rontolisp-component`: a compile that names only
+  `rontolisp-wasm` would drop the sink and keep the chunks of a body it sent the head of.
 - `HttpServerLibrary.ENTRY_POINTS`: a harness splicing `http.lisp` first
   (`WasmLispCompilerIntegrationTest#compileServeComponent`) finds the library by
   `%http-serve-responding`.
