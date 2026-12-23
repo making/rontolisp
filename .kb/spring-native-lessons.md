@@ -498,3 +498,7 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
   **trap: three binaries at once at load 50 move a compile's wall by up to 20 s either way**. The
   split kept in the symbol is the gain: asked anew it gives back 4.3 s of the main thread
   (median; the splices +2.2, the pruner +1.0).
+- **Kept too, measured by samples (2026-12-23)**: the objc, appkit and usocket splices'
+  detection walks upcase a bare name only under their own packages (`String.toUpperCase`
+  from them 82 samples of 10 ms -> none; 185 -> 78 in all, the rest
+  `PackageResolver.resolveUnqualified`'s case retries).
