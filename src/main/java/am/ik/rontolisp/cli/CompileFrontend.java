@@ -1250,7 +1250,8 @@ final class CompileFrontend {
 		// exit.lisp's trap. The heap is bytes of the module too, so the program as it
 		// came goes on beside the one its start-up ran for: the backend keeps the
 		// smaller module of the two (WasmSourceCompiler.compileProgram); ALL keeps the
-		// start-up run's alone.
+		// start-up run's alone. A build that names CONFIG or ALL asks for the image: a
+		// start-up left to its module is said, whatever left it there.
 		if (wasm && noWasi) {
 			// a --no-wasi closed module (a Worker) is sized for the host's limit: the
 			// annotations line cache reads its class objects' line once, and of the two
@@ -1262,22 +1263,25 @@ final class CompileFrontend {
 		List<LispVal> startupLeft = null;
 		StartupImage.@Nullable Level startupOption = options.startupImage();
 		StartupImage.Level startupLevel = (startupOption != null) ? startupOption : StartupImage.level();
-		if (startupLevel != StartupImage.Level.OFF && (noWasi || component) && features.contains(Features.ONE_THREAD)
-				&& JavaLibrary.runs(program)) {
-			StartupImage.Outcome outcome = StartupImage.apply(program, features, startupLevel,
-					options.sourceDateEpoch(), options.startupStackBytes());
-			if (outcome.declined() == null && StartupImage.sized(startupLevel)) {
-				startupLeft = program;
+		if (wasm && startupLevel != StartupImage.Level.OFF) {
+			String left = startupLeftWhateverItDoes(options, features, program);
+			String warning = null;
+			if (left == null) {
+				StartupImage.Outcome outcome = StartupImage.apply(program, features, startupLevel,
+						options.sourceDateEpoch(), options.startupStackBytes());
+				left = outcome.declined();
+				warning = outcome.warning();
+				if (left == null && StartupImage.sized(startupLevel)) {
+					startupLeft = program;
+				}
+				program = outcome.program();
 			}
-			if (outcome.warning() != null) {
-				CompileWarnings.note("warning: " + outcome.warning());
+			if (left != null && (warning != null || startupLevel.asksForIt())) {
+				StartupImage.leftToTheModule(component, left);
 			}
-			else if (outcome.declined() != null && component
-					&& (startupLevel == StartupImage.Level.CONFIG || startupLevel == StartupImage.Level.ALL)) {
-				CompileWarnings.note("warning: the start-up runs where the component starts, not where it is compiled: "
-						+ outcome.declined());
+			else if (warning != null) {
+				CompileWarnings.note("warning: " + warning);
 			}
-			program = outcome.program();
 		}
 		// uiop:quit on the WASM backends is exit.lisp over wasi_snapshot_preview1's
 		// proc_exit (Preview 1) / wit-imported wasi:cli/exit@0.3.0 (--component, an
@@ -1304,6 +1308,30 @@ final class CompileFrontend {
 		// A program holding a lowered Java program's run time is one, whatever its entry
 		// language; the scalar backend alone asks.
 		return new Result(program, serve, witWorld, reactor, features, noGc && JavaLibrary.runs(program), startupLeft);
+	}
+
+	/**
+	 * Why no start-up runs where the program is compiled for this output, whatever the
+	 * start-up does, or {@code null} where one may ({@link StartupImage}).
+	 */
+	private static @Nullable String startupLeftWhateverItDoes(Options options, Features features,
+			List<LispVal> program) {
+		if (!JavaLibrary.runs(program)) {
+			return "only a Java program's runs there";
+		}
+		if (!options.noWasi() && !options.component()) {
+			return "only a --no-wasi module's or a component's runs there";
+		}
+		if (!options.oneThread()) {
+			return "it runs there at --optimize=closed alone";
+		}
+		if (!features.contains(Features.ONE_THREAD)) {
+			// runsOneThread
+			String keeps = options.noGc() ? "--no-gc" : options.component() ? "--no-wasi with --component"
+					: options.hostTimer() ? "--host-timer" : options.hostSockets() ? "--host-sockets" : "--reentrant";
+			return "it runs there where the program has one thread, which " + keeps + " does not give it";
+		}
+		return null;
 	}
 
 	/**

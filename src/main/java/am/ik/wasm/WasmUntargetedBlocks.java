@@ -182,7 +182,7 @@ public final class WasmUntargetedBlocks {
 			if (gone[i]) {
 				continue;
 			}
-			leaves[i] = transfers(in);
+			leaves[i] = in.transfers();
 			if (in.op != Instruction.END || in.match < 0 || named[in.match]) {
 				continue;
 			}
@@ -278,7 +278,7 @@ public final class WasmUntargetedBlocks {
 					depth--;
 				}
 			}
-			else if (transfers(in)) {
+			else if (in.transfers()) {
 				// To the frame's else or end: nested frames inside open and close there.
 				int stop = n - 1;
 				if (depth > 0) {
@@ -382,13 +382,6 @@ public final class WasmUntargetedBlocks {
 			}
 		}
 		return order;
-	}
-
-	private static boolean transfers(Instr in) {
-		int op = in.op;
-		return op == Instruction.UNREACHABLE || op == Instruction.BR || op == Instruction.BR_TABLE
-				|| op == Instruction.RETURN || op == Instruction.THROW || op == Instruction.THROW_REF
-				|| op == Instruction.RETURN_CALL;
 	}
 
 	private static int[] push(int[] frames, int depth, int opener) {

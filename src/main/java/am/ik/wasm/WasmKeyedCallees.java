@@ -89,8 +89,9 @@ import org.jspecify.annotations.Nullable;
  * parameter with nothing computed on it, a selector of reads, constants, arithmetic and
  * branches -- and any other stays as it is; the module is the input itself where it would
  * not be smaller. Behind this pass and {@link WasmTabledArms} only
- * {@link WasmOperandOrder}, {@link WasmFrameEnds}, {@link WasmOperandParams} and
- * {@link WasmIndexOrder} read a module with a table; any other leaves it as it is.
+ * {@link WasmKeyedFunctions}, {@link WasmTableParts}, {@link WasmOperandOrder},
+ * {@link WasmFrameEnds}, {@link WasmOperandParams} and {@link WasmIndexOrder} read a
+ * module with a table; any other leaves it as it is.
  */
 public final class WasmKeyedCallees {
 

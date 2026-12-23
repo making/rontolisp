@@ -69,10 +69,10 @@ class WasmOperandParamsTest {
 		assertThat(elements.get(0).funcs()).containsExactly(0);
 		assertThat(elements.get(1).declares()).isTrue();
 		assertThat(elements.get(1).funcs()).containsExactly(2, 3, 4);
-		@Nullable String answer = invoke(module, "run");
+		@Nullable String answer = invoke(this.tempDir, module, "run");
 		if (answer != null) {
-			assertThat(invoke(out, "run")).isEqualTo(answer);
-			assertThat(invoke(WasmIndexOrder.reorder(out).module(), "run")).isEqualTo(answer);
+			assertThat(invoke(this.tempDir, out, "run")).isEqualTo(answer);
+			assertThat(invoke(this.tempDir, WasmIndexOrder.reorder(out).module(), "run")).isEqualTo(answer);
 		}
 		for (int threads : new int[] { 1, 2, 3, 8 }) {
 			assertThat(WasmOperandParams.merge(module, -1, new int[0], null, threads).module()).isEqualTo(out);
@@ -120,7 +120,7 @@ class WasmOperandParamsTest {
 		WasmOperandParams.Merged whole = WasmOperandParams.mergeAhead(module, -1, new int[0], f -> f <= 2);
 		assertThat(whole.funcRemap()).containsExactly(0, -1, -1, 1, 2, 3, 4);
 		assertThat(whole.whole().stream()).containsExactly(0, 5);
-		assertThat(invoke(whole.module(), "run")).isIn(null, invoke(module, "run"));
+		assertThat(invoke(this.tempDir, whole.module(), "run")).isIn(null, invoke(this.tempDir, module, "run"));
 	}
 
 	// ((callee(x) + G) + low 32 bits of the number) * 3 + 7, each step in a local.
@@ -338,11 +338,12 @@ class WasmOperandParamsTest {
 		assertThat(process.waitFor()).as("wasm-tools validate failed:%n%s", output).isZero();
 	}
 
-	private @Nullable String invoke(byte[] module, String export) throws IOException, InterruptedException {
+	// What an export of no parameters answers under wasmtime, null where none is.
+	static @Nullable String invoke(Path dir, byte[] module, String export) throws IOException, InterruptedException {
 		if (!onPath("wasmtime")) {
 			return null;
 		}
-		Path file = this.tempDir.resolve("run.wasm");
+		Path file = dir.resolve("run.wasm");
 		Files.write(file, module);
 		Process run = new ProcessBuilder("wasmtime", "run", "--invoke", export, file.toString())
 			.redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")))

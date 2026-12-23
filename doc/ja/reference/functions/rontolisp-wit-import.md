@@ -391,7 +391,8 @@ stream 型や future 型の `type` エイリアス (WIT 自身のもの、また
 | `<alias>-cancel-read` (stream のもの) | `(body-cancel-read h)` | まだ進行中の読み取りを取り下げます |
 | `<alias>-new` | `(body-new)` | `(readable . writable)`。新しい stream または future の 2 つの端で、片方を引数としてホストに渡します |
 | `stream<u8>` の `<alias>-write` | `(body-write w "hello")` | 読み手が受け取ったオクテットの数。すべて受け取るまで待ちます。少なくなるのは読み手が去ったときだけで、その後の書き込みは 0 を返します。値は文字列か `(unsigned-byte 8)` ベクタ |
-| `stream<u8>` の `<alias>-write-from` | `(body-write-from w payload 0 nil)` | ペイロード (文字列か `(unsigned-byte 8)` ベクタ) のうち、指定したオクテット位置からの一部を書きます。返すのは、読み手が受け取ったところの次の位置、つまり次に書き始める位置です。残りがないか読み手が去ったときは `nil` |
+| `stream<u8>` の `<alias>-write-behind` | `(body-write-behind w "hello" nil)` | すぐに future。それまでに書いたものを読み手がすべて受け取るか、読み手が去ると、`nil` に解決します。値は文字列、`(unsigned-byte 8)` ベクタ、`nil` (書き足さず、future だけを得ます)、またはコンスです。コンスを渡すと future はそのコンスに解決します |
+| `stream<u8>` の `<alias>-write-place` | `(body-write-place)` | await できない関数が呼ぶ `-write-behind` の最後の引数 |
 | `future<T>` の `<alias>-write` | `(done-write w :ok)` | 読み手が値を受け取ると `t`、読み手が去っていたら `nil`。読み手を待ちます |
 | `<alias>-resolve` (future のもの) | `(done-resolve w :ok)` | すぐに `nil`。値は読み手が受け取るときまで置かれ、書き込み側の端は以後バインディングのものです |
 | `<alias>-drop-writable` | `(body-drop-writable w)` | `nil`。stream が終わります。future の書き込み側の端を捨てられるのは、書いた後だけです |
@@ -404,19 +405,24 @@ stream 型や future 型の `type` エイリアス (WIT 自身のもの、また
 問い合わせずに再び `nil` を返します。
 
 stream の `-write` はその場で待ち、待つあいだコンポーネントはほかに何もしません。サーブ
-されるコンポーネントなら、別のリクエストに応答しません。`-write-from` は、読み手がまだ何も
-受け取っていなければ未完了の future を返します。1 回ごとに await するループにすれば、
-そのあいだにほかのタスクが動きます:
+されるコンポーネントなら、別のリクエストに応答しません。`-write-behind` は、読み手がまだ
+受け取っていないものをキューに入れます。キューの続きは、ほかのタスクが動いているあいだにも
+書かれます。future を await する書き手が読み手より先に進むのは、多くとも値 1 つ分です:
 
 ```console
-(rontolisp:async-defun send (w payload)
-  (let ((at 0))
-    (while at
-      (setq at (rontolisp:await (types:body-write-from w payload at nil))))))
+(rontolisp:async-defun send (w values)
+  (dolist (value values)
+    (rontolisp:await (types:body-write-behind w value nil)))
+  (types:body-drop-writable w))
 ```
 
-最後の引数を真にすると、await できない関数のためにその場で待ちます。`-write-from` を使えるのは
-何かを await するプログラムだけで、それ以外のプログラムではコンパイル時に拒否します。
+キューの続きを書くのは呼び出したタスクで、このタスクは future が解決するまで終われません。
+解決するまでは、書き込み側の端を捨てたり、渡したベクタを変更したりしないでください。await できない
+関数は、代わりに別のタスクを指定します。最後に future を await するタスクで
+`(types:body-write-place)` を呼び、その結果を最後の引数に渡します。この場合は値をコピーするので、
+バッファを使い回せます。読み手より 16 MiB を超えて先に進んでいると、その呼び出しはその場で待ちます。
+`-write-behind` を使えるのは何かを await するプログラムだけで、それ以外のプログラムでは
+コンパイル時に拒否します。
 
 future の `-write` は読み手が値を受け取ってから戻るので、すでに読んでいる読み手に向いて
 います。ホストが、プログラムが後で行う呼び出しの中でしか読まない場合があります

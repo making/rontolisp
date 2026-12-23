@@ -222,13 +222,37 @@ the war and the reactor keep the chunks and send the response whole.**
 - A kept body mixing strings and octets is refused (the octet join needs no encoder, which a
   default-mode program does not carry).
 - **The component streams**: the head goes by `task.return` from INSIDE the handler, each
-  chunk by `%http-write-chunk`, which waits and holds the instance while the client is slow (a
-  body answered whole does not: `.kb/wasi-component.md`, "A wait in a wrapper holds the
-  instance"). Measured (wasmtime 49 and 51.0.0): a handler that wrote
+  chunk by `-write-behind` (`.kb/wasi-component.md`, "A wait in a wrapper holds the instance"),
+  whatever task calls the writer: what the client has yet to take comes to the set of the
+  response's own task (`-write-place`, asked where the responder is called), which awaits the
+  body's end (`%http-write-body`). So another request of the instance may write and close, its
+  own task over before the client has read. Measured (wasmtime 49 and 51.0.0): a handler that wrote
   a chunk and asked an origin whether the client had read it was told yes
   (`java-http-server-spec.yaml` `/stream`), as the Java subset's taken exchange and Clack's
   writer on the interpreter and the JVM are ("An exchange the application takes" below);
   `--native` answers no.
+- **The writer answers what the transport's function does of the chunk**, a contract Clack does
+  not have (decided 2026-12-23): in a component the future of the client having taken all that
+  was written, so a function that answers a future (`async-lambda`) may await it and write no
+  faster than its client reads, holding neither the instance nor memory; nil on the JDK legs,
+  whose write blocks a thread of its own, and where chunks are kept, which `await` passes on.
+  +5 raw / +26 gzip of a component.
+- **A delayed response's state is conses, `((live . sink) (response . chunks) . answer)`, not a
+  vector** (`%http-delayed-begin`): an `aref` of a value of no known type is some 100 bytes inline
+  at the default level, a `car` 20, and a `reverse` of the kept chunks was 450 (the loop that
+  counts them turns them). `examples/net/http-handler.lisp` as a component 133,135 / 42,291 ->
+  128,512 / 41,436 raw / gzip -9 (2026-12-23). With the writer's queue over it, before -> after
+  over the served examples: 29 components at the default level -3,291 to -6,859 raw / -319 to
+  -1,457 gzip, 27 Workers (`--no-wasi --optimize=closed`) -554 to -2,127 / -65 to -809. Spring at
+  `closed`: `rest-controller` -480 / -184 and its Worker -1,464 / -129, `spring-boot-webmvc`'s Worker
+  -1,476 / -204, `spring-boot-rest-client`'s -1,475 / -485; the two Boot components come out of the
+  pack +4,675 / +4,862 and +723 / -261, the first having gone into it 5.7 KB smaller (its search:
+  [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The initial memory, packed").
+- **A reactor and a native executable carry no sink** (`#-(or rontolisp-reactor
+  rontolisp-native)` in the writer, the responder, the shut and the end). A Worker streaming
+  through the writer 91,426 / 39,172 -> 91,194 / 39,081, one of Java's `HttpExchange` 166,693 /
+  73,912 -> 166,424 / 73,858. Not `#+rontolisp-component`: a compile that names only
+  `rontolisp-wasm` would drop the sink and keep the chunks of a body it sent the head of.
 - `HttpServerLibrary.ENTRY_POINTS`: a harness splicing `http.lisp` first
   (`WasmLispCompilerIntegrationTest#compileServeComponent`) finds the library by
   `%http-serve-responding`.

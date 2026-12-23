@@ -228,9 +228,20 @@ feature flags are needed. The response is still delivered mid-task through
 `canon task.return`, and the body streams after it.
 
 A client that reads the body of a response slowly holds up no other request: the
-instance answers them meanwhile. The exception is a chunk of Clack's streaming writer:
-it is written inside the writer's call, and the instance answers no other request until
-the client has taken it.
+instance answers them meanwhile. What Clack's streaming writer is given faster than the
+client reads waits in the instance's memory. There the writer answers a future of the
+client having taken it all, elsewhere `nil`, so a handler that awaits the answer writes no
+faster than its client reads:
+
+```console
+(lambda (env)
+  (rontolisp:async-lambda (responder)
+    (let ((writer (funcall responder (list 200 nil))))
+      (dotimes (i 1000) (rontolisp:await (funcall writer (chunk i)))))))
+```
+
+In one that does not await, a call that finds more than 16 MiB waiting waits itself, and
+the instance answers no other request until the client has read on.
 
 The example above needs no host flags. The one gated surface is `wasi:sockets`:
 a program that reaches the TCP socket layer — `rontolisp:tcp-*`, `usocket`, or

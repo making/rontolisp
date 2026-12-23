@@ -567,32 +567,35 @@ class HttpHandlerTest {
 
 	// Clack's delayed form, which every socket backend's round-trip test serves: the
 	// handler answers a function that later calls the responder -- with the whole
-	// response, or with the head alone, when it answers the streaming writer. /stream
-	// writes "first|", then waits, 3 s at most, for the client to ask /seen, which it
-	// can only once it has read that chunk; /cut signals once its head and a chunk are
-	// out.
+	// response, or with the head alone, when it answers the streaming writer, whose own
+	// answer /written awaits: a future or not, it is there once the chunk may be followed
+	// by the next. /stream writes "first|", then waits, 3 s at most, for the client to
+	// ask
+	// /seen, which it can only once it has read that chunk; /cut signals once its head
+	// and
+	// a chunk are out.
 	static final String DELAYED_PROGRAM = """
 			(defvar *seen* nil)
 			(defun handle (env)
 			  (let ((path (getf env :path-info)))
-			    (if (equal path "/seen")
-			        (progn (setq *seen* t) (list 200 nil (list "noted")))
-			        (lambda (responder)
-			          (cond ((equal path "/written")
-			                 (let ((writer (funcall responder (list 201 (list :x-written "yes")))))
-			                   (funcall writer "wri")
-			                   (funcall writer "-tten-" :start 1 :end 5)
-			                   (funcall writer "!" :close t)
-			                   (funcall writer "late")))
-			                ((equal path "/stream")
-			                 (let ((writer (funcall responder (list 200 nil))))
-			                   (funcall writer "first|")
-			                   (dotimes (i 300) (unless *seen* (sleep 0.01)))
-			                   (funcall writer (if *seen* "seen" "unseen"))))
-			                ((equal path "/cut")
-			                 (funcall (funcall responder (list 200 nil)) "sent")
-			                 (error "after the head"))
-			                (t (funcall responder (list 200 nil (list "delayed")))))))))
+			    (cond ((equal path "/seen") (setq *seen* t) (list 200 nil (list "noted")))
+			          ((equal path "/written")
+			           (rontolisp:async-lambda (responder)
+			             (let ((writer (funcall responder (list 201 (list :x-written "yes")))))
+			               (rontolisp:await (funcall writer "wri"))
+			               (rontolisp:await (funcall writer "-tten-" :start 1 :end 5))
+			               (funcall writer "!" :close t)
+			               (funcall writer "late"))))
+			          (t (lambda (responder)
+			               (cond ((equal path "/stream")
+			                      (let ((writer (funcall responder (list 200 nil))))
+			                        (funcall writer "first|")
+			                        (dotimes (i 300) (unless *seen* (sleep 0.01)))
+			                        (funcall writer (if *seen* "seen" "unseen"))))
+			                     ((equal path "/cut")
+			                      (funcall (funcall responder (list 200 nil)) "sent")
+			                      (error "after the head"))
+			                     (t (funcall responder (list 200 nil (list "delayed"))))))))))
 			""";
 
 	// What DELAYED_PROGRAM answers on a transport that sends a chunk as it is written:

@@ -303,7 +303,7 @@
                               (let* ((state
                                       (rontolisp::%http-delayed-begin answer
                                                                       nil))
-                                     (pending (aref state 4)))
+                                     (pending (cdr (cdr state))))
                                 (if (and (rontolisp:futurep pending)
                                          (not
                                           (rontolisp::%future-settled-p

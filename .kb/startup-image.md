@@ -318,10 +318,17 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
 
 - **The forms**: the definitions stay; the top-level forms the image stands for are left out,
   and only assignments and lets over them may be such -- another kind before the entry, or one
-  holding a definition, declines. The forms after the entry must be definitions (the served
-  corpus's `async-handlers` declines on a `defvar` there, and a Worker that fetches on the streaming
-  boundary on `HostFetchLibrary`'s: `spring-boot-rest-client` 4,352,973 B for the envelope's
-  3,913,836, its first request 2.7 s for 0.48 s, 2026-12-24, `.todo/p09`).
+  holding a definition, declines. The forms after the entry must be definitions: a splice
+  that goes behind the program for its import ordinals (`HostFetchLibrary`) defines its
+  variables ahead of it (`spliced`), where a top-level form that fetches as the module loads
+  needs them too.
+- **A Worker that fetches has its image on either body boundary** (2026-12-24,
+  `spring-boot-rest-client`'s, `startupImage` `all`, raw / gzip -9; its first request, a `GET`
+  relayed, under node 24, medians of processes started in pairs): envelope 3,631,028 / 1,997,680,
+  339 ms; `streaming` 3,631,896 / 1,999,313, 324 ms (25 pairs, +6 ms the median pair, 14
+  slower). What the image is to the streaming one, on the tree before: 4,167,471 / 2,035,250 ->
+  3,767,984 / 2,012,263 and 2,007 -> 305 ms (11 pairs). So the example's is on `streaming`: the
+  envelope hands a request's body over as text, and `PUT /relay` sends on octets.
 - **Program globals**: the names top-level `defvar`/`defparameter` forms define before the
   entry. An immediate value becomes the definition's value, so the backends may fold it; an
   object is `(setq g (%startup-value))`, a top-level form of its own (one function setting 2,995
@@ -687,9 +694,15 @@ run. No question of the host is answered silently.
   (localtime.lisp's `/etc/localtime`), else ends the run. `%nano-time` is 1 -- wasi's
   monotonic clock counts from a moment of the host's choosing (wasmtime: near 0 as the
   instance starts), so a deadline made of the build's would lie centuries ahead. A sleep ends
-  the run (`%wait-set-swap`). A run declined under CONFIG or ALL is a warning naming the
-  question; a clock-dependent one is declined under CONFIG and kept under ALL, with the
-  warning naming the path.
+  the run (`%wait-set-swap`). A clock-dependent run is declined under CONFIG and kept under
+  ALL, with a warning naming the path.
+- **What the build says of a start-up left to its module** (one sentence,
+  `StartupImage.leftToTheModule`; Maven's `[WARNING]`): at CONFIG and ALL (`Level.asksForIt`)
+  whatever left it there -- a decline, flags or an output that have no image
+  (`CompileFrontend.startupLeftWhateverItDoes`), the size rule at CONFIG
+  (`WasmSourceCompiler.smaller`, after the kept compile's own lines). AUTO, which nobody asked
+  for, says the clock's and a defect of the image's alone. Pinned by `StartupImageTest`; a
+  `startupImage` leg of the served corpus fails on the line (`FetchSpecE2eTest`).
 - **What is fixed for Boot**: no variable (`SERVER_PORT`, `SPRING_APPLICATION_JSON`), no file
   beside the application, UTC, the log's times of the start. The README's twelve requests answer a
   JDK's. Doc: `doc/*/compiling/wasm.md`, the table of the fixed answers.
@@ -1209,20 +1222,12 @@ gzip -9):
   **Left, the largest**: the two runtime bodies, `%class-annotations%placed` and its `%2`
   (24,696 and 9,924; through the table they grow by 651 B of 3,751), `ObjectUtils.arrayEquals`
   and the value printer.
-- **The arms still the same instructions but for one operand** (every `br_table` of Boot's
-  finished module of 3,552,199 B, 2026-12-23), and what reading the operand off a table by the
-  key would save, computed, none made:
-  - A callee: 2,664 arms, 24,182 B (`%jdk-methods`' parts, the makers), which
-    `WasmTabledArms` asked slot by slot.
-  - A constant: 1,420, 14,042 B (`i32.const K; return_call F`; 349 and 3,538 B before the
-    forwarders' second run). A table of them in the data, at most some 10 KB: it must stand
-    in front of `WasmDataPack.pack`, where the arms are ladders still.
-  - A global: 503, 4,318 B. 304 are `%jdk-fields`', the static fields a program writes; 40
-    `%class-annotations%placed`'s, each written once by the image where the instance starts:
-    an array in the globals' place saves some 0.5 KB, its writes nine bytes for four.
-  - A function's reference: 140, 1,270 B; 132 are `%class-annotations%placed`'s and its
-    `%2`'s (`ref.func X; return_call F`, 266 keys): X the slot, `table.get` at the key, some
-    0.3 KB, a slot being a key's and not an arm's.
+- **The arms the same instructions but for one operand** are one reading it by the key where that is
+  a constant or a function ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
+  "The constants of a dispatch's arms, a table by the key" and the section behind it). A global
+  stays (of Boot's 503 such arms, 4,318 B, 304 are `%jdk-fields`', the static fields a program
+  writes, and 40 `%class-annotations%placed`'s, each written once by the image where the instance
+  starts: an array in the globals' place saves some 0.5 KB, its writes nine bytes for four).
 - **Measured and not made, each for a module it grows**
   ([wasm-function-body-size.md](wasm-function-body-size.md), "Keeping the dispatch ladder
   bounded"): a dispatcher's cases handing on the environment read once (Boot's Worker
@@ -3299,8 +3304,8 @@ once the table of the names each class declares had left them (`.kb/java-fronten
   two Spring ones but the build's time). Every program kept is smaller deflated too but that
   one.
 - Declined, and why: `hello-config` (reads a WIT config import as it starts), the served
-  corpus's `files` (an unseeded `Random`) and `async-handlers` (a `defvar` after the entry),
-  `shiori` (`%host-exit`); a program that starts no thread and serves nothing has no entry
+  corpus's `files` (an unseeded `Random`), `shiori` (`%host-exit`); a program that starts no
+  thread and serves nothing has no entry
   form (`hello-java`, `spring-di`). `hello-jdbc`'s Worker is compiled at `size`.
 
 ## What the non-Spring blocks cost and what pulls them (2026-12-18)
@@ -3426,5 +3431,4 @@ compiled at a clock of years ago, answers there, and under `wasmtime serve`
 (`component-closed`), that its seed and its calendar are those of the time the instance
 started at, minutes ago at most --, and under
 `-Drontolisp.fetch-spec.profiles=spring` Spring's six (`hello-mvcfn-spring`, `mvcfn-spring`,
-`rest-controller`, `rest-controller-webmvc`, whose start-up is left to the module,
-`spring-proxies` and `spring-boot-webmvc`).
+`rest-controller`, `rest-controller-webmvc`, `spring-proxies` and `spring-boot-webmvc`).

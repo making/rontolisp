@@ -85,7 +85,7 @@ final class WasmBodyTree {
 
 		/** Whether nothing behind it in its frame runs. */
 		boolean transfers() {
-			return this.frame == null && WasmStackHeights.transfers(this.in);
+			return this.frame == null && this.in.transfers();
 		}
 
 		/**

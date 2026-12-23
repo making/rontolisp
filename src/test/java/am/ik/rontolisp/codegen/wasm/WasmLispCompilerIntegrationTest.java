@@ -6998,7 +6998,12 @@ class WasmLispCompilerIntegrationTest {
 		// chunk of a delayed response, past a piece is written on from where the host
 		// stopped. The 17 characters repeated do not divide the piece, so a piece sent
 		// twice shows. The instance answers another request while a client has read one
-		// octet of a body the sockets do not hold. A client that leaves ends the write
+		// octet of a body the sockets do not hold: given whole, in chunks -- each what it
+		// was when it was written, though the application fills one buffer again for each
+		// --, in chunks an application awaits, of more than a writer may be ahead by, or
+		// in chunks that other request writes and ends, whose task is long over when the
+		// client takes them (asked until it comes to the instance that has the client:
+		// the host drops an idle one after a second). A client that leaves ends the write
 		// under way, and the ones after it write nothing: a stream.write of an end whose
 		// reader has gone traps, which would take down the instance and the request
 		// waiting for it.
@@ -7007,6 +7012,7 @@ class WasmLispCompilerIntegrationTest {
 				  (let ((s "0123456789abcdef-"))
 				    (dotimes (i 17) (setq s (concatenate 'string s s)))
 				    s))
+				(defvar *live* nil)
 				(defun handle (env)
 				  (let ((path (getf env :path-info)))
 				    (cond ((equal path "/whole") (list 200 nil (list *body*)))
@@ -7017,10 +7023,30 @@ class WasmLispCompilerIntegrationTest {
 				             (let ((writer (funcall responder (list 200 nil))))
 				               (funcall writer *body*)
 				               (funcall writer "end" :close t))))
-				          ((equal path "/left")
+				          ((equal path "/filled")
 				           (lambda (responder)
-				             (let ((writer (funcall responder (list 200 nil))))
-				               (dotimes (i 9) (funcall writer *body*)))))
+				             (let ((writer (funcall responder (list 200 nil)))
+				                   (chunk (make-array 2000000 :element-type '(unsigned-byte 8))))
+				               (dotimes (i 8)
+				                 (fill chunk (+ 97 i))
+				                 (funcall writer chunk)))))
+				          ((equal path "/paced")
+				           (rontolisp:async-lambda (responder)
+				             (let ((writer (funcall responder (list 200 nil)))
+				                   (chunk (make-array 2000000 :element-type '(unsigned-byte 8))))
+				               (dotimes (i 20) (rontolisp:await (funcall writer chunk))))))
+				          ((equal path "/live")
+				           (rontolisp:async-lambda (responder)
+				             (setq *live* (funcall responder (list 200 nil)))
+				             (funcall *live* "x")
+				             (while *live* (rontolisp:await (rontolisp:wait-for 10)))))
+				          ((equal path "/tell")
+				           (let ((writer *live*))
+				             (setq *live* nil)
+				             (when writer
+				               (funcall writer (make-array 20000000 :element-type '(unsigned-byte 8)))
+				               (funcall writer "end" :close t))
+				             (list 200 nil (list (if writer "told" "nobody")))))
 				          (t (list 200 nil (list "after"))))))
 				(rontolisp:http-handler 'handle)
 				""", null);
@@ -7035,13 +7061,18 @@ class WasmLispCompilerIntegrationTest {
 				+ " for i in $(seq 1 60); do " + curl + "/ >/dev/null && break; sleep 0.25; done; " + curl + "/whole >"
 				+ path("whole.out") + "; " + body + " | cmp - " + path("whole.out") + " && echo whole; " + curl
 				+ "/chunks >" + path("chunks.out") + "; { " + body + "; printf end; } | cmp - " + path("chunks.out")
-				+ " && echo chunks; " + curl + "/slow | { dd bs=1 count=1 of=/dev/null 2>/dev/null; "
-				+ "curl -s -m 10 http://127.0.0.1:$port/; echo; wc -c | tr -d ' '; }; " + curl
-				+ "/left | head -c 1000 | wc -c | tr -d ' '; " + curl + "/; echo; grep -c 'wasm trap' "
-				+ path("serve-big.log") + "; exit 0");
+				+ " && echo chunks; for slow in slow filled paced; do out=" + path("$slow.out") + "; " + curl
+				+ "/$slow | { dd bs=1 count=1 2>/dev/null >$out; curl -s -m 10 http://127.0.0.1:$port/; echo;"
+				+ " cat >>$out; }; wc -c <$out | tr -d ' '; done; for c in a b c d e f g h; do"
+				+ " head -c 2000000 /dev/zero | tr '\\0' $c; done | cmp - " + path("filled.out") + " && echo filled; "
+				+ curl + "/live -N | { dd bs=1 count=1 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10; do"
+				+ " told=$(curl -s -m 10 http://127.0.0.1:$port/tell); [ \"$told\" = told ] && break; sleep 2; done;"
+				+ " echo \" $told\"; wc -c | tr -d ' '; }; " + curl + "/filled | head -c 1000 | wc -c | tr -d ' '; "
+				+ curl + "/; echo; grep -c 'wasm trap' " + path("serve-big.log") + "; exit 0");
 		assertThat(result.getExitCode()).as("wasmtime serve large response; log: %s", result.getStderr()).isZero();
 		assertThat(result.getStdout()).as("stderr: %s", result.getStderr())
-			.isEqualTo("whole\nchunks\nafter\n19999999\n1000\nafter\n0\n");
+			.isEqualTo("whole\nchunks\nafter\n20000000\nafter\n16000000\nafter\n40000000\nfilled\n"
+					+ "x told\n20000003\n1000\nafter\n0\n");
 	}
 
 	@Test
@@ -21147,6 +21178,14 @@ class WasmLispCompilerIntegrationTest {
 			.build()
 			.compile(LispReader.readAllFromString(src.toString()));
 		assertThat(runModule(small, "sparse-ladder-size.wasm")).isEqualTo(expected);
+		// There the arms of a page, a number each, are one reading it from the static
+		// data by the key: two bytes a number.
+		byte[] numbers = new byte[2 * 24];
+		for (int k = 0; k < 24; k++) {
+			numbers[2 * k] = (byte) (1000 + k);
+			numbers[2 * k + 1] = (byte) (1000 + k >> 8);
+		}
+		assertThat(small).containsSequence(numbers);
 		assertThat(compileAndRun(src.toString())).isEqualTo(expected);
 		// The spread dispatcher where a report exists hands a proper list of a length a
 		// funcall of the program has (0, 1 and 2 here) to that arity's dispatcher, and
@@ -26150,8 +26189,38 @@ class WasmLispCompilerIntegrationTest {
 		// end latched, so the next read answers nil without touching the handle; after
 		// drop-readable a fresh stream -- which may reuse the handle number -- reads
 		// normally, and its Dropped(0), answered at once, latches the same way.
+		//
+		// What -write-behind leaves waiting is written on as the reads take it, a piece
+		// at a time: two streams at once, each through an alias of its own, whose queues
+		// tell the events of the other's end from theirs. One is read to its end, where
+		// the future answers what the last call gave; the other's reader leaves, which
+		// ends its queue too, and what is written after that is dropped.
 		byte[] bytes = compileWitImportComponent(vendoredWasiHttpWit(), """
 				(rontolisp:wit-import "iface.wit" :interface "wasi:http/types@0.3.0" :package http)
+				(rontolisp:wit-import "iface.wit" :interface "wasi:http/types@0.3.0" :package other)
+
+				(rontolisp:async-defun behind ()
+				  (let* ((read (http:body-stream-new))
+				         (left (other:body-stream-new))
+				         (octets (make-array 20000 :element-type '(unsigned-byte 8) :initial-element 98))
+				         (gone (other:body-stream-write-behind (cdr left) octets nil))
+				         (sum 0) (taken 0))
+				    (http:body-stream-write-behind (cdr read) (make-string 20000 :initial-element #\\a) nil)
+				    (http:body-stream-write-behind (cdr read) octets nil)
+				    (let ((whole (http:body-stream-write-behind (cdr read) (list :taken) nil)))
+				      (print (rontolisp:futurep whole))
+				      (print (length (rontolisp:await (other:body-stream-read (car left)))))
+				      (while (< taken 40000)
+				        (let ((chunk (rontolisp:await (http:body-stream-read (car read)))))
+				          (setq taken (+ taken (length chunk)) sum (+ sum (reduce #'+ chunk)))))
+				      (print (list taken sum (rontolisp:await whole))))
+				    (http:body-stream-drop-writable (cdr read))
+				    (print (rontolisp:await (http:body-stream-read (car read))))
+				    (http:body-stream-drop-readable (car read))
+				    (other:body-stream-drop-readable (car left))
+				    (print (rontolisp:await gone))
+				    (print (rontolisp:await (other:body-stream-write-behind (cdr left) "late" nil)))
+				    (other:body-stream-drop-writable (cdr left))))
 
 				(rontolisp:async-defun probe ()
 				  (let* ((ends (http:body-stream-new))
@@ -26175,12 +26244,14 @@ class WasmLispCompilerIntegrationTest {
 				;; the interface is bound only when the program calls one of its functions
 				(http:fields-new)
 				(rontolisp:await (probe))
+				(rontolisp:await (behind))
 				""");
 		wasmtime.copyFileToContainer(Transferable.of(bytes), path("stream-dropped-n.component.wasm"));
 		ExecResult result = wasmtime.execInContainer("bash", "-c",
 				"wasmtime run -S http=y " + path("stream-dropped-n.component.wasm"));
 		assertThat(result.getExitCode()).as("stderr: %s", result.getStderr()).isZero();
-		assertThat(result.getStdout().trim()).isEqualTo("\"hello\"\nNIL\nNIL\n\"world\"\nNIL\nNIL");
+		assertThat(result.getStdout().trim()).isEqualTo(
+				"\"hello\"\nNIL\nNIL\n\"world\"\nNIL\nNIL\n" + "T\n8192\n(40000 3900000 (:TAKEN))\nNIL\nNIL\nNIL");
 	}
 
 	@Test
@@ -26189,7 +26260,12 @@ class WasmLispCompilerIntegrationTest {
 		// writer's drop is reported once, and a read after it answers nil instead of
 		// trapping. A write whose reader has gone answers the 0 bytes it took, each
 		// time it is asked; the pair made next, whose ends may reuse the handles, is
-		// latched on its own.
+		// latched on its own. A program that awaits nothing has no one to write on.
+		assertThatThrownBy(() -> compileWitImportComponent(vendoredWasiHttpWit(), """
+				(rontolisp:wit-import "iface.wit" :interface "wasi:http/types@0.3.0" :package http)
+				(http:body-stream-write-behind (cdr (http:body-stream-new)) "never" nil)
+				""")).isInstanceOf(UnsupportedOperationException.class)
+			.hasMessageContaining("body-stream-write-behind' leaves a write in flight");
 		byte[] bytes = compileWitImportComponent(vendoredWasiHttpWit(), """
 				(rontolisp:wit-import "iface.wit" :interface "wasi:http/types@0.3.0" :package http)
 

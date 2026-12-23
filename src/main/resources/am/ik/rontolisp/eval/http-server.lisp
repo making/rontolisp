@@ -655,14 +655,17 @@
 ;;; one chunk (a string or octets) taking :start, :end and :close, as Clack's
 ;;; handlers do. Where the transport can send a head ahead of its body it hands
 ;;; RESPOND, a function of the status and the header alist answering a function
-;;; of one chunk, called with nil at the body's end: a chunk is then on its way
-;;; when the writer returns. Every other transport sends a response whole, so the
-;;; chunks are kept and joined. The body ends where the application closes the
-;;; writer, or else where the delayed function returns: no transport here goes on
-;;; writing once its request was answered. An application that unwinds with a
-;;; body on its way ends it short -- the transport's function is called with nil
-;;; and t --, so its client does not read a failure as a whole body; where the
-;;; response is kept, the unwind reaches the transport, which answers it.
+;;; of a chunk, nil at the body's end, and whether it ends short: a chunk is then on
+;;; its way when the writer returns, and the writer answers what that function does --
+;;; nil where it waited for the client, in a component the future of the client having
+;;; taken what was written, which an application may await to write no faster than its
+;;; client reads. Every other transport sends a response whole, so the chunks are kept
+;;; and joined; a reactor and a native executable carry nothing of RESPOND. The body
+;;; ends where the application closes the writer, or else where the delayed function
+;;; returns: no transport here goes on writing once its request was answered. An
+;;; application that unwinds with a body on its way ends it short, so its client does
+;;; not read a failure as a whole body; where the response is kept, the unwind reaches
+;;; the transport, which answers it.
 
 (defun rontolisp::%http-writer-refused ()
   (error "http-handler: a response delivered whole has no writer"))
@@ -677,19 +680,20 @@
             chunk))))
 
 (defun rontolisp::%http-written-body (chunks)
-  ;; The chunks a writer kept, oldest first, as ONE body the transport writes:
+  ;; The chunks a writer kept, the newest first, as ONE body the transport writes:
   ;; octets joined, or the strings as a body list. A body mixing the two is
   ;; refused as a stream's is, rather than guessed at.
-  (let ((octets nil) (text nil) (total 0))
+  (let ((parts nil) (octets nil) (text nil) (total 0))
     (dolist (chunk chunks)
       (if (stringp chunk) (setq text t) (setq octets t))
+      (setq parts (cons chunk parts))
       (setq total (+ total (length chunk))))
     (cond
      ((and octets text)
       (error
        "http-handler: a written response body mixes string and octet chunks"))
-     (octets (rontolisp::%http-octets-join chunks total))
-     (t chunks))))
+     (octets (rontolisp::%http-octets-join parts total))
+     (t parts))))
 
 (defun rontolisp::%http-normalize-response (res)
   ;; (status headers) or (status headers body) -> (status header-alist
@@ -707,57 +711,68 @@
 (defun rontolisp::%http-delayed-shut (state failed)
   ;; A written body ends here, one on its way short where FAILED: where the
   ;; application closed no writer.
-  (if (aref state 3)
-      (progn
-        (setf (aref state 3) nil)
-        (if (aref state 2) (funcall (aref state 2) nil failed)))))
+  (let ((body (car state)))
+    (if (car body)
+        (progn
+          (rplaca body nil)
+          #-(or rontolisp-reactor rontolisp-native)
+          (if (cdr body) (funcall (cdr body) nil failed))))))
 
 (defun rontolisp::%http-delayed-writer (state)
-  ;; The writer of a response whose head the responder was handed alone.
+  ;; The writer of a response whose head the responder was handed alone. Answers what
+  ;; the transport's function does of a chunk, nil for a chunk kept.
   (lambda (chunk &rest options)
-    (let ((part (rontolisp::%http-writer-part chunk options)))
-      (if (and (aref state 3) part (> (length part) 0))
-          (if (aref state 2)
-              (funcall (aref state 2) part)
-              (setf (aref state 1) (cons part (aref state 1))))))
-    (if (and (aref state 3) (getf options :close))
-        (rontolisp::%http-delayed-shut state nil))
-    nil))
+    (let ((part (rontolisp::%http-writer-part chunk options))
+          (body (car state))
+          (kept (car (cdr state)))
+          (taken nil))
+      (if (and (car body) part (> (length part) 0))
+          #-(or rontolisp-reactor rontolisp-native)
+          (if (cdr body)
+              (setq taken (funcall (cdr body) part nil))
+              (rplacd kept (cons part (cdr kept))))
+          #+(or rontolisp-reactor rontolisp-native)
+          (rplacd kept (cons part (cdr kept))))
+      (if (and (car body) (getf options :close))
+          (rontolisp::%http-delayed-shut state nil))
+      taken)))
 
 (defun rontolisp::%http-delayed-responder (state respond)
   ;; The responder a delayed response is called with.
   (lambda (r)
-    (if (and (null (aref state 0)) (consp r) (consp (cdr r))
-             (null (cdr (cdr r))))
-        (progn
-          (setf (aref state 0) r)
-          (setf (aref state 3) t)
-          (if respond
-              (let ((sink
-                     (funcall respond (car r)
-                      (rontolisp::%http-response-headers-alist (car (cdr r))))))
-                (setf (aref state 2) sink)))
-          (rontolisp::%http-delayed-writer state))
-        (progn
-          (setf (aref state 0) r)
+    (let* ((kept (car (cdr state)))
+           (streamed
+            (and (null (car kept)) (consp r) (consp (cdr r))
+                 (null (cdr (cdr r))))))
+      (rplaca kept r)
+      (if streamed
+          (progn
+            (rplaca (car state) t)
+            #-(or rontolisp-reactor rontolisp-native)
+            (if respond
+                (rplacd (car state)
+                        (funcall respond (car r)
+                                 (rontolisp::%http-response-headers-alist
+                                  (car (cdr r))))))
+            (rontolisp::%http-delayed-writer state))
           (lambda (&rest ignored)
             (declare (ignore ignored))
             (rontolisp::%http-writer-refused))))))
 
 (defun rontolisp::%http-delayed-begin (res respond)
   ;; Calls the delayed response RES with its responder and answers
-  ;; #(captured chunks sink live answer): the response the responder was handed,
-  ;; the chunks a writer kept (the newest first), the transport's function of one
-  ;; chunk once the head went out through RESPOND, whether a written body has not
-  ;; ended, and what RES answered -- a future while the application goes on
-  ;; answering (%http-serve-responding). An application that leaves by an exit
-  ;; has ended its body short.
-  (let ((state (vector nil nil nil nil nil)) (returned nil))
+  ;; ((live . sink) (response . chunks) . answer): whether a written body has not
+  ;; ended, the transport's function of one chunk once the head went out through
+  ;; RESPOND, the response the responder was handed, the chunks a writer kept (the
+  ;; newest first), and what RES answered -- a future while the application goes on
+  ;; answering (%http-serve-responding). An application that leaves by an exit has
+  ;; ended its body short.
+  (let ((state (cons (cons nil nil) (cons (cons nil nil) nil))) (returned nil))
     (unwind-protect (let ((answer
                            (funcall res
                                     (rontolisp::%http-delayed-responder state
                                      respond))))
-                      (setf (aref state 4) answer)
+                      (rplacd (cdr state) answer)
                       (setq returned t))
       (if (not returned) (rontolisp::%http-delayed-shut state t)))
     state))
@@ -767,14 +782,15 @@
   ;; writer sent is answered with an empty body: nothing of it is left for the
   ;; transport to write.
   (rontolisp::%http-delayed-shut state nil)
-  (let ((captured (aref state 0)))
+  (let* ((kept (car (cdr state))) (captured (car kept)))
     (cond ((null captured)
            (error "http-handler: a delayed response delivered no response"))
-          ((aref state 2) (list (car captured) nil ""))
-          ((aref state 1)
+          #-(or rontolisp-reactor rontolisp-native)
+          ((cdr (car state)) (list (car captured) nil ""))
+          ((cdr kept)
            (rontolisp::%http-normalize-response
             (list (car captured) (car (cdr captured))
-                  (rontolisp::%http-written-body (reverse (aref state 1))))))
+                  (rontolisp::%http-written-body (cdr kept)))))
           (t (rontolisp::%http-normalize-response captured)))))
 
 (defun rontolisp::%http-normalize-streaming (res respond)
@@ -809,7 +825,7 @@
   (if reply
       (lambda (status fields)
         (rontolisp::%http-server-head reply status fields t)
-        (lambda (chunk &optional failed)
+        (lambda (chunk failed)
           (if chunk
               (rontolisp::%http-server-write reply
                (if (stringp chunk) (%normalize-string chunk) chunk))
@@ -859,7 +875,7 @@
          (waited
           (unwind-protect (let* ((settled
                                   (rontolisp:await
-                                   (if delayed (aref delayed 4) nil))))
+                                   (if delayed (cdr (cdr delayed)) nil))))
                             (if delayed
                                 (rontolisp::%http-delayed-shut delayed nil))
                             settled)

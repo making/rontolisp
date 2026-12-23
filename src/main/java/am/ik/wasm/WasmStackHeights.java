@@ -126,7 +126,7 @@ final class WasmStackHeights {
 						- under(in, code.get(frames[target]).op == Instruction.LOOP ? type.params() : type.results());
 			}
 			height += effect[1];
-			dead = transfers(in);
+			dead = in.transfers();
 		}
 		return heights;
 	}
@@ -163,14 +163,6 @@ final class WasmStackHeights {
 
 	private static int[] effect(FuncType callee, int reference) {
 		return new int[] { callee.params().size() + reference, callee.results().size() };
-	}
-
-	/** Whether nothing behind the instruction in its frame runs. */
-	static boolean transfers(Instr in) {
-		int op = in.op;
-		return op == Instruction.UNREACHABLE || op == Instruction.BR || op == Instruction.BR_TABLE
-				|| op == Instruction.RETURN || op == Instruction.THROW || op == Instruction.THROW_REF
-				|| op == Instruction.RETURN_CALL || op == Instruction.RETURN_CALL_REF;
 	}
 
 }

@@ -323,6 +323,10 @@ class ComponentWriterTest {
 		assertThat(hex(ComponentWriter.canonStreamCancelRead(0))).isEqualTo("110000");
 		// FutureCancelRead { ty: 1, async_: false } = 18 01 00
 		assertThat(hex(ComponentWriter.canonFutureCancelRead(1))).isEqualTo("180100");
+		// StreamCancelWrite { ty: 0, async_: false } = 12 00 00
+		assertThat(hex(ComponentWriter.canonStreamCancelWrite(0))).isEqualTo("120000");
+		// ThreadYield { cancellable: false } = 0c 00
+		assertThat(hex(ComponentWriter.canonThreadYield())).isEqualTo("0c00");
 		// Lift { core_func_index: 9, type_index: 2,
 		// options: [Memory(5), UTF8, Async, Callback(10)] }
 		// = 00 00 09 04 03 05 00 06 07 0a 02 -- the callback option is tag 07

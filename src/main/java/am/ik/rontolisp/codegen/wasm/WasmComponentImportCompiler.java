@@ -132,9 +132,11 @@ final class WasmComponentImportCompiler {
 	/**
 	 * The async built-in operations a stream/future type alias binds. {@code CANCEL_READ}
 	 * is a stream's alone: it withdraws a read an asyncMode {@code READ} left in flight,
-	 * and a future read is never left in flight. So is {@code WRITE_FROM}, the write of
-	 * one piece of a payload an asyncMode task may leave in flight, another wrapper of
-	 * the {@code stream.write} {@code WRITE} waits in. {@code WRITE_START} and
+	 * and a future read is never left in flight. So are {@code WRITE_BEHIND}, the write
+	 * an asyncMode program leaves in flight, another wrapper of the {@code stream.write}
+	 * {@code WRITE} waits in, and {@code WRITE_PLACE}, where a caller that cannot await
+	 * has its event come: that caller's write withdraws a piece the host has not taken
+	 * yet, so this one imports the built-in it does it with. {@code WRITE_START} and
 	 * {@code WRITE_SETTLE} are a future's alone, the two halves of a write that does not
 	 * wait for its reader ({@code <alias>-resolve}): the first is another wrapper of the
 	 * {@code future.write} built-in {@code WRITE} calls, so it imports that field.
@@ -142,8 +144,8 @@ final class WasmComponentImportCompiler {
 	enum AsyncOp {
 
 		NEW("new"), READ("read"), WRITE("write"), DROP_READABLE("drop-readable"), DROP_WRITABLE("drop-writable"),
-		CANCEL_READ("cancel-read"), WRITE_FROM("write-from", "write"), WRITE_START("write-start", "write"),
-		WRITE_SETTLE("write-settle", "cancel-write");
+		CANCEL_READ("cancel-read"), WRITE_BEHIND("write-behind", "write"), WRITE_PLACE("write-place", "cancel-write"),
+		WRITE_START("write-start", "write"), WRITE_SETTLE("write-settle", "cancel-write");
 
 		final String suffix;
 
@@ -346,14 +348,31 @@ final class WasmComponentImportCompiler {
 
 	static final String FIELD_SUBTASK_DROP = "[subtask-drop]";
 
+	static final String FIELD_THREAD_YIELD = "[thread-yield]";
+
 	/** The waitable builtin fields, in emission order. */
-	static final List<String> WAITABLE_FIELDS = List.of(FIELD_WAITABLE_SET_NEW, FIELD_WAITABLE_SET_WAIT,
+	private static final List<String> WAITABLE_FIELDS = List.of(FIELD_WAITABLE_SET_NEW, FIELD_WAITABLE_SET_WAIT,
 			FIELD_WAITABLE_SET_DROP, FIELD_WAITABLE_JOIN, FIELD_SUBTASK_DROP);
+
+	/**
+	 * The waitable builtin fields an interface binds, in emission order: a write by a
+	 * function that cannot await gives the host turns.
+	 * @param imported the interface's import
+	 * @return the fields
+	 */
+	static List<String> waitableFields(Import imported) {
+		if (imported.asyncs().stream().noneMatch(async -> async.op() == AsyncOp.WRITE_PLACE)) {
+			return WAITABLE_FIELDS;
+		}
+		List<String> fields = new ArrayList<>(WAITABLE_FIELDS);
+		fields.add(FIELD_THREAD_YIELD);
+		return fields;
+	}
 
 	/** The core signature of a waitable builtin (host-verified on wasmtime 46). */
 	static Type[] waitableParamTypes(String field) {
 		return switch (field) {
-			case FIELD_WAITABLE_SET_NEW -> new Type[0];
+			case FIELD_WAITABLE_SET_NEW, FIELD_THREAD_YIELD -> new Type[0];
 			case FIELD_WAITABLE_SET_WAIT, FIELD_WAITABLE_JOIN -> new Type[] { Type.I32, Type.I32 };
 			case FIELD_WAITABLE_SET_DROP, FIELD_SUBTASK_DROP -> new Type[] { Type.I32 };
 			default -> throw new IllegalStateException("not a waitable builtin field: " + field);
@@ -363,7 +382,7 @@ final class WasmComponentImportCompiler {
 	/** The core result types of a waitable builtin. */
 	static Type[] waitableResultTypes(String field) {
 		return switch (field) {
-			case FIELD_WAITABLE_SET_NEW, FIELD_WAITABLE_SET_WAIT -> new Type[] { Type.I32 };
+			case FIELD_WAITABLE_SET_NEW, FIELD_WAITABLE_SET_WAIT, FIELD_THREAD_YIELD -> new Type[] { Type.I32 };
 			case FIELD_WAITABLE_SET_DROP, FIELD_WAITABLE_JOIN, FIELD_SUBTASK_DROP -> new Type[0];
 			default -> throw new IllegalStateException("not a waitable builtin field: " + field);
 		};
@@ -427,8 +446,9 @@ final class WasmComponentImportCompiler {
 	 * @param setDrop the {@code waitable-set.drop} ordinal
 	 * @param join the {@code waitable.join} ordinal
 	 * @param subtaskDrop the {@code subtask.drop} ordinal
+	 * @param yield the {@code thread.yield} ordinal, or -1 where none is imported
 	 */
-	record WaitOrdinals(int setNew, int setWait, int setDrop, int join, int subtaskDrop) {
+	record WaitOrdinals(int setNew, int setWait, int setDrop, int join, int subtaskDrop, int yield) {
 	}
 
 	/**
@@ -1080,9 +1100,9 @@ final class WasmComponentImportCompiler {
 	static Type[] asyncParamTypes(Async async) {
 		return switch (async.op()) {
 			case NEW -> new Type[0];
-			case READ, WRITE, WRITE_FROM, WRITE_START ->
+			case READ, WRITE, WRITE_BEHIND, WRITE_START ->
 				async.stream() ? new Type[] { Type.I32, Type.I32, Type.I32 } : new Type[] { Type.I32, Type.I32 };
-			case DROP_READABLE, DROP_WRITABLE, CANCEL_READ, WRITE_SETTLE -> new Type[] { Type.I32 };
+			case DROP_READABLE, DROP_WRITABLE, CANCEL_READ, WRITE_PLACE, WRITE_SETTLE -> new Type[] { Type.I32 };
 		};
 	}
 
@@ -1090,7 +1110,8 @@ final class WasmComponentImportCompiler {
 	static Type[] asyncResultTypes(Async async) {
 		return switch (async.op()) {
 			case NEW -> new Type[] { Type.I64 };
-			case READ, WRITE, CANCEL_READ, WRITE_FROM, WRITE_START, WRITE_SETTLE -> new Type[] { Type.I32 };
+			case READ, WRITE, CANCEL_READ, WRITE_BEHIND, WRITE_PLACE, WRITE_START, WRITE_SETTLE ->
+				new Type[] { Type.I32 };
 			case DROP_READABLE, DROP_WRITABLE -> new Type[0];
 		};
 	}
@@ -1101,11 +1122,12 @@ final class WasmComponentImportCompiler {
 	 */
 	static int lispArity(Async async) {
 		return switch (async.op()) {
-			case NEW -> 0;
+			case NEW, WRITE_PLACE -> 0;
 			case WRITE, WRITE_SETTLE -> 2;
 			case READ -> async.valueElement() ? 2 : 1;
 			case DROP_READABLE, DROP_WRITABLE, CANCEL_READ -> 1;
-			case WRITE_FROM, WRITE_START -> 4;
+			case WRITE_BEHIND -> 3;
+			case WRITE_START -> 4;
 		};
 	}
 
@@ -1163,6 +1185,9 @@ final class WasmComponentImportCompiler {
 
 	/** The completion event of an async {@code stream.read} (spike-pinned ordering). */
 	static final int EVENT_STREAM_READ = 2;
+
+	/** The completion event of an async {@code stream.write}. */
+	static final int EVENT_STREAM_WRITE = 3;
 
 	/**
 	 * The DROPPED status in the low 4 bits of a stream/future copy result
@@ -2202,7 +2227,8 @@ final class WasmComponentImportCompiler {
 					}
 				}
 				case CANCEL_READ -> emitStreamCancelRead(async.handleElement());
-				case WRITE_FROM -> emitStreamWriteFrom();
+				case WRITE_BEHIND, WRITE_PLACE ->
+					throw new IllegalStateException(this.lispName + " is WasmStreamWriteBuilder's");
 				case WRITE_START -> emitFutureWriteStart(async);
 				case WRITE_SETTLE -> emitFutureWriteSettle();
 			}
@@ -2320,7 +2346,7 @@ final class WasmComponentImportCompiler {
 			this.w.writeRefType(true, Type.EQ.code());
 			// BLOCKED: kind 1 = byte chunk (the stream struct is attached by
 			// _wasi_stream_read), kind 2 = a handle element.
-			emitPendingCopy(wiring, handle, () -> i32Const(handleElem ? 2 : 1), buf);
+			emitPendingRead(wiring, handle, handleElem ? 2 : 1, buf);
 			this.w.write(Instruction.ELSE);
 			// Completed immediately: lift the element (count 0 = EOF -> nil) and
 			// recycle the buffer.
@@ -2368,10 +2394,10 @@ final class WasmComponentImportCompiler {
 			globalSet(wiring.readFreeGlobal());
 		}
 
-		// Pushes a fresh pending future for a copy the host answered BLOCKED, registered
+		// Pushes a fresh pending future for a read the host answered BLOCKED, registered
 		// as (handle . (kind . (future . (buf . nil)))) with the handle joined into the
 		// task waitable-set (created lazily).
-		private void emitPendingCopy(WasmFutureRuntimeBuilder.Sched wiring, int handle, Runnable pushKind, int buf) {
+		private void emitPendingRead(WasmFutureRuntimeBuilder.Sched wiring, int handle, int kind, int buf) {
 			WaitOrdinals ordinals = Objects.requireNonNull(this.waitOrdinals,
 					"async built-in wrapper emitted without waitable-set ordinals");
 			callFunc(this.ctx.asyncFuncBase + WasmFutureRuntimeBuilder.OFF_NEW);
@@ -2379,7 +2405,7 @@ final class WasmComponentImportCompiler {
 			setLocal(fut);
 			getLocal(handle);
 			boxI31();
-			pushKind.run();
+			i32Const(kind);
 			boxI31();
 			getLocal(fut);
 			getLocal(buf);
@@ -2711,158 +2737,6 @@ final class WasmComponentImportCompiler {
 			int resultTmp = this.ctx.allocTemp();
 			setLocal(resultTmp);
 			emitStagingEpilogue(resultTmp);
-		}
-
-		// stream.write of one piece of a payload: as much of the octets or the string
-		// in parameter 2, from the index in parameter 3 on, as a chunk buffer holds.
-		// The answer is the index behind what the reader took, where the next piece
-		// starts, or nil once nothing is left or the reader has gone. While the reader
-		// has taken nothing it is a pending future the scheduler settles to that, so
-		// other tasks run meanwhile -- or, with parameter 4 true, the wrapper waits
-		// where it is, for a caller that cannot await.
-		private void emitStreamWriteFrom() {
-			WasmFutureRuntimeBuilder.Sched wiring = this.sched;
-			if (wiring == null) {
-				throw new UnsupportedOperationException("'" + this.lispName + "' answers a future while the reader has "
-						+ "taken nothing, so the program has to await it; the alias's -write waits where it is");
-			}
-			int handle = unboxHandleParam();
-			int string = allocI32();
-			int at = allocI32();
-			int n = allocI32();
-			int i = allocI32();
-			int buf = allocI32();
-			int event = allocI32();
-			int ret = allocI32();
-			int bytes = this.ctx.allocTemp();
-			// bytes = the octets, or the string's storage: quote-framed, another type
-			getLocal(2);
-			this.w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			this.w.writeHeapType(WasmLispCompiler.TYPE_I8ARR);
-			this.w.write(Instruction.I32_EQZ);
-			teeLocal(string);
-			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
-			getLocal(2);
-			WasmEmitHelper.emitCharvecToStrCall(this.ctx);
-			WasmEmitHelper.emitStrBytesArray(this.ctx);
-			this.w.write(Instruction.ELSE);
-			getLocal(2);
-			this.w.write(Instruction.END);
-			setLocal(bytes);
-			// n = min(the bytes from `at` on, a buffer less the 8 of an event)
-			getLocal(bytes);
-			this.w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			this.w.writeHeapType(Type.ARRAY_HT.code());
-			this.w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
-			getLocal(string);
-			i32Const(1);
-			this.w.write(Instruction.I32_SHL);
-			this.w.write(Instruction.I32_SUB);
-			getLocal(3);
-			WasmEmitHelper.castI31GetS(this.ctx);
-			teeLocal(at);
-			this.w.write(Instruction.I32_SUB);
-			teeLocal(n);
-			i32Const(ASYNC_READ_CHUNK - 8);
-			getLocal(n);
-			i32Const(ASYNC_READ_CHUNK - 8);
-			this.w.write(Instruction.I32_LT_U);
-			this.w.write(Instruction.SELECT);
-			teeLocal(n);
-			this.w.write(Instruction.I32_EQZ);
-			getLocal(handle);
-			getLocal(handle);
-			callFunc(Objects.requireNonNull(this.latch, "a stream write without the latch").renameFuncIndex());
-			this.w.write(Instruction.I32_OR);
-			this.w.write(Instruction.IF, 0x40);
-			refNullEq();
-			this.w.write(Instruction.RETURN);
-			this.w.write(Instruction.END);
-			emitTakeChunkBuffer(wiring, buf);
-			// buf[i] = bytes[at + i], from the last to the first
-			getLocal(n);
-			setLocal(i);
-			this.w.write(Instruction.LOOP, 0x40);
-			getLocal(buf);
-			getLocal(i);
-			i32Const(1);
-			this.w.write(Instruction.I32_SUB);
-			teeLocal(i);
-			this.w.write(Instruction.I32_ADD);
-			getLocal(string);
-			this.w.write(Instruction.IF, Type.I32);
-			emitByteOf(WasmLispCompiler.TYPE_STR_BYTES, bytes, at, i, 1);
-			this.w.write(Instruction.ELSE);
-			emitByteOf(WasmLispCompiler.TYPE_I8ARR, bytes, at, i, 0);
-			this.w.write(Instruction.END);
-			this.w.write(Instruction.I32_STORE8, 0x00, 0x00);
-			getLocal(i);
-			this.w.write(Instruction.BR_IF);
-			this.w.writeUnsignedLeb128(0);
-			this.w.write(Instruction.END);
-			getLocal(handle);
-			getLocal(buf);
-			getLocal(n);
-			callImport();
-			teeLocal(ret);
-			i32Const(-1);
-			this.w.write(Instruction.I32_EQ);
-			this.w.write(Instruction.IF, 0x40);
-			getLocal(4);
-			this.w.write(Instruction.REF_IS_NULL);
-			this.w.write(Instruction.IF, 0x40);
-			emitPendingCopy(wiring, handle, () -> {
-				getLocal(at);
-				i32Const(WasmFutureRuntimeBuilder.KIND_WRITE_FROM);
-				this.w.write(Instruction.I32_ADD);
-			}, buf);
-			this.w.write(Instruction.RETURN);
-			this.w.write(Instruction.END);
-			getLocal(buf);
-			i32Const(ASYNC_READ_CHUNK - 8);
-			this.w.write(Instruction.I32_ADD);
-			setLocal(event);
-			emitWaitForCopy(handle, ret, allocI32(), event);
-			this.w.write(Instruction.END);
-			emitLatchIfDropped(ret, handle);
-			emitGiveChunkBuffer(wiring, buf);
-			getLocal(ret);
-			i32Const(4);
-			this.w.write(Instruction.I32_SHR_U);
-			teeLocal(n);
-			this.w.write(Instruction.IF);
-			this.w.writeRefType(true, Type.EQ.code());
-			getLocal(at);
-			getLocal(n);
-			this.w.write(Instruction.I32_ADD);
-			boxI31();
-			this.w.write(Instruction.ELSE);
-			refNullEq();
-			this.w.write(Instruction.END);
-			this.w.write(Instruction.END);
-		}
-
-		// Pushes the byte at base + i + skip of the array of the given type in local
-		// array.
-		private void emitByteOf(int type, int array, int base, int i, int skip) {
-			getLocal(array);
-			this.w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			this.w.writeHeapType(type);
-			getLocal(base);
-			getLocal(i);
-			this.w.write(Instruction.I32_ADD);
-			if (skip > 0) {
-				i32Const(skip);
-				this.w.write(Instruction.I32_ADD);
-			}
-			this.w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
-			this.w.writeUnsignedLeb128(type);
-		}
-
-		private void teeLocal(int slot) {
-			this.w.write(Instruction.TEE_LOCAL);
-			this.w.writeUnsignedLeb128(slot);
 		}
 
 		// future.read: the async built-in plus the BLOCKED park until the payload

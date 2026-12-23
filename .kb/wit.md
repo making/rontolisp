@@ -90,10 +90,10 @@ boundary").
   `WitRoundTripTest.printsAsyncFuncAndStreamFutureCanonically`.
 - **A `stream<u8>` READ answers a packed byte vector** (raw octets, no decode) in both places a
   completion is lifted; `WasmLispCompiler.streamReadsBytes` gates the helper.
-- **A stream alias binds `-cancel-read` and `-write-from` too, a future alias does not**
-  (`WitImportDirective.asyncOps`): the one withdraws a read the async scheduler left in flight, the
-  other writes one piece and may be left in flight; no future read or write is ever left so. Bound
-  only when named; [async-await.md](async-await.md).
+- **A stream alias binds `-cancel-read`, `-write-behind` and `-write-place` too, a future alias does
+  not** (`WitImportDirective.asyncOps`): the first withdraws a read the async scheduler left in
+  flight, the others leave writes in flight and say where their events go; no future read or write
+  is ever left so. Bound only when named; [async-await.md](async-await.md).
 - **A stream of values** (neither `u8` nor a resource handle: `stream<directory-entry>`,
   `stream<row>`) crosses as its handle; its alias's `-read` takes `(handle max)` and answers a
   list of at most `max` values lifted as results are (`emitValueStreamRead`), nil at the end;

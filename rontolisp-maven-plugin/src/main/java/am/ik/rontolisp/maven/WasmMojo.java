@@ -301,7 +301,8 @@ public class WasmMojo extends AbstractMojo {
 	 * a warning naming where; {@code all} as {@code config} but keeps a clock-dependent
 	 * image with a warning, whatever its module's size, compiled once; {@code off} leaves
 	 * every start-up to its module. {@code true} and {@code false} are aliases of
-	 * {@code all} and {@code off}.
+	 * {@code all} and {@code off}. The build warns of a start-up left to its module where
+	 * {@code config} or {@code all} is named, with the reason.
 	 */
 	@Parameter(property = "rontolisp.startupImage")
 	private @Nullable String startupImage;

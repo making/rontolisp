@@ -672,9 +672,9 @@ innermost, an arm behind each `end`.
   validated. A block a `br_on_cast` or a catch names, or one named from outside the kept
   arm's block, keeps its arm. (2) An arm something runs into -- the arm in front of it ends
   in no transfer -- is neither dropped nor read in front: it reads what that arm left.
-  (3) The arm behind the outermost block stays: its transfer ends the block the ladder
-  stands in (`block (result eqref)` around an Object dispatcher's table: "expected eqref
-  but nothing on stack").
+  (3) The arm behind the outermost block leaves a trap where it goes: its transfer ends the
+  block the ladder stands in (`block (result eqref)` around an Object dispatcher's table:
+  "expected eqref but nothing on stack").
 - **The gain's rule**: a ladder is rewritten where the reads save more than a byte a block
   and the type's entry (`TYPE_ENTRY`): a block type's index is one byte below 64, two above,
   and the index order runs behind. The Boot Worker's three block types took 62, 63 and 7.
@@ -727,7 +727,8 @@ default the tables would be 27,403 B, 29,563 less, 0.69% of the module
 (`tools/selectors.py` of the o86 artefacts); not made. An id is baked where each closure is
 made, so the ids are not regrouped by arity. At the size levels the labels and the arms
 go with the table by funcId ("The callees of function values, a table by funcId").
-Pins: `WasmLadderArmsTest` (the reads once and the same arms one, a selector in two digits
+Pins: `WasmLadderArmsTest` (the reads once and the same arms one, the outermost among them, a
+selector in two digits
 whose page names the kept arm, a read behind no cast and a local the selector writes left
 where they are, a gain under its blocks not taken), `WasmTreeShakerCorpusTest` (the pass
 over the corpus, validated), `WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame`.
@@ -1141,6 +1142,11 @@ its start-up left to it 1,157 -> 1,197, `rest-controller` 64 -> 60, `hello-mvcfn
   distance's low two bits (-1.0 KB), a block's lengths as the differences from the block
   before (+1.9 KB: the blocks joined are the ones that differ). Without the run of the length
   before in the lengths' coding: +0.7 KB.
+- **Trap: the size moves by up to 0.6% with a few octets of the image** (2026-12-23):
+  `spring-boot-webmvc`'s 3,155,937 octets pack to 858,528, and to 862,793 without one message of 44
+  and with nine numbers changed (zlib 1,041,213 and 1,041,214); 50 changed at random gave 858,823 to
+  864,017. So a Boot module 4 KB larger or smaller says nothing of a change: compare the module as
+  it goes into the pack, or the code and the image's length.
 - **Decoded in place.** The stream is copied (`memory.init`) to the end of the span and the
   image written from the span's start: a pack knows of no memory free outside its span, and
   the stream as a GC array is read a byte and a bounds check at a time. The decoder holds 56
@@ -1836,8 +1842,9 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
   to a third 3,851,946-3,853,432 and no less machine code. The arms of a table over class
   objects that are the same but for the global they read (`%class-annotations%placed`'s,
   651 B of 3,751) stay.
-- **Only `WasmOperandParams` and `WasmIndexOrder` read a module with a table**; every other
-  pass leaves it as it is, so these two alone run behind this one. It writes what
+- **Few passes read a module with a table**: `WasmKeyedFunctions` and `WasmTableParts` (below),
+  `WasmOperandOrder`, `WasmFrameEnds`, `WasmOperandParams` and `WasmIndexOrder`, so these alone
+  run behind this one. It writes what
   `wasm-tools` writes back (the round-trip oracle): table `70 01 n n`, segment
   `00 41 00 0b vec(funcidx)` behind the declarative one, `13 type 00`. A table
   `WasmKeyedCallees` made in front of it is the one the arms go on in, behind its slots
@@ -1888,6 +1895,93 @@ for and one not, the least growth paid first, the arms' own call with no pushes 
 parameter pushed, the
 default's arm behind the call and a function of the callees' type, the declines),
 `WasmTreeShakerCorpusTest` (the corpus at size validated and round-tripped).
+
+### The constants of a dispatch's arms, a table by the key (`--optimize=size`)
+`am.ik.wasm.WasmKeyedConstants.table`, in `shakeCore` at the size levels, in front of
+`WasmLadderArms`: the arms of a `br_table` that are the same instructions but for one
+`i32.const` are one arm reading it from the static data by the key (`local.get $i; call R`, a
+reader a dispatch). `%own-annotation`, the constructor makers and `%class-uses` are these:
+`i32.const K; return_call F`, K a layout's or a closure's number. Which arms are one:
+`am.ik.wasm.WasmDispatchArms`, the next section's too.
+
+- **In front of the pack**, which takes the tables with the rest, and of `WasmLadderArms`,
+  which reads what the arms left begin with.
+- **The room** is the static data's last block, behind the character tables
+  ([wasm-linear-memory-layout.md](wasm-linear-memory-layout.md)): the compiler reserves two
+  bytes a label of every table over keys it writes, 16 KiB at the most, before it knows which
+  dispatches live. Unused room is zeros nobody writes, no byte of a packed module.
+- **An entry is two bytes**: the constant, or its distance from the least one over the power
+  of two they share (a layout's address: past 65,535, eight apart); four where two hold none.
+  Boot's Worker (3,552,199 B before): 3,539,045; as distances from the entry in front, 3,538,833
+  and a loop of 43 B that sums them at the start; four bytes always, 3,540,096.
+- **A dispatch few of whose arms push a constant stays `WasmTabledArms`' whole**, which one with
+  an arm reading the key is not: a tenth of its arms at the least (0 %: 3,539,347 B, 10 %:
+  3,539,087, 20 %: 3,539,104, 35 %: 3,540,421, 50 %: 3,542,284).
+
+### The functions of a dispatch's arms, a table by the key (`--optimize=size`)
+`am.ik.wasm.WasmKeyedFunctions.table`, behind `WasmTabledArms`: of the dispatches still
+branches, the arms that are the same instructions but for the function a `call`, a
+`return_call` or a `ref.func` names are one arm naming it by the key through the module's
+table: `local.get $i; i32.const B; i32.add; return_call_indirect T`, or `table.get 0;
+ref.cast (ref T)` in the reference's place. `WasmTabledArms` declines a dispatch where the
+default's arm reads the key and holes name it: `%jdk-methods`' parts, some 230 arms of 250
+each, are these, and `%class-annotations%placed` (`ref.func X; return_call F`).
+
+- **Its slots stand between another dispatch's**: a slot of a key of no such arm is read by
+  nothing here, so each dispatch takes the distance that leaves the fewest free slots. Boot's
+  Worker has 4,847 slots left of the 20,000 and 29 dispatches of 4,385 keys, a dispatch's up to
+  1,700 apart: one behind the other 3,525,105 B, between each other 3,515,479 with 22 of them.
+  A distance a kind of arms instead of a dispatch packs worse (18). The seven left are some
+  2.2 KB.
+- The functions stay within `WasmInstanceRoom` ("Trap: an instance of 1 MiB"), checked by
+  serving Boot's component at `size`.
+
+### A table of labels in parts (`--optimize=size`)
+`am.ik.wasm.WasmTableParts.cut`, behind both: a `br_table` over keys far apart is mostly the
+default's label, a byte a key. It becomes a table a stretch of keys, tried one behind the other
+(`block; local.get $i; i32.const A; i32.sub; br_table .. 0; end`), a stretch of one label a
+comparison, the one that saves the most last and in no block; or, where most keys come to one
+arm -- what the two passes above leave --, the parts beside that arm's label and `$i < n` for it.
+A part must save eight bytes beyond its own.
+
+The three, measured 2026-12-24 on `a6444a924`, each module a build of its example's
+(raw / gzip -9):
+
+| module | before | with the three |
+| --- | --- | --- |
+| spring-boot-webmvc's Worker | 3,556,046 / 1,962,529 | 3,521,841 / 1,959,720 |
+| its start-up left to the module | 3,912,552 / 1,979,335 | 3,878,294 / 1,976,018 |
+| its component | 3,670,125 / 1,998,718 | 3,636,012 / 1,996,629 |
+| its component at `size` | 13,964,467 / 4,033,237 | 13,849,598 / 4,037,808 |
+| spring-boot-rest-client's Worker | 3,631,028 / 1,997,680 | 3,593,993 / 1,995,691 |
+| rest-controller's Worker | 1,632,123 / 868,866 | 1,612,978 / 867,474 |
+| its component | 1,704,978 / 901,298 | 1,685,691 / 899,661 |
+| rest-controller `-Pwebmvc`'s | 1,820,587 / 979,847 | 1,798,355 / 978,649 |
+| mvcfn `-Pspring`'s Worker | 1,450,022 / 766,449 | 1,434,122 / 765,688 |
+| hello-mvcfn `-Pspring`'s Worker | 702,992 / 409,831 | 696,231 / 409,965 |
+| its component | 729,420 / 421,109 | 723,106 / 421,186 |
+| hello-servlet's Worker | 188,518 / 87,211 | 187,998 / 87,277 |
+| hello-clack's Worker | 677,812 / 279,631 | 674,351 / 278,509 |
+| hello-ningle's | 1,356,708 / 530,443 | 1,353,053 / 528,966 |
+| hello-tiny-routes' | 708,437 / 292,924 | 704,995 / 291,827 |
+
+The three with the ladders' outermost arm, over 123 modules (the Workers and components with
+their images left out too, the Java examples and size-report's programs at each level, the
+ci-spec corpus): 77 smaller, 46 the same bytes, none larger, 158,335,122 -> 157,622,918 B; the
+ci-spec corpus at `size` 3,918,250 -> 3,912,922, spring-di at `size` 1,374,044 -> 1,360,177.
+On Boot's Worker in turn: the constants -13,154 B, the parts alone behind them -8,224, the
+functions and the parts -23,566; hello-mvcfn `-Pspring`'s is the parts alone (-6,813), whose
+tables over class objects are nine tenths default.
+**The first request** (node 24, the thread's CPU of the first fetch, two processes started
+together, the median of the differences): Boot's -10.9 ms of 277 (31 pairs), rest-controller's
+-7.5 of 162 (61), spring-boot-rest-client's -1.1 of 289 (61), hello-mvcfn `-Pspring`'s -2.6 of 85,
+mvcfn `-Pspring`'s +1.6 of 151, hello-clack's -1.0 of 80, hello-ningle's +5.4 of 194,
+hello-servlet's -1.0 of 24 (21 each). Its machine code: Boot's 2,195,324 -> 2,077,904 B,
+rest-controller's 2,316,120 -> 2,077,108, hello-mvcfn `-Pspring`'s 1,409,800 -> 1,292,492. A key
+in the last of a table's parts passes 12 comparisons at the most.
+Pins: `WasmKeyedConstantsTest`, `WasmKeyedFunctionsTest`, `WasmTablePartsTest`,
+`WasmLispCompilerIntegrationTest#aSparseArityLadderDispatchesTheSame` (the numbers a dispatcher's
+arms push in the data), `WasmTreeShakerCorpusTest`.
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
 `am.ik.wasm.WasmKeyedCallees.table`, in `shakeCore` at the size levels, in front of

@@ -20,7 +20,8 @@
 # --host-sockets, the host's connect() one over node:net.
 #
 # A request's `expected` is what a JDK 25 answers -- the status, the fields `show`
-# names, the body -- and the JDK leg checks that it still is. `deviates` holds, by leg,
+# names, the body (its length and SHA-256 where `digest`) -- and the JDK leg checks that
+# it still is. `deviates` holds, by leg,
 # what a leg answers instead (each a difference doc/*/java/deviations.md states), and
 # `skip` the legs a request is not sent on, with the reason; `unanswered` is how many
 # seconds a leg waits for an answer it is not to give. `log` is what the program
@@ -68,7 +69,8 @@
 # process-aot Spring Boot's (SpringApplicationAotProcessor): every compiled leg reads what
 # it generated, and a `jdk-aot` leg runs the JDK in AOT mode. `startupImage` compiles the
 # closed legs with their start-up run where it is compiled, as the example's pom compiles them
-# (-Drontolisp.startup-image=true, each by a process of its own), `buildClock` at that clock
+# (-Drontolisp.startup-image=true, each by a process of its own; one the build says it left to
+# its module fails), `buildClock` at that clock
 # (seconds since the epoch: those compiles' SOURCE_DATE_EPOCH); `compileSeconds` and
 # `startSeconds` raise a leg's 300 s for its compile and 120 s to say where it listens.
 programs:
@@ -308,6 +310,19 @@ programs:
               out.close();
           }
 
+          // More than the sockets on the way hold, and no more than a component's writer
+          // may be ahead of its client by; the one buffer is another chunk each time.
+          static void flood(HttpExchange exchange) throws IOException {
+              exchange.sendResponseHeaders(200, 0);
+              OutputStream out = exchange.getResponseBody();
+              byte[] chunk = new byte[2000000];
+              for (int i = 0; i < 8; i++) {
+                  chunk[0] = (byte) ('a' + i);
+                  out.write(chunk);
+              }
+              out.close();
+          }
+
           static void count(HttpExchange exchange) throws IOException {
               synchronized (LOCK) {
                   counting++;
@@ -509,6 +524,7 @@ programs:
               });
               server.createContext("/chunked", Server::chunked);
               server.createContext("/stream", Server::stream);
+              server.createContext("/flood", Server::flood);
               server.createContext("/count", Server::count);
               server.createContext("/counted", exchange -> text(exchange, 200,
                   "count " + count + " within the pool's bound " + (most >= 1 && most <= 4)));
@@ -928,6 +944,15 @@ programs:
           reactor: |
             200
             first|unseen
+      # the test reads one octet, and the others once /hello was answered
+      - name: a-client-that-reads-slowly-holds-up-nobody
+        request: GET /flood
+        first: "a"
+        meanwhile: GET /hello
+        digest: true
+        expected: |
+          200
+          16000000 octets of SHA-256 20c4709f84fd7d674404f954d330e475e365b68a3c2fe1412230c1fa733849c0
       - name: handlers-at-once-under-an-executor
         request: GET /count
         times: 16
@@ -2555,12 +2580,12 @@ programs:
           200
           POST content-length=14 transfer-encoding=-
       - name: octets-sent-on
-        request: PUT /relay?url=@ORIGIN@/echo
+        request: PUT /relay?url=@ORIGIN@/octets-echo
         headers: {Content-Type: application/octet-stream}
-        body: 'octets'
+        hex: ff0001225c80c3a9
         expected: |
           200
-          PUT:octets
+          application/octet-stream|ff0001225c80c3a9
       - name: a-record-read-from-another-server-s-json
         request: GET /greeting?url=@ORIGIN@/json
         show: [content-type]
@@ -2584,11 +2609,13 @@ programs:
   # common pool, one of a pool of its own and one of a pool the requests share, whose
   # worker idles between them -- on the closed leg it rests, and the next request finds the
   # same thread --, and orTimeout, whose thread idles once the future is in time. And a
-  # request's time limit, which makes this the corpus' one program naming a timeout.
+  # request's time limit, which makes this the corpus' one program naming a timeout. The
+  # reactor legs fetch on the streaming boundary, the closed one from its start-up image.
   - name: async-handlers
     file: AsyncHandlers.java
     endless: true
     fetches: true
+    startupImage: true
     source: |
       import com.sun.net.httpserver.HttpServer;
       import java.io.OutputStream;

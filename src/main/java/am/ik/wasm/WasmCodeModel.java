@@ -359,6 +359,19 @@ final class WasmCodeModel {
 			return this.op == Instruction.BR || isConditionalBranch();
 		}
 
+		/**
+		 * Whether nothing runs on behind this: a branch always taken, a return, a trap.
+		 */
+		boolean transfers() {
+			return switch (this.op) {
+				case Instruction.UNREACHABLE, Instruction.THROW, Instruction.THROW_REF, Instruction.BR,
+						Instruction.BR_TABLE, Instruction.RETURN, Instruction.RETURN_CALL, Instruction.RETURN_CALL_REF,
+						Instruction.RETURN_CALL_INDIRECT ->
+					true;
+				default -> false;
+			};
+		}
+
 	}
 
 	/**
@@ -384,6 +397,61 @@ final class WasmCodeModel {
 
 	/** A decoded code entry: its locals (parameters excluded) and its instructions. */
 	record Body(List<ValType> locals, List<Instr> code) {
+	}
+
+	/**
+	 * The block each instruction stands in, by the instruction opening it, -1 for the
+	 * body's own; an opener and its {@code end} stand in the block around theirs.
+	 * @param code a body's instructions
+	 * @return a block an instruction
+	 */
+	static int[] parents(List<Instr> code) {
+		int[] parents = new int[code.size()];
+		int around = -1;
+		for (int i = 0; i < parents.length; i++) {
+			Instr in = code.get(i);
+			if (in.op == 0x0B && in.match >= 0) {
+				around = parents[in.match];
+			}
+			parents[i] = around;
+			if (in.isOpener()) {
+				around = i;
+			}
+		}
+		return parents;
+	}
+
+	/**
+	 * The block a branch names.
+	 * @param parents {@link #parents} of the body
+	 * @param at the branch
+	 * @param label its label
+	 * @return the instruction opening the block, -1 for the body's own
+	 */
+	static int target(int[] parents, int at, int label) {
+		int block = parents[at];
+		for (int k = 0; k < label && block >= 0; k++) {
+			block = parents[block];
+		}
+		return block;
+	}
+
+	/**
+	 * The label by which a branch names a block it stands in: {@link #target} read back.
+	 * @param parents {@link #parents} of the body
+	 * @param at the branch
+	 * @param block the instruction opening the block
+	 * @return the label
+	 */
+	static int label(int[] parents, int at, int block) {
+		int label = 0;
+		for (int up = parents[at]; up != block; up = parents[up]) {
+			if (up < 0) {
+				throw new IllegalStateException("the block does not hold the branch");
+			}
+			label++;
+		}
+		return label;
 	}
 
 	/**
@@ -608,8 +676,10 @@ final class WasmCodeModel {
 					i.labels = labels;
 					yield i;
 				}
-				case 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
-						0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E -> {
+				// call_indirect / return_call_indirect (0x11 / 0x13): a type and a table;
+				// the rest, a memory access: an alignment and an offset.
+				case 0x11, 0x13, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35,
+						0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E -> {
 					Instr i = new Instr(op, -1, start);
 					i.a = WasmSections.readU(buf, p);
 					i.b = WasmSections.readU(buf, p);
@@ -661,7 +731,6 @@ final class WasmCodeModel {
 					yield new Instr(op, sub, start);
 				}
 				case 0xFD -> decodeSimd(buf, p, start);
-				// call_indirect (0x11) names a table this model cannot follow.
 				default -> throw new IllegalStateException(String.format("WasmCodeModel: unhandled opcode 0x%02X", op));
 			};
 		}

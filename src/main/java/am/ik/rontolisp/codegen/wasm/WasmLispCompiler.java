@@ -974,7 +974,16 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * no existing type index. Only meaningful when {@link #usesP1Streams} is set.
 	 */
 	private int p1StreamTypeBase() {
-		return asyncTypeBase() + (this.asyncMode ? ASYNC_TYPE_COUNT : 0);
+		return asyncTypeBase() + (this.asyncMode ? ASYNC_TYPE_COUNT : 0) + (this.writesStreamsBehind ? 1 : 0);
+	}
+
+	/**
+	 * The index of {@code TYPE_STREAM_WRITES} ({@link WasmStreamWriteBuilder}), right
+	 * after the async block's types, in a module that writes to a stream behind what is
+	 * in flight only.
+	 */
+	private int streamWritesTypeIndex() {
+		return asyncTypeBase() + ASYNC_TYPE_COUNT;
 	}
 
 	/**
@@ -1047,6 +1056,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * test code every count read agrees on.
 	 */
 	private boolean usesIdentityHashTables;
+
+	// Whether an async program binds a stream alias's -write-behind.
+	private boolean writesStreamsBehind;
 
 	/**
 	 * Whether {@code _read_line} records missing-newline-p for {@code %read-line-pair}
@@ -5499,16 +5511,24 @@ public final class WasmLispCompiler implements LispCompiler {
 			.stream()
 			.anyMatch(async -> async.stream() && (async.op() == WasmComponentImportCompiler.AsyncOp.READ
 					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE
-					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_FROM));
+					|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_BEHIND));
 		int streamEndedGlobalIndex = copiesComponentStream
 				? (operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex) + 1 : -1;
+		// The queues of the writes in flight (WasmStreamWriteBuilder), a global of each
+		// alias with a -write-behind, right behind the latch such a module has.
+		final List<WasmComponentImportCompiler.Async> streamWriters = componentAsyncWrappers.values()
+			.stream()
+			.filter(async -> async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_BEHIND)
+			.toList();
+		this.writesStreamsBehind = this.asyncMode && !streamWriters.isEmpty();
+		int streamLastGlobalIndex = streamEndedGlobalIndex >= 0 ? streamEndedGlobalIndex + streamWriters.size() : -1;
 		// The count of the answers pending of a module whose call waited for in two
 		// halves answers through the allocator
 		// (WasmComponentImportCompiler.countsAnswersPending), a (mut i32) = 0. After the
 		// ended-stream latch, so every module without one keeps the globals it had.
 		int answersPendingGlobalIndex = WasmComponentImportCompiler
 			.countsAnswersPending(componentCallWaitWrappers.values())
-					? (streamEndedGlobalIndex >= 0 ? streamEndedGlobalIndex
+					? (streamLastGlobalIndex >= 0 ? streamLastGlobalIndex
 							: operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex) + 1
 					: -1;
 		// The quoted-datum constants (.kb/quoted-data.md): one (mut (ref null eq)) =
@@ -5518,7 +5538,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// quoted aggregate allocates none and is byte-identical to a build that never
 		// knew about them.
 		int functionCellGlobalBase = (answersPendingGlobalIndex >= 0 ? answersPendingGlobalIndex
-				: streamEndedGlobalIndex >= 0 ? streamEndedGlobalIndex
+				: streamLastGlobalIndex >= 0 ? streamLastGlobalIndex
 						: operandOpGlobalIndex >= 0 ? operandOpGlobalIndex : renderDepthGlobalIndex)
 				+ 1;
 		// The function-namespace cells (WasmFunctionCells), one (mut (ref null eq)) =
@@ -6726,7 +6746,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// async calls await through the waitable-set, and the async (non-blocking)
 			// stream/future built-in wrappers park on it when BLOCKED -- so any
 			// interface with either binds the trio.
-			for (String field : WasmComponentImportCompiler.WAITABLE_FIELDS) {
+			for (String field : WasmComponentImportCompiler.waitableFields(imported)) {
 				if (importSlotIndex.putIfAbsent(imported.ifaceId() + "\0" + field, importSlots.size()) == null) {
 					importSlots.add(new ImportSlot(imported.ifaceId(), field,
 							WasmComponentImportCompiler.waitableParamTypes(field),
@@ -6756,9 +6776,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				schedWiring = new WasmFutureRuntimeBuilder.Sched(waitOrdinals(importSlotIndex, schedIface),
 						schedRegistryGlobalIndex, schedSetGlobalIndex, schedReadFreeGlobalIndex, allocFuncIndex,
 						strFromMemFuncIndex, bytesFromMemFuncIndex, streamLatch, schedNextTurnGlobalIndex,
-						componentAsyncWrappers.values()
-							.stream()
-							.anyMatch(async -> async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_FROM));
+						streamWriters.stream()
+							.map(async -> Objects.requireNonNull(functions.get(async.lispName())).callIndex())
+							.toList());
 				break;
 			}
 		}
@@ -6884,6 +6904,29 @@ public final class WasmLispCompiler implements LispCompiler {
 				int ordinal = Objects.requireNonNull(importSlotIndex.get(async.module() + "\0" + async.field()));
 				WasmComponentImportCompiler.WaitOrdinals asyncWaitOrdinals = waitOrdinals(importSlotIndex,
 						async.module());
+				if (async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_BEHIND
+						|| async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_PLACE) {
+					if (sched == null) {
+						throw new UnsupportedOperationException("'" + async.lispName()
+								+ "' leaves a write in flight, which the program has to await; the alias's -write waits"
+								+ " where it is");
+					}
+					byte[] body;
+					if (async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_PLACE) {
+						body = WasmStreamWriteBuilder.buildPlace(asyncWaitOrdinals, sched.setGlobal());
+					}
+					else {
+						// a call that may give a place withdraws its write
+						String cancel = async.module() + "\0" + WasmComponentImportCompiler
+							.asyncField(WasmComponentImportCompiler.AsyncOp.WRITE_PLACE, async.alias());
+						body = WasmStreamWriteBuilder.build(new WasmStreamWriteBuilder.Wiring(streamWritesTypeIndex(),
+								streamEndedGlobalIndex + 1 + streamWriters.indexOf(async), streamWriters.size() > 1,
+								ordinal, importSlotIndex.getOrDefault(cancel, -1), asyncWaitOrdinals, sched,
+								asyncFuncBase(), asyncTypeBase(), this.usesIdentityHashTables, this.charvecPossible));
+					}
+					userFunctionBodies.set(Objects.requireNonNull(importBodySlots.get(async.lispName())), body);
+					continue;
+				}
 				// a settling wrapper writes again what its cancel-write withdrew
 				int writeOrdinal = async.op() == WasmComponentImportCompiler.AsyncOp.WRITE_SETTLE
 						? Objects.requireNonNull(
@@ -8245,7 +8288,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		// by active data segments below, so a program calling no character helper keeps
 		// the addresses (and bytes) it had. This keeps runtime interning and heap
 		// allocation above the static data no matter how large the program is.
-		int staticEnd = Math.max(digitOffset + digitBytes.length,
+		// At the size levels it holds the constants of the dispatches over keys as well,
+		// which a pass over the finished module writes there (WasmKeyedConstants): behind
+		// the tables, up to staticEnd, nothing else stands.
+		int keyedConstantsBase = digitOffset + digitBytes.length;
+		int staticEnd = Math.max(
+				keyedConstantsBase + (this.optimize.prefersSizeOverSpeed() ? stringTable.keyedConstantsBytes() : 0),
 				upperFoldOffset + WasmCaseFoldRuntimeBuilder.legacyLayoutBytes());
 		// The env/argv scratch block sits directly above the static data, and the
 		// intern table and heap above the BLOCK, so neither the data (which grows up
@@ -8880,6 +8928,9 @@ public final class WasmLispCompiler implements LispCompiler {
 						w.write(1);
 						w.write(Type.I32);
 					});
+				}
+				if (this.writesStreamsBehind) {
+					WasmStreamWriteBuilder.addType(types, streamWritesTypeIndex());
 				}
 				if (this.usesP1Streams) {
 					// TYPE_P1_STREAM {mut i32 eof, mut readFn, mut closeFn} in its OWN
@@ -10049,6 +10100,9 @@ public final class WasmLispCompiler implements LispCompiler {
 						g.write(Instruction.END);
 					});
 				}
+				for (int i = 0; i < streamWriters.size(); i++) {
+					gs.add(g -> WasmStreamWriteBuilder.addList(g, streamWritesTypeIndex()));
+				}
 				// The count of the answers pending at answersPendingGlobalIndex, a
 				// (mut i32) = 0.
 				if (answersPendingGlobalIndex >= 0) {
@@ -11111,8 +11165,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 						hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-						this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-						runtimeFunctions(functions),
+						this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
+						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 						valueDispatchers(tablesCallees ? ladders : List.of(), hostImports.size(), liveFuncIds));
 			}
 			else if (funcSizeNames != null) {
@@ -11204,8 +11258,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (this.optimize.eliminatesDeadCode()) {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
 					hostImports.size(), quoteGlobals::isLiteralGlobal, packsData(),
-					this.optimize.prefersSizeOverSpeed(), globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
-					runtimeFunctions(functions),
+					this.optimize.prefersSizeOverSpeed(), keyedConstantsBase, staticEnd,
+					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 					valueDispatchers(tablesCallees ? ladders : List.of(), hostImports.size(), liveFuncIds));
 			// The glue was built before the shake decided the hooks: it may call only the
 			// ones that survived.
@@ -11527,7 +11581,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				ordinal.applyAsInt(WasmComponentImportCompiler.FIELD_WAITABLE_SET_WAIT),
 				ordinal.applyAsInt(WasmComponentImportCompiler.FIELD_WAITABLE_SET_DROP),
 				ordinal.applyAsInt(WasmComponentImportCompiler.FIELD_WAITABLE_JOIN),
-				ordinal.applyAsInt(WasmComponentImportCompiler.FIELD_SUBTASK_DROP));
+				ordinal.applyAsInt(WasmComponentImportCompiler.FIELD_SUBTASK_DROP),
+				importSlotIndex.getOrDefault(module + "\0" + WasmComponentImportCompiler.FIELD_THREAD_YIELD, -1));
 	}
 
 	/**
@@ -11597,7 +11652,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			List<am.ik.wasm.WasmTreeShaker.DroppableDataRange> stringRanges,
 			List<am.ik.wasm.WasmTreeShaker.HostCellHook> hostCellHooks, @Nullable Map<Integer, String> funcNames,
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
-			int mvSpillGlobal, java.util.function.IntPredicate runtime, ValueDispatchers dispatchers) {
+			int keyedConstantsBase, int keyedConstantsEnd, int mvSpillGlobal, java.util.function.IntPredicate runtime,
+			ValueDispatchers dispatchers) {
 		// The functions the module has as the passes below receive it: one past them is a
 		// function a pass made.
 		int emitted = am.ik.wasm.WasmSections.functionCount(coreModule);
@@ -11679,8 +11735,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// emission of each site").
 			coreModule = am.ik.wasm.WasmCheckedReads.outline(coreModule);
 		}
-		// Then an operand computed into a local ahead of the ones in front of it, where
-		// it
+		// Then an operand computed into a local ahead of the ones in front of it, where it
 		// is taken (.kb/optimize-dead-code-elimination.md, "The order of the operands"):
 		// here for the budgets of the move, and again over what the move leaves.
 		coreModule = am.ik.wasm.WasmOperandOrder.order(coreModule, true);
@@ -11795,6 +11850,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		copied = am.ik.wasm.WasmNullBranches.rewrite(copied);
 		byte[] shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce
 			.coalesce(prefersSize ? am.ik.wasm.WasmBracketedCalls.outline(copied) : copied));
+		// At the size level, the arms of a dispatch that are the same but for a constant
+		// are one reading it from the static data by the key
+		// (.kb/optimize-dead-code-elimination.md, "The constants of a dispatch's arms, a
+		// table by the key"): a load and a call more there, so not at the speed level.
+		// In front of the pack, which takes the tables with the rest.
+		if (prefersSize) {
+			shaken = am.ik.wasm.WasmKeyedConstants.table(shaken, keyedConstantsBase, keyedConstantsEnd, packData);
+		}
 		// Then the ladders -- a dispatcher's, a table's over keys --, over the bodies the
 		// shake made one of: what their arms all read first read once in front of the
 		// blocks, and the arms that are the same instructions one
@@ -11817,8 +11880,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		int @Nullable [] finalRemap = remap;
 		if (prefersSize) {
-			// At the size level the indices by use here already, for the passes that
-			// weigh
+			// At the size level the indices by use here already, for the passes that weigh
 			// an index by its bytes.
 			am.ik.wasm.WasmIndexOrder.Reordered ordered = am.ik.wasm.WasmIndexOrder.reorder(shaken);
 			shaken = ordered.module();
@@ -11873,8 +11935,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the size level; in place, renumbering nothing.
 		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(shaken);
 		if (prefersSize) {
-			// At the size level, behind all of those: the dispatchers over function
-			// values
+			// At the size level, behind all of those: the dispatchers over function values
 			// call a callee of their own count through a table its funcId indexes
 			// (.kb/optimize-dead-code-elimination.md, "The callees of function values,
 			// a table by funcId"), then a dispatch whose arms each leave the function is
@@ -11885,13 +11946,23 @@ public final class WasmLispCompiler implements LispCompiler {
 			shaken = am.ik.wasm.WasmKeyedCallees.table(shaken, finished(dispatchers.callers(), finalRemap),
 					finished(dispatchers.readers(), finalRemap), dispatchers.funcIds());
 			shaken = am.ik.wasm.WasmTabledArms.table(shaken);
+			// Then the arms of the dispatches left as branches that are the same but for a
+			// function, one naming it by that table
+			// (.kb/optimize-dead-code-elimination.md, "The functions of a dispatch's arms,
+			// a table by the key").
+			shaken = am.ik.wasm.WasmKeyedFunctions.table(shaken);
+			// Then the tables of labels still there, over keys far apart mostly the
+			// default's, in the parts that say something
+			// (.kb/optimize-dead-code-elimination.md, "A table of labels in parts"): a
+			// comparison more a part, so not at the speed level.
+			shaken = am.ik.wasm.WasmTableParts.cut(shaken);
 			// Then the order of the operands again: the runs above find more in the one
 			// the front end wrote.
 			shaken = am.ik.wasm.WasmOperandOrder.order(shaken, false);
 		}
 		// Then what stands at the end of a body's frames, in fewer bytes
 		// (.kb/optimize-dead-code-elimination.md, "The end of a frame"): the last to
-		// change a body, since the two tables read an arm by the `return` it ends in.
+		// change a body, since the tables read an arm by the `return` it ends in.
 		shaken = am.ik.wasm.WasmFrameEnds.shorten(shaken);
 		if (prefersSize) {
 			// Then the operands' merge again, over bodies no pass changes any more.
@@ -17190,6 +17261,15 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		private boolean attributing;
 
+		/**
+		 * The most room the constants of the dispatches over keys take: a Spring Boot
+		 * Worker's take ten kilobytes of it.
+		 */
+		private static final int KEYED_CONSTANTS_ROOM = 16 * 1024;
+
+		/** The labels of the dispatches over keys, {@link #addKeyedDispatch}. */
+		private int keyedLabels;
+
 		private int nextOffset;
 
 		final StringEntry nil;
@@ -17621,6 +17701,24 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.data.write(blob, 0, blob.length);
 			this.nextOffset += blob.length;
 			return offset;
+		}
+
+		/**
+		 * Counts a dispatch over keys, whose arms' constants
+		 * {@code am.ik.wasm.WasmKeyedConstants} may write behind the static data.
+		 * @param labels its table's labels
+		 */
+		void addKeyedDispatch(int labels) {
+			this.keyedLabels += labels;
+		}
+
+		/**
+		 * The bytes those constants may take: an entry a label, up to
+		 * {@link #KEYED_CONSTANTS_ROOM}.
+		 * @return the bytes to leave free behind the static data
+		 */
+		int keyedConstantsBytes() {
+			return Math.min(this.keyedLabels * am.ik.wasm.WasmKeyedConstants.ENTRY_BYTES, KEYED_CONSTANTS_ROOM);
 		}
 
 		/**

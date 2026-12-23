@@ -296,10 +296,13 @@ directory, which `wrangler.jsonc` names as the Worker's `main`:
 An application that asks another server -- through Spring's `RestClient`, or
 `java.net.http.HttpClient` itself -- gives the Worker's execution one parameter more,
 `<hostFetch>true</hostFetch>`: a module with no WASI has no `wasi:http`, so what the client
-asks is the Worker's own `fetch`. The component needs nothing, its requests being
-`wasi:http`'s. `RestClient.create()` reads and writes JSON with Jackson, as on a JDK: it
-finds the converters by the classes on the class path, and here by the classes of the
-source path.
+asks is the Worker's own `fetch`. One whose controllers take a body that is no text -- an
+upload, octets to send on -- gives it `<hostBoundary>streaming</hostBoundary>` as well, where
+the default boundary hands every body over as text
+([Choosing the Body Boundary](../guides/wasm-host-boundary.md#choosing-the-body-boundary---host-boundary)).
+The component needs neither, its requests and bodies being `wasi:http`'s.
+`RestClient.create()` reads and writes JSON with Jackson, as on a JDK: it finds the
+converters by the classes on the class path, and here by the classes of the source path.
 [`examples/java/spring-boot-rest-client/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-rest-client)
 is such an application, a controller that sends on what it is asked and answers with what
 the other server answered, and
