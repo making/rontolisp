@@ -232,13 +232,12 @@ built-ins (a Java program: `java.lisp`'s `integer-decode-float` consumers), all 
   the channel to each other only where one reads it before writing it; a host call may run one.
 - **A save is a read only where its restore is live**: a local written only by `global.get;
   local.set S` and read only by `local.get S; global.set` (the cleanup emitter's) carries the
-  channel's value, the least fixed point grown from none. **Traps**, each seen on spring-di: the
+  channel's value, the least fixed point grown from none. **Traps**, both seen on spring-di: the
   peephole makes an empty cleanup's pair `global.get; local.tee S; global.set` (a save whose
-  store writes back what the channel held, not a read); a save carried across a block on the
-  operand stack (`WasmCarriedLocals`' carry) keeps its value through it; a `local.tee` feeding a
-  dead store becomes a `local.set`, so the sink takes the value with it. Miss any of the three and
-  the channel is live in two thirds of the functions (spring-di: 15,071 of 37,157 stores dead
-  before them, 35,924 of 35,926 after).
+  store writes back what the channel held, not a read); a `local.tee` feeding a dead store
+  becomes a `local.set`, so the sink takes the value with it. Miss one and the channel is live in
+  most of the functions (spring-di: 15,071 of 37,157 stores dead before them, 35,924 of 35,926
+  after).
 - **A struct field can be a save slot too** (2026-12-17): a field every `struct.set` of which is fed by `global.get G` and every `struct.get`/`get_s`/`get_u` of which feeds `global.set G` is a save slot in the heap; a read that goes anywhere else fouls it. Its restores' liveness is module-wide (`Program.heapLive`: live if any live restore reads the field), and one restore live keeps every save reading the channel. A dead save deletes its `global.get` and turns its `struct.set` into the `drop` of its reference; a dead restore turns its `global.set` into `drop` (the `struct.get` stays). The JVM keeps its clears.
   - Measured 2026-12-17: the closed Spring Workers (`--optimize=closed`, one thread) have no async frames and no channel global at all: 0 `struct.set` / 0 reads (hello-mvcfn 2,458,083, rest-controller 2,952,891, spring-boot-webmvc 7,177,494 B). The size-level hello-mvcfn Worker (`--no-wasi --optimize=size`, 6,039,721 / gzip 1,707,510 B) holds 4 `struct.set(73,3)` of its 1,509 channel reads, not the 6,219 / 6,665 of 2026-12-08, and its one restore is live (an await caller reads the channel), so its bytes do not move. mvcfn Preview 1 620,732 -> 610,556 (182,545 -> 181,008 gzip), its component 748,410 the same. Pinned by `WasmDeadGlobalStoresTest#aHeapSaveSlotIsDeferredLikeALocalOneAndGoesWhereItsRestoreIsDead`.
 - **A body no entry reaches reads nothing** (`WasmTreeShaker.reachableBodies`; 2026-12-10): the

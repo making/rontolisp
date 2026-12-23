@@ -186,7 +186,6 @@ final class WasmLambdaCompiler {
 		// (.kb/core-representation.md).
 		Set<String> capturedParams = FreeVarAnalyzer.findCapturedVars(bodyExprs, new HashSet<>(paramNames),
 				ctx.functions.keySet(), ctx.captureMemo);
-		capturedParams.addAll(WasmLandingPad.regionAssignedVars(bodyExprs, new HashSet<>(paramNames), ctx.regionMemo));
 		// What an outer binding of a parameter's name was -- a raw local, a declared
 		// range or array kind, a cell -- stops answering for the body.
 		WasmShadowedNames outer = WasmShadowedNames.shadow(paramNames, ctx);

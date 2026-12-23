@@ -52,11 +52,10 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
  * <p>
  * The {@code WASM_COMPONENT} backend compiles with {@code --component} and runs the
  * resulting WASI 0.3 (Preview 3) component with {@code wasmtime run} (the async canonical
- * ABI and stackful lifts are on by default in wasmtime 46+; only the synchronous
- * stream/future built-ins are still feature-gated). The {@code ci-spec.yaml} cases are
- * deterministic and do no file I/O / random / time / getenv, so the component's output is
- * identical to the Preview 1 WASM backend and is checked against the same
- * {@code expected} lines.
+ * ABI and stackful lifts are on by default; only the synchronous stream/future built-ins
+ * are still feature-gated). The {@code ci-spec.yaml} cases are deterministic and do no
+ * file I/O / random / time / getenv, so the component's output is identical to the
+ * Preview 1 WASM backend and is checked against the same {@code expected} lines.
  * <p>
  * Every backend runs the corpus TWICE, once per {@link Accel}: the default kernels and
  * again under {@code --simd}. That is the second axis, and it is a whole second pass
@@ -651,7 +650,7 @@ class CiSpecE2eTest {
 				// runtime-absolute-path case needs a preopen that can COVER an absolute
 				// path, and "." never does (.kb/read-load-streams.md). The concatenated
 				// program contains catching cases (handler-case &c), which put the whole
-				// module in EH mode; wasmtime 47+ enables exception handling by default.
+				// module in EH mode; wasmtime enables exception handling by default.
 				Result result = execLabeledCapture("run-wasm" + tag,
 						withArguments(List.of("wasmtime", "--dir", ".", "--dir", "/tmp", module)));
 				yield new BackendRun(splitLines(result.stdout()), result.stderr(), bytes);

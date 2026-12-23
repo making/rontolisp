@@ -163,17 +163,13 @@ final class WasmAsyncEmit {
 		else {
 			ctx.closureEnvSlot = -1;
 		}
-		// The spill array is the typed slot the prologue loads. The future every await
-		// polls is declared before the body, so before every region: a landing pad keeps
-		// it as it keeps any local declared ahead of it, and an await writes it before it
-		// reads it.
+		// The spill array is the typed slot the prologue loads. One local holds the
+		// future every await polls, which writes it before it reads it.
 		asyncResume.spillArraySlot = ARRAY_SLOT;
 		asyncResume.futureSlot = ctx.allocTemp();
 		asyncResume.deadSlots.set(asyncResume.futureSlot);
-		Set<String> capturedVars = WasmLandingPad.regionAssignedVars(bodyExprs, new HashSet<>(paramNames),
-				ctx.regionMemo);
-		capturedVars.addAll(FreeVarAnalyzer.findCapturedVars(bodyExprs, new HashSet<>(paramNames),
-				proto.functions.keySet(), ctx.captureMemo));
+		Set<String> capturedVars = FreeVarAnalyzer.findCapturedVars(bodyExprs, new HashSet<>(paramNames),
+				proto.functions.keySet(), ctx.captureMemo);
 		ctx.boxedVars = capturedVars;
 		// Opened after every parameter and capture slot exists: its locals are mirrored
 		// by the spill array like any other, so a resumed segment still knows its line.
@@ -212,8 +208,10 @@ final class WasmAsyncEmit {
 		java.util.BitSet writeThrough = new java.util.BitSet();
 		if (!asyncResume.sites.isEmpty()) {
 			am.ik.wasm.WasmMirroredLocals.Placement placement = am.ik.wasm.WasmMirroredLocals.place(body,
-					asyncResume.sites, carries(ctx), boxings, slot -> spillStore(arr, slot));
-			moveOffsets(ctx, placement);
+					asyncResume.sites, boxings, slot -> spillStore(arr, slot));
+			for (int[] ref : ctx.i64LocalRefs) {
+				ref[0] = placement.moved().applyAsInt(ref[0]);
+			}
 			body = placement.code();
 			writeThrough = placement.writeThrough();
 		}
@@ -283,8 +281,7 @@ final class WasmAsyncEmit {
 
 		// Assemble: local declaration ([1 x i32][N x (ref null eq)], then the i64 and
 		// typed scratch locals the body named) + prologue + body, its i64 placeholders
-		// resolved and its landing-pad pushes narrowed to the locals live after each pad
-		// (WasmLandingPad.narrowCarries).
+		// resolved.
 		byte[] bytes = WasmLispCompiler.assembleEntry(ctx, List.of(Type.I32),
 				List.of(ctx.frameTypeIndex, WasmLispCompiler.TYPE_HASH_BUCKETS), ctx.nextLocal - SPILL_BASE,
 				prologueBuf.toByteArray(), body);
@@ -326,30 +323,6 @@ final class WasmAsyncEmit {
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_SET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		return out.toByteArray();
-	}
-
-	// The body's landing-pad carries, as the placement reads them.
-	private static List<am.ik.wasm.WasmCarriedLocals.Carry> carries(WasmLispCompiler.Ctx ctx) {
-		List<am.ik.wasm.WasmCarriedLocals.Carry> carries = new ArrayList<>(ctx.carries.size());
-		for (int[] carry : ctx.carries) {
-			carries.add(new am.ik.wasm.WasmCarriedLocals.Carry(carry[0], carry[1], carry[2], carry[3]));
-		}
-		return carries;
-	}
-
-	// Moves what the context holds of body offsets -- its i64 placeholders and its
-	// carries -- to where the placement's stores put them: a carry's push and write-back
-	// keep their places against the instructions around them.
-	private static void moveOffsets(WasmLispCompiler.Ctx ctx, am.ik.wasm.WasmMirroredLocals.Placement placement) {
-		for (int[] ref : ctx.i64LocalRefs) {
-			ref[0] = placement.start().applyAsInt(ref[0]);
-		}
-		for (int[] carry : ctx.carries) {
-			carry[0] = placement.start().applyAsInt(carry[0]);
-			carry[1] = placement.end().applyAsInt(carry[1]);
-			carry[2] = placement.start().applyAsInt(carry[2]);
-			carry[3] = placement.end().applyAsInt(carry[3]);
-		}
 	}
 
 	/**

@@ -26,16 +26,11 @@ import am.ik.wasm.WasmCodeModel.Instr;
  * <p>
  * A local is stored after its writes when it has fewer writes than sites and none of them
  * is inside a loop: a site's store runs when the function leaves, a write's every time
- * the write runs, so a write a loop repeats would buy bytes with time. Nor when a write
- * of it is inside the block of a carry ({@link WasmCarriedLocals}) that carries it: a
- * carry's write-back is no write -- it puts back the value its push took, which the slot
- * holds as long as the block writes the local nowhere -- so a write inside would leave
- * the slot ahead of the local. The store after the write that takes a carried block's
- * result goes behind the write-back, which has to follow that write directly.
+ * the write runs, so a write a loop repeats would buy bytes with time.
  * <p>
  * Every branch names a label rather than an offset, so inserting instructions moves no
  * branch; the caller moves the byte offsets it holds into the code through the
- * placement's two maps. The emitter this serves and what it is worth: rontolisp's
+ * placement's map. The emitter this serves and what it is worth: rontolisp's
  * {@code .kb/async-await.md}, "What a suspend site costs".
  */
 public final class WasmMirroredLocals {
@@ -59,12 +54,9 @@ public final class WasmMirroredLocals {
 	 * @param code the code with its stores
 	 * @param writeThrough the locals stored after their writes, so never at a site; a
 	 * write the caller makes outside the code must be followed by the store too
-	 * @param start where the first byte of an instruction of the old code went: behind
-	 * the stores inserted in front of it
-	 * @param end where the first byte after an instruction of the old code went: in front
-	 * of the stores inserted behind it
+	 * @param moved where a byte of the old code went, by its offset
 	 */
-	public record Placement(byte[] code, BitSet writeThrough, IntUnaryOperator start, IntUnaryOperator end) {
+	public record Placement(byte[] code, BitSet writeThrough, IntUnaryOperator moved) {
 	}
 
 	/**
@@ -72,27 +64,21 @@ public final class WasmMirroredLocals {
 	 * @param code a function's instructions, its {@code end} included, without the locals
 	 * vector
 	 * @param sites the points where it may leave, in any order
-	 * @param carries the code's carries, as byte offsets in {@code code}
 	 * @param writesElsewhere per local, the writes the caller makes of it outside the
 	 * code (shorter than the highest local means none past its end)
 	 * @param store the instructions that store a local in its slot, which leave the stack
 	 * as they found it
 	 * @return the placement
 	 */
-	public static Placement place(byte[] code, List<Site> sites, List<WasmCarriedLocals.Carry> carries,
-			int[] writesElsewhere, IntFunction<byte[]> store) {
+	public static Placement place(byte[] code, List<Site> sites, int[] writesElsewhere, IntFunction<byte[]> store) {
 		if (sites.isEmpty()) {
-			return new Placement(code, new BitSet(), offset -> offset, offset -> offset);
+			return new Placement(code, new BitSet(), offset -> offset);
 		}
 		// The decoder reads a code entry: an empty locals vector in front, so every
 		// decoded offset is one past the code's own.
 		byte[] entry = new byte[code.length + 1];
 		System.arraycopy(code, 0, entry, 1, code.length);
 		List<Instr> instrs = WasmCodeModel.decodeStructure(entry).code();
-		int[] starts = new int[instrs.size()];
-		for (int i = 0; i < starts.length; i++) {
-			starts[i] = instrs.get(i).start - 1;
-		}
 		int[] sitesOf = new int[0];
 		for (Site site : sites) {
 			for (int local : site.locals()) {
@@ -102,11 +88,11 @@ public final class WasmMirroredLocals {
 				sitesOf[local]++;
 			}
 		}
-		Writes writes = Writes.of(instrs, starts, carries, sitesOf.length);
+		Writes writes = Writes.of(instrs, sitesOf.length);
 		BitSet writeThrough = new BitSet();
 		for (int local = 0; local < sitesOf.length; local++) {
 			int elsewhere = local < writesElsewhere.length ? writesElsewhere[local] : 0;
-			if (sitesOf[local] > 0 && !writes.atSites.get(local) && writes.count[local] + elsewhere < sitesOf[local]) {
+			if (sitesOf[local] > 0 && !writes.repeated.get(local) && writes.count[local] + elsewhere < sitesOf[local]) {
 				writeThrough.set(local);
 			}
 		}
@@ -156,9 +142,7 @@ public final class WasmMirroredLocals {
 			copied = insertion.offset();
 		}
 		out.write(code, copied, code.length - copied);
-		IntUnaryOperator start = offset -> offset + before[upperBound(at, offset)];
-		IntUnaryOperator end = offset -> offset + before[lowerBound(at, offset)];
-		return new Placement(out.toByteArray(), writeThrough, start, end);
+		return new Placement(out.toByteArray(), writeThrough, offset -> offset + before[upperBound(at, offset)]);
 	}
 
 	// The number of points at or below the offset.
@@ -177,26 +161,9 @@ public final class WasmMirroredLocals {
 		return lo;
 	}
 
-	// The number of points below the offset.
-	private static int lowerBound(int[] at, int offset) {
-		int lo = 0;
-		int hi = at.length;
-		while (lo < hi) {
-			int mid = (lo + hi) >>> 1;
-			if (at[mid] < offset) {
-				lo = mid + 1;
-			}
-			else {
-				hi = mid;
-			}
-		}
-		return lo;
-	}
-
 	/**
-	 * The writes of the code that count: every {@code local.set} and {@code local.tee}
-	 * but a carry's write-back, each with where a store behind it goes; per local, how
-	 * many, and whether one of them keeps the local's stores at its sites.
+	 * The writes of the code -- every {@code local.set} and {@code local.tee}, each with
+	 * where a store behind it goes; per local, how many, and whether a loop repeats one.
 	 */
 	private static final class Writes {
 
@@ -205,105 +172,45 @@ public final class WasmMirroredLocals {
 
 		final int[] count;
 
-		/**
-		 * The locals with a write inside a loop or inside a block that carries them.
-		 */
-		final BitSet atSites = new BitSet();
+		/** The locals with a write inside a loop. */
+		final BitSet repeated = new BitSet();
 
 		private Writes(int locals) {
 			this.count = new int[locals];
 		}
 
-		static Writes of(List<Instr> instrs, int[] starts, List<WasmCarriedLocals.Carry> carries, int locals) {
+		static Writes of(List<Instr> instrs, int locals) {
 			Writes writes = new Writes(locals);
-			int n = instrs.size();
-			boolean[] writeBack = new boolean[n];
-			// A store behind the write that ends where a write-back begins goes behind
-			// the write-back: the write-back's first instruction to its end.
-			int[] behind = new int[n];
-			Arrays.fill(behind, -1);
-			// Per carried block's opener, the carry whose push is in front of it.
-			int[] carryAt = new int[n];
-			Arrays.fill(carryAt, -1);
-			int[] pushFrom = new int[carries.size()];
-			int[] blockOf = new int[carries.size()];
-			for (int k = 0; k < carries.size(); k++) {
-				WasmCarriedLocals.Carry carry = carries.get(k);
-				int push = index(starts, carry.pushStart());
-				int block = index(starts, carry.pushEnd());
-				int pop = index(starts, carry.popStart());
-				int popEnd = index(starts, carry.popEnd());
-				if (push < 0 || block < 0 || pop < 0 || popEnd < 0) {
-					throw new IllegalStateException(
-							"WasmMirroredLocals: " + carry + " does not start and end at instruction boundaries");
-				}
-				for (int i = pop; i < popEnd; i++) {
-					writeBack[i] = true;
-				}
-				behind[pop] = carry.popEnd();
-				pushFrom[k] = push;
-				blockOf[k] = block;
-				carryAt[block] = k;
-			}
-			// Per local, how many open blocks carry it; per open construct, the carry
-			// whose block it is, or -1.
-			int[] carried = new int[locals];
 			int loops = 0;
 			int[] openers = new int[16];
-			int[] openCarries = new int[16];
 			int depth = 0;
-			for (int i = 0; i < n; i++) {
-				Instr in = instrs.get(i);
+			for (Instr in : instrs) {
 				if (in.isOpener()) {
 					if (depth == openers.length) {
 						openers = Arrays.copyOf(openers, depth * 2);
-						openCarries = Arrays.copyOf(openCarries, depth * 2);
 					}
-					openers[depth] = in.op;
-					openCarries[depth++] = carryAt[i];
+					openers[depth++] = in.op;
 					if (in.op == Instruction.LOOP) {
 						loops++;
 					}
-					if (carryAt[i] >= 0) {
-						carry(instrs, pushFrom[carryAt[i]], i, carried, 1);
-					}
 				}
 				else if (in.op == Instruction.END && depth > 0) {
-					depth--;
-					if (openers[depth] == Instruction.LOOP) {
+					if (openers[--depth] == Instruction.LOOP) {
 						loops--;
 					}
-					int k = openCarries[depth];
-					if (k >= 0) {
-						carry(instrs, pushFrom[k], blockOf[k], carried, -1);
+				}
+				else if (in.op == Instruction.SET_LOCAL || in.op == Instruction.TEE_LOCAL) {
+					int local = (int) in.a;
+					if (local < locals) {
+						writes.count[local]++;
+						if (loops > 0) {
+							writes.repeated.set(local);
+						}
+						writes.found.add(new int[] { local, in.end - 1 });
 					}
 				}
-				// A write-back puts back what the push took, which the slot holds.
-				if (!isWrite(in) || writeBack[i]) {
-					continue;
-				}
-				int local = (int) in.a;
-				if (local >= locals) {
-					continue;
-				}
-				writes.count[local]++;
-				if (loops > 0 || carried[local] > 0) {
-					writes.atSites.set(local);
-				}
-				int storeAt = i + 1 < n && behind[i + 1] >= 0 ? behind[i + 1] : in.end - 1;
-				writes.found.add(new int[] { local, storeAt });
 			}
 			return writes;
-		}
-
-		// Counts the locals a push takes in front of its block as carried, or no longer.
-		private static void carry(List<Instr> instrs, int push, int block, int[] carried, int delta) {
-			for (int i = push; i < block; i++) {
-				int local = (int) instrs.get(i).a;
-				if (local < carried.length) {
-					carried[local] += delta;
-				}
-			}
 		}
 
 		int size() {
@@ -316,16 +223,6 @@ public final class WasmMirroredLocals {
 
 		int storeAt(int write) {
 			return this.found.get(write)[1];
-		}
-
-		private static boolean isWrite(Instr in) {
-			return in.op == Instruction.SET_LOCAL || in.op == Instruction.TEE_LOCAL;
-		}
-
-		// The instruction starting at this offset, or -1 when none does.
-		private static int index(int[] starts, int offset) {
-			int i = Arrays.binarySearch(starts, offset);
-			return i >= 0 ? i : -1;
 		}
 
 	}

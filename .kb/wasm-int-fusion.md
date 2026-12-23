@@ -249,7 +249,7 @@ levels never measure. `tryCompile` (value), `tryCompileCompare` (the i32 truth; 
 caller's either way) and `tryCompileRaw` (a packed store's value) each hand over their caller's
 unfused path; each trial writes into the body, is measured (an i64 local reference at its final
 width, not its 3-byte placeholder) and taken back (`Mark`: bytes, locals, i64 references,
-scratch locals, landing-pad carries), and the winner is written for real.
+scratch locals), and the winner is written for real.
 
 - **A trial compiles no user code.** Every compound leaf form (`ExprLeaf.expr`,
   `ArefLeaf.arrayExpr`, and the operand under each `the`) is read from a placeholder local in

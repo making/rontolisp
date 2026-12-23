@@ -6,7 +6,7 @@ compile time** (no condition objects in its value model).
 
 wasm-GC catching uses the WebAssembly exception-handling proposal and is GATED: only a program
 containing one of the three catching forms is compiled in **EH mode** (one `$lisp-cond` tag,
-`try_table`/`throw`) and only such a program needs wasmtime 37+. Anything else is byte-identical to
+`try_table`/`throw`). Anything else is byte-identical to
 a build that never knew about EH -- unless `--report-locations` asks for the uncaught report
 ("Location lines on wasm-GC" below).
 
@@ -31,7 +31,8 @@ a build that never knew about EH -- unless `--report-locations` asks for the unc
 
 ## Phase 1 -- unwind-protect
 `LispEvaluator.evalUnwindProtect`, `JvmUnwindProtectCompiler` (method exception table),
-`WasmUnwindProtectCompiler` (`try_table (catch_all_ref $u)`, landing = cleanups then `throw_ref`).
+`WasmUnwindProtectCompiler` (`try_table (catch $lisp-cond $u)`, landing = cleanups, then the payload
+thrown again on its tag).
 A cleanup that signals replaces the pending unwind (CL: newer exit wins).
 
 - JVM handler frames are computed as the class is written ([stack-map-frames.md](stack-map-frames.md));
@@ -584,10 +585,9 @@ by `cli/WasmReportLocationsTest` (each case against the interpreter's own output
   rethrow keeps the inner frames' note. Rules = `ConditionTrace`'s (`Ctx.ucWrittenIn`). So every
   rethrow keeps the payload: `%hb-guard` stores into the payload it caught rather than consing a new
   one (under the option only) -- a fresh payload lost the handler frame's lines.
-- **A landing pad inside a frame notes first** (`notePad`): its refresh
-  ([wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md)) would put the line local back to the
-  region's entry. The position locals stay out of the pad's push (`positionSlot`); `resyncPad`
-  resets them after.
+- **A landing pad inside a frame notes first** (`notePad`), while the position locals hold the
+  throw's place: the pad's own code moves them, and the frame's catch would see that once the pad
+  rethrows. `resyncPad` then sets them to the region's entry, where the compile-time track goes on.
 - **An await rewinds the note** (`_uncaught_reawait(future, payload)`): the first await records a
   snapshot keyed by the future, each later one restores it.
 - **Texts ride with their frame**: name and hop text are unspelled literals in the frame's own landing
@@ -2377,6 +2377,6 @@ all, so **`restart-case` alone unblocks nothing real**.
   `runtime-type-dispatch-residue`,
   `runtime-type-dispatch-and-symbol-designators`, `postmodern-language-incidentals`, plus the
   `standalone:` list. Their presence puts the concatenated program in EH mode; wasmtime
-  47+ enables exception handling by default, so `CiSpecE2eTest.runBackend` passes no
+  enables exception handling by default, so `CiSpecE2eTest.runBackend` passes no
   `-W` flag to either invocation.
   `ParseNumberE2eTest` and `JzonE2eTest` cover the report text and the runtime dispatch.

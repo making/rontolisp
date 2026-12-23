@@ -27,11 +27,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class WasmInlinerTest {
 
-	// Type 0: (i32 i32) -> i32; type 1: (i32) -> i32; type 2: () -> i32.
+	// Type 0: (i32 i32) -> i32; type 1: (i32) -> i32; type 2: () -> i32; type 3, tag 0's:
+	// (i32) -> ().
 	private static final Consumer<TypeDef> TYPES = types -> types
 		.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 })
 		.addFunc(new Type[] { Type.I32 }, new Type[] { Type.I32 })
-		.addFunc(new Type[] {}, new Type[] { Type.I32 });
+		.addFunc(new Type[] {}, new Type[] { Type.I32 })
+		.addFunc(new Type[] { Type.I32 }, new Type[] {});
 
 	private static byte[] module(int[] funcTypes, List<byte[]> bodies, Map<String, Integer> exports) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -40,6 +42,7 @@ class WasmInlinerTest {
 				functions.addFunction(t);
 			}
 		})
+			.writeTagSection(tags -> tags.addTag(3))
 			.writeExport(ex -> exports.forEach((name, index) -> ex.addExport(name, ExternalKind.FUNCTION, index)))
 			.writeCode(code -> {
 				for (byte[] body : bodies) {
@@ -384,23 +387,31 @@ class WasmInlinerTest {
 		assertThat(WasmInliner.inline(module)).isSameAs(module);
 	}
 
+	/** {@code block { try_table (catch_all 0) { GUARDED } }}. */
+	private static void guarded(WasmWriter w, Consumer<WasmWriter> guarded) {
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.TRY_TABLE, 0x40);
+		w.writeUnsignedLeb128(1);
+		w.write(Instruction.CATCH_ALL);
+		w.writeUnsignedLeb128(0);
+		guarded.accept(w);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+	}
+
 	@Test
-	void aBodyHoldingATryTableStaysOutOfLine() {
-		// Moved, the try_table's catch edge would carry every caller local that is live
-		// across the call site, and the body's own landing pad refreshes only its own
-		// (.kb/wasm-landing-pad-refresh.md). The same body without it moves.
-		byte[] guarded = body(0, w -> {
+	void aBodyHoldingATryTableMovesWithItsHandler() {
+		// A catch's label counts from outside its try_table: 1 is the callee's own body,
+		// tag 0's i32 its answer, which the wrapping block takes over, and 0 the block.
+		byte[] body = body(0, w -> {
 			w.write(Instruction.BLOCK, 0x40);
 			w.write(Instruction.TRY_TABLE, 0x40);
-			w.writeUnsignedLeb128(1);
-			w.write(Instruction.CATCH_ALL);
-			w.writeUnsignedLeb128(0);
+			w.writeUnsignedLeb128(2);
+			w.write(Instruction.CATCH, 0, 1);
+			w.write(Instruction.CATCH_ALL, 0);
+			op(w, Instruction.CALL, 2);
+			w.write(Instruction.DROP);
 			w.write(Instruction.END);
-			w.write(Instruction.END);
-			op(w, Instruction.GET_LOCAL, 0);
-		});
-		byte[] plain = body(0, w -> {
-			w.write(Instruction.BLOCK, 0x40);
 			w.write(Instruction.END);
 			op(w, Instruction.GET_LOCAL, 0);
 		});
@@ -408,14 +419,91 @@ class WasmInlinerTest {
 			constant(w, 7);
 			op(w, Instruction.CALL, 0);
 		});
-		byte[] module = module(new int[] { 1, 2 }, List.of(guarded, caller), Map.of("g", 1));
-		assertThat(WasmInliner.inline(module)).isSameAs(module);
+		byte[] called = body(0, w -> constant(w, 3));
 
-		// The control: the constant argument substituted for the parameter read, the call
-		// gone.
-		byte[] control = module(new int[] { 1, 2 }, List.of(plain, caller), Map.of("g", 1));
-		assertThat(opcodes(inlineAndValidate(control), 1)).containsExactly(Instruction.BLOCK, Instruction.END,
-				Instruction.I32_CONST, Instruction.END);
+		byte[] inlined = inlineAndValidate(
+				module(new int[] { 1, 2, 2 }, List.of(body, caller, called), Map.of("g", 1, "h", 2)));
+
+		assertThat(opcodes(inlined, 1)).containsExactly(Instruction.BLOCK, Instruction.BLOCK, Instruction.TRY_TABLE,
+				Instruction.CALL, Instruction.DROP, Instruction.END, Instruction.END, Instruction.I32_CONST,
+				Instruction.END, Instruction.END);
+		assertThat(Objects.requireNonNull(decode(inlined, 1).code().get(2).catches).stream().map(c -> c.label()))
+			.containsExactly(1, 0);
+	}
+
+	@Test
+	void aBodyItsPlaceWouldChangeStaysOutOfLine() {
+		Consumer<WasmWriter> tail = w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.RETURN_CALL, 2);
+		};
+		Consumer<WasmWriter> call = w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.CALL, 2);
+			w.write(Instruction.RETURN);
+		};
+		// A tail call leaves its frame's handler, which the plain call it would become
+		// runs under.
+		byte[] plainSite = body(0, w -> {
+			constant(w, 7);
+			op(w, Instruction.CALL, 0);
+		});
+		assertMoves(false, body(0, w -> {
+			guarded(w, tail);
+			constant(w, 0);
+		}), plainSite);
+		assertMoves(true, body(0, w -> {
+			guarded(w, call);
+			constant(w, 0);
+		}), plainSite);
+		// And the callee of one runs outside the caller's, which its moved body would
+		// run under.
+		Consumer<WasmWriter> tailSite = w -> {
+			constant(w, 7);
+			op(w, Instruction.RETURN_CALL, 0);
+		};
+		assertMoves(false, SQUARE, body(0, w -> {
+			guarded(w, tailSite);
+			constant(w, 0);
+		}));
+		assertMoves(true, SQUARE, body(0, tailSite));
+		// A local read before it is written holds its type's default at every entry, and
+		// what the last pass left there in a loop.
+		byte[] readsItsDefault = body(1, w -> {
+			op(w, Instruction.GET_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.TEE_LOCAL, 1);
+			w.write(Instruction.I32_ADD);
+		});
+		byte[] writesItFirst = body(1, w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			op(w, Instruction.TEE_LOCAL, 1);
+			op(w, Instruction.GET_LOCAL, 1);
+			w.write(Instruction.I32_ADD);
+		});
+		byte[] inALoop = body(0, w -> {
+			w.write(Instruction.LOOP, 0x40);
+			constant(w, 7);
+			op(w, Instruction.CALL, 0);
+			op(w, Instruction.BR_IF, 0);
+			w.write(Instruction.END);
+			constant(w, 0);
+		});
+		assertMoves(false, readsItsDefault, inALoop);
+		assertMoves(true, readsItsDefault, plainSite);
+		assertMoves(true, writesItFirst, inALoop);
+	}
+
+	/** Whether the first body, called from the second alone, moves there. */
+	private static void assertMoves(boolean moves, byte[] callee, byte[] caller) {
+		byte[] increment = body(0, w -> {
+			op(w, Instruction.GET_LOCAL, 0);
+			constant(w, 1);
+			w.write(Instruction.I32_ADD);
+		});
+		byte[] module = module(new int[] { 1, 2, 1 }, List.of(callee, caller, increment), Map.of("g", 1, "h", 2));
+		validate(module);
+		assertThat(inlineAndValidate(module) != module).isEqualTo(moves);
 	}
 
 	@Test

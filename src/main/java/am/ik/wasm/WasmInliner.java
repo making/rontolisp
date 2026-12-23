@@ -51,10 +51,13 @@ import org.jspecify.annotations.Nullable;
  * {@code .kb/optimize-dead-code-elimination.md}, "The single-call-site move".
  * <p>
  * Out of scope: a callee that is exported, named by the start section, pinned by the
- * caller, recursive, its own caller, or holding a {@code try_table} (the caller's live
- * locals would cross its catch edge, see {@code shapeOf}). A callee reached through
- * {@code ref.func} would be too -- {@link WasmCodeModel} refuses to decode one, which
- * takes the whole module out.
+ * caller, recursive or its own caller; and one its place would change -- a tail call to
+ * it out of a {@code try_table} of the caller, or a tail call out of one of its own where
+ * the site is no tail call, either of which leaves the handler the moved code would run
+ * under, and a local it reads before writing it, at a site in a loop: that local is the
+ * type's default at every entry of the function, not at every pass of the loop. A callee
+ * reached through {@code ref.func} would be too -- {@link WasmCodeModel} refuses to
+ * decode one, which takes the whole module out.
  * <p>
  * Chains are handled bottom-up: the candidate set is computed ONCE, from the untouched
  * module, and ordered so that a callee is filled in before it is itself moved. The stale
@@ -87,6 +90,12 @@ public final class WasmInliner {
 	private static final int OP_LOCAL_TEE = 0x22;
 
 	private static final int OP_BLOCK = 0x02;
+
+	private static final int OP_LOOP = 0x03;
+
+	private static final int OP_IF = 0x04;
+
+	private static final int OP_ELSE = 0x05;
 
 	private static final int OP_END = 0x0B;
 
@@ -366,13 +375,35 @@ public final class WasmInliner {
 			int calleeTypeIdx, TypeSection types, int callee) {
 		Caller callerCode = rewritten ? Caller.scanned(callerEntry, types) : Caller.decoded(callerEntry, types);
 		int at = -1;
+		// What is open at the call site.
+		boolean underHandler = false;
+		boolean inLoop = false;
+		int[] openers = new int[16];
+		int depth = 0;
+		int handlers = 0;
+		int loops = 0;
 		for (int i = 0; i < callerCode.size(); i++) {
 			int op = callerCode.op(i);
-			if ((op == OP_CALL || op == OP_RETURN_CALL) && callerCode.immediate(i) == callee) {
+			if (op == OP_BLOCK || op == OP_LOOP || op == OP_IF || op == OP_TRY_TABLE) {
+				if (depth == openers.length) {
+					openers = java.util.Arrays.copyOf(openers, depth * 2);
+				}
+				openers[depth++] = op;
+				handlers += op == OP_TRY_TABLE ? 1 : 0;
+				loops += op == OP_LOOP ? 1 : 0;
+			}
+			else if (op == OP_END && depth > 0) {
+				int opener = openers[--depth];
+				handlers -= opener == OP_TRY_TABLE ? 1 : 0;
+				loops -= opener == OP_LOOP ? 1 : 0;
+			}
+			else if ((op == OP_CALL || op == OP_RETURN_CALL) && callerCode.immediate(i) == callee) {
 				if (at >= 0) {
 					return null; // not the single call site this pass was promised
 				}
 				at = i;
+				underHandler = handlers > 0;
+				inLoop = loops > 0;
 			}
 		}
 		if (at < 0) {
@@ -391,12 +422,16 @@ public final class WasmInliner {
 		// calling
 		// back through the dispatcher).
 		boolean tailSite = callerCode.op(at) == OP_RETURN_CALL;
+		if (tailSite && underHandler) {
+			// The tail call leaves the caller's frame, and its handler with it.
+			return null;
+		}
 		Body calleeBody = WasmCodeModel.decode(calleeEntry, types);
 		List<Instr> moved = calleeBody.code();
 		FuncType calleeType = types.func(calleeTypeIdx);
 		int params = calleeType.params().size();
 		Shape shape = shapeOf(moved, params, callee, tailSite);
-		if (shape == null) {
+		if (shape == null || inLoop && readsADefault(moved, params)) {
 			return null;
 		}
 
@@ -583,10 +618,12 @@ public final class WasmInliner {
 		int[] writes = new int[params];
 		boolean needsBlock = false;
 		int depth = 0;
+		int handlers = 0;
 		for (int k = 0; k < code.size(); k++) {
 			Instr in = code.get(k);
 			if (in.op == OP_END && in.match >= 0) {
 				depth--;
+				handlers -= code.get(in.match).op == OP_TRY_TABLE ? 1 : 0;
 			}
 			switch (in.op) {
 				case OP_LOCAL_GET -> {
@@ -611,10 +648,14 @@ public final class WasmInliner {
 				// the caller at a plain call site it becomes a plain call and a branch
 				// out of the wrapping block (writeMovedBody), which keeps the stack
 				// exactly as deep as the tail call kept it: the callee's frame is gone
-				// either way. At a tail site it stays a tail call (merge).
+				// either way. At a tail site it stays a tail call (merge). Out of a
+				// handler it stays where it is: the plain call would run under it.
 				case OP_RETURN_CALL -> {
 					if (in.a == callee) {
 						return null; // recursive: the moved body would call a dead entry
+					}
+					if (handlers > 0 && !tailSite) {
+						return null;
 					}
 					// A tail call that is the body's LAST instruction (before the final
 					// end, at depth 0) falls off the end as a plain call would: no block.
@@ -630,14 +671,12 @@ public final class WasmInliner {
 						needsBlock |= label >= depth;
 					}
 				}
-				// A body with a try_table stays out of line: moved, it would put
-				// every caller local live across the call site across its catch
-				// edge, where wasmtime's Cranelift can hand the landing pad a value
-				// from BEFORE a call that moved the object (rontolisp's
-				// .kb/wasm-landing-pad-refresh.md). The body's own pad refreshes
-				// its own locals, never the caller's.
+				// A catch's label counts from outside its try_table.
 				case OP_TRY_TABLE -> {
-					return null;
+					for (WasmCodeModel.Catch c : java.util.Objects.requireNonNull(in.catches)) {
+						needsBlock |= c.label() >= depth;
+					}
+					handlers++;
 				}
 				case OP_CALL -> {
 					if (in.a == callee) {
@@ -657,6 +696,29 @@ public final class WasmInliner {
 			stackHandOver = in.op == OP_LOCAL_GET && in.a == i && reads[i] == 1 && writes[i] == 0;
 		}
 		return new Shape(reads, writes, stackHandOver, needsBlock);
+	}
+
+	// Whether the body may read a local of its own that nothing wrote since its entry,
+	// so its type's default. A write counts for the reads behind it up to the end of the
+	// construct it stands in, as it does for the validator where a type has no default.
+	private static boolean readsADefault(List<Instr> code, int params) {
+		java.util.BitSet written = new java.util.BitSet();
+		java.util.Deque<java.util.BitSet> outer = new java.util.ArrayDeque<>();
+		for (Instr in : code) {
+			if (in.op == OP_ELSE || in.op == OP_END && in.match >= 0) {
+				written = outer.pop();
+			}
+			if (in.op == OP_ELSE || in.isOpener()) {
+				outer.push((java.util.BitSet) written.clone());
+			}
+			else if (in.op == OP_LOCAL_SET || in.op == OP_LOCAL_TEE) {
+				written.set((int) in.a);
+			}
+			else if (in.op == OP_LOCAL_GET && in.a >= params && !written.get((int) in.a)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	// The callee's instructions, renumbered into the caller: a parameter read becomes its

@@ -167,8 +167,6 @@ Component traps the corpus found:
   `WasmLispCompilerIntegrationTest.componentImportLetsLispDriveWasiHttpAcrossSeparatelyImportedInterfaces`
   and `componentImportDropsResourcesSoALispRequestCanCarryABody` drop it after the body for the same
   reason.
-- A region catching a signal on a RESUMED frame must not restore `$rt` to the resume route
-  (`.kb/wasm-landing-pad-refresh.md`, "`$rt`").
 - The method is validated at the call (outside any handler), and `%fetch-run` builds and sends
   INSIDE its async body, so build or transport failure rejects the future.
 - **wasi:http ends a cut-short body exactly like a whole one** and puts the `error-code` in the

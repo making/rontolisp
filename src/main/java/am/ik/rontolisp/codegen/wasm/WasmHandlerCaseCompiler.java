@@ -107,11 +107,6 @@ final class WasmHandlerCaseCompiler {
 			ctx.wasmCtrlDepth++;
 			blockExitDepth = ctx.wasmCtrlDepth;
 		}
-		// The landing-pad discipline (WasmLandingPad): the live locals ride the operand
-		// stack beneath block $h and the pad pops them back before it reads anything.
-		WasmLandingPad.Kept kept = WasmLandingPad.keepLocalsAlive(ctx);
-		// Allocated AFTER the push: a slot among the kept ones would be popped back over
-		// the payload just stashed in it.
 		int payloadSlot = ctx.allocTemp();
 		int condSlot = ctx.allocTemp();
 		// block $h (result (ref null eq)) -- the landing pad, receiving the payload.
@@ -181,12 +176,11 @@ final class WasmHandlerCaseCompiler {
 		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // block $h
-		// Landing pad: the payload cons is on the stack. Stash it, pop the kept locals
-		// back, depth--, split it into the condition instance (car) and the message
-		// (cdr), synthesize a simple-error from the message when the instance is nil.
+		// Landing pad: the payload cons is on the stack. Stash it, depth--, split it
+		// into the condition instance (car) and the message (cdr), synthesize a
+		// simple-error from the message when the instance is nil.
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(payloadSlot);
-		WasmLandingPad.refresh(ctx, kept);
 		WasmUncaughtLocations.notePad(ctx, payloadSlot);
 		emitDepthAdjust(ctx, false);
 		if (ctx.handlersReadNoClass) {
@@ -320,9 +314,6 @@ final class WasmHandlerCaseCompiler {
 		ctx.writer.writeRefType(true, Type.EQ.code());
 		ctx.wasmCtrlDepth++;
 		int doneDepth = ctx.wasmCtrlDepth;
-		// The landing-pad discipline (WasmLandingPad), as in compile(); the payload and
-		// condition temps are allocated after the push so the pops leave them alone.
-		WasmLandingPad.Kept kept = WasmLandingPad.keepLocalsAlive(ctx);
 		int payloadSlot = ctx.allocTemp();
 		int condSlot = ctx.allocTemp();
 		// block $h (result (ref null eq)) -- the landing pad, receiving the payload.
@@ -346,12 +337,11 @@ final class WasmHandlerCaseCompiler {
 		ctx.writer.writeUnsignedLeb128(ctx.wasmCtrlDepth - doneDepth);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END); // block $h
-		// Landing pad: stash the payload, pop the kept locals back, pass on a payload
-		// saying the handlers ran -- its cdr opens on nil -- as it came, split any other,
-		// synthesize when the instance is nil.
+		// Landing pad: stash the payload, pass on a payload saying the handlers ran --
+		// its cdr opens on nil -- as it came, split any other, synthesize when the
+		// instance is nil.
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(payloadSlot);
-		WasmLandingPad.refresh(ctx, kept);
 		WasmUncaughtLocations.notePad(ctx, payloadSlot);
 		int messageSlot = ctx.allocTemp();
 		emitPayloadHalf(payloadSlot, 1, ctx);

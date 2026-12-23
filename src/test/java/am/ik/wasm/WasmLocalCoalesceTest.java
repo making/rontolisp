@@ -128,9 +128,23 @@ class WasmLocalCoalesceTest {
 			w.write(Instruction.BR_IF);
 			w.writeUnsignedLeb128(0);
 			w.write(Instruction.END);
-		}), Arguments.of("read by a catch's code after a call that may throw", (Consumer<WasmWriter>) w -> {
-			// block $done { block $caught { try_table (catch_all $caught) { 0 = 1;
-			// 1 = 2; call; read 1; br $done } } read 0 }
+		}), Arguments.of("read by a catch's code after a call that may throw", caught(w -> {
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(0);
+		})), Arguments.of("read by a catch's code after a call through a reference", caught(w -> {
+			w.write(Instruction.REF_NULL);
+			w.writeUnsignedLeb128(0);
+			w.write(Instruction.CALL_REF);
+			w.writeUnsignedLeb128(0);
+		})));
+	}
+
+	/**
+	 * block $done { block $caught { try_table (catch_all $caught) { 0 = 1; 1 = 2; read 1;
+	 * CALL; 0 = 3; br $done } } read 0 }: what the catch reads is 0 as the call found it.
+	 */
+	private static Consumer<WasmWriter> caught(Consumer<WasmWriter> call) {
+		return w -> {
 			w.write(Instruction.BLOCK, 0x40);
 			w.write(Instruction.BLOCK, 0x40);
 			w.write(Instruction.TRY_TABLE, 0x40);
@@ -139,16 +153,16 @@ class WasmLocalCoalesceTest {
 			w.writeUnsignedLeb128(0);
 			set(w, 0, 1);
 			set(w, 1, 2);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(0);
 			read(w, 1);
+			call.accept(w);
+			set(w, 0, 3);
 			w.write(Instruction.BR);
 			w.writeUnsignedLeb128(2);
 			w.write(Instruction.END);
 			w.write(Instruction.END);
 			read(w, 0);
 			w.write(Instruction.END);
-		}));
+		};
 	}
 
 }

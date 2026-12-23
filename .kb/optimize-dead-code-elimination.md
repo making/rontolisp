@@ -421,15 +421,17 @@ The pass: 0.5 s warm (1.8 cold) over the Boot module, 0.15 over `rest-controller
 / 2,832.08; each public address answers as the JDK.
 
 - **An exception reaches a handler from every call and throw inside a `try_table`**: an edge to
-  each catch label (resolved outside it) and to the next `try_table` out, as `WasmCarriedLocals`;
-  a tail call's callee throws past the frame.
+  each catch label (resolved outside it) and to the next `try_table` out; a tail call's callee
+  throws past the frame. **`call_ref` ends its block there as `call` does** (fixed 2026-12-23): a
+  local written behind one in the same block had read as dead at the catch, which the landing
+  pads' refresh hid.
 - **Every local holds its type's default where the function starts**: one read before any write
   is live from the entry, and two such hold one value until a write.
 - **Parameters keep their slots and take no local's**: a written parameter makes
   `WasmI31Arguments` skip its callee.
 - **The flow follows exactly `WasmCodeModel`'s subset**: the decoder throws on the rest
-  (`call_indirect`, `call_ref`, `br_on_null`, the legacy `try`) and the body stays as it is. A
-  decoder that learns a branch or a call has to teach this flow and `WasmCarriedLocals`' too.
+  (`call_indirect`, `br_on_null`, the legacy `try`) and the body stays as it is. A decoder that
+  learns a branch or a call has to teach this flow.
 - A body whose solution would take more than 2^27 bits (candidates x flow nodes, candidates
   squared) stays as it is.
 
@@ -718,10 +720,12 @@ BOTH wasm backends, at every `eliminatesDeadCode()` level. A defined function `c
 one place has its body moved to that call site and is left UNREFERENCED for the shake. Nothing is
 renumbered here, so an `OwnedDataSegment` claim or a `-Drontolisp.wasm.debug-func-sizes` name map
 still reads in the module's own indices. Declined: a callee PINNED by the backend
-(`WasmLispCompiler` pins the case-fold owners: their segment claim names them by index); a callee
-holding a `try_table` (moved, its catch edge would carry every caller local live across the call
-site, which its pad does not refresh, `.kb/wasm-landing-pad-refresh.md`); a module with a table or
-element section.
+(`WasmLispCompiler` pins the case-fold owners: their segment claim names them by index); a tail
+call to it out of the caller's `try_table`, or one out of its own at a site that is no tail call (a
+`return_call` leaves the handler, the moved code would run under it: a `--report-locations` frame
+makes both); a callee reading a local of its own before writing it, at a site in a loop (the
+default is the entry's, not the pass's); a module with a table or element section. A callee holding
+a `try_table` moves since 2026-12-23 ([wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md)).
 
 **The move alone is a LOSS** -- `wasm-opt --inlining` leaves `zlib` BIGGER, because handed-over
 arguments become `local.set`/`local.get` pairs and every local index past 127 costs a second byte.

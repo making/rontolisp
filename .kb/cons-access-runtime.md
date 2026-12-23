@@ -44,7 +44,7 @@ level alone, never by the program:
   (`WasmCodeModel.CastBranch`, `Instr.isCastBranch`, label in `Instr.a`) and treats it as a
   `br_if` wherever branches are followed: `WasmSections.scanGc` records its two heap types (the
   shaker renumbers the target), `WasmInliner.shapeOf` wraps a moved body whose cast branch
-  leaves it, `WasmCarriedLocals` gives it both CFG edges, and `WasmRefTypeFolder` splits the
+  leaves it, `WasmLocalCoalesce` gives it both CFG edges, and `WasmRefTypeFolder` splits the
   operand's set between the label and the fall-through ([wasm-ref-type-fold.md](wasm-ref-type-fold.md)).
   `WasmLocalSink` and `WasmPeephole` see an opaque instruction (an unknown stack effect ends an
   expression walk), which is all they need.

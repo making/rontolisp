@@ -3872,7 +3872,7 @@ class WasmLispCompilerIntegrationTest {
 		// wasi:cli/stdout.write-via-stream + the async stream/future built-ins, parking
 		// on a blocking waitable-set.wait) with ZERO wasmtime flags -- the exports are
 		// async lifts (only an async-typed task may block), which is base
-		// component-model-async, default-on in wasmtime 46+. Interpreter-identical
+		// component-model-async, on by default in wasmtime. Interpreter-identical
 		// print output ahead of the WAVE-printed return value. A :string export (with
 		// its heap-popping post-return) composes in the same component.
 		String program = """
@@ -5903,16 +5903,17 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void landingPadsReadFreshReferencesAfterACollectionDuringTheUnwind() throws Exception {
-		// .kb/wasm-landing-pad-refresh.md: a local read in a handler-case clause, an
-		// unwind-protect cleanup, or after a catch used to reach the landing pad as a
-		// Cranelift exceptional-edge ARGUMENT -- evaluated before the throwing call --
-		// whenever the protected body had calls both before and inside a loop with a
-		// two-way merge. A collection during that call moved the object and the pad read
-		// the pre-move reference (a cast failure in the whole-corpus run, "stale" here:
-		// eq against the same object through a global). 5M conses exceed every pregrow
-		// size, so the collection during lp-churn is certain. The fourth probe assigns
-		// the variable INSIDE the body: the pad must see the assignment, not the entry
-		// snapshot, which is what boxes such a variable.
+		// .kb/wasm-landing-pad-refresh.md: below the documented wasmtime floor a local
+		// read in a handler-case clause, an unwind-protect cleanup, or after a catch
+		// reaches the landing pad as a Cranelift exceptional-edge ARGUMENT -- evaluated
+		// before the throwing call -- whenever the protected body has calls both before
+		// and inside a loop with a two-way merge. A collection during that call moves the
+		// object and the pad reads the pre-move reference ("stale" here: eq against the
+		// same object through a global, then a cast failure). 5M conses exceed every
+		// pregrow size, so the collection during lp-churn is certain. lp-nop stores what
+		// it is given: the wasm passes drop a call of a pure function whose value goes
+		// unread, and without those calls the shape is gone. The fourth probe assigns
+		// the variable INSIDE the body: the pad must see the assignment.
 		String source = """
 				(defvar *lp-saved* nil)
 				(defvar *lp-cleanup* nil)
@@ -17211,18 +17212,23 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void componentBodyGoesOnPastARegionThatCaughtAfterASuspension() throws Exception {
 		// A region (handler-case, catch) whose protected await SUSPENDED lands on the
-		// RESUMED frame -- and the body must go on past it. The landing pad used to
-		// restore the resume-target local ($rt) to the state the resume had routed
-		// through, so every statement after the region read as "a later segment" and
-		// was skipped: the rest of an async body, and at the top level the rest of the
-		// program, silently never ran (the process exited 0 after the first catch).
+		// RESUMED frame -- and the body must go on past it: a pad that put the
+		// resume-target local ($rt) back to the state the resume had routed through made
+		// every statement after the region read as "a later segment" -- the rest of an
+		// async body, and at the top level the rest of the program, silently never ran.
+		// What the region assigned before and after the suspension is what the clause
+		// reads.
 		assertThat(compileAndRunComponent("""
 				(defvar *f* (rontolisp::%future-new))
 				(rontolisp:async-defun task ()
-				  (let ((first (handler-case (rontolisp:await *f*) (error (e) :caught))))
+				  (let* ((stage nil)
+				         (first (handler-case (progn (push :entered stage) (rontolisp:await *f*))
+				                  (error (e) (push :caught stage)))))
 				    (print first)
 				    (print :after-the-handler)
-				    (print (handler-case (rontolisp:await *f*) (error (e) :caught-again)))
+				    (print (handler-case (progn (rontolisp:await (rontolisp:wait-for 1)) (push :resumed stage)
+				                                (rontolisp:await *f*))
+				             (error (e) (push :caught-again stage))))
 				    :done))
 				(defvar *tf* (task))
 				(print 20)
@@ -17246,9 +17252,9 @@ class WasmLispCompilerIntegrationTest {
 				(print (handler-case (rontolisp:await *g*) (error (e) :caught-again-at-top-level)))
 				""")).isEqualTo("""
 				20
-				:CAUGHT
+				(:CAUGHT :ENTERED)
 				:AFTER-THE-HANDLER
-				:CAUGHT-AGAIN
+				(:CAUGHT-AGAIN :RESUMED :CAUGHT :ENTERED)
 				:DONE
 				:THROWN
 				:AFTER-THE-CATCH

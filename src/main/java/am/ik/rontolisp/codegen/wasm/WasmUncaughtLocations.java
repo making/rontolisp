@@ -960,13 +960,12 @@ final class WasmUncaughtLocations {
 	}
 
 	/**
-	 * Whether {@code slot} is one of the frame's position locals, which a landing pad
-	 * leaves out of its refresh ({@link WasmLandingPad#allSlots}): what they hold at the
-	 * throw is what the pad notes ({@link #notePad}). They hold i31s or null, never a
-	 * reference the collector moves, so reading one through the catch block is safe.
+	 * Whether {@code slot} is one of the frame's position locals: allocated by the first
+	 * form that needs it and read by every one after, so by no statement's end is it
+	 * dead.
 	 * @param ctx the context
 	 * @param slot a local
-	 * @return whether the pad must leave it alone
+	 * @return whether the frame keeps its position in it
 	 */
 	static boolean positionSlot(WasmLispCompiler.Ctx ctx, int slot) {
 		Frame frame = ctx.ucFrame;
@@ -979,7 +978,7 @@ final class WasmUncaughtLocations {
 	 * catch would see only that once the pad rethrows -- then puts them back where the
 	 * code after the pad expects them ({@link #resyncPad}). A no-op outside a frame.
 	 * @param ctx the context compiling the pad
-	 * @param payloadSlot the local holding the payload, after the pad's refresh
+	 * @param payloadSlot the local holding the payload
 	 */
 	static void notePad(WasmLispCompiler.Ctx ctx, int payloadSlot) {
 		Frame frame = ctx.ucFrame;
@@ -995,9 +994,9 @@ final class WasmUncaughtLocations {
 	}
 
 	/**
-	 * Sets the frame's position locals to what the compile-time track says they hold
-	 * after a landing pad's refresh, which leaves them out: a pad's code continues from
-	 * the region's entry, not from the throw. A no-op outside a frame.
+	 * Sets the frame's position locals to what the compile-time track says they hold: a
+	 * pad's code is tracked from the region's entry, and the locals hold the throw's
+	 * position. A no-op outside a frame.
 	 * @param ctx the context compiling the pad
 	 */
 	static void resyncPad(WasmLispCompiler.Ctx ctx) {
