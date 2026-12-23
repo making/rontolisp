@@ -5069,15 +5069,13 @@ public final class Environment implements Scope {
 			}
 			if (args.get(0) instanceof LispArray array) {
 				if (array.dimensions().length != 1) {
-					throw new LispEvalException(LispNames.LENGTH + ": argument is not a sequence (rank-"
-							+ array.dimensions().length + " array)");
+					throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SEQUENCE, LispNames.LENGTH);
 				}
 				return new LispInteger(array.effectiveLength());
 			}
 			if (args.get(0) instanceof LispFloatArray fa) {
 				if (fa.rank() != 1) {
-					throw new LispEvalException(
-							LispNames.LENGTH + ": argument is not a sequence (rank-" + fa.rank() + " array)");
+					throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SEQUENCE, LispNames.LENGTH);
 				}
 				return new LispInteger(fa.totalSize());
 			}
@@ -5088,8 +5086,7 @@ public final class Environment implements Scope {
 				// A rank-1 quantized matrix is a sequence of its dequantized values, as
 				// a packed vector is; a rank-2 one is not.
 				if (qm.rank() != 1) {
-					throw new LispEvalException(
-							LispNames.LENGTH + ": argument is not a sequence (rank-" + qm.rank() + " array)");
+					throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SEQUENCE, LispNames.LENGTH);
 				}
 				return new LispInteger(qm.totalSize());
 			}
