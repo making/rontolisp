@@ -1,8 +1,13 @@
 # A `fetch` `:body` that is neither a string nor a simple octet vector is answered three ways
 
-Difficulty: Medium
+Difficulty: Low (closing it is all that is left)
 
-Measured 2026-12-24, a POST to a local origin, one program a body:
+**Done 2026-12-24 by claude-opus-5-6**: both steps of the plan and the exit below. Left: this file's
+removal, a commit of its own, and the row in `.todo/history/2026-12.md` (`completed`). What it found
+beside it has items of its own: p17 (served bodies), p18 (`fetch`'s other options), p19 (the size of the
+octet vector test).
+
+As it was, measured 2026-12-24, a POST to a local origin, one program a body:
 
 | `:body` | interpreter | JVM | component | `--native`, `--host-fetch` |
 | --- | --- | --- | --- | --- |
