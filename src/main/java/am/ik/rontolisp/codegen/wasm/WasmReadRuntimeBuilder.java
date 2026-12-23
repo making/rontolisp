@@ -649,13 +649,12 @@ final class WasmReadRuntimeBuilder {
 	 */
 	static final int INTERN_PLACED = 255;
 
-	/** FNV-1a 32-bit offset basis and prime. */
-	private static final int FNV_BASIS = 0x811c9dc5;
-
-	private static final int FNV_PRIME = 0x01000193;
-
-	/** What a word of eight bytes is multiplied by, its upper half then hashed as one. */
-	private static final long WORD_MIX = 0x9E3779B97F4A7C15L;
+	/**
+	 * The bytes at the end of a string its hash reads. Of a Spring Boot program's 19,056
+	 * names the first empty slot is 1.22 slots away, as by a hash of every byte (1.21);
+	 * by the first 32 bytes, which the names of one package share, 3.10.
+	 */
+	private static final int INTERN_HASHED_BYTES = 32;
 
 	/**
 	 * The initial slot count of the runtime intern hash table for a compile-time table of
@@ -1047,71 +1046,40 @@ final class WasmReadRuntimeBuilder {
 	}
 
 	/**
-	 * Emits {@code h} as the hash of {@code mem[addr .. addr+len)}: FNV-1a over the
-	 * bytes, eight at a time while eight are left -- a word's product with
-	 * {@link #WORD_MIX}, whose upper half holds every byte of it, hashed as one -- and
-	 * {@code h ^ (h >>> 15)} last: the final shift folds the high bits, which carry the
-	 * earlier bytes, into the masked low ones. A compile-time table of long names is
-	 * hashed whole on the first call, in the engine's baseline tier.
+	 * Emits {@code h} as the hash of {@code mem[addr .. addr+len)}: the length, then for
+	 * each of the last {@link #INTERN_HASHED_BYTES} bytes {@code (h ^ byte) * 33}. A
+	 * compile-time table of long names is hashed whole on the first call, in the engine's
+	 * baseline tier.
 	 */
 	private static void emitInternHash(WasmWriter w, int addr, int len, int k, int h) {
-		i32(w, FNV_BASIS);
-		setLocal(w, h);
-		i32(w, 0);
+		// h = len ; k = min(len, INTERN_HASHED_BYTES), the bytes left
+		getLocal(w, len);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(h);
+		i32(w, INTERN_HASHED_BYTES);
+		getLocal(w, len);
+		i32(w, INTERN_HASHED_BYTES);
+		w.write(Instruction.I32_LT_U);
+		w.write(Instruction.SELECT);
 		setLocal(w, k);
-		block(w);
 		loop(w);
 		getLocal(w, k);
-		i32(w, 8);
-		w.write(Instruction.I32_ADD);
-		getLocal(w, len);
-		w.write(Instruction.I32_GT_U);
-		brIf(w, 1);
+		ifVoid(w);
 		getLocal(w, h);
 		getLocal(w, addr);
-		getLocal(w, k);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I64_LOAD, 0x00, 0x00);
-		w.write(Instruction.I64_CONST);
-		w.writeSignedLeb128(WORD_MIX);
-		w.write(Instruction.I64_MUL);
-		w.write(Instruction.I64_CONST);
-		w.writeSignedLeb128(32L);
-		w.write(Instruction.I64_SHR_U);
-		w.write(Instruction.I32_WRAP_I64);
-		w.write(Instruction.I32_XOR);
-		i32(w, FNV_PRIME);
-		w.write(Instruction.I32_MUL);
-		setLocal(w, h);
-		add(w, k, 8);
-		br(w, 0);
-		end(w);
-		end(w);
-		block(w);
-		loop(w);
-		getLocal(w, k);
 		getLocal(w, len);
-		w.write(Instruction.I32_GE_U);
-		brIf(w, 1);
-		getLocal(w, h);
-		getLocal(w, addr);
-		getLocal(w, k);
 		w.write(Instruction.I32_ADD);
+		getLocal(w, k);
+		w.write(Instruction.I32_SUB);
 		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
 		w.write(Instruction.I32_XOR);
-		i32(w, FNV_PRIME);
+		i32(w, 33);
 		w.write(Instruction.I32_MUL);
 		setLocal(w, h);
-		add(w, k, 1);
-		br(w, 0);
+		add(w, k, -1);
+		br(w, 1);
 		end(w);
 		end(w);
-		getLocal(w, h);
-		getLocal(w, h);
-		i32(w, 15);
-		w.write(Instruction.I32_SHR_U);
-		w.write(Instruction.I32_XOR);
-		setLocal(w, h);
 	}
 
 	/** Emits {@code slot = t + (h & mask) * 8}. */

@@ -1095,8 +1095,8 @@ A series spreads wider than the levers move it (the request 197-225 and 179-204 
 does not move with the machine is below.
 
 - **The intern table's fill is a quarter**: the first `intern` still hashes every
-  compile-time entry, eight bytes a step, 14-43 ms -> 4.4-8.7 (seven runs in turn, every
-  function compiled ahead), and an entry is a byte of its length where it was a word
+  compile-time entry, its last 32 bytes, 14-43 ms a byte a step over whole names -> 2.4-4.6
+  (every function compiled ahead), and an entry is a byte of its length where it was a word
   ([symbol-runtime-api.md](symbol-runtime-api.md), "`_intern` is a hash table", with what the
   rows sorted and searched cost). The 512 KB of slots stay reserved.
 - **The three searches are tables in the data** at the size levels
@@ -1143,6 +1143,7 @@ gzip -9):
 | the spread dispatcher answers for the per-arity ones | 3,889,281 / 2,019,081 | 3,144 | 261,231 | 1,985,996 |
 | what the merge of constants shares left in place | 3,850,094 / 2,012,948 | 3,163 | 264,662 | 2,048,724 |
 | and a dispatch that grows by up to a sixth through the table | 3,851,226 / 2,014,002 | 3,164 | 257,196 | 1,956,808 |
+| and a name hashed by its last 32 bytes | 3,851,153 / 2,013,909 | 3,164 | 257,123 | 1,956,696 |
 
 - **`Object`'s three dispatchers are a search and one `return_call_indirect`**
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a

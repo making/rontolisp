@@ -16251,12 +16251,13 @@ class WasmLispCompilerIntegrationTest {
 				""".formatted("Q".repeat(300));
 		assertThat(compileAndRunPrelude(named)).isEqualTo("(T T T 7)");
 		assertThat(compileAndRunComponent(named)).isEqualTo("(T T T 7)");
-		// The first intern hashes that table, eight bytes a step: with a string of
-		// 3,000,000 bytes in it 29.6 M fuel, 20.0 M of them the module's start
-		// (2026-12-22, wasmtime 51); a byte a step was 74.1 M.
+		// The first intern hashes that table, the last 32 bytes of an entry: with a
+		// string
+		// of 3,000,000 bytes in it 20.0 M fuel, the module's start (2026-12-23, wasmtime
+		// 51); every byte, eight a step, was 29.6 M.
 		assertThat(compileAndRunWithFuel(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(
 				"(defvar *ri-long* \"" + "q".repeat(3_000_000) + "\")\n(print (symbol-name (intern \"RI-FRESH\")))\n")),
-				45_000_000L))
+				25_000_000L))
 			.isEqualTo("\"RI-FRESH\"");
 		assertThat(
 				compileAndRunWithFuel(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
