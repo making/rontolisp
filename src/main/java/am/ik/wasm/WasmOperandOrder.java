@@ -20,6 +20,8 @@ import org.jspecify.annotations.Nullable;
  * and without the {@code tee} where nothing else reads {@code A}. {@code P} may call and
  * throw: {@code Q} does neither, so nothing sees which came first. The other half of
  * {@link WasmLocalSink}, which moves a {@code P} that does nothing else past anything.
+ * The local is what keeps the operand stack shallow where a program builds a long list in
+ * runs, each over the one before it, so {@code P} moves over no more than a few values.
  */
 public final class WasmOperandOrder {
 
@@ -28,6 +30,13 @@ public final class WasmOperandOrder {
 	private static final int SEC_FUNCTION = 3;
 
 	private static final int SEC_CODE = 10;
+
+	/**
+	 * The most values the operand stack holds at once while a moved operand is computed,
+	 * the ones in front of it among them: an engine's compiler takes a time of the values
+	 * a call finds there.
+	 */
+	private static final int MAX_HELD = 16;
 
 	private WasmOperandOrder() {
 	}
@@ -135,7 +144,8 @@ public final class WasmOperandOrder {
 					else if (node.is(Instruction.SET_LOCAL) && node.before != WasmBodyTree.UNREACHABLE) {
 						int from = order(arm, i);
 						if (from >= 0) {
-							// The store in front of the operands may be next to its load now.
+							// The store in front of the operands may be next to its load
+							// now.
 							while (from > 0 && !arm.get(from).is(Instruction.SET_LOCAL)) {
 								from--;
 							}
@@ -185,6 +195,9 @@ public final class WasmOperandOrder {
 				}
 			}
 			int under = nodes.get(j).before - height;
+			if (under + held(value, height) > MAX_HELD) {
+				return -1;
+			}
 			Node load = nodes.get(j);
 			List<Node> waiting = new ArrayList<>(nodes.subList(i + 1, j));
 			nodes.subList(from, j + 1).clear();
@@ -202,6 +215,24 @@ public final class WasmOperandOrder {
 			nodes.addAll(from, waiting);
 			this.changed = true;
 			return from;
+		}
+
+		// How many values over the height the nodes hold at once, the ones inside a frame
+		// counted from what is under it.
+		private static int held(List<Node> nodes, int height) {
+			int most = 1;
+			for (Node node : nodes) {
+				if (node.before == WasmBodyTree.UNREACHABLE) {
+					continue;
+				}
+				most = Math.max(most, node.before - height);
+				if (node.frame != null) {
+					for (List<Node> arm : node.frame.arms()) {
+						most = Math.max(most, node.least - height + held(arm, node.frame.base));
+					}
+				}
+			}
+			return most;
 		}
 
 		// Whether running the node changes what the operands read.

@@ -785,8 +785,11 @@ smaller than caller plus callee, so the pass cannot grow the code or function se
   inside one that declares no parameters. A bare `block (result t)` decodes and is invalid -- the bug
   wasm-tools caught that structure assertions could not.
 - **Tail calls** (`.kb/wasm-tail-calls.md`): a `return_call X` inside a moved body is
-  `call X; br <wrapper>`, except a TRAILING one, a bare `call X` -- the wrapper block would cost
-  exactly what the move saves.
+  `call X; br <wrapper>`, except a TRAILING one over nothing but its operands, a bare `call X` --
+  the wrapper block would cost exactly what the move saves. Over another value it takes the branch:
+  the value left with the callee's frame, and an `end` finds both ("A null test as the branch" below
+  leaves `ref.null eq; X; br_on_null 0; return_call F`). At a tail site a body ending in a tail call
+  takes no `return` behind it, unless a branch to its own label leaves the wrapper there.
 
 **Two things the measured decision alone does not see, both measured on `zlib`.**
 
@@ -1729,12 +1732,21 @@ does not change (locals, constants, globals no call is in P for, a comparison, a
 `Q; P`, with a `local.tee A` where something else reads A. P may call and throw; Q does neither, so
 nothing sees which came first. `WasmLocalSink` moves the other kind, a P that does nothing else.
 
-It runs in front of the single-call-site move, whose budgets a shorter body meets, and again
-behind `WasmLocalCopies`. rest-controller's Worker (2026-12-24): 1,632,647 B without it, 1,602,539 in
-front of the move alone, 1,610,437 behind the copies alone, 1,601,441 at both, 1,613,542 in front of
-the shake.
+It runs in front of the single-call-site move, whose budgets a shorter body meets, and once more
+over what the move leaves: behind `WasmLocalCopies` at the default level, where a local has no
+other's reads yet, and behind the runs and the tables at the size levels. The outliner finds more in
+the order the front end wrote: with the second time in front of it the ci-spec corpus at size is
+6,477 B larger than without the pass, behind it 4,712 B smaller. rest-controller's Worker
+(2026-12-24): 1,632,647 B without the pass, 1,602,539 in front of the move alone, 1,601,441 with
+`WasmLocalCopies`' place, 1,598,226 as it is.
 
-Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`.
+- **P is computed over at most 16 values of the operand stack** (`MAX_HELD`). The local between two
+  runs of a quoted list is there to keep the stack shallow ([quoted-data.md](quoted-data.md), "A
+  long list is built in runs"); without the bound the pass undid it, 1,000 symbols under one
+  another's calls. 24 and no bound give -283 and -319 B on rest-controller's Worker.
+
+Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`,
+`WasmLispCompilerTest#aLongQuotedListKeepsNoMoreThanOneRunOfCellsOnTheOperandStack`.
 
 ### The arms of a dispatch, a table of functions (`--optimize=size`)
 `am.ik.wasm.WasmTabledArms.table`, in `shakeCore` at the size levels, behind

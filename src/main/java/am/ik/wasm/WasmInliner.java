@@ -275,6 +275,7 @@ public final class WasmInliner {
 		if (defTypeIdx.length != entries.size()) {
 			return module;
 		}
+		int[] functionTypes = WasmSections.functionTypes(sections);
 
 		// One call-site census over the untouched module: how many `call f` the whole
 		// module holds, and -- when that is one -- which defined function holds it. A
@@ -372,8 +373,8 @@ public final class WasmInliner {
 			}
 			byte @Nullable [] merged;
 			try {
-				merged = merge(callerEntry, rewritten[caller], calleeEntry, defTypeIdx[caller - numImports],
-						defTypeIdx[callee - numImports], types, callee);
+				merged = merge(callerEntry, rewritten[caller], calleeEntry, functionTypes[caller],
+						functionTypes[callee], types, functionTypes, callee);
 			}
 			catch (RuntimeException ex) {
 				// An opcode outside the model's subset, in either body: leave the pair
@@ -479,7 +480,7 @@ public final class WasmInliner {
 	// read off its instruction boundaries (Caller.scanned): its body is the decoded
 	// original's instructions with decoded callees' in place of their calls.
 	private static byte @Nullable [] merge(byte[] callerEntry, boolean rewritten, byte[] calleeEntry, int callerTypeIdx,
-			int calleeTypeIdx, TypeSection types, int callee) {
+			int calleeTypeIdx, TypeSection types, int[] functionTypes, int callee) {
 		Caller callerCode = rewritten ? Caller.scanned(callerEntry, types) : Caller.decoded(callerEntry, types);
 		int at = -1;
 		// What is open at the call site.
@@ -537,7 +538,8 @@ public final class WasmInliner {
 		List<Instr> moved = calleeBody.code();
 		FuncType calleeType = types.func(calleeTypeIdx);
 		int params = calleeType.params().size();
-		Shape shape = shapeOf(moved, params, callee, tailSite);
+		int falling = fallingCall(moved, types, functionTypes);
+		Shape shape = shapeOf(moved, params, callee, tailSite, falling);
 		if (shape == null || inLoop && readsADefault(moved, params)) {
 			return null;
 		}
@@ -628,13 +630,14 @@ public final class WasmInliner {
 				writeBlockType(out, calleeType.results());
 			}
 		}
-		writeMovedBody(out, calleeEntry, moved, skip, params, slot, substitute, localBase, shape.needsBlock(),
-				tailSite);
+		writeMovedBody(out, calleeEntry, moved, skip, params, slot, substitute, localBase, shape.needsBlock(), tailSite,
+				falling);
 		if (shape.needsBlock()) {
 			out.write(OP_END);
 		}
-		// A body ending in a tail call kept as one has nothing left to fall off its end.
-		if (tailSite && !(moved.size() >= 2 && isTailCall(moved.get(moved.size() - 2).op))) {
+		// A body ending in a tail call kept as one has nothing left to fall off its end,
+		// unless a branch out of it arrives there.
+		if (tailSite && (shape.needsBlock() || !(moved.size() >= 2 && isTailCall(moved.get(moved.size() - 2).op)))) {
 			out.write(OP_RETURN);
 		}
 		out.write(callerEntry, callerCode.end(at), callerEntry.length - callerCode.end(at));
@@ -720,7 +723,7 @@ public final class WasmInliner {
 	private record Shape(int[] reads, int[] writes, boolean stackHandOver, boolean needsBlock) {
 	}
 
-	private static @Nullable Shape shapeOf(List<Instr> code, int params, int callee, boolean tailSite) {
+	private static @Nullable Shape shapeOf(List<Instr> code, int params, int callee, boolean tailSite, int falling) {
 		int[] reads = new int[params];
 		int[] writes = new int[params];
 		boolean needsBlock = false;
@@ -764,11 +767,10 @@ public final class WasmInliner {
 					if (handlers > 0 && !tailSite) {
 						return null;
 					}
-					// A tail call that is the body's LAST instruction (before the final
-					// end, at depth 0) falls off the end as a plain call would: no block.
+					// One the body ends in falls off the end as a plain call: no block.
 					// Every forwarder is this shape, and the block would cost what the
 					// move saves.
-					needsBlock |= !tailSite && !isTrailing(code, k, depth);
+					needsBlock |= !tailSite && k != falling;
 				}
 				case OP_BR, OP_BR_IF, Instruction.BR_ON_NULL, Instruction.BR_ON_NON_NULL -> needsBlock |= in.a >= depth;
 				// br_on_cast / br_on_cast_fail: a conditional branch like br_if.
@@ -835,7 +837,7 @@ public final class WasmInliner {
 	// `br` whose label already names the function body, which the wrapper block silently
 	// takes over.
 	private static void writeMovedBody(ByteArrayOutputStream out, byte[] entry, List<Instr> code, int skip, int params,
-			int[] slot, byte[][] substitute, int localBase, boolean needsBlock, boolean tailSite) {
+			int[] slot, byte[][] substitute, int localBase, boolean needsBlock, boolean tailSite, int falling) {
 		int depth = 0;
 		for (int k = 0; k < code.size() - 1; k++) {
 			Instr in = code.get(k);
@@ -866,12 +868,11 @@ public final class WasmInliner {
 				}
 				else if (isTailCall(in.op) && !tailSite) {
 					// The callee's frame is gone either way: as a plain call here the
-					// stack is exactly as deep as the tail call left it. Only a
-					// non-trailing one needs the branch out (shapeOf); a trailing one
-					// falls off the end, block or no block.
+					// stack is exactly as deep as the tail call left it. The one that
+					// falls off the end needs no branch out (shapeOf), block or no block.
 					out.write(in.op == OP_RETURN_CALL ? OP_CALL : OP_CALL_REF);
 					WasmSections.writeU(out, (int) in.a);
-					if (needsBlock && !isTrailing(code, k, depth)) {
+					if (k != falling) {
 						out.write(OP_BR);
 						WasmSections.writeU(out, depth);
 					}
@@ -890,10 +891,20 @@ public final class WasmInliner {
 		return op == OP_RETURN_CALL || op == OP_RETURN_CALL_REF;
 	}
 
-	// Whether the instruction at `k` is the body's last one (before the terminating end)
-	// at nesting depth 0: what it leaves on the stack is what the body answers.
-	private static boolean isTrailing(List<Instr> code, int k, int depth) {
-		return depth == 0 && k == code.size() - 2;
+	// The tail call the body ends in where its operands are all the stack holds: what a
+	// plain call in its place leaves is what the body answers. A tail call may stand over
+	// other values, which leave with the frame, and an `end` may not. -1 for none.
+	private static int fallingCall(List<Instr> code, TypeSection types, int[] functionTypes) {
+		int last = code.size() - 2;
+		if (last < 0 || !isTailCall(code.get(last).op)) {
+			return -1;
+		}
+		Instr call = code.get(last);
+		boolean direct = call.op == OP_RETURN_CALL;
+		int operands = types.func(direct ? functionTypes[(int) call.a] : (int) call.a).params().size()
+				+ (direct ? 0 : 1);
+		@Nullable WasmStackHeights heights = WasmStackHeights.of(code, types, functionTypes);
+		return heights != null && heights.before(last) <= operands ? last : -1;
 	}
 
 	// --- Encoding helpers ---
