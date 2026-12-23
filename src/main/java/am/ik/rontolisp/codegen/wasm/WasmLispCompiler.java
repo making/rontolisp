@@ -11798,8 +11798,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Then the ladders -- a dispatcher's, a table's over keys --, over the bodies the
 		// shake made one of: what their arms all read first read once in front of the
 		// blocks, and the arms that are the same instructions one
-		// (.kb/optimize-dead-code-elimination.md, "A ladder's arms"). In front of the
-		// index order, which gives the block types the indices their blocks earn.
+		// (.kb/optimize-dead-code-elimination.md, "A ladder's arms").
 		shaken = am.ik.wasm.WasmLadderArms.rewrite(shaken);
 		// Then the start function's literals as a table, over the finished module: the
 		// shake has taken the dead ones whole (.kb/wasm-gc-strings.md, "A literal is one
@@ -11816,14 +11815,15 @@ public final class WasmLispCompiler implements LispCompiler {
 			// module wins; the default level keeps LZ4.
 			shaken = am.ik.wasm.WasmDataPack.pack(shaken, prefersSize);
 		}
-		// Last, the indices themselves: what the code names most takes the indices a
-		// one-byte LEB128 holds (.kb/optimize-dead-code-elimination.md, "The indices by
-		// use"). A permutation, over the finished module.
-		am.ik.wasm.WasmIndexOrder.Reordered ordered = am.ik.wasm.WasmIndexOrder.reorder(shaken);
-		shaken = ordered.module();
-		int @Nullable [] finalRemap = composed(remap, ordered.funcRemap());
+		int @Nullable [] finalRemap = remap;
 		if (prefersSize) {
-			// At the size level, over the ordered module, the functions the same but for
+			// At the size level the indices by use here already, for the passes that
+			// weigh
+			// an index by its bytes.
+			am.ik.wasm.WasmIndexOrder.Reordered ordered = am.ik.wasm.WasmIndexOrder.reorder(shaken);
+			shaken = ordered.module();
+			finalRemap = composed(finalRemap, ordered.funcRemap());
+			// Then, over the ordered module, the functions the same but for
 			// what their instructions push or name are one body taking those operands
 			// (.kb/optimize-dead-code-elimination.md, "Functions the same but for their
 			// operands, one body"), where that saves more than the runs behind it would.
@@ -11894,16 +11894,18 @@ public final class WasmLispCompiler implements LispCompiler {
 		// change a body, since the two tables read an arm by the `return` it ends in.
 		shaken = am.ik.wasm.WasmFrameEnds.shorten(shaken);
 		if (prefersSize) {
-			// Last, the operands' merge again, over bodies no pass changes any more, and
-			// the indices by use with the functions and types the passes since the first
-			// order added.
+			// Then the operands' merge again, over bodies no pass changes any more.
 			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,
 					finished(FUNC_START + importShift, finalRemap));
+			shaken = merged.module();
 			finalRemap = composed(finalRemap, merged.funcRemap());
-			am.ik.wasm.WasmIndexOrder.Reordered last = am.ik.wasm.WasmIndexOrder.reorder(merged.module());
-			shaken = last.module();
-			finalRemap = composed(finalRemap, last.funcRemap());
 		}
+		// Last, the indices themselves: what the code names most takes the indices a
+		// one-byte LEB128 holds, and a type nothing names goes
+		// (.kb/optimize-dead-code-elimination.md, "The indices by use").
+		am.ik.wasm.WasmIndexOrder.Reordered last = am.ik.wasm.WasmIndexOrder.reorder(shaken);
+		shaken = last.module();
+		finalRemap = composed(finalRemap, last.funcRemap());
 		if (funcNames != null) {
 			dumpFuncSizes(shaken, funcNames, importShift, res.importedFunctionCount(), finalRemap);
 		}

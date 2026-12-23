@@ -986,9 +986,14 @@ class WasmExportCompilerTest {
 		// over a PERMANENT low region here (the interned-symbol byte pool _intern copies
 		// into), so popping to a bare mark would dangle the intern registry's records.
 		// Pin both halves: the guarded reset body is in the module, and _intern records
-		// the pool's top only for the modules that export the arena.
-		byte[] bytes = compile("(defun shout (s) (string-upcase s))"
-				+ "(rontolisp:wasm-export 'shout :params '(:string) :returns :string)");
+		// the pool's top only for the modules that export the arena. As the backend
+		// writes
+		// it: the passes over a body spell it in fewer bytes.
+		byte[] bytes = WasmLispCompiler.builder()
+			.optimize(OptimizeLevel.NONE)
+			.build()
+			.compile(LispReader.readAllFromString("(defun shout (s) (string-upcase s))"
+					+ "(rontolisp:wasm-export 'shout :params '(:string) :returns :string)"));
 		assertThat(indexOf(bytes, WasmExportRuntimeBuilder.buildAllocResetBody(false)))
 			.as("the guarded reset body is emitted")
 			.isNotNegative();

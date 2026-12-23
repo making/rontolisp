@@ -1375,11 +1375,13 @@ hello-mvcfn-spring 2,450,182 / 887,565 -> 2,448,269 / 887,626. Pin: `WasmLocalCo
 `WasmTreeShakerCorpusTest`.
 
 ### The indices by use
-`am.ik.wasm.WasmIndexOrder.reorder`, the last step of `shakeCore` (behind `WasmDataPack`; at
-the size levels again behind each pass that adds functions, the tables included): an index is
-a LEB128 wherever it is named -- one byte below 128, two below 16,384 -- so the defined
+`am.ik.wasm.WasmIndexOrder.reorder`, the last step of `shakeCore` (at the size levels also behind
+`WasmDataPack`, for the passes that weigh an index, and behind each that adds functions): an index
+is a LEB128 wherever it is named -- one byte below 128, two below 16,384 -- so the defined
 functions and globals the code names most take the short ones; imports keep theirs, a global
-follows any its initializer reads. **The ones that take indices of one length keep the order
+follows any its initializer reads. A recursion group nothing names, or only such groups, goes: the
+passes behind the shake take the last use of a block type (`WasmTreeShakerTest#shakesEhModeModules`
+shakes a finished module again; 697 B over 100 modules, 2026-12-24). **The ones that take indices of one length keep the order
 they had**: sorted whole by use, spring-di's default module was the same 4,615,432 B but gzip
 1,632,468 (+50 KB: bodies moved away from the ones they resemble); by length, 1,578,292 (-4 KB).
 `WasmSections.scanFinishedBody` reads the `array.new_data`, `memory.init` and `data.drop` the
@@ -1670,7 +1672,7 @@ and round-tripped).
 
 ### The end of a frame (every level)
 `am.ik.wasm.WasmFrameEnds.shorten`, the last pass to change a body in `shakeCore`, at every
-optimizing level (only the operands' merge and the indices by use follow it, at the size levels): a
+optimizing level (the operands' merge, at the size levels, and the indices by use follow it): a
 `return` or `br` control takes anyway, a tail call, what both arms (or an arm that leaves and the
 code behind it) end in written once, a condition two tests make, an `if` instead of a block a
 `br_if` leaves, drops. The class lists the rules. It works on `WasmBodyTree` (frames in frames,
@@ -1706,8 +1708,8 @@ What each rule is worth, bytes the module grows by without it (2026-12-24):
 Not made: results no call uses (rest-controller's Worker: 591 functions, 1,222 calls, 168 of them
 tail calls; 662 of the exits are tail calls into functions whose results are used, which would
 have to return: 346 B net, 1,068 taking only those that gain). An arms' common end that takes two
-values, 311 sites, 807 B, needs a block type of two results each. A body with a
-`return_call_indirect` is not decoded.
+values, 311 sites, 807 B, needs a block type of two results each. `i32.eqz; if A end B` where A and B
+both leave, turned round: 1 B at some 700 sites. A body with a `return_call_indirect` is not decoded.
 
 Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`.
 
@@ -1723,6 +1725,8 @@ that ends in what the reference does. L goes where nothing else reads it.
   spring-boot-webmvc's; in front of the inliner as well, 251 B more, at a third decode: not made.
 - Every pass that follows branches knows both opcodes (`Instr.isBranch`, `isNullBranch`,
   `isConditionalBranch`): a flow asks those, not the opcode.
+- Not made: `ref.is_null; br_if T` as `br_on_null T` where what is behind ends in a transfer, which
+  takes the reference away with it: some 400 B of rest-controller's Worker.
 
 Pins: `WasmFrameEndsTest`, and a branch on null in the tests of the passes that follow one.
 
@@ -1744,6 +1748,30 @@ the order the front end wrote: with the second time in front of it the ci-spec c
   runs of a quoted list is there to keep the stack shallow ([quoted-data.md](quoted-data.md), "A
   long list is built in runs"); without the bound the pass undid it, 1,000 symbols under one
   another's calls. 24 and no bound give -283 and -319 B on rest-controller's Worker.
+- Not made: at the size levels the merge of the locals has given A's slot to other values, and the
+  `tee` stays although none of its reads is of this one: that takes the locals' liveness.
+
+Measured 2026-12-24 against `a6444a924`, a region's cleanups once
+([wasm-landing-pad-refresh.md](wasm-landing-pad-refresh.md), "The rethrow"), the ends, the null tests
+and this order together, raw / gzip -9:
+
+| | before | after |
+| --- | ---: | ---: |
+| hello-servlet's Worker | 188,518 / 87,211 | 180,952 / 86,825 |
+| hello-mvcfn-spring's | 702,992 / 409,831 | 675,562 / 404,320 |
+| mvcfn-spring's | 1,450,022 / 766,449 | 1,383,513 / 754,480 |
+| rest-controller's | 1,632,123 / 868,866 | 1,556,812 / 855,246 |
+| spring-boot-webmvc's | 3,556,046 / 1,962,529 | 3,381,633 / 1,927,543 |
+| spring-boot-rest-client's | 3,631,028 / 1,997,680 | 3,455,341 / 1,963,010 |
+| spring-boot-webmvc's component | 3,670,125 / 1,998,718 | 3,494,116 / 1,963,898 |
+| ci-spec corpus in one program, Preview 1 | 12,232,632 / 2,013,706 | 11,385,380 / 1,981,702 |
+| the same, `--optimize=size` | 3,921,032 / 1,318,235 | 3,728,707 / 1,304,769 |
+
+Of 92 programs of the size report, the Java examples and the Workers 85 shrink, 7 are identical and
+none grows; four gain gzipped (`examples/java/http/Server.java` with `--no-wasi` 809 B, shop at size
+211, hello-config's Worker 105, a hello world's component 3). The first request under node 24 takes the
+same (thread CPU, 12 instances each in turn: rest-controller 211 and 211 ms, spring-boot-webmvc 308
+and 318, the least 288 and 274).
 
 Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`,
 `WasmLispCompilerTest#aLongQuotedListKeepsNoMoreThanOneRunOfCellsOnTheOperandStack`.
