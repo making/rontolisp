@@ -315,6 +315,13 @@ outside). `_apply` hands a tombstoned SYMBOL on (not its nil cell) so the report
 ### `(setf (symbol-function 'f) fn)` / `(setf (fdefinition 'f) fn)`
 `expandSetf` lowers both places to `(%set-symbol-function name value)`.
 
+- **The value is checked as a function where it is stored** (CLHS declares `new-contents` a
+  function; SBCL signals the same `type-error`): a non-function signals a `simple-type-error`
+  naming the place (`setf SYMBOL-FUNCTION expects a function, got ~S`, datum and `FUNCTION`) and
+  stores nothing; a literal `#'x` / `(lambda ...)` skips the check. Pinned by ci-spec
+  `setf-symbol-function-and-fdefinition`. A compiled `eval`'s `(setf (symbol-function ...))` has
+  no place row there (pre-existing gap, not this check).
+
 - Both compilers force `usesEval` via `usesSymbolFunctionWrite`, which scans the RAW setf place --
   the lowering happens per expression, after the gates.
 - **The alias idiom needs a defun to call**: a name bound ONLY by the setf (or a literal

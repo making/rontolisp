@@ -15,7 +15,7 @@
   (funcall fn '(1 2 3))) ; => 1
 ```
 
-`symbol-function` は `setf` の place でもあります: `(setf (symbol-function 'name) fn)` は `fn` をそのシンボルのグローバルな関数定義としてインストールします — 既存関数の別名の定義や、置き換えに使えます。クォートした名前に書き込むと、すべての参照が全バックエンドで `fn` を呼びます(計算した名前の場合は [`fdefinition`](fdefinition.md) を参照)。この方法で**のみ**束縛された名前は完全に遅延束縛されます。代入が実行される前は、呼び出し、`#'name`、`symbol-function`、`fdefinition` はその名前を持つ `undefined-function` を通知し、`fboundp` は偽を返します（全バックエンド共通）。代入後の `#'name` はインストールされた関数そのものです。
+`symbol-function` は `setf` の place でもあります: `(setf (symbol-function 'name) fn)` は `fn` をそのシンボルのグローバルな関数定義としてインストールします — 既存関数の別名の定義や、置き換えに使えます。クォートした名前に書き込むと、すべての参照が全バックエンドで `fn` を呼びます(計算した名前の場合は [`fdefinition`](fdefinition.md) を参照)。この方法で**のみ**束縛された名前は完全に遅延束縛されます。代入が実行される前は、呼び出し、`#'name`、`symbol-function`、`fdefinition` はその名前を持つ `undefined-function` を通知し、`fboundp` は偽を返します（全バックエンド共通）。代入後の `#'name` はインストールされた関数そのものです。関数でない値は place を名指す `type-error` を通知し（`setf SYMBOL-FUNCTION expects a function, got ~S`、SBCL と同じ）、何も代入しません。
 
 ```lisp
 (defun double (x) (* x 2))
