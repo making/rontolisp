@@ -273,6 +273,16 @@ move:
 Lower bounds on a sleep (`(sleep 0.05)` took at least 40 ms) stay: the platform guarantees
 them.
 
+**`ExamplesE2eTest`'s per-process cap (`TIMEOUT_SECONDS` = 240) is NOT generous for the
+scalar interpreter leg of
+`examples/deep-learning-from-scratch/ch06/weight-init-activation-histogram.lisp`** (measured
+2026-12-23, 64 cores, load 8-60, two trees started together, 3 pairs each):
+native binary 180-203 s wall = CPU (one thread), exec jar 129-147 s wall / 139-154 s user. The
+cost is `linalg.lisp` interpreted without `--simd`: a 1000x100 . 100x100 `matmul` ~10 s (22 s
+the first), a 1000x100 `randn` ~5 s; the program runs 15 products. The cap is 1.2-1.3x the
+binary's idle time, so the periodic run's load (30-120 on 64 cores) fails the leg with no code
+change (the two trees timed within 4 % of each other).
+
 ## Determinism a test assumes but the JVM does not owe it
 
 - **A test asserting an exact `residentBytes()` must KEEP ITS ARRAYS REACHABLE**
