@@ -26340,11 +26340,14 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Whether the program writes through a runtime slot name -- a {@code (setf
-	 * (slot-value obj name-expr) ...)} whose name is not a literal quote -- the gate for
-	 * the generated {@code %slot-value-set-runtime} defun. Only a direct single-pair
-	 * {@code setf} is recognized; an exotic spelling that reaches the same expansion
-	 * without the defun fails loudly at compile time rather than silently.
+	 * Whether the program writes through a runtime slot name -- a slot-value place whose
+	 * name is not a literal quote, or a literal one whose position is ambiguous -- the
+	 * gate for the generated {@code %slot-value-set-runtime} defun. Every modifier macro
+	 * that stores through its place ({@code setf}, {@code psetf}, {@code rotatef},
+	 * {@code shiftf}, {@code push}, {@code pushnew}, {@code pop}, {@code incf},
+	 * {@code decf}, {@code remf}) is recognized, as are {@code slot-makunbound} and a
+	 * {@code with-slots} naming an ambiguous slot. An exotic spelling that reaches the
+	 * expansion without the defun fails loudly at compile time rather than silently.
 	 */
 	private static boolean needsRuntimeSlotSetDispatch(List<LispVal> program, ClosRegistry closRegistry) {
 		// The slot-access protocol's system methods write through the dispatch.
@@ -26364,18 +26367,8 @@ public final class LispMacroExpander {
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
-				if (LispNames.SETF.equals(member) && cons.cdr() instanceof LispCons rest
-						&& rest.car() instanceof LispCons place && place.car() instanceof LispSymbol placeOp
-						&& LispNames.SLOT_VALUE.equals(placeOp.unqualifiedName()) && place.isProperList()) {
-					List<LispVal> parts = place.toList();
-					if (parts.size() == 3) {
-						LispSymbol litSlot = quotedSymbol(parts.get(2));
-						// An AMBIGUOUS literal write outlines onto the same shared
-						// dispatch as a runtime name (expandAmbiguousSlotSet).
-						if (litSlot == null || ambiguousSlotPosition(litSlot, closRegistry)) {
-							return true;
-						}
-					}
+				if (cons.isProperList() && writesRuntimeSlotPlace(member, cons.toList(), closRegistry)) {
+					return true;
 				}
 				// slot-makunbound stores through the setf slot-value place, and a
 				// with-slots body may write through its symbol-macrolet -- both reach the
@@ -26399,6 +26392,47 @@ public final class LispMacroExpander {
 			form = cons.cdr();
 		}
 		return false;
+	}
+
+	/** Whether any place a modifier macro writes is a runtime-name slot-value place. */
+	private static boolean writesRuntimeSlotPlace(String member, List<LispVal> parts, ClosRegistry closRegistry) {
+		boolean pairs = LispNames.SETF.equals(member) || LispNames.PSETF.equals(member);
+		if (pairs) {
+			for (int i = 1; i + 1 < parts.size(); i += 2) {
+				if (isRuntimeSlotValuePlace(parts.get(i), closRegistry)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		return switch (member) {
+			case LispNames.PUSH, LispNames.PUSHNEW ->
+				parts.size() > 2 && isRuntimeSlotValuePlace(parts.get(2), closRegistry);
+			case LispNames.POP, LispNames.INCF, LispNames.DECF, LispNames.REMF ->
+				parts.size() > 1 && isRuntimeSlotValuePlace(parts.get(1), closRegistry);
+			case LispNames.ROTATEF, LispNames.SHIFTF ->
+				parts.stream().skip(1).anyMatch(place -> isRuntimeSlotValuePlace(place, closRegistry));
+			default -> false;
+		};
+	}
+
+	/**
+	 * Whether {@code place} is a {@code (slot-value obj name)} write needing the runtime
+	 * dispatch.
+	 */
+	private static boolean isRuntimeSlotValuePlace(LispVal place, ClosRegistry closRegistry) {
+		if (!(place instanceof LispCons placeCons) || !placeCons.isProperList()) {
+			return false;
+		}
+		List<LispVal> parts = placeCons.toList();
+		if (parts.size() != 3 || !(parts.get(0) instanceof LispSymbol placeOp)
+				|| !LispNames.SLOT_VALUE.equals(placeOp.unqualifiedName())) {
+			return false;
+		}
+		LispSymbol litSlot = quotedSymbol(parts.get(2));
+		// An AMBIGUOUS literal write outlines onto the same shared dispatch as a
+		// runtime name (expandAmbiguousSlotSet).
+		return litSlot == null || ambiguousSlotPosition(litSlot, closRegistry);
 	}
 
 	private static boolean containsRuntimeSlotName(LispVal form, ClosRegistry closRegistry) {
@@ -42669,13 +42703,16 @@ public final class LispMacroExpander {
 			if (place instanceof LispCons placeCons && placeCons.isProperList()) {
 				// Accessor place: hoist each argument subform into a temp so it is
 				// evaluated before ANY assignment of this psetf. A #'name stays written
-				// out: no assignment changes it, and an apply place is read by it.
+				// out: no assignment changes it, and an apply place is read by it. A
+				// quote stays written out too, as in PlaceTemps: hoisted into a temp the
+				// literal would reach the slot-name argument as a variable, turning a
+				// static slot-value into the runtime slot-name dispatch.
 				List<LispVal> placeParts = placeCons.toList();
 				List<LispVal> newPlace = new java.util.ArrayList<>();
 				newPlace.add(placeParts.get(0));
 				for (int j = 1; j < placeParts.size(); j++) {
 					if (placeParts.get(j) instanceof LispCons arg && arg.car() instanceof LispSymbol argHead
-							&& LispNames.FUNCTION.equals(argHead.name())) {
+							&& (LispNames.FUNCTION.equals(argHead.name()) || LispNames.QUOTE.equals(argHead.name()))) {
 						newPlace.add(arg);
 						continue;
 					}
