@@ -3081,12 +3081,14 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   - `owned(module)` asked by the reader: one function walked once for every caller
     answers both, and each line's class got the JDK reader's closures beside its own.
     `ranAll` tests the character itself (`Method.jdkAll` walked for 13 classes, not 102).
-  - **Left**: a line's names, types and flags are strings the fold does not read, where a
-    row's were literals -- a name compared with a constant was decided for a class of 8
-    names or fewer, a lookup's arm by a name for any. It reaches as many functions
-    (46,284 for 46,410 of the Boot Worker) in 45% more joins: 165.4 M -> 239.6 M,
-    `spring-boot-rest-client` 178.3 M -> 224.0 M, hence the budget of 300 M; the compile's
-    CPU +2% (1,253 -> 1,277 s, both at once). Todo o96.
+  - A line's names, types and flags are strings the fold does not read, where a row's were
+    literals -- a name compared with a constant was decided for a class of 8 names or
+    fewer, a lookup's arm by a name for any. It reached as many functions (46,284 for
+    46,410 of the Boot Worker) in 45% more joins (165.4 M -> 239.6 M,
+    `spring-boot-rest-client` 178.3 M -> 224.0 M) until the fold asked the start-up's
+    interpreter what a known class's members are: 163.9 M and 167.9 M, within the budget
+    of 200 M ([startup-image.md](startup-image.md), "The fold": a table of a class's
+    members).
   Pinned: `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (L17:
   sixteen boxes whose `size` and `lids` an entry names, fourteen it does not) and java-spec
   `a-program-uses-a-library-read-as-source-from-its-source-path` (28 classes with a use:

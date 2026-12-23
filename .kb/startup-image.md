@@ -287,7 +287,7 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
 - **Budgets are counts, not times** (2026-12-14), so that a loaded machine builds the module a
   quiet one does: the run 60,000,000 function calls and loop steps
   (`rontolisp.startup-image.run.budget-steps`, `LispEvaluator.limitSteps`: a run asks no host,
-  so it cannot block), the fold 300,000,000 joins (`.fold.budget-joins`: `join` and `widened`
+  so it cannot block), the fold 200,000,000 joins (`.fold.budget-joins`: `join` and `widened`
   are most of its time); past either the program compiles as it came (an image without its
   fold is the larger module). The run about a minute on a JVM here, the fold a minute and a
   half: `@EnableWebMvc`'s run 3,868,757 steps in 6.6 s (some 3 s of it the definitions),
@@ -295,13 +295,12 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   walks; the G1 binary 22.1 s) and 58,604,811 in 16.8 s. A start-up that never ends is declined
   after 13 s of compile where the clock took 68. Pinned in `StartupImageTest` (the endless
   start-up). Of the fold's the fine walk takes 10,000,000 first ("The fine walk first").
-  **The fold's budget was 200,000,000 until 2026-12-23**: a library's classes whose members
-  run are lines of a text since ([java-frontend.md](java-frontend.md), "A library's class a
-  member of which reflection runs is a line too"), which the fold reads less of than it read
-  of their arms. The closest of the examples, after the fine walk's 10.0 M: Spring Boot's
-  Worker 239.6 M joins (165.4 M with the arms), `spring-boot-rest-client`'s 224.0 M (178.3 M)
-  -- some 50 M left, where 11 M were. Its time is beside the backend's, not before it: the
-  Boot Worker's compile 1,253 -> 1,277 s of CPU, 7:24 -> 7:35 of wall (both at once, load 80).
+  **The closest of the examples** (2026-12-23, after the fine walk's 10.0 M): Spring Boot's
+  component 168.7 M joins, `spring-boot-rest-client`'s Worker 167.9 M, Spring Boot's Worker
+  163.9 M -- some 21 M left. With the members of a library's classes lines of a text
+  ([java-frontend.md](java-frontend.md), "A library's class a member of which reflection
+  runs is a line too") and no table of them answered ("The fold": a table of a class's
+  members) the Worker's was 239.6 M and `spring-boot-rest-client`'s 224.0 M: past it.
 - Java's identity hashes are program state (`%java-identities`, an `eq` table, and its LCG
   count): frozen as they are. So are a weak or soft reference (the library's `Reference`: no
   collector of any target clears one) and a `ThreadLocal`'s values. A Lisp `eq` table is made
@@ -1313,6 +1312,91 @@ budget's unit.
   a text each), and its call of the text and that name is evaluated: the place, then the
   one object. Unkeyed, the names it is handed join (8 texts, then any string), past what a
   call of constants takes.
+- **A table of a class's members answers of a known class what the start-up's interpreter
+  answers** (2026-12-23, `StartupFold.MEMBER_TABLES`, `told`; in both walks). `%class-members`
+  of a kind 0 to 3 (methods, fields, constructors, the public methods gathered),
+  `%class-method`, `%class-field` and `%class-constructor`, called with class objects of the
+  heap (128 combinations at most) and integers or texts beside them, are evaluated
+  (`Run.Questions.tell`, 2,000,000 steps), the answer kept by the function and its arguments
+  and its objects taken in as the fine walk's questions' are (`anew`); the table is walked
+  all the same, for what it reaches and throws. **Why**: a class's line of the members' text
+  ([java-frontend.md](java-frontend.md), "A library's class a member of which reflection
+  runs is a line too") and the JDK's texts are split where the program runs, so the walk
+  knew of a `Method`, a `Field` or a `Constructor` made after the start-up neither its name
+  nor its use: the invoker of each was `%jdk-methods` of any number, or every use of its
+  class, where an arm's row had said which. Not asked: a class object a walk knows by its
+  class alone (`any java.lang.Class`, the group of the heap's), whose table is walked as
+  before; a lookup by types (`Class.declaredTyped`, a loop of the library over the list).
+  - **A question takes back all it wrote** (`Run.Questions.lend`, `takeBack`): each walk's
+    copies of the tables the globals hold, the initializers' stand-ins and its own class
+    objects in `%class-objects` are in place while one of its questions runs and the
+    start-up's are back when it is answered; so are the `publicMethods` and `declaredMethods`
+    of every class object (`Class.declaredListed` fills one for `%class-method`). A global a
+    question binds anew is its failure, but a table made at its first use and
+    `%jdk-types%made` (the class objects the members' texts name by number: the vector is
+    of them alone, whenever it is made). Checked on the Boot Worker, `rest-controller`'s,
+    the hello world's and the test's program: 0 objects of the heap differ after the walks
+    (`.fold.check-heap=true`).
+  - **Trap it found: a question that filled a class object's cache left it in the image.**
+    The fine walk's `Class.getMethods()` writes `publicMethods`; the image then held
+    `Method`s whose invokers were closures of a form the interpreter first ran in the
+    question, and was declined (`a closure whose lambda form is not the program's`): a
+    handler listing the methods of a class of the JDK compiled with its start-up in the
+    module (the test's program 193,479 B for 170,573).
+  - **Trap: a closure an answer holds has its form asked again** (`Image.lambdaFormOf`): the
+    forms' bodies are taken where the image is made, and a form a question runs first is
+    none of them; without it its call is a call of what no walk knows.
+  - **Not taken, each measured on the Boot Worker**: the closures of an answer as closures
+    of their form a walk makes (more than 8 of one form in a value are the form's wild one:
+    47,503 functions reached for 46,248, 4,164,567 B); the strings of an answer as texts
+    (a text of constants reached code writes walks the fold again); a table's clauses each a
+    walk of its own (a `cond` or `case` of 16 clauses or more walked as closures of no
+    parameter: `%jdk-methods`' clauses are walked again as what the invokers are handed
+    grows, 25 to 38 times each, not as their callees answer -- 239.6 -> 233.2 M joins without
+    the answers, 163.9 -> 177.2 M with them, 483 -> 530 thousand contexts; walked once every
+    other walk waiting is made, `rest-controller`'s fold passes its budget); the vectors of
+    the answers holding the same objects as one vector (the types of each member are a
+    vector of its own): the Boot Worker +36 B, `rest-controller`'s +57, `WebMvcApplication`'s
+    +14 against the answers alone.
+  - **What an answer costs**: its objects are each one of the heap's to a value, so the
+    types' vectors of many members read through their class pass what a value keeps (128)
+    and are handed out, nil with them, where the arms' rows were a few places: the null
+    checks of `Method.copy`, `Executable.names` and `Executable.converted` are no more
+    decided. `rest-controller` loses seven null checks in five functions (`BigDecimal`'s
+    two the others) and wins twenty-one in thirteen (Spring's converters and editors of
+    arrays); more `TypeMappedAnnotations` in one value than it keeps (24) are any of the
+    class there, so `scan` keeps the arm of an instance made with annotations: +20 B.
+    `mvcfn` on Spring loses four and wins one (+6 B), and joins 9% more (73.1 -> 79.4 M)
+    for the same reach.
+  - Measured on `50460e588` against `f00811627` (`SOURCE_DATE_EPOCH` set; raw / gzip -9
+    -n; the fold's joins; the CLI's build of each pom's execution):
+
+    | module | before | after |
+    | --- | --- | --- |
+    | `spring-boot-webmvc`'s Worker | 3,991,630 / 2,044,102, 239.6 M | 3,986,925 / 2,039,462, 163.9 M |
+    | its component | 4,119,345 / 2,081,385, 194.5 M | 4,114,583 / 2,079,636, 168.7 M |
+    | `spring-boot-rest-client`'s Worker | 4,079,866 / 2,078,520, 224.0 M | 4,077,359 / 2,078,407, 167.9 M |
+    | `rest-controller`'s Worker | 1,813,072 / 905,203, 70.0 M | 1,813,092 / 905,255, 60.4 M |
+    | its component | 1,877,552 / 926,981, 70.3 M | 1,877,571 / 927,015, 60.2 M |
+    | `WebMvcApplication`'s Worker | 2,012,402 / 1,012,667, 90.6 M | 2,011,861 / 1,012,646, 80.1 M |
+    | `mvcfn` `-Pspring` | 1,594,629 / 788,406, 73.1 M | 1,594,635 / 788,408, 79.4 M |
+
+    `hello-mvcfn` `-Pspring` (749,754 / 417,438, closed by the fine walk), the lite hello
+    world, `hello-servlet` and the eight other closed Java Workers and components of the
+    corpus the same bytes; the eight Workers' answers under node 24 the same (3 to 15
+    requests each). The Boot Worker's compile, pairs started together (three on
+    `e4ac09c14`, one on the merged tree; load 8 to 40): its fold 57.0, 88.2, 62.8 -> 49.0,
+    56.8, 63.5 s; the process's user CPU 990, 1,107, 1,085, 976 -> 941, 1,140, 1,110, 947
+    s; wall 4:06, 5:31, 5:24, 4:04 -> 3:55, 5:11, 5:19, 4:01. Its first `GET /` under node
+    24 compiles the same 3,164 functions, 277,521 -> 277,533 B of bodies, 2,126,132 ->
+    2,126,392 B of machine code, and `_initialize` the same 566, 1,647,108 -> 1,644,992 B;
+    the request's thread CPU (fresh processes in turn, median / least) 220.7 / 196.4 ->
+    209.9 / 194.0 ms on `e4ac09c14` (fifteen each), 210.9 / 186.9 -> 214.8 / 194.9 on the
+    merged tree (21 each, load 11).
+  - Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`Looked`: a
+    method looked up by its name is called through its use alone, `shut` dropped; the
+    class whose methods the handler lists leaves the image kept), failing without the
+    answers, and declined without the caches emptied.
 - **An element read is what its container holds** (2026-12-12). The cell of a container the
   walk cannot name (`writtenSomewhere`) is joined into every element read, and it held "handed
   out", so every read did. A write to what is no container (an element of what is no array, a
@@ -2684,13 +2768,15 @@ them it is given up for the walk without them, whose budget is what the 200,000,
 - **Traps**:
   - An evaluation writes: the run time records the arrays and the identity hashes it makes in
     tables, the image held them and was declined (`a closure whose lambda form is not the
-    program's`; `mvcfn` 1,850,491 -> 2,140,823 B, `rest-controller` 2,145,791 -> 2,399,572). So the
-    tables the globals hold are lent as copies, what a question writes on a stream is dropped, one
-    that assigns a global (but a table made at its first use) is not answered, and one that would
-    run a class's initializer ends before it. Nothing is asked where a class object is not made
-    (`classObjectsMade`): one a question made would be another than the run's. In place the 246
-    questions of the hello world wrote none of its heap's 25,080 objects (checked 2026-12-20 by the
-    heap before and after); a question added to `CLASS_QUESTIONS` is checked so.
+    program's`; `mvcfn` 1,850,491 -> 2,140,823 B, `rest-controller` 2,145,791 -> 2,399,572). So
+    each question is lent what it may write and all of it is taken back once it is answered
+    (`Run.Questions`, "The fold": a table of a class's members): a copy of each table a global
+    holds, what it writes on a stream dropped, one that assigns a global (but a table made at
+    its first use, or `%jdk-types%made`) not answered, one that would run a class's initializer
+    ended before it. Nothing is asked where a class object is not made (`classObjectsMade`):
+    one a question made would be another than the run's. A question added to those a walk asks
+    is checked by the heap before and after (`-Drontolisp.startup-image.fold.check-heap=true`
+    prints how many objects differ: 0).
   - An answer is kept by its question and class objects: evaluated again at each walk it is made
     of new objects, and the walk does not end.
   - What it made stands for what a run makes anew each time it asks (`Ref.anew`): whether two
@@ -2750,29 +2836,28 @@ the other.**
   walk. The fixed order is fine maker, fine snapshot, full maker, full snapshot. The resolved program and the two form maps (`Prepared`) are made there
   too, before either thread starts.
 - **One lock** (`Run.evaluator`): every interpreter evaluation of the two walks
-  (`Run.Questions` constructor, `call`, `ask`, `close`) is synchronized on it. The full walk's
-  `Questions` has no globals and no functions, so it never lends or restores a global, and the
-  full walk reads no `Run.global` (its heap and frozen values are snapshots). Its constant
-  calls (`CONSTANT_READERS`, `CONSTANT_BUILTINS`) read their arguments alone, so their answers
-  do not depend on what the fine walk's questions temporarily put into the globals (lent table
-  copies, initializer stubs).
+  (`Run.Questions` constructor, `call`, `ask`, `tell`) is synchronized on it, and a question
+  lends and takes back inside it: outside a question the globals, the class objects' vector
+  and the initializers are the start-up's, whichever walk asked last. Each walk has its own
+  copies of the tables and its own class objects in the vector while it asks, so what one
+  walk's questions wrote is nothing the other's read. Neither walk reads a `Run.global` (its
+  heap and frozen values are snapshots), and a slot a question fills in a heap object under
+  the lock -- `publicMethods`, `declaredMethods` of a class object -- is read as the nil the
+  image holds (`StartupFold.frozenSlot`). The constant calls (`CONSTANT_READERS`,
+  `CONSTANT_BUILTINS`) read their arguments alone.
 - **Budget**: the full walk runs with `BUDGET_JOINS`; where the fine walk abandons,
   `StartupFold.afterAbandoning` gives up a full walk whose joins pass `BUDGET_JOINS - fine.joins`,
   the outcome `after` gives a walk started after it (an abandoned walk decides nothing).
 - **Fine closes**: the full walk is cancelled (`cancelled` checked at each item: it ends
   abandoned, decides nothing, and its constant calls leave nothing in the heap or the globals).
 - **Exceptions**: the fine walk's first; the full walk's only where the fine walk abandoned.
-- **Trap: the fixed order is not the sequential one.** In sequence the fine walk's questions
-  run between the two makers; side by side both makers run before either walk's questions. The
-  questions' lazily bound globals (tables made from nil are not restored on `close`) and the
-  class objects the second maker fills are therefore not the state the fine walk sees. On
-  `WebMvcApplication` this holds 29,097 image objects of 243,648 B against 29,094 of 243,625
-  (+39 B of a 2,443,893 B Worker, +0.0016%), and the fine walk abandons at 10,014,312 joins
-  against 10,014,290. The fold's decisions are the same: the same reached functions
-  (`-Drontolisp.startup-image.fold.reached`: 58,089 lines, same set), globals kept, walks and
-  joins (`-Drontolisp.startup-image.fold.stats` lines identical), and the module's bytes are
-  the same every time: 10 builds of `WebMvcApplication`, sha `17bc1b3f7e0403dd`, 2,443,932 B,
-  gzip -9 -n 1,205,462.
+- **The fixed order gives what the sequential one gives** (measured 2026-12-23 on
+  `e4ac09c14`, `WebMvcApplication`'s Worker: either way the fine walk abandons at 10,010,681 joins, the
+  other ends at 80,097,293, the image is 29,078 objects of 244,278 B and the module the same
+  bytes, 2,035,365 / gzip -9 -n 1,015,626). In sequence the fine walk's questions run between
+  the two makers, side by side both makers run before either walk's questions: a question
+  that left a table it made, or a class object it made, in the run was the difference (+39 B
+  of that Worker) until each question took back what it wrote (`Run.Questions`).
 - **Tests**: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`: side by side equals
   sequential and 8 repeats print the same program; `ParallelScansTest` for the scan helper.
 - **Measured** (2026-12-21, `run-sbw.sh` on `examples/java/spring-boot-webmvc` as the pom's
