@@ -1138,6 +1138,7 @@ gzip -9):
 | function values through the table by funcId (2026-12-23) | 3,991,630 / 2,044,102 | 3,164 | 277,521 | 2,126,132 |
 | the arms' own call: a callee of another type a slot | 3,984,134 / 2,044,083 | 3,164 | 270,513 | 2,036,888 |
 | and the spread keys searched in the data | 3,969,431 / 2,042,157 | 3,168 | 265,532 | 2,017,740 |
+| and the dispatchers' two reports one function | 3,967,852 / 2,041,724 | 3,168 | 264,899 | 2,012,516 |
 
 - **`Object`'s three dispatchers are a search and one `return_call_indirect`**
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a

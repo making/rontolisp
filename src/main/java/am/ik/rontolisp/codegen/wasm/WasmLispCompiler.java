@@ -7472,6 +7472,29 @@ public final class WasmLispCompiler implements LispCompiler {
 						: null,
 				slotIndex(closRegistry, ClosRegistry.UNDEFINED_FUNCTION_CLASS_NAME, "NAME"),
 				this.usesIdentityHashTables, this.unreadReports) : null;
+		// The two reports of a value that names no function, made in one function the
+		// dispatchers and _undefined_function call where that is fewer bytes than each
+		// dispatcher built assembling them: appended in front of the dispatch pages, so
+		// no other index moves.
+		if (notFunctionReport != null) {
+			int built = usesApplyRuntime ? 1 : 0;
+			for (int arity : indirectCallArities) {
+				if (arity <= callArityCeiling()) {
+					built++;
+				}
+			}
+			if (built > 0) {
+				byte[] missBody = WasmRuntimeBuilder.buildDispatchMissBody(notFunctionReport);
+				int inline = WasmRuntimeBuilder.inlineReportBytes(notFunctionReport);
+				int index = dispatchPageFuncBase + dispatchPageBodies.size();
+				int call = 2 * (1 + 1 + 1 + 1 + 1 + (index < 1 << 7 ? 1 : index < 1 << 14 ? 2 : 3) + 1);
+				if (built * (inline - call) > missBody.length + (missBody.length < 1 << 7 ? 1 : 2) + 1) {
+					notFunctionReport.sharedAt(index);
+					dispatchPageBodies.add(missBody);
+					dispatchPageTypes.add(TYPE_STR_TO_MEM);
+				}
+			}
+		}
 		// The undefined-function throw a name in hand reaches, built here beside the
 		// dispatchers so its texts are interned with theirs.
 		byte[] undefinedFunctionBody = this.emitsUndefinedFunction
@@ -10987,6 +11010,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				new am.ik.wasm.WasmTreeShaker.HostCellHook(HostGlueEmitter.SET_TIME_EXPORT, HOST_TIME_ADDR));
 		@Nullable Map<Integer, String> funcSizeNames = debugFuncSizes() ? funcSizeNames(functions, lambdaDecls,
 				dispatchPageFuncBase, dispatchPageBodies.size(), symfuncrefFuncIndex()) : null;
+		if (funcSizeNames != null && notFunctionReport != null && notFunctionReport.sharedIndex() >= 0) {
+			funcSizeNames.put(notFunctionReport.sharedIndex(), "_dispatch_miss");
+		}
 		if (this.component) {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
