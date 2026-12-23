@@ -197,8 +197,8 @@ runtime hints then name four defaults, not eleven. The Cloudflare Worker modules
 | Program | Worker module | gzip -9 |
 | --- | --- | --- |
 | [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn), MVC.fn | 0.70 MB | 0.41 MB |
-| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn), MVC.fn | 1.45 MB | 0.77 MB |
-| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller), `@RestController` ([Annotated controllers](spring-mvc.md)) | 1.63 MB | 0.87 MB |
+| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn), MVC.fn | 1.43 MB | 0.77 MB |
+| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller), `@RestController` ([Annotated controllers](spring-mvc.md)) | 1.61 MB | 0.87 MB |
 
 So `mvcfn` is some 11% smaller than `rest-controller`, with gzip too, and without the three
 beans it is some 6% larger. The other defaults (the

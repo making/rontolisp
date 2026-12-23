@@ -1710,7 +1710,8 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
   segment of a table handing it on to the next) stays in the function behind the call,
   where no other label names it: `block TEST br_if 0 INDEX local.tee $i i32.const n
   i32.ge_u br_if 0 PUSHES local.get $i return_call_indirect end DEFAULT`. With holes it is
-  declined.
+  declined, and so is one that is not the last arm and branches out of itself: it stood in more
+  blocks (`WasmCodeModel.standAlone`).
 - **A test in front of the index that goes to the default's arm** (`KeyDispatch`'s key that
   is no fixnum) answers the default's slot: `TEST; if (result i32) N else INDEX end`.
 - **Declined**: an arm that goes on in its function (a `br` out, a fall into the next arm;

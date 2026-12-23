@@ -197,8 +197,8 @@ bean のない種類のストラテジーごとに、`DispatcherServlet.properti
 | プログラム | Worker モジュール | gzip -9 |
 | --- | --- | --- |
 | [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn)、MVC.fn | 0.70 MB | 0.41 MB |
-| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn)、MVC.fn | 1.45 MB | 0.77 MB |
-| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller)、`@RestController`（[アノテーションのコントローラー](spring-mvc.md)） | 1.63 MB | 0.87 MB |
+| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn)、MVC.fn | 1.43 MB | 0.77 MB |
+| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller)、`@RestController`（[アノテーションのコントローラー](spring-mvc.md)） | 1.61 MB | 0.87 MB |
 
 `mvcfn` は `rest-controller` より約 11% 小さくなります（gzip でも同じです）。3 つの bean がないと、`mvcfn` は約 6% 大きくなります。ほかの既定（ロケールリゾルバー、
 ビューリゾルバー、ビュー名トランスレーター、フラッシュマップマネージャー）は合わせて約 0.03 MB で、
