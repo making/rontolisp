@@ -129,6 +129,9 @@ public final class AppKitLibrary {
 	 * @return the symbol as written, or {@code null}
 	 */
 	public static @Nullable String firstObjcReference(List<LispVal> program) {
+		if (!PackageReferences.possible(program, MACOS_PACKAGES.toArray(String[]::new))) {
+			return null;
+		}
 		ReferenceWalker walker = new ReferenceWalker();
 		for (LispVal form : program) {
 			if (ObjcLibrary.usesPackage(form)) {
@@ -146,8 +149,8 @@ public final class AppKitLibrary {
 
 	/**
 	 * Finds the FIRST reference to any of the four macOS-only packages and stops. Kept
-	 * apart from {@link Walker}, which answers a different question (does this program
-	 * need the appkit SPLICE) and may therefore stop earlier.
+	 * apart from {@link PackageReferences#any}, which answers a different question (does
+	 * this program need the appkit SPLICE).
 	 */
 	private static final class ReferenceWalker {
 
@@ -247,64 +250,12 @@ public final class AppKitLibrary {
 	 * @return the program with the appkit library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
-		Walker walker = new Walker();
-		for (LispVal form : program) {
-			walker.trackTopLevelInPackage(form);
-			walker.detect(form);
-		}
-		if (!walker.appkit) {
+		if (!PackageReferences.any(program, LispNames.APPKIT_PKG, PackageRegistry.appkitFunctionNames())) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(expandedForms());
 		out.addAll(program);
 		return out;
-	}
-
-	private static final class Walker {
-
-		/**
-		 * Whether an {@code appkit} reference (not merely an {@code objc} one) was seen.
-		 */
-		private boolean appkit;
-
-		private String currentPackage = LispNames.CL_USER_PKG;
-
-		private void trackTopLevelInPackage(LispVal form) {
-			this.currentPackage = trackInPackage(form, this.currentPackage);
-		}
-
-		private void detect(LispVal form) {
-			while (true) {
-				if (this.appkit) {
-					// Nothing left to learn: the library is needed.
-					return;
-				}
-				switch (form) {
-					case LispSymbol sym -> {
-						PackageRegistry.QualifiedName qn = sym.qualifiedName();
-						if (qn != null) {
-							if (LispNames.APPKIT_PKG.equals(qn.pkg())) {
-								this.appkit = true;
-							}
-						}
-						else if (LispNames.APPKIT_PKG.equals(this.currentPackage)
-								&& PackageRegistry.appkitFunctionNames()
-									.contains(sym.name().toUpperCase(Locale.ROOT))) {
-							this.appkit = true;
-						}
-					}
-					case LispCons cons -> {
-						detect(cons.car());
-						form = cons.cdr();
-						continue;
-					}
-					default -> {
-					}
-				}
-				return;
-			}
-		}
-
 	}
 
 }

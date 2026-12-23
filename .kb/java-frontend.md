@@ -3164,12 +3164,24 @@ bytecode" ("A library from the source path") stands: a class with a source is re
     `rest-controller` -3,072 / -1,017, `mvcfn` -1,345 / -276, and `hello-mvcfn` `-Pspring`
     +3,628 / +3,811 (its makers the fold's to cut, its data the texts by place in another
     order).
-  - **Measured, not taken: an annotation's class in no class** (`classEnclosingFunction`
-    answering no enclosing class of one, as a JDK's proxy class: `getEnclosingClass()` and
-    `getDeclaringClass()` null, `isMemberClass()` false, where the subset answers the class
-    making it): the Boot Worker -611 / -497, `rest-controller` -542 / -338, `mvcfn` -63,
-    `spring-boot-rest-client` +107 / +761, `hello-mvcfn` `-Pspring` +13 / +34; the fold's
-    joins and the image's objects the same.
+  - **An annotation's class is in no class** (2026-12-23, `classEnclosingFunction`,
+    `classModifiers`): as a JDK's proxy class (probed on 25.0.5.1: `getEnclosingClass()` and
+    `getDeclaringClass()` null, `isMemberClass()` false, no `static`, modifiers `final`, or
+    `public final` of a public annotation type), a class of an `annotationValueSource`
+    answers the same four (the public bit is not matched: `$Plain` is `public final`, a
+    written annotation's class package-private `final`). Pinned by java-spec
+    `a-class-is-a-value` (`annotated()`: `Spec`, `Label`, `Kept`, `Deprecated`), failing on
+    the four backends without it. Raw / gzip -9, the CLI's build of each pom's execution at
+    fec526dbc, before -> after: the Boot Worker 3,897,466 / 2,020,170 -> 3,897,040 /
+    2,019,794 (-426 / -376); `rest-controller` 1,764,683 / 890,130 -> 1,764,818 / 890,443
+    (+135 / +313); `mvcfn` `-Pspring` 1,558,213 / 783,162 -> 1,558,136 / 783,165 (-77 / +3);
+    `spring-boot-rest-client` 3,987,340 / 2,056,656 -> 3,987,362 / 2,056,972 (+22 / +316);
+    `hello-mvcfn` `-Pspring` 743,387 / 415,923 -> 743,400 / 415,956 (+13 / +33). The code
+    sections kept their size (59 bytes differ in `rest-controller`): the modifiers' 24 ->
+    16 and the pack of the start-up image moved only the data section, so three grew by the
+    pack's bytes. Of the 95-module corpus (the Java examples at default and size, Workers,
+    size-report's), 89 are the same bytes and 6 larger: `spring-di` +21, its component
+    +21, at size +204, `hello-mvcfn` `-Pspring`'s Worker +13 and `rest-controller`'s +135.
 - **A table's arms of one body are one arm** (2026-12-02, `JavaLowering.merged`): in a
   table of 64 arms or more, each but the last testing kinds, an arm answering what the
   table answers past its arms is left out, and the arms of one body of 24 characters or
@@ -5861,6 +5873,11 @@ measured programs.
   instance of (`made`; a first instance lowers the program again); the sets persist over the
   passes. A structure is emitted for a made class, the classes above it and one whose predicate
   or slot the forms name. A program's own classes are lowered whole.
+- **The jar is asked for a class's source only under a root of the library**
+  (`JavaClasses.LIBRARY_ROOTS`, 2026-12-23): of the 14,553 names the Spring Boot example's
+  Worker asks for nearly all are the framework's own, 64 microseconds each in a native
+  binary's table of resources (0.9 s of the lowering's first pass). A file under a new root
+  is not found until the root is listed (`JavaLoweringTest#theLibrarysSourceIsJavaAJdkCompiles`).
 - **A missing member of a library class is refused by name** (`Random.nextExponential()`),
   never `cannot find symbol`. **Decided: a class we do not have never falls through to the
   host's.** Probed 2026-11-17: `java:call` of `TreeMap.put` with a boxed `long` fails on the

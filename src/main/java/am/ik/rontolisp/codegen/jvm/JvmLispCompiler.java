@@ -42,6 +42,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.SignalMessages;
 import am.ik.rontolisp.macro.SpecialVarCollector;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SourceProvenance;
@@ -1292,6 +1293,7 @@ public final class JvmLispCompiler implements LispCompiler {
 				classes.close();
 				this.javaClasses = null;
 			}
+			SymbolCensus.forget();
 		}
 	}
 
@@ -7461,37 +7463,11 @@ public final class JvmLispCompiler implements LispCompiler {
 	private static final Set<String> SYMBOL_READERS = Set.of(LispNames.SET, LispNames.SYMBOL_VALUE, LispNames.FBOUNDP);
 
 	private static boolean programUsesSymbol(List<LispVal> program, String name) {
-		for (LispVal expr : program) {
-			if (usesSymbol(expr, name)) {
-				return true;
-			}
-		}
-		return false;
+		return SymbolCensus.of(program).lists(name);
 	}
 
-	// One walk whatever the number of names: a gate over a package's verbs walking the
-	// program per verb was 8% of compiling the corpus.
 	private static boolean programUsesAnySymbol(List<LispVal> program, List<String> names) {
-		Set<String> lookup = Set.copyOf(names);
-		for (LispVal expr : program) {
-			if (usesAnySymbol(expr, lookup)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static boolean usesAnySymbol(LispVal val, Set<String> names) {
-		while (val instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol sym && names.contains(sym.name())) {
-				return true;
-			}
-			if (usesAnySymbol(cons.car(), names)) {
-				return true;
-			}
-			val = cons.cdr();
-		}
-		return false;
+		return names.stream().anyMatch(SymbolCensus.of(program)::lists);
 	}
 
 	// The host types the program text gives its variables lowered onto the java: sites
@@ -7825,19 +7801,6 @@ public final class JvmLispCompiler implements LispCompiler {
 				return am.ik.rontolisp.LispFloatArray
 					.prototypeFor(LispMacroExpander.resolveElementTypeAlias(args.get(i + 1), closRegistry)) != null;
 			}
-		}
-		return false;
-	}
-
-	private static boolean usesSymbol(LispVal val, String name) {
-		while (val instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol sym && name.equals(sym.name())) {
-				return true;
-			}
-			if (usesSymbol(cons.car(), name)) {
-				return true;
-			}
-			val = cons.cdr();
 		}
 		return false;
 	}

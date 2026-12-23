@@ -89,8 +89,7 @@ public final class SafetensorsLibrary {
 	 * @return the program with the library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
-		if (!CheckpointLibrary.references(program, LispNames.SAFETENSORS_PKG,
-				PackageRegistry.safetensorsFunctionNames())) {
+		if (!PackageReferences.any(program, LispNames.SAFETENSORS_PKG, PackageRegistry.safetensorsFunctionNames())) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(forms());

@@ -3025,9 +3025,45 @@ which.** Parallel now:
   wrappers are final (sort, position, parse-integer, copy-list, keyword checkers, sequence-op
   helpers, seq conversion, sequence check, stream checks, subseq, set, computed symbol-value,
   progv).
-- Not parallel: the ~50 post-expand scans between `spreadOverArityFuncalls` and the wrappers
-  (layered by `usesLoad`/`usesRead`/`usesEval`, interleaved with the WIT/component bindings),
-  the pure rewrites, and `JvmLispCompiler`'s same scans.
+- **What the backend asks of the program behind its last rewrite** (`spreadOverArityFuncalls`)
+  is `WasmLispCompiler.SettledProgram`: 32 questions, each a `ParallelScans.Asked` -- asked
+  once, by its first reader or ahead of it. Ahead they are asked all together, right behind
+  that rewrite (`askAhead`; below the threshold none is). One reads another's answer and waits
+  for it; one that fails ahead is asked again where it is read, and fails there or nowhere.
+  **Invariant: nothing rewrites the program behind it, and an answer that is a set is copied
+  before a name is added to it.**
+- Not parallel: the pure rewrites, the walks over the expansion's own output, and
+  `JvmLispCompiler`'s same scans.
+- **A question of names is a look-up** (`macro/SymbolCensus`): one walk collects the names a
+  program's symbols spell and the forms each stands in. A pass or a question none of whose
+  operators is spelled hands the program back, or answers no, without a walk of its own, and
+  one for an operator reads only the forms that hold it (`rewrite`, `formsHolding`,
+  `placesHolding`): the front end's library splices (`eval/PackageReferences` for the
+  bundled packages), `boundp`, the async and package passes, the pruner, and every
+  `programUsesSymbol` of both backends. The last program's census is kept (`of`), known by
+  its form objects, and the census of the program a pass makes of that one reads only the
+  forms the pass made. **Invariants**:
+  - a guard names every spelling the walk behind it matches -- `lists` for a walk that
+    compares an operator's whole name, `listsMember` its unqualified one, `holds` and
+    `holdsMember` where a dotted list's end or a bare form counts -- so it is only ever a
+    necessary condition and the output is what the walk gives;
+  - a form that was read is not read again: no pass changes one in place, and behind the
+    program's own code, which may (a macro that makes its `&whole` form the expansion), the
+    census is let go (`UserMacroExpander.expand`;
+    `UserMacroExpanderTest#defmacroIsConsumedAndCallSitesExpanded`);
+  - the census kept is its thread's: a scan on another thread is handed the census, never
+    asks `of`, and forms beside the program (the wrappers) are counted `apart`, or the
+    next question about the program reads the whole of it again;
+  - the front end and each backend's compile let it go at their ends (`forget`), or the
+    program would stay alive.
+
+  Test: `SymbolCensusTest` (each answer against a walk's, a census begun from another's).
+  On the Spring Boot Worker (2026-12-23) the front end's first census reads 90,946 forms in
+  0.41 s and the nine behind it 2 to 477 each; the backend's first 91,723, then 30,558 behind
+  the expansion, 56,570 behind `injectMvSpillGlobal` (0.43 s, the forms its settling made
+  again), at most 62 any other. The main thread of the two sections it shortens, against the
+  binary before it: [spring-native-lessons.md](spring-native-lessons.md), "What a phase is
+  made of".
 - **Questions answered as asking one after another answers** (`ParallelScans.anyYes`, `any`;
   2026-12-22): the first in order that says yes, or fails, decides, and one behind a yes may
   not be asked. `UserMacroExpander.expand`'s 19 activating walks are one group; a fact any
@@ -3045,14 +3081,9 @@ which.** Parallel now:
   and 1.1 s shorter in three pairs against the tree's other backend phases (12.8 -> 12.6,
   12.7 -> 11.6, 12.5 -> 13.1 s as measured: a phase moves by more between two compiles).
   The walks beside it slow down by about half of what leaves the thread: not worth a
-  thread a compile.
+  thread a compile by itself. It is one of `SettledProgram`'s questions since.
 - Test: `ParallelScansTest` (ordinal order, threshold, earliest failure, threads used, the
   first yes or failure of a group and of a list's runs).
-- **Trap: the corpus test's fork heap.** `WasmTreeShakerCorpusTest` compiles the whole
-  ci-spec corpus 6 times in flight at `-Xmx6g`; in the combined suite its surefire fork hit
-  `OutOfMemoryError` in `WasmUnusedParams.drop`'s assemble while another test class shared the
-  fork (JUnit parallelism 2). A run of that test alone on the same tree passes (2 tests,
-  158 s); these scans add transient heap per compile while they run.
 - **Trap: the threshold pays for the threads.** Spawning and joining 8 threads costs about
   1-3 ms on this host (2 measurements: 1.2-5.3 ms at load 60); four groups per compile,
   so a program under `PARALLEL_FORMS` = 512 forms stays on one thread. A tiny program
@@ -3074,8 +3105,7 @@ which.** Parallel now:
   size-level `WasmOutliner` + `WasmI31Arguments` + `WasmIndexOrder` 4.0 s (greedy selection
   and index orders sequential), `WasmDeadGlobalStores` 2.1, `WasmLocalSink` 1.1,
   `WasmPeephole` 1.1, `WasmInliner` 1.1, `WasmDataPack` 0.9.
-- **The post-expand scans** listed above (~50) and `Java.read` (45-70 s depending on load; the
-  Java lowering is outside this item's scope).
+- `Java.read` (45-70 s depending on load; the Java lowering is outside this item's scope).
 
 ### The four gates of the rest-controller Worker (measured 2026-12-20 on 567038e78; nothing kept)
 

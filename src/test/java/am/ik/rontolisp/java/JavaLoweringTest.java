@@ -2060,7 +2060,9 @@ class JavaLoweringTest {
 		try (java.util.stream.Stream<Path> files = java.nio.file.Files.walk(library)) {
 			sources = files.filter(file -> file.toString().endsWith(".java")).sorted().toList();
 		}
-		assertThat(sources).hasSizeGreaterThan(130);
+		assertThat(sources).hasSizeGreaterThan(130)
+			.allMatch(source -> JavaClasses
+				.underLibraryRoot(library.relativize(source).toString().replace('\\', '/').replace('/', '.')));
 		javax.tools.JavaCompiler compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
 		javax.tools.DiagnosticCollector<javax.tools.JavaFileObject> reported = new javax.tools.DiagnosticCollector<>();
 		Path classes = java.nio.file.Files.createTempDirectory("java-library");

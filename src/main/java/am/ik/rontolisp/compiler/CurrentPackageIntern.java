@@ -12,6 +12,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -51,7 +52,7 @@ public final class CurrentPackageIntern {
 	 * @return the rewritten forms, or {@code program} itself when nothing changes
 	 */
 	public static List<LispVal> rewrite(List<LispVal> program) {
-		if (!switchesPackage(program)) {
+		if (!SymbolCensus.of(program).listsMember(LispNames.IN_PACKAGE) || !switchesPackage(program)) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(program.size());

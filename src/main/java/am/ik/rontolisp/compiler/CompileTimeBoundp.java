@@ -13,6 +13,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -108,9 +109,9 @@ public final class CompileTimeBoundp {
 		// literal probe of a name the program never defines statically may still
 		// answer t at run time. makunbound is the opposite direction: a name the
 		// program defines may answer nil once it ran.
-		if (dynamic || callsAnywhere(program, LispNames.EVAL) || callsAnywhere(program, LispNames.LOAD)
-				|| callsAnywhere(program, LispNames.PROGV) || callsAnywhere(program, LispNames.SET)
-				|| callsAnywhere(program, LispNames.MAKUNBOUND)
+		if (dynamic
+				|| SymbolCensus.of(program)
+					.listsMember(LispNames.EVAL, LispNames.LOAD, LispNames.PROGV, LispNames.SET, LispNames.MAKUNBOUND)
 				|| am.ik.rontolisp.macro.LispMacroExpander.programUnbindsSpecials(program)
 				|| am.ik.rontolisp.macro.LispMacroExpander.usesSymbolValueWrite(program)) {
 			return program;
@@ -143,33 +144,6 @@ public final class CompileTimeBoundp {
 			}
 		}
 		return changed ? out : program;
-	}
-
-	/**
-	 * Whether the program calls {@code name} anywhere (head position, quoted data
-	 * included).
-	 */
-	private static boolean callsAnywhere(List<LispVal> program, String name) {
-		for (LispVal form : program) {
-			if (calls(form, name)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static boolean calls(LispVal form, String name) {
-		LispVal node = form;
-		while (node instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head && name.equals(head.unqualifiedName())) {
-				return true;
-			}
-			if (calls(cons.car(), name)) {
-				return true;
-			}
-			node = cons.cdr();
-		}
-		return false;
 	}
 
 	// -- what a form makes a global ------------------------------------------------

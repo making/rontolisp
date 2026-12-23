@@ -58,6 +58,18 @@ class ParallelScansTest {
 		if (processors > 1) {
 			assertThat(large.size()).isGreaterThan(1);
 		}
+		// questions asked ahead of where they are read: none below the threshold, each
+		// once from it on, one that reads another's answer too
+		AtomicInteger asked = new AtomicInteger();
+		ParallelScans.Asked<Integer> first = new ParallelScans.Asked<>(asked::incrementAndGet);
+		ParallelScans.Asked<Integer> second = new ParallelScans.Asked<>(() -> first.get() + asked.incrementAndGet());
+		ParallelScans.ahead(ParallelScans.PARALLEL_FORMS - 1, java.util.List.of(first, second));
+		assertThat(asked).hasValue(0);
+		ParallelScans.ahead(ParallelScans.PARALLEL_FORMS, java.util.List.of(first, second));
+		assertThat(asked).hasValue(processors > 1 ? 2 : 0);
+		assertThat(second.get()).isEqualTo(3);
+		assertThat(first.get()).isEqualTo(1);
+		assertThat(asked).hasValue(2);
 	}
 
 	@Test
@@ -124,6 +136,12 @@ class ParallelScansTest {
 			}));
 			assertThat(failed).isInstanceOf(IllegalStateException.class).hasMessage("early");
 		}
+		// a question that fails ahead of where it is read fails there
+		ParallelScans.Asked<Integer> refused = new ParallelScans.Asked<>(() -> {
+			throw new IllegalStateException("read");
+		});
+		ParallelScans.ahead(100000, java.util.List.of(refused));
+		assertThat(catchThrowable(refused::get)).isInstanceOf(IllegalStateException.class).hasMessage("read");
 	}
 
 }
