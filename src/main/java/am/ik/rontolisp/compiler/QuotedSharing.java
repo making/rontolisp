@@ -121,38 +121,46 @@ public final class QuotedSharing {
 	 * evaluation along with the arrays in it, so it has no identity to share. What it
 	 * holds does, and has to outlive an evaluation, so each such element is an entry: a
 	 * list of them stands for the array as a literal, and they land in
-	 * {@code heldByConstructors}.
+	 * {@code heldByConstructors}, once an array.
+	 * <p>
+	 * The code conses a walk has met are a form's own: code two top-level forms share is
+	 * walked again by the second, whose literals are found already. One set over every
+	 * code cons of a program was most of this walk, its table grown and rehashed to
+	 * millions of entries out of the cache.
 	 */
 	private static List<LispVal> literals(List<LispVal> program, List<LispVal> heldByConstructors) {
-		Set<LispVal> seenCode = identitySet();
 		Set<LispVal> seenLiterals = identitySet();
+		Map<LispArray, LispVal> constructed = new IdentityHashMap<>();
 		List<LispVal> literals = new ArrayList<>();
 		Deque<LispVal> pending = new ArrayDeque<>();
-		for (int i = program.size() - 1; i >= 0; i--) {
-			pending.push(program.get(i));
-		}
-		while (!pending.isEmpty()) {
-			LispVal node = pending.pop();
-			LispVal literal = null;
-			if (node instanceof LispCons cell) {
-				if (!seenCode.add(cell)) {
-					continue;
+		for (LispVal form : program) {
+			Set<LispVal> seenCode = identitySet();
+			pending.push(form);
+			while (!pending.isEmpty()) {
+				LispVal node = pending.pop();
+				LispVal literal = null;
+				if (node instanceof LispCons cell) {
+					if (!seenCode.add(cell)) {
+						continue;
+					}
+					if (cell.car() instanceof LispSymbol op && LispNames.QUOTE.equals(op.name())
+							&& cell.cdr() instanceof LispCons held) {
+						literal = LispCircularLiteral.unwrapped(held.car());
+					}
+					else {
+						pending.push(cell.cdr());
+						pending.push(cell.car());
+					}
 				}
-				if (cell.car() instanceof LispSymbol op && LispNames.QUOTE.equals(op.name())
-						&& cell.cdr() instanceof LispCons held) {
-					literal = LispCircularLiteral.unwrapped(held.car());
+				else if (node instanceof LispCircularLiteral || node instanceof LispInstance
+						|| node instanceof LispArray) {
+					LispVal held = LispCircularLiteral.unwrapped(node);
+					literal = (held instanceof LispArray array) ? constructed.computeIfAbsent(array,
+							opened -> constructedElements(opened, heldByConstructors)) : held;
 				}
-				else {
-					pending.push(cell.cdr());
-					pending.push(cell.car());
+				if (literal != null && QuotedGraph.isAggregate(literal) && seenLiterals.add(literal)) {
+					literals.add(literal);
 				}
-			}
-			else if (node instanceof LispCircularLiteral || node instanceof LispInstance || node instanceof LispArray) {
-				LispVal held = LispCircularLiteral.unwrapped(node);
-				literal = (held instanceof LispArray array) ? constructedElements(array, heldByConstructors) : held;
-			}
-			if (literal != null && QuotedGraph.isAggregate(literal) && seenLiterals.add(literal)) {
-				literals.add(literal);
 			}
 		}
 		return literals;

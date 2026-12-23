@@ -66,7 +66,7 @@ public final class TlsPemInliner {
 			if (!(node instanceof LispCons cons)) {
 				return node;
 			}
-			if (cons.car() instanceof LispSymbol op && LispNames.TLS_LISTEN_PEM.equals(member(op.name()))
+			if (cons.car() instanceof LispSymbol op && LispNames.TLS_LISTEN_PEM.equals(op.unqualifiedName())
 					&& BuiltinCallArity.wrongCountMessage(
 							PackageRegistry.qualify(LispNames.RONTOLISP_PKG, LispNames.TLS_LISTEN_PEM),
 							cons.properLength() - 1) == null) {
@@ -108,11 +108,6 @@ public final class TlsPemInliner {
 			return p.toString();
 		}
 		return Path.of(baseDir).resolve(p).normalize().toString();
-	}
-
-	private static String member(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 }

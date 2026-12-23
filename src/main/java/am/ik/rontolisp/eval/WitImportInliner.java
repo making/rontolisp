@@ -200,7 +200,7 @@ public final class WitImportInliner {
 					// lower-kebab: record the lowercase twin too, so the member filter
 					// keeps every referenced binding.
 					names.add(sym.name().toLowerCase(java.util.Locale.ROOT));
-					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+					PackageRegistry.QualifiedName qn = sym.qualifiedName();
 					if (qn != null) {
 						names.add(qn.member());
 						names.add(qn.member().toLowerCase(java.util.Locale.ROOT));
@@ -233,7 +233,7 @@ public final class WitImportInliner {
 
 	private static boolean isProviderBinding(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			PackageRegistry.QualifiedName qn = sym.qualifiedName();
 			return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && LispNames.WIT_PROVIDE.equals(qn.member());
 		}
 		return false;

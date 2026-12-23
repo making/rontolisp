@@ -61,7 +61,7 @@ final class NestedModuleCalls {
 
 	private static LispVal lowerForm(LispVal form, Set<String> provided) {
 		return CallSiteWalk.walk(form, (cons, head) -> {
-			String operator = LispMacroExpander.clOperatorSpelling(head.name());
+			String operator = LispMacroExpander.clOperatorSpelling(head);
 			List<LispVal> parts = cons.toList();
 			if (LispNames.REQUIRE.equals(operator) && (parts.size() == 2 || parts.size() == 3)) {
 				LispVal pathname = parts.size() == 3 ? lowerForm(parts.get(2), provided) : null;

@@ -378,7 +378,7 @@ public final class MethodCombinations {
 	}
 
 	private static String memberOf(LispSymbol sym) {
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qualified = sym.qualifiedName();
 		return qualified == null ? sym.name() : qualified.member();
 	}
 

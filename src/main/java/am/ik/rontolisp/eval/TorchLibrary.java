@@ -91,6 +91,17 @@ public final class TorchLibrary {
 	}
 
 	/**
+	 * As {@link #isTorchQualified(String)}, of a symbol: read off its
+	 * {@link LispSymbol#qualifiedName()}.
+	 * @param symbol the symbol
+	 * @return whether it is one
+	 */
+	public static boolean isTorchQualified(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
+		return qn != null && LispNames.TORCH_PKG.equals(qn.pkg());
+	}
+
+	/**
 	 * The compile-path pre-pass: when the program references the {@code torch} package (a
 	 * {@code torch:}/{@code torch::} qualified symbol anywhere, or a bare exported name
 	 * while {@code (in-package torch)} is in effect), prepends the library definitions. A
@@ -120,7 +131,7 @@ public final class TorchLibrary {
 
 		private void trackTopLevelInPackage(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case LispString str -> str.value();
@@ -130,11 +141,6 @@ public final class TorchLibrary {
 			}
 		}
 
-		private static String member(String name) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-			return qn == null ? name : qn.member();
-		}
-
 		private void detect(LispVal form) {
 			while (true) {
 				if (this.found) {
@@ -142,7 +148,7 @@ public final class TorchLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						if (isTorchQualified(sym.name()) || (LispNames.TORCH_PKG.equals(this.currentPackage)
+						if (isTorchQualified(sym) || (LispNames.TORCH_PKG.equals(this.currentPackage)
 								&& PackageRegistry.torchFunctionNames()
 									.contains(sym.name().toUpperCase(java.util.Locale.ROOT)))) {
 							this.found = true;

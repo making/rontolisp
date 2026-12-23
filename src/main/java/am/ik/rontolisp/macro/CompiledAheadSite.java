@@ -130,7 +130,7 @@ public final class CompiledAheadSite extends RuntimeException {
 		Set<String> called = new LinkedHashSet<>();
 		am.ik.rontolisp.LispTrees.anyCons(form, cons -> {
 			if (cons.car() instanceof LispSymbol head) {
-				String member = LispSymbol.memberName(head.name());
+				String member = head.memberName();
 				if (member.startsWith(FUNCTION_PREFIX)) {
 					called.add(member.substring(FUNCTION_PREFIX.length()));
 				}

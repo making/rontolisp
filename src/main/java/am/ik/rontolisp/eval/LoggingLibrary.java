@@ -130,7 +130,7 @@ public final class LoggingLibrary {
 					// lowercase twin too (as ExitLibrary collects them)
 					names.add(sym.name());
 					names.add(sym.name().toLowerCase(Locale.ROOT));
-					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+					PackageRegistry.QualifiedName qn = sym.qualifiedName();
 					if (qn != null) {
 						names.add(qn.member());
 						names.add(qn.member().toLowerCase(Locale.ROOT));

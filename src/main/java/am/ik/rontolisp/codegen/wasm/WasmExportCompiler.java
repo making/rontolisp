@@ -178,7 +178,7 @@ final class WasmExportCompiler {
 	 */
 	static boolean isExportForm(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym) {
-			var qn = am.ik.rontolisp.PackageRegistry.splitQualified(sym.name());
+			var qn = sym.qualifiedName();
 			return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && LispNames.WASM_EXPORT.equals(qn.member());
 		}
 		return false;

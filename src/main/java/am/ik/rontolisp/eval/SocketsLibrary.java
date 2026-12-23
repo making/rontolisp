@@ -351,7 +351,7 @@ public final class SocketsLibrary {
 		for (LispVal form : program) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && isDefunHead(head.name())
 					&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name.name());
+				PackageRegistry.QualifiedName qn = name.qualifiedName();
 				if (qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg())
 						&& LispNames.TCP_CONNECT.equals(qn.member())) {
 					return true;
@@ -371,7 +371,7 @@ public final class SocketsLibrary {
 					// record the lowercase twin too, so the member filter matches every
 					// referenced binding (mirrors WitImportInliner.collectNames).
 					names.add(sym.name().toLowerCase(java.util.Locale.ROOT));
-					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+					PackageRegistry.QualifiedName qn = sym.qualifiedName();
 					if (qn != null) {
 						names.add(qn.member());
 						names.add(qn.member().toLowerCase(java.util.Locale.ROOT));

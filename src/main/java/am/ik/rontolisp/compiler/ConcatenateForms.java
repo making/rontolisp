@@ -220,7 +220,7 @@ public final class ConcatenateForms {
 			if (!(head instanceof LispSymbol sym)) {
 				return null;
 			}
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			PackageRegistry.QualifiedName qn = sym.qualifiedName();
 			String member = qn == null ? sym.name() : qn.member();
 			switch (member) {
 				case "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING" -> {
@@ -547,7 +547,7 @@ public final class ConcatenateForms {
 		if (!(node instanceof LispSymbol sym)) {
 			return false;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		String member = (qn == null) ? sym.name() : qn.member();
 		int code = ArrayElementTypes.codeOf(new LispSymbol(member));
 		return LispNames.UNSIGNED_BYTE.equals(member) || isPackedFloat(code) || code == ArrayElementTypes.CHARACTER;
@@ -648,7 +648,7 @@ public final class ConcatenateForms {
 		if (!(designator instanceof LispSymbol sym)) {
 			return false;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		return "NULL".equals(qn == null ? sym.name() : qn.member());
 	}
 

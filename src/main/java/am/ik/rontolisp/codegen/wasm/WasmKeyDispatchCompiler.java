@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispVal;
@@ -44,6 +45,30 @@ import org.jspecify.annotations.Nullable;
  * keeps a string-blob range any surviving {@code i32.const} lands in. Only a variable in
  * a plain local: a cell, a capture, a global or an unboxed local reads otherwise, and a
  * chain over an unboxed integer compares it raw.
+ * <p>
+ * At the levels that give up speed for size, keys too spread for a table are searched:
+ * each less the smallest in three bytes of the data, in order, halved by a loop to the
+ * key's place, and the places a table of the arms' blocks -- some five bytes a key where
+ * a test was eleven, taken where fewer bytes than the chain, the data counted as written.
+ * The table's address is the one {@code i32.const} of the two reads, what keeps its bytes
+ * through the data's shake; every other constant is an {@code i64}.
+ *
+ * <pre>
+ * block $out
+ *   lo = N  v ref.test i31
+ *   if  v ref.cast i31  i31.get_s  i64.extend_i32_s  [i64.const LO  i64.sub]  local.set $k
+ *       lo = 0  hi = N
+ *       loop  mid = (lo + hi) >> 1  if mid != lo:  (KEY[mid] > $k ? hi : lo) = mid  br 1  end end
+ *       KEY[lo] != $k:  lo = N
+ *   end
+ *   block $a_{n-1} .. block $a_0  block $miss
+ *       lo  i32.wrap_i64  br_table (place -> $a_i) $miss
+ * </pre>
+ *
+ * The search stands in front of the blocks, so the index is a local's read and the arms,
+ * where each leaves the function, a table of functions
+ * ({@code .kb/optimize-dead-code-elimination.md}, "The arms of a dispatch, a table of
+ * functions").
  */
 final class WasmKeyDispatchCompiler {
 
@@ -52,6 +77,16 @@ final class WasmKeyDispatchCompiler {
 
 	/** The most labels a table holds: past it, the keys are too spread for one. */
 	static final int MAX_SPAN = 1 << 16;
+
+	/** The bytes of a searched key in the data: the key less the smallest. */
+	private static final int KEY_BYTES = 3;
+
+	/** How a chain is compiled: a table over the keys, or a search of the keys. */
+	private enum Form {
+
+		TABLE, SEARCH
+
+	}
 
 	private WasmKeyDispatchCompiler() {
 	}
@@ -100,10 +135,25 @@ final class WasmKeyDispatchCompiler {
 				hi = Math.max(hi, key);
 			}
 		}
-		if (hi - lo + 1 > MAX_SPAN) {
-			return null;
+		return form(d, ctx, slot, lo, hi, tail) != null ? d : null;
+	}
+
+	/**
+	 * How the dispatch is fewer bytes than its chain, or null where it is not: a table
+	 * over the keys, else at the size levels a search of the keys written in the data.
+	 */
+	private static @Nullable Form form(KeyDispatch d, WasmLispCompiler.Ctx ctx, int slot, long lo, long hi,
+			boolean tail) {
+		int chain = chainBytes(d, slot);
+		boolean returns = returns(ctx, tail);
+		if (hi - lo + 1 <= MAX_SPAN && tableBytes(d, slot, lo, hi, returns) < chain) {
+			return Form.TABLE;
 		}
-		return tableBytes(d, slot, lo, hi, returns(ctx, tail)) < chainBytes(d, slot) ? d : null;
+		if (ctx.optimize.prefersSizeOverSpeed() && hi - lo < 1L << (8 * KEY_BYTES)
+				&& searchBytes(d, slot, lo, returns) < chain) {
+			return Form.SEARCH;
+		}
+		return null;
 	}
 
 	/**
@@ -129,6 +179,7 @@ final class WasmKeyDispatchCompiler {
 		}
 		Map<Long, Integer> labels = labels(d, order);
 		boolean returns = returns(ctx, tail);
+		boolean searched = form(d, ctx, slot, lo, hi, tail) == Form.SEARCH;
 		ctx.writer.write(Instruction.BLOCK);
 		if (value) {
 			ctx.writer.writeRefType(true, Type.EQ.code());
@@ -137,33 +188,49 @@ final class WasmKeyDispatchCompiler {
 			ctx.writer.write(0x40);
 		}
 		ctx.wasmCtrlDepth++;
+		int saved = ctx.nextI64Local;
+		long[] keys = searched ? sortedKeys(d) : new long[0];
+		int place = searched ? emitSearch(ctx, slot, keys, lo) : -1;
 		for (int i = 0; i <= n; i++) {
 			// the arms' blocks, the miss's innermost
 			ctx.writer.write(Instruction.BLOCK, 0x40);
 			ctx.wasmCtrlDepth++;
 		}
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(slot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
-		ctx.writer.write(Instruction.I32_EQZ);
-		ctx.writer.write(Instruction.BR_IF);
-		ctx.writer.writeUnsignedLeb128(0);
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(slot);
-		WasmEmitHelper.castI31GetS(ctx);
-		if (lo != 0) {
-			ctx.writer.write(Instruction.I64_EXTEND_S_I32);
-			ctx.writer.write(Instruction.I64_CONST);
-			ctx.writer.writeSignedLeb128(lo);
-			ctx.writer.write(Instruction.I64_SUB);
+		if (searched) {
+			// the place found, the keys' count for a miss: the table's default
+			getI64(ctx, place);
 			ctx.writer.write(Instruction.I32_WRAP_I64);
+			ctx.nextI64Local = saved;
+			ctx.writer.write(Instruction.BR_TABLE);
+			ctx.writer.writeUnsignedLeb128(keys.length);
+			for (long key : keys) {
+				ctx.writer.writeUnsignedLeb128(Objects.requireNonNull(labels.get(key)));
+			}
 		}
-		ctx.writer.write(Instruction.BR_TABLE);
-		ctx.writer.writeUnsignedLeb128((int) (hi - lo + 1));
-		for (long key = lo; key <= hi; key++) {
-			Integer label = labels.get(key);
-			ctx.writer.writeUnsignedLeb128(label != null ? label : 0);
+		else {
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			ctx.writer.writeHeapType(Type.I31.code());
+			ctx.writer.write(Instruction.I32_EQZ);
+			ctx.writer.write(Instruction.BR_IF);
+			ctx.writer.writeUnsignedLeb128(0);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			WasmEmitHelper.castI31GetS(ctx);
+			if (lo != 0) {
+				ctx.writer.write(Instruction.I64_EXTEND_S_I32);
+				ctx.writer.write(Instruction.I64_CONST);
+				ctx.writer.writeSignedLeb128(lo);
+				ctx.writer.write(Instruction.I64_SUB);
+				ctx.writer.write(Instruction.I32_WRAP_I64);
+			}
+			ctx.writer.write(Instruction.BR_TABLE);
+			ctx.writer.writeUnsignedLeb128((int) (hi - lo + 1));
+			for (long key = lo; key <= hi; key++) {
+				Integer label = labels.get(key);
+				ctx.writer.writeUnsignedLeb128(label != null ? label : 0);
+			}
 		}
 		ctx.writer.writeUnsignedLeb128(0);
 		for (int i = -1; i < n; i++) {
@@ -184,6 +251,130 @@ final class WasmKeyDispatchCompiler {
 		}
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END);
+	}
+
+	/**
+	 * In front of the arms' blocks: the place of the subject among the sorted keys
+	 * written in the data, in an i64 local whose index this answers; the keys' count --
+	 * the table's default, the miss -- for a subject that is no fixnum or none of the
+	 * keys.
+	 */
+	private static int emitSearch(WasmLispCompiler.Ctx ctx, int slot, long[] keys, long lo) {
+		byte[] table = new byte[keys.length * KEY_BYTES + 1];
+		for (int i = 0; i < keys.length; i++) {
+			long key = keys[i] - lo;
+			for (int b = 0; b < KEY_BYTES; b++) {
+				table[i * KEY_BYTES + b] = (byte) (key >>> 8 * b);
+			}
+		}
+		// the last key's four-byte read reads one byte past it
+		int address = ctx.stringTable.appendShakeableBlob(table);
+		int key = ctx.allocI64Temp();
+		int first = ctx.allocI64Temp();
+		int past = ctx.allocI64Temp();
+		int mid = ctx.allocI64Temp();
+		am.ik.wasm.WasmWriter w = ctx.writer;
+		i64Const(ctx, keys.length);
+		setI64(ctx, first);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(Type.I31.code());
+		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+		WasmEmitHelper.castI31GetS(ctx);
+		w.write(Instruction.I64_EXTEND_S_I32);
+		if (lo != 0) {
+			i64Const(ctx, lo);
+			w.write(Instruction.I64_SUB);
+		}
+		setI64(ctx, key);
+		i64Const(ctx, 0);
+		setI64(ctx, first);
+		i64Const(ctx, keys.length);
+		setI64(ctx, past);
+		w.write(Instruction.LOOP, 0x40);
+		getI64(ctx, first);
+		getI64(ctx, past);
+		w.write(Instruction.I64_ADD);
+		i64Const(ctx, 1);
+		w.write(Instruction.I64_SHR_U);
+		w.write(Instruction.TEE_LOCAL);
+		ctx.writeI64LocalIndex(mid);
+		getI64(ctx, first);
+		w.write(Instruction.I64_NE);
+		w.write(Instruction.IF, 0x40);
+		pushKey(ctx, address, mid);
+		getI64(ctx, key);
+		w.write(Instruction.I64_GT_S);
+		w.write(Instruction.IF, 0x40);
+		getI64(ctx, mid);
+		setI64(ctx, past);
+		w.write(Instruction.ELSE);
+		getI64(ctx, mid);
+		setI64(ctx, first);
+		w.write(Instruction.END);
+		w.write(Instruction.BR);
+		w.writeUnsignedLeb128(1);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		pushKey(ctx, address, first);
+		getI64(ctx, key);
+		w.write(Instruction.I64_NE);
+		w.write(Instruction.IF, 0x40);
+		i64Const(ctx, keys.length);
+		setI64(ctx, first);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		return first;
+	}
+
+	// The key of a place a local holds: four bytes at TABLE + place * 3, the last masked
+	// off.
+	private static void pushKey(WasmLispCompiler.Ctx ctx, int table, int place) {
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(table);
+		getI64(ctx, place);
+		i64Const(ctx, KEY_BYTES);
+		ctx.writer.write(Instruction.I64_MUL);
+		ctx.writer.write(Instruction.I32_WRAP_I64);
+		ctx.writer.write(Instruction.I32_ADD);
+		ctx.writer.write(Instruction.I64_LOAD32_U, 0x00, 0x00);
+		i64Const(ctx, (1L << 8 * KEY_BYTES) - 1);
+		ctx.writer.write(Instruction.I64_AND);
+	}
+
+	private static void getI64(WasmLispCompiler.Ctx ctx, int slot) {
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writeI64LocalIndex(slot);
+	}
+
+	private static void setI64(WasmLispCompiler.Ctx ctx, int slot) {
+		ctx.writer.write(Instruction.SET_LOCAL);
+		ctx.writeI64LocalIndex(slot);
+	}
+
+	private static void i64Const(WasmLispCompiler.Ctx ctx, long value) {
+		ctx.writer.write(Instruction.I64_CONST);
+		ctx.writer.writeSignedLeb128(value);
+	}
+
+	/** Every key of the dispatch, ascending. */
+	private static long[] sortedKeys(KeyDispatch d) {
+		int count = 0;
+		for (long[] keys : d.keys()) {
+			count += keys.length;
+		}
+		long[] all = new long[count];
+		int at = 0;
+		for (long[] keys : d.keys()) {
+			for (long key : keys) {
+				all[at++] = key;
+			}
+		}
+		java.util.Arrays.sort(all);
+		return all;
 	}
 
 	private static void emitArm(LispVal form, WasmLispCompiler.Ctx ctx, boolean tail, boolean value) {
@@ -271,6 +462,47 @@ final class WasmKeyDispatchCompiler {
 			}
 		}
 		return bytes + 1;
+	}
+
+	/**
+	 * The bytes of {@link #compile}'s own instructions searching the keys, the arms' and
+	 * the miss's not, and the keys' bytes in the data: an i64 local's index counted as
+	 * two bytes, the table's address as four.
+	 */
+	private static int searchBytes(KeyDispatch d, int slot, long lo, boolean returns) {
+		List<Integer> order = order(d);
+		int n = order.size();
+		Map<Long, Integer> labels = labels(d, order);
+		long[] keys = sortedKeys(d);
+		int read = 1 + unsignedLebBytes(slot);
+		int local = 2;
+		int count = 1 + signedLebBytes(keys.length);
+		int key = 1 + 4 + local + 1 + 1 + 1 + 1 + 1 + 3 + 1 + 4 + 1;
+		int bytes = 2 + 2 * (n + 1);
+		bytes += count + 1 + local;
+		bytes += read + 3 + 2;
+		bytes += read + 3 + 2 + 1;
+		if (lo != 0) {
+			bytes += 1 + signedLebBytes(lo) + 1;
+		}
+		bytes += 1 + local;
+		bytes += 2 + 1 + local + count + 1 + local;
+		bytes += 2 + 1 + local + 1 + local + 1 + 2 + 1 + 1 + local + 1 + local + 1 + 2;
+		bytes += key + 1 + local + 1 + 2 + 1 + local + 1 + local + 1 + 1 + local + 1 + local + 1 + 2 + 1 + 1;
+		bytes += key + 1 + local + 1 + 2 + count + 1 + local + 1 + 1;
+		bytes += 1 + local + 1;
+		bytes += 1 + unsignedLebBytes(keys.length);
+		for (long each : keys) {
+			bytes += unsignedLebBytes(Objects.requireNonNull(labels.get(each)));
+		}
+		bytes += 1;
+		for (int i = -1; i < n; i++) {
+			bytes += 1;
+			if (i < n - 1) {
+				bytes += returns ? 1 : 1 + unsignedLebBytes(n - 1 - i);
+			}
+		}
+		return bytes + 1 + keys.length * KEY_BYTES + 1;
 	}
 
 	/**

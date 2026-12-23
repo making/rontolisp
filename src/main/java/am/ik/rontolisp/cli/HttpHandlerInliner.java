@@ -51,7 +51,7 @@ public final class HttpHandlerInliner {
 					// Quoted data is not a call site.
 					return false;
 				}
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+				PackageRegistry.QualifiedName qn = sym.qualifiedName();
 				if (qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg())
 						&& LispNames.HTTP_HANDLER.equals(qn.member())) {
 					return true;

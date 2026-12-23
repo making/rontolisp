@@ -638,8 +638,7 @@ public final class SwankSources implements LispEvaluator.LoadRecorder {
 					for (int i = 1; i + 1 < options.size(); i += 2) {
 						if (options.get(i) instanceof LispSymbol key && ":DOCUMENTATION".equals(key.name())
 								&& options.get(i + 1) instanceof LispString doc) {
-							docs.put(className + " " + LispSymbol.memberName(slotName.name()).toUpperCase(Locale.ROOT),
-									doc.value());
+							docs.put(className + " " + slotName.memberName().toUpperCase(Locale.ROOT), doc.value());
 						}
 					}
 				}
@@ -682,8 +681,7 @@ public final class SwankSources implements LispEvaluator.LoadRecorder {
 		/** Where the slot specification naming an accessor starts. */
 		private int slotOffset(LispVal accessor) {
 			String code = this.text.compiled.code();
-			int found = accessor instanceof LispSymbol symbol ? this.text.token(LispSymbol.memberName(symbol.name()))
-					: -1;
+			int found = accessor instanceof LispSymbol symbol ? this.text.token(symbol.memberName()) : -1;
 			if (found < 0) {
 				return this.text.start;
 			}
@@ -712,7 +710,7 @@ public final class SwankSources implements LispEvaluator.LoadRecorder {
 			int at = definitionOffset(form, LispNames.DEFSTRUCT);
 			@Nullable Place place = this.text.place(at);
 			put(new Def(LispNames.DEFSTRUCT, name, List.of(), null, place));
-			String member = LispSymbol.memberName(symbol.name());
+			String member = symbol.memberName();
 			String conc = member + "-";
 			List<String> functions = new ArrayList<>();
 			boolean constructor = true;
@@ -723,7 +721,7 @@ public final class SwankSources implements LispEvaluator.LoadRecorder {
 					List<LispVal> parts = option.car() instanceof LispCons list ? list.toList() : List.of(option.car());
 					String key = parts.getFirst() instanceof LispSymbol k ? k.name() : "";
 					LispVal value = parts.size() > 1 ? parts.get(1) : null;
-					String text = value instanceof LispSymbol s ? LispSymbol.memberName(s.name())
+					String text = value instanceof LispSymbol s ? s.memberName()
 							: value instanceof LispString s ? s.value() : null;
 					switch (key) {
 						case ":CONC-NAME" -> conc = text == null ? "" : text;
@@ -764,7 +762,7 @@ public final class SwankSources implements LispEvaluator.LoadRecorder {
 			for (int i = 2; i < parts.size(); i++) {
 				LispVal slot = parts.get(i) instanceof LispCons cell ? cell.car() : parts.get(i);
 				if (slot instanceof LispSymbol slotName) {
-					functions.add(conc + LispSymbol.memberName(slotName.name()));
+					functions.add(conc + slotName.memberName());
 				}
 			}
 			for (String function : functions) {
@@ -803,7 +801,7 @@ public final class SwankSources implements LispEvaluator.LoadRecorder {
 		}
 
 		private int tokenOffset(LispSymbol symbol) {
-			int at = this.text.token(LispSymbol.memberName(symbol.name()));
+			int at = this.text.token(symbol.memberName());
 			return at < 0 ? this.text.start : at;
 		}
 
@@ -985,7 +983,7 @@ public final class SwankSources implements LispEvaluator.LoadRecorder {
 
 	private static String sourceless(Def def) {
 		String name = def.name() instanceof LispString pkg ? pkg.value()
-				: def.name() instanceof LispSymbol symbol ? LispSymbol.memberName(symbol.name()) : def.name().print();
+				: def.name() instanceof LispSymbol symbol ? symbol.memberName() : def.name().print();
 		return "Error: DEFINITION-SOURCE of " + SOURCELESS_KINDS.getOrDefault(def.operator(), "function") + " "
 				+ name.toUpperCase(Locale.ROOT) + " did not contain meaningful information.";
 	}
@@ -1064,7 +1062,7 @@ public final class SwankSources implements LispEvaluator.LoadRecorder {
 	 */
 	private static @Nullable Place formPlace(String file, int line, LispVal form) {
 		return filePlace(file, line, form instanceof LispCons cell && cell.car() instanceof LispSymbol head
-				? "(" + LispSymbol.memberName(head.name()).toLowerCase(Locale.ROOT) : null);
+				? "(" + head.memberName().toLowerCase(Locale.ROOT) : null);
 	}
 
 	/**

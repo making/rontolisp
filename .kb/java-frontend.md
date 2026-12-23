@@ -11279,7 +11279,13 @@ can go on.**
   with the server number, else awaits the request (no limit: 2^30-1 ms, after which the
   caller waits again). `%java-suspending-http-reply` leaves a non-nil `%java-polling` be,
   so replies keep the server poller dispatching. Only served modules name these: no
-  other change to java.lisp.
+  other change to java.lisp. A served module (its lowered program names
+  `RONTOLISP::%JAVA-HTTP-TURN`: `JavaLibrary.usesServed`) reads java.lisp with
+  `rontolisp-java-served`: its socket wait's look (`millis` 0, no server) takes a request
+  that has arrived (`%java-taking`) after waiting, and its end sets `%java-server-poll`
+  while `%java-taking` is non-nil, else `%java-replying` or nil as before. A socket
+  program without a server and a served program that waits for no socket keep their old
+  forms (the pruner drops the socket poller otherwise).
 - **Measured** (2026-11-30, linux-x86_64, wasmtime 51.0.0, load 30-60, a local origin like
   the test's): the `waiting` program 30.04 s and `never released` (the origin's 30 s) ->
   0.10 s and `released` (JDK 25 1.39 s); a `main` asking its own server
@@ -11303,20 +11309,24 @@ can go on.**
   a handler that waits lets the next request in: two requests to a handler sleeping 500 ms
   took 0.51 s with an executor and 1.02 s without, JDK 25 0.60 / 1.12 s.
   **Trap: a thread waiting for a socket overwrites `%java-polling` with `%java-socket-poll`
-  (`%java-suspending-http-reply` leaves it, `%java-socket-ready` does not), which restores
-  `%java-replying`/nil when the socket wait ends; the server poller is not set again, so
-  a loop turning in a program that had a socket wait holds the next request back until no
-  thread can go on (probe: 300 ms socket read in a daemon, then GET /hello timed out
-  after 4 s). Fixing it needs a change in socket-waiting modules' bytes.** Sizes (native
-  executable bytes, precompiled module bytes in its trailer): `turning` 6,409,200 /
-  2,946,616 -> 6,413,432 / 2,950,848 (+4,232), the server-spec `server` 4,887,464 ->
-  4,887,560 (+96); byte-identical `waiting` 2,407,448, socket `threads` 2,293,816, a
-  threads-only program 644,168, and Preview 1, component, Worker and `.class` outputs.
-  `.todo/k18` (socket wait left).
+  (`%java-suspending-http-reply` leaves it, `%java-socket-ready` does not), so the socket
+  wait's end must restore the server poller (probe: 300 ms socket read in a daemon, then
+  GET /hello timed out after 4 s before; `hello true` after, via the served feature
+  above).** Sizes (native executable bytes, precompiled module bytes in its trailer):
+  `turning` 6,409,200 / 2,946,616 -> 6,413,432 / 2,950,848 (+4,232), the server-spec
+  `server` 4,887,464 -> 4,887,560 (+96), then with the socket read in `turning` the
+  executable and module are 6,743,280 / 3,280,696 both before and after (bytes differ,
+  same length); Preview 1 293,845, component 447,944, Worker 381,515 (+ glue 40,390) and
+  `.class` 334,703 byte-identical. Byte-identical: `waiting` 5,870,032 / 2,407,448,
+  socket `threads` 5,756,400 / 2,293,816, a threads-only program 2,758,912 / 644,168,
+  the own-server example 7,585,632 / 4,123,048, the server-spec `server` 8,350,144 /
+  4,887,560 (no socket poller reached).
 - **Pinned by** `java-http-server-spec.yaml` `turning` (native, interpreter, JVM,
   component; reactor and the closed legs skip: a reactor's start hands back to the host
-  only where no thread can go on, a closed thread runs to its end where the request runs),
-  `FetchSpecE2eTest#javaHttpClient` (`waiting` and `own` on the native leg),
+  only where no thread can go on, a closed thread runs to its end where the request runs;
+  its daemon reads a socket with a 300 ms timeout, prints the listening line, then turns),
+  `JavaLoweringTest` (the served variant's socket poller forms against a program without
+  a server), `FetchSpecE2eTest#javaHttpClient` (`waiting` and `own` on the native leg),
   `NativeFetchTest#aFetchingProgramImportsTheRunnersHostAndNothingAHostWouldSupply` (a Java
   program whose threads send: the three imports on native, none on a page),
   `HostFetchLibraryTest#theRunnerLoweringIsSplicedExactlyWhenTheProgramFetches`, and the

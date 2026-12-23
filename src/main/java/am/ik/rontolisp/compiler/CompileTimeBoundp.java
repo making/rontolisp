@@ -161,7 +161,7 @@ public final class CompileTimeBoundp {
 	private static boolean calls(LispVal form, String name) {
 		LispVal node = form;
 		while (node instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head && name.equals(member(head.name()))) {
+			if (cons.car() instanceof LispSymbol head && name.equals(head.unqualifiedName())) {
 				return true;
 			}
 			if (calls(cons.car(), name)) {
@@ -194,7 +194,7 @@ public final class CompileTimeBoundp {
 		boolean nodeDeferred = deferred;
 		boolean nodeTopLevel = topLevel;
 		while (node instanceof LispCons cons) {
-			String op = cons.car() instanceof LispSymbol head ? member(head.name()) : null;
+			String op = cons.car() instanceof LispSymbol head ? head.unqualifiedName() : null;
 			if (LispNames.isQuote(op)) {
 				return;
 			}
@@ -246,7 +246,7 @@ public final class CompileTimeBoundp {
 	private static void collectSpecials(LispVal form, Names poisoned) {
 		LispVal node = form;
 		while (node instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head && LispNames.SPECIAL.equals(member(head.name()))) {
+			if (cons.car() instanceof LispSymbol head && LispNames.SPECIAL.equals(head.unqualifiedName())) {
 				for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
 					if (cell.car() instanceof LispSymbol name) {
 						poisoned.add(name.name());
@@ -272,14 +272,14 @@ public final class CompileTimeBoundp {
 			return;
 		}
 		List<LispVal> parts = cons.toList();
-		switch (member(head.name())) {
+		switch (head.unqualifiedName()) {
 			case LispNames.DEFVAR, LispNames.DEFPARAMETER, LispNames.DEFCONSTANT -> {
 				if (parts.size() >= 3 && parts.get(1) instanceof LispSymbol name) {
 					out.add(name.name());
 				}
 			}
 			case LispNames.SETQ, LispNames.SETF, LispNames.PSETQ, LispNames.PSETF, LispNames.MULTIPLE_VALUE_SETQ ->
-				GlobalVarCollector.assignedPlaces(member(head.name()), cons, out::add);
+				GlobalVarCollector.assignedPlaces(head.unqualifiedName(), cons, out::add);
 			case LispNames.PROGN -> {
 				for (int i = 1; i < parts.size(); i++) {
 					unconditional(parts.get(i), out);
@@ -342,7 +342,7 @@ public final class CompileTimeBoundp {
 				tail = node;
 				break;
 			}
-			String op = cons.car() instanceof LispSymbol head ? member(head.name()) : null;
+			String op = cons.car() instanceof LispSymbol head ? head.unqualifiedName() : null;
 			if (LispNames.isQuote(op)) {
 				tail = node;
 				break;
@@ -419,7 +419,7 @@ public final class CompileTimeBoundp {
 		if (!decidedTrue && !(parts.get(1) instanceof LispNil)) {
 			return null;
 		}
-		return switch (member(head.name())) {
+		return switch (head.unqualifiedName()) {
 			// A malformed if is left whole so the error stays the compiler's.
 			case LispNames.IF -> parts.size() != 3 && parts.size() != 4 ? null
 					: decidedTrue ? parts.get(2) : parts.size() == 4 ? parts.get(3) : LispNil.INSTANCE;
@@ -458,7 +458,7 @@ public final class CompileTimeBoundp {
 	 */
 	private static @Nullable LispVal decide(LispVal arg, State state, boolean deferred) {
 		LispVal datum = arg instanceof LispCons quote && quote.car() instanceof LispSymbol head
-				&& LispNames.QUOTE.equals(member(head.name())) && quote.cdr() instanceof LispCons cell ? cell.car()
+				&& LispNames.QUOTE.equals(head.unqualifiedName()) && quote.cdr() instanceof LispCons cell ? cell.car()
 						: arg;
 		// nil, t and every keyword are bound to themselves on every backend.
 		if (datum instanceof LispNil || datum instanceof LispTrue) {
@@ -506,7 +506,7 @@ public final class CompileTimeBoundp {
 		LispVal current = form;
 		while (current instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList()) {
 			List<LispVal> parts = cons.toList();
-			String op = member(head.name());
+			String op = head.unqualifiedName();
 			// A malformed if is left whole so the error stays the compiler's.
 			if (LispNames.IF.equals(op) && (parts.size() == 3 || parts.size() == 4)) {
 				if (parts.get(1) instanceof LispTrue) {

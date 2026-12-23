@@ -113,9 +113,10 @@ a symbol several forms share keeps one note for all.
 - Why the symbol and not a side table: the per-form `FormMemo` probes miss the cache on a
   table of a million entries. A call-site memo keyed by the form cost 6% of coalton's load in
   its probes alone; the built-in expansion note took `library/math/real.lisp`'s arrival from
-  302 to 237 s (pairs run side by side, 2026-11-06). The slot is free in the native image (a
-  symbol stays 16 bytes) and 8 bytes on HotSpot's default layout; a cons field was rejected
-  for every data cons (`LocatedCons`).
+  302 to 237 s (pairs run side by side, 2026-11-06). The slot was free in the native image (a
+  symbol 16 bytes with its name) and 8 bytes on HotSpot's default layout; a cons field was
+  rejected for every data cons (`LocatedCons`). The package split's slot beside it makes a
+  symbol 24 bytes on both ([packages.md](packages.md), "A symbol keeps its split").
 - `funcall`/`apply` of a generic function's value (`functionValue`) runs its current
   dispatcher in the frame, as a closure's value does (`closureCalled`).
 - The body compiler reads all of these ([interpreter-compiled-bodies.md](interpreter-compiled-bodies.md)),

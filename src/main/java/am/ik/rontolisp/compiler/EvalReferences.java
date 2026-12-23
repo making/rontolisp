@@ -283,7 +283,7 @@ public final class EvalReferences {
 
 	/** The name of the standard operator a symbol spells, or null when it spells none. */
 	private static @Nullable String standardName(LispSymbol symbol) {
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(symbol.name());
+		PackageRegistry.QualifiedName qualified = symbol.qualifiedName();
 		if (qualified == null) {
 			return symbol.name();
 		}
@@ -455,7 +455,7 @@ public final class EvalReferences {
 		 * building one with {@code list} spells it, names the row it needs.
 		 */
 		private void loopWord(LispSymbol word) {
-			PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(word.name());
+			PackageRegistry.QualifiedName qualified = word.qualifiedName();
 			String row = EvalMacroRows.loopWordRow(qualified != null ? qualified.member() : word.name());
 			if (row != null) {
 				this.spelled.add(row);

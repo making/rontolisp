@@ -1111,11 +1111,13 @@ programs:
           200
           bye
   # A thread turning in a loop -- never waiting -- lets the server take its next
-  # request: a --native executable took a request only where no thread could go on, so
-  # a loop that never waits held every later request back.
+  # request, even after waiting for a socket: a --native executable took a request only
+  # where no thread could go on, so a loop that never waits held every later request
+  # back, and a socket wait took the server out of the scheduler's look at a turn.
   - name: turning
     file: Turning.java
     endless: true
+    tcp: true
     skip:
       reactor: a reactor's start hands back to the host only where no thread can go on, and a loop that never waits holds it
       closed: a started thread runs to its end where the request runs, so the loop never ends
@@ -1124,7 +1126,10 @@ programs:
       import com.sun.net.httpserver.HttpServer;
       import java.io.IOException;
       import java.io.OutputStream;
+      import java.net.InetAddress;
       import java.net.InetSocketAddress;
+      import java.net.ServerSocket;
+      import java.net.Socket;
       import java.nio.charset.StandardCharsets;
       import java.util.concurrent.atomic.AtomicLong;
 
@@ -1133,13 +1138,6 @@ programs:
           static final AtomicLong TURNS = new AtomicLong();
 
           public static void main(String[] args) throws IOException {
-              Thread spinner = new Thread(() -> {
-                  while (true) {
-                      TURNS.incrementAndGet();
-                  }
-              });
-              spinner.setDaemon(true);
-              spinner.start();
               HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", @PORT@), 0);
               server.createContext("/hello", exchange -> {
                   byte[] body = ("hello " + (TURNS.get() > 0)).getBytes(StandardCharsets.UTF_8);
@@ -1148,12 +1146,29 @@ programs:
                       out.write(body);
                   }
               });
+              ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+              Socket socket = new Socket("127.0.0.1", listener.getLocalPort());
+              socket.setSoTimeout(300);
+              Thread spinner = new Thread(() -> {
+                  TURNS.incrementAndGet();
+                  try {
+                      socket.getInputStream().read();
+                  }
+                  catch (IOException e) {
+                      // the read timed out: the socket wait has ended
+                  }
+                  System.out.println("listening " + server.getAddress().getPort());
+                  while (true) {
+                      TURNS.incrementAndGet();
+                  }
+              });
+              spinner.setDaemon(true);
+              spinner.start();
               server.start();
-              System.out.println("listening " + server.getAddress().getPort());
           }
       }
     requests:
-      - name: a-request-where-a-thread-turns-in-a-loop
+      - name: a-request-where-a-thread-turns-in-a-loop-after-a-socket-wait
         request: GET /hello
         expected: |
           200

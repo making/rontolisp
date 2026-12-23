@@ -802,9 +802,8 @@ public final class LispMacroExpander {
 		// A bare symbol key is package-qualified by the resolver, while quoted data
 		// (the usual source of the runtime value) is not; symbols compare by name, so
 		// the qualified key alone would never match. Accept the plain spelling too.
-		if (key instanceof LispSymbol keySym && PackageRegistry.splitQualified(keySym.name()) != null
-				&& !keySym.name().startsWith(":")) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(keySym.name());
+		if (key instanceof LispSymbol keySym && keySym.qualifiedName() != null && !keySym.name().startsWith(":")) {
+			PackageRegistry.QualifiedName qn = keySym.qualifiedName();
 			LispVal plainQuoted = listToCons(List.of(new LispSymbol(LispNames.QUOTE),
 					new LispSymbol(java.util.Objects.requireNonNull(qn).member())));
 			LispVal plainTest = listToCons(List.of(new LispSymbol(LispNames.EQL), var, plainQuoted));
@@ -964,7 +963,7 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() == 2 && parts.get(1) instanceof LispCons inner && inner.isProperList()
 				&& inner.car() instanceof LispSymbol head) {
-			String member = unqualifiedClMember(head.name());
+			String member = unqualifiedClMember(head);
 			if (LispNames.DEFUN.equals(member)) {
 				return new LispCons(new LispSymbol(LispNames.ASYNC_DEFUN_QUALIFIED), inner.cdr());
 			}
@@ -992,10 +991,10 @@ public final class LispMacroExpander {
 	// The member name of a cl-owned head symbol: bare ("defun") or qualified through
 	// the cl package ("cl:defun"; splitQualified normalizes the built-in nicknames,
 	// so "common-lisp:defun" splits to the cl package too).
-	private static @Nullable String unqualifiedClMember(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
+	private static @Nullable String unqualifiedClMember(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
 		if (qn == null) {
-			return name;
+			return symbol.name();
 		}
 		return LispNames.CL_PKG.equals(qn.pkg()) ? qn.member() : null;
 	}
@@ -1544,7 +1543,7 @@ public final class LispMacroExpander {
 						LispNames.LABELS ->
 					inClosure = true;
 				default -> {
-					if (inClosure && "LOOP-FINISH".equals(memberName(head.name()))) {
+					if (inClosure && "LOOP-FINISH".equals(head.unqualifiedName())) {
 						return true;
 					}
 				}
@@ -3276,7 +3275,7 @@ public final class LispMacroExpander {
 		if (!(form instanceof LispCons cons)) {
 			return true;
 		}
-		if (!(cons.car() instanceof LispSymbol head) || !QUIET_HEADS.contains(LispSymbol.memberName(head.name()))) {
+		if (!(cons.car() instanceof LispSymbol head) || !QUIET_HEADS.contains(head.memberName())) {
 			return false;
 		}
 		if (LispNames.isQuote(head.name()) || LispNames.FUNCTION.equals(head.name())) {
@@ -8989,7 +8988,7 @@ public final class LispMacroExpander {
 			if (LispNames.isQuote(head.name())) {
 				return false;
 			}
-			if (heads.contains(LispSymbol.memberName(head.name()))) {
+			if (heads.contains(head.memberName())) {
 				return true;
 			}
 		}
@@ -9420,8 +9419,7 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandRemoveDuplicates(LispCons cons, boolean arraysExist) {
 		List<LispVal> parts = cons.toList();
-		String operator = cons.car() instanceof LispSymbol op ? LispSymbol.memberName(op.name())
-				: LispNames.REMOVE_DUPLICATES;
+		String operator = cons.car() instanceof LispSymbol op ? op.memberName() : LispNames.REMOVE_DUPLICATES;
 		LispVal keywordError = keywordTailError(cons, operator, parts, 2);
 		if (keywordError != null) {
 			return keywordError;
@@ -12590,7 +12588,7 @@ public final class LispMacroExpander {
 				return node;
 			}
 			if (cons.car() instanceof LispSymbol head && cons.cdr() instanceof LispNil) {
-				switch (memberName(head.name())) {
+				switch (head.unqualifiedName()) {
 					case LispNames.PPRINT_POP:
 						return expandPprintPop();
 					case LispNames.PPRINT_EXIT_IF_LIST_EXHAUSTED:
@@ -12669,7 +12667,7 @@ public final class LispMacroExpander {
 	private static boolean spellsPprintExit(LispVal val) {
 		while (val instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol head) {
-				String name = memberName(head.name());
+				String name = head.unqualifiedName();
 				if (LispNames.QUOTE.equals(name)) {
 					return false;
 				}
@@ -12704,7 +12702,7 @@ public final class LispMacroExpander {
 
 	private static boolean mayPprintLogicalBlockOfAnAtom(LispVal val) {
 		while (val instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head && LispNames.PPRINT_LOGICAL_BLOCK.equals(memberName(head.name()))
+			if (cons.car() instanceof LispSymbol head && LispNames.PPRINT_LOGICAL_BLOCK.equals(head.unqualifiedName())
 					&& cons.cdr() instanceof LispCons args && args.car() instanceof LispCons spec
 					&& spec.cdr() instanceof LispCons object && !isLiteralList(object.car())) {
 				return true;
@@ -12874,8 +12872,7 @@ public final class LispMacroExpander {
 	 * @return whether it is an indexed {@code with-input-from-string}
 	 */
 	public static boolean isIndexedWithInputFromString(LispCons cons) {
-		if (!(cons.car() instanceof LispSymbol op)
-				|| !LispNames.WITH_INPUT_FROM_STRING.equals(unqualifiedClMember(op.name()))
+		if (!(cons.car() instanceof LispSymbol op) || !LispNames.WITH_INPUT_FROM_STRING.equals(unqualifiedClMember(op))
 				|| !(cons.cdr() instanceof LispCons rest) || !(rest.car() instanceof LispCons spec)
 				|| !spec.isProperList()) {
 			return false;
@@ -13535,8 +13532,7 @@ public final class LispMacroExpander {
 		LispSymbol var = new LispSymbol(MUTEX_VAR);
 		LispVal bindings = new LispCons(listToCons(List.of(var, spec.car())), LispNil.INSTANCE);
 		List<LispVal> body = parts.subList(2, parts.size());
-		PackageRegistry.QualifiedName head = parts.get(0) instanceof LispSymbol sym
-				? PackageRegistry.splitQualified(sym.name()) : null;
+		PackageRegistry.QualifiedName head = parts.get(0) instanceof LispSymbol sym ? sym.qualifiedName() : null;
 		boolean btLock = head != null && LispNames.BORDEAUX_THREADS_PKG.equals(head.pkg());
 		LispVal release = callOf(btLock ? RELEASE_LOCK_QUALIFIED : MUTEX_RELEASE_QUALIFIED, var);
 		LispVal guarded;
@@ -13885,7 +13881,7 @@ public final class LispMacroExpander {
 			if (LispNames.isQuote(op.name())) {
 				return false;
 			}
-			String member = unqualifiedClMember(op.name());
+			String member = unqualifiedClMember(op);
 			List<LispVal> options = null;
 			if (LispNames.OPEN.equals(member) && parts.size() > 2) {
 				if (parts.get(2) instanceof LispSymbol dir && compiler_directionToken(dir.name())) {
@@ -13949,9 +13945,9 @@ public final class LispMacroExpander {
 			if (LispNames.isQuote(op.name())) {
 				return false;
 			}
-			String member = unqualifiedClMember(op.name());
+			String member = unqualifiedClMember(op);
 			if (LispNames.FUNCTION.equals(op.name()) && parts.size() == 2 && parts.get(1) instanceof LispSymbol fn
-					&& LispNames.OPEN.equals(unqualifiedClMember(fn.name()))) {
+					&& LispNames.OPEN.equals(unqualifiedClMember(fn))) {
 				return true;
 			}
 			if (LispNames.OPEN.equals(member)) {
@@ -14039,7 +14035,7 @@ public final class LispMacroExpander {
 				return true;
 			}
 			if (found[0] && unit instanceof LispCons cons && cons.car() instanceof LispSymbol head
-					&& LispNames.DEFUN.equals(unqualifiedClMember(head.name())) && cons.cdr() instanceof LispCons named
+					&& LispNames.DEFUN.equals(unqualifiedClMember(head)) && cons.cdr() instanceof LispCons named
 					&& named.car() instanceof LispSymbol name) {
 				openers.add(name.name());
 			}
@@ -14080,7 +14076,7 @@ public final class LispMacroExpander {
 				return false;
 			}
 			int args = openers.contains(op.name()) ? 1 : -1;
-			String member = unqualifiedClMember(op.name());
+			String member = unqualifiedClMember(op);
 			if ((LispNames.FUNCALL.equals(member) || LispNames.APPLY.equals(member)) && parts.size() > 1
 					&& parts.get(1) instanceof LispCons designator && designator.isProperList()
 					&& designator.toList().size() == 2 && designator.car() instanceof LispSymbol quote
@@ -14119,7 +14115,7 @@ public final class LispMacroExpander {
 				found[1] = true;
 			}
 		}
-		if (form instanceof LispSymbol sym && quoted && LispNames.OPEN.equals(unqualifiedClMember(sym.name()))) {
+		if (form instanceof LispSymbol sym && quoted && LispNames.OPEN.equals(unqualifiedClMember(sym))) {
 			found[0] = true;
 		}
 		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
@@ -14127,7 +14123,7 @@ public final class LispMacroExpander {
 		}
 		List<LispVal> parts = cons.toList();
 		if (parts.get(0) instanceof LispSymbol op) {
-			String member = unqualifiedClMember(op.name());
+			String member = unqualifiedClMember(op);
 			if (!quoted && (LispNames.isQuote(op.name()) || LispNames.FUNCTION.equals(member))) {
 				if (parts.size() == 2) {
 					scanComputedWide(parts.get(1), true, found);
@@ -14162,8 +14158,7 @@ public final class LispMacroExpander {
 					&& parts.size() > 1 && parts.get(1) instanceof LispCons arg && arg.car() instanceof LispSymbol quote
 					&& LispNames.isQuote(quote.name()) && arg.cdr() instanceof LispCons quotedArg
 					&& quotedArg.car() instanceof LispSymbol head
-					&& unqualifiedClMember(head.name()) instanceof String headName
-					&& INTEGER_TYPE_HEADS.contains(headName)) {
+					&& unqualifiedClMember(head) instanceof String headName && INTEGER_TYPE_HEADS.contains(headName)) {
 				found[1] = true;
 			}
 		}
@@ -15851,7 +15846,7 @@ public final class LispMacroExpander {
 		if (!(cons.car() instanceof LispSymbol op)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		if (qn == null || !UiopExports.isUiopFamily(qn.pkg())) {
 			return null;
 		}
@@ -15909,7 +15904,7 @@ public final class LispMacroExpander {
 		if (!(cons.car() instanceof LispSymbol op)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		if (qn == null || !UiopExports.isUiopFamily(qn.pkg())) {
 			return null;
 		}
@@ -17137,7 +17132,7 @@ public final class LispMacroExpander {
 		if (!(cons.car() instanceof LispSymbol op)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		if (qn == null || !UiopExports.isUiopFamily(qn.pkg()) || !UIOP_MACRO_EXPANSIONS.contains(qn.member())) {
 			return null;
 		}
@@ -18483,7 +18478,7 @@ public final class LispMacroExpander {
 		}
 
 		private void visit(LispCons cons, LispSymbol head) {
-			String member = memberName(head.name());
+			String member = head.unqualifiedName();
 			if ((LispNames.FIND_SYMBOL.equals(member) || LispNames.INTERN.equals(member))
 					&& cons.cdr() instanceof LispCons args && args.cdr() instanceof LispCons pkgCell
 					&& pkgCell.cdr() instanceof LispNil && !isKeywordPackageDesignator(pkgCell.car())) {
@@ -18521,7 +18516,7 @@ public final class LispMacroExpander {
 				}
 			}
 			else {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+				PackageRegistry.QualifiedName qn = head.qualifiedName();
 				if (qn != null && UiopExports.isUiopFamily(qn.pkg())
 						&& UiopExports.denotes(qn.pkg(), qn.member(), LispNames.SYMBOL_CALL)) {
 					this.computedDesignator = true;
@@ -18593,7 +18588,7 @@ public final class LispMacroExpander {
 	}
 
 	private static String constantSymbolMember(LispSymbol sym) {
-		return sym.name().startsWith("#:") ? sym.name().substring(2) : LispSymbol.memberName(sym.name());
+		return sym.name().startsWith("#:") ? sym.name().substring(2) : sym.memberName();
 	}
 
 	/**
@@ -18935,7 +18930,7 @@ public final class LispMacroExpander {
 			java.util.function.Predicate<String> definedFunction) {
 		boolean deletes = definedFunction.test(LispNames.PACKAGE_DELETED_P_INTERNAL);
 		List<LispVal> parts = cons.toList();
-		String member = parts.get(0) instanceof LispSymbol op ? LispSymbol.memberName(op.name()) : "";
+		String member = parts.get(0) instanceof LispSymbol op ? op.memberName() : "";
 		if (LispNames.LIST_ALL_PACKAGES.equals(member)) {
 			LispVal baked = quotedPackageList(useTable.keySet());
 			if (deletes) {
@@ -19097,7 +19092,7 @@ public final class LispMacroExpander {
 			if (cons.car() instanceof LispSymbol op && LispNames.QUOTE.equals(op.name())) {
 				return false;
 			}
-			if (cons.car() instanceof LispSymbol op && LispNames.LOOP.equals(plainName(op.name()))
+			if (cons.car() instanceof LispSymbol op && LispNames.LOOP.equals(op.unqualifiedName())
 					&& loopClausesIteratePackageSymbols(cons.cdr(), presentOnly)) {
 				return true;
 			}
@@ -19115,7 +19110,7 @@ public final class LispMacroExpander {
 	private static boolean loopClausesIteratePackageSymbols(LispVal clauses, boolean presentOnly) {
 		boolean afterBeing = false;
 		for (LispVal cursor = clauses; cursor instanceof LispCons cell; cursor = cell.cdr()) {
-			String word = cell.car() instanceof LispSymbol sym ? plainName(sym.name()) : "";
+			String word = cell.car() instanceof LispSymbol sym ? sym.unqualifiedName() : "";
 			if (afterBeing && ("THE".equals(word) || "EACH".equals(word))) {
 				continue;
 			}
@@ -19666,8 +19661,7 @@ public final class LispMacroExpander {
 			return listToCons(progn);
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.RUNTIME_PACKAGE_OP_INTERNAL),
-				new LispString(LispSymbol.memberName(op.name())), parts.get(1),
-				parts.size() == 3 ? parts.get(2) : LispNil.INSTANCE));
+				new LispString(op.memberName()), parts.get(1), parts.size() == 3 ? parts.get(2) : LispNil.INSTANCE));
 	}
 
 	/** The temporaries {@link #computedPackageLookup} binds its two arguments to. */
@@ -19807,8 +19801,8 @@ public final class LispMacroExpander {
 			// The prelude resolves the program before asking, so the operator can arrive
 			// package-QUALIFIED here (cl:intern).
 			if (cons.car() instanceof LispSymbol head
-					&& (LispNames.FIND_SYMBOL.equals(memberName(head.name()))
-							|| LispNames.INTERN.equals(memberName(head.name())))
+					&& (LispNames.FIND_SYMBOL.equals(head.unqualifiedName())
+							|| LispNames.INTERN.equals(head.unqualifiedName()))
 					&& cons.cdr() instanceof LispCons args && args.cdr() instanceof LispCons pkgCell
 					&& pkgCell.cdr() instanceof LispNil && !isKeywordPackageDesignator(pkgCell.car())
 					&& literalPackageDesignator(pkgCell.car()) == null) {
@@ -20055,8 +20049,8 @@ public final class LispMacroExpander {
 			// symbol arrives package-RESOLVED, so the (intern name #.*package*) fold
 			// hands this CI-SXQ-RTE::CI-SXQ-RTE where the package is CI-SXQ-RTE -- which
 			// is exactly what the computed path's (string PKG) already answered.
-			case LispSymbol sym -> quoted || sym.isKeyword() || sym.name().startsWith("#:")
-					? canonicalDesignator(LispSymbol.memberName(sym.name())) : null;
+			case LispSymbol sym ->
+				quoted || sym.isKeyword() || sym.name().startsWith("#:") ? canonicalDesignator(sym.memberName()) : null;
 			default -> null;
 		};
 	}
@@ -21573,7 +21567,7 @@ public final class LispMacroExpander {
 										+ " :include slot override must be (slot default): " + option.print());
 							}
 							List<LispVal> ovParts = ovCons.toList();
-							PackageRegistry.QualifiedName ovQn = PackageRegistry.splitQualified(ovSlot.name());
+							PackageRegistry.QualifiedName ovQn = ovSlot.qualifiedName();
 							String ovBase = ovQn == null ? ovSlot.name() : ovQn.member();
 							includeOverrides.put(ovBase, ovParts.size() >= 2 ? ovParts.get(1) : LispNil.INSTANCE);
 							if (slotOptionReadOnly(ovParts)) {
@@ -22026,8 +22020,8 @@ public final class LispMacroExpander {
 	 */
 	public static @Nullable LispCons structDefinitionPayload(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-				&& LispNames.STRUCT_DEFINITION.equals(LispSymbol.memberName(op.name()))
-				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispCons payload) {
+				&& LispNames.STRUCT_DEFINITION.equals(op.memberName()) && cons.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispCons payload) {
 			return payload;
 		}
 		return null;
@@ -22277,7 +22271,7 @@ public final class LispMacroExpander {
 				var = s;
 			}
 			if (var != null) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(var.name());
+				PackageRegistry.QualifiedName qn = var.qualifiedName();
 				bound.put(qn == null ? var.name() : qn.member(), var);
 			}
 			cur = c.cdr();
@@ -22325,7 +22319,7 @@ public final class LispMacroExpander {
 	}
 
 	private static String plainSymbolName(LispSymbol symbol) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbol.name());
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
 		return qn == null ? symbol.name() : qn.member();
 	}
 
@@ -22622,7 +22616,7 @@ public final class LispMacroExpander {
 								if (override instanceof LispCons ovCons && ovCons.car() instanceof LispSymbol ovSlot
 										&& ovCons.isProperList()) {
 									List<LispVal> ovParts = ovCons.toList();
-									PackageRegistry.QualifiedName ovQn = PackageRegistry.splitQualified(ovSlot.name());
+									PackageRegistry.QualifiedName ovQn = ovSlot.qualifiedName();
 									includeOverrides.put(ovQn == null ? ovSlot.name() : ovQn.member(),
 											ovParts.size() >= 2 ? ovParts.get(1) : LispNil.INSTANCE);
 								}
@@ -23087,7 +23081,7 @@ public final class LispMacroExpander {
 		List<LispVal> absorbedSlotSpecs = new java.util.ArrayList<>();
 		for (int i = 4; i < parts.size(); i++) {
 			if (parts.get(i) instanceof LispCons optCons && optCons.car() instanceof LispSymbol optSym) {
-				if (STATIC_SUPERCLASSES_OPTION.equals(memberOf(optSym.name()))) {
+				if (STATIC_SUPERCLASSES_OPTION.equals(optSym.unqualifiedName())) {
 					// The static superclass list, in the metaobject's precedence order.
 					superInfos.clear();
 					for (LispVal absorbed : ((LispCons) optCons).toList().subList(1, optCons.toList().size())) {
@@ -23098,7 +23092,7 @@ public final class LispMacroExpander {
 						}
 					}
 				}
-				else if (ABSORBED_SLOTS_OPTION.equals(memberOf(optSym.name()))) {
+				else if (ABSORBED_SLOTS_OPTION.equals(optSym.unqualifiedName())) {
 					absorbedSlotSpecs.addAll(optCons.toList().subList(1, optCons.toList().size()));
 				}
 			}
@@ -23151,8 +23145,8 @@ public final class LispMacroExpander {
 		for (int i = 4; i < parts.size(); i++) {
 			if (parts.get(i) instanceof LispCons optCons && optCons.car() instanceof LispSymbol optSym
 					&& (":DOCUMENTATION".equals(plainTypeName(optSym)) || ":METACLASS".equals(plainTypeName(optSym))
-							|| STATIC_SUPERCLASSES_OPTION.equals(memberOf(optSym.name()))
-							|| ABSORBED_SLOTS_OPTION.equals(memberOf(optSym.name())))) {
+							|| STATIC_SUPERCLASSES_OPTION.equals(optSym.unqualifiedName())
+							|| ABSORBED_SLOTS_OPTION.equals(optSym.unqualifiedName()))) {
 				continue;
 			}
 			if (parts.get(i) instanceof LispCons optCons && optCons.car() instanceof LispSymbol optSym
@@ -23813,7 +23807,7 @@ public final class LispMacroExpander {
 			for (LispVal sup : declaredCons.toList()) {
 				// A written standard-object is the default expandDefclass drops.
 				if (sup instanceof LispSymbol sym && !ClosRegistry.STANDARD_OBJECT_NAME.equals(sym.name())) {
-					declared.add(memberOf(sym.name()));
+					declared.add(sym.unqualifiedName());
 				}
 			}
 		}
@@ -23846,7 +23840,7 @@ public final class LispMacroExpander {
 					// registered class to widen onto.
 					continue;
 				}
-				String member = memberOf(nameSym.name());
+				String member = nameSym.unqualifiedName();
 				// The defaults expandDefclass supplies by itself: standard-object, and
 				// funcallable-standard-object under a funcallable metaclass.
 				if (ClosRegistry.STANDARD_OBJECT_NAME.equals(member)
@@ -23906,7 +23900,7 @@ public final class LispMacroExpander {
 			for (LispVal spec : written.toList()) {
 				LispVal slot = spec instanceof LispCons cons ? cons.car() : spec;
 				if (slot instanceof LispSymbol sym) {
-					known.add(memberOf(sym.name()));
+					known.add(sym.unqualifiedName());
 				}
 			}
 		}
@@ -23919,7 +23913,7 @@ public final class LispMacroExpander {
 		}
 		for (LispVal definition : effective.toList()) {
 			if (definition instanceof LispInstance slot && metaobjectSlot(slot, "NAME") instanceof LispSymbol slotName
-					&& !known.contains(memberOf(slotName.name())) && slotNames.add(memberOf(slotName.name()))) {
+					&& !known.contains(slotName.unqualifiedName()) && slotNames.add(slotName.unqualifiedName())) {
 				slots.add(listToCons(List.of(slotName)));
 			}
 		}
@@ -23938,7 +23932,7 @@ public final class LispMacroExpander {
 		if (metaobjectSlot(anonymous, "DIRECT-SLOTS") instanceof LispCons directSlots && directSlots.isProperList()) {
 			for (LispVal dsdVal : directSlots.toList()) {
 				if (dsdVal instanceof LispInstance dsd && metaobjectSlot(dsd, "NAME") instanceof LispSymbol slotName
-						&& slotNames.add(memberOf(slotName.name()))) {
+						&& slotNames.add(slotName.unqualifiedName())) {
 					slots.add(slotSpecificationOf(dsd, slotName));
 				}
 			}
@@ -23962,7 +23956,7 @@ public final class LispMacroExpander {
 			if (c == metaobject || !(metaobjectSlot(c, "NAME") instanceof LispSymbol nameSym)) {
 				continue;
 			}
-			String member = memberOf(nameSym.name());
+			String member = nameSym.unqualifiedName();
 			if (ClosRegistry.STANDARD_OBJECT_NAME.equals(member)
 					|| ClosRegistry.FUNCALLABLE_STANDARD_OBJECT.equals(member)
 					|| closRegistry.findClass(nameSym.name()) == null) {
@@ -24137,14 +24131,14 @@ public final class LispMacroExpander {
 					}
 				}
 			}
-			initargsByName.put(memberOf(nameSym.name()), initargs);
+			initargsByName.put(nameSym.unqualifiedName(), initargs);
 		}
 		boolean changed = false;
 		List<LispVal> newSpecs = new java.util.ArrayList<>();
 		for (LispVal specVal : specList.toList()) {
-			String slotName = specVal instanceof LispSymbol bare ? memberOf(bare.name())
+			String slotName = specVal instanceof LispSymbol bare ? bare.unqualifiedName()
 					: specVal instanceof LispCons specCons && specCons.car() instanceof LispSymbol head
-							? memberOf(head.name()) : null;
+							? head.unqualifiedName() : null;
 			List<String> wanted = slotName == null ? null : initargsByName.get(slotName);
 			if (wanted == null || wanted.isEmpty()) {
 				newSpecs.add(specVal);
@@ -24154,7 +24148,7 @@ public final class LispMacroExpander {
 					: new java.util.ArrayList<>(List.of(specVal));
 			boolean declaresInitarg = false;
 			for (int i = 1; i + 1 < spec.size(); i += 2) {
-				if (spec.get(i) instanceof LispSymbol opt && ":INITARG".equals(memberOf(opt.name()))) {
+				if (spec.get(i) instanceof LispSymbol opt && ":INITARG".equals(opt.unqualifiedName())) {
 					declaresInitarg = true;
 					break;
 				}
@@ -24201,7 +24195,7 @@ public final class LispMacroExpander {
 		for (LispVal spec : specs.toList()) {
 			if (spec instanceof LispCons specCons && specCons.isProperList()) {
 				for (LispVal option : specCons.toList()) {
-					if (option instanceof LispSymbol opt && ":ALLOCATION".equals(memberOf(opt.name()))) {
+					if (option instanceof LispSymbol opt && ":ALLOCATION".equals(opt.unqualifiedName())) {
 						count++;
 					}
 				}
@@ -24227,7 +24221,7 @@ public final class LispMacroExpander {
 			if (dsdVal instanceof LispInstance dsd && metaobjectSlot(dsd, "NAME") instanceof LispSymbol nameSym
 					&& metaobjectSlot(dsd, "ALLOCATION") instanceof LispSymbol allocation
 					&& ClosRegistry.CLASS_ALLOCATION.equals(allocation.name())) {
-				classAllocated.add(memberOf(nameSym.name()));
+				classAllocated.add(nameSym.unqualifiedName());
 			}
 		}
 		if (classAllocated.isEmpty()) {
@@ -24236,9 +24230,9 @@ public final class LispMacroExpander {
 		boolean changed = false;
 		List<LispVal> newSpecs = new java.util.ArrayList<>();
 		for (LispVal specVal : specList.toList()) {
-			String slotName = specVal instanceof LispSymbol bare ? memberOf(bare.name())
+			String slotName = specVal instanceof LispSymbol bare ? bare.unqualifiedName()
 					: specVal instanceof LispCons specCons && specCons.car() instanceof LispSymbol head
-							? memberOf(head.name()) : null;
+							? head.unqualifiedName() : null;
 			if (slotName == null || !classAllocated.contains(slotName)) {
 				newSpecs.add(specVal);
 				continue;
@@ -24247,7 +24241,7 @@ public final class LispMacroExpander {
 					: new java.util.ArrayList<>(List.of(specVal));
 			boolean declaresAllocation = false;
 			for (int i = 1; i + 1 < spec.size(); i += 2) {
-				if (spec.get(i) instanceof LispSymbol opt && ":ALLOCATION".equals(memberOf(opt.name()))) {
+				if (spec.get(i) instanceof LispSymbol opt && ":ALLOCATION".equals(opt.unqualifiedName())) {
 					declaresAllocation = true;
 					break;
 				}
@@ -24708,7 +24702,7 @@ public final class LispMacroExpander {
 			throw new IllegalArgumentException(LispNames.DEFCLASS + " expects a slot name or (name options...), got "
 					+ spec.print() + " in " + defclassForm.print());
 		}
-		PackageRegistry.QualifiedName slotQn = PackageRegistry.splitQualified(slotSym.name());
+		PackageRegistry.QualifiedName slotQn = slotSym.qualifiedName();
 		String baseName = slotQn == null ? slotSym.name() : slotQn.member();
 		String cellVar = null;
 		LispVal cellInitform = null;
@@ -25339,7 +25333,7 @@ public final class LispMacroExpander {
 			// over every unambiguously positioned slot the registry knows.
 			return expandRuntimeSlotValue(parts.get(1), parts.get(2), closRegistry);
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(slotSym.name());
+		PackageRegistry.QualifiedName qn = slotSym.qualifiedName();
 		String baseName = resolveSlotBaseName(qn == null ? slotSym.name() : qn.member(), closRegistry);
 		if (baseName == null) {
 			return missingSlotAccess(slotSym, closRegistry, parts.get(1), null);
@@ -25419,7 +25413,7 @@ public final class LispMacroExpander {
 
 	/** A slot symbol's base name: the member of a package-qualified spelling. */
 	private static String slotBaseSpelling(LispSymbol slotSym) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(slotSym.name());
+		PackageRegistry.QualifiedName qn = slotSym.qualifiedName();
 		return qn == null ? slotSym.name() : qn.member();
 	}
 
@@ -25658,7 +25652,7 @@ public final class LispMacroExpander {
 	 * unrelated types, so no single index can be baked into a read or a write.
 	 */
 	private static boolean ambiguousSlotPosition(LispSymbol slotSym, ClosRegistry closRegistry) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(slotSym.name());
+		PackageRegistry.QualifiedName qn = slotSym.qualifiedName();
 		String baseName = resolveSlotBaseName(qn == null ? slotSym.name() : qn.member(), closRegistry);
 		return baseName != null && uniqueLayoutSlotIndex(baseName, closRegistry) == null;
 	}
@@ -25671,7 +25665,7 @@ public final class LispMacroExpander {
 	 */
 	private static LispVal expandAmbiguousSlotSet(LispVal objExpr, LispSymbol slotSym, LispVal value,
 			ClosRegistry closRegistry) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(slotSym.name());
+		PackageRegistry.QualifiedName qn = slotSym.qualifiedName();
 		String baseName = qn == null ? slotSym.name() : qn.member();
 		return mvCall(LispNames.SLOT_VALUE_SET_RUNTIME, objExpr, quoteOf(baseName), value);
 	}
@@ -26140,7 +26134,7 @@ public final class LispMacroExpander {
 			// membership test, each arm reading that type's index to test the marker.
 			return expandRuntimeSlotBoundp(parts.get(1), parts.get(2), closRegistry);
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(slotSym.name());
+		PackageRegistry.QualifiedName qn = slotSym.qualifiedName();
 		String asked = qn == null ? slotSym.name() : qn.member();
 		String baseName = resolveSlotBaseName(asked, closRegistry);
 		if (baseName == null) {
@@ -26236,7 +26230,7 @@ public final class LispMacroExpander {
 		if (slotSym == null) {
 			return mvCall(LispNames.SLOT_EXISTS_P_RUNTIME, parts.get(1), parts.get(2));
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(slotSym.name());
+		PackageRegistry.QualifiedName qn = slotSym.qualifiedName();
 		String asked = qn == null ? slotSym.name() : qn.member();
 		String baseName = resolveSlotBaseName(asked, closRegistry);
 		List<String> tags = new java.util.ArrayList<>();
@@ -26287,7 +26281,7 @@ public final class LispMacroExpander {
 	private static boolean containsRuntimeSlotNameCall(LispVal form, String opName) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
@@ -26348,13 +26342,13 @@ public final class LispMacroExpander {
 	private static boolean containsRuntimeSlotSet(LispVal form, ClosRegistry closRegistry) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
 				if (LispNames.SETF.equals(member) && cons.cdr() instanceof LispCons rest
 						&& rest.car() instanceof LispCons place && place.car() instanceof LispSymbol placeOp
-						&& LispNames.SLOT_VALUE.equals(memberOf(placeOp.name())) && place.isProperList()) {
+						&& LispNames.SLOT_VALUE.equals(placeOp.unqualifiedName()) && place.isProperList()) {
 					List<LispVal> parts = place.toList();
 					if (parts.size() == 3) {
 						LispSymbol litSlot = quotedSymbol(parts.get(2));
@@ -26392,7 +26386,7 @@ public final class LispMacroExpander {
 	private static boolean containsRuntimeSlotName(LispVal form, ClosRegistry closRegistry) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
@@ -26639,7 +26633,7 @@ public final class LispMacroExpander {
 	private static boolean referencesClassSlotDefs(LispVal form) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
@@ -27477,7 +27471,7 @@ public final class LispMacroExpander {
 				if (!throwTakenByAnyClause(head.name(), cons, closRegistry)) {
 					return false;
 				}
-				List<LispVal> evaluated = evaluatedClauseForms(LispSymbol.memberName(head.name()), cons);
+				List<LispVal> evaluated = evaluatedClauseForms(head.memberName(), cons);
 				if (evaluated != null) {
 					return evaluated.stream().allMatch(f -> throwsOnlyToAnyClause(f, closRegistry));
 				}
@@ -27967,7 +27961,7 @@ public final class LispMacroExpander {
 				return false;
 			}
 			if (cons.car() instanceof LispSymbol head) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+				PackageRegistry.QualifiedName qn = head.qualifiedName();
 				String member = qn == null ? head.name() : qn.member();
 				if (constructsCondition(head.name(), member, cons, closRegistry, multipleValues, holdOnly)) {
 					return true;
@@ -29790,7 +29784,7 @@ public final class LispMacroExpander {
 		ClosRegistry.LambdaListShape genericShape = generic == null ? null : generic.lambdaListShape();
 		boolean keywordsDeclared = generic != null && generic.keywordsDeclared();
 		if (genericShape == null) {
-			genericShape = ClosRegistry.standardGenericShape(plainName(nameSym.name()));
+			genericShape = ClosRegistry.standardGenericShape(nameSym.unqualifiedName());
 			keywordsDeclared = false;
 		}
 		if (genericShape != null) {
@@ -31190,7 +31184,7 @@ public final class LispMacroExpander {
 	 */
 	@Nullable private static LispVal findClassFormName(LispVal value) {
 		if (value instanceof LispCons call && call.isProperList() && call.toList().size() == 2
-				&& call.car() instanceof LispSymbol op && LispNames.FIND_CLASS.equals(plainName(op.name()))
+				&& call.car() instanceof LispSymbol op && LispNames.FIND_CLASS.equals(op.unqualifiedName())
 				&& call.toList().get(1) instanceof LispCons quoted && quoted.isProperList()
 				&& quoted.toList().size() == 2 && quoted.car() instanceof LispSymbol q && LispNames.isQuote(q.name())
 				&& (quoted.toList().get(1) instanceof LispSymbol || quoted.toList().get(1) instanceof LispTrue)) {
@@ -33029,7 +33023,7 @@ public final class LispMacroExpander {
 		for (LispVal form : program) {
 			if (isNamedForm(form, LispNames.DEFUN) && form instanceof LispCons cons
 					&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name.name());
+				PackageRegistry.QualifiedName qn = name.qualifiedName();
 				if (qn != null && LispNames.CLOSER_MOP_PKG.equals(qn.pkg())) {
 					return true;
 				}
@@ -33090,7 +33084,7 @@ public final class LispMacroExpander {
 	private static boolean coercesBuiltLambda(LispVal form) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
@@ -33115,12 +33109,12 @@ public final class LispMacroExpander {
 				|| !(call.cdr() instanceof LispCons args)) {
 			return false;
 		}
-		return switch (memberOf(op.name())) {
+		return switch (op.unqualifiedName()) {
 			case LispNames.LIST, LispNames.LIST_STAR,
 					LispNames.CONS ->
 				args.car() instanceof LispCons quoted && quoted.car() instanceof LispSymbol q
 						&& LispNames.isQuote(q.name()) && quoted.cdr() instanceof LispCons cell
-						&& cell.car() instanceof LispSymbol head && LispNames.LAMBDA.equals(memberOf(head.name()));
+						&& cell.car() instanceof LispSymbol head && LispNames.LAMBDA.equals(head.unqualifiedName());
 			case LispNames.APPEND, LispNames.NCONC -> buildsLambdaExpression(args.car());
 			default -> false;
 		};
@@ -33162,18 +33156,18 @@ public final class LispMacroExpander {
 		// specializes go through the value, whose arms construct any class.
 		if (isNamedForm(form, LispNames.DEFMETHOD) && form instanceof LispCons method
 				&& method.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
-				&& LispNames.MAKE_INSTANCE.equals(plainName(name.name()))) {
+				&& LispNames.MAKE_INSTANCE.equals(name.unqualifiedName())) {
 			return true;
 		}
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
 				if (LispNames.FUNCTION.equals(member) && cons.cdr() instanceof LispCons rest
 						&& rest.car() instanceof LispSymbol named
-						&& LispNames.MAKE_INSTANCE.equals(memberOf(named.name()))) {
+						&& LispNames.MAKE_INSTANCE.equals(named.unqualifiedName())) {
 					return true;
 				}
 				// A DIRECT call whose class argument is computed ((make-instance driver)
@@ -33199,7 +33193,7 @@ public final class LispMacroExpander {
 	private static boolean referencesFunction(LispVal form, String functionName) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
@@ -33207,7 +33201,7 @@ public final class LispMacroExpander {
 					return true;
 				}
 				if (LispNames.FUNCTION.equals(member) && cons.cdr() instanceof LispCons rest
-						&& rest.car() instanceof LispSymbol named && functionName.equals(memberOf(named.name()))) {
+						&& rest.car() instanceof LispSymbol named && functionName.equals(named.unqualifiedName())) {
 					return true;
 				}
 			}
@@ -34838,7 +34832,7 @@ public final class LispMacroExpander {
 	// The prelude resolves the program before asking, so make-hash-table can arrive
 	// package-QUALIFIED (cl:make-hash-table).
 	private static boolean namesMakeHashTable(LispSymbol symbol) {
-		return LispNames.MAKE_HASH_TABLE.equals(memberName(symbol.name()));
+		return LispNames.MAKE_HASH_TABLE.equals(symbol.unqualifiedName());
 	}
 
 	/**
@@ -34901,7 +34895,7 @@ public final class LispMacroExpander {
 	private static boolean reachesFormatRenderer(LispVal form) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol head) {
-				List<LispVal> evaluated = evaluatedClauseForms(memberOf(head.name()), cons);
+				List<LispVal> evaluated = evaluatedClauseForms(head.unqualifiedName(), cons);
 				if (evaluated != null) {
 					return evaluated.stream().anyMatch(LispMacroExpander::reachesFormatRenderer);
 				}
@@ -35422,7 +35416,7 @@ public final class LispMacroExpander {
 	private static boolean definesMethodsOrGenerics(LispVal form) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
@@ -35620,7 +35614,7 @@ public final class LispMacroExpander {
 				return node;
 			}
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return node;
 				}
@@ -35650,7 +35644,7 @@ public final class LispMacroExpander {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op) || !cons.isProperList()) {
 			return -1;
 		}
-		return switch (memberOf(op.name())) {
+		return switch (op.unqualifiedName()) {
 			case LispNames.PROGN, LispNames.LOCALLY, LispNames.TAGBODY -> 1;
 			case LispNames.LET, LispNames.LET_STAR, LispNames.FLET, LispNames.LABELS, LispNames.MACROLET,
 					LispNames.SYMBOL_MACROLET, LispNames.WHEN, LispNames.UNLESS, LispNames.BLOCK, LispNames.EVAL_WHEN,
@@ -35781,7 +35775,7 @@ public final class LispMacroExpander {
 	private static boolean containsRuntimeSetfFindClass(LispVal form) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
@@ -35817,7 +35811,7 @@ public final class LispMacroExpander {
 	private static boolean containsSymbolFunctionWrite(LispVal form) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
@@ -35854,7 +35848,7 @@ public final class LispMacroExpander {
 	private static boolean containsComputedFunctionNameWrite(LispVal form) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
@@ -35904,7 +35898,7 @@ public final class LispMacroExpander {
 		if (!(place instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)) {
 			return false;
 		}
-		String member = memberOf(head.name());
+		String member = head.unqualifiedName();
 		return LispNames.SYMBOL_FUNCTION.equals(member) || LispNames.FDEFINITION.equals(member);
 	}
 
@@ -35932,7 +35926,7 @@ public final class LispMacroExpander {
 	private static boolean containsSymbolValueWrite(LispVal form, boolean modifyMacros) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
@@ -35975,7 +35969,7 @@ public final class LispMacroExpander {
 		if (!(place instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)) {
 			return false;
 		}
-		return LispNames.SYMBOL_VALUE.equals(memberOf(head.name()));
+		return LispNames.SYMBOL_VALUE.equals(head.unqualifiedName());
 	}
 
 	/**
@@ -36001,7 +35995,7 @@ public final class LispMacroExpander {
 		}
 		for (LispVal form : program) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.DEFUN.equals(memberOf(op.name())) && cons.cdr() instanceof LispCons rest) {
+					&& LispNames.DEFUN.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons rest) {
 				LispSymbol setfPlace = LambdaLists.setfFunctionPlaceName(rest.car());
 				if (rest.car() instanceof LispSymbol nameSym) {
 					names.remove(nameSym.name());
@@ -36019,7 +36013,7 @@ public final class LispMacroExpander {
 			boolean compileNames) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return;
 				}
@@ -36147,7 +36141,7 @@ public final class LispMacroExpander {
 	private static boolean containsSetfOf(LispVal form, String accessorName) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
@@ -40906,7 +40900,7 @@ public final class LispMacroExpander {
 			List<LispVal> p = quoted.toList();
 			if (p.size() == 2 && p.get(0) instanceof LispSymbol q && LispNames.QUOTE.equals(q.name())
 					&& p.get(1) instanceof LispCons spec && spec.car() instanceof LispSymbol head) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+				PackageRegistry.QualifiedName qn = head.qualifiedName();
 				String member = qn == null ? head.name() : qn.member();
 				if (!"COMPLEX".equals(member)) {
 					return null;
@@ -41956,9 +41950,9 @@ public final class LispMacroExpander {
 			case LispChar c -> new String(Character.toChars(c.codePoint()));
 			case LispNil ignored -> "NIL";
 			case LispTrue ignored -> "T";
-			case LispSymbol sym when sym.isKeyword() -> LispSymbol.memberName(sym.name());
+			case LispSymbol sym when sym.isKeyword() -> sym.memberName();
 			case LispCons cons when isQuoteForm(cons) && cons.toList().get(1) instanceof LispSymbol sym ->
-				LispSymbol.memberName(sym.name());
+				sym.memberName();
 			default -> null;
 		};
 	}
@@ -42204,7 +42198,7 @@ public final class LispMacroExpander {
 			// A compound vector designator with no packed representation -- (vector t),
 			// (simple-vector 3), ... -- collapses to the generic vector family. A packed
 			// one never gets here: each caller asks ConcatenateForms.resolvedMap first.
-			PackageRegistry.QualifiedName typeQn = PackageRegistry.splitQualified(typeHead.name());
+			PackageRegistry.QualifiedName typeQn = typeHead.qualifiedName();
 			String typeMember = typeQn == null ? typeHead.name() : typeQn.member();
 			if ("SIMPLE-ARRAY".equals(typeMember) || "ARRAY".equals(typeMember) || "VECTOR".equals(typeMember)
 					|| "SIMPLE-VECTOR".equals(typeMember)) {
@@ -42504,7 +42498,7 @@ public final class LispMacroExpander {
 		if (!(p.get(1) instanceof LispCons spec) || !(spec.car() instanceof LispSymbol head)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
 		return switch (qn == null ? head.name() : qn.member()) {
 			case "VECTOR", "SIMPLE-VECTOR", "ARRAY", "SIMPLE-ARRAY" -> "VECTOR";
 			case "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING" -> "STRING";
@@ -43503,7 +43497,7 @@ public final class LispMacroExpander {
 					if (sym.isKeyword() || sym.name().startsWith("#:")) {
 						return;
 					}
-					String member = LispSymbol.memberName(sym.name());
+					String member = sym.memberName();
 					if (asData && CONDITION_SIGNAL_FAMILY.contains(member) && !this.inGeneratedErrorRuntime) {
 						// 'error in data can be handed to funcall/mapcar/... with a
 						// computed datum later. The generated %error-runtime defuns are
@@ -43535,7 +43529,7 @@ public final class LispMacroExpander {
 				return;
 			}
 			List<LispVal> parts = cons.toList();
-			String member = LispSymbol.memberName(op.name());
+			String member = op.memberName();
 			if (LispNames.QUOTE.equals(member)) {
 				walk(parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE, true);
 				return;
@@ -43552,7 +43546,7 @@ public final class LispMacroExpander {
 			noteSite(member);
 			if (LispNames.FUNCTION.equals(member)) {
 				if (parts.size() > 1 && parts.get(1) instanceof LispSymbol named
-						&& CONDITION_SIGNAL_FAMILY.contains(LispSymbol.memberName(named.name()))) {
+						&& CONDITION_SIGNAL_FAMILY.contains(named.memberName())) {
 					this.bail = true;
 					return;
 				}
@@ -44035,7 +44029,7 @@ public final class LispMacroExpander {
 			if (LispNames.isQuote(head.name())) {
 				return false;
 			}
-			String member = memberOf(head.name());
+			String member = head.unqualifiedName();
 			List<LispVal> evaluated = evaluatedClauseForms(member, cons);
 			if (evaluated != null) {
 				return evaluated.stream().anyMatch(sub -> formBuildsSignalledInitargs(sub, closRegistry));
@@ -44598,7 +44592,7 @@ public final class LispMacroExpander {
 		// package-qualified name stays one.
 		String prefix;
 		String stem;
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name.name());
+		PackageRegistry.QualifiedName qualified = name.qualifiedName();
 		if (name.name().startsWith("#:")) {
 			prefix = "#:";
 			stem = "__whti_" + name.name().substring(2);
@@ -44874,7 +44868,7 @@ public final class LispMacroExpander {
 		if (!(typeSpec instanceof LispSymbol sym)) {
 			throw new IllegalArgumentException("Unsupported type specifier: " + typeSpec.print());
 		}
-		if (PackageRegistry.splitQualified(sym.name()) != null
+		if (sym.qualifiedName() != null
 				&& closRegistry.findClassExactly(sym.name()) instanceof ClosRegistry.ClassInfo own) {
 			// A package's own class of a standard type's name (coalton's Pathname, Vector
 			// and Symbol): the name is that class, not the type its member spells.
@@ -45159,7 +45153,7 @@ public final class LispMacroExpander {
 	 * -- type matching goes by the plain name.
 	 */
 	private static String plainTypeName(LispSymbol sym) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		return qn == null ? sym.name() : qn.member();
 	}
 
@@ -45890,10 +45884,10 @@ public final class LispMacroExpander {
 	 */
 	public static @Nullable LispCons deftypeInstanceDeclamation(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-				&& LispNames.DECLAIM.equals(LispSymbol.memberName(op.name())) && cons.cdr() instanceof LispCons rest
+				&& LispNames.DECLAIM.equals(op.memberName()) && cons.cdr() instanceof LispCons rest
 				&& rest.cdr() instanceof LispNil && rest.car() instanceof LispCons declaration
 				&& declaration.car() instanceof LispSymbol id
-				&& LispNames.DEFTYPE_INSTANCE_DECLARATION.equals(LispSymbol.memberName(id.name()))) {
+				&& LispNames.DEFTYPE_INSTANCE_DECLARATION.equals(id.memberName())) {
 			return declaration;
 		}
 		return null;
@@ -47859,7 +47853,7 @@ public final class LispMacroExpander {
 				return true;
 			}
 			if (functionValues && LispNames.FUNCTION.equals(name) && cons.cdr() instanceof LispCons fnCons
-					&& fnCons.car() instanceof LispSymbol fnSym && operators.contains(memberOf(fnSym.name()))) {
+					&& fnCons.car() instanceof LispSymbol fnSym && operators.contains(fnSym.unqualifiedName())) {
 				return true;
 			}
 		}
@@ -47963,7 +47957,7 @@ public final class LispMacroExpander {
 			return cls == null || !cls.cpl().contains("SERIOUS-CONDITION");
 		}
 		if (type instanceof LispCons cons && cons.car() instanceof LispSymbol head
-				&& LispNames.OR.equals(memberOf(head.name()))) {
+				&& LispNames.OR.equals(head.unqualifiedName())) {
 			for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
 				if (clauseTypeCanHoldWarning(cell.car())) {
 					return true;
@@ -49310,7 +49304,7 @@ public final class LispMacroExpander {
 			// The prelude resolves the program before asking, so make-array can arrive
 			// package-QUALIFIED here (cl:make-array) while the keyword, being a keyword,
 			// never does.
-			if (cons.car() instanceof LispSymbol head && LispNames.MAKE_ARRAY.equals(memberName(head.name()))) {
+			if (cons.car() instanceof LispSymbol head && LispNames.MAKE_ARRAY.equals(head.unqualifiedName())) {
 				List<LispVal> parts = cons.toList();
 				LispVal elementType = null;
 				List<LispVal> others = new java.util.ArrayList<>();
@@ -49355,7 +49349,7 @@ public final class LispMacroExpander {
 
 	private static boolean callsMakeArrayWithAnyRuntimeElementType(LispVal val) {
 		while (val instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head && LispNames.MAKE_ARRAY.equals(memberName(head.name()))) {
+			if (cons.car() instanceof LispSymbol head && LispNames.MAKE_ARRAY.equals(head.unqualifiedName())) {
 				List<LispVal> parts = cons.toList();
 				for (int i = 2; i + 1 < parts.size(); i += 2) {
 					if (parts.get(i) instanceof LispSymbol kw && LispNames.ELEMENT_TYPE_KEYWORD.equals(kw.name())
@@ -49417,12 +49411,6 @@ public final class LispMacroExpander {
 		}
 		return elementType != null && isRuntimeElementType(elementType) && !helperShapeIsFillPointer(others)
 				&& !findKeywordPair(others, LispNames.DISPLACED_TO_KEYWORD);
-	}
-
-	/** The member half of a possibly package-qualified symbol name. */
-	private static String memberName(String name) {
-		am.ik.rontolisp.PackageRegistry.QualifiedName qn = am.ik.rontolisp.PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 	/** The {@code (unsigned-byte n)} type specifier as a datum. */
@@ -49670,11 +49658,11 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() == 2 && parts.get(0) instanceof LispSymbol fn && LispNames.FUNCTION.equals(fn.name())
 				&& parts.get(1) instanceof LispSymbol named
-				&& LispNames.FILE_POSITION.equals(unqualifiedClMember(named.name()))) {
+				&& LispNames.FILE_POSITION.equals(unqualifiedClMember(named))) {
 			return true;
 		}
 		if (parts.size() == 3 && parts.get(0) instanceof LispSymbol op
-				&& LispNames.FILE_POSITION.equals(unqualifiedClMember(op.name()))
+				&& LispNames.FILE_POSITION.equals(unqualifiedClMember(op))
 				&& filePositionArgNeedsResolving(parts.get(2))
 				&& !(parts.get(2) instanceof LispSymbol spec && ":START".equals(spec.name()))) {
 			return true;
@@ -50065,7 +50053,7 @@ public final class LispMacroExpander {
 		}
 		for (LispVal cell = ((LispCons) cons.cdr()).car(); cell instanceof LispCons list; cell = list.cdr()) {
 			if (list.car() instanceof LispSymbol situation && (":EXECUTE".equals(situation.name())
-					|| ":EVAL".equals(situation.name()) || LispNames.EVAL.equals(memberOf(situation.name())))) {
+					|| ":EVAL".equals(situation.name()) || LispNames.EVAL.equals(situation.unqualifiedName()))) {
 				return true;
 			}
 		}
@@ -50447,7 +50435,7 @@ public final class LispMacroExpander {
 	 * @return whether the next element is data
 	 */
 	public static boolean isLoopDataKeyword(LispVal element) {
-		return element instanceof LispSymbol sym && LOOP_DATA_KEYWORDS.contains(LispSymbol.memberName(sym.name()));
+		return element instanceof LispSymbol sym && LOOP_DATA_KEYWORDS.contains(sym.memberName());
 	}
 
 	private static LispVal rewriteLocalCalls(LispVal form, java.util.Map<String, LispSymbol> fns) {
@@ -52692,7 +52680,7 @@ public final class LispMacroExpander {
 		if (parts.size() != 3 || !(parts.get(0) instanceof LispSymbol op)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		String member = qn == null ? op.name() : qn.member();
 		if (!LispNames.BYTE.equals(member) && !LispNames.LIST.equals(member)) {
 			return null;
@@ -53532,7 +53520,7 @@ public final class LispMacroExpander {
 			return form;
 		}
 		if (cons.car() instanceof LispSymbol op) {
-			String name = operatorMember(op.name());
+			String name = op.unqualifiedName();
 			if (LispNames.isQuote(name)) {
 				// Quoted data is not code: a (load-time-value ...) inside it is a datum.
 				return form;
@@ -53571,14 +53559,8 @@ public final class LispMacroExpander {
 		if (!(value instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol op)) {
 			return false;
 		}
-		String name = operatorMember(op.name());
+		String name = op.unqualifiedName();
 		return !LispNames.isQuote(name) && !LispNames.FUNCTION.equals(name) && !LispNames.FIND_PACKAGE.equals(name);
-	}
-
-	/** The member name of a possibly package-qualified operator symbol. */
-	private static String operatorMember(String name) {
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
-		return qualified == null ? name : qualified.member();
 	}
 
 	/**
@@ -55308,7 +55290,7 @@ public final class LispMacroExpander {
 					return containsWrapperInjectingReference(cons.cdr())
 							|| containsFunctionReference(cons.cdr(), LispNames.SUBTYPEP);
 				}
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+				PackageRegistry.QualifiedName qn = op.qualifiedName();
 				String member = qn == null ? op.name() : qn.member();
 				if (LispNames.SUBTYPEP.equals(member) && cons.isProperList()) {
 					// Judged without the environment it ignores (IgnoredArgument).
@@ -55327,8 +55309,8 @@ public final class LispMacroExpander {
 				}
 				if (LispNames.FUNCTION.equals(op.name()) && cons.cdr() instanceof LispCons named
 						&& named.car() instanceof LispSymbol target
-						&& (LispNames.UPGRADED_COMPLEX_PART_TYPE.equals(memberOf(target.name()))
-								|| LispNames.SUBTYPEP.equals(memberOf(target.name())))) {
+						&& (LispNames.UPGRADED_COMPLEX_PART_TYPE.equals(target.unqualifiedName())
+								|| LispNames.SUBTYPEP.equals(target.unqualifiedName()))) {
 					// #'upgraded-complex-part-type / #'subtypep: the injected wrapper's
 					// body is a call site, so the reference counts like one (the
 					// #'typep/#'coerce rule in containsRuntimeTypep).
@@ -55764,7 +55746,7 @@ public final class LispMacroExpander {
 					// into quotes), so the two scans have to agree about exactly that.
 					return containsWrapperInjectingReference(cons.cdr());
 				}
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+				PackageRegistry.QualifiedName qn = op.qualifiedName();
 				String member = qn == null ? op.name() : qn.member();
 				if ((LispNames.FUNCALL.equals(member) || LispNames.APPLY.equals(member)) && cons.isProperList()) {
 					List<LispVal> parts = cons.toList();
@@ -55813,7 +55795,7 @@ public final class LispMacroExpander {
 				if (LispNames.isQuote(op.name())) {
 					return false;
 				}
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if ((LispNames.SYMBOL_FUNCTION.equals(member) || LispNames.FDEFINITION.equals(member))
 						&& cons.isProperList()) {
 					List<LispVal> parts = cons.toList();
@@ -55823,8 +55805,8 @@ public final class LispMacroExpander {
 				}
 				if (LispNames.FUNCTION.equals(op.name()) && cons.cdr() instanceof LispCons arg
 						&& arg.car() instanceof LispSymbol named
-						&& (LispNames.SYMBOL_FUNCTION.equals(memberOf(named.name()))
-								|| LispNames.FDEFINITION.equals(memberOf(named.name())))) {
+						&& (LispNames.SYMBOL_FUNCTION.equals(named.unqualifiedName())
+								|| LispNames.FDEFINITION.equals(named.unqualifiedName()))) {
 					return true;
 				}
 				if (LispNames.COERCE.equals(member) && cons.isProperList()) {
@@ -55928,7 +55910,7 @@ public final class LispMacroExpander {
 				if (LispNames.isQuote(op.name())) {
 					return;
 				}
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				String operator = switch (member) {
 					case LispNames.ERROR, LispNames.CERROR, LispNames.ASSERT -> LispNames.ERROR;
 					case LispNames.SIGNAL, LispNames.WARN, LispNames.MAKE_CONDITION -> member;
@@ -55974,7 +55956,7 @@ public final class LispMacroExpander {
 	 */
 	private static void collectDesignatableNames(LispVal form, boolean data, java.util.Set<String> names) {
 		if (form instanceof LispSymbol sym) {
-			names.add(memberOf(sym.name()));
+			names.add(sym.unqualifiedName());
 			return;
 		}
 		if (form instanceof LispArray array) {
@@ -55991,7 +55973,7 @@ public final class LispMacroExpander {
 			collectDesignatableNames(cons.car(), true, names);
 		}
 		else if (cons.car() instanceof LispSymbol op) {
-			String member = memberOf(op.name());
+			String member = op.unqualifiedName();
 			if (LispNames.isQuote(op.name())) {
 				collectDesignatableNames(rest, true, names);
 				return;
@@ -56082,9 +56064,9 @@ public final class LispMacroExpander {
 				if (LispNames.isQuote(op.name())) {
 					return;
 				}
-				if (LispNames.DEFINE_CONDITION.equals(memberOf(op.name())) && cons.cdr() instanceof LispCons args
+				if (LispNames.DEFINE_CONDITION.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons args
 						&& args.car() instanceof LispSymbol name) {
-					names.add(memberOf(name.name()));
+					names.add(name.unqualifiedName());
 				}
 			}
 			collectDefinedConditionNames(cons.car(), names);
@@ -56171,10 +56153,10 @@ public final class LispMacroExpander {
 				|| !(call.cdr() instanceof LispCons args)) {
 			return false;
 		}
-		String member = memberOf(op.name());
+		String member = op.unqualifiedName();
 		return LispNames.FORMAT.equals(member) && args.car() instanceof LispNil
 				|| LispNames.CONCATENATE.equals(member) && quotedSymbol(args.car()) instanceof LispSymbol type
-						&& LispNames.STRING.equals(memberOf(type.name()));
+						&& LispNames.STRING.equals(type.unqualifiedName());
 	}
 
 	/**
@@ -56328,7 +56310,7 @@ public final class LispMacroExpander {
 					// into quotes), so the two scans have to agree about exactly that.
 					return containsWrapperInjectingReference(cons.cdr());
 				}
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+				PackageRegistry.QualifiedName qn = op.qualifiedName();
 				String member = qn == null ? op.name() : qn.member();
 				if (LispNames.TYPEP.equals(member) && cons.isProperList()) {
 					List<LispVal> parts = cons.toList();
@@ -56337,8 +56319,8 @@ public final class LispMacroExpander {
 					}
 				}
 				if (LispNames.FUNCTION.equals(op.name()) && cons.cdr() instanceof LispCons named
-						&& named.car() instanceof LispSymbol target && (LispNames.TYPEP.equals(memberOf(target.name()))
-								|| LispNames.COERCE.equals(memberOf(target.name())))) {
+						&& named.car() instanceof LispSymbol target && (LispNames.TYPEP.equals(target.unqualifiedName())
+								|| LispNames.COERCE.equals(target.unqualifiedName()))) {
 					// #'typep: the wrapper's specifier is a parameter, i.e. computed.
 					// #'coerce: its wrapper's result type is a parameter too, and the
 					// computed-coerce dispatch ends in a computed typep.
@@ -56373,8 +56355,8 @@ public final class LispMacroExpander {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op && LispNames.FUNCTION.equals(op.name())
 					&& cons.cdr() instanceof LispCons named && named.car() instanceof LispSymbol target
-					&& (LispNames.TYPEP.equals(memberOf(target.name()))
-							|| LispNames.COERCE.equals(memberOf(target.name())))) {
+					&& (LispNames.TYPEP.equals(target.unqualifiedName())
+							|| LispNames.COERCE.equals(target.unqualifiedName()))) {
 				return true;
 			}
 			if (containsWrapperInjectingReference(cons.car())) {
@@ -57397,7 +57379,7 @@ public final class LispMacroExpander {
 		}
 		for (LispVal superName : superCons.toList()) {
 			if (superName instanceof LispSymbol sym) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+				PackageRegistry.QualifiedName qn = sym.qualifiedName();
 				String member = qn == null ? sym.name() : qn.member();
 				if (!ClosRegistry.CLASS_NAME.equals(member) && ClosRegistry.isMopBaseClassName(member)) {
 					return true;
@@ -59469,7 +59451,7 @@ public final class LispMacroExpander {
 		if (form instanceof LispSymbol sym) {
 			// A keyword is an option name (defgeneric's :method-combination), never a
 			// class.
-			String member = memberOf(sym.name());
+			String member = sym.unqualifiedName();
 			if (!sym.isKeyword() && !METHOD_CLASS_MEMBER.equals(member)) {
 				closRegistry.ensureMethodMetaobjectClassesSeeded(member);
 			}
@@ -59478,7 +59460,7 @@ public final class LispMacroExpander {
 		if (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol head && LispNames.isQuote(head.name())
 					&& cons.cdr() instanceof LispCons quoted && quoted.car() instanceof LispSymbol datum
-					&& METHOD_CLASS_MEMBER.equals(memberOf(datum.name()))) {
+					&& METHOD_CLASS_MEMBER.equals(datum.unqualifiedName())) {
 				closRegistry.ensureMethodMetaobjectClassesSeeded(METHOD_CLASS_MEMBER);
 			}
 			for (LispVal cur = cons; cur instanceof LispCons cell; cur = cell.cdr()) {
@@ -59659,7 +59641,7 @@ public final class LispMacroExpander {
 
 	private static boolean isSymbolMacroletForm(LispVal form) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList()
-				&& LispNames.SYMBOL_MACROLET.equals(clOperatorSpelling(head.name()));
+				&& LispNames.SYMBOL_MACROLET.equals(clOperatorSpelling(head));
 	}
 
 	/**
@@ -59703,7 +59685,7 @@ public final class LispMacroExpander {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol sym) || !isSpliceableSpine(cons)) {
 			return false;
 		}
-		String operator = clOperatorSpelling(sym.name());
+		String operator = clOperatorSpelling(sym);
 		return LispNames.PROGN.equals(operator) || LispNames.LOCALLY.equals(operator)
 				|| classDefinerInitializer(cons) != null || isHandlerlessHandlerBind(cons)
 				|| (LispNames.EVAL_WHEN.equals(operator) && hasSituationList(cons))
@@ -59721,6 +59703,17 @@ public final class LispMacroExpander {
 	public static String clOperatorSpelling(String spelling) {
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(spelling);
 		return qn != null && LispNames.CL_PKG.equals(qn.pkg()) ? qn.member() : spelling;
+	}
+
+	/**
+	 * {@link #clOperatorSpelling(String)} of a symbol's name, read off its
+	 * {@link LispSymbol#qualifiedName()}.
+	 * @param head the head
+	 * @return the name to match
+	 */
+	public static String clOperatorSpelling(LispSymbol head) {
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
+		return qn != null && LispNames.CL_PKG.equals(qn.pkg()) ? qn.member() : head.name();
 	}
 
 	/**
@@ -59761,7 +59754,7 @@ public final class LispMacroExpander {
 	 * and the compile path's package resolver must see the package.
 	 */
 	private static boolean isHandlerlessHandlerBind(LispCons cons) {
-		return cons.car() instanceof LispSymbol sym && LispNames.HANDLER_BIND.equals(clOperatorSpelling(sym.name()))
+		return cons.car() instanceof LispSymbol sym && LispNames.HANDLER_BIND.equals(clOperatorSpelling(sym))
 				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispNil;
 	}
 
@@ -59812,7 +59805,7 @@ public final class LispMacroExpander {
 	private static void flattenTopLevelInto(LispVal form, List<LispVal> out, boolean compileTimeToo,
 			@Nullable Set<LispVal> compileTime) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym && isSpliceableSpine(cons)) {
-			String operator = clOperatorSpelling(sym.name());
+			String operator = clOperatorSpelling(sym);
 			// locally splices like progn: its declarations are no-ops downstream, and
 			// libraries wrap top-level defstruct/defun groups in (locally (declare ...)).
 			// So does a handler-bind that binds no handler.
@@ -59887,14 +59880,14 @@ public final class LispMacroExpander {
 	 * variable with, or null.
 	 */
 	private static @Nullable LispCons classDefinerInitializer(LispCons form) {
-		if (!(form.car() instanceof LispSymbol op) || !(LispNames.DEFPARAMETER.equals(clOperatorSpelling(op.name()))
-				|| LispNames.DEFVAR.equals(clOperatorSpelling(op.name())))) {
+		if (!(form.car() instanceof LispSymbol op) || !(LispNames.DEFPARAMETER.equals(clOperatorSpelling(op))
+				|| LispNames.DEFVAR.equals(clOperatorSpelling(op)))) {
 			return null;
 		}
 		List<LispVal> parts = form.toList();
 		return parts.size() >= 3 && parts.get(2) instanceof LispCons init && init.car() instanceof LispSymbol head
-				&& (LispNames.DEFCLASS.equals(clOperatorSpelling(head.name()))
-						|| LispNames.DEFINE_CONDITION.equals(clOperatorSpelling(head.name())))
+				&& (LispNames.DEFCLASS.equals(clOperatorSpelling(head))
+						|| LispNames.DEFINE_CONDITION.equals(clOperatorSpelling(head)))
 				&& init.isProperList() && init.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol ? init
 						: null;
 	}
@@ -59910,7 +59903,7 @@ public final class LispMacroExpander {
 			if (!(c.car() instanceof LispSymbol situation)) {
 				continue;
 			}
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(situation.name());
+			PackageRegistry.QualifiedName qn = situation.qualifiedName();
 			String name = qn == null ? situation.name() : qn.member();
 			if (":COMPILE-TOPLEVEL".equals(name) || "COMPILE-TOPLEVEL".equals(name) || "COMPILE".equals(name)) {
 				return true;

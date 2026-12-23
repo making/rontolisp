@@ -100,7 +100,7 @@ final class JvmTagbodyCompiler {
 	/** The label name of a tagbody body atom, or null when the element is a form. */
 	static @Nullable String labelName(LispVal part) {
 		if (part instanceof LispSymbol sym) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			PackageRegistry.QualifiedName qn = sym.qualifiedName();
 			return qn == null ? sym.name() : qn.member();
 		}
 		if (part instanceof LispInteger n) {

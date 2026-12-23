@@ -978,7 +978,7 @@ public final class UserMacroExpander {
 			boolean execute = false;
 			if (parts.size() >= 2 && parts.get(1) instanceof LispCons situations && situations.isProperList()) {
 				for (LispVal situation : situations.toList()) {
-					String name = situation instanceof LispSymbol sym ? member(sym.name()) : "";
+					String name = situation instanceof LispSymbol sym ? sym.unqualifiedName() : "";
 					compileTime = compileTime || ":COMPILE-TOPLEVEL".equals(name) || "COMPILE".equals(name);
 					loadTime = loadTime || ":LOAD-TOPLEVEL".equals(name) || "LOAD".equals(name);
 					execute = execute || ":EXECUTE".equals(name) || "EVAL".equals(name);
@@ -1188,7 +1188,7 @@ public final class UserMacroExpander {
 	// Where the members of a top-level form headed by this operator start, or -1 for an
 	// operator that has none.
 	private static int topLevelMembersFrom(LispSymbol head) {
-		String name = memberName(head.name());
+		String name = head.unqualifiedName();
 		return LispNames.PROGN.equals(name) || LispNames.LOCALLY.equals(name) ? 1
 				: LispNames.EVAL_WHEN.equals(name) ? 2 : -1;
 	}
@@ -1276,13 +1276,13 @@ public final class UserMacroExpander {
 			}
 			form = cons.cdr();
 		}
-		return form instanceof LispSymbol sym && name.equals(member(sym.name()));
+		return form instanceof LispSymbol sym && name.equals(sym.unqualifiedName());
 	}
 
 	/** Whether the top-level form is the program's OWN defun of {@code name}. */
 	private static boolean definesFunction(LispVal form, String name) {
 		return isOperator(form, LispNames.DEFUN) && form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
-				&& rest.car() instanceof LispSymbol defined && name.equals(member(defined.name()));
+				&& rest.car() instanceof LispSymbol defined && name.equals(defined.unqualifiedName());
 	}
 
 	/**
@@ -1381,7 +1381,7 @@ public final class UserMacroExpander {
 			form = cons.cdr();
 		}
 		if (form instanceof LispSymbol sym) {
-			String name = member(sym.name());
+			String name = sym.unqualifiedName();
 			return LispNames.MACRO_FUNCTION.equals(name) || LispNames.MACROEXPAND.equals(name)
 					|| LispNames.MACROEXPAND_1.equals(name) || LispNames.COMPILE.equals(name);
 		}
@@ -1391,7 +1391,7 @@ public final class UserMacroExpander {
 	/** Whether the top-level form is the program's OWN {@code macro-function} defun. */
 	private static boolean definesMacroFunction(LispVal form) {
 		return isOperator(form, LispNames.DEFUN) && form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
-				&& rest.car() instanceof LispSymbol name && LispNames.MACRO_FUNCTION.equals(member(name.name()));
+				&& rest.car() instanceof LispSymbol name && LispNames.MACRO_FUNCTION.equals(name.unqualifiedName());
 	}
 
 	/**
@@ -1569,11 +1569,11 @@ public final class UserMacroExpander {
 		if (cons.car() instanceof LispSymbol head && LispNames.isQuote(head.name())) {
 			return form;
 		}
-		if (cons.car() instanceof LispSymbol head && LispNames.SETF.equals(memberName(head.name()))
+		if (cons.car() instanceof LispSymbol head && LispNames.SETF.equals(head.unqualifiedName())
 				&& cons.isProperList()) {
 			return foldSetfValues(cons, macroEval);
 		}
-		if (cons.car() instanceof LispSymbol op && LispNames.FBOUNDP.equals(memberName(op.name()))
+		if (cons.car() instanceof LispSymbol op && LispNames.FBOUNDP.equals(op.unqualifiedName())
 				&& cons.cdr() instanceof LispCons argCell && argCell.cdr() instanceof LispNil
 				&& argCell.car() instanceof LispCons quote && quote.car() instanceof LispSymbol q
 				&& LispNames.QUOTE.equals(q.name()) && quote.cdr() instanceof LispCons quotedCell
@@ -1581,8 +1581,8 @@ public final class UserMacroExpander {
 			return SourceProvenance.inherit(cons, LispTrue.INSTANCE);
 		}
 		if (cons.car() instanceof LispSymbol op
-				&& (LispNames.SYMBOL_FUNCTION.equals(memberName(op.name()))
-						|| LispNames.FDEFINITION.equals(memberName(op.name())))
+				&& (LispNames.SYMBOL_FUNCTION.equals(op.unqualifiedName())
+						|| LispNames.FDEFINITION.equals(op.unqualifiedName()))
 				&& cons.cdr() instanceof LispCons argCell && argCell.cdr() instanceof LispNil
 				&& argCell.car() instanceof LispCons quote && quote.car() instanceof LispSymbol q
 				&& LispNames.QUOTE.equals(q.name()) && quote.cdr() instanceof LispCons quotedCell
@@ -1610,8 +1610,8 @@ public final class UserMacroExpander {
 			LispVal result;
 			if (i % 2 == 1 && part instanceof LispCons place && place.isProperList()
 					&& place.car() instanceof LispSymbol accessor
-					&& (LispNames.SYMBOL_FUNCTION.equals(memberName(accessor.name()))
-							|| LispNames.FDEFINITION.equals(memberName(accessor.name())))) {
+					&& (LispNames.SYMBOL_FUNCTION.equals(accessor.unqualifiedName())
+							|| LispNames.FDEFINITION.equals(accessor.unqualifiedName()))) {
 				List<LispVal> operands = place.toList();
 				List<LispVal> kept = new ArrayList<>(operands.size());
 				kept.add(operands.get(0));
@@ -1656,7 +1656,7 @@ public final class UserMacroExpander {
 		if (parts.size() < 2 || !(parts.get(1) instanceof LispTrue)) {
 			return null;
 		}
-		return switch (memberName(head.name())) {
+		return switch (head.unqualifiedName()) {
 			case LispNames.IF -> parts.size() != 3 && parts.size() != 4 ? null : parts.get(2);
 			case LispNames.WHEN -> parts.size() == 2 ? LispNil.INSTANCE : parts.size() == 3 ? parts.get(2)
 					: new LispCons(new LispSymbol(LispNames.PROGN), properListTail(parts, 2));
@@ -1672,11 +1672,6 @@ public final class UserMacroExpander {
 			tail = new LispCons(parts.get(i), tail);
 		}
 		return tail;
-	}
-
-	private static String memberName(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 	private static boolean isOperator(LispVal form, String name) {
@@ -1779,7 +1774,7 @@ public final class UserMacroExpander {
 	/** A provenance-marker form, matched by member name in any package spelling. */
 	private static boolean isProvenanceMarker(LispVal form, String marker) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol sym
-				&& marker.equals(member(sym.name()));
+				&& marker.equals(sym.unqualifiedName());
 	}
 
 	/**
@@ -1844,7 +1839,7 @@ public final class UserMacroExpander {
 		if (!(form instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol op)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		if (qn == null || !"DEFSECTION".equals(qn.member().toUpperCase(java.util.Locale.ROOT))) {
 			return null;
 		}
@@ -2006,7 +2001,7 @@ public final class UserMacroExpander {
 	// negative merely fails to propagate a config change to expansion time.
 	private static boolean isPureConfigSetf(LispVal form, LispEvaluator macroEval) {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)
-				|| !LispNames.SETF.equals(member(op.name())) || !(cons.cdr() instanceof LispCons rest)
+				|| !LispNames.SETF.equals(op.unqualifiedName()) || !(cons.cdr() instanceof LispCons rest)
 				|| !(rest.car() instanceof LispCons place) || !(place.car() instanceof LispSymbol placeOp)
 				|| !(rest.cdr() instanceof LispCons valTail) || !(valTail.cdr() instanceof LispNil)) {
 			// Only the single place/value shape (setf (PLACE args...) VALUE) is handled;
@@ -2054,7 +2049,7 @@ public final class UserMacroExpander {
 			return false;
 		}
 		List<LispVal> parts = cons.toList();
-		return switch (member(op.name())) {
+		return switch (op.unqualifiedName()) {
 			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE -> true; // quoted literal
 																		// data
 			case LispNames.BLOCK -> {
@@ -2082,7 +2077,7 @@ public final class UserMacroExpander {
 				// (the type value): the type is data; only the value is evaluated.
 				parts.size() >= 3 && isPure(parts.get(2), allowSpecialMutation, macroEval);
 			default -> {
-				if (!PURE_OPERATORS.contains(member(op.name()))) {
+				if (!PURE_OPERATORS.contains(op.unqualifiedName())) {
 					yield false;
 				}
 				// A pure control form / pure builtin: every argument is an expression.
@@ -2193,11 +2188,6 @@ public final class UserMacroExpander {
 
 	private static List<LispVal> cdrList(LispCons cons) {
 		return cons.cdr() instanceof LispCons rest && rest.isProperList() ? rest.toList() : List.of();
-	}
-
-	private static String member(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 	// Operators whose every argument is an expression AND which have no side effect: pure
@@ -2382,7 +2372,7 @@ public final class UserMacroExpander {
 		if (!(form instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol head)) {
 			return form;
 		}
-		String name = memberName(head.name());
+		String name = head.unqualifiedName();
 		if (LispNames.DEFINE_METHOD_COMBINATION.equals(name)) {
 			// It runs here, where dispatchers run its function; the backend's registry
 			// takes the function from what is left of the form.
@@ -2451,7 +2441,7 @@ public final class UserMacroExpander {
 		if (!(form instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol head)) {
 			return form;
 		}
-		String name = memberName(head.name());
+		String name = head.unqualifiedName();
 		boolean locally = LispNames.LOCALLY.equals(name);
 		boolean evalWhen = LispNames.EVAL_WHEN.equals(name);
 		if (!locally && !evalWhen && !LispNames.PROGN.equals(name)) {
@@ -2561,7 +2551,7 @@ public final class UserMacroExpander {
 		if (!(form instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol head)) {
 			return form;
 		}
-		String name = memberName(head.name());
+		String name = head.unqualifiedName();
 		if (LispNames.DEFINE_SYMBOL_MACRO.equals(name)) {
 			LispSymbol defined = LispMacroExpander.defineSymbolMacroName(cons);
 			into.put(defined.name(), cons.toList().get(2));
@@ -2596,7 +2586,7 @@ public final class UserMacroExpander {
 			return false;
 		}
 		if (cons.car() instanceof LispSymbol head) {
-			String name = memberName(head.name());
+			String name = head.unqualifiedName();
 			if (LispNames.DEFINE_SYMBOL_MACRO.equals(name)) {
 				return true;
 			}
@@ -2631,7 +2621,7 @@ public final class UserMacroExpander {
 		while (true) {
 			switch (form) {
 				case LispSymbol sym -> {
-					return LispNames.DEFINE_SYMBOL_MACRO.equals(memberName(sym.name()));
+					return LispNames.DEFINE_SYMBOL_MACRO.equals(sym.unqualifiedName());
 				}
 				case LispCons cons -> {
 					if (usesDefineSymbolMacro(cons.car())) {

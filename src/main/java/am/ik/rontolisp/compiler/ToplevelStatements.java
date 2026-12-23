@@ -133,7 +133,7 @@ public final class ToplevelStatements {
 			// A keyword evaluates to itself; any other symbol may be unbound, and
 			// signalling that is an effect.
 			case LispSymbol sym -> sym.isKeyword();
-			case LispCons cons -> cons.car() instanceof LispSymbol op && LispNames.isQuote(member(op.name()));
+			case LispCons cons -> cons.car() instanceof LispSymbol op && LispNames.isQuote(op.unqualifiedName());
 			default -> false;
 		};
 	}
@@ -150,7 +150,7 @@ public final class ToplevelStatements {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)) {
 			return false;
 		}
-		String name = member(op.name());
+		String name = op.unqualifiedName();
 		if (!LispNames.DEFVAR.equals(name) && !LispNames.DEFPARAMETER.equals(name)
 				&& !LispNames.DEFCONSTANT.equals(name)) {
 			return false;
@@ -182,12 +182,7 @@ public final class ToplevelStatements {
 	 */
 	public static boolean definerRebinds(LispVal form) {
 		LispSymbol op = (LispSymbol) ((LispCons) form).car();
-		return !LispNames.DEFVAR.equals(member(op.name()));
-	}
-
-	private static String member(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
+		return !LispNames.DEFVAR.equals(op.unqualifiedName());
 	}
 
 }

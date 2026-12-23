@@ -913,7 +913,7 @@ public final class LibraryDefunPruner {
 		if (LispNames.isQuote(op.name()) || LispNames.FUNCTION.equals(op.name())) {
 			return true;
 		}
-		if (!PURE_INITFORM_OPERATORS.contains(member(op.name()))) {
+		if (!PURE_INITFORM_OPERATORS.contains(op.unqualifiedName())) {
 			return false;
 		}
 		List<LispVal> parts = cons.toList();
@@ -950,7 +950,7 @@ public final class LibraryDefunPruner {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)) {
 			return false;
 		}
-		String member = member(op.name());
+		String member = op.unqualifiedName();
 		return LispNames.DECLAIM.equals(member) || LispNames.PROCLAIM.equals(member);
 	}
 
@@ -1233,7 +1233,7 @@ public final class LibraryDefunPruner {
 
 		private static boolean isOperatorForm(LispVal form, String operator) {
 			return form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& operator.equals(LispSymbol.memberName(op.name())) && cons.isProperList();
+					&& operator.equals(op.memberName()) && cons.isProperList();
 		}
 
 	}
@@ -1597,7 +1597,7 @@ public final class LibraryDefunPruner {
 
 	private static @Nullable List<String> conditionDefinedNames(LispVal form) {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)
-				|| !LispNames.DEFINE_CONDITION.equals(LispSymbol.memberName(op.name()))) {
+				|| !LispNames.DEFINE_CONDITION.equals(op.memberName())) {
 			return null;
 		}
 		List<String> names = LispMacroExpander.classDefinedNames(form);
@@ -1852,7 +1852,7 @@ public final class LibraryDefunPruner {
 		if (!(cons.car() instanceof LispSymbol op) || !cons.isProperList()) {
 			return false;
 		}
-		String operator = member(op.name());
+		String operator = op.unqualifiedName();
 		if (!LispNames.DEFCLASS.equals(operator) && !LispNames.DEFINE_CONDITION.equals(operator)) {
 			return false;
 		}
@@ -1933,13 +1933,13 @@ public final class LibraryDefunPruner {
 		if (!(cons.car() instanceof LispSymbol op) || !cons.isProperList()) {
 			return false;
 		}
-		String member = member(op.name());
+		String member = op.unqualifiedName();
 		return LispNames.TYPECASE.equals(member) || LispNames.ETYPECASE.equals(member)
 				|| LispNames.CTYPECASE.equals(member);
 	}
 
 	private static boolean isTypecaseDefaultHead(LispSymbol head) {
-		String member = member(head.name());
+		String member = head.unqualifiedName();
 		return "T".equals(member) || LispNames.OTHERWISE.equals(member);
 	}
 
@@ -1948,7 +1948,7 @@ public final class LibraryDefunPruner {
 		if (!(cons.car() instanceof LispSymbol op) || !cons.isProperList()) {
 			return false;
 		}
-		String member = member(op.name());
+		String member = op.unqualifiedName();
 		return LispNames.INTERN.equals(member) || LispNames.FIND_SYMBOL.equals(member);
 	}
 
@@ -1965,7 +1965,7 @@ public final class LibraryDefunPruner {
 			return null;
 		}
 		List<LispVal> parts = cons.toList();
-		String member = member(op.name());
+		String member = op.unqualifiedName();
 		StringBuilder regex = new StringBuilder();
 		boolean anyLiteral = false;
 		if ("CONCATENATE".equals(member) && parts.size() >= 3) {
@@ -2044,7 +2044,7 @@ public final class LibraryDefunPruner {
 		while (true) {
 			switch (form) {
 				case LispSymbol sym -> {
-					return names.contains(member(sym.name()));
+					return names.contains(sym.unqualifiedName());
 				}
 				case LispCons cons -> {
 					if (usesAnySymbol(cons.car(), names)) {
@@ -2057,11 +2057,6 @@ public final class LibraryDefunPruner {
 				}
 			}
 		}
-	}
-
-	private static String member(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 }

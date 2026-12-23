@@ -294,8 +294,8 @@ public final class FormatRenderer {
 	public static boolean definesPrettyLayout(List<LispVal> program) {
 		for (LispVal form : program) {
 			if (form instanceof LispCons defun && defun.car() instanceof LispSymbol head
-					&& LispNames.DEFUN.equals(member(head.name())) && defun.cdr() instanceof LispCons rest
-					&& rest.car() instanceof LispSymbol name && PRETTY_LAYOUT.equals(member(name.name()))) {
+					&& LispNames.DEFUN.equals(head.unqualifiedName()) && defun.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispSymbol name && PRETTY_LAYOUT.equals(name.unqualifiedName())) {
 				return true;
 			}
 		}
@@ -303,11 +303,6 @@ public final class FormatRenderer {
 	}
 
 	private static final String PRETTY_LAYOUT = "%PP-LAYOUT";
-
-	private static String member(String name) {
-		PackageRegistry.QualifiedName qualified = PackageRegistry.splitQualified(name);
-		return qualified == null ? name : qualified.member();
-	}
 
 	/**
 	 * Whether any string literal in the program spells a directive whose literal
