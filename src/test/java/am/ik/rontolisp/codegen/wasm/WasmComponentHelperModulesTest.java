@@ -24,18 +24,28 @@ class WasmComponentHelperModulesTest {
 
 	@Test
 	void aMemoryModuleIsSizedForItsCoreAndNeverShrunk() throws Exception {
-		byte[] plain = resource("mem.wasm");
-		assertThat(WasmComponentBuilder.memModuleFor(coreImportingMemory(4))).isEqualTo(plain);
+		byte[] full = resource("mem.wasm");
+		assertThat(WasmComponentBuilder.memModuleFor(coreImportingMemory(4), true, true)).isEqualTo(full);
 		assertThat(WasmComponentBuilder.memoryMinPagesOf(WasmComponentBuilder.memModuleFor(coreImportingMemory(9))))
 			.isEqualTo(9);
+		// It keeps the allocators the component's canonical options name: the held one
+		// only beside an async-lowered call whose answer stages memory.
+		assertThat(
+				am.ik.wasm.WasmExports.names(WasmComponentBuilder.memModuleFor(coreImportingMemory(4), false, false)))
+			.containsExactly("memory");
+		assertThat(am.ik.wasm.WasmExports.names(WasmComponentBuilder.memModuleFor(coreImportingMemory(4))))
+			.containsExactly("memory", "cabi_realloc");
+		assertThat(am.ik.wasm.WasmExports.names(full)).containsExactly("memory", "cabi_realloc",
+				WasmComponentBuilder.ASYNC_REALLOC);
 		// A served component's is the same module, its allocator the HEAP_PTR bump, at
 		// the sixteen pages the serve bridge imports at least.
-		byte[] served = WasmComponentBuilder.memModuleFor(16, coreImportingMemory(10));
+		byte[] served = WasmComponentBuilder.memModuleFor(16, coreImportingMemory(10), false);
 		assertThat(WasmComponentBuilder.memoryMinPagesOf(served)).isEqualTo(16);
-		assertThat(am.ik.wasm.WasmExports.names(served)).contains("cabi_realloc");
-		assertThat(
-				WasmComponentBuilder.memoryMinPagesOf(WasmComponentBuilder.memModuleFor(16, coreImportingMemory(20))))
-			.isEqualTo(20);
+		assertThat(am.ik.wasm.WasmExports.names(served)).containsExactly("memory", "cabi_realloc");
+		assertThat(am.ik.wasm.WasmExports.names(WasmComponentBuilder.memModuleFor(16, coreImportingMemory(10), true)))
+			.containsExactly("memory", "cabi_realloc", WasmComponentBuilder.ASYNC_REALLOC);
+		assertThat(WasmComponentBuilder
+			.memoryMinPagesOf(WasmComponentBuilder.memModuleFor(16, coreImportingMemory(20), false))).isEqualTo(20);
 	}
 
 	@Test

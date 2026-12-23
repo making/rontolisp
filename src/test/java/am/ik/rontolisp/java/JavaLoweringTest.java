@@ -416,6 +416,34 @@ class JavaLoweringTest {
 		assertThat(fewer.passes()).isEqualTo(all.passes()).isEqualTo(2);
 		assertThat(fewer.forms().stream().map(LispVal::print).toList())
 			.isEqualTo(all.forms().stream().map(LispVal::print).toList());
+		// nor makes an answer of a class object again while nothing it reads moved: a
+		// member's object names a class that names another
+		String reflecting = """
+				import java.lang.annotation.*;
+				import java.lang.reflect.*;
+				@Retention(RetentionPolicy.RUNTIME) @interface Named { String value() default "n"; }
+				interface Shape { default Side side() { return new Side(1); } }
+				@Named("side") record Side(int length) { Corner corner() { return new Corner(this); } }
+				record Corner(Side of) { List<Side> sides() { return List.of(this.of); } }
+				static class Square implements Shape { public int area(int by) { return by * side().length(); } }
+				void main() throws Exception {
+				    for (Class<?> type : List.of(Square.class, Shape.class, ArrayList.class)) {
+				        for (Method method : type.getMethods()) { IO.println(method + " " + method.getGenericReturnType()); }
+				        for (Field field : type.getDeclaredFields()) { IO.println(field.getName()); }
+				    }
+				    Object square = Square.class.getDeclaredConstructor().newInstance();
+				    IO.println(Square.class.getMethod("area", int.class).invoke(square, 3));
+				    IO.println(Side.class.getAnnotation(Named.class));
+				}
+				""";
+		java.util.function.Supplier<JavaLowering.Lowered> reflected = () -> JavaLowering
+			.lowered(JavaParser.parse(reflecting, "Main.java", "Main"), reflecting, "Main.java", JavaFiles.NONE);
+		JavaLowering.Lowered again = with("rontolisp.java.arms-always", reflected);
+		JavaLowering.Lowered standing = reflected.get();
+		assertThat(standing.arms()).isLessThan(again.arms());
+		assertThat(standing.passes()).isEqualTo(again.passes());
+		assertThat(standing.forms().stream().map(LispVal::print).toList())
+			.isEqualTo(again.forms().stream().map(LispVal::print).toList());
 	}
 
 	/** What a system property set while it is made gives. */
@@ -2032,7 +2060,9 @@ class JavaLoweringTest {
 		try (java.util.stream.Stream<Path> files = java.nio.file.Files.walk(library)) {
 			sources = files.filter(file -> file.toString().endsWith(".java")).sorted().toList();
 		}
-		assertThat(sources).hasSizeGreaterThan(130);
+		assertThat(sources).hasSizeGreaterThan(130)
+			.allMatch(source -> JavaClasses
+				.underLibraryRoot(library.relativize(source).toString().replace('\\', '/').replace('/', '.')));
 		javax.tools.JavaCompiler compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
 		javax.tools.DiagnosticCollector<javax.tools.JavaFileObject> reported = new javax.tools.DiagnosticCollector<>();
 		Path classes = java.nio.file.Files.createTempDirectory("java-library");

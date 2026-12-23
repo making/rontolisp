@@ -2557,8 +2557,7 @@ public final class StartupImage {
 						if (initializer != null) {
 							this.initializers.put(name, initializer);
 							this.stubs.put(name, new LispFunction(name, args -> {
-								// what a class initialized without a failure is left with
-								if (Run.this.global.lookupOrNull(name + INITIALIZED) instanceof LispTrue) {
+								if (initialized(name)) {
 									return LispNil.INSTANCE;
 								}
 								throw new Barrier("a question of the fold initializes a class: " + name);
@@ -2707,6 +2706,21 @@ public final class StartupImage {
 		/** What the variable telling that it ran is named by, after the function's. */
 		private static final String INITIALIZED = "%done";
 
+		/**
+		 * What that variable holds then in a program of threads, where others hold true.
+		 */
+		private static final String ENDED = ":ENDED";
+
+		/**
+		 * Whether a function runs the static initialization of a class the start-up left
+		 * initialized without a failure: called again it answers nil and does nothing.
+		 * @param function the function's name
+		 */
+		private boolean initialized(String function) {
+			LispVal state = function.endsWith(INITIALIZER) ? this.global.lookupOrNull(function + INITIALIZED) : null;
+			return state instanceof LispTrue || state instanceof LispSymbol symbol && symbol.name().equals(ENDED);
+		}
+
 		/** The name a global of the program is bound by, or null where it is not. */
 		private @Nullable String named(LispSymbol symbol) {
 			if (this.global.lookupOrNull(symbol.name()) != null) {
@@ -2778,7 +2792,10 @@ public final class StartupImage {
 		/** The top-level form each lambda form lies in. */
 		private final IdentityHashMap<LispCons, Integer> lambdaHomes = new IdentityHashMap<>();
 
-		/** The program's cons of each cons the interpreter ran. */
+		/**
+		 * The program's cons of each cons the interpreter ran, where the resolution made
+		 * another of it.
+		 */
 		private final IdentityHashMap<LispCons, LispCons> sources = new IdentityHashMap<>();
 
 		/** The form a lambda form is evaluated as: itself or its (function ...). */
@@ -3016,14 +3033,16 @@ public final class StartupImage {
 
 		/**
 		 * Pairs each cons of a form as the interpreter resolved it with the program's,
-		 * the two walked together while their shapes agree.
+		 * the two walked together while their shapes agree. One the resolution handed
+		 * back as it was read is the program's own, and so is everything in it: nearly
+		 * every form.
 		 */
 		private void correspond(LispVal source, LispVal resolved) {
 			ArrayDeque<LispVal[]> work = new ArrayDeque<>();
 			work.push(new LispVal[] { source, resolved });
 			while (!work.isEmpty()) {
 				LispVal[] pair = work.pop();
-				if (!(pair[0] instanceof LispCons original) || !(pair[1] instanceof LispCons made)
+				if (pair[0] == pair[1] || !(pair[0] instanceof LispCons original) || !(pair[1] instanceof LispCons made)
 						|| this.sources.containsKey(made)) {
 					continue;
 				}
@@ -3782,8 +3801,9 @@ public final class StartupImage {
 		/**
 		 * Runs {@link StartupFold} over the program and the heap: the arms it finds no
 		 * run takes become a trap, a function of the Java program it finds no run calls
-		 * is dropped where no kept code names it, and a global no kept code -- or kept
-		 * closure -- reads is left out of the image.
+		 * is dropped where no kept code names it, and so is the initializer of a class
+		 * the start-up initialized, whose calls are none ({@link #initializes}); a global
+		 * no kept code -- or kept closure -- reads is left out of the image.
 		 */
 		private void fold() {
 			long started = System.nanoTime();
@@ -3810,7 +3830,8 @@ public final class StartupImage {
 			for (LispVal form : this.program) {
 				if (LispNames.DEFUN.equals(member(form))) {
 					String resolved = analysis.resolvedName(form);
-					if (resolved != null && !reached.contains(resolved) && StartupFold.isJavaName(resolved)) {
+					if (resolved != null && StartupFold.isJavaName(resolved)
+							&& (!reached.contains(resolved) || this.run.initialized(resolved))) {
 						candidates.computeIfAbsent(memberName(resolved), key -> new ArrayList<>()).add(form);
 					}
 				}
@@ -4574,6 +4595,15 @@ public final class StartupImage {
 			}
 		}
 
+		/**
+		 * Whether a form is the call a use of a class begins with, of a class the
+		 * start-up initialized: nil, whenever a run comes to it.
+		 */
+		private boolean initializes(LispCons form) {
+			return form.cdr() instanceof LispNil && form.car() instanceof LispSymbol initializer
+					&& this.run.initialized(initializer.name());
+		}
+
 		/** The names a form spells, past dead arms, by member; and its strings' texts. */
 		private List<String> names(LispVal form, boolean strings) {
 			List<String> out = new ArrayList<>();
@@ -4588,6 +4618,8 @@ public final class StartupImage {
 							out.add(string.value());
 							out.add(string.value().toUpperCase(java.util.Locale.ROOT));
 						}
+					}
+					case LispCons cons when initializes(cons) -> {
 					}
 					case LispCons cons -> {
 						// a form: its elements, but a decided if's dead arm, and of a
@@ -4626,8 +4658,11 @@ public final class StartupImage {
 		 * that takes one is no run the build saw, and fails by name.
 		 */
 		private LispVal folded(LispVal form) {
-			if (this.deadArms.isEmpty() && this.deadCalls.isEmpty() || !(form instanceof LispCons cons)) {
+			if (!(form instanceof LispCons cons)) {
 				return form;
+			}
+			if (initializes(cons)) {
+				return LispNil.INSTANCE;
 			}
 			Integer dead = this.deadArms.get(cons);
 			if (dead != null) {
@@ -6187,6 +6222,9 @@ public final class StartupImage {
 			LispVal replacement = this.replacements.get(cons);
 			if (replacement != null) {
 				return replacement;
+			}
+			if (initializes(cons)) {
+				return LispNil.INSTANCE;
 			}
 			Integer dead = this.deadArms.get(cons);
 			if (dead != null) {

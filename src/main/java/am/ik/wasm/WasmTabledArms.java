@@ -3,10 +3,13 @@ package am.ik.wasm;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import am.ik.wasm.WasmCodeModel.BlockType;
 import am.ik.wasm.WasmCodeModel.Body;
@@ -60,7 +63,7 @@ import org.jspecify.annotations.Nullable;
  * An arm was a block, its instructions and a label where a slot is a function index, and
  * an engine that compiles a function at its first call compiled every arm of the
  * dispatcher for the one a call takes. A dispatch is taken where it is fewer bytes
- * through the table, and one that is not where it grows by less than a 32nd of its bytes
+ * through the table, and one that is not where it grows by a sixth of its bytes at most
  * and the ones that shrink pay for it: the module is smaller than it was, or as it was.
  * One is declined where an arm goes on in its function (a branch out, a fall into the
  * next arm), reads a local of the function that is neither an argument of the call nor
@@ -95,12 +98,14 @@ public final class WasmTabledArms {
 
 	/**
 	 * The part of its own bytes a dispatch may grow by where the ones that shrink pay for
-	 * it: a 32nd. The dispatchers of {@code equals} and {@code hashCode} over a Spring
-	 * Boot program's classes grow by a 170th and a 270th (the arms of several classes are
-	 * one arm, and a slot is a label and two bytes), its tables over class objects, whose
-	 * arms are their own instructions, by a seventh and more.
+	 * it: a sixth. An arm that is a callee costs a byte or two more as a slot, and one of
+	 * its own instructions what a function is more than an arm: of a Spring Boot
+	 * program's dispatchers {@code equals} grows by a fiftieth, {@code hashCode}, more
+	 * than half of whose arms are bodies moved into it, by 1,130 bytes of 7,510 -- which
+	 * are 92,936 bytes of machine code at a request's first call of it. A larger part
+	 * takes nothing a first request calls.
 	 */
-	private static final int PAID_PART = 32;
+	private static final int PAID_PART = 6;
 
 	/**
 	 * The most slots the module's one table holds: what the pooling allocator of
@@ -115,24 +120,51 @@ public final class WasmTabledArms {
 
 	/**
 	 * Rewrites every dispatch that is fewer bytes through a table, and then the ones that
-	 * grow by less than a 32nd of their bytes while what the first saved pays for them:
-	 * the module is smaller than it was either way.
+	 * grow by a sixth of their bytes at most, the least part first, while what the first
+	 * saved pays for them: the module is smaller than it was either way.
 	 * @param module a core WASM module (the 8-byte header followed by sections)
 	 * @return the module with those dispatches through a table; the input itself when
 	 * none pays or the module holds a table that is none of this pass's shape
 	 */
 	public static byte[] table(byte[] module) {
-		byte[] paying = table(module, -1);
+		List<Grown> grown = new ArrayList<>();
+		byte[] paying = table(module, Set.of(), grown);
 		if (paying.length >= module.length) {
 			return module;
 		}
-		byte[] paid = table(module, module.length - paying.length);
-		return paid.length < module.length ? paid : paying;
+		// The least growth beside its own bytes first.
+		grown.sort(Comparator.comparingDouble(Grown::part));
+		int credit = module.length - paying.length;
+		Set<Place> paid = new HashSet<>();
+		for (Grown g : grown) {
+			if (g.growth() < credit && g.growth() * PAID_PART <= g.before()) {
+				paid.add(g.place());
+				credit -= g.growth();
+			}
+		}
+		if (paid.isEmpty()) {
+			return paying;
+		}
+		byte[] out = table(module, paid, new ArrayList<>());
+		return out.length < module.length ? out : paying;
 	}
 
-	// The module with the dispatches that shrink through a table, and with the ones
-	// `credit` bytes pay for (none, not one of no growth either, for -1).
-	private static byte[] table(byte[] module, int credit) {
+	/** Where a dispatch stands: its function's body and its br_table's instruction. */
+	private record Place(int body, int branch) {
+	}
+
+	/** A dispatch that is no fewer bytes through the table: how many more it is. */
+	private record Grown(Place place, int growth, int before) {
+
+		double part() {
+			return (double) this.growth / this.before;
+		}
+
+	}
+
+	// The module with the dispatches that shrink through a table and the ones paid for;
+	// the others that could go through it are added to `grown`.
+	private static byte[] table(byte[] module, Set<Place> paid, List<Grown> grown) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = null;
 		@Nullable Section functionSec = null;
@@ -187,7 +219,7 @@ public final class WasmTabledArms {
 		if (slotsBefore < 0) {
 			return module;
 		}
-		Plan plan = new Plan(types, typeKeys, funcType, numImports + entries.size(), credit, slotsBefore);
+		Plan plan = new Plan(types, typeKeys, funcType, numImports + entries.size(), paid, grown, slotsBefore);
 		Map<Integer, byte[]> rewritten = new HashMap<>();
 		for (int d = 0; d < entries.size(); d++) {
 			byte[] entry = entries.get(d);
@@ -195,7 +227,7 @@ public final class WasmTabledArms {
 				continue;
 			}
 			try {
-				byte @Nullable [] out = plan.rewrite(entry, defTypeIdx[d]);
+				byte @Nullable [] out = plan.rewrite(entry, defTypeIdx[d], d);
 				if (out != null) {
 					rewritten.put(d, out);
 				}
@@ -385,23 +417,28 @@ public final class WasmTabledArms {
 
 		private final Map<ArmKey, Integer> addedByBody = new HashMap<>();
 
-		/** The bytes dispatches that grow may still take. */
-		private int credit;
+		/** The dispatches that grow and are taken. */
+		private final Set<Place> paid;
+
+		/** The ones that would grow and are not. */
+		private final List<Grown> grown;
 
 		/** The slots the module's table holds in front of this pass's. */
 		private final int slotsBefore;
 
-		Plan(TypeSection types, String[] typeKeys, int[] funcType, int functionsBefore, int credit, int slotsBefore) {
+		Plan(TypeSection types, String[] typeKeys, int[] funcType, int functionsBefore, Set<Place> paid,
+				List<Grown> grown, int slotsBefore) {
 			this.slotsBefore = slotsBefore;
 			this.types = types;
 			this.typeKeys = typeKeys;
 			this.funcType = funcType;
 			this.functionsBefore = functionsBefore;
-			this.credit = credit;
+			this.paid = paid;
+			this.grown = grown;
 		}
 
 		// The entry with each dispatch that pays through the table, or null.
-		byte @Nullable [] rewrite(byte[] entry, int type) {
+		byte @Nullable [] rewrite(byte[] entry, int type, int function) {
 			Body body = WasmCodeModel.decode(entry, this.types);
 			List<Instr> code = body.code();
 			FuncType signature = this.types.func(type);
@@ -440,7 +477,8 @@ public final class WasmTabledArms {
 				if (site == null) {
 					continue;
 				}
-				byte @Nullable [] dispatch = dispatch(entry, body, site, type, scratch, any ? 0 : localsGrowth);
+				byte @Nullable [] dispatch = dispatch(entry, body, site, type, scratch, any ? 0 : localsGrowth,
+						new Place(function, i));
 				if (dispatch == null) {
 					continue;
 				}
@@ -644,11 +682,11 @@ public final class WasmTabledArms {
 
 		// The dispatch's bytes through the table, its slots and functions added to the
 		// plan; or null, the plan as it was, where an arm cannot be a function or the
-		// table is more bytes than the plan's credit pays. Of the two calls a dispatch of
+		// table is more bytes and nothing pays for it. Of the two calls a dispatch of
 		// bare blocks can make -- the function's own type over its parameters, and the
 		// call its arms make themselves (ownCall) -- the one of fewer bytes.
-		private byte @Nullable [] dispatch(byte[] entry, Body body, Site site, int type, int scratch,
-				int localsGrowth) {
+		private byte @Nullable [] dispatch(byte[] entry, Body body, Site site, int type, int scratch, int localsGrowth,
+				Place place) {
 			@Nullable Candidate best = null;
 			@Nullable Call call = call(body, site, type);
 			if (call != null) {
@@ -665,13 +703,11 @@ public final class WasmTabledArms {
 				return null;
 			}
 			int growth = best.bytes() - best.before();
-			if (growth >= 0) {
+			if (growth >= 0 && !this.paid.contains(place)) {
 				// No fewer bytes: taken where the dispatches that shrink pay for it and
 				// it is small beside what an engine no longer compiles for one arm.
-				if (growth > this.credit || growth * PAID_PART > best.before()) {
-					return null;
-				}
-				this.credit -= growth;
+				this.grown.add(new Grown(place, growth, best.before()));
+				return null;
 			}
 			this.addedByBody.putAll(best.freshByBody());
 			for (byte[] function : best.fresh()) {

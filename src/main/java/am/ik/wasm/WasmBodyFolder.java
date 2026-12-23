@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntPredicate;
 
 import org.jspecify.annotations.Nullable;
 
@@ -90,6 +91,89 @@ final class WasmBodyFolder {
 			folded = folded == null ? pass.remap() : compose(folded, pass.remap());
 		}
 		return folded == null ? null : new Fold(module, folded);
+	}
+
+	/**
+	 * Names the first of the functions {@link #fold} would make one in every call of one
+	 * of them, for the passes in front of the shake that tell functions by what they
+	 * call. The others stay as they are, for the shake to drop where nothing else names
+	 * them.
+	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @param reachable the bodies the shake may keep, one flag per code entry: no call
+	 * becomes one of another
+	 * @param kept the functions something names by index: their calls stay theirs, and no
+	 * other call becomes one
+	 * @return the module with those calls; the input itself where none differs
+	 */
+	static byte[] redirectCalls(byte[] module, boolean[] reachable, IntPredicate kept) {
+		List<WasmSections.Section> sections = WasmSections.parseSections(module);
+		WasmSections.@Nullable Section codeSec = WasmSections.find(sections, SEC_CODE);
+		if (codeSec == null || WasmSections.find(sections, SEC_TABLE) != null) {
+			return module;
+		}
+		List<byte[]> entries = WasmSections.parseCodeEntries(codeSec.payload());
+		int imported = WasmSections.importedFunctionCount(module);
+		int[] first = firstOf(module, imported + entries.size(),
+				f -> !kept.test(f) && (f < imported || reachable[f - imported]));
+		boolean changed = false;
+		ByteArrayOutputStream code = new UnsynchronizedByteArrayOutputStream(codeSec.payload().length);
+		WasmSections.writeU(code, entries.size());
+		for (byte[] entry : entries) {
+			List<WasmSections.Ref> calls = new ArrayList<>();
+			for (WasmSections.Ref r : WasmSections.scanBody(entry)) {
+				if (r.kind() == WasmSections.RefKind.FUNC && first[r.index()] != r.index() && !kept.test(r.index())
+						&& isCall(entry, r)) {
+					calls.add(r);
+				}
+			}
+			byte[] redirected = calls.isEmpty() ? entry : redirectFuncRefs(entry, calls, first);
+			changed |= redirected != entry;
+			WasmSections.writeU(code, redirected.length);
+			WasmSections.writeRaw(code, redirected);
+		}
+		if (!changed) {
+			return module;
+		}
+		List<WasmSections.Section> rebuilt = new ArrayList<>(sections.size());
+		for (WasmSections.Section s : sections) {
+			rebuilt.add(s.id() == SEC_CODE ? new WasmSections.Section(SEC_CODE, code.toByteArray()) : s);
+		}
+		return WasmSections.assemble(rebuilt);
+	}
+
+	/**
+	 * Each function's first: of the functions {@link #fold} makes one with it, the first
+	 * the predicate takes, itself when it takes none.
+	 * @param module a core WASM module
+	 * @param total the functions it has, imported ones included
+	 * @param taken the functions that may stand for others, by index
+	 * @return the functions, by index
+	 */
+	static int[] firstOf(byte[] module, int total, IntPredicate taken) {
+		int[] first = new int[total];
+		for (int f = 0; f < total; f++) {
+			first[f] = f;
+		}
+		@Nullable Fold fold = fold(module);
+		if (fold == null) {
+			return first;
+		}
+		int[] remap = fold.remap();
+		Map<Integer, Integer> stands = new HashMap<>();
+		for (int f = 0; f < total; f++) {
+			if (taken.test(f)) {
+				stands.putIfAbsent(remap[f], f);
+			}
+		}
+		for (int f = 0; f < total; f++) {
+			first[f] = stands.getOrDefault(remap[f], f);
+		}
+		return first;
+	}
+
+	private static boolean isCall(byte[] entry, WasmSections.Ref r) {
+		int op = entry[r.start() - 1] & 0xff;
+		return op == Instruction.CALL || op == Instruction.RETURN_CALL;
 	}
 
 	private static int[] compose(int[] first, int[] second) {

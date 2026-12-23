@@ -292,6 +292,8 @@ is `HEAP_PTR = max(mark, RT_INTERN_HEAP_ADDR)` (cell 172), NOT a bare `HEAP_PTR 
 below it dangles every symbol interned during the call, so a call that interns a NEW symbol keeps
 the host's buffer. A string INPUT stream's copy is permanent and NOT guarded -- the same trade
 `cabi_post_*` makes, and the reason the output free list lives in the TABLE ([[wasm-export-no-wasi]]).
+A component's `_intern` writes no high-water; there cell 172 is the floor of the answers the
+host lowered while a wrapper waited ([[wasi-component]], "Shared-memory map").
 
 ## The normalization is GATED on a charvec being possible at all
 `_charvec_to_str` is inserted after the string operand of every string consumer and at the

@@ -16251,12 +16251,13 @@ class WasmLispCompilerIntegrationTest {
 				""".formatted("Q".repeat(300));
 		assertThat(compileAndRunPrelude(named)).isEqualTo("(T T T 7)");
 		assertThat(compileAndRunComponent(named)).isEqualTo("(T T T 7)");
-		// The first intern hashes that table, eight bytes a step: with a string of
-		// 3,000,000 bytes in it 29.6 M fuel, 20.0 M of them the module's start
-		// (2026-12-22, wasmtime 51); a byte a step was 74.1 M.
+		// The first intern hashes that table, the last 32 bytes of an entry: with a
+		// string
+		// of 3,000,000 bytes in it 20.0 M fuel, the module's start (2026-12-23, wasmtime
+		// 51); every byte, eight a step, was 29.6 M.
 		assertThat(compileAndRunWithFuel(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(
 				"(defvar *ri-long* \"" + "q".repeat(3_000_000) + "\")\n(print (symbol-name (intern \"RI-FRESH\")))\n")),
-				45_000_000L))
+				25_000_000L))
 			.isEqualTo("\"RI-FRESH\"");
 		assertThat(
 				compileAndRunWithFuel(am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString("""
@@ -21116,35 +21117,62 @@ class WasmLispCompilerIntegrationTest {
 					"Function expects at least 1 argument, got 0\"""");
 		// At the size level a per-arity dispatcher calls a callee of its own count
 		// through a table the funcId indexes (table.get; br_on_cast_fail to the
-		// dispatcher's type; return_call_ref) and reports another count by the type of
-		// the function the table holds, while a callee of a rest list or of optional
-		// parameters stays selected by its funcId: closures, defuns and lambdas of
-		// zero, one and two parameters called with zero, one and two arguments, each
-		// answer or report what the default level's ladders give.
+		// dispatcher's type; return_call_ref), and an apply in the program makes the
+		// spread dispatcher answer for whatever that table does not: a wrong count, a
+		// symbol, a value that names no function, an interpreted closure (whose funcId
+		// of -1 is no slot) or an instance that calls one, and a callee of a rest list
+		// or of optional parameters, whose arms are one for each shape, chosen by the
+		// type of the function the table holds. Two lambdas of one body are one
+		// function, called by its own count and with a rest list; some lambdas are a
+		// call with a constant, folded into their arm. Each answers or reports what the
+		// default level's ladders give, a list longer than any route included.
 		String values = """
+				(asdf:load-system "closer-mop")
+				(defclass calling (closer-mop:funcallable-standard-object) ()
+				  (:metaclass closer-mop:funcallable-standard-class))
+				(defun calling (f)
+				  (let ((i (make-instance 'calling))) (closer-mop:set-funcallable-instance-function i f) i))
 				(defun one (x) x)
 				(defun more (x &rest r) (list x r))
 				(defun adder (n) (lambda (x) (+ x n)))
+				(defun gather (n) (lambda (x &rest r) (list n x r)))
+				(defun h (a k) (list :h a k))
 				(defun try (thunk)
 				  (handler-case (funcall thunk)
-				    (program-error (c) (princ-to-string c))))
+				    (error (c) (princ-to-string c))))
 				(defvar *gs* (list (adder 1) (lambda (x) (* x 2)) (lambda (x) (- x)) (lambda (x) (list x)) (lambda (x) (1+ x))
 				                   (lambda (x) (* x x)) (lambda (x y) (+ x y)) (lambda (x y) (list y x)) (lambda (x y) (- x y))
 				                   (lambda (x y) (* x y)) (lambda () 1) (lambda () 2) (lambda () 3) (lambda () 4)
-				                   (lambda (x &optional (y 5)) (list x y)) #'more #'one))
+				                   (lambda (x &optional (y 5)) (list x y)) #'more #'one
+				                   (lambda (x y) x) (lambda (x &rest y) x) (gather 1) (gather 2)
+				                   (lambda (x &rest r) (list 3 x r)) (lambda (x &rest r) (list 4 r))
+				                   (lambda (x &rest r) (h x 40)) (lambda (x &rest r) (h r 77)) (lambda (&rest r) (h 1 7))
+				                   (lambda (x &optional y) (h y 40)) (lambda (x &optional y z) (list x y z))
+				                   (lambda (x y z) (list z y x)) #'max #'< #'list #'cons 'more 'nosuch nil 42
+				                   (eval '(lambda (x) (list :ev x))) (eval '(lambda (x &rest r) (list :evr x r)))
+				                   (calling #'one) (calling (eval '(lambda (x) (list :in x))))
+				                   (calling (eval '(lambda (a b c d e f g h i j k l) (list a l))))))
 				(print (mapcar (lambda (g) (try (lambda () (funcall g 10)))) *gs*))
 				(print (mapcar (lambda (g) (try (lambda () (funcall g 10 20)))) *gs*))
 				(print (mapcar (lambda (g) (try (lambda () (funcall g)))) *gs*))
+				(print (mapcar (lambda (g) (try (lambda () (funcall g 10 20 30)))) *gs*))
+				(print (mapcar (lambda (g) (try (lambda () (funcall g 10 20 30 40)))) *gs*))
 				(print (mapcar (lambda (g) (try (lambda () (apply g '(7))))) *gs*))
+				(print (mapcar (lambda (g) (try (lambda () (apply g '(7 8 9))))) *gs*))
+				(print (mapcar (lambda (g) (try (lambda () (apply g nil)))) *gs*))
+				(print (mapcar (lambda (g) (try (lambda () (apply g '(1 2 3 4 5 6 7 8 9 10 11 12))))) *gs*))
 				""";
-		byte[] tabled = WasmLispCompiler.builder()
-			.optimize(OptimizeLevel.SIZE)
-			.build()
-			.compile(LispReader.readAllFromString(values));
+		List<LispVal> valued = am.ik.rontolisp.eval.LispPreludeLibrary
+			.process(am.ik.rontolisp.cli.LoadInliner.inline(LispReader.readAllFromString(values), path -> {
+				throw new java.io.FileNotFoundException(path);
+			}));
+		byte[] tabled = WasmLispCompiler.builder().optimize(OptimizeLevel.SIZE).build().compile(valued);
 		assertThat(new String(tabled, java.nio.charset.StandardCharsets.ISO_8859_1)).as("table.get 0; br_on_cast_fail")
 			.contains(new String(new byte[] { 0x25, 0x00, (byte) 0xFB, 0x19 },
 					java.nio.charset.StandardCharsets.ISO_8859_1));
-		assertThat(runModule(tabled, "tabled-callees-size.wasm")).isEqualTo(compileAndRunEh(values));
+		String answers = runModule(new WasmLispCompiler().compile(valued), "tabled-callees.wasm");
+		assertThat(answers).endsWith("(1 12))");
+		assertThat(runModule(tabled, "tabled-callees-size.wasm")).isEqualTo(answers);
 	}
 
 	@Test

@@ -242,7 +242,7 @@ public final class WasmCalleeParams {
 		// The callees the shake's fold makes one function are one callee here
 		// (.kb/optimize-dead-code-elimination.md, "Functions the same but for their
 		// callees, one body", what the count misses).
-		int[] canonical = canonicalFunctions(module, total, imported, reach);
+		int[] canonical = WasmBodyFolder.firstOf(module, total, f -> f < imported || reach[f - imported]);
 
 		// The candidates by shape, in function order. Each body is decoded and keyed on
 		// its own; the shapes are grouped afterwards in ordinal order.
@@ -719,30 +719,6 @@ public final class WasmCalleeParams {
 			return new Plan(sharedEntry, sharedType, sharedTypeIndex, encoded, members, stubArray, varies, sites,
 					calleesOfSite);
 		}
-	}
-
-	// Each function's canonical callee: the first reachable function (or import) the
-	// fold of identical bodies makes it one with, itself when none.
-	private static int[] canonicalFunctions(byte[] module, int total, int imported, boolean[] reach) {
-		int[] canonical = new int[total];
-		for (int f = 0; f < total; f++) {
-			canonical[f] = f;
-		}
-		WasmBodyFolder.@Nullable Fold fold = WasmBodyFolder.fold(module);
-		if (fold == null) {
-			return canonical;
-		}
-		int[] remap = fold.remap();
-		Map<Integer, Integer> first = new HashMap<>();
-		for (int f = 0; f < total; f++) {
-			if (f < imported || reach[f - imported]) {
-				first.putIfAbsent(remap[f], f);
-			}
-		}
-		for (int f = 0; f < total; f++) {
-			canonical[f] = first.getOrDefault(remap[f], f);
-		}
-		return canonical;
 	}
 
 	// The entry with each call naming the callee given for it, in order.

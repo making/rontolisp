@@ -186,7 +186,8 @@ stubs to hold fixed function indices, JVM needs none.
   outside EH mode). The JVM's one case-flipped retry stays and reports the original spelling.
   Before, it answered the symbol, so `(eval '(+ 1 x))` reported `+: The value X is not of type NUMBER`.
 - **An operator no namespace answers signals `undefined-function`** before evaluating an argument, through
-  `_apply`'s symbol probe, the path fmakunbound's tombstone already took; so does `#'name` and
+  `_apply`'s symbol probe (on wasm the spread dispatcher's), the path fmakunbound's tombstone already took;
+  so does `#'name` and
   `symbol-function` of one, and of a retired one. Before, each answered NIL, which is why
   `(eval '(typep 1 'integer))` was NIL. `EvalReferences.UNPROCESSED_DIRECTIVES` (`in-package`,
   `defpackage`, `declaim`) stay NIL on purpose where no row of theirs is carried: a file a runtime `load`

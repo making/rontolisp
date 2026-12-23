@@ -135,15 +135,67 @@ class WasmDispatchPagingTest {
 				0, st, false, false, 0, true, null, 1_000_000, report, 77, false, null, false, -1, null,
 				new java.util.TreeSet<>(java.util.Set.of(1)), -1);
 		assertThat(routed.pages()).as("routed, flat").isEmpty();
+		assertThat(indexOf(routed.body(), returnCall(WasmLispCompiler.FUNC_DISPATCH_BASE + 1)))
+			.as("return_call _dispatch_1")
+			.isNotNegative();
+		// Where the spread one answers for the per-arity ones (the size levels, an apply
+		// reached), it is one arm for the 513 as well, and a per-arity dispatcher
+		// selects the callees of its count alone, of the 40 of a rest list too up to two
+		// arguments: no report, any other call handed over with its arguments in a list
+		// -- to _apply where a function value may be an interpreted closure.
+		List<WasmLispCompiler.LambdaInfo> lambdas = new java.util.ArrayList<>(lambdas(513, all));
+		for (int id = 513; id < 553; id++) {
+			lambdas.add(
+					new WasmLispCompiler.LambdaInfo(id, "_lambda_" + id, List.of("x"), true, List.of(), List.of(), id));
+			all.add(id);
+		}
+		WasmRuntimeBuilder.DispatchFunctions spread = central(1, lambdas, all, true, false, st, report);
+		assertThat(spread.pages()).as("central, flat").isEmpty();
+		assertThat(indexOf(spread.body(), returnCall(WasmLispCompiler.FUNC_DISPATCH_BASE + 1)))
+			.as("return_call _dispatch_1")
+			.isNotNegative();
+		byte[] handingOver = returnCall(WasmLispCompiler.FUNC_DISPATCH_SPREAD);
+		for (int arity = 0; arity <= 3; arity++) {
+			byte[] body = central(arity, lambdas, all, false, false, st, report).body();
+			assertThat(java.util.Arrays.copyOfRange(body, body.length - handingOver.length - 1, body.length - 1))
+				.as("arity %d hands over", arity)
+				.isEqualTo(handingOver);
+			assertThat(count(body, (byte) 0x12)).as("the calls of arity %d", arity)
+				.isGreaterThanOrEqualTo(arity == 1 ? 554 : arity == 2 ? 41 : 1);
+			assertThat(body.length).as("the bytes of arity %d", arity)
+				.isLessThan(arity == 1 ? 14_000 : arity == 2 ? 1_500 : 40);
+		}
+		assertThat(indexOf(central(1, lambdas, all, false, true, st, report).body(),
+				returnCall(WasmLispCompiler.FUNC_APPLY)))
+			.as("return_call _apply")
+			.isNotNegative();
+	}
+
+	private static WasmRuntimeBuilder.DispatchFunctions central(int arity, List<WasmLispCompiler.LambdaInfo> lambdas,
+			java.util.Set<Integer> ids, boolean spread, boolean usesEval, WasmLispCompiler.StringTable st,
+			WasmRuntimeBuilder.ArityReport report) {
+		return WasmRuntimeBuilder.buildDispatch(arity, List.of(), lambdas, 0, st, usesEval, false, 0, spread, ids,
+				1_000_000, report, 77, false, null, false, -1, null,
+				new java.util.TreeSet<>(java.util.Set.of(0, 1, 2, 3)), -1, true, true);
+	}
+
+	private static byte[] returnCall(int function) {
 		java.io.ByteArrayOutputStream returnCall = new java.io.ByteArrayOutputStream();
 		returnCall.write(0x12);
-		for (int index = WasmLispCompiler.FUNC_DISPATCH_BASE + 1;; index >>>= 7) {
+		for (int index = function;; index >>>= 7) {
 			returnCall.write(index < 0x80 ? index : index & 0x7F | 0x80);
 			if (index < 0x80) {
-				break;
+				return returnCall.toByteArray();
 			}
 		}
-		assertThat(indexOf(routed.body(), returnCall.toByteArray())).as("return_call _dispatch_1").isNotNegative();
+	}
+
+	private static int count(byte[] bytes, byte wanted) {
+		int count = 0;
+		for (byte b : bytes) {
+			count += b == wanted ? 1 : 0;
+		}
+		return count;
 	}
 
 	// A ladder over count lambdas of arity 1: the arity-1 one, or the spread one.

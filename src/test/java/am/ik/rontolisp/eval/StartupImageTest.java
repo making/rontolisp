@@ -72,11 +72,14 @@ class StartupImageTest {
 	// it
 	// keeps to itself, each taking an identity hash, and asks whether that object is a
 	// mark. It asks the class of an array of a mark it makes; it copies another mark with
-	// a helper it also has copy what that object may be; and it holds one of more
-	// instances of a class than a value keeps apart, or that object. It calls a function
-	// of a long body with more arrays it makes than the function's walks keep apart and
-	// with one of more arrays than a value keeps apart, whose text it writes, and asks
-	// whether that one is an object those arrays hold. It calls one of more suppliers
+	// a helper it also has copy what that object may be. It holds one of more instances
+	// of
+	// a class than a value keeps apart, or what was handed out, then another instance of
+	// that class or either; and it hands out a chain of three links, then a link to what
+	// was handed out, and goes to the chain's end. It calls a function of a long body
+	// with more arrays it makes than the function's walks keep apart and with one of more
+	// arrays than a value keeps apart, whose text it writes, and asks whether that one is
+	// an object those arrays hold. It calls one of more suppliers
 	// than a value keeps apart, each made by one place for a call of its own, beside one
 	// the start-up made. It calls, as a statement, a function that returns only once the
 	// handler has written a field after the call, and catches, in a function throwing
@@ -196,6 +199,30 @@ class StartupImageTest {
 
 			    static final Mark KEPT = new Kept();
 
+			    static int begun;
+
+			    static final class Early {
+
+			        static final int AT;
+
+			        static {
+			            begun++;
+			            AT = begun;
+			        }
+
+			    }
+
+			    static final class Later {
+
+			        static final int AT;
+
+			        static {
+			            begun++;
+			            AT = begun;
+			        }
+
+			    }
+
 			    static final class Unseen {
 
 			        final String name;
@@ -269,7 +296,59 @@ class StartupImageTest {
 
 			    }
 
-			    static final Object[] SPREADS = new Object[30];
+			    static final Spread SPREAD = new Spread();
+
+			    static final class Link {
+
+			        final Object next;
+
+			        final Mark mark;
+
+			        Link(Object next, Mark mark) {
+			            this.next = next;
+			            this.mark = mark;
+			        }
+
+			    }
+
+			    static final class Spreads {
+
+			        final Spreads next;
+
+			        final Spread spread = new Spread();
+
+			        Spreads(Spreads next) {
+			            this.next = next;
+			        }
+
+			    }
+
+			    static Spreads spreads;
+
+			    static Spread spreadAt(int n) {
+			        Spreads at = spreads;
+			        for (int i = 0; i < n && at.next != null; i++) {
+			            at = at.next;
+			        }
+			        return at.spread;
+			    }
+
+			    static final class Linked implements Mark {
+
+			        public String name() {
+			            return linked();
+			        }
+
+			    }
+
+			    static final Link CHAIN = new Link(new Link(new Link(null, new Linked()), null), null);
+
+			    static Mark last(Link at) {
+			        while (at.next instanceof Link next) {
+			            at = next;
+			        }
+			        return at.mark;
+			    }
 
 			    static Object[] firstOf(Object[] from) {
 			        Object[] to = new Object[1];
@@ -607,6 +686,10 @@ class StartupImageTest {
 			        return "spread";
 			    }
 
+			    static String linked() {
+			        return "linked";
+			    }
+
 			    static void longer(StringBuilder out, int length) {
 			        if (length > 5) {
 			            out.append(joined(INTS[0], failing()));
@@ -690,10 +773,11 @@ class StartupImageTest {
 			            PAIRS[i + 1] = i % 4 == 0 ? OPEN : SHUT;
 			        }
 			        SPARSE.put(1, "one");
-			        for (int i = 0; i < SPREADS.length; i++) {
-			            SPREADS[i] = new Spread();
+			        for (int i = 0; i < 30; i++) {
+			            spreads = new Spreads(spreads);
 			        }
 			        SPARSE.put(2, "two");
+			        begun += Early.AT;
 			        for (int i = 0; i < FIRST_BINS.length; i++) {
 			            FIRST_BINS[i] = new Bin();
 			            OTHER_BINS[i] = new Bin();
@@ -733,9 +817,6 @@ class StartupImageTest {
 			            catch (ClassCastException e) {
 			                out.append("no array");
 			            }
-			            Object either = exchange.getRequestURI().getPath().length() > 3
-			                    ? SPREADS[exchange.getRequestURI().getPath().length() % SPREADS.length] : lone[0];
-			            out.append(either == null);
 			            if (lone[0] instanceof Mark mark) {
 			                out.append(mark.name());
 			            }
@@ -809,8 +890,19 @@ class StartupImageTest {
 			                out.append(castKept());
 			            }
 			            if (length > 4000) {
-			                ((Object[]) some)[0] = new Lent();
+			                Object[] given = (Object[]) some;
+			                given[0] = new Lent();
 			                out.append(told(as(some), as(some), as(some), some));
+			                Object either = length > 4001 ? spreadAt(length) : given[0];
+			                Object again = length > 4002 ? SPREAD : either;
+			                out.append(either == null).append(again == null);
+			                if (given[0] instanceof Mark mark) {
+			                    out.append(mark.name());
+			                }
+			                given[0] = CHAIN;
+			                Object chain = given[0];
+			                given[0] = new Link(given, null);
+			                out.append(last((Link) chain).name());
 			            }
 			            java.util.regex.Matcher matcher = LOOP.matcher(exchange.getRequestURI().getPath());
 			            if (matcher.find()) {
@@ -911,6 +1003,7 @@ class StartupImageTest {
 			                out.append(thrownAway());
 			            }
 			            late = "set";
+			            out.append(Early.AT).append(Later.AT);
 			            // lambdas made
 			            if (length > 6) {
 			                if (failing().isEmpty()) {
@@ -1178,8 +1271,11 @@ class StartupImageTest {
 		// copies where another call of it copies what was handed out (what a container
 		// of a place is given joins what another was given only where a walk reads them
 		// all), or an instance of the class of the one a value holds beside it (that
-		// class stays apart beside what was handed out). A function called with more
-		// arrays than its walks keep apart walks the rest together, apart from its walk
+		// class stays apart beside what was handed out, and stands for one of it joined
+		// after it). A slot that comes to hold what was handed out hands out the instance
+		// it held, whose own slot is written to the same: what the last link of the chain
+		// calls is kept. A function called with more arrays than its walks keep apart
+		// walks the rest together, apart from its walk
 		// for what was handed out: what the objects those arrays hold lead to is walked,
 		// and none of them is what was handed out. The objects of lambdas of one place,
 		// more
@@ -1232,7 +1328,9 @@ class StartupImageTest {
 		// instances, and a walk every class of exception it ends with: what the tests of
 		// them no run passes lead to is dropped; what the test of a key a run may take
 		// out, that of two such arrays being one and that of the class object given lead
-		// to is kept
+		// to is kept. The call a use of a class begins with is none where the start-up
+		// initialized the class, and its initializer dropped; that of a class only the
+		// handler uses is kept
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |Heap.Gate.pass()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Lent.name()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.named(String)|"))
@@ -1259,7 +1357,10 @@ class StartupImageTest {
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.unkeyedKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.anewKept()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.givenKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.linked()|"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Heap.mixed(String)|") && form.contains("|Heap.xoredKept()|"))
+			.anyMatch(form -> form.startsWith("(DEFUN |Heap.Later.<clinit>|"))
+			.noneMatch(form -> form.contains("|Heap.Early.<clinit>|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.xored()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.main(String[])|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.seldom()|"))

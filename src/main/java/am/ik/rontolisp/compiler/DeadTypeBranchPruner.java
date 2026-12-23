@@ -16,6 +16,7 @@ import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.ArgumentShapes.Shape;
+import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -92,6 +93,10 @@ public final class DeadTypeBranchPruner {
 	private static final Set<String> PAIR_BINDING_HEADS = Set.of(LispNames.LET, LispNames.LET_STAR, LispNames.DO,
 			LispNames.DO_STAR);
 
+	/** The heads of the forms the rewrite takes clauses out of. */
+	private static final Set<String> TYPECASE_HEADS = Set.of(LispNames.TYPECASE, LispNames.ETYPECASE,
+			LispNames.CTYPECASE);
+
 	/** The heads that introduce a parameter list nothing here can constrain. */
 	private static final Set<String> OPAQUE_PARAMETER_HEADS = Set.of(LispNames.LAMBDA, LispNames.ASYNC_LAMBDA);
 
@@ -110,7 +115,8 @@ public final class DeadTypeBranchPruner {
 	 * @return the rewritten program, or {@code program} itself when nothing was prunable
 	 */
 	public static List<LispVal> prune(List<LispVal> program) {
-		if (RuntimeNameProducers.anyNameResolvable(program)) {
+		SymbolCensus census = SymbolCensus.of(program);
+		if (TYPECASE_HEADS.stream().noneMatch(census::lists) || RuntimeNameProducers.anyNameResolvable(census::holds)) {
 			return program;
 		}
 		Map<String, Shape> returns = ArgumentShapes.returnShapes(program);
@@ -126,11 +132,24 @@ public final class DeadTypeBranchPruner {
 		List<LispVal> out = new ArrayList<>(program.size());
 		boolean changed = false;
 		for (LispVal form : program) {
-			LispVal rewritten = pruner.topLevel(form, lambdaLists);
+			LispVal rewritten = holdsTypecase(form) ? pruner.topLevel(form, lambdaLists) : form;
 			changed |= rewritten != form;
 			out.add(rewritten);
 		}
 		return changed ? out : program;
+	}
+
+	/** Whether a form holds one the rewrite can change, quoted data included. */
+	private static boolean holdsTypecase(LispVal form) {
+		LispVal node = form;
+		while (node instanceof LispCons cons) {
+			if (cons.car() instanceof LispSymbol head ? TYPECASE_HEADS.contains(head.name())
+					: holdsTypecase(cons.car())) {
+				return true;
+			}
+			node = cons.cdr();
+		}
+		return false;
 	}
 
 	/**
@@ -401,8 +420,7 @@ public final class DeadTypeBranchPruner {
 					return LispCons.rebuilt(cons, head,
 							LispCons.rebuilt(rest, rest.car(), this.forms(rest.cdr(), inner)));
 				}
-				if (LispNames.TYPECASE.equals(name) || LispNames.ETYPECASE.equals(name)
-						|| LispNames.CTYPECASE.equals(name)) {
+				if (TYPECASE_HEADS.contains(name)) {
 					return this.typecase(cons, head, rest, env);
 				}
 				if (PAIR_BINDING_HEADS.contains(name)) {

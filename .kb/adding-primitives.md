@@ -99,3 +99,9 @@ evaluator and both compilers, so no per-compiler class is needed.
 a hot or tail-transparent form), plus
 `Jvm/Wasm<Form>Compiler` wired into `Jvm/WasmExprCompiler.compileCons()`.
 
+## Adding a spelling to a pass
+
+A pass that rewrites an operator, or a question whether the program uses one, stands behind a
+guard of the names its walk matches (`macro/SymbolCensus`). **Trap: a spelling added to the walk
+and not to the guard is never met, silently**: it goes into both
+([startup-image.md](startup-image.md), "The backend's read-only scans on threads").

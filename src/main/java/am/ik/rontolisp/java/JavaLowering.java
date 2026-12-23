@@ -2,6 +2,7 @@ package am.ik.rontolisp.java;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -734,8 +735,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * decided
 	 * @param walks how many bodies the sweeps over what the program reaches went over,
 	 * and how many calls' bodies were found ({@link #lowerReached}, {@link #bodies})
+	 * @param arms how many answers of a class the functions over the class objects made
+	 * ({@link #standing})
 	 */
-	record Lowered(List<LispVal> forms, int passes, int orderDecisions, long walks) {
+	record Lowered(List<LispVal> forms, int passes, int orderDecisions, long walks, int arms) {
 	}
 
 	/**
@@ -955,6 +958,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		int totalPasses = 0;
 		int totalDecisions = 0;
 		long totalWalks = 0;
+		int totalArms = 0;
 		while (true) {
 			JavaClasses classes = new JavaClasses(JavaIntrinsics.LIBRARY, files, file, root, JavaTypes::new);
 			if (first && session == null) {
@@ -1020,6 +1024,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				totalDecisions += lowering.orderDecisions;
 				totalWalks += lowering.walks;
+				totalArms += lowering.arms;
 				if (classes.rebased()) {
 					// the program has many annotation classes: lowered again, each
 					// extending Annotations.Base (one body, no dispatcher over them)
@@ -1077,7 +1082,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						session.everyRegion = classes.everyRegion;
 					}
 					lowering.reportWarnings(program, warnings);
-					return new Lowered(forms, totalPasses + passes, totalDecisions, totalWalks);
+					return new Lowered(forms, totalPasses + passes, totalDecisions, totalWalks, totalArms);
 				}
 			}
 			if (rebuild) {
@@ -1225,7 +1230,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			return found.stream().mapToInt(Integer::intValue).toArray();
 		});
-		int found = java.util.Arrays.binarySearch(starts, pos);
+		int found = Arrays.binarySearch(starts, pos);
 		return found >= 0 ? found + 1 : -found - 1;
 	}
 
@@ -2292,6 +2297,12 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.classes.reachedFrom.put(method, this.reaching);
 			}
 			use(method.owner);
+			if (method.answers == null) {
+				method.answers = answers(method);
+			}
+			if (!method.answers) {
+				return;
+			}
 			String member = method.owner.name + "." + method.name;
 			if (JavaIntrinsics.watched(member) && this.classes.reachedMembers.add(member)) {
 				// what a question this member answers decided is lowered again
@@ -2331,6 +2342,18 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 	}
 
+	/**
+	 * Whether reaching a method of the library can answer a question of the program
+	 * ({@link #reach}), as its class and name say: no more than a few of them do.
+	 */
+	private static boolean answers(Method method) {
+		String member = method.owner.name + "." + method.name;
+		return JavaIntrinsics.watched(member) || JavaIntrinsics.watchedOutside(member)
+				|| method.name.equals("getAnnotation") || method.name.equals("getDeclaredAnnotation")
+				|| method.owner.name.equals(TEMPORAL_QUERIES) || method.owner.name.equals(SOFT)
+				|| method.owner.name.equals(THREAD);
+	}
+
 	/** Records that a class is initialized by what is being lowered. */
 	private void uses(JavaClass declaration) {
 		this.effects.uses.add(declaration);
@@ -2340,7 +2363,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	private void use(JavaClass declaration) {
 		for (JavaClass type = declaration; type != null; type = type.superclass) {
 			if (isPartial(type)) {
-				this.classes.used.add(type);
+				this.classes.use(type);
 			}
 		}
 	}
@@ -2355,8 +2378,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (isPartial(declaration) && this.classes.made.add(declaration)) {
 			if (isServer(declaration)) {
 				this.classes.monitors = true;
+				this.classes.changed();
 			}
-			this.classes.changed();
+			this.classes.grown();
 			reachMade(declaration, false);
 		}
 	}
@@ -5312,7 +5336,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** Makes the lambdas of some interfaces structures: the program is lowered again. */
 	private void tag(List<JavaClass> targets) {
 		if (this.classes.taggedLambdas.addAll(targets)) {
-			this.classes.changed();
+			this.classes.grown();
 		}
 	}
 
@@ -5353,7 +5377,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (capture == null) {
 			capture = new JavaClass.Capture(name, local.type(), "val$" + name + "$" + reader.depth());
 			reader.captures.put(name, capture);
-			this.classes.changed();
+			this.classes.grown();
 		}
 		return capture;
 	}
@@ -9234,7 +9258,7 @@ final class JavaLowering implements JavaEmitter.Context {
 								&& this.classes.assignedVariables.add(local.key)) {
 							// a text read from it is no longer what the calls pass,
 							// a class object no longer the one a constant names
-							this.classes.changed();
+							this.classes.grown();
 						}
 						return call("setq", local.symbol(), value);
 					}, bindings);
@@ -10697,11 +10721,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	private JavaClass lambdaTarget(Descriptor function, Expression written) {
 		JavaClass target = this.madeFor.getOrDefault(written, function.target().declaration());
 		if (this.classes.lambdaTargets.add(target)) {
-			this.classes.changed();
+			this.classes.grown();
 			reachMade(target, true);
 		}
 		if (!this.unit.source().library() && this.classes.programLambdas.add(target)) {
-			this.classes.changed();
+			this.classes.grown();
 		}
 		if (this.session != null) {
 			tag(List.of(target));
@@ -12835,10 +12859,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		presentElement(erased);
 		if (this.classes.classValues.add(erased) && this.generationOver) {
-			this.classes.changed();
+			this.classes.grown();
 		}
 		if (held && this.classes.heldValues.add(erased) && this.generationOver) {
-			this.classes.changed();
+			this.classes.grown();
 		}
 		return switch (erased) {
 			case ClassType named -> classVariable(named.declaration().lispName());
@@ -13136,7 +13160,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		// the maker and the type are functions ServiceLoader holds as Suppliers
 		JavaClass supplier = this.classes.library("java.util.function.Supplier");
 		if (this.classes.lambdaTargets.add(supplier)) {
-			this.classes.changed();
+			this.classes.grown();
 			reachMade(supplier, true);
 		}
 		if (this.session != null) {
@@ -13771,7 +13795,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean added = field ? declared.fields.add(name)
 				: declared.methods.add(JavaReachabilityMetadata.member(name, types));
 		if (added) {
-			this.classes.changed();
+			this.classes.grown();
 		}
 	}
 
@@ -13970,7 +13994,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		// a class a JVM refuses to link is found, and throws where it is initialized
 		if (named != null && (named.absent == null || named.unlinked) && this.classes.findable.add(named)) {
-			this.classes.changed();
+			this.classes.grown();
 		}
 	}
 
@@ -14213,8 +14237,6 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private void classObjects(List<LispVal> forms, List<JavaClass> deepestFirst) {
 		this.classInits = List.of();
-		this.jdkMembers.clear();
-		this.ownUses.clear();
 		this.lazyObjects = null;
 		this.objectsAsked = false;
 		this.jdkTypesAsked = false;
@@ -14222,6 +14244,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				&& this.classes.nativeReflection.isEmpty() && !this.classes.arraysOfClasses
 				&& this.classes.reached.stream()
 					.noneMatch(method -> method.owner.name.equals(CLASS) && REFLECTED.contains(method.name))) {
+			this.jdkMembers.clear();
+			this.ownUses.clear();
 			return;
 		}
 		int first = forms.size();
@@ -14266,7 +14290,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!classed.equals(this.classes.classedLambdas)) {
 			// what asks a class object of them is lowered again
 			this.classes.classedLambdas = classed;
-			this.classes.changed();
+			this.classes.grown();
 		}
 		// the table is then of places (placed): the class objects of the classes it
 		// holds, TEXT_TABLE or more, are made where first asked for
@@ -14297,9 +14321,6 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		this.held = held(reached, true);
 		this.named = held(reached, false);
-		this.jdkTabled.clear();
-		this.jdkTypePlaces.clear();
-		this.jdkGenericLines.clear();
 		this.programMembers = programMembers();
 		int tables = memberKinds(reached);
 		if (tables != this.classes.memberKinds) {
@@ -14316,6 +14337,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		// class object: each answers every object
 		List<LispVal> generated;
 		int before;
+		boolean again = false;
 		do {
 			before = made.size();
 			generated = new ArrayList<>();
@@ -14342,8 +14364,28 @@ final class JavaLowering implements JavaEmitter.Context {
 					this.classes.annotationsBase = true;
 				}
 			}
-			this.jdkArms.clear(this.session != null ? this.session.jdkNumbers : this.jdkNumbers,
-					this.session != null ? this.session.jdkArms : null);
+			making(reached, asked, tables);
+			if (!this.stands && !again) {
+				this.jdkTabled.clear();
+				this.jdkTypePlaces.clear();
+				this.jdkGenericLines.clear();
+			}
+			else if (!again) {
+				// the objects the texts of the arms that stand name
+				for (JavaType placed : List.copyOf(this.jdkTypePlaces.keySet())) {
+					classObject(placed, reached, made, inits, forms);
+				}
+			}
+			again = true;
+			if (this.stands) {
+				this.jdkArms.numbered.clear();
+			}
+			else {
+				this.jdkMembers.clear();
+				this.ownUses.clear();
+				this.jdkArms.clear(this.session != null ? this.session.jdkNumbers : this.jdkNumbers,
+						this.session != null ? this.session.jdkArms : null);
+			}
 
 			this.ownDeclaredClasses.clear();
 			this.ownParameters.clear();
@@ -14546,6 +14588,209 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** Whether the program has a proxy class, as a body asks it ({@link #asked}). */
 	private boolean proxied() {
 		return asked("proxied", () -> this.classes.proxies.any());
+	}
+
+	// ---- the arms a pass thrown away keeps
+
+	/**
+	 * What of a class a function over the class objects made, which stands
+	 * ({@link #standing}).
+	 */
+	private enum Part {
+
+		METHODS_NAMED, FIELDS_NAMED, JDK_METHODS_NAMED, JDK_FIELDS_NAMED, CONSTRUCTOR, CONSTRUCTOR_MADE,
+		JDK_CONSTRUCTOR, MEMBERS, JDK_MEMBERS, JDK_CONSTRUCTORS, OWN_RUNS, OWN_MEMBERS, GENERICS, GENERIC_LINE,
+		JDK_GENERIC_LINE, ANNOTATION_COUNT, ANNOTATION_LINE, ANNOTATIONS, ANNOTATED, VARIABLE_ANNOTATIONS, JDK_CALLS,
+		JDK_READS
+
+	}
+
+	/** An answer that stands, and the making of the arms it was made in. */
+	private record Stood(Object made, int at, int stamp) {
+	}
+
+	/** The answers that stand, by the class they are of. */
+	private final Map<Part, Map<JavaClass, Stood>> stood = new java.util.EnumMap<>(Part.class);
+
+	/**
+	 * Makes every arm at every making of the functions over the class objects
+	 * ({@link #standing}): a test's switch ({@code -Drontolisp.java.arms-always}).
+	 */
+	private static final String ARMS_ALWAYS = "rontolisp.java.arms-always";
+
+	/**
+	 * Which making of the functions over the class objects this is, from 1, in a pass
+	 * whose forms are thrown away; 0 where every arm is made.
+	 */
+	private int making;
+
+	private int makings;
+
+	/** How many answers of a class were made ({@link Lowered#arms}). */
+	private int arms;
+
+	/** Whether the arms the makings before made of a class whose facts stay stand. */
+	private boolean stands;
+
+	private List<Object> armFacts = List.of();
+
+	/** How many of the interfaces of lambdas the making before saw. */
+	private int lambdasSeen;
+
+	/**
+	 * What the arms of a class read of it that a pass moves, as they were last found:
+	 * what metadata declares of it, the kinds of it below, its members' count.
+	 */
+	private static final class ClassFacts {
+
+		JavaReachabilityMetadata.@Nullable Declared declared;
+
+		int is;
+
+		/** The making at which these last moved. */
+		int moved;
+
+		/** The making at which those of them a class under it reads last moved. */
+		int shown;
+
+		/** The making they were last asked at. */
+		int asked;
+
+		/** The last making at which these, or those a class above shows, moved. */
+		int last;
+
+		/** The last making at which those this one or a class above shows moved. */
+		int above;
+
+	}
+
+	private final Map<JavaClass, ClassFacts> classFacts = new IdentityHashMap<>();
+
+	/**
+	 * Starts a making of the functions over the class objects: where the pass's forms are
+	 * thrown away ({@link #discarded}), an arm the making before made of a class stands
+	 * while nothing it reads moved -- it found then what it finds now, and what it finds
+	 * is all such a pass keeps.
+	 */
+	private void making(Set<String> reached, Asked asked, int tables) {
+		if (this.session != null || !discarded() || Boolean.getBoolean(ARMS_ALWAYS)) {
+			this.making = 0;
+			this.stands = false;
+			return;
+		}
+		this.making = ++this.makings;
+		List<Object> facts = List.of(Set.copyOf(reached), asked, tables, this.classes.facts(),
+				this.classes.reflectionReached, this.classes.annotationsInFull, this.classes.annotationsBase);
+		this.stands = facts.equals(this.armFacts);
+		if (!this.stands) {
+			this.armFacts = facts;
+			this.stood.clear();
+		}
+		int at = 0;
+		for (JavaClass target : this.classes.lambdaTargets) {
+			if (at++ < this.lambdasSeen) {
+				continue;
+			}
+			// a call on a type above it runs its default, or makes its lambdas structures
+			Deque<JavaClass> pending = new ArrayDeque<>(List.of(target));
+			Set<JavaClass> above = new HashSet<>();
+			while (!pending.isEmpty()) {
+				JavaClass type = pending.pop();
+				if (above.add(type)) {
+					facts(type).moved = this.making;
+					pending.addAll(type.interfaces);
+				}
+			}
+		}
+		this.lambdasSeen = at;
+	}
+
+	private ClassFacts facts(JavaClass declaration) {
+		return this.classFacts.computeIfAbsent(declaration, type -> new ClassFacts());
+	}
+
+	/**
+	 * The last making at which what the arms of a class read of it, or of a class above,
+	 * moved.
+	 */
+	private int moved(JavaClass declaration) {
+		ClassFacts facts = facts(declaration);
+		if (facts.asked == this.making) {
+			return facts.last;
+		}
+		facts.asked = this.making;
+		JavaReachabilityMetadata.Declared declared = this.classes.declared.get(declaration.binaryName);
+		int is = (reflected(declaration) ? 1 : 0) | (jdkRow(declaration) != null ? 2 : 0)
+				| (declaration.methods.size() + declaration.fields.size()) << 2;
+		if (is != facts.is) {
+			facts.is = is;
+			facts.shown = this.making;
+			facts.moved = this.making;
+		}
+		if (!Objects.equals(declared, facts.declared)) {
+			facts.declared = declared;
+			facts.moved = this.making;
+		}
+		int above = facts.shown;
+		if (declaration.superclass != null) {
+			above = Math.max(above, movedAbove(declaration.superclass));
+		}
+		if (declaration.intrinsicSuperclass != null) {
+			above = Math.max(above, movedAbove(declaration.intrinsicSuperclass));
+		}
+		for (JavaClass implemented : declaration.interfaces) {
+			above = Math.max(above, movedAbove(implemented));
+		}
+		facts.above = above;
+		facts.last = Math.max(facts.moved, above);
+		return facts.last;
+	}
+
+	private int movedAbove(JavaClass declaration) {
+		moved(declaration);
+		return facts(declaration).above;
+	}
+
+	/**
+	 * What a function over the class objects makes of a class: in a pass thrown away the
+	 * answer made before, where it stands ({@link #making}).
+	 */
+	private <T> T standing(Part part, JavaClass declaration, Supplier<T> made) {
+		return standing(part, declaration, 0, made);
+	}
+
+	/**
+	 * {@link #standing} of an answer that stands while a count of the pass's own is what
+	 * it was.
+	 */
+	private <T> T standing(Part part, JavaClass declaration, int stamp, Supplier<T> made) {
+		T stood = stood(part, declaration, stamp);
+		if (stood != null) {
+			return stood;
+		}
+		T answer = made.get();
+		this.arms++;
+		stands(part, declaration, stamp, answer);
+		return answer;
+	}
+
+	/** The answer made before of a class, or {@code null} where none stands. */
+	@SuppressWarnings("unchecked")
+	private <T> @Nullable T stood(Part part, JavaClass declaration, int stamp) {
+		if (this.making == 0) {
+			return null;
+		}
+		int moved = moved(declaration);
+		Stood stood = this.stood.getOrDefault(part, Map.of()).get(declaration);
+		return stood != null && stood.stamp() == stamp && stood.at() >= moved ? (T) stood.made() : null;
+	}
+
+	/** Notes an answer of this making. */
+	private void stands(Part part, JavaClass declaration, int stamp, Object answer) {
+		if (this.making != 0) {
+			this.stood.computeIfAbsent(part, any -> new IdentityHashMap<>())
+				.put(declaration, new Stood(answer, this.making, stamp));
+		}
 	}
 
 	/** What a table over the class objects is told a class object's kind by. */
@@ -16334,7 +16579,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!declared.equals(this.classes.declared)) {
 			// what answers and runs by reflection is lowered again
 			this.classes.declared = Map.copyOf(declared);
-			this.classes.changed();
+			this.classes.reflectedMoves++;
+			this.classes.grown();
 		}
 		for (Map.Entry<String, JavaReachabilityMetadata.Declared> entry : entries.entrySet()) {
 			JavaClass type = found || this.classes.isPlatform(entry.getKey())
@@ -16343,7 +16589,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				continue;
 			}
 			if (found && this.classes.findable.add(type)) {
-				this.classes.changed();
+				this.classes.grown();
 			}
 			JavaJdkMembers.Type row = jdkRow(type);
 			if (row != null) {
@@ -16627,6 +16873,11 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (declaration.outer != null && declaration.outer.isInterface) {
 			modifiers |= 9;
 		}
+		// a class written for annotations is in no class, as a JDK's proxy class, and
+		// not static
+		if (this.classes.annotationValueSource(declaration.topLevel())) {
+			modifiers &= ~8;
+		}
 		return modifiers & ~0x800;
 	}
 
@@ -16673,23 +16924,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * What a reflective call over every class object can run for one of them
-	 * ({@link #reflectsOver}).
+	 * What a reflective call over the class objects can run for those between two counts
+	 * of them ({@link #reflectsOver}): of those whose members reflection answers, but for
+	 * an instance a class object makes.
 	 */
-	private void reflects(Reflection kind, JavaType held) {
-		if (kind != Reflection.NULLARY && !(held instanceof ClassType named && reflected(named.declaration()))) {
+	private void reflects(Reflection kind, int from, int to) {
+		if (kind == Reflection.NULLARY) {
+			for (JavaType held : List.copyOf(this.classes.classValues).subList(from, to)) {
+				Method constructor = held instanceof ClassType named ? nullaryConstructor(named.declaration()) : null;
+				if (constructor != null) {
+					called(constructor);
+					uses(constructor.owner);
+				}
+			}
 			return;
 		}
-
-		switch (kind) {
-			case CALLS -> {
-				if (held instanceof ClassType named) {
-					for (Method method : declaredMethodList(named.declaration())) {
-						if (method == null
-								|| (method.parameters.size() != method.hidden && !this.classes.reflectsArguments)
-								|| !runs(named.declaration(), method)) {
-							continue;
-						}
+		int[] answered = answered();
+		for (JavaClass declaration : List.copyOf(this.answering.subList(answered[from], answered[to]))) {
+			switch (kind) {
+				case CALLS -> {
+					for (Method method : methodsRun(declaration)) {
 						called(method);
 						uses(method.owner);
 						if (!method.isStatic && !method.isPrivate) {
@@ -16698,36 +16952,108 @@ final class JavaLowering implements JavaEmitter.Context {
 						}
 					}
 				}
-			}
-			case CONSTRUCTIONS -> {
-				if (held instanceof ClassType named && !named.declaration().isAbstract && !named.declaration().isEnum
-						&& !named.declaration().isLocal && !named.declaration().isInterface) {
-					for (Method constructor : constructors(named.declaration())) {
-						if (runs(named.declaration(), constructor)) {
+				case CONSTRUCTIONS -> {
+					if (!declaration.isAbstract && !declaration.isEnum && !declaration.isLocal
+							&& !declaration.isInterface) {
+						for (Method constructor : constructorsRun(declaration)) {
 							called(constructor);
 							uses(constructor.owner);
 						}
 					}
 				}
-			}
-			case READS, WRITES -> {
-				if (held instanceof ClassType named) {
-					for (Field field : reflectedFields(named.declaration())) {
-						if (field.isStatic && runs(named.declaration(), field)) {
-							(kind == Reflection.READS ? this.effects.reads : this.effects.writes).add(field);
-							uses(field.owner);
-						}
+				default -> {
+					for (Field field : fieldsRun(declaration)) {
+						(kind == Reflection.READS ? this.effects.reads : this.effects.writes).add(field);
+						uses(field.owner);
 					}
 				}
 			}
-			case NULLARY -> {
-				Method constructor = held instanceof ClassType named ? nullaryConstructor(named.declaration()) : null;
-				if (constructor != null) {
-					called(constructor);
-					uses(constructor.owner);
-				}
+		}
+	}
+
+	/**
+	 * What reflection runs of a class whose members it answers ({@link #runs}), while
+	 * what metadata declares of the class, its members and whether a call gives arguments
+	 * stay: each body calling by reflection asks it of every class object.
+	 */
+	private static final class Run {
+
+		JavaReachabilityMetadata.@Nullable Declared declared;
+
+		int members;
+
+		boolean arguments;
+
+		@Nullable List<Method> methods;
+
+		@Nullable List<Method> constructors;
+
+		@Nullable List<Field> fields;
+
+	}
+
+	private final Map<JavaClass, Run> runs = new IdentityHashMap<>();
+
+	private Run run(JavaClass declaration) {
+		JavaReachabilityMetadata.Declared declared = declaredLibraryClass(declaration);
+		int members = declaration.methods.size() + declaration.fields.size();
+		Run run = this.runs.computeIfAbsent(declaration, type -> new Run());
+		if (run.members != members || run.arguments != this.classes.reflectsArguments
+				|| !Objects.equals(run.declared, declared)) {
+			run.members = members;
+			run.arguments = this.classes.reflectsArguments;
+			run.methods = null;
+			run.constructors = null;
+			run.fields = null;
+		}
+		run.declared = declared;
+		return run;
+	}
+
+	/** The methods of a class a call by a {@code Method} can run. */
+	private List<Method> methodsRun(JavaClass declaration) {
+		List<Method> known = run(declaration).methods;
+		if (known != null) {
+			return known;
+		}
+		List<Method> found = new ArrayList<>();
+		for (Method method : declaredMethodList(declaration)) {
+			if (method != null && (method.parameters.size() == method.hidden || this.classes.reflectsArguments)
+					&& runs(declaration, method)) {
+				found.add(method);
 			}
 		}
+		if (!declaration.isEnum) {
+			// an enum's list calls its values(), noted for what asks
+			run(declaration).methods = found;
+		}
+		return found;
+	}
+
+	/** The constructors of a class a call by a {@code Constructor} can run. */
+	private List<Method> constructorsRun(JavaClass declaration) {
+		List<Method> known = run(declaration).constructors;
+		if (known != null) {
+			return known;
+		}
+		List<Method> found = constructors(declaration).stream()
+			.filter(constructor -> runs(declaration, constructor))
+			.toList();
+		run(declaration).constructors = found;
+		return found;
+	}
+
+	/** The static fields of a class a {@code Field} can read or write. */
+	private List<Field> fieldsRun(JavaClass declaration) {
+		List<Field> known = run(declaration).fields;
+		if (known != null) {
+			return known;
+		}
+		List<Field> found = reflectedFields(declaration).stream()
+			.filter(field -> field.isStatic && runs(declaration, field))
+			.toList();
+		run(declaration).fields = found;
+		return found;
 	}
 
 	/** What a call of reflection over every class object does for each. */
@@ -16828,47 +17154,67 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * notes it for the body being lowered.
 	 */
 	private void reflectsOver(Reflection kind) {
-		List<JavaType> held = List.copyOf(this.classes.classValues);
-		for (JavaType each : held) {
-			reflects(kind, each);
-		}
+		int held = this.classes.classValues.size();
+		reflects(kind, 0, held);
 		Object asker = lowering();
 		// a local or an anonymous class is lowered once a pass, where its body is first
 		// lowered: a body lowered again ran none of its calls again
 		if (asker != null && !this.currentClass.isLocal) {
 			Reflective site = new Reflective(kind, this.effects, this.reaching, this.initializingReached, this.unit,
 					this.currentClass, this.heldCalls, this.classes.reflectsArguments, this.classes.classValuesCut);
-			site.seen = held.size();
-			site.answered = answered()[held.size()];
+			site.seen = held;
+			site.answered = answered()[held];
 			this.reflections.computeIfAbsent(asker, body -> new ArrayList<>()).add(site);
 		}
 	}
 
 	/**
 	 * Of each count of class objects from the first, how many of them reflection answers
-	 * the members of ({@link #reflected}), while the table and the class objects stay as
-	 * they are.
+	 * the members of ({@link #reflected}), which are the first so many of
+	 * {@link #answering}: more are told as more class objects are found, all of them
+	 * again where what decides it moved or one was taken out.
 	 */
 	private int[] answered() {
-		long at = (long) this.classes.version() << 32 | this.classes.classValues.size();
-		if (at != this.answeredAt) {
-			int[] counts = new int[this.classes.classValues.size() + 1];
+		if (this.answeredAt != this.classes.reflectedMoves || this.answeredCut != this.classes.classValuesCut) {
+			this.answeredAt = this.classes.reflectedMoves;
+			this.answeredCut = this.classes.classValuesCut;
+			this.answeredObjects = 0;
+			this.answering.clear();
+		}
+		int size = this.classes.classValues.size();
+		if (this.answeredObjects < size) {
+			if (this.answeredCounts.length <= size) {
+				this.answeredCounts = Arrays.copyOf(this.answeredCounts, Math.max(size + 1, 2 * size));
+			}
 			int index = 0;
 			for (JavaType held : this.classes.classValues) {
-				counts[index + 1] = counts[index]
-						+ (held instanceof ClassType named && reflected(named.declaration()) ? 1 : 0);
-				index++;
+				if (index++ >= this.answeredObjects) {
+					if (held instanceof ClassType named && reflected(named.declaration())) {
+						this.answering.add(named.declaration());
+					}
+					this.answeredCounts[index] = this.answering.size();
+				}
 			}
-			this.answeredAt = at;
-			this.answeredCounts = counts;
+			this.answeredObjects = size;
 		}
 		return this.answeredCounts;
 	}
 
-	/** The table's version and class objects {@link #answeredCounts} is of. */
-	private long answeredAt = -1;
+	/** {@link JavaClasses#reflectedMoves} {@link #answering} is told at. */
+	private int answeredAt = -1;
 
-	private int[] answeredCounts = new int[0];
+	/** {@link JavaClasses#classValuesCut} then. */
+	private int answeredCut;
+
+	/** How many of the class objects {@link #answering} is told of. */
+	private int answeredObjects;
+
+	private int[] answeredCounts = new int[1];
+
+	/**
+	 * The classes of the class objects whose members reflection answers, in their order.
+	 */
+	private final List<JavaClass> answering = new ArrayList<>();
 
 	/**
 	 * Marks the bodies whose calls of reflection over the class objects have more of them
@@ -16922,7 +17268,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (this.reflecting.isEmpty() || !this.reflecting.remove(body)) {
 			return false;
 		}
-		List<JavaType> held = List.copyOf(this.classes.classValues);
+		int held = this.classes.classValues.size();
 		Effects savedEffects = this.effects;
 		Method savedReaching = this.reaching;
 		JavaClass savedInitializing = this.initializingReached;
@@ -16937,11 +17283,9 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.unit = site.unit;
 				this.currentClass = site.owner;
 				this.heldCalls = site.heldCalls;
-				for (JavaType each : held.subList(site.seen, held.size())) {
-					reflects(site.kind, each);
-				}
-				site.seen = held.size();
-				site.answered = answered()[held.size()];
+				reflects(site.kind, site.seen, held);
+				site.seen = held;
+				site.answered = answered()[held];
 			}
 		}
 		finally {
@@ -17559,7 +17903,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				JavaClass declaration = named.declaration();
 				JavaJdkMembers.Type row = reflected(declaration) ? null : jdkRow(declaration);
 				if (row != null) {
-					String line = jdkGenericLine(declaration, row, generics, making);
+					String line = standing(Part.JDK_GENERIC_LINE, declaration,
+							() -> jdkGenericLine(declaration, row, generics, making));
 					this.jdkGenericLines.put(jdkPlace(raw(declaration), making), line);
 					continue;
 				}
@@ -17582,18 +17927,19 @@ final class JavaLowering implements JavaEmitter.Context {
 				// members': what native-image answers with no metadata. One whose
 				// members are a line of the text of the classes' members answers theirs
 				// from its line of the text of the signatures too
-				LispVal answer;
 				boolean own = !members || this.classes.ownLined.contains(declaration.binaryName);
-				try {
-					answer = declaredGenerics(declaration, member, what, asking, generics, making, members);
-				}
-				catch (JavaClass.Absent ex) {
-					answer = describedAbsent(declaration,
-							declaration.declaration == null ? 0 : declaration.declaration.pos(), ex);
-					own = false;
-				}
-				answers.add(new GenericArm(own && answer != NIL ? declaration : null,
-						call("eq", RECEIVER, object.getValue()), answer));
+				answers.add(standing(Part.GENERICS, declaration, own ? 1 : 0, () -> {
+					LispVal test = call("eq", RECEIVER, object.getValue());
+					LispVal answer;
+					try {
+						answer = declaredGenerics(declaration, member, what, asking, generics, making, members);
+					}
+					catch (JavaClass.Absent ex) {
+						return new GenericArm(null, test, describedAbsent(declaration,
+								declaration.declaration == null ? 0 : declaration.declaration.pos(), ex));
+					}
+					return new GenericArm(own && answer != NIL ? declaration : null, test, answer);
+				}));
 			}
 		}
 		// where the program reads the JDK's text, a library's class answering its own
@@ -17601,7 +17947,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean text = !this.jdkGenericLines.isEmpty();
 		for (GenericArm arm : answers) {
 			JavaClass own = arm.own();
-			String line = (text && own != null) ? ownGenericLine(own, generics, making, reflected(own)) : null;
+			String line = (text && own != null)
+					? standing(Part.GENERIC_LINE, own, () -> ownGenericLine(own, generics, making, reflected(own)))
+					: null;
 			if (line != null) {
 				this.jdkGenericLines.put(jdkPlace(raw(Objects.requireNonNull(own)), making), line);
 			}
@@ -18306,7 +18654,8 @@ final class JavaLowering implements JavaEmitter.Context {
 						&& declaration.declaration != null && !declaration.intrinsic
 						&& JavaJdkMembers.shipped().of(declaration.binaryName) == null) {
 					// the library's own that is no public class of the JDK's
-					answer = declaredAnnotations(declaration, member, what);
+					answer = standing(Part.ANNOTATIONS, declaration,
+							() -> declaredAnnotations(declaration, member, what));
 					own |= answer == NIL;
 				}
 				else if (row == null) {
@@ -18315,11 +18664,12 @@ final class JavaLowering implements JavaEmitter.Context {
 					continue;
 				}
 				else {
-					answer = jdkAnnotations(declaration, row, member, what, numbers);
+					answer = standing(Part.ANNOTATIONS, declaration,
+							() -> jdkAnnotations(declaration, row, member, what, numbers));
 				}
 			}
 			else {
-				answer = declaredAnnotations(declaration, member, what);
+				answer = standing(Part.ANNOTATIONS, declaration, () -> declaredAnnotations(declaration, member, what));
 			}
 			if (answer == NIL) {
 				none.add(test);
@@ -18499,44 +18849,55 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				continue;
 			}
-			JavaSyntax.ClassDeclaration source = declaration.declaration;
-			List<LispVal> byMember = new ArrayList<>(List.of(cl("cond")));
-			List<LispVal> own = typeParameterAnnotations(declaration, source.typeParameters());
-			if (!own.isEmpty()) {
-				byMember.add(list(call("null", member), caseOf(index, own)));
-			}
-			List<LispVal> places = new ArrayList<>(List.of(cl("case"), member));
-			if (!declaration.isInterface) {
-				List<Method> declared = constructors(declaration);
-				for (int at = 0; at < declared.size(); at++) {
-					JavaSyntax.Method written = declared.get(at).declaration;
-					List<LispVal> answers = written == null || written.typeParameters().isEmpty()
-							|| !source.methods().contains(written) ? List.of()
-									: typeParameterAnnotations(declaration, written.typeParameters());
-					if (!answers.isEmpty()) {
-						places.add(list(integer(-1 - at), caseOf(index, answers)));
-					}
-				}
-			}
-			List<Method> listed = declaredMethodList(declaration);
-			for (int at = 0; at < listed.size(); at++) {
-				JavaSyntax.Method written = listed.get(at) == null ? null : listed.get(at).declaration;
-				List<LispVal> answers = written == null || written.typeParameters().isEmpty()
-						|| !source.methods().contains(written) ? List.of()
-								: typeParameterAnnotations(declaration, written.typeParameters());
-				if (!answers.isEmpty()) {
-					places.add(list(integer(at), caseOf(index, answers)));
-				}
-			}
-			if (places.size() > 2) {
-				byMember.add(list(call("integerp", member), list(places)));
-			}
-			if (byMember.size() > 1) {
-				arms.add(list(test, list(byMember)));
+			LispVal answer = standing(Part.VARIABLE_ANNOTATIONS, declaration,
+					() -> declaredVariableAnnotations(declaration, member, index));
+			if (answer != NIL) {
+				arms.add(list(test, answer));
 			}
 		}
 		groupedArms(arms, unknown, library(TYPES, "unknownAnnotations", List.of(RECEIVER)));
 		return list(cl("defun"), CLASS_VARIABLE_ANNOTATIONS, list(RECEIVER, member, index), list(arms));
+	}
+
+	/**
+	 * What a class of the program answers of the annotations written on the type
+	 * parameters of its declarations ({@link #classVariableAnnotationsFunction}), or
+	 * {@code NIL} where none is written.
+	 */
+	private LispVal declaredVariableAnnotations(JavaClass declaration, LispSymbol member, LispSymbol index) {
+		JavaSyntax.ClassDeclaration source = Objects.requireNonNull(declaration.declaration);
+		List<LispVal> byMember = new ArrayList<>(List.of(cl("cond")));
+		List<LispVal> own = typeParameterAnnotations(declaration, source.typeParameters());
+		if (!own.isEmpty()) {
+			byMember.add(list(call("null", member), caseOf(index, own)));
+		}
+		List<LispVal> places = new ArrayList<>(List.of(cl("case"), member));
+		if (!declaration.isInterface) {
+			List<Method> declared = constructors(declaration);
+			for (int at = 0; at < declared.size(); at++) {
+				JavaSyntax.Method written = declared.get(at).declaration;
+				List<LispVal> answers = written == null || written.typeParameters().isEmpty()
+						|| !source.methods().contains(written) ? List.of()
+								: typeParameterAnnotations(declaration, written.typeParameters());
+				if (!answers.isEmpty()) {
+					places.add(list(integer(-1 - at), caseOf(index, answers)));
+				}
+			}
+		}
+		List<Method> listed = declaredMethodList(declaration);
+		for (int at = 0; at < listed.size(); at++) {
+			JavaSyntax.Method written = listed.get(at) == null ? null : listed.get(at).declaration;
+			List<LispVal> answers = written == null || written.typeParameters().isEmpty()
+					|| !source.methods().contains(written) ? List.of()
+							: typeParameterAnnotations(declaration, written.typeParameters());
+			if (!answers.isEmpty()) {
+				places.add(list(integer(at), caseOf(index, answers)));
+			}
+		}
+		if (places.size() > 2) {
+			byMember.add(list(call("integerp", member), list(places)));
+		}
+		return byMember.size() == 1 ? NIL : list(byMember);
 	}
 
 	/** The answers of each type parameter's annotations that has some, by its place. */
@@ -18602,7 +18963,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					answer = NIL;
 				}
 				else {
-					answer = declaredAnnotated(declaration, member, what);
+					answer = standing(Part.ANNOTATED, declaration, () -> declaredAnnotated(declaration, member, what));
 				}
 				if (answer == NIL) {
 					none.add(test);
@@ -19040,9 +19401,13 @@ final class JavaLowering implements JavaEmitter.Context {
 					continue;
 				}
 				more = true;
-				// a class around that could not be read has no class object: none is told
-				JavaClass outer = object.getKey() instanceof ClassType named ? named.declaration().outer : null;
-				if (outer != null && outer.absent == null) {
+				// a class around that could not be read has no class object: none is
+				// told;
+				// a class written for annotations is in no class, as a JDK's proxy class
+				JavaClass declaration = object.getKey() instanceof ClassType named ? named.declaration() : null;
+				JavaClass outer = declaration != null ? declaration.outer : null;
+				if (declaration != null && outer != null && outer.absent == null
+						&& !this.classes.annotationValueSource(declaration.topLevel())) {
 					arms.add(list(call("eq", RECEIVER, object.getValue()), classObject(raw(outer), making)));
 				}
 			}
@@ -19156,7 +19521,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			if (((reachedMember(PROXY, "getProxyClass") && given.contains(list)) || membered.contains(names))
 					&& this.classes.proxies.membered.add(declaration)) {
-				this.classes.changed();
+				this.classes.reflectedMoves++;
+				this.classes.grown();
 			}
 			Method constructor = constructors(declaration).get(0);
 			reach(constructor);
@@ -20044,8 +20410,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				// one
 				for (JavaJdkMembers.Member member : row.constructors) {
 					if (member.parameters().isEmpty()) {
-						arms.add(list(test, jdkConstructorObject(declaration, row, member, RECEIVER, asked, reached,
-								made, inits, forms)));
+						arms.add(list(test,
+								standing(Part.JDK_CONSTRUCTOR, declaration, jdkConstructorsHeld(declaration, row),
+										() -> jdkConstructorObject(declaration, row, member, RECEIVER, asked, reached,
+												made, inits, forms))));
 					}
 				}
 				continue;
@@ -20061,8 +20429,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				continue;
 			}
 			int index = constructors(declaration).indexOf(constructor);
-			arms.add(list(test,
-					constructorObject(declaration, constructor, index, RECEIVER, asked, reached, made, inits, forms)));
+			arms.add(list(test, standing(Part.CONSTRUCTOR, declaration, () -> constructorObject(declaration,
+					constructor, index, RECEIVER, asked, reached, made, inits, forms))));
 			if (this.classes.ownLined.contains(declaration.binaryName) && !declaration.isAbstract
 					&& runs(declaration, constructor) && (!asked.exceptions() || constructor.thrown.isEmpty())) {
 				lined.add(new LinedConstructor(declaration, constructor, index));
@@ -20071,10 +20439,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (lined.size() >= TEXT_TABLE) {
 			this.ownConstructorMakes = true;
 			for (LinedConstructor each : lined) {
-				LispVal maker = maker(each.declaration(), each.constructor());
 				this.jdkArms.used = true;
-				this.jdkArms.number("m" + each.declaration().binaryName + ".<init>" + each.index(), this.jdkArms.calls,
-						((LispCons) maker).toList().get(2));
+				standing(Part.CONSTRUCTOR_MADE, each.declaration(), () -> {
+					LispVal maker = maker(each.declaration(), each.constructor());
+					return this.jdkArms.number("m" + each.declaration().binaryName + ".<init>" + each.index(),
+							this.jdkArms.calls, ((LispCons) maker).toList().get(2));
+				});
 			}
 		}
 		return list(cl("defun"), CLASS_CONSTRUCTOR, list(RECEIVER), list(arms));
@@ -20259,29 +20629,33 @@ final class JavaLowering implements JavaEmitter.Context {
 					ownMethods = true;
 				}
 				else if (methods) {
-					List<LispVal> byName = new ArrayList<>(List.of(cl("cond")));
-					List<Method> listed = declaredMethodList(declaration);
-					Set<String> taken = new HashSet<>();
-					for (int index = 0; index < listed.size(); index++) {
-						Method method = listed.get(index);
-						if (method != null && method.parameters.size() == method.hidden && taken.add(method.name)) {
-							byName.add(list(call("equal", name, string(method.name)), methodObject(declaration, method,
-									index, object.getValue(), asked, NIL, reached, made, inits, forms)));
-						}
-					}
 					// a class declaring none answers none
-					methodArms.add(list(test, list(byName)));
+					methodArms.add(list(test, standing(Part.METHODS_NAMED, declaration, () -> {
+						List<LispVal> byName = new ArrayList<>(List.of(cl("cond")));
+						List<Method> listed = declaredMethodList(declaration);
+						Set<String> taken = new HashSet<>();
+						for (int index = 0; index < listed.size(); index++) {
+							Method method = listed.get(index);
+							if (method != null && method.parameters.size() == method.hidden && taken.add(method.name)) {
+								byName.add(list(call("equal", name, string(method.name)), methodObject(declaration,
+										method, index, object.getValue(), asked, NIL, reached, made, inits, forms)));
+							}
+						}
+						return list(byName);
+					})));
 				}
 				if (fields && lined && (kinds & 1 << 1) != 0) {
 					ownFields = true;
 				}
 				else if (fields) {
-					List<LispVal> byName = new ArrayList<>(List.of(cl("cond")));
-					for (Field field : reflectedFields(declaration)) {
-						byName.add(list(call("equal", name, string(field.name)),
-								fieldObject(declaration, field, object.getValue(), reached, made, inits, forms)));
-					}
-					fieldArms.add(list(test, list(byName)));
+					fieldArms.add(list(test, standing(Part.FIELDS_NAMED, declaration, () -> {
+						List<LispVal> byName = new ArrayList<>(List.of(cl("cond")));
+						for (Field field : reflectedFields(declaration)) {
+							byName.add(list(call("equal", name, string(field.name)),
+									fieldObject(declaration, field, object.getValue(), reached, made, inits, forms)));
+						}
+						return list(byName);
+					})));
 				}
 			}
 		}
@@ -20500,11 +20874,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		String[] line = new String[2];
 		if (methods) {
 			jdkMethodCalls(declaration, row, asked);
-			line[0] = jdkHead(declaration, row) + jdkNamedMethods(declaration, row, asked, reached, made, inits, forms);
+			line[0] = standing(Part.JDK_METHODS_NAMED, declaration, () -> jdkHead(declaration, row)
+					+ jdkNamedMethods(declaration, row, asked, reached, made, inits, forms));
 		}
 		if (fields) {
 			jdkFieldUses(declaration, row);
-			line[1] = jdkHead(declaration, row) + jdkFields(declaration, row, reached, made, inits, forms);
+			line[1] = standing(Part.JDK_FIELDS_NAMED, declaration,
+					() -> jdkHead(declaration, row) + jdkFields(declaration, row, reached, made, inits, forms));
 		}
 		this.jdkNamedLines.put(jdkPlace(type, reached, made, inits, forms), line);
 	}
@@ -20590,8 +20966,6 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private void classMembersFunction(int kinds, Asked asked, Set<String> reached, Map<JavaType, LispVal> made,
 			List<LispVal> inits, List<LispVal> forms) {
-		this.jdkMembers.clear();
-		this.ownUses.clear();
 		LispSymbol kind = new LispSymbol("%k");
 		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
 		// the arms of the classes of the JDK, by their places, where constructors are
@@ -20647,73 +21021,26 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (!reflected(declaration)) {
 					continue;
 				}
-				List<LispVal> answer = new ArrayList<>(List.of(cl("case"), kind));
-				// what an instance method no call can reach answers of a value: whether
-				// it is one the method could be called on, the class's own test, which
-				// each such method shares
-				LispSymbol tester = new LispSymbol("%t");
-				boolean tests = false;
-				if ((kinds & 1) != 0) {
-					List<LispVal> methods = new ArrayList<>(List.of(cl("vector")));
-					List<Method> listed = declaredMethodList(declaration);
-					for (int index = 0; index < listed.size(); index++) {
-						Method method = listed.get(index);
-						tests |= method != null && !method.isStatic && !callable(method, asked)
-								&& runs(declaration, method);
-						methods.add(method == null ? NIL : methodObject(declaration, method, index, object.getValue(),
-								asked, tester, reached, made, inits, forms));
-					}
-					answer.add(list(integer(0), list(methods)));
+				Answered answer = standing(Part.MEMBERS, declaration, () -> membersAnswered(declaration,
+						object.getValue(), kind, kinds, asked, reached, made, inits, forms));
+				if (answer.owned() != null) {
+					owned.add(answer.owned());
 				}
-				if ((kinds & 1 << 1) != 0) {
-					List<LispVal> fields = new ArrayList<>(List.of(cl("vector")));
-					for (Field field : reflectedFields(declaration)) {
-						fields.add(fieldObject(declaration, field, object.getValue(), reached, made, inits, forms));
-					}
-					answer.add(list(integer(1), list(fields)));
-				}
-				List<LispVal> constructors = null;
-				if ((kinds & 1 << 2) != 0) {
-					constructors = new ArrayList<>(List.of(cl("vector")));
-					if (!declaration.isInterface) {
-						List<Method> declared = constructors(declaration);
-						for (int index = 0; index < declared.size(); index++) {
-							constructors.add(constructorObject(declaration, declared.get(index), index,
-									object.getValue(), asked, reached, made, inits, forms));
-						}
-					}
-					answer.add(list(integer(2), list(constructors)));
-				}
-				Gathered gathered = null;
-				if ((kinds & 1 << 3) != 0) {
-					gathered = publicMethods(declaration, asked, reached, made, inits, forms);
-					answer.add(list(integer(3), gathered.form()));
-				}
-				if (ownLineable(declaration, kinds)) {
-					owned.add(new Owned(declaration, object.getValue(), constructors, gathered));
-				}
-				if (this.classes.ownLined.contains(declaration.binaryName)) {
-					// a lookup by a name reads the list of one whose arm stays
-					answer.add(list(integer(OWN_LINED), T));
-				}
-				arms.add(
-						list(test, tests
-								? list(cl("let"),
-										list(list(tester,
-												list(cl("lambda"), list(new LispSymbol("%v"), new LispSymbol("%a")),
-														instanceTest(new LispSymbol("%v"), this.objectType,
-																raw(declaration), 0, "instanceof")))),
-										list(answer))
-								: list(answer)));
+				arms.add(list(test, answer.members()));
 			}
 		}
 		if (constructed >= TEXT_TABLE) {
 			constructing.forEach((at, declaration) -> arms.set(at,
-					jdkConstructorsText((LispCons) arms.get(at), declaration, asked, reached, made, inits, forms)));
+					standing(Part.JDK_CONSTRUCTORS, declaration,
+							jdkConstructorsHeld(declaration, Objects.requireNonNull(jdkRow(declaration))),
+							() -> jdkConstructorsText((LispCons) arms.get(at), declaration, asked, reached, made, inits,
+									forms))));
 		}
 		// a class with a member reflection runs is a line only where there are
 		// OWN_RAN_LINES of them: the others are lines as they were
-		List<Owned> ran = owned.stream().filter(each -> ownRuns(each.declaration(), kinds)).toList();
+		List<Owned> ran = owned.stream()
+			.filter(each -> standing(Part.OWN_RUNS, each.declaration(), () -> ownRuns(each.declaration(), kinds)))
+			.toList();
 		if (ran.size() < OWN_RAN_LINES) {
 			owned.removeAll(ran);
 		}
@@ -20721,13 +21048,14 @@ final class JavaLowering implements JavaEmitter.Context {
 			// where the arms are lines of one text, a library's class is a line of it
 			// too, as a class of the JDK is
 			for (Owned each : owned) {
-				JdkMembers members = ownMembers(each, kinds, constructed >= TEXT_TABLE, asked, reached, made, inits,
-						forms);
+				boolean constructorsText = constructed >= TEXT_TABLE;
+				JdkMembers members = standing(Part.OWN_MEMBERS, each.declaration(), constructorsText ? 1 : 0,
+						() -> ownMembers(each, kinds, constructorsText, asked, reached, made, inits, forms));
 				if (members != null) {
 					this.jdkMembers.put(((LispSymbol) each.object()).name(), members);
 					if (this.classes.ownLined.add(each.declaration().binaryName)) {
 						// its lookups by a name are lowered again
-						this.classes.changed();
+						this.classes.grown();
 					}
 				}
 			}
@@ -20737,6 +21065,67 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!this.ownUses.isEmpty()) {
 			classUsesFunction(forms);
 		}
+	}
+
+	/**
+	 * What {@code %class-members} answers of a class of the program or of a library, by
+	 * the kind, and the class where a line may answer it ({@link #ownLineable}).
+	 */
+	private record Answered(LispVal members, @Nullable Owned owned) {
+	}
+
+	private Answered membersAnswered(JavaClass declaration, LispVal object, LispSymbol kind, int kinds, Asked asked,
+			Set<String> reached, Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
+		List<LispVal> answer = new ArrayList<>(List.of(cl("case"), kind));
+		// what an instance method no call can reach answers of a value: whether it is one
+		// the method could be called on, the class's own test, which each such method
+		// shares
+		LispSymbol tester = new LispSymbol("%t");
+		boolean tests = false;
+		if ((kinds & 1) != 0) {
+			List<LispVal> methods = new ArrayList<>(List.of(cl("vector")));
+			List<Method> listed = declaredMethodList(declaration);
+			for (int index = 0; index < listed.size(); index++) {
+				Method method = listed.get(index);
+				tests |= method != null && !method.isStatic && !callable(method, asked) && runs(declaration, method);
+				methods.add(method == null ? NIL
+						: methodObject(declaration, method, index, object, asked, tester, reached, made, inits, forms));
+			}
+			answer.add(list(integer(0), list(methods)));
+		}
+		if ((kinds & 1 << 1) != 0) {
+			List<LispVal> fields = new ArrayList<>(List.of(cl("vector")));
+			for (Field field : reflectedFields(declaration)) {
+				fields.add(fieldObject(declaration, field, object, reached, made, inits, forms));
+			}
+			answer.add(list(integer(1), list(fields)));
+		}
+		List<LispVal> constructors = null;
+		if ((kinds & 1 << 2) != 0) {
+			constructors = new ArrayList<>(List.of(cl("vector")));
+			if (!declaration.isInterface) {
+				List<Method> declared = constructors(declaration);
+				for (int index = 0; index < declared.size(); index++) {
+					constructors.add(constructorObject(declaration, declared.get(index), index, object, asked, reached,
+							made, inits, forms));
+				}
+			}
+			answer.add(list(integer(2), list(constructors)));
+		}
+		Gathered gathered = null;
+		if ((kinds & 1 << 3) != 0) {
+			gathered = publicMethods(declaration, asked, reached, made, inits, forms);
+			answer.add(list(integer(3), gathered.form()));
+		}
+		Owned owned = ownLineable(declaration, kinds) ? new Owned(declaration, object, constructors, gathered) : null;
+		if (this.classes.ownLined.contains(declaration.binaryName)) {
+			// a lookup by a name reads the list of one whose arm stays
+			answer.add(list(integer(OWN_LINED), T));
+		}
+		return new Answered(tests ? list(cl("let"), list(list(tester,
+				list(cl("lambda"), list(new LispSymbol("%v"), new LispSymbol("%a")),
+						instanceTest(new LispSymbol("%v"), this.objectType, raw(declaration), 0, "instanceof")))),
+				list(answer)) : list(answer), owned);
 	}
 
 	/**
@@ -21052,7 +21441,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * maker.
 	 */
 	private void ownAnnotationLines(Making making, List<LispVal> generated) {
-		this.ownAnnotationNumbers.clear();
+		if (!this.stands) {
+			this.ownAnnotationNumbers.clear();
+		}
 		this.linedAnnotations.clear();
 		// count the annotations first: a line makes the holder classes its annotations
 		// need, which a program the lines are not for makes none of
@@ -21060,7 +21451,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (Map.Entry<JavaType, LispVal> object : List.copyOf(making.made().entrySet())) {
 			if (object.getKey() instanceof ClassType named && ownAnnotationLineable(named.declaration())
 					&& this.jdkMembers.containsKey(((LispSymbol) object.getValue()).name())) {
-				count += ownAnnotationCount(named.declaration());
+				count += standing(Part.ANNOTATION_COUNT, named.declaration(),
+						() -> ownAnnotationCount(named.declaration()));
 			}
 		}
 		if (count < OWN_ANNOTATION_LINES) {
@@ -21077,7 +21469,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (members == null) {
 				continue;
 			}
-			String line = ownAnnotationsLine(named.declaration());
+			String line = standing(Part.ANNOTATION_LINE, named.declaration(),
+					() -> ownAnnotationsLine(named.declaration()));
 			if (line.isEmpty()) {
 				continue;
 			}
@@ -21088,7 +21481,6 @@ final class JavaLowering implements JavaEmitter.Context {
 							line));
 		}
 		if (this.ownAnnotationNumbers.size() < OWN_ANNOTATION_LINES) {
-			this.ownAnnotationNumbers.clear();
 			return;
 		}
 		this.linedAnnotations.addAll(lines);
@@ -21385,6 +21777,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		if ((kinds & 1 << 1) != 0) {
 			jdkFieldUses(declaration, row);
 		}
+		return standing(Part.JDK_MEMBERS, declaration, jdkConstructorsHeld(declaration, row),
+				() -> jdkMembersAnswered(declaration, row, object, kind, kinds, asked, reached, made, inits, forms));
+	}
+
+	private LispVal jdkMembersAnswered(JavaClass declaration, JavaJdkMembers.Type row, LispVal object, LispSymbol kind,
+			int kinds, Asked asked, Set<String> reached, Map<JavaType, LispVal> made, List<LispVal> inits,
+			List<LispVal> forms) {
 		int test = this.jdkArms.testOf.getOrDefault(declaration, -1);
 		List<LispVal> answer = new ArrayList<>(List.of(cl("case"), kind));
 		String methods = null;
@@ -21417,6 +21816,35 @@ final class JavaLowering implements JavaEmitter.Context {
 				new JdkMembers(methods, fields, row.module, jdkFlags(row), test, constructors, null, gathered, null));
 		return list(answer);
 	}
+
+	/**
+	 * How many of a class of the JDK's constructors the compiled program holds, where
+	 * answers stand ({@link #standing}): those of its constructors do while it stays.
+	 */
+	private int jdkConstructorsHeld(JavaClass declaration, JavaJdkMembers.Type row) {
+		if (this.making == 0) {
+			return 0;
+		}
+		List<Method> constructors = this.jdkConstructing.get(declaration);
+		if (constructors == null) {
+			constructors = new ArrayList<>();
+			for (JavaJdkMembers.Member member : row.constructors) {
+				Method implementation = jdkImplementation(declaration, row, member);
+				if (implementation != null) {
+					constructors.add(implementation);
+				}
+			}
+			this.jdkConstructing.put(declaration, constructors);
+		}
+		int held = 0;
+		for (Method constructor : constructors) {
+			held += inProgram(declaration, constructor) ? 1 : 0;
+		}
+		return held;
+	}
+
+	/** The library's constructors a class of the JDK's are made with. */
+	private final Map<JavaClass, List<Method>> jdkConstructing = new IdentityHashMap<>();
 
 	/**
 	 * The arm of a class of the JDK in {@code %class-members} ({@link #jdkMembers}) with
@@ -21946,7 +22374,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			// the arm an earlier buffer made of this number, which this buffer's forms
 			// replace; an arm's key is the text of its forms
-			String text = java.util.Arrays.toString(forms);
+			String text = Arrays.toString(forms);
 			Map<Integer, String> owner = this.owners.computeIfAbsent(arms, (made) -> new HashMap<>());
 			String earlier = owner.get(known);
 			JdkArm replaced = earlier == null || earlier.equals(text) ? null : arms.get(earlier);
@@ -22496,20 +22924,57 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		this.jdkArms.used = true;
 		boolean any = false;
-		for (JavaJdkMembers.Member member : row.methods) {
-			Method implementation = jdkImplementation(declaration, row, member);
-			if (implementation != null && inProgram(declaration, implementation)) {
-				any = true;
-				if (member.parameters().isEmpty() || asked.arguments()) {
-					this.jdkArms.useOf.put(member,
-							this.jdkArms.number("m" + declaration.binaryName + "." + member.index(), this.jdkArms.calls,
-									jdkCall(declaration, member, implementation, JDK_VALUE, JDK_GIVEN)));
-				}
+		List<Uncalled> left = new ArrayList<>();
+		List<Uncalled> before = stood(Part.JDK_CALLS, declaration, 0);
+		if (before == null) {
+			for (JavaJdkMembers.Member member : row.methods) {
+				Method implementation = jdkImplementation(declaration, row, member);
+				any |= implementation != null
+						&& jdkMethodCalled(declaration, new Uncalled(member, implementation), asked, left);
 			}
 		}
+		else {
+			for (Uncalled each : before) {
+				any |= jdkMethodCalled(declaration, each, asked, left);
+			}
+		}
+		stands(Part.JDK_CALLS, declaration, 0, left);
 		if (any) {
 			jdkTestNumber(declaration);
 		}
+	}
+
+	/**
+	 * A method of a class of the JDK whose call is not numbered yet, as the compiled
+	 * program did not hold what it runs, and what that is.
+	 */
+	private record Uncalled(JavaJdkMembers.Member member, Method implementation) {
+	}
+
+	/**
+	 * Numbers the call of a class of the JDK's method, where the compiled program holds
+	 * what it runs ({@link #jdkMethodCalls}).
+	 * @param left where the method is put that a later making asks again: one the program
+	 * does not hold, or whose call goes to a body of any class made under the one
+	 * declaring it
+	 * @return whether the program holds it
+	 */
+	private boolean jdkMethodCalled(JavaClass declaration, Uncalled each, Asked asked, List<Uncalled> left) {
+		JavaJdkMembers.Member member = each.member();
+		Method implementation = each.implementation();
+		if (!inProgram(declaration, implementation)) {
+			left.add(each);
+			return false;
+		}
+		if (member.parameters().isEmpty() || asked.arguments()) {
+			this.jdkArms.useOf.put(member, this.jdkArms.number("m" + declaration.binaryName + "." + member.index(),
+					this.jdkArms.calls, jdkCall(declaration, member, implementation, JDK_VALUE, JDK_GIVEN)));
+		}
+		if (implementation.emitter != null && !implementation.isStatic
+				&& (implementation.isProtected || implementation.owner.isAbstract)) {
+			left.add(each);
+		}
+		return true;
 	}
 
 	private void jdkTestNumber(JavaClass declaration) {
@@ -22700,9 +23165,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		this.jdkArms.used = true;
 		boolean any = false;
-		for (JavaJdkMembers.Member member : row.fields) {
+		List<JavaJdkMembers.Member> left = new ArrayList<>();
+		List<JavaJdkMembers.Member> before = stood(Part.JDK_READS, declaration, 0);
+		for (JavaJdkMembers.Member member : before != null ? before : row.fields) {
 			Field field = jdkField(declaration, member);
-			if (field == null || !readable(field)) {
+			if (field == null) {
+				continue;
+			}
+			if (!readable(field)) {
+				left.add(member);
 				continue;
 			}
 			any = true;
@@ -22729,6 +23200,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.jdkArms.useOf.put(member, this.jdkArms.number("f" + declaration.binaryName + "." + member.name(),
 					this.jdkArms.uses, read, write));
 		}
+		stands(Part.JDK_READS, declaration, 0, left);
 		if (any) {
 			jdkTestNumber(declaration);
 		}
@@ -25240,7 +25712,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					false, false, null, null, false);
 			constructor.passesTo = above;
 			made.methods.add(constructor);
-			this.classes.changed();
+			this.classes.grown();
 		}
 		if (creation.type().diamond() && !this.loweredLocals.contains(made)) {
 			int forms = this.functions.size();
@@ -27181,7 +27653,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (this.order.decide(this.initEffects, this::defaulting, reached,
 					from -> JavaInitOrder.reached(from, this.methodEffects),
 					type -> known.computeIfAbsent(type, asked -> immutable(asked, new HashSet<>())))) {
-				this.classes.changed();
+				this.classes.grown();
 			}
 		}
 		boolean threads = scheduled();
@@ -27352,7 +27824,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (this.order.failing(anyFailing)) {
 			// a catch clause above what such an initialization raises makes it
-			this.classes.changed();
+			this.classes.grown();
 		}
 		if (this.order.marking(marks && anyFailing)) {
 			// a finally puts the mark aside while it runs
@@ -27636,7 +28108,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (this.classes.reached.size() != known) {
 			// what this reaches of the library is lowered by one more pass
-			this.classes.changed();
+			this.classes.grown();
 		}
 		// every thrown object is taken, its test the run time's reading of one; where an
 		// error of the run time is wrapped, every error

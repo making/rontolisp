@@ -143,6 +143,9 @@ public final class UsocketLibrary {
 	 * @return the program with the usocket library spliced in when used
 	 */
 	public static List<LispVal> process(List<LispVal> program) {
+		if (!PackageReferences.possible(program, LispNames.USOCKET_PKG)) {
+			return program;
+		}
 		Walker walker = new Walker();
 		for (LispVal form : program) {
 			walker.trackTopLevelInPackage(form);
