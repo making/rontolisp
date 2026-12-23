@@ -118,11 +118,11 @@ class ServeRingComponentE2eTest {
 					.POST(HttpRequest.BodyPublishers.ofByteArray(upload))
 					.build(), HttpResponse.BodyHandlers.ofString())
 				.body()).as("the body an InputStream of the request's octets")
-				.isEqualTo("[:org.eclipse.jetty.ee9.nested.HttpInput true 5 255 254 [65 195 169]]");
+				.isEqualTo("[org.eclipse.jetty.ee9.nested.HttpInput true 5 255 254 [65 195 169]]");
 			assertThat(client
 				.send(HttpRequest.newBuilder(uri(port, "/octets")).build(), HttpResponse.BodyHandlers.ofString())
 				.body()).as("an empty one without a body")
-				.isEqualTo("[:org.eclipse.jetty.ee9.nested.HttpInput true 0 -1 -1 []]");
+				.isEqualTo("[org.eclipse.jetty.ee9.nested.HttpInput true 0 -1 -1 []]");
 			assertThat(client
 				.send(HttpRequest.newBuilder(uri(port, "/relay"))
 					.POST(HttpRequest.BodyPublishers.ofByteArray(upload))
