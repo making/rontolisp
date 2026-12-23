@@ -226,7 +226,7 @@ public final class AsdfRuntimeLibrary {
 				|| !(cons.cdr() instanceof LispCons rest) || !(rest.car() instanceof LispSymbol defined)) {
 			return;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(defined.name());
+		PackageRegistry.QualifiedName qn = defined.qualifiedName();
 		if (qn == null) {
 			return;
 		}
@@ -261,7 +261,7 @@ public final class AsdfRuntimeLibrary {
 				if (options.get(i) instanceof LispSymbol key
 						&& (":READER".equals(key.name()) || ":ACCESSOR".equals(key.name()))
 						&& options.get(i + 1) instanceof LispSymbol reader) {
-					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(reader.name());
+					PackageRegistry.QualifiedName qn = reader.qualifiedName();
 					if (qn != null) {
 						functions.add(qn.member());
 					}
@@ -827,7 +827,7 @@ public final class AsdfRuntimeLibrary {
 				continue;
 			}
 			if (val instanceof LispSymbol sym) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+				PackageRegistry.QualifiedName qn = sym.qualifiedName();
 				if (qn != null && (AsdfExports.isAsdfFamily(qn.pkg())
 						|| LispNames.QL_PKG.equals(qn.pkg()) && LispNames.QUICKLOAD.equals(qn.member()))) {
 					members.add(LispNames.QL_PKG.equals(qn.pkg()) ? LispNames.LOAD_SYSTEM : qn.member());

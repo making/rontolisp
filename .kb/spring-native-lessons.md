@@ -445,4 +445,30 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
   - `WasmRefTypeFolder` 5.6: the walks 3.7, the decode of each walked body 1.3.
   - `PackageRegistry.splitQualified` 9.9 CPU s over all threads and phases (3.5% of the
     compile's samples): `indexOf(':')` over names that hold none, the lowering's long
-    ones most of it.
+    ones most of it. By the tree `ae2f3ec29` 11.4 (load 27 rising to 78): the vectorized
+    stub 45% of it, `String.indexOf` around it (the string's fields loaded) 38%, the
+    table of qualified names 5%; none in the lowering's two passes, 7 s on the main thread.
+- **Kept, the walks' splits and identity sets (2026-12-23)**: a symbol keeps its package
+  split ([packages.md](packages.md), "A symbol keeps its split"), the walk for the literals
+  two sites share and the image's walk for the texts it spells meet a form's own conses
+  ([quoted-data.md](quoted-data.md), "A node two literals reach is one object";
+  `StartupImage.Image.spelledTexts`). The first two against the tree `ae2f3ec29`, two
+  binaries of it built alike (phase marks, JFR, no profile), started together, the Worker;
+  wall s (the main thread's CPU s):
+
+  | load | before | after |
+  | --- | --- | --- |
+  | 21 rising to 283 | 623.8 (266.1) | 612.7 (256.3) |
+  | 244 falling to 146 | 486.5 (236.5) | 472.8 (228.0) |
+  | 146 falling to 121 | 479.8 (272.5) | 464.1 (253.1) |
+
+  11 to 16 s of wall, 8.5 to 19.4 of the main thread; the six modules the same bytes
+  (3,986,925 / 2,039,462 `ba11ea18d3e5d845`), and so the Java examples' 73 compile legs and
+  400 of the 401 examples' compiles that succeed, the other a JVM class that carries the
+  compiler (`clojure/macros.clj`): the program's classes the same, the compiler's not. The medians by phase, main thread: the library splices
+  -2.5, the backend behind the expansion -2.6, the pruner -1.4, the start-up run -1.2,
+  the package resolution -0.6, the scans in front of the expansion -0.6. In one profiled
+  compile of all three: `splitQualified` and `qualifiedName` 151 samples of 10 ms where
+  `splitQualified` was 1,138, `QuotedSharing.of` 51 where it was 188, `spelledTexts` 40
+  where it was 112. **Measured, not taken**: `LispTrees.rebuildSpine`'s two lists and
+  their arrays as one array (209 samples against 232, within a run's spread).

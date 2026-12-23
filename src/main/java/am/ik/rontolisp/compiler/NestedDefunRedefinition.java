@@ -242,7 +242,7 @@ public final class NestedDefunRedefinition {
 					|| !(cons.cdr() instanceof LispCons argCell)) {
 				continue;
 			}
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+			PackageRegistry.QualifiedName qn = head.qualifiedName();
 			if (qn == null || !LispNames.RONTOLISP_PKG.equals(qn.pkg())
 					|| !(LispNames.JVM_EXPORT.equals(qn.member()) || LispNames.WASM_EXPORT.equals(qn.member()))) {
 				continue;

@@ -61,7 +61,7 @@ public record JvmExportDirective(String name, String methodName, List<BoundaryTy
 	 */
 	public static boolean isExportForm(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym) {
-			var qn = PackageRegistry.splitQualified(sym.name());
+			var qn = sym.qualifiedName();
 			return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && LispNames.JVM_EXPORT.equals(qn.member());
 		}
 		return false;

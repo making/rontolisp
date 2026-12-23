@@ -12728,7 +12728,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						return true;
 					}
 					default -> {
-						PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+						PackageRegistry.QualifiedName qn = sym.qualifiedName();
 						if (qn != null && LispNames.USOCKET_PKG.equals(qn.pkg())) {
 							switch (qn.member()) {
 								case LispNames.USOCKET_WITH_CLIENT_SOCKET, LispNames.USOCKET_WITH_CONNECTED_SOCKET,
@@ -16812,7 +16812,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		switch (form) {
 			case LispSymbol sym -> {
 				out.add(sym.name());
-				String member = LispSymbol.memberName(sym.name());
+				String member = sym.memberName();
 				if (!member.equals(sym.name())) {
 					out.add(member);
 				}

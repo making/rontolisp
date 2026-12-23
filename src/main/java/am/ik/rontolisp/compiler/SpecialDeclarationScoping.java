@@ -878,7 +878,7 @@ public final class SpecialDeclarationScoping {
 						|| !(spec.car() instanceof LispSymbol op)) {
 					continue;
 				}
-				String specifier = member(op.name());
+				String specifier = op.unqualifiedName();
 				int from = switch (specifier) {
 					case LispNames.SPECIAL, "OPTIMIZE", "INLINE", "NOTINLINE", "FTYPE", "DECLARATION" -> -1;
 					case "TYPE" -> 2;
@@ -920,13 +920,8 @@ public final class SpecialDeclarationScoping {
 
 		// The keyword LambdaLists derives for a key variable spelled without one.
 		private static LispSymbol keywordFor(LispSymbol var) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(var.name());
+			PackageRegistry.QualifiedName qn = var.qualifiedName();
 			return new LispSymbol(":" + (qn == null ? var.name() : qn.member()));
-		}
-
-		private static String member(String name) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-			return qn == null ? name : qn.member();
 		}
 
 		private static LispVal list(LispVal... elements) {

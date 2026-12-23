@@ -1242,11 +1242,8 @@ turn keeps every request from being answered.
 
 - A `--native` executable takes the next request at a thread's turn, and where no thread
   can go on: a handler that waits -- asleep, for a thread, for the reply to a request it
-  sent -- lets it in, and a thread turning in a loop lets it in at its turn. Once a thread
-  has waited for a socket, a turn waits for sockets instead and takes no request there: a
-  loop turning in a program that had one then holds the next request back until no thread
-  can go on. With no thread left that can go on, the executable waits for the next
-  request.
+  sent -- lets it in, and a thread turning in a loop lets it in at its turn. With no
+  thread left that can go on, the executable waits for the next request.
 - Under `wasmtime serve` a handler that waits -- asleep, for a thread, for the reply to a
   request it sent, for what another request brings -- leaves its instance to the host,
   which hands that instance other requests meanwhile:

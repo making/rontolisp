@@ -1849,7 +1849,7 @@ public final class StartupImage {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(head.name());
+		PackageRegistry.QualifiedName qn = head.qualifiedName();
 		return qn != null ? qn.member() : head.name();
 	}
 
@@ -5454,21 +5454,27 @@ public final class StartupImage {
 			for (Written written : this.run.written) {
 				texts.add(decode(written.bytes()));
 			}
-			Set<LispVal> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-			ArrayDeque<LispVal> work = new ArrayDeque<>(forms);
-			while (!work.isEmpty()) {
-				LispVal next = work.pop();
-				if (next instanceof LispString string) {
-					texts.add(string.value());
-				}
-				else if (next instanceof LispCons cons && seen.add(cons)) {
-					work.push(cons.cdr());
-					work.push(cons.car());
-				}
-				else if (next instanceof LispArray array && seen.add(array)) {
-					for (LispVal element : array.data()) {
-						if (element != null) {
-							work.push(element);
+			// a form's own nodes met: what two forms share is walked again by the second,
+			// its texts already taken -- one set over every node of the program grew
+			// and rehashed out of the cache
+			ArrayDeque<LispVal> work = new ArrayDeque<>();
+			for (LispVal form : forms) {
+				Set<LispVal> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+				work.push(form);
+				while (!work.isEmpty()) {
+					LispVal next = work.pop();
+					if (next instanceof LispString string) {
+						texts.add(string.value());
+					}
+					else if (next instanceof LispCons cons && seen.add(cons)) {
+						work.push(cons.cdr());
+						work.push(cons.car());
+					}
+					else if (next instanceof LispArray array && seen.add(array)) {
+						for (LispVal element : array.data()) {
+							if (element != null) {
+								work.push(element);
+							}
 						}
 					}
 				}

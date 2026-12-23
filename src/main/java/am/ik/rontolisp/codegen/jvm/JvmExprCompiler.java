@@ -615,7 +615,7 @@ final class JvmExprCompiler {
 				compileExpr(withoutIgnored, ctx, className);
 				return;
 			}
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			PackageRegistry.QualifiedName qn = sym.qualifiedName();
 			if (qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg())) {
 				if (LispNames.VERSION.equals(qn.member())) {
 					JvmVersionCompiler.compile(cons, ctx, className);

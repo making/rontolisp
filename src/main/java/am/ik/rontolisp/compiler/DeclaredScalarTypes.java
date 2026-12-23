@@ -58,14 +58,14 @@ public final class DeclaredScalarTypes {
 				continue;
 			}
 			if (!(form instanceof LispCons cons) || !cons.isProperList() || !(cons.car() instanceof LispSymbol head)
-					|| !LispNames.DECLARE.equals(plainName(head.name()))) {
+					|| !LispNames.DECLARE.equals(head.unqualifiedName())) {
 				break;
 			}
 			List<LispVal> specifiers = cons.toList();
 			for (int i = 1; i < specifiers.size(); i++) {
 				if (!(specifiers.get(i) instanceof LispCons specifier) || !specifier.isProperList()
 						|| !(specifier.car() instanceof LispSymbol specHead)
-						|| !"TYPE".equals(plainName(specHead.name()))) {
+						|| !"TYPE".equals(specHead.unqualifiedName())) {
 					continue;
 				}
 				List<LispVal> parts = specifier.toList();
@@ -101,7 +101,7 @@ public final class DeclaredScalarTypes {
 			}
 			if (i == bodyExprs.size() - 1 && form instanceof LispCons wrapper && wrapper.isProperList()
 					&& wrapper.car() instanceof LispSymbol head && (LispNames.FN_BLOCK_INTERNAL.equals(head.name())
-							|| LispNames.BLOCK.equals(plainName(head.name())))
+							|| LispNames.BLOCK.equals(head.unqualifiedName()))
 					&& wrapper.toList().size() >= 3) {
 				List<LispVal> wrapped = wrapper.toList();
 				names.addAll(declaredDoubles(wrapped.subList(2, wrapped.size()), registry));
@@ -197,7 +197,7 @@ public final class DeclaredScalarTypes {
 
 	private static boolean isDeclareForm(LispVal form) {
 		return form instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol head
-				&& LispNames.DECLARE.equals(plainName(head.name()));
+				&& LispNames.DECLARE.equals(head.unqualifiedName());
 	}
 
 	/**

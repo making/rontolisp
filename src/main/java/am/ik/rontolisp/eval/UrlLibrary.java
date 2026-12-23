@@ -97,6 +97,17 @@ public final class UrlLibrary {
 	}
 
 	/**
+	 * As {@link #isUrlFunction(String)}, of a symbol: read off its
+	 * {@link LispSymbol#qualifiedName()}.
+	 * @param symbol the symbol
+	 * @return whether it is one
+	 */
+	public static boolean isUrlFunction(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
+		return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && URL_FUNCTIONS.contains(qn.member());
+	}
+
+	/**
 	 * The compile-path pre-pass: when the program references any URL-library function (a
 	 * {@code rontolisp:}/{@code rontolisp::} qualified spelling anywhere, or a bare
 	 * exported name while {@code (in-package rontolisp)} is in effect), prepends the
@@ -126,7 +137,7 @@ public final class UrlLibrary {
 
 		private void trackTopLevelInPackage(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case LispString str -> str.value();
@@ -136,11 +147,6 @@ public final class UrlLibrary {
 			}
 		}
 
-		private static String member(String name) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-			return qn == null ? name : qn.member();
-		}
-
 		private void detect(LispVal form) {
 			while (true) {
 				if (this.found) {
@@ -148,7 +154,7 @@ public final class UrlLibrary {
 				}
 				switch (form) {
 					case LispSymbol sym -> {
-						if (isUrlFunction(sym.name()) || (LispNames.RONTOLISP_PKG.equals(this.currentPackage)
+						if (isUrlFunction(sym) || (LispNames.RONTOLISP_PKG.equals(this.currentPackage)
 								&& URL_FUNCTIONS.contains(sym.name()))) {
 							this.found = true;
 						}

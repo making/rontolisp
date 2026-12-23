@@ -1035,7 +1035,7 @@ public final class PackageResolver {
 	}
 
 	private boolean isUiopOperator(LispSymbol op) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		return qn != null && UiopExports.isUiopFamily(this.registry.canonicalName(qn.pkg()));
 	}
 
@@ -1046,7 +1046,7 @@ public final class PackageResolver {
 	 * symbol.
 	 */
 	private boolean isDefinePackageOperator(LispSymbol op) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		if (qn == null) {
 			return false;
 		}
@@ -1055,7 +1055,7 @@ public final class PackageResolver {
 	}
 
 	private boolean isMglPaxOperator(LispSymbol op) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		return qn != null && LispNames.MGL_PAX_PKG.equals(this.registry.canonicalName(qn.pkg()));
 	}
 
@@ -1072,8 +1072,8 @@ public final class PackageResolver {
 			if (part instanceof LispCons entry && entry.car() instanceof LispSymbol entrySym && !entrySym.isKeyword()) {
 				// The entry is read under the current package: a bare name is that
 				// package's symbol, the spelling the reader would have given it.
-				names.add(PackageRegistry.splitQualified(entrySym.name()) != null || entrySym.name().startsWith("#:")
-						? entrySym.name() : internSpellingOnly(entrySym.name()));
+				names.add(entrySym.qualifiedName() != null || entrySym.name().startsWith("#:") ? entrySym.name()
+						: internSpellingOnly(entrySym.name()));
 			}
 		}
 		if (!names.isEmpty()) {
@@ -1281,8 +1281,8 @@ public final class PackageResolver {
 					spellings.add(ownSpellingOf(target, sym.name().substring(1)));
 				case LispSymbol sym when sym.name().startsWith("#:") ->
 					spellings.add(ownSpellingOf(target, sym.name().substring(2)));
-				case LispSymbol sym -> spellings.add(PackageRegistry.splitQualified(sym.name()) != null ? sym.name()
-						: internSpellingOnly(sym.name()));
+				case LispSymbol sym ->
+					spellings.add(sym.qualifiedName() != null ? sym.name() : internSpellingOnly(sym.name()));
 				case LispTrue ignored -> spellings.add("T");
 				case LispNil ignored -> spellings.add("NIL");
 				default -> {
@@ -1804,8 +1804,8 @@ public final class PackageResolver {
 		}
 		return switch (datum) {
 			case LispString str -> str.value();
-			case LispSymbol sym -> sym.name().startsWith("#:") ? sym.name().substring(2) : sym.name().startsWith(":")
-					? sym.name().substring(1) : datum == arg ? null : LispSymbol.memberName(sym.name());
+			case LispSymbol sym -> sym.name().startsWith("#:") ? sym.name().substring(2)
+					: sym.name().startsWith(":") ? sym.name().substring(1) : datum == arg ? null : sym.memberName();
 			default -> null;
 		};
 	}
@@ -2770,7 +2770,7 @@ public final class PackageResolver {
 			case LispNames.PROGN, LispNames.EVAL_WHEN ->
 				topLevelMembers(cons, member).stream().anyMatch(PackageResolver::isReadPackageDirective);
 			// uiop's or mgl-pax's, whichever nickname qualifies it: the resolution asks.
-			case LispNames.DEFINE_PACKAGE -> PackageRegistry.splitQualified(op.name()) != null;
+			case LispNames.DEFINE_PACKAGE -> op.qualifiedName() != null;
 			case LispNames.IN_PACKAGE, LispNames.DEFPACKAGE, LispNames.PUSH_PACKAGE, LispNames.POP_PACKAGE,
 					LispNames.USE_PACKAGE, LispNames.UNUSE_PACKAGE, LispNames.IMPORT, LispNames.SHADOWING_IMPORT,
 					LispNames.EXPORT, LispNames.UNEXPORT ->
@@ -2976,7 +2976,7 @@ public final class PackageResolver {
 			// A symbol designates its symbol-name: a keyword (:cl-user), an uninterned
 			// symbol (#:cl-user, the common defpackage idiom), a bare symbol (cl-user)
 			// or a qualified one ((:shadow cl:let) names "LET", not the symbol).
-			case LispSymbol sym -> LispSymbol.memberName(sym.name());
+			case LispSymbol sym -> sym.memberName();
 			// nil and t are symbols as well (contextl's cxcl exports every
 			// closer-common-lisp external, these two among them).
 			case LispNil nil -> "NIL";
@@ -3088,7 +3088,7 @@ public final class PackageResolver {
 		if (!(name instanceof LispSymbol nameSym) || nameSym.isKeyword() || namesInternPackage(nameOrHeader)) {
 			return resolved;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(nameSym.name());
+		PackageRegistry.QualifiedName qn = nameSym.qualifiedName();
 		if ((qn == null ? LispNames.CL_USER_PKG : qn.pkg()).equals(pkg)) {
 			return resolved;
 		}
@@ -3344,7 +3344,7 @@ public final class PackageResolver {
 		}
 		LispVal car = resolveForm(cons.car());
 		if (car instanceof LispSymbol op) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+			PackageRegistry.QualifiedName qn = op.qualifiedName();
 			if (qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg())) {
 				if (LispNames.WASM_IMPORT.equals(qn.member()) || LispNames.WASM_EXPORT.equals(qn.member())) {
 					return resolveWasmDirective(op, cons);
@@ -3528,7 +3528,7 @@ public final class PackageResolver {
 			return sym;
 		}
 		String name = sym.name();
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
+		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		if (qn != null) {
 			return resolveQualified(qn);
 		}
@@ -5101,7 +5101,7 @@ public final class PackageResolver {
 	}
 
 	private static String operatorMember(LispSymbol op) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		return qn == null ? op.name() : qn.member();
 	}
 
@@ -5386,8 +5386,7 @@ public final class PackageResolver {
 	 */
 	private static void collectQualifiedSymbols(LispVal form, java.util.Set<String> into) {
 		if (form instanceof LispSymbol sym) {
-			if (!sym.isKeyword() && !sym.name().startsWith("#:")
-					&& PackageRegistry.splitQualified(sym.name()) != null) {
+			if (!sym.isKeyword() && !sym.name().startsWith("#:") && sym.qualifiedName() != null) {
 				into.add(sym.name());
 			}
 			return;

@@ -157,7 +157,8 @@ public final class UnreadCharLibrary {
 		List<LispVal> out = new ArrayList<>();
 		for (LispVal form : forms()) {
 			if (filePosition || !(form instanceof LispCons defun && defun.cdr() instanceof LispCons rest
-					&& rest.car() instanceof LispSymbol name && FILE_POSITION_DEFUNS.contains(member(name.name())))) {
+					&& rest.car() instanceof LispSymbol name
+					&& FILE_POSITION_DEFUNS.contains(name.unqualifiedName()))) {
 				out.add(form);
 			}
 		}
@@ -200,7 +201,7 @@ public final class UnreadCharLibrary {
 			form = cons.cdr();
 		}
 		if (form instanceof LispSymbol sym) {
-			return LispNames.FILE_POSITION.equals(member(sym.name()));
+			return LispNames.FILE_POSITION.equals(sym.unqualifiedName());
 		}
 		return false;
 	}
@@ -213,7 +214,7 @@ public final class UnreadCharLibrary {
 			form = cons.cdr();
 		}
 		if (form instanceof LispSymbol sym) {
-			return LispNames.UNREAD_CHAR.equals(member(sym.name()));
+			return LispNames.UNREAD_CHAR.equals(sym.unqualifiedName());
 		}
 		return false;
 	}
@@ -223,7 +224,7 @@ public final class UnreadCharLibrary {
 			return form;
 		}
 		if (cons.car() instanceof LispSymbol op) {
-			String opName = member(op.name());
+			String opName = op.unqualifiedName();
 			// Quoted data is data, and the library's own defuns must keep calling the
 			// built-ins their bodies name.
 			if (LispNames.isQuote(opName) || isLibraryDefun(cons, opName)) {
@@ -259,7 +260,7 @@ public final class UnreadCharLibrary {
 
 	private static boolean isLibraryDefun(LispCons cons, String opName) {
 		return LispNames.DEFUN.equals(opName) && cons.cdr() instanceof LispCons rest
-				&& rest.car() instanceof LispSymbol name && LIBRARY_DEFUNS.contains(member(name.name()));
+				&& rest.car() instanceof LispSymbol name && LIBRARY_DEFUNS.contains(name.unqualifiedName());
 	}
 
 	/**
@@ -439,11 +440,6 @@ public final class UnreadCharLibrary {
 
 	private static LispSymbol defunSymbol(String name) {
 		return new LispSymbol(LispNames.RONTOLISP_PKG + "::" + name);
-	}
-
-	private static String member(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 	private static LispVal listOf(LispVal... items) {

@@ -97,7 +97,7 @@ public record WasmImportDirective(String name, String module, String field, List
 	 */
 	public static boolean isImportForm(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol sym) {
-			var qn = PackageRegistry.splitQualified(sym.name());
+			var qn = sym.qualifiedName();
 			return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && LispNames.WASM_IMPORT.equals(qn.member());
 		}
 		return false;

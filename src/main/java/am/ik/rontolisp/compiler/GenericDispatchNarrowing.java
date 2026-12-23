@@ -156,7 +156,7 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 		LispVal node = form;
 		while (node instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol head) {
-				String member = memberOf(head.name());
+				String member = head.unqualifiedName();
 				if (LispNames.ASYNC_DEFUN.equals(member) || LispNames.ASYNC_LAMBDA.equals(member)
 						|| LispNames.AWAIT.equals(member)) {
 					return true;
@@ -301,12 +301,12 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 							&& rest.cdr() instanceof LispCons afterName) {
 						Unit unit = new Unit(name.name(), afterName.car(), listElements(afterName.cdr()));
 						this.units.put(name.name(), unit);
-						this.unitsByMember.computeIfAbsent(memberOf(name.name()), k -> new ArrayList<>()).add(unit);
+						this.unitsByMember.computeIfAbsent(name.unqualifiedName(), k -> new ArrayList<>()).add(unit);
 						continue;
 					}
 					if (LispNames.DEFMACRO.equals(head.name()) && rest.car() instanceof LispSymbol name) {
 						this.macroNames.add(name.name());
-						this.macroNames.add(memberOf(name.name()));
+						this.macroNames.add(name.unqualifiedName());
 					}
 				}
 				this.rootForms.add(form);
@@ -513,7 +513,7 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 				}
 				if (LispNames.FUNCTION.equals(name)) {
 					if (cons.cdr() instanceof LispCons cell && cell.car() instanceof LispSymbol named) {
-						this.escapeMember(memberOf(named.name()));
+						this.escapeMember(named.unqualifiedName());
 					}
 					else {
 						this.escapeQuotedData(cons.cdr());
@@ -561,7 +561,7 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 					}
 				}
 				else {
-					this.escapeMember(memberOf(sym.name()));
+					this.escapeMember(sym.unqualifiedName());
 				}
 				return;
 			}

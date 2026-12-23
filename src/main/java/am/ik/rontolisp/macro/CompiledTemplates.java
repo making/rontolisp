@@ -131,7 +131,7 @@ public final class CompiledTemplates {
 				|| !(rest.cdr() instanceof LispNil)) {
 			return null;
 		}
-		String member = LispSymbol.memberName(op.name());
+		String member = op.memberName();
 		if (LispNames.isQuote(member)) {
 			return rest.car();
 		}

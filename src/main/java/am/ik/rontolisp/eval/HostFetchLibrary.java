@@ -179,7 +179,7 @@ public final class HostFetchLibrary {
 			form = cons.cdr();
 		}
 		if (form instanceof LispSymbol sym) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			PackageRegistry.QualifiedName qn = sym.qualifiedName();
 			return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && LispNames.FETCH.equals(qn.member());
 		}
 		return false;
@@ -364,7 +364,7 @@ public final class HostFetchLibrary {
 			form = cons.cdr();
 		}
 		if (form instanceof LispSymbol sym) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			PackageRegistry.QualifiedName qn = sym.qualifiedName();
 			return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && "%JAVA-HTTP-LAUNCHED".equals(qn.member());
 		}
 		return false;

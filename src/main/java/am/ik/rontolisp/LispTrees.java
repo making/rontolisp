@@ -730,7 +730,7 @@ public final class LispTrees {
 		private void descend(LispCons head) {
 			LispCons cell = head;
 			while (this.descended.add(cell)) {
-				if (cell.car() instanceof LispSymbol op && LispNames.isQuote(LispSymbol.memberName(op.name()))
+				if (cell.car() instanceof LispSymbol op && LispNames.isQuote(op.memberName())
 						&& cell.cdr() instanceof LispCons quoted && this.leading.contains(quoted.car())) {
 					quoted.setCar(wrap(quoted.car()));
 					return;

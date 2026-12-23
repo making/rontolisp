@@ -375,10 +375,10 @@ public final class GrayStreamsLibrary {
 		if (!(form instanceof am.ik.rontolisp.LispCons cons)) {
 			return false;
 		}
-		if (cons.car() instanceof am.ik.rontolisp.LispSymbol op && LispNames.DEFMETHOD.equals(member(op.name()))
+		if (cons.car() instanceof am.ik.rontolisp.LispSymbol op && LispNames.DEFMETHOD.equals(op.unqualifiedName())
 				&& cons.cdr() instanceof am.ik.rontolisp.LispCons rest
 				&& rest.car() instanceof am.ik.rontolisp.LispSymbol name
-				&& LispNames.GRAY_STREAM_READ_LINE.equals(member(name.name()))) {
+				&& LispNames.GRAY_STREAM_READ_LINE.equals(name.unqualifiedName())) {
 			for (LispVal part = rest.cdr(); part instanceof am.ik.rontolisp.LispCons cell; part = cell.cdr()) {
 				if (cell.car() instanceof am.ik.rontolisp.LispCons lambdaList) {
 					return lambdaList.car() instanceof am.ik.rontolisp.LispCons specialized
@@ -495,10 +495,10 @@ public final class GrayStreamsLibrary {
 		java.util.Set<String> names = new java.util.HashSet<>();
 		for (LispVal form : protocolForms()) {
 			if (form instanceof am.ik.rontolisp.LispCons cons && cons.car() instanceof am.ik.rontolisp.LispSymbol op
-					&& LispNames.DEFCLASS.equals(member(op.name()))
+					&& LispNames.DEFCLASS.equals(op.unqualifiedName())
 					&& cons.cdr() instanceof am.ik.rontolisp.LispCons rest
 					&& rest.car() instanceof am.ik.rontolisp.LispSymbol name) {
-				names.add(member(name.name()));
+				names.add(name.unqualifiedName());
 			}
 		}
 		return names;
@@ -522,7 +522,7 @@ public final class GrayStreamsLibrary {
 				|| !cons.isProperList()) {
 			return null;
 		}
-		String opName = member(op.name());
+		String opName = op.unqualifiedName();
 		if (!DEFINITION_OPS.contains(opName)) {
 			return null;
 		}
@@ -541,7 +541,7 @@ public final class GrayStreamsLibrary {
 	 */
 	private static boolean subclassesProtocol(LispVal form, java.util.Set<String> baseClasses) {
 		if (!(form instanceof am.ik.rontolisp.LispCons cons) || !(cons.car() instanceof am.ik.rontolisp.LispSymbol op)
-				|| !LispNames.DEFCLASS.equals(member(op.name())) || !cons.isProperList()) {
+				|| !LispNames.DEFCLASS.equals(op.unqualifiedName()) || !cons.isProperList()) {
 			return false;
 		}
 		List<LispVal> parts = cons.toList();
@@ -549,7 +549,7 @@ public final class GrayStreamsLibrary {
 			return false;
 		}
 		for (LispVal superClass : supers.toList()) {
-			if (superClass instanceof am.ik.rontolisp.LispSymbol name && baseClasses.contains(member(name.name()))) {
+			if (superClass instanceof am.ik.rontolisp.LispSymbol name && baseClasses.contains(name.unqualifiedName())) {
 				return true;
 			}
 		}
@@ -585,9 +585,9 @@ public final class GrayStreamsLibrary {
 	/** The on-use dispatch helper this form defines, or {@code null}. */
 	private static @Nullable String dispatchDefunName(LispVal form) {
 		if (form instanceof am.ik.rontolisp.LispCons cons && cons.car() instanceof am.ik.rontolisp.LispSymbol op
-				&& LispNames.DEFUN.equals(member(op.name())) && cons.cdr() instanceof am.ik.rontolisp.LispCons rest
+				&& LispNames.DEFUN.equals(op.unqualifiedName()) && cons.cdr() instanceof am.ik.rontolisp.LispCons rest
 				&& rest.car() instanceof am.ik.rontolisp.LispSymbol defName) {
-			String memberName = member(defName.name());
+			String memberName = defName.unqualifiedName();
 			return SPLICE_ON_USE.contains(memberName) ? memberName : null;
 		}
 		return null;
@@ -632,7 +632,7 @@ public final class GrayStreamsLibrary {
 		while (true) {
 			switch (form) {
 				case am.ik.rontolisp.LispSymbol sym -> {
-					return PROTOCOL_NAMES.contains(member(sym.name()));
+					return PROTOCOL_NAMES.contains(sym.unqualifiedName());
 				}
 				case am.ik.rontolisp.LispCons cons -> {
 					if (referencesProtocol(cons.car())) {
@@ -650,12 +650,12 @@ public final class GrayStreamsLibrary {
 	/** Whether the form is gray.lisp's own base-class defclass (already spliced). */
 	private static boolean definesProtocol(LispVal form) {
 		if (!(form instanceof am.ik.rontolisp.LispCons cons) || !(cons.car() instanceof am.ik.rontolisp.LispSymbol op)
-				|| !LispNames.DEFCLASS.equals(member(op.name()))
+				|| !LispNames.DEFCLASS.equals(op.unqualifiedName())
 				|| !(cons.cdr() instanceof am.ik.rontolisp.LispCons rest)
 				|| !(rest.car() instanceof am.ik.rontolisp.LispSymbol name)) {
 			return false;
 		}
-		am.ik.rontolisp.PackageRegistry.QualifiedName qn = am.ik.rontolisp.PackageRegistry.splitQualified(name.name());
+		am.ik.rontolisp.PackageRegistry.QualifiedName qn = name.qualifiedName();
 		return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg())
 				&& "FUNDAMENTAL-CHARACTER-OUTPUT-STREAM".equals(qn.member());
 	}
@@ -797,11 +797,12 @@ public final class GrayStreamsLibrary {
 		java.util.Set<String> owned = new java.util.HashSet<>();
 		for (LispVal form : program) {
 			if (form instanceof am.ik.rontolisp.LispCons cons && cons.car() instanceof am.ik.rontolisp.LispSymbol op
-					&& (LispNames.DEFMETHOD.equals(member(op.name())) || LispNames.DEFGENERIC.equals(member(op.name())))
+					&& (LispNames.DEFMETHOD.equals(op.unqualifiedName())
+							|| LispNames.DEFGENERIC.equals(op.unqualifiedName()))
 					&& cons.cdr() instanceof am.ik.rontolisp.LispCons rest
 					&& rest.car() instanceof am.ik.rontolisp.LispSymbol name
-					&& OWNABLE_OPERATORS.contains(member(name.name()))) {
-				owned.add(member(name.name()));
+					&& OWNABLE_OPERATORS.contains(name.unqualifiedName())) {
+				owned.add(name.unqualifiedName());
 			}
 		}
 		return owned;
@@ -819,11 +820,11 @@ public final class GrayStreamsLibrary {
 
 	private static @Nullable LispVal rewriteCall(am.ik.rontolisp.LispCons cons, am.ik.rontolisp.LispSymbol op,
 			RewriteContext ctx) {
-		String opName = member(op.name());
+		String opName = op.unqualifiedName();
 		// The dispatch defuns' own fallback calls must not rewrite into themselves.
 		if (LispNames.DEFUN.equals(opName) && cons.cdr() instanceof am.ik.rontolisp.LispCons rest
 				&& rest.car() instanceof am.ik.rontolisp.LispSymbol defName
-				&& DISPATCH_DEFUNS.contains(member(defName.name()))) {
+				&& DISPATCH_DEFUNS.contains(defName.unqualifiedName())) {
 			return cons;
 		}
 		// A read passing the recursive-p it ignores is rewritten without it first,

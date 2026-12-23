@@ -474,7 +474,7 @@ public final class SchemeLibrary {
 	private static boolean spellsBytevector(LispVal form) {
 		return switch (form) {
 			case LispIntVector vector -> vector.width() == 8;
-			case LispSymbol symbol -> LispNames.STRING_TO_OCTETS.equals(LispSymbol.memberName(symbol.name()));
+			case LispSymbol symbol -> LispNames.STRING_TO_OCTETS.equals(symbol.memberName());
 			case LispCons cons -> {
 				if (LispNames.unsignedByteWidth(cons) == 8) {
 					yield true;

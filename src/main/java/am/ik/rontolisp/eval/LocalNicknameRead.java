@@ -61,7 +61,7 @@ public final class LocalNicknameRead {
 	}
 
 	private static boolean isOperator(LispSymbol op, String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		return name.equals(qn == null ? op.name() : qn.member());
 	}
 

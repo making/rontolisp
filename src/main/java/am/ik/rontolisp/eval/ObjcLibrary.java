@@ -170,7 +170,10 @@ public final class ObjcLibrary {
 	 * @return {@code true} when resolving it needs the library
 	 */
 	public static boolean definesName(String symbolName) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
+		return definesName(PackageRegistry.splitQualified(symbolName));
+	}
+
+	private static boolean definesName(PackageRegistry.@Nullable QualifiedName qn) {
 		if (qn == null) {
 			return false;
 		}
@@ -463,7 +466,7 @@ public final class ObjcLibrary {
 				|| !(cons.cdr() instanceof LispCons rest)) {
 			return false;
 		}
-		String name = memberOf(op.name());
+		String name = op.unqualifiedName();
 		if (LispNames.USE_PACKAGE.equals(name)) {
 			return designatesObjc(rest.car()) || rest.car() instanceof LispCons quoted
 					&& quoted.cdr() instanceof LispCons designator && designatesObjc(designator.car());
@@ -494,11 +497,6 @@ public final class ObjcLibrary {
 		return LispNames.OBJC_PKG.equals(upper) || LispNames.COCOA_PKG.equals(upper) || LispNames.FLI_PKG.equals(upper);
 	}
 
-	private static String memberOf(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
-	}
-
 	private static final class Walker {
 
 		private boolean found;
@@ -507,7 +505,7 @@ public final class ObjcLibrary {
 
 		private void trackTopLevelInPackage(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case LispString str -> str.value();
@@ -515,11 +513,6 @@ public final class ObjcLibrary {
 				};
 				this.currentPackage = PackageRegistry.canonicalBuiltinName(name);
 			}
-		}
-
-		private static String member(String name) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-			return qn == null ? name : qn.member();
 		}
 
 		private void detect(LispVal form) {
@@ -530,10 +523,11 @@ public final class ObjcLibrary {
 				switch (form) {
 					case LispSymbol sym -> {
 						String name = sym.name();
-						if (definesName(name)) {
+						PackageRegistry.QualifiedName qn = sym.qualifiedName();
+						if (definesName(qn)) {
 							this.found = true;
 						}
-						else if (PackageRegistry.splitQualified(name) == null) {
+						else if (qn == null) {
 							String upper = name.toUpperCase(Locale.ROOT);
 							this.found = (LispNames.OBJC_PKG.equals(this.currentPackage)
 									&& PackageRegistry.objcBaseNames().contains(upper))

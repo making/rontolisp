@@ -902,7 +902,7 @@ public final class LoadInliner {
 	private static boolean selectsAPackage(List<LispVal> forms) {
 		for (LispVal form : forms) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op) {
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+				PackageRegistry.QualifiedName qn = op.qualifiedName();
 				String member = qn == null ? op.name() : qn.member();
 				if (LispNames.IN_PACKAGE.equals(member)) {
 					return true;
@@ -1236,7 +1236,7 @@ public final class LoadInliner {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		if (qn == null || !pkg.equals(qn.pkg()) || !member.equals(qn.member())) {
 			return null;
 		}
@@ -1259,7 +1259,7 @@ public final class LoadInliner {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+		PackageRegistry.QualifiedName qn = op.qualifiedName();
 		if (qn == null || !LispNames.QL_PKG.equals(qn.pkg()) || !LispNames.QUICKLOAD.equals(qn.member())) {
 			return null;
 		}
@@ -1356,7 +1356,7 @@ public final class LoadInliner {
 		}
 		List<LispVal> items = cons.toList();
 		if (items.size() < 2 || !(items.get(0) instanceof LispSymbol op)
-				|| !LispNames.LOAD.equals(LispMacroExpander.clOperatorSpelling(op.name()))) {
+				|| !LispNames.LOAD.equals(LispMacroExpander.clOperatorSpelling(op))) {
 			return null;
 		}
 		// A literal path is a string or a #P"..." pathname value; a computed one counts
@@ -1445,7 +1445,7 @@ public final class LoadInliner {
 
 	@Nullable private static List<LispVal> operatorForm(LispVal form, String operator) {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)
-				|| !operator.equals(LispMacroExpander.clOperatorSpelling(op.name()))) {
+				|| !operator.equals(LispMacroExpander.clOperatorSpelling(op))) {
 			return null;
 		}
 		return cons.toList();

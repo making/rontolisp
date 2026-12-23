@@ -363,7 +363,7 @@ public final class PureBuiltinFolder {
 						}
 					}
 					default -> {
-						for (LispVal place : WrittenPlaces.of(LispSymbol.memberName(op.name()), cons)) {
+						for (LispVal place : WrittenPlaces.of(op.memberName(), cons)) {
 							blockLiteralFunctionBinding(place, blocked);
 						}
 					}
@@ -393,7 +393,7 @@ public final class PureBuiltinFolder {
 
 	private static void block(LispSymbol name, Set<String> blocked) {
 		blocked.add(name.name());
-		blocked.add(LispSymbol.memberName(name.name()));
+		blocked.add(name.memberName());
 	}
 
 	// ------------------------------------------------------------------- the walker
@@ -985,7 +985,7 @@ public final class PureBuiltinFolder {
 			// Only the STRING result family: a list or vector result is an object with
 			// identity (.kb/concatenate-result-families.md).
 			if (args.size() < 2 || !(args.get(0) instanceof LispSymbol type)
-					|| !LispNames.STRING.equals(LispSymbol.memberName(type.name()))) {
+					|| !LispNames.STRING.equals(type.memberName())) {
 				return null;
 			}
 			StringBuilder sb = new StringBuilder();
@@ -1101,7 +1101,7 @@ public final class PureBuiltinFolder {
 			if (!(args.get(i) instanceof LispSymbol key) || !key.isKeyword()) {
 				return null;
 			}
-			switch (LispSymbol.memberName(key.name())) {
+			switch (key.memberName()) {
 				case "ELEMENT-TYPE" -> elementType = args.get(i + 1);
 				case "INITIAL-CONTENTS" -> contents = args.get(i + 1);
 				default -> {
@@ -1538,7 +1538,7 @@ public final class PureBuiltinFolder {
 	/** {@code symbol-name}: the package-stripped, marker-stripped spelling. */
 	private static @Nullable LispVal symbolName(LispVal value) {
 		return switch (value) {
-			case LispSymbol sym -> new LispString(LispSymbol.memberName(sym.name()));
+			case LispSymbol sym -> new LispString(sym.memberName());
 			case LispTrue ignored -> new LispString("T");
 			case LispNil ignored -> new LispString("NIL");
 			default -> null;

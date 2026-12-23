@@ -306,7 +306,7 @@ public final class JsonLibrary {
 			while (true) {
 				switch (form) {
 					case LispSymbol sym -> {
-						return matches(sym.name(), LispNames.JSON_STRINGIFY);
+						return matches(sym, LispNames.JSON_STRINGIFY);
 					}
 					case LispCons cons -> {
 						if (mentionsStringify(cons.car())) {
@@ -325,7 +325,7 @@ public final class JsonLibrary {
 
 		private void trackTopLevelInPackage(LispVal form) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case LispString str -> str.value();
@@ -333,11 +333,6 @@ public final class JsonLibrary {
 				};
 				this.currentPackage = PackageRegistry.canonicalBuiltinName(name);
 			}
-		}
-
-		private static String member(String name) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-			return qn == null ? name : qn.member();
 		}
 
 		// Identity-preserving: a form this walk did not rewrite is handed back as it came
@@ -351,7 +346,7 @@ public final class JsonLibrary {
 		private @Nullable LispVal rewriteNode(LispVal form) {
 			return switch (form) {
 				case LispSymbol sym -> {
-					if (names(sym.name())) {
+					if (names(sym)) {
 						this.found = true;
 					}
 					yield sym;
@@ -362,13 +357,13 @@ public final class JsonLibrary {
 		}
 
 		private @Nullable LispVal rewriteCons(LispCons cons) {
-			if (cons.car() instanceof LispSymbol op && LispNames.isQuote(member(op.name()))) {
+			if (cons.car() instanceof LispSymbol op && LispNames.isQuote(op.unqualifiedName())) {
 				// Quoted data is never rewritten, but a mention still triggers the
 				// splice (e.g. (symbol-function 'rontolisp:json-parse)).
 				detect(cons.cdr());
 				return cons;
 			}
-			if (cons.car() instanceof LispSymbol op && LispNames.FUNCTION.equals(member(op.name()))
+			if (cons.car() instanceof LispSymbol op && LispNames.FUNCTION.equals(op.unqualifiedName())
 					&& cons.cdr() instanceof LispCons nameCell && nameCell.car() instanceof LispSymbol) {
 				// #'rontolisp:json-parse names the one-argument wrapper defun; the
 				// name is not a call, so it must not be arity-rewritten.
@@ -376,23 +371,23 @@ public final class JsonLibrary {
 				return cons;
 			}
 			if (cons.car() instanceof LispSymbol op) {
-				if (matches(op.name(), LispNames.JSON_PARSE)) {
+				if (matches(op, LispNames.JSON_PARSE)) {
 					this.found = true;
 					return rewriteCall(cons, this.parseHelper, 1, 1, false);
 				}
-				if (matches(op.name(), LispNames.JSON_STRINGIFY)) {
+				if (matches(op, LispNames.JSON_STRINGIFY)) {
 					this.found = true;
 					return rewriteCall(cons, this.stringifyHelper, 1, 1, false);
 				}
-				if (matches(op.name(), "%JSON-STRINGIFY-HEAD")) {
+				if (matches(op, "%JSON-STRINGIFY-HEAD")) {
 					this.found = true;
 					return rewriteCall(cons, this.headHelper, 1, 1, false);
 				}
-				if (matches(op.name(), LispNames.JSON_SPAN)) {
+				if (matches(op, LispNames.JSON_SPAN)) {
 					this.found = true;
 					return rewritePathCall(cons, this.spanHelper);
 				}
-				if (matches(op.name(), LispNames.JSON_VALUE)) {
+				if (matches(op, LispNames.JSON_VALUE)) {
 					this.found = true;
 					return rewritePathCall(cons, this.valueHelper);
 				}
@@ -446,7 +441,7 @@ public final class JsonLibrary {
 			while (true) {
 				switch (form) {
 					case LispSymbol sym -> {
-						if (names(sym.name())) {
+						if (names(sym)) {
 							this.found = true;
 						}
 					}
@@ -463,19 +458,19 @@ public final class JsonLibrary {
 		}
 
 		// Whether a symbol is one of the library's public functions.
-		private boolean names(String symbolName) {
-			return matches(symbolName, LispNames.JSON_PARSE) || matches(symbolName, LispNames.JSON_STRINGIFY)
-					|| matches(symbolName, LispNames.JSON_SPAN) || matches(symbolName, LispNames.JSON_VALUE);
+		private boolean names(LispSymbol symbol) {
+			return matches(symbol, LispNames.JSON_PARSE) || matches(symbol, LispNames.JSON_STRINGIFY)
+					|| matches(symbol, LispNames.JSON_SPAN) || matches(symbol, LispNames.JSON_VALUE);
 		}
 
-		private boolean matches(String symbolName, String publicName) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
+		private boolean matches(LispSymbol symbol, String publicName) {
+			PackageRegistry.QualifiedName qn = symbol.qualifiedName();
 			if (qn != null) {
 				// Both spellings name the same symbol; the resolver later rejects a
 				// single-colon reference to a non-external member, not this pre-pass.
 				return LispNames.RONTOLISP_PKG.equals(qn.pkg()) && publicName.equals(qn.member());
 			}
-			return LispNames.RONTOLISP_PKG.equals(this.currentPackage) && symbolName.equals(publicName);
+			return LispNames.RONTOLISP_PKG.equals(this.currentPackage) && symbol.name().equals(publicName);
 		}
 
 	}

@@ -252,7 +252,7 @@ public final class HttpReactorInliner {
 		if (!(cons.car() instanceof LispSymbol sym)) {
 			return false;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && LispNames.HTTP_HANDLER.equals(qn.member());
 	}
 
@@ -464,7 +464,7 @@ public final class HttpReactorInliner {
 			if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)) {
 				continue;
 			}
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(op.name());
+			PackageRegistry.QualifiedName qn = op.qualifiedName();
 			if (qn == null || !LispNames.RONTOLISP_PKG.equals(qn.pkg()) || !LispNames.WASM_EXPORT.equals(qn.member())) {
 				continue;
 			}
@@ -488,7 +488,7 @@ public final class HttpReactorInliner {
 				|| !(rest.car() instanceof LispSymbol name)) {
 			return null;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name.name());
+		PackageRegistry.QualifiedName qn = name.qualifiedName();
 		return (qn == null ? name.name() : qn.member()).toLowerCase(Locale.ROOT);
 	}
 
@@ -496,7 +496,7 @@ public final class HttpReactorInliner {
 		if (!(cons.car() instanceof LispSymbol sym)) {
 			return false;
 		}
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+		PackageRegistry.QualifiedName qn = sym.qualifiedName();
 		return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg()) && LispNames.HTTP_REACTOR.equals(qn.member());
 	}
 

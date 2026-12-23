@@ -95,7 +95,7 @@ public final class FfiInterop {
 		String currentPackage = LispNames.CL_USER_PKG;
 		for (LispVal form : program) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& LispNames.IN_PACKAGE.equals(member(op.name())) && cons.cdr() instanceof LispCons argCell) {
+					&& LispNames.IN_PACKAGE.equals(op.unqualifiedName()) && cons.cdr() instanceof LispCons argCell) {
 				String name = switch (argCell.car()) {
 					case LispSymbol sym -> sym.isKeyword() ? sym.name().substring(1) : sym.name();
 					case LispString str -> str.value();
@@ -111,11 +111,6 @@ public final class FfiInterop {
 		return null;
 	}
 
-	private static String member(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
-	}
-
 	private static @Nullable String detect(LispVal form, String currentPackage) {
 		// Down the cdr in a loop, so a long list costs no stack (LispTrees).
 		LispVal node = form;
@@ -127,7 +122,7 @@ public final class FfiInterop {
 			node = cons.cdr();
 		}
 		if (node instanceof LispSymbol sym) {
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+			PackageRegistry.QualifiedName qn = sym.qualifiedName();
 			if (qn != null && LispNames.FFI_PKG.equals(qn.pkg())) {
 				return sym.name();
 			}

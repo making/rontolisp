@@ -56,7 +56,7 @@ public final class MopEvalCapture {
 	public static boolean definesMethods(LispVal form) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String member = memberOf(op.name());
+				String member = op.unqualifiedName();
 				if (LispNames.isQuote(member)) {
 					return false;
 				}
@@ -97,7 +97,7 @@ public final class MopEvalCapture {
 			return form;
 		}
 		if (cons.car() instanceof LispSymbol op) {
-			String member = memberOf(op.name());
+			String member = op.unqualifiedName();
 			if (LispNames.isQuote(member)) {
 				return form;
 			}
@@ -141,10 +141,10 @@ public final class MopEvalCapture {
 			return properList(List.of(pair.get(0), metaobjectName(inst)));
 		}
 		if (spec instanceof LispCons specCons && specCons.isProperList() && specCons.toList().size() == 2
-				&& specCons.car() instanceof LispSymbol eqlSym && LispNames.EQL.equals(memberOf(eqlSym.name()))
+				&& specCons.car() instanceof LispSymbol eqlSym && LispNames.EQL.equals(eqlSym.unqualifiedName())
 				&& specCons.toList().get(1) instanceof LispCons eqlForm && eqlForm.isProperList()
 				&& eqlForm.toList().size() == 2 && eqlForm.car() instanceof LispSymbol classNameSym
-				&& LispNames.CLASS_NAME.equals(memberOf(classNameSym.name()))
+				&& LispNames.CLASS_NAME.equals(classNameSym.unqualifiedName())
 				&& eqlForm.toList().get(1) instanceof LispInstance inst && closRegistry.isClassMetaobject(inst)) {
 			return properList(List.of(pair.get(0), properList(List.of(new LispSymbol(LispNames.EQL),
 					properList(List.of(new LispSymbol(LispNames.QUOTE), metaobjectName(inst)))))));
@@ -161,11 +161,6 @@ public final class MopEvalCapture {
 	// The metaobject's name slot (index 0 of the seeded %obj-ref contract).
 	private static LispVal metaobjectName(LispInstance metaobject) {
 		return metaobject.slot(0);
-	}
-
-	private static String memberOf(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return qn == null ? name : qn.member();
 	}
 
 	private static LispVal properList(List<LispVal> elements) {
