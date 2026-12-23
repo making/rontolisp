@@ -116,19 +116,8 @@ final class WasmDispatchArms {
 		this.namers = new int[this.code.size()];
 		Arrays.fill(this.namers, -1);
 		for (int i = 0; i < this.code.size(); i++) {
-			Instr in = this.code.get(i);
-			if (in.op == Instruction.BR || in.op == Instruction.BR_IF || in.isCastBranch()) {
-				named((int) in.a, i);
-			}
-			else if (in.op == Instruction.BR_TABLE) {
-				for (int label : Objects.requireNonNull(in.labels)) {
-					named(label, i);
-				}
-			}
-			else if (in.op == Instruction.TRY_TABLE) {
-				for (WasmCodeModel.Catch each : Objects.requireNonNull(in.catches)) {
-					named(each.label(), i);
-				}
+			for (int label : this.code.get(i).named()) {
+				named(label, i);
 			}
 		}
 	}
@@ -379,7 +368,7 @@ final class WasmDispatchArms {
 				int target = WasmCodeModel.target(this.parents, i, (int) in.a);
 				key.append('b').append((char) in.op).append((char) (target >>> 16)).append((char) target);
 			}
-			else if (in.op == Instruction.BR_TABLE || in.isCastBranch()) {
+			else if (!in.isPlain()) {
 				return null;
 			}
 			else {
