@@ -132,7 +132,8 @@ none grows; one gains 431 B gzipped (dog-fetcher, 1,455 B smaller raw). `wasmtim
 hello-ningle's Worker (51.0.0, no cache, one thread) takes 13.1 to 14.0 s of CPU either way: the
 refresh had been narrowed to the live locals. Before that (2026-09-24) every pad wrote back every
 declared local, 1,599 of them at 120 pads in fast-http's `parse-request`, and that one function was
-most of the compile.
+most of the compile. Our own compile of spring-boot-webmvc's Worker takes 1,241.4 and 1,223.4 s of
+user CPU instead of 1,272.3 and 1,236.5 (two pairs, each side by side, load 65 to 144).
 
 ## The rethrow
 
