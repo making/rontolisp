@@ -29,22 +29,24 @@ deployed, the `url` is any server the Worker may ask.
 
 The project's pom, and nothing here:
 [`../spring-boot-webmvc`](../spring-boot-webmvc/README.md#what-builds-it)'s execution of the
-`wasm` goal with one parameter more, `hostFetch`. `RestClient.create()` picks
+`wasm` goal with two parameters more. `hostFetch`: `RestClient.create()` picks
 `java.net.http.HttpClient`, as on a JDK, and a module with no WASI has no `wasi:http`: what
 the client asks is a function of its host, which the generated glue answers with the
 Worker's own `fetch`, awaited through JSPI
 ([A Spring Boot application](../../../doc/en/java/spring-mvc.md#a-spring-boot-application)).
+`hostBoundary` `streaming`: `PUT /relay` sends on the octets it was sent, which the default
+boundary would hand the module as text.
 
 One instance answers one request at a time: while the client waits for the other server,
 the instance takes no other request.
 
 ## Size and start-up
 
-The module is 4.1 MB, 2.1 MB with `gzip -9`, within the 3 MiB of gzip a Worker of the free
-plan may be: [`../spring-boot-webmvc`](../spring-boot-webmvc)'s 4.0 MB (2.0 MB) and what the
-client adds, `java.net.http.HttpClient`, Spring's `RestClient` and its JDK request factory.
-Its start-up runs where the module is compiled (`startupImage` `all`), as that Worker's
-does, so `SpringApplication.run` has run and the `RestClient` is made when an instance
-starts.
+The module is 3.8 MB, 2.0 MB with `gzip -9`, within the 3 MiB of gzip a Worker of the free
+plan may be: [`../spring-boot-webmvc`](../spring-boot-webmvc)'s and what the client adds,
+`java.net.http.HttpClient`, Spring's `RestClient` and its JDK request factory. Its start-up
+runs where the module is compiled (`startupImage` `all`), as that Worker's does, so
+`SpringApplication.run` has run and the `RestClient` is made when an instance starts, and an
+instance's first request takes some 0.3 s under node 24.
 
 The rest is [`../spring-boot-webmvc`](../spring-boot-webmvc)'s.

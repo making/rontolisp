@@ -1910,7 +1910,7 @@ class FetchSpecE2eTest {
 
 	// One request, or the same one several times at once, and what came back: the
 	// status, the fields the request shows, the body's lines (its octets in hex where
-	// the request's are); WHY is told why no response came back.
+	// the request's are and they are no text); WHY is told why no response came back.
 	private static List<String> ask(java.net.http.HttpClient client, int port, Asked asked, String leg,
 			java.util.function.Consumer<String> why) throws Exception {
 		int space = asked.request().indexOf(' ');
@@ -2026,10 +2026,20 @@ class FetchSpecE2eTest {
 			}
 		}
 		if (body.length > 0) {
-			shown.addAll((asked.hex() != null) ? List.of(java.util.HexFormat.of().formatHex(body))
+			shown.addAll((asked.hex() != null && !isText(body)) ? List.of(java.util.HexFormat.of().formatHex(body))
 					: lines(new String(body, StandardCharsets.UTF_8)));
 		}
 		return shown;
+	}
+
+	private static boolean isText(byte[] body) {
+		try {
+			StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(body));
+			return true;
+		}
+		catch (java.nio.charset.CharacterCodingException ex) {
+			return false;
+		}
 	}
 
 	private static Stream<DynamicNode> corpus(String resource, String fileName) throws Exception {

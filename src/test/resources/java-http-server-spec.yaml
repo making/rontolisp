@@ -2556,12 +2556,12 @@ programs:
           200
           POST content-length=14 transfer-encoding=-
       - name: octets-sent-on
-        request: PUT /relay?url=@ORIGIN@/echo
+        request: PUT /relay?url=@ORIGIN@/octets-echo
         headers: {Content-Type: application/octet-stream}
-        body: 'octets'
+        hex: ff0001225c80c3a9
         expected: |
           200
-          PUT:octets
+          application/octet-stream|ff0001225c80c3a9
       - name: a-record-read-from-another-server-s-json
         request: GET /greeting?url=@ORIGIN@/json
         show: [content-type]
