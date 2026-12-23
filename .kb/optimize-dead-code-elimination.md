@@ -1715,7 +1715,12 @@ and 2,990 arms, 29 functions of 94,627 B), all compiled at the dispatcher's firs
   the environment for local 0 (a body the single-call move put in the arm, a callee
   without its environment parameter, a callee of merged bodies with its constants). Not
   an arm that reads local 0 otherwise, the funcId's local, or a local the prologue wrote
-  before the arm writes it: such an arm stays, selected by funcId.
+  before the arm writes it: such an arm stays, selected by funcId. Where the blocks hand
+  the environment and arguments in (`WasmLadderArms` read them once), an arm that leaves
+  them under what it pushes itself is read as where the blocks are bare: a function made
+  of each such arm was hello-tiny-routes' 346 functions and 3,956 B once its dispatchers'
+  reports stopped writing local 0 ([error-handling.md](error-handling.md), "Applying a value
+  that names no function").
 - **One dispatcher a key.** A callee of a rest list or of optional parameters is an arm
   of several arities and stays an arm of each (its arm is its own code -- the rest list
   linked, the markers pushed -- so a function for it would save a block and a label).
@@ -1795,8 +1800,8 @@ instance, its `_initialize` and a first `GET /` under node 24 compile 800 functi
 Worker 1,813,072 B and hello-clack's 756,025; none, 1,813,079 and 758,832 (larger than
 without the pass); two, 1,813,294 and 755,599; wherever the nulls are fewer bytes than
 the function a slot would hold instead, 1,813,433 and 755,426.
-Pins: `WasmKeyedCalleesTest` (a callee's slot, a null for a parameter never read, the
-functions appended, an arm kept for a local the dispatcher wrote, the report chosen by
+Pins: `WasmKeyedCalleesTest` (a callee's slot, a null for a parameter never read -- behind
+values the blocks hand in, which the arm leaves where they are --, the functions appended, an arm kept for a local the dispatcher wrote, the report chosen by
 type, the runs of keys and a reader), `WasmTabledArmsTest` (the arms behind a table's
 slots, the 20,000), `WasmUnusedParamsTest#aCalleeAHandingCallerHandsItsParametersOnToKeepsTheFirst`,
 `WasmDispatchPagingTest#aLadderIsFlatUpToItsCaseBound` (one body beside 64 callees left

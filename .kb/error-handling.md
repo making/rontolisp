@@ -2281,6 +2281,26 @@ an `undefined-function` reporting `The function NAME is undefined`, on all four 
   (`WasmRuntimeBuilder.NotFunctionReport`, `conditionInstance`); otherwise nothing can tell it from the
   message-only payload, so nothing new is baked.
 - **Outside EH mode wasm is byte-identical** and still traps. `--no-gc` unaffected.
+- **The two failure arms are one function where that is fewer bytes** (`_dispatch_miss (value, kind)
+  -> i32`, `WasmRuntimeBuilder.buildDispatchMissBody`): kind 0 the `$undefined` arm's report (the
+  quote-framed string re-tested), 1 the `$notFunction` arm's; each arm `local.get 0; i32.const kind;
+  call; unreachable`, and `_undefined_function`'s symbol path the same call. Appended in front of the
+  dispatch pages, so no other index moves, where the dispatchers built times what an arm saves pass
+  the function's bytes: a module building none is as it was, one building a single dispatcher too
+  where it does not pay. Its arms no longer write local 0, so `WasmLadderArms` reads a dispatcher's
+  environment and first argument once in front of its blocks where it did not
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The callees of function
+  values, a table by funcId", what a slot is then). Measured 2026-12-23 (raw / gzip -9, behind the
+  arms' own call and the searched keys): Boot's Worker 3,969,431 / 2,042,157 -> 3,967,852 /
+  2,041,724, rest-controller's 1,809,451 / 905,892 -> 1,807,988 / 905,942, hello-servlet's 201,950 /
+  88,584 -> 200,452 / 88,400, hello-mvcfn `-Pspring`'s 749,754 / 417,438 -> 748,274 / 417,110,
+  hello-clack's 755,865 / 291,890 -> 753,983 / 291,715, hello-ningle's 1,630,031 / 568,665 ->
+  1,627,439 / 568,497, hello-tiny-routes' 789,113 / 304,644 -> 787,287 / 304,551; every Worker and
+  served component 1.4-2.6 KB smaller, the ci-spec corpus as one program 3.4-3.5 KB at each level;
+  of 95 modules (the Java examples at the default level and at size, size-report's programs and
+  Workers, the closed Workers and components) 72 smaller, 23 the same bytes, none larger, raw
+  44,093,083 -> 43,957,175, gzip 16,170,612 -> 16,159,148 (gzip larger on nine rows, +10 to +406:
+  the btc-ticker Worker's +406, `http/Server.java` at size +318).
 - **One text in every mode**: the Scheme REPL prints the condition's text (`.kb/scheme-frontend.md`).
 - **Scheme never reaches this path for its own values**: a lowered combination whose operator is not a
   known procedure goes through `rontolisp::%scheme-ensure-procedure` (`The object is not applicable:
