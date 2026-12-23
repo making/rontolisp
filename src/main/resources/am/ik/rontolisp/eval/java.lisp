@@ -2157,6 +2157,63 @@ Caused by: " (%substring line 27 (length line)))
           (rontolisp::%java-sb-append builder (%substring s i n))))
     (rontolisp::%java-sb-string builder)))
 
+;; TEXT as an encoder of UTF-8 writes it: half a surrogate pair alone is a question
+;; mark.
+(defun rontolisp::%java-encodable (text)
+  (let ((i 0) (n (length text)))
+    (declare (type fixnum i n))
+    (while (< i n)
+      (let ((code (%string-code text i)))
+        (declare (type (integer -1 1114111) code))
+        (if (= (ash code -11) 27)
+            (setq text
+                  (%string-concat (%string-concat (%substring text 0 i) "?")
+                                  (%substring text (+ i 1) n)))))
+      (setq i (+ i 1)))
+    text))
+
+;; What a print of TEXT writes to the standard output, or to the standard error
+;; (ASIDE), in a program whose texts can hold half a surrogate pair alone. The host's
+;; encoder holds a high one ending a text for the next print to the stream and writes any
+;; other half alone as a question mark; a .wasm has none. (A variable named error would
+;; have the program hold the reports of a condition: 16 KB.)
+#-rontolisp-wasm
+(defun rontolisp::%java-written (text line aside)
+  (if line
+      (%string-concat text
+                      "
+")
+      text))
+
+#+rontolisp-wasm (defvar rontolisp::%java-held nil)
+
+#+rontolisp-wasm (defvar rontolisp::%java-held-aside nil)
+
+#+rontolisp-wasm
+(defun rontolisp::%java-written (text line aside)
+  (let* ((held (if aside rontolisp::%java-held-aside rontolisp::%java-held))
+         (all
+          (if line
+              (%string-concat text
+                              "
+")
+              text))
+         (whole (if held (%string-concat held all) all))
+         (last (- (length whole) 1))
+         (half nil))
+    (declare (type fixnum last))
+    (if (>= last 0)
+        (let ((code (%string-code whole last)))
+          (declare (type (integer -1 1114111) code))
+          (if (= (ash code -10) 54)
+              (progn
+                (setq half (%substring whole last (+ last 1)))
+                (setq whole (%substring whole 0 last))))))
+    (if aside
+        (setq rontolisp::%java-held-aside half)
+        (setq rontolisp::%java-held half))
+    (rontolisp::%java-encodable whole)))
+
 ;; String.toCharArray: the UTF-16 form, a character outside the BMP its two
 ;; surrogates.
 (defun rontolisp::%java-to-chars (s)
@@ -4882,10 +4939,10 @@ Caused by: " (%substring line 27 (length line)))
 ;; Threads that go on turning give the host a moment once in a while, when it may
 ;; have something for the program: one holder holds a timer of one millisecond, and
 ;; the threads take their turns again when it fires.
-#+(and rontolisp-component (not rontolisp-one-thread))
+#+(and rontolisp-component (not rontolisp-one-thread) rontolisp-java-wait)
 (defvar rontolisp::%java-napping nil)
 
-#+(and rontolisp-component (not rontolisp-one-thread))
+#+(and rontolisp-component (not rontolisp-one-thread) rontolisp-java-wait)
 (rontolisp:async-defun rontolisp::%java-thread-nap (holder)
   (setq rontolisp::%java-napping holder)
   (rontolisp::%java-hold holder 1)
@@ -4924,6 +4981,7 @@ Caused by: " (%substring line 27 (length line)))
                          ((> (- (%nano-time) since) 10000000)
                           (setq going nil)
                           (rontolisp::%java-thread-timed soonest)
+                          #+rontolisp-java-wait
                           (if (or (null rontolisp::%java-napping)
                                   (aref rontolisp::%java-napping 8))
                               (rontolisp::%java-thread-nap

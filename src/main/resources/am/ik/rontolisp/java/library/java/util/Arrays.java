@@ -324,6 +324,63 @@ public final class Arrays {
         return hash;
     }
 
+    public static void fill(Object[] a, int from, int to, Object value) {
+        range(a.length, from, to);
+        for (int i = from; i < to; i++) {
+            a[i] = value;
+        }
+    }
+
+    // The index in a range of the element whose order to the key is 0, or -(where the key
+    // would go) - 1.
+    private static int search(int length, int from, int to, IntUnaryOperator order) {
+        range(length, from, to);
+        int low = from;
+        int high = to - 1;
+        while (low <= high) {
+            int middle = (low + high) >>> 1;
+            int found = order.applyAsInt(middle);
+            if (found < 0) {
+                low = middle + 1;
+            }
+            else if (found > 0) {
+                high = middle - 1;
+            }
+            else {
+                return middle;
+            }
+        }
+        return -(low + 1);
+    }
+
+    public static int binarySearch(Object[] a, int from, int to, Object key) {
+        return search(a.length, from, to, i -> ((Comparable) a[i]).compareTo(key));
+    }
+
+    public static <T> int binarySearch(T[] a, T key, Comparator<? super T> c) {
+        return search(a.length, 0, a.length, i -> order(a[i], key, c));
+    }
+
+    public static <T> int binarySearch(T[] a, int from, int to, T key, Comparator<? super T> c) {
+        return search(a.length, from, to, i -> order(a[i], key, c));
+    }
+
+    public static int binarySearch(int[] a, int from, int to, int key) {
+        return search(a.length, from, to, i -> Integer.compare(a[i], key));
+    }
+
+    public static int binarySearch(long[] a, int from, int to, long key) {
+        return search(a.length, from, to, i -> Long.compare(a[i], key));
+    }
+
+    public static int binarySearch(double[] a, int from, int to, double key) {
+        return search(a.length, from, to, i -> Double.compare(a[i], key));
+    }
+
+    public static int binarySearch(char[] a, int from, int to, char key) {
+        return search(a.length, from, to, i -> a[i] - key);
+    }
+
     public static int binarySearch(Object[] a, Object key) {
         int low = 0;
         int high = a.length - 1;

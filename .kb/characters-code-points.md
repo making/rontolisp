@@ -263,7 +263,8 @@ pair"). Where it happens:
   module of another language (a CL `concatenate` of the two halves is two characters there
   and one on the JVM and the interpreter, whose strings are Java's -- older than this rule);
   what is written out on WASM -- a surrogate alone is its three bytes there, where the JVM's
-  and the interpreter's encoders write `?` and join two halves written one after the other.
+  and the interpreter's encoders write `?` and join two halves written one after the other
+  (a Java program that can hold one alone writes as they do: `%java-written`).
 - Measured 2026-11-21 (wasm, the Java size programs): `_string_concat` +261 B, `_str_cat`
   +249 B, `_charvec_to_str` +101 B, +611 to +688 B a program; a Lisp, a Scheme, a Starlark
   and two Clojure programs the same bytes as before.
