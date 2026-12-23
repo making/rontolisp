@@ -4,7 +4,7 @@
 #
 # Prerequisites on PATH: a rontolisp binary (or set RONTOLISP), a Rust toolchain
 # with the wasm32-unknown-unknown target, wasm-tools, wac (cargo install wac-cli)
-# and wasmtime 46+.
+# and wasmtime 50+.
 #
 #   RONTOLISP=../../../target/rontolisp ./build.sh
 #

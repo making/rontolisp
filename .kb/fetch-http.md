@@ -555,8 +555,8 @@ On Preview 1 the directive is a CALL-time error stub (the clack shim's `run` car
 code), as are `stream-read`/`stream-close`/`streamp` without a stream type; an uncaught error is a
 silent trap there, so pin messages through handler-case.
 
-Hosts: wasmtime 46+; wasmCloud (wash 2.5.2, `dev.wasm_proposals: [gc, exception-handling,
-component-model-async]`); Spin 4.1.0+ with a plain `spin.toml`; jco cannot run the 0.3 async ABI.
+Hosts: wasmtime 50+; wasmCloud (wash 2.11.0+, `dev.wasm_proposals: [gc, exception-handling,
+component-model-async]`); Spin 4.2.2+ with a plain `spin.toml`; jco cannot run the 0.3 async ABI.
 **Spin 4.0.2 cannot host it**: its wasmtime 44 has the `0.3.0-rc-2026-03-15` WASI snapshot, not the
 released `0.3.0` ("instance export `fields` has the wrong type"). The gate is the embedded wasmtime
 version, not the GC proposal.

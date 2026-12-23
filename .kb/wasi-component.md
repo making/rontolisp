@@ -10,8 +10,9 @@ Preview 1 core module (no regression).
 `canon lift` (no callback), so the synchronous `stream.*`/`future.*` built-ins block
 cooperatively and the adapter stays straight-line. A SERVE component's `handle` is instead a
 CALLBACK async lift against the core's real `async_cb` (`.kb/async-await.md`). Hosts:
-`wasmtime run` 46+, `wasmtime serve`, wasmCloud (wash 2.5.2, `dev.wasm_proposals: [gc,
-exception-handling, component-model-async]`).
+`wasmtime run` and `serve` 50+, wasmCloud (wash 2.11.0+, `dev.wasm_proposals: [gc,
+exception-handling, component-model-async]`), Spin 4.2.2+; what the floor rests on is
+[running-backends.md](running-backends.md), "The documented floor".
 
 Assembly: `WasmComponentBuilder` (codegen.wasm) over `am.ik.wasm.ComponentWriter`. Fixed byte
 blobs (`import-block.bin`, `mem.wasm`, `adapter.wasm`) load from classpath resources under

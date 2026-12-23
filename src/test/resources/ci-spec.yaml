@@ -20030,11 +20030,14 @@ cases:
     # exceed every wasm GC pre-grow size, so a collection during lp-churn is certain.
     # They are made 250 at a time by make-list: the same cells, allocated in the same
     # call, in 20,000 iterations instead of 5M -- each iteration costs the interpreter
-    # leg ~1 us, which made this case half of that leg's run.
+    # leg ~1 us, which made this case half of that leg's run. lp-nop stores what it is
+    # given: the wasm passes drop a call of a pure function whose value goes unread, and
+    # without a call before the loop and one after its merge the case checks nothing.
     source: |
       (defvar *lp-saved* nil)
       (defvar *lp-cleanup* nil)
-      (defun lp-nop (x) x)
+      (defvar *lp-seen* nil)
+      (defun lp-nop (x) (setq *lp-seen* (cons x *lp-seen*)) x)
       (defun lp-churn ()
         (dotimes (i 20000) (make-list 250))
         (error "lp-boom"))

@@ -16,7 +16,7 @@
 ;; Supported on the interpreter and JVM backends (a blocking server on :8080,
 ;; one virtual thread per request) and the WASI component backend (--component),
 ;; which compiles the handler into an async wasi:http/handler@0.3.0 component
-;; served by wasmtime 46+.
+;; served by wasmtime 50+.
 ;;
 ;; Run (interpreter, blocking server on :8080):
 ;;   rontolisp examples/net/http-handler-cl-who.lisp --system-path src/test/resources/cl-who

@@ -25,8 +25,8 @@ names no class of it and keeps the URL it gives another PostgreSQL driver.
 
 ## Where it runs
 
-In a WebAssembly component [rontolisp](../README.md) compiles, served by **Spin 4.1.0 or
-later** (measured: 4.1.0, 4.3.0 and canary 4.4.0-pre0). The interface is imported through
+In a WebAssembly component [rontolisp](../README.md) compiles, served by **Spin 4.2.2 or
+later** (measured: 4.3.0 and canary 4.4.0-pre0). The interface is imported through
 [`rontolisp-java-wit`](../rontolisp-java-wit)'s `@WitImport`
 (`wit/postgres.wit`, Spin's file, a resource of the package), and the component may reach
 the servers its `spin.toml` allows (`allowed_outbound_hosts = ["postgres://host:port"]`).

@@ -151,17 +151,15 @@ request, so a global hash table reads back empty every time, while a
 
 The serve component targets the async `wasi:http@0.3.0` (`service` world); its
 handler is a callback async lift over the base component-model async ABI,
-default-on in wasmtime 46+, so `wasmtime serve` needs no gated feature flags —
+default-on in wasmtime 50+, so `wasmtime serve` needs no gated feature flags —
 except `wasi:sockets`: a handler reaching the TCP socket layer
 (`rontolisp:tcp-*`, `usocket`, or a quickloaded library that does) serves with
 `wasmtime serve -S cli=y -S inherit-network=y …` instead
 ([TCP sockets](../../guides/tcp-sockets.md)).
-wasmCloud hosts it too: the released `wash` (2.5.2) runs it with `wash dev`,
+wasmCloud hosts it too: `wash` 2.11.0 or later runs it with `wash dev`,
 given `dev.wasm_proposals: [gc, exception-handling, component-model-async]`.
-So does **Spin**, from 4.1.0 on, with a plain
-`spin.toml` and no flags; Spin 4.0.2 cannot, because its wasmtime 44
-speaks the `wasi:http@0.3.0-rc-2026-03-15` snapshot instead of the released
-0.3.0. jco does not implement the 0.3 async ABI.
+So does **Spin**, from 4.2.2 on, with a plain
+`spin.toml` and no flags. jco does not implement the 0.3 async ABI.
 
 See the [Serving HTTP guide](../../guides/http-handler.md) for the full
 example and the per-runtime commands.

@@ -317,7 +317,7 @@ so fetch+tcp and serve+tcp compose in one component.
   for p3), wasmCloud `wash dev` gives each request a FRESH instance. Rule: treat top-level side
   effects as idempotent-or-per-request and keep durable state in the store, not in a global. The
   per-instance cost is why serve mode pre-grows a smaller GC heap (`.kb/wasm-gc-heap-pregrow.md`).
-- wasmCloud `wash dev` (2.5.2+) provides `wasi:sockets@0.3` (its "Host provides interfaces" log is a
+- wasmCloud `wash dev` (2.11.0+, the documented floor) provides `wasi:sockets@0.3` (its "Host provides interfaces" log is a
   stale list naming 0.2). Loopback routes to a per-workload virtual network, so a host-side listener
   is refused (`nil`) and a nil sock reaching `(read-line nil)` is an uncatchable cast-failure TRAP;
   the listen host must be an explicit `"127.0.0.1"`. Install with

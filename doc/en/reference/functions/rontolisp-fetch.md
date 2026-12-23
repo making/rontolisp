@@ -117,7 +117,7 @@ request `:body` from an s-expression.
   `client.send` subtask, so multiple requests genuinely overlap. Compile with
   `--component` and run with
   `wasmtime run -S http=y`
-  (wasmtime 46+; `-S http=y` makes the host provide `wasi:http`). fetch remains
+  (wasmtime 50+; `-S http=y` makes the host provide `wasi:http`). fetch remains
   a compile error in a Preview 1 (core-module) `.wasm`, which has no host
   `wasi:http`; the generic future operations (`await`, `then`, `futurep`)
   compile in every mode. fetch also works inside a

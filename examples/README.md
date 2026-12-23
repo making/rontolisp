@@ -74,7 +74,7 @@ java -jar $JAR examples/console/nqueens.lisp
 # 2. JVM (the class is named after the output file, so keep it path-free)
 java -jar $JAR examples/console/nqueens.lisp -o Prog.class && java Prog
 
-# 3. WASM (requires wasmtime 14+)
+# 3. WASM (requires wasmtime 50+)
 java -jar $JAR examples/console/nqueens.lisp -o nqueens.wasm && wasmtime run nqueens.wasm
 ```
 

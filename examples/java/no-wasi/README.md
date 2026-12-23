@@ -4,8 +4,8 @@
 `fib`, are the exports of a module that imports nothing
 ([A reactor of public static methods](../../../doc/en/java/index.md#a-reactor-of-public-static-methods)).
 Under a JDK it is an ordinary class. It is not a Maven project: one source file and
-[`build.sh`](build.sh), which needs the JAR of this repository and wasmtime 47+, the first
-with wasm-GC on by default.
+[`build.sh`](build.sh), which needs the JAR of this repository and wasmtime 50+, which has
+wasm-GC on by default.
 
 ```bash
 ./build.sh                                          # calc.wasm, then:

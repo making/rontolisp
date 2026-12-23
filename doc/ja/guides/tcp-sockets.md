@@ -60,7 +60,7 @@
 > コンパイルでき、`wasmtime serve` で動きます — 上のフラグに `-S cli=y` を
 > 追加してください (これがないとserveのリンカがインスタンス化時に
 > `wasi:sockets@0.3.0` の `tcp-socket` リソースを missing と報告します)。
-> wasmCloudの `wash dev` (2.5.2) もこのcomponentをホストでき、
+> wasmCloudの `wash dev` (2.11.0+) もこのcomponentをホストでき、
 > `wasi:sockets` 0.3 を提供します。1つ違いがあります: loopback宛の接続先は
 > マシンの実際の127.0.0.1ではなく、workloadごとの仮想ネットワークを指します —
 > loopbackアドレスへの接続は同じwasmCloud workload内のリスナー
@@ -154,7 +154,7 @@ rontolisp echo-server.lisp -o EchoServer.class
 java EchoServer
 ```
 
-WASM componentにコンパイルして (wasmtime 46+。ネットワークアクセスを許可する
+WASM componentにコンパイルして (wasmtime 50+。ネットワークアクセスを許可する
 `-S` フラグに注意 — これがなくてもcomponentは起動しますが、
 `tcp-listen` が `nil` を返します):
 

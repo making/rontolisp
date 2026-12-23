@@ -11,7 +11,7 @@ import am.ik.rontolisp.wit.WitStream;
  * The WIT interface {@code spin:postgres/postgres} as the driver calls it: the host owns
  * the connection -- it opens it, pools it, speaks PostgreSQL's protocol and, when the
  * address asks for it, TLS. In a WebAssembly component rontolisp compiles the host is its
- * implementation (Spin 4.1.0 or later); under a JDK, and on rontolisp's interpreter and
+ * implementation (Spin 4.2.2 or later); under a JDK, and on rontolisp's interpreter and
  * JVM, the first service provider listed in {@code META-INF/services}, and the driver
  * takes no URL where there is none.
  *

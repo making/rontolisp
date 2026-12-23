@@ -5916,7 +5916,8 @@ class WasmLispCompilerIntegrationTest {
 		String source = """
 				(defvar *lp-saved* nil)
 				(defvar *lp-cleanup* nil)
-				(defun lp-nop (x) x)
+				(defvar *lp-seen* nil)
+				(defun lp-nop (x) (setq *lp-seen* (cons x *lp-seen*)) x)
 				(defun lp-churn ()
 				  (dotimes (i 5000000) (cons i i))
 				  (error "lp-boom"))

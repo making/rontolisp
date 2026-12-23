@@ -131,7 +131,7 @@ speaks no TLS, so a server that requires it of the Worker cannot be reached.
 [`jdbc-spin-postgres`](https://github.com/making/rontolisp/tree/develop/jdbc-spin-postgres)
 is a second driver for the same URLs. It opens no socket: every statement runs on
 `spin:postgres/postgres`, a [WIT interface](wit.md) of the host
-[Spin](https://spinframework.dev) (4.1.0 or later), which opens the connection, pools it
+[Spin](https://spinframework.dev) (4.2.2 or later), which opens the connection, pools it
 and speaks TLS with the server's certificate verified. A JDBC program changes its driver
 and nothing else:
 

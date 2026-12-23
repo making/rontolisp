@@ -31,7 +31,7 @@ Lisp -- and the app makes just one Lisp function call.
 - [`cargo-component`](https://github.com/bytecodealliance/cargo-component)
   (`cargo install cargo-component`) to build the Rust component
 - [`wac`](https://github.com/bytecodealliance/wac) (`cargo install wac-cli`) and
-  `wasmtime` 46+ (plus `wasm-tools` if you want to inspect the components)
+  `wasmtime` 50+ (plus `wasm-tools` if you want to inspect the components)
 
 [`build.sh`](build.sh) runs it all end to end:
 

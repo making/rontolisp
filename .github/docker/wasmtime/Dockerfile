@@ -4,9 +4,9 @@
 # wasmtime on every run -- the on-the-fly install was the slow step that made the
 # Unit Tests job look stuck.
 #
-# The pin must stay >= 47: the `--component` (WASI 0.3) tests need wasmtime 46+ to
-# run at all, and 47+ additionally inlines final-type casts, without which serve
-# throughput collapses under concurrency (.kb/wasm-gc-final-types.md).
+# The pin must stay >= 50, the documented floor (HostWasmtime.MINIMUM_MAJOR): a release
+# before 48.0.4, and 49.0.0 and 49.0.1, can lose a GC reference held across a call that
+# throws (.kb/wasm-landing-pad-refresh.md), and nothing the compiler emits works around it.
 # Bump WASMTIME_VERSION here, the env of the same name in
 # .github/workflows/wasmtime-image.yaml (which overrides this default), and the `version:`
 # .github/workflows/ci.yaml installs on the host -- all three, then re-run the image
