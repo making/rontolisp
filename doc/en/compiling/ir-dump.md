@@ -103,8 +103,9 @@ where the program has:
 
 - a change of the readtable: the dump is written in the standard syntax, the forms that
   switch stay in it, and the text is then read with the changed readtable;
-- a constant the printer cannot spell: a circular `#n=` literal, a function or class object
-  inside a form (a long-form `define-method-combination`);
+- a constant the printer cannot spell: a circular `#n=` literal, or a function object a
+  read-time evaluation put inside a form (a class object prints as
+  `#.(CL:FIND-CLASS 'name)`);
 - a compiler macro that answers differently for a call it has expanded already: the
   interpreter applies the definition the dump holds for it to the calls the compile left.
 
