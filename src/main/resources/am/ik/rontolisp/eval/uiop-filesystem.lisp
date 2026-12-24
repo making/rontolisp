@@ -34,13 +34,13 @@
 ;; Links stay unresolved here and in subdirectories, as upstream's directory*
 ;; asks SBCL for (:resolve-symlinks nil).
 (defun uiop/filesystem:directory-files (%df-dir &optional (%df-pat "*.*"))
-  (when (position #\/ (%path-ns %df-pat))
+  (when (position #\/ (namestring %df-pat))
     (error "Invalid file pattern ~S" %df-pat))
   (let ((%df-acc nil))
     (dolist (%df-e
-             (directory
-              (concatenate 'string (%dir-namestring %df-dir) (%path-ns %df-pat))
-              :resolve-symlinks nil))
+             (directory (concatenate 'string (%dir-namestring %df-dir)
+                                     (namestring %df-pat))
+                        :resolve-symlinks nil))
       (let ((%df-s (namestring %df-e)))
         (unless (char= (char %df-s (- (length %df-s) 1)) #\/)
           (setq %df-acc (cons %df-e %df-acc)))))
@@ -70,7 +70,7 @@
 ;; real UIOP exports it. Over the %delete-file primitive rather than over
 ;; delete-file, so the "missing file" answer is nil in one step.
 (defun uiop/filesystem:delete-file-if-exists (%dfe-path)
-  (if (and %dfe-path (%delete-file (%path-ns %dfe-path))) t nil))
+  (if (and %dfe-path (%delete-file (namestring %dfe-path))) t nil))
 
 ;; The defaults relative names resolve against. Upstream absolutizes them
 ;; against getcwd; here only the truenames are absolute (probe-file, truename,
@@ -85,7 +85,7 @@
 (defun uiop/filesystem:get-pathname-defaults
     (&optional (%gpd-defaults *default-pathname-defaults*))
   (or (uiop/pathname:absolute-pathname-p %gpd-defaults)
-      (pathname (%path-ns %gpd-defaults))))
+      (pathname %gpd-defaults)))
 
 ;;;; Probing: truename*, probe-file*, directory* and safe-file-write-date.
 ;;;; Upstream's per-implementation stat dance collapses here: probe-file is the
@@ -103,7 +103,7 @@
 ;;;; itself is nil (.kb/read-load-streams.md).
 (defun uiop/filesystem:truename* (%tns-p)
   (when %tns-p
-    (let ((%tns-x (pathname (%path-ns %tns-p))))
+    (let ((%tns-x (pathname %tns-p)))
       (or (ignore-errors (truename %tns-x))
           (ignore-errors
             (truename (uiop/pathname:ensure-directory-pathname %tns-x)))))))
@@ -257,7 +257,7 @@
 ;; upstream's own answer when it cannot absolutize.
 (defun uiop/filesystem:truenamize (%tnz-pathname)
   (when %tnz-pathname
-    (pathname (%real-path (%absolute-path (%path-ns %tnz-pathname))))))
+    (pathname (%real-path (%absolute-path (namestring %tnz-pathname))))))
 
 (defun uiop/filesystem:resolve-symlinks (%rs-path)
   (uiop/filesystem:truenamize %rs-path))

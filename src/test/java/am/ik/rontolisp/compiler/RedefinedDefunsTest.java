@@ -103,10 +103,10 @@ class RedefinedDefunsTest {
 		// A package walk names what its table lists, the implementation's own names
 		// aside: the table lists them all.
 		String table = PackedSpellings
-			.pack(List.of(new LispSymbol("A"), new LispSymbol("P::%B"), new LispSymbol(LispNames.PATH_NS)));
+			.pack(List.of(new LispSymbol("A"), new LispSymbol("P::%B"), new LispSymbol(LispNames.PATHNAME_SPLIT)));
 		assertThat(celled(
 				"(defvar %baked-packages% '((\"P\" \"" + table + "\"))) (defun %split-packed (s) s)"
-						+ " (defun a ()) (defun p::%b ()) (defun %path-ns (x) x) (defun c ()) (fmakunbound n)",
+						+ " (defun a ()) (defun p::%b ()) (defun %pathname-split (x) x) (defun c ()) (fmakunbound n)",
 				Map.of()))
 			.isEqualTo("A P::%B");
 		// A writer's name counts as the function it is, not as an internal one.

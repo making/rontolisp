@@ -238,8 +238,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 * ({@code .kb/pathnames.md}, "A file stream is a pathname designator"). The
 	 * interpreter's {@code open} always fills it; the compile paths fill it only where
 	 * the program can read it ({@code LispMacroExpander.recordingStreamPath}). Read by
-	 * the prelude's {@code pathname} / {@code namestring} / {@code %path-ns}, which write
-	 * the index as a literal.
+	 * the prelude's {@code namestring}, which writes the index as a literal.
 	 */
 	public static final int STREAM_PATH_CELL = 4;
 

@@ -282,7 +282,7 @@ public final class StreamOperandChecks {
 			Site site = CHECKED_OPERATORS.get(head.name());
 			List<LispVal> parts = call.toList();
 			if (site != null && parts.size() > site.streamIndex()
-					&& !needsNoCheck(parts.get(site.streamIndex()), site.designator())) {
+					&& !needsNoCheck(parts.get(site.streamIndex()), site.designator(), site.operator())) {
 				List<LispVal> out = new ArrayList<>(parts);
 				out.set(site.streamIndex(), checked(parts.get(site.streamIndex()), site.operator(), site.designator()));
 				return (LispCons) list(out.toArray(LispVal[]::new));
@@ -298,7 +298,8 @@ public final class StreamOperandChecks {
 	 * @return the form
 	 */
 	public static LispVal checkedFormatDestination(LispVal destination) {
-		return needsNoCheck(destination, true) ? destination : checked(destination, LispNames.FORMAT, true);
+		return needsNoCheck(destination, true, LispNames.FORMAT) ? destination
+				: checked(destination, LispNames.FORMAT, true);
 	}
 
 	/**
@@ -308,7 +309,7 @@ public final class StreamOperandChecks {
 	 * @return whether it can
 	 */
 	public static boolean formatDestinationIsComputed(LispVal destination) {
-		return !needsNoCheck(destination, true);
+		return !needsNoCheck(destination, true, LispNames.FORMAT);
 	}
 
 	/**
@@ -417,7 +418,8 @@ public final class StreamOperandChecks {
 				collectRebound(form, rebound);
 			}
 		}
-		Rewriter rewriter = new Rewriter(Set.copyOf(defined), formatTakesStrings(program), Set.copyOf(rebound));
+		Rewriter rewriter = new Rewriter(Set.copyOf(defined), formatTakesStrings(program), Set.copyOf(rebound),
+				Set.of());
 		return census.rewrite(program, form -> isInternalDefun(form) ? form : CallSiteWalk.walk(form, rewriter),
 				REWRITTEN);
 	}
@@ -477,6 +479,101 @@ public final class StreamOperandChecks {
 				? LispNames.STANDARD_INPUT_VAR : LispNames.STANDARD_OUTPUT_VAR;
 	}
 
+	/**
+	 * Whether a form this pass reads names {@code file-length}, or the helper a rewrite
+	 * put for it, where a check can follow: any but a library's internal function, whose
+	 * calls take what the library hands them, and a call of a certain file's stream
+	 * ({@link #certainFile}).
+	 * @param forms top-level forms, resolved or not
+	 * @return whether one does
+	 */
+	public static boolean mayCheckFileLength(List<LispVal> forms) {
+		for (LispVal form : forms) {
+			if (!isInternalDefun(form) && mayCheckFileLength(form, Set.of())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean mayCheckFileLength(LispVal form, Set<String> files) {
+		Set<String> inner = files;
+		if (form instanceof LispCons call) {
+			if (isLengthOfCertainFile(call, files)) {
+				return false;
+			}
+			String file = certainFile(call);
+			inner = file == null ? files : with(files, file);
+		}
+		LispVal rest = form;
+		while (rest instanceof LispCons cons) {
+			if (mayCheckFileLength(cons.car(), inner)) {
+				return true;
+			}
+			rest = cons.cdr();
+		}
+		if (!(rest instanceof LispSymbol symbol)) {
+			return false;
+		}
+		Site site = SITES.get(symbol.name());
+		return LispNames.FILE_LENGTH.equals(site == null ? symbol.unqualifiedName() : site.operator());
+	}
+
+	// The variable of a with-open-file that holds a file's stream wherever its body runs:
+	// the open answers no nil, and every occurrence in the body is an argument of a
+	// stream
+	// operator, so nothing binds or assigns the name there.
+	private static @Nullable String certainFile(LispCons form) {
+		if (!(form.car() instanceof LispSymbol head) || !LispNames.WITH_OPEN_FILE.equals(head.name())
+				|| !(form.cdr() instanceof LispCons args) || !(args.car() instanceof LispCons spec)
+				|| !spec.isProperList() || !(spec.car() instanceof LispSymbol variable)) {
+			return null;
+		}
+		List<LispVal> parts = spec.toList();
+		for (int i = 2; i < parts.size(); i += 2) {
+			// An :if-exists or :if-does-not-exist that is no keyword may be nil.
+			if (!(parts.get(i) instanceof LispSymbol key) || !key.name().startsWith(":") || i + 1 == parts.size()
+					|| key.name().startsWith(":IF-")
+							&& !(parts.get(i + 1) instanceof LispSymbol action && action.name().startsWith(":"))) {
+				return null;
+			}
+		}
+		String name = variable.name();
+		return onlyAnOperand(spec.cdr(), name, false) && onlyAnOperand(args.cdr(), name, true) ? name : null;
+	}
+
+	// Whether every occurrence of the variable in the list and below is an argument of a
+	// stream operator, or, not even that, there is none.
+	private static boolean onlyAnOperand(LispVal form, String variable, boolean operands) {
+		boolean operator = operands && form instanceof LispCons call && call.car() instanceof LispSymbol head
+				&& SITES.containsKey(head.name());
+		LispVal rest = form;
+		while (rest instanceof LispCons cons) {
+			if (cons.car() instanceof LispSymbol symbol) {
+				if (variable.equals(symbol.name()) && !(operator && rest != form)) {
+					return false;
+				}
+			}
+			else if (!onlyAnOperand(cons.car(), variable, operands)) {
+				return false;
+			}
+			rest = cons.cdr();
+		}
+		return !(rest instanceof LispSymbol symbol && variable.equals(symbol.name()));
+	}
+
+	private static boolean isLengthOfCertainFile(LispCons call, Set<String> files) {
+		return call.car() instanceof LispSymbol head && SITES.get(head.name()) instanceof Site site
+				&& LispNames.FILE_LENGTH.equals(site.operator()) && call.cdr() instanceof LispCons args
+				&& args.car() instanceof LispSymbol stream && files.contains(stream.name());
+	}
+
+	private static Set<String> with(Set<String> names, String name) {
+		Set<String> more = new HashSet<>(names);
+		more.add(name);
+		return Set.copyOf(more);
+	}
+
 	private static boolean isInternalDefun(LispVal form) {
 		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& LispNames.DEFUN.equals(head.name()) && cons.cdr() instanceof LispCons args
@@ -495,21 +592,36 @@ public final class StreamOperandChecks {
 	 * @return the form
 	 */
 	private static LispVal checked(LispVal value, String operator, boolean designator) {
+		if (LispNames.FILE_LENGTH.equals(operator)) {
+			return list(new LispSymbol(LispNames.CHECK_FILE_STREAM_INTERNAL), value);
+		}
 		return list(new LispSymbol(LispNames.CHECK_STREAM_INTERNAL), value,
 				list(new LispSymbol(LispNames.UNSPELLED_QUOTE), new LispSymbol(operator)),
 				designator ? LispTrue.INSTANCE : LispNil.INSTANCE);
 	}
 
+	/**
+	 * Whether the value at a stream position begins the keyword arguments of a call that
+	 * leaves the stream out, {@code (write-string s :end 3)}, whose lowering reads them.
+	 * To any other operator a keyword is no stream.
+	 * @param value the value or its form
+	 * @param operator the operator's name, or null
+	 * @return whether it does
+	 */
+	public static boolean beginsKeywords(LispVal value, @Nullable String operator) {
+		return (LispNames.WRITE_STRING.equals(operator) || LispNames.WRITE_LINE.equals(operator))
+				&& value instanceof LispSymbol symbol && symbol.name().startsWith(":");
+	}
+
 	// A form that cannot hold anything but what a check would pass: a call of the check
-	// itself, t, a read of a standard stream variable, whose bindings are checked, and,
-	// where nil designates a stream, nil. A keyword is what a stream-less keyword call
-	// spells there and is the lowering's to refuse.
-	private static boolean needsNoCheck(LispVal value, boolean designator) {
+	// itself, t, a read of a standard stream variable, whose bindings are checked, a
+	// keyword that is no stream's and, where nil designates a stream, nil.
+	private static boolean needsNoCheck(LispVal value, boolean designator, @Nullable String operator) {
 		if (value instanceof LispTrue || (designator && value instanceof LispNil)) {
 			return true;
 		}
 		if (value instanceof LispSymbol symbol) {
-			return symbol.name().startsWith(":") || STANDARD_STREAM_VARS.contains(symbol.name());
+			return beginsKeywords(symbol, operator) || STANDARD_STREAM_VARS.contains(symbol.name());
 		}
 		return value instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& LispNames.CHECK_STREAM_INTERNAL.equals(head.name());
@@ -523,8 +635,8 @@ public final class StreamOperandChecks {
 		return tail;
 	}
 
-	private record Rewriter(Set<String> shadowed, boolean formatTakesStrings,
-			Set<String> rebound) implements CallSiteWalk.Rewriter {
+	private record Rewriter(Set<String> shadowed, boolean formatTakesStrings, Set<String> rebound,
+			Set<String> files) implements CallSiteWalk.Rewriter {
 
 		@Override
 		public @Nullable LispVal call(LispCons form, LispSymbol head) {
@@ -541,6 +653,11 @@ public final class StreamOperandChecks {
 			if (LispNames.PRINT_UNREADABLE_OBJECT.equals(name)) {
 				return this.withCheckedObjectStream(form);
 			}
+			String file = certainFile(form);
+			if (file != null && !this.files.contains(file)) {
+				return CallSiteWalk.walk(form,
+						new Rewriter(this.shadowed, this.formatTakesStrings, this.rebound, with(this.files, file)));
+			}
 			Site site = SITES.get(name);
 			if (site == null || this.shadowed.contains(name)) {
 				return null;
@@ -549,8 +666,14 @@ public final class StreamOperandChecks {
 			if (parts.size() <= site.streamIndex()) {
 				return this.withCheckedStandardStream(form, site);
 			}
+			if (isLengthOfCertainFile(form, this.files)) {
+				return null;
+			}
 			LispVal stream = parts.get(site.streamIndex());
-			if (needsNoCheck(stream, site.designator())
+			// file-length takes no terminal, which is what t is and most of the variables
+			// hold.
+			if (needsNoCheck(stream, site.designator(), site.operator())
+					&& !LispNames.FILE_LENGTH.equals(site.operator())
 					&& !(stream instanceof LispSymbol read && this.rebound.contains(read.name()))) {
 				return readsStandardStream(stream, site) ? this.withCheckedStandardStream(form, site) : null;
 			}
@@ -582,7 +705,7 @@ public final class StreamOperandChecks {
 		// What the form's stream position spells where it writes to or reads from the
 		// variable: nil, a keyword of a stream-less keyword call, format's t.
 		private static boolean readsStandardStream(LispVal stream, Site site) {
-			return stream instanceof LispNil || (stream instanceof LispSymbol keyword && keyword.name().startsWith(":"))
+			return stream instanceof LispNil || beginsKeywords(stream, site.operator())
 					|| (stream instanceof LispTrue && LispNames.FORMAT.equals(site.operator()));
 		}
 
@@ -619,7 +742,7 @@ public final class StreamOperandChecks {
 				return null;
 			}
 			List<LispVal> spec = specCons.toList();
-			if (spec.size() < 2 || needsNoCheck(spec.get(1), true)) {
+			if (spec.size() < 2 || needsNoCheck(spec.get(1), true, null)) {
 				return null;
 			}
 			List<LispVal> checkedSpec = new ArrayList<>(spec);
@@ -648,7 +771,8 @@ public final class StreamOperandChecks {
 				return null;
 			}
 			names.addAll(this.shadowed);
-			return CallSiteWalk.walk(form, new Rewriter(Set.copyOf(names), this.formatTakesStrings, this.rebound));
+			return CallSiteWalk.walk(form,
+					new Rewriter(Set.copyOf(names), this.formatTakesStrings, this.rebound, this.files));
 		}
 
 		private @Nullable LispVal withCheckedBindings(LispCons form) {
@@ -661,7 +785,7 @@ public final class StreamOperandChecks {
 			for (LispVal binding : bindings.toList()) {
 				if (binding instanceof LispCons pair && pair.isProperList() && pair.car() instanceof LispSymbol variable
 						&& STANDARD_STREAM_VARS.contains(variable.name()) && pair.cdr() instanceof LispCons value
-						&& !needsNoCheck(value.car(), false)) {
+						&& !needsNoCheck(value.car(), false, null)) {
 					out.add(list(variable, checked(value.car(), variable.name(), false)));
 					changed = true;
 				}
@@ -683,7 +807,7 @@ public final class StreamOperandChecks {
 			List<LispVal> out = new ArrayList<>(parts);
 			for (int i = 1; i + 1 < parts.size(); i += 2) {
 				if (parts.get(i) instanceof LispSymbol variable && STANDARD_STREAM_VARS.contains(variable.name())
-						&& !needsNoCheck(parts.get(i + 1), false)) {
+						&& !needsNoCheck(parts.get(i + 1), false, null)) {
 					out.set(i + 1, checked(parts.get(i + 1), variable.name(), false));
 					changed = true;
 				}

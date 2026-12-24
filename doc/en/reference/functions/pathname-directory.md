@@ -1,6 +1,6 @@
 # pathname-directory
 
-`(pathname-directory pathname)`
+`(pathname-directory pathname &key case)`
 
 The directory component of a namestring, as Common Lisp's list: `:absolute` or
 `:relative` followed by one component per directory level. A namestring with no
@@ -25,6 +25,13 @@ entry it was handed.
 `(pathname-directory "c.txt")` is `NIL`, `(pathname-directory "/")` is
 `(:ABSOLUTE)`, and `(pathname-directory "/a/**/x.lisp")` is
 `(:ABSOLUTE "a" :WILD-INFERIORS)`.
+
+`:case :common` answers the component with its letters swapped when they are all of one
+case, a mixed one as it is (`:local`, the default, answers it as spelled):
+
+```lisp
+(pathname-directory "/usr/Local/x" :case :common)   ; => (:ABSOLUTE "USR" "Local")
+```
 
 ## Backend support
 
