@@ -961,6 +961,18 @@ class LibraryDefunPrunerTest {
 				(defun used () (run (make-thing)))
 				"""));
 		assertThat(memberNames(program)).contains("DO-SLOW").doesNotContain("DO-FAST");
+		// (:constructor) with no name is the default constructor too.
+		program = systemPruned("(asdf:load-system :demo) (print (demo:used))", demoSystem("""
+				(defstruct (thing (:constructor) (:constructor %make-thing (mode))) (mode 'slow))
+				(defun run (thing)
+				  (ecase (thing-mode thing)
+				    (fast (do-fast))
+				    (slow (do-slow))))
+				(defun do-fast () 1)
+				(defun do-slow () 2)
+				(defun used () (run (make-thing :mode 'fast)))
+				"""));
+		assertThat(memberNames(program)).contains("DO-FAST");
 	}
 
 	@Test
