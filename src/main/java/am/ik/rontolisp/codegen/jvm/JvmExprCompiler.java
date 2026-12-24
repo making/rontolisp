@@ -2104,6 +2104,9 @@ final class JvmExprCompiler {
 				compileBulkCall(cons, ctx, className, JvmBulkRuntimeBuilder.COUNT, JvmBulkRuntimeBuilder.COUNT_DESC, 4);
 			case LispNames.SORT_BY_KEYS ->
 				compileBulkCall(cons, ctx, className, JvmBulkRuntimeBuilder.SORT, JvmBulkRuntimeBuilder.SORT_DESC, 4);
+			case LispNames.REVERSED_CHARS_TO_STRING_INTERNAL ->
+				compileBulkCall(cons, ctx, className, JvmBulkRuntimeBuilder.REVERSED_CHARS_TO_STRING,
+						JvmBulkRuntimeBuilder.REVERSED_CHARS_TO_STRING_DESC, 1);
 			case LispNames.ARRAY_ROW_MAJOR_INDEX ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandArrayRowMajorIndex(cons), ctx, className);
 			case LispNames.VECTOR -> JvmArrayCompiler.compileVector(cons, ctx, className);

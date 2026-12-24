@@ -562,13 +562,13 @@ class LispMacroExpanderTest {
 		// The public princ-to-string / prin1-to-string are flipped producers: on the
 		// compile paths each call finishes with a mutable-result conversion. The
 		// expander builds its own string PIECES with the same rendering -- every ~a /
-		// ~s / ~d, map 'string's per-ELEMENT accumulator, a condition's default
-		// message -- and spelling those with the public name had measured 17-80% on the
-		// whole string-building family (.kb/string-write-runtime.md, "Allocated strings
-		// are mutable
-		// with identity"). The pieces name the internal %princ-piece / %prin1-piece
-		// instead; if
-		// a public name comes back into an expansion, that cost comes back with it.
+		// ~s / ~d, a condition's default message -- and spelling those with the public
+		// name had measured 17-80% on the whole string-building family
+		// (.kb/string-write-runtime.md, "Allocated strings are mutable with identity").
+		// The pieces name the internal %princ-piece / %prin1-piece instead; if a public
+		// name comes back into an expansion, that cost comes back with it. map 'string
+		// builds no piece at all: it collects its checked characters and answers one call
+		// of the shared %reversed-chars-to-string, which sizes the result once.
 		String pieces = expandOne("(format nil \"~a ~s ~d ~c\" a b c d)");
 		assertThat(pieces).contains("%PRINC-PIECE").contains("%PRIN1-PIECE");
 		assertThat(pieces).doesNotContain("(PRINC-TO-STRING ").doesNotContain("(PRIN1-TO-STRING ");
@@ -576,7 +576,10 @@ class LispMacroExpanderTest {
 		assertThat(toStream).doesNotContain("PRINC-TO-STRING");
 		LispCons map = (LispCons) LispReader.readAllFromString("(map 'string #'char-upcase s)").get(0);
 		String accumulator = LispMacroExpander.expandMap(map).print();
-		assertThat(accumulator).contains("%PRINC-PIECE").doesNotContain("PRINC-TO-STRING");
+		assertThat(accumulator).contains("%REVERSED-CHARS-TO-STRING")
+			.doesNotContain("PRINC-PIECE")
+			.doesNotContain("PRINC-TO-STRING")
+			.doesNotContain("%STRING-CONCAT");
 	}
 
 	@Test
