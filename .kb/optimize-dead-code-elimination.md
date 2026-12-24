@@ -1041,8 +1041,9 @@ Measured 2026-12-07 (raw / gzip): spring-di Preview 1 5,951,220 -> 5,789,454 B (
 1,541,715), `--optimize=size` 4,986,438 -> 4,812,338, the component 5,930,931 -> 5,769,113, the
 component at size 4,972,292 -> 4,798,162; the ci-spec corpus -348 to -351 KB at each level and
 target; size-report every row equal or smaller raw (Workers -2 to -111 KB, zlib -1.6 KB, the
-`--optimize=off` rows -14 B with gzip +4 to +12 B). Pins: `WasmUnusedParamsTest`,
-`WasmTreeShakerCorpusTest` (the corpus validates at every level).
+`--optimize=off` rows -14 B with gzip +4 to +12 B). The parameters the passes behind it leave
+unread, and those a constant or another stands for: below, "What every call of a function does".
+Pins: `WasmUnusedParamsTest`, `WasmTreeShakerCorpusTest` (the corpus validates at every level).
 
 ### The initial memory, packed
 `am.ik.wasm.WasmDataPack.pack`, the last step of `shakeCore` (after `WasmLiteralTable`): the
@@ -1811,10 +1812,27 @@ the Boot Worker's compile.
 Pins: `WasmUntargetedBlocksTest` (a body a rule), `WasmTreeShakerCorpusTest` (every body validated
 and round-tripped).
 
+### A call that does not come back (every level)
+`am.ik.wasm.WasmDeadEnds`: a function no path of which comes to its end or to a `return` never
+returns -- all are taken for such until a path back is found, so one that only calls itself is one --,
+and nothing behind a call of it runs. `mark`, in `shakeCore` in front of `WasmUntargetedBlocks`, puts
+an `unreachable` in its place, which the passes behind take for a transfer; `WasmCallSites` (below)
+takes the `unreachable` out where what the call leaves is what its frame is to leave.
+
+- spring-boot-webmvc's Worker (2026-12-24): 398 such functions, 4,163 calls, 3,823 B behind 568 of
+  them; -3,527 B, hello-servlet's -39.
+- Both, not one: rest-controller's Worker is 482 B larger with the second alone, 443 with the first
+  alone leaving no `unreachable` the frame does not need.
+- In front of the shake it would leave four to six functions unnamed, some 500 B.
+- Not made: another result type for such a function, so that fewer calls need the `unreachable`: 162 B
+  at most, 412 more where it is tail-called; what stands under such a call on the operand stack.
+
+Pins: `WasmCallSitesTest`, `WasmTreeShakerCorpusTest`.
+
 ### The end of a frame (every level)
-`am.ik.wasm.WasmFrameEnds.shorten`, the last pass to change a body in `shakeCore`, at every
-optimizing level (the operands' merge, at the size levels, and the indices by use follow it): a
-`return` or `br` control takes anyway, a tail call, what both arms (or an arm that leaves and the
+`am.ik.wasm.WasmFrameEnds.shorten` in `shakeCore`, at every optimizing level, behind the tables
+(what every call of a function does, below, the operands' merge, at the size levels, and the indices
+by use follow it): a `return` or `br` control takes anyway, a tail call, what both arms (or an arm that leaves and the
 code behind it) end in written once, a condition two tests make, an `if` instead of a block a
 `br_if` leaves, drops, stores nothing reads. The class lists the rules. It works on `WasmBodyTree`
 (frames in frames, branches naming frames) with the operand stack's heights, and goes round until a
@@ -1822,7 +1840,7 @@ round saves nothing: the rules, the order of the operands (below), where those f
 values a transfer takes along, and then the body's locals (above, "A store no path reads"). What the
 source does not say:
 
-- **Last, because `WasmKeyedCallees` and `WasmTabledArms` read an arm by the `return` it ends in.**
+- **Behind `WasmKeyedCallees` and `WasmTabledArms`, which read an arm by the `return` it ends in.**
   In front of the inliner or of the shake as well it costs: rest-controller's Worker +14,813 and
   +14,019 B.
 - **A height is what an instruction reaches down to, and a conditional branch with values and a
@@ -1860,12 +1878,10 @@ round):
 | a value dropped behind a frame | 1,535 | 4,184 | 10,325 |
 | exits that push the same value | 689 | 1,197 | 408 |
 
-Not made: results no call uses (rest-controller's Worker: 591 functions, 1,222 calls, 168 of them
-tail calls; 662 of the exits are tail calls into functions whose results are used, which would
-have to return: 346 B net, 1,068 taking only those that gain). An arms' common end that takes two
-values, 311 sites, 807 B, needs a block type of two results each. `i32.eqz; if A end B` where A and B
-both leave, turned round: 1 B at some 700 sites. `call_indirect; return` and `call_ref; return` as
-tail calls: two sites each in rest-controller's Worker, 4 B.
+Not made: an arms' common end that takes two values, 311 sites, 807 B, needs a block type of two
+results each. `i32.eqz; if A end B` where A and B both leave, turned round: 1 B at some 700 sites.
+`call_indirect; return` and `call_ref; return` as tail calls: two sites each in rest-controller's
+Worker, 4 B.
 
 Going round over all of it, and what runs again in front (spring-boot-webmvc's Worker, 3,345,548 ->
 3,333,983 B, each over the ones before): the order in every round 129 B, the values left inside the
@@ -1916,10 +1932,11 @@ they move over changes.
   hello-mvcfn-spring's Worker is 2.6 to 3.4 KB larger.
 - Left on spring-boot-webmvc's Worker, which had 1,282 such pairs and has 2: 2,520 stores of one
   load whose Q takes more from under the value than pushes put there (10 KB), 2,656 with a call or
-  the like in X (10.6), 2,131 loaded in another frame (8.5). At most: 5 KB where most calls of a
-  function want its parameters in another order (1,266 sites, 200 of them one runtime function's),
-  3.5 for a value a `block` or an `if` takes as a parameter; under 50 sites end in an operator whose
-  operands may change places.
+  the like in X (10.6: where most calls of a function want its parameters in another order, below,
+  "What every call of a function does"), 2,131 loaded in another frame (8.5). Not made: a value the
+  `block`, `if` or `try_table` behind it takes as its parameter: behind that pass 1,062 B at most, 744
+  of rest-controller's, less a type for each of 12 kinds and the second byte of an index over 63.
+  Under 50 sites end in an operator whose operands may change places.
 
 It runs in front of the single-call-site move, whose budgets a shorter body meets, and over what the
 move leaves: in every round of the ends (above), and at the default level behind `WasmLocalCopies`
@@ -1970,6 +1987,63 @@ behind. The sizes since then: above, "A store no path reads".
 
 Pins: `WasmFrameEndsTest`, `WasmTreeShakerCorpusTest`,
 `WasmLispCompilerTest#aLongQuotedListKeepsNoMoreThanOneRunOfCellsOnTheOperandStack`.
+
+### What every call of a function does (every level)
+`am.ik.wasm.WasmCallSites.absorb`, in `shakeCore` behind the ends of the frames and in front of the
+operands' merge. Of a function nothing but calls name: an argument the body never reads, the same
+constant in every call or another argument in every call is not passed; the instructions in front of
+every call, or of its last arguments where those are pushes, are what the body begins with; the ones
+behind every call what it ends with, in front of its returns or behind a block they leave; and its
+parameters come in the order that keeps the most arguments out of locals (`WasmParameterOrder`). A
+change is made where the bodies it changes, their ends shortened again, are smaller by more than a
+type the module does not have; rounds until none is. What the source does not say:
+
+- **A run that calls `g` moves into `f` only where `g` cannot come to call the caller again** (the
+  call graph's components, one node more for whatever a reference names): f's frame stands under
+  `g`'s then, a frame more a round of a recursion through both. The last call of a run behind is a
+  tail call where the rule refuses it. Without the rule spring-boot-webmvc's Worker is 4.5 KB smaller.
+- **Two locals hold one value only where every path stored it.** One stored in an arm, a handler or
+  a loop holds a value of its own behind it, one stored in a loop at the loop's head too, and a
+  value nothing is known of is the same as no other.
+- **A constant is the bytes that push it with its operands**: `local.get X; ref.i31` is none.
+- **The most is passed twice by functions the outliner made**: they take what stood on the stack,
+  then the locals they read. One of spring-boot-webmvc's Worker, `(a, i, a, i, v)`, had 207 calls.
+- **The model picks the order, the bodies' bytes decide**: a call costs an order the stores and
+  loads of the arguments that are not there yet when what is passed behind them is, or are there too
+  early; one parameter moves at a time. Weighing each order by the bodies instead: hello-servlet's
+  Worker -296 B for -261, hello-mvcfn `-Pspring`'s -946 for -686, at ten times the CPU.
+- In front of the merge, which finds the same operands in fewer calls: behind it spring-boot-webmvc's
+  Worker is 714 B larger, hello-servlet's 22 smaller. In both places 214 and 0 smaller: not made.
+- **Its CPU** on spring-boot-webmvc's Worker, warm on a JVM: 9 s of the build's 990 (the ends 0.7).
+  A round looks only at the functions a body or a call of which changed, and the last at all: 16 s
+  looking at all in each.
+
+What each is worth, bytes the Worker grows by without it (2026-12-24):
+
+| | hello-servlet | rest-controller | spring-boot-webmvc |
+| --- | ---: | ---: | ---: |
+| all | 3,670 | 25,066 | 41,738 |
+| what is not passed | 1,671 | 13,465 | 20,092 |
+| in front | 750 | 6,398 | 12,279 |
+| behind | 1,122 | 3,208 | 6,047 |
+| the order | 261 | 2,086 | 3,954 |
+
+Both, with "A call that does not come back", over `fe9a8d8da` (2026-12-24, raw / gzip -9; the corpus
+and the Workers answer as before):
+
+| | before | after |
+| --- | --- | --- |
+| hello-servlet's Worker | 173,596 / 84,153 | 169,816 / 83,180 |
+| hello-mvcfn `-Pspring`'s | 635,716 / 390,622 | 621,390 / 387,145 |
+| rest-controller's | 1,461,053 / 822,831 | 1,433,169 / 815,532 |
+| spring-boot-webmvc's | 3,170,520 / 1,844,475 | 3,123,842 / 1,834,390 |
+| rest-controller's component | 1,518,593 / 850,900 | 1,492,281 / 845,984 |
+| spring-boot-webmvc's | 3,264,496 / 1,879,281 | 3,216,739 / 1,868,674 |
+| the ci-spec corpus, Preview 1 | 10,845,302 / 1,822,566 | 10,708,381 / 1,821,115 |
+| at `size` | 3,484,184 / 1,214,477 | 3,248,432 / 1,185,460 |
+| its component | 10,899,792 / 1,846,374 | 10,773,795 / 1,838,935 |
+
+Pins: `WasmCallSitesTest`, `WasmTreeShakerCorpusTest`.
 
 ### The arms of a dispatch, a table of functions (`--optimize=size`)
 `am.ik.wasm.WasmTabledArms.table`, in `shakeCore` at the size levels, behind
