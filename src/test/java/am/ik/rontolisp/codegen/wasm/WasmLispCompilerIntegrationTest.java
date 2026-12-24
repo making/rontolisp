@@ -20234,7 +20234,7 @@ class WasmLispCompilerIntegrationTest {
 		// adjust-array with :displaced-to on an :adjustable SOURCE turns the source
 		// into the displaced view IN PLACE (eq), like any other adjustable adjustment,
 		// matching the interpreter and SBCL -- a NON-adjustable source still answers a
-		// FRESH displaced array.
+		// FRESH displaced array. Another rank than the array's is refused.
 		assertThat(compileAndRun("""
 				(defparameter *a0* (make-array 7 :initial-contents (list 1 2 3 4 5 6 7)))
 				(defparameter *a1* (make-array 5 :adjustable t :initial-contents (list 'a 'b 'c 'd 'e)))
@@ -20248,9 +20248,11 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (eq *s* *ss*) *ss* (stringp *ss*) (array-dimensions *s*)
 				             (adjustable-array-p *s*)
 				             (multiple-value-list (array-displacement *s*))))
+				(print (handler-case (adjust-array *s* '(1 2) :displaced-to *tg*) (error () :refused)))
 				""")).isEqualTo("""
 				(T 4 (4) T (#(1 2 3 4 5 6 7) 0))
-				(T "wx" T (2) T ("wxyz" 0))""");
+				(T "wx" T (2) T ("wxyz" 0))
+				:REFUSED""");
 	}
 
 	@Test
@@ -20347,7 +20349,8 @@ class WasmLispCompilerIntegrationTest {
 	void compileDisplacedStringView() throws Exception {
 		// Displacing onto a STRING answers a string VIEW, not a bare array view: it is
 		// stringp, prints and measures as a string, and aliases the target's characters
-		// in both directions -- including a view of a view.
+		// in both directions -- including a view of a view. Of a rank other than 1 it is
+		// the array it says it is, and a rank-1 view of that one a string again.
 		assertThat(compileAndRun("""
 				(defparameter *s* (make-string 6 :initial-element #\\a))
 				(dotimes (i 6) (setf (char *s* i) (char "abcdef" i)))
@@ -20364,12 +20367,19 @@ class WasmLispCompilerIntegrationTest {
 				                                :displaced-index-offset 1))
 				(setf (char *w* 1) #\\Q)
 				(print (list *w* *v* *s*))
+				(let* ((a (make-array '(2 2) :element-type 'character :displaced-to *s*
+				                             :displaced-index-offset 1))
+				       (r (make-array 2 :element-type 'character :displaced-to a
+				                        :displaced-index-offset 1)))
+				  (setf (aref a 0 1) #\\- (char r 1) #\\+)
+				  (print (list (stringp a) (vectorp a) a (stringp r) r *s*)))
 				""")).isEqualTo("""
 				(T 3 "bcd" #\\b "cd")
 				("Xcd" "aXcdef")
 				("XcY" "aXcYef" T)
 				(T 1)
-				("cQ" "XcQ" "aXcQef")""");
+				("cQ" "XcQ" "aXcQef")
+				(NIL NIL #2A((#\\X #\\-) (#\\+ #\\e)) T "-+" "aX-+ef")""");
 	}
 
 	@Test
@@ -20575,20 +20585,26 @@ class WasmLispCompilerIntegrationTest {
 	void compileStringpClassifiesEveryCellShape() throws Exception {
 		// stringp's TYPE_CELL arm asks _charvec_p for the marker shape instead of
 		// rendering the vector through _charvec_to_str, so this pins that the split
-		// kept every one of the normalization's early exits: only the marked rank-1
-		// character array (meta offset i31 == 1) is a string, and the values that
-		// share the TYPE_CELL box -- a general/adjustable/multi-dimensional array, a
-		// packed vector, a displaced array, a hash table, a struct, an instance, a
-		// closure, a stream -- are not.
+		// kept every one of the normalization's early exits: only a rank-1 array whose
+		// elements -- those at the end of its displacement chain -- are a string's or
+		// carry the character marker is a string, and the values that share the
+		// TYPE_CELL box -- a general/adjustable/multi-dimensional array, a packed
+		// vector, a displaced array, a hash table, a struct, an instance, a closure, a
+		// stream -- are not.
 		assertThat(compileAndRun("""
 				(defstruct pt x)
 				(defclass cls () ((a :initform 1)))
 				(defparameter *cv* (make-array 3 :element-type 'character :fill-pointer 3 :adjustable t))
 				(print (list (stringp "abc") (stringp (make-string 3)) (stringp *cv*)
 				             (stringp (make-array 3 :element-type 'character :adjustable t))
-				             (stringp (copy-seq (make-string 3))) (stringp (symbol-name 'foo))))
+				             (stringp (copy-seq (make-string 3))) (stringp (symbol-name 'foo))
+				             (stringp (make-array 2 :element-type 'character
+				                                    :displaced-to (make-array '(1 2) :element-type 'character)))))
 				(print (list (stringp (make-array 3)) (stringp (make-array 3 :adjustable t))
 				             (stringp (make-array '(2 2))) (stringp (make-array 3 :displaced-to (make-array 3)))
+				             (stringp (make-array '(1 2) :element-type 'character))
+				             (stringp (make-array '(1 2) :element-type 'character :displaced-to "abc"))
+				             (stringp (make-array '(1 2) :element-type 'character :displaced-to *cv*))
 				             (stringp (make-array 3 :element-type '(unsigned-byte 8)))
 				             (stringp (make-array 3 :element-type 'double-float))
 				             (stringp (make-hash-table))))
@@ -20596,8 +20612,8 @@ class WasmLispCompilerIntegrationTest {
 				             (stringp (lambda (x) x)) (stringp (make-string-output-stream))
 				             (stringp '(1 2)) (stringp 12345678901234567890) (stringp 1/3) (stringp #\\a)))
 				""")).isEqualTo("""
-				(T T T T T T)
-				(NIL NIL NIL NIL NIL NIL NIL)
+				(T T T T T T T)
+				(NIL NIL NIL NIL NIL NIL NIL NIL NIL NIL)
 				(NIL NIL NIL NIL NIL NIL NIL NIL NIL)""");
 		// And asking costs the same however long the vector is: rendering it made every
 		// stringp of a character vector O(n). 200,000 asks of an 8,192-character buffer
