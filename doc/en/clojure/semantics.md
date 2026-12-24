@@ -386,10 +386,11 @@ Value metadata is real: [with-meta](reference/with-meta.md) answers a copy carry
 map (a symbol's copy is a fresh symbol carrying it), [meta](reference/meta.md) reads it,
 [vary-meta](reference/vary-meta.md) updates it, reader metadata on a vector, map or set
 literal attaches like `with-meta`, and a quoted symbol or collection carries its reader
-metadata (`(meta '^:k x)` is `{:k true}`). `=` and the hashes ignore it. Two
-deviations: a value derived from a copy (`conj`, `dissoc`, ...; `assoc` keeps it)
-starts without metadata, where the oracle keeps it, and a symbol keys a map or set
-without its metadata.
+metadata (`(meta '^:k x)` is `{:k true}`). `=` and the hashes ignore it, and a map
+or a set keeps the symbol it was first handed as a key or a member, metadata
+included, which a lookup by the bare symbol or by another copy finds. One
+deviation: a value derived from a copy (`conj`, `dissoc`, ...; `assoc` keeps it)
+starts without metadata, where the oracle keeps it.
 
 `#'x` (`(var x)`) answers the var of a program definition, one object per name that
 prints `#'ns/x`, derefs and invokes through its root. Its metadata is what the newest
