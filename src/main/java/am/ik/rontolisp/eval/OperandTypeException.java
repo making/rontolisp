@@ -7,6 +7,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.OperandTypes;
+import am.ik.rontolisp.macro.LispMacroExpander;
 
 import org.jspecify.annotations.Nullable;
 
@@ -108,8 +109,18 @@ final class OperandTypeException extends LispEvalException {
 	 * @return the exception to throw
 	 */
 	static OperandTypeException notOfType(LispVal datum, LispVal type, @Nullable String operator) {
-		String reported = operator == null ? null : OperandTypes.reportedOperator(operator);
-		return new OperandTypeException(datum, OperandTypes.Kind.ARRAY, reported, type);
+		return new OperandTypeException(datum, OperandTypes.Kind.ARRAY, OperandTypes.siteReportedOperator(operator),
+				type);
+	}
+
+	/**
+	 * The error of an operand that designates no pathname, the one the prelude's
+	 * {@code namestring} signals for the operators written in Lisp.
+	 * @param datum the rejected operand
+	 * @return the exception to throw
+	 */
+	static OperandTypeException notAPathname(LispVal datum) {
+		return notOfType(datum, LispMacroExpander.pathnameDesignatorType(), null);
 	}
 
 	/**

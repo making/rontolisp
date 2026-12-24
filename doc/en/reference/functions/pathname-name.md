@@ -1,6 +1,6 @@
 # pathname-name
 
-`(pathname-name pathname)`
+`(pathname-name pathname &key case)`
 
 The file-name component of a namestring, without its type: everything after the
 last `/` and before the LAST dot. A dot at position 0 is part of the name rather
@@ -25,6 +25,13 @@ three can never disagree.
 A name that is exactly `*` answers `:WILD` -- the keyword
 [`make-pathname`](make-pathname.md) builds it from, so decomposition is the
 inverse of construction here too.
+
+`:case :common` answers the component with its letters swapped when they are all of one
+case, a mixed one as it is (`:local`, the default, answers it as spelled):
+
+```lisp
+(pathname-name "src/main.lisp" :case :common)   ; => "MAIN"
+```
 
 ## Backend support
 

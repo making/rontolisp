@@ -445,11 +445,11 @@ public final class OperandTypes {
 	/**
 	 * The operators a check SITE reports by name, never a funnel inside their forms: they
 	 * are no named operators ({@link #reportedOperator} answers null), so no helper call
-	 * their compiled forms make is attributed to them. {@code progv}'s list checks, and
-	 * the operators taking a string designator, whose coercion names them
-	 * ({@link #STRING_DESIGNATOR_TYPE}).
+	 * their compiled forms make is attributed to them. {@code progv}'s list checks,
+	 * {@code file-length}'s stream check and the operators taking a string designator,
+	 * whose coercion names them ({@link #STRING_DESIGNATOR_TYPE}).
 	 */
-	private static final List<String> SITE_OPERATORS = List.of(LispNames.PROGV, LispNames.STRING,
+	private static final List<String> SITE_OPERATORS = List.of(LispNames.PROGV, LispNames.FILE_LENGTH, LispNames.STRING,
 			LispNames.STRING_UPCASE, LispNames.STRING_DOWNCASE, LispNames.STRING_CAPITALIZE, LispNames.STRING_EQ,
 			LispNames.STRING_NE, LispNames.STRING_LT, LispNames.STRING_GT, LispNames.STRING_LE, LispNames.STRING_GE,
 			LispNames.STRING_EQUAL, LispNames.STRING_NOT_EQUAL, LispNames.STRING_LESSP, LispNames.STRING_GREATERP,

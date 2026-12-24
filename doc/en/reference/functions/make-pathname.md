@@ -1,6 +1,6 @@
 # make-pathname
 
-`(make-pathname &key directory name type defaults)`
+`(make-pathname &key directory name type defaults case)`
 
 Builds a pathname from its components: `:directory` (Common Lisp's list -- `:absolute` or
 `:relative` followed by one component per level -- or a directory namestring),
@@ -10,7 +10,8 @@ dot).
 A directory component is a string or one of the keywords Common Lisp names the
 special levels by: `:up` / `:back` (`..`), `:wild` (`*`, one level) and
 `:wild-inferiors` (`**`, any number of levels). `:wild` is also what `:name` and
-`:type` take for their `*`:
+`:type` take for their `*`, and what `:directory` takes in place of a list for any
+directory at all (`/**/`):
 
 ```lisp
 (namestring (make-pathname :directory (list :absolute "a" :wild-inferiors)
@@ -19,9 +20,17 @@ special levels by: `:up` / `:back` (`..`), `:wild` (`*`, one level) and
 
 That is the pathspec [`directory`](directory.md) walks a whole subtree with and
 the from-wildcard [`translate-pathname`](translate-pathname.md) rewrites against.
- `:host`, `:device`, `:version` and `:case` are accepted and dropped, as is
-any other keyword: a namestring models no such component, and a portability
-layer's call still works.
+`:host`, `:device` and `:version` are accepted and dropped, as is any other
+keyword: a namestring models no such component, and a portability layer's call
+still works.
+
+`:case :common` reads the supplied components (not those of `:defaults`) in the
+case [`pathname-name`](pathname-name.md) answers them in under the same key: one all
+of one case has its letters swapped, a mixed one is taken as it is.
+
+```lisp
+(make-pathname :directory (list :relative "SRC") :name "Main" :type "LISP" :case :common)   ; => #P"src/Main.lisp"
+```
 
 `:defaults` supplies every component the call did NOT, **component-wise -- this
 is not a merge**. A supplied component REPLACES the defaults' one instead of

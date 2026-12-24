@@ -288,7 +288,7 @@ final class JvmCharCompiler {
 	}
 
 	// Pushes a compound type as the Lisp value it spells: a symbol its name (unspelled,
-	// as the kinds are), an integer a Long, a list a chain of Object[2] conses.
+	// as the kinds are), an integer a Long, a list a chain of Object[2] conses, nil null.
 	private static void emitTypeValue(LispVal type, JvmLispCompiler.Ctx ctx) {
 		if (type instanceof LispCons list) {
 			List<LispVal> elements = list.toList();
@@ -307,6 +307,9 @@ final class JvmCharCompiler {
 		}
 		else if (type instanceof LispInteger n) {
 			JvmEmitHelper.compileLong(n.value(), ctx);
+		}
+		else if (type instanceof LispNil) {
+			ctx.body.aconst_null();
 		}
 		else {
 			throw new IllegalArgumentException("not a type: " + type.print());
