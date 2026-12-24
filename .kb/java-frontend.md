@@ -7178,6 +7178,10 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   hello-mvcfn-spring Worker).
 - **A JDK as the harness**: the four files compile as a patch of `java.base` and every probe
   runs against them in seconds (the artefacts' `README.md`, with two traps of the harness).
+- **Beside a JDK by generated cases** (the artefacts' `StrictFuzz.java`, `FormatFuzz.java`):
+  6,000 calendars that are not lenient and 4,000 patterns written and read back print a
+  JDK's lines on the interpreter and Preview 1, none differing. Run them again after a
+  change to `GregorianCalendar.computeTime` or the format's reading.
 - Refused or not there: `.todo/k87`. Pins: java-spec `standalone:`
   `a-calendar-reads-sets-and-moves-the-fields-of-an-instant-in-a-zone` (`strict`, `formats`,
   `reading`, `members`, `names`; `image:` holds what is refused or not read);
