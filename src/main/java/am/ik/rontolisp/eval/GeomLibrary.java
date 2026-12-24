@@ -96,17 +96,6 @@ public final class GeomLibrary {
 	}
 
 	/**
-	 * As {@link #isGeomQualified(String)}, of a symbol: read off its
-	 * {@link LispSymbol#qualifiedName()}.
-	 * @param symbol the symbol
-	 * @return whether it is one
-	 */
-	public static boolean isGeomQualified(LispSymbol symbol) {
-		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
-		return qn != null && LispNames.GEOM_PKG.equals(qn.pkg());
-	}
-
-	/**
 	 * The four CLOS classes {@code geom.lisp} defines, in every spelling that names one.
 	 * A form may reach a geom class without calling a geom function -- a
 	 * {@code defmethod} specializer, a {@code typep}, a {@code typecase} clause, a

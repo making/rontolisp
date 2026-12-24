@@ -23,10 +23,6 @@ carries `(:print-object ...)` (`.kb/defstruct.md`), printing identically on all 
 - **`eq`/`eql` on a record instance is REFERENCE identity on every backend**
   (`Environment.isIdentityAggregate`); `%t-topo`'s visited marking and `%m-collect`'s dedup use
   `member` and mean IDENTITY. `equal` stays structural (`.kb/instance-syntax.md`).
-- **The interpreter must load torch BEFORE it decides a print's routing** — the route is picked at
-  FORM expansion, before the lazily-loading argument is evaluated, so
-  `LispEvaluator.referencesTorch` triggers `ensureTorchLoaded()` there. **Torch is the only lazily
-  loaded library defining a `print-object` method; a second one needs the same treatment.**
 
 ## The element width: `torch::*default-element-type*`
 
