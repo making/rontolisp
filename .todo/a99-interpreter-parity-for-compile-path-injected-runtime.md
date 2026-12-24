@@ -13,7 +13,7 @@ Corpus run (the acceptance run; method in `.kb/ir-dump.md`, "Round trip, measure
 2026-12-24", harness and commands in
 `.todo/artefacts/a99-interpreter-parity-for-compile-path-injected-runtime/`): ci-spec's 1,429
 cases as one program, `.class` dump, 17,361 forms and 217 carried definitions, read with
-`t`/`nil` as each package reads them: **290 -> 35 failing forms, 91 -> 10 cases differing**.
+`t`/`nil` as each package reads them: **290 -> 35 failing forms, 91 -> 7 cases differing**.
 Step by step (the first six rows read with `t`/`nil` as `cl`'s everywhere):
 
 | | failing forms | cases differing |
@@ -29,12 +29,13 @@ Step by step (the first six rows read with `t`/`nil` as `cl`'s everywhere):
 | `notinline` kept, the image's package answered once | 68 | 13 |
 | method combinations, run-time macro writes, `setf` of `fdefinition` | 36 | 11 |
 | class objects as their read-time `find-class` | 35 | 10 |
+| `cl-user` names with no bare spelling, qualified in a package section | 35 | 7 |
 
 ## Closed
 
 The item's own scope, the interpreter alone, is closed but for what is by design
-(`reader-per-backend-features`: the dump is one target's), and so is the JVM alone. What each
-fix is and why: `.kb/ir-dump.md`.
+(`reader-per-backend-features`: the dump is one target's), and so is the JVM-alone case the
+item named. What each fix is and why: `.kb/ir-dump.md`.
 
 - The spliced natives, the pushback helpers, the context-free lowerings, the package sections
   (first round).
@@ -50,6 +51,8 @@ fix is and why: `.kb/ir-dump.md`.
 - `define-method-combination`: the dump holds the definition, not the marker's function.
 - A class object in a form (a specializer written `#.(class-of 1)`): printed as the read-time
   `find-class` that answers it.
+- `||`, `|a:b|` and `|"a|` of `cl-user` under another package's section: spelled
+  `COMMON-LISP-USER::` there (three cases).
 
 ## Left, every backend (the dump's own fidelity)
 
@@ -66,12 +69,23 @@ no backend for the first.
 2. `make-load-form-literal-object`: a `%class-MLF-PKG::SPOT` tag as data in a package section
    (`%OBJ-NEW: unknown instance type MLF-PKG::%class-MLF-PKG::SPOT`).
 3. A symbol the program only read (`an-enumeration-sees-a-symbol-the-program-only-read`:
-   `(%PSW-PAT)` for `NIL`), a symbol printed `||` or `|a:b|` for `COMMON-LISP-USER::||` and
-   `COMMON-LISP-USER::|a:b|` (two cases), one value of
-   `a-run-time-read-interns-in-the-current-package`.
+   `(%PSW-PAT)` for `NIL`).
 4. A readtable changed at the top level: the dump is standard syntax, the switching forms stay.
 5. A class object of a program's own metaclass, and a function object, in a form: `#<...>`.
    No case of the corpus holds one.
+
+## Left, compiled from the dump (measured on the JVM, each case by itself)
+
+The interpreter re-runs both right since the `COMMON-LISP-USER::` spelling; before, they
+differed on both.
+
+- `a-run-time-read-interns-in-the-current-package`: the class of the dump stops at its first
+  form reading at run time, `(PRINT (LIST (EQ (RD "foo") 'FOO) ...))`, with `Unhandled
+  condition: NIL`.
+- `the-empty-name-is-a-symbol-like-any-other`: `(multiple-value-list (find-symbol ""))` answers
+  `(||)` for `(|| :INTERNAL)`. The dump holds the list already lowered over `%MV-SPILL`, around
+  the one-argument call `CurrentPackageIntern` spelled out, which the reading compile spells
+  out once more.
 
 ## Left, no case of the corpus differs
 

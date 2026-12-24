@@ -2489,13 +2489,13 @@ public final class LispPreludeLibrary {
 						               (if (null %rpo-k)
 						                   (error 'package-error :package (intern (string-upcase (%string %rpo-u)) :keyword)
 						                          :format-control (concatenate 'string "USE-PACKAGE: no such package: " (%string %rpo-u))))
-						               (unless (member (%string %rpo-k) (mapcar (lambda (%rpo-x) (%string %rpo-x)) (cadr %rpo-e)) :test #'string=)
+						               (unless (member (%string %rpo-k) (cadr %rpo-e) :test #'string=)
 						                 (rplaca (cdr %rpo-e) (append (cadr %rpo-e) (list %rpo-k)))))))
 						          ((string= %rpo-op "UNUSE-PACKAGE")
 						           (dolist (%rpo-u %rpo-list t)
 						             (let ((%rpo-us (%string %rpo-u)))
 						               (rplaca (cdr %rpo-e)
-						                       (remove-if (lambda (%rpo-x) (string= %rpo-us (%string %rpo-x))) (cadr %rpo-e))))))
+						                       (remove %rpo-us (cadr %rpo-e) :test #'string=)))))
 						          (t (dolist (%rpo-x %rpo-list %rpo-r)
 						               (setq %rpo-r (%runtime-member-op %rpo-op %rpo-e %rpo-x)))))))
 						(defun %baked-export-check (%bec-op %bec-b %bec-x)
@@ -2519,8 +2519,7 @@ public final class LispPreludeLibrary {
 						    (when (string= %rec-op "EXPORT")
 						      (dolist (%rec-u %runtime-packages%)
 						        (when (and (not (eq (car %rec-u) (car %rec-e)))
-						                   (member (%string (car %rec-e)) (mapcar (lambda (%rec-x2) (%string %rec-x2)) (cadr %rec-u))
-						                           :test #'string=)
+						                   (member (%string (car %rec-e)) (cadr %rec-u) :test #'string=)
 						                   (not (member %rec-name (nth 4 %rec-u) :test #'string=)))
 						          (let ((%rec-p (assoc %rec-name (cadddr %rec-u) :test #'string=)))
 						            (when (and %rec-p (not (eq (cadr %rec-p) (if %rec-hit (cadr %rec-hit) %rec-x))))
@@ -2555,7 +2554,7 @@ public final class LispPreludeLibrary {
 						          ((string= %rmo-op "SHADOWING-IMPORT")
 						           (rplaca (nthcdr 3 %rmo-e)
 						                   (cons (list %rmo-name %rmo-x :internal)
-						                         (remove-if (lambda (%rmo-m) (string= %rmo-name (car %rmo-m))) %rmo-members)))
+						                         (remove %rmo-hit %rmo-members)))
 						           (unless (member %rmo-name (nth 4 %rmo-e) :test #'string=)
 						             (rplaca (nthcdr 4 %rmo-e) (cons %rmo-name (nth 4 %rmo-e))))
 						           t)
@@ -2581,7 +2580,7 @@ public final class LispPreludeLibrary {
 						                              :format-control (concatenate 'string "UNINTERN: uninterning " (prin1-to-string %rmo-x)
 						                                                           " from package " (%string (car %rmo-e))
 						                                                           " would leave a name conflict"))))) (rplaca (nthcdr 3 %rmo-e)
-						                              (remove-if (lambda (%rmo-m) (string= %rmo-name (car %rmo-m))) %rmo-members))
+						                              (remove %rmo-hit %rmo-members))
 						                      (rplaca (nthcdr 4 %rmo-e) (remove %rmo-name (nth 4 %rmo-e) :test #'string=))
 						                      t)
 						               nil))
@@ -2630,19 +2629,23 @@ public final class LispPreludeLibrary {
 				              (find-symbol %psn-name %psn-home)
 				              %psn-s)))))
 				""");
+		// The scans of the two tables are loops and removes of an entry, not a find-if or
+		// a remove-if: those call their predicate through a variable, where a symbol may
+		// arrive for all the backends know, and a program that holds the baked table
+		// spells every function of cl (RuntimeNameProducers.packageWalkSpellings).
 		SOURCES.put(LispNames.BAKED_PACKAGE_FIND_INTERNAL, """
 				(defun %baked-package-find (%bpf-s)
-				  (find-if (lambda (%bpf-e)
-				             (or (string= %bpf-s (%string (car %bpf-e)))
-				                 (member %bpf-s (caddr %bpf-e) :test #'string=)))
-				           %baked-packages%))
+				  (dolist (%bpf-e %baked-packages%)
+				    (if (or (string= %bpf-s (%string (car %bpf-e)))
+				            (member %bpf-s (caddr %bpf-e) :test #'string=))
+				        (return %bpf-e))))
 				""");
 		SOURCES.put(LispNames.RUNTIME_PACKAGE_FIND_INTERNAL, """
 				(defun %runtime-package-find (%rpf-s)
-				  (find-if (lambda (%rpf-e)
-				             (or (string= %rpf-s (%string (car %rpf-e)))
-				                 (member %rpf-s (caddr %rpf-e) :test #'string=)))
-				           %runtime-packages%))
+				  (dolist (%rpf-e %runtime-packages%)
+				    (if (or (string= %rpf-s (%string (car %rpf-e)))
+				            (member %rpf-s (caddr %rpf-e) :test #'string=))
+				        (return %rpf-e))))
 				""");
 		SOURCES.put(LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL, """
 				(defun %package-symbols-where (%psw-pat %psw-exact %psw-pkg)
@@ -2779,13 +2782,10 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.DELETE_PACKAGE,
 				"""
 						(defun delete-package (%dp-pkg)
-						  (let ((%dp-s (%string %dp-pkg)))
-						    (if (%runtime-package-find %dp-s)
-						        (progn (setq %runtime-packages%
-						                    (remove-if (lambda (%dp-e)
-						                                 (or (string= %dp-s (%string (car %dp-e)))
-						                                     (member %dp-s (caddr %dp-e) :test #'string=)))
-						                               %runtime-packages%))
+						  (let* ((%dp-s (%string %dp-pkg))
+						         (%dp-e (%runtime-package-find %dp-s)))
+						    (if %dp-e
+						        (progn (setq %runtime-packages% (remove %dp-e %runtime-packages%))
 						               t)
 						        (let ((%dp-b (%baked-package-find %dp-s)))
 						          (cond ((null %dp-b)
@@ -2926,11 +2926,7 @@ public final class LispPreludeLibrary {
 						                                   (error 'package-error :package (intern %rp-k :keyword) :format-control (concatenate 'string "RENAME-PACKAGE: package already exists: " %rp-k))
 						                                   %rp-k)))
 						                           %rp-nn) #'string<))
-						      (setq %runtime-packages%
-						            (remove-if (lambda (%rp-e)
-						                         (or (string= %rp-s (%string (car %rp-e)))
-						                             (member %rp-s (caddr %rp-e) :test #'string=)))
-						                       %runtime-packages%))
+						      (setq %runtime-packages% (remove %rp-old %runtime-packages%))
 						      (push (list (intern %rp-n :keyword) (cadr %rp-old) %rp-nn (cadddr %rp-old) (nth 4 %rp-old))
 						            %runtime-packages%)
 						      (intern %rp-n :keyword))))

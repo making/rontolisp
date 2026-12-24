@@ -1572,6 +1572,10 @@ class WasmLispCompilerTest {
 		// (~1.6 KB per site, ~2.3 KB with runtime packages, measured 2026-09-26).
 		assertThat(findPackageBytes(3, false) - findPackageBytes(2, false)).isLessThan(100);
 		assertThat(findPackageBytes(3, true) - findPackageBytes(2, true)).isLessThan(100);
+		// Nor does a program for making a package hold the functions of cl its baked
+		// table spells: no scan of the tables calls a function a symbol could name
+		// (181,019 bytes with one that did, 57,951 without).
+		assertThat(findPackageBytes(2, true)).isLessThan(100_000);
 	}
 
 	private static int findPackageBytes(int sites, boolean runtimePackages) {

@@ -820,17 +820,16 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
     used in two arms"; the rest in [packed-integer-vectors.md](packed-integer-vectors.md),
     [wasm-unboxed-locals.md](wasm-unboxed-locals.md), "The exact flavour", and
     [declarations-type-checks.md](declarations-type-checks.md), "Declaration-driven array emission").
-    The same day's second round, on the tree that ended the first (medians of seven alternating runs
-    of 40 derivations): 140 -> 102 ms at load 108-116, 92 -> 69 at 38-44 -- the counters stepped beside
-    a counted one ([wasm-counted-loops.md](wasm-counted-loops.md)), `replace` between packed vectors
-    ([sequence-op-runtimes.md](sequence-op-runtimes.md), "The bulk-copy arm"), an accessor call that is
-    one element read and a constant's table held from the entry
+    The same day's second round, on the tree that ended the first (medians of nine runs alternating
+    every stage's component, 40 derivations each, load 59-101): 128 -> 94 ms -- the counters stepped
+    beside a counted one ([wasm-counted-loops.md](wasm-counted-loops.md)), `replace` between packed
+    vectors ([sequence-op-runtimes.md](sequence-op-runtimes.md), "The bulk-copy arm"), an accessor call
+    that is one element read and a constant's table held from the entry
     ([wasm-int-fusion.md](wasm-int-fusion.md), "What else rides the fast path", "Ranges, and sites with
     nothing to bail on"); the component 1,034,302 -> 1,029,615 B (gzip 237,245 -> 237,123). Merged
-    with the passes over the finished module that landed beside them, 89 ms and 885,182 B (gzip
-    177,062), and 85 ms and 884,861 B with hmac's pads made by one `array.new` each
-    ([packed-integer-vectors.md](packed-integer-vectors.md), "Unboxed fast paths"; nine alternating
-    runs at load 64-94).
+    with the passes over the finished module that landed beside them, 88 ms and 885,182 B (gzip
+    177,062), and 75 ms and 884,861 B with hmac's pads made by one `array.new` each
+    ([packed-integer-vectors.md](packed-integer-vectors.md), "Unboxed fast paths").
     Where the round goes now (component, 976 samples of the machine code): `update-sha256-block` 18%,
     `sha256-expand-block` 15%, `xor-block` 10%, `fill-block-ub8-be` 7%, `(setf ub16ref/be)` 5%,
     `copy-to-buffer` 4%, the `produce-digest` method's closure 4%, the digest's constructor 2%, the
