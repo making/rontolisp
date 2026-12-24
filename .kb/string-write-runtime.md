@@ -359,14 +359,17 @@ taken in turn with the build before; ms for the count given):
 jzon's whole run in fuel (the least `wasmtime run -W fuel=N` completes under, the same on every
 machine): 1,191 M -> 1,019 M.
 
-Raw / gzip -9 bytes, before -> after, the walk below included: hello-clack Worker (`--no-wasi
---optimize=size`) 581,783 / 251,336 -> 581,604 / 251,779 (its code section alone `zlib -9`
-167,310 -> 167,372; the rest of the 443 is deflate's block choices, as above); hello-ningle
-1,138,945 / 467,352 -> 1,138,766 / 467,371; hello-mvcfn-one-source 192,369 / 96,446 -> 192,098 /
-96,411; spring-di at `--optimize=size` 1,190,843 / 645,206 -> 1,190,560 / 645,229. `size-report`'s
-zlib 111,338 -> 111,334 (size level 59,363 -> 59,154), `bench-report`'s `sort` 16,785 -> 16,591,
-`string` 22,995 -> 22,907, `bench-report/heldout/words.lisp` 16,398 -> 16,275; their gzip +15 to
-+85 but `string`'s -1.
+Raw / gzip -9 bytes, before -> after on one tree, with the walk of `_arr_get` / `_arr_set` that
+reads each data slot once (`.kb/adjustable-arrays.md`, "What an element access costs"):
+hello-clack Worker (`--no-wasi --optimize=size`) 533,290 / 230,113 -> 533,111 / 230,170;
+hello-ningle 1,078,111 / 438,815 -> 1,077,932 / 438,850; `size-report`'s zlib 111,050 / 34,952 ->
+111,046 / 35,048, at the size level 59,074 / 27,162 -> 58,858 / 27,207; `bench-report`'s `sort`
+16,242 / 6,657 -> 16,048 / 6,686 and `string` 22,899 / 9,151 -> 22,811 / 9,149;
+`bench-report/heldout/words.lisp` 16,332 / 6,826 -> 16,209 / 6,877. The Java modules, a merge
+earlier: hello-mvcfn-one-source 192,369 / 96,446 -> 192,098 / 96,411, spring-di at
+`--optimize=size` 1,190,843 / 645,206 -> 1,190,560 / 645,229. **gzip grows where raw shrinks**:
+the casts that went were a repetition deflate had for almost nothing, the arm that came is new
+text (`.kb/size-measurement.md`).
 
 ### Cost shape
 Index sites read elements or the string's cursor (`.kb/string-index-cost.md`) and `subseq` of a

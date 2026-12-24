@@ -16,8 +16,9 @@ What is left, in the order it pays.
 
 `_toMutStr` / `_subseqCv` build a character vector per call and `_strv` renders it per consumer.
 Measured 2026-12-24 (JDK 25): `(string= a b)` over two 8,192-character buffers 113 us against
-0.2 us for two `String`s; `bench-report/heldout/words.lisp` 1,202 ms with 3,749,495 renders, 89%
-of them of a vector unchanged since its last render. JVM speed is the lower priority; the twin
+0.2 us for two `String`s (wasm behind the rendered-once change: 32 us; over 64 characters
+the JVM 1.5 us, wasm 0.43 us); `bench-report/heldout/words.lisp` 1,202 ms with 3,749,495
+renders, 89% of them of a vector unchanged since its last render. JVM speed is the lower priority; the twin
 of the wasm representation is a header-7 view of the `String` as what `_toMutStr` answers,
 `_strv` answering the target of a whole view (and leaving a simple vector such a view behind a
 render), `_rmSet` taking the storage in place, and the same `array-displacement` rule for a view
@@ -65,7 +66,7 @@ leaving them.
 
 A module that stored no string in a cons cdr had the string arms of `_arr_get` / `_arr_set` /
 `_charvec_p` folded away; the string form's data slot is such a cdr.
-`bench-report/heldout/words.lisp` 15,299 -> 15,485 B when the form was made, 16,398 -> 16,275 B
+`bench-report/heldout/words.lisp` 15,299 -> 15,485 B when the form was made, 16,332 -> 16,209 B
 with the walk of `_arr_get` / `_arr_set` reading each data slot once (2026-12-24).
 
 ## 7. An index into a long multi-byte string in string form costs its distance from the cursor
