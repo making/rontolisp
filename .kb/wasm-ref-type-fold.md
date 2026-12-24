@@ -135,6 +135,33 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   `(and a b)` with a `b` that can not hold. The merge dropped it, the peepholes then made
   `i32.const 0; if` of it, and the arm behind stayed, with all it makes counted as reachable
   (`ch03/mnist-show.lisp` 48,231 -> 44,433).
+- **A guard of a copy refines the local the copy was read from** (2026-12-24, `Walk.copiedFrom`):
+  `(let ((t x)) (if t ..))` tests `t`, and what the guard says holds for `x` as it was read for the
+  copy, so a later test of `x` is decided. Three conditions make every path to the guard run through
+  the copy with nothing else assigned to `t` behind it: `local.get x; local.set t` (or tee) is `t`'s
+  last assignment in front of the guard's read; the frame's arm the copy stands in is still open where
+  the refinement starts (no `end` or `else` of it between, counted over at most `COPY_REACH`
+  instructions); no loop opened behind the copy holds the read. What `x` was assigned since is
+  `heldUntil`'s to ask, from the copy's own read.
+- **A call that answers nothing ends its path** (2026-12-24, `Walk.answersNothing`): a callee whose
+  reference result no return delivers returns from nowhere (it throws, traps or loops), as a test of a
+  value no source produces is dead code; the sets only grow, and a callee that comes to return re-walks
+  its callers. The arm of `(or x (error ..))` then never falls through, the guard holds behind the
+  `if`, and with the copy above a second `(or x ..)` of the same variable is the variable. **Never a
+  byte more**: the call's results still type its frame's arm, so a call that ends an arm has no trap
+  behind it (it would be a byte in each of spring-di's 10,000 null tests, between the call and the
+  `else` the passes over that test read); a call with code behind it gets the trap that code's removal
+  relies on (`wasm-tools`: "values remaining on stack at end of block" without it), a byte for at least
+  an instruction; **a call that ends a spliced-in arm stays a call** -- the arm has no end of its own,
+  a trap there would pay for nothing dropped (+1 to +3 B on `examples/console/error-handling.lisp`
+  and a Clojure program before the exception; it is 129 B of spring-di's size module). Measured on
+  spring-di with both rules (raw / gzip -9, a tree of 2026-12-24): `--optimize=size` 1,224,264 /
+  653,032 -> 1,215,382 / 649,960, its component 1,232,853 / 657,136 -> 1,224,138 / 654,758, the
+  default level some 29.5 KB (2,933,685 / 939,142 -> 2,904,164 / 934,648 before the exception);
+  hello-mvcfn-spring's closed Worker 634,505 / 390,316 -> 632,708 / 389,779; the copy alone -3,366
+  B; 2,605 of spring-di's 10,090 null tests go. Other languages' programs (six Common Lisp ones
+  of `examples/console` and `size-report/programs`, a Clojure, a Scheme and a Starlark example,
+  default and size): none larger, the output the same. Pin: `WasmRefTypeFolderTest#refinesTheLocalInsideTheArmTheGuardSelects`.
 - **An identity in a runtime body fills the set** (2026-11-05): `_charvec_to_str` answers what it does not
   convert, so `x = _charvec_to_str(x)` at the head of `_princ_val` gave `x` every value any caller of it
   passes. `WasmEmitHelper.emitCharvecToStrLocal` tests `TYPE_CELL` first: where no caller hands a cell, the

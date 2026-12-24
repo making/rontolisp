@@ -12008,6 +12008,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (prefersSize) {
 			copied = am.ik.wasm.WasmBracketedCalls.outline(copied);
 		}
+		else {
+			// At the speed levels a trusted integer read keeps its i31 arm where it
+			// stands and calls one function a struct and width for a boxed integer, a
+			// value a call made (.kb/wasm-int-fusion.md, "The size level: the smaller
+			// emission of each site"): over the shaken module, whose sites are the
+			// ones that stay.
+			copied = am.ik.wasm.WasmBoxedReads.outline(copied);
+		}
 		// Then the stores no path reads (.kb/optimize-dead-code-elimination.md, "A store
 		// no path reads"), each of which would keep its local's slot from the locals live
 		// there.
