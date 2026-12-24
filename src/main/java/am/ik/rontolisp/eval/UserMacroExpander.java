@@ -222,9 +222,8 @@ public final class UserMacroExpander {
 		}
 		// What the last forms' code did to the packages, for the baked tables.
 		session.emitPackages();
-		LispVal readSymbols = asksWhatWasRead ? session.macroEval.readSymbolsMarker() : null;
-		if (readSymbols != null) {
-			expanded.add(readSymbols);
+		if (asksWhatWasRead) {
+			expanded.add(session.macroEval.wholeReadSymbolsMarker());
 		}
 		// The code that ran here may have changed a form in place, which what was read of
 		// it before does not show.

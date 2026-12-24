@@ -12,10 +12,12 @@ package am.ik.rontolisp;
  * {@code STRING}, and its bounds are {@code subseq}'s {@code type-error} (printed without
  * the datum: sbcl's range is a cons, rontolisp's an {@code INTEGER} type) -- in call
  * position and first class; a {@code with-open-file} whose open answers nil closes
- * nothing. sbcl's answers, except two: its {@code get-output-stream-string} expects its
- * internal {@code STRING-OUTPUT-STREAM} type, which has no standard name, and
- * {@code (close *standard-output*)} closes its standard output, where rontolisp's
- * standard streams survive a close that answers {@code t}.</li>
+ * nothing; a pathname with a type and no name is no file, and an open that cannot create
+ * its file a {@code file-error}. sbcl's answers, except three: its
+ * {@code get-output-stream-string} expects its internal {@code STRING-OUTPUT-STREAM}
+ * type, which has no standard name, {@code (close *standard-output*)} closes its standard
+ * output, where rontolisp's standard streams survive a close that answers {@code t}, and
+ * the nameless pathname signals under {@code :if-does-not-exist nil} too.</li>
  * <li>{@link #REPORT_PROGRAM}: the datum, expected type and report text the conditions
  * carry.</li>
  * </ul>
@@ -50,6 +52,10 @@ public final class StreamOperandErrorsFixture {
 			(soe-row (make-string-input-stream "abc" 2 1) (make-string-input-stream "abc" -1) (funcall #'make-string-input-stream "abc" 0 *soe-5*) (values (read-line (make-string-input-stream "abcdef" 1 3))))
 			(soe-row (close (make-string-output-stream)) (let ((s (make-string-input-stream "x"))) (close s) (close s)) (apply #'close (list *soe-5*)) (close *standard-output*))
 			(soe-row (with-open-file (s *soe-missing* :if-does-not-exist nil) s) (with-open-file (s *soe-missing* :direction :probe) s) (with-open-stream (s *soe-nil*) s) (with-open-file (s *soe-missing* :if-does-not-exist *soe-nil*) s))
+			(print (mapcar (lambda (op) (car (soe-probe (lambda () (funcall op (make-pathname :type "x"))))))
+			               (list #'load #'truename (lambda (p) (open p :direction :output))
+			                     (lambda (p) (open p :if-does-not-exist :create)) (lambda (p) (open p :if-does-not-exist nil))
+			                     (lambda (p) (open (merge-pathnames "soe-no-such-dir/f" p) :if-does-not-exist :create)))))
 			""";
 
 	/** What {@link #PROGRAM} prints. */
@@ -59,7 +65,8 @@ public final class StreamOperandErrorsFixture {
 			"((:TYPE-ERROR 1 STREAM) (:TYPE-ERROR NIL STREAM) (:TYPE-ERROR A STREAM) (\"\"))",
 			"((:TYPE-ERROR 1 STRING) (:TYPE-ERROR NIL STRING) (:TYPE-ERROR A STRING) :TYPE-ERROR)",
 			"(:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR (\"bc\"))", "((T) (T) (:TYPE-ERROR 5 STREAM) (T))",
-			"((NIL) (NIL) (:TYPE-ERROR NIL STREAM) (NIL))");
+			"((NIL) (NIL) (:TYPE-ERROR NIL STREAM) (NIL))",
+			"(:FILE-ERROR :FILE-ERROR :FILE-ERROR :FILE-ERROR NIL :FILE-ERROR)");
 
 	/** The conditions' datum or pathname, expected type and report. */
 	public static final String REPORT_PROGRAM = """

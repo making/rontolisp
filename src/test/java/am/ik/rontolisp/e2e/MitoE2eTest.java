@@ -43,9 +43,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code deftable}'s metaclass protocol, the {@code table-definition} DDL text,
  * {@code ensure-table-exists}, then {@code create-dao} / {@code insert-dao} /
  * {@code find-dao} / {@code save-dao} / {@code select-dao} with an sxql {@code where} +
- * {@code order-by} / {@code delete-dao}. The DDL is pinned off a SECOND class with a
- * fixed table name, so the assertion stays one shared string while the round trip runs
- * against a per-backend table;</li>
+ * {@code order-by} / {@code delete-dao} / {@code count-dao} (an sxql SQL function
+ * operator, which sxql reaches only where {@code find-symbol} answers nil for the
+ * constructor it does not have). The DDL is pinned off a SECOND class with a fixed table
+ * name, so the assertion stays one shared string while the round trip runs against a
+ * per-backend table;</li>
  * <li><b>the migration diff cycle</b> -- a {@code deftable} REdefinition one column
  * wider, {@code migration-expressions} (the diff against the live schema, not a file),
  * {@code migrate-table}, and a re-diff that has to come back empty with the existing row
@@ -53,8 +55,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * backends too, through the directory-creation and unlink imports -- this leg still
  * exercises the DB-side workflow, which is the part all three share, so a file-writing
  * leg stays the re-verification trigger;</li>
- * <li><b>{@code count-dao}</b> ({@code INTERPRETER ONLY}) -- see
- * {@link #countDaoIsUndefinedOnTheCompiledBackends()}.</li>
  * </ol>
  *
  * WASM Preview 1 is the fourth backend and is deliberately absent: TCP is a CALL-time
@@ -124,10 +124,6 @@ class MitoE2eTest {
 			remaining 1
 			""";
 
-	private static final String COUNT_EXPECTED = """
-			count 2
-			""";
-
 	/** Generous: the component leg compiles the whole mito tree first. */
 	private static final int TIMEOUT_MINUTES = 20;
 
@@ -193,32 +189,6 @@ class MitoE2eTest {
 	}
 
 	@Test
-	void countDaoOnTheInterpreter(@TempDir Path workDir) throws Exception {
-		assertThat(runOn(Backend.INTERPRETER, workDir, count(Backend.INTERPRETER)))
-			.isEqualToNormalizingWhitespace(COUNT_EXPECTED);
-	}
-
-	@Test
-	void countDaoIsUndefinedOnTheCompiledBackends(@TempDir Path workDir) throws Exception {
-		// The one shape of this milestone that is NOT identical across the three
-		// backends, kept here as a checked statement rather than an untested claim.
-		// count-dao builds (:count :*), and sxql resolves an operator it has no
-		// op-struct for through find-make-op -> (find-symbol "MAKE-COUNT-OP" pkg) with
-		// :errorp nil, expecting NIL and falling back to a generic function-op. The
-		// compiled backends answer a SYMBOL for an unknown name instead
-		// (.kb/symbol-runtime-api.md), so the fallback never runs and symbol-function
-		// signals. That hits every sxql SQL FUNCTION call (:count / :sum / :max / ...),
-		// not just count-dao. Delete this test and widen countDaoOnTheInterpreter to
-		// all three legs when that closes.
-		Path program = writeExercise(workDir,
-				count(Backend.JVM).source(POSTGRES.getHost(), POSTGRES.getMappedPort(5432)));
-		runCli(workDir, program.getFileName().toString(), "-o", "Probe.class");
-		Result result = run(workDir, JAVA, "-cp", workDir.toString(), "Probe");
-		assertThat(result.exitCode()).as("%s", result).isNotZero();
-		assertThat(result.err()).contains("The function SXQL/OPERATOR::MAKE-COUNT-OP is undefined");
-	}
-
-	@Test
 	void preview1ModuleCompilesAndFailsLoudlyAtTheFirstSocketCall(@TempDir Path workDir) throws Exception {
 		// The documented fourth-backend gap: Preview 1 has no host socket API. Since
 		// the usocket shim grew wait-for-input, `listen` joined the tcp built-ins on
@@ -280,7 +250,7 @@ class MitoE2eTest {
 				                                 (sxql:where (:like :title "%%a"))
 				                                 (sxql:order-by :id))))
 				(mito:delete-dao (mito:find-dao 'article :title "beta"))
-				(format t "remaining ~a~%%" (length (mito:select-dao 'article)))
+				(format t "remaining ~a~%%" (mito:count-dao 'article))
 				(mito:disconnect-toplevel)
 				""".formatted(table, DATABASE, USER, PASSWORD, host, port, table);
 	}
@@ -324,27 +294,6 @@ class MitoE2eTest {
 				settled NIL
 				kept ((before NIL))
 				""".formatted(backend.name().toLowerCase(Locale.ROOT));
-	}
-
-	// count-dao: the aggregate leg, interpreter-only (see
-	// countDaoIsUndefinedOnTheCompiledBackends).
-	private static Exercise count(Backend backend) {
-		String table = "mito_tally_" + backend.name().toLowerCase(Locale.ROOT);
-		return (host, port) -> """
-				(ql:quickload '("mito" "dbd-postgres"))
-				(setf mito:*mito-migration-logger-stream* nil)
-				(mito:deftable tally ()
-				  ((label :col-type (:varchar 16)))
-				  (:table-name "%s"))
-				(mito:connect-toplevel :postgres :database-name "%s" :username "%s"
-				                       :password "%s" :host "%s" :port %d)
-				(mito:execute-sql "DROP TABLE IF EXISTS %s")
-				(mito:ensure-table-exists 'tally)
-				(mito:create-dao 'tally :label "x")
-				(mito:create-dao 'tally :label "y")
-				(format t "count ~a~%%" (mito:count-dao 'tally))
-				(mito:disconnect-toplevel)
-				""".formatted(table, DATABASE, USER, PASSWORD, host, port, table);
 	}
 
 	/** Compiles (where the backend needs it) and runs the exercise, returning stdout. */

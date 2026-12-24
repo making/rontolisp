@@ -3695,6 +3695,20 @@ public final class LispNames {
 	public static final String BAKED_ACCESS_FILL_INTERNAL = "%BAKED-ACCESS-FILL";
 
 	/**
+	 * The loader behind {@link #BAKED_ACCESS_INTERNAL} that reads what a package known
+	 * whole has from its {@code %baked-packages%} row, where the program carries the
+	 * accessible symbols there.
+	 */
+	public static final String BAKED_ACCESS_COLUMN_INTERNAL = "%BAKED-ACCESS-COLUMN";
+
+	/**
+	 * The {@code (%baked-note table name symbol)} helper: adds the symbol an
+	 * {@code intern} built to the table of a row that is the whole of its package, so
+	 * that a later {@code find-symbol} answers it.
+	 */
+	public static final String BAKED_NOTE_INTERNAL = "%BAKED-NOTE";
+
+	/**
 	 * The {@code (%baked-access-status package name)} helper: the status half of a
 	 * {@code find-symbol} / {@code intern} with a computed package designator, which
 	 * reads a package value (a keyword) without a second {@code find-package}.
@@ -6246,13 +6260,21 @@ public final class LispNames {
 
 	/**
 	 * The {@code %pathname-split} internal helper: a namestring to
-	 * {@code (directory name . type)}, where {@code name} and {@code type} are nil when
+	 * {@code (directory name type)}, where {@code name} and {@code type} are nil when
 	 * absent. The ONE place the "last dot separates the type, position 0 does not" rule
-	 * lives, shared by {@link #PATHNAME_NAME}, {@link #PATHNAME_TYPE} and the runtime
-	 * {@link #MAKE_PATHNAME}; pinned against the Java {@code PathnameOps.components} by
-	 * {@code LispPreludeLibraryTest}.
+	 * lives, shared by {@link #PATHNAME_NAME}, {@link #PATHNAME_TYPE},
+	 * {@link #MERGE_PATHNAMES} and the runtime {@link #MAKE_PATHNAME}; pinned against the
+	 * Java {@code PathnameOps.components} by {@code LispPreludeLibraryTest}.
 	 */
 	public static final String PATHNAME_SPLIT = "%PATHNAME-SPLIT";
+
+	/**
+	 * The {@code %pathname-join} internal helper, the inverse of {@link #PATHNAME_SPLIT}:
+	 * a directory prefix, a name and a type -- the latter two nil when absent -- to the
+	 * pathname they make. The ONE place an absent name in front of a type is spelled; its
+	 * Java twin is {@code PathnameOps.Components.namestring}.
+	 */
+	public static final String PATHNAME_JOIN = "%PATHNAME-JOIN";
 
 	/**
 	 * The {@code %pathname-directory-string} internal helper: {@link #MAKE_PATHNAME}'s
@@ -6267,8 +6289,8 @@ public final class LispNames {
 	/**
 	 * The {@code %pathname-component-string} internal helper: {@link #MAKE_PATHNAME}'s
 	 * {@code :name} / {@code :type} argument as a string -- a string passes through, nil
-	 * is the empty component, {@code :wild} is the {@code *} it names, and any other
-	 * symbol or keyword contributes its name.
+	 * and {@code :unspecific} are nil, no component, {@code :wild} is the {@code *} it
+	 * names, and any other symbol or keyword contributes its name.
 	 */
 	public static final String PATHNAME_COMPONENT_STRING = "%PATHNAME-COMPONENT-STRING";
 

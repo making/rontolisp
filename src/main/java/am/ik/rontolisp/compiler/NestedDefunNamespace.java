@@ -5,6 +5,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -78,20 +79,26 @@ public final class NestedDefunNamespace {
 
 	/**
 	 * Those of {@code names} one of whose {@link DesignatorSpellings} the program holds
-	 * as a value: what a run-time name can be, short of a data evaluator.
+	 * as a value: what a run-time name can be, short of a data evaluator. A package walk
+	 * holds what its table lists, {@link ImplementationNames} aside: the table lists
+	 * every one of them as an internal symbol of {@code cl}, which no program walks to
+	 * write.
 	 * @param program the program after {@code expandTopLevelDefinitions}
 	 * @param names the function names to ask about
 	 * @return the names a value of the program can spell
 	 */
 	static Set<String> spelledAsValues(List<LispVal> program, Set<String> names) {
-		Set<String> spelled = new HashSet<>(RuntimeNameProducers.packageWalkSpellings(program));
+		Set<String> spelled = new HashSet<>();
 		for (LispVal form : program) {
 			collectSpellings(form, spelled);
 		}
+		Set<String> walked = new HashSet<>(RuntimeNameProducers.packageWalkSpellings(program));
+		walked.addAll(spelled);
 		boolean symbolBuilders = RuntimeNameProducers.anySymbolBuilder(program);
 		Set<String> held = new LinkedHashSet<>();
 		for (String name : names) {
-			if (DesignatorSpellings.anySpelled(name, spelled, symbolBuilders, true)) {
+			if (DesignatorSpellings.anySpelled(name, ImplementationNames.contains(name) ? spelled : walked,
+					symbolBuilders, true)) {
 				held.add(name);
 			}
 		}
