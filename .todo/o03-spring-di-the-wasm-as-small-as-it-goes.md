@@ -29,7 +29,8 @@ Worker (`--no-wasi --host-output`, `SOURCE_DATE_EPOCH=1767225600`): `--optimize=
 fold (the other two change no size level); the default level 7,929,119 / 1,951,556 ->
 7,772,938 / 1,941,485 with the declared read (not compiled again behind the other two);
 `--optimize=size` 4,039,817 / 1,468,202 at `5405e370a`. The default module is 2.3 times the
-size level's.
+size level's. With what other items merged by the round's end (the tree of `2a12e5fe1`):
+default 2,790,132 / 921,576, `--optimize=size` 1,190,857 / 645,227.
 
 Left, each sized on today's modules:
 
