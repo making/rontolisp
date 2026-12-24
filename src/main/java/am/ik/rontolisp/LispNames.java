@@ -12705,6 +12705,13 @@ public final class LispNames {
 	public static final String TERMINAL_IO_VAR = "*TERMINAL-IO*";
 
 	/**
+	 * The internal {@code rontolisp::%terminal-designator} defun: the value of
+	 * {@link #TERMINAL_IO_VAR} for {@code t}, any other stream designator as it is, in a
+	 * program that rebinds the variable ({@code compiler.TerminalDesignators}).
+	 */
+	public static final String TERMINAL_DESIGNATOR_INTERNAL = "%TERMINAL-DESIGNATOR";
+
+	/**
 	 * {@code *print-pprint-dispatch*} -- the current pretty-print dispatch table, a
 	 * mutable one-element list holding the entry list. Real entries, real lookup through
 	 * {@link #PPRINT_DISPATCH}; the ordinary printing operators do NOT consult it (see

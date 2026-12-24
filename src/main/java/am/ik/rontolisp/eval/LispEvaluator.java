@@ -79,7 +79,10 @@ import am.ik.rontolisp.compiler.ConcatenateForms;
 import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.compiler.WitImportDirective;
 import am.ik.rontolisp.compiler.WitSource;
+import am.ik.rontolisp.compiler.OperandArgumentChecks;
 import am.ik.rontolisp.compiler.OperandTypes;
+import am.ik.rontolisp.compiler.StreamDesignators;
+import am.ik.rontolisp.compiler.TerminalDesignators;
 import am.ik.rontolisp.clojure.Clojure;
 import am.ik.rontolisp.clojure.ClojureRunTime;
 import am.ik.rontolisp.clojure.ClojureTopLevel;
@@ -1237,6 +1240,9 @@ public final class LispEvaluator {
 	 * next proclamation.
 	 */
 	private final CountedNames specialVars = new CountedNames();
+
+	/** Whether a form that gives {@code *terminal-io*} another value was read. */
+	private boolean terminalRebound;
 
 	/**
 	 * What {@link #isSpecial} found for a symbol's name, kept on the symbol
@@ -3939,9 +3945,7 @@ public final class LispEvaluator {
 						throw new LispEvalException(
 								LispNames.MAKE_SYNONYM_STREAM + " expects a symbol, got " + args.get(0).print());
 					}
-					LispFunction reader = new LispFunction(LispNames.STREAM_TARGET,
-							ignored -> symbolValueOf(sym.name()));
-					return new LispInstance(LispLayout.SYNONYM_STREAM, new LispVal[] { sym, reader });
+					return synonymStream(sym);
 				}));
 		// fboundp is t for anything callable or expandable: functions, user macros, and
 		// the built-in macros/special forms (CL: fboundp is true of macros and special
@@ -8968,7 +8972,7 @@ public final class LispEvaluator {
 		// makes the bindings of its name in the same form dynamic. A local
 		// (declare (special x)) is no proclamation: the binding form it heads reads it
 		// (declaredSpecials).
-		SpecialVarCollector.collectForm(resolved, this.specialVars);
+		noteSpecials(resolved);
 		try {
 			return topLevel ? evalAtTopLevel(resolved, this.globalEnv) : eval(resolved, this.globalEnv);
 		}
@@ -10129,7 +10133,7 @@ public final class LispEvaluator {
 
 	private LispVal evalResolved(LispVal expr, boolean topLevel) {
 		expr = prepareJavaSites(resolveStructLiterals(expr));
-		SpecialVarCollector.collectForm(expr, this.specialVars);
+		noteSpecials(expr);
 		try {
 			return topLevel ? evalAtTopLevel(expr, this.globalEnv) : eval(expr, this.globalEnv);
 		}
@@ -10895,7 +10899,9 @@ public final class LispEvaluator {
 				return;
 			}
 			int index = StreamOperandChecks.streamArgument(name);
-			this.globalEnv.defineFunction(name, new LispFunction(name, args -> {
+			boolean terminal = designator && !LispNames.FORMAT.equals(name);
+			this.globalEnv.defineFunction(name, new LispFunction(name, given -> {
+				List<LispVal> args = terminal ? terminalDesignator(given, index) : given;
 				if (args.size() > index && !(LispNames.FORMAT.equals(name) && hasFillPointer(args.get(index)))) {
 					checkStreamOperand(args.get(index), name, designator);
 				}
@@ -10908,7 +10914,8 @@ public final class LispEvaluator {
 		// The read under a read-line producer's multiple-value lowering.
 		LispVal basePair = this.globalEnv.lookupFunction(LispNames.READ_LINE_PAIR_INTERNAL);
 		this.globalEnv.defineFunction(LispNames.READ_LINE_PAIR_INTERNAL,
-				new LispFunction(LispNames.READ_LINE_PAIR_INTERNAL, args -> {
+				new LispFunction(LispNames.READ_LINE_PAIR_INTERNAL, given -> {
+					List<LispVal> args = terminalDesignator(given, 0);
 					if (!args.isEmpty()) {
 						checkStreamOperand(args.get(0), LispNames.READ_LINE, true);
 					}
@@ -10935,6 +10942,64 @@ public final class LispEvaluator {
 		LispVal stream = args.get(index);
 		return stream instanceof LispNil || (stream instanceof LispSymbol keyword && keyword.name().startsWith(":"))
 				|| (stream instanceof LispTrue && LispNames.FORMAT.equals(operator));
+	}
+
+	// What t designates to every operator but format: the value *terminal-io* was given,
+	// and t itself, the process's own streams to every built-in, while it has none.
+	private LispVal terminalDesignator(LispVal stream) {
+		if (!(stream instanceof LispTrue)) {
+			return stream;
+		}
+		LispVal terminal = standardStreamValue(LispNames.TERMINAL_IO_VAR);
+		return Environment.streamTarget(terminal) instanceof LispTrue ? stream : terminal;
+	}
+
+	private List<LispVal> terminalDesignator(List<LispVal> args, int index) {
+		if (index >= args.size() || !(args.get(index) instanceof LispTrue)) {
+			return args;
+		}
+		List<LispVal> resolved = new ArrayList<>(args);
+		resolved.set(index, terminalDesignator(args.get(index)));
+		return resolved;
+	}
+
+	// Records what a top-level form proclaims special. Before the first form that gives
+	// *terminal-io* another value runs, the variables holding its t take the streams
+	// compiler.TerminalDesignators gives a compiled program's; the two that follow
+	// *terminal-io* forward to it, since format would read their t as its own.
+	private void noteSpecials(LispVal form) {
+		SpecialVarCollector.collectForm(form, this.specialVars);
+		if (this.terminalRebound || !mentionsTerminal(form) || !TerminalDesignators.rebinds(List.of(form))) {
+			return;
+		}
+		this.terminalRebound = true;
+		LispVal following = synonymStream(new LispSymbol(LispNames.TERMINAL_IO_VAR));
+		Map.of(LispNames.TERMINAL_IO_VAR, StreamDesignators.standardStreamValue(LispLayout.Kinds.TERMINAL),
+				LispNames.QUERY_IO_VAR, following, LispNames.DEBUG_IO_VAR, following, LispNames.TRACE_OUTPUT_VAR,
+				StreamDesignators.standardStreamValue(LispLayout.Kinds.STANDARD_OUTPUT))
+			.forEach((variable, stream) -> {
+				if (this.globalEnv.lookupOrNull(variable) instanceof LispTrue) {
+					this.globalEnv.define(variable, stream);
+				}
+			});
+	}
+
+	private static boolean mentionsTerminal(LispVal form) {
+		LispVal rest = form;
+		while (rest instanceof LispCons cons) {
+			if (cons.car() instanceof LispSymbol symbol ? LispNames.TERMINAL_IO_VAR.equals(symbol.name())
+					: mentionsTerminal(cons.car())) {
+				return true;
+			}
+			rest = cons.cdr();
+		}
+		return false;
+	}
+
+	// The value of make-synonym-stream.
+	private LispInstance synonymStream(LispSymbol variable) {
+		LispFunction reader = new LispFunction(LispNames.STREAM_TARGET, ignored -> symbolValueOf(variable.name()));
+		return new LispInstance(LispLayout.SYNONYM_STREAM, new LispVal[] { variable, reader });
 	}
 
 	private LispVal standardStreamValue(String variable) {
@@ -11065,7 +11130,7 @@ public final class LispEvaluator {
 		LispVal seq = eval(parts.get(1), env);
 		// The synonym resolved but an open stream value KEPT: the expansion reads its
 		// kind to tell a character stream (LispMacroExpander.CharacterStreams).
-		LispVal given = eval(parts.get(2), env);
+		LispVal given = terminalDesignator(eval(parts.get(2), env));
 		checkStreamOperand(given, read ? LispNames.READ_SEQUENCE : LispNames.WRITE_SEQUENCE, true);
 		LispVal stream = Environment.synonymTarget(given);
 		if (stream instanceof LispInstance inst && !inst.hasTag(am.ik.rontolisp.LispLayout.STREAM_TAG)) {
@@ -11123,7 +11188,7 @@ public final class LispEvaluator {
 			return eval(LispMacroExpander.expandWriteChar(cons), env);
 		}
 		LispVal ch = eval(parts.get(1), env);
-		LispVal given = parts.size() == 3 ? eval(parts.get(2), env) : LispNil.INSTANCE;
+		LispVal given = parts.size() == 3 ? terminalDesignator(eval(parts.get(2), env)) : LispNil.INSTANCE;
 		checkStreamOperand(given, LispNames.WRITE_CHAR, true);
 		LispVal stream = Environment.streamTarget(given);
 		// A stream-less or nil stream writes to the current *standard-output*, which may
@@ -12361,7 +12426,11 @@ public final class LispEvaluator {
 									next = builtinMacroExpansion(cons, LispMacroExpander::expandWithOutputToString);
 									break dispatch;
 								case LispNames.WITH_INPUT_FROM_STRING:
-									next = builtinMacroExpansion(cons, LispMacroExpander::expandWithInputFromString);
+									next = builtinMacroExpansion(cons, form -> {
+										LispVal checked = OperandArgumentChecks.checkedInputString(form);
+										return checked != form ? checked
+												: LispMacroExpander.expandWithInputFromString(form);
+									});
 									break dispatch;
 								case LispNames.PUSHNEW:
 									next = modifyMacroExpansion(cons, LispMacroExpander::expandPushnew);

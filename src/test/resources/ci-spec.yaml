@@ -1961,6 +1961,7 @@ cases:
       (soe-row (get-output-stream-string *soe-1*) (get-output-stream-string *soe-nil*) (funcall #'get-output-stream-string *soe-a*) (get-output-stream-string (make-string-output-stream)))
       (soe-row (make-string-input-stream *soe-1*) (make-string-input-stream *soe-nil*) (funcall #'make-string-input-stream *soe-a*) (make-string-input-stream "abc" *soe-5*))
       (soe-row (make-string-input-stream "abc" 2 1) (make-string-input-stream "abc" -1) (funcall #'make-string-input-stream "abc" 0 *soe-5*) (values (read-line (make-string-input-stream "abcdef" 1 3))))
+      (soe-row (with-input-from-string (s *soe-1*) s) (with-input-from-string (s *soe-nil* :start *soe-5*) s) (with-input-from-string (s *soe-a* :index *soe-5*) s) (let ((n 0)) (list (soe-probe (lambda () (with-input-from-string (s *soe-1* :start (incf n) :end (incf n)) s))) n)))
       (soe-row (close (make-string-output-stream)) (let ((s (make-string-input-stream "x"))) (close s) (close s)) (apply #'close (list *soe-5*)) (close *standard-output*))
       (soe-row (with-open-file (s *soe-missing* :if-does-not-exist nil) s) (with-open-file (s *soe-missing* :direction :probe) s) (with-open-stream (s *soe-nil*) s) (with-open-file (s *soe-missing* :if-does-not-exist *soe-nil*) s))
       (print (mapcar (lambda (op) (car (soe-probe (lambda () (funcall op (make-pathname :type "x"))))))
@@ -1973,6 +1974,7 @@ cases:
       ((:TYPE-ERROR 1 STREAM) (:TYPE-ERROR NIL STREAM) (:TYPE-ERROR A STREAM) (""))
       ((:TYPE-ERROR 1 STRING) (:TYPE-ERROR NIL STRING) (:TYPE-ERROR A STRING) :TYPE-ERROR)
       (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR ("bc"))
+      ((:TYPE-ERROR 1 STRING) (:TYPE-ERROR NIL STRING) (:TYPE-ERROR A STRING) (((:TYPE-ERROR 1 STRING) 2)))
       ((T) (T) (:TYPE-ERROR 5 STREAM) (T))
       ((NIL) (NIL) (:TYPE-ERROR NIL STREAM) (NIL))
       (:FILE-ERROR :FILE-ERROR :FILE-ERROR :FILE-ERROR NIL :FILE-ERROR)
@@ -23263,6 +23265,27 @@ cases:
       (defmethod eo-report-to ((stream stream) thing)
         (format stream "~&eo-report ~a~%" thing))
       (eo-report-to t 1)
+      ;; t as the stream of any operator but format is the value of *terminal-io*, which
+      ;; the program may bind or assign; *query-io* follows it.
+      (defun eo-terminal (in thunk)
+        (let* ((out (make-string-output-stream))
+               (*terminal-io* (make-two-way-stream (make-string-input-stream in) out)))
+          (list (funcall thunk) (get-output-stream-string out))))
+      (defun eo-write (string &optional (stream t)) (write-string string stream))
+      (print (eo-terminal "ab c(d) efg"
+                          (lambda ()
+                            (list (read-char t) (peek-char nil t) (read-char-no-hang t) (unread-char #\b t)
+                                  (read-char t) (read t) (read t) (read-line t) (read-char t nil :eof)))))
+      (print (eo-terminal "" (lambda ()
+                               (write-char #\a t) (eo-write "b") (mapc #'eo-write '("c" "d"))
+                               (apply #'princ '(e t)) (terpri t) (fresh-line t) (write-line "f" t)
+                               (write 1 :stream t) (print-unreadable-object (1 t) (prin1 "g" t))
+                               (format *query-io* "h~a" (format t "")))))
+      (print (let* ((kept *terminal-io*) (*terminal-io* (make-string-output-stream)))
+               (write-line "kept" kept)
+               (list (get-output-stream-string *terminal-io*)
+                     (handler-case (read-char t) (type-error (c) (type-error-expected-type c)))
+                     (mapcar #'output-stream-p (list kept *query-io* *trace-output*)))))
     expected: |
       (T T T)
       (NIL T NIL NIL)
@@ -23270,6 +23293,12 @@ cases:
       (NIL NIL T T T T)
       (T NIL NIL T)
       eo-report 1
+      ((#\a #\b #\b NIL #\b C (D) "efg" :EOF) "")
+      (NIL "abcdE
+      f
+      1#<\"g\">hNIL")
+      kept
+      ("" (SATISFIES INPUT-STREAM-P) (T T T))
 
   - name: binary-standard-output
     sbcl: 'deviation: write-byte/write-sequence accept t/nil designators (reference/functions/streamp.md)'

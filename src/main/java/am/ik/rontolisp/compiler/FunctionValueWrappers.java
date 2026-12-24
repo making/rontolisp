@@ -82,6 +82,7 @@ public final class FunctionValueWrappers {
 			.sorted()
 			.forEach(name -> wrappers.add(BuiltinFunctionWrappers.setqLambda(name, List.of("x"),
 					List.of(BuiltinFunctionWrappers.call(name, "x")))));
+		wrappers.replaceAll(wrapper -> TerminalDesignators.resolveWrapper(wrapper, userDefinedNames));
 		SymbolCensus census = SymbolCensus.apart(wrappers);
 		List<LispVal> checked = new ArrayList<>(StreamOperandChecks.process(wrappers, census));
 		// One that checks its stream itself writes to what it checked: format's, once and
