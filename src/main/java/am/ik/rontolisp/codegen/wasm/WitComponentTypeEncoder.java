@@ -78,6 +78,8 @@ final class WitComponentTypeEncoder {
 	// Structural memo: a rendered shape key -> the local type index that defines it.
 	private final Map<String, Integer> memo = new LinkedHashMap<>();
 
+	private final Map<String, String> exportedTypes = new LinkedHashMap<>();
+
 	private int nextLocal;
 
 	private WitComponentTypeEncoder(WasmComponentImportCompiler.Import imported, OuterResources outer) {
@@ -85,6 +87,16 @@ final class WitComponentTypeEncoder {
 		this.iface = imported.iface();
 		this.abi = new WitCanonicalAbi(this.resolver, this.iface);
 		this.outer = outer;
+	}
+
+	/**
+	 * An encoded instance type.
+	 *
+	 * @param bytes the instance type
+	 * @param exportedTypes the name it exports each of its named value types under, by
+	 * {@code <defining interface>#<the type's own name>}
+	 */
+	record Encoded(byte[] bytes, Map<String, String> exportedTypes) {
 	}
 
 	/**
@@ -99,9 +111,9 @@ final class WitComponentTypeEncoder {
 	 * signature is not the only thing that can reach a resource. An interface may end up
 	 * with these and no functions at all: a real fetch component's {@code wasi:io/error}
 	 * instance type is exactly one resource and nothing else.
-	 * @return the encoded instance type bytes
+	 * @return the encoded instance type
 	 */
-	static byte[] encode(WasmComponentImportCompiler.Import imported, OuterResources outer,
+	static Encoded encode(WasmComponentImportCompiler.Import imported, OuterResources outer,
 			java.util.SequencedSet<String> provided) {
 		WitComponentTypeEncoder encoder = new WitComponentTypeEncoder(imported, outer);
 		for (String resource : provided) {
@@ -118,7 +130,7 @@ final class WitComponentTypeEncoder {
 		for (WasmComponentImportCompiler.AsyncCall call : imported.distinctCalls()) {
 			encoder.declareFunction(call.func(), call.field(), true);
 		}
-		return ComponentWriter.instanceTypeOf(encoder.decls);
+		return new Encoded(ComponentWriter.instanceTypeOf(encoder.decls), encoder.exportedTypes);
 	}
 
 	/**
@@ -339,6 +351,7 @@ final class WitComponentTypeEncoder {
 		int defined = addDecl(encoded);
 		this.decls.add(ComponentWriter.instanceDeclExportTypeEq(exportName, defined));
 		int exported = this.nextLocal++;
+		this.exportedTypes.put(nominalId, exportName);
 		this.memo.put("named:" + nominalId, exported);
 		return exported;
 	}

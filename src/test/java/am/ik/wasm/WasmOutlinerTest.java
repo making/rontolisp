@@ -191,6 +191,19 @@ class WasmOutlinerTest {
 		assertThat(entries.get(10)).isEqualTo(body(bytes(GET, 0), SCALED));
 		assertThat(entries.get(12)).isEqualTo(body(bytes(GET, 0, 0x41, 0x0D, 0x73, 0x41, 0xF4, 0x03, 0x6A)));
 
+		// A tail call, direct or through a reference, leaves the function it stands in:
+		// no run holds one.
+		for (int[] tail : List.of(bytes(Instruction.RETURN_CALL, 0), bytes(0xD2, 0, Instruction.RETURN_CALL_REF, 1))) {
+			List<byte[]> tails = new ArrayList<>();
+			for (int k = 0; k < 4; k++) {
+				tails.add(body(bytes(0x41, 10 + k, GET, 0, 0x04, I32, GET, 0), tail,
+						bytes(0x05, 0x41, 0xE8, 0x07, 0x0B, 0x6C)));
+			}
+			byte[] leaving = module(all(1, 4), tails);
+			validate(leaving);
+			assertThat(WasmOutliner.outline(leaving, f -> false).module()).isSameAs(leaving);
+		}
+
 		// Two places of a run pay for no function, and a module with a table is one the
 		// index order does not read: both come back as they were.
 		byte[] twice = module(all(0, 2), List.of(body(bytes(GET, 0), SCALED), body(bytes(GET, 0), SCALED)));

@@ -367,15 +367,15 @@ its Worker's `wrangler.jsonc`: `mvn package`, then `npx wrangler dev`. Measured 
 
 | | Size | gzip -9 | Start |
 | --- | --- | --- | --- |
-| the component, under `wasmtime serve` | 3,441,288 B | 1,958,016 | an instance's first request in 0.09-0.14 s |
-| the component with its start-up left to it | 3,791,095 B | 1,975,675 | 1.1-1.3 s, as the instance starts |
-| the component at `<optimize>size</optimize>` | 13,413,642 B | 3,974,811 | 2.5-2.6 s |
-| the component at the default level | 23,968,970 B | 4,883,454 | 1.7-1.8 s |
-| the Worker, `startupImage` `all` | 3,322,637 B | 1,916,855 | its first request under node 24 in 220-346 ms with its memory packed as LZ4; in Huffman codes as it is, the instance is made in some 6 ms more |
-| the Worker with its start-up left to the module | 3,652,795 B | 1,933,313 | 1.2-1.3 s |
+| the component, under `wasmtime serve` | 3,394,953 B | 1,942,786 | an instance's first request in 0.09-0.14 s |
+| the component with its start-up left to it | 3,740,592 B | 1,959,458 | 1.1-1.3 s, as the instance starts |
+| the component at `<optimize>size</optimize>` | 12,860,009 B | 3,953,624 | 2.5-2.6 s |
+| the component at the default level | 23,633,191 B | 4,867,582 | 1.7-1.8 s |
+| the Worker, `startupImage` `all` | 3,284,015 B | 1,904,197 | its first request under node 24 in 220-346 ms with its memory packed as LZ4; in Huffman codes as it is, the instance is made in some 6 ms more |
+| the Worker with its start-up left to the module | 3,612,010 B | 1,920,451 | 1.2-1.3 s |
 
 Jackson makes the Worker's module 1.0 MB larger, 0.45 MB with gzip; it is within the 3 MiB
-of gzip a Worker of Cloudflare's free plan may be, 1,229 KB short of it. `mvn package` takes
+of gzip a Worker of Cloudflare's free plan may be, 1,242 KB short of it. `mvn package` takes
 some 5 minutes for the two modules, compiled at the same time, and some 10 GB of memory
 (7 GB under `-Xmx8g`; more than 10 where the machine is busy and the JVM's heap may grow);
 one after the other, as where the JVM running Maven may take less than 6 GiB of heap
@@ -385,7 +385,7 @@ the builds after the first are compiled by the rontolisp native binary
 for half the processor time and a process of some 4 GB for each module. A build that
 changes nothing compiles nothing again.
 The Worker of the controller with a bootstrap written by hand, [the example](#the-example)
-below, is 1.53 MB.
+below, is 1.52 MB.
 
 ## The example
 
@@ -393,7 +393,7 @@ below, is 1.53 MB.
 is the controller and the bootstrap above in a Maven project; on the interpreter, the JVM, a
 component under `wasmtime serve` and a Cloudflare Worker
 ([`examples/cloudflare-workers/rest-controller/`](https://github.com/making/rontolisp/tree/develop/examples/cloudflare-workers/rest-controller))
-it answers as a JDK does. The Worker's module is some 1.53 MB, 0.85 MB with gzip
+it answers as a JDK does. The Worker's module is some 1.52 MB, 0.84 MB with gzip
 ([`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed));
 WebMvc.fn's hello world on Spring Framework is 0.66 MB, 0.40 MB with gzip
 ([MVC.fn or annotated controllers](webmvc-fn.md#mvcfn-or-annotated-controllers)). Its
@@ -407,7 +407,7 @@ and an instance's first request shorter: the component's execution asks for `con
 the start time Spring's context keeps (`StaticWebApplicationContext.startupDate`) is written
 again where an instance starts
 ([The Start-Up Run Where the Program Is Compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)).
-The component is compiled at `closed` too: 1.61 MB, 0.88 MB with gzip, against 10.6 MB and 2.3 MB
+The component is compiled at `closed` too: 1.58 MB, 0.88 MB with gzip, against 10.4 MB and 2.3 MB
 at the default level.
 
 [`examples/java/spring-proxies/`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-proxies)

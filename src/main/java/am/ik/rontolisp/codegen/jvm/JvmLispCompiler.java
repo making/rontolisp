@@ -1820,9 +1820,6 @@ public final class JvmLispCompiler implements LispCompiler {
 		MethodRefEntry streamCloseHelperMethod = usesAsyncRuntime
 				? cp.methodRef(thisClass, JvmAsyncRuntimeBuilder.STREAM_CLOSE_METHOD, JvmAsyncRuntimeBuilder.UNARY_DESC)
 				: null;
-		MethodRefEntry drainBodyHelperMethod = usesAsyncRuntime
-				? cp.methodRef(thisClass, JvmAsyncRuntimeBuilder.DRAIN_BODY_METHOD, JvmAsyncRuntimeBuilder.UNARY_DESC)
-				: null;
 		MethodRefEntry waitForHelperMethod = usesAsyncRuntime
 				? cp.methodRef(thisClass, JvmAsyncRuntimeBuilder.WAIT_FOR_METHOD, JvmAsyncRuntimeBuilder.UNARY_DESC)
 				: null;
@@ -2892,7 +2889,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		}
 
 		final JvmHttpHandlerRuntimeBuilder.@Nullable HttpHandlerRuntime httpHandlerRuntime = usesHttpHandler
-				? JvmHttpHandlerRuntimeBuilder.build(cp, thisClass, objectArrayClass, stringLength, stringConcat,
+				? JvmHttpHandlerRuntimeBuilder.build(cp, thisClass,
 						am.ik.rontolisp.compiler.ClackEnv.usesBufferedBody(program), functions::get)
 				: null;
 		// Validate the jvm-export directives now that every defun (and its mangled
@@ -3409,7 +3406,6 @@ public final class JvmLispCompiler implements LispCompiler {
 			.streamReadHelper(streamReadHelperMethod)
 			.streamWriteHelper(streamWriteHelperMethod)
 			.streamCloseHelper(streamCloseHelperMethod)
-			.drainBodyHelper(drainBodyHelperMethod)
 			.waitForHelper(waitForHelperMethod)
 			.flushStreams(flushStreamsMethod)
 			.tcpConnectHelper(tcpConnectHelperMethod)
@@ -4953,8 +4949,8 @@ public final class JvmLispCompiler implements LispCompiler {
 			}
 			MethodRefEntry progInitForAsync = cp.methodRef(thisClass, "<init>", "()V");
 			asyncRuntimeBodies = JvmAsyncRuntimeBuilder.build(cp, thisClass, objectClass, objectArrayClass, stringClass,
-					mainCtx.conditionChannel, progInitForAsync, longValueOf, stringLength, stringSubstring,
-					stringConcat, sizedMain != null ? sizedMain.runRef() : null, mainCtx.mvChannel,
+					mainCtx.conditionChannel, progInitForAsync, longValueOf,
+					sizedMain != null ? sizedMain.runRef() : null, mainCtx.mvChannel,
 					recordsAsyncBoundaries ? cp.methodRef(thisClass, JvmUncaughtHandler.ASYNC_AWAITED_METHOD,
 							JvmUncaughtHandler.ASYNC_AWAITED_DESC) : null,
 					programUsesSymbol(program, LispNames.FUTURE_SETTLED_QUALIFIED), teTlField,
@@ -8853,8 +8849,6 @@ public final class JvmLispCompiler implements LispCompiler {
 
 		final @Nullable MethodRefEntry streamCloseHelper;
 
-		final @Nullable MethodRefEntry drainBodyHelper;
-
 		final @Nullable MethodRefEntry waitForHelper;
 
 		/**
@@ -10129,7 +10123,6 @@ public final class JvmLispCompiler implements LispCompiler {
 			this.streamReadHelper = builder.streamReadHelper;
 			this.streamWriteHelper = builder.streamWriteHelper;
 			this.streamCloseHelper = builder.streamCloseHelper;
-			this.drainBodyHelper = builder.drainBodyHelper;
 			this.waitForHelper = builder.waitForHelper;
 			this.flushStreams = builder.flushStreams;
 			this.tcpConnectHelper = builder.tcpConnectHelper;
@@ -10484,8 +10477,6 @@ public final class JvmLispCompiler implements LispCompiler {
 			private @Nullable MethodRefEntry streamWriteHelper;
 
 			private @Nullable MethodRefEntry streamCloseHelper;
-
-			private @Nullable MethodRefEntry drainBodyHelper;
 
 			private @Nullable MethodRefEntry waitForHelper;
 
@@ -10930,11 +10921,6 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			Builder streamCloseHelper(@Nullable MethodRefEntry streamCloseHelper) {
 				this.streamCloseHelper = streamCloseHelper;
-				return this;
-			}
-
-			Builder drainBodyHelper(@Nullable MethodRefEntry drainBodyHelper) {
-				this.drainBodyHelper = drainBodyHelper;
 				return this;
 			}
 

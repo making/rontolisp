@@ -895,8 +895,8 @@ public final class WasmOutliner {
 				}
 				else {
 					switch (op) {
-						case Instruction.RETURN, Instruction.RETURN_CALL, Instruction.SET_LOCAL,
-								Instruction.TEE_LOCAL -> {
+						case Instruction.RETURN, Instruction.RETURN_CALL, Instruction.RETURN_CALL_REF,
+								Instruction.RETURN_CALL_INDIRECT, Instruction.SET_LOCAL, Instruction.TEE_LOCAL -> {
 							break scan;
 						}
 						case Instruction.UNREACHABLE, Instruction.THROW, Instruction.THROW_REF -> {

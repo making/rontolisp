@@ -1,6 +1,7 @@
 package am.ik.wasm;
 
 import java.io.ByteArrayOutputStream;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -17,8 +18,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * What the last pass over a body takes and what it has to leave, each on one function
- * {@code (i32) -> i32} with an i32 local and two of a reference besides, in a module
- * whose tags 0 and 1 carry an i32.
+ * {@code (i32) -> i32} with an i32 local, two of a reference and one of a reference never
+ * null besides, in a module whose tags 0 and 1 carry an i32.
  */
 class WasmUntargetedBlocksTest {
 
@@ -80,11 +81,14 @@ class WasmUntargetedBlocksTest {
 	static byte[] module(String code) {
 		ByteArrayOutputStream body = new ByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		w.write(2);
+		w.write(3);
 		w.write(1);
 		w.write(Type.I32);
 		w.write(2);
 		w.write(Type.EQ);
+		w.write(1);
+		w.write(0x64);
+		w.writeHeapType(Type.EQ.code());
 		for (String instruction : code.split(", ")) {
 			assemble(w, instruction.split(" "));
 		}
@@ -113,6 +117,7 @@ class WasmUntargetedBlocksTest {
 			case "end" -> Instruction.END;
 			case "br" -> Instruction.BR;
 			case "br_if" -> Instruction.BR_IF;
+			case "br_table" -> Instruction.BR_TABLE;
 			case "return" -> Instruction.RETURN;
 			case "throw" -> Instruction.THROW;
 			case "call" -> Instruction.CALL;
@@ -132,17 +137,28 @@ class WasmUntargetedBlocksTest {
 			case "ref.is_null" -> Instruction.REF_IS_NULL;
 			case "br_on_null" -> Instruction.BR_ON_NULL;
 			case "br_on_non_null" -> Instruction.BR_ON_NON_NULL;
+			case "ref.i31" -> Instruction.GC_PREFIX;
 			default -> throw new IllegalArgumentException(words[0]);
 		};
 		w.write(opcode);
 		if (opcode == Instruction.REF_NULL) {
 			w.writeHeapType(Type.EQ.code());
 		}
+		else if (opcode == Instruction.GC_PREFIX) {
+			w.write(0x1C);
+		}
+		else if (opcode == Instruction.BR_TABLE) {
+			w.writeUnsignedLeb128(words.length - 2);
+			for (String label : List.of(words).subList(1, words.length)) {
+				w.writeUnsignedLeb128(Integer.parseInt(label));
+			}
+		}
 		else if (opcode == Instruction.BLOCK || opcode == Instruction.LOOP || opcode == Instruction.IF
 				|| opcode == Instruction.TRY_TABLE) {
-			w.write(words.length == 1 ? 0x40 : (words[1].equals("eqref") ? Type.EQ : Type.I32).code());
+			boolean result = words.length > 1 && !words[1].startsWith("catch");
+			w.write(!result ? 0x40 : (words[1].equals("eqref") ? Type.EQ : Type.I32).code());
 			if (opcode == Instruction.TRY_TABLE) {
-				catches(w, List.of(words).subList(2, words.length));
+				catches(w, List.of(words).subList(result ? 2 : 1, words.length));
 			}
 		}
 		else if (words.length > 1) {
@@ -195,6 +211,9 @@ class WasmUntargetedBlocksTest {
 			case Instruction.END -> "end";
 			case Instruction.BR -> "br " + in.a;
 			case Instruction.BR_IF -> "br_if " + in.a;
+			case Instruction.BR_TABLE -> "br_table " + Arrays.stream(Objects.requireNonNull(in.labels))
+				.mapToObj(String::valueOf)
+				.collect(Collectors.joining(" "));
 			case Instruction.RETURN -> "return";
 			case Instruction.THROW -> "throw " + in.a;
 			case Instruction.CALL -> "call " + in.a;
@@ -214,6 +233,7 @@ class WasmUntargetedBlocksTest {
 			case Instruction.REF_IS_NULL -> "ref.is_null";
 			case Instruction.BR_ON_NULL -> "br_on_null " + in.a;
 			case Instruction.BR_ON_NON_NULL -> "br_on_non_null " + in.a;
+			case Instruction.GC_PREFIX -> in.sub == 0x1C ? "ref.i31" : "0xFB " + in.sub;
 			default -> String.format("0x%02X", in.op);
 		};
 	}

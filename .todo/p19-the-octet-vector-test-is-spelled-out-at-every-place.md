@@ -10,7 +10,7 @@ module less the same one with `nil` in its place, raw / `gzip -9` (2026-12-24):
 
 | module | `--optimize=size` | the default |
 | --- | --- | --- |
-| a handler that answers `"hello"`, a component (`%http-body-string`) | 272 / 63 of 93,527 | 647 / 168 of 127,761 |
+| a handler that answers `"hello"`, a component (`%http-payload`) | 272 / 63 of 93,527 | 647 / 168 of 127,761 |
 | the same, a reactor | 259 / 142 of 89,431 | 654 / 143 of 140,070 |
 | a component that posts (`rontolisp:fetch`) | 270 / 155 of 112,447 | 639 / 138 of 194,226 |
 | a reactor that posts (`%host-fetch-octets`) | 262 / 154 of 78,846 | 668 / 152 of 113,470 |

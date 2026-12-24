@@ -86,6 +86,7 @@ import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.StreamDesignators;
 import am.ik.rontolisp.compiler.SuspendingImports;
 import am.ik.rontolisp.compiler.WasmImportDirective;
+import am.ik.wasm.ComponentCoreNames;
 import am.ik.wasm.ExternalKind;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Section;
@@ -6743,19 +6744,20 @@ public final class WasmLispCompiler implements LispCompiler {
 							WasmComponentImportCompiler.hostResultTypes(call)));
 			}
 		}
+		// The waitable built-ins are the same canonical ones whichever interface's module
+		// they are imported from, so the first interface binding one serves them all.
+		final Map<String, Integer> waitableSlots = new HashMap<>();
 		for (WasmComponentImportCompiler.Import imported : componentImports) {
-			if (imported.calls().isEmpty() && imported.asyncs().isEmpty()) {
-				continue;
-			}
-			// async calls await through the waitable-set, and the async (non-blocking)
-			// stream/future built-in wrappers park on it when BLOCKED -- so any
-			// interface with either binds the trio.
-			for (String field : WasmComponentImportCompiler.waitableFields(imported)) {
-				if (importSlotIndex.putIfAbsent(imported.ifaceId() + "\0" + field, importSlots.size()) == null) {
+			for (String field : imported.waitables()) {
+				Integer slot = waitableSlots.get(field);
+				if (slot == null) {
+					slot = importSlots.size();
+					waitableSlots.put(field, slot);
 					importSlots.add(new ImportSlot(imported.ifaceId(), field,
 							WasmComponentImportCompiler.waitableParamTypes(field),
 							WasmComponentImportCompiler.waitableResultTypes(field)));
 				}
+				importSlotIndex.put(imported.ifaceId() + "\0" + field, slot);
 			}
 		}
 		for (WasmComponentImportCompiler.TaskReturn tr : componentTaskReturnWrappers.values()) {
@@ -6788,13 +6790,18 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		final WasmFutureRuntimeBuilder.Sched sched = schedWiring;
 		// The callback-task built-ins ($sched): context slots, the doorbell stream and
-		// the scheduler's own waitable-set new/join pair, imported exactly when the
-		// module has a callback-lifted export (serve's handle; the component builder
-		// canon-defines them into a synthesized "$sched" core instance).
+		// the scheduler's waitable-set new/join pair -- an interface's, or its own where
+		// none binds one -- imported exactly when the module has a callback-lifted
+		// export (serve's handle; the component builder canon-defines them into a
+		// synthesized "$sched" core instance).
 		WasmFutureRuntimeBuilder.Cb cbWiring = null;
 		if (cbMode) {
 			for (String field : WasmComponentImportCompiler.SCHED_FIELDS) {
-				if (importSlotIndex.putIfAbsent(WasmComponentImportCompiler.SCHED_MODULE + "\0" + field,
+				Integer waitable = waitableSlots.get(WasmComponentImportCompiler.waitableOf(field));
+				if (waitable != null) {
+					importSlotIndex.put(WasmComponentImportCompiler.SCHED_MODULE + "\0" + field, waitable);
+				}
+				else if (importSlotIndex.putIfAbsent(WasmComponentImportCompiler.SCHED_MODULE + "\0" + field,
 						importSlots.size()) == null) {
 					importSlots.add(new ImportSlot(WasmComponentImportCompiler.SCHED_MODULE, field,
 							WasmComponentImportCompiler.schedParamTypes(field),
@@ -10138,8 +10145,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				}
 			})
 			// Export section -- component mode exports `run` (the i32-returning _start)
-			// for
-			// the lifted wasi:cli/run entry; the memory is imported, not exported
+			// for the lifted wasi:cli/run entry; the memory is imported, not exported.
+			// Whatever the component wrap does not alias stays unexported: an export is
+			// a shaker root
 			.writeExport(exports -> {
 				if (this.component && this.noWasi) {
 					// A --no-wasi REACTOR component: no `run` (the top level is the core
@@ -10165,7 +10173,10 @@ public final class WasmLispCompiler implements LispCompiler {
 					}
 				}
 				else if (this.component) {
-					exports.addExport("run", ExternalKind.FUNCTION, FUNC_START);
+					// (a served program's first request runs the top level)
+					if (!this.serve) {
+						exports.addExport("run", ExternalKind.FUNCTION, FUNC_START);
+					}
 					// The REAL callback of a callback-lifted export (serve's handle):
 					// the component builder aliases it as the `callback` canonical
 					// option, and the host invokes it with each event of the waiting
@@ -10174,24 +10185,12 @@ public final class WasmLispCompiler implements LispCompiler {
 						exports.addExport("async_cb", ExternalKind.FUNCTION,
 								asyncFuncBase() + WasmFutureRuntimeBuilder.OFF_ASYNC_CB);
 					}
-					// Serve mode: the serve adapter calls the core's %http-dispatch (the
-					// wasm-export wrapper) per request and __ronto_alloc for its scratch,
-					// so
-					// export them alongside `run` (which the adapter runs once as init).
-					// The
-					// memory stays imported (from the shared mem module).
-					if (this.serve) {
-						if (memoryHelpers) {
-							exports.addExport("__ronto_alloc", ExternalKind.FUNCTION, allocFuncIndex);
-						}
-					}
-					// Core-export each (rontolisp:wasm-export ...) wrapper: in serve mode
-					// the serve adapter calls %http-dispatch through it; otherwise the
-					// component wrapper (WasmComponentBuilder) aliases it and lifts it
-					// into a host-callable component-model export. A :string/:s-expr-
-					// returning export is exported as its retptr shim (the two-value
-					// wrapper stays reachable through the shim's call but is not itself
-					// an export).
+					// Core-export each (rontolisp:wasm-export ...) wrapper: the component
+					// wrapper aliases it and lifts it into a host-callable
+					// component-model export (in serve mode the one `handle`). A
+					// :string/:s-expr-returning export is exported as its retptr shim
+					// (the two-value wrapper stays reachable through the shim's call but
+					// is not itself an export).
 					for (ExportPlan p : exportPlans) {
 						int shim = retptrShimPlans.indexOf(p);
 						exports.addExport(
@@ -11186,11 +11185,12 @@ public final class WasmLispCompiler implements LispCompiler {
 				// state
 				// lives in a real store: wasi:keyvalue joins as an extra instance
 				// import).
-				List<WasmComponentImportCompiler.Import> serveUserImports = WasmServeComponentBuilder
-					.additionalImports(componentImports);
-				this.componentWit = WitEmitter.emit(WitEmitter.VARIANT_HTTP_SERVER, List.of(), serveUserImports,
-						WasmServeComponentBuilder.wasiMembers(componentImports));
-				return WasmComponentBuilder.buildServe(coreModule, componentImports);
+				boolean narrow = this.optimize.eliminatesDeadCode();
+				this.componentWit = WitEmitter.emit(WitEmitter.VARIANT_HTTP_SERVER, List.of(),
+						WasmComponentBuilder.importedBy(coreModule,
+								WasmServeComponentBuilder.additionalImports(componentImports)),
+						WasmServeComponentBuilder.wasiMembers(coreModule, componentImports, narrow));
+				return shortNamed(WasmComponentBuilder.buildServe(coreModule, componentImports, narrow));
 			}
 			// Lift each wasm-export into a host-callable component-model export
 			// (synchronous canon lift; WAVE-invokable) alongside wasi:cli/run. Scalar
@@ -11211,7 +11211,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// narrowing outcome). Its WIT world is the same empty world as the
 				// --no-gc reactor's.
 				this.componentWit = WitEmitter.emit(WitEmitter.VARIANT_REACTOR, componentExportDecls);
-				return WasmComponentBuilder.buildReactor(coreModule, componentExportDecls);
+				return shortNamed(WasmComponentBuilder.buildReactor(coreModule, componentExportDecls));
 			}
 			// This is the non-serve component path (serve returned above), where
 			// emitHttpImport is always false: rontolisp:fetch here is the http.lisp
@@ -11248,8 +11248,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					WasmComponentBuilder.importedBy(coreModule,
 							WasmComponentBuilder.additionalImports(componentImports)),
 					WasmComponentBuilder.wasiMembers(coreModule, componentImports, narrowing));
-			return WasmComponentBuilder.build(coreModule, componentExportDecls, componentImports, narrowing,
-					!this.reactor);
+			return shortNamed(WasmComponentBuilder.build(coreModule, componentExportDecls, componentImports, narrowing,
+					!this.reactor));
 		}
 		if (this.optimize.eliminatesDeadCode()) {
 			byte[] shaken = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,
@@ -11709,6 +11709,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		return !this.serve || closedService();
 	}
 
+	/**
+	 * A finished component with the names its core modules are wired together by, which
+	 * nothing outside it reads, as short as they go; at {@code --optimize=off} as it is.
+	 */
+	private byte[] shortNamed(byte[] component) {
+		return this.optimize.eliminatesDeadCode() ? ComponentCoreNames.shorten(component) : component;
+	}
+
 	// -Drontolisp.wasm.debug-func-sizes (the wasm twin of
 	// rontolisp.jvm.debug-method-sizes): dump every SHIPPED function's code-entry size
 	// with its final index and the Lisp definition (or runtime helper) it came from.
@@ -11967,8 +11975,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// that keeps it on the stack (.kb/optimize-dead-code-elimination.md, "A null test
 		// as the branch"): in front of the merge, which gives such a local other values.
 		copied = am.ik.wasm.WasmNullBranches.rewrite(copied);
-		byte[] shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce
-			.coalesce(prefersSize ? am.ik.wasm.WasmBracketedCalls.outline(copied) : copied));
+		if (prefersSize) {
+			copied = am.ik.wasm.WasmBracketedCalls.outline(copied);
+		}
+		// Then the stores no path reads (.kb/optimize-dead-code-elimination.md, "A store
+		// no path reads"), each of which would keep its local's slot from the locals live
+		// there.
+		byte[] shaken = am.ik.wasm.WasmLocalOrder
+			.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(am.ik.wasm.WasmLocalSink.sink(copied)));
 		// At the size level, the arms of a dispatch that are the same but for a constant
 		// are one reading it from the static data by the key
 		// (.kb/optimize-dead-code-elimination.md, "The constants of a dispatch's arms, a
@@ -12081,10 +12095,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// comparison more a part, so not at the speed level.
 			shaken = am.ik.wasm.WasmTableParts.cut(shaken);
 		}
-		// Then the locals those left written and read once, and what stands at the end of
-		// a body's frames, in fewer bytes (.kb/optimize-dead-code-elimination.md, "The
-		// end of a frame"): the last to change a body, since the tables read an arm by
-		// the `return` it ends in.
+		// Then the locals those left written and read once or stored where no path reads
+		// them, and what stands at the end of a body's frames, in fewer bytes
+		// (.kb/optimize-dead-code-elimination.md, "The end of a frame"): the last to
+		// change a body, since the tables read an arm by the `return` it ends in.
 		shaken = am.ik.wasm.WasmFrameEnds.shorten(am.ik.wasm.WasmLocalSink.sink(shaken));
 		if (prefersSize) {
 			// Then the operands' merge again, over bodies no pass changes any more.

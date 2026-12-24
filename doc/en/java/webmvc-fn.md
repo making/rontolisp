@@ -169,9 +169,9 @@ does on it, on the interpreter, the JVM, a component and a Cloudflare Worker
 which `hello-mvcfn`'s `mvn -Pspring package` writes in `target/worker/`.
 
 The price is size: the hello world's Worker module is 0.66 MB, 0.40 MB with gzip, where
-`webmvc-fn-lite`'s is 0.21 MB. It is compiled
+`webmvc-fn-lite`'s is 0.20 MB. It is compiled
 [`--optimize=closed`](../compiling/wasm.md#no-thread-switch-inside-a-function---optimizeclosed): at
-`--optimize=size` it is 4.3 MB, 1.5 MB with gzip. There each function a thread can be
+`--optimize=size` it is 4.1 MB, 1.5 MB with gzip. There each function a thread can be
 suspended in has a second form, which Spring's synchronized regions make of most of what the
 program reaches, and the start-up is in the module; at `closed` no thread leaves a function in
 its middle, and the module is
@@ -197,8 +197,8 @@ runtime hints then name four defaults, not eleven. The Cloudflare Worker modules
 | Program | Worker module | gzip -9 |
 | --- | --- | --- |
 | [`hello-mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/hello-mvcfn), MVC.fn | 0.66 MB | 0.40 MB |
-| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn), MVC.fn | 1.36 MB | 0.75 MB |
-| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller), `@RestController` ([Annotated controllers](spring-mvc.md)) | 1.53 MB | 0.85 MB |
+| [`mvcfn`](https://github.com/making/rontolisp/tree/develop/examples/java/mvcfn), MVC.fn | 1.35 MB | 0.74 MB |
+| [`rest-controller`](https://github.com/making/rontolisp/tree/develop/examples/java/rest-controller), `@RestController` ([Annotated controllers](spring-mvc.md)) | 1.52 MB | 0.84 MB |
 
 So `mvcfn` is some 11% smaller than `rest-controller`, with gzip too, and without the three
 beans it is some 6% larger. The other defaults (the

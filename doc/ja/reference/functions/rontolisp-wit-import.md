@@ -187,7 +187,7 @@ rontolisp が与えた綴りです。
 | Preview 1 WASM (`-o prog.wasm`) | one [`rontolisp:wasm-import`](rontolisp-wasm-import.md) per WIT function |
 | `--component` | a component-model **instance import** of the interface, each function `canon lower`ed into the core module |
 | `--no-gc` | WIT の関数 1 つにつき同じ `rontolisp:wasm-import`。各整数は自分の幅を保ちます(ハウス整数が `i64` のため)。`async func` は `:blocking t` のときだけ束縛されます |
-| `--no-wasi` (`-o prog.wasm --no-wasi`) | 束縛する関数がすべてフラットな型の集合に収まる間は Preview 1 と同じ。そうでなければ `--component` がコアモジュールに与えるコアインポートで、プログラムが呼ぶ関数だけ。[`--emit-js-glue` のグルー](../../guides/wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set)がそれに答えます |
+| `--no-wasi` (`-o prog.wasm --no-wasi`) | 束縛する関数がすべてフラットな型の集合に収まる間は Preview 1 と同じ。そうでなければ、プログラムが呼ぶ関数だけの canonical ABI のコアインポート。[`--emit-js-glue` のグルー](../../guides/wasm-host-boundary.md#wit-interfaces-beyond-the-flat-set)がそれに答えます |
 
 Preview 1 では、生成されるモジュールは手書きの等価物と**バイト単位で同一**であり、
 [ツリーシェイキング](../../compiling/wasm.md#optimize-tree-shaking)
@@ -202,11 +202,10 @@ Preview 1 では、生成されるモジュールは手書きの等価物と**�
 
 `--component` では、インターフェースはコンポーネントのインスタンスインポートになり、
 束縛された各関数は `canon lower` されたコアインポートになります。コンポーネントが
-**インポートするのはプログラムが実際に呼ぶ関数だけ**です (コンポーネント経路には
-コアのツリーシェイカーがないため、使われないインターフェースメンバーはインポート自体
-から落とされます。`--no-prune` ですべて残せます)。束縛した関数のどれもコンパイル後の
-プログラムから呼ばれないインターフェース (到達しない定義だけが呼ぶもの) は、インポート
-そのものがなくなります。
+**インポートするのはコンパイル後のプログラムがまだ呼ぶ関数だけ**です (到達しない定義
+だけが呼ぶものは含みません。`--optimize=off --no-prune` ならインターフェースのメンバーを
+すべて残します)。束縛した関数のどれも呼ばれないインターフェースは、インポートそのものが
+なくなります。
 [`--emit-wit`](../../guides/wit-contracts.md#emitting-the-wit-world---emit-wit) はその刈り込まれたインターフェースを
 コンポーネントの world に書き出し、`wasm-tools component wit`
 の出力とバイト単位で一致します。インポートのないコンポーネントは従来どおりです。

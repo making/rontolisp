@@ -127,8 +127,6 @@ final class JvmAsyncRuntimeBuilder {
 
 	static final String STREAM_CLOSE_METHOD = "_stream_close";
 
-	static final String DRAIN_BODY_METHOD = "_drain_body";
-
 	/**
 	 * {@code _octetsToString(Object) -> Object}: the packed {@code (unsigned-byte 8)}
 	 * vector (the bare {@code byte[]} of its octets) decoded by
@@ -202,9 +200,6 @@ final class JvmAsyncRuntimeBuilder {
 	 * @param instanceInitRef the generated class's no-arg constructor ref (present
 	 * whenever this runtime is emitted; {@code _async_run} instantiates the class)
 	 * @param longValueOf {@code Long.valueOf(J)}
-	 * @param stringLength {@code String.length()}
-	 * @param stringSubstring {@code String.substring(II)}
-	 * @param stringConcat {@code String.concat(String)}
 	 * @param launcherRun the sized-stack launcher's {@code _main$run(Prog)}, or null when
 	 * main runs on the caller's thread ({@code JvmSizedMainBuilder}): the class has ONE
 	 * {@code run()}, so the launcher instance -- the one whose latch is null -- is
@@ -236,8 +231,7 @@ final class JvmAsyncRuntimeBuilder {
 	 */
 	static AsyncRuntime build(ConstantPool cp, ClassEntry thisClass, ClassEntry objectClass,
 			ClassEntry objectArrayClass, ClassEntry stringClass, JvmLispCompiler.ConditionChannel channel,
-			MethodRefEntry instanceInitRef, MethodRefEntry longValueOf, MethodRefEntry stringLength,
-			MethodRefEntry stringSubstring, MethodRefEntry stringConcat, @Nullable MethodRefEntry launcherRun,
+			MethodRefEntry instanceInitRef, MethodRefEntry longValueOf, @Nullable MethodRefEntry launcherRun,
 			@Nullable JvmMvChannel mvChannel, @Nullable MethodRefEntry asyncAwaited, boolean futureSettled,
 			@Nullable FieldRefEntry teTl, @Nullable FieldRefEntry nleTl, List<FieldRefEntry> ownStacks,
 			JvmDynVarRuntimeBuilder.@Nullable DynVarRuntime dynVars) {
@@ -312,20 +306,15 @@ final class JvmAsyncRuntimeBuilder {
 		MethodRefEntry invoke0 = cp.methodRef(thisClass, JvmRuntimeBuilder.dispatcherName(0, false),
 				JvmRuntimeBuilder.dispatcherDesc(0, false));
 		MethodRefEntry releaseHandoff = cp.methodRef(thisClass, RELEASE_HANDOFF_METHOD, RELEASE_HANDOFF_DESC);
-		// Self-references: a pull stream's read resolves the thunk's answer through the
-		// generic _await (a thunk may answer a future), and _drain_body reads through
-		// _stream_read so one drain serves both stream modes.
+		// A self-reference: a pull stream's read resolves the thunk's answer through the
+		// generic _await (a thunk may answer a future).
 		MethodRefEntry awaitSelf = cp.methodRef(thisClass, AWAIT_METHOD, AWAIT_DESC);
-		MethodRefEntry streamReadSelf = cp.methodRef(thisClass, STREAM_READ_METHOD, UNARY_DESC);
-		ClassEntry byteArrayClass = cp.classEntry("[B");
-		ClassEntry longArrayClass = cp.classEntry("[J");
 
 		StringEntry sMarker = cp.stringEntry(SMARKER);
 		StringEntry rMarker = cp.stringEntry(RMARKER);
 		StringEntry eMarker = cp.stringEntry(EMARKER);
 		@Nullable StringEntry vMarker = mvChannel != null ? cp.stringEntry(VMARKER) : null;
 		StringEntry tStr = cp.stringEntry("T");
-		StringEntry quote = cp.stringEntry("\"");
 
 		List<AsyncMethod> methods = new ArrayList<>();
 
@@ -1099,139 +1088,6 @@ final class JvmAsyncRuntimeBuilder {
 			a.labelBinding(bad);
 			emitNotAStream(a, cp, thisClass, objectClass, longValueOf, LispNames.STREAM_CLOSE);
 			methods.add(new AsyncMethod(cp.utf8Entry(STREAM_CLOSE_METHOD), cp.utf8Entry(UNARY_DESC), a));
-		}
-
-		// --- _drain_body(v): for http-handler response marshaling -- a stream drains to
-		// ONE body value the transport writes as it is: OCTET chunks (every HTTP body
-		// stream's, so a proxied fetch reply goes out byte-exact) to one octet vector,
-		// string chunks (a guest make-stream) to their quoted concatenation; a
-		// stream mixing the two kinds is refused, like http-server.lisp's %http-drain.
-		// Any other value passes through. The chunks come through _stream_read + _await
-		// rather than off the queue directly, which is what makes ONE drain serve both
-		// stream modes (and leaves the buffered one where it was: that pair takes the
-		// chunk, re-enqueues the pill at the end and answers nil).
-		{
-			ClassEntry baosClass = cp.classEntry("java/io/ByteArrayOutputStream");
-			MethodRefEntry baosInit = cp.methodRef(baosClass, "<init>", "()V");
-			MethodRefEntry baosWrite = cp.methodRef(baosClass, "write", "(I)V");
-			MethodRefEntry baosWriteBytes = cp.methodRef(baosClass, "writeBytes", "([B)V");
-			MethodRefEntry baosToByteArray = cp.methodRef(baosClass, "toByteArray", "()[B");
-			MethodRefEntry baosToString = cp.methodRef(baosClass, "toString",
-					"(Ljava/nio/charset/Charset;)Ljava/lang/String;");
-			ClassEntry charsetsClass = cp.classEntry("java/nio/charset/StandardCharsets");
-			FieldRefEntry utf8Field = cp.fieldRef(charsetsClass, "UTF_8", "Ljava/nio/charset/Charset;");
-			MethodRefEntry stringGetBytes = cp.methodRef(stringClass, "getBytes", "(Ljava/nio/charset/Charset;)[B");
-			MethodCode a = new MethodCode();
-			// slots: 0 v, 1 sink, 2 chunk, 3 octetsSeen, 4 textSeen, 5 i, 6 iv
-			MethodCode.Label passThrough = a.newLabel();
-			emitMarkerTest(a, objectArrayClass, sMarker, 0, passThrough);
-			a.new_(baosClass);
-			a.dup();
-			a.invokespecial(baosInit);
-			a.astore(1);
-			a.loadConstant(0);
-			a.istore(3);
-			a.loadConstant(0);
-			a.istore(4);
-			MethodCode.Label loop = a.newLabel();
-			MethodCode.Label done = a.newLabel();
-			MethodCode.Label notIv = a.newLabel();
-			MethodCode.Label mixed = a.newLabel();
-			a.labelBinding(loop);
-			a.aload(0);
-			a.invokestatic(streamReadSelf);
-			a.invokestatic(awaitSelf);
-			a.astore(2); // chunk
-			a.aload(2);
-			a.ifnull(done);
-			// an octet chunk, the bare byte[]: its octets in one write
-			MethodCode.Label notOctets = a.newLabel();
-			a.aload(2);
-			a.instanceOf(byteArrayClass);
-			a.ifeq(notOctets);
-			a.loadConstant(1);
-			a.istore(3);
-			a.aload(1);
-			a.aload(2);
-			a.checkcast(byteArrayClass);
-			a.invokevirtual(baosWriteBytes);
-			a.goto_(loop);
-			a.labelBinding(notOctets);
-			a.aload(2);
-			a.instanceOf(longArrayClass);
-			a.ifeq(notIv);
-			// a wider packed chunk: every element after the width header, one write each
-			a.loadConstant(1);
-			a.istore(3);
-			a.aload(2);
-			a.checkcast(longArrayClass);
-			a.astore(6);
-			a.loadConstant(1);
-			a.istore(5);
-			MethodCode.Label ivLoop = a.newLabel();
-			MethodCode.Label ivDone = a.newLabel();
-			a.labelBinding(ivLoop);
-			a.iload(5);
-			a.aload(6);
-			a.arraylength();
-			a.if_icmpge(ivDone);
-			a.aload(1);
-			a.aload(6);
-			a.iload(5);
-			a.laload();
-			a.l2i();
-			a.invokevirtual(baosWrite);
-			a.iinc(5, 1);
-			a.goto_(ivLoop);
-			a.labelBinding(ivDone);
-			a.goto_(loop);
-			// a string chunk: its raw text, UTF-8 encoded
-			a.labelBinding(notIv);
-			a.loadConstant(1);
-			a.istore(4);
-			a.aload(1);
-			a.aload(2);
-			a.checkcast(stringClass);
-			a.dup(); // [sink, chunk, chunk]
-			a.invokevirtual(stringLength); // [sink, chunk, len]
-			a.loadConstant(1);
-			a.isub();
-			a.loadConstant(1);
-			a.swap(); // [sink, chunk, 1, len-1]
-			a.invokevirtual(stringSubstring); // [sink, raw]
-			a.getstatic(utf8Field);
-			a.invokevirtual(stringGetBytes); // [sink, bytes]
-			a.invokevirtual(baosWriteBytes);
-			a.goto_(loop);
-			a.labelBinding(done);
-			a.iload(3);
-			a.iload(4);
-			a.iand();
-			a.ifne(mixed);
-			MethodCode.Label textResult = a.newLabel();
-			a.iload(3);
-			a.ifeq(textResult);
-			// octets: one byte[] vector, written by the transport as it is
-			a.aload(1);
-			a.invokevirtual(baosToByteArray);
-			a.areturn();
-			// text (or an empty stream): the quoted concatenation
-			a.labelBinding(textResult);
-			a.ldc(quote);
-			a.aload(1);
-			a.getstatic(utf8Field);
-			a.invokevirtual(baosToString);
-			a.invokevirtual(stringConcat);
-			a.ldc(quote);
-			a.invokevirtual(stringConcat);
-			a.areturn();
-			a.labelBinding(mixed);
-			emitThrow(a, cp, runtimeExceptionClass, runtimeExceptionInit,
-					"http-handler: a stream response body mixes string and octet chunks");
-			a.labelBinding(passThrough);
-			a.aload(0);
-			a.areturn();
-			methods.add(new AsyncMethod(cp.utf8Entry(DRAIN_BODY_METHOD), cp.utf8Entry(UNARY_DESC), a));
 		}
 
 		// --- _wait_for(ms): a future settling to nil after ms milliseconds, via

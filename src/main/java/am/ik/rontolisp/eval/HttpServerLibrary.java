@@ -84,9 +84,6 @@ public final class HttpServerLibrary {
 	 */
 	public static final String BODY_STREAM = "%HTTP-BODY-STREAM";
 
-	/** The cold response-body arms (an {@code (unsigned-byte 8)} vector today). */
-	public static final String BODY_STRING = "%HTTP-BODY-STRING";
-
 	// A reference to any of these (or to the http-handler directive / the stoppable
 	// server seam) means the program serves, so the library has to be present.
 	private static final Set<String> ENTRY_POINTS = Set.of(SERVE_REQUEST, SERVE_RESPONDING, MAKE_ENV,

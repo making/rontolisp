@@ -494,11 +494,6 @@
   ;; hand-written reactor gets the whole boundary by naming it.
   (if (stringp chunk) (rontolisp::%http-utf8-encode chunk) chunk))
 
-(defun rontolisp::%http-reactor-stream-chunk (s)
-  ;; One chunk from a rontolisp stream body, RESOLVED -- stream-read answers a
-  ;; future, and this transport is synchronous code where await is not legal.
-  (rontolisp::%http-reactor-force (rontolisp:stream-read s)))
-
 (defun rontolisp::%http-reactor-body-envelope-text (body)
   ;; The normalized body -> the TEXT the head's "body" key carries when there
   ;; is no sink. A string is already it; OCTETS -- an (unsigned-byte 8) body,
@@ -536,42 +531,17 @@
   ;; lossy for binary, and deliberately so -- see there.
   (cond ((rontolisp:streamp body)
          (if sink
-             (let ((chunk (rontolisp::%http-reactor-stream-chunk body)))
+             (let ((chunk (rontolisp::%http-stream-chunk body)))
                (while chunk
                  (rontolisp::%http-reactor-write sink chunk)
-                 (setq chunk (rontolisp::%http-reactor-stream-chunk body)))
+                 (setq chunk (rontolisp::%http-stream-chunk body)))
                nil)
              (rontolisp::%http-reactor-body-envelope-text
-              (rontolisp::%http-reactor-body-drain body))))
+              (rontolisp::%http-drain-sync body))))
         (sink
          (rontolisp::%http-reactor-write sink body)
          nil)
         (t (rontolisp::%http-reactor-body-envelope-text body))))
-
-(defun rontolisp::%http-reactor-body-drain (body)
-  ;; A stream body drained SYNCHRONOUSLY into one value -- one octet vector
-  ;; when its chunks are octets (every HTTP body stream's shape), one string
-  ;; when they are strings (a guest make-stream) -- the same contract as
-  ;; http-server.lisp's async %http-drain, spelled over the resolved reads this
-  ;; transport takes because await is not legal in its synchronous frame.
-  (let ((chunks nil)
-        (octets nil)
-        (text nil)
-        (total 0)
-        (chunk (rontolisp::%http-reactor-stream-chunk body)))
-    (while chunk
-      (if (stringp chunk) (setq text t) (setq octets t))
-      (setq total (+ total (length chunk)))
-      (setq chunks (cons chunk chunks))
-      (setq chunk (rontolisp::%http-reactor-stream-chunk body)))
-    (setq chunks (nreverse chunks))
-    (cond
-     ((and octets text)
-      (error
-       "http-handler: a stream response body mixes string and octet chunks"))
-     (octets (rontolisp::%http-octets-join chunks total))
-     (t
-      (with-output-to-string (out) (dolist (c chunks) (write-string c out)))))))
 
 (defun rontolisp::%http-reactor-envelope
     (status headers body sink &optional report)
