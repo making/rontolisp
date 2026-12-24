@@ -936,7 +936,9 @@ cl-environments' computed re-export of every `cl` external (generic-cl's `:mix` 
   over, `spellsExternal` included.
 - **The program's `make-package` of it answers it once**: its `%baked-packages%` entry carries a
   trailing `t`; the prelude's `make-package` of that name drops the flag and answers it; a second call
-  signals. (In SBCL the fresh image's load runs the library's own `make-package` first.)
+  signals. (In SBCL the fresh image's load runs the library's own `make-package` first.) The
+  interpreter's does the same for a package a marker it read made (`PackageRegistry.takeImagePackage`):
+  only a dump read back shows it one (`.kb/ir-dump.md`).
 - **A directive the resolver cannot consume runs at compile time** where the position runs forms
   (`runUnconsumedDirective`: computed `export` in a compile-time `eval-when`, or a spliced system's
   top level). A compile-time `eval-when` opens the macro pass by itself (`expand`'s gate).
