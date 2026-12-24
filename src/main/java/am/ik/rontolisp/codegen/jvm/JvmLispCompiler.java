@@ -2229,6 +2229,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// a name manufactured at run time may be one of the wrapped built-ins.
 		boolean nameResolvable = anyNameResolvable(program, usesRead, usesLoad);
 		boolean symbolBuilders = RuntimeNameProducers.anySymbolBuilder(program);
+		boolean runTimeNames = this.dynamic || nameResolvable || symbolBuilders;
+		boolean nameAsGiven = runTimeNames && RuntimeNameProducers.anyNameAsGiven(program);
 		// #'funcall's wrapper body is (apply f r), which compiles to the eval runtime's
 		// _apply -- a helper emitted only when the program uses eval. The wrapper is dead
 		// weight unless the program takes #'funcall as a value, so it is injected exactly
@@ -3483,6 +3485,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			.namespaceCells(namespaceCells)
 			.bindsRuntimeFunctionNames(bindsRuntimeFunctionNames)
 			.linked(linkedClass)
+			.nameAsGiven(nameAsGiven)
 			.linkedWrappers(Set.copyOf(linkedWrappers))
 			.usesRuntimePackages(packageResolver.runtimePackagesMutable())
 			.packageTable(packageResolver.runtimePackageTable())
@@ -4168,7 +4171,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		List<MethodCode> lookupSegments = List.of();
 		List<Utf8Entry> lookupSegmentNames = new ArrayList<>();
 		@Nullable MethodRefEntry ownSpellingRef = null;
-		@Nullable MethodCode ownSpellingCode = null;
+		java.util.SequencedMap<String, MethodCode> ownSpellingMethods = new LinkedHashMap<>();
 		// _lookup (the name-to-funcId registry) is needed by the eval runtime AND by
 		// the indirect-call dispatchers: a funcall whose designator is a SYMBOL at run
 		// time (cl-postgres passes 'list-row-reader through exec-query) resolves
@@ -4201,6 +4204,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// the writer's shake reach the library code an ASDF system splices.
 		// A package walk interns the baked universes' spellings at run time: names the
 		// program holds without emitting them, which the probes read like its own.
+		Set<String> heldLiterals = new HashSet<>(spelledLiterals);
 		spelledLiterals.addAll(RuntimeNameProducers.packageWalkSpellings(program));
 		// The registry's rows are the names a runtime designator can carry; the
 		// dispatchers take those plus every funcId materialized as a value. Computed
@@ -4339,20 +4343,37 @@ public final class JvmLispCompiler implements LispCompiler {
 			for (int g = 1; g < lookupSegments.size(); g++) {
 				lookupSegmentNames.add(cp.utf8Entry("_lookup$" + g));
 			}
-			// An internal function's name a run-time intern may be handed with one colon:
-			// this class's registry answers one, or another class's may.
-			boolean setfNamesBuilt = functions.containsKey(LispNames.FUNCTION_NAME_INTERNAL);
-			boolean namesInternals = (this.dynamic || nameResolvable || symbolBuilders)
-					&& (linkedClass || functions.entrySet()
-						.stream()
-						.anyMatch(e -> registryFuncIds.contains(e.getValue().funcId()) && DesignatorSpellings
-							.internalName(e.getKey(), spelledLiterals, symbolBuilders, setfNamesBuilt)));
-			if (namesInternals || mainCtx.sharedHelpers.containsKey(JvmEvalRuntimeBuilder.OWN_SPELLING_NAME)) {
-				ownSpellingRef = cp.methodRef(thisClass, JvmEvalRuntimeBuilder.OWN_SPELLING_NAME,
-						JvmEvalRuntimeBuilder.OWN_SPELLING_DESC);
-				ownSpellingCode = JvmEvalRuntimeBuilder.buildOwnSpelling(ec);
-				JvmSymbolApiCompiler.internOwnSpellings(mainCtx, ownSpellingRef);
-			}
+		}
+		// The names a run-time intern may be handed with the other number of colons: a
+		// function's, which this class's registry answers or another class's may, and any
+		// other the program holds. A setf place's is a function's, so without a registry
+		// the class asking for one is compiled again with it (gateGroupFor).
+		boolean setfNamesBuilt = functions.containsKey(LispNames.FUNCTION_NAME_INTERNAL);
+		Set<String> registryNames = !needsLookup ? Set.of()
+				: functions.entrySet()
+					.stream()
+					.filter(e -> registryFuncIds.contains(e.getValue().funcId()))
+					.map(Map.Entry::getKey)
+					.collect(java.util.stream.Collectors.toSet());
+		List<String> heldNames = !runTimeNames ? List.of()
+				: java.util.stream.Stream.concat(heldLiterals.stream(), mainCtx.testedNames.stream())
+					.filter(name -> !registryNames.contains(name)
+							&& DesignatorSpellings.symbolTakesOther(name, spelledLiterals, nameAsGiven))
+					.distinct()
+					.sorted()
+					.toList();
+		boolean asksOwnSpelling = mainCtx.sharedHelpers.containsKey(JvmEvalRuntimeBuilder.OWN_SPELLING_NAME);
+		if (needsLookup
+				? asksOwnSpelling || !heldNames.isEmpty()
+						|| runTimeNames && (linkedClass || registryNames.stream()
+							.anyMatch(name -> DesignatorSpellings.functionTakesOther(name, spelledLiterals,
+									symbolBuilders, setfNamesBuilt, nameAsGiven)))
+				: !asksOwnSpelling && !heldNames.isEmpty()) {
+			ownSpellingRef = cp.methodRef(thisClass, JvmEvalRuntimeBuilder.OWN_SPELLING_NAME,
+					JvmEvalRuntimeBuilder.OWN_SPELLING_DESC);
+			ownSpellingMethods.putAll(JvmEvalRuntimeBuilder.buildOwnSpelling(cp, thisClass, stringClass, objectEquals,
+					needsLookup ? cp.methodRef(thisClass, lookupName, lookupDesc) : null, heldNames));
+			JvmSymbolApiCompiler.internOwnSpellings(mainCtx, ownSpellingRef);
 		}
 
 		// Build dispatch functions for each needed arity. When the eval runtime is
@@ -5136,7 +5157,6 @@ public final class JvmLispCompiler implements LispCompiler {
 		final MethodCode storeBody = storeCode;
 		final MethodCode envLookupBody = envLookupCode;
 		final List<MethodCode> lookupBodies = lookupSegments;
-		final @Nullable MethodCode ownSpellingBody = ownSpellingCode;
 
 		// A program that names or binds a standard stream variable (the variable is in
 		// globals only then) seeds its global default from StreamDesignators' table -- a
@@ -6435,10 +6455,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, segName, lookupDesc,
 					lookupBodies.get(g));
 		}
-		if (ownSpellingBody != null) {
-			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC,
-					cp.utf8Entry(JvmEvalRuntimeBuilder.OWN_SPELLING_NAME),
-					cp.utf8Entry(JvmEvalRuntimeBuilder.OWN_SPELLING_DESC), ownSpellingBody);
+		for (Map.Entry<String, MethodCode> method : ownSpellingMethods.entrySet()) {
+			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, cp.utf8Entry(method.getKey()),
+					cp.utf8Entry(JvmEvalRuntimeBuilder.ownSpellingDesc(method.getKey())), method.getValue());
 		}
 		if (usesApplyRuntime) {
 			definition.addMethod(AccessFlag.ACC_PRIVATE | AccessFlag.ACC_STATIC, applyName, evalDesc, applyEntryBody);
@@ -7277,8 +7296,8 @@ public final class JvmLispCompiler implements LispCompiler {
 				if (callOnly.contains(entry.getKey()) || runTimeDispatchers.containsKey(entry.getKey())) {
 					continue;
 				}
-				// Every spelling a runtime designator can carry for the name --
-				// canonical, its one-colon one, the bare member, and (only with a symbol
+				// Every spelling a runtime designator can carry for the name -- with
+				// either number of colons, the bare member, and (only with a symbol
 				// BUILDER present) the framed string literal and the two package-less
 				// symbol spellings. The list is shared with the WASM twin
 				// (compiler.DesignatorSpellings) so the two cannot drift.
@@ -9119,6 +9138,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		Set<String> spelledLiterals;
 
 		/**
+		 * Every name a body only compares a run-time one with ({@code %symbol-is}): the
+		 * program holds the symbol, and hands it to nothing. One set shared by every
+		 * {@code Ctx}, like {@link #spelledLiterals}.
+		 */
+		Set<String> testedNames;
+
+		/**
 		 * The callee SHAPES (see {@code JvmRuntimeBuilder.arityShape}) a literal
 		 * {@code (apply #'f ... list)} guarded at its call site. Such a call compiles to
 		 * a PHYSICAL direct call that walks the list itself, so it reaches no dispatcher
@@ -9713,6 +9739,12 @@ public final class JvmLispCompiler implements LispCompiler {
 		boolean linked = false;
 
 		/**
+		 * Whether a run can hand {@code intern} a qualified name as a string spells it
+		 * ({@link RuntimeNameProducers#anyNameAsGiven}).
+		 */
+		boolean nameAsGiven = false;
+
+		/**
 		 * The built-in wrappers the classes before a fragment hold, which it generates
 		 * none of: a {@code #'name} of one the program did not spell resolves when it
 		 * runs, like a name a fragment defined ({@link JvmLinkage.Function#wrapper()}).
@@ -10090,6 +10122,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			this.namespaceCells = builder.namespaceCells;
 			this.bindsRuntimeFunctionNames = builder.bindsRuntimeFunctionNames;
 			this.linked = builder.linked;
+			this.nameAsGiven = builder.nameAsGiven;
 			this.linkedWrappers = builder.linkedWrappers;
 			this.usesRuntimePackages = builder.usesRuntimePackages;
 			this.packageTable = builder.packageTable;
@@ -10189,6 +10222,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			this.arityGuardShapes = builder.arityGuardShapes;
 			this.arityOperators = builder.arityOperators;
 			this.spelledLiterals = builder.spelledLiterals;
+			this.testedNames = builder.testedNames;
 			this.nextFuncId = builder.nextFuncId;
 			this.ctxBuilder = builder;
 			this.outlinedBodies = builder.outlinedBodies;
@@ -10608,6 +10642,8 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			private Set<String> spelledLiterals = new HashSet<>();
 
+			private final Set<String> testedNames = new HashSet<>();
+
 			private int[] nextFuncId = new int[1];
 
 			private final List<JvmBodyOutliner.OutlinedBody> outlinedBodies = new ArrayList<>();
@@ -10699,6 +10735,8 @@ public final class JvmLispCompiler implements LispCompiler {
 			private boolean bindsRuntimeFunctionNames = false;
 
 			private boolean linked = false;
+
+			private boolean nameAsGiven = false;
 
 			private Set<String> linkedWrappers = Set.of();
 
@@ -11310,6 +11348,11 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			Builder linked(boolean linked) {
 				this.linked = linked;
+				return this;
+			}
+
+			Builder nameAsGiven(boolean nameAsGiven) {
+				this.nameAsGiven = nameAsGiven;
 				return this;
 			}
 

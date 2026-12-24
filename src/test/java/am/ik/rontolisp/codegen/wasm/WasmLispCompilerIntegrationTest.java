@@ -4087,14 +4087,22 @@ class WasmLispCompilerIntegrationTest {
 				  (do ((i 1 (+ i 1)) (acc 1 (* acc i))) ((> i n) acc)))
 				(defun sumsq (n)
 				  (let ((acc 0)) (dotimes (i n) (setq acc (+ acc (* (float i) (float i))))) acc))
+				(defun digits-descending (n)
+				  (multiple-value-bind (tens ones) (floor n 10)
+				    (when (< tens ones) (rotatef tens ones))
+				    (+ (* 10 tens) ones)))
 				(rontolisp:wasm-export 'sum-upto :params '(:int) :returns :int)
 				(rontolisp:wasm-export 'ifact :params '(:int) :returns :int)
 				(rontolisp:wasm-export 'sumsq :params '(:int) :returns :float)
+				(rontolisp:wasm-export 'digits-descending :params '(:int) :returns :int)
 				""";
 		assertThat(compileNoGcAndInvoke(OptimizeLevel.NONE, program, "sum-upto", "100")).isEqualTo("4950");
 		assertThat(compileNoGcAndInvoke(OptimizeLevel.NONE, program, "ifact", "10")).isEqualTo("3628800");
 		// 0^2 + 1^2 + ... + 4^2 = 30; printed by wasmtime as an f64.
 		assertThat(compileNoGcAndInvoke(OptimizeLevel.NONE, program, "sumsq", "5")).isEqualTo("30");
+		// The two expansions name their temporaries from a counter: a walk that expanded
+		// them again met new locals each time, and the type inference never ended.
+		assertThat(compileNoGcAndInvoke(OptimizeLevel.NONE, program, "digits-descending", "27")).isEqualTo("72");
 	}
 
 	@Test
@@ -5241,6 +5249,10 @@ class WasmLispCompilerIntegrationTest {
 				"(defun h (x) x (* x 10)) (defun g (x) x (* x 100)) (defun nobody () #'g)"
 						+ " (print (funcall (car (list 'h)) 3)) (print (apply (car (list 'h)) '(4)))"
 						+ " (print (funcall (intern (string-upcase \"g\")) 5))",
+				// A list two functions share names its function for the one that is kept,
+				// though the other's body built it first.
+				"(defun h (x) (* x 10)) (progn (defun nobody (x) (dolist (f '#1=(h)) (print (funcall f x))))"
+						+ " (defun somebody (x) (dolist (f '#1#) (print (funcall f x))))) (somebody 4)",
 				// A name read at run time reaches every standard function, and the names
 				// are
 				// one list for what a name reaches and what a value prints as
@@ -10437,76 +10449,15 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void multipleValueChannelIsExactInSingleValueContexts() throws Exception {
-		// The tail discipline (LispMacroExpander.settleMvTail) on wasm: shared verbatim
-		// with LispEvaluatorTest / JvmLispCompilerTest and the
-		// multiple-values-single-value-contexts ci-spec case; every line is SBCL's.
-		assertThat(compileAndRun("""
-				(defvar ci-svc-q nil)
-				(defun ci-svc-floor () (floor 7 2))
-				(defun ci-svc-none () (values))
-				(defun ci-svc-inc (x) (+ x 1))
-				(defun ci-svc-two () (values 5 6))
-				(defun ci-svc-two1 (x) (values x 6))
-				(defun ci-svc-let () (let ((x (values 1 2))) x))
-				(defun ci-svc-progn () (progn (values 1 2) 3))
-				(defun ci-svc-setq () (setq ci-svc-q (values 1 2)))
-				(defun ci-svc-if () (if (values t 2) t nil))
-				(defun ci-svc-or () (or (values nil 2) nil))
-				(defun ci-svc-dotimes () (dotimes (i 2) (ci-svc-two)))
-				(defun ci-svc-dolist () (let ((r nil)) (dolist (x '(1 2) r) (setq r (ci-svc-two)))))
-				(defun ci-svc-cond () (cond ((values 1 2))))
-				(defun ci-svc-case (x) (case x (1 (values 1 2))))
-				(defun ci-svc-lambda () (funcall (lambda (x) (* x (values 2 3))) 5))
-				(defun ci-svc-mapcar () (mapcar #'ci-svc-two1 '(1)))
-				(defun ci-svc-sort () (sort (list 3 1 2) (lambda (a b) (values (< a b) 9))))
-				(defun ci-svc-prog1 () (prog1 (values 1 2) (ci-svc-two)))
-				(defun ci-svc-mvp1 () (multiple-value-prog1 (ci-svc-none) (ci-svc-two)))
-				(defun ci-svc-handler () (handler-case (values 1 2) (error () nil)))
-				(defun ci-svc-flet () (flet ((inner (x) (+ x 1))) (inner (values 1 2))))
-				(print (multiple-value-list (+ 1 (values 5 6))))
-				(print (multiple-value-list (list (ci-svc-floor))))
-				(print (multiple-value-list (ci-svc-inc (values 1 2))))
-				(print (multiple-value-list (funcall #'+ (values 5 6) 1)))
-				(print (multiple-value-list (car (list (values 5 6)))))
-				(print (multiple-value-list (ci-svc-flet)))
-				(print (multiple-value-list (let ((x (values 1 2))) x)))
-				(print (multiple-value-list (progn (values 1 2) 3)))
-				(print (multiple-value-list (ci-svc-let)))
-				(print (multiple-value-list (ci-svc-progn)))
-				(print (multiple-value-list (ci-svc-setq)))
-				(print (multiple-value-list (ci-svc-if)))
-				(print (multiple-value-list (ci-svc-or)))
-				(print (multiple-value-list (ci-svc-dotimes)))
-				(print (multiple-value-list (ci-svc-dolist)))
-				(print (multiple-value-list (ci-svc-cond)))
-				(print (multiple-value-list (ci-svc-case 1)))
-				(print (multiple-value-list (ci-svc-case 2)))
-				(print (multiple-value-list (ci-svc-lambda)))
-				(print (multiple-value-list (ci-svc-mapcar)))
-				(print (multiple-value-list (ci-svc-sort)))
-				(print (multiple-value-list (ci-svc-prog1)))
-				(print (multiple-value-list (ci-svc-handler)))
-				(print (multiple-value-list (ci-svc-none)))
-				(print (multiple-value-list (funcall #'values)))
-				(print (multiple-value-list (apply #'values '())))
-				(print (multiple-value-list (funcall #'values 1 2)))
-				(print (multiple-value-list (values-list nil)))
-				(print (multiple-value-list (ci-svc-mvp1)))
-				(print (multiple-value-list (eval '(values 1 2))))
-				(print (multiple-value-list (eval '(values))))
-				(print (multiple-value-call #'list (values) (ci-svc-none) 1))
-				(print (multiple-value-call #'list (values 1 2) (ci-svc-none) (ci-svc-two)))
-				(multiple-value-bind (a b) (ci-svc-none) (print (list a b)))
-				(print (multiple-value-list (multiple-value-prog1 (values 1 2) (ci-svc-two))))
-				(multiple-value-bind (p q) (loop for a = 3 for b = 5 until t finally (return (values a b)))
-				  (print (list p q)))
-				(print (multiple-value-list (block b (return-from b (values 1 2)))))
-				(print (multiple-value-list (catch 'c (throw 'c (values 1 2)))))
-				(print (multiple-value-list (dolist (x '(1 2)) (when (= x 2) (return (values x 9))))))
-				""")).isEqualTo(String.join("\n", "(6)", "((3))", "(2)", "(6)", "(5)", "(2)", "(1)", "(3)", "(1)",
-				"(3)", "(1)", "(T)", "(NIL)", "(NIL)", "(5)", "(1)", "(1 2)", "(NIL)", "(10)", "((1))", "((1 2 3))",
-				"(1)", "(1 2)", "NIL", "NIL", "NIL", "(1 2)", "NIL", "NIL", "(1 2)", "NIL", "(1)", "(1 2 5 6)",
-				"(NIL NIL)", "(1 2)", "(3 5)", "(1 2)", "(1 2)", "(2 9)"));
+		// The tail discipline (LispMacroExpander.settleMvTail): a single-valued tail --
+		// of a defun, a lambda, a flet function, a consumer's producer form -- clears
+		// what an argument, a let initform, a form before the last, a setq or a
+		// callback published, so a consumer reads the callee's own values and nothing
+		// older; (values) and an empty values-list are no value at all.
+		assertThat(compileAndRunProgram(
+				am.ik.rontolisp.eval.LispPreludeLibrary.process(am.ik.rontolisp.eval.UserMacroExpander
+					.expand(LispReader.readAllFromString(am.ik.rontolisp.MultipleValueContextsFixture.SOURCE)))))
+			.isEqualTo(am.ik.rontolisp.MultipleValueContextsFixture.EXPECTED);
 	}
 
 	@Test
@@ -10741,8 +10692,8 @@ class WasmLispCompilerIntegrationTest {
 	void runtimeClassDesignatorResolvesAnInternedNonExportedName() throws Exception {
 		// The WASM twin of
 		// JvmLispCompilerTest#compileRuntimeClassDesignatorResolvesAnInternedNonExportedName:
-		// a runtime-interned class name carries the single-colon external spelling on
-		// both compile paths, and every designator dispatch answers to it.
+		// a runtime-interned class name is the class's own symbol on both compile paths,
+		// and every designator dispatch answers to it.
 		assertThat(compileAndRun("""
 				(defpackage :rcd-pkg (:use :cl))
 				(in-package :rcd-pkg)
@@ -11717,7 +11668,7 @@ class WasmLispCompilerIntegrationTest {
 
 	// The JVM twin: JvmLispCompilerTest
 	// .compileAndRunADirectNativeBuiltinCallWithAWrongCountSignalsAtCallTime -- a native
-	// built-in outside the wrapper catalog (compiler/NativeCallShapes) reports a wrong
+	// built-in outside the wrapper catalog (macro/NativeCallShapes) reports a wrong
 	// direct count the same way, a prelude defun of one (char-name, find-class) as the
 	// built-in.
 	@Test

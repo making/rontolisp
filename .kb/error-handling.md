@@ -47,6 +47,10 @@ A cleanup that signals replaces the pending unwind (CL: newer exit wins).
   the scope stack** (`JvmUnwindProtectCompiler.compileEscapedCleanups`, `WasmTagbodyCompiler` for
   `go`): otherwise an exit the cleanup itself takes inlines the cleanup again without end
   (`(block b (unwind-protect (return-from b 1) (return-from b 2)))` overflowed the JVM compile).
+- **A `return` a cleanup takes leaves by the handler too** (JVM), whose operand stack holds the
+  throwable alone: an `unwind-protect` whose cleanup spells one spills the pending operands in front
+  of it, as `handler-case` does (`JvmUnwindProtectCompiler.compile`). Without that
+  `(list 1 (block b (unwind-protect 2 (return-from b 3))))` was refused as an operand stack mismatch.
 - **A named `return-from` takes a trampoline too, on wasm**: inlining the cleanups at the exit puts
   them inside every try_table between exit and `unwind-protect`, so a signalling cleanup ran twice
   or was taken by an inner `handler-case`. `WasmReturnFromCompiler.holdsNamedExit` (syntactic)
@@ -690,7 +694,9 @@ ns per iteration, wasmtime / V8:
 - **The dispatch is narrowed to the classes a datum can name (`runtimeDesignatedClasses`)**. A program
   calling `intern`, `find-symbol`, `read`, `read-from-string`, `type-of` or `class-name` reaches all its
   own classes; a seeded one it builds from a string and never spells is a `type-error` (the deviation
-  that buys this: a seeded class is 66 KB of helpers). `--dynamic` keeps every class.
+  that buys this: a seeded class is 66 KB of helpers). `--dynamic` keeps every class, and a program
+  whose `eval` runs forms it reads constructs every one ([eval-runtime.md](eval-runtime.md), "What a
+  form can reach").
 - **`(format nil ...)` and `(concatenate 'string ...)` take no dispatch** (`isKnownStringDatum`). A
   wasm-GC `error` outside EH mode with no class to name stays inline (`ObjectDatum.UNCHECKED`).
 - **Where the check sits**: the fallback's `%obj-is` over `condition`'s tags, once per operator
@@ -810,8 +816,7 @@ products -- that is why the gate is a separate surface scan.**
   interpreter re-expands per evaluation so later signals pick the hook up.
 - `FreeVarAnalyzer` expands all four macros; `expandHandlerBindForAnalysis` substitutes `t` for clause
   type tests.
-- Lite deviations (on the doc pages): `&optional` clause parameters take nil rather than their
-  default, no condition-restart association, restart records print as plain lists,
+- Lite deviations (on the doc pages): no condition-restart association, restart records print as plain lists,
   `:report`/`:interactive` rendered/run only by `rontolisp --swank`'s debugger ([swank.md](swank.md)).
 
 ### The correctable operators in restart mode
@@ -2250,7 +2255,7 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
 - **A DIRECT call of a native built-in outside the catalog**. **Invariant: a built-in the interpreter
   implements natively that has no `BuiltinFunctionWrappers` entry (`boundp`, `export`,
   `get-universal-time`, `rontolisp:tcp-connect`, `rontolisp:tls-connect`, ...) is judged by the same
-  `BuiltinCallArity` check, its shape from `compiler/NativeCallShapes`, and reports under the
+  `BuiltinCallArity` check, its shape from `macro/NativeCallShapes`, and reports under the
   interpreter's name for it** (`TCP-CONNECT expects 2 arguments, got 1`, `TLS-CONNECT expects 2 or 4
   arguments, got 3`). Pinned by ci-spec `direct-native-builtin-call-wrong-count-signals-program-error`,
   `NativeCallArityCompileTest` (every row x every wrong count, through the CLI for the JVM, wasm and the

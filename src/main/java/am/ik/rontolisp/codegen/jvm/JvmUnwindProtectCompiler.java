@@ -48,8 +48,46 @@ final class JvmUnwindProtectCompiler {
 			throw new IllegalArgumentException(LispNames.UNWIND_PROTECT + " expects a protected form");
 		}
 		LispVal protectedForm = parts.get(1);
-		compileRegion(() -> JvmExprCompiler.compileExpr(protectedForm, ctx, className), parts.subList(2, parts.size()),
-				ctx, className, true);
+		List<LispVal> cleanups = parts.subList(2, parts.size());
+		int savedNextLocal = ctx.nextLocal;
+		// A return out of a cleanup leaves by the handler too, whose operand stack holds
+		// the throwable alone: what the enclosing form had evaluated waits in locals, as
+		// around a handler-case, and JvmReturnCompiler reloads it.
+		JvmLispCompiler.Ctx.Spill spill = cleanups.stream().anyMatch(JvmUnwindProtectCompiler::spellsReturn)
+				? ctx.spillOperandStack() : JvmLispCompiler.Ctx.Spill.EMPTY;
+		if (!spill.isEmpty()) {
+			ctx.spillScopes.push(new JvmLispCompiler.SpillScope(spill, ctx.blockTargets.size()));
+		}
+		compileRegion(() -> JvmExprCompiler.compileExpr(protectedForm, ctx, className), cleanups, ctx, className, true);
+		if (!spill.isEmpty()) {
+			ctx.spillScopes.pop();
+			int resultSlot = ctx.allocTemp();
+			ctx.body.astore(resultSlot);
+			spill.restore(ctx);
+			ctx.body.aload(resultSlot);
+		}
+		ctx.nextLocal = savedNextLocal;
+	}
+
+	/** Whether a form spells a {@code return} or {@code return-from}. */
+	private static boolean spellsReturn(LispVal form) {
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		if (cons.car() instanceof LispSymbol head) {
+			if (LispNames.RETURN.equals(head.name()) || LispNames.RETURN_FROM.equals(head.name())) {
+				return true;
+			}
+			if (LispNames.isQuote(head.name())) {
+				return false;
+			}
+		}
+		for (LispVal cur = form; cur instanceof LispCons cell; cur = cell.cdr()) {
+			if (spellsReturn(cell.car())) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -134,9 +172,10 @@ final class JvmUnwindProtectCompiler {
 			ctx.body.goto_(gotoPos);
 			// Error unwind: store the throwable (the handler's operand stack holds only
 			// it), run the cleanups, rethrow. A cleanup that itself throws replaces the
-			// pending unwind (CL semantics: the newer exit wins). This path never merges
-			// back into the normal one -- it ends in a throw -- so operands live across
-			// the protected region survive on the normal path and need no spill.
+			// pending unwind (CL semantics: the newer exit wins). This path merges back
+			// into the normal one only by a return the cleanup takes (compile spills for
+			// that) -- it ends in a throw -- so operands live across the protected region
+			// survive on the normal path and need no spill.
 			MethodCode.Label handler = ctx.body.newBoundLabel();
 			ctx.stack.enterHandler();
 			ctx.body.astore(this.excSlot);

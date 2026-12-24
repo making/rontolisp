@@ -2421,11 +2421,11 @@ which builds a string once (`.kb/map-family.md`, "Size"), hello-clack's Worker i
 encoder of `3d0f7b59a` hello-clack's is 639,070 / 265,467 (1,378,753 at the default level: the user page's
 row).
 
-**An internal function's name with one colon is in no row** (`.kb/symbol-runtime-api.md`, "An internal
-function has one name"): hello-ningle's Worker held 1,607 such names (247 of a `(setf place)`
+**An internal function's name with one colon is in no row** (`.kb/symbol-runtime-api.md`, "A symbol has
+one name"): hello-ningle's Worker held 1,607 such names (247 of a `(setf place)`
 function), hello-clack's 411. `_intern_sym` is 62 bytes shorter for it in every module that has one (the
 empty name and a name that starts with a quote are one arm, over a second copy of the string), and 72
-longer where it answers the two-colon name. Measured 2026-12-24 on `255a0323f` (raw / `gzip -9 -n`):
+longer where it answered the two-colon name. Measured 2026-12-24 on `255a0323f` (raw / `gzip -9 -n`):
 
 | module | two names | one |
 | --- | --- | --- |
@@ -2446,6 +2446,28 @@ A program with one internal function called by a built name is 1 byte less at th
 whose own changes are most of the difference to the table, hello-ningle's Worker is 1,229,591 / 490,639 ->
 1,207,955 / 481,024 and hello-clack's 618,122 / 261,441 -> 614,988 / 259,480. Pins: `WasmFunctionNamesTest` and the program with a name
 `HIDDEN` in `WasmLispCompilerIntegrationTest#optimizedModulesPrintExactlyWhatTheUnoptimizedOnesDo`.
+
+**No table of class designators holds the other spelling of a name either** (`.kb/clos.md`, "A RUNTIME
+class designator"; the test is `(eq x 'NAME)`, where a list of two asked `member`). Measured 2026-12-24
+on `f9bb138b0` (raw / `gzip -9 -n`):
+
+| module | functions alone | every symbol |
+| --- | --- | --- |
+| hello-ningle's Worker | 1,208,017 / 481,076 | 1,188,280 / 475,857 |
+| hello-tiny-routes' | 642,993 / 272,091 | 634,096 / 270,054 |
+| hello-clack's | 614,984 / 259,478 | 607,831 / 257,771 |
+| hello-servlet's | 207,823 / 99,041 | 207,473 / 98,874 |
+| `examples/java/http/Server.java`'s | 162,311 / 77,405 | 161,982 / 77,347 |
+| spring-di's module at `size` | 1,226,906 / 654,016 | the same bytes |
+| `examples/net/hello-clack.lisp`'s component | 1,893,867 / 375,862 | 1,877,648 / 374,546 |
+| its jar | 678,026 | 668,850 |
+| the 33 ci-spec cases about packages and names, each a module of its own | 11,129,957 | 11,115,345 |
+
+Five of the 33 are larger: 89-90 bytes where the body is new, since the program takes a name as given
+(`(intern s)`, `#'intern`, `#'find-symbol`) and holds a variable or a datum the name can mean, and 18
+where it was there for a function. The JVM's classes of the 33 are 3,085 bytes less. On `15ad6052a`,
+whose passes came in between, hello-ningle's Worker is 1,157,231 / 471,473 -> 1,137,411 / 467,025 and
+hello-clack's 588,368 / 252,968 -> 581,329 / 251,079.
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
 `am.ik.wasm.WasmKeyedCallees.table`, in `shakeCore` at the size levels, in front of
@@ -2704,8 +2726,8 @@ is **`Ctx.spelledLiterals`** -- every spelling Pass 2 emits as a runtime VALUE
 (`Wasm/JvmEmitHelper.compileStringLiteral`), not the whole string table / constant pool, which
 would arm rows for slot names and layout tables.
 
-- **Eight spellings** are tried: canonical; its `::`->`:` one-colon one, which a run-time intern
-  answers by the canonical name; the bare member name after
+- **Eight spellings** are tried: canonical; the one with the other number of colons, which a run-time
+  intern answers by the canonical name; the bare member name after
   the last colon; the FRAMED string-literal spelling of each of the three (`"NAME"`,
   quotes included -- clack's handler discovery spells `"RUN"`, not `RUN`); and the two package-less
   SYMBOL spellings whose name is the member, `:member` and `#:member`. **The eight live in
@@ -2829,7 +2851,9 @@ The WASM twin of the JVM section below. Every site that makes a function value g
 defun (2a), `_start` (2b, its top-level chunks included), a lambda (2c). A body compiled while a
 unit is open is reached only through code that unit emitted, so crediting the unit is never later
 than the truth; a value noted outside every unit (import/export wrappers) is `UNATTRIBUTED` =
-always made.
+always made. **Trap: a quoted datum's builder is a unit of its own** (`WasmValueMakers.enter`), since
+the first function to ask compiles it for all: credited to that one, a list two functions share lost
+the arms of its names with the first of them dead, and the call trapped `unreachable`.
 
 `WasmLispCompiler.narrowLadders` runs BEFORE `WasmImportInjector.inject` (a ladder rebuilt after it
 would miss the renumbering), at every `eliminatesDeadCode()` level, over

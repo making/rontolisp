@@ -233,6 +233,28 @@ public final class LispNames {
 	public static final String EVAL_SETF_FUNCTION = "%EVAL-SETF-FUNCTION";
 
 	/**
+	 * What a form expands to through a macro function written when the program ran
+	 * ({@link #MACRO_FUNCTION_WRITES}): {@code (op form env)} answers the expansion, the
+	 * form itself where {@code op} names none. Its presence makes {@code _eval} ask it
+	 * ahead of every global function.
+	 */
+	public static final String EVAL_RUN_TIME_MACRO = "%EVAL-RUN-TIME-MACRO";
+
+	/**
+	 * The assignment of a place that is a macro call: {@code (place value env)} answers
+	 * the form that stores the value in the place's expansion, nil where no macro heads
+	 * the place. {@code _store} asks it for a place no arm of its own and no place row
+	 * holds.
+	 */
+	public static final String EVAL_MACRO_PLACE = "%EVAL-MACRO-PLACE";
+
+	/**
+	 * The expansion of a form headed by a global macro, generated over the tables the
+	 * program carries: {@code (op form env)}, the form itself for no macro.
+	 */
+	public static final String EVAL_GLOBAL_EXPANSION = "%EVAL-GLOBAL-EXPANSION";
+
+	/**
 	 * Internal (compile-path only): the shared runtime a {@code progv} site binds its
 	 * runtime symbols through -- {@code (%progv-bind symbols values)} binds each name and
 	 * answers the save list {@link #PROGV_UNBIND_RUNTIME} restores. Its per-name dispatch
@@ -5316,6 +5338,12 @@ public final class LispNames {
 	public static final String MACRO_FUNCTION_WRITES = "%MACRO-FUNCTION-WRITES%";
 
 	/**
+	 * The {@code %unbind-macro} internal: forgets the macro function of a name whose
+	 * function binding is about to be written, and answers the name.
+	 */
+	public static final String UNBIND_MACRO_INTERNAL = "%UNBIND-MACRO";
+
+	/**
 	 * The {@code (setf compiler-macro-function)} writer:
 	 * {@code (%set-compiler-macro-function name function)} installs {@code function} as
 	 * the name's compiler macro, or removes it when {@code function} is nil. The
@@ -5503,6 +5531,14 @@ public final class LispNames {
 	 * evaluates the literal call.
 	 */
 	public static final String MAKE_CONDITION_RUNTIME = "%MAKE-CONDITION-RUNTIME";
+
+	/**
+	 * The word {@code EvalReferences} leaves among a program's data where a form it reads
+	 * when it runs can name any condition class: {@link #MAKE_CONDITION_RUNTIME} then
+	 * holds every one, and the dispatches of the signal operators construct through it
+	 * what they have no arm for.
+	 */
+	public static final String READ_CONDITION_NAMES = "%READ-CONDITION-NAMES";
 
 	/**
 	 * The slot-name fold every runtime-slot-name dispatch above applies to its name
@@ -6201,10 +6237,7 @@ public final class LispNames {
 	 *
 	 * <p>
 	 * Lite deviation: CL returns {@code (values defaulted-new-name old-truename
-	 * new-truename)} and this returns the defaulted new name only, the same rule
-	 * {@link #ENSURE_DIRECTORIES_EXIST} follows -- a prelude defun's secondary values
-	 * would not survive the function boundary on the compile paths, so promising them
-	 * would be the lie.
+	 * new-truename)} and this returns the defaulted new name only.
 	 */
 	public static final String RENAME_FILE = "RENAME-FILE";
 
@@ -11049,6 +11082,13 @@ public final class LispNames {
 	public static final String READ_FROM_STRING_FULL_INTERNAL = "%READ-FROM-STRING-FULL";
 
 	/**
+	 * The prelude defun {@code #'read-line} reads through where its value can be handed a
+	 * true {@code eof-error-p}: a {@code read-line} whose one is computed, where the
+	 * passes that look for the {@code end-of-file} it signals see it.
+	 */
+	public static final String READ_LINE_FULL_INTERNAL = "%READ-LINE-FULL";
+
+	/**
 	 * {@code (%equalp-hash-tables a b)}: {@code equalp} of two hash tables, the prelude's
 	 * (CLHS: the same count and test, every key of one in the other with an
 	 * {@code equalp} value).
@@ -11343,8 +11383,7 @@ public final class LispNames {
 	 *
 	 * <p>
 	 * Lite deviation: Common Lisp returns {@code (values pathspec created)} and this
-	 * returns the pathspec only -- a prelude defun's secondary value would not survive
-	 * the function boundary on the compile paths, so promising one would be the lie.
+	 * returns the pathspec only.
 	 */
 	public static final String ENSURE_DIRECTORIES_EXIST = "ENSURE-DIRECTORIES-EXIST";
 

@@ -37,14 +37,11 @@ implicit block -- a named loop establishes no NIL block of its own, so bare
   `into`/`with` collisions must signal `program-error`.** Expansion-time checks
   are backend-free; runtime checks need per-backend error-seam agreement
   (`.kb/error-handling.md`).
-- **Hash-`being` destructuring (~8) and `across` destructuring (1):**
-  `(loop for (u . v) being the hash-keys ...)` binds key/value then destructures;
-  needs SBCL-measured semantics for which component destructures.
 - **Improper-tail `append`/`nconc` (~5):** want `(A B C . WHATEVER)`, the
   reverse-based accumulation drops the dotted tail.
 - **Typed accumulator/`with` init (~6):** `sum ... of-type short-float` over empty
   wants `0.0s0`, `with (a b c) of-type (fixnum float t)` wants `(0 0.0 nil)` --
   the parsed-and-discarded type must pick the zero.
-- NOT loop (do not bill here): the extra second-value `T` (~60, `.todo/213`),
+- NOT loop (do not bill here):
   package-`being` enumeration (~18, `.todo/156` Phase 5), the 8 remaining
   `:BAD`/`:GOOD` (do-family special-var scope, `DoExpander`), driver `:NOTES`.

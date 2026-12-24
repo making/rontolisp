@@ -174,7 +174,9 @@ class JvmSimdAccelCompilerTest {
 				// length/aref on a bare #f literal
 				"(print (length #d(1.0 2.0 3.0 4.0))) (print (aref #d(5.0 6.0 7.0) 2))",
 				// a large (vector-loop) array, mutated then reduced
-				"(let ((v (vec:arange 1000))) (setf (vec:aref v 0) 5.0) (print (vec:sum v)))")) {
+				"(let ((v (vec:arange 1000))) (setf (vec:aref v 0) 5.0) (print (vec:sum v)))",
+				// one value, whatever a form in front of the kernel published
+				"(print (multiple-value-list (progn (values 8 9) (vec:sum #d(1.0 2.0)))))")) {
 			assertThat(accel(expr)).as(expr).isEqualTo(scalar(expr));
 		}
 	}

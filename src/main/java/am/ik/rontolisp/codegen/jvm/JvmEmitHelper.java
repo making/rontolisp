@@ -245,8 +245,9 @@ final class JvmEmitHelper {
 
 	/**
 	 * {@link #compileStringLiteral} minus the spelled-literal record: the emission for a
-	 * name the COMPILER synthesized ({@code %unspelled-quote}), which must not arm the
-	 * funcall-dispatch gate's name probes. See {@code LispNames.UNSPELLED_QUOTE}.
+	 * name the COMPILER synthesized ({@code %unspelled-quote}) and for the text of a host
+	 * exception, which must not arm the funcall-dispatch gate's name probes. See
+	 * {@code LispNames.UNSPELLED_QUOTE}.
 	 * @param value the symbol name (or framed string) to load
 	 * @param ctx the compilation context
 	 */
