@@ -59,11 +59,11 @@ A `defstruct` in a function body, a conditional or a form handed to `eval`
 ([eval-runtime.md](eval-runtime.md), "Literal forms compiled ahead") is HOISTED ahead of the
 top-level form it stands in, as a class is ([clos.md](clos.md), "A class defined below the top
 level"; `NestedClassDefinitions`), and answers its name where it stood. Its functions are
-top-level definitions, so nothing runs there and no state pends. A slot default reading a
-variable a form around it binds is refused (the constructor is top-level). Residual: one a
+top-level definitions, so no state pends; what a slot default reads of the bindings around it goes
+through a cell set where the definition stood (clos.md, same section). Residual: one a
 branch never runs is defined anyway. Pinned by ci-spec
 `literal-forms-handed-to-eval-or-compile-are-compiled-ahead`,
-`JvmLispCompilerTest.aNestedDefstructIsHoistedUnlessAnInitformReadsAVariableAroundIt`.
+`classes-and-methods-defined-below-the-top-level`.
 
 ## Accessors check their object
 **Invariant: an accessor, its `setf` place and the copier given a non-instance signal a
@@ -369,8 +369,7 @@ accessor places (`doc/en/guides/eval-limitations.md`).
 - `LispEvaluatorTest#defstruct*` / `#evalDefstructPrint*` / `#evalDefstructAcceptsAKeywordConcName`
   / `#evalDefstructRejectsBothPrinterOptions` / `#setfFunction*` /
   `#defstructIncludeInheritsSlotsAndTypeTests`
-- `JvmLispCompilerTest#compileAndRunDefstruct*` +
-  `aNestedDefstructIsHoistedUnlessAnInitformReadsAVariableAroundIt`;
+- `JvmLispCompilerTest#compileAndRunDefstruct*`;
   ci-spec `defstruct-include-predicate-matches-later-children`, `setf-function-definition`,
   `defstruct-print-object-and-print-function-options`
 - `UserMacroExpanderTest#defstructNamesAreNotMistakenForMacroCalls*` /

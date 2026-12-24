@@ -23934,7 +23934,8 @@ public final class LispMacroExpander {
 			// compile paths' macro-time evaluator) or at program start in top-level order
 			// (the compiled program), so the metaclass protocol runs with the class's
 			// own definitions already in place.
-			forms.add(ensureClassWithMetaclassCall(className, metaclassName, driverSupers, ownSlots, classInitargs));
+			forms.add(ensureClassWithMetaclassCall(className, metaclassName, driverSupers, ownSlots, classInitargs,
+					closRegistry));
 			LispVal inherited = closRegistry.fillsThroughSlotProtocol(className)
 					? inheritedInitfunctionsCall(className, ownSlots, closRegistry) : null;
 			if (inherited != null) {
@@ -23945,6 +23946,29 @@ public final class LispMacroExpander {
 			return waitingClassForms(className, namedSuperclassForms, forms);
 		}
 		return finalized == null ? forms : finalizedClassForms(cons, className, finalized, forms, closRegistry);
+	}
+
+	/**
+	 * A class definition with the forms of it that are evaluated after it replaced: what
+	 * the interpreter closes over the definition's environment.
+	 * @param definition the {@code defclass} or {@code define-condition} form
+	 * @param form what stands for a slot's initform or a default initarg
+	 * @param function what stands for the function of a condition's {@code :report}
+	 * @return the definition, itself when nothing was replaced
+	 */
+	public static LispCons replacingLaterForms(LispCons definition, java.util.function.UnaryOperator<LispVal> form,
+			java.util.function.UnaryOperator<LispVal> function) {
+		return NestedClassDefinitions.replacingLaterForms(definition, new NestedClassDefinitions.LaterForms() {
+			@Override
+			public LispVal form(LispVal written, List<LispVal> parameters) {
+				return form.apply(written);
+			}
+
+			@Override
+			public LispVal function(LispVal written, int arity) {
+				return function.apply(written);
+			}
+		});
 	}
 
 	/**
@@ -24140,7 +24164,8 @@ public final class LispMacroExpander {
 	 * driver-call evaluation must hand out fresh cells, never shared literals.
 	 */
 	private static LispVal ensureClassWithMetaclassCall(String className, String metaclassName,
-			List<ClosRegistry.ClassInfo> superInfos, List<ParsedSlot> ownSlots, List<LispVal> classInitargs) {
+			List<ClosRegistry.ClassInfo> superInfos, List<ParsedSlot> ownSlots, List<LispVal> classInitargs,
+			ClosRegistry closRegistry) {
 		List<LispVal> slotSpecs = new java.util.ArrayList<>();
 		for (ParsedSlot parsed : ownSlots) {
 			ClosRegistry.SlotSpec slot = parsed.spec();
@@ -24159,7 +24184,7 @@ public final class LispMacroExpander {
 					: slot.initformSupplied();
 			LispVal writtenInitform = parsed.cellInitform() != null ? parsed.cellInitform() : slot.initform();
 			spec.add(new LispSymbol(":INITFORM"));
-			spec.add(initformWritten ? quotedData(writtenInitform) : LispNil.INSTANCE);
+			spec.add(initformWritten ? quotedData(closRegistry.writtenForm(writtenInitform)) : LispNil.INSTANCE);
 			spec.add(new LispSymbol(":INITFUNCTION"));
 			spec.add(initformWritten
 					? listToCons(List.of(new LispSymbol(LispNames.LAMBDA), LispNil.INSTANCE, writtenInitform))
@@ -33856,6 +33881,7 @@ public final class LispMacroExpander {
 		// definition, and leaves a marker where what it runs as it is defined goes back.
 		NestedClassDefinitions.Split nestedClasses = NestedClassDefinitions.split(program);
 		program = nestedClasses.program();
+		nestedClasses.closedForms().forEach(closRegistry::recordWrittenForm);
 		// A defclass carrying (:metaclass M) switches the metaclass protocol on: the
 		// protocol's default methods and driver (MopProtocol) are PREPENDED so the walk
 		// below registers them like user definitions -- ahead of the reference scans,
@@ -35732,7 +35758,8 @@ public final class LispMacroExpander {
 	 * stood: its metaclass protocol's driver, and the definition's {@code ended} forms,
 	 * leave the definition's top-level forms (a {@code nil} keeps every index the walk
 	 * recorded) for its marker, whose form follows. Its constructor and accessors are
-	 * definitions, and its class-allocated cells are initialized once, so they stay.
+	 * definitions, and its class-allocated cells are initialized once, so they stay,
+	 * unbound until the first run where the initform is closed over what stands there.
 	 * @param nestedId the marker id of a hoisted definition, or null
 	 * @param out the walk's output
 	 * @param start where the definition's forms begin in {@code out}
@@ -35751,6 +35778,14 @@ public final class LispMacroExpander {
 					|| isNamedForm(out.get(i), LispNames.SLOT_PROTOCOL_INHERIT_INITFUNCTIONS)) {
 				runs.add(out.get(i));
 				out.set(i, LispNil.INSTANCE);
+			}
+			else if (isNamedForm(out.get(i), LispNames.DEFVAR) && out.get(i) instanceof LispCons defvar
+					&& NestedClassDefinitions.isCellCall(defvar.toList().get(2))) {
+				LispVal cell = defvar.toList().get(1);
+				out.set(i, listToCons(List.of(defvar.car(), cell, unboundMarker())));
+				runs.add(makeIf(objIs(cell, List.of(ClosRegistry.UNBOUND_TAG)),
+						listToCons(List.of(new LispSymbol(LispNames.SETQ), cell, defvar.toList().get(2))),
+						LispNil.INSTANCE));
 			}
 		}
 		runs.addAll(ended);
@@ -51282,27 +51317,22 @@ public final class LispMacroExpander {
 				}
 				return rebuilt(cons, newParts);
 			}
-			case LispNames.DEFSTRUCT: {
-				// (defstruct name (slot default)...): only slot defaults are expressions.
-				List<LispVal> newParts = new java.util.ArrayList<>();
-				newParts.add(parts.get(0));
-				newParts.add(parts.get(1));
-				for (int i = 2; i < parts.size(); i++) {
-					if (parts.get(i) instanceof LispCons slotCons) {
-						List<LispVal> slotParts = slotCons.toList();
-						List<LispVal> newSlot = new java.util.ArrayList<>();
-						newSlot.add(slotParts.get(0));
-						for (int j = 1; j < slotParts.size(); j++) {
-							newSlot.add(rewriteLocalCalls(slotParts.get(j), fns));
-						}
-						newParts.add(rebuilt(slotCons, newSlot));
+			case LispNames.DEFSTRUCT, LispNames.DEFCLASS, LispNames.DEFINE_CONDITION:
+				// Only the forms the definition evaluates later are expressions.
+				return NestedClassDefinitions.replacingLaterForms(cons, new NestedClassDefinitions.LaterForms() {
+					@Override
+					public LispVal form(LispVal written, List<LispVal> parameters) {
+						return rewriteLocalCalls(written, fns);
 					}
-					else {
-						newParts.add(parts.get(i));
+
+					@Override
+					public LispVal function(LispVal written, int arity) {
+						return written instanceof LispSymbol local
+								&& fns.get(local.name()) instanceof LispSymbol variable
+										? NestedClassDefinitions.callingVariable(variable, arity)
+										: rewriteLocalCalls(written, fns);
 					}
-				}
-				return rebuilt(cons, newParts);
-			}
+				});
 			case LispNames.FLET, LispNames.LABELS: {
 				// A nested flet/labels shadows this level's bindings of the same names
 				// for its own scope; the nested form itself is kept (it expands with its
@@ -57578,7 +57608,7 @@ public final class LispMacroExpander {
 			}
 			List<LispVal> slotDefs = new java.util.ArrayList<>();
 			for (ClosRegistry.SlotSpec slot : info.slots()) {
-				slotDefs.add(slotDataRow(slot));
+				slotDefs.add(slotDataRow(slot, closRegistry));
 			}
 			// The direct slots, each (writers . slot-data) with the slot data a full
 			// row, or (writers name) when the effective slot is the same spec (an own
@@ -57587,8 +57617,9 @@ public final class LispMacroExpander {
 			List<LispVal> directDefs = new java.util.ArrayList<>();
 			for (ClosRegistry.SlotSpec direct : info.directSlots()) {
 				boolean sameAsEffective = info.slots().stream().anyMatch(direct::equals);
-				directDefs.add(new LispCons(ClosRegistry.slotWriters(direct), sameAsEffective
-						? new LispCons(new LispSymbol(direct.name()), LispNil.INSTANCE) : slotDataRow(direct)));
+				directDefs.add(new LispCons(ClosRegistry.slotWriters(direct),
+						sameAsEffective ? new LispCons(new LispSymbol(direct.name()), LispNil.INSTANCE)
+								: slotDataRow(direct, closRegistry)));
 			}
 			LispVal superNames = info.superclasses().isEmpty() ? LispNil.INSTANCE
 					: listToCons(info.superclasses().stream().<LispVal>map(LispSymbol::new).toList());
@@ -57629,12 +57660,13 @@ public final class LispMacroExpander {
 	// One slot's (name initargs initform type readers [allocation]) row of the class meta
 	// table; the sixth element only on a :allocation :class slot, so a table with none
 	// keeps its size.
-	private static LispVal slotDataRow(ClosRegistry.SlotSpec slot) {
+	private static LispVal slotDataRow(ClosRegistry.SlotSpec slot, ClosRegistry closRegistry) {
 		List<String> readerNames = new java.util.ArrayList<>(slot.readers());
 		readerNames.addAll(slot.accessors());
-		List<LispVal> row = new java.util.ArrayList<>(List.of(new LispSymbol(slot.name()),
-				ClosRegistry.symbolList(slot.initargs()), slot.initformSupplied() ? slot.initform() : LispNil.INSTANCE,
-				new LispSymbol(slot.type()), ClosRegistry.symbolList(readerNames)));
+		List<LispVal> row = new java.util.ArrayList<>(
+				List.of(new LispSymbol(slot.name()), ClosRegistry.symbolList(slot.initargs()),
+						slot.initformSupplied() ? closRegistry.writtenForm(slot.initform()) : LispNil.INSTANCE,
+						new LispSymbol(slot.type()), ClosRegistry.symbolList(readerNames)));
 		if (slot.sharedCellVar() != null) {
 			row.add(ClosRegistry.slotAllocation(slot));
 		}
@@ -58770,8 +58802,9 @@ public final class LispMacroExpander {
 			}
 			List<LispVal> rows = new java.util.ArrayList<>();
 			rows.add(new LispSymbol(LispNames.LIST));
-			defaults.forEach((initarg, form) -> rows.add(mvCall(LispNames.LIST, initargForm(initarg), quoteOf(form),
-					listToCons(List.of(new LispSymbol(LispNames.LAMBDA), LispNil.INSTANCE, form)))));
+			defaults.forEach((initarg, form) -> rows
+				.add(mvCall(LispNames.LIST, initargForm(initarg), quoteOf(closRegistry.writtenForm(form)),
+						listToCons(List.of(new LispSymbol(LispNames.LAMBDA), LispNil.INSTANCE, form)))));
 			LispVal clause = listToCons(List.of(designatorTest(name, List.of(info.name())), listToCons(rows)));
 			clauses.add(clause);
 			clauseNodes += consNodeCount(clause);
