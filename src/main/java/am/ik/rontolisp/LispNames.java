@@ -192,6 +192,12 @@ public final class LispNames {
 	public static final String EVAL_LOCAL_MACROS = "%EVAL-MACROS";
 
 	/**
+	 * The key a local function or macro named {@code nil} has in those alists: the lookup
+	 * of a compiled {@code eval} compares symbols, and {@code nil} is none to it.
+	 */
+	public static final String EVAL_LOCAL_NIL = "%EVAL-NIL";
+
+	/**
 	 * The table row of {@code macrolet}: its presence switches the local-macro lookup on.
 	 */
 	public static final String EVAL_ROW_MACROLET = "%EVAL-ROW-MACROLET";
@@ -3687,6 +3693,20 @@ public final class LispNames {
 
 	/** The row loader behind {@link #BAKED_ACCESS_INTERNAL}. */
 	public static final String BAKED_ACCESS_FILL_INTERNAL = "%BAKED-ACCESS-FILL";
+
+	/**
+	 * The loader behind {@link #BAKED_ACCESS_INTERNAL} that reads what a package known
+	 * whole has from its {@code %baked-packages%} row, where the program carries the
+	 * accessible symbols there.
+	 */
+	public static final String BAKED_ACCESS_COLUMN_INTERNAL = "%BAKED-ACCESS-COLUMN";
+
+	/**
+	 * The {@code (%baked-note table name symbol)} helper: adds the symbol an
+	 * {@code intern} built to the table of a row that is the whole of its package, so
+	 * that a later {@code find-symbol} answers it.
+	 */
+	public static final String BAKED_NOTE_INTERNAL = "%BAKED-NOTE";
 
 	/**
 	 * The {@code (%baked-access-status package name)} helper: the status half of a

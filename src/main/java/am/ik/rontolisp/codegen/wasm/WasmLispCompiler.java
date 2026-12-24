@@ -7960,8 +7960,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				.add(stringTable, LispNames.TENTH)
 				.add(stringTable, LispNames.NTH)
 				.add(stringTable, LispNames.SETF)
-				.add(stringTable, LispNames.PUSH)
-				.add(stringTable, LispNames.POP)
 				.add(stringTable, LispNames.FUNCTION);
 			for (String directive : EvalReferences.UNPROCESSED_DIRECTIVES) {
 				offsetsBuilder.add(stringTable, directive);
@@ -7986,6 +7984,9 @@ public final class WasmLispCompiler implements LispCompiler {
 					runTimeDispatchers.keySet());
 			if (evalHooks.localMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_MACROS);
+			}
+			if (evalHooks.localMacros() || evalHooks.localFunctions()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_NIL);
 			}
 			if (evalHooks.symbolMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SYMBOL_MACRO);
