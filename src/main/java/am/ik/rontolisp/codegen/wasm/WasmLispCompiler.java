@@ -6000,6 +6000,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			.fenvForwarders(Set.copyOf(fenvForwarders))
 			.functionCells(functionCellGlobals)
 			.functionCellRestore(this.functionCells.restoreIndex())
+			.buildsInternalPlaces((resolvesAnyName || symbolBuildersForTrig)
+					&& defuns.stream().anyMatch(defun -> DesignatorSpellings.internalPlaceName(defun.name)))
 			.bindsRuntimeFunctionNames(bindsRuntimeFunctionNames)
 			.usesRuntimePackages(packageResolver.runtimePackagesMutable())
 			// Every context carries the flag (not just _start): the progv lowering
@@ -7791,6 +7793,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// emitting it unconditionally would make two programs with identical CODE
 		// differ in bytes (the wit-import byte-identity pins).
 		List<RegistryRow> registryRows = new ArrayList<>();
+		final RowSpellings rowSpellings = new RowSpellings(this.dynamic || nameResolvable, symbolBuilders,
+				definesSetfNameMapper(defuns), spelledLiterals, runTimeDispatchers);
 		int registryStart = -1;
 		int registryBase = -1;
 		if (registryLive) {
@@ -7828,38 +7832,6 @@ public final class WasmLispCompiler implements LispCompiler {
 					registryRows.add(new RegistryRow(row.getKey(), dispatcher, rowName.apply(row.getKey())));
 				}
 			}
-			// Alias rows for INTERNAL names : a runtime-interned symbol
-			// carries the single-colon external spelling (the 2-arg intern/find-symbol
-			// lowerings build it -- exportedness is registry knowledge the run time
-			// does not have), so an unexported PKG::NAME defun also answers to
-			// PKG:NAME. Collision-free (one package cannot house two distinct symbols
-			// with one member name); appended after the base rows so a genuine key
-			// always wins in the linear scan.
-			//
-			// The alias SPELLING has to be reachable for the row to be, and _lookup
-			// matches interned OFFSETS: a name this compile already spells is interned
-			// (then the row's addString is free), and one it does not can only be
-			// assembled by a symbol BUILDER or read out of the input. With neither, the
-			// row and its string are bytes nothing can ever address -- one per chipz
-			// accessor, -849 B on the zlib size-report row.
-			boolean aliasReachable = this.dynamic || nameResolvable || symbolBuilders;
-			Set<String> defunNames = new HashSet<>();
-			for (DefunDecl defun : defuns) {
-				defunNames.add(defun.name);
-			}
-			for (int i = 0; i < defuns.size(); i++) {
-				DefunDecl defun = defuns.get(i);
-				if (!registryFuncIds.contains(i) || Objects.requireNonNull(functions.get(defun.name)).funcId() != i) {
-					continue;
-				}
-				int q = defun.name.indexOf("::");
-				if (q > 0) {
-					String alias = defun.name.substring(0, q) + defun.name.substring(q + 1);
-					if (!defunNames.contains(alias) && (aliasReachable || spelledLiterals.contains(alias))) {
-						registryRows.add(new RegistryRow(alias, i, rowName.apply(alias)));
-					}
-				}
-			}
 			ByteArrayOutputStream registry = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 			for (RegistryRow row : registryRows) {
 				DefunDecl defun = defuns.get(row.funcId());
@@ -7870,20 +7842,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			registryStart = stringTable.nextOffset;
 			registryBase = stringTable.appendBlob(registry.toByteArray());
 		}
-		// The function cells' block: each spelling a run-time name can carry, its alias
-		// row's as _lookup's has it, reaches the cell (WasmFunctionCells).
+		// The function cells' block, a cell by its function's name (WasmFunctionCells).
 		Map<Integer, Integer> functionCellRows = new LinkedHashMap<>();
-		boolean cellAliasReachable = this.dynamic || nameResolvable || symbolBuilders;
-		functionCellGlobals.forEach((name, global) -> {
-			functionCellRows.put(stringTable.addString(name).offset(), global);
-			int q = name.indexOf("::");
-			if (q > 0) {
-				String alias = name.substring(0, q) + name.substring(q + 1);
-				if (cellAliasReachable || spelledLiterals.contains(alias)) {
-					functionCellRows.putIfAbsent(stringTable.addString(alias).offset(), global);
-				}
-			}
-		});
+		functionCellGlobals
+			.forEach((name, global) -> functionCellRows.put(stringTable.addString(name).offset(), global));
 		List<byte[]> functionCellBodies = new ArrayList<>();
 		this.functionCells.forEachBody(functionCellRows,
 				name -> Objects.requireNonNull(functions.get(name)).funcIndex(), rawSentinelGlobalIndex,
@@ -8115,6 +8077,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		// runtime spelling NIL to the null ref by it.
 		int internNilOffset = -1;
 		int internEmptyNameOffset = -1;
+		// Whether the registry answers an internal function's name a run-time intern may
+		// be handed with one colon. The rows a kept function can ask for decide it where
+		// the ladders are narrowed.
+		final boolean namesInternals = registryRows.stream().anyMatch(rowSpellings::internal);
 		// The bytes reserved at the runtime intern base: the initial hash table of an
 		// interning module (sized to its compile-time rows), the historical gap
 		// otherwise -- so a module that never interns keeps every address it had.
@@ -8170,6 +8136,7 @@ public final class WasmLispCompiler implements LispCompiler {
 								dynSlots.getOrDefault(LispNames.READ_BASE_VAR, -1)),
 						functions.containsKey(LispNames.READ_HOME_INTERNAL)
 								? functions.get(LispNames.READ_HOME_INTERNAL).funcIndex() : -1,
+						namesInternals && !functions.containsKey(LispNames.READ_HOME_INTERNAL),
 						functions.containsKey(LispNames.READ_GUARDED_INTERNAL),
 						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), this.complexCapable);
 				readExprBody = WasmReadRuntimeBuilder.buildReadExprBody(readCtx);
@@ -8242,7 +8209,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the
 		// string table is serialized because they embed the offset of the symbol t.
 		final byte[] makeSymbolBody = WasmSymbolApiRuntimeBuilder.buildMakeSymbol();
-		final byte[] internSymBody = WasmSymbolApiRuntimeBuilder.buildInternSym(internNilOffset, internEmptyNameOffset);
+		final int symNilOffset = internNilOffset;
+		final int symEmptyNameOffset = internEmptyNameOffset;
+		final java.util.function.Function<Boolean, byte[]> internSym = ownSpelling -> WasmSymbolApiRuntimeBuilder
+			.buildInternSym(symNilOffset, symEmptyNameOffset, ownSpelling);
+		final byte[] internSymBody = internSym.apply(namesInternals && !numbersValues);
 		final byte[] boundpBody = WasmSymbolApiRuntimeBuilder.buildBoundp(symbolTOffset);
 		final byte[] symbolValueBody = WasmSymbolApiRuntimeBuilder.buildSymbolValue(symbolTOffset, unboundReport);
 		final byte[] unboundVariableBody = this.emitsUnboundVariable
@@ -11096,16 +11067,14 @@ public final class WasmLispCompiler implements LispCompiler {
 			reported.putAll(arityDeclaredFuncIds);
 			reported.putAll(unbackedArityOperators);
 			NarrowedLadders narrowed = narrowLadders(coreModule, ladders, ladderBuilder, dispatchableFuncIds,
-					valueFuncIds, valueMakers, registryLive ? registryFuncIds : Set.of(), registryRows,
-					new RowSpellings(this.dynamic || nameResolvable, symbolBuilders, definesSetfNameMapper(
-							defuns), runTimeDispatchers),
+					valueFuncIds, valueMakers, registryLive ? registryFuncIds : Set.of(), registryRows, rowSpellings,
 					defuns, lambdaDecls, stringTable,
 					new ValueTables(nextFuncId[0], defuns.size(), reported.keySet(),
 							this.emitsArityMessage && arityReport != null ? arityReport : null, uncaughtLocations,
 							funNames, emittedRows,
 							this.emitsFuncref ? size -> WasmEvalRuntimeBuilder.buildFuncrefBody(size,
 									quoteGlobals.funcBoxTableIndex(), this.usesIdentityHashTables) : null,
-							dataBase));
+							() -> internSym.apply(true), dataBase));
 			coreModule = narrowed.module();
 			functionNames = narrowed.names();
 			printedNames = narrowed.printed();
@@ -11398,10 +11367,19 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * every row's value
 	 * @param symbolBuilders whether the program contains a symbol builder
 	 * @param setfNamesBuilt whether it maps a {@code (setf place)} list built at run time
+	 * @param spelledLiterals the literal spellings Pass 2 emitted as runtime values
 	 * @param runTimeDispatchers {@code ShadowedBuiltins.runTimeNames}
 	 */
 	private record RowSpellings(boolean anyNameArrives, boolean symbolBuilders, boolean setfNamesBuilt,
-			Map<String, WasmFunctionInfo> runTimeDispatchers) {
+			Set<String> spelledLiterals, Map<String, WasmFunctionInfo> runTimeDispatchers) {
+
+		/**
+		 * Whether a run-time intern answers the row's name for its one-colon spelling.
+		 */
+		boolean internal(RegistryRow row) {
+			return (this.anyNameArrives || this.symbolBuilders) && DesignatorSpellings.internalName(row.name(),
+					this.spelledLiterals, this.symbolBuilders, this.setfNamesBuilt);
+		}
 
 		/** The functions whose bodies hold a spelling of {@code name}. */
 		Set<Integer> spellers(String name, WasmValueMakers valueMakers) {
@@ -11426,12 +11404,15 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @param funNames the names {@code _fun_name}'s table holds, by funcId
 	 * @param nameRows the rows of that table and of {@code _lookup}'s
 	 * @param funcref {@code _funcref}'s body for a table of a size, or {@code null}
+	 * @param ownSpellingIntern {@code _intern_sym}'s body where a name's one colon can be
+	 * an internal function's two
 	 * @param dataBase the address of the string data
 	 */
 	private record ValueTables(int funcIds, int defuns, Set<Integer> reported,
 			WasmRuntimeBuilder.@Nullable ArityReport report, WasmUncaughtLocations.@Nullable Module frames,
 			SortedMap<Integer, StringTable.StringEntry> funNames, WasmFunctionNames.Emitted nameRows,
-			java.util.function.@Nullable IntFunction<byte[]> funcref, int dataBase) {
+			java.util.function.@Nullable IntFunction<byte[]> funcref,
+			java.util.function.Supplier<byte[]> ownSpellingIntern, int dataBase) {
 	}
 
 	/**
@@ -11541,12 +11522,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		am.ik.wasm.WasmTreeShaker.ValueReach reach = am.ik.wasm.WasmTreeShaker.valueReach(coreModule,
 				new am.ik.wasm.WasmTreeShaker.ValueCalls(dispatchers, targetValues, makers, alwaysMade));
 		java.util.BitSet deadRows = new java.util.BitSet();
+		boolean namesInternals = false;
 		for (int row = 0; row < registryRows.size(); row++) {
 			boolean hit = reach.reached().contains(FUNC_LOOKUP) && (rowSpellings.anyNameArrives()
 					|| rowSpellings.spellers(registryRows.get(row).name(), valueMakers)
 						.stream()
 						.anyMatch(unit -> unit == WasmValueMakers.UNATTRIBUTED || reach.reached().contains(unit)));
 			deadRows.set(row, !hit);
+			namesInternals |= hit && rowSpellings.internal(registryRows.get(row));
 		}
 		Set<Integer> live = new HashSet<>(dispatchable);
 		live.retainAll(reach.made());
@@ -11592,6 +11575,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (stringTable.entries().size() != interned) {
 			// The data section is written: a string new here would have no bytes.
 			throw new IllegalStateException("a narrowed dispatch ladder interned a string the full one did not");
+		}
+		if (namesInternals) {
+			rebuilt.put(FUNC_INTERN_SYM, tables.ownSpellingIntern().get());
 		}
 		return numberValues(coreModule, live, rebuilt, names, stringTable, tables, tabled);
 	}
@@ -12723,7 +12709,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					continue;
 				}
 				// Every spelling a runtime designator can carry for the name --
-				// canonical, the alias row's, the bare member, and (only with a symbol
+				// canonical, its one-colon one, the bare member, and (only with a symbol
 				// BUILDER present) the framed string literal and the two package-less
 				// symbol spellings. The list is shared with the JVM twin
 				// (compiler.DesignatorSpellings) so the two cannot drift.
@@ -15202,6 +15188,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		int functionCellRestore = -1;
 
 		/**
+		 * Whether a run can build a {@code (setf place)} list whose place holds one colon
+		 * for the two of an internal {@code (setf place)} function's
+		 * ({@code DesignatorSpellings.internalPlaceName}).
+		 */
+		boolean buildsInternalPlaces = false;
+
+		/**
 		 * Whether the program can bind a function name the compile cannot see -- a
 		 * runtime {@code eval}'s {@code defun}, {@code load}, or a write through a
 		 * computed name ({@link LispMacroExpander#writesComputedFunctionName}). When it
@@ -15800,6 +15793,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.fenvForwarders = builder.fenvForwarders;
 			this.functionCells = builder.functionCells;
 			this.functionCellRestore = builder.functionCellRestore;
+			this.buildsInternalPlaces = builder.buildsInternalPlaces;
 			this.bindsRuntimeFunctionNames = builder.bindsRuntimeFunctionNames;
 			this.usesRuntimePackages = builder.usesRuntimePackages;
 			this.usesEval = builder.usesEval;
@@ -16021,6 +16015,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private int functionCellRestore = -1;
 
+			private boolean buildsInternalPlaces = false;
+
 			private int symfuncrefFuncIndex = -1;
 
 			private int jsonCodecFuncBase = -1;
@@ -16206,6 +16202,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.undefinedFunctionFuncIndex = proto.undefinedFunctionFuncIndex;
 				this.functionCells = proto.functionCells;
 				this.functionCellRestore = proto.functionCellRestore;
+				this.buildsInternalPlaces = proto.buildsInternalPlaces;
 				this.symfuncrefFuncIndex = proto.symfuncrefFuncIndex;
 				this.jsonCodecFuncBase = proto.jsonCodecFuncBase;
 				this.jsonSpanFuncBase = proto.jsonSpanFuncBase;
@@ -16598,6 +16595,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder functionCellRestore(int functionCellRestore) {
 				this.functionCellRestore = functionCellRestore;
+				return this;
+			}
+
+			Builder buildsInternalPlaces(boolean buildsInternalPlaces) {
+				this.buildsInternalPlaces = buildsInternalPlaces;
 				return this;
 			}
 

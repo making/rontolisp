@@ -4181,8 +4181,13 @@ cases:
       (terpri)
       (princ "hello")
       (terpri)
-      (princ '(1 "hello" 3))
+      ;; princ and ~a write a keyword as its name alone, at any depth of a list too;
+      ;; prin1 and ~s keep the colon.
+      (princ '(1 "hello" :three (:four . #(:five))))
       (terpri)
+      (prin1 '(1 "hello" :three (:four . #(:five))))
+      (terpri)
+      (format t "~a ~s~%" (list :one "s") (list :one "s"))
       (prin1 1)
       (princ 2)
       (terpri)
@@ -4191,7 +4196,9 @@ cases:
       "hello"
       42
       hello
-      (1 hello 3)
+      (1 hello THREE (FOUR . #(FIVE)))
+      (1 "hello" :THREE (:FOUR . #(:FIVE)))
+      (ONE s) (:ONE "s")
       12
   - name: prin1-escapes-quotes-and-backslashes
     source: |
@@ -17823,6 +17830,23 @@ cases:
       (print (symbol-plist 'sym-api-no-plist))
       (setf (get 'sym-api-plist 'a) 1)
       (print (symbol-plist 'sym-api-plist))
+      ;; An internal function's name spelled with one colon is its symbol, whatever
+      ;; spells it: intern of the qualified name, intern into a package the program
+      ;; computes (one of its own, one of the implementation's), a run-time read, and
+      ;; the place of a (setf place) list.
+      (defun sym-api-other::fn-of (x) (list :fn-of x))
+      (defun (setf sym-api-other::place-of) (v x) (list :place-of v x))
+      (defun rontolisp::%sym-api-own (x) (list :own x))
+      (defun sym-api-into (name package) (intern name package))
+      (print (mapcar (lambda (s) (list s (fboundp s) (funcall s 1)))
+                     (list (intern "SYM-API-OTHER:FN-OF") (sym-api-into "FN-OF" :sym-api-other)
+                           (intern "RONTOLISP:%SYM-API-OWN") (sym-api-into "%SYM-API-OWN" :rontolisp)
+                           (read-from-string "rontolisp:%sym-api-own"))))
+      (print (list (eq (intern "SYM-API-OTHER:FN-OF") 'sym-api-other::fn-of)
+                   (eq (sym-api-into "%SYM-API-OWN" :rontolisp) 'rontolisp::%sym-api-own)))
+      (print (funcall (fdefinition (list 'setf (intern "SYM-API-OTHER:PLACE-OF"))) 1 2))
+      (setf (symbol-function (intern "SYM-API-OTHER:FN-OF")) (lambda (x) (list :fn-of-new x)))
+      (print (list (sym-api-other::fn-of 3) (funcall 'sym-api-other::fn-of 4)))
     expected: |
       "FOO"
       "BAR"
@@ -17866,6 +17890,10 @@ cases:
       (T T T T (NIL :INHERITED))
       NIL
       (A 1)
+      ((SYM-API-OTHER::FN-OF T (:FN-OF 1)) (SYM-API-OTHER::FN-OF T (:FN-OF 1)) (RONTOLISP::%SYM-API-OWN T (:OWN 1)) (RONTOLISP::%SYM-API-OWN T (:OWN 1)) (RONTOLISP::%SYM-API-OWN T (:OWN 1)))
+      (T T)
+      (:PLACE-OF 1 2)
+      ((:FN-OF-NEW 3) (:FN-OF-NEW 4))
   - name: macroexpand-of-iteration-answers-standard-operators
     source: |
       ;; A code walker (arnesi's) knows block and tagbody and has to meet the block a
@@ -41007,6 +41035,7 @@ standalone:
       (princ (show 'probe-a:ext)) (terpri)
       (princ (show :kw)) (terpri)
       (princ (show '(plain probe-a::int :kw "s" 1 2.5))) (terpri)
+      (princ (list :kw (vector :kw) (cons :kw 'probe-a::int))) (terpri)
       (princ (show "string")) (terpri)
       (princ (show (make-thing :a 'probe-a::int))) (terpri)
       (princ (show nil)) (terpri)
@@ -41018,6 +41047,7 @@ standalone:
       [EXT]
       [KW]
       [(PLAIN INT KW s 1 2.5)]
+      (KW #(KW) (KW . INT))
       [string]
       [#S(THING :A INT)]
       [NIL]

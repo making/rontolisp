@@ -25,6 +25,21 @@ class DesignatorSpellingsTest {
 	void aSymbolBuilderWidensToTheStringAndPackagelessSpellings() {
 		assertThat(DesignatorSpellings.of("PKG:FN", true)).containsExactly("PKG:FN", "FN", "\"PKG:FN\"", "\"FN\"",
 				":FN", "#:FN");
+		// (intern "PKG:FN") answers the internal function's symbol
+		assertThat(DesignatorSpellings.of("PKG::FN", true)).containsExactly("PKG::FN", "PKG:FN", "FN", "\"PKG::FN\"",
+				"\"PKG:FN\"", "\"FN\"", ":FN", "#:FN");
+	}
+
+	@Test
+	void anInternalNameIsAskedForWithOneColon() {
+		assertThat(DesignatorSpellings.internalName("PKG::FN", Set.of(), true, false)).isTrue();
+		assertThat(DesignatorSpellings.internalName("%setf-PKG::FN", Set.of(), true, true)).isTrue();
+		assertThat(DesignatorSpellings.internalName("PKG:FN", Set.of(), true, false)).isFalse();
+		assertThat(DesignatorSpellings.internalName("FN", Set.of(), true, false)).isFalse();
+		// the implementation's own, unless the program spells it
+		assertThat(DesignatorSpellings.internalName("RONTOLISP::%FN", Set.of(), true, false)).isFalse();
+		assertThat(DesignatorSpellings.internalName("RONTOLISP::%FN", Set.of("\"%FN\""), true, false)).isTrue();
+		assertThat(DesignatorSpellings.internalName("RONTOLISP::FN", Set.of(), true, false)).isTrue();
 	}
 
 	@Test

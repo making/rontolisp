@@ -1861,6 +1861,24 @@ class WasmLispCompilerIntegrationTest {
 		// (each read the outer one until 2026-11-20).
 		assertThat(compileAndRun(DeclaredIntegerProgram.PROGRAM)).isEqualTo(DeclaredIntegerProgram.EXPECTED);
 		assertThat(compileComponentAndRun(DeclaredIntegerProgram.PROGRAM)).isEqualTo(DeclaredIntegerProgram.EXPECTED);
+		// A store through the accessor of a struct that is a packed vector, a pair or
+		// several to a setf, is the store of the element it names: where a declaration
+		// pins the vector neither asks whether it is a string. The arm was more than
+		// its bytes (.kb/wasm-int-fusion.md, "A value first used in two arms").
+		String elementStores = DeclaredIntegerProgram.PROGRAM.replace(DeclaredIntegerProgram.ACCESSOR_STORES,
+				DeclaredIntegerProgram.ELEMENT_STORES);
+		assertThat(elementStores).isNotEqualTo(DeclaredIntegerProgram.PROGRAM);
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			assertThat(WasmLispCompiler.builder()
+				.optimize(level)
+				.build()
+				.compile(LispReader.readAllFromString(DeclaredIntegerProgram.PROGRAM)))
+				.as("the accessor stores at %s", level)
+				.isEqualTo(WasmLispCompiler.builder()
+					.optimize(level)
+					.build()
+					.compile(LispReader.readAllFromString(elementStores)));
+		}
 		// A false declaration is a trap where the trusted value meets it, never a wrong
 		// value: an int32 the call answers past its range, read in a fused site, and an
 		// octet assigned 256, stored into its raw slot.

@@ -376,15 +376,28 @@ final class JvmEmitHelper {
 			// Recorded BEFORE the body is emitted so a helper whose own body reaches the
 			// same emitter finds it claimed rather than starting a second one.
 			ctx.sharedHelpers.put(name, ref);
-			JvmLispCompiler.Ctx helper = ctx.ctxBuilder.build();
-			helper.evalStoreRef = ctx.evalStoreRef;
-			helper.nextLocal = arity;
-			helper.maxLocals = arity;
-			body.accept(helper);
-			helper.body.areturn();
-			ctx.outlinedBodies.add(new JvmBodyOutliner.OutlinedBody(name, nameUtf8, descUtf8, helper));
+			ctx.outlinedBodies
+				.add(new JvmBodyOutliner.OutlinedBody(name, nameUtf8, descUtf8, sharedBody(ctx, arity, body)));
 		}
 		ctx.body.invokestatic(ref);
+	}
+
+	/**
+	 * The body of a helper {@link #emitSharedCall} calls.
+	 * @param ctx the emission context
+	 * @param arity how many {@code Object} arguments it takes
+	 * @param body emits the helper's value over its parameters (slots {@code 0..arity-1})
+	 * @return the context holding it
+	 */
+	static JvmLispCompiler.Ctx sharedBody(JvmLispCompiler.Ctx ctx, int arity,
+			java.util.function.Consumer<JvmLispCompiler.Ctx> body) {
+		JvmLispCompiler.Ctx helper = ctx.ctxBuilder.build();
+		helper.evalStoreRef = ctx.evalStoreRef;
+		helper.nextLocal = arity;
+		helper.maxLocals = arity;
+		body.accept(helper);
+		helper.body.areturn();
+		return helper;
 	}
 
 	/**

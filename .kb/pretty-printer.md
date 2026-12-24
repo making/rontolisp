@@ -169,6 +169,11 @@ escapes. Abbreviation applies under BOTH
 - The member princ and `symbol-name` answer is what follows the first colon and a second right behind it
   (`_lispToDisplayString`, `FUNC_PRINC_VAL`'s symbol arm, `LispSymbol.memberName`), so a member keeps its
   colons; both took what follows the LAST colon until 2026-11-06.
+- An element prints by the conversion of the whole, at any depth: `(princ (list :eof))` is `(EOF)`,
+  `(prin1 (list :eof))` is `(:EOF)`, in the raw renderers and in both walks. 861 keyword names (61 chosen,
+  800 random over the reader's special characters) in a list, a dotted tail and a vector are SBCL 2.2.9's
+  text on all four (2026-12-24). ci-spec `prin1-princ-terpri` (the walks, on the compile paths) and
+  `a-format-of-tilde-a-under-a-package-spells-no-qualifier` (the raw conversions).
 - `%print-case-fold` converts only what stands ahead of the first `|`: the escaped member is never
   recased (`|Foo|` under `:downcase`, `pkg::|1E5|`). Until 2026-11-05 it folded the whole text.
 - Non-constituent set (space, tab, newline, CR, form feed, `(`, `)`, `'`, `"`, `;`, `,`, `` ` ``,
@@ -265,7 +270,9 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
     in `noClPackages` or enters a built-in one at top level. Without it the arm answers bare, as before.
 - **What a compile path still prints bare:** a `cl-user` symbol interned under a computed name that no
   form spells, under any package. Its name is all there is, and no intern table says it was `cl-user`'s.
-  The interpreter's answer is exact. `'nil` read under a package using no `cl` is `cl`'s `nil` on every
+  The interpreter's answer is exact. And a standard symbol under a package the compile's registry does not
+  hold, `KEYWORD` or a `make-package` one using no `cl` (`.todo/p27`, SBCL and the interpreter:
+  `COMMON-LISP:CAR`). `'nil` read under a package using no `cl` is `cl`'s `nil` on every
   backend (the reader folds it ahead of the resolver), so it prints `COMMON-LISP:NIL` where SBCL prints
   the package's own `NIL`.
 - **`print-unreadable-object :type t` follows the package** (2026-11-05, all four backends):
