@@ -60,9 +60,14 @@ public final class LispCircularLiteral implements LispVal {
 		return (quoted instanceof LispCircularLiteral literal) ? literal.datum : quoted;
 	}
 
+	/**
+	 * The datum under the {@code #n=} labels that close its circle where a form is
+	 * printed to be read back ({@link RenderCycleGuard#readBack}); anywhere else a text
+	 * no reader takes, a wrapper being no value a program prints.
+	 */
 	@Override
 	public String print() {
-		return "#<circular literal>";
+		return RenderCycleGuard.readingBack() ? this.datum.print() : "#<circular literal>";
 	}
 
 	@Override

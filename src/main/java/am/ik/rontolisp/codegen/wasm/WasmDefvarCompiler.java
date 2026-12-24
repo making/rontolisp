@@ -79,7 +79,7 @@ final class WasmDefvarCompiler {
 		else if (parts.size() > 2 && (force || !(ctx.locals.containsKey(name.name())
 				|| ctx.rawLocals.containsKey(name.name()) || ctx.f64Locals.containsKey(name.name())))) {
 			WasmAsyncEmit.spine(parts.get(2), ctx);
-			int slot = ctx.allocLocal(name.name());
+			int slot = ctx.allocLocal(name.name(), parts.get(2));
 			ctx.writer.write(Instruction.SET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(slot);
 			// Mirror the binding into the eval runtime's global env (no-op unless the

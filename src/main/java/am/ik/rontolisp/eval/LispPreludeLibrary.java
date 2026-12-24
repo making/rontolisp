@@ -1996,7 +1996,7 @@ public final class LispPreludeLibrary {
 				                 ((equal %isp-k :standard-output) (%terminal-p 1))
 				                 ((equal %isp-k :standard-input) (%terminal-p 0)))))
 				        ((%obj-is %isp-s '%SYNONYM-STREAM)
-				         (interactive-stream-p (funcall (%obj-ref %isp-s 1))))
+				         (interactive-stream-p (funcall (the rontolisp::%function (%obj-ref %isp-s 1)))))
 				        ((streamp %isp-s) nil)
 				        (t (error 'type-error :datum %isp-s :expected-type 'stream))))
 				""");
@@ -2058,7 +2058,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.STREAM_TARGET, """
 				(defun %stream-target (%st-s)
 				  (if (%obj-is %st-s '%SYNONYM-STREAM)
-				      (%stream-target (funcall (%obj-ref %st-s 1)))
+				      (%stream-target (funcall (the rontolisp::%function (%obj-ref %st-s 1))))
 				      (if (%obj-is %st-s '%STREAM)
 				          (%obj-ref %st-s 0)
 				          %st-s)))
@@ -2331,7 +2331,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.PACKAGE_NAME, """
 				(defun package-name (%pn-pkg)
 				  (let ((%pn-s (%string (or (find-package %pn-pkg)
-				                           (error "PACKAGE-NAME: no package named ~A" %pn-pkg)))))
+				                           (%no-such-package "PACKAGE-NAME" %pn-pkg)))))
 				    (cond ((string= %pn-s "CL") "COMMON-LISP")
 				          ((string= %pn-s "CL-USER") "COMMON-LISP-USER")
 				          (t %pn-s))))
@@ -2339,8 +2339,7 @@ public final class LispPreludeLibrary {
 		// package-shadowing-symbols: a runtime package's shadowing members (its entry's
 		// fifth cell names them), a read/compile-time package's baked shadows (the
 		// defpackage :shadow / :shadowing-import-from names, spelled as the symbols
-		// they resolve to). The interpreter answers from its live registry instead. An
-		// unknown designator signals through package-name, exactly as it does there.
+		// they resolve to). The interpreter answers from its live registry instead.
 		SOURCES.put(LispNames.PACKAGE_SHADOWING_SYMBOLS, """
 				(defun package-shadowing-symbols (%pss-pkg)
 				  (let* ((%pss-s (%string %pss-pkg))
@@ -2351,7 +2350,9 @@ public final class LispPreludeLibrary {
 				        (let ((%pss-row (%baked-package-find %pss-s)))
 				          (if %pss-row
 				              (mapcar (lambda (%pss-sp) (intern %pss-sp)) (%split-packed (seventh %pss-row)))
-				              (progn (package-name %pss-pkg) nil))))))
+				              (if (find-package %pss-pkg)
+				                  nil
+				                  (%no-such-package "PACKAGE-SHADOWING-SYMBOLS" %pss-pkg)))))))
 				""");
 		// shadow / shadowing-import / unintern: the member-table mutations, over the
 		// %runtime-packages% entries through %runtime-package-op (a read/compile-time
@@ -2575,6 +2576,14 @@ public final class LispPreludeLibrary {
 						               nil))
 						          (t t))))
 						""");
+		// %no-such-package: one signal a program, whatever it walks or asks. The slot
+		// holds the designator as given, as SBCL's does: a keyword of the upcased name
+		// costs a wasm module string-upcase's tables. The interpreter binds a native.
+		SOURCES.put(LispNames.NO_SUCH_PACKAGE_INTERNAL,
+				"""
+						(defun %no-such-package (%nsp-op %nsp-pkg)
+						  (%package-error %nsp-pkg (%string-concat %nsp-op (%string-concat ": no such package: " (%string %nsp-pkg)))))
+						""");
 		// %package-iterator-entries: the (symbol status package) triples behind
 		// with-package-iterator, over the %do-symbols-list universe. A runtime entry's
 		// member table carries the status; a baked row answers :external from its
@@ -2588,11 +2597,10 @@ public final class LispPreludeLibrary {
 						(defun %package-iterator-entries (%pie-pkgs %pie-types)
 						  (let ((%pie-acc nil))
 						    (dolist (%pie-p (if (listp %pie-pkgs) %pie-pkgs (list %pie-pkgs)) (nreverse %pie-acc))
-						      (let* ((%pie-k (find-package %pie-p))
-						             (%pie-e (if %pie-k (%runtime-package-find (%string %pie-k)) nil))
-						             (%pie-ext (if %pie-k (%do-symbols-list %pie-k t "WITH-PACKAGE-ITERATOR") nil)))
-						        (if (null %pie-k)
-						            (error "WITH-PACKAGE-ITERATOR: no package named ~A" %pie-p))
+						      ;; The walk of the externals signals for a designator that names no package.
+						      (let* ((%pie-ext (%do-symbols-list %pie-p t "WITH-PACKAGE-ITERATOR"))
+						             (%pie-k (find-package %pie-p))
+						             (%pie-e (%runtime-package-find (%string %pie-k))))
 						        (dolist (%pie-s (%do-symbols-list %pie-k nil "WITH-PACKAGE-ITERATOR"))
 						          (let ((%pie-st (cond (%pie-e (%runtime-member-status %pie-e (%symbol-name %pie-s)))
 						                               ((member %pie-s %pie-ext) :external)
@@ -2684,9 +2692,7 @@ public final class LispPreludeLibrary {
 				  ;; order.
 				  (let ((%dsl-p (find-package %dsl-pkg))
 				        (%dsl-acc nil))
-				    (if (null %dsl-p)
-				        ;; A constant control string: a computed one brings the renderer.
-				        (error "~A: no package named ~A" %dsl-op %dsl-pkg))
+				    (if (null %dsl-p) (%no-such-package %dsl-op %dsl-pkg))
 				    ;; The baked rows carry each universe as one packed string
 				    ;; (quoted symbols would trip the backends' reference scans
 				    ;; and grow the top-level body past the wasmtime bound);
@@ -7109,7 +7115,7 @@ public final class LispPreludeLibrary {
 			LispNames.UNINTERN, LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE, LispNames.RENAME_PACKAGE,
 			LispNames.PACKAGE_NICKNAMES, LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL,
 			LispNames.PACKAGE_SPELLING_NORMALIZE_INTERNAL, LispNames.DO_SYMBOLS_LIST_INTERNAL,
-			LispNames.DUMP_IMAGE_PRIMITIVE, LispNames.MAKE_INSTANCES_OBSOLETE,
+			LispNames.NO_SUCH_PACKAGE_INTERNAL, LispNames.DUMP_IMAGE_PRIMITIVE, LispNames.MAKE_INSTANCES_OBSOLETE,
 			LispNames.DOUBLE_SPELLED_INTERNAL_QUALIFIED, LispNames.DOUBLE_SPELLED_P_INTERNAL_QUALIFIED,
 			LispNames.RONTOLISP_PKG + "::" + LispNames.FUNCTION_LAMBDA_LIST_INTERNAL,
 			LispNames.RONTOLISP_PKG + "::" + LispNames.PRIN1_KEEPING_FLOAT_SPELLING_INTERNAL,
@@ -7609,6 +7615,21 @@ public final class LispPreludeLibrary {
 			LispNames.PRINT_CASE_FOLD_INTERNAL, LispNames.PRINT_RADIXED_INTERNAL, LispNames.DECIMAL_TEXT_INTERNAL,
 			LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL);
 
+	/** The names a packed element type is spelled with ({@link ArrayElementTypes}). */
+	private static final String[] PACKED_ELEMENT_TYPE_NAMES = packedElementTypeNames();
+
+	private static String[] packedElementTypeNames() {
+		java.util.Set<String> names = new java.util.TreeSet<>(ArrayElementTypes.CHARACTER_SPELLINGS);
+		for (int code : ArrayElementTypes.specializedCodes()) {
+			LispVal type = ArrayElementTypes.valueOf(code);
+			LispVal name = type instanceof LispCons compound ? compound.car() : type;
+			if (code != ArrayElementTypes.BIT && name instanceof LispSymbol sym) {
+				names.add(sym.name());
+			}
+		}
+		return names.toArray(String[]::new);
+	}
+
 	/**
 	 * Whether an entry the program never NAMES is nonetheless reached from it.
 	 *
@@ -7808,12 +7829,19 @@ public final class LispPreludeLibrary {
 		// cannot serve (a fill pointer, adjustability, :initial-contents) is not counted:
 		// that one keeps the inline expansion, and a program with only such sites must
 		// splice nothing.
+		// A sequence operator of a computed result type calls it too -- the
+		// #'make-sequence wrapper, %list-as-sequence -- where the program spells a packed
+		// element type for that type to name.
 		if (LispNames.MAKE_ARRAY_ET_INTERNAL.equals(entry)) {
 			return spelled.walkedAny("make-array-runtime-element-type",
 					forms -> am.ik.rontolisp.macro.LispMacroExpander.callsMakeArrayWithRuntimeElementType(forms, false),
 					LispNames.MAKE_ARRAY)
 					|| spelled.walkedAny("make-array-keywords", forms -> mayPassKeywordsToMakeArray(forms, canonical),
-							LispNames.MAKE_ARRAY);
+							LispNames.MAKE_ARRAY)
+					|| spelled.walkedAny("vector-of-computed-type",
+							am.ik.rontolisp.macro.LispMacroExpander::buildsVectorOfComputedType,
+							LispNames.MAKE_SEQUENCE, LispNames.MAP, LispNames.MERGE)
+							&& spelled.spellsMember(PACKED_ELEMENT_TYPE_NAMES);
 		}
 		// %make-hash-table-by-test: the same timing, for a make-hash-table whose :test is
 		// computed, or make-hash-table taken as a value (its wrapper passes the :test of
@@ -8021,6 +8049,11 @@ public final class LispPreludeLibrary {
 			return mutatesPackages(spelled) && (spelled.spells(LispNames.EXPORT) || spelled.spells(LispNames.UNEXPORT)
 					|| spelled.spells(LispNames.IMPORT) || spelled.spells(LispNames.USE_PACKAGE)
 					|| spelled.spells(LispNames.UNUSE_PACKAGE));
+		}
+		// %no-such-package: the package queries' lowering calls it, from inside the
+		// expression compilers.
+		if (LispNames.NO_SUCH_PACKAGE_INTERNAL.equals(entry)) {
+			return spelled.spells(LispNames.PACKAGE_USE_LIST) || spelled.spells(LispNames.PACKAGE_USED_BY_LIST);
 		}
 		// %package-iterator-entries: the with-package-iterator expansion calls it, and
 		// the expansion happens inside the expression compilers, after this pass.

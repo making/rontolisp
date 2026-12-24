@@ -192,6 +192,12 @@ public final class LispNames {
 	public static final String EVAL_LOCAL_MACROS = "%EVAL-MACROS";
 
 	/**
+	 * The key a local function or macro named {@code nil} has in those alists: the lookup
+	 * of a compiled {@code eval} compares symbols, and {@code nil} is none to it.
+	 */
+	public static final String EVAL_LOCAL_NIL = "%EVAL-NIL";
+
+	/**
 	 * The table row of {@code macrolet}: its presence switches the local-macro lookup on.
 	 */
 	public static final String EVAL_ROW_MACROLET = "%EVAL-ROW-MACROLET";
@@ -3020,6 +3026,22 @@ public final class LispNames {
 	public static final String THE = "THE";
 
 	/**
+	 * The type the runtime's own Lisp gives a value it calls,
+	 * {@code (the rontolisp::%function form)}: a function, and a symbol naming one only
+	 * where {@link #FUNCTION_DESIGNATOR_TYPE_INTERNAL} marked what was stored. The wasm
+	 * backend keeps no name of the program for such a call
+	 * ({@code codegen/wasm/WasmDesignatorFlow}). {@code the} checks nothing, so a
+	 * program's own {@code (the function form)} promises no such thing.
+	 */
+	public static final String FUNCTION_TYPE_INTERNAL = "%FUNCTION";
+
+	/**
+	 * The type the runtime's own Lisp gives a value of the program it keeps and calls
+	 * later as a {@link #FUNCTION_TYPE_INTERNAL}.
+	 */
+	public static final String FUNCTION_DESIGNATOR_TYPE_INTERNAL = "%FUNCTION-DESIGNATOR";
+
+	/**
 	 * The {@code deftype} macro. Parsed no-op like {@link #DECLAIM}: the type name is NOT
 	 * registered, so it is only useful where the defined type is never used in a runtime
 	 * type test (e.g. inside {@code declaim ftype} declarations, themselves no-ops); a
@@ -3590,6 +3612,14 @@ public final class LispNames {
 	 * directly and never see it.
 	 */
 	public static final String PACKAGE_ERROR_INTERNAL = "%PACKAGE-ERROR";
+
+	/**
+	 * The {@code (%no-such-package operator designator)} signal of the package walks, the
+	 * package queries and {@code package-name} for a designator that names no package: a
+	 * {@code package-error} whose {@code package} slot holds the designator as given. A
+	 * prelude defun on the compiled backends, a native on the interpreter.
+	 */
+	public static final String NO_SUCH_PACKAGE_INTERNAL = "%NO-SUCH-PACKAGE";
 
 	/**
 	 * The {@code (%symbol-in-package name package)} prelude helper a compiled

@@ -40459,6 +40459,18 @@ cases:
       (print (eval '(let ((c (list 1 2))) (rotatef (car c) (cadr c)) c)))
       (print (eval '(let ((l (list 2))) (pushnew 1 l) (pushnew 1 l) l)))
       (print (eval '(let ((l (list "a"))) (pushnew "a" l :test #'equal) l)))
+      ;; push, pop and pushnew evaluate the item, then the subforms of the place, once each
+      (print (eval '(let ((v (vector nil nil nil)) (i 0)) (push 1 (aref v (setq i (+ i 1)))) (list v i))))
+      (print (eval '(let ((v (vector (list 1 2) nil)) (i -1)) (list (pop (aref v (setq i (+ i 1)))) v i))))
+      (print (eval '(let ((c (list nil)) (o nil))
+                      (push (progn (push :item o) 1) (car (progn (push :place o) c)))
+                      (pushnew (progn (push :new o) 2) (car (progn (push :at o) c)))
+                      (list c (reverse o)))))
+      (print (eval '(let ((p (list :a 1)) (h (make-hash-table)))
+                      (push 2 (getf p :b)) (push 1 (gethash :k h)) (push 2 (gethash :k h))
+                      (list p (pop (getf p :b)) p (pop (gethash :k h)) (gethash :k h)))))
+      (print (list (em-values '(let ((l (list 1 2))) (pop l))) (em-values '(let ((l (list 1 2))) (push (values 3 4) l)))
+                   (em-report '(let ((x 5)) (pop x)))))
       (print (eval '(let ((p (list :a 1 :b 2))) (list (remf p :a) (copy-list p) (remf p :z) p))))
       (print (eval '(let ((acc nil)) (dolist (x '(1 2)) (push x acc)) acc)))
       (print (eval '(dolist (x '(1 2) 'done) (if (= x 2) (return x)))))
@@ -40520,12 +40532,21 @@ cases:
       (print (eval '(flet ((f () 1)) (flet ((f () 2) (g () (f))) (list (f) (g))))))
       (print (eval '(labels ((f (n) (if (= n 0) 0 (+ n (f (- n 1)))))) (f 3))))
       (print (eval '(labels ((ev (n) (if (= n 0) t (od (- n 1)))) (od (n) (if (= n 0) nil (ev (- n 1))))) (ev 4))))
+      ;; nil names a local function and a local macro as any symbol does
+      (print (eval '(list (flet ((nil (x) (list x))) (list (nil 1) (funcall #'nil 2)))
+                          (labels ((nil (n) (if (= n 0) :done (nil (- n 1))))) (nil 2))
+                          (macrolet ((nil (x) `(list ,x))) (nil 3)))))
+      (print (list (em-report '(nil 1)) (em-report '(flet ((f () 1)) (nil)))))
       (print (eval '(destructuring-bind (a (b (c)) d) '(1 (2 (3)) 4) (list a b c d))))
       (print (eval '(destructuring-bind (a &optional b (c 3) (d 4 d-p)) '(1 2) (list a b c d d-p))))
       (print (eval '(destructuring-bind (a &rest r) '(1 2 3) (list a r))))
       (print (eval '(destructuring-bind (a . r) '(1 2 3) (list a r))))
       (print (eval '(destructuring-bind (&key a (b 2) ((:cc c) 3)) '(:a 1 :cc 9) (list a b c))))
       (print (eval '(destructuring-bind (a &aux (b 2)) '(1) (list a b))))
+      ;; an element where the lambda list has an empty list, and one that is no list where it has a list
+      (print (list (handler-case (eval '(destructuring-bind (a nil b) (list 1 2 3) (list a b))) (program-error (c) (princ-to-string c)))
+                   (handler-case (eval '(destructuring-bind (a (b) c) (list 1 2 3) b)) (type-error (c) (princ-to-string c)))
+                   (eval '(destructuring-bind (a nil b) (list 1 nil 3) (list a b)))))
       (print (eval '(with-output-to-string (s) (princ 1 s) (princ 2 s))))
       (print (eval '(with-input-from-string (s "1 2") (list (read s) (read s)))))
       (print (eval '(with-input-from-string (s "1 2" :start 2) (read s))))
@@ -40564,6 +40585,11 @@ cases:
       (2 1)
       (1 2)
       ("a")
+      (#(NIL (1) NIL) 1)
+      (1 #((2) NIL) 0)
+      (((2 1)) (:ITEM :PLACE :NEW :AT))
+      ((:B NIL :A 1) 2 (:B NIL :A 1) 2 (1))
+      ((1) ((3 1 2)) (:ERROR "CAR: The value 5 is not of type LIST"))
       (T (:B 2) NIL (:B 2))
       (2 1)
       2
@@ -40625,12 +40651,15 @@ cases:
       (2 1)
       6
       T
+      (((1) (2)) :DONE (3))
+      ((:ERROR "The function NIL is undefined") (:ERROR "The function NIL is undefined"))
       (1 2 3 4)
       (1 2 3 4 NIL)
       (1 (2 3))
       (1 (2 3))
       (1 2 9)
       (1 2)
+      ("Function expects at most 0 arguments, got 0" "CAR: The value 2 is not of type LIST" (1 3))
       "12"
       (1 2)
       2
@@ -40950,6 +40979,7 @@ cases:
       (NIL)
       T
   - name: eval-establishes-restarts
+    sbcl: 'deviation: assert establishes store-value at the signal and the report wording is rontolisp''s (macros/ccase.md)'
     source: |
       (defun er-values (form) (multiple-value-list (eval form)))
       (defun er-report (form)
@@ -42230,6 +42260,8 @@ standalone:
                    (type-of (eval '(make-array 2 :element-type '(unsigned-byte 8))))))
       (print (eval '(write-to-string 5 :base 2)))
       (print (handler-case (eval (list 'read-line (make-string-input-stream "") t)) (end-of-file () :eof)))
+      ;; and the runtimes only a reference brings
+      (print (list (eval '(class-name (find-class 'integer))) (eval '(funcall (compile nil '(lambda (x) (+ x 1))) 1))))
     stdout: |
       T
       NIL
@@ -42248,6 +42280,65 @@ standalone:
       (#*00 "aa" (SIMPLE-ARRAY DOUBLE-FLOAT (2)) (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (2)))
       "101"
       :EOF
+      (INTEGER 2)
+  - name: eval-names-what-the-text-the-program-holds-spells
+    source: |
+      ;; Standalone: every text and name is the program's own, so it names what they spell.
+      (defun hn-report (thunk) (handler-case (funcall thunk) (error (c) (princ-to-string c))))
+      (print (eval (read-from-string "(list (typep 1 'integer) (coerce 1 'float) (subtypep 'integer 'number))")))
+      (print (eval (read-from-string "(list (aref (vector 1 2) 0) (format nil \"~a\" 1) (sqrt 4))")))
+      (print (eval (read-from-string "(let* ((a 1) (b a)) (incf a b) (list a b (dolist (x '(1 2)) (return x))))")))
+      (print (list (eval (read-from-string "pi")) (eval (read-from-string "*print-base*" nil))
+                   (eval (read-from-string "*read-eval*" nil :eof))))
+      (print (handler-case (eval (read-from-string "hn-no-such-var")) (unbound-variable (c) (cell-error-name c))))
+      (print (handler-case (eval (read-from-string "(hn-no-such-fn)")) (undefined-function (c) (cell-error-name c))))
+      (print (eval (read-from-string "(list (loop for x in '(1 2) collect x) (macrolet ((m () 1)) (m)))")))
+      (print (eval (read-from-string "(restart-case (invoke-restart 'r 1) (r (v) v))")))
+      (print (eval (read-from-string "(list (hash-table-test (make-hash-table)) (hash-table-test (make-hash-table :test 'equalp)))")))
+      (print (eval (read-from-string "(list (make-array 2 :element-type 'bit) (write-to-string 5 :base 2))")))
+      (print (eval (read-from-string "(let ((*print-base* 2)) (princ-to-string 5))")))
+      (print (hn-report (lambda () (eval (read-from-string "(error 'simple-error :format-control \"x ~a\" :format-arguments '(1))")))))
+      (print (hn-report (lambda () (eval (read-from-string "(error 'type-error :datum 1 :expected-type 'string)")))))
+      (print (hn-report (lambda () (eval (read-from-string "(read-line (make-string-input-stream \"\") t)")))))
+      (print (eval (read-from-string "(cell-error-name (make-condition 'unbound-variable :name 'x))")))
+      (print (eval (read-from-string "(handler-case (signal 'file-error :pathname \"p\") (file-error (c) (file-error-pathname c)))")))
+      (print (hn-report (lambda () (eval (read-from-string "(error 'hn-no-such-condition)")))))
+      (print (eval (read-from-string "(list (string< \"a\" \"b\") (char-lessp #\\a #\\B) (digit-char 7) (subst 1 2 '(1 2 3)))")))
+      (print (eval (read-from-string "(list (type-of 1) (logcount 7) (boole boole-and 6 3) (class-name (find-class 'integer)))")))
+      (print (eval (read-from-string "(list (sort (list \"b\" \"a\") #'string<) (funcall (compile nil '(lambda (x) (+ x 1))) 1))")))
+      ;; A symbol built from a string the program holds.
+      (print (list (eval (list (intern "MISMATCH") ''(1 2) ''(1 3))) (funcall (find-symbol "FLOAT-SIGN") -1.0)
+                   (symbol-value (intern "*PRINT-RADIX*")) (symbol-name (make-symbol "hn"))))
+      ;; The macros of the program a text names, in its package or another.
+      (defmacro hn-twice (x) `(* 2 ,x))
+      (defpackage :hn-p (:use :cl))
+      (in-package :hn-p)
+      (defmacro thrice (x) `(* 3 ,x))
+      (in-package :cl-user)
+      (print (list (eval (read-from-string "(hn-twice 4)")) (eval (read-from-string "(hn-p::thrice 4)"))))
+    stdout: |
+      (T 1.0 T)
+      (1 "1" 2.0)
+      (2 1 1)
+      (3.141592653589793 10 T)
+      HN-NO-SUCH-VAR
+      HN-NO-SUCH-FN
+      ((1 2) 1)
+      1
+      (EQL EQUALP)
+      (#*00 "101")
+      "101"
+      "x 1"
+      "The value 1 is not of type STRING"
+      "end of file"
+      X
+      "p"
+      "The value HN-NO-SUCH-CONDITION is not of type CONDITION"
+      (0 T #\7 (1 1 3))
+      (INTEGER 3 2 INTEGER)
+      (("a" "b") 2)
+      (1 -1.0 NIL "hn")
+      (8 12)
   - name: eval-reaches-a-macro-its-forms-spell
     source: |
       ;; Standalone: the corpus reads forms at run time, which brings the whole table.
@@ -43061,6 +43152,111 @@ standalone:
       ("A" (2) :TYPE-ERROR)
       (5 5 5 T #*10)
       (:ERROR :ERROR)
+  - name: map-as-a-value-and-make-sequence-read-their-result-type
+    source: |
+      ;; Standalone: elsewhere the concatenated corpus computes a map's result type, whose
+      ;; alias resolver and element-type dispatch the function values share.
+      (deftype ms-octet () '(unsigned-byte 8))
+      (deftype ms-octets () '(vector (unsigned-byte 8)))
+      (deftype ms-bytes () '(simple-array ms-octet (*)))
+      (deftype ms-text () 'string)
+      (deftype ms-pair () 'list)
+      (deftype ms-empty () 'null)
+      (deftype ms-small () '(integer 0 10))
+      (defun ms-line (v) (format t "~S~%" (if (arrayp v) (list v (array-element-type v)) v)))
+      (defun ms-make (type size) (make-sequence type size))
+      ;; #'map
+      (dolist (type '(ms-octets ms-bytes ms-pair (cons integer list) vector (vector t 2) (simple-array (unsigned-byte 16) (*)) nil))
+        (ms-line (funcall #'map type #'1+ '(1 2))))
+      (dolist (type '(ms-text (vector character)))
+        (ms-line (apply #'map type (list #'char-upcase "ab"))))
+      (dolist (type '(bit-vector (bit-vector 2) (vector bit)))
+        (ms-line (funcall #'map type #'- '(1 0 1) #(0 0))))
+      (ms-line (mapcar (lambda (type) (funcall #'map type #'1+ '())) '(null ms-empty list vector)))
+      (dolist (type '(fixnum ms-small ms-unknown t (or list vector) (integer 0 5)))
+        (ms-line (handler-case (funcall #'map type #'1+ '(1)) (type-error (e) (type-error-datum e)))))
+      ;; the walk steps no list of the caller's
+      (let ((lists (list (list 1 2) (list 3 4 5))))
+        (ms-line (list (apply #'map 'list #'+ lists) lists)))
+      ;; make-sequence of a literal type
+      (ms-line (make-sequence 'ms-octets 3))
+      (ms-line (make-sequence 'ms-bytes 2 :initial-element 7))
+      (ms-line (make-sequence '(vector (unsigned-byte 32)) 3))
+      (ms-line (make-sequence '(vector character) 2 :initial-element #\x))
+      (ms-line (make-sequence 'ms-text 2 :initial-element #\x))
+      (ms-line (make-sequence '(vector bit) 3))
+      (ms-line (list (make-sequence 'ms-pair 2 :initial-element 7) (make-sequence 'ms-empty 0) (length (make-sequence '(vector t) 3))))
+      ;; of a computed one, and #'make-sequence
+      (dolist (type '(ms-octets ms-bytes (vector (unsigned-byte 8)) (simple-array (unsigned-byte 16) (*)) (vector bit) bit-vector ms-pair (cons integer list)))
+        (ms-line (ms-make type 2)))
+      (dolist (type '(ms-octets (vector (unsigned-byte 32)) (vector t) simple-vector bit-vector list))
+        (ms-line (funcall #'make-sequence type 2 :initial-element 1)))
+      (dolist (type '(ms-text (vector character)))
+        (ms-line (funcall #'make-sequence type 2 :initial-element #\x)))
+      (ms-line (list (ms-make 'null 0) (ms-make 'ms-empty 0) (length (ms-make 'vector 3)) (length (ms-make 'string 3))
+                     (funcall #'make-sequence 'string 1 :allow-other-keys t :initial-element #\a)))
+      (dolist (type '(fixnum ms-unknown t nil (or list vector)))
+        (ms-line (handler-case (ms-make type 1) (type-error (e) (type-error-datum e)))))
+      (ms-line (list (handler-case (ms-make 'cons 0) (type-error (e) (type-error-datum e)))
+                     (handler-case (ms-make 'null 3) (type-error (e) (type-error-datum e)))))
+      ;; a literal type of no sequence is refused where the form runs
+      (ms-line (list (handler-case (make-sequence 'ms-small 3) (type-error () :type-error))
+                     (handler-case (make-sequence 'ms-empty 3) (type-error () :type-error))
+                     (handler-case (map 'fixnum #'1+ '(1)) (type-error () :type-error))
+                     (map 'ms-empty #'1+ '())))
+    stdout: |
+      (#(2 3) (UNSIGNED-BYTE 8))
+      (#(2 3) (UNSIGNED-BYTE 8))
+      (2 3)
+      (2 3)
+      (#(2 3) T)
+      (#(2 3) T)
+      (#(2 3) (UNSIGNED-BYTE 16))
+      NIL
+      ("AB" CHARACTER)
+      ("AB" CHARACTER)
+      (#*10 BIT)
+      (#*10 BIT)
+      (#*10 BIT)
+      (NIL NIL NIL #())
+      FIXNUM
+      MS-SMALL
+      MS-UNKNOWN
+      T
+      (OR LIST VECTOR)
+      (INTEGER 0 5)
+      ((4 6) ((1 2) (3 4 5)))
+      (#(0 0 0) (UNSIGNED-BYTE 8))
+      (#(7 7) (UNSIGNED-BYTE 8))
+      (#(0 0 0) (UNSIGNED-BYTE 32))
+      ("xx" CHARACTER)
+      ("xx" CHARACTER)
+      (#*000 BIT)
+      ((7 7) NIL 3)
+      (#(0 0) (UNSIGNED-BYTE 8))
+      (#(0 0) (UNSIGNED-BYTE 8))
+      (#(0 0) (UNSIGNED-BYTE 8))
+      (#(0 0) (UNSIGNED-BYTE 16))
+      (#*00 BIT)
+      (#*00 BIT)
+      (NIL NIL)
+      (NIL NIL)
+      (#(1 1) (UNSIGNED-BYTE 8))
+      (#(1 1) (UNSIGNED-BYTE 32))
+      (#(1 1) T)
+      (#(1 1) T)
+      (#*11 BIT)
+      (1 1)
+      ("xx" CHARACTER)
+      ("xx" CHARACTER)
+      (NIL NIL 3 3 "a")
+      FIXNUM
+      MS-UNKNOWN
+      T
+      NIL
+      (OR LIST VECTOR)
+      (0 3)
+      (:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR NIL)
   - name: uncaught-defmethod-lambda-list-refusal
     source: |
       ;; A handler-case anywhere puts the wasm module in EH mode, where an uncaught
@@ -44661,7 +44857,9 @@ standalone:
         (print (list (funcall g 5) (fin-extra g) (fin-count g) (fin-count f)))
         (print (list (fin-kind f) (fin-kind g) (fin-kind #'car) (fin-kind 1)
                      (eq (class-of f) (find-class 'fin-counter))
-                     (eq (class-of (class-of f)) (find-class 'closer-mop:funcallable-standard-class))))
+                     (eq (class-of (class-of f)) (find-class 'closer-mop:funcallable-standard-class))
+                     (eq (class-name (class-of (class-of f))) 'closer-mop:funcallable-standard-class)
+                     (let ((name 'closer-mop:funcallable-standard-object)) (typep f name))))
         (change-class f 'fin-sub)
         (print (list (funcall f 6) (fin-extra f) (fin-count f)))
         (closer-mop:set-funcallable-instance-function f #'fin-wide)
@@ -44685,7 +44883,7 @@ standalone:
       ((:A 6) (:A 8) ((:A 2) (:A 4)) 4)
       (T T T T T NIL)
       ((:B 10) :E 1 4)
-      (:FIN :FIN :FUNCTION :OTHER T T)
+      (:FIN :FIN :FUNCTION :OTHER T T T T)
       ((:A 12) :E 5)
       (14 2 (1 3))
       (:UNSET :NOT-A-FUNCTION :NOT-FUNCALLABLE)

@@ -61,10 +61,6 @@
                        :params '()
                        :returns :float)
 
-;; The WASM backend has no transcendental built-ins, so borrow the host's.
-(rontolisp:wasm-import 'sin :from "math" :params '(:float) :returns :float)
-(rontolisp:wasm-import 'cos :from "math" :params '(:float) :returns :float)
-
 ;; --- shaders ----------------------------------------------------------------
 
 (defconstant +vertex-shader-source+

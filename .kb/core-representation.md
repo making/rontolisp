@@ -118,8 +118,7 @@ the program calls `fmakunbound`. Checked 2026-10-07 (SBCL 2.2.9 / interpreter an
 P1, component before): `fboundp` NIL even after the definition ran, a call or place before it
 `undefined-function` naming NIL, `#'` / `symbol-function` / `fdefinition` answered NIL, and a
 lexical of the same spelling shadowed the function at a call and at `#'` (`Not a function: 5`).
-The nested call no longer marks wasm's `runtimeDesignatorDispatch` (its designator is
-`#'name`, static). Pinned by `NestedDefunNameFixture`
+Pinned by `NestedDefunNameFixture`
 (`aNestedDefunIsFboundOnceItRunsAndNamedWhenTakenBefore` in the three backend suites).
 
 **A nested defun a RUN-TIME name can reach lives in the function namespace, not the global**

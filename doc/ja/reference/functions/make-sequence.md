@@ -2,7 +2,7 @@
 
 `(make-sequence result-type size &key initial-element)`
 
-指定した型とサイズのシーケンスを作成します。文字列型 (`string`、`simple-string`、`base-string`、`simple-base-string`) は [`make-string`](make-string.md) と同様に文字列を、`list` は [`make-list`](make-list.md) と同様にリストを (`cons` と `null` も同様で、`cons` はサイズ 0、`null` は 0 以外のサイズで `type-error` を通知します)、ベクタ型 (`vector`、`simple-vector`) は [`make-array`](make-array.md) と同様に配列を作成します。実行時に計算された結果型は、呼び出しでも `#'make-sequence` 経由でも同じ規則で分類し(`bit-vector` と `(vector bit)` を含む)、それ以外ではエラーを通知します。対応していないリテラルの型はコンパイル時に拒否します。キーワード引数は下位のコンストラクタにそのまま渡されます (`:initial-element` の対応は渡し先に従います)。
+指定した型とサイズのシーケンスを作成します。文字列型 (`string`、`simple-string`、`base-string`、`simple-base-string`) は [`make-string`](make-string.md) と同様に文字列を、`list` は [`make-list`](make-list.md) と同様にリストを (`cons` と `null` も同様で、`cons` はサイズ 0、`null` は 0 以外のサイズで `type-error` を通知します)、ベクタ型は [`make-array`](make-array.md) と同様に配列を作成します。`vector` と `simple-vector` は一般のベクタ、`bit-vector` はビットベクタ、`(vector (unsigned-byte 8))` のように要素型を指定した型はその要素型のベクタです。`:initial-element` を省略すると、要素は下位のコンストラクタの既定値 (`nil`、ゼロ、空白) になります。引数なしの [`deftype`](../macros/deftype.md) の名前は、その展開先と同じ意味です。実行時に計算された `result-type` は、呼び出しでも `#'make-sequence` 経由でも、同じ型をリテラルで書いた場合と同じ意味です。シーケンスの型でなければ、呼び出しの実行時に `type-error` を通知します。`(string 3)` のように型に書いた長さは `size` と比較しません。
 
 ```lisp
 (length (make-sequence 'simple-string 5)) ; => 5
@@ -10,4 +10,5 @@
 
 ```lisp
 (make-sequence 'list 3) ; => (NIL NIL NIL)
+(make-sequence '(vector (unsigned-byte 8)) 3 :initial-element 1) ; => #(1 1 1)
 ```

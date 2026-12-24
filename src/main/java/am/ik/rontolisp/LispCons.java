@@ -223,11 +223,23 @@ public sealed class LispCons implements LispVal permits LocatedCons, DispatchCha
 	// `.kb/defmacro-backquote.md`'s backquote expansion never reaches this shape since
 	// it lowers to list/append at READ TIME, so that deviation from CLHS is untouched.
 	private String render(boolean escape) {
+		// A form printed to be read back names the nodes its data reaches twice
+		// (ReadBackLabels): one prints under #n= the first time and as #n# from then on,
+		// at the head of a list or as its tail.
+		ReadBackLabels labels = RenderCycleGuard.labels();
+		String label = (labels != null) ? labels.label(this) : null;
+		if (label == null) {
+			return render(escape, labels);
+		}
+		return ReadBackLabels.isReference(label) ? label : label + render(escape, labels);
+	}
+
+	private String render(boolean escape, @Nullable ReadBackLabels labels) {
 		if (!RenderCycleGuard.enter(this)) {
 			return "#";
 		}
 		try {
-			String abbrevPrefix = abbreviationPrefix();
+			String abbrevPrefix = (labels != null && labels.names(this.cdr)) ? null : abbreviationPrefix();
 			if (abbrevPrefix != null) {
 				LispVal quoted = ((LispCons) this.cdr).car();
 				return abbrevPrefix + (escape ? quoted.print() : quoted.display());
@@ -238,6 +250,11 @@ public sealed class LispCons implements LispVal permits LocatedCons, DispatchCha
 			boolean first = true;
 			boolean seenStop = false;
 			while (current instanceof LispCons cons) {
+				if (!first && labels != null && (labels.names(cons) || cons.isReadEvalMarker())) {
+					// a tail other places reach too, or one a read-time evaluation
+					// answers: the list ends on its label, or on #.form
+					break;
+				}
 				if (cons == stop) {
 					if (seenStop) {
 						return sb.append(" . #)").toString();
@@ -262,6 +279,12 @@ public sealed class LispCons implements LispVal permits LocatedCons, DispatchCha
 		}
 	}
 
+	// Whether this cell is the reader's (%read-eval form), what it reads #.form as.
+	private boolean isReadEvalMarker() {
+		return this.car instanceof LispSymbol sym && sym.name().equals(LispNames.READ_EVAL)
+				&& this.cdr instanceof LispCons rest && rest.cdr() instanceof LispNil;
+	}
+
 	// "'" for a (QUOTE x) cell, "#'" for a (FUNCTION x) cell, null for anything else --
 	// in particular a THREE-OR-MORE element list ((QUOTE A B) prints in full) and an
 	// improper one ((QUOTE . A) likewise).
@@ -272,6 +295,11 @@ public sealed class LispCons implements LispVal permits LocatedCons, DispatchCha
 		}
 		if (sym.name().equals(LispNames.QUOTE)) {
 			return "'";
+		}
+		// The reader's marker of a read-time evaluation, in a text it reads back: #.form
+		// is what it read the marker from.
+		if (sym.name().equals(LispNames.READ_EVAL) && RenderCycleGuard.readingBack()) {
+			return "#.";
 		}
 		if (sym.name().equals(LispNames.FUNCTION)) {
 			return "#'";
