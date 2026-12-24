@@ -895,7 +895,7 @@ final class ClojureVarLowering {
 		ClojureLowerUtil.isTrue(items.size() >= 3,
 				"Wrong number of args (" + (items.size() - 1) + ") passed to: clojure.core/alter-var-root");
 		String name = literalVarName(items.get(1));
-		if (name == null) {
+		if (name == null && !isFreshVar(ctx, items.get(1))) {
 			ctx.needRootSetters();
 		}
 		LispVal var = ctx.lower(items.get(1));
@@ -916,6 +916,62 @@ final class ClojureVarLowering {
 			}
 		}
 		return ClojureLowerUtil.list(runtime("ALTER-VAR-ROOT"), var, f, args);
+	}
+
+	/**
+	 * Whether a var expression answers a var a {@code with-local-vars} form made, which
+	 * no {@code #'} site names and whose root is its own
+	 * ({@code %clojure-alter-local-root}): a cell where the form binds it, a {@code doto}
+	 * temporary holding one, or the call of a function whose definition current here
+	 * answers a cell of its own ({@link ClojureLowering#freshVarMakers}; a whole
+	 * program's call names that definition whatever is defined below). An
+	 * {@code alter-var-root} of one asks nothing of the program's var sites. Not where a
+	 * redefinition re-points the calls lowered before it (a session's buffer, a datum
+	 * lowered as the program runs).
+	 * @param ctx the hub
+	 * @param datum the var expression
+	 * @return whether it answers such a var
+	 */
+	static boolean isFreshVar(ClojureLowering ctx, LispVal datum) {
+		if (ctx.repointsRedefinitions()) {
+			return false;
+		}
+		LispVal bare = ClojureLowerUtil.stripMeta(datum);
+		if (bare instanceof LispSymbol symbol) {
+			return ctx.freshVarLocals.contains(symbol.name()) || ctx.isOwnLocalVar(symbol.name());
+		}
+		List<LispVal> call = ClojureLowerUtil.items(bare);
+		if (ctx.freshVarMakers.isEmpty() || call == null || call.isEmpty()
+				|| !(ClojureLowerUtil.stripMeta(call.get(0)) instanceof LispSymbol head) || ctx.isLocal(head.name())) {
+			return false;
+		}
+		String key = ctx.lookupVar(head.name());
+		return key != null && ctx.globals.get(key) == ClojureLowering.Kind.FUNCTION && ctx.freshVarMakers.contains(key);
+	}
+
+	/**
+	 * Records whether the definition of a function just lowered answers a
+	 * {@code with-local-vars} cell of its own ({@link ClojureLowering#freshVarMakers}):
+	 * its body, or the last statement of it, is such a form as the lowering left it
+	 * ({@link ClojureLowering#freshVarAnswers}).
+	 * @param ctx the hub
+	 * @param key the function's var key
+	 * @param body the lowered body of its one arity, or null where it has several or its
+	 * calls go through a value cell
+	 */
+	static void noteFreshVarMaker(ClojureLowering ctx, String key, @Nullable LispVal body) {
+		LispVal answer = body;
+		if (body instanceof LispCons progn && progn.car() instanceof LispSymbol head && head.name().equals("PROGN")) {
+			for (LispVal rest = progn.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+				answer = cell.car();
+			}
+		}
+		if (answer != null && ctx.freshVarAnswers.contains(answer)) {
+			ctx.freshVarMakers.add(key);
+		}
+		else {
+			ctx.freshVarMakers.remove(key);
+		}
 	}
 
 	/** {@code alter-var-root} as a value: its var is computed. */
