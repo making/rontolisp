@@ -245,6 +245,9 @@ faster than its client reads:
 In one that does not await, a call that finds more than 16 MiB waiting waits itself, and
 the instance answers no other request until the client has read on.
 
+The handler of one request may call the responder of another. A head handed over that way
+does not leave at once: the component sends that response whole, once it has ended.
+
 The example above needs no host flags. The one gated surface is `wasi:sockets`:
 a program that reaches the TCP socket layer — `rontolisp:tcp-*`, `usocket`, or
 any quickloaded library that does (Clack applications do) — also imports

@@ -242,13 +242,20 @@ the war and the reactor keep the chunks and send the response whole.**
 - **The component streams**: the head goes by `task.return` from INSIDE the handler, each
   chunk by `-write-behind` (`.kb/wasi-component.md`, "A wait in a wrapper holds the instance"),
   whatever task calls the writer: what the client has yet to take comes to the set of the
-  response's own task (`-write-place`, asked where the responder is called), which awaits the
+  response's own task (`-write-place`, asked where that starts), which awaits the
   body's end (`%http-write-body`). So another request of the instance may write and close, its
   own task over before the client has read. Measured (wasmtime 49 and 51.0.0): a handler that wrote
   a chunk and asked an origin whether the client had read it was told yes
   (`java-http-server-spec.yaml` `/stream`), as the Java subset's taken exchange and Clack's
   writer on the interpreter and the JVM are ("An exchange the application takes" below);
   `--native` answers no.
+- **A head is sent only on the response's own task**, which its place tells (`%serve-handle`): one
+  another request's handler hands to a held responder stays, and the response goes out whole.
+  `task.return` answers the CURRENT task: the held response went to the other request's client and
+  the instance trapped, `called more than once` (measured 2026-12-24, wasmtime 51.0.0; the JDK
+  transports answer each its own). +89 to +105 raw / -1 to +38 gzip of a component, Spring's at
+  `closed` -29 to +46 raw. Pin:
+  `WasmLispCompilerIntegrationTest#httpHandlerServesUnderWasmtimeServe` (`/held`, `/tell`).
 - **The writer answers what the transport's function does of the chunk**, a contract Clack does
   not have (decided 2026-12-23): in a component the future of the client having taken all that
   was written, so a function that answers a future (`async-lambda`) may await it and write no
