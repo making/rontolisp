@@ -43175,13 +43175,14 @@ public final class LispMacroExpander {
 	 * @return {@code true} for a form that reaches {@link #expandListAsSequence}
 	 */
 	public static boolean buildsSequenceOfComputedType(LispCons cons) {
-		if (!(cons.car() instanceof LispSymbol op) || !cons.isProperList()) {
+		if (!(cons.car() instanceof LispSymbol op)) {
 			return false;
 		}
 		if (LispNames.LIST_AS_SEQUENCE_INTERNAL.equals(op.name())) {
 			return true;
 		}
-		if (!LispNames.MAP.equals(op.name())) {
+		// The name before the length: a scan asks this of every tail of every list.
+		if (!LispNames.MAP.equals(op.name()) || !cons.isProperList()) {
 			return false;
 		}
 		List<LispVal> parts = cons.toList();
