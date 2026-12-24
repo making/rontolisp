@@ -287,8 +287,11 @@ and both the printer and the signal message go through it.** `princ`/`~A` answer
   `renderedToString` pre-expands it.
 - The interpreter loads the same generated AST (`ensureConditionReportRuntimeLoaded`) and re-loads
   when the registry changed.
-- **Lite**: the rewrite is per CALL FORM, so a condition reached through a FUNCTION VALUE gets the
-  raw conversion, as a `print-object` method does. `(error "~a" "~a")` prints `~a`.
+- **The interpreter routes a print in the operator's FUNCTION, on the evaluated arguments**
+  (`LispEvaluator.wrapPrintingOperator`), never at the call form: the arguments may make the first
+  condition, define a `print-object` method or load a library that has one (torch, geom, objc), and a
+  function value comes from no form. Pinned by
+  `LispEvaluatorTest#aConditionCarryingRenderedTextReportsItOnce`. `(error "~a" "~a")` prints `~a`.
 
 ## The condition floor is narrowed to what the program can construct
 The compile path shrinks the condition runtime; the interpreter never narrows, and every narrowing

@@ -376,8 +376,7 @@ Traps:
   `SourceLanguage` runs `LispTrees.shieldProgramForm` over every form of a source holding `#<digits>=`,
   and `LispCircularLiteral` wraps a quoted datum whole, an array or `#S` whole, and otherwise the first
   cell on the circle. A grep finds ~320 helpers that walk a form, and those that go through quoted data
-  recurse on the car, so a circle overflowed them one by one (the interpreter's `referencesTorch` on
-  `(print ...)` first, before the quote compilers on the compile path);
+  recurse on the car, so a circle overflowed them one by one (the quote compilers among them);
   behind the atom every pass walks a tree, and nothing new has to learn about circles. Only these see
   inside: `PackageResolver` (`LispTrees.rewriteDatumSymbols`), `StructLiteralFolder`, `evalQuote` and
   `evalAtom`, both quote compilers. A user macro's arguments are unwrapped and its expansion shielded

@@ -6754,7 +6754,7 @@ public final class Environment implements Scope {
 			return str;
 		}));
 		// (object &key ...): the keyword tail never reaches here -- the evaluator wraps
-		// this function (LispEvaluator.wrapPrintCaseOperator) and lowers a tail as the
+		// this function (LispEvaluator.wrapPrintingOperator) and lowers a tail as the
 		// call position does -- so only the missing object is this body's to report.
 		env.defineFunction(LispNames.WRITE_TO_STRING, new LispFunction(LispNames.WRITE_TO_STRING, args -> {
 			requireMinArgCount(LispNames.WRITE_TO_STRING, args, 1);
