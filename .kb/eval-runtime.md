@@ -389,8 +389,9 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   cut (`CHANGES_SYNTAX`). Trap: a constant text holding `read-from-string` (a nested read) is one of them, so the
   pin of this path names none. Pinned by `EvalReferencesTest#aFormReadFromTextTheProgramHoldsNamesWhatTheTextSpells`
   and standalone `eval-names-what-the-text-the-program-holds-spells`.
-- **`compile` and `find-class` have no wrapper a gate holds**: the reference is what injects their runtime, so data
-  spelling one references it where an `eval` can run the form (`INJECTED_BY_REFERENCE`); before,
+- **`compile` and `find-class` have no wrapper a gate holds**: the reference is what injects their runtime, so the
+  program's own data spelling one references it beside its own `eval` (`INJECTED_BY_REFERENCE`; a spliced system's
+  data does not); before,
   `(eval '(find-class 'integer))` was an undefined function. The situations of a quoted `eval-when` are no call
   (`(compile load eval)` referenced `#'compile`, and `#'load` keeps every library definition).
 - **What `Scan` counts as evaluating, spelling and reading** (2026-12-24, `EvalReferencesTest`): a quoted `eval` standing

@@ -257,9 +257,10 @@ public final class EvalReferences {
 		else {
 			operators.addAll(user.widened);
 			operators.addAll(library.widened);
-			// compile and coerce run a definition, which names neither.
+			// compile and coerce run a definition, which names neither, and a spliced
+			// system's data is not what the program's eval runs.
 			for (String name : INJECTED_BY_REFERENCE) {
-				if (spelled.contains(name) && (user.evaluates || library.evaluates)) {
+				if (user.spelled.contains(name) && user.evaluates) {
 					operators.add(name);
 				}
 			}

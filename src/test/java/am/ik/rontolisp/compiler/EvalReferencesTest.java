@@ -96,6 +96,7 @@ class EvalReferencesTest {
 				"FIND-CLASS");
 		assertThat(references("(eval '(eval-when (compile load eval) 1))")).isEmpty();
 		assertThat(references("(coerce x 'list) (print '(find-class compile))")).isEmpty();
+		assertThat(references("(%begin-system) (print '(find-class x)) (%end-system) (eval '(car x))")).isEmpty();
 	}
 
 	@Test
