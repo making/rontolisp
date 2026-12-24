@@ -1178,10 +1178,13 @@ every body, the namespace's own some forty while `clojure.core.async` loads.
   byte-identical; `collections.clj` (696,562), `java-interop.clj` (415,863) and `macros.clj`
   (1,555,892) are +403 B each, the members the stub rows of `RT`, `Compiler` and `Var` gained,
   which a JVM program making a `clojure.lang` stub class carries ("Class values").
-- Found beside it, not done: `class` of a var is `clojure.lang.PersistentList` (the var arm is
-  missing from the tag), so a var object in a form would take `-analyze-form`'s `ISeq` row;
-  `all-ns` in a function of an earlier namespace still answers its call site's names where the
-  program RUNS (pinned snapshots, "Namespaces and project files").
+- `class` of a var is `clojure.lang.Var` ("Vars and metadata"): its wrapper read as a list, so
+  a var object in a form took `-analyze-form`'s `ISeq` row where the oracle takes `:default`.
+- Found beside it, not done: `(isa? clojure.lang.Var clojure.lang.IDeref)` is false (the class
+  has no kind and is no chained class, `ClojureClassBases.isChained`), so a class dispatch
+  finds a row of `clojure.lang.Var` itself but none of its supers; `all-ns` in a function of
+  an earlier namespace still answers its call site's names where the program RUNS (pinned
+  snapshots, "Namespaces and project files").
 - No other Clojure runs tools.analyzer.jvm: cljw stops at `Long/getLong`, ClojureScript and
   ClojureCLR port the analyzer, babashka maps `go` to `thread`.
 
@@ -4759,6 +4762,15 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
 - `with-meta`/`vary-meta` record a shallow copy in the eq table `%clojure-meta-table` under
   `%clojure-meta-guard`, as the var and namespace tables are under theirs (all three made eagerly,
   `.kb/concurrent-served-requests.md`).
+- **`class` of a var is `clojure.lang.Var`**: an arm of the class tag
+  (`ClojureDispatchLowering.classTagForm`) answering the class VALUE, which a `defmethod` of
+  `clojure.lang.Var` stores its row under (a class of no kind and no chain keys by its value),
+  ahead of the list arm a var's cons would take. `ClojureArms.Family.VAR` folds it from a
+  program making no var; its producers are the six library functions that reach a `(list
+  :C%VAR ...)` (`%clojure-var`, `-var-dynamic`, `-local-var`, `-intern`, `-intern-v`,
+  `-intern-bare`; a call-graph census of `clojure.lisp`, 2026-12-24). The protocol tag needs
+  no arm: a protocol extended to `clojure.lang.Var` already found a var. Pins: clojure-spec
+  `var-get-answers-the-root-of-a-var`, `ClojureArmsTest#theUnboundRootFamilyStripsOnlyItsOwnArms`.
 - **Symbols carrying metadata.** A Clojure symbol is an interned CL symbol, so no metadata can sit
   on it: a symbol carrying metadata is a wrapper `(:C%SYMBOL sym meta)`, which every verb taking a
   symbol reads as its bare symbol through an arm of `ClojureArms.Family.SYMBOL_META` (`=`'s before

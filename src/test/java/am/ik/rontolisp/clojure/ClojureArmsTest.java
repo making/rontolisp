@@ -113,6 +113,17 @@ class ClojureArmsTest {
 				ClojureArms.Family.UNBOUND))
 			.isInstanceOf(IllegalStateException.class)
 			.hasMessageContaining("unbound-root test where it cannot fold");
+		// a var's own class arm goes from a program making no var: #'x, a dynamic var's
+		// site, a with-local-vars cell and intern make one
+		List<LispVal> vars = read(
+				"(cond ((rontolisp::%clojure-var-value-p x) (rontolisp::%clojure-var-class)) ((consp x) :list))");
+		assertThat(ClojureArms.strip(vars, ClojureArms.Family.VAR).stream().map(LispVal::print))
+			.containsExactly("(COND ((CONSP X) :LIST))");
+		for (String producer : List.of("(rontolisp::%clojure-var \"user/x\" (lambda () x) nil)",
+				"(rontolisp::%clojure-var-dynamic n g m d)", "(rontolisp::%clojure-local-var \"user/x\" box)",
+				"(rontolisp::%clojure-intern ns 'x)", "#'rontolisp::%clojure-intern-v")) {
+			assertThat(ClojureArms.scan(read(producer), ClojureArms.Family.VAR).builds()).as(producer).isTrue();
+		}
 	}
 
 	@Test

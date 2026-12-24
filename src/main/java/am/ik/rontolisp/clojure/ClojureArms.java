@@ -934,6 +934,19 @@ public final class ClojureArms {
 				Set.of()),
 
 		/**
+		 * A var -- {@code (:C%VAR name cell)} --, whose class {@code class} and a class
+		 * dispatch read through the class tag's arm
+		 * ({@link ClojureDispatchLowering#VAR_VALUE_P}): {@code clojure.lang.Var}, where
+		 * the wrapper would read as a list. Only {@code #'x}, a dynamic var's site, a
+		 * {@code with-local-vars} cell and {@code intern} make one.
+		 */
+		VAR("var", Set.of(ClojureDispatchLowering.VAR_VALUE_P), Set.of(), Map.of(),
+				Set.of("RONTOLISP::%CLOJURE-VAR", "RONTOLISP::%CLOJURE-VAR-DYNAMIC", "RONTOLISP::%CLOJURE-LOCAL-VAR",
+						"RONTOLISP::%CLOJURE-INTERN", "RONTOLISP::%CLOJURE-INTERN-V",
+						"RONTOLISP::%CLOJURE-INTERN-BARE"),
+				Set.of()),
+
+		/**
 		 * A record, deftype or reify whose body overrides {@code Object}'s
 		 * {@code toString}, {@code equals} or {@code hashCode}, which {@code str}, the
 		 * printer, {@code =} and the instance calls read: only the store of such a row

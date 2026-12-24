@@ -10593,6 +10593,8 @@ cases:
     # (tools.analyzer's dynamic? and create-var). A var keys a map or a set by its
     # identity, found through another site of it (each site re-points what the var
     # reads; spec.test.alpha's instrumented-vars, an atom of a map keyed by vars).
+    # class of a var is clojure.lang.Var, which a class dispatch finds a row of and
+    # takes the default without one (tools.analyzer's -analyze-form), never a seq's.
     source: |
       (def vg-x 5)
       (def ^:dynamic *vg-d* 1)
@@ -10608,6 +10610,13 @@ cases:
       (def vg-keys {#'vg-x :x #'vg-f :f})
       (defn vg-key-of [] [(get vg-keys #'vg-x) (get vg-keys #'vg-f) (contains? #{#'vg-f} #'vg-f) (count (assoc vg-keys #'vg-x :y))])
       (prn (vg-key-of))
+      (defmulti vg-kind class)
+      (defmethod vg-kind clojure.lang.Var [_] :var)
+      (defmethod vg-kind clojure.lang.ISeq [_] :seq)
+      (defmulti vg-form class)
+      (defmethod vg-form clojure.lang.ISeq [_] :seq)
+      (defmethod vg-form :default [_] :other)
+      (prn (class #'vg-x) (= (class #'vg-x) clojure.lang.Var) (vg-kind #'vg-x) (vg-kind '(1)) (vg-form #'vg-x))
     expected: |
       5 1 7 true
       9 9
@@ -10615,6 +10624,7 @@ cases:
       :refused :refused :refused
       true false true reading vg-x reading/vg-x true false false true true false clojure.core inc
       [:x :f true 2]
+      clojure.lang.Var true :var :seq :other
   - name: print-length-level-and-readably-shape-the-printer
     # Oracle-identical (clj 1.12.6): *print-length* cuts a seq, vector, map, set, sorted
     # collection or record after that many members with ... (an infinite seq realizes only

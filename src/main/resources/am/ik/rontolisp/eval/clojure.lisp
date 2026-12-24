@@ -16363,6 +16363,15 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
   "Whether X is the (:C%VAR name cell) var #'x lowers to."
   (and (consp x) (eq (car x) :C%VAR)))
 
+;; Whether X is a var, where class answers its class for it: the arm test of the
+;; var family (clojure/ClojureArms), which a program making no var sheds.
+(defun rontolisp::%clojure-var-value-p (x) (rontolisp::%clojure-var-p x))
+
+;; What the arm answers: the class value of clojure.lang.Var, which a defmethod of
+;; the class stores its row under.
+(defun rontolisp::%clojure-var-class ()
+  (rontolisp::%clojure-class-value "clojure.lang.Var"))
+
 (defvar rontolisp::%clojure-var-generations
   (make-hash-table :test 'equal)
   "The definition each interned var's metadata came from: an equal table from
