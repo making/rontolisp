@@ -319,7 +319,7 @@ class LispPreludeLibraryTest {
 		assertThat(natives).isEqualTo(new java.util.TreeSet<>(LispPreludeLibrary.INTERPRETER_NATIVE))
 			.contains("MACRO-FUNCTION", "COMPILER-MACRO-FUNCTION", "%SET-COMPILER-MACRO-FUNCTION", "MACROEXPAND",
 					"MACROEXPAND-1", "RONTOLISP::%MACROEXPAND-ALL")
-			.hasSize(28);
+			.hasSize(29);
 		// Two more it binds to nothing and defines the first time a program read back
 		// names them, as the operations a compile wrote them for: guarded all the same,
 		// and no built-in to anything a compile reads.
