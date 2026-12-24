@@ -307,7 +307,7 @@ byte 0, so `cl-user`'s `||` is spelled `CL-USER::` (`LispSymbol.CL_USER_EMPTY_NA
 - **A runtime `(export ...)`/`(unexport ...)`** compiles to its arguments for effect, a check that the
   package exists (`.kb/packages.md`, "Runtime tier") and `t` (`expandRuntimeExport`) unless the program can
   mutate packages (`runtimePackagesMutable`); then it is
-  `%runtime-package-op`, which signals `package-error` for a symbol not accessible in the package, a
+  `%runtime-export-op`, which signals `package-error` for a symbol not accessible in the package, a
   user package's own different symbol of that name (`%runtime-export-check`), and, on a baked package,
   a symbol outside its accessible universe or own spelling (`%baked-export-check`; its users are not
   checked). `unintern` of a shadowing symbol uncovering two inherited ones signals too. The checks add

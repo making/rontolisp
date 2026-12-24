@@ -45148,11 +45148,11 @@ standalone:
       T
   - name: lone-shadow
     source: |
-      (print (shadow 'ci-lone-foo))
+      (print (list (shadow 'ci-lone-foo) (shadow 'ci-lone-foo :keyword)))
       (print (handler-case (shadow 'ci-lone-foo "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
-      T
+      (T T)
       ("CI-LONE-NOPE" "SHADOW: no such package: CI-LONE-NOPE")
   - name: a-comma-in-a-backquoted-vector
     source: |
@@ -45192,19 +45192,19 @@ standalone:
       (T T)
   - name: lone-shadowing-import
     source: |
-      (print (shadowing-import 'ci-lone-foo))
+      (print (list (shadowing-import 'ci-lone-foo) (shadowing-import 'ci-lone-foo :keyword)))
       (print (handler-case (shadowing-import 'ci-lone-foo "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
-      T
+      (T T)
       ("CI-LONE-NOPE" "SHADOWING-IMPORT: no such package: CI-LONE-NOPE")
   - name: lone-unintern
     source: |
-      (print (unintern 'car))
+      (print (list (unintern 'car) (unintern :ci-lone-foo :keyword) (unintern 'car :keyword)))
       (print (handler-case (unintern 'car "CI-LONE-NOPE")
                (package-error (c) (list (package-error-package c) (princ-to-string c)))))
     stdout: |
-      NIL
+      (NIL T NIL)
       ("CI-LONE-NOPE" "UNINTERN: no such package: CI-LONE-NOPE")
   - name: runtime-package-export-unexport-unintern-checks
     source: |
@@ -45243,6 +45243,32 @@ standalone:
         (print (handler-case (funcall thunk)
                  (package-error (c) (list (package-error-package c) (princ-to-string c))))))
       (print (find-package "CI-CHK-Z"))
+      (defvar *k* :keyword)
+      (make-package "CI-CHK-Q" :use nil)
+      (print (list (export :ci-chk-k1 *k*) (unexport :ci-chk-k1 *k*) (import 'ci-chk-k2 *k*) (shadow "CI-CHK-K3" *k*)
+                   (shadowing-import 'ci-chk-k4 *k*) (unintern :ci-chk-k1 *k*) (unintern 'ci-chk-k5 *k*) (unuse-package :cl *k*)
+                   (use-package *k* "CI-CHK-Q") (unuse-package *k* "CI-CHK-Q")))
+      (print (list (perr (lambda () (export 'ci-chk-k6 *k*))) (perr (lambda () (use-package :cl *k*)))))
+      (let* ((c (make-package "CI-CHK-C" :use nil)) (d (make-package "CI-CHK-D" :use nil))
+             (s (intern "S" c)) (u (intern "U" c)) (acc nil))
+        (import s d)
+        (delete-package c)
+        (print (list (import u d) (shadowing-import u d) (eq (find-symbol "S" d) s) (eq (find-symbol "U" d) u)
+                     (export s d) (unintern s d) (use-package d d) (eq (intern "U" d) u)))
+        (do-symbols (x d) (push x acc))
+        (print (equal acc (list u)))
+        (print (let ((*package* d))
+                 (delete-package d)
+                 (list (perr (lambda () (shadow "X"))) (perr (lambda () (intern "X")))))))
+      (make-package "CI-CHK-U" :use nil)
+      (use-package :cl "CI-CHK-U")
+      (import '(ci-chk-l1 ci-chk-l2) "CI-CHK-U")
+      (shadowing-import 'ci-chk-l3 "CI-CHK-U")
+      (export 'ci-chk-l1 "CI-CHK-U")
+      (use-package "CI-CHK-U")
+      (unuse-package "CI-CHK-U")
+      (print (mapcar (lambda (n) (multiple-value-list (find-symbol n "CI-CHK-U")))
+                     '("CI-CHK-L1" "CI-CHK-L2" "CI-CHK-L3" "CAR")))
     stdout: |
       :PERR
       :PERR
@@ -45265,6 +45291,12 @@ standalone:
       ("CI-CHK-NOPE" "RENAME-PACKAGE: no such package: CI-CHK-NOPE")
       (:CI-CHK-NOPE "PACKAGE-NICKNAMES: no such package: CI-CHK-NOPE")
       NIL
+      (T T T T T T NIL T T T)
+      (:PERR :PERR)
+      (T T T T T T T T)
+      T
+      (:PERR :PERR)
+      ((CI-CHK-L1 :EXTERNAL) (CI-CHK-L2 :INTERNAL) (CI-CHK-L3 :INTERNAL) (CAR :INHERITED))
   - name: with-package-iterator-agrees-with-find-symbol-and-refuses-bad-types
     source: |
       (defvar *bad* nil)

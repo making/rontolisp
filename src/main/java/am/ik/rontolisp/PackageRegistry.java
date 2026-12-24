@@ -967,6 +967,9 @@ public final class PackageRegistry {
 
 	private final Map<String, LispPackage> packages = new HashMap<>();
 
+	/** {@link #externalsOf What} the deleted and the renamed packages exported. */
+	private final Map<String, Set<String>> goneExternals = new HashMap<>();
+
 	/**
 	 * The built-in package nicknames, mapping each nickname to the canonical package
 	 * name: the standard Common Lisp names ({@code common-lisp} for {@code cl},
@@ -2018,11 +2021,34 @@ public final class PackageRegistry {
 	 * @throws LispPackageException if no such package is registered
 	 */
 	public LispPackage get(String name) {
-		LispPackage pkg = this.packages.get(canonicalName(name));
+		LispPackage pkg = find(name);
 		if (pkg == null) {
 			throw new LispPackageException("No such package: " + name);
 		}
 		return pkg;
+	}
+
+	/**
+	 * Returns the package with the given name (or nickname), or null when none is
+	 * registered: a use list or an import may name one that was deleted or renamed since,
+	 * or {@code KEYWORD}, which is no registration.
+	 * @param name the package name
+	 * @return the package, or null
+	 */
+	public @Nullable LispPackage find(String name) {
+		return this.packages.get(canonicalName(name));
+	}
+
+	/**
+	 * The external names of a package. One that was deleted or renamed keeps those it had
+	 * then: its symbols outlive it, and the colon they are spelled with is decided by
+	 * them.
+	 * @param name the package name
+	 * @return the names, empty for a package there never was
+	 */
+	public Set<String> externalsOf(String name) {
+		LispPackage pkg = find(name);
+		return pkg != null ? pkg.externals() : this.goneExternals.getOrDefault(name, Set.of());
 	}
 
 	/**
@@ -2064,9 +2090,11 @@ public final class PackageRegistry {
 	 * @return {@code true} when a registration was removed
 	 */
 	public boolean remove(String canonicalName) {
-		if (this.packages.remove(canonicalName) == null) {
+		LispPackage pkg = this.packages.remove(canonicalName);
+		if (pkg == null) {
 			return false;
 		}
+		this.goneExternals.put(canonicalName, pkg.externals());
 		modified();
 		this.nicknames.entrySet().removeIf(entry -> entry.getValue().equals(canonicalName));
 		this.localNicknames.remove(canonicalName);
@@ -2210,6 +2238,7 @@ public final class PackageRegistry {
 		if (pkg == null) {
 			throw new LispPackageException("No such package: " + oldName);
 		}
+		this.goneExternals.put(oldName, pkg.externals());
 		modified();
 		this.nicknames.entrySet().removeIf(entry -> entry.getValue().equals(oldName));
 		boolean runtime = this.runtimePackages.remove(oldName);
