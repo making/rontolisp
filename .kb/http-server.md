@@ -198,13 +198,13 @@ response, 30 us a written one (2026-12-24, load 200).
     component, `--native`, a Worker (the envelope's too) and a war; ci-spec
     `http-response-normalizer` (packed, and a copy).
   - Size against a writer's chunk unchecked and three drains of their own, raw / `gzip -9`
-    (2026-12-24): the 29 served components -720 to -4,139 / -86 to -1,151, the 27 Workers at
-    `closed` -757 to +65 / -442 to +116, the 19 of `size-report` at `size` -1,204 to +9 / -705 to
-    +241, Spring's three components -1,143 to -1,884 / -953 to -2,055, their Workers -773 to +116 /
-    -662 to +432. What grows is five Workers of Java's (`mvcfn` +65, `http/Server` +43, `httpbin`
-    +42, `hello-blobstore` +38, `rest-controller` +116) and `httpbin-component`'s module (+9): the
-    type test stood inline in the normalizer, its one place, and is a function now. The directive's
-    served class 62,963 -> 62,798 B, `RontoHttpClack` 11,892 -> 10,713 B.
+    (2026-12-24): the 29 served components -731 to -4,143 / -64 to -1,147, the 27 Workers at
+    `closed` -929 to +54 / -586 to -1, the 19 of `size-report` at `size` -1,207 to +15 / -740 to
+    +415, Spring's three components -1,143 to -1,884 / -953 to -2,055, their Workers -773 to +116 /
+    -662 to +432. What grows is Workers of Java's (`rest-controller` +116, seven of the examples +6
+    to +54) and `httpbin-component`'s module (+15): the type test stood inline in the normalizer, its
+    one place, and is a function now. The directive's served class 62,963 -> 62,798 B,
+    `RontoHttpClack` 11,892 -> 10,713 B.
   - Measured larger, so not made: the type tested on the copy (`simple-array`, +0.2 KB), and a join
     written into `%http-chunks-join` (+0.4 to +3.7 KB: `replace`'s general arms come back;
     `%http-octets-join` is the prelude's `%octets-join` word for word, so the two are one function).
