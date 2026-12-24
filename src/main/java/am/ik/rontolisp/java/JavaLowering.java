@@ -5447,7 +5447,8 @@ final class JavaLowering implements JavaEmitter.Context {
 					throw error(pos, "non-static variable " + name + " cannot be referenced from a static context");
 				}
 				JavaClass.Capture capture = capture(reader, name, local);
-				return new CaptureRef(new Typed(list(slotAccessor(reader, capture.slot()), THIS), local.type()));
+				return new CaptureRef(
+						new Typed(list(slotAccessor(reader, capture.slot()), instance(reader, THIS)), local.type()));
 			}
 			if (scope.boundary != null) {
 				crossed = scope.boundary;
@@ -5461,7 +5462,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (reader == null) {
 					reader = type;
 				}
-				path = type.hasOuterInstance() && path != null ? list(slotAccessor(type, outerSlot(type)), path) : null;
+				path = type.hasOuterInstance() && path != null
+						? list(slotAccessor(type, outerSlot(type)), instance(type, path)) : null;
 				type = type.outer;
 			}
 		}
@@ -5471,7 +5473,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				return new FieldRef(field, field.isStatic ? null : path, type);
 			}
 			hidden = hidden != null ? hidden : field;
-			path = type.hasOuterInstance() && path != null ? list(slotAccessor(type, outerSlot(type)), path) : null;
+			path = type.hasOuterInstance() && path != null
+					? list(slotAccessor(type, outerSlot(type)), instance(type, path)) : null;
 			type = type.outer;
 		}
 		List<JavaClass> owners = imported(name, owner -> field(owner, name) instanceof Field field && field.isStatic);
@@ -5563,7 +5566,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (type == wanted) {
 				return path;
 			}
-			path = type.hasOuterInstance() ? list(slotAccessor(type, outerSlot(type)), path) : null;
+			path = type.hasOuterInstance() ? list(slotAccessor(type, outerSlot(type)), instance(type, path)) : null;
 		}
 		return null;
 	}
@@ -7384,6 +7387,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public boolean inLibrary() {
+		return this.unit.source().library();
+	}
+
+	@Override
 	public boolean reaches(String member) {
 		return asked("reaches " + member, () -> this.classes.session || this.classes.reachedMembers.contains(member));
 	}
@@ -7629,14 +7637,17 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public LispVal library(String className, String name, List<LispVal> arguments) {
 		JavaClass owner = this.classes.library(className);
-		for (Method method : owner.methods) {
-			if (method.isStatic && method.name.equals(name) && method.parameters.size() == arguments.size()) {
-				called(method);
-				uses(owner);
-				return form(JavaNames.function(method), arguments);
-			}
+		List<Method> named = owner.methods.stream()
+			.filter(method -> method.isStatic && method.name.equals(name)
+					&& method.parameters.size() == arguments.size())
+			.toList();
+		if (named.size() != 1) {
+			throw new IllegalStateException(className + " has " + named.size() + " methods " + name + " of "
+					+ arguments.size() + " arguments, and one is called");
 		}
-		throw new IllegalStateException(className + " has no " + name + " of " + arguments.size() + " arguments");
+		called(named.get(0));
+		uses(owner);
+		return form(JavaNames.function(named.get(0)), arguments);
 	}
 
 	@Override
@@ -8411,6 +8422,24 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * The object a field is read from, declared an instance of the field's class where it
+	 * is {@code this}: the calls the lowering writes hand a body no {@code null} and
+	 * nothing that is no object, so a backend may read the slot with no test of what it
+	 * is handed ({@code .kb/java-frontend.md}, "The decisions"). Not in a file Common
+	 * Lisp loads, whose callers hand a body anything.
+	 */
+	private LispVal instance(Field field, LispVal object) {
+		return instance(field.owner, object);
+	}
+
+	/**
+	 * The same of a slot of {@code type}'s own: a local it holds, the instance around it.
+	 */
+	private LispVal instance(JavaClass type, LispVal object) {
+		return !this.loaded && THIS.equals(object) ? list(cl("the"), JavaNames.structure(type), object) : object;
+	}
+
+	/**
 	 * A field read.
 	 * @param site the type it is read through, which gives the type parameters of the
 	 * field's class their arguments, or {@code null} for a static field
@@ -8441,7 +8470,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					return instanceConstantTyped(constant, field.type);
 				}
 			}
-			LispVal read = list(JavaNames.accessor(field), Objects.requireNonNull(object));
+			LispVal read = list(JavaNames.accessor(field), instance(field, Objects.requireNonNull(object)));
 			if (isVolatile(field)) {
 				// the object first: only the read itself is ordered among the threads
 				List<LispVal> bindings = new ArrayList<>();
@@ -9520,7 +9549,12 @@ final class JavaLowering implements JavaEmitter.Context {
 					LispVal stored = stabilized(value, true, held);
 					return bound(held, ordered(call("setf", list(JavaNames.accessor(field), target), stored)));
 				}
-				return call("setf", read.form(), value);
+				// the place is the object's own: the declaration is the read's alone
+				return call("setf",
+						THIS.equals(object) && read.form() instanceof LispCons declared
+								&& declared.car().equals(JavaNames.accessor(field)) ? list(declared.car(), THIS)
+										: read.form(),
+						value);
 			}
 			this.effects.writes.add(field);
 			LispVal global = JavaNames.global(field);
@@ -25296,7 +25330,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * stream answers itself -- of a call or of a method reference --, or {@code null}:
 	 * the field's object is not made for such a call, so a program that only prints holds
 	 * no class of the library's streams. A {@code printf} whose value is used is the
-	 * object's.
+	 * object's, and so is every call where the program replaces a stream.
 	 */
 	private @Nullable Typed directReceiver(@Nullable Expression target, String name, boolean discard) {
 		Field field = null;
@@ -25309,7 +25343,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			// a static import of the field
 			field = imported.field();
 		}
-		if (field == null || field.direct == null) {
+		if (field == null || field.direct == null || reaches(JavaIntrinsics.OUT_REPLACE)) {
 			return null;
 		}
 		List<Method> answered = methods(((ClassType) field.direct.type()).declaration(), name);
@@ -25937,6 +25971,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			type = (ClassType) resolved.returnType();
 		}
 		else {
+			if (type.equals(this.stringType) && creation.arguments().size() == 1
+					&& creation.arguments().get(0) instanceof New argument && argument.outer() == null) {
+				// new String(new StringBuffer(..)): the constructor joins with the class
+				type(argument.type());
+			}
 			resolved = resolve(reachable(constructors(made)), type, explicit, creation.arguments(), null,
 					"constructor " + made.simpleName(), made, pos);
 			uncheckedCall(resolved.method(), type, callCaret(pos, null));

@@ -3,7 +3,9 @@
 Declarations are NOT pure no-ops: on wasm-GC a `(declare (type ...))` (or a `defstruct` slot
 `:type`) drives single-arm array-access EMISSION, an integer range (or a `the` of one) a raw
 value with no fallback ("Declared integer ranges" below) and a float type an f64 local and raw
-float arithmetic ([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "Declared floats"); on the JVM
+float arithmetic ([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "Declared floats"), and a
+structure's name in a `(the structure form)` under one of its slot readers the read with no miss
+([defstruct.md](defstruct.md), "A call of a predicate or a reader is the primitive"); on the JVM
 a `(declare (type double-float ...))` routes arithmetic onto the unboxed IEEE path
 ([jvm-double-arithmetic.md](jvm-double-arithmetic.md)), an integer range makes a fused leaf a
 cast with no bail and an array type makes a fused read or store take its representation's arm
@@ -22,7 +24,8 @@ representation meets the contradicting value, never a silently coerced or wrong 
 
 - wasm-GC: an uncatchable `ref.cast` TRAP at the access (a checked signal would cost the dispatch
   bytes the feature removes); for an integer range the cast or an `unreachable` at an unbox or a
-  store, for a float the cast at a store, a parameter's entry or a routed read. JVM: a
+  store, for a float the cast at a store, a parameter's entry or a routed read, for a structure
+  the cast at the slot read (the speed levels; the size levels' call signals the `type-error`). JVM: a
   `checkcast java/lang/Double` (`java/lang/Long` for an integer range) failure, surfaced as a
   CATCHABLE Lisp error -- catchability is a side effect, not a promise. One softening on both:
   an integer LITERAL assigned to a declared float variable widens at compile time.
@@ -145,6 +148,39 @@ Four sources (`WasmArrayCompiler.arrayKindOfExpr`):
   accessor.
 - Emission at EVERY optimize level, in the generic (array, index, value) order; a false declaration
   may observe index/value side effects before the cast traps -- inside UB.
+- **A parameter pinned to a packed kind is cast once** (`WasmPackedViews`, the speed levels): a
+  required parameter a declaration pins to a simple array of `(unsigned-byte 8|16|32)`, not nil's
+  stand-in, an ordinary local the body never assigns (`WasmCountedLoopCompiler.rebindsName`: a
+  store through `aref` or a struct accessor is no assignment of it) and accesses twice, an access
+  in a loop counted twice, is cast where the function starts into a `(ref null T)` local of a
+  run of its own (`Ctx.packedViews`, by the parameter's slot, so a binding that shadows the name
+  has none). `WasmPackedViews.push` writes that local at every site of the kind where it wrote
+  `local.get; ref.cast`, and `evalArray` hands a site the parameter's own slot. **Why**: the
+  engine tests an `eqref` local's type at each cast and merges none (twelve instructions, four
+  loads), and a site in a module that reports bounds casts twice. **A false declaration traps
+  at the entry** where it trapped at the first access; nil passes the cast (`ref.cast (ref null
+  T)`) and is answered where it is read, as before (a library's unread nil). Measured
+  2026-12-24 (wasmtime 51): ironclad PBKDF2, 40 derivations of 4096 rounds, 5.68 -> 4.12 s of
+  CPU at the median, 4.69 -> 3.29 at the best (alternating, load 43-57); `update-sha256-block`
+  20,630 -> 20,101 B (190 fewer casts), a module of `xor-into` alone +11 B (three vectors read
+  once each in a loop: three casts and a run of locals for six casts fewer). Left as they were: a `let`
+  binding, a struct slot's accessor (`(sha256-block state)`), a constant's table (a `ref.test`
+  and a cast a round of `update-sha256-block`), the size level. Pins:
+  `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`
+  (an unread general vector traps at the entry and answers at size; nil unread answers; a
+  lambda's parameter of the name has no view).
+- **A declared dimension bounds a subscript its range proves below it** (`Pin.length`, the one
+  dimension `(simple-array element (n))` spells; not of nil's stand-in): a fused direct read
+  (`ArefLeaf.length`, a constant's own length as before) and a raw-subscript store of a packed
+  vector then make no comparison of their own, in a module that reports bounds too. A vector
+  shorter than its declaration says is a false declaration, trapped by the engine's check where
+  the report stood. Every level. Measured 2026-12-24 (wasmtime 51): the ironclad component
+  1,049,797 -> 1,042,309 B (gzip 239,426 -> 238,400), `update-sha256-block` 20,101 -> 17,677,
+  `sha256-expand-block` 376 -> 254 (its store keeps the comparison: a counted variable's range
+  holds the value it leaves the loop with); no function grew; 20,000 message schedules 98.9 ->
+  69.8 M fuel; a PBKDF2 derivation's CPU time within the noise of a machine at load 68-94. Pins:
+  `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`
+  (the budget; a vector of two declared four traps).
 - **`(simple-array double-float dims)` with the rank spelled** is read beside the pins
   (`DeclaredArrayTypes.doubleArrayRank`, any rank): the variable is unpacked once where the
   declaration holds and its element accesses are raw f64 ([wasm-unboxed-locals.md](wasm-unboxed-locals.md),
@@ -168,7 +204,8 @@ What the Java front end lowers every `int` and `long` operation to (`.kb/java-fr
   X)` of a leaf. `emitTrustedUnbox` checks only what the representation does not prove, then
   `unreachable`. It is not a guard of an order boundary (`pendingGuard`).
 - **An exact local over a declared range** (`RawLocal.declared`): a declared `let` binding or
-  required parameter, only where nothing captures it, only `setq`/`setf` assign it and it is **read
+  required parameter, only where nothing captures it, only `setq`/`setf` assign it (an `incf` or
+  `decf` of it is one) and it is **read
   mostly raw** (`DeclaredIntegerTypes.readMostlyRaw`, the JVM's rule too): every other read boxes it
   again, past the fixnum range an allocation each. Measured: every declared variable raw beat none
   (Booking 1,143,837 -> 1,136,369 B), the rule beat that (1,133,686), every declared parameter raw

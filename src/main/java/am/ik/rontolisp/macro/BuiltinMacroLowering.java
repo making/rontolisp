@@ -24,7 +24,14 @@ import org.jspecify.annotations.Nullable;
  * the consumer would have produced. The stance is {@code SpecialVarCollector}'s:
  * expansion is context-free here but the consumers expand with context, so a form the
  * expander rejects (it may validate shapes the compiler checks later) stays as it is, and
- * the pass never throws on a program the consumers accept.
+ * the pass never throws on a program the consumers accept. So does a form whose expansion
+ * takes from its consumer what is not known here
+ * ({@code LispMacroExpander.CONTEXT_FREE}): the program's classes -- a write of a
+ * {@code slot-value} place ({@code setf}, {@code incf}, {@code push}, a
+ * {@code with-slots} body's), a {@code typecase} clause of a class a program may extend
+ * ({@code error}, {@code standard-object}, {@code structure-object}, {@code stream}) --
+ * and whether a variable may hold a string, which a store into its element ({@code aref},
+ * {@code elt}, {@code row-major-aref}) then sets.
  *
  * <p>
  * Shadowing: a {@code flet}/{@code labels}/{@code macrolet}/{@code symbol-macrolet}-local
@@ -55,7 +62,16 @@ public final class BuiltinMacroLowering {
 	 * @return the lowered form, the same reference where nothing changed
 	 */
 	public static LispVal lower(LispVal form) {
-		return walk(form, Set.of());
+		// No program is around the form here: an expansion that needs its classes, or
+		// to know that strings exist, is the consumer's (LispMacroExpander.CONTEXT_FREE).
+		Boolean outer = LispMacroExpander.CONTEXT_FREE.get();
+		LispMacroExpander.CONTEXT_FREE.set(Boolean.TRUE);
+		try {
+			return walk(form, Set.of());
+		}
+		finally {
+			LispMacroExpander.CONTEXT_FREE.set(outer);
+		}
 	}
 
 	private static LispVal walk(LispVal form, Set<String> shadowed) {
@@ -76,6 +92,11 @@ public final class BuiltinMacroLowering {
 			// Declarations carry type specifiers, whose (and ...) is a type union, not
 			// the logical form -- and no code: nothing in them to lower.
 			case LispNames.DECLARE, LispNames.DECLAIM, LispNames.PROCLAIM -> cons;
+			// The correctable operators: the dispatch's expansion of one is the fallback
+			// that signals and offers nothing, where a consumer's establishes the
+			// store-value (or continue) restart over its restart runtime. Whole, since a
+			// clause's keys and a type specifier are data.
+			case LispNames.CCASE, LispNames.CTYPECASE, LispNames.CHECK_TYPE, LispNames.ASSERT -> cons;
 			// (the type form...): the type specifier is data, the value forms are code.
 			case LispNames.THE, LispNames.LAMBDA -> walkFrom(cons, 2, shadowed);
 			// (let (binding...) body...) / let*: the binding names are shapes, the

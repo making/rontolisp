@@ -1,0 +1,28 @@
+same: true
+same in a thread: true
+class: java.util.concurrent.ThreadLocalRandom true
+seed: java.lang.UnsupportedOperationException
+bound 0: java.lang.IllegalArgumentException: bound must be positive
+bounds: java.lang.IllegalArgumentException: bound must be greater than origin
+long 0: java.lang.IllegalArgumentException: bound must be positive
+long bounds: java.lang.IllegalArgumentException: bound must be greater than origin
+double 0: java.lang.IllegalArgumentException: bound must be finite and positive
+double bounds: java.lang.IllegalArgumentException: bound must be greater than origin
+double nan: java.lang.IllegalArgumentException: bound must be finite and positive
+double inf: java.lang.IllegalArgumentException: bound must be greater than origin
+float 0: java.lang.IllegalArgumentException: bound must be finite and positive
+ints -1: java.lang.IllegalArgumentException: size must be non-negative
+ints bounds: java.lang.IllegalArgumentException: bound must be greater than origin
+doubles bounds: java.lang.IllegalArgumentException: bound must be greater than origin
+gauss: java.lang.IllegalArgumentException: standard deviation must be non-negative
+gauss nan: NaN
+gauss 0: 7.0
+range: in
+range neg: in
+all: [0, 1, 2, 3, 4, 5]
+stream: [0, 1, 2, 3]
+exp: true
+mean: true
+shuffle: [1, 2, 3, 4]
+bytes: 5
+memory: true

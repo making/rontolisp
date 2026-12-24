@@ -1,0 +1,108 @@
+indexOf  -1 java.lang.NullPointerException
+lastIndexOf  -1 java.lang.NullPointerException
+startsWith  -1 false
+sb.indexOf  -1 java.lang.NullPointerException
+sb.lastIndexOf  -1 java.lang.NullPointerException
+sb.replace  -1 java.lang.StringIndexOutOfBoundsException
+sb.replace to  -1 java.lang.StringIndexOutOfBoundsException
+indexOf  0 java.lang.NullPointerException
+lastIndexOf  0 java.lang.NullPointerException
+startsWith  0 java.lang.NullPointerException
+sb.indexOf  0 java.lang.NullPointerException
+sb.lastIndexOf  0 java.lang.NullPointerException
+sb.replace  0 java.lang.NullPointerException
+sb.replace to  0 java.lang.StringIndexOutOfBoundsException
+indexOf  1 java.lang.NullPointerException
+lastIndexOf  1 java.lang.NullPointerException
+startsWith  1 java.lang.NullPointerException
+sb.indexOf  1 java.lang.NullPointerException
+sb.lastIndexOf  1 java.lang.NullPointerException
+sb.replace  1 java.lang.StringIndexOutOfBoundsException
+sb.replace to  1 java.lang.StringIndexOutOfBoundsException
+indexOf  3 java.lang.NullPointerException
+lastIndexOf  3 java.lang.NullPointerException
+startsWith  3 java.lang.NullPointerException
+sb.indexOf  3 java.lang.NullPointerException
+sb.lastIndexOf  3 java.lang.NullPointerException
+sb.replace  3 java.lang.StringIndexOutOfBoundsException
+sb.replace to  3 java.lang.StringIndexOutOfBoundsException
+indexOf  4 java.lang.NullPointerException
+lastIndexOf  4 java.lang.NullPointerException
+startsWith  4 java.lang.NullPointerException
+sb.indexOf  4 java.lang.NullPointerException
+sb.lastIndexOf  4 java.lang.NullPointerException
+sb.replace  4 java.lang.StringIndexOutOfBoundsException
+sb.replace to  4 java.lang.StringIndexOutOfBoundsException
+indexOf  9 java.lang.NullPointerException
+lastIndexOf  9 java.lang.NullPointerException
+startsWith  9 java.lang.NullPointerException
+sb.indexOf  9 java.lang.NullPointerException
+sb.lastIndexOf  9 java.lang.NullPointerException
+sb.replace  9 java.lang.StringIndexOutOfBoundsException
+sb.replace to  9 java.lang.StringIndexOutOfBoundsException
+indexOf  java.lang.NullPointerException
+lastIndexOf  java.lang.NullPointerException
+startsWith  java.lang.NullPointerException
+endsWith  java.lang.NullPointerException
+concat  java.lang.NullPointerException
+contains  java.lang.NullPointerException
+replace of  java.lang.NullPointerException
+replace by  java.lang.NullPointerException
+sb.indexOf  java.lang.NullPointerException
+sb.lastIndexOf  java.lang.NullPointerException
+indexOf abc -1 java.lang.NullPointerException
+lastIndexOf abc -1 java.lang.NullPointerException
+startsWith abc -1 false
+sb.indexOf abc -1 java.lang.NullPointerException
+sb.lastIndexOf abc -1 java.lang.NullPointerException
+sb.replace abc -1 java.lang.StringIndexOutOfBoundsException
+sb.replace to abc -1 java.lang.StringIndexOutOfBoundsException
+indexOf abc 0 java.lang.NullPointerException
+lastIndexOf abc 0 java.lang.NullPointerException
+startsWith abc 0 java.lang.NullPointerException
+sb.indexOf abc 0 java.lang.NullPointerException
+sb.lastIndexOf abc 0 java.lang.NullPointerException
+sb.replace abc 0 java.lang.NullPointerException
+sb.replace to abc 0 java.lang.StringIndexOutOfBoundsException
+indexOf abc 1 java.lang.NullPointerException
+lastIndexOf abc 1 java.lang.NullPointerException
+startsWith abc 1 java.lang.NullPointerException
+sb.indexOf abc 1 java.lang.NullPointerException
+sb.lastIndexOf abc 1 java.lang.NullPointerException
+sb.replace abc 1 java.lang.NullPointerException
+sb.replace to abc 1 java.lang.NullPointerException
+indexOf abc 3 java.lang.NullPointerException
+lastIndexOf abc 3 java.lang.NullPointerException
+startsWith abc 3 java.lang.NullPointerException
+sb.indexOf abc 3 java.lang.NullPointerException
+sb.lastIndexOf abc 3 java.lang.NullPointerException
+sb.replace abc 3 java.lang.StringIndexOutOfBoundsException
+sb.replace to abc 3 java.lang.NullPointerException
+indexOf abc 4 java.lang.NullPointerException
+lastIndexOf abc 4 java.lang.NullPointerException
+startsWith abc 4 java.lang.NullPointerException
+sb.indexOf abc 4 java.lang.NullPointerException
+sb.lastIndexOf abc 4 java.lang.NullPointerException
+sb.replace abc 4 java.lang.StringIndexOutOfBoundsException
+sb.replace to abc 4 java.lang.NullPointerException
+indexOf abc 9 java.lang.NullPointerException
+lastIndexOf abc 9 java.lang.NullPointerException
+startsWith abc 9 java.lang.NullPointerException
+sb.indexOf abc 9 java.lang.NullPointerException
+sb.lastIndexOf abc 9 java.lang.NullPointerException
+sb.replace abc 9 java.lang.StringIndexOutOfBoundsException
+sb.replace to abc 9 java.lang.NullPointerException
+indexOf abc java.lang.NullPointerException
+lastIndexOf abc java.lang.NullPointerException
+startsWith abc java.lang.NullPointerException
+endsWith abc java.lang.NullPointerException
+concat abc java.lang.NullPointerException
+contains abc java.lang.NullPointerException
+replace of abc java.lang.NullPointerException
+replace by abc java.lang.NullPointerException
+sb.indexOf abc java.lang.NullPointerException
+sb.lastIndexOf abc java.lang.NullPointerException
+join of none java.lang.NullPointerException
+join of one java.lang.NullPointerException
+join of elements java.lang.NullPointerException
+join elements null java.lang.NullPointerException

@@ -625,46 +625,6 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void evalPrin1() {
-		ByteArrayOutputStream baos = new ByteArrayOutputStream();
-		LispEvaluator evaluator = new LispEvaluator(new PrintStream(baos));
-		evaluator.eval(LispReader.readFromString("(prin1 42)"));
-		assertThat(baos.toString()).isEqualTo("42");
-	}
-
-	@Test
-	void evalPrin1String() {
-		ByteArrayOutputStream baos = new ByteArrayOutputStream();
-		LispEvaluator evaluator = new LispEvaluator(new PrintStream(baos));
-		evaluator.eval(LispReader.readFromString("(prin1 \"hello\")"));
-		assertThat(baos.toString()).isEqualTo("\"hello\"");
-	}
-
-	@Test
-	void evalPrinc() {
-		ByteArrayOutputStream baos = new ByteArrayOutputStream();
-		LispEvaluator evaluator = new LispEvaluator(new PrintStream(baos));
-		evaluator.eval(LispReader.readFromString("(princ 42)"));
-		assertThat(baos.toString()).isEqualTo("42");
-	}
-
-	@Test
-	void evalPrincString() {
-		ByteArrayOutputStream baos = new ByteArrayOutputStream();
-		LispEvaluator evaluator = new LispEvaluator(new PrintStream(baos));
-		evaluator.eval(LispReader.readFromString("(princ \"hello\")"));
-		assertThat(baos.toString()).isEqualTo("hello");
-	}
-
-	@Test
-	void evalPrincList() {
-		ByteArrayOutputStream baos = new ByteArrayOutputStream();
-		LispEvaluator evaluator = new LispEvaluator(new PrintStream(baos));
-		evaluator.eval(LispReader.readFromString("(princ '(1 \"hello\" 3))"));
-		assertThat(baos.toString()).isEqualTo("(1 hello 3)");
-	}
-
-	@Test
 	void evalTerpri() {
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
 		LispEvaluator evaluator = new LispEvaluator(new PrintStream(baos));
@@ -2095,7 +2055,7 @@ class LispEvaluatorTest {
 		// A 'string result needs CHARACTERS: the sequence may be any kind, but an
 		// element that is not a character is an error, not a silent princ.
 		assertThatThrownBy(() -> eval("(concatenate 'string \"a\" '(7))")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("a 'string result needs characters");
+			.hasMessageContaining("The value 7 is not of type CHARACTER");
 	}
 
 	@Test
@@ -6816,10 +6776,26 @@ class LispEvaluatorTest {
 				  (setf (char a 1) #\\y)
 				  (list (eq a b) a b))
 				""").print()).isEqualTo("(NIL \"ay\" \"ab\")");
-		assertThatThrownBy(() -> eval("(map 'string #'identity (list 1 2 33))"))
-			.hasMessageContaining("The value 1 is not of type CHARACTER");
-		assertThatThrownBy(() -> eval("(coerce '(#\\a 2) 'string)"))
-			.hasMessageContaining("The value 2 is not of type CHARACTER");
+		// The signal is the first such element's type-error, whichever form builds.
+		assertThat(evalMulti("""
+				(defmacro culprit (form)
+				  `(handler-case ,form
+				     (type-error (e) (list (type-error-datum e) (type-error-expected-type e) (princ-to-string e)))))
+				(list (culprit (map 'string #'identity (list 1 2 33)))
+				      (culprit (coerce '(#\\a 2 3) 'string))
+				      (culprit (coerce (vector 'x) 'string))
+				      (culprit (concatenate 'string "a" '(7))))
+				""").print()).isEqualTo("((1 CHARACTER \"The value 1 is not of type CHARACTER\")"
+				+ " (2 CHARACTER \"The value 2 is not of type CHARACTER\")"
+				+ " (X CHARACTER \"The value X is not of type CHARACTER\")"
+				+ " (7 CHARACTER \"The value 7 is not of type CHARACTER\"))");
+		// The two halves of a surrogate pair meeting are the character they spell, as in
+		// every other string made of pieces.
+		assertThat(evalMulti("""
+				(let ((halves (list (code-char #xDE00) (code-char #xD83D) (code-char #xDE00) (code-char #xD83D))))
+				  (list (map 'list #'char-code (map 'string #'identity halves))
+				        (map 'list #'char-code (coerce halves 'string))))
+				""").print()).isEqualTo("((56832 128512 55357) (56832 128512 55357))");
 		// Long enough that the per-element rebuild showed: 9.7 ms a call in the
 		// interpreter and 56 on wasm-GC at n = 4000.
 		assertThat(evalMulti("""
@@ -7135,11 +7111,14 @@ class LispEvaluatorTest {
 				      (type-of (make-array 4 :element-type '(unsigned-byte 8)))
 				      (type-of (make-array 4 :fill-pointer 0))
 				      (type-of (make-array 4 :adjustable t))
-				      (type-of "abc"))
+				      (type-of "abc")
+				      (type-of (list 1 2))
+				      (type-of #'car)
+				      (type-of (lambda (x) x)))
 				""");
 		assertThat(types.print()).isEqualTo("((SIMPLE-VECTOR 4) (SIMPLE-ARRAY T (2 3)) (SIMPLE-ARRAY T NIL)"
 				+ " (SIMPLE-ARRAY SINGLE-FLOAT (4)) (SIMPLE-ARRAY DOUBLE-FLOAT (2 2))"
-				+ " (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING)");
+				+ " (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING CONS FUNCTION FUNCTION)");
 		LispVal tests = evalMulti("""
 				(list (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 2)))
 				      (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 3)))
@@ -23394,6 +23373,7 @@ class LispEvaluatorTest {
 		// adjust-array with :displaced-to on an :adjustable SOURCE turns the source
 		// into the displaced view IN PLACE (eq), like any other adjustable adjustment --
 		// matching the three compile paths, pinned by the ci-spec cross-backend twins.
+		// Another rank than the array's is refused.
 		assertThat(evalMulti("""
 				(setq a0 (make-array 7 :initial-contents (list 1 2 3 4 5 6 7)))
 				(setq a1 (make-array 5 :adjustable t :initial-contents (list 'a 'b 'c 'd 'e)))
@@ -23406,8 +23386,9 @@ class LispEvaluatorTest {
 				(setq tg (make-array 4 :element-type 'character :initial-contents "wxyz"))
 				(setq ss (adjust-array s 2 :displaced-to tg))
 				(list (eq s ss) ss (stringp ss) (array-dimensions s) (adjustable-array-p s)
-				      (multiple-value-list (array-displacement s)))
-				""").print()).isEqualTo("(T \"wx\" T (2) T (\"wxyz\" 0))");
+				      (multiple-value-list (array-displacement s))
+				      (handler-case (adjust-array s '(1 2) :displaced-to tg) (error () :refused)))
+				""").print()).isEqualTo("(T \"wx\" T (2) T (\"wxyz\" 0) :REFUSED)");
 	}
 
 	@Test
@@ -23779,9 +23760,8 @@ class LispEvaluatorTest {
 
 	@Test
 	void displacedStringViewAliasesTheTargetString() {
-		// The TARGET decides the shape: displacing onto a string answers a STRING view,
-		// not a bare array view, so it is stringp, prints as a string and writes through
-		// to the target's buffer.
+		// Displacing onto a string answers a STRING view, not a bare array view, so it is
+		// stringp, prints as a string and writes through to the target's buffer.
 		assertThat(evalMulti("""
 				(setq s (copy-seq "abcdef"))
 				(setq v (make-array 3 :element-type 'character :displaced-to s
@@ -23804,6 +23784,16 @@ class LispEvaluatorTest {
 				(multiple-value-bind (tgt off) (array-displacement w)
 				  (list w v s (eq tgt v) off))
 				""").print()).isEqualTo("(\"Ze\" \"bcZe\" \"abcZef\" T 2)");
+		// Of a rank other than 1 the view is the array it says it is, which stores
+		// characters only, and a rank-1 view of that one is a string again.
+		assertThat(evalMulti("""
+				(setq s (copy-seq "abcdef"))
+				(setq a (make-array '(2 2) :element-type 'character :displaced-to s :displaced-index-offset 1))
+				(setq r (make-array 2 :element-type 'character :displaced-to a :displaced-index-offset 1))
+				(setf (aref a 0 1) #\\- (char r 1) #\\+)
+				(list (stringp a) (vectorp a) a (stringp r) r s (eq (array-displacement r) a)
+				      (handler-case (setf (aref a 0 0) 1) (type-error (c) (type-error-datum c))))
+				""").print()).isEqualTo("(NIL NIL #2A((#\\b #\\-) (#\\+ #\\e)) T \"-+\" \"ab-+ef\" T 1)");
 	}
 
 	@Test

@@ -245,8 +245,9 @@ pair"). Where it happens:
 - JVM: a `java.lang.String` built from the halves (a concatenation, `subseq` of a character
   vector) holds them as a valid pair, which `codePointCount` and every index read as one.
 - Interpreter: a concatenation is a Java string already; `%normalize-string` (what a
-  builder's `subseq` goes through) answers a string holding a high surrogate followed by a
-  low one as the string read back from its Java text (`Environment`). A mutable string, a
+  builder's `subseq` goes through) and `%reversed-chars-to-string` (`map 'string`, `coerce`)
+  answer a string holding a high surrogate followed by a low one as the string read back from
+  its Java text (`Environment.withPairsJoined`). A mutable string, a
   `LispString` of code points, keeps them apart, as the compile backends' character vectors
   do.
 - WASM, in a module holding the Java subset's run time (`WasmLispCompiler.pairsJoined`: a
@@ -259,7 +260,8 @@ pair"). Where it happens:
   (`WasmBulkRuntimeBuilder.buildCat`). Any other module is byte for byte what it was. A
   string constant holding a surrogate alone is its three bytes in every module
   (`StringTable.encoded`; `getBytes(UTF_8)` made it `?`).
-- Not joined: a mutable character vector itself (`length`, `aref` see the halves); a WASM
+- Not joined: a mutable character vector itself (`length`, `aref` see the halves; on WASM what
+  `map 'string` and `coerce` answer is one, joined when it is next read as UTF-8); a WASM
   module of another language (a CL `concatenate` of the two halves is two characters there
   and one on the JVM and the interpreter, whose strings are Java's -- older than this rule);
   what is written out on WASM -- a surrogate alone is its three bytes there, where the JVM's

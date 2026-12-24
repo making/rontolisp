@@ -353,7 +353,9 @@ byte-identical.
   `%<name>--builtin`, the fallback: the splice skips a name the program defines, so no other
   top-level `defun` of it is there. ANSI `objects`: a method on `class-name` an `eval` site defines
   no longer shadows it for every class. Pinned by `MethodedBuiltinFixture` on three backends and
-  ci-spec `literal-forms-handed-to-eval-or-compile-are-compiled-ahead`.
+  ci-spec `literal-forms-handed-to-eval-or-compile-are-compiled-ahead`. No interpreter reads the
+  marker: `--dump-ir` prints it and its defun behind `#-rontolisp-interpreter`
+  ([ir-dump.md](ir-dump.md)).
 - **The forwarder takes the whole tail**: one direct lowered call per count the built-in's
   `BuiltinCallArity` accepts, `apply` of the wrapper past the positional counts, a run-time
   `%program-error` otherwise (so no static warning fires for a count no call site passes). A count

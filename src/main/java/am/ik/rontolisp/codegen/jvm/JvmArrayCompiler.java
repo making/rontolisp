@@ -282,19 +282,16 @@ final class JvmArrayCompiler {
 	}
 
 	static void compileArrayBecomeDisplaced(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
-		// (%array-become-displaced a dims target offset fp): turn a (an adjustable
-		// array, guaranteed non-packed by the expansion's adjustable-array-p guard) in
-		// place into a displaced view over target and return a.
+		// (%array-become-displaced a view): turn a (an adjustable array, guaranteed
+		// non-packed by the expansion's adjustable-array-p guard) in place into the
+		// displaced view and return a.
 		List<LispVal> args = cons.toList();
-		if (args.size() != 6) {
+		if (args.size() != 3) {
 			throw new UnsupportedOperationException(
-					"%array-become-displaced expects 5 arguments, got " + (args.size() - 1) + " argument(s)");
+					"%array-become-displaced expects 2 arguments, got " + (args.size() - 1) + " argument(s)");
 		}
 		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
 		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
-		JvmExprCompiler.compileExpr(args.get(3), ctx, className);
-		JvmExprCompiler.compileExpr(args.get(4), ctx, className);
-		JvmExprCompiler.compileExpr(args.get(5), ctx, className);
 		invokeHelper(ctx, className, JvmArrayRuntimeBuilder.ARRAY_BECOME_DISPLACED,
 				JvmArrayRuntimeBuilder.ARRAY_BECOME_DISPLACED_DESC);
 	}
@@ -810,8 +807,10 @@ final class JvmArrayCompiler {
 	 * ({@code JvmIntFusionCompiler.declaredArray}), as the {@code (%aset var idx value)}
 	 * its expansion reaches without the {@code stringp}/{@code schar-set} branch the
 	 * expansion wraps around a variable place: no array a declaration pins is a string
-	 * ({@code DeclaredArrayTypes} maps no character element type). Null for every other
-	 * form, which keeps the ordinary expansion. The wasm twin is
+	 * ({@code DeclaredArrayTypes} maps no character element type). A
+	 * {@code (:type (vector ...))} struct accessor's place is the element it names
+	 * ({@link LispMacroExpander#typedVectorSlotPlace}). Null for every other form, which
+	 * keeps the ordinary expansion. The wasm twin is
 	 * {@code WasmArrayCompiler.nonStringArefStore}.
 	 * @param form the form
 	 * @param ctx the compile context
@@ -823,9 +822,13 @@ final class JvmArrayCompiler {
 			return null;
 		}
 		List<LispVal> parts = setfCons.toList();
-		if (parts.size() != 3 || !(parts.get(1) instanceof LispCons place) || !place.isProperList()
-				|| !(place.car() instanceof LispSymbol head)
-				|| !LispNames.AREF.equals(head.name()) && !LispNames.SVREF.equals(head.name())) {
+		if (parts.size() != 3 || !(parts.get(1) instanceof LispCons written) || !written.isProperList()
+				|| !(written.car() instanceof LispSymbol head)) {
+			return null;
+		}
+		LispCons place = LispNames.AREF.equals(head.name()) || LispNames.SVREF.equals(head.name()) ? written
+				: LispMacroExpander.typedVectorSlotPlace(written, ctx.structAccessors);
+		if (place == null) {
 			return null;
 		}
 		List<LispVal> placeParts = place.toList();

@@ -4,10 +4,15 @@
 package java.util;
 
 import java.io.Serializable;
+import java.util.function.BinaryOperator;
+import java.util.function.DoubleBinaryOperator;
+import java.util.function.IntBinaryOperator;
 import java.util.function.IntFunction;
+import java.util.function.IntPredicate;
 import java.util.function.IntToDoubleFunction;
 import java.util.function.IntToLongFunction;
 import java.util.function.IntUnaryOperator;
+import java.util.function.LongBinaryOperator;
 import java.util.stream.DoubleStream;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
@@ -1145,6 +1150,638 @@ public final class Arrays {
             hash = 31 * hash + a[i];
         }
         return hash;
+    }
+
+    // ---- the members of the other primitive types, a sort of theirs by the int's or the double's
+
+    public static void sort(byte[] a) {
+        sort(a, 0, a.length);
+    }
+
+    public static void sort(byte[] a, int from, int to) {
+        range(a.length, from, to);
+        int[] wide = new int[to - from];
+        for (int i = from; i < to; i++) {
+            wide[i - from] = a[i];
+        }
+        sortRange(wide, 0, to - from);
+        for (int i = from; i < to; i++) {
+            a[i] = (byte) wide[i - from];
+        }
+    }
+
+    public static void sort(short[] a) {
+        sort(a, 0, a.length);
+    }
+
+    public static void sort(short[] a, int from, int to) {
+        range(a.length, from, to);
+        int[] wide = new int[to - from];
+        for (int i = from; i < to; i++) {
+            wide[i - from] = a[i];
+        }
+        sortRange(wide, 0, to - from);
+        for (int i = from; i < to; i++) {
+            a[i] = (short) wide[i - from];
+        }
+    }
+
+    public static void sort(float[] a) {
+        sort(a, 0, a.length);
+    }
+
+    public static void sort(float[] a, int from, int to) {
+        range(a.length, from, to);
+        double[] wide = new double[to - from];
+        for (int i = from; i < to; i++) {
+            wide[i - from] = a[i];
+        }
+        sortRange(wide, 0, to - from);
+        for (int i = from; i < to; i++) {
+            a[i] = (float) wide[i - from];
+        }
+    }
+
+    public static short[] copyOf(short[] original, int length) {
+        short[] copy = new short[length];
+        System.arraycopy(original, 0, copy, 0, original.length < length ? original.length : length);
+        return copy;
+    }
+
+    public static short[] copyOfRange(short[] original, int from, int to) {
+        if (from > to) {
+            throw new IllegalArgumentException(from + " > " + to);
+        }
+        short[] copy = new short[to - from];
+        int end = original.length < to ? original.length : to;
+        System.arraycopy(original, from, copy, 0, end - from);
+        return copy;
+    }
+
+    public static void fill(short[] a, short value) {
+        for (int i = 0; i < a.length; i++) {
+            a[i] = value;
+        }
+    }
+
+    public static void fill(short[] a, int from, int to, short value) {
+        range(a.length, from, to);
+        for (int i = from; i < to; i++) {
+            a[i] = value;
+        }
+    }
+
+    public static float[] copyOf(float[] original, int length) {
+        float[] copy = new float[length];
+        System.arraycopy(original, 0, copy, 0, original.length < length ? original.length : length);
+        return copy;
+    }
+
+    public static float[] copyOfRange(float[] original, int from, int to) {
+        if (from > to) {
+            throw new IllegalArgumentException(from + " > " + to);
+        }
+        float[] copy = new float[to - from];
+        int end = original.length < to ? original.length : to;
+        System.arraycopy(original, from, copy, 0, end - from);
+        return copy;
+    }
+
+    public static void fill(float[] a, float value) {
+        for (int i = 0; i < a.length; i++) {
+            a[i] = value;
+        }
+    }
+
+    public static void fill(float[] a, int from, int to, float value) {
+        range(a.length, from, to);
+        for (int i = from; i < to; i++) {
+            a[i] = value;
+        }
+    }
+
+    public static int binarySearch(byte[] a, byte key) {
+        return search(a.length, 0, a.length, i -> a[i] - key);
+    }
+
+    public static int binarySearch(byte[] a, int from, int to, byte key) {
+        return search(a.length, from, to, i -> a[i] - key);
+    }
+
+    public static int binarySearch(short[] a, short key) {
+        return search(a.length, 0, a.length, i -> a[i] - key);
+    }
+
+    public static int binarySearch(short[] a, int from, int to, short key) {
+        return search(a.length, from, to, i -> a[i] - key);
+    }
+
+    public static int binarySearch(float[] a, float key) {
+        return search(a.length, 0, a.length, i -> Float.compare(a[i], key));
+    }
+
+    public static int binarySearch(float[] a, int from, int to, float key) {
+        return search(a.length, from, to, i -> Float.compare(a[i], key));
+    }
+
+    // ---- two arrays or ranges of them side by side
+
+    // The first index two ranges differ at, the length of the shorter where it is the start of
+    // the other, -1 where they are the same.
+    private static int differing(int n, int m, IntPredicate differs) {
+        int least = n < m ? n : m;
+        for (int i = 0; i < least; i++) {
+            if (differs.test(i)) {
+                return i;
+            }
+        }
+        return n == m ? -1 : least;
+    }
+
+    // The first order of two elements that is not 0, else that of the two lengths.
+    private static int compared(int n, int m, IntUnaryOperator order) {
+        int least = n < m ? n : m;
+        for (int i = 0; i < least; i++) {
+            int found = order.applyAsInt(i);
+            if (found != 0) {
+                return found;
+            }
+        }
+        return n - m;
+    }
+
+    // Two arrays one of which is null at least: null comes first.
+    private static int nulls(Object a, Object b) {
+        return a == b ? 0 : a == null ? -1 : 1;
+    }
+
+    public static int mismatch(int[] a, int[] b) {
+        return mismatch(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int mismatch(int[] a, int aFromIndex, int aToIndex, int[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return differing(aToIndex - aFromIndex, bToIndex - bFromIndex, i -> a[aFromIndex + i] != b[bFromIndex + i]);
+    }
+
+    public static boolean equals(int[] a, int aFromIndex, int aToIndex, int[] b, int bFromIndex, int bToIndex) {
+        return mismatch(a, aFromIndex, aToIndex, b, bFromIndex, bToIndex) < 0;
+    }
+
+    public static int compare(int[] a, int[] b) {
+        return a == null || b == null ? nulls(a, b) : compare(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int compare(int[] a, int aFromIndex, int aToIndex, int[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> Integer.compare(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static int compareUnsigned(int[] a, int[] b) {
+        return a == null || b == null ? nulls(a, b) : compareUnsigned(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int compareUnsigned(int[] a, int aFromIndex, int aToIndex, int[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> Integer.compareUnsigned(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static int mismatch(long[] a, long[] b) {
+        return mismatch(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int mismatch(long[] a, int aFromIndex, int aToIndex, long[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return differing(aToIndex - aFromIndex, bToIndex - bFromIndex, i -> a[aFromIndex + i] != b[bFromIndex + i]);
+    }
+
+    public static boolean equals(long[] a, int aFromIndex, int aToIndex, long[] b, int bFromIndex, int bToIndex) {
+        return mismatch(a, aFromIndex, aToIndex, b, bFromIndex, bToIndex) < 0;
+    }
+
+    public static int compare(long[] a, long[] b) {
+        return a == null || b == null ? nulls(a, b) : compare(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int compare(long[] a, int aFromIndex, int aToIndex, long[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> Long.compare(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static int compareUnsigned(long[] a, long[] b) {
+        return a == null || b == null ? nulls(a, b) : compareUnsigned(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int compareUnsigned(long[] a, int aFromIndex, int aToIndex, long[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> Long.compareUnsigned(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static int mismatch(double[] a, double[] b) {
+        return mismatch(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int mismatch(double[] a, int aFromIndex, int aToIndex, double[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return differing(aToIndex - aFromIndex, bToIndex - bFromIndex, i -> Double.compare(a[aFromIndex + i], b[bFromIndex + i]) != 0);
+    }
+
+    public static boolean equals(double[] a, int aFromIndex, int aToIndex, double[] b, int bFromIndex, int bToIndex) {
+        return mismatch(a, aFromIndex, aToIndex, b, bFromIndex, bToIndex) < 0;
+    }
+
+    public static int compare(double[] a, double[] b) {
+        return a == null || b == null ? nulls(a, b) : compare(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int compare(double[] a, int aFromIndex, int aToIndex, double[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> Double.compare(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static int mismatch(char[] a, char[] b) {
+        return mismatch(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int mismatch(char[] a, int aFromIndex, int aToIndex, char[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return differing(aToIndex - aFromIndex, bToIndex - bFromIndex, i -> a[aFromIndex + i] != b[bFromIndex + i]);
+    }
+
+    public static boolean equals(char[] a, int aFromIndex, int aToIndex, char[] b, int bFromIndex, int bToIndex) {
+        return mismatch(a, aFromIndex, aToIndex, b, bFromIndex, bToIndex) < 0;
+    }
+
+    public static int compare(char[] a, char[] b) {
+        return a == null || b == null ? nulls(a, b) : compare(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int compare(char[] a, int aFromIndex, int aToIndex, char[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> Character.compare(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static int mismatch(boolean[] a, boolean[] b) {
+        return mismatch(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int mismatch(boolean[] a, int aFromIndex, int aToIndex, boolean[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return differing(aToIndex - aFromIndex, bToIndex - bFromIndex, i -> a[aFromIndex + i] != b[bFromIndex + i]);
+    }
+
+    public static boolean equals(boolean[] a, int aFromIndex, int aToIndex, boolean[] b, int bFromIndex, int bToIndex) {
+        return mismatch(a, aFromIndex, aToIndex, b, bFromIndex, bToIndex) < 0;
+    }
+
+    public static int compare(boolean[] a, boolean[] b) {
+        return a == null || b == null ? nulls(a, b) : compare(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int compare(boolean[] a, int aFromIndex, int aToIndex, boolean[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> Boolean.compare(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static int mismatch(byte[] a, byte[] b) {
+        return mismatch(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int mismatch(byte[] a, int aFromIndex, int aToIndex, byte[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return differing(aToIndex - aFromIndex, bToIndex - bFromIndex, i -> a[aFromIndex + i] != b[bFromIndex + i]);
+    }
+
+    public static boolean equals(byte[] a, int aFromIndex, int aToIndex, byte[] b, int bFromIndex, int bToIndex) {
+        return mismatch(a, aFromIndex, aToIndex, b, bFromIndex, bToIndex) < 0;
+    }
+
+    public static int compare(byte[] a, byte[] b) {
+        return a == null || b == null ? nulls(a, b) : compare(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int compare(byte[] a, int aFromIndex, int aToIndex, byte[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> Byte.compare(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static int compareUnsigned(byte[] a, byte[] b) {
+        return a == null || b == null ? nulls(a, b) : compareUnsigned(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int compareUnsigned(byte[] a, int aFromIndex, int aToIndex, byte[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> Byte.compareUnsigned(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static int mismatch(short[] a, short[] b) {
+        return mismatch(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int mismatch(short[] a, int aFromIndex, int aToIndex, short[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return differing(aToIndex - aFromIndex, bToIndex - bFromIndex, i -> a[aFromIndex + i] != b[bFromIndex + i]);
+    }
+
+    public static boolean equals(short[] a, int aFromIndex, int aToIndex, short[] b, int bFromIndex, int bToIndex) {
+        return mismatch(a, aFromIndex, aToIndex, b, bFromIndex, bToIndex) < 0;
+    }
+
+    public static int compare(short[] a, short[] b) {
+        return a == null || b == null ? nulls(a, b) : compare(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int compare(short[] a, int aFromIndex, int aToIndex, short[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> Short.compare(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static int compareUnsigned(short[] a, short[] b) {
+        return a == null || b == null ? nulls(a, b) : compareUnsigned(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int compareUnsigned(short[] a, int aFromIndex, int aToIndex, short[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> Short.compareUnsigned(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static int mismatch(float[] a, float[] b) {
+        return mismatch(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int mismatch(float[] a, int aFromIndex, int aToIndex, float[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return differing(aToIndex - aFromIndex, bToIndex - bFromIndex, i -> Float.compare(a[aFromIndex + i], b[bFromIndex + i]) != 0);
+    }
+
+    public static boolean equals(float[] a, int aFromIndex, int aToIndex, float[] b, int bFromIndex, int bToIndex) {
+        return mismatch(a, aFromIndex, aToIndex, b, bFromIndex, bToIndex) < 0;
+    }
+
+    public static int compare(float[] a, float[] b) {
+        return a == null || b == null ? nulls(a, b) : compare(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int compare(float[] a, int aFromIndex, int aToIndex, float[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> Float.compare(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static int mismatch(Object[] a, Object[] b) {
+        return mismatch(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static int mismatch(Object[] a, int aFromIndex, int aToIndex, Object[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return differing(aToIndex - aFromIndex, bToIndex - bFromIndex,
+                i -> !Objects.equals(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    public static boolean equals(Object[] a, int aFromIndex, int aToIndex, Object[] b, int bFromIndex, int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return aToIndex - aFromIndex == bToIndex - bFromIndex
+                && mismatch(a, aFromIndex, aToIndex, b, bFromIndex, bToIndex) < 0;
+    }
+
+    public static <T extends Comparable<? super T>> int compare(T[] a, T[] b) {
+        return a == null || b == null ? nulls(a, b) : compare(a, 0, a.length, b, 0, b.length);
+    }
+
+    public static <T extends Comparable<? super T>> int compare(T[] a, int aFromIndex, int aToIndex, T[] b, int bFromIndex,
+            int bToIndex) {
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex, i -> {
+            T x = a[aFromIndex + i];
+            T y = b[bFromIndex + i];
+            return x == null || y == null ? nulls(x, y) : x == y ? 0 : x.compareTo(y);
+        });
+    }
+
+    // An element beside itself is not asked about, but by equals of two arrays.
+    public static <T> int mismatch(T[] a, T[] b, Comparator<? super T> cmp) {
+        given(cmp);
+        return mismatch(a, 0, a.length, b, 0, b.length, cmp);
+    }
+
+    public static <T> int mismatch(T[] a, int aFromIndex, int aToIndex, T[] b, int bFromIndex, int bToIndex,
+            Comparator<? super T> cmp) {
+        given(cmp);
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return differing(aToIndex - aFromIndex, bToIndex - bFromIndex, i -> a[aFromIndex + i] != b[bFromIndex + i]
+                && cmp.compare(a[aFromIndex + i], b[bFromIndex + i]) != 0);
+    }
+
+    public static <T> boolean equals(T[] a, T[] a2, Comparator<? super T> cmp) {
+        given(cmp);
+        return a == a2 || a != null && a2 != null && equals(a, 0, a.length, a2, 0, a2.length, cmp);
+    }
+
+    public static <T> boolean equals(T[] a, int aFromIndex, int aToIndex, T[] b, int bFromIndex, int bToIndex,
+            Comparator<? super T> cmp) {
+        given(cmp);
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        int n = aToIndex - aFromIndex;
+        return n == bToIndex - bFromIndex
+                && differing(n, n, i -> cmp.compare(a[aFromIndex + i], b[bFromIndex + i]) != 0) < 0;
+    }
+
+    public static <T> int compare(T[] a, T[] b, Comparator<? super T> cmp) {
+        given(cmp);
+        return a == null || b == null ? nulls(a, b) : compare(a, 0, a.length, b, 0, b.length, cmp);
+    }
+
+    public static <T> int compare(T[] a, int aFromIndex, int aToIndex, T[] b, int bFromIndex, int bToIndex,
+            Comparator<? super T> cmp) {
+        given(cmp);
+        range(a.length, aFromIndex, aToIndex);
+        range(b.length, bFromIndex, bToIndex);
+        return compared(aToIndex - aFromIndex, bToIndex - bFromIndex, i -> a[aFromIndex + i] == b[bFromIndex + i] ? 0
+                : cmp.compare(a[aFromIndex + i], b[bFromIndex + i]));
+    }
+
+    private static void given(Object function) {
+        if (function == null) {
+            throw new NullPointerException();
+        }
+    }
+
+    // ---- the parallel members, each done by the one thread that asks
+
+    public static void parallelSort(byte[] a) {
+        sort(a);
+    }
+
+    public static void parallelSort(byte[] a, int from, int to) {
+        sort(a, from, to);
+    }
+
+    public static void parallelSort(char[] a) {
+        sort(a);
+    }
+
+    public static void parallelSort(char[] a, int from, int to) {
+        sort(a, from, to);
+    }
+
+    public static void parallelSort(short[] a) {
+        sort(a);
+    }
+
+    public static void parallelSort(short[] a, int from, int to) {
+        sort(a, from, to);
+    }
+
+    public static void parallelSort(int[] a) {
+        sort(a);
+    }
+
+    public static void parallelSort(int[] a, int from, int to) {
+        sort(a, from, to);
+    }
+
+    public static void parallelSort(long[] a) {
+        sort(a);
+    }
+
+    public static void parallelSort(long[] a, int from, int to) {
+        sort(a, from, to);
+    }
+
+    public static void parallelSort(float[] a) {
+        sort(a);
+    }
+
+    public static void parallelSort(float[] a, int from, int to) {
+        sort(a, from, to);
+    }
+
+    public static void parallelSort(double[] a) {
+        sort(a);
+    }
+
+    public static void parallelSort(double[] a, int from, int to) {
+        sort(a, from, to);
+    }
+
+    public static <T extends Comparable<? super T>> void parallelSort(T[] a) {
+        sort(a);
+    }
+
+    public static <T extends Comparable<? super T>> void parallelSort(T[] a, int from, int to) {
+        sort(a, from, to);
+    }
+
+    public static <T> void parallelSort(T[] a, Comparator<? super T> cmp) {
+        sort(a, cmp);
+    }
+
+    public static <T> void parallelSort(T[] a, int from, int to, Comparator<? super T> cmp) {
+        sort(a, from, to, cmp);
+    }
+
+    public static void parallelSetAll(int[] array, IntUnaryOperator generator) {
+        given(generator);
+        setAll(array, generator);
+    }
+
+    public static void parallelSetAll(long[] array, IntToLongFunction generator) {
+        given(generator);
+        setAll(array, generator);
+    }
+
+    public static void parallelSetAll(double[] array, IntToDoubleFunction generator) {
+        given(generator);
+        setAll(array, generator);
+    }
+
+    public static <T> void parallelSetAll(T[] array, IntFunction<? extends T> generator) {
+        given(generator);
+        setAll(array, generator);
+    }
+
+    public static void parallelPrefix(int[] array, IntBinaryOperator op) {
+        parallelPrefix(array, 0, array.length, op);
+    }
+
+    public static void parallelPrefix(int[] array, int fromIndex, int toIndex, IntBinaryOperator op) {
+        given(op);
+        range(array.length, fromIndex, toIndex);
+        for (int i = fromIndex + 1; i < toIndex; i++) {
+            array[i] = op.applyAsInt(array[i - 1], array[i]);
+        }
+    }
+
+    public static void parallelPrefix(long[] array, LongBinaryOperator op) {
+        parallelPrefix(array, 0, array.length, op);
+    }
+
+    public static void parallelPrefix(long[] array, int fromIndex, int toIndex, LongBinaryOperator op) {
+        given(op);
+        range(array.length, fromIndex, toIndex);
+        for (int i = fromIndex + 1; i < toIndex; i++) {
+            array[i] = op.applyAsLong(array[i - 1], array[i]);
+        }
+    }
+
+    public static void parallelPrefix(double[] array, DoubleBinaryOperator op) {
+        parallelPrefix(array, 0, array.length, op);
+    }
+
+    public static void parallelPrefix(double[] array, int fromIndex, int toIndex, DoubleBinaryOperator op) {
+        given(op);
+        range(array.length, fromIndex, toIndex);
+        for (int i = fromIndex + 1; i < toIndex; i++) {
+            array[i] = op.applyAsDouble(array[i - 1], array[i]);
+        }
+    }
+
+    public static <T> void parallelPrefix(T[] array, BinaryOperator<T> op) {
+        parallelPrefix(array, 0, array.length, op);
+    }
+
+    public static <T> void parallelPrefix(T[] array, int fromIndex, int toIndex, BinaryOperator<T> op) {
+        given(op);
+        range(array.length, fromIndex, toIndex);
+        for (int i = fromIndex + 1; i < toIndex; i++) {
+            array[i] = op.apply(array[i - 1], array[i]);
+        }
     }
 
     // The list Arrays.asList answers: the array itself, so of a fixed size.

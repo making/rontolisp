@@ -320,7 +320,11 @@ final class WasmIntFusionCompiler {
 		 */
 		final boolean constant;
 
-		/** The vector's length when {@link #constant}, else -1. */
+		/**
+		 * The vector's length when {@link #constant}, the dimension a declaration of a
+		 * packed vector spells ({@code DeclaredArrayTypes.Pin#length}), else -1: a direct
+		 * read of an index its range proves below it keeps the engine's check alone.
+		 */
 		final int length;
 
 		/**
@@ -358,7 +362,8 @@ final class WasmIntFusionCompiler {
 				kind = constantArray.kind();
 			}
 			this.constant = constantArray != null;
-			this.length = constantArray != null ? constantArray.length() : -1;
+			this.length = constantArray != null ? constantArray.length()
+					: pin != null && !pin.orNull() && pin.kind().packedIntWidth() != 0 ? pin.length() : -1;
 			this.packedType = kind == null || kind.packedIntWidth() == 0 ? -1
 					: WasmArrayCompiler.intArrType(kind.packedIntWidth());
 			this.orNull = pin != null && pin.orNull();
@@ -2899,10 +2904,8 @@ final class WasmIntFusionCompiler {
 			ctx.writer.writeUnsignedLeb128(leaf.slot);
 		}
 		else if (node instanceof ArefLeaf aref) {
-			WasmExprCompiler.compileExpr(aref.arrayExpr, ctx);
-			aref.arrSlot = ctx.allocTemp();
-			ctx.writer.write(Instruction.SET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(aref.arrSlot);
+			// a parameter held as its packed vector is read where it lives
+			aref.arrSlot = WasmArrayCompiler.evalArray(aref.arrayExpr, ctx);
 		}
 		else if (node instanceof RawLeaf raw) {
 			if (raw.src.counted()) {
@@ -3690,10 +3693,7 @@ final class WasmIntFusionCompiler {
 			// reports it rather than trapping here.
 			pushIndex.run();
 			if (type >= 0) {
-				ctx.writer.write(Instruction.GET_LOCAL);
-				ctx.writer.writeUnsignedLeb128(leaf.arrSlot);
-				ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-				ctx.writer.writeHeapType(type);
+				WasmPackedViews.push(ctx, leaf.arrSlot, type);
 				ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 			}
 			else {
@@ -3751,8 +3751,10 @@ final class WasmIntFusionCompiler {
 		// which the generic read reports; so does a nil a declaration lets stand in for
 		// the array.
 		boolean tested = leaf.constant || leaf.orNull;
-		// A constant's own length bounds every index the range allows.
-		boolean inBounds = leaf.constant && indexRange.lo() >= 0 && indexRange.hi() < leaf.length;
+		// A constant's own length, or a declared dimension, bounds every index the
+		// range allows: a shorter array is a false declaration, and the engine's check
+		// its trap.
+		boolean inBounds = leaf.length >= 0 && indexRange.lo() >= 0 && indexRange.hi() < leaf.length;
 		boolean bounded = !inBounds && WasmArrayCompiler.reportsBounds(ctx);
 		if (tested) {
 			ctx.writer.write(Instruction.GET_LOCAL);
@@ -3811,10 +3813,7 @@ final class WasmIntFusionCompiler {
 	 */
 	private static void emitPastBound(ArefLeaf leaf, Runnable pushIndex64, WasmLispCompiler.Ctx ctx) {
 		pushIndex64.run();
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(leaf.arrSlot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		ctx.writer.writeHeapType(leaf.packedType);
+		WasmPackedViews.push(ctx, leaf.arrSlot, leaf.packedType);
 		ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
 		ctx.writer.write(Instruction.I64_EXTEND_U_I32);
 		ctx.writer.write(Instruction.I64_GE_U);

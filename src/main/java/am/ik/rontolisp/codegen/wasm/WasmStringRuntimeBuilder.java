@@ -2,7 +2,10 @@ package am.ik.rontolisp.codegen.wasm;
 
 import java.io.ByteArrayOutputStream;
 
+import am.ik.rontolisp.ArrayElementTypes;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.codegen.wasm.WasmJsonRuntimeBuilder.Asm;
+import am.ik.rontolisp.codegen.wasm.WasmJsonRuntimeBuilder.Kind;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 import am.ik.wasm.WasmWriter;
@@ -1216,150 +1219,66 @@ final class WasmStringRuntimeBuilder {
 	}
 
 	/**
-	 * Builds {@code _charvec_p} (FUNC_CHARVEC_P): 1 when the value is a mutable character
-	 * vector, else 0. The SHAPE half of {@link #buildCharvecToStrBody(boolean)}, and the
-	 * one owner of the marker invariant -- a mutable character vector is the general
-	 * array representation ({@code TYPE_CELL} box, header {@code (dims . (meta . data))}
-	 * with {@code dims}/{@code data} both {@code TYPE_HASH_BUCKETS} arrays) whose meta
-	 * offset ({@code meta.cdr.cdr}) is the i31 {@code 1}. That marker is unambiguous,
-	 * because an ordinary array's offset is 0 and a displaced array (which can carry a
-	 * real offset) holds a {@code TYPE_CELL} target in its data slot, not a buckets
-	 * array. A string in STRING FORM -- what a producer answers until it is written,
-	 * {@link WasmArrayRuntimeBuilder#emitNewStringFormCell} -- holds a
-	 * {@code TYPE_STRING} there, and is one too.
+	 * Builds {@code _charvec_p} (FUNC_CHARVEC_P): 1 when the value is a string in an
+	 * array's representation, else 0. The SHAPE half of
+	 * {@link #buildCharvecToStrBody(boolean)}, and the one place that says what such a
+	 * string is: an array -- a {@code TYPE_CELL} box, header {@code (dims . (meta .
+	 * data))} with {@code dims} a {@code TYPE_HASH_BUCKETS} array -- of rank 1 whose
+	 * elements are characters. They are its storage's: a displaced array's data slot
+	 * holds its target, so the walk goes on to what the last target of the chain holds,
+	 * an immutable string -- a string in STRING FORM, what a producer answers until it is
+	 * written ({@link WasmArrayRuntimeBuilder#emitNewStringFormCell}) -- or a buckets
+	 * array whose marker ({@code meta.cdr.cdr}, the offset of a displaced array) is the
+	 * character one ({@link WasmArrayCompiler#elementTypeMarker}). The rank is the
+	 * value's own, whatever the ranks between the two: a view of a string with two
+	 * dimensions is no string, and one with one dimension of that view is.
 	 *
 	 * <p>
-	 * The marker also IMPLIES RANK 1, which is why no reader of it checks the rank: a
-	 * string is a rank-1 character array and nothing else, so
-	 * {@link WasmArrayCompiler#compileMake} sets the marker only when the runtime rank is
-	 * 1 and lets a rank-n character request degrade to the plain general array
-	 * ({@code .kb/array-literals.md}).
-	 *
-	 * <p>
-	 * Seven casts down to the marker compare of an array with storage of its own -- the
-	 * marker is read before the rest of the shape is asked, since every
+	 * Seven casts answer for an array with storage of its own -- every
 	 * {@code (setf (aref var i) x)} asks whether {@code var} is a string and nearly none
-	 * is -- and no element walk, which is the point: a PREDICATE over a character vector
-	 * ({@code stringp}) used to answer by calling {@code _charvec_to_str} and testing
-	 * whether a string came back, so it rendered the whole vector -- allocation and all
-	 * -- to keep one bit, on every call.
+	 * is -- and no element is walked, which is the point: a PREDICATE over a character
+	 * vector ({@code stringp}) used to answer by calling {@code _charvec_to_str} and
+	 * testing whether a string came back, so it rendered the whole vector -- allocation
+	 * and all -- to keep one bit, on every call.
+	 *
+	 * <p>
+	 * {@link am.ik.wasm.WasmRefTypeFolder} types a local by all it ever holds, so the
+	 * value, the meta and the data slot each have one, and the meta is read before the
+	 * data slot is asked: a program none of whose conses holds a string or a cell where
+	 * the data slot is keeps no walk, and one with no cons where the meta is nothing
+	 * behind the rank.
 	 * @return the function body (signature {@code ((ref null eq))->i32}, TYPE_RAT_GET)
 	 */
 	static byte[] buildCharvecPBody() {
-		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
-		WasmWriter w = new WasmWriter(body);
-		// params: v = 0. locals: header = 1, rest = 2 (header.cdr), data = 3 (ref null
-		// eq).
-		w.write(1);
-		w.write(3);
-		w.writeRefType(true, Type.EQ.code());
-		int v = 0, header = 1, rest = 2, data = 3;
-		// block $out (result i32) { block $no (result eqref) { ... } drop; 0 }: a cast
-		// that fails leaves through $no with the value it refused, which is a no.
-		w.write(Instruction.BLOCK);
-		w.write(Type.I32);
-		w.write(Instruction.BLOCK);
-		w.writeRefType(true, Type.EQ.code());
-		// v a TYPE_CELL whose field is a cons (a plain value box holds anything else)
-		// whose cdr is a cons: header = (dims . rest), rest = (meta . data).
-		get(w, v);
-		brOnCastFail(w, 0, WasmLispCompiler.TYPE_CELL);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.TEE_LOCAL);
-		w.writeUnsignedLeb128(header);
-		brOnCastFail(w, 0, WasmLispCompiler.TYPE_CONS);
-		consField(w, 1);
-		w.write(Instruction.TEE_LOCAL);
-		w.writeUnsignedLeb128(rest);
-		brOnCastFail(w, 0, WasmLispCompiler.TYPE_CONS);
-		consField(w, 1);
-		w.write(Instruction.TEE_LOCAL);
-		w.writeUnsignedLeb128(data);
-		// The data slot is the element array of an array with storage of its own: what
-		// nearly every array asked holds, so the marker is read first and off the fewest
-		// casts -- every store through a variable asks (.kb/adjustable-arrays.md).
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.write(Instruction.IF, 0x40);
-		// the marker: meta.cdr.cdr is the i31 1
-		emitConsField(w, rest, 0);
-		brOnCastFail(w, 1, WasmLispCompiler.TYPE_CONS);
-		consField(w, 1);
-		brOnCastFail(w, 1, WasmLispCompiler.TYPE_CONS);
-		consField(w, 1);
-		brOnCastFail(w, 1, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		i32(w, 1);
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		w.write(Instruction.BR, 3);
-		w.write(Instruction.END);
-		// ... of an array: header.car is the dims array (a hash table's is an i31
-		// count)
-		emitConsField(w, header, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.write(Instruction.BR, 2);
-		w.write(Instruction.END);
-		// Any other data slot, of an array: a STRING there is a string in string form
-		// -- what a producer made, or the target a view of an immutable string was
-		// given --, and a view whose target (a TYPE_CELL) is a string is one too, which
-		// is the same question one hop along.
-		emitConsField(w, header, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		w.write(Instruction.BR, 2);
-		w.write(Instruction.END);
-		get(w, data);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 1);
-		w.write(Instruction.BR, 2);
-		w.write(Instruction.END);
-		get(w, data);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
-		w.write(Instruction.IF, 0x40);
-		get(w, data);
-		WasmEmitHelper.emitCharvecPCall(w);
-		w.write(Instruction.BR, 2);
-		w.write(Instruction.END);
-		i32(w, 0);
-		w.write(Instruction.BR, 1);
-		w.write(Instruction.END); // $no
-		w.write(Instruction.DROP);
-		i32(w, 0);
-		w.write(Instruction.END); // result block
-		w.write(Instruction.END); // function
-		return body.toByteArray();
-	}
-
-	// br_on_cast_fail label (ref null eq) (ref type): the operand cast, or the branch
-	// taken with it as it was.
-	private static void brOnCastFail(WasmWriter w, int label, int type) {
-		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
-		w.write(0x01); // the operand nullable, the cast not
-		w.writeUnsignedLeb128(label);
-		w.writeHeapType(Type.EQ.code());
-		w.writeHeapType(type);
+		int cell = WasmLispCompiler.TYPE_CELL;
+		int cons = WasmLispCompiler.TYPE_CONS;
+		int buckets = WasmLispCompiler.TYPE_HASH_BUCKETS;
+		Asm a = new Asm(1);
+		// the header the walk is at, then its (meta . data)
+		int at = a.local(Kind.CONS);
+		int meta = a.local(Kind.CONS);
+		int data = a.local(Kind.EQ);
+		// A cast that fails leaves with the value it refused: a plain value box holds
+		// anything, a hash table a count where an array has its dimensions.
+		a.blockEq("no");
+		a.get(0).brOnCastFail("no", cell).structGet(cell, 0).brOnCastFail("no", cons).tee(at);
+		a.structGet(cons, 0).brOnCastFail("no", buckets).arrayLen().i32(1).op(Instruction.I32_NE);
+		a.ifVoid().i32(0).ret().end();
+		a.loop("hop");
+		a.get(at).structGet(cons, 1).refCast(cons).tee(at).structGet(cons, 0).refCast(cons).set(meta);
+		a.get(at).structGet(cons, 1).tee(data).refTest(buckets).ifVoid();
+		a.get(meta).structGet(cons, 1).refCast(cons).structGet(cons, 1);
+		a.i32(WasmArrayCompiler.elementTypeMarker(ArrayElementTypes.CHARACTER)).i31().op(Instruction.REF_EQ).ret();
+		a.end();
+		a.get(data).refTest(WasmLispCompiler.TYPE_STRING).ifVoid().i32(1).ret().end();
+		a.get(data).brOnCastFail("no", cell).structGet(cell, 0).refCast(cons).set(at).br("hop").end();
+		return a.op(Instruction.UNREACHABLE).end().op(Instruction.DROP).i32(0).finish();
 	}
 
 	// The (ref null eq) on the stack cast to a cons, then its field.
 	private static void castConsField(WasmWriter w, int field) {
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		consField(w, field);
-	}
-
-	// struct.get of a field of the cons on the stack.
-	private static void consField(WasmWriter w, int field) {
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		w.writeUnsignedLeb128(field);

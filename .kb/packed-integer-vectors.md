@@ -151,7 +151,8 @@ Before and after, one tree, raw / `gzip -9` (2026-12-24):
 The octet test alone was 260 to 270 octets a place at `size`, 630 to 670 at the default; every row is now
 below the same module with `nil` in the test's place. Whole programs, 221 modules (size-report, the
 examples, the servers, the Workers at two levels, Spring, the ci-spec corpus), their memory packed by the
-encoder before `HuffmanPackEncoder`: 195 smaller, 26 alike, none larger. Of them:
+encoder before `HuffmanPackEncoder`: 195 smaller, 26 alike, none larger. With that encoder
+rest-controller's Worker is 1,504,253 / 832,747 -> 1,472,844 / 825,507. Of them:
 
 | module | before | after |
 | --- | --- | --- |
@@ -198,6 +199,17 @@ Machinery: [wasm-int-fusion.md](wasm-int-fusion.md).
   (`WasmIntFusionCompiler.tryCompileRaw`) and stores through `_iv_set`; in statement position
   (`WasmExprCompiler.compileForEffect`) the value is never materialized, so the hot-loop store
   allocates NOTHING.
+- **Literal contents are one allocation** (`WasmArrayCompiler.compilePackedLiteralContents`):
+  `(make-array n :element-type '(unsigned-byte w) :initial-contents (list e..))`, or a quoted
+  list, of a literal `n` up to 64 whose `n` contents are integer literals the width holds is
+  their `i32.const`s and one `array.new_fixed`. Anything else keeps the lowering: the list, a box
+  for each element past the fixnum range, a generic store an element. A `(:type (vector
+  (unsigned-byte w)))` struct's constructor over literal defaults is that form
+  ([defstruct.md](defstruct.md)): ironclad's `initial-sha256-regs`, called for every copy of a
+  digest, 742 -> 57 B and 4.7% of a PBKDF2 derivation (2026-12-24, wasmtime 51); 200,000
+  constructions 56.2 -> 27.4 M fuel, the start-up 16.8 M. Pinned by that budget in
+  `WasmLispCompilerIntegrationTest.fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath` and
+  `testsupport/DeclaredIntegerProgram`'s `mix` (a literal past the fixnum range read back).
 - Fused-call defun inlining: a uniquely-defined fixed-arity defun whose single body expression
   is a closed integer-op tree over its parameters (whitelist
   `+ - * mod rem logand logior logxor lognot ash 1+ 1- ldb byte aref`;

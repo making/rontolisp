@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TimeZone;
 
 public abstract class ZoneId implements Serializable {
 
@@ -89,6 +90,12 @@ public abstract class ZoneId implements Serializable {
     }
 
     public static ZoneId systemDefault() {
+        if (rontolisp.internal.Dates.chosen()) {
+            TimeZone zone = rontolisp.internal.Dates.zone();
+            if (zone != null) {
+                return zone.toZoneId();
+            }
+        }
         if (regional()) {
             // the zone the host names, where the program knows it
             String named = hostZone();

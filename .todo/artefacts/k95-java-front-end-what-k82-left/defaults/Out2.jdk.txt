@@ -1,0 +1,21 @@
+IO.println(text): println(Object String) print(String) [text|]
+IO.println(5): println(Object Integer) print(String) [5|]
+IO.println(c): println(Object Character) print(String) [c|]
+IO.println(null): println(Object null) print(String) [null|]
+IO.println(): println() [|]
+IO.print(text): print(Object String) flush() [text]
+IO.print(2.5): print(Object Double) flush() [2.5]
+a
+readln: []
+b
+readln(prompt): print(Object String) flush() [give> ]
+c
+null
+System.out.println(5): println(int) [5|]
+printf: print(String) print(String) [5|]
+println(String): println(String) print(String) [0x|]
+trace: println(Object IllegalStateException) print(String) println(Object String) print(String) println(Object String) print(String) println(Object String) print(String) println(Object String) print(String) println(Object String) print(String) println(Object String) print(String) println(Object String) print(String) println(Object String) print(String) [java.lang.IllegalStateException: s|Caused by: java.lang.RuntimeException: cause|]
+thread: print(String) println(Object IllegalStateException) print(String) println(Object String) print(String) println(Object String) print(String) [Exception in thread "tt" java.lang.IllegalStateException: t|]
+close: close() flush() close() []
+null null
+the reader made before

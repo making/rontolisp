@@ -224,3 +224,28 @@ What the spliterator of a stream reports: programs written here, run under a JDK
 The rules were read off `Marks.jdk.txt`: a model of eight stages over the marks of the source gave all of its
 1,892 lines of objects. `SzSplitAsked.java`, the one program that pays: 87,234 / 33,163 -> 91,595 / 34,480 B of
 wasm (default, raw / `gzip -9`), 62,651 / 30,063 -> 64,769 / 31,092 (`size`).
+
+## defaults/, members/, calendar/ (2026-12-24, JDK 25.0.5.1)
+
+The members the library lacked: programs written here, each line run under a JDK (`*.jdk.txt`) and on the four
+backends.
+
+| Probe | What it asks | Lines that differ |
+|---|---|---|
+| `defaults/Loc.java` | What reads the locale `Locale.setDefault` gives, for both categories | 0 of 103 |
+| `defaults/Tz2.java` | What reads the zone `TimeZone.setDefault` gives; `toZoneId` | 0 of 161; on wasm the lines of the host's own zone, which `wasmtime` names only with `--env TZ` |
+| `defaults/Out4.java` | `System.setOut`, `setErr`, `setIn` | 0 of 20 |
+| `defaults/Out2.java`, `Out3.java` | Which members of a `PrintStream` `IO`, `println`, `printf` and a stack trace call; when `IO.readln` makes its reader | read off for the design; `println`, `printf` and `append` call no other member here |
+| `members/Arr2.java` | `mismatch`, `compare`, `compareUnsigned`, `equals` of ranges and by a comparator, `sort`, `copyOf`, `copyOfRange`, `fill`, `binarySearch` of every array, `parallelSort`, `parallelPrefix`, `parallelSetAll`; which elements a comparator is asked about | 0 of 166 |
+| `members/Boxes.java` | `decode`, `valueOf(String, int)`, `compareUnsigned`, `toUnsignedLong`; `new String` of a builder | 0 of 395 |
+| `members/Tlr2.java` | `ThreadLocalRandom`; `Runtime`'s memory | 0 of 28 |
+| `members/Stat.java` | That the statistics' texts and a writer's `printf` are of the default locale | the locales past the five are refused |
+| `calendar/Cal5.java` | The limits by the 49 week pairs, the constructors of fields, the actual limits of 21 dates, `clear(DAY_OF_MONTH)` | 0 of 287 |
+| `calendar/Cal6.java` | The constructors' hours, what `getActualMaximum` leaves pending, `clear(int)` of one and of two fields | 4 of 720: `YEAR` or `MONTH` cleared with `DAY_OF_MONTH` |
+| `calendar/Cal4.java` | `isSet` and `clear(int)` after `getTime()`, which computes the instant alone under a JDK | 50 of 720 |
+| `calendar/Old.java` | `java.util.Date`'s and `java.sql`'s members of the fields, in five zones | 0 of 849 |
+| `null/Nul.java` | A null text given to `String`, `StringBuilder` and the parsing members | 14 of 47 (`String.concat` answers since 2026-12-24) |
+| `null/Order.java` | A null text beside a bad index | a JDK's answers alone |
+
+`null/refused.py JavaIntrinsics.java java.lisp` patches the two files so that every such member but
+`StringBuilder.replace` refuses a null: measured, not applied.

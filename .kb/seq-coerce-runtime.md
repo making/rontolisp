@@ -11,10 +11,10 @@ thing, including the shapes the fast arm declines.** A COST invariant.
 - Every generic sequence lowering funnels through two `LispMacroExpander`
   builders: `seqAsListForm` (a literal `(coerce seq 'list)` form) and
   `seqResultDispatchForm` (also rebuilds the result via `(coerce res 'string)`).
-  `expandCoerce`'s list arm for a string is `(map 'list #'identity s)` -- an
-  INTERPRETED funcall per character for every caller: `find`, `count`, `remove`,
-  `substitute`, `reduce`, `every`/`some`, `remove-duplicates`, the `sort` string
-  wrap (`remove`/`substitute` twice, both directions).
+  `expandCoerce`'s list arm is an INTERPRETED loop, an `aref` per element, for
+  every caller: `find`, `count`, `remove`, `substitute`, `reduce`,
+  `every`/`some`, `remove-duplicates`, the `sort` string wrap
+  (`remove`/`substitute` twice, both directions).
 - `position`/`find` and their `-if` variants do not coerce at all:
   `buildPositionScan` walks a LIST through its cons cursor and scans a
   VECTOR/STRING by index against a length bound -- no allocation, early exit on a
@@ -72,9 +72,10 @@ Each arm reproduces its `expandCoerce` body exactly, oddities included:
   `LENGTH` until 2026-09-27).
 - **`'string`** -- `LispString` is itself; a list or converted vector of all
   `LispChar` becomes a string. A NON-character element declines and the
-  expansion's `(map 'string #'identity ...)` signals it (since 2026-09-18; it
-  used to answer `"12"` for `(coerce '(1 2) 'string)`,
-  [copy-list-runtime.md](copy-list-runtime.md)).
+  expansion's `%check-character` signals it
+  ([copy-list-runtime.md](copy-list-runtime.md)). A dotted tail declines here and
+  under `'vector`: the expansion's walk signals it (`ENDP`'s, `LENGTH`'s
+  type-error), where taking the elements before it answered a shorter sequence.
 - **`'vector`** -- a list or string fills a fresh rank-1 `LispArray`; a vector
   (a packed float array included) is itself; anything else DECLINES, and the
   expansion signals `COERCE`'s `SEQUENCE` type-error (`(coerce 5 'vector)` answered
@@ -186,7 +187,7 @@ unchanged. Served only where identical answers are provable:
 | --- | --- | --- |
 | the runtime `format` renderer's argument list | `(nth i all)` per directive, `(length items)` TWICE per `~{` pass | MATERIALIZE, not a cursor |
 | the `#'map-into` WRAPPER's store | `(setf (elt r i) v)` into a list destination | the cursor, verbatim |
-| `(map 'string ...)`'s accumulator | `%string-concat` of the whole result per element -- quadratic in the OUTPUT | a pairwise JOIN |
+| `(map 'string ...)`'s accumulator | `%string-concat` of the whole result per element -- quadratic in the OUTPUT | collect, then build once ([map-family.md](map-family.md)) |
 
 - **The renderer is the one place a cursor is the wrong answer**: `~*` moves the
   argument pointer forward, `~:*` backward, `~n@*` absolutely, `~?`/`~{` recurse
@@ -306,8 +307,8 @@ module has no `search` at all and traps. Each cursor test carries a 2,000-elemen
 
 ## Related
 
-- [[seq-conversion-runtime]] -- the COMPILE half: the
-  `%seq-to-list`/`%seq-to-string`/`%seq-to-vector` trio, shared for SIZE.
+- [[seq-conversion-runtime]] -- the COMPILE half: `%seq-to-list` and its
+  siblings, shared for SIZE.
 - [[binary-sequence-io]] -- the declining-primitive protocol this arm follows.
 - [[string-index-cost]] -- reading a string by slot, not through `value()`.
 - [[sequence-op-runtimes]] -- `replace`/`fill`/`map-into` (not via `coerce`) and

@@ -62,6 +62,30 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   raw because their data fell under `WasmDataPack.MIN_SAVING` and is no longer packed. The
   Worker's first request under node 24 (seven fresh processes, medians, a loaded machine): 462 ->
   448 ms wall, 1,106 -> 1,049 ms process CPU.
+- **A field read through this** (2026-12-24, `JavaLowering.instance`): the object of a field's,
+  a captured local's or the outer instance's read that is `this` is `(the Structure this)`, so
+  wasm at the speed levels reads the slot behind a trapping cast, with no miss calling the
+  accessor ([defstruct.md](defstruct.md), "A call of a predicate or a reader is the
+  primitive"). **Why it holds**: every call the lowering writes hands a body a receiver it
+  tested (`dereferenced`), dispatched on (a dispatcher's arms are structure tests) or made, and
+  reflection tests the class first (`fieldUse`, `MethodUse`). **Not in a file Common Lisp
+  loads** (`loaded`): a Lisp caller hands a body anything, and its `NullPointerException` stays.
+  A `setf` place keeps the bare `this` (`fieldPlace`): a declared object would be bound to a
+  temporary by the expansion and the size levels' shared store reads a symbol. **The
+  difference left**: a receiver that is no object and not null -- what an unchecked cast let
+  through, where a JDK's `checkcast` throws `ClassCastException` -- reaching a body called
+  directly traps at its first read through `this` on wasm at the speed levels, where the
+  interpreter, the JVM and the size levels throw the `RuntimeException: slot: ..` above (probe:
+  the artefacts' `Wrong.java`; the null of a method reference and reflection's null and wrong
+  class answer as a JDK on every backend). `JavaResumable.same` reads through the declaration
+  (a wait on a field's lock is a wait on the region's own). Measured (raw / gzip -9, at
+  `5405e370a`): spring-di default 3,063,743 / 953,645 -> 2,954,290 / 945,227, its component
+  3,073,628 / 959,298 -> 2,964,120 / 949,873, both size modules and hello-mvcfn-spring's closed
+  Worker (640,713 / 392,462) byte-identical, that Worker at the default level 7,929,119 /
+  1,951,556 -> 7,772,938 / 1,941,485; a loop of reads through `this` 17 % less CPU. Left
+  checked: 2,392 reads of another receiver and 978 stores (the census of
+  `.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`). Pin:
+  `JavaLoweringTest` (the forms of seven of its programs).
 - **Names** (`JavaNames`): verbatim when holding an ASCII lowercase letter, else `j%` + the name,
   so `T`, `NIL`, `LIST`, a class `A` never meet the pipeline's. A class's Lisp name is its
   qualified name, a `java.lang` class's its simple one; a program's class named as a `java.lang`
@@ -1147,11 +1171,11 @@ of `.todo/artefacts/l22-pgjdbc-on-rontolisp/`, `examples/java/shop` and `Ladder`
   field of a class it lowers), an instance field 109 B in every wasm program with a thread.
   Setting one costs +2,492 B beside a `HashMap` and an exception (alone +64 KB: the map the
   local's values are).
-- **`Locale.Category`**: `Locale.getDefault(Category)` is `US`, as `getDefault()` is;
-  `setDefault` stays refused. **`ForkJoinPool.ManagedBlocker`**: `managedBlock` is the
-  blocker's own wait, `isReleasable` asked before each `block` (a JDK's counts: 3/2 and 5/4
-  in the corpus); a pool here makes no room for a wait, making one more thread whenever none
-  is free anyway.
+- **`Locale.Category`**: `Locale.getDefault(Category)` is `US`, as `getDefault()` is, until the
+  program sets another ("A default a program sets"). **`ForkJoinPool.ManagedBlocker`**:
+  `managedBlock` is the blocker's own wait, `isReleasable` asked before each `block` (a
+  JDK's counts: 3/2 and 5/4 in the corpus); a pool here makes no room for a wait, making one
+  more thread whenever none is free anyway.
 - **The receiver parameter** (JLS 8.4, `LibPQFactory`): `C this` / `C Outer.this` first in
   a method's or a constructor's list, parsed and dropped, checked with javac's words and
   columns (`JavaClasses.receiver`): a static method or a static class's constructor, a
@@ -5918,7 +5942,8 @@ measured programs.
   Worker asks for nearly all are the framework's own, 64 microseconds each in a native
   binary's table of resources (0.9 s of the lowering's first pass). A file under a new root
   is not found until the root is listed (`JavaLoweringTest#theLibrarysSourceIsJavaAJdkCompiles`).
-- **A missing member of a library class is refused by name** (`Random.nextExponential()`),
+- **A missing member of a library class is refused by name** (`Random.nextExponential()`, whose
+  numbers of a seed a JDK draws by tables of its own),
   never `cannot find symbol`. **Decided: a class we do not have never falls through to the
   host's.** Probed 2026-11-17: `java:call` of `TreeMap.put` with a boxed `long` fails on the
   interpreter and the JVM (`LispCons cannot be cast`), and wasm has no `java:`; the front end's
@@ -6038,9 +6063,10 @@ measured programs.
 - **`System.getProperty` and `Runtime` answer what every target can**: the separators, the
   encodings and `java.version` / `java.specification.version` (`25`, the release the API
   follows: log4j-api's `Constants` splits `java.version` in a static initializer, an NPE
-  without it; 2026-12-14), `null` for any other key; one processor; `gc` is nothing; `totalMemory` and its
-  kind refused. `System.getenv` is `%host-getenv`: the host's variable on every backend, a
-  `.wasm`'s those its host hands it. `System.getenv()` is `rontolisp.internal.Environment`
+  without it; 2026-12-14), `null` for any other key; one processor; `gc` is nothing;
+  `totalMemory` and `freeMemory` one number, `maxMemory` `Long.MAX_VALUE` (no `.wasm` is told
+  its collector's heap, and an answer by target would differ). `System.getenv` is
+  `%host-getenv`: the host's variable on every backend, a `.wasm`'s those its host hands it. `System.getenv()` is `rontolisp.internal.Environment`
   over `%host-environ`, read once: an `AbstractMap` whose `get` / `containsKey` /
   `containsValue` throw NPE for null and CCE for a non-`String` (the API documentation's
   words) and whose every mutator throws UOE, even one that would change nothing (as
@@ -7902,12 +7928,58 @@ rule to the member answering it.
   `WeekFields.of(locale)`'s week, in fourteen locales a JDK's; a null locale is refused
   before the zone, a plain `NullPointerException`. `setLenient(false)` is refused (no rule).
   `java.text.DateFormat` is the abstract class alone (`SimpleDateFormat` is `.todo/k87`'s).
-- **Left**: `ResultSet.getDate(int, Calendar)` of `jdbc-postgresql/` reads
-  `calendar.getTimeZone().toZoneId()`, which the subset lacks (`.todo/l23`).
+- **The limits, the constructors of fields, `isSet`, `clear(int)`** (2026-12-24, k95's
+  `calendar/`): a constructor's hour past the afternoon's is an hour of the morning; the least
+  greatest week of a year is 1582's, of a month the one October 28, 1582 is in;
+  `getActualMaximum` reads a copy, so what is set stays pending. A JDK's `getTime()` computes
+  the instant alone, ours the fields too: only `isSet` and `clear(int)` after it tell (50 of 720
+  lines), and a mark of it would be a slot in every calendar.
 - Pins: java-spec `a-calendar-reads-sets-and-moves-the-fields-of-an-instant-in-a-zone`
   (standalone: the default zone holds every region; its lines hold in any zone, the
   three-letter warning on the standard error); `JavaJdkMembersTest` (the three new classes in
   `jdk-members.txt`); `JavaLoweringTest#theLibrarysSourceIsJavaAJdkCompiles`.
+
+## A default a program sets: the locale, the zone, the standard streams (2026-12-24, k95)
+
+**Invariant: a program that sets none of them is the same to the byte: each is a question
+answered by whether the program reaches the member keeping what was set
+(`Locale.choose`, `TimeZone.setDefault`, `StandardOutput.replace`, `StandardInput.replace`), and
+what is set lives in a nested class only such a program holds.**
+
+- **The locale**: `Locales.chosen()`; a member of the library taking none asks
+  `Locales.format()`, a format in line `JavaIntrinsics.defaultFormats`, `toUpperCase()` its kin
+  `cased` -- but not where the library's own source calls it (`Context.inLibrary()`), which
+  writes keys and names. `Locale.setDefault(Locale.US)` in a program giving no other is left
+  out by the compiler: the usual first line of a `main` costs the constant alone (+883 B
+  default, +512 `size` where the program names `Locale` nowhere else).
+- **The zone**: `Dates.chosen()`, read by `Dates.zone` (the texts of a `Date`, `java.sql`),
+  `ZoneId.systemDefault()` and `TimeZone.getDefault()`. The program still holds every region
+  only where it asks for the host's zone.
+- **The streams**: in a program that calls `System.setOut` or `setErr` no print is the
+  host's stream's (`JavaLowering.directReceiver` answers none), `IO.println` is
+  `StandardOutput.say` and `System.out` the object set; `IO.readln` reads a reader made over
+  the `System.in` of its first call, as a JDK's. What `main` leaves uncaught goes to the host's
+  standard error (`%reporting-uncaught`), a started thread's to the stream set.
+- **What a program that sets one pays**, raw (default / `size`): a locale +14.4 / +7.8 KB
+  beside a format, a zone +3.9 / +2.4 beside a `Date`'s text, `setOut` +10.5 / +3.9 beside a
+  `PrintStream` of its own (no print is the host's in place any more), `setIn` +3.4 / +1.2
+  with the stream it gives.
+- **What a member added costs who does not call it**: nothing, but in a program that asks a
+  class of its members where it runs, whose tables name them, or whose libraries call them
+  (Boot's Worker: 368 library statements that throw where they run, now 353). The 200 of
+  2026-12-24, raw / `gzip -9`: hello-mvcfn-spring's Worker +352 / +169 B, rest-controller's
+  +731 / +581, Boot's +2,465 / +626, `spring-di` +1,387 / +292 (default), +3,776 / +1,503
+  (`size`, half of it an arms' table `WasmTabledArms` takes now); 51 of the other 55 the same
+  bytes, 4 (`logging`, `reflection`) their functions in another order, -4 B.
+- **Two traps of adding members** (both found by comparing the corpus's bytes): a form names
+  a library method by its name and its NUMBER of arguments (`Context.library`, which refuses
+  two such since a private helper of `Support.decode`'s count took the place of a `new
+  String(bytes, 0, n, charset)`); and an intrinsic class whose members name another reads it
+  with every program, which reorders the structures of all (44 of 61 programs moved by -206
+  to +4 bytes): `new String(StringBuilder)` joins `String` where the builder's class is read.
+- Pins: java-spec standalone
+  `a-program-sets-the-default-locale-the-zone-and-the-standard-streams`. Probes with a JDK's
+  answers: `defaults/` of the k95 artefacts.
 
 ## java.util.logging (2026-11-24, l78)
 
@@ -10305,6 +10377,11 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
 - **A `NullPointerException` the run time raises has no message**: a JDK's names the null
   expression by its class file's names (`"<local4>"` under the source launcher, `"p"` under
   `javac -g`), no one text to match.
+- **A null text given to a member of `String` or `StringBuilder`** is refused where the run
+  time's function meets it (`compareTo`, `regionMatches`, a pattern) and at `concat`, whose
+  wasm form traps at one. The rest take it (`deviations.md`): refused, they are +583 B raw,
+  -98 `gzip -9` in rest-controller's Worker (2026-12-24; the patch: `null/refused.py` of the
+  k95 artefacts), some 50 of them in the run time's functions, the rest at the call sites.
 - **Uncaught: the entry is `(%reporting-uncaught #'%java-uncaught-line (%host-exit 1) init.. start)`**
   ([error-handling.md](error-handling.md), "A program's own line"): `Exception in thread "main"
   <text>`, the location line (`  at File.java:4 in Uncaught.check(int,int)`: the interpreter

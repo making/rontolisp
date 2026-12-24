@@ -1931,10 +1931,13 @@ final class JvmExprCompiler {
 			case LispNames.RPLACA -> JvmRplacaCompiler.compile(cons, ctx, className);
 			case LispNames.RPLACD -> JvmRplacdCompiler.compile(cons, ctx, className);
 			case LispNames.SETF -> {
-				LispCons store = JvmArrayCompiler.nonStringArefStore(cons, ctx);
+				// Several pairs are a setf each, so the store is asked of every one.
+				LispVal pairs = LispMacroExpander.setfPairs(cons);
+				LispCons store = pairs != null ? null : JvmArrayCompiler.nonStringArefStore(cons, ctx);
 				JvmExprCompiler.compileExpr(
-						store != null ? store
-								: LispMacroExpander.expandSetf(cons, ctx.structAccessors, ctx.closRegistry),
+						pairs != null ? pairs
+								: store != null ? store
+										: LispMacroExpander.expandSetf(cons, ctx.structAccessors, ctx.closRegistry),
 						ctx, className);
 			}
 			case LispNames.PUSH -> JvmExprCompiler.compileExpr(LispMacroExpander.expandPush(cons), ctx, className);
@@ -2281,9 +2284,8 @@ final class JvmExprCompiler {
 				else {
 					JvmExprCompiler.compileExpr(LispMacroExpander.expandMap(cons, ctx.usesArrays), ctx, className);
 					// (map 'string ...) builds a fresh string, so its result carries a
-					// writable identity. (coerce seq 'string) reaches this through the
-					// same form, and a STRING input passes through un-built and so
-					// un-wrapped -- which is exactly what identity wants.
+					// writable identity: %reversed-chars-to-string answers an immutable
+					// one here.
 					if (MutableStringProducers.isMapToString(cons)) {
 						JvmArrayCompiler.emitToMutStr(ctx, className);
 					}

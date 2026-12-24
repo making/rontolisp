@@ -112,6 +112,9 @@ PROGRAM-WRITTEN `(map 'string ...)` and `(coerce seq 'string)`, `uiop:getenv`, t
   byte-level by `_subseq` and wrapped by `_str_to_cv` ("String form" below); any other character
   vector copies its elements through `_arr_get`. `subseq`/`copy-seq`/`replace` joined
   `programUsesAnyArrayOp`. Interpreter unchanged.
+- **On wasm a `(map 'string ...)` and a building `(coerce seq 'string)` make the character vector
+  themselves** (`%reversed-chars-to-string`, [map-family.md](map-family.md)) and carry no wrap; the
+  JVM wraps them like the producers below.
 - **Every other producer is a per-SITE wrap**, not a per-primitive rewrite: the `Jvm`/`WasmExprCompiler`
   case compiles the producer as before and finishes with ONE call, `_toMutStr(Object)` /
   `_to_mut_str` (`FUNC_TO_MUT_STR`). It converts a QUOTE-FRAMED string once (the JVM: into a
@@ -125,11 +128,12 @@ PROGRAM-WRITTEN `(map 'string ...)` and `(coerce seq 'string)`, `uiop:getenv`, t
   `'string` designator), computed identically by both compilers and copied into async chunk
   contexts by `WasmAsyncEmit`. On the JVM it also joined `programUsesAnyArrayOp`.
 - `%str-fresh` is the Lisp-level spelling of the wrap (`PureBuiltinFolder`'s fresh-string constants,
-  the `coerce` build arm); the interpreter binds it as a copy. `concatenateWrapper` used to need it
+  the JVM's and the inline `coerce` build arm); the interpreter binds it as a copy. `concatenateWrapper` used to need it
   over its `%string-concat` reduce and does NOT any more: its string arm sizes the result once and
   fills it, and `make-string` already answers a mutable buffer (`.kb/string-accumulate-cost.md`).
 - **`(coerce x 'string)` over a STRING answers the ARGUMENT** (CLHS; `%seq-string` depends on it),
-  so the wrap sits on the BUILD arm only: `(if (stringp x) x (%str-fresh <build>))`.
+  so only the BUILD arm answers a fresh one: `%seq-to-fresh-string`
+  ([seq-conversion-runtime.md](seq-conversion-runtime.md)).
 - **A sequence operator's own result conversion is NOT a program-written `coerce`.** `reverse` /
   `remove` / `remove-if` / `remove-duplicates` / `substitute` / `substitute-if` / `sort` lower
   through `seqResultDispatchForm`, whose generated conversions carry the INTERNAL designator
@@ -215,8 +219,8 @@ entry.
   string sequence from a list one.
 - A COMPUTED `format` destination that is nil at run time, and a COMPUTED `(coerce x ty)` naming a
   string at run time: the wrap would be CORRECT, the GATE costs kilobytes of class in every
-  program that formats to a stream. `expandComputedCoerce` routes to the unwrapped shared
-  `%seq-to-string` -- the one line to change.
+  program that formats to a stream. `expandComputedCoerce` routes to the shared `%seq-to-string`,
+  not `%seq-to-fresh-string` -- the one line to change.
 - `symbol-name` / `(string 'sym)` / `gensym` / `make-symbol` names (CLHS leaves mutation undefined;
   the INTERPRETER mutates the symbol's own name through such a write -- a separate wart).
 - fetch / socket / gray-stream read results, `%io-read-line`'s socket arm included; only
@@ -267,6 +271,11 @@ never written; the character vector is paid by the first store.
   `_charvec_p` folded away; the string form's data slot is such a cdr.** +186 B raw on
   `bench-report/heldout/words.lisp` (15,299 -> 15,485). Modules that already held one (every
   Worker and Java module measured) lose nothing.
+- **A reader of the meta word that takes a cell for an array with storage of its own reads 0, "no
+  element type", off a string in string form.** `%array-adopt-element-type`
+  (`emitRememberedMarker`) ors the data slot's `ref.test TYPE_STRING` in: without it
+  `adjust-array` of a producer's result answered a general vector of characters. `stringp` first
+  (`%array-default-element`, `array-element-type`) needs nothing.
 - **The cell's typed fields are never set for a producer's result**, written or not: `_arr_set`
   has the header, not the cell, so `_vec_sync` is not called. A written one takes the size-level
   access for good.

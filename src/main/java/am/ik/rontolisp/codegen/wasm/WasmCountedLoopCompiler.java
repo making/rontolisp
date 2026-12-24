@@ -720,10 +720,11 @@ final class WasmCountedLoopCompiler {
 
 	/**
 	 * The value form of every assignment of {@code name} in the forms, when each writer
-	 * is a {@code setq}/{@code setf} assigning it as a bare symbol; null when any other
-	 * writer could assign it ({@link #MODIFY_OPERATORS}: an {@code incf}, a
-	 * {@code psetq}, a place through it). As blind to scope and quoting as the counted
-	 * scan, which can only find more writers.
+	 * is a {@code setq}/{@code setf} assigning it as a bare symbol or an
+	 * {@code incf}/{@code decf} of it, which is such a {@code setf}
+	 * ({@code LispMacroExpander.modifiedVariableValue}); null when any other writer could
+	 * assign it ({@link #MODIFY_OPERATORS}: a {@code psetq}, a place through it). As
+	 * blind to scope and quoting as the counted scan, which can only find more writers.
 	 * @param forms the forms the name is bound over
 	 * @param name the variable
 	 * @return the assigned value forms, or null
@@ -737,6 +738,12 @@ final class WasmCountedLoopCompiler {
 		for (LispCons writer : writers) {
 			List<LispVal> parts = writer.toList();
 			String op = ((LispSymbol) writer.car()).name();
+			LispVal stepped = am.ik.rontolisp.macro.LispMacroExpander.modifiedVariableValue(writer);
+			if (stepped != null) {
+				// an incf or decf of the variable: the setq of its sum or difference
+				values.add(stepped);
+				continue;
+			}
 			if (!LispNames.SETQ.equals(op) && !LispNames.SETF.equals(op) || parts.size() % 2 != 1) {
 				return null;
 			}
@@ -751,6 +758,46 @@ final class WasmCountedLoopCompiler {
 			}
 		}
 		return values;
+	}
+
+	/**
+	 * Whether any form in the list assigns the variable {@code name} itself: a modify
+	 * form with the bare name among its places. A store through a place that names it --
+	 * {@code (setf (aref name i) v)} -- writes what the variable holds, and assigns the
+	 * variable only where that is a string, which {@link #assignsName} counts and this
+	 * does not. As blind to scope and quoting as the rest.
+	 * @param forms the forms the name is bound over
+	 * @param name the variable
+	 * @return whether a form assigns it
+	 */
+	static boolean rebindsName(List<LispVal> forms, String name) {
+		for (LispVal form : forms) {
+			if (rebindsName(form, name)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean rebindsName(LispVal form, String name) {
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		if (cons.car() instanceof LispSymbol head && cons.isProperList() && MODIFY_OPERATORS.contains(head.name())) {
+			for (LispVal place : places(head.name(), cons.toList())) {
+				if (place instanceof LispSymbol sym && name.equals(sym.name())) {
+					return true;
+				}
+			}
+		}
+		LispVal cur = cons;
+		while (cur instanceof LispCons cell) {
+			if (rebindsName(cell.car(), name)) {
+				return true;
+			}
+			cur = cell.cdr();
+		}
+		return false;
 	}
 
 	/** Whether any form in the list could assign {@code name}. */

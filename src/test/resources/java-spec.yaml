@@ -1924,6 +1924,7 @@ cases:
               attempt("list", () -> System.out.println(list.size()));
               attempt("compared", () -> System.out.println("a".compareTo(s)));
               attempt("compared ignoring case", () -> System.out.println("a".compareToIgnoreCase(s)));
+              attempt("concat", () -> System.out.println("a".concat(s)));
               attempt("throw", () -> { RuntimeException e = null; throw e; });
               attempt("cast", () -> System.out.println((Integer) text));
               attempt("negative", () -> System.out.println(new int[args.length - 2].length));
@@ -1973,6 +1974,7 @@ cases:
       list: java.lang.NullPointerException true
       compared: java.lang.NullPointerException true
       compared ignoring case: java.lang.NullPointerException true
+      concat: java.lang.NullPointerException true
       throw: java.lang.NullPointerException true
       cast: true
       negative: java.lang.NegativeArraySizeException: -2
@@ -7333,6 +7335,7 @@ cases:
                   System.out.println(line);
               }
               later();
+              ranges();
               joiners();
               tokens();
               bits();
@@ -7479,6 +7482,40 @@ cases:
                   new Changed(null, 0);
               } catch (IllegalArgumentException ex) {
                   System.out.println(ex.getMessage() + " " + (listener instanceof Watcher) + " " + (changed instanceof Serializable) + " " + new java.util.EventObject(1));
+              }
+          }
+
+          // two arrays or two ranges compared, and the arrays of the smaller numbers
+          static void ranges() {
+              int[] a = {1, 2, 3, 4}, b = {1, 2, 5}, c = {9, 2, 3, 4};
+              byte[] bytes = {5, -128, 127, 0, -1};
+              short[] shorts = {5, -32768, 32767, 0, -1};
+              float[] floats = {5, -0f, 0f, Float.NaN, -1};
+              String[] words = {"b", "a", "D", "c"};
+              Comparator<String> anyCase = String.CASE_INSENSITIVE_ORDER;
+              System.out.println(Arrays.mismatch(a, b) + " " + Arrays.mismatch(a, a.clone()) + " " + Arrays.mismatch(a, new int[] {1, 2}) + " " + Arrays.mismatch(a, 1, 3, c, 1, 4) + " " + Arrays.mismatch(floats, new float[] {5, 0f}) + " " + Arrays.mismatch(words, new String[] {"B", "A", "e"}, anyCase)
+                      + " " + Arrays.compare(a, b) + " " + Arrays.compare(a, new int[] {1, 2}) + " " + Arrays.compare(null, a) + " " + Arrays.compare(bytes, new byte[] {5, 127}) + " " + Arrays.compareUnsigned(bytes, new byte[] {5, 127}) + " " + Arrays.compare(words, new String[] {"b", null}) + " " + Arrays.compare(words, 1, 3, words, 2, 3, anyCase)
+                      + " " + Arrays.equals(a, 1, 3, c, 1, 3) + Arrays.equals(floats, 1, 2, floats, 2, 3) + Arrays.equals(words, new String[] {"B", "A", "d", "C"}, anyCase));
+              byte[] part = bytes.clone();
+              Arrays.sort(part, 1, 4);
+              Arrays.sort(bytes);
+              Arrays.parallelSort(shorts);
+              Arrays.sort(floats);
+              Arrays.parallelSort(words, anyCase);
+              System.out.println(Arrays.toString(part) + Arrays.toString(bytes) + Arrays.toString(shorts) + Arrays.toString(floats) + Arrays.toString(words) + " " + Arrays.binarySearch(bytes, (byte) 5) + Arrays.binarySearch(shorts, 1, 4, (short) 6) + Arrays.binarySearch(floats, 0f) + " " + Arrays.toString(Arrays.copyOf(shorts, 6)) + Arrays.toString(Arrays.copyOfRange(floats, 3, 6)));
+              int[] sums = {1, 2, 3, 4, 5};
+              long[] squares = new long[4];
+              Arrays.parallelPrefix(sums, 1, 5, Integer::sum);
+              Arrays.parallelPrefix(words, (x, y) -> y + x);
+              Arrays.parallelSetAll(squares, i -> (long) i * i);
+              Arrays.fill(shorts, 1, 3, (short) 7);
+              System.out.println(Arrays.toString(sums) + Arrays.toString(words) + Arrays.toString(squares) + Arrays.toString(shorts));
+              for (Runnable each : List.<Runnable>of(() -> Arrays.mismatch(a, 3, 1, b, 0, 1), () -> Arrays.compare(a, 0, 1, b, -2, 1), () -> Arrays.sort(bytes, 3, 9), () -> Arrays.copyOf(shorts, -1), () -> Arrays.compare(words, 0, 5, words, 0, 1))) {
+                  try {
+                      each.run();
+                  } catch (RuntimeException ex) {
+                      System.out.println(ex);
+                  }
               }
           }
 
@@ -7988,6 +8025,14 @@ cases:
       [1, 1, 2, 3, 3, 8, 7, 5, 6, 9] 1 1123356789 true [1, 1, 2, 5, 3, 8, 7, 9, 6] true [1, 1, 5, 3, 7, 9] [1, 2, 3, 6, 5, 4, 7, 8, 9] true6
       1 3 2 5 9 7x 8x 6 4x | [1, 3, 2, 5, 9, 6] hightop[Chore[name=mid, rank=5], Chore[name=low, rank=1]] [c, b, a]c true
       IllegalArgumentException, NullPointerException, NoSuchElementException, IllegalStateException, ConcurrentModificationException, ClassCastException, IllegalArgumentException, 
+      2 -1 2 2 1 2 -1 2 -1 -255 1 1 -3 truefalsetrue
+      [5, -128, 0, 127, -1][-128, -1, 0, 5, 127][-32768, -1, 0, 5, 32767][-1.0, -0.0, 0.0, 5.0, NaN][a, b, c, D] 3-52 [-32768, -1, 0, 5, 32767, 0][5.0, NaN, 0.0]
+      [1, 2, 5, 9, 14][a, ba, cba, Dcba][0, 1, 4, 9][-32768, 7, 7, 5, 32767]
+      java.lang.IllegalArgumentException: fromIndex(3) > toIndex(1)
+      java.lang.ArrayIndexOutOfBoundsException: Array index out of range: -2
+      java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 9
+      java.lang.NegativeArraySizeException: -1
+      java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 5
       [] 2 none 4 [a, null, sb, , x-y] 20
       p/q/p/q <> 2 j+k (m;n)
       The prefix must not be null; The suffix must not be null; The empty value must not be null; null; 
@@ -9468,6 +9513,20 @@ cases:
                   refused("doubles(0, NaN)", () -> new Random(1).doubles(0, Double.NaN));
                   refused("doubles(-1, 0, 1)", () -> new Random(1).doubles(-1, 0, 1));
                   refused("doubles(0, infinity)", () -> new Random(1).doubles(0, Double.POSITIVE_INFINITY));
+                  // one generator for every thread, of no seed a program gives it
+                  java.util.concurrent.ThreadLocalRandom local = java.util.concurrent.ThreadLocalRandom.current();
+                  double exponential = 0, normal = 0;
+                  boolean within = true;
+                  for (int i = 0; i < 2000; i++) {
+                      int x = local.nextInt(-9, -3);
+                      within &= -9 <= x && x < -3;
+                      exponential += local.nextExponential();
+                      normal += local.nextGaussian(10, 2);
+                  }
+                  System.out.println(within + " " + (Math.abs(exponential / 2000 - 1) < 0.2) + " " + (Math.abs(normal / 2000 - 10) < 0.5) + " " + (local == java.util.concurrent.ThreadLocalRandom.current()) + " " + local.nextGaussian(7, 0) + " "
+                          + new TreeSet<>(local.ints(500, 0, 3).boxed().toList()) + " " + local.getClass().getName());
+                  refused("setSeed", () -> local.setSeed(5));
+                  refused("nextGaussian(1, -1)", () -> local.nextGaussian(1, -1));
               }
 
           public static void main(String[] args) {
@@ -9736,6 +9795,9 @@ cases:
       doubles(0, NaN): java.lang.IllegalArgumentException: bound must be greater than origin
       doubles(-1, 0, 1): java.lang.IllegalArgumentException: size must be non-negative
       doubles(0, infinity): java.lang.IllegalArgumentException: bound must be greater than origin
+      true true true true 7.0 [0, 1, 2] java.util.concurrent.ThreadLocalRandom
+      setSeed: java.lang.UnsupportedOperationException
+      nextGaussian(1, -1): java.lang.IllegalArgumentException: standard deviation must be non-negative
   # Collectors: the maps keep the order a JDK's HashMap shows for keys sharing a bucket
   # (groupingBy puts ahead of the chain, toMap behind it), partitioningBy answers a map
   # of false and true, the marks of each collector and of one made of another are a JDK
@@ -14502,6 +14564,7 @@ cases:
   - name: a-date-is-milliseconds-and-java-sql-reads-and-writes-wall-times
     main: SqlDates
     source: |
+      @SuppressWarnings("deprecation")
       class SqlDates {
           static void attempt(String what, Supplier<Object> value) {
               try {
@@ -14519,6 +14582,10 @@ cases:
           static String text(java.util.Date date) {
               String s = new java.util.Date(date.getTime()).toString();
               return s.substring(0, 20) + s.substring(s.lastIndexOf(' ') + 1);
+          }
+
+          static String fields(java.util.Date date) {
+              return date.getYear() + " " + date.getMonth() + " " + date.getDate() + " " + date.getDay() + " " + date.getHours() + " " + date.getMinutes() + " " + date.getSeconds();
           }
 
           public static void main(String[] args) {
@@ -14584,6 +14651,18 @@ cases:
               System.out.println((o instanceof java.util.Date) + " " + (o instanceof java.sql.Date) + " " + (o instanceof Comparable<?>) + " " + o.getClass().getName() + " "
                       + o.getClass().getSuperclass().getName() + " " + o.getClass().getSuperclass().getSuperclass().getName() + " " + o.getClass().getSuperclass().getSuperclass().getSuperclass()
                       + " " + Time.class.getPackageName() + " " + java.sql.Date.class.getSimpleName());
+              // a date made of fields, the year since 1900, in the host's zone, and at Greenwich
+              java.util.Date wall = new java.util.Date(124, 1, 30, 25, -61, 3601);
+              System.out.println(fields(wall) + ", " + fields(new java.util.Date(-318, 9, 10)) + ", " + fields(new java.util.Date(123, 13, 0, 1, 2)) + ", " + java.util.Date.UTC(124, 1, 30, 25, -61, 3601));
+              wall.setYear(100);
+              wall.setMonth(13);
+              wall.setDate(0);
+              wall.setHours(36);
+              wall.setMinutes(-5);
+              wall.setSeconds(75);
+              System.out.println(fields(wall) + ", " + new java.sql.Date(124, 1, 30) + " " + new Time(25, 61, 61) + " " + new Timestamp(124, 1, 30, 25, 61, 61, 123456789));
+              attempt("a date's hours", () -> new java.sql.Date(124, 1, 30).getHours());
+              attempt("a time's year", () -> new Time(1, 2, 3).getYear());
               System.out.println(Math.abs(new java.util.Date().getTime() - System.currentTimeMillis()) < 60000);
           }
       }
@@ -14651,6 +14730,10 @@ cases:
       date toInstant ! java.lang.UnsupportedOperationException
       time toInstant ! java.lang.UnsupportedOperationException
       true false true java.sql.Timestamp java.util.Date java.lang.Object null java.sql Date
+      124 2 2 6 0 59 1, -318 9 20 3 0 0 0, 124 0 31 3 1 2 0, 1709341141000
+      101 1 1 4 11 56 15, 2024-03-01 02:02:01 2024-03-02 02:02:01.123456789
+      a date's hours ! java.lang.IllegalArgumentException
+      a time's year ! java.lang.IllegalArgumentException
       true
   # == of two strings compares references: the constants of one text are one object, a
   # computed string another, intern the constant's. split takes a pattern; a
@@ -14783,6 +14866,7 @@ cases:
               StringBuilder cut = new StringBuilder().append((char) 0xD83D).append('x').append(low).deleteCharAt(1);
               StringBuilder turned = new StringBuilder().append(low).append(high).reverse();
               System.out.println(appended + " " + added + " " + streamed + " " + put + " " + cut + " " + turned + " " + (high + low) + high.concat(low) + String.join("", high, low) + " " + appended.toString().equals(smile) + added.equals(smile) + streamed.toString().equals(smile) + (high + low).equals("\uD83D\uDE00") + " " + smile.chars().count() + " " + smile.chars().sum() + " " + added.codePointCount(0, added.length()) + " " + added.hashCode() + " " + added.codePointAt(1) + " " + new String(smile.toCharArray()).equals(smile));
+              System.out.println("x\uDE00".replace('x', '\uD83D').equals("\uD83D\uDE00") + " " + "\uD83Dy".replace('y', '\uDE00').codePointAt(0));
               written(smile);
           }
 
@@ -14848,6 +14932,7 @@ cases:
       java.lang.IndexOutOfBoundsException: Range [2, 1) out of bounds for length 3
       d83d \\uD83D
       a😀b a😀b a😀b a😀b 😀 😀 😀😀😀 truetruetruetrue 4 112384 3 57849694 128512 true
+      true 128512
       a😀ba😀ba😀b
       a ? ? b ?x??😀|?
       ?|??😀?
@@ -15323,6 +15408,20 @@ cases:
               System.out.println(plain.equals(plain) + " " + plain.equals(another) + " " + (plain == another) + " " + (plain.hashCode() == plain.hashCode()) + " " + plain.getClass().getName() + " " + plain.toString().startsWith("java.lang.Object@") + " " + Arrays.toString(source));
               System.out.println(Integer.parseUnsignedInt("4294967295") + " " + Integer.parseUnsignedInt("ff", 16) + " " + Integer.toUnsignedString(-1) + " " + Integer.toUnsignedLong(-1) + " " + Double.longBitsToDouble(Double.doubleToLongBits(-0.0)) + " " + Double.longBitsToDouble(0x7ff0000000000000L) + " " + Double.longBitsToDouble(1L) + " " + Double.longBitsToDouble(0x400921fb54442d18L) + " " + Float.intBitsToFloat(0x7fc00000) + " " + Float.intBitsToFloat(1) + " " + Float.intBitsToFloat(0x40490fdb) + " " + Float.intBitsToFloat(0x80000000));
               System.out.println(Math.ulp(1.0) + " " + Math.ulp(0.1f) + " " + Math.ulp(Double.MAX_VALUE) + " " + Math.ulp(-0.0f) + " " + Math.nextUp(1.0f) + " " + Math.nextDown(-Double.MIN_VALUE) + " " + Math.nextUp(Float.NEGATIVE_INFINITY) + " " + Math.nextDown(0.0) + " " + Math.fma(0.1, 10.0, -1.0) + " " + Math.fma(0.1f, 10.0f, -1.0f) + " " + Math.fma(1e308, 10.0, -1e308) + " " + Math.fma(-0.0, 1.0, -0.0) + " " + Math.scalb(1.5f, 2) + " " + Math.scalb(3.0, -1075) + " " + Math.scalb(1e-40f, 10) + " " + Math.scalb(1.0, Integer.MAX_VALUE) + " " + Float.floatToRawIntBits(-2.5f) + " " + Double.doubleToRawLongBits(0.5));
+              for (String text : new String[] {"0x7f", "-0200", "#80", "017", "32768", "08", "-", ""}) {
+                  for (Function<String, Object> read : List.<Function<String, Object>>of(Byte::decode, Short::decode, t -> Byte.valueOf(t, 16), t -> Short.valueOf(t, 8), t -> Integer.valueOf(t, 8), t -> Long.valueOf(t, 16))) {
+                      try {
+                          System.out.print(read.apply(text) + " ");
+                      } catch (NumberFormatException ex) {
+                          System.out.print("(" + ex.getMessage() + ") ");
+                      }
+                  }
+                  System.out.println();
+              }
+              StringBuilder made = new StringBuilder("made");
+              String copied = new String(made);
+              made.append("!");
+              System.out.println(copied + " " + new String(new StringBuffer("buffer")) + " " + copied.equals("made") + " " + Byte.compareUnsigned((byte) -1, (byte) 1) + " " + Short.compareUnsigned((short) 1, (short) -1) + " " + Byte.toUnsignedLong((byte) -1) + " " + Short.toUnsignedLong((short) -2));
               for (String text : new String[] {"-1", "4294967296"}) {
                   try {
                       Integer.parseUnsignedInt(text);
@@ -15408,6 +15507,15 @@ cases:
       true false false true java.lang.Object true [1, 1, 2, 3, 4]
       -1 255 4294967295 4294967295 -0.0 Infinity 4.9E-324 3.141592653589793 NaN 1.4E-45 3.1415927 -0.0
       2.220446049250313E-16 7.450581E-9 1.99584030953472E292 1.4E-45 1.0000001 -9.9E-324 -3.4028235E38 -4.9E-324 5.551115123125783E-17 1.4901161E-8 Infinity -0.0 6.0 9.9E-324 1.0239945E-37 Infinity -1071644672 4602678819172646912
+      127 127 (For input string: "0x7f" under radix 16) (For input string: "0x7f" under radix 8) (For input string: "0x7f" under radix 8) (For input string: "0x7f" under radix 16) 
+      -128 -128 (Value out of range. Value:"-0200" Radix:16) -128 -128 -512 
+      (Value 128 out of range from input #80) 128 (For input string: "#80" under radix 16) (For input string: "#80" under radix 8) (For input string: "#80" under radix 8) (For input string: "#80" under radix 16) 
+      15 15 23 15 15 23 
+      (Value 32768 out of range from input 32768) (Value 32768 out of range from input 32768) (Value out of range. Value:"32768" Radix:16) (For input string: "32768" under radix 8) (For input string: "32768" under radix 8) 206696 
+      (For input string: "8" under radix 8) (For input string: "8" under radix 8) 8 (For input string: "08" under radix 8) (For input string: "08" under radix 8) 8 
+      (For input string: "-") (For input string: "-") (For input string: "-" under radix 16) (For input string: "-" under radix 8) (For input string: "-" under radix 8) (For input string: "-" under radix 16) 
+      (Zero length string) (Zero length string) (For input string: "" under radix 16) (For input string: "" under radix 8) (For input string: "" under radix 8) (For input string: "" under radix 16) 
+      made buffer true 254 -65534 255 65534
       Illegal leading minus sign on unsigned string -1.
       String value 4294967296 exceeds range of unsigned int.
       0 0 32 32 0 0 0 0 0 0 0 -1
@@ -33765,6 +33873,58 @@ standalone:
                       + stamp.equals(tokyo) + " " + DateFormat.ERA_FIELD + " " + DateFormat.TIMEZONE_FIELD + " " + DateFormat.DEFAULT + " " + DateFormat.SHORT);
           }
 
+          static String set(Calendar c) {
+              StringBuilder marks = new StringBuilder();
+              for (int f = 0; f < Calendar.FIELD_COUNT; f++) {
+                  marks.append(c.isSet(f) ? 1 : 0);
+              }
+              return marks.toString();
+          }
+
+          // a calendar made of fields, what is set, the limits of a field, java.time's values
+          static void limits() {
+              for (GregorianCalendar c : new GregorianCalendar[] { new GregorianCalendar(2024, 1, 30), new GregorianCalendar(2023, 13, 40, 13, 5),
+                      new GregorianCalendar(1582, 9, 10, 25, -1, 61) }) {
+                  System.out.print("made of fields: " + set(c));
+                  c.set(Calendar.HOUR, 3);
+                  System.out.println(" " + date(c).replaceAll(" .[0-9+-]*.$", "") + " " + set(c));
+              }
+              for (int[] week : new int[][] { { Calendar.SUNDAY, 1 }, { Calendar.MONDAY, 4 } }) {
+                  GregorianCalendar c = at(UTC, 1718027130123L);
+                  c.setFirstDayOfWeek(week[0]);
+                  c.setMinimalDaysInFirstWeek(week[1]);
+                  StringBuilder line = new StringBuilder("limits:");
+                  for (int f = 0; f < Calendar.FIELD_COUNT; f++) {
+                      line.append(" ").append(c.getMinimum(f)).append("/").append(c.getGreatestMinimum(f)).append("/").append(c.getLeastMaximum(f)).append("/")
+                          .append(c.getMaximum(f));
+                  }
+                  System.out.println(line);
+                  for (int[] day : new int[][] { { 2024, 1, 10 }, { 2023, 1, 1 }, { 1582, 9, 20 }, { 1500, 1, 1 }, { 2020, 11, 31 } }) {
+                      c.clear();
+                      c.set(day[0], day[1], day[2]);
+                      line = new StringBuilder(day[0] + "-" + (day[1] + 1) + ":");
+                      for (int f = 0; f < Calendar.FIELD_COUNT; f++) {
+                          if (f != Calendar.YEAR && (f != Calendar.WEEK_OF_MONTH || day[0] != 1582)) {
+                              line.append(" ").append(c.getActualMinimum(f)).append("/").append(c.getActualMaximum(f));
+                          }
+                      }
+                      System.out.println(line);
+                  }
+              }
+              for (int f : new int[] { Calendar.ERA, Calendar.YEAR, Calendar.MONTH, Calendar.DAY_OF_MONTH, Calendar.HOUR_OF_DAY, Calendar.AM_PM, Calendar.ZONE_OFFSET }) {
+                  GregorianCalendar c = at(UTC, 1718027130123L);
+                  c.clear(f);
+                  System.out.println("clear(" + f + "): " + set(c) + " " + date(c));
+              }
+              GregorianCalendar paris = wall(TimeZone.getTimeZone("Europe/Paris"), 2024, Calendar.MARCH, 31, 2, 30);
+              System.out.println(paris.toInstant() + " " + paris.toZonedDateTime() + " " + TimeZone.getTimeZone("GMT+5").toZoneId() + " " + paris.getCalendarType()
+                      + " " + paris.isLeapYear(1900) + " " + paris.isLeapYear(1500) + " " + paris.isLeapYear(-4));
+              Calendar uk = Calendar.getInstance(Locale.UK), us = Calendar.getInstance(UTC, Locale.US);
+              System.out.println(uk.getFirstDayOfWeek() + "/" + uk.getMinimalDaysInFirstWeek() + " " + uk.getTimeZone().equals(TimeZone.getDefault()) + " "
+                      + us.getFirstDayOfWeek() + "/" + us.getMinimalDaysInFirstWeek() + " " + us.getTimeZone().getID() + " " + attempt(() -> us.isSet(17)) + " "
+                      + attempt(() -> us.getActualMaximum(-1)));
+          }
+
           public static void main(String[] args) {
               instants();
               sets();
@@ -33772,6 +33932,7 @@ standalone:
               regions();
               zones();
               simple();
+              limits();
               objects();
               own();
           }
@@ -34020,6 +34181,30 @@ standalone:
       IllegalArgumentException: Illegal start month 12
       false
       NullPointerException: null
+      made of fields: 01100100011111000 2024-3-1 3:0:0.0 11111111111111111
+      made of fields: 01100100011111000 2024-3-11 15:5:0.0 11111111111111111
+      made of fields: 01100100011111000 1582-10-20 3:0:1.0 11111111111111111
+      limits: 0/0/1/1 1/1/292269054/292278994 0/0/11/11 1/1/50/53 0/0/3/6 1/1/28/31 1/1/355/366 1/1/7/7 1/1/3/6 0/0/1/1 0/0/11/11 0/0/23/23 0/0/59/59 0/0/59/59 0/0/999/999 -46800000/-46800000/50400000/50400000 0/0/1200000/7200000
+      2024-2: 0/1 0/11 1/52 0/5 1/29 1/366 1/7 1/4 0/1 0/11 0/23 0/59 0/59 0/999 -46800000/50400000 0/7200000
+      2023-2: 0/1 0/11 1/52 0/5 1/28 1/365 1/7 1/4 0/1 0/11 0/23 0/59 0/59 0/999 -46800000/50400000 0/7200000
+      1582-10: 0/1 0/11 1/50 1/31 1/355 1/7 1/3 0/1 0/11 0/23 0/59 0/59 0/999 -46800000/50400000 0/7200000
+      1500-2: 0/1 0/11 1/52 0/5 1/29 1/366 1/7 1/5 0/1 0/11 0/23 0/59 0/59 0/999 -46800000/50400000 0/7200000
+      2020-12: 0/1 0/11 1/52 0/5 1/31 1/366 1/7 1/5 0/1 0/11 0/23 0/59 0/59 0/999 -46800000/50400000 0/7200000
+      limits: 0/0/1/1 1/1/292269054/292278994 0/0/11/11 1/1/51/53 0/0/3/6 1/1/28/31 1/1/355/366 1/1/7/7 1/1/3/6 0/0/1/1 0/0/11/11 0/0/23/23 0/0/59/59 0/0/59/59 0/0/999/999 -46800000/-46800000/50400000/50400000 0/0/1200000/7200000
+      2024-2: 0/1 0/11 1/52 0/5 1/29 1/366 1/7 1/4 0/1 0/11 0/23 0/59 0/59 0/999 -46800000/50400000 0/7200000
+      2023-2: 0/1 0/11 1/52 0/5 1/28 1/365 1/7 1/4 0/1 0/11 0/23 0/59 0/59 0/999 -46800000/50400000 0/7200000
+      1582-10: 0/1 0/11 1/51 1/31 1/355 1/7 1/3 0/1 0/11 0/23 0/59 0/59 0/999 -46800000/50400000 0/7200000
+      1500-2: 0/1 0/11 1/53 0/4 1/29 1/366 1/7 1/5 0/1 0/11 0/23 0/59 0/59 0/999 -46800000/50400000 0/7200000
+      2020-12: 0/1 0/11 1/53 0/5 1/31 1/366 1/7 1/5 0/1 0/11 0/23 0/59 0/59 0/999 -46800000/50400000 0/7200000
+      clear(0): 01111111111111111 2024-6-10 13:45:30.123 (0+0)
+      clear(1): 10111111111111111 1970-6-10 13:45:30.123 (0+0)
+      clear(2): 11011111111111111 2024-1-10 13:45:30.123 (0+0)
+      clear(5): 11111011111111111 2024-6-10 13:45:30.123 (0+0)
+      clear(11): 11111111111011111 2024-6-10 13:45:30.123 (0+0)
+      clear(9): 11111111101111111 2024-6-10 13:45:30.123 (0+0)
+      clear(15): 11111111111111101 2024-6-10 13:45:30.123 (0+0)
+      2024-03-31T01:30:00Z 2024-03-31T03:30+02:00[Europe/Paris] GMT+05:00 gregory false true true
+      2/4 true 1/1 UTC ArrayIndexOutOfBoundsException: Index 17 out of bounds for length 17 ArrayIndexOutOfBoundsException: Array index out of range: -1
       setTimeZone: 2024-6-10 13:0:30.123 (540+0) / 2024-6-10 22:45:30.123 (540+0) true
       null 0 true
       a set in a null zone: 1970-1-1 9:0:0.1 (540+0); in a null zone: true true true true; a set after a new zone: 2024-6-10 22:5:30.123 (0+0) / 2024-6-5 21:0:0.0 (0+0)
@@ -34038,6 +34223,369 @@ standalone:
       Asia/Tokyo Asia/Tokyo true true 0 17 2 3
     stderr: |
       WARNING: Use of the three-letter time zone ID "PST" is deprecated and it will be removed in a future release
+  # The default locale and zone and the standard streams a program sets, and what reads
+  # them from then on: nothing here is the shared program's, which sets none of them.
+  - name: a-program-sets-the-default-locale-the-zone-and-the-standard-streams
+    file: Settings.java
+    source: |
+      import static java.lang.System.err;
+      import static java.lang.System.out;
+
+      import java.io.*;
+      import java.nio.charset.StandardCharsets;
+      import java.sql.Timestamp;
+      import java.text.*;
+      import java.time.*;
+      import java.time.format.*;
+      import java.util.*;
+      import java.util.function.Consumer;
+
+      // The defaults and the standard streams a program sets, and what reads them from then on.
+      public class Settings {
+
+          interface Act {
+              Object run() throws Exception;
+          }
+
+          static void line(String name, Act act) {
+              String text;
+              try {
+                  text = String.valueOf(act.run());
+              }
+              catch (Exception e) {
+                  text = e.toString();
+              }
+              System.out.println(name + ": " + text);
+          }
+
+          // ---- the locale
+
+          static void locale(String title) {
+              System.out.println("== " + title + ": " + Locale.getDefault() + " " + Locale.getDefault(Locale.Category.DISPLAY) + " "
+                      + Locale.getDefault(Locale.Category.FORMAT));
+              LocalDateTime t = LocalDateTime.of(2020, 9, 6, 15, 4, 5);
+              line("format", () -> String.format("%,d %.2f %tB %<tb %<tp", 1234567, 1.5, t) + " " + "%,.1f %tb".formatted(12345.67, t));
+              line("printf", () -> {
+                  System.out.printf("%tb %tp ", t, t);
+                  return "";
+              });
+              line("formatter", () -> {
+                  Formatter f = new Formatter();
+                  f.format("%tb", t);
+                  return f.locale() + " " + f;
+              });
+              line("pattern", () -> DateTimeFormatter.ofPattern("d MMM uuuu a").format(t) + " " + DateTimeFormatter.ofPattern("d").getLocale());
+              line("localized", () -> DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(t) + " " + DateTimeFormatter.ISO_LOCAL_DATE.getLocale());
+              line("calendar", () -> {
+                  Calendar c = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+                  return c.getFirstDayOfWeek() + " " + c.getMinimalDaysInFirstWeek();
+              });
+              line("others", () -> new Scanner("x").locale() + " " + new MessageFormat("{0,number}").getLocale() + " "
+                      + new DecimalFormatSymbols().getLocale() + " " + NumberFormat.getInstance().format(1234.5) + " " + new DecimalFormat("#,##0.00").format(1234.5));
+              line("letters", () -> "TITLE I".toLowerCase() + " " + "title i".toUpperCase());
+          }
+
+          static void locales() {
+              locale("start");
+              Locale.setDefault(Locale.UK);
+              locale("UK");
+              Locale.setDefault(Locale.Category.FORMAT, Locale.CANADA);
+              locale("format CANADA");
+              Locale.setDefault(Locale.Category.DISPLAY, Locale.ROOT);
+              System.out.println(Locale.getDefault() + " " + Locale.getDefault(Locale.Category.DISPLAY) + " " + Locale.getDefault(Locale.Category.FORMAT));
+              line("null", () -> {
+                  Locale.setDefault(null);
+                  return "?";
+              });
+              line("null category", () -> {
+                  Locale.setDefault(null, Locale.US);
+                  return "?";
+              });
+              line("null of a category", () -> {
+                  Locale.setDefault(Locale.Category.FORMAT, null);
+                  return "?";
+              });
+              Locale.setDefault(Locale.forLanguageTag("tr"));
+              line("tr", () -> "TITLE I".toLowerCase() + " " + "title i".toUpperCase() + " " + "i".equalsIgnoreCase("I"));
+              Locale.setDefault(Locale.Category.FORMAT, Locale.US);
+              line("tr display", () -> "TITLE I".toLowerCase() + " " + "title i".toUpperCase() + " " + String.format("%S %d", "i", 5));
+              Locale.setDefault(Locale.US);
+              locale("US");
+          }
+
+          // ---- the zone
+
+          static void zone(String title) {
+              TimeZone zone = TimeZone.getDefault();
+              System.out.println("== " + title + ": " + zone.getID() + " " + zone.getRawOffset() + " " + zone.useDaylightTime());
+              line("system", () -> ZoneId.systemDefault() + " " + zone.toZoneId() + " " + Clock.systemDefaultZone().getZone());
+              line("date", () -> {
+                  String s = new Date(1600000000000L).toString();
+                  return s.substring(0, 19) + s.substring(s.length() - 5) + " " + String.format("%tF %<tT %<tz", new Date(1600000000000L));
+              });
+              line("timestamp", () -> new Timestamp(1600000000000L) + " " + Timestamp.valueOf("2020-01-02 03:04:05").getTime());
+              line("calendar", () -> new GregorianCalendar(2020, Calendar.JULY, 1, 12, 0).toInstant() + " " + Calendar.getInstance().getTimeZone().getID());
+              line("now", () -> Math.abs(Duration.between(LocalDateTime.now(), LocalDateTime.now(ZoneId.systemDefault())).toMinutes()) < 2);
+          }
+
+          @SuppressWarnings("deprecation")
+          static void zones() {
+              for (String id : new String[] {"UTC", "Asia/Tokyo", "America/New_York", "GMT+5:30", "JST", "Nowhere", "Z"}) {
+                  TimeZone.setDefault(TimeZone.getTimeZone(id));
+                  zone(id);
+              }
+              SimpleTimeZone own = new SimpleTimeZone(5400000, "Own");
+              TimeZone.setDefault(own);
+              own.setRawOffset(0);
+              zone("own");
+              System.out.println(TimeZone.getDefault() == TimeZone.getDefault());
+              TimeZone.setDefault(TimeZone.getTimeZone(ZoneId.of("Europe/London")));
+              zone("london");
+              GregorianCalendar c = new GregorianCalendar(2024, Calendar.MARCH, 31, 1, 30);
+              System.out.println(c.toInstant() + " " + c.toZonedDateTime());
+              Date d = new Date(124, 5, 15, 25, -61, 7);
+              System.out.println(d.getYear() + " " + d.getMonth() + " " + d.getDate() + " " + d.getDay() + " " + d.getHours() + " " + d.getMinutes() + " "
+                      + d.getSeconds() + " " + d.getTimezoneOffset() + " " + d.getTime());
+              TimeZone.setDefault(null);
+              System.out.println(TimeZone.getDefault().getID().equals("Europe/London") && ZoneId.systemDefault() == null);
+          }
+
+          // ---- the standard streams
+
+          static final PrintStream FIRST = System.out;
+
+          static class Loud extends PrintStream {
+
+              Loud(OutputStream under) {
+                  super(under, true);
+              }
+
+              public void println(String s) {
+                  super.println(s.toUpperCase());
+              }
+          }
+
+          static String captured(Act act) throws Exception {
+              PrintStream was = System.out;
+              ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+              System.setOut(new PrintStream(bytes));
+              try {
+                  act.run();
+              }
+              finally {
+                  System.setOut(was);
+              }
+              return bytes.toString().replace("\n", "|");
+          }
+
+          static void streams() throws Exception {
+              System.out.println("same " + (FIRST == System.out));
+              System.out.println(captured(() -> {
+                  System.out.println("one");
+                  System.out.print('c');
+                  System.out.print(1.5);
+                  System.out.println();
+                  System.out.printf("%d-%s%n", 3, "x");
+                  System.out.format("%5.2f", 2.0).println("after");
+                  out.println("static import");
+                  System.out.println(new char[] {'a', 'b'});
+                  System.out.write(65);
+                  System.out.write("BC".getBytes());
+                  System.out.append("d").append('e').append("xfghx", 1, 4);
+                  IO.println("io");
+                  IO.print("p");
+                  IO.println();
+                  List.of(1, 2).forEach(System.out::println);
+                  return null;
+              }));
+              Consumer<String> kept = System.out::println;
+              System.out.println(captured(() -> {
+                  kept.accept("kept goes to the first");
+                  Consumer<String> inner = System.out::println;
+                  inner.accept("inner");
+                  return null;
+              }));
+              System.setOut(new Loud(FIRST));
+              System.out.println("loud");
+              System.out.println(5);
+              out.println("imported");
+              System.out.println((Object) "object");
+              System.setOut(new PrintStream(FIRST, true, "UTF-8"));
+              System.out.println("こんにちは \uD83D\uDE00 é");
+              System.setOut(new PrintStream(FIRST, true, StandardCharsets.UTF_8));
+              System.out.println("charset");
+              System.setOut(FIRST);
+              PrintStream wasErr = System.err;
+              ByteArrayOutputStream errors = new ByteArrayOutputStream();
+              System.setErr(new PrintStream(errors));
+              System.err.println("to err");
+              err.print("x");
+              new IllegalStateException("boom").printStackTrace();
+              Thread t = new Thread(() -> {
+                  throw new IllegalArgumentException("in thread");
+              }, "worker");
+              t.start();
+              t.join();
+              System.setErr(wasErr);
+              System.out.println(errors.toString().lines().filter(l -> !l.startsWith("\tat")).toList());
+              InputStream wasIn = System.in;
+              System.setIn(new ByteArrayInputStream("first line\n42 43\nlast".getBytes()));
+              BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
+              System.out.println(reader.readLine() + "/" + reader.readLine() + "/" + reader.readLine() + "/" + reader.readLine());
+              System.setIn(new ByteArrayInputStream("7 8\nnine\n".getBytes()));
+              Scanner scanner = new Scanner(System.in);
+              System.out.println(scanner.nextInt() + scanner.nextInt() + scanner.next());
+              System.setIn(new ByteArrayInputStream("line for io\nsecond\n".getBytes()));
+              System.out.println(IO.readln() + "/" + IO.readln("prompt> ") + "/" + IO.readln());
+              System.setIn(new ByteArrayInputStream("another\n".getBytes()));
+              System.out.println(IO.readln());
+              System.setIn(wasIn);
+              System.out.println(System.in == wasIn);
+              System.setOut(new PrintStream(new BufferedOutputStream(FIRST), false));
+              System.out.println("buffered");
+              FIRST.println("before the flush");
+              System.out.flush();
+              System.setOut(null);
+              try {
+                  System.out.println("x");
+              }
+              catch (NullPointerException e) {
+                  FIRST.println("none");
+              }
+              System.setOut(FIRST);
+              System.setErr(System.out);
+              System.err.println("err is out");
+          }
+
+          public static void main(String[] args) throws Exception {
+              locales();
+              zones();
+              streams();
+          }
+      }
+    stdout: |
+      == start: en_US en_US en_US
+      format: 1,234,567 1.50 September Sep pm 12,345.7 Sep
+      Sep pm printf: 
+      formatter: en_US Sep
+      pattern: 6 Sep 2020 PM en_US
+      localized: Sep 6, 2020 en_US
+      calendar: 1 1
+      others: en_US en_US en_US 1,234.5 1,234.50
+      letters: title i TITLE I
+      == UK: en_GB en_GB en_GB
+      format: 1,234,567 1.50 September Sept pm 12,345.7 Sept
+      Sept pm printf: 
+      formatter: en_GB Sept
+      pattern: 6 Sept 2020 pm en_GB
+      localized: 6 Sept 2020 en_US
+      calendar: 2 4
+      others: en_GB en_GB en_GB 1,234.5 1,234.50
+      letters: title i TITLE I
+      == format CANADA: en_GB en_GB en_CA
+      format: 1,234,567 1.50 September Sep p.m. 12,345.7 Sep
+      Sep p.m. printf: 
+      formatter: en_CA Sep
+      pattern: 6 Sep 2020 p.m. en_CA
+      localized: Sep 6, 2020 en_US
+      calendar: 1 1
+      others: en_CA en_CA en_CA 1,234.5 1,234.50
+      letters: title i TITLE I
+      en_GB  en_CA
+      null: java.lang.NullPointerException: Can't set default locale to NULL
+      null category: java.lang.NullPointerException: Category cannot be NULL
+      null of a category: java.lang.NullPointerException: Can't set default locale to NULL
+      tr: tıtle ı TİTLE İ true
+      tr display: tıtle ı TİTLE İ I 5
+      == US: en_US en_US en_US
+      format: 1,234,567 1.50 September Sep pm 12,345.7 Sep
+      Sep pm printf: 
+      formatter: en_US Sep
+      pattern: 6 Sep 2020 PM en_US
+      localized: Sep 6, 2020 en_US
+      calendar: 1 1
+      others: en_US en_US en_US 1,234.5 1,234.50
+      letters: title i TITLE I
+      == UTC: UTC 0 false
+      system: UTC UTC UTC
+      date: Sun Sep 13 12:26:40 2020 2020-09-13 12:26:40 +0000
+      timestamp: 2020-09-13 12:26:40.0 1577934245000
+      calendar: 2020-07-01T12:00:00Z UTC
+      now: true
+      == Asia/Tokyo: Asia/Tokyo 32400000 false
+      system: Asia/Tokyo Asia/Tokyo Asia/Tokyo
+      date: Sun Sep 13 21:26:40 2020 2020-09-13 21:26:40 +0900
+      timestamp: 2020-09-13 21:26:40.0 1577901845000
+      calendar: 2020-07-01T03:00:00Z Asia/Tokyo
+      now: true
+      == America/New_York: America/New_York -18000000 true
+      system: America/New_York America/New_York America/New_York
+      date: Sun Sep 13 08:26:40 2020 2020-09-13 08:26:40 -0400
+      timestamp: 2020-09-13 08:26:40.0 1577952245000
+      calendar: 2020-07-01T16:00:00Z America/New_York
+      now: true
+      == GMT+5:30: GMT+05:30 19800000 false
+      system: GMT+05:30 GMT+05:30 GMT+05:30
+      date: Sun Sep 13 17:56:40 2020 2020-09-13 17:56:40 +0530
+      timestamp: 2020-09-13 17:56:40.0 1577914445000
+      calendar: 2020-07-01T06:30:00Z GMT+05:30
+      now: true
+      == JST: JST 32400000 false
+      system: Asia/Tokyo Asia/Tokyo Asia/Tokyo
+      date: Sun Sep 13 21:26:40 2020 2020-09-13 21:26:40 +0900
+      timestamp: 2020-09-13 21:26:40.0 1577901845000
+      calendar: 2020-07-01T03:00:00Z JST
+      now: true
+      == Nowhere: GMT 0 false
+      system: GMT GMT GMT
+      date: Sun Sep 13 12:26:40 2020 2020-09-13 12:26:40 +0000
+      timestamp: 2020-09-13 12:26:40.0 1577934245000
+      calendar: 2020-07-01T12:00:00Z GMT
+      now: true
+      == Z: GMT 0 false
+      system: GMT GMT GMT
+      date: Sun Sep 13 12:26:40 2020 2020-09-13 12:26:40 +0000
+      timestamp: 2020-09-13 12:26:40.0 1577934245000
+      calendar: 2020-07-01T12:00:00Z GMT
+      now: true
+      == own: Own 5400000 false
+      system: java.time.zone.ZoneRulesException: Unknown time-zone ID: Own
+      date: Sun Sep 13 13:56:40 2020 2020-09-13 13:56:40 +0130
+      timestamp: 2020-09-13 13:56:40.0 1577928845000
+      calendar: 2020-07-01T10:30:00Z Own
+      now: java.time.zone.ZoneRulesException: Unknown time-zone ID: Own
+      false
+      == london: Europe/London 0 true
+      system: Europe/London Europe/London Europe/London
+      date: Sun Sep 13 13:26:40 2020 2020-09-13 13:26:40 +0100
+      timestamp: 2020-09-13 13:26:40.0 1577934245000
+      calendar: 2020-07-01T11:00:00Z Europe/London
+      now: true
+      2024-03-31T01:30:00Z 2024-03-31T02:30+01:00[Europe/London]
+      124 5 15 6 23 59 7 -60 1718492347000
+      false
+      same true
+      one|c1.5|3-x| 2.00after|static import|ab|ABCdefghio|p|1|2|
+      kept goes to the first
+      inner|
+      LOUD
+      5
+      IMPORTED
+      object
+      こんにちは 😀 é
+      charset
+      [to err, xjava.lang.IllegalStateException: boom, Exception in thread "worker" java.lang.IllegalArgumentException: in thread]
+      first line/42 43/last/null
+      15nine
+      prompt> line for io/second/null
+      null
+      true
+      before the flush
+      buffered
+      none
+      err is out
+    stderr: |
+      WARNING: Use of the three-letter time zone ID "JST" is deprecated and it will be removed in a future release
   # A formatter writes a value through the parts a pattern or a builder names and reads
   # a text back through them, then makes the fields a date and a time in its resolver
   # style: a program of its own, since the corpus above makes no formatter and so takes
