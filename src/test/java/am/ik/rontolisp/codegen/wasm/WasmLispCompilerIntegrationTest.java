@@ -1879,9 +1879,41 @@ class WasmLispCompilerIntegrationTest {
 					.build()
 					.compile(LispReader.readAllFromString(elementStores)));
 		}
+		// A packed struct's constructor over literal defaults is one allocation
+		// (.kb/packed-integer-vectors.md, "Unboxed fast paths"): 200,000 of them measured
+		// 27.4 M fuel, 16.8 M of it the start-up, against 56.2 M as a list of boxes,
+		// each stored by a generic access (2026-12-24, wasmtime 51).
+		assertThat(compileAndRunWithFuel("""
+				(defstruct (regs3 (:type (vector (unsigned-byte 32))) (:constructor initial-regs3 ()))
+				  (a 1) (b 4294967295) (c 3))
+				(let ((s 0))
+				  (dotimes (i 200000) (setq s (logand (+ s (regs3-b (initial-regs3))) 65535)))
+				  (print s))
+				""", 40_000_000L)).isEqualTo("62144");
+		// A declared parameter stepped by incf or decf is as raw as one a setq steps
+		// (.kb/wasm-unboxed-locals.md, "The exact flavour"), and an incf that is a
+		// statement stores and stops: a million octets through xor-into's loop measured
+		// 79.9 M fuel, against 122.9 M with its four counts unboxed at every read and
+		// boxed at every step (2026-12-24, wasmtime 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun xor-into (n a i b j out k)
+				  (declare (type (simple-array (unsigned-byte 8) (*)) a b out) (type (integer 0 1000000) n i j k))
+				  (loop until (< n 1)
+				        do (setf (aref out k) (logxor (aref a i) (aref b j)))
+				           (incf k)
+				           (incf i 1)
+				           (incf j)
+				           (decf n))
+				  out)
+				(let ((a (make-array 1000 :element-type '(unsigned-byte 8) :initial-element 85))
+				      (b (make-array 1000 :element-type '(unsigned-byte 8) :initial-element 15))
+				      (out (make-array 1000 :element-type '(unsigned-byte 8))))
+				  (dotimes (r 1000) (xor-into 1000 a 0 b 0 out 0))
+				  (print (aref out 999)))
+				""", 100_000_000L)).isEqualTo("90");
 		// A false declaration is a trap where the trusted value meets it, never a wrong
-		// value: an int32 the call answers past its range, read in a fused site, and an
-		// octet assigned 256, stored into its raw slot.
+		// value: an int32 the call answers past its range, read in a fused site, an
+		// octet assigned 256, stored into its raw slot, and one an incf steps to it.
 		assertThat(compileAndRunExpectTrap("""
 				(defun wide (n) (expt 2 n))
 				(defun bump (n) (* (+ (the (signed-byte 32) (wide n)) 1) 2))
@@ -1896,6 +1928,14 @@ class WasmLispCompilerIntegrationTest {
 				    (+ o o)))
 				(print (octet 254))
 				(print (octet 255))
+				""")).contains("unreachable");
+		assertThat(compileAndRunExpectTrap("""
+				(defun past (o)
+				  (declare (type (unsigned-byte 8) o))
+				  (incf o)
+				  (+ o o))
+				(print (past 254))
+				(print (past 255))
 				""")).contains("unreachable");
 		// A local only reads of a declared general vector assign is no unboxed local:
 		// its raw store bailed at every element, the fallback computing the subscript

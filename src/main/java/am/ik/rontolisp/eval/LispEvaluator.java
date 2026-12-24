@@ -20436,10 +20436,10 @@ public final class LispEvaluator {
 
 	// The native conversion, or null when this arm declines and the shared expansion has
 	// to run. Each arm answers exactly what the matching expandCoerce body answers:
-	// 'list is (if (listp x) x (if (stringp x) <chars> <aref scan>)), 'string is
-	// (if (stringp x) x (map 'string #'identity <as list>)), and 'vector is
-	// (if (or (listp x) (stringp x)) <fill> x) -- the identity tail included, which is
-	// why the vector arm never declines.
+	// 'list is (if (listp x) x <aref scan>), 'string is (if (stringp x) x <string of
+	// the list>), and 'vector is (if (or (listp x) (stringp x)) <fill> x). An element
+	// that is no character and the tail of a dotted list are the expansion's errors to
+	// raise.
 	private static @Nullable LispVal coerceSequenceFast(LispVal value, String requestedType) {
 		String type = requestedType;
 		if ("SIMPLE-STRING".equals(type)) {
@@ -20467,14 +20467,14 @@ public final class LispEvaluator {
 				return null;
 			}
 			StringBuilder sb = new StringBuilder();
-			for (LispVal cur = elements; cur instanceof LispCons cell; cur = cell.cdr()) {
+			LispVal cur = elements;
+			for (; cur instanceof LispCons cell; cur = cell.cdr()) {
 				if (!(cell.car() instanceof LispChar c)) {
-					// A non-character element is the expansion's error to raise.
 					return null;
 				}
 				sb.appendCodePoint(c.codePoint());
 			}
-			return new LispString(sb.toString());
+			return cur instanceof LispNil ? new LispString(sb.toString()) : null;
 		}
 		if (!(value instanceof LispCons) && !(value instanceof LispNil) && !(value instanceof LispString)) {
 			// (coerce x 'vector) over a vector is the identity, exactly as
@@ -20490,8 +20490,12 @@ public final class LispEvaluator {
 			return null;
 		}
 		List<LispVal> flat = new ArrayList<>();
-		for (LispVal cur = elements; cur instanceof LispCons cell; cur = cell.cdr()) {
+		LispVal cur = elements;
+		for (; cur instanceof LispCons cell; cur = cell.cdr()) {
 			flat.add(cell.car());
+		}
+		if (!(cur instanceof LispNil)) {
+			return null;
 		}
 		LispVal[] data = flat.toArray(new LispVal[0]);
 		return new LispArray(new int[] { data.length }, data);

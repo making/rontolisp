@@ -2530,18 +2530,18 @@ public final class JvmLispCompiler implements LispCompiler {
 						|| LispMacroExpander.programUsesSubseq(seqOpHelpers))) {
 			inject(LispMacroExpander.subseqRuntimeWrapper(), defuns, injectedForms, specialVars);
 		}
-		// The shared sequence-conversion trio, beside the subseq helper for the same
+		// The shared sequence conversions, beside the subseq helper for the same
 		// reason (most conversion sites live in the wrapper bodies just added). Gated on
-		// the array runtime the same way: the trio's vector arms name aref/%aset/
+		// the array runtime the same way: their vector arms name aref/%aset/
 		// make-array, so injecting it into an array-free program would pull the array
 		// runtime into a class with no use for it. When the gate is off the compilers'
 		// coerce case inlines the (vector-arm-free) dispatch as before, so nothing calls
-		// the missing trio (.kb/seq-conversion-runtime.md).
+		// a missing one (.kb/seq-conversion-runtime.md).
 		if (!userDefinedNames.contains(LispNames.SEQ_TO_LIST)
 				&& (programUsesAnyArrayOp(program) || forcedGroups.contains(GROUP_ARRAYS))
 				&& (LispMacroExpander.programUsesSeqConversion(program)
 						|| LispMacroExpander.programUsesSeqConversion(wrappers))) {
-			for (LispVal helper : LispMacroExpander.seqConversionWrappers()) {
+			for (LispVal helper : LispMacroExpander.seqConversionWrappers(false)) {
 				inject(helper, defuns, injectedForms, specialVars);
 			}
 		}
