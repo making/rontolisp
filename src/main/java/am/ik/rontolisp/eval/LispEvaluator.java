@@ -12873,7 +12873,7 @@ public final class LispEvaluator {
 				ensureRestartRuntimeLoaded();
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithSimpleRestart, false);
 			case LispNames.TIME:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandTime);
+				return builtinMacroExpansion(cons, LispMacroExpander::expandTimeValues);
 			case LispNames.FIFTH:
 				if (cons.properLength() != 2) {
 					break;
@@ -15998,6 +15998,10 @@ public final class LispEvaluator {
 	 * @return the expanded form
 	 */
 	public LispVal expandSetfMaybeUserExpander(LispCons cons) {
+		LispVal valuesPlace = LispMacroExpander.expandSetfOfValuesPlace(cons);
+		if (valuesPlace != null) {
+			return valuesPlace;
+		}
 		ensureUiopSetfPlaceLoaded(cons);
 		ensureUsocketSetfPlaceLoaded(cons);
 		if (this.setfExpanders.isEmpty()) {

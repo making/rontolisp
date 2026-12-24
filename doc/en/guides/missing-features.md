@@ -27,33 +27,13 @@ the [Language Reference](../reference/special-forms.md).
 
 ## Multiple values
 
-[`values`](../reference/functions/values.md) and its consumers are available,
-including the values of user functions. The remaining deviations from Common
-Lisp:
-
-- a producer that calls `values` in a **non-tail** position and then returns
-  normally may leave stale extra values behind, so keep `values` in result
-  position (a consumer clears the values it received, so only a `values` call
-  that nothing consumes can leave leftovers);
-- `funcall #'values` (the first-class value) yields the primary value only in
-  compiled programs;
-- `multiple-value-call` with a built-in `#'name` keeps the wrapper's fixed
-  arity — pass a user function or `lambda` for other argument counts;
-- other built-ins with secondary values in CL (the `truncate` family's
-  remainder on a ratio, ...) remain single-value —
-  [`decode-universal-time`](../reference/functions/decode-universal-time.md) and
-  [`get-decoded-time`](../reference/functions/get-decoded-time.md) do answer
-  all nine values,
-  [`find-symbol`](../reference/functions/find-symbol.md) and
-  [`intern`](../reference/functions/intern.md) do answer the accessibility
-  status,
-  [`macroexpand-1`](../reference/functions/macroexpand-1.md) /
-  [`macroexpand`](../reference/functions/macroexpand.md) do answer
-  `expanded-p`,
-  [`subtypep`](../reference/functions/subtypep.md) does answer `valid-p`, and
-  [`read-from-string`](../reference/functions/read-from-string.md) does answer
-  the stop index, and [`read-line`](../reference/functions/read-line.md) does
-  answer `missing-newline-p`.
+[`values`](../reference/functions/values.md) and its consumers are available, and a
+built-in answers every value Common Lisp gives it, called as a function object too, with
+these exceptions: [`ensure-directories-exist`](../reference/functions/ensure-directories-exist.md),
+[`rename-file`](../reference/functions/rename-file.md) and
+[`make-load-form-saving-slots`](../reference/functions/make-load-form-saving-slots.md)
+answer their primary value only, and [`apropos`](../reference/functions/apropos.md)
+answers nil rather than no value.
 
 ## Non-local exit
 

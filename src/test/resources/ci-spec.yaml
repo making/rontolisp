@@ -16830,6 +16830,22 @@ cases:
                 (ci-svc-m)
                 (let ((x 1)) x (ci-svc-m))
                 (block b (return-from b (ci-svc-m))))
+      ;; So do a restart's function and clause, the form time times and the result form
+      ;; of a symbol walk; what a clause drops is dropped, and an iterator past its last
+      ;; entry answers one nil.
+      (defun ci-svc-go (x) (invoke-restart 'ci-svc-r x))
+      (defun ci-svc-drop () (restart-case (ci-svc-go 1) (ci-svc-r (x) (values 5 6) x)))
+      (defpackage :ci-svc-pk (:use))
+      (ci-svc-p (restart-bind ((ci-svc-r (lambda (x) (values x 2)))) (ci-svc-go 1))
+                (restart-case (ci-svc-go 1) (ci-svc-r (x) (floor 7 (+ x 1))))
+                (ci-svc-drop)
+                (let* ((*standard-output* (make-string-output-stream)) (*trace-output* *standard-output*))
+                  (time (floor 7 2)))
+                (do-symbols (s :ci-svc-pk (floor 7 2)) s)
+                (do-external-symbols (s :ci-svc-pk (values)) s)
+                (do-all-symbols (s) (return (values 1 2)))
+                (with-hash-table-iterator (next (make-hash-table)) (next))
+                (with-package-iterator (next '() :external) (next)))
       (defun ci-svc-floor () (floor 7 2))
       (defun ci-svc-none () (values))
       (defun ci-svc-inc (x) (+ x 1))
@@ -16896,6 +16912,7 @@ cases:
       (print (multiple-value-list (dolist (x '(1 2)) (when (= x 2) (return (values x 9))))))
     expected: |
       ((1 T) (3 1) (1 T) (1 T) (1 T) (1 T) (1 T) (1 T) (3 1) (1 T) (1 T) (1 T) (3 1) (1 T) (1 T) (1 T))
+      ((1 2) (3 1) (1) (3 1) (3 1) NIL (1 2) (NIL) (NIL))
       (6)
       ((3))
       (2)
@@ -35965,9 +35982,48 @@ cases:
     source: |
       (let ((a 0) (b 0)) (setf (values a b) (values 1 2)) (print (list a b)))
       (let ((x 0)) (setf (the integer x) 5) (print x))
+      ;; The places' subforms, then the form, then the stores; one value a place, and a
+      ;; nested values place takes one.
+      (print (let ((a (vector nil nil)) (i 0) x y z)
+               (list (multiple-value-list
+                      (setf (values (aref a (progn (setf x (incf i)) 0)) (aref a (progn (setf y (incf i)) 1)))
+                            (progn (setf z (incf i)) (values 'foo 'bar))))
+                     a x y z)))
+      (print (let (a b c d)
+               (list (multiple-value-list (setf (values a (values b c) d) (values 1 2 3))) (list a b c d)
+                     (multiple-value-list (setf (values) (values 1 2)))
+                     (multiple-value-list (setf d 0 (values a b) (floor 7 2))) d)))
+      ;; psetf, shiftf and rotatef move every value into and out of a values place.
+      (print (let ((a 1) (b 2) (c 3))
+               (list (multiple-value-list (psetf (values a b) (values b a) c (list a b))) a b c
+                     (multiple-value-list (shiftf (values a b) c (values 8 9))) a b c
+                     (rotatef (values a b) (values b a)) a b)))
+      ;; A getf place stores into the place its plist is, an absent key's entry too.
+      (print (let ((x (list nil)))
+               (incf (getf (car x) :k 0))
+               (push 1 (getf (car x) :l))
+               (psetf (getf (car x) :m) 5)
+               x))
+      ;; A store through a compound place assigns the variable: the compiler drops no arm
+      ;; the new value selects.
+      (defvar *ci-svp-a* "s")
+      (defvar *ci-svp-b* "s")
+      (defvar *ci-svp-c* '(:k 1))
+      (defun ci-svp-kind (x) (typecase x (integer :integer) (string :string) (null :null) (t :other)))
+      (defun ci-svp-plist (x) (typecase x (null :null) (cons :cons)))
+      (defun ci-svp-store ()
+        (setf (values *ci-svp-a* (the t *ci-svp-b*)) (values 1 nil))
+        (remf *ci-svp-c* :k))
+      (ci-svp-store)
+      (print (list (ci-svp-kind *ci-svp-a*) (ci-svp-kind *ci-svp-b*) (ci-svp-plist *ci-svp-c*)))
     expected: |
       (1 2)
       5
+      ((FOO BAR) #(FOO BAR) 1 2 3)
+      ((1 2 3) (1 2 NIL 3) NIL (3 1) 0)
+      ((NIL) 2 1 (1 2) (2 1) (1 2) NIL 8 NIL NIL (1 2))
+      ((:M 5 :L (1) :K 1))
+      (:INTEGER :NULL :NULL)
   - name: symbolp-nil-and-t
     source: |
       (print (list (symbolp nil) (symbolp t) (symbolp 'foo) (symbolp "s") (symbolp 1)))
@@ -39750,12 +39806,13 @@ cases:
       (print (eval '(with-open-file (s "/em-no-such-file" :if-does-not-exist nil) s)))
       (print (eval '(with-open-stream (s (make-string-input-stream "x")) (read-char s))))
       (print (eval '(with-standard-io-syntax *print-base*)))
-      (print (eval '(with-hash-table-iterator (next (let ((h (make-hash-table))) (setf (gethash 1 h) 2) h)) (multiple-value-list (next)))))
+      (print (eval '(with-hash-table-iterator (next (let ((h (make-hash-table))) (setf (gethash 1 h) 2) h)) (list (multiple-value-list (next)) (multiple-value-list (next))))))
       (print (eval '(the integer 1)))
       (print (eval '(locally (declare (special em-x)) 1)))
       (print (eval '(eval-when (:execute) 1)))
       (print (eval '(load-time-value (+ 1 2))))
       (print (eval '(with-compilation-unit (:override t) 1 2)))
+      (print (let ((*standard-output* (make-string-output-stream))) (em-values '(time (floor 7 2)))))
       (print (eval '(do-symbols (s :cl) (return 1))))
       (print (eval '(do-external-symbols (s :cl (quote none)) (return 1))))
       (print (eval '(declaim (optimize) (special em-dv))))
@@ -39854,12 +39911,13 @@ cases:
       NIL
       #\x
       10
-      (T 1 2)
+      ((T 1 2) (NIL))
       1
       1
       1
       3
       2
+      (3 1)
       1
       1
       NIL
@@ -40086,7 +40144,7 @@ cases:
       (print (eval '(let ((c (list 1))) (setf (eb-first c) 3) c)))
       (print (eval '(let ((c (list 1))) (incf (eb-first c)) c)))
       (print (eval '(with-package-iterator (next (find-package "KEYWORD") :external) (multiple-value-list (next)) :ok)))
-      (print (car (eval '(with-package-iterator (next '() :external) (multiple-value-list (next))))))
+      (print (eval '(with-package-iterator (next '() :external) (multiple-value-list (next)))))
       (print (eval '(loop for s being each present-symbol of "COMMON-LISP" thereis (eq s 'car))))
     expected: |
       2
@@ -40151,7 +40209,7 @@ cases:
       (3)
       (2)
       :OK
-      NIL
+      (NIL)
       T
   - name: eval-establishes-restarts
     source: |

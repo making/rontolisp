@@ -28,30 +28,13 @@ rontolisp の Common Lisp フロントエンドは意図的に小さくした Co
 
 ## 多値
 
-[`values`](../reference/functions/values.md) とその消費側は、ユーザ定義関数の
-多値も含めて利用できます。Common Lisp からの残る相違点は次のとおりです:
-
-- **末尾以外**の位置で `values` を呼んでから通常の値を返すプロデューサは
-  古い余剰値を残すことがあるため、`values` は結果位置で使ってください
-  （消費側は受け取った値をクリアするので、余剰値が残るのは何も消費しない
-  `values` 呼び出しだけです）。
-- `funcall #'values`（ファーストクラス値）はコンパイル済みプログラムでは
-  主値のみを返します。
-- 組み込みの `#'name` を渡した `multiple-value-call` はラッパーの固定
-  アリティのままです — それ以外の引数個数にはユーザ定義関数か `lambda` を
-  渡してください。
-- CL で副次値を持つ他の組み込み関数（比に対する `truncate` 系の剰余など）は
-  単一値のままです —
-  [`decode-universal-time`](../reference/functions/decode-universal-time.md) と
-  [`get-decoded-time`](../reference/functions/get-decoded-time.md) は 9 個の値すべてを、
-  [`find-symbol`](../reference/functions/find-symbol.md) と
-  [`intern`](../reference/functions/intern.md) はアクセス可能性ステータスを、
-  [`macroexpand-1`](../reference/functions/macroexpand-1.md) /
-  [`macroexpand`](../reference/functions/macroexpand.md) は `expanded-p` を、
-  [`subtypep`](../reference/functions/subtypep.md) は `valid-p` を、
-  [`read-from-string`](../reference/functions/read-from-string.md) は
-  停止インデックスを、[`read-line`](../reference/functions/read-line.md) は
-  `missing-newline-p` を返します。
+[`values`](../reference/functions/values.md) とその消費側を利用できます。組み込み関数は、
+関数オブジェクトとして呼んだときも含めて、Common Lisp が定める値をすべて返します。
+例外は、主値だけを返す
+[`ensure-directories-exist`](../reference/functions/ensure-directories-exist.md)、
+[`rename-file`](../reference/functions/rename-file.md)、
+[`make-load-form-saving-slots`](../reference/functions/make-load-form-saving-slots.md)
+と、0 個の値ではなく nil を返す [`apropos`](../reference/functions/apropos.md) です。
 
 ## 非局所脱出
 

@@ -184,7 +184,8 @@ in a non-tail position never reaches a consumer.** `LispMacroExpander.settleTail
   source by `LispPreludeLibraryTest`). A LITERAL designator is classified by its name.
   `rontolisp:await` too (`.kb/async-await.md`, "Multiple values").
 - **One value, cleared**: atoms and constructing forms get `clearBefore`; any other `cl` function
-  call, the assignment macros (except a `(setf (values ...) ...)` place), the definers, `format`/
+  call, the assignment macros (a `setf` whose last place, or a `shiftf` whose first, is a
+  `(values ...)` place aside: one value a place, CLHS 5.1.2.3), the definers, `format`/
   `error`/..., `rontolisp::%async-run` get `clearAfter` (an argument or a callback may have
   published), or `clearBefore` when the operator is in `QUIET_OPERATORS` and every argument is quiet
   -- a structure's reader and predicate bodies among them (as internal helpers they passed an
@@ -199,8 +200,10 @@ in a non-tail position never reaches a consumer.** `LispMacroExpander.settleTail
 - **Tails of their own, settled each**: bodies of the binding/block forms -- a `block` or `catch` is
   never single for sure, its value may come through an exit fired anywhere inside (ironclad's
   `loop ... finally (return (values a b c))`) --, `if` (a missing else is a cleared nil), the
-  protected form, exit values, `handler-case` parts, `typecase` clauses. `cond`/`case`/`and`/`or`/
-  `when`/`dolist`/`loop`/`prog1`/... are EXPANDED first -- only the expansion shows a `cond`'s
+  protected form, exit values, `handler-case` and `restart-case` parts, `typecase` clauses.
+  `with-simple-restart` is never single (its restart answers `(values nil t)`), and neither is
+  `invoke-restart` (a `restart-bind` function's values). `cond`/`case`/`and`/`or`/`when`/`dolist`/
+  `loop`/`prog1`/`do-symbols`/`time`/... are EXPANDED first -- only the expansion shows a `cond`'s
   fall-through nil or a `prog1`'s temporary -- while `dotimes` keeps its form (the wasm counted loop
   and the JVM typed loop read it).
 - Where it runs: every top-level `defun` (`settleDefunTails`, gated on `usesMv` -- a consumer-free
@@ -322,9 +325,6 @@ LAST. Remaining difference from SBCL 2.2.9: `print` omits CL's leading newline /
 ## Documented deviations
 - A program's own `defun` of a `cl` function name answering several values is one value on the
   compile paths ("A tail settles the channel", residue).
-- `multiple-value-call` with a builtin `#'name` inherits the wrapper arity: `+`/`-`/`*`/`/`/`list`/
-  `min`/`max` are variadic, every other multi-arg builtin fixed (a mismatch yields nil on JVM, traps
-  on WASM).
 
 ## Wiring points
 `FreeVarAnalyzer` both walks (expand before walking); `UserMacroExpander.expandAll` +
