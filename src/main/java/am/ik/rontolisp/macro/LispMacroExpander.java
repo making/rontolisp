@@ -23115,6 +23115,28 @@ public final class LispMacroExpander {
 	private static final ClosRegistry EMPTY_CLOS_REGISTRY = new ClosRegistry();
 
 	/**
+	 * Whether this thread expands forms with no program around them, to print what a
+	 * consumer will expand again ({@link BuiltinMacroLowering}). A write of a
+	 * {@code slot-value} place has no class to be placed in there, and is refused
+	 * ({@link ContextFreeSlotWrite}) instead of becoming the write of a slot no class
+	 * declares.
+	 */
+	static final ThreadLocal<Boolean> CONTEXT_FREE = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+	/**
+	 * A {@code slot-value} place written where no class is known ({@link #CONTEXT_FREE}).
+	 */
+	static final class ContextFreeSlotWrite extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		ContextFreeSlotWrite() {
+			super("a slot-value place is written where no class is known", null, false, false);
+		}
+
+	}
+
+	/**
 	 * Expands {@code (defclass name (superclass?) ((slot options...)...) options...)}
 	 * into the defuns it generates -- an internal keyword constructor plus one defun per
 	 * {@code :reader}/{@code :accessor} -- and records the class (slot layout, ancestor
@@ -25283,6 +25305,9 @@ public final class LispMacroExpander {
 			return mvCall(LispNames.SLOT_VALUE_SET_RUNTIME, placeParts.get(1), placeParts.get(2), value);
 		}
 		if (litSlot != null && resolveSlotBaseName(slotBaseSpelling(litSlot), closRegistry) == null) {
+			if (closRegistry == EMPTY_CLOS_REGISTRY && CONTEXT_FREE.get()) {
+				throw new ContextFreeSlotWrite();
+			}
 			// No registered class declares the slot: a run-time error like
 			// the READ's, never a compile-time one (see missingSlotStub).
 			return missingSlotAccess(litSlot, closRegistry, placeParts.get(1), value);
