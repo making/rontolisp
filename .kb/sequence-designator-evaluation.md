@@ -61,7 +61,9 @@ call's order.** Pinned by ci-spec `argument-evaluation-order-left-to-right` (fou
   `WasmSocketsRewrite` on the component) **asks `boundsInCallOrder` first and passes 0 for an unspelled
   `:start`**: nil there is the program's, a type-error, which `%io-read-sequence` took for 0. A program
   naming a socket and no Gray stream reaches the second alone; the corpus names both, so
-  `WasmLispCompilerIntegrationTest#componentTcpSequenceOpsReachTheSocketDispatch` pins it.
+  `WasmLispCompilerIntegrationTest#componentTcpSequenceOpsReachTheSocketDispatch` pins it for
+  sockets.lisp, `#sequenceOperatorsRefuseANilStart` for stdin-dispatch.lisp and
+  `WasmHostGlueE2eTest#aModulesSocketsAreItsHostsConnect` for runner-sockets.lisp.
 - **A macro's spec drops the later form unevaluated** (`leftmostOptions`: `with-input-from-string`,
   `with-output-to-string`, `uiop:with-temporary-file`, `uiop:with-enough-pathname`), as SBCL's do;
   `with-open-file`'s options are `open`'s arguments and run.

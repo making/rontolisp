@@ -859,7 +859,9 @@ class WasmHostGlueE2eTest {
 			    (format nil "~a|~a|~a ~a ~a|~a|~a|~a|~a|~a|~a"
 			            (said peer "echo héllo")
 			            (progn (write-line "octets" peer)
-			                   (list (read-sequence octets peer) (reduce #'+ octets)))
+			                   (list (read-sequence octets peer) (reduce #'+ octets)
+			                         (handler-case (read-sequence "" peer :start (car ()))
+			                           (type-error (c) (type-error-datum c)))))
 			            (rontolisp:tcp-peer-port peer) (rontolisp:tcp-peer-address peer)
 			            (> (rontolisp:tcp-local-port peer) 0)
 			            (listen peer)
@@ -941,9 +943,9 @@ class WasmHostGlueE2eTest {
 			assertThat(process.waitFor()).as("node exit code, stderr: %s", stderr).isZero();
 			List<String> lines = stdout.lines().toList();
 			assertThat(lines.subList(0, 8)).containsExactly(
-					// a line and its reply; every octet as it is; the ends of the
-					// connection
-					"héllo", "(256 32640)", peer.port() + " 127.0.0.1 T",
+					// a line and its reply; every octet as it is, and a nil :start
+					// refused; the ends of the connection
+					"héllo", "(256 32640 NIL)", peer.port() + " 127.0.0.1 T",
 					// nothing has come; a read past its deadline, and the next within
 					// none
 					"NIL", "read-line: Read timed out", "late",
