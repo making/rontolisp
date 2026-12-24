@@ -1,10 +1,12 @@
 package am.ik.wasm;
 
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import am.ik.wasm.WasmCodeModel.BlockType;
@@ -79,6 +81,44 @@ class WasmUntargetedBlocksTest {
 	}
 
 	static byte[] module(String code) {
+		return module(List.of("i32 -> i32: " + code));
+	}
+
+	/**
+	 * A module of functions, each written {@code parameters -> results: instructions},
+	 * its locals behind the parameters the ones of the one above.
+	 */
+	static byte[] module(List<String> functions) {
+		List<String> signatures = new ArrayList<>(List.of("i32 -> i32", "i32 -> "));
+		functions.stream()
+			.map(f -> f.split(":")[0])
+			.filter(f -> !signatures.contains(f))
+			.distinct()
+			.forEach(signatures::add);
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		new WasmWriter(out).write("\0asm")
+			.writeLittleEndian4(1)
+			.writeTypeSection(types -> signatures.stream()
+				.map(f -> f.split("->"))
+				.forEach(f -> types.addFunc(types(f[0]), types(f[1]))))
+			.writeFunction(defined -> functions.forEach(f -> defined.addFunction(signatures.indexOf(f.split(":")[0]))))
+			.writeTagSection(tags -> tags.addTag(1).addTag(1))
+			.writeGlobal(
+					globals -> globals.addGlobal(Type.I32, Mutability.VAR, w0 -> w0.write(Instruction.I32_CONST, 0)))
+			.writeCode(bodies -> functions.forEach(f -> bodies.addFunction(body(f.split(": ")[1]))));
+		List<WasmSections.Section> sections = WasmSections.parseSections(out.toByteArray());
+		WasmSections.put(sections, new WasmSections.Section(4, WasmTabledArms.tableOf(1)));
+		return WasmSections.assemble(sections);
+	}
+
+	private static Type[] types(String names) {
+		return Arrays.stream(names.split(" "))
+			.filter(name -> !name.isEmpty())
+			.map(name -> name.equals("i32") ? Type.I32 : Type.EQ)
+			.toArray(Type[]::new);
+	}
+
+	private static byte[] body(String code) {
 		ByteArrayOutputStream body = new ByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		w.write(3);
@@ -92,19 +132,7 @@ class WasmUntargetedBlocksTest {
 		for (String instruction : code.split(", ")) {
 			assemble(w, instruction.split(" "));
 		}
-		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		new WasmWriter(out).write("\0asm")
-			.writeLittleEndian4(1)
-			.writeTypeSection(types -> types.addFunc(new Type[] { Type.I32 }, new Type[] { Type.I32 })
-				.addFunc(new Type[] { Type.I32 }, new Type[] {}))
-			.writeFunction(functions -> functions.addFunction(0))
-			.writeTagSection(tags -> tags.addTag(1).addTag(1))
-			.writeGlobal(
-					globals -> globals.addGlobal(Type.I32, Mutability.VAR, w0 -> w0.write(Instruction.I32_CONST, 0)))
-			.writeCode(bodies -> bodies.addFunction(body.toByteArray()));
-		List<WasmSections.Section> sections = WasmSections.parseSections(out.toByteArray());
-		WasmSections.put(sections, new WasmSections.Section(4, WasmTabledArms.tableOf(1)));
-		return WasmSections.assemble(sections);
+		return body.toByteArray();
 	}
 
 	private static void assemble(WasmWriter w, String[] words) {
@@ -181,18 +209,31 @@ class WasmUntargetedBlocksTest {
 		}
 	}
 
-	/** The function's instructions as {@link #assemble} reads them. */
+	/** The first function's instructions as {@link #assemble} reads them. */
 	static String code(byte[] module) {
+		return functions(module).get(0).split(": ")[1];
+	}
+
+	/** The functions as {@link #module(List)} reads them. */
+	static List<String> functions(byte[] module) {
 		List<WasmSections.Section> sections = WasmSections.parseSections(module);
 		WasmCodeModel.TypeSection types = WasmCodeModel
 			.parseTypeSection(Objects.requireNonNull(WasmSections.find(sections, 1)).payload());
-		byte[] entry = WasmSections.parseCodeEntries(Objects.requireNonNull(WasmSections.find(sections, 10)).payload())
-			.get(0);
-		return WasmCodeModel.decode(entry, types)
-			.code()
-			.stream()
-			.map(WasmUntargetedBlocksTest::name)
-			.collect(Collectors.joining(", "));
+		List<byte[]> entries = WasmSections
+			.parseCodeEntries(Objects.requireNonNull(WasmSections.find(sections, 10)).payload());
+		int[] of = WasmSections.functionTypes(sections);
+		return IntStream.range(0, entries.size())
+			.mapToObj(d -> names(types.func(of[d]).params()) + " -> " + names(types.func(of[d]).results()) + ": "
+					+ WasmCodeModel.decode(entries.get(d), types)
+						.code()
+						.stream()
+						.map(WasmUntargetedBlocksTest::name)
+						.collect(Collectors.joining(", ")))
+			.toList();
+	}
+
+	private static String names(List<WasmCodeModel.ValType> types) {
+		return types.stream().map(type -> type.isRef() ? "eqref" : "i32").collect(Collectors.joining(" "));
 	}
 
 	private static String name(Instr in) {

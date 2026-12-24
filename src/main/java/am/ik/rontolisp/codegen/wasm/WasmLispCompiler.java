@@ -12104,9 +12104,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 		// Then the locals those left written and read once or stored where no path reads
 		// them, and what stands at the end of a body's frames, in fewer bytes
-		// (.kb/optimize-dead-code-elimination.md, "The end of a frame"): the last to
-		// change a body, since the tables read an arm by the `return` it ends in.
+		// (.kb/optimize-dead-code-elimination.md, "The end of a frame"): behind the
+		// tables, which read an arm by the `return` it ends in.
 		shaken = am.ik.wasm.WasmFrameEnds.shorten(am.ik.wasm.WasmLocalSink.sink(shaken));
+		// Then what every call of a function does -- the same argument, the same
+		// instructions around it --, done by the function, and its parameters in the
+		// order its calls compute them in (.kb/optimize-dead-code-elimination.md, "What
+		// every call of a function does"): it runs no more for it, so not only at the
+		// size level.
+		shaken = am.ik.wasm.WasmCallSites.absorb(shaken);
 		if (prefersSize) {
 			// Then the operands' merge again, over bodies no pass changes any more.
 			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,
