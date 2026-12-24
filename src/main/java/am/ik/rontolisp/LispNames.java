@@ -3981,6 +3981,14 @@ public final class LispNames {
 	public static final String FN_BLOCK_INTERNAL = "%FN-BLOCK";
 
 	/**
+	 * The name of the block an expansion's own scan exits through. Lower case, so no
+	 * program names it, and not the nil block, which a {@code (return)} of the program's
+	 * forms inside the expansion would leave instead of the program's. The
+	 * {@code return-from} of it stands in the block, in the same function.
+	 */
+	public static final String SCAN_BLOCK = "__scan";
+
+	/**
 	 * The internal {@code (%nlx-tag)} primitive: mints a fresh, unique identity object
 	 * per evaluation -- the dynamic block-instance id that keys a cross-lambda non-local
 	 * exit. The compile-path {@code CrossLambdaExitLowering} binds one per establishing

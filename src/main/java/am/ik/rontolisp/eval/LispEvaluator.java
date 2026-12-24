@@ -14951,15 +14951,16 @@ public final class LispEvaluator {
 			throw new LispEvalException(operator + " expects ((var package [result]) body...): " + cons.print());
 		}
 		List<LispVal> spec = specCons.toList();
-		String pkg = spec.size() >= 2 ? packageName(operator, eval(spec.get(1), env))
-				: this.packageResolver.currentPackageName();
-		List<LispSymbol> symbols = LispNames.DO_SYMBOLS.equals(operator) ? this.packageResolver.accessibleSymbols(pkg)
-				: this.packageResolver.externalSymbols(pkg);
-		// The implicit nil block every iteration macro establishes: a (return ...)
-		// in the body exits the whole form, skipping the result form.
+		// The implicit nil block every iteration macro establishes stands around the
+		// package form and the result form as well: a (return ...) in the body exits the
+		// whole form, skipping the result form.
 		Environment blockEnv = new Environment(env);
 		blockEnv.installBlock(NIL_BLOCK);
 		try {
+			String pkg = spec.size() >= 2 ? packageName(operator, eval(spec.get(1), blockEnv))
+					: this.packageResolver.currentPackageName();
+			List<LispSymbol> symbols = LispNames.DO_SYMBOLS.equals(operator)
+					? this.packageResolver.accessibleSymbols(pkg) : this.packageResolver.externalSymbols(pkg);
 			for (LispSymbol sym : symbols) {
 				Environment iterEnv = new Environment(blockEnv);
 				iterEnv.define(var.name(), symbolOfSpelling(sym.name()));
@@ -14967,17 +14968,17 @@ public final class LispEvaluator {
 					eval(bodyForm, iterEnv);
 				}
 			}
+			if (spec.size() >= 3) {
+				Environment resultEnv = new Environment(blockEnv);
+				resultEnv.define(var.name(), LispNil.INSTANCE);
+				return eval(spec.get(2), resultEnv);
+			}
 		}
 		catch (BlockReturnSignal signal) {
 			if (signal.target() == blockEnv) {
 				return signal.value();
 			}
 			throw signal;
-		}
-		if (spec.size() >= 3) {
-			Environment resultEnv = new Environment(blockEnv);
-			resultEnv.define(var.name(), LispNil.INSTANCE);
-			return eval(spec.get(2), resultEnv);
 		}
 		return singleValue(LispNil.INSTANCE);
 	}

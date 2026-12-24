@@ -1989,6 +1989,8 @@ final class WasmArrayCompiler {
 		boolean wait = subscriptChecksWait(args.subList(2, 3), args.get(3), ctx);
 		testFarray(ctx, arrSlot);
 		emitIfEq(ctx);
+		// Each arm evaluates the subscript and the value itself, as in compileAsetForm.
+		ctx.wasmCtrlDepth++;
 		// packed: coerce value -> f64 (narrowing to f32 for a single-float array), store
 		// at data[index], and return the value AS STORED (read back widened), matching
 		// the interpreter/JVM across widths. Each arm checks its subscript
@@ -2019,6 +2021,7 @@ final class WasmArrayCompiler {
 		// packed integer vector: raw mask-store, returning the value AS STORED.
 		testIntVector(ctx, arrSlot);
 		emitIfEq(ctx);
+		ctx.wasmCtrlDepth++;
 		emitPackedIntStore(ctx, arrSlot, args.get(2), args.get(3), true, wait);
 		ctx.writer.write(Instruction.ELSE);
 		// general: resolve the displacement chain, store, and leave the value. The
@@ -2047,6 +2050,7 @@ final class WasmArrayCompiler {
 			WasmExprCompiler.compileExpr(args.get(3), ctx);
 		}
 		callArrSet(ctx);
+		ctx.wasmCtrlDepth -= 2;
 		ctx.writer.write(Instruction.END);
 		ctx.writer.write(Instruction.END);
 	}
