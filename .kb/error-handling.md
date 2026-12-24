@@ -277,7 +277,8 @@ and both the printer and the signal message go through it.** `princ`/`~A` answer
   ([jvm-method-size-limits.md](jvm-method-size-limits.md)).
 - **`%format-condition` renders through `%fmt-render`** ([format.md](format.md)). A FUNCTION control
   is called through FIXED-ARITY `funcall`s for 0-3 arguments: `apply` would drag the whole wasm eval
-  runtime into every program that prints a condition.
+  runtime into every program that prints a condition. A control that is neither a string nor a
+  function (nil, a symbol) is no report.
 - **The gate is `mayCreateConditions(program, registry)`** (the condition half of
   `mayCreateInstances`), answered TWICE in `expandTopLevelDefinitions` -- source program and expanded
   program -- and recorded in `ClosRegistry.routesConditionReports()`.
@@ -580,9 +581,9 @@ by `cli/WasmReportLocationsTest` (each case against the interpreter's own output
   reactor). The printing operators then route through the report only when program code can HOLD a
   condition (`ClosRegistry.printsConditionReports`) while the renderer stays on
   `routesConditionReports`.
-- **A declined renderer drops `%format-condition`'s FUNCTION-control arm in every mode**: the arm is a
-  funcall of a runtime value, which with `read` keeps every built-in dispatchable by name. (The user
-  approved giving up byte-identity of `--report-locations` vs plain EH mode for this.)
+- **A declined renderer drops `%format-condition`'s FUNCTION-control arm in every mode**: no control
+  it can meet is a function. (The user approved giving up byte-identity of `--report-locations` vs
+  plain EH mode for this.)
 - **A frame** = a defun, lambda, top-level chunk or `--component` resume whose OWN code has a form
   read from a file. Its `try_table (catch $lisp-cond)` landing calls `_uncaught_note(payload, file-id,
   line, name, hop)` and rethrows the SAME payload. Library source and macro output are not frames,
@@ -2209,7 +2210,9 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
   - **NOT the front end (`CompileFrontend.expand`)**: built-in macros are still unexpanded there, so a
     walker would have to know that `(let ((nth 5)) ...)`'s binding or a `case` key list is no call (~240
     such conses in the repo's Lisp sources). The backends' own dispatch already knows.
-  - The SHAPE is the catalog wrapper's lambda list, the operator's standard one (keywords unbounded).
+  - The SHAPE is the catalog wrapper's lambda list, the operator's standard one (keywords unbounded). A
+    car/cdr composition has no wrapper: `buildShapes` gives each of the standard ones one argument, and
+    the message names `Function` (`Function expects 1 argument, got 2`), as its function value's does.
   - A name the program defines itself keeps its own call path (`ctx.userDefunNames`; a `LispLambda`
     global in the interpreter), except a NATIVE built-in's library defun (below).
 - **A DIRECT call of a program's own function**. **Invariant: `(f args...)` with `f` a compiled defun,

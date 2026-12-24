@@ -89,12 +89,8 @@ Firefox 120+, Safari 18.2+, Edge 119+).
   functions declared in `heat3d.lisp` and the shared `gl` package — the
   import object is the whole embedding API. `--optimize` tree-shakes the
   runtime, including the unused parts of the spliced `linalg` library and most
-  `gl` entries this demo never calls; the shipped `heat3d.wasm` imports 36
-  functions. Two of them are entries `heat3d.lisp` never calls: because this
-  program takes functions as values (through the spliced `linalg` library), the
-  `funcall` dispatcher keeps the same-arity import wrappers reachable, so
-  `disable` and `depthMask` survive the shake. The page provides them either
-  way — it spreads the whole generated `glImports` union.
+  `gl` entries this demo never calls; the shipped `heat3d.wasm` imports 32
+  functions.
 - The `.wasm` is several times the galaxy's, because the array runtime and the
   reachable `linalg` definitions ship with it.
 - On the interpreter and JVM backends the `rontolisp:wasm-import` directives

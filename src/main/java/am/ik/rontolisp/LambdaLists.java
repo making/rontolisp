@@ -971,6 +971,16 @@ public final class LambdaLists {
 	}
 
 	/**
+	 * Whether a variable is the rest list a desugared lambda list takes for itself, which
+	 * the program has no name for.
+	 * @param name a variable name
+	 * @return {@code true} for the generated rest parameter
+	 */
+	public static boolean isGeneratedRest(String name) {
+		return REST_VAR.equals(name);
+	}
+
+	/**
 	 * Whether {@code name} is one of the keyword helpers {@link #runtimeDefun} defines.
 	 * @param name a function name
 	 * @return {@code true} for {@code %ll-key-cell} and {@code %ll-check-keys}

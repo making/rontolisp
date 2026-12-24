@@ -111,17 +111,19 @@ $ wasmtime run --preload host=host.wasm --invoke add10 main.wasm 32
 42
 ```
 
-ブラウザ(または Node)ではインポートオブジェクトがそのままモジュール表になります — `:from` 名ごとに 1 キー、`:as` 名ごとに 1 プロパティです。これは WASM バックエンドが提供しないあらゆるものへの脱出ハッチでもあります。例えば三角関数の組み込みはないので、JavaScript のものを借りられます:
+ブラウザ(または Node)ではインポートオブジェクトがそのままモジュール表になります — `:from` 名ごとに 1 キー、`:as` 名ごとに 1 プロパティです。これは、モジュールが自前の供給源を持たないものへの脱出ハッチでもあります。例えば `--no-wasi` モジュールの `random` はどのインスタンスでも同じ系列を返すので、JavaScript のものを借りられます:
 
 ```lisp
-(rontolisp:wasm-import 'sin :from "math" :params '(:float) :returns :float)
-(rontolisp:wasm-import 'cos :from "math" :params '(:float) :returns :float)
+(rontolisp:wasm-import 'host-random :from "math" :as "random"
+                       :params '() :returns :float)
 ```
 
 ```js
-const imports = { math: { sin: Math.sin, cos: Math.cos } };
+const imports = { math: { random: Math.random } };
 const { instance } = await WebAssembly.instantiate(bytes, imports);
 ```
+
+インポートには独自の名前を付けてください。`sin` をインポートとして宣言しても、`(sin x)` という呼び出しは警告付きで組み込みにコンパイルされます。
 
 [WebGL トライアングルの例](https://github.com/making/rontolisp/tree/develop/examples/browser/webgl-triangle)はこのパターンの hello world です: 10 個のインポート関数、エクスポートなしで、色付きの三角形をすべて Lisp から描画します。[WebGL キューブの例](https://github.com/making/rontolisp/tree/develop/examples/browser/webgl-cube)は 3D を加えます: 透視投影と回転の行列を毎フレーム Lisp で計算します。[WebGL ギャラクシーの例](https://github.com/making/rontolisp/tree/develop/examples/browser/webgl-galaxy)は同じ発想を完全なブラウザプログラムに育てたものです: WebGL パイプライン全体が Lisp から駆動されます — GLSL シェーダは Lisp ソース内にあり、Lisp が 32 個のインポートされたホスト関数を通じてコンパイル・リンク・バッファ確保とすべてのドローコールを発行し、JavaScript はハンドルテーブル上の 1 行バインディングだけを提供します — そのバインディングは境界を宣言する [WIT](wit-contracts.md#importing-a-wit-interface-wit-import) から生成されています。
 

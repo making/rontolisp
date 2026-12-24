@@ -445,13 +445,13 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   `(print (+ 1 2))` dispatches `__every_pred`, `__reduce_gfn` and a dozen more). Narrowing it wants
   demand-driven wrapper injection or the WASM scheme. WASM cannot afford an always-true clause
   (wit-import module bytes are pinned), so **both halves are recorded during EMISSION, not scanned
-  off the source**: `Ctx.runtimeDesignatorDispatch` (set at `WasmDesignatorCall.prepare`,
-  `WasmFunctionCallCompiler.compileFuncall`, `WasmHashTableCompiler.compileMaphash` -- must be
-  emission-time, since `(every f l)` becomes a Pass 2 `do` over `(funcall #pred elem)` that a source
-  scan misses) and `Ctx.userSpelledLiterals` + `nameResolvable` for whether a name can ANSWER. Both
-  halves exclude the INJECTED runtime (`Ctx.injectedRuntimeBody`, `Ctx.injectedRuntimeLambdas`
-  carrying the mark into lambdas those bodies build); unfiltered, the gate is true for
-  `(print (+ 1 2))`.
+  off the source** (`(every f l)` becomes a Pass 2 `do` over `(funcall #pred elem)` that a source
+  scan misses): whether a symbol can ARRIVE at a call is `WasmDesignatorFlow`'s
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A name keeps a wasm
+  function only while a symbol can arrive at a call"), over the injected runtime too; whether a name
+  can ANSWER is `Ctx.userSpelledLiterals` + `nameResolvable`, which leaves the injected runtime out
+  (`Ctx.injectedRuntimeBody`, `Ctx.injectedRuntimeLambdas` carrying the mark into lambdas those
+  bodies build).
 - **A literal `boundp` never reaches the gate**: `compiler/CompileTimeBoundp` folds `(boundp 'name)`
   on both compile paths and in the CLI/playground before the tree-shaker; only `(boundp (intern ...))`
   opens it (`.kb/compile-time-boundp.md`). Nor does a literal probe of a tracked global
