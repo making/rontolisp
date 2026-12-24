@@ -304,9 +304,9 @@ class LispPreludeLibraryTest {
 	void theEntriesTheInterpreterBindsNativelyAreTheOnesAReadBackProgramKeepsFromIt() {
 		// What a fresh interpreter binds to a Java function of its own among the names
 		// the entries define: the ones whose spliced definition a --dump-ir prints behind
-		// #-rontolisp-interpreter, plus the macro reflection, whose spliced definition
-		// holds the program's macros and runs there too. An entry that gains or loses a
-		// native is put on one side or the other here.
+		// #-rontolisp-interpreter. Among them the macro reflection, which answers there
+		// from the macros the interpreter holds -- the dump defines the program's for
+		// it. An entry that gains or loses a native shows here.
 		Environment global = new LispEvaluator(new java.io.PrintStream(new java.io.ByteArrayOutputStream()))
 			.globalEnvironment();
 		java.util.Set<String> natives = new java.util.TreeSet<>();
@@ -316,12 +316,16 @@ class LispPreludeLibraryTest {
 				natives.add(defined);
 			}
 		}
-		java.util.Set<String> macroReflection = java.util.Set.of("MACRO-FUNCTION", "COMPILER-MACRO-FUNCTION",
-				"%SET-COMPILER-MACRO-FUNCTION", "MACROEXPAND", "MACROEXPAND-1", "RONTOLISP::%MACROEXPAND-ALL");
-		assertThat(LispPreludeLibrary.INTERPRETER_NATIVE).doesNotContainAnyElementsOf(macroReflection);
-		java.util.Set<String> known = new java.util.TreeSet<>(LispPreludeLibrary.INTERPRETER_NATIVE);
-		known.addAll(macroReflection);
-		assertThat(natives).isEqualTo(known);
+		assertThat(natives).isEqualTo(new java.util.TreeSet<>(LispPreludeLibrary.INTERPRETER_NATIVE))
+			.contains("MACRO-FUNCTION", "COMPILER-MACRO-FUNCTION", "%SET-COMPILER-MACRO-FUNCTION", "MACROEXPAND",
+					"MACROEXPAND-1", "RONTOLISP::%MACROEXPAND-ALL")
+			.hasSize(28);
+		// Two more it binds to nothing and defines the first time a program read back
+		// names them, as the operations a compile wrote them for: guarded all the same,
+		// and no built-in to anything a compile reads.
+		assertThat(natives).doesNotContain("%SET-MACRO-FUNCTION", "%OPERATOR-FUNCTION");
+		assertThat(LispPreludeLibrary.isInterpretersOwn("%SET-MACRO-FUNCTION")).isTrue();
+		assertThat(LispPreludeLibrary.isInterpretersOwn("%OPERATOR-FUNCTION")).isTrue();
 		// The first top-level definition of a spliced name is the splice's, its marker
 		// with it; a later one, and a name nothing spliced, are the program's.
 		List<LispVal> program = LispReader.readAllFromString("""
@@ -332,11 +336,12 @@ class LispPreludeLibraryTest {
 				(defun equalp (a b) (eq a b))
 				(defun make-package (n) (list n))
 				(defun class-name (c) (list c))
+				(defun %operator-function (s) s)
 				""");
 		java.util.function.Predicate<LispVal> compiledBackendsOwn = LispPreludeLibrary
-			.compiledBackendsOwn(java.util.Set.of("MAKE-PACKAGE", "PACKAGE-NAME"));
+			.compiledBackendsOwn(java.util.Set.of("MAKE-PACKAGE", "PACKAGE-NAME", "%OPERATOR-FUNCTION"));
 		assertThat(program.stream().map(compiledBackendsOwn::test)).containsExactly(true, true, true, false, false,
-				false, false);
+				false, false, true);
 	}
 
 	@Test
