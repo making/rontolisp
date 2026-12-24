@@ -9127,23 +9127,22 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		LispVal designator = parts.size() > 1 ? parts.get(1) : LispNil.INSTANCE;
 		LispVal message = parts.size() > 2 ? parts.get(2) : LispNil.INSTANCE;
+		if (!typed) {
+			// Handed over unbound: a module without exceptions traps there and builds no
+			// text.
+			return callOf(LispNames.ERROR_INTERNAL, message);
+		}
 		LispSymbol designatorVar = new LispSymbol("__fe_path");
 		LispSymbol messageVar = new LispSymbol("__fe_msg");
-		LispVal signal;
-		if (!typed) {
-			signal = callOf(LispNames.ERROR_INTERNAL, messageVar);
+		ClosRegistry.ClassInfo info = java.util.Objects.requireNonNull(closRegistry.findClass(className));
+		List<LispVal> slots = new ArrayList<>();
+		for (ClosRegistry.SlotSpec slot : info.slots()) {
+			String base = slot.baseName();
+			slots.add(designatorSlot.equals(base) ? designatorVar
+					: "FORMAT-CONTROL".equals(base) ? textControlForm(messageVar) : LispNil.INSTANCE);
 		}
-		else {
-			ClosRegistry.ClassInfo info = java.util.Objects.requireNonNull(closRegistry.findClass(className));
-			List<LispVal> slots = new ArrayList<>();
-			for (ClosRegistry.SlotSpec slot : info.slots()) {
-				String base = slot.baseName();
-				slots.add(designatorSlot.equals(base) ? designatorVar
-						: "FORMAT-CONTROL".equals(base) ? textControlForm(messageVar) : LispNil.INSTANCE);
-			}
-			signal = listToCons(List.of(new LispSymbol(LispNames.ERROR_COND_INTERNAL),
-					objNew(LispLayout.CLASS_TAG_PREFIX + info.name(), slots), messageVar));
-		}
+		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.ERROR_COND_INTERNAL),
+				objNew(LispLayout.CLASS_TAG_PREFIX + info.name(), slots), messageVar));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(
 				List.of(listToCons(List.of(designatorVar, designator)), listToCons(List.of(messageVar, message)))),
 				signal));
@@ -19557,7 +19556,7 @@ public final class LispMacroExpander {
 		}
 		// (let* ((%pq-d DESIGNATOR) (%pq-p (find-package %pq-d)))
 		// (if %pq-p (cdr (assoc (string %pq-p) 'TABLE :test #'string=))
-		// (error "MEMBER: no package named ~A" %pq-d)))
+		// (%no-such-package "MEMBER" %pq-d)))
 		LispSymbol designatorVar = new LispSymbol("%PQ-D");
 		LispSymbol packageVar = new LispSymbol("%PQ-P");
 		List<LispVal> rows = new java.util.ArrayList<>(answers.size());
@@ -19574,8 +19573,12 @@ public final class LispMacroExpander {
 					listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), packageVar)),
 					listToCons(List.of(new LispSymbol(LispNames.QUOTE), listToCons(rows))), new LispSymbol(":TEST"),
 					listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.STRING_EQ)))))));
-		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.ERROR),
-				new LispString(member + ": no package named ~A"), designatorVar));
+		// The wrapper of a query no form spells is compiled without the prelude's signal.
+		LispVal signal = definedFunction.test(LispNames.NO_SUCH_PACKAGE_INTERNAL)
+				? listToCons(List.of(new LispSymbol(LispNames.NO_SUCH_PACKAGE_INTERNAL), new LispString(member),
+						designatorVar))
+				: listToCons(List.of(new LispSymbol(LispNames.ERROR), new LispString(member + ": no such package: ~A"),
+						designatorVar));
 		if (deletes && !LispNames.PACKAGE_USE_LIST.equals(member)) {
 			lookup = withoutDeleted(lookup);
 		}

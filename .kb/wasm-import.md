@@ -135,6 +135,11 @@ what the module lacks (`random`). `atan2` imported against the built-in `(atan y
 (2026-12-25): `webgl-platformer` 75,867 / 21,135 against 77,268 / 21,758, `webgl-battlefront` 210,990
 / 50,988 against 212,390 / 51,645, `webgl-robot-arm` 121,786 / 33,291 against 121,790 / 33,272.
 
+**Compare a rebuilt demo with a tolerance.** Built 2026-11-26 and 2026-12-25, `webgl-heat3d`,
+`webgl-robot-arm` and `webgl-battlefront` make the same host calls in the same order over a scripted
+session, their float arguments within 3.2e-11 of each other. The newer are the exact ones:
+`webgl-galaxy`'s vertices equal JavaScript's doubles bit for bit, the older were off by up to 6.6e-12.
+
 ## It is also a LOWERING TARGET ([[wit]])
 On Preview 1 a `rontolisp:wit-import` expands to one directive per WIT function, byte-identical to
 the hand-written block. `:from` defaults to the interface name; the `:as` field is camelCased
