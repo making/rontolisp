@@ -2219,7 +2219,7 @@ Measured 2026-12-24 on `102682547` (raw / `gzip -9 -n`), the rows of the two aga
 | `examples/net/httpbin-ningle.lisp`'s | 4,808,629 / 788,006 | 4,714,956 / 747,477 |
 | spring-boot-webmvc's Worker | 3,283,691 / 1,903,983 | 3,283,677 / 1,903,930 |
 | its component | 3,393,785 / 1,941,861 | 3,393,771 / 1,941,851 |
-| the ci-spec corpus as one program | 11,334,332 / 1,971,090 | 11,214,297 / 1,893,455 |
+| the ci-spec corpus of `b68c7398f` as one program | 11,334,332 / 1,971,090 | 11,214,297 / 1,893,455 |
 | at `size` | 3,696,533 / 1,295,245 | 3,657,895 / 1,257,032 |
 | the corpus of 95 | 38,894,967 / 15,365,135 | 38,755,430 / 15,227,153 |
 

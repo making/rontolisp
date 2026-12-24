@@ -302,8 +302,8 @@ abstract class WasmFunctionNames {
 	 * The rows the module was emitted with, those no symbol can hit and those of no value
 	 * left out: where the static data is packed by blocks and the names are few. There
 	 * the rows are some 5 bytes each, and other bytes in their place are as likely to be
-	 * 40 more as 40 less ({@code .kb/optimize-dead-code-elimination.md}, "The numbers of
-	 * the function values").
+	 * 40 more as 40 less ({@code .kb/optimize-dead-code-elimination.md}, "The names of
+	 * the functions").
 	 */
 	private static final class Rows extends WasmFunctionNames {
 
@@ -654,10 +654,9 @@ abstract class WasmFunctionNames {
 			return this.prints ? this.placed : 0;
 		}
 
-		// Over the list: `sum` takes each byte skipped and each name's by `operation`,
-		// `at`
-		// is the place in it and `length` a name's, where `name` is emitted. What pushes
-		// the place behind comes last.
+		// Over the list: `sum` takes each byte skipped and each name's by `operation`.
+		// `at` is the place in it and `length` a name's, where `name` is emitted. What
+		// pushes the place behind comes last.
 		private void emitWalk(WasmWriter w, int sum, int operation, int at, int length, Runnable name) {
 			int list = base() + (this.names.size() - this.placed) * 2;
 			w.write(Instruction.LOOP, 0x40, Instruction.GET_LOCAL, sum);
@@ -691,8 +690,8 @@ abstract class WasmFunctionNames {
 			emitWalk(w, address, Instruction.I32_SUB, at, length, () -> {
 				w.write(Instruction.GET_LOCAL, address, Instruction.I32_EQZ, Instruction.IF, 0x40);
 				if (this.placed < this.names.size()) {
-					// the steps down to the names at their numbers, in the local that is
-					// 0
+					// the steps down to the names at their numbers, summed in the
+					// local that is 0
 					w.write(Instruction.LOOP, 0x40, Instruction.GET_LOCAL, place);
 					constant(w, this.placed);
 					w.write(Instruction.I32_GE_S, Instruction.IF, 0x40, Instruction.GET_LOCAL, address);

@@ -28,10 +28,8 @@ class WasmFunctionNamesTest {
 		assertThat(bytes(names(10, 9, List.of(), Packing.BY_BLOCKS))).isEqualTo(10 * 12 + 10 * 4);
 		for (Packing packing : Packing.values()) {
 			// Many: a byte a name, and two more of the one apart that say whose it is.
-			// The
-			// function no symbol reaches is first, then the one a report names: four
-			// bytes
-			// in front of a name that is not behind the one before it.
+			// The function no symbol reaches is first, then the one a report names: four
+			// bytes in front of a name that is not behind the one before it.
 			WasmFunctionNames many = names(100, 9, List.of(50), packing);
 			assertThat(bytes(many)).isEqualTo((100 + 1) + 2 + 5 * 4);
 			assertThat(IntStream.of(0, 50, 1, 49, 51, 99).map(many.numbers()).toArray()).containsExactly(0, 1, 2, 50,

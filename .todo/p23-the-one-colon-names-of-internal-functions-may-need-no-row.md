@@ -18,7 +18,7 @@ Measured 2026-12-24, raw / `gzip -9 -n`, the alias rows but those the program it
 | hello-ningle's | 1,269,539 / 503,009 | 1,265,465 / 498,750 |
 | `examples/net/hello-clack.lisp`'s component (default level, not packed) | 1,972,318 / 388,014 | 1,958,553 / 385,987 |
 | `examples/net/httpbin-ningle.lisp`'s | 4,714,956 / 747,477 | 4,680,161 / 740,546 |
-| the ci-spec corpus as one program (default level) | 11,214,297 | 11,208,417 |
+| the ci-spec corpus of `b68c7398f` as one program (default level) | 11,214,297 | 11,208,417 |
 
 The corpus printed its 10,496 lines without them, as with them. Probed without them, a package `GEO` of the
 program's own and defuns written into two the implementation seeds (`rontolisp::%my-own`,
