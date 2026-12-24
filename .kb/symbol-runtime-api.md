@@ -103,7 +103,9 @@ identity.
   cl-user arm keeps the 1-arg lowering: a computed designator naming cl-user answers a fresh name
   `:external`, and a literal `(find-symbol "car")` would stop folding to NIL (ci-spec
   `mv-producer-function-return` / `symbol-runtime-api`). Why only the user program: the
-  implementation's own Lisp uses 1-arg `intern` on CANONICAL spellings (`"PKG::MEMBER"`).
+  implementation's own Lisp uses 1-arg `intern` on CANONICAL spellings (`"PKG::MEMBER"`); a call
+  over `(%home-spelling text)` is that verbatim one wherever it stands and is left, which is
+  how a library definition read back from a dump keeps it (`.kb/ir-dump.md`).
   - **The gate** (`leavesClUser`): an `in-package` of something other than `cl-user` (a quoted one
     where the program names `eval`), `*package*` given a computed value or another package's
     (`CurrentPackageScan.leavesClUser` over a resolved copy; forms that do not resolve alone count),

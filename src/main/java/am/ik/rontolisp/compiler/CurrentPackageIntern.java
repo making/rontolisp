@@ -34,7 +34,8 @@ import org.jspecify.annotations.Nullable;
  * It runs on the user program (the read program, its inlined loads and its expanded user
  * macros) before any library is spliced: the implementation's own Lisp sources use the
  * one-argument form to intern a canonical spelling verbatim, and the lowerings synthesize
- * that form later still. A program that never leaves {@code cl-user}
+ * that form later still. A call over {@code (%home-spelling text)} is that verbatim one
+ * wherever it stands, and is left as it is. A program that never leaves {@code cl-user}
  * ({@link #leavesClUser}) does without -- there the bare build is the answer.
  */
 public final class CurrentPackageIntern {
@@ -198,6 +199,15 @@ public final class CurrentPackageIntern {
 		return LispNames.CL_PKG.equals(qn.pkg()) || "COMMON-LISP".equals(qn.pkg()) ? qn.member() : null;
 	}
 
+	// (%home-spelling text): the name of the symbol whose canonical spelling is the text,
+	// whatever package is current -- how the implementation's own Lisp spells the
+	// one-argument call it means verbatim. A program holds one where it is such a source
+	// printed to be read back (--dump-ir), and the call stays the one it was.
+	private static boolean isHomeSpelling(LispVal name) {
+		return name instanceof LispCons call && call.car() instanceof LispSymbol op
+				&& isClOperator(op, LispNames.HOME_SPELLING_INTERNAL);
+	}
+
 	/**
 	 * The rewrite of the forms of one program.
 	 *
@@ -210,7 +220,7 @@ public final class CurrentPackageIntern {
 		public @Nullable LispVal call(LispCons form, LispSymbol head) {
 			List<LispVal> parts = form.toList();
 			LispVal argument = parts.size() == 2 ? parts.get(1) : null;
-			if (argument != null && isInternOperator(head)) {
+			if (argument != null && isInternOperator(head) && !isHomeSpelling(argument)) {
 				return SourceProvenance.inherit(form, currentPackageCall(head, walked(argument)));
 			}
 			if (parts.size() < 3 && isStandard(head, LispNames.GENTEMP)) {

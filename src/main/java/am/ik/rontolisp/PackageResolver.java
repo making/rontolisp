@@ -3013,8 +3013,8 @@ public final class PackageResolver {
 	 * @param use the use-list entries as given (any case, nicknames allowed)
 	 * @param nicknames the nicknames as given (any case)
 	 * @return the canonical (upcased) package name
-	 * @throws RuntimePackageException when the name exists, a use entry is unknown, or a
-	 * nickname collides
+	 * @throws RuntimePackageException when the name exists and is not the compile image's
+	 * to answer once, a use entry is unknown, or a nickname collides
 	 */
 	public synchronized String createRuntimePackage(String name, java.util.List<String> use,
 			java.util.List<String> nicknames) {
@@ -3023,6 +3023,13 @@ public final class PackageResolver {
 			throw new RuntimePackageException("MAKE-PACKAGE expects a package name", name);
 		}
 		if (this.registry.contains(canonical)) {
+			// A package the compile image made by running this call, taken over from
+			// that image's marker by a program read back in order: the call answers it
+			// the first time it runs, as the compiled make-package does off the baked
+			// table (.kb/packages.md, "The compile image's packages").
+			if (this.registry.takeImagePackage(canonical)) {
+				return canonical;
+			}
 			throw new RuntimePackageException("MAKE-PACKAGE: package already exists: " + canonical, name);
 		}
 		java.util.List<String> useList = new java.util.ArrayList<>();

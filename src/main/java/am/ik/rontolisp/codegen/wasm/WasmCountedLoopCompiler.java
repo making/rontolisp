@@ -262,7 +262,7 @@ final class WasmCountedLoopCompiler {
 	static WasmIntFusionCompiler.@Nullable Range steppedRange(String name, WasmIntFusionCompiler.Range start,
 			List<LispVal> bodyExprs, WasmLispCompiler.Ctx ctx) {
 		Stepped own = stepped(name, bodyExprs);
-		if (own == null || Math.abs(start.lo()) > MAX_WIDE || Math.abs(start.hi()) > MAX_WIDE) {
+		if (own == null || wide(start.lo(), start.hi()) == null) {
 			return null;
 		}
 		java.util.Map<String, LispVal> path = new java.util.LinkedHashMap<>();
@@ -331,11 +331,13 @@ final class WasmCountedLoopCompiler {
 		if (bound == null) {
 			bound = boundAtLoopTop(test, name, ascending, false, limits);
 		}
-		return bound == null || Math.abs(bound.extreme()) > MAX_WIDE ? null : bound;
+		return bound == null || wide(bound.extreme(), bound.extreme()) == null ? null : bound;
 	}
 
+	// The range, or null where an end is past MAX_WIDE: spelled as a range and not
+	// through Math.abs, which answers a negative number for Long.MIN_VALUE.
 	private static WasmIntFusionCompiler.@Nullable Range wide(long lo, long hi) {
-		return Math.abs(lo) > MAX_WIDE || Math.abs(hi) > MAX_WIDE ? null : new WasmIntFusionCompiler.Range(lo, hi);
+		return lo < -MAX_WIDE || hi > MAX_WIDE ? null : new WasmIntFusionCompiler.Range(lo, hi);
 	}
 
 	/**

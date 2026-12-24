@@ -31,7 +31,9 @@ import org.jspecify.annotations.Nullable;
  * {@code with-slots} body's), a {@code typecase} clause of a class a program may extend
  * ({@code error}, {@code standard-object}, {@code structure-object}, {@code stream}) --
  * and whether a variable may hold a string, which a store into its element ({@code aref},
- * {@code elt}, {@code row-major-aref}) then sets.
+ * {@code elt}, {@code row-major-aref}) then sets. A {@code locally} declaring a function
+ * {@code notinline} keeps its declaration, which a consumer holding a compiler macro of
+ * the function reads.
  *
  * <p>
  * Shadowing: a {@code flet}/{@code labels}/{@code macrolet}/{@code symbol-macrolet}-local
@@ -97,6 +99,10 @@ public final class BuiltinMacroLowering {
 			// store-value (or continue) restart over its restart runtime. Whole, since a
 			// clause's keys and a type specifier are data.
 			case LispNames.CCASE, LispNames.CTYPECASE, LispNames.CHECK_TYPE, LispNames.ASSERT -> cons;
+			// A method combination is its consumer's to define: its method group
+			// specifiers and options are data, and what the dispatch makes of the form
+			// is a registration that happens nowhere here. Whole.
+			case LispNames.DEFINE_METHOD_COMBINATION -> cons;
 			// (the type form...): the type specifier is data, the value forms are code.
 			case LispNames.THE, LispNames.LAMBDA -> walkFrom(cons, 2, shadowed);
 			// (let (binding...) body...) / let*: the binding names are shapes, the
@@ -119,8 +125,30 @@ public final class BuiltinMacroLowering {
 			// the binding shapes kept and the names carried into the body's scope.
 			case LispNames.FLET, LispNames.LABELS, LispNames.MACROLET, LispNames.SYMBOL_MACROLET ->
 				walkLocalBindings(cons, head.name(), shadowed);
+			// (locally (declare (notinline f)) body...): the declaration is the
+			// consumer's to read -- a compiler macro of f it holds expands none of the
+			// calls in the body (CLHS 3.2.2.1.3) -- so the form keeps it; the body is
+			// code.
+			case LispNames.LOCALLY -> !shadowed.contains(head.name()) && declaresNotinline(cons)
+					? LispCons.rebuilt(cons, cons.car(), walkElements(cons.cdr(), shadowed))
+					: walkCall(cons, head.name(), shadowed);
 			default -> walkCall(cons, head.name(), shadowed);
 		};
+	}
+
+	// Whether a leading declaration of the locally names a function notinline.
+	private static boolean declaresNotinline(LispCons locally) {
+		for (LispVal body = locally.cdr(); body instanceof LispCons cell && cell.car() instanceof LispCons declaration
+				&& declaration.car() instanceof LispSymbol declare
+				&& LispNames.DECLARE.equals(declare.name()); body = cell.cdr()) {
+			for (LispVal spec = declaration.cdr(); spec instanceof LispCons specCell; spec = specCell.cdr()) {
+				if (specCell.car() instanceof LispCons clause && clause.car() instanceof LispSymbol kind
+						&& LispNames.NOTINLINE.equals(kind.name())) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/**

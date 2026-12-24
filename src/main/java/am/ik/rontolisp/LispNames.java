@@ -4551,7 +4551,8 @@ public final class LispNames {
 	/**
 	 * The {@code %seq-list-to-vector} internal helper: {@link #SEQ_TO_VECTOR} of a value
 	 * known to be a list, which keeps the reading of any other sequence out of the
-	 * program; see {@link #SEQ_TO_LIST}.
+	 * program; see {@link #SEQ_TO_LIST}. A defun on the JVM, a function of the runtime on
+	 * wasm-GC.
 	 */
 	public static final String SEQ_LIST_TO_VECTOR = "%SEQ-LIST-TO-VECTOR";
 

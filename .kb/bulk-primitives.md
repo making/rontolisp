@@ -16,16 +16,20 @@ the Starlark library is the caller (`.kb/starlark-frontend.md`, "A sequence at a
 
 ## wasm-GC (`WasmBulkRuntimeBuilder`, `FUNC_BULK_BASE`)
 
-Four functions behind `_vec_sync`, each on a `TYPE_CALLABLE_BASE` signature, so no type
-is added; shaken from a module that names none. Written with
+Functions on `TYPE_CALLABLE_BASE` signatures, so no type is added; shaken from a module that
+names none. Written with
 `WasmJsonRuntimeBuilder.Asm` (its `Kind.INTS` is a `(ref null $i32arr)` local, added for
 the sort). The block's fourth function, `_str_cat`, is no primitive of its own: it is
 what a chain of `%string-concat` compiles to (`.kb/wasm-gc-strings.md`, "A chain of
 concatenations is one string"). The block also holds `_lit_init`, the module's start
 function, whose signature and body are the compiler's (`.kb/wasm-gc-strings.md`, "A
 literal is one object"), `_vec_of` / `_vec_put`, what a `vector` call compiles to
-([array-literals.md](array-literals.md), "A `vector` call"), and `_rev_chars_to_string`, what
-every string built of a list of characters is made by ([map-family.md](map-family.md)).
+([array-literals.md](array-literals.md), "A `vector` call"), `_charvec_of`, `_vec_of` over
+characters, `_arr_of`, the maker of every other general array
+([adjustable-arrays.md](adjustable-arrays.md), "What an element access costs"), `_list_to_vec`, the vector of a list
+([seq-conversion-runtime.md](seq-conversion-runtime.md), "The vector's fill on wasm"), and
+`_rev_chars_to_string`, what every string built of a list of characters is made by
+([map-family.md](map-family.md)).
 
 - **A general vector is read through its cell's fields** (`CELL_STORAGE_FIELD`,
   `CELL_META_FIELD`, `.kb/adjustable-arrays.md`): the storage array, and the fill
@@ -34,9 +38,8 @@ every string built of a list of characters is made by ([map-family.md](map-famil
 - **`_str_split`** walks the string twice: the occurrences are counted, the vector's
   storage made at that size, then each piece is one `$str_bytes` filled by `array.copy`
   and counted (`emitCountedRuntimeString`) by its bytes when the string's own count is
-  its content's byte length. The vector is built as `make-array` builds it,
-  `(dims . ((fill-pointer . (T . 0)) . data))` and `_vec_sync`, so a list takes it as its
-  items with no copy. `_charvec_to_str` normalizes a mutable operand first.
+  its content's byte length. The vector is `_arr_of`'s, as `make-array`'s is, so a list takes
+  it as its items with no copy. `_charvec_to_str` normalizes a mutable operand first.
 - **A piece of at most eight bytes is made with its bytes in hand** (`piece`,
   `SHORT_PIECE`, the speed levels, 2026-11-16): a `br_table` over the length to one
   `array.new_fixed` of the quotes and the bytes read. `array.new_default` and
