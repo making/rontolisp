@@ -2953,6 +2953,32 @@ class WasmLispCompilerIntegrationTest {
 			.optimize(OptimizeLevel.SIZE)
 			.build()
 			.compile(LispReader.readAllFromString(unread)), "decl-unread-size.wasm")).isEqualTo("0");
+		// A dimension a declaration spells bounds a subscript whose range is below it
+		// (DeclaredArrayTypes.Pin#length): in a module that reports bounds such a site
+		// keeps the engine's own check alone. 20,000 schedules of 48 words measured
+		// 69.8 M fuel, 98.9 M with each read compared with the vector's length first
+		// (2026-12-24, wasmtime 51; the start-up 16.8 M).
+		assertThat(compileAndRunWithFuel("""
+				(defun expand (block)
+				  (declare (type (simple-array (unsigned-byte 32) (64)) block))
+				  (loop for i from 16 below 64
+				        do (setf (aref block i)
+				                 (logand (+ (aref block (- i 2)) (aref block (- i 7)) (aref block (- i 15))
+				                            (aref block (- i 16)))
+				                         4294967295)))
+				  (logxor (aref block 63) (aref block 0)))
+				(let ((block (make-array 64 :element-type '(unsigned-byte 32) :initial-element 1)) (s 0))
+				  (dotimes (r 20000) (setq s (logand (+ s (expand block)) 4294967295)))
+				  (print (handler-case s (error () :err))))
+				""", 84_000_000L)).isEqualTo("974640000");
+		// So a vector shorter than its declared dimension, a false declaration, is the
+		// engine's trap at the read and no longer the bound's report.
+		assertThat(compileAndRunExpectTrap("""
+				(defun fourth-octet (v)
+				  (declare (type (simple-array (unsigned-byte 8) (4)) v))
+				  (+ (aref v 3) 1))
+				(print (handler-case (fourth-octet (make-array 2 :element-type '(unsigned-byte 8))) (error () :caught)))
+				""")).contains("wasm trap");
 	}
 
 	@Test

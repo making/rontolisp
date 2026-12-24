@@ -2458,7 +2458,10 @@ final class WasmArrayCompiler {
 		};
 		Runnable value = compileIntStoreValue(valueExpr, ctx);
 		int type = intArrType(pin.kind().packedIntWidth());
-		if (reportsBounds(ctx)) {
+		// A subscript its range proves below the declared dimension is in bounds: a
+		// shorter array is a false declaration, and the engine's own check its trap.
+		boolean inBounds = !pin.orNull() && pin.length() >= 0 && range.lo() >= 0 && range.hi() < pin.length();
+		if (reportsBounds(ctx) && !inBounds) {
 			Runnable pastBound = () -> {
 				pushIndex.run();
 				WasmPackedViews.push(ctx, arrSlot, type);

@@ -320,7 +320,11 @@ final class WasmIntFusionCompiler {
 		 */
 		final boolean constant;
 
-		/** The vector's length when {@link #constant}, else -1. */
+		/**
+		 * The vector's length when {@link #constant}, the dimension a declaration of a
+		 * packed vector spells ({@code DeclaredArrayTypes.Pin#length}), else -1: a direct
+		 * read of an index its range proves below it keeps the engine's check alone.
+		 */
 		final int length;
 
 		/**
@@ -358,7 +362,8 @@ final class WasmIntFusionCompiler {
 				kind = constantArray.kind();
 			}
 			this.constant = constantArray != null;
-			this.length = constantArray != null ? constantArray.length() : -1;
+			this.length = constantArray != null ? constantArray.length()
+					: pin != null && !pin.orNull() && pin.kind().packedIntWidth() != 0 ? pin.length() : -1;
 			this.packedType = kind == null || kind.packedIntWidth() == 0 ? -1
 					: WasmArrayCompiler.intArrType(kind.packedIntWidth());
 			this.orNull = pin != null && pin.orNull();
@@ -3746,8 +3751,10 @@ final class WasmIntFusionCompiler {
 		// which the generic read reports; so does a nil a declaration lets stand in for
 		// the array.
 		boolean tested = leaf.constant || leaf.orNull;
-		// A constant's own length bounds every index the range allows.
-		boolean inBounds = leaf.constant && indexRange.lo() >= 0 && indexRange.hi() < leaf.length;
+		// A constant's own length, or a declared dimension, bounds every index the
+		// range allows: a shorter array is a false declaration, and the engine's check
+		// its trap.
+		boolean inBounds = leaf.length >= 0 && indexRange.lo() >= 0 && indexRange.hi() < leaf.length;
 		boolean bounded = !inBounds && WasmArrayCompiler.reportsBounds(ctx);
 		if (tested) {
 			ctx.writer.write(Instruction.GET_LOCAL);

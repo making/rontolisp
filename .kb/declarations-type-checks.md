@@ -166,6 +166,18 @@ Four sources (`WasmArrayCompiler.arrayKindOfExpr`):
   `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`
   (an unread general vector traps at the entry and answers at size; nil unread answers; a
   lambda's parameter of the name has no view).
+- **A declared dimension bounds a subscript its range proves below it** (`Pin.length`, the one
+  dimension `(simple-array element (n))` spells; not of nil's stand-in): a fused direct read
+  (`ArefLeaf.length`, a constant's own length as before) and a raw-subscript store of a packed
+  vector then make no comparison of their own, in a module that reports bounds too. A vector
+  shorter than its declaration says is a false declaration, trapped by the engine's check where
+  the report stood. Every level. Measured 2026-12-24 (wasmtime 51): the ironclad component
+  1,049,797 -> 1,042,309 B (gzip 239,426 -> 238,400), `update-sha256-block` 20,101 -> 17,677,
+  `sha256-expand-block` 376 -> 254 (its store keeps the comparison: a counted variable's range
+  holds the value it leaves the loop with); no function grew; 20,000 message schedules 98.9 ->
+  69.8 M fuel; a PBKDF2 derivation's CPU time within the noise of a machine at load 68-94. Pins:
+  `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`
+  (the budget; a vector of two declared four traps).
 - **`(simple-array double-float dims)` with the rank spelled** is read beside the pins
   (`DeclaredArrayTypes.doubleArrayRank`, any rank): the variable is unpacked once where the
   declaration holds and its element accesses are raw f64 ([wasm-unboxed-locals.md](wasm-unboxed-locals.md),
