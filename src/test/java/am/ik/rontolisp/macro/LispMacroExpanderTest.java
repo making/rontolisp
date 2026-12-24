@@ -821,6 +821,15 @@ class LispMacroExpanderTest {
 		assertThat(LispMacroExpander.expandCoerce(computed, true, true).print()).contains("(%SEQ-TO-LIST ")
 			.contains("(%SEQ-TO-STRING ")
 			.contains("(%SEQ-TO-VECTOR ");
+		// A map to one is no computed coerce, whose last arm is the run-time typep: its
+		// type names a sequence or is an error.
+		LispCons map = (LispCons) LispReader.readAllFromString("(map ty f x)").get(0);
+		assertThat(LispMacroExpander.expandMap(map).print()).contains("(%LIST-AS-SEQUENCE ").doesNotContain("(COERCE ");
+		LispCons asSequence = (LispCons) LispReader.readAllFromString("(%list-as-sequence l ty 'map)").get(0);
+		assertThat(LispMacroExpander.expandListAsSequence(asSequence, true, true).print())
+			.contains("(%DEFTYPE-ALIAS TY)")
+			.contains("(%OPERAND-TYPE-ERROR TY 'MAP 'SEQUENCE)")
+			.doesNotContain("TYPEP ");
 	}
 
 	@Test

@@ -361,7 +361,7 @@ it in a `%typep-compound-runtime` defun -- separate from `%typep-runtime` becaus
 
 ## A `deftype` ALIAS resolves at RUN TIME too
 **A type designator held in a VALUE resolves a user `deftype` exactly as its literal spelling does,
-on all four backends** (and `coerce` with a computed result type). The compile paths put the alias
+on all four backends** (and a computed result type of `coerce`, `map`, `merge`). The compile paths put the alias
 set in a quoted DATA table (`%deftype-alias-table%`) scanned once from `%typep-runtime`, AFTER the
 metaobject normalization that turns a class object into a name.
 

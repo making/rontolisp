@@ -15822,6 +15822,11 @@ cases:
       (print (merge 'vector (vector 1 3) (vector 2 4) #'<))
       (print (merge 'string "ac" "bd" #'char<))
       (print (merge 'list (list '(1 a)) (list '(1 b) '(2 c)) #'< :key #'car))
+      (deftype ci-ssx-octets () '(vector (unsigned-byte 8)))
+      (print (mapcar (lambda (type)
+                       (handler-case (merge type (list 1) (list 2) #'<)
+                         (type-error (e) (list :type-error (type-error-datum e)))))
+                     '(ci-ssx-octets cons fixnum t nil)))
       (print (funcall #'tree-equal '(1 2) '(1 2)))
       ; tree-equal walks the CDR direction with a loop, so two long flat lists
       ; do not recurse once per element.
@@ -15846,6 +15851,7 @@ cases:
       #(1 2 3 4)
       "abcd"
       ((1 A) (1 B) (2 C))
+      (#(1 2) (1 2) (:TYPE-ERROR FIXNUM) (:TYPE-ERROR T) (:TYPE-ERROR NIL))
       T
       T
   - name: cons-tree-prelude-long-lists
@@ -24588,6 +24594,9 @@ cases:
         (print (coerce (map ty #'1+ '(1 2 3)) 'list)))
       (let ((ty (car (list 'list))))
         (print (map ty #'1+ #(1 2 3))))
+      (deftype ci-mc-octets () '(vector (unsigned-byte 8)))
+      (let ((ty (car (list 'ci-mc-octets))))
+        (print (map ty #'1+ '(1 2 3))))
       ;; package-name: the name STRING of a package designator, resolved
       ;; through find-package (dbi's connection-driver-type reads
       ;; (package-name (symbol-package (type-of conn))))
@@ -24628,6 +24637,7 @@ cases:
       (NIL M G)
       (2 3 4)
       (2 3 4)
+      #(2 3 4)
       "COMMON-LISP-USER"
       "KEYWORD"
       :FROM-OWNER
@@ -42340,6 +42350,58 @@ standalone:
       (#(1) (UNSIGNED-BYTE 8))
       ("A" CHARACTER)
       (#(2) T)
+  - name: map-to-a-computed-type-in-a-program-computing-no-other
+    source: |
+      ;; Standalone: elsewhere the concatenated corpus computes the type of a coerce or a
+      ;; typep, whose run-time dispatch hides a call to it this program must not make.
+      (deftype mc-octets () '(vector (unsigned-byte 8)))
+      (deftype mc-text () 'string)
+      (deftype mc-pair () 'list)
+      (deftype mc-empty () 'null)
+      (deftype mc-small () '(integer 0 10))
+      (defun mc-line (v) (format t "~S~%" v))
+      (defun mc-inc (type list) (map type #'1+ list))
+      ;; map to a type computed at run time
+      (mc-line (mapcar (lambda (type) (mc-inc type '(1 2)))
+                       '(mc-octets mc-pair vector (vector t 2) (simple-array (unsigned-byte 16) (*)) (cons integer list))))
+      (mc-line (mapcar (lambda (type) (map type #'char-upcase "ab")) '(mc-text string (string 2) (vector character))))
+      (mc-line (let* ((s (map (car (list 'string)) #'char-upcase "ab")) (same s)) (setf (char same 0) #\z) s))
+      (mc-line (mapcar (lambda (type) (map type #'- '(1 0) #(0 0))) '(bit-vector (vector bit 2))))
+      (mc-line (map (type-of #*01) #'- #*11 #*10))
+      (mc-line (mapcar (lambda (type) (mc-inc type nil)) '(null mc-empty list vector)))
+      ;; nil calls the function for its effect
+      (let ((seen nil))
+        (mc-line (list (map (car (list nil)) (lambda (x) (push x seen)) #(1 2)) seen)))
+      ;; a type naming no sequence is a type-error over it
+      (dolist (type '(fixnum mc-small mc-unknown t (or list vector) (integer 0 5)))
+        (mc-line (handler-case (mc-inc type '(1)) (type-error (e) (type-error-datum e)))))
+      (mc-line (handler-case (map (car (list 'string)) #'identity '(1)) (type-error (e) (type-error-datum e))))
+      ;; a literal compound type of a list or a string, and of neither
+      (mc-line (list (map '(string 1) #'char-upcase "a") (map '(cons integer null) #'1+ #(1))
+                     (handler-case (map '(or list vector) #'1+ '(1)) (type-error () :type-error))))
+      ;; coerce to a literal type that is no sequence's
+      (mc-line (list (coerce 5 '(integer 0 10)) (coerce 5 '(or integer string)) (coerce 5 't)
+                     (= 1 (coerce 1 '(double-float 0d0 2d0))) (coerce '(1 0) '(bit-vector))))
+      (mc-line (list (handler-case (coerce 50 '(integer 0 10)) (error () :error))
+                     (handler-case (coerce 5 '(or null string)) (error () :error))))
+    stdout: |
+      (#(2 3) (2 3) #(2 3) #(2 3) #(2 3) (2 3))
+      ("AB" "AB" "AB" "AB")
+      "zB"
+      (#*10 #*10)
+      #*01
+      (NIL NIL NIL #())
+      (NIL (2 1))
+      FIXNUM
+      MC-SMALL
+      MC-UNKNOWN
+      T
+      (OR LIST VECTOR)
+      (INTEGER 0 5)
+      1
+      ("A" (2) :TYPE-ERROR)
+      (5 5 5 T #*10)
+      (:ERROR :ERROR)
   - name: uncaught-defmethod-lambda-list-refusal
     source: |
       ;; A handler-case anywhere puts the wasm module in EH mode, where an uncaught
@@ -43364,7 +43426,8 @@ standalone:
       (deftype ptd-tuple (&rest types)
         `(and list ,(reduce (lambda (e acc) `(cons ,e ,acc)) types :from-end t :initial-value 'null)))
       (deftype ptd-alist (&optional (k '*) (v '*)) `(ptd-list (cons ,k ,v)))
-      (defun ptd-tp (x ty) (typep x ty))
+      ;; the environment argument leaves the type computed
+      (defun ptd-tp (x ty) (typep x ty nil))
       (print (list (typep '(1 2) '(ptd-list integer)) (typep 3 '(ptd-list integer)) (typep '(1) '(ptd-list))
                    (typep (vector 1 2) '(ptd-vec 2)) (typep (vector 1 2 3) '(ptd-vec 2))
                    (typep 'a '(ptd-non-nil symbol)) (typep nil '(ptd-non-nil symbol)) (typep nil 'ptd-non-nil)
