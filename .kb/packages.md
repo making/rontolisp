@@ -724,9 +724,9 @@ drivers; the continuation line is blanked to the same width. Pinned by
     compilers emit it, and a reading module lists every `cl` internal (as one: hello-clack +9 B,
     hello-tiny-routes +50 B raw).
   - P1 raw / `gzip -9`, 2026-12-25: a program of one computed `export` 1,530 / 930 -> 7,826 / 3,365, behind
-    a handler 2,347 / 1,329 -> 11,549 / 5,976 (it answered `t` for any name). The Workers at the size level,
-    hello-clack 510,845 / 227,968 -> 510,841 / 227,943, hello-tiny-routes 531,503 / 238,705 ->
-    531,470 / 238,685.
+    a handler 2,347 / 1,329 -> 11,549 / 5,976 (it answered `t` for any name). The Workers at the size level, on
+    the merged tree: hello-clack 490,716 / 220,775 -> 490,693 / 220,902, hello-tiny-routes 510,241 /
+    230,314 -> 510,170 / 230,248.
 - The enumeration universe (`do-symbols` lowering, `find-all-symbols`, `apropos-list`,
   `do-all-symbols`, `with-package-iterator` via `%package-iterator-entries`) is one walk:
   `%package-symbols-where` over `%do-symbols-list` rows. Keywords are never listed (no keyword table).
