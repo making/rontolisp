@@ -275,6 +275,9 @@ final class WasmExprCompiler {
 
 	static void compileSymbolRef(LispSymbol sym, WasmLispCompiler.Ctx ctx) {
 		String name = sym.name();
+		if (ctx.isLexical(name)) {
+			ctx.designatorFlow.reads(name, ctx);
+		}
 		if (LispNames.MV_SPILL.equals(name) && !ctx.globalIndices.containsKey(name)) {
 			// A module without the spill global publishes nothing, so an expansion's
 			// read of the channel answers nil (.kb/multiple-values.md).

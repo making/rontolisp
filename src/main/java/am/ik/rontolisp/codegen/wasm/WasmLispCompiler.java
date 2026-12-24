@@ -6483,8 +6483,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			lambdaCtx.closureEnvSlot = 0;
 			// Lambda params start at slot 1
 			for (int i = 0; i < lambda.paramNames.size(); i++) {
-				lambdaCtx.bindLocal(lambda.paramNames.get(i), i + 1);
+				lambdaCtx.locals.put(lambda.paramNames.get(i), i + 1);
 			}
+			designatorFlow.bindsParameters(lambda.funcId(), lambda.paramNames, lambda.variadic, lambdaCtx);
 			lambdaCtx.nextLocal = lambda.paramNames.size() + 1;
 			// (declare (type ...)) at the body head (a local function's sits inside its
 			// (block name ...) wrap): array kinds for the parameters.
@@ -17074,7 +17075,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * @return the local the name was bound to, or {@code null}
 		 */
 		@Nullable Integer bindLocal(String name, int slot, @Nullable LispVal value) {
-			this.designatorFlow.gives(name, value, this);
+			this.designatorFlow.binds(name, value, this);
 			return this.locals.put(name, slot);
 		}
 
