@@ -2409,7 +2409,9 @@ final class JavaIntrinsics {
 			String function = name.equals("highestOneBit") ? "highest-one-bit" : "lowest-one-bit";
 			builder.statik(name, type, (lowering, call) -> runtimeCall(function, call.argument(0), bits), type);
 		}
-		builder
+		String kind = width == 32 ? "Int" : "Long";
+		builder.statik("compress", type, support("compress" + kind), type, type)
+			.statik("expand", type, support("expand" + kind), type, type)
 			.statik("numberOfLeadingZeros", i, (lowering, call) -> runtimeCall("leading-zeros", call.argument(0), bits),
 					type)
 			.statik("numberOfTrailingZeros", i,
@@ -2445,6 +2447,8 @@ final class JavaIntrinsics {
 					(lowering, call) -> lowering.library(SUPPORT, "parseInt", List.of(call.argument(0), integer(10))),
 					string)
 			.statik("parseInt", i, support("parseInt"), string, i)
+			// a part of a sequence; the sequence is typed as String's members type one
+			.statik("parseInt", i, support("parseIntPart"), classes.libraryType(OBJECT), i, i, i)
 			.statik("valueOf", self,
 					(lowering, call) -> lowering.library(SUPPORT, "parseInt", List.of(call.argument(0), integer(10))),
 					string)
@@ -2532,6 +2536,7 @@ final class JavaIntrinsics {
 					(lowering, call) -> lowering.library(SUPPORT, "parseLong", List.of(call.argument(0), integer(10))),
 					string)
 			.statik("parseLong", l, support("parseLong"), string, i)
+			.statik("parseLong", l, support("parseLongPart"), classes.libraryType(OBJECT), i, i, i)
 			.statik("valueOf", self,
 					(lowering, call) -> call("cons",
 							lowering.library(SUPPORT, "parseLong", List.of(call.argument(0), integer(10))),

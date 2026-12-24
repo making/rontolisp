@@ -7555,9 +7555,27 @@ cases:
               UUID one = UUID.fromString("c232ab00-9414-11ec-b3c8-9f6bdeced846");
               System.out.println(Objects.checkIndex(3L, 5L) + " " + Objects.checkFromToIndex(1L << 40, 1L << 41, 1L << 42) + " " + Objects.checkFromIndexSize(1L, 2L, 5L) + " " + grown + v + " " + copied
                       + simple + (Map.Entry.copyOf(made) == made) + (Map.Entry.copyOf(copied) == copied) + copied.equals(Map.entry("a", 1)) + " " + one.timestamp() + " " + one.clockSequence() + " " + one.node());
+              // a deque as a queue of its last first, the bits a mask selects, a part of a text
+              // parsed, the lines a reader has left
+              Deque<Integer> under = new ArrayDeque<>(List.of(1, 2));
+              Queue<Integer> lifo = Collections.asLifoQueue(under);
+              lifo.add(3);
+              lifo.offer(4);
+              String queued = lifo + " " + lifo.peek() + lifo.poll() + lifo.remove() + lifo.size() + under + lifo.equals(under) + lifo.getClass().getName();
+              String lines;
+              try {
+                  Reader left = new StringReader("a\nb\r\n\rc");
+                  left.read();
+                  lines = left.readAllLines() + "" + left.readAllLines().size() + new StringReader("x\r\ny\n").readAllAsString().length() + new StringReader("\n").readAllLines().size();
+              } catch (IOException ex) {
+                  lines = ex.toString();
+              }
+              System.out.println(queued + " " + Integer.compress(0b101101, 0b111000) + " " + Integer.expand(-1, 0xFF00) + " " + Long.compress(-1L, 0xFF00L << 30) + " " + Long.expand(0xFFL, 0xFF00L << 30) + " "
+                      + Integer.parseInt("x-12y", 1, 4, 10) + " " + Long.parseLong(new StringBuilder("7fz"), 0, 2, 16) + " " + lines);
               Runnable[] refused = {() -> Objects.checkIndex(5L, 5L), () -> Objects.checkFromToIndex(2L, 1L, 5L), () -> Objects.checkFromIndexSize(Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE),
                       () -> copied.setValue(3), () -> Map.Entry.copyOf(new AbstractMap.SimpleEntry<>("a", null)), () -> v.copyInto(new Object[1]), () -> UUID.randomUUID().timestamp(),
-                      () -> new UUID(0, 0).node()};
+                      () -> new UUID(0, 0).node(), () -> Integer.parseInt("x-12y", 0, 4, 10), () -> Long.parseLong("99999999999999999999", 0, 20, 10), () -> Integer.parseInt("ab", 1, 1, 16),
+                      () -> Integer.parseInt("ab", 2, 1, 16), () -> Long.parseLong("-", 0, 1, 99), () -> Collections.asLifoQueue(new ArrayDeque<>()).element()};
               for (Runnable each : refused) {
                   try {
                       each.run();
@@ -8044,7 +8062,8 @@ cases:
       insertElementAt | 3 ok [a, b, c, x] | 4 ArrayIndexOutOfBoundsException 4 > 3
       addAll | 3 ok [a, b, c, p] | 4 ArrayIndexOutOfBoundsException Array index out of range: 4 | -1 ArrayIndexOutOfBoundsException Array index out of range: -1
       3 1099511627776 1 [1, 2, 3, null, null][1, 2, 3, null, null, kept][1, 2] a=1a=9truetruetrue 138648505420000000 13256 175285648414790
-      IndexOutOfBoundsException Index 5 out of bounds for length 5; IndexOutOfBoundsException Range [2, 1) out of bounds for length 5; IndexOutOfBoundsException Range [9223372036854775807, 9223372036854775807 + 9223372036854775807) out of bounds for length 9223372036854775807; UnsupportedOperationException not supported; NullPointerException null; ArrayIndexOutOfBoundsException arraycopy: last destination index 2 out of bounds for object array[1]; UnsupportedOperationException Not a time-based UUID; UnsupportedOperationException Not a time-based UUID; 
+      [4, 3, 1, 2] 4432[1, 2]falsejava.util.Collections$AsLIFOQueue 5 65280 255 70093866270720 -12 127 [, b, , c]051
+      IndexOutOfBoundsException Index 5 out of bounds for length 5; IndexOutOfBoundsException Range [2, 1) out of bounds for length 5; IndexOutOfBoundsException Range [9223372036854775807, 9223372036854775807 + 9223372036854775807) out of bounds for length 9223372036854775807; UnsupportedOperationException not supported; NullPointerException null; ArrayIndexOutOfBoundsException arraycopy: last destination index 2 out of bounds for object array[1]; UnsupportedOperationException Not a time-based UUID; UnsupportedOperationException Not a time-based UUID; NumberFormatException Error at index 0 in: "x-12"; NumberFormatException Error at index 18 in: "99999999999999999999"; NumberFormatException For input string: "" under radix 16; IndexOutOfBoundsException Range [2, 1) out of bounds for length 2; NumberFormatException radix 99 greater than Character.MAX_RADIX; NoSuchElementException null; 
       java.lang.NullPointerException: supplier.get()
       java.lang.NullPointerException: supplier
       java.lang.NullPointerException: the message

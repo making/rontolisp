@@ -2457,7 +2457,7 @@ Caused by: " (%substring line 27 (length line)))
 
 (defun rontolisp::%java-sb-replace (builder start end text)
   (rontolisp::%java-sb-check builder start
-   (if (> end (length builder)) (length builder) end))
+                             (if (> end (length builder)) (length builder) end))
   (if (null text) (rontolisp::%java-npe))
   (rontolisp::%java-sb-delete builder start end)
   (rontolisp::%java-sb-insert builder start text))
