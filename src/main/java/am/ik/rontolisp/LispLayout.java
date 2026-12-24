@@ -285,6 +285,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 				case Kinds.STRING_OUTPUT -> OUTPUT | CHARACTER;
 				case Kinds.STANDARD, Kinds.STANDARD_OUTPUT -> OUTPUT | CHARACTER | BINARY;
 				case Kinds.STANDARD_INPUT -> INPUT | CHARACTER | BINARY;
+				case Kinds.TERMINAL -> INPUT | OUTPUT | CHARACTER | BINARY;
 				default -> 0;
 			};
 		}
@@ -368,6 +369,13 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 		 * ({@link #STANDARD_OUTPUT}'s input twin).
 		 */
 		public static final String STANDARD_INPUT = ":STANDARD-INPUT";
+
+		/**
+		 * The process standard input and output together as a value over the {@code t}
+		 * designator: {@code *terminal-io*}'s first value in a program that gives it
+		 * another ({@code compiler.TerminalDesignators}).
+		 */
+		public static final String TERMINAL = ":TERMINAL";
 
 	}
 

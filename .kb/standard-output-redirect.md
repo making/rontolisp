@@ -5,11 +5,11 @@
 read family (`read-line`/`read-char`/`read`/`peek-char`/`listen`) resolve their stream from
 the CURRENT — dynamic-first — value of `*standard-output*` / `*standard-input*` at call time,
 on all four backends, so `(with-output-to-string (*standard-output*) ...)` captures output
-from CALLED functions. `t` means process standard output; the seeded defaults are stream
-VALUES (next-but-one section).
+from CALLED functions. `t` means process standard output until the program rebinds `*terminal-io*`
+("`t` is `*terminal-io*`"); the seeded defaults are stream VALUES (next-but-one section).
 
 ## Designator rules
-- **Omitted stream argument == explicit `nil`**; only `t` names process stdout. The argument
+- **Omitted stream argument == explicit `nil`**; `t` is not that designator. The argument
   arrives in a VARIABLE, so the test cannot be hoisted: `compiler/StreamDesignators` (shared,
   backend-free AST rewrite) turns a non-literal stream expression into
   `(or <expr> *standard-output*)` — evaluated exactly once — and an omitted/literal-nil
@@ -82,7 +82,30 @@ names it keeps the bare `t` (the fallback read arm, and a global only a `progv` 
   `load-and-stream-operators-signal-their-condition`.
 - `interactive-stream-p` asks fd 1 for `*standard-output*` and fd 0 for `*standard-input*` (SBCL
   2.2.9 the same); `t` / `*terminal-io*` both.
-- `*trace-output*`, `*debug-io*`, `*query-io*`, `*terminal-io*` still hold `t` (`PRINTER_MODE_VARS`).
+- `*trace-output*`, `*debug-io*`, `*query-io*`, `*terminal-io*` hold `t` (`PRINTER_MODE_VARS`) in a
+  program that never rebinds `*terminal-io*`.
+- Pinned by ci-spec `error-output-identity-and-top-level-stream-direction`.
+
+### `t` is `*terminal-io*` (`compiler/TerminalDesignators`)
+**Invariant**: `t` as the stream argument of every operator but `format` is the CURRENT value of
+`*terminal-io*`. The backends keep taking `t` for the process's streams, the same thing while the
+variable has its first value; so only a program that REBINDS it (`rebinds`: a dynamic binding, an
+assignment, quoted thread bindings) is rewritten, and every other program is byte-identical.
+- A rebinding program: a literal `t` becomes the variable, an argument that can be `t` goes through
+  `(%terminal-designator x)`, the function values included. The pass runs BEHIND the prelude (whose
+  own calls it covers) and AHEAD of the Gray rewrite, which takes a literal `t` for no instance;
+  the seeds go in ahead of the prelude, whose selection sees them.
+- There `*terminal-io*` starts as a stream value over the handle `t`, kind `:terminal` (both
+  directions), so an old value a program keeps still names the terminal. `*query-io*` /
+  `*debug-io*` keep the `t` and follow the variable; `*trace-output*` takes the standard output's
+  value (SBCL 2.2.9 the same).
+- Interpreter: the same swap ahead of the first top-level form that rebinds
+  (`LispEvaluator.noteSpecials`), and `terminalDesignator` where an operator resolves its stream.
+  Limit: a value read off `*terminal-io*` by an EARLIER top-level form is still `t`.
+- Cost (2026-12-25, P1 / component / class): `(let ((*terminal-io* o)) ...)` over two writers
+  12,661 -> 13,445 / 13,899 -> 14,690 / 16,282 -> 16,387; one that reads and writes `t` through a
+  two-way stream 27,821 -> 36,804 / 29,471 -> 38,414 / 56,762 -> 71,451 (the Gray dispatch of both
+  operators, which `t` skipped).
 - Pinned by ci-spec `error-output-identity-and-top-level-stream-direction`.
 
 ### `*error-output*`
