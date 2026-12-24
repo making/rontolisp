@@ -14236,6 +14236,32 @@ cases:
       (print (list (equal #P"a" #P"a") (equal #P"a" "a") (equalp #P"a" #P"a")))
       (print (multiple-value-list (parse-namestring "d/a.txt")))
       (print (merge-pathnames #P"b.txt" #P"d/a.sql"))
+      ;; The merge fills a missing name and a missing type one at a time: a bare
+      ;; name takes the defaults' type, a bare type their name. A type with no
+      ;; name is therefore a pathname of its own, not the dotfile of that
+      ;; spelling -- built at compile time, at run time and by a supplied nil.
+      (defun pn-onto (defaults paths)
+        (mapcar (lambda (path) (merge-pathnames path defaults)) paths))
+      (defun pn-typed (type) (make-pathname :type type))
+      (print (pn-onto "d/y.txt" (list "z" "z.q" "z." "a.b.c" ".x" "e/" "/e/z" "../z" "" "*"
+                                      (make-pathname :type "x") (pn-typed "x")
+                                      (make-pathname :directory '(:absolute "e") :type "x"))))
+      (print (mapcar (lambda (defaults) (merge-pathnames "z" defaults))
+                     (list "d/y" "d/y." "d/.y" "d/a.b.c" "d/" (pn-typed "x")
+                           (make-pathname :name nil :defaults "d/y.txt"))))
+      (print (mapcar (lambda (path)
+                       (list (pathname-directory path) (pathname-name path) (pathname-type path)))
+                     (list (make-pathname :type "x") (pn-typed "x") (merge-pathnames "e/" (pn-typed "x"))
+                           (make-pathname :name nil :defaults "d/y.txt") "z.")))
+      (print (list (equal (make-pathname :type "x") (pn-typed "x")) (equal (pn-typed "x") #P".x")
+                   (make-pathname :name "q" :defaults (pn-typed "x"))
+                   (make-pathname :name "q" :type "" :defaults "d/y.txt")
+                   (make-pathname :name "q" :type (car (list :unspecific)) :defaults "d/y.txt")
+                   (translate-pathname "d/a.lisp" "d/*.lisp" (pn-typed "fasl"))))
+      ;; enough-namestring inverts the merge.
+      (print (let ((*default-pathname-defaults* #P"/d/y.txt"))
+               (mapcar (lambda (path) (merge-pathnames (enough-namestring path)))
+                       (list "/d/z" "/d/z.q" "/d/e/" "/e/z"))))
       ;; lack's finalize-response body cond, verbatim: a STRING takes the wrap
       ;; branch, a pathname passes through.
       (defun body-shape (body)
@@ -14270,6 +14296,11 @@ cases:
       (T NIL T)
       (#P"d/a.txt" 7)
       #P"d/b.txt"
+      (#P"d/z.txt" #P"d/z.q" #P"d/z." #P"d/a.b.c" #P"d/.x.txt" #P"d/e/y.txt" #P"/e/z.txt" #P"d/../z.txt" #P"d/y.txt" #P"d/*.txt" #P"d/y.x" #P"d/y.x" #P"/e/y.x")
+      (#P"d/z" #P"d/z." #P"d/z" #P"d/z.c" #P"d/z" #P"z.x" #P"d/z.txt")
+      ((NIL NIL "x") (NIL NIL "x") ((:RELATIVE "e") NIL "x") ((:RELATIVE "d") NIL "txt") (NIL "z" ""))
+      (T NIL #P"q.x" #P"d/q." #P"d/q" #P"d/a.fasl")
+      (#P"/d/z.txt" #P"/d/z.q" #P"/d/e/y.txt" #P"/e/z.txt")
       ((("hello")) (#P"f.txt") (("x")))
       fan1
       out
