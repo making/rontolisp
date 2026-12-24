@@ -306,9 +306,10 @@ vector walk, the UTF-8 encode, `_str_from_mem`, and a data segment only they
 address).
 
 **The gate is an ALLOWLIST over the program's operators, and the obvious tighter answer is
-WRONG.** Deriving it from the three CONSTRUCTORS -- a character-element-type `make-array`
+WRONG.** Deriving it from the four CONSTRUCTORS -- a character-element-type `make-array`
 (`WasmArrayCompiler.compileMake`'s marker), the `subseq` string lane (`_subseq_str` ->
-`_str_to_cv`) and the flipped producers' wrap (`_to_mut_str`) -- reads as the precise question
+`_str_to_cv`), the flipped producers' wrap (`_to_mut_str`) and `%reversed-chars-to-string`
+(`_rev_chars_to_string`) -- reads as the precise question
 and under-approximates, because those constructors are introduced by **Pass 2 lowerings the
 source never spells**. Measured 2026-09-12, both with a constructor-name gate that saw nothing:
 `(write-string "hello" t :start 1 :end 3)` and `(format t "~:d" 1000000)` each reach

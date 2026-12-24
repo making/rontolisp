@@ -143,6 +143,19 @@ final class OperandTypeException extends LispEvalException {
 		return new OperandTypeException(report, datum, OperandTypes.Kind.INTEGER, operator, typeValue(type));
 	}
 
+	/**
+	 * The error of an element of a sequence a conversion was reading. The compile
+	 * backends share that conversion among the operators, so its report names none, and
+	 * the built-in seam leaves this one unnamed too.
+	 * @param datum the rejected element
+	 * @param kind what the conversion was checking for
+	 * @return the exception to throw
+	 */
+	static OperandTypeException ofElement(LispVal datum, OperandTypes.Kind kind) {
+		return new OperandTypeException(OperandTypes.message(null, datum.print(), kind.typeName()), datum, kind, "",
+				null);
+	}
+
 	private static LispVal indexType(long dimension) {
 		return typeValue(java.util.List.of(OperandTypes.Kind.INTEGER.name(), 0L, java.util.List.of(dimension)));
 	}

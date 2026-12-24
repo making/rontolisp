@@ -10744,7 +10744,10 @@ class WasmLispCompilerIntegrationTest {
 				             (type-of (make-array 4 :element-type '(unsigned-byte 8)))
 				             (type-of (make-array 4 :fill-pointer 0))
 				             (type-of (make-array 4 :adjustable t))
-				             (type-of "abc")))
+				             (type-of "abc")
+				             (type-of (list 1 2))
+				             (type-of #'car)
+				             (type-of (lambda (x) x))))
 				(print (list (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 2)))
 				             (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 3)))
 				             (typep (make-array 4) '(simple-vector 4))
@@ -10759,7 +10762,7 @@ class WasmLispCompilerIntegrationTest {
 				(print (eq (array-element-type (make-array 4)) t))
 				""")).isEqualTo("((SIMPLE-VECTOR 4) (SIMPLE-ARRAY T (2 3)) (SIMPLE-ARRAY T NIL)"
 				+ " (SIMPLE-ARRAY SINGLE-FLOAT (4)) (SIMPLE-ARRAY DOUBLE-FLOAT (2 2))"
-				+ " (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING)"
+				+ " (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING CONS FUNCTION FUNCTION)"
 				+ "\n(T NIL T NIL T NIL T T NIL T NIL)\nT");
 	}
 
@@ -17088,6 +17091,12 @@ class WasmLispCompilerIntegrationTest {
 		// dispatch -- the interpreter's answer on every shape
 		// (LispEvaluatorTest#runtimeResolvedDesignatorsAreFunctionValues).
 		assertThat(compileAndRun(RUNTIME_DESIGNATOR_VALUE_PROGRAM)).isEqualTo(RUNTIME_DESIGNATOR_VALUE_OUTPUT);
+		// No form of this one says an instance can exist, and the compile runtime it
+		// brings builds one: the compile runs again with the instance gate open.
+		assertThat(compileAndRun("""
+				(defun rrd-run (code) (funcall (coerce `(lambda () ,@code) 'function)))
+				(print (rrd-run '((+ 1 1))))
+				""")).isEqualTo("2");
 	}
 
 	@Test

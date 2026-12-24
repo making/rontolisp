@@ -14866,6 +14866,7 @@ cases:
               StringBuilder cut = new StringBuilder().append((char) 0xD83D).append('x').append(low).deleteCharAt(1);
               StringBuilder turned = new StringBuilder().append(low).append(high).reverse();
               System.out.println(appended + " " + added + " " + streamed + " " + put + " " + cut + " " + turned + " " + (high + low) + high.concat(low) + String.join("", high, low) + " " + appended.toString().equals(smile) + added.equals(smile) + streamed.toString().equals(smile) + (high + low).equals("\uD83D\uDE00") + " " + smile.chars().count() + " " + smile.chars().sum() + " " + added.codePointCount(0, added.length()) + " " + added.hashCode() + " " + added.codePointAt(1) + " " + new String(smile.toCharArray()).equals(smile));
+              System.out.println("x\uDE00".replace('x', '\uD83D').equals("\uD83D\uDE00") + " " + "\uD83Dy".replace('y', '\uDE00').codePointAt(0));
               written(smile);
           }
 
@@ -14931,6 +14932,7 @@ cases:
       java.lang.IndexOutOfBoundsException: Range [2, 1) out of bounds for length 3
       d83d \\uD83D
       a😀b a😀b a😀b a😀b 😀 😀 😀😀😀 truetruetruetrue 4 112384 3 57849694 128512 true
+      true 128512
       a😀ba😀ba😀b
       a ? ? b ?x??😀|?
       ?|??😀?

@@ -1497,8 +1497,8 @@ final class WasmEmitHelper {
 		if (!ctx.mutableStringProducers) {
 			return;
 		}
-		// The third charvec CONSTRUCTOR (the other two are WasmSubseqCompiler's
-		// _subseq_str route and WasmArrayCompiler.compileMake's marker).
+		// The third charvec CONSTRUCTOR (the others are WasmSubseqCompiler's _subseq_str
+		// route, WasmArrayCompiler.compileMake's marker and %reversed-chars-to-string).
 		requireCharvecPossible(ctx, "a flipped string producer");
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_TO_MUT_STR);

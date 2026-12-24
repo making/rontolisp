@@ -25,7 +25,9 @@ import am.ik.rontolisp.LispVal;
  * pre-expansion source scan on both, so the backends cannot disagree about whether a
  * producer's result carries identity. On the JVM the scan also joins the array-runtime
  * gate ({@code programUsesAnyArrayOp}), so a wrap site always has the character-vector
- * runtime to call into.
+ * runtime to call into. On WASM a string built from characters -- a
+ * {@code (map 'string ...)}, a {@code (coerce seq 'string)} -- is made as the character
+ * vector and carries no wrap ({@code %reversed-chars-to-string}).
  *
  * <p>
  * The third round added the {@code string-trim} family, a PROGRAM-WRITTEN

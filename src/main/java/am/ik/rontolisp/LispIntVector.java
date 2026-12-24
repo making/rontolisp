@@ -299,7 +299,10 @@ public final class LispIntVector implements LispVal {
 			return "#";
 		}
 		try {
-			StringBuilder sb = new StringBuilder("#(");
+			// A text the reader reads back (--dump-ir) keeps the element type: #( reads
+			// as a general vector, whose array-element-type is T and whose stores do not
+			// wrap.
+			StringBuilder sb = new StringBuilder(RenderCycleGuard.readingBack() ? "#" + this.width + "@(" : "#(");
 			for (int i = 0; i < this.length; i++) {
 				if (i > 0) {
 					sb.append(' ');
