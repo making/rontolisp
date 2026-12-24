@@ -1985,7 +1985,10 @@ final class WasmArrayCompiler {
 		emitIfEq(ctx);
 		emitPackedIntStore(ctx, arrSlot, args.get(2), args.get(3), true, wait);
 		ctx.writer.write(Instruction.ELSE);
-		// general: resolve the displacement chain, store, and leave the value.
+		// general: resolve the displacement chain, store, and leave the value. The
+		// array goes as its cell, not its header: a string in string form that this
+		// store makes a character vector of gets its cell's fields back
+		// (WasmArrayRuntimeBuilder.buildArrSetBody).
 		if (reports || wait) {
 			// The subscript and the value before the bound, as every store checks them.
 			compileSubscript(args.get(2), ctx, wait);
@@ -1995,14 +1998,14 @@ final class WasmArrayCompiler {
 			checkWaitingSubscript(ctx, args.get(2), idxSlot, wait);
 			emitFlatCheck(ctx, arrSlot, idxSlot, false);
 			getLocal(ctx, arrSlot);
-			castCellGet0(ctx);
+			castCell(ctx);
 			getLocal(ctx, idxSlot);
 			WasmEmitHelper.castI31GetS(ctx);
 			getLocal(ctx, valSlot);
 		}
 		else {
 			getLocal(ctx, arrSlot);
-			castCellGet0(ctx);
+			castCell(ctx);
 			compileSubscript(args.get(2), ctx);
 			WasmEmitHelper.castI31GetS(ctx);
 			WasmExprCompiler.compileExpr(args.get(3), ctx);
@@ -3100,8 +3103,8 @@ final class WasmArrayCompiler {
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_ARR_GET);
 	}
 
-	// The general-array store: expects [header, i32 flat, value] on the stack, leaves the
-	// value as stored (which is the value). Same sharing as callArrGet.
+	// The general-array store: expects [header or cell, i32 flat, value] on the stack,
+	// leaves the value as stored (which is the value). Same sharing as callArrGet.
 	private static void callArrSet(WasmLispCompiler.Ctx ctx) {
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_ARR_SET);
