@@ -2093,8 +2093,8 @@ class LispMacroExpanderTest {
 				(print (find-symbol (string-upcase "b1") :iba-all))
 				"""));
 		List<LispVal> injected = LispMacroExpander.injectBakedAccess(program, BakedSymbolAccess.of(resolver));
-		assertThat(injected.get(0).print())
-			.startsWith("(DEFVAR %BAKED-ACCESS% '((\"IBA-U:\") NIL (:IBA-ALL \"\" (:IBA-U) \"\")");
+		assertThat(injected.get(0).print()).isEqualTo(
+				"(DEFVAR %BAKED-ACCESS% '(NIL (:IBA-ALL \"\" (:IBA-U) \"\") (:IBA-U \"\" NIL \"0:H8IBA-U:B1\")))");
 	}
 
 	@Test
@@ -2120,8 +2120,8 @@ class LispMacroExpanderTest {
 		program.add(LispReader.readFromString("(defun iba-w::|%setf-PT-X| (v x) v)"));
 		BakedSymbolAccess access = BakedSymbolAccess.of(resolver);
 		List<LispVal> injected = LispMacroExpander.injectBakedAccess(program, access);
-		assertThat(injected.get(1).print()).startsWith("(DEFVAR %BAKED-ACCESS% '((\"IBA-W::\" \"IBA-W:\") NIL ")
-			.contains("(:IBA-W \"&HELPER I#OUT!E!X I'LITERAL I'MAKE-PT I\" NIL \"\" T)");
+		assertThat(injected.get(1).print()).startsWith("(DEFVAR %BAKED-ACCESS% '(NIL ")
+			.contains("(:IBA-W \"0;E8IBA-W:OUT0?I9IBA-W::HELPER97LITERAL97MAKE-PT91X\" NIL \"\" T)");
 		assertThat(injected).anySatisfy(form -> assertThat(form.print()).startsWith("(DEFUN %BAKED-NOTE "));
 		assertThat(access.answersTables()).isTrue();
 		assertThat(requireNonNull(LispMacroExpander.expandFindSymbolInPackage(
@@ -2140,7 +2140,7 @@ class LispMacroExpanderTest {
 			List<LispVal> unknown = partial.resolveProgram(LispReader.readAllFromString(source + marker));
 			BakedSymbolAccess legacy = BakedSymbolAccess.of(partial);
 			assertThat(LispMacroExpander.injectBakedAccess(unknown, legacy).get(1).print())
-				.contains("(:IBA-W \"#OUT E\" NIL \"\")");
+				.contains("(:IBA-W \"0;E8IBA-W:OUT\" NIL \"\")");
 			assertThat(legacy.answersTables()).isFalse();
 		}
 	}
