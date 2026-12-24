@@ -4638,6 +4638,24 @@ cases:
       (print (list 'car 'csq-none::car 'csq-home-symbol))
       (print (list (eq (read-from-string "cl:car") 'car) (eq (read-from-string "common-lisp-user::csq-home-symbol") 'csq-home-symbol)
                    (read-from-string "common-lisp:nil") (read-from-string "cl-user::t")))
+      ;; Under KEYWORD, which reads nothing but keywords, every other symbol is qualified.
+      (let ((*package* (find-package :keyword)))
+        (print '(car csq-home-symbol :kw nil t quote &optional csq-none::car #(cdr csq-home-symbol))))
+      (defun csq-under (package x) (let ((*package* package)) (print x)))
+      (defclass csq-home-class () ())
+      (defmethod print-object ((o csq-home-class) s) (print-unreadable-object (o s :type t) (prin1 (type-of o) s)))
+      (csq-under (find-package :keyword) (list (type-of 'car) (make-csq-home-struct :a 'car) (make-instance 'csq-home-class)))
+      ;; What no form spells is told cl's or cl-user's all the same.
+      (dolist (package (list (find-package :keyword) (find-package :csq-plain)))
+        (csq-under package (list (read-from-string "cddr") (intern "CSQ-UNSPELLED"))))
+      ;; A package made at run time reads what it uses and holds.
+      (csq-under (make-package "CSQ-MADE-NONE" :use nil) '(car csq-home-symbol :kw nil t csq-none::car))
+      (let ((made (make-package "CSQ-MADE" :use '(:cl))))
+        (csq-under made '(car cdr csq-home-symbol nil csq-none::car))
+        (shadow "CDR" made)
+        (import 'csq-home-symbol made)
+        (shadowing-import 'csq-none::car made)
+        (csq-under made '(cdr csq-home-symbol csq-none::car)))
       ;; A bit vector prints #*bits in a package of its own, as in cl-user.
       (in-package :csq-plain)
       (print (list #*101 (bit-and #*1100 #*1010)))
@@ -4666,6 +4684,13 @@ cases:
       (C:CAR CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
       (CAR CSQ-NONE::CAR CSQ-HOME-SYMBOL)
       (T T NIL T)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL :KW COMMON-LISP:NIL COMMON-LISP:T COMMON-LISP:QUOTE COMMON-LISP:&OPTIONAL CSQ-NONE::CAR #(COMMON-LISP:CDR COMMON-LISP-USER::CSQ-HOME-SYMBOL))
+      (COMMON-LISP:SYMBOL #S(COMMON-LISP-USER::CSQ-HOME-STRUCT :A COMMON-LISP:CAR) #<COMMON-LISP-USER::CSQ-HOME-CLASS COMMON-LISP-USER::CSQ-HOME-CLASS>)
+      (COMMON-LISP:CDDR COMMON-LISP-USER::CSQ-UNSPELLED)
+      (CDDR COMMON-LISP-USER::CSQ-UNSPELLED)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL :KW COMMON-LISP:NIL COMMON-LISP:T CSQ-NONE::CAR)
+      (CAR CDR COMMON-LISP-USER::CSQ-HOME-SYMBOL NIL CSQ-NONE::CAR)
+      (COMMON-LISP:CDR CSQ-HOME-SYMBOL CAR)
       (#*101 #*1000)
   - name: expansion-time-read-homes-in-the-macro-package
     source: |

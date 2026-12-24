@@ -1,0 +1,21 @@
+replace 3 4 null java.lang.StringIndexOutOfBoundsException: Range [3, 2) out of bounds for length 2
+replace 3 4 text java.lang.StringIndexOutOfBoundsException: Range [3, 2) out of bounds for length 2
+delete 3 4 java.lang.StringIndexOutOfBoundsException: Range [3, 2) out of bounds for length 2
+replace -1 1 null java.lang.StringIndexOutOfBoundsException: Range [-1, 1) out of bounds for length 2
+replace -1 1 text java.lang.StringIndexOutOfBoundsException: Range [-1, 1) out of bounds for length 2
+delete -1 1 java.lang.StringIndexOutOfBoundsException: Range [-1, 1) out of bounds for length 2
+replace 1 0 null java.lang.StringIndexOutOfBoundsException: Range [1, 0) out of bounds for length 2
+replace 1 0 text java.lang.StringIndexOutOfBoundsException: Range [1, 0) out of bounds for length 2
+delete 1 0 java.lang.StringIndexOutOfBoundsException: Range [1, 0) out of bounds for length 2
+replace 2 9 null java.lang.NullPointerException: Cannot invoke "String.length()" because "str" is null
+replace 2 9 text ran
+delete 2 9 ran
+replace 0 1 null java.lang.NullPointerException: Cannot invoke "String.length()" because "str" is null
+replace 0 1 text ran
+delete 0 1 ran
+replace 1 5 null java.lang.NullPointerException: Cannot invoke "String.length()" because "str" is null
+replace 1 5 text ran
+delete 1 5 ran
+replace 3 2 null java.lang.StringIndexOutOfBoundsException: Range [3, 2) out of bounds for length 2
+replace 3 2 text java.lang.StringIndexOutOfBoundsException: Range [3, 2) out of bounds for length 2
+delete 3 2 java.lang.StringIndexOutOfBoundsException: Range [3, 2) out of bounds for length 2

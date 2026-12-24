@@ -1398,8 +1398,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// final registry over the resolved program, only for a program that can print
 		// under a package other than cl-user -- every other program keeps its raw
 		// symbol spellings and stays byte-identical.
-		am.ik.rontolisp.SymbolPrintTable symbolPrintTable = LispMacroExpander.printsUnderAPackage(program)
-				&& LispMacroExpander.usesPrintControls(program) ? packageResolver.symbolPrintTable(program) : null;
+		am.ik.rontolisp.SymbolPrintTable symbolPrintTable = am.ik.rontolisp.compiler.CurrentPackageScan
+			.symbolPrintTable(program, packageResolver);
 		// Whether the program ITSELF names a printer-control variable, decided here --
 		// before expandTopLevelDefinitions injects the renderer's defvars, which mention
 		// every one of them.

@@ -1,0 +1,150 @@
+false 0 teeing a: a.supplier = java.lang.NullPointerException: downstream1 supplier
+false 0 teeing b: a.supplier b.supplier = java.lang.NullPointerException: downstream2 supplier
+false 0 teeing run: a.supplier = java.lang.NullPointerException: downstream1 supplier
+false 0 then: characteristics supplier accumulator combiner finisher = []
+false 0 then run: characteristics supplier accumulator combiner finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "this.val$supplier" is null
+false 0 partitioningBy: accumulator combiner characteristics supplier = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because the return value of "java.util.stream.Collector.supplier()" is null
+false 0 partitioningBy made: accumulator combiner characteristics = []
+false 0 groupingBy: supplier accumulator combiner characteristics finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "downstreamSupplier" is null
+false 0 groupingBy made: supplier accumulator combiner characteristics finisher = []
+false 0 groupingByConcurrent: supplier accumulator combiner characteristics characteristics finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "downstreamSupplier" is null
+false 0 mapping: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "this.val$supplier" is null
+false 0 filtering: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "this.val$supplier" is null
+false 0 flatMapping: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "this.val$supplier" is null
+false 0 own: supplier accumulator combiner characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "this.val$supplier" is null
+false 1 teeing a: a.supplier b.supplier a.accumulator = java.lang.NullPointerException: downstream1 accumulator
+false 1 teeing b: a.supplier b.supplier a.accumulator b.accumulator = java.lang.NullPointerException: downstream2 accumulator
+false 1 teeing run: a.supplier b.supplier a.accumulator = java.lang.NullPointerException: downstream1 accumulator
+false 1 then: characteristics supplier accumulator combiner finisher = []
+false 1 then run: characteristics supplier accumulator combiner finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "this.val$accumulator" is null
+false 1 partitioningBy: accumulator combiner characteristics supplier supplier = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "downstreamAccumulator" is null
+false 1 partitioningBy made: accumulator combiner characteristics = []
+false 1 groupingBy: supplier accumulator combiner characteristics finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "downstreamAccumulator" is null
+false 1 groupingBy made: supplier accumulator combiner characteristics finisher = []
+false 1 groupingByConcurrent: supplier accumulator combiner characteristics characteristics finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "downstreamAccumulator" is null
+false 1 mapping: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "downstreamAccumulator" is null
+false 1 filtering: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "downstreamAccumulator" is null
+false 1 flatMapping: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "downstreamAccumulator" is null
+false 1 own: supplier accumulator combiner characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "this.val$accumulator" is null
+false 2 teeing a: a.supplier b.supplier a.accumulator b.accumulator a.combiner = java.lang.NullPointerException: downstream1 combiner
+false 2 teeing b: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner = java.lang.NullPointerException: downstream2 combiner
+false 2 teeing run: a.supplier b.supplier a.accumulator b.accumulator a.combiner = java.lang.NullPointerException: downstream1 combiner
+false 2 then: characteristics supplier accumulator combiner finisher = []
+false 2 then run: characteristics supplier accumulator combiner finisher finish[100, 1, 2] = tf[100, 1, 2]
+false 2 partitioningBy: accumulator combiner characteristics supplier supplier finisher finish[100, 2, 3] finisher finish[200, 1] = {false=f[200, 1], true=f[100, 2, 3]}
+false 2 partitioningBy made: accumulator combiner characteristics = []
+false 2 groupingBy: supplier accumulator combiner characteristics finisher finish[200, 2] finish[100, 1, 3] = {0=f[200, 2], 1=f[100, 1, 3]}
+false 2 groupingBy made: supplier accumulator combiner characteristics finisher = []
+false 2 groupingByConcurrent: supplier accumulator combiner characteristics characteristics finisher finish[200, 2] finish[100, 1, 3] = {0=f[200, 2], 1=f[100, 1, 3]}
+false 2 mapping: accumulator supplier combiner finisher characteristics finish[100, 2, 3, 4] = f[100, 2, 3, 4]
+false 2 filtering: accumulator supplier combiner finisher characteristics finish[100, 2, 3] = f[100, 2, 3]
+false 2 flatMapping: accumulator supplier combiner finisher characteristics finish[100, 1, 1, 2, 2, 3, 3] = f[100, 1, 1, 2, 2, 3, 3]
+false 2 own: supplier accumulator combiner characteristics characteristics finisher finish[100, 1, 2, 3] = f[100, 1, 2, 3]
+false 3 teeing a: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner a.finisher = java.lang.NullPointerException: downstream1 finisher
+false 3 teeing b: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner a.finisher b.finisher = java.lang.NullPointerException: downstream2 finisher
+false 3 teeing run: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner a.finisher = java.lang.NullPointerException: downstream1 finisher
+false 3 then: characteristics supplier accumulator combiner finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.Function.andThen(java.util.function.Function)" because the return value of "java.util.stream.Collector.finisher()" is null
+false 3 then run: characteristics supplier accumulator combiner finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.Function.andThen(java.util.function.Function)" because the return value of "java.util.stream.Collector.finisher()" is null
+false 3 partitioningBy: accumulator combiner characteristics supplier supplier finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.Function.apply(Object)" because the return value of "java.util.stream.Collector.finisher()" is null
+false 3 partitioningBy made: accumulator combiner characteristics = []
+false 3 groupingBy: supplier accumulator combiner characteristics finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.Function.apply(Object)" because "downstreamFinisher" is null
+false 3 groupingBy made: supplier accumulator combiner characteristics finisher = []
+false 3 groupingByConcurrent: supplier accumulator combiner characteristics characteristics finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.Function.apply(Object)" because "downstreamFinisher" is null
+false 3 mapping: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Function.apply(Object)" because the return value of "java.util.stream.Collector.finisher()" is null
+false 3 filtering: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Function.apply(Object)" because the return value of "java.util.stream.Collector.finisher()" is null
+false 3 flatMapping: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Function.apply(Object)" because the return value of "java.util.stream.Collector.finisher()" is null
+false 3 own: supplier accumulator combiner characteristics characteristics finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.Function.apply(Object)" because the return value of "java.util.stream.Collector.finisher()" is null
+false 4 teeing a: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner a.finisher b.finisher a.characteristics b.characteristics = []
+false 4 teeing b: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner a.finisher b.finisher a.characteristics b.characteristics = []
+false 4 teeing run: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner a.finisher b.finisher a.characteristics b.characteristics a.finish[100, 1, 2] b.finish[200, 1, 2] = f[100, 1, 2]|f[200, 1, 2]
+false 4 then: characteristics supplier accumulator combiner finisher = []
+false 4 then run: characteristics supplier accumulator combiner finisher finish[100, 1, 2] = tf[100, 1, 2]
+false 4 partitioningBy: accumulator combiner characteristics supplier supplier finisher finish[100, 2, 3] finisher finish[200, 1] = {false=f[200, 1], true=f[100, 2, 3]}
+false 4 partitioningBy made: accumulator combiner characteristics = []
+false 4 groupingBy: supplier accumulator combiner characteristics finisher finish[200, 2] finish[100, 1, 3] = {0=f[200, 2], 1=f[100, 1, 3]}
+false 4 groupingBy made: supplier accumulator combiner characteristics finisher = []
+false 4 groupingByConcurrent: supplier accumulator combiner characteristics characteristics finisher finish[200, 2] finish[100, 1, 3] = {0=f[200, 2], 1=f[100, 1, 3]}
+false 4 mapping: accumulator supplier combiner finisher characteristics finish[100, 2, 3, 4] = f[100, 2, 3, 4]
+false 4 filtering: accumulator supplier combiner finisher characteristics finish[100, 2, 3] = f[100, 2, 3]
+false 4 flatMapping: accumulator supplier combiner finisher characteristics finish[100, 1, 1, 2, 2, 3, 3] = f[100, 1, 1, 2, 2, 3, 3]
+false 4 own: supplier accumulator combiner characteristics characteristics finisher finish[100, 1, 2, 3] = f[100, 1, 2, 3]
+true 0 teeing a: a.supplier = java.lang.NullPointerException: downstream1 supplier
+true 0 teeing b: a.supplier b.supplier = java.lang.NullPointerException: downstream2 supplier
+true 0 teeing run: a.supplier = java.lang.NullPointerException: downstream1 supplier
+true 0 then: characteristics supplier accumulator combiner finisher = []
+true 0 then run: characteristics supplier accumulator combiner finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "this.val$supplier" is null
+true 0 partitioningBy: accumulator combiner characteristics supplier = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because the return value of "java.util.stream.Collector.supplier()" is null
+true 0 partitioningBy made: accumulator combiner characteristics = [IDENTITY_FINISH]
+true 0 groupingBy: supplier accumulator combiner characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "downstreamSupplier" is null
+true 0 groupingBy made: supplier accumulator combiner characteristics = [IDENTITY_FINISH]
+true 0 groupingByConcurrent: supplier accumulator combiner characteristics characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "downstreamSupplier" is null
+true 0 mapping: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "this.val$supplier" is null
+true 0 filtering: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "this.val$supplier" is null
+true 0 flatMapping: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "this.val$supplier" is null
+true 0 own: supplier accumulator combiner characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.Supplier.get()" because "this.val$supplier" is null
+true 1 teeing a: a.supplier b.supplier a.accumulator = java.lang.NullPointerException: downstream1 accumulator
+true 1 teeing b: a.supplier b.supplier a.accumulator b.accumulator = java.lang.NullPointerException: downstream2 accumulator
+true 1 teeing run: a.supplier b.supplier a.accumulator = java.lang.NullPointerException: downstream1 accumulator
+true 1 then: characteristics supplier accumulator combiner finisher = []
+true 1 then run: characteristics supplier accumulator combiner finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "this.val$accumulator" is null
+true 1 partitioningBy: accumulator combiner characteristics supplier supplier = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "downstreamAccumulator" is null
+true 1 partitioningBy made: accumulator combiner characteristics = [IDENTITY_FINISH]
+true 1 groupingBy: supplier accumulator combiner characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "downstreamAccumulator" is null
+true 1 groupingBy made: supplier accumulator combiner characteristics = [IDENTITY_FINISH]
+true 1 groupingByConcurrent: supplier accumulator combiner characteristics characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "downstreamAccumulator" is null
+true 1 mapping: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "downstreamAccumulator" is null
+true 1 filtering: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "downstreamAccumulator" is null
+true 1 flatMapping: accumulator supplier combiner finisher characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "downstreamAccumulator" is null
+true 1 own: supplier accumulator combiner characteristics = java.lang.NullPointerException: Cannot invoke "java.util.function.BiConsumer.accept(Object, Object)" because "this.val$accumulator" is null
+true 2 teeing a: a.supplier b.supplier a.accumulator b.accumulator a.combiner = java.lang.NullPointerException: downstream1 combiner
+true 2 teeing b: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner = java.lang.NullPointerException: downstream2 combiner
+true 2 teeing run: a.supplier b.supplier a.accumulator b.accumulator a.combiner = java.lang.NullPointerException: downstream1 combiner
+true 2 then: characteristics supplier accumulator combiner finisher = []
+true 2 then run: characteristics supplier accumulator combiner finisher finish[100, 1, 2] = tf[100, 1, 2]
+true 2 partitioningBy: accumulator combiner characteristics supplier supplier = {false=[200, 1], true=[100, 2, 3]}
+true 2 partitioningBy made: accumulator combiner characteristics = [IDENTITY_FINISH]
+true 2 groupingBy: supplier accumulator combiner characteristics = {0=[200, 2], 1=[100, 1, 3]}
+true 2 groupingBy made: supplier accumulator combiner characteristics = [IDENTITY_FINISH]
+true 2 groupingByConcurrent: supplier accumulator combiner characteristics characteristics = {0=[200, 2], 1=[100, 1, 3]}
+true 2 mapping: accumulator supplier combiner finisher characteristics = [100, 2, 3, 4]
+true 2 filtering: accumulator supplier combiner finisher characteristics = [100, 2, 3]
+true 2 flatMapping: accumulator supplier combiner finisher characteristics = [100, 1, 1, 2, 2, 3, 3]
+true 2 own: supplier accumulator combiner characteristics characteristics = [100, 1, 2, 3]
+true 3 teeing a: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner a.finisher = java.lang.NullPointerException: downstream1 finisher
+true 3 teeing b: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner a.finisher b.finisher = java.lang.NullPointerException: downstream2 finisher
+true 3 teeing run: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner a.finisher = java.lang.NullPointerException: downstream1 finisher
+true 3 then: characteristics supplier accumulator combiner finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.Function.andThen(java.util.function.Function)" because the return value of "java.util.stream.Collector.finisher()" is null
+true 3 then run: characteristics supplier accumulator combiner finisher = java.lang.NullPointerException: Cannot invoke "java.util.function.Function.andThen(java.util.function.Function)" because the return value of "java.util.stream.Collector.finisher()" is null
+true 3 partitioningBy: accumulator combiner characteristics supplier supplier = {false=[200, 1], true=[100, 2, 3]}
+true 3 partitioningBy made: accumulator combiner characteristics = [IDENTITY_FINISH]
+true 3 groupingBy: supplier accumulator combiner characteristics = {0=[200, 2], 1=[100, 1, 3]}
+true 3 groupingBy made: supplier accumulator combiner characteristics = [IDENTITY_FINISH]
+true 3 groupingByConcurrent: supplier accumulator combiner characteristics characteristics = {0=[200, 2], 1=[100, 1, 3]}
+true 3 mapping: accumulator supplier combiner finisher characteristics = [100, 2, 3, 4]
+true 3 filtering: accumulator supplier combiner finisher characteristics = [100, 2, 3]
+true 3 flatMapping: accumulator supplier combiner finisher characteristics = [100, 1, 1, 2, 2, 3, 3]
+true 3 own: supplier accumulator combiner characteristics characteristics = [100, 1, 2, 3]
+true 4 teeing a: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner a.finisher b.finisher a.characteristics b.characteristics = []
+true 4 teeing b: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner a.finisher b.finisher a.characteristics b.characteristics = []
+true 4 teeing run: a.supplier b.supplier a.accumulator b.accumulator a.combiner b.combiner a.finisher b.finisher a.characteristics b.characteristics a.finish[100, 1, 2] b.finish[200, 1, 2] = f[100, 1, 2]|f[200, 1, 2]
+true 4 then: characteristics supplier accumulator combiner finisher = []
+true 4 then run: characteristics supplier accumulator combiner finisher finish[100, 1, 2] = tf[100, 1, 2]
+true 4 partitioningBy: accumulator combiner characteristics supplier supplier = {false=[200, 1], true=[100, 2, 3]}
+true 4 partitioningBy made: accumulator combiner characteristics = [IDENTITY_FINISH]
+true 4 groupingBy: supplier accumulator combiner characteristics = {0=[200, 2], 1=[100, 1, 3]}
+true 4 groupingBy made: supplier accumulator combiner characteristics = [IDENTITY_FINISH]
+true 4 groupingByConcurrent: supplier accumulator combiner characteristics characteristics = {0=[200, 2], 1=[100, 1, 3]}
+true 4 mapping: accumulator supplier combiner finisher characteristics = [100, 2, 3, 4]
+true 4 filtering: accumulator supplier combiner finisher characteristics = [100, 2, 3]
+true 4 flatMapping: accumulator supplier combiner finisher characteristics = [100, 1, 1, 2, 2, 3, 3]
+true 4 own: supplier accumulator combiner characteristics characteristics = [100, 1, 2, 3]
+null then: = java.lang.NullPointerException: Cannot invoke "java.util.stream.Collector.characteristics()" because "downstream" is null
+null then finisher: characteristics supplier accumulator combiner finisher = java.lang.NullPointerException
+null teeing: = java.lang.NullPointerException: downstream1
+null teeing second: = java.lang.NullPointerException: downstream2
+null teeing merger: = java.lang.NullPointerException: merger
+null partitioningBy: accumulator combiner characteristics = CollectorImpl[supplier=java.util.stream.Collectors$$Lambda/0x800000047@3a4e343, accumulator=java.util.stream.Collectors$$Lambda/0x80000003f@6a1d204a, combiner=java.util.stream.Collectors$$Lambda/0x800000044@62dae245, finisher=java.util.stream.Collectors$$Lambda/0x000000001a0200b0@4b6579e8, characteristics=[]]
+null partitioningBy downstream: = java.lang.NullPointerException: Cannot invoke "java.util.stream.Collector.accumulator()" because "downstream" is null
+null groupingBy: supplier accumulator combiner characteristics finisher = CollectorImpl[supplier=java.util.stream.Collectors$$Lambda/0x000000001a020300@3954d008, accumulator=java.util.stream.Collectors$$Lambda/0x000000001a020528@2f94c4db, combiner=java.util.stream.Collectors$$Lambda/0x000000001a020768@593e824f, finisher=java.util.stream.Collectors$$Lambda/0x000000001a0209c0@72ccd81a, characteristics=[]]
+null groupingBy downstream: = java.lang.NullPointerException: Cannot invoke "java.util.stream.Collector.supplier()" because "downstream" is null
+null groupingBy factory: supplier accumulator combiner characteristics finisher = CollectorImpl[supplier=null, accumulator=java.util.stream.Collectors$$Lambda/0x000000001a020528@ce5a68e, combiner=java.util.stream.Collectors$$Lambda/0x000000001a020768@9d157ff, finisher=java.util.stream.Collectors$$Lambda/0x000000001a0209c0@2f162cc0, characteristics=[]]

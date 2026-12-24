@@ -1486,8 +1486,9 @@ final class WasmExprCompiler {
 			// The printer's accessibility question (CLHS 22.1.3.3.1), answered from
 			// the
 			// table baked in at compile time (.kb/pretty-printer.md).
-			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL ->
-				compileExpansion(LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable), ctx, tail);
+			case LispNames.SYMBOL_PRINT_BARE_P_INTERNAL -> compileExpansion(
+					LispMacroExpander.expandSymbolPrintBareP(cons, ctx.symbolPrintTable, ctx.functions::containsKey),
+					ctx, tail);
 			case LispNames.HOME_SPELLING_INTERNAL -> compileExpansion(((LispCons) cons.cdr()).car(), ctx, tail);
 			case LispNames.SYMBOL_PRINT_PREFIX_INTERNAL -> compileExpansion(
 					LispMacroExpander.expandSymbolPrintPrefix(cons, ctx.symbolPrintTable, ctx.functions::containsKey),
@@ -2846,7 +2847,7 @@ final class WasmExprCompiler {
 			case LispNames.ERROR -> compileSignalling(
 					LispMacroExpander.expandError(cons, ctx.closRegistry, false, ctx.restartMode), ctx, tail);
 			case LispNames.CERROR ->
-				compileSignalling(LispMacroExpander.expandCerror(cons, ctx.closRegistry, ctx.restartMode), ctx, tail);
+				compileSignalling(LispMacroExpander.expandCerror(cons, ctx.restartMode), ctx, tail);
 			case LispNames.ERROR_INTERNAL -> WasmErrorCompiler.compile(cons, ctx);
 			case LispNames.ERROR_COND_INTERNAL ->
 				// Outside EH mode the condition-carrying variant traps like %error (a
