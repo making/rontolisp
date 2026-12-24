@@ -531,8 +531,18 @@ public final class LispPreludeLibrary {
 		// expander they describe.
 		SOURCES.put(LispNames.SPECIAL_OPERATOR_P, """
 				(defun special-operator-p (symbol)
-				  (if (member symbol '(%s)) t nil))
+				  (%%operator-named-p symbol "%s"))
 				""".formatted(nameTable(PackageRegistry.ansiSpecialOperatorNames().stream().sorted().toList())));
+		// A symbol is its spelling, and a printed name that holds a space is between
+		// bars, so the printed name between two spaces is in a table where the table
+		// lists the symbol, and nowhere else (nameTable).
+		SOURCES.put(LispNames.OPERATOR_NAMED_P_INTERNAL, """
+				(defun %operator-named-p (symbol names)
+				  (if (symbolp symbol)
+				      (not (eql -1 (%string-search (%string-concat " " (%string-concat (%prin1-to-string symbol) " "))
+				                                   names 0 nil 0 nil)))
+				      nil))
+				""");
 		// The compiled backends have no macro table left (every macro is expanded before
 		// a backend sees the program), so the answer is a NAME test against the baked
 		// table plus the program's own macro names -- UserMacroExpander overrides this
@@ -632,7 +642,7 @@ public final class LispPreludeLibrary {
 				""");
 		SOURCES.put(LispNames.MACRO_FN_INTERNAL, """
 				(defun %%macro-fn (symbol names)
-				  (if (or (member symbol names) (member symbol '(%s)))
+				  (if (or (member symbol names) (%%operator-named-p symbol "%s"))
 				      #'%%macro-expander-stub
 				      nil))
 				""".formatted(nameTable(PackageRegistry.runtimeMacroNames())));
@@ -6837,7 +6847,7 @@ public final class LispPreludeLibrary {
 			(defun %%macro-fn (symbol names)
 			  (let ((written (assoc symbol %%macro-function-writes%%)))
 			    (cond (written (cdr written))
-			          ((or (member symbol names) (member symbol '(%s)))
+			          ((or (member symbol names) (%%operator-named-p symbol "%s"))
 			           (lambda (form environment)
 			             (if (and (consp form) (not (eq (car form) symbol)))
 			                 (cons symbol (cdr form))
@@ -7076,11 +7086,14 @@ public final class LispPreludeLibrary {
 	private static final Map<String, String> DEFINED_NAMES = new ConcurrentHashMap<>();
 
 	/**
-	 * A name set as the body of a quoted list literal, lowercased so the baked table
-	 * reads like source (the reader upcases it back).
+	 * Operator names as the text {@code %operator-named-p} asks, each between two spaces.
+	 * Text, not symbols: a quoted symbol is a mention of the operator to every scan that
+	 * asks whether the program uses it ({@code SymbolCensus}), and a program asking
+	 * {@code fboundp} of a computed name carried the walks of the packages, the pretty
+	 * printer and the landing pads of {@code catch} for the names in these lists.
 	 */
 	private static String nameTable(List<String> names) {
-		return String.join(" ", names).toLowerCase(java.util.Locale.ROOT);
+		return " " + String.join(" ", names) + " ";
 	}
 
 	private LispPreludeLibrary() {

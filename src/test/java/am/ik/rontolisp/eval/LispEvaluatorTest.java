@@ -8664,6 +8664,9 @@ class LispEvaluatorTest {
 		assertThat(eval("(list (special-operator-p 'defun) (and (macro-function 'defun) t)"
 				+ " (and (macro-function (intern \"WHEN\")) t) (macro-function 'car) (macro-function 'if))")
 			.print()).isEqualTo("(NIL T T NIL NIL)");
+		// A symbol of the name is asked, not the name.
+		assertThat(eval("(mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| \"IF\" nil))").print())
+			.isEqualTo("(T NIL NIL NIL NIL NIL NIL)");
 		// while is rontolisp's OWN extension, not a CL name, so macro-function answers
 		// nil for it like it does for a special operator: a code walker asking whether a
 		// library's same-named symbol is a macro to expand must get no (iterate's
