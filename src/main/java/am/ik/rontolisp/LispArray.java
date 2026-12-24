@@ -593,6 +593,17 @@ public final class LispArray implements LispVal {
 	// flat index is a multiple of that dimension's stride and closes where the next
 	// index is.
 	private String render(java.util.function.Function<LispVal, String> renderElement) {
+		// In a form printed to be read back, an array its data reaches twice is one
+		// object under a label (ReadBackLabels).
+		ReadBackLabels labels = RenderCycleGuard.labels();
+		String label = (labels != null) ? labels.label(this) : null;
+		if (label == null) {
+			return renderUnlabelled(renderElement);
+		}
+		return ReadBackLabels.isReference(label) ? label : label + renderUnlabelled(renderElement);
+	}
+
+	private String renderUnlabelled(java.util.function.Function<LispVal, String> renderElement) {
 		// The cycle guard (RenderCycleGuard, shared with the instance and cons
 		// renderers): an array holding itself -- directly or through a list -- would
 		// recurse without end, so an array already on the current rendering path, or the

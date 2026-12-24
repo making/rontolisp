@@ -433,10 +433,12 @@ public final class PackageResolver {
 	 * @return the form, rebuilt where a spelling changes
 	 */
 	public synchronized LispVal spellingClNames(LispVal form) {
-		return spellingClNames(form, current());
+		return spellingClNames(form, current(), new IdentityHashMap<>());
 	}
 
-	private static LispVal spellingClNames(LispVal form, String pkg) {
+	// (A cell two places of the form share is rebuilt once: a load-time-value form in two
+	// places is one evaluation, and stays one cell.)
+	private static LispVal spellingClNames(LispVal form, String pkg, Map<LispCons, LispVal> rebuilds) {
 		if (form instanceof LispNil) {
 			return CL_NIL_SPELLED;
 		}
@@ -449,6 +451,10 @@ public final class PackageResolver {
 		if (!(form instanceof LispCons cons)) {
 			return form;
 		}
+		LispVal known = rebuilds.get(cons);
+		if (known != null) {
+			return known;
+		}
 		boolean pair = cons.cdr() instanceof LispCons only && only.cdr() instanceof LispNil;
 		boolean abbreviated = pair && (cons.car() == ReaderSymbols.QUOTE || cons.car() == ReaderSymbols.FUNCTION);
 		boolean ownQuote = pair && !abbreviated && cons.car() instanceof LispSymbol head
@@ -457,22 +463,52 @@ public final class PackageResolver {
 		LispVal tail = cons;
 		boolean changed = false;
 		for (boolean first = true; tail instanceof LispCons cell; tail = cell.cdr(), first = false) {
-			LispVal element = !first ? spellingClNames(cell.car(), pkg) : abbreviated ? cell.car()
+			LispVal element = !first ? spellingClNames(cell.car(), pkg, rebuilds) : abbreviated ? cell.car()
 					: ownQuote ? new LispSymbol(PackageRegistry.qualifyInternal(pkg, ((LispSymbol) cell.car()).name()))
-							: spellingClNames(cell.car(), pkg);
+							: spellingClNames(cell.car(), pkg, rebuilds);
 			changed |= element != cell.car();
 			elements.add(element);
 		}
 		// A dotted tail is an element too; the end of a proper list is structure.
-		LispVal end = tail instanceof LispNil ? tail : spellingClNames(tail, pkg);
-		if (!changed && end == tail) {
-			return form;
+		LispVal end = tail instanceof LispNil ? tail : spellingClNames(tail, pkg, rebuilds);
+		LispVal rebuilt = form;
+		if (changed || end != tail) {
+			rebuilt = end;
+			for (int i = elements.size() - 1; i >= 0; i--) {
+				rebuilt = new LispCons(elements.get(i), rebuilt);
+			}
 		}
-		LispVal rebuilt = end;
-		for (int i = elements.size() - 1; i >= 0; i--) {
-			rebuilt = new LispCons(elements.get(i), rebuilt);
-		}
+		rebuilds.put(cons, rebuilt);
 		return rebuilt;
+	}
+
+	/**
+	 * A form as its consumer's lowering reads it in a package that reads {@code cl}'s
+	 * names as {@code cl-user} does ({@link #readsClNamesAsClUserDoes}): a name
+	 * {@code cl} exports that the form spells with the package ({@code cl:if}, which a
+	 * pass writes so and a program may) is the bare one there, and {@code cl:nil} and
+	 * {@code cl:t} the constants. A lowering that runs ahead of resolution tells an
+	 * operator by its bare name: left qualified, a {@code cl:if} was a call to it of a
+	 * function it did not know, whose branches it did not read. A name of {@code cl}'s
+	 * that yields to a package's own ({@code while}) keeps its package: bare, it may be
+	 * the package's.
+	 * @param form the form
+	 * @return the form, rebuilt where a spelling changes
+	 */
+	public static LispVal bareClNames(LispVal form) {
+		return LispTrees.rewriteDatumSymbols(form, symbol -> {
+			PackageRegistry.QualifiedName name = symbol.qualifiedName();
+			if (name == null || !(LispNames.CL_PKG.equals(name.pkg()) || "COMMON-LISP".equals(name.pkg()))
+					|| !PackageRegistry.isStandardName(name.member())
+					|| PackageRegistry.isClExtensionName(name.member())) {
+				return symbol;
+			}
+			return switch (name.member()) {
+				case "NIL" -> LispNil.INSTANCE;
+				case "T" -> LispTrue.INSTANCE;
+				default -> new LispSymbol(name.member());
+			};
+		});
 	}
 
 	/**

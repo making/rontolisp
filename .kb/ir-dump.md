@@ -143,18 +143,45 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   interpreter too** (`PackageRegistry.takeImagePackage`, asked by `createRuntimePackage`): the
   `%image-packages` marker a dump holds makes the package where it is read, and the program's
   own call then signalled `package already exists`.
-- **A one-argument `intern` over `(%home-spelling text)` is left by `CurrentPackageIntern`**:
-  it names its symbol whatever package is current, the library's spelling of the verbatim call.
-  A dumped library definition is the reading compile's PROGRAM, whose one-argument `intern` the
-  pass makes read `*package*`: `type-of` then answered `|PKG::NAME|`, a symbol of the current
-  package (ci-spec `a-package-defining-an-implementation-internal-name-...`, the JVM alone).
-  So is a whole definition of an implementation name, `(defun cl::%name ...)`, which only a
-  dumped library spells (`ImplementationNames`; `isClInternal` holds fewer, not `%baked-symbols`).
-  That one fills its table by such calls, and one rewritten looked in the table being filled: the
-  compiled dump of a program that leaves `cl-user` overflowed the stack or never ended
-  (2026-12-25). Pinned by
-  `CurrentPackageScanTest#internReadsThePackageOnlyWhereTheProgramCanLeaveClUser`. Not covered: a
-  one-argument call a library function of another name makes without `%home-spelling`.
+- **A one-argument `intern` / `find-symbol` of the IR is the verbatim one, and a compile
+  reading a dump has to take it for one** where the program can leave `cl-user`
+  (`CurrentPackageIntern.leavesClUser`). The pass has been over the program a dump prints:
+  what it holds is a library's call of a spelling it baked, a lowering's, or the `cl-user` arm
+  the pass wrote. Read as the reading compile's PROGRAM each was made to read `*package*`:
+  `type-of` answered `|PKG::NAME|` (ci-spec
+  `a-package-defining-an-implementation-internal-name-...`, the JVM alone), and
+  `%baked-symbols`, which fills its table by such calls, looked in the table being filled --
+  the compiled dump of a program that leaves `cl-user` overflowed the stack, never ended, or
+  stopped at its first run-time read with `Unhandled condition: NIL` (2026-12-25). Two halves:
+  - **The pass leaves a whole definition of an implementation name**, `(defun cl::%name ...)`,
+    which only a dumped library spells (`ImplementationNames`; `isClInternal` holds fewer, not
+    `%baked-symbols`), and a call over `(%home-spelling text)`, the library's spelling of the
+    verbatim call. Pinned by
+    `CurrentPackageScanTest#internReadsThePackageOnlyWhereTheProgramCanLeaveClUser`.
+  - **Any other form holding such a call prints twice** (`spellingVerbatimCalls`, over the
+    pass's own walk): `#-rontolisp-interpreter` with the call over `(%home-spelling name)`,
+    `#+rontolisp-interpreter` as it stands. That is a library function of another name and
+    the pass's `cl-user` arm. The pass makes a call so spelled the bare call again where the
+    name is a literal: a lowering folds a literal `find-symbol`, and over a computed name the
+    two compile alike.
+  - **Why two lines**: the interpreter's `%home-spelling` qualifies a bare name with
+    `cl-user`, and there its one-argument `find-symbol` finds nothing and `intern`'s second
+    value is nil (probe 2026-12-25: `(find-symbol (%home-spelling ""))` answers `(NIL NIL)`
+    for `(|| :INTERNAL)`). Its own call reads the current package as the source's did, the
+    same symbol under the pass's `cl-user` arm. Rejected: one spelling for both readers
+    (that probe); an identity operator of its own (a name every compile path has to know);
+    recognising the pass's `(if (eq *package* :cl-user) ...)` (the dump's lowering reshapes
+    it under a `multiple-value-list`).
+  - Not spelled: a library's function object (`#'intern`), none in the corpus; a carried
+    definition, which only the interpreter reads.
+- **A form is lowered with `cl`'s names bare** (`PackageResolver.bareClNames`, in a package
+  that reads them as `cl-user` does). The dump's lowering runs ahead of resolution and tells
+  an operator by its bare name, so `(multiple-value-list (cl:if c (floor 7 2) 1))` -- what
+  `CurrentPackageIntern` writes around a call -- lost its consumer to the lowering and kept
+  the producers in its branches unsettled: a compile of the dump answered one value (`(3)`
+  for `(3 1)`, `(||)` for `(|| :INTERNAL)`), the interpreter, where every call publishes,
+  both. `cl:while` keeps its package (`isClExtensionName`: bare, it may be the package's own;
+  ci-spec `a-package-own-definition-of-while-wins-over-cl`).
 - **The pushback defuns are guarded by name** (`UnreadCharLibrary.definesHelper`: the seven
   `rontolisp::%unread-*` a rewritten read names, the implementation's, which no program
   defines), and the interpreter defines them itself on first use as the operators they stand
@@ -178,6 +205,40 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   `readingBack()`; a specializer written `#.(class-of 1)` printed `#<BUILT-IN-CLASS ...>`), for
   a class of `standard-class`, `built-in-class` or `structure-class` -- a class of a program's
   own metaclass is not told there, where no registry says what its class descends from.
+- **A node the literal data of a form reaches twice prints under a `#n=` label**
+  (`ReadBackLabels`, asked by each aggregate renderer under `RenderCycleGuard.readBack`: cons,
+  array, instance, `#S` literal, packed vector; a labelled tail ends its list ` . #n#`). A
+  `LispCircularLiteral` prints its datum there, the circle closing on a label: it printed
+  `#<circular literal>`, which reads on no path, and sharing printed as two copies (`eq` of
+  two builds of one constant NIL). Only DATA is counted -- what a `quote` holds, an instance,
+  an array or a wrapper in code position -- with code walked as the printer walks it, a
+  shared cell again each time: labels on code a lowering duplicated would be most of a dump's.
+  The one form counted is a `load-time-value`, one evaluation where two places hold one cell
+  (the box two `make-load-form` objects share; `spellingClNames` rebuilds a shared cell once
+  for it).
+- **A node the literals of two FORMS reach is read from a table** (`ReadBackSharing`): a
+  label ends with its form, and the front end splits a top-level `progn` whose members share
+  one, a macro splices one constant of its image into two forms. The shared nodes are closed
+  downward and a connected set is a unit (`QuotedSharing`'s), defined ahead of the first form
+  that reaches it by `(cl:eval-when (:compile-toplevel :execute) (cl:defparameter
+  rontolisp::%ir-shared-N '(entry...)))`; a form holds `#.(cl:nth K rontolisp::%ir-shared-N)`
+  where it held an entry. That is the reader's own `(%read-eval form)` marker in the form,
+  which the printer of a text to read back prints `#.form` (a tail ` . #.form`). Every reader
+  evaluates both where it reads, the interpreter and a compile's macro pass alike, and no
+  compiled program holds the table. Rejected: one `progn` around the forms sharing a node
+  (read whole before any of it runs: an `in-package`, a `defstruct` or a `#.(find-class ...)`
+  inside reads too early).
+  - Limits: a unit is defined where its FIRST form stands, so an entry of a type defined
+    after that reads too early; a `load-time-value` cell two forms share is two; under a
+    package that does not read `cl`'s names, a `nil` inside a table or a wrapped circle
+    prints bare.
+- **An instance tag of a type of another package prints `|%class-|PKG::NAME`** in a text read
+  back (`LispSymbol.print`): the prefix barred, the package marker a marker, the token
+  `PackageResolver.resolveSymbolName` tells a tag by. Barred whole (`|%class-PKG::NAME|`, what
+  a program prints) it read as a `cl-user` symbol whose name holds a colon (`%OBJ-NEW: unknown
+  instance type`: a `make-load-form-saving-slots` creation form quotes the tag). Probe
+  2026-12-25: `(eq (%obj-tag o) '|%class-|P::SPOT)` and `%obj-new` of it answer on the
+  interpreter, the JVM and wasm-GC, under `P` and under `cl-user`.
 - **A form whose expansion takes from its consumer what the dump's lowering has not is left
   as written** (`LispMacroExpander.CONTEXT_FREE`, set by `BuiltinMacroLowering.lower`; the
   refusal `LeftToTheConsumer` leaves through the enclosing expander, so a `with-slots` holding
@@ -234,22 +295,31 @@ nothing is written.** User docs: `doc/en/compiling/ir-dump.md`.
   69 / 14 (six cases gone, one new: a compiler macro applied again), the `notinline` kept and
   the image's package 68 / 13, the method combinations, the run-time macro writes and the
   `setf` of `fdefinition` 36 / 11, the class objects 35 / 10, the `cl-user` names with no bare
-  spelling 35 / 7 (over the spec merged since: 17,361 forms, 217 carried).
-  Read as the CLI reads it, 4,774 forms failed before any of it: one readtable case leaves
-  `*readtable*` inverted and every later form misreads. The dump does not compile on a
-  compiled backend at that scale (`#<circular literal>`). Each of the 90 cases alone (source
-  -> dump -> interpreter and JVM, before the changes): 22 differed on the interpreter alone,
-  57 on both alike, 1 on the JVM alone, 9 only inside the corpus, 1 does not run alone. What
-  is left, by cause (a99):
-  - on both: `#<circular literal>`, and structure two quote sites share (27 forms, 7 more
-    that need what those define; `eq` of two builds of one quoted constant: three cases);
-    `make-load-form` (a `%class-PKG::NAME` tag as data); a symbol the program only read; a
-    readtable changed at the top level.
-  - interpreter alone: `reader-per-backend-features`, by design (the dump is one target's).
-  - the JVM alone (each case run by itself; wasm not measured): two dumps the interpreter now
-    re-runs right. `a-run-time-read-interns-in-the-current-package` stops at its first form
-    reading at run time (`Unhandled condition: NIL`), and
-    `the-empty-name-is-a-symbol-like-any-other` answers `(||)` for `(|| :INTERNAL)`: the second
-    value of a one-argument `find-symbol` inside the dump's lowered `multiple-value-list`.
+  spelling 35 / 7 (over the spec merged since: 17,361 forms, 217 carried). **2026-12-25:
+  0 / 3** (17,756 forms, 10 shared tables; the dump 23 s and 1.7 GB): the labels, the
+  shared tables, the instance tags and the labelled `load-time-value`.
+  Read as the CLI reads it, 4,774 forms failed before any of it (2026-12-24): one readtable
+  case leaves `*readtable*` inverted and every later form misreads. Each of the 90 cases
+  alone (source -> dump -> interpreter and JVM, before the changes): 22 differed on the
+  interpreter alone, 57 on both alike, 1 on the JVM alone, 9 only inside the corpus, 1 does
+  not run alone. What is left, by cause (a99):
+  - on both: `an-enumeration-sees-a-symbol-the-program-only-read` (a spliced definition's
+    parameter, `%PSW-PAT`, is a `cl-user` symbol once a dump is read: `apropos-list` finds
+    it); a readtable changed at the top level.
+  - interpreter alone: `reader-per-backend-features`, by design (the dump is one target's);
+    `a-package-defining-an-implementation-internal-name-...` in the corpus run only (form at
+    a time, no read ahead of the file).
+  - the JVM alone (each case run by itself): none since 2026-12-25 of the ten cases that
+    differed last (the seven, the two the JVM alone had,
+    `a-package-own-definition-of-while-wins-over-cl`): but for the two above they compile
+    from their dumps to what they compile to from their sources.
+  - **the corpus dump compiled as ONE program** (the JVM, 2026-12-25; it stopped at
+    `#<circular literal>` before): a literal form compiled ahead that the compile refuses
+    and reruns without (`.kb/eval-runtime.md`) is in the dump, the first run's IR --
+    `(DEFUN %EVAL-AHEAD-206 NIL (DEFSTRUCT (SO-BAD (:INITIAL-OFFSET 1)) A))`, ci-spec
+    `defstruct-options` -- and is an error to the compile reading it. With that site written
+    back as `eval` the dump compiles, and its run stops making progress in
+    `gray-stream-operators-as-function-values` (case 28), which answers right from its own
+    dump: not analysed.
   Other splices' definitions of names the interpreter binds natively are not guarded, none
   seen to differ: `uiop:symbol-call`, `rontolisp:json-*`, `geom:mesh`/`wireframe`/`read-obj`.

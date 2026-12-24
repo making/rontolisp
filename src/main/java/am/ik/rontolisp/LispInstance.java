@@ -194,7 +194,7 @@ public final class LispInstance implements LispVal {
 	// Whether this is a class of one of the standard metaclasses, holding its name: what
 	// find-class answers for the name. A class of a program's own metaclass is not told
 	// here, where no registry says what its class descends from.
-	private boolean isNamedClass() {
+	boolean isNamedClass() {
 		String metaclass = this.layout.printName();
 		return this.layout.kind() == LispLayout.Kind.CLASS && this.slots.length > 0
 				&& (this.slots[0] instanceof LispSymbol || this.slots[0] instanceof LispTrue)
@@ -224,6 +224,28 @@ public final class LispInstance implements LispVal {
 	 * @return the printed text
 	 */
 	private String render(boolean escape) {
+		// In a form printed to be read back, an instance its data reaches twice is one
+		// object under a label (ReadBackLabels).
+		ReadBackLabels labels = RenderCycleGuard.labels();
+		String label = (labels != null) ? labels.label(this) : null;
+		if (label == null) {
+			return renderUnlabelled(escape);
+		}
+		return ReadBackLabels.isReference(label) ? label : label + renderUnlabelled(escape);
+	}
+
+	/**
+	 * Whether the rendering of this instance renders its slots: not a pathname's, whose
+	 * slot is its namestring, an opaque value's or, where a text is printed to be read
+	 * back, a class object's, which prints as the evaluation that answers it.
+	 * @return whether a slot's value is rendered inside this instance's rendering
+	 */
+	boolean rendersItsSlots() {
+		return this.layout.kind() != LispLayout.Kind.PATHNAME && this.layout.kind() != LispLayout.Kind.OPAQUE
+				&& !isNamedClass();
+	}
+
+	private String renderUnlabelled(boolean escape) {
 		if (this.layout.kind() == LispLayout.Kind.PATHNAME) {
 			return escape ? "#P" + this.slots[0].print() : this.slots[0].display();
 		}
