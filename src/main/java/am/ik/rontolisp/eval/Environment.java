@@ -2985,11 +2985,25 @@ public final class Environment implements Scope {
 				fn + ": a packed float array stores reals, got " + (val == null ? "nil" : val.print()));
 	}
 
+	// The string itself, or where a high surrogate meets a low one in it, a new one
+	// reading each such pair as the character it spells.
+	private static LispString withPairsJoined(LispString string) {
+		for (int i = 1; i < string.length(); i++) {
+			int low = string.codePointAt(i);
+			int high = string.codePointAt(i - 1);
+			if (low >= Character.MIN_LOW_SURROGATE && low <= Character.MAX_LOW_SURROGATE
+					&& high >= Character.MIN_HIGH_SURROGATE && high <= Character.MAX_HIGH_SURROGATE) {
+				return new LispString(string.value());
+			}
+		}
+		return string;
+	}
+
 	/**
-	 * Builds a string from already-collected elements: the shared tail of
-	 * {@code concatenate}'s {@code (vector character)} arm and of {@code %seq-string}.
-	 * Each element must be a character -- the same type error {@code make-array
-	 * :initial-contents} signals for a {@code :element-type 'character} array.
+	 * Builds a string from already-collected elements, the {@code (vector character)} arm
+	 * of {@code concatenate}. Each element must be a character -- the same type error
+	 * {@code make-array :initial-contents} signals for a {@code :element-type 'character}
+	 * array.
 	 */
 	private static LispVal charVector(String fn, List<LispVal> elements) {
 		StringBuilder sb = new StringBuilder();
@@ -5072,6 +5086,30 @@ public final class Environment implements Scope {
 		}
 	}
 
+	/**
+	 * Appends the characters of a character sequence to {@code sb}, as
+	 * {@code %seq-string} converts a piece on the compile paths: an element that is no
+	 * character is a type-error, and so is the tail of a dotted list.
+	 * @param seq the sequence argument
+	 * @param sb the string being built
+	 */
+	private static void appendCharacters(LispVal seq, StringBuilder sb) {
+		if (seq instanceof LispString str) {
+			sb.append(str.value());
+			return;
+		}
+		LispVal cur = seqAsList(seq);
+		for (; cur instanceof LispCons cell; cur = cell.cdr()) {
+			if (!(cell.car() instanceof LispChar c)) {
+				throw OperandTypeException.ofElement(cell.car(), OperandTypes.Kind.CHARACTER);
+			}
+			sb.appendCodePoint(c.codePoint());
+		}
+		if (!(cur instanceof LispNil)) {
+			throw OperandTypeException.of(cur, OperandTypes.Kind.LIST, LispNames.ENDP);
+		}
+	}
+
 	private static void registerSequenceOps(Environment env) {
 		env.defineFunction(LispNames.LENGTH, new LispFunction(LispNames.LENGTH, args -> {
 			requireArgCount(LispNames.LENGTH, args, 1);
@@ -5383,17 +5421,7 @@ public final class Environment implements Scope {
 		// are unspecified.
 		env.defineFunction(LispNames.NORMALIZE_STRING, new LispFunction(LispNames.NORMALIZE_STRING, args -> {
 			requireArgCount(LispNames.NORMALIZE_STRING, args, 1);
-			if (args.get(0) instanceof LispString string) {
-				for (int i = 1; i < string.length(); i++) {
-					int low = string.codePointAt(i);
-					int high = string.codePointAt(i - 1);
-					if (low >= Character.MIN_LOW_SURROGATE && low <= Character.MAX_LOW_SURROGATE
-							&& high >= Character.MIN_HIGH_SURROGATE && high <= Character.MAX_HIGH_SURROGATE) {
-						return new LispString(string.value());
-					}
-				}
-			}
-			return args.get(0);
+			return args.get(0) instanceof LispString string ? withPairsJoined(string) : args.get(0);
 		}));
 		// %substring: the characters [start, end) of a string, as a string nothing
 		// writes. The compile backends answer their immutable representation, where
@@ -7139,7 +7167,8 @@ public final class Environment implements Scope {
 		// fresh
 		// string in forward order -- what the expander's (map 'string ...) answers after
 		// collecting its checked characters in reverse (.kb/map-family.md). The list is
-		// counted first, so the code-point buffer is allocated once.
+		// counted first, so the code-point buffer is allocated once. The halves of a
+		// surrogate pair meeting are the character it spells, as a JVM string reads them.
 		env.defineFunction(LispNames.REVERSED_CHARS_TO_STRING_INTERNAL,
 				new LispFunction(LispNames.REVERSED_CHARS_TO_STRING_INTERNAL, args -> {
 					requireCallShape(LispNames.REVERSED_CHARS_TO_STRING_INTERNAL, args);
@@ -7160,7 +7189,7 @@ public final class Environment implements Scope {
 						codePoints[--k] = c.codePoint();
 						cur = cell.cdr();
 					}
-					return LispString.wrapCodePoints(codePoints);
+					return withPairsJoined(LispString.wrapCodePoints(codePoints));
 				}));
 		// %text-control / %control-text: rendered text as the format-control that
 		// renders it verbatim, and back (ClosRegistry.textControl).
@@ -7199,9 +7228,9 @@ public final class Environment implements Scope {
 			if (args.get(0) instanceof LispString s) {
 				return s;
 			}
-			List<LispVal> chars = new ArrayList<>();
-			appendSequenceElements(args.get(0), chars);
-			return charVector(LispNames.SEQ_STRING, chars);
+			StringBuilder sb = new StringBuilder();
+			appendCharacters(args.get(0), sb);
+			return new LispString(sb.toString());
 		}));
 		// %seq-int-vector: one sequence of integers as a packed (unsigned-byte 8|16|32)
 		// vector. The compile paths call it from the concatenate vector family's lowering
@@ -9144,19 +9173,7 @@ public final class Environment implements Scope {
 				// argument through %seq-string before the %string-concat fold.
 				StringBuilder sb = new StringBuilder();
 				for (LispVal arg : rest) {
-					if (arg instanceof LispString str) {
-						sb.append(str.value());
-						continue;
-					}
-					List<LispVal> chars = new ArrayList<>();
-					appendSequenceElements(arg, chars);
-					for (LispVal element : chars) {
-						if (!(element instanceof LispChar ch)) {
-							throw new LispEvalException(
-									"concatenate: a 'string result needs characters, got: " + element.print());
-						}
-						sb.appendCodePoint(ch.codePoint());
-					}
+					appendCharacters(arg, sb);
 				}
 				return new LispString(sb.toString());
 			}

@@ -81,7 +81,7 @@ final class WasmBulkRuntimeBuilder {
 
 	/**
 	 * {@code _rev_chars_to_string (list) -> string}: the characters of a REVERSED proper
-	 * list of characters as one fresh string in forward order -- the WASM half of
+	 * list of characters as one fresh mutable string in forward order -- the WASM half of
 	 * {@code %reversed-chars-to-string} ({@code .kb/map-family.md}).
 	 */
 	static final int REVERSED_CHARS_TO_STRING = SYM_NAME + 1;
@@ -176,7 +176,7 @@ final class WasmBulkRuntimeBuilder {
 			case VEC_OF -> buildVecOf(flags);
 			case VEC_PUT -> buildVecPut();
 			case SYM_NAME -> WasmSymbolApiRuntimeBuilder.buildSymbolName(flags.internLive(), flags.symbolNameCache());
-			case REVERSED_CHARS_TO_STRING -> buildReversedCharsToString();
+			case REVERSED_CHARS_TO_STRING -> buildReversedCharsToString(flags.identityHash());
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
@@ -436,98 +436,26 @@ final class WasmBulkRuntimeBuilder {
 	// --- reversed character list ------------------------------------------------
 
 	// _rev_chars_to_string (list): the characters of the REVERSED proper list as one
-	// fresh string in forward order -- the WASM half of %reversed-chars-to-string
-	// (.kb/map-family.md). Each element is a TYPE_CHAR by the caller's check. The UTF-8
-	// byte width and the character count are summed first, then the bytes are written
-	// from the closing quote backwards: each character's bytes go in order where the
-	// cursor lands, so the reversed list makes the forward string. One array
-	// allocation and one TYPE_STRING, counted at the character count. Written compactly
-	// (the width as 1 + three compares, one continuation loop): the helper is inlined
-	// into a single caller and must stay under the inline join it replaced (a program
-	// with one `concatenate 'string` normalizer grew +297 B with the unrolled ladder).
-	private static byte[] buildReversedCharsToString() {
+	// fresh mutable string in forward order (.kb/map-family.md): the elements themselves
+	// are the character vector's storage, stored from its end. Each is a TYPE_CHAR by the
+	// caller's check, and outside EH mode, where that check is none, by the cast. No
+	// UTF-8 is written here: a caller that needs the immutable string has _charvec_to_str
+	// for it.
+	private static byte[] buildReversedCharsToString(boolean identityHash) {
 		Asm a = new Asm(1);
-		int out = a.local(Kind.BYTES);
-		int cur = a.local(Kind.EQ);
-		int total = a.local(Kind.I32);
-		int pos = a.local(Kind.I32);
+		int chars = a.local(Kind.ARR);
 		int n = a.local(Kind.I32);
-		int cp = a.local(Kind.I32);
-		int w = a.local(Kind.I32);
-		int j = a.local(Kind.I32);
-		int k = a.local(Kind.I32);
-		a.i32(2).set(total);
-		a.i32(0).set(n);
-		a.get(0).set(cur);
-		a.block("counted").loop("count");
-		a.get(cur).isNull().brIf("counted");
-		car(a, cur, cp);
-		width(a, cp, w);
-		a.get(total).get(w).op(Instruction.I32_ADD).set(total);
-		increment(a, n);
-		a.get(cur).refCast(CONS).structGet(CONS, 1).set(cur);
-		a.br("count");
+		int i = a.local(Kind.I32);
+		a.get(0).call(WasmLispCompiler.FUNC_SEQ_LEN).unI31().tee(n).tee(i).arrayNewDefault(ARR).set(chars);
+		a.block("stored").loop("store");
+		a.get(i).op(Instruction.I32_EQZ).brIf("stored");
+		a.get(chars).get(i).i32(1).op(Instruction.I32_SUB).tee(i);
+		a.get(0).refCast(CONS).structGet(CONS, 0).refCast(CHAR).arraySet(ARR);
+		a.get(0).refCast(CONS).structGet(CONS, 1).set(0);
+		a.br("store");
 		a.end().end();
-		a.get(total).arrayNewDefault(BYTES).set(out);
-		a.get(out).i32(0).i32(QUOTE).arraySet(BYTES);
-		a.get(out).get(total).i32(1).op(Instruction.I32_SUB).i32(QUOTE).arraySet(BYTES);
-		a.get(total).i32(1).op(Instruction.I32_SUB).set(pos);
-		a.get(0).set(cur);
-		a.block("written").loop("write");
-		a.get(cur).isNull().brIf("written");
-		car(a, cur, cp);
-		width(a, cp, w);
-		a.get(pos).get(w).op(Instruction.I32_SUB).set(pos);
-		// A one-byte character is the code point itself; any other writes its
-		// continuation bytes from the end (the low six bits first) and then the lead.
-		a.get(w).i32(1).op(Instruction.I32_EQ).ifVoid();
-		a.get(out).get(pos).get(cp).arraySet(BYTES);
-		a.elseArm();
-		a.get(w).i32(1).op(Instruction.I32_SUB).set(k);
-		a.get(pos).get(k).op(Instruction.I32_ADD).set(j);
-		a.block("encoded").loop("continuation");
-		a.get(k).op(Instruction.I32_EQZ).brIf("encoded");
-		a.get(out).get(j).get(cp).i32(0x3F).op(Instruction.I32_AND).i32(0x80).op(Instruction.I32_OR).arraySet(BYTES);
-		a.get(j).i32(1).op(Instruction.I32_SUB).set(j);
-		a.get(cp).i32(6).op(Instruction.I32_SHR_U).set(cp);
-		a.get(k).i32(1).op(Instruction.I32_SUB).set(k);
-		a.br("continuation");
-		a.end().end();
-		// the lead: ((0xFF << (8 - w)) & 0xFF) | the top bits left in cp
-		a.get(out)
-			.get(pos)
-			.get(cp)
-			.i32(0xFF)
-			.i32(8)
-			.get(w)
-			.op(Instruction.I32_SUB)
-			.op(Instruction.I32_SHL)
-			.i32(0xFF)
-			.op(Instruction.I32_AND)
-			.op(Instruction.I32_OR)
-			.arraySet(BYTES);
-		a.end();
-		a.get(cur).refCast(CONS).structGet(CONS, 1).set(cur);
-		a.br("write");
-		a.end().end();
-		int id = a.local(Kind.I32);
-		WasmStringRuntimeBuilder.emitCountedRuntimeString(a.w, total, out, id, n);
-		a.ret();
+		WasmArrayRuntimeBuilder.emitFreshCharVecCellFromBuckets(a.w, chars, n, identityHash);
 		return a.finish();
-	}
-
-	// cp = the code point of the CONS cell in local CUR's car (a TYPE_CHAR).
-	private static void car(Asm a, int cur, int cp) {
-		a.get(cur).refCast(CONS).structGet(CONS, 0).refCast(CHAR).structGet(CHAR, 0).set(cp);
-	}
-
-	// w = the UTF-8 byte width of code point cp: 1 + (cp >= 0x80) + (cp >= 0x800) +
-	// (cp >= 0x10000).
-	private static void width(Asm a, int cp, int w) {
-		a.get(cp).i32(0x80).op(Instruction.I32_GE_U);
-		a.get(cp).i32(0x800).op(Instruction.I32_GE_U).op(Instruction.I32_ADD);
-		a.get(cp).i32(0x10000).op(Instruction.I32_GE_U).op(Instruction.I32_ADD);
-		a.i32(1).op(Instruction.I32_ADD).set(w);
 	}
 
 	// --- join ------------------------------------------------------------------

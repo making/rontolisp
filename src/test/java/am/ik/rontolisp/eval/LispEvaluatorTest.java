@@ -2095,7 +2095,7 @@ class LispEvaluatorTest {
 		// A 'string result needs CHARACTERS: the sequence may be any kind, but an
 		// element that is not a character is an error, not a silent princ.
 		assertThatThrownBy(() -> eval("(concatenate 'string \"a\" '(7))")).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("a 'string result needs characters");
+			.hasMessageContaining("The value 7 is not of type CHARACTER");
 	}
 
 	@Test
@@ -6816,10 +6816,26 @@ class LispEvaluatorTest {
 				  (setf (char a 1) #\\y)
 				  (list (eq a b) a b))
 				""").print()).isEqualTo("(NIL \"ay\" \"ab\")");
-		assertThatThrownBy(() -> eval("(map 'string #'identity (list 1 2 33))"))
-			.hasMessageContaining("The value 1 is not of type CHARACTER");
-		assertThatThrownBy(() -> eval("(coerce '(#\\a 2) 'string)"))
-			.hasMessageContaining("The value 2 is not of type CHARACTER");
+		// The signal is the first such element's type-error, whichever form builds.
+		assertThat(evalMulti("""
+				(defmacro culprit (form)
+				  `(handler-case ,form
+				     (type-error (e) (list (type-error-datum e) (type-error-expected-type e) (princ-to-string e)))))
+				(list (culprit (map 'string #'identity (list 1 2 33)))
+				      (culprit (coerce '(#\\a 2 3) 'string))
+				      (culprit (coerce (vector 'x) 'string))
+				      (culprit (concatenate 'string "a" '(7))))
+				""").print()).isEqualTo("((1 CHARACTER \"The value 1 is not of type CHARACTER\")"
+				+ " (2 CHARACTER \"The value 2 is not of type CHARACTER\")"
+				+ " (X CHARACTER \"The value X is not of type CHARACTER\")"
+				+ " (7 CHARACTER \"The value 7 is not of type CHARACTER\"))");
+		// The two halves of a surrogate pair meeting are the character they spell, as in
+		// every other string made of pieces.
+		assertThat(evalMulti("""
+				(let ((halves (list (code-char #xDE00) (code-char #xD83D) (code-char #xDE00) (code-char #xD83D))))
+				  (list (map 'list #'char-code (map 'string #'identity halves))
+				        (map 'list #'char-code (coerce halves 'string))))
+				""").print()).isEqualTo("((56832 128512 55357) (56832 128512 55357))");
 		// Long enough that the per-element rebuild showed: 9.7 ms a call in the
 		// interpreter and 56 on wasm-GC at n = 4000.
 		assertThat(evalMulti("""

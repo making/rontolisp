@@ -2626,8 +2626,10 @@ final class WasmExprCompiler {
 			case LispNames.STRING_JOIN -> compileBulkCall(cons, 2, WasmBulkRuntimeBuilder.JOIN, ctx);
 			case LispNames.STRING_COUNT -> compileBulkCall(cons, 4, WasmBulkRuntimeBuilder.COUNT, ctx);
 			case LispNames.SORT_BY_KEYS -> compileBulkCall(cons, 4, WasmBulkRuntimeBuilder.SORT, ctx);
-			case LispNames.REVERSED_CHARS_TO_STRING_INTERNAL ->
+			case LispNames.REVERSED_CHARS_TO_STRING_INTERNAL -> {
+				WasmEmitHelper.requireCharvecPossible(ctx, "%reversed-chars-to-string");
 				compileBulkCall(cons, 1, WasmBulkRuntimeBuilder.REVERSED_CHARS_TO_STRING, ctx);
+			}
 			case LispNames.ARRAY_ROW_MAJOR_INDEX ->
 				compileExpansion(LispMacroExpander.expandArrayRowMajorIndex(cons), ctx, tail);
 			case LispNames.VECTOR -> WasmArrayCompiler.compileVector(cons, ctx);
@@ -2687,14 +2689,9 @@ final class WasmExprCompiler {
 					WasmExprCompiler.compileExpr(resolved, ctx);
 				}
 				else {
+					// (map 'string ...) answers what %reversed-chars-to-string built, a
+					// mutable string here: no wrap.
 					WasmExprCompiler.compileExpr(LispMacroExpander.expandMap(cons), ctx);
-					// (map 'string ...) builds a fresh string, so its result carries a
-					// writable identity. (coerce seq 'string) reaches this through the
-					// same form, and a STRING input passes through un-built and so
-					// un-wrapped -- which is exactly what identity wants.
-					if (MutableStringProducers.isMapToString(cons)) {
-						WasmEmitHelper.emitToMutStrCall(ctx);
-					}
 				}
 			}
 			case LispNames.MAPCAR -> WasmMapcarCompiler.compile(cons, ctx);

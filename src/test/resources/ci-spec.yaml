@@ -32261,8 +32261,18 @@ cases:
                    (map 'string #'identity "")
                    (map 'string #'identity #(#\x #\y))))
       (print (list (coerce (list #\x #\y #\z) 'string)
-                   (handler-case (coerce '(1 2) 'string) (error () :not-a-character))
-                   (handler-case (map 'string #'identity (list #\a 33)) (error () :not-a-character))))
+                   (handler-case (coerce '(1 2) 'string)
+                     (type-error (e) (list (type-error-datum e) (type-error-expected-type e))))
+                   (handler-case (map 'string #'identity (list #\a 33 34))
+                     (type-error (e) (list (type-error-datum e) (type-error-expected-type e))))
+                   (handler-case (concatenate 'string "a" (vector #\b 2))
+                     (type-error (e) (list (type-error-datum e) (type-error-expected-type e))))
+                   (handler-case (coerce (cons #\a #\b) 'string)
+                     (type-error (e) (type-error-datum e)))
+                   (handler-case (concatenate 'string "a" (cons #\c #\d))
+                     (type-error (e) (type-error-datum e)))
+                   (handler-case (coerce (cons 1 2) 'vector)
+                     (type-error (e) (type-error-datum e)))))
       (let ((s (map 'string #'char-upcase (make-string 5000 :initial-element #\q))))
         (print (list (length s) (subseq s 0 4) (char s 4999))))
       ;; The result is one string built from the collected characters, not pieces joined:
@@ -32288,7 +32298,7 @@ cases:
         (print (list (eq a b) a b)))
     expected: |
       ("" "a" "ab" "abc" "abcd" "abcde" "ABC" "" "xy")
-      ("xyz" :NOT-A-CHARACTER :NOT-A-CHARACTER)
+      ("xyz" (1 CHARACTER) (33 CHARACTER) (2 CHARACTER) #\b #\d 2)
       (5000 "QQQQ" #\Q)
       (7 (97 233 12354 128512 233 128512 98) 128512 T)
       "<>"
@@ -43050,13 +43060,15 @@ standalone:
       (print (handler-case (copy-list (ci-cpl-id 5))
                (type-error (e) (list (princ-to-string e) (type-error-datum e) (type-error-expected-type e)))
                (error (e) (list :not-a-type-error (princ-to-string e)))))
-      ;; A string's elements are characters: a non-character element is an error,
-      ;; from coerce and from map 'string alike, never its printed text.
+      ;; A string's elements are characters: a non-character element is a type-error
+      ;; naming no operator, from coerce, map 'string and concatenate alike, never its
+      ;; printed text.
       (print (coerce (list #\a #\b) 'string))
       (print (coerce (vector #\c #\d) 'string))
-      (print (handler-case (coerce (list #\a 1) 'string) (error () :not-a-character)))
-      (print (handler-case (coerce (vector 1 2) 'string) (error () :not-a-character)))
-      (print (handler-case (map 'string #'identity (list #\a "b")) (error () :not-a-character)))
+      (print (handler-case (coerce (list #\a 1) 'string) (type-error (e) (princ-to-string e))))
+      (print (handler-case (coerce (vector 1 2) 'string) (type-error (e) (princ-to-string e))))
+      (print (handler-case (map 'string #'identity (list #\a "b")) (type-error (e) (princ-to-string e))))
+      (print (handler-case (concatenate 'string "a" (vector #\b 2)) (type-error (e) (princ-to-string e))))
       (print (map 'string #'char-upcase "ab"))
     stdout: |
       (1 2 . 3)
@@ -43067,9 +43079,10 @@ standalone:
       ("COPY-LIST: The value 5 is not of type LIST" 5 LIST)
       "ab"
       "cd"
-      :NOT-A-CHARACTER
-      :NOT-A-CHARACTER
-      :NOT-A-CHARACTER
+      "The value 1 is not of type CHARACTER"
+      "The value 1 is not of type CHARACTER"
+      "The value \"b\" is not of type CHARACTER"
+      "The value 2 is not of type CHARACTER"
       "AB"
   # intern into a package that does not exist signals a catchable package-error
   # for a literal and a computed designator alike, and creates nothing.
