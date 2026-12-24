@@ -341,7 +341,8 @@ final class WasmBulkRuntimeBuilder {
 				tests[2], instance);
 	}
 
-	// _sym_is, _obj_is (x, id), _obj_in (x, start, span): x is a struct of the type, whose
+	// _sym_is, _obj_is (x, id), _obj_in (x, start, span): x is a struct of the type,
+	// whose
 	// first field is the id, or in the run. No site calls the one of a type the module
 	// does not have. One br_on_cast_fail is a byte less here, but three more where a
 	// module's only site takes the body in line.

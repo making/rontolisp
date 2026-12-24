@@ -573,7 +573,8 @@ public final class WasmInliner {
 		// re-materialize, and when doing so is not more bytes than the local would be.
 		byte[][] substitute = new byte[params][];
 		// The parameters from here on are pushed one instruction each, right in front of
-		// the call. The move in front of the shake wants that of all of them: with some of
+		// the call. The move in front of the shake wants that of all of them: with some
+		// of
 		// them more bodies move than the passes behind it get back.
 		int pushed = params;
 		while (pushed > 0 && at - params + pushed > 0 && isPusher(callerCode.op(at - params + pushed - 1))) {

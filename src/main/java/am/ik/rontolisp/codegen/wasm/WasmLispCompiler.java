@@ -11189,8 +11189,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The type tests that are calls: an array's, and an id's.
 		Map<Integer, am.ik.wasm.WasmRefTypeFolder.Classifier> classifiers = new HashMap<>(
 				WasmArrayKind.classifiers(arrayKindsAsked, hostImports.size()));
-		classifiers.putAll(WasmBulkRuntimeBuilder.idTestAnswers(this.usesInstances ? instanceTypeBase() : -1,
-				hostImports.size()));
+		classifiers.putAll(
+				WasmBulkRuntimeBuilder.idTestAnswers(this.usesInstances ? instanceTypeBase() : -1, hostImports.size()));
 		if (this.component) {
 			if (this.optimize.eliminatesDeadCode()) {
 				coreModule = shakeCore(coreModule, caseFoldSegments, stringRanges, hostCellHooks, funcSizeNames,

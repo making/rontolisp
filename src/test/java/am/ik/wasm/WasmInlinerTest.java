@@ -241,7 +241,8 @@ class WasmInlinerTest {
 		assertThat(decode(inlined, 1).locals()).hasSize(1);
 
 		// A constant behind the computed argument is written again by the last move
-		// alone: the one in front of the shake hands over all of them through locals.
+		// alone: the one in front of the shake would hand over both through locals, which
+		// saves nothing here.
 		byte[] squareAndAdd = body(0, w -> {
 			op(w, Instruction.GET_LOCAL, 0);
 			op(w, Instruction.GET_LOCAL, 0);
@@ -257,7 +258,7 @@ class WasmInlinerTest {
 			op(w, Instruction.CALL, 0);
 		});
 		byte[] pair = module(new int[] { 0, 2 }, List.of(squareAndAdd, both), Map.of("g", 1));
-		assertThat(decode(inlineAndValidate(pair), 1).locals()).hasSize(2);
+		assertThat(WasmInliner.inline(pair)).isSameAs(pair);
 		byte[] last = WasmInliner.inlineLast(pair, new int[0], f -> false, f -> false);
 		validate(last);
 		assertThat(opcodes(last, 1)).containsExactly(Instruction.I32_CONST, Instruction.I32_CONST, Instruction.I32_ADD,
