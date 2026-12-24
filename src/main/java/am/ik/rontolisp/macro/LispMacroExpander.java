@@ -30969,14 +30969,14 @@ public final class LispMacroExpander {
 	/**
 	 * The compile paths' {@code %gf-static-methods}: a program has no table of the
 	 * methods its dispatchers were generated from, so one naming
-	 * {@code compute-applicable-methods} gets this one, which keeps every generic it
-	 * answers for alive; any other program answers nil.
+	 * {@code compute-applicable-methods} or {@code find-method} gets this one, which
+	 * keeps every generic it answers for alive; any other program answers nil.
 	 */
 	private static List<LispVal> staticMethodsDefuns(ClosRegistry closRegistry, java.util.Set<String> placedDispatchers,
-			boolean asksApplicableMethods) {
+			boolean asksStaticMethods) {
 		LispSymbol gf = new LispSymbol("%gsm_gf");
 		List<LispVal> clauses = new java.util.ArrayList<>();
-		if (asksApplicableMethods) {
+		if (asksStaticMethods) {
 			for (ClosRegistry.GenericInfo generic : closRegistry.generics().values()) {
 				// The walk places a dispatcher under its normalized name; a generic's own
 				// name keeps the external spelling its package exports it under.
@@ -34154,7 +34154,7 @@ public final class LispMacroExpander {
 		Scans scans = Scans.of(program);
 		boolean modified = false;
 		boolean gfProtocol = scans.gfProtocol;
-		boolean asksApplicableMethods = scans.asksApplicableMethods;
+		boolean asksStaticMethods = scans.asksStaticMethods;
 		if (gfProtocol) {
 			closRegistry.enableGfProtocol();
 			List<LispVal> withGf = new java.util.ArrayList<>(GenericFunctions.forms());
@@ -34732,7 +34732,7 @@ public final class LispMacroExpander {
 			out.addAll(0, LispReader.readAllFromString(INSTANCE_TRACKING_GLOBALS_SOURCE, Features.INTERPRETER));
 		}
 		if (gfProtocol) {
-			out.addAll(staticMethodsDefuns(closRegistry, placedDispatchers, asksApplicableMethods));
+			out.addAll(staticMethodsDefuns(closRegistry, placedDispatchers, asksStaticMethods));
 		}
 		if (metaclassProtocol) {
 			out.add(mopClassFinalizedDefun(closRegistry.dynamicClasses(), lastTrackedRedefinition >= 0));
@@ -35038,7 +35038,7 @@ public final class LispMacroExpander {
 
 		final boolean gfProtocol;
 
-		final boolean asksApplicableMethods;
+		final boolean asksStaticMethods;
 
 		final boolean slotProtocol;
 
@@ -35103,7 +35103,7 @@ public final class LispMacroExpander {
 		private Scans(SymbolCensus census, Object[] r) {
 			this.census = census;
 			this.gfProtocol = (Boolean) r[0];
-			this.asksApplicableMethods = (Boolean) r[1];
+			this.asksStaticMethods = (Boolean) r[1];
 			this.slotProtocol = (Boolean) r[2];
 			this.metaclassProtocol = (Boolean) r[3];
 			this.namesMopBaseSuperclass = (Boolean) r[4];
@@ -35136,14 +35136,15 @@ public final class LispMacroExpander {
 		}
 
 		static Scans of(List<LispVal> program) {
-			java.util.Set<String> applicable = java.util.Set.of(LispNames.COMPUTE_APPLICABLE_METHODS,
-					"COMMON-LISP:" + LispNames.COMPUTE_APPLICABLE_METHODS);
+			java.util.Set<String> staticMethods = java.util.Set.of(LispNames.COMPUTE_APPLICABLE_METHODS,
+					"COMMON-LISP:" + LispNames.COMPUTE_APPLICABLE_METHODS, LispNames.FIND_METHOD,
+					"COMMON-LISP:" + LispNames.FIND_METHOD);
 			java.util.Set<String> systemGenerics = java.util.Set.copyOf(CALLABLE_SYSTEM_GENERICS);
 			// on this thread, whose last census it starts from
 			SymbolCensus census = SymbolCensus.of(program);
 			return new Scans(census, parallelScans(program.size(), new java.util.function.Supplier<?>[] {
 					() -> usesGenericFunctionProtocol(program),
-					() -> program.stream().anyMatch(f -> usesAnySymbol(f, applicable)),
+					() -> program.stream().anyMatch(f -> usesAnySymbol(f, staticMethods)),
 					() -> program.stream().anyMatch(LispMacroExpander::namesSlotProtocolGeneric),
 					() -> usesMetaclassProtocol(program), () -> namesMopBaseSuperclass(program),
 					() -> definesCloserMopFunction(program),

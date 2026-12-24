@@ -44995,6 +44995,21 @@ standalone:
         (remove-method #'gfp-fn m)
         (print (list (find-method #'gfp-fn nil '(string) nil)
                      (handler-case (gfp-fn "s") (error () :no-method)) (gfp-fn 1))))
+      ;; find-method of a defmethod's or a :method's method: its metaobject, by class and
+      ;; eql specializers. As many specializers as required arguments, whatever errorp says.
+      (defgeneric gfp-find (x y) (:method ((x symbol) y) :symbol))
+      (defparameter *gfp-find* (defmethod gfp-find :before ((x integer) (y (eql :k))) :before))
+      (flet ((find-one (qualifiers specializers &optional (errorp t))
+               (handler-case (find-method #'gfp-find qualifiers specializers errorp)
+                 (error () :signaled))))
+        (let ((integer (find-class 'integer)))
+          (print (list (eq (find-one '(:before) (list integer '(eql :k))) *gfp-find*)
+                       (eq (find-one '(:before) (list integer (intern-eql-specializer :k))) *gfp-find*)
+                       (mapcar #'class-name
+                               (method-specializers (find-one nil (mapcar #'find-class '(symbol t)))))
+                       (find-one nil (list integer (find-class t)))
+                       (find-one nil (list integer (find-class t)) nil)
+                       (find-one '(:before) (list integer) nil)))))
       ;; A defmethod's value is its method's metaobject, the one compute-applicable-methods
       ;; answers.
       (defgeneric gfp-value (x))
@@ -45021,6 +45036,7 @@ standalone:
       (NIL :SIGNALED)
       ((:STRING "s") T)
       (NIL :NO-METHOD :INTEGER)
+      (T T (SYMBOL T) :SIGNALED NIL :SIGNALED)
       ((:SYMBOL) NIL (:AROUND) T)
   # Alone: what cl-user reaches is one answer for the whole compile, and the corpus keeps
   # it pristine. A program that never leaves cl-user reads through it all the same.

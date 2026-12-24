@@ -303,9 +303,9 @@
             (setq b (cdr b)))
     same))
 
-(defun %gf-find-method (gf qualifiers specializers)
+(defun %gf-find-method (methods qualifiers specializers)
   (let ((hit nil))
-    (dolist (method (slot-value gf 'methods))
+    (dolist (method methods)
       (if (and (null hit) (equal (slot-value method 'qualifiers) qualifiers)
                (%gf-same-specializers-p (slot-value method 'specializers)
                                         specializers))
@@ -337,7 +337,8 @@
   ;; AMOP: a method with the same qualifiers and specializers is replaced, the
   ;; method joins the generic, and -- one made at run time -- its run-time table.
   (let ((old
-         (%gf-find-method gf (slot-value method 'qualifiers)
+         (%gf-find-method (slot-value gf 'methods)
+                          (slot-value method 'qualifiers)
                           (slot-value method 'specializers))))
     (if (and old (not (eq old method))) (remove-method gf old) nil))
   (setf (slot-value method 'generic-function) gf)
@@ -387,35 +388,47 @@
     (if generic (remove-method generic method) nil))
   gf)
 
+(defun %gf-static-table (gf generic)
+  ;; What only a dispatcher knows of the function GF, whose metaobject GENERIC is, if
+  ;; it has one: (precedence-order method...), nil for no dispatcher.
+  (or (%gf-static-methods
+       (if generic
+           (or (slot-value generic '%static) (slot-value generic 'name))
+           gf))
+      ;; The generic's name may now designate its metaobject, which is not
+      ;; the dispatcher %static holds.
+      (if generic (%gf-static-methods gf) nil)))
+
 (defun find-method (gf qualifiers specializers &optional (errorp t))
   (let* ((generic (%gf-designated gf))
-         (method
-          (if generic
-              (%gf-find-method generic qualifiers
-               (mapcar #'%gf-specializer-designator specializers))
-              nil)))
-    (if (or method (not errorp))
-        method
-        (error
-         "There is no method on ~S with qualifiers ~S and specializers ~S." gf
-         qualifiers specializers))))
+         (methods
+          (append (if generic (slot-value generic 'methods) nil)
+                  (remove nil (cdr (%gf-static-table gf generic)))))
+         (specializers (mapcar #'%gf-specializer-designator specializers))
+         (method (%gf-find-method methods qualifiers specializers)))
+    (cond (method method)
+          ;; CLHS: one specializer per required argument, whatever errorp says.
+          ((and methods
+                (/= (length specializers)
+                    (length (slot-value (car methods) 'specializers))))
+           (error
+            "The generic function ~S does not take ~D required arguments, the number of specializers ~S."
+            gf (length specializers) specializers))
+          (errorp
+           (error
+            "There is no method on ~S with qualifiers ~S and specializers ~S."
+            gf qualifiers specializers))
+          (t nil))))
 
 (defgeneric compute-applicable-methods (generic-function arguments))
 
 (defmethod compute-applicable-methods (gf arguments)
   ;; Most specific first; between equals the newest first, as a generic's metaobject
-  ;; lists its methods. The metaobject has what add-method saw, %gf-static-methods
-  ;; (see LispMacroExpander.staticMethodsForm) what only a dispatcher knows. No
+  ;; lists its methods. The metaobject has what add-method saw, %gf-static-table
+  ;; what only a dispatcher knows (LispMacroExpander.staticMethodsForm). No
   ;; dispatcher calls this: a method on it changes what a caller of it sees.
   (let* ((generic (%gf-designated gf))
-         (static
-          (or (%gf-static-methods
-               (if generic
-                   (or (slot-value generic '%static) (slot-value generic 'name))
-                   gf))
-              ;; The generic's name may now designate its metaobject, which is not
-              ;; the dispatcher %static holds.
-              (if generic (%gf-static-methods gf) nil)))
+         (static (%gf-static-table gf generic))
          (order
           (if (car static)
               (car static)
