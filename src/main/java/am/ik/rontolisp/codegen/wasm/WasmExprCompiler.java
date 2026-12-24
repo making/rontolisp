@@ -152,6 +152,13 @@ final class WasmExprCompiler {
 		if (ctx.asyncResume == null && expr instanceof LispCons cons && cons.isProperList()
 				&& cons.car() instanceof LispSymbol sym) {
 			if (LispNames.SETF.equals(sym.name())) {
+				LispVal pairs = LispMacroExpander.setfPairs(cons);
+				if (pairs != null) {
+					// Each pair as a setf of its own, so the store below is asked of
+					// every one.
+					compileForEffect(pairs, ctx);
+					return;
+				}
 				LispCons knownArrayStore = WasmArrayCompiler.nonStringArefStore(cons, ctx);
 				if (knownArrayStore != null) {
 					// A variable place whose array kind is pinned down cannot be a
@@ -2464,8 +2471,12 @@ final class WasmExprCompiler {
 			case LispNames.RPLACA -> WasmRplacaCompiler.compile(cons, ctx);
 			case LispNames.RPLACD -> WasmRplacdCompiler.compile(cons, ctx);
 			case LispNames.SETF -> {
-				LispCons knownArrayStore = WasmArrayCompiler.nonStringArefStore(cons, ctx);
-				if (knownArrayStore != null) {
+				LispVal pairs = LispMacroExpander.setfPairs(cons);
+				LispCons knownArrayStore = pairs != null ? null : WasmArrayCompiler.nonStringArefStore(cons, ctx);
+				if (pairs != null) {
+					compileExpansion(pairs, ctx, tail);
+				}
+				else if (knownArrayStore != null) {
 					// The variable place's pinned array kind makes the expansion's
 					// stringp/schar-set branch dead; the %aset answers the value as
 					// stored, which IS the setf value here.

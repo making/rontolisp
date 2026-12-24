@@ -1517,20 +1517,30 @@ final class WasmArrayCompiler {
 	 * non-string array kind, rewritten to the {@code (%aset var idx value)} the setf
 	 * expansion would reach -- minus the {@code stringp}/{@code schar-set} branch the
 	 * expansion wraps around a variable place (a string is a rank-1 character array, but
-	 * a value of this kind cannot be one). Null for every other shape, which keeps the
-	 * ordinary expansion.
+	 * a value of this kind cannot be one). A {@code (:type (vector ...))} struct
+	 * accessor's place is the element it names
+	 * ({@link LispMacroExpander#typedVectorSlotPlace}). Null for every other shape, which
+	 * keeps the ordinary expansion.
+	 *
+	 * <p>
+	 * The branch costs more than its test where the value is a long raw chain: each arm
+	 * is the value's first use and neither dominates what follows, so the engine computes
+	 * the chain in both and again after them ({@code .kb/wasm-int-fusion.md}, "A value
+	 * first used in two arms").
 	 */
 	static @Nullable LispCons nonStringArefStore(LispCons setfCons, WasmLispCompiler.Ctx ctx) {
 		if (!setfCons.isProperList()) {
 			return null;
 		}
 		List<LispVal> parts = setfCons.toList();
-		if (parts.size() != 3 || !(parts.get(1) instanceof LispCons place) || !place.isProperList()
-				|| !(place.car() instanceof LispSymbol head)) {
+		if (parts.size() != 3 || !(parts.get(1) instanceof LispCons written) || !written.isProperList()
+				|| !(written.car() instanceof LispSymbol head)) {
 			return null;
 		}
 		String op = localName(head.name());
-		if (!LispNames.AREF.equals(op) && !LispNames.SVREF.equals(op)) {
+		LispCons place = LispNames.AREF.equals(op) || LispNames.SVREF.equals(op) ? written
+				: LispMacroExpander.typedVectorSlotPlace(written, ctx.structAccessors);
+		if (place == null) {
 			return null;
 		}
 		List<LispVal> placeParts = place.toList();

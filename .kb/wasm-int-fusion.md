@@ -158,6 +158,38 @@ or checked step; `fastBails` mirrors `emitFast`'s choices) emits its fast path a
   holding `eval` a celled root proves no range and no celled site is free of bails; "A leaf
   compiled twice" recovers it.
 
+## A value first used in two arms
+
+**A raw local's value is a pure expression to the engine, and Cranelift computes a pure value
+where it is first used: first used in the two arms of a branch, it is computed in both, and
+again by whatever follows, since neither arm dominates that.** An exact local's expression runs
+through every assignment since its last join (a whole unrolled compression), so each such
+branch repeats all of it. Fuel is blind to it -- the wasm is the same instructions -- and the
+guest profiler too; the function's machine code and the CPU time are not.
+
+- **Found 2026-12-24** (wasmtime 51, Xeon E5-2697A v4): ironclad's `update-sha256-block` stores
+  its eight registers through `(setf (sha256-regs-a regs) ..)`, whose expansion asked `stringp`
+  of the vector around the store. The 64 rounds stood 16 times in the function (the round's one
+  `shl $0x1a` 1,000 times in 361 KB of machine code), eight of them on the path taken.
+- **The stores are single-armed where a declaration pins the vector**: `nonStringArefStore`
+  (both backends) writes the `%aset` of `(setf (aref v i) x)`, of a `(:type (vector ..))`
+  struct accessor's place (`LispMacroExpander.typedVectorSlotPlace`) and of each pair of a
+  `setf` of several (`setfPairs`: split before the expansion, which expands the pairs out of the
+  backend's sight).
+- A site that can bail has the same two arms, its fast path and its fallback: the snapshot
+  barrier ("Ranges, and sites with nothing to bail on").
+- **Not closed**: an undeclared variable's `(setf (aref v i) x)` keeps the arms, and so does any
+  branch of a program whose two arms read a long raw chain first. A barrier at each would cost
+  every program its bytes; none was measured in a hot path yet.
+- **How to see it**: a function's machine bytes over its wasm bytes (`nm -n` of the `.cwasm`
+  beside `-Drontolisp.wasm.debug-func-sizes`) -- 2.4 for a fused body, 5 to 8 for code over
+  references, 16 for the repeated compression -- and the count of an instruction a round has
+  once in `objdump -d`.
+- Pins: `testsupport/DeclaredIntegerProgram`'s `mix` (its accessor stores, one pair and two to a
+  `setf`, compile to the bytes of the `aref` spelling at default and size:
+  `WasmLispCompilerIntegrationTest.fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath`,
+  `JvmLispCompilerTest.aDeclaredIntegerLeafIsCastAndAMethodWithNothingElseToBailOnHasNoFallback`).
+
 ## Declared leaves
 
 - **A declared leaf has no bail** (`ExprLeaf.trusted`): a variable a declaration gives an integer
