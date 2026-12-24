@@ -1344,8 +1344,17 @@ final class JavaResumable {
 		return value;
 	}
 
-	/** Whether two forms are the same reading of a variable or of a slot of one. */
+	/**
+	 * Whether two forms are the same reading of a variable or of a slot of one, whatever
+	 * either is declared ({@code (the type form)} reads as its form).
+	 */
 	private static boolean same(LispVal one, LispVal other) {
+		if (is(one, "THE") && elements(one).size() == 3) {
+			return same(elements(one).get(2), other);
+		}
+		if (is(other, "THE") && elements(other).size() == 3) {
+			return same(one, elements(other).get(2));
+		}
 		if (one instanceof LispSymbol a && other instanceof LispSymbol b) {
 			return a.name().equals(b.name());
 		}

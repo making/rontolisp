@@ -1215,7 +1215,7 @@ final class WasmArrayRuntimeBuilder {
 		// for the VIEW while it was still a view -- a view owns no storage, so its
 		// elements are the target's and its element type is the target's, resolved the
 		// same way through the same chain (WasmArrayCompiler's
-		// emitRememberedElementType). Copying it here is therefore not a CHANGE of an
+		// emitStorageElementType). Copying it here is therefore not a CHANGE of an
 		// existing array's element type (an array's element type never changes) but the
 		// only way to keep the answer: once the displacement drops there is no chain
 		// left to walk. The JVM carries the same fact in its own header (7 -> 4 for a

@@ -7111,11 +7111,14 @@ class LispEvaluatorTest {
 				      (type-of (make-array 4 :element-type '(unsigned-byte 8)))
 				      (type-of (make-array 4 :fill-pointer 0))
 				      (type-of (make-array 4 :adjustable t))
-				      (type-of "abc"))
+				      (type-of "abc")
+				      (type-of (list 1 2))
+				      (type-of #'car)
+				      (type-of (lambda (x) x)))
 				""");
 		assertThat(types.print()).isEqualTo("((SIMPLE-VECTOR 4) (SIMPLE-ARRAY T (2 3)) (SIMPLE-ARRAY T NIL)"
 				+ " (SIMPLE-ARRAY SINGLE-FLOAT (4)) (SIMPLE-ARRAY DOUBLE-FLOAT (2 2))"
-				+ " (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING)");
+				+ " (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (VECTOR T 4) (VECTOR T 4) STRING CONS FUNCTION FUNCTION)");
 		LispVal tests = evalMulti("""
 				(list (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 2)))
 				      (typep (make-array '(2 2) :element-type 'single-float) '(simple-array single-float (2 3)))
@@ -23370,6 +23373,7 @@ class LispEvaluatorTest {
 		// adjust-array with :displaced-to on an :adjustable SOURCE turns the source
 		// into the displaced view IN PLACE (eq), like any other adjustable adjustment --
 		// matching the three compile paths, pinned by the ci-spec cross-backend twins.
+		// Another rank than the array's is refused.
 		assertThat(evalMulti("""
 				(setq a0 (make-array 7 :initial-contents (list 1 2 3 4 5 6 7)))
 				(setq a1 (make-array 5 :adjustable t :initial-contents (list 'a 'b 'c 'd 'e)))
@@ -23382,8 +23386,9 @@ class LispEvaluatorTest {
 				(setq tg (make-array 4 :element-type 'character :initial-contents "wxyz"))
 				(setq ss (adjust-array s 2 :displaced-to tg))
 				(list (eq s ss) ss (stringp ss) (array-dimensions s) (adjustable-array-p s)
-				      (multiple-value-list (array-displacement s)))
-				""").print()).isEqualTo("(T \"wx\" T (2) T (\"wxyz\" 0))");
+				      (multiple-value-list (array-displacement s))
+				      (handler-case (adjust-array s '(1 2) :displaced-to tg) (error () :refused)))
+				""").print()).isEqualTo("(T \"wx\" T (2) T (\"wxyz\" 0) :REFUSED)");
 	}
 
 	@Test
@@ -23755,9 +23760,8 @@ class LispEvaluatorTest {
 
 	@Test
 	void displacedStringViewAliasesTheTargetString() {
-		// The TARGET decides the shape: displacing onto a string answers a STRING view,
-		// not a bare array view, so it is stringp, prints as a string and writes through
-		// to the target's buffer.
+		// Displacing onto a string answers a STRING view, not a bare array view, so it is
+		// stringp, prints as a string and writes through to the target's buffer.
 		assertThat(evalMulti("""
 				(setq s (copy-seq "abcdef"))
 				(setq v (make-array 3 :element-type 'character :displaced-to s
@@ -23780,6 +23784,16 @@ class LispEvaluatorTest {
 				(multiple-value-bind (tgt off) (array-displacement w)
 				  (list w v s (eq tgt v) off))
 				""").print()).isEqualTo("(\"Ze\" \"bcZe\" \"abcZef\" T 2)");
+		// Of a rank other than 1 the view is the array it says it is, which stores
+		// characters only, and a rank-1 view of that one is a string again.
+		assertThat(evalMulti("""
+				(setq s (copy-seq "abcdef"))
+				(setq a (make-array '(2 2) :element-type 'character :displaced-to s :displaced-index-offset 1))
+				(setq r (make-array 2 :element-type 'character :displaced-to a :displaced-index-offset 1))
+				(setf (aref a 0 1) #\\- (char r 1) #\\+)
+				(list (stringp a) (vectorp a) a (stringp r) r s (eq (array-displacement r) a)
+				      (handler-case (setf (aref a 0 0) 1) (type-error (c) (type-error-datum c))))
+				""").print()).isEqualTo("(NIL NIL #2A((#\\b #\\-) (#\\+ #\\e)) T \"-+\" \"ab-+ef\" T 1)");
 	}
 
 	@Test

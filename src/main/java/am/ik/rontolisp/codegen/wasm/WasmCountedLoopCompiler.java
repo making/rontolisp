@@ -760,6 +760,46 @@ final class WasmCountedLoopCompiler {
 		return values;
 	}
 
+	/**
+	 * Whether any form in the list assigns the variable {@code name} itself: a modify
+	 * form with the bare name among its places. A store through a place that names it --
+	 * {@code (setf (aref name i) v)} -- writes what the variable holds, and assigns the
+	 * variable only where that is a string, which {@link #assignsName} counts and this
+	 * does not. As blind to scope and quoting as the rest.
+	 * @param forms the forms the name is bound over
+	 * @param name the variable
+	 * @return whether a form assigns it
+	 */
+	static boolean rebindsName(List<LispVal> forms, String name) {
+		for (LispVal form : forms) {
+			if (rebindsName(form, name)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean rebindsName(LispVal form, String name) {
+		if (!(form instanceof LispCons cons)) {
+			return false;
+		}
+		if (cons.car() instanceof LispSymbol head && cons.isProperList() && MODIFY_OPERATORS.contains(head.name())) {
+			for (LispVal place : places(head.name(), cons.toList())) {
+				if (place instanceof LispSymbol sym && name.equals(sym.name())) {
+					return true;
+				}
+			}
+		}
+		LispVal cur = cons;
+		while (cur instanceof LispCons cell) {
+			if (rebindsName(cell.car(), name)) {
+				return true;
+			}
+			cur = cell.cdr();
+		}
+		return false;
+	}
+
 	/** Whether any form in the list could assign {@code name}. */
 	static boolean assignsName(List<LispVal> forms, String name) {
 		for (LispVal form : forms) {
