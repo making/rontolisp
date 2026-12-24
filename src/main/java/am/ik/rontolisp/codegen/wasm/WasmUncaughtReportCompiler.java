@@ -181,8 +181,8 @@ final class WasmUncaughtReportCompiler {
 		}
 		String condVar = "__uc_cond$" + condSlot;
 		String msgVar = "__uc_msg$" + msgSlot;
-		ctx.locals.put(condVar, condSlot);
-		ctx.locals.put(msgVar, msgSlot);
+		ctx.bindLocal(condVar, condSlot);
+		ctx.bindLocal(msgVar, msgSlot);
 		try {
 			WasmExprCompiler.compileExpr(reportForm(new LispSymbol(condVar), new LispSymbol(msgVar), ctx, reporter),
 					ctx);

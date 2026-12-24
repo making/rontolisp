@@ -265,7 +265,7 @@ final class WasmInstanceCompiler {
 		int index = literalIndex(args.get(2), LispNames.OBJ_SET);
 		String key = (LispNames.OBJ_SET + " " + index + " " + shared.print()).intern();
 		int function = WasmQuoteCompiler.sharedFunction(key, ctx, 2, body -> {
-			body.locals.put(SHARED_OBJECT.name(), 1);
+			body.bindLocal(SHARED_OBJECT.name(), 1);
 			getLocal(body, 1);
 			emitChecked(body, shared, () -> {
 				pushCellIndex(body, index);

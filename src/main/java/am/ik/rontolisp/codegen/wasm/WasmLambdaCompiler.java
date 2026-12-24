@@ -12,6 +12,7 @@ import java.util.Set;
 import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.compiler.DefinedCallArity;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
@@ -82,6 +83,7 @@ final class WasmLambdaCompiler {
 		int funcIndex = ctx.userFuncBase + ctx.numDefuns + ctx.lambdaDecls.size();
 		ctx.lambdaDecls.add(new WasmLispCompiler.LambdaInfo(funcId, methodName, paramNames, nf.variadic(),
 				nf.optionals(), bodyExprs, new ArrayList<>(freeVars), funcIndex, null));
+		ctx.designatorFlow.compiles(cons, funcId);
 		WasmUncaughtLocations.registerLambda(funcId, cons, bodyExprs, ctx);
 		if (ctx.writtenIn != null) {
 			ctx.lambdaWrittenIn.put(funcId, ctx.writtenIn);
@@ -106,6 +108,7 @@ final class WasmLambdaCompiler {
 		// lambda is only ever reached through a dispatcher, so its case must stay --
 		// but only when some emitted body actually builds the closure.
 		ctx.noteFunctionValue(funcId);
+		ctx.designatorFlow.captures(funcId, freeVarList, ctx);
 		WasmValueNumbers.write(ctx.writer, funcId, ctx.lateFuncIds);
 
 		// Build env as cons list of cells for captured variables
@@ -202,7 +205,7 @@ final class WasmLambdaCompiler {
 			if (capturedParams.contains(name)) {
 				WasmEmitHelper.emitNewCell(ctx);
 			}
-			int slot = ctx.allocLocal(name);
+			int slot = ctx.allocLocal(name, i < supplied ? callArgs.get(i + 1) : LispNil.INSTANCE);
 			ctx.writer.write(Instruction.SET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(slot);
 			bindName(name, capturedParams.contains(name), ctx);
@@ -219,7 +222,7 @@ final class WasmLambdaCompiler {
 				extraSlots.add(s);
 			}
 			String restName = paramNames.get(positional);
-			int restSlot = ctx.allocLocal(restName);
+			int restSlot = ctx.allocLocal(restName, null);
 			ctx.writer.write(Instruction.REF_NULL);
 			ctx.writer.writeHeapType(Type.EQ.code());
 			ctx.writer.write(Instruction.SET_LOCAL);

@@ -1500,11 +1500,11 @@ final class WasmUncaughtLocations {
 		String lineVar = "__uc_line$" + lineSlot;
 		String nameVar = "__uc_name$" + nameSlot;
 		String hopsVar = "__uc_hops$" + hopsSlot;
-		ctx.locals.put(fileVar, fileSlot);
-		ctx.locals.put(lineVar, lineSlot);
-		ctx.locals.put(nameVar, nameSlot);
+		ctx.bindLocal(fileVar, fileSlot);
+		ctx.bindLocal(lineVar, lineSlot);
+		ctx.bindLocal(nameVar, nameSlot);
 		if (hopsSlot >= 0) {
-			ctx.locals.put(hopsVar, hopsSlot);
+			ctx.bindLocal(hopsVar, hopsSlot);
 		}
 		try {
 			LispVal files = module.filesDatum;

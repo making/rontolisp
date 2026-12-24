@@ -31,6 +31,17 @@ did to the forms a compile reads (`grep -v '^#+rontolisp-interpreter ' dump.lisp
 real run. It evaluates a form at a time, so a definition later in the file is not read
 ahead (one case differs by that alone). Each run takes about half a minute and 1.7 GB.
 
+## The corpus and its dump compiled as one program (the JVM)
+
+```bash
+java -cp TESTS Stage.java WORK/jvmsrc WORK/jvmdump && cp WORK/ci-marked.lisp WORK/jvmsrc/ && cp WORK/dump.lisp WORK/jvmdump/
+(cd WORK/jvmsrc && java -Xmx10g -cp CLASSES am.ik.rontolisp.cli.RontoLispCli ci-marked.lisp -o Test.class && java -Xss512m Test alpha beta > ../jvmsrc.out)
+(cd WORK/jvmdump && java -Xmx10g -cp CLASSES am.ik.rontolisp.cli.RontoLispCli dump.lisp -o Test.class && timeout 600 java -Xss512m Test alpha beta > ../jvmdump.out)
+python3 cmp.py WORK/jvmsrc.out WORK/jvmdump.out list
+```
+
+Each compile takes about two minutes. Where the dump's stops (2026-12-25): the item's "Left".
+
 ## One case at a time, on the interpreter and the JVM
 
 ```bash

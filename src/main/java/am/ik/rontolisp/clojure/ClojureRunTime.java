@@ -145,57 +145,125 @@ public final class ClojureRunTime {
 	 * @return {@code true} when one is reached
 	 */
 	static boolean reachesAny(List<LispVal> forms, Set<LispVal> mapped) {
-		Map<String, List<LispVal>> definitions = new HashMap<>();
-		Deque<LispVal> pending = new ArrayDeque<>();
-		Deque<LispVal> top = new ArrayDeque<>(forms);
-		while (!top.isEmpty()) {
-			LispVal form = top.pop();
+		Reach reach = new Reach(mapped);
+		reach.join(forms);
+		return reach.reaches();
+	}
+
+	/**
+	 * What {@link #reachesAny} asks, of a program's forms as they join it: the forms so
+	 * far run in the whole program too, so once they reach a verb the program does. A
+	 * closed pass asks after each namespace it loads and each top-level datum, and stops
+	 * where the answer turns true ({@code ClojureLowering.lowerWhole}): what it lowers
+	 * from there on, the open pass lowers again.
+	 */
+	static final class Reach {
+
+		private final Set<LispVal> mapped;
+
+		private final Map<String, List<LispVal>> definitions = new HashMap<>();
+
+		/** The names the code reached so far names, defined yet or not. */
+		private final Set<String> named = new HashSet<>();
+
+		private final Set<LispVal> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+
+		private boolean reaches;
+
+		/**
+		 * @param mapped the core var forms a namespace's mapping lists, by identity, as
+		 * the lowering notes them
+		 */
+		Reach(Set<LispVal> mapped) {
+			this.mapped = mapped;
+		}
+
+		/**
+		 * Top-level forms joining the program: a {@code progn}'s members each, a
+		 * {@code defun} reached where the code so far names it, any other form run.
+		 * @param forms the forms
+		 */
+		void join(List<LispVal> forms) {
+			for (LispVal form : forms) {
+				join(form);
+			}
+		}
+
+		private void join(LispVal form) {
+			if (this.reaches) {
+				return;
+			}
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head) {
 				if (head.name().equals("PROGN")) {
-					List<LispVal> members = new ArrayList<>();
 					for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
-						members.add(cell.car());
+						join(cell.car());
 					}
-					for (int i = members.size() - 1; i >= 0; i--) {
-						top.push(members.get(i));
-					}
-					continue;
+					return;
 				}
 				if (head.name().equals("DEFUN") && cons.cdr() instanceof LispCons named
 						&& named.car() instanceof LispSymbol name) {
-					definitions.computeIfAbsent(name.name(), ignored -> new ArrayList<>()).add(form);
-					continue;
+					if (this.seen.contains(cons)) {
+						return;
+					}
+					List<LispVal> defined = this.definitions.computeIfAbsent(name.name(), ignored -> new ArrayList<>());
+					if (!containsSame(defined, form)) {
+						defined.add(form);
+						if (this.named.contains(name.name())) {
+							run(form);
+						}
+					}
+					return;
 				}
 			}
-			pending.push(form);
+			run(form);
 		}
-		Set<LispVal> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-		Set<String> reached = new HashSet<>();
-		while (!pending.isEmpty()) {
-			LispVal form = pending.pop();
-			if (form instanceof LispCons cons) {
-				if (!seen.add(cons) || mapped.contains(cons)
-						|| cons.car() instanceof LispSymbol head && ROOT_NOTES.contains(head.name())) {
-					continue;
-				}
-				LispVal rest = cons;
-				while (rest instanceof LispCons cell && (cell == cons || seen.add(cell))) {
-					pending.push(cell.car());
-					rest = cell.cdr();
-				}
-				pending.push(rest);
-			}
-			else if (form instanceof LispSymbol symbol) {
-				if (ENTRIES.contains(symbol.name())) {
+
+		private static boolean containsSame(List<LispVal> forms, LispVal form) {
+			for (LispVal other : forms) {
+				if (other == form) {
 					return true;
 				}
-				List<LispVal> defined = definitions.get(symbol.name());
-				if (defined != null && reached.add(symbol.name())) {
-					pending.addAll(defined);
+			}
+			return false;
+		}
+
+		private void run(LispVal root) {
+			Deque<LispVal> pending = new ArrayDeque<>();
+			pending.push(root);
+			while (!pending.isEmpty()) {
+				LispVal form = pending.pop();
+				if (form instanceof LispCons cons) {
+					if (!this.seen.add(cons) || this.mapped.contains(cons)
+							|| cons.car() instanceof LispSymbol head && ROOT_NOTES.contains(head.name())) {
+						continue;
+					}
+					LispVal rest = cons;
+					while (rest instanceof LispCons cell && (cell == cons || this.seen.add(cell))) {
+						pending.push(cell.car());
+						rest = cell.cdr();
+					}
+					pending.push(rest);
+				}
+				else if (form instanceof LispSymbol symbol) {
+					if (ENTRIES.contains(symbol.name())) {
+						this.reaches = true;
+						return;
+					}
+					if (this.named.add(symbol.name())) {
+						List<LispVal> defined = this.definitions.get(symbol.name());
+						if (defined != null) {
+							pending.addAll(defined);
+						}
+					}
 				}
 			}
 		}
-		return false;
+
+		/** Whether the forms so far reach a verb. */
+		boolean reaches() {
+			return this.reaches;
+		}
+
 	}
 
 	/**

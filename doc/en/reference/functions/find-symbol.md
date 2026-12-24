@@ -6,7 +6,7 @@ Like [`intern`](intern.md) but never creates: returns the symbol `package` -- th
 
 A value that is no string signals a `type-error` naming the operator (`FIND-SYMBOL: The value 5 is not of type STRING`). On the wasm-GC backends that needs a program with a catching form; without one the argument is not checked.
 
-Deviations from Common Lisp: on the compiled backends (JVM/WASM) only a **literal** string can answer `nil` for a read/compile-time package — the check is folded at compile time against the compile-time view (cl symbols plus the program's own `defun`s), so runtime-defined variables and macros are not visible there (the interpreter checks the live image, including global variables and `defmacro` macros). A computed name is interned instead, so it always yields a symbol, and its status is read off the spelling that lowering builds rather than from the image: in a `defpackage` of the program a name it does not export is built `PKG::NAME` (`:internal`, `eq` to its double-colon literal) and an exported one answers `PKG:NAME` (`:external`); a bare one is `:internal`. What the package itself records or reaches from another package answers as on the interpreter, literal or computed: a symbol it imports (`:import-from`, a re-export), a symbol it inherits through `:use` (the used package's symbol, `:inherited`), and a member its `defpackage` records (`:shadow`, `:intern`). So does a standard name a package reaches through `cl` -- the `cl` symbol, `:inherited` -- under a computed name or package as under a literal one: a program with such a lookup carries a table of the standard names. Two corners keep the built answer: a computed designator naming a pre-seeded shim package (`uiop`, `bordeaux-threads`, `closer-common-lisp`) builds `PKG:NAME` (or answers the internal symbol of that name the program holds, as [`intern`](intern.md) does), and the one-argument form's status for a computed standard name stays `:internal` unless a multiple-value form reads it in place or the program carries the table anyway. A package the program creates with [`make-package`](make-package.md) is the exception: its member table is consulted on every backend, so `nil` before an intern and the symbol after hold there whatever the arguments. A name the program only read is not in the tables a compiled program carries: a lookup of it at run time answers the built spelling like any other name, while one in a macro body runs as the program compiles and sees it as the interpreter does. The function object `#'find-symbol` answers the same two values; on the compiled backends its arguments are computed ones.
+Deviations from Common Lisp: on the compiled backends (JVM/WASM) a package the program defines -- with a `defpackage` of its own or of a system it loads -- answers as on the interpreter, whatever spells the name and the package: the symbol for a name it has, and `nil` with a `nil` status for one it does not. It has what its source read under it (a parameter, a quoted datum, a `pkg::name` written elsewhere), what a definition derives without reading it (the constructor, copier, predicate and accessors of a `defstruct`), what it imports or inherits (a standard name through `cl` included: a program with such a lookup carries a table of the standard names), and what an [`intern`](intern.md) made while the program ran. The table a compiled program carries is the whole program's from the start, so a name a later form reads is found before that form runs. Elsewhere a name nothing answers is still **built** into a symbol. In `cl-user` a computed name always yields a symbol (`:internal`; so does one looked up in `cl` itself, `:external`, which is not checked against the standard's list), and a literal one is folded as the program compiles, against the `cl` symbols, what the program read and its own `defun`s -- a variable or a macro defined as the program runs is not seen there (the interpreter checks the live image). In a pre-seeded package (`uiop`, `bordeaux-threads`, `closer-common-lisp`) a computed name builds `PKG:NAME` (`:external`), or answers the internal symbol of that name the program holds, as [`intern`](intern.md) does. A package of the program's own is built into as well (`PKG::NAME`, `:internal`) where the compiler does not know everything it holds: in a JVM program whose classes are linked as it runs (a Clojure program that evaluates forms), and in a package that source of the implementation's own reads into. The one-argument form's status for a computed standard name stays `:internal` unless a multiple-value form reads it in place or the program carries the table of the standard names anyway. A package the program creates with [`make-package`](make-package.md) keeps its member table on every backend. A lookup in a macro body runs as the program compiles and sees what the interpreter sees. The function object `#'find-symbol` answers the same two values; on the compiled backends its arguments are computed ones.
 
 With `common-lisp` (or `cl`) as the package, the answer is the **standard's** name list: CLHS 11.1.2.1 makes the package export all 978 standard names, so a name is found whether or not rontolisp implements an operator behind one. Being exported is not being defined — `fboundp`, `macro-function` and `special-operator-p` still answer `nil` for such a name, calling it still signals `undefined-function`, and a program may still `defun` it. A package that uses `cl` inherits those names the same way (`:inherited`), and `t` and `nil` come back as themselves.
 
@@ -43,7 +43,7 @@ A second value reports the ANSI accessibility status of the name in that package
 
 ```lisp
 (handler-case (find-symbol "X" "NO-SUCH-PKG")
-  (package-error (e) (package-error-package e))) ; => :NO-SUCH-PKG
+  (package-error (e) (package-error-package e))) ; => "NO-SUCH-PKG"
 ```
 
 ```lisp
@@ -67,6 +67,18 @@ A second value reports the ANSI accessibility status of the name in that package
 (defun op-kind (form) (case (car form) (add :sum) (t :other)))
 (in-package :cl-user)
 (multiple-value-list (find-symbol "ADD" :fs-read)) ; => (FS-READ::ADD :INTERNAL)
+```
+
+```lisp
+(defpackage :fs-own (:use :cl))
+(in-package :fs-own)
+(defstruct pt x)
+(in-package :cl-user)
+(defun fs-find (a b) (multiple-value-list (find-symbol (concatenate 'string a b) :fs-own)))
+(fs-find "MAKE-" "PT") ; => (FS-OWN::MAKE-PT :INTERNAL)
+(fs-find "MAKE-" "LINE") ; => (NIL NIL)
+(multiple-value-list (intern "LINE" :fs-own)) ; => (FS-OWN::LINE NIL)
+(fs-find "LI" "NE") ; => (FS-OWN::LINE :INTERNAL)
 ```
 
 ```lisp

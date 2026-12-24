@@ -135,6 +135,13 @@
 
 (defgeneric (setf rontolisp:stream-file-position) (position stream))
 
+;; What a stream reads: what stream-element-type answers, and what read-sequence
+;; fills a list or a general vector with. A generic of its own, since
+;; stream-element-type is a name a program may own; a composite stream answers for
+;; its input component.
+
+(defgeneric rontolisp::%gray-element-type (stream))
+
 ;; Default methods: element-at-a-time fallbacks mirroring full Gray's
 ;; defaults, so a class defining only the element generics still answers
 ;; read-line and the sequence built-ins. The loops are plain defuns so the
@@ -185,52 +192,55 @@
                c))))
 
 (defun rontolisp::%gray-default-read-line (stream)
-  (let ((acc "") (result nil) (missing nil) (done nil))
-    (do ()
-        (done (if (eq result :eof) :eof (%quiet-values result missing)))
-      (let ((c (rontolisp::%gray-read-char-1 stream)))
-        (cond ((eq c :eof)
-               (setq result (if (string= acc "") :eof acc))
-               (setq missing t)
-               (setq done t))
-              ((char= c #\Newline)
-               (setq result acc)
-               (setq done t))
-              (t (setq acc (concatenate 'string acc (%string c)))))))))
+  (do ((acc "" (concatenate 'string acc (%string c)))
+       (c
+        (rontolisp::%gray-read-char-1 stream)
+        (rontolisp::%gray-read-char-1 stream)))
+      ((or (eq c :eof) (char= c #\Newline))
+       (if (eq c :eof)
+           (if (string= acc "") :eof (%quiet-values acc t))
+           (%quiet-values acc nil)))))
 
+;; A string takes characters and a packed vector octets; a list or a general vector
+;; takes what %gray-element-type answers. A list is walked from its head, the cells
+;; ahead of START passed over.
 (defun rontolisp::%gray-default-read-sequence (stream sequence start end)
-  (let ((i start) (done nil) (chars (stringp sequence)))
-    (do ()
-        ((or done (>= i end)) i)
-      (let ((elt
-             (if chars
-                 (rontolisp::%gray-read-char-1 stream)
-                 (rontolisp:stream-read-byte stream))))
-        (if (eq elt :eof)
-            (setq done t)
-            (progn
-              (setf (aref sequence i) elt)
-              (setq i (+ i 1))))))))
+  (let ((chars
+         (if (typep sequence '(or list (vector t)))
+             (eq (rontolisp::%gray-element-type stream) 'character)
+             (stringp sequence))))
+    (do ((i (if (consp sequence) 0 start) (+ i 1)))
+        ((>= i end) i)
+      (if (>= i start)
+          (let ((elt
+                 (if chars
+                     (rontolisp::%gray-read-char-1 stream)
+                     (rontolisp:stream-read-byte stream))))
+            (if (eq elt :eof) (return i))
+            (if (consp sequence)
+                (rplaca sequence elt)
+                (setf (aref sequence i) elt))))
+      (if (consp sequence) (setq sequence (cdr sequence))))))
 
 ;; A string goes to stream-write-string in one call, as in SBCL, so a class that
-;; defines only that method receives the range; bytes go one at a time.
+;; defines only that method receives the range; the elements of anything else go one at
+;; a time, a character to stream-write-char and an octet to stream-write-byte.
 (defun rontolisp::%gray-default-write-sequence (stream sequence start end)
   (if (stringp sequence)
-      (progn
-        (rontolisp:stream-write-string stream sequence start end)
-        sequence)
-      (let ((i start))
-        (do ()
-            ((>= i end) sequence)
-          (rontolisp:stream-write-byte stream (aref sequence i))
-          (setq i (+ i 1))))))
+      (rontolisp:stream-write-string stream sequence start end)
+      (let ((elements (if (consp sequence) (coerce sequence 'vector) sequence)))
+        (do ((i start (+ i 1)))
+            ((>= i end))
+          (let ((elt (aref elements i)))
+            (if (characterp elt)
+                (rontolisp:stream-write-char stream elt)
+                (rontolisp:stream-write-byte stream elt))))))
+  sequence)
 
 (defun rontolisp::%gray-default-write-string (stream string start end)
-  (let ((i (if start start 0)) (n (if end end (length string))))
-    (do ()
-        ((>= i n) string)
-      (rontolisp:stream-write-char stream (aref string i))
-      (setq i (+ i 1)))))
+  (do ((i start (+ i 1)) (n (if end end (length string))))
+      ((>= i n) string)
+    (rontolisp:stream-write-char stream (char string i))))
 
 (defun rontolisp::%gray-default-write-char (stream character)
   (rontolisp:stream-write-string stream (%string character) 0 1)
@@ -276,7 +286,7 @@
 
 (defmethod rontolisp:stream-write-string ((stream
                                            rontolisp:fundamental-character-output-stream)
-                                          string &optional start end)
+                                          string &optional (start 0) end)
   (rontolisp::%gray-default-write-string stream string start end))
 
 (defmethod rontolisp:stream-write-char
@@ -349,6 +359,26 @@
 (defmethod rontolisp:stream-clear-input
     ((stream rontolisp:fundamental-character-input-stream))
   nil)
+
+;; A stream that subclasses a CHARACTER base class answers `character`, even
+;; when it subclasses a binary one too. That order is the BIVALENT rule, and
+;; it is what the answer is FOR: a caller asks so it knows which buffer to
+;; allocate -- (make-array n :element-type (stream-element-type s)) -- and a
+;; bivalent stream serves both read families out of one cursor, so the two
+;; buffers are equally readable while only the character one can then be
+;; written to a text sink. Upstream agrees: a Clack :raw-body is a
+;; flexi-stream, whose stream-element-type is the CHARACTER type even though
+;; read-byte works on it, and a portable library that sizes its buffer this
+;; way (tiny-routes' read-stream-to-string) writes the result into a string
+;; stream. Answering the binary type there signals on SBCL exactly as it does
+;; here, so it is a divergence rather than a stricter reading. SBCL fills a list
+;; or a general vector by the same order.
+(defmethod rontolisp::%gray-element-type (stream)
+  (if (if (typep stream 'rontolisp:fundamental-character-stream)
+          nil
+          (typep stream 'rontolisp:fundamental-binary-stream))
+      '(unsigned-byte 8)
+      'character))
 
 (defmethod rontolisp:stream-read-sequence
     ((stream rontolisp:fundamental-input-stream) sequence start end)
@@ -525,14 +555,12 @@
 ;; synonym closes the SYNONYM, not the stream it forwards to (CLHS 21.1.3), and
 ;; a synonym is an instance, so the instance arm is already its answer. An OPEN
 ;; stream is an instance too and must NOT take that arm -- it is the one kind
-;; close really has work to do for, so it is tested by tag ahead of %obj-p. An
-;; instance that is no stream is the type error it is for the built-in.
+;; close really has work to do for, so its tag is tested as well. An instance that
+;; is no stream is the type error it is for the built-in.
 (defun rontolisp::%gray-close-dispatch (stream)
-  (if (%obj-is stream '%STREAM)
-      (close stream)
-      (if (%obj-p stream)
-          (if (streamp stream) t (%operand-type-error stream 'close 'stream))
-          (close stream))))
+  (if (if (%obj-p stream) (not (%obj-is stream '%STREAM)) nil)
+      (if (streamp stream) t (%operand-type-error stream 'close 'stream))
+      (close stream)))
 
 (defun rontolisp::%gray-write-byte-dispatch (byte stream)
   (let ((target (%stream-target stream)))
@@ -542,11 +570,17 @@
           byte)
         (write-byte byte stream))))
 
+;; What the read helpers below answer at end of file.
+(defun rontolisp::%gray-end-of-file (eof-error-p eof-value)
+  (if eof-error-p (error 'end-of-file) eof-value))
+
 (defun rontolisp::%gray-read-byte-dispatch (stream eof-error-p eof-value)
   (let ((target (%stream-target stream)))
     (if (%obj-p target)
         (let ((b (rontolisp:stream-read-byte target)))
-          (if (eq b :eof) (if eof-error-p (error 'end-of-file) eof-value) b))
+          (if (eq b :eof)
+              (rontolisp::%gray-end-of-file eof-error-p eof-value)
+              b))
         (read-byte stream eof-error-p eof-value))))
 
 ;; For the character helpers below "as given" matters twice: the unread-char
@@ -556,7 +590,9 @@
   (let ((target (%stream-target (or stream *standard-input*))))
     (if (%obj-p target)
         (let ((c (rontolisp::%gray-read-char-1 target)))
-          (if (eq c :eof) (if eof-error-p (error 'end-of-file) eof-value) c))
+          (if (eq c :eof)
+              (rontolisp::%gray-end-of-file eof-error-p eof-value)
+              c))
         (read-char stream eof-error-p eof-value))))
 
 (defun rontolisp::%gray-read-char-no-hang-dispatch
@@ -564,7 +600,9 @@
   (let ((target (%stream-target (or stream *standard-input*))))
     (if (%obj-p target)
         (let ((c (rontolisp:stream-read-char-no-hang target)))
-          (if (eq c :eof) (if eof-error-p (error 'end-of-file) eof-value) c))
+          (if (eq c :eof)
+              (rontolisp::%gray-end-of-file eof-error-p eof-value)
+              c))
         (read-char-no-hang stream eof-error-p eof-value))))
 
 ;; peek-char carries CL's peek-type argument, and the SKIPPING forms have to be
@@ -577,28 +615,17 @@
     (peek-type stream eof-error-p eof-value)
   (let ((target (%stream-target (or stream *standard-input*))))
     (if (%obj-p target)
-        (let ((result nil) (done nil))
-          (do ()
-              (done result)
-            (let ((c (rontolisp:stream-peek-char target)))
-              (cond ((eq c :eof)
-                     (if eof-error-p (error 'end-of-file) nil)
-                     (setq result eof-value)
-                     (setq done t))
-                    ((null peek-type)
-                     (setq result c)
-                     (setq done t))
-                    ((eq peek-type t)
-                     (if (rontolisp::%gray-whitespace-char-p c)
-                         (rontolisp::%gray-read-char-1 target)
-                         (progn
-                           (setq result c)
-                           (setq done t))))
-                    (t (if (char= c peek-type)
-                           (progn
-                             (setq result c)
-                             (setq done t))
-                           (rontolisp::%gray-read-char-1 target)))))))
+        (do ((c
+              (rontolisp:stream-peek-char target)
+              (rontolisp:stream-peek-char target)))
+            ((or (eq c :eof) (null peek-type)
+                 (if (eq peek-type t)
+                     (not (rontolisp::%gray-whitespace-char-p c))
+                     (char= c peek-type)))
+             (if (eq c :eof)
+                 (rontolisp::%gray-end-of-file eof-error-p eof-value)
+                 c))
+          (rontolisp::%gray-read-char-1 target))
         (peek-char peek-type stream eof-error-p eof-value))))
 
 (defun rontolisp::%gray-unread-char-dispatch (character stream)
@@ -648,25 +675,9 @@
         (output-stream-p stream))))
 
 (defun rontolisp::%gray-stream-element-type-dispatch (stream)
-  ;; A stream that subclasses a CHARACTER base class answers `character`, even
-  ;; when it subclasses a binary one too. That order is the BIVALENT rule, and
-  ;; it is what the answer is FOR: a caller asks so it knows which buffer to
-  ;; allocate -- (make-array n :element-type (stream-element-type s)) -- and a
-  ;; bivalent stream serves both read families out of one cursor, so the two
-  ;; buffers are equally readable while only the character one can then be
-  ;; written to a text sink. Upstream agrees: a Clack :raw-body is a
-  ;; flexi-stream, whose stream-element-type is the CHARACTER type even though
-  ;; read-byte works on it, and a portable library that sizes its buffer this
-  ;; way (tiny-routes' read-stream-to-string) writes the result into a string
-  ;; stream. Answering the binary type there signals on SBCL exactly as it does
-  ;; here, so it is a divergence rather than a stricter reading.
   (let ((target (%stream-target stream)))
     (if (%obj-p target)
-        (if (typep target 'rontolisp:fundamental-character-stream)
-            'character
-            (if (typep target 'rontolisp:fundamental-binary-stream)
-                '(unsigned-byte 8)
-                'character))
+        (rontolisp::%gray-element-type target)
         (stream-element-type stream))))
 
 (defun rontolisp::%gray-read-line-dispatch (stream eof-error-p eof-value)
@@ -678,10 +689,9 @@
                (l (car vals))
                (missing (car (cdr vals))))
           ;; :eof is this protocol's end of file, a ("" t) the standard Gray one.
-          (if (if (eq l :eof)
-                  t
-                  (if missing (if (stringp l) (= (length l) 0) nil) nil))
-              (%quiet-values (if eof-error-p (error 'end-of-file) eof-value) t)
+          (if (if (eq l :eof) t (if missing (equal l "") nil))
+              (%quiet-values
+               (rontolisp::%gray-end-of-file eof-error-p eof-value) t)
               (%quiet-values l missing)))
         (read-line stream eof-error-p eof-value))))
 
@@ -710,21 +720,22 @@
 ;; stream, which moves characters into any buffer (.kb/read-load-streams.md, "The
 ;; stream picks the element").
 (defun rontolisp::%gray-read-sequence-dispatch (sequence stream start end)
-  (%check-sequence-bounds sequence start end)
   (let ((target (%stream-target stream)))
     (if (%obj-p target)
-        (rontolisp:stream-read-sequence target sequence start
-                                        (if end end (length sequence)))
+        (progn
+          (%check-sequence-bounds sequence start end)
+          (rontolisp:stream-read-sequence target sequence start
+                                          (if end end (length sequence))))
         ;; :end stays nil for the built-in: a rank-2 packed buffer has no length,
         ;; and the expansion resolves nil to the whole buffer itself
         ;; (.kb/binary-sequence-io.md).
         (read-sequence sequence stream :start start :end end))))
 
 (defun rontolisp::%gray-write-sequence-dispatch (sequence stream start end)
-  (%check-sequence-bounds sequence start end)
   (let ((target (%stream-target stream)))
     (if (%obj-p target)
         (progn
+          (%check-sequence-bounds sequence start end)
           (%check-sequence sequence 'write-sequence)
           (rontolisp:stream-write-sequence target sequence start
                                            (if end end (length sequence)))

@@ -1,5 +1,7 @@
 package am.ik.rontolisp;
 
+import java.util.Map;
+
 /**
  * A symbol a package walk produces -- {@code do-external-symbols}, {@code apropos-list}
  * -- calls the function it names, though the program never spells that name as a value:
@@ -7,8 +9,9 @@ package am.ik.rontolisp;
  * value only inside a function nothing calls. The compile paths' name registry answers
  * the names the baked package universes carry, not only the literals the program emits.
  * The walk also answers names past the lengths a packed universe spells in one byte, and
- * past ASCII. Shared by the backend suites, so every backend is held to one expected
- * text.
+ * past ASCII. And every other way a symbol comes to a call, one program each
+ * ({@link #ARRIVALS}). Shared by the backend suites, so every backend is held to one
+ * expected text.
  */
 public final class PackageWalkDesignatorFixture {
 
@@ -46,5 +49,77 @@ public final class PackageWalkDesignatorFixture {
 			((:CALL-ONLY 2))
 			((:DEAD-VALUED 3))
 			("LONG-A" "LONG-B" "é-🎉" "é-🎊")""".replace("LONG", "X".repeat(90));
+
+	private static final String MY_EVEN = "(defun my-even (x) (= 0 (mod x 2)))\n";
+
+	/**
+	 * Programs in which a symbol comes to a call, mapped to what each prints on every
+	 * backend. Whether one can, the wasm backend answers for the module as a whole, so
+	 * the way under test is the only one in its program.
+	 */
+	public static final Map<String, String> ARRIVALS = Map.ofEntries(
+			Map.entry("(print (find-if (read-from-string \"evenp\") '(1 2 3)))", "2"),
+			Map.entry(MY_EVEN + "(print (funcall (find-symbol \"MY-EVEN\") 4))", "T"),
+			// a parameter: by position, by default, by keyword
+			Map.entry(MY_EVEN + """
+					(labels ((walk (f l) (if (funcall f (car l)) (car l) (walk f (cdr l)))))
+					  (print (walk 'my-even '(1 2 3))))
+					""", "2"), Map.entry(MY_EVEN + """
+					(defun pick (l &optional (test 'my-even)) (find-if test l))
+					(print (pick '(1 2 3)))
+					""", "2"), Map.entry(MY_EVEN + """
+					(defun pick (l &key (test #'numberp)) (find-if test l))
+					(print (pick '(1 2 3) :test 'my-even))
+					""", "2"),
+			// a parameter of a lambda in a variable; where the lambda leaves by the value
+			// of
+			// an assignment, past a binding of the name that is only called; and where it
+			// leaves by a binding written like a call
+			Map.entry(MY_EVEN + """
+					(let ((f (lambda (l &key (test #'numberp)) (find-if test l))))
+					  (print (funcall f '(1 2 3) :test 'my-even)))
+					""", "2"), Map.entry(MY_EVEN + """
+					(defun two ()
+					  (let ((f (lambda (g) (funcall g 3)))) (print (funcall f #'numberp)))
+					  (let* ((f (lambda (g) (funcall g 4))) (h (setq f (lambda (g) (funcall g 3)))))
+					    (print (mapcar h '(my-even)))))
+					(two)
+					""", "T\n(NIL)"), Map.entry(MY_EVEN + """
+					(let ((f (lambda (g) (funcall g 3))))
+					  (let ((funcall f)) (print (mapcar funcall '(my-even)))))
+					""", "(NIL)"),
+			// a variable assigned in a closure
+			Map.entry(MY_EVEN + """
+					(let ((f #'numberp))
+					  (mapc (lambda (g) (setq f g)) '(my-even))
+					  (print (funcall f 3)))
+					""", "NIL"),
+			// what a function value is called with
+			Map.entry("(print (funcall #'find-if 'evenp '(1 2 3)))", "2"),
+			Map.entry(MY_EVEN + "(print (apply #'find-if (list 'my-even '(1 2 3))))", "2"),
+			// the rest list, written before a keyword is read out of it
+			Map.entry("""
+					(defun f (&rest args &key (a (setf (cadr args) 'evenp)) b) (list a (funcall b 2)))
+					(print (f :b #'oddp))
+					""", "(EVENP T)"), Map.entry("""
+					(defun f (&rest args)
+					  (setf (cadr args) 'evenp)
+					  (destructuring-bind (&key test) args (funcall test 2)))
+					(print (f :test #'oddp))
+					""", "T"),
+			// what the runtime keeps and calls later
+			Map.entry("""
+					(defun note (c) (declare (ignore c)) (print :noted))
+					(defun try (h) (handler-case (handler-bind ((error h)) (error "x")) (error () :caught)))
+					(print (try 'note))
+					""", ":NOTED\n:CAUGHT"), Map.entry("""
+					(defun twice (x) (list x x))
+					(defun again (f) (restart-bind ((again f)) (invoke-restart 'again 7)))
+					(print (again 'twice))
+					""", "(7 7)"), Map.entry("""
+					(defun show (k v) (print (list k v)))
+					(defun each (f) (let ((h (make-hash-table))) (setf (gethash :a h) 1) (maphash f h)))
+					(each 'show)
+					""", "(:A 1)"));
 
 }

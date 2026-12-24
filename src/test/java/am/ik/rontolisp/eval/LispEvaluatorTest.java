@@ -565,8 +565,8 @@ class LispEvaluatorTest {
 	@Test
 	void evalMapRejectsUnsupportedResultType() {
 		assertThat(eval("(map 'vector #'1+ '(1 2 3))").print()).isEqualTo("#(2 3 4)");
-		assertThatThrownBy(() -> eval("(map 'hash-table #'1+ '(1 2 3))"))
-			.isInstanceOf(UnsupportedOperationException.class);
+		assertThat(eval("(handler-case (map 'hash-table #'1+ '(1 2 3)) (type-error (e) (type-error-datum e)))").print())
+			.isEqualTo("HASH-TABLE");
 	}
 
 	@Test
@@ -2949,6 +2949,19 @@ class LispEvaluatorTest {
 				        (error (e) (princ-to-string e))))
 				""").print()).isEqualTo("(\"a~b\" \"CAR: The value \\\"~a\\\" is not of type LIST\""
 				+ " \"+: The value \\\"~a\\\" is not of type NUMBER\" \"a~~b\" \"~/x/ 100~%\" \"s~t\" \"u~v\")");
+		// A control that is a function is called, one that names a function is not.
+		assertThat(evalMulti("""
+				(defun te (thunk) (funcall thunk))
+				(defun fc (control &rest args)
+				  (let ((c (make-condition 'simple-error :format-control control :format-arguments args)))
+				    (princ-to-string c)))
+				(list (fc (lambda (s) (format s "none")))
+				      (fc (lambda (s x) (format s "one ~a" x)) 1)
+				      (fc (lambda (s x y) (format s "two ~a ~a" x y)) 1 2)
+				      (fc (lambda (s x y z) (format s "three ~a ~a ~a" x y z)) 1 2 3)
+				      (fc 'te 1))
+				""").print()).isEqualTo("(\"none\" \"one 1\" \"two 1 2\" \"three 1 2 3\""
+				+ " \"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\")");
 	}
 
 	@Test
@@ -12990,7 +13003,7 @@ class LispEvaluatorTest {
 		assertThat(evalMulti("""
 				(handler-case (in-package :ipe-nopkg)
 				  (package-error (e) (list (package-error-package e) (princ-to-string e))))
-				""").print()).isEqualTo("(:IPE-NOPKG \"No such package: IPE-NOPKG\")");
+				""").print()).isEqualTo("(\"IPE-NOPKG\" \"No such package: IPE-NOPKG\")");
 	}
 
 	@Test
@@ -17266,7 +17279,7 @@ class LispEvaluatorTest {
 				        (package-error (e) (list (package-error-package e) (princ-to-string e))))
 				      (handler-case (ipe-in nil) (package-error () :caught))
 				      (find-package "IPE-NOPKG"))
-				""").print()).isEqualTo("(:CAUGHT (:IPE-NOPKG \"No such package: IPE-NOPKG\") :CAUGHT NIL)");
+				""").print()).isEqualTo("(:CAUGHT (\"IPE-NOPKG\" \"No such package: IPE-NOPKG\") :CAUGHT NIL)");
 	}
 
 	@Test
@@ -17398,13 +17411,16 @@ class LispEvaluatorTest {
 			.isEqualTo(am.ik.rontolisp.InheritedFindSymbolFixture.EXPECTED);
 	}
 
-	// A symbol a package walk produces calls the function it names. The twins are
+	// A symbol a package walk produces, or one that comes to a call any other way, calls
+	// the function it names. The twins are
 	// JvmLispCompilerTest#compileAndRunASymbolAPackageWalkProducesCallsItsFunction and
 	// WasmLispCompilerIntegrationTest#aSymbolAPackageWalkProducesCallsItsFunction.
 	@Test
 	void aSymbolAPackageWalkProducesCallsItsFunction() {
 		assertThat(printedLines(am.ik.rontolisp.PackageWalkDesignatorFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.PackageWalkDesignatorFixture.EXPECTED);
+		am.ik.rontolisp.PackageWalkDesignatorFixture.ARRIVALS
+			.forEach((program, expected) -> assertThat(printedLines(program)).as(program).isEqualTo(expected));
 	}
 
 	// find-symbol / intern / symbol-package of a standard name the compile paths cannot
@@ -17586,7 +17602,7 @@ class LispEvaluatorTest {
 				      (dpn (defpackage "DPN3" (:use "DPN-NOPE")))
 				      (dpn (defpackage "DPN4" (:use) (:import-from "DPN-NOPE" "X")))
 				      (find-package "DPN1"))
-				""").print()).isEqualTo("((:PKG :DPN1) (:PKG :DPN2) (:PKG :DPN-NOPE) (:PKG :DPN-NOPE) NIL)");
+				""").print()).isEqualTo("((:PKG :DPN1) (:PKG :DPN2) (:PKG \"DPN-NOPE\") (:PKG \"DPN-NOPE\") NIL)");
 	}
 
 	@Test
@@ -18211,7 +18227,7 @@ class LispEvaluatorTest {
 				      (handler-case (multiple-value-list (fse-in "FSE-NOPKG")) (package-error () :caught))
 				      (find-package "FSE-NOPKG"))
 				""").print())
-			.isEqualTo("(:CAUGHT (:FSE-NOPKG \"No such package: FSE-NOPKG\") :CAUGHT :CAUGHT :CAUGHT :CAUGHT NIL)");
+			.isEqualTo("(:CAUGHT (\"FSE-NOPKG\" \"No such package: FSE-NOPKG\") :CAUGHT :CAUGHT :CAUGHT :CAUGHT NIL)");
 		// The optional-system probe libraries write guards on find-package first
 		// (postmodern's json-encoder), and that answers nil.
 		assertThat(evalMulti("(and (find-package :simple-date) (find-symbol \"TIMESTAMP\" :simple-date))"))

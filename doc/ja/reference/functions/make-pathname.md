@@ -24,9 +24,10 @@
 
 `:defaults` は、呼び出しで**指定されなかった**構成要素をすべて補いますが、これは
 **構成要素ごとの補完であってマージではありません**。指定した構成要素は defaults の
-ものと組み合わされるのではなく**置き換え**、明示的に指定した `nil` は「デフォルトを
-使う」ではなく「その構成要素なし」を意味します。これが Common Lisp の規則であり、
-指定した `:directory` は defaults のディレクトリの下に入れ子にはなりません。
+ものと組み合わされるのではなく**置き換え**、明示的に指定した `nil` (`:name` と `:type` では
+`:unspecific` も同じ) は「デフォルトを使う」ではなく「その構成要素なし」を意味します。
+これが Common Lisp の規則であり、指定した `:directory` は defaults のディレクトリの下に
+入れ子にはなりません。
 
 | 呼び出し | 結果 |
 |------|--------|
@@ -35,6 +36,11 @@
 | `(make-pathname :type "txt" :defaults "d/a.sql")` | `#P"d/a.txt"` |
 | `(make-pathname :directory (list :relative "m") :name "b" :defaults "d/a.sql")` | `#P"m/b.sql"` |
 | `(make-pathname :directory (list :absolute "u" "s") :name "b" :type "c")` | `#P"/u/s/b.c"` |
+
+名前のない型だけのパス名 (`(make-pathname :type "x")`) は、名前が後から
+[`merge-pathnames`](merge-pathnames.md) で補われるパス名であり、ドットファイル
+`#P".x"` ではありません。名前文字列では名前の位置に NUL 文字が入るため、ファイル操作で
+これに当たるファイルが見つかることはありません (SBCL の `namestring` はエラーになります)。
 
 用途は隣接するファイルに名前を付けることです。[`pathname-name`](pathname-name.md) と
 [`pathname-type`](pathname-type.md) がパス名文字列を分解する規則と、この関数が組み立てる

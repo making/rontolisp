@@ -971,6 +971,16 @@ public final class LambdaLists {
 	}
 
 	/**
+	 * Whether a variable is the rest list a desugared lambda list takes for itself, which
+	 * the program has no name for.
+	 * @param name a variable name
+	 * @return {@code true} for the generated rest parameter
+	 */
+	public static boolean isGeneratedRest(String name) {
+		return REST_VAR.equals(name);
+	}
+
+	/**
 	 * Whether {@code name} is one of the keyword helpers {@link #runtimeDefun} defines.
 	 * @param name a function name
 	 * @return {@code true} for {@code %ll-key-cell} and {@code %ll-check-keys}
@@ -1187,7 +1197,7 @@ public final class LambdaLists {
 				if (LispNames.QUOTE.equals(op.name()) || isNestedFunction(op.name())) {
 					return false;
 				}
-				if (LispNames.RETURN_FROM.equals(op.name())) {
+				if (LispNames.RETURN_FROM.equals(op.name()) && !isScanExit(cons)) {
 					return true;
 				}
 			}
@@ -1197,6 +1207,12 @@ public final class LambdaLists {
 			node = cons.cdr();
 		}
 		return false;
+	}
+
+	// The exit of an expansion's own scan never needs the function boundary.
+	private static boolean isScanExit(LispCons returnFrom) {
+		return returnFrom.cdr() instanceof LispCons target && target.car() instanceof LispSymbol block
+				&& LispNames.SCAN_BLOCK.equals(block.name());
 	}
 
 	private static boolean isNestedFunction(String op) {

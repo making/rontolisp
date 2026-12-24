@@ -984,28 +984,22 @@ public final class LispPreludeLibrary {
 		// family: coerce a pathname-or-namestring argument through %path-ns
 		// (or the strict namestring) at the entry, compute on the namestring, and wrap
 		// the answer in a pathname VALUE with (pathname ...) at the exit -- internals
-		// like %pathname-split stay string-typed. The merge rule is the same one
+		// like %pathname-split stay string-typed. A missing name and a missing type are
+		// filled from the defaults one at a time. The merge rule is the same one
 		// PathnameOps.mergePathnames implements; the two are pinned against each other
 		// by LispPreludeLibraryTest.
 		SOURCES.put(LispNames.MERGE_PATHNAMES,
 				"""
 						(defun merge-pathnames (%mp-path &optional (%mp-defaults *default-pathname-defaults*) %mp-default-version)
 						  (declare (ignore %mp-default-version))
-						  (let* ((%mp-pp (%path-ns %mp-path))
-						         (%mp-dd (%path-ns %mp-defaults))
-						         (p (if (stringp %mp-pp) %mp-pp ""))
-						         (d (if (stringp %mp-dd) %mp-dd ""))
-						         (ps (position #\\/ p :from-end t))
-						         (ds (position #\\/ d :from-end t))
-						         (pdir (if ps (subseq p 0 (+ ps 1)) ""))
-						         (pfile (if ps (subseq p (+ ps 1)) p))
-						         (ddir (if ds (subseq d 0 (+ ds 1)) ""))
-						         (dfile (if ds (subseq d (+ ds 1)) d))
-						         (dir (cond ((string= pdir "") ddir)
-						                    ((char= (char pdir 0) #\\/) pdir)
-						                    ((string= ddir "") pdir)
-						                    (t (concatenate 'string ddir pdir)))))
-						    (pathname (concatenate 'string dir (if (string= pfile "") dfile pfile)))))
+						  (let* ((%mp-p (%pathname-split %mp-path))
+						         (%mp-d (%pathname-split %mp-defaults))
+						         (%mp-dir (car %mp-p)))
+						    (%pathname-join (if (and (> (length %mp-dir) 0) (char= (char %mp-dir 0) #\\/))
+						                        %mp-dir
+						                        (concatenate 'string (car %mp-d) %mp-dir))
+						                    (or (cadr %mp-p) (cadr %mp-d))
+						                    (or (caddr %mp-p) (caddr %mp-d)))))
 						""");
 		// %path-ns: the LENIENT designator unwrap -- a pathname value's namestring, a
 		// file stream's (the literal 4 is LispLayout.STREAM_PATH_CELL), anything else
@@ -1014,20 +1008,17 @@ public final class LispPreludeLibrary {
 		// STRICT sibling (it signals on a non-designator).
 		SOURCES.put(LispNames.PATH_NS, """
 				(defun %path-ns (%pns-x)
-				  (cond ((%obj-is %pns-x '%PATHNAME) (%obj-ref %pns-x 0))
-				        ((and (%obj-is %pns-x '%STREAM) (%obj-ref %pns-x 4)) (%obj-ref %pns-x 4))
-				        (t %pns-x)))
+				  (or (cond ((%obj-is %pns-x '%PATHNAME) (%obj-ref %pns-x 0))
+				            ((%obj-is %pns-x '%STREAM) (%obj-ref %pns-x 4)))
+				      %pns-x))
 				""");
 		// pathname: the canonical constructor every producer funnels through. The
 		// value is an instance of the fixed %PATHNAME layout carrying its namestring,
-		// which is what pathnamep / (typep x 'pathname) test. A FILE stream designates
-		// the pathname it was opened with (LispLayout.STREAM_PATH_CELL, the literal 4).
+		// which is what pathnamep / (typep x 'pathname) test; the strict namestring
+		// decides what designates one.
 		SOURCES.put(LispNames.PATHNAME, """
 				(defun pathname (%pth-x)
-				  (cond ((%obj-is %pth-x '%PATHNAME) %pth-x)
-				        ((stringp %pth-x) (%obj-new '%PATHNAME %pth-x))
-				        ((and (%obj-is %pth-x '%STREAM) (%obj-ref %pth-x 4)) (%obj-new '%PATHNAME (%obj-ref %pth-x 4)))
-				        (t (error "PATHNAME: not a pathname designator: ~S" %pth-x))))
+				  (if (%obj-is %pth-x '%PATHNAME) %pth-x (%obj-new '%PATHNAME (namestring %pth-x))))
 				""");
 		// parse-namestring -- lite: no host parsing (a rontolisp namestring has no
 		// host), so the value is the pathname over the whole namestring and the
@@ -1042,21 +1033,31 @@ public final class LispPreludeLibrary {
 				""");
 		// %pathname-split: the ONE rendering of CL's "the LAST dot separates the type,
 		// and a dot at position 0 does not" rule -- (directory name type), with name and
-		// type nil when absent. pathname-name / pathname-type / make-pathname all read
-		// it, so the three cannot disagree; PathnameOps.components is the Java twin the
-		// compile-time folder uses and LispPreludeLibraryTest pins them against each
-		// other.
+		// type nil when absent. pathname-name, pathname-type, make-pathname and
+		// merge-pathnames all read it, so the four cannot disagree. Its Java twin, which
+		// the compile-time folder uses, is PathnameOps.components; LispPreludeLibraryTest
+		// pins the two against each other.
 		SOURCES.put(LispNames.PATHNAME_SPLIT, """
 				(defun %pathname-split (%ps-path)
 				  (let* ((%ps-x (%path-ns %ps-path))
 				         (%ps-p (if (stringp %ps-x) %ps-x ""))
 				         (%ps-s (position #\\/ %ps-p :from-end t))
-				         (%ps-d (if %ps-s (subseq %ps-p 0 (+ %ps-s 1)) ""))
-				         (%ps-f (if %ps-s (subseq %ps-p (+ %ps-s 1)) %ps-p))
-				         (%ps-dot (position #\\. %ps-f :from-end t)))
-				    (if (or (null %ps-dot) (= %ps-dot 0))
-				        (list %ps-d (if (string= %ps-f "") nil %ps-f) nil)
-				        (list %ps-d (subseq %ps-f 0 %ps-dot) (subseq %ps-f (+ %ps-dot 1))))))
+				         (%ps-f (if %ps-s (+ %ps-s 1) 0))
+				         (%ps-dot (position #\\. %ps-p :from-end t))
+				         (%ps-t (and %ps-dot (> %ps-dot %ps-f)))
+				         (%ps-n (subseq %ps-p %ps-f (if %ps-t %ps-dot nil))))
+				    (list (subseq %ps-p 0 %ps-f)
+				          (if (equal %ps-n (if %ps-t "\0" "")) nil %ps-n)
+				          (if %ps-t (subseq %ps-p (+ %ps-dot 1)) nil))))
+				""");
+		// %pathname-join: the inverse of %pathname-split, as a pathname. A type with no
+		// name keeps the absence in the namestring, as the character no file name can
+		// hold: ".x" would read back as the NAME ".x", and a merge has to see that the
+		// name is still to be filled.
+		SOURCES.put(LispNames.PATHNAME_JOIN, """
+				(defun %pathname-join (%pj-dir %pj-name %pj-type)
+				  (pathname (concatenate 'string %pj-dir
+				                         (or %pj-name (and %pj-type "\0")) (and %pj-type ".") %pj-type)))
 				""");
 		// A component that is exactly "*" answers :wild -- the keyword make-pathname
 		// builds it from, so decomposition is the inverse of construction here as it is
@@ -1351,13 +1352,7 @@ public final class LispPreludeLibrary {
 						        (if (or (eq %tp-d :no-match) (cdr %tp-n) (cdr %tp-y))
 						            (error "TRANSLATE-PATHNAME: ~A does not match ~A"
 						                   (namestring %tp-source) (namestring %tp-from))
-						            (let ((%tp-name (car %tp-n))
-						                  (%tp-type (car %tp-y)))
-						              (pathname (concatenate 'string %tp-d
-						                                     (if (null %tp-name) "" %tp-name)
-						                                     (if (or (null %tp-type) (string= %tp-type ""))
-						                                         ""
-						                                         (concatenate 'string "." %tp-type))))))))))
+						            (%pathname-join %tp-d (car %tp-n) (car %tp-y)))))))
 						""");
 		// pathname-match-p: the component-wise match translate-pathname applies, as a
 		// predicate. A missing wildcard component matches anything and a * component
@@ -1516,21 +1511,15 @@ public final class LispPreludeLibrary {
 				(defun make-pathname (&key (directory nil %mkp-dp) (name nil %mkp-np) (type nil %mkp-tp)
 				                           defaults host device version case
 				                      &allow-other-keys)
-				  (let* ((%mkp-ds (%path-ns defaults))
-				         (%mkp-d (%pathname-split (if (stringp %mkp-ds) %mkp-ds "")))
-				         (%mkp-dir (if %mkp-dp (%pathname-directory-string directory) (first %mkp-d)))
-				         (%mkp-n (if %mkp-np (%pathname-component-string name) (or (second %mkp-d) "")))
-				         (%mkp-t (if %mkp-tp (%pathname-component-string type) (or (third %mkp-d) ""))))
-				    (pathname
-				      (concatenate 'string %mkp-dir
-				                   (if (string= %mkp-t "")
-				                       %mkp-n
-				                       (concatenate 'string %mkp-n "." %mkp-t))))))
+				  (let ((%mkp-d (%pathname-split defaults)))
+				    (%pathname-join (if %mkp-dp (%pathname-directory-string directory) (car %mkp-d))
+				                    (if %mkp-np (%pathname-component-string name) (cadr %mkp-d))
+				                    (if %mkp-tp (%pathname-component-string type) (caddr %mkp-d)))))
 				""");
 		SOURCES.put(LispNames.PATHNAME_COMPONENT_STRING, """
 				(defun %pathname-component-string (%pcs-v)
-				  (cond ((null %pcs-v) "")
-				        ((stringp %pcs-v) %pcs-v)
+				  (cond ((or (null %pcs-v) (stringp %pcs-v)) %pcs-v)
+				        ((eq %pcs-v :unspecific) nil)
 				        ((eq %pcs-v :wild) "*")
 				        ((symbolp %pcs-v) (%string %pcs-v))
 				        (t (error "MAKE-PATHNAME: :name and :type must be a string or nil, got ~S" %pcs-v))))
@@ -1738,6 +1727,8 @@ public final class LispPreludeLibrary {
 				  %tw-b)
 				(defmethod rontolisp:stream-clear-input ((%tw %two-way-stream))
 				  (clear-input (%two-way-input %tw)))
+				(defmethod rontolisp::%gray-element-type ((%tw %two-way-stream))
+				  (stream-element-type (%two-way-input %tw)))
 				(defun make-two-way-stream (input-stream output-stream)
 				  (if (input-stream-p input-stream)
 				      nil
@@ -1800,6 +1791,8 @@ public final class LispPreludeLibrary {
 				  %es-b)
 				(defmethod rontolisp:stream-clear-input ((%es %echo-stream))
 				  (clear-input (%echo-input %es)))
+				(defmethod rontolisp::%gray-element-type ((%es %echo-stream))
+				  (stream-element-type (%echo-input %es)))
 				(defmethod rontolisp:stream-peek-char ((%es %echo-stream))
 				  ;; Only what is READ echoes: a peek looks at the input component
 				  ;; without writing, so the output stream's position does not move.
@@ -1860,6 +1853,9 @@ public final class LispPreludeLibrary {
 				(defmethod rontolisp:stream-clear-input ((%cs %concatenated-stream))
 				  (let ((%cs-st (%concatenated-stream-streams %cs)))
 				    (if %cs-st (clear-input (car %cs-st)) nil)))
+				(defmethod rontolisp::%gray-element-type ((%cs %concatenated-stream))
+				  (let ((%cs-st (%concatenated-stream-streams %cs)))
+				    (if %cs-st (stream-element-type (car %cs-st)) nil)))
 				(defun make-concatenated-stream (&rest %mcs-streams)
 				  (dolist (%mcs-s %mcs-streams)
 				    (if (input-stream-p %mcs-s)
@@ -2007,7 +2003,7 @@ public final class LispPreludeLibrary {
 				                 ((equal %isp-k :standard-output) (%terminal-p 1))
 				                 ((equal %isp-k :standard-input) (%terminal-p 0)))))
 				        ((%obj-is %isp-s '%SYNONYM-STREAM)
-				         (interactive-stream-p (funcall (%obj-ref %isp-s 1))))
+				         (interactive-stream-p (funcall (the rontolisp::%function (%obj-ref %isp-s 1)))))
 				        ((streamp %isp-s) nil)
 				        (t (error 'type-error :datum %isp-s :expected-type 'stream))))
 				""");
@@ -2069,7 +2065,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.STREAM_TARGET, """
 				(defun %stream-target (%st-s)
 				  (if (%obj-is %st-s '%SYNONYM-STREAM)
-				      (%stream-target (funcall (%obj-ref %st-s 1)))
+				      (%stream-target (funcall (the rontolisp::%function (%obj-ref %st-s 1))))
 				      (if (%obj-is %st-s '%STREAM)
 				          (%obj-ref %st-s 0)
 				          %st-s)))
@@ -2370,15 +2366,15 @@ public final class LispPreludeLibrary {
 		// package is frozen there and answers t -- nil for unintern -- without a
 		// change). The interpreter binds natives over its live registry instead.
 		SOURCES.put(LispNames.SHADOW, """
-				(defun shadow (%sh-names &optional %sh-pkg)
+				(defun shadow (%sh-names &optional (%sh-pkg *package*))
 				  (%runtime-package-op "SHADOW" %sh-names %sh-pkg))
 				""");
 		SOURCES.put(LispNames.SHADOWING_IMPORT, """
-				(defun shadowing-import (%si-syms &optional %si-pkg)
+				(defun shadowing-import (%si-syms &optional (%si-pkg *package*))
 				  (%runtime-package-op "SHADOWING-IMPORT" %si-syms %si-pkg))
 				""");
 		SOURCES.put(LispNames.UNINTERN, """
-				(defun unintern (%un-sym &optional %un-pkg)
+				(defun unintern (%un-sym &optional (%un-pkg *package*))
 				  (%runtime-package-op "UNINTERN" (list %un-sym) %un-pkg))
 				""");
 		// The runtime-tier package API (see .kb/packages.md): make-package /
@@ -2464,39 +2460,37 @@ public final class LispPreludeLibrary {
 		// shadowing-import / shadow / unintern / use-package / unuse-package on a
 		// runtime package (the lowerings and the prelude defuns above route here). A
 		// designator naming a read/compile-time package answers t unchanged (nil for
-		// unintern): that registry is frozen. One naming nothing is a package-error.
+		// unintern): that registry is frozen. One naming nothing is a package-error, and
+		// nothing has changed then.
 		SOURCES.put(LispNames.RUNTIME_PACKAGE_OP_INTERNAL,
 				"""
-						(defun %runtime-package-op (%rpo-op %rpo-syms %rpo-pkg)
-						  (let* ((%rpo-d (if (null %rpo-pkg) *package* %rpo-pkg))
-						         (%rpo-s (%string %rpo-d))
-						         (%rpo-e (%runtime-package-find %rpo-s))
-						         (%rpo-list (if (listp %rpo-syms) %rpo-syms (list %rpo-syms)))
-						         (%rpo-r t))
+						(defun %runtime-package-op (%rpo-op %rpo-syms &optional (%rpo-pkg *package*))
+						  (let* ((%rpo-list (if (listp %rpo-syms) %rpo-syms (list %rpo-syms)))
+						         (%rpo-use (string= %rpo-op "USE-PACKAGE"))
+						         (%rpo-unuse (string= %rpo-op "UNUSE-PACKAGE"))
+						         ;; The order expandRuntimeExport looks them up in.
+						         (%rpo-r (%require-packages %rpo-op
+						                                    (cond (%rpo-use (append %rpo-list (list %rpo-pkg)))
+						                                          (%rpo-unuse (cons %rpo-pkg %rpo-list))
+						                                          (t (list %rpo-pkg)))))
+						         (%rpo-s (%string (find-package %rpo-pkg)))
+						         (%rpo-e (%runtime-package-find %rpo-s)))
 						    (cond ((null %rpo-e)
-						           (if (find-package %rpo-d)
-						               (progn
-						                 (when (or (string= %rpo-op "EXPORT") (string= %rpo-op "UNEXPORT"))
-						                   (let ((%rpo-b (%baked-package-find %rpo-s)))
-						                     (when %rpo-b
-						                       (dolist (%rpo-x %rpo-list)
-						                         (when (symbolp %rpo-x) (%baked-export-check %rpo-op %rpo-b %rpo-x))))))
-						                 (if (string= %rpo-op "UNINTERN") nil t))
-						               (error 'package-error :package (intern (string-upcase %rpo-s) :keyword)
-						                      :format-control (concatenate 'string %rpo-op ": no such package: " %rpo-s))))
-						          ((string= %rpo-op "USE-PACKAGE")
+						           (when (or (string= %rpo-op "EXPORT") (string= %rpo-op "UNEXPORT"))
+						             (let ((%rpo-b (%baked-package-find %rpo-s)))
+						               (when %rpo-b
+						                 (dolist (%rpo-x %rpo-list)
+						                   (when (symbolp %rpo-x) (%baked-export-check %rpo-op %rpo-b %rpo-x))))))
+						           (if (string= %rpo-op "UNINTERN") nil t))
+						          (%rpo-use
 						           (dolist (%rpo-u %rpo-list t)
 						             (let ((%rpo-k (find-package %rpo-u)))
-						               (if (null %rpo-k)
-						                   (error 'package-error :package (intern (string-upcase (%string %rpo-u)) :keyword)
-						                          :format-control (concatenate 'string "USE-PACKAGE: no such package: " (%string %rpo-u))))
 						               (unless (member (%string %rpo-k) (cadr %rpo-e) :test #'string=)
 						                 (rplaca (cdr %rpo-e) (append (cadr %rpo-e) (list %rpo-k)))))))
-						          ((string= %rpo-op "UNUSE-PACKAGE")
+						          (%rpo-unuse
 						           (dolist (%rpo-u %rpo-list t)
-						             (let ((%rpo-us (%string %rpo-u)))
-						               (rplaca (cdr %rpo-e)
-						                       (remove %rpo-us (cadr %rpo-e) :test #'string=)))))
+						             (rplaca (cdr %rpo-e)
+						                     (remove (%string (find-package %rpo-u)) (cadr %rpo-e) :test #'string=))))
 						          (t (dolist (%rpo-x %rpo-list %rpo-r)
 						               (setq %rpo-r (%runtime-member-op %rpo-op %rpo-e %rpo-x)))))))
 						(defun %baked-export-check (%bec-op %bec-b %bec-x)
@@ -2595,6 +2589,11 @@ public final class LispPreludeLibrary {
 						(defun %no-such-package (%nsp-op %nsp-pkg)
 						  (%package-error %nsp-pkg (%string-concat %nsp-op (%string-concat ": no such package: " (%string %nsp-pkg)))))
 						""");
+		SOURCES.put(LispNames.REQUIRE_PACKAGES_INTERNAL, """
+				(defun %require-packages (%rqp-op %rqp-pkgs)
+				  (dolist (%rqp-p %rqp-pkgs t)
+				    (if (null (find-package %rqp-p)) (%no-such-package %rqp-op %rqp-p))))
+				""");
 		// %package-iterator-entries: the (symbol status package) triples behind
 		// with-package-iterator, over the %do-symbols-list universe. A runtime entry's
 		// member table carries the status; a baked row answers :external from its
@@ -2774,7 +2773,7 @@ public final class LispPreludeLibrary {
 						        (error 'package-error :package (intern %mp-n :keyword) :format-control (concatenate 'string "MAKE-PACKAGE: package already exists: " %mp-n)))
 						    (setq %mp-u (mapcar (lambda (%mp-e)
 						                          (or (find-package %mp-e)
-						                              (error 'package-error :package (intern (string-upcase (%string %mp-e)) :keyword) :format-control (concatenate 'string "MAKE-PACKAGE: no such package: " (%string %mp-e)))))
+						                              (%no-such-package "MAKE-PACKAGE" %mp-e)))
 						                        %mp-u))
 						    (setq %mp-nn (sort (mapcar (lambda (%mp-e)
 						                           (let ((%mp-k (string-upcase (%string %mp-e))))
@@ -2795,7 +2794,7 @@ public final class LispPreludeLibrary {
 						               t)
 						        (let ((%dp-b (%baked-package-find %dp-s)))
 						          (cond ((null %dp-b)
-						                 (error 'package-error :package (intern (string-upcase %dp-s) :keyword) :format-control (concatenate 'string "DELETE-PACKAGE: no such package: " %dp-s)))
+						                 (%no-such-package "DELETE-PACKAGE" %dp-pkg))
 						                ;; A package the program defines leaves the table every
 						                ;; lookup reads; a run-time defpackage of its name brings
 						                ;; it back (%defpackage-run).
@@ -2828,29 +2827,27 @@ public final class LispPreludeLibrary {
 						                 (error 'program-error :format-control "DEFPACKAGE: parameters ~S and ~S must be disjoint but have common elements ~S"
 						                        :format-arguments (list (car %dpr-a) (car %dpr-b) %dpr-common)))))
 						           (%dpr-member (%dpr-from %dpr-n)
-						             (unless (find-package %dpr-from)
-						               (error 'package-error :package (intern (string-upcase (%string %dpr-from)) :keyword)
-						                      :format-control (concatenate 'string "DEFPACKAGE: no such package: " (%string %dpr-from))))
+						             (unless (find-package %dpr-from) (%no-such-package "DEFPACKAGE" %dpr-from))
 						             (multiple-value-bind (%dpr-s %dpr-st) (find-symbol %dpr-n %dpr-from)
 						               (if %dpr-st
 						                   %dpr-s
 						                   ;; Correctable, as on the interpreter (SBCL's restart).
 						                   (restart-case
 						                       (error 'package-error :package (find-package %dpr-from)
-						                              :format-control (concatenate 'string "DEFPACKAGE: no symbol named " %dpr-n " in " (%string %dpr-from)))
+						                              :format-control (concatenate 'string "DEFPACKAGE: no symbol named " %dpr-n " in " %dpr-from))
 						                     (continue () (intern %dpr-n %dpr-from)))))))
 						      (dolist (%dpr-c (cdr %dpr-form))
 						        (unless (and (consp %dpr-c) (keywordp (car %dpr-c)))
 						          (error 'program-error :format-control "DEFPACKAGE expects (:use ...) / (:export ...) clauses, got ~S"
 						                 :format-arguments (list %dpr-c)))
 						        (case (car %dpr-c)
-						          (:use (setq %dpr-uses (append %dpr-uses (cdr %dpr-c))))
+						          (:use (setq %dpr-uses (append %dpr-uses (%dpr-names (cdr %dpr-c)))))
 						          (:nicknames (setq %dpr-nicks (append %dpr-nicks (%dpr-names (cdr %dpr-c)))))
 						          (:shadow (setq %dpr-shadows (append %dpr-shadows (%dpr-names (cdr %dpr-c)))))
 						          (:shadowing-import-from
-						           (setq %dpr-shimports (append %dpr-shimports (list (cons (cadr %dpr-c) (%dpr-names (cddr %dpr-c)))))))
+						           (setq %dpr-shimports (append %dpr-shimports (list (%dpr-names (cdr %dpr-c))))))
 						          (:import-from
-						           (setq %dpr-imports (append %dpr-imports (list (cons (cadr %dpr-c) (%dpr-names (cddr %dpr-c)))))))
+						           (setq %dpr-imports (append %dpr-imports (list (%dpr-names (cdr %dpr-c))))))
 						          (:intern (setq %dpr-interns (append %dpr-interns (%dpr-names (cdr %dpr-c)))))
 						          (:export (setq %dpr-exports (append %dpr-exports (%dpr-names (cdr %dpr-c)))))
 						          ((:size :documentation)
@@ -2900,15 +2897,13 @@ public final class LispPreludeLibrary {
 						""");
 		// %in-package-run: an in-package handed to eval on the compiled backends (the
 		// in-package row of eval-macros.lisp).
-		SOURCES.put(LispNames.IN_PACKAGE_RUN_INTERNAL,
-				"""
-						(defun %in-package-run (%ipr-name)
-						  (let ((%ipr-k (find-package %ipr-name)))
-						    (if %ipr-k
-						        (setq *package* %ipr-k)
-						        (error 'package-error :package (intern (%string %ipr-name) :keyword)
-						               :format-control (concatenate 'string "IN-PACKAGE: no such package: " (%string %ipr-name))))))
-						""");
+		SOURCES.put(LispNames.IN_PACKAGE_RUN_INTERNAL, """
+				(defun %in-package-run (%ipr-name)
+				  (let ((%ipr-k (find-package %ipr-name)))
+				    (if %ipr-k
+				        (setq *package* %ipr-k)
+				        (%package-error (%string %ipr-name) (%string-concat "No such package: " (%string %ipr-name))))))
+				""");
 		SOURCES.put(LispNames.RENAME_PACKAGE,
 				"""
 						(defun rename-package (%rp-pkg %rp-new &optional %rp-new-nicknames)
@@ -2919,7 +2914,7 @@ public final class LispPreludeLibrary {
 						      (if (null %rp-old)
 						          (if (%baked-package-find %rp-s)
 						              (error 'package-error :package (intern (string-upcase %rp-s) :keyword) :format-control (concatenate 'string "RENAME-PACKAGE: cannot rename read/compile-time package: " (string-upcase %rp-s)))
-						              (error 'package-error :package (intern (string-upcase %rp-s) :keyword) :format-control (concatenate 'string "RENAME-PACKAGE: no such package: " %rp-s))))
+						              (%no-such-package "RENAME-PACKAGE" %rp-pkg)))
 						      (if (string= %rp-n "")
 						          (error 'package-error :package nil :format-control "RENAME-PACKAGE expects a new package name"))
 						      (if (and (not (string= %rp-n (%string (car %rp-old))))
@@ -2937,19 +2932,18 @@ public final class LispPreludeLibrary {
 						            %runtime-packages%)
 						      (intern %rp-n :keyword))))
 						""");
-		SOURCES.put(LispNames.PACKAGE_NICKNAMES,
-				"""
-						(defun package-nicknames (%pn2-pkg)
-						  (let ((%pn2-s (%string %pn2-pkg))
-						        (%pn2-e nil))
-						    (setq %pn2-e (or (%runtime-package-find %pn2-s) (%baked-package-find %pn2-s)))
-						    (if (null %pn2-e)
-						        (error 'package-error :package (intern (string-upcase %pn2-s) :keyword) :format-control (concatenate 'string "PACKAGE-NICKNAMES: no such package: " %pn2-s))
-						        (let ((%pn2-n (%string (car %pn2-e))))
-						          (if (or (string= %pn2-n "CL") (string= %pn2-n "CL-USER"))
-						              (list %pn2-n)
-						              (copy-list (caddr %pn2-e)))))))
-						""");
+		SOURCES.put(LispNames.PACKAGE_NICKNAMES, """
+				(defun package-nicknames (%pn2-pkg)
+				  (let ((%pn2-s (%string %pn2-pkg))
+				        (%pn2-e nil))
+				    (setq %pn2-e (or (%runtime-package-find %pn2-s) (%baked-package-find %pn2-s)))
+				    (if (null %pn2-e)
+				        (%no-such-package "PACKAGE-NICKNAMES" %pn2-pkg)
+				        (let ((%pn2-n (%string (car %pn2-e))))
+				          (if (or (string= %pn2-n "CL") (string= %pn2-n "CL-USER"))
+				              (list %pn2-n)
+				              (copy-list (caddr %pn2-e)))))))
+				""");
 		SOURCES.put(LispNames.FIND_ALL_SYMBOLS,
 				"""
 						(defun find-all-symbols (%fas-sym &optional %fas-pkg)
@@ -2965,10 +2959,10 @@ public final class LispPreludeLibrary {
 				""");
 		SOURCES.put(LispNames.NAMESTRING_CL, """
 				(defun namestring (%ns-path)
-				  (cond ((stringp %ns-path) %ns-path)
-				        ((%obj-is %ns-path '%PATHNAME) (%obj-ref %ns-path 0))
-				        ((and (%obj-is %ns-path '%STREAM) (%obj-ref %ns-path 4)) (%obj-ref %ns-path 4))
-				        (t (error "NAMESTRING: not a pathname designator: ~S" %ns-path))))
+				  (or (cond ((stringp %ns-path) %ns-path)
+				            ((%obj-is %ns-path '%PATHNAME) (%obj-ref %ns-path 0))
+				            ((%obj-is %ns-path '%STREAM) (%obj-ref %ns-path 4)))
+				      (error "not a pathname designator: ~S" %ns-path)))
 				""");
 		// truename: probe-file plus the signal on a missing file.
 		SOURCES.put(LispNames.TRUENAME, """
@@ -7626,6 +7620,21 @@ public final class LispPreludeLibrary {
 			LispNames.PRINT_CASE_FOLD_INTERNAL, LispNames.PRINT_RADIXED_INTERNAL, LispNames.DECIMAL_TEXT_INTERNAL,
 			LispNames.MAKE_HASH_TABLE_BY_TEST_INTERNAL);
 
+	/** The names a packed element type is spelled with ({@link ArrayElementTypes}). */
+	private static final String[] PACKED_ELEMENT_TYPE_NAMES = packedElementTypeNames();
+
+	private static String[] packedElementTypeNames() {
+		java.util.Set<String> names = new java.util.TreeSet<>(ArrayElementTypes.CHARACTER_SPELLINGS);
+		for (int code : ArrayElementTypes.specializedCodes()) {
+			LispVal type = ArrayElementTypes.valueOf(code);
+			LispVal name = type instanceof LispCons compound ? compound.car() : type;
+			if (code != ArrayElementTypes.BIT && name instanceof LispSymbol sym) {
+				names.add(sym.name());
+			}
+		}
+		return names.toArray(String[]::new);
+	}
+
 	/**
 	 * Whether an entry the program never NAMES is nonetheless reached from it.
 	 *
@@ -7825,12 +7834,19 @@ public final class LispPreludeLibrary {
 		// cannot serve (a fill pointer, adjustability, :initial-contents) is not counted:
 		// that one keeps the inline expansion, and a program with only such sites must
 		// splice nothing.
+		// A sequence operator of a computed result type calls it too -- the
+		// #'make-sequence wrapper, %list-as-sequence -- where the program spells a packed
+		// element type for that type to name.
 		if (LispNames.MAKE_ARRAY_ET_INTERNAL.equals(entry)) {
 			return spelled.walkedAny("make-array-runtime-element-type",
 					forms -> am.ik.rontolisp.macro.LispMacroExpander.callsMakeArrayWithRuntimeElementType(forms, false),
 					LispNames.MAKE_ARRAY)
 					|| spelled.walkedAny("make-array-keywords", forms -> mayPassKeywordsToMakeArray(forms, canonical),
-							LispNames.MAKE_ARRAY);
+							LispNames.MAKE_ARRAY)
+					|| spelled.walkedAny("vector-of-computed-type",
+							am.ik.rontolisp.macro.LispMacroExpander::buildsVectorOfComputedType,
+							LispNames.MAKE_SEQUENCE, LispNames.MAP, LispNames.MERGE)
+							&& spelled.spellsMember(PACKED_ELEMENT_TYPE_NAMES);
 		}
 		// %make-hash-table-by-test: the same timing, for a make-hash-table whose :test is
 		// computed, or make-hash-table taken as a value (its wrapper passes the :test of
@@ -8035,9 +8051,12 @@ public final class LispPreludeLibrary {
 		// unuse-package lowerings route to it when the program can create packages
 		// (the shadow / shadowing-import / unintern defuns reference it directly).
 		if (LispNames.RUNTIME_PACKAGE_OP_INTERNAL.equals(entry)) {
-			return mutatesPackages(spelled) && (spelled.spells(LispNames.EXPORT) || spelled.spells(LispNames.UNEXPORT)
-					|| spelled.spells(LispNames.IMPORT) || spelled.spells(LispNames.USE_PACKAGE)
-					|| spelled.spells(LispNames.UNUSE_PACKAGE));
+			return mutatesPackages(spelled) && spelled.spellsAny(RUNTIME_PACKAGE_OPERATORS);
+		}
+		// %require-packages: the same lowerings' check in any other program.
+		if (LispNames.REQUIRE_PACKAGES_INTERNAL.equals(entry)) {
+			return spelled.spellsAny(RUNTIME_PACKAGE_OPERATORS) && spelled.walkedAny("packages-looked-up",
+					am.ik.rontolisp.macro.LispMacroExpander::looksPackagesUp, RUNTIME_PACKAGE_OPERATORS);
 		}
 		// %no-such-package: the package queries' lowering calls it, from inside the
 		// expression compilers.
@@ -8069,6 +8088,9 @@ public final class LispPreludeLibrary {
 		return false;
 	}
 
+	private static final String[] RUNTIME_PACKAGE_OPERATORS = am.ik.rontolisp.macro.LispMacroExpander.RUNTIME_PACKAGE_OPERATORS
+		.toArray(String[]::new);
+
 	/**
 	 * The run-time function-name helpers' sites ({@code RuntimeFunctionNames.sites}): a
 	 * fact across forms, so made over the whole program.
@@ -8083,36 +8105,24 @@ public final class LispPreludeLibrary {
 	}
 
 	/**
-	 * Whether the program can ask for a symbol it only read: it walks more than a
-	 * package's externals, or folds a literal one-argument {@code find-symbol}. Asked of
-	 * the program as read, before any splice ({@code UserMacroExpander}).
+	 * Whether the program can ask for a symbol it only read, or whether a package has a
+	 * symbol at all: it walks more than a package's externals, spells {@code find-symbol}
+	 * (uiop's {@code find-symbol*} is a call of it), or reads the status of an
+	 * {@code intern} with a package. Asked of the program as read, before any splice
+	 * ({@code UserMacroExpander}).
 	 * @param program the top-level forms
 	 * @return whether the names the program read must reach the compilers
 	 */
 	static boolean asksWhatWasRead(List<LispVal> program) {
 		SymbolCensus census = SymbolCensus.of(program);
 		return census.holdsMember(LispNames.DO_SYMBOLS, LispNames.DO_ALL_SYMBOLS, LispNames.FIND_ALL_SYMBOLS,
-				LispNames.APROPOS, LispNames.APROPOS_LIST, LispNames.WITH_PACKAGE_ITERATOR, "PACKAGE-DEFINITION-FORM")
+				LispNames.APROPOS, LispNames.APROPOS_LIST, LispNames.WITH_PACKAGE_ITERATOR, "PACKAGE-DEFINITION-FORM",
+				LispNames.FIND_SYMBOL, "FIND-SYMBOL*")
 				|| am.ik.rontolisp.macro.LispMacroExpander
 					.loopIteratesPackageSymbols(census.formsHolding(0, LispNames.LOOP), false)
-				|| census.formsHolding(0, LispNames.FIND_SYMBOL)
+				|| census.formsHolding(0, LispNames.INTERN)
 					.stream()
-					.anyMatch(LispPreludeLibrary::foldsLiteralFindSymbol);
-	}
-
-	/** Whether a form holds a {@code (find-symbol "NAME")} call. */
-	private static boolean foldsLiteralFindSymbol(LispVal form) {
-		if (form instanceof LispCons call && call.car() instanceof LispSymbol op
-				&& LispNames.FIND_SYMBOL.equals(op.unqualifiedName()) && call.cdr() instanceof LispCons argument
-				&& argument.car() instanceof LispString && argument.cdr() instanceof LispNil) {
-			return true;
-		}
-		for (LispVal cursor = form; cursor instanceof LispCons cell; cursor = cell.cdr()) {
-			if (foldsLiteralFindSymbol(cell.car())) {
-				return true;
-			}
-		}
-		return false;
+					.anyMatch(am.ik.rontolisp.macro.LispMacroExpander::readsInternStatus);
 	}
 
 	/**

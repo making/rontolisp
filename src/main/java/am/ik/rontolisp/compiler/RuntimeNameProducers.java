@@ -197,6 +197,64 @@ public final class RuntimeNameProducers {
 		.concat(BUILDS_SYMBOLS.stream(), Stream.of(LispNames.SYMBOL_CALL))
 		.toArray(String[]::new);
 
+	/**
+	 * {@link #anySymbolBuilder(SymbolCensus)} for the names this compile does not read: a
+	 * call of {@code intern}, {@code find-symbol} or {@code make-symbol} on a string
+	 * literal builds the symbol of that string and no other, so it is no builder of an
+	 * unseen name. Only a call in the program's code is one: the same list in quoted data
+	 * may be taken apart, and the operator as a value takes any string.
+	 * @param census the program's census
+	 * @param held receives the strings of the calls that are no builder of an unseen
+	 * name, as written
+	 * @return true when a symbol can be built from a string the compile does not read
+	 */
+	public static boolean anySymbolBuilderOfUnseenName(SymbolCensus census, Set<String> held) {
+		return anySymbolBuilderOfUnseenName(census.formsHolding(0, BUILDER_SPELLINGS), held);
+	}
+
+	/**
+	 * {@link #anySymbolBuilderOfUnseenName(SymbolCensus, Set)} of a program read form by
+	 * form.
+	 * @param program the top-level forms
+	 * @param held receives the strings of the calls that are no builder of an unseen
+	 * name, as written
+	 * @return true when a symbol can be built from a string the compile does not read
+	 */
+	public static boolean anySymbolBuilderOfUnseenName(List<LispVal> program, Set<String> held) {
+		boolean any = false;
+		for (LispVal form : program) {
+			any = !isSlotNameKeyDefun(form) && scanUnseenBuilders(form, false, held) || any;
+		}
+		return any;
+	}
+
+	private static boolean scanUnseenBuilders(LispVal val, boolean data, Set<String> held) {
+		if (val instanceof LispSymbol sym) {
+			return buildsSymbols(sym);
+		}
+		LispVal cur = val;
+		if (isKeywordPackageIntern(cur)) {
+			return scanUnseenBuilders(((LispCons) ((LispCons) cur).cdr()).car(), data, held);
+		}
+		boolean quoted = data;
+		if (!data && cur instanceof LispCons call && call.car() instanceof LispSymbol op) {
+			if (LispNames.isQuote(op.name())) {
+				quoted = true;
+			}
+			else if (BUILDS_SYMBOLS.contains(op.name()) && call.cdr() instanceof LispCons name
+					&& name.car() instanceof LispString literal) {
+				held.add(literal.value());
+				cur = name.cdr();
+			}
+		}
+		boolean any = false;
+		while (cur instanceof LispCons cell) {
+			any = scanUnseenBuilders(cell.car(), quoted, held) || any;
+			cur = cell.cdr();
+		}
+		return cur instanceof LispSymbol && scanUnseenBuilders(cur, quoted, held) || any;
+	}
+
 	private static boolean scanBuilders(LispVal val) {
 		if (val instanceof LispSymbol sym) {
 			return buildsSymbols(sym);

@@ -523,6 +523,39 @@ class WasmTreeShakerTest {
 		assertThat((double) computed.length).isLessThan(gated.length * 1.5);
 		// ...while a data evaluator still keeps every wrapper dispatchable.
 		assertThat(gated.length).isLessThan(bailed.length / 2);
+		// What is read names a function only where a symbol can arrive at a call: over a
+		// function the program writes out, the reader alone is what a program that reads
+		// data carries, and a datum handed to the call brings every wrapper back.
+		String datum = "(read-from-string \"(1 2 3)\")";
+		int read = compile("(print " + datum + ")", false, OptimizeLevel.DEFAULT).length;
+		byte[] mapped = compile("(print (mapcar (lambda (x) (list x x)) " + datum + "))", false, OptimizeLevel.DEFAULT);
+		byte[] called = compile("(print (funcall (car " + datum + ") 1))", false, OptimizeLevel.DEFAULT);
+		Module.parse(mapped).assertWellFormed();
+		assertThat(mapped.length).isLessThan(read * 5 / 4);
+		assertThat(called.length).isGreaterThan(read * 3 / 2);
+		// A function the program writes out stays one through the parameters, keywords
+		// and variables it is handed on by, a local function's included, and what the
+		// runtime keeps to call later is one where the program gave it one: a handler, a
+		// restart, a synonym stream's reader.
+		String written = """
+				(defun by (l test &key (key #'identity)) (sort l test :key key))
+				(defun tree (f x) (if (consp x) (cons (tree f (car x)) (tree f (cdr x))) (and x (funcall f x))))
+				(defun scaled (scale) (labels ((times (x) (* x scale))) (tree #'times DATUM)))
+				(print (scaled 2))
+				(print (by (coerce (list '(2 a) '(1 b)) '(vector t)) #'< :key #'car))
+				(labels ((any (f l) (and l (or (funcall f (car l)) (any f (cdr l))))))
+				  (print (any #'consp (list DATUM))))
+				(let ((twice (lambda (f x &key (key #'identity)) (funcall f (funcall f (funcall key x))))))
+				  (declare (function twice))
+				  (print (funcall twice (lambda (x) (* x 2)) 1 :key #'abs)))
+				(handler-bind ((error (lambda (c) (declare (ignore c)) (invoke-restart 'skip 0))))
+				  (print (restart-case (error "none") (skip (x) x))))
+				(loop for line = (read-line nil nil) while line do (print line))
+				""".replace("DATUM", datum);
+		int withoutNames = compile(written, false, OptimizeLevel.DEFAULT).length;
+		int withNames = compile(written + "(print (funcall (car " + datum + ") 1))", false,
+				OptimizeLevel.DEFAULT).length;
+		assertThat(withoutNames).isLessThan(withNames / 2);
 	}
 
 	@Test

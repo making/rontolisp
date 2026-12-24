@@ -13,6 +13,8 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.eval.ShimLibraries;
+import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -423,7 +425,8 @@ class LispMacroExpanderTest {
 		// every pair; subtypep resolves both names per call. Every kind of name the
 		// universe holds is here: a class reached only by an AMBIGUOUS member (two
 		// packages), a unique member, an alias, an :include chain, deftypes (one
-		// circular) and the built-in lattice.
+		// circular), the built-in lattice and a funcallable class, which is below
+		// function.
 		String source = """
 				(defclass pa::widget () ())
 				(defclass pb::widget () ())
@@ -435,6 +438,7 @@ class LispMacroExpanderTest {
 				(deftype pa::either () '(or pa::base pa::gadget))
 				(deftype pa::small () '(integer 0 9))
 				(deftype pa::circle () 'pa::circle)
+				(defclass pa::callable (closer-mop:funcallable-standard-object) ())
 				(defun st (a b) (subtypep a b))
 				(print (st 'pa::gadget 'pa::widget))
 				""";
@@ -462,6 +466,15 @@ class LispMacroExpanderTest {
 		assertThat(rows.get("GADGET")).contains("PA::WIDGET").doesNotContain("WIDGET", "PB::WIDGET");
 		assertThat(rows.get("PA::DERIVED")).contains("PA::BASE", "PA::EITHER", "STRUCTURE-OBJECT");
 		assertThat(rows.get("PA::CIRCLE")).containsExactly("PA::CIRCLE");
+		assertThat(rows.get("PA::CALLABLE")).contains("FUNCTION", "COMPILED-FUNCTION", "STANDARD-OBJECT");
+		assertThat(rows.get("PA::SOLO")).contains("STANDARD-OBJECT").doesNotContain("FUNCTION");
+		// The closer-mop library names the funcallable class in a condition: no row for a
+		// program that only loads it.
+		ClosRegistry loader = new ClosRegistry();
+		List<LispVal> loading = new ArrayList<>(ShimLibraries.forms("closer-mop", Features.INTERPRETER));
+		loading.addAll(LispReader.readAllFromString("(defun st (a b) (subtypep a b))"));
+		LispMacroExpander.expandTopLevelDefinitions(loading, new HashMap<>(), loader);
+		assertThat(loader.funcallableClassesSeeded()).isFalse();
 	}
 
 	/**
@@ -826,10 +839,29 @@ class LispMacroExpanderTest {
 		LispCons map = (LispCons) LispReader.readAllFromString("(map ty f x)").get(0);
 		assertThat(LispMacroExpander.expandMap(map).print()).contains("(%LIST-AS-SEQUENCE ").doesNotContain("(COERCE ");
 		LispCons asSequence = (LispCons) LispReader.readAllFromString("(%list-as-sequence l ty 'map)").get(0);
-		assertThat(LispMacroExpander.expandListAsSequence(asSequence, true, true).print())
+		assertThat(LispMacroExpander.expandListAsSequence(asSequence, name -> true, true, false).print())
 			.contains("(%DEFTYPE-ALIAS TY)")
+			.contains("(%MAKE-ARRAY-ET ")
 			.contains("(%OPERAND-TYPE-ERROR TY 'MAP 'SEQUENCE)")
 			.doesNotContain("TYPEP ");
+		// A program without the run-time support reads the type as it is and builds a
+		// general vector.
+		assertThat(LispMacroExpander.expandListAsSequence(asSequence, name -> false, false, false).print())
+			.contains("(COERCE |__seq_res| 'VECTOR)")
+			.doesNotContain("%DEFTYPE-ALIAS")
+			.doesNotContain("MAKE-ARRAY");
+		// The alias resolver is there for every form that reads a result type where it
+		// runs, and for no literal one.
+		String program = "(deftype octets () '(vector (unsigned-byte 8))) (defun f (ty g x) %s) (f 'octets #'1+ '(1))";
+		for (String reading : List.of("(map ty g x)", "(funcall #'map ty g x)", "(make-sequence ty 2)",
+				"(funcall #'make-sequence ty 2)", "(eval '(map 'octets #'1+ x))")) {
+			assertThat(expanded(program.formatted(reading))).as(reading)
+				.extracting(LispVal::print)
+				.anyMatch(form -> form.startsWith("(DEFUN %DEFTYPE-ALIAS "));
+		}
+		assertThat(expanded(program.formatted("(list (map 'octets g x) (make-sequence 'octets 2))")))
+			.extracting(LispVal::print)
+			.noneMatch(form -> form.contains("%DEFTYPE-ALIAS"));
 	}
 
 	@Test
@@ -1345,11 +1377,12 @@ class LispMacroExpanderTest {
 		assertThat(reordered.indexOf("(S1)")).isLessThan(reordered.indexOf("(S2)"));
 		assertThat(reordered.indexOf("(S2)")).isLessThan(reordered.indexOf("(E1)"));
 		assertThat(reordered.indexOf("(E1)")).isLessThan(reordered.indexOf("(ST1)"));
-		// A repeated keyword runs both values and uses the first; so does a literal one.
+		// A repeated keyword runs both values and uses the first: the call without the
+		// other pair is what the lowering meets next.
 		String repeated = stringBoundsExpansionOf("(string= \"abc\" \"abc\" :start1 (f) :start1 (h))");
 		assertThat(repeated.indexOf("(F)")).isLessThan(repeated.indexOf("(H)"));
 		assertThat(stringBoundsExpansionOf("(string= \"abc\" \"abc\" :start1 1 :start1 0)"))
-			.isEqualTo("(STRING= (SUBSEQ \"abc\" 1) \"abc\")");
+			.isEqualTo("(STRING= \"abc\" \"abc\" :START1 1)");
 	}
 
 	private static String stringBoundsExpansionOf(String source) {
@@ -1962,6 +1995,54 @@ class LispMacroExpanderTest {
 		List<LispVal> injected = LispMacroExpander.injectBakedAccess(program, BakedSymbolAccess.of(resolver));
 		assertThat(injected.get(0).print())
 			.startsWith("(DEFVAR %BAKED-ACCESS% '((\"IBA-U:\") NIL (:IBA-ALL \"\" (:IBA-U) \"\")");
+	}
+
+	@Test
+	void aPackageKnownWholeHasARowOfEverythingItHas() {
+		// The whole marker lists what the program's reader read: the row of the package
+		// then holds every name it has -- the export as before, the names only read, the
+		// one a definition derived and the literal one a site interns -- and is marked,
+		// so that a miss answers nil for a find-symbol. The lookups take the mark: a hit
+		// is a cons, an intern adds what it builds.
+		String source = """
+				(defpackage :iba-w (:use :cl) (:export #:out))
+				(in-package :iba-w)
+				(defun helper (x) x)
+				(in-package :cl-user)
+				(defun iba-find (n) (find-symbol n :iba-w))
+				(defun iba-intern (n p) (intern n p))
+				(print (intern "LITERAL" :iba-w))
+				""";
+		am.ik.rontolisp.PackageResolver resolver = new am.ik.rontolisp.PackageResolver();
+		List<LispVal> program = new ArrayList<>(resolver.resolveProgram(LispReader
+			.readAllFromString(source + "(%read-symbols t (\"IBA-W\" \"HELPER\" \"X\") (\"CL-USER\" \"N\"))")));
+		program.add(LispReader.readFromString("(defun iba-w::make-pt (x) x)"));
+		program.add(LispReader.readFromString("(defun iba-w::|%setf-PT-X| (v x) v)"));
+		BakedSymbolAccess access = BakedSymbolAccess.of(resolver);
+		List<LispVal> injected = LispMacroExpander.injectBakedAccess(program, access);
+		assertThat(injected.get(1).print()).startsWith("(DEFVAR %BAKED-ACCESS% '((\"IBA-W::\" \"IBA-W:\") NIL ")
+			.contains("(:IBA-W \"&HELPER I#OUT!E!X I'LITERAL I'MAKE-PT I\" NIL \"\" T)");
+		assertThat(injected).anySatisfy(form -> assertThat(form.print()).startsWith("(DEFUN %BAKED-NOTE "));
+		assertThat(access.answersTables()).isTrue();
+		assertThat(requireNonNull(LispMacroExpander.expandFindSymbolInPackage(
+				(LispCons) LispReader.readFromString("(find-symbol n :iba-w)"), Map.of(), false, name -> true, access))
+			.print()).contains("(IF (CONSP %FIND-SYMBOL-HIT) (CAR %FIND-SYMBOL-HIT) (IF (%STANDARD-NAME-P")
+			.endsWith("NIL))))");
+		assertThat(LispMacroExpander
+			.expandInternInPackage((LispCons) LispReader.readFromString("(intern n p)"), Map.of(), false, name -> true,
+					access)
+			.print()).isEqualTo("(%SYMBOL-IN-PACKAGE N P NIL)");
+		// A name read in the package that the marker does not list came from source the
+		// reader did not record: what the package holds is not known, and nothing is
+		// served, as for a program with no marker.
+		for (String marker : List.of("(%read-symbols t (\"IBA-W\" \"HELPER\"))", "")) {
+			am.ik.rontolisp.PackageResolver partial = new am.ik.rontolisp.PackageResolver();
+			List<LispVal> unknown = partial.resolveProgram(LispReader.readAllFromString(source + marker));
+			BakedSymbolAccess legacy = BakedSymbolAccess.of(partial);
+			assertThat(LispMacroExpander.injectBakedAccess(unknown, legacy).get(1).print())
+				.contains("(:IBA-W \"#OUT E\" NIL \"\")");
+			assertThat(legacy.answersTables()).isFalse();
+		}
 	}
 
 	@Test

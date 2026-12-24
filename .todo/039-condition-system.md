@@ -1,50 +1,30 @@
-# Condition system — residuals
+# Condition system: what is left
 
-**Status:** implemented except the interactive debugger and the items below.
-`handler-case`, `ignore-errors`, `unwind-protect`, `signal`, `warn`,
-`define-condition`/`make-condition`, the condition class hierarchy, AND the
-restart layer (`handler-bind`/`restart-case`/`restart-bind`/`with-simple-restart`/
-`invoke-restart`/`find-restart`/`compute-restarts`/`muffle-warning`/`abort`/
-`continue`/`cerror`) are real on every backend but `--no-gc`; conditions are
-CLOS-subset instances caught by type. Mechanics, per-backend details, the
-restart lite deviations, and pinning tests: `.kb/error-handling.md`.
+Difficulty: Medium
 
-## Still missing
+Handlers, restarts, the `store-value` restarts of `check-type`/`assert`/`ccase`/`ctypecase`, reports and
+the class hierarchy are there on every backend but `--no-gc` (`.kb/error-handling.md`). What is left,
+from the ANSI `conditions` chapter of 2026-12-25 (suite `ca06bd9`; 614 / 673 on the interpreter, 615
+on wasm) and probes against SBCL 2.2.9. In the order of what a program meets:
 
-| Operator | Kind | Note |
-|----------|------|------|
-| `break` | Function | needs the interactive debugger (REPL integration) |
-| `*debugger-hook*` | Variable | same |
-| `condition-format-control` | Function | generic condition accessor — only the `simple-condition-` variants exist |
-| `condition-format-arguments` | Function | same |
-| `typep` | Function | a call-position expansion (`LispMacroExpander.expandTypep`), not a first-class function value |
-
-The restart layer's own lite deviations (a restart's `:report` stored but never
-rendered, `:interactive` never run, no condition-restart association, and
-`check-type`/`assert`/`ccase`/`ctypecase` offering no `store-value` restart) are
-listed in `.kb/error-handling.md`; the `store-value` half is scoped in
-`[[433-the-correctable-operators-offer-no-store-value-restart]]`. They all reduce
-to "there is no interactive debugger."
-
-## `:format-arguments` is not always applied
-
-`(warn/error 'some-condition :format-control "..." :format-arguments (list a b))`:
-on the non-report-routing path the supplied `:format-control` is used VERBATIM as
-the message and the arguments are dropped — `LispMacroExpander`'s
-`expandSignalDesignator` carries the comment "lite: :format-arguments are carried
-in the instance but not rendered into the message." The condition-report path
-(`.kb/error-handling.md`, where a `simple-*` report is
-`(apply #'format stream control arguments)`) renders them for the classes it
-routes, so the common case is covered; the lite fallback still drops them, and a
-class reached without report routing prints the raw control string (cl-postgres'
-`get-warning` idiom used to surface this as
-`WARNING: PostgreSQL warning: ~A~@[~%~A~]`). The fix belongs in the shared
-expansion so all four backends move together: when `:format-arguments` is
-supplied, build the message with `format` instead of using the control string
-as-is. The two generic accessors above belong to the same slice.
-
-### Related
-
-- `[[035-type-system]]` (`typep` on condition types)
-- `[[034-local-function-definition]]` (handlers are often local functions)
-- `.kb/clos.md` (condition types are CLOS classes)
+- **`ecase` and `etypecase` signal a `simple-error`** where CL (and SBCL's `case-failure`) has a
+  `type-error`, so `(handler-case (ecase x ...) (type-error () ...))` does not see it (`ecase.2`-`.5`/`.9`/
+  `.12`/`.15`-`.19`, `etypecase.2`/`.15`: 13 rows of `data-and-control-flow`). The error is a call at every
+  site of every program, so the class comes from one shared function or not at all; that function may
+  well make the sites smaller. Measure the Workers' raw size first.
+- **`assert` without places offers no `continue` restart**, and none reads its `:datum` argument as a
+  condition type (`(assert x () 'type-error)` signals a `simple-error`): `assert.3`/`.3a`/`.7`-`.9`.
+- **A restart is not associated with a condition**: `with-condition-restarts` does not exist (21 rows,
+  most of them the second argument of `abort`, `continue`, `muffle-warning`, `store-value`,
+  `use-value`), `restart-case` around a call of `error`, `signal`, `warn` or `cerror` associates nothing
+  (`restart-case.25`-`.31`), and `find-restart`, `compute-restarts` take the condition and drop it. A
+  `:test` function is not asked (`restart-case.19`, `restart-bind.21`/`.22`).
+- **`invoke-restart-interactively`** does not exist (`:interactive` is stored): 5 rows.
+- **A restart prints as its structure**, `(%RESTART FOO #<lambda> ...)`: SBCL's `~A` writes the report, `~S`
+  an unreadable object (`restart-case.20`/`.22`, `restart-bind.16`, `compute-restarts.9`).
+- **`print-object` of a condition with `*print-escape*` nil writes the instance**, where `princ` writes the
+  report: `condition-16`- to `condition-18-report.1`.
+- `make-condition` takes a name only, no class and no `(or ...)` (`make-condition.2`-`.4`); `(handler-case
+  form (:no-error (x) ...))` does not check the count of values (`handler-case.23`/`.24`); `warn` of a
+  condition object takes further arguments silently (`warn.14`).
+- `break`, `*break-on-signals*` and what reads `*debugger-hook*` need an interactive debugger.

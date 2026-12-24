@@ -302,6 +302,11 @@ final class WasmLetCompiler {
 		}
 		Map<String, WasmIntFusionCompiler.RawLocal> rawRegistrations = new HashMap<>();
 		Map<String, Integer> f64Registrations = new HashMap<>();
+		for (String name : LetBoundDesignators.onlyCalledLambdas(bindings, bodyExprs)) {
+			if (letVarNames.contains(name)) {
+				ctx.designatorFlow.isOnlyCalled(name, ctx);
+			}
+		}
 
 		// Each dynamic (special) binding established here: {globalIndex, saveSlot}.
 		// Restored
@@ -397,6 +402,7 @@ final class WasmLetCompiler {
 					WasmIntFusionCompiler.RawLocal raw = WasmIntFusionCompiler.RawLocal.dual(ctx.allocI64Temp(),
 							ctx.allocTemp());
 					WasmIntFusionCompiler.compileRawStore(pairList.get(1), ctx, raw);
+					ctx.designatorFlow.binds(name, pairList.get(1), ctx);
 					rawRegistrations.put(name, raw);
 					continue;
 				}
@@ -411,7 +417,7 @@ final class WasmLetCompiler {
 					// Box in a cell
 					WasmEmitHelper.emitNewCell(ctx);
 				}
-				int slot = ctx.allocLocal(name);
+				int slot = ctx.allocLocal(name, pairList.get(1));
 				ctx.writer.write(Instruction.SET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(slot);
 			}
@@ -871,7 +877,7 @@ final class WasmLetCompiler {
 				}
 				ctx.writer.write(Instruction.SET_LOCAL);
 				ctx.writer.writeUnsignedLeb128(slot);
-				ctx.locals.put(name, slot);
+				ctx.bindLocal(name, slot, pairList.get(1));
 			}
 			ctx.wasmCtrlDepth--;
 			ctx.writer.write(Instruction.END);
@@ -925,7 +931,7 @@ final class WasmLetCompiler {
 		ctx.writer.writeUnsignedLeb128(slot);
 		ctx.wasmCtrlDepth--;
 		ctx.writer.write(Instruction.END);
-		ctx.locals.put(name, slot);
+		ctx.bindLocal(name, slot, init);
 		if (n > 0) {
 			WasmAsyncEmit.assertStates(ctx, lo, n, init);
 		}

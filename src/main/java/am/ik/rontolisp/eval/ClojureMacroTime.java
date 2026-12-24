@@ -159,12 +159,30 @@ public final class ClojureMacroTime {
 
 		private ClojureMacroEvaluator.@Nullable Lowering lowering;
 
+		/** How many evaluations are under way, one inside another. */
+		private int evaluations;
+
 		LazyEvaluator(ClassLoader javaClasses) {
 			this.javaClasses = javaClasses;
 		}
 
 		@Override
+		public synchronized boolean evaluating() {
+			return this.evaluations > 0;
+		}
+
+		@Override
 		public synchronized LispVal evaluate(LispVal form) {
+			this.evaluations++;
+			try {
+				return evaluated(form);
+			}
+			finally {
+				this.evaluations--;
+			}
+		}
+
+		private LispVal evaluated(LispVal form) {
 			LispEvaluator macroEval = this.evaluator;
 			if (macroEval == null) {
 				macroEval = new LispEvaluator(new PrintStream(OutputStream.nullOutputStream()));

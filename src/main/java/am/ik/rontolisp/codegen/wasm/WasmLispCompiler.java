@@ -2635,6 +2635,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	// with no site of them.
 	static final int FUNC_BULK_BASE = FUNC_FD_READ_BUFFERED + 1;
 
+	// _nthcdr_step ((ref null eq) list) -> (ref null eq): one step of an nthcdr whose
+	// count is a literal, in EH mode (WasmNthcdrCompiler): _cdr's body, its type-error
+	// NTHCDR's. Reuses the unary callable signature; appended after the last fixed
+	// helper so no index above shifts, and shaken when no site steps.
+	static final int FUNC_NTHCDR_STEP = FUNC_BULK_BASE + WasmBulkRuntimeBuilder.FUNC_COUNT;
+
 	/**
 	 * The fixed function index of an fdlibm function.
 	 * @param fn the function
@@ -2665,7 +2671,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	// above keeps its value; the user defuns below shift by
 	// WasmVecSimdRuntimeBuilder.FUNC_COUNT when the block is present. Read the base
 	// through userFuncBase(), never FUNC_USER_BASE.
-	static final int FUNC_VEC_BASE = FUNC_BULK_BASE + WasmBulkRuntimeBuilder.FUNC_COUNT;
+	static final int FUNC_VEC_BASE = FUNC_NTHCDR_STEP + 1;
 
 	// User defuns start after the dispatch functions, the plist helper, the two
 	// hash-table runtime helpers, the two mod/rem helpers, the gensym helper, the
@@ -2690,13 +2696,13 @@ public final class WasmLispCompiler implements LispCompiler {
 	// (_rand_big), the path stat (_file_write_date), the link read (_read_link), the
 	// hash-table runtime (_ht_*), the working directory (_host_getcwd), the terminal
 	// probe (_terminal_p), the wait (_sleep_ms), a path's stat and its times' writer
-	// (_file_stat, _file_set_times) and the bulk primitives (_str_split, _str_join,
-	// _sort_keys, _str_cat)
+	// (_file_stat, _file_set_times), the bulk primitives (_str_split, _str_join,
+	// _sort_keys, _str_cat) and the step of a counted cdr (_nthcdr_step)
 	// -- plus,
 	// under --simd, the vec: SIMD block, and the conditional helpers (the _arity_* /
 	// _undefined_function / _unbound_variable / _lit_stage / _funcref chain and the
 	// complex block). Use userFuncBase(), which adds those offsets.
-	static final int FUNC_USER_BASE = FUNC_BULK_BASE + WasmBulkRuntimeBuilder.FUNC_COUNT;
+	static final int FUNC_USER_BASE = FUNC_NTHCDR_STEP + 1;
 
 	// Type indices
 	static final int TYPE_FD_WRITE = 0;
@@ -5007,11 +5013,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			wrapperExcludes.add(LispNames.UPGRADED_COMPLEX_PART_TYPE);
 		}
 		// The defuns from here down are INJECTED runtime, not the user's program: the
-		// built-in wrapper catalog and the shared sequence helpers. Their bodies funcall
-		// a designator PARAMETER, so every one of them is a dispatch of a designator the
-		// compiler cannot read -- in every program, including one whose own text has no
-		// higher-order call at all. Recording which defuns they are is what lets the
-		// name-registry gate below read the user's designators only
+		// built-in wrapper catalog and the shared sequence helpers. What they spell is no
+		// name the program holds, in every program: recording which defuns they are is
+		// what lets the name-registry gate below read the user's spellings only
 		// (Ctx.injectedRuntimeBody).
 		Set<String> injectedRuntimeDefuns = new HashSet<>();
 		// gethash/find-symbol/... publish their second value only in a program that
@@ -5029,6 +5033,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				wrapperExcludes, dataCalledNames, StreamDesignators.standardOutputBound(program, specialVars));
 		if (!anyWrapperReached && !settled.stringFunctionTaken.get()) {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
+		}
+		if (!anyWrapperReached && !settled.symbolBuilder.get() && !settled.mapNamed.get()) {
+			generated = BuiltinFunctionWrappers.withoutMapDispatch(generated);
 		}
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
 		java.util.function.Predicate<String> wrapperReached = name -> anyWrapperReached
@@ -5816,9 +5823,9 @@ public final class WasmLispCompiler implements LispCompiler {
 					WasmFdlibmRuntimeBuilder.Fn.ATAN, WasmFdlibmRuntimeBuilder.Fn.SINH,
 					WasmFdlibmRuntimeBuilder.Fn.COSH));
 		}
-		// Set by the seams that dispatch a designator the compiler could not read; see
-		// Ctx.runtimeDesignatorDispatch and the registry gate below.
-		boolean[] runtimeDesignatorDispatch = new boolean[1];
+		// Told by the emitters where a function value is called and what may arrive
+		// there; the registry gate below asks it.
+		WasmDesignatorFlow designatorFlow = new WasmDesignatorFlow();
 		// Set by a Preview 1 %sleep-ms site (Ctx.sleepCompiled), read where the
 		// poll_oneoff import is appended.
 		boolean[] sleepCompiled = new boolean[1];
@@ -5926,7 +5933,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.lambdaDecls(lambdaDecls)
 			.indirectCallArities(indirectCallArities)
 			.fdlibmUsed(fdlibmUsed)
-			.runtimeDesignatorDispatch(runtimeDesignatorDispatch)
+			.designatorFlow(designatorFlow)
 			.sleepCompiled(sleepCompiled)
 			.symbolNameCompiled(symbolNameCompiled)
 			.arrayKindsAsked(arrayKindsAsked)
@@ -6104,8 +6111,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			// The function this body becomes: the one every value it makes is credited
 			// to.
 			valueMakers.open(userFuncBase() + userFunctionBodies.size());
-			// See Ctx.injectedRuntimeBody: a wrapper catalog body is not the user's
-			// designator use, so its dispatches do not arm the name registry.
 			boolean injectedBody = injectedRuntimeDefuns.contains(defun.name);
 			ctxBuilder.injectedRuntimeBody(injectedBody);
 			ctxBuilder.fdlibmUsed(injectedBody ? injectedFdlibmUses.computeIfAbsent(defun.name,
@@ -6146,6 +6151,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			ByteArrayOutputStream funcBody = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 			WasmWriter funcWriter = new WasmWriter(funcBody);
 			Ctx funcCtx = ctxBuilder.writer(funcWriter).bodyStream(funcBody).build();
+			funcCtx.writtenIn = defun.name;
 
 			// A function of a start-up image's decoder the backend has a body of its
 			// own for, which does what the Lisp does (WasmStartupDecoder).
@@ -6162,6 +6168,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			for (int i = 0; i < defun.paramNames.size(); i++) {
 				funcCtx.locals.put(defun.paramNames.get(i), i + 1);
 			}
+			designatorFlow.bindsParameters(defun.name, defun.paramNames, funcCtx);
 			funcCtx.nextLocal = defun.paramNames.size() + 1;
 			// (declare (type ...)) at the body head: array kinds for the parameters, so
 			// a declared site emits the single-arm accessor
@@ -6210,7 +6217,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			funcCtx.ucFunctionName = injectedBody ? null : defun.name;
 			funcCtx.ucWrittenIn = funcCtx.ucFunctionName;
 			funcCtx.debugOwner = defun.name;
-			funcCtx.writtenIn = defun.name;
 			WasmUncaughtLocations.open(funcCtx, defunFrames.get(defun));
 			// A leaf calling inlinable defuns with cells, or reading a constant's
 			// table in a program that can name a variable at run time, compiles
@@ -6472,6 +6478,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			for (int i = 0; i < lambda.paramNames.size(); i++) {
 				lambdaCtx.locals.put(lambda.paramNames.get(i), i + 1);
 			}
+			designatorFlow.bindsParameters(lambda.funcId(), lambda.paramNames, lambda.variadic, lambdaCtx);
 			lambdaCtx.nextLocal = lambda.paramNames.size() + 1;
 			// (declare (type ...)) at the body head (a local function's sits inside its
 			// (block name ...) wrap): array kinds for the parameters.
@@ -6486,6 +6493,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				captures.put(lambda.freeVarNames.get(i), i);
 			}
 			lambdaCtx.captures = captures;
+			designatorFlow.enters(lambda.funcId(), lambdaCtx);
 
 			// Determine which locals are captured by further nested lambdas
 			Set<String> lambdaLocalVars = new HashSet<>(lambda.paramNames);
@@ -6782,7 +6790,9 @@ public final class WasmLispCompiler implements LispCompiler {
 						schedRegistryGlobalIndex, schedSetGlobalIndex, schedReadFreeGlobalIndex, allocFuncIndex,
 						strFromMemFuncIndex, bytesFromMemFuncIndex, streamLatch, schedNextTurnGlobalIndex,
 						streamWriters.stream()
-							.map(async -> Objects.requireNonNull(functions.get(async.lispName())).callIndex())
+							.map(async -> Objects.requireNonNull(functions.get(async.lispName())))
+							.peek(designatorFlow::isCalledWithAnything)
+							.map(WasmFunctionInfo::callIndex)
 							.toList());
 				break;
 			}
@@ -6852,6 +6862,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					if (helper == null) {
 						throw new IllegalStateException("the program exports a resource without " + name);
 					}
+					designatorFlow.isCalledWithAnything(helper);
 					return helper.callIndex();
 				});
 		// The drop of each resource the component imports that an export borrows: the
@@ -7077,6 +7088,7 @@ public final class WasmLispCompiler implements LispCompiler {
 								exportHandles, exportDrops);
 				// (the marshalling counts its pools alone)
 				wrapperCtx.nextLocal = paramSlots + scratch.size();
+				designatorFlow.isCalledWithAnything(target);
 				WasmExportCompiler.emitBody(wrapperCtx, decl, target.callIndex(), strFromMemFuncIndex,
 						bytesFromMemFuncIndex, bytesCopyFuncIndex, marshal, heldMark);
 				exportBodies.add(assembleEntry(wrapperCtx, scratch, wrapperCtx.nextLocal - paramSlots - scratch.size(),
@@ -7432,28 +7444,32 @@ public final class WasmLispCompiler implements LispCompiler {
 		spelledLiterals.addAll(walkSpellings);
 		userSpelledLiterals.addAll(walkSpellings);
 		valueMakers.noteWalked(walkSpellings);
-		// Whether a runtime SYMBOL designator can reach a call site. The source scan
-		// above reads funcall/apply SPELLINGS only, so every other operator that calls
-		// its function argument -- mapcar, sort, reduce, maphash, and the whole
-		// sequence family, which reaches funcall through a Pass 2 macro expansion --
-		// answers with what Pass 2 actually emitted instead
-		// (Ctx.runtimeDesignatorDispatch). Both halves are needed: a dispatched
-		// designator the compiler could not read is where a symbol ARRIVES, and a name
-		// the program spells (or can build, or can read) is what _lookup could answer
-		// with. Without the second half every (reduce #'+ l) would pull the registry in
-		// -- its expansion binds the function to a temp, so the funcall dispatches --
-		// for a module in which no symbol naming a defun exists.
+		// The runtime bodies call these by index: the reader, and each vec: SIMD helper
+		// the scalar vec.lisp defun it replaced, which a width-mismatched call inside it
+		// declines to rather than trapping (.kb/vec.md).
+		if (functions.get(LispNames.READ_HOME_INTERNAL) instanceof WasmFunctionInfo readHome) {
+			designatorFlow.isCalledWithAnything(readHome);
+		}
+		final int[] vecScalarFuncs = this.simd ? WasmVecSimdCompiler.scalarFallbacks(functions, designatorFlow)
+				: new int[0];
+		// Whether a runtime SYMBOL designator can arrive at a call, by what Pass 2 told
+		// of every call through a function value: funcall and apply, and the operators
+		// that call their function argument -- mapcar, sort, reduce, maphash, and the
+		// whole sequence family, which reaches funcall through a Pass 2 macro expansion.
+		// A symbol that arrives is asked of _lookup where the program calls a designator
+		// of its own (the source scan above, which reads the funcall/apply spellings),
+		// and wherever it spells a name (or can build or read one) _lookup could answer.
 		Map<String, WasmFunctionInfo> runTimeDispatchers = ShadowedBuiltins.runTimeNames(closRegistry, functions::get);
-		boolean designatorSymbolArrives = runtimeDesignatorDispatch[0] && (nameResolvable
-				|| anyDefunNameSpelled(defuns, runTimeDispatchers.keySet(), userSpelledLiterals, symbolBuilders));
+		boolean designatorSymbolArrives = (usesRuntimeDesignator || usesApplyRuntime || nameResolvable
+				|| anyDefunNameSpelled(defuns, runTimeDispatchers.keySet(), userSpelledLiterals, symbolBuilders))
+				&& designatorFlow.symbolArrives(functions.values());
 		// A computed (symbol-function x) / (fdefinition x) boxes the resolved funcId
 		// as a function VALUE, and a (coerce v 'function) over a literal function
 		// designator (or a computed result type, which can name FUNCTION at run
 		// time) lowers to the same box -- so the name registry has to be live even
 		// when no funcall/apply call site spell it.
 		boolean runtimeFunctionBox = settled.runtimeFunctionBox.get();
-		boolean registryLive = usesEval || usesRuntimeDesignator || usesApplyRuntime || designatorSymbolArrives
-				|| runtimeFunctionBox;
+		boolean registryLive = usesEval || designatorSymbolArrives || runtimeFunctionBox;
 		// The registry's rows are the names a runtime designator can carry; the ladders
 		// take those plus every funcId materialized as a value. Computed together, so a
 		// row always has its case.
@@ -7944,8 +7960,6 @@ public final class WasmLispCompiler implements LispCompiler {
 				.add(stringTable, LispNames.TENTH)
 				.add(stringTable, LispNames.NTH)
 				.add(stringTable, LispNames.SETF)
-				.add(stringTable, LispNames.PUSH)
-				.add(stringTable, LispNames.POP)
 				.add(stringTable, LispNames.FUNCTION);
 			for (String directive : EvalReferences.UNPROCESSED_DIRECTIVES) {
 				offsetsBuilder.add(stringTable, directive);
@@ -7970,6 +7984,9 @@ public final class WasmLispCompiler implements LispCompiler {
 					runTimeDispatchers.keySet());
 			if (evalHooks.localMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_MACROS);
+			}
+			if (evalHooks.localMacros() || evalHooks.localFunctions()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_NIL);
 			}
 			if (evalHooks.symbolMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SYMBOL_MACRO);
@@ -9615,6 +9632,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					fnDef.addFunction(WasmBulkRuntimeBuilder.litInitPart(i) >= 0 ? litInitType
 							: WasmBulkRuntimeBuilder.typeIndexOf(i));
 				}
+				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _nthcdr_step (list) -> value
+															// (FUNC_NTHCDR_STEP)
 				// vec: SIMD block (--simd only): the three element helpers + twelve
 				// kernels
 				if (this.simd) {
@@ -10841,12 +10860,12 @@ public final class WasmLispCompiler implements LispCompiler {
 						code.addFunction(literalGlobals ? litInitBodies.get(part) : UNREACHABLE_BODY);
 					}
 				}
+				// the step of an nthcdr by a literal count (FUNC_NTHCDR_STEP):
+				// _cdr's body under NTHCDR's name, shaken with its sites.
+				code.addFunction(WasmConsRuntimeBuilder.buildFieldBody(1, operandOpGlobalIndex,
+						operandOperators.ids().getOrDefault(LispNames.NTHCDR, 0)));
 				// vec: SIMD block bodies (--simd only), in FUNC_VEC_BASE index order.
 				if (this.simd) {
-					// Each helper is handed the function index of the scalar vec.lisp
-					// defun it replaced, which a width-mismatched call inside it declines
-					// to rather than trapping (.kb/vec.md).
-					int[] vecScalarFuncs = WasmVecSimdCompiler.scalarFallbacks(functions);
 					for (int i = 0; i < WasmVecSimdRuntimeBuilder.FUNC_COUNT; i++) {
 						code.addFunction(WasmVecSimdRuntimeBuilder.build(i, FUNC_VEC_BASE, vecScalarFuncs));
 					}
@@ -11045,8 +11064,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			reported.putAll(arityDeclaredFuncIds);
 			reported.putAll(unbackedArityOperators);
 			NarrowedLadders narrowed = narrowLadders(coreModule, ladders, ladderBuilder, dispatchableFuncIds,
-					valueFuncIds, valueMakers, registryLive ? registryFuncIds : Set.of(), registryRows, rowSpellings,
-					defuns, lambdaDecls, stringTable,
+					valueMakers, registryFuncIds, registryRows, rowSpellings, defuns, lambdaDecls, stringTable,
 					new ValueTables(nextFuncId[0], defuns.size(), reported.keySet(),
 							this.emitsArityMessage && arityReport != null ? arityReport : null, uncaughtLocations,
 							funNames, emittedRows,
@@ -11430,10 +11448,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * function makes its value ({@code WasmTreeShaker.valueReach}); the makers are
 	 * {@link WasmValueMakers}' credits, plus for a name-registry row every function
 	 * spelling its name (the symbol {@code _lookup} is asked for is a literal one of them
-	 * holds; {@code _lookup} itself where a run can produce any name), plus every
-	 * dispatchable defun no compiled body and no row makes. A row no reached function can
-	 * hand a symbol for is dead with its arm, and {@code _lookup} is the stub when every
-	 * row is.
+	 * holds; {@code _lookup} itself where a run can produce any name). A row no reached
+	 * function can hand a symbol for is dead with its arm, and {@code _lookup} is the
+	 * stub when every row is.
 	 *
 	 * <p>
 	 * The values left are numbered from 0 ({@link WasmValueNumbers}): the ladders are
@@ -11447,9 +11464,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @return the module, its functions' names and the numbers
 	 */
 	private NarrowedLadders narrowLadders(byte[] coreModule, List<Ladder> ladders, LadderBuilder ladderBuilder,
-			Set<Integer> dispatchable, Set<Integer> valueFuncIds, WasmValueMakers valueMakers,
-			Set<Integer> registryFuncIds, List<RegistryRow> registryRows, RowSpellings rowSpellings,
-			List<DefunDecl> defuns, List<LambdaInfo> lambdaDecls, StringTable stringTable, ValueTables tables) {
+			Set<Integer> dispatchable, WasmValueMakers valueMakers, Set<Integer> registryFuncIds,
+			List<RegistryRow> registryRows, RowSpellings rowSpellings, List<DefunDecl> defuns,
+			List<LambdaInfo> lambdaDecls, StringTable stringTable, ValueTables tables) {
 		if (ladders.isEmpty() && registryRows.isEmpty()) {
 			Map<Integer, byte[]> rebuilt = new HashMap<>();
 			if (rowSpellings.holdsTakingOther(valueMakers, unit -> true)) {
@@ -11494,9 +11511,6 @@ public final class WasmLispCompiler implements LispCompiler {
 							makers.computeIfAbsent(unit, k -> new HashSet<>()).add(funcId);
 						}
 					}
-				}
-				else if (!valueFuncIds.contains(funcId)) {
-					alwaysMade.add(funcId);
 				}
 			}
 		}
@@ -12674,7 +12688,8 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * So a defun materialized as a value has a row only when its name is reachable too:
 	 * {@code narrowLadders} counts {@code _lookup} as a maker, so a row for a
 	 * {@code #'name} compiled only in dead code would make a value no live function
-	 * makes.
+	 * makes. A SYMBOL reaches a ladder through {@code _lookup} alone, so without a
+	 * registry nothing is here, whatever names a run can produce.
 	 *
 	 * <p>
 	 * {@code _lookup} matches INTERNED OFFSETS, so a registry row is reachable only when
@@ -12716,7 +12731,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	private Set<Integer> registryFuncIds(List<DefunDecl> defuns, Map<String, WasmFunctionInfo> runTimeDispatchers,
 			Set<Integer> valueFuncIds, Set<String> spelledLiterals, boolean registryLive, boolean anyNameResolvable,
 			boolean symbolBuilders, Set<String> callOnly) {
-		if (this.dynamic || anyNameResolvable) {
+		if (registryLive && (this.dynamic || anyNameResolvable)) {
 			// Late binding, or an operator that can produce a name this compile never
 			// sees spelled: any name can be resolved at run time, so nothing is provably
 			// call-only -- but the compiler's shared name dispatches, which only the
@@ -12765,6 +12780,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 			System.err.println("[dispatch-gate] " + dispatchable + " of " + defuns.size() + " defuns dispatchable ("
 					+ valueFuncIds.size() + " funcIds materialized as values, " + rows.size() + " registry rows)");
+			if (!registryLive) {
+				System.err.println("[dispatch-gate] no name keeps a function: no symbol arrives at a call");
+			}
 			for (int i = 0; i < defuns.size(); i++) {
 				String name = defuns.get(i).name;
 				if (rows.contains(i)) {
@@ -12781,8 +12799,9 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	/**
 	 * Whether the program can produce a function NAME this compile never sees spelled out
-	 * -- in which case {@link #registryFuncIds} must keep every function dispatchable,
-	 * because {@code _lookup} may be asked for any of them.
+	 * -- in which case {@link #registryFuncIds} must keep every function dispatchable
+	 * while a symbol can arrive at a call, because {@code _lookup} may be asked for any
+	 * of them.
 	 *
 	 * <p>
 	 * Only the DATA EVALUATORS answer yes -- {@code eval}, {@code read},
@@ -12794,13 +12813,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * such spelling (symbol, framed string literal, keyword, alias, bare member). A name
 	 * forged out of computed pieces is {@code LibraryDefunPruner}'s documented carve-out
 	 * -- the ordinary undefined-function error, {@code --dynamic} to restore. The trigger
-	 * stays syntactic rather than dataflow-shaped on purpose: a dataflow answer would
-	 * have to prove no symbol out of {@code read} reaches a funcall, and being wrong is a
-	 * trap rather than a diagnosis.
+	 * is syntactic: whether such a symbol arrives at a call is what makes the registry
+	 * live, and is asked of the calls.
 	 * @param program the program, after every AST pass
 	 * @param usesRead whether the reader runtime is emitted
 	 * @param usesLoad whether a runtime load survived the inliner
-	 * @return true when the gate must keep every function dispatchable
+	 * @return true when a live registry must answer every function's name
 	 */
 	private static boolean anyNameResolvable(List<LispVal> program, boolean usesRead, boolean usesLoad) {
 		// RuntimeNameProducers first, so the -Drontolisp.debug.dispatchgate report names
@@ -13053,6 +13071,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		/** {@link #namedAsValue} of {@code symbol-name}. */
 		final Asked<Boolean> symbolNameNamed;
 
+		/** {@link BuiltinFunctionWrappers#namesMap}, the reports read too. */
+		final Asked<Boolean> mapNamed;
+
 		/** {@link LispMacroExpander#needsApplyRuntime}. */
 		final Asked<Boolean> applyRuntimeNeeded;
 
@@ -13115,6 +13136,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					|| BuiltinFunctionWrappers.namesFreshLine(reports));
 			this.symbolNameNamed = asked(() -> this.census.get().holds(LispNames.SYMBOL_NAME)
 					&& namedAsValue(program, LispNames.SYMBOL_NAME));
+			this.mapNamed = asked(
+					() -> BuiltinFunctionWrappers.namesMap(program) || BuiltinFunctionWrappers.namesMap(reports));
 			this.applyRuntimeNeeded = asked(() -> LispMacroExpander.needsApplyRuntime(program, applyGateWrappers()));
 			this.runtimeDesignator = asked(() -> LispMacroExpander.usesRuntimeFunctionDesignator(program));
 			this.landingPad = asked(() -> LispMacroExpander.establishesLandingPad(program));
@@ -14672,28 +14695,23 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 
 		/**
-		 * Whether Pass 2 dispatched a designator it could NOT read -- a
-		 * {@code funcall}/{@code mapcar}/{@code sort}/{@code maphash}/... whose function
-		 * argument is neither {@code #'name} nor {@code 'name} nor a literal
-		 * {@code lambda} ({@link LispMacroExpander#isStaticFunctionDesignator}). Only
-		 * such a site can be handed a SYMBOL at run time, and only the {@code _lookup}
-		 * registry resolves one, so this is half of the registry gate in {@code compile}
-		 * -- the other half being whether the program spells a name the registry could
-		 * answer with. Recorded during emission rather than scanned off the source
-		 * because the sequence operators reach their call through a MACRO expansion no
-		 * pre-scan sees ({@code (every f l)} becomes a {@code do} loop over
-		 * {@code (funcall #pred elem)}), which is why
-		 * {@code LispMacroExpander.usesRuntimeFunctionDesignator} -- reading
-		 * {@code funcall}/{@code apply} spellings only -- missed every one of them. One
-		 * mutable holder shared by every {@code Ctx}, like {@link #valueFuncIds}.
+		 * What may arrive at the calls through a function value: half of the registry
+		 * gate in {@code compile}, the other half being whether the program spells a name
+		 * the registry could answer with. Told during emission rather than scanned off
+		 * the source because the sequence operators reach their call through a MACRO
+		 * expansion no pre-scan sees ({@code (every f l)} becomes a {@code do} loop over
+		 * {@code (funcall #pred elem)}). One shared by every {@code Ctx}, like
+		 * {@link #valueFuncIds}.
 		 */
-		boolean[] runtimeDesignatorDispatch;
+		WasmDesignatorFlow designatorFlow;
+
+		/** The variables {@link #designatorFlow} knows of the function compiled here. */
+		final WasmDesignatorFlow.Scope variables = new WasmDesignatorFlow.Scope();
 
 		/**
 		 * Whether a Preview 1 {@code %sleep-ms} call site was emitted, so the module
 		 * imports {@code poll_oneoff} and carries the real {@code _sleep_ms}. A
-		 * one-element holder shared by every {@code Ctx}, like
-		 * {@link #runtimeDesignatorDispatch}.
+		 * one-element holder shared by every {@code Ctx}, like {@link #valueFuncIds}.
 		 */
 		boolean[] sleepCompiled;
 
@@ -14713,20 +14731,16 @@ public final class WasmLispCompiler implements LispCompiler {
 		/**
 		 * Whether the body being emitted is INJECTED runtime rather than the user's
 		 * program -- a {@code BuiltinFunctionWrappers} catalog entry or one of the shared
-		 * sequence helpers. Every one of those bodies funcalls a designator PARAMETER, so
-		 * they dispatch in every program ever compiled and would hold
-		 * {@link #runtimeDesignatorDispatch} permanently true; a symbol can only reach
-		 * one by being passed as an ARGUMENT to a first-class use of the built-in, which
-		 * is the {@code funcall}/{@code apply} the source scan already reads.
+		 * sequence helpers: what it spells is no name the program holds
+		 * ({@link #userSpelledLiterals}).
 		 */
 		boolean injectedRuntimeBody = false;
 
 		/**
 		 * The funcIds of lambdas created while {@link #injectedRuntimeBody} was set --
 		 * the comparator {@code stable-sort} builds, {@code complement}'s closure -- so
-		 * Pass 2c can re-enter each of those bodies with the same answer. Their
-		 * designator is the wrapper's parameter just as the wrapper body's is. One
-		 * mutable set shared by every {@code Ctx}, like {@link #valueFuncIds}.
+		 * Pass 2c can re-enter each of those bodies with the same answer. One mutable set
+		 * shared by every {@code Ctx}, like {@link #valueFuncIds}.
 		 */
 		Set<Integer> injectedRuntimeLambdas;
 
@@ -15684,9 +15698,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		 * The widest literal {@code :string} call site's total staged byte count -- the
 		 * size of the reserved block {@code _lit_stage} copies into. A one-element holder
 		 * because every context of a compilation shares the answer, like
-		 * {@link #runtimeDesignatorDispatch}; zero when nothing lowered, and then the
-		 * static layout reserves nothing and the module is byte-identical to a build that
-		 * never knew about the lowering.
+		 * {@link #sleepCompiled}; zero when nothing lowered, and then the static layout
+		 * reserves nothing and the module is byte-identical to a build that never knew
+		 * about the lowering.
 		 */
 		int[] litStageBytes = new int[1];
 
@@ -15816,7 +15830,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.topGroupChunks = builder.topGroupChunks;
 			this.indirectCallArities = builder.indirectCallArities;
 			this.fdlibmUsed = builder.fdlibmUsed;
-			this.runtimeDesignatorDispatch = builder.runtimeDesignatorDispatch;
+			this.designatorFlow = builder.designatorFlow;
 			this.sleepCompiled = builder.sleepCompiled;
 			this.symbolNameCompiled = builder.symbolNameCompiled;
 			this.arrayKindsAsked = builder.arrayKindsAsked;
@@ -15992,7 +16006,7 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private Set<WasmFdlibmRuntimeBuilder.Fn> fdlibmUsed = EnumSet.noneOf(WasmFdlibmRuntimeBuilder.Fn.class);
 
-			private boolean[] runtimeDesignatorDispatch = new boolean[1];
+			private WasmDesignatorFlow designatorFlow = new WasmDesignatorFlow();
 
 			private boolean[] sleepCompiled = new boolean[1];
 
@@ -16240,7 +16254,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.topGroupChunks = proto.topGroupChunks;
 				this.indirectCallArities = proto.indirectCallArities;
 				this.fdlibmUsed = proto.fdlibmUsed;
-				this.runtimeDesignatorDispatch = proto.runtimeDesignatorDispatch;
+				this.designatorFlow = proto.designatorFlow;
 				this.sleepCompiled = proto.sleepCompiled;
 				this.symbolNameCompiled = proto.symbolNameCompiled;
 				this.arrayKindsAsked = proto.arrayKindsAsked;
@@ -16426,8 +16440,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				return this;
 			}
 
-			Builder runtimeDesignatorDispatch(boolean[] runtimeDesignatorDispatch) {
-				this.runtimeDesignatorDispatch = runtimeDesignatorDispatch;
+			Builder designatorFlow(WasmDesignatorFlow designatorFlow) {
+				this.designatorFlow = designatorFlow;
 				return this;
 			}
 
@@ -17022,10 +17036,52 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		}
 
-		int allocLocal(String name) {
+		/**
+		 * Binds a variable to a new local.
+		 * @param name the variable
+		 * @param value the form of its value, whose names mean what they mean before the
+		 * binding, or {@code null} for a value {@link #designatorFlow} does not follow
+		 * @return the local
+		 */
+		int allocLocal(String name, @Nullable LispVal value) {
 			int slot = this.nextLocal++;
-			this.locals.put(name, slot);
+			bindLocal(name, slot, value);
 			return slot;
+		}
+
+		/**
+		 * Binds a variable to a local holding a value {@link #designatorFlow} does not
+		 * follow.
+		 * @param name the variable
+		 * @param slot the local
+		 * @return the local the name was bound to, or {@code null}
+		 */
+		@Nullable Integer bindLocal(String name, int slot) {
+			return bindLocal(name, slot, null);
+		}
+
+		/**
+		 * As {@link #bindLocal(String, int)}, of the value of a form.
+		 * @param name the variable
+		 * @param slot the local
+		 * @param value the form, as {@link #allocLocal} takes it
+		 * @return the local the name was bound to, or {@code null}
+		 */
+		@Nullable Integer bindLocal(String name, int slot, @Nullable LispVal value) {
+			this.designatorFlow.binds(name, value, this);
+			return this.locals.put(name, slot);
+		}
+
+		/**
+		 * Whether a name is a variable of the function being compiled, or one it
+		 * captured: what {@code WasmExprCompiler.compileSymbolRef} reads from a local or
+		 * the environment.
+		 * @param name the name
+		 * @return whether it is
+		 */
+		boolean isLexical(String name) {
+			return !this.specialVars.contains(name) && (this.locals.containsKey(name) || this.captures.containsKey(name)
+					|| this.rawLocals.containsKey(name) || this.f64Locals.containsKey(name));
 		}
 
 		/**
@@ -17038,6 +17094,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		void noteFunctionValue(int funcId) {
 			this.valueFuncIds.add(funcId);
 			this.valueMakers.note(funcId);
+			this.designatorFlow.makes(funcId, this);
 		}
 
 		int allocTemp() {

@@ -2219,9 +2219,11 @@ public final class StartupImage {
 			}
 			this.global.defineFunction("OPEN", new LispFunction("OPEN", args -> {
 				for (int i = 1; i + 1 < args.size(); i += 2) {
-					if (args.get(i) instanceof LispSymbol key && ":IF-DOES-NOT-EXIST".equals(key.name())
-							&& args.get(i + 1) instanceof LispNil) {
-						return LispNil.INSTANCE;
+					if (args.get(i) instanceof LispSymbol key && ":IF-DOES-NOT-EXIST".equals(key.name())) {
+						if (args.get(i + 1) instanceof LispNil) {
+							return LispNil.INSTANCE;
+						}
+						break;
 					}
 				}
 				return this.evaluator.applyGlobal(stopping, args);
@@ -3455,6 +3457,7 @@ public final class StartupImage {
 				String predicate = name + "-P";
 				String copier = "COPY-" + name;
 				boolean constructed = false;
+				boolean askedDefaultConstructor = false;
 				if (form.cdr() instanceof LispCons rest && rest.car() instanceof LispCons header) {
 					for (LispVal option = header.cdr(); option instanceof LispCons o; option = o.cdr()) {
 						if (!(o.car() instanceof LispCons opt) || !(opt.car() instanceof LispSymbol key)) {
@@ -3465,6 +3468,7 @@ public final class StartupImage {
 						switch (key.name()) {
 							case ":CONSTRUCTOR" -> {
 								constructed = true;
+								askedDefaultConstructor |= opt.cdr() instanceof LispNil;
 								if (given != null) {
 									this.makers.put(given, name);
 								}
@@ -3476,7 +3480,7 @@ public final class StartupImage {
 						}
 					}
 				}
-				if (!constructed) {
+				if (askedDefaultConstructor || !constructed) {
 					this.makers.put("MAKE-" + name, name);
 				}
 				if (predicate != null) {

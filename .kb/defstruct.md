@@ -26,11 +26,18 @@ slot-wise (deliberate CL deviation); `#S(...)` source reads back via `StructLite
   cells for a child; it is no type (a typed struct is not registered as one). `:include` across
   representations (list/vector, typed/untyped) and `:initial-offset` without `:type` are
   `IllegalArgumentException`s (program errors). ci-spec `defstruct-options`.
-- BOA `(:constructor name (lambda-list))`: a slot matching a parameter (`boaParameterSymbols`) reads
-  it, others evaluate their initform. An `&optional` or `&key` parameter written without a default takes
-  the initform of the slot it names (`boaLambdaListOverInitforms`, CLHS 3.4.6; fset's
-  `tuple-key` type was nil where `t` was meant, measured 2026-11-05); `&aux` does not. ci-spec
-  `esrap-enablement-language-group`.
+- BOA `(:constructor name (lambda-list))`: a slot matching a parameter (`boaParameterSymbols`; of
+  `((:keyword var) default)`, the variable) reads it, others evaluate their initform. An `&optional` or
+  `&key` parameter written without a default takes the initform of the slot it names
+  (`boaLambdaListOverInitforms`, CLHS 3.4.6; fset's `tuple-key` type was nil where `t` was meant,
+  measured 2026-11-05); `&aux` does not. ci-spec `esrap-enablement-language-group`, `defstruct-options`.
+- **`(:constructor)` asks for the default constructor, beside any other `:constructor` option.** Every
+  reader of the option has to agree: `expandDefstruct`, `defstructDefinedNames`, `defstructSlotFlow`,
+  `StartupFold`, `StartupImage`, `SwankSources`. A slot flow that misses `make-NAME` folds the `case`
+  arms only it stores a value for
+  (`LibraryDefunPrunerTest#aDefaultedSlotContributesItsInitformValue`).
+- `t` and `nil` name slots (`structSlotName`); the constructor's parameter is `%slot-T`
+  (`constructorVariables`), since no variable has the name.
 - A copier is `copy-structure` (2026-11-05): an `:include` child handed to the parent's copier keeps its
   type and slots (coalton's `(:copier %copy-node)`, `No applicable method ... on NODE`). ci-spec
   `esrap-enablement-language-group`.

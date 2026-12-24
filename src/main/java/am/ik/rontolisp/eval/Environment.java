@@ -21,10 +21,12 @@ import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -1836,7 +1838,9 @@ public final class Environment implements Scope {
 			LispVal displacedToArg = null;
 			LispVal displacedOffsetArg = null;
 			LispVal elementTypeArg = null;
-			for (int i = 1; i + 1 < args.size(); i += 2) {
+			// Walked from the last pair, so the first of a repeated keyword is the one
+			// kept.
+			for (int i = args.size() - 2; i >= 1; i -= 2) {
 				if (args.get(i) instanceof LispSymbol kw) {
 					switch (kw.name()) {
 						case LispNames.INITIAL_ELEMENT_KEYWORD -> {
@@ -2333,7 +2337,8 @@ public final class Environment implements Scope {
 			LispVal displacedToArg = null;
 			LispVal displacedOffsetArg = null;
 			requireBuiltinKeywords(LispNames.ADJUST_ARRAY, args, 2);
-			for (int i = 2; i + 1 < args.size(); i += 2) {
+			// From the last pair, as make-array.
+			for (int i = args.size() - 2; i >= 2; i -= 2) {
 				if (!(args.get(i) instanceof LispSymbol kw)) {
 					// A key a true :allow-other-keys admitted.
 					continue;
@@ -7324,10 +7329,15 @@ public final class Environment implements Scope {
 			if (keywordForm) {
 				LispVal direction = new LispSymbol(LispNames.INPUT_KEYWORD);
 				LispVal elementType = null;
+				Set<String> seen = new HashSet<>();
 				for (int i = 1; i < args.size(); i += 2) {
 					if (i + 1 >= args.size() || !(args.get(i) instanceof LispSymbol key)
 							|| !key.name().startsWith(":")) {
 						throw new LispEvalException(LispNames.OPEN + " expects :option value pairs");
+					}
+					if (!seen.add(key.name())) {
+						// The first of a repeated option counts.
+						continue;
 					}
 					LispVal value = args.get(i + 1);
 					switch (key.name()) {
@@ -7404,8 +7414,7 @@ public final class Environment implements Scope {
 			// output open that supersedes, nil for :probe and :error everywhere else --
 			// including an APPENDING output open, which CLHS does not let create the
 			// file.
-			boolean exists = keywordForm && (env.globals.files.hasFileSystem() ? Files.exists(Path.of(path.value()))
-					: env.globals.files.exists(path.value()));
+			boolean exists = keywordForm && pathExists(env.globals.files, path.value());
 			if (exists && ifExists != null) {
 				switch (ifExists) {
 					case ":ERROR" -> throw openGuardError(args.get(0), LispMacroExpander.OPEN_EXISTS_MESSAGE);
@@ -7422,23 +7431,23 @@ public final class Environment implements Scope {
 							LispNames.OPEN + ": :IF-EXISTS supports only the native default value");
 				}
 			}
-			if (keywordForm && !exists) {
-				String missing = ifDoesNotExist != null ? ifDoesNotExist
-						: probe ? "NIL" : (output && !append && !overwrite) ? ":CREATE" : ":ERROR";
-				switch (missing) {
-					case "NIL" -> {
-						return LispNil.INSTANCE;
-					}
-					case ":ERROR" -> {
-						if (output) {
-							throw openGuardError(args.get(0), LispMacroExpander.OPEN_MISSING_MESSAGE);
+			try {
+				if (keywordForm && !exists) {
+					String missing = ifDoesNotExist != null ? ifDoesNotExist
+							: probe ? "NIL" : (output && !append && !overwrite) ? ":CREATE" : ":ERROR";
+					switch (missing) {
+						case "NIL" -> {
+							return LispNil.INSTANCE;
 						}
-						// An input (or probe) open signals by failing, with the one
-						// message every backend spells for a failed open.
-					}
-					case ":CREATE" -> {
-						if (!output) {
-							try {
+						case ":ERROR" -> {
+							if (output) {
+								throw openGuardError(args.get(0), LispMacroExpander.OPEN_MISSING_MESSAGE);
+							}
+							// An input (or probe) open signals by failing, with the one
+							// message every backend spells for a failed open.
+						}
+						case ":CREATE" -> {
+							if (!output) {
 								if (env.globals.files.hasFileSystem()) {
 									Files.newOutputStream(Path.of(path.value())).close();
 								}
@@ -7446,16 +7455,11 @@ public final class Environment implements Scope {
 									env.globals.files.openOutput(path.value(), false).close();
 								}
 							}
-							catch (IOException ex) {
-								throw new UncheckedIOException(ex);
-							}
 						}
+						default -> throw new LispEvalException(
+								LispNames.OPEN + ": :IF-DOES-NOT-EXIST supports only the native default value");
 					}
-					default -> throw new LispEvalException(
-							LispNames.OPEN + ": :IF-DOES-NOT-EXIST supports only the native default value");
 				}
-			}
-			try {
 				Closeable stream;
 				// :append opens CREATE + APPEND instead of the default
 				// CREATE + TRUNCATE_EXISTING, so an existing file keeps its content and
@@ -7532,7 +7536,7 @@ public final class Environment implements Scope {
 				}
 				return fileStreamValue(handle, path, abilities);
 			}
-			catch (IOException ex) {
+			catch (IOException | InvalidPathException ex) {
 				// A file-error carrying the designator as given, with the message every
 				// backend spells identically (LispMacroExpander.openFailureMessage).
 				String message = LispNames.OPEN + ": cannot open file " + path.value();
@@ -9267,7 +9271,7 @@ public final class Environment implements Scope {
 			if (family == null) {
 				throw OperandTypeException.of(type, OperandTypes.Kind.SEQUENCE, ((LispSymbol) args.get(2)).name());
 			}
-			return concatenate.body().apply(List.of(type, list));
+			return concatenate.body().apply(List.of(LispMacroExpander.sequenceTypeNamed(type, closRegistry), list));
 		});
 	}
 
@@ -9646,7 +9650,8 @@ public final class Environment implements Scope {
 			// written: a nil end is the sequence's length, a nil start no bound.
 			requireBuiltinKeywords(LispNames.REPLACE, args, 2);
 			LispVal[] bounds = { new LispInteger(0), LispNil.INSTANCE, new LispInteger(0), LispNil.INSTANCE };
-			for (int i = 2; i + 1 < args.size(); i += 2) {
+			// From the last pair, as make-array.
+			for (int i = args.size() - 2; i >= 2; i -= 2) {
 				if (args.get(i) instanceof LispSymbol key) {
 					LispVal value = args.get(i + 1);
 					switch (key.name()) {
@@ -9755,7 +9760,8 @@ public final class Environment implements Scope {
 			LispVal startValue = new LispInteger(0);
 			LispVal endValue = LispNil.INSTANCE;
 			requireBuiltinKeywords(LispNames.FILL, args, 2);
-			for (int i = 2; i + 1 < args.size(); i += 2) {
+			// From the last pair, as make-array.
+			for (int i = args.size() - 2; i >= 2; i -= 2) {
 				if (args.get(i) instanceof LispSymbol key) {
 					LispVal value = args.get(i + 1);
 					switch (key.name()) {
@@ -11865,6 +11871,22 @@ public final class Environment implements Scope {
 			return sym.name();
 		}
 		throw new LispEvalException(LispNames.OPEN + ": unsupported option value " + value.print());
+	}
+
+	/**
+	 * Whether {@code open} finds a file at the path. One the host cannot spell -- the NUL
+	 * a type without a name is written with -- names none.
+	 */
+	private static boolean pathExists(SourceLoader files, String path) {
+		if (!files.hasFileSystem()) {
+			return files.exists(path);
+		}
+		try {
+			return Files.exists(Path.of(path));
+		}
+		catch (InvalidPathException ex) {
+			return false;
+		}
 	}
 
 	/**
