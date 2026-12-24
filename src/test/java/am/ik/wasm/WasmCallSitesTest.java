@@ -11,8 +11,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * What {@link WasmCallSites} takes from the calls of a function and what it has to leave,
- * on modules of {@link WasmUntargetedBlocksTest#module(List)}, a function a line: the
- * first is the one called.
+ * behind {@link WasmDeadEnds}, on modules of
+ * {@link WasmUntargetedBlocksTest#module(List)}, a function a line: the first is the one
+ * called.
  */
 class WasmCallSitesTest {
 
@@ -23,12 +24,14 @@ class WasmCallSitesTest {
 		assertThat(functions(module)).isEqualTo(functions);
 		WasmLadderArmsTest.validate(module);
 
-		byte[] absorbed = WasmCallSites.absorb(module);
+		byte[] marked = WasmDeadEnds.mark(module);
+		byte[] absorbed = WasmCallSites.absorb(marked);
 
+		WasmLadderArmsTest.validate(marked);
 		WasmLadderArmsTest.validate(absorbed);
 		assertThat(functions(absorbed)).isEqualTo(left.isEmpty() ? functions : left);
 		for (int threads : new int[] { 1, 8 }) {
-			assertThat(WasmCallSites.absorb(module, threads)).isEqualTo(absorbed);
+			assertThat(WasmCallSites.absorb(marked, threads)).isEqualTo(absorbed);
 		}
 	}
 
@@ -48,12 +51,13 @@ class WasmCallSitesTest {
 				i32 -> i32: local.get 0, i32.const 0, call_indirect 0, call 0, end
 				i32 -> i32: local.get 0, call 0, end
 				"""), Arguments.of("ones the body stores into, one only itself is passed on", """
-				i32 i32 i32 -> i32: local.get 1, i32.const 5, i32.add, local.set 1, local.get 1, local.get 1, \
-				local.get 2, call 0, local.get 0, local.get 1, i32.add, i32.add, end
+				i32 i32 i32 -> i32: local.get 1, i32.const 5, i32.add, local.set 1, local.get 1, if i32, \
+				local.get 1, local.get 1, local.get 2, call 0, else, i32.const 1, end, local.get 0, local.get 1, \
+				i32.add, i32.add, end
 				i32 -> i32: local.get 0, local.get 0, i32.const 60, call 0, end
 				""", """
-				i32 -> i32: local.get 0, i32.const 5, i32.add, local.tee 1, call 0, local.get 0, local.get 1, \
-				i32.add, i32.add, end
+				i32 -> i32: local.get 0, i32.const 5, i32.add, local.tee 1, if i32, local.get 1, call 0, else, \
+				i32.const 1, end, local.get 0, local.get 1, i32.add, i32.add, end
 				i32 -> i32: local.get 0, call 0, end
 				"""), Arguments.of("not two that held one value and may not, nor the two one call leaves", """
 				i32 eqref eqref -> i32: local.get 0, local.get 1, ref.is_null, i32.add, local.get 2, ref.is_null, \
@@ -121,13 +125,12 @@ class WasmCallSitesTest {
 				i32 -> i32: i32.const 9, i32.const 8, call 0, end
 				"""), Arguments.of("a call of a caller, only where the function's frame is gone by then", """
 				i32 -> i32: local.get 0, i32.const 5, i32.add, end
-				i32 -> i32: local.get 0, if, local.get 0, call 0, call 1, i32.eqz, return, end, local.get 0, \
-				call 1, end
+				i32 -> i32: local.get 0, if, local.get 0, call 0, call 1, i32.eqz, return, end, i32.const 3, end
 				i32 -> i32: local.get 0, call 0, call 1, i32.eqz, i32.const 1, i32.add, end
 				i32 -> i32: local.get 0, call 0, call 1, i32.eqz, i32.const 2, i32.add, end
 				""", """
 				i32 -> i32: local.get 0, i32.const 5, i32.add, return_call 1, end
-				i32 -> i32: local.get 0, if, local.get 0, call 0, i32.eqz, return, end, local.get 0, call 1, end
+				i32 -> i32: local.get 0, if, local.get 0, call 0, i32.eqz, return, end, i32.const 3, end
 				i32 -> i32: local.get 0, call 0, i32.eqz, i32.const 1, i32.add, end
 				i32 -> i32: local.get 0, call 0, i32.eqz, i32.const 2, i32.add, end
 				"""), Arguments.of("not a call out of a try_table in front of a tail call", """
@@ -162,7 +165,24 @@ class WasmCallSitesTest {
 				call_indirect 0, i32.const 8, call 0, end
 				i32 -> i32: i32.const 7, i32.const 0, call_indirect 0, i32.const 8, i32.const 0, \
 				call_indirect 0, i32.eqz, i32.const 8, call 0, end
-				""", ""));
+				""", ""), Arguments.of("nothing behind one that never returns", """
+				i32 -> i32: local.get 0, if, local.get 0, throw 1, end, local.get 0, i32.eqz, call 0, end
+				i32 -> i32: local.get 0, if i32, local.get 0, call 0, i32.eqz, else, local.get 0, i32.const 0, \
+				call_indirect 0, end, end
+				i32 -> i32: local.get 0, if, local.get 0, call 0, drop, global.get 0, return, end, i32.const 9, end
+				i32 -> i32: local.get 0, if, local.get 0, call 0, drop, else, i32.const 5, throw 1, end, \
+				i32.const 0, call 1, end
+				i32 -> i32: block, local.get 0, br_if 0, local.get 0, call 0, drop, end, local.get 0, call 2, end
+				""", """
+				i32 -> i32: local.get 0, if, local.get 0, throw 1, end, local.get 0, i32.eqz, call 0, end
+				i32 -> i32: local.get 0, if i32, local.get 0, call 0, else, local.get 0, i32.const 0, \
+				call_indirect 0, end, end
+				i32 -> i32: local.get 0, if, local.get 0, call 0, unreachable, end, i32.const 9, end
+				i32 -> i32: local.get 0, if, local.get 0, call 0, unreachable, else, i32.const 5, throw 1, end, \
+				unreachable, end
+				i32 -> i32: block, local.get 0, br_if 0, local.get 0, call 0, unreachable, end, local.get 0, \
+				call 2, end
+				"""));
 	}
 
 }

@@ -1787,6 +1787,23 @@ the Boot Worker's compile.
 Pins: `WasmUntargetedBlocksTest` (a body a rule), `WasmTreeShakerCorpusTest` (every body validated
 and round-tripped).
 
+### A call that does not come back (every level)
+`am.ik.wasm.WasmDeadEnds`: a function no path of which comes to its end or to a `return` never
+returns -- all are taken for such until a path back is found, so one that only calls itself is one --,
+and nothing behind a call of it runs. `mark`, in `shakeCore` in front of `WasmUntargetedBlocks`, puts
+an `unreachable` in its place, which the passes behind take for a transfer; `WasmCallSites` (below)
+takes the `unreachable` out where what the call leaves is what its frame is to leave.
+
+- spring-boot-webmvc's Worker (2026-12-24): 398 such functions, 4,163 calls, 3,823 B behind 568 of
+  them; -3,527 B, hello-servlet's -39.
+- Both, not one: rest-controller's Worker is 482 B larger with the second alone, 443 with the first
+  alone leaving no `unreachable` the frame does not need.
+- In front of the shake it would leave four to six functions unnamed, some 500 B.
+- Not made: another result type for such a function, so that fewer calls need the `unreachable`: 162 B
+  at most, 412 more where it is tail-called; what stands under such a call on the operand stack.
+
+Pins: `WasmCallSitesTest`, `WasmTreeShakerCorpusTest`.
+
 ### The end of a frame (every level)
 `am.ik.wasm.WasmFrameEnds.shorten` in `shakeCore`, at every optimizing level, behind the tables
 (what every call of a function does, below, the operands' merge, at the size levels, and the indices
@@ -1985,6 +2002,21 @@ What each is worth, bytes the Worker grows by without it (2026-12-24):
 | in front | 750 | 6,398 | 12,279 |
 | behind | 1,122 | 3,208 | 6,047 |
 | the order | 261 | 2,086 | 3,954 |
+
+Both, with "A call that does not come back", over `fe9a8d8da` (2026-12-24, raw / gzip -9; the corpus
+and the Workers answer as before):
+
+| | before | after |
+| --- | --- | --- |
+| hello-servlet's Worker | 173,596 / 84,153 | 169,816 / 83,180 |
+| hello-mvcfn `-Pspring`'s | 635,716 / 390,622 | 621,390 / 387,145 |
+| rest-controller's | 1,461,053 / 822,831 | 1,433,169 / 815,532 |
+| spring-boot-webmvc's | 3,170,520 / 1,844,475 | 3,123,842 / 1,834,390 |
+| rest-controller's component | 1,518,593 / 850,900 | 1,492,281 / 845,984 |
+| spring-boot-webmvc's | 3,264,496 / 1,879,281 | 3,216,739 / 1,868,674 |
+| the ci-spec corpus, Preview 1 | 10,845,302 / 1,822,566 | 10,708,381 / 1,821,115 |
+| at `size` | 3,484,184 / 1,214,477 | 3,248,432 / 1,185,460 |
+| its component | 10,899,792 / 1,846,374 | 10,773,795 / 1,838,935 |
 
 Pins: `WasmCallSitesTest`, `WasmTreeShakerCorpusTest`.
 

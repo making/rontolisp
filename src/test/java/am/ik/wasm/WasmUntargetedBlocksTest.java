@@ -148,6 +148,7 @@ class WasmUntargetedBlocksTest {
 			case "br_table" -> Instruction.BR_TABLE;
 			case "return" -> Instruction.RETURN;
 			case "throw" -> Instruction.THROW;
+			case "unreachable" -> Instruction.UNREACHABLE;
 			case "call" -> Instruction.CALL;
 			case "return_call" -> Instruction.RETURN_CALL;
 			case "call_indirect" -> Instruction.CALL_INDIRECT;
@@ -258,6 +259,7 @@ class WasmUntargetedBlocksTest {
 				.collect(Collectors.joining(" "));
 			case Instruction.RETURN -> "return";
 			case Instruction.THROW -> "throw " + in.a;
+			case Instruction.UNREACHABLE -> "unreachable";
 			case Instruction.CALL -> "call " + in.a;
 			case Instruction.RETURN_CALL -> "return_call " + in.a;
 			case Instruction.CALL_INDIRECT -> "call_indirect " + in.a;

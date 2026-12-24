@@ -37,7 +37,9 @@ import org.jspecify.annotations.Nullable;
  * <li>the instructions behind every call are what it ends with, the operands they take
  * from under the call's its first parameters, what they leave its result;</li>
  * <li>the parameters come in the order that keeps the most of its calls' arguments out of
- * locals ({@link WasmParameterOrder}).</li>
+ * locals ({@link WasmParameterOrder});</li>
+ * <li>where it never returns, nothing stands behind its calls
+ * ({@link WasmDeadEnds}).</li>
  * </ul>
  * Each runs as often as it did and in the order it did. A run that calls moves only where
  * the callee cannot come to call the caller again: the function's frame stands between
@@ -488,6 +490,7 @@ public final class WasmCallSites {
 	}
 
 	private boolean absorb() {
+		boolean changed = deadEnds();
 		this.fresh.set(0, this.entries.length);
 		read(this.fresh);
 		for (int d = 0; d < this.bodies.length; d++) {
@@ -500,7 +503,6 @@ public final class WasmCallSites {
 				this.fixed.or(body.unreached);
 			}
 		}
-		boolean changed = false;
 		boolean all = true;
 		while (true) {
 			BitSet touched = new BitSet();
@@ -534,6 +536,21 @@ public final class WasmCallSites {
 				this.stale.set(this.imported, this.functionTypes.length);
 			}
 		}
+	}
+
+	// Takes out what stands behind the calls that do not come back. Answers whether
+	// anything did.
+	private boolean deadEnds() {
+		byte[][] left = WasmDeadEnds.cut(this.entries, this.context, WasmDeadEnds.Cut.BARE, this.threads);
+		if (Arrays.equals(left, this.entries)) {
+			return false;
+		}
+		WasmParallel.forEach(left.length, this.threads, d -> {
+			if (left[d] != this.entries[d]) {
+				this.entries[d] = shortened(left[d], this.context.function(this.imported + d), this.context);
+			}
+		});
+		return true;
 	}
 
 	// Notes the functions named, in a body only those a `ref.func` names where the entry
