@@ -687,6 +687,21 @@ drivers; the continuation line is blanked to the same width. Pinned by
   `unintern`, reaching it through `%runtime-package-op` -> ... -> `%baked-package-find`). An unknown
   designator is `package-error` `OP: no such package: X` on every backend. Pinned by
   `LonePackageOperationFixture` (interpreter / JVM / WASM) and ci-spec `lone-*` cases.
+- **The walks, the queries (`package-use-list`, `package-used-by-list`), `package-name` and
+  `package-shadowing-symbols` signal it through `%no-such-package`**, whose `package` slot holds the
+  designator as given, as SBCL's does; the other operators' holds the upcased name as a keyword.
+  - The keyword costs a module `string-upcase`'s tables: 4.6 KB raw. The text is two nested
+    `%string-concat` over `%string`: `concatenate` cost 3.5 KB, and `%princ-piece` 2.3 KB in a module that
+    prints strings alone, whose printer then takes any value. `%string-concat` takes two arguments; three
+    compile to a call-time `program-error`, which measures small.
+  - P1 raw, 2026-12-25, against a plain `error`: no handler -233 to +36 B; behind a handler a walk
+    -336 to -97, `package-name` or a computed query +410, a folded query +125 (the class).
+  - The queries lower after the scans, and their always-injected wrappers spell them, so neither name may
+    be one of `PACKAGE_ERROR_SITES`: the class went into every program with a handler (+76 B). The
+    lowering calls `%no-such-package` where a query's surface spelling spliced it, else a plain `error`
+    (a query reached only through a computed name).
+  - `%package-error` / `%file-error` hand their text to `%error` unbound where no handler can see the
+    condition: outside EH mode `%error` traps without evaluating it.
 - The enumeration universe (`do-symbols` lowering, `find-all-symbols`, `apropos-list`,
   `do-all-symbols`, `with-package-iterator` via `%package-iterator-entries`) is one walk:
   `%package-symbols-where` over `%do-symbols-list` rows. Keywords are never listed (no keyword table).

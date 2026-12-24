@@ -4,11 +4,12 @@ import java.util.Map;
 
 /**
  * Programs whose ONLY package operation is one of {@code delete-package}, {@code shadow},
- * {@code shadowing-import} or {@code unintern}, and three over run-time packages: the
- * package-error checks, the iterator, and the member table with what a package inherits
- * from {@code cl}, a {@code defpackage} package and another run-time one ({@code NIL}
- * among the names), looked up and printed. The prelude defuns behind them reach helpers
- * -- the {@code %baked-packages%} table, the {@code string<} the runtime
+ * {@code shadowing-import} or {@code unintern}, one that walks and asks about a package
+ * that does not exist, and three over run-time packages: the package-error checks, the
+ * iterator, and the member table with what a package inherits from {@code cl}, a
+ * {@code defpackage} package and another run-time one ({@code NIL} among the names),
+ * looked up and printed. The prelude defuns behind them reach helpers -- the
+ * {@code %baked-packages%} table, the {@code string<} the runtime
  * {@code list-all-packages} lowering sorts with -- that used to arrive only with some
  * OTHER package operation, so each program is compiled on its own. A designator naming no
  * package signals the same {@code package-error} everywhere. Shared by the backend
@@ -46,6 +47,31 @@ public final class LonePackageOperationFixture {
 			""", """
 			NIL
 			(:CI-LONE-NOPE "UNINTERN: no such package: CI-LONE-NOPE")""", """
+			(defvar *nope* "ci-lone-nope")
+			(defmacro ci-perr (form)
+			  `(print (handler-case ,form
+			            (package-error (c) (list (package-error-package c) (princ-to-string c))))))
+			(ci-perr (do-symbols (s "CI-LONE-NOPE") s))
+			(ci-perr (do-external-symbols (s *nope*) s))
+			(ci-perr (loop for s being the symbols of :ci-lone-nope collect s))
+			(ci-perr (loop for s being the present-symbols of *nope* collect s))
+			(ci-perr (with-package-iterator (next (list :cl *nope*) :external) (next)))
+			(ci-perr (apropos-list "CAR" *nope*))
+			(ci-perr (package-use-list "CI-LONE-NOPE"))
+			(ci-perr (package-used-by-list *nope*))
+			(ci-perr (package-name *nope*))
+			(ci-perr (package-shadowing-symbols *nope*))
+			""", """
+			("CI-LONE-NOPE" "DO-SYMBOLS: no such package: CI-LONE-NOPE")
+			("ci-lone-nope" "DO-EXTERNAL-SYMBOLS: no such package: ci-lone-nope")
+			(:CI-LONE-NOPE "LOOP: no such package: CI-LONE-NOPE")
+			("ci-lone-nope" "WITH-PACKAGE-ITERATOR: no such package: ci-lone-nope")
+			("ci-lone-nope" "WITH-PACKAGE-ITERATOR: no such package: ci-lone-nope")
+			("ci-lone-nope" "APROPOS-LIST: no such package: ci-lone-nope")
+			("CI-LONE-NOPE" "PACKAGE-USE-LIST: no such package: CI-LONE-NOPE")
+			("ci-lone-nope" "PACKAGE-USED-BY-LIST: no such package: ci-lone-nope")
+			("ci-lone-nope" "PACKAGE-NAME: no such package: ci-lone-nope")
+			("ci-lone-nope" "PACKAGE-SHADOWING-SYMBOLS: no such package: ci-lone-nope")""", """
 			(defun perr (thunk) (handler-case (funcall thunk) (package-error () :perr)))
 			(print (perr (lambda () (unexport 'ci-chk-a (make-package "CI-CHK-X" :use nil)))))
 			(print (perr (lambda () (export 'ci-chk-a (make-package "CI-CHK-Y" :use nil)))))
