@@ -912,9 +912,8 @@ the seven calls is a change of both.**
   64 ms `_initialize` ran compiled ahead, and as many bytes of heap). Here the octets are
   placed once (`StringTable.appendShakeableBlobOnce`, by the literal), the number reader
   and the value reader load from that address, and `%startup-data` is nil -- where that
-  function is the one literal (as the front end hands it on, `(progn (setq %mv-spill nil)
-  literal)`) and the number reader is the body here (`bytesAddress`, asked alike by the
-  three), else the vector. **Trap: an address boxed at once is no citation.** The data's
+  function is the one literal (read through `LispMacroExpander.clearedForm`) and the number
+  reader is the body here (`bytesAddress`, asked alike by the three), else the vector. **Trap: an address boxed at once is no citation.** The data's
   shake keeps a range a live `i32.const` lands in, but not a constant followed by `ref.i31`
   (a fixnum): with the address handed over as a fixnum in `%startup-bytes`, the bytes were
   cut to zeros and the heap decoded from them -- `hello-servlet`'s Worker answered 500, `Not
@@ -929,7 +928,9 @@ the seven calls is a change of both.**
   Declined: `--reentrant`, `--dynamic`, a global or a function of the decoder missing or of
   another arity, a `%startup-new` of another shape than `(if (< k n) a b)` over
   `(%obj-new 'tag)` and the calls of its runs, a layout address past 2^24 or a class of 256
-  cells or more.
+  cells or more. A settled tail (`.kb/multiple-values.md`) is read through `clearedForm`: taken for
+  another shape it cost 621 B of `hello-servlet`'s Worker, in silence
+  (`WasmLispCompilerTest#aStartUpImagesInstanceMakerIsATableThoughItsTailsAreSettled`).
 - **A body reads off the Lisp what the image's writer left of it** (`mentions`), since the
   writer drops the clauses and functions of what an image has none of: `%startup-far` named
   in `%startup-value` is the far codes; `%startup-fill` named in `%startup-fill-all` a

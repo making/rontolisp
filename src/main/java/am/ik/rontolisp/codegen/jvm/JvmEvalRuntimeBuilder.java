@@ -2508,6 +2508,7 @@ final class JvmEvalRuntimeBuilder {
 		// ---- symbol-function: like function but the argument is evaluated ----
 		n = special(a, OP, LispNames.SYMBOL_FUNCTION);
 		evalCar(a, REST, ENV);
+		clearValues(a);
 		a.astore(ACC);
 		MethodCode.Label sfSym = a.newLabel();
 		a.aload(ACC);
@@ -2634,9 +2635,10 @@ final class JvmEvalRuntimeBuilder {
 		// ---- when ----
 		n = special(a, OP, LispNames.WHEN);
 		evalCar(a, REST, ENV);
+		// The nil of a false test and of an empty body.
+		clearValues(a);
 		MethodCode.Label whenProceed = a.newLabel();
 		a.ifnonnull(whenProceed);
-		clearValues(a);
 		a.aconst_null();
 		a.areturn();
 		a.labelBinding(whenProceed);
@@ -2650,9 +2652,9 @@ final class JvmEvalRuntimeBuilder {
 		// ---- unless ----
 		n = special(a, OP, LispNames.UNLESS);
 		evalCar(a, REST, ENV);
+		clearValues(a);
 		MethodCode.Label unlessProceed = a.newLabel();
 		a.ifnull(unlessProceed);
-		clearValues(a);
 		a.aconst_null();
 		a.areturn();
 		a.labelBinding(unlessProceed);

@@ -1,4 +1,4 @@
-package am.ik.rontolisp.compiler;
+package am.ik.rontolisp.macro;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -10,11 +10,13 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The argument counts of the built-ins OUTSIDE the wrapper catalog
- * ({@link BuiltinFunctionWrappers}) that the interpreter implements natively and each
- * compiled backend lowers by an operator compiler of its own or by a spliced library
+ * ({@code compiler.BuiltinFunctionWrappers}) that the interpreter implements natively and
+ * each compiled backend lowers by an operator compiler of its own or by a spliced library
  * defun: {@code (boundp)}, {@code (rontolisp:tcp-connect "h")}, {@code (export 'x p 3)}.
- * {@link BuiltinCallArity} judges a direct call of one by this table exactly as it judges
- * a catalog built-in's, on all four backends.
+ * {@code compiler.BuiltinCallArity} judges a direct call of one by this table exactly as
+ * it judges a catalog built-in's, on all four backends, and the tail discipline
+ * ({@link LispMacroExpander#answersOneValue}) reads the names: a call of one answers one
+ * value unless {@link LispMacroExpander#passesMultipleValues} lists it.
  *
  * <p>
  * Each row is the counts the INTERPRETER's implementation accepts -- not the standard
@@ -22,7 +24,7 @@ import org.jspecify.annotations.Nullable;
  * pass a count to a lowering that cannot take it. Keyword arguments count as unbounded,
  * the keyword-tail check staying the operator's. A PAIRED row takes its minimum or its
  * minimum plus one keyword/value pair ({@code tls-connect}: 2 or 4; {@code close}: 1 or
- * 3, the pair {@code :abort v}, whose keyword {@link BuiltinCallArity#wrongCountSignal}
+ * 3, the pair {@code :abort v}, whose keyword {@code BuiltinCallArity.wrongCountSignal}
  * checks), the one shape a lambda list cannot spell.
  *
  * <p>
@@ -30,14 +32,14 @@ import org.jspecify.annotations.Nullable;
  * member name of a {@code rontolisp:} operator ({@code TCP-CONNECT expects 2 arguments,
  * got 1}). The internal {@code %} operators are {@link InternalCallShapes}'s. Kept in
  * step with the implementations by {@code LispEvaluatorTest} and
- * {@code NativeCallArityCompileTest}. No dependency on {@link BuiltinCallArity}, so the
- * catalog's {@link BuiltinFunctionWrappers#arityOperator} can read it without a class
+ * {@code NativeCallArityCompileTest}. No dependency on {@code BuiltinCallArity}, so the
+ * catalog's {@code BuiltinFunctionWrappers.arityOperator} can read it without a class
  * cycle.
  */
-final class NativeCallShapes {
+public final class NativeCallShapes {
 
 	/** {@link Row#max} of an operator that takes any number past its minimum. */
-	static final int UNBOUNDED = -1;
+	public static final int UNBOUNDED = -1;
 
 	/**
 	 * One native built-in's counts.
@@ -48,7 +50,7 @@ final class NativeCallShapes {
 	 * @param paired whether the counts are exactly {@code min} and {@code max}, the
 	 * surplus being one keyword/value pair
 	 */
-	record Row(String name, int min, int max, boolean paired) {
+	public record Row(String name, int min, int max, boolean paired) {
 	}
 
 	private static final Map<String, Row> ROWS = buildRows();
@@ -61,14 +63,14 @@ final class NativeCallShapes {
 	 * @param name the operator's canonical name
 	 * @return the row, or {@code null} when the name is no native built-in listed here
 	 */
-	static @Nullable Row of(String name) {
+	public static @Nullable Row of(String name) {
 		return ROWS.get(name);
 	}
 
 	/**
 	 * {@return every listed name}
 	 */
-	static Set<String> names() {
+	public static Set<String> names() {
 		return ROWS.keySet();
 	}
 
@@ -78,7 +80,7 @@ final class NativeCallShapes {
 	 * @param name the operator's canonical name
 	 * @return the operator, or {@code null} when the name is not listed
 	 */
-	static @Nullable String operator(String name) {
+	public static @Nullable String operator(String name) {
 		if (!ROWS.containsKey(name)) {
 			return null;
 		}
