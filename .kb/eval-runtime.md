@@ -316,7 +316,8 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 - **A local function or macro named `nil`** (2026-12-24, ANSI `flet.49`/`.50`, `labels.24`/`.25`, `macrolet.16`; ci-spec
   `eval-expands-the-built-in-macros`): `_envLookup` / `_env_lookup` compare symbols and pass over a nil key, so the rows
   key it `%eval-nil` (`%eval-local-key`), and `_eval` reads `(nil ...)` and `#'nil` under that key where a row of `flet`,
-  `labels` or `macrolet` is carried. A miss is the undefined function NIL it was. Left: `#'nil` naming no local function
+  `labels` or `macrolet` is carried (+394 to +461 B of wasm there; no other program moves). A miss is the undefined
+  function NIL it was. Left: `#'nil` naming no local function
   is nil on the compile paths, the interpreter's `FUNCTION expects a function name or lambda expression, got NIL`.
 - **A destructured value that is no list** (`%eval-required`, `%eval-no-more`, same day): an atom where a parameter is due
   is `car`'s type-error, and one where the lambda list has `nil` counts as no element, the interpreter's `program-error`
@@ -424,8 +425,8 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   +158 KB, calendar time +70, whole bit arrays +70, readtables +51, streams of streams +44, pathnames +39, changing a
   package +32, files +21, logical pathnames +20, pretty printer +10. A program that evaluates only its own data is
   byte-identical.
-- **What a reader of anything carries, re-measured 2026-12-24** (wasm raw; `a-run-time-read-interns-in-the-current-package`,
-  1,081,009 B, each lever off alone): the library functions -93,594, the argument tails -15,008, the condition
+- **What a reader of anything carries, re-measured 2026-12-24** (wasm raw, at `377296086`;
+  `a-run-time-read-interns-in-the-current-package`, 1,081,009 B, each lever off alone): the library functions -93,594, the argument tails -15,008, the condition
   classes -12,809, `compile` and `find-class` -3,915, the four together -128,493; the gated operators and the
   standard variables too -300,081 (780,928 left: `_eval`, every row, the reader, the printer). The library
   functions on `eval-and-symbol-value-read-the-binding` (code 848,766 -> 944,495): 242 function bodies 87,788 B and
@@ -435,13 +436,13 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   `%describe-object-default` 2,416, `type-of` 2,352, `integer-decode-float` 2,115, `float-sign` 1,886, the ten
   string comparisons 5,768 (579 each, each its own keyword parse), `nunion`/`nintersection`/`nset-difference` 2,303.
   No smaller table was made: the rows are a tenth of it, and no body shares enough to pay a prelude change.
-- **Held text, measured 2026-12-24** (wasm raw / gzip -9, 57 ci-spec and example programs that carry `_eval`): four of
-  the six readers of anything hold all their text and are 60 to 78% smaller, `eval-and-symbol-value-read-the-binding`
-  1,058,881 / 283,979 -> 241,274 / 60,509 (JVM 1,347,082 -> 406,734 and three `Part` classes gone),
-  `upcase-reader-mode-folds-runtime-read` 1,069,050 / 282,619 -> 236,735 / 61,562,
-  `eval-signals-an-unbound-variable-and-an-undefined-function` 1,067,105 -> 427,336,
-  `a-defun-the-program-replaces-by-name-answers-the-new-definition` 1,064,203 -> 405,089; the two that read a
-  computed string or load a file carry what they did. Same output on the four backends.
+- **Held text, measured 2026-12-24** (wasm raw / gzip -9, 57 ci-spec and example programs that carry `_eval`, the round's
+  changes against `500744fea`): four of the six readers of anything hold all their text and are 57 to 76% smaller,
+  `eval-and-symbol-value-read-the-binding` 985,993 / 258,578 -> 240,281 / 60,384 (JVM 1,484,286 -> 406,734 and three
+  `Part` classes gone), `upcase-reader-mode-folds-runtime-read` 996,164 / 257,494 -> 235,832 / 61,365,
+  `eval-signals-an-unbound-variable-and-an-undefined-function` 994,218 -> 426,111,
+  `a-defun-the-program-replaces-by-name-answers-the-new-definition` 991,305 -> 403,881; the two that read a computed
+  string or load a file carry what they did but for the rows below (+923 B). Same output on the four backends.
 - Cost, measured 2026-11-05 on `(print (eval '(+ 1 2)))` (422,425 B JVM / 276,481 B P1) with one more name:
   `typep` +34 KB / +42 KB, `coerce` +42 / +49, `subtypep` +133 / +95, `aref` +131 / +113, `format` +105 / +81.
   A program that names none of them is unchanged.
@@ -540,9 +541,10 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   and `UPDATING_OPERATORS` hands them a macro place expanded. The arms evaluated the place's subforms once to
   read and again in `_store`: `(push 1 (aref v (setq i (+ i 1))))` stored one element further, and a `pop` of a
   place holding no list was nil. **The item of `push` and `pushnew` is bound around the place's arguments** (CLHS
-  5.1.1.1: item first). Cost: a program with `_eval` that spells neither is 139 to 235 B of wasm smaller (21 of
-  57), one spelling `push` alone 210,047 -> 211,626 (gzip 52,000 -> 52,479; JVM 387,132 -> 390,257): the row,
-  the place helpers and a dispatch it had none of; a reader of anything +434 B (both rows). Left: `(push 1)`, `(pop)` and `(push 1 2 3)` answer a value
+  5.1.1.1: item first). Cost: a program with `_eval` that spells neither is 139 to 236 B of wasm smaller (21 of
+  57, and the two clack Workers: `hello-clack` 533,024 -> 532,795, gzip 229,937 -> 229,895), one spelling `push`
+  alone 209,213 -> 210,792 (gzip 51,980 -> 52,415; JVM 387,132 -> 390,257): the row, the place helpers and a
+  dispatch it had none of; a reader of anything +434 B (both rows). Left: `(push 1)`, `(pop)` and `(push 1 2 3)` answer a value
   on the compile paths, and the interpreter an index error or, for the last, an error no handler sees.
 - **`apply` is a catalog wrapper** (`BuiltinFunctionWrappers.applyWrapper`, `(f a &rest r)`), so
   `eval` reaches it through the registry like any name and the report says `APPLY expects at least

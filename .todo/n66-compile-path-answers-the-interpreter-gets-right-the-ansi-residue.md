@@ -15,7 +15,7 @@ Passing names, before and after that day's work where there are two (wasm is Pre
 
 | chapter | interpreter | JVM | wasm |
 |---|---:|---|---:|
-| `data-and-control-flow` | 1,350 | 1,313 -> 1,341 | 1,307 -> 1,335 |
+| `data-and-control-flow` | 1,350 | 1,313 -> 1,347 | 1,307 -> 1,341 |
 | `eval-and-compile` | 263 | 243 -> 277 | 276 |
 | `system-construction` | 33 | 29 -> 33 | 33 |
 | `symbols` | 1,102 | 1,100 | not run |
@@ -69,7 +69,7 @@ Closed 2026-12-24, second round (`.kb/eval-runtime.md`): an eval'd `push`, `pop`
 evaluate the item, then the place's subforms, once ("Argument counts"); `(eval '(find-class ...))`
 and `(eval '(compile ...))` of quoted data, `eval` named as a value, a symbol quoted inside the
 data, the two other readers; a program whose every read and built symbol comes from a string
-literal names what the literals spell, 60 to 78% smaller than a reader of anything ("What a form
+literal names what the literals spell, 57 to 76% smaller than a reader of anything ("What a form
 can reach"); a local function or macro named `nil` (`flet.49`/`.50`, `labels.24`/`.25`,
 `macrolet.16`) and a destructured value that is no list (`destructuring-bind.error.10`) ("The
 built-in macros").
