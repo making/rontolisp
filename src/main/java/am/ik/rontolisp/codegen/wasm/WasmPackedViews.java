@@ -36,6 +36,15 @@ import am.ik.wasm.Instruction;
  * Not under {@code --optimize=size}, whose sites the outliner shares; not under
  * {@code --dynamic} or in an async body, and not where {@code nil} may stand in for the
  * array, which an access reports.
+ *
+ * <p>
+ * A constant's packed vector ({@code Ctx.constantArrays}) is held the same way by a
+ * function that reads its elements: its global is read once where the function starts,
+ * into a local and -- where it holds the vector -- a typed one. Nothing a function calls
+ * can run the constant's top-level definition, so what the global held at the entry is
+ * what every read of the activation would find; a read before the definition finds the
+ * typed local null and reports as it did. The top level, which does run the definition,
+ * has no views.
  */
 final class WasmPackedViews {
 
@@ -60,12 +69,12 @@ final class WasmPackedViews {
 	 * @param ctx its compile context, whose locals hold the parameters
 	 */
 	static void enterFunction(List<String> required, List<LispVal> body, WasmLispCompiler.Ctx ctx) {
-		if (ctx.declaredArrays.isEmpty() || !WasmIntFusionCompiler.speedTradesEnabled(ctx) || ctx.dynamic
-				|| ctx.asyncResume != null || Boolean.getBoolean("rontolisp.debug.norawlocals")) {
+		if (!WasmIntFusionCompiler.speedTradesEnabled(ctx) || ctx.dynamic || ctx.asyncResume != null
+				|| Boolean.getBoolean("rontolisp.debug.norawlocals")) {
 			return;
 		}
 		Map<Integer, int[]> views = null;
-		for (String name : required) {
+		for (String name : ctx.declaredArrays.isEmpty() ? List.<String>of() : required) {
 			DeclaredArrayTypes.Pin pin = ctx.declaredArrays.get(name);
 			Integer slot = ctx.locals.get(name);
 			if (pin == null || slot == null || pin.orNull() || !pin.provesRepresentation()
@@ -87,8 +96,79 @@ final class WasmPackedViews {
 			}
 			views.put(slot, new int[] { type, typed });
 		}
+		Map<String, Integer> constants = null;
+		Map<String, Integer> reads = new HashMap<>();
+		if (!ctx.constantArrays.isEmpty() && !ctx.topLevel) {
+			for (LispVal form : body) {
+				constantReads(form, false, ctx, reads);
+			}
+		}
+		for (Map.Entry<String, Integer> read : reads.entrySet()) {
+			String name = read.getKey();
+			WasmArrayCompiler.ConstantArray constant = ctx.constantArrays.get(name);
+			Integer global = ctx.globalIndices.get(name);
+			if (read.getValue() < MIN_ACCESSES || constant == null || global == null
+					|| ctx.unboundGlobals.contains(name) || ctx.locals.containsKey(name)
+					|| ctx.rawLocals.containsKey(name) || ctx.f64Locals.containsKey(name)
+					|| ctx.captures.containsKey(name)) {
+				continue;
+			}
+			int type = WasmArrayCompiler.intArrType(constant.kind().packedIntWidth());
+			int typed = ctx.allocPackedViewLocal(type);
+			// what the global holds, and the vector where that is one
+			WasmExprCompiler.emitRawSpecialRead(ctx, name, global);
+			int slot = ctx.allocTemp();
+			ctx.writer.write(Instruction.TEE_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			ctx.writer.writeHeapType(type);
+			ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(slot);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+			ctx.writer.writeHeapType(type);
+			ctx.writer.write(Instruction.SET_LOCAL);
+			ctx.writePackedViewIndex(type, typed);
+			ctx.writer.write(Instruction.END);
+			if (views == null) {
+				views = new HashMap<>(ctx.packedViews);
+			}
+			views.put(slot, new int[] { type, typed });
+			if (constants == null) {
+				constants = new HashMap<>();
+			}
+			constants.put(name, slot);
+		}
 		if (views != null) {
 			ctx.packedViews = views;
+		}
+		if (constants != null) {
+			ctx.constantViews = constants;
+		}
+	}
+
+	// Counts into reads the element reads of each constant's packed vector in the form,
+	// one in a loop counted twice.
+	private static void constantReads(LispVal form, boolean looping, WasmLispCompiler.Ctx ctx,
+			Map<String, Integer> reads) {
+		if (!(form instanceof LispCons cons)) {
+			return;
+		}
+		boolean loops = looping;
+		if (cons.car() instanceof LispSymbol head) {
+			if (LispNames.isQuote(head.name())) {
+				return;
+			}
+			if (LispNames.AREF.equals(head.name()) && cons.cdr() instanceof LispCons args
+					&& args.car() instanceof LispSymbol array && ctx.constantArrays.containsKey(array.name())) {
+				reads.merge(array.name(), looping ? MIN_ACCESSES : 1, Integer::sum);
+			}
+			loops = looping || LOOPS.contains(head.name());
+		}
+		LispVal cur = cons;
+		while (cur instanceof LispCons cell) {
+			constantReads(cell.car(), loops, ctx, reads);
+			cur = cell.cdr();
 		}
 	}
 
@@ -125,8 +205,9 @@ final class WasmPackedViews {
 
 	/**
 	 * The slot an access reads its array from when the form is a parameter with a view:
-	 * the parameter's own, which nothing assigns, so no copy of it is taken; -1 for any
-	 * other form, whose value the site evaluates into a temp.
+	 * the parameter's own, which nothing assigns, so no copy of it is taken -- or a
+	 * constant with one, the local its global was read into where the function starts; -1
+	 * for any other form, whose value the site evaluates into a temp.
 	 * @param arrayExpr the form at the array position
 	 * @param ctx the compile context
 	 * @return the parameter's slot, or -1
@@ -137,6 +218,10 @@ final class WasmPackedViews {
 			return -1;
 		}
 		Integer slot = ctx.locals.get(sym.name());
+		if (slot == null && !ctx.captures.containsKey(sym.name())) {
+			// a constant's vector, held since the entry
+			slot = ctx.constantViews.get(sym.name());
+		}
 		return slot != null && ctx.packedViews.containsKey(slot) ? slot : -1;
 	}
 

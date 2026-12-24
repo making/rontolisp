@@ -83,6 +83,23 @@ it), as do a view, a character vector, another rank and a range outside the stor
 and `ys.extend(xs)` of 1,200,000 elements were 6% of `methods.star`'s samples in the loop and are
 4.5% in the arm, two calls the interpreter runs.
 
+**A site whose destination a declaration says is a packed integer vector moves the elements
+itself** (`WasmArrayCompiler.tryCompilePackedReplace`, the speed levels, 2026-12-24): `(replace
+dst src)` with no bounding keyword tests the two values for that one vector type and copies the
+elements both have with one `array.copy`; anything else at run time -- another array, a list, a
+string, `nil`, a false declaration -- is the site through the shared runtime, handed the two
+values in the temporaries a bounded site binds. The declaration is the type to test for and is
+trusted for nothing. One object onto itself from the start moves nothing either way, so the
+same-object rule below does not reach it. **Why**: in front of its bulk arm the shared runtime
+makes two `_seq_len` calls, the sequence check, the bounds' comparisons and the same-object
+test, 9.5% of an ironclad PBKDF2 derivation for seven copies of 8 words or 64 octets an
+iteration. Measured (wasmtime 51): 200,000 such copies 98.3 -> 39.7 M fuel (the start-up
+16.8 M); 40 derivations 5.14 -> 4.56 s of CPU (medians of seven alternating runs, load 75-82);
+about 60 B a site (the PBKDF2 component +749 B over seven sites and the digests'), nothing at
+`--optimize=size`. Pin: `WasmLispCompilerIntegrationTest.declaredArrayTypesEmitSingleArmAccessorsWithoutChangingResults`
+(the budget; a list, a general vector, a wider packed one, the vector itself, a non-sequence
+and a false declaration answering as before).
+
 ## Self-overlapping `replace`
 CLHS: when seq1 and seq2 are one object and the regions overlap, the result is as if the whole
 source region were copied first. A forward element copy is already that when `start1 <= start2`;

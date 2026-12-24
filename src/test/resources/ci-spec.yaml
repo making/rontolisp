@@ -13733,10 +13733,52 @@ cases:
       (defmethod clos-apo (x (y clos-apo-b)) (list :yb (call-next-method)))
       (defmethod clos-apo (x y) :root)
       (print (clos-apo (make-instance 'clos-apo-b) (make-instance 'clos-apo-b)))
+      ;; A method on a type the eql object is of applies to it too: as the next method,
+      ;; around it, beside it in a combination, and where two eql specializers meet.
+      (defgeneric clos-eql-next (x y))
+      (defmethod clos-eql-next ((x (eql 1)) (y integer)) (list :a (call-next-method)))
+      (defmethod clos-eql-next ((x integer) (y (eql 2))) (list :b (call-next-method)))
+      (defmethod clos-eql-next ((x integer) (y integer)) (list :z (call-next-method)))
+      (defmethod clos-eql-next (x y) :t)
+      (defmethod clos-eql-next :around ((x number) y) (list :around (call-next-method)))
+      (dolist (args '((0 0) (1 0) (0 2) (1 2) (1 :k)))
+        (print (apply #'clos-eql-next args)))
+      (defgeneric clos-eql-kinds (x) (:method-combination list))
+      (defmethod clos-eql-kinds list ((x (eql nil))) :eql)
+      (defmethod clos-eql-kinds list ((x (eql :k))) :eql)
+      (defmethod clos-eql-kinds list ((x (eql #\a))) :eql)
+      (defmethod clos-eql-kinds list ((x (eql 1/2))) :eql)
+      (defmethod clos-eql-kinds list ((x (eql 1.5))) :eql)
+      (defmethod clos-eql-kinds list ((x (eql 100000000000000000000))) :eql)
+      (defmethod clos-eql-kinds list ((x null)) 'null)
+      (defmethod clos-eql-kinds list ((x list)) 'list)
+      (defmethod clos-eql-kinds list ((x sequence)) 'sequence)
+      (defmethod clos-eql-kinds list ((x symbol)) 'symbol)
+      (defmethod clos-eql-kinds list ((x character)) 'character)
+      (defmethod clos-eql-kinds list ((x ratio)) 'ratio)
+      (defmethod clos-eql-kinds list ((x integer)) 'integer)
+      (defmethod clos-eql-kinds list ((x float)) 'float)
+      (defmethod clos-eql-kinds list ((x number)) 'number)
+      (dolist (x '(nil :k #\a 1/2 1.5 100000000000000000000 :other 2.5 (1)))
+        (print (clos-eql-kinds x)))
     expected: |
       ((:DEFAULT 5) (:SPECIAL :BR))
       (:DEFAULT 9)
       (:YB (:XB :ROOT))
+      (:AROUND (:Z :T))
+      (:AROUND (:A (:Z :T)))
+      (:AROUND (:B (:Z :T)))
+      (:AROUND (:A (:B (:Z :T))))
+      (:AROUND :T)
+      (:EQL NULL SYMBOL LIST SEQUENCE)
+      (:EQL SYMBOL)
+      (:EQL CHARACTER)
+      (:EQL RATIO NUMBER)
+      (:EQL FLOAT NUMBER)
+      (:EQL INTEGER NUMBER)
+      (SYMBOL)
+      (FLOAT NUMBER)
+      (LIST SEQUENCE)
   - name: clos-defmethod-eql-specializer-over-a-constant
     source: |
       (defconstant +clos-eql-utf8+ 12)
@@ -14355,6 +14397,15 @@ cases:
       (print (cnm-m (make-instance 'cnm-sub) "q"))
       (print (cnm-m (make-instance 'cnm-sub) 7))
       (print (cnm-m (make-instance 'cnm-base) "q"))
+      ;; (3) two built-in types meet in the type below both: nil is a symbol and a
+      ;; sequence, a vector an array and a sequence.
+      (defgeneric cnm-t (x)
+        (:method ((x symbol)) (list :symbol (call-next-method)))
+        (:method ((x sequence)) (list :sequence (call-next-method)))
+        (:method ((x array)) (list :array (call-next-method)))
+        (:method (x) :any))
+      (dolist (x (list nil 'a '(1) "s" (vector 1) (make-array '(1 1)) 5))
+        (print (cnm-t x)))
     expected: |
       (:SUB 42 (:BASE 42))
       (:SUB NIL (:BASE NIL))
@@ -14367,6 +14418,13 @@ cases:
       (:SUB :NONE)
       :BEFORE-BASE-STRING
       (:BASE-STRING "q")
+      (:SYMBOL (:SEQUENCE :ANY))
+      (:SYMBOL :ANY)
+      (:SEQUENCE :ANY)
+      (:ARRAY (:SEQUENCE :ANY))
+      (:ARRAY (:SEQUENCE :ANY))
+      (:ARRAY :ANY)
+      :ANY
   - name: clos-unbound-slots-shadowing-change-class-and-print-object
     source: |
       (defclass clos-u-base ()
@@ -31090,12 +31148,16 @@ cases:
       (print (handler-case (eval '(reduce #'+)) (program-error (c) (princ-to-string c))))
       (print (handler-case (eval '(-)) (program-error (c) (princ-to-string c))))
       (print (handler-case (eval '(eval 1 2)) (program-error (c) (princ-to-string c))))
+      (print (handler-case (eval '(symbol-function)) (program-error (c) (princ-to-string c))))
+      (print (handler-case (eval '(symbol-function 'car nil)) (program-error (c) (princ-to-string c))))
+      (print (handler-case (eval '(symbol-function 5)) (type-error (c) (type-error-datum c))))
       (print (handler-case (eval '(ev-wide 1 2)) (program-error (c) (princ-to-string c))))
       (print (handler-case (funcall #'max) (program-error (c) (princ-to-string c))))
       (print (list (eval '(mapcar #'+ '(1 2) '(10 20))) (eval '(first nil)) (eval '(rest nil)) (eval '(+)) (eval '(*))
                    (eval '(reduce #'list '(1 2 3) :from-end t)) (eval '(reduce #'+ nil))
                    (eval '(ev-wide 1 2 3 4 5 6 7 8 9 10 11)) (funcall #'ev-wide 1 2 3 4 5 6 7 8 9 10 11)
-                   (funcall #'reduce #'+ '(1 2 3) :initial-value 10 :from-end t)))
+                   (funcall #'reduce #'+ '(1 2 3) :initial-value 10 :from-end t)
+                   (eval '(progn (defun ev-late (x) (* x 2)) (funcall (symbol-function 'ev-late) 21)))))
     expected: |
       "FUNCALL expects at least 1 argument, got 0"
       "MAPCAR expects at least 2 arguments, got 1"
@@ -31105,9 +31167,12 @@ cases:
       "REDUCE expects at least 2 arguments, got 1"
       "- expects at least 1 argument, got 0"
       "EVAL expects 1 argument, got 2"
+      "SYMBOL-FUNCTION expects 1 argument, got 0"
+      "SYMBOL-FUNCTION expects 1 argument, got 2"
+      5
       "Function expects 11 arguments, got 2"
       "MAX expects at least 1 argument, got 0"
-      ((11 22) NIL NIL 0 1 (1 (2 3)) 0 (1 11) (1 11) 16)
+      ((11 22) NIL NIL 0 1 (1 (2 3)) 0 (1 11) (1 11) 16 42)
   - name: builtin-function-values-take-their-keywords-and-apply-checks-its-list
     sbcl: 'implementation-dependent: arity report text; apply with a non-list last argument is undefined'
     source: |

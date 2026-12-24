@@ -1,5 +1,6 @@
 package am.ik.rontolisp.macro;
 
+import am.ik.rontolisp.Binary32;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.LambdaLists;
@@ -32880,7 +32881,7 @@ public final class LispMacroExpander {
 			// least as specific as x.
 			boolean aFromB = specApplies(a, b, closRegistry);
 			boolean bFromA = specApplies(b, a, closRegistry);
-			if (!aFromB && !bFromA) {
+			if (!aFromB && !bFromA && builtInTypeMeet(a, b) == null) {
 				return null;
 			}
 			leftDominates &= bFromA;
@@ -32894,9 +32895,31 @@ public final class LispMacroExpander {
 		for (int i = 0; i < size; i++) {
 			ClosRegistry.Specializer a = i < left.size() ? left.get(i) : ClosRegistry.Specializer.DEFAULT;
 			ClosRegistry.Specializer b = i < right.size() ? right.get(i) : ClosRegistry.Specializer.DEFAULT;
-			meet.add(specApplies(a, b, closRegistry) ? b : a);
+			ClosRegistry.Specializer below = builtInTypeMeet(a, b);
+			meet.add(below != null ? below : specApplies(a, b, closRegistry) ? b : a);
 		}
 		return List.copyOf(meet);
+	}
+
+	/**
+	 * The built-in type two others meet in, neither being below the other, or null: the
+	 * two classes of CLHS 4.3.7 with two superclasses, {@code null} (a symbol and a list)
+	 * and {@code vector} (an array and a sequence).
+	 */
+	private static ClosRegistry.@Nullable Specializer builtInTypeMeet(ClosRegistry.Specializer a,
+			ClosRegistry.Specializer b) {
+		if (a.kind() != ClosRegistry.SpecializerKind.TYPE || b.kind() != ClosRegistry.SpecializerKind.TYPE
+				|| a.name() == null || b.name() == null) {
+			return null;
+		}
+		String type = switch (a.name()) {
+			case "SYMBOL" -> "LIST".equals(b.name()) || "SEQUENCE".equals(b.name()) ? "NULL" : null;
+			case "LIST" -> "SYMBOL".equals(b.name()) ? "NULL" : null;
+			case "SEQUENCE" -> "SYMBOL".equals(b.name()) ? "NULL" : "ARRAY".equals(b.name()) ? "VECTOR" : null;
+			case "ARRAY" -> "SEQUENCE".equals(b.name()) ? "VECTOR" : null;
+			default -> null;
+		};
+		return type == null ? null : new ClosRegistry.Specializer(ClosRegistry.SpecializerKind.TYPE, null, type);
 	}
 
 	/**
@@ -33118,7 +33141,8 @@ public final class LispMacroExpander {
 	 * applies when the branch's parameter is a descendant class; a struct (type)
 	 * parameter applies when the branch's struct descends from it through
 	 * {@code :include}; a built-in type parameter applies to a branch of a type below it
-	 * in the lattice; an eql parameter only when the branch's parameter matches exactly.
+	 * in the lattice and to an eql branch whose literal is of the type; an eql parameter
+	 * only when the branch's parameter matches exactly.
 	 */
 	private static boolean appliesToBranch(ClosRegistry.MethodInfo m, ClosRegistry.@Nullable MethodInfo branchRep,
 			ClosRegistry closRegistry) {
@@ -33157,6 +33181,10 @@ public final class LispMacroExpander {
 				yield branchClass != null && branchClass.ancestors().contains(spec.name());
 			}
 			case TYPE -> {
+				if (branch.kind() == ClosRegistry.SpecializerKind.EQL) {
+					yield spec.name() != null && closRegistry.findStructTag(spec.name()) == null
+							&& eqlLiteralHasType(java.util.Objects.requireNonNull(branch.eqlValue()), spec.name());
+				}
 				if (branch.kind() != ClosRegistry.SpecializerKind.TYPE) {
 					// Every class instance is a standard-object.
 					yield branch.kind() == ClosRegistry.SpecializerKind.CLASS
@@ -33179,6 +33207,38 @@ public final class LispMacroExpander {
 				yield branch.name() != null && spec.name() != null
 						&& builtInTypeHasAncestor(branch.name(), spec.name());
 			}
+		};
+	}
+
+	/**
+	 * Whether the literal of an {@code (eql literal)} specializer is of the built-in
+	 * type, as the type's dispatch test answers for it. False where only the running
+	 * program can tell: the value of a computed {@code eql} form, a keyword's being a
+	 * {@code package}.
+	 */
+	private static boolean eqlLiteralHasType(LispVal literal, String type) {
+		boolean symbol = literal instanceof LispSymbol || literal instanceof LispTrue || literal instanceof LispNil;
+		boolean integer = literal instanceof LispInteger || literal instanceof LispBigInteger;
+		boolean rational = integer || literal instanceof LispRatio;
+		return switch (type) {
+			case "NULL", "LIST", "SEQUENCE" -> literal instanceof LispNil;
+			case "BOOLEAN" -> literal instanceof LispNil || literal instanceof LispTrue;
+			case "KEYWORD" -> literal instanceof LispSymbol name && name.isKeyword();
+			case "SYMBOL" -> symbol;
+			case "CHARACTER", "BASE-CHAR" -> literal instanceof LispChar;
+			case "STANDARD-CHAR" -> literal instanceof LispChar c
+					&& (c.codePoint() == '\n' || c.codePoint() >= ' ' && c.codePoint() <= '~');
+			case "INTEGER", "FIXNUM", "BIGNUM", "SIGNED-BYTE" -> integer;
+			case "UNSIGNED-BYTE" -> literal instanceof LispInteger n && n.value() >= 0
+					|| literal instanceof LispBigInteger big && big.value().signum() >= 0;
+			case "BIT" -> literal instanceof LispInteger n && (n.value() == 0 || n.value() == 1);
+			case "RATIO" -> literal instanceof LispRatio;
+			case "RATIONAL" -> rational;
+			case "FLOAT", "DOUBLE-FLOAT", "LONG-FLOAT" -> literal instanceof LispDouble;
+			case "SINGLE-FLOAT", "SHORT-FLOAT" -> literal instanceof LispDouble f && Binary32.holds(f.value());
+			case "REAL", "NUMBER" -> rational || literal instanceof LispDouble;
+			case "ATOM" -> symbol || rational || literal instanceof LispDouble || literal instanceof LispChar;
+			default -> false;
 		};
 	}
 
