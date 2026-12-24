@@ -40,3 +40,8 @@ without them, 7 rounds then 13, the least / the median): `NullBench` 1.017 / 0.9
 with and without, 1.025 / 1.000 and 1.064 / 1.025. `Misses.java` and `Wrong.java` print the
 same on the interpreter, the JVM, wasm at the default and the size level and the component
 with and without them, `Misses.java` a JDK 25's lines.
+
+A field read again read once (`am.ik.wasm.WasmFieldsOnce`, applied to the modules above, 9
+rounds, the least / the median): `FieldBench` 0.962 / 0.910, `IntBench` 0.822 / 0.917,
+`NullBench` 0.934 / 0.973, `Macro` 0.957 / 0.918; the two probes print the same with and
+without it on every backend.
