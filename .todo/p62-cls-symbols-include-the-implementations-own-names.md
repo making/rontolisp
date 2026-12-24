@@ -7,10 +7,11 @@ Difficulty: Medium
 `(find-all-symbols "%PATH-NS")` and `apropos-list` answer them too, and `(find-symbol "%PATH-NS" :cl)` is
 `:INTERNAL`. A program that walks a package carries their spellings in the table of packages.
 
-Measured on the Worker hello-clack (`--no-wasi --optimize=size`, raw / `gzip -9`, 2026-12-25), with
-`ImplementationNames` left out of `PackageResolver.runtimeBakedPackages`'s accessible column alone:
-522,666 / 226,750 -> 520,668 / 224,853. The compiled programs' `do-symbols` then differs from the
-interpreter's, so this is a number, not the change.
+Measured (`--optimize=size`, raw / `gzip -9`, 2026-12-25) with `cl`'s internal symbols left out of
+`PackageResolver.runtimeBakedPackages`'s accessible column alone: a program of one `(do-symbols (s :common-lisp)
+..)` 25,661 / 16,248 -> 23,794 / 14,241. The Workers hello-clack and hello-tiny-routes hold no column of `cl` any
+more and are the same bytes either way: what is left is the answers, and the programs that walk `cl`. The
+compiled `do-symbols` then walks 979 symbols and the interpreter's 1,353, so this is a number, not the change.
 
 ## Plan
 
