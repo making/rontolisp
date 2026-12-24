@@ -1441,7 +1441,11 @@ All five on a program over `HashMap`, `ArrayList`, a sort, `TreeMap` and `String
 inline**: none is free on its own path, and what the level is for is that path. What it takes
 instead is the path made smaller where it stands: a reader of a declared instance
 ([defstruct.md](defstruct.md), "A call of a predicate or a reader is the primitive"; -109 KB of
-this module and 17 % less CPU on field reads). The census of this module's code (2,667,246 B):
+this module and 17 % less CPU on field reads), the boxed arm alone of a trusted read as a call
+([wasm-int-fusion.md](wasm-int-fusion.md), `WasmBoxedReads`; -81 KB), and a null test the fold
+decides behind an earlier one ([wasm-ref-type-fold.md](wasm-ref-type-fold.md), "A call that
+answers nothing ends its path"; -30 KB with the dead code behind such calls). The census of this
+module's code (2,667,246 B):
 inline slot reads 276,536 B over 10,197 sites (27 B), trusted 32-bit reads 145,080 over 4,030
 (36), null tests 70,715 over 10,100 (7), boxes 43,272 over 1,803 (24), the register 41,723 over
 5,129 (8), 64-bit reads 13,584 over 566 (24). The programs and the census:
@@ -2446,7 +2450,9 @@ on `f9bb138b0` (raw / `gzip -9 -n`):
 
 Five of the 33 are larger: 89-90 bytes where the body is new, since the program takes a name as given
 (`(intern s)`, `#'intern`, `#'find-symbol`) and holds a variable or a datum the name can mean, and 18
-where it was there for a function. The JVM's classes of the 33 are 3,085 bytes less.
+where it was there for a function. The JVM's classes of the 33 are 3,085 bytes less. On `15ad6052a`,
+whose passes came in between, hello-ningle's Worker is 1,157,231 / 471,473 -> 1,137,411 / 467,025 and
+hello-clack's 588,368 / 252,968 -> 581,329 / 251,079.
 
 ### The callees of function values, a table by funcId (`--optimize=size`)
 `am.ik.wasm.WasmKeyedCallees.table`, in `shakeCore` at the size levels, in front of

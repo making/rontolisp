@@ -1226,11 +1226,12 @@ final class WasmStringRuntimeBuilder {
 	 * data))} with {@code dims} a {@code TYPE_HASH_BUCKETS} array -- of rank 1 whose
 	 * elements are characters. They are its storage's: a displaced array's data slot
 	 * holds its target, so the walk goes on to what the last target of the chain holds,
-	 * an immutable string or a buckets array whose marker ({@code meta.cdr.cdr}, the
-	 * offset of a displaced array) is the character one
-	 * ({@link WasmArrayCompiler#elementTypeMarker}). The rank is the value's own,
-	 * whatever the ranks between the two: a view of a string with two dimensions is no
-	 * string, and one with one dimension of that view is.
+	 * an immutable string -- a string in STRING FORM, what a producer answers until it is
+	 * written ({@link WasmArrayRuntimeBuilder#emitNewStringFormCell}) -- or a buckets
+	 * array whose marker ({@code meta.cdr.cdr}, the offset of a displaced array) is the
+	 * character one ({@link WasmArrayCompiler#elementTypeMarker}). The rank is the
+	 * value's own, whatever the ranks between the two: a view of a string with two
+	 * dimensions is no string, and one with one dimension of that view is.
 	 *
 	 * <p>
 	 * Seven casts answer for an array with storage of its own -- every
@@ -1272,6 +1273,15 @@ final class WasmStringRuntimeBuilder {
 		a.get(data).refTest(WasmLispCompiler.TYPE_STRING).ifVoid().i32(1).ret().end();
 		a.get(data).brOnCastFail("no", cell).structGet(cell, 0).refCast(cons).set(at).br("hop").end();
 		return a.op(Instruction.UNREACHABLE).end().op(Instruction.DROP).i32(0).finish();
+	}
+
+	// The (ref null eq) on the stack cast to a cons, then its field.
+	private static void castConsField(WasmWriter w, int field) {
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
+		w.writeUnsignedLeb128(field);
 	}
 
 	/**
@@ -1347,18 +1357,19 @@ final class WasmStringRuntimeBuilder {
 	 * is returned unchanged. Whether the value IS one is {@code _charvec_p}'s answer
 	 * ({@link #buildCharvecPBody()}) -- this function only renders, so the marker
 	 * invariant is spelled once and a caller that needs the bit rather than the string
-	 * pays no walk. The rendered length is the fill pointer when present, else
-	 * {@code dims[0]}; each element is {@code ref.cast TYPE_CHAR} and its code point is
-	 * emitted as its 1-4 byte UTF-8 encoding so a non-ASCII / non-BMP character is not
-	 * silently truncated to one byte. The bytes are assembled in transient scratch --
-	 * {@code CAPTURE_CUR} in capture mode (so a character vector printing inside a
-	 * {@code *-to-string} capture cannot clobber the capture buffer, whose base is
-	 * {@code HEAP_PTR}), else {@code HEAP_PTR} -- and finalized via {@code _str_fresh}
-	 * without advancing either pointer. The scratch is grown to the worst case
-	 * ({@code n * 4 + 2}, one 4-byte UTF-8 sequence per character plus the two
-	 * surrounding quotes); the actual byte length is passed to {@code _str_fresh}. Where
-	 * pairs are joined, a low surrogate after a high one is the character the pair spells
-	 * ({@link #emitPairJoin}).
+	 * pays no walk. A string in string form answers the string it holds, nothing rendered
+	 * ({@link WasmArrayRuntimeBuilder#emitNewStringFormCell}). The rendered length of any
+	 * other is the fill pointer when present, else {@code dims[0]}; each element is
+	 * {@code ref.cast TYPE_CHAR} and its code point is emitted as its 1-4 byte UTF-8
+	 * encoding so a non-ASCII / non-BMP character is not silently truncated to one byte.
+	 * The bytes are assembled in transient scratch -- {@code CAPTURE_CUR} in capture mode
+	 * (so a character vector printing inside a {@code *-to-string} capture cannot clobber
+	 * the capture buffer, whose base is {@code HEAP_PTR}), else {@code HEAP_PTR} -- and
+	 * finalized via {@code _str_fresh} without advancing either pointer. The scratch is
+	 * grown to the worst case ({@code n * 4 + 2}, one 4-byte UTF-8 sequence per character
+	 * plus the two surrounding quotes); the actual byte length is passed to
+	 * {@code _str_fresh}. Where pairs are joined, a low surrogate after a high one is the
+	 * character the pair spells ({@link #emitPairJoin}).
 	 * @param pairsJoined whether the halves of a pair are joined
 	 * @return the function body (signature {@code ((ref null eq))->(ref null eq)},
 	 * TYPE_CALLABLE_BASE + 0)
@@ -1418,6 +1429,16 @@ final class WasmStringRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 		w.writeUnsignedLeb128(0);
 		set(w, meta);
+		// A string in string form answers the string it holds: what a producer made and
+		// nothing has written since, read by every comparison, hash and print of it. No
+		// other header holds a string there (emitNewStringFormCell).
+		get(w, data);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		w.write(Instruction.IF, 0x40);
+		get(w, data);
+		w.write(Instruction.BR, 1);
+		w.write(Instruction.END);
 		// n = fill pointer (meta.car) when present, else dims[0]
 		emitConsField(w, meta, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
@@ -3053,12 +3074,13 @@ final class WasmStringRuntimeBuilder {
 	 * (an immutable string). A mutable character vector reads its ELEMENT through
 	 * {@code _arr_get}'s displacement walk -- an O(1) read that never renders the vector
 	 * into a fresh string ({@code .kb/string-index-cost.md}); anything else decodes
-	 * through {@code _str_char_at}. Both arms check the subscript through the shared
-	 * {@code _idx_in} under the operator register the caller set (an out-of-range one is
-	 * the operator's {@code type-error} naming {@code (INTEGER 0 (capacity))} in EH mode,
-	 * a trap outside it), which also clears the register on success, so a caller needs no
-	 * clear of its own. In EH mode anything else that is no string is the {@code STRING}
-	 * type-error of the operator the call site put in the register
+	 * through {@code _str_char_at}, the string a string in string form holds included,
+	 * read as the immutable string it is. Both arms check the subscript through the
+	 * shared {@code _idx_in} under the operator register the caller set (an out-of-range
+	 * one is the operator's {@code type-error} naming {@code (INTEGER 0 (capacity))} in
+	 * EH mode, a trap outside it), which also clears the register on success, so a caller
+	 * needs no clear of its own. In EH mode anything else that is no string is the
+	 * {@code STRING} type-error of the operator the call site put in the register
 	 * ({@code CHAR}/{@code SCHAR}); outside it the cast traps as before.
 	 * @param ehMode whether the module is in EH mode
 	 * @return the function body (signature {@code ((ref null eq), (ref null eq)) -> i32},
@@ -3067,33 +3089,39 @@ final class WasmStringRuntimeBuilder {
 	static byte[] buildStrCharRefBody(boolean ehMode) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// params: v = 0 (eqref), i = 1 (boxed eqref). No locals.
-		w.write(0);
+		// params: v = 0 (eqref), i = 1 (boxed eqref). locals: header = 2 (eqref).
+		w.write(1);
+		w.write(1);
+		w.writeRefType(true, Type.EQ.code());
+		int header = 2;
 		// A mutable character vector (the shape _charvec_p recognizes, string views
 		// included): bound = its capacity (dims buckets' one dimension), the subscript
 		// checked against it by _idx_in, then its element read --
-		// _arr_get((cast TYPE_CELL v).field0, idx), its boxed CHARACTER unboxed.
+		// _arr_get(header, idx), its boxed CHARACTER unboxed. A string in string form is
+		// none to read so: the string in its data slot is read by the arm below, as any
+		// immutable string is, its capacity that string's character count.
+		w.write(Instruction.BLOCK, 0x40);
 		get(w, 0);
 		WasmEmitHelper.emitCharvecPCall(w);
-		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.BR_IF, 0);
 		get(w, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
 		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
 		w.writeUnsignedLeb128(0);
+		set(w, header);
+		emitConsField(w, header, 1);
+		castConsField(w, 1);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		w.write(Instruction.BR_IF, 0);
+		get(w, header);
 		get(w, 1);
-		get(w, 0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
-		w.writeUnsignedLeb128(0);
+		emitConsField(w, header, 0);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		i32(w, 0);
@@ -3110,7 +3138,7 @@ final class WasmStringRuntimeBuilder {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CHAR);
 		w.writeUnsignedLeb128(0);
 		w.write(Instruction.RETURN);
-		w.write(Instruction.END); // if charvec
+		w.write(Instruction.END); // block
 		if (ehMode) {
 			// The charvec arm already answered a charvec: an immutable string is a
 			// quote-framed TYPE_STRING (a symbol's name shares the struct unframed).
@@ -3143,37 +3171,39 @@ final class WasmStringRuntimeBuilder {
 	}
 
 	/**
-	 * Builds {@code _str_to_cv} (FUNC_STR_TO_CV): a fresh mutable character vector
-	 * holding the characters of a {@code TYPE_STRING} -- the callable form of
-	 * {@link WasmArrayRuntimeBuilder#emitStringToCharVecCell}.
+	 * Builds {@code _str_to_cv} (FUNC_STR_TO_CV): a fresh mutable string holding the
+	 * characters of a {@code TYPE_STRING}, in STRING FORM -- the cell
+	 * {@link WasmArrayRuntimeBuilder#emitNewStringFormCell} makes around the string
+	 * itself, no element made. What a producer's result costs is then its cell, whatever
+	 * its length, and a whole-string consumer reads the string back
+	 * ({@link #buildCharvecToStrBody}); the first store pays for the character vector
+	 * ({@link WasmArrayRuntimeBuilder#buildArrSetBody}).
+	 * @param identityHash whether a cons carries the identity-hash field
 	 * @return the function body (signature {@code ((ref null eq)) -> (ref null eq)},
 	 * TYPE_CALLABLE_BASE + 0)
 	 */
 	static byte[] buildStrToCvBody(boolean identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// params: str = 0. locals: buckets = 1 (eqref); n = 2, i = 3 (i32).
-		w.write(2);
-		w.write(1);
-		w.writeRefType(true, Type.EQ.code());
-		w.write(2);
-		w.write(Type.I32);
-		WasmArrayRuntimeBuilder.emitStringToCharVecCell(w, 0, 1, 2, 3, identityHash);
+		// params: str = 0. No locals.
+		w.write(0);
+		WasmArrayRuntimeBuilder.emitNewStringFormCell(w, 0, identityHash, false);
 		w.write(Instruction.END); // function
 		return body.toByteArray();
 	}
 
 	/**
 	 * Builds {@code _subseq_str} (FUNC_SUBSEQ_STR): the string/list {@code subseq} lane
-	 * answering a MUTABLE character vector for a string input in either representation (a
+	 * answering a MUTABLE string for a string input in either representation (a
 	 * {@code copy-seq}/{@code subseq} result has a writable identity, like the
 	 * interpreter's and SBCL's). A character-vector input copies elements
 	 * {@code [start, end)} directly through {@code _arr_get} -- never rendering the
-	 * source, so chained slicing stays linear; anything else runs the byte-level
-	 * {@code _subseq}, and a string result is converted once with {@code _str_to_cv}
-	 * while a list result passes through unchanged. The character-vector arm checks
-	 * {@code 0 <= start <= end <= (length seq)} first, with {@code _subseq}'s string
-	 * report ({@link #buildSubseqBody}).
+	 * source, so chained slicing stays linear; an immutable string, or the one a source
+	 * in string form holds, runs the byte-level {@code _subseq}, and a string result is
+	 * wrapped by {@code _str_to_cv} (string form: no element made, whatever the slice's
+	 * length) while a list result passes through unchanged. The character-vector arm
+	 * checks {@code 0 <= start <= end <= (length seq)} first, with {@code _subseq}'s
+	 * string report ({@link #buildSubseqBody}).
 	 * @param identityHash whether a cons carries the identity-hash field
 	 * @param ehMode whether the module is in EH mode
 	 * @param boundsForLength {@code " for string of length "}, non-null exactly when
@@ -3195,9 +3225,32 @@ final class WasmStringRuntimeBuilder {
 		w.write(2);
 		w.writeRefType(true, Type.EQ.code());
 		int seq = 0, start = 1, end = 2, st = 3, n = 4, i = 5, len = 6, realEnd = 7, buckets = 8, scratch = 9;
+		w.write(Instruction.BLOCK, 0x40);
 		get(w, seq);
 		WasmEmitHelper.emitCharvecPCall(w);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.BR_IF, 0);
+		// scratch = the source header. A source in string form is sliced as the string
+		// in its data slot, by the byte-level arm below: no element of it is made to be
+		// copied.
+		get(w, seq);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
+		w.writeUnsignedLeb128(0);
+		set(w, scratch);
+		emitConsField(w, scratch, 1);
+		castConsField(w, 1);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(buckets);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_STRING);
 		w.write(Instruction.IF, 0x40);
+		get(w, buckets);
+		set(w, seq);
+		w.write(Instruction.BR, 1);
+		w.write(Instruction.END);
 		// st = start's index; len = (length seq); realEnd = (end == nil ? len : end's
 		// index) -- an index is -1 for a bound that is no fixnum
 		// (WasmEmitHelper.emitBoundIndex)
@@ -3222,18 +3275,11 @@ final class WasmStringRuntimeBuilder {
 		get(w, st);
 		w.write(Instruction.I32_SUB);
 		set(w, n);
-		// buckets = new TYPE_HASH_BUCKETS[n]; scratch = the source header
+		// buckets = new TYPE_HASH_BUCKETS[n]
 		get(w, n);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW_DEFAULT);
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		set(w, buckets);
-		get(w, seq);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_CELL);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
-		w.writeUnsignedLeb128(0);
-		set(w, scratch);
 		// for i in 0..n-1: buckets[i] = _arr_get(header, st + i)
 		i32(w, 0);
 		set(w, i);
@@ -3264,10 +3310,12 @@ final class WasmStringRuntimeBuilder {
 		w.write(Instruction.END); // block
 		WasmArrayRuntimeBuilder.emitFreshCharVecCellFromBuckets(w, buckets, n, identityHash);
 		w.write(Instruction.RETURN);
-		w.write(Instruction.END); // if
-		// The immutable / list arm: byte-level _subseq, then a string result is
-		// converted once (a fresh O(slice) copy either way); a cons-chain result
-		// passes through.
+		w.write(Instruction.END); // block
+		// The immutable / list arm: byte-level _subseq, then a string result becomes a
+		// mutable string in string form (_str_to_cv, whatever the slice's length); a
+		// cons-chain result passes through. The test stays here, not behind a call that
+		// answers its argument: what this function answers is then no TYPE_STRING to the
+		// type-test fold, and a stringp of it keeps one arm.
 		get(w, seq);
 		get(w, start);
 		get(w, end);
@@ -3291,10 +3339,10 @@ final class WasmStringRuntimeBuilder {
 	/**
 	 * Builds {@code _to_mut_str} (FUNC_TO_MUT_STR): the mutable-result wrap the flipped
 	 * string producers finish with. A QUOTE-FRAMED {@code TYPE_STRING} -- an actual
-	 * runtime string, always FRESH at those sites, never the shared literal itself --
-	 * converts once through {@code _str_to_cv} into a fresh mutable character vector;
-	 * anything else (a character vector already, {@code format t}'s nil, an eof value)
-	 * passes through untouched. The frame test matters: a SYMBOL or keyword shares
+	 * runtime string, always FRESH at those sites, never the shared literal itself -- is
+	 * wrapped by {@code _str_to_cv} as a fresh mutable string in string form; anything
+	 * else (a character vector already, {@code format t}'s nil, an eof value) passes
+	 * through untouched. The frame test matters: a SYMBOL or keyword shares
 	 * {@code TYPE_STRING} with bare bytes ({@code .kb/wasm-gc-strings.md}), and
 	 * {@code read-line}'s eof-value or a symbol flowing out of a producer expression must
 	 * not be laundered through the string conversion.

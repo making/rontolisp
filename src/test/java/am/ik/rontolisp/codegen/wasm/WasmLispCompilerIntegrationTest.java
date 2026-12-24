@@ -20392,6 +20392,24 @@ class WasmLispCompilerIntegrationTest {
 				"(\"xBC\" \"xBC\")\n\"XYcd\"\n\"99\"\n(\"Zi\" \"Zi\")\n(\"Jello\" \"Jello\")\n(\"Foo!Bar\" \"Foo!Bar\")"
 						+ "\n(\"xb\" \"xb\")\n(\"xBC\" \"xBC\")\n(\"xb\" \"xb\")\n(\"Zbcd\" \"Zbcd\")\nT\nT"
 						+ "\n(\"X2345\" \"X2345\")\n\"zzz\"\n\"QAR\"");
+		// What a producer answers is in STRING FORM -- the string it was made of behind a
+		// cell, no element made -- until a store makes a character vector of it, so a
+		// reader of the whole string reads that string and renders nothing
+		// (.kb/string-write-runtime.md, "String form"). The cost half: 20,000
+		// comparisons of a 65,537-character result with a string of another length,
+		// then a store into it and readings of what the store left. 46 M fuel measured
+		// 2026-12-24 (wasmtime 51) against a budget of 200 M, which a rendering per
+		// comparison -- 20,000 x 65,537 characters -- is far past.
+		assertThat(compileAndRunWithFuel("""
+				(defun unlike (s reps)
+				  (let ((n 0))
+				    (dotimes (i reps) (unless (string= s "x") (setq n (+ n 1))))
+				    n))
+				(let ((s (concatenate 'string (make-string 65536 :initial-element #\\a) "b")))
+				  (print (unlike s 20000))
+				  (setf (char s 0) #\\z)
+				  (print (list (char s 0) (char s 65536) (length s) (unlike s 3) (string= s s))))
+				""", 200_000_000L)).isEqualTo("20000\n(#\\z #\\b 65537 3 T)");
 	}
 
 	@Test

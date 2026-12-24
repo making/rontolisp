@@ -131,6 +131,12 @@ final class ClojureValueMethodLowering {
 	 */
 	private static final String NAMESPACE = "namespace";
 
+	/**
+	 * A local binding's kind (a value of {@code &env}), tested through the local-binding
+	 * family's own test, an arm a program making none sheds.
+	 */
+	private static final String LOCAL_BINDING = "local-binding";
+
 	/** The most arguments {@code IFn.invoke} takes before its variadic overload. */
 	private static final int MAX_INVOKE_ARITY = 20;
 
@@ -243,7 +249,8 @@ final class ClojureValueMethodLowering {
 	 */
 	private static final Map<String, String> FAMILY_KINDS = Map.of(INSTANT, ClojurePredicateLowering.INSTANT_P, DATE,
 			ClojurePredicateLowering.INST_P, TIMESTAMP, ClojurePredicateLowering.TIMESTAMP_P, UUID,
-			ClojurePredicateLowering.UUID_P, NAMESPACE, "RONTOLISP::%CLOJURE-NS-OBJECT-P");
+			ClojurePredicateLowering.UUID_P, NAMESPACE, "RONTOLISP::%CLOJURE-NS-OBJECT-P", LOCAL_BINDING,
+			ClojureMacroLowering.LOCAL_BINDING_P);
 
 	/**
 	 * The values a time kind's arm answers, by the tests {@link ClojureTimeValueLowering}
@@ -482,9 +489,20 @@ final class ClojureValueMethodLowering {
 				new Arm(List.of(CLASS_DESIGNATOR), ctx -> part(ctx, "RONTOLISP::%CLOJURE-DESIGNATOR-SIMPLE-NAME")));
 		row("name", 0, arm(List.of(NAMESPACE), core("ns-name", R)));
 		row("getNamespace", 0, arm(List.of("ident?"), core("namespace", R)));
-		// a keyword's symbol; a var's name symbol, its public sym field
+		// a keyword's symbol; a var's name symbol, its public sym field; a local
+		// binding's local
 		row("sym", 0, arm(List.of("keyword?"), core("symbol", R)),
-				arm(List.of("var?"), core("symbol", core("name", core("symbol", R)))));
+				arm(List.of("var?"), core("symbol", core("name", core("symbol", R)))),
+				new Arm(List.of(LOCAL_BINDING), ctx -> part(ctx, "CADR")));
+		// a local binding (a value of &env, the oracle's Compiler$LocalBinding): the
+		// hint on its symbol, and the class the lowering inferred for the local
+		row("tag", 0,
+				new Arm(List.of(LOCAL_BINDING),
+						ctx -> ctx.lower(core("get",
+								core("meta", ClojureLowerUtil.list(ClojureRunTime.EMBEDDED, part(ctx, "CADR"))),
+								new LispSymbol(":tag")))));
+		row("hasJavaClass", 0, new Arm(List.of(LOCAL_BINDING), ctx -> ctx.booleanAnswer(part(ctx, "CADDR"))));
+		row("getJavaClass", 0, new Arm(List.of(LOCAL_BINDING), ctx -> part(ctx, "CADDR")));
 		row("numerator", 0, arm(List.of("ratio?"), core("numerator", R)));
 		row("denominator", 0, arm(List.of("ratio?"), core("denominator", R)));
 		for (String widened : List.of("doubleValue", "floatValue")) {

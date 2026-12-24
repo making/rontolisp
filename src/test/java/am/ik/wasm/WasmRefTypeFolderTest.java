@@ -40,7 +40,8 @@ class WasmRefTypeFolderTest {
 		.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.I32))))
 		.addFunc(new Type[] { Type.EQ }, new Type[] { Type.I32 })
 		.addFunc(new Type[] {}, new Type[] { Type.I32 })
-		.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.F64))));
+		.addRecGroup(rec -> rec.addSubFinalStruct(fields -> fields.addField(false, w -> w.write(Type.F64))))
+		.addFunc(new Type[] { Type.EQ }, new Type[] { Type.EQ });
 
 	private static byte[] module(int[] funcTypes, List<byte[]> bodies, Map<String, Integer> exports) {
 		return module(funcTypes, null, bodies, exports);
@@ -209,10 +210,51 @@ class WasmRefTypeFolderTest {
 		assertThat(validateAndInvoke(folded, "g")).isEqualTo("1");
 	}
 
+	// One eqref local, 1, then: the copy of local 0 into it, inside an `if` of its own
+	// when `apart`; then `x1 is i31 ? (x0 is struct{i32} ? 9 : 1) : 0`.
+	private static byte[] guardOfACopy(boolean apart) {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(out);
+		w.write(1);
+		w.write(1);
+		w.writeRefType(true, Type.EQ.code());
+		if (apart) {
+			local(w, 0);
+			refTest(w, Type.I31.code());
+			w.write(Instruction.IF, 0x40);
+		}
+		local(w, 0);
+		w.write(Instruction.SET_LOCAL);
+		w.writeUnsignedLeb128(1);
+		if (apart) {
+			w.write(Instruction.END);
+		}
+		local(w, 1);
+		refTest(w, Type.I31.code());
+		w.write(Instruction.IF, Type.I32.code());
+		local(w, 0);
+		refTest(w, 0);
+		w.write(Instruction.IF, Type.I32.code());
+		i32(w, 9);
+		w.write(Instruction.ELSE);
+		i32(w, 1);
+		w.write(Instruction.END);
+		w.write(Instruction.ELSE);
+		i32(w, 0);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		return out.toByteArray();
+	}
+
 	@Test
 	void refinesTheLocalInsideTheArmTheGuardSelects() throws Exception {
 		// Local 0 is {i31, struct{i32}}: the outer `x is i31` cannot fold, but inside its
-		// then-arm x IS an i31, so the inner `x is struct{i32}` is decided there.
+		// then-arm x IS an i31, so the inner `x is struct{i32}` is decided there. A guard
+		// of a copy, `(let ((t x)) (if (test t) .. x ..))`, says the same of the local
+		// the copy was read from; a copy made in an arm that ended is not on every path
+		// to the guard, and there the test of x stays. And an arm ending in a call of a
+		// function that returns from nowhere never falls through: `(or x (never x))`
+		// leaves x not null behind it, so the second null test goes.
 		byte[] f = body(w -> {
 			local(w, 0);
 			refTest(w, Type.I31.code());
@@ -228,20 +270,57 @@ class WasmRefTypeFolderTest {
 			i32(w, 0);
 			w.write(Instruction.END);
 		});
+		byte[] orNever = body(w -> {
+			local(w, 0);
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.IF, Type.EQ.code());
+			local(w, 0);
+			call(w, 4);
+			w.write(Instruction.ELSE);
+			local(w, 0);
+			w.write(Instruction.END);
+			w.write(Instruction.DROP);
+			local(w, 0);
+			w.write(Instruction.REF_IS_NULL);
+		});
+		byte[] never = body(w -> w.write(Instruction.UNREACHABLE));
 		byte[] g = body(w -> {
-			i31(w, 5);
-			call(w, 0);
+			i32(w, 0);
+			for (int callee = 0; callee < 3; callee++) {
+				i31(w, 5);
+				call(w, callee);
+				w.write(Instruction.I32_ADD);
+				i32(w, 7);
+				w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
+				w.writeUnsignedLeb128(0);
+				call(w, callee);
+				w.write(Instruction.I32_ADD);
+			}
+			// A null no run hands over, which the sets count: the 0 is no constant
+			// to the fold.
+			i31(w, 0);
+			w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+			w.write(Instruction.IF, 0x40);
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ.code());
+			call(w, 3);
+			w.write(Instruction.DROP);
+			w.write(Instruction.END);
 			i32(w, 7);
 			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
 			w.writeUnsignedLeb128(0);
-			call(w, 0);
+			call(w, 3);
 			w.write(Instruction.I32_ADD);
 		});
-		byte[] folded = WasmRefTypeFolder.fold(module(new int[] { 1, 2 }, List.of(f, g), Map.of("g", 1)));
+		byte[] folded = WasmRefTypeFolder.fold(module(new int[] { 1, 1, 1, 1, 4, 2 },
+				List.of(f, guardOfACopy(false), guardOfACopy(true), orNever, never, g), Map.of("g", 5)));
 
 		assertThat(mnemonics(code(folded, 0))).containsExactly("local.get 0", "ref.test " + WasmCodeModel.HEAP_I31,
 				"if", "i32.const 1", "else", "i32.const 0", "end", "end");
-		assertThat(validateAndInvoke(folded, "g")).isEqualTo("1");
+		assertThat(mnemonics(code(folded, 1))).doesNotContain("ref.test 0").contains("i32.const 1");
+		assertThat(mnemonics(code(folded, 2))).contains("ref.test 0");
+		assertThat(mnemonics(code(folded, 3))).containsOnlyOnce("0xD1").endsWith("0x1A", "i32.const 0", "end");
+		assertThat(validateAndInvoke(folded, "g")).isEqualTo("3");
 	}
 
 	// Global 0: an immutable eqref initialized by `struct.new 0 (i32.const 0)` -- ONE
