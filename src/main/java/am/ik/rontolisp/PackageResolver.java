@@ -3335,8 +3335,9 @@ public final class PackageResolver {
 				// immutable at run time, so the answer cannot change -- unless the
 				// program can delete one of its own.
 				boolean mutable = this.runtimePackagesMutable || referencesRuntimePackageMutation(cons, false);
-				if (found != null && !(this.programDeletesPackages && !PackageRegistry.isBuiltinPackageName(found))
-						|| found == null && !mutable) {
+				boolean deletable = this.programDeletesPackages && found != null && !"keyword".equals(found)
+						&& !PackageRegistry.isBuiltinPackageName(found);
+				if (found != null ? !deletable : !mutable) {
 					return SourceProvenance.inherit(cons, found == null ? LispNil.INSTANCE
 							: quotedSymbol(":" + found.toUpperCase(java.util.Locale.ROOT)));
 				}
@@ -5361,8 +5362,8 @@ public final class PackageResolver {
 					excluded.put(key, List.copyOf(excludedHere));
 				}
 				boolean readsCl = clPackages.contains(key);
-				// A built-in package the program never names: nothing asks what a standard
-				// name reads there.
+				// Nothing asks what a standard name reads in a built-in package the
+				// program never names.
 				boolean unasked = !readsNoCl && !readsCl;
 				// What a package may read differently from the rule: a spelled symbol, a
 				// standard name it imports or shadows, and, past cl's own users, any
@@ -5386,9 +5387,8 @@ public final class PackageResolver {
 							|| !PackageRegistry.isStandardName(name) || PackageRegistry.readsClInEveryPackage(name);
 					// cl-user's name holding a colon or starting with a double quote is
 					// asked by its own spelling
-					boolean truth = printsBare(
-							clUserSymbol && !name.isEmpty() && LispSymbol.needsClUserFrame(name)
-									? LispSymbol.clUserSpelling(name) : name);
+					boolean truth = printsBare(clUserSymbol && !name.isEmpty() && LispSymbol.needsClUserFrame(name)
+							? LispSymbol.clUserSpelling(name) : name);
 					if (truth && !rule) {
 						bareExtraHere.add(name);
 					}

@@ -19684,10 +19684,8 @@ public final class LispMacroExpander {
 			body = makeIf(userVar, clUserPrefix, body);
 		}
 		if (asksRuntimePackages) {
-			body = makeIf(
-					listToCons(List.of(new LispSymbol(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL), curVar, argVar,
-							userSymbols ? callOf(LispNames.NOT, userVar) : LispTrue.INSTANCE)),
-					LispNil.INSTANCE, body);
+			body = makeIf(listToCons(List.of(new LispSymbol(LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL), curVar, argVar,
+					userSymbols ? callOf(LispNames.NOT, userVar) : LispTrue.INSTANCE)), LispNil.INSTANCE, body);
 		}
 		if (body != LispNil.INSTANCE) {
 			body = makeIf(callOf(LispNames.STRING_EQ, curVar, new LispString(LispNames.CL_USER_PKG)), LispNil.INSTANCE,
@@ -19714,8 +19712,8 @@ public final class LispMacroExpander {
 	 * What a name in none of the program's {@code cl-user} symbols prints in front where
 	 * a package using no {@code cl} can be current. {@code quote} and the lambda-list
 	 * keywords are {@code cl}'s in every package a read can make current, which
-	 * {@code KEYWORD} is not. A name the program does not spell is told a standard one
-	 * by the table of them, else by {@code cl}'s externals where the run-time packages
+	 * {@code KEYWORD} is not. A name the program does not spell is told a standard one by
+	 * the table of them, else by {@code cl}'s externals where the run-time packages
 	 * brought them: a walk, which a package that uses {@code cl} is spared. With neither
 	 * it prints bare.
 	 */
@@ -19745,8 +19743,8 @@ public final class LispMacroExpander {
 		LispVal standard = namesTable ? callOf(LispNames.STANDARD_NAME_P_INTERNAL, nameVar)
 				: stringMember(nameVar, quotedStrings(spelled), stringEq);
 		if (!namesTable && externals) {
-			standard = makeIf(standard, LispTrue.INSTANCE, callOf(LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL,
-					new LispSymbol(":" + LispNames.CL_PKG), nameVar));
+			standard = makeIf(standard, LispTrue.INSTANCE,
+					callOf(LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL, new LispSymbol(":" + LispNames.CL_PKG), nameVar));
 		}
 		LispVal clUserPrefix = everyName ? new LispString(am.ik.rontolisp.SymbolPrintTable.CL_USER_PREFIX)
 				: LispNil.INSTANCE;

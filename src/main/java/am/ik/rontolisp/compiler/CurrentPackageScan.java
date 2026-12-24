@@ -26,9 +26,9 @@ import am.ik.rontolisp.macro.SymbolCensus;
  *
  * <p>
  * {@code KEYWORD}, which no registry holds, is then current only in a program that holds
- * it as a value ({@link #holdsKeyword}). Missed is the one computed from a keyword's
- * {@code symbol-package} or from a designator handed to {@code find-package}; a standard
- * symbol prints bare there.
+ * it as a value, or hands an operator its name where a computed name is looked up. Missed
+ * is the one {@code symbol-package} answers or a computed string names; a standard symbol
+ * prints bare there.
  */
 public final class CurrentPackageScan {
 
@@ -75,7 +75,9 @@ public final class CurrentPackageScan {
 		for (LispVal form : census.formsHolding(0, LispNames.PACKAGE_VAR)) {
 			values.scan(form);
 		}
-		if (values.any && census.formsHolding(0, KEYWORD_VALUE).stream().anyMatch(CurrentPackageScan::holdsKeyword)) {
+		boolean looksUp = census.holds(LispNames.FIND_PACKAGE);
+		if (values.any
+				&& census.formsHolding(0, KEYWORD_VALUE).stream().anyMatch(form -> holdsKeyword(form, looksUp))) {
 			values.named.add(CurrentPackages.KEYWORD);
 		}
 		return new CurrentPackages(values.named, values.any, RuntimeNameProducers.anyNameResolvable(census::holds)
@@ -83,27 +85,33 @@ public final class CurrentPackageScan {
 	}
 
 	// Whether a form holds the KEYWORD package, a folded (find-package :keyword), as a
-	// value: not the one a name is interned in or looked up in, nor one compared with. A
-	// keyword of that name alone is any keyword.
-	private static boolean holdsKeyword(LispVal form) {
-		if (isKeyword(form)) {
-			return true;
-		}
-		boolean only = form instanceof LispCons call && call.car() instanceof LispSymbol op
-				&& (LispNames.INTERN.equals(op.name()) || LispNames.FIND_SYMBOL.equals(op.name())
-						|| LispNames.EQ_GENERAL.equals(op.name()) || LispNames.EQL.equals(op.name()));
+	// value: not the one a name is interned in or looked up in, nor one compared with.
+	// The
+	// keyword itself is its name where the program looks a computed one up and an
+	// operator
+	// is given it. A clause of a cond answers it in symbol-package's own definition.
+	private static boolean holdsKeyword(LispVal form, boolean looksUp) {
+		String op = form instanceof LispCons call && call.car() instanceof LispSymbol head ? head.name() : null;
+		boolean value = !(LispNames.INTERN.equals(op) || LispNames.FIND_SYMBOL.equals(op)
+				|| LispNames.EQ_GENERAL.equals(op) || LispNames.EQL.equals(op));
 		for (LispVal node = form; node instanceof LispCons cell; node = cell.cdr()) {
-			if (!(only && isKeyword(cell.car())) && holdsKeyword(cell.car())) {
+			LispVal part = cell.car();
+			if (isKeywordPackage(part) ? value
+					: isKeywordName(part) ? value && looksUp && op != null : holdsKeyword(part, looksUp)) {
 				return true;
 			}
 		}
 		return false;
 	}
 
-	private static boolean isKeyword(LispVal value) {
+	private static boolean isKeywordPackage(LispVal value) {
 		return value instanceof LispCons quote && quote.car() instanceof LispSymbol op
 				&& LispNames.QUOTE.equals(op.name()) && quote.cdr() instanceof LispCons datum
-				&& datum.car() instanceof LispSymbol symbol && KEYWORD_VALUE.equals(symbol.name());
+				&& isKeywordName(datum.car());
+	}
+
+	private static boolean isKeywordName(LispVal value) {
+		return value instanceof LispSymbol symbol && KEYWORD_VALUE.equals(symbol.name());
 	}
 
 	private static boolean isVariable(LispVal value) {

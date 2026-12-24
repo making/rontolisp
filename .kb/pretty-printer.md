@@ -271,28 +271,28 @@ spells a qualifier only when the symbol is NOT accessible in the current `*packa
     `*package*` name, or every one where it gets a value any other way (a computed one, a parameter,
     its name in quoted data). An occurrence the scan does not know is such a way. `KEYWORD`, in no
     registry, is one where a literal value names it, or beside a computed value where the program holds a
-    folded `(find-package :keyword)` as a value; `(intern x :keyword)` and `(eq p (find-package :keyword))`
-    change no byte.
+    folded `(find-package :keyword)` as a value, or gives an operator `:keyword` and calls `find-package`
+    on a computed name. `(intern x :keyword)` and `(eq p (find-package :keyword))` change no byte.
   - **`%standard-name-p`** (`injectPrintStandardNames`, a 7.4 K table) is there only where such a package
     uses no `cl` AND the program can print a name no quoted datum spells: `intern`, a run-time read, or an
     operator that hands out names the implementation chose (`CurrentPackageScan.ANSWERS_NAMES`: a
     condition, a class, an element type). There every name is told `cl`'s or `cl-user`'s, under a package
     using `cl` too. Every other program carries the standard names it spells.
-  - Before and after, 2026-12-24, one `print`, P1 raw / `gzip -9`, JVM class: under a package using `cl`
-    16,061 / 6,709, 53,973 -> 9,280 / 4,229, 42,441; under one using none 30,478 / 14,594, 65,574 ->
-    11,458 / 5,059, 45,176; under `KEYWORD` 19,825 / 7,774, 54,287 -> 15,306 / 6,178, 45,667. The table for
-    a computed `intern` under `KEYWORD`: 17,495 / 7,554 -> 27,157 / 13,632, the one shape that grows.
-    `net/hello-clack.lisp` as a Worker 618,478 / 261,824 -> 616,898 / 260,731.
+  - Before (a table over every registered package) and after, 2026-12-24, one `print`, P1 raw / `gzip -9`,
+    JVM class: under a package using `cl` 15,257 / 6,431, 52,843 -> 9,263 / 4,211, 41,311; under one using
+    none 29,533 / 14,414, 64,444 -> 10,654 / 4,765, 44,046; under `KEYWORD` 19,018 / 7,460, 53,157 ->
+    14,500 / 5,858, 44,537. A computed `intern` under `KEYWORD` brings the names table, the one shape that
+    grows: 16,629 / 7,132 -> 26,149 / 13,316. `examples/net/hello-clack.lisp` as a Worker 612,735 /
+    258,996 -> 611,233 / 257,999.
   - **A package made at run time** is asked of its entry (`%runtime-package-reads-p`): its members, then the
     externals of what it uses. A name the program does not spell is looked up in `cl`'s externals under one
     using no `cl` alone: that walk, `find-symbol`'s too, takes 2.4 ms on P1.
 - **What a compile path still prints bare:** a `cl-user` symbol interned under a computed name that no
-  form spells, under a package using `cl` in a program where no other kind can be current. Its name is
-  all there is, and no intern table says it was `cl-user`'s. The interpreter's answer is exact. And a standard
-  symbol under `KEYWORD` where the package comes from a designator `find-package` gets at run time alone
-  (`(f 'car :keyword)`). `'nil` read under a package using no `cl` is `cl`'s `nil` on every
-  backend (the reader folds it ahead of the resolver), so it prints `COMMON-LISP:NIL` where SBCL prints
-  the package's own `NIL`.
+  form spells, under a package using `cl` in a program without `%standard-name-p`. Its name is all there
+  is, and no intern table says it was `cl-user`'s. And a standard symbol under a `KEYWORD` that only
+  `symbol-package` or a computed string names. The interpreter's answer is exact. `'nil` read under a
+  package using no `cl` is `cl`'s `nil` on every backend (the reader folds it ahead of the resolver), so
+  it prints `COMMON-LISP:NIL` where SBCL prints the package's own `NIL`.
 - **`print-unreadable-object :type t` follows the package** (2026-11-05, all four backends):
   `%pc-type-name` lowers, where a control can be in effect (`Ctx.printControls`, the interpreter's
   `printControlsInEffect`), to `%pc-unqualified` over the peeled text under `prin1` and `%pc-fold` under both,

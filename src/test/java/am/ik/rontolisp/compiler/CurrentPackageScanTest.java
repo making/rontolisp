@@ -47,8 +47,14 @@ class CurrentPackageScanTest {
 	void aComputedValueIsKeywordOnlyWhereTheProgramHoldsIt() {
 		String computed = "(defun f (*package*) (print 'x))";
 		assertThat(scan(computed + "(f (quote :keyword))").named()).containsExactly("KEYWORD");
-		assertThat(scan(computed + "(intern (f :keyword) :keyword) (find-symbol (g) (quote :keyword))"
-				+ "(eq (symbol-package x) (quote :keyword)) (quote (:keyword))")
+		String lookup = "(defun g (p) (f (find-package p)))";
+		for (String source : List.of("(g :keyword)", "(defun h (&optional (p :keyword)) (g p))",
+				"(mapc #'g (quote (:cl :keyword)))")) {
+			assertThat(scan(computed + lookup + source).named()).as(source).containsExactly("KEYWORD");
+			assertThat(scan(computed + source).named()).as(source).isEmpty();
+		}
+		assertThat(scan(computed + lookup + "(intern x :keyword) (find-symbol x (quote :keyword))"
+				+ "(eq (symbol-package x) (quote :keyword)) (cond ((h) :keyword))")
 			.named()).isEmpty();
 	}
 
