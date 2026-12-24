@@ -1151,6 +1151,20 @@ final class WasmEvalRuntimeBuilder {
 		}
 		emitFunctionLookupReturn(w, ACC, IDX, TMP, ADDR, identityHash, funcrefFuncIndex);
 		w.write(Instruction.END);
+		if (hooks.localFunctions()) {
+			// #'nil of a local function named nil.
+			getLocal(w, ACC);
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.IF, 0x40);
+			i32(w, off.of(LispNames.EVAL_LOCAL_NIL));
+			setLocal(w, IDX);
+			emitOpenLocalFunction(w, IDX, ENV, TMP, off.of(LispNames.EVAL_LOCAL_FUNCTIONS));
+			emitCdrOf(w, TMP);
+			w.write(Instruction.RETURN);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+		}
 		// non-symbol designator (a lambda form): evaluate it
 		getLocal(w, ACC);
 		getLocal(w, ENV);
@@ -1629,6 +1643,47 @@ final class WasmEvalRuntimeBuilder {
 		emitUndefinedOperatorReturn(w, OP);
 
 		w.write(Instruction.ELSE);
+		if (hooks.localMacros() || hooks.localFunctions()) {
+			// (nil ...) calls what a form around it named nil, under the key its alist
+			// holds it by.
+			getLocal(w, OP);
+			w.write(Instruction.REF_IS_NULL);
+			w.write(Instruction.IF, 0x40);
+			i32(w, off.of(LispNames.EVAL_LOCAL_NIL));
+			setLocal(w, OFF);
+			if (hooks.localMacros()) {
+				emitOpenLocalFunction(w, OFF, ENV, TMP, off.of(LispNames.EVAL_LOCAL_MACROS));
+				emitCdrOf(w, TMP);
+				setLocal(w, FN);
+				getLocal(w, FN);
+				getLocal(w, VAL);
+				emitNull(w);
+				WasmEmitHelper.emitNewCons(w, identityHash);
+				w.write(Instruction.CALL);
+				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
+				getLocal(w, ENV);
+				w.write(Instruction.CALL);
+				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_EVAL);
+				w.write(Instruction.RETURN);
+				w.write(Instruction.END);
+				w.write(Instruction.END);
+			}
+			if (hooks.localFunctions()) {
+				emitOpenLocalFunction(w, OFF, ENV, TMP, off.of(LispNames.EVAL_LOCAL_FUNCTIONS));
+				emitCdrOf(w, TMP);
+				setLocal(w, FN);
+				emitBuildArgList(w, REST, ENV, ARGHEAD, ARGTAIL, NEWCELL, TMP, identityHash);
+				emitClearValues(w, CHANNEL);
+				getLocal(w, FN);
+				getLocal(w, ARGHEAD);
+				w.write(Instruction.CALL);
+				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_APPLY);
+				w.write(Instruction.RETURN);
+				w.write(Instruction.END);
+				w.write(Instruction.END);
+			}
+			w.write(Instruction.END);
+		}
 		// operator is not a symbol (e.g. an inline lambda): evaluate it to a function
 		getLocal(w, OP);
 		getLocal(w, ENV);

@@ -7995,6 +7995,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (evalHooks.localMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_MACROS);
 			}
+			if (evalHooks.localMacros() || evalHooks.localFunctions()) {
+				offsetsBuilder.add(stringTable, LispNames.EVAL_LOCAL_NIL);
+			}
 			if (evalHooks.symbolMacros()) {
 				offsetsBuilder.add(stringTable, LispNames.EVAL_SYMBOL_MACRO);
 			}

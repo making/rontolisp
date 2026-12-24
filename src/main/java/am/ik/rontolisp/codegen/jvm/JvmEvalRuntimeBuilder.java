@@ -906,6 +906,12 @@ final class JvmEvalRuntimeBuilder {
 		return this.k.functions().containsKey(name);
 	}
 
+	/** Whether a form the program evaluates can bind a local function or macro. */
+	private boolean carriesLocalOperators() {
+		return carries(LispNames.EVAL_ROW_FLET) || carries(LispNames.EVAL_ROW_LABELS)
+				|| carries(LispNames.EVAL_ROW_MACROLET);
+	}
+
 	/**
 	 * Calls the compiled function {@code name} through the registry, as a form of the
 	 * program would, with the values of {@code args}; its answer is left on the stack.
@@ -2272,6 +2278,17 @@ final class JvmEvalRuntimeBuilder {
 		a.aload(OP);
 		a.instanceOf(this.k.stringClass());
 		a.ifne(symOp);
+		if (carriesLocalOperators()) {
+			// (nil ...) calls what a form around it named nil, under the key its alist
+			// holds it by; no arm and no global function answers to the key.
+			MethodCode.Label inline = a.newLabel();
+			a.aload(OP);
+			a.ifnonnull(inline);
+			ldcStr(a, LispNames.EVAL_LOCAL_NIL);
+			a.astore(OP);
+			a.goto_(symOp);
+			a.labelBinding(inline);
+		}
 		a.aload(OP);
 		a.aload(ENV);
 		a.invokestatic(this.k.evalRef());
@@ -2489,6 +2506,18 @@ final class JvmEvalRuntimeBuilder {
 		a.aload(ACC);
 		a.instanceOf(this.k.stringClass());
 		a.ifne(fnSym);
+		if (carries(LispNames.EVAL_ROW_FLET) || carries(LispNames.EVAL_ROW_LABELS)) {
+			// #'nil of a local function named nil.
+			MethodCode.Label noNilFunction = a.newLabel();
+			a.aload(ACC);
+			a.ifnonnull(noNilFunction);
+			ldcStr(a, LispNames.EVAL_LOCAL_NIL);
+			a.astore(BINDCUR);
+			localFunction(a, LispNames.EVAL_LOCAL_FUNCTIONS, BINDCUR, ENV, TMP, FN, noNilFunction);
+			a.aload(FN);
+			a.areturn();
+			a.labelBinding(noNilFunction);
+		}
 		// non-symbol designator (a lambda form): evaluate it
 		a.aload(ACC);
 		a.aload(ENV);

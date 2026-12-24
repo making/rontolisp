@@ -40267,6 +40267,11 @@ cases:
       (print (eval '(flet ((f () 1)) (flet ((f () 2) (g () (f))) (list (f) (g))))))
       (print (eval '(labels ((f (n) (if (= n 0) 0 (+ n (f (- n 1)))))) (f 3))))
       (print (eval '(labels ((ev (n) (if (= n 0) t (od (- n 1)))) (od (n) (if (= n 0) nil (ev (- n 1))))) (ev 4))))
+      ;; nil names a local function and a local macro as any symbol does
+      (print (eval '(list (flet ((nil (x) (list x))) (list (nil 1) (funcall #'nil 2)))
+                          (labels ((nil (n) (if (= n 0) :done (nil (- n 1))))) (nil 2))
+                          (macrolet ((nil (x) `(list ,x))) (nil 3)))))
+      (print (list (em-report '(nil 1)) (em-report '(flet ((f () 1)) (nil)))))
       (print (eval '(destructuring-bind (a (b (c)) d) '(1 (2 (3)) 4) (list a b c d))))
       (print (eval '(destructuring-bind (a &optional b (c 3) (d 4 d-p)) '(1 2) (list a b c d d-p))))
       (print (eval '(destructuring-bind (a &rest r) '(1 2 3) (list a r))))
@@ -40381,6 +40386,8 @@ cases:
       (2 1)
       6
       T
+      (((1) (2)) :DONE (3))
+      ((:ERROR "The function NIL is undefined") (:ERROR "The function NIL is undefined"))
       (1 2 3 4)
       (1 2 3 4 NIL)
       (1 (2 3))
