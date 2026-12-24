@@ -823,14 +823,14 @@ operator only on nil (every `(:count ...)`, `mito:count-dao`).
 - **A literal name the registry does not answer** reads the row when the program runs (an `intern`
   may have added it); one it answers still folds.
 - **Run-time interns reach the table through the lowering alone.** Measured on the four backends and
-  SBCL (2026-12-24): `eval` of an `intern`, a read of `p::x` and one under a bound `*package*`
+  SBCL (2026-12-25): `eval` of an `intern`, a read of `p::x` and one under a bound `*package*`
   (`%read-home`, always there where a program that defines a package reads), `#'intern`,
   `apply 'intern`, `gentemp`, a `(setf symbol-function)` under an interned name.
 - **Limits**: `cl-user` and the seeded packages keep the build (ANSI `find-symbol.5`: 1-argument
   `intern` records nothing, and `cl-user` holds every spliced library's names); the enumerations do
   not list a run-time intern; a one-argument `(intern "P::X")` adds nothing to `P`'s table; a use or
   an import made when the program runs changes nothing.
-- **Sizes** (2026-12-24, raw / `gzip -9`). `COLUMNS`, `--no-wasi --optimize=size`: hello-clack
+- **Sizes** (2026-12-25, raw / `gzip -9`). `COLUMNS`, `--no-wasi --optimize=size`: hello-clack
   533,284 / 230,253 -> 530,658 / 227,294, hello-tiny-routes 554,708 / 240,657 -> 550,798 /
   236,498, hello-ningle 1,077,281 / 438,982 -> 1,071,668 / 433,173 (the rows of the program's
   packages are gone). `ROWS`: a program of two sxql statements, Preview 1 1,450,995 / 342,927 ->
@@ -838,6 +838,9 @@ operator only on nil (every `(:count ...)`, `mito:count-dao`).
   3,466,632 -> 3,501,361 B (`%baked-access%` 24.9 -> 55 KB of text). The same bytes: hello-java,
   spring-di at the size level (1,189,080 / 644,802), a `cl-user` program of `find-symbol`s. Not
   made: the PRESENT strings front-coded (an estimated third of the `ROWS` growth).
+- ANSI `packages` on the JVM: the same 443 of 499 pass (2026-12-25). `find-symbol.11` answers
+  `(NIL NIL)` where it built `CL-TEST::FIND-SYMBOL.11`, a fail either way: the driver reads the
+  tests in `cl-user`, so `CL-TEST` never had the name (the interpreter's answer too).
 - Pinned by ci-spec `intern-of-an-internal-name-is-the-read-symbol` (SBCL agrees),
   `LispMacroExpanderTest#aPackageKnownWholeHasARowOfEverythingItHas`,
   `UserMacroExpanderTest#aProgramAskingWhatAPackageHoldsCarriesWhatItRead`, `MitoE2eTest`'s DAO
