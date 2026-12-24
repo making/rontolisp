@@ -193,10 +193,16 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   `:at` in its `:via` maps); `.getClass` answers what `class` does. On the
   interpreter and the JVM, any other method is called on, and a Java member is passed, a
   host exception of the exception's class built once from its message and cause (an
-  `ex-info`'s is a `RuntimeException`): `(.getCause (UncheckedIOException. "u" e))` answers
-  that host exception, not `e` itself (the oracle's is `identical?` to `e`). A runtime error
-  and a refusal of the runtime have no such host exception: a Java member taking a
-  `Throwable` finds no match for one. `throw` of a value that is
+  `ex-info`'s is a `RuntimeException`). Java handing that host exception back answers the
+  exception: out of a member that answers an `Object` (a collection's `get`, an atomic
+  reference), into a function Java calls, and thrown; one only Java still held comes back
+  an exception of the same class, message, data and cause. A member declared to answer a
+  `Throwable` answers the host exception itself: `(.getCause (UncheckedIOException. "u" e))`
+  is not `identical?` to `e`, where the oracle's is, though `ex-data`, `ex-message`,
+  `ex-cause` and a `throw` read it as `e`. A runtime error and a refusal of the runtime have
+  no such host exception: one crosses as an object, which a member answering an `Object`
+  hands back, and a Java member taking a `Throwable` finds no match for one. `throw` of a
+  value that is
   no exception is a `ClassCastException` whose message is the value's rendering, where the
   oracle's message names the two classes.
 - Six deprecated or internal `clojure.core` names resolve per name rather than as the
@@ -930,8 +936,7 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
 - `with-meta` answers a copy carrying the metadata; `assoc` (and `update` and
   `assoc-in` through it) keeps the source's metadata, like the oracle, while any
   other value derived from it (`conj`, `dissoc`, ...) starts without metadata,
-  where the oracle keeps it, and a symbol keys a map or set without its metadata
-  (`(meta (first (keys {(with-meta 'x {:a 1}) 1})))` is `nil`, the oracle's `{:a 1}`); a
+  where the oracle keeps it; a
   definition's `:arglists` leave out its parameters' type hints, which the oracle keeps on
   each parameter symbol. A `:tag` from reader metadata on a collection
   literal stays the symbol as written (`String`), where the oracle resolves the class
