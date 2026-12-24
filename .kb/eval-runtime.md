@@ -313,6 +313,14 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   - `with-slots`/`with-accessors` evaluate the instance into `%eval-instance` and expand a second row, `%eval-instance-macros`,
     which reads it from `env` and quotes the VALUE into each variable's form: a variable is expanded at its reference, where a
     nested form's `%eval-instance` would answer.
+- **A local function or macro named `nil`** (2026-12-24, ANSI `flet.49`/`.50`, `labels.24`/`.25`, `macrolet.16`; ci-spec
+  `eval-expands-the-built-in-macros`): `_envLookup` / `_env_lookup` compare symbols and pass over a nil key, so the rows
+  key it `%eval-nil` (`%eval-local-key`), and `_eval` reads `(nil ...)` and `#'nil` under that key where a row of `flet`,
+  `labels` or `macrolet` is carried. A miss is the undefined function NIL it was. Left: `#'nil` naming no local function
+  is nil on the compile paths, the interpreter's `FUNCTION expects a function name or lambda expression, got NIL`.
+- **A destructured value that is no list** (`%eval-required`, `%eval-no-more`, same day): an atom where a parameter is due
+  is `car`'s type-error, and one where the lambda list has `nil` counts as no element, the interpreter's `program-error`
+  (ANSI `destructuring-bind.error.10`).
 - **`(setf name)` functions:** `%eval-setf-form` (`LispMacroExpander.evalSetfRuntime`) answers the call of the function
   `%eval-setf-function` finds over the final `%setf-` definitions, and `_store` asks it after the place rows, so
   `with-accessors` and any eval'd `(setf (accessor x) v)` of a `defclass` accessor or a `(defun (setf f) ...)` assign. A
@@ -383,6 +391,12 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   spelling one references it where an `eval` can run the form (`INJECTED_BY_REFERENCE`); before,
   `(eval '(find-class 'integer))` was an undefined function. The situations of a quoted `eval-when` are no call
   (`(compile load eval)` referenced `#'compile`, and `#'load` keeps every library definition).
+- **What `Scan` counts as evaluating, spelling and reading** (2026-12-24, `EvalReferencesTest`): a quoted `eval` standing
+  alone is the function a `funcall` or a `symbol-function` is handed, so it evaluates as a call does (before,
+  `(funcall 'eval '(incf x))` carried no row, and `push` and `pop` are rows); a symbol under a quote inside the data is a
+  spelling (`(eval '(funcall 'typep 1 'integer))`; `#'f` there was one already); `read-preserving-whitespace` and
+  `read-delimited-list` read as `read` does (`READERS`). Not counted: `eval` reached by a string
+  (`(funcall (intern "EVAL") (read))` names what the data spells), and a reader inside quoted data.
 - **An argument tail needs a reference too** (`BuiltinFunctionWrappers.WIDENED_BY_REFERENCE`: `make-array`,
   `write-to-string`, `read-from-string`, `read-line`): the value of each takes what follows its first argument only
   beside a helper `(function op)` selects, so a quoted call passing more references it (`Scan.widened`), and read forms

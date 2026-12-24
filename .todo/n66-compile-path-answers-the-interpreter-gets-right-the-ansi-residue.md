@@ -25,11 +25,9 @@ backends:
 
 | shape | tests |
 |---|---|
-| `flet`, `labels`, `macrolet` of a function named `nil` in a form built at run time: `(nil)` is read as no call | `flet.49`/`.50`, `labels.24`/`.25`, `macrolet.16` |
 | an eval'd `defsetf` or `define-setf-expander` built at run time: undefined function. The compiler takes both at the top level only, and `_store` has no table of run-time expanders | `defsetf.1`/`.7a`, `define-setf-expander.6`/`.7` |
 | `(macro-function 'defsetf)`, `(macro-function 'define-setf-expander)`: nil in compiled code | `defsetf.error.1`, `define-setf-expander.error.1` |
 | an eval'd `(setf (f 'a) 'b)` of a `(setf f)` that `(setf (fdefinition (list 'setf f)) ...)` or an eval'd `defun` defines assigns nothing (documented): `%eval-setf-form` knows the compiled definitions only | `fdefinition.5` |
-| a `nil` in the lambda list of an eval'd `destructuring-bind`: a type-error where the interpreter signals a `program-error` | `destructuring-bind.error.10` |
 | an eval'd `macrolet` binds dynamically a parameter that some other form of the program declares `special` for itself | `macrolet.43` |
 | `constantp`, asked while a macro of the program expands, does not know a `defconstant` above it | `constantp.6` |
 | an eval'd `defgeneric` / `defclass` of a computed name (documented) | `complement.9`, `psetf.35`, `rotatef.35` |
@@ -41,9 +39,9 @@ No ANSI test:
 | shape | where |
 |---|---|
 | `adjust-array` of a packed vector: CL answers a fresh array of the same element type (SBCL: new slots zero); the interpreter and the JVM refuse it (`not applicable to a packed ... array`), wasm traps (`WasmLispCompilerIntegrationTest#compileAdjustArrayTrapsOnAPackedFloatArray`). `expandAdjustArray` writes the whole copy at each site; a prelude function over `%array-alike` behind one representation test per site would do. The Workers' own sources (`examples/cloudflare-workers`) spell no `adjust-array` (2026-12-24); the systems they splice were not searched, so build the two clack Workers before and after | all four |
-| a symbol under `quote` or `function` inside quoted data spells no operator (`EvalReferences.Scan.datum` reads a list's head and a symbol standing alone): `(eval '(funcall 'typep 1 'integer))` is an undefined function where nothing else references `typep`. Reading the two shapes also counts a quoted type name that is a gated function (`complex` on the JVM, `error`): measure the 57 programs of `.kb/eval-runtime.md` first | both |
 | `(push 1)`, `(pop)` and `(push 1 2 3)` handed to `eval`: `(1)`, nil and `(1 . 2)` on the compile paths; the interpreter an `error` of `Index 2 out of bounds for length 2` and, for the last, `setf expects a symbol or accessor form as place` past every handler (exit 1). SBCL signals a `program-error` | all four |
-| readers the rule of `EvalReferences` does not count: `read-preserving-whitespace` and `read-delimited-list` in code, and any reader inside quoted data (`(eval '(eval (read-from-string s)))`). Such a program names only what its data spells | both |
+| what the rule of `EvalReferences` does not count: a reader inside quoted data (`(eval '(eval (read-from-string s)))`), and `eval` reached by a string beside a reader (`(funcall (intern "EVAL") (read))`; counting the string "EVAL" would make a reader of anything of every program that prints it). Such a program names only what its data spells | both |
+| `(eval '#'nil)` where no local function is named `nil`: nil on the compile paths, `FUNCTION expects a function name or lambda expression, got NIL` on the interpreter | both |
 | `(compile nil (read-from-string "(lambda () (dolist (x l) x))"))` with no `eval`: the names the text spells count only beside an `eval` (`compile` and `coerce` say nothing of what a form names), so the row of `dolist` is missing | both |
 | `macroexpand-1` of a form read at run time whose macro only the compile knew signals; `eval` expands it | both |
 | a form read at run time cannot name 102 functions (`EvalReferences.NOT_REFERENCED_FOR_READ_FORMS`, listed in `doc/en/guides/eval-limitations.md`). What a group adds to a 1,075,378 B module, KB raw: CLOS protocol 158, calendar time 70, bit arrays 70, readtables 51, streams of streams 44, pathnames 39, package changers 32, files 21, logical pathnames 20, `pprint` 10 | both |
@@ -69,9 +67,12 @@ each for such a program only:
 
 Closed 2026-12-24, second round (`.kb/eval-runtime.md`): an eval'd `push`, `pop` and `pushnew`
 evaluate the item, then the place's subforms, once ("Argument counts"); `(eval '(find-class ...))`
-and `(eval '(compile ...))` of quoted data; a program whose every read and built symbol comes from a
-string literal names what the literals spell, 60 to 78% smaller than a reader of anything ("What a
-form can reach").
+and `(eval '(compile ...))` of quoted data, `eval` named as a value, a symbol quoted inside the
+data, the two other readers; a program whose every read and built symbol comes from a string
+literal names what the literals spell, 60 to 78% smaller than a reader of anything ("What a form
+can reach"); a local function or macro named `nil` (`flet.49`/`.50`, `labels.24`/`.25`,
+`macrolet.16`) and a destructured value that is no list (`destructuring-bind.error.10`) ("The
+built-in macros").
 
 Closed 2026-12-24 (each `.kb` file names its pins): an eval'd `defmacro`,
 `(setf macro-function)` and `define-compiler-macro`, a run-time-named macro (33 tests), the
