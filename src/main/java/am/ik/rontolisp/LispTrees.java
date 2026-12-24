@@ -224,6 +224,18 @@ public final class LispTrees {
 	}
 
 	/**
+	 * Whether a form that is no cons holds other values: a vector, a structure -- as read
+	 * or folded -- or a wrapped circle. It evaluates to itself, so what it holds is data
+	 * of the program as what a {@code quote} holds is.
+	 * @param form the form
+	 * @return whether it does
+	 */
+	public static boolean holdsData(LispVal form) {
+		return form instanceof LispArray || form instanceof LispStructLiteral || form instanceof LispInstance
+				|| form instanceof LispCircularLiteral;
+	}
+
+	/**
 	 * Whether anything a datum graph holds satisfies a test, symbols included.
 	 * @param datum the datum
 	 * @param test the test
@@ -238,23 +250,26 @@ public final class LispTrees {
 			if (test.test(node)) {
 				return true;
 			}
-			if (seen.add(node)) {
-				switch (node) {
-					case LispCons cell -> {
-						pending.push(cell.cdr());
-						pending.push(cell.car());
-					}
-					case LispArray array -> {
-						for (LispVal element : array.data()) {
-							if (element != null) {
-								pending.push(element);
-							}
+			switch (node) {
+				case LispCons cell when seen.add(cell) -> {
+					pending.push(cell.cdr());
+					pending.push(cell.car());
+				}
+				case LispArray array when seen.add(array) -> {
+					for (LispVal element : array.data()) {
+						if (element != null) {
+							pending.push(element);
 						}
 					}
-					case LispStructLiteral literal -> literal.slotValues().forEach(pending::push);
-					case LispCircularLiteral literal -> pending.push(literal.datum());
-					default -> {
+				}
+				case LispStructLiteral literal when seen.add(literal) -> literal.slotValues().forEach(pending::push);
+				case LispInstance instance when seen.add(instance) -> {
+					for (int i = 0; i < instance.slotCount(); i++) {
+						pending.push(instance.slot(i));
 					}
+				}
+				case LispCircularLiteral literal -> pending.push(literal.datum());
+				default -> {
 				}
 			}
 		}

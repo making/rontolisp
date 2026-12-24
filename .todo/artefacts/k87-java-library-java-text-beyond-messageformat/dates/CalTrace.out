@@ -1,0 +1,337 @@
+write [G] = [AD]: setTimeInMillis(1720960245678) get(ERA)=1 getCalendarType get(ERA)=1 getDisplayName(ERA,1,en_US)=AD
+write [GG] = [AD]: setTimeInMillis(1720960245678) get(ERA)=1 getCalendarType get(ERA)=1 getDisplayName(ERA,1,en_US)=AD
+write [GGG] = [AD]: setTimeInMillis(1720960245678) get(ERA)=1 getCalendarType get(ERA)=1 getDisplayName(ERA,1,en_US)=AD
+write [GGGG] = [AD]: setTimeInMillis(1720960245678) get(ERA)=1 getCalendarType get(ERA)=1 getDisplayName(ERA,2,en_US)=AD
+write [GGGGG] = [AD]: setTimeInMillis(1720960245678) get(ERA)=1 getCalendarType get(ERA)=1 getDisplayName(ERA,2,en_US)=AD
+write [y] = [2024]: setTimeInMillis(1720960245678) get(YEAR)=2024 getDisplayName(YEAR,1,en_US)=null
+write [yy] = [24]: setTimeInMillis(1720960245678) get(YEAR)=2024 getDisplayName(YEAR,1,en_US)=null
+write [yyy] = [2024]: setTimeInMillis(1720960245678) get(YEAR)=2024 getDisplayName(YEAR,1,en_US)=null
+write [yyyy] = [2024]: setTimeInMillis(1720960245678) get(YEAR)=2024 getDisplayName(YEAR,2,en_US)=null
+write [yyyyy] = [02024]: setTimeInMillis(1720960245678) get(YEAR)=2024 getDisplayName(YEAR,2,en_US)=null
+write [Y] = [2024]: setTimeInMillis(1720960245678) getWeekYear=2024
+write [YY] = [24]: setTimeInMillis(1720960245678) getWeekYear=2024
+write [YYY] = [2024]: setTimeInMillis(1720960245678) getWeekYear=2024
+write [YYYY] = [2024]: setTimeInMillis(1720960245678) getWeekYear=2024
+write [YYYYY] = [02024]: setTimeInMillis(1720960245678) getWeekYear=2024
+write [M] = [7]: setTimeInMillis(1720960245678) get(MONTH)=6 getCalendarType get(MONTH)=6 getDisplayName(MONTH,1,en_US)=Jul
+write [MM] = [07]: setTimeInMillis(1720960245678) get(MONTH)=6 getCalendarType get(MONTH)=6 getDisplayName(MONTH,1,en_US)=Jul
+write [MMM] = [Jul]: setTimeInMillis(1720960245678) get(MONTH)=6 getCalendarType get(MONTH)=6 getDisplayName(MONTH,1,en_US)=Jul getCalendarType get(MONTH)=6 getDisplayName(MONTH,32769,en_US)=Jul
+write [MMMM] = [July]: setTimeInMillis(1720960245678) get(MONTH)=6 getCalendarType get(MONTH)=6 getDisplayName(MONTH,2,en_US)=July getCalendarType get(MONTH)=6 getDisplayName(MONTH,32770,en_US)=July
+write [MMMMM] = [July]: setTimeInMillis(1720960245678) get(MONTH)=6 getCalendarType get(MONTH)=6 getDisplayName(MONTH,2,en_US)=July getCalendarType get(MONTH)=6 getDisplayName(MONTH,32770,en_US)=July
+write [L] = [7]: setTimeInMillis(1720960245678) get(MONTH)=6
+write [LL] = [07]: setTimeInMillis(1720960245678) get(MONTH)=6
+write [LLL] = [Jul]: setTimeInMillis(1720960245678) get(MONTH)=6 getCalendarType get(MONTH)=6 getDisplayName(MONTH,32769,en_US)=Jul
+write [LLLL] = [July]: setTimeInMillis(1720960245678) get(MONTH)=6 getCalendarType get(MONTH)=6 getDisplayName(MONTH,32770,en_US)=July
+write [LLLLL] = [July]: setTimeInMillis(1720960245678) get(MONTH)=6 getCalendarType get(MONTH)=6 getDisplayName(MONTH,32770,en_US)=July
+write [w] = [29]: setTimeInMillis(1720960245678) get(WEEK_OF_YEAR)=29 getDisplayName(WEEK_OF_YEAR,1,en_US)=null
+write [ww] = [29]: setTimeInMillis(1720960245678) get(WEEK_OF_YEAR)=29 getDisplayName(WEEK_OF_YEAR,1,en_US)=null
+write [www] = [029]: setTimeInMillis(1720960245678) get(WEEK_OF_YEAR)=29 getDisplayName(WEEK_OF_YEAR,1,en_US)=null
+write [wwww] = [0029]: setTimeInMillis(1720960245678) get(WEEK_OF_YEAR)=29 getDisplayName(WEEK_OF_YEAR,2,en_US)=null
+write [wwwww] = [00029]: setTimeInMillis(1720960245678) get(WEEK_OF_YEAR)=29 getDisplayName(WEEK_OF_YEAR,2,en_US)=null
+write [W] = [3]: setTimeInMillis(1720960245678) get(WEEK_OF_MONTH)=3 getDisplayName(WEEK_OF_MONTH,1,en_US)=null
+write [WW] = [03]: setTimeInMillis(1720960245678) get(WEEK_OF_MONTH)=3 getDisplayName(WEEK_OF_MONTH,1,en_US)=null
+write [WWW] = [003]: setTimeInMillis(1720960245678) get(WEEK_OF_MONTH)=3 getDisplayName(WEEK_OF_MONTH,1,en_US)=null
+write [WWWW] = [0003]: setTimeInMillis(1720960245678) get(WEEK_OF_MONTH)=3 getDisplayName(WEEK_OF_MONTH,2,en_US)=null
+write [WWWWW] = [00003]: setTimeInMillis(1720960245678) get(WEEK_OF_MONTH)=3 getDisplayName(WEEK_OF_MONTH,2,en_US)=null
+write [D] = [196]: setTimeInMillis(1720960245678) get(DAY_OF_YEAR)=196 getDisplayName(DAY_OF_YEAR,1,en_US)=null
+write [DD] = [196]: setTimeInMillis(1720960245678) get(DAY_OF_YEAR)=196 getDisplayName(DAY_OF_YEAR,1,en_US)=null
+write [DDD] = [196]: setTimeInMillis(1720960245678) get(DAY_OF_YEAR)=196 getDisplayName(DAY_OF_YEAR,1,en_US)=null
+write [DDDD] = [0196]: setTimeInMillis(1720960245678) get(DAY_OF_YEAR)=196 getDisplayName(DAY_OF_YEAR,2,en_US)=null
+write [DDDDD] = [00196]: setTimeInMillis(1720960245678) get(DAY_OF_YEAR)=196 getDisplayName(DAY_OF_YEAR,2,en_US)=null
+write [d] = [14]: setTimeInMillis(1720960245678) get(DAY_OF_MONTH)=14 getDisplayName(DAY_OF_MONTH,1,en_US)=null
+write [dd] = [14]: setTimeInMillis(1720960245678) get(DAY_OF_MONTH)=14 getDisplayName(DAY_OF_MONTH,1,en_US)=null
+write [ddd] = [014]: setTimeInMillis(1720960245678) get(DAY_OF_MONTH)=14 getDisplayName(DAY_OF_MONTH,1,en_US)=null
+write [dddd] = [0014]: setTimeInMillis(1720960245678) get(DAY_OF_MONTH)=14 getDisplayName(DAY_OF_MONTH,2,en_US)=null
+write [ddddd] = [00014]: setTimeInMillis(1720960245678) get(DAY_OF_MONTH)=14 getDisplayName(DAY_OF_MONTH,2,en_US)=null
+write [F] = [2]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK_IN_MONTH)=2 getDisplayName(DAY_OF_WEEK_IN_MONTH,1,en_US)=null
+write [FF] = [02]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK_IN_MONTH)=2 getDisplayName(DAY_OF_WEEK_IN_MONTH,1,en_US)=null
+write [FFF] = [002]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK_IN_MONTH)=2 getDisplayName(DAY_OF_WEEK_IN_MONTH,1,en_US)=null
+write [FFFF] = [0002]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK_IN_MONTH)=2 getDisplayName(DAY_OF_WEEK_IN_MONTH,2,en_US)=null
+write [FFFFF] = [00002]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK_IN_MONTH)=2 getDisplayName(DAY_OF_WEEK_IN_MONTH,2,en_US)=null
+write [E] = [Sun]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK)=1 getCalendarType get(DAY_OF_WEEK)=1 getDisplayName(DAY_OF_WEEK,1,en_US)=Sun
+write [EE] = [Sun]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK)=1 getCalendarType get(DAY_OF_WEEK)=1 getDisplayName(DAY_OF_WEEK,1,en_US)=Sun
+write [EEE] = [Sun]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK)=1 getCalendarType get(DAY_OF_WEEK)=1 getDisplayName(DAY_OF_WEEK,1,en_US)=Sun
+write [EEEE] = [Sunday]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK)=1 getCalendarType get(DAY_OF_WEEK)=1 getDisplayName(DAY_OF_WEEK,2,en_US)=Sunday
+write [EEEEE] = [Sunday]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK)=1 getCalendarType get(DAY_OF_WEEK)=1 getDisplayName(DAY_OF_WEEK,2,en_US)=Sunday
+write [u] = [7]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK)=1
+write [uu] = [07]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK)=1
+write [uuu] = [007]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK)=1
+write [uuuu] = [0007]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK)=1
+write [uuuuu] = [00007]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK)=1
+write [a] = [AM]: setTimeInMillis(1720960245678) get(AM_PM)=0 getCalendarType get(AM_PM)=0 getDisplayName(AM_PM,1,en_US)=AM
+write [aa] = [AM]: setTimeInMillis(1720960245678) get(AM_PM)=0 getCalendarType get(AM_PM)=0 getDisplayName(AM_PM,1,en_US)=AM
+write [aaa] = [AM]: setTimeInMillis(1720960245678) get(AM_PM)=0 getCalendarType get(AM_PM)=0 getDisplayName(AM_PM,1,en_US)=AM
+write [aaaa] = [AM]: setTimeInMillis(1720960245678) get(AM_PM)=0 getCalendarType get(AM_PM)=0 getDisplayName(AM_PM,2,en_US)=AM
+write [aaaaa] = [AM]: setTimeInMillis(1720960245678) get(AM_PM)=0 getCalendarType get(AM_PM)=0 getDisplayName(AM_PM,2,en_US)=AM
+write [H] = [5]: setTimeInMillis(1720960245678) get(HOUR_OF_DAY)=5 getDisplayName(HOUR_OF_DAY,1,en_US)=null
+write [HH] = [05]: setTimeInMillis(1720960245678) get(HOUR_OF_DAY)=5 getDisplayName(HOUR_OF_DAY,1,en_US)=null
+write [HHH] = [005]: setTimeInMillis(1720960245678) get(HOUR_OF_DAY)=5 getDisplayName(HOUR_OF_DAY,1,en_US)=null
+write [HHHH] = [0005]: setTimeInMillis(1720960245678) get(HOUR_OF_DAY)=5 getDisplayName(HOUR_OF_DAY,2,en_US)=null
+write [HHHHH] = [00005]: setTimeInMillis(1720960245678) get(HOUR_OF_DAY)=5 getDisplayName(HOUR_OF_DAY,2,en_US)=null
+write [k] = [5]: setTimeInMillis(1720960245678) get(HOUR_OF_DAY)=5 getDisplayName(HOUR_OF_DAY,1,en_US)=null
+write [kk] = [05]: setTimeInMillis(1720960245678) get(HOUR_OF_DAY)=5 getDisplayName(HOUR_OF_DAY,1,en_US)=null
+write [kkk] = [005]: setTimeInMillis(1720960245678) get(HOUR_OF_DAY)=5 getDisplayName(HOUR_OF_DAY,1,en_US)=null
+write [kkkk] = [0005]: setTimeInMillis(1720960245678) get(HOUR_OF_DAY)=5 getDisplayName(HOUR_OF_DAY,2,en_US)=null
+write [kkkkk] = [00005]: setTimeInMillis(1720960245678) get(HOUR_OF_DAY)=5 getDisplayName(HOUR_OF_DAY,2,en_US)=null
+write [K] = [5]: setTimeInMillis(1720960245678) get(HOUR)=5 getDisplayName(HOUR,1,en_US)=null
+write [KK] = [05]: setTimeInMillis(1720960245678) get(HOUR)=5 getDisplayName(HOUR,1,en_US)=null
+write [KKK] = [005]: setTimeInMillis(1720960245678) get(HOUR)=5 getDisplayName(HOUR,1,en_US)=null
+write [KKKK] = [0005]: setTimeInMillis(1720960245678) get(HOUR)=5 getDisplayName(HOUR,2,en_US)=null
+write [KKKKK] = [00005]: setTimeInMillis(1720960245678) get(HOUR)=5 getDisplayName(HOUR,2,en_US)=null
+write [h] = [5]: setTimeInMillis(1720960245678) get(HOUR)=5 getDisplayName(HOUR,1,en_US)=null
+write [hh] = [05]: setTimeInMillis(1720960245678) get(HOUR)=5 getDisplayName(HOUR,1,en_US)=null
+write [hhh] = [005]: setTimeInMillis(1720960245678) get(HOUR)=5 getDisplayName(HOUR,1,en_US)=null
+write [hhhh] = [0005]: setTimeInMillis(1720960245678) get(HOUR)=5 getDisplayName(HOUR,2,en_US)=null
+write [hhhhh] = [00005]: setTimeInMillis(1720960245678) get(HOUR)=5 getDisplayName(HOUR,2,en_US)=null
+write [m] = [30]: setTimeInMillis(1720960245678) get(MINUTE)=30 getDisplayName(MINUTE,1,en_US)=null
+write [mm] = [30]: setTimeInMillis(1720960245678) get(MINUTE)=30 getDisplayName(MINUTE,1,en_US)=null
+write [mmm] = [030]: setTimeInMillis(1720960245678) get(MINUTE)=30 getDisplayName(MINUTE,1,en_US)=null
+write [mmmm] = [0030]: setTimeInMillis(1720960245678) get(MINUTE)=30 getDisplayName(MINUTE,2,en_US)=null
+write [mmmmm] = [00030]: setTimeInMillis(1720960245678) get(MINUTE)=30 getDisplayName(MINUTE,2,en_US)=null
+write [s] = [45]: setTimeInMillis(1720960245678) get(SECOND)=45 getDisplayName(SECOND,1,en_US)=null
+write [ss] = [45]: setTimeInMillis(1720960245678) get(SECOND)=45 getDisplayName(SECOND,1,en_US)=null
+write [sss] = [045]: setTimeInMillis(1720960245678) get(SECOND)=45 getDisplayName(SECOND,1,en_US)=null
+write [ssss] = [0045]: setTimeInMillis(1720960245678) get(SECOND)=45 getDisplayName(SECOND,2,en_US)=null
+write [sssss] = [00045]: setTimeInMillis(1720960245678) get(SECOND)=45 getDisplayName(SECOND,2,en_US)=null
+write [S] = [678]: setTimeInMillis(1720960245678) get(MILLISECOND)=678 getDisplayName(MILLISECOND,1,en_US)=null
+write [SS] = [678]: setTimeInMillis(1720960245678) get(MILLISECOND)=678 getDisplayName(MILLISECOND,1,en_US)=null
+write [SSS] = [678]: setTimeInMillis(1720960245678) get(MILLISECOND)=678 getDisplayName(MILLISECOND,1,en_US)=null
+write [SSSS] = [0678]: setTimeInMillis(1720960245678) get(MILLISECOND)=678 getDisplayName(MILLISECOND,2,en_US)=null
+write [SSSSS] = [00678]: setTimeInMillis(1720960245678) get(MILLISECOND)=678 getDisplayName(MILLISECOND,2,en_US)=null
+write [z] = [PDT]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 getTimeZone get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [zz] = [PDT]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 getTimeZone get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [zzz] = [PDT]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 getTimeZone get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [zzzz] = [Pacific Daylight Time]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 getTimeZone get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [zzzzz] = [Pacific Daylight Time]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 getTimeZone get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [Z] = [-0700]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [ZZ] = [-0700]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [ZZZ] = [-0700]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [ZZZZ] = [-0700]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [ZZZZZ] = [-0700]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [X] = [-07]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [XX] = [-0700]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [XXX] = [-07:00]: setTimeInMillis(1720960245678) get(ZONE_OFFSET)=-28800000 get(ZONE_OFFSET)=-28800000 get(DST_OFFSET)=3600000
+write [yyyy-MM-dd'T'HH:mm:ss.SSSXXX] = [2024-07-14T12:30:45.678Z]: setTimeInMillis(1720960245678) get(YEAR)=2024 getDisplayName(YEAR,2,en_US)=null get(MONTH)=6 getCalendarType get(MONTH)=6 getDisplayName(MONTH,1,en_US)=Jul get(DAY_OF_MONTH)=14 getDisplayName(DAY_OF_MONTH,1,en_US)=null get(HOUR_OF_DAY)=12 getDisplayName(HOUR_OF_DAY,1,en_US)=null get(MINUTE)=30 getDisplayName(MINUTE,1,en_US)=null get(SECOND)=45 getDisplayName(SECOND,1,en_US)=null get(MILLISECOND)=678 getDisplayName(MILLISECOND,1,en_US)=null get(ZONE_OFFSET)=0 get(ZONE_OFFSET)=0 get(DST_OFFSET)=0
+write early [yyyy-MM-dd'T'HH:mm:ss.SSSXXX] = [0045-03-10T06:42:03.000Z]: setTimeInMillis(-63549940677000) get(YEAR)=45 getDisplayName(YEAR,2,en_US)=null get(MONTH)=2 getCalendarType get(MONTH)=2 getDisplayName(MONTH,1,en_US)=Mar get(DAY_OF_MONTH)=10 getDisplayName(DAY_OF_MONTH,1,en_US)=null get(HOUR_OF_DAY)=6 getDisplayName(HOUR_OF_DAY,1,en_US)=null get(MINUTE)=42 getDisplayName(MINUTE,1,en_US)=null get(SECOND)=3 getDisplayName(SECOND,1,en_US)=null get(MILLISECOND)=0 getDisplayName(MILLISECOND,1,en_US)=null get(ZONE_OFFSET)=0 get(ZONE_OFFSET)=0 get(DST_OFFSET)=0
+write [EEE, dd MMM yyyy HH:mm:ss zzz] = [Sun, 14 Jul 2024 12:30:45 UTC]: setTimeInMillis(1720960245678) get(DAY_OF_WEEK)=1 getCalendarType get(DAY_OF_WEEK)=1 getDisplayName(DAY_OF_WEEK,1,en_US)=Sun get(DAY_OF_MONTH)=14 getDisplayName(DAY_OF_MONTH,1,en_US)=null get(MONTH)=6 getCalendarType get(MONTH)=6 getDisplayName(MONTH,1,en_US)=Jul get(YEAR)=2024 getDisplayName(YEAR,2,en_US)=null get(HOUR_OF_DAY)=12 getDisplayName(HOUR_OF_DAY,1,en_US)=null get(MINUTE)=30 getDisplayName(MINUTE,1,en_US)=null get(SECOND)=45 getDisplayName(SECOND,1,en_US)=null get(ZONE_OFFSET)=0 getTimeZone get(ZONE_OFFSET)=0 get(DST_OFFSET)=0
+write early [EEE, dd MMM yyyy HH:mm:ss zzz] = [Thu, 10 Mar 0045 06:42:03 UTC]: setTimeInMillis(-63549940677000) get(DAY_OF_WEEK)=5 getCalendarType get(DAY_OF_WEEK)=5 getDisplayName(DAY_OF_WEEK,1,en_US)=Thu get(DAY_OF_MONTH)=10 getDisplayName(DAY_OF_MONTH,1,en_US)=null get(MONTH)=2 getCalendarType get(MONTH)=2 getDisplayName(MONTH,1,en_US)=Mar get(YEAR)=45 getDisplayName(YEAR,2,en_US)=null get(HOUR_OF_DAY)=6 getDisplayName(HOUR_OF_DAY,1,en_US)=null get(MINUTE)=42 getDisplayName(MINUTE,1,en_US)=null get(SECOND)=3 getDisplayName(SECOND,1,en_US)=null get(ZONE_OFFSET)=0 getTimeZone get(ZONE_OFFSET)=0 get(DST_OFFSET)=0
+write [G y Y] = [AD 2024 2024]: setTimeInMillis(1720960245678) get(ERA)=1 getCalendarType get(ERA)=1 getDisplayName(ERA,1,en_US)=AD get(YEAR)=2024 getDisplayName(YEAR,1,en_US)=null getWeekYear=2024
+write early [G y Y] = [BC 45 -44]: setTimeInMillis(-63549940677000) get(ERA)=0 getCalendarType get(ERA)=0 getDisplayName(ERA,1,en_US)=BC get(YEAR)=45 getDisplayName(YEAR,1,en_US)=null getWeekYear=-44
+write [] = []: setTimeInMillis(1720960245678)
+write early [] = []: setTimeInMillis(-63549940677000)
+write ['x'] = [x]: setTimeInMillis(1720960245678)
+write early ['x'] = [x]: setTimeInMillis(-63549940677000)
+setTimeZone: setTimeZone(Asia/Tokyo)
+getTimeZone: getTimeZone
+setLenient: setLenient(false)
+isLenient: isLenient
+set2DigitYearStart: setTimeInMillis(0) get(YEAR)=1970
+get2DigitYearStart:
+clone: clone
+equals: getFirstDayOfWeek getFirstDayOfWeek getMinimalDaysInFirstWeek getMinimalDaysInFirstWeek isLenient isLenient getTimeZone getTimeZone
+hashCode:
+applyPattern:
+toPattern:
+format with a position: setTimeInMillis(1720960245678) get(YEAR)=2024 getDisplayName(YEAR,2,en_US)=null
+read [G] [AD] America/Los_Angeles = 28800000 @2/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(ERA,1,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,32769,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,2,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,32770,en_US)={Anno Domini=1, Before Christ=0} set(ERA,1){} getTimeInMillis=28800000 getTimeZone
+read [G] [BC] America/Los_Angeles = -124304256000000 @2/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(ERA,1,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,32769,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,2,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,32770,en_US)={Anno Domini=1, Before Christ=0} set(ERA,0){} getTimeInMillis=-124304256000000 getTimeZone
+read [y] [2024] America/Los_Angeles = 1704096000000 @4/-1 zone America/Los_Angeles: set(YEAR,2024){} getTimeInMillis=1704096000000 getTimeZone
+read [yy] [24] America/Los_Angeles = 1704096000000 @2/-1 zone America/Los_Angeles: set(YEAR,2024){} getTimeInMillis=1704096000000 getTimeZone
+read [yy] [99] America/Los_Angeles = 915177600000 @2/-1 zone America/Los_Angeles: set(YEAR,1999){} getTimeInMillis=915177600000 getTimeZone
+read [yy] [5] America/Los_Angeles = -62009510400000 @1/-1 zone America/Los_Angeles: set(YEAR,5){} getTimeInMillis=-62009510400000 getTimeZone
+read [yy] [123] America/Los_Angeles = -58285756800000 @3/-1 zone America/Los_Angeles: set(YEAR,123){} getTimeInMillis=-58285756800000 getTimeZone
+read [yyyy] [24] America/Los_Angeles = -61409980800000 @2/-1 zone America/Los_Angeles: set(YEAR,24){} getTimeInMillis=-61409980800000 getTimeZone
+read [yyyy] [2024] America/Los_Angeles = 1704096000000 @4/-1 zone America/Los_Angeles: set(YEAR,2024){} getTimeInMillis=1704096000000 getTimeZone
+read [y] [-5] America/Los_Angeles = -62325129600000 @2/-1 zone America/Los_Angeles: set(YEAR,-5){} getTimeInMillis=-62325129600000 getTimeZone
+read [Y] [2024] America/Los_Angeles = 1704009600000 @4/-1 zone America/Los_Angeles: getFirstDayOfWeek setWeekDate(2024,1,1) getTimeInMillis=1704009600000 getTimeZone
+read [YY] [24] America/Los_Angeles = 1704009600000 @2/-1 zone America/Los_Angeles: getFirstDayOfWeek setWeekDate(2024,1,1) getTimeInMillis=1704009600000 getTimeZone
+read [M] [7] America/Los_Angeles = 15663600000 @1/-1 zone America/Los_Angeles: set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+read [MM] [07] America/Los_Angeles = 15663600000 @2/-1 zone America/Los_Angeles: set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+read [MMM] [Jul] America/Los_Angeles = 15663600000 @3/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(MONTH,32769,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,32770,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+read [MMMM] [July] America/Los_Angeles = 15663600000 @4/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(MONTH,32769,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,32770,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+read [L] [7] America/Los_Angeles = 15663600000 @1/-1 zone America/Los_Angeles: set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+read [LLL] [Jul] America/Los_Angeles = 15663600000 @3/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(MONTH,1,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,32769,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,2,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} getCalendarType getDisplayNames(MONTH,32770,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+read [LLLL] [July] America/Los_Angeles = 15663600000 @4/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(MONTH,1,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,32769,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,2,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} getCalendarType getDisplayNames(MONTH,32770,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+read [w] [29] America/Los_Angeles = 16614000000 @2/-1 zone America/Los_Angeles: set(WEEK_OF_YEAR,29){} getTimeInMillis=16614000000 getTimeZone
+read [W] [3] America/Los_Angeles = 892800000 @1/-1 zone America/Los_Angeles: set(WEEK_OF_MONTH,3){} getTimeInMillis=892800000 getTimeZone
+read [D] [196] America/Los_Angeles = 16873200000 @3/-1 zone America/Los_Angeles: set(DAY_OF_YEAR,196){} getTimeInMillis=16873200000 getTimeZone
+read [d] [14] America/Los_Angeles = 1152000000 @2/-1 zone America/Los_Angeles: set(DAY_OF_MONTH,14){} getTimeInMillis=1152000000 getTimeZone
+read [F] [2] America/Los_Angeles = 892800000 @1/-1 zone America/Los_Angeles: set(DAY_OF_WEEK_IN_MONTH,2){} getTimeInMillis=892800000 getTimeZone
+read [E] [Sun] America/Los_Angeles = 288000000 @3/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(DAY_OF_WEEK,2,en_US)={Friday=6, Monday=2, Saturday=7, Sunday=1, Thursday=5, Tuesday=3, Wednesday=4} getCalendarType getDisplayNames(DAY_OF_WEEK,1,en_US)={Fri=6, Mon=2, Sat=7, Sun=1, Thu=5, Tue=3, Wed=4} set(DAY_OF_WEEK,1){} getTimeInMillis=288000000 getTimeZone
+read [EEEE] [Sunday] America/Los_Angeles = 288000000 @6/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(DAY_OF_WEEK,2,en_US)={Friday=6, Monday=2, Saturday=7, Sunday=1, Thursday=5, Tuesday=3, Wednesday=4} set(DAY_OF_WEEK,1){} getTimeInMillis=288000000 getTimeZone
+read [u] [7] America/Los_Angeles = 288000000 @1/-1 zone America/Los_Angeles: set(DAY_OF_WEEK,1){} getTimeInMillis=288000000 getTimeZone
+read [u] [1] America/Los_Angeles = 374400000 @1/-1 zone America/Los_Angeles: set(DAY_OF_WEEK,2){} getTimeInMillis=374400000 getTimeZone
+read [a] [PM] America/Los_Angeles = 72000000 @2/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(AM_PM,1,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32769,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,2,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32770,en_US)={AM=0, PM=1} set(AM_PM,1){} getTimeInMillis=72000000 getTimeZone
+read [a] [AM] America/Los_Angeles = 28800000 @2/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(AM_PM,1,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32769,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,2,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32770,en_US)={AM=0, PM=1} set(AM_PM,0){} getTimeInMillis=28800000 getTimeZone
+read [H] [0] America/Los_Angeles = 28800000 @1/-1 zone America/Los_Angeles: set(HOUR_OF_DAY,0){} getTimeInMillis=28800000 getTimeZone
+read [H] [23] America/Los_Angeles = 111600000 @2/-1 zone America/Los_Angeles: set(HOUR_OF_DAY,23){} getTimeInMillis=111600000 getTimeZone
+read [H] [24] America/Los_Angeles = 115200000 @2/-1 zone America/Los_Angeles: set(HOUR_OF_DAY,24){} getTimeInMillis=115200000 getTimeZone
+read [k] [24] America/Los_Angeles = 28800000 @2/-1 zone America/Los_Angeles: isLenient getMaximum(HOUR_OF_DAY) set(HOUR_OF_DAY,0){} getTimeInMillis=28800000 getTimeZone
+read [k] [1] America/Los_Angeles = 32400000 @1/-1 zone America/Los_Angeles: isLenient getMaximum(HOUR_OF_DAY) set(HOUR_OF_DAY,1){} getTimeInMillis=32400000 getTimeZone
+read [K] [0] America/Los_Angeles = 28800000 @1/-1 zone America/Los_Angeles: set(HOUR,0){} getTimeInMillis=28800000 getTimeZone
+read [K] [11] America/Los_Angeles = 68400000 @2/-1 zone America/Los_Angeles: set(HOUR,11){} getTimeInMillis=68400000 getTimeZone
+read [K] [12] America/Los_Angeles = 72000000 @2/-1 zone America/Los_Angeles: set(HOUR,12){} getTimeInMillis=72000000 getTimeZone
+read [h] [12] America/Los_Angeles = 28800000 @2/-1 zone America/Los_Angeles: isLenient getLeastMaximum(HOUR) set(HOUR,0){} getTimeInMillis=28800000 getTimeZone
+read [h] [1] America/Los_Angeles = 32400000 @1/-1 zone America/Los_Angeles: isLenient getLeastMaximum(HOUR) set(HOUR,1){} getTimeInMillis=32400000 getTimeZone
+read [h] [13] America/Los_Angeles = 75600000 @2/-1 zone America/Los_Angeles: isLenient getLeastMaximum(HOUR) set(HOUR,13){} getTimeInMillis=75600000 getTimeZone
+read [m] [30] America/Los_Angeles = 30600000 @2/-1 zone America/Los_Angeles: set(MINUTE,30){} getTimeInMillis=30600000 getTimeZone
+read [s] [45] America/Los_Angeles = 28845000 @2/-1 zone America/Los_Angeles: set(SECOND,45){} getTimeInMillis=28845000 getTimeZone
+read [S] [678] America/Los_Angeles = 28800678 @3/-1 zone America/Los_Angeles: set(MILLISECOND,678){} getTimeInMillis=28800678 getTimeZone
+read [S] [6] America/Los_Angeles = 28800006 @1/-1 zone America/Los_Angeles: set(MILLISECOND,6){} getTimeInMillis=28800006 getTimeZone
+read [SSS] [67] America/Los_Angeles = 28800067 @2/-1 zone America/Los_Angeles: set(MILLISECOND,67){} getTimeInMillis=28800067 getTimeZone
+read [z] [PST] America/Los_Angeles = 28800000 @3/-1 zone America/Los_Angeles: getTimeZone set(DST_OFFSET,0){} getTimeInMillis=28800000 getTimeZone
+read [z] [PDT] America/Los_Angeles = 25200000 @3/-1 zone America/Los_Angeles: getTimeZone set(DST_OFFSET,3600000){} getTimeInMillis=25200000 getTimeZone
+read [z] [GMT] America/Los_Angeles = 0 @3/-1 zone America/Los_Angeles: set(ZONE_OFFSET,0){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=0 getTimeZone
+read [z] [UTC] America/Los_Angeles = 0 @3/-1 zone UTC: getTimeZone setTimeZone(UTC) getTimeInMillis=0 getTimeZone
+read [z] [GMT+09:00] America/Los_Angeles = -32400000 @9/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-32400000 getTimeZone
+read [z] [GMT-8] America/Los_Angeles = null @0/5 zone America/Los_Angeles: getTimeZone
+read [z] [+0900] America/Los_Angeles = -32400000 @5/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-32400000 getTimeZone
+read [z] [Pacific Standard Time] America/Los_Angeles = 28800000 @21/-1 zone America/Los_Angeles: getTimeZone set(DST_OFFSET,0){} getTimeInMillis=28800000 getTimeZone
+read [z] [JST] America/Los_Angeles = -32400000 @3/-1 zone Asia/Tokyo: getTimeZone setTimeZone(Asia/Tokyo) set(DST_OFFSET,0){} getTimeInMillis=-32400000 getTimeZone
+read [zzzz] [Japan Standard Time] America/Los_Angeles = -32400000 @19/-1 zone Asia/Tokyo: getTimeZone setTimeZone(Asia/Tokyo) set(DST_OFFSET,0){} getTimeInMillis=-32400000 getTimeZone
+read [z] [Z] America/Los_Angeles = null @0/0 zone America/Los_Angeles: getTimeZone getTimeZone
+read [Z] [+0900] America/Los_Angeles = -32400000 @5/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-32400000 getTimeZone
+read [Z] [-0800] America/Los_Angeles = 28800000 @5/-1 zone America/Los_Angeles: set(ZONE_OFFSET,-28800000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=28800000 getTimeZone
+read [Z] [GMT+09:00] America/Los_Angeles = -32400000 @9/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-32400000 getTimeZone
+read [Z] [PST] America/Los_Angeles = 28800000 @3/-1 zone America/Los_Angeles: getTimeZone set(DST_OFFSET,0){} getTimeInMillis=28800000 getTimeZone
+read [Z] [Z] America/Los_Angeles = null @0/0 zone America/Los_Angeles: getTimeZone getTimeZone
+read [X] [+09] America/Los_Angeles = -32400000 @3/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-32400000 getTimeZone
+read [X] [Z] America/Los_Angeles = 0 @1/-1 zone America/Los_Angeles: set(ZONE_OFFSET,0){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=0 getTimeZone
+read [X] [-08] America/Los_Angeles = 28800000 @3/-1 zone America/Los_Angeles: set(ZONE_OFFSET,-28800000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=28800000 getTimeZone
+read [XX] [+0930] America/Los_Angeles = -34200000 @5/-1 zone America/Los_Angeles: set(ZONE_OFFSET,34200000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-34200000 getTimeZone
+read [XXX] [+09:30] America/Los_Angeles = -34200000 @6/-1 zone America/Los_Angeles: set(ZONE_OFFSET,34200000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-34200000 getTimeZone
+read [XXX] [Z] America/Los_Angeles = 0 @1/-1 zone America/Los_Angeles: set(ZONE_OFFSET,0){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=0 getTimeZone
+read [X] [+0930] America/Los_Angeles = -32400000 @3/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-32400000 getTimeZone
+read [XX] [+09] America/Los_Angeles = null @0/3 zone America/Los_Angeles: getTimeZone
+read [XXX] [+0930] America/Los_Angeles = null @0/3 zone America/Los_Angeles: getTimeZone
+read [yyyy-MM-dd] [2024-07-14] America/Los_Angeles = 1720940400000 @10/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} getTimeInMillis=1720940400000 getTimeZone
+read [yyyy-MM-dd HH:mm:ss] [2024-07-14 12:30:45] America/Los_Angeles = 1720985445000 @19/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} set(HOUR_OF_DAY,12){YEAR,MONTH,DAY_OF_MONTH} set(MINUTE,30){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY} set(SECOND,45){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE} getTimeInMillis=1720985445000 getTimeZone
+read [yyyyMMdd] [20240714] America/Los_Angeles = 1720940400000 @8/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} getTimeInMillis=1720940400000 getTimeZone
+read [yyyyMMddHHmmss] [20240714123045] America/Los_Angeles = 1720985445000 @14/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} set(HOUR_OF_DAY,12){YEAR,MONTH,DAY_OF_MONTH} set(MINUTE,30){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY} set(SECOND,45){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE} getTimeInMillis=1720985445000 getTimeZone
+read [h:mm a] [12:30 PM] America/Los_Angeles = 73800000 @8/-1 zone America/Los_Angeles: isLenient getLeastMaximum(HOUR) getCalendarType getDisplayNames(AM_PM,1,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32769,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,2,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32770,en_US)={AM=0, PM=1} set(HOUR,0){} set(MINUTE,30){HOUR} set(AM_PM,1){HOUR,MINUTE} getTimeInMillis=73800000 getTimeZone
+read [h:mm a] [12:30 AM] America/Los_Angeles = 30600000 @8/-1 zone America/Los_Angeles: isLenient getLeastMaximum(HOUR) getCalendarType getDisplayNames(AM_PM,1,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32769,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,2,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32770,en_US)={AM=0, PM=1} set(HOUR,0){} set(MINUTE,30){HOUR} set(AM_PM,0){HOUR,MINUTE} getTimeInMillis=30600000 getTimeZone
+read [hh a] [07 PM] America/Los_Angeles = 97200000 @5/-1 zone America/Los_Angeles: isLenient getLeastMaximum(HOUR) getCalendarType getDisplayNames(AM_PM,1,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32769,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,2,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32770,en_US)={AM=0, PM=1} set(HOUR,7){} set(AM_PM,1){HOUR} getTimeInMillis=97200000 getTimeZone
+read [EEE, dd MMM yyyy HH:mm:ss zzz] [Sun, 14 Jul 2024 12:30:45 GMT] America/Los_Angeles = 1720960245000 @29/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(DAY_OF_WEEK,2,en_US)={Friday=6, Monday=2, Saturday=7, Sunday=1, Thursday=5, Tuesday=3, Wednesday=4} getCalendarType getDisplayNames(DAY_OF_WEEK,1,en_US)={Fri=6, Mon=2, Sat=7, Sun=1, Thu=5, Tue=3, Wed=4} getCalendarType getDisplayNames(MONTH,1,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,2,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} set(DAY_OF_WEEK,1){} set(DAY_OF_MONTH,14){DAY_OF_WEEK} set(MONTH,6){DAY_OF_MONTH,DAY_OF_WEEK} set(YEAR,2024){MONTH,DAY_OF_MONTH,DAY_OF_WEEK} set(HOUR_OF_DAY,12){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK} set(MINUTE,30){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY} set(SECOND,45){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY,MINUTE} set(ZONE_OFFSET,0){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY,MINUTE,SECOND} set(DST_OFFSET,0){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY,MINUTE,SECOND,ZONE_OFFSET} getTimeInMillis=1720960245000 getTimeZone
+read [EEE, dd MMM yyyy HH:mm:ss zzz] [Mon, 14 Jul 2024 12:30:45 GMT] America/Los_Angeles = 1720960245000 @29/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(DAY_OF_WEEK,2,en_US)={Friday=6, Monday=2, Saturday=7, Sunday=1, Thursday=5, Tuesday=3, Wednesday=4} getCalendarType getDisplayNames(DAY_OF_WEEK,1,en_US)={Fri=6, Mon=2, Sat=7, Sun=1, Thu=5, Tue=3, Wed=4} getCalendarType getDisplayNames(MONTH,1,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,2,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} set(DAY_OF_WEEK,2){} set(DAY_OF_MONTH,14){DAY_OF_WEEK} set(MONTH,6){DAY_OF_MONTH,DAY_OF_WEEK} set(YEAR,2024){MONTH,DAY_OF_MONTH,DAY_OF_WEEK} set(HOUR_OF_DAY,12){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK} set(MINUTE,30){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY} set(SECOND,45){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY,MINUTE} set(ZONE_OFFSET,0){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY,MINUTE,SECOND} set(DST_OFFSET,0){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY,MINUTE,SECOND,ZONE_OFFSET} getTimeInMillis=1720960245000 getTimeZone
+read [yyyy-MM-dd'T'HH:mm:ss.SSSXXX] [2024-07-14T12:30:45.678+09:00] America/Los_Angeles = 1720927845678 @29/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} set(HOUR_OF_DAY,12){YEAR,MONTH,DAY_OF_MONTH} set(MINUTE,30){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY} set(SECOND,45){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE} set(MILLISECOND,678){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE,SECOND} set(ZONE_OFFSET,32400000){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE,SECOND,MILLISECOND} set(DST_OFFSET,0){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE,SECOND,MILLISECOND,ZONE_OFFSET} getTimeInMillis=1720927845678 getTimeZone
+read [yyyy-MM-dd'T'HH:mm:ss.SSSZ] [2024-07-14T12:30:45.678-0800] America/Los_Angeles = 1720989045678 @28/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} set(HOUR_OF_DAY,12){YEAR,MONTH,DAY_OF_MONTH} set(MINUTE,30){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY} set(SECOND,45){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE} set(MILLISECOND,678){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE,SECOND} set(ZONE_OFFSET,-28800000){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE,SECOND,MILLISECOND} set(DST_OFFSET,0){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE,SECOND,MILLISECOND,ZONE_OFFSET} getTimeInMillis=1720989045678 getTimeZone
+read [yyyy-MM-dd] [2024-02-30] America/Los_Angeles = 1709280000000 @10/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,1){YEAR} set(DAY_OF_MONTH,30){YEAR,MONTH} getTimeInMillis=1709280000000 getTimeZone
+read [yyyy-MM-dd] [2024-13-01] America/Los_Angeles = 1735718400000 @10/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,12){YEAR} set(DAY_OF_MONTH,1){YEAR,MONTH} getTimeInMillis=1735718400000 getTimeZone
+read [yyyy-MM-dd] [2024-00-00] America/Los_Angeles = 1701331200000 @10/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,-1){YEAR} set(DAY_OF_MONTH,0){YEAR,MONTH} getTimeInMillis=1701331200000 getTimeZone
+read [HH:mm:ss] [25:61:61] America/Los_Angeles = 122521000 @8/-1 zone America/Los_Angeles: set(HOUR_OF_DAY,25){} set(MINUTE,61){HOUR_OF_DAY} set(SECOND,61){HOUR_OF_DAY,MINUTE} getTimeInMillis=122521000 getTimeZone
+read [yyyy-MM-dd D] [2024-07-14 5] America/Los_Angeles = 1704441600000 @12/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} set(DAY_OF_YEAR,5){YEAR,MONTH,DAY_OF_MONTH} getTimeInMillis=1704441600000 getTimeZone
+read [D yyyy-MM-dd] [5 2024-07-14] America/Los_Angeles = 1720940400000 @12/-1 zone America/Los_Angeles: set(DAY_OF_YEAR,5){} set(YEAR,2024){DAY_OF_YEAR} set(MONTH,6){YEAR,DAY_OF_YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH,DAY_OF_YEAR} getTimeInMillis=1720940400000 getTimeZone
+read [yyyy-MM-dd E] [2024-07-14 Mon] America/Los_Angeles = 1720940400000 @14/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(DAY_OF_WEEK,2,en_US)={Friday=6, Monday=2, Saturday=7, Sunday=1, Thursday=5, Tuesday=3, Wednesday=4} getCalendarType getDisplayNames(DAY_OF_WEEK,1,en_US)={Fri=6, Mon=2, Sat=7, Sun=1, Thu=5, Tue=3, Wed=4} set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} set(DAY_OF_WEEK,2){YEAR,MONTH,DAY_OF_MONTH} getTimeInMillis=1720940400000 getTimeZone
+read [YYYY-'W'ww-u] [2024-W29-7] America/Los_Angeles = 1720940400000 @10/-1 zone America/Los_Angeles: set(WEEK_OF_YEAR,29){} set(DAY_OF_WEEK,1){WEEK_OF_YEAR} setWeekDate(2024,29,1) getTimeInMillis=1720940400000 getTimeZone
+read [YYYY ww] [2024 29] America/Los_Angeles = 1720940400000 @7/-1 zone America/Los_Angeles: set(WEEK_OF_YEAR,29){} getFirstDayOfWeek setWeekDate(2024,29,1) getTimeInMillis=1720940400000 getTimeZone
+read [yyyy-MM-dd G] [0044-03-15 BC] America/Los_Angeles = -63517968000000 @13/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(ERA,1,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,32769,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,2,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,32770,en_US)={Anno Domini=1, Before Christ=0} set(YEAR,44){} set(MONTH,2){YEAR} set(DAY_OF_MONTH,15){YEAR,MONTH} set(ERA,0){YEAR,MONTH,DAY_OF_MONTH} getTimeInMillis=-63517968000000 getTimeZone
+read [dd/MM/yy] [14/07/24] America/Los_Angeles = 1720940400000 @8/-1 zone America/Los_Angeles: set(DAY_OF_MONTH,14){} set(MONTH,6){DAY_OF_MONTH} set(YEAR,2024){MONTH,DAY_OF_MONTH} getTimeInMillis=1720940400000 getTimeZone
+read [MM/dd/yyyy] [01/11/12] America/Los_Angeles = -61787808000000 @8/-1 zone America/Los_Angeles: set(MONTH,0){} set(DAY_OF_MONTH,11){MONTH} set(YEAR,12){MONTH,DAY_OF_MONTH} getTimeInMillis=-61787808000000 getTimeZone
+read [MM/dd/yy] [01/02/-3] America/Los_Angeles = -62261884800000 @8/-1 zone America/Los_Angeles: set(MONTH,0){} set(DAY_OF_MONTH,2){MONTH} set(YEAR,-3){MONTH,DAY_OF_MONTH} getTimeInMillis=-62261884800000 getTimeZone
+read [yyyy-MM-dd] [2024-07-14trailing] America/Los_Angeles = 1720940400000 @10/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} getTimeInMillis=1720940400000 getTimeZone
+read [yyyy-MM-dd] [ 2024-07-14] America/Los_Angeles = 1720940400000 @11/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} getTimeInMillis=1720940400000 getTimeZone
+read [yyyy-MM-dd] [2024-07] America/Los_Angeles = null @0/7 zone America/Los_Angeles: getTimeZone
+read [yyyy-MM-dd] [x] America/Los_Angeles = null @0/0 zone America/Los_Angeles: getTimeZone
+read [yyyy MM] [2024  07] America/Los_Angeles = 1719817200000 @8/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} getTimeInMillis=1719817200000 getTimeZone
+read [yyyy  MM] [2024 07] America/Los_Angeles = null @0/5 zone America/Los_Angeles: isLenient getTimeZone
+strict [G] [AD] America/Los_Angeles = 28800000 @2/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(ERA,1,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,32769,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,2,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,32770,en_US)={Anno Domini=1, Before Christ=0} set(ERA,1){} getTimeInMillis=28800000 getTimeZone
+strict [G] [BC] America/Los_Angeles = -124304256000000 @2/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(ERA,1,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,32769,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,2,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,32770,en_US)={Anno Domini=1, Before Christ=0} set(ERA,0){} getTimeInMillis=-124304256000000 getTimeZone
+strict [y] [2024] America/Los_Angeles = 1704096000000 @4/-1 zone America/Los_Angeles: set(YEAR,2024){} getTimeInMillis=1704096000000 getTimeZone
+strict [yy] [24] America/Los_Angeles = 1704096000000 @2/-1 zone America/Los_Angeles: set(YEAR,2024){} getTimeInMillis=1704096000000 getTimeZone
+strict [yy] [99] America/Los_Angeles = 915177600000 @2/-1 zone America/Los_Angeles: set(YEAR,1999){} getTimeInMillis=915177600000 getTimeZone
+strict [yy] [5] America/Los_Angeles = -62009510400000 @1/-1 zone America/Los_Angeles: set(YEAR,5){} getTimeInMillis=-62009510400000 getTimeZone
+strict [yy] [123] America/Los_Angeles = -58285756800000 @3/-1 zone America/Los_Angeles: set(YEAR,123){} getTimeInMillis=-58285756800000 getTimeZone
+strict [yyyy] [24] America/Los_Angeles = -61409980800000 @2/-1 zone America/Los_Angeles: set(YEAR,24){} getTimeInMillis=-61409980800000 getTimeZone
+strict [yyyy] [2024] America/Los_Angeles = 1704096000000 @4/-1 zone America/Los_Angeles: set(YEAR,2024){} getTimeInMillis=1704096000000 getTimeZone
+strict [y] [-5] America/Los_Angeles = null @0/2 zone America/Los_Angeles: set(YEAR,-5){} getTimeInMillis!IllegalArgumentException:YEAR getTimeZone
+strict [Y] [2024] America/Los_Angeles = 1704009600000 @4/-1 zone America/Los_Angeles: getFirstDayOfWeek setWeekDate(2024,1,1) getTimeInMillis=1704009600000 getTimeZone
+strict [YY] [24] America/Los_Angeles = 1704009600000 @2/-1 zone America/Los_Angeles: getFirstDayOfWeek setWeekDate(2024,1,1) getTimeInMillis=1704009600000 getTimeZone
+strict [M] [7] America/Los_Angeles = 15663600000 @1/-1 zone America/Los_Angeles: set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+strict [MM] [07] America/Los_Angeles = 15663600000 @2/-1 zone America/Los_Angeles: set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+strict [MMM] [Jul] America/Los_Angeles = 15663600000 @3/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(MONTH,32769,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,32770,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+strict [MMMM] [July] America/Los_Angeles = 15663600000 @4/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(MONTH,32769,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,32770,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+strict [L] [7] America/Los_Angeles = 15663600000 @1/-1 zone America/Los_Angeles: set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+strict [LLL] [Jul] America/Los_Angeles = 15663600000 @3/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(MONTH,1,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,32769,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,2,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} getCalendarType getDisplayNames(MONTH,32770,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+strict [LLLL] [July] America/Los_Angeles = 15663600000 @4/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(MONTH,1,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,32769,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,2,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} getCalendarType getDisplayNames(MONTH,32770,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} set(MONTH,6){} getTimeInMillis=15663600000 getTimeZone
+strict [w] [29] America/Los_Angeles = 16614000000 @2/-1 zone America/Los_Angeles: set(WEEK_OF_YEAR,29){} getTimeInMillis=16614000000 getTimeZone
+strict [W] [3] America/Los_Angeles = 892800000 @1/-1 zone America/Los_Angeles: set(WEEK_OF_MONTH,3){} getTimeInMillis=892800000 getTimeZone
+strict [D] [196] America/Los_Angeles = 16873200000 @3/-1 zone America/Los_Angeles: set(DAY_OF_YEAR,196){} getTimeInMillis=16873200000 getTimeZone
+strict [d] [14] America/Los_Angeles = 1152000000 @2/-1 zone America/Los_Angeles: set(DAY_OF_MONTH,14){} getTimeInMillis=1152000000 getTimeZone
+strict [F] [2] America/Los_Angeles = 892800000 @1/-1 zone America/Los_Angeles: set(DAY_OF_WEEK_IN_MONTH,2){} getTimeInMillis=892800000 getTimeZone
+strict [E] [Sun] America/Los_Angeles = 288000000 @3/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(DAY_OF_WEEK,2,en_US)={Friday=6, Monday=2, Saturday=7, Sunday=1, Thursday=5, Tuesday=3, Wednesday=4} getCalendarType getDisplayNames(DAY_OF_WEEK,1,en_US)={Fri=6, Mon=2, Sat=7, Sun=1, Thu=5, Tue=3, Wed=4} set(DAY_OF_WEEK,1){} getTimeInMillis=288000000 getTimeZone
+strict [EEEE] [Sunday] America/Los_Angeles = 288000000 @6/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(DAY_OF_WEEK,2,en_US)={Friday=6, Monday=2, Saturday=7, Sunday=1, Thursday=5, Tuesday=3, Wednesday=4} set(DAY_OF_WEEK,1){} getTimeInMillis=288000000 getTimeZone
+strict [u] [7] America/Los_Angeles = 288000000 @1/-1 zone America/Los_Angeles: set(DAY_OF_WEEK,1){} getTimeInMillis=288000000 getTimeZone
+strict [u] [1] America/Los_Angeles = 374400000 @1/-1 zone America/Los_Angeles: set(DAY_OF_WEEK,2){} getTimeInMillis=374400000 getTimeZone
+strict [a] [PM] America/Los_Angeles = 72000000 @2/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(AM_PM,1,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32769,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,2,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32770,en_US)={AM=0, PM=1} set(AM_PM,1){} getTimeInMillis=72000000 getTimeZone
+strict [a] [AM] America/Los_Angeles = 28800000 @2/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(AM_PM,1,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32769,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,2,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32770,en_US)={AM=0, PM=1} set(AM_PM,0){} getTimeInMillis=28800000 getTimeZone
+strict [H] [0] America/Los_Angeles = 28800000 @1/-1 zone America/Los_Angeles: set(HOUR_OF_DAY,0){} getTimeInMillis=28800000 getTimeZone
+strict [H] [23] America/Los_Angeles = 111600000 @2/-1 zone America/Los_Angeles: set(HOUR_OF_DAY,23){} getTimeInMillis=111600000 getTimeZone
+strict [H] [24] America/Los_Angeles = null @0/2 zone America/Los_Angeles: set(HOUR_OF_DAY,24){} getTimeInMillis!IllegalArgumentException:HOUR_OF_DAY getTimeZone
+strict [k] [24] America/Los_Angeles = 28800000 @2/-1 zone America/Los_Angeles: isLenient getMaximum(HOUR_OF_DAY) set(HOUR_OF_DAY,0){} getTimeInMillis=28800000 getTimeZone
+strict [k] [1] America/Los_Angeles = 32400000 @1/-1 zone America/Los_Angeles: isLenient getMaximum(HOUR_OF_DAY) set(HOUR_OF_DAY,1){} getTimeInMillis=32400000 getTimeZone
+strict [K] [0] America/Los_Angeles = 28800000 @1/-1 zone America/Los_Angeles: set(HOUR,0){} getTimeInMillis=28800000 getTimeZone
+strict [K] [11] America/Los_Angeles = 68400000 @2/-1 zone America/Los_Angeles: set(HOUR,11){} getTimeInMillis=68400000 getTimeZone
+strict [K] [12] America/Los_Angeles = null @0/2 zone America/Los_Angeles: set(HOUR,12){} getTimeInMillis!IllegalArgumentException:HOUR getTimeZone
+strict [h] [12] America/Los_Angeles = 28800000 @2/-1 zone America/Los_Angeles: isLenient getLeastMaximum(HOUR) set(HOUR,0){} getTimeInMillis=28800000 getTimeZone
+strict [h] [1] America/Los_Angeles = 32400000 @1/-1 zone America/Los_Angeles: isLenient getLeastMaximum(HOUR) set(HOUR,1){} getTimeInMillis=32400000 getTimeZone
+strict [h] [13] America/Los_Angeles = null @0/2 zone America/Los_Angeles: isLenient getTimeZone
+strict [m] [30] America/Los_Angeles = 30600000 @2/-1 zone America/Los_Angeles: set(MINUTE,30){} getTimeInMillis=30600000 getTimeZone
+strict [s] [45] America/Los_Angeles = 28845000 @2/-1 zone America/Los_Angeles: set(SECOND,45){} getTimeInMillis=28845000 getTimeZone
+strict [S] [678] America/Los_Angeles = 28800678 @3/-1 zone America/Los_Angeles: set(MILLISECOND,678){} getTimeInMillis=28800678 getTimeZone
+strict [S] [6] America/Los_Angeles = 28800006 @1/-1 zone America/Los_Angeles: set(MILLISECOND,6){} getTimeInMillis=28800006 getTimeZone
+strict [SSS] [67] America/Los_Angeles = 28800067 @2/-1 zone America/Los_Angeles: set(MILLISECOND,67){} getTimeInMillis=28800067 getTimeZone
+strict [z] [PST] America/Los_Angeles = 28800000 @3/-1 zone America/Los_Angeles: getTimeZone set(DST_OFFSET,0){} getTimeInMillis=28800000 getTimeZone
+strict [z] [PDT] America/Los_Angeles = 25200000 @3/-1 zone America/Los_Angeles: getTimeZone set(DST_OFFSET,3600000){} getTimeInMillis=25200000 getTimeZone
+strict [z] [GMT] America/Los_Angeles = 0 @3/-1 zone America/Los_Angeles: set(ZONE_OFFSET,0){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=0 getTimeZone
+strict [z] [UTC] America/Los_Angeles = 0 @3/-1 zone UTC: getTimeZone setTimeZone(UTC) getTimeInMillis=0 getTimeZone
+strict [z] [GMT+09:00] America/Los_Angeles = -32400000 @9/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-32400000 getTimeZone
+strict [z] [GMT-8] America/Los_Angeles = null @0/5 zone America/Los_Angeles: getTimeZone
+strict [z] [+0900] America/Los_Angeles = -32400000 @5/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-32400000 getTimeZone
+strict [z] [Pacific Standard Time] America/Los_Angeles = 28800000 @21/-1 zone America/Los_Angeles: getTimeZone set(DST_OFFSET,0){} getTimeInMillis=28800000 getTimeZone
+strict [z] [JST] America/Los_Angeles = -32400000 @3/-1 zone Asia/Tokyo: getTimeZone setTimeZone(Asia/Tokyo) set(DST_OFFSET,0){} getTimeInMillis=-32400000 getTimeZone
+strict [zzzz] [Japan Standard Time] America/Los_Angeles = -32400000 @19/-1 zone Asia/Tokyo: getTimeZone setTimeZone(Asia/Tokyo) set(DST_OFFSET,0){} getTimeInMillis=-32400000 getTimeZone
+strict [z] [Z] America/Los_Angeles = null @0/0 zone America/Los_Angeles: getTimeZone getTimeZone
+strict [Z] [+0900] America/Los_Angeles = -32400000 @5/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-32400000 getTimeZone
+strict [Z] [-0800] America/Los_Angeles = 28800000 @5/-1 zone America/Los_Angeles: set(ZONE_OFFSET,-28800000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=28800000 getTimeZone
+strict [Z] [GMT+09:00] America/Los_Angeles = -32400000 @9/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-32400000 getTimeZone
+strict [Z] [PST] America/Los_Angeles = 28800000 @3/-1 zone America/Los_Angeles: getTimeZone set(DST_OFFSET,0){} getTimeInMillis=28800000 getTimeZone
+strict [Z] [Z] America/Los_Angeles = null @0/0 zone America/Los_Angeles: getTimeZone getTimeZone
+strict [X] [+09] America/Los_Angeles = -32400000 @3/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-32400000 getTimeZone
+strict [X] [Z] America/Los_Angeles = 0 @1/-1 zone America/Los_Angeles: set(ZONE_OFFSET,0){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=0 getTimeZone
+strict [X] [-08] America/Los_Angeles = 28800000 @3/-1 zone America/Los_Angeles: set(ZONE_OFFSET,-28800000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=28800000 getTimeZone
+strict [XX] [+0930] America/Los_Angeles = -34200000 @5/-1 zone America/Los_Angeles: set(ZONE_OFFSET,34200000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-34200000 getTimeZone
+strict [XXX] [+09:30] America/Los_Angeles = -34200000 @6/-1 zone America/Los_Angeles: set(ZONE_OFFSET,34200000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-34200000 getTimeZone
+strict [XXX] [Z] America/Los_Angeles = 0 @1/-1 zone America/Los_Angeles: set(ZONE_OFFSET,0){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=0 getTimeZone
+strict [X] [+0930] America/Los_Angeles = -32400000 @3/-1 zone America/Los_Angeles: set(ZONE_OFFSET,32400000){} set(DST_OFFSET,0){ZONE_OFFSET} getTimeInMillis=-32400000 getTimeZone
+strict [XX] [+09] America/Los_Angeles = null @0/3 zone America/Los_Angeles: getTimeZone
+strict [XXX] [+0930] America/Los_Angeles = null @0/3 zone America/Los_Angeles: getTimeZone
+strict [yyyy-MM-dd] [2024-07-14] America/Los_Angeles = 1720940400000 @10/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} getTimeInMillis=1720940400000 getTimeZone
+strict [yyyy-MM-dd HH:mm:ss] [2024-07-14 12:30:45] America/Los_Angeles = 1720985445000 @19/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} set(HOUR_OF_DAY,12){YEAR,MONTH,DAY_OF_MONTH} set(MINUTE,30){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY} set(SECOND,45){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE} getTimeInMillis=1720985445000 getTimeZone
+strict [yyyyMMdd] [20240714] America/Los_Angeles = 1720940400000 @8/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} getTimeInMillis=1720940400000 getTimeZone
+strict [yyyyMMddHHmmss] [20240714123045] America/Los_Angeles = 1720985445000 @14/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} set(HOUR_OF_DAY,12){YEAR,MONTH,DAY_OF_MONTH} set(MINUTE,30){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY} set(SECOND,45){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE} getTimeInMillis=1720985445000 getTimeZone
+strict [h:mm a] [12:30 PM] America/Los_Angeles = 73800000 @8/-1 zone America/Los_Angeles: isLenient getLeastMaximum(HOUR) getCalendarType getDisplayNames(AM_PM,1,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32769,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,2,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32770,en_US)={AM=0, PM=1} set(HOUR,0){} set(MINUTE,30){HOUR} set(AM_PM,1){HOUR,MINUTE} getTimeInMillis=73800000 getTimeZone
+strict [h:mm a] [12:30 AM] America/Los_Angeles = 30600000 @8/-1 zone America/Los_Angeles: isLenient getLeastMaximum(HOUR) getCalendarType getDisplayNames(AM_PM,1,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32769,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,2,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32770,en_US)={AM=0, PM=1} set(HOUR,0){} set(MINUTE,30){HOUR} set(AM_PM,0){HOUR,MINUTE} getTimeInMillis=30600000 getTimeZone
+strict [hh a] [07 PM] America/Los_Angeles = 97200000 @5/-1 zone America/Los_Angeles: isLenient getLeastMaximum(HOUR) getCalendarType getDisplayNames(AM_PM,1,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32769,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,2,en_US)={AM=0, PM=1} getCalendarType getDisplayNames(AM_PM,32770,en_US)={AM=0, PM=1} set(HOUR,7){} set(AM_PM,1){HOUR} getTimeInMillis=97200000 getTimeZone
+strict [EEE, dd MMM yyyy HH:mm:ss zzz] [Sun, 14 Jul 2024 12:30:45 GMT] America/Los_Angeles = 1720960245000 @29/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(DAY_OF_WEEK,2,en_US)={Friday=6, Monday=2, Saturday=7, Sunday=1, Thursday=5, Tuesday=3, Wednesday=4} getCalendarType getDisplayNames(DAY_OF_WEEK,1,en_US)={Fri=6, Mon=2, Sat=7, Sun=1, Thu=5, Tue=3, Wed=4} getCalendarType getDisplayNames(MONTH,1,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,2,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} set(DAY_OF_WEEK,1){} set(DAY_OF_MONTH,14){DAY_OF_WEEK} set(MONTH,6){DAY_OF_MONTH,DAY_OF_WEEK} set(YEAR,2024){MONTH,DAY_OF_MONTH,DAY_OF_WEEK} set(HOUR_OF_DAY,12){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK} set(MINUTE,30){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY} set(SECOND,45){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY,MINUTE} set(ZONE_OFFSET,0){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY,MINUTE,SECOND} set(DST_OFFSET,0){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY,MINUTE,SECOND,ZONE_OFFSET} getTimeInMillis=1720960245000 getTimeZone
+strict [EEE, dd MMM yyyy HH:mm:ss zzz] [Mon, 14 Jul 2024 12:30:45 GMT] America/Los_Angeles = null @0/29 zone America/Los_Angeles: getCalendarType getDisplayNames(DAY_OF_WEEK,2,en_US)={Friday=6, Monday=2, Saturday=7, Sunday=1, Thursday=5, Tuesday=3, Wednesday=4} getCalendarType getDisplayNames(DAY_OF_WEEK,1,en_US)={Fri=6, Mon=2, Sat=7, Sun=1, Thu=5, Tue=3, Wed=4} getCalendarType getDisplayNames(MONTH,1,en_US)={Apr=3, Aug=7, Dec=11, Feb=1, Jan=0, Jul=6, Jun=5, Mar=2, May=4, Nov=10, Oct=9, Sep=8} getCalendarType getDisplayNames(MONTH,2,en_US)={April=3, August=7, December=11, February=1, January=0, July=6, June=5, March=2, May=4, November=10, October=9, September=8} set(DAY_OF_WEEK,2){} set(DAY_OF_MONTH,14){DAY_OF_WEEK} set(MONTH,6){DAY_OF_MONTH,DAY_OF_WEEK} set(YEAR,2024){MONTH,DAY_OF_MONTH,DAY_OF_WEEK} set(HOUR_OF_DAY,12){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK} set(MINUTE,30){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY} set(SECOND,45){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY,MINUTE} set(ZONE_OFFSET,0){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY,MINUTE,SECOND} set(DST_OFFSET,0){YEAR,MONTH,DAY_OF_MONTH,DAY_OF_WEEK,HOUR_OF_DAY,MINUTE,SECOND,ZONE_OFFSET} getTimeInMillis!IllegalArgumentException:DAY_OF_WEEK: 2 -> 1 getTimeZone
+strict [yyyy-MM-dd'T'HH:mm:ss.SSSXXX] [2024-07-14T12:30:45.678+09:00] America/Los_Angeles = 1720927845678 @29/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} set(HOUR_OF_DAY,12){YEAR,MONTH,DAY_OF_MONTH} set(MINUTE,30){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY} set(SECOND,45){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE} set(MILLISECOND,678){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE,SECOND} set(ZONE_OFFSET,32400000){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE,SECOND,MILLISECOND} set(DST_OFFSET,0){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE,SECOND,MILLISECOND,ZONE_OFFSET} getTimeInMillis=1720927845678 getTimeZone
+strict [yyyy-MM-dd'T'HH:mm:ss.SSSZ] [2024-07-14T12:30:45.678-0800] America/Los_Angeles = 1720989045678 @28/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} set(HOUR_OF_DAY,12){YEAR,MONTH,DAY_OF_MONTH} set(MINUTE,30){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY} set(SECOND,45){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE} set(MILLISECOND,678){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE,SECOND} set(ZONE_OFFSET,-28800000){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE,SECOND,MILLISECOND} set(DST_OFFSET,0){YEAR,MONTH,DAY_OF_MONTH,HOUR_OF_DAY,MINUTE,SECOND,MILLISECOND,ZONE_OFFSET} getTimeInMillis=1720989045678 getTimeZone
+strict [yyyy-MM-dd] [2024-02-30] America/Los_Angeles = null @0/10 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,1){YEAR} set(DAY_OF_MONTH,30){YEAR,MONTH} getTimeInMillis!IllegalArgumentException:MONTH: 1 -> 2 getTimeZone
+strict [yyyy-MM-dd] [2024-13-01] America/Los_Angeles = null @0/10 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,12){YEAR} set(DAY_OF_MONTH,1){YEAR,MONTH} getTimeInMillis!IllegalArgumentException:MONTH getTimeZone
+strict [yyyy-MM-dd] [2024-00-00] America/Los_Angeles = null @0/10 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,-1){YEAR} set(DAY_OF_MONTH,0){YEAR,MONTH} getTimeInMillis!IllegalArgumentException:MONTH getTimeZone
+strict [HH:mm:ss] [25:61:61] America/Los_Angeles = null @0/8 zone America/Los_Angeles: set(HOUR_OF_DAY,25){} set(MINUTE,61){HOUR_OF_DAY} set(SECOND,61){HOUR_OF_DAY,MINUTE} getTimeInMillis!IllegalArgumentException:HOUR_OF_DAY getTimeZone
+strict [yyyy-MM-dd D] [2024-07-14 5] America/Los_Angeles = null @0/12 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} set(DAY_OF_YEAR,5){YEAR,MONTH,DAY_OF_MONTH} getTimeInMillis!IllegalArgumentException:MONTH: 6 -> 0 getTimeZone
+strict [D yyyy-MM-dd] [5 2024-07-14] America/Los_Angeles = null @0/12 zone America/Los_Angeles: set(DAY_OF_YEAR,5){} set(YEAR,2024){DAY_OF_YEAR} set(MONTH,6){YEAR,DAY_OF_YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH,DAY_OF_YEAR} getTimeInMillis!IllegalArgumentException:DAY_OF_YEAR: 5 -> 196 getTimeZone
+strict [yyyy-MM-dd E] [2024-07-14 Mon] America/Los_Angeles = null @0/14 zone America/Los_Angeles: getCalendarType getDisplayNames(DAY_OF_WEEK,2,en_US)={Friday=6, Monday=2, Saturday=7, Sunday=1, Thursday=5, Tuesday=3, Wednesday=4} getCalendarType getDisplayNames(DAY_OF_WEEK,1,en_US)={Fri=6, Mon=2, Sat=7, Sun=1, Thu=5, Tue=3, Wed=4} set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} set(DAY_OF_WEEK,2){YEAR,MONTH,DAY_OF_MONTH} getTimeInMillis!IllegalArgumentException:DAY_OF_WEEK: 2 -> 1 getTimeZone
+strict [YYYY-'W'ww-u] [2024-W29-7] America/Los_Angeles = 1720940400000 @10/-1 zone America/Los_Angeles: set(WEEK_OF_YEAR,29){} set(DAY_OF_WEEK,1){WEEK_OF_YEAR} setWeekDate(2024,29,1) getTimeInMillis=1720940400000 getTimeZone
+strict [YYYY ww] [2024 29] America/Los_Angeles = 1720940400000 @7/-1 zone America/Los_Angeles: set(WEEK_OF_YEAR,29){} getFirstDayOfWeek setWeekDate(2024,29,1) getTimeInMillis=1720940400000 getTimeZone
+strict [yyyy-MM-dd G] [0044-03-15 BC] America/Los_Angeles = -63517968000000 @13/-1 zone America/Los_Angeles: getCalendarType getDisplayNames(ERA,1,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,32769,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,2,en_US)={AD=1, BC=0} getCalendarType getDisplayNames(ERA,32770,en_US)={Anno Domini=1, Before Christ=0} set(YEAR,44){} set(MONTH,2){YEAR} set(DAY_OF_MONTH,15){YEAR,MONTH} set(ERA,0){YEAR,MONTH,DAY_OF_MONTH} getTimeInMillis=-63517968000000 getTimeZone
+strict [dd/MM/yy] [14/07/24] America/Los_Angeles = 1720940400000 @8/-1 zone America/Los_Angeles: set(DAY_OF_MONTH,14){} set(MONTH,6){DAY_OF_MONTH} set(YEAR,2024){MONTH,DAY_OF_MONTH} getTimeInMillis=1720940400000 getTimeZone
+strict [MM/dd/yyyy] [01/11/12] America/Los_Angeles = -61787808000000 @8/-1 zone America/Los_Angeles: set(MONTH,0){} set(DAY_OF_MONTH,11){MONTH} set(YEAR,12){MONTH,DAY_OF_MONTH} getTimeInMillis=-61787808000000 getTimeZone
+strict [MM/dd/yy] [01/02/-3] America/Los_Angeles = null @0/8 zone America/Los_Angeles: set(MONTH,0){} set(DAY_OF_MONTH,2){MONTH} set(YEAR,-3){MONTH,DAY_OF_MONTH} getTimeInMillis!IllegalArgumentException:YEAR getTimeZone
+strict [yyyy-MM-dd] [2024-07-14trailing] America/Los_Angeles = 1720940400000 @10/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} getTimeInMillis=1720940400000 getTimeZone
+strict [yyyy-MM-dd] [ 2024-07-14] America/Los_Angeles = 1720940400000 @11/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} set(DAY_OF_MONTH,14){YEAR,MONTH} getTimeInMillis=1720940400000 getTimeZone
+strict [yyyy-MM-dd] [2024-07] America/Los_Angeles = null @0/7 zone America/Los_Angeles: getTimeZone
+strict [yyyy-MM-dd] [x] America/Los_Angeles = null @0/0 zone America/Los_Angeles: getTimeZone
+strict [yyyy MM] [2024  07] America/Los_Angeles = 1719817200000 @8/-1 zone America/Los_Angeles: set(YEAR,2024){} set(MONTH,6){YEAR} getTimeInMillis=1719817200000 getTimeZone
+strict [yyyy  MM] [2024 07] America/Los_Angeles = null @0/5 zone America/Los_Angeles: isLenient getTimeZone

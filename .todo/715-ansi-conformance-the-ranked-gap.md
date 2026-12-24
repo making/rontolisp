@@ -54,7 +54,6 @@ that is not checked; the count (failing rows on wasm) orders within a class.
 
 | # | family | rows | owner |
 |---|---|---:|---|
-| 1 | `call-next-method` with no arguments passes an assigned or rebound parameter: a wrong answer, no error | 1 | `.todo/p55` |
 | 2 | the object system: a method on `change-class` is never called, `shared-initialize` applies `make-instance`'s defaults, the interpreter and the compiled program differ on `slot-missing` and on a class defined again | ~90 | `.todo/p56` |
 | 3 | small wrong answers: `equalp` of a string and a vector, `union`'s test order, `(incf x (setf x 1))`, `(setf (get s k d) v)`, arguments that are not checked | ~75 | `.todo/p57`, `.todo/p67` (an ignored argument's form), `.todo/p54` (a result type's length) |
 | 4 | types: `coerce` to a literal type answers another type, `(subtypep x 'atom)`, the intervals of the float types | 140, 73 of them the intervals | `.todo/035` |

@@ -262,36 +262,6 @@ final class WasmEmitHelper {
 	}
 
 	/**
-	 * Consumes a stream DESIGNATOR on the stack and leaves the {@code i32} the fd-taking
-	 * read runtimes ({@code _read_line}, {@code _read}) want: an i31 handle is unboxed (a
-	 * WASI fd, or the negative handle of a string input stream), and anything else -- nil
-	 * and the {@code t} designator {@code *standard-input*} holds by default -- is
-	 * standard input, fd 0. Replaces a bare {@link #castI31GetS} at the read call sites,
-	 * where a designator would otherwise TRAP the cast (that trap was the pre-existing
-	 * cross-backend divergence of {@code (read-line nil)}). Self-contained
-	 * {@code if}/{@code else}/{@code end}, so it needs no {@code wasmCtrlDepth}
-	 * bookkeeping.
-	 * @param ctx the compilation context
-	 */
-	static void streamFdOrStdin(WasmLispCompiler.Ctx ctx) {
-		int slot = ctx.allocTemp();
-		ctx.writer.write(Instruction.SET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(slot);
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(slot);
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		ctx.writer.writeHeapType(Type.I31.code());
-		ctx.writer.write(Instruction.IF, 0x7F); // (result i32)
-		ctx.writer.write(Instruction.GET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(slot);
-		castI31GetS(ctx);
-		ctx.writer.write(Instruction.ELSE);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(0);
-		ctx.writer.write(Instruction.END);
-	}
-
-	/**
 	 * Like {@link #castI31GetS} but zero-extends the 31 payload bits. Used for a
 	 * linear-memory pointer stored in an i31ref (the {@code --simd} packed float-array
 	 * block, see {@link WasmVecSimdRuntimeBuilder}): any address below 2 GiB then
@@ -372,14 +342,18 @@ final class WasmEmitHelper {
 	 * @param ctx the compile context
 	 */
 	static void emitIndexCheck(WasmLispCompiler.Ctx ctx) {
-		if (!checksConsFields(ctx)) {
-			return;
+		if (checksConsFields(ctx)) {
+			emitIndexCheck(ctx.writer, WasmOperandTypes.operatorId(ctx));
 		}
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(WasmOperandTypes.operatorId(ctx));
-		ctx.writer.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-		ctx.writer.write(Instruction.CALL);
-		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_IDX_CHK);
+	}
+
+	/** The same check against a raw writer, for a RUNTIME function body. */
+	static void emitIndexCheck(WasmWriter w, int operatorId) {
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(operatorId);
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_IDX_CHK);
 	}
 
 	/**
@@ -426,11 +400,15 @@ final class WasmEmitHelper {
 	 * @param ctx the compile context
 	 */
 	static void emitListTypeError(WasmLispCompiler.Ctx ctx) {
-		WasmWriter w = ctx.writer;
+		emitListTypeError(ctx.writer, ctx.operandOpGlobalIndex, WasmOperandTypes.operatorId(ctx));
+	}
+
+	/** The same signal against a raw writer, for a RUNTIME function body. */
+	static void emitListTypeError(WasmWriter w, int operatorGlobal, int operatorId) {
 		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(WasmOperandTypes.operatorId(ctx));
+		w.writeSignedLeb128(operatorId);
 		w.write(Instruction.SET_GLOBAL);
-		w.writeUnsignedLeb128(ctx.operandOpGlobalIndex);
+		w.writeUnsignedLeb128(operatorGlobal);
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_TYPE_ERR_LIST);
 		w.write(Instruction.UNREACHABLE);

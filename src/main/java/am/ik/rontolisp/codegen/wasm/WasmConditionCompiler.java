@@ -153,6 +153,17 @@ final class WasmConditionCompiler {
 				}
 				return true;
 			}
+			case LispNames.STREAM_HANDLE_P_QUALIFIED -> {
+				WasmExprCompiler.compileExpr(args.get(1), ctx);
+				int stream = ctx.allocTemp();
+				ctx.writer.write(Instruction.SET_LOCAL);
+				ctx.writer.writeUnsignedLeb128(stream);
+				WasmStringStreamRuntimeBuilder.emitIsHandle(ctx.writer, stream);
+				if (negated) {
+					ctx.writer.write(Instruction.I32_EQZ);
+				}
+				return true;
+			}
 			case LispNames.AND, LispNames.OR -> {
 				compileChain(args.subList(1, args.size()), LispNames.AND.equals(head.name()), ctx);
 				if (negated) {

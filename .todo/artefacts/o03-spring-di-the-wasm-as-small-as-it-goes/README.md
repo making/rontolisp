@@ -8,12 +8,15 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | `tools/sdi.sh`, `tools/worker.sh` | spring-di and hello-mvcfn-spring's Worker by the CLI, their bytes and `gzip -9 -n` |
 | `tools/census.py DUMP` | the speed paths' idioms counted in `wasm-tools dump MODULE` (reads `tools/dumpfn.py`): sites, bytes, bytes a site |
 | `tools/landings.py DUMP` | the null tests, inline reads and checked stores of a module built without `am.ik.wasm.WasmMissLandings`, by function and `try_table`: the sites a group, and what one landing a group saves |
+| `tools/standing.py DUMP` | the slot reads and the class tests that stand as the emitter wrote them: how many, of a local the body assigns, a (function, local) by its sites, and what one read at a body's start would save |
+| `tools/hist.py DUMP [N]` | the code section's bytes by mnemonic and the commonest runs of 2 to 5 instructions (overlapping) |
 | `tools/bcompile.sh`, `tools/btime.py` | the programs of `bench/` compiled and precompiled under a tag, then their CPU (user + sys) over N rounds with the tags taken in turn: the least and the median |
 | `bench/FieldBench.java` | slot reads through `this` and through another reference |
 | `bench/IntBench.java`, `bench/IntSmall.java`, `bench/IntBig.java` | trusted 32-bit reads, small and past the i31 range, and their boxes; each kind's loop alone |
 | `bench/NullBench.java`, `bench/NullBench2.java` | dereferences no test proved: a method on a ring's node, a string's length and character; `cold` holds the sites that make a shared test pay |
 | `bench/ArithBench.java` | `double` and `long` loops (a Java program's register sites are fallbacks: this loop reaches none) |
 | `bench/Macro.java` | `HashMap`, `ArrayList`, a sort, `TreeMap`, `StringBuilder` |
+| `bench/TestBench.java` | class tests of one reference: a chain of `instanceof` over five classes and an interface's method; a JDK 25 prints `27050400000`, as every backend |
 | `bench/Wrong.java` | receivers a body is not written for: a method reference's null, an unchecked cast's string, reflection's null and wrong class (the JDK's lines: `6`, `npe of a method reference`, `cce of a cast`, `cce of a call`, `6`, `npe of invoke`, `iae of invoke`) |
 | `bench/Misses.java` | the misses a landing takes: a null read, stored and called through, alone and several in a body, under a `try` with a `finally`, in two `try`s of one body with a `synchronized` block, in a loop, and one nothing catches; a JDK 25's lines are the expectation on every backend |
 
@@ -47,3 +50,15 @@ rounds, the least / the median): `FieldBench` 0.962 / 0.910, `IntBench` 0.822 / 
 without it on every backend. With the casts that branch read
 once too and the blocks' pass behind (7 rounds): `FieldBench` 0.871 / 0.900, `IntBench` 0.747 /
 0.862, `Macro` 1.071 / 0.964 against the modules with the landings alone.
+
+The fields and the tests read once on every path, with the locals coalesced behind
+(`am.ik.wasm.WasmFieldsOnce`, 2026-12-25; the last passes replayed over one module of each
+program, as `shakeCore` hands it to the pass, with the rule before and with this one; 9 rounds,
+load 75-80 of 64, the least / the median): `TestBench` 0.712 / 0.710, `FieldBench` 0.955 / 0.970,
+`IntBench` 1.000 / 0.981, `NullBench` 1.008 / 1.000, `NullBench2` 0.956 / 1.006 (of 31; 1.036 /
+0.918 of 15 and 1.098 / 1.138 of 9 in the same hour), `Macro` 0.990 / 1.034. With the frames'
+ends shortened once more behind them (load 55-70): `TestBench` 0.822 / 0.755, `FieldBench` 0.962
+/ 0.959 (of 13), `NullBench` 0.891 / 1.015, `Macro` 0.809 / 0.966; `IntBench` and `NullBench2`
+are the same bytes with and without the ends, and measured 1.05 / 1.06 and 1.08 / 1.03 apart
+from themselves. `Misses.java` prints a JDK 25's lines on every backend and `Wrong.java` what
+it printed before.

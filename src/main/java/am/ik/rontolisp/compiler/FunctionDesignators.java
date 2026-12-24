@@ -13,7 +13,6 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 import am.ik.rontolisp.LambdaLists;
-import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
@@ -23,6 +22,7 @@ import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.LispMacroExpander;
 
 /**
@@ -55,8 +55,20 @@ public final class FunctionDesignators {
 				"SUBST-IF-NOT", "NSUBST-IF", "NSUBST-IF-NOT")) {
 			index.put(op, 2);
 		}
+		index.put(LispNames.MERGE, 4);
 		DESIGNATOR_ARGUMENT = Map.copyOf(index);
 	}
+
+	/**
+	 * The built-ins whose wrapper body needs a helper a library splice selects by the
+	 * reference: {@code make-hash-table} makes the table its {@code :test} asks for,
+	 * {@code format} writes to a string with a fill pointer.
+	 */
+	private static final Set<String> HELPED_BY_REFERENCE = Set.of(LispNames.MAKE_HASH_TABLE, LispNames.FORMAT);
+
+	/** The keywords a standard operator takes a function designator after. */
+	private static final Set<String> DESIGNATOR_KEYWORDS = Set.of(LispNames.KEY_KEYWORD, LispNames.TEST_KEYWORD,
+			LispNames.TEST_NOT_KEYWORD);
 
 	/**
 	 * The built-ins outside the wrapper catalog whose generated defun
@@ -146,14 +158,17 @@ public final class FunctionDesignators {
 				|| ConcatenateForms.convertsToPackedAtRunTime(program)) {
 			wanted.add(LispNames.CONCATENATE);
 		}
-		if (wanted.isEmpty()) {
+		wanted.removeIf(LispNames::isCarCdrComposition);
+		return withReferences(program, wanted);
+	}
+
+	/** The program with a {@code (function name)} for each name it has none for. */
+	private static List<LispVal> withReferences(List<LispVal> program, Set<String> names) {
+		if (names.isEmpty()) {
 			return program;
 		}
 		Set<String> spelled = BuiltinFunctionWrappers.functionValueNames(program);
-		List<String> missing = wanted.stream()
-			.filter(name -> !LispNames.isCarCdrComposition(name) && !spelled.contains(name))
-			.sorted()
-			.toList();
+		List<String> missing = names.stream().filter(name -> !spelled.contains(name)).sorted().toList();
 		if (missing.isEmpty()) {
 			return program;
 		}
@@ -168,8 +183,9 @@ public final class FunctionDesignators {
 	/**
 	 * The built-ins a program can call only through a symbol it holds in quoted data
 	 * ({@code '((aref x) (cadr x))}, an esrap-style rule table): every {@code cl}
-	 * function whose compiled value is injected only for a program spelling
-	 * {@code #'name} -- the reference-gated wrappers
+	 * function whose compiled value is injected, or publishes its second value
+	 * ({@link BuiltinFunctionWrappers#VALUE_PUBLISHING_PRODUCERS}), only for a program
+	 * spelling {@code #'name} -- the reference-gated wrappers
 	 * ({@link BuiltinFunctionWrappers#REFERENCE_GATED_FUNCTIONS},
 	 * {@link BuiltinFunctionWrappers#COMPLEX_GATED_FUNCTIONS}), the restart runtime's
 	 * functions and the generated {@code find-class}/{@code allocate-instance}/
@@ -181,14 +197,29 @@ public final class FunctionDesignators {
 	 * @return the names quoted data spells
 	 */
 	public static Set<String> dataCalledNames(List<LispVal> program) {
-		if (!turnsDataIntoCalls(program)) {
-			return Set.of();
+		return turnsDataIntoCalls(program) ? quotedNames(program, FunctionDesignators::isDataCallable) : Set.of();
+	}
+
+	/**
+	 * The program with a {@code (function name)} at its end for every built-in only
+	 * quoted data names whose function value does what a call does only where a library
+	 * splice saw a reference: {@link #HELPED_BY_REFERENCE}, and the
+	 * {@link BuiltinFunctionWrappers#WIDENED_BY_REFERENCE} ones, which take more than one
+	 * argument there, where a call of a computed designator can pass that many. For
+	 * before the splices; {@link #normalizeBuiltinDesignators} references the others.
+	 * @param program the program after user-macro expansion, its packages unresolved
+	 * @return the program with those references, or {@code program} itself
+	 */
+	public static List<LispVal> referenceForSplices(List<LispVal> program) {
+		Set<String> named = quotedNames(program, name -> HELPED_BY_REFERENCE.contains(name)
+				|| BuiltinFunctionWrappers.WIDENED_BY_REFERENCE.contains(name));
+		if (named.isEmpty() || !turnsDataIntoCalls(program)) {
+			return program;
 		}
-		Set<String> names = new HashSet<>();
-		for (LispVal form : program) {
-			collectQuotedNames(form, names);
+		if (program.stream().noneMatch(form -> callsComputedDesignator(form, true))) {
+			named.retainAll(HELPED_BY_REFERENCE);
 		}
-		return names;
+		return withReferences(program, named);
 	}
 
 	/**
@@ -205,18 +236,18 @@ public final class FunctionDesignators {
 		boolean strings = RuntimeNameProducers.anySymbolBuilder(program);
 		Set<String> names = new HashSet<>();
 		for (LispVal form : program) {
-			collectValueNames(form, false, strings, names);
+			collectValueNames(form, strings, names);
 		}
 		return names;
 	}
 
-	private static void collectValueNames(LispVal form, boolean data, boolean strings, Set<String> names) {
+	private static void collectValueNames(LispVal form, boolean strings, Set<String> names) {
 		LispVal node = form;
 		while (node instanceof LispCons cons) {
-			if (!data && cons.car() instanceof LispSymbol op && cons.cdr() instanceof LispCons rest) {
+			if (cons.car() instanceof LispSymbol op && cons.cdr() instanceof LispCons rest) {
 				String name = standardName(op);
 				if (LispNames.QUOTE.equals(name)) {
-					collectValueNames(rest.car(), true, strings, names);
+					collectDatumValueNames(rest.car(), strings, names);
 					return;
 				}
 				if (LispNames.FUNCTION.equals(name) && rest.car() instanceof LispSymbol designated) {
@@ -226,24 +257,24 @@ public final class FunctionDesignators {
 					namesRead(text.value()).forEach(read -> names.add(standardName(new LispSymbol(read))));
 				}
 			}
-			collectValueNames(cons.car(), data, strings, names);
+			collectValueNames(cons.car(), strings, names);
 			node = cons.cdr();
 		}
-		if (node instanceof LispSymbol symbol) {
-			if (data) {
+		if (node instanceof LispString || LispTrees.holdsData(node)) {
+			collectDatumValueNames(node, strings, names);
+		}
+	}
+
+	private static void collectDatumValueNames(LispVal datum, boolean strings, Set<String> names) {
+		LispTrees.anyDatumNode(datum, node -> {
+			if (node instanceof LispSymbol symbol) {
 				names.add(standardName(symbol));
 			}
-		}
-		else if (node instanceof LispString string) {
-			if (strings && !string.value().isEmpty()) {
+			else if (strings && node instanceof LispString string && !string.value().isEmpty()) {
 				names.add(standardName(new LispSymbol(string.value())));
 			}
-		}
-		else if (node instanceof LispArray array) {
-			for (LispVal element : array.data()) {
-				collectValueNames(element, true, strings, names);
-			}
-		}
+			return false;
+		});
 	}
 
 	/**
@@ -270,14 +301,16 @@ public final class FunctionDesignators {
 		return LispNames.isCarCdrComposition(name) || PackageRegistry.splitQualified(name) == null
 				&& (BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS.contains(name)
 						|| BuiltinFunctionWrappers.COMPLEX_GATED_FUNCTIONS.contains(name)
+						|| BuiltinFunctionWrappers.VALUE_PUBLISHING_PRODUCERS.contains(name)
 						|| LispMacroExpander.RESTART_RUNTIME_FUNCTION_NAMES.contains(name)
 						|| REFERENCE_INJECTED_RUNTIMES.contains(name));
 	}
 
 	/**
-	 * The arguments (1-based) an operator reads as a type, class, condition or slot name:
-	 * a quoted symbol there ({@code (typep c 'error)}, {@code (slot-value o 'log)}) is
-	 * consumed by the call and never reaches a computed call, so it names no function.
+	 * The arguments (1-based) an operator reads as a type, class, condition or slot name,
+	 * or as symbols or a declaration: a quoted name there ({@code (typep c 'error)},
+	 * {@code (slot-value o 'log)}, {@code (export '(format))}) is consumed by the call
+	 * and never reaches a computed call, so it names no function.
 	 */
 	private static final Map<String, Set<Integer>> NAME_ARGUMENTS = Map.ofEntries(Map.entry(LispNames.TYPEP, Set.of(2)),
 			Map.entry(LispNames.SUBTYPEP, Set.of(1, 2)), Map.entry(LispNames.COERCE, Set.of(2)),
@@ -288,92 +321,137 @@ public final class FunctionDesignators {
 			Map.entry(LispNames.MAKE_SEQUENCE, Set.of(1)), Map.entry(LispNames.MAP, Set.of(1)),
 			Map.entry(LispNames.MERGE, Set.of(1)), Map.entry(LispNames.SLOT_VALUE, Set.of(2)),
 			Map.entry(LispNames.SLOT_BOUNDP, Set.of(2)), Map.entry(LispNames.SLOT_MAKUNBOUND, Set.of(2)),
-			Map.entry(LispNames.SLOT_EXISTS_P, Set.of(2)));
+			Map.entry(LispNames.SLOT_EXISTS_P, Set.of(2)), Map.entry(LispNames.EXPORT, Set.of(1)),
+			Map.entry(LispNames.UNEXPORT, Set.of(1)), Map.entry(LispNames.IMPORT, Set.of(1)),
+			Map.entry(LispNames.SHADOW, Set.of(1)), Map.entry(LispNames.SHADOWING_IMPORT, Set.of(1)),
+			Map.entry(LispNames.UNINTERN, Set.of(1)), Map.entry(LispNames.PROCLAIM, Set.of(1)));
 
-	// The data-callable symbols inside every (quote datum) of a form, but for the
-	// quoted names NAME_ARGUMENTS skips.
-	private static void collectQuotedNames(LispVal form, Set<String> names) {
+	private static Set<String> quotedNames(List<LispVal> program, Predicate<String> wanted) {
+		Set<String> names = new HashSet<>();
+		for (LispVal form : program) {
+			collectQuotedNames(form, wanted, names);
+		}
+		return names;
+	}
+
+	// The wanted symbols inside every (quote datum) and every self-evaluating vector or
+	// structure of a form, but for the quoted names NAME_ARGUMENTS skips.
+	private static void collectQuotedNames(LispVal form, Predicate<String> wanted, Set<String> names) {
+		if (LispTrees.holdsData(form)) {
+			collectDatumNames(form, wanted, names);
+			return;
+		}
 		Set<Integer> skipped = form instanceof LispCons call && call.car() instanceof LispSymbol head
-				? NAME_ARGUMENTS.getOrDefault(head.name(), Set.of()) : Set.of();
+				? NAME_ARGUMENTS.getOrDefault(standardName(head), Set.of()) : Set.of();
 		LispVal node = form;
 		int index = 0;
 		while (node instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol op && LispNames.QUOTE.equals(op.name())) {
-				collectDatumNames(cons.cdr(), names);
+			if (isQuote(cons)) {
+				collectDatumNames(cons.cdr(), wanted, names);
 				return;
 			}
 			if (!(skipped.contains(index) && isQuote(cons.car()))) {
-				collectQuotedNames(cons.car(), names);
+				collectQuotedNames(cons.car(), wanted, names);
 			}
 			node = cons.cdr();
 			index++;
 		}
 	}
 
-	private static boolean isQuote(LispVal form) {
-		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-				&& LispNames.QUOTE.equals(op.name());
+	private static void collectDatumNames(LispVal datum, Predicate<String> wanted, Set<String> names) {
+		LispTrees.anyDatumNode(datum, node -> {
+			if (node instanceof LispSymbol symbol && wanted.test(standardName(symbol))) {
+				names.add(standardName(symbol));
+			}
+			return false;
+		});
 	}
 
-	private static void collectDatumNames(LispVal datum, Set<String> names) {
-		LispVal node = datum;
-		while (node instanceof LispCons cons) {
-			collectDatumNames(cons.car(), names);
-			node = cons.cdr();
-		}
-		if (node instanceof LispSymbol sym && isDataCallable(sym.name())) {
-			names.add(sym.name());
-		}
-		else if (node instanceof LispArray array) {
-			for (LispVal element : array.data()) {
-				collectDatumNames(element, names);
-			}
-		}
+	// Asked of a list's tail too: (a . 'b) is (a quote b), and a defpackage's (:export
+	// quote
+	// b c) is none.
+	private static boolean isQuote(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op && LispNames.QUOTE.equals(op.name())
+				&& cons.cdr() instanceof LispCons datum && datum.cdr() instanceof LispNil;
 	}
 
 	/**
 	 * Whether the program can call a function named by a symbol it computes: a
 	 * {@code funcall}/{@code apply} or a designator-taking operator ({@code mapcar},
-	 * {@code remove-if}, ...) handed a designator the compiler cannot read, a computed
-	 * {@code fboundp}/{@code symbol-function}/{@code fdefinition}, or one of those
-	 * operators taken as a value.
+	 * {@code remove-if}, a {@code :key} or {@code :test}, ...) handed a designator the
+	 * compiler cannot read, a computed {@code fboundp}/{@code symbol-function}/
+	 * {@code fdefinition}, or one of those operators taken as a value.
+	 * @param program the top-level forms
+	 * @return whether it can
 	 */
-	private static boolean turnsDataIntoCalls(List<LispVal> program) {
+	public static boolean turnsDataIntoCalls(List<LispVal> program) {
 		return LispMacroExpander.usesRuntimeFunctionDesignator(program)
 				|| LispMacroExpander.usesRuntimeFunctionBox(program)
-				|| program.stream().anyMatch(FunctionDesignators::callsComputedDesignator);
+				|| program.stream().anyMatch(form -> callsComputedDesignator(form, false));
 	}
 
-	private static boolean callsComputedDesignator(LispVal form) {
+	/**
+	 * Whether the form calls a designator the compiler cannot read, or holds an operator
+	 * that does as a value; with {@code several}, whether such a call can pass more than
+	 * one argument.
+	 */
+	private static boolean callsComputedDesignator(LispVal form, boolean several) {
 		LispVal node = form;
 		while (node instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol op) {
-				String name = op.name();
+				String name = standardName(op);
 				if (LispNames.QUOTE.equals(name)) {
 					return false;
 				}
 				if (LispNames.FUNCTION.equals(name)) {
 					return cons.cdr() instanceof LispCons arg && arg.car() instanceof LispSymbol fn
-							? DESIGNATOR_ARGUMENT.containsKey(fn.name()) || LispNames.FBOUNDP.equals(fn.name())
-							: callsComputedDesignator(cons.cdr());
+							? callsDesignatorItIsHanded(standardName(fn), several)
+							: callsComputedDesignator(cons.cdr(), several);
 				}
-				if (LispNames.FBOUNDP.equals(name) && cons.cdr() instanceof LispCons arg
-						&& !(arg.car() instanceof LispCons quoted && quoted.car() instanceof LispSymbol q
-								&& LispNames.QUOTE.equals(q.name()))) {
+				if (!several && LispNames.FBOUNDP.equals(name) && cons.cdr() instanceof LispCons arg
+						&& !isQuote(arg.car())) {
+					return true;
+				}
+				if (!several && DESIGNATOR_KEYWORDS.contains(name) && cons.cdr() instanceof LispCons arg
+						&& !(arg.car() instanceof LispNil)
+						&& !LispMacroExpander.isStaticFunctionDesignator(arg.car())) {
 					return true;
 				}
 				Integer index = DESIGNATOR_ARGUMENT.get(name);
 				if (index != null && nthArgument(cons, index) instanceof LispVal designator
-						&& !LispMacroExpander.isStaticFunctionDesignator(designator)) {
+						&& !LispMacroExpander.isStaticFunctionDesignator(designator)
+						&& (!several || passesSeveral(cons, name, index))) {
 					return true;
 				}
 			}
-			if (callsComputedDesignator(cons.car())) {
+			if (callsComputedDesignator(cons.car(), several)) {
 				return true;
 			}
 			node = cons.cdr();
 		}
 		return false;
+	}
+
+	/** Whether a standard function calls a designator one of its arguments is. */
+	private static boolean callsDesignatorItIsHanded(String function, boolean several) {
+		List<String> keywords = BuiltinKeywords.of(function);
+		return DESIGNATOR_ARGUMENT.containsKey(function) || !several
+				&& (LispNames.FBOUNDP.equals(function) || keywords != null && keywords.contains(LispNames.KEY_KEYWORD));
+	}
+
+	/**
+	 * Whether a call can pass the designator it holds more than one argument:
+	 * {@code apply} spreads a list and {@code reduce} pairs elements whatever follows the
+	 * designator, a {@code find-if} hands it one element, and {@code funcall} or
+	 * {@code mapcar} passes one argument for each that follows.
+	 */
+	private static boolean passesSeveral(LispCons call, String operator, int index) {
+		return switch (operator) {
+			case LispNames.APPLY, LispNames.MULTIPLE_VALUE_CALL, LispNames.REDUCE, LispNames.MAPHASH, LispNames.SORT,
+					LispNames.STABLE_SORT, LispNames.MERGE ->
+				true;
+			default -> !operator.contains("-IF") && nthArgument(call, index + 2) != null;
+		};
 	}
 
 	private static @Nullable LispVal nthArgument(LispCons call, int index) {

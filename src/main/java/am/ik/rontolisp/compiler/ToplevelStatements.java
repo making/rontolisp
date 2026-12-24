@@ -91,11 +91,11 @@ public final class ToplevelStatements {
 	/**
 	 * Drops the top-level {@code (function name)} forms whose evaluation cannot fail. The
 	 * gates that inject a wrapper read that spelling, so
-	 * {@code FunctionDesignators.normalizeBuiltinDesignators} and {@link EvalReferences}
-	 * add one to open a gate, as a form that runs nothing. Evaluated, it would make the
-	 * value: a dispatcher would carry the function's arm, and all the function reaches,
-	 * though nothing can hold that value. For after the last gate scan, since the names
-	 * have to be known.
+	 * {@code FunctionDesignators.normalizeBuiltinDesignators}, its
+	 * {@code referenceForSplices} and {@link EvalReferences} add one to open a gate, as a
+	 * form that runs nothing. Evaluated, it would make the value: a dispatcher would
+	 * carry the function's arm, and all the function reaches, though nothing can hold
+	 * that value. For after the last gate scan, since the names have to be known.
 	 * @param topLevelForms the top-level forms about to be emitted
 	 * @param plainFunction whether a name is a registered function a reference of which
 	 * reads no cell and no namespace

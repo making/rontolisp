@@ -1254,7 +1254,7 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 | `(row-major-aref v nil)`, `(setf (row-major-aref v nil) 0)` | `ROW-MAJOR-AREF:` / `(SETF ROW-MAJOR-AREF): ... INTEGER` |
 | `(point-x 42)`, `(setf (point-x 42) 0)`, `(copy-point 42)` (a `defstruct`'s) | `POINT-X:` / `(SETF POINT-X):` / `COPY-POINT: ... POINT` -- generated code, not this table: [defstruct.md](defstruct.md) |
 | `(copy-list 5)` | `COPY-LIST: ... LIST` |
-| `(close 1)`, `(get-output-stream-string nil)` / `(make-string-input-stream 1)` | `CLOSE:` / `GET-OUTPUT-STREAM-STRING: ... STREAM` / `MAKE-STRING-INPUT-STREAM: ... STRING` |
+| `(close 1)`, `(get-output-stream-string nil)` / `(make-string-input-stream 1)`, `(with-input-from-string (s 1) s)` | `CLOSE:` / `GET-OUTPUT-STREAM-STRING: ... STREAM` / `MAKE-STRING-INPUT-STREAM:` / `WITH-INPUT-FROM-STRING: ... STRING` |
 | `(get-output-stream-string (make-string-input-stream "a"))`, of `*error-output*` | `GET-OUTPUT-STREAM-STRING: ... (AND STRING-STREAM (SATISFIES OUTPUT-STREAM-P))` |
 | `(rontolisp:stream-read 1)`, `(rontolisp:stream-close nil)`, `(rontolisp:stream-write 1 "x")` | `STREAM-READ:` / `STREAM-CLOSE:` / `STREAM-WRITE: ... (SATISFIES RONTOLISP:STREAMP)` |
 
@@ -1275,7 +1275,12 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
   `get-output-stream-string` of a non-stream expect `STREAM`, `make-string-input-stream` of a non-string
   `STRING` (its bounds stay `subseq`'s). Compiled: `LispMacroExpander.checkedClose`,
   `expandGetOutputStreamString`, `expandMakeStringInputStream` -- `(streamp v)` / `(stringp v)` then
-  `%operand-type-error`. `(close t)` answers `T` on all four; SBCL closes its stdout. Pinned by
+  `%operand-type-error`. `(close t)` answers `T` on all four; SBCL closes its stdout.
+  `with-input-from-string` checks its string as `make-string-input-stream` does, after the bounds:
+  `OperandArgumentChecks.checkedInputString`, one body for the interpreter's arm, the compile paths'
+  pass and the pushback pass (which expands an indexed form itself). A form that certainly is a string
+  is unchanged; one computed string costs P1 116 B, component 120 B, class 210 B, or 51 / 72 / 20 B in
+  a program that already carries type errors. Pinned by
   `StreamOperandErrorsFixture` (ci-spec `load-and-stream-operators-signal-their-condition`).
 - **A stream operator's argument is a stream** (SBCL 2.2.9: a `type-error` for every row). The write,
   print, read, query and `pprint-*` operators, given a non-stream (struct, instance, integer, string,
@@ -1296,10 +1301,10 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
   - **Interpreter: `LispEvaluator.installStreamOperandChecks`**, outermost over the Gray wraps;
     `evalWriteCharWithGrayDispatch` / `evalSequenceWithGrayDispatch`, `StreamOperandChecks.checkedCall`.
     `gray.lisp`'s helpers hand their built-in the stream AS GIVEN.
-  - **A raw integer in a program with no stream value** (`usesStreamValues` false): reports write to a
-    raw handle (`.kb/read-load-streams.md`, "A stream is a VALUE, not a handle"), so the helper passes
-    an integer that is one; a computed integer equal to a live handle during such a report is the one
-    value it cannot refuse.
+  - **A raw handle in a program with no stream value** (`usesStreamValues` false): reports write to one
+    (`.kb/read-load-streams.md`, "A stream is a VALUE, not a handle"), so the helper passes it: on wasm
+    a string stream's record (`%stream-handle-p`), on the JVM an integer in the stream table, where a
+    computed integer equal to a live handle during such a report is the one value it cannot refuse.
   - wasm rows (`WasmOperandTypes.Operators.place`) are no named operators to `OperandTypes`, so a funnel
     inside `write-string` reports as it did.
   - Cost: per-site check speed within noise (3,000,000 `write-char`), so it stays at every site. No
@@ -1322,7 +1327,7 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 - **`get-output-stream-string` of a CLOSED string output stream**: CLHS leaves it undefined; SBCL answers
   the text (closed by hand) or `MEMORY-FAULT-ERROR` (after `with-output-to-string`). Here the kind
   refusal's `type-error`, via `open-stream-p` of the VALUE (a newer stream reusing the slot changes
-  nothing). The text is not kept: that would defeat the slot recycling (`.kb/read-load-streams.md`
+  nothing). The text is not kept: `close` lets go of it (`.kb/read-load-streams.md`
   "String streams"). Pinned by `OutputStreamStringKindFixture.CLOSED_PROGRAM` (ci-spec
   `get-output-stream-string-of-a-closed-string-output-stream`); SBCL differs by design.
 - **rontolisp's asynchronous stream verbs**: `stream-read`, `stream-close`, `stream-write` of a non-stream

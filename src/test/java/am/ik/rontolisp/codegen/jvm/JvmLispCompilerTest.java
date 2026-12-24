@@ -1326,7 +1326,8 @@ class JvmLispCompilerTest {
 		// walk (and so nth and second..tenth), endp and so dolist -- which checks its
 		// list's end once after the loop, CL's endp -- and char/schar.
 		// The walks used to report the landing pad's generic text or answer NIL, an index
-		// nil a NullPointerException.
+		// nil a NullPointerException. nthcdr's count is a long: one past an int answered
+		// the list itself.
 		assertThat(compileAndRun("""
 				(defun te (thunk)
 				  (handler-case (funcall thunk)
@@ -1356,6 +1357,7 @@ class JvmLispCompilerTest {
 				(print (te (lambda () (schar "ab" *te-n*))))
 				(print (te (lambda () (char "ab" 1.5))))
 				(print (te (lambda () (funcall #'char "ab" *te-n*))))
+				(print (list (nthcdr (expt 2 40) '(1 2)) (nth (- (expt 2 40)) '(1 2))))
 				""")).isEqualTo("""
 				("NTHCDR: The value 5 is not of type LIST" 5 LIST)
 				("NTHCDR: The value 5 is not of type LIST" 5 LIST)
@@ -1377,7 +1379,8 @@ class JvmLispCompilerTest {
 				("CHAR: The value NIL is not of type INTEGER" NIL INTEGER)
 				("SCHAR: The value NIL is not of type INTEGER" NIL INTEGER)
 				("CHAR: The value 1.5 is not of type INTEGER" 1.5 INTEGER)
-				("CHAR: The value NIL is not of type INTEGER" NIL INTEGER)""");
+				("CHAR: The value NIL is not of type INTEGER" NIL INTEGER)
+				(NIL 1)""");
 	}
 
 	@Test
@@ -2831,11 +2834,14 @@ class JvmLispCompilerTest {
 					(print (list (special-operator-p 'defun) (and (macro-function 'defun) t)
 					             (and (macro-function (intern "WHEN")) t)
 					             (macro-function 'car) (macro-function 'if)))
+					(print (mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| "IF" nil)))
+					(print (mapcar #'macro-function (list :when '#:when '|WHEN UNLESS| '|when| "WHEN" nil)))
 					(print (list (multiple-value-list (macroexpand-1 '(mfp-mac 1)))
 					             (multiple-value-list (macroexpand-1 '(+ 1 2)))))
 					""")));
 		assertThat(compileAndRun(program)).isEqualTo("(:SPECIAL :SPECIAL :MACRO :MACRO :MACRO :FUNCTION :FUNCTION)\n"
-				+ "(NIL T T NIL NIL)\n" + "(((LIST 1) T) ((+ 1 2) NIL))");
+				+ "(NIL T T NIL NIL)\n(T NIL NIL NIL NIL NIL NIL)\n(NIL NIL NIL NIL NIL NIL)\n"
+				+ "(((LIST 1) T) ((+ 1 2) NIL))");
 	}
 
 	// The compiled stub's arity check is the ORDINARY lambda-list check every compiled
@@ -18589,14 +18595,17 @@ class JvmLispCompilerTest {
 	@Test
 	void aComputedTargetBesideAQuotedWrapperNameStillReachesTheWrapper() throws Exception {
 		// The name spelled inside quoted data is a registry row a computed target can
-		// resolve, so the wrapper -- and the _apply its body calls -- stays.
-		String program = """
-				(defvar *f* (car '(mapcar)))
-				(print (funcall *f* #'1+ '(1 2)))
-				""";
-		byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program));
-		assertThat(declaredMethodNames(classBytes)).contains("_apply");
-		assertThat(runClass(classBytes)).isEqualTo("(2 3)");
+		// resolve, whichever operator calls it, so the wrapper -- and the _apply its body
+		// calls -- stays.
+		for (Map.Entry<String, String> program : Map
+			.of("(defvar *f* (car '(mapcar))) (print (funcall *f* #'1+ '(1 2)))", "(2 3)",
+					"(defvar *f* '((:f . mapcar))) (print (mapcar (cdar *f*) '(1+) '((1 2))))", "((2 3))",
+					"(defvar *f* #(funcall)) (print (reduce (aref *f* 0) '(1+ 2)))", "3")
+			.entrySet()) {
+			byte[] classBytes = new JvmLispCompiler("Test").compile(LispReader.readAllFromString(program.getKey()));
+			assertThat(declaredMethodNames(classBytes)).as(program.getKey()).containsAnyOf("_apply", "_applyRaw");
+			assertThat(runClass(classBytes)).as(program.getKey()).isEqualTo(program.getValue());
+		}
 	}
 
 	@Test

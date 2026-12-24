@@ -378,6 +378,9 @@ are on at `--optimize=off` and `--optimize=default` alike:
 - a call of a `defstruct` predicate or slot reader is the type test or the slot
   read its definition is, 25 to 35 bytes a site more than the call (a reader
   handed anything but an instance still calls the definition, which reports);
+  a test or a read of a variable the function has tested or read on every path
+  there, and not assigned since, takes what that one found, about 3 bytes more
+  than the call;
 - a comparison of two values neither of which is a literal compares two
   fixnums inline, about 40 bytes a site, ahead of the generic comparison;
 - a `dotimes` in a function whose count is not a literal counts in a bare

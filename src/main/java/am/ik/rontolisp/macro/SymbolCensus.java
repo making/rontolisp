@@ -15,18 +15,20 @@ import java.util.function.UnaryOperator;
 
 import org.jspecify.annotations.Nullable;
 
-import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispStructLiteral;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 
 /**
- * The symbol names of a program and the forms each stands in, from one walk through car
- * and cdr. A compile asks some hundred times whether the program names an operator, and a
- * pass over one operator's forms has nothing to do where no symbol spells it and only
- * those forms to read where one does; each would walk the whole program.
+ * The symbol names of a program and the forms each stands in, from one walk of all a form
+ * holds: car and cdr, a dotted list's end with them, a vector's elements and a structure
+ * literal's slots, since a program calls a name it takes out of any of these as it calls
+ * one out of a list. A compile asks some hundred times whether the program names an
+ * operator, and a pass over one operator's forms has nothing to do where no symbol spells
+ * it and only those forms to read where one does; each would walk the whole program.
  *
  * <p>
  * The census of the last program asked about on a thread is kept ({@link #of}). It
@@ -150,47 +152,13 @@ public final class SymbolCensus {
 	}
 
 	/**
-	 * Whether some cons has a symbol of the name as its car: an element of a list, an
-	 * operator among them, quoted data included.
-	 * @param name the symbol's name
-	 * @return whether one does
-	 */
-	public boolean lists(String name) {
-		for (Reading reading : this.readings) {
-			if (stands(reading.listed.byName.get(name))) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/**
-	 * Whether some cons has as its car a symbol with one of the unqualified names, in
-	 * whatever package.
-	 * @param names the names, as {@link LispSymbol#unqualifiedName()} gives them
-	 * @return whether one does
-	 */
-	public boolean listsMember(String... names) {
-		for (Reading reading : this.readings) {
-			if (standsMember(reading.listed, names)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/**
-	 * Whether a symbol of the name stands anywhere: where {@link #lists} finds it, at the
-	 * end of a dotted list, or as a form of its own.
+	 * Whether a symbol of the name stands anywhere, quoted data included.
 	 * @param name the symbol's name
 	 * @return whether one does
 	 */
 	public boolean holds(String name) {
-		if (lists(name)) {
-			return true;
-		}
 		for (Reading reading : this.readings) {
-			if (stands(reading.ends.byName.get(name))) {
+			if (stands(reading.names.byName.get(name))) {
 				return true;
 			}
 		}
@@ -204,12 +172,13 @@ public final class SymbolCensus {
 	 * @return whether one does
 	 */
 	public boolean holdsMember(String... names) {
-		if (listsMember(names)) {
-			return true;
-		}
 		for (Reading reading : this.readings) {
-			if (standsMember(reading.ends, names)) {
-				return true;
+			for (String name : names) {
+				for (Ints numbers : reading.names.named(name)) {
+					if (stands(numbers)) {
+						return true;
+					}
+				}
 			}
 		}
 		return false;
@@ -222,10 +191,8 @@ public final class SymbolCensus {
 	 */
 	public boolean holdsPackage(String pkg) {
 		for (Reading reading : this.readings) {
-			for (Names some : reading.names()) {
-				if (some.byPackage.getOrDefault(pkg, List.of()).stream().anyMatch(this::stands)) {
-					return true;
-				}
+			if (reading.names.byPackage.getOrDefault(pkg, List.of()).stream().anyMatch(this::stands)) {
+				return true;
 			}
 		}
 		return false;
@@ -238,11 +205,9 @@ public final class SymbolCensus {
 	 */
 	public boolean holdsAny(Predicate<String> some) {
 		for (Reading reading : this.readings) {
-			for (Names names : reading.names()) {
-				for (Map.Entry<String, Ints> name : names.byName.entrySet()) {
-					if (some.test(name.getKey()) && stands(name.getValue())) {
-						return true;
-					}
+			for (Map.Entry<String, Ints> name : reading.names.byName.entrySet()) {
+				if (some.test(name.getKey()) && stands(name.getValue())) {
+					return true;
 				}
 			}
 		}
@@ -272,11 +237,9 @@ public final class SymbolCensus {
 	public BitSet placesHolding(String... names) {
 		BitSet holding = new BitSet();
 		for (Reading reading : this.readings) {
-			for (Names some : reading.names()) {
-				for (String name : names) {
-					for (Ints numbers : some.named(name)) {
-						mark(holding, numbers);
-					}
+			for (String name : names) {
+				for (Ints numbers : reading.names.named(name)) {
+					mark(holding, numbers);
 				}
 			}
 		}
@@ -314,31 +277,13 @@ public final class SymbolCensus {
 	public Set<String> names() {
 		Set<String> names = new HashSet<>();
 		for (Reading reading : this.readings) {
-			for (Names some : reading.names()) {
-				some.byName.forEach((name, numbers) -> {
-					if (stands(numbers)) {
-						names.add(name);
-					}
-				});
-			}
+			reading.names.byName.forEach((name, numbers) -> {
+				if (stands(numbers)) {
+					names.add(name);
+				}
+			});
 		}
 		return names;
-	}
-
-	/**
-	 * The arrays and structure literals the walk met and did not enter.
-	 * @return them
-	 */
-	public List<LispVal> literals() {
-		List<LispVal> literals = new ArrayList<>();
-		for (Reading reading : this.readings) {
-			for (int i = 0; i < reading.literals.size(); i++) {
-				if (this.places.at(reading.literalsIn.at(i)) != GONE) {
-					literals.add(reading.literals.get(i));
-				}
-			}
-		}
-		return literals;
 	}
 
 	// By the forms themselves: a pass that changes nothing often still builds its list.
@@ -360,17 +305,6 @@ public final class SymbolCensus {
 		if (numbers != null) {
 			for (int i = 0; i < numbers.size; i++) {
 				if (this.places.at(numbers.at(i)) != GONE) {
-					return true;
-				}
-			}
-		}
-		return false;
-	}
-
-	private boolean standsMember(Names some, String... names) {
-		for (String name : names) {
-			for (Ints numbers : some.named(name)) {
-				if (stands(numbers)) {
 					return true;
 				}
 			}
@@ -427,25 +361,13 @@ public final class SymbolCensus {
 	/** The names of the forms one census read, by the numbers it gave them. */
 	private static final class Reading {
 
-		/** The names of the symbols that are some cons's car. */
-		final Names listed = new Names();
-
-		/** The names of the symbols that are not: a dotted list's end, a form. */
-		final Names ends = new Names();
-
-		final List<LispVal> literals = new ArrayList<>();
-
-		final Ints literalsIn = new Ints();
-
-		List<Names> names() {
-			return List.of(this.listed, this.ends);
-		}
+		final Names names = new Names();
 
 		void collect(LispVal val, int number) {
 			LispVal cur = val;
 			while (cur instanceof LispCons cons) {
 				if (cons.car() instanceof LispSymbol sym) {
-					this.listed.add(sym, number);
+					this.names.add(sym, number);
 				}
 				else {
 					collect(cons.car(), number);
@@ -453,11 +375,18 @@ public final class SymbolCensus {
 				cur = cons.cdr();
 			}
 			if (cur instanceof LispSymbol sym) {
-				this.ends.add(sym, number);
+				this.names.add(sym, number);
 			}
-			else if (cur instanceof LispArray || cur instanceof LispStructLiteral) {
-				this.literals.add(cur);
-				this.literalsIn.add(number);
+			else if (LispTrees.holdsData(cur)) {
+				LispTrees.anyDatumNode(cur, node -> {
+					if (node instanceof LispSymbol sym) {
+						this.names.add(sym, number);
+					}
+					else if (node instanceof LispStructLiteral literal) {
+						this.names.add(new LispSymbol(literal.typeName()), number);
+					}
+					return false;
+				});
 			}
 		}
 

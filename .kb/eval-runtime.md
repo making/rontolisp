@@ -404,6 +404,15 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   `write-to-string`, `read-from-string`, `read-line`): the value of each takes what follows its first argument only
   beside a helper `(function op)` selects, so a quoted call passing more references it (`Scan.widened`), and read forms
   reference all four. Without it `(eval '(make-array 3 :element-type 'bit))` answers a general vector.
+- **A computed call reaches the same names with no `eval`** (`(funcall (cdr (assoc k *ops*)) ...)`), and
+  the same references are owed. In front of the splices `FunctionDesignators.referenceForSplices` names
+  what a helper completes: `make-hash-table` and `format` (to a fill-pointer string) in any program that
+  `turnsDataIntoCalls`, the four widened ones only where such a call can pass a second argument. Behind
+  them `dataCalledNames` names the gated wrappers and the producers of a second value (`gethash`,
+  `intern`, ...). Data is what a `quote` holds and a self-evaluating vector or structure: list elements,
+  a dotted end, vector elements, slots (`LispTrees.anyDatumNode`). Each was wrong alone before: the
+  arguments behind the first dropped, an `equal` table, a trap in `sqrt`, `mapcar` answering nil on WASM.
+  Pinned standalone by ci-spec `a-built-in-only-quoted-data-names-answers-a-call`.
 - A stream operator a form names dispatches to a Gray instance: `GrayStreamsLibrary` reads the same data
   (`.kb/gray-streams.md`, "Function values").
 - **Read forms name any condition class**: the marker `%read-condition-names` has `%make-condition-runtime` hold every
@@ -453,8 +462,10 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
 
 ## Gating
 
-- **WASM has an `apply` tier below the full runtime** (`LispMacroExpander.needsApplyRuntime` plus a
-  `referencesApplyingWrapper` clause for injected `#'map*`/`every`/`some`/`#'funcall` bodies). A
+- **WASM has an `apply` tier below the full runtime** (`LispMacroExpander.needsApplyRuntime`, a wrapper
+  of `APPLY_USING_FUNCTIONS` taken as `#'name`, or -- decided after Pass 2, `WasmDesignatorFlow.running`
+  -- a compiled `_apply` call in a body the top level, the host or a name the registry answers reaches:
+  the wrapper of a `mapcar` in quoted data, one `intern` builds, one a fold calls directly). A
   literal top-level target compiles to a direct call (`Wasm/JvmApplyCompiler`); a computed
   designator, literal `lambda`, `multiple-value-call`, an apply of a `flet`/`labels` name or an
   unknown literal target sets `usesApplyRuntime` (`buildApplyBody(usesEval)` without the
@@ -479,7 +490,9 @@ wrapper's body reaches the prelude (placed after the pruner, `#'format` called a
   read or built at run time), and that reference is what brings the tier in. **A computed
   funcall/apply target counts only beside a symbol constant spelling one of the names**
   (`BuiltinFunctionWrappers.spellsSymbolConstant`: quoted data at any depth, or `#'`): the registry
-  answers only names the program loads as values. Counting every computed target put the eval
+  answers only names the program loads as values. "Computed target" is
+  `FunctionDesignators.turnsDataIntoCalls`: a designator any operator calls (`mapcar`, `sort`, a `:key`
+  or `:test`), not only `funcall`'s. Counting every computed target put the eval
   runtime into every higher-order function -- even `(defun app (f x) (funcall f x))`
   -- and into every program carrying `%stream-target`, whose synonym arm funcalls a closure.
   **Trap: inject those bodies unconditionally and the class calls an undeclared `_apply`**; the

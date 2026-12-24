@@ -63,7 +63,7 @@ public final class StreamDesignators {
 	 */
 	public static boolean standardOutputBound(List<LispVal> program, Set<String> specials) {
 		return specials.contains(LispNames.STANDARD_OUTPUT_VAR)
-				|| SymbolCensus.of(program).lists(LispNames.STANDARD_OUTPUT_VAR);
+				|| SymbolCensus.of(program).holds(LispNames.STANDARD_OUTPUT_VAR);
 	}
 
 	/**
