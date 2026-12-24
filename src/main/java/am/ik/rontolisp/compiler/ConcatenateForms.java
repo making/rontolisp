@@ -417,14 +417,14 @@ public final class ConcatenateForms {
 	}
 
 	// (setq concatenate (lambda (type . rest) . body)) with the body under
-	// (let ((type (cond ((member type '(SPELLINGS)) 'EXPANSION)... (t type)))) . body).
+	// (let ((type (cond ((eq type 'NAME) 'EXPANSION)... (t type)))) . body).
 	private static LispVal readingAliases(List<LispVal> setq, Map<String, LispVal> aliases) {
 		List<LispVal> lambda = ((LispCons) setq.get(2)).toList();
 		LispVal type = ((LispCons) lambda.get(1)).car();
 		List<LispVal> cond = new ArrayList<>();
 		cond.add(new LispSymbol(LispNames.COND));
-		aliases.forEach((name, expansion) -> cond
-			.add(list(list(new LispSymbol(LispNames.MEMBER), type, quoted(spellings(name))), quoted(expansion))));
+		aliases.forEach((name, expansion) -> cond.add(list(
+				list(new LispSymbol(LispNames.EQ_GENERAL), type, quoted(new LispSymbol(name))), quoted(expansion))));
 		cond.add(list(LispTrue.INSTANCE, type));
 		List<LispVal> let = new ArrayList<>();
 		let.add(new LispSymbol(LispNames.LET));
@@ -445,13 +445,6 @@ public final class ConcatenateForms {
 			current = next;
 		}
 		return null;
-	}
-
-	// A registered name, and the single-colon spelling the run-time intern assembles.
-	private static LispVal spellings(String name) {
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		return (qn != null && qn.internal()) ? list(new LispSymbol(name), new LispSymbol(qn.pkg() + ":" + qn.member()))
-				: list(new LispSymbol(name));
 	}
 
 	private static LispVal quoted(LispVal datum) {

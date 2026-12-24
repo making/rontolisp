@@ -5249,6 +5249,10 @@ class WasmLispCompilerIntegrationTest {
 				"(defun h (x) x (* x 10)) (defun g (x) x (* x 100)) (defun nobody () #'g)"
 						+ " (print (funcall (car (list 'h)) 3)) (print (apply (car (list 'h)) '(4)))"
 						+ " (print (funcall (intern (string-upcase \"g\")) 5))",
+				// A list two functions share names its function for the one that is kept,
+				// though the other's body built it first.
+				"(defun h (x) (* x 10)) (progn (defun nobody (x) (dolist (f '#1=(h)) (print (funcall f x))))"
+						+ " (defun somebody (x) (dolist (f '#1#) (print (funcall f x))))) (somebody 4)",
 				// A name read at run time reaches every standard function, and the names
 				// are
 				// one list for what a name reaches and what a value prints as
@@ -10688,8 +10692,8 @@ class WasmLispCompilerIntegrationTest {
 	void runtimeClassDesignatorResolvesAnInternedNonExportedName() throws Exception {
 		// The WASM twin of
 		// JvmLispCompilerTest#compileRuntimeClassDesignatorResolvesAnInternedNonExportedName:
-		// a runtime-interned class name carries the single-colon external spelling on
-		// both compile paths, and every designator dispatch answers to it.
+		// a runtime-interned class name is the class's own symbol on both compile paths,
+		// and every designator dispatch answers to it.
 		assertThat(compileAndRun("""
 				(defpackage :rcd-pkg (:use :cl))
 				(in-package :rcd-pkg)

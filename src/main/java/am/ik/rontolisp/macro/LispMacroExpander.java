@@ -20209,8 +20209,8 @@ public final class LispMacroExpander {
 	 * {@code PKG:NAME} -- or, given the {@code found} package and when
 	 * {@code %program-package-p} says the program defines it, {@code PKG::NAME} under its
 	 * own name, whatever designator named it (its exports answer from its row).
-	 * {@code intern} reads the {@code PKG:NAME} of a pre-seeded package's internal
-	 * function as its {@code PKG::NAME}.
+	 * {@code intern} answers an internal symbol of a pre-seeded package the program holds
+	 * for its {@code PKG:NAME}.
 	 */
 	private static LispVal computedQualifiedSpelling(LispSymbol pkgVar, LispSymbol nameVar,
 			@Nullable LispSymbol found) {
@@ -27274,10 +27274,7 @@ public final class LispMacroExpander {
 				call.add(new LispSymbol(keys.get(0)));
 				call.add(value);
 			}
-			List<String> spellings = new java.util.ArrayList<>();
-			addDesignatorSpellings(spellings, info.name());
-			clauses.add(
-					listToCons(List.of(mvCall(LispNames.MEMBER, type, quotedSymbolList(spellings)), listToCons(call))));
+			clauses.add(listToCons(List.of(designatorTest(type, List.of(info.name())), listToCons(call))));
 		}
 		LispVal fallback = rendered ? renderedDesignatorTypeError(type, false) : designatorTypeError(type, false);
 		return chainedDispatchDefuns(LispNames.MAKE_CONDITION_RUNTIME, "%MCR-", List.of(type, args), clauses, fallback);
@@ -27286,7 +27283,7 @@ public final class LispMacroExpander {
 	/**
 	 * The shared runtime-designator {@code change-class} dispatch
 	 * ({@link LispNames#CHANGE_CLASS_RUNTIME}): the public defun normalizes a class
-	 * METAOBJECT designator to its name, then dispatches the spelling onto one
+	 * METAOBJECT designator to its name, then dispatches the name onto one
 	 * {@code %CC-<n>} arm per registered non-seeded class -- each arm the static
 	 * expansion's shape (old-tag capture, layout swap, initform fill) with the initargs
 	 * read out of the runtime plist via {@code getf}. Chained-chunked like the
@@ -27311,14 +27308,7 @@ public final class LispMacroExpander {
 			}
 			String armName = "%CC-" + n++;
 			armDefuns.add(changeClassArmDefun(armName, target, closRegistry));
-			List<String> spellings = new java.util.ArrayList<>();
-			addDesignatorSpellings(spellings, target.name());
-			List<LispVal> tests = new java.util.ArrayList<>();
-			tests.add(new LispSymbol(LispNames.OR));
-			for (String spelling : spellings) {
-				tests.add(fmtCall(LispNames.EQUAL, cls, quoteOf(spelling)));
-			}
-			clauses.add(listToCons(List.of(listToCons(tests), mvCall(armName, obj, args))));
+			clauses.add(listToCons(List.of(designatorTest(cls, List.of(target.name())), mvCall(armName, obj, args))));
 		}
 		LispVal fallback = listToCons(List.of(new LispSymbol(LispNames.ERROR),
 				new LispString(LispNames.CHANGE_CLASS + ": not a registered class")));
@@ -34408,12 +34398,10 @@ public final class LispMacroExpander {
 			out.addAll(findClassRuntimeDefuns(findClassDefun, findClassOverrides, quotedSymbolNames(out)));
 			out.addAll(0, classMetaTableForms(closRegistry));
 			if (findClassOverrides) {
-				// A pending class starts out forgotten: (spelling) is (spelling . nil).
+				// A pending class starts out forgotten: (name) is (name . nil).
 				List<LispVal> forgotten = new java.util.ArrayList<>();
 				for (String pending : pendingClasses) {
-					for (String pendingName : pendingClassSpellings(pending, pending)) {
-						forgotten.add(new LispCons(new LispSymbol(pendingName), LispNil.INSTANCE));
-					}
+					forgotten.add(new LispCons(new LispSymbol(pending), LispNil.INSTANCE));
 				}
 				out.add(0,
 						listToCons(List.of(new LispSymbol(LispNames.DEFVAR),
@@ -35718,12 +35706,12 @@ public final class LispMacroExpander {
 	 * What a class definition ends as it runs, in the public {@code find-class}'s
 	 * overrides: the forgetting of its name a run-time {@code (setf find-class)} made
 	 * ({@code everyClass}, a {@code defclass} of a program carrying one), and the pending
-	 * state of a class defined below the top level, under every spelling a run-time name
-	 * can take ({@link #pendingClassSpellings}).
+	 * state of a class defined below the top level.
 	 * @param definition the {@code defclass} or {@code define-condition}
 	 * @param everyClass whether every class ends its name's forgetting
-	 * @param pendingClasses the normalized names of the pending classes
-	 * @return the {@code %find-class-defined} calls, a fresh list
+	 * @param pendingClasses the names of the pending classes
+	 * @return the {@code %find-class-defined} call where the definition ends one, a fresh
+	 * list
 	 */
 	private static List<LispVal> classDefinedForms(LispCons definition, boolean everyClass,
 			java.util.Set<String> pendingClasses) {
@@ -35731,27 +35719,10 @@ public final class LispMacroExpander {
 		if (!(definition.cdr() instanceof LispCons named) || !(named.car() instanceof LispSymbol className)) {
 			return forms;
 		}
-		String normalized = ClosRegistry.normalize(className.name());
-		if (pendingClasses.contains(normalized)) {
-			for (String spelling : pendingClassSpellings(normalized, className.name())) {
-				forms.add(listToCons(List.of(new LispSymbol(LispNames.FIND_CLASS_DEFINED), quoteOf(spelling))));
-			}
-		}
-		else if (everyClass) {
+		if (everyClass || pendingClasses.contains(className.name())) {
 			forms.add(listToCons(List.of(new LispSymbol(LispNames.FIND_CLASS_DEFINED), quoteOf(className.name()))));
 		}
 		return forms;
-	}
-
-	/**
-	 * The spellings the public {@code find-class} may be asked a pending class under: the
-	 * written one and every designator spelling ({@link #addDesignatorSpellings}).
-	 */
-	private static java.util.Set<String> pendingClassSpellings(String normalized, String written) {
-		java.util.Set<String> spellings = new java.util.LinkedHashSet<>();
-		addDesignatorSpellings(spellings, normalized);
-		spellings.add(written);
-		return spellings;
 	}
 
 	/**
@@ -55753,7 +55724,8 @@ public final class LispMacroExpander {
 		List<LispVal> condParts = new java.util.ArrayList<>();
 		condParts.add(new LispSymbol(LispNames.COND));
 		for (java.util.Map.Entry<String, LispVal> alias : elementTypeAliasExpansions(closRegistry).entrySet()) {
-			condParts.add(listToCons(List.of(nameMatchTest(x, alias.getKey()), quotedValue(alias.getValue()))));
+			condParts
+				.add(listToCons(List.of(designatorTest(x, List.of(alias.getKey())), quotedValue(alias.getValue()))));
 		}
 		condParts.add(listToCons(List.of(LispTrue.INSTANCE, x)));
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN),
@@ -55798,7 +55770,7 @@ public final class LispMacroExpander {
 					|| registry.findStructTag(name) != null) {
 				continue;
 			}
-			if (spelled != null && deftypeAliasSpellings(name).stream().noneMatch(spelled::contains)) {
+			if (spelled != null && typeDesignators(name).stream().noneMatch(spelled::contains)) {
 				continue;
 			}
 			LispVal spec = registry.findDeftype(name);
@@ -55806,7 +55778,8 @@ public final class LispMacroExpander {
 				continue;
 			}
 			spec = followDeftypeHops(spec, registry);
-			if (spec instanceof LispSymbol sym && ClosRegistry.normalize(sym.name()).equals(name)) {
+			if (spec instanceof LispSymbol sym
+					&& ClosRegistry.normalize(sym.name()).equals(ClosRegistry.normalize(name))) {
 				continue;
 			}
 			table.put(name, spec);
@@ -55874,15 +55847,15 @@ public final class LispMacroExpander {
 
 	/**
 	 * Builds the {@code %deftype-alias-table%} data-table forms backing
-	 * {@link #deftypeAliasDefun}: each entry maps the spellings of one registered
-	 * {@code deftype} name to the specifier it expands to. Pure quoted data, emitted
-	 * through {@link #chunkedTableForms}.
+	 * {@link #deftypeAliasDefun}: each entry maps the {@link #typeDesignators} of one
+	 * registered {@code deftype} to the specifier it expands to. Pure quoted data,
+	 * emitted through {@link #chunkedTableForms}.
 	 */
 	private static List<LispVal> deftypeAliasTableForms(RuntimeDeftypeTable deftypes) {
 		List<LispVal> entries = new java.util.ArrayList<>();
 		for (java.util.Map.Entry<String, LispVal> alias : deftypes.aliases().entrySet()) {
 			List<LispVal> nameSyms = new java.util.ArrayList<>();
-			for (String name : deftypeAliasSpellings(alias.getKey())) {
+			for (String name : typeDesignators(alias.getKey())) {
 				nameSyms.add(new LispSymbol(name));
 			}
 			entries.add(listToCons(List.of(listToCons(nameSyms), alias.getValue())));
@@ -55892,21 +55865,6 @@ public final class LispMacroExpander {
 			entries.add(listToCons(List.of(listToCons(List.of(instance.specifier())), instance.expansion())));
 		}
 		return chunkedTableForms(LispNames.DEFTYPE_ALIAS_TABLE, entries);
-	}
-
-	/**
-	 * The spellings a runtime designator may carry for one registered {@code deftype}
-	 * name: the canonical (double-colon) one, its single-colon twin and the plain member,
-	 * the set {@link #nameMatchTest} compares a literal designator against.
-	 */
-	private static java.util.LinkedHashSet<String> deftypeAliasSpellings(String name) {
-		java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
-		addDesignatorSpellings(names, name);
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-		if (qn != null) {
-			names.add(qn.member());
-		}
-		return names;
 	}
 
 	/**
@@ -56049,12 +56007,8 @@ public final class LispMacroExpander {
 		List<LispVal> condParts = new java.util.ArrayList<>();
 		condParts.add(new LispSymbol(LispNames.COND));
 		for (java.util.Map.Entry<String, LispVal> alias : aliases.entrySet()) {
-			List<LispVal> test = new java.util.ArrayList<>();
-			test.add(new LispSymbol(LispNames.OR));
-			for (String spelling : deftypeAliasSpellings(alias.getKey())) {
-				test.add(listToCons(List.of(new LispSymbol(LispNames.EQUAL), var, quoteOf(spelling))));
-			}
-			condParts.add(listToCons(List.of(listToCons(test), quotedValue(alias.getValue()))));
+			condParts.add(listToCons(
+					List.of(designatorTest(var, typeDesignators(alias.getKey())), quotedValue(alias.getValue()))));
 		}
 		condParts.add(listToCons(List.of(LispTrue.INSTANCE, var)));
 		return listToCons(condParts);
@@ -57200,13 +57154,7 @@ public final class LispMacroExpander {
 					items, closRegistry, signalHook, ha, signalsHandlerCase), internalName, signalHook);
 			defuns.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(helperName),
 					listToCons(List.<LispVal>of(ha)), body)));
-			List<String> spellings = new java.util.ArrayList<>();
-			addDesignatorSpellings(spellings, info.name());
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(info.name());
-			if (qn != null && closRegistry.findClass(qn.member()) == info) {
-				spellings.add(qn.member());
-			}
-			clauses.add(listToCons(List.of(mvCall(LispNames.MEMBER, d, quotedSymbolList(spellings)),
+			clauses.add(listToCons(List.of(designatorTest(d, classDesignators(info, closRegistry)),
 					listToCons(List.of(new LispSymbol(helperName), a)))));
 		}
 		// The fallthrough: a datum that names no such class. A STRING one is a format
@@ -57350,10 +57298,10 @@ public final class LispMacroExpander {
 
 	/**
 	 * Builds the {@code %typep-tag-table%} data-table forms backing the shared
-	 * runtime-{@code typep} defun: each entry maps the spellings of one registered
-	 * class/struct type name (plus the {@code standard-object} / {@code structure-object}
-	 * unions) to the instance tags that name accepts. Pure quoted data, emitted through
-	 * {@link #chunkedTableForms}.
+	 * runtime-{@code typep} defun: each entry maps the {@link #typeDesignators} of the
+	 * registered classes and structs (plus the {@code standard-object} /
+	 * {@code structure-object} unions) to the instance tags those names accept. Pure
+	 * quoted data, emitted through {@link #chunkedTableForms}.
 	 * @param closRegistry the complete registry
 	 * @param streamNames the {@link #RUNTIME_TYPEP_STREAM_NAMES} the program spells
 	 * @return the table forms
@@ -57368,22 +57316,13 @@ public final class LispMacroExpander {
 			List<String> tags = closRegistry.descendantTags(info.name());
 			java.util.LinkedHashSet<String> names = namesByTags.computeIfAbsent(tags,
 					k -> new java.util.LinkedHashSet<>());
-			addDesignatorSpellings(names, info.name());
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(info.name());
-			if (qn != null) {
-				names.add(qn.member());
-			}
+			names.addAll(typeDesignators(info.name()));
 			// A (setf find-class) alias designates the same tags: a RUNTIME (typep x
 			// alias-name) must answer like the static test the compile-time resolution
 			// already gives a literal alias name.
-			for (java.util.Map.Entry<String, String> alias : closRegistry.classAliases().entrySet()) {
-				if (!ClosRegistry.normalize(info.name()).equals(alias.getValue())) {
-					continue;
-				}
-				addDesignatorSpellings(names, alias.getKey());
-				PackageRegistry.QualifiedName aliasQn = PackageRegistry.splitQualified(alias.getKey());
-				if (aliasQn != null) {
-					names.add(aliasQn.member());
+			for (ClosRegistry.ClassAlias alias : closRegistry.classAliases()) {
+				if (ClosRegistry.normalize(info.name()).equals(alias.target())) {
+					names.addAll(typeDesignators(alias.name()));
 				}
 			}
 		}
@@ -57400,13 +57339,8 @@ public final class LispMacroExpander {
 				}
 				if (seen.add(name)) {
 					List<String> tags = closRegistry.descendantStructTags(name);
-					java.util.LinkedHashSet<String> names = namesByTags.computeIfAbsent(tags,
-							k -> new java.util.LinkedHashSet<>());
-					addDesignatorSpellings(names, name);
-					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
-					if (qn != null) {
-						names.add(qn.member());
-					}
+					namesByTags.computeIfAbsent(tags, k -> new java.util.LinkedHashSet<>())
+						.addAll(typeDesignators(name));
 				}
 			}
 		}
@@ -57625,35 +57559,22 @@ public final class LispMacroExpander {
 			if (!seen.add(info.name())) {
 				continue;
 			}
-			java.util.LinkedHashSet<String> spellings = new java.util.LinkedHashSet<>();
-			// The canonical spelling comes FIRST: the generated %find-class memoizes
-			// (and names the metaobject) by (car (car entry)).
-			addDesignatorSpellings(spellings, info.name());
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(info.name());
-			// The bare member answers too, as findClass's tolerance does -- but a
-			// built-in class's name stays cl's (coalton's Pathname is no cl:pathname).
-			if (qn != null && !ClosRegistry.namesBuiltinClass(qn.member())) {
-				spellings.add(qn.member());
-			}
-			spellings.add(LispLayout.CLASS_TAG_PREFIX + info.name());
-			// Every (setf find-class) alias of this class is just another spelling of the
+			// The class's own name comes FIRST: the generated %find-class memoizes (and
+			// names the metaobject) by (car (car entry)).
+			java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>(findClassNames(info.name()));
+			names.add(LispLayout.CLASS_TAG_PREFIX + info.name());
+			// Every (setf find-class) alias of this class is just another name of the
 			// same entry, so the runtime %find-class memoizes ONE metaobject for the
-			// class
-			// and its aliases -- the interpreter's (eq (find-class 'alias) (find-class
-			// 'target)) holds on the compiled backends too.
-			for (java.util.Map.Entry<String, String> alias : closRegistry.classAliases().entrySet()) {
-				if (!ClosRegistry.normalize(info.name()).equals(alias.getValue())) {
-					continue;
-				}
-				addDesignatorSpellings(spellings, alias.getKey());
-				PackageRegistry.QualifiedName aliasQn = PackageRegistry.splitQualified(alias.getKey());
-				if (aliasQn != null && !ClosRegistry.namesBuiltinClass(aliasQn.member())) {
-					spellings.add(aliasQn.member());
+			// class and its aliases -- the interpreter's (eq (find-class 'alias)
+			// (find-class 'target)) holds on the compiled backends too.
+			for (ClosRegistry.ClassAlias alias : closRegistry.classAliases()) {
+				if (ClosRegistry.normalize(info.name()).equals(alias.target())) {
+					names.addAll(findClassNames(alias.name()));
 				}
 			}
-			List<LispVal> spellingSyms = new java.util.ArrayList<>();
-			for (String spelling : spellings) {
-				spellingSyms.add(new LispSymbol(spelling));
+			List<LispVal> nameSyms = new java.util.ArrayList<>();
+			for (String name : names) {
+				nameSyms.add(new LispSymbol(name));
 			}
 			List<LispVal> slotDefs = new java.util.ArrayList<>();
 			for (ClosRegistry.SlotSpec slot : info.slots()) {
@@ -57671,24 +57592,13 @@ public final class LispMacroExpander {
 			}
 			LispVal superNames = info.superclasses().isEmpty() ? LispNil.INSTANCE
 					: listToCons(info.superclasses().stream().<LispVal>map(LispSymbol::new).toList());
-			entries.add(listToCons(List.of(listToCons(spellingSyms), superNames,
+			entries.add(listToCons(List.of(listToCons(nameSyms), superNames,
 					slotDefs.isEmpty() ? LispNil.INSTANCE : listToCons(slotDefs),
 					directDefs.isEmpty() ? LispNil.INSTANCE : listToCons(directDefs))));
 		}
 		for (LispLayout layout : closRegistry.layouts().values()) {
 			if (!layout.tag().startsWith(LispLayout.STRUCT_TAG_PREFIX) || !seen.add(layout.printName())) {
 				continue;
-			}
-			java.util.LinkedHashSet<String> spellings = new java.util.LinkedHashSet<>();
-			addDesignatorSpellings(spellings, layout.printName());
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(layout.printName());
-			if (qn != null && !ClosRegistry.namesBuiltinClass(qn.member())) {
-				spellings.add(qn.member());
-			}
-			spellings.add(layout.tag());
-			List<LispVal> spellingSyms = new java.util.ArrayList<>();
-			for (String spelling : spellings) {
-				spellingSyms.add(new LispSymbol(spelling));
 			}
 			List<LispVal> slotDefs = new java.util.ArrayList<>();
 			List<String> slotNames = layout.slotNames();
@@ -57698,9 +57608,12 @@ public final class LispMacroExpander {
 						new LispSymbol("T"), LispNil.INSTANCE)));
 			}
 			String parent = closRegistry.structParent(layout.printName());
-			entries.add(listToCons(List.of(listToCons(spellingSyms),
-					parent == null ? LispNil.INSTANCE : listToCons(List.<LispVal>of(new LispSymbol(parent))),
-					slotDefs.isEmpty() ? LispNil.INSTANCE : listToCons(slotDefs))));
+			// The struct's name alone: findClass takes no bare member name for a
+			// struct's.
+			entries.add(listToCons(
+					List.of(listToCons(List.of(new LispSymbol(layout.printName()), new LispSymbol(layout.tag()))),
+							parent == null ? LispNil.INSTANCE : listToCons(List.<LispVal>of(new LispSymbol(parent))),
+							slotDefs.isEmpty() ? LispNil.INSTANCE : listToCons(slotDefs))));
 		}
 		// Chunked by NODE budget, not entry count: unlike the flat typep/subtypep tag
 		// tables, one entry here nests the whole slot-data tree, so a 48-entry chunk of a
@@ -58183,17 +58096,11 @@ public final class LispMacroExpander {
 			if (!seen.add(info.name())) {
 				continue;
 			}
-			List<String> spellings = new java.util.ArrayList<>();
-			addDesignatorSpellings(spellings, info.name());
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(info.name());
-			if (qn != null && closRegistry.findClass(qn.member()) == info) {
-				spellings.add(qn.member());
-			}
 			List<LispVal> unboundSlots = new java.util.ArrayList<>();
 			for (int i = 0; i < info.slots().size(); i++) {
 				unboundSlots.add(objNew(ClosRegistry.UNBOUND_TAG, List.of()));
 			}
-			LispVal clause = listToCons(List.of(mvCall(LispNames.MEMBER, name, quotedSymbolList(spellings)), tracked(
+			LispVal clause = listToCons(List.of(designatorTest(name, classDesignators(info, closRegistry)), tracked(
 					info.name(), objNew(LispLayout.CLASS_TAG_PREFIX + info.name(), unboundSlots), closRegistry)));
 			clauses.add(clause);
 			clauseNodes += consNodeCount(clause);
@@ -58455,12 +58362,7 @@ public final class LispMacroExpander {
 					&& !(closRegistry.gfProtocol() && GF_PROTOCOL_INSTANTIATED_CLASSES.contains(info.name()))) {
 				continue;
 			}
-			List<String> spellings = new java.util.ArrayList<>();
-			addDesignatorSpellings(spellings, info.name());
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(info.name());
-			if (qn != null && closRegistry.findClass(qn.member()) == info) {
-				spellings.add(qn.member());
-			}
+			List<String> names = classDesignators(info, closRegistry);
 			java.util.Map<String, LispVal> defaults = closRegistry.defaultInitargs(info);
 			if (!defaults.isEmpty()) {
 				// The defaulted initarg list (CLHS 7.1.3), the twin of
@@ -58470,8 +58372,8 @@ public final class LispMacroExpander {
 				pairs.add(new LispSymbol(LispNames.LIST));
 				defaults.forEach((key, form) -> pairs.add(mvCall(LispNames.CONS, initargForm(key),
 						listToCons(List.of(new LispSymbol(LispNames.LAMBDA), LispNil.INSTANCE, form)))));
-				defaultClauses.add(listToCons(List.of(mvCall(LispNames.MEMBER, name, quotedSymbolList(spellings)),
-						mvCall(MMI_APPEND_DEFAULTS, args, listToCons(pairs)))));
+				defaultClauses.add(listToCons(
+						List.of(designatorTest(name, names), mvCall(MMI_APPEND_DEFAULTS, args, listToCons(pairs)))));
 			}
 			// The CHAIN FILL of expandMakeInstance: the arm allocates the instance
 			// UNBOUND and the initialization generic -- whose system shared-initialize
@@ -58480,6 +58382,7 @@ public final class LispMacroExpander {
 			boolean chainFill = initCallOnObj != null
 					&& (closRegistry.initializesThroughMethods(info) || closRegistry.isMopProtocolActive()
 							&& (closRegistry.fillsThroughSlotProtocol(info.name()) || allocateGeneric));
+			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(info.name());
 			String ctor = qn == null ? "%MAKE-" + info.name() : qn.pkg() + "::" + "%MAKE-" + qn.member();
 			LispVal construct;
 			if (allocateGeneric) {
@@ -58513,7 +58416,7 @@ public final class LispMacroExpander {
 				arm = listToCons(List.of(new LispSymbol(LispNames.LET),
 						listToCons(List.of(listToCons(List.of(obj, construct)))), initCallOnObj, obj));
 			}
-			LispVal clause = listToCons(List.of(mvCall(LispNames.MEMBER, name, quotedSymbolList(spellings)), arm));
+			LispVal clause = listToCons(List.of(designatorTest(name, names), arm));
 			clauses.add(clause);
 			if (allClasses) {
 				clauseNodes += consNodeCount(clause);
@@ -58790,14 +58693,8 @@ public final class LispMacroExpander {
 			if (subs.isEmpty()) {
 				continue;
 			}
-			List<String> spellings = new java.util.ArrayList<>();
-			addDesignatorSpellings(spellings, info.name());
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(info.name());
-			if (qn != null && closRegistry.findClass(qn.member()) == info) {
-				spellings.add(qn.member());
-			}
 			LispVal clause = listToCons(
-					List.of(mvCall(LispNames.MEMBER, name, quotedSymbolList(spellings)), quotedSymbolList(subs)));
+					List.of(designatorTest(name, classDesignators(info, closRegistry)), quotedSymbolList(subs)));
 			clauses.add(clause);
 			clauseNodes += consNodeCount(clause);
 			if (clauseNodes >= 600) {
@@ -58875,10 +58772,7 @@ public final class LispMacroExpander {
 			rows.add(new LispSymbol(LispNames.LIST));
 			defaults.forEach((initarg, form) -> rows.add(mvCall(LispNames.LIST, initargForm(initarg), quoteOf(form),
 					listToCons(List.of(new LispSymbol(LispNames.LAMBDA), LispNil.INSTANCE, form)))));
-			List<String> spellings = new java.util.ArrayList<>();
-			addDesignatorSpellings(spellings, info.name());
-			LispVal clause = listToCons(
-					List.of(mvCall(LispNames.MEMBER, name, quotedSymbolList(spellings)), listToCons(rows)));
+			LispVal clause = listToCons(List.of(designatorTest(name, List.of(info.name())), listToCons(rows)));
 			clauses.add(clause);
 			clauseNodes += consNodeCount(clause);
 			if (clauseNodes >= 600) {
@@ -59203,20 +59097,16 @@ public final class LispMacroExpander {
 
 	/**
 	 * The {@code %subtypep-deftypes%} table a run-time {@code subtypep} expands a deftype
-	 * against a compound by: every spelling of each name but one whose expansion reaches
-	 * it again, which {@link #subtypep} stops at and a table walk would not.
+	 * against a compound by: every name but one whose expansion reaches it again, which
+	 * {@link #subtypep} stops at and a table walk would not.
 	 */
 	private static List<LispVal> subtypepDeftypeTableForms(ClosRegistry closRegistry) {
 		List<LispVal> entries = new java.util.ArrayList<>();
 		for (String deftype : closRegistry.deftypeNames()) {
 			LispVal expansion = closRegistry.findDeftype(deftype);
-			if (expansion == null || reachesDeftype(expansion, deftype, closRegistry, new java.util.HashSet<>())) {
-				continue;
-			}
-			java.util.LinkedHashSet<String> spellings = new java.util.LinkedHashSet<>();
-			addDesignatorSpellings(spellings, deftype);
-			for (String spelling : spellings) {
-				entries.add(new LispCons(new LispSymbol(spelling), expansion));
+			if (expansion != null && !reachesDeftype(expansion, ClosRegistry.normalize(deftype), closRegistry,
+					new java.util.HashSet<>())) {
+				entries.add(new LispCons(new LispSymbol(deftype), expansion));
 			}
 		}
 		return entries.isEmpty() ? List.of(listToCons(
@@ -59279,23 +59169,15 @@ public final class LispMacroExpander {
 			}
 		}
 		for (ClosRegistry.ClassInfo info : closRegistry.classes().values()) {
-			addDesignatorSpellings(names, info.name());
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(info.name());
-			if (qn != null) {
-				names.add(qn.member());
-			}
+			names.addAll(typeDesignators(info.name()));
 		}
 		// Every (setf find-class) alias is a type name too -- the static subtypep
 		// resolves
 		// it through the registry, so the emitted table answers a runtime (subtypep
 		// 'alias
 		// 'target) with the target's own row.
-		for (String alias : closRegistry.classAliases().keySet()) {
-			addDesignatorSpellings(names, alias);
-			PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(alias);
-			if (qn != null) {
-				names.add(qn.member());
-			}
+		for (ClosRegistry.ClassAlias alias : closRegistry.classAliases()) {
+			names.addAll(typeDesignators(alias.name()));
 		}
 		// Struct types (their :include ancestry + structure-object) and user deftype
 		// names (resolved through their expansion) answer through the same static
@@ -59304,46 +59186,54 @@ public final class LispMacroExpander {
 		names.add("STRUCTURE-OBJECT");
 		for (LispLayout layout : closRegistry.layouts().values()) {
 			if (layout.kind() == LispLayout.Kind.STRUCT) {
-				String structName = layout.tag().substring(LispLayout.STRUCT_TAG_PREFIX.length());
-				addDesignatorSpellings(names, structName);
-				PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(structName);
-				if (qn != null) {
-					names.add(qn.member());
-				}
+				names.addAll(typeDesignators(layout.tag().substring(LispLayout.STRUCT_TAG_PREFIX.length())));
 			}
 		}
-		for (String deftype : closRegistry.deftypeNames()) {
-			addDesignatorSpellings(names, deftype);
-		}
+		names.addAll(closRegistry.deftypeNames());
 		names.addAll(quotedOnlyNames);
 		return List.copyOf(names);
 	}
 
 	/**
-	 * Adds every RUNTIME spelling that designates a class (or struct, or condition) named
-	 * {@code className} to {@code out}: the canonical {@code PKG::MEMBER} one the
-	 * registry keys by, and -- when the name is package-qualified -- the single-colon
-	 * {@code PKG:MEMBER} one a symbol BUILT at run time carries. The compile paths have
-	 * no package registry at run time, so {@code (intern "SPEC-REP" pkg)} always
-	 * assembles the EXTERNAL spelling (exportedness is compile-time knowledge -- the
-	 * documented deviation of {@code .kb/symbol-runtime-api.md}, which {@code intern}
-	 * rights for a function's name alone); without this spelling every generated
-	 * designator dispatch -- {@code %find-class}, {@code %mop-make-instance},
-	 * {@code %allocate-instance}, the runtime {@code typep}/{@code subtypep} tables, the
-	 * condition-class dispatch of {@code error}/{@code signal} -- misses a class whose
-	 * name the program interned rather than spelled, while the interpreter (whose
-	 * {@code ClosRegistry.normalize} folds {@code :} to {@code ::}) resolves it. One
-	 * package cannot house two distinct symbols with one member name, so the added
-	 * spelling can never designate another class.
-	 * @param out the spelling collection to add to (order-preserving; a set deduplicates)
-	 * @param className the registered class name
+	 * The names a run-time designator of a type carries: the registered one, its symbol's
+	 * only spelling ({@code intern} answers it for the one-colon one too,
+	 * {@code .kb/symbol-runtime-api.md}), and the bare member name, which the registry's
+	 * lookups take for it.
+	 * @param name the name a class, struct or {@code deftype} is registered under
+	 * @return the names, the registered one first
 	 */
-	private static void addDesignatorSpellings(java.util.Collection<String> out, String className) {
-		out.add(className);
-		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(className);
-		if (qn != null && qn.internal()) {
-			out.add(qn.pkg() + ":" + qn.member());
+	private static List<String> typeDesignators(String name) {
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
+		return qn == null ? List.of(name) : List.of(name, qn.member());
+	}
+
+	/**
+	 * {@link #typeDesignators} of a class, its member name where that finds the class.
+	 */
+	private static List<String> classDesignators(ClosRegistry.ClassInfo info, ClosRegistry closRegistry) {
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(info.name());
+		return qn != null && closRegistry.findClass(qn.member()) == info ? typeDesignators(info.name())
+				: List.of(info.name());
+	}
+
+	/**
+	 * {@link #typeDesignators} of a class or an alias of one for the metaobject table: a
+	 * built-in class's name stays {@code cl}'s (coalton's {@code Pathname} is no
+	 * {@code cl:pathname}).
+	 */
+	private static List<String> findClassNames(String name) {
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(name);
+		return qn != null && !ClosRegistry.namesBuiltinClass(qn.member()) ? typeDesignators(name) : List.of(name);
+	}
+
+	/** Whether a run-time designator is one of the names, as a test form. */
+	private static LispVal designatorTest(LispSymbol designator, List<String> names) {
+		List<LispVal> tests = new java.util.ArrayList<>();
+		tests.add(new LispSymbol(LispNames.OR));
+		for (String name : names) {
+			tests.add(fmtCall(LispNames.EQ_GENERAL, designator, quoteOf(name)));
 		}
+		return tests.size() == 2 ? tests.get(1) : listToCons(tests);
 	}
 
 	/** Builds {@code '(name...)} from name strings. */
