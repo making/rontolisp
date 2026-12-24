@@ -1116,7 +1116,7 @@ public final class LispMacroExpander {
 	 * @return the program with every wrapper expanded
 	 */
 	public static List<LispVal> rewriteAsyncSugar(List<LispVal> program) {
-		if (!SymbolCensus.of(program).listsMember(LispNames.ASYNC)) {
+		if (!SymbolCensus.of(program).holdsMember(LispNames.ASYNC)) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(program.size());
@@ -17818,7 +17818,7 @@ public final class LispMacroExpander {
 			// folding everything away.) When the program can create packages, the
 			// runtime table decides: a runtime package answers from its MEMBER table,
 			// nothing else signals.
-			LispVal signal = literalNoSuchPackage(pkg);
+			LispVal signal = literalNoSuchPackage(parts.get(2), pkg);
 			if (!runtimeMutation) {
 				return signal;
 			}
@@ -18493,13 +18493,11 @@ public final class LispMacroExpander {
 			  (let* ((%lna-k (find-package %lna-s))
 			         (%lna-p (if %lna-k
 			                     (%string %lna-k)
-			                     (%package-error (intern %lna-s :keyword)
-			                                     (concatenate 'string "No such package: " %lna-s))))
+			                     (%package-error %lna-s (concatenate 'string "No such package: " %lna-s))))
 			         (%lna-g (%find-package-global %lna-a))
 			         (%lna-t (if %lna-g
 			                     (%string %lna-g)
-			                     (%package-error (intern %lna-a :keyword)
-			                                     (concatenate 'string "No such package: " %lna-a))))
+			                     (%package-error %lna-a (concatenate 'string "No such package: " %lna-a))))
 			         (%lna-old (%local-nickname-target %lna-p %lna-n)))
 			    (if (or (string= %lna-n "CL") (string= %lna-n "COMMON-LISP") (string= %lna-n "KEYWORD"))
 			        (%package-error %lna-g
@@ -18523,8 +18521,7 @@ public final class LispMacroExpander {
 			  (let* ((%lnr-k (find-package %lnr-s))
 			         (%lnr-p (if %lnr-k
 			                     (%string %lnr-k)
-			                     (%package-error (intern %lnr-s :keyword)
-			                                     (concatenate 'string "No such package: " %lnr-s)))))
+			                     (%package-error %lnr-s (concatenate 'string "No such package: " %lnr-s)))))
 			    (if (%local-nickname-target %lnr-p %lnr-n)
 			        (progn (%local-nickname-put %lnr-p %lnr-n nil) t)
 			        nil)))
@@ -20499,42 +20496,151 @@ public final class LispMacroExpander {
 	 * The compiled backends' lowering of a RUNTIME {@code (export ...)} /
 	 * {@code (unexport ...)} / {@code (import ...)} / {@code (use-package ...)} /
 	 * {@code (unuse-package ...)} call (one inside a defun body -- a literal top-level
-	 * call is consumed by {@code PackageResolver} like {@code in-package}): evaluate the
-	 * arguments for effect and yield {@code t}, CL's return value. The compiled package
-	 * registry is FROZEN at compile time -- symbols are their canonical spellings and
-	 * every reference already resolved -- so there is nothing left for the export to
-	 * change; the macro-time/interpreter side, which still resolves, runs the real one.
-	 * trivia level2's set-vector-matcher (arrays.lisp) is the driving consumer.
-	 * @param cons the export/unexport call
-	 * @return the equivalent progn
+	 * call is consumed by {@code PackageResolver} like {@code in-package}). The compiled
+	 * package registry is FROZEN at compile time -- symbols are their canonical spellings
+	 * and every reference already resolved -- so there is nothing left for the call to
+	 * change: it evaluates its arguments, looks up the packages they name
+	 * ({@code (%require-packages "EXPORT" designators)}, which signals for one that does
+	 * not exist) and yields {@code t}, CL's return value. A call whose packages exist for
+	 * sure looks nothing up; the macro-time/interpreter side, which still resolves, runs
+	 * the real one. trivia level2's set-vector-matcher (arrays.lisp) is the driving
+	 * consumer.
+	 *
+	 * <p>
+	 * In a program that can create packages at run time the call becomes
+	 * {@code (%runtime-package-op "EXPORT" symbols [package])}: the prelude helper makes
+	 * the same check, runs the operation against a {@code %runtime-packages%} entry's
+	 * member table, and still answers {@code t} unchanged for a read/compile-time
+	 * package.
+	 * @param cons the export/unexport/import/use-package/unuse-package call
+	 * @param packageTable the designator-to-package-name table
+	 * @param runtimeMutation whether the program can create packages at run time
+	 * @param definedFunction whether the program defines the named function: the wrapper
+	 * of an operator no form spells is compiled without the check
+	 * @return the equivalent expression
 	 */
-	public static LispVal expandRuntimeExport(LispCons cons) {
-		return expandRuntimeExport(cons, false);
+	public static LispVal expandRuntimeExport(LispCons cons, java.util.Map<String, String> packageTable,
+			boolean runtimeMutation, java.util.function.Predicate<String> definedFunction) {
+		List<LispVal> parts = cons.toList();
+		if ((parts.size() == 2 || parts.size() == 3) && cons.car() instanceof LispSymbol op) {
+			LispString operator = new LispString(op.memberName());
+			if (runtimeMutation) {
+				return new LispCons(new LispSymbol(LispNames.RUNTIME_PACKAGE_OP_INTERNAL),
+						new LispCons(operator, cons.cdr()));
+			}
+			LispVal packages = definedFunction.test(LispNames.REQUIRE_PACKAGES_INTERNAL)
+					? packagesToLookUp(op.memberName(), parts, packageTable) : null;
+			if (packages != null) {
+				return callOf(LispNames.REQUIRE_PACKAGES_INTERNAL, operator, packages);
+			}
+		}
+		List<LispVal> progn = new java.util.ArrayList<>();
+		progn.add(new LispSymbol(LispNames.PROGN));
+		progn.addAll(parts.subList(1, parts.size()));
+		progn.add(LispTrue.INSTANCE);
+		return listToCons(progn);
 	}
 
 	/**
-	 * As {@link #expandRuntimeExport(LispCons)} -- unless the program can create packages
-	 * at run time, when the call becomes
-	 * {@code (%runtime-package-op "EXPORT" symbols package)}: the prelude helper runs the
-	 * operation against a {@code %runtime-packages%} entry's member table, and still
-	 * answers {@code t} unchanged for a read/compile-time package, whose registry is
-	 * frozen.
-	 * @param cons the export/unexport/import/use-package/unuse-package call
-	 * @param runtimeMutation whether the program can create packages at run time
-	 * @return the equivalent expression
+	 * The expression that evaluates the arguments of a run-time package operation and
+	 * answers the designators to look up, in SBCL's order -- the packages
+	 * {@code use-package} is to use before the one that is to use them,
+	 * {@code unuse-package}'s after it -- or null when every package named exists for
+	 * sure.
 	 */
-	public static LispVal expandRuntimeExport(LispCons cons, boolean runtimeMutation) {
-		List<LispVal> parts = cons.toList();
-		if (!runtimeMutation || parts.size() < 2 || parts.size() > 3 || !(cons.car() instanceof LispSymbol op)) {
-			List<LispVal> progn = new java.util.ArrayList<>();
-			progn.add(new LispSymbol(LispNames.PROGN));
-			progn.addAll(parts.subList(1, parts.size()));
-			progn.add(LispTrue.INSTANCE);
-			return listToCons(progn);
+	private static @Nullable LispVal packagesToLookUp(String operator, List<LispVal> parts,
+			java.util.Map<String, String> packageTable) {
+		LispVal target = parts.size() == 3 && !namesExistingPackage(parts.get(2), false, packageTable)
+				? listToCons(List.of(new LispSymbol(LispNames.LIST), parts.get(2))) : null;
+		if (!usesPackages(operator)) {
+			// (progn SYMBOLS (list PACKAGE))
+			return target == null ? null : listToCons(List.of(new LispSymbol(LispNames.PROGN), parts.get(1), target));
 		}
-		return listToCons(List.of(new LispSymbol(LispNames.RUNTIME_PACKAGE_OP_INTERNAL),
-				new LispString(op.memberName()), parts.get(1), parts.size() == 3 ? parts.get(2) : LispNil.INSTANCE));
+		if (target == null && namesExistingPackages(parts.get(1), packageTable)) {
+			return null;
+		}
+		// (let ((%pq-d PACKAGES)) (append (if (listp %pq-d) %pq-d (list %pq-d)) (list
+		// PACKAGE))), the other way round for unuse-package
+		LispSymbol usedVar = new LispSymbol("%PQ-D");
+		LispVal used = makeIf(callOf(LispNames.LISTP, usedVar), usedVar, callOf(LispNames.LIST, usedVar));
+		if (target != null) {
+			used = LispNames.USE_PACKAGE.equals(operator) ? callOf(LispNames.APPEND, used, target)
+					: callOf(LispNames.APPEND, target, used);
+		}
+		return listToCons(List.of(new LispSymbol(LispNames.LET),
+				listToCons(List.of(listToCons(List.of(usedVar, parts.get(1))))), used));
 	}
+
+	/** Whether the operator's first argument names packages, not symbols. */
+	private static boolean usesPackages(String operator) {
+		return LispNames.USE_PACKAGE.equals(operator) || LispNames.UNUSE_PACKAGE.equals(operator);
+	}
+
+	/**
+	 * Whether a package operand names a package that exists whenever a program that makes
+	 * and deletes none runs: the current one, or a literal designator of the table.
+	 */
+	private static boolean namesExistingPackage(LispVal operand, boolean quoted,
+			java.util.Map<String, String> packageTable) {
+		if (!quoted && operand instanceof LispSymbol sym && LispNames.PACKAGE_VAR.equals(sym.name())) {
+			return true;
+		}
+		String literal = literalPackageDesignator(operand, quoted);
+		return literal != null && (packageTable.containsKey(literal)
+				|| packageTable.containsKey(literal.toUpperCase(java.util.Locale.ROOT)));
+	}
+
+	/** {@link #namesExistingPackage} of a designator or a quoted list of them. */
+	private static boolean namesExistingPackages(LispVal operand, java.util.Map<String, String> packageTable) {
+		if (operand instanceof LispCons cons && cons.car() instanceof LispSymbol op && LispNames.QUOTE.equals(op.name())
+				&& cons.cdr() instanceof LispCons datum && datum.car() instanceof LispCons list
+				&& list.isProperList()) {
+			return list.toList().stream().allMatch(element -> namesExistingPackage(element, true, packageTable));
+		}
+		return namesExistingPackage(operand, false, packageTable);
+	}
+
+	/**
+	 * Whether the program holds a run-time package operation whose packages have to be
+	 * looked up ({@link #expandRuntimeExport}), or one of the operators anywhere but at
+	 * the head of a call -- a function value, a call built as data. The prelude's
+	 * selection asks, long before the lowering runs and without the program's package
+	 * table, so a literal designator of a package the program defines counts: nothing
+	 * calls the helper then.
+	 * @param program the top-level forms
+	 * @return whether some call may need {@code %require-packages}
+	 */
+	public static boolean looksPackagesUp(List<LispVal> program) {
+		return program.stream().anyMatch(form -> looksPackagesUp(form));
+	}
+
+	private static boolean looksPackagesUp(LispVal form) {
+		LispVal node = form;
+		if (node instanceof LispCons call && call.car() instanceof LispSymbol op
+				&& RUNTIME_PACKAGE_OPERATORS.contains(op.unqualifiedName()) && call.isProperList()) {
+			List<LispVal> parts = call.toList();
+			if ((parts.size() == 2 || parts.size() == 3)
+					&& packagesToLookUp(op.unqualifiedName(), parts, STANDARD_PACKAGES) != null) {
+				return true;
+			}
+			node = call.cdr();
+		}
+		while (node instanceof LispCons cell) {
+			if (looksPackagesUp(cell.car())) {
+				return true;
+			}
+			node = cell.cdr();
+		}
+		return node instanceof LispSymbol sym && RUNTIME_PACKAGE_OPERATORS.contains(sym.unqualifiedName());
+	}
+
+	/** The packages every program has. */
+	private static final java.util.Map<String, String> STANDARD_PACKAGES = java.util.Map.of(LispNames.CL_PKG,
+			LispNames.CL_PKG, LispNames.CL_USER_PKG, LispNames.CL_USER_PKG);
+
+	/** The operators {@link #expandRuntimeExport} lowers. */
+	public static final List<String> RUNTIME_PACKAGE_OPERATORS = List.of(LispNames.EXPORT, LispNames.UNEXPORT,
+			LispNames.IMPORT, LispNames.USE_PACKAGE, LispNames.UNUSE_PACKAGE);
 
 	/** The temporaries {@link #computedPackageLookup} binds its two arguments to. */
 	private static final String FIND_SYMBOL_PKG_VAR = "%FIND-SYMBOL-PKG";
@@ -20721,24 +20827,20 @@ public final class LispMacroExpander {
 
 	/**
 	 * The {@code package-error} a literal designator naming no package signals: the
-	 * interpreter's {@code signalPackageError} (the upcased keyword in the
-	 * {@code package} slot, the text as the report).
+	 * designator as given in the {@code package} slot, the text as the report.
 	 */
-	private static LispVal literalNoSuchPackage(String pkg) {
-		return listToCons(List.of(new LispSymbol(LispNames.PACKAGE_ERROR_INTERNAL),
-				listToCons(List.of(new LispSymbol(LispNames.QUOTE),
-						new LispSymbol(":" + pkg.toUpperCase(java.util.Locale.ROOT)))),
-				new LispString("No such package: " + pkg)));
+	private static LispVal literalNoSuchPackage(LispVal designator, String pkg) {
+		LispVal given = designator instanceof LispSymbol sym && !sym.isKeyword() ? quoteOf(sym) : designator;
+		return callOf(LispNames.PACKAGE_ERROR_INTERNAL, given, new LispString(NO_SUCH_PACKAGE + pkg));
 	}
 
 	/** {@link #literalNoSuchPackage} for the designator held by {@code pkgVar}. */
 	private static LispVal computedNoSuchPackage(LispSymbol pkgVar) {
-		LispVal pkgString = listToCons(List.of(new LispSymbol(LispNames.STRING_RAW), pkgVar));
-		return listToCons(List.of(new LispSymbol(LispNames.PACKAGE_ERROR_INTERNAL),
-				internKeywordForm(listToCons(List.of(new LispSymbol(LispNames.STRING_UPCASE), pkgString))),
-				listToCons(List.of(new LispSymbol(LispNames.CONCATENATE), quoteOf("STRING"),
-						new LispString("No such package: "), pkgString))));
+		return callOf(LispNames.PACKAGE_ERROR_INTERNAL, pkgVar,
+				callOf(LispNames.STRING_CONCAT, new LispString(NO_SUCH_PACKAGE), callOf(LispNames.STRING_RAW, pkgVar)));
 	}
+
+	private static final String NO_SUCH_PACKAGE = "No such package: ";
 
 	/**
 	 * The {@code cond} building the canonical qualified spelling of {@code nameVar} in
@@ -20878,7 +20980,7 @@ public final class LispMacroExpander {
 			// table means the caller has none -- treat the package as known.) When the
 			// program can create packages, a runtime package of that name interns
 			// into its member table instead.
-			LispVal signal = literalNoSuchPackage(pkg);
+			LispVal signal = literalNoSuchPackage(parts.get(2), pkg);
 			if (!runtimeMutation) {
 				return signal;
 			}
@@ -21973,25 +22075,28 @@ public final class LispMacroExpander {
 	 *   (if (if (streamp x) t (if (null x) designator-p RAW)) x
 	 *       (%operand-type-error x op 'stream)))
 	 * </pre>
-	 * @param rawHandle the test of {@code x} being the handle of a string stream, in a
+	 * @param handleP the predicate RAW asks: it tells the handle of a string stream, in a
 	 * program that keeps raw handles for the ones its reports open
-	 * ({@code .kb/read-load-streams.md}, "A stream is a VALUE, not a handle"), a function
-	 * of the variable
+	 * ({@code .kb/read-load-streams.md}, "A stream is a VALUE, not a handle"), from every
+	 * other integer, or from every other value that is none
+	 * @param integers whether that handle is an integer
 	 * @return the helper's definition, wrapper-shaped
 	 */
-	public static LispVal checkStreamRuntimeWrapper(java.util.function.UnaryOperator<LispVal> rawHandle) {
+	public static LispVal checkStreamRuntimeWrapper(String handleP, boolean integers) {
 		LispSymbol x = new LispSymbol(CHECK_STREAM_VALUE_VAR);
 		LispSymbol op = new LispSymbol(CHECK_STREAM_OPERATOR_VAR);
 		LispSymbol designator = new LispSymbol(CHECK_STREAM_DESIGNATOR_VAR);
-		LispVal raw = makeIf(callOf(LispNames.INTEGERP, x), rawHandle.apply(x), LispNil.INSTANCE);
+		LispVal handle = callOf(handleP, x);
+		LispVal raw = makeIf(callOf(LispNames.INTEGERP, x), integers ? handle : LispNil.INSTANCE,
+				integers ? LispNil.INSTANCE : handle);
 		return checkStreamDefinition(listToCons(List.of(x, op, designator)), notAStreamCheck(raw));
 	}
 
 	/**
-	 * {@link #checkStreamRuntimeWrapper(java.util.function.UnaryOperator)} in a program
-	 * whose streams are all values: a site also passes what its operator needs of the
-	 * stream ({@link LispLayout.Abilities}, nil asking nothing), and a stream value that
-	 * is closed or cannot do it is refused. Those arms cost this one body, and a program
+	 * {@link #checkStreamRuntimeWrapper(String, boolean)} in a program whose streams are
+	 * all values: a site also passes what its operator needs of the stream
+	 * ({@link LispLayout.Abilities}, nil asking nothing), and a stream value that is
+	 * closed or cannot do it is refused. Those arms cost this one body, and a program
 	 * that can build no stream value keeps the shape above
 	 * ({@code .kb/error-handling.md}, "A closed stream and a stream of the wrong
 	 * direction").
@@ -34783,7 +34888,7 @@ public final class LispMacroExpander {
 		}
 		// Every change-class target, recorded BEFORE the walk so the capacity reservation
 		// below can widen its ancestors the moment the whole registry is known.
-		if (census.lists(LispNames.CHANGE_CLASS)) {
+		if (census.holds(LispNames.CHANGE_CLASS)) {
 			registerChangeClassTargets(program, closRegistry);
 		}
 		// A change-class with a COMPUTED class argument: any registered class can be
@@ -35170,7 +35275,7 @@ public final class LispMacroExpander {
 				out.addAll(classDirectSubclassesDefuns(closRegistry));
 			}
 		}
-		if (census.listsMember(LispNames.CLASS_DEFAULT_INITARGS_INTERNAL)
+		if (census.holdsMember(LispNames.CLASS_DEFAULT_INITARGS_INTERNAL)
 				&& program.stream().anyMatch(f -> referencesFunction(f, LispNames.CLASS_DEFAULT_INITARGS_INTERNAL))) {
 			out.addAll(classDefaultInitargsDefuns(closRegistry));
 		}
@@ -35281,7 +35386,7 @@ public final class LispMacroExpander {
 		}
 		boolean slotNameFold = false;
 		if ((closRegistry.slotProtocol()
-				|| census.listsMember(LispNames.SLOT_VALUE, LispNames.SLOT_BOUNDP, LispNames.WITH_SLOTS))
+				|| census.holdsMember(LispNames.SLOT_VALUE, LispNames.SLOT_BOUNDP, LispNames.WITH_SLOTS))
 				&& needsRuntimeSlotNameDispatch(program, closRegistry)) {
 			// The shared runtime-slot-name dispatch defuns: the slot-value/slot-boundp
 			// call sites lower to them during the backend passes, and the bodies are
@@ -35291,14 +35396,14 @@ public final class LispMacroExpander {
 			out.addAll(runtimeSlotBoundpDefuns(closRegistry));
 			slotNameFold = true;
 		}
-		if (census.listsMember(LispNames.SLOT_EXISTS_P) && needsRuntimeSlotExistsDispatch(program)) {
+		if (census.holdsMember(LispNames.SLOT_EXISTS_P) && needsRuntimeSlotExistsDispatch(program)) {
 			// The existence twin, separately gated so programs without a runtime-name
 			// slot-exists-p stay byte-identical.
 			out.addAll(runtimeSlotExistsPDefuns(closRegistry));
 			slotNameFold = true;
 		}
 		if ((closRegistry.slotProtocol()
-				|| census.listsMember(LispNames.SLOT_VALUE, LispNames.SLOT_MAKUNBOUND, LispNames.WITH_SLOTS))
+				|| census.holdsMember(LispNames.SLOT_VALUE, LispNames.SLOT_MAKUNBOUND, LispNames.WITH_SLOTS))
 				&& needsRuntimeSlotSetDispatch(program, closRegistry)) {
 			// The write-side twin, separately gated so read-only programs stay
 			// byte-identical.
@@ -35389,7 +35494,7 @@ public final class LispMacroExpander {
 					closRegistry, signalSites.rendersArguments(operator), restartMode, signalClauseMatch,
 					signalMessages != SignalMessages.LAZY));
 		}
-		if (census.lists(LispNames.CERROR)
+		if (census.holds(LispNames.CERROR)
 				&& program.stream().anyMatch(f -> containsFunctionReference(f, LispNames.CERROR))) {
 			out.add(runtimeCerrorDefun(restartMode));
 		}
@@ -35465,7 +35570,7 @@ public final class LispMacroExpander {
 		// method set, whatever order the defmethods came in.
 		if (!printObjectTags(closRegistry).isEmpty() || closRegistry.printsConditionReports()) {
 			boolean printReadably = (census.holdsMember(LispNames.PRINT_READABLY_VAR)
-					|| census.lists(LispNames.WRITE_TO_STRING))
+					|| census.holds(LispNames.WRITE_TO_STRING))
 					&& program.stream().anyMatch(form -> mentionsPrinterVariable(form, LispNames.PRINT_READABLY_VAR));
 			for (LispVal form : printObjectStrDefuns(closRegistry, usesPrintControls(program),
 					programUsesGeneralArrayOp(out),
@@ -43754,8 +43859,8 @@ public final class LispMacroExpander {
 	 * @return whether it does
 	 */
 	private static boolean readsSequenceTypesAtRunTime(List<LispVal> program, SymbolCensus census) {
-		boolean maps = census.lists(LispNames.MAP);
-		if (!maps && !census.lists(LispNames.LIST_AS_SEQUENCE_INTERNAL) && !census.lists(LispNames.MAKE_SEQUENCE)) {
+		boolean maps = census.holds(LispNames.MAP);
+		if (!maps && !census.holds(LispNames.LIST_AS_SEQUENCE_INTERNAL) && !census.holds(LispNames.MAKE_SEQUENCE)) {
 			return false;
 		}
 		return countSites(program, cons -> buildsSequenceOfComputedType(cons) || makesSequenceOfComputedType(cons)

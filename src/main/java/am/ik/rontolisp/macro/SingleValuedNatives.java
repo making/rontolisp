@@ -63,9 +63,9 @@ final class SingleValuedNatives {
 		for (String member : List.of(LispNames.CLOSE_RAW_INTERNAL, LispNames.FORCE_OUTPUT_RAW_INTERNAL,
 				LispNames.FRESH_LINE_RAW_INTERNAL, LispNames.LISTEN_RAW_INTERNAL, LispNames.OPEN_STREAM_P_RAW_INTERNAL,
 				LispNames.PEEK_CHAR_RAW_INTERNAL, LispNames.READ_BYTE_RAW_INTERNAL, LispNames.READ_CHAR_RAW_INTERNAL,
-				LispNames.READ_SEQUENCE_RAW_INTERNAL, LispNames.WRITE_BYTE_RAW_INTERNAL,
-				LispNames.WRITE_LINE_RAW_INTERNAL, LispNames.WRITE_SEQUENCE_RAW_INTERNAL,
-				LispNames.WRITE_STRING_RAW_INTERNAL)) {
+				LispNames.READ_SEQUENCE_RAW_INTERNAL, LispNames.STREAM_HANDLE_P_INTERNAL,
+				LispNames.WRITE_BYTE_RAW_INTERNAL, LispNames.WRITE_LINE_RAW_INTERNAL,
+				LispNames.WRITE_SEQUENCE_RAW_INTERNAL, LispNames.WRITE_STRING_RAW_INTERNAL)) {
 			names.add(PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, member));
 		}
 		return Set.copyOf(names);

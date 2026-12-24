@@ -15,6 +15,7 @@ import am.ik.rontolisp.compiler.CompileTimeBoundp;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.CurrentPackageIntern;
 import am.ik.rontolisp.compiler.EvalReferences;
+import am.ik.rontolisp.compiler.FunctionDesignators;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.JavaClassLookup;
 import am.ik.rontolisp.compiler.TerminalDesignators;
@@ -1163,9 +1164,9 @@ final class CompileFrontend {
 		// is named only by clojure.lisp's HTTP client, and a wasm target compiles the
 		// Lisp one (the interpreter and the JVM have runtime/RontoInflate); inside the
 		// prelude, which supplies what the decoder is written over.
-		// What the forms a compiled eval runs can reach, ahead of the splices: a
-		// wrapper's
-		// body reaches the prelude. Not on --no-gc, which has no eval runtime.
+		// What the forms a compiled eval runs, and the names a computed call takes out of
+		// quoted data, can reach, ahead of the splices: a wrapper's body reaches the
+		// prelude. Not on --no-gc, which has no eval runtime.
 		UserMacroRows[] macros = { UserMacroRows.NONE };
 		List<LispVal> expanded = UserMacroExpander.expand(ObjcLibrary.withMacros(loaded), programHead, features,
 				consumed -> macros[0] = consumed, options.carriesConsumedDefinitions());
@@ -1187,18 +1188,18 @@ final class CompileFrontend {
 			.process(
 					UnicodeNormalizationLibrary
 						.process(
-								UriLibrary.process(
-										RegexLibrary.process(
-												ClojureLibrary.process(
-														SchemeLibrary
-															.process(StarlarkLibrary.process(JavaLibrary.process(
-																	noGc ? expanded
-																			: EvalReferences.process(expanded,
-																					macroRows,
-																					LispPreludeLibrary
-																						.standardFunctions()),
-																	features)), features, input.standards()),
-														!wasm, input.lowersAtRunTime(), input.linked())))),
+								UriLibrary
+									.process(
+											RegexLibrary.process(ClojureLibrary.process(
+													SchemeLibrary.process(StarlarkLibrary.process(JavaLibrary.process(
+															noGc ? expanded
+																	: EvalReferences.process(
+																			FunctionDesignators.referenceForSplices(
+																					expanded),
+																			macroRows,
+																			LispPreludeLibrary.standardFunctions()),
+															features)), features, input.standards()),
+													!wasm, input.lowersAtRunTime(), input.linked())))),
 					witBackend);
 		List<LispVal> macos = ObjcLibrary.process(AppKitLibrary.process(JsonLibrary.process(
 				LinalgLibrary.process(GeomLibrary

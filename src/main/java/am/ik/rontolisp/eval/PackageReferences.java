@@ -33,7 +33,7 @@ final class PackageReferences {
 		if (census.holdsPackage(pkg)) {
 			return true;
 		}
-		if (!census.listsMember(LispNames.IN_PACKAGE)) {
+		if (!census.holdsMember(LispNames.IN_PACKAGE)) {
 			return false;
 		}
 		String current = LispNames.CL_USER_PKG;
@@ -61,7 +61,7 @@ final class PackageReferences {
 				return true;
 			}
 		}
-		return census.listsMember(LispNames.IN_PACKAGE, LispNames.DEFPACKAGE, LispNames.USE_PACKAGE);
+		return census.holdsMember(LispNames.IN_PACKAGE, LispNames.DEFPACKAGE, LispNames.USE_PACKAGE);
 	}
 
 	private static String packageAfter(LispVal form, String current) {

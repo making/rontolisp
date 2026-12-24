@@ -8664,6 +8664,9 @@ class LispEvaluatorTest {
 		assertThat(eval("(list (special-operator-p 'defun) (and (macro-function 'defun) t)"
 				+ " (and (macro-function (intern \"WHEN\")) t) (macro-function 'car) (macro-function 'if))")
 			.print()).isEqualTo("(NIL T T NIL NIL)");
+		// A symbol of the name is asked, not the name.
+		assertThat(eval("(mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| \"IF\" nil))").print())
+			.isEqualTo("(T NIL NIL NIL NIL NIL NIL)");
 		// while is rontolisp's OWN extension, not a CL name, so macro-function answers
 		// nil for it like it does for a special operator: a code walker asking whether a
 		// library's same-named symbol is a macro to expand must get no (iterate's
@@ -13003,7 +13006,7 @@ class LispEvaluatorTest {
 		assertThat(evalMulti("""
 				(handler-case (in-package :ipe-nopkg)
 				  (package-error (e) (list (package-error-package e) (princ-to-string e))))
-				""").print()).isEqualTo("(:IPE-NOPKG \"No such package: IPE-NOPKG\")");
+				""").print()).isEqualTo("(\"IPE-NOPKG\" \"No such package: IPE-NOPKG\")");
 	}
 
 	@Test
@@ -17279,7 +17282,7 @@ class LispEvaluatorTest {
 				        (package-error (e) (list (package-error-package e) (princ-to-string e))))
 				      (handler-case (ipe-in nil) (package-error () :caught))
 				      (find-package "IPE-NOPKG"))
-				""").print()).isEqualTo("(:CAUGHT (:IPE-NOPKG \"No such package: IPE-NOPKG\") :CAUGHT NIL)");
+				""").print()).isEqualTo("(:CAUGHT (\"IPE-NOPKG\" \"No such package: IPE-NOPKG\") :CAUGHT NIL)");
 	}
 
 	@Test
@@ -17602,7 +17605,7 @@ class LispEvaluatorTest {
 				      (dpn (defpackage "DPN3" (:use "DPN-NOPE")))
 				      (dpn (defpackage "DPN4" (:use) (:import-from "DPN-NOPE" "X")))
 				      (find-package "DPN1"))
-				""").print()).isEqualTo("((:PKG :DPN1) (:PKG :DPN2) (:PKG :DPN-NOPE) (:PKG :DPN-NOPE) NIL)");
+				""").print()).isEqualTo("((:PKG :DPN1) (:PKG :DPN2) (:PKG \"DPN-NOPE\") (:PKG \"DPN-NOPE\") NIL)");
 	}
 
 	@Test
@@ -18227,7 +18230,7 @@ class LispEvaluatorTest {
 				      (handler-case (multiple-value-list (fse-in "FSE-NOPKG")) (package-error () :caught))
 				      (find-package "FSE-NOPKG"))
 				""").print())
-			.isEqualTo("(:CAUGHT (:FSE-NOPKG \"No such package: FSE-NOPKG\") :CAUGHT :CAUGHT :CAUGHT :CAUGHT NIL)");
+			.isEqualTo("(:CAUGHT (\"FSE-NOPKG\" \"No such package: FSE-NOPKG\") :CAUGHT :CAUGHT :CAUGHT :CAUGHT NIL)");
 		// The optional-system probe libraries write guards on find-package first
 		// (postmodern's json-encoder), and that answers nil.
 		assertThat(evalMulti("(and (find-package :simple-date) (find-symbol \"TIMESTAMP\" :simple-date))"))

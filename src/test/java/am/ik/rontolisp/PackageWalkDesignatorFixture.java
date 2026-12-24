@@ -71,6 +71,23 @@ public final class PackageWalkDesignatorFixture {
 					(defun pick (l &key (test #'numberp)) (find-if test l))
 					(print (pick '(1 2 3) :test 'my-even))
 					""", "2"),
+			// a parameter of a lambda in a variable; where the lambda leaves by the value
+			// of
+			// an assignment, past a binding of the name that is only called; and where it
+			// leaves by a binding written like a call
+			Map.entry(MY_EVEN + """
+					(let ((f (lambda (l &key (test #'numberp)) (find-if test l))))
+					  (print (funcall f '(1 2 3) :test 'my-even)))
+					""", "2"), Map.entry(MY_EVEN + """
+					(defun two ()
+					  (let ((f (lambda (g) (funcall g 3)))) (print (funcall f #'numberp)))
+					  (let* ((f (lambda (g) (funcall g 4))) (h (setq f (lambda (g) (funcall g 3)))))
+					    (print (mapcar h '(my-even)))))
+					(two)
+					""", "T\n(NIL)"), Map.entry(MY_EVEN + """
+					(let ((f (lambda (g) (funcall g 3))))
+					  (let ((funcall f)) (print (mapcar funcall '(my-even)))))
+					""", "(NIL)"),
 			// a variable assigned in a closure
 			Map.entry(MY_EVEN + """
 					(let ((f #'numberp))

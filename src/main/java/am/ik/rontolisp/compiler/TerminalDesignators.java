@@ -33,8 +33,9 @@ import org.jspecify.annotations.Nullable;
  * through the variable, and the variable starts as a stream value over the process's
  * streams ({@link LispLayout.Kinds#TERMINAL}) -- the program may keep it aside or build a
  * stream on it, where a {@code t} would designate the new value. {@code *query-io*} and
- * {@code *debug-io*} keep the {@code t} and so follow the variable; {@code *trace-output*}
- * does not, as SBCL's does not, and takes the standard output's stream value.
+ * {@code *debug-io*} keep the {@code t} and so follow the variable;
+ * {@code *trace-output*} does not, as SBCL's does not, and takes the standard output's
+ * stream value.
  *
  * <p>
  * {@link #seed} runs ahead of the prelude, whose selection sees what it writes;
@@ -165,8 +166,9 @@ public final class TerminalDesignators {
 			boolean assigned = switch (operator) {
 				case LispNames.SETQ, LispNames.SETF, LispNames.PSETQ, LispNames.PSETF -> places(parts, 2);
 				case LispNames.SHIFTF, LispNames.ROTATEF -> places(parts, 1);
-				case LispNames.MULTIPLE_VALUE_SETQ -> parts.size() > 1 && parts.get(1) instanceof LispCons variables
-						&& variables.isProperList() && variables.toList().stream().anyMatch(TerminalDesignators::isPlace);
+				case LispNames.MULTIPLE_VALUE_SETQ ->
+					parts.size() > 1 && parts.get(1) instanceof LispCons variables && variables.isProperList()
+							&& variables.toList().stream().anyMatch(TerminalDesignators::isPlace);
 				case LispNames.SET -> parts.size() > 1 && isQuotedVariable(parts.get(1));
 				default -> false;
 			};
@@ -203,8 +205,8 @@ public final class TerminalDesignators {
 	// Whether quoted data holds the variable: the bindings of a thread the program makes.
 	private static boolean quotesVariable(LispVal form, boolean quoted) {
 		LispVal rest = form;
-		boolean data = quoted
-				|| (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && LispNames.isQuote(head.name()));
+		boolean data = quoted || (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.isQuote(head.name()));
 		while (rest instanceof LispCons cons) {
 			if (quotesVariable(cons.car(), data)) {
 				return true;

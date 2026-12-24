@@ -12,43 +12,35 @@ import am.ik.wasm.WasmWriter;
  * optional stream argument).
  *
  * <p>
- * A string stream is a NEGATIVE i31 handle whose absolute value is the address of a
- * 12-byte record bump-allocated in linear memory -- a real WASI file descriptor is never
- * negative, so every stream-taking built-in can dispatch on the sign. An output record is
- * {@code [kind=1][slot][len]}: {@code slot} indexes the module-global table of per-stream
- * byte BUFFERS, and {@code len} counts the content bytes written so far. A buffer is a
- * {@code $str_bytes} GC array holding the same quote-framed bytes a string does -- the
- * leading {@code "} at index 0, the content at {@code [1, 1+len)} -- so
- * {@code _str_stream_contents} is one {@code array.copy} out and every append is one
- * {@code array.copy} in, into a buffer that DOUBLES when it runs out
- * ({@code _ostream_room}). Nothing a write produces lives in linear memory: what a stream
- * costs is GC-heap bytes the engine reclaims, and the arena sees only the 12-byte record.
- * An input record is {@code [kind=0][cursor][end]} over a persistent linear COPY of the
- * source string's content bytes (one copy per stream, not per read); {@code _read_line}
- * (and therefore {@code _read}, which loops over it) consumes it line by line. In a
- * program that asks {@code file-position}, the input record is 16 bytes,
- * {@code [kind=0][cursor][end][start]}: the start is what a character position counts
- * from, and nothing else can recover it ({@link #emitPositionQueryArm}).
- *
- * <p>
- * {@code _close} hands an output record's slot back to a free list threaded through the
- * table itself, so a resident reactor opening one stream per request keeps a bounded
- * number of them; the record's 12 bytes stay where the bump allocator put them (they are
- * NOT recycled -- a freed record would be handed out again by the arena reset a host
- * performs between calls, and the two allocators would then alias). A closed record's
- * slot is set to -1, so writing to a closed string stream traps at the table read rather
- * than corrupting whichever stream inherited its slot.
+ * A string stream's handle is a GC record of its own type, where a WASI file descriptor
+ * is an i31, so every stream-taking built-in dispatches on the type, and the engine
+ * reclaims a stream nobody holds. Nothing of one lives in linear memory, which a host's
+ * {@code __ronto_alloc_reset} hands out again.
+ * <ul>
+ * <li>{@code TYPE_STR_OSTREAM {buffer, length}}: the content written so far is the
+ * buffer's first {@code length} bytes, bare UTF-8 without a string's frame quotes, so
+ * every append is one {@code array.copy} into a buffer that doubles when it runs out
+ * ({@code _ostream_room}) and {@code _str_stream_contents} one out. {@code _close} drops
+ * the buffer: writing to a closed string stream traps on the null.</li>
+ * <li>{@code TYPE_STR_ISTREAM {bytes, cursor}}: the source string's own
+ * {@code $str_bytes}, which nothing writes in place, and the index of the next byte to
+ * read. The content lies between the frame quotes, so a cursor starts at 1 and ends on
+ * the array's last byte.</li>
+ * </ul>
  */
 final class WasmStringStreamRuntimeBuilder {
 
-	/** The frame byte a string's -- and a stream buffer's -- content sits between. */
+	/** The frame byte a string's content sits between. */
 	private static final int QUOTE = 0x22;
 
-	/** Capacity a stream's byte buffer starts at; it doubles from there. */
+	/** Capacity a stream's byte buffer starts at; it at least doubles from there. */
 	private static final int INITIAL_CAPACITY = 16;
 
-	/** Slots the output-buffer table starts with; it doubles from there. */
-	private static final int INITIAL_SLOTS = 8;
+	/** The fields of {@code TYPE_STR_ISTREAM}. */
+	private static final int BYTES = 0, CURSOR = 1;
+
+	/** The fields of {@code TYPE_STR_OSTREAM}. */
+	private static final int BUFFER = 0, LENGTH = 1;
 
 	private WasmStringStreamRuntimeBuilder() {
 	}
@@ -56,10 +48,10 @@ final class WasmStringStreamRuntimeBuilder {
 	/**
 	 * Builds the _write_stream_str(str, stream) function body -- the routing sink of the
 	 * print-family optional stream argument and the write-string built-in. Writes the
-	 * string content (without the surrounding quotes): a negative handle appends to the
-	 * output record's byte buffer, a non-negative i31 handle is a WASI fd written via
-	 * fd_write, and anything else (nil, the symbol t) goes to standard output through
-	 * _write_str (which keeps the fresh-line tracking). Returns the string.
+	 * string content (without the surrounding quotes): a string output stream's record
+	 * takes it into its byte buffer, an i31 handle is a WASI fd written via fd_write, and
+	 * anything else (nil, the symbol t) goes to standard output through _write_str (which
+	 * keeps the fresh-line tracking). Returns the string.
 	 * @param lineStarts whether a descriptor's line start is kept for
 	 * {@code _fresh_line_stream}
 	 * @return the function body bytes
@@ -67,15 +59,20 @@ final class WasmStringStreamRuntimeBuilder {
 	static byte[] buildWriteStreamStrBody(boolean charvecPossible, boolean lineStarts) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// params: STR=0 (ref), STREAM=1 (ref) ; i32 locals: OFF=2, LEN=3, H=4, REC=5,
-		// ISFD=6 ; ref local NSTR=7 (the rendered form the write reads -- STR itself is
-		// returned, so a character vector argument keeps its identity)
-		w.write(2);
-		w.write(5);
+		// params: STR=0 (ref), STREAM=1 (ref) ; i32 locals: OFF=2, LEN=3, H=4 ; ref local
+		// NSTR=5 (the rendered form the write reads -- STR itself is returned, so a
+		// character vector argument keeps its identity) ; OUT=6 (the record), SRC=7
+		// (the string's bytes)
+		w.write(4);
+		w.write(3);
 		w.write(Type.I32);
 		w.write(1);
 		w.writeRefType(true, Type.EQ.code());
-		final int STR = 0, STREAM = 1, OFF = 2, LEN = 3, H = 4, REC = 5, ISFD = 6, NSTR = 7;
+		w.write(1);
+		w.writeRefType(true, WasmLispCompiler.TYPE_STR_OSTREAM);
+		w.write(1);
+		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
+		final int STR = 0, STREAM = 1, OFF = 2, LEN = 3, H = 4, NSTR = 5, OUT = 6, SRC = 7;
 		final int IOV = WasmLispCompiler.IOV_OFFSET;
 		final int NWRITTEN = WasmLispCompiler.NWRITTEN_OFFSET;
 
@@ -88,40 +85,10 @@ final class WasmStringStreamRuntimeBuilder {
 		// output stream copies GC array to GC array and must not touch linear memory at
 		// all, while the two fd sinks below share one staging copy at HEAP_PTR (which is
 		// never advanced past -- they consume it immediately).
-		getLocal(w, STREAM);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, STREAM);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, STREAM);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		setLocal(w, H);
-		// negative handle: append the content to the output record's buffer
-		getLocal(w, H);
-		i32(w, 0);
-		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		getLocal(w, H);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, REC);
-		emitContentLength(w, NSTR, LEN);
-		emitAppend(w, REC, LEN, () -> {
-			getLocal(w, NSTR);
-			WasmEmitHelper.emitStrBytesArray(w);
-		}, () -> i32(w, 1));
-		getLocal(w, STR);
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		// non-negative handle: a real WASI fd
-		i32(w, 1);
-		setLocal(w, ISFD);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
+		emitRecordArm(w, STREAM, WasmLispCompiler.TYPE_STR_OSTREAM, OUT, () -> {
+			emitAppendString(w, NSTR, OUT, SRC, LEN);
+			getLocal(w, STR);
+		});
 		// off = HEAP_PTR + 1 ; len = _str_to_mem - 2 (the content, without the quotes)
 		loadMem32(w, WasmLispCompiler.HEAP_PTR_ADDR);
 		i32(w, 1);
@@ -133,8 +100,11 @@ final class WasmStringStreamRuntimeBuilder {
 		i32(w, 2);
 		w.write(Instruction.I32_SUB);
 		setLocal(w, LEN);
-		getLocal(w, ISFD);
+		refTest(w, STREAM, Type.I31.code());
 		w.write(Instruction.IF, 0x40);
+		getLocal(w, STREAM);
+		WasmEmitHelper.castI31GetS(w);
+		setLocal(w, H);
 		// fd_write(h, iov(off, len))
 		i32(w, IOV);
 		getLocal(w, OFF);
@@ -179,197 +149,35 @@ final class WasmStringStreamRuntimeBuilder {
 	}
 
 	/**
-	 * Builds the _make_str_ostream() function body: bump-allocates an output record
-	 * {@code [kind=1][slot][len=0]}, claims a table slot (the free list first, a fresh
-	 * one second -- growing the table when it runs out) and puts a quote-framed byte
-	 * buffer in it, then returns the negative i31 handle.
-	 * @param tableGlobal the module global holding the output-buffer table
+	 * Builds the _make_str_ostream() function body: a record over an empty buffer.
 	 * @return the function body bytes
 	 */
-	static byte[] buildMakeOutputStreamBody(int tableGlobal) {
+	static byte[] buildMakeOutputStreamBody() {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// no params ; i32 locals: REC=0, SLOT=1, HEAD=2 ; TBL=3, NEWTBL=4 (the table) ;
-		// BUF=5 (the stream's bytes)
-		w.write(3);
-		w.write(3);
-		w.write(Type.I32);
-		w.write(2);
-		w.writeRefType(true, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		w.write(1);
-		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
-		final int REC = 0, SLOT = 1, HEAD = 2, TBL = 3, NEWTBL = 4, BUF = 5;
-
-		emitAllocRecord(w, REC);
-		// kind = 1 (output), len = 0 (the slot is stored last, once it is known)
-		getLocal(w, REC);
-		i32(w, 1);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		getLocal(w, REC);
-		i32(w, 8);
-		w.write(Instruction.I32_ADD);
-		i32(w, 0);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		// The table exists from the first stream on, never before it.
-		getGlobal(w, tableGlobal);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.IF, 0x40);
-		i32(w, INITIAL_SLOTS);
-		arrayNewDefault(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		setGlobal(w, tableGlobal);
-		w.write(Instruction.END);
-		getGlobal(w, tableGlobal);
-		refCast(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		setLocal(w, TBL);
-		// head = the free list (a slot index + 1; 0 is the empty list)
-		loadMem32(w, WasmLispCompiler.OSTREAM_FREE_ADDR);
-		setLocal(w, HEAD);
-		getLocal(w, HEAD);
-		w.write(Instruction.IF, 0x40);
-		// pop it: the freed slot's own entry holds the rest of the list
-		getLocal(w, HEAD);
-		i32(w, 1);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, SLOT);
-		i32(w, WasmLispCompiler.OSTREAM_FREE_ADDR);
-		getLocal(w, TBL);
-		getLocal(w, SLOT);
-		arrayGet(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		w.write(Instruction.ELSE);
-		// a fresh slot off the high-water mark
-		loadMem32(w, WasmLispCompiler.OSTREAM_SLOT_ADDR);
-		setLocal(w, SLOT);
-		i32(w, WasmLispCompiler.OSTREAM_SLOT_ADDR);
-		getLocal(w, SLOT);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		// ... doubling the table when the fresh slot is past its end
-		getLocal(w, SLOT);
-		getLocal(w, TBL);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
-		w.write(Instruction.I32_GE_U);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, TBL);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
-		i32(w, 1);
-		w.write(Instruction.I32_SHL);
-		arrayNewDefault(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		setLocal(w, NEWTBL);
-		getLocal(w, NEWTBL);
-		i32(w, 0);
-		getLocal(w, TBL);
-		i32(w, 0);
-		getLocal(w, TBL);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
-		arrayCopy(w, WasmLispCompiler.TYPE_HASH_BUCKETS, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		getLocal(w, NEWTBL);
-		setGlobal(w, tableGlobal);
-		getLocal(w, NEWTBL);
-		setLocal(w, TBL);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		// table[slot] = a fresh buffer carrying the leading frame quote
+		w.write(0);
 		i32(w, INITIAL_CAPACITY);
 		arrayNewDefault(w, WasmLispCompiler.TYPE_STR_BYTES);
-		setLocal(w, BUF);
-		getLocal(w, BUF);
 		i32(w, 0);
-		i32(w, QUOTE);
-		arraySet(w, WasmLispCompiler.TYPE_STR_BYTES);
-		getLocal(w, TBL);
-		getLocal(w, SLOT);
-		getLocal(w, BUF);
-		arraySet(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		// rec.slot = slot
-		getLocal(w, REC);
-		i32(w, 4);
-		w.write(Instruction.I32_ADD);
-		getLocal(w, SLOT);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		emitReturnHandle(w, REC);
+		structNew(w, WasmLispCompiler.TYPE_STR_OSTREAM);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
 
 	/**
-	 * Builds the _make_str_istream(str) function body: bump-allocates an input record
-	 * {@code [kind=0][cursor][end]} over the string's content bytes (without the
-	 * surrounding quotes) and returns the negative i31 handle.
+	 * Builds the _make_str_istream(str) function body: a record over the string's own
+	 * bytes, its cursor behind the opening quote.
 	 * @return the function body bytes
 	 */
 	static byte[] buildMakeInputStreamBody() {
-		return buildMakeInputStreamBody(false);
-	}
-
-	/**
-	 * {@link #buildMakeInputStreamBody()}, with the record's START kept in a fourth field
-	 * when {@code file-position} can be asked of the stream.
-	 * @param withStart whether the record is {@code [kind][cursor][end][start]}
-	 * @return the function body bytes
-	 */
-	static byte[] buildMakeInputStreamBody(boolean withStart) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// param: STR=0 (ref) ; i32 locals: REC=1, OFF=2, LEN=3
-		w.write(1);
-		w.write(3);
-		w.write(Type.I32);
-		final int STR = 0, REC = 1, OFF = 2, LEN = 3;
-
-		// The source string's bytes live on the GC heap: copy them into a PERSISTENT
-		// linear
-		// buffer at HEAP_PTR (the input record's cursor/end are read incrementally over
-		// the
-		// stream's lifetime, so the bytes must outlive this call), then point cursor/end
-		// into the copy. off = HEAP_PTR ; len = _str_to_mem(str, off) ; HEAP_PTR = off +
-		// len.
-		loadMem32(w, WasmLispCompiler.HEAP_PTR_ADDR);
-		setLocal(w, OFF);
-		getLocal(w, STR);
-		getLocal(w, OFF);
-		WasmEmitHelper.emitStrToMemCall(w);
-		setLocal(w, LEN);
-		i32(w, WasmLispCompiler.HEAP_PTR_ADDR);
-		getLocal(w, OFF);
-		getLocal(w, LEN);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		emitAllocRecord(w, REC, withStart ? 16 : 12);
-		if (withStart) {
-			// start = off + 1
-			getLocal(w, REC);
-			i32(w, 12);
-			w.write(Instruction.I32_ADD);
-			getLocal(w, OFF);
-			i32(w, 1);
-			w.write(Instruction.I32_ADD);
-			w.write(Instruction.I32_STORE, 0x02, 0x00);
-		}
-		// kind = 0 (input), cursor = off + 1, end = off + len - 1
-		getLocal(w, REC);
-		i32(w, 0);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		getLocal(w, REC);
-		i32(w, 4);
-		w.write(Instruction.I32_ADD);
-		getLocal(w, OFF);
+		// param: STR=0 (ref)
+		w.write(0);
+		getLocal(w, 0);
+		WasmEmitHelper.emitStrBytesArray(w);
 		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		getLocal(w, REC);
-		i32(w, 8);
-		w.write(Instruction.I32_ADD);
-		getLocal(w, OFF);
-		getLocal(w, LEN);
-		w.write(Instruction.I32_ADD);
-		i32(w, 1);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		emitReturnHandle(w, REC);
+		structNew(w, WasmLispCompiler.TYPE_STR_ISTREAM);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
@@ -378,326 +186,584 @@ final class WasmStringStreamRuntimeBuilder {
 	 * Builds the _str_stream_contents(stream) function body: copies the output record's
 	 * buffer into one fresh quote-framed heap string and CLEARS the record (CL's
 	 * {@code get-output-stream-string} answers what was accumulated AND empties the
-	 * stream, so a second call sees only what was written after the first).
+	 * stream, so a second call sees only what was written after the first). The buffer
+	 * stays, so the writes after this one reuse it.
 	 * @return the function body bytes
 	 */
 	static byte[] buildContentsBody() {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// param: STREAM=0 (ref) ; i32 locals: REC=1, LEN=2, ID=3 ; BUF=4, OUT=5
-		w.write(2);
+		// param: STREAM=0 (ref) ; i32 locals: LEN=1, SIZE=2, ID=3 ; OUT=4 (the record),
+		// RESULT=5
+		w.write(3);
 		w.write(3);
 		w.write(Type.I32);
-		w.write(2);
+		w.write(1);
+		w.writeRefType(true, WasmLispCompiler.TYPE_STR_OSTREAM);
+		w.write(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
-		final int STREAM = 0, REC = 1, LEN = 2, ID = 3, BUF = 4, OUT = 5;
+		final int STREAM = 0, LEN = 1, SIZE = 2, ID = 3, OUT = 4, RESULT = 5;
 
-		// rec = -i31.get_s(stream) ; len = rec.len
-		i32(w, 0);
 		getLocal(w, STREAM);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, REC);
-		loadRecLen(w, REC);
+		refCast(w, WasmLispCompiler.TYPE_STR_OSTREAM);
+		teeLocal(w, OUT);
+		outField(w, LENGTH);
 		setLocal(w, LEN);
-		// The buffer, asked for room for nothing -- which is room for the CLOSING quote
-		// (_ostream_room's reserve is len + n + 2, the two frame quotes included), so
-		// the result is the buffer's first len + 2 bytes verbatim.
-		getLocal(w, REC);
-		i32(w, 0);
-		emitRoomCall(w);
-		refCast(w, WasmLispCompiler.TYPE_STR_BYTES);
-		setLocal(w, BUF);
-		getLocal(w, BUF);
-		getLocal(w, LEN);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		i32(w, QUOTE);
-		arraySet(w, WasmLispCompiler.TYPE_STR_BYTES);
-		getLocal(w, LEN);
-		i32(w, 2);
-		w.write(Instruction.I32_ADD);
-		arrayNewDefault(w, WasmLispCompiler.TYPE_STR_BYTES);
-		setLocal(w, OUT);
+		emitStringOf(w, () -> {
+			getLocal(w, OUT);
+			outField(w, BUFFER);
+		}, () -> i32(w, 0), LEN, SIZE, RESULT);
 		getLocal(w, OUT);
 		i32(w, 0);
-		getLocal(w, BUF);
-		i32(w, 0);
-		getLocal(w, LEN);
-		i32(w, 2);
-		w.write(Instruction.I32_ADD);
-		arrayCopy(w, WasmLispCompiler.TYPE_STR_BYTES, WasmLispCompiler.TYPE_STR_BYTES);
-		// CLEAR the record; the buffer stays, so the writes after this one reuse it.
-		getLocal(w, REC);
-		i32(w, 8);
-		w.write(Instruction.I32_ADD);
-		i32(w, 0);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		// The contents is a runtime string, so it gets a fresh counter id (what
-		// _str_fresh would have stamped, without its linear detour).
-		WasmStringRuntimeBuilder.emitNextStringId(w, ID);
-		// return struct.new TYPE_STRING (id, len + 2, out, ci = 0, cb = 1, cc = -1)
-		getLocal(w, ID);
-		getLocal(w, LEN);
-		i32(w, 2);
-		w.write(Instruction.I32_ADD);
-		getLocal(w, OUT);
-		WasmStringRuntimeBuilder.emitSeedCursor(w);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STRING);
+		setOutField(w, LENGTH);
+		WasmStringRuntimeBuilder.emitRuntimeString(w, SIZE, RESULT, ID);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
 
 	/**
-	 * Builds the {@code _ostream_room(rec, n)} function body: answers the output record's
-	 * byte buffer, guaranteed to hold {@code rec.len + n + 2} bytes -- the content
-	 * written so far, {@code n} bytes about to be appended, and the two frame quotes.
-	 * Doubling from {@link #INITIAL_CAPACITY}, so appending {@code k} bytes one at a time
-	 * copies {@code O(k)} bytes in total rather than allocating per write.
-	 * @param tableGlobal the module global holding the output-buffer table
-	 * @return the function body bytes (signature {@code (i32,i32)->(ref null eq)},
-	 * TYPE_RAT_NEW)
+	 * Emits {@code result = } a fresh {@code $str_bytes} holding {@code count} bytes of
+	 * another between the frame quotes, and {@code size = } its length. The contents of
+	 * an output stream and the line of an input one are runtime strings over it
+	 * ({@link WasmStringRuntimeBuilder#emitRuntimeString}).
+	 * @param w the writer for the function body being emitted
+	 * @param pushSource emits the source array
+	 * @param pushFrom emits the first byte's index in it
+	 * @param count the i32 local holding the byte count
+	 * @param size the i32 local to set to the framed length
+	 * @param result the {@code $str_bytes} local to set
 	 */
-	static byte[] buildOstreamRoomBody(int tableGlobal) {
+	static void emitStringOf(WasmWriter w, Runnable pushSource, Runnable pushFrom, int count, int size, int result) {
+		// result = array.new '"' (count + 2) ; result[1 .. 1 + count) = the bytes
+		i32(w, QUOTE);
+		getLocal(w, count);
+		i32(w, 2);
+		w.write(Instruction.I32_ADD);
+		teeLocal(w, size);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		teeLocal(w, result);
+		i32(w, 1);
+		pushSource.run();
+		pushFrom.run();
+		getLocal(w, count);
+		arrayCopy(w, WasmLispCompiler.TYPE_STR_BYTES, WasmLispCompiler.TYPE_STR_BYTES);
+	}
+
+	/**
+	 * Builds the {@code _ostream_room(stream, n)} function body: counts {@code n} more
+	 * content bytes into the record's length and answers its buffer, which has the room
+	 * for them -- the caller stores them at {@code length - n}. A buffer that runs out is
+	 * replaced by one twice what is needed, so appending {@code k} bytes one at a time
+	 * copies {@code O(k)} bytes in total rather than allocating per write.
+	 * @return the function body bytes (signature {@code TYPE_OSTREAM_ROOM})
+	 */
+	static byte[] buildOstreamRoomBody() {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// params: REC=0, N=1 ; i32 locals: NEED=2, CAP=3 ; BUF=4, NEW=5
+		// params: OUT=0 (the record), N=1 ; i32 local: NEED=2 ; NEW=3
 		w.write(2);
-		w.write(2);
+		w.write(1);
 		w.write(Type.I32);
-		w.write(2);
+		w.write(1);
 		w.writeRefType(true, WasmLispCompiler.TYPE_STR_BYTES);
-		final int REC = 0, N = 1, NEED = 2, CAP = 3, BUF = 4, NEW = 5;
+		final int OUT = 0, N = 1, NEED = 2, NEW = 3;
 
-		// buf = table[rec.slot] (a closed record's slot is -1, and traps here)
-		emitTable(w, tableGlobal);
-		loadRecSlot(w, REC);
-		arrayGet(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		refCast(w, WasmLispCompiler.TYPE_STR_BYTES);
-		setLocal(w, BUF);
-		// need = rec.len + n + 2
-		loadRecLen(w, REC);
+		// if ((need = out.length + n) > out.buffer.length) -- a closed record has no
+		// buffer, and traps here
+		getLocal(w, OUT);
+		outField(w, LENGTH);
 		getLocal(w, N);
 		w.write(Instruction.I32_ADD);
-		i32(w, 2);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, NEED);
-		getLocal(w, BUF);
+		teeLocal(w, NEED);
+		getLocal(w, OUT);
+		outField(w, BUFFER);
 		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
-		getLocal(w, NEED);
-		w.write(Instruction.I32_LT_U);
+		w.write(Instruction.I32_GT_U);
 		w.write(Instruction.IF, 0x40);
-		// cap = the smallest power of two >= max(INITIAL_CAPACITY, need); because the
-		// old capacity is one too, that is always at least a doubling.
-		i32(w, INITIAL_CAPACITY);
-		setLocal(w, CAP);
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, CAP);
 		getLocal(w, NEED);
-		w.write(Instruction.I32_GE_U);
-		w.write(Instruction.BR_IF, 1);
-		getLocal(w, CAP);
 		i32(w, 1);
 		w.write(Instruction.I32_SHL);
-		setLocal(w, CAP);
-		w.write(Instruction.BR, 0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		getLocal(w, CAP);
 		arrayNewDefault(w, WasmLispCompiler.TYPE_STR_BYTES);
-		setLocal(w, NEW);
-		// carry over the leading quote plus the content written so far
-		getLocal(w, NEW);
+		teeLocal(w, NEW);
 		i32(w, 0);
-		getLocal(w, BUF);
+		getLocal(w, OUT);
+		outField(w, BUFFER);
 		i32(w, 0);
-		loadRecLen(w, REC);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
+		getLocal(w, OUT);
+		outField(w, LENGTH);
 		arrayCopy(w, WasmLispCompiler.TYPE_STR_BYTES, WasmLispCompiler.TYPE_STR_BYTES);
-		emitTable(w, tableGlobal);
-		loadRecSlot(w, REC);
+		getLocal(w, OUT);
 		getLocal(w, NEW);
-		arraySet(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		getLocal(w, NEW);
-		setLocal(w, BUF);
+		setOutField(w, BUFFER);
 		w.write(Instruction.END);
-		getLocal(w, BUF);
+		getLocal(w, OUT);
+		getLocal(w, NEED);
+		setOutField(w, LENGTH);
+		getLocal(w, OUT);
+		outField(w, BUFFER);
 		w.write(Instruction.END);
 		return body.toByteArray();
 	}
 
 	/**
-	 * Emits the append of {@code count} bytes of a {@code $str_bytes} array to an output
-	 * record's buffer. Also used by the {@code _write_line} string-stream branch.
+	 * Emits a string stream's arm of a function that takes a stream designator: where the
+	 * ref local holds a record of the type, {@code answer} leaves the function's answer
+	 * on the stack and the function returns it; anything else falls through. The test and
+	 * the cast are one branch, which {@code WasmRefTypeFolder} takes away with the arm
+	 * where the module makes no such record.
 	 * @param w the writer for the function body being emitted
-	 * @param recLocal the i32 local holding the record address
-	 * @param countLocal the i32 local holding the byte count (read twice, so a local)
-	 * @param pushSrc emits the source {@code $str_bytes} array
-	 * @param pushSrcFrom emits the source byte offset
+	 * @param stream the ref local holding the stream argument
+	 * @param type {@code TYPE_STR_ISTREAM} or {@code TYPE_STR_OSTREAM}
+	 * @param record the local of that type to set to the record
+	 * @param answer emits the arm
 	 */
-	static void emitAppend(WasmWriter w, int recLocal, int countLocal, Runnable pushSrc, Runnable pushSrcFrom) {
-		getLocal(w, recLocal);
-		getLocal(w, countLocal);
-		emitRoomCall(w);
-		refCast(w, WasmLispCompiler.TYPE_STR_BYTES);
+	static void emitRecordArm(WasmWriter w, int stream, int type, int record, Runnable answer) {
+		w.write(Instruction.BLOCK);
+		w.writeRefType(true, Type.EQ.code());
+		getLocal(w, stream);
+		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
+		w.write(0x01); // from nullable, to non-null
+		w.writeUnsignedLeb128(0);
+		w.writeHeapType(Type.EQ.code());
+		w.writeHeapType(type);
+		setLocal(w, record);
+		answer.run();
+		w.write(Instruction.RETURN);
+		w.write(Instruction.END);
+		w.write(Instruction.DROP);
+	}
+
+	/**
+	 * Emits the append of a string's content to an output record. Also used by the
+	 * {@code _write_line} string-stream branch.
+	 * @param w the writer for the function body being emitted
+	 * @param str the ref local holding the string
+	 * @param out the {@code TYPE_STR_OSTREAM} local holding the record
+	 * @param src a {@code $str_bytes} scratch local
+	 * @param count an i32 scratch local
+	 */
+	static void emitAppendString(WasmWriter w, int str, int out, int src, int count) {
+		// count = the content's bytes, the string's without the two quotes
+		getLocal(w, str);
+		WasmEmitHelper.emitStrBytesArray(w);
+		teeLocal(w, src);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+		i32(w, 2);
+		w.write(Instruction.I32_SUB);
+		setLocal(w, count);
+		emitRoom(w, out, () -> getLocal(w, count));
+		getLocal(w, src);
 		i32(w, 1);
-		loadRecLen(w, recLocal);
-		w.write(Instruction.I32_ADD);
-		pushSrc.run();
-		pushSrcFrom.run();
-		getLocal(w, countLocal);
+		getLocal(w, count);
 		arrayCopy(w, WasmLispCompiler.TYPE_STR_BYTES, WasmLispCompiler.TYPE_STR_BYTES);
-		emitAdvanceLen(w, recLocal, () -> getLocal(w, countLocal));
 	}
 
 	/**
 	 * Emits the append of ONE literal byte to an output record's buffer -- the newline a
 	 * {@code write-line} / {@code fresh-line} owes the stream.
 	 * @param w the writer for the function body being emitted
-	 * @param recLocal the i32 local holding the record address
+	 * @param out the {@code TYPE_STR_OSTREAM} local holding the record
 	 * @param value the byte to append
 	 */
-	static void emitAppendByte(WasmWriter w, int recLocal, int value) {
-		getLocal(w, recLocal);
-		i32(w, 1);
-		emitRoomCall(w);
-		refCast(w, WasmLispCompiler.TYPE_STR_BYTES);
-		i32(w, 1);
-		loadRecLen(w, recLocal);
-		w.write(Instruction.I32_ADD);
+	static void emitAppendByte(WasmWriter w, int out, int value) {
+		emitRoom(w, out, () -> i32(w, 1));
 		i32(w, value);
 		arraySet(w, WasmLispCompiler.TYPE_STR_BYTES);
-		emitAdvanceLen(w, recLocal, () -> i32(w, 1));
+	}
+
+	/** Pushes the buffer with room for n more bytes, and the index they start at. */
+	private static void emitRoom(WasmWriter w, int out, Runnable pushN) {
+		getLocal(w, out);
+		pushN.run();
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_OSTREAM_ROOM);
+		getLocal(w, out);
+		outField(w, LENGTH);
+		pushN.run();
+		w.write(Instruction.I32_SUB);
 	}
 
 	/**
-	 * Emits {@code _close}'s output-record branch: hands the record's table slot back to
-	 * the free list (threaded through the table's own entries as i31s) so a resident
-	 * reactor's stream count stays bounded, and marks the record closed -- kind 2, slot
-	 * -1, so a double close is a no-op and a write after one traps at the table read
-	 * instead of landing in whichever stream inherited the slot.
+	 * Emits {@code _close}'s output-record branch: the record's buffer is dropped, so a
+	 * second close is a no-op and a write after one traps.
 	 * @param w the writer for the function body being emitted
-	 * @param recLocal the i32 local holding the record address (the handle, negated)
-	 * @param slotLocal a free i32 local for the record's slot
-	 * @param tableGlobal the module global holding the output-buffer table
+	 * @param stream the ref local holding the record as a value
 	 */
-	static void emitCloseOutputRecord(WasmWriter w, int recLocal, int slotLocal, int tableGlobal) {
-		getLocal(w, recLocal);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		i32(w, 1);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		loadRecSlot(w, recLocal);
-		setLocal(w, slotLocal);
-		// table[slot] = the rest of the free list ; the free list = this slot
-		emitTable(w, tableGlobal);
-		getLocal(w, slotLocal);
-		loadMem32(w, WasmLispCompiler.OSTREAM_FREE_ADDR);
-		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-		arraySet(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		i32(w, WasmLispCompiler.OSTREAM_FREE_ADDR);
-		getLocal(w, slotLocal);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		getLocal(w, recLocal);
-		i32(w, 2);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		getLocal(w, recLocal);
-		i32(w, 4);
-		w.write(Instruction.I32_ADD);
-		i32(w, -1);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
+	static void emitCloseOutputRecord(WasmWriter w, int stream) {
+		getLocal(w, stream);
+		refCast(w, WasmLispCompiler.TYPE_STR_OSTREAM);
+		w.write(Instruction.REF_NULL);
+		w.writeHeapType(WasmLispCompiler.TYPE_STR_BYTES);
+		setOutField(w, BUFFER);
+	}
+
+	/**
+	 * Pushes whether the ref local holds a string stream's record, of either direction.
+	 */
+	static void emitIsStringStream(WasmWriter w, int stream) {
+		refTest(w, stream, WasmLispCompiler.TYPE_STR_ISTREAM);
+		refTest(w, stream, WasmLispCompiler.TYPE_STR_OSTREAM);
+		w.write(Instruction.I32_OR);
+	}
+
+	/**
+	 * Pushes whether the ref local holds a stream's native handle
+	 * ({@link am.ik.rontolisp.LispNames#STREAM_HANDLE_P_INTERNAL}).
+	 */
+	static void emitIsHandle(WasmWriter w, int stream) {
+		refTest(w, stream, Type.I31.code());
+		emitIsStringStream(w, stream);
+		w.write(Instruction.I32_OR);
+	}
+
+	/**
+	 * Pushes the WASI descriptor of the stream designator in a ref local, behind the arm
+	 * of a string stream: an i31 handle's own, else the standard stream. The test is "is
+	 * a handle", not "is nil": nil and the symbol t, what a standard variable holds by
+	 * default, both mean the standard stream.
+	 * @param w the writer for the function body being emitted
+	 * @param stream the ref local holding the designator
+	 * @param standard the descriptor of the standard stream
+	 */
+	static void emitDescriptor(WasmWriter w, int stream, int standard) {
+		refTest(w, stream, Type.I31.code());
+		w.write(Instruction.IF, Type.I32.code());
+		getLocal(w, stream);
+		WasmEmitHelper.castI31GetS(w);
+		w.write(Instruction.ELSE);
+		i32(w, standard);
 		w.write(Instruction.END);
 	}
 
 	/**
-	 * Emits {@code rec = heap; grow(rec + 12); heap = rec + 12} -- the shared 12-byte
-	 * record allocation.
+	 * Pushes the WASI descriptor a byte is read from or written to: a string stream takes
+	 * none, so its is a negative one, which every host call refuses.
+	 * @param w the writer for the function body being emitted
+	 * @param stream the ref local holding the designator
+	 * @param standard the descriptor of the standard stream
 	 */
-	private static void emitAllocRecord(WasmWriter w, int recLocal) {
-		emitAllocRecord(w, recLocal, 12);
+	static void emitByteDescriptor(WasmWriter w, int stream, int standard) {
+		emitIsStringStream(w, stream);
+		w.write(Instruction.IF, Type.I32.code());
+		// not -1, whose key the empty pushback has (WasmUtf8StreamDecoder.emitHeld)
+		i32(w, -2);
+		w.write(Instruction.ELSE);
+		emitDescriptor(w, stream, standard);
+		w.write(Instruction.END);
 	}
 
 	/**
-	 * Emits {@code rec = heap; grow(rec + size); heap = rec + size}.
+	 * Emits {@code return null} -- a bulk transfer's "declined" -- where the ref local
+	 * holds a string stream's record, which has no descriptor.
 	 */
-	private static void emitAllocRecord(WasmWriter w, int recLocal, int size) {
-		loadMem32(w, WasmLispCompiler.HEAP_PTR_ADDR);
-		setLocal(w, recLocal);
-		WasmEmitHelper.emitGrowHeapTo(w, () -> {
-			getLocal(w, recLocal);
-			i32(w, size);
-			w.write(Instruction.I32_ADD);
-		});
-		i32(w, WasmLispCompiler.HEAP_PTR_ADDR);
-		getLocal(w, recLocal);
-		i32(w, size);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
+	static void emitDeclineStringStream(WasmWriter w, int stream) {
+		emitIsStringStream(w, stream);
+		w.write(Instruction.IF, 0x40);
+		emitReturnNil(w);
+		w.write(Instruction.END);
 	}
 
 	/**
-	 * The locals the two {@code file-position} arms work in: five i32 scratch locals and
-	 * one {@code (ref null $str_bytes)} for an output record's buffer. The arms answer
-	 * and RETURN from the enclosing body, or fall through when the handle is not a string
-	 * stream's.
+	 * The locals {@link #emitReadCharArm} works in: the record, its bytes, and i32 ones.
 	 *
-	 * @param rec the record address
-	 * @param p a byte cursor
-	 * @param n a character count
-	 * @param end a byte bound, or the target index of a set
-	 * @param bound the byte bound of an output record's buffer
-	 * @param buf an output record's buffer
+	 * @param in the {@code TYPE_STR_ISTREAM} record
+	 * @param bytes the {@code $str_bytes} it reads
+	 * @param next the index behind the bytes taken
+	 * @param code the code point
+	 * @param left the bytes of the sequence still to take, its lead byte included
 	 */
-	record PositionLocals(int rec, int p, int n, int end, int bound, int buf) {
+	record ReadCharLocals(int in, int bytes, int next, int code, int left) {
+	}
+
+	/**
+	 * Emits {@code _read_char}'s string-stream arm: the character at the record's cursor,
+	 * which moves behind it, or at the end of the string what {@code onEof} answers. A
+	 * sequence the string ends in is its lead byte alone, and so is a byte that leads
+	 * none: the cursor never leaves the content.
+	 * @param w the body being emitted
+	 * @param stream the ref local holding the stream argument
+	 * @param l the locals
+	 * @param onEof emits the end of file, which leaves the function
+	 */
+	static void emitReadCharArm(WasmWriter w, int stream, ReadCharLocals l, Runnable onEof) {
+		emitRecordArm(w, stream, WasmLispCompiler.TYPE_STR_ISTREAM, l.in(), () -> emitNextChar(w, l, onEof));
+	}
+
+	// The body of emitReadCharArm: the character at the record's cursor.
+	private static void emitNextChar(WasmWriter w, ReadCharLocals l, Runnable onEof) {
+		getLocal(w, l.in());
+		inField(w, BYTES);
+		setLocal(w, l.bytes());
+		// next = cursor + 1 ; the cursor on the closing quote is the end
+		getLocal(w, l.in());
+		inField(w, CURSOR);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		teeLocal(w, l.next());
+		getLocal(w, l.bytes());
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+		w.write(Instruction.I32_GE_U);
+		w.write(Instruction.IF, 0x40);
+		onEof.run();
+		w.write(Instruction.END);
+		getLocal(w, l.bytes());
+		getLocal(w, l.in());
+		inField(w, CURSOR);
+		byteAt(w);
+		teeLocal(w, l.code());
+		i32(w, 0xC0);
+		w.write(Instruction.I32_GE_U);
+		w.write(Instruction.IF, Type.I32.code());
+		// left = the leading ones of the byte, the length of the sequence it leads
+		getLocal(w, l.code());
+		i32(w, 0xFF);
+		w.write(Instruction.I32_XOR);
+		w.write(Instruction.I32_CLZ);
+		i32(w, 24);
+		w.write(Instruction.I32_SUB);
+		teeLocal(w, l.left());
+		getLocal(w, l.next());
+		w.write(Instruction.I32_ADD);
+		getLocal(w, l.bytes());
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+		w.write(Instruction.I32_LE_U);
+		w.write(Instruction.ELSE);
+		i32(w, 0);
+		w.write(Instruction.END);
+		w.write(Instruction.IF, 0x40);
+		// code = the lead's payload, then six bits of each byte behind it
+		getLocal(w, l.code());
+		i32(w, 0x7F);
+		getLocal(w, l.left());
+		w.write(Instruction.I32_SHR_U);
+		w.write(Instruction.I32_AND);
+		setLocal(w, l.code());
+		w.write(Instruction.LOOP, 0x40);
+		getLocal(w, l.code());
+		i32(w, 6);
+		w.write(Instruction.I32_SHL);
+		getLocal(w, l.bytes());
+		getLocal(w, l.next());
+		byteAt(w);
+		i32(w, 0x3F);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.I32_OR);
+		setLocal(w, l.code());
+		emitIncrement(w, l.next());
+		getLocal(w, l.left());
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		teeLocal(w, l.left());
+		i32(w, 1);
+		w.write(Instruction.I32_GT_U);
+		w.write(Instruction.BR_IF, 0);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		getLocal(w, l.in());
+		getLocal(w, l.next());
+		setInField(w, CURSOR);
+		getLocal(w, l.code());
+		structNew(w, WasmLispCompiler.TYPE_CHAR);
+	}
+
+	/**
+	 * Emits {@code _peek_char}'s string-stream arm: what {@code _read_char} answers, the
+	 * cursor put back behind it.
+	 * @param w the body being emitted
+	 * @param stream the ref local holding the stream argument, the first of three
+	 * @param in a {@code TYPE_STR_ISTREAM} scratch local
+	 * @param cursor an i32 scratch local
+	 */
+	static void emitPeekCharArm(WasmWriter w, int stream, int in, int cursor) {
+		emitRecordArm(w, stream, WasmLispCompiler.TYPE_STR_ISTREAM, in, () -> {
+			getLocal(w, in);
+			inField(w, CURSOR);
+			setLocal(w, cursor);
+			getLocal(w, stream);
+			getLocal(w, stream + 1);
+			getLocal(w, stream + 2);
+			w.write(Instruction.CALL);
+			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_READ_CHAR);
+			getLocal(w, in);
+			getLocal(w, cursor);
+			setInField(w, CURSOR);
+		});
+	}
+
+	/**
+	 * The locals {@link #emitReadLineArm} works in: the record, its bytes and the line's,
+	 * and i32 ones.
+	 *
+	 * @param in the {@code TYPE_STR_ISTREAM} record
+	 * @param bytes the {@code $str_bytes} it reads
+	 * @param line the {@code $str_bytes} of the answer
+	 * @param end the index of the closing quote, then the answer's id
+	 * @param pos the index of the byte that ends the line
+	 * @param count the line's bytes
+	 * @param size the answer's bytes
+	 */
+	record ReadLineLocals(int in, int bytes, int line, int end, int pos, int count, int size) {
+	}
+
+	/**
+	 * Emits {@code _read_line}'s string-stream arm: the bytes from the record's cursor to
+	 * the next newline or the end as a fresh string, one trailing carriage return
+	 * stripped (CRLF parity with the descriptor path), the cursor moved behind the
+	 * newline; nil where nothing is left.
+	 * @param w the body being emitted
+	 * @param stream the ref local holding the stream argument
+	 * @param l the locals
+	 * @param recordsLineEnd whether the line's missing-newline-p is left in
+	 * {@link WasmLispCompiler#READ_LINE_END_ADDR}
+	 */
+	static void emitReadLineArm(WasmWriter w, int stream, ReadLineLocals l, boolean recordsLineEnd) {
+		emitRecordArm(w, stream, WasmLispCompiler.TYPE_STR_ISTREAM, l.in(), () -> emitNextLine(w, l, recordsLineEnd));
+	}
+
+	// The body of emitReadLineArm: the line at the record's cursor.
+	private static void emitNextLine(WasmWriter w, ReadLineLocals l, boolean recordsLineEnd) {
+		getLocal(w, l.in());
+		inField(w, BYTES);
+		teeLocal(w, l.bytes());
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		setLocal(w, l.end());
+		getLocal(w, l.in());
+		inField(w, CURSOR);
+		teeLocal(w, l.pos());
+		getLocal(w, l.end());
+		w.write(Instruction.I32_GE_U);
+		w.write(Instruction.IF, 0x40);
+		emitReturnNil(w);
+		w.write(Instruction.END);
+		// while (pos < end && bytes[pos] != '\n') pos++
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.LOOP, 0x40);
+		getLocal(w, l.pos());
+		getLocal(w, l.end());
+		w.write(Instruction.I32_GE_U);
+		w.write(Instruction.BR_IF, 1);
+		getLocal(w, l.bytes());
+		getLocal(w, l.pos());
+		byteAt(w);
+		i32(w, '\n');
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.BR_IF, 1);
+		emitIncrement(w, l.pos());
+		w.write(Instruction.BR, 0);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
+		if (recordsLineEnd) {
+			// memory[READ_LINE_END_ADDR] = pos >= end: no newline ended the line
+			i32(w, WasmLispCompiler.READ_LINE_END_ADDR);
+			getLocal(w, l.pos());
+			getLocal(w, l.end());
+			w.write(Instruction.I32_GE_U);
+			w.write(Instruction.I32_STORE, 0x02, 0x00);
+		}
+		// count = pos - cursor, less one where that is not 0 and a '\r' ends the line
+		getLocal(w, l.pos());
+		getLocal(w, l.in());
+		inField(w, CURSOR);
+		w.write(Instruction.I32_SUB);
+		teeLocal(w, l.count());
+		getLocal(w, l.count());
+		i32(w, 0);
+		w.write(Instruction.I32_NE);
+		getLocal(w, l.bytes());
+		getLocal(w, l.pos());
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		byteAt(w);
+		i32(w, '\r');
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_AND);
+		w.write(Instruction.I32_SUB);
+		setLocal(w, l.count());
+		emitStringOf(w, () -> getLocal(w, l.bytes()), () -> {
+			getLocal(w, l.in());
+			inField(w, CURSOR);
+		}, l.count(), l.size(), l.line());
+		// cursor = pos + (pos < end), behind the newline
+		getLocal(w, l.in());
+		getLocal(w, l.pos());
+		getLocal(w, l.pos());
+		getLocal(w, l.end());
+		w.write(Instruction.I32_LT_U);
+		w.write(Instruction.I32_ADD);
+		setInField(w, CURSOR);
+		WasmStringRuntimeBuilder.emitRuntimeString(w, l.size(), l.line(), l.end());
+	}
+
+	/**
+	 * Pushes whether the string input stream in a ref local has a character left.
+	 * @param w the writer for the function body being emitted
+	 * @param stream the ref local holding the record as a value
+	 */
+	static void emitHasNext(WasmWriter w, int stream) {
+		// cursor + 1 < bytes.length
+		getLocal(w, stream);
+		refCast(w, WasmLispCompiler.TYPE_STR_ISTREAM);
+		inField(w, CURSOR);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		getLocal(w, stream);
+		refCast(w, WasmLispCompiler.TYPE_STR_ISTREAM);
+		inField(w, BYTES);
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+		w.write(Instruction.I32_LT_U);
+	}
+
+	/**
+	 * The locals the two {@code file-position} arms work in. The arms answer and RETURN
+	 * from the enclosing body, or fall through when the stream is not a string stream.
+	 *
+	 * @param p an i32 byte cursor
+	 * @param n an i32 character count
+	 * @param end the i32 byte bound of the content
+	 * @param bytes the {@code $str_bytes} the content is in
+	 */
+	record PositionLocals(int p, int n, int end, int bytes) {
 	}
 
 	/**
 	 * Emits {@code _file_position}'s string-stream arm ({@code .kb/read-load-streams.md},
-	 * "String streams"): for a NEGATIVE handle, an input record answers the characters
-	 * between its start and its cursor, an output record the characters written since it
-	 * was last emptied, a closed output record nil. A character is every byte that is not
-	 * a UTF-8 continuation byte.
+	 * "String streams"): an input record answers the characters its cursor has passed, an
+	 * output record the characters written since it was last emptied, a closed one nil. A
+	 * character is every byte that is not a UTF-8 continuation byte.
 	 * @param w the body being emitted
-	 * @param fdLocal the i32 local holding the handle
+	 * @param stream the ref local holding the stream argument
 	 * @param l the scratch locals
 	 */
-	static void emitPositionQueryArm(WasmWriter w, int fdLocal, PositionLocals l) {
-		getLocal(w, fdLocal);
+	static void emitPositionQueryArm(WasmWriter w, int stream, PositionLocals l) {
+		emitIsStringStream(w, stream);
+		w.write(Instruction.IF, 0x40);
+		emitContent(w, stream, l, () -> {
+			getLocal(w, stream);
+			refCast(w, WasmLispCompiler.TYPE_STR_ISTREAM);
+			inField(w, CURSOR);
+		});
 		i32(w, 0);
-		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		getLocal(w, fdLocal);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, l.rec());
-		// kind 0: count [start, cursor)
-		getLocal(w, l.rec());
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		emitLoadField(w, l.rec(), 12);
-		setLocal(w, l.p());
-		emitLoadField(w, l.rec(), 4);
-		setLocal(w, l.end());
-		emitCountLinearChars(w, l);
-		emitReturnCount(w, l.n());
+		setLocal(w, l.n());
+		w.write(Instruction.BLOCK, 0x40);
+		w.write(Instruction.LOOP, 0x40);
+		getLocal(w, l.p());
+		getLocal(w, l.end());
+		w.write(Instruction.I32_GE_U);
+		w.write(Instruction.BR_IF, 1);
+		getLocal(w, l.n());
+		emitLeadsCharacter(w, l);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, l.n());
+		emitIncrement(w, l.p());
+		w.write(Instruction.BR, 0);
 		w.write(Instruction.END);
-		// kind 1: count the buffer's content bytes [1, 1 + len)
-		getLocal(w, l.rec());
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		i32(w, 1);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		emitCountBufferChars(w, l);
-		emitReturnCount(w, l.n());
 		w.write(Instruction.END);
-		emitReturnNil(w);
+		getLocal(w, l.n());
+		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
+		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
 	}
 
@@ -705,199 +771,123 @@ final class WasmStringStreamRuntimeBuilder {
 	 * Emits {@code _file_position_set}'s string-stream arm: an input record moves its
 	 * cursor to the character index -- {@code -1} is the end, what {@code :end} is
 	 * rewritten to -- and answers t, or nil for an index past the end; an output record
-	 * answers t only where it already is (its length, or {@code -1}); anything else, and
-	 * a position that is not a fixnum, nil.
+	 * answers t only where it already is (its length, or {@code -1}); a closed one, and a
+	 * position that is not a fixnum, nil.
 	 * @param w the body being emitted
-	 * @param posLocal the ref local holding the position argument
-	 * @param fdLocal the i32 local holding the handle
+	 * @param pos the ref local holding the position argument
+	 * @param stream the ref local holding the stream argument
 	 * @param l the scratch locals
 	 */
-	static void emitPositionSetArm(WasmWriter w, int posLocal, int fdLocal, PositionLocals l) {
-		getLocal(w, fdLocal);
-		i32(w, 0);
-		w.write(Instruction.I32_LT_S);
+	static void emitPositionSetArm(WasmWriter w, int pos, int stream, PositionLocals l) {
+		emitIsStringStream(w, stream);
 		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		getLocal(w, fdLocal);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, l.rec());
 		// the target index; a position that is not a fixnum cannot be one
-		getLocal(w, posLocal);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
+		refTest(w, pos, Type.I31.code());
 		w.write(Instruction.I32_EQZ);
 		w.write(Instruction.IF, 0x40);
 		emitReturnNil(w);
 		w.write(Instruction.END);
-		getLocal(w, posLocal);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
-		setLocal(w, l.end());
-		// kind 0: walk from the start to the index
-		getLocal(w, l.rec());
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.IF, 0x40);
-		// -1: cursor = end
-		getLocal(w, l.end());
+		getLocal(w, pos);
+		WasmEmitHelper.castI31GetS(w);
+		setLocal(w, l.n());
+		emitContent(w, stream, l, () -> {
+			getLocal(w, l.bytes());
+			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
+			i32(w, 1);
+			w.write(Instruction.I32_SUB);
+		});
+		getLocal(w, l.n());
 		i32(w, -1);
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.IF, 0x40);
-		getLocal(w, l.rec());
-		i32(w, 4);
-		w.write(Instruction.I32_ADD);
-		emitLoadField(w, l.rec(), 8);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		emitReturnT(w);
-		w.write(Instruction.END);
 		getLocal(w, l.end());
-		i32(w, 0);
-		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.IF, 0x40);
-		emitReturnNil(w);
-		w.write(Instruction.END);
-		// n = the index still to walk ; p = start
-		getLocal(w, l.end());
-		setLocal(w, l.n());
-		emitLoadField(w, l.rec(), 12);
 		setLocal(w, l.p());
+		w.write(Instruction.ELSE);
+		// p stops at the lead byte with n characters in front of it, or at the end with
+		// that many counted; short of it (a negative n is never reached): nil
 		w.write(Instruction.BLOCK, 0x40);
 		w.write(Instruction.LOOP, 0x40);
+		getLocal(w, l.p());
+		getLocal(w, l.end());
+		w.write(Instruction.I32_GE_U);
+		w.write(Instruction.IF, 0x40);
 		getLocal(w, l.n());
 		w.write(Instruction.I32_EQZ);
-		w.write(Instruction.BR_IF);
-		w.writeUnsignedLeb128(1);
-		// past the end with characters still to go: nil
-		getLocal(w, l.p());
-		emitLoadField(w, l.rec(), 8);
-		w.write(Instruction.I32_GE_U);
-		w.write(Instruction.IF, 0x40);
+		w.write(Instruction.BR_IF, 2);
 		emitReturnNil(w);
 		w.write(Instruction.END);
-		// one character: the lead byte, then its continuation bytes
-		emitIncrement(w, l.p());
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, l.p());
-		emitLoadField(w, l.rec(), 8);
-		w.write(Instruction.I32_GE_U);
-		w.write(Instruction.BR_IF);
-		w.writeUnsignedLeb128(1);
-		getLocal(w, l.p());
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		i32(w, 0xC0);
-		w.write(Instruction.I32_AND);
-		i32(w, 0x80);
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.BR_IF);
-		w.writeUnsignedLeb128(1);
-		emitIncrement(w, l.p());
-		w.write(Instruction.BR);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
+		emitLeadsCharacter(w, l);
+		w.write(Instruction.IF, 0x40);
+		getLocal(w, l.n());
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.BR_IF, 2);
 		getLocal(w, l.n());
 		i32(w, 1);
 		w.write(Instruction.I32_SUB);
 		setLocal(w, l.n());
-		w.write(Instruction.BR);
-		w.writeUnsignedLeb128(0);
+		w.write(Instruction.END);
+		emitIncrement(w, l.p());
+		w.write(Instruction.BR, 0);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
-		getLocal(w, l.rec());
-		i32(w, 4);
-		w.write(Instruction.I32_ADD);
+		w.write(Instruction.END);
+		refTest(w, stream, WasmLispCompiler.TYPE_STR_ISTREAM);
+		w.write(Instruction.IF, 0x40);
+		getLocal(w, stream);
+		refCast(w, WasmLispCompiler.TYPE_STR_ISTREAM);
 		getLocal(w, l.p());
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		emitReturnT(w);
-		w.write(Instruction.END);
-		// kind 1: t at its own length or at -1
-		getLocal(w, l.rec());
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-		i32(w, 1);
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
+		setInField(w, CURSOR);
+		w.write(Instruction.ELSE);
+		getLocal(w, l.p());
 		getLocal(w, l.end());
-		i32(w, -1);
-		w.write(Instruction.I32_EQ);
+		w.write(Instruction.I32_NE);
 		w.write(Instruction.IF, 0x40);
-		emitReturnT(w);
-		w.write(Instruction.END);
-		emitCountBufferChars(w, l);
-		getLocal(w, l.n());
-		getLocal(w, l.end());
-		w.write(Instruction.I32_EQ);
-		w.write(Instruction.IF, 0x40);
-		emitReturnT(w);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
 		emitReturnNil(w);
 		w.write(Instruction.END);
-	}
-
-	/** n = the characters of linear bytes [p, end); p is consumed. */
-	private static void emitCountLinearChars(WasmWriter w, PositionLocals l) {
-		i32(w, 0);
-		setLocal(w, l.n());
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, l.p());
-		getLocal(w, l.end());
-		w.write(Instruction.I32_GE_U);
-		w.write(Instruction.BR_IF);
-		w.writeUnsignedLeb128(1);
-		getLocal(w, l.n());
-		getLocal(w, l.p());
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		emitIsLeadByte(w);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, l.n());
-		emitIncrement(w, l.p());
-		w.write(Instruction.BR);
-		w.writeUnsignedLeb128(0);
 		w.write(Instruction.END);
+		emitReturnTrue(w);
 		w.write(Instruction.END);
 	}
 
-	/** n = the characters of an output record's content, buffer bytes [1, 1 + len). */
-	private static void emitCountBufferChars(WasmWriter w, PositionLocals l) {
-		// The buffer, asked for room for nothing (the _str_stream_contents idiom).
-		getLocal(w, l.rec());
-		i32(w, 0);
-		emitRoomCall(w);
-		refCast(w, WasmLispCompiler.TYPE_STR_BYTES);
-		setLocal(w, l.buf());
+	/**
+	 * Sets {@code bytes}, {@code p} and {@code end} to the array a string stream's
+	 * content is in and its bounds, the end of an input one's as given; returns nil for a
+	 * closed output record.
+	 */
+	private static void emitContent(WasmWriter w, int stream, PositionLocals l, Runnable pushInputEnd) {
+		refTest(w, stream, WasmLispCompiler.TYPE_STR_ISTREAM);
+		w.write(Instruction.IF, 0x40);
+		getLocal(w, stream);
+		refCast(w, WasmLispCompiler.TYPE_STR_ISTREAM);
+		inField(w, BYTES);
+		setLocal(w, l.bytes());
 		i32(w, 1);
 		setLocal(w, l.p());
-		loadRecLen(w, l.rec());
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, l.bound());
-		i32(w, 0);
-		setLocal(w, l.n());
-		w.write(Instruction.BLOCK, 0x40);
-		w.write(Instruction.LOOP, 0x40);
-		getLocal(w, l.p());
-		getLocal(w, l.bound());
-		w.write(Instruction.I32_GE_U);
-		w.write(Instruction.BR_IF);
-		w.writeUnsignedLeb128(1);
-		getLocal(w, l.n());
-		getLocal(w, l.buf());
-		getLocal(w, l.p());
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
-		emitIsLeadByte(w);
-		w.write(Instruction.I32_ADD);
-		setLocal(w, l.n());
-		emitIncrement(w, l.p());
-		w.write(Instruction.BR);
-		w.writeUnsignedLeb128(0);
+		pushInputEnd.run();
+		setLocal(w, l.end());
+		w.write(Instruction.ELSE);
+		getLocal(w, stream);
+		refCast(w, WasmLispCompiler.TYPE_STR_OSTREAM);
+		outField(w, BUFFER);
+		teeLocal(w, l.bytes());
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.IF, 0x40);
+		emitReturnNil(w);
 		w.write(Instruction.END);
+		i32(w, 0);
+		setLocal(w, l.p());
+		getLocal(w, stream);
+		refCast(w, WasmLispCompiler.TYPE_STR_OSTREAM);
+		outField(w, LENGTH);
+		setLocal(w, l.end());
 		w.write(Instruction.END);
 	}
 
-	private static void emitIsLeadByte(WasmWriter w) {
+	/** Pushes whether the byte at {@code p} is no UTF-8 continuation byte. */
+	private static void emitLeadsCharacter(WasmWriter w, PositionLocals l) {
+		getLocal(w, l.bytes());
+		getLocal(w, l.p());
+		byteAt(w);
 		i32(w, 0xC0);
 		w.write(Instruction.I32_AND);
 		i32(w, 0x80);
@@ -911,47 +901,20 @@ final class WasmStringStreamRuntimeBuilder {
 		setLocal(w, local);
 	}
 
-	private static void emitLoadField(WasmWriter w, int recLocal, int offset) {
-		getLocal(w, recLocal);
-		i32(w, offset);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
-	}
-
-	private static void emitReturnCount(WasmWriter w, int nLocal) {
-		getLocal(w, nLocal);
-		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-		w.write(Instruction.RETURN);
-	}
-
 	private static void emitReturnNil(WasmWriter w) {
 		w.write(Instruction.REF_NULL);
 		w.writeHeapType(Type.EQ.code());
 		w.write(Instruction.RETURN);
 	}
 
-	private static void emitReturnT(WasmWriter w) {
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_T_SYM);
-		w.write(Instruction.RETURN);
-	}
-
-	/** Emits {@code return ref.i31(0 - rec)} -- the negative string-stream handle. */
-	private static void emitReturnHandle(WasmWriter w, int recLocal) {
-		i32(w, 0);
-		getLocal(w, recLocal);
-		w.write(Instruction.I32_SUB);
-		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
-	}
-
 	/**
 	 * Builds the {@code _fresh_line_stream(dest)} body: fresh-line for an explicit or
 	 * redirected destination. nil / the symbol t is standard output (the
-	 * {@code LINE_START_ADDR} tracking); a negative i31 handle (a string-stream record)
-	 * appends a newline only when the last byte written is not one (an empty record is at
-	 * a line start); a non-negative i31 handle (a WASI fd) writes one only when its byte
-	 * in the line table is set ({@link #buildLineMarkBody}). Answers t when it wrote the
-	 * newline, nil when it did not.
+	 * {@code LINE_START_ADDR} tracking); a string output stream's record appends a
+	 * newline only when the last byte written is not one (an empty record is at a line
+	 * start); an i31 handle (a WASI fd) writes one only when its byte in the line table
+	 * is set ({@link #buildLineMarkBody}). Answers t when it wrote the newline, nil when
+	 * it did not.
 	 * @param newlineOff the linear-memory offset of the static {@code "\n"} literal
 	 * @param lineTable the module global holding the line table
 	 * @return the function body bytes
@@ -959,60 +922,44 @@ final class WasmStringStreamRuntimeBuilder {
 	static byte[] buildFreshLineStreamBody(int newlineOff, int lineTable) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
-		// params: DEST=0 (ref) ; i32 locals: H=1, REC=2, LEN=3
+		// params: DEST=0 (ref) ; i32 local: H=1 ; OUT=2 (the record)
+		w.write(2);
 		w.write(1);
-		w.write(3);
 		w.write(Type.I32);
-		final int DEST = 0, H = 1, REC = 2, LEN = 3;
+		w.write(1);
+		w.writeRefType(true, WasmLispCompiler.TYPE_STR_OSTREAM);
+		final int DEST = 0, H = 1, OUT = 2;
 		final int IOV = WasmLispCompiler.IOV_OFFSET;
 		final int NWRITTEN = WasmLispCompiler.NWRITTEN_OFFSET;
-		// if (dest is a non-null i31)
-		getLocal(w, DEST);
-		w.write(Instruction.REF_IS_NULL);
-		w.write(Instruction.I32_EQZ);
+		emitRecordArm(w, DEST, WasmLispCompiler.TYPE_STR_OSTREAM, OUT, () -> {
+			// A record nothing was written to is AT a line start; otherwise the last
+			// content byte decides.
+			getLocal(w, OUT);
+			outField(w, LENGTH);
+			w.write(Instruction.IF, 0x40);
+			getLocal(w, OUT);
+			outField(w, BUFFER);
+			getLocal(w, OUT);
+			outField(w, LENGTH);
+			i32(w, 1);
+			w.write(Instruction.I32_SUB);
+			byteAt(w);
+			i32(w, 10);
+			w.write(Instruction.I32_NE);
+			w.write(Instruction.IF, 0x40);
+			emitAppendByte(w, OUT, 10);
+			emitReturnTrue(w);
+			w.write(Instruction.END);
+			w.write(Instruction.END);
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ.code());
+		});
+		refTest(w, DEST, Type.I31.code());
 		w.write(Instruction.IF, 0x40);
 		getLocal(w, DEST);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31.code());
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, DEST);
-		refCast(w, Type.I31.code());
-		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
+		WasmEmitHelper.castI31GetS(w);
 		setLocal(w, H);
-		// negative handle: the string-stream record
-		getLocal(w, H);
-		i32(w, 0);
-		w.write(Instruction.I32_LT_S);
-		w.write(Instruction.IF, 0x40);
-		i32(w, 0);
-		getLocal(w, H);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, REC);
-		loadRecLen(w, REC);
-		setLocal(w, LEN);
-		// A record nothing was written to is AT a line start; otherwise the last content
-		// byte sits at buffer index len (index 0 is the leading frame quote).
-		getLocal(w, LEN);
-		w.write(Instruction.IF, 0x40);
-		getLocal(w, REC);
-		i32(w, 0);
-		emitRoomCall(w);
-		refCast(w, WasmLispCompiler.TYPE_STR_BYTES);
-		getLocal(w, LEN);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
-		i32(w, 10);
-		w.write(Instruction.I32_NE);
-		w.write(Instruction.IF, 0x40);
-		emitAppendByte(w, REC, 10);
-		emitReturnTrue(w);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
-		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
-		// non-negative handle: a real WASI fd, past column 0 when the table says so
+		// a WASI fd, past column 0 when the table says so
 		getGlobal(w, lineTable);
 		w.write(Instruction.REF_IS_NULL);
 		w.write(Instruction.I32_EQZ);
@@ -1023,8 +970,7 @@ final class WasmStringStreamRuntimeBuilder {
 		w.write(Instruction.IF, 0x40);
 		emitLineTable(w, lineTable);
 		getLocal(w, H);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
+		byteAt(w);
 		w.write(Instruction.IF, 0x40);
 		emitLineTable(w, lineTable);
 		getLocal(w, H);
@@ -1047,10 +993,7 @@ final class WasmStringStreamRuntimeBuilder {
 		w.write(Instruction.END);
 		w.write(Instruction.END);
 		w.write(Instruction.END);
-		w.write(Instruction.REF_NULL);
-		w.writeHeapType(Type.EQ.code());
-		w.write(Instruction.RETURN);
-		w.write(Instruction.END);
+		emitReturnNil(w);
 		w.write(Instruction.END);
 		// nil or the symbol t: standard output via the LINE_START tracking
 		i32(w, WasmLispCompiler.LINE_START_ADDR);
@@ -1156,52 +1099,46 @@ final class WasmStringStreamRuntimeBuilder {
 
 	// === low-level emit helpers ===
 
-	/** Emits the CONTENT byte count of a quote-framed string into {@code lenLocal}. */
-	private static void emitContentLength(WasmWriter w, int strLocal, int lenLocal) {
-		getLocal(w, strLocal);
-		WasmEmitHelper.emitStrBytesArray(w);
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_LEN);
-		i32(w, 2);
-		w.write(Instruction.I32_SUB);
-		setLocal(w, lenLocal);
+	/** Pushes whether the ref local holds a value of the heap type. */
+	private static void refTest(WasmWriter w, int local, int heapType) {
+		getLocal(w, local);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(heapType);
 	}
 
-	/** Emits {@code rec.len += <delta>}. */
-	private static void emitAdvanceLen(WasmWriter w, int recLocal, Runnable pushDelta) {
-		getLocal(w, recLocal);
-		i32(w, 8);
-		w.write(Instruction.I32_ADD);
-		loadRecLen(w, recLocal);
-		pushDelta.run();
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_STORE, 0x02, 0x00);
+	/** Pushes the byte of the {@code $str_bytes} and the index on the stack. */
+	private static void byteAt(WasmWriter w) {
+		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET_U);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_STR_BYTES);
 	}
 
-	/** Pushes the output-buffer table, cast to its array type. */
-	private static void emitTable(WasmWriter w, int tableGlobal) {
-		getGlobal(w, tableGlobal);
-		refCast(w, WasmLispCompiler.TYPE_HASH_BUCKETS);
+	/** Pushes a field of the input record on the stack. */
+	private static void inField(WasmWriter w, int field) {
+		structField(w, Instruction.STRUCT_GET, WasmLispCompiler.TYPE_STR_ISTREAM, field);
 	}
 
-	private static void emitRoomCall(WasmWriter w) {
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_OSTREAM_ROOM);
+	private static void setInField(WasmWriter w, int field) {
+		structField(w, Instruction.STRUCT_SET, WasmLispCompiler.TYPE_STR_ISTREAM, field);
 	}
 
-	/** Pushes {@code rec.slot} (output record field 1). */
-	private static void loadRecSlot(WasmWriter w, int recLocal) {
-		getLocal(w, recLocal);
-		i32(w, 4);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+	/** Pushes a field of the output record on the stack. */
+	private static void outField(WasmWriter w, int field) {
+		structField(w, Instruction.STRUCT_GET, WasmLispCompiler.TYPE_STR_OSTREAM, field);
 	}
 
-	/** Pushes {@code rec.len} (output record field 2). */
-	private static void loadRecLen(WasmWriter w, int recLocal) {
-		getLocal(w, recLocal);
-		i32(w, 8);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD, 0x02, 0x00);
+	private static void setOutField(WasmWriter w, int field) {
+		structField(w, Instruction.STRUCT_SET, WasmLispCompiler.TYPE_STR_OSTREAM, field);
+	}
+
+	private static void structField(WasmWriter w, int instruction, int type, int field) {
+		w.write(Instruction.GC_PREFIX, instruction);
+		w.writeUnsignedLeb128(type);
+		w.writeUnsignedLeb128(field);
+	}
+
+	private static void structNew(WasmWriter w, int type) {
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
+		w.writeUnsignedLeb128(type);
 	}
 
 	private static void getLocal(WasmWriter w, int slot) {
@@ -1211,6 +1148,11 @@ final class WasmStringStreamRuntimeBuilder {
 
 	private static void setLocal(WasmWriter w, int slot) {
 		w.write(Instruction.SET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+	}
+
+	private static void teeLocal(WasmWriter w, int slot) {
+		w.write(Instruction.TEE_LOCAL);
 		w.writeUnsignedLeb128(slot);
 	}
 
@@ -1227,11 +1169,6 @@ final class WasmStringStreamRuntimeBuilder {
 	private static void i32(WasmWriter w, int value) {
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(value);
-	}
-
-	private static void arrayGet(WasmWriter w, int type) {
-		w.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
-		w.writeUnsignedLeb128(type);
 	}
 
 	private static void arraySet(WasmWriter w, int type) {

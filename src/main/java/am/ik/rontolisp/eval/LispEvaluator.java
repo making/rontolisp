@@ -3804,19 +3804,9 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.USE_PACKAGE + " expects 1 or 2 arguments, got " + args.size());
 			}
-			List<String> used = new ArrayList<>();
-			// A designator or a LIST of designators, like CL.
-			if (args.get(0) instanceof LispCons list) {
-				for (LispVal element : list.toList()) {
-					used.add(packageDesignator(LispNames.USE_PACKAGE, element));
-				}
-			}
-			else if (!(args.get(0) instanceof LispNil)) {
-				used.add(packageDesignator(LispNames.USE_PACKAGE, args.get(0)));
-			}
-			String target = args.size() == 2 ? packageDesignator(LispNames.USE_PACKAGE, args.get(1))
-					: this.packageResolver.currentPackageName();
-			this.packageResolver.usePackage(used, target);
+			// SBCL looks the used packages up before the one that is to use them.
+			List<String> used = existingPackages(LispNames.USE_PACKAGE, args.get(0));
+			this.packageResolver.usePackage(used, targetPackage(LispNames.USE_PACKAGE, args));
 			return LispTrue.INSTANCE;
 		}));
 		// unuse-package: the inverse, with the same literal/computed split. The ANSI
@@ -3828,18 +3818,8 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.UNUSE_PACKAGE + " expects 1 or 2 arguments, got " + args.size());
 			}
-			List<String> used = new ArrayList<>();
-			if (args.get(0) instanceof LispCons list) {
-				for (LispVal element : list.toList()) {
-					used.add(packageDesignator(LispNames.UNUSE_PACKAGE, element));
-				}
-			}
-			else if (!(args.get(0) instanceof LispNil)) {
-				used.add(packageDesignator(LispNames.UNUSE_PACKAGE, args.get(0)));
-			}
-			String target = args.size() == 2 ? packageDesignator(LispNames.UNUSE_PACKAGE, args.get(1))
-					: this.packageResolver.currentPackageName();
-			this.packageResolver.unusePackage(used, target);
+			String target = targetPackage(LispNames.UNUSE_PACKAGE, args);
+			this.packageResolver.unusePackage(existingPackages(LispNames.UNUSE_PACKAGE, args.get(0)), target);
 			return LispTrue.INSTANCE;
 		}));
 		// export/unexport: the same split as use-package -- a literal top-level call is
@@ -3854,8 +3834,7 @@ public final class LispEvaluator {
 					throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 							name + " expects 1 or 2 arguments, got " + args.size());
 				}
-				String target = args.size() == 2 ? packageDesignator(name, args.get(1))
-						: this.packageResolver.currentPackageName();
+				String target = targetPackage(name, args);
 				// A symbol or a LIST of symbols, like CL; a symbol homed elsewhere must
 				// be accessible in the target, and a name conflict signals, both as a
 				// catchable package-error.
@@ -4153,7 +4132,7 @@ public final class LispEvaluator {
 				if (this.packageResolver.findPackageName(designator) == null) {
 					// CLHS: a designator naming no package is an error a handler
 					// catches -- not the resolver's read-time failure.
-					return signalPackageError("No such package: " + designator, designator);
+					return signalPackageError(NO_SUCH_PACKAGE + designator, args.get(1));
 				}
 				return symbolOfSpelling(this.packageResolver.internSpellingIn(designator, str.value(), true));
 			}
@@ -4182,12 +4161,7 @@ public final class LispEvaluator {
 			else if (!(args.get(0) instanceof LispNil)) {
 				names.add(packageDesignator(LispNames.SHADOW, args.get(0)));
 			}
-			String target = args.size() == 2 ? packageDesignator(LispNames.SHADOW, args.get(1))
-					: this.packageResolver.currentPackageName();
-			if (this.packageResolver.findPackageName(target) == null) {
-				return signalNoSuchPackage(LispNames.SHADOW, target);
-			}
-			this.packageResolver.shadowSymbols(names, packageName(LispNames.SHADOW, new LispString(target)));
+			this.packageResolver.shadowSymbols(names, targetPackage(LispNames.SHADOW, args));
 			return LispTrue.INSTANCE;
 		}));
 		this.globalEnv.defineFunction(LispNames.SHADOWING_IMPORT, new LispFunction(LispNames.SHADOWING_IMPORT, args -> {
@@ -4195,12 +4169,7 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.SHADOWING_IMPORT + " expects 1 or 2 arguments, got " + args.size());
 			}
-			String target = args.size() == 2 ? packageDesignator(LispNames.SHADOWING_IMPORT, args.get(1))
-					: this.packageResolver.currentPackageName();
-			if (this.packageResolver.findPackageName(target) == null) {
-				return signalNoSuchPackage(LispNames.SHADOWING_IMPORT, target);
-			}
-			target = packageName(LispNames.SHADOWING_IMPORT, new LispString(target));
+			String target = targetPackage(LispNames.SHADOWING_IMPORT, args);
 			try {
 				this.packageResolver
 					.shadowingImportSymbols(symbolSpellings(LispNames.SHADOWING_IMPORT, args.get(0), target), target);
@@ -4217,12 +4186,7 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.UNINTERN + " expects 1 or 2 arguments, got " + args.size());
 			}
-			String target = args.size() == 2 ? packageDesignator(LispNames.UNINTERN, args.get(1))
-					: this.packageResolver.currentPackageName();
-			if (this.packageResolver.findPackageName(target) == null) {
-				return signalNoSuchPackage(LispNames.UNINTERN, target);
-			}
-			target = packageName(LispNames.UNINTERN, new LispString(target));
+			String target = targetPackage(LispNames.UNINTERN, args);
 			String spelling = symbolSpelling(LispNames.UNINTERN, args.get(0), target);
 			try {
 				return this.packageResolver.uninternSymbol(spelling, target) ? LispTrue.INSTANCE : LispNil.INSTANCE;
@@ -4446,7 +4410,7 @@ public final class LispEvaluator {
 						LispNames.MAKE_PACKAGE + " expects a package name");
 			}
 			String name = packageDesignator(LispNames.MAKE_PACKAGE, args.get(0));
-			List<String> use = new ArrayList<>();
+			LispVal used = LispNil.INSTANCE;
 			List<String> nicknames = new ArrayList<>();
 			Set<String> seen = new HashSet<>();
 			for (int i = 1; i < args.size(); i += 2) {
@@ -4461,9 +4425,17 @@ public final class LispEvaluator {
 				}
 				// The first of a repeated keyword counts.
 				if (seen.add(key.name())) {
-					(uses ? use : nicknames).addAll(designatorList(LispNames.MAKE_PACKAGE, args.get(i + 1)));
+					if (uses) {
+						used = args.get(i + 1);
+					}
+					else {
+						nicknames.addAll(designatorList(LispNames.MAKE_PACKAGE, args.get(i + 1)));
+					}
 				}
 			}
+			// A package that has the name already is the failure reported first.
+			List<String> use = this.packageResolver.findGlobalPackageName(name) != null ? List.of()
+					: existingPackages(LispNames.MAKE_PACKAGE, used);
 			try {
 				return packageKeyword(this.packageResolver.createRuntimePackage(name, use, nicknames));
 			}
@@ -4474,7 +4446,7 @@ public final class LispEvaluator {
 		}));
 		this.globalEnv.defineFunction(LispNames.DELETE_PACKAGE, new LispFunction(LispNames.DELETE_PACKAGE, args -> {
 			requireSingleArg(LispNames.DELETE_PACKAGE, args);
-			String designator = packageDesignator(LispNames.DELETE_PACKAGE, args.get(0));
+			String designator = existingPackage(LispNames.DELETE_PACKAGE, args.get(0));
 			try {
 				this.packageResolver.deleteRuntimePackage(designator);
 				return LispTrue.INSTANCE;
@@ -4490,7 +4462,7 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.RENAME_PACKAGE + " expects a package, a new name and optional new nicknames");
 			}
-			String designator = packageDesignator(LispNames.RENAME_PACKAGE, args.get(0));
+			String designator = existingPackage(LispNames.RENAME_PACKAGE, args.get(0));
 			String newName = packageDesignator(LispNames.RENAME_PACKAGE, args.get(1));
 			List<String> newNicknames = args.size() == 3 ? designatorList(LispNames.RENAME_PACKAGE, args.get(2))
 					: List.of();
@@ -4506,7 +4478,7 @@ public final class LispEvaluator {
 		this.globalEnv.defineFunction(LispNames.PACKAGE_NICKNAMES,
 				new LispFunction(LispNames.PACKAGE_NICKNAMES, args -> {
 					requireSingleArg(LispNames.PACKAGE_NICKNAMES, args);
-					String designator = packageDesignator(LispNames.PACKAGE_NICKNAMES, args.get(0));
+					String designator = existingPackage(LispNames.PACKAGE_NICKNAMES, args.get(0));
 					try {
 						List<String> nicknames = this.packageResolver.standardPackageNicknames(designator);
 						LispVal out = LispNil.INSTANCE;
@@ -4590,8 +4562,7 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.IMPORT + " expects 1 or 2 arguments, got " + args.size());
 			}
-			String target = args.size() == 2 ? packageDesignator(LispNames.IMPORT, args.get(1))
-					: this.packageResolver.currentPackageName();
+			String target = targetPackage(LispNames.IMPORT, args);
 			// A symbol or a LIST of symbols, like CL; a different symbol of the same
 			// name already present in the target is a name conflict (package-error).
 			try {
@@ -10208,6 +10179,10 @@ public final class LispEvaluator {
 			String message = String.valueOf(ex.getMessage());
 			return signalPackageError(message,
 					message.startsWith(NO_SUCH_PACKAGE) ? message.substring(NO_SUCH_PACKAGE.length()) : "");
+		}
+		catch (am.ik.rontolisp.RuntimePackageException ex) {
+			// A package directive the resolver ran, which refused it.
+			return signalPackageError(String.valueOf(ex.getMessage()), ex.designator());
 		}
 		return evalResolved(
 				tail ? LispMacroExpander.spillEscapingMvProducers(dispatchingMethodedProducers(resolved)) : resolved,
@@ -17201,29 +17176,50 @@ public final class LispEvaluator {
 		return result;
 	}
 
-	/**
-	 * The UPCASED canonical name of the package a runtime designator names, signalling
-	 * {@link #signalNoSuchPackage} when it names none.
-	 */
+	/** The UPCASED canonical name of the {@link #existingPackage}. */
 	private String packageName(String operator, LispVal designator) {
-		String name = packageDesignator(operator, designator);
-		String found = this.packageResolver.findPackageName(name);
-		if (found == null) {
-			signalNoSuchPackage(operator, designator);
-			return name;
-		}
-		return found.toUpperCase(java.util.Locale.ROOT);
+		String name = existingPackage(operator, designator);
+		return java.util.Objects.requireNonNullElse(this.packageResolver.findPackageName(name), name)
+			.toUpperCase(java.util.Locale.ROOT);
 	}
 
 	/**
-	 * Signals the {@code package-error} of a package walk, a package query or
-	 * {@code package-name} over a designator that names no package, which the
-	 * {@code package} slot holds as given ({@code %no-such-package} on the compiled
-	 * backends). Never returns normally.
+	 * The name a runtime designator spells, once a package has it:
+	 * {@link #signalNoSuchPackage} when none does. As given, since the resolver looks it
+	 * up again, the current package's own nicknames first.
+	 */
+	private String existingPackage(String operator, LispVal designator) {
+		String name = packageDesignator(operator, designator);
+		if (this.packageResolver.findPackageName(name) == null) {
+			signalNoSuchPackage(operator, designator);
+		}
+		return name;
+	}
+
+	/** {@link #existingPackage} of a designator or of each of a list of them. */
+	private List<String> existingPackages(String operator, LispVal designators) {
+		if (designators instanceof LispCons list) {
+			return list.toList().stream().map(element -> existingPackage(operator, element)).toList();
+		}
+		return designators instanceof LispNil ? List.of() : List.of(existingPackage(operator, designators));
+	}
+
+	/**
+	 * The package a call of {@code (operator THING &optional PACKAGE)} changes:
+	 * {@link #existingPackage}, or the current one where the call names none.
+	 */
+	private String targetPackage(String operator, List<LispVal> args) {
+		return args.size() == 2 ? existingPackage(operator, args.get(1)) : this.packageResolver.currentPackageName();
+	}
+
+	/**
+	 * Signals the {@code package-error} of an operator over a designator that names no
+	 * package, which the {@code package} slot holds as given ({@code %no-such-package} on
+	 * the compiled backends). Never returns normally.
 	 */
 	private LispVal signalNoSuchPackage(String operator, LispVal designator) {
-		String message = operator + ": no such package: " + packageDesignator(operator, designator);
-		return eval(packageErrorForm(message, designator, false), this.globalEnv);
+		return signalPackageError(operator + ": no such package: " + packageDesignator(operator, designator),
+				designator);
 	}
 
 	/** The use list of a registered package, by canonical name. */
@@ -17301,37 +17297,46 @@ public final class LispEvaluator {
 				// The correctable case (SBCL's "INTERN it."): a CONTINUE restart that
 				// interns the name in the source package, after which the definition
 				// is tried again and finds it.
-				eval(packageErrorForm(message, ex.designator(), true), this.globalEnv);
+				eval(packageErrorForm(message, packageSlot(message, ex.designator()), true), this.globalEnv);
 				this.packageResolver.internSpellingIn(ex.designator(), missing, true);
 			}
 		}
 	}
 
-	/**
-	 * Signals a catchable {@code package-error} carrying the reason in its message and
-	 * the offending designator (upcased, keyword-shaped like {@code find-package}
-	 * answers; nil for an empty designator, which designates no package anywhere) in its
-	 * {@code package} slot. Evaluates the same typed {@code (error 'package-error ...)}
-	 * form user code signals, so the message and the condition the handlers see are
-	 * identical to the compiled backends' prelude path; never returns normally.
-	 * @param message the reason text
-	 * @param designator the offending package designator as given
-	 * @return nothing (always throws)
-	 */
-	/**
-	 * The member-table operators' ({@code shadow} / {@code shadowing-import} /
-	 * {@code unintern}) answer to a designator naming no package: a catchable
-	 * {@code package-error} spelled as the compiled backends' {@code %runtime-package-op}
-	 * spells it.
-	 */
-	private LispVal signalNoSuchPackage(String operator, String designator) {
-		return signalPackageError(operator + ": no such package: " + designator, designator);
-	}
-
+	/** The text a form that names a package which does not exist fails with. */
 	private static final String NO_SUCH_PACKAGE = "No such package: ";
 
-	private LispVal signalPackageError(String message, String designator) {
+	/**
+	 * Signals a catchable {@code package-error} of a package the failed operation knows
+	 * by name ({@link #packageSlot}); never returns normally.
+	 * @param message the reason text
+	 * @param name the offending package's name
+	 * @return nothing (always throws)
+	 */
+	private LispVal signalPackageError(String message, String name) {
+		return signalPackageError(message, packageSlot(message, name));
+	}
+
+	/**
+	 * Evaluates the same typed {@code (error 'package-error ...)} form user code signals,
+	 * so the message and the condition the handlers see are identical to the compiled
+	 * backends' prelude path; never returns normally.
+	 */
+	private LispVal signalPackageError(String message, LispVal designator) {
 		return eval(packageErrorForm(message, designator, false), this.globalEnv);
+	}
+
+	/**
+	 * What the {@code package} slot of a failure over a package's name holds: the name of
+	 * a package that does not exist, the package -- the keyword {@code find-package}
+	 * answers -- of any other, and nil for the empty name.
+	 */
+	private static LispVal packageSlot(String message, String name) {
+		if (name.isEmpty()) {
+			return LispNil.INSTANCE;
+		}
+		return message.startsWith(NO_SUCH_PACKAGE) ? new LispString(name)
+				: packageKeyword(name.toUpperCase(java.util.Locale.ROOT));
 	}
 
 	/**
@@ -17339,12 +17344,6 @@ public final class LispEvaluator {
 	 * with {@code continuable} it is wrapped in a {@code restart-case} offering
 	 * {@code continue}, which returns normally.
 	 */
-	private LispVal packageErrorForm(String message, String designator, boolean continuable) {
-		return packageErrorForm(message,
-				designator.isEmpty() ? LispNil.INSTANCE : packageKeyword(designator.toUpperCase(java.util.Locale.ROOT)),
-				continuable);
-	}
-
 	private static LispVal packageErrorForm(String message, LispVal designator, boolean continuable) {
 		List<LispVal> parts = new ArrayList<>();
 		parts.add(new LispSymbol(LispNames.ERROR));
@@ -19995,7 +19994,7 @@ public final class LispEvaluator {
 			if (this.packageResolver.findPackageName(designator) == null) {
 				// CLHS: a designator naming no package (nil included) is an error a
 				// handler catches. signalPackageError does not return normally.
-				signalPackageError("No such package: " + designator, designator);
+				signalPackageError(NO_SUCH_PACKAGE + designator, args.get(1));
 				return null;
 			}
 			return this.packageResolver.accessible(designator, str.value(), this::definedInImage);

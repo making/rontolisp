@@ -142,7 +142,7 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 * {@code make-string-input-stream}, {@code make-string-output-stream} and the socket
 	 * constructors answer. Slot 0 is the BACKEND HANDLE the I/O primitives act on (a
 	 * stream table index on the interpreter and the JVM, a WASI file descriptor or a
-	 * negative string-stream record on the wasm backends); slot 1 is the {@link Kinds}
+	 * string stream's GC record on the wasm backends); slot 1 is the {@link Kinds}
 	 * keyword saying which kind of stream it is, which is what lets
 	 * {@code (typep s 'file-stream)} and {@code (typep s 'string-stream)} be told apart
 	 * identically on all four backends.
@@ -150,12 +150,11 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	 * <p>
 	 * The handle is a DECLARED slot rather than machinery so {@code equal} keeps CL's
 	 * "two streams are the same only when they are the same stream" -- a kind-only layout
-	 * would make any two file streams {@code equal}. The number is nevertheless
-	 * backend-local (a WASI fd is not a table index, and the wasm string-stream record is
-	 * a linear-memory address that moves for reasons unrelated to the program), so the
-	 * layout is {@link Kind#OPAQUE}: the printers answer the plain {@code #<STREAM>} tag
-	 * with no slots on every backend, the same text the async stream values already
-	 * carried, and the handle never reaches the output
+	 * would make any two file streams {@code equal}. The handle is nevertheless
+	 * backend-local (a WASI fd is not a table index, and a wasm string stream has no
+	 * number at all), so the layout is {@link Kind#OPAQUE}: the printers answer the plain
+	 * {@code #<STREAM>} tag with no slots on every backend, the same text the async
+	 * stream values already carried, and the handle never reaches the output
 	 * ({@code .kb/emitted-output-determinism.md}).
 	 *
 	 * <p>
