@@ -1326,7 +1326,8 @@ class JvmLispCompilerTest {
 		// walk (and so nth and second..tenth), endp and so dolist -- which checks its
 		// list's end once after the loop, CL's endp -- and char/schar.
 		// The walks used to report the landing pad's generic text or answer NIL, an index
-		// nil a NullPointerException.
+		// nil a NullPointerException. nthcdr's count is a long: one past an int answered
+		// the list itself.
 		assertThat(compileAndRun("""
 				(defun te (thunk)
 				  (handler-case (funcall thunk)
@@ -1356,6 +1357,7 @@ class JvmLispCompilerTest {
 				(print (te (lambda () (schar "ab" *te-n*))))
 				(print (te (lambda () (char "ab" 1.5))))
 				(print (te (lambda () (funcall #'char "ab" *te-n*))))
+				(print (list (nthcdr (expt 2 40) '(1 2)) (nth (- (expt 2 40)) '(1 2))))
 				""")).isEqualTo("""
 				("NTHCDR: The value 5 is not of type LIST" 5 LIST)
 				("NTHCDR: The value 5 is not of type LIST" 5 LIST)
@@ -1377,7 +1379,8 @@ class JvmLispCompilerTest {
 				("CHAR: The value NIL is not of type INTEGER" NIL INTEGER)
 				("SCHAR: The value NIL is not of type INTEGER" NIL INTEGER)
 				("CHAR: The value 1.5 is not of type INTEGER" 1.5 INTEGER)
-				("CHAR: The value NIL is not of type INTEGER" NIL INTEGER)""");
+				("CHAR: The value NIL is not of type INTEGER" NIL INTEGER)
+				(NIL 1)""");
 	}
 
 	@Test
