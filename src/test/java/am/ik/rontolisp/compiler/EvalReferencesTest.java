@@ -84,6 +84,11 @@ class EvalReferencesTest {
 		assertThat(definitions("(eval '(prog2 1 2 3))")).contains(LispNames.EVAL_EXPANSION, "%EVAL-ROW-PROG2",
 				"%EVAL-ROW-PROG1");
 		assertThat(definitions("(eval (list 'incf 'x))")).contains("%EVAL-ROW-INCF");
+		assertThat(definitions("(eval '(check-type x symbol))")).contains("%EVAL-ROW-CHECK-TYPE")
+			.doesNotContain("%EVAL-CORRECTABLE-CHECK-TYPE");
+		assertThat(definitions("(handler-bind () (eval '(check-type x symbol)))"))
+			.contains("%EVAL-CORRECTABLE-CHECK-TYPE")
+			.doesNotContain("%EVAL-CORRECTABLE-ASSERT");
 		assertThat(definitions("(compile nil '(lambda () (let* ((a 1)) a)))")).contains("%EVAL-ROW-LET*");
 		// The macro functions the program writes when it runs are asked for where it can.
 		assertThat(definitions("(eval (list 'defmacro 'm '(x) 'x))")).contains("%EVAL-ROW-DEFMACRO",

@@ -5,6 +5,7 @@ import java.lang.classfile.constantpool.Utf8Entry;
 import java.util.List;
 
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.LispMacroExpander;
 
@@ -34,7 +35,8 @@ final class JvmLoadCompiler {
 		}
 		// A file the load cannot open signals a file-error naming the designator; the
 		// expansion unwraps a pathname itself and comes back here for the raw call.
-		LispVal checked = LispMacroExpander.expandLoadFileErrorSignal(cons, ctx.mayUseInstances);
+		LispVal checked = LispMacroExpander.expandLoadFileErrorSignal(cons, ctx.mayUseInstances,
+				ctx.functions.containsKey(LispNames.LOAD_SOURCE_INTERNAL));
 		if (checked != null) {
 			JvmExprCompiler.compileExpr(checked, ctx, className);
 			return;

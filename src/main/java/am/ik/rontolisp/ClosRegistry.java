@@ -2843,6 +2843,32 @@ public final class ClosRegistry {
 		return false;
 	}
 
+	/**
+	 * The initforms and default initargs held as a call of their closure, by identity, to
+	 * the form the definition was written with.
+	 */
+	private final Map<LispVal, LispVal> writtenForms = new java.util.IdentityHashMap<>();
+
+	/**
+	 * Records what a definition was written with where the registry holds the call of a
+	 * closure over the bindings around the definition.
+	 * @param call the form held
+	 * @param written the initform or default initarg as written
+	 */
+	public void recordWrittenForm(LispVal call, LispVal written) {
+		this.writtenForms.put(call, written);
+	}
+
+	/**
+	 * The initform or default initarg a definition was written with, which the
+	 * metaobjects answer.
+	 * @param form the form held
+	 * @return the written form, {@code form} itself unless it is the call of a closure
+	 */
+	public LispVal writtenForm(LispVal form) {
+		return this.writtenForms.getOrDefault(form, form);
+	}
+
 	/** The classes a {@code defclass} gave {@code :default-initargs}, normalized. */
 	private final Set<String> defaultInitargClasses = new java.util.HashSet<>();
 
@@ -4248,9 +4274,10 @@ public final class ClosRegistry {
 		readerNames.addAll(slot.accessors());
 		return newSeededInstance(
 				direct ? STANDARD_DIRECT_SLOT_DEFINITION_NAME : STANDARD_EFFECTIVE_SLOT_DEFINITION_NAME,
-				new LispSymbol(slot.name()), initargs, slot.initformSupplied() ? slot.initform() : LispNil.INSTANCE,
-				new LispSymbol(slot.type()), symbolList(readerNames), LispNil.INSTANCE,
-				direct ? slotWriters(slot) : LispNil.INSTANCE, slotAllocation(slot));
+				new LispSymbol(slot.name()), initargs,
+				slot.initformSupplied() ? writtenForm(slot.initform()) : LispNil.INSTANCE, new LispSymbol(slot.type()),
+				symbolList(readerNames), LispNil.INSTANCE, direct ? slotWriters(slot) : LispNil.INSTANCE,
+				slotAllocation(slot));
 	}
 
 	/**

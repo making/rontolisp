@@ -404,6 +404,9 @@ public final class WasmCallSites {
 	/** The bodies another since the order of the parameters was last looked at. */
 	private final BitSet fresh = new BitSet();
 
+	/** The last order of each function that did not make the bodies smaller. */
+	private final Map<Integer, Order> refused = new HashMap<>();
+
 	private final WasmFrameEnds.Context context;
 
 	private final WasmStackTypes operands;
@@ -1590,23 +1593,28 @@ public final class WasmCallSites {
 
 		final int[] order;
 
+		/** What the one there is and this one cost the calls. */
+		final int[] costs;
+
 		/** The function's type then. */
 		int type;
 
 		/** The function's body and the ones that call it. */
 		final int[] bodies;
 
-		/** Those with the other order. */
-		final byte[][] entries;
-
 		/** What it saves, but for a type the module does not have. */
 		int saved;
 
-		Order(int function, int[] order, int[] bodies) {
+		Order(int function, int[] order, int[] costs, int[] bodies) {
 			this.function = function;
 			this.order = order;
+			this.costs = costs;
 			this.bodies = bodies;
-			this.entries = new byte[bodies.length][];
+		}
+
+		boolean asCostly(@Nullable Order other) {
+			return other != null && Arrays.equals(this.order, other.order) && Arrays.equals(this.costs, other.costs)
+					&& this.bodies.length == other.bodies.length;
 		}
 
 	}
@@ -1622,22 +1630,76 @@ public final class WasmCallSites {
 			orders.sort((a, b) -> a.saved != b.saved ? Integer.compare(b.saved, a.saved)
 					: Integer.compare(a.function, b.function));
 			BitSet used = usedTypes();
+			int types = 0;
+			List<Order> taken = new ArrayList<>();
 			for (Order order : orders) {
-				if (order.saved < MIN_SAVING + typeBytes(order.type, used)
-						|| Arrays.stream(order.bodies).anyMatch(this.fresh::get)) {
+				int type = typeBytes(order.type, used);
+				if (order.saved < MIN_SAVING + type) {
+					this.refused.put(order.function, order);
 					continue;
 				}
 				used.set(order.type);
-				this.functionTypes[order.function] = order.type;
-				for (int k = 0; k < order.bodies.length; k++) {
-					this.entries[order.bodies[k]] = order.entries[k];
-					this.fresh.set(order.bodies[k]);
-				}
+				types += type;
+				taken.add(order);
+			}
+			if (!taken.isEmpty()) {
+				take(taken, types);
+				read(this.fresh);
 				any = true;
 			}
-			read(this.fresh);
 		}
 		return any;
+	}
+
+	// Changes the bodies for all the orders at once, or for the first alone where they
+	// save less than that together: the others are looked at again then.
+	private void take(List<Order> orders, int typeBytes) {
+		List<List<Order>> of = new ArrayList<>(Collections.nCopies(this.entries.length, List.of()));
+		for (Order order : orders) {
+			for (int d : order.bodies) {
+				List<Order> one = of.get(d);
+				if (one.isEmpty()) {
+					of.set(d, one = new ArrayList<>());
+				}
+				one.add(order);
+			}
+		}
+		byte[][] entries = this.entries.clone();
+		WasmParallel.forEach(entries.length, this.threads, d -> {
+			if (!of.get(d).isEmpty()) {
+				entries[d] = ordered(d, of.get(d));
+			}
+		});
+		int saved = IntStream.range(0, entries.length).map(d -> this.entries[d].length - entries[d].length).sum();
+		if (orders.size() > 1 && saved - typeBytes < orders.get(0).saved) {
+			orders.forEach(order -> Arrays.stream(order.bodies).forEach(this.fresh::set));
+			take(orders.subList(0, 1), 0);
+			return;
+		}
+		for (Order order : orders) {
+			this.functionTypes[order.function] = order.type;
+		}
+		for (int d = 0; d < entries.length; d++) {
+			if (!of.get(d).isEmpty()) {
+				this.entries[d] = entries[d];
+				this.fresh.set(d);
+			}
+		}
+	}
+
+	private byte[] ordered(int d, List<Order> orders) {
+		int[] functionTypes = this.functionTypes.clone();
+		WasmFrameEnds.Context then = new WasmFrameEnds.Context(this.types, functionTypes, this.imported, this.globals);
+		int function = this.imported + d;
+		byte[] entry = this.entries[d];
+		for (Order order : orders) {
+			WasmBodyTree tree = Objects
+				.requireNonNull(WasmBodyTree.of(entry, then.function(function), this.types, functionTypes));
+			tree.measure();
+			entry = WasmParameterOrder.ordered(tree, function, order.function, order.order, then);
+			functionTypes[order.function] = order.type;
+		}
+		return shortened(entry, then.function(function), then);
 	}
 
 	// The orders to try: of the functions whose body or a call of which is another since
@@ -1677,8 +1739,11 @@ public final class WasmCallSites {
 				.toList();
 			int @Nullable [] order = WasmParameterOrder.best(passings, this.context.function(f).params().size());
 			if (order != null) {
-				orders[k] = new Order(f, order,
+				int[] costs = { WasmParameterOrder.cost(passings, IntStream.range(0, order.length).toArray()),
+						WasmParameterOrder.cost(passings, order) };
+				Order another = new Order(f, order, costs,
 						IntStream.concat(IntStream.of(f - this.imported), Arrays.stream(callers)).distinct().toArray());
+				orders[k] = another.asCostly(this.refused.get(f)) ? null : another;
 			}
 		});
 		List<Order> found = new ArrayList<>();
@@ -1699,17 +1764,8 @@ public final class WasmCallSites {
 	}
 
 	private void weigh(Order order) {
-		int[] functionTypes = this.functionTypes.clone();
-		functionTypes[order.function] = order.type;
-		WasmFrameEnds.Context then = new WasmFrameEnds.Context(this.types, functionTypes, this.imported, this.globals);
-		for (int k = 0; k < order.bodies.length; k++) {
-			int d = order.bodies[k];
-			WasmBodyTree tree = tree(d);
-			tree.measure();
-			byte[] entry = WasmParameterOrder.ordered(tree, this.imported + d, order.function, order.order,
-					this.context);
-			order.entries[k] = shortened(entry, then.function(this.imported + d), then);
-			order.saved += this.entries[d].length - order.entries[k].length;
+		for (int d : order.bodies) {
+			order.saved += this.entries[d].length - ordered(d, List.of(order)).length;
 		}
 	}
 

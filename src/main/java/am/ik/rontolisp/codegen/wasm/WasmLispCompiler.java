@@ -2184,29 +2184,29 @@ public final class WasmLispCompiler implements LispCompiler {
 	// helper so no index above shifts.
 	static final int FUNC_STR_CHAR_REF = FUNC_TYPE_ERR_NUM + 1;
 
-	// _str_to_cv ((ref null eq) str) -> (ref null eq): a fresh mutable character vector
-	// holding the characters of an immutable TYPE_STRING -- the callable form of
-	// WasmArrayRuntimeBuilder.emitStringToCharVecCell. _subseq_str finishes its
-	// immutable-input arm with it so a subseq/copy-seq result carries a writable
-	// identity. Reuses the ((ref null eq)) -> (ref null eq)
-	// signature (TYPE_CALLABLE_BASE + 0); appended after the last fixed helper so no
-	// index above shifts.
+	// _str_to_cv ((ref null eq) str) -> (ref null eq): a fresh mutable string holding the
+	// characters of an immutable TYPE_STRING, in STRING FORM -- a cell around the string
+	// itself (WasmArrayRuntimeBuilder.emitNewStringFormCell), which the first store makes
+	// a character vector of. _subseq_str finishes its immutable-input arm with it so a
+	// subseq/copy-seq result carries a writable identity. Reuses the
+	// ((ref null eq)) -> (ref null eq) signature (TYPE_CALLABLE_BASE + 0); appended
+	// after the last fixed helper so no index above shifts.
 	static final int FUNC_STR_TO_CV = FUNC_STR_CHAR_REF + 1;
 
 	// _subseq_str ((ref null eq) seq, start, end) -> (ref null eq): the string/list
-	// subseq lane, answering a MUTABLE character vector for a string input in either
+	// subseq lane, answering a MUTABLE string for a string input in either
 	// representation. A character-vector input copies elements [start, end) directly
 	// through _arr_get (never rendering the source, so chained slicing stays linear);
-	// anything else goes through _subseq, and a string result is converted once with
-	// _str_to_cv (a list result passes through). Reuses the three-eq-param callable
-	// signature (TYPE_CALLABLE_BASE + 2); appended after the last fixed helper so no
-	// index above shifts.
+	// an immutable string, or the one a source in string form holds, goes through
+	// _subseq and the slice is wrapped by _str_to_cv (a list result passes through).
+	// Reuses the three-eq-param callable signature (TYPE_CALLABLE_BASE + 2); appended
+	// after the last fixed helper so no index above shifts.
 	static final int FUNC_SUBSEQ_STR = FUNC_STR_TO_CV + 1;
 
 	// _to_mut_str ((ref null eq) v) -> (ref null eq): the mutable-result wrap the
 	// flipped string PRODUCERS (concatenate 'string, the case family, format nil, the
-	// string-stream capture, read-line) finish with -- a TYPE_STRING converts once
-	// through _str_to_cv into a fresh mutable character vector; anything else (a
+	// string-stream capture, read-line) finish with -- a TYPE_STRING is wrapped by
+	// _str_to_cv as a fresh mutable string in string form; anything else (a
 	// character vector already, format t's nil, an eof value) passes through. Called
 	// only when Ctx.mutableStringProducers says the program contains a flipped
 	// producer (the same MutableStringProducers scan the JVM backend wraps under).
@@ -7966,8 +7966,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				.add(stringTable, LispNames.SETF)
 				.add(stringTable, LispNames.PUSH)
 				.add(stringTable, LispNames.POP)
-				.add(stringTable, LispNames.FUNCTION)
-				.add(stringTable, LispNames.SYMBOL_FUNCTION);
+				.add(stringTable, LispNames.FUNCTION);
 			for (String directive : EvalReferences.UNPROCESSED_DIRECTIVES) {
 				offsetsBuilder.add(stringTable, directive);
 			}
@@ -12146,6 +12145,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// every call of a function does"): it runs no more for it, so not only at the
 		// size level.
 		shaken = am.ik.wasm.WasmCallSites.absorb(shaken);
+		// Then a value stored in front of a frame that loads it first, the frame's
+		// parameter (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
+		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);
 		if (prefersSize) {
 			// Then the operands' merge again, over bodies no pass changes any more.
 			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,

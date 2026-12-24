@@ -12390,7 +12390,7 @@ class LispEvaluatorTest {
 		assertThatThrownBy(() -> eval("(load \"%s\")".formatted(missing))).isInstanceOf(LispEvalException.class)
 			.hasMessageContaining("LOAD: cannot open file " + missing);
 		assertThatThrownBy(() -> eval("(load \"%s\" :unknown t)".formatted(file))).isInstanceOf(LispEvalException.class)
-			.hasMessageContaining("unsupported option");
+			.hasMessageContaining("LOAD expects keyword arguments :VERBOSE/:PRINT/:IF-DOES-NOT-EXIST/:EXTERNAL-FORMAT");
 	}
 
 	@Test
@@ -18274,6 +18274,9 @@ class LispEvaluatorTest {
 	void symbolPlistReadsTheWholePropertyList() {
 		assertThat(evalMulti("(symbol-plist 'sp-none)")).isEqualTo(LispNil.INSTANCE);
 		assertThat(evalMulti("(setf (get 'sp-x 'a) 1) (symbol-plist 'sp-x)").print()).isEqualTo("(A 1)");
+		// The first use of the place, under another one that stores back through it.
+		assertThat(evalMulti("(incf (getf (symbol-plist 'sp-y) :k 0)) (symbol-plist 'sp-y)").print())
+			.isEqualTo("(:K 1)");
 	}
 
 	@Test

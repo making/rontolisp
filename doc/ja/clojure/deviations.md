@@ -210,9 +210,14 @@
   が担います）。`PrintWriter-on` はプロキシした writer 上にホストの `PrintWriter` を構築します
   （代わりに `with-out-str` で文字列に印字するか `*out*` を再束縛してください）。
   `primitives-classnames` はプリミティブ `Class` オブジェクト用の print-dup ヘルパーマップです
-  （ここではクラスは名前で印字します）。ホストのクラスローダに手を伸ばすライブラリ
-  （`clojure.lang.RT/baseLoader`、例えば integrant の `load-hierarchy`）も同様に呼び出し時に
-  拒否します：ここにはクラスローダが存在しません。
+  （ここではクラスは名前で印字します）。`clojure.lang.RT/baseLoader` と
+  `RT/makeClassLoader` は、インタプリタと JVM ではスレッドのコンテキストクラスローダを
+  答え、`clojure.lang.Compiler/LOADER` の束縛の中ではその束縛が持つローダを答えます。
+  oracle のローダは `DynamicClassLoader` で、`makeClassLoader` は新しいローダを作ります。
+  クラスはこのローダで解決できますが、ソースパス上のファイルはこのローダのリソースでは
+  なく、wasm モジュールは呼び出しを拒否します。`Compiler/LOADER` は `clojure.lang` の var で、
+  束縛の外では `nil` を持ちます（oracle の var はどの名前空間にも属さず、REPL のローダを
+  持ちます）。
 - multimethod のディスパッチ値はマップのキーと同じく（ベクターも含めて `=` で）比較されます。
  階層経由のディスパッチは厳密に最も具体的なメソッドを優先し、その後
  `prefer-method` の選択に従います。クラス上の `defmethod` は、ディスパッチ関数の中で
@@ -432,7 +437,11 @@
   名前空間は変えません。それはリテラルの名前をとる `ns` と `in-ns` が決めます。コンパイル
   したプログラムの `*file*` は、コンパイル時のエントリファイルのパスです。名前空間の対応
   （`ns-publics`、`ns-map` など）は呼び出しを下ろすときに分かることだけを答えます。サブセットにない
-  `clojure.core` の var は載らず、import はクラスのシンボルに対応し、求まる形でないものはインタプリタと JVM のクラスでは呼び出しの実行時に答え、wasm モジュールでは拒否されます。
+  `clojure.core` の var は載らず、求まる形でないものはインタプリタと JVM のクラスでは呼び出しの実行時に答え、wasm モジュールでは拒否されます。
+  マクロ本体の中では、どのターゲットでも、マクロを展開する時点で分かることを答えます。
+  `all-ns`、`find-ns`、`the-ns` も、その時点で存在する名前空間を知っています。同じファイルで
+  呼び出しより下にある定義は、すでに対応に載っています（oracle は、その定義のフォームを
+  実行した後に載せます）。
   `alias`、`refer`、`ns-unmap`、`ns-unalias` はプログラムを下ろしながら結線するため、本体の中でも
   ファイル全体に届きます（oracle は本体の実行時に走ります）。単独の `(refer-clojure ...)` も
   同じ `(:refer-clojure ...)` フィルタ（`:only`・`:exclude`・`:rename`、`nil` を返す）を
@@ -838,7 +847,13 @@
   `bound-fn*` です。取り込んだ生成時の束縛は呼び出し元の束縛の上に積まれるため、
   別スレッドでの呼び出しも取り込んだ値を見ます。生成時にどこにも束縛されていない
   var はマップに入らず、動的に入った `with-local-vars` の範囲下で作られた
-  `bound-fn*` はそのセルを見ません。`with-local-vars` は各 name を新しい var
+  `bound-fn*` はそのセルを見ません。`clojure.lang.Var/getThreadBindingFrame` と
+  `cloneThreadBindingFrame` は、同じ取り込み結果のマップをフレームとして答えます。
+  `Var/resetThreadBindingFrame` の文は、その文がある本体の残りに対してフレームを束縛します。
+  `try` の最初のフォームであれば、その `try` 全体に対して束縛します。束縛はスレッド自身の
+  束縛の上に積まれ、本体が終わると元の束縛に戻ります。oracle は、次の reset までスレッドの
+  束縛を置き換えます。別スレッドに渡したフレームは、そのスレッドでの `set!` を受け付けます
+  （oracle は拒否します）。`with-local-vars` は各 name を新しい var
   セルに束縛します。根は unbound で、範囲を出ると復元されます（`unwind-protect`
   が全セルを復元するため、throw しても復元されます）。セルは `#'ns/name` と
   印字され（オラクルのセルは無名です）、セルへの `alter-var-root` は拒否され、
