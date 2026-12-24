@@ -24214,6 +24214,9 @@ class WasmLispCompilerIntegrationTest {
 				             (point-x (point-x (make-point :x (make-point :x 9)))) (point3-z (make-point3 :z 3))))
 				(print (te (lambda () (point-x (point-y (make-point :y 42))))))
 				(print (te (lambda () (xs (list 1)))))
+				(defun sum (p) (list (point-x (the point p)) (point-y (the point p))))
+				(defun zs (p) (list (point-x (the point3 p)) (point3-z (the point3 p)) (point3-z (the point p))))
+				(print (list (sum (make-point :x 1 :y 2)) (sum (make-point3 :x 3 :y 4)) (zs (make-point3 :x 6 :z 8))))
 				""";
 		String expected = """
 				(42 T "POINT-X: The value 42 is not of type POINT")
@@ -24225,10 +24228,13 @@ class WasmLispCompilerIntegrationTest {
 				(#S(POINT :X 2 :Y 2) #S(POINT :X 2 :Y 2))
 				(:POINT3 :POINT :OTHER T T (1 2) 9 3)
 				(42 T "POINT-X: The value 42 is not of type POINT")
-				(1 T "POINT-X: The value 1 is not of type POINT")""";
+				(1 T "POINT-X: The value 1 is not of type POINT")
+				((1 2) (3 4) (6 8 8))""";
 		// A call of a predicate or a reader is the type test or the slot read its body
 		// is (WasmStructAccess), at the speed levels; a reader handed anything else
-		// calls the definition, whose report it is. Every level, P1 and component.
+		// calls the definition, whose report it is; a reader of a value declared the
+		// structure, or one including it, is the read alone. Every level, P1 and
+		// component.
 		List<LispVal> program = am.ik.rontolisp.eval.LispPreludeLibrary.process(LispReader.readAllFromString(source));
 		for (OptimizeLevel level : OptimizeLevel.values()) {
 			assertThat(runModule(WasmLispCompiler.builder().optimize(level).build().compile(program),
@@ -24237,6 +24243,18 @@ class WasmLispCompilerIntegrationTest {
 				.isEqualTo(expected);
 		}
 		assertThat(compileComponentAndRunProgram(program)).isEqualTo(expected);
+		// A false declaration is a trap at the read, at the speed levels
+		// (.kb/declarations-type-checks.md): no miss stands there to report it.
+		wasmtime.copyFileToContainer(Transferable.of(new WasmLispCompiler().compile(LispReader.readAllFromString("""
+				(defstruct point x y)
+				(defun px (p) (point-x (the point p)))
+				(print (px (make-point :x 5)))
+				(print (handler-case (px 42) (error (e) e)))
+				"""))), path("struct-access-declared.wasm"));
+		ExecResult falsely = wasmtime.execInContainer("wasmtime", "run", path("struct-access-declared.wasm"));
+		assertThat(falsely.getExitCode()).isNotZero();
+		assertThat(falsely.getStdout().trim()).isEqualTo("5");
+		assertThat(falsely.getStderr()).doesNotContain("Unhandled condition");
 		// A name a run-time definition can replace keeps its call: every defun of a
 		// program holding eval has a cell, and the call answers what the cell holds.
 		assertThat(runModule(new WasmLispCompiler().compile(am.ik.rontolisp.cli.CompileFrontendAccess.corpus("""

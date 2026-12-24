@@ -1017,6 +1017,21 @@ final class WasmInstanceCompiler {
 	}
 
 	/**
+	 * Slot {@code index} of the object in {@code objSlot}, which a declaration says is an
+	 * instance: the cast traps on anything else.
+	 * @param ctx the compile context
+	 * @param objSlot the local holding the object
+	 * @param index the slot's index
+	 */
+	static void emitRead(WasmLispCompiler.Ctx ctx, int objSlot, int index) {
+		getLocal(ctx, objSlot);
+		pushSlots(ctx);
+		pushCellIndex(ctx, index);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_GET);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+	}
+
+	/**
 	 * {@return whether an instance can exist in this module}
 	 * @param ctx the compile context
 	 */
