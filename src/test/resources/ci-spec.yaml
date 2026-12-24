@@ -15066,7 +15066,8 @@ cases:
     # The composite-stream constructors are prelude Lisp over the Gray
     # protocol, so ONE definition serves every backend. Reading comes from the input
     # component, writing reaches the output one, a concatenated stream skips each
-    # component at its end of file, and the accessors recover the components. The
+    # component at its end of file, a broadcast stream's element type is its last
+    # component's, and the accessors recover the components. The
     # :append reopen rides the file stream so the write half composes with the read
     # half. A list or a general vector read into takes what the input component reads.
     source: |
@@ -15098,6 +15099,13 @@ cases:
             (let ((s (funcall make in)) (l (list 0 0)) (v (vector 0 0)))
               (print (list (read-sequence l s :end 1) l (read-sequence v s :start 1) v
                            (values (subtypep (stream-element-type s) 'integer))))))))
+      (with-open-file (f "csprint.dat" :direction :output :if-exists :supersede
+                         :element-type '(unsigned-byte 8))
+        (print (mapcar #'stream-element-type
+                       (list (make-broadcast-stream *standard-output* f)
+                             (make-broadcast-stream f *standard-output*)
+                             (make-broadcast-stream (make-broadcast-stream f))
+                             (make-broadcast-stream)))))
     expected: |
       "hi!"
       (#\a #\b "ab")
@@ -15110,6 +15118,7 @@ cases:
       (1 (97 0) 2 #(0 98) T)
       (1 (97 0) 2 #(0 98) T)
       (1 (97 0) 2 #(0 98) T)
+      ((UNSIGNED-BYTE 8) CHARACTER (UNSIGNED-BYTE 8) T)
 
   - name: open-if-exists-if-does-not-exist-and-probe
     # The whole :if-exists / :if-does-not-exist table plus :direction
