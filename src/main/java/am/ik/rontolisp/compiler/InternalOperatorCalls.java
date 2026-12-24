@@ -6,6 +6,7 @@ import java.util.regex.Pattern;
 import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.macro.InternalCallShapes;
 
 /**
  * A direct call of an internal operator ({@link ImplementationNames}) with no call shape

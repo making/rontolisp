@@ -542,11 +542,8 @@ object.
 They
 are also usable as first-class function values (`#'gethash`, `#'remhash`,
 `#'clrhash`, `#'hash-table-count`, `#'hash-table-p`, `#'maphash`, and
-`#'make-hash-table`) on all three backends -- passed via fixed-arity wrappers, so
-`gethash`'s optional default is not available through the function value, and
-`#'make-hash-table` takes the keywords of the call position: `:test` chooses the
-test, the other three are ignored. A typical use --
-counting with `incf` on the place:
+`#'make-hash-table`) on all three backends, with the arguments of the call
+position. A typical use -- counting with `incf` on the place:
 
 ```lisp
 (let ((counts (make-hash-table :test 'equal)))

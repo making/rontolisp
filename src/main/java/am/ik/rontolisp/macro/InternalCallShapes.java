@@ -1,4 +1,4 @@
-package am.ik.rontolisp.compiler;
+package am.ik.rontolisp.macro;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -6,7 +6,6 @@ import java.util.Set;
 
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.PackageRegistry;
-import am.ik.rontolisp.macro.MethodCombinations;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -14,10 +13,11 @@ import org.jspecify.annotations.Nullable;
  * interpreter binds as Java functions ({@code (%remf-tail plist)},
  * {@code (rontolisp::%tcp-socket host)}): the expansions and the spliced libraries emit
  * them with a fixed shape, and a program reaches one only by its {@code ::} name.
- * {@link BuiltinCallArity} judges a direct call of one by this table exactly as it judges
- * a native built-in's ({@link NativeCallShapes}), so a count outside a row evaluates the
- * arguments and signals the interpreter's {@code program-error} on all four backends: a
- * lowering would otherwise index past the form or drop the surplus.
+ * {@code compiler.BuiltinCallArity} judges a direct call of one by this table exactly as
+ * it judges a native built-in's ({@link NativeCallShapes}), so a count outside a row
+ * evaluates the arguments and signals the interpreter's {@code program-error} on all four
+ * backends: a lowering would otherwise index past the form or drop the surplus. The tail
+ * discipline reads the names, as it reads that table's.
  *
  * <p>
  * Each row is the counts the INTERPRETER's implementation takes; where its body answers
@@ -28,10 +28,10 @@ import org.jspecify.annotations.Nullable;
  * ({@code %seq-string}), the generated {@code %check-keywords-} family and the internals
  * of a package of their own ({@code objc::}). The forms only the compilers know
  * ({@code %nlx-catch}) have no interpreter function and so no row
- * ({@link InternalOperatorCalls}). Kept in step with the implementations by
+ * ({@code compiler.InternalOperatorCalls}). Kept in step with the implementations by
  * {@code LispEvaluatorTest} and {@code NativeCallArityCompileTest}.
  */
-final class InternalCallShapes {
+public final class InternalCallShapes {
 
 	private static final Map<String, NativeCallShapes.Row> ROWS = buildRows();
 
@@ -43,14 +43,14 @@ final class InternalCallShapes {
 	 * @param name the operator's canonical name
 	 * @return the row, or {@code null} when the name is no internal operator listed here
 	 */
-	static NativeCallShapes.@Nullable Row of(String name) {
+	public static NativeCallShapes.@Nullable Row of(String name) {
 		return ROWS.get(name);
 	}
 
 	/**
 	 * {@return every listed name}
 	 */
-	static Set<String> names() {
+	public static Set<String> names() {
 		return ROWS.keySet();
 	}
 
@@ -60,7 +60,7 @@ final class InternalCallShapes {
 	 * @param name the operator's canonical name
 	 * @return the operator, or {@code null} when the name is not listed
 	 */
-	static @Nullable String operator(String name) {
+	public static @Nullable String operator(String name) {
 		if (!ROWS.containsKey(name)) {
 			return null;
 		}

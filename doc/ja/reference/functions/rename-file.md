@@ -16,9 +16,7 @@ CL-USER> (rename-file "db/2026.up.sql" "2026.down.sql")
 ```
 
 制限: Common Lisp は `(values defaulted-new-name old-truename new-truename)` を
-返しますが、ここでは補完後の新しい名前だけを返します。コンパイル系バックエンドでは
-副次値が関数境界を越えられないためで、[`ensure-directories-exist`](ensure-directories-exist.md)
-と同じ方針です。
+返しますが、ここでは補完後の新しい名前だけを返します。
 
 ## バックエンドサポート
 
