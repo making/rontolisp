@@ -4470,10 +4470,15 @@ cases:
                    (eq (type-of (ci-tof-lib:make-w))
                        (class-name (class-of (ci-tof-lib:make-w))))
                    (type-of 42)))
+      ;; A standard type's name is cl's symbol in a package that uses cl.
+      (print (list (eq (type-of 'x) 'symbol) (eq (type-of (make-hash-table)) 'hash-table)
+                   (eq 'keyword 'cl:keyword) (eq 'restart 'cl:restart) (eq 'structure-object 'cl:structure-object)
+                   (mapcar (lambda (n) (class-name (find-class n))) '(symbol hash-table structure-object))))
       (in-package :cl-user)
     expected: |
       (CI-TOF-LIB:WIDGET CI-TOF-LIB::GADGET CI-TOF-LIB::POINT)
       (T T T T INTEGER)
+      (T T T T T (SYMBOL HASH-TABLE STRUCTURE-OBJECT))
   - name: a-package-own-definition-of-while-wins-over-cl
     sbcl: 'extension: the built-in while macro, and the package of a symbol read before the defmacro'
     source: |
@@ -5362,6 +5367,8 @@ cases:
   - name: runtime-package-member-table
     sbcl: 'implementation-dependent: printing of package objects (keywords, reference/packages.md) and :: vs : prefix'
     source: |
+      ;; A symbol designates a name by its symbol-name, whatever package it is of.
+      (defpackage :ci-mt-own (:use))
       (let ((p (make-package "CI-MT1" :use nil)))
         (print (multiple-value-list (find-symbol "FOO" p)))
         (print (multiple-value-list (intern "FOO" p)))
@@ -5372,14 +5379,14 @@ cases:
         (print (export (intern "FOO" p) p))
         (print (multiple-value-list (find-symbol "FOO" p)))
         (let ((q (make-package "CI-MT2" :use nil)))
-          (print (use-package p q))
+          (print (use-package 'ci-mt-own::ci-mt1 'ci-mt-own::ci-mt2))
           (print (multiple-value-list (find-symbol "FOO" q)))
-          (print (shadow "FOO" q))
+          (print (shadow '(ci-mt-own::foo) q))
           (print (multiple-value-list (find-symbol "FOO" q)))
           (print (package-shadowing-symbols q))
           (print (unintern (find-symbol "FOO" q) q))
           (print (multiple-value-list (find-symbol "FOO" q)))
-          (print (unuse-package p q))
+          (print (unuse-package '(ci-mt-own::ci-mt1) q))
           (print (find-symbol "FOO" q))
           (print (shadowing-import (intern "BAR" p) q))
           (print (multiple-value-list (find-symbol "BAR" q)))
