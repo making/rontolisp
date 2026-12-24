@@ -135,7 +135,7 @@ All prelude Lisp, so the four backends run ONE definition each.
 - `rename-file` — prelude Lisp over `%rename-file`: real on all four backends (both
   WASM backends move through the `path_rename` import, `.todo/257`; a missing source
   answers nil, which the Lisp above raises the `file-error` from).
-  Truename values 2 and 3 are not returned.
+  Values 2 and 3 are `probe-file` of the file before and after.
 - `file-namestring` / `directory-namestring` — one split: `%pathname-split`'s first element
   is a literal PREFIX, so `file-namestring` is `(subseq ns (length it))`, exact
   complements. NOT built from name + `"."` + type: that loses a trailing dot and re-decides

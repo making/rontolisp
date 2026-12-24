@@ -12146,6 +12146,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// every call of a function does"): it runs no more for it, so not only at the
 		// size level.
 		shaken = am.ik.wasm.WasmCallSites.absorb(shaken);
+		// Then the adjacent-instruction peepholes over the finished bodies: what that one
+		// makes adjacent, a constant boxed at every call and unboxed by the callee, and
+		// the tests, whose shapes no pass reads any more
+		// (.kb/optimize-dead-code-elimination.md, "The adjacent-instruction peepholes").
+		shaken = am.ik.wasm.WasmPeephole.finish(shaken);
 		// Then a value stored in front of a frame that loads it first, the frame's
 		// parameter (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
 		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);

@@ -14948,12 +14948,14 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void compileRefusesRedefiningAGenericWithADifferentRequiredCount() {
+	void compileRefusesRedefiningACalledGenericWithADifferentRequiredCount() {
 		// The interpreter redefines in place (LispEvaluatorTest
 		// #aDefgenericAnExistingMethodIsNotCongruentWithIsRefused); a compiled program
-		// has one dispatcher per generic.
+		// has one dispatcher per generic, so a call of the first definition has none.
 		assertThatThrownBy(() -> compileAndRun("""
 				(defgeneric rd-g (a) (:method (a) (list :one a)))
+				(defun rd-call () (rd-g 1))
+				(print (rd-call))
 				(defgeneric rd-g (a b))
 				""")).hasMessageContaining(
 				"DEFGENERIC RD-G: redefining a generic function with a different number of required parameters");

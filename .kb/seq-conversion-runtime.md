@@ -88,6 +88,7 @@ propagation takes"):
 | `examples/java/http/Server.java`'s | 156,951 / 76,027 | 156,597 / 75,916 |
 | hello-clack's | 581,388 / 251,678 | 580,684 / 251,014 |
 | hello-ningle's | 1,138,373 / 467,314 | 1,136,297 / 466,473 |
+| spring-boot-webmvc's, the peepholes' last run in it too | 3,107,656 / 1,828,731 | 3,101,519 / 1,828,573 |
 
 The 71 small programs: 622,850 -> 602,697 raw at the default level, 567,859 -> 552,098 at
 `--optimize=size`, none larger at either; their JVM classes are the same bytes.

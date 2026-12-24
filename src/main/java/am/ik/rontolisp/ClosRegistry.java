@@ -1902,6 +1902,16 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * A {@code defgeneric} giving a generic function another number of required
+	 * parameters than it had.
+	 *
+	 * @param position the form's index in the compile walk's output
+	 * @param form the form
+	 */
+	public record ArityChange(int position, LispCons form) {
+	}
+
+	/**
 	 * One generic function: its canonical name, required parameter names (from the
 	 * {@code defgeneric} or the first {@code defmethod}), optional documentation, and its
 	 * methods keyed by a canonical specializer key so redefining the same specializer
@@ -1957,6 +1967,8 @@ public final class ClosRegistry {
 		private final LinkedHashMap<String, MethodInfo> systemDefaults = new LinkedHashMap<>();
 
 		private List<MethodGeneration> generations = List.of();
+
+		@Nullable private ArityChange arityChange;
 
 		/**
 		 * Sets or removes a method, recording the change when a compile walk is at a
@@ -2055,6 +2067,15 @@ public final class ClosRegistry {
 		public boolean existsBefore(int position) {
 			return this.methodsBeforeChanges != null && !this.methodsBeforeChanges.isEmpty()
 					|| this.methodChanges.stream().anyMatch(change -> change.position() < position);
+		}
+
+		/**
+		 * The last {@code defgeneric} giving this generic another number of required
+		 * parameters, seen by a compile walk.
+		 * @return the change, or null
+		 */
+		public @Nullable ArityChange arityChange() {
+			return this.arityChange;
 		}
 
 		/**
@@ -2571,6 +2592,16 @@ public final class ClosRegistry {
 	 */
 	public int typeFirstDefined(String name) {
 		return isSeededClass(name) ? -1 : this.typeFirstDefined.getOrDefault(normalize(name), -1);
+	}
+
+	/**
+	 * Records that a {@code defgeneric} gave the generic another number of required
+	 * parameters, where the compile walk stands.
+	 * @param generic the generic function
+	 * @param form the form
+	 */
+	public void arityChanged(GenericInfo generic, LispCons form) {
+		generic.arityChange = new ArityChange(this.definitionPosition, form);
 	}
 
 	/**

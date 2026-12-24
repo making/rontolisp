@@ -337,8 +337,9 @@ NAME, so the survivor set needs its own soundness argument.
 ### The adjacent-instruction peepholes
 `am.ik.wasm.WasmPeephole.rewrite` runs between `WasmCallForwarding.redirect` and
 `WasmInliner.inline` on BOTH wasm backends (`WasmLispCompiler.shakeCore`;
-`NoGcWasmCompiler.compile`), at every `eliminatesDeadCode()` level, and on the wasm-GC backend
-once more behind `WasmLocalSink`. Every rewrite is decided by two or three ADJACENT
+`NoGcWasmCompiler.compile`), at every `eliminatesDeadCode()` level, on the wasm-GC backend
+once more behind `WasmLocalSink`, and on both over the finished bodies (`finish`, behind
+`WasmCallSites`). Every rewrite is decided by two or three ADJACENT
 instructions in one block -- no dataflow, no renumbering -- and all DELETE bytes, so raw and
 gzip move together (`size-measurement.md`).
 
@@ -361,6 +362,16 @@ The rules are listed in `WasmPeephole`. What the source does not say:
   for nobody. Measured 2026-12-23 behind the `with-mutex` lever ([mutexes.md](mutexes.md)): the
   Boot Worker 3,951,833 -> 3,945,943 (71 functions fewer, 805 calls of `%java-volatile` among
   what went), a Lisp Worker some 300 B; none larger.
+- **`finish` alone rewrites a test**: a negated integer comparison is the opposite one, one with
+  zero an `i32.eqz`, or nothing in front of a branch, a constant widened an `i64.const`. The passes
+  in front read the longer forms (`WasmFrameEnds`, `WasmNullBranches`, `WasmUntargetedBlocks`): with
+  the rules in the runs above, too, httpbin's Worker is 13 B larger and `http/Server.java`'s 20. The
+  rest of what it finds is `WasmCallSites`': a constant every call boxed, moved into the callee that
+  unboxes it. Measured 2026-12-24, raw / `gzip -9`: 71 small programs 602,697 -> 600,988 raw and
+  552,098 -> 550,387 at the size level, none larger; httpbin's Worker 120,077 / 54,326 -> 119,875 /
+  54,251, `http/Server.java`'s 156,597 / 75,916 -> 156,373 / 75,859, hello-clack's 533,278 / 230,110
+  -> 532,828 / 229,973, hello-ningle's 1,078,139 / 438,833 -> 1,077,566 / 438,660; `--no-gc` 0-1 B. A
+  run over Boot's 3.2 MB is 0.4 s of CPU.
 - `call F` of a function whose whole body is `i32.const K` is a SECOND pass (the fold's debris hides
   the constant). The case is `_eql_tail` in a module with no boxed number or character
   (`.kb/eq-numbers.md`): **a never-taken call still costs the caller ~8-10% in a tight loop**
@@ -860,6 +871,29 @@ functions calling two twins are the same.
 
 Pins: `WasmInlinerTest#aBodyTheMergeOfConstantsSharesInFewerBytesIsNotWorthMoving` (one round, two,
 callees that are twins, a pinned one).
+
+**Where it is the only move, a dead caller is none and the budget is for a body's own bytes** (the
+default level and `--no-gc`; `inline`'s `only`). The module is not shaken yet, so a helper the
+program calls once has calls in the runtime functions the program does not reach, too: the census
+and the twins are the reachable bodies' (`WasmTreeShaker.reachableBodies`). And `MAX_MOVED_BODY`
+is asked of what a body had before others moved into it: else one that took its callee went over it and
+stayed a function, a loss of what its own move saves (the census alone left one of 71 small programs
+3 B larger).
+
+- **Not at the size levels.** The merges behind the first move live on the functions the dead callers
+  leave there, and `inlineLast` below moves what is left of them: the census made zlib 63,962 -> 64,224,
+  the budget httpbin's Worker 26 B larger and `Server.java`'s 53.
+- **Measured** (2026-12-24, raw / `gzip -9`, the two alone, at the default level): the 71 programs
+  616,682 -> 614,331, none larger; zlib 118,672 / 36,810 -> 118,594 / 36,804; httpbin 227,513 /
+  67,352 -> 227,457 / 67,318; `Server.java` 321,737 / 97,685 -> 321,578 / 97,611;
+  hello-clack 1,308,835 / 337,617 -> 1,308,767 / 337,637, the budget no part of it.
+
+- **It wants the peepholes' last run** (`finish`): `WasmCallSites` hands a constant to a body that is
+  now a function of its own, boxed in front of the unboxing, and nothing else folds it
+  (`WasmRefTypeFolderTest#anOptionalNoCallPassesCostsNothingOnceTheMarkerTestIsDecided`).
+
+Pins: `WasmInlinerTest#aCalleeWithTwoCallSitesAnExportOrARecursiveBodyIsLeftAlone` (its last row),
+`#aBodyBiggerThanTheBudgetStaysWhereItIsUntilTheLastMove` (the chain).
 
 **At the size levels the move is made once more, over the finished module**
 (`WasmInliner.inlineLast`, behind the merges, the factoring and the unboxing; behind it the locals
@@ -2768,7 +2802,10 @@ would arm rows for slot names and layout tables.
   and `intern`s at run time (`do-symbols`, `apropos-list`, ...), so a program defining that decoder
   holds every packed spelling and its member name; otherwise a walk symbol naming a defun nothing
   else spelled is undefined on the compiled backends only. `mayReachTrig` reads the same set. Pin:
-  `PackageWalkDesignatorFixture` (interpreter, JVM, P1, component).
+  `PackageWalkDesignatorFixture` (interpreter, JVM, P1, component). What it costs wasm: a program with the
+  decoder and one call a symbol may arrive at holds every function of `cl`, 125 KB raw. A predicate a
+  sequence expansion binds to a variable (`find-if`, `remove-if`) is such a call, a literal `lambda`
+  included.
 - **A gensym's prefix is no spelling**: neither backend emits the `"#:G"` prefix through
   `compileStringLiteral` (with a builder present the `#:member` probe would arm any defun named `G`).
 - **The five widened spellings apply only while the program contains a symbol BUILDER at all** --
