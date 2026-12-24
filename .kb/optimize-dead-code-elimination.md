@@ -2014,7 +2014,9 @@ type the module does not have; rounds until none is. What the source does not sa
   Worker is 714 B larger, hello-servlet's 22 smaller. In both places 214 and 0 smaller: not made.
 - **Its CPU** on spring-boot-webmvc's Worker, warm on a JVM: 9 s of the build's 990 (the ends 0.7).
   A round looks only at the functions a body or a call of which changed, and the last at all: 16 s
-  looking at all in each.
+  looking at all in each. The orders of a round are weighed one by one and made together, one the
+  bodies refused not again at the same cost: 30 s of CPU for 77 on the ci-spec corpus at `size`, whose
+  bodies are long, 121 B larger there; nothing on the Worker's.
 
 What each is worth, bytes the Worker grows by without it (2026-12-24):
 
