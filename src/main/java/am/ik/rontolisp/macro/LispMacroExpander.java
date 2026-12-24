@@ -4675,6 +4675,9 @@ public final class LispMacroExpander {
 				case LispNames.AREF, LispNames.SVREF -> {
 					// (setf (aref array sub...) val) -> (%aset array sub... val);
 					// svref is aref restricted to one subscript, so it shares the place.
+					if (!LispNames.SVREF.equals(accessor) && placeParts.size() == 3) {
+						requireTheStringArm(stringsExist, placeParts.get(1));
+					}
 					if (!LispNames.SVREF.equals(accessor) && stringsExist && placeParts.size() == 3
 							&& placeParts.get(1) instanceof LispSymbol arrayVar) {
 						// A STRING is a rank-1 character array, so (setf (aref s i) c) is
@@ -4763,6 +4766,7 @@ public final class LispMacroExpander {
 					// the schar-set rebuild for a string. Only a variable place can take
 					// the string branch (see expandScharSetFunctional's lite semantics).
 					// Both arms report as (SETF ROW-MAJOR-AREF).
+					requireTheStringArm(stringsExist, placeParts.get(1));
 					LispVal rowMajorAset = listToCons(List.of(new LispSymbol(LispNames.ROW_MAJOR_ASET),
 							placeParts.get(1), placeParts.get(2), value));
 					if (stringsExist && placeParts.get(1) instanceof LispSymbol arrayVar) {
@@ -4796,6 +4800,7 @@ public final class LispMacroExpander {
 					// any
 					// other place expression is bound to a temp and keeps the two-way
 					// list/array dispatch it always had.
+					requireTheStringArm(stringsExist, placeParts.get(1));
 					LispSymbol idxVar = new LispSymbol("__setf_idx");
 					LispSymbol valVar = new LispSymbol(SETF_VAR);
 					boolean varPlace = stringsExist && placeParts.get(1) instanceof LispSymbol;
@@ -15735,6 +15740,7 @@ public final class LispMacroExpander {
 			tags.add(LispLayout.SYNONYM_STREAM_TAG);
 		}
 		if (closRegistry != null) {
+			requireTheProgramsClasses(closRegistry);
 			// descendantTags, not a findClass probe: the interpreter's lookup of a Gray
 			// base class loads gray.lisp, and a stream test is no reason to.
 			tags.addAll(closRegistry.descendantTags(GRAY_FUNDAMENTAL_STREAM_CLASS));
@@ -23159,24 +23165,48 @@ public final class LispMacroExpander {
 
 	/**
 	 * Whether this thread expands forms with no program around them, to print what a
-	 * consumer will expand again ({@link BuiltinMacroLowering}). A write of a
-	 * {@code slot-value} place has no class to be placed in there, and is refused
-	 * ({@link ContextFreeSlotWrite}) instead of becoming the write of a slot no class
-	 * declares.
+	 * consumer will expand again ({@link BuiltinMacroLowering}). An expansion that takes
+	 * from the consumer what it has not there -- the program's classes off the registry,
+	 * whether a place's variable may hold a string -- is refused
+	 * ({@link LeftToTheConsumer}), and the form stays as it is written.
 	 */
 	static final ThreadLocal<Boolean> CONTEXT_FREE = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
-	/**
-	 * A {@code slot-value} place written where no class is known ({@link #CONTEXT_FREE}).
-	 */
-	static final class ContextFreeSlotWrite extends RuntimeException {
+	/** An expansion only a consumer can make ({@link #CONTEXT_FREE}). */
+	static final class LeftToTheConsumer extends RuntimeException {
 
 		private static final long serialVersionUID = 1L;
 
-		ContextFreeSlotWrite() {
-			super("a slot-value place is written where no class is known", null, false, false);
+		LeftToTheConsumer() {
+			super("the expansion is its consumer's", null, false, false);
 		}
 
+	}
+
+	/**
+	 * Refuses an expansion about to read the program's classes off the registry -- the
+	 * slot a {@code slot-value} place is written to, the classes under {@code error},
+	 * {@code standard-object}, {@code structure-object} or {@code stream} a type test
+	 * lists -- where it is the registry of no program: written out, the write was the one
+	 * of a slot no class declares, and the test knew none of the program's classes.
+	 */
+	private static void requireTheProgramsClasses(@Nullable ClosRegistry closRegistry) {
+		if (closRegistry == EMPTY_CLOS_REGISTRY && CONTEXT_FREE.get()) {
+			throw new LeftToTheConsumer();
+		}
+	}
+
+	/**
+	 * Refuses the store into an element of what a variable holds where the expansion was
+	 * not told that strings exist: a consumer that has them gives the store its string
+	 * arm, which sets the variable, and without it the store into a string is refused or
+	 * worse. An expansion asked for by {@code macroexpand-1} or the scalar backend, which
+	 * has no string, keeps the bare store.
+	 */
+	private static void requireTheStringArm(boolean stringsExist, LispVal array) {
+		if (!stringsExist && array instanceof LispSymbol && CONTEXT_FREE.get()) {
+			throw new LeftToTheConsumer();
+		}
 	}
 
 	/**
@@ -25348,9 +25378,7 @@ public final class LispMacroExpander {
 			return mvCall(LispNames.SLOT_VALUE_SET_RUNTIME, placeParts.get(1), placeParts.get(2), value);
 		}
 		if (litSlot != null && resolveSlotBaseName(slotBaseSpelling(litSlot), closRegistry) == null) {
-			if (closRegistry == EMPTY_CLOS_REGISTRY && CONTEXT_FREE.get()) {
-				throw new ContextFreeSlotWrite();
-			}
+			requireTheProgramsClasses(closRegistry);
 			// No registered class declares the slot: a run-time error like
 			// the READ's, never a compile-time one (see missingSlotStub).
 			return missingSlotAccess(litSlot, closRegistry, placeParts.get(1), value);
@@ -45396,6 +45424,7 @@ public final class LispMacroExpander {
 	 * {@link #makeAnyClassInstanceTest}.
 	 */
 	private static LispVal makeAnyStructInstanceTest(LispVal value, ClosRegistry closRegistry) {
+		requireTheProgramsClasses(closRegistry);
 		List<String> tags = new java.util.ArrayList<>();
 		for (LispLayout layout : closRegistry.layouts().values()) {
 			if (isStructureObjectLayout(layout)) {
@@ -45432,6 +45461,7 @@ public final class LispMacroExpander {
 	 * {@code standard-object} type test.
 	 */
 	private static LispVal makeAnyClassInstanceTest(LispVal value, ClosRegistry closRegistry) {
+		requireTheProgramsClasses(closRegistry);
 		List<String> tags = new java.util.ArrayList<>();
 		for (ClosRegistry.ClassInfo info : closRegistry.classes().values()) {
 			tags.add(LispLayout.CLASS_TAG_PREFIX + info.name());
@@ -45449,6 +45479,7 @@ public final class LispMacroExpander {
 	 * -- the same shape a class specializer compiles to.
 	 */
 	private static LispVal makeClassInstanceTest(LispVal value, String className, ClosRegistry closRegistry) {
+		requireTheProgramsClasses(closRegistry);
 		LispVal staticTest = objIs(value, List.copyOf(closRegistry.descendantTags(className)));
 		ClosRegistry.ClassInfo info = closRegistry.findClass(className);
 		if (!closRegistry.dynamicClasses() || info == null || info.ancestors().contains("CONDITION")) {
