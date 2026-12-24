@@ -78,7 +78,7 @@ compiled frame's, takes in place ([interpreter-compiled-bodies.md](interpreter-c
 A form whose frame must outlive its value is a method of its own that evaluates its parts
 through `eval` and returns: `handler-case`, `%hb-guard`, `unwind-protect`, `catch`,
 `progv`, `multiple-value-prog1` (a `let` over the first form), a `let` binding a special
-or `*package*` (`lexicalLet` answers null; `evalLetIn` keeps the restore), a lambda with a
+(`lexicalLet` answers null; `evalLetIn` keeps the restore), a lambda with a
 special parameter (`lexicalLambdaScope` answers null; `apply` pops the dynamic binding),
 every built-in call (`apply`'s seam), `tagbody` itself (its statements are frames of the
 tagbody's loop), `while`, the definers. Adding a special form: nothing to do, unless it is

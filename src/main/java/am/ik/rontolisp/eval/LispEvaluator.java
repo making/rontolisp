@@ -710,41 +710,58 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * Binds a special variable dynamically for a binding form's extent, as
-	 * {@link #evalLetIn} does: a standard stream variable refuses a value that is no
-	 * stream.
+	 * Binds a special variable dynamically for a {@code let}'s extent: a standard stream
+	 * variable refuses a value that is no stream.
 	 * @param name the variable's name
 	 * @param value its value
 	 */
 	void bindDynamic(String name, LispVal value) {
 		checkStandardStreamValue(name, value);
-		this.dynamicBindings.push(name, value);
+		pushBinding(name, value);
 	}
 
 	/**
-	 * Undoes the innermost dynamic binding of a name ({@link #bindDynamic}).
+	 * Binds a variable dynamically until {@link #unbindDynamic}. {@code *package*} is the
+	 * resolver's current package ({@link #currentPackageValue}): its binding saves that
+	 * one on the resolver's own stack, where a {@code load} saves it too, and makes the
+	 * package its value names current -- none, for a value that names no package.
+	 * @param name the variable's name
+	 * @param value its value, or null for a binding without one
+	 */
+	private void pushBinding(String name, @Nullable LispVal value) {
+		if (LispNames.PACKAGE_VAR.equals(name)) {
+			this.packageResolver.pushPackage();
+			String bound = value == null ? null : packageNameOf(value);
+			if (bound != null) {
+				this.packageResolver.setCurrentPackage(bound);
+			}
+		}
+		else if (value == null) {
+			this.dynamicBindings.pushUnbound(name);
+		}
+		else {
+			this.dynamicBindings.push(name, value);
+		}
+	}
+
+	/**
+	 * Undoes the innermost dynamic binding of a name ({@link #pushBinding}).
 	 * @param name the variable's name
 	 */
 	void unbindDynamic(String name) {
-		this.dynamicBindings.pop(name);
+		if (LispNames.PACKAGE_VAR.equals(name)) {
+			this.packageResolver.popPackage();
+		}
+		else {
+			this.dynamicBindings.pop(name);
+		}
 	}
 
-	/**
-	 * Swaps the current package for a {@code (let ((*package* X)) ...)}'s extent, as
-	 * {@link #evalLetIn} does.
-	 * @param value the bound value
-	 * @return the package to restore, or null when the value designates none
-	 */
-	@Nullable String rebindPackage(LispVal value) {
-		return rebindCurrentPackage(value);
-	}
-
-	/**
-	 * Restores the package a {@link #rebindPackage} swapped out.
-	 * @param saved its name
-	 */
-	void restorePackage(String saved) {
-		this.packageResolver.setCurrentPackage(saved);
+	/** Undoes dynamic bindings in the reverse of the order they were made in. */
+	private void unbindDynamic(List<String> names) {
+		for (int i = names.size() - 1; i >= 0; i--) {
+			unbindDynamic(names.get(i));
+		}
 	}
 
 	/**
@@ -1339,6 +1356,10 @@ public final class LispEvaluator {
 		this.specialVars.add(LispNames.DEBUGGER_HOOK_VAR);
 		this.specialVars.add(LispNames.COMPILE_VERBOSE_VAR);
 		this.specialVars.add(LispNames.COMPILE_PRINT_VAR);
+		// *package* joins them, though its value is the resolver's current package and no
+		// entry of the dynamic store: every form that binds a special binds it, through
+		// pushBinding.
+		this.specialVars.add(LispNames.PACKAGE_VAR);
 		// *modules* joins them: a program binds it around a provide ((let ((*modules*
 		// *modules*)) (provide ...))), and provide and require read the binding.
 		this.specialVars.add(LispNames.MODULES_VAR);
@@ -4656,7 +4677,8 @@ public final class LispEvaluator {
 		// instead, and the WASM backends have none). The optional bindings alist of
 		// (symbol . value) pairs is established as dynamic bindings in the NEW thread
 		// only: DynamicBindings is thread-scoped, so the spawned thread inherits no
-		// bindings from its spawner and its own pushes die with it -- no pop is needed.
+		// bindings from its spawner. They are undone all the same: the playground runs
+		// the function on the spawner's own thread.
 		String makeThreadName = PackageRegistry.qualify(LispNames.RONTOLISP_PKG, LispNames.MAKE_THREAD);
 		this.globalEnv.defineFunction(makeThreadName, new LispFunction(makeThreadName, args -> {
 			if (args.isEmpty() || args.size() > 3) {
@@ -4694,10 +4716,17 @@ public final class LispEvaluator {
 			String spawnerPackage = this.packageResolver.currentPackageName();
 			return AsyncRuntime.spawnThread(() -> {
 				try {
-					for (int i = 0; i < bindingNames.size(); i++) {
-						this.dynamicBindings.push(bindingNames.get(i), bindingValues.get(i));
-					}
-					return withOwnPackage(spawnerPackage, () -> apply(fn, List.of(), this.globalEnv));
+					return withOwnPackage(spawnerPackage, () -> {
+						for (int i = 0; i < bindingNames.size(); i++) {
+							pushBinding(bindingNames.get(i), bindingValues.get(i));
+						}
+						try {
+							return apply(fn, List.of(), this.globalEnv);
+						}
+						finally {
+							unbindDynamic(bindingNames);
+						}
+					});
 				}
 				finally {
 					programThreadEnded();
@@ -10510,15 +10539,11 @@ public final class LispEvaluator {
 		if (sym.isKeyword()) {
 			return sym;
 		}
-		String name = sym.name();
-		if (LispNames.PACKAGE_VAR.equals(name)) {
-			return currentPackageValue();
-		}
 		if (isSpecial(sym)) {
 			return freeValue(sym, env, true);
 		}
 		// The commonest read, a lexical binding, in a method small enough to inline.
-		LispVal value = env.lookupLexical(name);
+		LispVal value = env.lookupLexical(sym.name());
 		return value != null && value != Environment.SPECIAL ? value : freeValue(sym, env, false);
 	}
 
@@ -10536,6 +10561,9 @@ public final class LispEvaluator {
 		String name = sym.name();
 		LispVal value;
 		if (special) {
+			if (LispNames.PACKAGE_VAR.equals(name)) {
+				return currentPackageValue();
+			}
 			if (this.dynamicBindings.isBound(name)) {
 				return dynamicValue(name);
 			}
@@ -15681,12 +15709,14 @@ public final class LispEvaluator {
 	 * {@code defvar}/{@code defparameter}/{@code defconstant} or a {@code special}
 	 * declaration) or an otherwise-bound global variable. Used to confirm that a
 	 * candidate config setter mutates global configuration state rather than a lexical or
-	 * a data structure.
+	 * a data structure -- or {@code *package*}, whose assignment is no configuration: it
+	 * would move the package the forms after it are expanded in, and not the one they are
+	 * read in.
 	 * @param name the resolved variable name
 	 * @return {@code true} if the name is a special or bound global variable
 	 */
 	public boolean isGlobalOrSpecialVariable(String name) {
-		return this.specialVars.contains(name) || this.globalEnv.isBound(name);
+		return !LispNames.PACKAGE_VAR.equals(name) && (this.specialVars.contains(name) || this.globalEnv.isBound(name));
 	}
 
 	/**
@@ -16474,9 +16504,7 @@ public final class LispEvaluator {
 				this.packageResolver.setCurrentPackage(callerPackage);
 			}
 			if (dynamicParams != null) {
-				for (int i = dynamicParams.size() - 1; i >= 0; i--) {
-					this.dynamicBindings.pop(dynamicParams.get(i));
-				}
+				unbindDynamic(dynamicParams);
 			}
 		}
 	}
@@ -18792,7 +18820,7 @@ public final class LispEvaluator {
 						|| !(pair.cdr() instanceof LispCons)) {
 					return null;
 				}
-				if (LispNames.PACKAGE_VAR.equals(name.name()) || isSpecial(name) || declared.contains(name.name())) {
+				if (isSpecial(name) || declared.contains(name.name())) {
 					return null;
 				}
 			}
@@ -18880,12 +18908,12 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * A {@code let} evaluated in a frame of its own, because a binding must be undone
-	 * when the body ends (a special, {@code *package*}) or because the form's shape is
-	 * not the plain one {@link #lexicalLet} covers -- so the last body form still runs
-	 * through {@link #evalCons}'s loop and, as a tagbody statement's tail
-	 * ({@code tagbodyLabels} non-null), still answers a tail {@code go}'s jump token
-	 * after the bindings are undone.
+	 * A {@code let} evaluated in a frame of its own, because a special's binding must be
+	 * undone when the body ends or because the form's shape is not the plain one
+	 * {@link #lexicalLet} covers -- so the last body form still runs through
+	 * {@link #evalCons}'s loop and, as a tagbody statement's tail ({@code tagbodyLabels}
+	 * non-null), still answers a tail {@code go}'s jump token after the bindings are
+	 * undone.
 	 */
 	private LispVal evalLetIn(LispCons cons, Environment env,
 			@org.jspecify.annotations.Nullable TagbodyLabels tagbodyLabels) {
@@ -18895,13 +18923,9 @@ public final class LispEvaluator {
 		// an init-less binding to nil.
 		LispVal bindings = LispMacroExpander.letBindingList(parts.get(1));
 		// A special name gets a thread-scoped dynamic binding instead of a lexical one;
-		// dynamicNames records those to pop on any exit (left null on the common
-		// all-lexical
-		// path so there is no per-let allocation or finally cost). A *package* binding
-		// is the resolver's current package swapped for the let's extent (see
-		// currentPackageValue); savedPackage is what the finally restores.
+		// dynamicNames records those to undo on any exit (left null on the common
+		// all-lexical path so there is no per-let allocation or finally cost).
 		List<String> dynamicNames = null;
-		String savedPackage = null;
 		Set<String> declared = declaredSpecials(((LispCons) cons.cdr()).cdr(), false);
 		if (bindings instanceof LispCons bindingsCons) {
 			List<LispVal> bindingList = bindingsCons.toList();
@@ -18918,9 +18942,6 @@ public final class LispEvaluator {
 				List<LispVal> pair = ((LispCons) bindingList.get(i)).toList();
 				names[i] = ((LispSymbol) pair.get(0)).name();
 				vals[i] = eval(pair.get(1), env);
-				if (LispNames.PACKAGE_VAR.equals(names[i]) && savedPackage == null) {
-					savedPackage = rebindCurrentPackage(vals[i]);
-				}
 			}
 			for (int i = 0; i < n; i++) {
 				boolean proclaimed = this.specialVars.contains(names[i]);
@@ -18928,8 +18949,7 @@ public final class LispEvaluator {
 					if (dynamicNames == null) {
 						dynamicNames = new java.util.ArrayList<>(2);
 					}
-					checkStandardStreamValue(names[i], vals[i]);
-					this.dynamicBindings.push(names[i], vals[i]);
+					bindDynamic(names[i], vals[i]);
 					dynamicNames.add(names[i]);
 					if (!proclaimed) {
 						letEnv.define(names[i], Environment.SPECIAL);
@@ -18955,16 +18975,10 @@ public final class LispEvaluator {
 		}
 		finally {
 			// Restore on ANY exit: normal return, a non-local exit (BlockReturnSignal),
-			// or
-			// an error unwind (LispEvalException) -- both are unchecked, so finally
+			// or an error unwind (LispEvalException) -- both are unchecked, so finally
 			// fires.
 			if (dynamicNames != null) {
-				for (int i = dynamicNames.size() - 1; i >= 0; i--) {
-					this.dynamicBindings.pop(dynamicNames.get(i));
-				}
-			}
-			if (savedPackage != null) {
-				this.packageResolver.setCurrentPackage(savedPackage);
+				unbindDynamic(dynamicNames);
 			}
 		}
 	}
@@ -18977,9 +18991,8 @@ public final class LispEvaluator {
 	 * (a 1-argument {@code intern}, {@code read}, a macro expansion) and the value the
 	 * program reads can never disagree. Common Lisp's {@code *package*} is dynamic: a
 	 * defun reads the package current when it is CALLED, which is exactly this, and a
-	 * {@code let} of it (rove's {@code run-suite-tests}) is a save/set/restore over the
-	 * same cell ({@link #rebindCurrentPackage}). Not thread-scoped, unlike the specials
-	 * in {@code DynamicBindings}: the resolver is one per evaluator.
+	 * binding of it (rove's {@code run-suite-tests}) is a save/set/restore over the same
+	 * cell ({@link #pushBinding}).
 	 */
 	private LispVal currentPackageValue() {
 		return packageKeyword(this.packageResolver.currentPackageName());
@@ -18997,24 +19010,6 @@ public final class LispEvaluator {
 					LispNames.PACKAGE_VAR + " must be set to a package designator, got " + value.print());
 		}
 		this.packageResolver.setCurrentPackage(found);
-	}
-
-	/**
-	 * The runtime half of a {@code (let ((*package* X)) ...)} rebinding: swaps the
-	 * resolver's current package to the bound value for the let's extent -- so a called
-	 * function reads the bound package, and a macro-time {@code (intern ...)} homes where
-	 * CL would. Returns the saved package name, or null when the value is not a package
-	 * designator (the binding then has no effect).
-	 */
-	@org.jspecify.annotations.Nullable
-	private String rebindCurrentPackage(LispVal value) {
-		String found = packageNameOf(value);
-		if (found == null) {
-			return null;
-		}
-		String saved = this.packageResolver.currentPackageName();
-		this.packageResolver.setCurrentPackage(found);
-		return saved;
 	}
 
 	/** The registered package a runtime designator names, or null. */
@@ -19057,12 +19052,7 @@ public final class LispEvaluator {
 					throw new LispEvalException(
 							LispNames.PROGV + " expects a list of symbols, got " + symbols.get(i).print());
 				}
-				if (i < values.size()) {
-					this.dynamicBindings.push(sym.name(), values.get(i));
-				}
-				else {
-					this.dynamicBindings.pushUnbound(sym.name());
-				}
+				pushBinding(sym.name(), i < values.size() ? values.get(i) : null);
 				pushed.add(sym.name());
 			}
 			LispVal result = LispNil.INSTANCE;
@@ -19072,9 +19062,7 @@ public final class LispEvaluator {
 			return result;
 		}
 		finally {
-			for (int i = pushed.size() - 1; i >= 0; i--) {
-				this.dynamicBindings.pop(pushed.get(i));
-			}
+			unbindDynamic(pushed);
 		}
 	}
 
@@ -21489,7 +21477,7 @@ public final class LispEvaluator {
 			scope.define(name, value);
 			return dynamicParams;
 		}
-		this.dynamicBindings.push(name, value);
+		pushBinding(name, value);
 		if (!proclaimed) {
 			scope.define(name, Environment.SPECIAL);
 		}
@@ -21640,9 +21628,7 @@ public final class LispEvaluator {
 				callFrame.exit();
 			}
 			if (dynamicParams != null) {
-				for (int i = dynamicParams.size() - 1; i >= 0; i--) {
-					this.dynamicBindings.pop(dynamicParams.get(i));
-				}
+				unbindDynamic(dynamicParams);
 			}
 		}
 		return resume.get();

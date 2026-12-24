@@ -4656,6 +4656,14 @@ cases:
         (import 'csq-home-symbol made)
         (shadowing-import 'csq-none::car made)
         (csq-under made '(cdr csq-home-symbol csq-none::car)))
+      ;; A parameter and progv bind the package as let does: for what runs below them, an
+      ;; assignment inside included, and no longer. A let's inits are read outside it.
+      (defun csq-below () (print '(car csq-home-symbol)))
+      (let ((none (find-package :csq-none)) (plain (find-package :csq-plain)))
+        ((lambda (*package*) (csq-below) (setq *package* none) (csq-below)) plain)
+        (progv '(*package*) (list none) (csq-below))
+        (let ((*package* none) (outside (prin1-to-string 'csq-home-symbol))) (print outside))
+        (csq-below))
       ;; A bit vector prints #*bits in a package of its own, as in cl-user.
       (in-package :csq-plain)
       (print (list #*101 (bit-and #*1100 #*1010)))
@@ -4691,6 +4699,11 @@ cases:
       (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL :KW COMMON-LISP:NIL COMMON-LISP:T CSQ-NONE::CAR)
       (CAR CDR COMMON-LISP-USER::CSQ-HOME-SYMBOL NIL CSQ-NONE::CAR)
       (COMMON-LISP:CDR CSQ-HOME-SYMBOL CAR)
+      (CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
+      "CSQ-HOME-SYMBOL"
+      (CAR CSQ-HOME-SYMBOL)
       (#*101 #*1000)
   - name: expansion-time-read-homes-in-the-macro-package
     source: |

@@ -12954,6 +12954,26 @@ class LispEvaluatorTest {
 				(in-package :caller)
 				(list (cl-user::cur) (let ((*package* (find-package :cl))) (cl-user::cur)) (cl-user::cur))
 				""").print()).isEqualTo("(:CALLER :CL :CALLER)");
+		// Every binding of it is dynamic, a parameter's and progv's too: what runs below
+		// reads it, an assignment inside ends with it, an init of a parallel let is
+		// outside it and one that fails leaves it. The later calls run compiled bodies.
+		assertThat(evalMulti(
+				"""
+						(defpackage :bound (:use :cl))
+						(defun here () *package*)
+						(defun parameter (*package* x) (list x (here)))
+						(defun assigned (*package*) (setq *package* (find-package :cl)) (here))
+						(defun in-progv (names)
+						  (progv names (list (find-package :bound)) (list (here) (setq *package* (find-package :cl)) (here))))
+						(defun in-let () (let ((*package* (find-package :bound)) (x (here))) (list x (here))))
+						(defun failing () (handler-case (let ((*package* (find-package :bound)) (x (error "x"))) x) (error () (here))))
+						(remove-duplicates
+						 (loop repeat 4 collect
+						   (list (parameter (find-package :bound) (here)) (assigned (find-package :bound)) (in-progv '(*package*))
+						         (in-let) (failing) (here)))
+						 :test 'equal)
+						""")
+			.print()).isEqualTo("(((:CL-USER :BOUND) :CL (:BOUND :CL :CL) (:CL-USER :BOUND) :CL-USER :CL-USER))");
 	}
 
 	@Test
