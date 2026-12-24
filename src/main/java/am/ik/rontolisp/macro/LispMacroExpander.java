@@ -9188,13 +9188,14 @@ public final class LispMacroExpander {
 	 * Whether a compiled program records the namestring each file stream was opened with
 	 * ({@link #recordingStreamPath}): only where a reader of the record is spliced --
 	 * {@code pathname}, {@code namestring} or {@code %path-ns}, which every path-taking
-	 * prelude operator funnels through -- so a program that cannot ask keeps its bytes.
+	 * prelude operator funnels through, or {@code %load-source} -- so a program that
+	 * cannot ask keeps its bytes.
 	 * @param defined whether the program defines a function of that name
 	 * @return whether every {@code open} records its path
 	 */
 	public static boolean recordsStreamPaths(java.util.function.Predicate<String> defined) {
 		return defined.test(LispNames.PATHNAME) || defined.test(LispNames.NAMESTRING_CL)
-				|| defined.test(LispNames.PATH_NS);
+				|| defined.test(LispNames.PATH_NS) || defined.test(LispNames.LOAD_SOURCE_INTERNAL);
 	}
 
 	/**
@@ -9255,23 +9256,25 @@ public final class LispMacroExpander {
 	 * signals a {@code file-error} carrying the designator as given (CLHS {@code load}),
 	 * the {@link #expandOpenFileErrorSignal} shape: the backend's {@code _load} answers
 	 * nil when the open fails and {@code t} otherwise, and the expansion tests that nil.
-	 * Returns null for the call the expansion itself makes, over its own namestring
-	 * temporary, which the backend compiles as the raw {@code _load} call.
+	 * Returns null for the call {@code %load-source} makes over its own namestring
+	 * parameter, which the backend compiles as the raw {@code _load} call; a program
+	 * without the prelude makes that call in place of {@code %load-source}.
 	 *
 	 * <pre>
 	 * (load p) ->
 	 *   (let* ((__load_file p)
 	 *          (__load_ns &lt;namestring of __load_file&gt;)
-	 *          (__load_done (load __load_ns)))
+	 *          (__load_done (%load-source __load_file __load_ns)))
 	 *     (if __load_done
 	 *         __load_done
 	 *         (%file-error __load_file (%string-concat "LOAD: cannot open file " __load_ns))))
 	 * </pre>
 	 * @param cons the {@code load} call
 	 * @param instances whether a pathname instance can exist in the program
+	 * @param sources whether the program defines {@code %load-source}
 	 * @return the lowered form, or null for the raw call
 	 */
-	public static @Nullable LispVal expandLoadFileErrorSignal(LispCons cons, boolean instances) {
+	public static @Nullable LispVal expandLoadFileErrorSignal(LispCons cons, boolean instances, boolean sources) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() != 2 || isRawLoadCall(cons)) {
 			return null;
@@ -9281,18 +9284,17 @@ public final class LispMacroExpander {
 		LispSymbol doneVar = new LispSymbol(LOAD_DONE_VAR);
 		LispVal namestring = instances
 				? makeIf(objIs(fileVar, List.of(LispLayout.PATHNAME_TAG)), objRef(fileVar, 0), fileVar) : fileVar;
-		LispVal bindings = listToCons(
-				List.of(listToCons(List.of(fileVar, parts.get(1))), listToCons(List.of(nsVar, namestring)),
-						listToCons(List.of(doneVar, listToCons(List.of(parts.get(0), nsVar))))));
+		LispVal load = sources ? callOf(LispNames.LOAD_SOURCE_INTERNAL, fileVar, nsVar) : callOf(LispNames.LOAD, nsVar);
+		LispVal bindings = listToCons(List.of(listToCons(List.of(fileVar, parts.get(1))),
+				listToCons(List.of(nsVar, namestring)), listToCons(List.of(doneVar, load))));
 		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.FILE_ERROR_INTERNAL), fileVar, listToCons(
 				List.of(new LispSymbol(LispNames.STRING_CONCAT), new LispString(LOAD_FAILURE_PREFIX), nsVar))));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, makeIf(doneVar, doneVar, signal)));
 	}
 
 	/**
-	 * Whether {@code cons} is the raw {@code load} call
-	 * {@link #expandLoadFileErrorSignal} makes: one argument, its own namestring
-	 * temporary.
+	 * Whether {@code cons} is the raw {@code load} call {@code %load-source} makes: one
+	 * argument, its own namestring parameter.
 	 * @param cons the {@code load} call
 	 * @return whether the backend compiles it as the bare {@code _load} call
 	 */
@@ -12529,7 +12531,7 @@ public final class LispMacroExpander {
 	 * <pre>
 	 * (load p :if-does-not-exist nil) ->
 	 * (let* ((__load_path p) (__load_opt0 nil))
-	 *   (if (or __load_opt0 (%probe-file __load_path)) (load __load_path) nil))
+	 *   (if (or __load_opt0 (streamp __load_path) (%probe-file __load_path)) (load __load_path) nil))
 	 * </pre>
 	 *
 	 * Every option value is BOUND, in the order it was written, so an option this
@@ -12538,7 +12540,8 @@ public final class LispMacroExpander {
 	 * for progress output, and rontolisp's {@code load} produces none -- and so is
 	 * {@code :external-format}: every backend reads UTF-8 and there is no second decoder
 	 * to select. {@code :if-does-not-exist} is REAL: a false value turns the missing-file
-	 * signal into a nil answer, which is the whole point of passing it.
+	 * signal into a nil answer, which is the whole point of passing it; a stream is
+	 * there.
 	 * @param cons the load form
 	 * @return the lowered expression, or null when the form carries no options
 	 */
@@ -12552,26 +12555,21 @@ public final class LispMacroExpander {
 		LispSymbol ifDoesNotExist = null;
 		int temps = 0;
 		for (int i = 2; i < parts.size(); i += 2) {
-			if (i + 1 >= parts.size() || !(parts.get(i) instanceof LispSymbol key) || !key.name().startsWith(":")) {
-				throw new UnsupportedOperationException(
-						LispNames.LOAD + " expects :option value pairs: " + cons.print());
-			}
+			// The leftmost of a repeated keyword counts; the others are evaluated for
+			// effect, then dropped: there is nothing to do.
 			LispSymbol var = new LispSymbol(LOAD_OPTION_VAR_PREFIX + temps++);
 			bindings.add(listToCons(List.of(var, parts.get(i + 1))));
-			switch (key.name()) {
-				case ":VERBOSE", ":PRINT", EXTERNAL_FORMAT_KEYWORD -> {
-					// Evaluated for effect, then dropped: there is nothing to do.
-				}
-				case IF_DOES_NOT_EXIST_KEYWORD -> ifDoesNotExist = var;
-				default ->
-					throw new UnsupportedOperationException(LispNames.LOAD + ": unsupported option " + key.name());
+			if (ifDoesNotExist == null && parts.get(i) instanceof LispSymbol key
+					&& IF_DOES_NOT_EXIST_KEYWORD.equals(key.name())) {
+				ifDoesNotExist = var;
 			}
 		}
 		LispVal loadCall = callOf(LispNames.LOAD, new LispSymbol(LOAD_PATH_VAR));
 		LispVal body = loadCall;
 		if (ifDoesNotExist != null) {
 			body = makeIf(
-					listToCons(List.of(new LispSymbol(LispNames.OR), ifDoesNotExist, existenceProbe(LOAD_PATH_VAR))),
+					listToCons(List.of(new LispSymbol(LispNames.OR), ifDoesNotExist,
+							callOf(LispNames.STREAMP, new LispSymbol(LOAD_PATH_VAR)), existenceProbe(LOAD_PATH_VAR))),
 					loadCall, LispNil.INSTANCE);
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(bindings), body));
@@ -22299,10 +22297,11 @@ public final class LispMacroExpander {
 		// (defun make-<base> (&key ((:slot slot) default)...) (%obj-new '%struct-<name>
 		// slot...))
 		List<LispVal> lambdaList = new java.util.ArrayList<>();
+		List<LispSymbol> slotVars = constructorVariables(slotSyms, slotDefaults);
 		if (!slotSyms.isEmpty()) {
 			lambdaList.add(new LispSymbol(LispNames.LAMBDA_KEY));
 			for (int i = 0; i < slotSyms.size(); i++) {
-				LispVal keywordAndVar = listToCons(List.of(new LispSymbol(":" + slotBases.get(i)), slotSyms.get(i)));
+				LispVal keywordAndVar = listToCons(List.of(new LispSymbol(":" + slotBases.get(i)), slotVars.get(i)));
 				lambdaList.add(listToCons(List.of(keywordAndVar, slotDefaults.get(i))));
 			}
 		}
@@ -22332,11 +22331,11 @@ public final class LispMacroExpander {
 					// than
 					// a cons -- listToCons would blow up casting it.
 					LispVal params0 = lambdaList.isEmpty() ? LispNil.INSTANCE : listToCons(lambdaList);
-					List<LispVal> elements = typedVector ? typedElements(typedCells, List.copyOf(slotSyms))
-							: List.copyOf(slotSyms);
+					List<LispVal> elements = typedVector ? typedElements(typedCells, List.copyOf(slotVars))
+							: List.copyOf(slotVars);
 					forms.add(listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(ctor.name()), params0,
 							typedList ? listOf(elements) : typedVector ? vectorOf(elements, typedVectorElementBits)
-									: objNew(structTag, List.copyOf(slotSyms)))));
+									: objNew(structTag, List.copyOf(slotVars)))));
 				}
 			}
 		}
@@ -25577,13 +25576,44 @@ public final class LispMacroExpander {
 			lambdaList.add(rest);
 		}
 		lambdaList.add(new LispSymbol(LispNames.LAMBDA_KEY));
-		for (ClosRegistry.SlotSpec slot : slots) {
-			LispSymbol var = new LispSymbol(slot.name());
+		List<LispSymbol> variables = constructorVariables(
+				slots.stream().map(slot -> new LispSymbol(slot.name())).toList(),
+				slots.stream().map(ClosRegistry.SlotSpec::initform).toList());
+		for (int i = 0; i < slots.size(); i++) {
+			ClosRegistry.SlotSpec slot = slots.get(i);
+			LispSymbol var = variables.get(i);
 			lambdaList.add(listToCons(
 					List.of(listToCons(List.of(new LispSymbol(slot.initargs().get(0)), var)), slot.initform())));
 			slotValues.add(slot.initargs().size() == 1 ? var : leftmostInitargOr(rest, slot.initargs(), var));
 		}
 		lambdaList.add(new LispSymbol(LispNames.LAMBDA_ALLOW_OTHER_KEYS));
+	}
+
+	/**
+	 * The variables of a generated keyword constructor's parameters: the slots' names,
+	 * but another name where an initform after the slot mentions its name, which is the
+	 * variable the definition sees (CLHS {@code defstruct}, 7.1.3), not the slot.
+	 * @param names the slots' names
+	 * @param initforms the slots' initforms, parallel to {@code names}
+	 */
+	private static List<LispSymbol> constructorVariables(List<LispSymbol> names, List<LispVal> initforms) {
+		List<LispSymbol> variables = new java.util.ArrayList<>(names);
+		java.util.Set<String> mentioned = new java.util.HashSet<>();
+		for (int i = names.size() - 1; i >= 0; i--) {
+			if (mentioned.contains(names.get(i).name())) {
+				variables.set(i, new LispSymbol("%slot-" + names.get(i).name()));
+			}
+			if (!(initforms.get(i) instanceof LispCons quoted && quoted.car() instanceof LispSymbol head
+					&& LispNames.isQuote(head.name()))) {
+				LispTrees.anyDatumNode(initforms.get(i), node -> {
+					if (node instanceof LispSymbol symbol) {
+						mentioned.add(symbol.name());
+					}
+					return false;
+				});
+			}
+		}
+		return variables;
 	}
 
 	/**
@@ -48495,7 +48525,7 @@ public final class LispMacroExpander {
 	}
 
 	/** The surface operators that flip a program into restart mode. */
-	private static final java.util.Set<String> RESTART_SYSTEM_MACROS = java.util.Set.of(LispNames.HANDLER_BIND,
+	static final java.util.Set<String> RESTART_SYSTEM_MACROS = java.util.Set.of(LispNames.HANDLER_BIND,
 			LispNames.RESTART_CASE, LispNames.RESTART_BIND, LispNames.WITH_SIMPLE_RESTART);
 
 	/** The restart-runtime defun names (also restart-mode triggers when called). */
@@ -52653,15 +52683,14 @@ public final class LispMacroExpander {
 						: new SettledTail(form, false);
 			// One value of the timed form needs no capture around the report.
 			case LispNames.TIME -> mode.clears() && parts.size() == 2
-					? settleTail(
-							SourceProvenance.inherit(cons,
-									settleTail(parts.get(1), mode, restartMode).single() ? expandTime(cons)
-											: expandTimeAnsweringEveryValue(cons)),
+					? settleTail(SourceProvenance.inherit(cons,
+							settleTail(parts.get(1), mode, restartMode).single() ? expandTime(cons)
+									: expandTimeAnsweringEveryValue(cons)),
 							mode, restartMode)
 					: new SettledTail(form, false);
 			// A values place hands on every old value.
-			case LispNames.SHIFTF -> parts.size() > 1 && isValuesPlace(parts.get(1)) ? new SettledTail(form, false)
-					: singleCall(form, mode);
+			case LispNames.SHIFTF ->
+				parts.size() > 1 && isValuesPlace(parts.get(1)) ? new SettledTail(form, false) : singleCall(form, mode);
 			default -> {
 				// (funcall #'name ...) / (apply #'name ...) over a LITERAL designator
 				// answers what a direct call of the name does -- and the compile paths
@@ -52770,17 +52799,17 @@ public final class LispMacroExpander {
 	/**
 	 * Whether a call of the operator answers exactly one value: one that
 	 * {@link #answersOneValue}, the assignment macros but {@code setf}
-	 * ({@link #setfAnsweringValues}) and {@code shiftf}, the definers and the other single-valued macros
-	 * this implementation lowers itself.
+	 * ({@link #setfAnsweringValues}) and {@code shiftf}, the definers and the other
+	 * single-valued macros this implementation lowers itself.
 	 */
 	private static boolean isSingleValuedOperator(String name) {
 		return switch (name) {
 			case LispNames.SETQ, LispNames.PSETQ, LispNames.PSETF, LispNames.INCF, LispNames.DECF, LispNames.PUSH,
-					LispNames.POP, LispNames.PUSHNEW, LispNames.REMF, LispNames.ROTATEF,
-					LispNames.MULTIPLE_VALUE_SETQ, LispNames.MULTIPLE_VALUE_LIST, LispNames.NTH_VALUE, LispNames.DEFUN,
-					LispNames.DEFMACRO, LispNames.DEFVAR, LispNames.DEFPARAMETER, LispNames.DEFCONSTANT,
-					LispNames.DEFSTRUCT, LispNames.DEFCLASS, LispNames.DEFGENERIC, LispNames.DEFMETHOD,
-					LispNames.DEFTYPE, LispNames.DEFINE_CONDITION, LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFSETF,
+					LispNames.POP, LispNames.PUSHNEW, LispNames.REMF, LispNames.ROTATEF, LispNames.MULTIPLE_VALUE_SETQ,
+					LispNames.MULTIPLE_VALUE_LIST, LispNames.NTH_VALUE, LispNames.DEFUN, LispNames.DEFMACRO,
+					LispNames.DEFVAR, LispNames.DEFPARAMETER, LispNames.DEFCONSTANT, LispNames.DEFSTRUCT,
+					LispNames.DEFCLASS, LispNames.DEFGENERIC, LispNames.DEFMETHOD, LispNames.DEFTYPE,
+					LispNames.DEFINE_CONDITION, LispNames.DEFINE_SETF_EXPANDER, LispNames.DEFSETF,
 					LispNames.DEFINE_COMPILER_MACRO, LispNames.DEFINE_SYMBOL_MACRO, LispNames.DEFINE_MODIFY_MACRO,
 					LispNames.DEFINE_METHOD_COMBINATION, LispNames.DECLAIM, LispNames.DECLARE, LispNames.DEFPACKAGE,
 					LispNames.IN_PACKAGE, LispNames.CHECK_TYPE, LispNames.ASSERT, LispNames.FORMATTER,

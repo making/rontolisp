@@ -716,19 +716,22 @@ class LispPreludeLibraryTest {
 				"(mapc #'rename-file (list \"a\"))")) {
 			assertThat(splicedNames(reader + single)).as(single).contains("RENAME-FILE").doesNotContain("PROBE-FILE");
 		}
-		for (String several : List.of("(defun f (x) (rename-file x \"b\"))", "(print (nth-value 1 (rename-file \"a\" \"b\")))",
+		for (String several : List.of("(defun f (x) (rename-file x \"b\"))",
+				"(print (nth-value 1 (rename-file \"a\" \"b\")))",
 				"(defun f (x) (when x (print x) (rename-file x \"b\")))",
 				"(defun f (x) (flet ((g (y) (rename-file y \"b\"))) (g x)))",
 				"(defun f (x) (cond ((stringp x) (print x) (rename-file x \"b\"))))",
 				"(defun f (l) (loop for x in l return (rename-file x \"b\")))",
 				"(defun f (l) (dolist (list l (rename-file \"a\" \"b\")) (print list)))",
 				"(defun f (x) (block nil (when x (return (rename-file x \"b\"))) (print x)))",
-				"(let (a b) (setf (values a b) (rename-file \"a\" \"b\")) (print b))", "(print (mapcar #'rename-file '(\"a\") '(\"b\")))",
+				"(let (a b) (setf (values a b) (rename-file \"a\" \"b\")) (print b))",
+				"(print (mapcar #'rename-file '(\"a\") '(\"b\")))",
 				"(handler-case (rename-file \"a\" \"b\") (:no-error (a b c) (print (list a b c))))")) {
 			assertThat(splicedNames(reader + several)).as(several).contains("RENAME-FILE", "PROBE-FILE");
 		}
 		assertThat(splicedNames("(defun f (x) (rename-file x \"b\"))")).as("no reader").doesNotContain("PROBE-FILE");
-		// ensure-directories-exist's keyword is the wide form's too, whoever reads values.
+		// ensure-directories-exist's keyword is the wide form's too, whoever reads
+		// values.
 		for (String keyword : List.of("(ensure-directories-exist \"a/\" :verbose t)",
 				"(apply #'ensure-directories-exist \"a/\" (list :verbose t))")) {
 			assertThat(splicedForms(keyword).toString()).as(keyword).contains("VERBOSE");

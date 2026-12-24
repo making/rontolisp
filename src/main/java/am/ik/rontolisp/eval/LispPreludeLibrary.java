@@ -6152,6 +6152,24 @@ public final class LispPreludeLibrary {
 				        (setq %rfs-index (- (+ %rfs-start (file-position %rfs-s)) %rfs-kept))))
 				    (values %rfs-value %rfs-index)))
 				""");
+		// What a load changes in *package* and *readtable* ends with it, and the file it
+		// loads is in *load-pathname*: a stream's is the one it was opened on, if any
+		// (the 4 is LispLayout.STREAM_PATH_CELL). The name of the second parameter makes
+		// its load the raw call (LispMacroExpander.isRawLoadCall).
+		SOURCES.put(LispNames.LOAD_SOURCE_INTERNAL, """
+				(defun %load-source (source |__load_ns|)
+				  (let* ((stream (streamp source))
+				         (*package* *package*)
+				         (*readtable* *readtable*)
+				         (*load-pathname* (cond ((not stream) |__load_ns|)
+				                                ((%obj-is source '%STREAM) (%obj-ref source 4))))
+				         (*load-truename* *load-pathname*))
+				    (if stream
+				        (do ((form (read source nil source) (read source nil source)))
+				            ((eq form source) t)
+				          (eval form))
+				        (load |__load_ns|))))
+				""");
 		SOURCES.put(LispNames.READ_LINE_FULL_INTERNAL, """
 				(defun %read-line-full (stream eof-error-p eof-value)
 				  (read-line stream eof-error-p eof-value))
@@ -6902,8 +6920,8 @@ public final class LispPreludeLibrary {
 	 * The entries a program that can tell gets whole in another form, the one the
 	 * interpreter runs: the functions whose further values cost work or bytes to compute,
 	 * where a program may read them or pass the keyword the standard form does not take
-	 * ({@link #tellsTheWideForm}). Any other program gets the {@link #SOURCES} form, which
-	 * answers the primary value alone.
+	 * ({@link #tellsTheWideForm}). Any other program gets the {@link #SOURCES} form,
+	 * which answers the primary value alone.
 	 */
 	private static final Map<String, String> VALUES_SOURCES = new LinkedHashMap<>();
 
@@ -7673,6 +7691,12 @@ public final class LispPreludeLibrary {
 				return false;
 			}, LispNames.READ_LINE);
 		}
+		// %load-source: the load lowering calls it (LispMacroExpander
+		// .expandLoadFileErrorSignal), inside the expression compilers.
+		if (LispNames.LOAD_SOURCE_INTERNAL.equals(entry)) {
+			return spelled.walkedAny("load",
+					forms -> forms.stream().anyMatch(form -> callsOrTakesLoad(form, canonical)), LispNames.LOAD);
+		}
 		// The readtable reader's entries the one-argument read-from-string lowering
 		// calls from inside the expression compilers
 		// (LispMacroExpander.expandReadFromStringFailure, expandReadFromStringEnd): in a
@@ -8200,8 +8224,8 @@ public final class LispPreludeLibrary {
 			boolean stands = switch (op) {
 				// The last form answers for these, the others for nobody.
 				case LispNames.PROGN, LispNames.LOCALLY, LispNames.EVAL_WHEN, LispNames.BLOCK, LispNames.WHEN,
-						LispNames.UNLESS, LispNames.AND, LispNames.OR, LispNames.IGNORE_ERRORS,
-						LispNames.WITH_SLOTS, LispNames.WITH_ACCESSORS ->
+						LispNames.UNLESS, LispNames.AND, LispNames.OR, LispNames.IGNORE_ERRORS, LispNames.WITH_SLOTS,
+						LispNames.WITH_ACCESSORS ->
 					standsForSeveralValues(part, name, canonical, last && read);
 				case LispNames.WITH_OPEN_FILE ->
 					i == 1 ? elementStandsForSeveralValues(part, name, canonical, false, false)
@@ -8227,15 +8251,15 @@ public final class LispPreludeLibrary {
 						: elementStandsForSeveralValues(part, name, canonical, false, read);
 				case LispNames.MULTIPLE_VALUE_BIND, LispNames.DESTRUCTURING_BIND ->
 					standsForSeveralValues(part, name, canonical, i == 2 || last && read);
-				// The body answers nobody; the result form stands in the list ahead of it.
+				// The body answers nobody; the result form stands in the list ahead of
+				// it.
 				case LispNames.DOLIST, LispNames.DOTIMES ->
 					i == 1 ? elementStandsForSeveralValues(part, name, canonical, false, read)
 							: standsForSeveralValues(part, name, canonical, false);
 				case LispNames.LOOP -> standsForSeveralValues(part, name, canonical,
 						parts.get(i - 1) instanceof LispSymbol keyword && "RETURN".equals(keyword.unqualifiedName()));
 				// One value is stored, or handed on.
-				case LispNames.SETQ, LispNames.DEFVAR, LispNames.DEFPARAMETER, LispNames.DEFCONSTANT,
-						LispNames.PROG1 ->
+				case LispNames.SETQ, LispNames.DEFVAR, LispNames.DEFPARAMETER, LispNames.DEFCONSTANT, LispNames.PROG1 ->
 					standsForSeveralValues(part, name, canonical, false);
 				default ->
 					!(i == mapped && part instanceof LispCons function && isDesignatorOf(function, name, canonical))
@@ -8251,8 +8275,8 @@ public final class LispPreludeLibrary {
 
 	/**
 	 * {@link #standsForSeveralValues} of the elements of a list that is no call: a clause
-	 * of a conditional, what a {@code dolist} or {@code with-open-file} names ahead of its
-	 * body, data.
+	 * of a conditional, what a {@code dolist} or {@code with-open-file} names ahead of
+	 * its body, data.
 	 * @param others whether the values of the elements but the last can be read
 	 * @param last whether those of the last can
 	 */
@@ -8275,8 +8299,9 @@ public final class LispPreludeLibrary {
 		boolean functions = LispNames.FLET.equals(op) || LispNames.LABELS.equals(op);
 		for (LispVal cur = bindings; cur instanceof LispCons cell; cur = cell.cdr()) {
 			if (cell.car() instanceof LispCons binding && binding.cdr() instanceof LispCons rest
-					&& standsForSeveralValues(functions ? new LispCons(new LispSymbol(LispNames.LAMBDA), rest)
-							: rest.car(), name, canonical, false)) {
+					&& standsForSeveralValues(
+							functions ? new LispCons(new LispSymbol(LispNames.LAMBDA), rest) : rest.car(), name,
+							canonical, false)) {
 				return true;
 			}
 		}
@@ -8576,6 +8601,23 @@ public final class LispPreludeLibrary {
 			}
 			rest = cell.cdr();
 			index++;
+		}
+		return false;
+	}
+
+	/** Whether the form calls {@code load} anywhere, or takes it as a value. */
+	private static boolean callsOrTakesLoad(LispVal form, boolean canonical) {
+		if (form instanceof LispCons cons
+				&& (cons.car() instanceof LispSymbol head && matches(head.name(), LispNames.LOAD, canonical)
+						&& cons.cdr() instanceof LispCons || isDesignatorOf(cons, LispNames.LOAD, canonical))) {
+			return true;
+		}
+		LispVal rest = form;
+		while (rest instanceof LispCons cell) {
+			if (callsOrTakesLoad(cell.car(), canonical)) {
+				return true;
+			}
+			rest = cell.cdr();
 		}
 		return false;
 	}

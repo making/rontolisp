@@ -1192,21 +1192,22 @@
   (error "~A: no clause matches ~S" operator value))
 
 (defun %eval-row-assert (args env)
-  (if (caddr args)
-      `(if ,(car args) nil (%eval-assert-failed ,@(cddr args)))
-      `(if ,(car args)
-           nil
-           (%eval-assert-failed "The assertion ~S failed." ',(car args)))))
+  `(if ,(car args) nil ,(%eval-assert-signal args)))
 
-(defun %eval-assert-failed (control &rest arguments)
-  (error "~A" (apply #'format nil control arguments)))
+(defun %eval-assert-signal (args)
+  (if (caddr args)
+      `(%eval-assert-failed ,@(cddr args))
+      `(%eval-assert-failed "The assertion ~S failed." ',(car args))))
+
+(defun %eval-assert-failed (datum &rest arguments)
+  (apply #'error datum arguments))
 
 (defun %eval-row-check-type (args env)
   `(let ((%eval-key ,(car args)))
-     (if (typep %eval-key ',(cadr args))
-         nil
-         (%eval-check-type-failed %eval-key ',(cadr args) ',(car args)
-                                  ,(if (cddr args) (caddr args) nil)))))
+     (if (typep %eval-key ',(cadr args)) nil ,(%eval-check-type-signal args))))
+
+(defun %eval-check-type-signal (args)
+  `(%eval-check-type-failed %eval-key ',(cadr args) ',(car args) ,(caddr args)))
 
 (defun %eval-check-type-failed (value type place description)
   (error 'simple-type-error
@@ -1215,6 +1216,84 @@
          :format-control "The value of ~A is ~S, which is not ~A."
          :format-arguments (list place value
                             (or description (format nil "of type ~A" type)))))
+
+;; A definition named %eval-correctable-NAME is the row of NAME in a program that uses the
+;; restart system (.kb/error-handling.md, "The correctable operators in restart mode"):
+;; the signal stands inside a store-value restart, whose value goes into the place before
+;; the test runs again. A place no setf stores keeps the row above.
+
+(defun %eval-correctable-ccase (args env)
+  (if (%eval-stores-p (car args))
+      (%eval-correct-case args "ECASE" nil)
+      (%eval-row-ccase args env)))
+
+(defun %eval-correctable-ctypecase (args env)
+  (if (%eval-stores-p (car args))
+      (%eval-correct-case args "ETYPECASE" t)
+      (%eval-row-ctypecase args env)))
+
+(defun %eval-correctable-check-type (args env)
+  (if (%eval-stores-p (car args))
+      (%eval-correct (car args) `(typep %eval-key ',(cadr args))
+                     (%eval-check-type-signal args) nil)
+      (%eval-row-check-type args env)))
+
+(defun %eval-correctable-assert (args env)
+  (if (cadr args)
+      `(while (not ,(car args))
+         (let ((%eval-key
+                (%eval-store-value (lambda () ,(%eval-assert-signal args)))))
+           ,@(mapcar (lambda (place) `(setf ,place %eval-key)) (cadr args))))
+      (%eval-row-assert args env)))
+
+(defun %eval-stores-p (place)
+  (if (consp place)
+      (not (member (car place) '(quote function)))
+      (%eval-variable-p place)))
+
+(defun %eval-variable-p (form)
+  (and form (symbolp form) (not (keywordp form)) (not (eq form t))))
+
+;; FORM once PLACE holds a value TEST accepts, each SIGNAL answering the next.
+(defun %eval-correct (place test signal form)
+  `(let ((%eval-key ,place))
+     (while (not ,test)
+       (setf ,place (%eval-store-value (lambda () ,signal)))
+       (setq %eval-key ,place))
+     ,form))
+
+(defun %eval-store-value (signal)
+  (restart-case (funcall signal) (store-value (value) value)))
+
+(defun %eval-correct-case (args operator types)
+  (let ((clauses (cdr args)))
+    (%eval-correct (car args)
+                   (cons 'or
+                         (mapcar (lambda (clause)
+                                   (%eval-case-test (car clause) t types))
+                                 clauses))
+                   `(%eval-no-clause-typed ,operator %eval-key
+                                           ',(cons (if types 'or 'member)
+                                              (%eval-case-keys clauses types)))
+                   (cons 'cond
+                         (mapcar
+                          (lambda (clause) (%eval-case-clause clause t types))
+                          clauses)))))
+
+(defun %eval-case-keys (clauses types)
+  (if clauses
+      (let ((keys (car (car clauses))))
+        (append (if (or types (not (listp keys))) (list keys) keys)
+                (%eval-case-keys (cdr clauses) types)))
+      nil))
+
+(defun %eval-no-clause-typed (operator value type)
+  (error 'type-error
+         :datum value
+         :expected-type type
+         :format-control (%text-control
+                          (format nil "~A: no clause matches ~S" operator
+                                  value))))
 
 ;; ---- assignment ----
 
@@ -1936,9 +2015,7 @@
            ,report ,interactive ,test)))
 
 (defun %eval-restart-option (value)
-  (if (and value (symbolp value) (not (keywordp value)) (not (eq value t)))
-      (list 'function value)
-      value))
+  (if (%eval-variable-p value) (list 'function value) value))
 
 ;; Bound by position as the compile-time expansion does: an &optional parameter takes nil
 ;; when absent, and a &rest one the tail.

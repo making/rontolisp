@@ -117,6 +117,7 @@ public final class BuiltinKeywords {
 				List.of(LispNames.ELEMENT_TYPE_KEYWORD, LispNames.INITIAL_ELEMENT_KEYWORD,
 						LispNames.INITIAL_CONTENTS_KEYWORD, LispNames.FILL_POINTER_KEYWORD,
 						LispNames.DISPLACED_TO_KEYWORD, LispNames.DISPLACED_INDEX_OFFSET_KEYWORD));
+		rows.put(LispNames.LOAD, List.of(":VERBOSE", ":PRINT", ":IF-DOES-NOT-EXIST", ":EXTERNAL-FORMAT"));
 		return Map.copyOf(rows);
 	}
 

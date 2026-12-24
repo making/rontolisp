@@ -5204,9 +5204,9 @@ public final class LispNames {
 	 * instance with its current slot values -- which is exactly what the quote compilers
 	 * dump an instance as, so a library method delegating to it (cl-ppcre's
 	 * charmap/charset) gets the built-in answer -- and nil for the initialization form,
-	 * there being nothing left to fill. Lite: {@code :slot-names} is ignored
-	 * (every slot travels) and the object is rebuilt, not allocated-then-filled, so a
-	 * circular reference back to it is not supported.
+	 * there being nothing left to fill. Lite: {@code :slot-names} is ignored (every slot
+	 * travels) and the object is rebuilt, not allocated-then-filled, so a circular
+	 * reference back to it is not supported.
 	 */
 	public static final String MAKE_LOAD_FORM_SAVING_SLOTS = "MAKE-LOAD-FORM-SAVING-SLOTS";
 
@@ -11083,6 +11083,14 @@ public final class LispNames {
 	 * passes that look for the {@code end-of-file} it signals see it.
 	 */
 	public static final String READ_LINE_FULL_INTERNAL = "%READ-LINE-FULL";
+
+	/**
+	 * {@code (%load-source source namestring)}: the load itself of a {@code load} (CLHS),
+	 * under the bindings it makes: a stream's forms are read and evaluated one by one,
+	 * the file of any other source is the runtime's to load. Answers t, or nil for a file
+	 * that cannot be opened.
+	 */
+	public static final String LOAD_SOURCE_INTERNAL = "%LOAD-SOURCE";
 
 	/**
 	 * {@code (%equalp-hash-tables a b)}: {@code equalp} of two hash tables, the prelude's
