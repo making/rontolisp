@@ -584,7 +584,7 @@ class JavaClassPathCliTest {
 				public class Plugin {
 				    public String greet() { return "plugin greets"; }
 				    public String other() { return "other"; }
-				    public java.text.SimpleDateFormat format() { return null; }
+				    public java.text.Collator format() { return null; }
 				}
 				""");
 		Files.writeString(Files.createDirectories(root.resolve("META-INF/native-image/local/local"))
@@ -651,7 +651,7 @@ class JavaClassPathCliTest {
 				""");
 		String refused = "UnsupportedOperationException: invoke of %s is not supported by the experimental Java subset"
 				+ " where the program uses it only by reflection";
-		String lacked = "NoClassDefFoundError: the class java.text.SimpleDateFormat is not supported by the"
+		String lacked = "NoClassDefFoundError: the class java.text.Collator is not supported by the"
 				+ " experimental Java subset yet";
 		String undeclared = "UnsupportedOperationException: newProxyInstance of the interfaces [%1$s], which no"
 				+ " reachability metadata declares ({\"type\": {\"proxy\": [%1$s]}} in a reflection section), is not"
@@ -675,8 +675,8 @@ class JavaClassPathCliTest {
 						lacked, "ClassNotFoundException: local.Words", "app",
 						refused.formatted("java.lang.String.isBlank()") }, proxies));
 		}
-		assertThat(told.toString(StandardCharsets.UTF_8)).contains("local/Plugin.java:5:39: the class "
-				+ "java.text.SimpleDateFormat is not supported by the experimental Java subset yet; where it runs, "
+		assertThat(told.toString(StandardCharsets.UTF_8)).contains("local/Plugin.java:5:31: the class "
+				+ "java.text.Collator is not supported by the experimental Java subset yet; where it runs, "
 				+ "it throws java.lang.NoClassDefFoundError");
 		assertThatThrownBy(() -> runCli(declared.toString(), "--java-metadata-repository", "1.0"))
 			.isInstanceOf(IllegalArgumentException.class)
