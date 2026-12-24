@@ -27,7 +27,10 @@ against the containing form.
   ex) { throw SourceProvenance.noteFailure(cons, ex); }`, returning the SAME exception;
   innermost wins. A top-level-only pass calls `enterTopLevelForm(form)`, the fallback when
   nothing hooked. Hooked: `UserMacroExpander.expandAll`, `Jvm/WasmExprCompiler`'s cons
-  dispatch, `FreeVarAnalyzer.collectCapturedVars` AND `collectFreeVars`.
+  dispatch, `FreeVarAnalyzer.collectCapturedVars` AND `collectFreeVars`,
+  `LispMacroExpander.rewriteNestedDefmethods` (a refused `defgeneric`/`defmethod` below the top
+  level). A refusal without a position costs the ANSI driver 6-8 compiles of the chapter, one
+  with a position a single compile.
 - `RontoLispCli.compileToFile` opens the recording scope and re-reports as
   `cli.LispCompileException`; `SourceProvenance.prefix(form)` gives the same string for
   warnings. `locate` resolves a line through a line-start index built once per unit

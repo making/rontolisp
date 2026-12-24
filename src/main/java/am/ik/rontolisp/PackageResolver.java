@@ -156,11 +156,28 @@ public final class PackageResolver {
 	 * for the resolver of a live image ({@link #recordingReadSymbols}): the interpreter
 	 * and the compile paths' macro-time evaluator. A backend's whole-program resolution
 	 * records nothing it reads: its registry becomes the tables a compiled program
-	 * carries, whose run-time lookups still build a symbol for any name
-	 * ({@code .kb/symbol-runtime-api.md}); what a program that asks read reaches it from
-	 * the macro-time evaluator ({@link #readSymbolsMarker}).
+	 * carries; what a program that asks read reaches it from the macro-time evaluator
+	 * ({@link #wholeReadSymbolsMarker}), and what it reads itself only tells it which
+	 * packages that marker covers ({@link #knowsEveryMember}).
 	 */
 	private boolean recordsReadSymbols = false;
+
+	/**
+	 * What the program's whole {@link #wholeReadSymbolsMarker} lists, by package, while
+	 * {@link #resolveProgram} resolves the program carrying one; null for a program
+	 * without one. The macro-time reader read every form of the program's own, so a name
+	 * this pass mints that the marker does not list came from source that reader did not
+	 * record ({@link #unlistedReads}).
+	 */
+	private @Nullable Map<String, Set<String>> wholeRead;
+
+	/**
+	 * The packages in which this pass minted a name the whole marker does not list, each
+	 * with the first such name: source the macro-time reader did not record (a library
+	 * spliced as the implementation's) read into them, so what they hold is not known
+	 * here ({@link #knowsEveryMember}).
+	 */
+	private final Map<String, String> unlistedReads = new HashMap<>();
 
 	/**
 	 * The members an {@code :import-from} / {@code :shadowing-import-from} clause took
@@ -311,6 +328,8 @@ public final class PackageResolver {
 		}
 		this.programLocalNicknames = nicknames;
 		this.programComputesLocalNicknames = computed[0];
+		this.wholeRead = wholeReadSymbols(program);
+		this.unlistedReads.clear();
 		this.inProgramResolution = true;
 		this.datumCopiesHeld++;
 		try {
@@ -4139,8 +4158,83 @@ public final class PackageResolver {
 			if (this.recordsReadSymbols && !(PackageRegistry.isClMemberName(name) && packageUsesCl(pkg))) {
 				recordInterned(symbol.name());
 			}
+			else if (this.wholeRead != null && !this.recordsReadSymbols) {
+				noteUnlistedRead(pkg, name);
+			}
 		}
 		return symbol;
+	}
+
+	/**
+	 * The whole marker of a program ({@link #wholeReadSymbolsMarker}) as the names it
+	 * lists by package, or null when the program carries none.
+	 */
+	private static @Nullable Map<String, Set<String>> wholeReadSymbols(List<LispVal> program) {
+		for (int i = program.size() - 1; i >= 0; i--) {
+			if (program.get(i) instanceof LispCons cons && cons.car() instanceof LispSymbol head
+					&& LispNames.READ_SYMBOLS.equals(operatorMember(head)) && cons.cdr() instanceof LispCons rest
+					&& rest.car() instanceof LispTrue) {
+				Map<String, Set<String>> listed = new HashMap<>();
+				for (LispVal cursor = rest.cdr(); cursor instanceof LispCons cell; cursor = cell.cdr()) {
+					List<LispVal> cells = ((LispCons) cell.car()).toList();
+					Set<String> names = new HashSet<>();
+					cells.subList(1, cells.size()).forEach(member -> names.add(((LispString) member).value()));
+					listed.put(((LispString) cells.get(0)).value(), names);
+				}
+				return listed;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Notes a name this pass minted in a package of the program's own that the whole
+	 * marker does not list. A standard name a package using {@code cl} reads as its own
+	 * is one no reader records ({@link #mint}), and a {@code %} name the marker does not
+	 * list is one a pass of the compile path wrote into the form (a temporary of
+	 * {@code CurrentPackageIntern}): the implementation's, no symbol of the package.
+	 */
+	private void noteUnlistedRead(String pkg, String name) {
+		Map<String, Set<String>> listed = this.wholeRead;
+		String home = registeredPackageName(this.registry.canonicalName(pkg));
+		if (listed == null || name.startsWith("%") || PackageRegistry.isBuiltinPackageName(home)
+				|| this.unlistedReads.containsKey(home) || !this.registry.contains(home)
+				|| PackageRegistry.isClMemberName(name) && packageUsesCl(home)) {
+			return;
+		}
+		Set<String> names = listed.get(home);
+		if (names == null || !names.contains(name)) {
+			this.unlistedReads.put(home, name);
+			if (Boolean.getBoolean("rontolisp.debug.unlisted-reads")) {
+				System.err.println("unlisted read: " + home + " " + name);
+			}
+		}
+	}
+
+	/**
+	 * Whether everything a package of the program's own holds is known here: the program
+	 * carries the whole marker of what its macro-time reader read, and this pass minted
+	 * no name in the package that the marker does not list. A compiled lookup then
+	 * answers nil for a name the package's row does not hold, where it otherwise builds
+	 * the symbol ({@link #bakedAccessRows(boolean, WholeRows, Set)}). A package the
+	 * registry seeds is never known whole: the implementation's own source reads into it.
+	 * Read AFTER {@link #resolveProgram}.
+	 * @param canonical the canonical package name
+	 * @return whether a name absent from the registry is absent from the package
+	 */
+	public synchronized boolean knowsEveryMember(String canonical) {
+		return knowsWhatWasRead() && this.registry.contains(canonical)
+				&& !PackageRegistry.isBuiltinPackageName(canonical) && !this.unlistedReads.containsKey(canonical);
+	}
+
+	/**
+	 * Whether the program this resolver resolved carried the whole marker of what its
+	 * macro-time reader read ({@link #wholeReadSymbolsMarker}), so that some package may
+	 * be known whole ({@link #knowsEveryMember}).
+	 * @return whether the names the program read reached this resolver
+	 */
+	public synchronized boolean knowsWhatWasRead() {
+		return this.wholeRead != null;
 	}
 
 	/**
@@ -4411,6 +4505,19 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * {@link #readSymbolsMarker} said to be the whole of what this resolver's reader
+	 * read: {@code (%read-symbols t (PACKAGE MEMBER...)...)}, never null. A resolver that
+	 * takes it in knows what each package of the program's own holds
+	 * ({@link #knowsEveryMember}); the markers of the import clauses are parts.
+	 * @return the marker
+	 */
+	public synchronized LispVal wholeReadSymbolsMarker() {
+		LispVal marker = readSymbolsMarker();
+		LispVal rows = marker instanceof LispCons cons ? cons.cdr() : LispNil.INSTANCE;
+		return new LispCons(new LispSymbol(LispNames.READ_SYMBOLS), new LispCons(LispTrue.INSTANCE, rows));
+	}
+
+	/**
 	 * What the import clauses resolved since the last call took from a package this image
 	 * made that does not declare it ({@link #notingImportedReadSymbols}), as a
 	 * {@link #readSymbolsMarker}: the compilers' resolver records those members, so its
@@ -4568,6 +4675,10 @@ public final class PackageResolver {
 	private void recordReadSymbols(LispCons marker) {
 		List<LispVal> rows = marker.toList();
 		for (LispVal row : rows.subList(1, rows.size())) {
+			if (!(row instanceof LispCons)) {
+				// The flag of a whole marker (wholeReadSymbolsMarker).
+				continue;
+			}
 			List<LispVal> cells = ((LispCons) row).toList();
 			String pkg = ((LispString) cells.get(0)).value();
 			if (this.registry.contains(pkg)) {
@@ -4881,7 +4992,7 @@ public final class PackageResolver {
 	}
 
 	/**
-	 * One package's row of {@link #bakedAccessRows}.
+	 * One package's row of {@link #bakedAccessRows(boolean, WholeRows, Set)}.
 	 *
 	 * @param name the upcased canonical package name (the name of the keyword
 	 * {@code find-package} answers)
@@ -4894,9 +5005,33 @@ public final class PackageResolver {
 	 * ({@code cl} left out)
 	 * @param exports what the package's users inherit from it, as {@code (name spelling)}
 	 * pairs ({@code cl} symbols left out)
+	 * @param whole whether the row holds everything the package has, so that a name
+	 * nothing answers is not in it ({@link #knowsEveryMember})
 	 */
 	public record AccessRow(String name, boolean builtin, List<List<String>> present, List<String> uses,
-			List<List<String>> exports) {
+			List<List<String>> exports, boolean whole) {
+	}
+
+	/**
+	 * What a row of {@link #bakedAccessRows(boolean, WholeRows, Set)} holds for a package
+	 * whose every member is known ({@link #knowsEveryMember}), so that a compiled lookup
+	 * answers nil for a name the package does not have.
+	 */
+	public enum WholeRows {
+
+		/** No package is taken to be known whole: a name nothing answers is built. */
+		NONE,
+
+		/** The row lists every name the package has present. */
+		ROWS,
+
+		/**
+		 * The program carries the accessible symbols of every package, in the
+		 * {@code %baked-packages%} table, and the lookup reads them: the row lists only
+		 * what that reading answers otherwise ({@link #columnAnswers}).
+		 */
+		COLUMNS
+
 	}
 
 	/**
@@ -4905,6 +5040,16 @@ public final class PackageResolver {
 	 * names it passes on.
 	 */
 	private record ExportRow(Map<String, String> exports, Set<String> standard) {
+	}
+
+	/**
+	 * {@link #bakedAccessRows(boolean, WholeRows, Set)} with no package known whole.
+	 * @param standardNames whether the runtime answers a standard name through a use of
+	 * {@code cl} from the table of the standard names
+	 * @return the rows by upcased package name, in name order
+	 */
+	public synchronized Map<String, AccessRow> bakedAccessRows(boolean standardNames) {
+		return bakedAccessRows(standardNames, WholeRows.NONE, Set.of());
 	}
 
 	/**
@@ -4923,21 +5068,43 @@ public final class PackageResolver {
 	 * {@code cl} reaches it there and any other package that reaches one carries it as a
 	 * present entry; without it, such a lookup keeps building the permissive spelling.
 	 * Packages with nothing to answer have no row. Read AFTER {@link #resolveProgram}.
+	 *
+	 * <p>
+	 * A package known whole ({@link #knowsEveryMember}) has a row under
+	 * {@link WholeRows#ROWS} or {@link WholeRows#COLUMNS}, marked
+	 * {@link AccessRow#whole}: nothing is built for a name it does not answer, so the row
+	 * holds every present name -- {@code ownSpellings} among them, the symbols no reader
+	 * read -- or, where the lookup reads the package's accessible symbols, the ones that
+	 * reading answers otherwise.
 	 * @param standardNames whether the runtime answers a standard name through a use of
 	 * {@code cl} from the table of the standard names
+	 * @param wholeRows what the row of a package known whole holds
+	 * @param ownSpellings canonical spellings of symbols the program makes without
+	 * reading them: a name a definition derives, a literal name it interns
 	 * @return the rows by upcased package name, in name order
 	 */
-	public synchronized Map<String, AccessRow> bakedAccessRows(boolean standardNames) {
+	public synchronized Map<String, AccessRow> bakedAccessRows(boolean standardNames, WholeRows wholeRows,
+			Set<String> ownSpellings) {
 		Map<String, ExportRow> exportRows = new HashMap<>();
 		Map<String, AccessRow> rows = new java.util.TreeMap<>();
 		Set<String> exporters = new java.util.TreeSet<>();
 		Set<String> standard = Set.copyOf(PackageRegistry.standardNames());
+		Map<String, List<String>> ownByPackage = new HashMap<>();
+		if (wholeRows != WholeRows.NONE) {
+			for (String spelling : new java.util.TreeSet<>(ownSpellings)) {
+				String home = homeOf(spelling);
+				if (home != null) {
+					ownByPackage.computeIfAbsent(home, key -> new ArrayList<>()).add(spelling);
+				}
+			}
+		}
 		for (String canonical : new java.util.TreeSet<>(this.registry.designatorTable().values())) {
 			if (LispNames.CL_PKG.equals(canonical) || "keyword".equals(canonical)
 					|| !this.registry.contains(canonical)) {
 				continue;
 			}
 			LispPackage p = this.registry.get(canonical);
+			String upper = canonical.toUpperCase(java.util.Locale.ROOT);
 			boolean usesCl = standardNames && p.useList().contains(LispNames.CL_PKG);
 			List<String> uses = new ArrayList<>();
 			List<Map<String, String>> inherited = new ArrayList<>();
@@ -4959,7 +5126,10 @@ public final class PackageResolver {
 					}
 				}
 			}
-			String upper = canonical.toUpperCase(java.util.Locale.ROOT);
+			boolean whole = wholeRows != WholeRows.NONE && knowsEveryMember(canonical)
+					&& names.stream().allMatch(name -> packsAsAccessEntry(canonical, name));
+			Map<String, Accessible> column = whole && wholeRows == WholeRows.COLUMNS ? columnAnswers(canonical, upper)
+					: null;
 			List<List<String>> present = new ArrayList<>();
 			for (String name : names) {
 				Accessible answer = accessibleIn(canonical, name, s -> false);
@@ -4974,29 +5144,51 @@ public final class PackageResolver {
 					}
 				}
 				boolean found;
-				if (standardNames) {
+				if (column != null) {
+					// What the runtime answers without an entry: the package's accessible
+					// symbols as the lookup reads them, else a standard name through cl.
+					Accessible read = column.get(name);
+					found = answer.equals(read != null ? read : usesCl && standard.contains(name)
+							? new Accessible(name, LispNames.STATUS_INHERITED) : null);
+				}
+				else if (standardNames) {
 					// What the runtime answers without an entry: a used package's
-					// export, else a standard name through cl, else the build.
+					// export, else a standard name through cl, else the build -- which a
+					// package known whole does not have.
 					found = answer.equals(viaUses != null ? new Accessible(viaUses, LispNames.STATUS_INHERITED)
 							: usesCl && standard.contains(name) ? new Accessible(name, LispNames.STATUS_INHERITED)
-									: permissiveAnswer(canonical, upper, name));
+									: whole ? null : permissiveAnswer(canonical, upper, name));
 				}
 				else {
 					found = viaUses != null
 							? answer.spelling().equals(viaUses) && LispNames.STATUS_INHERITED.equals(answer.status())
 							: answer.spelling().equals(name) && PackageRegistry.isClMemberName(name)
-									|| answer.equals(permissiveAnswer(canonical, upper, name));
+									|| !whole && answer.equals(permissiveAnswer(canonical, upper, name));
 				}
 				if (!found) {
 					present.add(List.of(name, answer.spelling(), answer.status()));
 				}
 			}
-			if (!present.isEmpty() || !uses.isEmpty()) {
+			if (whole) {
+				// The symbols the program makes without reading them are the package's
+				// own, where it has no symbol of the name yet.
+				for (String spelling : ownByPackage.getOrDefault(canonical, List.of())) {
+					String name = LispSymbol.memberName(spelling);
+					if (spelling.endsWith(name) && accessibleIn(canonical, name, s -> false) == null) {
+						present.add(List.of(name, spelling, LispNames.STATUS_INTERNAL));
+					}
+				}
+			}
+			boolean usesTravel = column == null;
+			if (!present.isEmpty() || usesTravel && !uses.isEmpty() || whole) {
 				rows.put(upper,
 						new AccessRow(upper, PackageRegistry.isBuiltinPackageName(canonical), List.copyOf(present),
-								uses.stream().map(used -> used.toUpperCase(java.util.Locale.ROOT)).toList(),
-								List.of()));
-				exporters.addAll(uses);
+								usesTravel ? uses.stream().map(used -> used.toUpperCase(java.util.Locale.ROOT)).toList()
+										: List.of(),
+								List.of(), whole));
+				if (usesTravel) {
+					exporters.addAll(uses);
+				}
 			}
 		}
 		for (String used : exporters) {
@@ -5009,10 +5201,55 @@ public final class PackageResolver {
 			rows.put(upper,
 					row == null
 							? new AccessRow(upper, PackageRegistry.isBuiltinPackageName(used), List.of(), List.of(),
-									List.copyOf(exports))
-							: new AccessRow(upper, row.builtin(), row.present(), row.uses(), List.copyOf(exports)));
+									List.copyOf(exports), false)
+							: new AccessRow(upper, row.builtin(), row.present(), row.uses(), List.copyOf(exports),
+									row.whole()));
 		}
 		return rows;
+	}
+
+	/**
+	 * Whether the answer a package gives for a name packs as an entry of a
+	 * {@code %baked-access%} row: its spelling is a prefix and the name. A package with
+	 * one that does not is not taken to be known whole, since the entry would be left
+	 * out.
+	 */
+	private boolean packsAsAccessEntry(String canonical, String name) {
+		Accessible answer = accessibleIn(canonical, name, s -> false);
+		return answer == null || answer.spelling().endsWith(name);
+	}
+
+	/**
+	 * What a compiled lookup answers from the accessible symbols of a package known
+	 * whole, as it reads them from the package's {@code %baked-packages%} row: by name,
+	 * each spelling that holds a colon, the first of a name in the row's order --
+	 * external where the row's external symbols hold the name, internal where the
+	 * spelling starts with the package's own name, inherited otherwise. A spelling with
+	 * no colon is {@code cl}'s or {@code cl-user}'s, which the reading leaves to the
+	 * table of the standard names and to the row. The reading itself is
+	 * {@code LispMacroExpander}'s {@code %baked-access-column}; the two must agree, since
+	 * a row holds exactly what this does not answer as {@link #accessible} does.
+	 */
+	private Map<String, Accessible> columnAnswers(String canonical, String upper) {
+		List<Accessible> entries = accessibleEntriesOf(canonical);
+		Set<String> externals = new HashSet<>();
+		for (Accessible entry : entries) {
+			if (LispNames.STATUS_EXTERNAL.equals(entry.status())) {
+				externals.add(LispSymbol.memberName(entry.spelling()));
+			}
+		}
+		String own = upper + ":";
+		Map<String, Accessible> answers = new HashMap<>();
+		for (Accessible entry : entries) {
+			String spelling = entry.spelling();
+			if (spelling.indexOf(':') < 0) {
+				continue;
+			}
+			String name = LispSymbol.memberName(spelling);
+			answers.putIfAbsent(name, new Accessible(spelling, externals.contains(name) ? LispNames.STATUS_EXTERNAL
+					: spelling.startsWith(own) ? LispNames.STATUS_INTERNAL : LispNames.STATUS_INHERITED));
+		}
+		return answers;
 	}
 
 	/**

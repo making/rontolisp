@@ -8,7 +8,9 @@ PostgreSQL is the only driver; `mito/src/core/db/{mysql,sqlite3}.lisp` load but 
 selected.
 
 Substrate: `.kb/asdf.md` (trivia, sxql, cl-dbi/dbd-postgres, chipz), `.kb/clos.md` (MOP
-widening), `.kb/packages.md` (`uiop:define-package` `:use-reexport`).
+widening), `.kb/packages.md` (`uiop:define-package` `:use-reexport`; "A package known whole":
+sxql reaches a SQL function operator, `count-dao`'s `(:count :*)`, only where `find-symbol`
+answers nil for a constructor it does not have).
 
 ## Scope: `generate-migrations` file writing is real on all three in-scope backends
 The DB-side workflow (`migration-status`, `migration-expressions`, `migrate-table`,
@@ -41,18 +43,12 @@ Each checked against SBCL 2.2.9 on the same sources; rontolisp fails identically
 - A metaclass-driver slot definition carries the PACKAGE-STRIPPED name, so mito's
   `find-slot-by-name` misses a caller-package symbol and `:references` silently skips
   inheriting the referenced column's type — wrong DDL, no error.
-- **`count-dao` — and every sxql SQL FUNCTION operator (`:count`/`:sum`/`:max`/any
-  `(:some-function ...)`) — is interpreter-only.** sxql's `find-make-op` expects `find-symbol`
-  to answer nil for an unknown name; the compiled backends answer a SYMBOL
-  (`.kb/symbol-runtime-api.md`), so the `make-function-op` fallback never runs and
-  `symbol-function` signals. Tripwire `MitoE2eTest#countDaoIsUndefinedOnTheCompiledBackends`
-  ASSERTS the failure — closing the gap turns it red.
 
 ## Tests
 `MitoE2eTest` — opt-in via `RONTOLISP_POSTGRES_E2E=1`, Testcontainers `postgres:17-alpine`,
 `PostmodernE2eTest` shape: DAO round trip and DB-side migration diff cycle asserted
-BYTE-IDENTICAL on all three in-scope backends, plus the Preview 1 compile-error pin and the
-`count-dao` tripwire. `lack-middleware-mito`'s three branches covered (`.kb/clack.md`).
+BYTE-IDENTICAL on all three in-scope backends (the round trip ends on `count-dao`), plus the
+Preview 1 compile-error pin. `lack-middleware-mito`'s three branches covered (`.kb/clack.md`).
 Every exercise sets `mito:*mito-migration-logger-stream*` to nil: `ensure-table-exists` /
 `migrate-table` log each statement to `*standard-output*` with its wall-clock time (twice --
 `with-sql-logging` and `execute-sql` each push a trace hook), which no expected output can

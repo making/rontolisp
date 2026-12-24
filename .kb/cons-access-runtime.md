@@ -24,6 +24,21 @@ level alone, never by the program:
   body itself is `local.get 0` and the same shape, its miss arm the nil test and the landing;
   `nthcdr`'s walk steps with it too (nil has left the loop by then, so its miss is `NTHCDR`'s
   landing, `WasmEmitHelper.emitListTypeError`). A size-level site is unchanged.
+- **An `nthcdr` by a small literal count is that many `cdr`s** (`WasmNthcdrCompiler`), and `nth`,
+  `second` .. `tenth` with it: up to nine calls of a step at the size levels, up to two steps at the
+  site at the others. In EH mode the call is `_nthcdr_step`, `_cdr`'s body under `NTHCDR`'s name, which
+  the report of a non-list needs. Any other count is the loop: two temporaries, the count's check,
+  boxing and test, 40 to 50 B a site.
+  - Sizes (2026-12-25, raw / gzip -9), at the size level: the hello-clack Worker 500,767 / 224,869 ->
+    493,639 / 223,780, the hello-tiny-routes one 521,572 / 235,554 -> 514,443 / 234,115, the httpbin one
+    116,681 / 53,284 -> 111,952 / 52,533, `spring-di` 1,185,849 / 643,945 -> 1,183,635 / 642,563,
+    `examples/clojure/collections.clj` 191,200 / 82,813 -> 185,884 / 82,546 (default level 482,418 /
+    118,592 -> 475,672 / 117,492). A program of one site shrinks too, at counts of 1 to 9.
+  - CPU of 30 million calls (least of nine rounds, two runs, wasmtime 51.0.0, EH mode, a loaded machine):
+    `second` 263 / 354 -> 182 / 255 ms at the default level and 1,193 / 1,679 -> 1,090 / 1,221 at the size
+    level, `third` 479 / 502 -> 263 / 306 and 1,823 / 1,850 -> 1,089 / 1,389. Further down the list the
+    calls lose to the loop (20 million `tenth`s at the size level 885 -> 2,158 ms), so the default level,
+    where they lost as well (796 -> 970), keeps the loop there.
 - **Why `br_on_cast_fail`.** The first checked site (`local.get x; ref.test $cons; if (result
   eqref) local.get x; ref.cast $cons; struct.get else local.get x; call _car end`) tested the type
   twice on the cons path. Benchmarked 2026-09-26 on wasmtime 49 over list-walking loops in an

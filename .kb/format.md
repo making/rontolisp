@@ -444,8 +444,8 @@ cursor cannot serve it -- `~*`, `~:*`, `~n@*` and `~?`/`~{` recursion make the a
   rows of a 0..10^100 sweep identically on the interpreter, JVM, P1 and component, literal and runtime
   control (2026-10-07).
 - **A `v` that reads nil is a parameter not given** (CLHS 22.3.1.2; SBCL 2.2.9), on both paths: the
-  static path reads a run-time width as `(or v 0)`, the renderer's `%fmt-nth` treats nil and absent
-  alike. A sign may be `+`.
+  static path reads a run-time width as `(or v 0)` and a pad character as `(or v #\Space)`, the
+  renderer's `%fmt-nth` treats nil and absent alike. A sign may be `+`.
 - **`~^` takes up to three parameters** (`~n^` zero, `~n,m^` equal, `~n,m,k^` non-decreasing). `~:^`
   ends the `~:{`/`~:@{` around its pass (`%fmt-escape` answers `:all`), and without a parameter fires in
   the last pass: `%fmt-sublist` hands a pass the count of the sublists after it behind `%fmt-args`' pair.

@@ -3455,6 +3455,7 @@ public final class StartupImage {
 				String predicate = name + "-P";
 				String copier = "COPY-" + name;
 				boolean constructed = false;
+				boolean askedDefaultConstructor = false;
 				if (form.cdr() instanceof LispCons rest && rest.car() instanceof LispCons header) {
 					for (LispVal option = header.cdr(); option instanceof LispCons o; option = o.cdr()) {
 						if (!(o.car() instanceof LispCons opt) || !(opt.car() instanceof LispSymbol key)) {
@@ -3465,6 +3466,7 @@ public final class StartupImage {
 						switch (key.name()) {
 							case ":CONSTRUCTOR" -> {
 								constructed = true;
+								askedDefaultConstructor |= opt.cdr() instanceof LispNil;
 								if (given != null) {
 									this.makers.put(given, name);
 								}
@@ -3476,7 +3478,7 @@ public final class StartupImage {
 						}
 					}
 				}
-				if (!constructed) {
+				if (askedDefaultConstructor || !constructed) {
 					this.makers.put("MAKE-" + name, name);
 				}
 				if (predicate != null) {

@@ -542,7 +542,7 @@ class WasmTreeShakerTest {
 				(defun tree (f x) (if (consp x) (cons (tree f (car x)) (tree f (cdr x))) (and x (funcall f x))))
 				(defun scaled (scale) (labels ((times (x) (* x scale))) (tree #'times DATUM)))
 				(print (scaled 2))
-				(print (by (list '(2 a) '(1 b)) #'< :key #'car))
+				(print (by (coerce (list '(2 a) '(1 b)) '(vector t)) #'< :key #'car))
 				(handler-bind ((error (lambda (c) (declare (ignore c)) (invoke-restart 'skip 0))))
 				  (print (restart-case (error "none") (skip (x) x))))
 				(loop for line = (read-line nil nil) while line do (print line))

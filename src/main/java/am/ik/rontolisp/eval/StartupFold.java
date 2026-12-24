@@ -2838,6 +2838,7 @@ final class StartupFold {
 		String conc;
 		List<String> made = new ArrayList<>();
 		boolean defaultConstructor = true;
+		boolean askedDefaultConstructor = false;
 		if (rest.car() instanceof LispCons spec && spec.car() instanceof LispSymbol named) {
 			name = named.name();
 			predicate = name + "-P";
@@ -2856,7 +2857,12 @@ final class StartupFold {
 					case ":PREDICATE" -> predicate = arg instanceof LispSymbol p ? p.name() : null;
 					case ":CONC-NAME" -> conc = arg instanceof LispSymbol c ? c.name() : "";
 					case ":CONSTRUCTOR" -> {
-						defaultConstructor = false;
+						if (arg == null) {
+							askedDefaultConstructor = true;
+						}
+						else {
+							defaultConstructor = false;
+						}
 						if (arg instanceof LispSymbol c) {
 							made.add(c.name());
 							if (opt.cdr() instanceof LispCons a && a.cdr() instanceof LispCons list) {
@@ -2881,7 +2887,7 @@ final class StartupFold {
 		if (predicate != null) {
 			this.predicates.put(predicate, struct);
 		}
-		if (defaultConstructor) {
+		if (defaultConstructor || askedDefaultConstructor) {
 			made.add("MAKE-" + name);
 		}
 		for (String constructor : made) {

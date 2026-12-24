@@ -42,6 +42,26 @@ class EvalReferencesTest {
 		return names;
 	}
 
+	/** The names the pass puts at the head of a program: referenced or quoted. */
+	private static Set<String> named(String source, Set<String> library) {
+		Set<String> names = new TreeSet<>();
+		List<LispVal> program = LispReader.readAllFromString(source);
+		for (LispVal form : EvalReferences.process(program, UserMacroRows.NONE, library)) {
+			if (program.contains(form) || !(form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+					&& cons.cdr() instanceof LispCons rest)) {
+				continue;
+			}
+			if (LispNames.FUNCTION.equals(head.name()) && rest.car() instanceof LispSymbol name) {
+				names.add(name.name());
+			}
+			for (LispVal quoted = LispNames.QUOTE.equals(head.name()) ? rest.car()
+					: null; quoted instanceof LispCons cell; quoted = cell.cdr()) {
+				names.add(((LispSymbol) cell.car()).name());
+			}
+		}
+		return names;
+	}
+
 	@Test
 	void aProgramWhoseFormsSpellNoMacroCarriesNoTable() {
 		List<LispVal> program = LispReader.readAllFromString("(print (eval '(+ 1 2)))");
@@ -64,9 +84,19 @@ class EvalReferencesTest {
 		// a form spelling it as data, and any form read at run time, references it too.
 		assertThat(references("(eval '(make-hash-table :test 'eq))")).containsExactly("MAKE-HASH-TABLE");
 		assertThat(references("(eval (read))")).contains("MAKE-HASH-TABLE", "MAKE-ARRAY", "READ-LINE", "COMPILE");
+		// A quoted symbol in the data is the function a funcall of the form is handed.
+		assertThat(references("(eval '(list (funcall 'typep 1 'integer) (mapcar 'coerce l '(float))))"))
+			.containsExactly("COERCE", "TYPEP");
 		// make-array takes what follows its dimensions on the same terms.
 		assertThat(references("(eval '(make-array 2 :element-type 'bit))")).containsExactly("MAKE-ARRAY");
 		assertThat(references("(eval '(make-array 2))")).isEmpty();
+		// The runtimes only a reference injects, where an eval can run the form: the
+		// situations of an eval-when call nothing, and a coerce names nothing.
+		assertThat(references("(eval '(list (find-class 'integer) (compile nil f)))")).containsExactly("COMPILE",
+				"FIND-CLASS");
+		assertThat(references("(eval '(eval-when (compile load eval) 1))")).isEmpty();
+		assertThat(references("(coerce x 'list) (print '(find-class compile))")).isEmpty();
+		assertThat(references("(%begin-system) (print '(find-class x)) (%end-system) (eval '(car x))")).isEmpty();
 	}
 
 	@Test
@@ -80,10 +110,51 @@ class EvalReferencesTest {
 	}
 
 	@Test
+	void aFormReadFromTextTheProgramHoldsNamesWhatTheTextSpells() {
+		Set<String> library = Set.of("STRING<", "SUBST", "MAKE-PATHNAME");
+		String read = "(print (eval (read-from-string \"(list (string< a b) (make-pathname :name c) *print-base*"
+				+ " (dolist (x l) x) (make-condition 'simple-error) (find-class 'integer))\")))";
+		assertThat(named(read, library)).containsExactly("*PRINT-BASE*", "FIND-CLASS", "MAKE-CONDITION",
+				"MAKE-PATHNAME", "SIMPLE-ERROR", "STRING<");
+		assertThat(definitions(read)).contains("%EVAL-ROW-DOLIST").doesNotContain("%EVAL-ROW-HANDLER-CASE");
+		// A symbol built from a string the program holds is that name, case and all.
+		assertThat(
+				named("(print (eval (list (intern \"SUBST\") 1 2 (find-symbol \"L\" :p) (make-symbol \"string<\"))))",
+						library))
+			.containsExactly("SUBST");
+		// Text or a name the compile does not see, a reader taken as a value, text that
+		// itself reads or builds a name, and text with an escape can name anything.
+		for (String anything : List.of("(defun f (s) (eval (read-from-string s)))",
+				"(defun f (s) (eval (list (intern s))))", "(eval (funcall #'read-from-string \"(list)\"))",
+				"(eval (read-from-string \"(list)\" t nil :start 1))", "(eval (read-from-string \"(eval (read))\"))",
+				"(eval (read-from-string \"(funcall (intern s))\"))", "(eval (list (intern \"READ\")))",
+				"(eval (read-from-string \"(|LIST|)\"))", "(eval '(intern \"LIST\"))",
+				// A walk over a package, a function a control string names, and a
+				// program that cuts its text into tokens its own way.
+				"(eval (read-from-string \"(do-symbols (s p) (eval (list s)))\"))",
+				"(eval (read-from-string \"(loop for s being the symbols of p collect s)\"))",
+				"(eval (read-from-string \"(format nil \\\"~/f/\\\" 1)\"))",
+				"(set-macro-character #\\[ #'f) (eval (read-from-string \"(list)\"))")) {
+			assertThat(definitions(anything)).as(anything).contains("%EVAL-ROW-HANDLER-CASE");
+		}
+		// What follows the text is still code.
+		assertThat(definitions("(eval (read-from-string \"(list)\" nil (read)))")).contains("%EVAL-ROW-HANDLER-CASE");
+		// A character's name is no symbol, a keyword names no operator, and a token that
+		// is no name is none.
+		assertThat(definitions("(eval (read-from-string \"(list #\\\\a :dolist a: :: #: c::: ::d #\\\\: 1.5 #)\"))"))
+			.isEmpty();
+		// Text the program never evaluates spells nothing.
+		assertThat(definitions("(print (read-from-string \"(dolist (x l) x)\"))")).isEmpty();
+	}
+
+	@Test
 	void aMacroBringsItsRowAndWhatItExpandsTo() {
 		assertThat(definitions("(eval '(prog2 1 2 3))")).contains(LispNames.EVAL_EXPANSION, "%EVAL-ROW-PROG2",
 				"%EVAL-ROW-PROG1");
 		assertThat(definitions("(eval (list 'incf 'x))")).contains("%EVAL-ROW-INCF");
+		assertThat(definitions("(eval '(push (pop a) (car b)))")).contains("%EVAL-ROW-PUSH", "%EVAL-ROW-POP");
+		// eval named as a value evaluates as a call of it does.
+		assertThat(definitions("(funcall (symbol-function 'eval) '(push 1 x))")).contains("%EVAL-ROW-PUSH");
 		assertThat(definitions("(eval '(check-type x symbol))")).contains("%EVAL-ROW-CHECK-TYPE")
 			.doesNotContain("%EVAL-CORRECTABLE-CHECK-TYPE");
 		assertThat(definitions("(handler-bind () (eval '(check-type x symbol)))"))
@@ -196,6 +267,8 @@ class EvalReferencesTest {
 	void aFormReadAtRunTimeCanReachTheWholeTable() {
 		assertThat(definitions("(eval (read))")).contains(LispNames.EVAL_EXPANSION, LispNames.EVAL_PLACE_EXPANSION,
 				LispNames.EVAL_SPECIAL_LET, LispNames.EVAL_ROW_FLET, "%EVAL-ROW-HANDLER-CASE");
+		assertThat(definitions("(eval (read-preserving-whitespace s))")).contains("%EVAL-ROW-HANDLER-CASE");
+		assertThat(definitions("(eval (read-delimited-list c s))")).contains("%EVAL-ROW-HANDLER-CASE");
 		assertThat(definitions("(coerce (read) 'list)")).isEmpty();
 	}
 

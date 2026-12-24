@@ -42,7 +42,7 @@ consequences worth knowing:
 | `uiop:normalize-pathname-directory-component` | a directory component in CLHS list form (`"foo"` → `(:absolute "foo")`) |
 | `uiop:denormalize-pathname-directory-component` | the identity — the normalized form is the native one |
 | `uiop:merge-pathname-directory-components` | the directory-list half of the merge, `:back` handling included |
-| `uiop:*unspecific-pathname-type*` | `nil` — a component that is not present is `nil` here |
+| `uiop:*unspecific-pathname-type*` | `nil` — a component that is not present is `nil` here, so a merge fills it in: `(uiop:merge-pathnames* (uiop:parse-unix-namestring "z") "d/y.txt")` is `#P"d/z.txt"`, where on SBCL the parsed name is marked as having no type and stays `d/z` |
 
 ```lisp
 (print (uiop:subpathname #P"/tmp/foo/" "bar/baz.txt"))

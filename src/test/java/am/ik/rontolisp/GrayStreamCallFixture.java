@@ -13,7 +13,8 @@ public final class GrayStreamCallFixture {
 	 * A write that spells no bound reaches {@code stream-write-string} with integer
 	 * {@code start} and {@code end} -- {@code write-string}, {@code write-line},
 	 * {@code format}, the print family -- and {@code write-sequence} of a string reaches
-	 * it once with the range.
+	 * it once with the range, of a list or a vector of characters
+	 * {@code stream-write-char} with each.
 	 */
 	public static final String UNBOUNDED_WRITE_PROGRAM = """
 			(defclass gwu-rec (rontolisp:fundamental-character-output-stream)
@@ -34,13 +35,16 @@ public final class GrayStreamCallFixture {
 			(gwu-row (princ "hello" gwu-o) (princ 'gwu-sym gwu-o) (prin1 'gwu-sym gwu-o))
 			(gwu-row (write-sequence "hello" gwu-o) (write-sequence "hello" gwu-o :start 1)
 			         (write-sequence "hello" gwu-o :end 2))
+			(gwu-row (write-sequence (list #\\a #\\b #\\c) gwu-o :start 1) (write-sequence (vector #\\a #\\b) gwu-o)
+			         (write-sequence nil gwu-o))
 			""";
 
 	/** What {@link #UNBOUNDED_WRITE_PROGRAM} prints (SBCL's answers). */
 	public static final String UNBOUNDED_WRITE_EXPECTED = String.join("\n",
 			"(((\"hello\" 0 5)) ((\"hello\" 0 5) (:CHAR #\\Newline)) ((\"hello\" 0 5)))",
 			"(((\"hello\" 0 5)) ((\"GWU-SYM\" 0 7)) ((\"GWU-SYM\" 0 7)))",
-			"(((\"hello\" 0 5)) ((\"hello\" 1 5)) ((\"hello\" 0 2)))");
+			"(((\"hello\" 0 5)) ((\"hello\" 1 5)) ((\"hello\" 0 2)))",
+			"(((:CHAR #\\b) (:CHAR #\\c)) ((:CHAR #\\a) (:CHAR #\\b)) NIL)");
 
 	/**
 	 * The stream operators as function values ({@code #'op}, a quoted designator,
@@ -102,6 +106,8 @@ public final class GrayStreamCallFixture {
 			             (gfv-in #'read-line :i) (gfv-in #'listen :i)))
 			(print (list (gfv-in (lambda (s) (read-line s) (funcall #'read-line s) (funcall #'read-char s nil :eof)) :i)
 			             (gfv-in (lambda (s) (let ((b (make-string 3 :initial-element #\\-))) (list (funcall #'read-sequence b s :start 1) b))) :i)
+			             (gfv-in (lambda (s) (let ((b (list 0 0 0))) (list (funcall #'read-sequence b s :start 1) b))) :i)
+			             (gfv-in (lambda (s) (let ((b (vector 0 0 0))) (list (read-sequence b s :end 2) b))) :i)
 			             (gfv-in (lambda (s) (read-char s) (funcall #'file-position s)) :i)))
 			(print (let ((b (make-instance 'gfv-bytes)))
 			         (list (funcall #'read-byte b) (funcall #'read-byte b) (funcall #'read-byte b nil :done))))
@@ -125,9 +131,9 @@ public final class GrayStreamCallFixture {
 			"\")))", "((ABC (\"ABC\")) (ABC (\"ABC\")) (NIL (\"xy\")) (\"hello\" (\"lo\")) (NIL (\"", "\")))", "((\"",
 			"\") (NIL (:FORCED)) (NIL (:FINISHED)) (NIL (:CLEARED)))",
 			"((#\\a \"b\") (#\\a \"b\") (#\\a \"ab\") (\"ab\" \"cd\") (T \"ab\"))",
-			"((:EOF :END) ((3 \"-ab\") \"\") (1 \"b\"))", "(1 2 :DONE)",
-			"((NIL T T) (T NIL NIL) (CHARACTER CHARACTER (UNSIGNED-BYTE 8)))", "(T T NIL)", "(\"plain1\" #\\x)",
-			"((T NIL) (T NIL) (NIL (\"5\")) (\"ABC\") (\"#<\" \"b\" \">\"))");
+			"((:EOF :END) ((3 \"-ab\") \"\") ((3 (0 #\\a #\\b)) \"\") ((2 #(#\\a #\\b 0)) \"\") (1 \"b\"))",
+			"(1 2 :DONE)", "((NIL T T) (T NIL NIL) (CHARACTER CHARACTER (UNSIGNED-BYTE 8)))", "(T T NIL)",
+			"(\"plain1\" #\\x)", "((T NIL) (T NIL) (NIL (\"5\")) (\"ABC\") (\"#<\" \"b\" \">\"))");
 
 	/**
 	 * The default {@code stream-unread-char} parks the character on ITS instance: two
