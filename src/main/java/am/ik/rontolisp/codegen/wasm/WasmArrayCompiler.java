@@ -585,9 +585,18 @@ final class WasmArrayCompiler {
 		WasmIntFusionCompiler.Range integer = integerDimension(args.get(1), ctx);
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		int dimsSlot = setTemp(ctx);
-		int dimsArrSlot = ctx.allocTemp();
+		int dimsArrSlot = integer == null ? ctx.allocTemp() : -1;
 		int totalSlot = ctx.allocTemp();
-		emitParseDims(ctx, dimsSlot, dimsArrSlot, totalSlot, integer);
+		if (integer != null) {
+			// An integer dimension is rank 1 and the vector is all there is: no
+			// dimensions to keep, where the array of them was allocated and dropped.
+			emitDimensionCheck(ctx, dimsSlot, integer);
+			getLocal(ctx, dimsSlot);
+			setLocal(ctx, totalSlot);
+		}
+		else {
+			emitParseDims(ctx, dimsSlot, dimsArrSlot, totalSlot, null);
+		}
 		// An unsupplied element is 0, not nil: the packed branch is zero-filled by
 		// array.new_default anyway, and the rank-n GENERAL fallback below must fill with
 		// an integer too -- an array asked to hold bytes holds bytes at every rank.
@@ -603,13 +612,25 @@ final class WasmArrayCompiler {
 			ctx.writer.write(Instruction.I32_EQ);
 			emitIfEq(ctx);
 		}
-		// packed: arr = array.new_default (zero-filled), plus a mask-store fill loop
-		// for a non-zero :initial-element.
-		getLocal(ctx, totalSlot);
-		WasmEmitHelper.castI31GetS(ctx);
-		intArrNewDefault(ctx, type);
-		int arrSlot = setTemp(ctx);
-		if (!(init instanceof LispInteger zero && zero.value() == 0)) {
+		// packed: arr = array.new_default (zero-filled); for a literal :initial-element
+		// one array.new of the element it masks to, which is what a store of it leaves;
+		// for any other a mask-store fill loop.
+		int arrSlot;
+		if (init instanceof LispInteger fill && fill.value() != 0) {
+			i32Const(ctx, (int) (fill.value() & (width == 32 ? 0xFFFFFFFFL : (1L << width) - 1)));
+			getLocal(ctx, totalSlot);
+			WasmEmitHelper.castI31GetS(ctx);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
+			ctx.writer.writeUnsignedLeb128(type);
+			arrSlot = setTemp(ctx);
+		}
+		else {
+			getLocal(ctx, totalSlot);
+			WasmEmitHelper.castI31GetS(ctx);
+			intArrNewDefault(ctx, type);
+			arrSlot = setTemp(ctx);
+		}
+		if (!(init instanceof LispInteger)) {
 			int iSlot = ctx.allocTemp();
 			i32Const(ctx, 0);
 			boxI31(ctx);
