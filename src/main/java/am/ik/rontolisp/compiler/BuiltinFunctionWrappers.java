@@ -20,6 +20,7 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.NativeCallShapes;
 import am.ik.rontolisp.macro.OpenAdmission;
 import org.jspecify.annotations.Nullable;
 
@@ -3570,7 +3571,8 @@ public final class BuiltinFunctionWrappers {
 			new WrapperDef(LispNames.SUBTYPEP, List.of("a", "b", LispNames.LAMBDA_OPTIONAL, "e"),
 					List.of(call(LispNames.SUBTYPEP, "a", "b"))),
 			// The CL functions the expander rewrites in call position
-			// (PackageRegistry.inlineExpandedClFunctions), all REFERENCE_GATED_FUNCTIONS.
+			// (PackageRegistry.isInlineExpandedClFunction), all
+			// REFERENCE_GATED_FUNCTIONS.
 			// Each body is the call with its arguments as parameters: a computed slot
 			// name lowers to the %slot-*-runtime dispatches, documentation and proclaim
 			// answer nil as their calls do. The two whose call position needs a literal

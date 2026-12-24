@@ -17,8 +17,9 @@ wasmtime run --invoke fact fact.wasm 5      # => 120, ~108 bytes, no wasm-GC run
 
 - 数値とブール: 算術(`+ - * / mod rem 1+ 1- abs min max sqrt`)、超越関数(`exp log sin cos tan asin acos atan sinh cosh tanh`、2 引数の `(atan y x)`、`(log n base)`、および一方の引数が浮動小数点数の場合の `expt`)は他のバックエンドと同じ fdlibm ランタイムへの呼び出しとしてローワリングされます — このバックエンドには複素数階層がないため、実数域を外れる引数(`(log -1.0)`、`(asin 2.0)`)は複素数ではなく `NaN` を返し、2 引数とも浮動小数点数でない `expt` は対象外です。整数ビット演算(`logand logior logxor lognot ash`)、比較と述語(`= < <= > >= not zerop plusp minusp evenp oddp`);
 - 制御と束縛: `if`/`when`/`unless`/`cond`/`progn`/`let`/`let*`、`block`/`return-from`、再帰、他の対象関数の呼び出し、呼び出しをトラップで終える `error`([後述](#the-top-level));
-- 反復とローカルな変更: `dotimes`/`do`/`do*` とその基盤の `while`/`setq`/`return`。let/`do` 束縛変数は自由に再代入できます。`loop` は非 cons 化節(数値 `for`、`sum`/`count`/`maximize`/`minimize`、`repeat`/`while`/`until`/`do`/`return`)に限り対象です — `collect`/`append`/`nconc` と `for ... in`/`on` の節はリストを確保するため対象外です;
+- 反復とローカルな変更: `dotimes`/`do`/`do*` とその基盤の `while`/`setq`/`return`。let/`do` 束縛変数は自由に再代入できます(`rotatef` でも可)。`loop` は非 cons 化節(数値 `for`、`sum`/`count`/`maximize`/`minimize`、`repeat`/`while`/`until`/`do`/`return`)に限り対象です — `collect`/`append`/`nconc` と `for ... in`/`on` の節はリストを確保するため対象外です;
 - 浮動小数点/整数変換: `float truncate floor ceiling round`;
+- 作られたその場で受け取る多値: 直接書いた `(values ...)` か `floor truncate ceiling round` に対する `multiple-value-bind`、`multiple-value-setq`、`(setf (values ...) ...)`。関数は主値だけを返すので、別の関数の呼び出しに対するものは拒否されます;
 - 文字列と文字: 文字列リテラル、文字リテラル、`(concatenate 'string ...)`、`length`、`subseq`、`string=`、`char`、`char-code`/`code-char`、`char=`、文字の `string`、(整数・浮動小数点数・文字列の)`princ-to-string`、および `t` か `nil` へ出力し、制御文字列が `~a`・`~d`・`~%`・`~~` だけのリテラルである `format`。独立した文字型はありません: 文字はそのコードポイントで表現されるため、移植性のあるイディオム `(char= (char s i) #\x)` と `(char-code (char s i))` は他のバックエンドとまったく同じように振る舞い、素の `(char s i)` が `:int` 境界を越えるとコードが見えます;
 - 印字: `print`、`princ`、`terpri`、`write-string`、`write-line`(省略可能なストリーム引数なし) — [後述](#printing-print--princ--terpri)を参照;
 - メモリ回収: [`rontolisp:with-arena`](#reclaiming-from-lisp-rontolispwith-arena)。

@@ -54,12 +54,17 @@ inside this subset:
   `block`/`return-from`, recursion and calls to other eligible functions,
   and `error`, which ends the call in a trap ([below](#the-top-level));
 - iteration and local mutation: `dotimes`/`do`/`do*` and the underlying
-  `while`/`setq`/`return`, with a let/`do`-bound variable freely reassigned;
+  `while`/`setq`/`return`, with a let/`do`-bound variable freely reassigned,
+  by `rotatef` too;
   `loop` is eligible only for its non-consing clauses (numeric `for`,
   `sum`/`count`/`maximize`/`minimize`, `repeat`/`while`/`until`/`do`/
   `return`) — its `collect`/`append`/`nconc` and `for ... in`/`on` clauses
   allocate lists and are not;
 - float/int conversions: `float truncate floor ceiling round`;
+- several values taken where they are made: `multiple-value-bind`,
+  `multiple-value-setq` and `(setf (values ...) ...)` over a written
+  `(values ...)` or one of `floor truncate ceiling round`. A function answers
+  its primary value alone, so one over another function's call is refused;
 - strings and characters: string literals, character literals,
   `(concatenate 'string ...)`, `length`, `subseq`, `string=`, `char`,
   `char-code`/`code-char`, `char=`, `string` of a character,
