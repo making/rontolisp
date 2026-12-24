@@ -575,14 +575,25 @@ that outlives its file.
   Top-level forms run in resolution order, so the states agree at every top-level point.
 - **Interpreter**: the variable IS the resolver's current package -- ONE cell, so `intern`, `read`,
   lazy macro expansion and the program's value cannot disagree. A top-level `(setq *package* ...)` makes the interpreter resolve the
-  NEXT form there (compile paths resolve the file up front -- documented divergence). It is the one
-  special the interpreter does NOT thread-scope.
+  NEXT form there (compile paths resolve the file up front -- documented divergence). A binding of
+  it, by whatever binds a special, is a push on the package stack
+  (`.kb/dynamic-special-variables.md`, "The two hand-rolled precedents"); one without a value
+  (`(progv '(*package*) nil ...)`, which SBCL's package lock refuses) moves nothing, so `boundp`
+  stays T there where a compiled program answers NIL. Pinned by
+  `LispEvaluatorTest#packageVarIsReadWhenTheFormRunsNotWhenItIsResolved` and ci-spec
+  `a-bare-symbol-prints-qualified-where-the-package-reads-another`.
 - **Compile paths**: `LispMacroExpander.injectMvSpillGlobal` prepends `(defvar *package* :cl-user)`
   only when the program READS it (anything but the top-level `setq` shape, or `with-standard-io-syntax`)
   (`.kb/dynamic-special-variables.md`). A program that only switches drops its assignments and stays
   byte-identical -- unless its PRINTER observes it (`.kb/pretty-printer.md`).
 - **`with-standard-io-syntax`** binds `*package*` to `:cl-user` (`.kb/pretty-printer.md`,
   "`with-standard-io-syntax`").
+
+**`(in-package :keyword)` is refused on every backend** (`No such package: KEYWORD`): `KEYWORD` is no
+registry entry. Not implemented: none of the 279 releases in the local Quicklisp cache writes it
+(2026-12-24), while 16 BIND `*package*` to it, which works. A file in it can hold little anyway:
+every bare symbol is a keyword, so SBCL refuses its first parameter (`:X is a keyword and cannot be
+used as a local variable`).
 
 **A user macro called inside a FUNCTION BODY expands with the package that body was READ in**
 (`LispLambda.readPackage`, `Environment.lexicalPackage` inherited down the scope chain, swapped in

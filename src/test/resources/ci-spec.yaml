@@ -4654,6 +4654,14 @@ cases:
         (import 'csq-home-symbol made)
         (shadowing-import 'csq-none::car made)
         (csq-under made '(cdr csq-home-symbol csq-none::car)))
+      ;; A parameter and progv bind the package as let does: for what runs below them, an
+      ;; assignment inside included, and no longer. A let's inits are read outside it.
+      (defun csq-below () (print '(car csq-home-symbol)))
+      (let ((none (find-package :csq-none)) (plain (find-package :csq-plain)))
+        ((lambda (*package*) (csq-below) (setq *package* none) (csq-below)) plain)
+        (progv '(*package*) (list none) (csq-below))
+        (let ((*package* none) (outside (prin1-to-string 'csq-home-symbol))) (print outside))
+        (csq-below))
       ;; A bit vector prints #*bits in a package of its own, as in cl-user.
       (in-package :csq-plain)
       (print (list #*101 (bit-and #*1100 #*1010)))
@@ -4689,6 +4697,11 @@ cases:
       (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL :KW COMMON-LISP:NIL COMMON-LISP:T CSQ-NONE::CAR)
       (CAR CDR COMMON-LISP-USER::CSQ-HOME-SYMBOL NIL CSQ-NONE::CAR)
       (COMMON-LISP:CDR CSQ-HOME-SYMBOL CAR)
+      (CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
+      (COMMON-LISP:CAR COMMON-LISP-USER::CSQ-HOME-SYMBOL)
+      "CSQ-HOME-SYMBOL"
+      (CAR CSQ-HOME-SYMBOL)
       (#*101 #*1000)
   - name: expansion-time-read-homes-in-the-macro-package
     source: |
@@ -13946,6 +13959,9 @@ cases:
       (print (handler-case (close 1) (error () :not-a-stream)))
       (defmethod close ((x pord-closable) &key abort) (declare (ignore abort)) :closed)
       (print (close *pord-closable*))
+      ;; The default form of any lambda list is a call too.
+      (print (destructuring-bind (&optional (c (close *pord-closable*))) nil c))
+      (print (restart-case (invoke-restart 'pord-r) (pord-r (&optional (c (close *pord-closable*))) c)))
     expected: |
       :PORD-INIT
       :PORD-SUBCLASS
@@ -14015,6 +14031,8 @@ cases:
       :THREE
       :PORD-BUILTIN
       :NOT-A-STREAM
+      :CLOSED
+      :CLOSED
       :CLOSED
   - name: clos-defmethod-bit-vector-specializer
     source: |
@@ -24466,19 +24484,23 @@ cases:
     source: |
       ;; coalton-impl/entry shadows compile and defines its own; cl's stays defined, in
       ;; this program and in every case around it that calls it.
-      (defpackage :ci-own-compile (:use :cl) (:shadow #:compile #:macroexpand-1))
+      (defpackage :ci-own-compile (:use :cl) (:shadow #:compile #:macroexpand-1 #:intern))
       (in-package :ci-own-compile)
       (defun compile (x) (list :own x))
       (print (list (compile 1) (funcall (cl:compile nil '(lambda (y) (+ y 1))) 41)))
+      ;; Its own intern takes no package; cl's reads the current one.
+      (defun intern (x) (list :own x))
+      (print (list (intern "A") (mapcar #'intern '("B")) (package-name (symbol-package (cl:intern "C")))))
       ;; Its own macroexpand-1, which nothing defines, is undefined, and asking for it
       ;; leaves cl's alone (cl-environments' cl-overrides): the interpreter loaded the
       ;; compiled programs' stand-in for the member name, over cl's.
-      (print (handler-case (funcall (intern "MACROEXPAND-1" :ci-own-compile) '(when t 1))
+      (print (handler-case (funcall (cl:intern "MACROEXPAND-1" :ci-own-compile) '(when t 1))
                (undefined-function (c) (cell-error-name c))))
       (print (cl:macroexpand-1 '(when t 1)))
       (in-package :cl-user)
     expected: |
       ((:OWN 1) 42)
+      ((:OWN "A") ((:OWN "B")) "CI-OWN-COMPILE")
       MACROEXPAND-1
       (IF T 1 NIL)
   - name: a-cons-walk-refuses-the-values-that-are-no-cons
@@ -41704,6 +41726,28 @@ standalone:
       EQL
       #(5 5)
       EQ
+  - name: intern-reads-a-package-the-program-only-binds
+    source: |
+      ;; Standalone: the corpus switches packages, which alone makes a one-argument intern
+      ;; read the current one.
+      (defpackage :ipb (:use :cl) (:export #:out))
+      (defmacro ipb-quote (name) (list 'quote (intern name)))
+      (defstruct (ipb-node (:constructor ipb-node (&optional (name (intern "SLOT"))))) name)
+      (defun ipb-homes (make)
+        (mapcar (lambda (symbol) (package-name (symbol-package symbol)))
+                (list (funcall make "NEW") (intern "CAR") (car (mapcar #'intern '("MAPPED"))) (gentemp) (gentemp "IPB-")
+                      (eval (list 'ipb-quote "EVALUATED")) (ipb-node-name (ipb-node))
+                      (destructuring-bind (&optional (name (intern "DEFAULTED"))) nil name))))
+      (let ((*package* (find-package :ipb)))
+        (print (ipb-homes (lambda (name) (intern name))))
+        (print (eq (find-symbol "OUT") 'ipb:out)))
+      (print (ipb-homes (lambda (name) (intern name))))
+      (print (find-symbol "OUT"))
+    stdout: |
+      ("IPB" "COMMON-LISP" "IPB" "IPB" "IPB" "IPB" "IPB" "IPB")
+      T
+      ("COMMON-LISP-USER" "COMMON-LISP" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER" "COMMON-LISP-USER")
+      NIL
   - name: a-defun-written-through-a-name-held-as-a-value
     source: |
       ;; Standalone: nothing here evaluates data, so a function can be written only by a name
@@ -42000,6 +42044,11 @@ standalone:
       (print (eval '(multiple-value-list (values 1 2))))
       (print (eval '(case 1 (1 'one))))
       (print (eval '(prog1 1 2)))
+      ;; A macro of the program, spelled bare in the package it is of.
+      (defpackage :em-pkg (:use :cl))
+      (in-package :em-pkg)
+      (defmacro em-m (x) `(list :m ,x))
+      (print (eval (list 'em-m 1)))
     stdout: |
       1
       2
@@ -42012,6 +42061,7 @@ standalone:
       (1 2)
       ONE
       1
+      (:M 1)
   - name: eval-reaches-what-a-macro-expands-to
     source: |
       ;; Standalone: what the rows here reach beyond themselves comes along by name.

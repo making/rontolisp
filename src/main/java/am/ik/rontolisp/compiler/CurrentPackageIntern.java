@@ -1,16 +1,21 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Predicate;
 
+import am.ik.rontolisp.ImplementationNames;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispPackageException;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
@@ -18,7 +23,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * A one-argument {@code intern} / {@code find-symbol} reads {@code *package*} when it
  * RUNS; the compile paths' one-argument lowerings build a bare (cl-user) spelling. In a
- * program that switches to another package, this pass spells the default out:
+ * program that can run it under another package, this pass spells the default out:
  * {@code (intern x)} becomes {@code (intern x cl:*package*)} unless {@code *package*} is
  * {@code cl-user}, so the site takes the computed-designator lowering and the mention
  * keeps {@code *package*} live ({@code .kb/symbol-runtime-api.md}, "Packages at
@@ -31,8 +36,9 @@ import org.jspecify.annotations.Nullable;
  * macros) before any library is spliced: the implementation's own Lisp sources use the
  * one-argument form to intern a canonical spelling verbatim, and the lowerings synthesize
  * that form later still. A call over {@code (%home-spelling text)} is that verbatim one
- * wherever it stands, and is left as it is. A program that never leaves {@code cl-user}
- * is returned unchanged -- there the bare build is the answer.
+ * wherever it stands, as is each in the definition of an {@link ImplementationNames
+ * implementation name}, and is left as it is. A program that never leaves {@code cl-user}
+ * ({@link #leavesClUser}) does without -- there the bare build is the answer.
  */
 public final class CurrentPackageIntern {
 
@@ -46,40 +52,89 @@ public final class CurrentPackageIntern {
 	}
 
 	/**
+	 * Whether the forms can run a call under a package other than {@code cl-user}: they
+	 * switch to one, by an {@code in-package} of their own or of the data they evaluate,
+	 * or give {@code *package*} one ({@link CurrentPackageScan}), as {@code uiop}'s safe
+	 * syntax does around its caller's forms. Forms that mention the variable and do not
+	 * resolve on their own can as well.
+	 * @param program the top-level forms
+	 * @return whether they can
+	 */
+	public static boolean leavesClUser(List<LispVal> program) {
+		SymbolCensus census = SymbolCensus.of(program);
+		if (census.listsMember(LispNames.IN_PACKAGE)) {
+			boolean evaluates = census.holdsMember(LispNames.EVAL);
+			if (program.stream().anyMatch(form -> switchesPackage(form, evaluates))) {
+				return true;
+			}
+		}
+		if (census.holdsMember(LispNames.WITH_SAFE_IO_SYNTAX, LispNames.CALL_WITH_SAFE_IO_SYNTAX)) {
+			return true;
+		}
+		if (!census.holdsMember(LispNames.PACKAGE_VAR)) {
+			return false;
+		}
+		try {
+			return CurrentPackageScan.leavesClUser(new PackageResolver().resolveProgram(program));
+		}
+		catch (LispPackageException ex) {
+			return true;
+		}
+	}
+
+	/**
 	 * Spells out the {@code *package*} default of every one-argument {@code intern} /
-	 * {@code find-symbol} call when the program switches to a package other than
-	 * {@code cl-user}.
+	 * {@code find-symbol} call of a program that {@link #leavesClUser}. A bare name the
+	 * package of its form reads as another symbol -- one that shadows {@code intern} --
+	 * is no call of the standard function.
 	 * @param program the top-level forms
 	 * @return the rewritten forms, or {@code program} itself when nothing changes
 	 */
 	public static List<LispVal> rewrite(List<LispVal> program) {
-		if (!SymbolCensus.of(program).listsMember(LispNames.IN_PACKAGE) || !switchesPackage(program)) {
-			return program;
-		}
-		List<LispVal> out = new ArrayList<>(program.size());
+		PackageResolver packages = new PackageResolver();
+		Defaults defaults = new Defaults(packages::currentPackageRereadsClName);
+		BitSet calling = SymbolCensus.of(program)
+			.placesHolding(LispNames.INTERN, LispNames.FIND_SYMBOL, LispNames.GENTEMP);
+		List<LispVal> out = new ArrayList<>(program);
 		boolean changed = false;
-		for (LispVal form : program) {
-			LispVal rewritten = rewriteForm(form);
-			changed |= rewritten != form;
-			out.add(rewritten);
+		for (int i = 0; i < out.size(); i++) {
+			LispVal form = program.get(i);
+			packages.followReadPackageDirective(form);
+			if (calling.get(i) && !definesImplementationName(form)) {
+				LispVal rewritten = CallSiteWalk.walk(form, defaults);
+				changed |= rewritten != form;
+				out.set(i, rewritten);
+			}
 		}
 		return changed ? out : program;
 	}
 
-	private static boolean switchesPackage(List<LispVal> program) {
-		for (LispVal form : program) {
-			if (switchesPackage(form)) {
-				return true;
-			}
-		}
-		return false;
+	/**
+	 * {@link #rewrite(List)} of one form that runs in such a program, a macro's among
+	 * them, whose bare names are those of {@code cl}.
+	 * @param form the form
+	 * @return the rewritten form, or {@code form} itself when nothing changes
+	 */
+	public static LispVal rewrite(LispVal form) {
+		return CallSiteWalk.walk(form, new Defaults(name -> false));
 	}
 
-	private static boolean switchesPackage(LispVal form) {
+	// (defun cl::%name ...): a definition of the implementation's own Lisp, which a
+	// program holds where it is a dump (--dump-ir) read back. Its one-argument calls
+	// name canonical spellings, and the table %baked-symbols fills by them is the one
+	// a rewritten call would look in.
+	private static boolean definesImplementationName(LispVal form) {
+		return form instanceof LispCons definition && definition.car() instanceof LispSymbol definer
+				&& isClOperator(definer, LispNames.DEFUN) && definition.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol name && name.qualifiedName() != null
+				&& clMember(name) instanceof String member && ImplementationNames.contains(member);
+	}
+
+	private static boolean switchesPackage(LispVal form, boolean evaluates) {
 		LispVal node = form;
 		while (node instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol head) {
-				if (isClOperator(head, LispNames.QUOTE)) {
+				if (isClOperator(head, LispNames.QUOTE) && !evaluates) {
 					return false;
 				}
 				if (isClOperator(head, LispNames.IN_PACKAGE) && cons.cdr() instanceof LispCons arg
@@ -87,7 +142,7 @@ public final class CurrentPackageIntern {
 					return true;
 				}
 			}
-			if (switchesPackage(cons.car())) {
+			if (switchesPackage(cons.car(), evaluates)) {
 				return true;
 			}
 			node = cons.cdr();
@@ -107,47 +162,6 @@ public final class CurrentPackageIntern {
 		String bare = name.startsWith("#:") ? name.substring(2) : name.startsWith(":") ? name.substring(1) : name;
 		String upper = bare.toUpperCase(Locale.ROOT);
 		return LispNames.CL_USER_PKG.equals(upper) || "COMMON-LISP-USER".equals(upper);
-	}
-
-	private static LispVal rewriteForm(LispVal form) {
-		if (!(form instanceof LispCons cons)) {
-			return form;
-		}
-		if (cons.car() instanceof LispSymbol head) {
-			if (isClOperator(head, LispNames.QUOTE)) {
-				return form;
-			}
-			if (isInternOperator(head) && cons.cdr() instanceof LispCons arg && arg.cdr() instanceof LispNil
-					&& !isHomeSpelling(arg.car())) {
-				return SourceProvenance.inherit(cons, currentPackageCall(head, rewriteForm(arg.car())));
-			}
-			if (isClOperator(head, LispNames.FUNCTION) && cons.cdr() instanceof LispCons arg
-					&& arg.car() instanceof LispSymbol name && isInternOperator(name)) {
-				return SourceProvenance.inherit(cons, currentPackageFunction(name));
-			}
-		}
-		// Element-wise, rebuilding only a changed spine. A quoted 'intern in a function
-		// designator position is #'intern.
-		int designator = cons.car() instanceof LispSymbol head ? designatorArgument(head) : -1;
-		List<LispVal> elements = new ArrayList<>();
-		boolean changed = false;
-		LispVal node = cons;
-		while (node instanceof LispCons cell) {
-			LispVal element = elements.size() == designator
-					&& quotedInternOperator(cell.car()) instanceof LispSymbol name ? currentPackageFunction(name)
-							: rewriteForm(cell.car());
-			changed |= element != cell.car();
-			elements.add(element);
-			node = cell.cdr();
-		}
-		if (!changed) {
-			return form;
-		}
-		LispVal result = node;
-		for (int i = elements.size() - 1; i >= 0; i--) {
-			result = new LispCons(elements.get(i), result);
-		}
-		return SourceProvenance.inherit(cons, result);
 	}
 
 	// (if (eq cl:*package* :cl-user) (OP name) (OP name cl:*package*)): under cl-user the
@@ -171,35 +185,6 @@ public final class CurrentPackageIntern {
 		return list(cl(LispNames.FUNCTION), lambda);
 	}
 
-	private static boolean isInternOperator(LispSymbol symbol) {
-		return isClOperator(symbol, LispNames.INTERN) || isClOperator(symbol, LispNames.FIND_SYMBOL);
-	}
-
-	// (%home-spelling text): the name of the symbol whose canonical spelling is the text,
-	// whatever package is current -- how the implementation's own Lisp spells the
-	// one-argument call it means verbatim. A program holds one where it is such a source
-	// printed to be read back (--dump-ir), and the call stays the one it was.
-	private static boolean isHomeSpelling(LispVal name) {
-		return name instanceof LispCons call && call.car() instanceof LispSymbol op
-				&& isClOperator(op, LispNames.HOME_SPELLING_INTERNAL);
-	}
-
-	private static @Nullable LispSymbol quotedInternOperator(LispVal form) {
-		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
-				&& isClOperator(head, LispNames.QUOTE) && cons.cdr() instanceof LispCons arg
-				&& arg.cdr() instanceof LispNil && arg.car() instanceof LispSymbol name && isInternOperator(name) ? name
-						: null;
-	}
-
-	private static int designatorArgument(LispSymbol head) {
-		PackageRegistry.QualifiedName qn = head.qualifiedName();
-		if (qn == null) {
-			return FunctionDesignators.designatorArgument(head.name());
-		}
-		return LispNames.CL_PKG.equals(qn.pkg()) || "COMMON-LISP".equals(qn.pkg())
-				? FunctionDesignators.designatorArgument(qn.member()) : -1;
-	}
-
 	private static LispSymbol cl(String member) {
 		return new LispSymbol(LispNames.CL_PKG + ":" + member);
 	}
@@ -215,11 +200,92 @@ public final class CurrentPackageIntern {
 	// The operator spelled bare or cl-qualified, as the reader leaves it before package
 	// resolution.
 	private static boolean isClOperator(LispSymbol head, String member) {
-		PackageRegistry.QualifiedName qn = head.qualifiedName();
+		return member.equals(clMember(head));
+	}
+
+	/** The member a bare or cl-qualified spelling names, or null for any other. */
+	private static @Nullable String clMember(LispSymbol symbol) {
+		PackageRegistry.QualifiedName qn = symbol.qualifiedName();
 		if (qn == null) {
-			return member.equals(head.name());
+			return symbol.name();
 		}
-		return member.equals(qn.member()) && (LispNames.CL_PKG.equals(qn.pkg()) || "COMMON-LISP".equals(qn.pkg()));
+		return LispNames.CL_PKG.equals(qn.pkg()) || "COMMON-LISP".equals(qn.pkg()) ? qn.member() : null;
+	}
+
+	// (%home-spelling text): the name of the symbol whose canonical spelling is the text,
+	// whatever package is current -- how the implementation's own Lisp spells the
+	// one-argument call it means verbatim. A program holds one where it is such a source
+	// printed to be read back (--dump-ir), and the call stays the one it was.
+	private static boolean isHomeSpelling(LispVal name) {
+		return name instanceof LispCons call && call.car() instanceof LispSymbol op
+				&& isClOperator(op, LispNames.HOME_SPELLING_INTERNAL);
+	}
+
+	/**
+	 * The rewrite of the forms of one program.
+	 *
+	 * @param readsAsAnother whether the package of the form being walked reads a bare
+	 * standard name as some other symbol
+	 */
+	private record Defaults(Predicate<String> readsAsAnother) implements CallSiteWalk.Rewriter {
+
+		@Override
+		public @Nullable LispVal call(LispCons form, LispSymbol head) {
+			List<LispVal> parts = form.toList();
+			LispVal argument = parts.size() == 2 ? parts.get(1) : null;
+			if (argument != null && isInternOperator(head) && !isHomeSpelling(argument)) {
+				return SourceProvenance.inherit(form, currentPackageCall(head, walked(argument)));
+			}
+			if (parts.size() < 3 && isStandard(head, LispNames.GENTEMP)) {
+				// The prelude's function interns through the one-argument form as well.
+				LispVal prefix = argument != null ? walked(argument) : new LispString("T");
+				return SourceProvenance.inherit(form, list(head, prefix, PACKAGE_VARIABLE));
+			}
+			if (argument instanceof LispSymbol name && isStandard(head, LispNames.FUNCTION) && isInternOperator(name)) {
+				return SourceProvenance.inherit(form, currentPackageFunction(name));
+			}
+			// A quoted 'intern in a function designator position is #'intern.
+			String operator = clMember(head);
+			if (operator == null) {
+				return null;
+			}
+			int designator = FunctionDesignators.designatorArgument(operator);
+			if (designator > 0 && designator < parts.size()
+					&& quotedInternOperator(parts.get(designator)) instanceof LispSymbol name
+					&& isStandard(head, operator)) {
+				for (int i = 1; i < parts.size(); i++) {
+					parts.set(i, i == designator ? currentPackageFunction(name) : walked(parts.get(i)));
+				}
+				return SourceProvenance.inherit(form, LispCons.rebuiltList(form, parts));
+			}
+			return null;
+		}
+
+		@Override
+		public LispVal rebuilt(LispCons original, LispVal rebuilt) {
+			return SourceProvenance.inherit(original, rebuilt);
+		}
+
+		private LispVal walked(LispVal form) {
+			return CallSiteWalk.walk(form, this);
+		}
+
+		private boolean isStandard(LispSymbol symbol, String member) {
+			return isClOperator(symbol, member)
+					&& (symbol.qualifiedName() != null || !this.readsAsAnother.test(member));
+		}
+
+		private boolean isInternOperator(LispSymbol symbol) {
+			return isStandard(symbol, LispNames.INTERN) || isStandard(symbol, LispNames.FIND_SYMBOL);
+		}
+
+		private @Nullable LispSymbol quotedInternOperator(LispVal form) {
+			return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+					&& isClOperator(head, LispNames.QUOTE) && cons.cdr() instanceof LispCons arg
+					&& arg.cdr() instanceof LispNil && arg.car() instanceof LispSymbol name && isInternOperator(name)
+							? name : null;
+		}
+
 	}
 
 }

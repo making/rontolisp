@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Set;
 
 import am.ik.rontolisp.CurrentPackages;
+import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -65,6 +66,57 @@ class CurrentPackageScanTest {
 			assertThat(scan(source).unspelledNames()).as(source).isTrue();
 		}
 		assertThat(scan("(print '(car foo)) (intern x :keyword) (print (gensym))").unspelledNames()).isFalse();
+	}
+
+	@Test
+	void internReadsThePackageOnlyWhereTheProgramCanLeaveClUser() {
+		String app = "(defpackage :app (:use :cl))";
+		for (String source : List.of("(in-package :app)", "(eval '(in-package :app))",
+				"(let ((*package* (find-package :app))) (f))", "(let ((cl:*package* x)) (f))",
+				"(progv '(*package*) l (f))", "((lambda (*package*) (f)) x)", "(setq *package* x)",
+				"(uiop:with-safe-io-syntax (:package x) (f))", "(let ((*package* :cl-user)) (nowhere:f))")) {
+			assertThat(leavesClUser(app + source)).as(source).isTrue();
+		}
+		for (String source : List.of("(in-package :cl-user)", "(f '(in-package :app))", "(print *package*)",
+				"(let ((*package* :cl-user)) (f))", "(let ((*package* *package*)) (f))", "(eval x)",
+				"(with-standard-io-syntax (f))")) {
+			assertThat(leavesClUser(app + source)).as(source).isFalse();
+		}
+		// A binding, a case key and quoted data that spell the name are no call of it,
+		// nor is a call of a package's own function; a library's definition, as a dump
+		// holds one, means the call it makes.
+		assertThat(CurrentPackageIntern.rewrite(LispReader.readAllFromString("""
+				(let ((intern (list 1))) (case x (intern (find-symbol "A" p)) (t (intern (f 'intern "B")))))
+				(defpackage :own (:use :cl) (:shadow #:intern))
+				(in-package :own)
+				(list (intern "C") #'intern (cl:intern "D"))
+				(defun cl::%baked-symbols (x) (cl:intern x))
+				""")).stream().map(LispVal::print)).containsExactly("""
+				(LET ((INTERN (LIST 1))) (CASE X (INTERN (FIND-SYMBOL "A" P)) \
+				(T (CL:LET ((%CURRENT-PACKAGE-INTERN-NAME (F 'INTERN "B"))) (CL:IF (CL:EQ CL:*PACKAGE* :CL-USER) \
+				(INTERN %CURRENT-PACKAGE-INTERN-NAME) (INTERN %CURRENT-PACKAGE-INTERN-NAME CL:*PACKAGE*))))))""",
+				"(DEFPACKAGE :OWN (:USE :CL) (:SHADOW #:INTERN))", "(IN-PACKAGE :OWN)", """
+						(LIST (INTERN "C") #'INTERN \
+						(CL:IF (CL:EQ CL:*PACKAGE* :CL-USER) (CL:INTERN "D") (CL:INTERN "D" CL:*PACKAGE*)))""",
+				"(DEFUN CL::%BAKED-SYMBOLS (X) (CL:INTERN X))");
+		// The default forms of a lambda list are code wherever it stands, and its names
+		// are not; so with what a structure's options hold.
+		for (String source : List.of("""
+				(DESTRUCTURING-BIND ((INTERN X) &OPTIONAL (INTERN (INTERN "A")) \
+				&KEY ((:K (FIND-SYMBOL (Y &OPTIONAL (Z (INTERN "A"))))) (LIST (INTERN "A"))) . INTERN) L X)""", """
+				(RESTART-CASE (F) (INTERN (INTERN &OPTIONAL (X (INTERN "A") INTERN)) :REPORT "r" (INTERN "A")))""", """
+				(HANDLER-CASE (F) (ERROR (INTERN) (INTERN "A")) (:NO-ERROR (INTERN &KEY (X (INTERN "A"))) X))""", """
+				(DEFSTRUCT (S (:INCLUDE INTERN (INTERN (INTERN "A") :TYPE SYMBOL)) (:PREDICATE INTERN) \
+				(:CONSTRUCTOR INTERN (INTERN &OPTIONAL (X (INTERN "A")) &AUX (Y (INTERN "A")))) \
+				(:PRINT-FUNCTION (LAMBDA (INTERN S D) (INTERN "A")))) (U (INTERN "A")))""")) {
+			assertThat(CurrentPackageIntern.rewrite(LispReader.readAllFromString(source)).get(0).print())
+				.isEqualTo(source.replace("(INTERN \"A\")",
+						"(CL:IF (CL:EQ CL:*PACKAGE* :CL-USER) (INTERN \"A\") (INTERN \"A\" CL:*PACKAGE*))"));
+		}
+	}
+
+	private static boolean leavesClUser(String program) {
+		return CurrentPackageIntern.leavesClUser(LispReader.readAllFromString(program));
 	}
 
 	private static CurrentPackages scan(String program) {

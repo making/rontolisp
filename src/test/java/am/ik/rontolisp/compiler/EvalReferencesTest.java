@@ -1,5 +1,6 @@
 package am.ik.rontolisp.compiler;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -141,11 +142,11 @@ class EvalReferencesTest {
 	void aMacroOfTheProgramIsCarriedWhenAFormSpellsItOrIsReadAtRunTime() {
 		UserMacroRows macros = new UserMacroRows() {
 			public Set<String> names() {
-				return Set.of("M", "N", "LIB");
+				return Set.of("M", "N", "LIB", "APP::M");
 			}
 
 			public Set<String> programNames() {
-				return Set.of("M", "N");
+				return Set.of("M", "N", "APP::M");
 			}
 
 			public LispVal row(String name, String rowName) {
@@ -156,25 +157,24 @@ class EvalReferencesTest {
 				return form;
 			}
 		};
-		Set<String> spelled = new TreeSet<>();
-		for (LispVal form : EvalReferences.process(LispReader.readAllFromString("(eval (list 'm 1))"), macros,
-				Set.of())) {
-			if (form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
-					&& rest.car() instanceof LispSymbol name) {
-				spelled.add(name.name());
-			}
-		}
 		// m's row spells n, so n comes along; a library's lib is no spelling of the
-		// program's.
-		assertThat(spelled).contains("%EVAL-USER-ROW-0", "%EVAL-USER-ROW-1", LispNames.EVAL_EXPANSION);
-		spelled.clear();
-		for (LispVal form : EvalReferences.process(LispReader.readAllFromString("(eval (read))"), macros, Set.of())) {
+		// program's, and another package's m is another macro.
+		assertThat(rows("(eval (list 'm 1))", macros)).containsExactly("%EVAL-USER-ROW-0", "%EVAL-USER-ROW-1");
+		assertThat(rows("(defpackage :app (:use :cl)) (in-package :app) (eval (list 'm 1))", macros))
+			.containsExactly("%EVAL-USER-ROW-0", "%EVAL-USER-ROW-1", "%EVAL-USER-ROW-2");
+		assertThat(rows("(eval (read))", macros)).containsExactly("%EVAL-USER-ROW-0", "%EVAL-USER-ROW-1",
+				"%EVAL-USER-ROW-2");
+	}
+
+	private static List<String> rows(String source, UserMacroRows macros) {
+		List<String> rows = new ArrayList<>();
+		for (LispVal form : EvalReferences.process(LispReader.readAllFromString(source), macros, Set.of())) {
 			if (form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
-					&& rest.car() instanceof LispSymbol name) {
-				spelled.add(name.name());
+					&& rest.car() instanceof LispSymbol name && name.name().startsWith("%EVAL-USER-ROW-")) {
+				rows.add(name.name());
 			}
 		}
-		assertThat(spelled).contains("%EVAL-USER-ROW-0", "%EVAL-USER-ROW-1").doesNotContain("%EVAL-USER-ROW-2");
+		return rows;
 	}
 
 	@Test
