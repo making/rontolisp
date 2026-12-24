@@ -16548,6 +16548,32 @@ cases:
     expected: |
       #object[clojure.lang.PersistentQueue "clojure.lang.PersistentQueue@7861"] clojure.lang.PersistentQueue
       #object[clojure.lang.PersistentQueue clojure.lang.PersistentQueue@7861] [#object[clojure.lang.PersistentQueue clojure.lang.PersistentQueue@1]]
+  - name: the-core-collection-classes-hold-their-empty-values
+    # EMPTY of clojure.lang.PersistentHashMap, PersistentVector, PersistentHashSet,
+    # PersistentList, PersistentTreeMap and PersistentTreeSet is the empty value the
+    # literal or the constructor answers, by its dotted name or imported: what
+    # specter's map transform makes transient (PersistentHashMap/EMPTY).
+    # Oracle-identical (clj 1.12.6, 2026-12-25); the empty list itself prints nil
+    # here (the pinned empty-list deviation), so it is counted, not printed.
+    source: |
+      (import '(clojure.lang PersistentHashMap))
+      (println clojure.lang.PersistentHashMap/EMPTY clojure.lang.PersistentVector/EMPTY clojure.lang.PersistentHashSet/EMPTY)
+      (println (pr-str clojure.lang.PersistentTreeMap/EMPTY) (pr-str clojure.lang.PersistentTreeSet/EMPTY) (pr-str clojure.lang.PersistentArrayMap/EMPTY))
+      (println (persistent! (assoc! (transient clojure.lang.PersistentHashMap/EMPTY) :a 1)))
+      (println (assoc clojure.lang.PersistentHashMap/EMPTY :a 1) (conj clojure.lang.PersistentVector/EMPTY 1 2) (conj clojure.lang.PersistentHashSet/EMPTY :x) (conj clojure.lang.PersistentList/EMPTY 1 2))
+      (println (assoc clojure.lang.PersistentTreeMap/EMPTY :b 2 :a 1) (conj clojure.lang.PersistentTreeSet/EMPTY 3 1 2))
+      (println (map? clojure.lang.PersistentHashMap/EMPTY) (vector? clojure.lang.PersistentVector/EMPTY) (set? clojure.lang.PersistentHashSet/EMPTY) (sorted? clojure.lang.PersistentTreeMap/EMPTY) (sorted? clojure.lang.PersistentTreeSet/EMPTY))
+      (println (count clojure.lang.PersistentList/EMPTY) (seq clojure.lang.PersistentList/EMPTY) (= () clojure.lang.PersistentList/EMPTY))
+      (println PersistentHashMap/EMPTY (assoc PersistentHashMap/EMPTY 1 2))
+    expected: |
+      {} [] #{}
+      {} #{} {}
+      {:a 1}
+      {:a 1} [1 2] #{:x} (2 1)
+      {:a 1, :b 2} #{1 2 3}
+      true true true true true
+      0 nil true
+      {} {1 2}
   - name: fnext-and-nnext-step-past-the-head
     # (first (next x)) and (next (next x)), each tail through the seq view.
     # Oracle-identical (clj 1.12.6, 2026-10-10). next, nnext and nfirst realize the

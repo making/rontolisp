@@ -232,6 +232,7 @@ final class FloatBitsWidening {
 					throw new LispEvalException(fnName + ": :start must be an integer");
 				}
 				start = (int) li.value();
+				break;
 			}
 		}
 		if (start < 0) {
