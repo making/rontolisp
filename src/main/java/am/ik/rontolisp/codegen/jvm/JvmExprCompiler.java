@@ -2308,6 +2308,10 @@ final class JvmExprCompiler {
 					}
 				}
 			}
+			case LispNames.LIST_AS_SEQUENCE_INTERNAL ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandListAsSequence(cons,
+						ctx.functions.containsKey(LispNames.DEFTYPE_ALIAS_RUNTIME),
+						ctx.functions.containsKey(LispNames.CONCATENATE)), ctx, className);
 			case LispNames.MAPCAR -> JvmMapcarCompiler.compile(cons, ctx, className);
 			case LispNames.MAPC -> JvmMapcCompiler.compile(cons, ctx, className);
 			case LispNames.MAPCAN -> JvmMapcanCompiler.compile(cons, ctx, className);

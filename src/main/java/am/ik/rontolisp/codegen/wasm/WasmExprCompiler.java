@@ -2736,6 +2736,9 @@ final class WasmExprCompiler {
 					WasmExprCompiler.compileExpr(LispMacroExpander.expandMap(cons), ctx);
 				}
 			}
+			case LispNames.LIST_AS_SEQUENCE_INTERNAL -> compileExpansion(LispMacroExpander.expandListAsSequence(cons,
+					ctx.functions.containsKey(LispNames.DEFTYPE_ALIAS_RUNTIME),
+					ctx.functions.containsKey(LispNames.CONCATENATE)), ctx, tail);
 			case LispNames.MAPCAR -> WasmMapcarCompiler.compile(cons, ctx);
 			case LispNames.MAPC -> WasmMapcCompiler.compile(cons, ctx);
 			case LispNames.MAPCAN -> WasmMapcanCompiler.compile(cons, ctx);

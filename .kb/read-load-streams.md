@@ -931,8 +931,9 @@ helpers and the gate scans the SOURCE program. The WASM side is not gated — `-
 body and the import when unused.
 
 **Three write-side operators share one shape: prelude Lisp over one primitive that answers nil rather
-than signalling**, so "a failure is a `file-error`" lives once in the Lisp above it. CL's extra values
-(`rename-file`'s truenames, `ensure-directories-exist`'s created-p) are not returned.
+than signalling**, so "a failure is a `file-error`" lives once in the Lisp above it. The further values
+of `ensure-directories-exist` and `rename-file` come with a wide form a compiled program links only
+where it can read them (`.kb/multiple-values.md`, "Further values that cost bytes").
 
 - `ensure-directories-exist` over `%make-directories` (WASM `_make_directories`,
   `WasmMakeDirectoriesCompiler`). Preview 1 creates ONE level per call, so the body walks the prefixes.

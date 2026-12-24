@@ -300,8 +300,7 @@
        (uiop/pathname:physicalize-pathname %eade-pathname)))))
 
 ;; Files.move already replaces the target (REPLACE_EXISTING), so the overwrite
-;; is the primitive's own -- no delete-then-rename window. Lite: CL's extra
-;; values are not returned, the rename-file rule (.kb/read-load-streams.md).
+;; is the primitive's own -- no delete-then-rename window.
 (defun uiop/filesystem:rename-file-overwriting-target
     (%rfot-source %rfot-target)
   (let ((%rfot-s

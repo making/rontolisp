@@ -1438,14 +1438,21 @@ class WasmLispCompilerTest {
 		// WasmStartupDecoder reads the tags off the halves the image's writer makes, and
 		// in a program with a multiple-value consumer -- every Java program -- each tail
 		// clears the channel around its instance. A shape it does not read is compiled as
-		// it stands, without a word: some 30 B a tag, 56 KB of Spring Boot's Worker.
+		// it stands, without a word: some 30 B a tag, 56 KB of Spring Boot's Worker. Two
+		// tags hardly pay for the table itself, so four.
 		String program = """
 				(defstruct sta a)
 				(defstruct stb a b)
-				(defun rontolisp::%startup-new (k) (if (< k 1) (%obj-new '|%struct-STA|) (%obj-new '|%struct-STB|)))
+				(defstruct stc a b c)
+				(defstruct std a b c d)
+				(defun rontolisp::%startup-new (k)
+				  (if (< k 2)
+				      (if (< k 1) (%obj-new '|%struct-STA|) (%obj-new '|%struct-STB|))
+				      (if (< k 3) (%obj-new '|%struct-STC|) (%obj-new '|%struct-STD|))))
 				(print (multiple-value-list (rontolisp::%startup-new 1)))
 				""";
-		assertThat(compile(program).length).isLessThan(compile(program.replace("%startup-new", "%startup-nex")).length);
+		assertThat(compile(program).length)
+			.isLessThan(compile(program.replace("%startup-new", "%startup-nex")).length - 40);
 	}
 
 	@Test
@@ -1565,6 +1572,10 @@ class WasmLispCompilerTest {
 		// (~1.6 KB per site, ~2.3 KB with runtime packages, measured 2026-09-26).
 		assertThat(findPackageBytes(3, false) - findPackageBytes(2, false)).isLessThan(100);
 		assertThat(findPackageBytes(3, true) - findPackageBytes(2, true)).isLessThan(100);
+		// Nor does a program for making a package hold the functions of cl its baked
+		// table spells: no scan of the tables calls a function a symbol could name
+		// (181,019 bytes with one that did, 57,951 without).
+		assertThat(findPackageBytes(2, true)).isLessThan(100_000);
 	}
 
 	private static int findPackageBytes(int sites, boolean runtimePackages) {

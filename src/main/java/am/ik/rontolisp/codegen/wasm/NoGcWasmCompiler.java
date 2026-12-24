@@ -1033,11 +1033,13 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			// single-use local sink, over the residue the move's argument hand-over and
 			// the emitter's own temporaries leave, in front of the shake so the locals'
 			// coalescing and their renumbering LAST see the frames it has left -- and
-			// behind it again, for the stores no path reads.
+			// behind it again, for the stores no path reads. Last the peepholes again,
+			// over the finished bodies' tests.
 			module = am.ik.wasm.WasmLocalSink
 				.sink(am.ik.wasm.WasmInliner.inline(am.ik.wasm.WasmPeephole.rewrite(module)), true);
 			module = am.ik.wasm.WasmLocalSink.sink(am.ik.wasm.WasmTreeShaker.shake(module));
 			module = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(module));
+			module = am.ik.wasm.WasmPeephole.finish(module);
 		}
 		if (this.component) {
 			// Post-stage wrap: the core module is byte-identical to the non-component
