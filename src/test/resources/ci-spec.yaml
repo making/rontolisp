@@ -5301,7 +5301,7 @@ cases:
       (print (do-all-symbols (s "ci-da")))
       (print (list (multiple-value-list (do-symbols (s :keyword (floor 7 2)))) (multiple-value-list (do-all-symbols (s 5)))
                    (multiple-value-list (do-external-symbols (s :cl) (return (values 1 2))))))
-      (print (apropos "CAR" :cl))
+      (print (multiple-value-list (apropos "CAR" :cl)))
     expected: |
       :CI-RPKG
       :CI-RPKG
@@ -13555,15 +13555,16 @@ cases:
       (defmacro mlf-splice-box () *mlf-box*)
       (print (mlf-box-name (mlf-splice-box)))
       ;; make-load-form-saving-slots answers the creation form the compilers dump an
-      ;; instance as, so a method delegating to it gets the built-in behavior: the
-      ;; object stays the literal it is, and one a literal holds twice is one object.
+      ;; instance as, and no initialization form, so a method delegating to it gets the
+      ;; built-in behavior: the object stays the literal it is, and one a literal holds
+      ;; twice is one object.
       (defstruct mlf-pt x y)
       (defmethod make-load-form ((p mlf-pt) &optional env)
         (make-load-form-saving-slots p :environment env))
       (defparameter *mlf-pt* (make-mlf-pt :x 3 :y "four"))
       (defmacro mlf-splice-pt () *mlf-pt*)
       (defmacro mlf-splice-pts () `'(,*mlf-pt* ,(make-mlf-pt :x *mlf-pt*)))
-      (print (make-load-form *mlf-pt*))
+      (print (multiple-value-list (make-load-form *mlf-pt*)))
       (print (list (mlf-pt-x (mlf-splice-pt)) (mlf-pt-y (mlf-splice-pt))
                    (eq (first (mlf-splice-pts)) (mlf-pt-x (second (mlf-splice-pts))))))
       ;; A class of another package holding an object only its own method makes: the
@@ -13597,7 +13598,7 @@ cases:
       (in-package :cl-user)
     expected: |
       "dumped"
-      (%OBJ-NEW '|%struct-MLF-PT| '3 '"four")
+      ((%OBJ-NEW '|%struct-MLF-PT| '3 '"four") NIL)
       (3 "four" T)
       (42 T "dumped" T :SPOTS 7 (:OWN 1 2))
       ("mlf/dir/" T T NIL T NIL)
@@ -13878,6 +13879,15 @@ cases:
       (print (handler-case (pord-i 1) (error () :none)))
       (defmethod pord-i ((x integer)) :plain)
       (print (pord-i 1))
+      ;; one giving another number of required parameters, the first having had no call
+      (defgeneric pord-w (x) (:method (x) (list :one x)))
+      (defgeneric pord-w (x y) (:method (x y) (list x y)))
+      (print (pord-w 1 2))
+      (defmethod pord-w ((x integer) y) (list :int (call-next-method)))
+      (print (pord-w 1 2))
+      (print (progn (defgeneric pord-x (x y) (:method (x y) (list x y)))
+                    (defgeneric pord-x (x) (:method (x) (list :one x)))
+                    (pord-x 1)))
       (print :pord-under-a-let)
       (defmethod pord-t ((x integer)) :top)
       (print (pord-t 1))
@@ -13972,6 +13982,9 @@ cases:
       :INLINE
       :NONE
       :PLAIN
+      (1 2)
+      (:INT (1 2))
+      (:ONE 1)
       :PORD-UNDER-A-LET
       :TOP
       :NESTED
@@ -14734,30 +14747,42 @@ cases:
       (C)
 
   - name: filesystem-write-create-rename-delete-and-probe
-    sbcl: 'implementation-dependent: rename-file defaulted-new-name merge (SBCL merges against the absolute path)'
     # The three write-side operators are REAL on all four backends: the interpreter
     # and the JVM create/remove/move through java.nio, both WASM backends through
     # the path_create_directory / path_unlink_file / path_rename imports (component
     # mode: the adapter over wasi:filesystem's create-directory-at / unlink-file-at
     # / rename-at). ensure-directories-exist makes every missing level; delete-file
     # answers nil -- which the Lisp above it raises the file-error from -- when the
-    # file is already gone. probe-file's truename is absolute where the backend has a
-    # working directory, so it is printed below the run directory's own truename.
+    # file is already gone. The second value of the first says whether anything was
+    # created, and rename-file answers the truenames before and after; both reach a
+    # caller of the function whose tail makes the call. A truename is absolute where the
+    # backend has a working directory, so it is printed below the run directory's own.
     source: |
       (defun w257-rel (p) (and p (pathname (enough-namestring p (truename "")))))
-      (print (ensure-directories-exist "w257/sub/dir/x.txt"))
+      (defun w257-make (p) (ensure-directories-exist p))
+      (defun w257-move (from to) (rename-file from to))
+      (print (multiple-value-list (w257-make "w257/sub/dir/x.txt")))
+      (print (multiple-value-list (w257-make "w257/sub/dir/x.txt")))
+      (print (multiple-value-list (w257-make "x.txt")))
+      (print (list (string= "" (with-output-to-string (*standard-output*)
+                                 (ensure-directories-exist "w257/v/" :verbose t)))
+                   (string= "" (with-output-to-string (*standard-output*)
+                                 (ensure-directories-exist "w257/v/" :verbose t)))))
       (with-open-file (out "w257/sub/dir/x.txt" :direction :output) (write-line "hello" out))
       (print (w257-rel (probe-file "w257/sub/dir/x.txt")))
-      (print (rename-file "w257/sub/dir/x.txt" "y.txt"))
+      (print (mapcar #'w257-rel (multiple-value-list (w257-move "w257/sub/dir/x.txt" "y.txt"))))
       (print (probe-file "w257/sub/dir/x.txt"))
       (print (w257-rel (probe-file "w257/sub/dir/y.txt")))
       (print (delete-file "w257/sub/dir/y.txt"))
       (print (probe-file "w257/sub/dir/y.txt"))
       (print (ignore-errors (delete-file "w257/sub/dir/y.txt")))
     expected: |
-      "w257/sub/dir/x.txt"
+      ("w257/sub/dir/x.txt" T)
+      ("w257/sub/dir/x.txt" NIL)
+      ("x.txt" NIL)
+      (NIL T)
       #P"w257/sub/dir/x.txt"
-      #P"w257/sub/dir/y.txt"
+      (#P"w257/sub/dir/y.txt" #P"w257/sub/dir/x.txt" #P"w257/sub/dir/y.txt")
       NIL
       #P"w257/sub/dir/y.txt"
       T
@@ -17007,7 +17032,9 @@ cases:
                     (with-output-to-string (s (make-array 0 :element-type 'character :fill-pointer t :adjustable t))
                       (values 8 9) 3)
                     (list ci-svc-gs) (symbol-macrolet ((s (values 1 2))) (list s))
-                    (with-accessors ((s ci-svc-two1)) 1 (list s)) (eval '(when (values t 2))))
+                    (with-accessors ((s ci-svc-two1)) 1 (list s)) (eval '(when (values t 2)))
+                    (with-hash-table-iterator (next (make-hash-table)) (next))
+                    (with-package-iterator (next '() :external) (next)))
       ; A symbol macro's expansion, a restart's clause, setf of a values place, a
       ; symbol loop and time answer every value.
       (ci-svc-p ci-svc-gs (funcall (lambda () ci-svc-gs)) (symbol-macrolet ((s (values 1 2))) s)
@@ -26042,7 +26069,10 @@ cases:
       (print (handler-bind ((style-warning (lambda (c) (muffle-warning c))))
                (uiop:style-warn "styled ~A" 2)
                :sw-done))
-      (print (uiop:with-muffled-conditions ('(warning)) (warn "quiet") :muffled))
+      ;; A with- macro answers every value of its body, which runs in a function.
+      (print (list (multiple-value-list (uiop:with-muffled-conditions ('(warning)) (warn "quiet") (floor 7 2)))
+                   (multiple-value-list (uiop:with-safe-io-syntax () (floor 7 2)))
+                   (multiple-value-list (uiop:with-input (s "ab") (values (read-char s) (read-char s))))))
     expected: |
       "abc"
       (T T T)
@@ -26056,7 +26086,7 @@ cases:
       42
       (0 T CHARACTER)
       :SW-DONE
-      :MUFFLED
+      ((3 1) (3 1) (#\a #\b))
   - name: uiop-os-host-identity
     sbcl: 'extension: uiop host identity derives from rontolisp''s *features*, getenv override, no chdir/hostname'
     source: |
@@ -36353,11 +36383,30 @@ cases:
         (incf (ldb (byte (incf i) 0) (nth 1 v)))
         (push 6 (getf (nth (incf i) v) :k))
         (print (list (remf (nth (- (incf i) 2) v) :k) i v)))
+      ;; A nested values place takes one value; a setf of no places answers none.
+      (print (let (a b c d)
+               (list (multiple-value-list (setf (values a (values b c) d) (values 1 2 3))) (list a b c d)
+                     (multiple-value-list (setf (values) (values 1 2)))
+                     (multiple-value-list (setf d 0 (values a b) (floor 7 2))) d)))
+      ;; A store through a compound place assigns the variable: the compiler drops no arm
+      ;; the new value selects.
+      (defvar *ci-svp-a* "s")
+      (defvar *ci-svp-b* "s")
+      (defvar *ci-svp-c* '(:k 1))
+      (defun ci-svp-kind (x) (typecase x (integer :integer) (string :string) (null :null) (t :other)))
+      (defun ci-svp-plist (x) (typecase x (null :null) (cons :cons)))
+      (defun ci-svp-store ()
+        (setf (values *ci-svp-a* (the t *ci-svp-b*)) (values 1 nil))
+        (remf *ci-svp-c* :k))
+      (ci-svp-store)
+      (print (list (ci-svp-kind *ci-svp-a*) (ci-svp-kind *ci-svp-b*) (ci-svp-plist *ci-svp-c*)))
     expected: |
       (1 2)
       5
       (2 (0 2 2))
       (T 4 (2 3 NIL (:K (6))))
+      ((1 2 3) (1 2 NIL 3) NIL (3 1) 0)
+      (:INTEGER :NULL :NULL)
   - name: symbolp-nil-and-t
     source: |
       (print (list (symbolp nil) (symbolp t) (symbolp 'foo) (symbolp "s") (symbolp 1)))
@@ -40230,12 +40279,13 @@ cases:
       (print (eval '(with-open-file (s "/em-no-such-file" :if-does-not-exist nil) s)))
       (print (eval '(with-open-stream (s (make-string-input-stream "x")) (read-char s))))
       (print (eval '(with-standard-io-syntax *print-base*)))
-      (print (eval '(with-hash-table-iterator (next (let ((h (make-hash-table))) (setf (gethash 1 h) 2) h)) (multiple-value-list (next)))))
+      (print (eval '(with-hash-table-iterator (next (let ((h (make-hash-table))) (setf (gethash 1 h) 2) h)) (list (multiple-value-list (next)) (multiple-value-list (next))))))
       (print (eval '(the integer 1)))
       (print (eval '(locally (declare (special em-x)) 1)))
       (print (eval '(eval-when (:execute) 1)))
       (print (eval '(load-time-value (+ 1 2))))
       (print (eval '(with-compilation-unit (:override t) 1 2)))
+      (print (let ((*standard-output* (make-string-output-stream))) (em-values '(time (floor 7 2)))))
       (print (eval '(do-symbols (s :cl) (return 1))))
       (print (eval '(do-external-symbols (s :cl (quote none)) (return 1))))
       (print (eval '(declaim (optimize) (special em-dv))))
@@ -40334,12 +40384,13 @@ cases:
       NIL
       #\x
       10
-      (T 1 2)
+      ((T 1 2) (NIL))
       1
       1
       1
       3
       2
+      (3 1)
       1
       1
       NIL
@@ -40576,7 +40627,7 @@ cases:
       (print (eval '(let ((c (list 1))) (setf (eb-first c) 3) c)))
       (print (eval '(let ((c (list 1))) (incf (eb-first c)) c)))
       (print (eval '(with-package-iterator (next (find-package "KEYWORD") :external) (multiple-value-list (next)) :ok)))
-      (print (car (eval '(with-package-iterator (next '() :external) (multiple-value-list (next))))))
+      (print (eval '(with-package-iterator (next '() :external) (multiple-value-list (next)))))
       (print (eval '(loop for s being each present-symbol of "COMMON-LISP" thereis (eq s 'car))))
     expected: |
       2
@@ -40643,7 +40694,7 @@ cases:
       (3)
       (2)
       :OK
-      NIL
+      (NIL)
       T
   - name: eval-establishes-restarts
     source: |
@@ -44143,7 +44194,9 @@ standalone:
       (in-package :susm)
       (defclass png () ((data :reader data :writer (setf %data)) (other :accessor other)))
       (defmethod slot-unbound (class (p png) (slot (eql 'data)))
-        (setf (%data p) (list :lazy)))
+        (values (setf (%data p) (list :lazy)) :not-the-readers))
+      (print (append (multiple-value-list (data (make-instance 'png)))
+                     (multiple-value-list (slot-value (make-instance 'png) 'data))))
       (print (list (data (make-instance 'png)) (slot-value (make-instance 'png) 'data)
                    (with-slots (data) (make-instance 'png) data)
                    (let ((name 'data)) (slot-value (make-instance 'png) name))))
@@ -44160,6 +44213,7 @@ standalone:
                    (setf (slot-value (make-instance 'png) 'only-jpg) 4)
                    (slot-value (make-instance 'jpg) 'only-jpg)))
     stdout: |
+      ((:LAZY) (:LAZY))
       ((:LAZY) (:LAZY) (:LAZY) (:LAZY))
       (:UNBOUND OTHER)
       ((:MISSING NOPE SLOT-VALUE NIL) 3)

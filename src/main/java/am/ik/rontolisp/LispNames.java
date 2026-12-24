@@ -1210,7 +1210,7 @@ public final class LispNames {
 
 	/**
 	 * The {@code apropos} standard function: prints each {@link #APROPOS_LIST} match on
-	 * its own line and answers {@code nil}. A prelude defun on every backend.
+	 * its own line and answers no values. A prelude defun on every backend.
 	 */
 	public static final String APROPOS = "APROPOS";
 
@@ -5204,9 +5204,10 @@ public final class LispNames {
 	 * answering the {@code (%obj-new '<tag> 'v1 ... 'vn)} creation form that rebuilds the
 	 * instance with its current slot values -- which is exactly what the quote compilers
 	 * dump an instance as, so a library method delegating to it (cl-ppcre's
-	 * charmap/charset) gets the built-in answer. Lite: {@code :slot-names} is ignored
-	 * (every slot travels) and the object is rebuilt, not allocated-then-filled, so a
-	 * circular reference back to it is not supported.
+	 * charmap/charset) gets the built-in answer -- and nil for the initialization form,
+	 * there being nothing left to fill. Lite: {@code :slot-names} is ignored (every slot
+	 * travels) and the object is rebuilt, not allocated-then-filled, so a circular
+	 * reference back to it is not supported.
 	 */
 	public static final String MAKE_LOAD_FORM_SAVING_SLOTS = "MAKE-LOAD-FORM-SAVING-SLOTS";
 
@@ -6230,15 +6231,10 @@ public final class LispNames {
 	public static final String DELETE_FILE_INTERNAL = "%DELETE-FILE";
 
 	/**
-	 * The {@code rename-file} built-in function: renames (moves) a file, answering the
-	 * new name as a pathname. Interpreter and JVM rename for real; both WASM backends
-	 * signal at CALL time, exactly like {@link #DELETE_FILE} and for the same reason --
-	 * the WASI import set here carries no rename call, and "the file is at the new name
-	 * afterwards" has no honest non-answer.
-	 *
-	 * <p>
-	 * Lite deviation: CL returns {@code (values defaulted-new-name old-truename
-	 * new-truename)} and this returns the defaulted new name only.
+	 * The {@code rename-file} built-in function: renames (moves) a file on all four
+	 * backends, answering {@code (values defaulted-new-name old-truename new-truename)}.
+	 * The truenames are {@code probe-file}'s answers, which a compiled program links only
+	 * where it can read them ({@code LispPreludeLibrary}, {@code VALUES_SOURCES}).
 	 */
 	public static final String RENAME_FILE = "RENAME-FILE";
 
@@ -11405,8 +11401,9 @@ public final class LispNames {
 	 * agrees).
 	 *
 	 * <p>
-	 * Lite deviation: Common Lisp returns {@code (values pathspec created)} and this
-	 * returns the pathspec only.
+	 * The second value, whether anything was created, and {@code :verbose} take the wide
+	 * form a compiled program gets only where it can tell ({@code LispPreludeLibrary},
+	 * {@code VALUES_SOURCES}).
 	 */
 	public static final String ENSURE_DIRECTORIES_EXIST = "ENSURE-DIRECTORIES-EXIST";
 

@@ -36,6 +36,12 @@ and metaprogramming.
 |----------|---------|
 | `compiler-macroexpand` | Compiler macro expansion |
 
+### Tracing
+
+| Operator | Purpose |
+|----------|---------|
+| `trace` / `untrace` | Report the calls of the named functions. On no backend: 15 ANSI tests (`environment`), and `(trace (setf f))` reads as a one-argument `setf`, which refuses the build on the compile paths (`trace.5`, `.6`, `.8`, the last tests they refuse for a reason of ours, 2026-12-24). Way: a macro storing a wrapper with `(setf (fdefinition 'f) ...)` for each literal name, and a table `untrace` and the bare forms read |
+
 ### Implementation introspection
 
 | Operator | Purpose |

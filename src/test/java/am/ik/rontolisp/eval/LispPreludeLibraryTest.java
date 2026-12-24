@@ -19,18 +19,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LispPreludeLibraryTest {
 
 	private static List<String> splicedNames(String source) {
-		List<LispVal> program = LispReader.readAllFromString(source);
-		List<LispVal> processed = LispPreludeLibrary.process(program);
-		// The splice is prepended, so anything beyond the original tail is a prelude
-		// defun.
 		List<String> names = new ArrayList<>();
-		for (int i = 0; i < processed.size() - program.size(); i++) {
-			String name = definitionName(processed.get(i));
+		for (LispVal form : splicedForms(source)) {
+			String name = definitionName(form);
 			if (name != null) {
 				names.add(name);
 			}
 		}
 		return names;
+	}
+
+	// The splice is prepended, so anything beyond the original tail is a prelude defun.
+	private static List<LispVal> splicedForms(String source) {
+		List<LispVal> program = LispReader.readAllFromString(source);
+		List<LispVal> processed = LispPreludeLibrary.process(program);
+		return processed.subList(0, processed.size() - program.size());
 	}
 
 	@Nullable private static String definitionName(LispVal form) {
@@ -673,8 +676,10 @@ class LispPreludeLibraryTest {
 		// listed in LispMacroExpander.passesMultipleValues, or its extra values die at
 		// every caller's tail.
 		List<String> misread = new ArrayList<>();
-		for (String source : LispPreludeLibrary.sources().values()) {
-			for (LispVal form : LispReader.readAllFromString(source)) {
+		for (String entry : LispPreludeLibrary.names()) {
+			List<LispVal> forms = new ArrayList<>(LispPreludeLibrary.formsFor(entry));
+			forms.addAll(LispPreludeLibrary.interpreterFormsFor(entry));
+			for (LispVal form : forms) {
 				String name = definitionName(form);
 				if (name != null && am.ik.rontolisp.PackageRegistry.isClFunctionName(name)
 						&& mentionsValuesOtherThanOne(form)
@@ -703,12 +708,59 @@ class LispPreludeLibraryTest {
 		assertThat(misread).isEmpty();
 	}
 
+	// rename-file's truenames bring probe-file's walk of the links with them, 8.7 KB of a
+	// Preview 1 module (2026-12-24), so a program gets the form that computes them only
+	// where it can read them: it names an operator that reads further values, and a call
+	// stands where they reach one.
+	@Test
+	void aFunctionsFurtherValuesAreSplicedOnlyWhereTheProgramCanReadThem() {
+		String reader = "(print (multiple-value-list (floor 7 2))) ";
+		for (String single : List.of("(rename-file \"a\" \"b\")", "(defun f (x) (rename-file x \"b\") x)",
+				"(print (rename-file \"a\" \"b\"))", "(let ((x (rename-file \"a\" \"b\"))) (print x))",
+				"(defun f (l) (dolist (x l) (rename-file x \"b\")))",
+				"(defun f (x) (flet ((g (y) (rename-file y \"b\") y)) (if (rename-file x \"b\") (g x) nil)))",
+				"(let (x) (setq x (rename-file \"a\" \"b\")) (print x))",
+				"(defun f (x) (etypecase x (symbol x) ((or pathname string) (rename-file x \"b\") x)))",
+				"(defun f (x) (ignore-errors (rename-file x \"b\")) x)",
+				"(defun f (l) (loop for x in l do (rename-file x \"b\")))",
+				"(defun f () (print '((a . 1) (b . 2))) (with-open-file (s (rename-file \"a\" \"b\")) (read-line s)))",
+				"(defparameter *x* (rename-file \"a\" \"b\"))",
+				"(defun f (x) (handler-case (rename-file x \"b\") (file-error () nil)) x)",
+				"(mapc #'rename-file (list \"a\"))")) {
+			assertThat(splicedNames(reader + single)).as(single).contains("RENAME-FILE").doesNotContain("PROBE-FILE");
+		}
+		for (String several : List.of("(defun f (x) (rename-file x \"b\"))",
+				"(print (nth-value 1 (rename-file \"a\" \"b\")))",
+				"(defun f (x) (when x (print x) (rename-file x \"b\")))",
+				"(defun f (x) (flet ((g (y) (rename-file y \"b\"))) (g x)))",
+				"(defun f (x) (cond ((stringp x) (print x) (rename-file x \"b\"))))",
+				"(defun f (l) (loop for x in l return (rename-file x \"b\")))",
+				"(defun f (l) (dolist (list l (rename-file \"a\" \"b\")) (print list)))",
+				"(defun f (x) (block nil (when x (return (rename-file x \"b\"))) (print x)))",
+				"(let (a b) (setf (values a b) (rename-file \"a\" \"b\")) (print b))",
+				"(print (mapcar #'rename-file '(\"a\") '(\"b\")))",
+				"(handler-case (rename-file \"a\" \"b\") (:no-error (a b c) (print (list a b c))))")) {
+			assertThat(splicedNames(reader + several)).as(several).contains("RENAME-FILE", "PROBE-FILE");
+		}
+		assertThat(splicedNames("(defun f (x) (rename-file x \"b\"))")).as("no reader").doesNotContain("PROBE-FILE");
+		// ensure-directories-exist's keyword is the wide form's too, whoever reads
+		// values.
+		for (String keyword : List.of("(ensure-directories-exist \"a/\" :verbose t)",
+				"(apply #'ensure-directories-exist \"a/\" (list :verbose t))")) {
+			assertThat(splicedForms(keyword).toString()).as(keyword).contains("VERBOSE");
+		}
+		for (String plain : List.of("(ensure-directories-exist \"a/\")",
+				"(mapc #'ensure-directories-exist (list \"a/\"))")) {
+			assertThat(splicedForms(plain).toString()).as(plain).doesNotContain("VERBOSE");
+		}
+	}
+
 	private static boolean mentionsValuesOtherThanOne(LispVal form) {
 		if (!(form instanceof LispCons cons)) {
 			return false;
 		}
-		if (cons.car() instanceof LispSymbol op && op.name().equals("VALUES") && cons.isProperList()
-				&& cons.toList().size() != 2) {
+		if (cons.car() instanceof LispSymbol op && (op.name().equals("VALUES") || op.name().equals("%QUIET-VALUES"))
+				&& cons.isProperList() && cons.toList().size() != 2) {
 			return true;
 		}
 		for (LispVal cur = cons; cur instanceof LispCons cell; cur = cell.cdr()) {

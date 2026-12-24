@@ -3,7 +3,7 @@
 `(apropos string &optional package)`
 
 Prints each [`apropos-list`](apropos-list.md) match on its own line and returns
-`nil`.
+no values.
 
 ```lisp
 (apropos "CAR" :cl)

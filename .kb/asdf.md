@@ -847,8 +847,9 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
     `referencesApplyingWrapper`; pinned by
     `WasmLispCompilerIntegrationTest.applyUsingWrapperReachedByFuncallCompilesAndRuns` — **each assertion
     must be the ONLY form in its program**, so ci-spec cannot cover it.
-  - NOT supported: `type=`; `format-symbol`/`ensure-symbol`/`ensure-function` on a symbol (interpreted
-    only); `shuffle`/`random-elt`/`gaussian-random` use each backend's own entropy.
+  - NOT supported: `format-symbol`/`ensure-symbol`/`ensure-function` on a symbol (interpreted only);
+    `type=` answers unknown (nil nil) where `subtypep` is uncertain, of a compound specifier;
+    `shuffle`/`random-elt`/`gaussian-random` use each backend's own entropy.
 - **jzon 1.1.4** — `JzonE2eTest` (all four); numeric leaves are leaf shims. WASM divergences kept OUT of
   the exercise: large-float print shape, hash-table iteration order, non-ASCII `\u` escapes.
 - **uax-15 0.1.3** — `Uax15E2eTest` (all four); tier 4. Rests on the **WASM UTF-8 string byte model**
