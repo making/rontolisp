@@ -415,11 +415,11 @@ a list-traversal loop):
 
 | program | `--optimize=default` | `--optimize=size` | run time |
 | --- | --- | --- | --- |
-| ironclad SHA-256/HMAC/PBKDF2, 4096 rounds | 1,357,816 B | 586,277 B (**-56.8%**) | 0.35 s -> 5.5 s (**15.5x**) |
-| a `vec:`-kernel neural-net training loop | 46,883 B | 23,076 B (-50.8%) | 0.62 s -> 0.82 s (+33%) |
-| a float MLP training loop (no `vec:`) | 32,074 B | 19,778 B (-38.3%) | 3.3 s -> 5.8 s (+78%) |
-| `cl-postgres` hello world (`--component`) | 3,002,282 B | 1,239,255 B (-58.7%) | — |
-| the `hello-clack` Cloudflare Worker (`--no-wasi`) | 1,520,995 B | 774,609 B (-49.1%) | — |
+| ironclad SHA-256/HMAC/PBKDF2, 4096 rounds | 1,258,137 B | 476,851 B (**-62.1%**) | 0.35 s -> 5.5 s (**15.5x**) |
+| a `vec:`-kernel neural-net training loop | 45,027 B | 21,898 B (-51.4%) | 0.62 s -> 0.82 s (+33%) |
+| a float MLP training loop (no `vec:`) | 30,987 B | 19,025 B (-38.6%) | 3.3 s -> 5.8 s (+78%) |
+| `cl-postgres` hello world (`--component`) | 2,743,301 B | 912,385 B (-66.7%) | — |
+| the `hello-clack` Cloudflare Worker (`--no-wasi`) | 1,401,874 B | 646,026 B (-53.9%) | — |
 
 (wasmtime 51, best of five runs.) The run-time price follows what the hot loop
 is made of: a crypto round is integer arithmetic throughout and pays on every
@@ -435,9 +435,9 @@ At this level, and at `--optimize=closed` below, the module's initial memory —
 its data segments, when it packs them — is compressed in whichever of two ways
 makes the raw module smaller: LZ4; or LZ77 tokens over the whole memory in
 canonical Huffman codes that change every few thousand tokens, which make of a
-large module's data two thirds of what LZ4 does (the 3.2 MB of memory of
+large module's data less than two thirds of what LZ4 does (the 3.2 MB of memory of
 [a Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
-Worker: 1,357 KB as LZ4, 879 KB in Huffman codes). Their decoder is 1.3 KB
+Worker: 1,319 KB as LZ4, 828 KB in Huffman codes). Their decoder is 1.3 KB
 where LZ4's is 0.3 KB, so a small module whose LZ4 stream is already small
 keeps LZ4. Decoding takes a little longer where the module starts: that
 Worker's memory, under node 24, in some 18 ms where LZ4 takes 12, and the same
@@ -478,8 +478,8 @@ that handed it over does next.
 
 | program (`--no-wasi`, Spring Framework 7.1's `spring-webmvc`) | `--optimize=size` | `--optimize=closed` |
 | --- | --- | --- |
-| `hello-mvcfn` | 4,098,407 B (gzip -9 1,490,840) | 657,804 B (399,848), **-83.9%** |
-| `mvcfn` | 4,244,206 B (1,538,743) | 1,345,561 B (744,815), **-68.3%** |
+| `hello-mvcfn` | 4,090,877 B (gzip -9 1,482,822) | 652,913 B (394,756), **-84.0%** |
+| `mvcfn` | 4,234,478 B (1,530,805) | 1,336,932 B (735,745), **-68.4%** |
 
 **A served component's instance takes one request at a time under `closed`.** A request
 that arrives while another's threads run or wait is answered after them: a handler that
@@ -505,7 +505,7 @@ A served component of any language grows the engine's heap by the size of its co
 instance starts, at every level (1 to 64 MiB; a small program stays at 1 MiB), and packs its
 data at `closed` as every other module does.
 [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application) under
-`wasmtime serve` is 3,740,592 B (gzip -9 1,959,458) against 12,860,009 B (3,953,624) at
+`wasmtime serve` is 3,714,073 B (gzip -9 1,931,227) against 12,860,009 B (3,953,624) at
 `size`, and answers its first request in 1.1-1.3 s against 2.5-2.6.
 
 Where the host has events of its own to hand among the threads -- `--native`,
@@ -636,9 +636,9 @@ the other, the memory of two --, and keeps the smaller module: a start-up that l
 objects and decides little of the code after it is left to its module. The measure is the
 module as it is stored. Compressed, the objects take more than the code they stand for, so the
 two modules are nearer there, and the module kept can be the larger one:
-[`rest-controller`](../java/spring-mvc.md)'s Worker is 1,515,007 B (gzip -9 843,931)
+[`rest-controller`](../java/spring-mvc.md)'s Worker is 1,504,046 B (gzip -9 832,575)
 with its start-up run where it is compiled, and spends 658 ms of CPU time on its first
-request under node 24, against 1,723,535 B (910,188) and 720 ms with it left to the
+request under node 24, against 1,713,300 B (899,722) and 720 ms with it left to the
 module.
 `rontolisp -Drontolisp.startup-image.debug=true ...` says on standard error what came of a
 start-up, whether it read the clock and what the second run found, and the two modules' sizes,
@@ -647,12 +647,12 @@ stored and deflated.
 `all` keeps the module of the start-up run here whatever its size, compiled once: for the
 time of an instance's first request, and for a start-up whose heap depends on the clock other
 than through readings written again.
-`rest-controller`'s Worker under `@EnableWebMvc` is then 1,688,727 B (gzip -9 953,911)
-against 1,894,349 B (1,002,146) with its start-up left to the module, and answers its first
+`rest-controller`'s Worker under `@EnableWebMvc` is then 1,675,041 B (gzip -9 939,657)
+against 1,882,920 B (990,342) with its start-up left to the module, and answers its first
 request under node 24 in 279-345 ms where that one takes 602-668. [A Spring Boot application](../java/spring-mvc.md#a-spring-boot-application)'s
-Worker is 3,284,015 B (1,904,197) against 3,612,010 B (1,920,451), and spends 623 ms of
-CPU time on its first request against 5,289; its component is 3,394,953 B (1,942,786) against
-3,740,592 B (1,959,458), and answers its first request under `wasmtime serve` in 0.09-0.14 s
+Worker is 3,247,312 B (1,865,615) against 3,583,842 B (1,889,164), and spends 623 ms of
+CPU time on its first request against 5,289; its component is 3,356,388 B (1,902,513) against
+3,714,073 B (1,931,227), and answers its first request under `wasmtime serve` in 0.09-0.14 s
 against 1.1-1.3. The Maven plugin's `wasm` goal takes any level for one execution, as its
 [`startupImage`](maven-plugin.md#wasm) parameter.
 
