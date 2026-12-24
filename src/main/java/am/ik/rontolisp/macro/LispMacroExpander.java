@@ -52521,7 +52521,10 @@ public final class LispMacroExpander {
 	 * Common Lisp function names whose call may answer other than exactly one value on
 	 * this implementation, so a tail call of one passes its values along untouched: the
 	 * spreaders and the publishers (Java built-ins that write the channel, prelude defuns
-	 * ending in a {@code values}), and the callers of arbitrary code.
+	 * ending in a {@code values}), the callers of arbitrary code, and the generic
+	 * functions a program's methods answer for ({@code make-load-form} answers two values
+	 * by its definition) -- not the slot protocol's, whose caller uses the primary value
+	 * alone (CLHS {@code slot-unbound}, {@code slot-missing}).
 	 * {@code LispPreludeLibraryTest} pins the prelude half against the prelude source.
 	 * @param name a canonical operator name
 	 * @return {@code true} when a call of it must not be cleared after
@@ -52534,9 +52537,11 @@ public final class LispMacroExpander {
 					LispNames.INTEGER_DECODE_FLOAT, LispNames.DECODE_UNIVERSAL_TIME, LispNames.GET_DECODED_TIME,
 					LispNames.FUNCTION_LAMBDA_EXPRESSION, LispNames.GET_PROPERTIES, LispNames.GET_SETF_EXPANSION,
 					LispNames.PARSE_NAMESTRING, LispNames.PPRINT_DISPATCH, LispNames.PPRINT,
-					LispNames.GET_MACRO_CHARACTER, LispNames.COMPILE, LispNames.DESCRIBE, LispNames.INVOKE_RESTART ->
+					LispNames.GET_MACRO_CHARACTER, LispNames.COMPILE, LispNames.DESCRIBE, LispNames.INVOKE_RESTART,
+					LispNames.RENAME_FILE, LispNames.ENSURE_DIRECTORIES_EXIST, LispNames.MAKE_LOAD_FORM_SAVING_SLOTS,
+					LispNames.APROPOS ->
 				true;
-			default -> false;
+			default -> isCallableSystemGenericName(name) && !isSlotProtocolGeneric(name);
 		};
 	}
 

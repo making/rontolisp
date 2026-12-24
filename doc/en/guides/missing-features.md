@@ -28,12 +28,7 @@ the [Language Reference](../reference/special-forms.md).
 ## Multiple values
 
 [`values`](../reference/functions/values.md) and its consumers are available, and a
-built-in answers every value Common Lisp gives it, called as a function object too, with
-these exceptions: [`ensure-directories-exist`](../reference/functions/ensure-directories-exist.md),
-[`rename-file`](../reference/functions/rename-file.md) and
-[`make-load-form-saving-slots`](../reference/functions/make-load-form-saving-slots.md)
-answer their primary value only, and [`apropos`](../reference/functions/apropos.md)
-answers nil rather than no value.
+built-in answers every value Common Lisp gives it, called as a function object too.
 
 ## Non-local exit
 

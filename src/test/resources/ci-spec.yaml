@@ -5276,7 +5276,7 @@ cases:
       (print (do-symbols (s :cl-user "ci-ds") (when (string= (symbol-name s) "CAR") (return :ci-found))))
       (print (do-external-symbols (s :cl "ci-de") (when (string= (symbol-name s) "CAR") (return :ci-found))))
       (print (do-all-symbols (s "ci-da")))
-      (print (apropos "CAR" :cl))
+      (print (multiple-value-list (apropos "CAR" :cl)))
     expected: |
       :CI-RPKG
       :CI-RPKG
@@ -13522,15 +13522,16 @@ cases:
       (defmacro mlf-splice-box () *mlf-box*)
       (print (mlf-box-name (mlf-splice-box)))
       ;; make-load-form-saving-slots answers the creation form the compilers dump an
-      ;; instance as, so a method delegating to it gets the built-in behavior: the
-      ;; object stays the literal it is, and one a literal holds twice is one object.
+      ;; instance as, and no initialization form, so a method delegating to it gets the
+      ;; built-in behavior: the object stays the literal it is, and one a literal holds
+      ;; twice is one object.
       (defstruct mlf-pt x y)
       (defmethod make-load-form ((p mlf-pt) &optional env)
         (make-load-form-saving-slots p :environment env))
       (defparameter *mlf-pt* (make-mlf-pt :x 3 :y "four"))
       (defmacro mlf-splice-pt () *mlf-pt*)
       (defmacro mlf-splice-pts () `'(,*mlf-pt* ,(make-mlf-pt :x *mlf-pt*)))
-      (print (make-load-form *mlf-pt*))
+      (print (multiple-value-list (make-load-form *mlf-pt*)))
       (print (list (mlf-pt-x (mlf-splice-pt)) (mlf-pt-y (mlf-splice-pt))
                    (eq (first (mlf-splice-pts)) (mlf-pt-x (second (mlf-splice-pts))))))
       ;; A class of another package holding an object only its own method makes: the
@@ -13564,7 +13565,7 @@ cases:
       (in-package :cl-user)
     expected: |
       "dumped"
-      (%OBJ-NEW '|%struct-MLF-PT| '3 '"four")
+      ((%OBJ-NEW '|%struct-MLF-PT| '3 '"four") NIL)
       (3 "four" T)
       (42 T "dumped" T :SPOTS 7 (:OWN 1 2))
       ("mlf/dir/" T T NIL T NIL)
@@ -14643,30 +14644,42 @@ cases:
       (C)
 
   - name: filesystem-write-create-rename-delete-and-probe
-    sbcl: 'implementation-dependent: rename-file defaulted-new-name merge (SBCL merges against the absolute path)'
     # The three write-side operators are REAL on all four backends: the interpreter
     # and the JVM create/remove/move through java.nio, both WASM backends through
     # the path_create_directory / path_unlink_file / path_rename imports (component
     # mode: the adapter over wasi:filesystem's create-directory-at / unlink-file-at
     # / rename-at). ensure-directories-exist makes every missing level; delete-file
     # answers nil -- which the Lisp above it raises the file-error from -- when the
-    # file is already gone. probe-file's truename is absolute where the backend has a
-    # working directory, so it is printed below the run directory's own truename.
+    # file is already gone. The second value of the first says whether anything was
+    # created, and rename-file answers the truenames before and after; both reach a
+    # caller of the function whose tail makes the call. A truename is absolute where the
+    # backend has a working directory, so it is printed below the run directory's own.
     source: |
       (defun w257-rel (p) (and p (pathname (enough-namestring p (truename "")))))
-      (print (ensure-directories-exist "w257/sub/dir/x.txt"))
+      (defun w257-make (p) (ensure-directories-exist p))
+      (defun w257-move (from to) (rename-file from to))
+      (print (multiple-value-list (w257-make "w257/sub/dir/x.txt")))
+      (print (multiple-value-list (w257-make "w257/sub/dir/x.txt")))
+      (print (multiple-value-list (w257-make "x.txt")))
+      (print (list (string= "" (with-output-to-string (*standard-output*)
+                                 (ensure-directories-exist "w257/v/" :verbose t)))
+                   (string= "" (with-output-to-string (*standard-output*)
+                                 (ensure-directories-exist "w257/v/" :verbose t)))))
       (with-open-file (out "w257/sub/dir/x.txt" :direction :output) (write-line "hello" out))
       (print (w257-rel (probe-file "w257/sub/dir/x.txt")))
-      (print (rename-file "w257/sub/dir/x.txt" "y.txt"))
+      (print (mapcar #'w257-rel (multiple-value-list (w257-move "w257/sub/dir/x.txt" "y.txt"))))
       (print (probe-file "w257/sub/dir/x.txt"))
       (print (w257-rel (probe-file "w257/sub/dir/y.txt")))
       (print (delete-file "w257/sub/dir/y.txt"))
       (print (probe-file "w257/sub/dir/y.txt"))
       (print (ignore-errors (delete-file "w257/sub/dir/y.txt")))
     expected: |
-      "w257/sub/dir/x.txt"
+      ("w257/sub/dir/x.txt" T)
+      ("w257/sub/dir/x.txt" NIL)
+      ("x.txt" NIL)
+      (NIL T)
       #P"w257/sub/dir/x.txt"
-      #P"w257/sub/dir/y.txt"
+      (#P"w257/sub/dir/y.txt" #P"w257/sub/dir/x.txt" #P"w257/sub/dir/y.txt")
       NIL
       #P"w257/sub/dir/y.txt"
       T

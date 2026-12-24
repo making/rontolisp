@@ -115,7 +115,7 @@ page.
 | `alphanumericp` | `(alphanumericp #\x)`, `(alphanumericp #\-)` | `t`, `nil` (letter or decimal digit) |
 | `graphic-char-p` `standard-char-p` | `(graphic-char-p #\Space)`, `(standard-char-p #\Newline)` | `t`, `t` (printing character / the 96 standard characters) |
 | `make-load-form` | `(make-load-form obj)` | Generic function the compiler consults for a literal OBJECT in code; a method's form reconstructs it (no system method, like `print-object`) |
-| `make-load-form-saving-slots` | `(make-load-form-saving-slots obj)` | The ready-made answer: the form that rebuilds the object with its current slot values |
+| `make-load-form-saving-slots` | `(make-load-form-saving-slots obj)` | The ready-made answer: the form that rebuilds the object with its current slot values, and nil for the initialization form |
 | `sxhash` | `(sxhash "ab")` | Structural hash (integers/characters/strings/symbols/conses); stable within a run, not across backends |
 | `sbit` | `(sbit #*0110 1)` | Bit-vector element read; `(setf (sbit v i) b)` writes |
 | `bit` | `(bit #*0110 1)` | Bit-array element read; `(setf (bit v i) b)` writes |
@@ -177,7 +177,7 @@ page.
 | `package-nicknames` | `(package-nicknames :cl)` | `("CL")` -- the nickname strings, sorted; an unknown designator signals a `package-error` |
 | `find-all-symbols` | `(find-all-symbols 'car)` | `(CAR)` -- every distinct symbol of that name accessible anywhere, spelled the way code spells it |
 | `apropos-list` | `(apropos-list "CAR" :cl)` | `(CAR MAPCAR)` -- substring search (case-insensitive) over the same universe |
-| `apropos` | `(apropos "CAR" :cl)` | Print each match and return `nil` |
+| `apropos` | `(apropos "CAR" :cl)` | Print each match and return no values |
 | `package-error-package` | `(package-error-package c)` | The offending designator out of a `package-error` condition |
 | `symbol-value` | `(symbol-value '*level*)` | The global variable's value; unbound names signal an error (lexical bindings are invisible) |
 | `set` | `(set '*level* 8)`, `(setf (symbol-value '*level*) 8)` | Set the variable a computed name names, as `setq` would: its active dynamic binding, else the global (created when unbound) |
@@ -437,9 +437,9 @@ page.
 | `file-position` | `(file-position s)` | the position of a file stream (elements of a binary one, bytes of a character one) or of a string stream (characters), or the reposition when a second argument is given; `nil` for any stream whose position cannot be determined |
 | `file-length` | `(file-length s)` | the byte length of the file a file stream is open on; `nil` for any other stream |
 | `file-write-date` | `(file-write-date "x.txt")` | the file's modification time as a universal time; `nil` when it cannot be determined |
-| `ensure-directories-exist` | `(ensure-directories-exist "logs/app.log")` | create the pathspec's directory component and return the pathspec (signals on both WASM backends) |
-| `delete-file` | `(delete-file "notes.txt")` | delete the named file and return `t`; anything that leaves it in place signals, "it was not there" included (signals on both WASM backends, like `ensure-directories-exist` and for the same reason) |
-| `rename-file` | `(rename-file "notes.txt" "notes.bak")` | rename (move) the file and return the defaulted new name as a pathname; the new name is merged with the old one, so a bare file name keeps the directory. Anything that leaves the file in place signals, "it was not there" included (signals on both WASM backends, like `delete-file`) |
+| `ensure-directories-exist` | `(ensure-directories-exist "logs/app.log")` | create the pathspec's directory component; two values, the pathspec and whether anything was created |
+| `delete-file` | `(delete-file "notes.txt")` | delete the named file and return `t`; anything that leaves it in place signals, "it was not there" included |
+| `rename-file` | `(rename-file "notes.txt" "notes.bak")` | rename (move) the file; three values, the defaulted new name as a pathname and the truename before and after. The new name is merged with the old one, so a bare file name keeps the directory. Anything that leaves the file in place signals, "it was not there" included |
 | `make-string-output-stream` | `(make-string-output-stream)` | a fresh string output stream -- the explicit form of what `with-output-to-string` builds |
 | `make-string-input-stream` | `(make-string-input-stream string &optional start end)` | an input stream reading from a string -- the explicit form of what `with-input-from-string` binds |
 | `get-output-stream-string` | `(get-output-stream-string s)` | everything written to a string output stream so far, CLEARING it (CL's contract) |

@@ -30,11 +30,6 @@ rontolisp の Common Lisp フロントエンドは意図的に小さくした Co
 
 [`values`](../reference/functions/values.md) とその消費側を利用できます。組み込み関数は、
 関数オブジェクトとして呼んだときも含めて、Common Lisp が定める値をすべて返します。
-例外は、主値だけを返す
-[`ensure-directories-exist`](../reference/functions/ensure-directories-exist.md)、
-[`rename-file`](../reference/functions/rename-file.md)、
-[`make-load-form-saving-slots`](../reference/functions/make-load-form-saving-slots.md)
-と、0 個の値ではなく nil を返す [`apropos`](../reference/functions/apropos.md) です。
 
 ## 非局所脱出
 

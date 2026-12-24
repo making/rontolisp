@@ -115,6 +115,25 @@ values only a program's OWN consumer can observe. Neither is in the `usesMvOpera
 `prog1` / `list` where it does not, so splicing a library never makes a program a multiple-value
 one. Calls, not binding forms, so earlier passes read them right either way.
 
+## Further values that cost bytes
+**A prelude function whose further values take work of their own has two forms, and a compiled program
+gets the wide one only where it can tell** (`LispPreludeLibrary.VALUES_SOURCES`, `tellsTheWideForm`;
+the interpreter always runs the wide one): `rename-file` (the truenames are `probe-file`'s),
+`ensure-directories-exist` (whether anything was created, and `:verbose`),
+`make-load-form-saving-slots`. `%quiet-values` would not do: it evaluates every form.
+- The program names an operator that reads values AND a call stands where they can be read, by the
+  operators around it (`standsForSeveralValues`: a statement -- of a conditional's clause too, where
+  lack's backtrace middleware, in every clack Worker, makes a log's directory --, an argument of a
+  `cl` function, a `let` initial value, a loop body and a mapping function's designator are single;
+  a function's last form and anything under an operator it does not know are not); or a call may
+  pass `:verbose`.
+- The position half is worth its walk: gating on the reader alone put `probe-file` into a program
+  that only renames a file and calls `floor` for two values, 26,092 -> 34,790 bytes P1 raw
+  (10,213 -> 12,759 gzip -9), and the same with `ensure-directories-exist` 21,710 -> 25,635
+  (2026-12-24). With it both are byte-identical to a program without the wide forms.
+- Pinned by `LispPreludeLibraryTest.aFunctionsFurtherValuesAreSplicedOnlyWhereTheProgramCanReadThem`
+  and the `filesystem-write-create-rename-delete-and-probe` ci-spec case.
+
 ## A syntactic producer's tail escapes through the spill
 **Invariant: the tier boundary is not observable through a function return.** A recognized producer
 in a value-escaping position publishes (`spillEscapingMvProducers`), so `(defun f (h) (gethash "K"
@@ -181,7 +200,10 @@ in a non-tail position never reaches a consumer.** `LispMacroExpander.settleTail
 - **Passes values along, untouched**: a `values` tail; a call of any operator that is not a `cl`
   function name; `funcall`/`apply`/`eval`/`multiple-value-call`/`multiple-value-prog1`; the `cl`
   functions answering several values here (`passesMultipleValues`, pinned against the prelude
-  source by `LispPreludeLibraryTest`). A LITERAL designator is classified by its name.
+  source by `LispPreludeLibraryTest`), the standard generic functions a program's methods answer for
+  among them (`make-load-form` answers two values by definition) but not `slot-unbound` and
+  `slot-missing`, of which the caller uses the primary value alone (CLHS). A LITERAL designator is
+  classified by its name.
   `rontolisp:await` too (`.kb/async-await.md`, "Multiple values").
 - **One value, cleared**: atoms and constructing forms get `clearBefore`; any other `cl` function
   call, the assignment macros (a `setf` whose last place, or a `shiftf` whose first, is a

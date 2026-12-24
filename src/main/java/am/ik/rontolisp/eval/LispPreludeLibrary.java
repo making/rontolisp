@@ -1522,9 +1522,8 @@ public final class LispPreludeLibrary {
 		// when the source is not there or the host refused), the delete-file shape one
 		// argument wider. CL merges the new name with the old one, so
 		// (rename-file "d/a.txt" "b.txt") lands on "d/b.txt"; the answer is the
-		// defaulted new name as a pathname. Lite: CL's other two values (the old and new
-		// truenames) are not returned -- a prelude defun's secondary values do not
-		// survive the function boundary on the compile paths (LispNames.RENAME_FILE).
+		// defaulted new name as a pathname, and CL's other two values the old and new
+		// truenames where the program can read them (VALUES_SOURCES).
 		SOURCES.put(LispNames.RENAME_FILE, """
 				(defun rename-file (%rnf-file %rnf-new-name)
 				  (let ((%rnf-from (namestring %rnf-file))
@@ -2917,7 +2916,7 @@ public final class LispPreludeLibrary {
 				""");
 		SOURCES.put(LispNames.APROPOS, """
 				(defun apropos (%ap-str &optional %ap-pkg)
-				  (dolist (%ap-s (apropos-list %ap-str %ap-pkg)) (print %ap-s)))
+				  (dolist (%ap-s (apropos-list %ap-str %ap-pkg) (%quiet-values)) (print %ap-s)))
 				""");
 		SOURCES.put(LispNames.NAMESTRING_CL, """
 				(defun namestring (%ns-path)
@@ -3118,7 +3117,8 @@ public final class LispPreludeLibrary {
 		// up to and including the last slash, so "logs/app.log" creates "logs/" and a
 		// namestring that already ends in a slash IS the directory. A namestring with no
 		// slash names a file in the working directory and creates nothing. Returns the
-		// pathspec (see LispNames.ENSURE_DIRECTORIES_EXIST for the missing second value).
+		// pathspec, and whether anything was created where the program can read it
+		// (VALUES_SOURCES).
 		// %make-directories answers nil rather than signalling when the host refuses --
 		// the delete-file / rename-file shape (%file-error carrying the designator as
 		// given), so "a directory the host refuses is a file-error" has one definition.
@@ -6805,6 +6805,58 @@ public final class LispPreludeLibrary {
 	}
 
 	/**
+	 * The entries a program that can tell gets whole in another form, the one the
+	 * interpreter runs: the functions whose further values cost work or bytes to compute,
+	 * where a program may read them or pass the keyword the standard form does not take
+	 * ({@link #tellsTheWideForm}). Any other program gets the {@link #SOURCES} form, which
+	 * answers the primary value alone.
+	 */
+	private static final Map<String, String> VALUES_SOURCES = new LinkedHashMap<>();
+
+	static {
+		VALUES_SOURCES.put(LispNames.MAKE_LOAD_FORM_SAVING_SLOTS, """
+				(defun make-load-form-saving-slots (object &key slot-names environment)
+				  (declare (ignore slot-names environment))
+				  (values (list* '%obj-new
+				                 (list 'quote (%obj-tag object))
+				                 (mapcar (lambda (%mlfss-v) (list 'quote %mlfss-v))
+				                         (%obj-slots object)))
+				          nil))
+				""");
+		// The truenames are probe-file's answers, one on each side of the rename.
+		VALUES_SOURCES.put(LispNames.RENAME_FILE, """
+				(defun rename-file (%rnf-file %rnf-new-name)
+				  (let* ((%rnf-from (namestring %rnf-file))
+				         (%rnf-to (namestring (merge-pathnames %rnf-new-name %rnf-file)))
+				         (%rnf-old (probe-file %rnf-from)))
+				    (if (%rename-file %rnf-from %rnf-to)
+				        (values (pathname %rnf-to) %rnf-old (probe-file %rnf-to))
+				        (%file-error %rnf-file
+				                     (format nil "RENAME-FILE: cannot rename ~A to ~A" %rnf-from %rnf-to)))))
+				""");
+		// %make-directories answers true for a directory that was already there, so what
+		// is new is asked first, of the name without its closing slash: a host may
+		// refuse to look up a missing name that ends in one.
+		VALUES_SOURCES.put(LispNames.ENSURE_DIRECTORIES_EXIST, """
+				(defun ensure-directories-exist (%ede-path &key verbose)
+				  (let* ((%ede-x (%path-ns %ede-path))
+				         (%ede-p (if (stringp %ede-x) %ede-x ""))
+				         (%ede-s (or (position #\\/ %ede-p :from-end t) 0)))
+				    (if (= %ede-s 0)
+				        (values %ede-path nil)
+				        (let ((%ede-d (subseq %ede-p 0 (+ %ede-s 1)))
+				              (%ede-old (%probe-file (subseq %ede-p 0 %ede-s))))
+				          (unless (%make-directories %ede-d)
+				            (%file-error %ede-path
+				                         (format nil "ENSURE-DIRECTORIES-EXIST: cannot create directory ~A"
+				                                 %ede-d)))
+				          (when (and verbose (not %ede-old))
+				            (format t "~&creating directory: ~A~%" %ede-d))
+				          (values %ede-path (not %ede-old))))))
+				""");
+	}
+
+	/**
 	 * The source of a read that hands a text to {@code read}'s scanner with
 	 * {@code %rd-marks} bound and resolves the marker lists the scanner wrote: the
 	 * labels, and whatever {@code evalArm} -- a {@code cond} clause of
@@ -6913,15 +6965,6 @@ public final class LispPreludeLibrary {
 
 	private static final Map<String, List<LispVal>> CACHE = new ConcurrentHashMap<>();
 
-	/**
-	 * The entries' source text, keyed by member name -- for the tests that pin what the
-	 * prelude spells (the multiple-value defuns {@code LispMacroExpander} must know).
-	 * @return the source table, unmodifiable
-	 */
-	static Map<String, String> sources() {
-		return java.util.Collections.unmodifiableMap(SOURCES);
-	}
-
 	// Entry key (member name) -> the name its own defun defines, in the spelling the
 	// program's resolved copy uses for the same symbol: RONTOLISP:ALIST-HASH-TABLE for a
 	// rontolisp: entry, bare EQUALP for a cl one (a bundled library source is a resolver
@@ -7021,24 +7064,25 @@ public final class LispPreludeLibrary {
 		});
 	}
 
-	private static final Map<String, List<LispVal>> READTABLE_CACHE = new ConcurrentHashMap<>();
+	private static final Map<String, List<LispVal>> WIDE_CACHE = new ConcurrentHashMap<>();
 
 	/**
-	 * {@link #formsFor(String)} for a program that reads with the readtable current when
-	 * it reads: an entry {@link #READTABLE_ARMS} or {@link #READTABLE_SOURCES} names in
-	 * that form, any other as it is.
+	 * {@link #formsFor(String)} for the interpreter, or for a program that needs the
+	 * entry's wide form ({@link #wideEntries}): an entry {@link #READTABLE_ARMS},
+	 * {@link #READTABLE_SOURCES} or {@link #VALUES_SOURCES} names in that form, any other
+	 * as it is.
 	 * @param name a prelude function name (bare)
-	 * @param readtables whether the forms are such a program's, or the interpreter's
+	 * @param wide whether to answer the wide form where the entry has one
 	 * @return the library forms
 	 */
-	public static List<LispVal> formsFor(String name, boolean readtables) {
+	public static List<LispVal> formsFor(String name, boolean wide) {
 		String key = member(name);
-		String whole = READTABLE_SOURCES.get(key);
+		String whole = READTABLE_SOURCES.getOrDefault(key, VALUES_SOURCES.get(key));
 		String armSource = READTABLE_ARMS.get(key);
-		if (!readtables || whole == null && armSource == null) {
+		if (!wide || whole == null && armSource == null) {
 			return formsFor(name);
 		}
-		return READTABLE_CACHE.computeIfAbsent(key, n -> {
+		return WIDE_CACHE.computeIfAbsent(key, n -> {
 			if (whole != null) {
 				return List.copyOf(LispReader.readAllFromString(whole, Features.INTERPRETER));
 			}
@@ -7072,6 +7116,25 @@ public final class LispPreludeLibrary {
 			list = new LispCons(items[i], list);
 		}
 		return list;
+	}
+
+	/**
+	 * The entries a compiled program gets in their wide form: the reads of a program that
+	 * honors the readtable, and each {@link #VALUES_SOURCES} entry the program can tell
+	 * from its standard form.
+	 */
+	private static java.util.Set<String> wideEntries(Spellings spelled) {
+		java.util.Set<String> wide = new java.util.HashSet<>();
+		if (honorsReadtables(spelled)) {
+			wide.addAll(READTABLE_ARMS.keySet());
+			wide.addAll(READTABLE_SOURCES.keySet());
+		}
+		for (String name : VALUES_SOURCES.keySet()) {
+			if (tellsTheWideForm(name, spelled)) {
+				wide.add(name);
+			}
+		}
+		return wide;
 	}
 
 	/**
@@ -7234,9 +7297,7 @@ public final class LispPreludeLibrary {
 		}
 		Map<String, Boolean> usedByProgram = new java.util.HashMap<>();
 		Spellings spelled = new Spellings(census, canonical);
-		// A program that can change a readtable and read gets its reads in the form
-		// that tests the readtable; every other one the forms it always had.
-		boolean readtables = honorsReadtables(spelled);
+		java.util.Set<String> wide = wideEntries(spelled);
 		Map<String, Spellings> pulledSpellings = new java.util.HashMap<>();
 		java.util.Set<String> referenced = new java.util.LinkedHashSet<>();
 		boolean grew = true;
@@ -7265,10 +7326,10 @@ public final class LispPreludeLibrary {
 					// %stream-target and whose bounded write-string checks through
 					// %check-sequence-bounds: those edges are the protocol, not a
 					// spelling.
-					used = used || entryMemberNames(pulled, readtables).contains(member(name))
+					used = used || entryMemberNames(pulled, wide.contains(pulled)).contains(member(name))
 							|| (PULLED_SURFACE_ENTRIES.contains(name) && referencedBySurfaceForm(name,
 									pulledSpellings.computeIfAbsent(pulled,
-											key -> new Spellings(formsFor(key, readtables), false))))
+											key -> new Spellings(formsFor(key, wide.contains(key)), false))))
 							|| ((LispNames.STREAM_TARGET.equals(name)
 									|| LispNames.CHECK_SEQUENCE_BOUNDS_INTERNAL.equals(name))
 									&& GrayStreamsLibrary.usesProtocol(formsFor(pulled)));
@@ -7296,7 +7357,7 @@ public final class LispPreludeLibrary {
 				if (definedNames != null) {
 					definedNames.add(defined);
 				}
-				out.addAll(formsFor(name, readtables));
+				out.addAll(formsFor(name, wide.contains(name)));
 			}
 		}
 		out.addAll(program);
@@ -7899,6 +7960,136 @@ public final class LispPreludeLibrary {
 		return form instanceof LispString text && test.test(text.value());
 	}
 
+	/**
+	 * Whether a compiled program can tell the wide form of a {@link #VALUES_SOURCES}
+	 * entry from its standard one: a call may pass the keyword only the wide form takes,
+	 * or the program names an operator that reads further values and a call stands where
+	 * they can be read. A single-valued use -- a statement, an argument, a variable's
+	 * initial value -- keeps the standard form whatever else the program does.
+	 */
+	private static boolean tellsTheWideForm(String name, Spellings spelled) {
+		if (!spelled.spells(name)) {
+			return false;
+		}
+		boolean read = spelled.spellsAny(LispNames.MULTIPLE_VALUE_BIND, LispNames.MULTIPLE_VALUE_LIST,
+				LispNames.MULTIPLE_VALUE_CALL, LispNames.MULTIPLE_VALUE_SETQ, LispNames.NTH_VALUE, LispNames.VALUES,
+				":NO-ERROR");
+		boolean keyword = LispNames.ENSURE_DIRECTORIES_EXIST.equals(name);
+		return spelled.walkedAny("wide-" + name, forms -> {
+			for (LispVal form : forms) {
+				if (read && standsForSeveralValues(form, name, spelled.canonical, false)
+						|| keyword && (callsWithSeveralArguments(form, name, spelled.canonical)
+								|| mayPassMoreThanOneArgument(form, name, spelled.canonical))) {
+					return true;
+				}
+			}
+			return false;
+		}, name);
+	}
+
+	/**
+	 * Whether a call of {@code name} in the form stands where its further values can be
+	 * read, or the name is passed as a designator to anything but a mapping function:
+	 * read off the operators around it, and yes under an operator not known here.
+	 * @param form the form
+	 * @param name the function
+	 * @param canonical whether the program resolved
+	 * @param read whether the values of {@code form} itself can be read
+	 */
+	private static boolean standsForSeveralValues(LispVal form, String name, boolean canonical, boolean read) {
+		if (form instanceof LispSymbol symbol) {
+			return matches(symbol.name(), name, canonical);
+		}
+		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
+			return form instanceof LispCons;
+		}
+		List<LispVal> parts = cons.toList();
+		if (!(parts.getFirst() instanceof LispSymbol head)) {
+			return parts.stream().anyMatch(part -> standsForSeveralValues(part, name, canonical, true));
+		}
+		String op = head.name();
+		boolean itself = matches(op, name, canonical);
+		if (itself && read) {
+			return true;
+		}
+		int mapped = LispNames.FUNCALL.equals(op) ? -1 : oneArgumentDesignatorIndex(op, parts.size(), canonical);
+		for (int i = 1; i < parts.size(); i++) {
+			LispVal part = parts.get(i);
+			boolean last = i == parts.size() - 1;
+			boolean stands = switch (op) {
+				// The last form answers for these, the others for nobody.
+				case LispNames.PROGN, LispNames.LOCALLY, LispNames.EVAL_WHEN, LispNames.BLOCK, LispNames.WHEN,
+						LispNames.UNLESS, LispNames.AND, LispNames.OR, LispNames.IGNORE_ERRORS,
+						LispNames.WITH_OPEN_FILE, LispNames.WITH_SLOTS, LispNames.WITH_ACCESSORS ->
+					standsForSeveralValues(part, name, canonical, last && read);
+				case LispNames.LET, LispNames.LET_STAR, LispNames.FLET, LispNames.LABELS ->
+					i == 1 ? bindingStandsForSeveralValues(op, part, name, canonical)
+							: standsForSeveralValues(part, name, canonical, last && read);
+				// The last form answers whoever calls the function.
+				case LispNames.DEFUN, LispNames.DEFMETHOD, LispNames.LAMBDA ->
+					standsForSeveralValues(part, name, canonical, last);
+				case LispNames.IF -> standsForSeveralValues(part, name, canonical, i > 1 && read);
+				case LispNames.UNWIND_PROTECT -> standsForSeveralValues(part, name, canonical, i == 1 && read);
+				case LispNames.COND -> clauseStandsForSeveralValues(part, name, canonical, read);
+				case LispNames.CASE, LispNames.ECASE, LispNames.CCASE, LispNames.TYPECASE, LispNames.ETYPECASE,
+						LispNames.CTYPECASE ->
+					i == 1 ? standsForSeveralValues(part, name, canonical, false)
+							: clauseStandsForSeveralValues(part, name, canonical, read);
+				// A :no-error clause reads the values of the form.
+				case LispNames.HANDLER_CASE -> i == 1
+						? standsForSeveralValues(part, name, canonical, read || parts.stream()
+							.anyMatch(clause -> clause instanceof LispCons entry
+									&& entry.car() instanceof LispSymbol type && ":NO-ERROR".equals(type.name())))
+						: clauseStandsForSeveralValues(part, name, canonical, read);
+				case LispNames.MULTIPLE_VALUE_BIND, LispNames.DESTRUCTURING_BIND ->
+					standsForSeveralValues(part, name, canonical, i == 2 || last && read);
+				// The body answers nobody; the result form stands in the list ahead of it.
+				case LispNames.DOLIST, LispNames.DOTIMES -> standsForSeveralValues(part, name, canonical, i == 1);
+				case LispNames.LOOP -> standsForSeveralValues(part, name, canonical,
+						parts.get(i - 1) instanceof LispSymbol keyword && "RETURN".equals(keyword.unqualifiedName()));
+				case LispNames.SETQ -> standsForSeveralValues(part, name, canonical, false);
+				default ->
+					!(i == mapped && part instanceof LispCons function && isDesignatorOf(function, name, canonical))
+							&& standsForSeveralValues(part, name, canonical,
+									!itself && !PackageRegistry.isClFunctionName(op));
+			};
+			if (stands) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * {@link #standsForSeveralValues} of the clause of a conditional or a
+	 * {@code handler-case}: its last form answers for it, its test, keys, parameters and
+	 * other forms for nobody.
+	 */
+	private static boolean clauseStandsForSeveralValues(LispVal clause, String name, boolean canonical, boolean read) {
+		for (LispVal cur = clause; cur instanceof LispCons cell; cur = cell.cdr()) {
+			if (standsForSeveralValues(cell.car(), name, canonical, !(cell.cdr() instanceof LispCons) && read)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * {@link #standsForSeveralValues} of the binding list of a {@code let}, whose initial
+	 * values are single, or of the definitions of a {@code flet} or {@code labels}.
+	 */
+	private static boolean bindingStandsForSeveralValues(String op, LispVal bindings, String name, boolean canonical) {
+		boolean functions = LispNames.FLET.equals(op) || LispNames.LABELS.equals(op);
+		for (LispVal cur = bindings; cur instanceof LispCons cell; cur = cell.cdr()) {
+			if (cell.car() instanceof LispCons binding && binding.cdr() instanceof LispCons rest
+					&& standsForSeveralValues(functions ? new LispCons(new LispSymbol(LispNames.LAMBDA), rest)
+							: rest.car(), name, canonical, false)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** Whether the form calls {@code name} with more than one argument anywhere. */
 	private static boolean callsWithSeveralArguments(LispVal form, String name, boolean canonical) {
 		while (form instanceof LispCons cons) {
@@ -7954,15 +8145,12 @@ public final class LispPreludeLibrary {
 	}
 
 	/** {@link #entryMemberNames(String)} of the form a program gets the entry in. */
-	private static java.util.Set<String> entryMemberNames(String entry, boolean readtables) {
-		String key = member(entry);
-		if (!readtables || !(READTABLE_ARMS.containsKey(key) || READTABLE_SOURCES.containsKey(key))) {
-			return entryMemberNames(entry);
-		}
-		return READTABLE_MEMBER_NAMES.computeIfAbsent(key, n -> symbolNames(formsFor(n, true), false));
+	private static java.util.Set<String> entryMemberNames(String entry, boolean wide) {
+		return wide ? WIDE_MEMBER_NAMES.computeIfAbsent(member(entry), n -> symbolNames(formsFor(n, true), false))
+				: entryMemberNames(entry);
 	}
 
-	private static final Map<String, java.util.Set<String>> READTABLE_MEMBER_NAMES = new ConcurrentHashMap<>();
+	private static final Map<String, java.util.Set<String>> WIDE_MEMBER_NAMES = new ConcurrentHashMap<>();
 
 	/**
 	 * What a program's symbols spell, as {@link #matches} compares names, by the
