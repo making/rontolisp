@@ -19,9 +19,9 @@ error in it is lost. Measured 2026-12-25, wasm-GC as the JVM:
 The `make-array` row is a wrong answer: `LispMacroExpander.isRuntimeElementType` takes a call whose first argument is a
 literal integer for the unquoted `(unsigned-byte 8)`, and the array holds `t`.
 
-Right already: every other keyword of every keyword operator (362 rows, a call per operator and keyword), and a
-keyword the call repeats, whose reduction binds the values (`.kb/sequence-designator-evaluation.md`, "A keyword
-spelled twice"). `print-unreadable-object`'s options are `.todo/p44`'s, `(setf (get s k d) v)` is `.todo/p57`'s.
+Right already: every other keyword of every keyword operator (362 rows, a call per operator and keyword),
+`print-unreadable-object`'s options, and a keyword the call repeats, whose reduction binds the values
+(`.kb/sequence-designator-evaluation.md`, "A keyword spelled twice"). `(setf (get s k d) v)` is `.todo/p57`'s.
 
 Plan:
 
