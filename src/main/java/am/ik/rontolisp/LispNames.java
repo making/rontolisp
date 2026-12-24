@@ -5389,6 +5389,15 @@ public final class LispNames {
 	public static final String MACRO_FN_INTERNAL = "%MACRO-FN";
 
 	/**
+	 * The {@code %operator-named-p} internal: {@code (%operator-named-p symbol names)},
+	 * whether a text of operator names ({@code LispPreludeLibrary.nameTable}) lists the
+	 * symbol. The names of {@link #SPECIAL_OPERATOR_P} and {@link #MACRO_FN_INTERNAL} are
+	 * text because a quoted symbol is a mention of the operator to every scan of the
+	 * program.
+	 */
+	public static final String OPERATOR_NAMED_P_INTERNAL = "%OPERATOR-NAMED-P";
+
+	/**
 	 * The {@code %macro-expander-stub} internal: what {@link #MACRO_FUNCTION} answers on
 	 * the compiled backends. Non-nil (the predicate every caller uses is exact) and
 	 * signals when actually CALLED -- the macro it would expand is gone before the
