@@ -192,6 +192,12 @@ public final class LispNames {
 	public static final String EVAL_LOCAL_MACROS = "%EVAL-MACROS";
 
 	/**
+	 * The key a local function or macro named {@code nil} has in those alists: the lookup
+	 * of a compiled {@code eval} compares symbols, and {@code nil} is none to it.
+	 */
+	public static final String EVAL_LOCAL_NIL = "%EVAL-NIL";
+
+	/**
 	 * The table row of {@code macrolet}: its presence switches the local-macro lookup on.
 	 */
 	public static final String EVAL_ROW_MACROLET = "%EVAL-ROW-MACROLET";
