@@ -71,7 +71,14 @@ public record LispStructLiteral(String typeName, List<String> slotNames, List<Li
 	 * it.
 	 */
 	private String render(boolean escape) {
-		StringBuilder sb = new StringBuilder("#S(").append(this.typeName);
+		// In a form printed to be read back, a literal its data reaches twice is one
+		// object under a label (ReadBackLabels).
+		ReadBackLabels labels = RenderCycleGuard.labels();
+		String label = (labels != null) ? labels.label(this) : null;
+		if (label != null && ReadBackLabels.isReference(label)) {
+			return label;
+		}
+		StringBuilder sb = new StringBuilder((label != null) ? label : "").append("#S(").append(this.typeName);
 		for (int i = 0; i < this.slotNames.size(); i++) {
 			sb.append(' ')
 				.append(this.slotNames.get(i))

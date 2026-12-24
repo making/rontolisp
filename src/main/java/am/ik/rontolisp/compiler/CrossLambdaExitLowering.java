@@ -56,11 +56,12 @@ import org.jspecify.annotations.Nullable;
  * verbatim, so the pass is a no-op (and byte-identical) for the common case.
  *
  * <p>
- * Covered boundaries: explicit {@code (lambda ...)} forms and {@code flet}/{@code labels}
+ * Covered boundaries: explicit {@code (lambda ...)} forms, {@code flet}/{@code labels}
  * local-function definition bodies (which macro-expand into lambdas -- their bodies, and
- * their lambda lists' init forms, count as one lambda level deeper). Covered exits: a
- * named {@code return-from} and a plain {@code (return [value])}, whose establishing
- * point is the nearest nil-block boundary -- a loop macro
+ * their lambda lists' init forms, count as one lambda level deeper) and the lambdas a
+ * {@code uiop} macro's expansion puts around its body. Covered exits: a named
+ * {@code return-from} and a plain {@code (return [value])}, whose establishing point is
+ * the nearest nil-block boundary -- a loop macro
  * ({@code loop}/{@code do}/{@code do*}/{@code dotimes}/{@code dolist}/
  * {@code prog}/{@code prog*}), the internal {@code %block}, or {@code (block nil ...)} --
  * with named blocks in between transparent, mirroring the interpreter's signal
@@ -269,11 +270,31 @@ public final class CrossLambdaExitLowering {
 								? transform(LispMacroExpander.expandPprintLogicalBlock(cons), lambdaDepth) : null;
 					}
 					default -> {
-						// fall through to structural recursion
+						return transformUiopMacro(cons, lambdaDepth);
 					}
 				}
 			}
 			return null;
+		}
+
+		// A uiop macro over a body expands inside the backends, most of them into a call
+		// with a lambda over the body, so an exit out of the body crosses a function only
+		// the expansion spells: the walk reads the call through its expansion, which
+		// replaces the call where the walk lowered something and nowhere else.
+		private @Nullable LispVal transformUiopMacro(LispCons cons, int lambdaDepth) {
+			LispVal expansion;
+			try {
+				expansion = LispMacroExpander.expandUiopMacro(cons, true);
+			}
+			catch (RuntimeException malformed) {
+				// The compiler reports a malformed form; walked as a call here.
+				return null;
+			}
+			if (expansion == null) {
+				return null;
+			}
+			LispVal walked = transform(expansion, lambdaDepth);
+			return walked == expansion ? cons : SourceProvenance.inherit(cons, walked);
 		}
 
 		// Preserve the cons spine, transforming each element. Operators (symbols) pass

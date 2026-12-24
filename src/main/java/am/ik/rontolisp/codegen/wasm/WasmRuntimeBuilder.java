@@ -5679,6 +5679,9 @@ final class WasmRuntimeBuilder {
 		w.write(Instruction.UNREACHABLE);
 	}
 
+	/** The bytes of a line {@code _read_line} makes room for at a time. */
+	private static final int LINE_BLOCK_BYTES = 4096;
+
 	/**
 	 * Builds the _read_line helper function body. Reads one line from the given file
 	 * descriptor (0 = stdin) a character at a time through {@code _read_char}, so a line
@@ -5690,21 +5693,22 @@ final class WasmRuntimeBuilder {
 	 * 1 when end of file, not a newline, ended it -- in
 	 * {@link WasmLispCompiler#READ_LINE_END_ADDR}, where {@code %read-line-pair} reads it
 	 * right after the call; a program that cannot lower a {@code read-line} producer
-	 * keeps the body byte for byte.
+	 * keeps the body byte for byte. With {@code speed} the memory is grown for a block of
+	 * the line at a time and not for each character.
 	 */
-	static byte[] buildReadLineBody(WasmLispCompiler.StringTable st, boolean recordsLineEnd) {
+	static byte[] buildReadLineBody(WasmLispCompiler.StringTable st, boolean recordsLineEnd, boolean speed) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
 		// Param: 0=fd (i32)
-		// Locals: 1=heap (i32), 2=cur (i32), 3=cp (i32), 4=eof (i32), 5-8 (i32) only for
-		// the string-stream branch, which uses 1-3 its own way, 9=c (ref)
+		// Locals: 1=heap (i32), 2=cur (i32), 3=cp (i32), 4=eof (i32), 5=limit (i32), 9=c
+		// (ref); the string-stream branch uses 1-3 and 5-8 its own way
 		w.write(2);
 		w.write(8);
 		w.write(Type.I32);
 		w.write(1);
 		w.writeRefType(true, Type.EQ.code());
-		final int FD = 0, HEAP = 1, CUR = 2, CP = 3, EOF = 4, C = 9;
+		final int FD = 0, HEAP = 1, CUR = 2, CP = 3, EOF = 4, LIMIT = 5, C = 9;
 
 		// A negative fd is a string input stream (see WasmStringStreamRuntimeBuilder):
 		// return the next line of its [cursor, end) byte range as a fresh quote-framed
@@ -5726,11 +5730,27 @@ final class WasmRuntimeBuilder {
 		// Room for four bytes and the closing quote -- in front of the read, so that a
 		// line of no character has it too: HEAP_PTR can stand at the end of the memory,
 		// and nothing of the line is written before.
+		if (speed) {
+			// limit, 0 at first: up to here a character starts with the room made
+			getLocal(w, CUR);
+			getLocal(w, LIMIT);
+			w.write(Instruction.I32_GE_U);
+			w.write(Instruction.IF, 0x40);
+		}
 		WasmEmitHelper.emitGrowHeapTo(w, () -> {
 			getLocal(w, CUR);
+			if (speed) {
+				i32(w, LINE_BLOCK_BYTES);
+				w.write(Instruction.I32_ADD);
+				w.write(Instruction.TEE_LOCAL);
+				w.writeUnsignedLeb128(LIMIT);
+			}
 			i32(w, 5);
 			w.write(Instruction.I32_ADD);
 		});
+		if (speed) {
+			w.write(Instruction.END);
+		}
 		getLocal(w, FD);
 		w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 		w.write(Instruction.REF_NULL);

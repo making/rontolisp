@@ -5852,7 +5852,10 @@ class JvmLispCompilerTest {
 				  (print (uiop:with-input (s "ab") (read-char s)))
 				  (uiop:copy-file (concatenate 'string base "s.txt") (concatenate 'string base "c.txt"))
 				  (print (uiop:read-file-string (concatenate 'string base "c.txt")))
-				  (print (uiop:safe-read-from-string "(+ 1 2)"))
+				  (print (multiple-value-list (uiop:safe-read-from-string "xx(+ 1 2) x" :start 2)))
+				  (print (handler-case (uiop:safe-read-from-string 42) (type-error () :type-error)))
+				  (print (multiple-value-list
+				          (block b (uiop:with-safe-io-syntax () (return-from b (floor 7 2))) :after)))
 				  (print (uiop:eval-input "(+ 1 2) (* 3 4)"))
 				  (print (uiop:eval-thunk "(+ 1 2)"))
 				  (print (uiop:standard-eval-thunk "(+ 1 2)"))
@@ -5875,7 +5878,9 @@ class JvmLispCompilerTest {
 				"hello
 				world
 				"
-				(+ 1 2)
+				((+ 1 2) 10)
+				:TYPE-ERROR
+				(3 1)
 				12
 				3
 				3
@@ -5900,14 +5905,15 @@ class JvmLispCompilerTest {
 				  (print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory base :keep t)
 				                    (write-string "kept" s) p)))
 				          (and (probe-file p) t)))
-				  (print (let ((p (uiop:with-temporary-file (:stream s :pathname p :directory base)
-				                    (write-string "gone" s) p)))
-				          (and (probe-file p) t)))
-				  (print (let ((p (uiop:call-with-temporary-file
-				                  (lambda (pn) pn)
-				                  :want-stream-p nil :want-pathname-p t
-				                  :directory base)))
-				          (and (probe-file p) t)))
+				  (print (multiple-value-bind (p n)
+				             (uiop:with-temporary-file (:stream s :pathname p :directory base)
+				               (write-string "gone" s) (values p 2))
+				           (list n (and (probe-file p) t))))
+				  (print (multiple-value-bind (p there)
+				             (uiop:call-with-temporary-file
+				              (lambda (pn) (values pn (and (probe-file pn) t)))
+				              :want-stream-p nil :want-pathname-p t :directory base)
+				           (list there (and (probe-file p) t))))
 				  (let* ((p (concatenate 'string base "staged.txt"))
 				         (tp (uiop:tmpize-pathname p)))
 				    (print (subseq (pathname-name tp) 0 10))
@@ -5923,8 +5929,8 @@ class JvmLispCompilerTest {
 				  (print (uiop:null-device-pathname)))
 				""".formatted(dir))).isEqualTo("""
 				T
-				NIL
-				NIL
+				(2 NIL)
+				(T NIL)
 				"staged-tmp"
 				"txt"
 				"hello"
@@ -6344,7 +6350,8 @@ class JvmLispCompilerTest {
 		// The evaluator twin is aConditionCarryingRenderedTextReportsItOnce. The probes
 		// alone leave the condition narrowing free to decline the format renderer, so
 		// the report's control goes through %control-text; the explicit :format-control
-		// appended forces the renderer back, and the text must read the same.
+		// appended forces the renderer back, and the text must read the same. A control
+		// that is a function is called, one that names a function is not.
 		String probes = """
 				(defun te (thunk) (handler-case (funcall thunk) (type-error (e) (princ-to-string e))))
 				(print (handler-case (error "a~~b") (error (e) (princ-to-string e))))
@@ -6362,11 +6369,23 @@ class JvmLispCompilerTest {
 				"~/x/ 100~%"
 				"s~t\"""";
 		assertThat(compileAndRun(probes)).isEqualTo(expected);
-		assertThat(compileAndRun(
-				probes + """
-						(print (princ-to-string (make-condition 'simple-error :format-control "~a!" :format-arguments (list 1))))
-						"""))
-			.isEqualTo(expected + "\n\"1!\"");
+		assertThat(compileAndRun(probes + """
+				(defun fc (control &rest args)
+				  (princ-to-string (make-condition 'simple-error :format-control control :format-arguments args)))
+				(print (fc "~a!" 1))
+				(print (fc (lambda (s) (format s "none"))))
+				(print (fc (lambda (s x) (format s "one ~a" x)) 1))
+				(print (fc (lambda (s x y) (format s "two ~a ~a" x y)) 1 2))
+				(print (fc (lambda (s x y z) (format s "three ~a ~a ~a" x y z)) 1 2 3))
+				(print (fc 'te 1))
+				""")).isEqualTo(expected + """
+
+				"1!"
+				"none"
+				"one 1"
+				"two 1 2"
+				"three 1 2 3"
+				"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\"""");
 	}
 
 	@Test
@@ -11599,13 +11618,19 @@ class JvmLispCompilerTest {
 		// The name registry answers the names the baked package universes carry, so a
 		// symbol do-external-symbols or apropos-list hands back calls its function --
 		// one only ever called directly, one taken as a value, one taken as a value only
-		// in dead code. The twins are
+		// in dead code. So does one that comes to a call any other way. The twins are
 		// LispEvaluatorTest#aSymbolAPackageWalkProducesCallsItsFunction and
 		// WasmLispCompilerIntegrationTest#aSymbolAPackageWalkProducesCallsItsFunction.
 		assertThat(compileAndRun(
 				am.ik.rontolisp.cli.CompileFrontendAccess.corpus(am.ik.rontolisp.PackageWalkDesignatorFixture.PROGRAM,
 						am.ik.rontolisp.reader.Features.JVM, false, false)))
 			.isEqualTo(am.ik.rontolisp.PackageWalkDesignatorFixture.EXPECTED);
+		for (Map.Entry<String, String> arrival : am.ik.rontolisp.PackageWalkDesignatorFixture.ARRIVALS.entrySet()) {
+			assertThat(compileAndRun(am.ik.rontolisp.cli.CompileFrontendAccess.corpus(arrival.getKey(),
+					am.ik.rontolisp.reader.Features.JVM, false, false)))
+				.as(arrival.getKey())
+				.isEqualTo(arrival.getValue());
+		}
 	}
 
 	@Test

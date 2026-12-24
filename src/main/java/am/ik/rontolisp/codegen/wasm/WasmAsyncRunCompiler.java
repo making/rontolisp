@@ -32,6 +32,7 @@ final class WasmAsyncRunCompiler {
 			throw new UnsupportedOperationException("%async-run expects 1 argument, got " + (args.size() - 1));
 		}
 		ctx.indirectCallArities.add(0);
+		ctx.designatorFlow.dispatches(args.get(1), ctx);
 		// --report-locations: the thunk is the async body, so a condition leaving it
 		// crosses into whoever awaits -- the hop named after the function holding this
 		// call, as the interpreter names it.

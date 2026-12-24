@@ -1968,8 +1968,8 @@ reference does. L goes where nothing else reads it.
 Pins: `WasmFrameEndsTest`, and a branch on null in the tests of the passes that follow one.
 
 ### The misses of a body, one landing (the speed levels)
-`am.ik.wasm.WasmMissLandings.rewrite`, in `shakeCore` at the speed levels, the last pass in front
-of the indices' order: a null test whose null a call that does not come back answers (`block
+`am.ik.wasm.WasmMissLandings.rewrite`, in `shakeCore` at the speed levels, behind every pass but
+the fields read once (below) and the indices' order: a null test whose null a call that does not come back answers (`block
 (result T) X; br_on_non_null 0; call F; end`, the Java subset's dereference) and a cast whose
 failure such a call takes (`block X; br_on_cast_fail 0; Y end call F`, Y leaving the block: an
 inline slot read or a checked store, most often with one more block around the two) leave for one
@@ -2026,12 +2026,15 @@ function answers and throws under wasmtime), `WasmTreeShakerCorpusTest`; the art
 `bench/Misses.java` prints a JDK 25's lines on the four backends.
 
 ### A field read again, read once (the speed levels)
-`am.ik.wasm.WasmFieldsOnce.rewrite`, in `shakeCore` at the speed levels, in front of the misses'
+`am.ik.wasm.WasmFieldsOnce.rewrite`, in `shakeCore` at the speed levels, behind the misses'
 landings: `local.get L; ref.cast (ref T); struct.get T f` -- an instance's slots read through a
 declared `this`, 9 B in front of every slot's index -- answers the same value every time it runs
 where the body never assigns L and no `struct.set` of the module stores the field. Where one such
 read stands in front of another in a frame, the first keeps its value in a local of its own
-(`local.tee`) and the other is `local.get` of it: 2 B where 9 stood, no cast and no load.
+(`local.tee`) and the other is `local.get` of it: 2 B where 9 stood, no cast and no load. **A
+read whose cast branches where it fails** (`br_on_cast_fail`: a read of another receiver, a
+store, 12 B) is one too, first or behind: behind a read of the same local its cast does not fail,
+and what stands behind it runs only where its own did not.
 
 - **In front is straight in a frame's own instructions**: a read that is an instruction of a
   frame's arm has run when anything behind it in that arm runs, in the frames opened there too,
@@ -2047,9 +2050,25 @@ read stands in front of another in a frame, the first keeps its value in a local
 - **One local a (local, type, field)** of a body, whatever the number of first reads: each stores
   the same value. It pays where 7 B a read behind, less 2 a first read with any behind it, come
   to more than the local's 3; a body that comes out no smaller stays as it was.
+- **A landing whose sites all read the local is a block no branch names**: `WasmUntargetedBlocks`
+  runs once more behind the pass and takes it with the miss behind it. It takes 1,028 B of
+  spring-di besides, which the two passes leave.
 - **Not at the size levels**: a read there is a reader's call (spring-di's size module -33 B).
 
-Measured 2026-12-24, the tree of `5c62951da` with and without it (raw / gzip -9): spring-di at
+Measured 2026-12-24, the casts that branch and the blocks' pass behind, the tree of `d68c66194`
+with and without them (raw / gzip -9): spring-di at the default level 2,670,268 / 927,767 ->
+2,652,772 / 926,562 (its component 2,662,627 / 931,275), the size module the same bytes
+(1,188,399); `java/shop` 177,158 / 63,291 -> 176,884 / 63,277, `java/http/Server.java` 253,459 /
+83,291 -> 252,905 / 83,216, yavi's `Member` 450,648 / 147,560 -> 449,694 / 147,539 and `Booking`
+584,707 / 188,360 -> 583,334 / 188,256, the four at the size level the same bytes; of
+`size-report`'s 18 program rows `zlib` at the default level alone, by a byte. gzip does not pay
+here: a cast that branches spelled a label of its own. Of spring-di's code (2,256,688 B) 6,076
+plain reads and 3,141 that branch stand, a body's first or in an arm of their own, 3,526 of them
+of a local the body assigns. CPU
+(7 rounds in turn; the least / the median against the module with the landings alone): field
+reads 0.871 / 0.900, `int` fields 0.747 / 0.862, the program over the collections 1.071 / 0.964.
+
+The plain casts alone, the tree of `5c62951da` with and without (raw / gzip -9): spring-di at
 the default level 2,706,125 / 922,114 -> 2,670,371 / 927,724, its component 2,715,980 / 927,012
 -> 2,680,226 / 932,388, the size module the same bytes (1,188,483); hello-mvcfn-spring's Worker
 at the default level 7,270,245 / 1,892,821 -> 7,256,402 / 1,896,298; `java/shop` 178,651 /
@@ -2069,13 +2088,11 @@ precompiled module 20,054,568 -> 19,484,944 B, the start from it 0.1 s either wa
 0.5 s of spring-di's compile.
 
 - Not made: a first read hoisted to where the frames of a body's reads meet (it would trap on a
-  false declaration where no read runs); a local assigned once in front of its reads; a read of
-  another receiver or a store, which cast with a branch to the landing, behind a first read of
-  the same local (10 B each: a constructor's stores through `this`, two fields of one object).
+  false declaration where no read runs); a local assigned once in front of its reads.
 
-Pins: `WasmFieldsOnceTest` (a read behind another, one in an arm of its own, a local the body
-assigns, a field the module stores, and what every function answers under wasmtime),
-`WasmTreeShakerCorpusTest`.
+Pins: `WasmFieldsOnceTest` (a read behind another, one whose cast branches first and behind, one
+in an arm of its own, a local the body assigns, a field the module stores, and what every
+function answers under wasmtime), `WasmTreeShakerCorpusTest`.
 
 ### The order of the operands (every level)
 `am.ik.wasm.WasmOperandOrder.order`: `P; local.set A; X; local.get A`, where X only pushes what P
@@ -2922,9 +2939,7 @@ would arm rows for slot names and layout tables.
   holds every packed spelling and its member name; otherwise a walk symbol naming a defun nothing
   else spelled is undefined on the compiled backends only. `mayReachTrig` reads the same set. Pin:
   `PackageWalkDesignatorFixture` (interpreter, JVM, P1, component). What it costs wasm: a program with the
-  decoder and one call a symbol may arrive at holds every function of `cl`, 125 KB raw. A predicate a
-  sequence expansion binds to a variable (`find-if`, `remove-if`) is such a call, a literal `lambda`
-  included.
+  decoder and one call a symbol may arrive at (next section) holds every function of `cl`, 125 KB raw.
 - **A gensym's prefix is no spelling**: neither backend emits the `"#:G"` prefix through
   `compileStringLiteral` (with a builder present the `#:member` probe would arm any defun named `G`).
 - **The five widened spellings apply only while the program contains a symbol BUILDER at all** --
@@ -2943,10 +2958,12 @@ would arm rows for slot names and layout tables.
 **The gate turns itself off entirely** under `--dynamic` and whenever
 `compiler/RuntimeNameProducers.anyNameResolvable` holds -- the program contains a DATA EVALUATOR
 (`eval`/`read`/`read-from-string`/`load`, or the injected `~/name/` renderer arm
-`FormatRenderer.FUNCTION_DESIGNATOR`). That class is shared by both backends on purpose. **Without
-the data-evaluator bail the gate is not sound, and the failure is a trap rather than a diagnosis**
--- the clack path this exists for (`clackup` -> `find-handler` -> `find-package-or-load` ->
-`(find-symbol "RUN" pkg)` -> `apply`) resolves through the framed-string probe.
+`FormatRenderer.FUNCTION_DESIGNATOR`). That class is shared by both backends on purpose. On wasm it
+does so only while the registry is live (next section); the JVM's `_lookup` is live wherever a
+dispatcher is. **Without the data-evaluator bail the gate is not sound, and the failure is a trap
+rather than a diagnosis** -- the clack path this exists for (`clackup` -> `find-handler` ->
+`find-package-or-load` -> `(find-symbol "RUN" pkg)` -> `apply`) resolves through the framed-string
+probe.
 
 **The symbol BUILDERS do not bail.** Sound against the probes: a symbol a builder produces is built
 FROM A STRING, and any string the program holds is a compile-time constant the widened probes
@@ -2959,6 +2976,70 @@ symbol before either probe sees it). Tests:
 `keywordInternStaysInternedInAGateShakenModule`, `componentCoreIsTreeShakenUnderOptimize`,
 `optimizedServeComponentStillServesUnderWasmtimeServe`,
 `FormatRendererTest.theFunctionDesignatorArmIsInjectedOnlyForAProgramThatSpellsTheDirective`.
+
+### A name keeps a wasm function only while a symbol can arrive at a call
+A symbol reaches a ladder through `_lookup` alone, so where none arrives the registry is a stub and
+no name holds a case, whatever names a run can produce. `WasmDesignatorFlow` answers it for the
+module as a whole, from what Pass 2 tells it as it emits: what a variable is bound and assigned to,
+what a direct call passes, what each call through a function value calls. A `#'name`, a `lambda`, nil,
+a number or a string is no symbol.
+
+- **Told or anything.** A quoted name (a keyword too: `(defun :k ..)` is legal), a list element, a
+  slot, a special, a call's value and a variable nothing was told of may be a symbol. New emission
+  owes: a binder `Ctx.allocLocal(name, value)` or `bindLocal`; a direct call of a compiled function
+  `calls` / `callsWithRest` / `callsWithAnything`; a runtime body calling one by index
+  `isCalledWithAnything`; a site that calls a function value `dispatches`. A missing one traps
+  (`undefined-function` or `unreachable`), it does not grow.
+- **Only what runs counts.** Sites and calls count in functions the top level, the host or a made
+  value reaches; the injected wrapper catalog is told of like the program, so counting all of it
+  kept every registry live through `REDUCE` and `SORT`.
+- **A parameter holds what the running calls pass**, anything once its function is a made value. So
+  `(funcall #'find-if 'evenp l)` and `(apply #'find-if (list 'f l))` resolve (they trapped while
+  injected bodies were left out).
+- **A keyword argument is followed through `%ll-key-cell` over the generated rest list alone**
+  (`LambdaLists.isGeneratedRest`): a `&rest` list the program names can be written, by a default form
+  or before a `destructuring-bind`, ahead of the scan.
+- **`(the function x)` promises nothing** (`the` checks nothing). The runtime's own Lisp says what
+  it knows with two internal types, which change no output: `(the rontolisp::%function f)` where a
+  closure the runtime made or a value under `functionp` is called (a synonym stream's reader, a
+  restart's invoker, a condition's and `format`'s function control), and `(the
+  rontolisp::%function-designator f)` where `handler-bind` stores what `%run-handlers` calls: the
+  arrival is told of where the value is stored. A second place storing into `%handler-clusters%`
+  owes the same.
+- A SYMBOL format-control of a condition is no report on every backend (it was called;
+  `%format-condition` tests `functionp`): CLHS allows a string or a function, and `format` prints one.
+- A function handed to a LOCAL function (`labels`, a `lambda` in a variable) is anything there: the
+  arguments of a call through a value are not followed. `examples/llm/llm.lisp` holds its names for
+  that alone (`(lambda (f) .. (funcall f ..))` in its loaders): 873,389 B, 604,658 without.
+
+Raw / `gzip -9`, Preview 1, 2026-12-25:
+
+| program | before | after |
+| --- | --- | --- |
+| the reader alone | 30,419 / 13,538 | the same bytes |
+| `(mapcar (lambda ..) (read-from-string ..))` | 151,418 / 50,446 | 30,822 / 13,732 |
+| `sort` `:key`, `reduce`, `find-if` of literal functions over the read data | 152,252 / 50,775 | 36,202 / 15,793 |
+| the same `mapcar` in a program with a `make-package` | 204,273 / 78,356 | 82,765 / 42,662 |
+| `defstruct` over the read data | 153,494 / 51,358 | 46,779 / 19,004 |
+| a hash table of the read data, `maphash` | 159,542 / 53,589 | 38,781 / 16,959 |
+| the forms of a file, sorted by `:key #'second` | 189,174 / 63,086 | 66,444 / 25,999 |
+| `handler-bind` and `handler-case` around the read | 206,725 / 69,535 | 68,707 / 26,529 |
+| the report of a condition `(apply #'error fmt args)` makes of it | 368,763 / 96,286 | 144,248 / 49,007 |
+| a calculator taking its operators out of an alist: a symbol may arrive | 230,902 / 59,695 | the same bytes |
+
+512 of the ci-spec's cases, each compiled alone, 2026-12-25: no name keeps a function in 425, 93
+smaller, 32.87 -> 29.87 MB in all, the output of every module whose bytes moved the same. Four are
+larger: three by 1 B, the data pack's over a pool of other names, and `alist-operations` by 1,912,
+which reads and makes `#'rassoc` a value: its `:test` may be handed a symbol, which trapped.
+
+The three clack Workers, hello-mvcfn-spring and rest-controller keep a call a symbol can come to
+(`(funcall (intern "RUN" pkg))`, a functional interface's call) and moved by 0 to -1 B raw, 0 to
+-10 `gzip -9`; the size-report's small programs are byte-identical. JVM class files are
+byte-identical but for `%format-condition` (+54 B).
+Debug: `-Drontolisp.debug.dispatchgate=true` prints each call a symbol may arrive at with the
+variable it comes through. Pins: `PackageWalkDesignatorFixture.ARRIVALS` (a program per way, on the
+interpreter, the JVM and P1), `WasmTreeShakerTest#internDoesNotHoldTheFuncallDispatchGateOpen` (the
+sizes), `aConditionCarryingRenderedTextReportsItOnce` in the three backend suites (the controls).
 
 ### A designator the compiler can READ never enters `valueFuncIds`
 `Wasm/JvmDesignatorCall` is the one decision (a literal `#'name` / `'name` the backend's registry
@@ -3029,8 +3110,7 @@ the arms of its names with the first of them dead, and the call trapped `unreach
 would miss the renumbering), at every `eliminatesDeadCode()` level, over
 `am.ik.wasm.WasmTreeShaker.valueReach`: a dispatcher's call to a valued target is followed only once
 a reached function makes that value. A registry row's funcId is made by each function spelling its
-name (next section), and by `FUNC_LOOKUP` where a run can produce any name; a dispatchable defun with
-neither (`--dynamic` / `anyNameResolvable` without the registry) is always made. The ladders are
+name (next section), and by `FUNC_LOOKUP` where a run can produce any name. The ladders are
 rebuilt over the made set (a slot left over gets an `unreachable` body the shake drops). The rebuild
 may intern no string (the data section is already written; checked). The values left are numbered
 from 0 there and `_fun_name` keeps the names of those alone ("The numbers of the function

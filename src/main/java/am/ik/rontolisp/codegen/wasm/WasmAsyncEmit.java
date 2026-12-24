@@ -145,7 +145,7 @@ final class WasmAsyncEmit {
 		ctx.asyncResume = asyncResume;
 		ctx.topLevel = topLevel;
 		for (int i = 0; i < paramNames.size(); i++) {
-			ctx.locals.put(paramNames.get(i), SPILL_BASE + i);
+			ctx.bindLocal(paramNames.get(i), SPILL_BASE + i);
 		}
 		ctx.nextLocal = SPILL_BASE + paramNames.size();
 		int envSlot = -1;
@@ -159,6 +159,8 @@ final class WasmAsyncEmit {
 				captures.put(freeVarNames.get(i), i);
 			}
 			ctx.captures = captures;
+			proto.designatorFlow.captures(funcId, freeVarNames, proto);
+			proto.designatorFlow.enters(funcId, ctx);
 		}
 		else {
 			ctx.closureEnvSlot = -1;

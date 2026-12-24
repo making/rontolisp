@@ -1,5 +1,6 @@
 package am.ik.rontolisp.codegen.wasm;
 
+import am.ik.rontolisp.ArrayElementTypes;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.LispBigInteger;
@@ -2737,9 +2738,13 @@ final class WasmExprCompiler {
 					WasmExprCompiler.compileExpr(LispMacroExpander.expandMap(cons), ctx);
 				}
 			}
-			case LispNames.LIST_AS_SEQUENCE_INTERNAL -> compileExpansion(LispMacroExpander.expandListAsSequence(cons,
-					ctx.functions.containsKey(LispNames.DEFTYPE_ALIAS_RUNTIME),
-					ctx.functions.containsKey(LispNames.CONCATENATE)), ctx, tail);
+			case LispNames.LIST_AS_SEQUENCE_INTERNAL -> {
+				// The run-time typep's table names every sequence type as data.
+				boolean namesAsData = ctx.optimize.prefersSizeOverSpeed()
+						&& ctx.functions.containsKey(LispNames.TYPEP_RUNTIME);
+				compileExpansion(LispMacroExpander.expandListAsSequence(cons, ctx.functions::containsKey,
+						(ctx.typedArrayCodes & (1 << ArrayElementTypes.BIT)) != 0, namesAsData), ctx, tail);
+			}
 			case LispNames.MAPCAR -> WasmMapcarCompiler.compile(cons, ctx);
 			case LispNames.MAPC -> WasmMapcCompiler.compile(cons, ctx);
 			case LispNames.MAPCAN -> WasmMapcanCompiler.compile(cons, ctx);
@@ -2783,16 +2788,6 @@ final class WasmExprCompiler {
 						LispVal sharedSort = LispMacroExpander.sortRuntimeCall(cons,
 								ctx.functions.containsKey(LispNames.SORT_RUNTIME));
 						if (sharedSort != null) {
-							// The predicate is dispatched one frame down, inside the
-							// helper, whose body is injected runtime and therefore
-							// arms nothing -- so the SITE says a designator it
-							// cannot read reaches a call, exactly as the inline sort
-							// did through WasmDesignatorCall
-							// (Ctx.runtimeDesignatorDispatch).
-							if (!ctx.injectedRuntimeBody
-									&& !LispMacroExpander.isStaticFunctionDesignator(cons.toList().get(2))) {
-								ctx.runtimeDesignatorDispatch[0] = true;
-							}
 							WasmExprCompiler.compileExpr(sharedSort, ctx);
 						}
 						else {
@@ -3144,7 +3139,10 @@ final class WasmExprCompiler {
 			case LispNames.DECLARE -> compileExpansion(LispMacroExpander.expandDeclare(cons), ctx, tail);
 			case LispNames.DECLAIM -> compileExpansion(LispMacroExpander.expandDeclaim(cons), ctx, tail);
 			case LispNames.PROCLAIM -> compileExpansion(LispMacroExpander.expandProclaim(cons), ctx, tail);
-			case LispNames.THE -> compileExpansion(LispMacroExpander.expandThe(cons), ctx, tail);
+			case LispNames.THE -> {
+				ctx.designatorFlow.keeps(cons, ctx);
+				compileExpansion(LispMacroExpander.expandThe(cons), ctx, tail);
+			}
 			case LispNames.EVAL_WHEN -> compileExpansion(LispMacroExpander.expandEvalWhen(cons), ctx, tail);
 			case LispNames.WITH_COMPILATION_UNIT ->
 				compileExpansion(LispMacroExpander.expandWithCompilationUnit(cons), ctx, tail);
@@ -3182,7 +3180,8 @@ final class WasmExprCompiler {
 			case LispNames.LOGEQV -> compileExpansion(LispMacroExpander.expandLogEqv(cons), ctx, tail);
 			case LispNames.FLOAT_RADIX -> compileExpansion(LispMacroExpander.expandFloatRadix(cons), ctx, tail);
 			case LispNames.LOGTEST -> compileExpansion(LispMacroExpander.expandLogtest(cons), ctx, tail);
-			case LispNames.MAKE_SEQUENCE -> compileExpansion(LispMacroExpander.expandMakeSequence(cons), ctx, tail);
+			case LispNames.MAKE_SEQUENCE ->
+				compileExpansion(LispMacroExpander.expandMakeSequence(cons, ctx.closRegistry), ctx, tail);
 			case LispNames.DESTRUCTURING_BIND ->
 				compileExpansion(LispMacroExpander.expandDestructuringBind(cons), ctx, tail);
 			case LispNames.GCD -> {
@@ -3328,6 +3327,13 @@ final class WasmExprCompiler {
 	 * descriptor may already belong to a newer stream.
 	 */
 	private static void compileClose(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		if (ctx.functions.containsKey(LispNames.CLOSE_RUNTIME)) {
+			LispVal shared = LispMacroExpander.sharedClose(cons);
+			if (shared != null) {
+				WasmExprCompiler.compileExpr(shared, ctx);
+				return;
+			}
+		}
 		// t answers t and a non-stream is close's type-error before anything is closed
 		// (LispMacroExpander.checkedClose); the inner call, over the checked temporary,
 		// comes back here.
