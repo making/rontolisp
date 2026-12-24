@@ -35,9 +35,10 @@
   `concatenate`, `coerce`, literal and computed): `LispMacroExpander.checkedListResult` signals
   SBCL's `make-sequence` type-error over the length, `(integer 1)` for `cons` and `(eql 0)` for
   `null`, for a literal result type (`ConcatenateForms.isNullResultType`; the interpreter takes
-  the same lowering for a literal `concatenate`). A computed `cons`/`null` signals on all four:
-  arms in the `#'make-sequence`/`#'concatenate` wrappers cost every program taking those values
-  +541 B wasm / +1,691 B `.class` and +251 / +1,034 (2026-12-06), for no caller. **Trap: the signal is `%operand-type-error`, not `(error 'type-error ...)`**
+  the same lowering for a literal `concatenate`). A computed one: `make-sequence` checks the length
+  (`checkedListResult` over the head), `map` and `merge` signal over the type, and `concatenate`
+  signals on all four, an arm in its wrapper costing every program taking that value +251 B wasm /
+  +1,034 B `.class` (2026-12-06) for no caller. **Trap: the signal is `%operand-type-error`, not `(error 'type-error ...)`**
   -- the expansion runs after the whole-program gates, so a program with no condition class of its
   own failed to compile (`%OBJ-NEW reached the compiler`). SBCL answers a list for
   `(map 'null f '(1))`. A
@@ -65,14 +66,17 @@ ANSI requires the result to BE the requested type, so these build the PACKED rep
   alias to its family's spelling (`map` refused an alias until 2026-11-05 and answered a general vector for
   `'(simple-array (unsigned-byte 8) (*))`; on wasm that vector then trapped in a function declaring the
   type, measured on fast-http's parser). `needsPackedVector` reads `map`'s designator too.
-- **A computed `coerce`, `map` or `merge` type** ([seq-conversion-runtime.md](seq-conversion-runtime.md)),
-  **`#'coerce`, `#'map`** reach the `#'concatenate` wrapper for a compound
+- **A computed `coerce` type and `#'coerce`** reach the `#'concatenate` wrapper for a compound
   spec. Only where the wrapper is in the program: `ConcatenateForms.convertsToPackedAtRunTime` appends the
   reference for a computed conversion in a program spelling `unsigned-byte`, a packed float or a character
   type somewhere (`FunctionDesignators.withDataCalledReferences`), and `expandCoerce`'s `concatenatePresent`
-  and `BuiltinFunctionWrappers.generate`'s narrow `mapWrapper(false)` keep the general arm elsewhere. A miss
-  is a general vector, not an error: a type built with no such spelling in the source, `type-of` of a string
-  in a program spelling no `character`. `#'map` of an alias stays general.
+  keeps the general arm elsewhere. A miss is a general vector, not an error: a type built with no such
+  spelling in the source, `type-of` of a string in a program spelling no `character`.
+- **A computed `map`, `merge` or `make-sequence` type, `#'map` and `#'make-sequence`** ask
+  `%make-array-et` instead ([seq-conversion-runtime.md](seq-conversion-runtime.md)).
+- **An element type that is itself a `deftype` name** (`(vector octet)`) is read by `make-sequence` and by
+  the computed `map` and `merge`; a literal `map` and every `coerce` and `concatenate` build a general
+  vector for one, on all four.
 - Pinned by ci-spec `map-and-coerce-build-the-vector-their-result-type-asks-for`, standalone because the
   concatenated corpus names every builder.
 

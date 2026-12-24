@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Recompile heat3d.lisp to a browser-loadable WebAssembly reactor.
 # --no-wasi drops all WASI imports, so the module's only imports are the host
-# functions heat3d.lisp declares with rontolisp:wasm-import ("gl", "canvas",
-# "math" and "ui"); --optimize tree-shakes the runtime so only the reachable
+# functions heat3d.lisp declares with rontolisp:wasm-import ("gl", "canvas"
+# and "ui"); --optimize tree-shakes the runtime so only the reachable
 # functions (including the spliced linalg definitions it uses) ship.
 set -euo pipefail
 

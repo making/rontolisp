@@ -2532,6 +2532,19 @@ public final class LispEvaluator {
 		// (salza2's octet) must select the representation its expansion designates --
 		// a packed (unsigned-byte 8) vector, not a general array of nil.
 		this.globalEnv.defineFunction(LispNames.MAKE_ARRAY, Environment.makeArrayBuiltin(this.closRegistry));
+		// make-sequence, in a call too: the type is read where the call runs, through the
+		// deftypes registered by then, and the expansion of the call with that type
+		// written literally makes the sequence.
+		this.globalEnv.defineFunction(LispNames.MAKE_SEQUENCE, new LispFunction(LispNames.MAKE_SEQUENCE, args -> {
+			Environment.requireCallShape(LispNames.MAKE_SEQUENCE, args);
+			Environment.requireBuiltinKeywords(LispNames.MAKE_SEQUENCE, args, 2);
+			LispVal call = LispNil.INSTANCE;
+			for (int i = args.size() - 1; i >= 0; i--) {
+				call = new LispCons(i >= 2 && i % 2 == 0 ? args.get(i) : quoteValue(args.get(i)), call);
+			}
+			return eval(LispMacroExpander.expandMakeSequence(
+					new LispCons(new LispSymbol(LispNames.MAKE_SEQUENCE), call), this.closRegistry), this.globalEnv);
+		}));
 		// subtypep over the built-in type lattice + the CLOS class registry. A single
 		// primary value: t when sub is known to be a subtype of super, nil otherwise.
 		this.globalEnv.defineFunction(LispNames.SUBTYPEP, new LispFunction(LispNames.SUBTYPEP, args -> {
@@ -4170,7 +4183,7 @@ public final class LispEvaluator {
 			if (this.packageResolver.findPackageName(target) == null) {
 				return signalNoSuchPackage(LispNames.SHADOW, target);
 			}
-			this.packageResolver.shadowSymbols(names, packageName(LispNames.SHADOW, target));
+			this.packageResolver.shadowSymbols(names, packageName(LispNames.SHADOW, new LispString(target)));
 			return LispTrue.INSTANCE;
 		}));
 		this.globalEnv.defineFunction(LispNames.SHADOWING_IMPORT, new LispFunction(LispNames.SHADOWING_IMPORT, args -> {
@@ -4183,7 +4196,7 @@ public final class LispEvaluator {
 			if (this.packageResolver.findPackageName(target) == null) {
 				return signalNoSuchPackage(LispNames.SHADOWING_IMPORT, target);
 			}
-			target = packageName(LispNames.SHADOWING_IMPORT, target);
+			target = packageName(LispNames.SHADOWING_IMPORT, new LispString(target));
 			try {
 				this.packageResolver
 					.shadowingImportSymbols(symbolSpellings(LispNames.SHADOWING_IMPORT, args.get(0), target), target);
@@ -4205,7 +4218,7 @@ public final class LispEvaluator {
 			if (this.packageResolver.findPackageName(target) == null) {
 				return signalNoSuchPackage(LispNames.UNINTERN, target);
 			}
-			target = packageName(LispNames.UNINTERN, target);
+			target = packageName(LispNames.UNINTERN, new LispString(target));
 			String spelling = symbolSpelling(LispNames.UNINTERN, args.get(0), target);
 			try {
 				return this.packageResolver.uninternSymbol(spelling, target) ? LispTrue.INSTANCE : LispNil.INSTANCE;
@@ -4218,9 +4231,8 @@ public final class LispEvaluator {
 		this.globalEnv.defineFunction(LispNames.PACKAGE_SHADOWING_SYMBOLS,
 				new LispFunction(LispNames.PACKAGE_SHADOWING_SYMBOLS, args -> {
 					requireSingleArg(LispNames.PACKAGE_SHADOWING_SYMBOLS, args);
-					String designator = packageDesignator(LispNames.PACKAGE_SHADOWING_SYMBOLS, args.get(0));
 					List<String> spellings = this.packageResolver
-						.shadowingSymbols(packageName(LispNames.PACKAGE_SHADOWING_SYMBOLS, designator));
+						.shadowingSymbols(packageName(LispNames.PACKAGE_SHADOWING_SYMBOLS, args.get(0)));
 					LispVal out = LispNil.INSTANCE;
 					for (int i = spellings.size() - 1; i >= 0; i--) {
 						out = new LispCons(symbolOfSpelling(spellings.get(i)), out);
@@ -4248,8 +4260,7 @@ public final class LispEvaluator {
 					}
 					List<LispVal> entries = new ArrayList<>();
 					for (LispVal designator : packages) {
-						String name = packageName(LispNames.WITH_PACKAGE_ITERATOR,
-								packageDesignator(LispNames.WITH_PACKAGE_ITERATOR, designator));
+						String name = packageName(LispNames.WITH_PACKAGE_ITERATOR, designator);
 						LispSymbol pkg = packageKeyword(name);
 						for (PackageResolver.Accessible entry : this.packageResolver.accessibleEntries(name)) {
 							if (types.contains(entry.status())) {
@@ -4405,14 +4416,12 @@ public final class LispEvaluator {
 				}));
 		this.globalEnv.defineFunction(LispNames.PACKAGE_USE_LIST, new LispFunction(LispNames.PACKAGE_USE_LIST, args -> {
 			requireSingleArg(LispNames.PACKAGE_USE_LIST, args);
-			return packageKeywordList(packageUseEntry(LispNames.PACKAGE_USE_LIST,
-					packageDesignator(LispNames.PACKAGE_USE_LIST, args.get(0))));
+			return packageKeywordList(packageUseEntry(LispNames.PACKAGE_USE_LIST, args.get(0)));
 		}));
 		this.globalEnv.defineFunction(LispNames.PACKAGE_USED_BY_LIST,
 				new LispFunction(LispNames.PACKAGE_USED_BY_LIST, args -> {
 					requireSingleArg(LispNames.PACKAGE_USED_BY_LIST, args);
-					String name = packageName(LispNames.PACKAGE_USED_BY_LIST,
-							packageDesignator(LispNames.PACKAGE_USED_BY_LIST, args.get(0)));
+					String name = packageName(LispNames.PACKAGE_USED_BY_LIST, args.get(0));
 					List<String> users = new ArrayList<>();
 					this.packageResolver.runtimePackageUseTable().forEach((pkg, used) -> {
 						if (used.contains(name)) {
@@ -4521,25 +4530,22 @@ public final class LispEvaluator {
 								LispNames.DO_SYMBOLS_LIST_INTERNAL + " expects 3 arguments, got " + args.size());
 					}
 					String operator = args.get(2) instanceof LispString op ? op.value() : LispNames.DO_SYMBOLS;
-					String designator = packageDesignator(operator, args.get(0));
+					String name = packageName(operator, args.get(0));
 					boolean externalOnly = !(args.get(1) instanceof LispNil);
-					if (this.packageResolver.findPackageName(designator) == null) {
-						// The same computed-control signal the prelude helper emits,
-						// so the message matches on every backend.
-						LispVal control = new LispCons(new LispSymbol(LispNames.CONCATENATE), new LispCons(
-								quoteValue(new LispString(operator + ": no package named ~A")), LispNil.INSTANCE));
-						LispVal form = new LispCons(new LispSymbol(LispNames.ERROR),
-								new LispCons(control, new LispCons(quoteValue(args.get(0)), LispNil.INSTANCE)));
-						return eval(form, this.globalEnv);
-					}
-					List<LispSymbol> symbols = externalOnly ? this.packageResolver.externalSymbols(designator)
-							: this.packageResolver.accessibleSymbols(designator);
+					List<LispSymbol> symbols = externalOnly ? this.packageResolver.externalSymbols(name)
+							: this.packageResolver.accessibleSymbols(name);
 					LispVal out = LispNil.INSTANCE;
 					for (int i = symbols.size() - 1; i >= 0; i--) {
 						out = new LispCons(symbolOfSpelling(symbols.get(i).name()), out);
 					}
 					return out;
 				}));
+		// %no-such-package: package-name's signal, packageName's own.
+		this.globalEnv.defineFunction(LispNames.NO_SUCH_PACKAGE_INTERNAL,
+				new LispFunction(LispNames.NO_SUCH_PACKAGE_INTERNAL,
+						args -> signalNoSuchPackage(
+								args.get(0) instanceof LispString op ? op.value() : args.get(0).display(),
+								args.get(1))));
 		// %package-spelling-normalize: the spelling code uses for an enumerated
 		// symbol, over the LIVE registry (a re-export redirect resolved to its home
 		// through memberSpelling, anything else unchanged). Overrides the
@@ -13251,8 +13257,6 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandBytePosition);
 			case LispNames.LDB:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandLdb);
-			case LispNames.MAKE_SEQUENCE:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandMakeSequence);
 			case LispNames.DPB:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDpb);
 			case LispNames.DESTRUCTURING_BIND:
@@ -14947,10 +14951,10 @@ public final class LispEvaluator {
 			throw new LispEvalException(operator + " expects ((var package [result]) body...): " + cons.print());
 		}
 		List<LispVal> spec = specCons.toList();
-		String designator = spec.size() >= 2 ? packageDesignator(operator, eval(spec.get(1), env))
+		String pkg = spec.size() >= 2 ? packageName(operator, eval(spec.get(1), env))
 				: this.packageResolver.currentPackageName();
-		List<LispSymbol> symbols = LispNames.DO_SYMBOLS.equals(operator)
-				? this.packageResolver.accessibleSymbols(designator) : this.packageResolver.externalSymbols(designator);
+		List<LispSymbol> symbols = LispNames.DO_SYMBOLS.equals(operator) ? this.packageResolver.accessibleSymbols(pkg)
+				: this.packageResolver.externalSymbols(pkg);
 		// The implicit nil block every iteration macro establishes: a (return ...)
 		// in the body exits the whole form, skipping the result form.
 		Environment blockEnv = new Environment(env);
@@ -17129,19 +17133,32 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The UPCASED canonical name of a registered package, signalling like Common Lisp's
-	 * package-error when the designator names none.
+	 * The UPCASED canonical name of the package a runtime designator names, signalling
+	 * {@link #signalNoSuchPackage} when it names none.
 	 */
-	private String packageName(String operator, String designator) {
-		String found = this.packageResolver.findPackageName(designator);
+	private String packageName(String operator, LispVal designator) {
+		String name = packageDesignator(operator, designator);
+		String found = this.packageResolver.findPackageName(name);
 		if (found == null) {
-			throw new LispEvalException(operator + ": no package named " + designator);
+			signalNoSuchPackage(operator, designator);
+			return name;
 		}
 		return found.toUpperCase(java.util.Locale.ROOT);
 	}
 
+	/**
+	 * Signals the {@code package-error} of a package walk, a package query or
+	 * {@code package-name} over a designator that names no package, which the
+	 * {@code package} slot holds as given ({@code %no-such-package} on the compiled
+	 * backends). Never returns normally.
+	 */
+	private LispVal signalNoSuchPackage(String operator, LispVal designator) {
+		String message = operator + ": no such package: " + packageDesignator(operator, designator);
+		return eval(packageErrorForm(message, designator, false), this.globalEnv);
+	}
+
 	/** The use list of a registered package, by canonical name. */
-	private List<String> packageUseEntry(String operator, String designator) {
+	private List<String> packageUseEntry(String operator, LispVal designator) {
 		List<String> used = this.packageResolver.runtimePackageUseTable().get(packageName(operator, designator));
 		return used == null ? List.of() : used;
 	}
@@ -17254,12 +17271,17 @@ public final class LispEvaluator {
 	 * {@code continue}, which returns normally.
 	 */
 	private LispVal packageErrorForm(String message, String designator, boolean continuable) {
+		return packageErrorForm(message,
+				designator.isEmpty() ? LispNil.INSTANCE : packageKeyword(designator.toUpperCase(java.util.Locale.ROOT)),
+				continuable);
+	}
+
+	private static LispVal packageErrorForm(String message, LispVal designator, boolean continuable) {
 		List<LispVal> parts = new ArrayList<>();
 		parts.add(new LispSymbol(LispNames.ERROR));
 		parts.add(quoteValue(new LispSymbol(ClosRegistry.PACKAGE_ERROR_CLASS_NAME)));
 		parts.add(new LispSymbol(":PACKAGE"));
-		parts.add(designator.isEmpty() ? LispNil.INSTANCE
-				: quoteValue(packageKeyword(designator.toUpperCase(java.util.Locale.ROOT))));
+		parts.add(quoteValue(designator));
 		parts.add(new LispSymbol(":FORMAT-CONTROL"));
 		parts.add(quoteValue(new LispString(ClosRegistry.textControl(message))));
 		if (continuable) {

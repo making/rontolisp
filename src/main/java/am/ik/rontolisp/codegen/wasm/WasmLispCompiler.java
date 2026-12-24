@@ -5031,6 +5031,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (!anyWrapperReached && !settled.stringFunctionTaken.get()) {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
+		if (!anyWrapperReached && !settled.symbolBuilder.get() && !settled.mapNamed.get()) {
+			generated = BuiltinFunctionWrappers.withoutMapDispatch(generated);
+		}
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
 		java.util.function.Predicate<String> wrapperReached = name -> anyWrapperReached
 				|| designatedNames.contains(name);
@@ -13060,6 +13063,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		/** {@link #namedAsValue} of {@code symbol-name}. */
 		final Asked<Boolean> symbolNameNamed;
 
+		/** {@link BuiltinFunctionWrappers#namesMap}, the reports read too. */
+		final Asked<Boolean> mapNamed;
+
 		/** {@link LispMacroExpander#needsApplyRuntime}. */
 		final Asked<Boolean> applyRuntimeNeeded;
 
@@ -13122,6 +13128,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					|| BuiltinFunctionWrappers.namesFreshLine(reports));
 			this.symbolNameNamed = asked(() -> this.census.get().holds(LispNames.SYMBOL_NAME)
 					&& namedAsValue(program, LispNames.SYMBOL_NAME));
+			this.mapNamed = asked(
+					() -> BuiltinFunctionWrappers.namesMap(program) || BuiltinFunctionWrappers.namesMap(reports));
 			this.applyRuntimeNeeded = asked(() -> LispMacroExpander.needsApplyRuntime(program, applyGateWrappers()));
 			this.runtimeDesignator = asked(() -> LispMacroExpander.usesRuntimeFunctionDesignator(program));
 			this.landingPad = asked(() -> LispMacroExpander.establishesLandingPad(program));
