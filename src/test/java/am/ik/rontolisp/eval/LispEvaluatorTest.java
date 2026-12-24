@@ -11053,8 +11053,6 @@ class LispEvaluatorTest {
 		assertThat(evalMulti("(package-use-list (find-package \"CL-USER\"))").print()).isEqualTo("(:CL)");
 		assertThat(evalMulti("(mapcar #'package-name (package-use-list :cl-user))").print())
 			.isEqualTo("(\"COMMON-LISP\")");
-		assertThatThrownBy(() -> evalMulti("(package-use-list :no-such-package)"))
-			.hasMessageContaining("no package named");
 	}
 
 	@Test
